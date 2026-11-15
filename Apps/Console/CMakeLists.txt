@@ -20,3 +20,5 @@ eacp_add_demo(OnlineResourceDemo CONSOLE NESTED_PUMP
         SOURCES OnlineResource/Main.cpp
         LINKS eacp-network
         DESCRIPTION "Fetches one file once through OnlineResource, blocking in its body.")
+
+add_subdirectory(MachineUsage)

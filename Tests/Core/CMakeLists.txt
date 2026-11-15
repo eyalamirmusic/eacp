@@ -42,6 +42,8 @@ set(core_test_sources
         HapticsTests.cpp
         HashTests.cpp
         LogOnceTests.cpp
+        # Burns a core for half a second twice and touches 128 MiB.
+        MachineUsageTests.cpp
         MathsTests.cpp
         MemoryMappedFileTests.cpp
         # The tilt maths, and the sensor where there is no device motion: every
