@@ -69,7 +69,8 @@ endif ()
 #                           declined window.open replaces the host document
 #   ContentProcessTerminationTests
 #                           the page coming back after its content process is
-#                           killed, through KillContentProcess-<platform>
+#                           killed, through KillContentProcess-<platform>;
+#                           Apple and Windows only
 #
 # The WPE backend adds WpeFrameTests-Linux.cpp, its frame conversion and the
 # GLib pump. UserAgentTests' popup cases and RenderToImageAsyncTests'
@@ -113,7 +114,10 @@ if (TARGET eacp-webview-test-main)
     endif ()
 
     if (WIN32)
-        list(APPEND webview_test_sources KeyForwardingTests-Windows.cpp)
+        list(APPEND webview_test_sources
+                ContentProcessTerminationTests.cpp
+                KeyForwardingTests-Windows.cpp
+                KillContentProcess-Windows.cpp)
     endif ()
 
     add_executable(WebViewTests ${webview_test_sources})
@@ -123,6 +127,12 @@ if (TARGET eacp-webview-test-main)
 
     if (LINUX AND EACP_LINUX_WEBVIEW STREQUAL "wpe")
         target_link_libraries(WebViewTests PRIVATE eacp-wpe)
+    endif ()
+
+    # KillContentProcess-Windows.cpp reaches the CoreWebView2 behind the view.
+    if (WIN32)
+        find_package(WebView2 REQUIRED)
+        target_link_libraries(WebViewTests PRIVATE WebView2::WebView2)
     endif ()
     nano_discover_tests(WebViewTests)
 
