@@ -5,6 +5,7 @@
 #include <eacp/Core/Plugins/ModuleInfo.h>
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/Environment.h>
+#include <eacp/Core/Utils/Singleton.h>
 #include <eacp/Graphics/View/View-Linux.h>
 #include <eacp/Graphics/Window/LinuxWindowSurface-Linux.h>
 #include <eacp/Graphics/Window/LinuxWindowSystem-Linux.h>
@@ -83,19 +84,18 @@ bool hasX11Display()
 
 // Helpers that were asked to end and have not been reaped yet. Each is polled
 // with WNOHANG from the loop, so nothing ever waits on one: a helper that
-// lingers is sent SIGTERM, then SIGKILL.
+// lingers is sent SIGTERM, then SIGKILL. Immortal, and idle with no loop to
+// poll from, because a WebView may be destroyed during exit(), after this and
+// the callAfter scheduler would otherwise be gone; such a helper still ends on
+// the closed socket.
 class HelperReaper
 {
 public:
-    static HelperReaper& get()
-    {
-        static auto reaper = HelperReaper {};
-        return reaper;
-    }
+    static HelperReaper& get() { return Singleton::getImmortal<HelperReaper>(); }
 
     void reap(pid_t pid)
     {
-        if (pid <= 0 || tryReap(pid))
+        if (pid <= 0 || tryReap(pid) || !Threads::isEventLoopRunning())
             return;
 
         pending.push_back({pid, 0});

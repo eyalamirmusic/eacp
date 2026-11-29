@@ -49,5 +49,5 @@ else ()
 endif ()
 target_link_libraries(eacp-webview-test-main PUBLIC NanoTest eacp-core)
 # IPC::Lock serialises WebView test processes; see TestMain.cpp.
-target_link_libraries(eacp-webview-test-main PRIVATE eacp-network)
+target_link_libraries(eacp-webview-test-main PRIVATE eacp-network eacp-webview-test)
 set_default_target_setting(eacp-webview-test-main)

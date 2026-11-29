@@ -31,6 +31,12 @@ struct ToggleFixture
         instance.create();
     }
 
+    void shutdown()
+    {
+        driverImpl.reset();
+        instance.reset();
+    }
+
     ToggleRoot& root() { return instance->root; }
 
     AppDriver& open()
@@ -65,6 +71,8 @@ ToggleFixture& fixture()
         auto& self = Singleton::get<ToggleFixture>();
         Detail::restartRegistry().add(
             [] { Singleton::get<ToggleFixture>().restart(); });
+        Detail::shutdownRegistry().add(
+            [] { Singleton::get<ToggleFixture>().shutdown(); });
         return self;
     }();
     return instance;

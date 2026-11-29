@@ -40,6 +40,12 @@ struct TestApp
             readyCheck(*driverImpl);
     }
 
+    void shutdown()
+    {
+        driverImpl.reset();
+        instance.reset();
+    }
+
     // Installs a check to run after each construction (initial and
     // subsequent restarts). Applied immediately to the current
     // fixture. Returns *this for chaining inside createTestApp.
@@ -79,7 +85,15 @@ namespace Detail
 // list survives static-init ordering quirks.
 Vector<std::function<void()>>& restartRegistry();
 void runAllRestarts();
+Vector<std::function<void()>>& shutdownRegistry();
 } // namespace Detail
+
+// Destroys every fixture createTestApp<T>() made. The test main calls it once
+// the tests have run, while the event loop and every static the app's teardown
+// reaches are still alive: left to the fixture singletons, the apps would be
+// destroyed during exit(), after statics constructed later than them (the
+// callAfter scheduler, a backend's own registries) were already gone.
+void shutdownTestApps();
 
 // Returns the process-singleton TestApp<T>. On first call, registers
 // a type-erased restart hook so the test() wrapper rebuilds the
@@ -102,6 +116,8 @@ TestApp<T>& createTestApp(std::string_view readySelector = {})
 
         Detail::restartRegistry().add([]
                                       { Singleton::get<TestApp<T>>().restart(); });
+        Detail::shutdownRegistry().add([]
+                                       { Singleton::get<TestApp<T>>().shutdown(); });
 
         return self;
     }();
