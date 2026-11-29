@@ -125,7 +125,8 @@ Miro reflection (`MIRO_REFLECT`, `toJSON`, `fromJSON`), never hand-walked.
 - `getEnv(name)` / `getEnvValue(name)` / `setEnv` / `unsetEnv` — `Environment.h`
 - `Containers.h` — `Vector`, `OwnedVector`, `Array`, `Span`, `OwningPointer`
 - `Broadcaster.h` — `Broadcaster`, `Listener`
-- `Maths/` — `Vec`, `Mat4`, `Constants.h`
+- `Maths/` — `Vec`, `Mat4`, `Constants.h`; include `Maths/Maths.h` directly,
+  `Core.h` does not
 
 ## App — `Core/App/`
 

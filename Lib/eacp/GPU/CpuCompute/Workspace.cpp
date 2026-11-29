@@ -1,5 +1,7 @@
 #include "Workspace.h"
 
+#include "Lanes.h"
+
 #include <cstdint>
 #include <utility>
 

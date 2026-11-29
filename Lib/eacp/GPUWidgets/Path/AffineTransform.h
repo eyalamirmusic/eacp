@@ -18,15 +18,9 @@ namespace eacp::GPUWidgets
 // list is written in, so nothing has to be reversed at the call site.
 struct AffineTransform
 {
-    static constexpr AffineTransform translation(float x, float y)
-    {
-        return {1.f, 0.f, 0.f, 1.f, x, y};
-    }
+    static AffineTransform translation(float x, float y);
 
-    static constexpr AffineTransform scaling(float x, float y)
-    {
-        return {x, 0.f, 0.f, y, 0.f, 0.f};
-    }
+    static AffineTransform scaling(float x, float y);
 
     static AffineTransform rotation(float radians);
 
@@ -36,15 +30,7 @@ struct AffineTransform
                                          const Graphics::Point& centre);
 
     // This transform first, then `next`.
-    constexpr AffineTransform then(const AffineTransform& next) const
-    {
-        return {next.a * a + next.c * b,
-                next.b * a + next.d * b,
-                next.a * c + next.c * d,
-                next.b * c + next.d * d,
-                next.a * tx + next.c * ty + next.tx,
-                next.b * tx + next.d * ty + next.ty};
-    }
+    AffineTransform then(const AffineTransform& next) const;
 
     Graphics::Point apply(const Graphics::Point& point) const;
 
@@ -61,28 +47,20 @@ struct AffineTransform
     // itself picks for that.
     float getScaleFactor() const;
 
-    constexpr float getDeterminant() const { return a * d - b * c; }
+    float getDeterminant() const;
 
     // The transform that undoes this one, or the identity when there is none --
     // which is a matrix that collapsed the plane onto a line or a point, and has
     // no inverse to give. A caller that needs to know asks getDeterminant.
     AffineTransform inverted() const;
 
-    constexpr bool isIdentity() const
-    {
-        return a == 1.f && b == 0.f && c == 0.f && d == 1.f && tx == 0.f
-               && ty == 0.f;
-    }
+    bool isIdentity() const;
 
     // Exactly, since what asks is a cache deciding whether two things were
     // placed by the same matrix -- and two matrices composed the same way out of
     // the same numbers are bit-identical, while two that merely look alike are a
     // different placement and deserve their own entry.
-    constexpr bool operator==(const AffineTransform& other) const
-    {
-        return a == other.a && b == other.b && c == other.c && d == other.d
-               && tx == other.tx && ty == other.ty;
-    }
+    bool operator==(const AffineTransform& other) const = default;
 
     float a = 1.f;
     float b = 0.f;

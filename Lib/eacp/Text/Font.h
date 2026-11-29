@@ -1,7 +1,5 @@
 #pragma once
 
-#include "Common.h"
-
 #include <cstdint>
 #include <string>
 
@@ -98,17 +96,7 @@ constexpr int faceKeyOf(const FontVariant& variant)
 // systems, so asking for a literal one gets you a substitute on the others —
 // a proportional substitute, which quietly loses the property most callers of a
 // monospace family wanted in the first place.
-constexpr const char* defaultMonospaceFamily()
-{
-    if constexpr (Platform::isWindows())
-        return "Consolas";
-    else if constexpr (Platform::isLinux())
-        return "DejaVu Sans Mono";
-    else if constexpr (Platform::isAndroid())
-        return "monospace";
-    else
-        return "Menlo";
-}
+const char* defaultMonospaceFamily();
 
 // What to rasterize with.
 //

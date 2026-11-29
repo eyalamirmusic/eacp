@@ -8,12 +8,15 @@
 # Android one shapes a code point at a time.
 add_library(eacp-text STATIC
         Bidi.cpp
+        Font.cpp
         GlyphAtlas.cpp
         GlyphRasterizer.cpp
         GlyphRenderer.cpp
         ShelfPacker.cpp
         TextRenderer.cpp
-        UnicodeEmoji.cpp)
+        UnicodeBidiTables.cpp
+        UnicodeEmoji.cpp
+        Utf8.cpp)
 
 if (APPLE)
     target_sources(eacp-text PRIVATE GlyphRasterizer-Apple.mm)

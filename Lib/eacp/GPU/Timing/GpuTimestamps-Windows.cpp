@@ -1,6 +1,7 @@
 #include <eacp/Core/Utils/WinInclude.h>
 
 #include "GpuTimestamps.h"
+#include "PassShares.h"
 
 #include "../Device/Device.h"
 #include "../Windows/D3D12Types.h"

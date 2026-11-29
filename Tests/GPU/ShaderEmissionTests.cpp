@@ -48,19 +48,18 @@ int findStatement(const ShaderGraph& graph, StatementKind kind)
 
 using namespace ShaderEmissionTests;
 
-static_assert(getInterpolationTypeQualifier(
-                  Backend::Vulkan, defaultInterpolation(ValueType::Int).type)
-              == "flat ");
-static_assert(getInterpolationTypeQualifier(
-                  Backend::DirectX, defaultInterpolation(ValueType::UInt).type)
-              == "nointerpolation ");
-static_assert(getPositionSemantic(Backend::Metal) == " [[position]]");
-static_assert(getComponentSuffix(2) == ".z");
-static_assert(getIndexSwizzle(DispatchRank::TwoD) == ".xy");
-static_assert(getMetalSimdReduction(GroupReduction::Min) == "simd_min");
-
 auto tEmissionSpellings = test("ShaderEmission/spellingsMatchTheEmittedSource") = []
 {
+    check(getInterpolationTypeQualifier(Backend::Vulkan,
+                                        defaultInterpolation(ValueType::Int).type)
+          == "flat ");
+    check(getInterpolationTypeQualifier(Backend::DirectX,
+                                        defaultInterpolation(ValueType::UInt).type)
+          == "nointerpolation ");
+    check(getPositionSemantic(Backend::Metal) == " [[position]]");
+    check(getComponentSuffix(2) == ".z");
+    check(getIndexSwizzle(DispatchRank::TwoD) == ".xy");
+    check(getMetalSimdReduction(GroupReduction::Min) == "simd_min");
     check(printStagedSimdMatrixElement(StagedOperand::Left, "i")
           == "sgmScratch[sgmBase + i]");
     check(printStagedSimdMatrixElement(StagedOperand::Right, "i")

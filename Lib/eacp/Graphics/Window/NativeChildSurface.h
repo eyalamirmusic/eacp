@@ -104,30 +104,12 @@ private:
     float currentBackingScale() const;
 
     // Each platform calls it wherever the scale may have moved.
-    void reportBackingScale()
-    {
-        auto scale = currentBackingScale();
-
-        if (scale == reportedScale)
-            return;
-
-        auto seenBefore = reportedScale > 0.f;
-        reportedScale = scale;
-
-        if (seenBefore)
-            onBackingScaleChanged(scale);
-    }
+    void reportBackingScale();
 
     mutable float reportedScale = 0.f;
 
     struct Native;
     Pimpl<Native> impl;
 };
-
-inline float NativeChildSurface::backingScale() const
-{
-    reportedScale = currentBackingScale();
-    return reportedScale;
-}
 
 } // namespace eacp::Graphics

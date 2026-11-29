@@ -1,7 +1,5 @@
 #pragma once
 
-#include "PassShares.h"
-
 #include <eacp/Core/Utils/Pimpl.h>
 
 #include <cstdint>
@@ -9,6 +7,7 @@
 namespace eacp::GPU
 {
 class Device;
+struct PassActivity;
 
 // The backend half of frame timing: a fixed set of slots, each holding one
 // in-flight frame's raw GPU timestamps.

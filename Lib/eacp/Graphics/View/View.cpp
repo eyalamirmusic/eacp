@@ -1,6 +1,7 @@
 #include "View.h"
 #include "../Image/Image.h"
 #include "../Window/Window.h"
+#include <eacp/Core/Platform/Platform.h>
 #include <algorithm>
 #include <ranges>
 #include <utility>
@@ -19,6 +20,14 @@ bool isWithin(const View* view, const View& ancestor)
     return false;
 }
 } // namespace
+
+bool isPopupMenuClick(MouseButton button, const ModifierKeys& modifiers)
+{
+    if (button == MouseButton::Right)
+        return true;
+
+    return Platform::isMac() && button == MouseButton::Left && modifiers.control;
+}
 
 Image View::renderNativeContent(float)
 {

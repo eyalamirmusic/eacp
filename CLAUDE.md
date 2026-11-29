@@ -710,8 +710,8 @@ default handler turns into an exit). A host window the server reaped
 (`inferiorsGone`, or the container's own `DestroyNotify`) is never asked about
 again. `backingScale()` is the window's `LinuxWindowSurface::scale` (1 in
 none), and `onBackingScaleChanged` is fired from `sync()`, which every scale
-change already reaches; the header's inline `reportBackingScale` is the
-cross-platform half, comparing against the last value asked for or reported,
+change already reaches; `reportBackingScale` in `NativeChildSurface.cpp` is
+the cross-platform half, comparing against the last value asked for or reported,
 and macOS reports from `backingScaleChanged` while Windows reports on
 placement and on `WM_DPICHANGED_AFTERPARENT`.
 `Tests/Graphics/NativeChildSurfaceTests-Linux.cpp` is the suite: 17 cases in a plain-`main` binary like `EmbeddedViewTests`, a second xcb

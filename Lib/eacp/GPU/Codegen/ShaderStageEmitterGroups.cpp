@@ -104,6 +104,31 @@ constexpr std::string_view getBitsOfFloatFunction(Backend backend)
 
 } // namespace
 
+std::string_view getGroupScratchName(ValueType elementType)
+{
+    return elementType == ValueType::UInt ? "groupScratchU" : "groupScratch";
+}
+
+std::string_view getMetalSimdReduction(GroupReduction operation)
+{
+    switch (operation)
+    {
+        case GroupReduction::Sum:
+            return "simd_sum";
+        case GroupReduction::Max:
+            return "simd_max";
+        case GroupReduction::Min:
+            return "simd_min";
+    }
+
+    return "simd_sum";
+}
+
+std::string_view getGroupLaneName(Backend backend)
+{
+    return backend == Backend::Vulkan ? "gl_LocalInvocationIndex" : "groupLane";
+}
+
 int getThreadsPerGroup(const ShaderGraph& graph)
 {
     return graph.threadGroupShape().threadCount();

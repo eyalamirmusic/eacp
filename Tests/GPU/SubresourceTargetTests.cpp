@@ -262,9 +262,6 @@ void main()
 }
 )";
 
-static_assert(vulkanComputeTextureBinding(0) == 8);
-static_assert(vulkanComputeTextureBinding(1) == 9);
-
 bool canTest()
 {
     return Device::shared().isValid();
@@ -522,6 +519,12 @@ void drawInto(const Texture& texture, int level, int slice, bool depth = false)
     check(passWidth == extent(texture.width(), level));
 }
 } // namespace
+
+auto tSubresourceComputeBindings = test("Subresource/computeTextureBindings") = []
+{
+    check(vulkanComputeTextureBinding(0) == 8);
+    check(vulkanComputeTextureBinding(1) == 9);
+};
 
 auto tSubresourceRenderLevel = test("Subresource/aPassRendersIntoOneLevel") = []
 {

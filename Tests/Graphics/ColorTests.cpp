@@ -1,27 +1,25 @@
 #include "Common.h"
 
-// Color's constructors and withAlpha are constexpr so a theme -- a table of
-// named colours -- can be a compile-time constant rather than something built
-// during static initialisation.
+// Color's constructors, gray and withAlpha are constexpr so a theme -- a table
+// of named colours -- can be a compile-time constant rather than something
+// built during static initialisation. The named, packed and 8-bit factories
+// are defined out of line and are checked at run time below.
 //
-// The static_asserts are the real test: they fail the *build* if a definition
-// moves back out of line, which is the only way this property can regress. The
-// runtime checks that follow exist so the arithmetic itself stays covered.
+// The static_asserts fail the *build* if one of the constexpr members moves
+// out of line, which is the only way that property can regress.
 
 using namespace nano;
 using namespace eacp::Graphics;
 
 namespace
 {
-// Every form a palette would use, evaluated at compile time. A constructor
-// that stops being constexpr breaks compilation here, not at some call site
-// deep in an app.
+// Every constexpr form a palette would use, evaluated at compile time. A
+// constructor that stops being constexpr breaks compilation here, not at some
+// call site deep in an app.
 constexpr auto defaultColor = Color {};
 constexpr auto rgb = Color {0.25f, 0.5f, 0.75f};
 constexpr auto rgba = Color {0.25f, 0.5f, 0.75f, 0.5f};
 constexpr auto grayed = Color::gray(0.5f);
-constexpr auto white = Color::white();
-constexpr auto black = Color::black(0.25f);
 constexpr auto faded = rgb.withAlpha(0.5f);
 
 static_assert(defaultColor.a == 1.f, "a default Color is opaque");
@@ -29,8 +27,6 @@ static_assert(rgb.r == 0.25f && rgb.g == 0.5f && rgb.b == 0.75f);
 static_assert(rgb.a == 1.f, "the alpha argument defaults to opaque");
 static_assert(rgba.a == 0.5f);
 static_assert(grayed.r == grayed.g && grayed.g == grayed.b);
-static_assert(white.r == 1.f && white.a == 1.f);
-static_assert(black.r == 0.f && black.a == 0.25f);
 static_assert(faded.a == 0.5f && faded.r == rgb.r, "withAlpha keeps the hue");
 
 // A whole palette as one compile-time table, which is the shape this change
@@ -47,21 +43,28 @@ constexpr auto theme = Theme {.background = Color {0.11f, 0.12f, 0.15f},
                               .accent = Color {0.4f, 0.6f, 0.9f}};
 
 static_assert(theme.accent.b == 0.9f);
-
-// The named, packed and 8-bit forms are constexpr too, so a palette can be
-// written the way a designer hands it over.
-constexpr auto packed = Color::fromARGB(0x80ff0000u);
-constexpr auto opaqueHex = Color::fromRGB(0x00ff00u);
-constexpr auto bytes = Color::fromRGBA8(0, 0, 255, 255);
-constexpr auto halfway = Color::black().interpolatedWith(Color::white(), 0.5f);
-
-static_assert(packed.r == 1.f && packed.g == 0.f && packed.a == 128.f / 255.f);
-static_assert(opaqueHex.g == 1.f && opaqueHex.a == 1.f);
-static_assert(bytes.b == 1.f && bytes.r == 0.f);
-static_assert(halfway.r == 0.5f && halfway.a == 1.f);
-static_assert(Color::transparent().a == 0.f);
-static_assert(Color::fromARGB(0xff336699u).toARGB() == 0xff336699u);
 } // namespace
+
+auto tColorPaletteForms = test("Color/paletteFormsGiveTheirChannels") = []
+{
+    auto white = Color::white();
+    auto black = Color::black(0.25f);
+
+    check(white.r == 1.f && white.a == 1.f);
+    check(black.r == 0.f && black.a == 0.25f);
+
+    auto packed = Color::fromARGB(0x80ff0000u);
+    auto opaqueHex = Color::fromRGB(0x00ff00u);
+    auto bytes = Color::fromRGBA8(0, 0, 255, 255);
+    auto halfway = Color::black().interpolatedWith(Color::white(), 0.5f);
+
+    check(packed.r == 1.f && packed.g == 0.f && packed.a == 128.f / 255.f);
+    check(opaqueHex.g == 1.f && opaqueHex.a == 1.f);
+    check(bytes.b == 1.f && bytes.r == 0.f);
+    check(halfway.r == 0.5f && halfway.a == 1.f);
+    check(Color::transparent().a == 0.f);
+    check(Color::fromARGB(0xff336699u).toARGB() == 0xff336699u);
+};
 
 auto tColorDefaultsToOpaqueBlack = test("Color/defaultsToOpaqueBlack") = []
 {

@@ -7,9 +7,11 @@ target_sources(eacp-graphics PRIVATE
         Image/ImageOps.cpp
         Input/GameInput.cpp
         Input/GameInputQueue.cpp
+        Input/HidKeyCodes.cpp
         Layers/Layer.cpp
         Menu/Menu.cpp
         Menu/MenuCommands.cpp
+        View/Magnify.cpp
         View/MouseCursor.cpp
         Primitives/FontOptions.cpp
         Primitives/Primitives.cpp
@@ -97,6 +99,7 @@ if (APPLE)
                 Window/KeyForwarding.cpp
                 Window/KeyForwarding-macOS.mm
                 Window/KeyGrab-macOS.mm
+                Window/NativeChildSurface.cpp
                 Window/NativeChildSurface-macOS.mm
                 Window/Window-macOS.mm)
         target_link_libraries(eacp-graphics PRIVATE
@@ -131,6 +134,7 @@ elseif (WIN32)
             Window/KeyForwarding.cpp
             Window/KeyForwarding-Windows.cpp
             Window/KeyGrab-Windows.cpp
+            Window/NativeChildSurface.cpp
             Window/NativeChildSurface-Windows.cpp
             Window/Window-Windows.cpp
             Window/WindowGeometry-Windows.cpp)
@@ -206,6 +210,7 @@ elseif (UNIX)
             Window/LinuxWindowNative-Linux.cpp
             Window/LinuxWindowSurface-Linux.cpp
             Window/LinuxWindowSystem-Linux.cpp
+            Window/NativeChildSurface.cpp
             Window/NativeChildSurface-Linux.cpp
             Window/WaylandClipboard-Linux.cpp
             Window/WaylandDisplay-Linux.cpp

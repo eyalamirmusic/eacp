@@ -16,9 +16,9 @@ using Rect = Geometry::Rectangle<float>;
 // path builders, so every rounded-rect call site fits the radius first.
 float clampedCornerRadius(const Rect& rect, float radius);
 
-// Defined inline and constexpr so themes can be compile-time constants: a
-// palette is a table of named colors, and building one at static-init time
-// costs nothing and lets it live in rodata.
+// The constructors, gray and withAlpha are constexpr so a theme written with
+// them can be a compile-time table that lives in rodata. The named, packed and
+// 8-bit factories are defined out of line.
 struct Color
 {
     constexpr Color() = default;
@@ -36,90 +36,49 @@ struct Color
         return {value, value, value, alpha};
     }
 
-    static constexpr Color white(float alpha = 1.f)
-    {
-        return {1.f, 1.f, 1.f, alpha};
-    }
-    static constexpr Color black(float alpha = 1.f)
-    {
-        return {0.f, 0.f, 0.f, alpha};
-    }
+    static Color white(float alpha = 1.f);
+    static Color black(float alpha = 1.f);
 
     // Fully transparent black: what a fill that should draw nothing holds, and
     // the far end of a fade to nothing.
-    static constexpr Color transparent() { return {0.f, 0.f, 0.f, 0.f}; }
+    static Color transparent();
 
     // The pure primaries and secondaries, each channel at 0 or 1. Note that
     // green is the full-intensity (0, 1, 0) -- the colour CSS and JUCE call
     // "lime" -- and not their darker 0x008000 "green".
-    static constexpr Color red(float alpha = 1.f) { return {1.f, 0.f, 0.f, alpha}; }
-    static constexpr Color green(float alpha = 1.f)
-    {
-        return {0.f, 1.f, 0.f, alpha};
-    }
-    static constexpr Color blue(float alpha = 1.f) { return {0.f, 0.f, 1.f, alpha}; }
-    static constexpr Color yellow(float alpha = 1.f)
-    {
-        return {1.f, 1.f, 0.f, alpha};
-    }
-    static constexpr Color cyan(float alpha = 1.f) { return {0.f, 1.f, 1.f, alpha}; }
-    static constexpr Color magenta(float alpha = 1.f)
-    {
-        return {1.f, 0.f, 1.f, alpha};
-    }
+    static Color red(float alpha = 1.f);
+    static Color green(float alpha = 1.f);
+    static Color blue(float alpha = 1.f);
+    static Color yellow(float alpha = 1.f);
+    static Color cyan(float alpha = 1.f);
+    static Color magenta(float alpha = 1.f);
 
     // 8-bit channels, 0-255 each -- what a design tool or a colour picker hands
     // over.
-    static constexpr Color fromRGBA8(std::uint8_t red8,
-                                     std::uint8_t green8,
-                                     std::uint8_t blue8,
-                                     std::uint8_t alpha8 = 255)
-    {
-        return {static_cast<float>(red8) / 255.f,
-                static_cast<float>(green8) / 255.f,
-                static_cast<float>(blue8) / 255.f,
-                static_cast<float>(alpha8) / 255.f};
-    }
+    static Color fromRGBA8(std::uint8_t red8,
+                           std::uint8_t green8,
+                           std::uint8_t blue8,
+                           std::uint8_t alpha8 = 255);
 
     // A packed 0xAARRGGBB, the layout juce::Colour takes. The alpha byte is
     // part of the value, so 0xff0000 is a *transparent* red -- write
     // 0xffff0000, or use fromRGB for a colour without one.
-    static constexpr Color fromARGB(std::uint32_t argb)
-    {
-        return fromRGBA8(static_cast<std::uint8_t>((argb >> 16) & 0xff),
-                         static_cast<std::uint8_t>((argb >> 8) & 0xff),
-                         static_cast<std::uint8_t>(argb & 0xff),
-                         static_cast<std::uint8_t>((argb >> 24) & 0xff));
-    }
+    static Color fromARGB(std::uint32_t argb);
 
     // A packed opaque 0xRRGGBB, the way a colour is written in CSS. Any bits
     // above the low 24 are ignored.
-    static constexpr Color fromRGB(std::uint32_t rgb, float alpha = 1.f)
-    {
-        return fromARGB(rgb | 0xff000000u).withAlpha(alpha);
-    }
+    static Color fromRGB(std::uint32_t rgb, float alpha = 1.f);
 
     // The inverse of fromARGB: each channel clamped to [0, 1] and rounded to
     // the nearest byte.
-    constexpr std::uint32_t toARGB() const
-    {
-        return (toByte(a) << 24) | (toByte(r) << 16) | (toByte(g) << 8) | toByte(b);
-    }
+    std::uint32_t toARGB() const;
 
     constexpr Color withAlpha(float alpha) const { return {r, g, b, alpha}; }
 
     // The straight blend from this colour (0) to `other` (1), alpha included,
     // as juce::Colour::interpolatedWith. `proportion` is clamped to [0, 1], so
     // an overshooting animation curve cannot push a channel out of range.
-    constexpr Color interpolatedWith(const Color& other, float proportion) const
-    {
-        auto t = proportion < 0.f ? 0.f : (proportion > 1.f ? 1.f : proportion);
-
-        return {r + (other.r - r) * t,
-                g + (other.g - g) * t,
-                b + (other.b - b) * t,
-                a + (other.a - a) * t};
-    }
+    Color interpolatedWith(const Color& other, float proportion) const;
 
     Color brighter(float amount = 0.1f) const;
     Color darker(float amount = 0.1f) const;
@@ -128,13 +87,6 @@ struct Color
     float g = 0.f;
     float b = 0.f;
     float a = 1.f;
-
-private:
-    static constexpr std::uint32_t toByte(float channel)
-    {
-        auto clamped = channel < 0.f ? 0.f : (channel > 1.f ? 1.f : channel);
-        return static_cast<std::uint32_t>(clamped * 255.f + 0.5f);
-    }
 };
 
 struct GradientStop

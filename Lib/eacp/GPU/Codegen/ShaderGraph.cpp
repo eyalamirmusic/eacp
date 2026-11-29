@@ -227,6 +227,114 @@ const std::string& graphResourceName(const Vector<std::string>& names, int slot)
 }
 } // namespace
 
+ShaderStage stageOf(ShaderBuiltIn which)
+{
+    switch (which)
+    {
+        case ShaderBuiltIn::VertexId:
+        case ShaderBuiltIn::InstanceId:
+            return ShaderStage::Vertex;
+
+        case ShaderBuiltIn::FragmentCoordinate:
+        case ShaderBuiltIn::FrontFacing:
+        case ShaderBuiltIn::SampleIndex:
+        case ShaderBuiltIn::SampleMask:
+            return ShaderStage::Fragment;
+
+        case ShaderBuiltIn::LocalIndex:
+        case ShaderBuiltIn::GroupCount:
+        case ShaderBuiltIn::SimdLaneIndex:
+        case ShaderBuiltIn::SimdGroupSize:
+            return ShaderStage::Compute;
+    }
+
+    return ShaderStage::Fragment;
+}
+
+ValueType builtInType(ShaderBuiltIn which)
+{
+    switch (which)
+    {
+        case ShaderBuiltIn::FragmentCoordinate:
+            return ValueType::Float4;
+        case ShaderBuiltIn::FrontFacing:
+            return ValueType::Bool;
+        case ShaderBuiltIn::GroupCount:
+            return ValueType::UInt3;
+        case ShaderBuiltIn::VertexId:
+        case ShaderBuiltIn::InstanceId:
+        case ShaderBuiltIn::SampleIndex:
+        case ShaderBuiltIn::SampleMask:
+        case ShaderBuiltIn::LocalIndex:
+        case ShaderBuiltIn::SimdLaneIndex:
+        case ShaderBuiltIn::SimdGroupSize:
+            return ValueType::UInt;
+    }
+
+    return ValueType::UInt;
+}
+
+bool isFlatSampling(InterpolationSampling sampling)
+{
+    return sampling == InterpolationSampling::First
+           || sampling == InterpolationSampling::Either;
+}
+
+bool isValidInterpolation(ValueType type, Interpolation interpolation)
+{
+    const auto isFlat = interpolation.type == InterpolationType::Flat;
+
+    if (isFlat != isFlatSampling(interpolation.sampling))
+        return false;
+
+    return isFlat || !(isSignedInteger(type) || isUnsignedInteger(type));
+}
+
+Interpolation defaultInterpolation(ValueType type)
+{
+    if (isSignedInteger(type) || isUnsignedInteger(type))
+        return Interpolation::flat();
+
+    return Interpolation::perspective();
+}
+
+bool isStorageAccess(TextureAccess access)
+{
+    return access == TextureAccess::Write || access == TextureAccess::Read
+           || access == TextureAccess::ReadWrite;
+}
+
+bool isLayered(TextureKind kind)
+{
+    return kind == TextureKind::Texture2DArray || kind == TextureKind::Depth2DArray
+           || kind == TextureKind::CubeArray || kind == TextureKind::DepthCubeArray;
+}
+
+bool isDepth(TextureKind kind)
+{
+    return kind == TextureKind::Depth2D || kind == TextureKind::Depth2DArray
+           || kind == TextureKind::DepthCube || kind == TextureKind::DepthCubeArray;
+}
+
+bool isCubeKind(TextureKind kind)
+{
+    return kind == TextureKind::Cube || kind == TextureKind::CubeArray
+           || kind == TextureKind::DepthCube || kind == TextureKind::DepthCubeArray;
+}
+
+bool usesImplicitDerivatives(TextureFunction function)
+{
+    return function == TextureFunction::Sample || function == TextureFunction::Bias
+           || function == TextureFunction::Compare;
+}
+
+bool isComparisonFunction(TextureFunction function)
+{
+    return function == TextureFunction::Compare
+           || function == TextureFunction::CompareLevel
+           || function == TextureFunction::GatherCompare;
+}
+
 struct ShaderGraph::Caches
 {
     std::map<ConstantKey, int> constants;

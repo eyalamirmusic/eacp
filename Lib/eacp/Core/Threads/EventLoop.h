@@ -90,25 +90,7 @@ void scheduleStartup(const Callback& func);
 // `timeout` elapses. Returns true if the predicate was met, false on
 // timeout. Must be called on the main thread, and must not be re-entered
 // from inside another event-loop callback.
-template <typename Predicate>
-bool runEventLoopUntil(Predicate ready,
+bool runEventLoopUntil(const std::function<bool()>& ready,
                        Time::MS timeout,
-                       Time::MS slice = Time::MS {20})
-{
-    if (ready())
-        return true;
-
-    auto deadline = Time::Deadline {timeout};
-
-    while (!deadline.expired())
-    {
-        auto remaining = deadline.remaining();
-        runEventLoopFor(slice < remaining ? slice : remaining);
-
-        if (ready())
-            return true;
-    }
-
-    return ready();
-}
+                       Time::MS slice = Time::MS {20});
 } // namespace eacp::Threads

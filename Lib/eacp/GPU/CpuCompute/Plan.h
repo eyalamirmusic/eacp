@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Lanes.h"
+#include "Word.h"
 
 #include <eacp/GPU/Codegen/OverrideValues.h>
 #include <eacp/GPU/Codegen/ShaderGraph.h>

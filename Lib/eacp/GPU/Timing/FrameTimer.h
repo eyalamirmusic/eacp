@@ -3,6 +3,8 @@
 #include "FrameTimings.h"
 #include "GpuTimestamps.h"
 
+#include <eacp/Core/Utils/Containers.h>
+
 #include <string_view>
 
 namespace eacp::GPU

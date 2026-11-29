@@ -1,6 +1,8 @@
 #include "Common.h"
 #include "PrecompiledTestBlobs.h"
 
+#include <eacp/Core/Utils/Hash.h>
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/GPU/Shader/PrecompiledShaders.h>
 
 // A ShaderLibrary loads the native binary a build compiled from its exact

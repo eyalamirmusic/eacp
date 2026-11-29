@@ -230,4 +230,152 @@ std::string wrapInParentheses(const std::string& expression)
 {
     return Strings::format("({})", expression);
 }
+
+std::string_view getDialectTypeName(Backend backend, ValueType type)
+{
+    if (backend == Backend::Vulkan)
+        return glslTypeName(type);
+
+    return backend == Backend::DirectX ? hlslTypeName(type) : typeName(type);
+}
+
+std::string_view getHalfLiteralSuffix(Backend backend)
+{
+    if (backend == Backend::Metal)
+        return "h";
+
+    return backend == Backend::Vulkan ? "hf" : "";
+}
+
+std::string_view getMetalInterpolation(Interpolation interpolation)
+{
+    if (interpolation.type == InterpolationType::Flat)
+        return " [[flat]]";
+
+    const auto linear = interpolation.type == InterpolationType::Linear;
+
+    switch (interpolation.sampling)
+    {
+        case InterpolationSampling::Centroid:
+            return linear ? " [[centroid_no_perspective]]"
+                          : " [[centroid_perspective]]";
+        case InterpolationSampling::Sample:
+            return linear ? " [[sample_no_perspective]]" : " [[sample_perspective]]";
+        default:
+            return linear ? " [[center_no_perspective]]" : std::string_view {};
+    }
+}
+
+std::string_view getInterpolationTypeQualifier(Backend backend,
+                                               InterpolationType type)
+{
+    if (type == InterpolationType::Flat)
+        return backend == Backend::Vulkan ? "flat " : "nointerpolation ";
+
+    return type == InterpolationType::Linear ? "noperspective " : "";
+}
+
+std::string_view getSamplingQualifier(InterpolationSampling sampling)
+{
+    if (sampling == InterpolationSampling::Centroid)
+        return "centroid ";
+
+    return sampling == InterpolationSampling::Sample ? "sample " : "";
+}
+
+std::string getAttributeSemantic(Backend backend, int index)
+{
+    if (backend == Backend::Vulkan)
+        return {};
+
+    if (backend == Backend::Metal)
+        return Strings::format(" [[attribute({})]]", index);
+
+    return Strings::format(" : TEXCOORD{}", index);
+}
+
+std::string
+    getVaryingSemantic(Backend backend, int index, Interpolation interpolation)
+{
+    if (backend == Backend::Metal)
+        return std::string {getMetalInterpolation(interpolation)};
+
+    if (backend != Backend::DirectX)
+        return {};
+
+    return Strings::format(" : TEXCOORD{}", index);
+}
+
+std::string_view getPositionSemantic(Backend backend)
+{
+    if (backend == Backend::Vulkan)
+        return {};
+
+    if (backend == Backend::Metal)
+        return " [[position]]";
+
+    return " : SV_Position";
+}
+
+std::string getInterpolationQualifier(Backend backend, Interpolation interpolation)
+{
+    if (backend == Backend::Metal)
+        return {};
+
+    return std::string {getInterpolationTypeQualifier(backend, interpolation.type)}
+           + std::string {getSamplingQualifier(interpolation.sampling)};
+}
+
+std::string getLocationLayout(int index)
+{
+    return Strings::format("layout(location = {}) ", index);
+}
+
+std::string getAttributeName(Backend backend, int slot)
+{
+    if (backend == Backend::Vulkan)
+        return Strings::format("attr{}", slot);
+
+    return Strings::format("input.a{}", slot);
+}
+
+std::string getVaryingName(Backend backend, int index)
+{
+    if (backend == Backend::Vulkan)
+        return Strings::format("vary{}", index);
+
+    return Strings::format("input.v{}", index);
+}
+
+std::string_view getComponentSuffix(int component)
+{
+    if (component == 0)
+        return ".x";
+
+    return component == 1 ? ".y" : ".z";
+}
+
+std::string_view getGridExtentName(int component)
+{
+    if (component == 0)
+        return "width";
+
+    return component == 1 ? "height" : "depth";
+}
+
+int getGridExtentCount(DispatchRank rank)
+{
+    if (rank == DispatchRank::OneD)
+        return 1;
+
+    return rank == DispatchRank::TwoD ? 2 : 3;
+}
+
+std::string_view getIndexSwizzle(DispatchRank rank)
+{
+    if (rank == DispatchRank::OneD)
+        return ".x";
+
+    return rank == DispatchRank::TwoD ? ".xy" : ".xyz";
+}
 } // namespace eacp::GPU::ShaderEmission

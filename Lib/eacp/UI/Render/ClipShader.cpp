@@ -17,4 +17,24 @@ GPU::Float clipCoverage(const GPU::Float2& position,
 
     return inside * sample(atlas, mask.xy() + place * mask.zw()).x();
 }
+
+void packClipMask(const ClipMask& clip,
+                  const Rect& opaqueUV,
+                  Array<float, 4>& region,
+                  Array<float, 4>& mask)
+{
+    using Slot = Array<float, 4>;
+
+    if (clip.isEmpty())
+    {
+        region = Slot {0.f, 0.f, 0.f, 0.f};
+        mask = Slot {opaqueUV.x, opaqueUV.y, opaqueUV.w, opaqueUV.h};
+        return;
+    }
+
+    region = Slot {
+        clip.region.x, clip.region.y, 1.f / clip.region.w, 1.f / clip.region.h};
+
+    mask = Slot {clip.uv.x, clip.uv.y, clip.uv.w, clip.uv.h};
+}
 } // namespace eacp::UI

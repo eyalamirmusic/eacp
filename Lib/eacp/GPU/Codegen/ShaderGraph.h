@@ -116,52 +116,8 @@ enum class ShaderBuiltIn
     SimdGroupSize
 };
 
-constexpr ShaderStage stageOf(ShaderBuiltIn which)
-{
-    switch (which)
-    {
-        case ShaderBuiltIn::VertexId:
-        case ShaderBuiltIn::InstanceId:
-            return ShaderStage::Vertex;
-
-        case ShaderBuiltIn::FragmentCoordinate:
-        case ShaderBuiltIn::FrontFacing:
-        case ShaderBuiltIn::SampleIndex:
-        case ShaderBuiltIn::SampleMask:
-            return ShaderStage::Fragment;
-
-        case ShaderBuiltIn::LocalIndex:
-        case ShaderBuiltIn::GroupCount:
-        case ShaderBuiltIn::SimdLaneIndex:
-        case ShaderBuiltIn::SimdGroupSize:
-            return ShaderStage::Compute;
-    }
-
-    return ShaderStage::Fragment;
-}
-
-constexpr ValueType builtInType(ShaderBuiltIn which)
-{
-    switch (which)
-    {
-        case ShaderBuiltIn::FragmentCoordinate:
-            return ValueType::Float4;
-        case ShaderBuiltIn::FrontFacing:
-            return ValueType::Bool;
-        case ShaderBuiltIn::GroupCount:
-            return ValueType::UInt3;
-        case ShaderBuiltIn::VertexId:
-        case ShaderBuiltIn::InstanceId:
-        case ShaderBuiltIn::SampleIndex:
-        case ShaderBuiltIn::SampleMask:
-        case ShaderBuiltIn::LocalIndex:
-        case ShaderBuiltIn::SimdLaneIndex:
-        case ShaderBuiltIn::SimdGroupSize:
-            return ValueType::UInt;
-    }
-
-    return ValueType::UInt;
-}
+ShaderStage stageOf(ShaderBuiltIn which);
+ValueType builtInType(ShaderBuiltIn which);
 
 // WGSL's @interpolate(type, sampling) on a varying. Perspective-correct at the
 // pixel centre is what a varying gets unasked; Linear drops the perspective
@@ -212,31 +168,13 @@ struct Interpolation
     constexpr bool operator==(const Interpolation& other) const = default;
 };
 
-constexpr bool isFlatSampling(InterpolationSampling sampling)
-{
-    return sampling == InterpolationSampling::First
-           || sampling == InterpolationSampling::Either;
-}
+bool isFlatSampling(InterpolationSampling sampling);
 
 // What WGSL accepts: flat with first or either, the other two with center,
 // centroid or sample, and an integer varying only flat.
-constexpr bool isValidInterpolation(ValueType type, Interpolation interpolation)
-{
-    const auto isFlat = interpolation.type == InterpolationType::Flat;
+bool isValidInterpolation(ValueType type, Interpolation interpolation);
 
-    if (isFlat != isFlatSampling(interpolation.sampling))
-        return false;
-
-    return isFlat || !(isSignedInteger(type) || isUnsignedInteger(type));
-}
-
-constexpr Interpolation defaultInterpolation(ValueType type)
-{
-    if (isSignedInteger(type) || isUnsignedInteger(type))
-        return Interpolation::flat();
-
-    return Interpolation::perspective();
-}
+Interpolation defaultInterpolation(ValueType type);
 
 // How a kernel accesses a storage buffer: a read-only input (Metal device
 // const / D3D SRV), a writable output (Metal device / D3D UAV), or an atomic
@@ -276,11 +214,7 @@ enum class TextureAccess
     Sampler
 };
 
-constexpr bool isStorageAccess(TextureAccess access)
-{
-    return access == TextureAccess::Write || access == TextureAccess::Read
-           || access == TextureAccess::ReadWrite;
-}
+bool isStorageAccess(TextureAccess access);
 
 // Whether a storage texture may be declared in this format: every format a
 // kernel can be asked to store to, which is every uncompressed one but
@@ -383,23 +317,9 @@ enum class TextureKind
     DepthCubeArray
 };
 
-constexpr bool isLayered(TextureKind kind)
-{
-    return kind == TextureKind::Texture2DArray || kind == TextureKind::Depth2DArray
-           || kind == TextureKind::CubeArray || kind == TextureKind::DepthCubeArray;
-}
-
-constexpr bool isDepth(TextureKind kind)
-{
-    return kind == TextureKind::Depth2D || kind == TextureKind::Depth2DArray
-           || kind == TextureKind::DepthCube || kind == TextureKind::DepthCubeArray;
-}
-
-constexpr bool isCubeKind(TextureKind kind)
-{
-    return kind == TextureKind::Cube || kind == TextureKind::CubeArray
-           || kind == TextureKind::DepthCube || kind == TextureKind::DepthCubeArray;
-}
+bool isLayered(TextureKind kind);
+bool isDepth(TextureKind kind);
+bool isCubeKind(TextureKind kind);
 
 // What a TextureFunction node does. Sample, Bias and Compare take the level
 // from the fragment's derivatives and are fragment-stage only; the rest run in
@@ -417,18 +337,8 @@ enum class TextureFunction
     Load
 };
 
-constexpr bool usesImplicitDerivatives(TextureFunction function)
-{
-    return function == TextureFunction::Sample || function == TextureFunction::Bias
-           || function == TextureFunction::Compare;
-}
-
-constexpr bool isComparisonFunction(TextureFunction function)
-{
-    return function == TextureFunction::Compare
-           || function == TextureFunction::CompareLevel
-           || function == TextureFunction::GatherCompare;
-}
+bool usesImplicitDerivatives(TextureFunction function);
+bool isComparisonFunction(TextureFunction function);
 
 std::string_view textureFunctionName(TextureFunction function);
 TextureFunction textureFunctionNamed(std::string_view name);

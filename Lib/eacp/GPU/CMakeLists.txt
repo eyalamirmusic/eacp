@@ -18,6 +18,7 @@ target_sources(eacp-gpu-codegen PRIVATE
         Codegen/PackedScalars.cpp
         Codegen/PackedVertex.cpp
         Codegen/Samplers.cpp
+        Codegen/ShaderBindings.cpp
         Codegen/ShaderBuilder.cpp
         Codegen/ShaderComputeEmitter.cpp
         Codegen/ShaderDeclarations.cpp
@@ -38,12 +39,14 @@ target_sources(eacp-gpu-codegen PRIVATE
         Codegen/ShaderStruct.cpp
         Codegen/ShaderStructEmission.cpp
         Codegen/ShaderTexturePrinter.cpp
+        Codegen/ShaderTypes.cpp
         Codegen/ShaderValue.cpp
         Codegen/TextureFunctions.cpp
         Codegen/UniformLayout.cpp
         Pipeline/VertexLayout.cpp
         Shader/CompilationInfo.cpp
         Shader/PipelineConstants.cpp
+        Shader/PrecompiledNames.cpp
         Shader/ShaderSource.cpp
         Texture/Texture.cpp)
 
@@ -91,11 +94,13 @@ target_sources(eacp-gpu PRIVATE
         Frame/OcclusionQueries.cpp
         Frame/RenderPass.cpp
         Pipeline/RenderPipeline.cpp
+        Shader/Dxc.cpp
         Shader/PrecompiledShaders.cpp
         Shader/ShaderLibrary.cpp
         Shader/ShaderLibraryCache.cpp
         Timing/CommandTimer.cpp
         Timing/FrameTimer.cpp
+        Timing/PassShares.cpp
         Texture/MipChain.cpp
         Texture/Sampler.cpp
         Texture/TextureShape.cpp
