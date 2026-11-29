@@ -618,7 +618,6 @@ template <typename T>
 static std::string formatHexAs(T value)
 {
     constexpr auto hexDigitsPerByte = std::size_t {2};
-    constexpr auto hexBase = 16;
     constexpr auto width = sizeof(T) * hexDigitsPerByte;
 
     auto digits = std::array<char, width> {};
