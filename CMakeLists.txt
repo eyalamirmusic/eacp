@@ -74,7 +74,9 @@ endif ()
 #   EACP_HAS_TEXT    a glyph rasterizer: Text, UI, the portable half of SVG.
 #   EACP_HAS_CONTEXT the platform's own 2D tier: Context, Font, the codecs.
 #   EACP_HAS_CAPTURE Camera, CameraView; Video, VideoView but not on iOS or Android.
-#   EACP_HAS_WEBVIEW a native web runtime (WKWebView, WebView2).
+#   EACP_HAS_WEBVIEW a native web runtime (WKWebView, WebView2, and on Linux
+#                    WebKitGTK 4.1 or WPE WebKit where pkg-config finds one;
+#                    EACP_LINUX_WEBVIEW says which).
 #   EACP_HAS_COREML  a Core ML runtime: the ML module's runner.
 set(EACP_HAS_DRAW OFF)
 
@@ -108,8 +110,51 @@ endif ()
 
 set(EACP_HAS_WEBVIEW OFF)
 
+option(EACP_REQUIRE_WEBVIEW
+        "Fail the configure when the platform's web runtime is not found" OFF)
+
 if (EACP_HAS_DRAW AND EACP_BUILD_WEBVIEW AND (APPLE OR WIN32))
     set(EACP_HAS_WEBVIEW ON)
+elseif (EACP_HAS_GPU AND EACP_BUILD_WEBVIEW AND LINUX AND NOT ANDROID)
+    # Which WebKit the Linux WebView runs: gtk is WebKitGTK 4.1 in the
+    # eacp-webkit-helper process, embedded over XEmbed (every distribution
+    # packages it); wpe is WPE WebKit 2.0 in process (Debian only). auto takes
+    # gtk where webkit2gtk-4.1 is found and wpe otherwise.
+    set(EACP_LINUX_WEBVIEW_BACKEND "auto" CACHE STRING
+            "The Linux WebView's engine: auto, gtk or wpe")
+    set_property(CACHE EACP_LINUX_WEBVIEW_BACKEND PROPERTY STRINGS auto gtk wpe)
+
+    include(FindWebKitGTK)
+    include(FindWPE)
+
+    set(EACP_LINUX_WEBVIEW "")
+
+    if (EACP_LINUX_WEBVIEW_BACKEND STREQUAL "gtk" AND EACP_WEBKITGTK_FOUND)
+        set(EACP_LINUX_WEBVIEW gtk)
+    elseif (EACP_LINUX_WEBVIEW_BACKEND STREQUAL "wpe" AND EACP_WPE_FOUND)
+        set(EACP_LINUX_WEBVIEW wpe)
+    elseif (EACP_LINUX_WEBVIEW_BACKEND STREQUAL "auto")
+        if (EACP_WEBKITGTK_FOUND)
+            set(EACP_LINUX_WEBVIEW gtk)
+        elseif (EACP_WPE_FOUND)
+            set(EACP_LINUX_WEBVIEW wpe)
+        endif ()
+    endif ()
+
+    if (EACP_LINUX_WEBVIEW)
+        set(EACP_HAS_WEBVIEW ON)
+        message(STATUS "WebView: the Linux backend is ${EACP_LINUX_WEBVIEW}")
+    elseif (EACP_REQUIRE_WEBVIEW)
+        message(FATAL_ERROR
+                "EACP_REQUIRE_WEBVIEW is on and no WebKit was found for "
+                "EACP_LINUX_WEBVIEW_BACKEND=${EACP_LINUX_WEBVIEW_BACKEND}. "
+                "On Debian/Ubuntu: sudo apt-get install libwebkit2gtk-4.1-dev")
+    else ()
+        message(STATUS
+                "WebView: no WebKit found for EACP_LINUX_WEBVIEW_BACKEND="
+                "${EACP_LINUX_WEBVIEW_BACKEND}, so the WebView module is off. "
+                "On Debian/Ubuntu: sudo apt-get install libwebkit2gtk-4.1-dev")
+    endif ()
 endif ()
 
 set(EACP_HAS_COREML OFF)

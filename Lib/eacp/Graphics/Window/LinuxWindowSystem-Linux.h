@@ -30,6 +30,12 @@ enum class LinuxWindowSystem
 // EACP_HEADLESS. Decided once per copy.
 LinuxWindowSystem linuxPreferredWindowSystem();
 
+// A module this copy links that needs X11 windows (eacp-webview, whose page is
+// embedded over XEmbed) says so from a static initialiser: a standalone app
+// then takes X11 even where a compositor answers. EACP_WINDOW_SYSTEM still
+// wins. Too late once the preference has been decided.
+void linuxPreferX11();
+
 // The preferred backend's primary output, and nothing when it has no
 // connection, no output, or no mode yet.
 struct LinuxOutput

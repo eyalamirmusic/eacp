@@ -1,3 +1,4 @@
+#include "TestApp.h"
 #include "TestCrashGuard.h"
 #include <eacp/Core/Core.h>
 #include <eacp/Network/IPC/Lock.h>
@@ -104,6 +105,7 @@ struct TestRunner
         // Let the platform crash guard know the real result before WebView2
         // teardown can fault during process shutdown (see TestCrashGuard).
         eacp::WebView::Test::markTestShutdown(gExitCode);
+        eacp::WebView::Test::shutdownTestApps();
         eacp::Apps::quit();
     }
 

@@ -162,7 +162,7 @@ Vulkan, and Wayland or X11 with Vulkan.
 | GPU and the shader EDSL | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Compute kernels on the CPU | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Text, sprites, UI components, SVG | ✅ | ✅ | ✅ | ✅ | ✅ |
-| WebView | ✅ | ✅ | ✅ | — | — |
+| WebView | ✅ | ✅ | ✅ | — | ✅ |
 | Camera | ✅ | ✅ | ✅ | ✅ | — |
 | Video | ✅ | ✅ | — | — | — |
 | ML through Core ML | ✅ | — | ✅ | — | — |
@@ -181,7 +181,10 @@ Linux is a real Wayland or X11 window with input, clipboard, fractional
 scaling and mouse lock, shows the menu bar an app hands to macOS and Windows
 inside the window with its shortcuts bound, and can run every window and GPU
 test with no display
-server at all; [`Docs/Linux.md`](Docs/Linux.md) is the full account.
+server at all; [`Docs/Linux.md`](Docs/Linux.md) is the full account. The
+Linux WebView needs WebKitGTK 4.1 installed on the user's machine, which every
+major distribution packages, and shows its page in an X11 window, so on a
+Wayland desktop an app with a WebView runs under XWayland.
 
 CI builds and tests macOS, Windows x64 and ARM64, and Linux (including the
 graphics stack on Mesa's software Vulkan under Weston and Xvfb), and builds

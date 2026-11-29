@@ -19,7 +19,11 @@
 // container, unmapped, on the root until it is placed in a window again.
 //
 // The client is spoken to in XEmbed: the embedder sizes it, maps it as its
-// _XEMBED_INFO says, tells it it is embedded and gives it the focus it asks for.
+// _XEMBED_INFO says, tells it it is embedded, gives it the focus it asks for
+// and tells it when the window it is in gains or loses the focus, and when it
+// loses its own. The container redirects its children's configure and map
+// requests, as GtkSocket does, so a client that sizes itself is answered with
+// the container's size rather than shown at its own first.
 //
 // File-scope names carry an x11Child prefix: this is one unity TU under
 // EACP_CI_BUILD.
@@ -32,8 +36,11 @@ constexpr uint32_t x11ChildXembedVersion = 0;
 constexpr uint32_t x11ChildXembedMapped = 1u << 0;
 
 constexpr uint32_t x11ChildXembedEmbeddedNotify = 0;
+constexpr uint32_t x11ChildXembedWindowActivate = 1;
+constexpr uint32_t x11ChildXembedWindowDeactivate = 2;
 constexpr uint32_t x11ChildXembedRequestFocus = 3;
 constexpr uint32_t x11ChildXembedFocusIn = 4;
+constexpr uint32_t x11ChildXembedFocusOut = 5;
 constexpr uint32_t x11ChildXembedFocusCurrent = 0;
 
 // A press, release or motion the client leaves unselected stops here rather
@@ -104,6 +111,78 @@ X11Connection* x11ChildLiveConnection()
         return nullptr;
 
     return connection;
+}
+
+// A client destroys its window on its own time, so it may be gone by the time
+// it is told something, and the BadWindow that earns is nobody's mistake: the
+// request is checked and its error discarded rather than logged.
+void x11ChildTellClient(xcb_connection_t* xcb,
+                        xcb_window_t window,
+                        uint32_t mask,
+                        const void* event)
+{
+    const auto cookie = xcb_send_event_checked(
+        xcb, 0, window, mask, static_cast<const char*>(event));
+
+    xcb_discard_reply(xcb, cookie.sequence);
+}
+
+// A grab is a menu or a drag holding the keyboard for a moment, and
+// NotifyPointer the pointer crossing: neither moves the focus anywhere.
+bool x11ChildIgnoresFocusEvent(const xcb_focus_in_event_t& event)
+{
+    return event.mode == XCB_NOTIFY_MODE_GRAB || event.mode == XCB_NOTIFY_MODE_UNGRAB
+           || event.detail == XCB_NOTIFY_DETAIL_POINTER;
+}
+
+// A FocusIn of these details means the focus is on a window below the one told.
+bool x11ChildFocusIsBelow(uint8_t detail)
+{
+    return detail == XCB_NOTIFY_DETAIL_VIRTUAL
+           || detail == XCB_NOTIFY_DETAIL_NONLINEAR_VIRTUAL;
+}
+
+xcb_window_t x11ChildParentOf(xcb_connection_t* xcb, xcb_window_t window)
+{
+    xcb_generic_error_t* error = nullptr;
+    auto* tree = xcb_query_tree_reply(xcb, xcb_query_tree(xcb, window), &error);
+
+    std::free(error);
+
+    if (tree == nullptr)
+        return XCB_NONE;
+
+    const auto parent = tree->parent;
+    std::free(tree);
+
+    return parent;
+}
+
+// Whether the X focus is on the window or anywhere inside it, for a container
+// arriving in a window that already has it and so will say nothing.
+bool x11ChildFocusIsWithin(X11Connection& connection, xcb_window_t window)
+{
+    auto* xcb = connection.getConnection();
+    auto* reply = xcb_get_input_focus_reply(xcb, xcb_get_input_focus(xcb), nullptr);
+
+    if (reply == nullptr)
+        return false;
+
+    auto focus = reply->focus;
+    std::free(reply);
+
+    const auto root = connection.getScreen()->root;
+
+    while (focus != XCB_NONE && focus != XCB_INPUT_FOCUS_POINTER_ROOT
+           && focus != root)
+    {
+        if (focus == window)
+            return true;
+
+        focus = x11ChildParentOf(xcb, focus);
+    }
+
+    return false;
 }
 } // namespace
 
@@ -178,11 +257,14 @@ struct NativeChildSurface::Native final : LinuxNativeChild
 
         // No background, so what is behind shows until the client paints.
         // SubstructureNotify is how a client arriving, leaving or dying is
-        // heard, StructureNotify how the container's own death is.
-        const uint32_t values[] = {XCB_BACK_PIXMAP_NONE,
-                                   XCB_EVENT_MASK_STRUCTURE_NOTIFY
-                                       | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY,
-                                   x11ChildNoPropagateMask};
+        // heard, StructureNotify how the container's own death is,
+        // SubstructureRedirect how its own configure and map requests come to
+        // us to answer, and FocusChange how the focus entering or leaving it is.
+        const uint32_t values[] = {
+            XCB_BACK_PIXMAP_NONE,
+            XCB_EVENT_MASK_STRUCTURE_NOTIFY | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY
+                | XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT | XCB_EVENT_MASK_FOCUS_CHANGE,
+            x11ChildNoPropagateMask};
 
         xcb_create_window(xcb,
                           XCB_COPY_FROM_PARENT,
@@ -207,6 +289,7 @@ struct NativeChildSurface::Native final : LinuxNativeChild
             this, [this](const xcb_generic_event_t& event) { handleEvent(event); });
 
         mapped = false;
+        hostActive = x11ChildFocusIsWithin(connection, parent);
 
         linuxKeepMenuBarAbove(owner, containerHandle(connection));
     }
@@ -236,6 +319,7 @@ struct NativeChildSurface::Native final : LinuxNativeChild
                                 x11ClampPosition(newPixels.y));
 
             linuxKeepMenuBarAbove(owner, containerHandle(connection));
+            setHostActive(connection, x11ChildFocusIsWithin(connection, parent));
         }
 
         host = &newHost;
@@ -299,6 +383,7 @@ struct NativeChildSurface::Native final : LinuxNativeChild
         auto* xcb = connection->getConnection();
 
         setMapped(*connection, false);
+        setHostActive(*connection, false);
         xcb_reparent_window(xcb, container, connection->getScreen()->root, 0, 0);
         connection->flush();
 
@@ -362,6 +447,8 @@ struct NativeChildSurface::Native final : LinuxNativeChild
         host = nullptr;
         mapped = false;
         pixels = {};
+        hostActive = false;
+        clientFocused = false;
         clients.clear();
     }
 
@@ -432,9 +519,199 @@ struct NativeChildSurface::Native final : LinuxNativeChild
                 clientMessage(x11ChildEventAs<xcb_client_message_event_t>(event));
                 break;
 
+            case XCB_CONFIGURE_REQUEST:
+            {
+                const auto& request =
+                    x11ChildEventAs<xcb_configure_request_event_t>(event);
+
+                if (request.parent == container)
+                    answerConfigureRequest(request.window);
+                break;
+            }
+
+            case XCB_MAP_REQUEST:
+            {
+                const auto& request =
+                    x11ChildEventAs<xcb_map_request_event_t>(event);
+
+                if (request.parent == container)
+                    answerMapRequest(request.window);
+                break;
+            }
+
+            case XCB_FOCUS_IN:
+            case XCB_FOCUS_OUT:
+                focusChanged(x11ChildEventAs<xcb_focus_in_event_t>(event),
+                             (event.response_type & ~0x80) == XCB_FOCUS_IN);
+                break;
+
             default:
                 break;
         }
+    }
+
+    // The embedder decides the client's size, so whatever it asked for, it is
+    // given the container's, and told so as ICCCM says a refused request is:
+    // with a synthetic ConfigureNotify in root coordinates.
+    void answerConfigureRequest(xcb_window_t window)
+    {
+        auto* connection = x11ChildLiveConnection();
+
+        if (connection == nullptr)
+            return;
+
+        auto* xcb = connection->getConnection();
+
+        fillContainer(*connection, window);
+
+        auto notify = xcb_configure_notify_event_t {};
+        notify.response_type = XCB_CONFIGURE_NOTIFY;
+        notify.event = window;
+        notify.window = window;
+        notify.above_sibling = XCB_NONE;
+        notify.width = (uint16_t) x11ClampSize(pixels.width);
+        notify.height = (uint16_t) x11ClampSize(pixels.height);
+
+        xcb_generic_error_t* error = nullptr;
+
+        if (auto* origin = xcb_translate_coordinates_reply(
+                xcb,
+                xcb_translate_coordinates(
+                    xcb, container, connection->getScreen()->root, 0, 0),
+                &error))
+        {
+            notify.x = origin->dst_x;
+            notify.y = origin->dst_y;
+            std::free(origin);
+        }
+
+        std::free(error);
+
+        x11ChildTellClient(xcb, window, XCB_EVENT_MASK_STRUCTURE_NOTIFY, &notify);
+        connection->flush();
+    }
+
+    // An XEmbed client is mapped by its flag, whatever it asks; anything else
+    // is mapped when it asks to be.
+    void answerMapRequest(xcb_window_t window)
+    {
+        auto* connection = x11ChildLiveConnection();
+
+        if (connection == nullptr)
+            return;
+
+        if (!applyXembedInfo(*connection, window))
+            xcb_map_window(connection->getConnection(), window);
+
+        connection->flush();
+    }
+
+    void focusChanged(const xcb_focus_in_event_t& event, bool focusIn)
+    {
+        auto* connection = x11ChildLiveConnection();
+
+        if (connection == nullptr || x11ChildIgnoresFocusEvent(event))
+            return;
+
+        if (event.event == container)
+            containerFocusChanged(*connection, event, focusIn);
+        else if (event.event == parent && host != nullptr)
+            hostFocusChanged(*connection, event, focusIn);
+        else
+            return;
+
+        connection->flush();
+    }
+
+    // The focus is in a client exactly while it is below the container: a
+    // FocusIn onto a window inside, or a FocusOut from the container down
+    // into one. Every other way of leaving takes it from the client.
+    void containerFocusChanged(X11Connection& connection,
+                               const xcb_focus_in_event_t& event,
+                               bool focusIn)
+    {
+        const auto inside = focusIn ? x11ChildFocusIsBelow(event.detail)
+                                    : event.detail == XCB_NOTIFY_DETAIL_INFERIOR;
+
+        setClientFocused(connection, inside);
+    }
+
+    // The window the container is in is active while the focus is on it or
+    // anywhere inside it. Focus on that window itself is the host having taken
+    // the keyboard back, whatever the client was last told.
+    void hostFocusChanged(X11Connection& connection,
+                          const xcb_focus_in_event_t& event,
+                          bool focusIn)
+    {
+        if (focusIn)
+        {
+            setHostActive(connection, true);
+
+            if (!x11ChildFocusIsBelow(event.detail))
+                setClientFocused(connection, false);
+        }
+        else if (event.detail != XCB_NOTIFY_DETAIL_INFERIOR)
+        {
+            setHostActive(connection, false);
+        }
+    }
+
+    void setHostActive(X11Connection& connection, bool active)
+    {
+        if (hostActive == active)
+            return;
+
+        hostActive = active;
+
+        sendToXembedClients(connection,
+                            active ? x11ChildXembedWindowActivate
+                                   : x11ChildXembedWindowDeactivate,
+                            0);
+    }
+
+    void setClientFocused(X11Connection& connection, bool focused)
+    {
+        if (clientFocused == focused)
+            return;
+
+        clientFocused = focused;
+
+        sendToXembedClients(connection,
+                            focused ? x11ChildXembedFocusIn : x11ChildXembedFocusOut,
+                            focused ? x11ChildXembedFocusCurrent : 0);
+    }
+
+    void sendToXembedClients(X11Connection& connection,
+                             uint32_t opcode,
+                             uint32_t detail)
+    {
+        for (const auto& client: clients)
+            if (client.xembed)
+                sendXembed(connection, client.window, opcode, detail, 0, 0);
+    }
+
+    // What a client is told once it is known to speak XEmbed, which may be
+    // long after it arrived: gtk_plug_new(id) sets _XEMBED_INFO only after the
+    // window it made inside is announced.
+    void announceEmbedding(X11Connection& connection, xcb_window_t window)
+    {
+        sendXembed(connection,
+                   window,
+                   x11ChildXembedEmbeddedNotify,
+                   0,
+                   container,
+                   x11ChildXembedVersion);
+
+        if (hostActive)
+            sendXembed(connection, window, x11ChildXembedWindowActivate, 0, 0, 0);
+
+        if (clientFocused)
+            sendXembed(connection,
+                       window,
+                       x11ChildXembedFocusIn,
+                       x11ChildXembedFocusCurrent,
+                       0,
+                       0);
     }
 
     struct Client
@@ -474,13 +751,7 @@ struct NativeChildSurface::Native final : LinuxNativeChild
         fillContainer(*connection, window);
 
         // After the selection, so a change made in between is not missed.
-        if (applyXembedInfo(*connection, window))
-            sendXembed(*connection,
-                       window,
-                       x11ChildXembedEmbeddedNotify,
-                       0,
-                       container,
-                       x11ChildXembedVersion);
+        applyXembedInfo(*connection, window);
 
         connection->flush();
     }
@@ -522,7 +793,7 @@ struct NativeChildSurface::Native final : LinuxNativeChild
     }
 
     // True when the client speaks XEmbed. Its mapped flag is then the
-    // embedder's to act on; a client without one maps itself.
+    // embedder's to act on; a client without one is mapped when it asks.
     bool applyXembedInfo(X11Connection& connection, xcb_window_t window)
     {
         auto* client = findClient(window);
@@ -552,7 +823,11 @@ struct NativeChildSurface::Native final : LinuxNativeChild
         if (!valid)
             return false;
 
-        client->xembed = true;
+        if (!client->xembed)
+        {
+            client->xembed = true;
+            announceEmbedding(connection, window);
+        }
 
         if ((flags & x11ChildXembedMapped) != 0)
             xcb_map_window(xcb, window);
@@ -573,6 +848,8 @@ struct NativeChildSurface::Native final : LinuxNativeChild
         if (message.data.data32[1] != x11ChildXembedRequestFocus)
             return;
 
+        auto granted = false;
+
         for (const auto& client: clients)
         {
             if (!client.xembed)
@@ -582,13 +859,17 @@ struct NativeChildSurface::Native final : LinuxNativeChild
                                 XCB_INPUT_FOCUS_PARENT,
                                 client.window,
                                 XCB_CURRENT_TIME);
-            sendXembed(*connection,
-                       client.window,
-                       x11ChildXembedFocusIn,
-                       x11ChildXembedFocusCurrent,
-                       0,
-                       0);
+            granted = true;
         }
+
+        if (!granted)
+            return;
+
+        // Told at once rather than when the focus arrives, and told again if
+        // it already had it: the FocusIn that follows then changes nothing.
+        clientFocused = true;
+        sendToXembedClients(
+            *connection, x11ChildXembedFocusIn, x11ChildXembedFocusCurrent);
 
         connection->flush();
     }
@@ -611,11 +892,8 @@ struct NativeChildSurface::Native final : LinuxNativeChild
         message.data.data32[3] = data1;
         message.data.data32[4] = data2;
 
-        xcb_send_event(connection.getConnection(),
-                       0,
-                       window,
-                       XCB_EVENT_MASK_NO_EVENT,
-                       reinterpret_cast<const char*>(&message));
+        x11ChildTellClient(
+            connection.getConnection(), window, XCB_EVENT_MASK_NO_EVENT, &message);
     }
 
     // Once per surface, and only for the case a host can do something about.
@@ -646,6 +924,11 @@ struct NativeChildSurface::Native final : LinuxNativeChild
     X11ChildPixels pixels;
     bool mapped = false;
     bool warnedAboutWayland = false;
+
+    // What the XEmbed clients were last told: whether the window the container
+    // is in has the focus, and whether a client inside has it.
+    bool hostActive = false;
+    bool clientFocused = false;
 
     Vector<Client> clients;
 };
