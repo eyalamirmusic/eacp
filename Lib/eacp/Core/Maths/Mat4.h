@@ -4,7 +4,6 @@
 #include "Vec.h"
 
 #include <limits>
-#include <utility>
 
 namespace eacp::Maths
 {
@@ -21,9 +20,9 @@ namespace eacp::Maths
 // neutral value, and the one a transform left unset should behave as.
 struct Mat4
 {
-    static constexpr Mat4 translation(const Vec3& offset);
-    static constexpr Mat4 scale(const Vec3& factors);
-    static constexpr Mat4 scale(float factor);
+    static Mat4 translation(const Vec3& offset);
+    static Mat4 scale(const Vec3& factors);
+    static Mat4 scale(float factor);
 
     static Mat4 rotationX(float radians);
     static Mat4 rotationY(float radians);
@@ -40,7 +39,7 @@ struct Mat4
                              float nearZ,
                              float farZ = std::numeric_limits<float>::infinity());
 
-    static constexpr Mat4 orthographic(
+    static Mat4 orthographic(
         float left, float right, float bottom, float top, float nearZ, float farZ);
 
     // The view matrix for a camera at eye looking at target. `up` only has to
@@ -65,16 +64,16 @@ struct Mat4
             at(index, row) = value[row];
     }
 
-    constexpr Mat4 transposed() const;
+    Mat4 transposed() const;
 
     // A singular matrix has no inverse, and the identity comes back for one, so
     // the result stays usable rather than turning into a block of NaNs.
-    constexpr Mat4 inverted() const;
+    Mat4 inverted() const;
 
     // The determinant of the upper-left 3x3: how the transform scales volume,
     // translation and projection left out. Negative for a mirroring transform,
     // which is what flips a triangle's winding and so the face to cull.
-    constexpr float linearDeterminant() const;
+    float linearDeterminant() const;
 
     constexpr const float* data() const { return values.data(); }
 
@@ -88,190 +87,20 @@ struct Mat4
     // clang-format on
 };
 
-constexpr Mat4 Mat4::translation(const Vec3& offset)
-{
-    auto result = Mat4 {};
-    result.setColumn(3, {offset.x, offset.y, offset.z, 1.f});
-
-    return result;
-}
-
-constexpr Mat4 Mat4::scale(const Vec3& factors)
-{
-    auto result = Mat4 {};
-
-    for (auto axis = 0; axis < 3; ++axis)
-        result.at(axis, axis) = factors[axis];
-
-    return result;
-}
-
-constexpr Mat4 Mat4::scale(float factor)
-{
-    return scale(Vec3 {factor, factor, factor});
-}
-
-constexpr Mat4 Mat4::orthographic(
-    float left, float right, float bottom, float top, float nearZ, float farZ)
-{
-    auto width = right - left;
-    auto height = top - bottom;
-    auto depth = nearZ - farZ;
-
-    auto result = Mat4 {};
-    result.setColumn(0, {2.f / width, 0.f, 0.f, 0.f});
-    result.setColumn(1, {0.f, 2.f / height, 0.f, 0.f});
-    result.setColumn(2, {0.f, 0.f, 1.f / depth, 0.f});
-    result.setColumn(
-        3, {-(right + left) / width, -(top + bottom) / height, nearZ / depth, 1.f});
-
-    return result;
-}
-
-constexpr Mat4 Mat4::transposed() const
-{
-    auto result = Mat4 {};
-
-    for (auto column = 0; column < 4; ++column)
-        for (auto row = 0; row < 4; ++row)
-            result.at(row, column) = at(column, row);
-
-    return result;
-}
-
-namespace detail
-{
-constexpr void swapRows(Mat4& matrix, int a, int b)
-{
-    for (auto column = 0; column < 4; ++column)
-        std::swap(matrix.at(column, a), matrix.at(column, b));
-}
-} // namespace detail
-
-// Gauss-Jordan with partial pivoting: `working` is driven to the identity and
-// the same operations, applied to a matrix that starts as the identity, leave
-// the inverse behind.
-constexpr Mat4 Mat4::inverted() const
-{
-    auto working = *this;
-    auto result = Mat4 {};
-
-    for (auto pivot = 0; pivot < 4; ++pivot)
-    {
-        auto best = pivot;
-
-        for (auto row = pivot + 1; row < 4; ++row)
-            if (magnitude(working.at(pivot, row))
-                > magnitude(working.at(pivot, best)))
-                best = row;
-
-        if (magnitude(working.at(pivot, best)) < epsilon)
-            return {};
-
-        detail::swapRows(working, pivot, best);
-        detail::swapRows(result, pivot, best);
-
-        auto inversePivot = 1.f / working.at(pivot, pivot);
-
-        for (auto column = 0; column < 4; ++column)
-        {
-            working.at(column, pivot) *= inversePivot;
-            result.at(column, pivot) *= inversePivot;
-        }
-
-        for (auto row = 0; row < 4; ++row)
-        {
-            if (row == pivot)
-                continue;
-
-            auto factor = working.at(pivot, row);
-
-            for (auto column = 0; column < 4; ++column)
-            {
-                working.at(column, row) -= factor * working.at(column, pivot);
-                result.at(column, row) -= factor * result.at(column, pivot);
-            }
-        }
-    }
-
-    return result;
-}
-
-constexpr float Mat4::linearDeterminant() const
-{
-    return dot(column(0).xyz(), cross(column(1).xyz(), column(2).xyz()));
-}
-
-constexpr Mat4 operator*(const Mat4& a, const Mat4& b)
-{
-    auto result = Mat4 {};
-
-    for (auto column = 0; column < 4; ++column)
-        for (auto row = 0; row < 4; ++row)
-        {
-            auto sum = 0.f;
-
-            for (auto k = 0; k < 4; ++k)
-                sum += a.at(k, row) * b.at(column, k);
-
-            result.at(column, row) = sum;
-        }
-
-    return result;
-}
-
-constexpr Mat4& operator*=(Mat4& a, const Mat4& b)
-{
-    return a = a * b;
-}
-
-constexpr Vec4 operator*(const Mat4& matrix, const Vec4& vector)
-{
-    auto result = Vec4 {};
-
-    for (auto row = 0; row < 4; ++row)
-    {
-        auto sum = 0.f;
-
-        for (auto column = 0; column < 4; ++column)
-            sum += matrix.at(column, row) * vector[column];
-
-        result[row] = sum;
-    }
-
-    return result;
-}
+Mat4 operator*(const Mat4& a, const Mat4& b);
+Mat4& operator*=(Mat4& a, const Mat4& b);
+Vec4 operator*(const Mat4& matrix, const Vec4& vector);
 
 // A position: translated, and divided through by w so a projection matrix gives
 // back the point it lands on rather than a homogeneous one.
-constexpr Vec3 transformPoint(const Mat4& matrix, const Vec3& point)
-{
-    auto transformed = matrix * Vec4 {point.x, point.y, point.z, 1.f};
-
-    if (transformed.w == 0.f)
-        return transformed.xyz();
-
-    return transformed.xyz() / transformed.w;
-}
+Vec3 transformPoint(const Mat4& matrix, const Vec3& point);
 
 // A direction: rotated and scaled, never translated. A normal wants the inverse
 // transpose instead whenever the transform scales non-uniformly.
-constexpr Vec3 transformDirection(const Mat4& matrix, const Vec3& direction)
-{
-    auto transformed = matrix * Vec4 {direction.x, direction.y, direction.z, 0.f};
-    return transformed.xyz();
-}
+Vec3 transformDirection(const Mat4& matrix, const Vec3& direction);
 
 // What to compare two matrices with: exact equality holds for one that was
 // assembled rather than computed, and stops holding the moment a product or an
 // inverse has rounded anything.
-constexpr bool nearlyEqual(const Mat4& a, const Mat4& b, float allowed = tolerance)
-{
-    for (auto column = 0; column < 4; ++column)
-        for (auto row = 0; row < 4; ++row)
-            if (!nearlyEqual(a.at(column, row), b.at(column, row), allowed))
-                return false;
-
-    return true;
-}
+bool nearlyEqual(const Mat4& a, const Mat4& b, float allowed = tolerance);
 } // namespace eacp::Maths

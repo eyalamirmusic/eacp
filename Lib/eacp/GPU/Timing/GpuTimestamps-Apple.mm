@@ -2,6 +2,7 @@
 
 #include "GpuTimestamps.h"
 #include "PassSamples-Apple.h"
+#include "PassShares.h"
 
 #include "../Device/Device.h"
 

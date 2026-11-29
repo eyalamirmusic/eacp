@@ -418,7 +418,7 @@ struct SharedPassTimes
 SharedPassTimes sharePassTimesOf(const PassActivity* activity, int passCount)
 {
     auto result = SharedPassTimes {};
-    sharePassTimes<maxPasses>(activity, passCount, result.shares, result.spans);
+    sharePassTimes(activity, passCount, result.shares, result.spans);
     return result;
 }
 

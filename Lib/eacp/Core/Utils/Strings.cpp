@@ -1,7 +1,9 @@
 #include "Strings.h"
 
+#include <array>
 #include <cctype>
 #include <cerrno>
+#include <charconv>
 #include <clocale>
 #include <cmath>
 #include <cstdlib>
@@ -547,6 +549,105 @@ bool Detail::parseFloating(std::string_view s, float& out)
 bool Detail::parseFloating(std::string_view s, double& out)
 {
     return parseFloatingAs(s, out);
+}
+
+template <typename T>
+static bool parseIntegerAs(std::string_view s, T& out)
+{
+    auto* last = s.data() + s.size();
+    auto [ptr, ec] = std::from_chars(s.data(), last, out);
+    return ec == std::errc {} && ptr == last;
+}
+
+bool Detail::parseInteger(std::string_view s, char& out)
+{
+    return parseIntegerAs(s, out);
+}
+
+bool Detail::parseInteger(std::string_view s, signed char& out)
+{
+    return parseIntegerAs(s, out);
+}
+
+bool Detail::parseInteger(std::string_view s, unsigned char& out)
+{
+    return parseIntegerAs(s, out);
+}
+
+bool Detail::parseInteger(std::string_view s, short& out)
+{
+    return parseIntegerAs(s, out);
+}
+
+bool Detail::parseInteger(std::string_view s, unsigned short& out)
+{
+    return parseIntegerAs(s, out);
+}
+
+bool Detail::parseInteger(std::string_view s, int& out)
+{
+    return parseIntegerAs(s, out);
+}
+
+bool Detail::parseInteger(std::string_view s, unsigned int& out)
+{
+    return parseIntegerAs(s, out);
+}
+
+bool Detail::parseInteger(std::string_view s, long& out)
+{
+    return parseIntegerAs(s, out);
+}
+
+bool Detail::parseInteger(std::string_view s, unsigned long& out)
+{
+    return parseIntegerAs(s, out);
+}
+
+bool Detail::parseInteger(std::string_view s, long long& out)
+{
+    return parseIntegerAs(s, out);
+}
+
+bool Detail::parseInteger(std::string_view s, unsigned long long& out)
+{
+    return parseIntegerAs(s, out);
+}
+
+template <typename T>
+static std::string formatHexAs(T value)
+{
+    constexpr auto hexDigitsPerByte = std::size_t {2};
+    constexpr auto width = sizeof(T) * hexDigitsPerByte;
+
+    auto digits = std::array<char, width> {};
+    const auto end =
+        std::to_chars(digits.data(), digits.data() + width, value, hexBase).ptr;
+    const auto digitCount = static_cast<std::size_t>(end - digits.data());
+
+    auto text = std::string(width - digitCount, '0');
+    text.append(digits.data(), digitCount);
+    return text;
+}
+
+std::string formatHex(std::uint8_t value)
+{
+    return formatHexAs(value);
+}
+
+std::string formatHex(std::uint16_t value)
+{
+    return formatHexAs(value);
+}
+
+std::string formatHex(std::uint32_t value)
+{
+    return formatHexAs(value);
+}
+
+std::string formatHex(std::uint64_t value)
+{
+    return formatHexAs(value);
 }
 
 std::optional<bool> tryParseBool(std::string_view s)

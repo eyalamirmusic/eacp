@@ -3,6 +3,40 @@
 namespace eacp::Video
 {
 
+int framePixelBytes(FramePixelFormat format, int width, int height)
+{
+    auto pixels = width * height;
+    return format == FramePixelFormat::NV12 ? pixels + pixels / 2 : pixels * 4;
+}
+
+YuvTransform yuvTransformFor(YuvMatrix matrix, bool fullRange)
+{
+    // The red and blue luma weights each matrix is defined by; everything else
+    // follows from them.
+    auto kr = matrix == YuvMatrix::BT709 ? 0.2126f : 0.299f;
+    auto kb = matrix == YuvMatrix::BT709 ? 0.0722f : 0.114f;
+    auto kg = 1.0f - kr - kb;
+
+    auto transform = YuvTransform {};
+
+    transform.lumaOffset = fullRange ? 0.0f : 16.0f / 255.0f;
+    transform.lumaScale = fullRange ? 1.0f : 255.0f / 219.0f;
+    transform.chromaOffset = 128.0f / 255.0f;
+    transform.chromaScale = fullRange ? 1.0f : 255.0f / 224.0f;
+
+    transform.redV = 2.0f * (1.0f - kr);
+    transform.greenU = 2.0f * kb * (1.0f - kb) / kg;
+    transform.greenV = 2.0f * kr * (1.0f - kr) / kg;
+    transform.blueU = 2.0f * (1.0f - kb);
+
+    return transform;
+}
+
+YuvMatrix yuvMatrixForHeight(int height)
+{
+    return height > 576 ? YuvMatrix::BT709 : YuvMatrix::BT601;
+}
+
 struct VideoFrame::Payload
 {
     Payload(void* bufferToUse, Releaser releaseToUse, const FrameInfo& infoToUse)

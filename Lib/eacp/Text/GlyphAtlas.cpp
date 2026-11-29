@@ -1,6 +1,8 @@
 #include "GlyphAtlas.h"
 #include "Utf8.h"
 
+#include <eacp/GPU/Device/Device.h>
+
 #include <algorithm>
 #include <cstring>
 

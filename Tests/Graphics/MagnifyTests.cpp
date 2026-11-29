@@ -1,5 +1,7 @@
 #include "Common.h"
 
+#include <eacp/Graphics/View/Magnify.h>
+
 #include <cmath>
 
 using namespace nano;
@@ -49,7 +51,7 @@ auto tMagnifyDefaults = test("Magnify/eventDefaultsToNoZoom") = []
 
 auto tFromMagnification = test("Magnify/magnificationBecomesAScaleFactor") = []
 {
-    static_assert(magnifyScaleFromMagnification(0.0) == 1.f);
+    check(magnifyScaleFromMagnification(0.0) == 1.f);
 
     check(near(magnifyScaleFromMagnification(0.25), 1.25f));
     check(near(magnifyScaleFromMagnification(-0.2), 0.8f));
@@ -60,7 +62,7 @@ auto tFromMagnification = test("Magnify/magnificationBecomesAScaleFactor") = []
 
 auto tBetweenDistances = test("Magnify/theRatioOfTwoPinchDistancesIsTheScale") = []
 {
-    static_assert(magnifyScaleBetweenDistances(100.0, 100.0) == 1.f);
+    check(magnifyScaleBetweenDistances(100.0, 100.0) == 1.f);
 
     check(near(magnifyScaleBetweenDistances(100.0, 125.0), 1.25f));
     check(near(magnifyScaleBetweenDistances(200.0, 150.0), 0.75f));

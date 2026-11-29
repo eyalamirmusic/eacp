@@ -1,0 +1,18 @@
+#include "Font.h"
+
+#include <eacp/Core/Platform/Platform.h>
+
+namespace eacp::Text
+{
+const char* defaultMonospaceFamily()
+{
+    if constexpr (Platform::isWindows())
+        return "Consolas";
+    else if constexpr (Platform::isLinux())
+        return "DejaVu Sans Mono";
+    else if constexpr (Platform::isAndroid())
+        return "monospace";
+    else
+        return "Menlo";
+}
+} // namespace eacp::Text

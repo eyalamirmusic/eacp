@@ -71,7 +71,7 @@ Placement
     return placement;
 }
 
-constexpr Sprites::YuvTransform yuvTransformFor(YuvMatrix matrix, bool fullRange)
+Sprites::YuvTransform yuvTransformFor(YuvMatrix matrix, bool fullRange)
 {
     auto kr = matrix == YuvMatrix::BT709 ? 0.2126f : 0.299f;
     auto kb = matrix == YuvMatrix::BT709 ? 0.0722f : 0.114f;

@@ -3,6 +3,9 @@
 #include "GlyphRasterizer.h"
 #include "ShelfPacker.h"
 
+#include <eacp/GPU/Texture/Texture.h>
+#include <eacp/Graphics/Primitives/Primitives.h>
+
 #include <cstdint>
 #include <functional>
 #include <optional>

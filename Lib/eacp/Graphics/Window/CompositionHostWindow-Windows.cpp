@@ -4,6 +4,7 @@
 #include "../Helpers/SystemAppearance.h"
 #include "../Image/ImageOps.h"
 #include "../Layers/NativeLayer-Windows.h"
+#include "../View/Magnify.h"
 
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/Singleton.h>
@@ -1131,8 +1132,7 @@ bool CompositionHostWindow::dispatchZoomGesture(LPARAM lParam)
     if (!GetGestureInfo(handle, &info) || info.dwID != GID_ZOOM)
         return false;
 
-    const auto distance =
-        static_cast<double>(static_cast<DWORD>(info.ullArguments));
+    const auto distance = static_cast<double>(static_cast<DWORD>(info.ullArguments));
     const auto began = (info.dwFlags & GF_BEGIN) != 0;
 
     MouseEvent event;
@@ -1147,8 +1147,8 @@ bool CompositionHostWindow::dispatchZoomGesture(LPARAM lParam)
     }
     else
     {
-        event.scrollPhase = (info.dwFlags & GF_END) != 0 ? ScrollPhase::Ended
-                                                         : ScrollPhase::Changed;
+        event.scrollPhase =
+            (info.dwFlags & GF_END) != 0 ? ScrollPhase::Ended : ScrollPhase::Changed;
         event.magnifyScale =
             magnifyScaleBetweenDistances(zoomGestureDistance, distance);
     }

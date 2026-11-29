@@ -2,8 +2,6 @@
 
 #include "Containers.h"
 
-#include <array>
-#include <charconv>
 #include <concepts>
 #include <cstdint>
 #include <optional>
@@ -56,23 +54,25 @@ std::string toHex(Span<const std::uint8_t> bytes);
 
 // Two lowercase hex digits per byte of T, zero padded, no "0x". A signed value
 // writes its bit pattern, so the HRESULT -2147024891 is "80070005".
+std::string formatHex(std::uint8_t value);
+std::string formatHex(std::uint16_t value);
+std::string formatHex(std::uint32_t value);
+std::string formatHex(std::uint64_t value);
+
 template <std::integral T>
 std::string formatHex(T value)
 {
-    constexpr auto hexDigitsPerByte = std::size_t {2};
-    constexpr auto hexBase = 16;
-    constexpr auto width = sizeof(T) * hexDigitsPerByte;
-
-    const auto bitPattern = static_cast<std::make_unsigned_t<T>>(value);
-
-    auto digits = std::array<char, width> {};
-    const auto end =
-        std::to_chars(digits.data(), digits.data() + width, bitPattern, hexBase).ptr;
-    const auto digitCount = static_cast<std::size_t>(end - digits.data());
-
-    auto text = std::string(width - digitCount, '0');
-    text.append(digits.data(), digitCount);
-    return text;
+    if constexpr (sizeof(T) == sizeof(std::uint8_t))
+        return formatHex(static_cast<std::uint8_t>(value));
+    else if constexpr (sizeof(T) == sizeof(std::uint16_t))
+        return formatHex(static_cast<std::uint16_t>(value));
+    else if constexpr (sizeof(T) == sizeof(std::uint32_t))
+        return formatHex(static_cast<std::uint32_t>(value));
+    else
+    {
+        static_assert(sizeof(T) == sizeof(std::uint64_t));
+        return formatHex(static_cast<std::uint64_t>(value));
+    }
 }
 
 // UTF-8 -> the platform's wide encoding: UTF-16 where wchar_t is 16 bits
@@ -136,12 +136,25 @@ namespace Detail
 // one too small rounds towards zero.
 bool parseFloating(std::string_view s, float& out);
 bool parseFloating(std::string_view s, double& out);
+
+// The integer half: std::from_chars, base 10, the whole input consumed.
+bool parseInteger(std::string_view s, char& out);
+bool parseInteger(std::string_view s, signed char& out);
+bool parseInteger(std::string_view s, unsigned char& out);
+bool parseInteger(std::string_view s, short& out);
+bool parseInteger(std::string_view s, unsigned short& out);
+bool parseInteger(std::string_view s, int& out);
+bool parseInteger(std::string_view s, unsigned int& out);
+bool parseInteger(std::string_view s, long& out);
+bool parseInteger(std::string_view s, unsigned long& out);
+bool parseInteger(std::string_view s, long long& out);
+bool parseInteger(std::string_view s, unsigned long long& out);
 } // namespace Detail
 
 // string → number, the counterpart to toString. Integers go through from_chars
-// and float/double through Detail::parseFloating, so neither throws nor depends
-// on the locale, and both reject trailing junk. Returns nullopt unless the
-// whole string is a valid T.
+// (Detail::parseInteger) and float/double through Detail::parseFloating, so
+// neither throws nor depends on the locale, and both reject trailing junk.
+// Returns nullopt unless the whole string is a valid T.
 template <typename T>
 std::optional<T> tryParse(std::string_view s)
 {
@@ -158,9 +171,7 @@ std::optional<T> tryParse(std::string_view s)
     }
     else
     {
-        auto* last = s.data() + s.size();
-        auto [ptr, ec] = std::from_chars(s.data(), last, value);
-        if (ec != std::errc {} || ptr != last)
+        if (!Detail::parseInteger(s, value))
             return std::nullopt;
     }
 

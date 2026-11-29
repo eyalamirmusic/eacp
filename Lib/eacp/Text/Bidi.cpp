@@ -996,4 +996,15 @@ const BidiTable::BracketPair* bidiBracketOf(char32_t codepoint)
 
     return nullptr;
 }
+
+char32_t bidiCanonicalBracket(char32_t codepoint)
+{
+    if (codepoint == 0x3008)
+        return 0x2329;
+
+    if (codepoint == 0x3009)
+        return 0x232A;
+
+    return codepoint;
+}
 } // namespace eacp::Text

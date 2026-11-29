@@ -20,30 +20,18 @@ constexpr int vulkanTextureBinding(int slot)
     return vulkanTextureBindingBase + slot;
 }
 
-inline int vulkanBufferBinding(int slot)
-{
-    return RenderPass::bufferBase + slot;
-}
+int vulkanBufferBinding(int slot);
 
 static_assert(vulkanTextureBinding(RenderPass::maxStageTextureSlots - 1)
                   < RenderPass::bufferBase,
               "every texture binding must stay below the storage buffers");
 
-constexpr int vulkanComputeTextureBinding(int slot)
-{
-    return ComputePass::textureRegisterBase + slot;
-}
+int vulkanComputeTextureBinding(int slot);
 
 constexpr int vulkanComputeUniformBinding = ComputePass::uniformBase;
 
 // The portable slots hold the low bindings, under the textures; the slots only
 // Metal and Vulkan have sit above the uniform block, so that adding them moved
 // no binding an existing shader names.
-constexpr int vulkanComputeBufferBinding(int slot)
-{
-    if (slot < ComputePass::portableBufferSlots)
-        return slot;
-
-    return vulkanComputeUniformBinding + 1 + slot - ComputePass::portableBufferSlots;
-}
+int vulkanComputeBufferBinding(int slot);
 } // namespace eacp::GPU

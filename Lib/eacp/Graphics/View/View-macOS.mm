@@ -1,6 +1,7 @@
 
 #import <Cocoa/Cocoa.h>
 #include "View.h"
+#include "Magnify.h"
 #include "FileDragOut-macOS.h"
 #include "../Graphics/GraphicsContextImpl.h"
 #include "../Image/Image.h"

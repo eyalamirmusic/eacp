@@ -14,6 +14,40 @@ float radiusScaleForSide(float side, float first, float second)
 }
 } // namespace
 
+const char* defaultUIFontFamily()
+{
+    if constexpr (Platform::isWindows())
+        return "Segoe UI";
+    else if constexpr (Platform::isLinux())
+        return "DejaVu Sans";
+    else if constexpr (Platform::isAndroid())
+        return "sans-serif";
+    else
+        return "Helvetica Neue";
+}
+
+bool sameRect(const Rect& a, const Rect& b)
+{
+    return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
+}
+
+CornerRadii CornerRadii::all(float radius)
+{
+    return {radius, radius, radius, radius};
+}
+
+bool RoundedRect::isEmpty() const
+{
+    return rect.w <= 0.f || rect.h <= 0.f;
+}
+
+bool RoundedRect::isRounded() const
+{
+    return !isEmpty()
+           && (radii.topLeft > 0.f || radii.topRight > 0.f || radii.bottomRight > 0.f
+               || radii.bottomLeft > 0.f);
+}
+
 CornerRadii fittedRadii(const RoundedRect& shape)
 {
     if (shape.isEmpty())
@@ -27,11 +61,11 @@ CornerRadii fittedRadii(const RoundedRect& shape)
     auto width = shape.rect.w;
     auto height = shape.rect.h;
 
-    auto factor = std::min(
-        {radiusScaleForSide(width, radii.topLeft, radii.topRight),
-         radiusScaleForSide(width, radii.bottomLeft, radii.bottomRight),
-         radiusScaleForSide(height, radii.topLeft, radii.bottomLeft),
-         radiusScaleForSide(height, radii.topRight, radii.bottomRight)});
+    auto factor =
+        std::min({radiusScaleForSide(width, radii.topLeft, radii.topRight),
+                  radiusScaleForSide(width, radii.bottomLeft, radii.bottomRight),
+                  radiusScaleForSide(height, radii.topLeft, radii.bottomLeft),
+                  radiusScaleForSide(height, radii.topRight, radii.bottomRight)});
 
     return {radii.topLeft * factor,
             radii.topRight * factor,

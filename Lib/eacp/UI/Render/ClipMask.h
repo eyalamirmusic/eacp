@@ -35,7 +35,7 @@ struct ClipMask
     constexpr bool isEmpty() const { return region.w <= 0.f || region.h <= 0.f; }
 };
 
-constexpr bool sameClipMask(const ClipMask& a, const ClipMask& b)
+inline bool sameClipMask(const ClipMask& a, const ClipMask& b)
 {
     return sameRect(a.region, b.region) && sameRect(a.uv, b.uv);
 }

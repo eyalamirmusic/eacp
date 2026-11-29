@@ -5,6 +5,48 @@
 namespace eacp::HTTP
 {
 
+template <typename Handler>
+void RouteTable<Handler>::add(const std::string& method,
+                              const std::string& path,
+                              Handler handler)
+{
+    constexpr auto wildcardSuffix = std::string_view("/*");
+
+    if (path.ends_with(wildcardSuffix))
+        prefixes[method + " " + path.substr(0, path.size() - 1)] =
+            std::move(handler);
+    else
+        exact[method + " " + path] = std::move(handler);
+}
+
+template <typename Handler>
+std::optional<Handler> RouteTable<Handler>::find(const std::string& method,
+                                                 const std::string& path) const
+{
+    auto key = method + " " + path;
+
+    if (auto match = exact.find(key); match != exact.end())
+        return match->second;
+
+    auto longestMatch = std::optional<Handler>();
+    auto longestLength = std::size_t {0};
+
+    for (const auto& [prefix, handler]: prefixes)
+    {
+        if (key.starts_with(prefix) && key.size() > prefix.size()
+            && prefix.size() > longestLength)
+        {
+            longestMatch = handler;
+            longestLength = prefix.size();
+        }
+    }
+
+    return longestMatch;
+}
+
+template struct RouteTable<RequestHandler>;
+template struct RouteTable<StreamingRequestHandler>;
+
 namespace
 {
 Response handleRouteMatch(const RouteTable<RequestHandler>& routes,
@@ -103,7 +145,6 @@ RequestHandler Server::buildRouteHandler() const
     return [routesCopy](const Request& req) -> Response
     { return handleRouteMatch(routesCopy, req); };
 }
-
 
 StreamingRouteFinder Server::buildStreamingRouteFinder() const
 {
