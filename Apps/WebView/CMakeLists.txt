@@ -23,7 +23,12 @@ if (EACP_WEBVIEW_APPS_NODE)
     add_subdirectory(WebViewTodo)
     add_subdirectory(WebViewSubApi)
     add_subdirectory(WebViewSubApiReact)
-    add_subdirectory(WebViewToggle)
+
+    # Its toolbar button and status line are drawn through a Context with a
+    # Font, the platform 2D tier.
+    if (EACP_HAS_CONTEXT)
+        add_subdirectory(WebViewToggle)
+    endif ()
 else ()
     message(STATUS
             "WebView: node not found, so the Vite example apps (WebViewEmbed, "

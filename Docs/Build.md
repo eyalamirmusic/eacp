@@ -120,7 +120,8 @@ its README.
   `WebViewReactAnim`, `WebViewTodo`, `WebViewSubApi`, `WebViewSubApiReact`,
   `WebViewToggle`) build their pages with node, and are added only where
   `node` is on the `PATH`; without it configure skips them with a `STATUS`
-  line.
+  line. `WebViewToggle` also needs `EACP_HAS_CONTEXT`, since its toolbar is
+  drawn through a `Context`, so Linux leaves it out.
 
 - `EACP_CI_BUILD` (default `OFF`) — the single switch that reproduces CI's
   exact configuration locally. It forces `EACP_UNITY_BUILD`,
