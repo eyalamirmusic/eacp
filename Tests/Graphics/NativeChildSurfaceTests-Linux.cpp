@@ -20,6 +20,7 @@
 #include <poll.h>
 #include <string>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 // The Linux NativeChildSurface against a real server, with the test playing
@@ -43,8 +44,11 @@ constexpr auto childTestTimeout = Time::MS {5000};
 constexpr auto childPumpSlice = 8;
 
 constexpr uint32_t xembedEmbeddedNotify = 0;
+constexpr uint32_t xembedWindowActivate = 1;
+constexpr uint32_t xembedWindowDeactivate = 2;
 constexpr uint32_t xembedRequestFocus = 3;
 constexpr uint32_t xembedFocusIn = 4;
+constexpr uint32_t xembedFocusOut = 5;
 constexpr uint32_t xembedMapped = 1;
 
 bool x11ServerReachable()
@@ -228,6 +232,15 @@ xcb_window_t focusedWindow(const Connection& connection)
     return focus;
 }
 
+// SetInputFocus is a request, not a device event, so a case that moves the
+// focus with it runs on every server.
+void focusOn(const Connection& connection, xcb_window_t window)
+{
+    xcb_set_input_focus(
+        connection.connection, XCB_INPUT_FOCUS_PARENT, window, XCB_CURRENT_TIME);
+    xcb_flush(connection.connection);
+}
+
 // What a DAW owns: a window on a connection of its own, in the far corner
 // where no other suite's window lands.
 struct HostWindow
@@ -372,6 +385,21 @@ struct ForeignClient
         xcb_flush(connection.connection);
     }
 
+    // What a toolkit's plug does once shown: sizes itself to its own default.
+    void configure(int x, int y, int width, int height)
+    {
+        const uint32_t values[] = {
+            (uint32_t) x, (uint32_t) y, (uint32_t) width, (uint32_t) height};
+
+        xcb_configure_window(connection.connection,
+                             window,
+                             XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y
+                                 | XCB_CONFIG_WINDOW_WIDTH
+                                 | XCB_CONFIG_WINDOW_HEIGHT,
+                             values);
+        xcb_flush(connection.connection);
+    }
+
     void requestFocus(xcb_window_t embedder)
     {
         auto message = xcb_client_message_event_t {};
@@ -397,6 +425,16 @@ struct ForeignClient
 
             if (type == 0)
                 ++errors;
+
+            // Only one somebody sent: the embedder's answer to a request.
+            if (type == XCB_CONFIGURE_NOTIFY && (event->response_type & 0x80) != 0)
+            {
+                const auto* configured =
+                    reinterpret_cast<const xcb_configure_notify_event_t*>(event);
+
+                if (configured->window == window)
+                    answeredSizes.push_back({configured->width, configured->height});
+            }
 
             if (type == XCB_CLIENT_MESSAGE)
             {
@@ -425,6 +463,32 @@ struct ForeignClient
         return {};
     }
 
+    // Where in the order the message came, so a case can say which came first.
+    std::optional<size_t> positionOf(uint32_t opcode)
+    {
+        readEvents();
+
+        for (size_t i = 0; i < messages.size(); ++i)
+            if (messages[i].opcode == opcode)
+                return i;
+
+        return {};
+    }
+
+    void forgetMessages()
+    {
+        readEvents();
+        messages.clear();
+    }
+
+    bool wasAnsweredWith(int width, int height)
+    {
+        readEvents();
+
+        return std::ranges::find(answeredSizes, std::pair {width, height})
+               != answeredSizes.end();
+    }
+
     // Checked, so a window somebody else already destroyed shows as an error
     // here rather than as a stray event later.
     bool destroyCleanly()
@@ -447,6 +511,7 @@ struct ForeignClient
     xcb_atom_t xembed = XCB_ATOM_NONE;
     xcb_atom_t xembedInfo = XCB_ATOM_NONE;
     std::vector<XembedMessage> messages;
+    std::vector<std::pair<int, int>> answeredSizes;
     int errors = 0;
 };
 
@@ -952,6 +1017,208 @@ auto tAFocusRequestIsGranted = test("NativeChildSurface/aFocusRequestIsGranted")
     check(scene.pump.until(
               [&] { return focusedWindow(scene.connection) == client.window; }),
           "the X focus never reached the client");
+};
+
+// GTK's plug sizes itself to its own default once it is shown. The request
+// comes to the container, which answers it with its own size, so the client
+// is never anything else.
+auto tAClientSizingItselfIsGivenTheSurfacesSize =
+    test("NativeChildSurface/aClientSizingItselfIsGivenTheSurfacesSize") = []
+{
+    if (!x11ServerReachable())
+        return;
+
+    auto scene = Scene {};
+    auto client = ForeignClient {};
+
+    check(scene.attach(client));
+    check(scene.pump.until(
+        [&]
+        {
+            return hasGeometry(
+                geometryOf(scene.connection, client.window), 0, 0, 200, 100);
+        }));
+
+    client.configure(5, 7, 300, 260);
+
+    check(scene.pump.until([&] { return client.wasAnsweredWith(200, 100); }),
+          "the client's request was never answered with the surface's size");
+    check(hasGeometry(geometryOf(scene.connection, client.window), 0, 0, 200, 100),
+          "the client kept the size it asked for");
+
+    // And again after the surface itself changed size.
+    scene.surface.setBounds({20.f, 30.f, 260.f, 140.f});
+
+    check(scene.pump.until(
+        [&]
+        {
+            return hasGeometry(
+                geometryOf(scene.connection, client.window), 0, 0, 260, 140);
+        }));
+
+    client.configure(0, 0, 200, 200);
+
+    check(scene.pump.until([&] { return client.wasAnsweredWith(260, 140); }));
+    check(hasGeometry(geometryOf(scene.connection, client.window), 0, 0, 260, 140));
+
+    client.readEvents();
+    check(client.errors == 0);
+};
+
+// XEMBED_WINDOW_ACTIVATE and _DEACTIVATE follow the focus of the window the
+// surface is in: here the EmbeddedView's, which the host focuses and takes
+// back like any window of its own.
+auto tActivationFollowsTheWindowsFocus =
+    test("NativeChildSurface/activationFollowsTheWindowsFocus") = []
+{
+    if (!x11ServerReachable())
+        return;
+
+    auto scene = Scene {};
+    auto client = ForeignClient {};
+    const auto root = scene.connection.screen()->root;
+
+    focusOn(scene.connection, root);
+
+    client.setXembedInfo(xembedMapped);
+    client.reparentInto(scene.handle());
+
+    check(scene.pump.until([&]
+                           { return isViewable(scene.connection, client.window); }));
+    check(scene.pump.until(
+        [&] { return client.received(xembedEmbeddedNotify).has_value(); }));
+
+    scene.pump.forDuration(Time::MS {100});
+
+    check(!client.received(xembedWindowActivate),
+          "the client was told it was active in a window without the focus");
+
+    client.forgetMessages();
+    focusOn(scene.connection, scene.embeddedWindow());
+
+    check(scene.pump.until(
+              [&] { return client.received(xembedWindowActivate).has_value(); }),
+          "focusing the window never told the client it was active");
+
+    focusOn(scene.connection, scene.host.window);
+
+    check(scene.pump.until(
+              [&] { return client.received(xembedWindowDeactivate).has_value(); }),
+          "the window losing the focus never told the client");
+    check(!client.received(xembedFocusOut),
+          "a client that never had the focus was told it lost it");
+
+    client.readEvents();
+    check(client.errors == 0);
+};
+
+// The client asked for the focus and has it; the host's window taking it back
+// is XEMBED_FOCUS_OUT with the window still active, and the focus leaving the
+// window altogether is a FOCUS_OUT and then a DEACTIVATE.
+auto tTakingTheFocusBackTellsTheClient =
+    test("NativeChildSurface/takingTheFocusBackTellsTheClient") = []
+{
+    if (!x11ServerReachable())
+        return;
+
+    auto scene = Scene {};
+    auto client = ForeignClient {};
+    const auto root = scene.connection.screen()->root;
+
+    client.setXembedInfo(xembedMapped);
+    client.reparentInto(scene.handle());
+
+    check(scene.pump.until([&]
+                           { return isViewable(scene.connection, client.window); }));
+
+    focusOn(scene.connection, scene.embeddedWindow());
+
+    check(scene.pump.until(
+        [&] { return client.received(xembedWindowActivate).has_value(); }));
+
+    client.requestFocus(scene.handle());
+
+    check(scene.pump.until(
+        [&] { return focusedWindow(scene.connection) == client.window; }));
+    check(client.received(xembedFocusIn).has_value());
+
+    client.forgetMessages();
+    focusOn(scene.connection, scene.embeddedWindow());
+
+    check(scene.pump.until([&]
+                           { return client.received(xembedFocusOut).has_value(); }),
+          "the host taking the focus back never told the client");
+
+    scene.pump.forDuration(Time::MS {100});
+
+    check(!client.received(xembedWindowDeactivate),
+          "the window was still focused, but the client was told it was not");
+
+    client.requestFocus(scene.handle());
+
+    check(scene.pump.until(
+        [&] { return focusedWindow(scene.connection) == client.window; }));
+
+    client.forgetMessages();
+    focusOn(scene.connection, root);
+
+    check(scene.pump.until(
+              [&] { return client.received(xembedWindowDeactivate).has_value(); }),
+          "the focus leaving the window never deactivated the client");
+
+    const auto focusOut = client.positionOf(xembedFocusOut);
+    const auto deactivate = client.positionOf(xembedWindowDeactivate);
+
+    check(focusOut.has_value(), "the focus leaving the client was never told");
+    check(focusOut < deactivate, "the client was deactivated before losing focus");
+
+    client.readEvents();
+    check(client.errors == 0);
+};
+
+// gtk_plug_new(id) makes its window inside the container first and sets
+// _XEMBED_INFO on it afterwards. The client is told it is embedded when the
+// property appears, and that its window is active when it already is.
+auto tALateXembedInfoIsStillAnnounced =
+    test("NativeChildSurface/aLateXembedInfoIsStillAnnounced") = []
+{
+    if (!x11ServerReachable())
+        return;
+
+    auto scene = Scene {};
+
+    focusOn(scene.connection, scene.embeddedWindow());
+    scene.pump.forDuration(Time::MS {50});
+
+    auto client = ForeignClient {scene.handle()};
+
+    client.map();
+
+    check(scene.pump.until([&]
+                           { return isViewable(scene.connection, client.window); }),
+          "a client that maps itself was never mapped");
+
+    scene.pump.forDuration(Time::MS {100});
+
+    check(!client.received(xembedEmbeddedNotify),
+          "a client with no _XEMBED_INFO was spoken to in XEmbed");
+
+    client.setXembedInfo(xembedMapped);
+
+    check(scene.pump.until(
+              [&] { return client.received(xembedWindowActivate).has_value(); }),
+          "the late client was never told its window is active");
+
+    const auto notify = client.received(xembedEmbeddedNotify);
+
+    check(notify.has_value(), "the late client was never sent EMBEDDED_NOTIFY");
+    check(notify && notify->data1 == scene.handle());
+    check(client.positionOf(xembedEmbeddedNotify)
+              < client.positionOf(xembedWindowActivate),
+          "the client was told it is active before it was told it is embedded");
+
+    client.readEvents();
+    check(client.errors == 0);
 };
 
 // The backstop a host should never need: the surface goes while the plugin is

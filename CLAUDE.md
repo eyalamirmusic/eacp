@@ -48,10 +48,12 @@ nested (`TEXT` implies `GPU` implies `DRAW`) because each gates a different
 set of modules and a new port reaches them one at a time. The next three hang off
 `EACP_HAS_DRAW`: `CONTEXT` is Apple/Windows-only, `CAPTURE`
 is Apple, Windows and Android, and `WEBVIEW` is Apple and Windows plus desktop
-Linux wherever pkg-config finds WPE WebKit 2.0 (`CMake/FindWPE.cmake`, soft;
-`-DEACP_REQUIRE_WEBVIEW=ON` makes a missing one fatal; the Linux backend
-presents through a `GPUView` child and takes no input yet, `Docs/Linux.md`,
-"WebView"), so on Apple and Windows the first six are
+Linux wherever pkg-config finds the WebKit `EACP_LINUX_WEBVIEW_BACKEND`
+(`auto`, `gtk`, `wpe`) asks for — WebKitGTK 4.1 (`CMake/FindWebKitGTK.cmake`)
+in the `eacp-webkit-helper` process, which `auto` takes when it is there, or
+WPE WebKit 2.0 (`CMake/FindWPE.cmake`) in process; both soft,
+`-DEACP_REQUIRE_WEBVIEW=ON` makes a missing one fatal, and `Docs/Linux.md`,
+"WebView", is the account), so on Apple and Windows the first six are
 simply what `EACP_HAS_DRAW` alone used to decide; `EACP_HAS_COREML` hangs
 off `EACP_HAS_GPU` and is Apple-only, and is a PUBLIC define on `eacp-ml`.
 `Network` is gated by none of them: it builds everywhere — the HTTP client is
@@ -80,11 +82,14 @@ builds and tests macOS, Windows (x64 and ARM64, MSVC and clang-cl) and Linux
 (GCC, Clang, and a Clang lane that runs the Vulkan backend on Mesa's lavapipe,
 with the tests inside a headless Weston session and then the window and present
 ones again inside an Xvfb, so windows and swapchains are real on both window
-systems; all three Linux lanes build the whole graphics stack and install the
-stock font packages so the text suites resolve rather than skip, and only the
-third has a driver, a compositor and an X server to run the GPU and window
-tests on, plus a fourth, "Linux WebView", in a Debian sid container with WPE
-WebKit, which configures with `-DEACP_REQUIRE_WEBVIEW=ON` and runs the whole
+systems; all three Linux lanes build the whole graphics stack and the
+WebKitGTK WebView and install the stock font packages so the text suites
+resolve rather than skip, and only the third has a driver, a compositor and an
+X server to run the GPU, window and WebView tests on — the WebView's
+`webview-x11`-labelled groups in an Xvfb step of their own, the only place
+`WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` is set — plus a fourth, "Linux
+WebView", in a Debian sid container with WPE WebKit, which configures with
+`-DEACP_REQUIRE_WEBVIEW=ON -DEACP_LINUX_WEBVIEW_BACKEND=wpe` and runs the whole
 suite headless with WebKit's sandbox off, then the Vulkan lane's Weston and
 Xvfb steps on lavapipe, `WebViewPresent` among them), and builds iOS for the simulator and HelloGPU and HelloNetwork
 for Android (arm64-v8a, an NDK installed with `sdkmanager`). The Windows ARM64
@@ -114,11 +119,15 @@ optional — three pkg-config groups: the Wayland client library,
 (`CMake/FindX11Backend.cmake`, one `eacp-x11`
 target; no Xlib symbol anywhere), and FreeType, HarfBuzz and fontconfig for the
 glyph rasterizer (`CMake/FindLinuxText.cmake`, one `eacp-linux-text` target).
-One optional group beside them: WPE WebKit 2.0 (`wpe-webkit-2.0` 2.50+ and
-`wpe-platform-2.0`, `libwpewebkit-2.0-dev` on Debian; `CMake/FindWPE.cmake`,
-one `eacp-wpe` target that `eacp-webview` links PRIVATE) for the `WebView`,
-left out with a `STATUS` line where it is missing; `Dockerfile.webview` is a
-Debian image that has it, since Ubuntu does not ship it. Nothing links `libvulkan`: `volkInitialize()`
+One optional group beside them, for the `WebView`, left out with a `STATUS`
+line where it is missing: WebKitGTK 4.1 (`webkit2gtk-4.1` 2.40+,
+`libwebkit2gtk-4.1-dev` on Debian/Ubuntu and in the `Dockerfile`;
+`CMake/FindWebKitGTK.cmake`, one `eacp-webkitgtk` target that only
+`eacp-webkit-helper` and its engine link, so GTK enters no eacp library or
+app) or WPE WebKit 2.0 (`wpe-webkit-2.0` 2.50+ and `wpe-platform-2.0`,
+`libwpewebkit-2.0-dev` on Debian; `CMake/FindWPE.cmake`, one `eacp-wpe` target
+that `eacp-webview` links PRIVATE on that backend); `Dockerfile.webview` is a
+Debian image with WPE, which Ubuntu does not ship. Nothing links `libvulkan`: `volkInitialize()`
 opens it by name at runtime, so a machine with no driver builds the same binary
 and reports `Device::isValid()` false.
 
@@ -548,7 +557,11 @@ do on Wayland. Repeat is the server's own — detectable auto-repeat is asked fo
 and a press of an already-pressed key is marked `isRepeat`, so `KeyRepeat` is
 not used here — the cursor is `xcb_cursor_load_cursor` over the shared
 `linuxCursorNames` applied to the toplevel, and a `ButtonPress` in an unfocused
-mapped window takes focus with `xcb_set_input_focus`. The pointer half is
+mapped window takes focus with `xcb_set_input_focus`. Focus on a window inside
+a toplevel (a `NativeChildSurface`'s client) is not the toplevel's keyboard:
+a `FocusOut` of detail `Inferior` and a `FocusIn` of detail `Virtual` or
+`NonlinearVirtual` both leave the toplevel unfocused, so a click in it takes
+the keys back from the client. The pointer half is
 XInput 2 where the server has 2.1 or better: `X11Connection` negotiates it once
 (`EACP_X11_NO_XI2=1` refuses it), a window of ours selects
 `XI_ButtonPress/Release/Motion/Enter/Leave` for `XIAllMasterDevices` and leaves
@@ -703,19 +716,37 @@ reparents it if the view is now in another window, and maps or unmaps it; a
 release (the view leaving its window, or the window going) unmaps it and
 parks it on the root, so the id is stable for the surface's life and a
 client outlives the window it was in. The container selects
-`StructureNotify|SubstructureNotify`, a `do_not_propagate` mask for core
+`StructureNotify|SubstructureNotify|SubstructureRedirect|FocusChange`, a
+`do_not_propagate` mask for core
 pointer events and the XI2 pointer events (which the seat drops, the container
 being in no map), so a press the client ignores reaches no view of ours; keys
 are left to propagate to the window above. Its events come from
 `X11Connection::addEventObserver`, a per-owner list called for every core
 event before routing, since a substructure event names the client rather than
 the container. Clients are whatever is created in or reparented into it: each
-is sized to fill the container (the embedder decides, per XEmbed), selected
-for `PropertyChange` unless it is a window of this copy's, mapped or unmapped
-by the `XEMBED_MAPPED` bit of its `_XEMBED_INFO` and sent
-`XEMBED_EMBEDDED_NOTIFY` (version 0) when it has one, and given the X focus
-with `XEMBED_FOCUS_IN` on `XEMBED_REQUEST_FOCUS`; window activation and focus
-out are not sent. Destroying the surface unmaps every child and reparents it
+is sized to fill the container (the embedder decides, per XEmbed), and kept
+that size: a client's own `ConfigureWindow` comes to the container as a
+`ConfigureRequest`, as it does to GtkSocket, and is answered with the
+container's size and a synthetic `ConfigureNotify` in root coordinates, so
+GTK's plug sizing itself to 200x200 once shown never shows at that size; a
+`MapRequest` maps a client without `_XEMBED_INFO` and re-reads the flag of one
+with it. Each is selected for `PropertyChange` unless it is a window of this
+copy's, mapped or unmapped by the `XEMBED_MAPPED` bit of its `_XEMBED_INFO`,
+and sent `XEMBED_EMBEDDED_NOTIFY` (version 0) the first time it has one —
+which may be long after it arrived, since `gtk_plug_new(id)` sets the property
+after its `CreateNotify` — followed by `XEMBED_WINDOW_ACTIVATE` when the window
+is active and `XEMBED_FOCUS_IN` when a client has the focus. It is given the X
+focus with `XEMBED_FOCUS_IN` on `XEMBED_REQUEST_FOCUS`. Activation follows the
+focus of the window the container is in (its `FocusIn`/`FocusOut`, read from
+the same observer, and `xcb_get_input_focus` when the container arrives in a
+window): `XEMBED_WINDOW_ACTIVATE` while the focus is on that window or inside
+it, `XEMBED_WINDOW_DEACTIVATE` when it leaves, and when parked. The container's
+own focus events say whether a client has the focus: `XEMBED_FOCUS_OUT` when
+the focus leaves the container — the host's window taking the keys back, or
+the window losing them, which sends it before the deactivate — and
+`XEMBED_FOCUS_IN` when it arrives inside by any route. Messages to a client are
+sent checked with the error discarded, since a client may destroy its window
+before it is told. Destroying the surface unmaps every child and reparents it
 to the root before destroying the container, as XEmbed says an embedder
 ends, so a plugin's later `XDestroyWindow` is not a `BadWindow` (which Xlib's
 default handler turns into an exit). A host window the server reaped
@@ -726,7 +757,7 @@ change already reaches; the header's inline `reportBackingScale` is the
 cross-platform half, comparing against the last value asked for or reported,
 and macOS reports from `backingScaleChanged` while Windows reports on
 placement and on `WM_DPICHANGED_AFTERPARENT`.
-`Tests/Graphics/NativeChildSurfaceTests-Linux.cpp` is the suite: 17 cases in a plain-`main` binary like `EmbeddedViewTests`, a second xcb
+`Tests/Graphics/NativeChildSurfaceTests-Linux.cpp` is the suite: 22 cases in a plain-`main` binary like `EmbeddedViewTests`, a second xcb
 connection of the test's own playing the plugin, and
 `Wayland/aNativeChildSurfaceHasNoHandle` in `WaylandWindowTests`.
 
@@ -777,6 +808,36 @@ where HarfBuzz 13+ provides `harfbuzz-raster`, which the finder links when
 found (`EACP_HAS_HB_RASTER`, PRIVATE; `-DEACP_USE_HB_RASTER=OFF` declines it)
 to paint those glyphs — without it they come back as masks, empty for Noto.
 
+The `WebView` is WebKit behind an engine layer (`Docs/Linux.md`, "WebView",
+with the feature table): `WebView-Linux.cpp` is the engine-agnostic front
+(options, `trustedOrigins`, scheme and streaming providers, popups, the
+bridge) speaking the commands and events of `WebView/Engine/Protocol.h`, and
+`Engine/WebKitEngine-Linux.cpp` is every WebKit call, one source built against
+WebKitGTK 4.1 or WPE 2.0 through `WebKitCompat-Linux.h`. On the `gtk` backend
+(`GtkBackend-Linux.cpp`) each `WebView` starts its own `eacp-webkit-helper`
+(`Engine/WebKitHelper-Linux.cpp`, found through `EACP_WEBKIT_HELPER`, beside
+`Plugins::getProductModulePath()`, or in the build tree) over a socketpair
+handed down as fd 3; `RemoteEngine` frames each message as two little-endian
+lengths, its JSON and a raw body, and reads on an `FdWatcher`, so it runs
+under a host's `pumpEventLoop()` too. The helper runs `gtk_main`, keeps the
+page in a `GtkOffscreenWindow` until the `WebView` is in an X11 window, then
+makes a `GtkPlug` inside the `NativeChildSurface` container that fills it
+(XEmbed), and sends back focus changes and the keys the page leaves unhandled;
+the window's scale reaches it as zoom, since WebKitGTK reads its own once. It
+dies with its parent (`PR_SET_PDEATHSIG`) and is reaped from the loop, and a
+helper that dies answers every open request with an error and fires
+`onNavigationFailed`. A copy linking it prefers X11 (`linuxPreferX11()`
+from a static initialiser kept by `--undefined=eacpWebViewLinuxPrefersX11`;
+`EACP_WINDOW_SYSTEM` still wins, and a page in a Wayland window stays off
+screen and logs once), and `isRuntimeAvailable()` needs the helper, `DISPLAY`
+and a preference that is not Wayland. The `wpe` backend runs the same engine
+in process (`InProcessEngine`, `WpeBackend-Linux.cpp`) and presents through a
+child `GPUView`, still without input. `eacp-webkit-protocol` builds on every
+Linux build (`WebEngineProtocolTests`, no display); on `gtk` every
+`WebViewTests` group and `WebViewGtk` carry the ctest label `webview-x11` and
+the `eacp-linux-display` lock, because the helper needs an X server even for a
+headless view.
+
 What stays absent is `EACP_HAS_CONTEXT`: no 2D `Context`, so `Font`,
 `TextMetrics`, `TextInput` and the retained layer classes are
 left out of the Linux source list rather than stubbed, and with them
@@ -788,8 +849,9 @@ where it is 0. `Path` is there as recorded geometry only
 `TextureInteropTests.mm` runs there on lavapipe.
 
 `-DEACP_BUILD_GRAPHICS=OFF` is the only way to build Linux without any of this;
-there is no Linux-specific switch. The `Dockerfile` reproduces all three steps
-of the CI Linux lanes:
+there is no Linux-specific switch. The `Dockerfile` reproduces all four steps
+of the CI Linux lanes (`ci-build` passes `-LE webview-x11` as the plain test
+step does):
 
 ```bash
 docker run --rm -e EACP_HEADLESS=1 -e EACP_REQUIRE_GPU=1 -e EACP_VK_SOFTWARE=1 \
@@ -799,12 +861,17 @@ docker run --rm -e EACP_HEADLESS=1 -e EACP_REQUIRE_GPU=1 -e EACP_VK_SOFTWARE=1 \
 docker run --rm -e EACP_REQUIRE_GPU=1 -e EACP_VK_SOFTWARE=1 -e EACP_REQUIRE_DISPLAY=1 \
       -e EACP_REQUIRE_FONTS=1 -v "$PWD":/workspace eacp-ci-linux \
       with-weston ctest --test-dir build-ci-linux --output-on-failure \
-      -E '^(X11|EmbeddedView|NativeChildSurface)(/|$)'
+      -E '^(X11|EmbeddedView|NativeChildSurface)(/|$)' -LE webview-x11
 
 docker run --rm -e EACP_REQUIRE_GPU=1 -e EACP_VK_SOFTWARE=1 -e EACP_REQUIRE_DISPLAY=1 \
       -v "$PWD":/workspace eacp-ci-linux \
       with-xvfb ctest --test-dir build-ci-linux --output-on-failure \
       -R '^(X11|EmbeddedView|NativeChildSurface|Present)(/|$)'
+
+docker run --rm -e EACP_REQUIRE_DISPLAY=1 \
+      -e WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 -v "$PWD":/workspace eacp-ci-linux \
+      with-xvfb ctest --test-dir build-ci-linux --output-on-failure \
+      -L webview-x11 --no-tests=error
 ```
 
 `EACP_VK_SOFTWARE=1` prefers a CPU device (Mesa's lavapipe), mirroring
@@ -818,17 +885,17 @@ wraps a command in a headless Weston session, which is where
 `Scripts/with-xvfb` (`with-xvfb`) wraps one in an Xvfb with no window manager
 at all — the harshest thing a toplevel meets — exporting
 `EACP_WINDOW_SYSTEM=x11` and `EACP_XVFB_OUTPUT`, which is where
-`X11WindowTests` (49 cases over two sources, its own `main` defaulting the
+`X11WindowTests` (50 cases over two sources, its own `main` defaulting the
 same override so the binary run by hand on a desktop still tests X11; the 9
 `X11/clipboard` ones in `X11ClipboardTests-Linux.cpp` drive a second xcb
 connection as another client, on a thread of its own where it has to own the
 selection while eacp blocks reading it), `EmbeddedViewTests` (17, the
-same default), `NativeChildSurfaceTests` (17, the same default) and the same `Present` cases run over `VK_KHR_xcb_surface`. Only
+same default), `NativeChildSurfaceTests` (22, the same default) and the same `Present` cases run over `VK_KHR_xcb_surface`. Only
 the X11 suites are filtered in and out; everything else already ran under
 Weston. `EACP_REQUIRE_DISPLAY=1` makes those tests fail rather than self-skip
 without a display server, as
 `EACP_REQUIRE_FONTS=1` does for the font tests. Weston's headless backend has
-no seat, so Xvfb is the first place input is exercised on any lane: 18 of the
+no seat, so Xvfb is the first place input is exercised on any lane: 19 of the
 `X11WindowTests` cases and 2 of the embedded ones drive the server's own
 pointer and keyboard through XTest, and under XWayland — where the compositor
 owns the seat, so neither XTest nor a warp
@@ -846,9 +913,11 @@ every window a case opens lands on top of the last one and exposes it into a
 repaint. A ctest entry is a group of cases, not one case:
 `Tests/CMakeLists.txt` sets `NANO_TEST_GROUP_BY PREFIX`, so the cases named
 `X11/...` run in one process behind the entry `X11`, and
-`Tests/Graphics/CMakeLists.txt` and `Tests/GPU/CMakeLists.txt` give the groups a
+`Tests/Graphics/CMakeLists.txt`, `Tests/GPU/CMakeLists.txt` and
+`Tests/WebView/CMakeLists.txt` give the groups a
 `RESOURCE_LOCK` by name: `eacp-linux-display` over `X11`, `EmbeddedView`,
-`NativeChildSurface` and `Present`, and `eacp-system-clipboard` over `X11`, `Wayland` and `Tests/Core`'s
+`NativeChildSurface`, `Present`, `WebViewPresent`, `WebViewGtk` and, on the
+GTK backend, every `WebViewTests` group, and `eacp-system-clipboard` over `X11`, `Wayland` and `Tests/Core`'s
 `Clipboard`. Each serialises its own set under `ctest -j` while the rest of the
 suite runs beside them. One case runs on its own through its binary
 (`X11WindowTests --test X11/windowComesUpAtItsConfiguredSize`), one group
@@ -1519,8 +1588,9 @@ Windows: Direct2D, DirectWrite, D3D11/D3D12, DXGI, DirectComposition, WinHTTP.
 Linux: pthreads, libcurl, wayland-client, wayland-cursor, xkbcommon, libdecor,
 xcb with xcb-xkb, xkbcommon-x11, xcb-randr, xcb-xfixes, xcb-cursor,
 xcb-icccm and xcb-xinput, FreeType, HarfBuzz and fontconfig, plus the Vulkan
-loader, opened with `dlopen` rather than linked, and WPE WebKit 2.0 for the
-`WebView` where it is installed.
+loader, opened with `dlopen` rather than linked, and for the `WebView` where
+it is installed WebKitGTK 4.1 (linked by `eacp-webkit-helper` alone) or WPE
+WebKit 2.0.
 Android: android, log, jnigraphics, the Vulkan loader the same way, and
 `java.net`/`javax.net.ssl` through JNI for the network; no libcurl.
 

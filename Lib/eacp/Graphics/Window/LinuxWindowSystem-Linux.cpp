@@ -18,6 +18,10 @@ namespace eacp::Graphics
 {
 namespace
 {
+// Constant-initialised, so a static initialiser in another translation unit
+// can set it whatever order the two run in.
+bool linuxX11Preferred = false;
+
 LinuxWindowSystem linuxWindowSystemNamed(std::string_view name)
 {
     if (name == "wayland")
@@ -44,7 +48,7 @@ LinuxWindowSystem linuxChooseWindowSystem()
         named != LinuxWindowSystem::None)
         return named;
 
-    if (Platform::isDLL())
+    if (Platform::isDLL() || linuxX11Preferred)
         return LinuxWindowSystem::X11;
 
     return waylandCompositorIsReachable() ? LinuxWindowSystem::Wayland
@@ -128,6 +132,11 @@ LinuxWindowSystem linuxPreferredWindowSystem()
 {
     static const auto preferred = linuxChooseWindowSystem();
     return preferred;
+}
+
+void linuxPreferX11()
+{
+    linuxX11Preferred = true;
 }
 
 std::optional<LinuxOutput> linuxPrimaryOutput()

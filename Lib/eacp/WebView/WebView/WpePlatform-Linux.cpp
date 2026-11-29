@@ -1,5 +1,7 @@
 #include "WpePlatform-Linux.h"
 
+#include "Engine/GLibUtils-Linux.h"
+
 #include <eacp/Core/Core.h>
 
 #include <wpe/wpe-platform.h>
@@ -13,29 +15,6 @@ namespace eacp::Graphics::detail
 {
 namespace
 {
-// G_DEFINE_TYPE's fixed names would collide when two copies of eacp share a
-// process (a host and a plugin, two plugins): the second registration fails
-// and its type is 0. Each copy names its types after an address of its own.
-GType registerType(GType parent,
-                   const char* baseName,
-                   guint classSize,
-                   GClassInitFunc classInit,
-                   guint instanceSize,
-                   GInstanceInitFunc instanceInit)
-{
-    static const auto copyAnchor = 0;
-    auto name = std::string {baseName} + "_"
-                + std::to_string(reinterpret_cast<std::uintptr_t>(&copyAnchor));
-
-    return g_type_register_static_simple(parent,
-                                         g_intern_string(name.c_str()),
-                                         classSize,
-                                         classInit,
-                                         instanceSize,
-                                         instanceInit,
-                                         GTypeFlags {});
-}
-
 struct EacpWpeViewState
 {
     WpeFrameSink sink = [](const WpeFrameBytes&) {};

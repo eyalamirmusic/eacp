@@ -92,15 +92,29 @@ its README.
   switch that leaves the Linux backend out; there is no Linux-specific one.
 
 - `EACP_BUILD_WEBVIEW` (default `ON`) — builds the native `WebView` module
-  where the platform has one. On Linux that is WPE WebKit 2.0, found by
-  pkg-config (`CMake/FindWPE.cmake`, `wpe-webkit-2.0` 2.50 or later and
-  `wpe-platform-2.0`; `libwpewebkit-2.0-dev` on Debian): where it is missing the
-  module is left out with a `STATUS` line rather than failing the configure.
+  where the platform has one. On Linux that is a WebKit found by pkg-config:
+  WebKitGTK 4.1 (`CMake/FindWebKitGTK.cmake`, `webkit2gtk-4.1` 2.40 or later;
+  `libwebkit2gtk-4.1-dev` on Debian/Ubuntu, `webkit2gtk4.1-devel` on Fedora)
+  or WPE WebKit 2.0 (`CMake/FindWPE.cmake`, `wpe-webkit-2.0` 2.50 or later and
+  `wpe-platform-2.0`; `libwpewebkit-2.0-dev`, Debian only). Where neither is
+  found the module is left out with a `STATUS` line rather than failing the
+  configure.
+
+- `EACP_LINUX_WEBVIEW_BACKEND` (default `auto`) — which of the two the Linux
+  `WebView` runs on: `gtk` (WebKitGTK 4.1 in the `eacp-webkit-helper`
+  process, embedded over XEmbed into an X11 window), `wpe` (WPE WebKit in
+  process, presented through a child `GPUView`), or `auto`, which takes `gtk`
+  where `webkit2gtk-4.1` is found and `wpe` otherwise. The choice is the
+  `EACP_LINUX_WEBVIEW` variable and a `STATUS` line. Wherever WebKitGTK is
+  installed the helper and the GTK engine are built, whichever backend
+  `eacp-webview` uses; the engine protocol (`eacp-webkit-protocol`) is built
+  on every Linux build. [Linux.md](Linux.md), "WebView", is the account.
 
 - `EACP_REQUIRE_WEBVIEW` (default `OFF`) — makes a missing web runtime fatal
   instead, for a build that must have the WebView. Only Linux can miss one.
-  `Dockerfile.webview` is a Debian image with WPE WebKit installed, the place to
-  build and test the Linux backend (Ubuntu ships no WPE WebKit 2.0).
+  The `Dockerfile` (Ubuntu 24.04) has WebKitGTK 4.1 installed;
+  `Dockerfile.webview` is a Debian image with WPE WebKit, the place to build
+  and test the WPE backend (Ubuntu ships no WPE WebKit 2.0).
 
 - The Vite example apps under `Apps/WebView` (`WebViewEmbed`,
   `WebViewReactAnim`, `WebViewTodo`, `WebViewSubApi`, `WebViewSubApiReact`,
@@ -442,8 +456,8 @@ The three drawing ones are on together on every platform that draws — they
 stay three nested variables because each gates a different set of modules, and
 a new port reaches them one at a time; the next three hang off
 `EACP_HAS_DRAW` and are Apple/Windows-only, capture excepted, which Android
-has too, and the WebView, which desktop Linux has wherever WPE WebKit is
-installed, and `EACP_HAS_COREML` hangs off
+has too, and the WebView, which desktop Linux has wherever WebKitGTK 4.1 or
+WPE WebKit 2.0 is installed, and `EACP_HAS_COREML` hangs off
 `EACP_HAS_GPU` and is Apple-only. `Network` needs none of them: it is
 unconditional, over NSURLSession and Network.framework on Apple, WinHTTP on
 Windows, libcurl on Linux and Java's `HttpURLConnection` and sockets through
@@ -457,7 +471,7 @@ and their tests build with it:
 | `EACP_HAS_TEXT` | `EACP_HAS_GPU`, and Apple, Windows, Linux or Android | `Text`, `UI`, `SVG` (`SVGComponent`, its only renderer), their tests, `Apps/UI` (`SVGDocument` included), `Apps/SVG` and the GPU examples that draw glyphs |
 | `EACP_HAS_CONTEXT` | `EACP_HAS_DRAW`, and Apple or Windows | the platform's own 2D tier: `Graphics::Context`, `Font`, `TextMetrics`, `TextInput`, the retained layers and layer views, the image codecs (Android and Linux have those without the rest) — and so `Apps/Graphics` and the examples that paint a 2D overlay |
 | `EACP_HAS_CAPTURE` | `EACP_HAS_DRAW`, and Apple, Windows or Android | `Camera`, `CameraView`, their tests and `Apps/Camera`; `Video`, `VideoView` and theirs too but on iOS and Android, which have no decoder or encoder behind them |
-| `EACP_HAS_WEBVIEW` | `EACP_HAS_DRAW` and `EACP_BUILD_WEBVIEW`, and Apple or Windows; or `EACP_HAS_GPU` and `EACP_BUILD_WEBVIEW` on desktop Linux where WPE WebKit 2.0 is found | the native `WebView` (WKWebView / WebView2 / WPE WebKit, on Linux presented through a `GPUView` child, with no input yet) |
+| `EACP_HAS_WEBVIEW` | `EACP_HAS_DRAW` and `EACP_BUILD_WEBVIEW`, and Apple or Windows; or `EACP_HAS_GPU` and `EACP_BUILD_WEBVIEW` on desktop Linux where the WebKit `EACP_LINUX_WEBVIEW_BACKEND` asks for is found | the native `WebView`: WKWebView, WebView2, and on Linux WebKitGTK 4.1 in a helper process embedded over XEmbed (`gtk`) or WPE WebKit presented through a `GPUView` child, with no input yet (`wpe`) |
 | `EACP_HAS_COREML` | `EACP_HAS_GPU`, and Apple | `eacp-ml`, the Core ML runner, `MLTests` and `Apps/ML` |
 `EACP_HAS_CONTEXT` is also a compile definition on `eacp-graphics`, so the
 `Graphics.h` umbrella leaves the 2D-tier headers out where it is off and a
@@ -496,9 +510,9 @@ without it stops at configure time and says so.
 `.github/workflows/build.yml` builds and runs the test suite on macOS
 (universal), Windows x64 and ARM64 (MSVC and clang-cl) and Linux (GCC, Clang,
 and a Clang lane that runs the graphics backend on lavapipe under a headless
-Weston and then under an Xvfb — all three build it, one has a device, a
-compositor and an X server to run it on — plus a fourth Linux lane for the
-WebView, below), and builds iOS for the simulator
+Weston and then under an Xvfb — all three build it and the WebKitGTK
+WebView, one has a device, a compositor and an X server to run them on — plus
+a fourth Linux lane for the WPE WebView, below), and builds iOS for the simulator
 and Android: an Ubuntu lane installs a pinned NDK with `sdkmanager`, configures
 against it with `-DCMAKE_SYSTEM_NAME=Android` and builds `HelloGPU` and
 `HelloNetwork` for `arm64-v8a`, which is every module an Android app links,
@@ -545,9 +559,19 @@ sources are not cached: every dependency but glslang and the Vulkan trio is
 pinned to `main`, and a cached checkout of a moving branch is never
 re-fetched.
 
-The Linux lanes install the packages listed in [Linux.md](Linux.md), and the
-`Dockerfile` reproduces their three steps — a headless build, the suite under
-a headless Weston, and the window and present suites again under an Xvfb:
+The Linux lanes install the packages listed in [Linux.md](Linux.md),
+WebKitGTK 4.1 (`libwebkit2gtk-4.1-dev`) among them, so all three build the
+WebView on its GTK backend. Its groups need an X server even headless — the
+helper opens one for its off-screen window — so they carry the ctest label
+`webview-x11` and the `eacp-linux-display` lock: the plain test step and the
+Weston step pass `-LE webview-x11`, and the Vulkan lane runs them in a step of
+their own under Xvfb with `--no-tests=error`, so a backend that went missing
+fails rather than passing empty, and with
+`WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1`, which is set for that step and
+nowhere else: Ubuntu restricts the unprivileged user namespaces WebKit's
+bubblewrap sandbox needs. The `Dockerfile` reproduces the four steps — a
+headless build, the suite under a headless Weston, the window and present
+suites again under an Xvfb, and the WebView there:
 
 ```bash
 docker run --rm -e EACP_HEADLESS=1 -e EACP_REQUIRE_GPU=1 -e EACP_VK_SOFTWARE=1 \
@@ -557,20 +581,26 @@ docker run --rm -e EACP_HEADLESS=1 -e EACP_REQUIRE_GPU=1 -e EACP_VK_SOFTWARE=1 \
 docker run --rm -e EACP_REQUIRE_GPU=1 -e EACP_VK_SOFTWARE=1 -e EACP_REQUIRE_DISPLAY=1 \
     -e EACP_REQUIRE_FONTS=1 -v "$PWD":/workspace eacp-ci-linux \
     with-weston ctest --test-dir build-ci-linux --output-on-failure \
-    -E '^(X11|EmbeddedView|NativeChildSurface)(/|$)'
+    -E '^(X11|EmbeddedView|NativeChildSurface)(/|$)' -LE webview-x11
 
 docker run --rm -e EACP_REQUIRE_GPU=1 -e EACP_VK_SOFTWARE=1 -e EACP_REQUIRE_DISPLAY=1 \
     -v "$PWD":/workspace eacp-ci-linux \
     with-xvfb ctest --test-dir build-ci-linux --output-on-failure \
     -R '^(X11|EmbeddedView|NativeChildSurface|Present)(/|$)'
+
+docker run --rm -e EACP_REQUIRE_DISPLAY=1 \
+    -e WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 -v "$PWD":/workspace eacp-ci-linux \
+    with-xvfb ctest --test-dir build-ci-linux --output-on-failure \
+    -L webview-x11 --no-tests=error
 ```
 
-The WebView's Linux backend has a lane of its own, "Linux WebView", because
-the runners' Ubuntu packages no WPE WebKit 2.0: it runs in a `debian:sid`
+The WPE backend has a lane of its own, "Linux WebView", because the runners'
+Ubuntu packages no WPE WebKit 2.0: it runs in a `debian:sid`
 container, installs `Dockerfile.webview`'s packages (less the debugger),
 builds the whole tree with GCC under the same CI configuration plus
-`-DEACP_REQUIRE_WEBVIEW=ON`, so a WPE that went missing fails the configure
-rather than dropping the module, and runs the full suite once with
+`-DEACP_REQUIRE_WEBVIEW=ON -DEACP_LINUX_WEBVIEW_BACKEND=wpe`, so a WPE that
+went missing fails the configure rather than dropping the module or falling
+back to GTK, and runs the full suite once with
 `EACP_HEADLESS=1`, `EACP_REQUIRE_FONTS=1`, `EACP_REQUIRE_GPU=1`,
 `EACP_VK_SOFTWARE=1` and `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` —
 bubblewrap cannot start in an unprivileged container. Then it runs the Linux

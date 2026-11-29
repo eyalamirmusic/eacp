@@ -309,6 +309,8 @@ public:
     // true on macOS/iOS, where WKWebView ships with the OS. On Windows it
     // probes for the Microsoft Edge WebView2 Runtime, which Windows 11 and
     // most updated Windows 10 machines have but which is not guaranteed.
+    // On Linux (WebKitGTK) it needs eacp-webkit-helper beside the module, an
+    // X server, and a window system other than Wayland.
     // Call this before constructing a WebView to fail gracefully (e.g. prompt
     // the user to install the runtime) instead of hitting a silent
     // environment-creation failure later.

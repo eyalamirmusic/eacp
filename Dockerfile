@@ -39,8 +39,10 @@ ARG CMAKE_VERSION=3.31.6
 # green. DejaVu is the stock family the defaults name (the -extra package
 # carries the ExtraLight and Condensed faces that weight and width matching
 # needs), Droid Sans Fallback is the CJK fallback a missing glyph lands on, and
-# Noto Color Emoji is the one colour font in the set. CMake itself comes from
-# Kitware to match the version GH Actions ships.
+# Noto Color Emoji is the one colour font in the set. WebKitGTK 4.1 is what the
+# WebView's helper process (eacp-webkit-helper) links; its tests need an X
+# server, so they run under with-xvfb. CMake itself comes from Kitware to match
+# the version GH Actions ships.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         build-essential \
@@ -63,6 +65,7 @@ RUN apt-get update \
         libvulkan1 \
         libwayland-bin \
         libwayland-dev \
+        libwebkit2gtk-4.1-dev \
         libxcb-cursor-dev \
         libxcb-icccm4-dev \
         libxcb-randr0-dev \
@@ -101,7 +104,7 @@ RUN printf '%s\n' \
     'cd /workspace' \
     'cmake -G Ninja -B build-ci-linux -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_SCAN_FOR_MODULES=OFF -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ "$@"' \
     'cmake --build build-ci-linux' \
-    'ctest --test-dir build-ci-linux --output-on-failure' \
+    'ctest --test-dir build-ci-linux --output-on-failure -LE webview-x11' \
     > /usr/local/bin/ci-build \
     && chmod +x /usr/local/bin/ci-build
 
@@ -112,7 +115,7 @@ RUN printf '%s\n' \
 #
 #   docker run --rm -v "$PWD":/workspace eacp-ci-linux \
 #       with-weston ctest --test-dir build-ci-linux --output-on-failure \
-#       -E '^(X11|EmbeddedView|NativeChildSurface)(/|$)'
+#       -E '^(X11|EmbeddedView|NativeChildSurface)(/|$)' -LE webview-x11
 #
 # The three X11 suites are filtered out: each prefers X11 by its own default and
 # there is no X server in a Weston session, so under EACP_REQUIRE_DISPLAY=1
@@ -132,6 +135,16 @@ COPY Scripts/with-weston /usr/local/bin/with-weston
 #   docker run --rm -v "$PWD":/workspace eacp-ci-linux \
 #       with-xvfb ctest --test-dir build-ci-linux --output-on-failure \
 #       -R '^(X11|EmbeddedView|NativeChildSurface|Present)(/|$)'
+#
+# The WebView's groups need an X server on its WebKitGTK backend, so they carry
+# the ctest label webview-x11: ci-build and the Weston step leave them out, and
+# they run here, with WebKit's bubblewrap sandbox off (it cannot start in an
+# unprivileged container):
+#
+#   docker run --rm -v "$PWD":/workspace -e EACP_REQUIRE_DISPLAY=1 \
+#       -e WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 eacp-ci-linux \
+#       with-xvfb ctest --test-dir build-ci-linux --output-on-failure \
+#       -L webview-x11 --no-tests=error
 COPY Scripts/with-xvfb /usr/local/bin/with-xvfb
 
 WORKDIR /workspace

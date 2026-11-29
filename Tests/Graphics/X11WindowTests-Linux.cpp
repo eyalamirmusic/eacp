@@ -2293,6 +2293,94 @@ auto tClickActivatesAnUnfocusedWindow =
     check(host.activations >= 1);
 };
 
+xcb_window_t inputFocusOf(xcb_connection_t* probe)
+{
+    auto* reply =
+        xcb_get_input_focus_reply(probe, xcb_get_input_focus(probe), nullptr);
+
+    if (reply == nullptr)
+        return XCB_NONE;
+
+    const auto focus = reply->focus;
+    std::free(reply);
+
+    return focus;
+}
+
+// Focus put straight onto a window inside the toplevel - a NativeChildSurface's
+// client taking it - arrives at the toplevel as a FocusIn of detail Virtual,
+// which is not the toplevel's own keyboard: were it counted as one, a click in
+// the toplevel would find nothing to take back and the client would keep the
+// keys. The first half is requests alone and runs on every server.
+auto tFocusOnAWindowInsideIsNotTheWindowsOwn =
+    test("X11/focusOnAWindowInsideIsNotTheWindowsOwn") = []
+{
+    if (!x11ServerReachable())
+        return;
+
+    auto host = InputWindow {400, 300};
+    auto probe = TestConnection {};
+    check(probe.isValid());
+
+    auto* xcb = probe.connection;
+    const auto* screen = xcb_setup_roots_iterator(xcb_get_setup(xcb)).data;
+
+    raiseWindow(xcb, host.id());
+
+    const auto inside = xcb_generate_id(xcb);
+    const uint32_t background[] = {screen->white_pixel};
+
+    xcb_create_window(xcb,
+                      XCB_COPY_FROM_PARENT,
+                      inside,
+                      host.id(),
+                      200,
+                      150,
+                      100,
+                      100,
+                      0,
+                      XCB_WINDOW_CLASS_INPUT_OUTPUT,
+                      XCB_COPY_FROM_PARENT,
+                      XCB_CW_BACK_PIXEL,
+                      background);
+    xcb_map_window(xcb, inside);
+    xcb_set_input_focus(xcb, XCB_INPUT_FOCUS_PARENT, screen->root, XCB_CURRENT_TIME);
+    xcb_flush(xcb);
+
+    Threads::runEventLoopFor(Time::MS {100});
+
+    check(!host.active, "the window was active before anything focused it");
+
+    xcb_set_input_focus(xcb, XCB_INPUT_FOCUS_PARENT, inside, XCB_CURRENT_TIME);
+    xcb_flush(xcb);
+
+    Threads::runEventLoopFor(Time::MS {150});
+
+    check(inputFocusOf(xcb) == inside);
+    check(!host.active, "focus on a window inside was taken for the window's own");
+
+    auto input = FakeInput {xcb};
+
+    if (canDriveTheSeat(xcb, input))
+    {
+        const auto origin = rootOriginOf(xcb, host.id());
+
+        input.moveTo(origin + Point {50.f, 50.f});
+        Threads::runEventLoopFor(Time::MS {50});
+
+        input.click(1);
+
+        Threads::runEventLoopUntil([&] { return host.active; }, x11TestTimeout);
+
+        check(host.active,
+              "a click in the window left the keys with the window inside");
+        check(inputFocusOf(xcb) == host.id());
+    }
+
+    xcb_destroy_window(xcb, inside);
+    xcb_flush(xcb);
+};
+
 // Closing a window from inside onActivationChanged is a thing an app is
 // allowed to do, and it happens in the middle of the seat's own focus change:
 // what the seat was about to go on and do with that window has to notice it is
