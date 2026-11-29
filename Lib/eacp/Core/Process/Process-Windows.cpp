@@ -519,23 +519,33 @@ private:
         auto workingDir = Strings::widen(options.workingDirectory);
         auto environment = buildEnvironmentBlock(options.environment);
 
-        // DETACHED_PROCESS: no inherited console, so the child survives the
-        // launcher's console/job the way a setsid'd POSIX child survives its
-        // session. Suspended until it is marked, so its loop sees the mark.
+        // Suspended until it is marked, so its loop sees the mark.
+        const auto flags = DETACHED_PROCESS | CREATE_SUSPENDED
+                           | (environment.empty() ? 0 : CREATE_UNICODE_ENVIRONMENT);
+
         PROCESS_INFORMATION info {};
-        auto created = CreateProcessW(
-            nullptr,
-            commandLine.data(),
-            nullptr,
-            nullptr,
-            FALSE,
-            DETACHED_PROCESS
-                | CREATE_SUSPENDED
-                | (environment.empty() ? 0 : CREATE_UNICODE_ENVIRONMENT),
-            environment.empty() ? nullptr : (LPVOID) environment.data(),
-            workingDir.empty() ? nullptr : workingDir.c_str(),
-            &startup,
-            &info);
+        auto createWithFlags = [&](DWORD creation)
+        {
+            return CreateProcessW(nullptr,
+                                  commandLine.data(),
+                                  nullptr,
+                                  nullptr,
+                                  FALSE,
+                                  creation,
+                                  environment.empty() ? nullptr
+                                                      : (LPVOID) environment.data(),
+                                  workingDir.empty() ? nullptr : workingDir.c_str(),
+                                  &startup,
+                                  &info);
+        };
+
+        // A job the launcher is in (Windows OpenSSH puts every session's
+        // command in one that kills on close) would otherwise end the child
+        // with the launcher; a job that forbids breakaway refuses the flag.
+        auto created = createWithFlags(flags | CREATE_BREAKAWAY_FROM_JOB);
+
+        if (!created && GetLastError() == ERROR_ACCESS_DENIED)
+            created = createWithFlags(flags);
 
         if (!created)
             return;
