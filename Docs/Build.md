@@ -562,7 +562,11 @@ re-fetched.
 
 The Linux lanes install the packages listed in [Linux.md](Linux.md),
 WebKitGTK 4.1 (`libwebkit2gtk-4.1-dev`) among them, so all three build the
-WebView on its GTK backend. Its groups need an X server even headless — the
+WebView on its GTK backend. The `xdg-desktop-portal` it recommends is removed
+again: outside a graphical session the runner's systemd activates it and it
+never answers, and every GTK process — libdecor's GTK plugin in any Wayland
+window, so the whole Weston step — waited out a 25 s D-Bus timeout per settings
+call before its first window. Its groups need an X server even headless — the
 helper opens one for its off-screen window — so they carry the ctest label
 `webview-x11` and the `eacp-linux-display` lock: the plain test step and the
 Weston step pass `-LE webview-x11`, and the Vulkan lane runs them in a step of

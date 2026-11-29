@@ -121,7 +121,12 @@ jobs:
       # fallback a missing glyph lands on, and Noto Color Emoji is the one
       # colour font in the set. WebKitGTK 4.1 is the WebView's engine: only
       # eacp-webkit-helper links it, and with it installed every Linux lane
-      # builds the WebView on its GTK backend.
+      # builds the WebView on its GTK backend. It recommends xdg-desktop-portal,
+      # which is removed again: the runner's session bus activates it through
+      # systemd, where with no graphical session it never answers, and GTK -
+      # libdecor's GTK plugin in every Wayland window among it - asks it for
+      # settings at startup and waits out a 25 s D-Bus timeout per call. With
+      # no portal installed the call fails at once, as on a desktop it answers.
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
@@ -135,6 +140,7 @@ jobs:
             libfreetype-dev libharfbuzz-dev libfontconfig-dev \
             fonts-dejavu-core fonts-dejavu-extra fonts-noto-color-emoji \
             fonts-droid-fallback libwebkit2gtk-4.1-dev
+          sudo apt-get remove -y xdg-desktop-portal-gtk xdg-desktop-portal
 
       # What the one lane that runs the backend needs on top, and none of it is
       # a build dependency: nothing links the loader or Mesa's software
