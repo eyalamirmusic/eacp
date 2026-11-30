@@ -37,6 +37,12 @@ else ()
     list(APPEND process_test_sources ProcessTests.cpp)
 endif ()
 
+# Windows OpenSSH runs each session's command in a job that ends every process
+# in it when the session closes; a detached child must break away from it.
+if (WIN32)
+    list(APPEND process_test_sources ProcessDetachedTests-Windows.cpp)
+endif ()
+
 nano_add_executable(ProcessTests
         NO_MAIN
         SOURCES ${process_test_sources}

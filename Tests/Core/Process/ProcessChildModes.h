@@ -37,6 +37,12 @@ constexpr auto stoppedExitCode = 42;
 constexpr auto readyFileSuffix = ".ready";
 constexpr auto grandchildSuffix = ".grandchild";
 
+// launchDetachedSleeperOnceInputEnds waits for its stdin to close, so the parent
+// can first place it in a job, then starts a detached sleepSeconds grandchild
+// for the seconds it was given, prints the grandchild's process id and exits.
+constexpr auto launchDetachedSleeperOnceInputEnds =
+    "launchDetachedSleeperOnceInputEnds";
+
 eacp::Processes::ProcessOptions
     createChildOptions(const std::string& mode,
                        const eacp::Vector<std::string>& modeArguments = {});
