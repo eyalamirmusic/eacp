@@ -1,6 +1,9 @@
 #include "App.h"
 #include "AppEnvironment.h"
 #include "CommandLine.h"
+#include "../Platform/Platform.h"
+#include "../Threads/EventLoop.h"
+#include "../Threads/ThreadPool.h"
 #include "../Utils/Console.h"
 #include "../Utils/FilePath.h"
 #include "../Utils/Singleton.h"
@@ -160,18 +163,49 @@ void quit(int returnValue)
     quit();
 }
 
-int run(const Callback& func)
+namespace
+{
+int runRootLoop(const Callback& onFirstTick, const Callback& afterLoop)
 {
     setReturnValue(0);
-    Threads::runEventLoop(
+    Threads::runEventLoop(onFirstTick);
+    afterLoop();
+    Threads::stopSharedThreadPool();
+    return getReturnValue();
+}
+} // namespace
+
+int Detail::runAppFactory(const AppFactory& createFunc)
+{
+    getAppFactory() = createFunc;
+
+    // In a dynamic library the process executable owns the root loop —
+    // running one here would fight it (or, under a foreign host, steal its
+    // app delegate). Schedule the app onto the host's loop and return
+    // immediately; the app is destroyed when the library's image is torn
+    // down, after the host's loop has exited.
+    if (Platform::isDLL())
+    {
+        runAsPlugin(createFunc);
+        return 0;
+    }
+
+    // The single teardown point: the app is constructed on the first loop
+    // tick and destroyed here on the main thread once the loop has fully
+    // exited, so no native event delivery or nested pump can still be
+    // referencing the views. Apps::quit() only stops the loop.
+    return runRootLoop(createFunc, destroyApp);
+}
+
+int run(const Callback& func)
+{
+    return runRootLoop(
         [&func]
         {
             func();
             quit();
-        });
-
-    Threads::stopSharedThreadPool();
-    return getReturnValue();
+        },
+        [] {});
 }
 
 namespace
