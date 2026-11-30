@@ -1236,6 +1236,8 @@ auto tContinuousHostInAWindow =
 
     constexpr auto framesToSee = 15;
     constexpr auto limit = Time::MS {3000};
+    constexpr auto firstFrameTimeout = Time::MS {10000};
+    constexpr auto slice = Time::MS {8};
 
     auto root = Component {};
     auto host = ComponentHost {};
@@ -1251,17 +1253,31 @@ auto tContinuousHostInAWindow =
     options.width = 100;
     options.height = 100;
 
+    // A continuous view stops while its window is fully covered, and the test
+    // processes ctest runs beside this one centre their windows over it.
+    options.alwaysOnTop = true;
+
     auto window = eacp::Graphics::Window {options};
     window.setContentView(host);
     window.setVisible(true);
 
-    auto deadline = Time::Deadline {limit};
+    auto rendered = [&] { return gpu.renders > 0; };
+
+    if (!Threads::runEventLoopUntil(rendered, firstFrameTimeout, slice))
+    {
+        check(false, "the hosted component never rendered");
+        return;
+    }
+
+    auto firstRenders = gpu.renders;
+    auto firstUpdates = gpu.updates;
     auto enoughFrames = [&]
-    { return gpu.renders >= framesToSee && gpu.updates >= framesToSee; };
+    {
+        return gpu.renders - firstRenders >= framesToSee
+               && gpu.updates - firstUpdates >= framesToSee;
+    };
 
-    while (!enoughFrames() && !deadline.expired())
-        Threads::runEventLoopFor(Time::MS {8});
-
+    Threads::runEventLoopUntil(enoughFrames, limit, slice);
     check(enoughFrames(), "the hosted component did not keep rendering");
 };
 
