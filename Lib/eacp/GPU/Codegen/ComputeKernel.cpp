@@ -119,21 +119,6 @@ UInt3 ComputeKernel::threadId3()
     return builder.threadId3();
 }
 
-Float ComputeKernel::constant(float value)
-{
-    return builder.constant(value);
-}
-
-Half ComputeKernel::halfConstant(float value)
-{
-    return builder.halfConstant(value);
-}
-
-UInt ComputeKernel::unsignedInteger(unsigned value)
-{
-    return builder.unsignedInteger(value);
-}
-
 UInt ComputeKernel::localId()
 {
     return builder.localId();
@@ -339,46 +324,6 @@ void ComputeKernel::multiplyAccumulate(const SimdMatrix& accumulator,
                                        const SimdMatrix& right)
 {
     builder.multiplyAccumulate(accumulator, left, right);
-}
-
-Var<Float> ComputeKernel::var(float initialValue)
-{
-    return builder.var(initialValue);
-}
-
-Var<Bool> ComputeKernel::var(bool initialValue)
-{
-    return builder.var(initialValue);
-}
-
-Var<Int> ComputeKernel::var(int initialValue)
-{
-    return builder.var(initialValue);
-}
-
-Var<UInt> ComputeKernel::var(unsigned initialValue)
-{
-    return builder.var(initialValue);
-}
-
-void ComputeKernel::breakLoop()
-{
-    builder.breakLoop();
-}
-
-void ComputeKernel::continueLoop()
-{
-    builder.continueLoop();
-}
-
-void ComputeKernel::breakLoopIf(const Bool& condition)
-{
-    builder.breakLoopIf(condition);
-}
-
-void ComputeKernel::returnEarly()
-{
-    builder.returnEarly();
 }
 
 void ComputeKernel::write(const OutputBuffer& buffer,

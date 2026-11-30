@@ -18,6 +18,7 @@ target_sources(eacp-gpu-codegen PRIVATE
         Codegen/PackedScalars.cpp
         Codegen/PackedVertex.cpp
         Codegen/Samplers.cpp
+        Codegen/ShaderAuthoring.cpp
         Codegen/ShaderBindings.cpp
         Codegen/ShaderBuilder.cpp
         Codegen/ShaderComputeEmitter.cpp
