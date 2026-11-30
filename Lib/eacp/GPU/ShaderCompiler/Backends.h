@@ -1,16 +1,19 @@
 #pragma once
 
 #include <eacp/Core/Utils/Containers.h>
+#include <eacp/Core/Utils/FilePath.h>
 #include <eacp/GPU/Shader/Fxc.h>
+#include <eacp/GPU/Shader/ShaderSource.h>
 #include <eacp/GPU/Spirv/SpirvCompiler.h>
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 
-// The three offline compilers ShaderCompiler.cpp drives, each turning one
-// dialect's text into the bytes of one blob. Private to the target.
+// The offline compilers ShaderCompiler.cpp drives, each turning one dialect's
+// text into the bytes of one blob. Private to the target.
 namespace eacp::GPU::ShaderCompiler::Detail
 {
 // One compile: the bytes on success, and whatever the compiler printed either
@@ -68,6 +71,31 @@ Blob compileDxbc(const std::string& source,
                  const std::string& entry,
                  const char* profile,
                  Fxc::Optimization optimization);
+
+// DXC loaded from a directory, compiling one stage to signed DXIL with the
+// runtime DXC's profiles and flags (Shader/DxcLibrary-Windows.h). Never valid
+// anywhere but Windows.
+class DxilCompiler
+{
+public:
+    DxilCompiler(const FilePath& directory, Vector<std::string> arguments);
+    ~DxilCompiler();
+
+    DxilCompiler(const DxilCompiler&) = delete;
+    DxilCompiler& operator=(const DxilCompiler&) = delete;
+
+    bool isValid() const;
+    std::string error() const;
+    std::string version() const;
+
+    Blob compile(const std::string& source,
+                 const std::string& entry,
+                 ShaderStage stage) const;
+
+private:
+    struct Native;
+    std::unique_ptr<Native> native;
+};
 
 // Every target a Vulkan device may ask for where eacp-spirv is built, and none
 // where it is not.

@@ -5,6 +5,7 @@
 
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Containers.h>
+#include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/Utils/Sha256.h>
 
 #include <limits>
@@ -168,9 +169,18 @@ State buildState(ID3D12Device* device,
 {
     auto state = State {};
 
-    if (device != nullptr)
-        device->CreateGraphicsPipelineState(
-            &desc, __uuidof(ID3D12PipelineState), state.put_void());
+    if (device == nullptr)
+        return state;
+
+    const auto hr = device->CreateGraphicsPipelineState(
+        &desc, __uuidof(ID3D12PipelineState), state.put_void());
+
+    if (FAILED(hr))
+        LOGF("GPU: CreateGraphicsPipelineState failed (0x{:08X}) for {} bytes of "
+             "vertex and {} bytes of pixel bytecode",
+             static_cast<unsigned>(hr),
+             desc.VS.BytecodeLength,
+             desc.PS.BytecodeLength);
 
     return state;
 }

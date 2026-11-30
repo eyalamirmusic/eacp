@@ -48,15 +48,20 @@ target_sources(eacp-gpu-codegen PRIVATE
         Shader/CompilationInfo.cpp
         Shader/Fxc.cpp
         Shader/PipelineConstants.cpp
+        Shader/PrecompiledD3D12.cpp
         Shader/PrecompiledNames.cpp
         Shader/ShaderSource.cpp
         Texture/Texture.cpp)
 
-# Which dialect build() calls the native one: selection only, no backend.
+# Which dialect build() calls the native one: selection only, no backend. On
+# Windows also the DXC loader, which the build tool's DXIL shares with the
+# runtime and which reaches dxcompiler.dll only at run time.
 if (APPLE)
     target_sources(eacp-gpu-codegen PRIVATE Codegen/ShaderBuilder-Apple.cpp)
 elseif (WIN32)
-    target_sources(eacp-gpu-codegen PRIVATE Codegen/ShaderBuilder-Windows.cpp)
+    target_sources(eacp-gpu-codegen PRIVATE
+            Codegen/ShaderBuilder-Windows.cpp
+            Shader/DxcLibrary-Windows.cpp)
 else ()
     target_sources(eacp-gpu-codegen PRIVATE Codegen/ShaderBuilder-Linux.cpp)
 endif ()

@@ -1,9 +1,13 @@
 #include "Fxc.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Environment.h>
+#include <eacp/Core/Utils/Logging.h>
 
 #include <array>
 #include <atomic>
+#include <set>
+#include <string>
 #include <utility>
 
 namespace eacp::GPU::Fxc
@@ -25,12 +29,27 @@ std::atomic<Optimization>& chosenOptimization()
     return chosen;
 }
 
-std::optional<Optimization> environmentOverride()
+void reportUnparseable(const std::string& value, Optimization used)
 {
-    if (auto value = getEnv("EACP_FXC_OPTIMIZATION"))
-        return parseOptimization(*value);
+    static auto mutex = Threads::Mutex {};
+    static auto reported = std::set<std::string> {};
 
-    return std::nullopt;
+    {
+        auto lock = Threads::ScopedLock {mutex};
+
+        if (!reported.insert(value).second)
+            return;
+    }
+
+    LOG("GPU: ",
+        environmentVariable,
+        "='",
+        value,
+        "' is not an FXC optimization level; expected ",
+        acceptedNames(),
+        ". Compiling at ",
+        optimizationName(used),
+        " instead");
 }
 } // namespace
 
@@ -41,7 +60,17 @@ void setOptimization(Optimization optimization)
 
 Optimization getOptimization()
 {
-    return environmentOverride().value_or(chosenOptimization().load());
+    const auto chosen = chosenOptimization().load();
+    const auto value = getEnv(environmentVariable);
+
+    if (!value)
+        return chosen;
+
+    if (auto parsed = parseOptimization(*value))
+        return *parsed;
+
+    reportUnparseable(*value, chosen);
+    return chosen;
 }
 
 std::string_view optimizationName(Optimization optimization)
@@ -60,5 +89,10 @@ std::optional<Optimization> parseOptimization(std::string_view name)
             return value;
 
     return std::nullopt;
+}
+
+std::string_view acceptedNames()
+{
+    return "default, skip, 0, 1, 2 or 3";
 }
 } // namespace eacp::GPU::Fxc

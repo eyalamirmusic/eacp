@@ -3,6 +3,7 @@
 #include "../Device/Device.h"
 #include "Dxc.h"
 #include "Fxc.h"
+#include "PrecompiledD3D12.h"
 #include "PrecompiledShaders.h"
 
 #include <eacp/Core/Threads/Mutex.h>
@@ -41,12 +42,16 @@ std::string dxcConfigurationOf(const ShaderSource& source)
     if (source.backend != ShaderBackend::DirectX)
         return {};
 
+    const auto preferred =
+        Precompiled::formatName(Precompiled::getPreferredFormat());
+
     if (!Dxc::isEnabled())
-        return Strings::concat("fxc ", Fxc::optimizationName(Fxc::getOptimization()));
+        return Strings::concat(
+            preferred, " fxc ", Fxc::optimizationName(Fxc::getOptimization()));
 
     const auto status = Dxc::status();
-    auto text =
-        Strings::concat("dxc ", Dxc::stateName(status.state), " ", status.version);
+    auto text = Strings::concat(
+        preferred, " dxc ", Dxc::stateName(status.state), " ", status.version);
 
     for (const auto& argument: Dxc::getOptions().arguments)
         text += " " + argument;
@@ -72,10 +77,19 @@ CacheKey cacheKeyFor(const ShaderSource& source)
     return hash.finish();
 }
 
+// A library that will load its blob compiles nothing, so it must not make the
+// locator run, which on a machine that has never fetched the release is a
+// download. One with pipeline constants still compiles each set but the
+// default from source.
 void loadDxcOnTheOwningThread(const ShaderSource& source)
 {
-    if (source.backend == ShaderBackend::DirectX && Dxc::isEnabled())
-        Dxc::load();
+    if (source.backend != ShaderBackend::DirectX || !Dxc::isEnabled())
+        return;
+
+    if (!source.hasPipelineConstants && Precompiled::hasD3D12Blobs(source))
+        return;
+
+    Dxc::load();
 }
 
 CachedLibrary compileLibrary(Device& device, const ShaderSource& source)
