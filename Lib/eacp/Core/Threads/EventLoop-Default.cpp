@@ -1,5 +1,6 @@
 #include "EventLoop.h"
 #include "CallAfter.h"
+#include "Thread.h"
 #include "ThreadPool.h"
 
 namespace eacp::Threads
@@ -20,12 +21,14 @@ void stopEventLoop()
 // without any setup.
 void attachCurrentThreadAsMain() {}
 
-// Only the scheduler and the shared pool's threads are this copy's own here, and
-// a host that unloads the image cannot be left with them running.
+// Only the scheduler, the shared pool's threads and the launched ones are this
+// copy's own here, and a host that unloads the image cannot be left with them
+// running.
 void detachCurrentThreadAsMain()
 {
     stopCallAfterScheduler();
     stopSharedThreadPool();
+    joinLaunchedThreads();
 }
 
 } // namespace eacp::Threads

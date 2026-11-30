@@ -1,5 +1,6 @@
 #include "EventLoop-Linux.h"
 #include "CallAfter.h"
+#include "Thread.h"
 #include "ThreadPool.h"
 #include "EventLoopWait-Linux.h"
 #include "Mutex.h"
@@ -741,6 +742,7 @@ void detachCurrentThreadAsMain()
 {
     stopCallAfterScheduler();
     stopSharedThreadPool();
+    joinLaunchedThreads();
 
     auto& loop = getLoop();
     loop.detachFromRootLoop();

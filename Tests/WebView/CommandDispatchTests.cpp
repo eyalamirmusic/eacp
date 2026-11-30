@@ -93,8 +93,8 @@ auto tAsyncCommandResolvesPageInvoke =
         std::function<void(const Message&, Miro::Completer<Message>)> {
             [](const Message& m, Miro::Completer<Message> complete)
             {
-                Threads::startDetached(
-                    [m, complete] { complete.resolve(Message {m.text + "-done"}); });
+                Threads::launch([m, complete]
+                                { complete.resolve(Message {m.text + "-done"}); });
             }});
 
     auto result = std::string {};
@@ -128,7 +128,7 @@ auto tAsyncCommandRejectsPageInvoke =
         "fail",
         std::function<void(const Message&, Miro::Completer<Message>)> {
             [](const Message&, Miro::Completer<Message> complete)
-            { Threads::startDetached([complete] { complete.reject("nope"); }); }});
+            { Threads::launch([complete] { complete.reject("nope"); }); }});
 
     auto error = std::string {};
     auto done = false;

@@ -329,7 +329,7 @@ void WaylandClipboard::sendSelection(int fd)
 {
     auto payload = sourceData;
 
-    Threads::startDetached(
+    Threads::launch(
         [payload, fd]
         {
             if (payload != nullptr)
@@ -337,7 +337,7 @@ void WaylandClipboard::sendSelection(int fd)
 
             ::close(fd);
         },
-        {.name = "Clipboard Send"});
+        {.name = "Clipboard Send", .joinAtShutdown = false});
 }
 
 // Something else took the selection; this source will never be asked again.

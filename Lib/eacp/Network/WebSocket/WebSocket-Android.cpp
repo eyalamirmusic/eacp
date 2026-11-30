@@ -791,8 +791,8 @@ public:
         auto readFrames = [transportToUse] { transportToUse->runReader(); };
         auto writeFrames = [transportToUse] { transportToUse->runWriter(); };
 
-        Threads::startDetached(readFrames, {.name = "WS Reader"});
-        Threads::startDetached(writeFrames, {.name = "WS Writer"});
+        Threads::launch(readFrames, {.name = "WS Reader", .joinAtShutdown = false});
+        Threads::launch(writeFrames, {.name = "WS Writer", .joinAtShutdown = false});
     }
 
     ~WebSocketAndroidBackend() override { transport->abandon(); }

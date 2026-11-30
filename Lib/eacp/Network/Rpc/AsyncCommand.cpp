@@ -6,7 +6,7 @@ namespace eacp::Rpc
 {
 void runOnWorkerThread(Callback work)
 {
-    Threads::startDetached(work, {.name = "RPC Worker"});
+    Threads::launch(work, {.name = "RPC Worker"});
 }
 
 void resolveWith(Threads::Async<Miro::Json::Value> work, Miro::Resolve completion)

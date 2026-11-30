@@ -12,6 +12,10 @@ struct ThreadOptions
     std::string name = "EACP Thread";
     ThreadPriority priority = ThreadPriority::Normal;
     std::optional<RealtimeOptions> realtime = std::nullopt;
+
+    // Read by launch() alone: false lets joinLaunchedThreads() pass the thread
+    // by while it runs, so shutdown abandons it as it would a detached one.
+    bool joinAtShutdown = true;
 };
 
 class Thread
@@ -49,6 +53,18 @@ private:
     Pimpl<Native> impl;
 };
 
-// A thread nobody joins: runs `body` and ends with it.
-void startDetached(const Callback& body, const ThreadOptions& options = {});
+// Runs body on a Thread nobody owns, logging a throw. Joined once its body
+// has returned, by a later launch() or joinLaunchedThreads(); at shutdown too
+// unless options.joinAtShutdown is false. Never by a static destructor.
+void launch(const Callback& body, const ThreadOptions& options = {});
+
+// Waits for every launched thread, and for those they launch, except the
+// calling one and those still running with joinAtShutdown false. A no-op if
+// nothing was launched. Called by Apps::run after the app is destroyed and by
+// detachCurrentThreadAsMain.
+void joinLaunchedThreads();
+
+// Launched threads not yet joined, running or finished, joinAtShutdown false
+// included: after joinLaunchedThreads(), the ones it passed by.
+int launchedThreadCount();
 } // namespace eacp::Threads

@@ -58,13 +58,12 @@ public:
 
     void echoAsync(const EchoRequest& req, Miro::Completer<EchoResponse> done)
     {
-        eacp::Threads::startDetached([req, done]
-                                     { done.resolve({req.text + "!"}); });
+        eacp::Threads::launch([req, done] { done.resolve({req.text + "!"}); });
     }
 
     void boomAsync(const EchoRequest&, Miro::Completer<EchoResponse> done)
     {
-        eacp::Threads::startDetached([done] { done.reject("kaboom"); });
+        eacp::Threads::launch([done] { done.reject("kaboom"); });
     }
 };
 
