@@ -3,6 +3,7 @@
 
 #include "../Common.h"
 
+#include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Singleton.h>
 

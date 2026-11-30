@@ -4,6 +4,9 @@
 #include "KeyEvent.h"
 #include "MouseEvent.h"
 
+#include <eacp/Graphics/View/FileDrag.h>
+#include <eacp/Graphics/View/MouseCursor.h>
+
 #include <functional>
 #include <memory>
 

@@ -1,4 +1,6 @@
 #include "HttpServerDispatcher.h"
+#include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Threads/ThreadPool.h>
 #include <algorithm>
 
 #include <condition_variable>

@@ -1,5 +1,9 @@
 #include "HttpAsync.h"
 
+#include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Threads/ThreadUtils.h>
+#include <eacp/Core/Utils/Singleton.h>
+
 #include <atomic>
 #include <mutex>
 #include <thread>

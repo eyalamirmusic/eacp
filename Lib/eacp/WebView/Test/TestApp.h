@@ -2,6 +2,8 @@
 
 #include "AppDriver.h"
 
+#include <eacp/Core/Utils/Singleton.h>
+
 #include <NanoTest/NanoTest.h>
 
 #include <type_traits>

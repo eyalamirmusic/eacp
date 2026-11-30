@@ -2,6 +2,8 @@
 
 #include "Lock.h"
 
+#include <eacp/Core/Utils/FilePath.h>
+
 // The platform-specific file-locking backend, kept behind this header so the
 // naming, path and polling logic in Lock.cpp stays platform-free. POSIX
 // (macOS, iOS and Linux) and Win32 implementations live in Lock-Posix.cpp and

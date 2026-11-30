@@ -1,5 +1,7 @@
 #include "Messenger.h"
 
+#include <eacp/Core/Threads/EventLoop.h>
+
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>

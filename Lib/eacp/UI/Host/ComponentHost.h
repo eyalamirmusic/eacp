@@ -7,6 +7,11 @@
 #include "../Render/MaskCache.h"
 #include "../Widgets/ThemeKeys.h"
 
+#include <eacp/GPU/View/GPUView.h>
+#include <eacp/GPUWidgets/Path/CoverageBatch.h>
+#include <eacp/Graphics/Helpers/DisplayLink.h>
+#include <eacp/Text/TextRenderer.h>
+
 #include <memory>
 #include <optional>
 

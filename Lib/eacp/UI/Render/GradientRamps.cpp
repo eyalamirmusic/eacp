@@ -2,6 +2,8 @@
 
 #include "ContentHash.h"
 
+#include <eacp/GPU/Device/Device.h>
+
 #include <algorithm>
 #include <cmath>
 

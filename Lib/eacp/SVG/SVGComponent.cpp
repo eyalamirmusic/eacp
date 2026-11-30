@@ -9,7 +9,11 @@
 
 #include <eacp/Core/Utils/Base64.h>
 #include <eacp/Core/Utils/Strings.h>
-#include <eacp/UI/UI.h>
+#include <eacp/GPUWidgets/Path/PathStroker.h>
+#include <eacp/Graphics/Image/Image.h>
+#include <eacp/UI/Host/ComponentHost.h>
+#include <eacp/UI/Render/Layer.h>
+#include <eacp/UI/Render/PathShape.h>
 
 #include <algorithm>
 #include <cmath>

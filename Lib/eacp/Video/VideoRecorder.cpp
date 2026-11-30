@@ -4,8 +4,8 @@
 #include "Encoder.h"
 #include "ScreenCapture.h"
 
-#include <eacp/Graphics/Graphics.h>
 #include <eacp/Graphics/Helpers/DisplayLink.h>
+#include <eacp/Graphics/View/View.h>
 
 #include <atomic>
 #include <chrono>

@@ -9,6 +9,8 @@
 #include <eacp/Graphics/View/FileDragOut-Windows.h>
 #include <eacp/Graphics/DComp-Windows.h>
 #include <eacp/Graphics/Window/CompositionHostWindow-Windows.h>
+#include <eacp/Core/App/AppEnvironment.h>
+#include <eacp/Core/Plugins/ModuleInfo.h>
 #include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Core/Threads/ThreadUtils.h>
@@ -1104,10 +1106,11 @@ struct WebView::Native
         // requestMediaCapturePermissionForOrigin UIDelegate. Other permission
         // kinds fall through to WebView2's default (prompt) behaviour, and so
         // do camera / microphone with Options::promptForMediaCapture.
-        if (! options.promptForMediaCapture)
+        if (!options.promptForMediaCapture)
         {
             webView->add_PermissionRequested(
-                Microsoft::WRL::Callback<ICoreWebView2PermissionRequestedEventHandler>(
+                Microsoft::WRL::Callback<
+                    ICoreWebView2PermissionRequestedEventHandler>(
                     [](ICoreWebView2*,
                        ICoreWebView2PermissionRequestedEventArgs* args) -> HRESULT
                     {

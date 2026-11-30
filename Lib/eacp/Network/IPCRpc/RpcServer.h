@@ -3,6 +3,8 @@
 #include "../IPC/Messenger.h"
 #include "../Rpc/AsyncCommand.h"
 
+#include <eacp/Core/Utils/Broadcaster.h>
+
 namespace eacp::IPC
 {
 

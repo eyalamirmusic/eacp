@@ -3,6 +3,7 @@
 #include "Common.h"
 
 #include <eacp/GPUWidgets/Path/Path.h>
+#include <eacp/Graphics/Primitives/Path.h>
 
 namespace eacp::SVG
 {

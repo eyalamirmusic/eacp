@@ -1,4 +1,5 @@
 #include <eacp/Core/App/Args.h>
+#include <eacp/Graphics/Graphics.h>
 #include <eacp/Text/TextRenderer.h>
 #include <eacp/Video/Decode/Player.h>
 #include <eacp/Video/SyntheticClip.h>

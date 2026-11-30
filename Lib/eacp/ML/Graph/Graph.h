@@ -5,6 +5,8 @@
 #include "../MIL/MILWriter.h"
 #include "../MIL/Package.h"
 
+#include <eacp/GPU/Codegen/Codegen.h>
+
 #include <concepts>
 #include <optional>
 #include <string_view>

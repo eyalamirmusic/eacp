@@ -1,6 +1,8 @@
 #include "TextRenderer.h"
 #include "GlyphAtlas.h"
 
+#include <eacp/GPU/Frame/RenderPass.h>
+
 #include <cmath>
 #include <utility>
 

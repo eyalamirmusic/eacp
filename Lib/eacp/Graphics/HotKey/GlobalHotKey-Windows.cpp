@@ -2,6 +2,9 @@
 
 #include "GlobalHotKey.h"
 
+#include <eacp/Core/App/AppEnvironment.h>
+#include <eacp/Core/Plugins/ModuleInfo.h>
+
 #include <atomic>
 
 namespace eacp::Graphics

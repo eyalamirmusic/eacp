@@ -7,7 +7,10 @@
 #include "StreamingRange.h"
 #include "WebViewDetail.h"
 
+#include <eacp/Core/App/AppEnvironment.h>
+#include <eacp/Core/Platform/Platform.h>
 #include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Utils/File.h>
 #include <eacp/Core/Utils/Singleton.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Graphics/Image/Image.h>

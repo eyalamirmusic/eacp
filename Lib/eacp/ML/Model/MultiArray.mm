@@ -3,7 +3,7 @@
 #include <eacp/Core/ObjC/AutoReleasePool.h>
 #include <eacp/Core/ObjC/CFRef.h>
 #include <eacp/Core/ObjC/ObjC.h>
-#include <eacp/GPU/GPU.h>
+#include <eacp/GPU/Buffer/Buffer.h>
 
 #import <CoreVideo/CoreVideo.h>
 

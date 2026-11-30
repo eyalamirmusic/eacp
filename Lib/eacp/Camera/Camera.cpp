@@ -1,6 +1,6 @@
 #include "Camera.h"
 
-#include <eacp/Graphics/Graphics.h>
+#include <eacp/Graphics/Image/Image.h>
 #include <ESIMD/ESIMD.h>
 
 #include <algorithm>

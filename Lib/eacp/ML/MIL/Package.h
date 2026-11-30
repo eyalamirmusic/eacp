@@ -2,6 +2,8 @@
 
 #include "Protobuf.h"
 
+#include <eacp/Core/Utils/FilePath.h>
+
 namespace eacp::ML
 {
 // A written .mlpackage, as bytes: Data/com.apple.CoreML/model.mlmodel (the

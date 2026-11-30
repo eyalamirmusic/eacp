@@ -3,6 +3,7 @@
 #include "Audio.h"
 
 #include <eacp/Core/Threads/Async.h>
+#include <eacp/Core/Utils/FilePath.h>
 
 #include <cstdint>
 #include <optional>

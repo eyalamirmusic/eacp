@@ -1,5 +1,7 @@
 #pragma once
 
+#include <eacp/Core/Core.h>
+
 #include "Graph/Graph.h"
 #include "MIL/Blob.h"
 #include "MIL/Half.h"

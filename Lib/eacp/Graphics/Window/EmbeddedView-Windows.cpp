@@ -4,6 +4,9 @@
 #include "CompositionHostWindow-Windows.h"
 #include "WindowGeometry-Windows.h"
 
+#include <eacp/Core/Plugins/ModuleInfo.h>
+#include <eacp/Core/Threads/EventLoop.h>
+
 namespace eacp::Graphics
 {
 

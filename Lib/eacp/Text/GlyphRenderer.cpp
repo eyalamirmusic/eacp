@@ -1,6 +1,9 @@
 #include "GlyphRenderer.h"
 #include "GlyphAtlas.h"
 
+#include <eacp/GPU/Codegen/ShaderProgram.h>
+#include <eacp/GPU/Pipeline/RenderPipeline.h>
+
 // No EACP_SHADER_VALUE declarations here: every field the shader reads is a
 // plain float[N], which the EDSL already maps to FloatN. The macro is only
 // needed for structs with named components (a Vec2 with .x and .y).

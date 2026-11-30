@@ -1,3 +1,4 @@
+#include <eacp/Core/App/App.h>
 #include <eacp/UI/Network/OnlineResourceMonitorWindow.h>
 
 #include <Miro/Json.h>

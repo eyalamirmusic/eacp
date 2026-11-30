@@ -2,6 +2,8 @@
 
 #include "ImageTexture.h"
 
+#include <eacp/Graphics/Image/Image.h>
+
 #include <unordered_map>
 
 namespace eacp::UI

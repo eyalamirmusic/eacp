@@ -1,5 +1,7 @@
 #include "Common.h"
 
+#include <eacp/Core/Platform/Platform.h>
+
 #include <algorithm>
 
 namespace eacp::UI

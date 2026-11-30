@@ -3,6 +3,8 @@
 #include "../Component/GPUComponent.h"
 #include "../Widgets/TouchScroller.h"
 
+#include <eacp/GPU/Frame/Frame.h>
+
 #include <algorithm>
 #include <ranges>
 

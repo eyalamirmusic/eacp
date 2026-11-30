@@ -2,6 +2,8 @@
 
 #include "Encoder.h"
 
+#include <eacp/Core/Utils/File.h>
+#include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/StdPath.h>
 #include <eacp/Graphics/Image/Image.h>
 

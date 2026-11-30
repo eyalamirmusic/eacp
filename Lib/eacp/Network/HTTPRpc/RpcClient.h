@@ -1,6 +1,6 @@
 #pragma once
 
-#include <eacp/Network/Network.h>
+#include <eacp/Core/Utils/Common.h>
 
 #include <Miro/Reflect.h>
 

@@ -3,7 +3,9 @@
 #include "SVGComponent.h"
 #include "XMLParser.h"
 
-#include <eacp/UI/UI.h>
+#include <eacp/GPU/Device/Device.h>
+#include <eacp/Graphics/Image/Image.h>
+#include <eacp/UI/Host/ComponentHost.h>
 
 namespace eacp::SVG
 {
