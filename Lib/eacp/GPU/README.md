@@ -4810,6 +4810,14 @@ workaround by itself and an unknown driver with the same gap picks it up.
 `EACP_D3D12_QUIRKS=1` sets every flag without asking, which is how the
 fallback paths are run against WARP.
 
+The same driver also skips, without an error, any copy between a texture and a
+buffer that ends where `GetCopyableFootprints` says it may: after the last row's
+texels rather than a full row pitch later. A texture whose rows are narrower than
+256 bytes then reads back as zeros and uploads nothing. Every buffer the backend
+sizes for such a copy is sized by `calculateBufferBytesForTextureCopy` instead,
+on every driver, since the extra bytes are legal everywhere and cost at most one
+row pitch.
+
 ## Reading pixels back
 
 `View::renderToImage` renders off-screen and hands back a `Graphics::Image`. It

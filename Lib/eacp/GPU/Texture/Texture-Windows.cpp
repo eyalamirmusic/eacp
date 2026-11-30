@@ -419,11 +419,11 @@ struct Texture::Native
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint = {};
         UINT rows = 0;
         UINT64 rowBytes = 0;
-        UINT64 totalBytes = 0;
         context.getDevice()->GetCopyableFootprints(
-            &regionDesc, 0, 1, 0, &footprint, &rows, &rowBytes, &totalBytes);
+            &regionDesc, 0, 1, 0, &footprint, &rows, &rowBytes, nullptr);
 
-        auto* staging = context.acquireStagingBuffer(*commands, totalBytes);
+        auto* staging = context.acquireStagingBuffer(
+            *commands, calculateBufferBytesForTextureCopy(footprint, rows));
 
         if (staging == nullptr)
             return false;
@@ -647,16 +647,18 @@ struct Texture::Native
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint = {};
         UINT rows = 0;
         UINT64 rowBytes = 0;
-        UINT64 totalBytes = 0;
         context.getDevice()->GetCopyableFootprints(
-            &copyDesc, 0, 1, 0, &footprint, &rows, &rowBytes, &totalBytes);
+            &copyDesc, 0, 1, 0, &footprint, &rows, &rowBytes, nullptr);
+
+        const auto stagingBytes =
+            calculateBufferBytesForTextureCopy(footprint, rows);
 
         auto* commands = context.acquire();
 
         if (commands == nullptr)
             return;
 
-        auto* staging = context.acquireReadbackBuffer(*commands, totalBytes);
+        auto* staging = context.acquireReadbackBuffer(*commands, stagingBytes);
 
         if (staging == nullptr)
         {
@@ -696,7 +698,7 @@ struct Texture::Native
         context.waitFor(context.submit(commands));
 
         void* mapped = nullptr;
-        const D3D12_RANGE readRange = {0, static_cast<SIZE_T>(totalBytes)};
+        const D3D12_RANGE readRange = {0, static_cast<SIZE_T>(stagingBytes)};
 
         if (FAILED(staging->Map(0, &readRange, &mapped)) || mapped == nullptr)
             return;
