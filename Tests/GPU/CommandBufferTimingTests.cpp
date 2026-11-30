@@ -326,4 +326,70 @@ auto tSharesSumToTheBuffer = test("CommandBufferTiming/sharesSumToTheBuffer") = 
 
     check(accounted);
 };
+
+// A timed buffer submitted and then destroyed before the GPU has run it, as a
+// view torn down mid-search does: the queue's next work must still land.
+auto tDestroyedBeforeTheGpuRanIt =
+    test("CommandBufferTiming/destroyedBeforeTheGpuRanItLeavesTheQueueWorking") = []
+{
+    auto& device = Device::shared();
+
+    if (!device.isValid())
+        return;
+
+    constexpr auto abandonedBufferCount = 4;
+    constexpr auto blockingPassCount = 4;
+    constexpr auto checkedElement = 7;
+    constexpr auto expectedValue = checkedElement * 0.5f;
+
+    auto output = makeOutput();
+
+    auto heavy = HeavyRampKernel {};
+    heavy.output = output;
+    heavy.prepare();
+
+    auto ramp = RampKernel {};
+    ramp.output = output;
+    ramp.prepare();
+
+    // Queued ahead, so the abandoned buffers are still waiting when they go.
+    auto blocker = device.makeCommandBuffer();
+
+    for (auto pass = 0; pass < blockingPassCount; ++pass)
+    {
+        auto blockingPass = blocker.beginCompute();
+        blockingPass.dispatch(heavy, elementCount);
+    }
+
+    blocker.submit();
+
+    for (auto buffer = 0; buffer < abandonedBufferCount; ++buffer)
+    {
+        auto abandoned = device.makeCommandBuffer();
+
+        {
+            auto pass = abandoned.beginCompute("abandoned");
+            pass.dispatch(heavy, elementCount);
+        }
+
+        abandoned.submit();
+    }
+
+    auto commands = device.makeCommandBuffer();
+
+    {
+        auto pass = commands.beginCompute();
+        pass.dispatch(ramp, elementCount);
+    }
+
+    commands.commit();
+
+    auto value = 0.f;
+    commands.read(output,
+                  &value,
+                  (std::int64_t) sizeof(float),
+                  (std::int64_t) sizeof(float) * checkedElement);
+
+    check(value == expectedValue);
+};
 } // namespace CommandBufferTimingTests
