@@ -9,7 +9,6 @@
 #include <atomic>
 #include <deque>
 #include <exception>
-#include <thread>
 
 namespace eacp::Threads
 {
@@ -100,7 +99,7 @@ struct ThreadPool::State : std::enable_shared_from_this<ThreadPool::State>
     bool isCurrentThreadOurs() const
     {
         auto lock = ThreadPoolLock(mutex);
-        return workerIds.contains(std::this_thread::get_id());
+        return workerIds.contains(currentThreadId());
     }
 
     bool submit(ThreadPoolEntry entry)
@@ -168,7 +167,7 @@ struct ThreadPool::State : std::enable_shared_from_this<ThreadPool::State>
     {
         auto lock = ThreadPoolLock(mutex);
         --startingThreads;
-        workerIds.add(std::this_thread::get_id());
+        workerIds.add(currentThreadId());
 
         while (!exiting)
         {
@@ -185,7 +184,7 @@ struct ThreadPool::State : std::enable_shared_from_this<ThreadPool::State>
             runEntry(lock, std::move(entry));
         }
 
-        workerIds.removeAllMatches(std::this_thread::get_id());
+        workerIds.removeAllMatches(currentThreadId());
     }
 
     // Nothing a task captured is destroyed with the lock held: its destructor
@@ -454,7 +453,7 @@ struct ThreadPool::State : std::enable_shared_from_this<ThreadPool::State>
     std::deque<ThreadPoolEntry> queue;
     std::deque<ThreadPoolCompletion> completions;
     Vector<Thread> threads;
-    Vector<std::thread::id> workerIds;
+    Vector<std::uint64_t> workerIds;
     int outstanding = 0;
     int idleThreads = 0;
     int reservedThreads = 0;
@@ -489,7 +488,7 @@ ThreadPool& ThreadPool::shared()
 
 int ThreadPool::defaultThreadCount()
 {
-    auto cores = static_cast<int>(std::thread::hardware_concurrency());
+    auto cores = hardwareConcurrency();
     return cores == 0 ? 2 : std::max(cores, 1);
 }
 

@@ -1,4 +1,5 @@
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Core/Utils/File.h>
 #include <eacp/Core/Utils/WinInclude.h>
@@ -12,7 +13,6 @@
 #include <atomic>
 #include <chrono>
 #include <limits>
-#include <thread>
 
 // WinHTTP (classic Win32) rather than Windows.Web.Http (WinRT): no apartment
 // requirement, no cppwinrt include cost, and bodies travel as raw bytes both
@@ -214,7 +214,7 @@ public:
 
         idleLimit = std::chrono::milliseconds(idleTimeout.count);
         lastActivity = now;
-        watchdog = std::thread([this, due] { watch(due); });
+        watchdog.start([this, due] { watch(due); });
     }
 
     // Data arrived: the silence the idle limit measures starts again.
@@ -316,8 +316,7 @@ private:
 
         settled.notifyAll();
 
-        if (watchdog.joinable())
-            watchdog.join();
+        watchdog.join();
     }
 
     // Whichever of the watchdog and the destructor gets here first does the
@@ -332,7 +331,7 @@ private:
     const DownloadProgress* progress = nullptr;
     std::chrono::milliseconds idleLimit {0};
     Clock::time_point lastActivity;
-    std::thread watchdog;
+    Threads::Thread watchdog {{.name = "HTTP Watchdog"}};
     Threads::Mutex mutex;
     Threads::ConditionVariable settled;
     std::atomic<bool> expired {false};

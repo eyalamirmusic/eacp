@@ -1,6 +1,6 @@
 #include "Common.h"
 
-#include <thread>
+#include <eacp/Core/Threads/Thread.h>
 
 using namespace nano;
 using namespace eacp;
@@ -140,7 +140,7 @@ auto tSharedDeviceStaysWithTheMainThread =
     auto reachedFromWorker = false;
 
     auto worker =
-        std::thread([&] { reachedFromWorker = Device::shared().isValid(); });
+        Threads::Thread([&] { reachedFromWorker = Device::shared().isValid(); });
     worker.join();
 
     check(reachedFromWorker);
@@ -161,7 +161,7 @@ auto tDeviceRunsOnAWorkerThread = test("GPU/deviceRunsOnAWorkerThread") = []
     auto ran = false;
     auto valid = false;
 
-    auto worker = std::thread(
+    auto worker = Threads::Thread(
         [&]
         {
             auto device = Device();
@@ -203,8 +203,8 @@ auto tWorkerDevicesRunConcurrently = test("GPU/workerDevicesRunConcurrently") = 
             results[index] = scaleRunsOn(device, scale);
     };
 
-    auto first = std::thread(runOne, 0, 4.f);
-    auto second = std::thread(runOne, 1, 6.f);
+    auto first = Threads::Thread([&] { runOne(0, 4.f); });
+    auto second = Threads::Thread([&] { runOne(1, 6.f); });
 
     first.join();
     second.join();

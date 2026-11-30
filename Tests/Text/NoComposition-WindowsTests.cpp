@@ -5,6 +5,7 @@
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/Logging.h>
+#include <eacp/Core/Utils/Time.h>
 #include <eacp/Graphics/DComp-Windows.h>
 #include <eacp/Graphics/Graphics.h>
 #include <eacp/Graphics/Window/CompositionHostWindow-Windows.h>
@@ -14,7 +15,6 @@
 
 #include <chrono>
 #include <optional>
-#include <thread>
 
 // Everything that should still work when DirectComposition does not.
 //
@@ -117,7 +117,7 @@ bool waitFor(Predicate ready)
 // Waits without pumping the event loop, as a process that never runs one does.
 void sleepFor(int milliseconds)
 {
-    std::this_thread::sleep_for(std::chrono::milliseconds {milliseconds});
+    eacp::Time::sleep(eacp::Time::MS {milliseconds});
 }
 
 void clearFault(DeviceFault point)

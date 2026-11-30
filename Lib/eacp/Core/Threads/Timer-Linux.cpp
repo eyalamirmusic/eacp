@@ -1,10 +1,10 @@
 #include "Timer.h"
 #include "EventLoop.h"
 #include "Mutex.h"
+#include "Thread.h"
 #include "ThreadUtils.h"
 
 #include <memory>
-#include <thread>
 
 namespace eacp::Threads
 {
@@ -29,7 +29,7 @@ struct Timer::Native
         assert(intervalSec > 0 && "Timer interval must be positive");
 
         running = true;
-        worker = std::thread([this] { tick(); });
+        worker.start([this] { tick(); });
     }
 
     ~Native()
@@ -41,8 +41,7 @@ struct Timer::Native
             running = false;
         }
         cv.notifyAll();
-        if (worker.joinable())
-            worker.join();
+        worker.join();
     }
 
     void tick()
@@ -70,7 +69,7 @@ struct Timer::Native
     bool running = false;
     Mutex mutex;
     ConditionVariable cv;
-    std::thread worker;
+    Thread worker {{.name = "EACP Timer"}};
 };
 
 Timer::Timer(const Callback& cbToUse, Time::MS interval)

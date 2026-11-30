@@ -107,6 +107,19 @@ void Thread::join()
     impl->realtime = false;
 }
 
+void Thread::detach()
+{
+    if (isJoinable())
+        impl->thread.detach();
+
+    impl->realtime = false;
+}
+
+void startDetached(const Callback& body, const ThreadOptions& options)
+{
+    Thread {body, options}.detach();
+}
+
 void Thread::setOptions(const ThreadOptions& optionsToUse)
 {
     impl->options = optionsToUse;

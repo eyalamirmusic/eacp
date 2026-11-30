@@ -1,12 +1,12 @@
 #include "GameInputBackend.h"
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/Utils/WinInclude.h>
 
 #include <Xinput.h>
 
 #include <algorithm>
-#include <thread>
 #include <vector>
 
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
@@ -199,7 +199,7 @@ private:
     explicit XInputHub(XInputLibrary libraryToUse)
         : library(libraryToUse)
     {
-        poller = std::thread([this] { run(); });
+        poller.start([this] { run(); });
     }
 
     ~XInputHub()
@@ -387,7 +387,7 @@ private:
     int joined = 0;
     HANDLE stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     HANDLE timer = makePollTimer();
-    std::thread poller;
+    Threads::Thread poller {{.name = "eacp-gamepads"}};
 };
 
 // Keys and mouse stay the window's: XInput has neither.

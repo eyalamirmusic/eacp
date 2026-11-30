@@ -5,7 +5,6 @@
 #include <filesystem>
 #include <fstream>
 #include <system_error>
-#include <thread>
 
 using namespace nano;
 using eacp::HTTP::DownloadProgress;
@@ -191,7 +190,7 @@ Response
     downloadOffTheLoop(Server& server, const Request& req, const std::string& path)
 {
     auto result = Response();
-    auto worker = std::thread();
+    auto worker = eacp::Threads::Thread();
 
     auto startWorker = [&]
     {
@@ -201,13 +200,12 @@ Response
             callAsync([] { stopEventLoop(); });
         };
 
-        worker = std::thread(runAndStop);
+        worker.start(runAndStop);
     };
 
     check(eacp::Threads::runEventLoopFor(eacp::Time::MS {10000}, startWorker));
 
-    if (worker.joinable())
-        worker.join();
+    worker.join();
 
     server.stop();
     return result;

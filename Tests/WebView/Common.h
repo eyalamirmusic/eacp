@@ -3,7 +3,6 @@
 #include <eacp/WebView/WebView.h>
 #include <NanoTest/NanoTest.h>
 #include <string>
-#include <thread>
 
 struct Message
 {

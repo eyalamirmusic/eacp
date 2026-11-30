@@ -1,13 +1,13 @@
 #include "GameInputBackend.h"
 #include "EvdevGamepad-Linux.h"
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/Utils/Strings.h>
 
 #include <linux/input.h>
 #include <fcntl.h>
 #include <poll.h>
-#include <pthread.h>
 #include <sys/eventfd.h>
 #include <sys/inotify.h>
 #include <sys/ioctl.h>
@@ -20,7 +20,6 @@
 #include <fstream>
 #include <set>
 #include <sstream>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -326,7 +325,7 @@ private:
         // Before the reader starts, so the pads already plugged in reach the
         // first sink as it joins.
         scan(false);
-        reader = std::thread([this] { run(); });
+        reader.start([this] { run(); });
     }
 
     ~EvdevHub()
@@ -366,8 +365,6 @@ private:
 
     void run()
     {
-        pthread_setname_np(pthread_self(), "eacp-gamepads");
-
         while (!stopping.load())
             waitAndHandle();
     }
@@ -781,7 +778,7 @@ private:
     std::set<std::string> warned;
     std::atomic<bool> stopping {false};
     int joined = 0;
-    std::thread reader;
+    Threads::Thread reader {{.name = "eacp-gamepads"}};
 };
 
 // Keys and mouse stay the window's: evdev keyboards and mice belong to the

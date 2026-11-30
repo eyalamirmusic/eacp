@@ -2,19 +2,19 @@
 
 #include <eacp/Core/App/Clipboard.h>
 #include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Environment.h>
+#include <eacp/Core/Utils/Time.h>
 #include <eacp/Graphics/Window/LinuxWindowSystem-Linux.h>
 
 #include <xcb/xcb.h>
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <poll.h>
 #include <string>
-#include <thread>
 #include <vector>
 
 // The CLIPBOARD selection of the X11 backend, against a real server and
@@ -295,12 +295,12 @@ public:
         : payload(std::move(payloadToServe))
         , mode(modeToUse)
     {
-        worker = std::thread([this] { serveUntilStopped(); });
+        worker.start([this] { serveUntilStopped(); });
 
         auto deadline = Time::Deadline {x11ClipboardTestTimeout};
 
         while (!owning && !failed && !deadline.expired())
-            std::this_thread::sleep_for(std::chrono::milliseconds {2});
+            Time::sleep(Time::MS {2});
     }
 
     ~X11SelectionServer() { stop(); }
@@ -314,7 +314,7 @@ public:
     // all: the server hands every id of a departed client back.
     void stop()
     {
-        if (!worker.joinable())
+        if (!worker.isJoinable())
             return;
 
         stopping = true;
@@ -538,7 +538,7 @@ private:
     std::string payload;
     Mode mode = Mode::Normal;
 
-    std::thread worker;
+    Threads::Thread worker;
     std::atomic<bool> stopping {false};
     std::atomic<bool> owning {false};
     std::atomic<bool> failed {false};

@@ -157,7 +157,7 @@ void checkDestroyingDuringARunReturnsPromptly(const HarnessScript& script)
 
         runner.run();
         runner.run();
-        std::this_thread::sleep_for(std::chrono::milliseconds {300});
+        eacp::Time::sleep(eacp::Time::MS {300});
     }
     check(std::chrono::steady_clock::now() - started < std::chrono::seconds {2});
 

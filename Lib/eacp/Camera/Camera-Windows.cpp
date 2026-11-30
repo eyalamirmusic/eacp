@@ -1,5 +1,6 @@
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Core/Utils/WinInclude.h>
 #include <chrono>
@@ -18,7 +19,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
-#include <thread>
 
 // Windows capture backend (WinRT MediaCapture + MediaFrameReader). Frames arrive
 // as CPU BGRA SoftwareBitmaps on a worker thread; the handler copies them into
@@ -181,11 +181,11 @@ struct Camera::Native
 
     bool start(const CameraConfig& config)
     {
-        if (worker.joinable())
+        if (worker.isJoinable())
             return true;
 
         stopRequested.store(false);
-        worker = std::thread([this, config] { runCapture(config); });
+        worker.start([this, config] { runCapture(config); });
         return true;
     }
 
@@ -342,7 +342,7 @@ struct Camera::Native
 
     void stop()
     {
-        if (!worker.joinable())
+        if (!worker.isJoinable())
             return;
 
         {
@@ -359,7 +359,7 @@ struct Camera::Native
     capture::MediaCapture mediaCapture {nullptr};
     frames::MediaFrameReader reader {nullptr};
     winrt::event_token frameToken {};
-    std::thread worker;
+    Threads::Thread worker {{.name = "Camera Capture"}};
     Threads::Mutex stopMutex;
     Threads::ConditionVariable stopCondition;
     std::atomic<bool> running {false};
@@ -394,7 +394,7 @@ Vector<CameraDevice> Camera::devices()
 {
     auto result = Vector<CameraDevice> {};
 
-    auto worker = std::thread(
+    auto worker = Threads::Thread(
         [&result]
         {
             ensureApartment();
@@ -421,7 +421,8 @@ Vector<CameraDevice> Camera::devices()
             catch (...)
             {
             }
-        });
+        },
+        {.name = "Camera Enumerate"});
 
     worker.join();
 

@@ -5,9 +5,9 @@
 #include "../TCP/Listener.h"
 
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 
 #include <atomic>
-#include <thread>
 
 // The HTTP server on every platform but Apple: an accept thread over a
 // TCP::Listener and one thread per connection until its request is read, the
@@ -70,11 +70,11 @@ struct Server::Impl
     std::optional<TCP::Listener> listener;
     RequestHandler handler;
     StreamingRouteFinder findStreamingRoute;
-    std::thread acceptThread;
+    Threads::Thread acceptThread {{.name = "HTTP Accept"}};
     std::atomic<bool> running {false};
 
     Threads::Mutex clientMutex;
-    Vector<std::thread> clientThreads;
+    Vector<Threads::Thread> clientThreads;
     Vector<TCP::Connection*> reading;
 };
 
@@ -125,7 +125,7 @@ bool Server::Impl::start(int port, RequestHandler h, StreamingRouteFinder finder
     handler = std::move(h);
     findStreamingRoute = std::move(finder);
     running = true;
-    acceptThread = std::thread([this] { acceptLoop(); });
+    acceptThread.start([this] { acceptLoop(); });
     return true;
 }
 
@@ -136,19 +136,17 @@ void Server::Impl::stop()
     if (listener.has_value())
         listener->interrupt();
 
-    if (acceptThread.joinable())
-        acceptThread.join();
+    acceptThread.join();
 
     listener.reset();
 
-    auto threadsToJoin = Vector<std::thread>();
+    auto threadsToJoin = Vector<Threads::Thread>();
     {
         auto lock = Threads::ScopedLock(clientMutex);
         threadsToJoin = std::move(clientThreads);
     }
     for (auto& t: threadsToJoin)
-        if (t.joinable())
-            t.join();
+        t.join();
 
     if (dispatcher)
         dispatcher->shutdown();
@@ -174,8 +172,10 @@ void Server::Impl::acceptLoop()
         }
 
         auto lock = Threads::ScopedLock(clientMutex);
-        clientThreads.emplace_back([this, connection = std::move(*peer)]() mutable
-                                   { handleConnection(std::move(connection)); });
+        auto connection = std::make_shared<TCP::Connection>(std::move(*peer));
+        clientThreads.emplace_back([this, connection]
+                                   { handleConnection(std::move(*connection)); },
+                                   Threads::ThreadOptions {.name = "HTTP Client"});
     }
 }
 

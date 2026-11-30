@@ -3,7 +3,6 @@
 #include <filesystem>
 #include <sstream>
 #include <system_error>
-#include <thread>
 
 using namespace nano;
 using eacp::HTTP::DownloadProgress;
@@ -50,14 +49,10 @@ struct ChunkedServer
         : listener(eacp::TCP::Listener::bind(0))
     {
         auto serve = [this, totalBytes] { serveOnce(totalBytes); };
-        worker = std::thread(serve);
+        worker.start(serve);
     }
 
-    ~ChunkedServer()
-    {
-        if (worker.joinable())
-            worker.join();
-    }
+    ~ChunkedServer() { worker.join(); }
 
     void serveOnce(int totalBytes)
     {
@@ -78,7 +73,7 @@ struct ChunkedServer
             for (auto sent = 0; sent < totalBytes; sent += (int) piece.size())
             {
                 peer.send(chunk(piece));
-                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                eacp::Time::sleep(eacp::Time::MS {5});
             }
 
             peer.send("0\r\n\r\n");
@@ -92,7 +87,7 @@ struct ChunkedServer
     std::string url() const { return baseUrl(listener.port()) + "/chunked"; }
 
     eacp::TCP::Listener listener;
-    std::thread worker;
+    eacp::Threads::Thread worker;
     std::atomic<bool> abandoned {false};
 };
 } // namespace

@@ -1,10 +1,10 @@
 #include "EventLoop.h"
 #include "CallAfter.h"
 #include "Mutex.h"
+#include "Thread.h"
 #include "../Utils/Singleton.h"
 
 #include <map>
-#include <thread>
 
 namespace eacp::Threads
 {
@@ -34,10 +34,10 @@ public:
             pending.emplace(SteadyDeadline::after(delay).nanoseconds,
                             std::move(func));
 
-            if (!worker.joinable())
+            if (!worker.isJoinable())
             {
                 running = true;
-                worker = std::thread([this] { run(); });
+                worker.start([this] { run(); });
             }
         }
 
@@ -54,8 +54,7 @@ public:
 
         wake.notifyAll();
 
-        if (worker.joinable())
-            worker.join();
+        worker.join();
     }
 
 private:
@@ -97,7 +96,7 @@ private:
     bool running = false;
     Mutex mutex;
     ConditionVariable wake;
-    std::thread worker;
+    Thread worker {{.name = "EACP CallAfter"}};
 };
 } // namespace
 

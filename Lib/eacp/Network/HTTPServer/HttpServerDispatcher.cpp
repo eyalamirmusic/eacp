@@ -1,11 +1,11 @@
 #include "HttpServerDispatcher.h"
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Threads/ThreadPool.h>
 #include <algorithm>
 
 #include <deque>
-#include <thread>
 
 namespace eacp::HTTP
 {
@@ -37,7 +37,9 @@ struct ThreadPoolDispatcher : Dispatcher
         auto count = std::max(1, poolSize);
         workers.reserve(count);
         for (auto i = 0; i < count; ++i)
-            workers.emplace_back([this] { workerLoop(); });
+            workers.emplace_back(
+                [this] { workerLoop(); },
+                Threads::ThreadOptions {.name = "HTTP Worker " + std::to_string(i)});
     }
 
     ~ThreadPoolDispatcher() override { shutdown(); }
@@ -64,8 +66,7 @@ struct ThreadPoolDispatcher : Dispatcher
         cv.notifyAll();
 
         for (auto& t: workers)
-            if (t.joinable())
-                t.join();
+            t.join();
         workers.clear();
     }
 
@@ -92,7 +93,7 @@ private:
     Threads::Mutex mutex;
     Threads::ConditionVariable cv;
     std::deque<DispatchTask> queue;
-    Vector<std::thread> workers;
+    Vector<Threads::Thread> workers;
     bool stopping = false;
 };
 

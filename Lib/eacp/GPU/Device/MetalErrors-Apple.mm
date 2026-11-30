@@ -4,11 +4,10 @@
 
 #include <eacp/Core/ObjC/Strings.h>
 #include <eacp/Core/Utils/Logging.h>
+#include <eacp/Core/Utils/Time.h>
 
 #include <atomic>
-#include <chrono>
 #include <string>
-#include <thread>
 
 namespace eacp::GPU::Detail
 {
@@ -126,7 +125,7 @@ void logBuildFailure(const char* what, NSError* error, int attempt, bool retryin
 
 void waitBeforeBuildRetry(int attempt)
 {
-    std::this_thread::sleep_for(std::chrono::milliseconds(50 * attempt * attempt));
+    Time::sleep(Time::MS {50 * attempt * attempt});
 }
 
 void reportFailureOf(id<MTLCommandBuffer> buffer)

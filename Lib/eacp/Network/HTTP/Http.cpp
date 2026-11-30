@@ -1,17 +1,18 @@
 #include "Http.h"
 #include "HttpProtocol.h"
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Files.h>
 #include <algorithm>
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <random>
 #include <sstream>
 #include <system_error>
-#include <thread>
 
 namespace eacp::HTTP
 {
@@ -348,11 +349,12 @@ void propagateCancelToChunks(OwnedVector<DownloadProgress>& chunkProgress)
         chunkProgress[i]->cancel.store(true);
 }
 
-std::thread launchProgressAggregator(DownloadProgress* aggregate,
-                                     OwnedVector<DownloadProgress>& chunkProgress,
-                                     std::atomic<bool>& shouldStop)
+Threads::Thread
+    launchProgressAggregator(DownloadProgress* aggregate,
+                             OwnedVector<DownloadProgress>& chunkProgress,
+                             std::atomic<bool>& shouldStop)
 {
-    return std::thread(
+    return Threads::Thread(
         [aggregate, &chunkProgress, &shouldStop]
         {
             while (!shouldStop.load())
@@ -366,16 +368,17 @@ std::thread launchProgressAggregator(DownloadProgress* aggregate,
                 }
                 Time::sleepMS(25);
             }
-        });
+        },
+        {.name = "HTTP Progress"});
 }
 
-Vector<std::thread> launchChunkWorkers(const Request& sourceReq,
-                                       const Vector<ChunkRange>& ranges,
-                                       OwnedVector<DownloadProgress>& progress,
-                                       const Vector<std::string>& chunkPaths,
-                                       ErrorRecorder& errors)
+Vector<Threads::Thread> launchChunkWorkers(const Request& sourceReq,
+                                           const Vector<ChunkRange>& ranges,
+                                           OwnedVector<DownloadProgress>& progress,
+                                           const Vector<std::string>& chunkPaths,
+                                           ErrorRecorder& errors)
 {
-    auto threads = Vector<std::thread>();
+    auto threads = Vector<Threads::Thread>();
     threads.reserve(ranges.size());
 
     for (auto i = 0; i < ranges.size(); ++i)
@@ -388,7 +391,8 @@ Vector<std::thread> launchChunkWorkers(const Request& sourceReq,
 
                 if (!message.empty())
                     errors.record(std::move(message));
-            });
+            },
+            Threads::ThreadOptions {.name = "HTTP Chunk " + std::to_string(i)});
     }
 
     return threads;

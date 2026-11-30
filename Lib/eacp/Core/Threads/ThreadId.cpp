@@ -29,6 +29,16 @@ std::uint64_t currentThreadId()
         std::hash<std::thread::id> {}(std::this_thread::get_id()));
 }
 
+int hardwareConcurrency()
+{
+    return static_cast<int>(std::thread::hardware_concurrency());
+}
+
+void yieldCurrentThread()
+{
+    std::this_thread::yield();
+}
+
 RealtimeOptions RealtimeOptions::forAudio(int framesPerBuffer, double sampleRate)
 {
     if (framesPerBuffer <= 0 || sampleRate <= 0.0)

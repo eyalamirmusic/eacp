@@ -3,6 +3,7 @@
 #include "ThreadNames.h"
 
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Threads/ThreadPool.h>
 
 #include <algorithm>
@@ -12,7 +13,6 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
-#include <thread>
 #include <vector>
 
 using namespace nano;
@@ -118,7 +118,7 @@ auto tBoundedConcurrency = test("ThreadPool/neverRunsMoreThanThreadCountAtOnce")
                 {
                 }
 
-                std::this_thread::yield();
+                yieldCurrentThread();
                 --active;
             });
     }
@@ -460,11 +460,11 @@ std::shared_ptr<PoolReentrantProbe> reentrantProbe(ThreadPool& pool,
 void finishesWithinBound(const std::function<void()>& action)
 {
     auto done = Gate {};
-    auto helper = std::thread {[&]
-                               {
-                                   action();
-                                   done.open();
-                               }};
+    auto helper = Thread {[&]
+                          {
+                              action();
+                              done.open();
+                          }};
 
     if (!done.wait())
     {

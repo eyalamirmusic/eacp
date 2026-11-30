@@ -82,7 +82,7 @@ auto tReadableCallsBackOnTheLoopThread =
                                   pipe.drain();
                               }};
 
-    auto writer = std::thread(
+    auto writer = eacp::Threads::Thread(
         [&]
         {
             eacp::Time::sleepMS(30);

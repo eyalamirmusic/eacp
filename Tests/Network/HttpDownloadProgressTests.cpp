@@ -1,7 +1,6 @@
 #include "Common.h"
 #include <filesystem>
 #include <system_error>
-#include <thread>
 
 using namespace nano;
 using eacp::HTTP::DownloadProgress;
@@ -25,12 +24,12 @@ void performDownload(Server& server,
                      DownloadOutcome& out,
                      eacp::Time::MS timeout = eacp::Time::MS {5000})
 {
-    auto worker = std::thread();
+    auto worker = eacp::Threads::Thread();
     auto stopped = eacp::Threads::runEventLoopFor(
         timeout,
         [&]
         {
-            worker = std::thread(
+            worker.start(
                 [&]
                 {
                     out.response = clientRequest.downloadTo(destPath);
@@ -38,8 +37,7 @@ void performDownload(Server& server,
                 });
         });
 
-    if (worker.joinable())
-        worker.join();
+    worker.join();
 
     out.eventLoopFinished = stopped;
     server.stop();
