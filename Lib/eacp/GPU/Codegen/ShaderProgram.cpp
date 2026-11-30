@@ -839,16 +839,6 @@ UInt ShaderProgram::sampleMask()
     return builder.sampleMask();
 }
 
-Float ShaderProgram::constant(float value)
-{
-    return builder.constant(value);
-}
-
-Half ShaderProgram::halfConstant(float value)
-{
-    return builder.halfConstant(value);
-}
-
 Bool ShaderProgram::boolean(bool value)
 {
     return builder.boolean(value);
@@ -857,51 +847,6 @@ Bool ShaderProgram::boolean(bool value)
 Int ShaderProgram::integer(int value)
 {
     return builder.integer(value);
-}
-
-UInt ShaderProgram::unsignedInteger(unsigned value)
-{
-    return builder.unsignedInteger(value);
-}
-
-Var<Float> ShaderProgram::var(float initialValue)
-{
-    return builder.var(initialValue);
-}
-
-Var<Bool> ShaderProgram::var(bool initialValue)
-{
-    return builder.var(initialValue);
-}
-
-Var<Int> ShaderProgram::var(int initialValue)
-{
-    return builder.var(initialValue);
-}
-
-Var<UInt> ShaderProgram::var(unsigned initialValue)
-{
-    return builder.var(initialValue);
-}
-
-void ShaderProgram::breakLoop()
-{
-    builder.breakLoop();
-}
-
-void ShaderProgram::continueLoop()
-{
-    builder.continueLoop();
-}
-
-void ShaderProgram::breakLoopIf(const Bool& condition)
-{
-    builder.breakLoopIf(condition);
-}
-
-void ShaderProgram::returnEarly()
-{
-    builder.returnEarly();
 }
 
 void ShaderProgram::discard()
