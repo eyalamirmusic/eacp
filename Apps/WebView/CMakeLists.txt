@@ -8,6 +8,10 @@ if (EACP_HAS_CONTEXT)
 endif ()
 
 add_subdirectory(FancyWindow)
+
+# WebView::focused: two WebViews in one window, zoom acts on the focused one.
+add_subdirectory(FocusedZoom)
+
 add_subdirectory(WebViewCamera)
 add_subdirectory(EmbeddedPopups)
 add_subdirectory(WebViewDragOut)
