@@ -1,8 +1,5 @@
 #pragma once
 
-#include "../Platform/Platform.h"
-#include "../Threads/EventLoop.h"
-#include "../Threads/ThreadPool.h"
 #include "../Utils/Common.h"
 #include "AppEnvironment.h"
 
@@ -250,34 +247,18 @@ AppFactory makeAppFactory(Args&&... args)
     return [... capturedArgs = std::forward<Args>(args)]
     { getGlobalApp().template create<App<T>>(capturedArgs...); };
 }
+
+// run<T>()'s body once the factory is built: installs it, then either hands
+// it to the host's loop (in a dynamic library) or runs the loop with it and
+// tears the app down after.
+int runAppFactory(const AppFactory& createFunc);
 } // namespace Detail
 
 template <typename T, typename... Args>
 int run(Args&&... args)
 {
-    auto createFunc = Detail::makeAppFactory<T>(std::forward<Args>(args)...);
-    getAppFactory() = createFunc;
-
-    // In a dynamic library the process executable owns the root loop —
-    // running one here would fight it (or, under a foreign host, steal its
-    // app delegate). Schedule the app onto the host's loop and return
-    // immediately; the app is destroyed when the library's image is torn
-    // down, after the host's loop has exited.
-    if (Platform::isDLL())
-    {
-        Detail::runAsPlugin(createFunc);
-        return 0;
-    }
-
-    setReturnValue(0);
-    Threads::runEventLoop(createFunc);
-    // The single teardown point: the app is constructed on the first loop
-    // tick and destroyed here on the main thread once the loop has fully
-    // exited, so no native event delivery or nested pump can still be
-    // referencing the views. Apps::quit() only stops the loop.
-    destroyApp();
-    Threads::stopSharedThreadPool();
-    return getReturnValue();
+    return Detail::runAppFactory(
+        Detail::makeAppFactory<T>(std::forward<Args>(args)...));
 }
 
 // argc/argv overload — captures the command line (see commandLineArgs)
