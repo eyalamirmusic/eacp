@@ -64,8 +64,8 @@ void ensureApartment()
 bool isUncompressedSubtype(const winrt::hstring& subtype)
 {
     auto name = Strings::narrow(subtype);
-    return _stricmp(name.c_str(), "NV12") == 0
-           || _stricmp(name.c_str(), "YUY2") == 0;
+    return Strings::equalsCaseInsensitive(name, "NV12")
+           || Strings::equalsCaseInsensitive(name, "YUY2");
 }
 
 // Color sources frequently default to a compressed subtype (e.g. MJPG), which

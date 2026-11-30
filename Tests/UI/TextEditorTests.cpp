@@ -1,6 +1,7 @@
 #include "Common.h"
 
 #include <NanoTest/NanoTest.h>
+#include <eacp/Core/Utils/Strings.h>
 
 #include <string>
 
@@ -403,7 +404,7 @@ auto tPasswordMask =
     auto characters = 0;
 
     for (auto c: harness.editor.getText())
-        if ((static_cast<unsigned char>(c) & 0xC0) != 0x80)
+        if (!Strings::isUtf8Continuation(c))
             ++characters;
 
     check(glyphs.size() == characters, "one glyph per character");

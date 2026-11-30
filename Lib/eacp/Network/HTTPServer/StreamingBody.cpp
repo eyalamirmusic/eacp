@@ -3,8 +3,7 @@
 #include "../HTTP/HttpProtocol.h"
 
 #include <eacp/Core/Utils/File.h>
-
-#include <charconv>
+#include <eacp/Core/Utils/Strings.h>
 
 namespace eacp::HTTP
 {
@@ -18,29 +17,12 @@ constexpr auto chunkTerminator = std::string_view("\r\n");
 constexpr auto continueInterimResponse = std::string_view("HTTP/1.1 100 Continue\r\n\r\n");
 constexpr auto responseFileSliceSize = std::size_t {64 * 1024};
 constexpr auto hexadecimalBase = 16;
-constexpr auto decimalBase = 10;
 
-std::optional<std::int64_t> parseWholeNumber(std::string_view text, int base)
-{
-    auto value = std::int64_t {0};
-    auto* end = text.data() + text.size();
-    auto [stoppedAt, error] = std::from_chars(text.data(), end, value, base);
-
-    if (text.empty() || error != std::errc() || stoppedAt != end || value < 0)
-        return std::nullopt;
-
-    return value;
-}
+constexpr auto headerSpaces = std::string_view(" \t");
 
 std::string_view trimSpaces(std::string_view text)
 {
-    while (!text.empty() && (text.front() == ' ' || text.front() == '\t'))
-        text.remove_prefix(1);
-
-    while (!text.empty() && (text.back() == ' ' || text.back() == '\t'))
-        text.remove_suffix(1);
-
-    return text;
+    return Strings::trimmedView(text, headerSpaces);
 }
 
 bool isChunkedTransferEncoding(const Request& head)
@@ -51,7 +33,7 @@ bool isChunkedTransferEncoding(const Request& head)
 
 bool expectsContinueResponse(const Request& head)
 {
-    return Strings::toLower(head.getHeader("Expect")) == "100-continue";
+    return Strings::equalsCaseInsensitive(head.getHeader("Expect"), "100-continue");
 }
 
 std::optional<std::int64_t> readDeclaredLength(const Request& head)
@@ -61,7 +43,7 @@ std::optional<std::int64_t> readDeclaredLength(const Request& head)
     if (contentLength.empty())
         return std::int64_t {0};
 
-    auto length = parseWholeNumber(trimSpaces(contentLength), decimalBase);
+    auto length = parseByteCount(contentLength);
 
     if (!length)
         throwError("Invalid Content-Length", statusBadRequest);
@@ -176,7 +158,7 @@ void StreamingBodyDecoder::beginNextChunk()
     if (extensionStart != std::string_view::npos)
         line = line.substr(0, extensionStart);
 
-    auto chunkSize = parseWholeNumber(trimSpaces(line), hexadecimalBase);
+    auto chunkSize = Strings::tryParseWholeNumber(trimSpaces(line), hexadecimalBase);
 
     if (!chunkSize)
         throwError("Invalid chunk size", statusBadRequest);

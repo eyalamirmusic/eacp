@@ -1,5 +1,6 @@
 #include "HttpProtocol.h"
 
+#include <algorithm>
 #include <initializer_list>
 #include <sstream>
 #include <vector>
@@ -81,22 +82,18 @@ void writeHeaders(std::stringstream& out, const Response& response)
     out << "Connection: close\r\n\r\n";
 }
 
-void stripTrailingCarriageReturn(std::string& line)
-{
-    if (!line.empty() && line.back() == '\r')
-        line.pop_back();
-}
-
-bool parseRequestLine(const std::string& line, Request& request)
+bool parseRequestLine(std::string_view line, Request& request)
 {
     auto firstSpace = line.find(' ');
     auto secondSpace = line.find(' ', firstSpace + 1);
 
-    if (firstSpace == std::string::npos || secondSpace == std::string::npos)
+    if (firstSpace == std::string_view::npos
+        || secondSpace == std::string_view::npos)
         return false;
 
-    request.type = line.substr(0, firstSpace);
-    request.url = line.substr(firstSpace + 1, secondSpace - firstSpace - 1);
+    request.type = std::string(line.substr(0, firstSpace));
+    request.url =
+        std::string(line.substr(firstSpace + 1, secondSpace - firstSpace - 1));
     return true;
 }
 
@@ -108,13 +105,11 @@ void parseQueryParamsFromUrl(Request& request)
         request.params = parseQueryString(request.url.substr(questionMark + 1));
 }
 
-void parseHeaderLines(std::stringstream& stream, Request& request)
+void parseHeaderLines(std::string_view lines, Request& request)
 {
-    auto line = std::string();
-
-    while (std::getline(stream, line))
+    while (!lines.empty())
     {
-        stripTrailingCarriageReturn(line);
+        auto line = Strings::nextLine(lines);
 
         if (line.empty())
             break;
@@ -125,20 +120,31 @@ void parseHeaderLines(std::stringstream& stream, Request& request)
 
 } // namespace
 
-void addHeaderLine(std::string_view line,
-                   std::map<std::string, std::string>& headers)
+std::optional<HeaderLine> parseHeaderLine(std::string_view line)
 {
     auto colon = line.find(':');
 
     if (colon == std::string_view::npos)
-        return;
+        return std::nullopt;
 
     auto name = Strings::trim(line.substr(0, colon));
 
     if (name.empty())
-        return;
+        return std::nullopt;
 
-    headers[std::move(name)] = Strings::trim(line.substr(colon + 1));
+    return HeaderLine {std::move(name), Strings::trim(line.substr(colon + 1))};
+}
+
+void addHeaderLine(std::string_view line,
+                   std::map<std::string, std::string>& headers)
+{
+    if (auto header = parseHeaderLine(line))
+        headers[std::move(header->name)] = std::move(header->value);
+}
+
+std::optional<std::int64_t> parseByteCount(std::string_view text)
+{
+    return Strings::tryParseWholeNumber(Strings::trimmedView(text, " \t"));
 }
 
 std::string findHeaderIgnoringCase(const std::map<std::string, std::string>& headers,
@@ -195,14 +201,14 @@ void preferIdentityEncoding(Request& req)
 
 bool asksForIdentityEncoding(const Request& req)
 {
-    return Strings::toLower(Strings::trim(req.getHeader("Accept-Encoding")))
-           == "identity";
+    return Strings::equalsCaseInsensitive(
+        Strings::trimmedView(req.getHeader("Accept-Encoding")), "identity");
 }
 
 bool isSchemeDowngrade(const std::string& from, const std::string& to)
 {
-    return Strings::toLower(from).starts_with("https:")
-           && Strings::toLower(to).starts_with("http:");
+    return Strings::startsWithCaseInsensitive(from, "https:")
+           && Strings::startsWithCaseInsensitive(to, "http:");
 }
 
 Time::MS connectLimit(const Request& req)
@@ -275,19 +281,9 @@ bool hasScheme(const std::string& location)
            && (slash == std::string::npos || colon < slash);
 }
 
-std::int64_t parseByteCount(const std::string& text)
+std::int64_t byteCountOrUnknown(std::string_view text)
 {
-    if (text.empty() || text == "*")
-        return -1;
-
-    try
-    {
-        return std::stoll(text);
-    }
-    catch (...)
-    {
-        return -1;
-    }
+    return parseByteCount(text).value_or(-1);
 }
 } // namespace
 
@@ -439,7 +435,7 @@ ContentRange parseContentRange(const std::string& value)
     auto range = ContentRange();
     auto text = Strings::trim(value);
 
-    if (!Strings::toLower(text).starts_with("bytes "))
+    if (!Strings::startsWithCaseInsensitive(text, "bytes "))
         return range;
 
     text = Strings::trim(text.substr(6));
@@ -448,7 +444,7 @@ ContentRange parseContentRange(const std::string& value)
     if (slash == std::string::npos)
         return range;
 
-    range.total = parseByteCount(Strings::trim(text.substr(slash + 1)));
+    range.total = byteCountOrUnknown(Strings::trim(text.substr(slash + 1)));
 
     auto span = Strings::trim(text.substr(0, slash));
     auto dash = span.find('-');
@@ -456,8 +452,8 @@ ContentRange parseContentRange(const std::string& value)
     if (dash == std::string::npos)
         return range;
 
-    range.first = parseByteCount(span.substr(0, dash));
-    range.last = parseByteCount(span.substr(dash + 1));
+    range.first = byteCountOrUnknown(span.substr(0, dash));
+    range.last = byteCountOrUnknown(span.substr(dash + 1));
     return range;
 }
 
@@ -532,15 +528,9 @@ RequestParser::State RequestParser::tryParseHeaders()
     if (headerEnd == std::string::npos)
         return State::NeedMore;
 
-    auto headerSection = std::stringstream(buffer.substr(0, headerEnd));
-    auto requestLine = std::string();
+    auto headerSection = std::string_view {buffer}.substr(0, headerEnd);
 
-    if (!std::getline(headerSection, requestLine))
-        return State::Invalid;
-
-    stripTrailingCarriageReturn(requestLine);
-
-    if (!parseRequestLine(requestLine, parsed))
+    if (!parseRequestLine(Strings::nextLine(headerSection), parsed))
         return State::Invalid;
 
     parseQueryParamsFromUrl(parsed);
@@ -555,21 +545,11 @@ RequestParser::State RequestParser::tryParseHeaders()
 
 void RequestParser::readContentLengthFromHeaders()
 {
-    auto contentLength = findHeaderIgnoringCase(parsed.headers, "Content-Length");
+    auto declared =
+        parseByteCount(findHeaderIgnoringCase(parsed.headers, "Content-Length"));
 
-    if (contentLength.empty())
-        return;
-
-    try
-    {
-        auto declared = std::stoll(contentLength);
-        bodyExpected = declared > 0
-                           ? (int) (declared < largestBody ? declared : largestBody)
-                           : 0;
-    }
-    catch (...)
-    {
-    }
+    if (declared)
+        bodyExpected = (int) std::min(*declared, largestBody);
 }
 
 bool RequestParser::isBodyComplete() const

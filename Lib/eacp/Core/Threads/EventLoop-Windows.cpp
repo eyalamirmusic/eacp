@@ -8,6 +8,7 @@
 #include "../Plugins/ModuleInfo.h"
 #include "../Utils/Environment.h"
 #include "../Utils/Singleton.h"
+#include "../Utils/Strings.h"
 
 #include <atomic>
 #include <mutex>
@@ -474,10 +475,10 @@ void stopProcessRootLoop()
     if (getEnvValue("EACP_ROOT_LOOP") != "1")
         return;
 
-    auto thread = getEnvValue("EACP_ROOT_LOOP_THREAD");
+    auto thread = Strings::tryParse<DWORD>(getEnvValue("EACP_ROOT_LOOP_THREAD"));
 
-    if (!thread.empty())
-        PostThreadMessageW((DWORD) std::stoul(thread), WM_QUIT, 0, 0);
+    if (thread)
+        PostThreadMessageW(*thread, WM_QUIT, 0, 0);
 }
 
 void EventLoop::call(Callback func)

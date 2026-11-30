@@ -6,6 +6,7 @@
 #include "../View/View.h"
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/ObjC/ObjC.h>
+#include <eacp/Core/ObjC/Strings.h>
 
 #include <algorithm>
 #include <vector>
@@ -236,11 +237,6 @@ GamepadFamily familyOf(GCController* controller)
         return GamepadFamily::Nintendo;
 
     return GamepadFamily::Generic;
-}
-
-const char* textOf(NSString* text)
-{
-    return text != nil ? text.UTF8String : "";
 }
 
 const char* familyName(GamepadFamily family)
@@ -594,15 +590,15 @@ private:
         LOG("GameInput: gamepad ",
             pad.id,
             " connected: ",
-            textOf(controller.vendorName),
+            Strings::toStdString(controller.vendorName),
             " (",
-            textOf(controller.productCategory),
+            Strings::toStdString(controller.productCategory),
             "), ",
             familyName(pad.family),
             ", player ",
             pad.playerIndex,
             ", buttonA shows ",
-            textOf(controller.extendedGamepad.buttonA.sfSymbolsName));
+            Strings::toStdString(controller.extendedGamepad.buttonA.sfSymbolsName));
 
         auto state = shared;
 

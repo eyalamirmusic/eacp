@@ -1,10 +1,10 @@
 #pragma once
 
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/Network/Network.h>
 #include <eacp/Network/WebSocket/Protocol.h>
 
 #include <atomic>
-#include <cctype>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -83,7 +83,7 @@ public:
     std::string requestHeader(const std::string& name) const
     {
         auto lock = std::scoped_lock(mutex);
-        auto found = requestHeaders.find(lowercased(name));
+        auto found = requestHeaders.find(eacp::Strings::toLower(name));
         return found != requestHeaders.end() ? found->second : std::string();
     }
 
@@ -125,23 +125,9 @@ private:
 
     static eacp::Time::MS requestHeadTimeout() { return eacp::Time::MS {10000}; }
 
-    static std::string lowercased(std::string text)
+    static std::string_view trimmed(std::string_view text)
     {
-        for (auto& character: text)
-            character = (char) std::tolower((unsigned char) character);
-
-        return text;
-    }
-
-    static std::string trimmed(std::string_view text)
-    {
-        auto start = text.find_first_not_of(" \t");
-
-        if (start == std::string_view::npos)
-            return {};
-
-        auto end = text.find_last_not_of(" \t");
-        return std::string(text.substr(start, end - start + 1));
+        return eacp::Strings::trimmedView(text, " \t");
     }
 
     void run()
@@ -246,11 +232,12 @@ private:
                 return true;
             }
 
-            auto colon = text.find(':');
+            auto view = std::string_view(text);
+            auto colon = view.find(':');
 
-            if (colon != std::string::npos)
-                headers[lowercased(trimmed(text.substr(0, colon)))] =
-                    trimmed(text.substr(colon + 1));
+            if (colon != std::string_view::npos)
+                headers[eacp::Strings::toLower(trimmed(view.substr(0, colon)))] =
+                    std::string(trimmed(view.substr(colon + 1)));
         }
 
         return false;
@@ -285,7 +272,8 @@ private:
 
     bool isWebSocketUpgrade() const
     {
-        return lowercased(requestHeader("upgrade")) == "websocket"
+        return eacp::Strings::equalsCaseInsensitive(requestHeader("upgrade"),
+                                                    "websocket")
                && requestHeader("sec-websocket-version") == "13"
                && !requestHeader("sec-websocket-key").empty();
     }
@@ -298,8 +286,8 @@ private:
             return {};
 
         auto comma = offered.find(',');
-        return trimmed(comma == std::string::npos ? offered
-                                                  : offered.substr(0, comma));
+        auto first = std::string_view(offered).substr(0, comma);
+        return std::string(trimmed(first));
     }
 
     std::string handshakeResponse() const

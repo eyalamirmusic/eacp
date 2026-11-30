@@ -8,6 +8,7 @@
 #include "ShaderSource.h"
 
 #include <eacp/Core/ObjC/ObjC.h>
+#include <eacp/Core/ObjC/Strings.h>
 #include <eacp/Core/Utils/Strings.h>
 
 namespace eacp::GPU
@@ -30,17 +31,14 @@ std::string loadFailureOf(NSError* error)
     auto reason = std::string {"newLibraryWithData failed"};
 
     if (error != nil)
-        reason += Strings::concat(": ", error.localizedDescription.UTF8String);
+        reason += ": " + Strings::toStdString(error);
 
     return reason;
 }
 
 std::string metalCompilerLogOf(NSError* error)
 {
-    if (error == nil)
-        return {};
-
-    return error.localizedDescription.UTF8String;
+    return Strings::toStdString(error);
 }
 } // namespace
 
@@ -73,7 +71,7 @@ struct ShaderLibrary::Native
         if (!loadPrecompiledOrNeedSource(metalDevice, name, messages))
             return;
 
-        auto code = @(source.source.c_str());
+        auto code = Strings::toNSString(source.source);
         auto compilerLog = std::string {};
         auto compile = [metalDevice, code, &compilerLog](NSError** error)
         {

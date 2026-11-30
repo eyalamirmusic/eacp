@@ -7,7 +7,6 @@
 #include <Miro/Reflect.h>
 #include <ResEmbed/ResEmbed.h>
 
-#include <cctype>
 #include <cstdio>
 #include <stdexcept>
 #include <unordered_map>

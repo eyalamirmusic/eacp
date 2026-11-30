@@ -2,6 +2,8 @@
 #include "HttpProtocol.h"
 #include <algorithm>
 
+#include <array>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -69,15 +71,13 @@ std::string generateBoundary()
 {
     auto rd = std::random_device();
     auto gen = std::mt19937(rd());
-    auto dist = std::uniform_int_distribution<>(0, 15);
-    auto chars = "0123456789abcdef";
+    auto dist = std::uniform_int_distribution<>(0, 255);
+    auto bytes = std::array<std::uint8_t, 8> {};
 
-    auto ss = std::stringstream();
-    ss << "----eacp";
-    for (int i = 0; i < 16; i++)
-        ss << chars[dist(gen)];
+    for (auto& byte: bytes)
+        byte = (std::uint8_t) dist(gen);
 
-    return ss.str();
+    return "----eacp" + Strings::toHex(bytes);
 }
 
 void appendFormFields(std::stringstream& body,
@@ -247,18 +247,9 @@ RangeProbe probeRangeSupport(const Request& req)
     if (!probe.supportsRanges)
         return probe;
 
-    auto contentLength = findHeaderIgnoringCase(response.headers, "Content-Length");
-    if (contentLength.empty())
-        return probe;
-
-    try
-    {
-        probe.totalBytes = std::stoll(contentLength);
-    }
-    catch (...)
-    {
-        probe.totalBytes = -1;
-    }
+    probe.totalBytes =
+        parseByteCount(findHeaderIgnoringCase(response.headers, "Content-Length"))
+            .value_or(-1);
 
     return probe;
 }
@@ -646,24 +637,6 @@ Response Request::downloadTo(const std::string& filePath) const
 
 namespace
 {
-void appendDecodedPercentEscape(std::string& out, const std::string& src, int& i)
-{
-    auto hi = Strings::hexCharToInt(src[(std::size_t) i + 1]);
-    auto lo = Strings::hexCharToInt(src[(std::size_t) i + 2]);
-
-    if (hi < 0 || lo < 0)
-    {
-        out.push_back('%');
-        return;
-    }
-
-    out.push_back((char) ((hi << 4) | lo));
-    i += 2;
-}
-} // namespace
-
-namespace
-{
 bool isUnreservedUrlChar(char c)
 {
     return Strings::isAsciiAlphanumeric(c) || c == '-' || c == '_' || c == '.'
@@ -698,22 +671,9 @@ std::string urlEncode(const std::string& text)
 
 std::string urlDecode(const std::string& encoded)
 {
-    auto result = std::string();
-    result.reserve(encoded.size());
-
-    for (auto i = 0; i < (int) encoded.size(); ++i)
-    {
-        auto c = encoded[(std::size_t) i];
-
-        if (c == '+')
-            result.push_back(' ');
-        else if (c == '%' && i + 2 < (int) encoded.size())
-            appendDecodedPercentEscape(result, encoded, i);
-        else
-            result.push_back(c);
-    }
-
-    return result;
+    auto spaced = encoded;
+    std::replace(spaced.begin(), spaced.end(), '+', ' ');
+    return Strings::percentDecode(spaced);
 }
 
 namespace
@@ -734,18 +694,9 @@ void parseQueryPair(const std::string& pair, Vector<QueryParameter>& out)
 Vector<QueryParameter> parseQueryParameters(const std::string& query)
 {
     auto result = Vector<QueryParameter>();
-    auto pos = std::size_t {0};
 
-    while (pos < query.size())
-    {
-        auto amp = query.find('&', pos);
-        auto end = amp == std::string::npos ? query.size() : amp;
-        parseQueryPair(query.substr(pos, end - pos), result);
-
-        if (amp == std::string::npos)
-            break;
-        pos = amp + 1;
-    }
+    for (const auto& pair: Strings::split(query, '&'))
+        parseQueryPair(pair, result);
 
     return result;
 }

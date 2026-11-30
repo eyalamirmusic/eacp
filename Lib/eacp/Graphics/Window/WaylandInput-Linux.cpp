@@ -4,11 +4,11 @@
 #include "LinuxWindowSurface-Linux.h"
 
 #include <eacp/Core/Utils/Environment.h>
+#include <eacp/Core/Utils/Strings.h>
 
 #include <wayland-cursor.h>
 
 #include <algorithm>
-#include <cstdlib>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -285,8 +285,8 @@ void WaylandInput::bindPointer()
     {
         auto themeName = getEnvValue("XCURSOR_THEME");
         auto sizeText = getEnvValue("XCURSOR_SIZE");
-        auto size = sizeText.empty() ? waylandDefaultCursorSize
-                                     : std::atoi(sizeText.c_str());
+        auto size = Strings::parseIntOr(Strings::trimmedView(sizeText),
+                                        waylandDefaultCursorSize);
 
         cursorTheme =
             wl_cursor_theme_load(themeName.empty() ? nullptr : themeName.c_str(),

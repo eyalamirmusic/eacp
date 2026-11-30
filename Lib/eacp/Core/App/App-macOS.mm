@@ -115,12 +115,7 @@ void Detail::observeSystemPowerOff()
 
 void openExternalURL(const std::string& url)
 {
-    auto* nsString = [NSString stringWithUTF8String:url.c_str()];
-
-    if (nsString == nil)
-        return;
-
-    auto* nsUrl = [NSURL URLWithString:nsString];
+    auto* nsUrl = [NSURL URLWithString:Strings::toNSString(url)];
 
     if (nsUrl == nil)
         return;
@@ -137,11 +132,8 @@ static NSArray<UTType*>* contentTypesFor(const Vector<std::string>& extensions)
 
     for (const auto& extension : extensions)
     {
-        auto* ext = [NSString stringWithUTF8String:extension.c_str()];
-        if (ext == nil)
-            continue;
-
-        auto* type = [UTType typeWithFilenameExtension:ext];
+        auto* type =
+            [UTType typeWithFilenameExtension:Strings::toNSString(extension)];
         if (type != nil)
             [types addObject:type];
     }
@@ -190,11 +182,7 @@ static NSSavePanel* makeSavePanel(const FileSaveOptions& options)
         panel.allowedContentTypes = contentTypesFor(options.allowedExtensions);
 
     if (! options.suggestedName.empty())
-    {
-        auto* name = [NSString stringWithUTF8String:options.suggestedName.c_str()];
-        if (name != nil)
-            panel.nameFieldStringValue = name;
-    }
+        panel.nameFieldStringValue = Strings::toNSString(options.suggestedName);
 
     applyTitleAndDirectory(panel, options.title, options.initialDirectory);
 

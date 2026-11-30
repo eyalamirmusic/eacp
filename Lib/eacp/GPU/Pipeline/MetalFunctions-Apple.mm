@@ -5,6 +5,8 @@
 #include "../Device/MetalErrors-Apple.h"
 #include "../Shader/ShaderLibrary.h"
 
+#include <eacp/Core/ObjC/Strings.h>
+
 namespace eacp::GPU::Detail
 {
 namespace
@@ -59,7 +61,7 @@ id<MTLFunction> makeMetalFunction(const ShaderLibrary& library,
     if (metalLibrary == nil)
         return nil;
 
-    auto functionName = @(name.c_str());
+    auto functionName = Strings::toNSString(name);
 
     if (!library.hasPipelineConstants())
         return [metalLibrary newFunctionWithName:functionName];

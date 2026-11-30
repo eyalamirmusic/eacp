@@ -2199,14 +2199,11 @@ bool parseKeyVerdict(const std::string& message, KeyVerdict& out)
     if (kind != "down" && kind != "up")
         return false;
 
-    auto toInt = [](const std::string& field)
-    { return field.empty() ? 0 : std::atoi(field.c_str()); };
-
     out.isDown = kind == "down";
     out.consumed = next() == "1";
-    out.virtualKey = toInt(next());
+    out.virtualKey = Strings::parseIntOr(next(), 0);
 
-    auto mods = toInt(next());
+    auto mods = Strings::parseIntOr(next(), 0);
     out.modifiers = {
         (mods & 1) != 0, (mods & 2) != 0, (mods & 4) != 0, (mods & 8) != 0};
 

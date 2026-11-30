@@ -3,6 +3,7 @@
 #include "../Host/ComponentHost.h"
 
 #include <eacp/Core/App/Clipboard.h>
+#include <eacp/Core/Utils/Strings.h>
 
 #include <algorithm>
 #include <cmath>
@@ -195,11 +196,6 @@ namespace
 bool isShortcutModifier(const ModifierKeys& modifiers)
 {
     return modifiers.command || modifiers.control;
-}
-
-bool isContinuationByte(char byte)
-{
-    return (static_cast<unsigned char>(byte) & 0xC0) == 0x80;
 }
 } // namespace
 
@@ -397,7 +393,7 @@ std::string TextEditor::displayedPrefix(int bytes) const
     auto masked = std::string {};
 
     for (auto c: prefix)
-        if ((static_cast<unsigned char>(c) & 0xC0) != 0x80)
+        if (!Strings::isUtf8Continuation(c))
             masked += passwordCharacter;
 
     return masked;
@@ -413,7 +409,7 @@ int TextEditor::nextCharacter(int from) const
     ++position;
 
     while (position < (int) text.size()
-           && isContinuationByte(text[(std::size_t) position]))
+           && Strings::isUtf8Continuation(text[(std::size_t) position]))
         ++position;
 
     return position;
@@ -428,7 +424,7 @@ int TextEditor::previousCharacter(int from) const
 
     --position;
 
-    while (position > 0 && isContinuationByte(text[(std::size_t) position]))
+    while (position > 0 && Strings::isUtf8Continuation(text[(std::size_t) position]))
         --position;
 
     return position;
@@ -446,7 +442,7 @@ void TextEditor::moveCaret(int position, bool extendSelection)
     // Never left inside a UTF-8 sequence, so the caret is always a safe
     // substring boundary for the measuring and the editing both.
     while (caret > 0 && caret < (int) text.size()
-           && isContinuationByte(text[(std::size_t) caret]))
+           && Strings::isUtf8Continuation(text[(std::size_t) caret]))
         --caret;
 
     if (!extendSelection)

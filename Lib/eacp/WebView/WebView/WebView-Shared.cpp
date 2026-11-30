@@ -150,57 +150,12 @@ namespace
 {
 std::optional<RangeSize> parseRangeSize(std::string_view text)
 {
-    if (text.empty())
+    auto value = Strings::tryParseWholeNumber(text);
+
+    if (!value)
         return std::nullopt;
 
-    auto value = RangeSize {0};
-
-    for (auto c: text)
-    {
-        if (c < '0' || c > '9')
-            return std::nullopt;
-
-        value = value * 10 + static_cast<RangeSize>(c - '0');
-    }
-
-    return value;
-}
-
-int hexDigit(char c)
-{
-    if (c >= '0' && c <= '9')
-        return c - '0';
-    if (c >= 'a' && c <= 'f')
-        return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F')
-        return c - 'A' + 10;
-    return -1;
-}
-
-std::string percentDecode(std::string_view encoded)
-{
-    auto out = std::string {};
-    out.reserve(encoded.size());
-
-    for (auto i = 0; i < (int) encoded.size(); ++i)
-    {
-        if (encoded[i] == '%' && i + 2 < (int) encoded.size())
-        {
-            auto hi = hexDigit(encoded[i + 1]);
-            auto lo = hexDigit(encoded[i + 2]);
-
-            if (hi >= 0 && lo >= 0)
-            {
-                out.push_back(static_cast<char>((hi << 4) | lo));
-                i += 2;
-                continue;
-            }
-        }
-
-        out.push_back(encoded[i]);
-    }
-
-    return out;
+    return static_cast<RangeSize>(*value);
 }
 } // namespace
 
@@ -332,13 +287,13 @@ std::string fileURLToPath(std::string_view url)
     if (slash == std::string_view::npos)
         return {};
 
-    auto decoded = percentDecode(rest.substr(slash));
+    auto decoded = Strings::percentDecode(rest.substr(slash));
 
     // A Windows drive path arrives as "/C:/dir/file"; drop the leading slash
     // so it parses as the native "C:/dir/file". POSIX paths ("/var/...") have
     // no drive letter and are left untouched.
     if (decoded.size() >= 3 && decoded[0] == '/'
-        && std::isalpha(static_cast<unsigned char>(decoded[1])) && decoded[2] == ':')
+        && Strings::isAsciiLetter(decoded[1]) && decoded[2] == ':')
         decoded.erase(0, 1);
 
     return decoded;

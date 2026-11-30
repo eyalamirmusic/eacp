@@ -11,6 +11,7 @@
 #include "../Graphics/Keyboard-MacOS.h"
 
 #include <eacp/Core/ObjC/RuntimeClass.h>
+#include <eacp/Core/ObjC/Strings.h>
 
 #include <cstring>
 #include <memory>
@@ -472,7 +473,7 @@ Vector<std::string> draggedFilePaths(id<NSDraggingInfo> info)
 
     for (NSURL* url in urls)
         if (url.isFileURL && url.path != nil)
-            paths.add(url.path.UTF8String);
+            paths.add(Strings::toStdString(url.path));
 
     return paths;
 }

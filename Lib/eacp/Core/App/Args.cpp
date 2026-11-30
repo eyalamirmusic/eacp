@@ -76,17 +76,10 @@ SplitArgument splitInlineValue(std::string_view arg)
 // "(repeatable; one of vst3, au)", or nothing for no notes.
 std::string parenthesised(const Vector<std::string>& notes)
 {
-    auto joined = std::string {};
+    if (notes.empty())
+        return {};
 
-    for (const auto& note: notes)
-    {
-        if (!joined.empty())
-            joined += "; ";
-
-        joined += note;
-    }
-
-    return joined.empty() ? joined : "(" + joined + ")";
+    return "(" + Strings::join(notes, "; ") + ")";
 }
 
 Vector<std::string> notesFor(const Detail::Option& option)

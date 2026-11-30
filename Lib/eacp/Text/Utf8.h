@@ -1,18 +1,28 @@
 #pragma once
 
+#include <eacp/Core/Utils/Containers.h>
+
+#include <string>
 #include <string_view>
 
-// UTF-8 in and out, for the seams of this module that speak codepoints: the
-// atlas shaping one codepoint on its own, and the platform shapers walking a
-// string into the UTF-16 their text engines take.
+// UTF-8 in and out for this module's int-indexed seams, over Strings' strict
+// decoder and encoder.
 namespace eacp::Text
 {
 // Writes `codepoint` as UTF-8 into `into`, which holds at least four bytes,
-// and returns how many it used.
+// and returns how many it used. A surrogate or a value past U+10FFFF is U+FFFD.
 int encodeUtf8(char32_t codepoint, char* into);
 
-// Decodes one UTF-8 sequence starting at `index`, advancing it past what was
-// consumed. Malformed bytes yield U+FFFD and advance by one, so a bad byte
-// costs one replacement glyph rather than desynchronising the rest of the line.
+// Strings::decodeUtf8 with an int index.
 char32_t decodeUtf8(std::string_view text, int& index);
+
+// UTF-16 for a platform shaper, with the byte of the text each unit came from
+// and one more entry, the text's size, at the end.
+struct Utf16Text
+{
+    std::u16string units;
+    Vector<int> byteOf;
+};
+
+Utf16Text toUtf16WithByteOffsets(std::string_view text);
 } // namespace eacp::Text

@@ -2,6 +2,7 @@
 #include "FilesPlatform.h"
 
 #include "../ObjC/CFRef.h"
+#include "../ObjC/Strings.h"
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <sys/stat.h>
@@ -42,8 +43,7 @@ namespace Detail
 {
 std::string bundleResourcePath(const std::string& filename)
 {
-    auto name = CFRef<CFStringRef> {CFStringCreateWithCString(
-        nullptr, filename.c_str(), kCFStringEncodingUTF8)};
+    auto name = Strings::toCFString(filename);
 
     return toFilePath(CFBundleCopyResourceURL(
                           CFBundleGetMainBundle(), name, nullptr, nullptr))
