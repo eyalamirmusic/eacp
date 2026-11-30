@@ -3,6 +3,7 @@
 
 #include <eacp/Core/Android/Jni.h>
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 
 #include <algorithm>
 #include <atomic>
@@ -11,7 +12,6 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
-#include <thread>
 #include <utility>
 
 // java.net.Socket through JNI, with Protocol.h doing all of the WebSocket: the
@@ -791,8 +791,8 @@ public:
         auto readFrames = [transportToUse] { transportToUse->runReader(); };
         auto writeFrames = [transportToUse] { transportToUse->runWriter(); };
 
-        std::thread(readFrames).detach();
-        std::thread(writeFrames).detach();
+        Threads::startDetached(readFrames, {.name = "WS Reader"});
+        Threads::startDetached(writeFrames, {.name = "WS Writer"});
     }
 
     ~WebSocketAndroidBackend() override { transport->abandon(); }

@@ -2,6 +2,7 @@
 
 #include <eacp/Core/Plugins/DynamicLibrary.h>
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/ThreadUtils.h>
 #include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/Singleton.h>
 
@@ -12,7 +13,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
-#include <thread>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -285,7 +286,7 @@ struct DxcRegistry
     // Bumped by every setOptions, so a load the options were replaced under
     // keeps nothing it found.
     std::uint64_t generation = 0;
-    std::thread::id loadingThread;
+    std::optional<std::uint64_t> loadingThread;
 
     std::shared_ptr<const Detail::Compiler> compiler;
     FilePath directory;
@@ -369,7 +370,7 @@ bool dxcWaitForLoad(DxcRegistry& registry, Threads::ScopedLock& lock)
 {
     while (registry.state == State::loading)
     {
-        if (registry.loadingThread == std::this_thread::get_id())
+        if (registry.loadingThread == Threads::currentThreadId())
             return false;
 
         registry.changed.wait(lock);
@@ -406,7 +407,7 @@ void dxcLoadLocked(DxcRegistry& registry, Threads::ScopedLock& lock)
         const auto options = registry.options;
 
         registry.state = State::loading;
-        registry.loadingThread = std::this_thread::get_id();
+        registry.loadingThread = Threads::currentThreadId();
 
         lock.unlock();
         auto located = dxcLocateAndLoad(options);

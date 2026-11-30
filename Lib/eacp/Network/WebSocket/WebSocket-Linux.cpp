@@ -2,6 +2,7 @@
 #include "Protocol.h"
 
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 
 #include <curl/curl.h>
 
@@ -12,7 +13,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <thread>
 
 #if defined(LIBCURL_VERSION_NUM) && LIBCURL_VERSION_NUM >= 0x075600
 #define EACP_WEBSOCKET_HAS_CURL_WS 1
@@ -198,7 +198,7 @@ public:
 
         applyOptions(options);
         curl_multi_add_handle(multi, handle);
-        worker = std::thread([this] { run(); });
+        worker.start([this] { run(); });
     }
 
     ~WebSocketCurlBackend() override
@@ -206,8 +206,7 @@ public:
         stopRequested.store(true);
         wake.signal();
 
-        if (worker.joinable())
-            worker.join();
+        worker.join();
 
         if (multi != nullptr)
         {
@@ -730,7 +729,7 @@ private:
     MessageType messageType = MessageType::text;
     bool messageInProgress = false;
 
-    std::thread worker;
+    Threads::Thread worker {{.name = "WebSocket"}};
 };
 } // namespace
 

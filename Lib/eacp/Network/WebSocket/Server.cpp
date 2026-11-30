@@ -6,10 +6,9 @@
 
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/Mutex.h>
-#include <eacp/Core/Threads/ThreadUtils.h>
+#include <eacp/Core/Threads/Thread.h>
 
 #include <atomic>
-#include <thread>
 
 namespace eacp::WebSocket
 {
@@ -290,14 +289,10 @@ public:
 
     void start()
     {
-        worker = std::thread([this] { run(); });
+        worker.start([this] { run(); });
     }
 
-    void join()
-    {
-        if (worker.joinable())
-            worker.join();
-    }
+    void join() { worker.join(); }
 
     bool isConnected() const { return connected.load(); }
 
@@ -640,7 +635,7 @@ private:
     std::atomic<bool> connected {false};
     std::atomic<bool> closeSent {false};
 
-    std::thread worker;
+    Threads::Thread worker {{.name = "WS Peer"}};
 };
 } // namespace
 
@@ -680,7 +675,7 @@ struct Server::Impl
 
         stopping.store(false);
         failed.store(false);
-        accepting = std::thread([this] { acceptLoop(); });
+        accepting.start([this] { acceptLoop(); });
         return true;
     }
 
@@ -693,8 +688,7 @@ struct Server::Impl
         if (listener.has_value())
             listener->interrupt();
 
-        if (accepting.joinable())
-            accepting.join();
+        accepting.join();
 
         auto leaving = takeClients();
 
@@ -781,8 +775,7 @@ private:
     // Runs on the message thread, the accept thread having already left.
     void dropListener()
     {
-        if (accepting.joinable())
-            accepting.join();
+        accepting.join();
 
         listener.reset();
     }
@@ -844,7 +837,7 @@ private:
     std::shared_ptr<WebSocketServerEndpoint> endpoint;
 
     std::optional<TCP::Listener> listener;
-    std::thread accepting;
+    Threads::Thread accepting {{.name = "WS Accept"}};
     std::atomic<bool> stopping {false};
     std::atomic<bool> failed {false};
 

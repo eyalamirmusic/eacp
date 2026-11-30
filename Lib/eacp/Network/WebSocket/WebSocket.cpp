@@ -1,10 +1,9 @@
 #include "Backend.h"
 
 #include <eacp/Core/Threads/EventLoop.h>
-#include <eacp/Core/Threads/ThreadUtils.h>
+#include <eacp/Core/Threads/Thread.h>
 
 #include <atomic>
-#include <thread>
 
 namespace eacp::WebSocket
 {
@@ -260,7 +259,7 @@ struct Connection::Impl
             waking->closeTimedOut();
         };
 
-        std::thread(wait).detach();
+        Threads::startDetached(wait, {.name = "WebSocket Close"});
     }
 
     std::string url;

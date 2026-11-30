@@ -2,7 +2,6 @@
 #include <chrono>
 #include <filesystem>
 #include <system_error>
-#include <thread>
 #include <vector>
 
 #if !defined(_WIN32)
@@ -70,15 +69,13 @@ struct TricklingServer
         , gap(gapToUse)
         , stalls(stallsToUse)
     {
-        worker = std::thread([this] { serveOnce(); });
+        worker.start([this] { serveOnce(); });
     }
 
     ~TricklingServer()
     {
         stalled.release();
-
-        if (worker.joinable())
-            worker.join();
+        worker.join();
     }
 
     void serveOnce()
@@ -123,13 +120,13 @@ struct TricklingServer
     MS gap;
     bool stalls;
     StallGate stalled;
-    std::thread worker;
+    eacp::Threads::Thread worker;
 };
 
 Response responseOffTheLoop(const std::function<Response()>& perform)
 {
     auto result = Response();
-    auto worker = std::thread();
+    auto worker = eacp::Threads::Thread();
 
     auto startWorker = [&]
     {
@@ -139,7 +136,7 @@ Response responseOffTheLoop(const std::function<Response()>& perform)
             callAsync([] { stopEventLoop(); });
         };
 
-        worker = std::thread(runRequest);
+        worker.start(runRequest);
     };
 
     eacp::Threads::runEventLoopFor(MS {10000}, startWorker);
@@ -175,7 +172,7 @@ TimedOutcome performAgainstStall(TricklingServer& server,
 Response runOnWorkerThread(Server& server, const std::function<Response()>& perform)
 {
     auto result = Response();
-    auto worker = std::thread();
+    auto worker = eacp::Threads::Thread();
 
     auto startWorker = [&]
     {
@@ -187,7 +184,7 @@ Response runOnWorkerThread(Server& server, const std::function<Response()>& perf
             callAsync(quit);
         };
 
-        worker = std::thread(runRequest);
+        worker.start(runRequest);
     };
 
     eacp::Threads::runEventLoopFor(MS {10000}, startWorker);
@@ -496,7 +493,7 @@ CancelledOutcome cancelDuringStall(TricklingServer& server,
 
     auto timed = [&]
     {
-        auto canceller = std::thread(cancelLater);
+        auto canceller = eacp::Threads::Thread(cancelLater);
         auto res = perform();
         auto returnedAt = Clock::now();
 

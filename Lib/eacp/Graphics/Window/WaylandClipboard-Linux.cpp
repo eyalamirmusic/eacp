@@ -2,13 +2,13 @@
 
 #include "WaylandInput-Linux.h"
 
+#include <eacp/Core/Threads/Thread.h>
+
 #include <algorithm>
 #include <cerrno>
 #include <csignal>
 #include <fcntl.h>
-#include <mutex>
 #include <poll.h>
-#include <thread>
 #include <unistd.h>
 
 namespace eacp::Graphics
@@ -30,9 +30,11 @@ constexpr auto waylandClipboardTimeout = Time::MS {2000};
 // would take the process with it. Process-Posix.cpp does the same.
 void waylandIgnoreBrokenPipes()
 {
-    static auto once = std::once_flag {};
-
-    std::call_once(once, [] { std::signal(SIGPIPE, SIG_IGN); });
+    [[maybe_unused]] static const auto ignored = []
+    {
+        std::signal(SIGPIPE, SIG_IGN);
+        return true;
+    }();
 }
 
 int waylandMillisecondsLeft(Time::Deadline deadline)
@@ -327,15 +329,15 @@ void WaylandClipboard::sendSelection(int fd)
 {
     auto payload = sourceData;
 
-    std::thread(
+    Threads::startDetached(
         [payload, fd]
         {
             if (payload != nullptr)
                 waylandWriteAll(fd, *payload);
 
             ::close(fd);
-        })
-        .detach();
+        },
+        {.name = "Clipboard Send"});
 }
 
 // Something else took the selection; this source will never be asked again.

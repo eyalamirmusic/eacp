@@ -1,10 +1,9 @@
 #include "Common.h"
 
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/Graphics/Input/HidKeyCodes.h>
-
-#include <thread>
 
 using namespace nano;
 using namespace eacp::Graphics;
@@ -189,10 +188,10 @@ auto tManyProducers = test("GameInput/manyProducerThreadsLoseNoMovement") = []
         ++finished;
     };
 
-    auto threads = Array<std::thread, threadCount> {};
+    auto threads = Array<eacp::Threads::Thread, threadCount> {};
 
     for (auto index = 0; index < threadCount; ++index)
-        threads[index] = std::thread(produce, index);
+        threads[index].start([&produce, index] { produce(index); });
 
     while (finished.load() < threadCount)
         total += queue.snapshot(GameInputQueue::now()).mouseDelta().x;
@@ -492,10 +491,10 @@ auto tRacingProducersLeaveNothingStuck =
             ++finished;
         };
 
-        auto threads = Array<std::thread, threadCount> {};
+        auto threads = Array<eacp::Threads::Thread, threadCount> {};
 
         for (auto& thread: threads)
-            thread = std::thread(produce);
+            thread.start(produce);
 
         while (started.load() < threadCount)
         {

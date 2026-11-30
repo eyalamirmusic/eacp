@@ -1,12 +1,12 @@
 #include "AsyncCommand.h"
 
-#include <thread>
+#include <eacp/Core/Threads/Thread.h>
 
 namespace eacp::Rpc
 {
 void runOnWorkerThread(Callback work)
 {
-    std::thread(std::move(work)).detach();
+    Threads::startDetached(work, {.name = "RPC Worker"});
 }
 
 void resolveWith(Threads::Async<Miro::Json::Value> work, Miro::Resolve completion)

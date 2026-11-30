@@ -3,8 +3,9 @@
 #include "ThreadNames.h"
 
 #include <atomic>
-#include <chrono>
 #include <cmath>
+#include <memory>
+#include <string>
 #include <thread>
 
 using namespace nano;
@@ -21,7 +22,7 @@ using eacp::Threads::Detail::realtimeSchedulerPriority;
 
 void pause()
 {
-    std::this_thread::sleep_for(std::chrono::milliseconds {20});
+    eacp::Time::sleep(eacp::Time::MS {20});
 }
 
 auto tDefaultIsEmpty = test("Thread/defaultHoldsNoThread") = []
@@ -84,6 +85,26 @@ auto tDestructionJoins = test("Thread/destructionJoins") = []
     }
 
     check(finished);
+};
+
+auto tJoinableAfterBody = test("Thread/staysJoinableAfterTheBodyReturns") = []
+{
+    auto finished = Gate {};
+    auto thread = Thread {[&] { finished.open(); }};
+
+    check(finished.wait());
+    pause();
+    check(thread.isJoinable());
+
+    thread.join();
+    check(!thread.isJoinable());
+
+    thread.start([&] {});
+    pause();
+    check(thread.isJoinable());
+
+    thread.detach();
+    check(!thread.isJoinable());
 };
 
 auto tStartAgain = test("Thread/startAfterARunRunsAgain") = []
@@ -161,6 +182,78 @@ auto tJoinTwice = test("Thread/joinTwiceIsHarmless") = []
 
     check(ran);
     check(!thread.isJoinable());
+};
+
+auto tDetach = test("Thread/detachLetsTheBodyRunOn") = []
+{
+    auto release = Gate {};
+    auto finished = std::make_shared<Gate>();
+    auto ranOnIt = std::make_shared<std::atomic<bool>>(false);
+    auto thread = Thread {};
+
+    thread.start(
+        [&release, finished, ranOnIt, &thread]
+        {
+            release.wait();
+            *ranOnIt = thread.isCurrentThread();
+            finished->open();
+        });
+
+    thread.detach();
+    check(!thread.isJoinable());
+    check(!thread.isRealtime());
+
+    release.open();
+    check(finished->wait());
+    check(*ranOnIt);
+
+    thread.detach();
+    thread.join();
+};
+
+auto tStartDetached = test("Thread/startDetachedRunsTheBodyWithItsOptions") = []
+{
+    auto finished = std::make_shared<Gate>();
+    auto name = std::make_shared<std::string>();
+    auto onMain = std::make_shared<std::atomic<bool>>(true);
+
+    eacp::Threads::startDetached(
+        [finished, name, onMain]
+        {
+            *name = currentThreadNameForTest();
+            *onMain = eacp::Threads::isMainThread();
+            finished->open();
+        },
+        {.name = "Detached"});
+
+    check(finished->wait());
+    check(*name == "Detached");
+    check(!*onMain);
+};
+
+auto tHardwareConcurrency = test("Thread/hardwareConcurrencyCountsCores") = []
+{ check(eacp::Threads::hardwareConcurrency() >= 1); };
+
+auto tYield = test("Thread/yieldCurrentThreadReturns") = []
+{
+    auto stop = std::atomic<bool> {false};
+    auto spins = std::atomic<int> {0};
+
+    auto spinner = Thread {[&]
+                           {
+                               while (!stop)
+                               {
+                                   ++spins;
+                                   eacp::Threads::yieldCurrentThread();
+                               }
+                           }};
+
+    while (spins < 10)
+        eacp::Threads::yieldCurrentThread();
+
+    stop = true;
+    spinner.join();
+    check(spins >= 10);
 };
 
 struct ThreadTraits

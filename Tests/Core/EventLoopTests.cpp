@@ -4,7 +4,6 @@
 
 #include <array>
 #include <chrono>
-#include <thread>
 
 using namespace nano;
 using eacp::Threads::callAsync;
@@ -56,7 +55,7 @@ auto tWorkerThreadFlipsPredicate =
     test("EventLoop/runUntil/workerThreadFlipsPredicate") = []
 {
     auto flag = false;
-    auto worker = std::thread(
+    auto worker = eacp::Threads::Thread(
         [&]
         {
             eacp::Time::sleepMS(50);

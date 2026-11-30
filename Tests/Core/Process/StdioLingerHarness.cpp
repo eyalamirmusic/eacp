@@ -2,10 +2,10 @@
 // argument to the stdout it inherited, flushes, and stays alive until it is
 // killed or the process whose id is its second argument is gone. Only the
 // test decides when it ends, and a test that dies first cannot orphan it.
-#include <chrono>
+#include <eacp/Core/Utils/Time.h>
+
 #include <cstdio>
 #include <string>
-#include <thread>
 
 #ifdef _WIN32
 #include <eacp/Core/Utils/WinInclude.h>
@@ -27,7 +27,7 @@ void waitForParentToExit(long parent)
     CloseHandle(handle);
 #else
     while (getppid() == (pid_t) parent)
-        std::this_thread::sleep_for(std::chrono::milliseconds {50});
+        eacp::Time::sleep(eacp::Time::MS {50});
 #endif
 }
 } // namespace

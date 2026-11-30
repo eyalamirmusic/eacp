@@ -2,9 +2,10 @@
 
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 
+#include <atomic>
 #include <cstdint>
-#include <thread>
 
 namespace eacp::IPC
 {
@@ -115,7 +116,7 @@ struct Messenger::Impl
 
     std::atomic<bool> stop = false;
     std::atomic<bool> workerDone = false;
-    std::thread worker;
+    Threads::Thread worker {{.name = "IPC Messenger"}};
 
     Threads::Mutex stopMutex;
     Threads::ConditionVariable stopSignal;
@@ -159,7 +160,7 @@ Messenger::~Messenger()
     // Interrupt until the reader acknowledges: on POSIX the first pass
     // wakes it for good; on Windows a cancel only reaches a read already
     // in flight, so keep knocking (see Channel::interrupt).
-    while (impl->worker.joinable() && !impl->workerDone)
+    while (impl->worker.isJoinable() && !impl->workerDone)
     {
         {
             auto guard = Threads::ScopedLock {impl->mutex};
@@ -171,13 +172,12 @@ Messenger::~Messenger()
         Time::sleep(interruptRetry);
     }
 
-    if (impl->worker.joinable())
-        impl->worker.join();
+    impl->worker.join();
 }
 
 void Messenger::begin()
 {
-    impl->worker = std::thread([this] { work(); });
+    impl->worker.start([this] { work(); });
 }
 
 bool Messenger::finished() const
@@ -318,7 +318,7 @@ struct MessageServer::Impl
     Vector<OwningPointer<Messenger>> ending;
 
     std::atomic<bool> stop = false;
-    std::thread acceptor;
+    Threads::Thread acceptor {{.name = "IPC Acceptor"}};
 
     // A session queues its onDisconnected before it reports finished, and
     // ~Messenger drops an undelivered one - so the reap waits behind it.
@@ -343,7 +343,7 @@ MessageServer::MessageServer(std::string_view name)
     : impl(std::make_shared<Impl>())
 {
     impl->server.emplace(name);
-    impl->acceptor = std::thread([this] { acceptLoop(); });
+    impl->acceptor.start([this] { acceptLoop(); });
 }
 
 MessageServer::~MessageServer()
@@ -351,8 +351,7 @@ MessageServer::~MessageServer()
     impl->stop = true;
     impl->server->interrupt();
 
-    if (impl->acceptor.joinable())
-        impl->acceptor.join();
+    impl->acceptor.join();
 
     // The sessions die here, on the main thread, not whenever the last
     // queued delivery lets go of impl: each Messenger destructor is what

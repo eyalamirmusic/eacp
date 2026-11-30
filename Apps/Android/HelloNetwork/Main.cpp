@@ -1,3 +1,4 @@
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/Network/Network.h>
@@ -5,7 +6,6 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
-#include <thread>
 
 using namespace eacp;
 using namespace GPU;
@@ -175,7 +175,7 @@ void performOnWorker(const Work& work, const HTTP::ResponseCallback& callback)
         Threads::callAsync(deliver);
     };
 
-    std::thread(run).detach();
+    Threads::startDetached(run);
 }
 
 const Array<Vertex, 3> triangleVertices = {

@@ -3,6 +3,7 @@
 #include "../Window/LinuxWindowSystem-Linux.h"
 
 #include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Threads/ThreadUtils.h>
 
 #include <algorithm>
@@ -10,7 +11,6 @@
 #include <cerrno>
 #include <ctime>
 #include <memory>
-#include <thread>
 
 namespace eacp::Threads
 {
@@ -77,7 +77,7 @@ struct DisplayLink::Native
 
         // periodNs is read on the main thread before the pacing thread starts:
         // the window system's connection is not thread-safe to interrogate.
-        thread = std::thread([this] { tickLoop(); });
+        thread.start([this] { tickLoop(); });
     }
 
     ~Native()
@@ -129,7 +129,7 @@ struct DisplayLink::Native
     std::shared_ptr<LinuxDisplayLinkTick> state;
     long periodNs = linuxDisplayLinkFallbackPeriodNs;
     std::atomic<bool> stopped {false};
-    std::thread thread;
+    Thread thread {{.name = "DisplayLink"}};
 };
 
 DisplayLink::DisplayLink(const FrameCallback& cb)

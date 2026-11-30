@@ -11,11 +11,12 @@
 #include <Miro/Json.h>
 #include <Miro/Reflect.h>
 
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Threads/Timer.h>
 
+#include <atomic>
 #include <filesystem>
 #include <stdexcept>
-#include <thread>
 
 namespace eacp
 {
@@ -463,7 +464,7 @@ Threads::Async<OnlineResource::Result> OnlineResource::start()
 
     // The registry hears the outcome even when the object is gone: the
     // file landed, or did not, whoever was waiting for it.
-    std::thread {
+    Threads::startDetached(
         [current, spec = std::move(plan)]
         {
             auto result = performFetch(spec, current->transfer, current->stage);
@@ -478,8 +479,8 @@ Threads::Async<OnlineResource::Result> OnlineResource::start()
                     if (!current->abandoned)
                         current->promise.resolve(std::move(output));
                 });
-        }}
-        .detach();
+        },
+        {.name = "Resource Fetch"});
 
     return current->promise.get();
 }

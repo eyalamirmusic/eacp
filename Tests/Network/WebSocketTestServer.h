@@ -1,6 +1,7 @@
 #pragma once
 
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Network/Network.h>
 #include <eacp/Network/WebSocket/Protocol.h>
@@ -9,7 +10,6 @@
 #include <map>
 #include <optional>
 #include <string>
-#include <thread>
 
 // What the server does once a client is on the far end. Everything here is a
 // scenario some test needs and no live server would ever do on purpose.
@@ -55,7 +55,7 @@ public:
         , listener(eacp::TCP::Listener::bind(0, serverTimeouts()))
         , boundPort(listener.port())
     {
-        worker = std::thread([this] { run(); });
+        worker.start([this] { run(); });
     }
 
     ~WebSocketTestServer()
@@ -70,8 +70,7 @@ public:
                 current->interrupt();
         }
 
-        if (worker.joinable())
-            worker.join();
+        worker.join();
     }
 
     WebSocketTestServer(const WebSocketTestServer&) = delete;
@@ -552,5 +551,5 @@ private:
     eacp::Threads::Mutex peerMutex;
     Peer* current = nullptr;
 
-    std::thread worker;
+    eacp::Threads::Thread worker;
 };

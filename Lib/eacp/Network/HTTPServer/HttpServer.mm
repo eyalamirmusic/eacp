@@ -5,13 +5,14 @@
 #include "../HTTP/HttpProtocol.h"
 
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 
 #include <CoreFoundation/CoreFoundation.h>
 
 #include <fcntl.h>
 
+#include <atomic>
 #include <set>
-#include <thread>
 
 namespace eacp::HTTP
 {
@@ -35,7 +36,7 @@ struct Connection
 // for it and the next streaming request can join it.
 struct StreamingThread
 {
-    std::thread thread;
+    Threads::Thread thread;
     std::shared_ptr<std::atomic<bool>> hasFinished;
 };
 
@@ -446,7 +447,7 @@ void Server::Impl::startStreamingThread(int fd,
     auto lock = Threads::ScopedLock(streamingMutex);
     streamingFds.insert(fd);
 
-    auto thread = std::thread(
+    auto thread = Threads::Thread(
         [this,
          fd,
          hasFinished,
@@ -456,7 +457,8 @@ void Server::Impl::startStreamingThread(int fd,
         {
             serveStreamingFd(fd, requestHead, std::move(leftoverBytes), handler);
             *hasFinished = true;
-        });
+        },
+        {.name = "HTTP Streaming"});
 
     streamingThreads.add(StreamingThread {std::move(thread), hasFinished});
 }
@@ -491,7 +493,7 @@ void Server::Impl::joinFinishedStreamingThreads()
                 finished.add(std::move(t));
 
         streamingThreads.eraseIf([](const StreamingThread& t)
-                                 { return !t.thread.joinable(); });
+                                 { return !t.thread.isJoinable(); });
     }
 
     for (auto& t: finished)

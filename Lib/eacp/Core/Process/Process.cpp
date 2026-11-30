@@ -1,6 +1,5 @@
 #include "Process.h"
-
-#include <thread>
+#include "../Threads/Thread.h"
 
 namespace eacp::Processes
 {
@@ -106,14 +105,14 @@ Threads::Async<ProcessResult> runAsync(ProcessOptions options)
 {
     auto promise = Threads::AsyncPromise<ProcessResult> {};
 
-    std::thread(
+    Threads::startDetached(
         [promise, processOptions = std::move(options)]() mutable
         {
             auto result = run(std::move(processOptions));
             Threads::callAsync([promise, finished = std::move(result)]() mutable
                                { promise.resolve(std::move(finished)); });
-        })
-        .detach();
+        },
+        {.name = "Process Run"});
 
     return promise.get();
 }

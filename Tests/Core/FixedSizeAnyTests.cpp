@@ -1,9 +1,9 @@
 #include "Common.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/FixedSizeAny.h>
 
 #include <cstdint>
-#include <mutex>
 #include <string>
 
 using namespace nano;
@@ -145,10 +145,12 @@ auto tString = test("FixedSizeAny/holdsANonTrivialType") = []
 
 auto tPinned = test("FixedSizeAny/holdsANonMovableType") = []
 {
-    auto any = FixedSizeAny<sizeof(std::mutex), alignof(std::mutex)> {};
-    auto& mutex = any.emplace<std::mutex>();
+    using eacp::Threads::Mutex;
 
-    check(mutex.try_lock());
+    auto any = FixedSizeAny<sizeof(Mutex), alignof(Mutex)> {};
+    auto& mutex = any.emplace<Mutex>();
+
+    check(mutex.tryLock());
     mutex.unlock();
 
     auto pinned = FixedSizeAny<sizeof(Pinned), alignof(Pinned)> {};

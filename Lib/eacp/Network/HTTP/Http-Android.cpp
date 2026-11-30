@@ -3,6 +3,7 @@
 
 #include <eacp/Core/Android/Jni.h>
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/File.h>
 
 #include <algorithm>
@@ -13,7 +14,6 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
-#include <thread>
 
 // java.net.HttpURLConnection through JNI: the NDK has no HTTP client, and this
 // one carries the platform's TLS, certificate store, proxy settings and
@@ -145,7 +145,7 @@ public:
 
         auto due = Clock::now() + std::chrono::milliseconds(timeout.count);
         auto watchUntilDue = [this, due] { watch(due); };
-        watchdog = std::thread(watchUntilDue);
+        watchdog.start(watchUntilDue);
     }
 
     bool hasExpired() const { return expired.load(); }
@@ -187,14 +187,13 @@ private:
 
         settled.notifyAll();
 
-        if (watchdog.joinable())
-            watchdog.join();
+        watchdog.join();
     }
 
     JNIEnv* env;
     jmethodID disconnect;
     jobject connection = nullptr;
-    std::thread watchdog;
+    Threads::Thread watchdog {{.name = "HTTP Watchdog"}};
     Threads::Mutex mutex;
     Threads::ConditionVariable settled;
     std::atomic<bool> expired {false};

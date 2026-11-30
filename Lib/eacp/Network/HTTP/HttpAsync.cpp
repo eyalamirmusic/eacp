@@ -2,11 +2,10 @@
 
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/Mutex.h>
-#include <eacp/Core/Threads/ThreadUtils.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Singleton.h>
 
 #include <atomic>
-#include <thread>
 
 namespace eacp::HTTP
 {
@@ -29,18 +28,14 @@ using PerformFn = std::function<Response(const Request&)>;
 // delivered. A reply that never is - no loop ran again - leaves it detached.
 struct InFlight
 {
-    ~InFlight()
-    {
-        if (worker.joinable())
-            worker.detach();
-    }
+    ~InFlight() { worker.detach(); }
 
     DownloadProgress progress;
     ResponseCallback callback;
     std::atomic<bool> cancelled {false};
 
     Threads::Mutex workerMutex;
-    std::thread worker;
+    Threads::Thread worker {{.name = "HTTP Async"}};
 };
 
 using InFlightPtr = std::shared_ptr<InFlight>;
@@ -113,8 +108,7 @@ void joinWorker(InFlight& entry)
 {
     auto lock = Threads::ScopedLock(entry.workerMutex);
 
-    if (entry.worker.joinable())
-        entry.worker.join();
+    entry.worker.join();
 }
 
 void deliver(const InFlightPtr& entry, const Response& response)
@@ -151,7 +145,7 @@ void start(const Request& req,
     // Under the lock deliver() takes, so the reply cannot be handled before
     // the thread it has to join has been stored.
     auto lock = Threads::ScopedLock(entry->workerMutex);
-    entry->worker = std::thread(work);
+    entry->worker.start(work);
 }
 } // namespace
 

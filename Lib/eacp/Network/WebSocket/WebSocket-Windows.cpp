@@ -1,6 +1,7 @@
 #include "Backend.h"
 
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Core/Utils/WinInclude.h>
 
@@ -14,7 +15,6 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <utility>
 
 // WinHTTP's WebSocket API (Windows 8 and later) does the framing, the masking
@@ -268,7 +268,7 @@ public:
         , options(optionsToUse)
         , sink(std::move(sinkToUse))
     {
-        worker = std::thread([this] { run(); });
+        worker.start([this] { run(); });
     }
 
     ~WebSocketTransport() override
@@ -278,8 +278,7 @@ public:
         closeHandle(webSocketHandle);
         closeHandle(requestHandle);
 
-        if (worker.joinable())
-            worker.join();
+        worker.join();
 
         closeHandle(connectionHandle);
     }
@@ -664,7 +663,7 @@ private:
     std::atomic<bool> closeRequested {false};
     std::atomic<bool> terminated {false};
 
-    std::thread worker;
+    Threads::Thread worker {{.name = "WebSocket"}};
 };
 
 } // namespace

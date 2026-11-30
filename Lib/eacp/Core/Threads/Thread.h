@@ -30,6 +30,9 @@ public:
     void start(const Callback& body);
     void join();
 
+    // Lets the running thread go on alone; this object then holds no thread.
+    void detach();
+
     // Takes effect at the next start().
     void setOptions(const ThreadOptions& optionsToUse);
     const ThreadOptions& options() const;
@@ -45,4 +48,7 @@ private:
     struct Native;
     Pimpl<Native> impl;
 };
+
+// A thread nobody joins: runs `body` and ends with it.
+void startDetached(const Callback& body, const ThreadOptions& options = {});
 } // namespace eacp::Threads

@@ -112,19 +112,19 @@ Response makeTextResponse(int statusCode, const std::string& text)
 // run off it while it spins.
 void runClientWhileServing(Server& server, const std::function<void()>& client)
 {
-    auto worker = std::thread();
+    auto worker = eacp::Threads::Thread();
 
-    eacp::Threads::runEventLoopFor(exchangeTimeout,
-                                   [&]
-                                   {
-                                       worker = std::thread(
-                                           [&]
-                                           {
-                                               client();
-                                               eacp::Threads::callAsync(
-                                                   [] { eacp::Threads::stopEventLoop(); });
-                                           });
-                                   });
+    eacp::Threads::runEventLoopFor(
+        exchangeTimeout,
+        [&]
+        {
+            worker.start(
+                [&]
+                {
+                    client();
+                    eacp::Threads::callAsync([] { eacp::Threads::stopEventLoop(); });
+                });
+        });
 
     worker.join();
     server.stop();
@@ -185,7 +185,8 @@ std::string echoWholeBody(RequestBodyReader& body)
     }
 }
 
-auto tLargeBodyStreamsFlat = test("HttpStreamingBody/largeBodyStreamsWithFlatMemory") = []
+auto tLargeBodyStreamsFlat =
+    test("HttpStreamingBody/largeBodyStreamsWithFlatMemory") = []
 {
     auto bodyPath = tempPath("streaming-large-body.bin");
     writePatternFile(bodyPath, largeBodyBytes);
@@ -267,7 +268,8 @@ auto tMalformedChunk = test("HttpStreamingBody/malformedChunkIsRejected") = []
     check(reply.starts_with("HTTP/1.1 400"));
 };
 
-auto tInvalidContentLength = test("HttpStreamingBody/invalidContentLengthIsRejected") = []
+auto tInvalidContentLength =
+    test("HttpStreamingBody/invalidContentLengthIsRejected") = []
 {
     auto handlerCalled = false;
     auto server = Server();
@@ -348,12 +350,16 @@ auto tExpectContinue = test("HttpStreamingBody/sendsContinueOnFirstRead") = []
     check(received == "hello");
 };
 
-auto tWildcardRoutes = test("HttpStreamingBody/wildcardRoutesMatchUnderTheirPrefix") = []
+auto tWildcardRoutes =
+    test("HttpStreamingBody/wildcardRoutesMatchUnderTheirPrefix") = []
 {
     auto server = Server();
     server.get("/objects/*",
                [](const Request& request)
-               { return makeTextResponse(statusOk, "under " + request.pathWithoutQuery()); });
+               {
+                   return makeTextResponse(statusOk,
+                                           "under " + request.pathWithoutQuery());
+               });
     server.get("/objects/a/*",
                [](const Request&) { return makeTextResponse(statusOk, "longer"); });
     server.get("/objects/exact",
@@ -369,7 +375,8 @@ auto tWildcardRoutes = test("HttpStreamingBody/wildcardRoutesMatchUnderTheirPref
     runClientWhileServing(server,
                           [&]
                           {
-                              nested = Request(base + "/objects/b/parts/1").perform();
+                              nested =
+                                  Request(base + "/objects/b/parts/1").perform();
                               longer = Request(base + "/objects/a/parts").perform();
                               exact = Request(base + "/objects/exact").perform();
                               bare = Request(base + "/objects").perform();
@@ -381,15 +388,18 @@ auto tWildcardRoutes = test("HttpStreamingBody/wildcardRoutesMatchUnderTheirPref
     check(bare.statusCode == 404);
 };
 
-auto tBufferedRoutesBeside = test("HttpStreamingBody/bufferedRoutesStillReadWholeBodies") = []
+auto tBufferedRoutesBeside =
+    test("HttpStreamingBody/bufferedRoutesStillReadWholeBodies") = []
 {
     auto server = Server();
     server.post("/echo",
-                [](const Request& request) { return makeTextResponse(statusOk, request.body); });
-    server.addStreamingRoute("PUT",
-                             "/echo",
-                             [](const Request&, RequestBodyReader& body)
-                             { return makeTextResponse(statusOk, echoWholeBody(body)); });
+                [](const Request& request)
+                { return makeTextResponse(statusOk, request.body); });
+    server.addStreamingRoute(
+        "PUT",
+        "/echo",
+        [](const Request&, RequestBodyReader& body)
+        { return makeTextResponse(statusOk, echoWholeBody(body)); });
     check(server.listen(0));
 
     auto base = baseUrl(server.boundPort());
@@ -399,7 +409,8 @@ auto tBufferedRoutesBeside = test("HttpStreamingBody/bufferedRoutesStillReadWhol
     runClientWhileServing(server,
                           [&]
                           {
-                              buffered = Request::post(base + "/echo", "whole").perform();
+                              buffered =
+                                  Request::post(base + "/echo", "whole").perform();
 
                               auto put = Request::post(base + "/echo", "pieces");
                               put.type = "PUT";
@@ -428,7 +439,9 @@ auto tFileResponse = test("HttpStreamingBody/responseBodyIsSentFromAFile") = []
 
     auto response = Response();
     runClientWhileServing(
-        server, [&] { response = Request(baseUrl(server.boundPort()) + "/file").perform(); });
+        server,
+        [&]
+        { response = Request(baseUrl(server.boundPort()) + "/file").perform(); });
 
     check(response.statusCode == statusOk);
     check(response.content == readFile(filePath));

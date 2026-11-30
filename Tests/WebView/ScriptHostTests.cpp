@@ -1,10 +1,9 @@
 #include <NanoTest/NanoTest.h>
 
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/WebView/WebView/Bridge.h>
 #include <eacp/WebView/WebView/ScriptHost.h>
 #include <eacp/WebView/WebView/StateBridge.h>
-
-#include <thread>
 
 // The bridge with no web view under it. This executable links
 // eacp-webview-bridge and nothing else, so it is also the proof that the
@@ -169,9 +168,8 @@ auto tAsyncCommandDelivers =
         std::function<void(const Message&, Miro::Completer<Message>)> {
             [](const Message& m, Miro::Completer<Message> complete)
             {
-                std::thread([m, complete]
-                            { complete.resolve(Message {m.text + "-done"}); })
-                    .detach();
+                eacp::Threads::startDetached(
+                    [m, complete] { complete.resolve(Message {m.text + "-done"}); });
             }});
 
     host.post(bridgeChannel, R"({"id":2,"command":"slow","payload":{"text":"go"}})");

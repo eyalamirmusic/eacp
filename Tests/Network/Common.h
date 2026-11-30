@@ -1,6 +1,7 @@
 #pragma once
 
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/StdPath.h>
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/Network/Network.h>
@@ -13,7 +14,6 @@
 #include <iterator>
 #include <string>
 #include <system_error>
-#include <thread>
 
 // Only a guard against a wedged fetch, never a speed bound: a stalled CI
 // runner has stretched a loopback fetch that takes milliseconds past 5 s.
@@ -69,7 +69,7 @@ inline eacp::HTTP::ServerOptions threadPoolOptions()
 inline bool runOffTheLoop(const std::function<void()>& work,
                           eacp::Time::MS budget = fetchTimeout)
 {
-    auto worker = std::thread();
+    auto worker = eacp::Threads::Thread();
 
     auto startWorker = [&]
     {
@@ -79,13 +79,12 @@ inline bool runOffTheLoop(const std::function<void()>& work,
             eacp::Threads::callAsync([] { eacp::Threads::stopEventLoop(); });
         };
 
-        worker = std::thread(runAndStop);
+        worker.start(runAndStop);
     };
 
     auto stopped = eacp::Threads::runEventLoopFor(budget, startWorker);
 
-    if (worker.joinable())
-        worker.join();
+    worker.join();
 
     return stopped;
 }
@@ -110,13 +109,13 @@ inline void performExchange(eacp::HTTP::Server& server,
                             const eacp::HTTP::Request& clientRequest,
                             Exchange& out)
 {
-    auto worker = std::thread();
+    auto worker = eacp::Threads::Thread();
 
     auto stopped = eacp::Threads::runEventLoopFor(
         eacp::Time::MS {5000},
         [&]
         {
-            worker = std::thread(
+            worker.start(
                 [&]
                 {
                     out.clientResponse = eacp::HTTP::httpRequest(clientRequest);

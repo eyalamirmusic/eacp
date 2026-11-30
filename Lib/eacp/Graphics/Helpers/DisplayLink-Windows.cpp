@@ -3,12 +3,12 @@
 #include "DisplayLink.h"
 
 #include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Threads/ThreadUtils.h>
 
 #include <dcomp.h>
 
 #include <atomic>
-#include <thread>
 
 namespace eacp::Threads
 {
@@ -60,7 +60,7 @@ struct DisplayLink::Native
         stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         dcomp = LoadLibraryW(L"dcomp.dll");
         waitForClock = loadCompositorClock(dcomp);
-        thread = std::thread([this] { waitLoop(); });
+        thread.start([this] { waitLoop(); });
     }
 
     ~Native()
@@ -123,7 +123,7 @@ struct DisplayLink::Native
     HANDLE stopEvent = nullptr;
     HMODULE dcomp = nullptr;
     WaitForCompositorClockFn waitForClock = nullptr;
-    std::thread thread;
+    Thread thread {{.name = "DisplayLink"}};
 };
 
 DisplayLink::DisplayLink(const FrameCallback& cb)
