@@ -147,6 +147,23 @@ auto tInitialSizeIsSnapped =
     check(same(options.effectiveInitialSize(), {960.f, 540.f}));
 };
 
+auto tInitialSizeIsFlooredAtTheMinimum =
+    test("SizeConstraint/initialSizeIsFlooredAtTheMinimum") = []
+{
+    constexpr auto requestedSide = 100;
+    constexpr auto minimumWidth = 320;
+    constexpr auto minimumHeight = 240;
+
+    auto options = WindowOptions {};
+    options.width = requestedSide;
+    options.height = requestedSide;
+    options.minWidth = minimumWidth;
+    options.minHeight = minimumHeight;
+
+    check(same(options.effectiveInitialSize(),
+               {(float) minimumWidth, (float) minimumHeight}));
+};
+
 // The layout side of the same object: where the locked content goes. For a
 // size the lock allowed, that is exactly the bounds less the border.
 auto tLockedAreaIsTheBoundsLessTheBorder =
