@@ -190,7 +190,7 @@ struct BuiltinKernel final : ComputeProgram
         put(normalize(z));
         put(acosh(y));
         put(atan2(z, x));
-        put(pow(x, z * 0.5f));
+        put(pow(abs(x), z * 0.5f));
         put(min(z, x));
         put(max(z, x));
         put(step(x, z));

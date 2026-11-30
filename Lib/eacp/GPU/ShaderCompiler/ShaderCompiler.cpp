@@ -9,6 +9,7 @@
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/GPU/Codegen/ShaderBuilder.h>
 #include <eacp/GPU/Codegen/ShaderSets.h>
+#include <eacp/GPU/Shader/CompilationInfo.h>
 #include <eacp/GPU/Shader/PrecompiledNames.h>
 
 #include <exception>
@@ -25,6 +26,17 @@ constexpr auto noShaderSetsError =
     "no shader sets: write EACP_SHADER_SET() { visit<MyShader>(); } "
     "(eacp/GPU/Codegen/ShaderSets.h) in a translation unit listed in "
     "eacp_add_precompiled_shaders' SOURCES";
+
+// The compiler each blob kind goes through, and the parser for what it prints.
+struct OfflineCompiler
+{
+    std::string_view name;
+    CompilationInfo (*parseLog)(const CompileLog& log);
+};
+
+constexpr auto metalCompiler = OfflineCompiler {"Metal", parseMetalLog};
+constexpr auto fxcCompiler = OfflineCompiler {"FXC", parseFxcLog};
+constexpr auto glslangCompiler = OfflineCompiler {"glslang", parseGlslangLog};
 
 struct MetalPlan
 {
@@ -257,6 +269,7 @@ private:
 
             produce(Precompiled::resourceName(key, plan.sdk.suffix),
                     Strings::concat(target.sdk.name, " ", target.languageStandard),
+                    metalCompiler,
                     [&] { return Detail::compileMetal(target, text); });
         }
     }
@@ -277,6 +290,7 @@ private:
             produce(
                 Precompiled::resourceName(key, suffix),
                 profile,
+                fxcCompiler,
                 [&]
                 { return Detail::compileDxbc(generated.source, entry, profile); });
         };
@@ -309,6 +323,7 @@ private:
                 produce(Precompiled::spirvResourceName(key, target, spirvStage),
                         Strings::concat(Spirv::targetName(target),
                                         Precompiled::spirvStageSuffix(spirvStage)),
+                        glslangCompiler,
                         [&]
                         {
                             return Detail::compileSpirv(
@@ -331,6 +346,7 @@ private:
 
     void produce(const std::string& fileName,
                  const std::string& what,
+                 const OfflineCompiler& compiler,
                  const std::function<Blob()>& compileBlob)
     {
         if (failed())
@@ -350,18 +366,8 @@ private:
 
         auto blob = compileBlob();
 
-        if (!blob.succeeded)
-        {
-            auto log = blob.log.empty()
-                           ? std::string {"the compiler reported nothing"}
-                           : blob.log;
-            fail(
-                Strings::concat(current, " did not compile for ", what, ":\n", log));
+        if (!isCleanCompile(blob, compiler, what))
             return;
-        }
-
-        if (!blob.log.empty())
-            note(blob.log);
 
         try
         {
@@ -376,6 +382,32 @@ private:
         report.blobs.add(path);
         report.compiled.add(path);
         note("compiled " + path.str());
+    }
+
+    // Fails the run on anything but a success with no warning.
+    bool isCleanCompile(const Blob& blob,
+                        const OfflineCompiler& compiler,
+                        const std::string& what)
+    {
+        if (!blob.succeeded)
+        {
+            auto log = blob.log.empty()
+                           ? std::string {"the compiler reported nothing"}
+                           : blob.log;
+            return fail(
+                Strings::concat(current, " did not compile for ", what, ":\n", log));
+        }
+
+        const auto info = compiler.parseLog({blob.log, {}, false});
+
+        if (!info.hasWarnings())
+            return true;
+
+        return fail(Strings::concat(current,
+                                    " compiled with warnings for ",
+                                    what,
+                                    ", which fails the build:\n",
+                                    info.describe()));
     }
 
     void note(std::string_view line) const

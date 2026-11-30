@@ -280,6 +280,48 @@ auto tSimdMatrixSource = test("SimdMatrix/eachBackendSpellsItsOwnWay") = []
     expectGlslCompiles(graph);
 };
 
+// Two products into one accumulator in one block: HLSL scopes a for's counter
+// to the block, so the second loop counts in a name of its own.
+struct TwoProductKernel
+{
+    TwoProductKernel()
+    {
+        builder.setThreadGroupShape({ProductKernel::threads});
+
+        a = builder.inputBuffer();
+        output = builder.outputBuffer();
+        auto simd = builder.simdGroupIndex();
+        auto accumulator = builder.simdMatrix();
+        auto left = builder.simdMatrix(a, simd * 64u, builder.unsignedInteger(8u));
+
+        builder.multiplyAccumulate(accumulator, left, left);
+        builder.multiplyAccumulate(accumulator, left, left);
+        builder.write(output, simd * 64u, builder.unsignedInteger(8u), accumulator);
+    }
+
+    const ShaderGraph& graph() const { return builder.graph(); }
+
+    ShaderBuilder builder;
+    InputBuffer a;
+    OutputBuffer output;
+};
+
+auto tTwoProducts = test("SimdMatrix/eachProductCountsInItsOwnLoopVariable") = []
+{
+    auto kernel = TwoProductKernel {};
+
+    for (const auto& source: {emitHlsl(kernel.graph()), emitGlsl(kernel.graph())})
+    {
+        check(occurrences(source, "for (uint sgm0k = 0u; sgm0k < 8u; ++sgm0k)") == 1,
+              source);
+        check(occurrences(source, "for (uint sgm0k1 = 0u; sgm0k1 < 8u; ++sgm0k1)")
+                  == 1,
+              source);
+    }
+
+    expectGlslCompiles(kernel.graph());
+};
+
 // Four SIMD groups, each its own 8x8 product. The first two multiply the patch
 // they staged by the same patch read from the buffer; the last two load their
 // left operand from the part of the tile no lane wrote - undefined on a GPU,

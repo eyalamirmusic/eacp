@@ -70,8 +70,9 @@ struct Options
 
 // What compile() did. A success deletes every blob-named file in the output
 // directory that `blobs` does not list, so the directory mirrors the manifest.
-// A failure leaves `error` naming the shader, the target and the compiler's
-// log, removes the manifest and deletes nothing.
+// A compile with an error or a warning is a failure: it leaves `error` naming
+// the shader, the target and the compiler's log, removes the manifest and
+// deletes nothing.
 struct Report
 {
     bool succeeded() const;

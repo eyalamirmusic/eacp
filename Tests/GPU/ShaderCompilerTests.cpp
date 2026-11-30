@@ -269,6 +269,48 @@ auto tTheMacroRegistersItsSet =
                                        &byFive.graph()})));
 };
 
+// An unsigned division by a constant zero, which compiles everywhere and which
+// the Metal compiler warns is undefined.
+struct DividingByZeroKernel final : ComputeKernel
+{
+    DividingByZeroKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        write(output, i, i / 0u);
+    }
+
+    Uniform<UIntOutputBuffer> output;
+
+    EACP_SHADER(output)
+};
+
+void visitWarnedShader(const ShaderGraphVisitor& visit)
+{
+    visit(DividingByZeroKernel {}.graph());
+}
+
+auto tAWarningFailsTheBuild =
+    test("ShaderCompiler/aShaderThatWarnsFailsTheBuild") = []
+{
+    auto directory = TemporaryFile {};
+    auto options = optionsFor(directory);
+    options.dxbc = false;
+    options.spirv = false;
+
+    if (!options.metal)
+        return;
+
+    auto report = ShaderCompiler::compile(options, {&visitWarnedShader});
+
+    check(!report.succeeded());
+    check(contains(report.error, "compiled with warnings"), report.error);
+    check(contains(report.error, "division by zero"), report.error);
+    check(!Files::exists(options.manifest));
+
+};
+
 auto tNoSetsIsAnError = test("ShaderCompiler/failsWithNoShaderSets") = []
 {
     auto directory = TemporaryFile {};

@@ -170,6 +170,24 @@ auto tGlslangWarning = test("CompilationInfo/glslangWarningsOnASuccess") = []
     check(messageAt(info, 0).stage == ShaderStage::Fragment);
 };
 
+auto tHasWarnings = test("CompilationInfo/hasWarningsOnlyWhereACompilerWarned") = []
+{
+    check(parseMetalLog({metalWarningAndError, {}, true}).hasWarnings());
+    check(parseGlslangLog({glslangWarning, ShaderStage::Fragment, false})
+              .hasWarnings());
+    check(parseFxcLog({fxcLog, ShaderStage::Compute, true}).hasWarnings());
+    check(parseDxcLog({dxcLog, ShaderStage::Compute, true}).hasWarnings());
+
+    check(!parseMetalLog({metalErrors, {}, true}).hasWarnings());
+    check(
+        !parseGlslangLog({glslangErrors, ShaderStage::Compute, true}).hasWarnings());
+    check(!CompilationInfo {}.hasWarnings());
+
+    auto notesOnly = CompilationInfo {};
+    notesOnly.add(CompilationMessageType::Info, "declared here");
+    check(!notesOnly.hasWarnings());
+};
+
 auto tGlslangLines = test("CompilationInfo/glslangWithoutColumns") = []
 {
     const auto info = parseGlslangLog({glslangWithoutColumns, ShaderStage::Vertex});

@@ -728,7 +728,7 @@ while (true)
     if (!firstPass0)
     {
         v0 = (v0 + 1u);       // the continuing block
-        if ((v1 > gid))       // breakLoopIf
+        if (v1 > gid)         // breakLoopIf
         {
             break;
         }
@@ -1385,7 +1385,7 @@ failure and a warning beside a success. `CompilationInfoDevice/` in `GPUTests`
 breaks a kernel and a fragment stage on purpose on the current backend.
 **Metal drops the warnings of a library it builds** (checked on macOS 27: a
 `#warning` comes back only beside an error), so there a clean-but-warned
-source reports nothing. The FXC and DXC paths have not been compiled or run.
+source reports nothing; the build-time compiler (below) sees them.
 
 ## Compiling shaders at build time
 
@@ -1420,7 +1420,9 @@ names `graph()`, and for a module hook `visit(graph)` takes a `ShaderGraph` and
 `eacp-gpu-codegen`, so a shader TU compiled into the app by mistake still
 links. The build makes a host executable from `CMake/ShaderHostMain.cpp.in`,
 whose `main` is `ShaderCompiler::runMain(argc, argv)` over every registered set
-— and a run that finds none fails, naming the macro and `SOURCES`.
+— and a run that finds none fails, naming the macro and `SOURCES`. A shader
+that compiles with a warning, or does not compile, fails the run too and with it
+the build, naming the shader, the target and each message.
 `eacp_add_precompiled_shaders` (`CMake/PrecompiledShaders.cmake`) generates,
 builds and runs it, and embeds what it writes:
 

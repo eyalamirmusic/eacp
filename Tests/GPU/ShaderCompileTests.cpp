@@ -644,10 +644,14 @@ auto tCodegenIntegersCompile = test("GPU/codegenIntegersCompile") = []
 
     auto step = builder.var(0);
 
-    builder.loop(
-        step < 4,
-        [&]
-        { builder.ifThen(step % 2 == 0, [&] { step += 2; }, [&] { step += 1; }); });
+    builder.loop(step < 4,
+                 [&]
+                 {
+                     builder.ifThen(
+                         toUInt(step.get()) % 2u == 0u,
+                         [&] { step += 2; },
+                         [&] { step += 1; });
+                 });
 
     auto shade = toFloat(step.get() + (masked << 1) - (clamped >> 1)) * 0.05f;
     auto color = palette[masked] + palette[clamped] * shade + sin(time) * 0.0f;
@@ -686,7 +690,7 @@ auto tCodegenVectorTypesCompile = test("GPU/codegenVectorTypesCompile") = []
         min(max(toInt(carried * 32.0f) - origin, int2(builder.integer(0), 0)),
             int2(builder.integer(7), 7));
 
-    auto checker = toFloat((cell.x() + cell.y()) % 2);
+    auto checker = toFloat(toUInt(cell.x() + cell.y()) % 2u);
 
     auto inside = all(carried < float2(builder.constant(0.75f), 0.75f));
     auto touching = any(abs(cell) == int2(builder.integer(3), 3));
