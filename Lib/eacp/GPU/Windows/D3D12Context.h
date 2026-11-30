@@ -163,6 +163,11 @@ struct DriverQuirks
 // a Direct3D 12 device and then loses it seconds later (Intel article 000057520).
 bool isIntelAdapterWhoseDirect3D12LosesItsDevice(UINT vendorId, UINT deviceId);
 
+// Every row at the full pitch, the last included: Parallels' virtual GPU skips a
+// texture copy whose buffer ends where GetCopyableFootprints' own total does.
+UINT64 calculateBufferBytesForTextureCopy(
+    const D3D12_PLACED_SUBRESOURCE_FOOTPRINT& footprint, UINT rowsPerImage);
+
 // The process-wide half. Created on first use by getD3D12Shared().
 class D3D12Shared
 {

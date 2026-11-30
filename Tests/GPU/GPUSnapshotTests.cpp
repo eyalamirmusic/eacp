@@ -276,3 +276,36 @@ auto tSnapshotRendersOnce = test("GPUSnapshot/snapshotRendersOnce") = []
     check(image.isValid());
     check(view.renders == 1);
 };
+
+// A view whose rows are narrower than the read-back's 256-byte row alignment
+// comes back whole: 30 pixels is 120 bytes a row, so every row of the read-back
+// buffer is padded and the last one is where a tightly sized buffer ends.
+auto tNarrowViewComesBack =
+    test("GPUSnapshot/aViewNarrowerThanTheReadBackRowAlignmentComesBack") = []
+{
+    if (!Device::shared().isValid())
+        return;
+
+    constexpr auto narrowSide = 30;
+
+    auto view = ClearView {{0.f, 0.f, 1.f, 1.f}};
+    view.setBounds({0.f, 0.f, (float) narrowSide, (float) narrowSide});
+
+    auto image = view.renderToImage(1.f);
+
+    check(image.isValid());
+    check(image.width() == narrowSide);
+
+    auto blueOpaquePixels = 0;
+
+    for (auto y = 0; y < image.height(); ++y)
+    {
+        for (auto x = 0; x < image.width(); ++x)
+        {
+            const auto pixel = image.at(x, y);
+            blueOpaquePixels += isNear(pixel, 0, 0, 255) && pixel.a > 0.99f ? 1 : 0;
+        }
+    }
+
+    check(blueOpaquePixels == narrowSide * narrowSide);
+};
