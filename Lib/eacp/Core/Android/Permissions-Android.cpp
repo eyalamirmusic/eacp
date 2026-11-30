@@ -2,10 +2,10 @@
 #include "Jni.h"
 
 #include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Containers.h>
 #include <eacp/Core/Utils/Logging.h>
 
-#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -50,7 +50,7 @@ struct PendingRequest
 
 struct PendingRequests
 {
-    std::mutex lock;
+    Threads::Mutex lock;
     Vector<PendingRequest> requests;
     bool paused = false;
 };
@@ -119,7 +119,7 @@ void refuse(const Vector<std::string>& permissions)
 
     {
         auto& pending = pendingRequests();
-        auto guard = std::scoped_lock {pending.lock};
+        auto guard = Threads::ScopedLock {pending.lock};
 
         for (const auto& request: pending.requests)
             if (isRefused(request))
@@ -199,7 +199,7 @@ void requestPermission(const char* permission,
 
     {
         auto& pending = pendingRequests();
-        auto guard = std::scoped_lock {pending.lock};
+        auto guard = Threads::ScopedLock {pending.lock};
         auto matches = [permission](const PendingRequest& request)
         { return request.permission == permission; };
 
@@ -221,7 +221,7 @@ void requestPermission(const char* permission,
 void Detail::permissionsActivityPaused()
 {
     auto& pending = pendingRequests();
-    auto guard = std::scoped_lock {pending.lock};
+    auto guard = Threads::ScopedLock {pending.lock};
 
     pending.paused = true;
 
@@ -236,7 +236,7 @@ void Detail::permissionsActivityResumed()
 
     {
         auto& pending = pendingRequests();
-        auto guard = std::scoped_lock {pending.lock};
+        auto guard = Threads::ScopedLock {pending.lock};
 
         for (const auto& request: pending.requests)
             if (request.issued)
@@ -260,7 +260,7 @@ void Detail::permissionsActivityResumed()
 
     {
         auto& pending = pendingRequests();
-        auto guard = std::scoped_lock {pending.lock};
+        auto guard = Threads::ScopedLock {pending.lock};
 
         pending.paused = false;
 

@@ -1,11 +1,9 @@
 #include "EventLoop.h"
 #include "CallAfter.h"
+#include "Mutex.h"
 #include "../Utils/Singleton.h"
 
-#include <chrono>
-#include <condition_variable>
 #include <map>
-#include <mutex>
 #include <thread>
 
 namespace eacp::Threads
@@ -32,8 +30,8 @@ public:
     void schedule(Time::MS delay, Callback func)
     {
         {
-            auto lock = std::lock_guard(mutex);
-            pending.emplace(Clock::now() + std::chrono::milliseconds(delay.count),
+            auto lock = ScopedLock(mutex);
+            pending.emplace(SteadyDeadline::after(delay).nanoseconds,
                             std::move(func));
 
             if (!worker.joinable())
@@ -43,49 +41,42 @@ public:
             }
         }
 
-        wake.notify_all();
+        wake.notifyAll();
     }
 
     void stop()
     {
         {
-            auto lock = std::lock_guard(mutex);
+            auto lock = ScopedLock(mutex);
             running = false;
             pending.clear();
         }
 
-        wake.notify_all();
+        wake.notifyAll();
 
         if (worker.joinable())
             worker.join();
     }
 
 private:
-    using Clock = std::chrono::steady_clock;
-
     void run()
     {
-        auto lock = std::unique_lock(mutex);
+        auto lock = ScopedLock(mutex);
 
         while (running)
         {
             if (pending.empty())
                 wake.wait(lock);
             else
-            {
-                // A copy: wait_until reads its deadline again after waking, and
-                // stop() may have freed the map node it lived in by then.
-                auto deadline = pending.begin()->first;
-                wake.wait_until(lock, deadline);
-            }
+                wake.waitUntil(lock, SteadyDeadline {pending.begin()->first});
 
             dispatchDue(lock);
         }
     }
 
-    void dispatchDue(std::unique_lock<std::mutex>& lock)
+    void dispatchDue(ScopedLock& lock)
     {
-        auto now = Clock::now();
+        auto now = SteadyDeadline::now().nanoseconds;
 
         while (running && !pending.empty() && pending.begin()->first <= now)
         {
@@ -100,11 +91,12 @@ private:
         }
     }
 
-    // Multi, because two callbacks can share a deadline to the nanosecond.
-    std::multimap<Clock::time_point, Callback> pending;
+    // SteadyDeadline nanoseconds; multi, because two callbacks can share a
+    // deadline to the nanosecond.
+    std::multimap<long long, Callback> pending;
     bool running = false;
-    std::mutex mutex;
-    std::condition_variable wake;
+    Mutex mutex;
+    ConditionVariable wake;
     std::thread worker;
 };
 } // namespace

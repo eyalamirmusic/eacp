@@ -1,5 +1,6 @@
 #include "GameInputBackend.h"
 #include "EvdevGamepad-Linux.h"
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/Utils/Strings.h>
 
@@ -17,7 +18,6 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <mutex>
 #include <set>
 #include <sstream>
 #include <thread>
@@ -338,7 +338,7 @@ private:
 
     void add(const Sink& sink)
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         const auto timestampSeconds = GameInputQueue::now();
 
         sinks.push_back(sink);
@@ -359,7 +359,7 @@ private:
     // was the last.
     bool remove(const Sink& sink)
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         std::erase(sinks, sink);
         return --joined == 0;
     }
@@ -395,7 +395,7 @@ private:
             if (stopping.load())
                 return;
 
-            auto lock = std::scoped_lock {mutex};
+            auto lock = Threads::ScopedLock {mutex};
             resumeSinks(GameInputQueue::now());
         }
 
@@ -606,7 +606,7 @@ private:
             "), ",
             familyName(device->pad.family()));
 
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         const auto timestampSeconds = GameInputQueue::now();
 
         for (auto& sink: sinks)
@@ -622,7 +622,7 @@ private:
 
     void detach(const std::string& node)
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         const auto found =
             std::find_if(devices.begin(),
                          devices.end(),
@@ -684,7 +684,7 @@ private:
                 return false;
 
             const auto count = (std::size_t) length / sizeof(input_event);
-            auto lock = std::scoped_lock {mutex};
+            auto lock = Threads::ScopedLock {mutex};
 
             for (auto index = std::size_t {0}; index < count; ++index)
                 handle(device, events[index]);
@@ -773,7 +773,7 @@ private:
 
     FileDescriptor wakeFd;
     FileDescriptor notifyFd;
-    std::mutex mutex;
+    Threads::Mutex mutex;
     std::vector<Sink> sinks;
     std::vector<std::unique_ptr<EvdevDevice>> devices;
     std::vector<PendingNode> pending;

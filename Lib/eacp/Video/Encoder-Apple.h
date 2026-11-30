@@ -6,8 +6,7 @@
 
 #include <eacp/Core/ObjC/CFRef.h>
 #include <eacp/Core/ObjC/ObjC.h>
-
-#include <mutex>
+#include <eacp/Core/Threads/Mutex.h>
 
 // Apple-only header (ObjC++), shared by Encoder-Apple.mm and ScreenCapture-Apple.
 // The Screen tier appends IOSurface-backed CVPixelBuffers straight from
@@ -57,7 +56,7 @@ private:
     // them may open the session.
     void startSessionIfNeeded(CMTime pts);
 
-    std::mutex sessionMutex;
+    Threads::Mutex sessionMutex;
     bool sessionStarted = false;
 
     // The audio track's handles, which the encoder OUTLIVES: begin() publishes
@@ -65,7 +64,7 @@ private:
     // either of which can land while the drain thread is inside appendAudio.
     // Held across the whole append rather than only the handoff, because the
     // input is messaged for as long as waitForInput polls it.
-    mutable std::mutex audioMutex;
+    mutable Threads::Mutex audioMutex;
 };
 
 } // namespace eacp::Video

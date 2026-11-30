@@ -1,9 +1,9 @@
 #include "LockInternal.h"
 #include "Names.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/StdPath.h>
 
-#include <mutex>
 #include <system_error>
 
 namespace eacp::IPC
@@ -46,7 +46,7 @@ struct Lock::Impl
 {
     ~Impl() { detail::lockFileClose(file); }
 
-    std::mutex mutex;
+    Threads::Mutex mutex;
     detail::NativeFile file = detail::invalidFile;
     bool held = false;
 };
@@ -61,7 +61,7 @@ Lock::~Lock() = default;
 
 bool Lock::tryAcquire()
 {
-    auto guard = std::lock_guard {impl->mutex};
+    auto guard = Threads::ScopedLock {impl->mutex};
 
     if (impl->held)
         return false;
@@ -92,7 +92,7 @@ bool Lock::tryAcquire(Time::MS timeout)
 
 void Lock::release()
 {
-    auto guard = std::lock_guard {impl->mutex};
+    auto guard = Threads::ScopedLock {impl->mutex};
 
     if (!impl->held)
         return;

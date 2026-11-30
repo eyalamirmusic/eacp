@@ -1,5 +1,6 @@
 #include "Process.h"
 #include "SpawnDirectory-Posix.h"
+#include "../Threads/Mutex.h"
 #include "../Utils/Environment-Posix.h"
 #include "../Utils/Logging.h"
 
@@ -137,7 +138,7 @@ struct Process::Native
     // pid reused, between the check and the signal.
     bool requestStop()
     {
-        auto lock = std::lock_guard {reapMutex};
+        auto lock = Threads::ScopedLock {reapMutex};
 
         if (pid <= 0 || hasExited())
             return false;
@@ -159,7 +160,7 @@ struct Process::Native
             return;
         }
 
-        auto lock = std::lock_guard {reapMutex};
+        auto lock = Threads::ScopedLock {reapMutex};
 
         if (pid > 0 && !reaped)
             ::kill(-pid, signal);
@@ -203,13 +204,13 @@ struct Process::Native
 
     std::string output() const
     {
-        auto lock = std::lock_guard {bufferMutex};
+        auto lock = Threads::ScopedLock {bufferMutex};
         return outBuffer;
     }
 
     std::string errorOutput() const
     {
-        auto lock = std::lock_guard {bufferMutex};
+        auto lock = Threads::ScopedLock {bufferMutex};
         return errBuffer;
     }
 
@@ -427,7 +428,7 @@ private:
                 if (onChunk)
                     onChunk(std::string_view {buffer, (std::size_t) count});
 
-                auto lock = std::lock_guard {bufferMutex};
+                auto lock = Threads::ScopedLock {bufferMutex};
                 dest.append(buffer, (std::size_t) count);
             }
             else if (count < 0 && errno == EINTR)
@@ -466,14 +467,14 @@ private:
 
         if (!blocking)
         {
-            auto lock = std::lock_guard {reapMutex};
+            auto lock = Threads::ScopedLock {reapMutex};
             return hasExited();
         }
 
         for (;;)
         {
             {
-                auto lock = std::lock_guard {reapMutex};
+                auto lock = Threads::ScopedLock {reapMutex};
 
                 if (reapIfExited(WNOHANG))
                     return true;
@@ -546,7 +547,7 @@ private:
         if (execFailed)
             return 127;
 
-        auto lock = std::lock_guard {reapMutex};
+        auto lock = Threads::ScopedLock {reapMutex};
 
         if (!reaped)
             return -1;
@@ -571,11 +572,11 @@ private:
     std::thread outReader;
     std::thread errReader;
 
-    mutable std::mutex bufferMutex;
+    mutable Threads::Mutex bufferMutex;
     std::string outBuffer;
     std::string errBuffer;
 
-    mutable std::mutex reapMutex;
+    mutable Threads::Mutex reapMutex;
     mutable bool reaped = false;
     mutable int exitStatus = 0;
     bool waitedFor = false;

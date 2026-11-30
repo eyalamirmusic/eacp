@@ -1,5 +1,6 @@
 #include "Encoder-Windows.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Logging.h>
 
 #include <mfapi.h>
@@ -245,7 +246,7 @@ void WindowsEncoder::writeVideoBuffer(IMFMediaBuffer* buffer, double ptsSeconds)
     sample->SetSampleTime(toMediaTime(ptsSeconds));
     sample->SetSampleDuration(frameDuration(fps));
 
-    auto lock = std::lock_guard {writeMutex};
+    auto lock = Threads::ScopedLock {writeMutex};
     writer->WriteSample(streamIndex, sample.Get());
 }
 
@@ -362,7 +363,7 @@ void WindowsEncoder::appendAudio(const AudioBuffer& buffer, double ptsSeconds)
     sample->SetSampleTime(toMediaTime(ptsSeconds));
     sample->SetSampleDuration(toMediaTime((double) frames / audioSpec->sampleRate));
 
-    auto lock = std::lock_guard {writeMutex};
+    auto lock = Threads::ScopedLock {writeMutex};
     writer->WriteSample(audioStreamIndex, sample.Get());
 }
 
@@ -377,7 +378,7 @@ Threads::Async<void> WindowsEncoder::finish()
     auto result = promise.get();
 
     {
-        auto lock = std::lock_guard {writeMutex};
+        auto lock = Threads::ScopedLock {writeMutex};
 
         if (writer)
         {

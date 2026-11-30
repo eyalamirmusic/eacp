@@ -1,11 +1,10 @@
 #include "HttpServerDispatcher.h"
 #include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/ThreadPool.h>
 #include <algorithm>
 
-#include <condition_variable>
 #include <deque>
-#include <mutex>
 #include <thread>
 
 namespace eacp::HTTP
@@ -46,23 +45,23 @@ struct ThreadPoolDispatcher : Dispatcher
     void dispatch(DispatchTask task) override
     {
         {
-            auto lock = std::lock_guard(mutex);
+            auto lock = Threads::ScopedLock(mutex);
             if (stopping)
                 return;
             queue.push_back(std::move(task));
         }
-        cv.notify_one();
+        cv.notifyOne();
     }
 
     void shutdown() override
     {
         {
-            auto lock = std::lock_guard(mutex);
+            auto lock = Threads::ScopedLock(mutex);
             if (stopping)
                 return;
             stopping = true;
         }
-        cv.notify_all();
+        cv.notifyAll();
 
         for (auto& t: workers)
             if (t.joinable())
@@ -77,7 +76,7 @@ private:
         {
             auto task = DispatchTask();
             {
-                auto lock = std::unique_lock(mutex);
+                auto lock = Threads::ScopedLock(mutex);
                 cv.wait(lock, [this] { return stopping || !queue.empty(); });
 
                 if (queue.empty())
@@ -90,8 +89,8 @@ private:
         }
     }
 
-    std::mutex mutex;
-    std::condition_variable cv;
+    Threads::Mutex mutex;
+    Threads::ConditionVariable cv;
     std::deque<DispatchTask> queue;
     Vector<std::thread> workers;
     bool stopping = false;

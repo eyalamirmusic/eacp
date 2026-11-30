@@ -1,12 +1,12 @@
 #include "PrecompiledShaders.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/Utils/Strings.h>
 
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <set>
 #include <vector>
@@ -19,7 +19,7 @@ using PrecompiledBytes = Vector<std::uint8_t>;
 
 struct PrecompiledState
 {
-    std::mutex mutex;
+    Threads::Mutex mutex;
     std::map<std::string, std::unique_ptr<PrecompiledBytes>, std::less<>> injected;
     std::vector<std::unique_ptr<PrecompiledBytes>> retired;
     std::optional<bool> requiredOverride;
@@ -43,7 +43,7 @@ bool requiredByEnvironment()
 bool anyInjected()
 {
     auto& s = precompiledState();
-    auto lock = std::lock_guard(s.mutex);
+    auto lock = Threads::ScopedLock(s.mutex);
     return !s.injected.empty();
 }
 
@@ -67,7 +67,7 @@ ResEmbed::DataView find(std::string_view resourceName)
 {
     {
         auto& s = precompiledState();
-        auto lock = std::lock_guard(s.mutex);
+        auto lock = Threads::ScopedLock(s.mutex);
 
         if (auto found = s.injected.find(resourceName); found != s.injected.end())
             return ResEmbed::View {found->second->data(), found->second->getSize()};
@@ -79,7 +79,7 @@ ResEmbed::DataView find(std::string_view resourceName)
 void setForTesting(std::string resourceName, Vector<std::uint8_t> bytes)
 {
     auto& s = precompiledState();
-    auto lock = std::lock_guard(s.mutex);
+    auto lock = Threads::ScopedLock(s.mutex);
 
     auto& slot = s.injected[std::move(resourceName)];
 
@@ -93,7 +93,7 @@ void setForTesting(std::string resourceName, Vector<std::uint8_t> bytes)
 void clearForTesting()
 {
     auto& s = precompiledState();
-    auto lock = std::lock_guard(s.mutex);
+    auto lock = Threads::ScopedLock(s.mutex);
 
     for (auto& [name, bytes]: s.injected)
         s.retired.push_back(std::move(bytes));
@@ -106,7 +106,7 @@ void clearForTesting()
 std::uint64_t configurationGeneration()
 {
     auto& s = precompiledState();
-    auto lock = std::lock_guard(s.mutex);
+    auto lock = Threads::ScopedLock(s.mutex);
     return s.generation;
 }
 
@@ -114,7 +114,7 @@ bool isRequired()
 {
     {
         auto& s = precompiledState();
-        auto lock = std::lock_guard(s.mutex);
+        auto lock = Threads::ScopedLock(s.mutex);
 
         if (s.requiredOverride.has_value())
             return *s.requiredOverride;
@@ -126,7 +126,7 @@ bool isRequired()
 void setRequiredForTesting(bool required)
 {
     auto& s = precompiledState();
-    auto lock = std::lock_guard(s.mutex);
+    auto lock = Threads::ScopedLock(s.mutex);
     s.requiredOverride = required;
     ++s.generation;
 }
@@ -154,7 +154,7 @@ void reportMiss(std::string_view resourceName, std::string_view reason)
 {
     {
         auto& s = precompiledState();
-        auto lock = std::lock_guard(s.mutex);
+        auto lock = Threads::ScopedLock(s.mutex);
 
         if (!s.reported.emplace(resourceName).second)
             return;

@@ -2,14 +2,13 @@
 #include "Protocol.h"
 
 #include <eacp/Core/Android/Jni.h>
+#include <eacp/Core/Threads/Mutex.h>
 
 #include <algorithm>
 #include <atomic>
-#include <condition_variable>
 #include <deque>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <thread>
@@ -182,7 +181,7 @@ public:
         auto opcode = message.type == MessageType::binary ? Protocol::Opcode::binary
                                                           : Protocol::Opcode::text;
         {
-            auto lock = std::scoped_lock(mutex);
+            auto lock = Threads::ScopedLock(mutex);
 
             if (!isOpen || closeRequested || stopping)
                 return;
@@ -190,12 +189,12 @@ public:
             outbound.push_back(Protocol::encode({opcode, true, message.data}, true));
         }
 
-        wake.notify_all();
+        wake.notifyAll();
     }
 
     void close(int code, const std::string& reason)
     {
-        auto lock = std::unique_lock(mutex);
+        auto lock = Threads::ScopedLock(mutex);
 
         if (closeRequested)
             return;
@@ -212,7 +211,7 @@ public:
         outbound.push_back(
             Protocol::encode(webSocketCloseFrame(code, reason), true));
         lock.unlock();
-        wake.notify_all();
+        wake.notifyAll();
     }
 
     // The Backend has gone: nothing more is reported, and closing the plain
@@ -220,12 +219,12 @@ public:
     void abandon()
     {
         {
-            auto lock = std::scoped_lock(mutex);
+            auto lock = Threads::ScopedLock(mutex);
             stopping = true;
             outbound.clear();
         }
 
-        wake.notify_all();
+        wake.notifyAll();
         closePlainSocket();
     }
 
@@ -347,7 +346,7 @@ private:
     // they see the socket and close it, or this sees them and gives up.
     void adopt(JNIEnv* env, Jni::GlobalRef& slot, jobject socket)
     {
-        auto lock = std::scoped_lock(mutex);
+        auto lock = Threads::ScopedLock(mutex);
 
         if (stopping || closeRequested)
             throw std::runtime_error("The connection was abandoned");
@@ -357,7 +356,7 @@ private:
 
     void publishOpen(JNIEnv* env, jobject output)
     {
-        auto lock = std::scoped_lock(mutex);
+        auto lock = Threads::ScopedLock(mutex);
 
         if (stopping || closeRequested)
             throw std::runtime_error("The connection was abandoned");
@@ -574,17 +573,17 @@ private:
     void queueControl(const Protocol::Frame& frame)
     {
         {
-            auto lock = std::scoped_lock(mutex);
+            auto lock = Threads::ScopedLock(mutex);
             outbound.push_back(Protocol::encode(frame, true));
         }
 
-        wake.notify_all();
+        wake.notifyAll();
     }
 
     void queueCloseUnlessSent(const Protocol::Frame& frame)
     {
         {
-            auto lock = std::scoped_lock(mutex);
+            auto lock = Threads::ScopedLock(mutex);
 
             if (closeRequested)
                 return;
@@ -593,7 +592,7 @@ private:
             outbound.push_back(Protocol::encode(frame, true));
         }
 
-        wake.notify_all();
+        wake.notifyAll();
     }
 
     struct Outgoing
@@ -606,7 +605,7 @@ private:
     // do - the Backend gone, or the reader done and the queue drained.
     std::optional<Outgoing> takeNextFrame()
     {
-        auto lock = std::unique_lock(mutex);
+        auto lock = Threads::ScopedLock(mutex);
         auto hasWork = [this]
         { return stopping || readerDone || !outbound.empty(); };
         wake.wait(lock, hasWork);
@@ -652,7 +651,7 @@ private:
     void noteWriteFailure(const std::string& error)
     {
         {
-            auto lock = std::scoped_lock(mutex);
+            auto lock = Threads::ScopedLock(mutex);
             writeError = error;
         }
 
@@ -682,12 +681,12 @@ private:
         auto isLast = false;
 
         {
-            auto lock = std::scoped_lock(mutex);
+            auto lock = Threads::ScopedLock(mutex);
             readerDone = readerDone || isReader;
             isLast = --runningThreads == 0;
         }
 
-        wake.notify_all();
+        wake.notifyAll();
 
         if (!isLast || env == nullptr)
             return;
@@ -704,13 +703,13 @@ private:
 
     jobject socketIn(const Jni::GlobalRef& slot)
     {
-        auto lock = std::scoped_lock(mutex);
+        auto lock = Threads::ScopedLock(mutex);
         return slot.get();
     }
 
     void reportHandshakeEnd(const std::string& error)
     {
-        auto lock = std::unique_lock(mutex);
+        auto lock = Threads::ScopedLock(mutex);
         auto abandoned = stopping;
         auto closing = closeRequested;
         lock.unlock();
@@ -726,7 +725,7 @@ private:
 
     void reportTransportEnd(const std::string& error)
     {
-        auto lock = std::unique_lock(mutex);
+        auto lock = Threads::ScopedLock(mutex);
         auto abandoned = stopping;
         auto closing = closeRequested;
         auto cause = writeError.empty() ? error : writeError;
@@ -765,8 +764,8 @@ private:
     bool messageInProgress = false;
     std::atomic<bool> terminalReported {false};
 
-    std::mutex mutex;
-    std::condition_variable wake;
+    Threads::Mutex mutex;
+    Threads::ConditionVariable wake;
     std::deque<std::string> outbound;
     std::string writeError;
     Jni::GlobalRef plainSocket;

@@ -2,11 +2,10 @@
 
 #include "Decoder.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/Thread.h>
 
-#include <condition_variable>
 #include <deque>
-#include <mutex>
 
 namespace eacp::Video
 {
@@ -172,9 +171,9 @@ private:
     VideoFrame current;
 
     std::deque<VideoFrame> queue;
-    mutable std::mutex mutex;
-    std::condition_variable spaceAvailable; // decode thread waits on this
-    std::condition_variable frameAvailable; // waitForFrameAt waits on this
+    mutable Threads::Mutex mutex;
+    Threads::ConditionVariable spaceAvailable; // decode thread waits on this
+    Threads::ConditionVariable frameAvailable; // waitForFrameAt waits on this
 
     std::uint64_t framesDecoded = 0;
     std::uint64_t framesSkipped = 0;
@@ -185,7 +184,7 @@ private:
     std::optional<double> pendingSeek;
     SeekMode pendingSeekMode = SeekMode::Accurate;
 
-    std::mutex callbackMutex;
+    Threads::Mutex callbackMutex;
     Callback frameReady = [] {};
 
     Threads::Thread decodeThread;

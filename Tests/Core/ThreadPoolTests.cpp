@@ -2,16 +2,14 @@
 #include "Gate.h"
 #include "ThreadNames.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/ThreadPool.h>
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
-#include <condition_variable>
 #include <cstdlib>
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <thread>
@@ -655,7 +653,7 @@ struct PoolThreadSample
 // One task per thread: each holds its thread until all have arrived.
 std::vector<PoolThreadSample> sampleEachThread(ThreadPool& pool, int tasks)
 {
-    auto mutex = std::mutex {};
+    auto mutex = Mutex {};
     auto samples = std::vector<PoolThreadSample> {};
     auto release = Gate {};
     auto arrived = std::atomic<int> {0};
@@ -666,7 +664,7 @@ std::vector<PoolThreadSample> sampleEachThread(ThreadPool& pool, int tasks)
             [&]
             {
                 {
-                    auto lock = std::lock_guard(mutex);
+                    auto lock = ScopedLock(mutex);
                     samples.push_back(
                         {currentThreadNameForTest(), probeCurrentThreadRealtime()});
                 }

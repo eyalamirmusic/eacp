@@ -1,11 +1,11 @@
 #include "Process.h"
 #include <algorithm>
 
+#include "../Threads/Mutex.h"
 #include "../Utils/Strings.h"
 #include "../Utils/WinInclude.h"
 
 #include <cwctype>
-#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -375,13 +375,13 @@ struct Process::Native
 
     std::string output() const
     {
-        auto lock = std::lock_guard {bufferMutex};
+        auto lock = Threads::ScopedLock {bufferMutex};
         return outBuffer;
     }
 
     std::string errorOutput() const
     {
-        auto lock = std::lock_guard {bufferMutex};
+        auto lock = Threads::ScopedLock {bufferMutex};
         return errBuffer;
     }
 
@@ -555,7 +555,7 @@ private:
             if (onChunk)
                 onChunk(std::string_view {buffer, (std::size_t) count});
 
-            auto lock = std::lock_guard {bufferMutex};
+            auto lock = Threads::ScopedLock {bufferMutex};
             dest.append(buffer, count);
         }
 
@@ -580,7 +580,7 @@ private:
         if (blocking && processHandle != nullptr)
             WaitForSingleObject(processHandle, INFINITE);
 
-        auto lock = std::lock_guard {reapMutex};
+        auto lock = Threads::ScopedLock {reapMutex};
 
         if (reaped)
             return true;
@@ -601,7 +601,7 @@ private:
 
     int exitCode() const
     {
-        auto lock = std::lock_guard {reapMutex};
+        auto lock = Threads::ScopedLock {reapMutex};
         return reaped ? (int) exitStatus : -1;
     }
 
@@ -639,11 +639,11 @@ private:
     std::thread outReader;
     std::thread errReader;
 
-    mutable std::mutex bufferMutex;
+    mutable Threads::Mutex bufferMutex;
     std::string outBuffer;
     std::string errBuffer;
 
-    mutable std::mutex reapMutex;
+    mutable Threads::Mutex reapMutex;
     mutable bool reaped = false;
     mutable DWORD exitStatus = 0;
     bool waitedFor = false;

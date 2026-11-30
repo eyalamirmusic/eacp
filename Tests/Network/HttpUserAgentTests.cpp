@@ -1,6 +1,6 @@
 #include "Common.h"
+#include <eacp/Core/Threads/Mutex.h>
 #include <filesystem>
-#include <mutex>
 #include <system_error>
 #include <thread>
 
@@ -24,7 +24,7 @@ struct AgentRecordingServer
     Response answer(const Request& req)
     {
         {
-            auto lock = std::scoped_lock(mutex);
+            auto lock = eacp::Threads::ScopedLock(mutex);
             agents.push_back(req.getHeader("User-Agent"));
         }
 
@@ -36,7 +36,7 @@ struct AgentRecordingServer
 
     std::string lastAgent()
     {
-        auto lock = std::scoped_lock(mutex);
+        auto lock = eacp::Threads::ScopedLock(mutex);
         return agents.empty() ? std::string() : agents.back();
     }
 
@@ -44,7 +44,7 @@ struct AgentRecordingServer
 
     Server server;
     bool listening = false;
-    std::mutex mutex;
+    eacp::Threads::Mutex mutex;
     std::vector<std::string> agents;
 };
 

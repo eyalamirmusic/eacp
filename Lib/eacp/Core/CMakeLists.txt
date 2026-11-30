@@ -38,6 +38,7 @@ target_sources(eacp-core PRIVATE
         Threads/Async.cpp
         Threads/CallAfter.cpp
         Threads/EventLoop.cpp
+        Threads/Mutex.cpp
         Threads/TaskSemaphore.cpp
         Threads/Thread.cpp
         Threads/ThreadId.cpp

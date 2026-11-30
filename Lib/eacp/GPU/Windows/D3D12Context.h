@@ -1,5 +1,6 @@
 #pragma once
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/Timer.h>
 #include <eacp/Core/Utils/Containers.h>
 #include <eacp/Core/Utils/ReleasableShared.h>
@@ -14,7 +15,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
-#include <mutex>
 #include <optional>
 #include <string>
 
@@ -266,7 +266,7 @@ private:
     winrt::com_ptr<ID3D12PipelineState> mipShaders[3];
 
     std::uint64_t generation = 1;
-    mutable std::mutex referenceLock;
+    mutable Threads::Mutex referenceLock;
 };
 
 D3D12Shared& getD3D12Shared();

@@ -1,6 +1,7 @@
 #include "DxcCompiler-Windows.h"
 
 #include <eacp/Core/Plugins/DynamicLibrary.h>
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/Singleton.h>
 
@@ -9,10 +10,8 @@
 
 #include <algorithm>
 #include <atomic>
-#include <condition_variable>
 #include <cstdint>
 #include <cstring>
-#include <mutex>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -197,7 +196,7 @@ public:
         auto sourceBuffer = DxcBuffer {source.data(), source.size(), DXC_CP_UTF8};
         winrt::com_ptr<IDxcResult> output;
 
-        auto lock = std::lock_guard {compiling};
+        auto lock = Threads::ScopedLock {compiling};
         auto hr = compiler->Compile(&sourceBuffer,
                                     argumentPointers.data(),
                                     static_cast<UINT32>(argumentPointers.size()),
@@ -267,7 +266,7 @@ private:
 
     // One IDxcCompiler3 is not free-threaded, and libraries are built on
     // several threads for several devices.
-    mutable std::mutex compiling;
+    mutable Threads::Mutex compiling;
 };
 } // namespace Detail
 
@@ -277,8 +276,8 @@ namespace
 // static destructor that still compiles.
 struct DxcRegistry
 {
-    std::mutex mutex;
-    std::condition_variable changed;
+    Threads::Mutex mutex;
+    Threads::ConditionVariable changed;
 
     Options options;
     State state = State::disabled;
@@ -366,7 +365,7 @@ DxcLocated dxcLocateAndLoad(const Options& options)
 // Waits out a load running on another thread. A load running on this one is
 // locateLibrary pumping the event loop into another compile, which can only
 // be answered from where things stand.
-bool dxcWaitForLoad(DxcRegistry& registry, std::unique_lock<std::mutex>& lock)
+bool dxcWaitForLoad(DxcRegistry& registry, Threads::ScopedLock& lock)
 {
     while (registry.state == State::loading)
     {
@@ -394,12 +393,12 @@ void dxcKeepLoadLocked(DxcRegistry& registry, DxcLocated located)
         LOG("DXC: ", registry.version, " loaded from ", registry.directory.str());
     }
 
-    registry.changed.notify_all();
+    registry.changed.notifyAll();
 }
 
 // A load the options were replaced under is dropped, and the new options are
 // loaded or waited for in its place.
-void dxcLoadLocked(DxcRegistry& registry, std::unique_lock<std::mutex>& lock)
+void dxcLoadLocked(DxcRegistry& registry, Threads::ScopedLock& lock)
 {
     while (dxcWaitForLoad(registry, lock) && registry.state == State::notLoaded)
     {
@@ -425,7 +424,7 @@ void dxcLoadLocked(DxcRegistry& registry, std::unique_lock<std::mutex>& lock)
 void setOptions(Options options)
 {
     auto& registry = dxcRegistry();
-    auto lock = std::lock_guard {registry.mutex};
+    auto lock = Threads::ScopedLock {registry.mutex};
 
     registry.state = options.enabled ? State::notLoaded : State::disabled;
     registry.options = std::move(options);
@@ -436,27 +435,27 @@ void setOptions(Options options)
     registry.version.clear();
     registry.error.clear();
     registry.reportedReentry = false;
-    registry.changed.notify_all();
+    registry.changed.notifyAll();
 }
 
 Options getOptions()
 {
     auto& registry = dxcRegistry();
-    auto lock = std::lock_guard {registry.mutex};
+    auto lock = Threads::ScopedLock {registry.mutex};
     return registry.options;
 }
 
 bool isEnabled()
 {
     auto& registry = dxcRegistry();
-    auto lock = std::lock_guard {registry.mutex};
+    auto lock = Threads::ScopedLock {registry.mutex};
     return registry.options.enabled;
 }
 
 Status load()
 {
     auto& registry = dxcRegistry();
-    auto lock = std::unique_lock {registry.mutex};
+    auto lock = Threads::ScopedLock {registry.mutex};
     dxcLoadLocked(registry, lock);
     return dxcStatusLocked(registry);
 }
@@ -464,14 +463,14 @@ Status load()
 Status status()
 {
     auto& registry = dxcRegistry();
-    auto lock = std::lock_guard {registry.mutex};
+    auto lock = Threads::ScopedLock {registry.mutex};
     return dxcStatusLocked(registry);
 }
 
 std::shared_ptr<const Detail::Compiler> Detail::compilerFor(ID3D12Device* device)
 {
     auto& registry = dxcRegistry();
-    auto lock = std::unique_lock {registry.mutex};
+    auto lock = Threads::ScopedLock {registry.mutex};
 
     if (!registry.options.enabled)
         return nullptr;
