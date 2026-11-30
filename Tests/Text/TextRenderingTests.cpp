@@ -2,6 +2,7 @@
 
 #include <eacp/Sprites/Sprites.h>
 
+#include <cmath>
 #include <optional>
 #include <string>
 

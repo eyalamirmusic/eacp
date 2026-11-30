@@ -1,5 +1,6 @@
 #include <eacp/UI/UI.h>
 
+#include <cmath>
 #include <string>
 
 // Cards dragged between columns, which is the one thing the component tier had

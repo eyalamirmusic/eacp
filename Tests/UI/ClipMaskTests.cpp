@@ -2,6 +2,8 @@
 
 #include <NanoTest/NanoTest.h>
 
+#include <cmath>
+
 // The two uniforms a clip becomes, and the one case that has to come out right
 // without anybody drawing anything.
 //

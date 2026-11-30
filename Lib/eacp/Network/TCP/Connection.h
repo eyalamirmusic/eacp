@@ -2,6 +2,8 @@
 
 #include "../Common.h"
 
+#include <stdexcept>
+
 namespace eacp::TCP
 {
 

@@ -5,6 +5,4 @@
 #include <Miro/Reflect.h>
 #include <ResEmbed/ResEmbed.h>
 
-#include <cstdio>
-#include <stdexcept>
 #include <unordered_map>

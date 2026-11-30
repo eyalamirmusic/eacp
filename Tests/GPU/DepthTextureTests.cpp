@@ -1,5 +1,7 @@
 #include "Common.h"
 
+#include <cmath>
+
 // TextureDescriptor::sampleableDepth and the shader slot it feeds:
 // ShaderBuilder::depthTexture, bound with
 // RenderPass::setFragmentDepthTexture. The pair is what lets a later pass read

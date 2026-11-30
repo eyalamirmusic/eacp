@@ -16,6 +16,7 @@
 #include <eacp/Core/Threads/ThreadUtils.h>
 
 #include <atomic>
+#include <cmath>
 #include <cstdlib>
 #include <memory>
 #include <queue>

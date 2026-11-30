@@ -2,6 +2,8 @@
 
 #include "../HTTP/Http.h"
 
+#include <stdexcept>
+
 namespace eacp::HTTP
 {
 

@@ -3,6 +3,7 @@
 #include <eacp/GPU/Shader/PrecompiledShaders.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <initializer_list>
 

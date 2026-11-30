@@ -2,7 +2,6 @@
 
 #include "Constants.h"
 
-#include <cmath>
 #include <concepts>
 
 namespace eacp::Maths
@@ -200,6 +199,8 @@ constexpr Vec3 cross(const Vec3& a, const Vec3& b)
     return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }
 
+float squareRoot(float value);
+
 template <AnyVec V>
 constexpr float lengthSquared(const V& value)
 {
@@ -209,7 +210,7 @@ constexpr float lengthSquared(const V& value)
 template <AnyVec V>
 float length(const V& value)
 {
-    return std::sqrt(lengthSquared(value));
+    return squareRoot(lengthSquared(value));
 }
 
 template <AnyVec V>

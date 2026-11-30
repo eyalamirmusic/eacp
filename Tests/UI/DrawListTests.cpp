@@ -2,6 +2,8 @@
 
 #include <NanoTest/NanoTest.h>
 
+#include <cmath>
+
 // What a paint() leaves behind, and the rule that makes keeping it worthwhile.
 //
 // The rule is that a list is recorded in the painting component's *own* points

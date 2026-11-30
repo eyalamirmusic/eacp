@@ -8,6 +8,7 @@
 #include <android/bitmap.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
