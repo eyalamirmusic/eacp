@@ -338,6 +338,7 @@ auto tDestroyedBeforeTheGpuRanIt =
         return;
 
     constexpr auto abandonedBufferCount = 4;
+    constexpr auto blockingPassCount = 4;
     constexpr auto checkedElement = 7;
     constexpr auto expectedValue = checkedElement * 0.5f;
 
@@ -350,6 +351,17 @@ auto tDestroyedBeforeTheGpuRanIt =
     auto ramp = RampKernel {};
     ramp.output = output;
     ramp.prepare();
+
+    // Queued ahead, so the abandoned buffers are still waiting when they go.
+    auto blocker = device.makeCommandBuffer();
+
+    for (auto pass = 0; pass < blockingPassCount; ++pass)
+    {
+        auto blockingPass = blocker.beginCompute();
+        blockingPass.dispatch(heavy, elementCount);
+    }
+
+    blocker.submit();
 
     for (auto buffer = 0; buffer < abandonedBufferCount; ++buffer)
     {
