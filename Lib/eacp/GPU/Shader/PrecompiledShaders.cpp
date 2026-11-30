@@ -1,10 +1,13 @@
 #include "PrecompiledShaders.h"
+#include "PrecompiledD3D12.h"
+#include "ShaderSource.h"
 
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/Utils/Strings.h>
 
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <optional>
@@ -150,7 +153,36 @@ int embeddedCount()
     return count;
 }
 
-void reportMiss(std::string_view resourceName, std::string_view reason)
+bool hasD3D12Blobs(const ShaderSource& source)
+{
+    const auto key = keyFor(source);
+
+    auto stages = Vector<ShaderStage> {ShaderStage::Compute};
+
+    if (!source.isCompute())
+    {
+        stages = {ShaderStage::Vertex};
+
+        if (source.hasFragment())
+            stages.add(ShaderStage::Fragment);
+    }
+
+    const auto hasEvery = [&](D3D12Format format)
+    {
+        return std::ranges::all_of(
+            stages,
+            [&](ShaderStage stage)
+            {
+                return !find(resourceName(key, d3d12Suffix(format, stage))).empty();
+            });
+    };
+
+    return hasEvery(D3D12Format::dxbc) || hasEvery(D3D12Format::dxil);
+}
+
+void reportNotUsed(std::string_view resourceName,
+                   std::string_view reason,
+                   std::string_view instead)
 {
     {
         auto& s = precompiledState();
@@ -164,7 +196,13 @@ void reportMiss(std::string_view resourceName, std::string_view reason)
         resourceName,
         " not used (",
         reason,
-        "); compiling from source");
+        "); ",
+        instead);
+}
+
+void reportMiss(std::string_view resourceName, std::string_view reason)
+{
+    reportNotUsed(resourceName, reason, "compiling from source");
 }
 
 bool fallBackAfterMiss(std::string_view resourceName, CompilationInfo& messages)

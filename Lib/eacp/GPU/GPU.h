@@ -6,6 +6,7 @@
 #include "Frame/Frame.h"
 #include "Pipeline/RenderPipelineCache.h"
 #include "Shader/Dxc.h"
+#include "Shader/Fxc.h"
 #include "Shader/ShaderLibraryCache.h"
 #include "Texture/MipChain.h"
 #include "View/GPUView.h"

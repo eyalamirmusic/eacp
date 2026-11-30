@@ -6,6 +6,8 @@
 #include "../Shader/ShaderLibrary.h"
 #include "../Windows/D3D12Types.h"
 
+#include <eacp/Core/Utils/Logging.h>
+
 #include <winrt/base.h>
 
 // Windows/D3D12 backend. Bakes the library's compute bytecode and the shared
@@ -36,8 +38,14 @@ struct ComputePipeline::Native
         desc.CS.pShaderBytecode = program->computeBytecode->GetBufferPointer();
         desc.CS.BytecodeLength = program->computeBytecode->GetBufferSize();
 
-        context.getDevice()->CreateComputePipelineState(
+        const auto hr = context.getDevice()->CreateComputePipelineState(
             &desc, __uuidof(ID3D12PipelineState), state.put_void());
+
+        if (FAILED(hr))
+            LOGF("GPU: CreateComputePipelineState failed (0x{:08X}) for {} "
+                 "bytes of compute bytecode",
+                 static_cast<unsigned>(hr),
+                 desc.CS.BytecodeLength);
     }
 
     winrt::com_ptr<ID3D12PipelineState> state;
