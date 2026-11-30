@@ -50,3 +50,27 @@ endif ()
 if (EACP_HAS_CAPTURE)
     add_subdirectory(Camera)
 endif ()
+
+# Every example executable under here ends on a shader compiler warning or
+# error (Lib/eacp/GPU/Test), so the examples stay at zero too.
+function(eacp_fail_examples_on_shader_diagnostics directory)
+    get_property(targets DIRECTORY ${directory} PROPERTY BUILDSYSTEM_TARGETS)
+
+    foreach (target IN LISTS targets)
+        get_target_property(type ${target} TYPE)
+
+        if (type STREQUAL "EXECUTABLE")
+            eacp_fail_on_shader_diagnostics(${target})
+        endif ()
+    endforeach ()
+
+    get_property(subdirectories DIRECTORY ${directory} PROPERTY SUBDIRECTORIES)
+
+    foreach (subdirectory IN LISTS subdirectories)
+        eacp_fail_examples_on_shader_diagnostics(${subdirectory})
+    endforeach ()
+endfunction()
+
+if (EACP_HAS_GPU)
+    eacp_fail_examples_on_shader_diagnostics(${CMAKE_CURRENT_SOURCE_DIR})
+endif ()

@@ -1,4 +1,5 @@
 #include "ShaderProgram.h"
+#include "ShaderTypeName.h"
 
 #include "../Shader/ShaderLibraryCache.h"
 
@@ -735,6 +736,7 @@ void ShaderProgram::compile()
     auto buildVisitor = ShaderBuildVisitor {builder};
     reflectMembers(buildVisitor);
     define();
+    builder.setShaderName(getShaderTypeName(typeid(*this)));
     generated = builder.build();
 
     // define() assembled the vertex layout from the pulled fields' real

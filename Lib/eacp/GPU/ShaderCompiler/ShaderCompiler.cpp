@@ -11,6 +11,7 @@
 #include <eacp/GPU/Codegen/ShaderSets.h>
 #include <eacp/GPU/Shader/CompilationInfo.h>
 #include <eacp/GPU/Shader/PrecompiledNames.h>
+#include <eacp/GPU/Shader/ShaderCompilation.h>
 
 #include <exception>
 #include <functional>
@@ -178,6 +179,10 @@ public:
             return;
 
         current = describeShader(set, graph, shader);
+        currentShaderName = shader.shaderName();
+
+        if (currentShaderName.empty())
+            currentShaderName = current;
 
         if (options.metal)
             compileMetal(shader);
@@ -384,11 +389,18 @@ private:
         note("compiled " + path.str());
     }
 
-    // Fails the run on anything but a success with no warning.
+    // Hands the compile to the shader compilation handler, and fails the run on
+    // anything but a success with no warning.
     bool isCleanCompile(const Blob& blob,
                         const OfflineCompiler& compiler,
                         const std::string& what)
     {
+        auto compilation = ShaderCompilation {};
+        compilation.shaderName = currentShaderName;
+        compilation.info = compiler.parseLog({blob.log, {}, !blob.succeeded});
+        compilation.compiler = compiler.name;
+        GPU::Detail::handleShaderCompilation(compilation);
+
         if (!blob.succeeded)
         {
             auto log = blob.log.empty()
@@ -398,16 +410,15 @@ private:
                 Strings::concat(current, " did not compile for ", what, ":\n", log));
         }
 
-        const auto info = compiler.parseLog({blob.log, {}, false});
-
-        if (!info.hasWarnings())
+        if (!compilation.info.hasWarnings())
             return true;
 
-        return fail(Strings::concat(current,
-                                    " compiled with warnings for ",
-                                    what,
-                                    ", which fails the build:\n",
-                                    info.describe()));
+        return fail(
+            Strings::concat(current,
+                            " compiled with warnings for ",
+                            what,
+                            ", which fails the build:\n",
+                            describeShaderCompilationDiagnostics(compilation)));
     }
 
     void note(std::string_view line) const
@@ -422,6 +433,7 @@ private:
     Vector<MetalPlan> metalPlans;
     Vector<Spirv::Target> spirvTargets;
     std::string current;
+    std::string currentShaderName;
 };
 
 void writeManifest(const Options& options, Report& report)
@@ -555,6 +567,10 @@ int run(const Options& options)
 
 int runMain(int argc, const char* const* argv, const Vector<ShaderSet>& sets)
 {
+    // run() prints each failure with its diagnostics; the default handler would
+    // print them a second time.
+    setShaderCompilationHandler([](const ShaderCompilation&) {});
+
     auto options = Options {};
     auto noMetal = false;
     auto noDxbc = false;

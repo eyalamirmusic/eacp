@@ -1387,6 +1387,30 @@ breaks a kernel and a fragment stage on purpose on the current backend.
 `#warning` comes back only beside an error), so there a clean-but-warned
 source reports nothing; the build-time compiler (below) sees them.
 
+Every library made also reaches one process-wide handler, the place an app
+decides what a warning or an error means to it:
+
+```cpp
+eacp::GPU::setShaderCompilationHandler([](const eacp::GPU::ShaderCompilation& compiled)
+{
+    if (compiled.info.hasErrors() || compiled.info.hasWarnings())
+        reportShaderProblem(compiled.shaderName, compiled.info);
+});
+```
+
+`ShaderCompilation` (`Shader/ShaderCompilation.h`) holds the shader's name -
+the C++ class of an EDSL shader, `shader <key>` for a hand-written source -
+its `CompilationInfo`, the compiler that ran (`Metal`, `FXC`, `DXC` or
+`glslang`, empty where none did) and whether it was loaded precompiled. The
+handler is called for every library, clean ones included, on the thread that
+made it: the caller of `prepare()`, or a `ShaderWarmUp`'s worker for the shaders
+it warms; the build-time compiler calls it once per blob. With none set, the
+default writes each warning and error to stderr, one line per message
+(`Sky::Shader (FXC): warning 9:16 (fragment): X3206: ...`), and carries on.
+eacp's own test binaries and examples link `eacp_fail_on_shader_diagnostics`
+(`GPU/Test`), whose handler ends the process on any compiler warning or error,
+which is what keeps eacp's generated text at zero warnings on every compiler.
+
 ## Compiling shaders at build time
 
 Every shader is recorded and emitted at run time, and by default compiled there

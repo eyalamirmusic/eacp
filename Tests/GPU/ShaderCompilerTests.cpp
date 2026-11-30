@@ -10,6 +10,8 @@
 #include <eacp/GPU/ShaderCompiler/Backends.h>
 #include <eacp/GPU/ShaderCompiler/ShaderCompiler.h>
 
+#include <FailOnShaderDiagnostics.h>
+
 // The build-time compiler over a triangle and a kernel, into a scratch
 // directory. Metal needs the Xcode Metal Toolchain, which CI's runners and a
 // fresh Xcode lack, so its blobs are asserted only where the compiler runs.
@@ -302,13 +304,26 @@ auto tAWarningFailsTheBuild =
     if (!options.metal)
         return;
 
+    auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
     auto report = ShaderCompiler::compile(options, {&visitWarnedShader});
 
     check(!report.succeeded());
     check(contains(report.error, "compiled with warnings"), report.error);
+    check(contains(report.error, "DividingByZeroKernel (Metal): warning"),
+          report.error);
     check(contains(report.error, "division by zero"), report.error);
     check(!Files::exists(options.manifest));
 
+    const auto compilations = expectedDiagnostics.getCompilations();
+    check(compilations.size() == 1);
+
+    if (compilations.size() == 1)
+    {
+        check(compilations[0].compiler == "Metal");
+        check(compilations[0].info.hasWarnings(), compilations[0].info.describe());
+        check(compilations[0].shaderName.ends_with("DividingByZeroKernel"),
+              compilations[0].shaderName);
+    }
 };
 
 auto tNoSetsIsAnError = test("ShaderCompiler/failsWithNoShaderSets") = []

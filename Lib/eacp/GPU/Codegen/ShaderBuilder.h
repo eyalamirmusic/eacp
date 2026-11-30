@@ -1396,6 +1396,8 @@ public:
 
     GeneratedShader build() const;
 
+    void setShaderName(const std::string& name) { graphData.setShaderName(name); }
+
     constexpr const ShaderGraph& graph() const { return graphData; }
 
 private:

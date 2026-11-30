@@ -1,6 +1,9 @@
 #include "CodegenCommon.h"
 
 #include <eacp/GPU/Shader/CompilationInfo.h>
+#include <eacp/GPU/Shader/PrecompiledNames.h>
+#include <eacp/GPU/Shader/ShaderCompilation.h>
+#include <eacp/GPU/Shader/ShaderSource.h>
 
 #include <string>
 #include <string_view>
@@ -186,6 +189,44 @@ auto tHasWarnings = test("CompilationInfo/hasWarningsOnlyWhereACompilerWarned") 
     auto notesOnly = CompilationInfo {};
     notesOnly.add(CompilationMessageType::Info, "declared here");
     check(!notesOnly.hasWarnings());
+};
+
+auto tDiagnosticLines =
+    test("CompilationInfo/theDefaultHandlerWritesOneLinePerWarningOrError") = []
+{
+    auto compilation = ShaderCompilation {};
+    compilation.shaderName = "Sky::Shader";
+    compilation.compiler = "FXC";
+    compilation.info = parseFxcLog({fxcLog, ShaderStage::Fragment, true});
+    compilation.info.add(CompilationMessageType::Info, "declared here");
+
+    check(describeShaderCompilationDiagnostics(compilation)
+              == "Sky::Shader (FXC): error 6:21 (fragment): X3004: undeclared "
+                 "identifier 'undeclaredThing'\n"
+                 "Sky::Shader (FXC): warning 9:16 (fragment): X3206: implicit "
+                 "truncation of vector type\n"
+                 "Sky::Shader (FXC): error (fragment): X3501: 'computeMain': "
+                 "entrypoint not found",
+          describeShaderCompilationDiagnostics(compilation));
+
+    check(describeShaderCompilationDiagnostics(ShaderCompilation {}).empty());
+};
+
+auto tCompilationNames =
+    test("CompilationInfo/aCompilationIsNamedAfterItsShader") = []
+{
+    auto source = ShaderSource::hlsl("float4 main() : SV_Target { return 0; }");
+    const auto unnamed = GPU::Detail::makeShaderCompilation(source, "FXC", {});
+    check(unnamed.shaderName == "shader " + Precompiled::keyFor(source),
+          unnamed.shaderName);
+    check(unnamed.compiler == "FXC");
+    check(!unnamed.isPrecompiled);
+
+    source.name = "Sky::Shader";
+    const auto named = GPU::Detail::makeShaderCompilation(source, {}, {}, true);
+    check(named.shaderName == "Sky::Shader", named.shaderName);
+    check(named.compiler.empty());
+    check(named.isPrecompiled);
 };
 
 auto tGlslangLines = test("CompilationInfo/glslangWithoutColumns") = []

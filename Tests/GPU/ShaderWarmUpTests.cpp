@@ -608,6 +608,8 @@ auto tDestroyMidRun = test("ShaderWarmUp/destroyingItMidRunNeverCallsBack") = []
 
 auto tFailure = test("ShaderWarmUp/aFailingShaderIsReportedAndTheRestCompile") = []
 {
+    auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
+
     if (!hasDevice())
         return;
 
@@ -642,6 +644,26 @@ auto tFailure = test("ShaderWarmUp/aFailingShaderIsReportedAndTheRestCompile") =
     check(!again->isValid());
     check(again->compilationInfo().hasErrors());
     check(delta.compiles() == 1);
+
+    const auto compilations = expectedDiagnostics.getCompilations();
+    const auto threads = expectedDiagnostics.getHandlerThreads();
+    check(compilations.size() == 4, std::to_string(compilations.size()));
+
+    if (compilations.size() != 4)
+        return;
+
+    check(compilations[0].shaderName.ends_with("TintShader"),
+          compilations[0].shaderName);
+    check(compilations[1].info.hasErrors(), compilations[1].info.describe());
+    check(compilations[2].shaderName.ends_with("TintShader"),
+          compilations[2].shaderName);
+    check(compilations[3].info.hasErrors(), compilations[3].info.describe());
+
+    for (auto index = 0; index < 3; ++index)
+        check(threads[index] != std::this_thread::get_id(),
+              "the warm-up's compiles reach the handler on its worker");
+
+    check(threads[3] == std::this_thread::get_id());
 };
 
 auto tSets = test("ShaderWarmUp/aShaderSetIsRecordedOnTheWorker") = []

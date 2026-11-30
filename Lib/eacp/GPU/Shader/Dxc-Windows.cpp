@@ -208,7 +208,6 @@ public:
         if (FAILED(hr))
         {
             const auto failure = dxcFailure("IDxcCompiler3::Compile", hr);
-            LOG("DXC: ", failure);
             messages.add(CompilationMessageType::Error, failure, stage);
             return nullptr;
         }
@@ -233,8 +232,6 @@ public:
 
         if (failed)
         {
-            LOG("DXC: ", entry, " (", profile, "): ", log);
-
             if (!messages.hasErrors())
                 messages.add(
                     CompilationMessageType::Error, "DXC compiled nothing", stage);
@@ -248,7 +245,6 @@ public:
                 std::string {"compiled to unsigned DXIL, which D3D12 refuses; the "
                              "release needs the dxil.dll it shipped beside "
                              "dxcompiler.dll"};
-            LOG("DXC: ", entry, " ", unsignedOutput);
             messages.add(CompilationMessageType::Error, unsignedOutput, stage);
             return nullptr;
         }

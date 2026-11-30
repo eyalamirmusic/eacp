@@ -81,3 +81,14 @@ endif ()
 # Always added: ScriptHostTests needs no web runtime and no graphics. The
 # directory returns after it unless EACP_HAS_WEBVIEW.
 add_subdirectory(WebView)
+
+# Every test binary that can compile a shader ends its run on a compiler warning
+# or error (Lib/eacp/GPU/Test).
+foreach (test_target IN ITEMS
+        GPUCodegenTests GPUTests GPUWidgetsTests GPUWidgetsValidationTests
+        TextTests NoCompositionTests UITests SVGTests SVGImageTests
+        CameraTests VideoTests MLTests WebViewTests WebViewPresentTests)
+    if (TARGET ${test_target})
+        eacp_fail_on_shader_diagnostics(${test_target})
+    endif ()
+endforeach ()

@@ -793,6 +793,11 @@ public:
     const std::string& uniformName(int slot) const;
     const std::string& storageBufferName(int slot) const;
     const std::string& textureName(int slot) const;
+
+    // The shader class the graph was recorded from (ShaderProgram, ComputeKernel),
+    // which the source built from it carries as ShaderSource::name.
+    void setShaderName(const std::string& name);
+    const std::string& shaderName() const;
     int addConstant(float value);
 
     // An f16 literal, held already rounded to the nearest half (ties to even,
@@ -1497,6 +1502,7 @@ private:
     Vector<VaryingSlot> varyingSlots;
     Vector<ValueType> uniformTypes;
     Vector<std::string> uniformNames;
+    std::string shaderNameText;
     Vector<std::string> storageNames;
     Vector<std::string> textureNames;
     Vector<BufferAccess> storageSlots;

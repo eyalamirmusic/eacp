@@ -47,8 +47,17 @@ target_sources(eacp-gpu-codegen PRIVATE
         Shader/CompilationInfo.cpp
         Shader/PipelineConstants.cpp
         Shader/PrecompiledNames.cpp
+        Shader/ShaderCompilation.cpp
         Shader/ShaderSource.cpp
         Texture/Texture.cpp)
+
+# How a shader class's C++ name is read back: MSVC's type_info names it plainly,
+# everyone else's is mangled.
+if (WIN32)
+    target_sources(eacp-gpu-codegen PRIVATE Codegen/ShaderTypeName-Windows.cpp)
+else ()
+    target_sources(eacp-gpu-codegen PRIVATE Codegen/ShaderTypeName-Default.cpp)
+endif ()
 
 # Which dialect build() calls the native one: selection only, no backend.
 if (APPLE)
@@ -69,6 +78,10 @@ add_subdirectory(CpuCompute)
 
 # The ahead-of-time shader compiler, device-free for the same reason.
 add_subdirectory(ShaderCompiler)
+
+# The handler eacp's own tests and examples install to stay at zero shader
+# warnings (eacp_fail_on_shader_diagnostics).
+add_subdirectory(Test)
 
 if (NOT EACP_HAS_GPU)
     return ()

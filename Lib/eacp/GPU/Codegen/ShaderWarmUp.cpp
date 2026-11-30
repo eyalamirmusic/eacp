@@ -16,12 +16,6 @@
 #include <exception>
 #include <mutex>
 
-#ifndef _MSC_VER
-#include <cxxabi.h>
-#endif
-
-#include <cstdlib>
-
 namespace eacp::GPU
 {
 namespace
@@ -475,31 +469,5 @@ ShaderWarmUp::Progress ShaderWarmUp::progress() const
 Device& ShaderWarmUp::device() const
 {
     return target;
-}
-
-std::string ShaderWarmUp::typeNameOf(const std::type_info& type)
-{
-#ifndef _MSC_VER
-    auto status = 0;
-    auto* demangled = abi::__cxa_demangle(type.name(), nullptr, nullptr, &status);
-
-    if (status == 0 && demangled != nullptr)
-    {
-        auto name = std::string {demangled};
-        std::free(demangled);
-        return name;
-    }
-
-    std::free(demangled);
-    return type.name();
-#else
-    auto name = std::string_view {type.name()};
-
-    for (auto keyword: {std::string_view {"struct "}, std::string_view {"class "}})
-        if (name.starts_with(keyword))
-            name.remove_prefix(keyword.size());
-
-    return std::string {name};
-#endif
 }
 } // namespace eacp::GPU

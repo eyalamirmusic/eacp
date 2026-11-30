@@ -6,6 +6,7 @@
 #include "../Windows/D3D12Types.h"
 #include "DxcCompiler-Windows.h"
 #include "PrecompiledShaders.h"
+#include "ShaderCompilation.h"
 #include "ShaderSource.h"
 
 #include <eacp/Core/Utils/Containers.h>
@@ -47,6 +48,14 @@ constexpr auto vertexTarget = StageTarget {"vs_5_0", "vs_6_0", ShaderStage::Vert
 constexpr auto pixelTarget = StageTarget {"ps_5_0", "ps_6_0", ShaderStage::Fragment};
 constexpr auto computeTarget =
     StageTarget {"cs_5_0", "cs_6_0", ShaderStage::Compute};
+
+std::string_view getCompilerName(const DxcCompiler& dxc)
+{
+    if (dxc != nullptr)
+        return "DXC";
+
+    return "FXC";
+}
 
 std::string fxcLogOf(ID3DBlob* errors)
 {
@@ -95,9 +104,6 @@ winrt::com_ptr<ID3DBlob> compileWithFxc(const std::string& source,
 
     if (FAILED(hr))
     {
-        if (!log.empty())
-            LOG(log);
-
         if (!messages.hasErrors())
             messages.add(CompilationMessageType::Error,
                          Strings::format("D3DCompile failed (0x{:08X})",
@@ -212,14 +218,16 @@ struct ShaderLibrary::Native
         if (!loadPrecompiledOrNeedSource(source, messages))
             return;
 
-        program = compileProgram(source, {}, messages);
+        const auto dxc = Dxc::Detail::compilerFor(d3dDevice.get());
+        program = compileProgram(dxc, source, {}, messages);
+        compiler = getCompilerName(dxc);
     }
 
-    D3D12ShaderProgram compileProgram(const ShaderSource& source,
+    D3D12ShaderProgram compileProgram(const DxcCompiler& dxc,
+                                      const ShaderSource& source,
                                       const Vector<ShaderDefine>& defines,
                                       CompilationInfo& messages) const
     {
-        const auto dxc = Dxc::Detail::compilerFor(d3dDevice.get());
         auto compiled = D3D12ShaderProgram {};
 
         if (source.isCompute())
@@ -263,9 +271,12 @@ struct ShaderLibrary::Native
                 return variant.get();
 
         auto& variant = variants.createNew();
+        const auto dxc = Dxc::Detail::compilerFor(d3dDevice.get());
         variant.constants = constants;
         variant.program = compileProgram(
-            *specializable, hlslDefinesFor(constants), variant.compilation);
+            dxc, *specializable, hlslDefinesFor(constants), variant.compilation);
+        Detail::handleShaderCompilation(Detail::makeShaderCompilation(
+            *specializable, getCompilerName(dxc), variant.compilation));
         return &variant;
     }
 
@@ -314,6 +325,7 @@ struct ShaderLibrary::Native
     winrt::com_ptr<ID3D12Device> d3dDevice;
     D3D12ShaderProgram program;
     bool precompiled = false;
+    std::string_view compiler;
 
     std::optional<ShaderSource> specializable;
     mutable std::mutex variantsLock;
@@ -328,6 +340,8 @@ ShaderLibrary::ShaderLibrary(Device& device, const ShaderSource& source)
     , pipelineConstants(source.hasPipelineConstants)
     , impl(device, source, compilation)
 {
+    Detail::handleShaderCompilation(Detail::makeShaderCompilation(
+        source, impl->compiler, compilation, impl->precompiled));
 }
 
 void* ShaderLibrary::nativeLibrary(const PipelineConstants& constants) const

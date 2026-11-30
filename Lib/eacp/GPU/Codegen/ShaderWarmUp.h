@@ -4,6 +4,7 @@
 #include "../Shader/CompilationInfo.h"
 #include "../Shader/ShaderSource.h"
 #include "Forward.h"
+#include "ShaderTypeName.h"
 
 #include <eacp/Core/Threads/Async.h>
 #include <eacp/Core/Threads/Thread.h>
@@ -166,7 +167,7 @@ public:
     template <HasShaderSource Shader, typename... Args>
     ShaderWarmUp& add(const Args&... args)
     {
-        return addNamed<Shader>(typeNameOf(typeid(Shader)), args...);
+        return addNamed<Shader>(getShaderTypeName(typeid(Shader)), args...);
     }
 
     template <HasShaderSource Shader, typename... Args>
@@ -198,7 +199,7 @@ public:
                                   const Args&... args)
     {
         return addNamedWithPipeline<Shader>(
-            typeNameOf(typeid(Shader)), pipeline, args...);
+            getShaderTypeName(typeid(Shader)), pipeline, args...);
     }
 
     template <PreparesRenderPipeline Shader, typename... Args>
@@ -291,7 +292,6 @@ private:
     using RecordedSink = std::function<void(const Recorded& recorded)>;
     using RecordedRecipe = std::function<void(const RecordedSink& sink)>;
 
-    static std::string typeNameOf(const std::type_info& type);
     ShaderWarmUp& addRecorded(const RecordedRecipe& recipe);
 
     struct Job;

@@ -72,7 +72,8 @@ struct Options
 // directory that `blobs` does not list, so the directory mirrors the manifest.
 // A compile with an error or a warning is a failure: it leaves `error` naming
 // the shader, the target and the compiler's log, removes the manifest and
-// deletes nothing.
+// deletes nothing. Every compile also goes to the shader compilation handler
+// (Shader/ShaderCompilation.h).
 struct Report
 {
     bool succeeded() const;
@@ -96,7 +97,8 @@ Report compile(const Options& options);
 int run(const Options& options, const Vector<ShaderSet>& sets);
 int run(const Options& options);
 
-// Parses the command line into Options and runs:
+// Parses the command line into Options and runs, with a shader compilation
+// handler that prints nothing, since run() prints each failure itself:
 //   --out <dir> --manifest <file> [--metal-sdk macosx|iphoneos|iphonesimulator]...
 //   [--metal-min-os <version>|<sdk>=<version>]... [--no-metal] [--no-dxbc]
 //   [--no-spirv] [--verbose]

@@ -4,6 +4,7 @@
 #include "../Spirv/SpirvCompiler.h"
 #include "../Vulkan/VulkanTypes.h"
 #include "PrecompiledShaders.h"
+#include "ShaderCompilation.h"
 #include "ShaderSource.h"
 
 #include <cstring>
@@ -14,6 +15,8 @@ namespace eacp::GPU
 {
 namespace
 {
+constexpr auto glslangCompilerName = std::string_view {"glslang"};
+
 VkShaderModule makeShaderModule(VkDevice device, const Vector<std::uint32_t>& words)
 {
     VkShaderModuleCreateInfo info = {};
@@ -235,9 +238,7 @@ struct ShaderLibrary::Native
     {
         const auto result =
             Spirv::compileGlsl(stage, source, getVulkanShared().getSpirvTarget());
-
-        if (!result.log.empty())
-            LOG(result.log);
+        compiler = glslangCompilerName;
 
         const auto shaderStage = shaderStageOf(stage);
         messages.append(
@@ -276,6 +277,7 @@ struct ShaderLibrary::Native
     VulkanContext* context = nullptr;
     VulkanShaderProgram program;
     bool precompiled = false;
+    std::string_view compiler;
 };
 
 ShaderLibrary::ShaderLibrary(Device& device, const ShaderSource& source)
@@ -286,6 +288,8 @@ ShaderLibrary::ShaderLibrary(Device& device, const ShaderSource& source)
     , pipelineConstants(source.hasPipelineConstants)
     , impl(device, source, compilation)
 {
+    Detail::handleShaderCompilation(Detail::makeShaderCompilation(
+        source, impl->compiler, compilation, impl->precompiled));
 }
 
 void* ShaderLibrary::nativeLibrary(const PipelineConstants&) const
