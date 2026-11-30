@@ -1,10 +1,10 @@
 #include <eacp/CameraView/CameraView.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Menu/Menu.h>
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/Network/Network.h>
 
 #include <cstdio>
-#include <cstdlib>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -401,7 +401,8 @@ struct IpcCameraApp
 
     void armAutoQuit()
     {
-        auto seconds = std::atof(getEnvValue("EACP_DEMO_AUTOQUIT_SECONDS").c_str());
+        auto seconds =
+            Strings::parseOr(getEnvValue("EACP_DEMO_AUTOQUIT_SECONDS"), 0.0);
 
         if (seconds <= 0.0)
             return;

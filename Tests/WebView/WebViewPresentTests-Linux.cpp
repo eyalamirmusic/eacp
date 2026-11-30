@@ -3,11 +3,10 @@
 #include <eacp/Core/App/AppEnvironment.h>
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/Environment.h>
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/WebView/WebView/WebViewSurface-Linux.h>
 
-#include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <functional>
@@ -31,11 +30,7 @@ bool displayIsNamed()
     if (Apps::getAppEnvironment().headless)
         return false;
 
-    auto requested = getEnvValue("EACP_WINDOW_SYSTEM");
-    std::transform(requested.begin(),
-                   requested.end(),
-                   requested.begin(),
-                   [](unsigned char c) { return (char) std::tolower(c); });
+    auto requested = Strings::toLower(getEnvValue("EACP_WINDOW_SYSTEM"));
 
     auto wayland = !getEnvValue("WAYLAND_DISPLAY").empty()
                    || !getEnvValue("WAYLAND_SOCKET").empty();

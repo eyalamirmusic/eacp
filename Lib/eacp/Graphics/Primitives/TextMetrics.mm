@@ -14,8 +14,7 @@ float TextMetrics::measureWidth(const std::string& text, const Font& font)
 
     CTFontRef ctFont = (CTFontRef) font.getHandle();
 
-    CFRef<CFStringRef> cfString(CFStringCreateWithCString(
-        nullptr, text.c_str(), kCFStringEncodingUTF8));
+    auto cfString = Strings::toCFString(text);
 
     CFStringRef keys[] = {kCTFontAttributeName};
     CFTypeRef values[] = {ctFont};
@@ -41,8 +40,7 @@ float TextMetrics::getOffsetForIndex(const std::string& text,
 
     CTFontRef ctFont = (CTFontRef) font.getHandle();
 
-    CFRef<CFStringRef> cfString(CFStringCreateWithCString(
-        nullptr, text.c_str(), kCFStringEncodingUTF8));
+    auto cfString = Strings::toCFString(text);
 
     CFStringRef keys[] = {kCTFontAttributeName};
     CFTypeRef values[] = {ctFont};
@@ -69,8 +67,7 @@ int TextMetrics::getIndexForOffset(const std::string& text,
 
     CTFontRef ctFont = (CTFontRef) font.getHandle();
 
-    CFRef<CFStringRef> cfString(CFStringCreateWithCString(
-        nullptr, text.c_str(), kCFStringEncodingUTF8));
+    auto cfString = Strings::toCFString(text);
 
     CFStringRef keys[] = {kCTFontAttributeName};
     CFTypeRef values[] = {ctFont};

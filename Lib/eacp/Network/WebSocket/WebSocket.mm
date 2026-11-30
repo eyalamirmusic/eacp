@@ -58,24 +58,7 @@ std::string webSocketTrimReason(const std::string& reason)
 
 bool webSocketIsSecureUrl(const std::string& url)
 {
-    constexpr auto scheme = std::string_view {"wss://"};
-
-    if (url.size() < scheme.size())
-        return false;
-
-    return Strings::equalsCaseInsensitive(
-        std::string_view {url}.substr(0, scheme.size()), scheme);
-}
-
-// §5.6 has no frame for a text payload that is not UTF-8.
-bool webSocketIsUtf8(const std::string& text)
-{
-    auto* string = [[NSString alloc] initWithBytes:text.data()
-                                            length:text.size()
-                                          encoding:NSUTF8StringEncoding];
-    auto valid = string != nil;
-    [string release];
-    return valid;
+    return Strings::startsWithCaseInsensitive(url, "wss://");
 }
 
 std::string webSocketErrorText(nw_error_t error)
@@ -226,7 +209,8 @@ public:
         if (finished || !opened || closeSent)
             return;
 
-        if (message.type == MessageType::text && !webSocketIsUtf8(message.data))
+        if (message.type == MessageType::text
+            && !Strings::isValidUtf8(message.data))
         {
             streamEnded("Text message is not valid UTF-8");
             return;

@@ -1,8 +1,7 @@
 #include <eacp/CameraView/CameraView.h>
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/WebView/WebView.h>
 #include <algorithm>
-
-#include <cstdlib>
 
 using namespace eacp;
 
@@ -63,13 +62,6 @@ Graphics::Color
     }
 
     return {r + m, g + m, b + m, alpha};
-}
-
-float parseFloat(const std::string& text, float fallback)
-{
-    char* end = nullptr;
-    auto value = std::strtof(text.c_str(), &end);
-    return end == text.c_str() ? fallback : value;
 }
 
 // The native GPU camera view, with overlay parameters driven live from the web
@@ -240,22 +232,25 @@ struct MixedRoot final : Graphics::View
         controls.addScriptMessageHandler(
             "tintHue",
             [this](const std::string& v)
-            { cameraView.tintHue = parseFloat(v, cameraView.tintHue); });
+            { cameraView.tintHue = Strings::parseFloatOr(v, cameraView.tintHue); });
 
         controls.addScriptMessageHandler(
             "tintStrength",
             [this](const std::string& v)
-            { cameraView.tintStrength = parseFloat(v, 0.0f) / 100.0f; });
+            { cameraView.tintStrength = Strings::parseFloatOr(v) / 100.0f; });
 
-        controls.addScriptMessageHandler(
-            "reticleSize",
-            [this](const std::string& v)
-            { cameraView.reticleSize = parseFloat(v, cameraView.reticleSize); });
+        controls.addScriptMessageHandler("reticleSize",
+                                         [this](const std::string& v)
+                                         {
+                                             cameraView.reticleSize =
+                                                 Strings::parseFloatOr(
+                                                     v, cameraView.reticleSize);
+                                         });
 
         controls.addScriptMessageHandler(
             "orbitSpeed",
             [this](const std::string& v)
-            { cameraView.orbitSpeed = parseFloat(v, 0.0f) / 100.0f; });
+            { cameraView.orbitSpeed = Strings::parseFloatOr(v) / 100.0f; });
 
         controls.addScriptMessageHandler("mirror",
                                          [this](const std::string& v)
@@ -273,7 +268,7 @@ struct MixedViewsApp
     MixedViewsApp()
     {
         root.cameraView.autoQuitSeconds =
-            std::atof(getEnvValue("EACP_DEMO_AUTOQUIT_SECONDS").c_str());
+            Strings::parseOr(getEnvValue("EACP_DEMO_AUTOQUIT_SECONDS"), 0.0);
 
         root.cameraView.attach(camera);
         beginCapture();

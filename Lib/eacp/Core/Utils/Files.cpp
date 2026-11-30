@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <charconv>
 #include <fstream>
 #include <set>
 #include <sstream>
@@ -490,7 +489,7 @@ std::vector<std::size_t> codePointStarts(std::string_view text)
     // The first byte always starts a character, even a stray continuation
     // byte, so no byte is ever skipped over.
     for (auto index = std::size_t {0}; index < text.size(); ++index)
-        if (index == 0 || (static_cast<unsigned char>(text[index]) & 0xC0) != 0x80)
+        if (index == 0 || !Strings::isUtf8Continuation(text[index]))
             starts.push_back(index);
 
     return starts;
@@ -545,13 +544,6 @@ bool isAllDigits(std::string_view text)
 {
     return std::all_of(text.begin(), text.end(), Strings::isAsciiDigit);
 }
-
-int parseLeadingNumber(std::string_view digits)
-{
-    auto number = 0;
-    std::from_chars(digits.data(), digits.data() + digits.size(), number);
-    return number;
-}
 } // namespace
 
 FilePath nonexistentChild(const FilePath& directory,
@@ -577,7 +569,7 @@ FilePath nonexistentChild(const FilePath& directory,
             && isAllDigits(
                 std::string_view {base}.substr(open + 1, close - open - 1)))
         {
-            number = parseLeadingNumber(
+            number = Strings::parseIntOr(
                 std::string_view {base}.substr(open + 1, close - open - 1));
             base.erase(open);
         }
@@ -1078,12 +1070,7 @@ std::string getBundleResourcePath(const std::string& filename)
 
 std::string filenameFromPath(const std::string& path)
 {
-    auto separator = path.find_last_of("/\\");
-
-    if (separator != std::string::npos)
-        return path.substr(separator + 1);
-
-    return path;
+    return FilePath {path}.fileName();
 }
 } // namespace eacp::Files
 

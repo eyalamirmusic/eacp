@@ -1,12 +1,13 @@
 #include "Strings.h"
 
+#include <algorithm>
 #include <array>
-#include <cctype>
 #include <cerrno>
 #include <charconv>
 #include <clocale>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 
 #if defined(__APPLE__)
 #include <xlocale.h>
@@ -18,14 +19,12 @@ namespace eacp::Strings
 {
 namespace
 {
-constexpr auto replacementChar = char32_t {0xFFFD};
 constexpr auto hexPrefixes = Array<std::string_view, 2> {"0x", "0X"};
 constexpr auto hexBase = 16;
+constexpr auto maxCodepoint = char32_t {0x10FFFF};
+constexpr auto firstAstral = char32_t {0x10000};
+constexpr auto asciiCaseOffset = 'a' - 'A';
 
-// D800..DBFF and DC00..DFFF are the two halves of a UTF-16 surrogate pair.
-// Neither is a scalar value on its own, so a UTF-8 sequence decoding to one is
-// ill-formed (CESU-8 and friends) and an unpaired half in wide input has nothing
-// to encode; both are replaced.
 bool isLeadSurrogate(char32_t unit)
 {
     return unit >= 0xD800 && unit <= 0xDBFF;
@@ -41,8 +40,155 @@ bool isSurrogate(char32_t unit)
     return isLeadSurrogate(unit) || isTrailSurrogate(unit);
 }
 
+bool isScalarValue(char32_t codepoint)
+{
+    return codepoint <= maxCodepoint && !isSurrogate(codepoint);
+}
+
+struct Utf8Lead
+{
+    int continuations = -1;
+    unsigned char lowest = 0x80;
+    unsigned char highest = 0xBF;
+    char32_t bits = 0;
+};
+
+// Table 3-7 of the Unicode standard: the second byte's range is what rules out
+// overlongs, surrogates and values past U+10FFFF.
+Utf8Lead utf8Lead(unsigned char lead)
+{
+    if (lead < 0x80)
+        return {0, 0, 0, lead};
+    if (lead < 0xC2)
+        return {};
+    if (lead < 0xE0)
+        return {1, 0x80, 0xBF, char32_t(lead & 0x1F)};
+    if (lead == 0xE0)
+        return {2, 0xA0, 0xBF, char32_t(lead & 0x0F)};
+    if (lead == 0xED)
+        return {2, 0x80, 0x9F, char32_t(lead & 0x0F)};
+    if (lead < 0xF0)
+        return {2, 0x80, 0xBF, char32_t(lead & 0x0F)};
+    if (lead == 0xF0)
+        return {3, 0x90, 0xBF, char32_t(lead & 0x07)};
+    if (lead < 0xF4)
+        return {3, 0x80, 0xBF, char32_t(lead & 0x07)};
+    if (lead == 0xF4)
+        return {3, 0x80, 0x8F, char32_t(lead & 0x07)};
+    return {};
+}
+
+struct Utf8Step
+{
+    char32_t codepoint = replacementCharacter;
+    std::size_t length = 1;
+    bool valid = false;
+};
+
+Utf8Step decodeUtf8Step(std::string_view text, std::size_t index)
+{
+    const auto lead = utf8Lead(static_cast<unsigned char>(text[index]));
+
+    if (lead.continuations < 0)
+        return {};
+
+    auto step = Utf8Step {lead.bits, 1, true};
+
+    for (auto k = 0; k < lead.continuations; ++k)
+    {
+        const auto at = index + step.length;
+
+        if (at >= text.size())
+            return {replacementCharacter, step.length, false};
+
+        const auto byte = static_cast<unsigned char>(text[at]);
+        const auto lowest = k == 0 ? lead.lowest : (unsigned char) 0x80;
+        const auto highest = k == 0 ? lead.highest : (unsigned char) 0xBF;
+
+        if (byte < lowest || byte > highest)
+            return {replacementCharacter, step.length, false};
+
+        step.codepoint = (step.codepoint << 6) | (byte & 0x3F);
+        ++step.length;
+    }
+
+    return step;
+}
+
+template <typename Unit>
+void appendUtf16Units(std::basic_string<Unit>& out, char32_t codepoint)
+{
+    if (!isScalarValue(codepoint))
+        codepoint = replacementCharacter;
+
+    if (codepoint >= firstAstral)
+    {
+        const auto offset = codepoint - firstAstral;
+        out += static_cast<Unit>(0xD800 + (offset >> 10));
+        out += static_cast<Unit>(0xDC00 + (offset & 0x3FF));
+        return;
+    }
+
+    out += static_cast<Unit>(codepoint);
+}
+
+template <typename Unit>
+char32_t decodeUtf16At(std::basic_string_view<Unit> text, std::size_t& index)
+{
+    auto unitAt = [&](std::size_t at)
+    {
+        return static_cast<char32_t>(
+            static_cast<std::make_unsigned_t<Unit>>(text[at]));
+    };
+
+    const auto unit = unitAt(index++);
+
+    if (isLeadSurrogate(unit) && index < text.size()
+        && isTrailSurrogate(unitAt(index)))
+    {
+        const auto trail = unitAt(index++);
+        return firstAstral + ((unit - 0xD800) << 10) + (trail - 0xDC00);
+    }
+
+    return isSurrogate(unit) ? replacementCharacter : unit;
+}
+
+template <typename Unit>
+std::string utf8FromUtf16(std::basic_string_view<Unit> utf16)
+{
+    auto out = std::string {};
+    out.reserve(utf16.size());
+
+    for (auto index = std::size_t {0}; index < utf16.size();)
+        appendUtf8(out, decodeUtf16At(utf16, index));
+
+    return out;
+}
+} // namespace
+
+bool isUtf8Continuation(char c)
+{
+    return (static_cast<unsigned char>(c) & 0xC0) == 0x80;
+}
+
+char32_t decodeUtf8(std::string_view text, std::size_t& index)
+{
+    if (index >= text.size())
+    {
+        index = text.size();
+        return replacementCharacter;
+    }
+
+    const auto step = decodeUtf8Step(text, index);
+    index += step.length;
+    return step.codepoint;
+}
+
 void appendUtf8(std::string& out, char32_t codepoint)
 {
+    if (!isScalarValue(codepoint))
+        codepoint = replacementCharacter;
+
     if (codepoint < 0x80)
     {
         out += static_cast<char>(codepoint);
@@ -52,7 +198,7 @@ void appendUtf8(std::string& out, char32_t codepoint)
         out += static_cast<char>(0xC0 | (codepoint >> 6));
         out += static_cast<char>(0x80 | (codepoint & 0x3F));
     }
-    else if (codepoint < 0x10000)
+    else if (codepoint < firstAstral)
     {
         out += static_cast<char>(0xE0 | (codepoint >> 12));
         out += static_cast<char>(0x80 | ((codepoint >> 6) & 0x3F));
@@ -67,94 +213,108 @@ void appendUtf8(std::string& out, char32_t codepoint)
     }
 }
 
-// Where wchar_t is 16 bits the astral planes need a surrogate pair; where it is
-// 32 the codepoint is the code unit and this is a push_back.
-void appendWide(std::wstring& out, char32_t codepoint)
+bool isValidUtf8(std::string_view text)
 {
-    if constexpr (sizeof(wchar_t) == 2)
+    for (auto index = std::size_t {0}; index < text.size();)
     {
-        if (codepoint >= 0x10000)
-        {
-            codepoint -= 0x10000;
-            out += static_cast<wchar_t>(0xD800 + (codepoint >> 10));
-            out += static_cast<wchar_t>(0xDC00 + (codepoint & 0x3FF));
-            return;
-        }
+        const auto step = decodeUtf8Step(text, index);
+
+        if (!step.valid)
+            return false;
+
+        index += step.length;
     }
 
-    out += static_cast<wchar_t>(codepoint);
+    return true;
 }
-} // namespace
+
+std::string sanitizeUtf8(std::string_view text)
+{
+    if (isValidUtf8(text))
+        return std::string {text};
+
+    auto out = std::string {};
+    out.reserve(text.size());
+
+    for (auto index = std::size_t {0}; index < text.size();)
+    {
+        const auto step = decodeUtf8Step(text, index);
+
+        if (step.valid)
+            out.append(text.substr(index, step.length));
+        else
+            appendUtf8(out, replacementCharacter);
+
+        index += step.length;
+    }
+
+    return out;
+}
+
+std::string_view truncateUtf8(std::string_view text, std::size_t maxBytes)
+{
+    if (text.size() <= maxBytes)
+        return text;
+
+    constexpr auto longestContinuationRun = 3;
+    auto start = maxBytes;
+
+    for (auto back = 0; back < longestContinuationRun && start > 0
+                        && isUtf8Continuation(text[start]);
+         ++back)
+        --start;
+
+    if (start < maxBytes && start + decodeUtf8Step(text, start).length > maxBytes)
+        return text.substr(0, start);
+
+    return text.substr(0, maxBytes);
+}
+
+std::u16string toUtf16(std::string_view utf8)
+{
+    auto out = std::u16string {};
+    out.reserve(utf8.size());
+
+    for (auto index = std::size_t {0}; index < utf8.size();)
+        appendUtf16Units(out, decodeUtf8(utf8, index));
+
+    return out;
+}
+
+void appendUtf16(std::u16string& out, char32_t codepoint)
+{
+    appendUtf16Units(out, codepoint);
+}
+
+char32_t decodeUtf16(std::u16string_view text, std::size_t& index)
+{
+    if (index >= text.size())
+    {
+        index = text.size();
+        return replacementCharacter;
+    }
+
+    return decodeUtf16At(text, index);
+}
+
+std::string toUtf8(std::u16string_view utf16)
+{
+    return utf8FromUtf16(utf16);
+}
 
 std::wstring widen(std::string_view utf8)
 {
     auto out = std::wstring {};
     out.reserve(utf8.size());
 
-    const auto size = (int) utf8.size();
-    for (auto i = 0; i < size;)
+    for (auto index = std::size_t {0}; index < utf8.size();)
     {
-        const auto lead = static_cast<unsigned char>(utf8[i]);
+        const auto codepoint = decodeUtf8(utf8, index);
 
-        auto length = 0;
-        auto codepoint = char32_t {};
-
-        if (lead < 0x80)
-        {
-            length = 1;
-            codepoint = lead;
-        }
-        else if ((lead & 0xE0) == 0xC0)
-        {
-            length = 2;
-            codepoint = lead & 0x1F;
-        }
-        else if ((lead & 0xF0) == 0xE0)
-        {
-            length = 3;
-            codepoint = lead & 0x0F;
-        }
-        else if ((lead & 0xF8) == 0xF0)
-        {
-            length = 4;
-            codepoint = lead & 0x07;
-        }
+        if constexpr (sizeof(wchar_t) == 2)
+            appendUtf16Units(out, codepoint);
         else
-        {
-            appendWide(out, replacementChar);
-            ++i;
-            continue;
-        }
-
-        auto valid = i + length <= size;
-        for (auto j = 1; valid && j < length; ++j)
-        {
-            const auto byte = static_cast<unsigned char>(utf8[i + j]);
-            if ((byte & 0xC0) != 0x80)
-                valid = false;
-            else
-                codepoint = (codepoint << 6) | (byte & 0x3F);
-        }
-
-        // A truncated or mis-continued sequence costs one byte, not the whole
-        // sequence: resuming at i + 1 lets the next valid lead byte resynchronise
-        // instead of swallowing text that follows the damage.
-        if (!valid)
-        {
-            appendWide(out, replacementChar);
-            ++i;
-            continue;
-        }
-
-        // Rejects the overlong encodings (a codepoint spelled with more bytes
-        // than it needs), anything past the Unicode maximum, and surrogates.
-        constexpr char32_t minima[] = {0, 0, 0x80, 0x800, 0x10000};
-        if (codepoint < minima[length] || codepoint > 0x10FFFF
-            || isSurrogate(codepoint))
-            codepoint = replacementChar;
-
-        appendWide(out, codepoint);
-        i += length;
+            out += static_cast<wchar_t>(codepoint);
     }
 
     return out;
@@ -162,54 +322,20 @@ std::wstring widen(std::string_view utf8)
 
 std::string narrow(std::wstring_view wide)
 {
-    auto out = std::string {};
-    out.reserve(wide.size());
-
-    const auto size = (int) wide.size();
-
-    for (auto i = 0; i < size; ++i)
+    if constexpr (sizeof(wchar_t) == 2)
     {
-        auto codepoint = static_cast<char32_t>(
-            static_cast<std::make_unsigned_t<wchar_t>>(wide[i]));
-
-        if constexpr (sizeof(wchar_t) == 2)
-        {
-            // A lead half only means something with its trail: take the pair
-            // together, and replace either one found on its own.
-            if (isLeadSurrogate(codepoint))
-            {
-                const auto next =
-                    i + 1 < size ? static_cast<char32_t>(
-                                       static_cast<std::make_unsigned_t<wchar_t>>(
-                                           wide[i + 1]))
-                                 : char32_t {0};
-
-                if (isTrailSurrogate(next))
-                {
-                    codepoint =
-                        0x10000 + ((codepoint - 0xD800) << 10) + (next - 0xDC00);
-                    ++i;
-                }
-                else
-                {
-                    codepoint = replacementChar;
-                }
-            }
-            else if (isTrailSurrogate(codepoint))
-            {
-                codepoint = replacementChar;
-            }
-        }
-        else
-        {
-            if (codepoint > 0x10FFFF || isSurrogate(codepoint))
-                codepoint = replacementChar;
-        }
-
-        appendUtf8(out, codepoint);
+        return utf8FromUtf16(wide);
     }
+    else
+    {
+        auto out = std::string {};
+        out.reserve(wide.size());
 
-    return out;
+        for (auto unit: wide)
+            appendUtf8(out, static_cast<char32_t>(unit));
+
+        return out;
+    }
 }
 
 std::string toString(const std::string& s)
@@ -242,13 +368,46 @@ std::string toString(bool b)
     return b ? "true" : "false";
 }
 
-std::string trim(std::string_view s)
+std::string_view trimmedView(std::string_view s)
 {
-    auto begin = s.find_first_not_of(" \t\r\n");
+    const auto first = std::find_if_not(s.begin(), s.end(), isAsciiSpace);
+    const auto last = std::find_if_not(s.rbegin(), s.rend(), isAsciiSpace).base();
+
+    if (first >= last)
+        return {};
+
+    return s.substr(static_cast<std::size_t>(first - s.begin()),
+                    static_cast<std::size_t>(last - first));
+}
+
+std::string_view trimmedView(std::string_view s, std::string_view characters)
+{
+    const auto begin = s.find_first_not_of(characters);
+
     if (begin == std::string_view::npos)
         return {};
-    auto end = s.find_last_not_of(" \t\r\n");
-    return std::string {s.substr(begin, end - begin + 1)};
+
+    const auto end = s.find_last_not_of(characters);
+    return s.substr(begin, end - begin + 1);
+}
+
+std::string trim(std::string_view s)
+{
+    return std::string {trimmedView(s)};
+}
+
+std::string_view nextLine(std::string_view& rest)
+{
+    const auto end = rest.find('\n');
+    auto line = rest.substr(0, end);
+
+    rest =
+        end == std::string_view::npos ? std::string_view {} : rest.substr(end + 1);
+
+    if (!line.empty() && line.back() == '\r')
+        line.remove_suffix(1);
+
+    return line;
 }
 
 namespace
@@ -288,21 +447,27 @@ std::string lineContaining(std::string_view text, std::string_view needle)
     return std::string {text.substr(first, length)};
 }
 
+char toLowerAscii(char c)
+{
+    return c >= 'A' && c <= 'Z' ? static_cast<char>(c + asciiCaseOffset) : c;
+}
+
+char toUpperAscii(char c)
+{
+    return c >= 'a' && c <= 'z' ? static_cast<char>(c - asciiCaseOffset) : c;
+}
+
 std::string toLower(std::string_view s)
 {
-    auto result = std::string {};
-    result.reserve(s.size());
-    for (auto c: s)
-        result.push_back((char) std::tolower((unsigned char) c));
+    auto result = std::string {s};
+    std::transform(result.begin(), result.end(), result.begin(), toLowerAscii);
     return result;
 }
 
 std::string toUpper(std::string_view s)
 {
-    auto result = std::string {};
-    result.reserve(s.size());
-    for (auto c: s)
-        result.push_back((char) std::toupper((unsigned char) c));
+    auto result = std::string {s};
+    std::transform(result.begin(), result.end(), result.begin(), toUpperAscii);
     return result;
 }
 
@@ -311,7 +476,7 @@ std::string capitalize(std::string_view s)
     auto result = std::string {s};
 
     if (!result.empty())
-        result[0] = (char) std::toupper((unsigned char) result[0]);
+        result[0] = toUpperAscii(result[0]);
 
     return result;
 }
@@ -321,17 +486,32 @@ std::string uncapitalize(std::string_view s)
     auto result = std::string {s};
 
     if (!result.empty())
-        result[0] = (char) std::tolower((unsigned char) result[0]);
+        result[0] = toLowerAscii(result[0]);
 
     return result;
 }
 
 bool equalsCaseInsensitive(std::string_view a, std::string_view b)
 {
-    if (a.size() != b.size())
-        return false;
+    return std::equal(a.begin(),
+                      a.end(),
+                      b.begin(),
+                      b.end(),
+                      [](char x, char y)
+                      { return toLowerAscii(x) == toLowerAscii(y); });
+}
 
-    return toLower(a) == toLower(b);
+bool startsWithCaseInsensitive(std::string_view text, std::string_view prefix)
+{
+    return text.size() >= prefix.size()
+           && equalsCaseInsensitive(text.substr(0, prefix.size()), prefix);
+}
+
+bool endsWithCaseInsensitive(std::string_view text, std::string_view suffix)
+{
+    return text.size() >= suffix.size()
+           && equalsCaseInsensitive(text.substr(text.size() - suffix.size()),
+                                    suffix);
 }
 
 Vector<std::string> split(std::string_view text, char delimiter, int maximumParts)
@@ -381,6 +561,11 @@ bool isAsciiLetter(char c)
 bool isAsciiAlphanumeric(char c)
 {
     return isAsciiLetter(c) || isAsciiDigit(c);
+}
+
+bool isAsciiSpace(char c)
+{
+    return c == ' ' || (c >= '\t' && c <= '\r');
 }
 
 int hexCharToInt(char c)
@@ -433,28 +618,57 @@ std::string toHex(Span<const std::uint8_t> bytes)
     return hex;
 }
 
-std::optional<float> tryParseFloat(const std::string& s)
+std::string percentDecode(std::string_view encoded)
 {
-    try
+    constexpr auto nibbleBits = 4;
+
+    auto out = std::string {};
+    out.reserve(encoded.size());
+
+    for (auto i = std::size_t {0}; i < encoded.size(); ++i)
     {
-        return std::stof(s);
+        if (encoded[i] == '%' && i + 2 < encoded.size())
+        {
+            const auto high = hexCharToInt(encoded[i + 1]);
+            const auto low = hexCharToInt(encoded[i + 2]);
+
+            if (high >= 0 && low >= 0)
+            {
+                out.push_back(static_cast<char>((high << nibbleBits) | low));
+                i += 2;
+                continue;
+            }
+        }
+
+        out.push_back(encoded[i]);
     }
-    catch (...)
-    {
-        return std::nullopt;
-    }
+
+    return out;
 }
 
-std::optional<int> tryParseInt(const std::string& s)
+std::optional<float> tryParseFloat(std::string_view s)
 {
-    try
-    {
-        return std::stoi(s);
-    }
-    catch (...)
-    {
+    return tryParse<float>(s);
+}
+
+std::optional<int> tryParseInt(std::string_view s)
+{
+    return tryParse<int>(s);
+}
+
+std::optional<std::int64_t> tryParseWholeNumber(std::string_view text, int base)
+{
+    constexpr auto largest =
+        static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+
+    auto value = std::uint64_t {0};
+    const auto* last = text.data() + text.size();
+    const auto [stop, error] = std::from_chars(text.data(), last, value, base);
+
+    if (text.empty() || error != std::errc {} || stop != last || value > largest)
         return std::nullopt;
-    }
+
+    return static_cast<std::int64_t>(value);
 }
 
 namespace
@@ -475,7 +689,7 @@ bool looksLikeAFromCharsNumber(std::string_view s)
         return false;
 
     auto first = body.front();
-    auto lower = static_cast<char>(std::tolower(static_cast<unsigned char>(first)));
+    auto lower = toLowerAscii(first);
 
     return isAsciiDigit(first) || first == '.' || lower == 'i' || lower == 'n';
 }
@@ -673,12 +887,12 @@ std::optional<bool> tryParseBool(std::string_view s)
     return std::nullopt;
 }
 
-float parseFloatOr(const std::string& s, float fallback)
+float parseFloatOr(std::string_view s, float fallback)
 {
     return tryParseFloat(s).value_or(fallback);
 }
 
-int parseIntOr(const std::string& s, int fallback)
+int parseIntOr(std::string_view s, int fallback)
 {
     return tryParseInt(s).value_or(fallback);
 }

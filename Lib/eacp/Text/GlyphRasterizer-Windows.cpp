@@ -182,47 +182,6 @@ Vector<DWRITE_FONT_AXIS_VALUE> axisValuesOf(IDWriteFontFace* face)
     return values;
 }
 
-// UTF-8 to UTF-16, remembering which byte each code unit came from, so a
-// glyph's cluster maps back to an offset in the text the caller gave.
-struct Utf16Text
-{
-    std::wstring units;
-    Vector<int> byteOf;
-};
-
-Utf16Text toUtf16(std::string_view text)
-{
-    auto result = Utf16Text {};
-    result.units.reserve(text.size());
-    result.byteOf.reserve(text.size() + 1);
-
-    auto index = 0;
-
-    while (index < (int) text.size())
-    {
-        const auto start = index;
-        const auto codepoint = decodeUtf8(text, index);
-
-        if (codepoint <= 0xFFFF)
-        {
-            result.units.push_back(static_cast<wchar_t>(codepoint));
-            result.byteOf.add(start);
-        }
-        else
-        {
-            const auto value = codepoint - 0x10000;
-            result.units.push_back(static_cast<wchar_t>(0xD800 + (value >> 10)));
-            result.units.push_back(static_cast<wchar_t>(0xDC00 + (value & 0x3FF)));
-            result.byteOf.add(start);
-            result.byteOf.add(start);
-        }
-    }
-
-    result.byteOf.add((int) text.size());
-
-    return result;
-}
-
 // One glyph run the layout would have drawn, kept instead: the face and
 // size it shaped in, and the glyphs with where they went.
 struct CollectedRun
@@ -801,15 +760,16 @@ struct GlyphRasterizer::Native
 
         format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
 
-        const auto utf16 = toUtf16(text);
+        const auto utf16 = toUtf16WithByteOffsets(text);
         auto layout = ComPtr<IDWriteTextLayout>();
 
-        if (FAILED(factory->CreateTextLayout(utf16.units.c_str(),
-                                             static_cast<UINT32>(utf16.units.size()),
-                                             format.Get(),
-                                             1.0e6f,
-                                             1.0e6f,
-                                             layout.GetAddressOf())))
+        if (FAILED(factory->CreateTextLayout(
+                reinterpret_cast<const wchar_t*>(utf16.units.c_str()),
+                static_cast<UINT32>(utf16.units.size()),
+                format.Get(),
+                1.0e6f,
+                1.0e6f,
+                layout.GetAddressOf())))
             return result;
 
         if (const auto axes = axisValuesOf(requested); !axes.empty())

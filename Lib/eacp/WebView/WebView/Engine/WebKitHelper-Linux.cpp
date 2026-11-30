@@ -1,6 +1,8 @@
 #include "Protocol.h"
 #include "WebKitEngine-Linux.h"
 
+#include <eacp/Core/Utils/Strings.h>
+
 #include <glib-unix.h>
 #include <gtk/gtk.h>
 #include <gtk/gtkx.h>
@@ -351,7 +353,7 @@ int socketFromArguments(int argc, char** argv)
 {
     for (auto index = 1; index + 1 < argc; ++index)
         if (std::strcmp(argv[index], "--fd") == 0)
-            return std::atoi(argv[index + 1]);
+            return Strings::parseIntOr(argv[index + 1], -1);
 
     return -1;
 }

@@ -2,6 +2,7 @@
 
 #include "Encoder-Apple.h"
 
+#include <eacp/Core/ObjC/Strings.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Graphics/Graphics.h>
 
@@ -125,7 +126,7 @@ bool AppleEncoder::begin(const FilePath& path, const EncoderSpec& spec)
     width = spec.video.width;
     height = spec.video.height;
 
-    auto* url = [NSURL fileURLWithPath:@(path.c_str())];
+    auto* url = [NSURL fileURLWithPath:Strings::toNSString(path.str())];
     [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
 
     NSError* error = nil;

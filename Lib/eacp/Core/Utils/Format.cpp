@@ -1,11 +1,11 @@
 #include "Format.h"
+#include "Strings.h"
 
 // The one place in eacp that includes fmt; see Format.h.
 #include <fmt/args.h>
 #include <fmt/format.h>
 
 #include <cmath>
-#include <cstdlib>
 
 namespace eacp::Strings
 {
@@ -58,7 +58,7 @@ std::string shortestRoundTrip(float value)
     {
         auto text = format("{:.{}g}", value, precision);
 
-        if (!std::isfinite(value) || std::strtof(text.c_str(), nullptr) == value)
+        if (!std::isfinite(value) || tryParse<float>(text) == value)
             return text;
     }
 

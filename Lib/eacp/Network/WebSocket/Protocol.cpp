@@ -4,7 +4,6 @@
 
 #include <eacp/Core/Utils/Base64.h>
 
-#include <charconv>
 #include <random>
 
 namespace eacp::WebSocket::Protocol
@@ -157,12 +156,9 @@ std::optional<int> webSocketPortFrom(std::string_view text, bool secure)
     if (text.empty())
         return webSocketDefaultPort(secure);
 
-    auto port = 0;
-    auto [end, error] =
-        std::from_chars(text.data(), text.data() + text.size(), port);
+    auto port = Strings::tryParse<int>(text);
 
-    if (error != std::errc() || end != text.data() + text.size() || port < 1
-        || port > 65535)
+    if (!port || *port < 1 || *port > 65535)
         return std::nullopt;
 
     return port;
@@ -266,8 +262,8 @@ bool webSocketListHasToken(std::string_view list, std::string_view token)
     {
         auto comma = list.find(',');
 
-        if (Strings::equalsCaseInsensitive(Strings::trim(list.substr(0, comma)),
-                                           token))
+        if (Strings::equalsCaseInsensitive(
+                Strings::trimmedView(list.substr(0, comma)), token))
             return true;
 
         if (comma == std::string_view::npos)
@@ -277,18 +273,6 @@ bool webSocketListHasToken(std::string_view list, std::string_view token)
     }
 
     return false;
-}
-
-std::string_view webSocketNextLine(std::string_view& text)
-{
-    auto end = text.find('\n');
-    auto line = text.substr(0, end);
-    text.remove_prefix(end == std::string_view::npos ? text.size() : end + 1);
-
-    if (line.ends_with('\r'))
-        line.remove_suffix(1);
-
-    return line;
 }
 
 std::optional<int> webSocketStatusCode(std::string_view statusLine)
@@ -301,15 +285,7 @@ std::optional<int> webSocketStatusCode(std::string_view statusLine)
     if (space == std::string_view::npos)
         return std::nullopt;
 
-    auto codeText = statusLine.substr(space + 1, 3);
-    auto code = 0;
-    auto [end, error] =
-        std::from_chars(codeText.data(), codeText.data() + codeText.size(), code);
-
-    if (error != std::errc() || end != codeText.data() + codeText.size())
-        return std::nullopt;
-
-    return code;
+    return Strings::tryParse<int>(statusLine.substr(space + 1, 3));
 }
 
 HandshakeResult webSocketHandshakeFailure(const std::string& error)
@@ -523,11 +499,11 @@ std::optional<Address> parseUrl(std::string_view url)
         return std::nullopt;
 
     auto address = Address();
-    auto scheme = Strings::toLower(url.substr(0, schemeEnd));
+    auto scheme = url.substr(0, schemeEnd);
 
-    if (scheme == "wss")
+    if (Strings::equalsCaseInsensitive(scheme, "wss"))
         address.secure = true;
-    else if (scheme != "ws")
+    else if (!Strings::equalsCaseInsensitive(scheme, "ws"))
         return std::nullopt;
 
     auto rest = url.substr(schemeEnd + 3);
@@ -593,7 +569,7 @@ HandshakeResult validateHandshakeResponse(std::string_view head,
                                           std::string_view key,
                                           const Vector<std::string>& offered)
 {
-    auto status = webSocketStatusCode(webSocketNextLine(head));
+    auto status = webSocketStatusCode(Strings::nextLine(head));
 
     if (!status.has_value())
         return webSocketHandshakeFailure("The server's answer is not HTTP");
@@ -605,7 +581,7 @@ HandshakeResult validateHandshakeResponse(std::string_view head,
     auto headers = std::map<std::string, std::string>();
 
     while (!head.empty())
-        HTTP::addHeaderLine(webSocketNextLine(head), headers);
+        HTTP::addHeaderLine(Strings::nextLine(head), headers);
 
     auto header = [&headers](const std::string& name)
     { return HTTP::findHeaderIgnoringCase(headers, name); };

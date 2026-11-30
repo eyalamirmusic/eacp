@@ -5,6 +5,7 @@
 #include "FrameImage.h"
 
 #include <eacp/Core/ObjC/ObjC.h>
+#include <eacp/Core/ObjC/Strings.h>
 
 #include <algorithm>
 #include <cmath>
@@ -73,7 +74,7 @@ struct AppleDecoder final : Decoder
 {
     bool open(const FilePath& path) override
     {
-        auto* url = [NSURL fileURLWithPath:@(path.c_str())];
+        auto* url = [NSURL fileURLWithPath:Strings::toNSString(path.str())];
         auto* urlAsset = [AVURLAsset URLAssetWithURL:url options:nil];
 
         if (urlAsset == nil)

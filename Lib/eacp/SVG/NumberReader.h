@@ -5,6 +5,10 @@
 namespace eacp::SVG
 {
 
+// The number text starts with, after any whitespace, as CSS and SVG attribute
+// values write it ("50%", "10px"); fallback when it starts with none.
+float parseNumberOr(std::string_view text, float fallback);
+
 struct NumberReader
 {
     bool atEnd() const;

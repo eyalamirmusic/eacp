@@ -7,6 +7,7 @@
 #include <eacp/Core/ObjC/AutoReleasePool.h>
 #include <eacp/Core/ObjC/ObjC.h>
 #include <eacp/Core/ObjC/RuntimeClass.h>
+#include <eacp/Core/ObjC/Strings.h>
 #include <eacp/Core/Threads/EventLoop.h>
 
 #include <atomic>
@@ -234,8 +235,8 @@ AVCaptureDevice* resolveDevice(const std::optional<std::string>& deviceId)
 {
     if (deviceId.has_value())
     {
-        auto* uid = [NSString stringWithUTF8String:deviceId->c_str()];
-        auto* device = [AVCaptureDevice deviceWithUniqueID:uid];
+        auto* device =
+            [AVCaptureDevice deviceWithUniqueID:Strings::toNSString(*deviceId)];
 
         if (device != nil)
             return device;
@@ -537,8 +538,8 @@ Vector<CameraDevice> Camera::devices()
     for (AVCaptureDevice* device in discovery.devices)
     {
         auto info = CameraDevice {};
-        info.id = device.uniqueID.UTF8String;
-        info.name = device.localizedName.UTF8String;
+        info.id = Strings::toStdString(device.uniqueID);
+        info.name = Strings::toStdString(device.localizedName);
         info.isFrontFacing = device.position == AVCaptureDevicePositionFront;
         result.push_back(std::move(info));
     }
@@ -552,8 +553,8 @@ Vector<CameraFormat> Camera::supportedFormats(const CameraDevice& device)
 
     auto result = Vector<CameraFormat> {};
 
-    auto* uid = [NSString stringWithUTF8String:device.id.c_str()];
-    auto* avDevice = [AVCaptureDevice deviceWithUniqueID:uid];
+    auto* avDevice =
+        [AVCaptureDevice deviceWithUniqueID:Strings::toNSString(device.id)];
 
     if (avDevice == nil)
         return result;

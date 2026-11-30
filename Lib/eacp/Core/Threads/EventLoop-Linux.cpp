@@ -6,6 +6,7 @@
 #include "../Platform/Platform.h"
 #include "../Utils/Environment.h"
 #include "../Utils/Singleton.h"
+#include "../Utils/Strings.h"
 
 #include <atomic>
 #include <cerrno>
@@ -173,13 +174,18 @@ RootLoopBridge* findRootLoopBridge()
     if (separator == std::string::npos)
         return nullptr;
 
-    if (std::strtoll(advertised.c_str(), nullptr, 10) != (long long) ::getpid())
+    const auto text = std::string_view {advertised};
+    const auto pid = Strings::tryParse<long long>(text.substr(0, separator));
+
+    if (pid != (long long) ::getpid())
         return nullptr;
 
-    const auto address =
-        std::strtoull(advertised.c_str() + separator + 1, nullptr, 10);
+    const auto address = Strings::tryParse<uintptr_t>(text.substr(separator + 1));
 
-    auto* bridge = reinterpret_cast<RootLoopBridge*>((uintptr_t) address);
+    if (!address)
+        return nullptr;
+
+    auto* bridge = reinterpret_cast<RootLoopBridge*>(*address);
 
     if (bridge == nullptr || bridge->magic != rootLoopMagic
         || bridge->size != sizeof(RootLoopBridge))

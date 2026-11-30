@@ -10,36 +10,38 @@
 namespace eacp::SVG
 {
 
-static int hexNibble(char c)
+static std::optional<std::uint64_t> parseHexDigits(std::string_view hex)
 {
-    auto value = Strings::hexCharToInt(c);
-    return value < 0 ? 0 : value;
+    auto isHexDigit = [](char c) { return Strings::hexCharToInt(c) >= 0; };
+
+    if (!std::ranges::all_of(hex, isHexDigit))
+        return std::nullopt;
+
+    return Strings::parseHex(hex);
 }
 
-static Graphics::Color parseHexColor(const std::string& hex)
+static Graphics::Color parseHexColor(std::string_view hex)
 {
+    auto parsed = parseHexDigits(hex);
+
+    if (!parsed)
+        return Graphics::Color::black();
+
+    auto bits = *parsed;
+    auto nibble = [bits](int index)
+    { return float((bits >> (index * 4)) & 0xF) * 17.f / 255.f; };
+    auto byte = [bits](int index)
+    { return float((bits >> (index * 8)) & 0xFF) / 255.f; };
+
     if (hex.size() == 3)
-    {
-        auto r = hexNibble(hex[0]);
-        auto g = hexNibble(hex[1]);
-        auto b = hexNibble(hex[2]);
-        return {(r * 17) / 255.f, (g * 17) / 255.f, (b * 17) / 255.f};
-    }
+        return {nibble(2), nibble(1), nibble(0)};
+
     if (hex.size() == 6)
-    {
-        auto r = hexNibble(hex[0]) * 16 + hexNibble(hex[1]);
-        auto g = hexNibble(hex[2]) * 16 + hexNibble(hex[3]);
-        auto b = hexNibble(hex[4]) * 16 + hexNibble(hex[5]);
-        return {r / 255.f, g / 255.f, b / 255.f};
-    }
+        return {byte(2), byte(1), byte(0)};
+
     if (hex.size() == 8)
-    {
-        auto r = hexNibble(hex[0]) * 16 + hexNibble(hex[1]);
-        auto g = hexNibble(hex[2]) * 16 + hexNibble(hex[3]);
-        auto b = hexNibble(hex[4]) * 16 + hexNibble(hex[5]);
-        auto a = hexNibble(hex[6]) * 16 + hexNibble(hex[7]);
-        return {r / 255.f, g / 255.f, b / 255.f, a / 255.f};
-    }
+        return {byte(3), byte(2), byte(1), byte(0)};
+
     return Graphics::Color::black();
 }
 
@@ -80,11 +82,11 @@ static const std::unordered_map<std::string, Graphics::Color>& namedColors()
 
 ColorResult parseColor(const std::string& value)
 {
-    if (value.empty() || Strings::toLower(value) == "none")
+    if (value.empty() || Strings::equalsCaseInsensitive(value, "none"))
         return {{}, true};
 
     if (value[0] == '#')
-        return {parseHexColor(value.substr(1)), false};
+        return {parseHexColor(std::string_view {value}.substr(1)), false};
 
     if (value.substr(0, 4) == "rgb(")
         return {parseRGBFunction(value), false};
@@ -110,11 +112,8 @@ int indexOfFrom(const std::string& value, char c, int pos)
 
 void skipWhitespace(const std::string& value, int& pos)
 {
-    while (pos < (int) value.size()
-           && std::isspace(static_cast<unsigned char>(value[(size_t) pos])))
-    {
+    while (pos < (int) value.size() && Strings::isAsciiSpace(value[(size_t) pos]))
         ++pos;
-    }
 }
 
 bool advanceToArgumentList(const std::string& value, int& pos)
@@ -137,8 +136,7 @@ std::string_view readFunctionName(const std::string& value, int& pos)
 {
     auto start = pos;
 
-    while (pos < (int) value.size()
-           && std::isalpha(static_cast<unsigned char>(value[(size_t) pos])))
+    while (pos < (int) value.size() && Strings::isAsciiLetter(value[(size_t) pos]))
         ++pos;
 
     return std::string_view {value}.substr((size_t) start, (size_t) (pos - start));
@@ -303,7 +301,7 @@ void forEachToken(const std::string& value, Consumer&& consume)
         auto start = pos;
 
         while (pos < (int) value.size()
-               && !std::isspace(static_cast<unsigned char>(value[(size_t) pos])))
+               && !Strings::isAsciiSpace(value[(size_t) pos]))
             ++pos;
 
         if (pos > start)
@@ -377,22 +375,10 @@ GPUWidgets::AffineTransform viewBoxTransform(const Graphics::Rect& viewBox,
 
 namespace
 {
-// The value with whatever the document left after it taken off, so a length
-// written `"100% "` is still the percentage it says it is.
-std::string_view withoutTrailingSpace(const std::string& value)
-{
-    auto trimmed = std::string_view {value};
-
-    while (!trimmed.empty()
-           && std::isspace(static_cast<unsigned char>(trimmed.back())) != 0)
-        trimmed.remove_suffix(1);
-
-    return trimmed;
-}
-
+// Trimmed, so a length written `"100% "` is still the percentage it says it is.
 bool isPercentage(const std::string& value)
 {
-    auto trimmed = withoutTrailingSpace(value);
+    auto trimmed = Strings::trimmedView(value);
 
     return !trimmed.empty() && trimmed.back() == '%';
 }
@@ -418,9 +404,9 @@ float parseLength(const std::string& value,
         return fallback;
 
     if (!isPercentage(value))
-        return Strings::parseFloatOr(value, fallback);
+        return parseNumberOr(value, fallback);
 
-    return Strings::parseFloatOr(value, 0.f) * 0.01f * viewport.across(axis);
+    return parseNumberOr(value, 0.f) * 0.01f * viewport.across(axis);
 }
 
 float lengthAttr(const SVGElement& element,

@@ -4,7 +4,6 @@
 #include <curl/curl.h>
 
 #include <atomic>
-#include <cctype>
 #include <cstddef>
 #include <deque>
 #include <memory>
@@ -61,39 +60,6 @@ void webSocketInitCurl()
     (void) once;
 }
 
-char webSocketLower(char c)
-{
-    return (char) std::tolower((unsigned char) c);
-}
-
-bool webSocketStartsWith(std::string_view line, std::string_view lowercaseName)
-{
-    if (line.size() < lowercaseName.size())
-        return false;
-
-    for (auto i = 0; i < (int) lowercaseName.size(); ++i)
-        if (webSocketLower(line[(std::size_t) i]) != lowercaseName[(std::size_t) i])
-            return false;
-
-    return true;
-}
-
-bool webSocketIsBlank(char c)
-{
-    return c == ' ' || c == '\t' || c == '\r' || c == '\n';
-}
-
-std::string_view webSocketTrim(std::string_view text)
-{
-    while (!text.empty() && webSocketIsBlank(text.front()))
-        text.remove_prefix(1);
-
-    while (!text.empty() && webSocketIsBlank(text.back()))
-        text.remove_suffix(1);
-
-    return text;
-}
-
 constexpr auto webSocketProtocolHeader =
     std::string_view {"sec-websocket-protocol:"};
 
@@ -103,10 +69,11 @@ size_t webSocketHeaderCallback(char* buffer, size_t size, size_t items, void* us
     auto line = std::string_view {buffer, total};
     auto& chosen = *static_cast<std::string*>(userp);
 
-    if (webSocketStartsWith(line, "http/"))
+    if (Strings::startsWithCaseInsensitive(line, "http/"))
         chosen.clear();
-    else if (webSocketStartsWith(line, webSocketProtocolHeader))
-        chosen = webSocketTrim(line.substr(webSocketProtocolHeader.size()));
+    else if (Strings::startsWithCaseInsensitive(line, webSocketProtocolHeader))
+        chosen = Strings::trimmedView(line.substr(webSocketProtocolHeader.size()),
+                                      " \t\r\n");
 
     return total;
 }

@@ -174,7 +174,7 @@ bool sysfsSaysGamepad(const std::string& node)
         std::istringstream {firstLineOf(sysfsDevice(node) / "capabilities" / "key")};
 
     for (auto word = std::string {}; text >> word;)
-        words.push_back(std::strtoul(word.c_str(), nullptr, 16));
+        words.push_back((unsigned long) Strings::parseHex(word).value_or(0));
 
     std::reverse(words.begin(), words.end());
 
@@ -243,11 +243,6 @@ const char* familyName(GamepadFamily family)
         default:
             return "generic";
     }
-}
-
-std::string hex4(uint16_t value)
-{
-    return Strings::format("{:04x}", value);
 }
 
 // One open gamepad node, the reader thread's own but for what `add` reads
@@ -605,9 +600,9 @@ private:
             ", ",
             info.driver.empty() ? std::string {"no driver"} : info.driver,
             ", ",
-            hex4(info.vendor),
+            Strings::formatHex(info.vendor),
             ":",
-            hex4(info.product),
+            Strings::formatHex(info.product),
             "), ",
             familyName(device->pad.family()));
 

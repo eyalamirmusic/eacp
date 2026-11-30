@@ -2,6 +2,7 @@
 #import <UIKit/UIKit.h>
 
 #include "App.h"
+#include "../ObjC/Strings.h"
 
 namespace eacp::Apps
 {
@@ -34,12 +35,7 @@ bool isDistributionSigned()
 
 void openExternalURL(const std::string& url)
 {
-    auto* nsString = [NSString stringWithUTF8String:url.c_str()];
-
-    if (nsString == nil)
-        return;
-
-    auto* nsUrl = [NSURL URLWithString:nsString];
+    auto* nsUrl = [NSURL URLWithString:Strings::toNSString(url)];
 
     if (nsUrl == nil)
         return;

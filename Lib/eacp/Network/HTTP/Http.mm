@@ -7,6 +7,7 @@
 #include <eacp/Core/ObjC/RuntimeClass.h>
 #include <eacp/Core/ObjC/Strings.h>
 #include <eacp/Core/Utils/File.h>
+#include <eacp/Core/Utils/Strings.h>
 
 #include <fstream>
 #include <memory>
@@ -527,12 +528,10 @@ NSMutableURLRequest* getRequest(const Request& req)
     if (req.url.empty())
         throw std::invalid_argument("URL cannot be empty");
 
-    auto urlString = Strings::toNSString(req.url);
-
-    if (!urlString)
+    if (!Strings::isValidUtf8(req.url))
         throw std::runtime_error("URL contains invalid UTF-8 characters");
 
-    auto url = [NSURL URLWithString:urlString];
+    auto url = [NSURL URLWithString:Strings::toNSString(req.url)];
 
     if (!url)
         throw std::runtime_error("Malformed URL format");
@@ -545,14 +544,10 @@ NSMutableURLRequest* getRequest(const Request& req)
         [request setValue:Strings::toNSString(agent)
             forHTTPHeaderField:@"User-Agent"];
 
-    for (const auto& pair: req.headers)
-    {
-        auto key = Strings::toNSString(pair.first);
-        auto val = Strings::toNSString(pair.second);
-
-        if (key && val)
-            [request setValue:val forHTTPHeaderField:key];
-    }
+    for (const auto& [key, value]: req.headers)
+        if (Strings::isValidUtf8(key) && Strings::isValidUtf8(value))
+            [request setValue:Strings::toNSString(value)
+                forHTTPHeaderField:Strings::toNSString(key)];
 
     if (!req.body.empty())
         request.HTTPBody = Strings::toNSData(req.body);

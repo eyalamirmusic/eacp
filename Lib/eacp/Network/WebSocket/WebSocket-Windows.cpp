@@ -104,11 +104,7 @@ int webSocketBoundedTimeout(Time::MS timeout)
 
 bool webSocketHasScheme(const std::string& url, std::string_view scheme)
 {
-    if (url.size() < scheme.size())
-        return false;
-
-    return Strings::equalsCaseInsensitive(
-        std::string_view {url}.substr(0, scheme.size()), scheme);
+    return Strings::startsWithCaseInsensitive(url, scheme);
 }
 
 // WinHttpCrackUrl knows nothing of ws:// and wss://, so the scheme becomes the

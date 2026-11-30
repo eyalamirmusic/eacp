@@ -1,5 +1,6 @@
 #include "Server.h"
 
+#include "../HTTP/HttpProtocol.h"
 #include "../TCP/Listener.h"
 #include "Protocol.h"
 
@@ -127,7 +128,8 @@ struct WebSocketServerRequest
 
     bool asksForWebSocket() const
     {
-        return method == "GET" && Strings::toLower(header("upgrade")) == "websocket"
+        return method == "GET"
+               && Strings::equalsCaseInsensitive(header("upgrade"), "websocket")
                && Strings::toLower(header("connection")).find("upgrade")
                       != std::string::npos
                && header("sec-websocket-version") == "13"
@@ -156,15 +158,8 @@ void webSocketServerReadRequestLine(std::string_view line,
 void webSocketServerReadHeaderLine(std::string_view line,
                                    WebSocketServerRequest& request)
 {
-    auto colon = line.find(':');
-
-    if (colon == std::string_view::npos)
-        return;
-
-    auto name = Strings::toLower(Strings::trim(line.substr(0, colon)));
-
-    if (!name.empty())
-        request.headers[name] = Strings::trim(line.substr(colon + 1));
+    if (auto header = HTTP::parseHeaderLine(line))
+        request.headers[Strings::toLower(header->name)] = std::move(header->value);
 }
 
 // Where every report a client thread makes crosses to the message thread, and

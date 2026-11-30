@@ -688,20 +688,9 @@ void copyResponseHeaders(HINTERNET request, Response& response)
                              WINHTTP_NO_HEADER_INDEX))
         return;
 
-    auto text = Strings::narrow(raw);
-    auto start = size_t {0};
-
-    while (start < text.size())
-    {
-        auto end = text.find("\r\n", start);
-        if (end == std::string::npos)
-            end = text.size();
-
-        addHeaderLine(std::string_view {text}.substr(start, end - start),
-                      response.headers);
-
-        start = end + 2;
-    }
+    Strings::forEachLine(Strings::narrow(raw),
+                         [&](std::string_view line)
+                         { addHeaderLine(line, response.headers); });
 }
 
 std::int64_t queryContentLength(HINTERNET request)
@@ -717,14 +706,7 @@ std::int64_t queryContentLength(HINTERNET request)
                              WINHTTP_NO_HEADER_INDEX))
         return -1;
 
-    try
-    {
-        return std::stoll(Strings::narrow(text));
-    }
-    catch (...)
-    {
-        return -1;
-    }
+    return parseByteCount(Strings::narrow(text)).value_or(-1);
 }
 
 void throwIfTooLarge(ResponseSizeLimit& limit, std::int64_t more)

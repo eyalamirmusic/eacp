@@ -7,25 +7,57 @@ Miro reflection (`MIRO_REFLECT`, `toJSON`, `fromJSON`), never hand-walked.
 
 ## Strings — `Core/Utils/Strings.h` (`eacp::Strings`)
 
-- `trim(s)` — strip leading and trailing whitespace
-- `toLower(s)` — ASCII lower case
-- `capitalize(s)` / `uncapitalize(s)` — change the first character's case
-- `equalsCaseInsensitive(a, b)` — ASCII case-insensitive compare
+Everything here is locale-independent: "ASCII" helpers pass bytes above 0x7F
+through unchanged, and number parsing never reads `LC_NUMERIC`.
+
+- `trim(s)` — strip leading and trailing ASCII whitespace, as a new string
+- `trimmedView(s)` / `trimmedView(s, characters)` — the same as a view, or
+  stripping only `characters` (HTTP framing passes `" \t"`)
+- `nextLine(rest)` — the next line as a view, `\r\n` or `\n`, advancing `rest`
+- `forEachLine(text, visit)` — `nextLine` over the whole text
 - `lastNonEmptyLine(text)` — the last line with content
 - `lineContaining(text, needle)` — the first line containing a substring
-- `isAsciiDigit(c)` / `isAsciiLetter(c)` / `isAsciiAlphanumeric(c)` — locale-independent ASCII character tests
+- `toLower(s)` / `toUpper(s)` — ASCII case
+- `toLowerAscii(c)` / `toUpperAscii(c)` — one character's ASCII case
+- `capitalize(s)` / `uncapitalize(s)` — change the first character's case
+- `equalsCaseInsensitive(a, b)` — ASCII case-insensitive compare, allocation-free
+- `startsWithCaseInsensitive(text, prefix)` / `endsWithCaseInsensitive(text, suffix)`
+- `isAsciiDigit(c)` / `isAsciiLetter(c)` / `isAsciiAlphanumeric(c)` /
+  `isAsciiSpace(c)` — ASCII character tests (space is ` \t\n\v\f\r`)
+- `split(text, delimiter, maximumParts)` / `join(parts, separator)` — empty pieces kept
 - `hexCharToInt(c)` — one hex digit to its value
-- `widen(utf8)` / `narrow(wide)` — UTF-8 to and from `std::wstring`
+- `parseHex(text)` — hex text, optional `0x`, to `uint64_t`
+- `toHex(bytes)` — lowercase hex, two digits a byte
+- `formatHex(value)` — an integer's bit pattern, zero padded to its width
+- `percentDecode(text)` — `%XX` escapes to bytes, malformed `%` kept, `+` kept
 - `toString(value)` — strings, bool, char, enums and numbers to text
 - `concat(args...)` — `toString` of each argument, joined
 - `tryParse<T>(s)` — whole string to an integer, float or double, or nullopt
 - `tryParseBool(s)` — text to bool, or nullopt
 - `parseOr<T>(s, fallback)` — `tryParse` with a default
-- `tryParseInt` / `tryParseFloat` / `parseIntOr` / `parseFloatOr` — fixed-type forms
-- In #177, pending: `toUpper`, `split(text, delimiter, maximumParts)`,
-  `join(parts, separator)`, `parseHex(text)`
-- `toHex(bytes)` — lowercase hex, two digits a byte
+- `tryParseInt` / `tryParseFloat` / `parseIntOr` / `parseFloatOr` — fixed-type
+  forms of `tryParse`, as strict: no whitespace, sign `+` or trailing text
+- `tryParseWholeNumber(text, base)` — digits only, no sign, to a non-negative `int64_t`
 - Not here: `startsWith`/`endsWith`/`contains` — use `std::string_view`'s own
+
+UTF-8, all strict (overlongs, surrogates, past U+10FFFF and truncated sequences
+become U+FFFD, one per maximal subpart) and none failing:
+
+- `decodeUtf8(text, index)` — one codepoint, advancing `index`
+- `appendUtf8(out, codepoint)` — encode one codepoint
+- `isUtf8Continuation(c)` — a `10xxxxxx` byte
+- `isValidUtf8(text)` / `sanitizeUtf8(text)` — check, or replace what is invalid
+- `truncateUtf8(text, maxBytes)` — a prefix that splits no sequence
+- `toUtf16(utf8)` / `appendUtf16(out, codepoint)` / `decodeUtf16(text, index)` /
+  `toUtf8(utf16)` — `std::u16string`, unpaired surrogates replaced
+- `widen(utf8)` / `narrow(wide)` — UTF-8 to and from `std::wstring`
+- `Text::toUtf16WithByteOffsets(text)` (`Text/Utf8.h`) — UTF-16 plus the byte
+  each unit came from, for platform shapers
+- Apple (`Core/ObjC/Strings.h`): `toNSString(s)` / `toCFString(s)` — never nil,
+  NULs kept, invalid UTF-8 replaced; `toStdString(NSString* | CFStringRef |
+  NSError* | NSData*)` — nil-safe
+- Android (`Core/Android/Jni.h`): `Jni::toString(env, jstring)` / `Jni::toJava`
+  — through UTF-16, never modified UTF-8
 
 ## Formatting — `Core/Utils/Format.h` (`eacp::Strings`)
 
@@ -107,7 +139,7 @@ Miro reflection (`MIRO_REFLECT`, `toJSON`, `fromJSON`), never hand-walked.
 
 - `Base64::encode(bytes)` / `Base64::decode(text)` — RFC 4648
 - `Hashing::fnv1a64(text)` — standard 64-bit FNV-1a, stable across builds
-- `Hashing::toHex(value)` — 16 lowercase hex digits, zero padded
+- `Strings::formatHex(Hashing::fnv1a64(text))` — that hash as 16 lowercase hex digits
 - `Zip::Reader` — `entries`, `find`, `read`, `readText`, `extract`, `extractAll`
 - `Zip::Writer` — `add`, `addFile`, `addDirectory`, `finish`, `writeTo`
 - `Zip::compress` / `decompress` / `decompressText` — one zlib blob

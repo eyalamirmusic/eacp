@@ -199,13 +199,9 @@ bool isGenericFamily(const std::string& family)
 
 std::u16string utf16Of(char32_t codepoint)
 {
-    if (codepoint < 0x10000)
-        return std::u16string(1, (char16_t) codepoint);
-
-    const auto offset = codepoint - 0x10000;
-
-    return {(char16_t) (0xD800 + (offset >> 10)),
-            (char16_t) (0xDC00 + (offset & 0x3FF))};
+    auto result = std::u16string {};
+    Strings::appendUtf16(result, codepoint);
+    return result;
 }
 
 struct VariantKey
@@ -327,29 +323,12 @@ std::string decodeUtf16BigEndian(const SfntReader& font,
                                  std::size_t offset,
                                  std::size_t length)
 {
-    auto result = std::string {};
-    auto index = std::size_t {};
+    auto units = std::u16string {};
 
-    const auto nextUnit = [&font, &index, offset]
-    {
-        const auto unit = font.u16(offset + index);
-        index += 2;
-        return (char32_t) unit;
-    };
+    for (auto index = std::size_t {}; index + 1 < length; index += 2)
+        units.push_back((char16_t) font.u16(offset + index));
 
-    while (index + 1 < length)
-    {
-        auto codepoint = nextUnit();
-
-        if (codepoint >= 0xD800 && codepoint < 0xDC00 && index + 1 < length)
-            codepoint =
-                0x10000 + ((codepoint - 0xD800) << 10) + (nextUnit() - 0xDC00);
-
-        char encoded[4] = {};
-        result.append(encoded, (std::size_t) encodeUtf8(codepoint, encoded));
-    }
-
-    return result;
+    return Strings::toUtf8(units);
 }
 
 std::string
@@ -699,7 +678,7 @@ struct GlyphRasterizer::Native
             return;
         }
 
-        auto* name = env->NewStringUTF(request.family.c_str());
+        auto* name = Jni::toJava(env, std::string_view {request.family});
         auto* typeface =
             Jni::failed(env)
                 ? nullptr

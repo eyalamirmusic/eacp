@@ -1,4 +1,5 @@
 #include "SVGElement.h"
+#include "NumberReader.h"
 
 #include <eacp/Core/Utils/Strings.h>
 
@@ -19,7 +20,7 @@ float SVGElement::numAttr(const std::string& name, float fallback) const
     auto it = attributes.find(name);
     if (it == attributes.end())
         return fallback;
-    return Strings::parseFloatOr(it->second, fallback);
+    return parseNumberOr(it->second, fallback);
 }
 
 void collectIds(const SVGElement& element, ElementsById& byId)

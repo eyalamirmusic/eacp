@@ -11,8 +11,6 @@
 #include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Strings.h>
 
-#include <algorithm>
-#include <cctype>
 #include <string_view>
 
 namespace eacp::Graphics
@@ -39,11 +37,7 @@ LinuxWindowSystem linuxChooseWindowSystem()
     if (Apps::getAppEnvironment().headless)
         return LinuxWindowSystem::None;
 
-    auto requested = getEnvValue("EACP_WINDOW_SYSTEM");
-    std::transform(requested.begin(),
-                   requested.end(),
-                   requested.begin(),
-                   [](unsigned char c) { return (char) std::tolower(c); });
+    const auto requested = Strings::toLower(getEnvValue("EACP_WINDOW_SYSTEM"));
 
     if (auto named = linuxWindowSystemNamed(requested);
         named != LinuxWindowSystem::None)

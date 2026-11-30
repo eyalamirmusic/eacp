@@ -6,6 +6,7 @@
 #include <eacp/Core/ObjC/Strings.h>
 #include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/StdPath.h>
+#include <eacp/Core/Utils/Strings.h>
 
 #include <CommonCrypto/CommonDigest.h>
 #include <TargetConditionals.h>
@@ -207,16 +208,7 @@ public:
         unsigned char digest[CC_SHA256_DIGEST_LENGTH] = {};
         CC_SHA256_Final(digest, &context);
 
-        constexpr auto digits = "0123456789abcdef";
-        auto text = std::string {};
-
-        for (auto index = 0; index < keyLength / 2; ++index)
-        {
-            text += digits[digest[index] >> 4];
-            text += digits[digest[index] & 0xf];
-        }
-
-        return text;
+        return Strings::toHex(Span<const std::uint8_t> {digest, keyLength / 2});
     }
 
 private:
@@ -317,17 +309,14 @@ NSURL* urlOf(const FilePath& path)
 
 bool startsWithCacheKey(const std::string& name)
 {
-    auto isHexDigit = [](char c)
-    { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); };
+    auto isLowercaseHexDigit = [](char c)
+    { return Strings::hexCharToInt(c) >= 0 && Strings::toLowerAscii(c) == c; };
 
     if ((int) name.size() <= keyLength || name[keyLength] != '.')
         return false;
 
-    for (auto index = 0; index < keyLength; ++index)
-        if (!isHexDigit(name[index]))
-            return false;
-
-    return true;
+    return std::all_of(
+        name.begin(), name.begin() + keyLength, isLowercaseHexDigit);
 }
 
 bool isOlderThanAnHour(const FilePath& path)

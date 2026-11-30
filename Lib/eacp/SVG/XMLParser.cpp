@@ -1,5 +1,7 @@
 #include "XMLParser.h"
 
+#include <eacp/Core/Utils/Strings.h>
+
 namespace eacp::SVG
 {
 
@@ -11,7 +13,7 @@ struct XMLReader
 
     void skipWhitespace()
     {
-        while (!atEnd() && std::isspace(static_cast<unsigned char>(peek())))
+        while (!atEnd() && Strings::isAsciiSpace(peek()))
             advance();
     }
 
@@ -53,8 +55,8 @@ struct XMLReader
     std::string readName()
     {
         std::string name;
-        while (!atEnd() && !std::isspace(static_cast<unsigned char>(peek()))
-               && peek() != '>' && peek() != '/' && peek() != '=')
+        while (!atEnd() && !Strings::isAsciiSpace(peek()) && peek() != '>'
+               && peek() != '/' && peek() != '=')
         {
             name += advance();
         }

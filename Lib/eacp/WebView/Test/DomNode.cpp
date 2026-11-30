@@ -29,11 +29,6 @@ bool isNameBoundary(char c)
     return c == '.' || c == '#' || c == '[';
 }
 
-bool isAsciiSpace(char c)
-{
-    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
-}
-
 std::string stripQuotes(std::string_view input)
 {
     if (input.size() >= 2 && (input.front() == '"' || input.front() == '\'')
@@ -118,7 +113,7 @@ Vector<Compound> parseSteps(std::string_view selector)
         else if (c == ']' && bracketDepth > 0)
             --bracketDepth;
 
-        if (isAsciiSpace(c) && bracketDepth == 0)
+        if (Strings::isAsciiSpace(c) && bracketDepth == 0)
             flush();
         else
             token.push_back(c);
@@ -226,7 +221,7 @@ Vector<std::string> DomNode::classes() const
     auto current = std::string {};
     for (auto c: it->second)
     {
-        if (isAsciiSpace(c))
+        if (Strings::isAsciiSpace(c))
         {
             if (!current.empty())
             {
