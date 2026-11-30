@@ -1,5 +1,3 @@
-set(EACP_PRECOMPILED_SHADERS_DIR "${CMAKE_CURRENT_LIST_DIR}")
-
 option(EACP_PRECOMPILE_SHADERS
         "Compile the shaders of apps wired with eacp_add_precompiled_shaders at build time and embed the blobs. When OFF, those apps compile every shader at run time."
         ON)
@@ -216,7 +214,7 @@ function(eacp_add_precompiled_shaders app)
     # executable, a case-insensitive file system (macOS, Windows) sees one name.
     set(tool ${app}-shaders)
     set(tool_main "${CMAKE_CURRENT_BINARY_DIR}/${app}-ShaderHost/ShaderHostMain.cpp")
-    configure_file("${EACP_PRECOMPILED_SHADERS_DIR}/ShaderHostMain.cpp.in"
+    configure_file("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/ShaderHostMain.cpp.in"
             "${tool_main}" @ONLY)
 
     add_executable(${tool} "${tool_main}" ${ARG_SOURCES})
