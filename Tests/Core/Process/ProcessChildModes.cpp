@@ -19,6 +19,7 @@ constexpr auto unknownModeExitCode = 2;
 constexpr auto inputChunkSize = 4096;
 constexpr auto stopRequestTimeoutExitCode = 3;
 constexpr auto stopRequestDeadline = std::chrono::seconds {30};
+constexpr auto detachedLaunchFailedExitCode = 4;
 
 void writeAndFlush(std::FILE* stream, const std::string& text)
 {
@@ -142,6 +143,30 @@ int sleepForSecondsOnceReady(const std::string& seconds)
     return sleepForSeconds(seconds);
 }
 
+void discardInputUntilEndOfFile()
+{
+    char chunk[inputChunkSize];
+
+    while (std::fread(chunk, 1, sizeof(chunk), stdin) > 0)
+        continue;
+}
+
+int launchDetachedSleeperAndPrintItsIdOnceInputEnds(const std::string& seconds)
+{
+    discardInputUntilEndOfFile();
+
+    auto options = createChildOptions(sleepSeconds, {seconds});
+    options.detached = true;
+
+    auto sleeper = eacp::Processes::Process {std::move(options)};
+
+    if (!sleeper.launched())
+        return detachedLaunchFailedExitCode;
+
+    writeAndFlush(stdout, std::to_string(sleeper.id()) + '\n');
+    return 0;
+}
+
 struct ChildMode
 {
     std::string_view name;
@@ -158,6 +183,8 @@ constexpr ChildMode childModes[] = {
     {awaitStopRequest, writeMarkerOnStopRequest},
     {awaitStopRequestWithGrandchild, writeMarkersOnStopRequestWithGrandchild},
     {sleepWhenReady, sleepForSecondsOnceReady},
+    {launchDetachedSleeperOnceInputEnds,
+     launchDetachedSleeperAndPrintItsIdOnceInputEnds},
 };
 } // namespace
 
