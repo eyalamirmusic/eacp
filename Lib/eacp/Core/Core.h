@@ -5,6 +5,7 @@
 #include "App/Clipboard.h"
 #include "App/LoginItem.h"
 #include "Geometry/Geometry.h"
+#include "Notifications/Notifications.h"
 #include "Plugins/DynamicLibrary.h"
 #include "Plugins/HotReloadLoop.h"
 #include "Plugins/ModuleInfo.h"
