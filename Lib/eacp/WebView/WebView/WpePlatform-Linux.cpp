@@ -2,7 +2,7 @@
 
 #include "Engine/GLibUtils-Linux.h"
 
-#include <eacp/Core/Core.h>
+#include <eacp/Core/Utils/Common.h>
 
 #include <wpe/wpe-platform.h>
 

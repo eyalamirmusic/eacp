@@ -4,6 +4,8 @@
 #include "../Layers/ShapeLayer.h"
 #include "../Layers/TextLayer.h"
 
+#include <eacp/Core/Threads/Timer.h>
+
 namespace eacp::Graphics
 {
 

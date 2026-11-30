@@ -3,7 +3,7 @@
 #include <Miro/Reflect.h>
 #include <Miro/TypeExport/Context.h>
 
-#include <eacp/Core/Core.h>
+#include <eacp/Core/Utils/Common.h>
 
 // Codegen-time metadata for bridge events declared via EACP_STATE /
 // EACP_KEYED_STATE. At static-init time the macros append one EventEntry

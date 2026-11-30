@@ -4,7 +4,8 @@
 
 #include <eacp/Core/ObjC/Strings.h>
 #include <eacp/Core/Utils/Strings.h>
-#include <eacp/Graphics/Graphics.h>
+#include <eacp/Graphics/Image/Image.h>
+#include <eacp/Graphics/View/View.h>
 
 #include <algorithm>
 #include <cstdint>

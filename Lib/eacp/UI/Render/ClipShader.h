@@ -2,7 +2,7 @@
 
 #include "ClipMask.h"
 
-#include <eacp/GPU/GPU.h>
+#include <eacp/GPU/Codegen/ShaderMembers.h>
 
 namespace eacp::UI
 {

@@ -2,6 +2,8 @@
 
 #include "../Common.h"
 
+#include <eacp/Graphics/Graphics/Keyboard.h>
+
 namespace eacp::UI
 {
 // A key event as the component receiving it sees it, which is exactly as the

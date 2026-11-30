@@ -1,5 +1,6 @@
 #include "Schema.h"
 
+#include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Network/HTTPRpc/RpcServer.h>
 
 #include <iostream>

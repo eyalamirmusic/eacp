@@ -1,6 +1,8 @@
 #pragma once
 
-#include <eacp/Core/Core.h>
+#include <eacp/Core/Utils/Common.h>
+#include <eacp/Core/Utils/MemoryMappedFile.h>
+#include <eacp/Core/Utils/Range.h>
 
 #include <cstdint>
 #include <optional>

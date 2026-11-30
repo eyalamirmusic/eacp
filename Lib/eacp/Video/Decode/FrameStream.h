@@ -2,6 +2,8 @@
 
 #include "Decoder.h"
 
+#include <eacp/Core/Threads/Thread.h>
+
 #include <condition_variable>
 #include <deque>
 #include <mutex>

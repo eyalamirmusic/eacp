@@ -1,7 +1,8 @@
 #pragma once
 
-#include <eacp/Graphics/Graphics.h>
-#include <eacp/Text/Text.h>
+#include <eacp/Core/Utils/Common.h>
+#include <eacp/Graphics/Primitives/Primitives.h>
+#include <eacp/Text/Font.h>
 
 namespace eacp::UI
 {

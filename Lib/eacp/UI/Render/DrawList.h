@@ -4,8 +4,8 @@
 #include "Gradient.h"
 #include "ImageTexture.h"
 
-#include <eacp/GPUWidgets/GPUWidgets.h>
-#include <eacp/Text/Text.h>
+#include <eacp/GPUWidgets/Path/PathTessellator.h>
+#include <eacp/Text/TextRenderer.h>
 
 namespace eacp::UI
 {

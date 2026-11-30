@@ -1,5 +1,6 @@
 #pragma once
 
+#include <eacp/Core/App/App.h>
 #include <eacp/Video/Decode/Player.h>
 #include <NanoTest/NanoTest.h>
 

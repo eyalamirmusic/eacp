@@ -1,6 +1,6 @@
 #include "TestApp.h"
 #include "TestCrashGuard.h"
-#include <eacp/Core/Core.h>
+#include <eacp/Core/App/App.h>
 #include <eacp/Network/IPC/Lock.h>
 
 #include <cstdlib>

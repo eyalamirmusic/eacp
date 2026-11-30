@@ -1,6 +1,9 @@
 #include <eacp/Core/Utils/WinInclude.h>
 
 #include "TrayIcon.h"
+#include <eacp/Core/App/AppEnvironment.h>
+#include <eacp/Core/Plugins/ModuleInfo.h>
+#include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/Strings.h>
 #include "../Helpers/DarkMode-Windows.h"
 #include "../Helpers/ImageConversion-Windows.h"

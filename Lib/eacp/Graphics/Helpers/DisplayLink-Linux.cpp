@@ -2,6 +2,7 @@
 
 #include "../Window/LinuxWindowSystem-Linux.h"
 
+#include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/ThreadUtils.h>
 
 #include <algorithm>

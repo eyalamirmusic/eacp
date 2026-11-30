@@ -1,6 +1,6 @@
 #include "RpcClient.h"
 
-#include <eacp/Network/Network.h>
+#include <eacp/Network/HTTPServer/HttpServer.h>
 
 namespace eacp::HTTP::Rpc
 {

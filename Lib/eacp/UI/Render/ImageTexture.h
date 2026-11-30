@@ -2,7 +2,7 @@
 
 #include "../Common.h"
 
-#include <eacp/GPU/GPU.h>
+#include <eacp/GPU/Texture/Texture.h>
 
 #include <cstdint>
 #include <memory>

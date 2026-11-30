@@ -4,7 +4,12 @@
 #include <eacp/Core/ObjC/AutoReleasePool.h>
 #include <eacp/Core/ObjC/ObjC.h>
 #include <eacp/Core/ObjC/Strings.h>
+#include <eacp/Core/Platform/Platform.h>
+#include <eacp/Core/Threads/Async.h>
+#include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Threads/ThreadUtils.h>
 #include <eacp/Core/Utils/Files.h>
+#include <eacp/Core/Utils/MemoryMappedFile.h>
 #include <eacp/Core/Utils/StdPath.h>
 #include <eacp/Core/Utils/Strings.h>
 

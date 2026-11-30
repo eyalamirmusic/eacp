@@ -2,6 +2,11 @@
 
 #include "CoverageAtlas.h"
 
+#include <eacp/GPUWidgets/Path/CoverageBatch.h>
+#include <eacp/GPUWidgets/Path/PathRasterizer.h>
+#include <eacp/GPUWidgets/Path/PathStroker.h>
+#include <eacp/GPUWidgets/Path/PathTessellator.h>
+
 namespace eacp::UI
 {
 class Component;

@@ -1,5 +1,6 @@
 #include "Http.h"
 #include "HttpProtocol.h"
+#include <eacp/Core/Utils/Files.h>
 #include <algorithm>
 
 #include <array>
