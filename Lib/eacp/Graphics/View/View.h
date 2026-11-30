@@ -318,8 +318,9 @@ public:
     // the news along to whatever owns that surface.
     virtual void visibilityChanged(bool);
 
-    // What system chrome (status bar, notch, home indicator) covers of this view,
-    // per edge. Zero on desktop windows.
+    // What system chrome (status bar, notch, home indicator, a macOS title bar
+    // over a FullSizeContentView window) covers of this view, per edge. Zero
+    // on Windows and Linux.
     Insets getSafeAreaInsets() const;
 
     // Called by the platform on the window's content view.
