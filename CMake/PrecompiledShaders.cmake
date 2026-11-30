@@ -18,11 +18,17 @@ set(EACP_DXC_DIRECTORY "" CACHE PATH
 
 # The release the runtime's Dxc::enableFromOnlineResource fetches too
 # (Lib/eacp/GPU/Dxc), so the build and the runtime compile with one DXC.
-set(EACP_DXC_RELEASE_TAG "v1.9.2609")
+# Cache entries rather than normal variables: eacp_add_precompiled_shaders runs
+# in the consumer's directory, which a project that fetches eacp keeps outside
+# the scope this file is included in.
+set(EACP_DXC_RELEASE_TAG "v1.9.2609"
+        CACHE INTERNAL "The DirectX Shader Compiler release eacp compiles DXIL with")
 set(EACP_DXC_RELEASE_URL
-        "https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/dxc_2026_09_29.zip")
+        "https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/dxc_2026_09_29.zip"
+        CACHE INTERNAL "Where EACP_DXC_RELEASE_TAG downloads from")
 set(EACP_DXC_RELEASE_SHA256
-        "ad31b1fc8443175d204f77a611fdb3ef2ec42759bdc2f1167368de24a4a7e7f1")
+        "ad31b1fc8443175d204f77a611fdb3ef2ec42759bdc2f1167368de24a4a7e7f1"
+        CACHE INTERNAL "The SHA-256 of EACP_DXC_RELEASE_URL's archive")
 
 # EACP_SHADER_SET() names each set with __COUNTER__, which Clang 23 reports
 # under -Wpedantic as a C2y extension; every compiler eacp builds with has it.
