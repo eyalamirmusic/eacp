@@ -168,7 +168,7 @@ auto tAsyncCommandDelivers =
         std::function<void(const Message&, Miro::Completer<Message>)> {
             [](const Message& m, Miro::Completer<Message> complete)
             {
-                eacp::Threads::startDetached(
+                eacp::Threads::launch(
                     [m, complete] { complete.resolve(Message {m.text + "-done"}); });
             }});
 

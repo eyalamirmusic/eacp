@@ -259,7 +259,7 @@ struct Connection::Impl
             waking->closeTimedOut();
         };
 
-        Threads::startDetached(wait, {.name = "WebSocket Close"});
+        Threads::launch(wait, {.name = "WebSocket Close"});
     }
 
     std::string url;

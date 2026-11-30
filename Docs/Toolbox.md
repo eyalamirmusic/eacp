@@ -205,6 +205,10 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `Thread` — joining thread, `start`, `join`; `ThreadOptions` name
   ("EACP Thread"), priority (`Normal`) and `realtime` (`RealtimeOptions`,
   `forAudio`), a refusal falling back to `High` and reported by `isRealtime()`
+- `launch(body, ThreadOptions)` (`Thread.h`) — the fire-and-forget thread,
+  joined once finished and at shutdown by `joinLaunchedThreads()`;
+  `.joinAtShutdown = false` for work that can block indefinitely, which
+  shutdown then abandons. `Thread::detach` lets a member thread go
 - `setCurrentThreadRealtime(options)` (`ThreadUtils.h`) — realtime for the
   calling thread, true if it took
 - `ThreadPool` / `ThreadPool::shared()` (`ThreadPool.h`) — worker threads,

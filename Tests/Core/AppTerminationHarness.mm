@@ -78,12 +78,13 @@ int runHarnessApp(int argc, char* argv[])
 
 int main(int argc, char* argv[])
 {
-    eacp::Threads::startDetached(
+    eacp::Threads::launch(
         []
         {
             eacp::Time::sleepMS(15000);
             std::_Exit(3);
-        });
+        },
+        {.name = "Exit Watchdog", .joinAtShutdown = false});
 
     auto exitCode = runHarnessApp(argc, argv);
 

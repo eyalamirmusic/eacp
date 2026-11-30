@@ -3,6 +3,7 @@
 #include "EventLoop.h"
 #include "CallAfter.h"
 #include "Mutex.h"
+#include "Thread.h"
 #include "ThreadPool.h"
 #include "ThreadUtils-Windows.h"
 #include "../App/App.h"
@@ -550,6 +551,7 @@ void detachCurrentThreadAsMain()
 {
     stopCallAfterScheduler();
     stopSharedThreadPool();
+    joinLaunchedThreads();
     stopParentDeathWatchdog();
     stopLiveTimers();
     destroyMessageWindow();

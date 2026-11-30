@@ -464,7 +464,7 @@ Threads::Async<OnlineResource::Result> OnlineResource::start()
 
     // The registry hears the outcome even when the object is gone: the
     // file landed, or did not, whoever was waiting for it.
-    Threads::startDetached(
+    Threads::launch(
         [current, spec = std::move(plan)]
         {
             auto result = performFetch(spec, current->transfer, current->stage);
@@ -480,7 +480,7 @@ Threads::Async<OnlineResource::Result> OnlineResource::start()
                         current->promise.resolve(std::move(output));
                 });
         },
-        {.name = "Resource Fetch"});
+        {.name = "Resource Fetch", .joinAtShutdown = false});
 
     return current->promise.get();
 }

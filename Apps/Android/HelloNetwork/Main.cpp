@@ -175,7 +175,7 @@ void performOnWorker(const Work& work, const HTTP::ResponseCallback& callback)
         Threads::callAsync(deliver);
     };
 
-    Threads::startDetached(run);
+    Threads::launch(run);
 }
 
 const Array<Vertex, 3> triangleVertices = {

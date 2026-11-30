@@ -32,7 +32,8 @@ bool launchXdgOpen(const FilePath& target)
         return false;
 
     auto child = std::make_shared<Processes::Process>(std::move(opener));
-    Threads::startDetached([child] { child->wait(); }, {.name = "xdg-open Reaper"});
+    Threads::launch([child] { child->wait(); },
+                    {.name = "xdg-open Reaper", .joinAtShutdown = false});
 
     return true;
 }
