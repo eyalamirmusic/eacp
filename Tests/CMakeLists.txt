@@ -16,6 +16,8 @@ if (CMAKE_HOST_APPLE)
     add_subdirectory(AppleSetup)
 endif ()
 
+add_subdirectory(PrecompiledShaders)
+
 add_subdirectory(Network)
 
 if (TARGET eacp-export-list)
