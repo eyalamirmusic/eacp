@@ -1,7 +1,8 @@
 #pragma once
 
+#include "../Threads/Mutex.h"
+
 #include <atomic>
-#include <mutex>
 #include <optional>
 
 namespace eacp
@@ -30,7 +31,7 @@ public:
         if (auto* object = current.load(std::memory_order_acquire))
             return *object;
 
-        auto lock = std::lock_guard(mutex);
+        auto lock = Threads::ScopedLock(mutex);
 
         if (!storage)
         {
@@ -45,13 +46,13 @@ public:
 
     void release()
     {
-        auto lock = std::lock_guard(mutex);
+        auto lock = Threads::ScopedLock(mutex);
         current.store(nullptr, std::memory_order_release);
         storage.reset();
     }
 
 private:
-    std::mutex mutex;
+    Threads::Mutex mutex;
     std::optional<T> storage;
     std::atomic<T*> current {nullptr};
 };

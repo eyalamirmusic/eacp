@@ -8,6 +8,7 @@
 #include "../Spirv/SpirvCompiler.h"
 
 #include <eacp/Core/Platform/Platform.h>
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/ThreadUtils.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/FilePath.h>
@@ -1681,7 +1682,7 @@ std::uint64_t VulkanContext::submit(CommandContext* commands, const SubmitSync& 
     }
 
     {
-        auto lock = std::lock_guard<std::mutex> {getVulkanShared().getQueueMutex()};
+        auto lock = Threads::ScopedLock {getVulkanShared().getQueueMutex()};
 
         if (vkQueueSubmit2(getQueue(), 1, &submitInfo, VK_NULL_HANDLE) != VK_SUCCESS)
         {

@@ -2,17 +2,16 @@
 #include "HttpProtocol.h"
 
 #include <eacp/Core/Android/Jni.h>
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/File.h>
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <cstdio>
 #include <functional>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <stdexcept>
 #include <thread>
 
@@ -152,12 +151,19 @@ public:
     bool hasExpired() const { return expired.load(); }
 
 private:
+    static Threads::SteadyDeadline toSteadyDeadline(Clock::time_point due)
+    {
+        auto sinceEpoch = due.time_since_epoch();
+        return {std::chrono::duration_cast<std::chrono::nanoseconds>(sinceEpoch)
+                    .count()};
+    }
+
     void watch(Clock::time_point due)
     {
-        auto lock = std::unique_lock(mutex);
+        auto lock = Threads::ScopedLock(mutex);
         auto isFinished = [this] { return finished; };
 
-        if (settled.wait_until(lock, due, isFinished))
+        if (settled.waitUntil(lock, toSteadyDeadline(due), isFinished))
             return;
 
         expired.store(true);
@@ -175,11 +181,11 @@ private:
     void stopWatchdog()
     {
         {
-            auto lock = std::scoped_lock(mutex);
+            auto lock = Threads::ScopedLock(mutex);
             finished = true;
         }
 
-        settled.notify_all();
+        settled.notifyAll();
 
         if (watchdog.joinable())
             watchdog.join();
@@ -189,8 +195,8 @@ private:
     jmethodID disconnect;
     jobject connection = nullptr;
     std::thread watchdog;
-    std::mutex mutex;
-    std::condition_variable settled;
+    Threads::Mutex mutex;
+    Threads::ConditionVariable settled;
     std::atomic<bool> expired {false};
     bool finished = false;
 };
@@ -447,7 +453,8 @@ private:
     jobject openOutput(jlong bodyLength)
     {
         env->CallVoidMethod(connection, java.setDoOutput, JNI_TRUE);
-        env->CallVoidMethod(connection, java.setFixedLengthStreamingMode, bodyLength);
+        env->CallVoidMethod(
+            connection, java.setFixedLengthStreamingMode, bodyLength);
         check();
 
         auto* stream = env->CallObjectMethod(connection, java.getOutputStream);

@@ -1,16 +1,16 @@
 #pragma once
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/StdPath.h>
+#include <eacp/Core/Utils/Time.h>
 #include <eacp/Network/Network.h>
 #include <Miro/Reflect.h>
 #include <NanoTest/NanoTest.h>
 
-#include <condition_variable>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iterator>
-#include <mutex>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -164,21 +164,21 @@ struct StallGate
 
     void wait()
     {
-        auto lock = std::unique_lock(mutex);
-        opened.wait_for(lock, std::chrono::seconds(10), [this] { return isOpen; });
+        auto lock = eacp::Threads::ScopedLock(mutex);
+        opened.waitFor(lock, eacp::Time::MS {10000}, [this] { return isOpen; });
     }
 
     void release()
     {
         {
-            auto lock = std::scoped_lock(mutex);
+            auto lock = eacp::Threads::ScopedLock(mutex);
             isOpen = true;
         }
 
-        opened.notify_all();
+        opened.notifyAll();
     }
 
-    std::mutex mutex;
-    std::condition_variable opened;
+    eacp::Threads::Mutex mutex;
+    eacp::Threads::ConditionVariable opened;
     bool isOpen = false;
 };

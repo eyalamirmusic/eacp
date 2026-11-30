@@ -1,10 +1,10 @@
 #include "../D2D-Windows.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Containers.h>
 
 #include <dwrite_3.h>
 
-#include <mutex>
 #include <string>
 
 // The shared font collection — the Windows stand-in for CoreText's process-wide
@@ -172,7 +172,7 @@ class FontRegistry
 public:
     ComPtr<IDWriteFontCollection> collection()
     {
-        const auto lock = std::lock_guard {mutex};
+        const auto lock = Threads::ScopedLock {mutex};
 
         if (!current)
             if (auto* factory = getDWriteFactory())
@@ -188,7 +188,7 @@ public:
         if (factory == nullptr || data == nullptr || size <= 0)
             return std::nullopt;
 
-        const auto lock = std::lock_guard {mutex};
+        const auto lock = Threads::ScopedLock {mutex};
 
         if (!loader)
         {
@@ -268,7 +268,7 @@ private:
         return true;
     }
 
-    std::mutex mutex;
+    Threads::Mutex mutex;
     ComPtr<IDWriteInMemoryFontFileLoader> loader;
     Vector<ComPtr<IDWriteFontFile>> files;
     ComPtr<IDWriteFontCollection> current;

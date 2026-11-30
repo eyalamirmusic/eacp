@@ -1,9 +1,9 @@
 #include "Common.h"
+#include <eacp/Core/Threads/Mutex.h>
 #include <filesystem>
 #include <fstream>
 #include <thread>
 #include <algorithm>
-#include <mutex>
 
 using namespace nano;
 using eacp::Vector;
@@ -498,7 +498,7 @@ auto tThreadPoolModeAssignsDistinctRemotePorts =
 
     constexpr auto clients = 4;
 
-    auto remotePortsMutex = std::mutex();
+    auto remotePortsMutex = eacp::Threads::Mutex();
     auto remotePorts = Vector<int>();
     auto arrived = std::atomic<int> {0};
     auto allOpenAtOnce = std::atomic<bool> {false};
@@ -510,7 +510,7 @@ auto tThreadPoolModeAssignsDistinctRemotePorts =
     auto holdUntilAllArrive = [&](const Request& req)
     {
         {
-            auto lock = std::lock_guard(remotePortsMutex);
+            auto lock = eacp::Threads::ScopedLock(remotePortsMutex);
             remotePorts.push_back(req.remotePort);
         }
 
@@ -545,7 +545,7 @@ auto tThreadPoolModeAssignsDistinctRemotePorts =
     for (auto& r: out.responses)
         check(r.statusCode == 200);
 
-    auto lock = std::lock_guard(remotePortsMutex);
+    auto lock = eacp::Threads::ScopedLock(remotePortsMutex);
     check(remotePorts.size() == clients);
     for (auto p: remotePorts)
         check(p > 0 && p != port);

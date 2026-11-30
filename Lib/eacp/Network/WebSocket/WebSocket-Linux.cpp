@@ -1,13 +1,14 @@
 #include "Backend.h"
 #include "Protocol.h"
 
+#include <eacp/Core/Threads/Mutex.h>
+
 #include <curl/curl.h>
 
 #include <atomic>
 #include <cstddef>
 #include <deque>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -416,7 +417,7 @@ private:
 
     bool takeNextOutbound()
     {
-        auto lock = std::lock_guard(mutex);
+        auto lock = Threads::ScopedLock(mutex);
 
         if (outbound.empty())
             return false;
@@ -584,7 +585,7 @@ private:
     {
         if (pending.has_value() && pending->offset > 0)
         {
-            auto lock = std::lock_guard(mutex);
+            auto lock = Threads::ScopedLock(mutex);
             outbound.push_front(WebSocketOutbound {payload, flags, 0});
             return;
         }
@@ -629,7 +630,7 @@ private:
             return;
 
         {
-            auto lock = std::lock_guard(mutex);
+            auto lock = Threads::ScopedLock(mutex);
             outbound.push_back(WebSocketOutbound {std::move(payload), flags, 0});
         }
 
@@ -715,7 +716,7 @@ private:
     char errorBuffer[CURL_ERROR_SIZE] {};
 
     WebSocketWakePipe wake;
-    std::mutex mutex;
+    Threads::Mutex mutex;
     std::deque<WebSocketOutbound> outbound;
 
     std::atomic<bool> stopRequested {false};

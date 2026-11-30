@@ -1094,6 +1094,16 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   thread serves every pending callback, so N deadlines cost one thread, not N;
   `Threads::delay` is built on it (`Threads/CallAfter.cpp`)
 - `Timer`: periodic callbacks, taking either `Time::MS` or an integer Hz
+- `Mutex`, `RecursiveMutex`, `ScopedLock`, `ScopedRecursiveLock`,
+  `ConditionVariable` and `SteadyDeadline` (`Threads/Mutex.h`, which includes
+  no standard or platform header): public headers use these, never `<mutex>`
+  or `<condition_variable>`, which cost tens of milliseconds per translation
+  unit on MSVC and libstdc++. Each holds the standard type
+  (`std::mutex`, `std::recursive_mutex`, `std::condition_variable`) inline in a
+  `FixedSizeAny` (`Utils/FixedSizeAny.h`, no heap) sized for the largest
+  standard library, MSVC's, with `static_assert`s in `Mutex.cpp`, the one file
+  that includes the standard headers. Nothing is constant-initialized, so a
+  mutex is never a namespace-scope global
 - `Thread` (`Threads/Thread.h`): a joining thread whose header keeps
   `<thread>` out of public headers; the only wrapper eacp has, so new worker
   threads in headers use it. `ThreadOptions` (`name`, default "EACP Thread",

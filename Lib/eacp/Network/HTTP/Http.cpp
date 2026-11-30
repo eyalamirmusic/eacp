@@ -1,5 +1,6 @@
 #include "Http.h"
 #include "HttpProtocol.h"
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Files.h>
 #include <algorithm>
 
@@ -7,7 +8,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <mutex>
 #include <random>
 #include <sstream>
 #include <system_error>
@@ -318,19 +318,19 @@ class ErrorRecorder
 public:
     void record(std::string message)
     {
-        auto lock = std::lock_guard(mutex);
+        auto lock = Threads::ScopedLock(mutex);
         if (firstError.empty())
             firstError = std::move(message);
     }
 
     std::string take()
     {
-        auto lock = std::lock_guard(mutex);
+        auto lock = Threads::ScopedLock(mutex);
         return firstError;
     }
 
 private:
-    std::mutex mutex;
+    Threads::Mutex mutex;
     std::string firstError;
 };
 
@@ -725,7 +725,7 @@ namespace
 {
 struct UserAgentOverride
 {
-    std::mutex mutex;
+    Threads::Mutex mutex;
     std::string agent;
 };
 
@@ -751,7 +751,7 @@ std::string platformFallbackUserAgent()
 void setDefaultUserAgent(const std::string& agent)
 {
     auto& state = userAgentOverride();
-    auto lock = std::scoped_lock(state.mutex);
+    auto lock = Threads::ScopedLock(state.mutex);
     state.agent = agent;
 }
 
@@ -759,7 +759,7 @@ std::string defaultUserAgent()
 {
     {
         auto& state = userAgentOverride();
-        auto lock = std::scoped_lock(state.mutex);
+        auto lock = Threads::ScopedLock(state.mutex);
 
         if (!state.agent.empty())
             return state.agent;

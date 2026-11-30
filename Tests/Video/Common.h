@@ -5,6 +5,7 @@
 #include <NanoTest/NanoTest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 
 namespace VideoTests

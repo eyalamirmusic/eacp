@@ -1,8 +1,7 @@
 #include "Dxc.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Singleton.h>
-
-#include <mutex>
 
 // Every backend but D3D12 compiles its own dialect, so the options are kept for
 // an app that sets them on every platform and change nothing.
@@ -13,7 +12,7 @@ namespace
 {
 struct DxcDefaultOptions
 {
-    std::mutex mutex;
+    Threads::Mutex mutex;
     Options options;
 };
 
@@ -26,14 +25,14 @@ DxcDefaultOptions& dxcDefaultOptions()
 void setOptions(Options options)
 {
     auto& stored = dxcDefaultOptions();
-    auto lock = std::lock_guard {stored.mutex};
+    auto lock = Threads::ScopedLock {stored.mutex};
     stored.options = std::move(options);
 }
 
 Options getOptions()
 {
     auto& stored = dxcDefaultOptions();
-    auto lock = std::lock_guard {stored.mutex};
+    auto lock = Threads::ScopedLock {stored.mutex};
     return stored.options;
 }
 

@@ -1,4 +1,5 @@
 #include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Core/Utils/WinInclude.h>
 #include <chrono>
@@ -14,11 +15,9 @@
 #include <winrt/Windows.Media.MediaProperties.h>
 
 #include <atomic>
-#include <condition_variable>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
-#include <mutex>
 #include <thread>
 
 // Windows capture backend (WinRT MediaCapture + MediaFrameReader). Frames arrive
@@ -107,7 +106,7 @@ struct LatestFrame
 {
     void set(const std::uint8_t* base, int width, int height, int stride)
     {
-        std::lock_guard<std::mutex> lock(mutex);
+        auto lock = Threads::ScopedLock {mutex};
 
         data.resize(width * height * 4);
         auto rowBytes = width * 4;
@@ -124,7 +123,7 @@ struct LatestFrame
 
     bool copyInto(FramePixels& out)
     {
-        std::lock_guard<std::mutex> lock(mutex);
+        auto lock = Threads::ScopedLock {mutex};
 
         if (frameWidth <= 0 || sequence == out.sequence)
             return false;
@@ -137,7 +136,7 @@ struct LatestFrame
         return true;
     }
 
-    std::mutex mutex;
+    Threads::Mutex mutex;
     Vector<std::uint8_t> data;
     int frameWidth = 0;
     int frameHeight = 0;
@@ -148,7 +147,7 @@ struct CaptureContext
 {
     void setFrameArrived(Callback callbackToUse)
     {
-        std::lock_guard<std::mutex> lock(arrivedMutex);
+        auto lock = Threads::ScopedLock {arrivedMutex};
         frameArrived = std::move(callbackToUse);
     }
 
@@ -157,7 +156,7 @@ struct CaptureContext
         auto arrived = Callback {};
 
         {
-            std::lock_guard<std::mutex> lock(arrivedMutex);
+            auto lock = Threads::ScopedLock {arrivedMutex};
             arrived = frameArrived;
         }
 
@@ -170,7 +169,7 @@ struct CaptureContext
     // Unlike `callback` this may be rewired while capture runs (CameraView
     // attaching and detaching), so access is fenced; it is copied out before
     // invoking so it never runs under the lock.
-    std::mutex arrivedMutex;
+    Threads::Mutex arrivedMutex;
     Callback frameArrived = [] {};
 };
 
@@ -255,7 +254,7 @@ struct Camera::Native
 
         // Hold the WinRT objects on this MTA thread until stop() is requested.
         {
-            std::unique_lock<std::mutex> lock(stopMutex);
+            auto lock = Threads::ScopedLock {stopMutex};
             stopCondition.wait(lock, [this] { return stopRequested.load(); });
         }
 
@@ -347,11 +346,11 @@ struct Camera::Native
             return;
 
         {
-            std::lock_guard<std::mutex> lock(stopMutex);
+            auto lock = Threads::ScopedLock {stopMutex};
             stopRequested.store(true);
         }
 
-        stopCondition.notify_all();
+        stopCondition.notifyAll();
         worker.join();
         running.store(false);
     }
@@ -361,8 +360,8 @@ struct Camera::Native
     frames::MediaFrameReader reader {nullptr};
     winrt::event_token frameToken {};
     std::thread worker;
-    std::mutex stopMutex;
-    std::condition_variable stopCondition;
+    Threads::Mutex stopMutex;
+    Threads::ConditionVariable stopCondition;
     std::atomic<bool> running {false};
     std::atomic<bool> stopRequested {false};
 };

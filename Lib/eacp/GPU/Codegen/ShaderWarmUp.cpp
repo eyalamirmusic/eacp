@@ -8,13 +8,12 @@
 #include "ShaderGraph.h"
 #include "ShaderSets.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Strings.h>
 
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <exception>
-#include <mutex>
 
 #ifndef _MSC_VER
 #include <cxxabi.h>
@@ -132,22 +131,22 @@ struct ShaderWarmUp::Job
         else if (result.total > 0)
             result.fraction = (float) result.completed / (float) result.total;
 
-        auto lock = std::lock_guard {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         result.current = current;
         return result;
     }
 
     void setCurrent(const std::string& name)
     {
-        auto lock = std::lock_guard {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         current = name;
     }
 
     void requestCancel()
     {
-        auto lock = std::lock_guard {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         cancelRequested = true;
-        wake.notify_all();
+        wake.notifyAll();
     }
 
     void waitUnlessCancelled(Time::MS duration)
@@ -155,9 +154,9 @@ struct ShaderWarmUp::Job
         if (duration.count <= 0)
             return;
 
-        auto lock = std::unique_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         auto isCancelled = [this] { return cancelRequested.load(); };
-        wake.wait_for(lock, std::chrono::milliseconds(duration.count), isCancelled);
+        wake.waitFor(lock, duration, isCancelled);
     }
 
     void announceProgress(const std::shared_ptr<Job>& self)
@@ -191,8 +190,8 @@ struct ShaderWarmUp::Job
     std::atomic<bool> cancelRequested {false};
     std::atomic<bool> abandoned {false};
 
-    mutable std::mutex mutex;
-    std::condition_variable wake;
+    mutable Threads::Mutex mutex;
+    Threads::ConditionVariable wake;
     std::string current;
 
     std::function<void(const Progress&)> onProgress = [](const Progress&) {};

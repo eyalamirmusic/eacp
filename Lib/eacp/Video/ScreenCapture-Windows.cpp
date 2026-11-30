@@ -4,6 +4,7 @@
 #include "ScreenCapture.h"
 
 #include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/Graphics/Window/CompositionHostWindow-Windows.h>
 
@@ -20,7 +21,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
-#include <mutex>
 
 // The Screen tier on Windows: Windows.Graphics.Capture taps the compositor's
 // live composite of the view's host window (2D, GPU and WebView together) and
@@ -191,7 +191,7 @@ struct WindowsScreenCapture final : ScreenCapture
     Threads::Async<void> stop() override
     {
         {
-            auto lock = std::lock_guard {frameMutex};
+            auto lock = Threads::ScopedLock {frameMutex};
             active = false;
         }
 
@@ -324,7 +324,7 @@ struct WindowsScreenCapture final : ScreenCapture
     void onFrameArrived(const capture::Direct3D11CaptureFramePool& sender,
                         const winrt::Windows::Foundation::IInspectable&)
     {
-        auto lock = std::lock_guard {frameMutex};
+        auto lock = Threads::ScopedLock {frameMutex};
 
         if (!active)
             return;
@@ -439,7 +439,7 @@ struct WindowsScreenCapture final : ScreenCapture
 
     // Held for the whole of a frame's handling, so stop() knows no frame is in
     // flight once it has the lock.
-    std::mutex frameMutex;
+    Threads::Mutex frameMutex;
     bool active = false;
 
     double timelineStart = 0.0;

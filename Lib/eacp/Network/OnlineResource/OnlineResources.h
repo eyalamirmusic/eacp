@@ -2,8 +2,9 @@
 
 #include "OnlineResource.h"
 
+#include <eacp/Core/Threads/Mutex.h>
+
 #include <functional>
-#include <mutex>
 #include <optional>
 
 namespace eacp
@@ -138,7 +139,7 @@ private:
     void reportFinished(const FilePath& path, const OnlineResource::Result& result);
     void reportRemoved(const FilePath& path);
 
-    mutable std::mutex mutex;
+    mutable Threads::Mutex mutex;
     FilePath directory;
     Vector<Record> records;
     Vector<Listener> listeners;

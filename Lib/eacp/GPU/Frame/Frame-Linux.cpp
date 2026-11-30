@@ -4,6 +4,7 @@
 #include "../Texture/MipChain.h"
 #include "../Vulkan/VulkanTypes.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Logging.h>
 
 #include <algorithm>
@@ -329,7 +330,7 @@ struct Frame::Native
         info.pSwapchains = &drawable->swapchain;
         info.pImageIndices = &drawable->imageIndex;
 
-        auto lock = std::lock_guard<std::mutex> {getVulkanShared().getQueueMutex()};
+        auto lock = Threads::ScopedLock {getVulkanShared().getQueueMutex()};
 
         drawable->presentResult = vkQueuePresentKHR(context().getQueue(), &info);
     }

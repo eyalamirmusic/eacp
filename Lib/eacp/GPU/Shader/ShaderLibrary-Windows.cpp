@@ -8,6 +8,7 @@
 #include "PrecompiledShaders.h"
 #include "ShaderSource.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Containers.h>
 #include <eacp/Core/Utils/Format.h>
 
@@ -17,7 +18,6 @@
 
 #include <cstdint>
 #include <cstring>
-#include <mutex>
 #include <optional>
 #include <utility>
 
@@ -256,7 +256,7 @@ struct ShaderLibrary::Native
         if (constants.isEmpty() || !specializable.has_value())
             return nullptr;
 
-        auto lock = std::lock_guard {variantsLock};
+        auto lock = Threads::ScopedLock {variantsLock};
 
         for (const auto& variant: variants)
             if (variant->constants == constants)
@@ -316,7 +316,7 @@ struct ShaderLibrary::Native
     bool precompiled = false;
 
     std::optional<ShaderSource> specializable;
-    mutable std::mutex variantsLock;
+    mutable Threads::Mutex variantsLock;
     mutable OwnedVector<D3D12ProgramVariant> variants;
 };
 

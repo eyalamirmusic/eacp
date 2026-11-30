@@ -5,10 +5,10 @@
 #include "Protocol.h"
 
 #include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/ThreadUtils.h>
 
 #include <atomic>
-#include <mutex>
 #include <thread>
 
 namespace eacp::WebSocket
@@ -320,7 +320,7 @@ public:
             return;
 
         {
-            auto lock = std::scoped_lock(sendMutex);
+            auto lock = Threads::ScopedLock(sendMutex);
             closeSentAt.emplace(options.closeTimeout);
         }
 
@@ -581,7 +581,7 @@ private:
 
     bool writeRaw(const std::string& bytes)
     {
-        auto lock = std::scoped_lock(sendMutex);
+        auto lock = Threads::ScopedLock(sendMutex);
 
         if (finished || !connection.isOpen())
             return false;
@@ -602,13 +602,13 @@ private:
     // this thread's read next woke to notice it.
     Time::Deadline answerDeadline()
     {
-        auto lock = std::scoped_lock(sendMutex);
+        auto lock = Threads::ScopedLock(sendMutex);
         return closeSentAt.value_or(Time::Deadline {options.closeTimeout});
     }
 
     void interruptReading()
     {
-        auto lock = std::scoped_lock(sendMutex);
+        auto lock = Threads::ScopedLock(sendMutex);
 
         if (!finished)
             connection.interrupt();
@@ -618,7 +618,7 @@ private:
     // message thread is ever sending into a stream the thread has let go.
     void finish()
     {
-        auto lock = std::scoped_lock(sendMutex);
+        auto lock = Threads::ScopedLock(sendMutex);
         finished = true;
         connection.close();
     }
@@ -632,7 +632,7 @@ private:
     std::string assembly;
     MessageType assemblyType = MessageType::text;
 
-    std::mutex sendMutex;
+    Threads::Mutex sendMutex;
     bool finished = false;
     std::optional<Time::Deadline> closeSentAt;
 
@@ -720,7 +720,7 @@ struct Server::Impl
 
     int clientCount() const
     {
-        auto lock = std::scoped_lock(clientsMutex);
+        auto lock = Threads::ScopedLock(clientsMutex);
         auto count = 0;
 
         for (const auto& [id, client]: clients)
@@ -791,7 +791,7 @@ private:
     // from it cannot reach a map entry whose thread is not there to join yet.
     void adopt(TCP::Connection peer)
     {
-        auto lock = std::scoped_lock(clientsMutex);
+        auto lock = Threads::ScopedLock(clientsMutex);
         auto id = nextId++;
 
         auto client = std::make_shared<WebSocketServerClient>(
@@ -806,7 +806,7 @@ private:
         auto leaving = ClientPointer();
 
         {
-            auto lock = std::scoped_lock(clientsMutex);
+            auto lock = Threads::ScopedLock(clientsMutex);
             auto found = clients.find(id);
 
             if (found == clients.end())
@@ -821,20 +821,20 @@ private:
 
     ClientPointer clientFor(ClientId id) const
     {
-        auto lock = std::scoped_lock(clientsMutex);
+        auto lock = Threads::ScopedLock(clientsMutex);
         auto found = clients.find(id);
         return found != clients.end() ? found->second : ClientPointer();
     }
 
     ClientMap snapshot() const
     {
-        auto lock = std::scoped_lock(clientsMutex);
+        auto lock = Threads::ScopedLock(clientsMutex);
         return clients;
     }
 
     ClientMap takeClients()
     {
-        auto lock = std::scoped_lock(clientsMutex);
+        auto lock = Threads::ScopedLock(clientsMutex);
         auto taken = std::move(clients);
         clients.clear();
         return taken;
@@ -848,7 +848,7 @@ private:
     std::atomic<bool> stopping {false};
     std::atomic<bool> failed {false};
 
-    mutable std::mutex clientsMutex;
+    mutable Threads::Mutex clientsMutex;
     ClientMap clients;
     ClientId nextId = 1;
 };

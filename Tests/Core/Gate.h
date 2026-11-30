@@ -1,10 +1,7 @@
 #pragma once
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Time.h>
-
-#include <chrono>
-#include <condition_variable>
-#include <mutex>
 
 // Every blocking wait in the thread tests gives up after this, so a bug fails
 // rather than hangs; a passing run never waits on it.
@@ -17,23 +14,21 @@ public:
     void open()
     {
         {
-            auto lock = std::lock_guard(mutex);
+            auto lock = eacp::Threads::ScopedLock(mutex);
             isOpen = true;
         }
 
-        opened.notify_all();
+        opened.notifyAll();
     }
 
     bool wait()
     {
-        auto lock = std::unique_lock(mutex);
-        return opened.wait_for(lock,
-                               std::chrono::milliseconds(threadTestBound.count),
-                               [this] { return isOpen; });
+        auto lock = eacp::Threads::ScopedLock(mutex);
+        return opened.waitFor(lock, threadTestBound, [this] { return isOpen; });
     }
 
 private:
-    std::mutex mutex;
-    std::condition_variable opened;
+    eacp::Threads::Mutex mutex;
+    eacp::Threads::ConditionVariable opened;
     bool isOpen = false;
 };

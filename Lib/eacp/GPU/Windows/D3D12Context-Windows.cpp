@@ -6,6 +6,7 @@
 
 #include "../Device/Device.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/ThreadUtils.h>
 #include <eacp/Core/Utils/Singleton.h>
 #include <eacp/Core/Utils/Strings.h>
@@ -679,7 +680,7 @@ void D3D12Shared::createDevice()
     auto created = createHardwareOrWarpDevice(onSoftwareRenderer);
 
     {
-        auto lock = std::lock_guard {referenceLock};
+        auto lock = Threads::ScopedLock {referenceLock};
         device = created;
     }
 
@@ -816,7 +817,7 @@ void D3D12Shared::createRootSignatures()
     auto renderSignature = makeRootSignature(device.get(), renderDesc);
 
     {
-        auto lock = std::lock_guard {referenceLock};
+        auto lock = Threads::ScopedLock {referenceLock};
         renderRootSignature = renderSignature;
     }
 
@@ -1197,20 +1198,20 @@ ID3D12PipelineState* D3D12Shared::getMipShader(int kind)
 
 winrt::com_ptr<ID3D12Device> D3D12Shared::deviceReference() const
 {
-    auto lock = std::lock_guard {referenceLock};
+    auto lock = Threads::ScopedLock {referenceLock};
     return device;
 }
 
 winrt::com_ptr<ID3D12RootSignature> D3D12Shared::renderRootSignatureReference() const
 {
-    auto lock = std::lock_guard {referenceLock};
+    auto lock = Threads::ScopedLock {referenceLock};
     return renderRootSignature;
 }
 
 void D3D12Shared::recreateAfterDeviceLoss()
 {
     {
-        auto lock = std::lock_guard {referenceLock};
+        auto lock = Threads::ScopedLock {referenceLock};
         renderRootSignature = nullptr;
     }
 
@@ -1225,7 +1226,7 @@ void D3D12Shared::recreateAfterDeviceLoss()
         state = nullptr;
 
     {
-        auto lock = std::lock_guard {referenceLock};
+        auto lock = Threads::ScopedLock {referenceLock};
         device = nullptr;
     }
 

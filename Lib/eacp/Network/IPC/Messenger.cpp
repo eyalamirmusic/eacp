@@ -1,11 +1,9 @@
 #include "Messenger.h"
 
 #include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Threads/Mutex.h>
 
-#include <chrono>
-#include <condition_variable>
 #include <cstdint>
-#include <mutex>
 #include <thread>
 
 namespace eacp::IPC
@@ -112,32 +110,31 @@ struct Messenger::Impl
     std::string name;
     Time::MS timeout {};
 
-    std::mutex mutex;
+    Threads::Mutex mutex;
     std::optional<Channel> channel;
 
     std::atomic<bool> stop = false;
     std::atomic<bool> workerDone = false;
     std::thread worker;
 
-    std::mutex stopMutex;
-    std::condition_variable stopSignal;
+    Threads::Mutex stopMutex;
+    Threads::ConditionVariable stopSignal;
 
     void requestStop()
     {
         {
-            auto guard = std::lock_guard {stopMutex};
+            auto guard = Threads::ScopedLock {stopMutex};
             stop = true;
         }
 
-        stopSignal.notify_all();
+        stopSignal.notifyAll();
     }
 
     void waitBeforeRetrying(Time::MS interval)
     {
-        auto guard = std::unique_lock {stopMutex};
+        auto guard = Threads::ScopedLock {stopMutex};
         auto stopped = [this] { return stop.load(); };
-        stopSignal.wait_for(
-            guard, std::chrono::milliseconds(interval.count), stopped);
+        stopSignal.waitFor(guard, interval, stopped);
     }
 };
 
@@ -165,7 +162,7 @@ Messenger::~Messenger()
     while (impl->worker.joinable() && !impl->workerDone)
     {
         {
-            auto guard = std::lock_guard {impl->mutex};
+            auto guard = Threads::ScopedLock {impl->mutex};
 
             if (impl->channel)
                 impl->channel->interrupt();
@@ -190,7 +187,7 @@ bool Messenger::finished() const
 
 bool Messenger::isConnected() const
 {
-    auto guard = std::lock_guard {impl->mutex};
+    auto guard = Threads::ScopedLock {impl->mutex};
     return impl->channel && impl->channel->isOpen();
 }
 
@@ -199,7 +196,7 @@ void Messenger::send(const std::string& message)
     if (message.size() > (std::size_t) maxMessageSize)
         throw Error("message is too large to frame");
 
-    auto guard = std::lock_guard {impl->mutex};
+    auto guard = Threads::ScopedLock {impl->mutex};
 
     if (!impl->channel || !impl->channel->isOpen())
         return;
@@ -248,7 +245,7 @@ bool Messenger::dial()
         {
             auto opened = Channel::connect(impl->name, Time::MS {0});
 
-            auto guard = std::lock_guard {impl->mutex};
+            auto guard = Threads::ScopedLock {impl->mutex};
             impl->channel.emplace(std::move(opened));
             return true;
         }
@@ -295,7 +292,7 @@ void Messenger::readUntilGone()
         return;
 
     {
-        auto guard = std::lock_guard {impl->mutex};
+        auto guard = Threads::ScopedLock {impl->mutex};
         impl->channel.reset();
     }
 

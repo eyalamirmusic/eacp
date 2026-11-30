@@ -2,6 +2,7 @@
 #include "Utf8.h"
 
 #include <eacp/Core/Android/Jni.h>
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Strings.h>
 
 #include <android/bitmap.h>
@@ -10,7 +11,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -419,7 +419,7 @@ struct AndroidMemoryFont
 // Entries are never removed or changed, so a pointer to one is safe unlocked.
 struct AndroidMemoryFonts
 {
-    std::mutex mutex;
+    Threads::Mutex mutex;
     Vector<std::unique_ptr<AndroidMemoryFont>> fonts;
 };
 
@@ -538,7 +538,7 @@ jobject
 Vector<const AndroidMemoryFont*> registeredFamilyOf(const std::string& name)
 {
     auto& registry = memoryFonts();
-    const auto lock = std::lock_guard {registry.mutex};
+    const auto lock = Threads::ScopedLock {registry.mutex};
     auto family = std::string {};
 
     for (const auto& font: registry.fonts)
@@ -836,7 +836,7 @@ struct GlyphRasterizer::Native
 
     FontMetrics metrics(const FontVariant& wanted) const
     {
-        const auto lock = std::lock_guard {mutex};
+        const auto lock = Threads::ScopedLock {mutex};
         auto* env = valid ? Jni::currentEnv() : nullptr;
         auto* face = env != nullptr ? variant(env, wanted) : nullptr;
 
@@ -845,7 +845,7 @@ struct GlyphRasterizer::Native
 
     ShapedRun shape(std::string_view text, const FontVariant& wanted) const
     {
-        const auto lock = std::lock_guard {mutex};
+        const auto lock = Threads::ScopedLock {mutex};
         auto result = ShapedRun {};
         auto* env = valid ? Jni::currentEnv() : nullptr;
         auto* face = env != nullptr ? variant(env, wanted) : nullptr;
@@ -872,7 +872,7 @@ struct GlyphRasterizer::Native
                           const FontVariant& wanted,
                           const RasterRequest& raster) const
     {
-        const auto lock = std::lock_guard {mutex};
+        const auto lock = Threads::ScopedLock {mutex};
         auto result = GlyphBitmap {};
         auto* env = valid ? Jni::currentEnv() : nullptr;
         auto* face = env != nullptr ? variant(env, wanted) : nullptr;
@@ -994,7 +994,7 @@ struct GlyphRasterizer::Native
     jobject base = nullptr;
     Vector<const AndroidMemoryFont*> memoryFaces;
     mutable std::unordered_map<VariantKey, AndroidVariant, VariantKeyHash> variants;
-    mutable std::mutex mutex;
+    mutable Threads::Mutex mutex;
 };
 
 GlyphRasterizer::GlyphRasterizer(const FontRequest& request)
@@ -1059,7 +1059,7 @@ std::optional<RegisteredFont> registerMemoryFont(const void* data, int size)
         return std::nullopt;
 
     auto& registry = memoryFonts();
-    const auto lock = std::lock_guard {registry.mutex};
+    const auto lock = Threads::ScopedLock {registry.mutex};
 
     for (const auto& existing: registry.fonts)
         if (Strings::equalsCaseInsensitive(existing->postScriptName,

@@ -31,12 +31,14 @@ set(core_test_sources
         FilesOpenTests.cpp
         FilesTests.cpp
         FilesWildcardTests.cpp
+        FixedSizeAnyTests.cpp
         FormatTests.cpp
         GeometryTests.cpp
         HashTests.cpp
         HotReloadLoopTests.cpp
         MathsTests.cpp
         MemoryMappedFileTests.cpp
+        MutexTests.cpp
         PlatformTests.cpp
         PluginObjectTests.cpp
         ProcessDescendantsTests.cpp

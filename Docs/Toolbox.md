@@ -155,6 +155,11 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `Pimpl<T>` — owning pointer-to-implementation
 - `Random` — `getNext(min, max)`, `get<T>(min, max)`, optional seed
 - `Range<T>` — `start`/`length`, `end`, `contains`, `empty`
+- `FixedSizeAny<Size, Alignment>` (`FixedSizeAny.h`) — `std::any` with inline
+  storage and no heap: `emplace<T>(args...)`, `get<T>()`, `holds<T>()`,
+  `hasValue`, `reset`, in-place construction from `inPlaceType<T>`; a type that
+  does not fit fails to compile, the wrong `get<T>` asserts. Neither copyable
+  nor movable. For a header member whose type only a `.cpp` names
 - `getEnv(name)` / `getEnvValue(name)` / `setEnv` / `unsetEnv` — `Environment.h`
 - `Containers.h` — `Vector`, `OwnedVector`, `Array`, `Span`, `OwningPointer`
 - `Broadcaster.h` — `Broadcaster`, `Listener`
@@ -212,6 +217,15 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `Async<T>` / `AsyncPromise<T>` — `then(onValue, onError)`, `resolve`, `reject`
 - `runEventLoopFor(MS)` / `runEventLoopUntil(predicate, ...)` — pump the loop
 - `BinarySemaphore` / `TaskSemaphore` (`TaskSemaphore.h`) — wait with timeout
+- `Mutex` / `RecursiveMutex` + `ScopedLock` / `ScopedRecursiveLock`
+  (`Mutex.h`) — `lock`, `unlock`, `tryLock`, `ownsLock`, `mutex`. Used instead
+  of `<mutex>`, which the header never includes: the standard types are held
+  in a `FixedSizeAny` and reached only from `Mutex.cpp`. Not
+  constant-initialized, so not for a namespace-scope global; use a
+  function-local static
+- `ConditionVariable` (`Mutex.h`) — `notifyOne`/`notifyAll`, `wait`,
+  `waitFor(lock, MS[, pred])`, `waitUntil(lock, SteadyDeadline[, pred])`;
+  `SteadyDeadline::now()`/`after(MS)`/`from(steady_clock::time_point)`
 - `keepWindowsErrorReportingOn()` (`ThreadUtils-Windows.h`) — stop eacp hiding crashes from Windows Error Reporting
 
 ## Plugins — `Core/Plugins/`

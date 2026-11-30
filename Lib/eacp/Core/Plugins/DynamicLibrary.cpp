@@ -2,11 +2,11 @@
 #include "DynamicLibraryPlatform.h"
 #include "../Platform/ScopedAutoReleasePool.h"
 #include "../Threads/EventLoop.h"
+#include "../Threads/Mutex.h"
 #include "../Utils/Singleton.h"
 
 #include <map>
 #include <memory>
-#include <mutex>
 #include <utility>
 
 namespace eacp::Plugins
@@ -24,7 +24,7 @@ struct LoadedImage
 
 struct ImageRegistry
 {
-    std::mutex mutex;
+    Threads::Mutex mutex;
     std::map<std::string, LoadedImage> images;
 };
 
@@ -72,7 +72,7 @@ bool DynamicLibrary::open(const FilePath& pathToOpen)
     close();
     error.clear();
 
-    auto guard = std::lock_guard {registry().mutex};
+    auto guard = Threads::ScopedLock {registry().mutex};
     auto& entry = registry().images[pathToOpen.str()];
 
     if (entry.handle == nullptr)
@@ -99,7 +99,7 @@ void DynamicLibrary::close()
         return;
 
     {
-        auto guard = std::lock_guard {registry().mutex};
+        auto guard = Threads::ScopedLock {registry().mutex};
         auto found = registry().images.find(path);
 
         if (found != registry().images.end() && --found->second.referenceCount == 0)

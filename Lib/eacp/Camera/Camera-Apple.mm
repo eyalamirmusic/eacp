@@ -9,11 +9,11 @@
 #include <eacp/Core/ObjC/RuntimeClass.h>
 #include <eacp/Core/ObjC/Strings.h>
 #include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Threads/Mutex.h>
 
 #include <atomic>
 #include <cmath>
 #include <cstring>
-#include <mutex>
 
 // macOS capture backend (AVFoundation). One AVCaptureVideoDataOutput delivers
 // 32-bit BGRA frames on a dedicated serial queue; the delegate wraps each
@@ -41,7 +41,7 @@ struct LatestFrame
         CVPixelBufferRef previous = nullptr;
 
         {
-            std::lock_guard<std::mutex> lock(mutex);
+            auto lock = Threads::ScopedLock {mutex};
             previous = current;
             current = retained;
             ++sequence;
@@ -54,7 +54,7 @@ struct LatestFrame
     // Returns the current buffer retained (caller releases), or null.
     void* acquire()
     {
-        std::lock_guard<std::mutex> lock(mutex);
+        auto lock = Threads::ScopedLock {mutex};
 
         if (current != nullptr)
             CFRetain(current);
@@ -71,7 +71,7 @@ struct LatestFrame
         std::uint64_t copiedSequence = 0;
 
         {
-            std::lock_guard<std::mutex> lock(mutex);
+            auto lock = Threads::ScopedLock {mutex};
 
             if (current == nullptr || sequence == out.sequence)
                 return false;
@@ -106,7 +106,7 @@ struct LatestFrame
         return true;
     }
 
-    std::mutex mutex;
+    Threads::Mutex mutex;
     CVPixelBufferRef current = nullptr;
     std::uint64_t sequence = 0;
 };
@@ -118,7 +118,7 @@ struct CaptureContext
 {
     void setFrameArrived(Callback callbackToUse)
     {
-        std::lock_guard<std::mutex> lock(arrivedMutex);
+        auto lock = Threads::ScopedLock {arrivedMutex};
         frameArrived = std::move(callbackToUse);
     }
 
@@ -127,7 +127,7 @@ struct CaptureContext
         auto arrived = Callback {};
 
         {
-            std::lock_guard<std::mutex> lock(arrivedMutex);
+            auto lock = Threads::ScopedLock {arrivedMutex};
             arrived = frameArrived;
         }
 
@@ -140,7 +140,7 @@ struct CaptureContext
     // Unlike `callback` this may be rewired while capture runs (CameraView
     // attaching and detaching), so access is fenced; it is copied out before
     // invoking so it never runs under the lock.
-    std::mutex arrivedMutex;
+    Threads::Mutex arrivedMutex;
     Callback frameArrived = [] {};
 };
 
