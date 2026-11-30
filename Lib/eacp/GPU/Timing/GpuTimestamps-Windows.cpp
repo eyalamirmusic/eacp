@@ -6,6 +6,9 @@
 #include "../Device/Device.h"
 #include "../Windows/D3D12Types.h"
 
+#include <functional>
+#include <optional>
+
 // Windows/D3D12 backend. Each slot owns a timestamp query heap and the readback
 // buffer the GPU resolves it into: a query heap cannot be read by the CPU, so
 // the command list itself has to copy it somewhere that can be, which is the
@@ -44,6 +47,21 @@ struct GpuTimestamps::Native
         bool submitted = false;
     };
 
+    // A list already submitted still names these when its buffer is destroyed.
+    ~Native()
+    {
+        if (!creatingContext.has_value())
+            return;
+
+        auto& context = creatingContext->get();
+
+        for (auto& slot: slots)
+        {
+            context.deferRelease(std::move(slot.heap));
+            context.deferRelease(std::move(slot.readback));
+        }
+    }
+
     // Deferred for the same reason as the Metal backend's: this is built by
     // Device, which is not yet itself when that runs — hence the Device
     // arriving with the first slot rather than at construction.
@@ -58,6 +76,8 @@ struct GpuTimestamps::Native
 
         if (!context.isValid())
             return;
+
+        creatingContext = std::ref(context);
 
         auto* device = context.getDevice();
 
@@ -111,6 +131,8 @@ struct GpuTimestamps::Native
     }
 
     Array<Slot, slotCount> slots;
+
+    std::optional<std::reference_wrapper<D3D12Context>> creatingContext;
 
     UINT64 frequency = 0;
 
