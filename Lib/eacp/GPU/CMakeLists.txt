@@ -46,6 +46,7 @@ target_sources(eacp-gpu-codegen PRIVATE
         Codegen/UniformLayout.cpp
         Pipeline/VertexLayout.cpp
         Shader/CompilationInfo.cpp
+        Shader/Fxc.cpp
         Shader/PipelineConstants.cpp
         Shader/PrecompiledNames.cpp
         Shader/ShaderSource.cpp

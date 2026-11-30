@@ -278,7 +278,10 @@ private:
                 Precompiled::resourceName(key, suffix),
                 profile,
                 [&]
-                { return Detail::compileDxbc(generated.source, entry, profile); });
+                {
+                    return Detail::compileDxbc(
+                        generated.source, entry, profile, options.fxcOptimization);
+                });
         };
 
         if (generated.isCompute())
@@ -527,6 +530,8 @@ int runMain(int argc, const char* const* argv, const Vector<ShaderSet>& sets)
     auto noMetal = false;
     auto noDxbc = false;
     auto noSpirv = false;
+    auto fxcOptimization =
+        std::string {Fxc::optimizationName(options.fxcOptimization)};
 
     auto cli = Args::Parser {
         "ShaderCompiler",
@@ -547,11 +552,16 @@ int runMain(int argc, const char* const* argv, const Vector<ShaderSet>& sets)
         .defaultText("macosx=11.0, iphoneos=15.0, iphonesimulator=15.0");
     cli.flag("--no-metal", noMetal, "build no metallib");
     cli.flag("--no-dxbc", noDxbc, "build no DXBC");
+    cli.option("--fxc-optimization", fxcOptimization, "the level FXC compiles DXBC at")
+        .choices({"default", "skip", "0", "1", "2", "3"});
     cli.flag("--no-spirv", noSpirv, "build no SPIR-V");
     cli.flag("--verbose", options.verbose, "print every blob");
 
     if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
         return *code;
+
+    options.fxcOptimization = Fxc::parseOptimization(fxcOptimization)
+                                  .value_or(options.fxcOptimization);
 
     options.metal = options.metal && !noMetal;
     options.dxbc = options.dxbc && !noDxbc;

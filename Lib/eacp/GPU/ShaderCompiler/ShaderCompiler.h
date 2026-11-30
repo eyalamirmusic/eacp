@@ -4,6 +4,7 @@
 #include <eacp/Core/Utils/Containers.h>
 #include <eacp/Core/Utils/FilePath.h>
 #include <eacp/GPU/Codegen/Forward.h>
+#include <eacp/GPU/Shader/Fxc.h>
 
 #include <functional>
 #include <string>
@@ -62,6 +63,10 @@ struct Options
     // CMake/AppleSetup.cmake: macOS 11.0, iOS 15.0.
     Vector<std::string> metalMinimumOs;
 
+    // A blob already in outputDirectory is taken as current whatever level it
+    // was compiled at, so a directory serves one level only.
+    Fxc::Optimization fxcOptimization = Fxc::getOptimization();
+
     bool metal = Platform::isMac();
     bool dxbc = Platform::isWindows();
     bool spirv = isSpirvAvailable();
@@ -98,7 +103,7 @@ int run(const Options& options);
 // Parses the command line into Options and runs:
 //   --out <dir> --manifest <file> [--metal-sdk macosx|iphoneos|iphonesimulator]...
 //   [--metal-min-os <version>|<sdk>=<version>]... [--no-metal] [--no-dxbc]
-//   [--no-spirv] [--verbose]
+//   [--fxc-optimization default|skip|0|1|2|3] [--no-spirv] [--verbose]
 int runMain(int argc, const char* const* argv, const Vector<ShaderSet>& sets);
 int runMain(int argc, const char* const* argv);
 } // namespace eacp::GPU::ShaderCompiler

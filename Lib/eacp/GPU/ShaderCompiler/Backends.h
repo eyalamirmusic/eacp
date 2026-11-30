@@ -1,6 +1,7 @@
 #pragma once
 
 #include <eacp/Core/Utils/Containers.h>
+#include <eacp/GPU/Shader/Fxc.h>
 #include <eacp/GPU/Spirv/SpirvCompiler.h>
 
 #include <cstdint>
@@ -65,7 +66,8 @@ Blob compileMetal(const MetalTarget& target, const std::string& source);
 bool isDxbcAvailable();
 Blob compileDxbc(const std::string& source,
                  const std::string& entry,
-                 const char* profile);
+                 const char* profile,
+                 Fxc::Optimization optimization);
 
 // Every target a Vulkan device may ask for where eacp-spirv is built, and none
 // where it is not.

@@ -5,6 +5,10 @@ option(EACP_PRECOMPILE_SHADERS
 set(EACP_PRECOMPILE_SHADER_BACKENDS "" CACHE STRING
         "The backends every eacp_add_precompiled_shaders call compiles for, from metal, dxbc and spirv, overriding each call's BACKENDS. Empty: the call's BACKENDS, else the target platform's own (metal on Apple, dxbc on Windows, spirv on Linux and Android).")
 
+set(EACP_FXC_OPTIMIZATION "default" CACHE STRING
+        "The level FXC compiles precompiled DXBC at: default, skip, 0, 1, 2 or 3. The runtime's level is Fxc::setOptimization or EACP_FXC_OPTIMIZATION in the environment.")
+set_property(CACHE EACP_FXC_OPTIMIZATION PROPERTY STRINGS default skip 0 1 2 3)
+
 # EACP_SHADER_SET() names each set with __COUNTER__, which Clang 23 reports
 # under -Wpedantic as a C2y extension; every compiler eacp builds with has it.
 include(CheckCXXCompilerFlag)
@@ -199,8 +203,13 @@ function(eacp_add_precompiled_shaders app)
         list(APPEND flags --no-metal)
     endif ()
 
+    set(output_dir "${CMAKE_CURRENT_BINARY_DIR}/${app}-PrecompiledShaders")
+
     if (NOT "dxbc" IN_LIST backends)
         list(APPEND flags --no-dxbc)
+    elseif (NOT EACP_FXC_OPTIMIZATION STREQUAL "default")
+        list(APPEND flags --fxc-optimization ${EACP_FXC_OPTIMIZATION})
+        string(APPEND output_dir "-fxc-${EACP_FXC_OPTIMIZATION}")
     endif ()
 
     if (NOT "spirv" IN_LIST backends)
@@ -223,7 +232,6 @@ function(eacp_add_precompiled_shaders app)
     eacp_allow_counter_macro(${tool})
     set_target_properties(${tool} PROPERTIES EXCLUDE_FROM_ALL ON)
 
-    set(output_dir "${CMAKE_CURRENT_BINARY_DIR}/${app}-PrecompiledShaders")
     set(manifest "${output_dir}/manifest.txt")
 
     add_custom_command(

@@ -9,7 +9,10 @@ bool isDxbcAvailable()
     return false;
 }
 
-Blob compileDxbc(const std::string&, const std::string&, const char*)
+Blob compileDxbc(const std::string&,
+                 const std::string&,
+                 const char*,
+                 Fxc::Optimization)
 {
     return Blob {false, {}, "DXBC can only be compiled on a Windows host"};
 }

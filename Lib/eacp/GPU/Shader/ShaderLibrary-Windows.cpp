@@ -5,6 +5,7 @@
 #include "../Device/Device.h"
 #include "../Windows/D3D12Types.h"
 #include "DxcCompiler-Windows.h"
+#include "FxcFlags-Windows.h"
 #include "PrecompiledShaders.h"
 #include "ShaderSource.h"
 
@@ -85,7 +86,7 @@ winrt::com_ptr<ID3DBlob> compileWithFxc(const std::string& source,
                          nullptr,
                          entry.c_str(),
                          target.fxc,
-                         D3DCOMPILE_ENABLE_STRICTNESS,
+                         Fxc::compileFlags(Fxc::getOptimization()),
                          0,
                          code.put(),
                          errors.put());

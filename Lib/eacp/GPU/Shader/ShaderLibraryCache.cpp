@@ -2,6 +2,7 @@
 
 #include "../Device/Device.h"
 #include "Dxc.h"
+#include "Fxc.h"
 #include "PrecompiledShaders.h"
 
 #include <eacp/Core/Threads/Mutex.h>
@@ -37,8 +38,11 @@ void addKeyField(Sha256& hash, std::string_view field)
 
 std::string dxcConfigurationOf(const ShaderSource& source)
 {
-    if (source.backend != ShaderBackend::DirectX || !Dxc::isEnabled())
-        return "fxc";
+    if (source.backend != ShaderBackend::DirectX)
+        return {};
+
+    if (!Dxc::isEnabled())
+        return Strings::concat("fxc ", Fxc::optimizationName(Fxc::getOptimization()));
 
     const auto status = Dxc::status();
     auto text =
