@@ -7,6 +7,7 @@
 #include <eacp/Core/Utils/TemporaryFile.h>
 #include <eacp/GPU/Codegen/ComputeKernel.h>
 #include <eacp/GPU/Codegen/ShaderSets.h>
+#include <eacp/GPU/Shader/PrecompiledD3D12.h>
 #include <eacp/GPU/ShaderCompiler/Backends.h>
 #include <eacp/GPU/ShaderCompiler/ShaderCompiler.h>
 
@@ -383,6 +384,7 @@ auto tSupersededBlobsArePruned =
     auto superseded = Vector<FilePath> {
         options.outputDirectory / "0123456789abcdef.metallib",
         options.outputDirectory / "0123456789abcdef.vs.dxbc",
+        options.outputDirectory / "0123456789abcdef.cs.dxil",
         options.outputDirectory / "0123456789abcdef.vk13spv16.frag.spv"};
     auto unrelated =
         Vector<FilePath> {options.outputDirectory / "notes.txt",
@@ -520,5 +522,146 @@ auto tMetalFlagsFollowTheMinimumOs =
 
     check(ShaderCompiler::Detail::isValidOsVersion("10.15"));
     check(!ShaderCompiler::Detail::isValidOsVersion("eleven"));
+};
+
+// The DXC release CMake/PrecompiledShaders.cmake unpacked, where the build
+// precompiles DXIL (Tests/GPU/CMakeLists.txt); nothing elsewhere.
+std::optional<FilePath> testDxcDirectory()
+{
+#ifdef EACP_TEST_DXC_DIRECTORY
+    return FilePath {EACP_TEST_DXC_DIRECTORY};
+#else
+    return std::nullopt;
+#endif
+}
+
+Vector<FilePath> blobsEndingWith(const Vector<FilePath>& blobs,
+                                 std::string_view ending)
+{
+    auto matching = Vector<FilePath> {};
+
+    for (const auto& blob: blobs)
+        if (blob.fileName().ends_with(ending))
+            matching.add(blob);
+
+    return matching;
+}
+
+std::optional<Precompiled::D3D12Format> containerFormatOf(const FilePath& blob)
+{
+    const auto bytes = Files::readFile(blob);
+
+    return Precompiled::containerFormat(
+        reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size());
+}
+
+auto tDxilNeedsDxc = test("ShaderCompiler/refusesDxilWithNoCompilerToLoad") = []
+{
+    auto directory = TemporaryFile {};
+    auto options = optionsFor(directory);
+    options.dxil = true;
+
+    auto noFolder = ShaderCompiler::compile(options, {&visitTestShaders});
+    check(!noFolder.succeeded());
+    check(contains(noFolder.error,
+                   Platform::isWindows() ? "dxcompiler.dll" : "Windows host"),
+          noFolder.error);
+
+    options.dxcDirectory = directory.path();
+    Files::createDirectories(directory.path());
+
+    auto emptyFolder = ShaderCompiler::compile(options, {&visitTestShaders});
+    check(!emptyFolder.succeeded());
+    check(!Files::exists(options.manifest));
+
+    if (Platform::isWindows())
+        check(contains(emptyFolder.error, "cannot load DXC from"),
+              emptyFolder.error);
+};
+
+auto tRecordsItsSettings =
+    test("ShaderCompiler/recordsTheCompilerSettingsBesideTheBlobs") = []
+{
+    auto directory = TemporaryFile {};
+    auto options = optionsFor(directory);
+
+    auto report = ShaderCompiler::compile(options, {&visitTestShaders});
+    check(report.succeeded(), report.error);
+
+    const auto settings = Files::readFile(
+        options.outputDirectory / std::string {ShaderCompiler::settingsFileName});
+
+    check(contains(settings, "dxbc: fxc default") == options.dxbc, settings);
+    check(!contains(settings, "dxil"), settings);
+};
+
+auto tAnotherFxcLevelRecompiles =
+    test("ShaderCompiler/anotherFxcLevelRecompilesTheDxbcAndOnlyThat") = []
+{
+    if (!Platform::isWindows())
+        return;
+
+    auto directory = TemporaryFile {};
+    auto options = optionsFor(directory);
+    auto sets = Vector<ShaderCompiler::ShaderSet> {&visitTestShaders};
+
+    auto standard = ShaderCompiler::compile(options, sets);
+    check(standard.succeeded(), standard.error);
+
+    options.fxcOptimization = Fxc::Optimization::skip;
+    auto skipped = ShaderCompiler::compile(options, sets);
+    check(skipped.succeeded(), skipped.error);
+    check(skipped.compiled == blobsEndingWith(skipped.blobs, ".dxbc"));
+    check(skipped.compiled.size() == 3);
+
+    auto again = ShaderCompiler::compile(options, sets);
+    check(again.succeeded(), again.error);
+    check(again.compiled.empty());
+};
+
+auto tCompilesDxilBesideDxbc =
+    test("ShaderCompiler/compilesDxilBesideDxbcWithTheRuntimesFlags") = []
+{
+    auto dxc = testDxcDirectory();
+
+    if (!dxc)
+        return;
+
+    auto directory = TemporaryFile {};
+    auto options = optionsFor(directory);
+    auto sets = Vector<ShaderCompiler::ShaderSet> {&visitTestShaders};
+    options.dxil = true;
+    options.dxcDirectory = *dxc;
+
+    auto report = ShaderCompiler::compile(options, sets);
+    check(report.succeeded(), report.error);
+
+    auto dxil = blobsEndingWith(report.blobs, ".dxil");
+    auto dxbc = blobsEndingWith(report.blobs, ".dxbc");
+    check(dxil.size() == 3);
+    check(dxbc.size() == 3);
+
+    for (const auto& blob: dxil)
+        check(containerFormatOf(blob) == Precompiled::D3D12Format::dxil, blob.str());
+
+    for (const auto& blob: dxbc)
+        check(containerFormatOf(blob) == Precompiled::D3D12Format::dxbc, blob.str());
+
+    const auto settings = Files::readFile(
+        options.outputDirectory / std::string {ShaderCompiler::settingsFileName});
+    check(contains(settings, "dxil: dxc 1."), settings);
+    check(contains(settings, " -O1\n"), settings);
+
+    options.dxcArguments = {"-O2"};
+    auto reflagged = ShaderCompiler::compile(options, sets);
+    check(reflagged.succeeded(), reflagged.error);
+    check(reflagged.compiled == blobsEndingWith(reflagged.blobs, ".dxil"));
+
+    options.dxil = false;
+    auto withoutDxil = ShaderCompiler::compile(options, sets);
+    check(withoutDxil.succeeded(), withoutDxil.error);
+    check(withoutDxil.compiled.empty());
+    check(withoutDxil.removed.size() == 3);
+    check(blobsEndingWith(withoutDxil.blobs, ".dxil").empty());
 };
 } // namespace ShaderCompilerTests

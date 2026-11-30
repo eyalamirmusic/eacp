@@ -1043,8 +1043,12 @@ const D3D12Shared::DepthResolveShader&
     desc.DSVFormat = depthAttachmentFormat(withStencil);
     desc.SampleDesc.Count = 1;
 
-    device->CreateGraphicsPipelineState(
+    const auto hr = device->CreateGraphicsPipelineState(
         &desc, __uuidof(ID3D12PipelineState), shader.state.put_void());
+
+    if (FAILED(hr))
+        LOGF("D3D12Context: the depth-resolve pipeline failed (0x{:08X})",
+             static_cast<unsigned>(hr));
 
     return shader;
 }
@@ -1190,8 +1194,12 @@ ID3D12PipelineState* D3D12Shared::getMipShader(int kind)
     desc.pRootSignature = computeRootSignature.get();
     desc.CS = {code->GetBufferPointer(), code->GetBufferSize()};
 
-    device->CreateComputePipelineState(
+    const auto hr = device->CreateComputePipelineState(
         &desc, __uuidof(ID3D12PipelineState), state.put_void());
+
+    if (FAILED(hr))
+        LOGF("D3D12Context: a mip-generation pipeline failed (0x{:08X})",
+             static_cast<unsigned>(hr));
 
     return state.get();
 }

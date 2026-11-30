@@ -202,6 +202,18 @@ its README.
   [Lib/eacp/GPU/README.md](../Lib/eacp/GPU/README.md), "Compiling shaders at
   build time".
 
+- `EACP_PRECOMPILE_DXIL` (default `ON`) — wherever DXBC is precompiled, also
+  precompiles DXIL with DXC for Shader Model 6.0 devices and embeds both; each
+  device loads the one it runs (a Shader Model 6.0 device DXIL, unless the app
+  prefers DXBC at run time), so an app needs no DXC on the user's machine.
+  The build's DXC is `EACP_DXC_DIRECTORY` (default empty: the folder holding
+  `dxcompiler.dll`) or the pinned release, downloaded once at configure time
+  into `CPM_SOURCE_CACHE` or `<build>/_deps/eacp-dxc`; a configure that cannot
+  get it fails and says to set `EACP_DXC_DIRECTORY` or turn this `OFF`.
+  `EACP_PRECOMPILE_FXC_OPTIMIZATION` (default `default`; `skip`, `0`..`3`) is
+  the level FXC compiles the precompiled DXBC at, independent of the run-time
+  level.
+
 - `EACP_VERBOSE_CONFIGURE` (default `OFF`) — prints the configure detail a
   clean configure leaves out: the FetchContent population of the
   `DOWNLOAD_ONLY` Vulkan sources, the pkg-config and `find_package` probes

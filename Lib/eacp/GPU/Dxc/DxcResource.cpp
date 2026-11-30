@@ -9,9 +9,8 @@ namespace eacp::GPU::Dxc
 {
 namespace
 {
-constexpr auto dxcReleaseTag = "v1.9.2609";
-constexpr auto dxcReleaseUrl = "https://github.com/microsoft/DirectXShaderCompiler/"
-                               "releases/download/v1.9.2609/dxc_2026_09_29.zip";
+constexpr auto dxcReleaseTag = EACP_DXC_RELEASE_TAG;
+constexpr auto dxcReleaseUrl = EACP_DXC_RELEASE_URL;
 
 FilePath fetchRelease(const OnlineResource::Info& info, const FilePath& directory)
 {
