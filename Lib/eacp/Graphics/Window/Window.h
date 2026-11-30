@@ -113,9 +113,10 @@ struct WindowOptions
     // is the locked one however the callbacks moved the size around.
     SizeConstraint effectiveSizeConstraint() const;
 
-    // The content size the window opens at: width/height put through the
-    // rule, so a window is never made in a shape it would refuse to be
-    // dragged into. Width wins where the two disagree.
+    // The content size the window opens at: width/height floored at
+    // minWidth/minHeight and put through the rule, so a window is never made
+    // in a size it would refuse to be dragged into. Width wins where the two
+    // disagree.
     Point effectiveInitialSize() const;
 
     // The content size a programmatic resize (Window::setSize) lands on:

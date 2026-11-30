@@ -56,8 +56,7 @@ SizeConstraint WindowOptions::effectiveSizeConstraint() const
 
 Point WindowOptions::effectiveInitialSize() const
 {
-    return effectiveSizeConstraint()(
-        {{(float) width, (float) height}, ResizeAxis::Both});
+    return effectiveSize({(float) width, (float) height});
 }
 
 Point WindowOptions::effectiveSize(Point size) const
