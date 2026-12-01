@@ -94,9 +94,12 @@ if (APPLE AND NOT IOS)
     list(APPEND core_test_sources AppTerminationTests.cpp)
 endif ()
 
-# The Foundation and Core Foundation string bridges in ObjC/Strings.h.
+# The Foundation string bridges in ObjC/Strings.h, and the plain C++ Core
+# Foundation ones and CFRef in Apple/.
 if (APPLE)
-    list(APPEND core_test_sources StringsTests-Apple.mm)
+    list(APPEND core_test_sources
+            CFStringsTests-Apple.cpp
+            StringsTests-Apple.mm)
 endif ()
 
 # Threads::addLoopSource, FdWatcher and the hosted pump live in
