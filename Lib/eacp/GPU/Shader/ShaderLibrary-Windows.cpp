@@ -375,7 +375,9 @@ struct ShaderLibrary::Native
     // FXC has no specialisation: each set of constants is the source compiled
     // again with their macros defined, once, and kept with what compiling it
     // said. The empty set is the library as compiled - or as precompiled, the
-    // only set a blob covers - and has no variant.
+    // only set a blob covers - and has no variant. The handler sees a variant
+    // once the lock is released; it never throws, since a variant is compiled
+    // from inside pipeline creation and compilationInfo().
     const D3D12ProgramVariant* variantFor(const PipelineConstants& constants) const
     {
         if (constants.isEmpty() || !specializable.has_value())
@@ -392,8 +394,11 @@ struct ShaderLibrary::Native
         variant.constants = constants;
         variant.program = compileProgram(
             dxc, *specializable, hlslDefinesFor(constants), variant.compilation);
-        Detail::handleShaderCompilation(Detail::makeShaderCompilation(
-            *specializable, getCompilerName(dxc), variant.compilation));
+        const auto compiled = Detail::makeShaderCompilation(
+            *specializable, getCompilerName(dxc), variant.compilation);
+        lock.unlock();
+
+        Detail::handleShaderCompilation(compiled);
         return &variant;
     }
 
@@ -482,7 +487,7 @@ ShaderLibrary::ShaderLibrary(Device& device, const ShaderSource& source)
     , pipelineConstants(source.hasPipelineConstants)
     , impl(device, source, compilation)
 {
-    Detail::handleShaderCompilation(Detail::makeShaderCompilation(
+    Detail::reportShaderCompilation(Detail::makeShaderCompilation(
         source, impl->compiler, compilation, impl->precompiled));
 }
 

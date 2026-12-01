@@ -8,7 +8,9 @@
 namespace eacp::GPU::TestSupport
 {
 // For a case that compiles a broken or warned shader on purpose: while one is
-// alive, compilations are recorded here instead of ending the process.
+// alive, warnings are not errors and every compilation is recorded here
+// instead of reaching the default handler. The outermost one puts back the
+// default handler and the policy it found.
 class ExpectedShaderDiagnostics
 {
 public:
@@ -24,8 +26,4 @@ public:
     // Threads::currentThreadId() names it.
     Vector<std::uint64_t> getHandlerThreads() const;
 };
-
-// Whether a compiler ran and reported a warning or an error: what ends a test
-// binary's process when no ExpectedShaderDiagnostics is alive.
-bool hasCompilerDiagnostics(const ShaderCompilation& compilation);
 } // namespace eacp::GPU::TestSupport

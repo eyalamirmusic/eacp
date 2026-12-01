@@ -288,7 +288,7 @@ ShaderLibrary::ShaderLibrary(Device& device, const ShaderSource& source)
     , pipelineConstants(source.hasPipelineConstants)
     , impl(device, source, compilation)
 {
-    Detail::handleShaderCompilation(Detail::makeShaderCompilation(
+    Detail::reportShaderCompilation(Detail::makeShaderCompilation(
         source, impl->compiler, compilation, impl->precompiled));
 }
 

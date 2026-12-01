@@ -1404,12 +1404,32 @@ its `CompilationInfo`, the compiler that ran (`Metal`, `FXC`, `DXC` or
 `glslang`, empty where none did) and whether it was loaded precompiled. The
 handler is called for every library, clean ones included, on the thread that
 made it: the caller of `prepare()`, or a `ShaderWarmUp`'s worker for the shaders
-it warms; the build-time compiler calls it once per blob. With none set, the
-default writes each warning and error to stderr, one line per message
-(`Sky::Shader (FXC): warning 9:16 (fragment): X3206: ...`), and carries on.
-eacp's own test binaries and examples link `eacp_fail_on_shader_diagnostics`
-(`GPU/Test`), whose handler ends the process on any compiler warning or error,
-which is what keeps eacp's generated text at zero warnings on every compiler.
+it warms; the build-time compiler calls it once per blob. The default,
+`printShaderCompilationDiagnostics`, writes each warning and error to stderr,
+one line per message (`Sky::Shader (FXC): warning 9:16 (fragment): X3206:
+...`), and carries on; setting an empty handler puts it back.
+
+**Warnings are logged by default, and thrown where the process asks.**
+`setShaderWarningsAsErrors(true)`, or `EACP_SHADER_WARNINGS_AS_ERRORS=1` (or
+`true`) in the environment, which gives the first value and is read once,
+makes a library that compiled with a warning throw `ShaderCompilationError`
+(a `std::runtime_error` whose `what()` names the shader, the compiler and each
+message, and whose `compilation()` is what the handler saw) from where it was
+made: `Device::makeShaderLibrary`, `ShaderProgram::prepare` or
+`ComputeProgram::prepare`, after the handler has run. A `ShaderWarmUp` records
+it as a failure on its worker instead. The throw is the last thing the
+library's constructor does, once the compiler has returned and with no lock
+held, so it never crosses an Objective-C block, a COM callback or a
+`ShaderLibraryCache` lock, which abandons the entry and rethrows; a D3D12
+pipeline-constant variant, compiled from inside pipeline creation, is handed
+to the handler and never throws. A compile that failed does not throw either:
+its library is invalid and holds the errors, as ever. eacp's own test binaries
+link `eacp_shader_warnings_as_errors` (`GPU/Test`), which turns it on before
+`main()`, so a warning fails the case that compiled it under `ctest` and by
+hand alike, and a case that warns on purpose holds a
+`TestSupport::ExpectedShaderDiagnostics`, which turns it off and records what
+the handler is given. CI sets the variable for every step, the shader tool's
+included, so eacp's generated text stays at zero warnings on every compiler.
 
 ## Compiling shaders at build time
 
@@ -1445,8 +1465,11 @@ names `graph()`, and for a module hook `visit(graph)` takes a `ShaderGraph` and
 links. The build makes a host executable from `CMake/ShaderHostMain.cpp.in`,
 whose `main` is `ShaderCompiler::runMain(argc, argv)` over every registered set
 — and a run that finds none fails, naming the macro and `SOURCES`. A shader
-that compiles with a warning, or does not compile, fails the run too and with it
-the build, naming the shader, the target and each message.
+that does not compile fails the run too and with it the build, naming the
+shader, the target and each message. One that compiles with a warning prints
+it and is kept, unless `EACP_SHADER_WARNINGS_AS_ERRORS` is set in the build's
+environment (or the tool is passed `--warnings-as-errors`), which fails it the
+same way.
 `eacp_add_precompiled_shaders` (`CMake/PrecompiledShaders.cmake`) generates,
 builds and runs it, and embeds what it writes:
 

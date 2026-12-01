@@ -273,6 +273,35 @@ auto tWarned = test("CompilationInfoDevice/aWarningIsKeptOnASuccess") = []
     check(!handled.isPrecompiled);
 };
 
+// Under the test binaries' policy a warning is an error, so making the library
+// throws, and the handler has seen it by then. Metal reports no warning for a
+// library it builds, so there it is made as usual.
+auto tWarnedThrows =
+    test("CompilationInfoDevice/aWarningThrowsWhereWarningsAreErrors") = []
+{
+    if (!canTest())
+        return;
+
+    check(getShaderWarningsAsErrors(), "the test binaries turn it on");
+
+    if (currentBackend() == ShaderBackend::Metal)
+        return;
+
+    try
+    {
+        auto library = Device::shared().makeShaderLibrary(warnedKernel());
+        check(false, "a warned compile throws: " + describe(library));
+    }
+    catch (const ShaderCompilationError& error)
+    {
+        const auto& compilation = error.compilation();
+        check(compilation.compiler == currentCompiler(), compilation.compiler);
+        check(compilation.info.hasWarnings(), compilation.info.describe());
+        check(!compilation.info.hasErrors(), compilation.info.describe());
+        check(contains(error.what(), "compiled with warnings"), error.what());
+    }
+};
+
 auto tMetalWarning =
     test("CompilationInfoDevice/aMetalWarningComesBesideAnError") = []
 {

@@ -86,8 +86,8 @@ add_subdirectory(CpuCompute)
 # The ahead-of-time shader compiler, device-free for the same reason.
 add_subdirectory(ShaderCompiler)
 
-# The handler eacp's own tests and examples install to stay at zero shader
-# warnings (eacp_fail_on_shader_diagnostics).
+# What eacp's own tests link to treat shader warnings as errors
+# (eacp_shader_warnings_as_errors).
 add_subdirectory(Test)
 
 if (NOT EACP_HAS_GPU)

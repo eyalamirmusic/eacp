@@ -6,6 +6,7 @@
 #include <eacp/GPU/Codegen/Forward.h>
 #include <eacp/GPU/Shader/Dxc.h>
 #include <eacp/GPU/Shader/Fxc.h>
+#include <eacp/GPU/Shader/ShaderCompilation.h>
 
 #include <functional>
 #include <string>
@@ -83,13 +84,19 @@ struct Options
     bool dxbc = Platform::isWindows();
     bool spirv = isSpirvAvailable();
     bool verbose = false;
+
+    // Whether a blob that compiled with a warning fails the run. Starts as
+    // getShaderWarningsAsErrors(), so EACP_SHADER_WARNINGS_AS_ERRORS in the
+    // build's environment turns it on.
+    bool warningsAsErrors = getShaderWarningsAsErrors();
 };
 
 // What compile() did. A success deletes every blob-named file in the output
 // directory that `blobs` does not list, so the directory mirrors the manifest.
-// A compile with an error or a warning is a failure: it leaves `error` naming
-// the shader, the target and the compiler's log, removes the manifest and
-// deletes nothing. Every compile also goes to the shader compilation handler
+// A compile with an error is a failure, and so is one with a warning under
+// Options::warningsAsErrors: it leaves `error` naming the shader, the target
+// and the compiler's log, removes the manifest and deletes nothing. Every
+// compile also goes to the shader compilation handler
 // (Shader/ShaderCompilation.h).
 struct Report
 {
@@ -119,11 +126,12 @@ int run(const Options& options, const Vector<ShaderSet>& sets);
 int run(const Options& options);
 
 // Parses the command line into Options and runs, with a shader compilation
-// handler that prints nothing, since run() prints each failure itself:
+// handler that prints only the warnings of a blob that is kept, since run()
+// prints each failure itself:
 //   --out <dir> --manifest <file> [--metal-sdk macosx|iphoneos|iphonesimulator]...
 //   [--metal-min-os <version>|<sdk>=<version>]... [--no-metal] [--no-dxbc]
 //   [--fxc-optimization default|skip|0|1|2|3] [--dxc <dir>] [--no-spirv]
-//   [--verbose]
+//   [--warnings-as-errors] [--verbose]
 int runMain(int argc, const char* const* argv, const Vector<ShaderSet>& sets);
 int runMain(int argc, const char* const* argv);
 } // namespace eacp::GPU::ShaderCompiler

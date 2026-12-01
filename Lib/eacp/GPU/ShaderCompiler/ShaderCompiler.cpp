@@ -527,7 +527,7 @@ private:
     }
 
     // Hands the compile to the shader compilation handler, and fails the run on
-    // anything but a success with no warning.
+    // an error, or on a warning under Options::warningsAsErrors.
     bool isCleanCompile(const Blob& blob,
                         const OfflineCompiler& compiler,
                         const std::string& what)
@@ -547,14 +547,15 @@ private:
                 Strings::concat(current, " did not compile for ", what, ":\n", log));
         }
 
-        if (!compilation.info.hasWarnings())
+        if (!options.warningsAsErrors || !compilation.info.hasWarnings())
             return true;
 
         return fail(
             Strings::concat(current,
                             " compiled with warnings for ",
                             what,
-                            ", which fails the build:\n",
+                            ", which are errors here "
+                            "(EACP_SHADER_WARNINGS_AS_ERRORS):\n",
                             describeShaderCompilationDiagnostics(compilation)));
     }
 
@@ -708,10 +709,6 @@ int run(const Options& options)
 
 int runMain(int argc, const char* const* argv, const Vector<ShaderSet>& sets)
 {
-    // run() prints each failure with its diagnostics; the default handler would
-    // print them a second time.
-    setShaderCompilationHandler([](const ShaderCompilation&) {});
-
     auto options = Options {};
     auto noMetal = false;
     auto noDxbc = false;
@@ -746,10 +743,21 @@ int runMain(int argc, const char* const* argv, const Vector<ShaderSet>& sets)
                "compile DXIL too, with the dxcompiler.dll in this folder")
         .hint("<dir>");
     cli.flag("--no-spirv", noSpirv, "build no SPIR-V");
+    cli.flag("--warnings-as-errors",
+             options.warningsAsErrors,
+             "fail on a shader compiler warning");
     cli.flag("--verbose", options.verbose, "print every blob");
 
     if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
         return *code;
+
+    setShaderCompilationHandler(
+        [warningsAsErrors =
+             options.warningsAsErrors](const ShaderCompilation& compilation)
+        {
+            if (!warningsAsErrors && !compilation.info.hasErrors())
+                printShaderCompilationDiagnostics(compilation);
+        });
 
     options.fxcOptimization =
         Fxc::parseOptimization(fxcOptimization).value_or(options.fxcOptimization);

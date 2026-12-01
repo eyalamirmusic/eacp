@@ -11,7 +11,7 @@
 #include <eacp/GPU/ShaderCompiler/Backends.h>
 #include <eacp/GPU/ShaderCompiler/ShaderCompiler.h>
 
-#include <FailOnShaderDiagnostics.h>
+#include <ShaderWarningsAsErrors.h>
 
 // The build-time compiler over a triangle and a kernel, into a scratch
 // directory. Metal needs the Xcode Metal Toolchain, which CI's runners and a
@@ -294,13 +294,57 @@ void visitWarnedShader(const ShaderGraphVisitor& visit)
     visit(DividingByZeroKernel {}.graph());
 }
 
-auto tAWarningFailsTheBuild =
-    test("ShaderCompiler/aShaderThatWarnsFailsTheBuild") = []
+ShaderCompiler::Options metalOnlyOptionsFor(const TemporaryFile& directory)
 {
-    auto directory = TemporaryFile {};
     auto options = optionsFor(directory);
     options.dxbc = false;
     options.spirv = false;
+    return options;
+}
+
+auto tWarningsFollowThePolicy =
+    test("ShaderCompiler/warningsAreErrorsWhereTheProcessSaysSo") = []
+{
+    const auto before = getShaderWarningsAsErrors();
+
+    setShaderWarningsAsErrors(false);
+    check(!ShaderCompiler::Options {}.warningsAsErrors);
+
+    setShaderWarningsAsErrors(true);
+    check(ShaderCompiler::Options {}.warningsAsErrors);
+
+    setShaderWarningsAsErrors(before);
+};
+
+auto tAWarningIsKept = test("ShaderCompiler/aShaderThatWarnsIsKeptByDefault") = []
+{
+    auto directory = TemporaryFile {};
+    auto options = metalOnlyOptionsFor(directory);
+    options.warningsAsErrors = false;
+
+    if (!options.metal)
+        return;
+
+    auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
+    auto report = ShaderCompiler::compile(options, {&visitWarnedShader});
+
+    check(report.succeeded(), report.error);
+    check(!report.compiled.empty());
+    check(Files::exists(options.manifest));
+
+    const auto compilations = expectedDiagnostics.getCompilations();
+    check(compilations.size() == 1);
+
+    if (compilations.size() == 1)
+        check(compilations[0].info.hasWarnings(), compilations[0].info.describe());
+};
+
+auto tAWarningFailsTheBuild =
+    test("ShaderCompiler/aShaderThatWarnsFailsTheBuildWhenWarningsAreErrors") = []
+{
+    auto directory = TemporaryFile {};
+    auto options = metalOnlyOptionsFor(directory);
+    options.warningsAsErrors = true;
 
     if (!options.metal)
         return;

@@ -3,6 +3,7 @@
 #include "../Device/Device.h"
 #include "../Pipeline/RenderPipelineCache.h"
 #include "../Shader/Dxc.h"
+#include "../Shader/ShaderCompilation.h"
 #include "../Shader/ShaderLibraryCache.h"
 #include "ShaderBuilder.h"
 #include "ShaderGraph.h"
@@ -263,17 +264,36 @@ struct ShaderWarmUp::Run
             job->setCurrent(shader.name);
 
             const auto compileStarted = std::chrono::steady_clock::now();
-            const auto warmed = cache.warm(*device, shader.source, hold);
-            count(shader, warmed, result);
-
-            if (warmed.valid && shader.hasPipeline)
-                buildPipeline(shader, cache, result);
+            warm(shader, cache, hold, result);
 
             result.timings.add(
                 Timing {shader.name, millisecondsSince(compileStarted)});
 
             ++job->completed;
             job->announceProgress(job);
+        }
+    }
+
+    // A shader whose warnings are errors (setShaderWarningsAsErrors) throws
+    // out of the cache; on the worker it is a failure like any other.
+    void warm(Recorded& shader,
+              ShaderLibraryCache& cache,
+              const std::function<void()>& hold,
+              ShaderWarmUp::Result& result) const
+    {
+        try
+        {
+            const auto warmed = cache.warm(*device, shader.source, hold);
+            count(shader, warmed, result);
+
+            if (warmed.valid && shader.hasPipeline)
+                buildPipeline(shader, cache, result);
+        }
+        catch (const ShaderCompilationError& error)
+        {
+            ++result.compiled;
+            result.failures.add(
+                ShaderWarmUp::Failure {shader.name, error.compilation().info});
         }
     }
 

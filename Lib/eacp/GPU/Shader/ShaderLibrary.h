@@ -15,6 +15,8 @@ class Device;
 class ShaderLibrary
 {
 public:
+    // Throws ShaderCompilationError for a compile that warned while
+    // setShaderWarningsAsErrors is on (Shader/ShaderCompilation.h).
     ShaderLibrary(Device& device, const ShaderSource& source);
 
     const std::string& vertexEntry() const;
