@@ -489,7 +489,7 @@ std::string StageEmitter::formatSimdMatrixMultiplyAdd(const Statement& statement
                                getSimdMatrixName(statement.right),
                                accumulator);
 
-    auto step = Strings::format("{}k", accumulator);
+    auto step = nameSimdMatrixProductStep(statement.slot);
     auto term = Strings::format("{}l", accumulator);
     auto side = simdMatrixSize;
     auto barrier = formatBarrierStatement(printer.backend, indent);
@@ -523,6 +523,23 @@ std::string StageEmitter::formatSimdMatrixMultiplyAdd(const Statement& statement
             Strings::format("{} * {}u + sgmColumn + 1u", step, side)));
     source += indent + "}\n";
     return source + barrier;
+}
+
+// HLSL's for scopes its counter to the enclosing block, and FXC warns of a
+// second loop over the same accumulator reusing it, so each later product gets
+// a numbered counter of its own.
+std::string StageEmitter::nameSimdMatrixProductStep(int accumulatorSlot)
+{
+    if (simdMatrixProductCounts.size() <= accumulatorSlot)
+        simdMatrixProductCounts.resize(accumulatorSlot + 1, 0);
+
+    auto earlierProducts = simdMatrixProductCounts[accumulatorSlot]++;
+    auto step = getSimdMatrixName(accumulatorSlot) + "k";
+
+    if (earlierProducts == 0)
+        return step;
+
+    return Strings::concat(step, earlierProducts);
 }
 
 std::string StageEmitter::stageSimdMatrixOperands(const Statement& statement,

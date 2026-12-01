@@ -727,6 +727,16 @@ int ShaderGraph::addUniform(ValueType type)
     return add(std::move(node));
 }
 
+void ShaderGraph::setShaderName(const std::string& name)
+{
+    shaderNameText = name;
+}
+
+const std::string& ShaderGraph::shaderName() const
+{
+    return shaderNameText;
+}
+
 void ShaderGraph::nameUniform(int slot, const std::string& name)
 {
     setGraphResourceName(uniformNames, slot, name);

@@ -9,8 +9,10 @@
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/GPU/Codegen/ShaderBuilder.h>
 #include <eacp/GPU/Codegen/ShaderSets.h>
+#include <eacp/GPU/Shader/CompilationInfo.h>
 #include <eacp/GPU/Shader/PrecompiledD3D12.h>
 #include <eacp/GPU/Shader/PrecompiledNames.h>
+#include <eacp/GPU/Shader/ShaderCompilation.h>
 
 #include <exception>
 #include <functional>
@@ -29,6 +31,21 @@ constexpr auto noShaderSetsError =
     "no shader sets: write EACP_SHADER_SET() { visit<MyShader>(); } "
     "(eacp/GPU/Codegen/ShaderSets.h) in a translation unit listed in "
     "eacp_add_precompiled_shaders' SOURCES";
+
+// The compiler each blob format goes through, the settings key that format is
+// recorded under, and the parser for what the compiler prints.
+struct OfflineCompiler
+{
+    std::string_view format;
+    std::string_view name;
+    CompilationInfo (*parseLog)(const CompileLog& log);
+};
+
+constexpr auto metalCompiler = OfflineCompiler {"metal", "Metal", parseMetalLog};
+constexpr auto fxcCompiler = OfflineCompiler {"dxbc", "FXC", parseFxcLog};
+constexpr auto dxcCompiler = OfflineCompiler {"dxil", "DXC", parseDxcLog};
+constexpr auto glslangCompiler =
+    OfflineCompiler {"spirv", "glslang", parseGlslangLog};
 
 struct MetalPlan
 {
@@ -225,6 +242,10 @@ public:
             return;
 
         current = describeShader(set, graph, shader);
+        currentShaderName = shader.shaderName();
+
+        if (currentShaderName.empty())
+            currentShaderName = current;
 
         if (options.metal)
             compileMetal(shader);
@@ -372,7 +393,7 @@ private:
 
             produce(Precompiled::resourceName(key, plan.sdk.suffix),
                     Strings::concat(target.sdk.name, " ", target.languageStandard),
-                    "metal",
+                    metalCompiler,
                     [&] { return Detail::compileMetal(target, text); });
         }
     }
@@ -396,7 +417,7 @@ private:
                         key,
                         Precompiled::d3d12Suffix(D3D12Format::dxbc, shaderStage)),
                     fxcProfile,
-                    "dxbc",
+                    fxcCompiler,
                     [&]
                     {
                         return Detail::compileDxbc(generated.source,
@@ -411,7 +432,7 @@ private:
                         key,
                         Precompiled::d3d12Suffix(D3D12Format::dxil, shaderStage)),
                     "DXIL",
-                    "dxil",
+                    dxcCompiler,
                     [&]
                     { return dxil->compile(generated.source, entry, shaderStage); });
         };
@@ -444,7 +465,7 @@ private:
                 produce(Precompiled::spirvResourceName(key, target, spirvStage),
                         Strings::concat(Spirv::targetName(target),
                                         Precompiled::spirvStageSuffix(spirvStage)),
-                        "spirv",
+                        glslangCompiler,
                         [&]
                         {
                             return Detail::compileSpirv(
@@ -467,7 +488,7 @@ private:
 
     void produce(const std::string& fileName,
                  const std::string& what,
-                 std::string_view format,
+                 const OfflineCompiler& compiler,
                  const std::function<Blob()>& compileBlob)
     {
         if (failed())
@@ -478,7 +499,7 @@ private:
         if (report.blobs.contains(path))
             return;
 
-        if (Files::isFile(path) && isCurrent(format))
+        if (Files::isFile(path) && isCurrent(compiler.format))
         {
             report.blobs.add(path);
             note("present  " + path.str());
@@ -487,18 +508,8 @@ private:
 
         auto blob = compileBlob();
 
-        if (!blob.succeeded)
-        {
-            auto log = blob.log.empty()
-                           ? std::string {"the compiler reported nothing"}
-                           : blob.log;
-            fail(
-                Strings::concat(current, " did not compile for ", what, ":\n", log));
+        if (!isCleanCompile(blob, compiler, what))
             return;
-        }
-
-        if (!blob.log.empty())
-            note(blob.log);
 
         try
         {
@@ -513,6 +524,39 @@ private:
         report.blobs.add(path);
         report.compiled.add(path);
         note("compiled " + path.str());
+    }
+
+    // Hands the compile to the shader compilation handler, and fails the run on
+    // an error, or on a warning under Options::warningsAsErrors.
+    bool isCleanCompile(const Blob& blob,
+                        const OfflineCompiler& compiler,
+                        const std::string& what)
+    {
+        auto compilation = ShaderCompilation {};
+        compilation.shaderName = currentShaderName;
+        compilation.info = compiler.parseLog({blob.log, {}, !blob.succeeded});
+        compilation.compiler = compiler.name;
+        GPU::Detail::handleShaderCompilation(compilation);
+
+        if (!blob.succeeded)
+        {
+            auto log = blob.log.empty()
+                           ? std::string {"the compiler reported nothing"}
+                           : blob.log;
+            return fail(
+                Strings::concat(current, " did not compile for ", what, ":\n", log));
+        }
+
+        if (!options.warningsAsErrors || !compilation.info.hasWarnings())
+            return true;
+
+        return fail(
+            Strings::concat(current,
+                            " compiled with warnings for ",
+                            what,
+                            ", which are errors here "
+                            "(EACP_SHADER_WARNINGS_AS_ERRORS):\n",
+                            describeShaderCompilationDiagnostics(compilation)));
     }
 
     void note(std::string_view line) const
@@ -530,6 +574,7 @@ private:
     CompilerSettings settings;
     CompilerSettings recorded;
     std::string current;
+    std::string currentShaderName;
 };
 
 void writeManifest(const Options& options, Report& report)
@@ -698,10 +743,21 @@ int runMain(int argc, const char* const* argv, const Vector<ShaderSet>& sets)
                "compile DXIL too, with the dxcompiler.dll in this folder")
         .hint("<dir>");
     cli.flag("--no-spirv", noSpirv, "build no SPIR-V");
+    cli.flag("--warnings-as-errors",
+             options.warningsAsErrors,
+             "fail on a shader compiler warning");
     cli.flag("--verbose", options.verbose, "print every blob");
 
     if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
         return *code;
+
+    setShaderCompilationHandler(
+        [warningsAsErrors =
+             options.warningsAsErrors](const ShaderCompilation& compilation)
+        {
+            if (!warningsAsErrors && !compilation.info.hasErrors())
+                printShaderCompilationDiagnostics(compilation);
+        });
 
     options.fxcOptimization =
         Fxc::parseOptimization(fxcOptimization).value_or(options.fxcOptimization);

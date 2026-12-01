@@ -194,6 +194,8 @@ auto tThreadgroupBudgetIsReported =
 auto tKernelReportsWhatItDeclares =
     test("SharedMemory/aKernelReportsWhatItDeclares") = []
 {
+    auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
+
     auto& device = Device::shared();
 
     auto budgeted = BudgetedKernel {};

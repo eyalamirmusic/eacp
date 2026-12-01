@@ -479,6 +479,8 @@ auto tLibraryWithoutFragment =
 auto tFragmentStillRequired =
     test("VertexOnlyPipeline/aNamedFragmentEntryIsStillRequired") = []
 {
+    auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
+
     if (!Device::shared().isValid())
         return;
 

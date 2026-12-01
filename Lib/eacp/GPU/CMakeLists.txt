@@ -50,8 +50,17 @@ target_sources(eacp-gpu-codegen PRIVATE
         Shader/PipelineConstants.cpp
         Shader/PrecompiledD3D12.cpp
         Shader/PrecompiledNames.cpp
+        Shader/ShaderCompilation.cpp
         Shader/ShaderSource.cpp
         Texture/Texture.cpp)
+
+# How a shader class's C++ name is read back: MSVC's type_info names it plainly,
+# everyone else's is mangled.
+if (WIN32)
+    target_sources(eacp-gpu-codegen PRIVATE Codegen/ShaderTypeName-Windows.cpp)
+else ()
+    target_sources(eacp-gpu-codegen PRIVATE Codegen/ShaderTypeName-Default.cpp)
+endif ()
 
 # Which dialect build() calls the native one: selection only, no backend. On
 # Windows also the DXC loader, which the build tool's DXIL shares with the
@@ -76,6 +85,10 @@ add_subdirectory(CpuCompute)
 
 # The ahead-of-time shader compiler, device-free for the same reason.
 add_subdirectory(ShaderCompiler)
+
+# What eacp's own tests link to treat shader warnings as errors
+# (eacp_shader_warnings_as_errors).
+add_subdirectory(Test)
 
 if (NOT EACP_HAS_GPU)
     return ()

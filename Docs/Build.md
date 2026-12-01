@@ -544,7 +544,10 @@ and reloads a module of its own through `eacp_add_hot_reload`; a CI build in
 which that app came out static fails the configure rather than skip the
 test. Every lane
 configures with `EACP_CI_BUILD=ON` and `CMAKE_COMPILE_WARNING_AS_ERROR=ON`, so
-a warning in any compiled target fails the lane, and builds `RelWithDebInfo`:
+a warning in any compiled target fails the lane — and the workflow sets
+`EACP_SHADER_WARNINGS_AS_ERRORS=1` for every step, so a shader compiler's
+warning fails it too, in the build-time shader tool and at run time alike
+(`Lib/eacp/GPU/README.md`, "Compile messages") — and builds `RelWithDebInfo`:
 the tests run optimized code, as a shipped build does, while the link-time
 optimization eacp's targets take under `Release` stays off — it roughly
 tripled the macOS and MSVC build steps for a few seconds of test time. The

@@ -26,7 +26,7 @@ bool supportsShaderModel6(ID3D12Device* device);
 // Shader Model 6.0. The first call after the options were set loads it.
 std::shared_ptr<const Compiler> compilerFor(ID3D12Device* device);
 
-// One stage to signed DXIL in a blob, or null after logging DXC's diagnostics.
+// One stage to signed DXIL in a blob, or null.
 // Each define is a -D NAME=VALUE: a pipeline's overrides (PipelineConstants.h).
 // What DXC said - its errors, or a successful compile's warnings - is added to
 // `messages` as `stage`'s.

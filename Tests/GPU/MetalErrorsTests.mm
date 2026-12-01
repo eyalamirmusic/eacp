@@ -75,6 +75,8 @@ auto tDiagnosticsAreNotTransient =
 // only be the wait before reporting it.
 auto tBrokenSourceFailsAtOnce = test("MetalErrors/aBrokenSourceFailsOnItsFirstTry") = []
 {
+    auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
+
     auto& device = Device::shared();
 
     if (!device.isValid())

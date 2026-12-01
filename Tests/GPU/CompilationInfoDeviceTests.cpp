@@ -170,6 +170,24 @@ ShaderSource brokenFragment()
                          "#endif\n");
 }
 
+std::string_view currentCompiler()
+{
+    switch (currentBackend())
+    {
+        case ShaderBackend::Metal:
+            return "Metal";
+        case ShaderBackend::DirectX:
+            break;
+        case ShaderBackend::Vulkan:
+            return "glslang";
+    }
+
+    if (Dxc::status().state == Dxc::State::loaded)
+        return "DXC";
+
+    return "FXC";
+}
+
 std::string describe(const ShaderLibrary& library)
 {
     return library.compilationInfo().describe();
@@ -191,6 +209,8 @@ const CompilationMessage& firstOf(const CompilationInfo& info,
 
 auto tBroken = test("CompilationInfoDevice/aBrokenKernelReportsWhereItBroke") = []
 {
+    auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
+
     if (!canTest())
         return;
 
@@ -217,6 +237,8 @@ auto tBroken = test("CompilationInfoDevice/aBrokenKernelReportsWhereItBroke") = 
 
 auto tWarned = test("CompilationInfoDevice/aWarningIsKeptOnASuccess") = []
 {
+    auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
+
     if (!canTest())
         return;
 
@@ -235,11 +257,56 @@ auto tWarned = test("CompilationInfoDevice/aWarningIsKeptOnASuccess") = []
     // Metal drops the warnings of a library it builds; the others keep them.
     if (currentBackend() != ShaderBackend::Metal)
         check(info.countOf(CompilationMessageType::Warning) >= 1, describe(library));
+
+    const auto compilations = expectedDiagnostics.getCompilations();
+    check(compilations.size() == 1, describe(library));
+
+    if (compilations.size() != 1)
+        return;
+
+    const auto& handled = compilations[0];
+    check(handled.compiler == currentCompiler(), std::string {handled.compiler});
+    check(handled.shaderName == "shader " + Precompiled::keyFor(warnedKernel()),
+          handled.shaderName);
+    check(handled.info.hasWarnings() == info.hasWarnings(), handled.info.describe());
+    check(handled.info.messages.size() == info.messages.size());
+    check(!handled.isPrecompiled);
+};
+
+// Under the test binaries' policy a warning is an error, so making the library
+// throws, and the handler has seen it by then. Metal reports no warning for a
+// library it builds, so there it is made as usual.
+auto tWarnedThrows =
+    test("CompilationInfoDevice/aWarningThrowsWhereWarningsAreErrors") = []
+{
+    if (!canTest())
+        return;
+
+    check(getShaderWarningsAsErrors(), "the test binaries turn it on");
+
+    if (currentBackend() == ShaderBackend::Metal)
+        return;
+
+    try
+    {
+        auto library = Device::shared().makeShaderLibrary(warnedKernel());
+        check(false, "a warned compile throws: " + describe(library));
+    }
+    catch (const ShaderCompilationError& error)
+    {
+        const auto& compilation = error.compilation();
+        check(compilation.compiler == currentCompiler(), compilation.compiler);
+        check(compilation.info.hasWarnings(), compilation.info.describe());
+        check(!compilation.info.hasErrors(), compilation.info.describe());
+        check(contains(error.what(), "compiled with warnings"), error.what());
+    }
 };
 
 auto tMetalWarning =
     test("CompilationInfoDevice/aMetalWarningComesBesideAnError") = []
 {
+    auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
+
     if (!canTest() || currentBackend() != ShaderBackend::Metal)
         return;
 
@@ -268,6 +335,8 @@ auto tMetalWarning =
 
 auto tFragment = test("CompilationInfoDevice/aBrokenStageIsNamed") = []
 {
+    auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
+
     if (!canTest())
         return;
 
@@ -303,6 +372,8 @@ auto tFragment = test("CompilationInfoDevice/aBrokenStageIsNamed") = []
 
 auto tInvalid = test("CompilationInfoDevice/everyInvalidLibraryHoldsAnError") = []
 {
+    auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
+
     if (!canTest())
         return;
 
@@ -351,8 +422,19 @@ auto tClean = test("CompilationInfoDevice/aCleanCompileSaysNothing") = []
     if (!canTest())
         return;
 
+    auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
     auto kernel = CleanKernel {};
     const auto library = Device::shared().makeShaderLibrary(kernel.source());
+    const auto compilations = expectedDiagnostics.getCompilations();
+
+    check(compilations.size() == 1);
+
+    if (compilations.size() == 1)
+    {
+        check(compilations[0].shaderName.ends_with("::CleanKernel"),
+              compilations[0].shaderName);
+        check(compilations[0].info.messages.empty());
+    }
 
     check(library.isValid(), describe(library));
     check(library.compilationInfo().messages.empty(), describe(library));
@@ -406,6 +488,8 @@ ShaderSource valueSetKernel()
 
 auto tValueSets = test("CompilationInfoDevice/eachValueSetHasItsOwnCompile") = []
 {
+    auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
+
     if (!canTest())
         return;
 

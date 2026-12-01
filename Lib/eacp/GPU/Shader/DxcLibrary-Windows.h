@@ -46,8 +46,8 @@ public:
     std::string version() const;
 
     // -E <entry> -T <profile> -Ges, the arguments, then -D NAME=VALUE for each
-    // define. Signed DXIL, or null after logging DXC's diagnostics; what DXC
-    // said is added to `messages` as `stage`'s either way.
+    // define. Signed DXIL, or null; what DXC said is added to `messages` as
+    // `stage`'s either way.
     winrt::com_ptr<IDxcBlob> compile(const std::string& source,
                                      const std::string& entry,
                                      std::string_view profile,

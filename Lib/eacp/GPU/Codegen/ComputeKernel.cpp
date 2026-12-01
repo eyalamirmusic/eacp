@@ -1,4 +1,5 @@
 #include "ComputeKernel.h"
+#include "ShaderTypeName.h"
 #include "UniformLayout.h"
 
 #include <cassert>
@@ -91,6 +92,7 @@ void ComputeKernel::compile()
     auto buildVisitor = ShaderBuildVisitor {builder};
     reflectMembers(buildVisitor);
     define();
+    builder.setShaderName(getShaderTypeName(typeid(*this)));
     generated = builder.build();
 }
 

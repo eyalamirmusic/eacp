@@ -61,7 +61,6 @@ void reportRequiredMiss(std::string_view resourceName,
         reason,
         ", so the shader library is invalid");
 
-    LOG("GPU: ", text);
     messages.add(CompilationMessageType::Error, text);
 }
 } // namespace

@@ -133,6 +133,10 @@ private:
 
     std::string formatCompareExchange(const Statement& statement,
                                       const AtomicCall& call);
+    std::string formatAtomicWithResult(std::string_view function,
+                                       const AtomicCall& call) const;
+    std::string formatAtomicWithoutResult(std::string_view function,
+                                          const AtomicCall& call) const;
 
     std::string formatGroupReduction(const Statement& statement,
                                      const StatementScope& scope);
@@ -153,6 +157,7 @@ private:
     std::string formatMetalSimdMatrixTransfer(const Statement& statement,
                                               const SimdMatrixPatch& patch,
                                               const StatementScope& scope);
+    std::string nameSimdMatrixProductStep(int accumulatorSlot);
     std::string formatSimdMatrixMultiplyAdd(const Statement& statement,
                                             const StatementScope& scope);
     std::string stageSimdMatrixOperands(const Statement& statement,
@@ -197,5 +202,11 @@ private:
 
     // Per variable: whether its declaration was printed in a block still open.
     Vector<char> variablesInScope;
+
+    // Per variable: whether anything reads it (collectReadVariables).
+    Vector<char> readVariables;
+
+    // Per SIMD-group matrix accumulator: the multiply-adds emitted into it.
+    Vector<int> simdMatrixProductCounts;
 };
 } // namespace eacp::GPU::ShaderEmission

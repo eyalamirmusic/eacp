@@ -8,6 +8,7 @@
 #include "FxcFlags-Windows.h"
 #include "PrecompiledD3D12.h"
 #include "PrecompiledShaders.h"
+#include "ShaderCompilation.h"
 #include "ShaderSource.h"
 
 #include <eacp/Core/Threads/Mutex.h>
@@ -57,6 +58,14 @@ constexpr auto pixelTarget =
 constexpr auto computeTarget =
     StageTarget {"cs_5_0", Dxc::Detail::computeProfile, ShaderStage::Compute};
 
+std::string_view getCompilerName(const DxcCompiler& dxc)
+{
+    if (dxc != nullptr)
+        return "DXC";
+
+    return "FXC";
+}
+
 std::string fxcLogOf(ID3DBlob* errors)
 {
     if (errors == nullptr || errors->GetBufferSize() == 0)
@@ -104,9 +113,6 @@ winrt::com_ptr<ID3DBlob> compileWithFxc(const std::string& source,
 
     if (FAILED(hr))
     {
-        if (!log.empty())
-            LOG(log);
-
         if (!messages.hasErrors())
             messages.add(CompilationMessageType::Error,
                          Strings::format("D3DCompile failed (0x{:08X})",
@@ -329,14 +335,16 @@ struct ShaderLibrary::Native
         if (!loadPrecompiledOrNeedSource(source, messages))
             return;
 
-        program = compileProgram(source, {}, messages);
+        const auto dxc = Dxc::Detail::compilerFor(d3dDevice.get());
+        program = compileProgram(dxc, source, {}, messages);
+        compiler = getCompilerName(dxc);
     }
 
-    D3D12ShaderProgram compileProgram(const ShaderSource& source,
+    D3D12ShaderProgram compileProgram(const DxcCompiler& dxc,
+                                      const ShaderSource& source,
                                       const Vector<ShaderDefine>& defines,
                                       CompilationInfo& messages) const
     {
-        const auto dxc = Dxc::Detail::compilerFor(d3dDevice.get());
         auto compiled = D3D12ShaderProgram {};
 
         if (source.isCompute())
@@ -367,7 +375,9 @@ struct ShaderLibrary::Native
     // FXC has no specialisation: each set of constants is the source compiled
     // again with their macros defined, once, and kept with what compiling it
     // said. The empty set is the library as compiled - or as precompiled, the
-    // only set a blob covers - and has no variant.
+    // only set a blob covers - and has no variant. The handler sees a variant
+    // once the lock is released; it never throws, since a variant is compiled
+    // from inside pipeline creation and compilationInfo().
     const D3D12ProgramVariant* variantFor(const PipelineConstants& constants) const
     {
         if (constants.isEmpty() || !specializable.has_value())
@@ -380,9 +390,15 @@ struct ShaderLibrary::Native
                 return variant.get();
 
         auto& variant = variants.createNew();
+        const auto dxc = Dxc::Detail::compilerFor(d3dDevice.get());
         variant.constants = constants;
         variant.program = compileProgram(
-            *specializable, hlslDefinesFor(constants), variant.compilation);
+            dxc, *specializable, hlslDefinesFor(constants), variant.compilation);
+        const auto compiled = Detail::makeShaderCompilation(
+            *specializable, getCompilerName(dxc), variant.compilation);
+        lock.unlock();
+
+        Detail::handleShaderCompilation(compiled);
         return &variant;
     }
 
@@ -456,6 +472,7 @@ struct ShaderLibrary::Native
     winrt::com_ptr<ID3D12Device> d3dDevice;
     D3D12ShaderProgram program;
     bool precompiled = false;
+    std::string_view compiler;
 
     std::optional<ShaderSource> specializable;
     mutable Threads::Mutex variantsLock;
@@ -470,6 +487,8 @@ ShaderLibrary::ShaderLibrary(Device& device, const ShaderSource& source)
     , pipelineConstants(source.hasPipelineConstants)
     , impl(device, source, compilation)
 {
+    Detail::reportShaderCompilation(Detail::makeShaderCompilation(
+        source, impl->compiler, compilation, impl->precompiled));
 }
 
 void* ShaderLibrary::nativeLibrary(const PipelineConstants& constants) const

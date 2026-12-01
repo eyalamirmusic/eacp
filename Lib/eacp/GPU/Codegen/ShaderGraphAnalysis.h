@@ -97,6 +97,11 @@ struct StalenessQuery
     VisitSet& seen;
 };
 
+// One entry per variable slot: whether any expression, statement or stage
+// output reads it. A variable nothing reads is neither declared nor written,
+// an atomic's result included: Metal warns of an unused variable.
+Vector<char> collectReadVariables(const ShaderGraph& graph);
+
 enum class LoopConditions
 {
     Included,

@@ -11,6 +11,8 @@
 #include <eacp/GPU/ShaderCompiler/Backends.h>
 #include <eacp/GPU/ShaderCompiler/ShaderCompiler.h>
 
+#include <ShaderWarningsAsErrors.h>
+
 // The build-time compiler over a triangle and a kernel, into a scratch
 // directory. Metal needs the Xcode Metal Toolchain, which CI's runners and a
 // fresh Xcode lack, so its blobs are asserted only where the compiler runs.
@@ -268,6 +270,105 @@ auto tTheMacroRegistersItsSet =
                                        &negating.graph(),
                                        &byThree.graph(),
                                        &byFive.graph()})));
+};
+
+// An unsigned division by a constant zero, which compiles everywhere and which
+// the Metal compiler warns is undefined.
+struct DividingByZeroKernel final : ComputeKernel
+{
+    DividingByZeroKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        write(output, i, i / 0u);
+    }
+
+    Uniform<UIntOutputBuffer> output;
+
+    EACP_SHADER(output)
+};
+
+void visitWarnedShader(const ShaderGraphVisitor& visit)
+{
+    visit(DividingByZeroKernel {}.graph());
+}
+
+ShaderCompiler::Options metalOnlyOptionsFor(const TemporaryFile& directory)
+{
+    auto options = optionsFor(directory);
+    options.dxbc = false;
+    options.spirv = false;
+    return options;
+}
+
+auto tWarningsFollowThePolicy =
+    test("ShaderCompiler/warningsAreErrorsWhereTheProcessSaysSo") = []
+{
+    const auto before = getShaderWarningsAsErrors();
+
+    setShaderWarningsAsErrors(false);
+    check(!ShaderCompiler::Options {}.warningsAsErrors);
+
+    setShaderWarningsAsErrors(true);
+    check(ShaderCompiler::Options {}.warningsAsErrors);
+
+    setShaderWarningsAsErrors(before);
+};
+
+auto tAWarningIsKept = test("ShaderCompiler/aShaderThatWarnsIsKeptByDefault") = []
+{
+    auto directory = TemporaryFile {};
+    auto options = metalOnlyOptionsFor(directory);
+    options.warningsAsErrors = false;
+
+    if (!options.metal)
+        return;
+
+    auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
+    auto report = ShaderCompiler::compile(options, {&visitWarnedShader});
+
+    check(report.succeeded(), report.error);
+    check(!report.compiled.empty());
+    check(Files::exists(options.manifest));
+
+    const auto compilations = expectedDiagnostics.getCompilations();
+    check(compilations.size() == 1);
+
+    if (compilations.size() == 1)
+        check(compilations[0].info.hasWarnings(), compilations[0].info.describe());
+};
+
+auto tAWarningFailsTheBuild =
+    test("ShaderCompiler/aShaderThatWarnsFailsTheBuildWhenWarningsAreErrors") = []
+{
+    auto directory = TemporaryFile {};
+    auto options = metalOnlyOptionsFor(directory);
+    options.warningsAsErrors = true;
+
+    if (!options.metal)
+        return;
+
+    auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
+    auto report = ShaderCompiler::compile(options, {&visitWarnedShader});
+
+    check(!report.succeeded());
+    check(contains(report.error, "compiled with warnings"), report.error);
+    check(contains(report.error, "DividingByZeroKernel (Metal): warning"),
+          report.error);
+    check(contains(report.error, "division by zero"), report.error);
+    check(!Files::exists(options.manifest));
+
+    const auto compilations = expectedDiagnostics.getCompilations();
+    check(compilations.size() == 1);
+
+    if (compilations.size() == 1)
+    {
+        check(compilations[0].compiler == "Metal");
+        check(compilations[0].info.hasWarnings(), compilations[0].info.describe());
+        check(compilations[0].shaderName.ends_with("DividingByZeroKernel"),
+              compilations[0].shaderName);
+    }
 };
 
 auto tNoSetsIsAnError = test("ShaderCompiler/failsWithNoShaderSets") = []

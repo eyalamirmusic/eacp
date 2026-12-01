@@ -2,7 +2,6 @@
 
 #include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/Format.h>
-#include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/Utils/Strings.h>
 
 #include <algorithm>
@@ -163,7 +162,6 @@ winrt::com_ptr<IDxcBlob> Compiler::compile(const std::string& source,
     if (FAILED(hr))
     {
         const auto failure = dxcFailure("IDxcCompiler3::Compile", hr);
-        LOG("DXC: ", failure);
         messages.add(CompilationMessageType::Error, failure, stage);
         return nullptr;
     }
@@ -188,8 +186,6 @@ winrt::com_ptr<IDxcBlob> Compiler::compile(const std::string& source,
 
     if (failed)
     {
-        LOG("DXC: ", entry, " (", profile, "): ", log);
-
         if (!messages.hasErrors())
             messages.add(
                 CompilationMessageType::Error, "DXC compiled nothing", stage);
@@ -203,7 +199,6 @@ winrt::com_ptr<IDxcBlob> Compiler::compile(const std::string& source,
             std::string {"compiled to unsigned DXIL, which D3D12 refuses; the "
                          "release needs the dxil.dll it shipped beside "
                          "dxcompiler.dll"};
-        LOG("DXC: ", entry, " ", unsignedOutput);
         messages.add(CompilationMessageType::Error, unsignedOutput, stage);
         return nullptr;
     }
