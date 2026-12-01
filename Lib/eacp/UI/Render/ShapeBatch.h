@@ -30,15 +30,16 @@ struct ShapeInstance
 
     float color[4];
 
-    // Corner radius, border width (both in points), and whether this is a
-    // border at all. The last is a flag the CPU already knows rather than
-    // something the shader rederives from the width: comparing a float against
-    // zero per fragment to answer a question settled per shape is work, and the
-    // fourth slot was going spare anyway.
-    //
-    // The fourth is no longer spare: it carries which kind of gradient fills
-    // this shape, 0 for none.
-    float shape[4];
+    // The radius of each corner in points, clockwise from the top-left as
+    // CornerRadii lists them, already fitted to the box. The field takes the
+    // one of whichever quarter of the box the fragment is in, so a box rounded
+    // unevenly is the same primitive as one rounded evenly.
+    float radii[4];
+
+    // A border's width on each side in points -- left, top, right, bottom, as
+    // BorderWidths lists them. The ring is the box less the box inset by these,
+    // so a uniform border is four equal numbers rather than a case of its own.
+    float borders[4];
 
     // The four of the affine that takes a fragment into the gradient's own
     // space, its translation living in the first two of the next field. See
@@ -62,7 +63,13 @@ struct ShapeInstance
     // and whether it has one at all. A shadow is this same distance field read
     // through a ramp as wide as its blur instead of one as wide as a pixel, so
     // it is two numbers on the instance rather than a pipeline of its own.
-    float blur[2];
+    //
+    // Then whether this is a border at all, and which kind of gradient fills
+    // the shape, 0 for none. The border flag is one the CPU already knows
+    // rather than something the shader rederives from the widths: comparing
+    // floats against zero per fragment to answer a question settled per shape
+    // is work.
+    float flags[4];
 
     // Where the box that cast this shadow sits inside it -- its centre against
     // this one's, and how much larger it is on every side -- and whether the
@@ -147,11 +154,29 @@ public:
                   float cornerRadius = 0.f,
                   const GradientFill& gradient = {});
 
+    // The same with a radius per corner, fitted to the rect as fittedRadii
+    // fits them.
+    void fillRect(const Rect& rect,
+                  const Color& color,
+                  const CornerRadii& radii,
+                  const GradientFill& gradient = {});
+
     // An outline drawn inside the rect's edges.
     void drawRect(const Rect& rect,
                   const Color& color,
                   float thickness = 1.f,
                   float cornerRadius = 0.f,
+                  const GradientFill& gradient = {});
+
+    // The same with a width per side and a radius per corner: the box less
+    // the box inset by the widths, whose corners keep what is left of the
+    // outer radius once the thinner of the two sides meeting there is taken
+    // off. A side of zero is undrawn, and widths that meet across the box
+    // leave nothing to inset, so the outline fills it.
+    void drawRect(const Rect& rect,
+                  const Color& color,
+                  const BorderWidths& widths,
+                  const CornerRadii& radii = {},
                   const GradientFill& gradient = {});
 
     // A line of any orientation, with round caps -- which the distance field
@@ -204,17 +229,18 @@ private:
                   Point edgeY,
                   Point halfSize,
                   const Color& color,
-                  float cornerRadius,
-                  float borderWidth,
+                  const CornerRadii& radii,
+                  const BorderWidths& borders,
                   const GradientFill& gradient);
 
     void addAxisAlignedShape(const Rect& rect,
                              const Color& color,
-                             float cornerRadius,
-                             float borderWidth,
+                             const CornerRadii& radii,
+                             const BorderWidths& borders,
                              const GradientFill& gradient);
 
     static void setMask(ShapeInstance& instance, const Rect& maskUV);
+    static void setRadii(ShapeInstance& instance, const CornerRadii& radii);
     static void setGradient(ShapeInstance& instance, const GradientFill& gradient);
 
     const CoverageAtlas& atlas;

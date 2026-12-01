@@ -71,11 +71,12 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
         auto halfSize = instanceInput(&ShapeInstance::halfSize, 1);
         auto halfExtent = instanceInput(&ShapeInstance::halfExtent, 1);
         auto color = instanceInput(&ShapeInstance::color, 1);
-        auto shape = instanceInput(&ShapeInstance::shape, 1);
+        auto radii = instanceInput(&ShapeInstance::radii, 1);
+        auto borders = instanceInput(&ShapeInstance::borders, 1);
         auto mask = instanceInput(&ShapeInstance::mask, 1);
         auto gradient = instanceInput(&ShapeInstance::gradient, 1);
         auto gradientRamp = instanceInput(&ShapeInstance::gradientRamp, 1);
-        auto blur = instanceInput(&ShapeInstance::blur, 1);
+        auto flags = instanceInput(&ShapeInstance::flags, 1);
         auto caster = instanceInput(&ShapeInstance::caster, 1);
 
         auto position = origin + corner.x() * edgeX + corner.y() * edgeY;
@@ -90,14 +91,15 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
 
         auto fragHalfSize = varying(halfSize);
         auto fragColor = varying(color);
-        auto fragShape = varying(shape);
+        auto fragRadii = varying(radii);
+        auto fragBorders = varying(borders);
 
         // Where this fragment is in the space the gradient was placed in, which
         // is the same space the box is expressed in.
         auto fragPosition = varying(position);
         auto fragGradient = varying(gradient);
         auto fragGradientRamp = varying(gradientRamp);
-        auto fragBlur = varying(blur);
+        auto fragFlags = varying(flags);
         auto fragCaster = varying(caster);
 
         // Where in the atlas this fragment reads. A zero-sized rect collapses
@@ -105,8 +107,20 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
         // is given.
         auto maskUV = varying(mask.xy() + corner * mask.zw());
 
-        auto radius = fragShape.x();
-        auto borderWidth = fragShape.y();
+        // The radius of whichever quarter of a box the point is in, taken from
+        // four listed clockwise from the top-left: right of centre takes a
+        // right-hand corner, below it a bottom one. Selected rather than
+        // branched, so an evenly rounded box pays three mixes for the radius it
+        // already had.
+        auto quarterRadius = [](auto point, auto cornerRadii)
+        {
+            auto right = step(0.f, point.x());
+            auto below = step(0.f, point.y());
+            auto top = mix(cornerRadii.x(), cornerRadii.y(), right);
+            auto bottom = mix(cornerRadii.w(), cornerRadii.z(), right);
+
+            return mix(top, bottom, below);
+        };
 
         // The rounded-box field: distance to the box shrunk by the radius, then
         // let back out by it. Negative inside, positive outside, and correct in
@@ -120,17 +134,48 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
             return outside + inside - cornerRadius;
         };
 
+        auto radius = quarterRadius(local, fragRadii);
         auto distance = roundedBox(local, fragHalfSize, radius);
 
-        // The same field read as a ring, for a border: distance from the band
-        // that sits just inside the edge.
-        auto halfBorder = borderWidth * 0.5f;
-        auto ring = abs(distance + halfBorder) - halfBorder;
+        // A border is the box less the box inset by its widths. The inset box
+        // moves toward the thinner sides, and is smaller by half of each pair.
+        auto leftWidth = fragBorders.x();
+        auto topWidth = fragBorders.y();
+        auto rightWidth = fragBorders.z();
+        auto bottomWidth = fragBorders.w();
+
+        auto innerCentre =
+            float2((leftWidth - rightWidth) * 0.5f, (topWidth - bottomWidth) * 0.5f);
+        auto innerHalfSize = fragHalfSize
+                             - float2((leftWidth + rightWidth) * 0.5f,
+                                      (topWidth + bottomWidth) * 0.5f);
+
+        // Its corners keep what is left of the outer radius once the thinner
+        // of the two sides meeting at each is taken off it: concentric for a
+        // uniform border, and a crescent for a rounded box ruled along one
+        // edge. Square where the border is wider than the corner was round,
+        // which is what the inset of a rounded box is; and never more than the
+        // inset box can hold.
+        auto innerRadii = max(0.f,
+                              fragRadii
+                                  - float4(min(leftWidth, topWidth),
+                                           min(topWidth, rightWidth),
+                                           min(rightWidth, bottomWidth),
+                                           min(bottomWidth, leftWidth)));
+
+        auto innerLocal = local - innerCentre;
+        auto innerRadius = min(quarterRadius(innerLocal, innerRadii),
+                               max(0.f, min(innerHalfSize.x(), innerHalfSize.y())));
+        auto inner = roundedBox(innerLocal, innerHalfSize, innerRadius);
+
+        // Inside the outer box and outside the inner one -- exact at the edges
+        // that matter, which are the only places the ramp reads it.
+        auto ring = max(distance, -inner);
 
         // Selected rather than branched, because a border and a fill differ only
         // in which distance is measured -- and carrying both is cheaper than two
         // pipelines and the batch break between them.
-        auto shapeDistance = mix(distance, ring, fragShape.z());
+        auto shapeDistance = mix(distance, ring, fragFlags.z());
 
         // Half a device pixel each side of the edge, which is the widest ramp
         // that still reads as a hard edge rather than a blur.
@@ -144,7 +189,7 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
         auto ramp = [&](auto edgeDistance)
         {
             return smoothstep(
-                0.f, 1.f, clamp(0.5f - edgeDistance * fragBlur.x(), 0.f, 1.f));
+                0.f, 1.f, clamp(0.5f - edgeDistance * fragFlags.x(), 0.f, 1.f));
         };
 
         // Along the box's own axes, and multiplied: a blurred rectangle is
@@ -162,7 +207,7 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
         // offset or spread alone is the box's own shape, drawn where the box
         // is not, and the ramp would have nothing to run across.
         auto blurred = mix(
-            hardEdge, min(ramp(shapeDistance), axes), step(0.0001f, fragBlur.x()));
+            hardEdge, min(ramp(shapeDistance), axes), step(0.0001f, fragFlags.x()));
 
         // The box that cast this shadow, in the shadow's own space: where the
         // shadow is *not*. CSS casts a shadow as though the box were opaque, so
@@ -186,7 +231,7 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
         // and a fill are one pipeline, so a card and the shadow under it go out
         // in one instanced draw.
         auto shadow = mix(outerShadow, insetShadow, fragCaster.w());
-        auto fieldCoverage = mix(hardEdge, shadow, fragBlur.y());
+        auto fieldCoverage = mix(hardEdge, shadow, fragFlags.y());
 
         // Every shape pays this fetch, and that is the deliberate trade: a
         // rectangle reads the one opaque texel -- in cache for the whole frame,
@@ -206,7 +251,7 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
                                  fragPosition,
                                  fragGradient,
                                  fragGradientRamp,
-                                 fragShape.w(),
+                                 fragFlags.w(),
                                  gradientRamps);
 
         setFragment(float4(fill.x(), fill.y(), fill.z(), fill.w() * coverage));
@@ -363,16 +408,31 @@ void ShapeBatch::addShape(Point origin,
                           Point edgeY,
                           Point halfSize,
                           const Color& color,
-                          float cornerRadius,
-                          float borderWidth,
+                          const CornerRadii& radii,
+                          const BorderWidths& borders,
                           const GradientFill& gradient)
 {
     if (halfSize.x <= 0.f || halfSize.y <= 0.f || color.a <= 0.f)
         return;
 
-    // A radius past half the shorter side is not a rounder corner, it is a
+    // Radii past what a side can hold are not rounder corners, they are a
     // different shape -- and the field would fold through itself drawing it.
-    auto radius = std::clamp(cornerRadius, 0.f, std::min(halfSize.x, halfSize.y));
+    // One radius for all four comes out clamped to half the shorter side.
+    auto fitted =
+        fittedRadii({{0.f, 0.f, halfSize.x * 2.f, halfSize.y * 2.f}, radii});
+
+    auto widths = BorderWidths {std::max(0.f, borders.left),
+                                std::max(0.f, borders.top),
+                                std::max(0.f, borders.right),
+                                std::max(0.f, borders.bottom)};
+
+    // Widths that meet across the box leave no inside to cut out, so what is
+    // left is the box itself -- drawn as the fill it is, rather than as a ring
+    // around an inside of no size whose edge the ramp would still find.
+    auto swallowed = widths.left + widths.right >= halfSize.x * 2.f
+                     || widths.top + widths.bottom >= halfSize.y * 2.f;
+
+    auto isBorder = !widths.isEmpty() && !swallowed;
 
     auto instance = ShapeInstance {};
 
@@ -393,9 +453,16 @@ void ShapeBatch::addShape(Point origin,
     instance.color[2] = color.b;
     instance.color[3] = color.a;
 
-    instance.shape[0] = radius;
-    instance.shape[1] = std::max(0.f, borderWidth);
-    instance.shape[2] = borderWidth > 0.f ? 1.f : 0.f;
+    setRadii(instance, fitted);
+
+    if (isBorder)
+    {
+        instance.borders[0] = widths.left;
+        instance.borders[1] = widths.top;
+        instance.borders[2] = widths.right;
+        instance.borders[3] = widths.bottom;
+        instance.flags[2] = 1.f;
+    }
 
     // Nothing masks a distance-field shape, so it reads the atlas's opaque
     // texel and its own coverage survives untouched.
@@ -413,9 +480,17 @@ void ShapeBatch::setMask(ShapeInstance& instance, const Rect& maskUV)
     instance.mask[3] = maskUV.h;
 }
 
+void ShapeBatch::setRadii(ShapeInstance& instance, const CornerRadii& radii)
+{
+    instance.radii[0] = radii.topLeft;
+    instance.radii[1] = radii.topRight;
+    instance.radii[2] = radii.bottomRight;
+    instance.radii[3] = radii.bottomLeft;
+}
+
 void ShapeBatch::setGradient(ShapeInstance& instance, const GradientFill& gradient)
 {
-    instance.shape[3] =
+    instance.flags[3] =
         packGradient(gradient, instance.gradient, instance.gradientRamp);
 }
 
@@ -461,8 +536,8 @@ void ShapeBatch::fillMask(const Rect& rect,
 
 void ShapeBatch::addAxisAlignedShape(const Rect& rect,
                                      const Color& color,
-                                     float cornerRadius,
-                                     float borderWidth,
+                                     const CornerRadii& radii,
+                                     const BorderWidths& borders,
                                      const GradientFill& gradient)
 {
     auto halfSize = Point {rect.w * 0.5f, rect.h * 0.5f};
@@ -474,8 +549,8 @@ void ShapeBatch::addAxisAlignedShape(const Rect& rect,
              {0.f, grownHeight},
              halfSize,
              color,
-             cornerRadius,
-             borderWidth,
+             radii,
+             borders,
              gradient);
 }
 
@@ -484,7 +559,15 @@ void ShapeBatch::fillRect(const Rect& rect,
                           float cornerRadius,
                           const GradientFill& gradient)
 {
-    addAxisAlignedShape(rect, color, cornerRadius, 0.f, gradient);
+    fillRect(rect, color, CornerRadii::all(cornerRadius), gradient);
+}
+
+void ShapeBatch::fillRect(const Rect& rect,
+                          const Color& color,
+                          const CornerRadii& radii,
+                          const GradientFill& gradient)
+{
+    addAxisAlignedShape(rect, color, radii, {}, gradient);
 }
 
 void ShapeBatch::fillShadow(const ShadowShape& shadow,
@@ -544,14 +627,14 @@ void ShapeBatch::fillShadow(const ShadowShape& shadow,
     instance.color[2] = color.b;
     instance.color[3] = color.a;
 
-    instance.shape[0] = radius;
+    setRadii(instance, CornerRadii::all(radius));
 
     // One over twice the blur, so the ramp runs from opaque a blur inside the
     // shadow's edge to nothing a blur outside it; and the flag that chooses
     // it, which the CPU knows and the fragment stage would otherwise compare
     // for.
-    instance.blur[0] = blur > 0.f ? 0.5f / blur : 0.f;
-    instance.blur[1] = 1.f;
+    instance.flags[0] = blur > 0.f ? 0.5f / blur : 0.f;
+    instance.flags[1] = 1.f;
 
     // The box that cast it, against the shadow's own centre: where the shadow
     // is not drawn.
@@ -572,12 +655,25 @@ void ShapeBatch::drawRect(const Rect& rect,
                           float cornerRadius,
                           const GradientFill& gradient)
 {
-    if (thickness <= 0.f)
+    drawRect(rect,
+             color,
+             BorderWidths::all(thickness),
+             CornerRadii::all(cornerRadius),
+             gradient);
+}
+
+void ShapeBatch::drawRect(const Rect& rect,
+                          const Color& color,
+                          const BorderWidths& widths,
+                          const CornerRadii& radii,
+                          const GradientFill& gradient)
+{
+    if (widths.isEmpty())
         return;
 
     // Drawn inside the edges, so the outline of a rect never grows it. The field
     // is measured from the rect's own boundary, so the ring lands within it.
-    addAxisAlignedShape(rect, color, cornerRadius, thickness, gradient);
+    addAxisAlignedShape(rect, color, radii, widths, gradient);
 }
 
 void ShapeBatch::drawLine(Point a,
@@ -620,8 +716,8 @@ void ShapeBatch::drawLine(Point a,
              {across.x * grownThickness, across.y * grownThickness},
              {halfLength, halfThickness},
              color,
-             halfThickness,
-             0.f,
+             CornerRadii::all(halfThickness),
+             {},
              gradient);
 }
 

@@ -47,6 +47,21 @@ struct CornerRadii
     float bottomLeft = 0.f;
 };
 
+// One width per side of an outline, in the order a rect's edges are read left
+// to right, top to bottom. A side of zero is not drawn at all, which is how a
+// box gets a rule along one edge and nothing on the others.
+struct BorderWidths
+{
+    static BorderWidths all(float width);
+
+    bool isEmpty() const;
+
+    float left = 0.f;
+    float top = 0.f;
+    float right = 0.f;
+    float bottom = 0.f;
+};
+
 // A rectangle whose corners are rounded, each by its own radius. A draw that
 // takes one cuts by it only where it is rounded: an empty rect, or one whose
 // radii are all zero, is uncut -- a square cut being the clip's job.

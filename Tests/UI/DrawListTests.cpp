@@ -32,8 +32,38 @@ auto tShapesRecordInOrder = test("DrawList/aPaintIsKeptAsWhatItIssued") = []
     check(shapes.size() == 1);
     check(shapes[0].kind == ShapeDraw::Kind::Fill);
     check(sameRect(shapes[0].rect, {10.f, 20.f, 30.f, 40.f}), "in its own points");
-    check(shapes[0].cornerRadius == 5.f);
+    check(shapes[0].radii.topLeft == 5.f && shapes[0].radii.bottomRight == 5.f,
+          "one radius is all four");
     check(shapes[0].colour.r == red.r);
+};
+
+auto tPerCornerRecords = test("DrawList/aBorderKeepsItsCornersAndSides") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto recorder = Recorder {};
+
+    recorder.g.setColour(red);
+    recorder.g.drawRoundedRect(
+        {10.f, 20.f, 30.f, 40.f}, {1.f, 2.f, 3.f, 4.f}, {5.f, 6.f, 7.f, 8.f});
+    recorder.g.drawRect({0.f, 0.f, 10.f, 10.f}, 2.f);
+
+    const auto& shapes = recorder.list.getShapes();
+
+    check(shapes.size() == 2);
+    check(shapes[0].kind == ShapeDraw::Kind::Border);
+    check(shapes[0].radii.topLeft == 1.f && shapes[0].radii.topRight == 2.f
+              && shapes[0].radii.bottomRight == 3.f
+              && shapes[0].radii.bottomLeft == 4.f,
+          "each corner its own");
+    check(shapes[0].borders.left == 5.f && shapes[0].borders.top == 6.f
+              && shapes[0].borders.right == 7.f && shapes[0].borders.bottom == 8.f,
+          "each side its own");
+
+    check(shapes[1].borders.left == 2.f && shapes[1].borders.bottom == 2.f,
+          "a thickness is every side");
+    check(shapes[1].radii.topLeft == 0.f, "and a plain rect is square");
 };
 
 auto tRunsMerge = test("DrawList/aRunOfShapesIsOneCommand") = []

@@ -187,7 +187,7 @@ void DrawPlayer::playShapes(const DrawList& list,
         if (shape.kind == ShapeDraw::Kind::Shadow)
         {
             auto shadow = ShadowShape {target,
-                                       shape.cornerRadius,
+                                       shape.radii.topLeft,
                                        shape.shadowOffset,
                                        shape.blurRadius,
                                        shape.spread,
@@ -211,10 +211,10 @@ void DrawPlayer::playShapes(const DrawList& list,
         prepareToDraw(target);
 
         if (shape.kind == ShapeDraw::Kind::Fill)
-            shapes.fillRect(target, shape.colour, shape.cornerRadius, gradient);
+            shapes.fillRect(target, shape.colour, shape.radii, gradient);
         else if (shape.kind == ShapeDraw::Kind::Border)
             shapes.drawRect(
-                target, shape.colour, shape.thickness, shape.cornerRadius, gradient);
+                target, shape.colour, shape.borders, shape.radii, gradient);
         else
             shapes.fillMask(target, shape.colour, shape.maskUV, gradient);
     }

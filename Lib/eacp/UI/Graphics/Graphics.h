@@ -88,11 +88,34 @@ public:
     // from one distance field, so rounding is a number rather than a mode.
     void fillRoundedRect(const Rect& rect, float cornerRadius);
 
+    // The same with each corner rounded by its own radius -- still one
+    // primitive, the field picking the radius of whichever quarter of the box a
+    // pixel is in. Radii that will not fit shrink together, as fittedRadii does.
+    void fillRoundedRect(const Rect& rect, const CornerRadii& radii);
+
     // An outline drawn inside the rect's edges.
     void drawRect(const Rect& rect, float thickness = 1.f);
 
+    // The same with a width per side, a side of zero left undrawn.
+    void drawRect(const Rect& rect, const BorderWidths& widths);
+
     void
         drawRoundedRect(const Rect& rect, float cornerRadius, float thickness = 1.f);
+
+    void drawRoundedRect(const Rect& rect,
+                         const CornerRadii& radii,
+                         float thickness = 1.f);
+
+    // An outline inside the rect's edges, each side its own width and each
+    // corner its own radius: CSS's border, in one colour. The ring is the box
+    // minus the box inset by the widths, the inner box's corners rounded by
+    // what is left of the outer radius once the thinner of the two sides
+    // meeting there is taken off it -- so a uniform border keeps concentric
+    // corners, and a rounded box ruled along one edge alone tapers into the
+    // crescent a browser draws.
+    void drawRoundedRect(const Rect& rect,
+                         const CornerRadii& radii,
+                         const BorderWidths& widths);
 
     void drawLine(Point a, Point b, float thickness = 1.f);
 

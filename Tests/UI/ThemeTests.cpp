@@ -202,7 +202,7 @@ auto tOutsideAHost = test("Theme/aWidgetOutsideAHostDrawsTheDefault") = []
     button.paint(recorder.g);
 
     check(sameColour(firstShape(recorder).colour, {0.16f, 0.17f, 0.21f, 1.f}));
-    check(firstShape(recorder).cornerRadius == 5.f);
+    check(firstShape(recorder).radii.topLeft == 5.f);
 };
 
 auto tInsideAHost = test("Theme/aWidgetDrawsInItsHostsTheme") = []
@@ -234,7 +234,7 @@ auto tInsideAHost = test("Theme/aWidgetDrawsInItsHostsTheme") = []
 
     const auto& shapes = buttonPaint.list.getShapes();
     check(sameColour(shapes[0].colour, red), "the theme's panel");
-    check(shapes[0].cornerRadius == 9.f, "the theme's corner");
+    check(shapes[0].radii.topLeft == 9.f, "the theme's corner");
 
     // The outline, which the theme does not hold: eacp's.
     check(sameColour(shapes.back().colour, defaultTheme().get(ThemeKeys::outline)));
@@ -242,7 +242,7 @@ auto tInsideAHost = test("Theme/aWidgetDrawsInItsHostsTheme") = []
     auto boxPaint = Recorder {};
     box.paint(boxPaint.g);
     check(sameColour(firstShape(boxPaint).colour, red), "the theme's panel");
-    check(firstShape(boxPaint).cornerRadius == 5.f, "eacp's corner for a box");
+    check(firstShape(boxPaint).radii.topLeft == 5.f, "eacp's corner for a box");
 };
 
 auto tWidgetColourWins = test("Theme/aColourGivenToAWidgetWinsOverTheTheme") = []
