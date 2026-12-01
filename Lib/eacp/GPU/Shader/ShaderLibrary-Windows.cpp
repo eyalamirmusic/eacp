@@ -5,20 +5,27 @@
 #include "../Device/Device.h"
 #include "../Windows/D3D12Types.h"
 #include "DxcCompiler-Windows.h"
+#include "FxcFlags-Windows.h"
+#include "PrecompiledD3D12.h"
 #include "PrecompiledShaders.h"
 #include "ShaderCompilation.h"
 #include "ShaderSource.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Containers.h>
 #include <eacp/Core/Utils/Format.h>
+#include <eacp/Core/Utils/Logging.h>
+#include <eacp/Core/Utils/Strings.h>
 
 #include <d3dcompiler.h>
 
 #include <winrt/base.h>
 
+#include <algorithm>
+#include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
-#include <mutex>
 #include <optional>
 #include <utility>
 
@@ -26,10 +33,10 @@
 // (or compute) bytecode; D3D12 consumes the blobs directly at pipeline
 // creation, so no shader objects exist at this level. SM 5.0 DXBC remains
 // valid input for D3D12 pipelines, which keeps the hand-written HLSL in tests
-// and examples working unchanged. A precompiled library is the same DXBC,
-// compiled by the same FXC call at build time and copied into a blob here.
-// With Dxc::Options::enabled the source goes to DXC instead, as SM 6.0 DXIL in
-// the same blobs (Dxc.h).
+// and examples working unchanged. A precompiled library is FXC's DXBC or
+// DXC's DXIL, compiled by the same calls at build time and copied into a blob
+// here. With Dxc::Options::enabled the source goes to DXC instead, as SM 6.0
+// DXIL in the same blobs (Dxc.h).
 
 namespace eacp::GPU
 {
@@ -40,14 +47,16 @@ using DxcCompiler = std::shared_ptr<const Dxc::Detail::Compiler>;
 struct StageTarget
 {
     const char* fxc;
-    const char* dxc;
+    std::string_view dxc;
     ShaderStage stage;
 };
 
-constexpr auto vertexTarget = StageTarget {"vs_5_0", "vs_6_0", ShaderStage::Vertex};
-constexpr auto pixelTarget = StageTarget {"ps_5_0", "ps_6_0", ShaderStage::Fragment};
+constexpr auto vertexTarget =
+    StageTarget {"vs_5_0", Dxc::Detail::vertexProfile, ShaderStage::Vertex};
+constexpr auto pixelTarget =
+    StageTarget {"ps_5_0", Dxc::Detail::pixelProfile, ShaderStage::Fragment};
 constexpr auto computeTarget =
-    StageTarget {"cs_5_0", "cs_6_0", ShaderStage::Compute};
+    StageTarget {"cs_5_0", Dxc::Detail::computeProfile, ShaderStage::Compute};
 
 std::string_view getCompilerName(const DxcCompiler& dxc)
 {
@@ -94,7 +103,7 @@ winrt::com_ptr<ID3DBlob> compileWithFxc(const std::string& source,
                          nullptr,
                          entry.c_str(),
                          target.fxc,
-                         D3DCOMPILE_ENABLE_STRICTNESS,
+                         Fxc::compileFlags(Fxc::getOptimization()),
                          0,
                          code.put(),
                          errors.put());
@@ -139,24 +148,6 @@ struct D3D12ProgramVariant
     CompilationInfo compilation;
 };
 
-// "DXBC", a 16-byte checksum, a version, then the container's own total size,
-// which has to be the size it was handed. D3D12 only looks at the bytes when a
-// pipeline is created, so this is what catches a damaged one in time to fall
-// back to the source.
-bool isDxbcContainer(const ResEmbed::DataView& bytes)
-{
-    constexpr auto headerSize = std::size_t {32};
-    constexpr auto totalSizeOffset = std::size_t {24};
-
-    if (bytes.size() < headerSize || std::memcmp(bytes.data(), "DXBC", 4) != 0)
-        return false;
-
-    auto totalSize = std::uint32_t {};
-    std::memcpy(&totalSize, bytes.data() + totalSizeOffset, sizeof(totalSize));
-
-    return totalSize == bytes.size();
-}
-
 winrt::com_ptr<ID3DBlob> copyToBlob(const ResEmbed::DataView& bytes)
 {
     winrt::com_ptr<ID3DBlob> blob;
@@ -168,21 +159,147 @@ winrt::com_ptr<ID3DBlob> copyToBlob(const ResEmbed::DataView& bytes)
     return blob;
 }
 
-using PrecompiledStage = std::pair<std::string_view, winrt::com_ptr<ID3DBlob>*>;
+using Precompiled::D3D12Format;
 
-Vector<PrecompiledStage> precompiledStages(const ShaderSource& source,
-                                           D3D12ShaderProgram& into)
+Vector<ShaderStage> stagesOf(const ShaderSource& source)
 {
     if (source.isCompute())
-        return {{Precompiled::computeDxbcSuffix, &into.computeBytecode}};
-
-    auto stages = Vector<PrecompiledStage> {
-        {Precompiled::vertexDxbcSuffix, &into.vertexBytecode}};
+        return {ShaderStage::Compute};
 
     if (source.hasFragment())
-        stages.add({Precompiled::pixelDxbcSuffix, &into.pixelBytecode});
+        return {ShaderStage::Vertex, ShaderStage::Fragment};
 
-    return stages;
+    return {ShaderStage::Vertex};
+}
+
+winrt::com_ptr<ID3DBlob>& bytecodeOf(D3D12ShaderProgram& program, ShaderStage stage)
+{
+    switch (stage)
+    {
+        case ShaderStage::Vertex:
+            return program.vertexBytecode;
+        case ShaderStage::Fragment:
+            return program.pixelBytecode;
+        case ShaderStage::Compute:
+            break;
+    }
+
+    return program.computeBytecode;
+}
+
+struct EmbeddedStage
+{
+    ShaderStage stage;
+    std::string name;
+    ResEmbed::DataView bytes;
+};
+
+struct Rejection
+{
+    std::string name;
+    std::string reason;
+};
+
+// One format's blobs for every stage the source has, as far as they are
+// embedded.
+struct EmbeddedFormat
+{
+    EmbeddedFormat(D3D12Format formatToUse,
+                   const std::string& key,
+                   const ShaderSource& source)
+        : format(formatToUse)
+    {
+        for (auto stage: stagesOf(source))
+        {
+            auto name = Precompiled::resourceName(
+                key, Precompiled::d3d12Suffix(format, stage));
+            auto bytes = Precompiled::find(name);
+            stages.add({stage, std::move(name), bytes});
+        }
+    }
+
+    bool isComplete() const
+    {
+        return !discarded
+               && std::ranges::all_of(stages,
+                                      [](const EmbeddedStage& embedded)
+                                      { return !embedded.bytes.empty(); });
+    }
+
+    const std::string& firstMissing() const
+    {
+        for (const auto& embedded: stages)
+            if (embedded.bytes.empty())
+                return embedded.name;
+
+        return stages.front().name;
+    }
+
+    // D3D12 only looks at the bytes when a pipeline is created, so the
+    // container is read here, which is what catches a damaged blob, or one of
+    // the other format, in time to try the next.
+    std::optional<Rejection> loadInto(D3D12ShaderProgram& program) const
+    {
+        for (const auto& embedded: stages)
+        {
+            const auto found = Precompiled::containerFormat(embedded.bytes.data(),
+                                                            embedded.bytes.size());
+
+            if (!found)
+                return Rejection {embedded.name,
+                                  "it is not a DXBC or DXIL container"};
+
+            if (*found != format)
+                return Rejection {embedded.name,
+                                  Strings::concat("it holds ",
+                                                  Precompiled::formatName(*found),
+                                                  ", not ",
+                                                  Precompiled::formatName(format))};
+
+            auto& bytecode = bytecodeOf(program, embedded.stage);
+            bytecode = copyToBlob(embedded.bytes);
+
+            if (bytecode == nullptr)
+                return Rejection {embedded.name, "D3DCreateBlob failed"};
+        }
+
+        return std::nullopt;
+    }
+
+    D3D12Format format;
+    Vector<EmbeddedStage> stages;
+    bool discarded = false;
+};
+
+void reportLoadedFormat(D3D12Format format, bool shaderModel6, D3D12Format preferred)
+{
+    static auto reported = std::array<std::atomic<bool>, 2> {};
+
+    if (reported[static_cast<std::size_t>(format)].exchange(true))
+        return;
+
+    if (!shaderModel6)
+    {
+        LOG("GPU: loading precompiled ",
+            Precompiled::formatName(format),
+            " (the device has no Shader Model 6.0)");
+        return;
+    }
+
+    LOG("GPU: loading precompiled ",
+        Precompiled::formatName(format),
+        " (the device supports Shader Model 6.0; ",
+        Precompiled::formatName(preferred),
+        " preferred)");
+}
+
+std::string_view insteadOf(std::optional<D3D12Format> next)
+{
+    if (!next)
+        return "compiling from source";
+
+    return *next == D3D12Format::dxil ? "loading DXIL instead"
+                                      : "loading DXBC instead";
 }
 } // namespace
 
@@ -264,7 +381,7 @@ struct ShaderLibrary::Native
         if (constants.isEmpty() || !specializable.has_value())
             return nullptr;
 
-        auto lock = std::lock_guard {variantsLock};
+        auto lock = Threads::ScopedLock {variantsLock};
 
         for (const auto& variant: variants)
             if (variant->constants == constants)
@@ -288,38 +405,63 @@ struct ShaderLibrary::Native
         return &program;
     }
 
-    // Loads every stage's precompiled bytecode when all of them are there, and
-    // says whether the source still has to be compiled: not once they have
-    // loaded, and not under the require flag, which leaves the library invalid
-    // instead. A render library needs its vertex and pixel halves together.
+    // Loads the precompiled format the device takes (Precompiled::chooseFormat)
+    // when every stage of it is embedded, trying the other when one will not
+    // load, and says whether the source still has to be compiled: not once a
+    // format has loaded, and not under the require flag, which leaves the
+    // library invalid instead. Asks the device, never DXC, so a library that
+    // loads a blob never makes the DXC locator run.
     bool loadPrecompiledOrNeedSource(const ShaderSource& source,
                                      CompilationInfo& messages)
     {
         const auto key = Precompiled::keyFor(source);
-        auto loaded = D3D12ShaderProgram {};
+        const auto shaderModel6 = Dxc::Detail::supportsShaderModel6(d3dDevice.get());
+        const auto preferred = Precompiled::getPreferredFormat();
+        auto dxil = EmbeddedFormat {D3D12Format::dxil, key, source};
+        auto dxbc = EmbeddedFormat {D3D12Format::dxbc, key, source};
 
-        for (auto [suffix, bytecode]: precompiledStages(source, loaded))
+        const auto choose = [&]
         {
-            const auto name = Precompiled::resourceName(key, suffix);
-            const auto bytes = Precompiled::find(name);
+            return Precompiled::chooseFormat(
+                shaderModel6, dxil.isComplete(), dxbc.isComplete(), preferred);
+        };
 
-            if (!bytes)
-                return Precompiled::fallBackAfterMiss(name, messages);
+        if (!shaderModel6 && dxil.isComplete() && !dxbc.isComplete())
+            Precompiled::reportNotUsed(dxil.stages.front().name,
+                                       "DXIL needs Shader Model 6.0, which the "
+                                       "D3D12 device does not support",
+                                       Precompiled::isRequired()
+                                           ? "and no DXBC is embedded beside it"
+                                           : "compiling from source");
 
-            if (!isDxbcContainer(bytes))
-                return Precompiled::fallBackAfterLoadFailure(
-                    name, "it is not a DXBC container", messages);
+        auto rejection = std::optional<Rejection> {};
 
-            *bytecode = copyToBlob(bytes);
+        while (const auto format = choose())
+        {
+            auto& candidate = *format == D3D12Format::dxil ? dxil : dxbc;
+            auto loaded = D3D12ShaderProgram {};
+            rejection = candidate.loadInto(loaded);
 
-            if (*bytecode == nullptr)
-                return Precompiled::fallBackAfterLoadFailure(
-                    name, "D3DCreateBlob failed", messages);
+            if (!rejection)
+            {
+                reportLoadedFormat(*format, shaderModel6, preferred);
+                program = std::move(loaded);
+                precompiled = true;
+                return false;
+            }
+
+            candidate.discarded = true;
+
+            if (const auto next = choose())
+                Precompiled::reportNotUsed(
+                    rejection->name, rejection->reason, insteadOf(next));
         }
 
-        program = std::move(loaded);
-        precompiled = true;
-        return false;
+        if (rejection)
+            return Precompiled::fallBackAfterLoadFailure(
+                rejection->name, rejection->reason, messages);
+
+        return Precompiled::fallBackAfterMiss(dxbc.firstMissing(), messages);
     }
 
     winrt::com_ptr<ID3D12Device> d3dDevice;
@@ -328,7 +470,7 @@ struct ShaderLibrary::Native
     std::string_view compiler;
 
     std::optional<ShaderSource> specializable;
-    mutable std::mutex variantsLock;
+    mutable Threads::Mutex variantsLock;
     mutable OwnedVector<D3D12ProgramVariant> variants;
 };
 

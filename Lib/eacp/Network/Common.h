@@ -1,7 +1,6 @@
 #pragma once
 
 #include <eacp/Core/Utils/Common.h>
-#include <stdexcept>
 
 namespace eacp
 {

@@ -2,15 +2,16 @@
 
 #include "../Device/Device.h"
 #include "Dxc.h"
+#include "Fxc.h"
+#include "PrecompiledD3D12.h"
 #include "PrecompiledShaders.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Sha256.h>
 #include <eacp/Core/Utils/Strings.h>
 
-#include <condition_variable>
 #include <limits>
 #include <map>
-#include <mutex>
 
 namespace eacp::GPU
 {
@@ -38,12 +39,19 @@ void addKeyField(Sha256& hash, std::string_view field)
 
 std::string dxcConfigurationOf(const ShaderSource& source)
 {
-    if (source.backend != ShaderBackend::DirectX || !Dxc::isEnabled())
-        return "fxc";
+    if (source.backend != ShaderBackend::DirectX)
+        return {};
+
+    const auto preferred =
+        Precompiled::formatName(Precompiled::getPreferredFormat());
+
+    if (!Dxc::isEnabled())
+        return Strings::concat(
+            preferred, " fxc ", Fxc::optimizationName(Fxc::getOptimization()));
 
     const auto status = Dxc::status();
-    auto text =
-        Strings::concat("dxc ", Dxc::stateName(status.state), " ", status.version);
+    auto text = Strings::concat(
+        preferred, " dxc ", Dxc::stateName(status.state), " ", status.version);
 
     for (const auto& argument: Dxc::getOptions().arguments)
         text += " " + argument;
@@ -69,10 +77,19 @@ CacheKey cacheKeyFor(const ShaderSource& source)
     return hash.finish();
 }
 
+// A library that will load its blob compiles nothing, so it must not make the
+// locator run, which on a machine that has never fetched the release is a
+// download. One with pipeline constants still compiles each set but the
+// default from source.
 void loadDxcOnTheOwningThread(const ShaderSource& source)
 {
-    if (source.backend == ShaderBackend::DirectX && Dxc::isEnabled())
-        Dxc::load();
+    if (source.backend != ShaderBackend::DirectX || !Dxc::isEnabled())
+        return;
+
+    if (!source.hasPipelineConstants && Precompiled::hasD3D12Blobs(source))
+        return;
+
+    Dxc::load();
 }
 
 CachedLibrary compileLibrary(Device& device, const ShaderSource& source)
@@ -129,8 +146,7 @@ struct ShaderLibraryCache::State
         return entry;
     }
 
-    void waitUntilReady(std::unique_lock<std::mutex>& lock,
-                        const EntryPointer& entry)
+    void waitUntilReady(Threads::ScopedLock& lock, const EntryPointer& entry)
     {
         auto isReady = [&entry] { return entry->ready; };
         finished.wait(lock, isReady);
@@ -140,7 +156,7 @@ struct ShaderLibraryCache::State
     {
         entry->library.swap(built);
         entry->ready = true;
-        finished.notify_all();
+        finished.notifyAll();
     }
 
     void abandon(const CacheKey& key, const EntryPointer& entry)
@@ -151,7 +167,7 @@ struct ShaderLibraryCache::State
             found != entries.end() && found->second == entry)
             entries.erase(found);
 
-        finished.notify_all();
+        finished.notifyAll();
     }
 
     EntryPointer find(const CacheKey& key) const
@@ -160,8 +176,8 @@ struct ShaderLibraryCache::State
         return found != entries.end() ? found->second : nullptr;
     }
 
-    mutable std::mutex mutex;
-    std::condition_variable finished;
+    mutable Threads::Mutex mutex;
+    Threads::ConditionVariable finished;
     std::map<CacheKey, EntryPointer> entries;
     std::uint64_t backendGeneration = notYetFollowed;
     Stats counts;
@@ -183,7 +199,7 @@ ShaderLibraryCache::LibraryPointer
 
     const auto key = cacheKeyFor(source);
     auto evicted = Vector<LibraryPointer> {};
-    auto lock = std::unique_lock {state->mutex};
+    auto lock = Threads::ScopedLock {state->mutex};
 
     state->forgetOlderGenerations(device.backendGeneration(), evicted);
 
@@ -239,7 +255,7 @@ ShaderLibraryCache::Warmed
                              const std::function<void()>& whileInFlight)
 {
     const auto key = cacheKeyFor(source);
-    auto lock = std::unique_lock {state->mutex};
+    auto lock = Threads::ScopedLock {state->mutex};
 
     auto describe = [](const CacheEntry& entry, bool compiledNow)
     {
@@ -289,7 +305,7 @@ ShaderLibraryCache::Warmed
 void ShaderLibraryCache::followBackendGeneration(Device& device)
 {
     auto evicted = Vector<LibraryPointer> {};
-    auto lock = std::lock_guard {state->mutex};
+    auto lock = Threads::ScopedLock {state->mutex};
     state->forgetOlderGenerations(device.backendGeneration(), evicted);
 }
 
@@ -297,7 +313,7 @@ ShaderLibraryCache::LibraryPointer
     ShaderLibraryCache::find(const ShaderSource& source) const
 {
     const auto key = cacheKeyFor(source);
-    auto lock = std::lock_guard {state->mutex};
+    auto lock = Threads::ScopedLock {state->mutex};
     auto entry = state->find(key);
 
     if (entry == nullptr || !state->isUsable(*entry))
@@ -309,7 +325,7 @@ ShaderLibraryCache::LibraryPointer
 bool ShaderLibraryCache::contains(const ShaderSource& source) const
 {
     const auto key = cacheKeyFor(source);
-    auto lock = std::lock_guard {state->mutex};
+    auto lock = Threads::ScopedLock {state->mutex};
     auto entry = state->find(key);
     return entry != nullptr && entry->ready && entry->library != nullptr;
 }
@@ -317,14 +333,14 @@ bool ShaderLibraryCache::contains(const ShaderSource& source) const
 bool ShaderLibraryCache::isInFlight(const ShaderSource& source) const
 {
     const auto key = cacheKeyFor(source);
-    auto lock = std::lock_guard {state->mutex};
+    auto lock = Threads::ScopedLock {state->mutex};
     auto entry = state->find(key);
     return entry != nullptr && !entry->ready;
 }
 
 ShaderLibraryCache::Stats ShaderLibraryCache::stats() const
 {
-    auto lock = std::lock_guard {state->mutex};
+    auto lock = Threads::ScopedLock {state->mutex};
     auto result = state->counts;
     result.entries = static_cast<int>(state->entries.size());
     return result;

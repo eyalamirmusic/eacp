@@ -44,7 +44,17 @@ bool isAvailable();
 // counted.
 int embeddedCount();
 
-// One log line per resource name for the life of the process.
+// Whether every stage of `source` is embedded as DXBC or as DXIL: a D3D12
+// library that will load a blob rather than compile.
+bool hasD3D12Blobs(const ShaderSource& source);
+
+// One log line per resource name for the life of the process: the resource,
+// why it was not used, and what is done instead.
+void reportNotUsed(std::string_view resourceName,
+                   std::string_view reason,
+                   std::string_view instead);
+
+// reportNotUsed, compiling from source instead.
 void reportMiss(std::string_view resourceName, std::string_view reason);
 
 // Whether a library that did not find `resourceName` should compile its source.

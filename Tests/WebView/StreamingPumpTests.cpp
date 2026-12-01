@@ -1,5 +1,6 @@
 #include "Common.h"
 #include <algorithm>
+#include <cstring>
 // Drives the macOS streaming scheme handler end-to-end on a real WKWebView:
 // a page loaded from a custom streaming scheme issues a ranged fetch() against
 // a sibling URL on the same scheme, and posts the status / headers / body back

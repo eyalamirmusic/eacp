@@ -25,7 +25,6 @@
 #include <optional>
 #include <poll.h>
 #include <string>
-#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -504,7 +503,7 @@ bool threadCountSettlesTo(int expected)
         if (std::chrono::steady_clock::now() > deadline)
             return false;
 
-        std::this_thread::sleep_for(std::chrono::milliseconds {1});
+        Time::sleep(Time::MS {1});
     }
 
     return true;

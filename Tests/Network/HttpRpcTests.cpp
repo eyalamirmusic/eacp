@@ -2,8 +2,6 @@
 #include <eacp/Network/HTTPRpc/RpcClient.h>
 #include <eacp/Network/HTTPRpc/RpcServer.h>
 
-#include <thread>
-
 using namespace nano;
 using eacp::HTTP::Error;
 using eacp::HTTP::Request;
@@ -163,12 +161,12 @@ namespace
 template <typename Fn>
 void runWithServer(int port, eacp::HTTP::Server& server, Fn&& clientWork)
 {
-    auto worker = std::thread();
+    auto worker = eacp::Threads::Thread();
     auto stopped = eacp::Threads::runEventLoopFor(
         eacp::Time::MS {5000},
         [&]
         {
-            worker = std::thread(
+            worker.start(
                 [&]
                 {
                     clientWork();

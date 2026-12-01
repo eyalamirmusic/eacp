@@ -2,6 +2,7 @@
 
 #include <NanoTest/NanoTest.h>
 
+#include <cmath>
 #include <string>
 
 // The menu a button or a right-click opens, drawn in the tree as ComboBox's

@@ -1454,7 +1454,7 @@ builds and runs it, and embeds what it writes:
 eacp_add_precompiled_shaders(MyApp
         SOURCES Shaders.cpp            # the shader TUs; no main()
         [LINK <targets>...]            # what they link beyond eacp-gpu
-        [BACKENDS <metal|dxbc|spirv>...] # default: the platform's own
+        [BACKENDS <metal|dxbc|dxil|spirv>...] # default: the platform's own
         [METAL_SDKS <sdk>...]          # default macosx
         [METAL_MIN_OS <ver|sdk=ver>...]) # default macosx=CMAKE_OSX_DEPLOYMENT_TARGET
 ```
@@ -1476,8 +1476,8 @@ examples, each logging at startup whether its shaders came precompiled and how
 many blobs it embeds.
 
 The backends are decided at configure time, and by default an app gets only
-the one its platform reads: `metal` on Apple, `dxbc` on Windows, `spirv` on
-Linux and Android. `BACKENDS` names others for one app, and the cache variable
+the one its platform reads: `metal` on Apple, `dxbc` and `dxil` on Windows,
+`spirv` on Linux and Android. `BACKENDS` names others for one app, and the cache variable
 `EACP_PRECOMPILE_SHADER_BACKENDS` (empty by default) overrides every call's
 `BACKENDS` at once — `-DEACP_PRECOMPILE_SHADER_BACKENDS=spirv` is how a Mac
 built with `EACP_BUILD_SPIRV=ON` exercises the SPIR-V path, the blobs it
@@ -1487,11 +1487,39 @@ it did not find. A requested backend the host cannot compile is dropped with a
 (`xcrun -sdk macosx metal --version` is probed once per build directory into
 the cached `EACP_METAL_TOOLCHAIN_FOUND`; install it with `xcodebuild
 -downloadComponent MetalToolchain` and reconfigure with
-`-UEACP_METAL_TOOLCHAIN_FOUND`), DXBC a Windows host and SPIR-V `eacp-spirv`.
+`-UEACP_METAL_TOOLCHAIN_FOUND`), DXBC and DXIL a Windows host and SPIR-V
+`eacp-spirv`, so a Mac or Linux build host produces neither D3D12 format.
 With nothing left — a Mac without the toolchain, say — no tool is made and the
 app compiles at run time, as it does under `-DEACP_PRECOMPILE_SHADERS=OFF`. A
 cross-compile (iOS, Android) skips it too for now: the tool would have to be
 built for the host, not the target.
+
+D3D12 gets two formats. DXBC, FXC's Shader Model 5.0 bytecode, loads on every
+D3D12 device, Shader Model 5.1 ones such as the Parallels ARM VM included;
+DXIL, DXC's Shader Model 6.0, loads only on a device that reports 6.0 and is
+what such a device would compile at run time under `Dxc::setOptions`. A device
+with 6.0 loads DXIL unless the app prefers DXBC ("Precompiled shaders"). Both are
+embedded, because `EACP_PRECOMPILE_DXIL` (default `ON`) adds `dxil` wherever
+`dxbc` is compiled; `-DEACP_PRECOMPILE_DXIL=OFF` embeds DXBC alone, and
+`-DEACP_PRECOMPILE_SHADER_BACKENDS=dxil` DXIL alone. The build loads DXC and
+the app does not: an app that ships both formats never needs `dxcompiler.dll`
+on the user's machine, nor the download `Dxc::enableFromOnlineResource` makes.
+The build's DXC is `EACP_DXC_DIRECTORY` when set, the folder holding
+`dxcompiler.dll`, and otherwise the release the runtime locator fetches
+(`EACP_DXC_RELEASE_TAG` and `EACP_DXC_RELEASE_URL` in
+`CMake/PrecompiledShaders.cmake`, which `eacp-gpu-dxc` compiles in, so the two
+stay one release). That is downloaded once at configure time, checked against
+`EACP_DXC_RELEASE_SHA256` and unpacked under `CPM_SOURCE_CACHE` when it is set,
+else under `<build>/_deps/eacp-dxc`; its `bin/<arch>` folder is the target's
+architecture, `arm64` or `x64`. A failed download, a hash that disagrees or an
+`EACP_DXC_DIRECTORY` without the DLL stops the configure with a message naming
+both ways out: point `EACP_DXC_DIRECTORY` at a DXC release's `bin/x64` or
+`bin/arm64`, or opt out with `-DEACP_PRECOMPILE_DXIL=OFF`.
+
+FXC compiles the precompiled DXBC at `EACP_PRECOMPILE_FXC_OPTIMIZATION`
+(`default`, `skip`, `0`..`3`; default `default`), a setting of its own: the
+run-time level ("FXC's optimization level" below) never reaches the build, so
+an app can compile at run time unoptimized and still ship optimized blobs.
 
 A blob is named by its key, `Strings::formatHex(Hashing::fnv1a64(text))`
 (`Core/Utils/Hash.h` and `Strings.h`, spelled once as `Precompiled::keyFor` in
@@ -1505,12 +1533,18 @@ be found:
 | Backend | Blobs | Compiled by |
 | --- | --- | --- |
 | Metal | `<key>.metallib` (macosx), `<key>.ios.metallib` (iphoneos), `<key>.iossim.metallib` (iphonesimulator): one library per shader, holding `vertexMain` and `fragmentMain`, or `computeMain` | `xcrun -sdk <sdk> metal -std=<std> -m<platform>-version-min=<os>`, fast math on as at run time |
-| D3D12 | `<key>.vs.dxbc` and `<key>.ps.dxbc`, or `<key>.cs.dxbc` | `D3DCompile` in process with the runtime's profiles (`vs_5_0`, `ps_5_0`, `cs_5_0`) and `D3DCOMPILE_ENABLE_STRICTNESS`; Windows hosts only |
+| D3D12 | `<key>.vs.dxbc` and `<key>.ps.dxbc`, or `<key>.cs.dxbc` | `D3DCompile` in process with the runtime's profiles (`vs_5_0`, `ps_5_0`, `cs_5_0`), `D3DCOMPILE_ENABLE_STRICTNESS` and the `--fxc-optimization` level's flag; Windows hosts only |
+| D3D12 | `<key>.vs.dxil` and `<key>.ps.dxil`, or `<key>.cs.dxil` | DXC in process, through the runtime DXC's own compile (`Shader/DxcLibrary-Windows.h`): `-E <entry> -T vs_6_0\|ps_6_0\|cs_6_0 -Ges` and `Dxc::Options`' default arguments (`-O1`), signed; Windows hosts only |
 | Vulkan | `<key>.<target>.vert.spv` and `.frag.spv`, or `.comp.spv`, for each of `vk11spv13`, `vk11spv14` and `vk13spv16` | `Spirv::compileGlsl` in process; wherever `eacp-spirv` is built |
 
 A blob already in the output directory is current — its name is the hash of
 the source it came from — so it is never compiled again, and a second build
-with no shader changed compiles nothing.
+with no shader changed compiles nothing. The name says nothing of the
+compiler, so each run also records the settings that do in
+`compiler-settings.txt` beside the blobs, one line per format: `dxbc: fxc
+<level>` and `dxil: dxc <version> <arguments>`. A run whose line for a format
+differs — another FXC level, another DXC release or other arguments — compiles
+that format's blobs again and leaves the other formats' alone.
 
 The Metal language follows the oldest OS a library must load on: macOS 11 and
 iOS 15 by default (the floors in `CMake/AppleSetup.cmake`), giving
@@ -1541,16 +1575,19 @@ The host's command line:
 --metal-sdk <sdk>                macosx, iphoneos or iphonesimulator; repeatable
 --metal-min-os <ver>|<sdk>=<ver> the oldest OS a metallib loads on; repeatable
 --no-metal --no-dxbc --no-spirv  skip a backend
+--fxc-optimization <level>       default, skip, 0, 1, 2 or 3; default default
+--dxc <dir>                      DXIL too, with the dxcompiler.dll in <dir>
 --verbose                        print every blob
 ```
 
 The tool's own defaults are everything the host can compile — a macOS
 metallib on a Mac, DXBC on Windows, SPIR-V wherever `eacp-spirv` was built —
-and `eacp_add_precompiled_shaders` passes `--no-*` for each backend it did not
-choose. The manifest is rewritten whole on every successful run, for
+with DXIL only under `--dxc`, and `eacp_add_precompiled_shaders` passes `--no-*`
+for each backend it did not choose and `--dxc` with the folder above when it
+chose `dxil`. The manifest is rewritten whole on every successful run, for
 `res_embed_add(<app> MANIFEST <file> BASE_DIRECTORY <dir>)`, and the run then
 deletes every file in `--out` named like a blob (a 16-digit lowercase key, a
-`.metallib`, `.dxbc` or `.spv` ending) that the manifest does not list, so a
+`.metallib`, `.dxbc`, `.dxil` or `.spv` ending) that the manifest does not list, so a
 shader edited away leaves nothing behind. A failed run removes the manifest,
 deletes no blob and exits non-zero with a message naming the shader (its set
 and position in it), the target and the compiler's log.
@@ -1590,11 +1627,63 @@ beside it (`xcrun metal`, FXC, glslang — the Metal cases self-skip on a Mac
 without the Metal Toolchain) and covers a hit that draws or dispatches, the
 fall back from a corrupt blob, and both refusals under the flag.
 
+On D3D12 the library picks between the two formats by the device
+(`Shader/PrecompiledD3D12.h`, `Precompiled::chooseFormat`), asking it for
+`D3D12_FEATURE_SHADER_MODEL` and nothing of DXC:
+
+1. A Shader Model 6.0 device loads the preferred format, DXIL by default, when
+   every stage of it is embedded, and the other format when only that one is.
+2. Any other device loads the DXBC when every stage's `.dxbc` is embedded,
+   whatever the preference.
+3. Otherwise the source is compiled as before: through DXC when
+   `Dxc::setOptions` enabled it and the device has Shader Model 6.0, else
+   through FXC at the run-time level.
+
+The preference is the app's, because neither format is faster everywhere: on
+an RTX 5070 Ti with locked clocks, DXIL's GPU time against optimized DXBC was
+6% faster for a Librarian kernel at L1, 18–27% slower for its larger L2 and L3
+variants, and neutral for the other kernels measured. It sits beside the other
+compiler options in `Shader/PrecompiledD3D12.h`, portable so it can be set on
+every platform, and takes effect for the libraries built after it:
+
+```cpp
+Precompiled::setPreferredFormat(Precompiled::D3D12Format::dxbc);
+```
+
+`EACP_D3D12_SHADER_FORMAT=dxil` or `dxbc` in the environment overrides it, and
+any other value is logged once, naming the two, and ignored. The preference is
+part of `ShaderLibraryCache`'s key.
+
+Before a format is taken, `Precompiled::containerFormat` reads each blob's
+container: DXIL is a container with a `DXIL` part, DXBC one with `SHEX` or
+`SHDR`, and anything else, or a size or part table that disagrees with the
+bytes, is neither. A blob of the wrong kind or no kind is rejected with a log
+line naming it and why ("it holds DXIL, not DXBC") and the next step is tried,
+so a DXIL blob never reaches a device that cannot run it: D3D12 only reads the
+bytes in `Create*PipelineState`, too late to fall back. A device without
+Shader Model 6.0 that finds only DXIL embedded logs, once per blob, that it is
+not using it and compiles the source, and the first library to load each format
+logs which one this process loads and why, so a device that takes DXBC over
+DXIL says so once rather than once per shader. When a
+blob loads, no compile happens at all, so DXC's locator is never called and a
+machine without `dxcompiler.dll` — or that has never downloaded it — runs the
+precompiled app the same; `ShaderLibraryCache`, which otherwise loads DXC on
+the acquiring thread ahead of a worker's compile, skips that for a source
+whose blobs are embedded (`Precompiled::hasD3D12Blobs`) unless it has
+pipeline constants, whose other sets still compile. A pipeline whose state the driver still refuses is
+logged with the HRESULT and is invalid, on both the compute and the render
+paths. `Tests/GPU/PrecompiledFormatTests-Windows.cpp` compiles a kernel both
+ways with the build's own compiler and checks each outcome on the device in
+hand: both formats load and run, DXIL alone loads only on Shader Model 6.0,
+DXIL under a DXBC name is rejected for the source, a damaged DXIL falls back
+to the DXBC, and a precompiled kernel with DXC enabled never calls the locator.
+
 A shader with overrides ("Overrides") precompiles as any other: the metallib
 and the SPIR-V hold the unspecialised functions, and each pipeline specialises
 them at load - `OverrideDevice/aPrecompiledKernelSpecialisesAtLoad` loads one
-under the require flag and runs it with two value sets. The DXBC is the
-source with its defaults, so on D3D12 only the default set is precompiled.
+under the require flag and runs it with two value sets. The DXBC and the DXIL
+are the source with its defaults, so on D3D12 only the default set is
+precompiled.
 
 ## Compiling shaders ahead of time on a worker
 
@@ -1875,14 +1964,39 @@ default override values too. `Tests/GPU/RenderPipelineCacheTests-Windows.cpp`
 covers identical pipelines sharing a state, and a new generation dropping every
 state and never handing out one built under another.
 
+## FXC's optimization level
+
+A D3D12 source compiled at run time through FXC is optimized by default, at
+FXC's own level 1. `Shader/Fxc.h` (namespace `GPU::Fxc`, in every build so an
+app sets it unconditionally) changes that for the libraries built after it:
+
+```cpp
+Fxc::setOptimization(Fxc::Optimization::skip); // standard, skip, level0..level3
+```
+
+`EACP_FXC_OPTIMIZATION` in the environment, set to `default`, `skip`, `0`, `1`,
+`2` or `3`, overrides the app's choice; any other value is logged once with
+those names and ignored. Each level maps to `D3DCOMPILE_ENABLE_STRICTNESS` plus
+its `D3DCOMPILE_SKIP_OPTIMIZATION` or `D3DCOMPILE_OPTIMIZATION_LEVEL<n>` flag,
+and the level is part of `ShaderLibraryCache`'s key. Only run-time FXC reads
+it: DXC keeps `Dxc::Options::arguments`, and the build's DXBC has
+`EACP_PRECOMPILE_FXC_OPTIMIZATION`. Skipping is for devices that compile
+through FXC, those without Shader Model 6.0 or an app that has not opted into
+DXC, and for large kernels: there a Librarian-sized kernel took 6.2–7.9 s to
+compile optimized against 0.47–0.66 s skipped, with no measurable GPU-time
+cost, while eacp's demo shaders all compile optimized in 23 ms or less.
+Precompiling both formats takes the compile off those devices altogether.
+
 ## Compiling with DXC at run time
 
 On D3D12 a source is compiled at run time by FXC (`D3DCompile`, Shader Model
 5.0 DXBC) unless an app opts into the DirectX Shader Compiler, which compiles
 the same HLSL to Shader Model 6.0 DXIL. Nothing else changes: the bytes land in
 the same `ID3DBlob`s, eacp builds its own root signatures so no reflection is
-read, and a precompiled blob still loads as before. The backend's two internal
-shaders (the depth-resolve fallback and mip generation) stay on FXC.
+read, and a precompiled blob still loads as before, without DXC being located.
+The backend's two internal shaders (the depth-resolve fallback and mip
+generation) stay on FXC. The device is asked for Shader Model 6.0 before the
+locator runs, so a device without it never triggers the download.
 
 The switch and the hook are in `eacp-gpu` (`Shader/Dxc.h`, namespace
 `GPU::Dxc`):

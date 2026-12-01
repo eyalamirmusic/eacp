@@ -4,12 +4,12 @@
 #include "Encoder.h"
 #include "ScreenCapture.h"
 
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Graphics/Helpers/DisplayLink.h>
 #include <eacp/Graphics/View/View.h>
 
 #include <atomic>
 #include <chrono>
-#include <thread>
 
 // The portable half of the recorder: tier dispatch, the two DisplayLink-driven
 // off-screen tiers (Snapshot and GpuDirect) and the audio drain, all of which
@@ -192,7 +192,7 @@ struct VideoRecorder::Native
         audioRing.prepare(spec.numChannels, ringCapacityFor(spec));
 
         audioRunning = true;
-        audioThread = std::thread(
+        audioThread.start(
             [this]
             {
                 while (audioRunning.load(std::memory_order_relaxed))
@@ -205,7 +205,7 @@ struct VideoRecorder::Native
 
     void stopAudio()
     {
-        if (!audioThread.joinable())
+        if (!audioThread.isJoinable())
             return;
 
         audioRunning = false;
@@ -267,7 +267,7 @@ struct VideoRecorder::Native
     AudioRing audioRing;
     std::atomic<double> audioAnchor {-1.0};
     std::atomic<bool> audioRunning {false};
-    std::thread audioThread;
+    Threads::Thread audioThread {{.name = "Recorder Audio"}};
 };
 
 VideoRecorder::VideoRecorder() = default;

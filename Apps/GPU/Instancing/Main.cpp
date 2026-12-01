@@ -1,5 +1,6 @@
 #include <eacp/GPU/GPU.h>
 #include <algorithm>
+#include <cmath>
 
 using namespace eacp;
 using namespace GPU;

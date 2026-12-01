@@ -1,11 +1,10 @@
 #include "Common.h"
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Zip.h>
 #include <eacp/Network/HTTP/HttpProtocol.h>
 #include <filesystem>
 #include <fstream>
-#include <mutex>
 #include <system_error>
-#include <thread>
 
 using namespace nano;
 using eacp::HTTP::DownloadProgress;
@@ -139,7 +138,7 @@ struct RangeServer
 
     std::string acceptEncodingOfLastRequest()
     {
-        auto lock = std::scoped_lock(mutex);
+        auto lock = eacp::Threads::ScopedLock(mutex);
         return lastAcceptEncoding;
     }
 
@@ -155,7 +154,7 @@ struct RangeServer
                 const std::string& range,
                 const std::string& acceptEncoding)
     {
-        auto lock = std::scoped_lock(mutex);
+        auto lock = eacp::Threads::ScopedLock(mutex);
         methods.push_back(method);
         ranges.push_back(range);
         lastAcceptEncoding = acceptEncoding;
@@ -163,13 +162,13 @@ struct RangeServer
 
     std::vector<std::string> rangesSeen()
     {
-        auto lock = std::scoped_lock(mutex);
+        auto lock = eacp::Threads::ScopedLock(mutex);
         return ranges;
     }
 
     std::vector<std::string> methodsSeen()
     {
-        auto lock = std::scoped_lock(mutex);
+        auto lock = eacp::Threads::ScopedLock(mutex);
         return methods;
     }
 
@@ -181,7 +180,7 @@ struct RangeServer
     const std::string body = makeBody();
     Server server;
     bool listening = false;
-    std::mutex mutex;
+    eacp::Threads::Mutex mutex;
     std::vector<std::string> methods;
     std::vector<std::string> ranges;
     std::string lastAcceptEncoding;
@@ -191,7 +190,7 @@ Response
     downloadOffTheLoop(Server& server, const Request& req, const std::string& path)
 {
     auto result = Response();
-    auto worker = std::thread();
+    auto worker = eacp::Threads::Thread();
 
     auto startWorker = [&]
     {
@@ -201,13 +200,12 @@ Response
             callAsync([] { stopEventLoop(); });
         };
 
-        worker = std::thread(runAndStop);
+        worker.start(runAndStop);
     };
 
     check(eacp::Threads::runEventLoopFor(eacp::Time::MS {10000}, startWorker));
 
-    if (worker.joinable())
-        worker.join();
+    worker.join();
 
     server.stop();
     return result;

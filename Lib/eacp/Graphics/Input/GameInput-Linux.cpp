@@ -1,12 +1,13 @@
 #include "GameInputBackend.h"
 #include "EvdevGamepad-Linux.h"
+#include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/Utils/Strings.h>
 
 #include <linux/input.h>
 #include <fcntl.h>
 #include <poll.h>
-#include <pthread.h>
 #include <sys/eventfd.h>
 #include <sys/inotify.h>
 #include <sys/ioctl.h>
@@ -17,10 +18,8 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <mutex>
 #include <set>
 #include <sstream>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -326,7 +325,7 @@ private:
         // Before the reader starts, so the pads already plugged in reach the
         // first sink as it joins.
         scan(false);
-        reader = std::thread([this] { run(); });
+        reader.start([this] { run(); });
     }
 
     ~EvdevHub()
@@ -338,7 +337,7 @@ private:
 
     void add(const Sink& sink)
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         const auto timestampSeconds = GameInputQueue::now();
 
         sinks.push_back(sink);
@@ -359,15 +358,13 @@ private:
     // was the last.
     bool remove(const Sink& sink)
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         std::erase(sinks, sink);
         return --joined == 0;
     }
 
     void run()
     {
-        pthread_setname_np(pthread_self(), "eacp-gamepads");
-
         while (!stopping.load())
             waitAndHandle();
     }
@@ -395,7 +392,7 @@ private:
             if (stopping.load())
                 return;
 
-            auto lock = std::scoped_lock {mutex};
+            auto lock = Threads::ScopedLock {mutex};
             resumeSinks(GameInputQueue::now());
         }
 
@@ -606,7 +603,7 @@ private:
             "), ",
             familyName(device->pad.family()));
 
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         const auto timestampSeconds = GameInputQueue::now();
 
         for (auto& sink: sinks)
@@ -622,7 +619,7 @@ private:
 
     void detach(const std::string& node)
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         const auto found =
             std::find_if(devices.begin(),
                          devices.end(),
@@ -684,7 +681,7 @@ private:
                 return false;
 
             const auto count = (std::size_t) length / sizeof(input_event);
-            auto lock = std::scoped_lock {mutex};
+            auto lock = Threads::ScopedLock {mutex};
 
             for (auto index = std::size_t {0}; index < count; ++index)
                 handle(device, events[index]);
@@ -773,7 +770,7 @@ private:
 
     FileDescriptor wakeFd;
     FileDescriptor notifyFd;
-    std::mutex mutex;
+    Threads::Mutex mutex;
     std::vector<Sink> sinks;
     std::vector<std::unique_ptr<EvdevDevice>> devices;
     std::vector<PendingNode> pending;
@@ -781,7 +778,7 @@ private:
     std::set<std::string> warned;
     std::atomic<bool> stopping {false};
     int joined = 0;
-    std::thread reader;
+    Threads::Thread reader {{.name = "eacp-gamepads"}};
 };
 
 // Keys and mouse stay the window's: evdev keyboards and mice belong to the

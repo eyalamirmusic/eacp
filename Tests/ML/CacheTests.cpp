@@ -1,7 +1,8 @@
 #include "ModelTestCommon.h"
 
+#include <eacp/Core/Threads/Thread.h>
+
 #include <sys/stat.h>
-#include <thread>
 
 using namespace nano;
 using namespace ModelTests;
@@ -133,7 +134,7 @@ auto tRaceLeavesOneDirectory =
 
     auto results = Array<Result, racers> {};
     auto paths = Array<FilePath, racers> {};
-    auto threads = Vector<std::thread> {};
+    auto threads = Vector<eacp::Threads::Thread> {};
 
     for (auto index = 0; index < racers; ++index)
     {
@@ -145,7 +146,7 @@ auto tRaceLeavesOneDirectory =
             paths[index] = model.compiledPath();
         };
 
-        threads.add(std::thread {race});
+        threads.add(eacp::Threads::Thread {race});
     }
 
     for (auto& thread: threads)

@@ -3,9 +3,7 @@
 
 #include <NanoTest/NanoTest.h>
 
-#include <chrono>
 #include <string>
-#include <thread>
 
 // A window still open when the process exits, closed from after main: from an
 // exit handler registered before the window was made, or by the destructor of
@@ -40,7 +38,7 @@ HarnessRun runHarness(const std::string& mode)
     auto deadline = eacp::Time::Deadline {exitBudget};
 
     while (harness.isRunning() && !deadline.expired())
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        eacp::Time::sleep(eacp::Time::MS {10});
 
     auto run = HarnessRun {};
     run.exitedInTime = !harness.isRunning();

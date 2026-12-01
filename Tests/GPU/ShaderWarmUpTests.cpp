@@ -1,5 +1,6 @@
 #include "Common.h"
 
+#include <eacp/Core/Threads/ThreadUtils.h>
 #include <eacp/GPU/Codegen/ShaderSets.h>
 
 #include <atomic>
@@ -660,10 +661,10 @@ auto tFailure = test("ShaderWarmUp/aFailingShaderIsReportedAndTheRestCompile") =
     check(compilations[3].info.hasErrors(), compilations[3].info.describe());
 
     for (auto index = 0; index < 3; ++index)
-        check(threads[index] != std::this_thread::get_id(),
+        check(threads[index] != Threads::currentThreadId(),
               "the warm-up's compiles reach the handler on its worker");
 
-    check(threads[3] == std::this_thread::get_id());
+    check(threads[3] == Threads::currentThreadId());
 };
 
 auto tSets = test("ShaderWarmUp/aShaderSetIsRecordedOnTheWorker") = []

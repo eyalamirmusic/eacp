@@ -3,7 +3,7 @@
 #include <eacp/Core/Utils/Containers.h>
 #include <eacp/GPU/Shader/ShaderCompilation.h>
 
-#include <thread>
+#include <cstdint>
 
 namespace eacp::GPU::TestSupport
 {
@@ -20,8 +20,9 @@ public:
 
     Vector<ShaderCompilation> getCompilations() const;
 
-    // The thread the handler was called on for each compilation, in order.
-    Vector<std::thread::id> getHandlerThreads() const;
+    // The thread the handler was called on for each compilation, in order, as
+    // Threads::currentThreadId() names it.
+    Vector<std::uint64_t> getHandlerThreads() const;
 };
 
 // Whether a compiler ran and reported a warning or an error: what ends a test

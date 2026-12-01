@@ -3,7 +3,6 @@
 #include <eacp/Core/Utils/Environment.h>
 
 #include <atomic>
-#include <thread>
 
 using namespace nano;
 using namespace eacp;
@@ -31,16 +30,17 @@ auto tEnvironmentReadsWhileAnotherThreadWrites =
     auto reads = 0;
     auto missingReads = 0;
 
-    auto reader = std::thread {[&]
-                               {
-                                   while (!writerFinished.load())
-                                   {
-                                       ++reads;
+    auto reader =
+        Threads::Thread {[&]
+                         {
+                             while (!writerFinished.load())
+                             {
+                                 ++reads;
 
-                                       if (!getEnv(unsetVariableName).has_value())
-                                           ++missingReads;
-                                   }
-                               }};
+                                 if (!getEnv(unsetVariableName).has_value())
+                                     ++missingReads;
+                             }
+                         }};
 
     for (auto round = 0; round < writeRounds; ++round)
     {

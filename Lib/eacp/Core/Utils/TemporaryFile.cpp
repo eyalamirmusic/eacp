@@ -1,8 +1,8 @@
 #include "TemporaryFile.h"
 #include "Files.h"
 #include "Format.h"
+#include "../Threads/Mutex.h"
 
-#include <mutex>
 #include <random>
 #include <utility>
 
@@ -18,8 +18,8 @@ std::string randomHexToken()
         return std::mt19937_64 {(std::uint64_t {device()} << 32) ^ device()};
     }();
 
-    static auto mutex = std::mutex {};
-    auto lock = std::lock_guard {mutex};
+    static auto mutex = Threads::Mutex {};
+    auto lock = Threads::ScopedLock {mutex};
 
     return Strings::format("{:016x}", generator());
 }

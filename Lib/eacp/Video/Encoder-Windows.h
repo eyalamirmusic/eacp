@@ -8,8 +8,9 @@
 #include <mfreadwrite.h>
 #include <wrl/client.h>
 
+#include <eacp/Core/Threads/Mutex.h>
+
 #include <cstdint>
-#include <mutex>
 #include <optional>
 
 // Windows-only header, shared by Encoder-Windows.cpp and ScreenCapture-Windows.
@@ -58,7 +59,7 @@ struct WindowsEncoder final : Encoder
 
     // Frames arrive on the capture thread and samples on the recorder's drain;
     // the sink writer takes one call at a time.
-    std::mutex writeMutex;
+    Threads::Mutex writeMutex;
 
     int width = 0;
     int height = 0;

@@ -1,9 +1,9 @@
 #include "BuildRunner.h"
 
 #include "../Threads/EventLoop.h"
+#include "../Threads/Mutex.h"
 
 #include <atomic>
-#include <mutex>
 #include <string>
 #include <utility>
 
@@ -18,7 +18,7 @@ struct BuildRunner::Run
 
     void track(Process* processToUse)
     {
-        auto lock = std::lock_guard {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         process = processToUse;
 
         if (process != nullptr && cancelled)
@@ -27,7 +27,7 @@ struct BuildRunner::Run
 
     void cancel()
     {
-        auto lock = std::lock_guard {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         cancelled = true;
 
         if (process != nullptr)
@@ -36,13 +36,13 @@ struct BuildRunner::Run
 
     bool wasCancelled()
     {
-        auto lock = std::lock_guard {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         return cancelled;
     }
 
     BuildRunner& owner;
     std::atomic<bool> alive {true};
-    std::mutex mutex;
+    Threads::Mutex mutex;
     Process* process = nullptr;
     bool cancelled = false;
 };

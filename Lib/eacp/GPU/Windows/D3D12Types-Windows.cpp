@@ -205,6 +205,24 @@ void bindComputeRootState(D3D12Context& context, ID3D12GraphicsCommandList* list
     list->SetDescriptorHeaps(2, heaps);
     list->SetComputeRootSignature(context.getComputeRootSignature());
 
+    const auto unboundRead = context.getUnboundReadBufferAddress();
+    const auto unboundWrite = context.getUnboundWriteBufferAddress();
+
+    if (unboundRead != 0 && unboundWrite != 0)
+    {
+        for (auto slot = 0; slot < maxUniformSlots; ++slot)
+            list->SetComputeRootConstantBufferView(computeCBVParam(slot),
+                                                   unboundRead);
+
+        for (auto slot = 0; slot < maxBufferSlots; ++slot)
+        {
+            list->SetComputeRootShaderResourceView(computeSRVParam(slot),
+                                                   unboundRead);
+            list->SetComputeRootUnorderedAccessView(computeUAVParam(slot),
+                                                    unboundWrite);
+        }
+    }
+
     // Resource Binding Tier 1 hardware requires every descriptor table the root
     // signature declares to be populated before a dispatch, even the ones the
     // kernel never touches - an unset table drops the dispatch rather than

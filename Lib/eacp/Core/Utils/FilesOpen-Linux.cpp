@@ -2,8 +2,9 @@
 #include "FilesPlatform.h"
 
 #include "../Process/Process.h"
+#include "../Threads/Thread.h"
 
-#include <thread>
+#include <memory>
 
 namespace eacp::Detail
 {
@@ -30,7 +31,9 @@ bool launchXdgOpen(const FilePath& target)
     if (opener.id() <= 0)
         return false;
 
-    std::thread([child = std::move(opener)]() mutable { child.wait(); }).detach();
+    auto child = std::make_shared<Processes::Process>(std::move(opener));
+    Threads::launch([child] { child->wait(); },
+                    {.name = "xdg-open Reaper", .joinAtShutdown = false});
 
     return true;
 }

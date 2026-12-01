@@ -1094,6 +1094,16 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   thread serves every pending callback, so N deadlines cost one thread, not N;
   `Threads::delay` is built on it (`Threads/CallAfter.cpp`)
 - `Timer`: periodic callbacks, taking either `Time::MS` or an integer Hz
+- `Mutex`, `RecursiveMutex`, `ScopedLock`, `ScopedRecursiveLock`,
+  `ConditionVariable` and `SteadyDeadline` (`Threads/Mutex.h`, which includes
+  no standard or platform header): public headers use these, never `<mutex>`
+  or `<condition_variable>`, which cost tens of milliseconds per translation
+  unit on MSVC and libstdc++. Each holds the standard type
+  (`std::mutex`, `std::recursive_mutex`, `std::condition_variable`) inline in a
+  `FixedSizeAny` (`Utils/FixedSizeAny.h`, no heap) sized for the largest
+  standard library, MSVC's, with `static_assert`s in `Mutex.cpp`, the one file
+  that includes the standard headers. Nothing is constant-initialized, so a
+  mutex is never a namespace-scope global
 - `Thread` (`Threads/Thread.h`): a joining thread whose header keeps
   `<thread>` out of public headers; the only wrapper eacp has, so new worker
   threads in headers use it. `ThreadOptions` (`name`, default "EACP Thread",
@@ -1113,6 +1123,23 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   starts is born realtime), nothing on Android. A refusal leaves the thread
   `High` (`TIME_CRITICAL` on Windows) and the body still runs; `isRealtime()`
   says which, settled when `start()` returns
+- `launch(body, ThreadOptions)` (`Threads/Thread.h`): the one fire-and-forget
+  thread. It sits in an immortal process-wide registry until its body returns
+  (a throw is logged, as in `ThreadPool`), and finished ones are joined
+  outside the registry lock by the next `launch()` or by
+  `joinLaunchedThreads()`, which `Apps::run` and `detachCurrentThreadAsMain`
+  call beside `stopSharedThreadPool` (a no-op when nothing launched; it skips
+  the calling thread and joins what the bodies launch). Work that can block
+  indefinitely — a child process, a network fetch, a pipe a peer may never
+  drain, a watchdog — passes `.joinAtShutdown = false` (a `ThreadOptions`
+  field only `launch` reads): it is still reaped once it finishes, but
+  `joinLaunchedThreads()` passes it by while it runs and exit abandons it as
+  it would a detached thread. Static destruction joins nothing, so a body
+  that never returns cannot hang exit or a DLL's unload.
+  `launchedThreadCount()`, for tests, counts the entries not yet joined,
+  running or finished, unjoined ones included. `Thread::detach()` remains for
+  a member thread that is joined on one path and let go on another
+  (`HttpAsync`'s worker)
 - `ThreadPool` (`Threads/ThreadPool.h`): one mutex, one FIFO, `Thread`s started
   lazily up to `ThreadPoolOptions::threadCount` (0 is one per logical core),
   each from a copy of `ThreadPoolOptions::thread` (a `ThreadOptions`, default

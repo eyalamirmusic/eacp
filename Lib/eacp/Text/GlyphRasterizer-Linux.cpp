@@ -3,6 +3,7 @@
 #include "UnicodeEmoji.h"
 #include "Utf8.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Strings.h>
 
 #include <ft2build.h>
@@ -26,7 +27,6 @@
 #include <cstdint>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <numbers>
 #include <optional>
 #include <string>
@@ -131,7 +131,7 @@ struct LinuxFontSystem
         ready = FT_Init_FreeType(&library) == 0 && FcInit() == FcTrue;
     }
 
-    std::mutex mutex;
+    Threads::Mutex mutex;
     FT_Library library = nullptr;
     Vector<std::unique_ptr<LinuxMemoryFont>> memoryFonts;
     bool ready = false;
@@ -726,7 +726,7 @@ struct GlyphRasterizer::Native
         : request(requestToUse)
     {
         auto& system = fontSystem();
-        const auto lock = std::lock_guard {system.mutex};
+        const auto lock = Threads::ScopedLock {system.mutex};
 
         if (!system.ready)
             return;
@@ -741,7 +741,7 @@ struct GlyphRasterizer::Native
 
     ~Native()
     {
-        const auto lock = std::lock_guard {fontSystem().mutex};
+        const auto lock = Threads::ScopedLock {fontSystem().mutex};
 
         variants.clear();
         fallbacks.clear();
@@ -857,7 +857,7 @@ struct GlyphRasterizer::Native
 
     FontMetrics metrics(const FontVariant& variant) const
     {
-        const auto lock = std::lock_guard {fontSystem().mutex};
+        const auto lock = Threads::ScopedLock {fontSystem().mutex};
 
         auto result = FontMetrics {};
         const auto* sized = variantFace(variant);
@@ -913,7 +913,7 @@ struct GlyphRasterizer::Native
     // right to left, which is why they are walked backwards.
     ShapedRun shape(std::string_view text, const FontVariant& variant) const
     {
-        const auto lock = std::lock_guard {fontSystem().mutex};
+        const auto lock = Threads::ScopedLock {fontSystem().mutex};
 
         auto result = ShapedRun {};
 
@@ -1213,7 +1213,7 @@ struct GlyphRasterizer::Native
                           const FontVariant& variant,
                           const RasterRequest& raster) const
     {
-        const auto lock = std::lock_guard {fontSystem().mutex};
+        const auto lock = Threads::ScopedLock {fontSystem().mutex};
 
         auto result = GlyphBitmap {};
         const auto* sized = fontAt(key.font, variant);
@@ -1564,7 +1564,7 @@ std::optional<RegisteredFont> registerMemoryFont(const void* data, int size)
         return std::nullopt;
 
     auto& system = fontSystem();
-    const auto lock = std::lock_guard {system.mutex};
+    const auto lock = Threads::ScopedLock {system.mutex};
 
     if (!system.ready)
         return std::nullopt;

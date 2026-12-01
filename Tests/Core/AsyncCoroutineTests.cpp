@@ -1,7 +1,5 @@
 #include "Common.h"
 
-#include <thread>
-
 using namespace nano;
 using eacp::Threads::Async;
 using eacp::Threads::AsyncError;
@@ -114,7 +112,7 @@ auto tCoroResumesAfterWorkerThread = test("Async/coro/resumesAfterWorkerThread")
     auto producer = AsyncPromise<int>();
     auto coro = coroAwaiting(producer.get());
 
-    auto worker = std::thread(
+    auto worker = eacp::Threads::Thread(
         [producer]
         {
             eacp::Time::sleepMS(30);

@@ -1,9 +1,10 @@
 #include "FailOnShaderDiagnostics.h"
 
+#include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/ThreadUtils.h>
 #include <eacp/Core/Utils/Console.h>
 
 #include <cstdlib>
-#include <mutex>
 
 namespace eacp::GPU::TestSupport
 {
@@ -13,10 +14,10 @@ constexpr auto shaderDiagnosticsExitCode = 3;
 
 struct ExpectedDiagnosticsState
 {
-    std::mutex mutex;
+    Threads::Mutex mutex;
     int openScopes = 0;
     Vector<ShaderCompilation> compilations;
-    Vector<std::thread::id> handlerThreads;
+    Vector<std::uint64_t> handlerThreads;
 };
 
 ExpectedDiagnosticsState& getExpectedDiagnosticsState()
@@ -28,13 +29,13 @@ ExpectedDiagnosticsState& getExpectedDiagnosticsState()
 bool recordIfExpected(const ShaderCompilation& compilation)
 {
     auto& state = getExpectedDiagnosticsState();
-    auto lock = std::lock_guard {state.mutex};
+    auto lock = Threads::ScopedLock {state.mutex};
 
     if (state.openScopes == 0)
         return false;
 
     state.compilations.add(compilation);
-    state.handlerThreads.add(std::this_thread::get_id());
+    state.handlerThreads.add(Threads::currentThreadId());
     return true;
 }
 
@@ -56,7 +57,7 @@ void failOnShaderDiagnostics(const ShaderCompilation& compilation)
 ExpectedShaderDiagnostics::ExpectedShaderDiagnostics()
 {
     auto& state = getExpectedDiagnosticsState();
-    auto lock = std::lock_guard {state.mutex};
+    auto lock = Threads::ScopedLock {state.mutex};
 
     if (state.openScopes++ > 0)
         return;
@@ -68,21 +69,21 @@ ExpectedShaderDiagnostics::ExpectedShaderDiagnostics()
 ExpectedShaderDiagnostics::~ExpectedShaderDiagnostics()
 {
     auto& state = getExpectedDiagnosticsState();
-    auto lock = std::lock_guard {state.mutex};
+    auto lock = Threads::ScopedLock {state.mutex};
     --state.openScopes;
 }
 
 Vector<ShaderCompilation> ExpectedShaderDiagnostics::getCompilations() const
 {
     auto& state = getExpectedDiagnosticsState();
-    auto lock = std::lock_guard {state.mutex};
+    auto lock = Threads::ScopedLock {state.mutex};
     return state.compilations;
 }
 
-Vector<std::thread::id> ExpectedShaderDiagnostics::getHandlerThreads() const
+Vector<std::uint64_t> ExpectedShaderDiagnostics::getHandlerThreads() const
 {
     auto& state = getExpectedDiagnosticsState();
-    auto lock = std::lock_guard {state.mutex};
+    auto lock = Threads::ScopedLock {state.mutex};
     return state.handlerThreads;
 }
 

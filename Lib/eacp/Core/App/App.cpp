@@ -3,6 +3,7 @@
 #include "CommandLine.h"
 #include "../Platform/Platform.h"
 #include "../Threads/EventLoop.h"
+#include "../Threads/Thread.h"
 #include "../Threads/ThreadPool.h"
 #include "../Utils/Console.h"
 #include "../Utils/FilePath.h"
@@ -171,6 +172,7 @@ int runRootLoop(const Callback& onFirstTick, const Callback& afterLoop)
     Threads::runEventLoop(onFirstTick);
     afterLoop();
     Threads::stopSharedThreadPool();
+    Threads::joinLaunchedThreads();
     return getReturnValue();
 }
 } // namespace

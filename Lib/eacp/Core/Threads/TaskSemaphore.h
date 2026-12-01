@@ -1,9 +1,7 @@
 #pragma once
 
+#include "Mutex.h"
 #include "../Utils/Time.h"
-
-#include <mutex>
-#include <condition_variable>
 
 namespace eacp::Threads
 {
@@ -18,8 +16,8 @@ public:
     bool tryAcquireFor(Time::MS timeout);
 
 private:
-    std::mutex mtx;
-    std::condition_variable cv;
+    Mutex mtx;
+    ConditionVariable cv;
     bool count = false;
 };
 

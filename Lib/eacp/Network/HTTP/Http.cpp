@@ -1,17 +1,18 @@
 #include "Http.h"
 #include "HttpProtocol.h"
+#include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Files.h>
 #include <algorithm>
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <mutex>
 #include <random>
 #include <sstream>
 #include <system_error>
-#include <thread>
 
 namespace eacp::HTTP
 {
@@ -318,19 +319,19 @@ class ErrorRecorder
 public:
     void record(std::string message)
     {
-        auto lock = std::lock_guard(mutex);
+        auto lock = Threads::ScopedLock(mutex);
         if (firstError.empty())
             firstError = std::move(message);
     }
 
     std::string take()
     {
-        auto lock = std::lock_guard(mutex);
+        auto lock = Threads::ScopedLock(mutex);
         return firstError;
     }
 
 private:
-    std::mutex mutex;
+    Threads::Mutex mutex;
     std::string firstError;
 };
 
@@ -348,11 +349,12 @@ void propagateCancelToChunks(OwnedVector<DownloadProgress>& chunkProgress)
         chunkProgress[i]->cancel.store(true);
 }
 
-std::thread launchProgressAggregator(DownloadProgress* aggregate,
-                                     OwnedVector<DownloadProgress>& chunkProgress,
-                                     std::atomic<bool>& shouldStop)
+Threads::Thread
+    launchProgressAggregator(DownloadProgress* aggregate,
+                             OwnedVector<DownloadProgress>& chunkProgress,
+                             std::atomic<bool>& shouldStop)
 {
-    return std::thread(
+    return Threads::Thread(
         [aggregate, &chunkProgress, &shouldStop]
         {
             while (!shouldStop.load())
@@ -366,16 +368,17 @@ std::thread launchProgressAggregator(DownloadProgress* aggregate,
                 }
                 Time::sleepMS(25);
             }
-        });
+        },
+        {.name = "HTTP Progress"});
 }
 
-Vector<std::thread> launchChunkWorkers(const Request& sourceReq,
-                                       const Vector<ChunkRange>& ranges,
-                                       OwnedVector<DownloadProgress>& progress,
-                                       const Vector<std::string>& chunkPaths,
-                                       ErrorRecorder& errors)
+Vector<Threads::Thread> launchChunkWorkers(const Request& sourceReq,
+                                           const Vector<ChunkRange>& ranges,
+                                           OwnedVector<DownloadProgress>& progress,
+                                           const Vector<std::string>& chunkPaths,
+                                           ErrorRecorder& errors)
 {
-    auto threads = Vector<std::thread>();
+    auto threads = Vector<Threads::Thread>();
     threads.reserve(ranges.size());
 
     for (auto i = 0; i < ranges.size(); ++i)
@@ -388,7 +391,8 @@ Vector<std::thread> launchChunkWorkers(const Request& sourceReq,
 
                 if (!message.empty())
                     errors.record(std::move(message));
-            });
+            },
+            Threads::ThreadOptions {.name = "HTTP Chunk " + std::to_string(i)});
     }
 
     return threads;
@@ -725,7 +729,7 @@ namespace
 {
 struct UserAgentOverride
 {
-    std::mutex mutex;
+    Threads::Mutex mutex;
     std::string agent;
 };
 
@@ -751,7 +755,7 @@ std::string platformFallbackUserAgent()
 void setDefaultUserAgent(const std::string& agent)
 {
     auto& state = userAgentOverride();
-    auto lock = std::scoped_lock(state.mutex);
+    auto lock = Threads::ScopedLock(state.mutex);
     state.agent = agent;
 }
 
@@ -759,7 +763,7 @@ std::string defaultUserAgent()
 {
     {
         auto& state = userAgentOverride();
-        auto lock = std::scoped_lock(state.mutex);
+        auto lock = Threads::ScopedLock(state.mutex);
 
         if (!state.agent.empty())
             return state.agent;

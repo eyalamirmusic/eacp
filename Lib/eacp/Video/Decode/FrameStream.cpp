@@ -1,7 +1,6 @@
 #include "FrameStream.h"
 
 #include <algorithm>
-#include <chrono>
 
 namespace eacp::Video
 {
@@ -74,7 +73,7 @@ bool FrameStream::isOpen() const
 
 void FrameStream::setFrameReadyCallback(Callback callback)
 {
-    auto lock = std::lock_guard {callbackMutex};
+    auto lock = Threads::ScopedLock {callbackMutex};
     frameReady = callback ? std::move(callback) : Callback {[] {}};
 }
 
@@ -91,11 +90,11 @@ void FrameStream::stopDecodeThread()
         return;
 
     {
-        auto lock = std::lock_guard {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         stopping = true;
     }
 
-    spaceAvailable.notify_all();
+    spaceAvailable.notifyAll();
     decodeThread.join();
 }
 
@@ -107,7 +106,7 @@ void FrameStream::decodeLoop()
         auto seekMode = SeekMode::Accurate;
 
         {
-            auto lock = std::unique_lock {mutex};
+            auto lock = Threads::ScopedLock {mutex};
 
             spaceAvailable.wait(lock,
                                 [this]
@@ -145,7 +144,7 @@ void FrameStream::decodeLoop()
         auto decoded = decoder->nextFrame(frame);
 
         {
-            auto lock = std::lock_guard {mutex};
+            auto lock = Threads::ScopedLock {mutex};
 
             // A seek arrived while this frame was decoding: it belongs to the
             // old position, so drop it and let the loop top handle the seek.
@@ -163,14 +162,14 @@ void FrameStream::decodeLoop()
             }
         }
 
-        frameAvailable.notify_all();
+        frameAvailable.notifyAll();
 
         if (decoded)
         {
             auto callback = Callback {};
 
             {
-                auto lock = std::lock_guard {callbackMutex};
+                auto lock = Threads::ScopedLock {callbackMutex};
                 callback = frameReady;
             }
 
@@ -201,12 +200,12 @@ void FrameStream::advanceTo(double seconds)
     // wait that needs more frames than the queue holds would otherwise drain
     // the queue and then block against a producer still convinced it is full.
     if (dropped)
-        spaceAvailable.notify_all();
+        spaceAvailable.notifyAll();
 }
 
 VideoFrame FrameStream::frameAt(double seconds)
 {
-    auto lock = std::lock_guard {mutex};
+    auto lock = Threads::ScopedLock {mutex};
     advanceTo(seconds);
 
     // Nothing covering this moment, and the file has not ended: the caller is
@@ -220,15 +219,15 @@ VideoFrame FrameStream::frameAt(double seconds)
 
 VideoFrame FrameStream::waitForFrameAt(double seconds, Time::MS timeout)
 {
-    auto lock = std::unique_lock {mutex};
+    auto lock = Threads::ScopedLock {mutex};
 
-    frameAvailable.wait_for(lock,
-                            std::chrono::milliseconds {timeout.count},
-                            [this, seconds]
-                            {
-                                advanceTo(seconds);
-                                return current.covers(seconds) || atEnd();
-                            });
+    frameAvailable.waitFor(lock,
+                           timeout,
+                           [this, seconds]
+                           {
+                               advanceTo(seconds);
+                               return current.covers(seconds) || atEnd();
+                           });
 
     return current;
 }
@@ -236,7 +235,7 @@ VideoFrame FrameStream::waitForFrameAt(double seconds, Time::MS timeout)
 void FrameStream::seek(double seconds, SeekMode mode)
 {
     {
-        auto lock = std::lock_guard {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         pendingSeek = std::max(0.0, seconds);
         pendingSeekMode = mode;
 
@@ -247,7 +246,7 @@ void FrameStream::seek(double seconds, SeekMode mode)
         endOfStream = false;
     }
 
-    spaceAvailable.notify_all();
+    spaceAvailable.notifyAll();
 }
 
 bool FrameStream::atEnd() const
@@ -259,13 +258,13 @@ bool FrameStream::atEnd() const
 
 bool FrameStream::hasReachedEnd() const
 {
-    auto lock = std::lock_guard {mutex};
+    auto lock = Threads::ScopedLock {mutex};
     return atEnd();
 }
 
 FrameStream::Stats FrameStream::stats() const
 {
-    auto lock = std::lock_guard {mutex};
+    auto lock = Threads::ScopedLock {mutex};
 
     return {
         framesDecoded, framesSkipped, framesStarved, (int) queue.size(), queueDepth};

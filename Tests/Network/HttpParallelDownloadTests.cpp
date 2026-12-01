@@ -2,7 +2,6 @@
 #include <filesystem>
 #include <fstream>
 #include <system_error>
-#include <thread>
 
 using namespace nano;
 using eacp::HTTP::DownloadProgress;
@@ -93,12 +92,12 @@ void performParallelDownload(Server& server,
                              ParallelOutcome& out,
                              eacp::Time::MS timeout = eacp::Time::MS {15000})
 {
-    auto worker = std::thread();
+    auto worker = eacp::Threads::Thread();
     auto stopped = eacp::Threads::runEventLoopFor(
         timeout,
         [&]
         {
-            worker = std::thread(
+            worker.start(
                 [&]
                 {
                     out.response = clientRequest.downloadTo(destPath);
@@ -106,8 +105,7 @@ void performParallelDownload(Server& server,
                 });
         });
 
-    if (worker.joinable())
-        worker.join();
+    worker.join();
 
     out.eventLoopFinished = stopped;
     server.stop();
@@ -254,7 +252,7 @@ auto tParallelReportsIntermediateProgress =
     auto samplerStop = std::atomic<bool>(false);
     auto distinctValues = std::atomic<int>(0);
     auto sawIntermediate = std::atomic<bool>(false);
-    auto sampler = std::thread(
+    auto sampler = eacp::Threads::Thread(
         [&]
         {
             auto lastSeen = std::int64_t(-1);

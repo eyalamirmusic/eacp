@@ -7,6 +7,7 @@
 #include "../Vulkan/VulkanTypes.h"
 
 #include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Graphics/Helpers/DisplayLink.h>
 #include <eacp/Graphics/Image/Image.h>
 #include <eacp/Graphics/View/View-Linux.h>
@@ -653,7 +654,7 @@ struct GPUView::Native
 
         getVulkanContext(Device::shared()).waitIdle();
 
-        auto lock = std::lock_guard<std::mutex> {shared.getQueueMutex()};
+        auto lock = Threads::ScopedLock {shared.getQueueMutex()};
         vkDeviceWaitIdle(vulkanDevice);
     }
 

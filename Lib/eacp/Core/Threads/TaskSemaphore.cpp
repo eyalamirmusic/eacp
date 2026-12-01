@@ -1,29 +1,26 @@
 #include "TaskSemaphore.h"
 
-#include <chrono>
-
 namespace eacp::Threads
 {
 void BinarySemaphore::release()
 {
-    auto lock = std::unique_lock(mtx);
+    auto lock = ScopedLock(mtx);
     count = true;
-    cv.notify_one();
+    cv.notifyOne();
 }
 
 void BinarySemaphore::acquire()
 {
-    auto lock = std::unique_lock(mtx);
+    auto lock = ScopedLock(mtx);
     cv.wait(lock, [this] { return count; });
     count = false;
 }
 
 bool BinarySemaphore::tryAcquireFor(Time::MS timeout)
 {
-    auto lock = std::unique_lock(mtx);
-    auto released = [this] { return count; };
+    auto lock = ScopedLock(mtx);
 
-    if (!cv.wait_for(lock, std::chrono::milliseconds(timeout.count), released))
+    if (!cv.waitFor(lock, timeout, [this] { return count; }))
         return false;
 
     count = false;

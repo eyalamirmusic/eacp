@@ -1,6 +1,5 @@
 #include "Common.h"
 #include <atomic>
-#include <thread>
 
 using namespace nano;
 
@@ -46,7 +45,7 @@ auto tRoundTripLine = test("Tcp/roundTripsASingleLine") = []
     auto listener = Listener::bind(0, testTimeouts());
 
     auto received = std::string {};
-    auto server = std::thread(
+    auto server = eacp::Threads::Thread(
         [&]
         {
             auto peer = listener.accept();
@@ -69,7 +68,7 @@ auto tMultipleLines = test("Tcp/streamsManyLinesOverOneConnection") = []
     constexpr auto lines = 5;
     auto listener = Listener::bind(0, testTimeouts());
 
-    auto server = std::thread(
+    auto server = eacp::Threads::Thread(
         [&]
         {
             auto peer = listener.accept();
@@ -96,7 +95,7 @@ auto tLargePayload = test("Tcp/reassemblesAPayloadLargerThanOneRead") = []
     auto big = std::string(200000, 'x');
     auto listener = Listener::bind(0, testTimeouts());
 
-    auto server = std::thread(
+    auto server = eacp::Threads::Thread(
         [&]
         {
             auto peer = listener.accept();
@@ -115,7 +114,7 @@ auto tCustomDelimiter = test("Tcp/receiveUntilHonoursACustomDelimiter") = []
 {
     auto listener = Listener::bind(0, testTimeouts());
 
-    auto server = std::thread(
+    auto server = eacp::Threads::Thread(
         [&]
         {
             auto peer = listener.accept();
@@ -136,7 +135,7 @@ auto tPeerAddress = test("Tcp/acceptedConnectionKnowsItsPeer") = []
     auto listener = Listener::bind(0, testTimeouts());
 
     auto peerHost = std::string {};
-    auto server = std::thread(
+    auto server = eacp::Threads::Thread(
         [&]
         {
             auto peer = listener.accept();
@@ -161,7 +160,7 @@ auto tPeerCloseThrows = test("Tcp/receiveThrowsWhenPeerClosesBeforeDelimiter") =
     auto listener = Listener::bind(0, testTimeouts());
 
     // Server accepts and immediately drops the connection.
-    auto server = std::thread([&] { auto peer = listener.accept(); });
+    auto server = eacp::Threads::Thread([&] { auto peer = listener.accept(); });
 
     auto client = dial(listener);
 
@@ -204,7 +203,7 @@ auto tConnectRefusedThrows = test("Tcp/connectThrowsWhenNothingIsListening") = [
 auto tCloseEndsConnection = test("Tcp/closeMakesAConnectionNotOpen") = []
 {
     auto listener = Listener::bind(0, testTimeouts());
-    auto server = std::thread([&] { auto peer = listener.accept(); });
+    auto server = eacp::Threads::Thread([&] { auto peer = listener.accept(); });
 
     auto client = dial(listener);
     check(client.isOpen());
@@ -218,7 +217,7 @@ auto tRawReceive = test("Tcp/receiveReturnsRawBytesThenEmptyOnClose") = []
 {
     auto listener = Listener::bind(0, testTimeouts());
 
-    auto server = std::thread(
+    auto server = eacp::Threads::Thread(
         [&]
         {
             auto peer = listener.accept();
@@ -237,7 +236,7 @@ auto tReceiveDrainsBuffer =
 {
     auto listener = Listener::bind(0, testTimeouts());
 
-    auto server = std::thread(
+    auto server = eacp::Threads::Thread(
         [&]
         {
             auto peer = listener.accept();
@@ -257,7 +256,7 @@ auto tCarriageReturnTrim = test("Tcp/receiveLineStripsTrailingCarriageReturn") =
 {
     auto listener = Listener::bind(0, testTimeouts());
 
-    auto server = std::thread(
+    auto server = eacp::Threads::Thread(
         [&]
         {
             auto peer = listener.accept();
@@ -275,7 +274,7 @@ auto tEmptyLines = test("Tcp/receiveLineHandlesEmptyLines") = []
 {
     auto listener = Listener::bind(0, testTimeouts());
 
-    auto server = std::thread(
+    auto server = eacp::Threads::Thread(
         [&]
         {
             auto peer = listener.accept();
@@ -298,7 +297,7 @@ auto tManyConnections = test("Tcp/listenerServesManyConnections") = []
     constexpr auto clients = 4;
     auto listener = Listener::bind(0, testTimeouts());
 
-    auto server = std::thread(
+    auto server = eacp::Threads::Thread(
         [&]
         {
             for (auto i = 0; i < clients; ++i)
@@ -327,7 +326,7 @@ auto tMoveConnection = test("Tcp/movingAConnectionTransfersTheSocket") = []
 {
     auto listener = Listener::bind(0, testTimeouts());
 
-    auto server = std::thread(
+    auto server = eacp::Threads::Thread(
         [&]
         {
             auto peer = listener.accept();
@@ -357,7 +356,7 @@ auto tMoveListener = test("Tcp/movingAListenerKeepsItServing") = []
     check(listener.isListening());
     check(listener.port() == port);
 
-    auto server = std::thread(
+    auto server = eacp::Threads::Thread(
         [&]
         {
             auto peer = listener.accept();
@@ -412,7 +411,7 @@ auto tAcceptAfterClose = test("Tcp/acceptThrowsAfterTheListenerIsClosed") = []
 auto tSendAfterClose = test("Tcp/sendThrowsOnAClosedConnection") = []
 {
     auto listener = Listener::bind(0, testTimeouts());
-    auto server = std::thread([&] { auto peer = listener.accept(); });
+    auto server = eacp::Threads::Thread([&] { auto peer = listener.accept(); });
 
     auto client = dial(listener);
     client.close();
@@ -437,7 +436,7 @@ auto tServerSideLargeUpload = test("Tcp/serverReassemblesALargeUpload") = []
     auto listener = Listener::bind(0, testTimeouts());
 
     auto received = std::string {};
-    auto server = std::thread(
+    auto server = eacp::Threads::Thread(
         [&]
         {
             auto peer = listener.accept();
@@ -459,7 +458,7 @@ auto tSendToHungUpPeer = test("Tcp/sendToAHungUpPeerThrowsRatherThanCrashing") =
     auto listener = Listener::bind(0, testTimeouts());
 
     // Server accepts and drops the connection straight away.
-    auto server = std::thread([&] { auto peer = listener.accept(); });
+    auto server = eacp::Threads::Thread([&] { auto peer = listener.accept(); });
 
     auto client = dial(listener);
     server.join();
@@ -486,7 +485,7 @@ auto tFragmentedReply = test("Tcp/reassemblesAReplyArrivingInTinyFragments") = [
 {
     auto listener = Listener::bind(0, testTimeouts());
 
-    auto server = std::thread(
+    auto server = eacp::Threads::Thread(
         [&]
         {
             auto peer = listener.accept();
@@ -510,7 +509,7 @@ auto tSplitDelimiter = test("Tcp/receiveUntilHandlesADelimiterSplitAcrossReads")
 {
     auto listener = Listener::bind(0, testTimeouts());
 
-    auto server = std::thread(
+    auto server = eacp::Threads::Thread(
         [&]
         {
             auto peer = listener.accept();
@@ -570,7 +569,7 @@ auto tTcpInterruptWakesAccept = test("Tcp/interruptWakesABlockedAccept") = []
         }
     };
 
-    auto acceptor = std::thread(acceptOnce);
+    auto acceptor = eacp::Threads::Thread(acceptOnce);
 
     waitUntilAboutToBlock(started);
     auto promptly = eacp::Time::Deadline {interruptWindow};
@@ -610,7 +609,7 @@ auto tTcpInterruptWakesReceive = test("Tcp/interruptWakesABlockedReceive") = []
         stalled.wait();
     };
 
-    auto server = std::thread(holdSilently);
+    auto server = eacp::Threads::Thread(holdSilently);
 
     auto client = Connection::connect({"127.0.0.1", listener.port()},
                                       {eacp::Time::MS {2000}, blockedCallTimeout});
@@ -636,7 +635,7 @@ auto tTcpInterruptWakesReceive = test("Tcp/interruptWakesABlockedReceive") = []
         }
     };
 
-    auto reader = std::thread(receiveOnce);
+    auto reader = eacp::Threads::Thread(receiveOnce);
 
     waitUntilAboutToBlock(started);
     auto promptly = eacp::Time::Deadline {interruptWindow};
@@ -659,7 +658,7 @@ auto tIdleReceiveTimesOut =
 
     // Server holds the connection open but sends nothing, until the client has
     // had its timeout.
-    auto server = std::thread(
+    auto server = eacp::Threads::Thread(
         [&]
         {
             auto peer = listener.accept();
@@ -695,7 +694,7 @@ auto tBinaryPayload = test("Tcp/binaryPayloadWithNulsAndHighBytesRoundTrips") = 
 
     auto listener = Listener::bind(0, testTimeouts());
 
-    auto server = std::thread(
+    auto server = eacp::Threads::Thread(
         [&]
         {
             auto peer = listener.accept();
@@ -714,7 +713,7 @@ auto tPartialThenClose = test("Tcp/partialDataThenCloseStillThrows") = []
 {
     auto listener = Listener::bind(0, testTimeouts());
 
-    auto server = std::thread(
+    auto server = eacp::Threads::Thread(
         [&]
         {
             auto peer = listener.accept();
@@ -740,7 +739,7 @@ auto tPartialThenClose = test("Tcp/partialDataThenCloseStillThrows") = []
 auto tDoubleClose = test("Tcp/doubleCloseIsHarmless") = []
 {
     auto listener = Listener::bind(0, testTimeouts());
-    auto server = std::thread([&] { auto peer = listener.accept(); });
+    auto server = eacp::Threads::Thread([&] { auto peer = listener.accept(); });
 
     auto client = dial(listener);
     client.close();
@@ -776,7 +775,7 @@ auto tMultiMegabyte = test("Tcp/streamsAMultiMegabytePayload") = []
     auto listener = Listener::bind(0, testTimeouts());
 
     auto received = std::string {};
-    auto server = std::thread(
+    auto server = eacp::Threads::Thread(
         [&]
         {
             auto peer = listener.accept();

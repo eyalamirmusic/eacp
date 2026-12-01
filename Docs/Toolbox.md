@@ -53,9 +53,12 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `widen(utf8)` / `narrow(wide)` — UTF-8 to and from `std::wstring`
 - `Text::toUtf16WithByteOffsets(text)` (`Text/Utf8.h`) — UTF-16 plus the byte
   each unit came from, for platform shapers
-- Apple (`Core/ObjC/Strings.h`): `toNSString(s)` / `toCFString(s)` — never nil,
-  NULs kept, invalid UTF-8 replaced; `toStdString(NSString* | CFStringRef |
-  NSError* | NSData*)` — nil-safe
+- Apple, plain C++ (`Core/Apple/CFStrings.h`): `toCFString(s)` — never null,
+  NULs kept, invalid UTF-8 replaced; `toStdString(CFStringRef)` — null-safe;
+  `CFRef<T>` (`Core/Apple/CFRef.h`) — move-only owner of a +1 reference
+- Apple, Objective-C (`Core/ObjC/Strings.h`, which includes the above):
+  `toNSString(s)` — never nil; `toStdString(NSString* | NSError* | NSData*)` —
+  nil-safe
 - Android (`Core/Android/Jni.h`): `Jni::toString(env, jstring)` / `Jni::toJava`
   — through UTF-16, never modified UTF-8
 
@@ -155,6 +158,11 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `Pimpl<T>` — owning pointer-to-implementation
 - `Random` — `getNext(min, max)`, `get<T>(min, max)`, optional seed
 - `Range<T>` — `start`/`length`, `end`, `contains`, `empty`
+- `FixedSizeAny<Size, Alignment>` (`FixedSizeAny.h`) — `std::any` with inline
+  storage and no heap: `emplace<T>(args...)`, `get<T>()`, `holds<T>()`,
+  `hasValue`, `reset`, in-place construction from `inPlaceType<T>`; a type that
+  does not fit fails to compile, the wrong `get<T>` asserts. Neither copyable
+  nor movable. For a header member whose type only a `.cpp` names
 - `getEnv(name)` / `getEnvValue(name)` / `setEnv` / `unsetEnv` — `Environment.h`
 - `Containers.h` — `Vector`, `OwnedVector`, `Array`, `Span`, `OwningPointer`
 - `Broadcaster.h` — `Broadcaster`, `Listener`
@@ -200,6 +208,10 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `Thread` — joining thread, `start`, `join`; `ThreadOptions` name
   ("EACP Thread"), priority (`Normal`) and `realtime` (`RealtimeOptions`,
   `forAudio`), a refusal falling back to `High` and reported by `isRealtime()`
+- `launch(body, ThreadOptions)` (`Thread.h`) — the fire-and-forget thread,
+  joined once finished and at shutdown by `joinLaunchedThreads()`;
+  `.joinAtShutdown = false` for work that can block indefinitely, which
+  shutdown then abandons. `Thread::detach` lets a member thread go
 - `setCurrentThreadRealtime(options)` (`ThreadUtils.h`) — realtime for the
   calling thread, true if it took
 - `ThreadPool` / `ThreadPool::shared()` (`ThreadPool.h`) — worker threads,
@@ -212,6 +224,15 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `Async<T>` / `AsyncPromise<T>` — `then(onValue, onError)`, `resolve`, `reject`
 - `runEventLoopFor(MS)` / `runEventLoopUntil(predicate, ...)` — pump the loop
 - `BinarySemaphore` / `TaskSemaphore` (`TaskSemaphore.h`) — wait with timeout
+- `Mutex` / `RecursiveMutex` + `ScopedLock` / `ScopedRecursiveLock`
+  (`Mutex.h`) — `lock`, `unlock`, `tryLock`, `ownsLock`, `mutex`. Used instead
+  of `<mutex>`, which the header never includes: the standard types are held
+  in a `FixedSizeAny` and reached only from `Mutex.cpp`. Not
+  constant-initialized, so not for a namespace-scope global; use a
+  function-local static
+- `ConditionVariable` (`Mutex.h`) — `notifyOne`/`notifyAll`, `wait`,
+  `waitFor(lock, MS[, pred])`, `waitUntil(lock, SteadyDeadline[, pred])`;
+  `SteadyDeadline::now()`/`after(MS)`/`from(steady_clock::time_point)`
 - `keepWindowsErrorReportingOn()` (`ThreadUtils-Windows.h`) — stop eacp hiding crashes from Windows Error Reporting
 
 ## Plugins — `Core/Plugins/`

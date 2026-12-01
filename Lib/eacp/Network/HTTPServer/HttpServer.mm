@@ -4,13 +4,15 @@
 
 #include "../HTTP/HttpProtocol.h"
 
+#include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
+
 #include <CoreFoundation/CoreFoundation.h>
 
 #include <fcntl.h>
 
-#include <mutex>
+#include <atomic>
 #include <set>
-#include <thread>
 
 namespace eacp::HTTP
 {
@@ -34,7 +36,7 @@ struct Connection
 // for it and the next streaming request can join it.
 struct StreamingThread
 {
-    std::thread thread;
+    Threads::Thread thread;
     std::shared_ptr<std::atomic<bool>> hasFinished;
 };
 
@@ -160,7 +162,7 @@ struct Server::Impl
     StreamingRouteFinder findStreamingRoute;
     int boundPort = -1;
 
-    std::mutex streamingMutex;
+    Threads::Mutex streamingMutex;
     std::set<int> streamingFds;
     Vector<StreamingThread> streamingThreads;
     std::map<CFSocketRef, OwningPointer<Connection>> connections;
@@ -442,10 +444,10 @@ void Server::Impl::startStreamingThread(int fd,
     makeBlocking(fd);
 
     auto hasFinished = std::make_shared<std::atomic<bool>>(false);
-    auto lock = std::lock_guard(streamingMutex);
+    auto lock = Threads::ScopedLock(streamingMutex);
     streamingFds.insert(fd);
 
-    auto thread = std::thread(
+    auto thread = Threads::Thread(
         [this,
          fd,
          hasFinished,
@@ -455,7 +457,8 @@ void Server::Impl::startStreamingThread(int fd,
         {
             serveStreamingFd(fd, requestHead, std::move(leftoverBytes), handler);
             *hasFinished = true;
-        });
+        },
+        {.name = "HTTP Streaming"});
 
     streamingThreads.add(StreamingThread {std::move(thread), hasFinished});
 }
@@ -473,7 +476,7 @@ void Server::Impl::serveStreamingFd(int fd,
     auto response = serveStreamingRequest(streamingHandler, head, std::move(peer));
     writeResponseToFd(fd, response);
 
-    auto lock = std::lock_guard(streamingMutex);
+    auto lock = Threads::ScopedLock(streamingMutex);
     streamingFds.erase(fd);
     ::close(fd);
 }
@@ -482,7 +485,7 @@ void Server::Impl::joinFinishedStreamingThreads()
 {
     auto finished = Vector<StreamingThread>();
     {
-        auto lock = std::lock_guard(streamingMutex);
+        auto lock = Threads::ScopedLock(streamingMutex);
         auto isFinished = [](const StreamingThread& t) { return t.hasFinished->load(); };
 
         for (auto& t: streamingThreads)
@@ -490,7 +493,7 @@ void Server::Impl::joinFinishedStreamingThreads()
                 finished.add(std::move(t));
 
         streamingThreads.eraseIf([](const StreamingThread& t)
-                                 { return !t.thread.joinable(); });
+                                 { return !t.thread.isJoinable(); });
     }
 
     for (auto& t: finished)
@@ -503,7 +506,7 @@ void Server::Impl::stopStreaming()
 {
     auto threadsToJoin = Vector<StreamingThread>();
     {
-        auto lock = std::lock_guard(streamingMutex);
+        auto lock = Threads::ScopedLock(streamingMutex);
 
         for (auto fd: streamingFds)
             ::shutdown(fd, SHUT_RDWR);

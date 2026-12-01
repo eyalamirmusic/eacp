@@ -13,6 +13,7 @@
 //
 // EACP_CAPTURE=screen switches tiers.
 
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/UI/UI.h>
 #include <eacp/Video/VideoRecorder.h>
@@ -21,7 +22,6 @@
 #include <chrono>
 #include <cmath>
 #include <string>
-#include <thread>
 
 using namespace eacp;
 using namespace Graphics;
@@ -107,15 +107,13 @@ public:
     void start()
     {
         running = true;
-        thread = std::thread([this] { run(); });
+        thread.start([this] { run(); });
     }
 
     void stop()
     {
         running = false;
-
-        if (thread.joinable())
-            thread.join();
+        thread.join();
     }
 
 private:
@@ -155,7 +153,7 @@ private:
     Vector<float> samples;
     Vector<const float*> channels;
     std::atomic<bool> running {false};
-    std::thread thread;
+    Threads::Thread thread {{.name = "Tone Device"}};
 };
 
 struct Bouncing final : UI::Component

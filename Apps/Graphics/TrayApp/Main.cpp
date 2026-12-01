@@ -1,6 +1,7 @@
 #include <eacp/UI/UI.h>
 
 #include <algorithm>
+#include <cmath>
 
 using namespace eacp;
 using namespace Graphics;

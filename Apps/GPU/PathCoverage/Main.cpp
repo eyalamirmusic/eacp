@@ -1,6 +1,7 @@
 #include <eacp/GPUWidgets/GPUWidgets.h>
 
 #include <algorithm>
+#include <cmath>
 
 using namespace eacp;
 using namespace GPU;

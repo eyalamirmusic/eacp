@@ -2,6 +2,8 @@
 
 #include "EventLoop.h"
 #include "CallAfter.h"
+#include "Mutex.h"
+#include "Thread.h"
 #include "ThreadPool.h"
 #include "ThreadUtils-Windows.h"
 #include "../App/App.h"
@@ -11,7 +13,6 @@
 #include "../Utils/Strings.h"
 
 #include <atomic>
-#include <mutex>
 #include <tlhelp32.h>
 
 namespace eacp::Threads
@@ -64,11 +65,11 @@ struct PendingCallbacks
     {
         // Snap the queue under the lock, then run callbacks outside it
         // so user code can re-enter (e.g. callAsync from inside a
-        // callback won't deadlock on the recursive_mutex but also
+        // callback won't deadlock on the RecursiveMutex but also
         // won't be processed in this pass).
         auto fired = Vector<Callback> {};
         {
-            auto guard = std::lock_guard {mutex};
+            auto guard = ScopedRecursiveLock {mutex};
             fired.assign(pendingCallbacks.begin(), pendingCallbacks.end());
             pendingCallbacks.clear();
         }
@@ -78,17 +79,17 @@ struct PendingCallbacks
 
     void add(const Callback& cb)
     {
-        auto guard = std::lock_guard {mutex};
+        auto guard = ScopedRecursiveLock {mutex};
         pendingCallbacks.add(cb);
     }
 
     void clear()
     {
-        auto guard = std::lock_guard {mutex};
+        auto guard = ScopedRecursiveLock {mutex};
         pendingCallbacks.clear();
     }
 
-    std::recursive_mutex mutex;
+    RecursiveMutex mutex;
     Vector<Callback> pendingCallbacks;
 };
 
@@ -236,7 +237,7 @@ static void CALLBACK quitOnParentDeath(void*, BOOLEAN)
 // image, which holds the callback, is unmapped.
 struct ParentDeathWatchdog
 {
-    std::mutex mutex;
+    Mutex mutex;
     HANDLE parent = nullptr;
     HANDLE wait = nullptr;
 
@@ -285,7 +286,7 @@ static void startParentDeathWatchdog(ParentDeathWatchdog& watchdog)
 static void installParentDeathWatchdog()
 {
     auto& watchdog = getParentDeathWatchdog();
-    auto lock = std::lock_guard {watchdog.mutex};
+    auto lock = ScopedLock {watchdog.mutex};
 
     if (watchdog.attempted)
         return;
@@ -300,7 +301,7 @@ static void installParentDeathWatchdog()
 static void stopParentDeathWatchdog()
 {
     auto& watchdog = getParentDeathWatchdog();
-    auto lock = std::lock_guard {watchdog.mutex};
+    auto lock = ScopedLock {watchdog.mutex};
 
     if (watchdog.wait != nullptr)
         UnregisterWaitEx(watchdog.wait, INVALID_HANDLE_VALUE);
@@ -550,6 +551,7 @@ void detachCurrentThreadAsMain()
 {
     stopCallAfterScheduler();
     stopSharedThreadPool();
+    joinLaunchedThreads();
     stopParentDeathWatchdog();
     stopLiveTimers();
     destroyMessageWindow();

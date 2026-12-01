@@ -3,10 +3,10 @@
 #include "PrecompiledNames.h"
 #include "ShaderSource.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Console.h>
 #include <eacp/Core/Utils/Strings.h>
 
-#include <mutex>
 #include <utility>
 
 namespace eacp::GPU
@@ -15,7 +15,7 @@ namespace
 {
 struct HandlerSlot
 {
-    std::mutex mutex;
+    Threads::Mutex mutex;
     ShaderCompilationHandler handler;
 };
 
@@ -28,7 +28,7 @@ HandlerSlot& getHandlerSlot()
 ShaderCompilationHandler copyHandler()
 {
     auto& slot = getHandlerSlot();
-    auto lock = std::lock_guard {slot.mutex};
+    auto lock = Threads::ScopedLock {slot.mutex};
     return slot.handler;
 }
 
@@ -55,7 +55,7 @@ void printShaderCompilationDiagnostics(const ShaderCompilation& compilation)
 void setShaderCompilationHandler(ShaderCompilationHandler handler)
 {
     auto& slot = getHandlerSlot();
-    auto lock = std::lock_guard {slot.mutex};
+    auto lock = Threads::ScopedLock {slot.mutex};
     slot.handler = std::move(handler);
 }
 

@@ -2,6 +2,8 @@
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/WebView/WebView.h>
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 
 using namespace eacp;
 

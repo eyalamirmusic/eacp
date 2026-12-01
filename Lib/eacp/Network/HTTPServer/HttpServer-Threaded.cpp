@@ -4,9 +4,10 @@
 #include "../HTTP/HttpProtocol.h"
 #include "../TCP/Listener.h"
 
+#include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
+
 #include <atomic>
-#include <mutex>
-#include <thread>
 
 // The HTTP server on every platform but Apple: an accept thread over a
 // TCP::Listener and one thread per connection until its request is read, the
@@ -69,11 +70,11 @@ struct Server::Impl
     std::optional<TCP::Listener> listener;
     RequestHandler handler;
     StreamingRouteFinder findStreamingRoute;
-    std::thread acceptThread;
+    Threads::Thread acceptThread {{.name = "HTTP Accept"}};
     std::atomic<bool> running {false};
 
-    std::mutex clientMutex;
-    Vector<std::thread> clientThreads;
+    Threads::Mutex clientMutex;
+    Vector<Threads::Thread> clientThreads;
     Vector<TCP::Connection*> reading;
 };
 
@@ -124,7 +125,7 @@ bool Server::Impl::start(int port, RequestHandler h, StreamingRouteFinder finder
     handler = std::move(h);
     findStreamingRoute = std::move(finder);
     running = true;
-    acceptThread = std::thread([this] { acceptLoop(); });
+    acceptThread.start([this] { acceptLoop(); });
     return true;
 }
 
@@ -135,19 +136,17 @@ void Server::Impl::stop()
     if (listener.has_value())
         listener->interrupt();
 
-    if (acceptThread.joinable())
-        acceptThread.join();
+    acceptThread.join();
 
     listener.reset();
 
-    auto threadsToJoin = Vector<std::thread>();
+    auto threadsToJoin = Vector<Threads::Thread>();
     {
-        auto lock = std::lock_guard(clientMutex);
+        auto lock = Threads::ScopedLock(clientMutex);
         threadsToJoin = std::move(clientThreads);
     }
     for (auto& t: threadsToJoin)
-        if (t.joinable())
-            t.join();
+        t.join();
 
     if (dispatcher)
         dispatcher->shutdown();
@@ -172,9 +171,11 @@ void Server::Impl::acceptLoop()
             return;
         }
 
-        auto lock = std::lock_guard(clientMutex);
-        clientThreads.emplace_back([this, connection = std::move(*peer)]() mutable
-                                   { handleConnection(std::move(connection)); });
+        auto lock = Threads::ScopedLock(clientMutex);
+        auto connection = std::make_shared<TCP::Connection>(std::move(*peer));
+        clientThreads.emplace_back([this, connection]
+                                   { handleConnection(std::move(*connection)); },
+                                   Threads::ThreadOptions {.name = "HTTP Client"});
     }
 }
 
@@ -190,7 +191,8 @@ void Server::Impl::dispatchRequest(TCP::Connection connection, Request request)
     {
         try
         {
-            sendResponse(res, [&peer](std::string_view bytes) { peer->send(bytes); });
+            sendResponse(res,
+                         [&peer](std::string_view bytes) { peer->send(bytes); });
         }
         catch (const TCP::Error&)
         {
@@ -208,7 +210,7 @@ void Server::Impl::dispatchRequest(TCP::Connection connection, Request request)
 // moved on to its reply or one whose thread has finished with it.
 bool Server::Impl::beginReading(TCP::Connection& connection)
 {
-    auto lock = std::lock_guard(clientMutex);
+    auto lock = Threads::ScopedLock(clientMutex);
 
     if (!running)
         return false;
@@ -222,13 +224,13 @@ void Server::Impl::endReading(TCP::Connection& connection)
     auto isThisOne = [&connection](TCP::Connection* candidate)
     { return candidate == &connection; };
 
-    auto lock = std::lock_guard(clientMutex);
+    auto lock = Threads::ScopedLock(clientMutex);
     reading.eraseIf(isThisOne);
 }
 
 void Server::Impl::interruptReading()
 {
-    auto lock = std::lock_guard(clientMutex);
+    auto lock = Threads::ScopedLock(clientMutex);
     running = false;
 
     for (auto* connection: reading)
@@ -289,7 +291,8 @@ void Server::Impl::serveStreamingConnection(
     try
     {
         sendResponse(response,
-                     [&connection](std::string_view bytes) { connection.send(bytes); });
+                     [&connection](std::string_view bytes)
+                     { connection.send(bytes); });
     }
     catch (const TCP::Error&)
     {
