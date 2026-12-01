@@ -61,12 +61,17 @@ AVAssetTrack* awaitFirstVideoTrack(AVURLAsset* asset)
 
 AVAssetTrack* firstVideoTrack(AVURLAsset* asset)
 {
+#if (defined(__MAC_OS_X_VERSION_MIN_REQUIRED) && __MAC_OS_X_VERSION_MIN_REQUIRED < 120000) \
+    || (defined(__IPHONE_OS_VERSION_MIN_REQUIRED) && __IPHONE_OS_VERSION_MIN_REQUIRED < 150000)
     if (@available(macOS 12.0, iOS 15.0, *))
         return awaitFirstVideoTrack(asset);
 
     // The loader above does not exist below macOS 12 / iOS 15, where the only
     // way in is the synchronous accessor it eventually replaced.
     return [[asset tracksWithMediaType:AVMediaTypeVideo] firstObject];
+#else
+    return awaitFirstVideoTrack(asset);
+#endif
 }
 } // namespace
 
