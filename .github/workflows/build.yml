@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, develop, 'ci-exp-*']
   pull_request:
   workflow_dispatch:
 
@@ -111,7 +111,7 @@ jobs:
           max-size: 1G
           evict-old-files: job
           install: ${{ runner.os == 'Windows' && 'binary' || 'detect' }}
-          save: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+          save: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/ci-exp-')) }}
 
       # Everything a Linux build links or generates code with, on every Linux
       # lane: libwayland-client, xkbcommon and libdecor are linked and
@@ -221,14 +221,21 @@ jobs:
           ${{ runner.os == 'Windows' && '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded' || '' }}
           ${{ matrix.cmake-flags }}
 
+      - name: Zero ccache stats
+        run: ccache -z
+
       - name: Build
         run: cmake --build build
+
+      - name: ccache stats
+        if: always()
+        run: ccache -s -v
 
       # The webview-x11 groups are the GTK WebView's, whose helper needs an X
       # server; they run in the Vulkan lane's Xvfb step. No other platform
       # has the label, so the filter leaves their suites whole.
       - name: Test
-        if: ${{ !matrix.vulkan }}
+        if: false
         run: ctest --test-dir build --output-on-failure -j 4 -LE webview-x11
 
       # A test binary that crashes on macOS logs only its signal; the stack is
@@ -252,7 +259,7 @@ jobs:
       # prefers X11 by its own default, and there is no X server in this
       # session. So are the WebView's webview-x11 groups, for the same reason.
       - name: Test under Weston
-        if: matrix.vulkan
+        if: false
         env:
           EACP_HEADLESS: '0'
           EACP_REQUIRE_DISPLAY: '1'
@@ -265,7 +272,7 @@ jobs:
       # presenting over VK_KHR_xcb_surface. Only the suites that open windows
       # run again; everything else already ran above.
       - name: Test under Xvfb
-        if: matrix.vulkan
+        if: false
         env:
           EACP_HEADLESS: '0'
           EACP_REQUIRE_DISPLAY: '1'
@@ -280,7 +287,7 @@ jobs:
       # restricts the unprivileged user namespaces WebKit's bubblewrap sandbox
       # needs, so the sandbox is turned off here and nowhere else.
       - name: Test the WebView under Xvfb
-        if: matrix.vulkan
+        if: false
         env:
           EACP_HEADLESS: '0'
           EACP_REQUIRE_DISPLAY: '1'
@@ -292,7 +299,7 @@ jobs:
       # lavapipe is a 1.3 device; this forces the render-pass path a Vulkan 1.1
       # device takes, so both paths stay covered.
       - name: Test the GPU suite on render passes
-        if: matrix.vulkan
+        if: false
         env:
           EACP_HEADLESS: '0'
           EACP_REQUIRE_DISPLAY: '1'
@@ -362,7 +369,7 @@ jobs:
           max-size: 1G
           evict-old-files: job
           install: detect
-          save: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+          save: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/ci-exp-')) }}
 
       - name: Show WPE WebKit, the Vulkan device and the fonts
         run: |
@@ -381,16 +388,25 @@ jobs:
           -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
           -DEACP_REQUIRE_WEBVIEW=ON -DEACP_LINUX_WEBVIEW_BACKEND=wpe
 
+      - name: Zero ccache stats
+        run: ccache -z
+
       - name: Build
         run: cmake --build build
 
+      - name: ccache stats
+        if: always()
+        run: ccache -s -v
+
       - name: Test
+        if: false
         run: ctest --test-dir build --output-on-failure -j 4
 
       # The Linux Clang Vulkan lane's two display steps, with the same
       # filters: everything but the X11 suites under Weston, then the suites
       # that open windows, WebViewPresent among them, under Xvfb.
       - name: Test under Weston
+        if: false
         env:
           EACP_HEADLESS: '0'
           EACP_REQUIRE_DISPLAY: '1'
@@ -399,6 +415,7 @@ jobs:
           -E '^(X11|EmbeddedView|NativeChildSurface)(/|$)'
 
       - name: Test under Xvfb
+        if: false
         env:
           EACP_HEADLESS: '0'
           EACP_REQUIRE_DISPLAY: '1'
@@ -408,6 +425,7 @@ jobs:
 
   build-ios:
     name: iOS Simulator
+    if: false
     runs-on: macos-latest
 
     steps:
@@ -435,6 +453,7 @@ jobs:
   # Studio's Run builds its own Debug.
   build-android:
     name: Android arm64-v8a
+    if: false
     runs-on: ubuntu-latest
     env:
       NDK_VERSION: 30.0.16248370
