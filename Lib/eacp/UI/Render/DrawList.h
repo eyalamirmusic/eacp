@@ -90,7 +90,14 @@ struct ShapeDraw
 
     Color colour;
 
-    float cornerRadius = 0.f;
+    // A fill's and a border's corners, and a shadow's -- whose four are always
+    // one radius, a shadow being cast by a box rounded evenly.
+    CornerRadii radii;
+
+    // A border's width on each side, for Kind::Border.
+    BorderWidths borders;
+
+    // A line's thickness, for Kind::Line.
     float thickness = 0.f;
 
     // Where a shadow falls from the box that casts it, how far past that box

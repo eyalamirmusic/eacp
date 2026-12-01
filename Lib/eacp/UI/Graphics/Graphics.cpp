@@ -139,13 +139,18 @@ void Graphics::fillRect(const Rect& rect)
 
 void Graphics::fillRoundedRect(const Rect& rect, float cornerRadius)
 {
+    fillRoundedRect(rect, CornerRadii::all(cornerRadius));
+}
+
+void Graphics::fillRoundedRect(const Rect& rect, const CornerRadii& radii)
+{
     recordClip();
 
     auto shape = ShapeDraw {};
     shape.kind = ShapeDraw::Kind::Fill;
     shape.rect = toLocal(rect);
     shape.colour = state.colour;
-    shape.cornerRadius = cornerRadius;
+    shape.radii = radii;
     shape.gradient = state.gradient;
 
     list.addShape(shape);
@@ -159,7 +164,7 @@ void Graphics::drawShadow(const ShadowShape& shadow)
     shape.kind = ShapeDraw::Kind::Shadow;
     shape.rect = toLocal(shadow.box);
     shape.colour = state.colour;
-    shape.cornerRadius = shadow.cornerRadius;
+    shape.radii = CornerRadii::all(shadow.cornerRadius);
     shape.shadowOffset = shadow.offset;
     shape.spread = shadow.spread;
     shape.blurRadius = shadow.blurRadius;
@@ -171,10 +176,30 @@ void Graphics::drawShadow(const ShadowShape& shadow)
 
 void Graphics::drawRect(const Rect& rect, float thickness)
 {
-    drawRoundedRect(rect, 0.f, thickness);
+    drawRoundedRect(rect, CornerRadii {}, BorderWidths::all(thickness));
+}
+
+void Graphics::drawRect(const Rect& rect, const BorderWidths& widths)
+{
+    drawRoundedRect(rect, CornerRadii {}, widths);
 }
 
 void Graphics::drawRoundedRect(const Rect& rect, float cornerRadius, float thickness)
+{
+    drawRoundedRect(
+        rect, CornerRadii::all(cornerRadius), BorderWidths::all(thickness));
+}
+
+void Graphics::drawRoundedRect(const Rect& rect,
+                               const CornerRadii& radii,
+                               float thickness)
+{
+    drawRoundedRect(rect, radii, BorderWidths::all(thickness));
+}
+
+void Graphics::drawRoundedRect(const Rect& rect,
+                               const CornerRadii& radii,
+                               const BorderWidths& widths)
 {
     recordClip();
 
@@ -182,8 +207,8 @@ void Graphics::drawRoundedRect(const Rect& rect, float cornerRadius, float thick
     shape.kind = ShapeDraw::Kind::Border;
     shape.rect = toLocal(rect);
     shape.colour = state.colour;
-    shape.cornerRadius = cornerRadius;
-    shape.thickness = thickness;
+    shape.radii = radii;
+    shape.borders = widths;
     shape.gradient = state.gradient;
 
     list.addShape(shape);
