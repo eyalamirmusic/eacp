@@ -37,7 +37,9 @@ option(EACP_HOT_RELOAD
         "Hot reload for every eacp_add_hot_reload app that names no HOT_RELOAD of its own"
         OFF)
 
-if (EACP_CI_BUILD)
+option(EACP_CI_UNITY "Let EACP_CI_BUILD force the unity builds on" ON)
+
+if (EACP_CI_BUILD AND EACP_CI_UNITY)
     set(EACP_UNITY_BUILD ON CACHE BOOL
             "Compile eacp libraries as CMake unity builds" FORCE)
     set(EACP_UNITY_BUILD_TESTS ON CACHE BOOL

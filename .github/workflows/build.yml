@@ -214,12 +214,18 @@ jobs:
       - name: Configure
         run: >
           cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DEACP_CI_BUILD=ON
+          -DEACP_CI_UNITY=OFF -DEACP_UNITY_BUILD=OFF -DEACP_UNITY_BUILD_TESTS=OFF
+          -DMIRO_UNITY_BUILD=OFF -DESIMD_UNITY_BUILD=OFF
           -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
           -DCMAKE_CXX_SCAN_FOR_MODULES=OFF
           -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           ${{ runner.os == 'macOS' && '-DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache' || '' }}
           ${{ runner.os == 'Windows' && '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded' || '' }}
           ${{ matrix.cmake-flags }}
+
+      - name: Count unity sources
+        shell: bash
+        run: echo "unity sources generated:" $(find build -name 'unity_*' | wc -l)
 
       - name: Zero ccache stats
         run: ccache -z
@@ -382,11 +388,17 @@ jobs:
       - name: Configure
         run: >
           cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DEACP_CI_BUILD=ON
+          -DEACP_CI_UNITY=OFF -DEACP_UNITY_BUILD=OFF -DEACP_UNITY_BUILD_TESTS=OFF
+          -DMIRO_UNITY_BUILD=OFF -DESIMD_UNITY_BUILD=OFF
           -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
           -DCMAKE_CXX_SCAN_FOR_MODULES=OFF
           -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
           -DEACP_REQUIRE_WEBVIEW=ON -DEACP_LINUX_WEBVIEW_BACKEND=wpe
+
+      - name: Count unity sources
+        shell: bash
+        run: echo "unity sources generated:" $(find build -name 'unity_*' | wc -l)
 
       - name: Zero ccache stats
         run: ccache -z
