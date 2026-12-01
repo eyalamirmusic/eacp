@@ -176,6 +176,7 @@ set(gpu_test_sources
         UIntBufferVectorTests.cpp
         UIntScalarTests.cpp
         UIntVectorTests.cpp
+        UnboundBufferSlotTests.cpp
         VertexFormatTests.cpp
         VertexOnlyPipelineTests.cpp
         VertexStatementDeviceTests.cpp

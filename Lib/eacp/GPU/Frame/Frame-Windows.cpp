@@ -123,6 +123,25 @@ struct Frame::Native
         list->SetDescriptorHeaps(2, heaps);
         list->SetGraphicsRootSignature(context.getRenderRootSignature());
 
+        if (const auto unbound = context.getUnboundReadBufferAddress(); unbound != 0)
+        {
+            for (auto slot = 0; slot < maxUniformSlots; ++slot)
+            {
+                list->SetGraphicsRootConstantBufferView(renderVertexCBVParam(slot),
+                                                        unbound);
+                list->SetGraphicsRootConstantBufferView(renderPixelCBVParam(slot),
+                                                        unbound);
+            }
+
+            for (auto slot = 0; slot < maxBufferSlots; ++slot)
+            {
+                list->SetGraphicsRootShaderResourceView(renderVertexSRVParam(slot),
+                                                        unbound);
+                list->SetGraphicsRootShaderResourceView(renderPixelSRVParam(slot),
+                                                        unbound);
+            }
+        }
+
         // Resource Binding Tier 1 hardware requires *every* descriptor table the
         // root signature declares to be populated before a draw, even the ones
         // the shader never reads — an unset table drops the draw entirely rather
