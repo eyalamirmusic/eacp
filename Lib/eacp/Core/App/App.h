@@ -2,6 +2,7 @@
 
 #include "../Utils/Common.h"
 #include "AppEnvironment.h"
+#include "Shutdown.h"
 
 namespace eacp::Apps
 {
@@ -43,9 +44,10 @@ void quit();
 // `returnValue`.
 void quit(int returnValue);
 
-// Destroys the current app instance and recreates it via run<T>()'s
-// factory. Safe to call from any thread; returns immediately and the
-// recreate happens on the next runloop tick.
+// Destroys the current app instance, runs the shutdown callbacks
+// (addShutdownCallback), and recreates the app via run<T>()'s factory. Safe to
+// call from any thread; returns immediately and the recreate happens on the
+// next runloop tick.
 void restart();
 
 // Hands `url` to the OS for its registered handler (e.g. the default

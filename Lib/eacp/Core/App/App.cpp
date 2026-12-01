@@ -3,8 +3,6 @@
 #include "CommandLine.h"
 #include "../Platform/Platform.h"
 #include "../Threads/EventLoop.h"
-#include "../Threads/Thread.h"
-#include "../Threads/ThreadPool.h"
 #include "../Utils/Console.h"
 #include "../Utils/FilePath.h"
 #include "../Utils/Singleton.h"
@@ -171,8 +169,7 @@ int runRootLoop(const Callback& onFirstTick, const Callback& afterLoop)
     setReturnValue(0);
     Threads::runEventLoop(onFirstTick);
     afterLoop();
-    Threads::stopSharedThreadPool();
-    Threads::joinLaunchedThreads();
+    Detail::runShutdownCallbacks();
     return getReturnValue();
 }
 } // namespace
@@ -260,6 +257,7 @@ void restart()
     auto restartFunc = []
     {
         destroyApp();
+        Detail::runShutdownCallbacks();
 
         auto& factory = getAppFactory();
         if (factory)

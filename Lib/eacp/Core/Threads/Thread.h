@@ -54,14 +54,15 @@ private:
 };
 
 // Runs body on a Thread nobody owns, logging a throw. Joined once its body
-// has returned, by a later launch() or joinLaunchedThreads(); at shutdown too
-// unless options.joinAtShutdown is false. Never by a static destructor.
+// has returned, by a later launch() or joinLaunchedThreads(); at shutdown
+// (restart() included, after the normal shutdown callbacks) too unless
+// options.joinAtShutdown is false. Never by a static destructor.
 void launch(const Callback& body, const ThreadOptions& options = {});
 
 // Waits for every launched thread, and for those they launch, except the
 // calling one and those still running with joinAtShutdown false. A no-op if
-// nothing was launched. Called by Apps::run after the app is destroyed and by
-// detachCurrentThreadAsMain.
+// nothing was launched. The first launch() after each shutdown pass adds this
+// as a ShutdownOrder::last callback (Apps/Shutdown.h).
 void joinLaunchedThreads();
 
 // Launched threads not yet joined, running or finished, joinAtShutdown false

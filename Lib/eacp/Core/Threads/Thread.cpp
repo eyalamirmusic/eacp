@@ -1,5 +1,6 @@
 #include "Thread.h"
 #include "Mutex.h"
+#include "../App/Shutdown.h"
 #include "../Utils/Logging.h"
 #include "../Utils/Singleton.h"
 
@@ -223,6 +224,22 @@ bool launchIsJoinedAtShutdown(const LaunchedThread& entry)
     auto waitsForIt = entry.thread.options().joinAtShutdown || entry.finished;
     return waitsForIt && launchIsJoinableFromHere(entry);
 }
+std::atomic<bool> launchJoinRegistered {false};
+
+void joinLaunchedThreadsAtShutdown()
+{
+    launchJoinRegistered = false;
+    joinLaunchedThreads();
+}
+
+// Each pass of the shutdown callbacks clears the list, so the join is added
+// again by the first launch after it.
+void registerLaunchJoin()
+{
+    if (!launchJoinRegistered.exchange(true))
+        Apps::addShutdownCallback(joinLaunchedThreadsAtShutdown,
+                                  Apps::ShutdownOrder::last);
+}
 } // namespace
 
 void launch(const Callback& body, const ThreadOptions& options)
@@ -247,6 +264,8 @@ void launch(const Callback& body, const ThreadOptions& options)
         reaped = launchTakeIf(registry.threads, launchIsReapable);
         registry.threads.push_back(std::move(entry));
     }
+
+    registerLaunchJoin();
 }
 
 void joinLaunchedThreads()
