@@ -66,6 +66,7 @@ target_sources(eacp-core PRIVATE
 if (APPLE)
     target_sources(eacp-core PRIVATE
             App/CommandLine-Default.cpp
+            Apple/CFStrings.cpp
             ObjC/AutoReleasePool.mm
             ObjC/Strings.mm
             Platform/ScopedAutoReleasePool-Apple.mm
@@ -84,6 +85,9 @@ if (APPLE)
             Utils/MemoryMappedFile-Posix.cpp)
     target_link_libraries(eacp-core PRIVATE
             "-framework Foundation")
+    # PUBLIC: Apple/CFRef.h and Apple/CFStrings.h hand out CoreFoundation types.
+    target_link_libraries(eacp-core PUBLIC
+            "-framework CoreFoundation")
     if (IOS)
         target_sources(eacp-core PRIVATE
                 App/Alert-iOS.mm

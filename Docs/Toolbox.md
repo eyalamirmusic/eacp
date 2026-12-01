@@ -53,9 +53,12 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `widen(utf8)` / `narrow(wide)` — UTF-8 to and from `std::wstring`
 - `Text::toUtf16WithByteOffsets(text)` (`Text/Utf8.h`) — UTF-16 plus the byte
   each unit came from, for platform shapers
-- Apple (`Core/ObjC/Strings.h`): `toNSString(s)` / `toCFString(s)` — never nil,
-  NULs kept, invalid UTF-8 replaced; `toStdString(NSString* | CFStringRef |
-  NSError* | NSData*)` — nil-safe
+- Apple, plain C++ (`Core/Apple/CFStrings.h`): `toCFString(s)` — never null,
+  NULs kept, invalid UTF-8 replaced; `toStdString(CFStringRef)` — null-safe;
+  `CFRef<T>` (`Core/Apple/CFRef.h`) — move-only owner of a +1 reference
+- Apple, Objective-C (`Core/ObjC/Strings.h`, which includes the above):
+  `toNSString(s)` — never nil; `toStdString(NSString* | NSError* | NSData*)` —
+  nil-safe
 - Android (`Core/Android/Jni.h`): `Jni::toString(env, jstring)` / `Jni::toJava`
   — through UTF-16, never modified UTF-8
 
