@@ -3,6 +3,7 @@
 #include "WebSocket.h"
 
 #include <optional>
+#include <stdexcept>
 
 // RFC 6455's framing and handshake arithmetic - what a server speaks
 namespace eacp::WebSocket::Protocol

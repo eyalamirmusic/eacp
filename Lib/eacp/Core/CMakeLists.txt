@@ -26,6 +26,7 @@ target_sources(eacp-core PRIVATE
         App/Args.cpp
         Geometry/Geometry.cpp
         Maths/Mat4.cpp
+        Maths/Vec.cpp
         Platform/AppInfo.cpp
         Platform/Platform.cpp
         Plugins/DynamicLibrary.cpp

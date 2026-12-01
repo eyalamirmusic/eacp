@@ -13,6 +13,7 @@
 #include <atomic>
 #include <chrono>
 #include <limits>
+#include <stdexcept>
 
 // WinHTTP (classic Win32) rather than Windows.Web.Http (WinRT): no apartment
 // requirement, no cppwinrt include cost, and bodies travel as raw bytes both

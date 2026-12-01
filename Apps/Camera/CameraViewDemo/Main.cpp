@@ -5,6 +5,7 @@
 #include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Menu/Menu.h>
 #include <algorithm>
+#include <cmath>
 
 #include <optional>
 #include <string>

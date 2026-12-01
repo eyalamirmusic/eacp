@@ -16,6 +16,7 @@
 #include <winrt/Windows.Media.MediaProperties.h>
 
 #include <atomic>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <limits>

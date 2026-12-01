@@ -1,5 +1,7 @@
 #include "Common.h"
 
+#include <cmath>
+
 // Rendering into a texture and then sampling it, on one frame. Two things are
 // being pinned and neither has a CPU-side observable:
 //
