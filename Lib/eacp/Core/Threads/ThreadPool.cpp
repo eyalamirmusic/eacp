@@ -2,6 +2,7 @@
 #include "EventLoop.h"
 #include "Mutex.h"
 #include "Thread.h"
+#include "../App/Shutdown.h"
 #include "../Platform/ScopedAutoReleasePool.h"
 #include "../Utils/Singleton.h"
 
@@ -137,7 +138,10 @@ struct ThreadPool::State : std::enable_shared_from_this<ThreadPool::State>
             progress.notifyAll();
 
         if (needsThread)
+        {
             startThread(index);
+            onThreadStarted();
+        }
 
         return true;
     }
@@ -445,6 +449,7 @@ struct ThreadPool::State : std::enable_shared_from_this<ThreadPool::State>
 
     const ThreadPoolOptions options;
     const int threadCount;
+    Callback onThreadStarted = [] {};
 
     mutable Mutex mutex;
     Mutex stopMutex;
@@ -479,9 +484,35 @@ ThreadPool::~ThreadPool()
     stop();
 }
 
+namespace
+{
+std::atomic<bool> sharedThreadPoolStopRegistered {false};
+
+void stopSharedThreadPoolAtShutdown()
+{
+    sharedThreadPoolStopRegistered = false;
+    stopSharedThreadPool();
+}
+
+// Each pass of the shutdown callbacks clears the list, so the stop is added
+// again by the first thread the pool starts after it.
+void registerSharedThreadPoolStop()
+{
+    if (!sharedThreadPoolStopRegistered.exchange(true))
+        Apps::addShutdownCallback(stopSharedThreadPoolAtShutdown,
+                                  Apps::ShutdownOrder::last);
+}
+} // namespace
+
 ThreadPool& ThreadPool::shared()
 {
-    auto& pool = Singleton::get<ThreadPool>();
+    static auto& pool = []() -> ThreadPool&
+    {
+        auto& created = Singleton::get<ThreadPool>();
+        created.state->onThreadStarted = registerSharedThreadPoolStop;
+        return created;
+    }();
+
     threadPoolSharedCreated = true;
     return pool;
 }

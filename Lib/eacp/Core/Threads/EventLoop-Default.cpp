@@ -1,7 +1,6 @@
 #include "EventLoop.h"
 #include "CallAfter.h"
-#include "Thread.h"
-#include "ThreadPool.h"
+#include "../App/Shutdown.h"
 
 namespace eacp::Threads
 {
@@ -21,14 +20,14 @@ void stopEventLoop()
 // without any setup.
 void attachCurrentThreadAsMain() {}
 
-// Only the scheduler, the shared pool's threads and the launched ones are this
-// copy's own here, and a host that unloads the image cannot be left with them
-// running.
+// The shutdown callbacks (app-scoped objects, the shared pool's threads, the
+// launched ones) and the scheduler are this copy's own here, and a host that
+// unloads the image cannot be left with them running. The scheduler goes after
+// the threads, so none of them can start it again.
 void detachCurrentThreadAsMain()
 {
+    Apps::Detail::runShutdownCallbacks();
     stopCallAfterScheduler();
-    stopSharedThreadPool();
-    joinLaunchedThreads();
 }
 
 } // namespace eacp::Threads

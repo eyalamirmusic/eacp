@@ -1,10 +1,10 @@
 #include "EventLoop-Linux.h"
 #include "CallAfter.h"
 #include "Thread.h"
-#include "ThreadPool.h"
 #include "EventLoopWait-Linux.h"
 #include "Mutex.h"
 #include "ThreadUtils-Linux.h"
+#include "../App/Shutdown.h"
 #include "../Platform/Platform.h"
 #include "../Utils/Environment.h"
 #include "../Utils/Singleton.h"
@@ -740,9 +740,8 @@ void attachCurrentThreadAsMain()
 // reads nothing more from it.
 void detachCurrentThreadAsMain()
 {
+    Apps::Detail::runShutdownCallbacks();
     stopCallAfterScheduler();
-    stopSharedThreadPool();
-    joinLaunchedThreads();
 
     auto& loop = getLoop();
     loop.detachFromRootLoop();

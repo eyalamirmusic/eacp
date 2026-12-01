@@ -176,6 +176,10 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `Apps::getAppEnvironment()` — headless flag and arguments
 - `runConsole(argc, argv, body)` (`App.h`) — command-line tool entry point
 - `Apps::quit`, `restart`, `openExternalURL`, `setAppBadge`, `setQuitHandler`
+- `Apps::addShutdownCallback(cb, ShutdownOrder)` / `createAppScoped<T>(args...)`
+  (`Shutdown.h`) — run or destroy at app shutdown (and `restart()`),
+  last-registered first; `ShutdownOrder::last` runs after every normal one,
+  and is where the shared pool's stop and the launched threads' join live
 - `chooseFile` / `chooseSaveFile` / `chooseDirectory` (+ `Async`) — pickers
 - `Clipboard::copyText`, `copyFiles`, `getText`, `hasText` (`Clipboard.h`)
 - `LoginItem.h` — launch at login
@@ -209,7 +213,8 @@ become U+FFFD, one per maximal subpart) and none failing:
   ("EACP Thread"), priority (`Normal`) and `realtime` (`RealtimeOptions`,
   `forAudio`), a refusal falling back to `High` and reported by `isRealtime()`
 - `launch(body, ThreadOptions)` (`Thread.h`) — the fire-and-forget thread,
-  joined once finished and at shutdown by `joinLaunchedThreads()`;
+  joined once finished and at shutdown, `restart()` included, by
+  `joinLaunchedThreads()` as a `ShutdownOrder::last` callback;
   `.joinAtShutdown = false` for work that can block indefinitely, which
   shutdown then abandons. `Thread::detach` lets a member thread go
 - `setCurrentThreadRealtime(options)` (`ThreadUtils.h`) — realtime for the

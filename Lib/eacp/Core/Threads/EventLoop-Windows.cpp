@@ -4,7 +4,6 @@
 #include "CallAfter.h"
 #include "Mutex.h"
 #include "Thread.h"
-#include "ThreadPool.h"
 #include "ThreadUtils-Windows.h"
 #include "../App/App.h"
 #include "../Plugins/ModuleInfo.h"
@@ -543,15 +542,16 @@ void attachCurrentThreadAsMain()
         PostMessageW(hwnd, WM_EACP_RUN_PENDING, 0, 0);
 }
 
-// The scheduler and the parent watch first, so nothing of ours posts to the
-// window while it goes; a message already posted to a destroyed window is
+// The shutdown callbacks first (app-scoped objects, the shared pool, launched
+// threads), then the scheduler, which none of those threads can now start
+// again, and the parent watch, so nothing of ours posts to the window while it
+// goes; a message already posted to a destroyed window is
 // discarded by the system. The main-thread marker stays: destructors that run
 // while the image unloads still assert they are on it.
 void detachCurrentThreadAsMain()
 {
+    Apps::Detail::runShutdownCallbacks();
     stopCallAfterScheduler();
-    stopSharedThreadPool();
-    joinLaunchedThreads();
     stopParentDeathWatchdog();
     stopLiveTimers();
     destroyMessageWindow();

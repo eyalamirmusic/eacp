@@ -3,6 +3,8 @@ set(core_test_sources
         AlertTests.cpp
         AllocationCount.cpp
         AppAffordanceTests.cpp
+        # Runs ShutdownHarness as a child for the cases that need Apps::run.
+        AppShutdownTests.cpp
         AppTests.cpp
         ArgsTests.cpp
         AsyncCoroutineTests.cpp
@@ -155,6 +157,15 @@ target_link_libraries(ConsoleHarness PRIVATE eacp-core)
 target_compile_definitions(CoreTests PRIVATE
         EACP_CONSOLE_HARNESS="$<TARGET_FILE:ConsoleHarness>")
 add_dependencies(CoreTests ConsoleHarness)
+
+# A program that owns its loop through Apps::run, which AppShutdownTests runs
+# to read the order of the shutdown sequence off its stdout.
+add_executable(ShutdownHarness ShutdownHarness.cpp)
+target_link_libraries(ShutdownHarness PRIVATE eacp-core)
+
+target_compile_definitions(CoreTests PRIVATE
+        EACP_SHUTDOWN_HARNESS="$<TARGET_FILE:ShutdownHarness>")
+add_dependencies(CoreTests ShutdownHarness)
 
 # The build command BuildRunnerTests, HotReloadLoopTests and ReloadableTests
 # run, and the child ProcessDescendantsTests starts: a list of steps (print,

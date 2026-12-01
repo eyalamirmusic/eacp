@@ -945,6 +945,32 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   options, viewArgs...)` runs one as the app with no struct written at all; a
   struct that does more still pairs its view and window in one member,
   `Window window {view, options};`
+- Shutdown (`App/Shutdown.h`): `addShutdownCallback(Callback, ShutdownOrder)`
+  from any thread, and `createAppScoped<T>(args...)`, a `T&` to an object a
+  normal callback destroys. One pass is the whole of eacp's shutdown: in
+  `Apps::run` once the app is destroyed (also after `run(func)` and
+  `runConsole`), in `restart()` between destroying the app and making the
+  next, and first in `detachCurrentThreadAsMain`. It runs on the main thread,
+  each callback once and the list then empty for the next app: every
+  `ShutdownOrder::normal` callback, last-registered first, then the `last` ones
+  the same way, a normal one added meanwhile — by a callback, a `last` one
+  included, or by another thread — running before the next `last` one. The
+  thread cleanup is two `last` entries, re-added after each pass by the next
+  use, each behind an atomic flag its own callback clears before it works:
+  `ThreadPool::shared()`'s stop, added by the first thread the shared pool
+  starts (`stopSharedThreadPool`), and the join of launched threads, added by
+  the first `launch()` (`joinLaunchedThreads`). Either may run first: a pool
+  task that launches while the pool stops adds the join again, a launched body
+  that submits adds the stop again, and both run in the same pass, so normal
+  callbacks may use both and everything they start is stopped and joined, at a
+  `restart()` too (queued pool work dropped, `joinAtShutdown = false` threads
+  still passed by while running). Work that keeps resubmitting or launching
+  keeps the pass going. `stopCallAfterScheduler` stays explicit in
+  `detachCurrentThreadAsMain`, after the pass: it is not the app's (a pass at
+  `restart()` must not drop pending `callAfter`s, and `Apps::run` never
+  stopped it), and stopping it after the threads leaves none to start it again.
+  `Tests/Core/AppShutdownTests.cpp` (`AppShutdown/`, the `Apps::run` cases
+  through `ShutdownHarness`)
 - Command-line tools: `runConsole(argc, argv, body)` (`App/App.h`; or
   `runConsole(body)` after `setCommandLineArgs`), the
   `Args::Parser` that binds options to the caller's variables (`App/Args.h`,
@@ -1127,8 +1153,9 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   thread. It sits in an immortal process-wide registry until its body returns
   (a throw is logged, as in `ThreadPool`), and finished ones are joined
   outside the registry lock by the next `launch()` or by
-  `joinLaunchedThreads()`, which `Apps::run` and `detachCurrentThreadAsMain`
-  call beside `stopSharedThreadPool` (a no-op when nothing launched; it skips
+  `joinLaunchedThreads()`, which the first `launch()` after each shutdown pass
+  adds as a `ShutdownOrder::last` callback (a no-op when nothing launched; it
+  skips
   the calling thread and joins what the bodies launch). Work that can block
   indefinitely — a child process, a network fetch, a pipe a peer may never
   drain, a watchdog — passes `.joinAtShutdown = false` (a `ThreadOptions`
@@ -1159,10 +1186,11 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   the queue and undelivered callbacks, joins, and leaves the pool reusable;
   nothing a task captured is destroyed under the pool lock, so a destructor
   may call back into the pool.
-  `ThreadPool::shared()` is stopped by `Apps::run` after the app is destroyed
-  and by `detachCurrentThreadAsMain` (`stopSharedThreadPool`, a no-op when
-  nothing created it). `Tests/Core/ThreadPoolTests.cpp` (32 `ThreadPool/`
-  cases)
+  `ThreadPool::shared()` is stopped at each shutdown pass, `restart()`
+  included, by a `ShutdownOrder::last` callback the first thread it starts
+  after the previous pass adds (`stopSharedThreadPool`, a no-op when nothing
+  created it).
+  `Tests/Core/ThreadPoolTests.cpp` (32 `ThreadPool/` cases)
 - `DisplayLink`: CADisplayLink-backed V-sync synchronized callbacks
 - `FramePacer` (`Graphics/Helpers/FramePacer.h`): the frame-rate divider
   behind `DisplayLink::setMaxFps`, `ComponentHost::setAnimationMaxFps` and
