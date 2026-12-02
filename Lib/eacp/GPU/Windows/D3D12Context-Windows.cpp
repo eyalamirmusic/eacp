@@ -589,10 +589,7 @@ namespace eacp::GPU
 {
 void CommandContext::rewindUploads()
 {
-    for (auto& chunk: uploads)
-        chunk.used = 0;
-
-    uploadCursor = 0;
+    FencedPools::rewind(uploads, uploadCursor);
 }
 
 D3D12Shared::D3D12Shared(std::uint64_t firstGeneration)
@@ -1555,15 +1552,11 @@ void D3D12Context::freeFrom(DescriptorAllocator& allocator,
 
 void D3D12Context::returnRetiredDescriptors()
 {
-    retiredDescriptors.eraseIf(
-        [this](const RetiredDescriptor& entry)
-        {
-            if (!entry.stamped || !hasCompleted(entry.fenceValue))
-                return false;
-
-            entry.allocator->freeList.push_back(entry.index);
-            return true;
-        });
+    FencedPools::releaseCompleted(
+        retiredDescriptors,
+        *this,
+        [](const RetiredDescriptor& entry)
+        { entry.allocator->freeList.push_back(entry.index); });
 }
 
 DescriptorSlot D3D12Context::allocateTextureDescriptor()
@@ -1625,23 +1618,8 @@ void D3D12Context::purgeRetired()
     // Devices. See getD3D12Context.
     if (available.size() == pool.size())
     {
-        for (auto& entry: retired)
-        {
-            if (!entry.stamped)
-            {
-                entry.fenceValue = lastSubmittedValue;
-                entry.stamped = true;
-            }
-        }
-
-        for (auto& entry: retiredDescriptors)
-        {
-            if (!entry.stamped)
-            {
-                entry.fenceValue = lastSubmittedValue;
-                entry.stamped = true;
-            }
-        }
+        FencedPools::stampUnstamped(retired, lastSubmittedValue);
+        FencedPools::stampUnstamped(retiredDescriptors, lastSubmittedValue);
     }
 
     returnRetiredDescriptors();
@@ -1652,8 +1630,7 @@ void D3D12Context::purgeRetired()
     // freed nothing at all: a scrolling interface held on to every buffer it had
     // replaced -- thousands of them -- and grew its working set by megabytes a
     // second until it happened to fall idle.
-    retired.eraseIf([this](const Retired& entry)
-                    { return entry.stamped && hasCompleted(entry.fenceValue); });
+    FencedPools::releaseCompleted(retired, *this, [](const Retired&) {});
 
     releaseRecycledBuffers();
 }
@@ -1664,31 +1641,19 @@ void D3D12Context::purgeRetired()
 void D3D12Context::releaseRecycledBuffers()
 {
     if (available.size() == pool.size())
-    {
-        for (auto& entry: recycling)
-        {
-            if (!entry.stamped)
-            {
-                entry.fenceValue = lastSubmittedValue;
-                entry.stamped = true;
-            }
-        }
-    }
+        FencedPools::stampUnstamped(recycling, lastSubmittedValue);
 
-    recycling.eraseIf(
-        [this](PooledBuffer& entry)
-        {
-            if (!entry.stamped || !hasCompleted(entry.fenceValue))
-                return false;
-
-            if (reusableBytes + entry.capacity <= reusableBudget)
-            {
-                reusableBytes += entry.capacity;
-                reusable.add(std::move(entry));
-            }
-
-            return true;
-        });
+    FencedPools::releaseCompleted(recycling,
+                                  *this,
+                                  [this](PooledBuffer& entry)
+                                  {
+                                      if (reusableBytes + entry.capacity
+                                          <= reusableBudget)
+                                      {
+                                          reusableBytes += entry.capacity;
+                                          reusable.add(std::move(entry));
+                                      }
+                                  });
 }
 
 winrt::com_ptr<ID3D12Resource>
@@ -1934,35 +1899,30 @@ CommandContext::UploadChunk* D3D12Context::uploadRoomFor(CommandContext& command
     // Forward only. A chunk the cursor has passed was too full for an earlier
     // request, and going back to check it again on every upload would make this
     // linear in the uploads a frame has already made.
-    while (commands.uploadCursor < commands.uploads.size())
-    {
-        auto& chunk = commands.uploads[commands.uploadCursor];
+    return FencedPools::roomFor(
+        commands.uploads,
+        commands.uploadCursor,
+        bytes,
+        uploadChunkBytes,
+        [this](CommandContext::UploadChunk& chunk)
+        {
+            chunk.resource = makeUploadBuffer(nullptr, chunk.capacity);
 
-        if (chunk.capacity - chunk.used >= bytes)
-            return &chunk;
+            if (chunk.resource == nullptr)
+                return false;
 
-        ++commands.uploadCursor;
-    }
+            // Left mapped for the resource's whole life. An upload heap is
+            // CPU-visible memory, and mapping it per write would be a page-table
+            // round trip per draw for a pointer that never changes.
+            void* mapped = nullptr;
+            const D3D12_RANGE noRead = {0, 0};
 
-    auto chunk = CommandContext::UploadChunk {};
-    chunk.capacity = std::max(uploadChunkBytes, bytes);
-    chunk.resource = makeUploadBuffer(nullptr, chunk.capacity);
+            if (FAILED(chunk.resource->Map(0, &noRead, &mapped)))
+                return false;
 
-    if (chunk.resource == nullptr)
-        return nullptr;
-
-    // Left mapped for the resource's whole life. An upload heap is CPU-visible
-    // memory, and mapping it per write would be a page-table round trip per
-    // draw for a pointer that never changes.
-    void* mapped = nullptr;
-    const D3D12_RANGE noRead = {0, 0};
-
-    if (FAILED(chunk.resource->Map(0, &noRead, &mapped)))
-        return nullptr;
-
-    chunk.mapped = static_cast<std::uint8_t*>(mapped);
-
-    return &commands.uploads.add(std::move(chunk));
+            chunk.mapped = static_cast<std::uint8_t*>(mapped);
+            return true;
+        });
 }
 
 UploadRange D3D12Context::allocateUpload(CommandContext& commands, std::size_t bytes)
@@ -2003,8 +1963,8 @@ D3D12_GPU_VIRTUAL_ADDRESS D3D12Context::uploadConstants(CommandContext& commands
     auto offset = page->used;
     page->used += aligned;
 
-    std::memcpy(page->mapped + offset, data, bytes);
-    return page->address + offset;
+    std::memcpy(page->buffer.mapped + offset, data, bytes);
+    return page->buffer.address + offset;
 }
 
 D3D12Context::ConstantPage* D3D12Context::pageFor(CommandContext& commands,
@@ -2012,57 +1972,33 @@ D3D12Context::ConstantPage* D3D12Context::pageFor(CommandContext& commands,
 {
     // The page this recording is already filling, while it still has room.
     // Constant blocks are 256 bytes and a recording's dispatches run into the
-    // hundreds at most, so this is the answer nearly every time.
-    if (!commands.constantsTaken.empty())
-    {
-        auto lastTaken =
-            commands.constantsTaken[commands.constantsTaken.getLastElementIndex()];
-        auto& open = constantPages[lastTaken];
+    // hundreds at most, so this is the answer nearly every time. A block larger
+    // than the page size gets a page of its own rather than failing - uniform
+    // blocks are capped well below it, but nothing here depends on that.
+    return FencedPools::takePage(constantPages,
+                                 commands.constantsTaken,
+                                 bytes,
+                                 constantPageBytes,
+                                 *this,
+                                 [this](ConstantBuffer& page, std::size_t pageBytes)
+                                 {
+                                     auto resource =
+                                         makeUploadBuffer(nullptr, pageBytes);
 
-        if (open.remaining() >= bytes)
-            return &open;
-    }
+                                     if (resource == nullptr)
+                                         return false;
 
-    auto take = [&](int index) -> ConstantPage*
-    {
-        auto& page = constantPages[index];
-        page.lent = true;
-        page.used = 0;
-        commands.constantsTaken.add(index);
-        return &page;
-    };
+                                     void* mapped = nullptr;
+                                     const D3D12_RANGE noRead = {0, 0};
 
-    for (auto index = 0; index < constantPages.size(); ++index)
-    {
-        const auto& page = constantPages[index];
+                                     if (FAILED(resource->Map(0, &noRead, &mapped)))
+                                         return false;
 
-        if (!page.lent && hasCompleted(page.freeAt) && page.bytes >= bytes)
-            return take(index);
-    }
-
-    // A block larger than the page size gets a page of its own rather than
-    // failing â€” uniform blocks are capped well below it, but nothing here
-    // depends on that being true.
-    auto pageBytes = std::max(constantPageBytes, bytes);
-    auto resource = makeUploadBuffer(nullptr, pageBytes);
-
-    if (resource == nullptr)
-        return nullptr;
-
-    void* mapped = nullptr;
-    const D3D12_RANGE noRead = {0, 0};
-
-    if (FAILED(resource->Map(0, &noRead, &mapped)))
-        return nullptr;
-
-    auto page = ConstantPage {};
-    page.address = resource->GetGPUVirtualAddress();
-    page.mapped = static_cast<std::byte*>(mapped);
-    page.bytes = pageBytes;
-    page.resource = std::move(resource);
-
-    constantPages.add(std::move(page));
-    return take(constantPages.size() - 1);
+                                     page.address = resource->GetGPUVirtualAddress();
+                                     page.mapped = static_cast<std::byte*>(mapped);
+                                     page.resource = std::move(resource);
+                                     return true;
+                                 });
 }
 
 ID3D12Resource* D3D12Context::acquirePooled(Vector<StagingBuffer>& poolToUse,
@@ -2073,60 +2009,25 @@ ID3D12Resource* D3D12Context::acquirePooled(Vector<StagingBuffer>& poolToUse,
     if (!isValid() || bytes == 0)
         return nullptr;
 
-    auto isFree = [this](const StagingBuffer& slot)
-    { return !slot.lent && hasCompleted(slot.freeAt); };
-
     // A free slot already big enough is the common case once the traffic
     // settles: every frame of a given clip, and every run of a given model,
-    // moves exactly the same number of bytes.
-    for (auto index = 0; index < poolToUse.size(); ++index)
-    {
-        auto& slot = poolToUse[index];
-
-        if (isFree(slot) && slot.bytes >= bytes)
+    // moves exactly the same number of bytes. Otherwise a free slot is grown
+    // rather than one added, so a stream that switches to a larger frame size
+    // does not strand the old buffers.
+    auto* slot = FencedPools::acquireSlot(
+        poolToUse,
+        taken,
+        bytes,
+        *this,
+        [this, heapType](winrt::com_ptr<ID3D12Resource>& resource, std::size_t size)
         {
-            slot.lent = true;
-            taken.add(index);
-            return slot.resource.get();
-        }
-    }
+            resource = makeHeapBuffer(heapType, size);
+            return resource != nullptr;
+        },
+        [this](winrt::com_ptr<ID3D12Resource>& resource)
+        { deferRelease(std::move(resource)); });
 
-    // Otherwise grow a free slot rather than adding one, so a stream that
-    // switches to a larger frame size does not strand the old buffers.
-    for (auto index = 0; index < poolToUse.size(); ++index)
-    {
-        auto& slot = poolToUse[index];
-
-        if (!isFree(slot))
-            continue;
-
-        auto grown = makeHeapBuffer(heapType, bytes);
-
-        if (grown == nullptr)
-            return nullptr;
-
-        deferRelease(std::move(slot.resource));
-        slot.resource = std::move(grown);
-        slot.bytes = bytes;
-        slot.lent = true;
-        taken.add(index);
-        return slot.resource.get();
-    }
-
-    auto fresh = makeHeapBuffer(heapType, bytes);
-
-    if (fresh == nullptr)
-        return nullptr;
-
-    auto slot = StagingBuffer {};
-    slot.resource = std::move(fresh);
-    slot.bytes = bytes;
-    slot.lent = true;
-
-    auto* resource = slot.resource.get();
-    poolToUse.add(std::move(slot));
-    taken.add(poolToUse.size() - 1);
-    return resource;
+    return slot != nullptr ? slot->buffer.get() : nullptr;
 }
 
 ID3D12Resource* D3D12Context::acquireStagingBuffer(CommandContext& commands,
@@ -2143,41 +2044,16 @@ ID3D12Resource* D3D12Context::acquireReadbackBuffer(CommandContext& commands,
         readback, commands.readbackTaken, bytes, D3D12_HEAP_TYPE_READBACK);
 }
 
-void D3D12Context::returnPooled(Vector<StagingBuffer>& poolToUse,
-                                Vector<int>& taken,
-                                std::uint64_t freeAt)
-{
-    for (auto index: taken)
-    {
-        if (index < 0 || index >= poolToUse.size())
-            continue;
-
-        poolToUse[index].lent = false;
-        poolToUse[index].freeAt = freeAt;
-    }
-
-    taken.clear();
-}
-
 void D3D12Context::returnStaging(CommandContext& commands, std::uint64_t freeAt)
 {
-    returnPooled(staging, commands.stagingTaken, freeAt);
-    returnPooled(readback, commands.readbackTaken, freeAt);
+    FencedPools::giveBack(staging, commands.stagingTaken, freeAt);
+    FencedPools::giveBack(readback, commands.readbackTaken, freeAt);
 }
 
 void D3D12Context::returnConstantPages(CommandContext& commands,
                                        std::uint64_t freeAt)
 {
-    for (auto index: commands.constantsTaken)
-    {
-        if (index < 0 || index >= constantPages.size())
-            continue;
-
-        constantPages[index].lent = false;
-        constantPages[index].freeAt = freeAt;
-    }
-
-    commands.constantsTaken.clear();
+    FencedPools::giveBack(constantPages, commands.constantsTaken, freeAt);
 }
 
 winrt::com_ptr<ID3D12Resource> D3D12Context::makeHeapBuffer(D3D12_HEAP_TYPE type,

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../Common/FencedPools.h"
 #include "../Spirv/SpirvCompiler.h"
 #include "../Texture/Texture.h"
 
@@ -453,36 +454,22 @@ public:
     void followMainThread() { mainThreadOwned = true; }
 
 private:
-    struct ConstantPage
+    // A makeHostBuffer result.
+    struct HostBuffer
     {
         VkBuffer buffer = VK_NULL_HANDLE;
         VmaAllocation allocation = nullptr;
         std::byte* mapped = nullptr;
-        std::size_t bytes = 0;
-        std::size_t used = 0;
-        std::uint64_t freeAt = 0;
-        bool lent = false;
-
-        std::size_t remaining() const { return bytes - used; }
     };
 
-    // `freeAt` is the value that must pass before the slot can be lent again;
-    // `lent` covers the window before submit stamps that value.
-    struct PooledBuffer
-    {
-        VkBuffer buffer = VK_NULL_HANDLE;
-        VmaAllocation allocation = nullptr;
-        std::byte* mapped = nullptr;
-        std::size_t bytes = 0;
-        std::uint64_t freeAt = 0;
-        bool lent = false;
-    };
+    using ConstantPage = FencedPools::Page<HostBuffer>;
+    using PooledBuffer = FencedPools::Slot<HostBuffer>;
 
     // `stamped` marks the ones a completion value has been worked out for.
     struct Retired
     {
         Callback destroy;
-        std::uint64_t completionValue = 0;
+        std::uint64_t fenceValue = 0;
         bool stamped = false;
     };
 
@@ -514,10 +501,6 @@ private:
                            VkBufferUsageFlags usage,
                            bool readBack,
                            std::byte*& mapped);
-
-    void returnPooled(Vector<PooledBuffer>& pool,
-                      Vector<int>& taken,
-                      std::uint64_t freeAt);
 
     // `freeAt` is 0 for a recording that never reached the GPU.
     void returnStaging(CommandContext& commands, std::uint64_t freeAt);

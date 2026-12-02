@@ -771,10 +771,7 @@ VulkanTextureBindings spirvTextureBindings(const Vector<std::uint32_t>& words,
 
 void CommandContext::rewindUploads()
 {
-    for (auto& chunk: uploads)
-        chunk.used = 0;
-
-    uploadCursor = 0;
+    FencedPools::rewind(uploads, uploadCursor);
 }
 
 bool VulkanShared::supportsSamplerAnisotropy() const
@@ -1429,7 +1426,7 @@ void VulkanContext::releaseAll()
     retired.clear();
 
     for (auto& page: constantPages)
-        vmaDestroyBuffer(getAllocator(), page.buffer, page.allocation);
+        vmaDestroyBuffer(getAllocator(), page.buffer.buffer, page.buffer.allocation);
 
     constantPages.clear();
 
@@ -1461,7 +1458,7 @@ void VulkanContext::releaseAll()
 void VulkanContext::destroyPool(Vector<PooledBuffer>& buffers)
 {
     for (auto& slot: buffers)
-        vmaDestroyBuffer(getAllocator(), slot.buffer, slot.allocation);
+        vmaDestroyBuffer(getAllocator(), slot.buffer.buffer, slot.buffer.allocation);
 
     buffers.clear();
 }
@@ -1821,28 +1818,12 @@ void VulkanContext::purgeRetired()
     // Nothing is recording, so everything retired has been submitted and
     // lastSubmittedValue is at or past all of it - the first sound moment.
     if (available.size() == pool.size())
-    {
-        for (auto& entry: retired)
-        {
-            if (!entry.stamped)
-            {
-                entry.completionValue = lastSubmittedValue;
-                entry.stamped = true;
-            }
-        }
-    }
+        FencedPools::stampUnstamped(retired, lastSubmittedValue);
 
     // Each goes as its own value passes; waiting for the timeline to pass
     // everything frees nothing under continuous rendering.
-    retired.eraseIf(
-        [this](Retired& entry)
-        {
-            if (!entry.stamped || !hasCompleted(entry.completionValue))
-                return false;
-
-            entry.destroy();
-            return true;
-        });
+    FencedPools::releaseCompleted(
+        retired, *this, [](Retired& entry) { entry.destroy(); });
 }
 
 bool VulkanContext::makeHostBuffer(std::size_t bytes,
@@ -1898,30 +1879,20 @@ bool VulkanContext::makeHostBuffer(std::size_t bytes,
 CommandContext::UploadChunk* VulkanContext::uploadRoomFor(CommandContext& commands,
                                                           std::size_t bytes)
 {
-    // Forward only: a chunk the cursor passed was too full for an earlier
-    // request.
-    while (commands.uploadCursor < commands.uploads.size())
-    {
-        auto& chunk = commands.uploads[commands.uploadCursor];
-
-        if (chunk.capacity - chunk.used >= bytes)
-            return &chunk;
-
-        ++commands.uploadCursor;
-    }
-
-    auto chunk = CommandContext::UploadChunk {};
-    chunk.capacity = std::max(vulkanUploadChunkBytes, bytes);
-
-    if (!makeHostBuffer(chunk.capacity,
-                        VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-                        false,
-                        chunk.buffer,
-                        chunk.allocation,
-                        chunk.mapped))
-        return nullptr;
-
-    return &commands.uploads.add(std::move(chunk));
+    return FencedPools::roomFor(commands.uploads,
+                                commands.uploadCursor,
+                                bytes,
+                                vulkanUploadChunkBytes,
+                                [this](CommandContext::UploadChunk& chunk)
+                                {
+                                    return makeHostBuffer(
+                                        chunk.capacity,
+                                        VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                                        false,
+                                        chunk.buffer,
+                                        chunk.allocation,
+                                        chunk.mapped);
+                                });
 }
 
 UploadRange VulkanContext::allocateUpload(CommandContext& commands,
@@ -1955,46 +1926,21 @@ UploadRange VulkanContext::allocateUpload(CommandContext& commands,
 VulkanContext::ConstantPage* VulkanContext::pageFor(CommandContext& commands,
                                                     std::size_t bytes)
 {
-    if (!commands.constantsTaken.empty())
-    {
-        const auto lastTaken =
-            commands.constantsTaken[commands.constantsTaken.getLastElementIndex()];
-        auto& open = constantPages[lastTaken];
-
-        if (open.remaining() >= bytes)
-            return &open;
-    }
-
-    const auto take = [&](int index) -> ConstantPage*
-    {
-        auto& page = constantPages[index];
-        page.lent = true;
-        page.used = 0;
-        commands.constantsTaken.add(index);
-        return &page;
-    };
-
-    for (auto index = 0; index < constantPages.size(); ++index)
-    {
-        const auto& page = constantPages[index];
-
-        if (!page.lent && hasCompleted(page.freeAt) && page.bytes >= bytes)
-            return take(index);
-    }
-
-    auto page = ConstantPage {};
-    page.bytes = std::max(vulkanConstantPageBytes, bytes);
-
-    if (!makeHostBuffer(page.bytes,
-                        VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-                        false,
-                        page.buffer,
-                        page.allocation,
-                        page.mapped))
-        return nullptr;
-
-    constantPages.add(std::move(page));
-    return take(constantPages.size() - 1);
+    return FencedPools::takePage(constantPages,
+                                 commands.constantsTaken,
+                                 bytes,
+                                 vulkanConstantPageBytes,
+                                 *this,
+                                 [this](HostBuffer& page, std::size_t pageBytes)
+                                 {
+                                     return makeHostBuffer(
+                                         pageBytes,
+                                         VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                                         false,
+                                         page.buffer,
+                                         page.allocation,
+                                         page.mapped);
+                                 });
 }
 
 ConstantRange VulkanContext::uploadConstants(CommandContext& commands,
@@ -2021,9 +1967,9 @@ ConstantRange VulkanContext::uploadConstants(CommandContext& commands,
     const auto offset = page->used;
     page->used += step;
 
-    std::memcpy(page->mapped + offset, data, bytes);
+    std::memcpy(page->buffer.mapped + offset, data, bytes);
 
-    return {page->buffer,
+    return {page->buffer.buffer,
             static_cast<VkDeviceSize>(offset),
             static_cast<VkDeviceSize>(range)};
 }
@@ -2038,63 +1984,28 @@ VkBuffer VulkanContext::acquirePooled(Vector<PooledBuffer>& buffers,
     if (!isValid() || bytes == 0)
         return VK_NULL_HANDLE;
 
-    const auto isFree = [this](const PooledBuffer& slot)
-    { return !slot.lent && hasCompleted(slot.freeAt); };
-
-    for (auto index = 0; index < buffers.size(); ++index)
-    {
-        auto& slot = buffers[index];
-
-        if (isFree(slot) && slot.bytes >= bytes)
+    auto* slot = FencedPools::acquireSlot(
+        buffers,
+        taken,
+        bytes,
+        *this,
+        [this, usage, readBack](HostBuffer& buffer, std::size_t size)
         {
-            slot.lent = true;
-            taken.add(index);
-            mapped = slot.mapped;
-            return slot.buffer;
-        }
-    }
+            return makeHostBuffer(size,
+                                  usage,
+                                  readBack,
+                                  buffer.buffer,
+                                  buffer.allocation,
+                                  buffer.mapped);
+        },
+        [this](HostBuffer& buffer)
+        { deferReleaseBuffer(buffer.buffer, buffer.allocation); });
 
-    for (auto index = 0; index < buffers.size(); ++index)
-    {
-        auto& slot = buffers[index];
-
-        if (!isFree(slot))
-            continue;
-
-        auto grown = VkBuffer {VK_NULL_HANDLE};
-        auto grownAllocation = VmaAllocation {nullptr};
-        std::byte* grownMapped = nullptr;
-
-        if (!makeHostBuffer(
-                bytes, usage, readBack, grown, grownAllocation, grownMapped))
-            return VK_NULL_HANDLE;
-
-        deferReleaseBuffer(slot.buffer, slot.allocation);
-
-        slot.buffer = grown;
-        slot.allocation = grownAllocation;
-        slot.mapped = grownMapped;
-        slot.bytes = bytes;
-        slot.lent = true;
-        taken.add(index);
-        mapped = grownMapped;
-        return slot.buffer;
-    }
-
-    auto slot = PooledBuffer {};
-
-    if (!makeHostBuffer(
-            bytes, usage, readBack, slot.buffer, slot.allocation, slot.mapped))
+    if (slot == nullptr)
         return VK_NULL_HANDLE;
 
-    slot.bytes = bytes;
-    slot.lent = true;
-
-    auto buffer = slot.buffer;
-    mapped = slot.mapped;
-    buffers.add(std::move(slot));
-    taken.add(buffers.size() - 1);
-    return buffer;
+    mapped = slot->buffer.mapped;
+    return slot->buffer.buffer;
 }
 
 VkBuffer VulkanContext::acquireStagingBuffer(CommandContext& commands,
@@ -2121,41 +2032,16 @@ VkBuffer VulkanContext::acquireReadbackBuffer(CommandContext& commands,
                          mapped);
 }
 
-void VulkanContext::returnPooled(Vector<PooledBuffer>& buffers,
-                                 Vector<int>& taken,
-                                 std::uint64_t freeAt)
-{
-    for (auto index: taken)
-    {
-        if (index < 0 || index >= buffers.size())
-            continue;
-
-        buffers[index].lent = false;
-        buffers[index].freeAt = freeAt;
-    }
-
-    taken.clear();
-}
-
 void VulkanContext::returnStaging(CommandContext& commands, std::uint64_t freeAt)
 {
-    returnPooled(staging, commands.stagingTaken, freeAt);
-    returnPooled(readback, commands.readbackTaken, freeAt);
+    FencedPools::giveBack(staging, commands.stagingTaken, freeAt);
+    FencedPools::giveBack(readback, commands.readbackTaken, freeAt);
 }
 
 void VulkanContext::returnConstantPages(CommandContext& commands,
                                         std::uint64_t freeAt)
 {
-    for (auto index: commands.constantsTaken)
-    {
-        if (index < 0 || index >= constantPages.size())
-            continue;
-
-        constantPages[index].lent = false;
-        constantPages[index].freeAt = freeAt;
-    }
-
-    commands.constantsTaken.clear();
+    FencedPools::giveBack(constantPages, commands.constantsTaken, freeAt);
 }
 
 VkDescriptorSet VulkanContext::allocateDescriptorSet(CommandContext& commands,
