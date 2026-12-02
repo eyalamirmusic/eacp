@@ -227,3 +227,138 @@ auto tRunForReturnsWhileMessagesKeepArriving =
     check(elapsed < 1000,
           "runFor(100 ms) returned after " + std::to_string(elapsed) + " ms");
 };
+
+using eacp::Threads::flushMessageThread;
+using eacp::Threads::runEventLoopFor;
+
+namespace
+{
+using CallOrder = std::shared_ptr<EA::Vector<int>>;
+
+void postNumbered(const CallOrder& order, int first, int count)
+{
+    for (auto i = first; i < first + count; ++i)
+        callAsync([order, i] { order->push_back(i); });
+}
+
+bool isNumberedFromZero(const EA::Vector<int>& order, int count)
+{
+    if ((int) order.size() != count)
+        return false;
+
+    for (auto i = 0; i < count; ++i)
+        if (order[i] != i)
+            return false;
+
+    return true;
+}
+} // namespace
+
+auto tFlushRunsEarlierCallbacksInOrder =
+    test("EventLoop/flush/runsEveryEarlierCallbackInOrder") = []
+{
+    constexpr auto count = 200;
+    auto order = std::make_shared<EA::Vector<int>>();
+
+    postNumbered(order, 0, count);
+
+    check(flushMessageThread());
+    check(isNumberedFromZero(*order, count));
+};
+
+auto tFlushRunsCallbacksPostedFromAWorker =
+    test("EventLoop/flush/runsCallbacksPostedFromAWorker") = []
+{
+    constexpr auto count = 200;
+    auto order = std::make_shared<EA::Vector<int>>();
+
+    auto worker = eacp::Threads::Thread([order] { postNumbered(order, 0, count); });
+    worker.join();
+
+    check(flushMessageThread());
+    check(isNumberedFromZero(*order, count));
+};
+
+auto tFlushWithNothingQueuedReturnsTrue =
+    test("EventLoop/flush/returnsTrueWithNothingQueued") = []
+{ check(flushMessageThread()); };
+
+namespace
+{
+struct EndlessRepost
+{
+    bool stop = false;
+    bool stopped = false;
+    int runs = 0;
+};
+
+void repostUntilStopped(const std::shared_ptr<EndlessRepost>& chain)
+{
+    ++chain->runs;
+
+    if (chain->stop)
+    {
+        chain->stopped = true;
+        return;
+    }
+
+    callAsync([chain] { repostUntilStopped(chain); });
+}
+} // namespace
+
+auto tFlushIgnoresCallbacksPostedDuringIt =
+    test("EventLoop/flush/returnsWhileACallbackKeepsReposting") = []
+{
+    auto chain = std::make_shared<EndlessRepost>();
+    callAsync([chain] { repostUntilStopped(chain); });
+
+    auto flushed = flushMessageThread();
+    auto runsWhenFlushed = chain->runs;
+
+    chain->stop = true;
+    check(runEventLoopUntil([&] { return chain->stopped; }, eacp::Time::MS {5000}));
+
+    check(flushed);
+    check(runsWhenFlushed >= 1);
+};
+
+namespace
+{
+bool runForRunsACallbackQueuedBefore(eacp::Time::MS timeout)
+{
+    auto ran = std::make_shared<bool>(false);
+    callAsync([ran] { *ran = true; });
+
+    runEventLoopFor(timeout);
+
+    auto ranInTime = *ran;
+    flushMessageThread();
+    return ranInTime;
+}
+
+int countShortRunForMisses(eacp::Time::MS timeout)
+{
+    constexpr auto repeats = 50;
+    auto misses = 0;
+
+    for (auto i = 0; i < repeats; ++i)
+        if (!runForRunsACallbackQueuedBefore(timeout))
+            ++misses;
+
+    return misses;
+}
+} // namespace
+
+auto tRunForZeroRunsQueuedCallbacks =
+    test("EventLoop/runFor/zeroTimeoutRunsACallbackQueuedBefore") = []
+{
+    auto misses = countShortRunForMisses(eacp::Time::MS {0});
+    check(misses == 0, std::to_string(misses) + " of 50 callbacks skipped");
+};
+
+auto tRunForOneMsRunsQueuedCallbacks =
+    test("EventLoop/runFor/oneMillisecondRunsACallbackQueuedBefore") = []
+{
+    auto misses = countShortRunForMisses(eacp::Time::MS {1});
+    check(misses == 0, std::to_string(misses) + " of 50 callbacks skipped");
+};

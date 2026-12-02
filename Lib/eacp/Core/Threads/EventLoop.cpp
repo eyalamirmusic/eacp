@@ -1,5 +1,8 @@
 #include "EventLoop.h"
+#include "ThreadUtils.h"
 #include "../Utils/Singleton.h"
+
+#include <memory>
 
 namespace eacp::Threads
 {
@@ -44,5 +47,18 @@ bool runEventLoopUntil(const std::function<bool()>& ready,
     }
 
     return ready();
+}
+
+// callAsync runs callbacks in the order they were posted on every platform, so
+// once a marker posted now has run, so has everything posted before it.
+bool flushMessageThread(Time::MS timeout)
+{
+    assertMainThread();
+
+    auto markerRan = std::make_shared<bool>(false);
+    callAsync([markerRan] { *markerRan = true; });
+
+    return runEventLoopUntil(
+        [&markerRan] { return *markerRan; }, timeout, Time::MS {1});
 }
 } // namespace eacp::Threads

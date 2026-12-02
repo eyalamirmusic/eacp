@@ -234,7 +234,10 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `setCurrentThreadPriority(priority)` (`ThreadUtils.h`) — `Low`, `Normal`,
   `High`; on desktop Linux only drops an inherited realtime policy
 - `Async<T>` / `AsyncPromise<T>` — `then(onValue, onError)`, `resolve`, `reject`
-- `runEventLoopFor(MS)` / `runEventLoopUntil(predicate, ...)` — pump the loop
+- `runEventLoopFor(MS)` / `runEventLoopUntil(predicate, ...)` — pump the loop;
+  one `runEventLoopFor` always handles what was queued before it, even given 0 ms
+- `flushMessageThread(MS = 10 s)` — on the main thread, run every `callAsync`
+  posted before the call, in order; false if the limit ran out
 - `BinarySemaphore` / `TaskSemaphore` (`TaskSemaphore.h`) — wait with timeout
 - `Mutex` / `RecursiveMutex` + `ScopedLock` / `ScopedRecursiveLock`
   (`Mutex.h`) — `lock`, `unlock`, `tryLock`, `ownsLock`, `mutex`. Used instead
