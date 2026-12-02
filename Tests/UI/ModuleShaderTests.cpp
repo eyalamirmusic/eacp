@@ -56,8 +56,8 @@ auto tTextShaders = test("ModuleShaders/textCompilesAsGlsl") = []
             expectGlslCompiles(graph);
         });
 
-    // The mask arm and the colour arm.
-    check(seen == 2);
+    // The mask arm and the colour arm, each unclipped and clipped.
+    check(seen == 4);
 };
 
 auto tSpriteShaders = test("ModuleShaders/spritesCompileAsGlsl") = []

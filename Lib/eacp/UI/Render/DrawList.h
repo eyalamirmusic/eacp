@@ -20,10 +20,29 @@ class Layer;
 // not its own shadow. Which is why the box is what is named here rather than
 // the rectangle the shadow lands in -- the renderer needs both, and one of
 // them is arithmetic on the other.
+//
+// Its corners are the box's, each its own radius as a fill's are; one radius
+// stands for four equal ones.
 struct ShadowShape
 {
+    ShadowShape() = default;
+
+    ShadowShape(const Rect& boxToUse,
+                float cornerRadius,
+                Point offsetToUse = {},
+                float blurRadiusToUse = 0.f,
+                float spreadToUse = 0.f,
+                bool insetToUse = false);
+
+    ShadowShape(const Rect& boxToUse,
+                const CornerRadii& radiiToUse,
+                Point offsetToUse = {},
+                float blurRadiusToUse = 0.f,
+                float spreadToUse = 0.f,
+                bool insetToUse = false);
+
     Rect box;
-    float cornerRadius = 0.f;
+    CornerRadii radii;
     Point offset;
     float blurRadius = 0.f;
     float spread = 0.f;
@@ -90,8 +109,7 @@ struct ShapeDraw
 
     Color colour;
 
-    // A fill's and a border's corners, and a shadow's -- whose four are always
-    // one radius, a shadow being cast by a box rounded evenly.
+    // A fill's, a border's and a shadow's corners.
     CornerRadii radii;
 
     // A border's width on each side, for Kind::Border.
@@ -156,7 +174,7 @@ struct LayerDraw
 };
 
 // An image drawn as one quad of its texture: which part of it, where, and how
-// faded. The texture is shared with the recording rather than pointed at, which
+// coloured. The texture is shared with the recording rather than pointed at, which
 // is what lets a list outlive the component that painted it -- see
 // ImageTexture. A run of them sharing a texture is one instanced draw.
 struct ImageDraw
@@ -167,7 +185,8 @@ struct ImageDraw
     // The part of the image drawn, in normalised coordinates.
     Rect uv;
 
-    float opacity = 1.f;
+    // Tint, mix and opacity as drawImage was given them, opacity clamped.
+    ImageStyle style;
 
     // The rounded rect the picture is cut to, in the same space as `bounds`;
     // empty when nothing cuts it but the clip.

@@ -89,6 +89,11 @@ public:
     float getLineHeight(const Font& font) const;
     float getAscent(const Font& font) const;
 
+    // Below the baseline, positive, without the line gap; and the three
+    // vertical metrics at once, which sum to getLineHeight.
+    float getDescent(const Font& font) const;
+    FontMetrics getFontMetrics(const Font& font) const;
+
     // Where an image a component draws comes from: the host turns a decoded
     // image into a texture once, and the reference it hands back is what
     // Graphics::drawImage takes. See ImageCache for who keeps it alive.

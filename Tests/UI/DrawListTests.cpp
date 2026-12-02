@@ -242,3 +242,161 @@ auto tFence = test("DrawList/paintOverIsRecordedAsAFence") = []
     check(commands.size() == 3 && commands[1].kind == DrawCommand::Kind::Fence);
     check(recorder.list.getShapes().size() == 2);
 };
+
+// Issue order on the screen. Glyphs queue apart from the fills and go out after
+// them, so what is under test is the one case that order gets wrong -- a fill
+// landing on text queued before it -- and that the cure costs nothing when the
+// two only sit side by side.
+namespace
+{
+struct Stack final : Component
+{
+    void paint(UI::Graphics& g) override
+    {
+        g.setFontSize(20.f);
+
+        if (fillUnderText)
+        {
+            g.setColour(red);
+            g.fillRect(getLocalBounds());
+        }
+
+        g.setColour(blue);
+        g.drawText("WW", textArea, Justification::Centred);
+
+        if (fillOverText)
+        {
+            g.setColour(red);
+            g.fillRect(fillArea);
+        }
+    }
+
+    Rect textArea {0.f, 0.f, 100.f, 40.f};
+    Rect fillArea {0.f, 0.f, 100.f, 40.f};
+    bool fillUnderText = false;
+    bool fillOverText = false;
+};
+
+struct StackScene
+{
+    StackScene()
+    {
+        host.setBackgroundColour(Color::white());
+        host.setRootComponent(stack);
+        host.setBounds({0.f, 0.f, 100.f, 40.f});
+        host.resized();
+    }
+
+    eacp::Graphics::Image render()
+    {
+        stack.repaint();
+        return host.renderToImage(host.backingScale());
+    }
+
+    ComponentHost host;
+    Stack stack;
+};
+
+bool isRed(const Color& colour)
+{
+    return colour.r > 0.9f && colour.g < 0.1f && colour.b < 0.1f;
+}
+
+int countPixels(const eacp::Graphics::Image& image, bool (*matches)(const Color&))
+{
+    auto count = 0;
+
+    for (auto y = 0; y < image.height(); ++y)
+        for (auto x = 0; x < image.width(); ++x)
+            if (matches(image.at(x, y)))
+                ++count;
+
+    return count;
+}
+} // namespace
+
+auto tFillOverTextHidesIt = test("DrawPlayer/aFillIssuedAfterTextHidesIt") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto scene = StackScene {};
+    scene.stack.fillOverText = true;
+
+    auto image = scene.render();
+
+    check(image.isValid());
+    check(countPixels(image, [](const Color& c) { return !isRed(c); }) == 0,
+          "the fill covers every glyph it was drawn over");
+    check(scene.host.getLastRendererSwitchCount() == 1,
+          "and the glyphs going out first is one break");
+};
+
+auto tTextOverFillShows = test("DrawPlayer/textIssuedAfterAFillStillDrawsOnTop") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto scene = StackScene {};
+    scene.stack.fillUnderText = true;
+
+    auto image = scene.render();
+
+    check(image.isValid());
+    check(countPixels(image, [](const Color& c) { return c.b > 0.5f; }) > 0,
+          "the glyphs land over the background drawn before them");
+    check(scene.host.getLastRendererSwitchCount() == 0, "at no cost");
+};
+
+auto tTextBesideFillIsFree = test("DrawPlayer/textBesideAFillAddsNoBatchBreak") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto scene = StackScene {};
+    scene.stack.textArea = {50.f, 0.f, 50.f, 40.f};
+    scene.stack.fillArea = {0.f, 0.f, 10.f, 10.f};
+    scene.stack.fillOverText = true;
+
+    auto image = scene.render();
+
+    check(image.isValid());
+    check(scene.host.getLastRendererSwitchCount() == 0,
+          "a fill that misses the text queued before it is no break");
+    check(scene.host.getLastClipChangeCount() == 0);
+    check(countPixels(image, [](const Color& c) { return c.b > 0.5f; }) > 0,
+          "and the text is still drawn");
+};
+
+auto tFillBetweenCaptionsIsFree =
+    test("DrawPlayer/aFillBetweenTwoCaptionsAddsNoBatchBreak") = []
+{
+    if (!hasDevice())
+        return;
+
+    // The text queued as one rect spanning both captions would take the fill
+    // between them for one drawn over it.
+    struct Row final : Component
+    {
+        void paint(UI::Graphics& g) override
+        {
+            g.setFontSize(12.f);
+            g.setColour(blue);
+            g.drawText("a", {0.f, 0.f, 20.f, 40.f});
+            g.drawText("b", {80.f, 0.f, 20.f, 40.f});
+
+            g.setColour(red);
+            g.fillRect({40.f, 0.f, 20.f, 40.f});
+        }
+    };
+
+    auto host = ComponentHost {};
+    auto row = Row {};
+
+    host.setRootComponent(row);
+    host.setBounds({0.f, 0.f, 100.f, 40.f});
+    host.resized();
+
+    host.renderToImage(host.backingScale());
+    check(host.getLastRendererSwitchCount() == 0);
+};

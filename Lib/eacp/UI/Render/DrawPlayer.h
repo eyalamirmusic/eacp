@@ -6,6 +6,8 @@
 #include "MeshBatch.h"
 #include "ShapeBatch.h"
 
+#include <array>
+
 namespace eacp::UI
 {
 // Draws recorded lists into a pass.
@@ -23,6 +25,12 @@ namespace eacp::UI
 // or a switch between the queueing renderers -- shapes, meshes, images; both
 // are decided by comparing one component's primitives against what the last
 // one left on the pass, and only something walking the whole tree can do that.
+//
+// Glyphs queue beside all three and go out after them, which keeps issue order
+// for free wherever text comes after what it overlaps. The one case that does
+// not is a primitive landing on text queued before it, so that is the one that
+// breaks the run: the glyphs go out first, and text beside a fill costs
+// nothing.
 class DrawPlayer
 {
 public:
@@ -48,7 +56,8 @@ public:
     void flush();
 
     // How many times the clip actually had to change, and how many times drawing
-    // alternated between the queueing renderers. Each is a batch break, so
+    // alternated between the queueing renderers -- a primitive drawn over
+    // queued text included. Each is a batch break, so
     // between them they are what a frame costs beyond its primitives. See
     // ComponentHost, which reports both.
     int getClipChangeCount() const;
@@ -61,12 +70,16 @@ private:
     // document stacking a meshed shape over a masked one would come out with the
     // masked one on top, wherever in the document it was, and a picture drawn
     // over a background would come out under it.
+    //
+    // Glyphs are the exception: their queue always drains after the others, so
+    // queueing one has nothing to empty first.
     enum class Renderer
     {
         Quads,
         Meshes,
         Images,
-        Layers
+        Layers,
+        Glyphs
     };
 
     void playShapes(const DrawList& list, const DrawCommand& command, Point origin);
@@ -94,6 +107,12 @@ private:
     // over them - so what follows is drawn over the lot. A fence, and what a
     // clip change does on its way to the new clip.
     void drainInOrder();
+
+    // Where the glyphs queued since the text renderer last drew may land. A
+    // primitive covering any of it would otherwise come out underneath, since
+    // the glyph queue drains last.
+    void addPendingText(const Rect& surfaceBounds);
+    bool overlapsPendingText(const Rect& surfaceBounds) const;
 
     static Rect offsetBy(const Rect& rect, Point origin);
 
@@ -126,6 +145,14 @@ private:
     // bound, so there is no "inside" to be safely elided.
     Rect appliedClip;
     ClipMask appliedClipMask;
+
+    // A handful of rects rather than one union: a row of labels with buttons
+    // between them would, as one union, have every button break the batch.
+    // Past the handful a run is merged into the last one, which is usually the
+    // text beside it.
+    static constexpr auto maxPendingTextRects = 8;
+    std::array<Rect, maxPendingTextRects> pendingText;
+    int pendingTextCount = 0;
 
     int clipChanges = 0;
     int rendererSwitches = 0;

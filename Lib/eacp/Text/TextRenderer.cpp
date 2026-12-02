@@ -75,12 +75,7 @@ float TextRenderer::lineHeight()
 
 float TextRenderer::lineHeight(const Font& font)
 {
-    // The face first, in its own statement: resolving it is what builds the
-    // atlas, so reading the pointer in the same expression would read it before
-    // there was one.
-    const auto face = faceFor(font);
-
-    return atlas->metrics(font.style, face).lineHeight();
+    return metrics(font).lineHeight();
 }
 
 float TextRenderer::ascent()
@@ -90,9 +85,32 @@ float TextRenderer::ascent()
 
 float TextRenderer::ascent(const Font& font)
 {
+    return metrics(font).ascent;
+}
+
+float TextRenderer::descent()
+{
+    return descent(defaultFont);
+}
+
+float TextRenderer::descent(const Font& font)
+{
+    return metrics(font).descent;
+}
+
+FontMetrics TextRenderer::metrics()
+{
+    return metrics(defaultFont);
+}
+
+FontMetrics TextRenderer::metrics(const Font& font)
+{
+    // The face first, in its own statement: resolving it is what builds the
+    // atlas, so reading the pointer in the same expression would read it before
+    // there was one.
     const auto face = faceFor(font);
 
-    return atlas->metrics(font.style, face).ascent;
+    return atlas->metrics(font.style, face);
 }
 
 void TextRenderer::begin()
@@ -118,19 +136,32 @@ float TextRenderer::layout(std::string_view text,
 {
     const auto face = faceFor(font);
     const auto shaped = atlas->shape(text, font.variant(), face);
+    const auto spacing = font.letterSpacing;
 
-    if (!emit)
+    if (!emit && spacing == 0.f)
         return shaped.advance;
+
+    // The letter spacing, added after shaping and only where one cluster ends
+    // and the next begins: a ligature, or a base and its marks, are one
+    // cluster and keep the shaper's positions inside it. Nothing follows the
+    // last cluster, so n clusters grow by n - 1 spacings.
+    auto tracking = 0.f;
+    auto previousCluster = -1;
 
     for (const auto& placed: shaped.glyphs)
     {
+        if (previousCluster >= 0 && placed.cluster != previousCluster)
+            tracking += spacing;
+
+        previousCluster = placed.cluster;
+
         const auto& glyph = placed.slot;
 
-        if (!glyph.valid || glyph.empty)
+        if (!emit || !glyph.valid || glyph.empty)
             continue;
 
         const auto glyphPen =
-            Graphics::Point {pen.x + placed.pen.x, pen.y + placed.pen.y};
+            Graphics::Point {pen.x + placed.pen.x + tracking, pen.y + placed.pen.y};
 
         if (into == nullptr)
         {
@@ -155,7 +186,7 @@ float TextRenderer::layout(std::string_view text,
                    glyph.format == GlyphFormat::Color});
     }
 
-    return shaped.advance;
+    return shaped.advance + tracking;
 }
 
 namespace
@@ -279,6 +310,27 @@ void TextRenderer::flush(GPU::RenderPass& pass)
     // Everything the frame asked for has been rasterized by now; upload it
     // before the pass samples the atlas.
     atlas->commit();
+
+    if (clipAtlas != nullptr)
+        glyphs->setClip(clip, *clipAtlas, clipOpaqueUV);
+    else
+        glyphs->clearClip();
+
     glyphs->flush(pass, *atlas);
+}
+
+void TextRenderer::setClip(const GPUWidgets::CoverageClip& clipToUse,
+                           const GPU::Texture& coverageAtlas,
+                           const Graphics::Rect& opaqueUV)
+{
+    clip = clipToUse;
+    clipAtlas = &coverageAtlas;
+    clipOpaqueUV = opaqueUV;
+}
+
+void TextRenderer::clearClip()
+{
+    clip = {};
+    clipAtlas = nullptr;
 }
 } // namespace eacp::Text

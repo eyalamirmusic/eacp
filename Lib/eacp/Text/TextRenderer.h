@@ -109,6 +109,16 @@ public:
     float ascent();
     float ascent(const Font& font);
 
+    // Distance from the baseline down to the bottom of a line's glyphs,
+    // positive, and without the line gap that lineHeight adds under it.
+    float descent();
+    float descent(const Font& font);
+
+    // All of the face's metrics at once, in logical points: ascent, descent
+    // and leading sum to lineHeight.
+    FontMetrics metrics();
+    FontMetrics metrics(const Font& font);
+
     // Queue for drawing. `baselineLeft` is the pen: x at the string's left
     // edge, y on the baseline. Returns the advance, so successive calls can be
     // chained to build a line out of differently coloured runs.
@@ -154,6 +164,15 @@ public:
 
     void begin();
 
+    // The clip the next flush draws under, beyond the pass's scissor: see
+    // GlyphRenderer::setClip. Kept until changed, across begin(); an empty clip
+    // or clearClip() draws unclipped.
+    void setClip(const GPUWidgets::CoverageClip& clip,
+                 const GPU::Texture& coverageAtlas,
+                 const Graphics::Rect& opaqueUV);
+
+    void clearClip();
+
     // Submits everything queued since begin(). Uploads whatever the atlas
     // rasterized on the way, so it must run before the pass samples it.
     void flush(GPU::RenderPass& pass);
@@ -191,6 +210,12 @@ private:
     Graphics::Point viewportSize {0.0f, 0.0f};
     float deviceScale = 1.0f;
     int sampleCount = 1;
+
+    // Held here and handed to the glyph renderer at flush, since that renderer
+    // is not built until the first begin().
+    GPUWidgets::CoverageClip clip;
+    const GPU::Texture* clipAtlas = nullptr;
+    Graphics::Rect clipOpaqueUV;
 
     OwningPointer<GlyphAtlas> atlas;
     std::optional<GlyphRenderer> glyphs;

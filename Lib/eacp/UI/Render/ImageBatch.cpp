@@ -1,7 +1,5 @@
 #include "ImageBatch.h"
 
-#include "ClipShader.h"
-
 #include <algorithm>
 
 namespace eacp::UI
@@ -77,6 +75,7 @@ struct ImageBatch::Program final : GPU::ShaderProgram
         auto uv0 = instanceInput(&ImageInstance::uv0, 1);
         auto uv1 = instanceInput(&ImageInstance::uv1, 1);
         auto tint = instanceInput(&ImageInstance::tint, 1);
+        auto mixColour = instanceInput(&ImageInstance::mix, 1);
         auto cutCentre = instanceInput(&ImageInstance::cutCentre, 1);
         auto cutHalfSize = instanceInput(&ImageInstance::cutHalfSize, 1);
         auto cutRadii = instanceInput(&ImageInstance::cutRadii, 1);
@@ -89,11 +88,17 @@ struct ImageBatch::Program final : GPU::ShaderProgram
         auto fragUV = varying(uv0 + corner * (uv1 - uv0));
         auto fragPosition = varying(position);
         auto fragTint = varying(tint);
+        auto fragMix = varying(mixColour);
         auto fragCutCentre = varying(cutCentre);
         auto fragCutHalfSize = varying(cutHalfSize);
         auto fragCutRadii = varying(cutRadii);
 
-        auto colour = sample(image, fragUV) * fragTint;
+        // Straight alpha in and out, so the colour can be pulled towards the
+        // mix without touching the alpha: a transparent texel stays
+        // transparent however strong the mix, which is the difference from
+        // drawing a translucent fill over the picture.
+        auto tinted = sample(image, fragUV) * fragTint;
+        auto colour = mix(tinted.xyz(), fragMix.xyz(), fragMix.w());
 
         // The rounded box's field, as the shape batch reads it, with the radius
         // of whichever quarter the fragment is in: right of centre takes a
@@ -115,21 +120,25 @@ struct ImageBatch::Program final : GPU::ShaderProgram
         // The clip's coverage, out of the atlas the shapes read theirs from:
         // an image under a shaped clip is cut by the shape, one fetch rather
         // than a pass of its own. Unclipped, it reads the opaque texel and
-        // multiplies by one -- see ClipShader.
-        auto coverage = clipCoverage(fragPosition, clipRegion, clipMask, clipAtlas);
+        // multiplies by one -- see GPUWidgets::ClipUniforms.
+        auto coverage = clip.coverage(fragPosition, clipAtlas);
 
-        setFragment(float4(
-            colour.x(), colour.y(), colour.z(), colour.w() * coverage * cut));
+        setFragment(
+            float4(colour.x(), colour.y(), colour.z(), tinted.w() * coverage * cut));
+    }
+
+    void reflectMembers(GPU::ShaderVisitor& visitor) override
+    {
+        EACP_GPU_FIELDS(visitor, screenSize, pixelScale)
+        clip.reflect(visitor);
+        EACP_GPU_FIELDS(visitor, image, clipAtlas)
     }
 
     GPU::Uniform<GPU::Float2> screenSize;
     GPU::Uniform<GPU::Float> pixelScale;
-    GPU::Uniform<GPU::Float4> clipRegion;
-    GPU::Uniform<GPU::Float4> clipMask;
+    GPUWidgets::ClipUniforms clip;
     GPU::Uniform<GPU::Texture2D> image;
     GPU::Uniform<GPU::Texture2D> clipAtlas;
-
-    EACP_SHADER(screenSize, pixelScale, clipRegion, clipMask, image, clipAtlas)
 };
 
 ImageBatch::ImageBatch(const CoverageAtlas& atlasToUse,
@@ -249,11 +258,7 @@ void ImageBatch::flush()
     program->screenSize = Array {logicalSize.x, logicalSize.y};
     program->pixelScale = pixelScale;
 
-    packClipMask(clip,
-                 atlas.getOpaqueUV(),
-                 program->clipRegion.value,
-                 program->clipMask.value);
-
+    program->clip.set(clip, atlas.getOpaqueUV());
     program->image = *batchTexture;
     program->clipAtlas = atlas.getTexture();
     program->setInstances(1, instances.data(), instances.size());
@@ -269,7 +274,8 @@ void ImageBatch::draw(const GPU::Texture& texture,
                       const Rect& destination,
                       const Rect& uv,
                       const Color& tint,
-                      const RoundedRect& corners)
+                      const RoundedRect& corners,
+                      const Color& mix)
 {
     if (destination.w <= 0.f || destination.h <= 0.f || tint.a <= 0.f
         || !texture.isValid())
@@ -301,6 +307,11 @@ void ImageBatch::draw(const GPU::Texture& texture,
     instance.tint[1] = tint.g;
     instance.tint[2] = tint.b;
     instance.tint[3] = tint.a;
+
+    instance.mix[0] = mix.r;
+    instance.mix[1] = mix.g;
+    instance.mix[2] = mix.b;
+    instance.mix[3] = std::clamp(mix.a, 0.f, 1.f);
 
     auto cut = cutFor(destination, corners, pixelScale);
     auto radii = fittedRadii(cut);
