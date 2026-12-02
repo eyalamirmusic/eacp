@@ -46,7 +46,7 @@ bool cannotRun()
     if (!Apps::getAppEnvironment().headless && !getEnvValue("DISPLAY").empty())
         return false;
 
-    check(getEnvValue("EACP_REQUIRE_DISPLAY") != "1",
+    check(!getEnvFlag("EACP_REQUIRE_DISPLAY"),
           "EACP_REQUIRE_DISPLAY=1 but no X server was reachable");
     return true;
 }

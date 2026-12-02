@@ -164,6 +164,9 @@ become U+FFFD, one per maximal subpart) and none failing:
   does not fit fails to compile, the wrong `get<T>` asserts. Neither copyable
   nor movable. For a header member whose type only a `.cpp` names
 - `getEnv(name)` / `getEnvValue(name)` / `setEnv` / `unsetEnv` — `Environment.h`
+- `getEnvFlag(name)` / `getEnvBool(name)` (`Environment.h`) — an environment
+  switch through `Strings::tryParseBool` of the trimmed value; every `EACP_*`
+  flag is read this way, never compared with `"1"` by hand
 - `Containers.h` — `Vector`, `OwnedVector`, `Array`, `Span`, `OwningPointer`
 - `Broadcaster.h` — `Broadcaster`, `Listener`
 - `Maths/` — `Vec`, `Mat4`, `Constants.h`; include `Maths/Maths.h` directly,

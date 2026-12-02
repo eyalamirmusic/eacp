@@ -538,7 +538,7 @@ auto tQuery = test("Float16Device/theDeviceAnswersTheQuery") = []
 
     // Mesa's lavapipe, the CI device, has both features, so there the GPU
     // halves of this suite are known to run rather than to have skipped.
-    if (Platform::isLinux() && getEnvValue("EACP_VK_SOFTWARE") == "1")
+    if (Platform::isLinux() && getEnvFlag("EACP_VK_SOFTWARE"))
         check(device.supportsShaderFloat16());
 };
 

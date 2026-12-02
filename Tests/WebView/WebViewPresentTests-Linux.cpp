@@ -49,14 +49,14 @@ bool cannotPresent()
 {
     if (!displayIsNamed())
     {
-        check(getEnvValue("EACP_REQUIRE_DISPLAY") != "1",
+        check(!getEnvFlag("EACP_REQUIRE_DISPLAY"),
               "EACP_REQUIRE_DISPLAY=1 but no display server was reachable");
         return true;
     }
 
     if (!GPU::Device::shared().isValid())
     {
-        check(getEnvValue("EACP_REQUIRE_GPU") != "1",
+        check(!getEnvFlag("EACP_REQUIRE_GPU"),
               "EACP_REQUIRE_GPU=1 but no Vulkan device came up");
         return true;
     }

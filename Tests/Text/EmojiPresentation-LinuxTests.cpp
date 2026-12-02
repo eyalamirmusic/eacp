@@ -40,7 +40,7 @@ bool hasPresentationFamily(const GlyphRasterizer& rasterizer)
                           && Strings::equalsCaseInsensitive(
                               rasterizer.resolvedFamily(), presentationFamily());
 
-    check(resolved || getEnvValue("EACP_REQUIRE_FONTS") != "1",
+    check(resolved || !getEnvFlag("EACP_REQUIRE_FONTS"),
           "EACP_REQUIRE_FONTS=1 but the family this test needs did not resolve, "
           "so the emoji-presentation rule was never exercised");
 

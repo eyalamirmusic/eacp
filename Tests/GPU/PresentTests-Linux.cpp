@@ -53,7 +53,7 @@ bool noDisplay()
     if (displayIsReachable())
         return false;
 
-    check(getEnvValue("EACP_REQUIRE_DISPLAY") != "1",
+    check(!getEnvFlag("EACP_REQUIRE_DISPLAY"),
           "EACP_REQUIRE_DISPLAY=1 but no display server was reachable - "
           "every case in this file would otherwise have skipped and reported "
           "a pass");

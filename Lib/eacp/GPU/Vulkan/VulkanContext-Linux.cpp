@@ -47,29 +47,22 @@ std::size_t roundUpTo(std::size_t value, std::size_t alignment)
     return alignment == 0 ? value : (value + alignment - 1) / alignment * alignment;
 }
 
-// Whether an EACP_VK_* environment switch is set to anything but "0".
-bool vulkanEnvironmentFlag(const char* name)
-{
-    const auto value = getEnvValue(name);
-    return !value.empty() && value != "0";
-}
-
 // EACP_VK_SOFTWARE=1 takes a CPU device over the hardware one.
 bool prefersSoftwareDevice()
 {
-    return vulkanEnvironmentFlag("EACP_VK_SOFTWARE");
+    return getEnvFlag("EACP_VK_SOFTWARE");
 }
 
 // EACP_VK_RENDER_PASSES=1 runs a 1.3 device on the render-pass path a 1.1 one takes.
 bool forcesRenderPasses()
 {
-    return vulkanEnvironmentFlag("EACP_VK_RENDER_PASSES");
+    return getEnvFlag("EACP_VK_RENDER_PASSES");
 }
 
 // EACP_VK_VALIDATION=1 turns on the validation layer and a logging messenger.
 bool wantsValidation()
 {
-    return vulkanEnvironmentFlag("EACP_VK_VALIDATION");
+    return getEnvFlag("EACP_VK_VALIDATION");
 }
 
 // $XDG_CACHE_HOME/eacp, and $HOME/.cache/eacp where the first is unset. Empty

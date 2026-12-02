@@ -508,7 +508,7 @@ auto tSampleRateQuery =
         check(device.supportsSampleRateShading());
 
     // Mesa's lavapipe has it, so on CI the per-sample case runs.
-    if (Platform::isLinux() && getEnvValue("EACP_VK_SOFTWARE") == "1")
+    if (Platform::isLinux() && getEnvFlag("EACP_VK_SOFTWARE"))
         check(device.supportsSampleRateShading());
 
     auto centred = PixelOffsetShader {InterpolationSampling::Center};

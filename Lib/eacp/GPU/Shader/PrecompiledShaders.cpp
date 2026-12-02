@@ -38,8 +38,7 @@ PrecompiledState& precompiledState()
 
 bool requiredByEnvironment()
 {
-    static const auto required =
-        getEnvValue("EACP_REQUIRE_PRECOMPILED_SHADERS") == "1";
+    static const auto required = getEnvFlag("EACP_REQUIRE_PRECOMPILED_SHADERS");
     return required;
 }
 

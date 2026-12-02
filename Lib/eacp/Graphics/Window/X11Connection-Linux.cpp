@@ -530,7 +530,7 @@ void X11Connection::setupXkb()
 // path and nothing else.
 void X11Connection::setupXinput()
 {
-    if (getEnvValue("EACP_X11_NO_XI2") == "1")
+    if (getEnvFlag("EACP_X11_NO_XI2"))
     {
         LOG("X11: EACP_X11_NO_XI2 is set, so the pointer is the core one: "
             "scrolling arrives as buttons 4-7 and a mouse lock measures "

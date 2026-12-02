@@ -439,7 +439,7 @@ auto tEntryBoundHolds = test("PathRasterizer/theEntryBoundIsOne") = []
 auto tCoverageIsPresentWhenRequired =
     test("PathRasterizer/coverageIsPresentWhenRequired") = []
 {
-    if (getEnvValue("EACP_REQUIRE_GPU") != "1" || !GPU::Device::shared().isValid())
+    if (!getEnvFlag("EACP_REQUIRE_GPU") || !GPU::Device::shared().isValid())
         return;
 
     auto path = Path {};

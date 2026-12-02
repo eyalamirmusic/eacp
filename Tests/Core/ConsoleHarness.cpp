@@ -44,11 +44,6 @@ int runOnStoredArgs()
 {
     return runCase([](eacp::Args::Parser& cli) { return cli.parse(); });
 }
-
-bool modeIsOn(const char* name)
-{
-    return eacp::getEnvValue(name) == "1";
-}
 } // namespace
 
 // EACP_CONSOLE_HARNESS_STORED=1 takes the other entry point: the command line
@@ -67,7 +62,7 @@ int main(int argc, char* argv[])
     if (!argv0.empty())
         argv[0] = argv0.data();
 
-    if (modeIsOn("EACP_CONSOLE_HARNESS_EXPLICIT"))
+    if (eacp::getEnvFlag("EACP_CONSOLE_HARNESS_EXPLICIT"))
         return eacp::Apps::runConsole(
             [&]
             {
@@ -75,14 +70,14 @@ int main(int argc, char* argv[])
                                { return cli.parse(argc, argv); });
             });
 
-    if (modeIsOn("EACP_CONSOLE_HARNESS_DROP_LAST") && argc > 2)
+    if (eacp::getEnvFlag("EACP_CONSOLE_HARNESS_DROP_LAST") && argc > 2)
     {
         eacp::Console::printError(argv[2]);
         eacp::Apps::setCommandLineArgs(argc - 1, argv);
         return eacp::Apps::runConsole(runOnStoredArgs);
     }
 
-    if (!modeIsOn("EACP_CONSOLE_HARNESS_STORED"))
+    if (!eacp::getEnvFlag("EACP_CONSOLE_HARNESS_STORED"))
         return eacp::Apps::runConsole(argc, argv, runOnStoredArgs);
 
     eacp::Apps::setCommandLineArgs(argc, argv);
