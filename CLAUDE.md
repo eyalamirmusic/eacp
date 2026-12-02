@@ -880,7 +880,9 @@ self-skip when no device came up; `EACP_VK_VALIDATION=1` turns on
 `VK_LAYER_KHRONOS_validation` with a debug-utils messenger that logs. The
 second and third commands are how the window and present tests run for real,
 one window system each: `Scripts/with-weston` (also `with-weston` in the image)
-wraps a command in a headless Weston session, which is where
+wraps a command in a headless Weston session (the GL renderer where a
+`/dev/dri/renderD*` node exists, the no-op one otherwise or if GL fails;
+`EACP_WESTON_RENDERER=gl|noop` forces one), which is where
 `WaylandWindowTests` and `GPUTests`' `Present` cases run, and
 `Scripts/with-xvfb` (`with-xvfb`) wraps one in an Xvfb with no window manager
 at all — the harshest thing a toplevel meets — exporting

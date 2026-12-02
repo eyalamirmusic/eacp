@@ -242,7 +242,10 @@ libxcb-xinput-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev
 pkg-config` on Debian/Ubuntu,
 `weston` and `xvfb` to run the window tests without a desktop
 (`Scripts/with-weston` and `Scripts/with-xvfb`, which are also `with-weston` and
-`with-xvfb` in the image) with `libxcb-xtest0-dev` for the X11 suite's own
+`with-xvfb` in the image; `with-weston` takes Weston's GL renderer where a
+`/dev/dri/renderD*` node exists, since a hardware Vulkan device cannot present
+to the no-op one, falls back to no-op otherwise, and
+`EACP_WESTON_RENDERER=gl|noop` forces one) with `libxcb-xtest0-dev` for the X11 suite's own
 synthetic input, and fonts for the text tests to resolve —
 `fonts-dejavu-core fonts-dejavu-extra
 fonts-droid-fallback fonts-noto-color-emoji`. Bitmap (CBDT/sbix) and COLRv0
