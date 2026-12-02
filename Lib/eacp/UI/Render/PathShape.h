@@ -18,12 +18,26 @@ class MaskCache;
 // It exists as a member of the widget rather than as an argument to a paint
 // call, and that is the whole design. Rasterizing is a compute dispatch, and a
 // compute pass can only be recorded *before* the render pass that samples what
-// it wrote -- so it cannot happen inside paint(). Setting the path is therefore
-// what schedules the work: call it from resized(), or when the value the shape
-// depends on changes, and the host runs everything dirty at the top of the very
-// next frame, before the pass that draws it. No latency, no stale frame, and
-// the cost model is visible in the API - building a shape is a thing you do
-// when the geometry changes, and drawing one is a quad.
+// it wrote -- so it cannot happen inside the fillPath call that draws it.
+// Setting the path is therefore what schedules the work, and the cost model is
+// visible in the API - building a shape is a thing you do when the geometry
+// changes, and drawing one is a quad.
+//
+// The usual place to set it is resized(), or wherever the value the shape
+// depends on changes: the host runs everything dirty at the top of the very
+// next frame, before anything is painted, so the paint() that draws it already
+// sees the new mask.
+//
+// Setting it inside paint() works too, and is drawn on the same frame: the
+// host rasterizes what the walk set once the walk is over, still before the
+// pass that draws it, and paints the component once more against the new mask
+// -- where setting the same geometry again is free. So it costs the component
+// a second paint() on the frames its geometry changes, and nothing on the
+// others. Three cases draw one frame late instead, each with the frame after
+// it asked for: a shape set while a Layer's captured subtree is being
+// recorded, or from a Layer's onPaint, whose layer has already been rendered
+// by then; and one the atlas has no room for without moving everything
+// already recorded, which is not reported as dropped meanwhile.
 //
 //   struct Knob final : Component
 //   {
@@ -99,8 +113,9 @@ public:
     bool isSharingMask() const;
 
     // The geometry, in the owning component's points. Marks the shape for
-    // rasterization at the top of the next frame; cheap enough to call whenever
-    // the geometry actually changes, and nothing else triggers the work.
+    // rasterization at the top of the next frame -- or, called from a paint(),
+    // later in the frame being painted; cheap enough to call whenever the
+    // geometry actually changes, and nothing else triggers the work.
     //
     // Setting the same geometry again costs the hash of it and nothing else:
     // no dispatch, no repaint of the owner. A resized() may therefore rebuild
@@ -170,6 +185,11 @@ private:
     void invalidate();
 
     bool isDirty() const;
+
+    // Marks the shape for rasterization and tells whoever has to record it
+    // again: the owner, by repaint(), or the host, when a paint() is running
+    // and the frame it is building can still draw the change.
+    void changed();
 
     Component& owner;
 

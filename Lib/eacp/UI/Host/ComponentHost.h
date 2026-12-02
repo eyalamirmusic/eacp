@@ -261,6 +261,7 @@ protected:
 
 private:
     friend class Component;
+    friend class PathShape;
 
     // A component in this tree is going away. Drops every pointer the host
     // holds to it -- the root, the hover, the press capture -- because a host
@@ -314,8 +315,9 @@ private:
 
     // Paints every component in the tree whose drawing is stale, into a list of
     // its own, and steps over every subtree that has nothing to record. Returns
-    // whether this subtree still has work waiting -- which only a hidden one
-    // does, since a visible one is recorded on the frame it is marked.
+    // whether this subtree still has work waiting -- which a hidden one does,
+    // and so does one whose paint() asked for another paint, since a visible
+    // one is otherwise recorded on the frame it is marked.
     bool recordComponent(Component& component);
 
     void recordTree();
@@ -341,10 +343,18 @@ private:
 
     // What one walk of the tree found: whether the atlas moved under it, how
     // many shapes are on it with no mask, and how many never asked for one.
+    //
+    // `deferDrops` is the one input: set by the pass that runs after the
+    // recording walk, which may not move the atlas, so a shape it has no room
+    // for is put back to wait for the next frame's pass, which may -- and
+    // counted in `deferred` rather than in `dropped`, not being missing for
+    // want of room in an atlas that could still grow.
     struct PathWalk
     {
+        bool deferDrops = false;
         bool atlasMoved = false;
         int dropped = 0;
+        int deferred = 0;
         int meshed = 0;
         int shared = 0;
     };
@@ -397,6 +407,17 @@ private:
                              GPUWidgets::CoverageBatch& batch,
                              PathWalk& walk);
     void markAllPathsDirty(Component& component);
+
+    // The paths a paint() set, rasterized after the recording walk and before
+    // the frame's pass opens, and their components recorded again against the
+    // masks that came out of it. Returns whether it walked the tree again. See
+    // the definition.
+    bool rasterizePathsSetWhilePainting(GPU::Frame& frame);
+
+    // The fallback when the frame cannot take a path set during a walk: every
+    // component holding a dirty shape is marked, so the next frame's pass
+    // rasterizes it and the walk after that records it.
+    void markOwnersOfDirtyPaths(Component& component);
     void reportDroppedPaths(int count);
 
     // Builds the event a component sees: the position converted into its own
@@ -461,6 +482,12 @@ private:
     //
     // Optional only so a restored device can have it made again.
     std::optional<GPUWidgets::CoverageBatch> pathBatch {std::in_place};
+
+    // The paths a paint() set, dispatched after the recording walk. A batch of
+    // its own rather than the one above, because that one's buffers are already
+    // named by a dispatch earlier in this frame's command buffer, and filling
+    // them again would change what that dispatch reads before it runs.
+    std::optional<GPUWidgets::CoverageBatch> paintPathBatch {std::in_place};
 
     std::optional<ShapeBatch> shapes;
 
@@ -573,6 +600,14 @@ private:
     // The captured subtree recordContent is recording, whose layer is about to
     // be rendered and so needs no telling that its content changed.
     Component* recordingContent = nullptr;
+
+    // Whether a paint() is running, and whether a PathShape changed while one
+    // was. A shape changed then is one the frame being recorded can still
+    // draw, so it asks the host rather than its owner: no repaint, which would
+    // mean a second frame, just this mark for the pass after the walk.
+    bool painting = false;
+    bool pathsSetWhilePainting = false;
+
     int lastImageDraws = 0;
 };
 } // namespace eacp::UI
