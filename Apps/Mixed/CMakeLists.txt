@@ -16,3 +16,7 @@ endif ()
 # the comparison the tier's text is judged against, and the place to look when
 # it reads thinner or softer than the rest of the platform.
 add_subdirectory(TextBesideWebView)
+
+# An iMessage-like chat page with native GPUViews glued under some of its
+# bubbles, kept in place and clipped from the rects the page reports.
+add_subdirectory(NativeChatViews)
