@@ -1,7 +1,7 @@
 #include "ChannelInternal.h"
 
 #include <eacp/Core/Utils/Strings.h>
-#include <eacp/Core/Utils/WinInclude.h>
+#include <eacp/Core/Utils/UniqueHandle-Windows.h>
 
 #include <aclapi.h>
 
@@ -83,20 +83,18 @@ class PipeSecurity
 public:
     PipeSecurity()
     {
-        auto token = HANDLE {};
+        auto token = Windows::UniqueHandle {};
 
-        if (::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token) == 0)
+        if (::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, token.put()) == 0)
             fail("cannot open the process token");
 
         auto size = DWORD {0};
 
-        if (::GetTokenInformation(token, TokenUser, user, sizeof(user), &size) == 0)
-        {
-            ::CloseHandle(token);
+        if (::GetTokenInformation(token.get(), TokenUser, user, sizeof(user), &size)
+            == 0)
             fail("cannot resolve the current user");
-        }
 
-        ::CloseHandle(token);
+        token.reset();
 
         auto access = EXPLICIT_ACCESSW {};
         access.grfAccessPermissions = GENERIC_READ | GENERIC_WRITE;

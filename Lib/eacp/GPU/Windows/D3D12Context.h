@@ -4,7 +4,7 @@
 #include <eacp/Core/Threads/Timer.h>
 #include <eacp/Core/Utils/Containers.h>
 #include <eacp/Core/Utils/ReleasableShared.h>
-#include <eacp/Core/Utils/WinInclude.h>
+#include <eacp/Core/Utils/UniqueHandle-Windows.h>
 
 #include <d3d12.h>
 #include <dxgi1_4.h>
@@ -623,7 +623,7 @@ private:
 
     winrt::com_ptr<ID3D12CommandQueue> queue;
     winrt::com_ptr<ID3D12Fence> fence;
-    HANDLE fenceEvent = nullptr;
+    Windows::UniqueHandle fenceEvent;
     std::uint64_t nextFenceValue = 1;
     std::uint64_t lastSubmittedValue = 0;
     std::uint64_t recordingCounter = 0;

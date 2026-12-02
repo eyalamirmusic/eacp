@@ -4,7 +4,7 @@
 #include "../Threads/Mutex.h"
 #include "../Threads/Thread.h"
 #include "../Utils/Strings.h"
-#include "../Utils/WinInclude.h"
+#include "../Utils/UniqueHandle-Windows.h"
 
 #include <cwctype>
 #include <vector>
@@ -180,15 +180,12 @@ bool canReceiveConsoleBreak(const ProcessOptions& options)
 // The job is the child's and its descendants' alone: ending it ends them all.
 // Without one (a job this process is in may refuse to nest one) the child runs
 // on its own, and terminating it reaches it alone.
-HANDLE startInJobOfItsOwn(const PROCESS_INFORMATION& info)
+Windows::UniqueHandle startInJobOfItsOwn(const PROCESS_INFORMATION& info)
 {
-    auto job = CreateJobObjectW(nullptr, nullptr);
+    auto job = Windows::UniqueHandle {CreateJobObjectW(nullptr, nullptr)};
 
-    if (job != nullptr && !AssignProcessToJobObject(job, info.hProcess))
-    {
-        CloseHandle(job);
-        job = nullptr;
-    }
+    if (job && !AssignProcessToJobObject(job.get(), info.hProcess))
+        job.reset();
 
     ResumeThread(info.hThread);
     return job;
@@ -292,7 +289,6 @@ struct Process::Native
 
         closeInput();
         joinReaders();
-        closeHandles();
     }
 
     // A child waited for is done with. One that was not is ended, and with
@@ -303,12 +299,12 @@ struct Process::Native
         return killsDescendants ? !waitedFor : isRunning();
     }
 
-    bool launched() const { return processHandle != nullptr; }
+    bool launched() const { return processHandle.isValid(); }
     long id() const { return (long) processId; }
 
     bool isRunning() const
     {
-        if (processHandle == nullptr)
+        if (!processHandle)
             return false;
 
         return !reap(false);
@@ -324,10 +320,10 @@ struct Process::Native
 
     void terminate()
     {
-        if (job != nullptr)
-            TerminateJobObject(job, 1);
-        else if (processHandle != nullptr)
-            ::TerminateProcess(processHandle, 1);
+        if (job)
+            TerminateJobObject(job.get(), 1);
+        else if (processHandle)
+            ::TerminateProcess(processHandle.get(), 1);
     }
 
     void kill() { terminate(); }
@@ -343,7 +339,7 @@ struct Process::Native
 
     bool writeToInput(const std::string& data)
     {
-        if (inputWrite == nullptr)
+        if (!inputWrite)
             return false;
 
         auto total = 0;
@@ -355,7 +351,7 @@ struct Process::Native
             DWORD written = 0;
 
             if (!WriteFile(
-                    inputWrite, data.data() + total, chunk, &written, nullptr))
+                    inputWrite.get(), data.data() + total, chunk, &written, nullptr))
                 return false;
 
             total += (int) written;
@@ -364,14 +360,7 @@ struct Process::Native
         return true;
     }
 
-    void closeInput()
-    {
-        if (inputWrite != nullptr)
-        {
-            CloseHandle(inputWrite);
-            inputWrite = nullptr;
-        }
-    }
+    void closeInput() { inputWrite.reset(); }
 
     std::string output() const
     {
@@ -402,60 +391,44 @@ private:
             return;
         }
 
-        HANDLE inRead = nullptr, inWrite = nullptr;
-        HANDLE outRead = nullptr, outWrite = nullptr;
-        HANDLE errRead = nullptr, errWrite = nullptr;
+        auto inRead = Windows::UniqueHandle {}, inWrite = Windows::UniqueHandle {};
+        auto outRead = Windows::UniqueHandle {}, outWrite = Windows::UniqueHandle {};
+        auto errRead = Windows::UniqueHandle {}, errWrite = Windows::UniqueHandle {};
 
-        if (!CreatePipe(&inRead, &inWrite, nullptr, 0))
+        if (!CreatePipe(inRead.put(), inWrite.put(), nullptr, 0))
             return;
 
-        if (!CreatePipe(&outRead, &outWrite, nullptr, 0))
-        {
-            CloseHandle(inRead);
-            CloseHandle(inWrite);
+        if (!CreatePipe(outRead.put(), outWrite.put(), nullptr, 0))
             return;
-        }
 
         // Merged stderr shares the stdout pipe, so there is no error pipe.
         const auto merge = options.mergeErrorOutput;
 
-        if (!merge && !CreatePipe(&errRead, &errWrite, nullptr, 0))
-        {
-            CloseHandle(inRead);
-            CloseHandle(inWrite);
-            CloseHandle(outRead);
-            CloseHandle(outWrite);
+        if (!merge && !CreatePipe(errRead.put(), errWrite.put(), nullptr, 0))
             return;
-        }
 
         PROCESS_INFORMATION info {};
         auto created = createProcessWithStdHandles(
-            options, {inRead, outWrite, merge ? outWrite : errWrite}, info);
+            options,
+            {inRead.get(), outWrite.get(), merge ? outWrite.get() : errWrite.get()},
+            info);
 
-        CloseHandle(inRead);
-        CloseHandle(outWrite);
-
-        if (errWrite != nullptr)
-            CloseHandle(errWrite);
+        inRead.reset();
+        outWrite.reset();
+        errWrite.reset();
 
         if (!created)
-        {
-            CloseHandle(inWrite);
-            CloseHandle(outRead);
-
-            if (errRead != nullptr)
-                CloseHandle(errRead);
-
             return;
-        }
 
         adopt(info);
-        inputWrite = inWrite;
+        inputWrite = std::move(inWrite);
 
-        outReader.start([this, outRead] { drain(outRead, outBuffer, onOutput); });
+        outReader.start([this, pipe = outRead.release()]
+                        { drain(pipe, outBuffer, onOutput); });
 
-        if (errRead != nullptr)
-            errReader.start([this, errRead] { drain(errRead, errBuffer, nullptr); });
+        if (errRead)
+            errReader.start([this, pipe = errRead.release()]
+                            { drain(pipe, errBuffer, nullptr); });
     }
 
     // No pipes: the child writes straight to the launcher's stdio, so a
@@ -464,7 +437,7 @@ private:
     // set on our copies, not on the handles a harness handed us.
     void launchInheritingStdio(const ProcessOptions& options)
     {
-        HANDLE handles[3] = {};
+        Windows::UniqueHandle handles[3];
         const DWORD channels[3] = {
             STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE};
 
@@ -472,11 +445,11 @@ private:
         {
             auto original = GetStdHandle(channels[i]);
 
-            if (original != nullptr && original != INVALID_HANDLE_VALUE)
+            if (Windows::UniqueHandle::isValidHandle(original))
                 DuplicateHandle(GetCurrentProcess(),
                                 original,
                                 GetCurrentProcess(),
-                                &handles[i],
+                                handles[i].put(),
                                 0,
                                 FALSE,
                                 DUPLICATE_SAME_ACCESS);
@@ -484,11 +457,10 @@ private:
 
         PROCESS_INFORMATION info {};
         auto created = createProcessWithStdHandles(
-            options, {handles[0], handles[1], handles[2]}, info);
+            options, {handles[0].get(), handles[1].get(), handles[2].get()}, info);
 
-        for (auto handle: handles)
-            if (handle != nullptr)
-                CloseHandle(handle);
+        for (auto& handle: handles)
+            handle.reset();
 
         if (!created)
             return;
@@ -498,8 +470,8 @@ private:
 
     void adopt(const PROCESS_INFORMATION& info)
     {
-        processHandle = info.hProcess;
-        threadHandle = info.hThread;
+        processHandle.reset(info.hProcess);
+        threadHandle.reset(info.hThread);
         processId = info.dwProcessId;
 
         if (killsDescendants)
@@ -536,8 +508,8 @@ private:
         if (!created)
             return;
 
-        processHandle = info.hProcess;
-        threadHandle = info.hThread;
+        processHandle.reset(info.hProcess);
+        threadHandle.reset(info.hThread);
         processId = info.dwProcessId;
     }
 
@@ -545,10 +517,12 @@ private:
                std::string& dest,
                const std::function<void(std::string_view)>& onChunk)
     {
+        const auto pipe = Windows::UniqueHandle {handle};
         char buffer[4096];
         DWORD count = 0;
 
-        while (ReadFile(handle, buffer, sizeof buffer, &count, nullptr) && count > 0)
+        while (ReadFile(pipe.get(), buffer, sizeof buffer, &count, nullptr)
+               && count > 0)
         {
             if (onChunk)
                 onChunk(std::string_view {buffer, (std::size_t) count});
@@ -556,8 +530,6 @@ private:
             auto lock = Threads::ScopedLock {bufferMutex};
             dest.append(buffer, count);
         }
-
-        CloseHandle(handle);
     }
 
     void joinReaders()
@@ -572,22 +544,22 @@ private:
     // the wait stays valid while the other threads use it.
     bool reap(bool blocking) const
     {
-        if (blocking && processHandle != nullptr)
-            WaitForSingleObject(processHandle, INFINITE);
+        if (blocking && processHandle)
+            WaitForSingleObject(processHandle.get(), INFINITE);
 
         auto lock = Threads::ScopedLock {reapMutex};
 
         if (reaped)
             return true;
 
-        if (processHandle == nullptr)
+        if (!processHandle)
             return false;
 
-        if (WaitForSingleObject(processHandle, 0) == WAIT_TIMEOUT)
+        if (WaitForSingleObject(processHandle.get(), 0) == WAIT_TIMEOUT)
             return false;
 
         DWORD code = 0;
-        if (GetExitCodeProcess(processHandle, &code))
+        if (GetExitCodeProcess(processHandle.get(), &code))
             exitStatus = code;
 
         reaped = true;
@@ -600,36 +572,16 @@ private:
         return reaped ? (int) exitStatus : -1;
     }
 
-    void closeHandles()
-    {
-        if (job != nullptr)
-        {
-            CloseHandle(job);
-            job = nullptr;
-        }
-
-        if (threadHandle != nullptr)
-        {
-            CloseHandle(threadHandle);
-            threadHandle = nullptr;
-        }
-
-        if (processHandle != nullptr)
-        {
-            CloseHandle(processHandle);
-            processHandle = nullptr;
-        }
-    }
-
-    HANDLE processHandle = nullptr;
-    HANDLE threadHandle = nullptr;
-    HANDLE job = nullptr;
+    // Declared in the reverse of the order they close: job, thread, process.
+    Windows::UniqueHandle processHandle;
+    Windows::UniqueHandle threadHandle;
+    Windows::UniqueHandle job;
     DWORD processId = 0;
     const bool detached;
     const bool killsDescendants;
     const bool receivesConsoleBreak;
     const std::function<void(std::string_view)> onOutput;
-    HANDLE inputWrite = nullptr;
+    Windows::UniqueHandle inputWrite;
 
     Threads::Thread outReader {{.name = "Process Stdout"}};
     Threads::Thread errReader {{.name = "Process Stderr"}};

@@ -1,5 +1,5 @@
 #include "MemoryMappedFilePlatform.h"
-#include "WinInclude.h"
+#include "UniqueHandle-Windows.h"
 
 namespace eacp::Detail
 {
@@ -9,30 +9,28 @@ MappingFile openForMapping(const FilePath& path)
     // restrictive here than there. Truncation stays impossible regardless:
     // that is refused for as long as a section is open on the file, not
     // arranged by the share mode.
-    auto* handle =
+    auto handle = Windows::UniqueHandle {
         ::CreateFileW(path.wide().c_str(),
                       GENERIC_READ,
                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                       nullptr,
                       OPEN_EXISTING,
                       FILE_ATTRIBUTE_NORMAL,
-                      nullptr);
+                      nullptr)};
 
-    if (handle == INVALID_HANDLE_VALUE)
+    if (!handle)
         return {};
 
     // The FILE_TYPE_DISK test is what S_ISREG does on the other side: a pipe
     // or a console opens perfectly well and has no size to map.
     auto size = LARGE_INTEGER {};
 
-    if (::GetFileType(handle) != FILE_TYPE_DISK || !::GetFileSizeEx(handle, &size))
-    {
-        ::CloseHandle(handle);
+    if (::GetFileType(handle.get()) != FILE_TYPE_DISK
+        || !::GetFileSizeEx(handle.get(), &size))
         return {};
-    }
 
     auto file = MappingFile {};
-    file.handle = reinterpret_cast<std::intptr_t>(handle);
+    file.handle = reinterpret_cast<std::intptr_t>(handle.release());
     file.size = static_cast<std::uint64_t>(size.QuadPart);
 
     return file;
@@ -65,25 +63,26 @@ MappedRegion mapRegion(const MappingFile& file,
 {
     // A zero maximum size means the size of the file, which is what every
     // window here fits inside.
-    auto* section = ::CreateFileMappingW(reinterpret_cast<HANDLE>(file.handle),
-                                         nullptr,
-                                         PAGE_READONLY,
-                                         0,
-                                         0,
-                                         nullptr);
+    auto section = Windows::UniqueHandle {
+        ::CreateFileMappingW(reinterpret_cast<HANDLE>(file.handle),
+                             nullptr,
+                             PAGE_READONLY,
+                             0,
+                             0,
+                             nullptr)};
 
-    if (section == nullptr)
+    if (!section)
         return {};
 
     auto offset = ULARGE_INTEGER {};
     offset.QuadPart = alignedOffset;
 
     auto* address = ::MapViewOfFile(
-        section, FILE_MAP_READ, offset.HighPart, offset.LowPart, length);
+        section.get(), FILE_MAP_READ, offset.HighPart, offset.LowPart, length);
 
     // The view holds its own reference to the section, so the handle has done
     // its job the moment the mapping exists.
-    ::CloseHandle(section);
+    section.reset();
 
     if (address == nullptr)
         return {};

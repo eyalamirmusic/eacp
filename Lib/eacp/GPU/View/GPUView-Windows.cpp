@@ -7,6 +7,7 @@
 #include "../Windows/D3D12Types.h"
 
 #include <eacp/Core/Utils/Singleton.h>
+#include <eacp/Core/Utils/UniqueHandle-Windows.h>
 #include <eacp/Graphics/Image/Image.h>
 
 #include <algorithm>
@@ -143,12 +144,7 @@ struct GPUView::Native : DeviceResourceHolder
         for (auto& buffer: backBuffers)
             buffer = nullptr;
 
-        if (frameLatencyWaitable != nullptr)
-        {
-            CloseHandle(frameLatencyWaitable);
-            frameLatencyWaitable = nullptr;
-        }
-
+        frameLatencyWaitable.reset();
         swapChain = nullptr;
         frameFences.fill(0);
 
@@ -262,7 +258,7 @@ struct GPUView::Native : DeviceResourceHolder
             return;
 
         applyFrameLatency();
-        frameLatencyWaitable = swapChain->GetFrameLatencyWaitableObject();
+        frameLatencyWaitable.reset(swapChain->GetFrameLatencyWaitableObject());
 
         attachSwapChainToVisual();
         createDescriptorHeaps();
@@ -514,8 +510,8 @@ struct GPUView::Native : DeviceResourceHolder
 
         // Blocks until the swapchain is ready for another frame, so the CPU
         // runs no further ahead of the display than it was told it may.
-        if (frameLatencyWaitable != nullptr)
-            WaitForSingleObjectEx(frameLatencyWaitable, 1000, TRUE);
+        if (frameLatencyWaitable)
+            WaitForSingleObjectEx(frameLatencyWaitable.get(), 1000, TRUE);
 
         auto index = swapChain->GetCurrentBackBufferIndex();
 
@@ -631,7 +627,7 @@ struct GPUView::Native : DeviceResourceHolder
     // Two by default, so a hand is answered a refresh sooner than DXGI's own
     // three would allow. See GPUView::setFramesInFlight.
     int framesInFlight = 2;
-    HANDLE frameLatencyWaitable = nullptr;
+    Windows::UniqueHandle frameLatencyWaitable;
 
     bool continuous = false;
 

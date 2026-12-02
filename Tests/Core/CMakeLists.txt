@@ -59,12 +59,14 @@ set(core_test_sources
 
 # The file/folder picker seam is Windows-only (App-Windows-FilePicker.h), and
 # so are the wide-path conversions FilePathTests-Windows.cpp covers, and the
-# open handles and read-only attribute FilesTests-Windows.cpp replaces through.
+# open handles and read-only attribute FilesTests-Windows.cpp replaces through,
+# and the HANDLE owner UniqueHandleTests-Windows.cpp checks.
 if (WIN32)
     list(APPEND core_test_sources
             FilePathTests-Windows.cpp
             FilePickerWindowsTests.cpp
-            FilesTests-Windows.cpp)
+            FilesTests-Windows.cpp
+            UniqueHandleTests-Windows.cpp)
 endif ()
 
 # A hosted copy under a foreign host's own Win32 pump: attach, detach, attach

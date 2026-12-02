@@ -1,4 +1,4 @@
-#include "../Utils/WinInclude.h"
+#include "../Utils/UniqueHandle-Windows.h"
 
 #include "EventLoop.h"
 #include "CallAfter.h"
@@ -198,27 +198,23 @@ static void unregisterMessageWindowClass()
 // exits, or even Explorer restarting after a crash, would otherwise take it down.
 static DWORD getParentProcessId()
 {
-    auto snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snapshot == INVALID_HANDLE_VALUE)
+    const auto snapshot =
+        Windows::UniqueHandle {CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)};
+    if (!snapshot)
         return 0;
 
     auto entry = PROCESSENTRY32W {};
     entry.dwSize = sizeof(entry);
     auto self = GetCurrentProcessId();
-    auto parent = DWORD {0};
 
-    if (Process32FirstW(snapshot, &entry))
+    if (Process32FirstW(snapshot.get(), &entry))
         do
         {
             if (entry.th32ProcessID == self)
-            {
-                parent = entry.th32ParentProcessID;
-                break;
-            }
-        } while (Process32NextW(snapshot, &entry));
+                return entry.th32ParentProcessID;
+        } while (Process32NextW(snapshot.get(), &entry));
 
-    CloseHandle(snapshot);
-    return parent;
+    return 0;
 }
 
 // Same graceful quit the window's close button drives; callAsync posts to the
@@ -256,29 +252,27 @@ static void startParentDeathWatchdog(ParentDeathWatchdog& watchdog)
     if (parentPid == 0)
         return;
 
-    auto parent = OpenProcess(SYNCHRONIZE, FALSE, parentPid);
+    auto parent = Windows::UniqueHandle {OpenProcess(SYNCHRONIZE, FALSE, parentPid)};
     if (!parent)
         return;
 
     // If the parent has already exited (e.g. a spawn-and-exit launcher), the
     // process the IDE actually tracks is elsewhere — don't watch, or we'd quit a
     // legitimately-running app immediately.
-    if (WaitForSingleObject(parent, 0) != WAIT_TIMEOUT)
-    {
-        CloseHandle(parent);
+    if (WaitForSingleObject(parent.get(), 0) != WAIT_TIMEOUT)
         return;
-    }
 
     auto wait = HANDLE {};
 
-    if (!RegisterWaitForSingleObject(
-            &wait, parent, quitOnParentDeath, nullptr, INFINITE, WT_EXECUTEONLYONCE))
-    {
-        CloseHandle(parent);
+    if (!RegisterWaitForSingleObject(&wait,
+                                     parent.get(),
+                                     quitOnParentDeath,
+                                     nullptr,
+                                     INFINITE,
+                                     WT_EXECUTEONLYONCE))
         return;
-    }
 
-    watchdog.parent = parent;
+    watchdog.parent = parent.release();
     watchdog.wait = wait;
 }
 

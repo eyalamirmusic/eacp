@@ -1251,8 +1251,8 @@ void releaseD3D12Shared()
 D3D12Context::D3D12Context(D3D12_COMMAND_LIST_TYPE type)
     : queueType(type)
     , owningThreadId(GetCurrentThreadId())
+    , fenceEvent(CreateEventW(nullptr, FALSE, FALSE, nullptr))
 {
-    fenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     createAll();
 }
 
@@ -1260,9 +1260,6 @@ D3D12Context::~D3D12Context()
 {
     if (isValid())
         waitIdle();
-
-    if (fenceEvent != nullptr)
-        CloseHandle(fenceEvent);
 }
 
 void D3D12Context::createAll()
@@ -1877,11 +1874,11 @@ bool D3D12Context::hasCompleted(std::uint64_t value) const
 
 void D3D12Context::waitFor(std::uint64_t value)
 {
-    if (fence == nullptr || fenceEvent == nullptr || hasCompleted(value))
+    if (fence == nullptr || !fenceEvent || hasCompleted(value))
         return;
 
-    if (SUCCEEDED(fence->SetEventOnCompletion(value, fenceEvent)))
-        WaitForSingleObject(fenceEvent, INFINITE);
+    if (SUCCEEDED(fence->SetEventOnCompletion(value, fenceEvent.get())))
+        WaitForSingleObject(fenceEvent.get(), INFINITE);
 }
 
 void D3D12Context::waitIdle()
