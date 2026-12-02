@@ -1,12 +1,11 @@
 #include "Files.h"
 #include "FilesPlatform.h"
-#include "WinInclude.h"
+#include "UniqueHandle-Windows.h"
 
 #include "Logging.h"
 
 #include <cstddef>
 #include <cstring>
-#include <memory>
 #include <vector>
 
 namespace eacp
@@ -32,13 +31,6 @@ bool isReadOnly(DWORD attributes)
     return attributes != INVALID_FILE_ATTRIBUTES
            && (attributes & FILE_ATTRIBUTE_READONLY) != 0;
 }
-
-struct HandleCloser
-{
-    void operator()(HANDLE handle) const { CloseHandle(handle); }
-};
-
-using UniqueHandle = std::unique_ptr<void, HandleCloser>;
 
 // FILE_RENAME_IGNORE_READONLY_ATTRIBUTE (Windows 10 1809): only the driver
 // kit's ntifs.h defines it.
@@ -102,19 +94,17 @@ std::error_code replaceFileWithPosixSemantics(const std::filesystem::path& from,
                                               const std::filesystem::path& to,
                                               bool ignoringReadOnly)
 {
-    auto* source =
+    const auto handle = Windows::UniqueHandle {
         CreateFileW(from.c_str(),
                     DELETE | SYNCHRONIZE,
                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                     nullptr,
                     OPEN_EXISTING,
                     FILE_ATTRIBUTE_NORMAL,
-                    nullptr);
+                    nullptr)};
 
-    if (source == INVALID_HANDLE_VALUE)
+    if (!handle)
         return lastWindowsError();
-
-    const auto handle = UniqueHandle {source};
 
     auto absoluteError = std::error_code {};
     const auto target = std::filesystem::absolute(to, absoluteError);

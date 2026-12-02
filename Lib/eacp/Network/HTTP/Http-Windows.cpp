@@ -2,7 +2,7 @@
 #include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Core/Utils/File.h>
-#include <eacp/Core/Utils/WinInclude.h>
+#include <eacp/Core/Utils/UniqueHandle-Windows.h>
 
 #include "Http.h"
 #include "HttpProtocol.h"
@@ -785,18 +785,20 @@ std::string readBodyToString(TimedRequestHandle& request,
     }
 }
 
-HANDLE openDestinationFile(const std::string& filePath, DownloadWrite write)
+Windows::UniqueHandle openDestinationFile(const std::string& filePath,
+                                          DownloadWrite write)
 {
     auto appending = write == DownloadWrite::Append;
-    auto handle = CreateFileW(Strings::widen(filePath).c_str(),
-                              appending ? FILE_APPEND_DATA : GENERIC_WRITE,
-                              0,
-                              nullptr,
-                              appending ? OPEN_ALWAYS : CREATE_ALWAYS,
-                              FILE_ATTRIBUTE_NORMAL,
-                              nullptr);
+    auto handle = Windows::UniqueHandle {
+        CreateFileW(Strings::widen(filePath).c_str(),
+                    appending ? FILE_APPEND_DATA : GENERIC_WRITE,
+                    0,
+                    nullptr,
+                    appending ? OPEN_ALWAYS : CREATE_ALWAYS,
+                    FILE_ATTRIBUTE_NORMAL,
+                    nullptr)};
 
-    if (handle == INVALID_HANDLE_VALUE)
+    if (!handle)
         throw std::runtime_error("Failed to create file: " + filePath);
 
     return handle;
@@ -911,20 +913,11 @@ Response downloadFileInternal(const Request& req,
 
     reportExpectedSize(req, queryContentLength(opened.request.get()), alreadyOnDisk);
 
-    auto file = openDestinationFile(filePath, write);
+    const auto file = openDestinationFile(filePath, write);
 
-    try
-    {
-        streamBodyToFile(
-            opened.request, file, req, filePath, alreadyOnDisk, timeout, limit);
-    }
-    catch (...)
-    {
-        CloseHandle(file);
-        throw;
-    }
+    streamBodyToFile(
+        opened.request, file.get(), req, filePath, alreadyOnDisk, timeout, limit);
 
-    CloseHandle(file);
     return response;
 }
 

@@ -130,6 +130,10 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `MemoryMappedFile` (`MemoryMappedFile.h`) — read-only map, `bytes()`, `text()`
 - `Files::FileWatcher` (`FileWatcher.h`) — poll paths, report changed files
 - `Files::SourceWatcher` (`SourceWatcher.h`) — `FileWatcher` over a source tree
+- `Windows::UniqueHandle` (`UniqueHandle-Windows.h`, Windows sources only) —
+  move-only owner of a kernel `HANDLE` closed with `CloseHandle`; null and
+  `INVALID_HANDLE_VALUE` are both empty; `get`, `release`, `reset`, `put()`
+  for out-parameters
 
 ## Time — `Core/Utils/Time.h` (`eacp::Time`)
 
