@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../Common/FencedPools.h"
+
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/Timer.h>
 #include <eacp/Core/Utils/Containers.h>
@@ -530,30 +532,20 @@ private:
     // D3D12 permits a resource to stay mapped indefinitely — so the map, the
     // address lookup and the allocation all happen once per page rather than
     // once per constant block, which is what the whole ring exists for.
-    struct ConstantPage
+    struct ConstantBuffer
     {
         winrt::com_ptr<ID3D12Resource> resource;
         std::byte* mapped = nullptr;
         D3D12_GPU_VIRTUAL_ADDRESS address = 0;
-        std::size_t bytes = 0;
-        std::size_t used = 0;
-        std::uint64_t freeAt = 0;
-        bool lent = false;
-
-        std::size_t remaining() const { return bytes - used; }
     };
+
+    using ConstantPage = FencedPools::Page<ConstantBuffer>;
 
     // A slot in one of the CPU-visible buffer pools. `freeAt` is the fence
     // value that must pass before it can be lent out again; `lent` marks the
     // window between the acquire and the submit that stamps the real fence,
     // during which the slot must not be handed to a second recording.
-    struct StagingBuffer
-    {
-        winrt::com_ptr<ID3D12Resource> resource;
-        std::size_t bytes = 0;
-        std::uint64_t freeAt = 0;
-        bool lent = false;
-    };
+    using StagingBuffer = FencedPools::Slot<winrt::com_ptr<ID3D12Resource>>;
 
     void createAll();
     void createNullDescriptors();
@@ -595,10 +587,6 @@ private:
                                   Vector<int>& taken,
                                   std::size_t bytes,
                                   D3D12_HEAP_TYPE heapType);
-
-    void returnPooled(Vector<StagingBuffer>& poolToUse,
-                      Vector<int>& taken,
-                      std::uint64_t freeAt);
 
     // Hands a recording's pooled slots, both directions, back to their pools.
     // `freeAt` is the fence value that must pass before they can be lent out
