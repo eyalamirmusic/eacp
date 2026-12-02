@@ -17,19 +17,6 @@ constexpr auto webgpuBufferUsage =
     wgpu::BufferUsage::CopySrc | wgpu::BufferUsage::CopyDst
     | wgpu::BufferUsage::Vertex | wgpu::BufferUsage::Index
     | wgpu::BufferUsage::Storage | wgpu::BufferUsage::Indirect;
-
-void logReadbackRefusedOnce()
-{
-    static auto logged = false;
-
-    if (logged)
-        return;
-
-    logged = true;
-    LOG("WebGPU: reading a buffer back waits for the GPU, which needs "
-        "eacp-core-nested-pump (eacp_web_executable(<app> NESTED_PUMP)); the "
-        "read is skipped");
-}
 } // namespace
 
 struct Buffer::Native
@@ -67,9 +54,10 @@ struct Buffer::Native
         bufferData.buffer.Unmap();
     }
 
-    // queue.writeBuffer takes whole words, so a range off the word grid is
-    // widened to it with the bytes around it read back first where they can
-    // be, and left as zeroes where they cannot.
+    // queue.writeBuffer takes whole words, so the whole words of the range go
+    // through it, and a word the range only partly covers - at most one at
+    // each end - is edited on the GPU, keeping the bytes beside the range
+    // without reading them back.
     void write(const void* data, std::int64_t byteCount, std::int64_t byteOffset)
     {
         if (bufferData.buffer == nullptr || data == nullptr || byteCount <= 0
@@ -80,22 +68,48 @@ struct Buffer::Native
         const auto available = bufferData.size - offset;
         const auto count =
             std::min(static_cast<std::uint64_t>(byteCount), available);
+        const auto end = offset + count;
+        const auto* bytes = static_cast<const std::uint8_t*>(data);
 
-        const auto start = offset / 4 * 4;
-        const auto end = alignTo(offset + count, 4);
+        const auto firstWhole = alignTo(offset, 4);
+        const auto lastWhole = end / 4 * 4;
 
-        if (start == offset && end == offset + count)
+        if (firstWhole < lastWhole)
+            context.getQueue().WriteBuffer(bufferData.buffer,
+                                           firstWhole,
+                                           bytes + (firstWhole - offset),
+                                           toHostSize(lastWhole - firstWhole));
+
+        const auto headWord = offset / 4 * 4;
+
+        if (headWord != offset)
+            writePartOfWord(
+                headWord, offset, std::min(end, headWord + 4), bytes, offset);
+
+        if (lastWhole != end && (lastWhole != headWord || headWord == offset))
+            writePartOfWord(
+                lastWhole, std::max(offset, lastWhole), end, bytes, offset);
+    }
+
+    // Bytes [from, to) of the word at `word`, taken from the caller's range,
+    // which starts at `rangeStart`.
+    void writePartOfWord(std::uint64_t word,
+                         std::uint64_t from,
+                         std::uint64_t to,
+                         const std::uint8_t* range,
+                         std::uint64_t rangeStart)
+    {
+        auto mask = std::uint32_t {0};
+        auto bits = std::uint32_t {0};
+
+        for (auto at = from; at < to; ++at)
         {
-            context.getQueue().WriteBuffer(
-                bufferData.buffer, offset, data, toHostSize(count));
-            return;
+            const auto shift = static_cast<std::uint32_t>((at - word) * 8);
+            mask |= 0xFFu << shift;
+            bits |= static_cast<std::uint32_t>(range[at - rangeStart]) << shift;
         }
 
-        auto words = Vector<std::uint8_t>(static_cast<int>(toHostSize(end - start)));
-        readInto(words.data(), start, end - start);
-        std::memcpy(words.data() + (offset - start), data, toHostSize(count));
-        context.getQueue().WriteBuffer(
-            bufferData.buffer, start, words.data(), words.getSize());
+        context.writeWordBytes(bufferData.buffer, word, mask, bits);
     }
 
     // A copy into a mappable staging buffer, submitted behind everything
@@ -104,7 +118,7 @@ struct Buffer::Native
     {
         if (!webgpuCanWait())
         {
-            logReadbackRefusedOnce();
+            webgpuLogReadbackRefused();
             return false;
         }
 

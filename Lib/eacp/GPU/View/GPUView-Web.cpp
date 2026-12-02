@@ -41,7 +41,28 @@ TextureFormat textureFormatOf(wgpu::TextureFormat format)
             return TextureFormat::BGRA8Unorm;
     }
 }
+
+int& openCanvasFrames()
+{
+    static auto open = 0;
+    return open;
+}
 } // namespace
+
+WebGPUCanvasFrameScope::WebGPUCanvasFrameScope()
+{
+    ++openCanvasFrames();
+}
+
+WebGPUCanvasFrameScope::~WebGPUCanvasFrameScope()
+{
+    --openCanvasFrames();
+}
+
+bool webgpuCanvasFrameIsOpen()
+{
+    return openCanvasFrames() > 0;
+}
 
 struct GPUView::Native
 {
@@ -318,6 +339,7 @@ struct GPUView::Native
 
     bool renderOneFrame(const std::function<void(Frame&)>& draw)
     {
+        auto canvasFrame = WebGPUCanvasFrameScope {};
         auto current = wgpu::SurfaceTexture {};
         surface.GetCurrentTexture(&current);
 
@@ -540,6 +562,14 @@ Graphics::Image GPUView::renderNativeContent(float scale)
 
     if (!device.isValid())
         return {};
+
+    // The pixels could not be read back, so an image of them would be blank
+    // rather than a picture of the view.
+    if (!device.supportsReadback())
+    {
+        webgpuLogReadbackRefused();
+        return {};
+    }
 
     auto descriptor = TextureDescriptor {};
     descriptor.width = pixelWidth;

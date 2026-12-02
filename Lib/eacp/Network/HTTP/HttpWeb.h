@@ -22,7 +22,8 @@ void startWebDownload(const Request& req,
                       const std::string& filePath,
                       WebHttpDone done);
 
-// Whether this executable can suspend the main thread for a blocking call:
-// one that links eacp-core-nested-pump (and so -sJSPI).
+// Whether the main thread can suspend here for a blocking call: in an
+// executable that links eacp-core-nested-pump (and so -sJSPI), on main()'s own
+// stack rather than in a handler the browser calls directly.
 bool webHttpCanBlock();
 } // namespace eacp::HTTP

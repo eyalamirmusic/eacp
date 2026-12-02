@@ -34,15 +34,18 @@ struct ComputePipeline::Native
             return;
 
         program = *compiled;
-        build(state, program.module, program.bindings);
+        build(state, program.module, program.bindings, refusal);
 
         state.variantFor = [this](const WebGPUComputeVariantKey& key)
         { return variantFor(key); };
     }
 
+    // The pipeline itself answers to `refusalToMark` where the device can only
+    // say later that it refused it; a variant is only logged.
     bool build(WebGPUComputePipeline& target,
                const wgpu::ShaderModule& module,
-               const Vector<WebGPUBinding>& bindings)
+               const Vector<WebGPUBinding>& bindings,
+               const std::shared_ptr<WebGPURefusal>& refusalToMark = {})
     {
         target.layout = context.makeBindingLayout(bindings, true);
 
@@ -62,7 +65,8 @@ struct ComputePipeline::Native
         const auto built = context.succeeds(
             [&]
             { pipeline = context.getDevice().CreateComputePipeline(&descriptor); },
-            &message);
+            &message,
+            refusalToMark);
 
         if (!built)
         {
@@ -104,6 +108,8 @@ struct ComputePipeline::Native
     WebGPUShaderProgram program;
     WebGPUComputePipeline state;
     Vector<Variant> variants;
+    std::shared_ptr<WebGPURefusal> refusal =
+        std::make_shared<WebGPURefusal>(WebGPURefusal {"a compute pipeline"});
 };
 
 ComputePipeline::ComputePipeline(Device& device, const ShaderLibrary& library)
@@ -121,7 +127,7 @@ ComputePipeline::ComputePipeline(Device& device,
 
 bool ComputePipeline::isValid() const
 {
-    return impl->state.pipeline != nullptr;
+    return impl->state.pipeline != nullptr && !impl->refusal->refused;
 }
 
 // The EDSL emulates a SIMD group at its own width here, as on Vulkan, so

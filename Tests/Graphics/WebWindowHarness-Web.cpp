@@ -16,6 +16,9 @@
 using namespace eacp;
 using namespace eacp::Graphics;
 
+// What the page's devicePixelRatio watch calls on a zoom or a display change.
+extern "C" void eacp_web_window_scale_changed(double ratio);
+
 namespace
 {
 // clang-format off
@@ -49,12 +52,14 @@ EM_JS(int, harnessCanvasExists, (const char* selector), {
     return document.querySelector(UTF8ToString(selector)) ? 1 : 0;
 });
 
-EM_JS(void, harnessPointer, (const char* selector, const char* type, double x,
-                             double y, int button, int buttons), {
+EM_JS(void, harnessPointerFrom, (const char* selector, const char* type,
+                                 double x, double y, int button, int buttons,
+                                 int pointerId, int touch, int primary), {
     const canvas = document.querySelector(UTF8ToString(selector));
     const rect = canvas.getBoundingClientRect();
     canvas.dispatchEvent(new PointerEvent(UTF8ToString(type), {
-        bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse',
+        bubbles: true, cancelable: true, pointerId,
+        pointerType: touch ? 'touch' : 'mouse', isPrimary: primary !== 0,
         clientX: rect.left + x, clientY: rect.top + y, button, buttons}));
 });
 
@@ -77,6 +82,41 @@ EM_JS(int, harnessKey, (const char* selector, const char* type, const char* code
     return event.defaultPrevented ? 1 : 0;
 });
 // clang-format on
+
+// The mouse: pointer 1, and primary, as a browser's mouse always is.
+void harnessPointer(const char* selector,
+                    const char* type,
+                    double x,
+                    double y,
+                    int button,
+                    int buttons)
+{
+    harnessPointerFrom(selector, type, x, y, button, buttons, 1, 0, 1);
+}
+
+void harnessTouch(const char* selector,
+                  const char* type,
+                  double x,
+                  double y,
+                  int pointerId,
+                  bool primary,
+                  bool down)
+{
+    harnessPointerFrom(
+        selector, type, x, y, 0, down ? 1 : 0, pointerId, 1, primary ? 1 : 0);
+}
+
+struct ScaleView : View
+{
+    void backingScaleChanged() override
+    {
+        ++changes;
+        onScaleChanged();
+    }
+
+    std::function<void()> onScaleChanged = [] {};
+    int changes = 0;
+};
 
 struct RecordingView : View
 {
@@ -103,6 +143,17 @@ struct RecordingView : View
                 return mice[index];
 
         return std::nullopt;
+    }
+
+    int countSince(int first, MouseEventType type) const
+    {
+        auto count = 0;
+
+        for (auto index = first; index < (int) mice.size(); ++index)
+            if (mice[index].type == type)
+                ++count;
+
+        return count;
     }
 
     Vector<MouseEvent> mice;
@@ -182,6 +233,9 @@ struct WebWindowHarness
               "the canvas's width is the CSS width times devicePixelRatio");
 
         checkPointer();
+        checkDragIn();
+        checkSecondFinger();
+        checkScaleChangeClosingAWindow();
         checkWheel();
         checkKeys();
         checkCursor();
@@ -223,6 +277,94 @@ struct WebWindowHarness
         check(down && down->button == MouseButton::Right,
               "the right button is Right");
         harnessPointer(selector, "pointerup", 20, 20, 2, 0);
+    }
+
+    // A drag that started outside the canvas enters it with the button held
+    // and is released over it: no platform reports a press or a release of a
+    // drag that was never the window's.
+    void checkDragIn()
+    {
+        auto first = (int) view.mice.size();
+
+        harnessPointer(selector, "pointerenter", 200, 150, 0, 1);
+        harnessPointer(selector, "pointermove", 210, 150, 0, 1);
+        harnessPointer(selector, "pointermove", 220, 155, 0, 1);
+        harnessPointer(selector, "pointerup", 220, 155, 0, 0);
+
+        check(view.countSince(first, MouseEventType::Down) == 0,
+              "a drag entering with the button held is not a press");
+        check(view.countSince(first, MouseEventType::Up) == 0,
+              "its release over the canvas is not a release");
+
+        harnessPointer(selector, "pointerdown", 220, 155, 0, 1);
+        harnessPointer(selector, "pointerup", 220, 155, 0, 0);
+
+        check(view.countSince(first, MouseEventType::Down) == 1
+                  && view.countSince(first, MouseEventType::Up) == 1,
+              "a press after it is a press and a release");
+        harnessPointer(selector, "pointerleave", 220, 155, 0, 0);
+    }
+
+    // Two fingers: the first, the primary contact, is the pointer; the second
+    // neither presses, moves nor releases it.
+    void checkSecondFinger()
+    {
+        auto first = (int) view.mice.size();
+
+        harnessTouch(selector, "pointerdown", 10, 10, 10, true, true);
+        harnessTouch(selector, "pointerdown", 100, 100, 11, false, true);
+        harnessTouch(selector, "pointermove", 110, 110, 11, false, true);
+        harnessTouch(selector, "pointermove", 12, 10, 10, true, true);
+        harnessTouch(selector, "pointerup", 110, 110, 11, false, false);
+        harnessTouch(selector, "pointermove", 14, 10, 10, true, true);
+        harnessTouch(selector, "pointerup", 14, 10, 10, true, false);
+
+        check(view.countSince(first, MouseEventType::Down) == 1,
+              "a second finger does not press the pointer");
+        check(view.countSince(first, MouseEventType::Up) == 1,
+              "lifting the second finger does not release it");
+
+        auto dragsAreTheFirstFinger = true;
+        auto drags = 0;
+
+        for (auto index = first; index < (int) view.mice.size(); ++index)
+        {
+            auto& event = view.mice[index];
+
+            if (event.type != MouseEventType::Dragged)
+                continue;
+
+            ++drags;
+            dragsAreTheFirstFinger = dragsAreTheFirstFinger && event.fromTouch
+                                     && event.delta.x == 2.f && event.delta.y == 0.f;
+        }
+
+        check(drags == 2 && dragsAreTheFirstFinger,
+              "only the first finger drags, by its own deltas");
+    }
+
+    // A backingScaleChanged that closes another window: that window is not
+    // told of the scale after it is gone.
+    void checkScaleChangeClosingAWindow()
+    {
+        auto scale = harnessDevicePixelRatio();
+
+        auto firstView = ScaleView {};
+        auto secondView = ScaleView {};
+        auto first =
+            std::optional<Window> {std::in_place, firstView, harnessOptions()};
+        auto second =
+            std::optional<Window> {std::in_place, secondView, harnessOptions()};
+
+        firstView.onScaleChanged = [&] { second.reset(); };
+        secondView.onScaleChanged = [&] { first.reset(); };
+
+        eacp_web_window_scale_changed(scale + 1.0);
+
+        check(firstView.changes + secondView.changes == 1,
+              "a window closed by another's backingScaleChanged hears no more");
+
+        eacp_web_window_scale_changed(scale);
     }
 
     void checkWheel()

@@ -5577,11 +5577,29 @@ text on every platform (`WgslCodegenTests.cpp`).
   `CommandBuffer::wait`, a shader's compilation messages and a pipeline's
   validation (an error scope) are asynchronous in WebGPU. In an executable
   linked with `eacp-core-nested-pump` each waits through JSPI, suspending until
-  the callback wakes it; in one without, the reads are skipped with a message
-  saying so once, `wait` returns at once, and a library or pipeline counts as
-  valid until the device says otherwise. Ordering needs no wait: the queue runs
-  submissions in order and `queue.writeBuffer`/`writeTexture` (what `update`
-  is) land ahead of everything submitted after them.
+  the callback wakes it, on `main()`'s stack and outside a canvas frame
+  (`Docs/Web.md`, "The nested pump" and "A `GPUView` is the canvas"); in an
+  animation frame, a DOM handler, a `GPUView`'s render and in an executable
+  without the pump, `Device::supportsReadback()` is false, the reads leave their
+  destination as it was (with a message saying so once),
+  `GPUView::renderNativeContent` returns an empty image, and `wait` returns at
+  once. A texture or pipeline is created inside an error scope either way;
+  where it cannot wait it counts as valid until the scope answers on a later turn,
+  and an error then makes its `isValid()` false and is logged as a `WebGPU: `
+  line (a library's compile errors are not seen there at all, so the pipeline
+  built from it is the check). That scope is popped through the page's
+  `GPUDevice` rather than `wgpu::Device::PopErrorScope`, whose runtime
+  keepalive would abort an app that quits before the answer comes. A texture
+  format WebGPU only creates with a feature - the 16-bit unorm ones need
+  `texture-formats-tier1`, an RG11B10 render target
+  `rg11b10ufloat-renderable` - is refused up front on a device without it.
+  Ordering needs no wait: the queue runs submissions in order and
+  `queue.writeBuffer`/`writeTexture` (what `update` is) land ahead of
+  everything submitted after them. `writeBuffer` takes whole words, so a
+  `Buffer::update` off that grid writes the words it covers whole and edits
+  the one or two it covers in part with a one-invocation kernel
+  (`WebGPUContext::writeWordBytes`), which keeps the bytes beside the range
+  without reading them back.
 - **Bindings are one group.** `@group(0)`: the uniform block at 0, storage
   slot `n` at `1 + n`, texture slot `n` at `17 + n`, its sampler at `33 + n`
   (`Codegen/ShaderBindings.h`). The backend builds each pipeline's layout by

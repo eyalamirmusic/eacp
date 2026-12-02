@@ -43,6 +43,28 @@ wgpu::TextureViewDimension storageDimension(TextureType kind)
     }
 }
 
+// The formats WebGPU creates only with a feature enabled, which it refuses
+// with a thrown TypeError or a validation error rather than an object eacp
+// could see is invalid: the 16-bit unorm ones need texture-formats-tier1, and
+// RG11B10 drawn into needs rg11b10ufloat-renderable.
+std::optional<wgpu::FeatureName> featureNeededFor(wgpu::TextureFormat format,
+                                                  bool renderTarget)
+{
+    switch (format)
+    {
+        case wgpu::TextureFormat::R16Unorm:
+        case wgpu::TextureFormat::RG16Unorm:
+        case wgpu::TextureFormat::RGBA16Unorm:
+            return wgpu::FeatureName::TextureFormatsTier1;
+        case wgpu::TextureFormat::RG11B10Ufloat:
+            if (renderTarget)
+                return wgpu::FeatureName::RG11B10UfloatRenderable;
+            return std::nullopt;
+        default:
+            return std::nullopt;
+    }
+}
+
 int dataSizeOf(TextureFormat format, const SubresourceUpload& upload)
 {
     const auto rows = levelRows(format, upload.height);
@@ -203,6 +225,17 @@ struct Texture::Native
             && (descriptor.renderTarget || descriptor.computeWrite))
             return false;
 
+        if (const auto feature =
+                featureNeededFor(data.format, descriptor.renderTarget);
+            feature && !context.hasFeature(*feature))
+        {
+            LOG("WebGPU: the device lacks the feature this texture format needs "
+                "(texture-formats-tier1 for 16-bit unorm, "
+                "rg11b10ufloat-renderable for an RG11B10 target), so the "
+                "texture is invalid");
+            return false;
+        }
+
         if (isCompressedFormat(format) && !device.supportsBlockCompression())
         {
             LOG("WebGPU: the device has no block-compressed formats, so a "
@@ -268,7 +301,8 @@ struct Texture::Native
         auto message = std::string {};
         const auto created = context.succeeds(
             [&] { data.texture = context.getDevice().CreateTexture(&descriptor); },
-            &message);
+            &message,
+            refusal);
 
         if (!created || data.texture == nullptr)
         {
@@ -431,8 +465,14 @@ struct Texture::Native
     // asks of them, waited for and unpacked into the caller's rows.
     void read(const TextureRegion& region, void* dst) const
     {
-        if (!data.isValid() || !webgpuCanWait())
+        if (!data.isValid())
             return;
+
+        if (!webgpuCanWait())
+        {
+            webgpuLogReadbackRefused();
+            return;
+        }
 
         const auto plan = planRegionRead(shape, format, region, dst);
 
@@ -516,6 +556,8 @@ struct Texture::Native
     TextureFormat format = TextureFormat::RGBA8Unorm;
     TextureShape shape;
     mutable WebGPUTextureData data;
+    std::shared_ptr<WebGPURefusal> refusal =
+        std::make_shared<WebGPURefusal>(WebGPURefusal {"a texture"});
 };
 
 Texture::Texture(Device& device,
@@ -665,7 +707,7 @@ TextureFormat Texture::format() const
 
 bool Texture::isValid() const
 {
-    return impl->data.isValid();
+    return impl->data.isValid() && !impl->refusal->refused;
 }
 
 int Texture::mipLevels() const

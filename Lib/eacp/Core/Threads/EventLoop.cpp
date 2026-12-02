@@ -41,8 +41,18 @@ bool runEventLoopUntil(const std::function<bool()>& ready,
 
         if (ready())
             return true;
+
+        if (!canWaitForEventLoop())
+            return false;
     }
 
     return ready();
 }
+
+#if !defined(__EMSCRIPTEN__)
+bool canWaitForEventLoop()
+{
+    return true;
+}
+#endif
 } // namespace eacp::Threads

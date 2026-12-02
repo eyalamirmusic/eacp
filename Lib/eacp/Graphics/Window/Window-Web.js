@@ -15,7 +15,8 @@ addToLibrary({
                          'eacp_web_window_scale_changed', 'eacp_web_frame'],
   $EacpWebWindow__postset: 'addOnExit(EacpWebWindow.releaseAll);',
   $EacpWebWindow: {
-    // id -> {canvas, owned, display, buttons, release: [() => void]}
+    // id -> {canvas, owned, display, buttons, pointer, release: [() => void]},
+    // pointer being the pointerId holding the buttons, null while none is.
     windows: new Map(),
 
     // id -> {raf} or {timeout}
@@ -74,10 +75,19 @@ addToLibrary({
         const before = (entry.buttons & bit) !== 0;
         if (now === before) return;
         entry.buttons ^= bit;
+        entry.pointer = entry.buttons ? event.pointerId : null;
         EacpWebWindow.pointer(id, entry, event,
                               now ? EacpWebWindow.PRESSED : EacpWebWindow.RELEASED,
                               button);
       });
+    },
+
+    // One pointer is the seat's, as on every other platform: the primary one
+    // (the mouse, the first finger down, a pen), and while it holds a press,
+    // that pointer alone. Other fingers press, move and release nothing.
+    drivesSeat(entry, event) {
+      return event.isPrimary &&
+             (entry.pointer === null || entry.pointer === event.pointerId);
     },
 
     key(id, event, down) {
@@ -95,24 +105,28 @@ addToLibrary({
         entry.release.push(() => target.removeEventListener(type, handler, options));
       };
       const bit = event => EacpWebWindow.buttonBits[event.button] || 0;
+      const onPointer = (type, handler) => on(canvas, type, event => {
+        if (EacpWebWindow.drivesSeat(entry, event)) handler(event);
+      });
 
-      on(canvas, 'pointerenter', event =>
+      onPointer('pointerenter', event =>
           EacpWebWindow.pointer(id, entry, event, EacpWebWindow.ENTERED, 0));
-      on(canvas, 'pointerleave', event =>
+      onPointer('pointerleave', event =>
           EacpWebWindow.pointer(id, entry, event, EacpWebWindow.LEFT, 0));
-      on(canvas, 'pointermove', event => {
-        EacpWebWindow.syncButtons(id, entry, event, event.buttons);
+      // A button held as the pointer moves is a press only once one of ours is
+      // held (a chord): a drag begun outside the canvas never pressed here.
+      onPointer('pointermove', event => {
+        EacpWebWindow.syncButtons(id, entry, event, entry.buttons ? event.buttons : 0);
         EacpWebWindow.pointer(id, entry, event, EacpWebWindow.MOVED, 0);
       });
-      on(canvas, 'pointerdown', event => {
+      onPointer('pointerdown', event => {
         canvas.focus({preventScroll: true});
         try { canvas.setPointerCapture(event.pointerId); } catch {}
         EacpWebWindow.syncButtons(id, entry, event, event.buttons | bit(event));
       });
-      const released = event =>
-          EacpWebWindow.syncButtons(id, entry, event, event.buttons & ~bit(event));
-      on(canvas, 'pointerup', released);
-      on(canvas, 'pointercancel', event =>
+      onPointer('pointerup', event =>
+          EacpWebWindow.syncButtons(id, entry, event, event.buttons & ~bit(event)));
+      onPointer('pointercancel', event =>
           EacpWebWindow.syncButtons(id, entry, event, 0));
       on(canvas, 'contextmenu', event => event.preventDefault());
       on(canvas, 'wheel', event => {
@@ -128,6 +142,7 @@ addToLibrary({
           EacpWebWindow.call(() => _eacp_web_window_focus(id, 1)));
       on(canvas, 'blur', () => {
         entry.buttons = 0;
+        entry.pointer = null;
         EacpWebWindow.call(() => _eacp_web_window_focus(id, 0));
       });
       on(document, 'fullscreenchange', () =>
@@ -212,7 +227,8 @@ addToLibrary({
     if (!canvas.hasAttribute('tabindex')) canvas.tabIndex = 0;
     canvas.style.touchAction = 'none';
 
-    const entry = {canvas, owned, display: canvas.style.display, buttons: 0, release: []};
+    const entry = {canvas, owned, display: canvas.style.display, buttons: 0,
+                   pointer: null, release: []};
     EacpWebWindow.windows.set(id, entry);
     EacpWebWindow.listen(id, entry);
     EacpWebWindow.watchScale();

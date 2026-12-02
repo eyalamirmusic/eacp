@@ -137,7 +137,7 @@ if (EMSCRIPTEN)
     endforeach ()
 
     # Discovered by their own directories, into headless Chrome rather than node.
-    foreach (suite GPUTests TextTests SVGImageTests)
+    foreach (suite GPUTests GPUNoPumpTests TextTests SVGImageTests)
         if (TARGET ${suite})
             list(APPEND web_suites ${suite})
         endif ()

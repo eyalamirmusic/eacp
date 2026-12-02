@@ -78,7 +78,8 @@ endif ()
 # The web's key table and the text and polled state its key events make; the
 # canvas itself is WebWindowHarness's, which runs in a page.
 if (EMSCRIPTEN)
-    list(APPEND graphics_test_sources KeyCodeTests-Web.cpp)
+    list(APPEND graphics_test_sources AnimationFrameTests-Web.cpp
+            KeyCodeTests-Web.cpp)
 endif ()
 
 # The macOS-only halves of the cursor, menu and scroll-wheel suites. Each

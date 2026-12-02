@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -31,7 +32,8 @@ class WebGPUContext;
 //
 // Waiting - a readback, a shader's compilation messages, a pipeline's
 // validation - suspends the main thread through JSPI where the executable links
-// eacp-core-nested-pump, and is skipped where it does not (webgpuCanWait).
+// eacp-core-nested-pump, and is skipped where it does not, in a handler the
+// browser calls directly and inside a canvas frame (webgpuCanWait).
 
 // What a pipeline binds, read off its WGSL: every `@group(0) @binding(n)`
 // declaration, one bind group layout entry each.
@@ -315,6 +317,16 @@ private:
     bool dirty = true;
 };
 
+// Whether the device refused an object it was asked to create. Where the
+// executable cannot wait, its error scope answers on a later turn, so an object
+// counts as valid until then and turns invalid if the answer is an error. Shared
+// with the scope's callback, which may outlive the object.
+struct WebGPURefusal
+{
+    std::string what;
+    bool refused = false;
+};
+
 class WebGPUContext
 {
 public:
@@ -370,9 +382,22 @@ public:
     void waitIdle();
 
     // Runs a block in an error scope and, where it can wait, says whether the
-    // device reported a validation error from it.
+    // device reported a validation error from it. Where it cannot, the answer
+    // is true and the scope's own comes later: an error then marks `refusal`
+    // refused and is logged as a "WebGPU: " line.
     bool succeeds(const std::function<void()>& block,
-                  std::string* message = nullptr);
+                  std::string* message = nullptr,
+                  const std::shared_ptr<WebGPURefusal>& refusal = {});
+
+    // Sets the bytes `mask` selects in the word at `wordOffset` to those of
+    // `bits`, leaving the others as they are, with a one-invocation kernel:
+    // queue.writeBuffer takes only whole words, and the bytes beside a write
+    // off that grid could otherwise only be kept by reading them back first.
+    // Ordered on the queue like writeBuffer.
+    void writeWordBytes(const wgpu::Buffer& buffer,
+                        std::uint64_t wordOffset,
+                        std::uint32_t mask,
+                        std::uint32_t bits);
 
 private:
     wgpu::Instance instance;
@@ -385,6 +410,7 @@ private:
     wgpu::Buffer emptyBuffer;
     wgpu::Buffer emptyWritableBuffer;
     wgpu::Buffer indirectScratch;
+    wgpu::ComputePipeline wordBytesPipeline;
     Vector<std::pair<std::string, wgpu::TextureView>> emptyViews;
     wgpu::Sampler emptyFiltering;
     wgpu::Sampler emptyComparison;
@@ -392,14 +418,34 @@ private:
 
 WebGPUContext& getWebGPUContext(const Device& device);
 
-// Whether this executable can suspend for a callback (eacp-core-nested-pump).
+// Whether the code running can suspend for a callback: the executable links
+// eacp-core-nested-pump, this is main()'s stack, and no canvas frame is open.
 bool webgpuCanWait();
+
+// A frame rendering into the page's canvas, from its texture to its submit
+// (GPUView-Web.cpp). Nothing waits meanwhile: a suspension would end the turn,
+// and the page would present and expire the texture before the frame is done
+// with it, losing the frame and letting the next animation frame in.
+struct WebGPUCanvasFrameScope
+{
+    WebGPUCanvasFrameScope();
+    ~WebGPUCanvasFrameScope();
+
+    WebGPUCanvasFrameScope(const WebGPUCanvasFrameScope&) = delete;
+    WebGPUCanvasFrameScope& operator=(const WebGPUCanvasFrameScope&) = delete;
+};
+
+bool webgpuCanvasFrameIsOpen();
 
 // Suspends until `done` is set. Returns at once, false, where it cannot wait.
 bool webgpuWaitUntil(const bool& done);
 
 // What a callback runs to end a webgpuWaitUntil.
 void webgpuWake(bool& done);
+
+// Said once per executable when a read or a snapshot is skipped because it
+// cannot wait (Device::supportsReadback).
+void webgpuLogReadbackRefused();
 
 wgpu::TextureFormat toWGPUFormat(TextureFormat format);
 wgpu::TextureFormat toWGPUFormat(PixelFormat format);

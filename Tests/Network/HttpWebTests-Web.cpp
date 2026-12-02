@@ -3,6 +3,9 @@
 #include <eacp/Network/HTTP/HttpWeb.h>
 
 #include <emscripten/em_js.h>
+#include <emscripten/emscripten.h>
+
+#include <functional>
 
 using namespace nano;
 using eacp::HTTP::DownloadProgress;
@@ -489,6 +492,48 @@ auto tExit = test("WebHttp/theRuntimeExitingSilencesATransfer") = []
 
     check(waitFor(response));
     check(response->error == eacp::HTTP::timedOutError());
+};
+
+std::function<void()>& browserCallbackBody()
+{
+    static auto body = std::function<void()> {[] {}};
+    return body;
+}
+} // namespace HttpWebTests
+
+extern "C"
+{
+    EMSCRIPTEN_KEEPALIVE void eacpHttpTestBrowserCallback()
+    {
+        HttpWebTests::browserCallbackBody()();
+    }
+}
+
+// clang-format off
+EM_JS_DEPS(eacpHttpTestBrowserCallback, "$callUserCallback");
+
+EM_JS(void, eacpHttpTestEnterFromBrowser, (), {
+    setTimeout(function() { callUserCallback(_eacpHttpTestBrowserCallback); }, 0);
+});
+// clang-format on
+
+namespace HttpWebTests
+{
+// A handler the browser calls directly runs on a stack JSPI cannot suspend:
+// a blocking request there fails at once instead of trapping.
+auto tBlockingFromABrowserCallback =
+    test("WebHttp/aBlockingRequestFromABrowserCallbackFails") = []
+{
+    auto response = std::optional<Response> {};
+
+    browserCallbackBody() = [&] { response = Request {url("/get")}.perform(); };
+    eacpHttpTestEnterFromBrowser();
+
+    check(waitFor(response));
+    check(!response->error.empty());
+    check(response->statusCode == 0);
+
+    check(Request {url("/get")}.perform().error.empty());
 };
 } // namespace HttpWebTests
 

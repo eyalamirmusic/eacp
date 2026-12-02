@@ -37,6 +37,12 @@ bool Device::isValid() const
     return impl->context.isValid();
 }
 
+// Every readback waits for a mapping, which only a suspending executable can.
+bool Device::supportsReadback() const
+{
+    return isValid() && webgpuCanWait();
+}
+
 std::uint64_t Device::backendGeneration() const
 {
     return 0;

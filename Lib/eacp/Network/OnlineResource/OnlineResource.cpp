@@ -570,8 +570,9 @@ OnlineResource::Result OnlineResource::fetch(Options options)
     if (!onlineResourceFetchCanBlock())
         throw std::runtime_error {
             "Could not fetch " + options.info.url
-            + ": a blocking fetch cannot run on the web unless the executable "
-              "links eacp-core-nested-pump; use fetchAsync"};
+            + ": a blocking fetch runs on the web only in an executable that "
+              "links eacp-core-nested-pump, and not in a handler the browser "
+              "calls directly; use fetchAsync"};
 
     auto owned = std::make_shared<OwnedFetch>();
     auto async = startOwned(owned, std::move(options));

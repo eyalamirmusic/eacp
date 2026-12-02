@@ -781,12 +781,14 @@ extern "C"
     {
         using namespace eacp::Graphics;
 
-        auto windows = eacp::Vector<WebWindowNative*> {};
+        // By id, since a backingScaleChanged may close another window.
+        auto ids = eacp::Vector<int> {};
 
         for (auto& entry: webWindows())
-            windows.add(entry.second);
+            ids.add(entry.first);
 
-        for (auto* window: windows)
-            window->scaleChanged((float) ratio);
+        for (auto id: ids)
+            if (auto* window = findWebWindow(id))
+                window->scaleChanged((float) ratio);
     }
 }

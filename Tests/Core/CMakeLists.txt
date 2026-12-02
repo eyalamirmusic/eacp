@@ -103,6 +103,12 @@ else ()
     list(APPEND core_test_sources ThreadlessTests-Web.cpp)
 endif ()
 
+# A blocking call from a handler the browser calls directly, whose stack
+# cannot suspend, is refused rather than trapping.
+if (EMSCRIPTEN)
+    list(APPEND core_test_sources BrowserCallbackTests-Web.cpp)
+endif ()
+
 # Launches ModuleInfoHarness three ways; the web launches nothing.
 if (NOT WIN32 AND NOT EMSCRIPTEN)
     list(APPEND core_test_sources ModuleInfoTests-Posix.cpp)

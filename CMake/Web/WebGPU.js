@@ -10,6 +10,11 @@
 // experimental ones) and its highest limits, which is what the native backends
 // take from their devices too. A validation error nothing captured is printed
 // through the program's own stderr, so a test run shows it.
+//
+// Module.eacpWebGPUWithheldFeatures, a list of feature names set by an earlier
+// --pre-js, is left out of the request, so a test can meet a device without a
+// feature its adapter has (GPUNoPumpTests withholds texture-formats-tier1, as
+// SwiftShader's device lacks it).
 
 Module['preRun'] = [].concat(Module['preRun'] || [], [function()
 {
@@ -38,10 +43,12 @@ Module['preRun'] = [].concat(Module['preRun'] || [], [function()
                     .join(' ') || 'WebGPU';
 
             var features = [];
+            var withheld = Module['eacpWebGPUWithheldFeatures'] || [];
 
             adapter['features'].forEach(function(feature)
             {
-                if (feature.indexOf('chromium-') !== 0)
+                if (feature.indexOf('chromium-') !== 0
+                    && withheld.indexOf(feature) < 0)
                     features.push(feature);
             });
 

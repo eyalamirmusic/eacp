@@ -210,7 +210,8 @@ if (APPLE)
 elseif (WIN32)
     list(APPEND gpu_test_sources PrecompiledTestBlobs-Windows.cpp)
 elseif (EMSCRIPTEN)
-    list(APPEND gpu_test_sources PrecompiledTestBlobs-Web.cpp)
+    # PresentTests-Web: a GPUView on the page's canvas, in headless Chrome.
+    list(APPEND gpu_test_sources PrecompiledTestBlobs-Web.cpp PresentTests-Web.cpp)
 else ()
     list(APPEND gpu_test_sources PrecompiledTestBlobs-Linux.cpp)
 endif ()
@@ -312,6 +313,29 @@ if (EMSCRIPTEN)
     target_link_libraries(GPUTests PRIVATE eacp-core-nested-pump)
     set_target_properties(GPUTests PROPERTIES EACP_WEB_NESTED_PUMP TRUE)
     eacp_web_discover_tests(GPUTests HEADLESS)
+
+    # The same backend without the nested pump, as a windowed app links it:
+    # what may not wait for the GPU - unaligned updates, refused objects,
+    # readbacks - checked on a later turn of the page's loop (NoPump/). Its
+    # device is requested without the features WithheldFeatures-Web.js names.
+    nano_add_executable(GPUNoPumpTests
+            NO_MAIN
+            SOURCES
+                NoPump/TestMain-Web.cpp
+                NoPump/NoPumpTests-Web.cpp
+            TARGETS eacp-gpu)
+
+    # The cases reach WebGPU itself to read back what eacp cannot here, so they
+    # compile against the port's headers as eacp-gpu does.
+    target_compile_options(GPUNoPumpTests PRIVATE --use-port=emdawnwebgpu)
+
+    get_filename_component(withheld_features_pre_js
+            "${CMAKE_CURRENT_SOURCE_DIR}/NoPump/WithheldFeatures-Web.js" ABSOLUTE)
+    target_link_options(GPUNoPumpTests PRIVATE ${gpu_web_link_options}
+            "SHELL:--pre-js \"${withheld_features_pre_js}\"")
+    set_property(TARGET GPUNoPumpTests APPEND PROPERTY
+            LINK_DEPENDS "${withheld_features_pre_js}")
+    eacp_web_discover_tests(GPUNoPumpTests HEADLESS)
 endif ()
 
 if (APPLE AND NOT IOS)

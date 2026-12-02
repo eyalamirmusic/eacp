@@ -418,7 +418,11 @@ struct RenderPipeline::Native
             : descriptor.depth ? wgpu::TextureFormat::Depth32Float
                                : wgpu::TextureFormat::Undefined;
 
+        // Only the declared variant answers for isValid(); one built later for
+        // another depth format is only logged if the device refuses it.
+        refusalToMark = refusal;
         state.valid = state.pipelineFor(declaredDepth) != nullptr;
+        refusalToMark = nullptr;
     }
 
     static wgpu::ShaderModule makeEmptyFragment(WebGPUContext& context)
@@ -488,7 +492,8 @@ struct RenderPipeline::Native
 
         const auto built = context.succeeds(
             [&] { result = context.getDevice().CreateRenderPipeline(&pipeline); },
-            &message);
+            &message,
+            refusalToMark);
 
         if (!built)
         {
@@ -509,6 +514,9 @@ struct RenderPipeline::Native
     bool hasFragment = false;
     wgpu::ShaderModule emptyFragment;
     WebGPURenderPipeline state;
+    std::shared_ptr<WebGPURefusal> refusal =
+        std::make_shared<WebGPURefusal>(WebGPURefusal {"a render pipeline"});
+    std::shared_ptr<WebGPURefusal> refusalToMark;
 };
 
 RenderPipeline::RenderPipeline(Device& device,
@@ -519,7 +527,7 @@ RenderPipeline::RenderPipeline(Device& device,
 
 bool RenderPipeline::isValid() const
 {
-    return impl->state.valid;
+    return impl->state.valid && !impl->refusal->refused;
 }
 
 PrimitiveTopology RenderPipeline::topology() const

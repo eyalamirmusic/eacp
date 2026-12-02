@@ -7,11 +7,13 @@
 #include <eacp/Core/Utils/Logging.h>
 
 #include <emscripten/em_js.h>
+#include <emscripten/emscripten.h>
 
 #include <algorithm>
 #include <charconv>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 
 // clang-format off
 EM_JS(int, eacpWebGPUHasDevice, (), {
@@ -23,7 +25,51 @@ EM_JS_DEPS(eacpWebGPUAdapterNameDeps, "$stringToNewUTF8");
 EM_JS(char*, eacpWebGPUAdapterName, (), {
     return stringToNewUTF8(Module["eacpWebGPUAdapterName"] || "WebGPU");
 });
+
+extern "C"
+{
+    EMSCRIPTEN_KEEPALIVE void eacpWebGPUScopeAnswered(void* state, const char* error);
+}
+
+// Pops the device's innermost error scope and hands its answer to
+// eacpWebGPUScopeAnswered on a later turn - null for none. Not
+// wgpu::Device::PopErrorScope, which holds a runtime keepalive until the scope
+// answers: quit()'s emscripten_force_exit zeroes the count, so releasing it
+// after an app quit with a scope open asserts and aborts the exit. An answer
+// after the exit is dropped, as callUserCallback drops every callback then.
+EM_JS_DEPS(eacpWebGPUScopes, "$callUserCallback,$stackSave,$stackRestore,$stringToUTF8OnStack");
+
+EM_JS(void, eacpWebGPUPopScopeLater, (void* state), {
+    var answer = function(message) {
+        callUserCallback(function() {
+            if (message === null) {
+                _eacpWebGPUScopeAnswered(state, 0);
+                return;
+            }
+            var sp = stackSave();
+            _eacpWebGPUScopeAnswered(state, stringToUTF8OnStack(message));
+            stackRestore(sp);
+        });
+    };
+    Module["preinitializedWebGPUDevice"]["popErrorScope"]().then(
+        function(error) { answer(error ? String(error["message"]) : null); },
+        function(failure) { answer(String(failure)); });
+});
 // clang-format on
+
+void eacpWebGPUScopeAnswered(void* state, const char* error)
+{
+    using eacp::GPU::WebGPURefusal;
+
+    auto refusal = std::unique_ptr<std::shared_ptr<WebGPURefusal>> {
+        static_cast<std::shared_ptr<WebGPURefusal>*>(state)};
+
+    if (error == nullptr)
+        return;
+
+    (*refusal)->refused = true;
+    eacp::LOG("WebGPU: ", (*refusal)->what, " was refused: ", error);
+}
 
 namespace eacp::GPU
 {
@@ -32,6 +78,19 @@ namespace
 constexpr std::uint64_t uniformChunkBytes = 64 * 1024;
 constexpr std::uint64_t uniformBlockAlignment = 16;
 constexpr std::uint64_t emptyBufferBytes = 256;
+
+// WebGPUContext::writeWordBytes: edit.x is the word, edit.y the bytes to set
+// and edit.z their values.
+constexpr std::string_view wordBytesSource = R"(
+@group(0) @binding(0) var<storage, read_write> words: array<u32>;
+@group(0) @binding(1) var<uniform> edit: vec4<u32>;
+
+@compute @workgroup_size(1)
+fn main()
+{
+    words[edit.x] = (words[edit.x] & ~edit.y) | (edit.z & edit.y);
+}
+)";
 
 std::string_view trimmed(std::string_view text)
 {
@@ -747,7 +806,7 @@ wgpu::ShaderModule makeWgslModule(const wgpu::Device& device,
 
 bool webgpuCanWait()
 {
-    return eacpWebCanSuspend();
+    return eacpWebCanSuspend() && !webgpuCanvasFrameIsOpen();
 }
 
 bool webgpuWaitUntil(const bool& done)
@@ -768,6 +827,20 @@ void webgpuWake(bool& done)
 {
     done = true;
     eacpWebWakeSuspended();
+}
+
+void webgpuLogReadbackRefused()
+{
+    static auto logged = false;
+
+    if (logged)
+        return;
+
+    logged = true;
+    LOG("WebGPU: reading back from the GPU waits for it, which needs "
+        "eacp-core-nested-pump (eacp_web_executable(<app> NESTED_PUMP)); "
+        "Device::supportsReadback() is false, reads leave their destination "
+        "as it was and a snapshot is empty");
 }
 
 std::uint64_t alignTo(std::uint64_t value, std::uint64_t alignment)
@@ -1091,19 +1164,23 @@ void WebGPUContext::waitIdle()
 }
 
 bool WebGPUContext::succeeds(const std::function<void()>& block,
-                             std::string* message)
+                             std::string* message,
+                             const std::shared_ptr<WebGPURefusal>& refusal)
 {
     if (!isValid())
         return false;
 
-    if (!webgpuCanWait())
-    {
-        block();
-        return true;
-    }
-
     device.PushErrorScope(wgpu::ErrorFilter::Validation);
     block();
+
+    if (!webgpuCanWait())
+    {
+        eacpWebGPUPopScopeLater(new std::shared_ptr<WebGPURefusal>(
+            refusal != nullptr
+                ? refusal
+                : std::make_shared<WebGPURefusal>(WebGPURefusal {"an object"})));
+        return true;
+    }
 
     auto done = false;
     auto failed = false;
@@ -1121,7 +1198,70 @@ bool WebGPUContext::succeeds(const std::function<void()>& block,
         });
 
     webgpuWaitUntil(done);
+
+    if (failed && refusal != nullptr)
+        refusal->refused = true;
+
     return !failed;
+}
+
+void WebGPUContext::writeWordBytes(const wgpu::Buffer& buffer,
+                                   std::uint64_t wordOffset,
+                                   std::uint32_t mask,
+                                   std::uint32_t bits)
+{
+    if (!isValid() || buffer == nullptr)
+        return;
+
+    if (wordBytesPipeline == nullptr)
+    {
+        auto descriptor = wgpu::ComputePipelineDescriptor {};
+        descriptor.compute.module = makeWgslModule(device, wordBytesSource);
+        descriptor.compute.entryPoint = wgpu::StringView {"main", 4};
+        wordBytesPipeline = device.CreateComputePipeline(&descriptor);
+    }
+
+    // A storage bind starts on the device's offset grid, so the word is
+    // reached from the grid line at or below it.
+    const auto grid =
+        std::max<std::uint64_t>(limits.minStorageBufferOffsetAlignment, 4);
+    const auto bindOffset = wordOffset / grid * grid;
+
+    const auto edit = std::array<std::uint32_t, 4> {
+        static_cast<std::uint32_t>((wordOffset - bindOffset) / 4), mask, bits, 0};
+
+    auto editDescriptor = wgpu::BufferDescriptor {};
+    editDescriptor.size = sizeof(edit);
+    editDescriptor.usage = wgpu::BufferUsage::Uniform;
+    editDescriptor.mappedAtCreation = true;
+    auto editBuffer = device.CreateBuffer(&editDescriptor);
+    std::memcpy(
+        editBuffer.GetMappedRange(0, sizeof(edit)), edit.data(), sizeof(edit));
+    editBuffer.Unmap();
+
+    auto entries = std::array<wgpu::BindGroupEntry, 2> {};
+    entries[0].binding = 0;
+    entries[0].buffer = buffer;
+    entries[0].offset = bindOffset;
+    entries[0].size = wordOffset - bindOffset + 4;
+    entries[1].binding = 1;
+    entries[1].buffer = editBuffer;
+    entries[1].size = sizeof(edit);
+
+    auto groupDescriptor = wgpu::BindGroupDescriptor {};
+    groupDescriptor.layout = wordBytesPipeline.GetBindGroupLayout(0);
+    groupDescriptor.entryCount = entries.size();
+    groupDescriptor.entries = entries.data();
+    auto group = device.CreateBindGroup(&groupDescriptor);
+
+    auto encoder = device.CreateCommandEncoder();
+    auto pass = encoder.BeginComputePass();
+    pass.SetPipeline(wordBytesPipeline);
+    pass.SetBindGroup(0, group);
+    pass.DispatchWorkgroups(1);
+    pass.End();
+    auto commands = encoder.Finish();
+    queue.Submit(1, &commands);
 }
 
 WebGPUContext& getWebGPUContext(const Device& device)

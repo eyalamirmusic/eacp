@@ -335,7 +335,7 @@ stack on a promise while the browser carries on, and resumes it when the
 promise resolves. Only an executable linked with `-sJSPI` can do that, so the
 capability is an object library, `eacp-core-nested-pump`
 (`Threads/NestedPump-Web.cpp`), which carries the flag in its link options and
-replaces three weak "cannot suspend" functions in `eacp-core`
+replaces four weak "cannot suspend" functions in `eacp-core`
 (`Threads/EventLoop-Web.h`). One `eacp-core` serves both kinds of executable.
 
 Linked, `run()` and `runFor()` are real loops, as elsewhere: each drains the
@@ -350,6 +350,30 @@ pump completes, as on Linux and macOS (Windows posts `WM_QUIT` again, so there
 it does not). Not linked,
 `runFor(0)` drains what is queued and returns, and any positive timeout prints
 an error naming `eacp-core-nested-pump` and throws `std::logic_error`.
+
+Only `main()` is a JSPI promising export, so only `main()`'s stack can
+suspend. Every other way in — a DOM event, an animation frame (and so a
+`View`'s `mouseDown`, a `GPUView`'s render from `requestAnimationFrame`), a
+timeout, a promise callback — runs on a stack of its own, where suspending
+throws a `SuspendError` that aborts the program. `eacpWebCanSuspend()` answers
+for the code running rather than for the executable: true from the start,
+false while `main()` is suspended (which is exactly when anything else can run,
+the page having one thread) and once it has returned (a `postRun` clears it).
+`Threads::canWaitForEventLoop()` reports it. In a handler, a blocking call is
+refused and the handler carries on: `runFor` with a positive timeout prints
+once that the wait is skipped, drains what is queued and returns false;
+`runEventLoopUntil` gives up after that one slice; `Async::waitFor` throws
+`AsyncError` unless the value is already there; the blocking network calls fail
+at once with their usual message; and the GPU waits take the path an
+executable without the pump takes. Work handed on with `callAsync` (a `Timer`,
+`callAfter`, a `DisplayLink` tick, an HTTP reply all arrive that way) runs in
+the pump on `main()`'s stack and can still block. Making every entry point a
+promising export instead was ruled out: a handler suspended in the middle of a
+DOM event cannot `preventDefault` it any more, and the browser would deliver
+the next event into a program whose previous handler has not returned.
+`BrowserCallbackTests-Web.cpp` (`CoreTests`), `AnimationFrameTests-Web.cpp`
+(`GraphicsTests`) and `WebHttp/aBlockingRequestFromABrowserCallbackFails` are
+the cases.
 
 The test suites link it, because their cases are blocking code that runs
 unchanged on every other platform. An app does not by default: an app on the
@@ -429,8 +453,9 @@ in on the web.
 
 The blocking calls — `httpRequest`, `Request::perform`, `downloadTo`,
 `downloadFile` — wait for the same transfer in a nested pump, so they work in
-an executable linked with `eacp-core-nested-pump` and otherwise return at once
-with a `Response` whose error says to link it or use the async calls.
+an executable linked with `eacp-core-nested-pump`, on `main()`'s stack, and
+otherwise return at once with a `Response` whose error says to link it, not to
+block in a handler the browser calls, or to use the async calls.
 `OnlineResource::fetch`, the blocking tier, throws instead, with the same
 message. `OnlineResource::start` and `fetchAsync` work everywhere: the fetch is
 split around its download behind one seam (`OnlineResourceInternal.h`), which
@@ -624,9 +649,13 @@ itself (`ShaderBuilder` picks `ShaderBackend::WebGPU` on the web).
 - **Reading back needs the nested pump.** `Buffer::read`, `Texture::read`,
   `CommandBuffer::wait`/`commit`, a shader's compile messages and a
   pipeline's validation wait for a callback, which an executable linked with
-  `eacp-core-nested-pump` does by suspending through JSPI. Without it the reads
-  are skipped (with a message, once), the waits return at once and a pipeline
-  counts as valid; `commitAsync` and everything drawn still work. So a GPU
+  `eacp-core-nested-pump` does by suspending through JSPI. Without it
+  `Device::supportsReadback()` is false, the reads leave their destination as
+  it was (with a message, once), `GPUView::renderNativeContent` returns an
+  empty image, the waits return at once, and a texture or pipeline counts as
+  valid until the device answers on a later turn - then a refused one turns
+  invalid and is logged; `commitAsync`, `Buffer::update` at any offset and
+  everything drawn still work. So a GPU
   example that reads results back in `main()` is a `NESTED_PUMP` one
   (`Compute`, `AsyncCompute`, `CpuCompute`, `PathBench`), and one that only
   draws is not.
@@ -634,7 +663,16 @@ itself (`ShaderBuilder` picks `ShaderBackend::WebGPU` on the web).
   canvas the window hands over ("The surface a presenter gets") in
   `bgra8unorm`, renders each frame into the context's current texture, and the
   page shows it when the turn returns; continuous rendering is paced by
-  `requestAnimationFrame`.
+  `requestAnimationFrame`. Nothing waits while such a frame is open
+  (`WebGPUCanvasFrameScope`, from the texture to the submit), even on
+  `main()`'s stack in a `NESTED_PUMP` executable: a suspension there ends the
+  turn, the page presents and expires the texture, and the frame's submit
+  fails with "Destroyed texture used in a submit" while the animation frame
+  that arrived meanwhile is dropped, stalling continuous rendering. So a
+  pipeline, texture or shader library made inside `render` (a lazy first-frame
+  build, a `GPUComponent::targetChanged`) is made without waiting for its
+  validation, as in an app without the pump, and a read-back there is
+  skipped. `PresentTests-Web.cpp` (`GPUTests`, `WebPresent/`) is the case.
 - **Errors are printed.** A validation error the device reports, and a lost
   device, are printed on stderr as `WebGPU: ...`, which the ctest entries of
   an app linking `eacp-gpu` fail on.
@@ -923,7 +961,22 @@ as `<app>Headless` they run their kernels on the page's device and fail on any
 node as every suite's are, and each group is an entry running
 `Launch.mjs headless GPUTests.js --webgpu -- --test-group <group>`, a page of
 its own; with no Chrome found it registers nothing. The whole suite in one page
-takes about twenty seconds on an M4 Max. The cases a backend
+takes about twenty seconds on an M4 Max.
+
+`GPUNoPumpTests` (`Tests/GPU/NoPump/`, the `NoPump` group) is the same backend
+without the nested pump, which is how a windowed app links it, registered the
+same way. A case cannot wait there, so what needs the GPU's answer is started
+by a prelude (`NoPump::prelude`): its own `main` runs every prelude, lets the
+page's loop turn until each has called its `done`, and only then runs the
+cases, which read what the preludes left. It checks that an unaligned
+`Buffer::update` keeps the bytes beside it (read back through WebGPU's own
+mapping), that a texture or pipeline the device refused is invalid once the
+device has said so, that `supportsReadback()` is false and a refused read
+leaves its destination alone, and that a snapshot is empty. Its device is
+requested without `texture-formats-tier1`, `-tier2` and
+`rg11b10ufloat-renderable` (`WithheldFeatures-Web.js` sets
+`Module.eacpWebGPUWithheldFeatures`, which `WebGPU.js` leaves out of the
+request), so the format cases meet a device without them on any adapter. The cases a backend
 feature the web lacks is behind fail rather than skip, and are listed in
 `plan.md` (Phase 3, open items).
 

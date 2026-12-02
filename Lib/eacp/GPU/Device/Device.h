@@ -155,6 +155,13 @@ public:
 
     bool isValid() const;
 
+    // Whether Buffer::read, Texture::read, readSubresource and
+    // GPUView::renderNativeContent can bring bytes back from the GPU here. True
+    // on every valid native device. False on the web unless the executable
+    // links eacp-core-nested-pump, where each of them would have to wait for
+    // the GPU: the reads then leave dst as it was and a snapshot is empty.
+    bool supportsReadback() const;
+
     // How many times the backend device under this Device was rebuilt after a
     // loss: bumped on D3D12 when a removed device is recreated, always 0 on
     // Metal and Vulkan, which never rebuild. Owning thread only - the rebuild

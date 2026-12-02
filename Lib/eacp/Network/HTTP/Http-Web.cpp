@@ -362,8 +362,10 @@ Response waitForWebHttp(const std::function<void(WebHttpDone)>& start)
 {
     if (!webHttpCanBlock())
         return webHttpFailure(
-            "A blocking HTTP request cannot run on the web unless the executable "
-            "links eacp-core-nested-pump: use asyncRequest or asyncDownload");
+            "A blocking HTTP request runs on the web only in an executable that "
+            "links eacp-core-nested-pump, and not in a handler the browser calls "
+            "directly (an input event, an animation frame): use asyncRequest or "
+            "asyncDownload");
 
     auto result = std::optional<Response> {};
     start([&result](Response response) { result = std::move(response); });

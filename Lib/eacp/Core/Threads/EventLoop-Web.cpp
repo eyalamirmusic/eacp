@@ -26,6 +26,11 @@
 // real loops instead, which wait for a wake and return as they do elsewhere.
 extern "C"
 {
+    __attribute__((weak)) bool eacpWebHasNestedPump()
+    {
+        return false;
+    }
+
     __attribute__((weak)) bool eacpWebCanSuspend()
     {
         return false;
@@ -192,6 +197,30 @@ void finishRootLoop(void*)
     throw std::logic_error {message};
 }
 
+// A handler the browser called directly cannot suspend, and throwing out of
+// one would abort the program, so its wait is refused and it carries on.
+void refuseWaitOutsideMainStack()
+{
+    static auto said = false;
+
+    if (std::exchange(said, true))
+        return;
+
+    Console::printError(
+        "Threads::runEventLoopFor: a handler the browser calls directly (an "
+        "input event, an animation frame, a timeout) cannot wait for the event "
+        "loop on the web, since only main()'s stack can suspend: the wait is "
+        "skipped. Wait from main() or from a callAsync callback instead");
+}
+
+void refuseWait()
+{
+    if (!eacpWebHasNestedPump())
+        refuseNestedPump();
+
+    refuseWaitOutsideMainStack();
+}
+
 using CallAfterClock = std::chrono::steady_clock;
 
 double millisecondsUntil(CallAfterClock::time_point due)
@@ -255,7 +284,7 @@ void EventLoop::run()
     loop.quitRequested = false;
     loop.rootRunning = true;
 
-    if (!eacpWebCanSuspend())
+    if (!eacpWebHasNestedPump())
     {
         scheduleDrainIfPending(loop);
         emscripten_exit_with_live_runtime();
@@ -283,7 +312,7 @@ bool EventLoop::runFor(Time::MS timeout)
     if (!eacpWebCanSuspend())
     {
         if (timeout.count > 0)
-            refuseNestedPump();
+            refuseWait();
 
         drainPending(loop);
         return false;
@@ -304,7 +333,7 @@ void EventLoop::quit()
 {
     auto& loop = getLoop();
 
-    if (eacpWebCanSuspend())
+    if (eacpWebHasNestedPump())
     {
         loop.quitRequested = true;
         scheduleDrain(loop);
@@ -362,6 +391,11 @@ void stopCallAfterScheduler()
 bool isEventLoopRunning()
 {
     return loopIsRunning(getLoop());
+}
+
+bool canWaitForEventLoop()
+{
+    return eacpWebCanSuspend();
 }
 
 // A page has no host loop to attach to.
