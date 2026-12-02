@@ -33,6 +33,11 @@ constexpr UINT WM_EACP_STOP_LOOP = WM_APP + 0x42E0;
 // those is on screen.
 constexpr UINT WM_EACP_RUN_PENDING = WM_APP + 0x42E1;
 
+// Posted by runFor behind the messages already queued when it starts. Posted
+// messages are retrieved in order, so whichever pump takes it has handled
+// every message before it.
+constexpr UINT WM_EACP_QUEUED_END = WM_APP + 0x42E2;
+
 struct EventLoopState
 {
     // Loop-ownership marker: non-zero only while run()/runFor owns the pump.
@@ -119,6 +124,59 @@ static bool isRunPendingThreadMessage(const MSG& msg)
 {
     return msg.message == WM_EACP_RUN_PENDING && msg.hwnd == nullptr;
 }
+
+struct QueuedMessagesPass
+{
+    WPARAM id = 0;
+    bool reachedEnd = false;
+    QueuedMessagesPass* outer = nullptr;
+};
+
+static thread_local QueuedMessagesPass* innermostQueuedPass = nullptr;
+static thread_local WPARAM lastQueuedPassId = 0;
+
+static LPARAM thisCopysQueuedEndTag()
+{
+    return reinterpret_cast<LPARAM>(&getEventLoopState());
+}
+
+static bool isQueuedEndMarker(const MSG& msg)
+{
+    return msg.message == WM_EACP_QUEUED_END && msg.hwnd == nullptr
+           && msg.lParam == thisCopysQueuedEndTag();
+}
+
+// A nested pump may take an outer pass's marker; the outer pass then has
+// nothing left to wait for. A marker whose pass has already returned is
+// dropped.
+static void markQueuedPassEnded(const MSG& msg)
+{
+    for (auto* pass = innermostQueuedPass; pass != nullptr; pass = pass->outer)
+        if (pass->id == msg.wParam)
+            pass->reachedEnd = true;
+}
+
+struct ScopedQueuedMessagesPass
+{
+    ScopedQueuedMessagesPass()
+    {
+        pass.id = ++lastQueuedPassId;
+        pass.outer = innermostQueuedPass;
+        innermostQueuedPass = &pass;
+
+        PostThreadMessageW(GetCurrentThreadId(),
+                           WM_EACP_QUEUED_END,
+                           pass.id,
+                           thisCopysQueuedEndTag());
+    }
+
+    ~ScopedQueuedMessagesPass() { innermostQueuedPass = pass.outer; }
+
+    ScopedQueuedMessagesPass(const ScopedQueuedMessagesPass&) = delete;
+    ScopedQueuedMessagesPass& operator=(const ScopedQueuedMessagesPass&) = delete;
+
+    QueuedMessagesPass pass;
+};
 
 // The message-only window's class: registered once per copy against this
 // image's HINSTANCE, and unregistered by detachCurrentThreadAsMain, since a class
@@ -334,6 +392,62 @@ void initLoopThread()
     PostMessageW(
         getEventLoopState().messageWindow.load(), WM_EACP_RUN_PENDING, 0, 0);
 }
+
+// False when the message ends the pump: WM_EACP_STOP_LOOP, or WM_QUIT, which is
+// re-posted so the outer run() also sees it and shuts the process down cleanly.
+bool dispatchPumpedMessage(const MSG& msg)
+{
+    if (msg.message == WM_QUIT)
+    {
+        PostQuitMessage(static_cast<int>(msg.wParam));
+        return false;
+    }
+
+    if (msg.message == WM_EACP_STOP_LOOP)
+        return false;
+
+    if (isRunPendingThreadMessage(msg))
+    {
+        getPendingCallbacks().run();
+        return true;
+    }
+
+    if (isQueuedEndMarker(msg))
+    {
+        markQueuedPassEnded(msg);
+        return true;
+    }
+
+    TranslateMessage(&msg);
+    DispatchMessage(&msg);
+    return true;
+}
+
+// Whatever the deadline, so a runFor that starts late or is given no time
+// still handles what was posted before it. Messages posted during the pass
+// queue up behind its marker and are left to the timed loop.
+bool pumpMessagesAlreadyQueued()
+{
+    auto scope = ScopedQueuedMessagesPass {};
+    auto msg = MSG();
+
+    while (!scope.pass.reachedEnd && PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE))
+        if (!dispatchPumpedMessage(msg))
+            return false;
+
+    return true;
+}
+
+bool pumpMessagesUntil(const Time::Deadline& deadline)
+{
+    auto msg = MSG();
+
+    while (!deadline.expired() && PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE))
+        if (!dispatchPumpedMessage(msg))
+            return false;
+
+    return true;
+}
 } // namespace
 
 void EventLoop::run()
@@ -392,59 +506,25 @@ bool EventLoop::runFor(Time::MS timeout)
                                            }};
 
     auto deadline = Time::Deadline {timeout};
-    auto timedOut = false;
-    auto running = true;
 
-    while (running)
+    if (!pumpMessagesAlreadyQueued())
+        return true;
+
+    while (!deadline.expired())
     {
-        if (deadline.expired())
-        {
-            timedOut = true;
-            break;
-        }
-
         auto remaining = deadline.remaining().count;
 
         auto wait = MsgWaitForMultipleObjectsEx(
             0, nullptr, (DWORD) remaining, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
 
         if (wait == WAIT_TIMEOUT)
-        {
-            timedOut = true;
-            break;
-        }
+            return false;
 
-        auto msg = MSG();
-        while (!deadline.expired() && PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE))
-        {
-            if (msg.message == WM_QUIT)
-            {
-                // Re-post so the outer run() also sees it and shuts the
-                // process down cleanly; meanwhile break out of this
-                // inner pump.
-                PostQuitMessage(static_cast<int>(msg.wParam));
-                running = false;
-                break;
-            }
-
-            if (isRunPendingThreadMessage(msg))
-            {
-                getPendingCallbacks().run();
-                continue;
-            }
-
-            if (msg.message == WM_EACP_STOP_LOOP)
-            {
-                running = false;
-                break;
-            }
-
-            TranslateMessage(&msg);
-            DispatchMessage(&msg);
-        }
+        if (!pumpMessagesUntil(deadline))
+            return true;
     }
 
-    return !timedOut;
+    return false;
 }
 
 void EventLoop::quit()

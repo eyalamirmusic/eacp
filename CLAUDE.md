@@ -1115,7 +1115,14 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
 
 **Threads/** - Event loop and timing
 - `EventLoop`: CFRunLoop wrapper with `run()`, `quit()`, `call(Callback)`
-- `callAsync(Callback)`: Schedule function on main thread
+- `callAsync(Callback)`: Schedule function on main thread, in posting order
+- `runFor` (behind `runEventLoopFor`/`runEventLoopUntil`) makes one
+  non-blocking pass over what is already queued before it looks at its
+  deadline, so a 0 ms pump still runs earlier `callAsync` work; on Windows the
+  pass ends at a `WM_EACP_QUEUED_END` thread message it posts behind the queue
+- `flushMessageThread(Time::MS timeout = 10 s)`: on the main thread, runs every
+  `callAsync` posted before the call, in order (a marker callback and
+  `runEventLoopUntil` in 1 ms slices); returns false if the limit ran out
 - `callAfter(Time::MS, Callback)`: the same, delayed. One shared scheduler
   thread serves every pending callback, so N deadlines cost one thread, not N;
   `Threads::delay` is built on it (`Threads/CallAfter.cpp`)
