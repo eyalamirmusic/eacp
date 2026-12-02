@@ -1,5 +1,6 @@
 #include "SVGComponent.h"
 
+#include "NumberReader.h"
 #include "SVGAttributes.h"
 #include "SVGClip.h"
 #include "SVGGeometry.h"
@@ -7,7 +8,12 @@
 #include "SVGPathParser.h"
 
 #include <eacp/Core/Utils/Base64.h>
-#include <eacp/UI/UI.h>
+#include <eacp/Core/Utils/Strings.h>
+#include <eacp/GPUWidgets/Path/PathStroker.h>
+#include <eacp/Graphics/Image/Image.h>
+#include <eacp/UI/Host/ComponentHost.h>
+#include <eacp/UI/Render/Layer.h>
+#include <eacp/UI/Render/PathShape.h>
 
 #include <algorithm>
 #include <cmath>
@@ -286,19 +292,9 @@ float strokeFlatness()
 // handed a fallback chain.
 std::string firstFontFamily(const std::string& value)
 {
-    auto end = value.find(',');
-    auto first = value.substr(0, end);
+    auto first = std::string_view {value}.substr(0, value.find(','));
 
-    auto isTrimmable = [](char c)
-    { return std::isspace(static_cast<unsigned char>(c)) || c == '\'' || c == '"'; };
-
-    while (!first.empty() && isTrimmable(first.front()))
-        first.erase(first.begin());
-
-    while (!first.empty() && isTrimmable(first.back()))
-        first.pop_back();
-
-    return first;
+    return std::string {Strings::trimmedView(first, " \t\n\v\f\r'\"")};
 }
 
 GPUWidgets::FillRule parseFillRule(const std::string& value)
@@ -361,7 +357,7 @@ void applyPaint(const std::string& value,
 void applyNumber(const std::string& value, float& target)
 {
     if (!value.empty())
-        target = Strings::parseFloatOr(value, target);
+        target = parseNumberOr(value, target);
 }
 
 void applyLength(const std::string& value,
@@ -396,7 +392,8 @@ constexpr int maxPatternTiles = 256;
 
 bool isDisplayed(const SVGElement& element)
 {
-    return Strings::toLower(PropertyReader {element}("display")) != "none";
+    return !Strings::equalsCaseInsensitive(PropertyReader {element}("display"),
+                                           "none");
 }
 
 Graphics::Image decodeDataUri(const std::string& href)
@@ -419,7 +416,7 @@ Graphics::Image decodeDataUri(const std::string& href)
     text.reserve(href.size() - comma);
 
     for (auto i = comma + 1; i < href.size(); ++i)
-        if (!std::isspace(static_cast<unsigned char>(href[i])))
+        if (!Strings::isAsciiSpace(href[i]))
             text += href[i];
 
     while (text.size() % 4 != 0)
@@ -451,7 +448,7 @@ float elementOpacity(const SVGElement& element)
     if (value.empty())
         return 1.f;
 
-    return std::clamp(Strings::parseFloatOr(value, 1.f), 0.f, 1.f);
+    return std::clamp(parseNumberOr(value, 1.f), 0.f, 1.f);
 }
 
 void applyDashPattern(const std::string& value, GPUWidgets::DashPattern& dash)
@@ -459,8 +456,9 @@ void applyDashPattern(const std::string& value, GPUWidgets::DashPattern& dash)
     if (value.empty())
         return;
 
-    dash.lengths = Strings::toLower(value) == "none" ? Vector<float> {}
-                                                     : parseNumberList(value);
+    dash.lengths = Strings::equalsCaseInsensitive(value, "none")
+                       ? Vector<float> {}
+                       : parseNumberList(value);
 }
 } // namespace
 
@@ -509,8 +507,8 @@ void SVGComponent::applyPresentationAttributes(Style& style,
     auto weight = read("font-weight");
     if (!weight.empty())
         style.bold = weight == "bold" || weight == "bolder"
-                     || (std::isdigit(static_cast<unsigned char>(weight.front()))
-                         && std::stof(weight) >= 600.f);
+                     || (Strings::isAsciiDigit(weight.front())
+                         && parseNumberOr(weight, 0.f) >= 600.f);
 
     auto slant = read("font-style");
     if (!slant.empty())

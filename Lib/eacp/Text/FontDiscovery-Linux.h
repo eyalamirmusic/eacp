@@ -3,12 +3,13 @@
 #include "Font.h"
 #include "GlyphRasterizer.h"
 
+#include <eacp/Core/Threads/Mutex.h>
+
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
 #include <cstdint>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
 
@@ -51,7 +52,7 @@ struct LinuxFontSystem
 {
     LinuxFontSystem();
 
-    std::mutex mutex;
+    Threads::Mutex mutex;
     FT_Library library = nullptr;
     Vector<std::unique_ptr<LinuxMemoryFont>> memoryFonts;
     bool ready = false;

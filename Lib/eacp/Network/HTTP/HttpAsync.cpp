@@ -1,8 +1,11 @@
 #include "HttpAsync.h"
 
+#include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
+#include <eacp/Core/Utils/Singleton.h>
+
 #include <atomic>
-#include <mutex>
-#include <thread>
 
 namespace eacp::HTTP
 {
@@ -18,18 +21,14 @@ using PerformFn = std::function<Response(const Request&)>;
 // delivered. A reply that never is - no loop ran again - leaves it detached.
 struct InFlight
 {
-    ~InFlight()
-    {
-        if (worker.joinable())
-            worker.detach();
-    }
+    ~InFlight() { worker.detach(); }
 
     DownloadProgress progress;
     ResponseCallback callback;
     std::atomic<bool> cancelled {false};
 
-    std::mutex workerMutex;
-    std::thread worker;
+    Threads::Mutex workerMutex;
+    Threads::Thread worker {{.name = "HTTP Async"}};
 };
 
 using InFlightPtr = std::shared_ptr<InFlight>;
@@ -45,7 +44,7 @@ public:
         auto entry = std::make_shared<InFlight>();
         entry->callback = callback;
 
-        auto lock = std::lock_guard(mutex);
+        auto lock = Threads::ScopedLock(mutex);
         running.add(entry);
 
         return entry;
@@ -53,13 +52,13 @@ public:
 
     void remove(const InFlightPtr& entry)
     {
-        auto lock = std::lock_guard(mutex);
+        auto lock = Threads::ScopedLock(mutex);
         running.removeAllMatches(entry);
     }
 
     void cancelAll()
     {
-        auto lock = std::lock_guard(mutex);
+        auto lock = Threads::ScopedLock(mutex);
 
         for (const auto& entry: running)
         {
@@ -71,7 +70,7 @@ public:
     }
 
 private:
-    std::mutex mutex;
+    Threads::Mutex mutex;
     Vector<InFlightPtr> running;
 };
 
@@ -100,10 +99,9 @@ Response performCatching(const PerformFn& perform, const Request& req)
 // the exit handlers that free what they touch.
 void joinWorker(InFlight& entry)
 {
-    auto lock = std::lock_guard(entry.workerMutex);
+    auto lock = Threads::ScopedLock(entry.workerMutex);
 
-    if (entry.worker.joinable())
-        entry.worker.join();
+    entry.worker.join();
 }
 
 void deliver(const InFlightPtr& entry, const Response& response)
@@ -139,8 +137,8 @@ void start(const Request& req,
 
     // Under the lock deliver() takes, so the reply cannot be handled before
     // the thread it has to join has been stored.
-    auto lock = std::lock_guard(entry->workerMutex);
-    entry->worker = std::thread(work);
+    auto lock = Threads::ScopedLock(entry->workerMutex);
+    entry->worker.start(work);
 }
 } // namespace
 

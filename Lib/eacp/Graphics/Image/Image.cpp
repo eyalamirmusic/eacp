@@ -1,5 +1,9 @@
 #include "Image.h"
+#include <eacp/Core/Utils/File.h>
+#include <eacp/Core/Utils/Files.h>
 #include <algorithm>
+#include <cmath>
+#include <stdexcept>
 
 #include "ImageCodec.h"
 

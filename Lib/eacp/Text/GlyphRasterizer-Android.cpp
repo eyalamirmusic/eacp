@@ -2,15 +2,16 @@
 #include "Utf8.h"
 
 #include <eacp/Core/Android/Jni.h>
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Strings.h>
 
 #include <android/bitmap.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -199,13 +200,9 @@ bool isGenericFamily(const std::string& family)
 
 std::u16string utf16Of(char32_t codepoint)
 {
-    if (codepoint < 0x10000)
-        return std::u16string(1, (char16_t) codepoint);
-
-    const auto offset = codepoint - 0x10000;
-
-    return {(char16_t) (0xD800 + (offset >> 10)),
-            (char16_t) (0xDC00 + (offset & 0x3FF))};
+    auto result = std::u16string {};
+    Strings::appendUtf16(result, codepoint);
+    return result;
 }
 
 struct VariantKey
@@ -327,29 +324,12 @@ std::string decodeUtf16BigEndian(const SfntReader& font,
                                  std::size_t offset,
                                  std::size_t length)
 {
-    auto result = std::string {};
-    auto index = std::size_t {};
+    auto units = std::u16string {};
 
-    const auto nextUnit = [&font, &index, offset]
-    {
-        const auto unit = font.u16(offset + index);
-        index += 2;
-        return (char32_t) unit;
-    };
+    for (auto index = std::size_t {}; index + 1 < length; index += 2)
+        units.push_back((char16_t) font.u16(offset + index));
 
-    while (index + 1 < length)
-    {
-        auto codepoint = nextUnit();
-
-        if (codepoint >= 0xD800 && codepoint < 0xDC00 && index + 1 < length)
-            codepoint =
-                0x10000 + ((codepoint - 0xD800) << 10) + (nextUnit() - 0xDC00);
-
-        char encoded[4] = {};
-        result.append(encoded, (std::size_t) encodeUtf8(codepoint, encoded));
-    }
-
-    return result;
+    return Strings::toUtf8(units);
 }
 
 std::string
@@ -440,7 +420,7 @@ struct AndroidMemoryFont
 // Entries are never removed or changed, so a pointer to one is safe unlocked.
 struct AndroidMemoryFonts
 {
-    std::mutex mutex;
+    Threads::Mutex mutex;
     Vector<std::unique_ptr<AndroidMemoryFont>> fonts;
 };
 
@@ -559,7 +539,7 @@ jobject
 Vector<const AndroidMemoryFont*> registeredFamilyOf(const std::string& name)
 {
     auto& registry = memoryFonts();
-    const auto lock = std::lock_guard {registry.mutex};
+    const auto lock = Threads::ScopedLock {registry.mutex};
     auto family = std::string {};
 
     for (const auto& font: registry.fonts)
@@ -699,7 +679,7 @@ struct GlyphRasterizer::Native
             return;
         }
 
-        auto* name = env->NewStringUTF(request.family.c_str());
+        auto* name = Jni::toJava(env, std::string_view {request.family});
         auto* typeface =
             Jni::failed(env)
                 ? nullptr
@@ -857,7 +837,7 @@ struct GlyphRasterizer::Native
 
     FontMetrics metrics(const FontVariant& wanted) const
     {
-        const auto lock = std::lock_guard {mutex};
+        const auto lock = Threads::ScopedLock {mutex};
         auto* env = valid ? Jni::currentEnv() : nullptr;
         auto* face = env != nullptr ? variant(env, wanted) : nullptr;
 
@@ -866,7 +846,7 @@ struct GlyphRasterizer::Native
 
     ShapedRun shape(std::string_view text, const FontVariant& wanted) const
     {
-        const auto lock = std::lock_guard {mutex};
+        const auto lock = Threads::ScopedLock {mutex};
         auto result = ShapedRun {};
         auto* env = valid ? Jni::currentEnv() : nullptr;
         auto* face = env != nullptr ? variant(env, wanted) : nullptr;
@@ -893,7 +873,7 @@ struct GlyphRasterizer::Native
                           const FontVariant& wanted,
                           const RasterRequest& raster) const
     {
-        const auto lock = std::lock_guard {mutex};
+        const auto lock = Threads::ScopedLock {mutex};
         auto result = GlyphBitmap {};
         auto* env = valid ? Jni::currentEnv() : nullptr;
         auto* face = env != nullptr ? variant(env, wanted) : nullptr;
@@ -1015,7 +995,7 @@ struct GlyphRasterizer::Native
     jobject base = nullptr;
     Vector<const AndroidMemoryFont*> memoryFaces;
     mutable std::unordered_map<VariantKey, AndroidVariant, VariantKeyHash> variants;
-    mutable std::mutex mutex;
+    mutable Threads::Mutex mutex;
 };
 
 GlyphRasterizer::GlyphRasterizer(const FontRequest& request)
@@ -1080,7 +1060,7 @@ std::optional<RegisteredFont> registerMemoryFont(const void* data, int size)
         return std::nullopt;
 
     auto& registry = memoryFonts();
-    const auto lock = std::lock_guard {registry.mutex};
+    const auto lock = Threads::ScopedLock {registry.mutex};
 
     for (const auto& existing: registry.fonts)
         if (Strings::equalsCaseInsensitive(existing->postScriptName,

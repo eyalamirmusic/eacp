@@ -356,8 +356,10 @@ public:
     wgpu::Sampler makeSampler(const SamplerDescriptor& descriptor);
 
     // Resources a bind group falls back on for a binding nothing was bound to,
-    // so a slot left empty reads zeroes as it does elsewhere.
-    const wgpu::Buffer& getEmptyBuffer();
+    // so a slot left empty reads zeroes as it does elsewhere. A writable
+    // storage binding gets a buffer of its own, since one dispatch may not use
+    // a buffer both read-only and writable.
+    const wgpu::Buffer& getEmptyBuffer(bool writable);
     wgpu::TextureView getEmptyTextureView(const WebGPUBinding& binding);
     wgpu::Sampler getEmptySampler(wgpu::SamplerBindingType type);
 
@@ -381,6 +383,7 @@ private:
 
     std::array<wgpu::Sampler, samplingConfigurations> samplers;
     wgpu::Buffer emptyBuffer;
+    wgpu::Buffer emptyWritableBuffer;
     wgpu::Buffer indirectScratch;
     Vector<std::pair<std::string, wgpu::TextureView>> emptyViews;
     wgpu::Sampler emptyFiltering;

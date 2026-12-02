@@ -2,6 +2,7 @@
 #include "HttpWeb.h"
 
 #include <eacp/Core/Threads/EventLoop-Web.h>
+#include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/Timer.h>
 
 #include <emscripten/emscripten.h>

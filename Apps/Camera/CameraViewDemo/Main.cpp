@@ -1,11 +1,12 @@
 #include <eacp/CameraView/CameraView.h>
 #include <eacp/Core/Platform/Platform.h>
 #include <eacp/Core/Utils/Logging.h>
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Menu/Menu.h>
 #include <algorithm>
+#include <cmath>
 
-#include <cstdlib>
 #include <optional>
 #include <string>
 
@@ -212,8 +213,8 @@ struct CameraApp
     // delivers a frame.
     void armAutoQuit()
     {
-        auto text = getEnvValue("EACP_DEMO_AUTOQUIT_SECONDS");
-        auto seconds = std::strtod(text.c_str(), nullptr);
+        auto seconds =
+            Strings::parseOr(getEnvValue("EACP_DEMO_AUTOQUIT_SECONDS"), 0.0);
 
         if (seconds <= 0.0)
             return;

@@ -5,7 +5,9 @@
 #include "../Graphics/Keyboard.h"
 #include "../Helpers/ImageConversion-macOS.h"
 #include "../Primitives/GraphicUtils.h"
+#include <eacp/Core/App/AppEnvironment.h>
 #include <eacp/Core/ObjC/RuntimeClass.h>
+#include <eacp/Core/ObjC/Strings.h>
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/EventLoop-macOS.h>
 #import <Cocoa/Cocoa.h>
@@ -548,7 +550,7 @@ struct Window::Native
 
         [getWindow() setRestorable:NO];
         [getWindow() setReleasedWhenClosed:NO];
-        [getWindow() setTitle:@(options.title.c_str())];
+        [getWindow() setTitle:Strings::toNSString(options.title)];
         [getWindow() setTitleVisibility:options.showTitle ? NSWindowTitleVisible
                                                           : NSWindowTitleHidden];
         [getWindow()
@@ -739,7 +741,7 @@ struct Window::Native
 
     void setTitle(const std::string& title)
     {
-        [getWindow() setTitle:@(title.c_str())];
+        [getWindow() setTitle:Strings::toNSString(title)];
     }
 
     void setContentView(View& view)

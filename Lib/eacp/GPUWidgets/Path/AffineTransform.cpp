@@ -5,6 +5,16 @@
 
 namespace eacp::GPUWidgets
 {
+AffineTransform AffineTransform::translation(float x, float y)
+{
+    return {1.f, 0.f, 0.f, 1.f, x, y};
+}
+
+AffineTransform AffineTransform::scaling(float x, float y)
+{
+    return {x, 0.f, 0.f, y, 0.f, 0.f};
+}
+
 AffineTransform AffineTransform::rotation(float radians)
 {
     auto cosine = std::cos(radians);
@@ -24,6 +34,16 @@ AffineTransform AffineTransform::rotationAbout(float radians,
     return translation(-centre.x, -centre.y)
         .then(rotation(radians))
         .then(translation(centre.x, centre.y));
+}
+
+AffineTransform AffineTransform::then(const AffineTransform& next) const
+{
+    return {next.a * a + next.c * b,
+            next.b * a + next.d * b,
+            next.a * c + next.c * d,
+            next.b * c + next.d * d,
+            next.a * tx + next.c * ty + next.tx,
+            next.b * tx + next.d * ty + next.ty};
 }
 
 Graphics::Point AffineTransform::apply(const Graphics::Point& point) const
@@ -53,6 +73,16 @@ Graphics::Rect AffineTransform::apply(const Graphics::Rect& rect) const
 float AffineTransform::getScaleFactor() const
 {
     return std::sqrt(std::abs(a * d - b * c));
+}
+
+float AffineTransform::getDeterminant() const
+{
+    return a * d - b * c;
+}
+
+bool AffineTransform::isIdentity() const
+{
+    return a == 1.f && b == 0.f && c == 0.f && d == 1.f && tx == 0.f && ty == 0.f;
 }
 
 AffineTransform AffineTransform::inverted() const

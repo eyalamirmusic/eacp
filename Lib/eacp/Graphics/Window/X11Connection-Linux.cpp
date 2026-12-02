@@ -7,6 +7,7 @@
 #include <eacp/Core/App/AppEnvironment.h>
 #include <eacp/Core/Threads/EventLoop-Linux.h>
 #include <eacp/Core/Utils/Environment.h>
+#include <eacp/Core/Utils/Strings.h>
 
 #include <xcb/randr.h>
 #include <xcb/xfixes.h>
@@ -280,28 +281,13 @@ std::string x11ResourceValue(std::string_view database, std::string_view key)
 {
     for (auto rest = database; !rest.empty();)
     {
-        const auto end = rest.find('\n');
-        const auto line = rest.substr(0, end);
-
-        rest = end == std::string_view::npos ? std::string_view {}
-                                             : rest.substr(end + 1);
-
+        const auto line = Strings::nextLine(rest);
         const auto colon = line.find(':');
 
         if (colon == std::string_view::npos || line.substr(0, colon) != key)
             continue;
 
-        auto value = line.substr(colon + 1);
-
-        while (!value.empty() && (value.front() == ' ' || value.front() == '\t'))
-            value.remove_prefix(1);
-
-        while (
-            !value.empty()
-            && (value.back() == ' ' || value.back() == '\t' || value.back() == '\r'))
-            value.remove_suffix(1);
-
-        return std::string {value};
+        return std::string {Strings::trimmedView(line.substr(colon + 1), " \t")};
     }
 
     return {};
@@ -317,18 +303,13 @@ float x11ScaleFromResources(std::string_view database)
     constexpr auto lowestDpi = 24.f;
     constexpr auto highestDpi = 960.f;
 
-    const auto dpi = x11ResourceValue(database, "Xft.dpi");
+    const auto value =
+        Strings::tryParse<float>(x11ResourceValue(database, "Xft.dpi"));
 
-    if (dpi.empty())
+    if (!value || *value < lowestDpi || *value > highestDpi)
         return 1.f;
 
-    auto* end = (char*) nullptr;
-    const auto value = std::strtof(dpi.c_str(), &end);
-
-    if (end == dpi.c_str() || value < lowestDpi || value > highestDpi)
-        return 1.f;
-
-    return value / pointsPerInch;
+    return *value / pointsPerInch;
 }
 
 // Whether the environment names a display to connect to. Asked before any

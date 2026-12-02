@@ -1,4 +1,5 @@
 #include "GpuTimestamps.h"
+#include "PassShares.h"
 
 #include "../Device/Device.h"
 #include "../Vulkan/VulkanTypes.h"

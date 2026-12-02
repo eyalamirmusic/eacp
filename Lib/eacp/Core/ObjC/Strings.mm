@@ -2,28 +2,28 @@
 
 namespace eacp::Strings
 {
-
-NSData* toNSData(const std::string& input)
+NSData* toNSData(std::string_view input)
 {
-    return [NSData dataWithBytes:input.data() length:input.length()];
+    return [NSData dataWithBytes:input.data() length:input.size()];
 }
 
-NSString* toNSString(const std::string& input)
+NSString* toNSString(std::string_view input)
 {
-    return [NSString stringWithUTF8String:input.c_str()];
+    auto string = toCFString(input);
+    return [[(__bridge NSString*) string.get() retain] autorelease];
 }
 
 std::string toStdString(NSError* error)
 {
-    if (!error)
+    if (error == nil)
         return {};
 
-    return [error.localizedDescription UTF8String];
+    return toStdString(error.localizedDescription);
 }
 
 std::string toStdString(NSData* data)
 {
-    if (data == nullptr || data.length == 0)
+    if (data == nil || data.length == 0)
         return {};
 
     return {(const char*) data.bytes, data.length};
@@ -31,10 +31,6 @@ std::string toStdString(NSData* data)
 
 std::string toStdString(NSString* string)
 {
-    if (string == nil)
-        return {};
-
-    auto utf8 = [string UTF8String];
-    return utf8 ? std::string(utf8) : std::string();
+    return toStdString((__bridge CFStringRef) string);
 }
-}
+} // namespace eacp::Strings

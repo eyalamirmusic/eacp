@@ -1,5 +1,6 @@
 #include "Path.h"
 #include <algorithm>
+#include <cmath>
 
 #include "../Common.h"
 

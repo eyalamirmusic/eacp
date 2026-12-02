@@ -2,7 +2,8 @@
 
 #include "../Common.h"
 
-#include <eacp/GPUWidgets/GPUWidgets.h>
+#include <eacp/GPU/Texture/Texture.h>
+#include <eacp/GPUWidgets/Path/CoverageKernel.h>
 
 #include <cstdint>
 #include <limits>

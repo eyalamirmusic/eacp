@@ -45,6 +45,12 @@ if (CMAKE_HOST_APPLE)
     add_subdirectory(AppleSetup)
 endif ()
 
+# A host project configured with this build's compiler, which a cross-compile
+# (the web's em++ among them) cannot stand in for; nor does it precompile.
+if (NOT CMAKE_CROSSCOMPILING)
+    add_subdirectory(PrecompiledShaders)
+endif ()
+
 add_subdirectory(Network)
 
 if (TARGET eacp-export-list)
@@ -201,3 +207,14 @@ if (EMSCRIPTEN)
         endforeach ()
     endif ()
 endif ()
+
+# Every test binary that can compile a shader treats a compiler warning as an
+# error, which fails the case that compiled it (Lib/eacp/GPU/Test).
+foreach (test_target IN ITEMS
+        GPUCodegenTests GPUTests GPUWidgetsTests GPUWidgetsValidationTests
+        TextTests NoCompositionTests UITests SVGTests SVGImageTests
+        CameraTests VideoTests MLTests WebViewTests WebViewPresentTests)
+    if (TARGET ${test_target})
+        eacp_shader_warnings_as_errors(${test_target})
+    endif ()
+endforeach ()

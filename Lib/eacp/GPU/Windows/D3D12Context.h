@@ -1,5 +1,6 @@
 #pragma once
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/Timer.h>
 #include <eacp/Core/Utils/Containers.h>
 #include <eacp/Core/Utils/ReleasableShared.h>
@@ -14,7 +15,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
-#include <mutex>
 #include <optional>
 #include <string>
 
@@ -266,7 +266,7 @@ private:
     winrt::com_ptr<ID3D12PipelineState> mipShaders[3];
 
     std::uint64_t generation = 1;
-    mutable std::mutex referenceLock;
+    mutable Threads::Mutex referenceLock;
 };
 
 D3D12Shared& getD3D12Shared();
@@ -345,6 +345,14 @@ public:
     {
         return nullSampler.gpu;
     }
+
+    // Where a root CBV, SRV or UAV points when nothing was bound to its slot.
+    // The Parallels host command parser rejects a dispatch with any root
+    // descriptor unset (or set to 0), even one the shader never reads. Two
+    // zero-filled buffers, created on first use: the write one takes UAVs only,
+    // so a kernel writing an unbound output never touches what another reads.
+    D3D12_GPU_VIRTUAL_ADDRESS getUnboundReadBufferAddress();
+    D3D12_GPU_VIRTUAL_ADDRESS getUnboundWriteBufferAddress();
 
     // An open command list ready for recording. Owned by the caller until it
     // is handed back through submit() or discard().
@@ -634,6 +642,9 @@ private:
     DescriptorSlot nullTexture;
     DescriptorSlot nullTextureUAV;
     DescriptorSlot nullSampler;
+
+    winrt::com_ptr<ID3D12Resource> unboundReadBuffer;
+    winrt::com_ptr<ID3D12Resource> unboundWriteBuffer;
 
     OwnedVector<CommandContext> pool;
     Vector<CommandContext*> available;

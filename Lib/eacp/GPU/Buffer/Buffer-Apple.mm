@@ -6,6 +6,7 @@
 
 #include <eacp/Core/ObjC/ObjC.h>
 
+#include <cstring>
 #include <unistd.h>
 
 namespace eacp::GPU

@@ -4,7 +4,7 @@
 #include "Encoder-Apple.h"
 #include "ScreenCapture.h"
 
-#include <eacp/Graphics/Graphics.h>
+#include <eacp/Graphics/View/View.h>
 
 #include <cmath>
 #include <functional>

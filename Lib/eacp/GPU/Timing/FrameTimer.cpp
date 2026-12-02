@@ -1,4 +1,5 @@
 #include "FrameTimer.h"
+#include "PassShares.h"
 
 namespace eacp::GPU
 {
@@ -140,8 +141,7 @@ void FrameTimer::drainCompleted(const Device& device)
 
         double shares[GpuTimestamps::maxTimedPasses] = {};
         double spans[GpuTimestamps::maxTimedPasses] = {};
-        sharePassTimes<GpuTimestamps::maxTimedPasses>(
-            activity, entry.passCount, shares, spans);
+        sharePassTimes(activity, entry.passCount, shares, spans);
 
         latest.frameIndex = entry.frameIndex;
         latest.milliseconds = frameTime;

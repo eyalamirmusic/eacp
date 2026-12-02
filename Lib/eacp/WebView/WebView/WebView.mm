@@ -15,6 +15,8 @@
 
 #include <eacp/Core/ObjC/RuntimeClass.h>
 #include <eacp/Core/ObjC/Strings.h>
+#include <eacp/Core/Platform/Platform.h>
+#include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/ThreadUtils.h>
 #include <eacp/Graphics/Primitives/GraphicUtils.h>
 #if !TARGET_OS_IPHONE
@@ -24,9 +26,12 @@
 
 namespace
 {
-std::string safeString(const char* str, const char* fallback = "")
+using eacp::Strings::toStdString;
+
+std::string errorDescription(NSError* error)
 {
-    return str != nullptr ? str : fallback;
+    auto text = toStdString(error);
+    return text.empty() ? "Unknown error" : text;
 }
 
 // Clang folds away an @available whose floor the build's deployment target
@@ -374,7 +379,7 @@ void webViewDelegateDidStartNavigation(id self,
                                        WKWebView* webView,
                                        WKNavigation*)
 {
-    auto url = safeString([webView.URL.absoluteString UTF8String]);
+    auto url = toStdString(webView.URL.absoluteString);
     eacp::Threads::callAsync(
         [weak = getWebViewDelegateState(self)->nativeWeak, url]()
         {
@@ -388,7 +393,7 @@ void webViewDelegateDidFinishNavigation(id self,
                                         WKWebView* webView,
                                         WKNavigation*)
 {
-    auto url = safeString([webView.URL.absoluteString UTF8String]);
+    auto url = toStdString(webView.URL.absoluteString);
     eacp::Threads::callAsync(
         [weak = getWebViewDelegateState(self)->nativeWeak, url]()
         {
@@ -400,8 +405,7 @@ void webViewDelegateDidFinishNavigation(id self,
 void webViewDelegateDidFailProvisionalNavigation(
     id self, SEL, WKWebView*, WKNavigation*, NSError* error)
 {
-    auto errorStr =
-        safeString([error.localizedDescription UTF8String], "Unknown error");
+    auto errorStr = errorDescription(error);
     eacp::Threads::callAsync(
         [weak = getWebViewDelegateState(self)->nativeWeak, errorStr]()
         {
@@ -413,8 +417,7 @@ void webViewDelegateDidFailProvisionalNavigation(
 void webViewDelegateDidFailNavigation(
     id self, SEL, WKWebView*, WKNavigation*, NSError* error)
 {
-    auto errorStr =
-        safeString([error.localizedDescription UTF8String], "Unknown error");
+    auto errorStr = errorDescription(error);
     eacp::Threads::callAsync(
         [weak = getWebViewDelegateState(self)->nativeWeak, errorStr]()
         {
@@ -434,7 +437,7 @@ void webViewDelegateObserveValue(id self,
         return;
 
     auto* webView = (WKWebView*) object;
-    auto title = safeString([webView.title UTF8String]);
+    auto title = toStdString(webView.title);
     eacp::Threads::callAsync(
         [weak = getWebViewDelegateState(self)->nativeWeak, title]()
         {
@@ -450,7 +453,7 @@ WKWebView* webViewDelegateCreateWebView(id self,
                                         WKNavigationAction* navigationAction,
                                         WKWindowFeatures*)
 {
-    auto url = safeString([navigationAction.request.URL.absoluteString UTF8String]);
+    auto url = toStdString(navigationAction.request.URL.absoluteString);
 
     auto inspectable = isWebViewInspectable(webView);
 
@@ -631,7 +634,7 @@ void webViewDelegateDecideDownloadDestination(id self,
 
     getWebViewDelegateState(self)
         ->downloadDestinations[(__bridge const void*) download] =
-        safeString([destination.path UTF8String]);
+        toStdString(destination.path);
     handler(destination);
 }
 
@@ -666,8 +669,7 @@ void webViewDelegateDownloadDidFail(
         return;
 
     state->downloadDestinations.erase(it);
-    reportDownloadFailure(
-        self, safeString([error.localizedDescription UTF8String], "Unknown error"));
+    reportDownloadFailure(self, errorDescription(error));
 }
 
 API_AVAILABLE(macos(12.0), ios(15.0))
@@ -720,9 +722,8 @@ void webViewDelegateRequestUserMediaSPI(id self,
 std::string senderOriginOf(WKFrameInfo* frame)
 {
     auto* origin = frame.securityOrigin;
-    return eacp::Graphics::detail::makeOrigin(safeString(origin.protocol.UTF8String),
-                                              safeString(origin.host.UTF8String),
-                                              (int) origin.port);
+    return eacp::Graphics::detail::makeOrigin(
+        toStdString(origin.protocol), toStdString(origin.host), (int) origin.port);
 }
 
 // loadHTMLString with no base URL: WebKit reports this view's own main frame at
@@ -732,7 +733,7 @@ std::string senderOriginOf(WKFrameInfo* frame)
 bool isInlineDocument(WKScriptMessage* message, WKWebView* ownWebView)
 {
     auto* frame = message.frameInfo;
-    auto url = safeString(frame.request.URL.absoluteString.UTF8String);
+    auto url = toStdString(frame.request.URL.absoluteString);
 
     return frame.isMainFrame && message.webView == ownWebView
            && url == "about:blank" && frame.securityOrigin.protocol.length == 0;
@@ -757,14 +758,14 @@ void webViewDelegateDidReceiveScriptMessage(id self,
 
     if (messageHandlers && isFromTrustedSender(*state, message))
     {
-        auto name = std::string([message.name UTF8String]);
+        auto name = toStdString(message.name);
         auto it = messageHandlers->find(name);
         if (it != messageHandlers->end())
         {
             std::string body;
             if ([message.body isKindOfClass:[NSString class]])
             {
-                body = [message.body UTF8String];
+                body = toStdString((NSString*) message.body);
             }
             // Guard: dataWithJSONObject: throws (uncaught -> app crash) on a
             // non-array/dict top level, e.g. a bare number posted from JS.
@@ -776,7 +777,7 @@ void webViewDelegateDidReceiveScriptMessage(id self,
                                                                  error:&error];
                 if (data && !error)
                 {
-                    body = std::string((const char*) data.bytes, data.length);
+                    body = toStdString(data);
                 }
             }
 
@@ -987,7 +988,7 @@ void schemeHandlerBeginStreamingTask(id self,
     auto rangeHeader = std::string {};
 
     if (auto* value = [task.request valueForHTTPHeaderField:@"Range"])
-        rangeHeader = [value UTF8String];
+        rangeHeader = toStdString(value);
 
     auto plan = eacp::Graphics::planStreamingResponse(rangeHeader, *resource);
     auto served = plan.served;
@@ -1026,8 +1027,7 @@ void schemeHandlerStartTask(id self,
                             WKWebView*,
                             id<WKURLSchemeTask> urlSchemeTask)
 {
-    auto* url = urlSchemeTask.request.URL.absoluteString;
-    auto urlStr = std::string([url UTF8String]);
+    auto urlStr = toStdString(urlSchemeTask.request.URL.absoluteString);
 
     auto* state = getSchemeHandlerState(self);
 
@@ -1174,12 +1174,11 @@ void WebView::loadURL(const std::string& url)
 
 void WebView::loadHTML(const std::string& html, const std::string& baseURL)
 {
-    auto* nsHtml = [NSString stringWithUTF8String:html.c_str()];
+    auto* nsHtml = Strings::toNSString(html);
     NSURL* nsBaseURL = nil;
     if (!baseURL.empty())
     {
-        nsBaseURL =
-            [NSURL URLWithString:[NSString stringWithUTF8String:baseURL.c_str()]];
+        nsBaseURL = [NSURL URLWithString:Strings::toNSString(baseURL)];
     }
     else
     {
@@ -1230,7 +1229,7 @@ std::string WebView::getURL() const
     if (url == nil)
         return "";
 
-    return safeString([url.absoluteString UTF8String]);
+    return Strings::toStdString(url.absoluteString);
 }
 
 std::string WebView::getTitle() const
@@ -1240,7 +1239,7 @@ std::string WebView::getTitle() const
     if (title == nil)
         return "";
 
-    return safeString([title UTF8String]);
+    return Strings::toStdString(title);
 }
 
 void WebView::setZoom(double level)
@@ -1277,7 +1276,7 @@ void WebView::evaluateJavaScript(const std::string& script, const JSCallback& ca
 {
     Threads::assertMainThread();
 
-    auto* nsScript = [NSString stringWithUTF8String:script.c_str()];
+    auto* nsScript = Strings::toNSString(script);
 
     if (callback == nullptr)
     {
@@ -1299,18 +1298,17 @@ void WebView::evaluateJavaScript(const std::string& script, const JSCallback& ca
 
            if (error != nil)
            {
-               errorStr = safeString([error.localizedDescription UTF8String],
-                                     "Unknown error");
+               errorStr = errorDescription(error);
            }
            else if (result != nil)
            {
                if ([result isKindOfClass:[NSString class]])
                {
-                   resultStr = [result UTF8String];
+                   resultStr = Strings::toStdString((NSString*) result);
                }
                else if ([result isKindOfClass:[NSNumber class]])
                {
-                   resultStr = [[result stringValue] UTF8String];
+                   resultStr = Strings::toStdString([result stringValue]);
                }
                else
                {
@@ -1321,8 +1319,7 @@ void WebView::evaluateJavaScript(const std::string& script, const JSCallback& ca
                                                          error:&jsonError];
                    if (data && !jsonError)
                    {
-                       resultStr =
-                           std::string((const char*) data.bytes, data.length);
+                       resultStr = Strings::toStdString(data);
                    }
                }
            }
@@ -1358,7 +1355,7 @@ void WebView::addScriptMessageHandler(
         return;
 
     auto* controller = impl->config.get().userContentController;
-    auto* nsName = [NSString stringWithUTF8String:name.c_str()];
+    auto* nsName = Strings::toNSString(name);
     [controller
         addScriptMessageHandler:(id<WKScriptMessageHandler>) impl->delegate.get()
                            name:nsName];
@@ -1369,8 +1366,7 @@ void WebView::removeScriptMessageHandler(const std::string& name)
     impl->messageHandlers.erase(name);
 
     auto* controller = impl->config.get().userContentController;
-    auto* nsName = [NSString stringWithUTF8String:name.c_str()];
-    [controller removeScriptMessageHandlerForName:nsName];
+    [controller removeScriptMessageHandlerForName:Strings::toNSString(name)];
 }
 
 void WebView::addUserScript(const std::string& source, bool atDocumentStart)

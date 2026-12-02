@@ -1,6 +1,6 @@
 #pragma once
 
-#include <eacp/Graphics/Graphics.h>
+#include <eacp/Core/Utils/Common.h>
+#include <eacp/Graphics/Primitives/Primitives.h>
 
-#include <cctype>
 #include <unordered_map>

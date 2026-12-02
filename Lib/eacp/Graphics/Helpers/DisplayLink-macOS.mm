@@ -1,6 +1,7 @@
 #include "DisplayLink.h"
 #include <eacp/Core/App/AppEnvironment.h>
 #include <eacp/Core/ObjC/ObjC.h>
+#include <eacp/Core/Threads/ThreadUtils.h>
 #include <eacp/Core/Threads/Timer.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreVideo/CoreVideo.h>

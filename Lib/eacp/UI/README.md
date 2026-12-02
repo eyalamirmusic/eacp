@@ -35,7 +35,18 @@ begins and nothing can begin while a pass is open.
    be repainted, into its draw list. It comes after the layers on purpose: a
    component draws a layer as a quad of its texture, and a layer with no
    texture yet draws as nothing, so a tree recorded first would record nothing
-   for a layer that was about to arrive and never look again.
+   for a layer that was about to arrive and never look again. A `PathShape`
+   whose path a `paint()` set is caught here
+   (`rasterizePathsSetWhilePainting`): it tells the host rather than
+   repainting its owner, the host rasterizes every such shape in a second
+   dispatch of its own batch once the walk is over — with the atlas forbidden
+   to move, since uvs have already been recorded — and the walk runs once more
+   to record those components against their new masks. So a path set in
+   `paint()` is drawn on the frame that set it, at the cost of a second paint
+   of its component, and asks for no frame after it. A path set while a layer
+   is being filled — its captured subtree or its `onPaint`, both in step 2 —
+   is rasterized the same way but reaches the layer on the next frame, which
+   is asked for; so does one the atlas could only hold by moving.
 4. **One main pass.** The frame's own pass opens, cleared to the background,
    and the shape, mesh and image batchers begin on it.
 5. **Replay.** `playComponent` walks the tree once more and plays every

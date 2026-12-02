@@ -5,3 +5,5 @@
 #include "WebView/ScriptHost.h"
 #include "WebView/StateBridge.h"
 #include "WebView/WebView.h"
+
+#include <eacp/Graphics/Graphics.h>

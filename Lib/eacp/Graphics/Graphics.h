@@ -1,5 +1,7 @@
 #pragma once
 
+#include <eacp/Core/Core.h>
+
 #include "Graphics/SharedDevices.h"
 #include "Image/ImageOps.h"
 #include "Helpers/DisplayLink.h"

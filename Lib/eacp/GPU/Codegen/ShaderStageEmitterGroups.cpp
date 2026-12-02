@@ -128,6 +128,31 @@ std::string printIncrement(Backend backend, const std::string& name)
 
 } // namespace
 
+std::string_view getGroupScratchName(ValueType elementType)
+{
+    return elementType == ValueType::UInt ? "groupScratchU" : "groupScratch";
+}
+
+std::string_view getMetalSimdReduction(GroupReduction operation)
+{
+    switch (operation)
+    {
+        case GroupReduction::Sum:
+            return "simd_sum";
+        case GroupReduction::Max:
+            return "simd_max";
+        case GroupReduction::Min:
+            return "simd_min";
+    }
+
+    return "simd_sum";
+}
+
+std::string_view getGroupLaneName(Backend backend)
+{
+    return backend == Backend::Vulkan ? "gl_LocalInvocationIndex" : "groupLane";
+}
+
 int getThreadsPerGroup(const ShaderGraph& graph)
 {
     return graph.threadGroupShape().threadCount();
@@ -515,7 +540,7 @@ std::string StageEmitter::formatSimdMatrixMultiplyAdd(const Statement& statement
                                getSimdMatrixName(statement.right),
                                accumulator);
 
-    auto step = Strings::format("{}k", accumulator);
+    auto step = nameSimdMatrixProductStep(statement.slot);
     auto term = Strings::format("{}l", accumulator);
     auto side = simdMatrixSize;
     auto barrier = formatBarrierStatement(printer.backend, indent);
@@ -556,6 +581,23 @@ std::string StageEmitter::formatSimdMatrixMultiplyAdd(const Statement& statement
             Strings::format("{} * {}u + sgmColumn + 1u", step, side)));
     source += indent + "}\n";
     return source + barrier;
+}
+
+// HLSL's for scopes its counter to the enclosing block, and FXC warns of a
+// second loop over the same accumulator reusing it, so each later product gets
+// a numbered counter of its own.
+std::string StageEmitter::nameSimdMatrixProductStep(int accumulatorSlot)
+{
+    if (simdMatrixProductCounts.size() <= accumulatorSlot)
+        simdMatrixProductCounts.resize(accumulatorSlot + 1, 0);
+
+    auto earlierProducts = simdMatrixProductCounts[accumulatorSlot]++;
+    auto step = getSimdMatrixName(accumulatorSlot) + "k";
+
+    if (earlierProducts == 0)
+        return step;
+
+    return Strings::concat(step, earlierProducts);
 }
 
 std::string StageEmitter::stageSimdMatrixOperands(const Statement& statement,

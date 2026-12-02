@@ -12,7 +12,6 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
-#include <thread>
 #include <vector>
 
 using namespace nano;
@@ -121,15 +120,15 @@ auto tReadsAStreamWithNoKnownSize = test("Files/readsAStreamWhoseSizeIsUnknown")
     } ignoreSigPipe;
 
     // Another thread, because opening either end of a FIFO blocks until the
-    // other is open. jthread so that a readFile which throws does not destroy it
-    // while joinable and terminate the whole suite.
-    auto writer =
-        std::jthread {[&]
-                      {
-                          auto out = std::ofstream {path, std::ios::binary};
-                          out.write(contents.data(),
-                                    static_cast<std::streamsize>(contents.size()));
-                      }};
+    // other is open. Thread joins on destruction, so a readFile which throws
+    // does not terminate the whole suite.
+    auto writer = eacp::Threads::Thread {
+        [&]
+        {
+            auto out = std::ofstream {path, std::ios::binary};
+            out.write(contents.data(),
+                      static_cast<std::streamsize>(contents.size()));
+        }};
 
     const auto read = eacp::Files::readFile(FilePath {path});
 

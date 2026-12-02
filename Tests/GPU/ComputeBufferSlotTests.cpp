@@ -18,9 +18,6 @@ constexpr auto count = 100;
 static_assert(webgpuBufferBinding(7) == 8);
 static_assert(webgpuBufferBinding(12) == 13);
 static_assert(webgpuBufferBinding(15) == 16);
-static_assert(vulkanComputeBufferBinding(7) == 7);
-static_assert(vulkanComputeBufferBinding(12) == 21);
-static_assert(vulkanComputeBufferBinding(15) == 24);
 static_assert(vulkanComputeUniformBinding == 16);
 
 struct Params
@@ -103,6 +100,13 @@ bool matchesExpected(const Vector<float>& values)
     return true;
 }
 } // namespace
+
+auto tBufferBindings = test("ComputeBufferSlots/vulkanBindingsSkipTheUniform") = []
+{
+    check(vulkanComputeBufferBinding(7) == 7);
+    check(vulkanComputeBufferBinding(12) == 21);
+    check(vulkanComputeBufferBinding(15) == 24);
+};
 
 auto tDeviceReportsSlots = test("ComputeBufferSlots/deviceReportsItsLimit") = []
 {

@@ -1,8 +1,7 @@
 #include "OnlineResourceInternal.h"
 
 #include <eacp/Core/Threads/EventLoop.h>
-
-#include <thread>
+#include <eacp/Core/Threads/Thread.h>
 
 namespace eacp
 {
@@ -18,7 +17,7 @@ void runOnlineResourceFetch(
     std::function<OnlineResource::Result(const HTTP::Response&)> complete,
     std::function<void(OnlineResource::Result)> deliver)
 {
-    std::thread {
+    Threads::launch(
         [prepare = std::move(prepare),
          request = std::move(request),
          partPath = std::move(partPath),
@@ -31,7 +30,7 @@ void runOnlineResourceFetch(
 
             Threads::callAsync([deliver, output = std::move(result)]() mutable
                                { deliver(std::move(output)); });
-        }}
-        .detach();
+        },
+        {.name = "Resource Fetch", .joinAtShutdown = false});
 }
 } // namespace eacp

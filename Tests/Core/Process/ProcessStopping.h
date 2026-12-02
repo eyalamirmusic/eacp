@@ -21,7 +21,7 @@ inline bool waitUntil(const std::function<bool()>& condition,
     const auto end = std::chrono::steady_clock::now() + deadline;
 
     while (!condition() && std::chrono::steady_clock::now() < end)
-        std::this_thread::sleep_for(std::chrono::milliseconds {5});
+        eacp::Time::sleep(eacp::Time::MS {5});
 
     return condition();
 }

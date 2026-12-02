@@ -5,9 +5,6 @@
 #include "../Graphics/Keyboard.h"
 #include "MouseCursor.h"
 #include "FileDrag.h"
-#include "Magnify.h"
-
-#include <eacp/Core/Platform/Platform.h>
 
 #include <functional>
 #include <string>
@@ -52,13 +49,7 @@ enum class MouseButton
 // Whether a press asks for a context menu: the right button anywhere, and on
 // macOS also a Control-click with the left, which is how a one-button mouse or
 // a trackpad without secondary click asks. juce::ModifierKeys::isPopupMenu.
-constexpr bool isPopupMenuClick(MouseButton button, const ModifierKeys& modifiers)
-{
-    if (button == MouseButton::Right)
-        return true;
-
-    return Platform::isMac() && button == MouseButton::Left && modifiers.control;
-}
+bool isPopupMenuClick(MouseButton button, const ModifierKeys& modifiers);
 
 // Where a wheel event sits in a scroll gesture. A notched wheel has no gesture
 // to speak of and always reports None; a trackpad runs Began -> Changed -> Ended

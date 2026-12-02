@@ -1,7 +1,6 @@
 #include "../Common.h"
 #include "StdioCapture.h"
 
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -90,7 +89,7 @@ auto tStreamsWhileRunning = test("Process/inheritStdio/streamsWhileRunning") = [
                 sawItLive = process.isRunning();
                 break;
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds {10});
+            eacp::Time::sleep(eacp::Time::MS {10});
         }
 
         // Kill is asynchronous on Windows; reap before the file cleanup

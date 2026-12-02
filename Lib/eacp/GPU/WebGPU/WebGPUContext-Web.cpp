@@ -663,7 +663,8 @@ wgpu::BindGroup WebGPUBindingTable::makeGroup(WebGPUContext& context,
                 }
                 else
                 {
-                    entry.buffer = context.getEmptyBuffer();
+                    entry.buffer = context.getEmptyBuffer(
+                        binding.kind == WebGPUBindingKind::StorageBuffer);
                     entry.size = emptyBufferBytes;
                 }
                 break;
@@ -977,18 +978,20 @@ wgpu::Sampler WebGPUContext::getSampler(TextureSampling sampling)
     return sampler;
 }
 
-const wgpu::Buffer& WebGPUContext::getEmptyBuffer()
+const wgpu::Buffer& WebGPUContext::getEmptyBuffer(bool writable)
 {
-    if (emptyBuffer == nullptr && isValid())
+    auto& buffer = writable ? emptyWritableBuffer : emptyBuffer;
+
+    if (buffer == nullptr && isValid())
     {
         auto descriptor = wgpu::BufferDescriptor {};
         descriptor.size = emptyBufferBytes;
         descriptor.usage = wgpu::BufferUsage::Uniform | wgpu::BufferUsage::Storage
                            | wgpu::BufferUsage::CopyDst;
-        emptyBuffer = device.CreateBuffer(&descriptor);
+        buffer = device.CreateBuffer(&descriptor);
     }
 
-    return emptyBuffer;
+    return buffer;
 }
 
 wgpu::TextureView WebGPUContext::getEmptyTextureView(const WebGPUBinding& binding)

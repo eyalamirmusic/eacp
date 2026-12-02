@@ -1,5 +1,7 @@
 #include "Backend.h"
 
+#include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Core/Utils/WinInclude.h>
 
@@ -10,11 +12,9 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <utility>
 
 // WinHTTP's WebSocket API (Windows 8 and later) does the framing, the masking
@@ -104,11 +104,7 @@ int webSocketBoundedTimeout(Time::MS timeout)
 
 bool webSocketHasScheme(const std::string& url, std::string_view scheme)
 {
-    if (url.size() < scheme.size())
-        return false;
-
-    return Strings::equalsCaseInsensitive(
-        std::string_view {url}.substr(0, scheme.size()), scheme);
+    return Strings::startsWithCaseInsensitive(url, scheme);
 }
 
 // WinHttpCrackUrl knows nothing of ws:// and wss://, so the scheme becomes the
@@ -272,7 +268,7 @@ public:
         , options(optionsToUse)
         , sink(std::move(sinkToUse))
     {
-        worker = std::thread([this] { run(); });
+        worker.start([this] { run(); });
     }
 
     ~WebSocketTransport() override
@@ -282,8 +278,7 @@ public:
         closeHandle(webSocketHandle);
         closeHandle(requestHandle);
 
-        if (worker.joinable())
-            worker.join();
+        worker.join();
 
         closeHandle(connectionHandle);
     }
@@ -311,7 +306,7 @@ public:
         auto result = DWORD {ERROR_SUCCESS};
 
         {
-            auto lock = std::scoped_lock(sendMutex);
+            auto lock = Threads::ScopedLock(sendMutex);
             result = WinHttpWebSocketSend(socket, type, payload, length);
         }
 
@@ -580,7 +575,7 @@ private:
         auto text = reason.substr(0, (std::size_t) webSocketMaxCloseReasonLength);
         auto length = static_cast<DWORD>(text.size());
 
-        auto lock = std::scoped_lock(sendMutex);
+        auto lock = Threads::ScopedLock(sendMutex);
         WinHttpWebSocketShutdown(
             socket, status, length > 0 ? text.data() : nullptr, length);
     }
@@ -625,19 +620,19 @@ private:
 
     HINTERNET handleOf(HINTERNET& slot)
     {
-        auto lock = std::scoped_lock(handleMutex);
+        auto lock = Threads::ScopedLock(handleMutex);
         return slot;
     }
 
     void adoptHandle(HINTERNET& slot, HINTERNET handle)
     {
-        auto lock = std::scoped_lock(handleMutex);
+        auto lock = Threads::ScopedLock(handleMutex);
         slot = handle;
     }
 
     void closeHandle(HINTERNET& slot)
     {
-        auto lock = std::scoped_lock(handleMutex);
+        auto lock = Threads::ScopedLock(handleMutex);
 
         if (slot)
         {
@@ -657,18 +652,18 @@ private:
     Options options;
     std::shared_ptr<Sink> sink;
 
-    std::mutex handleMutex;
+    Threads::Mutex handleMutex;
     HINTERNET connectionHandle = nullptr;
     HINTERNET requestHandle = nullptr;
     HINTERNET webSocketHandle = nullptr;
 
-    std::mutex sendMutex;
+    Threads::Mutex sendMutex;
 
     std::atomic<bool> tearingDown {false};
     std::atomic<bool> closeRequested {false};
     std::atomic<bool> terminated {false};
 
-    std::thread worker;
+    Threads::Thread worker {{.name = "WebSocket"}};
 };
 
 } // namespace

@@ -4,6 +4,8 @@
 
 #include "../Primitives/Primitives.h"
 
+#include <eacp/Core/Utils/FilePath.h>
+
 #include <memory>
 
 namespace eacp::Graphics

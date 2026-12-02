@@ -2,6 +2,7 @@
 
 #include "Audio.h"
 
+#include <eacp/Core/Utils/FilePath.h>
 #include <eacp/Graphics/Primitives/Primitives.h>
 
 #include <optional>

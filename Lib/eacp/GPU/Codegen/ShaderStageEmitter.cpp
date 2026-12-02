@@ -200,6 +200,7 @@ StageEmitter::StageEmitter(const ShaderGraph& graphToUse,
                            Vector<int> attributeVaryings)
     : printer {graphToUse, backend, locals, std::move(attributeVaryings)}
     , visited(graphToUse.nodeCount())
+    , readVariables(collectReadVariables(graphToUse))
 {
     locals.resize(graphToUse.nodeCount(), -1);
     variablesInScope.resize(graphToUse.variables().size(), 0);
@@ -374,7 +375,7 @@ std::string StageEmitter::emitLoop(const Statement& statement,
         return emitLoopWithContinuing(statement, indent);
 
     auto header = Strings::format(
-        "{}while ({})\n", indent, printer.printReference(statement.value));
+        "{}while ({})\n", indent, printer.printCondition(statement.value));
     return header + printLoopBlock(statement.body, indent);
 }
 
@@ -515,6 +516,9 @@ std::string StageEmitter::emitVariableWrite(const Statement& statement,
     if (getGraph().variableArraySize(statement.slot) > 0)
         return emitArrayWrite(statement, scope);
 
+    if (!readVariables[statement.slot])
+        return {};
+
     auto target = printFieldTarget(getGraph(),
                                    getGraph().variableStructType(statement.slot),
                                    statement.member,
@@ -539,7 +543,7 @@ std::string StageEmitter::emitIf(const Statement& statement, StatementScope& sco
 {
     auto source = defineLocalsInScope({statement.value}, scope);
 
-    auto condition = printer.printReference(statement.value);
+    auto condition = printer.printCondition(statement.value);
     dropStaleLocals(statement, scope.open);
 
     source += Strings::format("{}if ({})\n", scope.indent, condition);
@@ -584,7 +588,7 @@ std::string StageEmitter::emitBreakIf(const Statement& statement,
     auto source = defineLocalsInScope({statement.value}, scope);
     source += Strings::format("{}if ({})\n{}{{\n",
                               scope.indent,
-                              printer.printReference(statement.value),
+                              printer.printCondition(statement.value),
                               scope.indent);
     source += printLoopJump(breakCode, scope.indent + std::string(nestedIndent));
     return source + scope.indent + "}\n";
@@ -939,34 +943,54 @@ std::string StageEmitter::emitAtomic(const Statement& statement,
 
     auto function = getAtomicFunction(statement.atomic, printer.backend);
 
+    if (!readVariables[statement.slot])
+        return source + formatAtomicWithoutResult(function, call);
+
+    return source + formatAtomicWithResult(function, call);
+}
+
+std::string StageEmitter::formatAtomicWithResult(std::string_view function,
+                                                 const AtomicCall& call) const
+{
     if (isMetal())
-        return source
-               + Strings::format("{}{} {} = {}(&{}, {}, memory_order_relaxed);\n",
-                                 call.indent,
-                                 call.type,
-                                 call.name,
-                                 function,
-                                 call.element,
-                                 call.operand);
+        return Strings::format("{}{} {} = {}(&{}, {}, memory_order_relaxed);\n",
+                               call.indent,
+                               call.type,
+                               call.name,
+                               function,
+                               call.element,
+                               call.operand);
 
     if (printer.backend == Backend::Vulkan)
-        return source
-               + Strings::format("{}{} {} = {}({}, {});\n",
-                                 call.indent,
-                                 call.type,
-                                 call.name,
-                                 function,
-                                 call.element,
-                                 call.operand);
+        return Strings::format("{}{} {} = {}({}, {});\n",
+                               call.indent,
+                               call.type,
+                               call.name,
+                               function,
+                               call.element,
+                               call.operand);
 
-    source += Strings::format("{}{} {};\n", call.indent, call.type, call.name);
-    source += Strings::format("{}{}({}, {}, {});\n",
-                              call.indent,
-                              function,
-                              call.element,
-                              call.operand,
-                              call.name);
-    return source;
+    return Strings::format("{}{} {};\n", call.indent, call.type, call.name)
+           + Strings::format("{}{}({}, {}, {});\n",
+                             call.indent,
+                             function,
+                             call.element,
+                             call.operand,
+                             call.name);
+}
+
+std::string StageEmitter::formatAtomicWithoutResult(std::string_view function,
+                                                    const AtomicCall& call) const
+{
+    if (isMetal())
+        return Strings::format("{}{}(&{}, {}, memory_order_relaxed);\n",
+                               call.indent,
+                               function,
+                               call.element,
+                               call.operand);
+
+    return Strings::format(
+        "{}{}({}, {});\n", call.indent, function, call.element, call.operand);
 }
 
 // Metal's compare-exchange is weak and writes the element's value into the

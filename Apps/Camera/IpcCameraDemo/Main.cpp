@@ -1,11 +1,11 @@
 #include <eacp/CameraView/CameraView.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Menu/Menu.h>
+#include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/Network/Network.h>
 
 #include <cstdio>
-#include <cstdlib>
-#include <mutex>
 #include <optional>
 #include <string>
 
@@ -201,7 +201,7 @@ struct IpcCameraApp
         server->onClient = [this](IPC::Messenger& viewer)
         {
             {
-                auto guard = std::lock_guard {viewersMutex};
+                auto guard = Threads::ScopedLock {viewersMutex};
                 viewers.add(&viewer);
             }
 
@@ -210,7 +210,7 @@ struct IpcCameraApp
             viewer.onDisconnected = [this, leaving = &viewer]
             {
                 {
-                    auto guard = std::lock_guard {viewersMutex};
+                    auto guard = Threads::ScopedLock {viewersMutex};
                     viewers.eraseIf([leaving](IPC::Messenger* candidate)
                                     { return candidate == leaving; });
                 }
@@ -312,7 +312,7 @@ struct IpcCameraApp
         if (frame.data() == nullptr || frame.width() <= 0 || frame.height() <= 0)
             return;
 
-        auto guard = std::lock_guard {viewersMutex};
+        auto guard = Threads::ScopedLock {viewersMutex};
 
         if (viewers.size() == 0)
             return;
@@ -401,7 +401,8 @@ struct IpcCameraApp
 
     void armAutoQuit()
     {
-        auto seconds = std::atof(getEnvValue("EACP_DEMO_AUTOQUIT_SECONDS").c_str());
+        auto seconds =
+            Strings::parseOr(getEnvValue("EACP_DEMO_AUTOQUIT_SECONDS"), 0.0);
 
         if (seconds <= 0.0)
             return;
@@ -417,7 +418,7 @@ struct IpcCameraApp
     }
 
     std::optional<IPC::MessageServer> server;
-    std::mutex viewersMutex;
+    Threads::Mutex viewersMutex;
     Vector<IPC::Messenger*> viewers;
     std::optional<Cameras::Camera> camera;
     std::optional<Cameras::CameraView> cameraView;

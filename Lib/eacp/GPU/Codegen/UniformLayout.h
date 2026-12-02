@@ -27,70 +27,23 @@ namespace eacp::GPU
 // vectors, signed and unsigned alike, are not in that position - every backend
 // packs an int2 or a uint2 exactly where it packs a float2 - so those cross like
 // their scalars do.
-constexpr int uniformAlignment(ValueType type)
-{
-    if (isMatrix(type))
-        return 16;
-
-    switch (type)
-    {
-        case ValueType::Float:
-        case ValueType::UInt:
-        case ValueType::Int:
-        case ValueType::Bool:
-            return 4;
-        case ValueType::Float2:
-        case ValueType::UInt2:
-        case ValueType::Int2:
-        case ValueType::Bool2:
-            return 8;
-        default:
-            return 16;
-    }
-}
+int uniformAlignment(ValueType type);
 
 // The distance between two columns of a uniform matrix.
 constexpr int uniformColumnStride = 16;
 
-constexpr int uniformSlotStride(ValueType type)
-{
-    if (type == ValueType::Float3 || type == ValueType::UInt3
-        || type == ValueType::Int3 || type == ValueType::Bool3)
-        return 16;
-
-    if (isMatrix(type))
-        return matrixColumns(type) * uniformColumnStride;
-
-    return byteSize(type);
-}
+int uniformSlotStride(ValueType type);
 
 // Whether MSL holds a uniform matrix as float4 columns rather than as itself:
 // its own two-row matrices pack a column to 8 bytes, not to the stride.
-constexpr bool isMetalWidenedUniform(ValueType type)
-{
-    return isMatrix(type) && matrixRows(type) == 2;
-}
+bool isMetalWidenedUniform(ValueType type);
 
 // How many bytes a field occupies in an HLSL cbuffer or an std140 block, which
 // is where the next one may start: a matrix's last HLSL register holds only its
 // rows, and std140 rounds every column up to the stride.
-constexpr int uniformPackedSize(ValueType type, bool std140)
-{
-    if (!isMatrix(type))
-        return byteSize(type);
+int uniformPackedSize(ValueType type, bool std140);
 
-    auto columns = matrixColumns(type);
-
-    if (std140)
-        return columns * uniformColumnStride;
-
-    return (columns - 1) * uniformColumnStride + matrixRows(type) * 4;
-}
-
-constexpr int alignUp(int value, int alignment)
-{
-    return (value + alignment - 1) / alignment * alignment;
-}
+int alignUp(int value, int alignment);
 
 // The byte offset of every uniform field in the packed block.
 Vector<int> uniformOffsets(const Vector<ValueType>& types);
@@ -99,21 +52,10 @@ Vector<int> uniformOffsets(const Vector<ValueType>& types);
 // value straddling a 16-byte register, it does not align a vector to its size
 // the way MSL does. Wherever this lands below the MSL offset the HLSL emitter
 // inserts explicit pad scalars so both backends read the same packed bytes.
-constexpr int hlslPackedOffset(int cursor, ValueType type)
-{
-    if (isMatrix(type))
-        return alignUp(cursor, 16);
-
-    auto size = byteSize(type);
-    auto crossesRegister = cursor / 16 != (cursor + size - 1) / 16;
-    return crossesRegister ? alignUp(cursor, 16) : cursor;
-}
+int hlslPackedOffset(int cursor, ValueType type);
 
 // std140 sizes a vec3 at 12 bytes where MSL gives 16, so a scalar after one pads.
-constexpr int std140PackedOffset(int cursor, ValueType type)
-{
-    return alignUp(cursor, uniformAlignment(type));
-}
+int std140PackedOffset(int cursor, ValueType type);
 
 int uniformBlockSize(const Vector<ValueType>& types);
 

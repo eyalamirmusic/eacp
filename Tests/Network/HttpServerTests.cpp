@@ -1,9 +1,8 @@
 #include "Common.h"
+#include <eacp/Core/Threads/Mutex.h>
 #include <filesystem>
 #include <fstream>
-#include <thread>
 #include <algorithm>
-#include <mutex>
 
 using namespace nano;
 using eacp::Vector;
@@ -29,13 +28,13 @@ void performServerExchange(Server& server,
                            const Request& clientRequest,
                            ServerExchange& out)
 {
-    auto worker = std::thread();
+    auto worker = eacp::Threads::Thread();
 
     auto stopped = eacp::Threads::runEventLoopFor(
         eacp::Time::MS {5000},
         [&]
         {
-            worker = std::thread(
+            worker.start(
                 [&]
                 {
                     out.clientResponse = clientRequest.perform();
@@ -63,7 +62,7 @@ void performParallelExchange(Server& server,
     out.responses.assign(n, Response());
 
     auto remaining = std::make_shared<std::atomic<int>>(n);
-    auto workers = Vector<std::thread>();
+    auto workers = Vector<eacp::Threads::Thread>();
     workers.reserve(n);
 
     auto stopped = eacp::Threads::runEventLoopFor(
@@ -83,8 +82,7 @@ void performParallelExchange(Server& server,
         });
 
     for (auto& w: workers)
-        if (w.joinable())
-            w.join();
+        w.join();
 
     out.completed = stopped;
     server.stop();
@@ -498,7 +496,7 @@ auto tThreadPoolModeAssignsDistinctRemotePorts =
 
     constexpr auto clients = 4;
 
-    auto remotePortsMutex = std::mutex();
+    auto remotePortsMutex = eacp::Threads::Mutex();
     auto remotePorts = Vector<int>();
     auto arrived = std::atomic<int> {0};
     auto allOpenAtOnce = std::atomic<bool> {false};
@@ -510,7 +508,7 @@ auto tThreadPoolModeAssignsDistinctRemotePorts =
     auto holdUntilAllArrive = [&](const Request& req)
     {
         {
-            auto lock = std::lock_guard(remotePortsMutex);
+            auto lock = eacp::Threads::ScopedLock(remotePortsMutex);
             remotePorts.push_back(req.remotePort);
         }
 
@@ -545,7 +543,7 @@ auto tThreadPoolModeAssignsDistinctRemotePorts =
     for (auto& r: out.responses)
         check(r.statusCode == 200);
 
-    auto lock = std::lock_guard(remotePortsMutex);
+    auto lock = eacp::Threads::ScopedLock(remotePortsMutex);
     check(remotePorts.size() == clients);
     for (auto p: remotePorts)
         check(p > 0 && p != port);
@@ -569,7 +567,7 @@ bool stopCompletesWithin(Server& server,
                          eacp::Time::MS timeout)
 {
     auto stopFinished = std::atomic<bool> {false};
-    auto stopper = std::thread(
+    auto stopper = eacp::Threads::Thread(
         [&]
         {
             server.stop();
@@ -627,13 +625,13 @@ auto tSlowClientNotDroppedByRecvTimeout =
     auto port = server.boundPort();
 
     auto response = std::string();
-    auto worker = std::thread();
+    auto worker = eacp::Threads::Thread();
 
     auto stopped = eacp::Threads::runEventLoopFor(
         eacp::Time::MS {5000},
         [&]
         {
-            worker = std::thread(
+            worker.start(
                 [&]
                 {
                     try

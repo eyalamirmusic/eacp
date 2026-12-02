@@ -123,13 +123,6 @@ std::string FilePath::stem() const
 
 namespace
 {
-bool endsWithCaseInsensitive(std::string_view text, std::string_view suffix)
-{
-    return text.size() >= suffix.size()
-           && Strings::equalsCaseInsensitive(
-               text.substr(text.size() - suffix.size()), suffix);
-}
-
 // One alternative of hasExtension, matched against the file name the way
 // JUCE's hasFileExtension does: "wav" must follow a dot, ".wav" carries its
 // own, so "tar.gz" matches "a.tar.gz" too.
@@ -143,7 +136,7 @@ bool nameHasExtension(std::string_view name, std::string_view ext)
         return dot == std::string_view::npos || dot == 0;
     }
 
-    if (!endsWithCaseInsensitive(name, ext))
+    if (!Strings::endsWithCaseInsensitive(name, ext))
         return false;
 
     if (ext.front() == '.')
@@ -215,7 +208,7 @@ namespace
 {
 std::string executableName()
 {
-    auto name = Files::filenameFromPath(Files::executablePath().str());
+    auto name = Files::executablePath().fileName();
     auto dot = name.find_last_of('.');
 
     if (dot != std::string::npos && dot > 0)

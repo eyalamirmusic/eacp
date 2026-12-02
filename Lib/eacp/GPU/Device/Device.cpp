@@ -2,12 +2,12 @@
 
 #include "../Frame/Frame.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/ThreadUtils.h>
 #include <eacp/Core/Utils/Containers.h>
 #include <eacp/Graphics/Image/Image.h>
 
 #include <cassert>
-#include <mutex>
 #include <typeindex>
 #include <unordered_map>
 
@@ -83,7 +83,7 @@ Texture Device::wrapPixelBuffer(void* nativePixelBuffer)
 
 struct Device::SamplerCache
 {
-    std::mutex mutex;
+    Threads::Mutex mutex;
     std::unordered_map<SamplerDescriptor, Sampler, SamplerDescriptorHash> samplers;
 };
 
@@ -97,7 +97,7 @@ Sampler Device::makeSampler(const SamplerDescriptor& descriptor)
     if (!isValid())
         return {};
 
-    auto lock = std::scoped_lock(samplers->mutex);
+    auto lock = Threads::ScopedLock(samplers->mutex);
     auto& cache = samplers->samplers;
 
     if (auto found = cache.find(descriptor); found != cache.end())
@@ -140,7 +140,7 @@ struct Device::PerDeviceObjects
         }
     }
 
-    std::recursive_mutex mutex;
+    Threads::RecursiveMutex mutex;
     Vector<Entry> entries;
 };
 
@@ -152,7 +152,7 @@ std::shared_ptr<Device::PerDeviceObjects> Device::makePerDeviceObjects()
 void* Device::findOrMakePerDevice(const std::type_info& type,
                                   std::shared_ptr<void> (*make)())
 {
-    auto lock = std::scoped_lock(perDeviceObjects->mutex);
+    auto lock = Threads::ScopedRecursiveLock(perDeviceObjects->mutex);
     auto& entries = perDeviceObjects->entries;
 
     for (auto& entry: entries)

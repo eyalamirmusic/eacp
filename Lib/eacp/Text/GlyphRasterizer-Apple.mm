@@ -5,6 +5,7 @@
 #include "Utf8.h"
 
 #include <eacp/Core/ObjC/CFRef.h>
+#include <eacp/Core/ObjC/Strings.h>
 
 #include <algorithm>
 #include <cmath>
@@ -350,62 +351,6 @@ int weightDistance(int wanted, int have)
     return above ? 2 + (have - wanted) : 1000 + (wanted - have);
 }
 
-// UTF-8 to UTF-16, remembering which byte each code unit came from, so a
-// glyph's string index maps back to an offset in the text the caller gave.
-struct Utf16Text
-{
-    Vector<UniChar> units;
-    Vector<int> byteOf;
-};
-
-Utf16Text toUtf16(std::string_view text)
-{
-    auto result = Utf16Text {};
-    result.units.reserve(text.size());
-    result.byteOf.reserve(text.size() + 1);
-
-    auto index = 0;
-
-    while (index < (int) text.size())
-    {
-        const auto start = index;
-        const auto codepoint = decodeUtf8(text, index);
-
-        if (codepoint <= 0xFFFF)
-        {
-            result.units.add((UniChar) codepoint);
-            result.byteOf.add(start);
-        }
-        else
-        {
-            const auto value = codepoint - 0x10000;
-            result.units.add((UniChar) (0xD800 + (value >> 10)));
-            result.units.add((UniChar) (0xDC00 + (value & 0x3FF)));
-            result.byteOf.add(start);
-            result.byteOf.add(start);
-        }
-    }
-
-    result.byteOf.add((int) text.size());
-
-    return result;
-}
-
-std::string toString(CFStringRef string)
-{
-    if (string == nullptr)
-        return {};
-
-    auto capacity = CFStringGetMaximumSizeForEncoding(CFStringGetLength(string),
-                                                      kCFStringEncodingUTF8)
-                    + 1;
-    auto buffer = std::string(static_cast<std::size_t>(capacity), '\0');
-
-    if (!CFStringGetCString(string, buffer.data(), capacity, kCFStringEncodingUTF8))
-        return {};
-
-    return buffer.c_str();
-}
 } // namespace
 
 struct GlyphRasterizer::Native
@@ -413,8 +358,7 @@ struct GlyphRasterizer::Native
     explicit Native(const FontRequest& requestToUse)
         : request(requestToUse)
     {
-        CFRef<CFStringRef> name(CFStringCreateWithCString(
-            nullptr, request.family.c_str(), kCFStringEncodingUTF8));
+        auto name = Strings::toCFString(request.family);
 
         CFRef<CTFontRef> named(
             CTFontCreateWithName(name, request.pixelSize(), nullptr));
@@ -436,14 +380,14 @@ struct GlyphRasterizer::Native
         CFRef<CFStringRef> postScriptName(CTFontCopyPostScriptName(base.get()));
 
         return request.family != resolved
-               && toString(postScriptName.get()) == request.family;
+               && Strings::toStdString(postScriptName.get()) == request.family;
     }
 
     static std::string familyNameOf(CTFontRef font)
     {
         CFRef<CFStringRef> name(CTFontCopyFamilyName(font));
 
-        return toString(name.get());
+        return Strings::toStdString(name.get());
     }
 
     // One face of the family: its descriptor and where it sits on the axes.
@@ -463,10 +407,7 @@ struct GlyphRasterizer::Native
     void collectFamilyFaces()
     {
         const auto named = namesAFace();
-        CFRef<CFStringRef> family(
-            CFStringCreateWithCString(nullptr,
-                                      named ? request.family.c_str() : resolved.c_str(),
-                                      kCFStringEncodingUTF8));
+        auto family = Strings::toCFString(named ? request.family : resolved);
 
         const void* keys[] = {named ? kCTFontNameAttribute : kCTFontFamilyNameAttribute};
         const void* values[] = {family.get()};
@@ -710,10 +651,12 @@ struct GlyphRasterizer::Native
         if (font == nullptr || text.empty())
             return result;
 
-        const auto utf16 = toUtf16(text);
+        const auto utf16 = toUtf16WithByteOffsets(text);
 
         CFRef<CFStringRef> string(CFStringCreateWithCharacters(
-            nullptr, utf16.units.data(), (CFIndex) utf16.units.size()));
+            nullptr,
+            reinterpret_cast<const UniChar*>(utf16.units.data()),
+            (CFIndex) utf16.units.size()));
 
         const void* keys[] = {kCTFontAttributeName};
         const void* values[] = {font};
@@ -962,8 +905,7 @@ namespace
 // something for any name, so the name of what came back is the answer.
 bool faceResolves(const std::string& postScriptName)
 {
-    CFRef<CFStringRef> name(CFStringCreateWithCString(
-        nullptr, postScriptName.c_str(), kCFStringEncodingUTF8));
+    auto name = Strings::toCFString(postScriptName);
     CFRef<CTFontRef> font(CTFontCreateWithName(name, 12.f, nullptr));
 
     if (!font)
@@ -971,7 +913,7 @@ bool faceResolves(const std::string& postScriptName)
 
     CFRef<CFStringRef> resolved(CTFontCopyPostScriptName(font));
 
-    return toString(resolved.get()) == postScriptName;
+    return Strings::toStdString(resolved.get()) == postScriptName;
 }
 } // namespace
 
@@ -993,14 +935,14 @@ std::optional<RegisteredFont> registerMemoryFont(const void* data, int size)
 
     auto names = RegisteredFont {};
     CFRef<CFStringRef> postScriptName(CGFontCopyPostScriptName(font));
-    names.postScriptName = toString(postScriptName.get());
+    names.postScriptName = Strings::toStdString(postScriptName.get());
 
     CFRef<CTFontRef> face(CTFontCreateWithGraphicsFont(font, 12.f, nullptr, nullptr));
 
     if (face)
     {
         CFRef<CFStringRef> family(CTFontCopyFamilyName(face));
-        names.family = toString(family.get());
+        names.family = Strings::toStdString(family.get());
     }
 
     if (names.family.empty() || names.postScriptName.empty())

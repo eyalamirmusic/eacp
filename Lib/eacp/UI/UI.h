@@ -34,3 +34,6 @@
 #include "Widgets/TouchScroller.h"
 #include "Widgets/Viewport.h"
 #include "Widgets/Widgets.h"
+
+#include <eacp/Graphics/Graphics.h>
+#include <eacp/Text/Text.h>

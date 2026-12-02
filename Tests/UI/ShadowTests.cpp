@@ -1,4 +1,4 @@
-#include <eacp/UI/UI.h>
+#include "Common.h"
 
 #include <NanoTest/NanoTest.h>
 
@@ -34,11 +34,11 @@ struct RoundedFill final : Component
     void paint(UI::Graphics& g) override
     {
         g.setColour(black);
-        g.fillRoundedRect(rect, cornerRadius);
+        g.fillRoundedRect(rect, radii);
     }
 
     Rect rect;
-    float cornerRadius = 0.f;
+    CornerRadii radii;
 };
 
 eacp::Graphics::Image renderOne(Component& content)
@@ -109,7 +109,7 @@ auto tSharpShadowIsAFill = test("Shadow/aShadowWithNoBlurIsTheFillItSpreadsTo") 
 
     auto fill = RoundedFill {};
     fill.rect = {30.f, 30.f, 140.f, 140.f};
-    fill.cornerRadius = 28.f;
+    fill.radii = CornerRadii::all(28.f);
 
     auto shadowImage = renderOne(content);
     auto fillImage = renderOne(fill);
@@ -160,4 +160,75 @@ auto tInsetShadow = test("Shadow/anInsetShadowIsDrawnInsideTheBoxAlone") = []
     check(image.at(100, 51).a > 0.35f, "dark just inside its edge");
     check(image.at(100, 51).a > image.at(100, 55).a, "fading inwards");
     check(image.at(100, 100).a < 0.03f, "and gone by the middle");
+};
+
+auto tShadowRadiiRecorded = test("Shadow/oneRadiusIsFourEqualOnes") = []
+{
+    auto recorder = Recorder {};
+
+    recorder.g.drawShadow({card, 8.f, {}, 4.f});
+    recorder.g.drawShadow({card, CornerRadii {1.f, 2.f, 3.f, 4.f}, {}, 4.f});
+
+    const auto& shapes = recorder.list.getShapes();
+
+    check(shapes.size() == 2);
+    check(shapes[0].radii.topLeft == 8.f && shapes[0].radii.bottomLeft == 8.f);
+    check(shapes[1].radii.topRight == 2.f && shapes[1].radii.bottomLeft == 4.f,
+          "each corner kept");
+    check(shapes[1].blurRadius == 4.f);
+};
+
+auto tSharpShadowPerCorner =
+    test("Shadow/aShadowWithNoBlurKeepsEachCornersRadius") = []
+{
+    if (!GPU::Device::shared().isValid())
+        return;
+
+    auto content = Shadow {};
+    content.shadow = {card, CornerRadii {30.f, 0.f, 10.f, 0.f}, {}, 0.f, 10.f};
+
+    auto fill = RoundedFill {};
+    fill.rect = {40.f, 40.f, 120.f, 120.f};
+    fill.radii = {40.f, 0.f, 20.f, 0.f};
+
+    auto shadowImage = renderOne(content);
+    auto fillImage = renderOne(fill);
+
+    check(shadowImage.at(42, 42).a < 0.02f, "the top-left's 40 cuts its corner");
+    check(shadowImage.at(157, 42).a > 0.98f, "the top-right is square");
+    check(shadowImage.at(157, 157).a < 0.02f, "the bottom-right's 20 cuts it");
+    check(shadowImage.at(42, 157).a > 0.98f, "the bottom-left is square");
+
+    for (auto y = 30; y < 170; y += 3)
+    {
+        for (auto x = 30; x < 170; x += 3)
+        {
+            if (x > 46 && x < 154 && y > 46 && y < 154)
+                continue;
+
+            auto difference =
+                std::abs(shadowImage.at(x, y).a - fillImage.at(x, y).a);
+
+            check(difference < 0.02f, "the fill it spreads to, corner by corner");
+        }
+    }
+};
+
+auto tBlurredShadowPerCorner =
+    test("Shadow/aBlurredBoxIsFainterPastItsRoundedCorner") = []
+{
+    if (!GPU::Device::shared().isValid())
+        return;
+
+    auto content = Shadow {};
+    content.shadow = {card, CornerRadii {40.f, 0.f, 0.f, 0.f}, {}, 20.f};
+
+    auto image = renderOne(content);
+
+    auto pastRound = image.at(43, 43).a;
+    auto pastSquare = image.at(156, 43).a;
+
+    check(pastRound < pastSquare, "the rounded corner casts less");
+    check(std::abs(image.at(156, 156).a - pastSquare) < 0.01f,
+          "and the square ones alike");
 };

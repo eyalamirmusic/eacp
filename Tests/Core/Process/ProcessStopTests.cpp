@@ -75,7 +75,7 @@ auto tRequestStopWhileWaiting =
     check(ProcessStopping::readyFileAppears(marker));
 
     auto exitCode = std::async(std::launch::async, [&] { return process.wait(); });
-    std::this_thread::sleep_for(std::chrono::milliseconds {200});
+    eacp::Time::sleep(eacp::Time::MS {200});
 
     auto sent =
         std::async(std::launch::async, [&] { return process.requestStop(); });

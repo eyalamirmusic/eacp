@@ -8,4 +8,5 @@
 #include "GlyphRasterizer.h"
 #include "ShelfPacker.h"
 #include "TextRenderer.h"
-#include "Utf8.h"
+
+#include <eacp/GPU/GPU.h>

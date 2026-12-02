@@ -1,6 +1,6 @@
 #pragma once
 
-#include <eacp/Core/Core.h>
+#include <eacp/Core/Utils/Common.h>
 
 namespace eacp::Video
 {
@@ -24,11 +24,7 @@ enum class FramePixelFormat
 };
 
 // Bytes one frame of this size and format occupies, tightly packed.
-constexpr int framePixelBytes(FramePixelFormat format, int width, int height)
-{
-    auto pixels = width * height;
-    return format == FramePixelFormat::NV12 ? pixels + pixels / 2 : pixels * 4;
-}
+int framePixelBytes(FramePixelFormat format, int width, int height);
 
 // Which YCbCr matrix a track's chroma was coded with. Not a detail that can be
 // assumed: BT.601 was defined for standard definition and BT.709 for high, and
@@ -65,36 +61,12 @@ struct YuvTransform
 
 // `fullRange` selects between video levels (luma 16-235, chroma 16-240) and the
 // full 0-255 that JPEG-style and some camera sources use.
-constexpr YuvTransform yuvTransformFor(YuvMatrix matrix, bool fullRange)
-{
-    // The red and blue luma weights each matrix is defined by; everything else
-    // follows from them.
-    auto kr = matrix == YuvMatrix::BT709 ? 0.2126f : 0.299f;
-    auto kb = matrix == YuvMatrix::BT709 ? 0.0722f : 0.114f;
-    auto kg = 1.0f - kr - kb;
-
-    auto transform = YuvTransform {};
-
-    transform.lumaOffset = fullRange ? 0.0f : 16.0f / 255.0f;
-    transform.lumaScale = fullRange ? 1.0f : 255.0f / 219.0f;
-    transform.chromaOffset = 128.0f / 255.0f;
-    transform.chromaScale = fullRange ? 1.0f : 255.0f / 224.0f;
-
-    transform.redV = 2.0f * (1.0f - kr);
-    transform.greenU = 2.0f * kb * (1.0f - kb) / kg;
-    transform.greenV = 2.0f * kr * (1.0f - kr) / kg;
-    transform.blueU = 2.0f * (1.0f - kb);
-
-    return transform;
-}
+YuvTransform yuvTransformFor(YuvMatrix matrix, bool fullRange);
 
 // What to assume when a track does not signal its matrix, which is the common
 // case: the definition each standard was written for. 576 is the tallest
 // standard-definition frame.
-constexpr YuvMatrix yuvMatrixForHeight(int height)
-{
-    return height > 576 ? YuvMatrix::BT709 : YuvMatrix::BT601;
-}
+YuvMatrix yuvMatrixForHeight(int height);
 
 // Everything about a decoded frame except its pixels.
 struct FrameInfo

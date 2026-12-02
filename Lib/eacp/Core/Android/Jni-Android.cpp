@@ -1,9 +1,10 @@
 #include "Jni.h"
 
 #include <eacp/Core/Utils/Logging.h>
+#include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Utils/Strings.h>
 
 #include <atomic>
-#include <mutex>
 
 namespace eacp::Jni
 {
@@ -35,73 +36,6 @@ Id found(Lookup& lookup, Id id, const char* name, const char* signature)
     return id;
 }
 
-int sequenceLength(unsigned char lead)
-{
-    if (lead < 0x80)
-        return 1;
-
-    if ((lead & 0xE0) == 0xC0)
-        return 2;
-
-    if ((lead & 0xF0) == 0xE0)
-        return 3;
-
-    if ((lead & 0xF8) == 0xF0)
-        return 4;
-
-    return 0;
-}
-
-char32_t decodeOne(std::string_view utf8, std::size_t& index)
-{
-    constexpr auto replacement = char32_t {0xFFFD};
-    auto lead = (unsigned char) utf8[index++];
-    auto length = sequenceLength(lead);
-
-    if (length == 1)
-        return lead;
-
-    if (length == 0 || index + (std::size_t) length - 1 > utf8.size())
-        return replacement;
-
-    auto codepoint = (char32_t) (lead & (0x7F >> length));
-
-    for (auto i = 1; i < length; ++i)
-    {
-        auto next = (unsigned char) utf8[index];
-
-        if ((next & 0xC0) != 0x80)
-            return replacement;
-
-        codepoint = (codepoint << 6) | (next & 0x3F);
-        ++index;
-    }
-
-    return codepoint > 0x10FFFF ? replacement : codepoint;
-}
-
-std::u16string utf16From(std::string_view utf8)
-{
-    auto result = std::u16string {};
-    result.reserve(utf8.size());
-
-    for (auto index = std::size_t {0}; index < utf8.size();)
-    {
-        auto codepoint = decodeOne(utf8, index);
-
-        if (codepoint < 0x10000)
-        {
-            result.push_back((char16_t) codepoint);
-            continue;
-        }
-
-        codepoint -= 0x10000;
-        result.push_back((char16_t) (0xD800 + (codepoint >> 10)));
-        result.push_back((char16_t) (0xDC00 + (codepoint & 0x3FF)));
-    }
-
-    return result;
-}
 } // namespace
 
 void setJavaVM(JavaVM* vm)
@@ -206,7 +140,7 @@ namespace
 {
 struct StoredActivity final
 {
-    std::mutex lock;
+    Threads::Mutex lock;
     jobject activity = nullptr;
 };
 
@@ -223,7 +157,7 @@ void setActivity(JNIEnv* env, jobject activity)
         return;
 
     auto& stored = storedActivity();
-    auto guard = std::scoped_lock {stored.lock};
+    auto guard = Threads::ScopedLock {stored.lock};
 
     if (stored.activity != nullptr)
         env->DeleteGlobalRef(stored.activity);
@@ -237,7 +171,7 @@ jobject activity(JNIEnv* env)
         return nullptr;
 
     auto& stored = storedActivity();
-    auto guard = std::scoped_lock {stored.lock};
+    auto guard = Threads::ScopedLock {stored.lock};
 
     return stored.activity != nullptr ? env->NewLocalRef(stored.activity) : nullptr;
 }
@@ -310,7 +244,9 @@ std::string toString(JNIEnv* env, jobject text)
     if (text == nullptr)
         return {};
 
-    auto* chars = env->GetStringUTFChars(static_cast<jstring>(text), nullptr);
+    auto* string = static_cast<jstring>(text);
+    const auto length = env->GetStringLength(string);
+    auto* chars = env->GetStringChars(string, nullptr);
 
     if (chars == nullptr)
     {
@@ -318,8 +254,9 @@ std::string toString(JNIEnv* env, jobject text)
         return {};
     }
 
-    auto result = std::string {chars};
-    env->ReleaseStringUTFChars(static_cast<jstring>(text), chars);
+    auto result = Strings::toUtf8({reinterpret_cast<const char16_t*>(chars),
+                                   static_cast<std::size_t>(length)});
+    env->ReleaseStringChars(string, chars);
 
     return result;
 }
@@ -332,7 +269,7 @@ jstring toJava(JNIEnv* env, std::u16string_view text)
 
 jstring toJava(JNIEnv* env, std::string_view utf8)
 {
-    return toJava(env, std::u16string_view {utf16From(utf8)});
+    return toJava(env, std::u16string_view {Strings::toUtf16(utf8)});
 }
 
 jbyteArray toJavaBytes(JNIEnv* env, std::string_view bytes)

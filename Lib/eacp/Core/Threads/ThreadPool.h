@@ -35,6 +35,8 @@ public:
     ThreadPool(const ThreadPool&) = delete;
     ThreadPool& operator=(const ThreadPool&) = delete;
 
+    // Stopped after the app's normal shutdown callbacks, restart() included:
+    // queued work is dropped, running work finishes, and it is usable again.
     static ThreadPool& shared();
     static int defaultThreadCount();
 
@@ -96,7 +98,8 @@ private:
     std::shared_ptr<Tag> tag;
 };
 
-// Stops ThreadPool::shared() if anything ever created it. Called by Apps::run
-// after the app is destroyed and by detachCurrentThreadAsMain. Internal to eacp.
+// Stops ThreadPool::shared() if anything ever created it. The first thread the
+// shared pool starts after each shutdown pass adds this as a
+// ShutdownOrder::last callback (Apps/Shutdown.h). Internal to eacp.
 void stopSharedThreadPool();
 } // namespace eacp::Threads

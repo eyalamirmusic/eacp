@@ -3,6 +3,8 @@
 #include "../Frame/ComputePass.h"
 #include "PackedScalars.h"
 
+#include <eacp/Core/Utils/Strings.h>
+
 #include <algorithm>
 #include <bit>
 #include <cassert>
@@ -139,14 +141,13 @@ bool isStorageWrite(StatementKind kind)
 
 [[maybe_unused]] bool isIdentifier(std::string_view name)
 {
-    auto isLetter = [](char c)
-    { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; };
+    auto isLetter = [](char c) { return Strings::isAsciiLetter(c) || c == '_'; };
 
     if (name.empty() || !isLetter(name.front()))
         return false;
 
     auto isLetterOrDigit = [&isLetter](char c)
-    { return isLetter(c) || (c >= '0' && c <= '9'); };
+    { return isLetter(c) || Strings::isAsciiDigit(c); };
 
     return std::all_of(name.begin(), name.end(), isLetterOrDigit);
 }
@@ -226,6 +227,114 @@ const std::string& graphResourceName(const Vector<std::string>& names, int slot)
     return slot >= 0 && slot < names.size() ? names[slot] : unnamed;
 }
 } // namespace
+
+ShaderStage stageOf(ShaderBuiltIn which)
+{
+    switch (which)
+    {
+        case ShaderBuiltIn::VertexId:
+        case ShaderBuiltIn::InstanceId:
+            return ShaderStage::Vertex;
+
+        case ShaderBuiltIn::FragmentCoordinate:
+        case ShaderBuiltIn::FrontFacing:
+        case ShaderBuiltIn::SampleIndex:
+        case ShaderBuiltIn::SampleMask:
+            return ShaderStage::Fragment;
+
+        case ShaderBuiltIn::LocalIndex:
+        case ShaderBuiltIn::GroupCount:
+        case ShaderBuiltIn::SimdLaneIndex:
+        case ShaderBuiltIn::SimdGroupSize:
+            return ShaderStage::Compute;
+    }
+
+    return ShaderStage::Fragment;
+}
+
+ValueType builtInType(ShaderBuiltIn which)
+{
+    switch (which)
+    {
+        case ShaderBuiltIn::FragmentCoordinate:
+            return ValueType::Float4;
+        case ShaderBuiltIn::FrontFacing:
+            return ValueType::Bool;
+        case ShaderBuiltIn::GroupCount:
+            return ValueType::UInt3;
+        case ShaderBuiltIn::VertexId:
+        case ShaderBuiltIn::InstanceId:
+        case ShaderBuiltIn::SampleIndex:
+        case ShaderBuiltIn::SampleMask:
+        case ShaderBuiltIn::LocalIndex:
+        case ShaderBuiltIn::SimdLaneIndex:
+        case ShaderBuiltIn::SimdGroupSize:
+            return ValueType::UInt;
+    }
+
+    return ValueType::UInt;
+}
+
+bool isFlatSampling(InterpolationSampling sampling)
+{
+    return sampling == InterpolationSampling::First
+           || sampling == InterpolationSampling::Either;
+}
+
+bool isValidInterpolation(ValueType type, Interpolation interpolation)
+{
+    const auto isFlat = interpolation.type == InterpolationType::Flat;
+
+    if (isFlat != isFlatSampling(interpolation.sampling))
+        return false;
+
+    return isFlat || !(isSignedInteger(type) || isUnsignedInteger(type));
+}
+
+Interpolation defaultInterpolation(ValueType type)
+{
+    if (isSignedInteger(type) || isUnsignedInteger(type))
+        return Interpolation::flat();
+
+    return Interpolation::perspective();
+}
+
+bool isStorageAccess(TextureAccess access)
+{
+    return access == TextureAccess::Write || access == TextureAccess::Read
+           || access == TextureAccess::ReadWrite;
+}
+
+bool isLayered(TextureKind kind)
+{
+    return kind == TextureKind::Texture2DArray || kind == TextureKind::Depth2DArray
+           || kind == TextureKind::CubeArray || kind == TextureKind::DepthCubeArray;
+}
+
+bool isDepth(TextureKind kind)
+{
+    return kind == TextureKind::Depth2D || kind == TextureKind::Depth2DArray
+           || kind == TextureKind::DepthCube || kind == TextureKind::DepthCubeArray;
+}
+
+bool isCubeKind(TextureKind kind)
+{
+    return kind == TextureKind::Cube || kind == TextureKind::CubeArray
+           || kind == TextureKind::DepthCube || kind == TextureKind::DepthCubeArray;
+}
+
+bool usesImplicitDerivatives(TextureFunction function)
+{
+    return function == TextureFunction::Sample || function == TextureFunction::Bias
+           || function == TextureFunction::Compare;
+}
+
+bool isComparisonFunction(TextureFunction function)
+{
+    return function == TextureFunction::Compare
+           || function == TextureFunction::CompareLevel
+           || function == TextureFunction::GatherCompare;
+}
 
 struct ShaderGraph::Caches
 {
@@ -616,6 +725,16 @@ int ShaderGraph::addUniform(ValueType type)
     node.index = uniformTypes.size();
     uniformTypes.add(type);
     return add(std::move(node));
+}
+
+void ShaderGraph::setShaderName(const std::string& name)
+{
+    shaderNameText = name;
+}
+
+const std::string& ShaderGraph::shaderName() const
+{
+    return shaderNameText;
 }
 
 void ShaderGraph::nameUniform(int slot, const std::string& name)

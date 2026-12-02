@@ -6,6 +6,7 @@
 
 #include "../Device/Device.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/ThreadUtils.h>
 #include <eacp/Core/Utils/Singleton.h>
 #include <eacp/Core/Utils/Strings.h>
@@ -679,7 +680,7 @@ void D3D12Shared::createDevice()
     auto created = createHardwareOrWarpDevice(onSoftwareRenderer);
 
     {
-        auto lock = std::lock_guard {referenceLock};
+        auto lock = Threads::ScopedLock {referenceLock};
         device = created;
     }
 
@@ -816,7 +817,7 @@ void D3D12Shared::createRootSignatures()
     auto renderSignature = makeRootSignature(device.get(), renderDesc);
 
     {
-        auto lock = std::lock_guard {referenceLock};
+        auto lock = Threads::ScopedLock {referenceLock};
         renderRootSignature = renderSignature;
     }
 
@@ -1042,8 +1043,12 @@ const D3D12Shared::DepthResolveShader&
     desc.DSVFormat = depthAttachmentFormat(withStencil);
     desc.SampleDesc.Count = 1;
 
-    device->CreateGraphicsPipelineState(
+    const auto hr = device->CreateGraphicsPipelineState(
         &desc, __uuidof(ID3D12PipelineState), shader.state.put_void());
+
+    if (FAILED(hr))
+        LOGF("D3D12Context: the depth-resolve pipeline failed (0x{:08X})",
+             static_cast<unsigned>(hr));
 
     return shader;
 }
@@ -1189,28 +1194,32 @@ ID3D12PipelineState* D3D12Shared::getMipShader(int kind)
     desc.pRootSignature = computeRootSignature.get();
     desc.CS = {code->GetBufferPointer(), code->GetBufferSize()};
 
-    device->CreateComputePipelineState(
+    const auto hr = device->CreateComputePipelineState(
         &desc, __uuidof(ID3D12PipelineState), state.put_void());
+
+    if (FAILED(hr))
+        LOGF("D3D12Context: a mip-generation pipeline failed (0x{:08X})",
+             static_cast<unsigned>(hr));
 
     return state.get();
 }
 
 winrt::com_ptr<ID3D12Device> D3D12Shared::deviceReference() const
 {
-    auto lock = std::lock_guard {referenceLock};
+    auto lock = Threads::ScopedLock {referenceLock};
     return device;
 }
 
 winrt::com_ptr<ID3D12RootSignature> D3D12Shared::renderRootSignatureReference() const
 {
-    auto lock = std::lock_guard {referenceLock};
+    auto lock = Threads::ScopedLock {referenceLock};
     return renderRootSignature;
 }
 
 void D3D12Shared::recreateAfterDeviceLoss()
 {
     {
-        auto lock = std::lock_guard {referenceLock};
+        auto lock = Threads::ScopedLock {referenceLock};
         renderRootSignature = nullptr;
     }
 
@@ -1225,7 +1234,7 @@ void D3D12Shared::recreateAfterDeviceLoss()
         state = nullptr;
 
     {
-        auto lock = std::lock_guard {referenceLock};
+        auto lock = Threads::ScopedLock {referenceLock};
         device = nullptr;
     }
 
@@ -1365,6 +1374,64 @@ void D3D12Context::createNullDescriptors()
     }
 }
 
+namespace
+{
+winrt::com_ptr<ID3D12Resource> makeUnboundBuffer(ID3D12Device* device,
+                                                 D3D12_RESOURCE_FLAGS flags)
+{
+    if (device == nullptr)
+        return nullptr;
+
+    D3D12_HEAP_PROPERTIES heap = {};
+    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+
+    D3D12_RESOURCE_DESC desc = {};
+    desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    desc.Width = D3D12_REQ_CONSTANT_BUFFER_ELEMENT_COUNT * 16;
+    desc.Height = 1;
+    desc.DepthOrArraySize = 1;
+    desc.MipLevels = 1;
+    desc.SampleDesc.Count = 1;
+    desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    desc.Flags = flags;
+
+    auto buffer = winrt::com_ptr<ID3D12Resource>();
+
+    if (FAILED(device->CreateCommittedResource(&heap,
+                                               D3D12_HEAP_FLAG_NONE,
+                                               &desc,
+                                               D3D12_RESOURCE_STATE_COMMON,
+                                               nullptr,
+                                               __uuidof(ID3D12Resource),
+                                               buffer.put_void())))
+        return nullptr;
+
+    return buffer;
+}
+
+D3D12_GPU_VIRTUAL_ADDRESS addressOf(const winrt::com_ptr<ID3D12Resource>& buffer)
+{
+    return buffer != nullptr ? buffer->GetGPUVirtualAddress() : 0;
+}
+} // namespace
+
+D3D12_GPU_VIRTUAL_ADDRESS D3D12Context::getUnboundReadBufferAddress()
+{
+    if (unboundReadBuffer == nullptr)
+        unboundReadBuffer = makeUnboundBuffer(getDevice(), D3D12_RESOURCE_FLAG_NONE);
+
+    return addressOf(unboundReadBuffer);
+}
+
+D3D12_GPU_VIRTUAL_ADDRESS D3D12Context::getUnboundWriteBufferAddress()
+{
+    if (unboundWriteBuffer == nullptr)
+        unboundWriteBuffer = makeUnboundBuffer(
+            getDevice(), D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+
+    return addressOf(unboundWriteBuffer);
+}
+
 void D3D12Context::releaseAll()
 {
     retired.clear();
@@ -1386,6 +1453,8 @@ void D3D12Context::releaseAll()
     nullTexture = {};
     nullTextureUAV = {};
     nullSampler = {};
+    unboundReadBuffer = nullptr;
+    unboundWriteBuffer = nullptr;
     fence = nullptr;
     queue = nullptr;
 }

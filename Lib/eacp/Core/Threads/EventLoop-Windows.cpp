@@ -2,15 +2,16 @@
 
 #include "EventLoop.h"
 #include "CallAfter.h"
-#include "ThreadPool.h"
+#include "Mutex.h"
+#include "Thread.h"
 #include "ThreadUtils-Windows.h"
 #include "../App/App.h"
 #include "../Plugins/ModuleInfo.h"
 #include "../Utils/Environment.h"
 #include "../Utils/Singleton.h"
+#include "../Utils/Strings.h"
 
 #include <atomic>
-#include <mutex>
 #include <tlhelp32.h>
 
 namespace eacp::Threads
@@ -63,11 +64,11 @@ struct PendingCallbacks
     {
         // Snap the queue under the lock, then run callbacks outside it
         // so user code can re-enter (e.g. callAsync from inside a
-        // callback won't deadlock on the recursive_mutex but also
+        // callback won't deadlock on the RecursiveMutex but also
         // won't be processed in this pass).
         auto fired = Vector<Callback> {};
         {
-            auto guard = std::lock_guard {mutex};
+            auto guard = ScopedRecursiveLock {mutex};
             fired.assign(pendingCallbacks.begin(), pendingCallbacks.end());
             pendingCallbacks.clear();
         }
@@ -77,17 +78,17 @@ struct PendingCallbacks
 
     void add(const Callback& cb)
     {
-        auto guard = std::lock_guard {mutex};
+        auto guard = ScopedRecursiveLock {mutex};
         pendingCallbacks.add(cb);
     }
 
     void clear()
     {
-        auto guard = std::lock_guard {mutex};
+        auto guard = ScopedRecursiveLock {mutex};
         pendingCallbacks.clear();
     }
 
-    std::recursive_mutex mutex;
+    RecursiveMutex mutex;
     Vector<Callback> pendingCallbacks;
 };
 
@@ -235,7 +236,7 @@ static void CALLBACK quitOnParentDeath(void*, BOOLEAN)
 // image, which holds the callback, is unmapped.
 struct ParentDeathWatchdog
 {
-    std::mutex mutex;
+    Mutex mutex;
     HANDLE parent = nullptr;
     HANDLE wait = nullptr;
 
@@ -284,7 +285,7 @@ static void startParentDeathWatchdog(ParentDeathWatchdog& watchdog)
 static void installParentDeathWatchdog()
 {
     auto& watchdog = getParentDeathWatchdog();
-    auto lock = std::lock_guard {watchdog.mutex};
+    auto lock = ScopedLock {watchdog.mutex};
 
     if (watchdog.attempted)
         return;
@@ -299,7 +300,7 @@ static void installParentDeathWatchdog()
 static void stopParentDeathWatchdog()
 {
     auto& watchdog = getParentDeathWatchdog();
-    auto lock = std::lock_guard {watchdog.mutex};
+    auto lock = ScopedLock {watchdog.mutex};
 
     if (watchdog.wait != nullptr)
         UnregisterWaitEx(watchdog.wait, INVALID_HANDLE_VALUE);
@@ -420,7 +421,7 @@ bool EventLoop::runFor(Time::MS timeout)
         }
 
         auto msg = MSG();
-        while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE))
+        while (!deadline.expired() && PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE))
         {
             if (msg.message == WM_QUIT)
             {
@@ -474,10 +475,10 @@ void stopProcessRootLoop()
     if (getEnvValue("EACP_ROOT_LOOP") != "1")
         return;
 
-    auto thread = getEnvValue("EACP_ROOT_LOOP_THREAD");
+    auto thread = Strings::tryParse<DWORD>(getEnvValue("EACP_ROOT_LOOP_THREAD"));
 
-    if (!thread.empty())
-        PostThreadMessageW((DWORD) std::stoul(thread), WM_QUIT, 0, 0);
+    if (thread)
+        PostThreadMessageW(*thread, WM_QUIT, 0, 0);
 }
 
 void EventLoop::call(Callback func)
@@ -541,14 +542,16 @@ void attachCurrentThreadAsMain()
         PostMessageW(hwnd, WM_EACP_RUN_PENDING, 0, 0);
 }
 
-// The scheduler and the parent watch first, so nothing of ours posts to the
-// window while it goes; a message already posted to a destroyed window is
+// The shutdown callbacks first (app-scoped objects, the shared pool, launched
+// threads), then the scheduler, which none of those threads can now start
+// again, and the parent watch, so nothing of ours posts to the window while it
+// goes; a message already posted to a destroyed window is
 // discarded by the system. The main-thread marker stays: destructors that run
 // while the image unloads still assert they are on it.
 void detachCurrentThreadAsMain()
 {
+    Apps::Detail::runShutdownCallbacks();
     stopCallAfterScheduler();
-    stopSharedThreadPool();
     stopParentDeathWatchdog();
     stopLiveTimers();
     destroyMessageWindow();

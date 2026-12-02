@@ -3,8 +3,10 @@
 #include "ThreadNames.h"
 
 #include <atomic>
-#include <chrono>
 #include <cmath>
+#include <memory>
+#include <stdexcept>
+#include <string>
 #include <thread>
 
 using namespace nano;
@@ -21,7 +23,7 @@ using eacp::Threads::Detail::realtimeSchedulerPriority;
 
 void pause()
 {
-    std::this_thread::sleep_for(std::chrono::milliseconds {20});
+    eacp::Time::sleep(eacp::Time::MS {20});
 }
 
 auto tDefaultIsEmpty = test("Thread/defaultHoldsNoThread") = []
@@ -84,6 +86,26 @@ auto tDestructionJoins = test("Thread/destructionJoins") = []
     }
 
     check(finished);
+};
+
+auto tJoinableAfterBody = test("Thread/staysJoinableAfterTheBodyReturns") = []
+{
+    auto finished = Gate {};
+    auto thread = Thread {[&] { finished.open(); }};
+
+    check(finished.wait());
+    pause();
+    check(thread.isJoinable());
+
+    thread.join();
+    check(!thread.isJoinable());
+
+    thread.start([&] {});
+    pause();
+    check(thread.isJoinable());
+
+    thread.detach();
+    check(!thread.isJoinable());
 };
 
 auto tStartAgain = test("Thread/startAfterARunRunsAgain") = []
@@ -161,6 +183,58 @@ auto tJoinTwice = test("Thread/joinTwiceIsHarmless") = []
 
     check(ran);
     check(!thread.isJoinable());
+};
+
+auto tDetach = test("Thread/detachLetsTheBodyRunOn") = []
+{
+    auto release = Gate {};
+    auto finished = std::make_shared<Gate>();
+    auto ranOnIt = std::make_shared<std::atomic<bool>>(false);
+    auto thread = Thread {};
+
+    thread.start(
+        [&release, finished, ranOnIt, &thread]
+        {
+            release.wait();
+            *ranOnIt = thread.isCurrentThread();
+            finished->open();
+        });
+
+    thread.detach();
+    check(!thread.isJoinable());
+    check(!thread.isRealtime());
+
+    release.open();
+    check(finished->wait());
+    check(*ranOnIt);
+
+    thread.detach();
+    thread.join();
+};
+
+auto tHardwareConcurrency = test("Thread/hardwareConcurrencyCountsCores") = []
+{ check(eacp::Threads::hardwareConcurrency() >= 1); };
+
+auto tYield = test("Thread/yieldCurrentThreadReturns") = []
+{
+    auto stop = std::atomic<bool> {false};
+    auto spins = std::atomic<int> {0};
+
+    auto spinner = Thread {[&]
+                           {
+                               while (!stop)
+                               {
+                                   ++spins;
+                                   eacp::Threads::yieldCurrentThread();
+                               }
+                           }};
+
+    while (spins < 10)
+        eacp::Threads::yieldCurrentThread();
+
+    stop = true;
+    spinner.join();
+    check(spins >= 10);
 };
 
 struct ThreadTraits
@@ -424,5 +498,218 @@ auto tRealtimeMath = test("Thread/realtimeConversionsFollowJuce") = []
     check(audio.periodMs == 0.0);
     check(audio.processingTimeMs == 0.0);
     check(RealtimeOptions::forAudio(0, 48000.0).maxProcessingTimeMs == 0.0);
+};
+
+using eacp::Threads::joinLaunchedThreads;
+using eacp::Threads::launch;
+using eacp::Threads::launchedThreadCount;
+
+// Launches no-op bodies until one launch leaves only itself registered, which
+// means it reaped every thread launched before it.
+bool laterLaunchesReapEverything()
+{
+    for (auto attempt = 0; attempt < 500; ++attempt)
+    {
+        launch([] {});
+
+        if (launchedThreadCount() == 1)
+            return true;
+
+        pause();
+    }
+
+    return false;
+}
+
+auto tLaunchNamed = test("Thread/launchRunsTheBodyWithItsName") = []
+{
+    joinLaunchedThreads();
+
+    auto name = std::string {};
+    launch([&] { name = currentThreadNameForTest(); }, {.name = "Launch Test"});
+    joinLaunchedThreads();
+
+    check(name == "Launch Test");
+    check(launchedThreadCount() == 0);
+};
+
+auto tLaunchMany = test("Thread/manyLaunchesAllRunAndAreReaped") = []
+{
+    joinLaunchedThreads();
+
+    auto runs = std::atomic<int> {0};
+
+    for (auto i = 0; i < 64; ++i)
+        launch([&] { ++runs; });
+
+    check(laterLaunchesReapEverything());
+    joinLaunchedThreads();
+
+    check(runs == 64);
+    check(launchedThreadCount() == 0);
+};
+
+auto tLaunchThrows = test("Thread/aLaunchedBodyThatThrowsIsReaped") = []
+{
+    joinLaunchedThreads();
+
+    launch([] { throw std::runtime_error {"launched body"}; });
+    launch([] { throw 42; });
+
+    check(laterLaunchesReapEverything());
+    joinLaunchedThreads();
+    check(launchedThreadCount() == 0);
+};
+
+auto tLaunchJoined = test("Thread/joinLaunchedThreadsWaitsForARunningBody") = []
+{
+    joinLaunchedThreads();
+
+    auto started = Gate {};
+    auto finished = std::atomic<bool> {false};
+
+    launch(
+        [&]
+        {
+            started.open();
+            pause();
+            pause();
+            finished = true;
+        });
+
+    check(started.wait());
+    check(launchedThreadCount() == 1);
+
+    joinLaunchedThreads();
+    check(finished);
+    check(launchedThreadCount() == 0);
+};
+
+auto tLaunchNested = test("Thread/launchFromALaunchedBody") = []
+{
+    joinLaunchedThreads();
+
+    auto innerName = std::string {};
+
+    auto inner = [&] { innerName = currentThreadNameForTest(); };
+    auto outer = [&] { launch(inner, {.name = "Launch Inner"}); };
+
+    launch(outer, {.name = "Launch Outer"});
+    joinLaunchedThreads();
+
+    check(innerName == "Launch Inner");
+    check(launchedThreadCount() == 0);
+};
+
+auto tLaunchJoinFromInside =
+    test("Thread/joinLaunchedThreadsFromALaunchedBodySkipsItself") = []
+{
+    joinLaunchedThreads();
+
+    auto returned = std::atomic<bool> {false};
+
+    launch(
+        [&]
+        {
+            joinLaunchedThreads();
+            returned = true;
+        });
+
+    joinLaunchedThreads();
+    check(returned);
+    check(launchedThreadCount() == 0);
+};
+
+// Joins until nothing is registered, for bodies released but perhaps not yet
+// marked finished.
+bool drainLaunchedThreads()
+{
+    for (auto attempt = 0; attempt < 500; ++attempt)
+    {
+        joinLaunchedThreads();
+
+        if (launchedThreadCount() == 0)
+            return true;
+
+        pause();
+    }
+
+    return false;
+}
+
+void launchBlockedUntil(const std::shared_ptr<Gate>& release,
+                        const std::shared_ptr<Gate>& started)
+{
+    launch(
+        [release, started]
+        {
+            started->open();
+            release->wait();
+        },
+        {.name = "Launch Unjoined", .joinAtShutdown = false});
+}
+
+auto tLaunchUnjoinedSkipped =
+    test("Thread/joinLaunchedThreadsPassesARunningUnjoinedBody") = []
+{
+    joinLaunchedThreads();
+
+    auto release = std::make_shared<Gate>();
+    auto started = std::make_shared<Gate>();
+    launchBlockedUntil(release, started);
+
+    check(started->wait());
+    joinLaunchedThreads();
+    check(launchedThreadCount() == 1);
+
+    release->open();
+    check(drainLaunchedThreads());
+};
+
+auto tLaunchUnjoinedReaped = test("Thread/anUnjoinedBodyIsReapedOnceItFinishes") = []
+{
+    joinLaunchedThreads();
+
+    auto release = std::make_shared<Gate>();
+    auto started = std::make_shared<Gate>();
+    launchBlockedUntil(release, started);
+
+    check(started->wait());
+    launch([] {});
+    check(launchedThreadCount() >= 1);
+
+    release->open();
+    check(laterLaunchesReapEverything());
+    joinLaunchedThreads();
+    check(launchedThreadCount() == 0);
+};
+
+auto tLaunchDefaultStillJoined =
+    test("Thread/joinLaunchedThreadsStillJoinsDefaultsBesideAnUnjoinedOne") = []
+{
+    joinLaunchedThreads();
+    check(ThreadOptions {}.joinAtShutdown);
+
+    auto release = std::make_shared<Gate>();
+    auto started = std::make_shared<Gate>();
+    launchBlockedUntil(release, started);
+    check(started->wait());
+
+    auto finished = std::make_shared<std::atomic<bool>>(false);
+
+    launch(
+        [finished]
+        {
+            pause();
+            pause();
+            *finished = true;
+        });
+
+    joinLaunchedThreads();
+    check(*finished);
+    check(launchedThreadCount() == 1);
+
+    release->open();
+    check(drainLaunchedThreads());
 };
 } // namespace ThreadTests

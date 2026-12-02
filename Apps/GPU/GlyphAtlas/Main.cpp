@@ -1,7 +1,9 @@
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/Graphics/Graphics.h>
 #include <eacp/Sprites/Sprites.h>
 #include <eacp/Text/Text.h>
 
+#include <algorithm>
 #include <optional>
 #include <string>
 
@@ -162,14 +164,10 @@ struct AtlasTextView final : GPU::GPUView
 
         if (event.keyCode == Graphics::KeyCode::Delete)
         {
-            // Trim a whole UTF-8 sequence, not a byte.
-            while ((int) typed.size() > prefixLength)
+            if ((int) typed.size() > prefixLength)
             {
-                const auto last = (unsigned char) typed.back();
-                typed.pop_back();
-
-                if ((last & 0xc0) != 0x80)
-                    break;
+                const auto kept = Strings::truncateUtf8(typed, typed.size() - 1);
+                typed.resize(std::max(kept.size(), (std::size_t) prefixLength));
             }
         }
         else

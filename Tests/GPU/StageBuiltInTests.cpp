@@ -1,5 +1,7 @@
 #include "Common.h"
 
+#include <cmath>
+
 // The render-stage built-ins of the shader graph: fragmentCoordinate(),
 // vertexId() and instanceId(). Each one is drawn into an R32Float target and
 // read back, so what is pinned is the number a shader gets rather than the

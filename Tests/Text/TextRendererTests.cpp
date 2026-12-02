@@ -1,7 +1,11 @@
 #include "Common.h"
 
+#include <algorithm>
 #include <cmath>
 #include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
 
 // TextRenderer: the layout loop, and above all where a glyph lands.
 //
@@ -324,4 +328,250 @@ auto tMeasureIsScaleIndependent =
                       + std::to_string(reference) + " at 1");
         }
     }
+};
+
+namespace
+{
+constexpr auto spacingViewWidth = 256.f;
+constexpr auto spacingViewHeight = 64.f;
+
+Font spacedFont(float spacing)
+{
+    auto font = Font {defaultMonospaceFamily(), 24.f};
+    font.letterSpacing = spacing;
+
+    return font;
+}
+
+bool isNear(float a, float b, float tolerance = 0.01f)
+{
+    return std::abs(a - b) <= tolerance;
+}
+
+// Draws one string in whatever font the test sets, the pen at a fixed place.
+struct SpacingView final : GPU::GPUView
+{
+    SpacingView()
+    {
+        setSampleCount(1);
+        setBounds({0.f, 0.f, spacingViewWidth, spacingViewHeight});
+    }
+
+    void render(GPU::Frame& frame) override
+    {
+        auto pass = frame.beginPass({{0.f, 0.f, 0.f, 1.f}});
+
+        text.setViewport({spacingViewWidth, spacingViewHeight}, backingScale());
+        text.begin();
+        text.draw(string, {16.f, 44.f}, Graphics::Color::white(), font);
+        text.flush(pass);
+    }
+
+    TextRenderer text;
+    std::string string;
+    Font font;
+};
+
+// The first and last columns carrying ink, or {-1, -1} for none.
+std::pair<int, int> inkColumns(const Graphics::Image& image)
+{
+    auto first = -1;
+    auto last = -1;
+
+    for (auto x = 0; x < image.width(); ++x)
+        for (auto y = 0; y < image.height(); ++y)
+            if (image.at(x, y).r > 0.35f)
+            {
+                if (first < 0)
+                    first = x;
+
+                last = x;
+                break;
+            }
+
+    return {first, last};
+}
+} // namespace
+
+// Tracking goes between characters and not after the last, so n of them grow
+// by n - 1 spacings -- what Clay and CSS lay a line out with. Negative tightens
+// by the same rule.
+auto tLetterSpacingGrowsTheAdvance =
+    test("TextRenderer/letterSpacingGrowsTheAdvanceByOneLessThanTheCount") = []
+{
+    if (!fontAvailable())
+        return;
+
+    auto text = TextRenderer {};
+
+    for (const auto* string: {"HHHH", "Hello, world", "AV"})
+    {
+        const auto count = (float) std::string_view {string}.size();
+        const auto plain = text.measure(string, spacedFont(0.f));
+
+        for (auto spacing: {3.f, 0.5f, -1.f})
+        {
+            const auto spaced = text.measure(string, spacedFont(spacing));
+
+            check(isNear(spaced, plain + spacing * (count - 1.f)),
+                  std::string {string} + " measured " + std::to_string(spaced)
+                      + " at spacing " + std::to_string(spacing) + " against "
+                      + std::to_string(plain) + " unspaced");
+        }
+    }
+
+    // One character has nothing to space from, and nothing has no width.
+    check(isNear(text.measure("H", spacedFont(5.f)),
+                 text.measure("H", spacedFont(0.f))));
+    check(text.measure("", spacedFont(5.f)) == 0.f);
+};
+
+// A base and its combining mark are one cluster, so the mark stays on its
+// base rather than being pushed a spacing away from it.
+auto tLetterSpacingKeepsMarksOnTheirBase =
+    test("TextRenderer/letterSpacingKeepsACombiningMarkOnItsBase") = []
+{
+    if (!fontAvailable())
+        return;
+
+    auto text = TextRenderer {};
+
+    // e, COMBINING ACUTE ACCENT, e: three characters in two clusters.
+    const auto string = utf8Of({U'e', 0x0301, U'e'});
+    const auto plain = text.measure(string, spacedFont(0.f));
+    const auto spaced = text.measure(string, spacedFont(4.f));
+
+    check(isNear(spaced, plain + 4.f),
+          "grew by " + std::to_string(spaced - plain) + ", not one spacing");
+};
+
+// Measuring, laying out and drawing are one walk, so the spacing reaches all
+// three alike: every pen moves right by its index times the spacing, and the
+// advance layoutInto hands back is the one measure reports.
+auto tLetterSpacingMovesEveryPen =
+    test("TextRenderer/letterSpacingMovesEachPenByItsIndex") = []
+{
+    if (!fontAvailable())
+        return;
+
+    auto text = TextRenderer {};
+    text.setViewport({200.f, 100.f}, 2.f);
+
+    auto plain = Vector<PlacedGlyph> {};
+    auto spaced = Vector<PlacedGlyph> {};
+
+    const auto plainAdvance =
+        text.layoutInto(plain, "HHHH", {10.f, 40.f}, spacedFont(0.f));
+    const auto spacedAdvance =
+        text.layoutInto(spaced, "HHHH", {10.f, 40.f}, spacedFont(2.5f));
+
+    check(plain.size() == 4 && spaced.size() == 4);
+    check(isNear(spacedAdvance, plainAdvance + 7.5f));
+    check(isNear(spacedAdvance, text.measure("HHHH", spacedFont(2.5f))));
+
+    for (auto i = 0; i < std::min(plain.size(), spaced.size()); ++i)
+    {
+        check(isNear(spaced[i].pen.x, plain[i].pen.x + 2.5f * (float) i));
+        check(spaced[i].pen.y == plain[i].pen.y);
+        check(spaced[i].key == plain[i].key);
+        check(isNear(spaced[i].destination.x - spaced[i].pen.x,
+                     plain[i].destination.x - plain[i].pen.x));
+    }
+};
+
+// Zero spacing is the layout there was before tracking existed, to the bit.
+auto tZeroLetterSpacingChangesNothing =
+    test("TextRenderer/zeroLetterSpacingIsTheUnspacedLayout") = []
+{
+    if (!fontAvailable())
+        return;
+
+    auto text = TextRenderer {24.f, defaultMonospaceFamily()};
+    text.setViewport({200.f, 100.f}, 1.f);
+
+    auto implicit = Vector<PlacedGlyph> {};
+    auto explicitZero = Vector<PlacedGlyph> {};
+
+    const auto a =
+        text.layoutInto(implicit, "Hi there", {3.f, 30.f}, text.getFont());
+    const auto b =
+        text.layoutInto(explicitZero, "Hi there", {3.f, 30.f}, spacedFont(0.f));
+
+    check(a == b);
+    check(a == text.measure("Hi there"));
+    check(implicit.size() == explicitZero.size());
+
+    for (auto i = 0; i < std::min(implicit.size(), explicitZero.size()); ++i)
+        check(implicit[i].pen.x == explicitZero[i].pen.x);
+};
+
+// Tracking lays a face out and is not a face of its own: a spaced font shares
+// the unspaced one's face and its glyphs.
+auto tLetterSpacingIsNotAFace = test("TextRenderer/letterSpacingIsNotAFace") = []
+{
+    check(sameFace(spacedFont(0.f), spacedFont(3.f)));
+    check(spacedFont(0.f).variant() == spacedFont(3.f).variant());
+};
+
+// What is drawn is as wide as what is measured: the ink of a spaced string
+// reaches exactly as much further right as the measurement says.
+auto tSpacedInkMatchesTheMeasure =
+    test("TextRenderer/spacedInkWidensByWhatMeasureSays") = []
+{
+    if (!GPU::Device::shared().isValid() || !fontAvailable())
+        return;
+
+    auto plainView = SpacingView {};
+    auto spacedView = SpacingView {};
+
+    plainView.string = spacedView.string = "HHHH";
+    plainView.font = spacedFont(0.f);
+    spacedView.font = spacedFont(6.f);
+
+    const auto plain = plainView.renderToImage(1.f);
+    const auto spaced = spacedView.renderToImage(1.f);
+
+    if (!plain.isValid() || !spaced.isValid())
+        return;
+
+    const auto [plainLeft, plainRight] = inkColumns(plain);
+    const auto [spacedLeft, spacedRight] = inkColumns(spaced);
+
+    const auto measured = spacedView.text.measure("HHHH", spacedView.font)
+                          - plainView.text.measure("HHHH", plainView.font);
+
+    check(plainLeft >= 0 && spacedLeft >= 0);
+    check(spacedLeft == plainLeft, "the first glyph does not move");
+    check(std::abs((float) (spacedRight - plainRight) - measured) <= 1.f,
+          "ink widened by " + std::to_string(spacedRight - plainRight)
+              + " pixels against " + std::to_string(measured) + " measured");
+};
+
+// Descent is the face's own, below the baseline and positive, and the three
+// vertical metrics add up to the distance between baselines.
+auto tDescentIsTheFaceMetric =
+    test("TextRenderer/descentIsTheFontMetricsDescent") = []
+{
+    if (!fontAvailable())
+        return;
+
+    auto text = TextRenderer {};
+
+    for (auto size: {11.f, 24.f, 40.f})
+    {
+        const auto font = Font {defaultMonospaceFamily(), size};
+        const auto metrics = text.metrics(font);
+
+        check(text.descent(font) == metrics.descent);
+        check(text.ascent(font) == metrics.ascent);
+        check(metrics.descent > 0.f);
+        check(metrics.descent < metrics.ascent);
+        check(metrics.leading >= 0.f);
+        check(isNear(metrics.ascent + metrics.descent + metrics.leading,
+                     text.lineHeight(font)));
+    }
+
+    // The default-font overloads report the default font.
+    check(text.descent() == text.descent(text.getFont()));
+    check(text.metrics().lineHeight() == text.lineHeight());
 };

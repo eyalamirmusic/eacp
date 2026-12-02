@@ -1,5 +1,7 @@
 #pragma once
 
+#include <eacp/Core/Core.h>
+
 #include "HTTP/HttpAsync.h"
 #include "HTTP/HttpProtocol.h"
 #include "OnlineResource/OnlineResource.h"

@@ -26,8 +26,6 @@ struct ColorVertex
 };
 
 static_assert(webgpuTextureBinding(1) == 18);
-static_assert(vulkanComputeTextureBinding(0) == 8);
-static_assert(vulkanComputeTextureBinding(1) == 9);
 
 bool canTest()
 {
@@ -289,6 +287,12 @@ void drawInto(const Texture& texture, int level, int slice, bool depth = false)
     check(passWidth == extent(texture.width(), level));
 }
 } // namespace
+
+auto tSubresourceComputeBindings = test("Subresource/computeTextureBindings") = []
+{
+    check(vulkanComputeTextureBinding(0) == 8);
+    check(vulkanComputeTextureBinding(1) == 9);
+};
 
 auto tSubresourceRenderLevel = test("Subresource/aPassRendersIntoOneLevel") = []
 {

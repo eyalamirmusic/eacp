@@ -1,9 +1,10 @@
 #include "Common.h"
 
+#include <eacp/Core/Threads/Thread.h>
+
 #include <algorithm>
 #include <chrono>
 #include <sstream>
-#include <thread>
 #include <vector>
 
 using namespace nano;
@@ -31,7 +32,7 @@ double measureWaitForLagAfterResolveMs()
         callAsync([promise] { promise.resolve(7); });
     };
 
-    auto worker = std::thread(resolveLater);
+    auto worker = eacp::Threads::Thread(resolveLater);
 
     auto value = async.waitFor(eacp::Time::MS {1000});
     auto returnedAt = Clock::now();

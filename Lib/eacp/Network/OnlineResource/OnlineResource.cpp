@@ -14,6 +14,7 @@
 
 #include <eacp/Core/Threads/Timer.h>
 
+#include <atomic>
 #include <filesystem>
 #include <stdexcept>
 

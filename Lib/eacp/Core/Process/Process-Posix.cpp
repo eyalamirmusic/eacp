@@ -1,14 +1,14 @@
 #include "Process.h"
 #include "SpawnDirectory-Posix.h"
+#include "../Threads/Mutex.h"
+#include "../Threads/Thread.h"
 #include "../Utils/Environment-Posix.h"
 #include "../Utils/Logging.h"
+#include "../Utils/Time.h"
 
 #include <cerrno>
-#include <chrono>
 #include <csignal>
 #include <cstdlib>
-#include <mutex>
-#include <thread>
 
 #include <fcntl.h>
 #include <spawn.h>
@@ -21,8 +21,11 @@ namespace
 {
 void ignoreSigPipeOnce()
 {
-    static std::once_flag flag;
-    std::call_once(flag, [] { std::signal(SIGPIPE, SIG_IGN); });
+    [[maybe_unused]] static const auto ignored = []
+    {
+        std::signal(SIGPIPE, SIG_IGN);
+        return true;
+    }();
 }
 
 // Copies the parent environment and applies overrides (replaced by name, else
@@ -137,7 +140,7 @@ struct Process::Native
     // pid reused, between the check and the signal.
     bool requestStop()
     {
-        auto lock = std::lock_guard {reapMutex};
+        auto lock = Threads::ScopedLock {reapMutex};
 
         if (pid <= 0 || hasExited())
             return false;
@@ -159,7 +162,7 @@ struct Process::Native
             return;
         }
 
-        auto lock = std::lock_guard {reapMutex};
+        auto lock = Threads::ScopedLock {reapMutex};
 
         if (pid > 0 && !reaped)
             ::kill(-pid, signal);
@@ -203,13 +206,13 @@ struct Process::Native
 
     std::string output() const
     {
-        auto lock = std::lock_guard {bufferMutex};
+        auto lock = Threads::ScopedLock {bufferMutex};
         return outBuffer;
     }
 
     std::string errorOutput() const
     {
-        auto lock = std::lock_guard {bufferMutex};
+        auto lock = Threads::ScopedLock {bufferMutex};
         return errBuffer;
     }
 
@@ -401,14 +404,12 @@ private:
         ::close(out[1]);
         inputFd = in[1];
 
-        outReader =
-            std::thread([this, fd = out[0]] { drain(fd, outBuffer, onOutput); });
+        outReader.start([this, fd = out[0]] { drain(fd, outBuffer, onOutput); });
 
         if (err[0] >= 0)
         {
             ::close(err[1]);
-            errReader =
-                std::thread([this, fd = err[0]] { drain(fd, errBuffer, nullptr); });
+            errReader.start([this, fd = err[0]] { drain(fd, errBuffer, nullptr); });
         }
     }
 
@@ -427,7 +428,7 @@ private:
                 if (onChunk)
                     onChunk(std::string_view {buffer, (std::size_t) count});
 
-                auto lock = std::lock_guard {bufferMutex};
+                auto lock = Threads::ScopedLock {bufferMutex};
                 dest.append(buffer, (std::size_t) count);
             }
             else if (count < 0 && errno == EINTR)
@@ -445,11 +446,8 @@ private:
 
     void joinReaders()
     {
-        if (outReader.joinable())
-            outReader.join();
-
-        if (errReader.joinable())
-            errReader.join();
+        outReader.join();
+        errReader.join();
     }
 
     // The blocking wait leaves the child unreaped (WNOWAIT) and holds no lock,
@@ -466,21 +464,21 @@ private:
 
         if (!blocking)
         {
-            auto lock = std::lock_guard {reapMutex};
+            auto lock = Threads::ScopedLock {reapMutex};
             return hasExited();
         }
 
         for (;;)
         {
             {
-                auto lock = std::lock_guard {reapMutex};
+                auto lock = Threads::ScopedLock {reapMutex};
 
                 if (reapIfExited(WNOHANG))
                     return true;
             }
 
             if (!waitUntilExited())
-                std::this_thread::sleep_for(std::chrono::milliseconds {10});
+                Time::sleep(Time::MS {10});
         }
     }
 
@@ -546,7 +544,7 @@ private:
         if (execFailed)
             return 127;
 
-        auto lock = std::lock_guard {reapMutex};
+        auto lock = Threads::ScopedLock {reapMutex};
 
         if (!reaped)
             return -1;
@@ -568,14 +566,14 @@ private:
     const std::function<void(std::string_view)> onOutput;
     int inputFd = -1;
 
-    std::thread outReader;
-    std::thread errReader;
+    Threads::Thread outReader {{.name = "Process Stdout"}};
+    Threads::Thread errReader {{.name = "Process Stderr"}};
 
-    mutable std::mutex bufferMutex;
+    mutable Threads::Mutex bufferMutex;
     std::string outBuffer;
     std::string errBuffer;
 
-    mutable std::mutex reapMutex;
+    mutable Threads::Mutex reapMutex;
     mutable bool reaped = false;
     mutable int exitStatus = 0;
     bool waitedFor = false;

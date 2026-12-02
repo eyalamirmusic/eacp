@@ -55,6 +55,27 @@ std::string_view wgslUnsignedVectorName(int width)
         Array<std::string_view, 3> {"vec2<u32>", "vec3<u32>", "vec4<u32>"};
     return names[std::clamp(width, 2, 4) - 2];
 }
+
+bool isOneParenthesisedGroup(std::string_view expression)
+{
+    if (!expression.starts_with('(') || !expression.ends_with(')'))
+        return false;
+
+    auto depth = 0;
+
+    for (auto character: expression.substr(0, expression.size() - 1))
+    {
+        if (character == '(')
+            ++depth;
+        else if (character == ')')
+            --depth;
+
+        if (depth == 0)
+            return false;
+    }
+
+    return true;
+}
 } // namespace
 
 int ExprPrinter::findCarryingVarying(int slot) const
@@ -68,6 +89,16 @@ std::string ExprPrinter::printReference(int node) const
         return Strings::format("t{}", locals[node]);
 
     return print(node);
+}
+
+std::string ExprPrinter::printCondition(int node) const
+{
+    auto condition = printReference(node);
+
+    if (!isOneParenthesisedGroup(condition))
+        return condition;
+
+    return condition.substr(1, condition.size() - 2);
 }
 
 // WGSL takes no scalar beside a vector anywhere a built-in's arguments share a

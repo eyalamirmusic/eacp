@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Word.h"
+
 #include <bit>
 #include <cstdint>
 #include <cstring>
@@ -8,8 +10,6 @@
 
 namespace eacp::GPU::CpuCompute
 {
-using Word = std::uint32_t;
-
 namespace Lanes
 {
 constexpr float toFloat(Word word)

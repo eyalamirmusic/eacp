@@ -2,8 +2,11 @@
 
 #include "Encoder-Apple.h"
 
+#include <eacp/Core/ObjC/Strings.h>
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Strings.h>
-#include <eacp/Graphics/Graphics.h>
+#include <eacp/Graphics/Image/Image.h>
+#include <eacp/Graphics/View/View.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -125,7 +128,7 @@ bool AppleEncoder::begin(const FilePath& path, const EncoderSpec& spec)
     width = spec.video.width;
     height = spec.video.height;
 
-    auto* url = [NSURL fileURLWithPath:@(path.c_str())];
+    auto* url = [NSURL fileURLWithPath:Strings::toNSString(path.str())];
     [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
 
     NSError* error = nil;
@@ -187,7 +190,7 @@ bool AppleEncoder::begin(const FilePath& path, const EncoderSpec& spec)
     adaptor = ad;
 
     {
-        auto lock = std::lock_guard {audioMutex};
+        auto lock = Threads::ScopedLock {audioMutex};
         audioInput = audioIn;
         audioFormat = std::move(format);
         audioSpec = spec.audio.value_or(AudioSpec {});
@@ -195,7 +198,7 @@ bool AppleEncoder::begin(const FilePath& path, const EncoderSpec& spec)
 
     // The encoder outlives one recording -- a second start() reuses it -- and
     // the new writer has a session of its own to open.
-    auto lock = std::lock_guard {sessionMutex};
+    auto lock = Threads::ScopedLock {sessionMutex};
     sessionStarted = false;
 
     return true;
@@ -208,7 +211,7 @@ CVPixelBufferPoolRef AppleEncoder::pool() const
 
 void AppleEncoder::startSessionIfNeeded(CMTime pts)
 {
-    auto lock = std::lock_guard {sessionMutex};
+    auto lock = Threads::ScopedLock {sessionMutex};
 
     if (sessionStarted)
         return;
@@ -256,13 +259,13 @@ void AppleEncoder::appendImage(const Graphics::Image& image, double ptsSeconds)
 
 bool AppleEncoder::acceptsAudio() const
 {
-    auto lock = std::lock_guard {audioMutex};
+    auto lock = Threads::ScopedLock {audioMutex};
     return audioInput && audioFormat;
 }
 
 void AppleEncoder::appendAudio(const AudioBuffer& buffer, double ptsSeconds)
 {
-    auto lock = std::lock_guard {audioMutex};
+    auto lock = Threads::ScopedLock {audioMutex};
 
     if (!audioInput || !audioFormat || !buffer.isValid())
         return;
@@ -373,7 +376,7 @@ Threads::Async<void> AppleEncoder::finish()
     [input.get() markAsFinished];
 
     {
-        auto lock = std::lock_guard {audioMutex};
+        auto lock = Threads::ScopedLock {audioMutex};
 
         if (audioInput)
             [audioInput.get() markAsFinished];

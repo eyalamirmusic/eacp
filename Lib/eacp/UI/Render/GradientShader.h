@@ -2,7 +2,7 @@
 
 #include "Gradient.h"
 
-#include <eacp/GPU/GPU.h>
+#include <eacp/GPU/Codegen/ShaderMembers.h>
 
 namespace eacp::UI
 {
@@ -34,23 +34,5 @@ GPU::Float4 gradientFill(const GPU::Float4& flat,
 // A negative row means the ramps had no space for this gradient. The shape is
 // then drawn in its flat colour, which is a picture missing its shading rather
 // than one drawn through a row belonging to somebody else.
-constexpr float packGradient(const GradientFill& fill, float* map, float* ramp)
-{
-    if (fill.isEmpty() || fill.rampV < 0.f)
-        return 0.f;
-
-    const auto& toGradient = fill.toGradientSpace;
-
-    map[0] = toGradient.a;
-    map[1] = toGradient.c;
-    map[2] = toGradient.b;
-    map[3] = toGradient.d;
-
-    ramp[0] = toGradient.tx;
-    ramp[1] = toGradient.ty;
-    ramp[2] = fill.rampV;
-    ramp[3] = (float) (int) fill.spread;
-
-    return fill.kind == GradientFill::Kind::Radial ? 2.f : 1.f;
-}
+float packGradient(const GradientFill& fill, float* map, float* ramp);
 } // namespace eacp::UI

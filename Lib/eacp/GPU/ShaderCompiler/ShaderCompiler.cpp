@@ -9,10 +9,15 @@
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/GPU/Codegen/ShaderBuilder.h>
 #include <eacp/GPU/Codegen/ShaderSets.h>
+#include <eacp/GPU/Shader/CompilationInfo.h>
+#include <eacp/GPU/Shader/PrecompiledD3D12.h>
 #include <eacp/GPU/Shader/PrecompiledNames.h>
+#include <eacp/GPU/Shader/ShaderCompilation.h>
 
 #include <exception>
 #include <functional>
+#include <map>
+#include <memory>
 
 namespace eacp::GPU::ShaderCompiler
 {
@@ -20,11 +25,27 @@ namespace
 {
 using Detail::Blob;
 using Detail::MetalSdk;
+using Precompiled::D3D12Format;
 
 constexpr auto noShaderSetsError =
     "no shader sets: write EACP_SHADER_SET() { visit<MyShader>(); } "
     "(eacp/GPU/Codegen/ShaderSets.h) in a translation unit listed in "
     "eacp_add_precompiled_shaders' SOURCES";
+
+// The compiler each blob format goes through, the settings key that format is
+// recorded under, and the parser for what the compiler prints.
+struct OfflineCompiler
+{
+    std::string_view format;
+    std::string_view name;
+    CompilationInfo (*parseLog)(const CompileLog& log);
+};
+
+constexpr auto metalCompiler = OfflineCompiler {"metal", "Metal", parseMetalLog};
+constexpr auto fxcCompiler = OfflineCompiler {"dxbc", "FXC", parseFxcLog};
+constexpr auto dxcCompiler = OfflineCompiler {"dxil", "DXC", parseDxcLog};
+constexpr auto glslangCompiler =
+    OfflineCompiler {"spirv", "glslang", parseGlslangLog};
 
 struct MetalPlan
 {
@@ -100,7 +121,7 @@ bool isBlobKey(std::string_view text)
     return value && Strings::formatHex(*value) == text;
 }
 
-// <key>.<anything>.metallib, .dxbc or .spv: a name this compiler writes.
+// <key>.<anything>.metallib, .dxbc, .dxil or .spv: a name this compiler writes.
 bool isBlobName(std::string_view name)
 {
     constexpr auto keyLength = std::size_t {16};
@@ -110,7 +131,54 @@ bool isBlobName(std::string_view name)
         return false;
 
     return name.ends_with(".metallib") || name.ends_with(".dxbc")
-           || name.ends_with(".spv");
+           || name.ends_with(".dxil") || name.ends_with(".spv");
+}
+
+using CompilerSettings = std::map<std::string, std::string, std::less<>>;
+
+CompilerSettings parseSettings(const std::string& text)
+{
+    auto settings = CompilerSettings {};
+    auto start = std::size_t {0};
+
+    while (start < text.size())
+    {
+        auto end = text.find('\n', start);
+
+        if (end == std::string::npos)
+            end = text.size();
+
+        auto line = std::string_view {text}.substr(start, end - start);
+        auto colon = line.find(": ");
+
+        if (colon != std::string_view::npos)
+            settings.emplace(line.substr(0, colon), line.substr(colon + 2));
+
+        start = end + 1;
+    }
+
+    return settings;
+}
+
+std::string settingsTextOf(const CompilerSettings& settings)
+{
+    auto text = std::string {};
+
+    for (const auto& [format, value]: settings)
+        text += Strings::concat(format, ": ", value, "\n");
+
+    return text;
+}
+
+std::string dxcSettingsOf(const std::string& version,
+                          const Vector<std::string>& arguments)
+{
+    auto text = Strings::concat("dxc ", version);
+
+    for (const auto& argument: arguments)
+        text += Strings::concat(" ", argument);
+
+    return text;
 }
 
 std::string manifestTextOf(const Vector<FilePath>& blobs)
@@ -148,6 +216,13 @@ public:
             return fail(
                 "DXBC can only be compiled on a Windows host; pass --no-dxbc");
 
+        if (options.dxbc)
+            settings["dxbc"] = Strings::concat(
+                "fxc ", Fxc::optimizationName(options.fxcOptimization));
+
+        if (options.dxil && !prepareDxil())
+            return false;
+
         if (options.spirv)
         {
             spirvTargets = Detail::spirvTargets();
@@ -157,6 +232,7 @@ public:
                             "compiler (EACP_BUILD_SPIRV is off); pass --no-spirv");
         }
 
+        recorded = parseSettings(Files::readFile(settingsPath()));
         return true;
     }
 
@@ -166,12 +242,16 @@ public:
             return;
 
         current = describeShader(set, graph, shader);
+        currentShaderName = shader.shaderName();
+
+        if (currentShaderName.empty())
+            currentShaderName = current;
 
         if (options.metal)
             compileMetal(shader);
 
-        if (options.dxbc && !failed())
-            compileDxbc(shader);
+        if ((options.dxbc || options.dxil) && !failed())
+            compileD3D12(shader);
 
         if (options.spirv && !failed())
             compileSpirv(shader);
@@ -208,7 +288,63 @@ public:
         return false;
     }
 
+    void writeSettings()
+    {
+        try
+        {
+            Files::writeFileAtomically(settingsPath(), settingsTextOf(settings));
+        }
+        catch (const std::exception& error)
+        {
+            fail(Strings::concat(
+                "cannot write ", settingsPath().str(), ": ", error.what()));
+        }
+    }
+
 private:
+    FilePath settingsPath() const
+    {
+        return outputDirectory / std::string {settingsFileName};
+    }
+
+    // A format with no settings is current by its name alone.
+    bool isCurrent(std::string_view format) const
+    {
+        auto now = settings.find(format);
+
+        if (now == settings.end())
+            return true;
+
+        auto before = recorded.find(format);
+        return before != recorded.end() && before->second == now->second;
+    }
+
+    bool prepareDxil()
+    {
+        if (!Platform::isWindows())
+            return fail(
+                "DXIL can only be compiled on a Windows host; leave out --dxc");
+
+        if (options.dxcDirectory.empty())
+            return fail("DXIL needs DXC: pass --dxc <dir>, the folder holding "
+                        "dxcompiler.dll");
+
+        dxil = std::make_unique<Detail::DxilCompiler>(options.dxcDirectory,
+                                                      options.dxcArguments);
+
+        if (!dxil->isValid())
+            return fail(Strings::concat(
+                "cannot load DXC from ",
+                options.dxcDirectory.str(),
+                ": ",
+                dxil->error(),
+                ". --dxc has to name a folder holding dxcompiler.dll, such as a "
+                "DirectX Shader Compiler release's bin/x64 or bin/arm64"));
+
+        settings["dxil"] = dxcSettingsOf(dxil->version(), options.dxcArguments);
+        return true;
+    }
+
     bool prepareMetal()
     {
         if (auto invalid = invalidMinimumOs(options))
@@ -257,11 +393,12 @@ private:
 
             produce(Precompiled::resourceName(key, plan.sdk.suffix),
                     Strings::concat(target.sdk.name, " ", target.languageStandard),
+                    metalCompiler,
                     [&] { return Detail::compileMetal(target, text); });
         }
     }
 
-    void compileDxbc(const ShaderGraph& shader)
+    void compileD3D12(const ShaderGraph& shader)
     {
         auto generated = buildShader(shader, ShaderBackend::DirectX).source;
 
@@ -270,27 +407,46 @@ private:
 
         auto key = Precompiled::keyFor(generated);
 
-        auto stage = [&](std::string_view suffix,
+        auto stage = [&](ShaderStage shaderStage,
                          const std::string& entry,
-                         const char* profile)
+                         const char* fxcProfile)
         {
-            produce(
-                Precompiled::resourceName(key, suffix),
-                profile,
-                [&]
-                { return Detail::compileDxbc(generated.source, entry, profile); });
+            if (options.dxbc)
+                produce(
+                    Precompiled::resourceName(
+                        key,
+                        Precompiled::d3d12Suffix(D3D12Format::dxbc, shaderStage)),
+                    fxcProfile,
+                    fxcCompiler,
+                    [&]
+                    {
+                        return Detail::compileDxbc(generated.source,
+                                                   entry,
+                                                   fxcProfile,
+                                                   options.fxcOptimization);
+                    });
+
+            if (options.dxil)
+                produce(
+                    Precompiled::resourceName(
+                        key,
+                        Precompiled::d3d12Suffix(D3D12Format::dxil, shaderStage)),
+                    "DXIL",
+                    dxcCompiler,
+                    [&]
+                    { return dxil->compile(generated.source, entry, shaderStage); });
         };
 
         if (generated.isCompute())
         {
-            stage(Precompiled::computeDxbcSuffix, generated.computeEntry, "cs_5_0");
+            stage(ShaderStage::Compute, generated.computeEntry, "cs_5_0");
             return;
         }
 
-        stage(Precompiled::vertexDxbcSuffix, generated.vertexEntry, "vs_5_0");
+        stage(ShaderStage::Vertex, generated.vertexEntry, "vs_5_0");
 
         if (generated.hasFragment())
-            stage(Precompiled::pixelDxbcSuffix, generated.fragmentEntry, "ps_5_0");
+            stage(ShaderStage::Fragment, generated.fragmentEntry, "ps_5_0");
     }
 
     void compileSpirv(const ShaderGraph& shader)
@@ -309,6 +465,7 @@ private:
                 produce(Precompiled::spirvResourceName(key, target, spirvStage),
                         Strings::concat(Spirv::targetName(target),
                                         Precompiled::spirvStageSuffix(spirvStage)),
+                        glslangCompiler,
                         [&]
                         {
                             return Detail::compileSpirv(
@@ -331,6 +488,7 @@ private:
 
     void produce(const std::string& fileName,
                  const std::string& what,
+                 const OfflineCompiler& compiler,
                  const std::function<Blob()>& compileBlob)
     {
         if (failed())
@@ -341,7 +499,7 @@ private:
         if (report.blobs.contains(path))
             return;
 
-        if (Files::isFile(path))
+        if (Files::isFile(path) && isCurrent(compiler.format))
         {
             report.blobs.add(path);
             note("present  " + path.str());
@@ -350,18 +508,8 @@ private:
 
         auto blob = compileBlob();
 
-        if (!blob.succeeded)
-        {
-            auto log = blob.log.empty()
-                           ? std::string {"the compiler reported nothing"}
-                           : blob.log;
-            fail(
-                Strings::concat(current, " did not compile for ", what, ":\n", log));
+        if (!isCleanCompile(blob, compiler, what))
             return;
-        }
-
-        if (!blob.log.empty())
-            note(blob.log);
 
         try
         {
@@ -378,6 +526,39 @@ private:
         note("compiled " + path.str());
     }
 
+    // Hands the compile to the shader compilation handler, and fails the run on
+    // an error, or on a warning under Options::warningsAsErrors.
+    bool isCleanCompile(const Blob& blob,
+                        const OfflineCompiler& compiler,
+                        const std::string& what)
+    {
+        auto compilation = ShaderCompilation {};
+        compilation.shaderName = currentShaderName;
+        compilation.info = compiler.parseLog({blob.log, {}, !blob.succeeded});
+        compilation.compiler = compiler.name;
+        GPU::Detail::handleShaderCompilation(compilation);
+
+        if (!blob.succeeded)
+        {
+            auto log = blob.log.empty()
+                           ? std::string {"the compiler reported nothing"}
+                           : blob.log;
+            return fail(
+                Strings::concat(current, " did not compile for ", what, ":\n", log));
+        }
+
+        if (!options.warningsAsErrors || !compilation.info.hasWarnings())
+            return true;
+
+        return fail(
+            Strings::concat(current,
+                            " compiled with warnings for ",
+                            what,
+                            ", which are errors here "
+                            "(EACP_SHADER_WARNINGS_AS_ERRORS):\n",
+                            describeShaderCompilationDiagnostics(compilation)));
+    }
+
     void note(std::string_view line) const
     {
         if (options.verbose)
@@ -389,7 +570,11 @@ private:
     FilePath outputDirectory;
     Vector<MetalPlan> metalPlans;
     Vector<Spirv::Target> spirvTargets;
+    std::unique_ptr<Detail::DxilCompiler> dxil;
+    CompilerSettings settings;
+    CompilerSettings recorded;
     std::string current;
+    std::string currentShaderName;
 };
 
 void writeManifest(const Options& options, Report& report)
@@ -482,6 +667,7 @@ Report compile(const Options& options, const Vector<ShaderSet>& sets)
     if (report.succeeded())
     {
         session.removeSupersededBlobs();
+        session.writeSettings();
         writeManifest(options, report);
     }
     else
@@ -527,6 +713,8 @@ int runMain(int argc, const char* const* argv, const Vector<ShaderSet>& sets)
     auto noMetal = false;
     auto noDxbc = false;
     auto noSpirv = false;
+    auto fxcOptimization =
+        std::string {Fxc::optimizationName(options.fxcOptimization)};
 
     auto cli = Args::Parser {
         "ShaderCompiler",
@@ -547,14 +735,36 @@ int runMain(int argc, const char* const* argv, const Vector<ShaderSet>& sets)
         .defaultText("macosx=11.0, iphoneos=15.0, iphonesimulator=15.0");
     cli.flag("--no-metal", noMetal, "build no metallib");
     cli.flag("--no-dxbc", noDxbc, "build no DXBC");
+    cli.option(
+           "--fxc-optimization", fxcOptimization, "the level FXC compiles DXBC at")
+        .choices({"default", "skip", "0", "1", "2", "3"});
+    cli.option("--dxc",
+               options.dxcDirectory,
+               "compile DXIL too, with the dxcompiler.dll in this folder")
+        .hint("<dir>");
     cli.flag("--no-spirv", noSpirv, "build no SPIR-V");
+    cli.flag("--warnings-as-errors",
+             options.warningsAsErrors,
+             "fail on a shader compiler warning");
     cli.flag("--verbose", options.verbose, "print every blob");
 
     if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
         return *code;
 
+    setShaderCompilationHandler(
+        [warningsAsErrors =
+             options.warningsAsErrors](const ShaderCompilation& compilation)
+        {
+            if (!warningsAsErrors && !compilation.info.hasErrors())
+                printShaderCompilationDiagnostics(compilation);
+        });
+
+    options.fxcOptimization =
+        Fxc::parseOptimization(fxcOptimization).value_or(options.fxcOptimization);
+
     options.metal = options.metal && !noMetal;
     options.dxbc = options.dxbc && !noDxbc;
+    options.dxil = !options.dxcDirectory.empty();
     options.spirv = options.spirv && !noSpirv;
 
     return run(options, sets);

@@ -2,12 +2,12 @@
 
 #include "MetalErrors-Apple.h"
 
+#include <eacp/Core/ObjC/Strings.h>
 #include <eacp/Core/Utils/Logging.h>
+#include <eacp/Core/Utils/Time.h>
 
 #include <atomic>
-#include <chrono>
 #include <string>
-#include <thread>
 
 namespace eacp::GPU::Detail
 {
@@ -51,7 +51,7 @@ std::string extraInfo(NSError* error)
     if (info.count == 0)
         return {};
 
-    return info.description.UTF8String;
+    return Strings::toStdString(info.description);
 }
 
 std::string describe(NSError* error)
@@ -59,9 +59,9 @@ std::string describe(NSError* error)
     if (error == nil)
         return "no error was reported";
 
-    auto text = std::string("domain ") + error.domain.UTF8String + ", code "
+    auto text = "domain " + Strings::toStdString(error.domain) + ", code "
                 + std::to_string((long) error.code) + ": "
-                + error.localizedDescription.UTF8String;
+                + Strings::toStdString(error);
 
     if (auto extra = extraInfo(error); !extra.empty())
         text += "\n" + extra;
@@ -85,7 +85,7 @@ void logCommandBufferFailure(id<MTLCommandBuffer> buffer)
         return;
     }
 
-    auto label = buffer.label != nil ? std::string(buffer.label.UTF8String) : "";
+    auto label = Strings::toStdString(buffer.label);
 
     LOG("eacp: a Metal command buffer failed on the GPU",
         label.empty() ? "" : " (" + label + ")",
@@ -125,7 +125,7 @@ void logBuildFailure(const char* what, NSError* error, int attempt, bool retryin
 
 void waitBeforeBuildRetry(int attempt)
 {
-    std::this_thread::sleep_for(std::chrono::milliseconds(50 * attempt * attempt));
+    Time::sleep(Time::MS {50 * attempt * attempt});
 }
 
 void reportFailureOf(id<MTLCommandBuffer> buffer)

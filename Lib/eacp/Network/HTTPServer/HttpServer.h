@@ -2,6 +2,8 @@
 
 #include "../HTTP/Http.h"
 
+#include <stdexcept>
+
 namespace eacp::HTTP
 {
 
@@ -60,45 +62,18 @@ using StreamingRouteFinder =
 template <typename Handler>
 struct RouteTable
 {
-    void add(const std::string& method, const std::string& path, Handler handler)
-    {
-        constexpr auto wildcardSuffix = std::string_view("/*");
-
-        if (path.ends_with(wildcardSuffix))
-            prefixes[method + " " + path.substr(0, path.size() - 1)] =
-                std::move(handler);
-        else
-            exact[method + " " + path] = std::move(handler);
-    }
+    void add(const std::string& method, const std::string& path, Handler handler);
 
     std::optional<Handler> find(const std::string& method,
-                                const std::string& path) const
-    {
-        auto key = method + " " + path;
-
-        if (auto match = exact.find(key); match != exact.end())
-            return match->second;
-
-        auto longestMatch = std::optional<Handler>();
-        auto longestLength = std::size_t {0};
-
-        for (const auto& [prefix, handler]: prefixes)
-        {
-            if (key.starts_with(prefix) && key.size() > prefix.size()
-                && prefix.size() > longestLength)
-            {
-                longestMatch = handler;
-                longestLength = prefix.size();
-            }
-        }
-
-        return longestMatch;
-    }
+                                const std::string& path) const;
 
 private:
     std::map<std::string, Handler> exact;
     std::map<std::string, Handler> prefixes;
 };
+
+extern template struct RouteTable<RequestHandler>;
+extern template struct RouteTable<StreamingRequestHandler>;
 
 struct Server
 {

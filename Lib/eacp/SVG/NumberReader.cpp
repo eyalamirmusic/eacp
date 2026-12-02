@@ -1,25 +1,75 @@
 #include "NumberReader.h"
 
+#include <eacp/Core/Utils/Strings.h>
+
 namespace eacp::SVG
 {
 
 namespace
 {
-bool isAsciiSpace(char c)
-{
-    return std::isspace(static_cast<unsigned char>(c)) != 0;
-}
-
-bool isAsciiDigit(char c)
-{
-    return std::isdigit(static_cast<unsigned char>(c)) != 0;
-}
-
 bool isNumberStart(char c)
 {
-    return isAsciiDigit(c) || c == '-' || c == '+' || c == '.';
+    return Strings::isAsciiDigit(c) || c == '-' || c == '+' || c == '.';
+}
+
+// The number at pos, which moves past it; an 'e' with no digits after it is
+// consumed but left out of the returned text.
+std::string_view scanNumber(std::string_view src, int& pos)
+{
+    auto atEnd = [&] { return pos >= (int) src.size(); };
+    auto peek = [&] { return src[(size_t) pos]; };
+    auto skipDigits = [&]
+    {
+        while (!atEnd() && Strings::isAsciiDigit(peek()))
+            ++pos;
+    };
+
+    const auto start = pos;
+
+    if (!atEnd() && (peek() == '-' || peek() == '+'))
+        ++pos;
+
+    skipDigits();
+
+    if (!atEnd() && peek() == '.')
+    {
+        ++pos;
+        skipDigits();
+    }
+
+    auto end = pos;
+
+    if (!atEnd() && (peek() == 'e' || peek() == 'E'))
+    {
+        ++pos;
+        if (!atEnd() && (peek() == '-' || peek() == '+'))
+            ++pos;
+
+        const auto exponentDigits = pos;
+        skipDigits();
+
+        if (pos > exponentDigits)
+            end = pos;
+    }
+
+    return src.substr((size_t) start, (size_t) (end - start));
+}
+
+std::optional<float> parseScanned(std::string_view number)
+{
+    if (number.starts_with('+'))
+        number.remove_prefix(1);
+
+    return Strings::tryParse<float>(number);
 }
 } // namespace
+
+float parseNumberOr(std::string_view text, float fallback)
+{
+    auto pos = 0;
+    return parseScanned(scanNumber(Strings::trimmedView(text), pos))
+        .value_or(fallback);
+}
 
 bool NumberReader::atEnd() const
 {
@@ -33,7 +83,7 @@ char NumberReader::peek() const
 
 void NumberReader::skipWhitespaceAndCommas()
 {
-    while (!atEnd() && (isAsciiSpace(peek()) || peek() == ','))
+    while (!atEnd() && (Strings::isAsciiSpace(peek()) || peek() == ','))
         ++pos;
 }
 
@@ -59,36 +109,7 @@ bool NumberReader::readFlag()
 float NumberReader::readFloat()
 {
     skipWhitespaceAndCommas();
-
-    auto start = pos;
-
-    if (!atEnd() && (peek() == '-' || peek() == '+'))
-        ++pos;
-
-    while (!atEnd() && isAsciiDigit(peek()))
-        ++pos;
-
-    if (!atEnd() && peek() == '.')
-    {
-        ++pos;
-        while (!atEnd() && isAsciiDigit(peek()))
-            ++pos;
-    }
-
-    if (!atEnd() && (peek() == 'e' || peek() == 'E'))
-    {
-        ++pos;
-        if (!atEnd() && (peek() == '-' || peek() == '+'))
-            ++pos;
-        while (!atEnd() && isAsciiDigit(peek()))
-            ++pos;
-    }
-
-    if (pos == start)
-        return 0.f;
-
-    return std::stof(
-        std::string(src.substr((size_t) start, (size_t) (pos - start))));
+    return parseScanned(scanNumber(src, pos)).value_or(0.f);
 }
 
 } // namespace eacp::SVG

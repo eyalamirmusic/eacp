@@ -1,11 +1,8 @@
 #pragma once
 
-#include "../Platform/Platform.h"
-#include "../Threads/CallAfter.h"
-#include "../Threads/EventLoop.h"
-#include "../Threads/ThreadPool.h"
 #include "../Utils/Common.h"
 #include "AppEnvironment.h"
+#include "Shutdown.h"
 
 namespace eacp::Apps
 {
@@ -47,9 +44,10 @@ void quit();
 // `returnValue`.
 void quit(int returnValue);
 
-// Destroys the current app instance and recreates it via run<T>()'s
-// factory. Safe to call from any thread; returns immediately and the
-// recreate happens on the next runloop tick.
+// Destroys the current app instance, runs the shutdown callbacks
+// (addShutdownCallback), and recreates the app via run<T>()'s factory. Safe to
+// call from any thread; returns immediately and the recreate happens on the
+// next runloop tick.
 void restart();
 
 // Hands `url` to the OS for its registered handler (e.g. the default
@@ -251,39 +249,18 @@ AppFactory makeAppFactory(Args&&... args)
     return [... capturedArgs = std::forward<Args>(args)]
     { getGlobalApp().template create<App<T>>(capturedArgs...); };
 }
+
+// run<T>()'s body once the factory is built: installs it, then either hands
+// it to the host's loop (in a dynamic library) or runs the loop with it and
+// tears the app down after.
+int runAppFactory(const AppFactory& createFunc);
 } // namespace Detail
 
 template <typename T, typename... Args>
 int run(Args&&... args)
 {
-    auto createFunc = Detail::makeAppFactory<T>(std::forward<Args>(args)...);
-    getAppFactory() = createFunc;
-
-    // In a dynamic library the process executable owns the root loop —
-    // running one here would fight it (or, under a foreign host, steal its
-    // app delegate). Schedule the app onto the host's loop and return
-    // immediately; the app is destroyed when the library's image is torn
-    // down, after the host's loop has exited.
-    if (Platform::isDLL())
-    {
-        Detail::runAsPlugin(createFunc);
-        return 0;
-    }
-
-    setReturnValue(0);
-    Threads::runEventLoop(createFunc);
-    // The single teardown point: the app is constructed on the first loop
-    // tick and destroyed here on the main thread once the loop has fully
-    // exited, so no native event delivery or nested pump can still be
-    // referencing the views. Apps::quit() only stops the loop. On the web,
-    // unless the executable links eacp-core-nested-pump, runEventLoop does
-    // not return: it unwinds this stack to the browser as an exception would,
-    // running the destructors of every caller's locals before the app is
-    // constructed, and quit() does these steps itself (EventLoop-Web.cpp).
-    destroyApp();
-    Threads::stopSharedThreadPool();
-    Threads::stopCallAfterScheduler();
-    return getReturnValue();
+    return Detail::runAppFactory(
+        Detail::makeAppFactory<T>(std::forward<Args>(args)...));
 }
 
 // argc/argv overload — captures the command line (see commandLineArgs)

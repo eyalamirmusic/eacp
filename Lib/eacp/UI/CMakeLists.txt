@@ -14,7 +14,6 @@ target_sources(eacp-ui PRIVATE
         Graphics/Graphics.cpp
         Host/ComponentHost.cpp
         Host/ComponentHostShaders.cpp
-        Render/ClipShader.cpp
         Render/CoverageAtlas.cpp
         Render/DrawList.cpp
         Render/DrawPlayer.cpp

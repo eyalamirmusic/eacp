@@ -3,6 +3,8 @@ set(core_test_sources
         AlertTests.cpp
         AllocationCount.cpp
         AppAffordanceTests.cpp
+        # Runs ShutdownHarness as a child for the cases that need Apps::run.
+        AppShutdownTests.cpp
         AppTests.cpp
         ArgsTests.cpp
         AsyncCoroutineTests.cpp
@@ -26,6 +28,7 @@ set(core_test_sources
         FilesOpenTests.cpp
         FilesTests.cpp
         FilesWildcardTests.cpp
+        FixedSizeAnyTests.cpp
         FormatTests.cpp
         GeometryTests.cpp
         HashTests.cpp
@@ -92,9 +95,10 @@ if (NOT WIN32)
 endif ()
 
 # Without threads a Thread refuses to start and a ThreadPool runs its work on
-# the main thread, which ThreadlessTests-Web.cpp covers instead.
+# the main thread, which ThreadlessTests-Web.cpp covers instead; a mutex or a
+# condition variable has nothing to exclude or wake.
 if (EACP_HAS_THREADS)
-    list(APPEND core_test_sources ThreadPoolTests.cpp ThreadTests.cpp)
+    list(APPEND core_test_sources MutexTests.cpp ThreadPoolTests.cpp ThreadTests.cpp)
 else ()
     list(APPEND core_test_sources ThreadlessTests-Web.cpp)
 endif ()
@@ -106,6 +110,14 @@ endif ()
 
 if (APPLE AND NOT IOS)
     list(APPEND core_test_sources AppTerminationTests.cpp)
+endif ()
+
+# The Foundation string bridges in ObjC/Strings.h, and the plain C++ Core
+# Foundation ones and CFRef in Apple/.
+if (APPLE)
+    list(APPEND core_test_sources
+            CFStringsTests-Apple.cpp
+            StringsTests-Apple.mm)
 endif ()
 
 # Threads::addLoopSource, FdWatcher and the hosted pump live in
@@ -163,6 +175,15 @@ if (NOT EMSCRIPTEN)
             EACP_CONSOLE_HARNESS="$<TARGET_FILE:ConsoleHarness>")
     add_dependencies(CoreTests ConsoleHarness)
 endif ()
+
+# A program that owns its loop through Apps::run, which AppShutdownTests runs
+# to read the order of the shutdown sequence off its stdout.
+add_executable(ShutdownHarness ShutdownHarness.cpp)
+target_link_libraries(ShutdownHarness PRIVATE eacp-core)
+
+target_compile_definitions(CoreTests PRIVATE
+        EACP_SHUTDOWN_HARNESS="$<TARGET_FILE:ShutdownHarness>")
+add_dependencies(CoreTests ShutdownHarness)
 
 # The build command BuildRunnerTests, HotReloadLoopTests and ReloadableTests
 # run, and the child ProcessDescendantsTests starts: a list of steps (print,

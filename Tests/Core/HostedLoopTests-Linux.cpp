@@ -155,7 +155,7 @@ auto tHostPollsTheLoopFdForWorkerThreadCallbacks =
     auto fired = false;
     auto onLoopThread = false;
 
-    auto worker = std::thread(
+    auto worker = eacp::Threads::Thread(
         [&]
         {
             eacp::Time::sleepMS(30);
@@ -214,7 +214,7 @@ auto tAsyncSettlesOnlyWhenPumped = test("HostedLoop/asyncSettlesOnlyWhenPumped")
     auto value = 0;
     async.then([&](int settled) { value = settled; });
 
-    auto worker = std::thread(
+    auto worker = eacp::Threads::Thread(
         [promise]
         {
             eacp::Time::sleepMS(20);
@@ -250,7 +250,7 @@ auto tLoopSourceFiresUnderAHost = test("HostedLoop/loopSourceFiresUnderAHost") =
                       pipe.drain();
                   });
 
-    auto writer = std::thread(
+    auto writer = eacp::Threads::Thread(
         [&]
         {
             eacp::Time::sleepMS(30);

@@ -1,8 +1,13 @@
 #include "../TestShaders.h"
 #include "CodegenCommon.h"
 
+#include <eacp/Core/Utils/Environment.h>
 #include <eacp/GPU/Shader/CompilationInfo.h>
+#include <eacp/GPU/Shader/PrecompiledNames.h>
+#include <eacp/GPU/Shader/ShaderCompilation.h>
+#include <eacp/GPU/Shader/ShaderSource.h>
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -169,6 +174,62 @@ auto tGlslangWarning = test("CompilationInfo/glslangWarningsOnASuccess") = []
                  "'#extension' : extension not supported: GL_EXT_eacp_nonexistent");
     check(!info.hasErrors());
     check(messageAt(info, 0).stage == ShaderStage::Fragment);
+};
+
+auto tHasWarnings = test("CompilationInfo/hasWarningsOnlyWhereACompilerWarned") = []
+{
+    check(parseMetalLog({metalWarningAndError, {}, true}).hasWarnings());
+    check(parseGlslangLog({glslangWarning, ShaderStage::Fragment, false})
+              .hasWarnings());
+    check(parseFxcLog({fxcLog, ShaderStage::Compute, true}).hasWarnings());
+    check(parseDxcLog({dxcLog, ShaderStage::Compute, true}).hasWarnings());
+
+    check(!parseMetalLog({metalErrors, {}, true}).hasWarnings());
+    check(
+        !parseGlslangLog({glslangErrors, ShaderStage::Compute, true}).hasWarnings());
+    check(!CompilationInfo {}.hasWarnings());
+
+    auto notesOnly = CompilationInfo {};
+    notesOnly.add(CompilationMessageType::Info, "declared here");
+    check(!notesOnly.hasWarnings());
+};
+
+auto tDiagnosticLines =
+    test("CompilationInfo/theDefaultHandlerWritesOneLinePerWarningOrError") = []
+{
+    auto compilation = ShaderCompilation {};
+    compilation.shaderName = "Sky::Shader";
+    compilation.compiler = "FXC";
+    compilation.info = parseFxcLog({fxcLog, ShaderStage::Fragment, true});
+    compilation.info.add(CompilationMessageType::Info, "declared here");
+
+    check(describeShaderCompilationDiagnostics(compilation)
+              == "Sky::Shader (FXC): error 6:21 (fragment): X3004: undeclared "
+                 "identifier 'undeclaredThing'\n"
+                 "Sky::Shader (FXC): warning 9:16 (fragment): X3206: implicit "
+                 "truncation of vector type\n"
+                 "Sky::Shader (FXC): error (fragment): X3501: 'computeMain': "
+                 "entrypoint not found",
+          describeShaderCompilationDiagnostics(compilation));
+
+    check(describeShaderCompilationDiagnostics(ShaderCompilation {}).empty());
+};
+
+auto tCompilationNames =
+    test("CompilationInfo/aCompilationIsNamedAfterItsShader") = []
+{
+    auto source = ShaderSource::hlsl("float4 main() : SV_Target { return 0; }");
+    const auto unnamed = GPU::Detail::makeShaderCompilation(source, "FXC", {});
+    check(unnamed.shaderName == "shader " + Precompiled::keyFor(source),
+          unnamed.shaderName);
+    check(unnamed.compiler == "FXC");
+    check(!unnamed.isPrecompiled);
+
+    source.name = "Sky::Shader";
+    const auto named = GPU::Detail::makeShaderCompilation(source, {}, {}, true);
+    check(named.shaderName == "Sky::Shader", named.shaderName);
+    check(named.compiler.empty());
+    check(named.isPrecompiled);
 };
 
 auto tGlslangLines = test("CompilationInfo/glslangWithoutColumns") = []
@@ -349,5 +410,135 @@ auto tLiveGlslang = test("CompilationInfo/glslangsOwnOutputParses") = []
     check(messageAt(warnings, 0).column == 42);
 };
 #endif
+
+// Puts back the policy and the default handler a case changed.
+struct RestoreShaderReporting
+{
+    ~RestoreShaderReporting()
+    {
+        setShaderCompilationHandler({});
+        setShaderWarningsAsErrors(warningsWereErrors);
+    }
+
+    bool warningsWereErrors = getShaderWarningsAsErrors();
+};
+
+ShaderCompilation warnedCompilation()
+{
+    auto compilation = ShaderCompilation {};
+    compilation.shaderName = "Sky::Shader";
+    compilation.compiler = "FXC";
+    compilation.info.add(CompilationMessageType::Warning,
+                         "X3206: implicit truncation of vector type",
+                         ShaderStage::Fragment);
+    return compilation;
+}
+
+std::optional<ShaderCompilationError>
+    reportCatching(const ShaderCompilation& compiled)
+{
+    try
+    {
+        GPU::Detail::reportShaderCompilation(compiled);
+    }
+    catch (const ShaderCompilationError& error)
+    {
+        return error;
+    }
+
+    return std::nullopt;
+}
+
+auto tLogged = test("ShaderCompilation/aWarningIsHandledAndNotThrownByDefault") = []
+{
+    auto restore = RestoreShaderReporting {};
+    auto handled = Vector<ShaderCompilation> {};
+    setShaderCompilationHandler([&](const ShaderCompilation& compiled)
+                                { handled.add(compiled); });
+    setShaderWarningsAsErrors(false);
+
+    check(!reportCatching(warnedCompilation()).has_value());
+    check(handled.size() == 1);
+};
+
+auto tThrown = test("ShaderCompilation/aWarningThrowsWhereWarningsAreErrors") = []
+{
+    auto restore = RestoreShaderReporting {};
+    auto handled = 0;
+    setShaderCompilationHandler([&](const ShaderCompilation&) { ++handled; });
+    setShaderWarningsAsErrors(true);
+
+    const auto thrown = reportCatching(warnedCompilation());
+    check(handled == 1, "the handler sees it before it throws");
+    check(thrown.has_value());
+
+    if (!thrown)
+        return;
+
+    const auto what = std::string {thrown->what()};
+    check(contains(what, "Sky::Shader compiled with warnings"), what);
+    check(contains(what, "Sky::Shader (FXC): warning (fragment): X3206"), what);
+    check(thrown->compilation().shaderName == "Sky::Shader");
+    check(thrown->compilation().info.hasWarnings());
+};
+
+auto tNotThrown = test("ShaderCompilation/onlyAWarnedSuccessThrows") = []
+{
+    auto restore = RestoreShaderReporting {};
+    setShaderCompilationHandler([](const ShaderCompilation&) {});
+    setShaderWarningsAsErrors(true);
+
+    auto failed = warnedCompilation();
+    failed.info.add(CompilationMessageType::Error, "X3004: undeclared identifier");
+    check(!reportCatching(failed).has_value(), "a failed compile stays invalid");
+
+    auto precompiled = warnedCompilation();
+    precompiled.compiler.clear();
+    check(!reportCatching(precompiled).has_value(), "no compiler ran");
+
+    check(!reportCatching(ShaderCompilation {}).has_value());
+};
+
+auto tReset = test("ShaderCompilation/anEmptyHandlerPutsBackTheDefault") = []
+{
+    auto restore = RestoreShaderReporting {};
+    setShaderWarningsAsErrors(false);
+    auto handled = 0;
+    setShaderCompilationHandler([&](const ShaderCompilation&) { ++handled; });
+    setShaderCompilationHandler({});
+
+    GPU::Detail::handleShaderCompilation(ShaderCompilation {});
+    check(handled == 0);
+};
+
+auto tEnvironment =
+    test("ShaderCompilation/theEnvironmentTurnsWarningsIntoErrors") = []
+{
+    constexpr auto name = "EACP_SHADER_WARNINGS_AS_ERRORS";
+    const auto before = getEnv(name);
+
+    auto readsAs = [&](std::optional<std::string_view> value)
+    {
+        if (value)
+            setEnv(name, *value);
+        else
+            unsetEnv(name);
+
+        return GPU::Detail::readShaderWarningsAsErrorsFromEnvironment();
+    };
+
+    check(readsAs("1"));
+    check(readsAs("true"));
+    check(readsAs("TRUE"));
+    check(!readsAs("0"));
+    check(!readsAs("no"));
+    check(!readsAs(""));
+    check(!readsAs(std::nullopt));
+
+    if (before)
+        setEnv(name, *before);
+    else
+        unsetEnv(name);
+};
 } // namespace
 } // namespace CompilationInfoTests

@@ -2,6 +2,7 @@
 
 #include <eacp/Core/Platform/Platform.h>
 #include <eacp/Text/Text.h>
+#include <eacp/Text/Utf8.h>
 #include <NanoTest/NanoTest.h>
 
 #include <initializer_list>

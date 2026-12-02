@@ -1,7 +1,5 @@
 #pragma once
 
-#include "Common.h"
-
 #include <cstdint>
 #include <string>
 
@@ -98,17 +96,7 @@ constexpr int faceKeyOf(const FontVariant& variant)
 // systems, so asking for a literal one gets you a substitute on the others —
 // a proportional substitute, which quietly loses the property most callers of a
 // monospace family wanted in the first place. The web's is the one it embeds.
-constexpr const char* defaultMonospaceFamily()
-{
-    if constexpr (Platform::isWindows())
-        return "Consolas";
-    else if constexpr (Platform::isLinux() || Platform::isWeb())
-        return "DejaVu Sans Mono";
-    else if constexpr (Platform::isAndroid())
-        return "monospace";
-    else
-        return "Menlo";
-}
+const char* defaultMonospaceFamily();
 
 // What to rasterize with.
 //
@@ -146,6 +134,14 @@ struct Font
     // FontVariant.
     bool synthesizeItalic = true;
 
+    // Extra space between characters, in points: CSS's `letter-spacing`, a
+    // tracking value added after shaping, so the kerning and ligatures inside
+    // a cluster survive it. Negative tightens. It goes between clusters and not
+    // after the last one, so a string of n clusters grows by letterSpacing
+    // times n - 1. A property of how a face is laid out rather than of the face
+    // itself: sameFace and variant() ignore it, so it costs no glyphs.
+    float letterSpacing = 0.f;
+
     constexpr FontVariant variant() const
     {
         return {weight > 0 ? weightClass(weight) : (isBold(style) ? 700 : 400),
@@ -170,6 +166,9 @@ constexpr bool sameFace(const Font& a, const Font& b)
 
 // Face metrics, in device pixels — the same space GlyphBitmap reports its
 // bearings in. GlyphAtlas divides by the scale before handing anything out.
+//
+// The three vertical distances are all positive: ascent above the baseline,
+// descent below it, and leading the line gap under the descent.
 struct FontMetrics
 {
     float ascent = 0.f;

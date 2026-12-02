@@ -9,11 +9,14 @@
 #include <eacp/Graphics/View/FileDragOut-Windows.h>
 #include <eacp/Graphics/DComp-Windows.h>
 #include <eacp/Graphics/Window/CompositionHostWindow-Windows.h>
+#include <eacp/Core/App/AppEnvironment.h>
+#include <eacp/Core/Plugins/ModuleInfo.h>
 #include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Core/Threads/ThreadUtils.h>
 
 #include <atomic>
+#include <cmath>
 #include <cstdlib>
 #include <memory>
 #include <queue>
@@ -1104,10 +1107,11 @@ struct WebView::Native
         // requestMediaCapturePermissionForOrigin UIDelegate. Other permission
         // kinds fall through to WebView2's default (prompt) behaviour, and so
         // do camera / microphone with Options::promptForMediaCapture.
-        if (! options.promptForMediaCapture)
+        if (!options.promptForMediaCapture)
         {
             webView->add_PermissionRequested(
-                Microsoft::WRL::Callback<ICoreWebView2PermissionRequestedEventHandler>(
+                Microsoft::WRL::Callback<
+                    ICoreWebView2PermissionRequestedEventHandler>(
                     [](ICoreWebView2*,
                        ICoreWebView2PermissionRequestedEventArgs* args) -> HRESULT
                     {
@@ -2199,14 +2203,11 @@ bool parseKeyVerdict(const std::string& message, KeyVerdict& out)
     if (kind != "down" && kind != "up")
         return false;
 
-    auto toInt = [](const std::string& field)
-    { return field.empty() ? 0 : std::atoi(field.c_str()); };
-
     out.isDown = kind == "down";
     out.consumed = next() == "1";
-    out.virtualKey = toInt(next());
+    out.virtualKey = Strings::parseIntOr(next(), 0);
 
-    auto mods = toInt(next());
+    auto mods = Strings::parseIntOr(next(), 0);
     out.modifiers = {
         (mods & 1) != 0, (mods & 2) != 0, (mods & 4) != 0, (mods & 8) != 0};
 

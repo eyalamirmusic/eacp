@@ -1,5 +1,8 @@
 #include "HotReloadLoop.h"
 #include "../Utils/Files.h"
+#include "../Utils/Strings.h"
+
+#include <algorithm>
 
 namespace eacp::Plugins
 {
@@ -30,50 +33,24 @@ std::string withoutAnsiEscapes(std::string_view text)
     return plain;
 }
 
-std::string_view trimmedLine(std::string_view line)
-{
-    auto isSpace = [](char c) { return c == ' ' || c == '\t' || c == '\r'; };
-
-    while (!line.empty() && isSpace(line.front()))
-        line.remove_prefix(1);
-
-    while (!line.empty() && isSpace(line.back()))
-        line.remove_suffix(1);
-
-    return line;
-}
-
 Vector<std::string_view> nonEmptyLines(std::string_view text)
 {
     auto lines = Vector<std::string_view> {};
 
-    while (!text.empty())
-    {
-        auto end = text.find('\n');
-        auto line = trimmedLine(text.substr(0, end));
-
-        if (!line.empty())
-            lines.add(line);
-
-        if (end == std::string_view::npos)
-            break;
-
-        text.remove_prefix(end + 1);
-    }
+    Strings::forEachLine(text,
+                         [&](std::string_view line)
+                         {
+                             if (auto trimmed = Strings::trimmedView(line, " \t\r");
+                                 !trimmed.empty())
+                                 lines.add(trimmed);
+                         });
 
     return lines;
 }
 
 bool isNumber(std::string_view text)
 {
-    if (text.empty())
-        return false;
-
-    for (auto c: text)
-        if (c < '0' || c > '9')
-            return false;
-
-    return true;
+    return !text.empty() && std::ranges::all_of(text, Strings::isAsciiDigit);
 }
 
 bool endsWithLineAndColumn(std::string_view location)

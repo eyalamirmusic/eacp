@@ -2,6 +2,7 @@
 
 #include "CompilationInfo.h"
 #include "Dxc.h"
+#include "DxcLibrary-Windows.h"
 #include "PipelineConstants.h"
 
 #include <eacp/Core/Utils/WinInclude.h>
@@ -18,13 +19,14 @@
 // device compiles through, and the compile itself. Not part of GPU.h.
 namespace eacp::GPU::Dxc::Detail
 {
-class Compiler;
+// D3D12_FEATURE_SHADER_MODEL, asked of the device alone: never loads DXC.
+bool supportsShaderModel6(ID3D12Device* device);
 
 // Null means FXC: DXC is disabled, could not be loaded, or the device has no
 // Shader Model 6.0. The first call after the options were set loads it.
 std::shared_ptr<const Compiler> compilerFor(ID3D12Device* device);
 
-// One stage to signed DXIL in a blob, or null after logging DXC's diagnostics.
+// One stage to signed DXIL in a blob, or null.
 // Each define is a -D NAME=VALUE: a pipeline's overrides (PipelineConstants.h).
 // What DXC said - its errors, or a successful compile's warnings - is added to
 // `messages` as `stage`'s.

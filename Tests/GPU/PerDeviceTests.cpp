@@ -1,10 +1,11 @@
 #include "Common.h"
 
+#include <eacp/Core/Threads/Thread.h>
+#include <eacp/Core/Utils/Time.h>
+
 #include <atomic>
-#include <chrono>
 #include <latch>
 #include <optional>
-#include <thread>
 
 using namespace nano;
 using namespace eacp;
@@ -40,7 +41,7 @@ struct SlowToMake
     SlowToMake()
     {
         ++made;
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        Time::sleep(Time::MS {20});
     }
 
     static inline std::atomic<int> made = 0;
@@ -143,7 +144,7 @@ auto tPerDeviceIsMadeOnceAcrossThreads =
 
     auto found = Array<SlowToMake*, threadCount> {};
     auto start = std::latch(threadCount);
-    auto threads = Vector<std::thread>();
+    auto threads = Vector<Threads::Thread>();
 
     for (auto index = 0; index < threadCount; ++index)
     {

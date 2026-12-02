@@ -269,9 +269,13 @@ CompilationInfo parseCompileLog(const CompileLog& log, const ParseLine& parseLin
 {
     auto info = CompilationInfo {};
 
-    for (const auto& line: Strings::split(log.text, '\n'))
-        if (auto message = parseLine(log, compileLogTrimmedLine(line)))
-            info.messages.add(*message);
+    Strings::forEachLine(log.text,
+                         [&](std::string_view line)
+                         {
+                             if (auto message =
+                                     parseLine(log, compileLogTrimmedLine(line)))
+                                 info.messages.add(*message);
+                         });
 
     auto whole = Strings::trim(log.text);
 
@@ -337,6 +341,11 @@ std::string CompilationMessage::describe() const
 bool CompilationInfo::hasErrors() const
 {
     return countOf(CompilationMessageType::Error) > 0;
+}
+
+bool CompilationInfo::hasWarnings() const
+{
+    return countOf(CompilationMessageType::Warning) > 0;
 }
 
 int CompilationInfo::countOf(CompilationMessageType type) const

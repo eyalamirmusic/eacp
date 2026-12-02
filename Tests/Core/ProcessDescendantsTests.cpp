@@ -20,7 +20,7 @@ bool waitUntilExited(const Proc::Process& process)
         if (Clock::now() > deadline)
             return false;
 
-        std::this_thread::sleep_for(std::chrono::milliseconds {10});
+        eacp::Time::sleep(eacp::Time::MS {10});
     }
 
     return true;

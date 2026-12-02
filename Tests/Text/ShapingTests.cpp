@@ -2,6 +2,8 @@
 
 #include <eacp/Core/Utils/Strings.h>
 
+#include <cmath>
+
 // Shaping through the real platform: CTLine on Apple, IDWriteTextLayout on
 // Windows. Like the rasterizer tests these cannot assert exact numbers - that
 // would test the font vendor's kerning table - so they assert what the seam

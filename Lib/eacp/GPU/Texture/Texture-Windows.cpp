@@ -8,6 +8,7 @@
 #include "TextureShape.h"
 
 #include <cmath>
+#include <cstring>
 
 // Windows/D3D12 backend. A texture is a default-heap resource plus an SRV
 // descriptor living in the context's shader-visible heap for the texture's

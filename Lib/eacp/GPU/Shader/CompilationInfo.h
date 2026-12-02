@@ -53,6 +53,7 @@ struct CompilationMessage
 struct CompilationInfo
 {
     bool hasErrors() const;
+    bool hasWarnings() const;
     int countOf(CompilationMessageType type) const;
 
     CompilationInfo& add(CompilationMessageType type,

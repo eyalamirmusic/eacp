@@ -1,6 +1,7 @@
 #include "Font.h"
 #include "GraphicUtils.h"
 #import <CoreText/CoreText.h>
+#include <eacp/Core/ObjC/Strings.h>
 
 namespace eacp::Graphics
 {
@@ -9,8 +10,7 @@ struct Font::Native
 {
     void reset(const FontOptions& options)
     {
-        CFRef<CFStringRef> name(CFStringCreateWithCString(
-            nullptr, options.name.c_str(), kCFStringEncodingUTF8));
+        auto name = Strings::toCFString(options.name);
         font.reset(CTFontCreateWithName(name, options.size, nullptr));
     }
 

@@ -2,6 +2,8 @@
 
 #include "../Image/ImageOps.h"
 
+#include <eacp/Core/Utils/Files.h>
+
 namespace eacp::Graphics::Icons
 {
 

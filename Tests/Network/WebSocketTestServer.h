@@ -1,15 +1,15 @@
 #pragma once
 
+#include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/Network/Network.h>
 #include <eacp/Network/WebSocket/Protocol.h>
 
 #include <atomic>
-#include <cctype>
 #include <map>
-#include <mutex>
 #include <optional>
 #include <string>
-#include <thread>
 
 // What the server does once a client is on the far end. Everything here is a
 // scenario some test needs and no live server would ever do on purpose.
@@ -55,7 +55,7 @@ public:
         , listener(eacp::TCP::Listener::bind(0, serverTimeouts()))
         , boundPort(listener.port())
     {
-        worker = std::thread([this] { run(); });
+        worker.start([this] { run(); });
     }
 
     ~WebSocketTestServer()
@@ -64,14 +64,13 @@ public:
         listener.interrupt();
 
         {
-            auto lock = std::scoped_lock(peerMutex);
+            auto lock = eacp::Threads::ScopedLock(peerMutex);
 
             if (current != nullptr)
                 current->interrupt();
         }
 
-        if (worker.joinable())
-            worker.join();
+        worker.join();
     }
 
     WebSocketTestServer(const WebSocketTestServer&) = delete;
@@ -82,20 +81,20 @@ public:
     // Header names are matched case-insensitively, as HTTP spells them.
     std::string requestHeader(const std::string& name) const
     {
-        auto lock = std::scoped_lock(mutex);
-        auto found = requestHeaders.find(lowercased(name));
+        auto lock = eacp::Threads::ScopedLock(mutex);
+        auto found = requestHeaders.find(eacp::Strings::toLower(name));
         return found != requestHeaders.end() ? found->second : std::string();
     }
 
     eacp::Vector<std::string> messages() const
     {
-        auto lock = std::scoped_lock(mutex);
+        auto lock = eacp::Threads::ScopedLock(mutex);
         return received;
     }
 
     int messageCount() const
     {
-        auto lock = std::scoped_lock(mutex);
+        auto lock = eacp::Threads::ScopedLock(mutex);
         return received.size();
     }
 
@@ -113,7 +112,7 @@ public:
 
     eacp::WebSocket::CloseStatus closeStatus() const
     {
-        auto lock = std::scoped_lock(mutex);
+        auto lock = eacp::Threads::ScopedLock(mutex);
         return closeFromClient;
     }
 
@@ -125,23 +124,9 @@ private:
 
     static eacp::Time::MS requestHeadTimeout() { return eacp::Time::MS {10000}; }
 
-    static std::string lowercased(std::string text)
+    static std::string_view trimmed(std::string_view text)
     {
-        for (auto& character: text)
-            character = (char) std::tolower((unsigned char) character);
-
-        return text;
-    }
-
-    static std::string trimmed(std::string_view text)
-    {
-        auto start = text.find_first_not_of(" \t");
-
-        if (start == std::string_view::npos)
-            return {};
-
-        auto end = text.find_last_not_of(" \t");
-        return std::string(text.substr(start, end - start + 1));
+        return eacp::Strings::trimmedView(text, " \t");
     }
 
     void run()
@@ -177,7 +162,7 @@ private:
 
     bool watch(Peer& peer)
     {
-        auto lock = std::scoped_lock(peerMutex);
+        auto lock = eacp::Threads::ScopedLock(peerMutex);
 
         if (stopping.load())
             return false;
@@ -188,7 +173,7 @@ private:
 
     void unwatch()
     {
-        auto lock = std::scoped_lock(peerMutex);
+        auto lock = eacp::Threads::ScopedLock(peerMutex);
         current = nullptr;
     }
 
@@ -241,16 +226,17 @@ private:
 
             if (text.empty())
             {
-                auto lock = std::scoped_lock(mutex);
+                auto lock = eacp::Threads::ScopedLock(mutex);
                 requestHeaders = std::move(headers);
                 return true;
             }
 
-            auto colon = text.find(':');
+            auto view = std::string_view(text);
+            auto colon = view.find(':');
 
-            if (colon != std::string::npos)
-                headers[lowercased(trimmed(text.substr(0, colon)))] =
-                    trimmed(text.substr(colon + 1));
+            if (colon != std::string_view::npos)
+                headers[eacp::Strings::toLower(trimmed(view.substr(0, colon)))] =
+                    std::string(trimmed(view.substr(colon + 1)));
         }
 
         return false;
@@ -285,7 +271,8 @@ private:
 
     bool isWebSocketUpgrade() const
     {
-        return lowercased(requestHeader("upgrade")) == "websocket"
+        return eacp::Strings::equalsCaseInsensitive(requestHeader("upgrade"),
+                                                    "websocket")
                && requestHeader("sec-websocket-version") == "13"
                && !requestHeader("sec-websocket-key").empty();
     }
@@ -298,8 +285,8 @@ private:
             return {};
 
         auto comma = offered.find(',');
-        return trimmed(comma == std::string::npos ? offered
-                                                  : offered.substr(0, comma));
+        auto first = std::string_view(offered).substr(0, comma);
+        return std::string(trimmed(first));
     }
 
     std::string handshakeResponse() const
@@ -499,7 +486,7 @@ private:
     void echo(Peer& peer, Opcode opcode, const std::string& payload)
     {
         {
-            auto lock = std::scoped_lock(mutex);
+            auto lock = eacp::Threads::ScopedLock(mutex);
             received.push_back(payload);
         }
 
@@ -525,7 +512,7 @@ private:
         }
 
         {
-            auto lock = std::scoped_lock(mutex);
+            auto lock = eacp::Threads::ScopedLock(mutex);
             closeFromClient = status;
         }
 
@@ -544,7 +531,7 @@ private:
     eacp::TCP::Listener listener;
     std::uint16_t boundPort = 0;
 
-    mutable std::mutex mutex;
+    mutable eacp::Threads::Mutex mutex;
     std::map<std::string, std::string> requestHeaders;
     eacp::Vector<std::string> received;
     eacp::WebSocket::CloseStatus closeFromClient;
@@ -561,8 +548,8 @@ private:
     Opcode assemblyOpcode = Opcode::text;
     bool closeSent = false;
 
-    std::mutex peerMutex;
+    eacp::Threads::Mutex peerMutex;
     Peer* current = nullptr;
 
-    std::thread worker;
+    eacp::Threads::Thread worker;
 };

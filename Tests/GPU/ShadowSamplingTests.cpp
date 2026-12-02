@@ -1,5 +1,7 @@
 #include "Common.h"
 
+#include <cmath>
+
 // The shader graph's array and comparison reads of a depth plane:
 // ShaderBuilder::depthTextureArray over the whole plane of a TwoDArray target,
 // bound with RenderPass::setFragmentDepthTexture, and sampleCompare through a

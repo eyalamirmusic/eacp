@@ -9,9 +9,11 @@ nano_add_executable(GPUCodegenTests
             ControlFlowCodegenTests.cpp
             Float16CodegenTests.cpp
             FunctionCodegenTests.cpp
+            FxcOptionTests.cpp
             GroupReductionCodegenTests.cpp
             InterpolationCodegenTests.cpp
             OverrideCodegenTests.cpp
+            PrecompiledD3D12Tests.cpp
             ReflectionCodegenTests.cpp
             SamplerBindingCodegenTests.cpp
             ShaderCodegenTests.cpp
@@ -45,6 +47,21 @@ eacp_embed_test_shaders(GPUCodegenTests
         FILES
             CompilationInfo/brokenKernel.glsl
             CompilationInfo/warnedKernel.glsl)
+
+# The DXC the build precompiles DXIL with, for the cases that compile DXIL
+# themselves; without it they self-skip.
+function(eacp_enable_test_dxil target)
+    if (WIN32 AND EACP_PRECOMPILE_DXIL AND NOT CMAKE_CROSSCOMPILING)
+        eacp_locate_precompile_dxc(${target} dxc_directory)
+        target_compile_definitions(${target} PRIVATE
+                EACP_TEST_DXC_DIRECTORY="${dxc_directory}")
+    endif ()
+endfunction()
+
+if (WIN32)
+    target_sources(GPUCodegenTests PRIVATE FxcFlagsTests-Windows.cpp)
+    eacp_enable_test_dxil(GPUCodegenTests)
+endif ()
 
 if (MSVC)
     if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -167,6 +184,7 @@ set(gpu_test_sources
         UIntBufferVectorTests.cpp
         UIntScalarTests.cpp
         UIntVectorTests.cpp
+        UnboundBufferSlotTests.cpp
         VertexFormatTests.cpp
         VertexOnlyPipelineTests.cpp
         VertexStatementDeviceTests.cpp
@@ -223,6 +241,12 @@ if (WIN32)
     list(APPEND gpu_test_sources DxcTests-Windows.cpp)
 endif ()
 
+# Which of the build's DXBC and DXIL a device loads, built by the shader
+# compiler in the case.
+if (WIN32)
+    list(APPEND gpu_test_sources PrecompiledFormatTests-Windows.cpp)
+endif ()
+
 if (WIN32)
     list(APPEND gpu_test_sources RenderPipelineCacheTests-Windows.cpp
                                  IntelDirect3D12AdapterTests-Windows.cpp)
@@ -247,7 +271,8 @@ eacp_enable_glsl_compile_checks(GPUTests)
 eacp_embed_test_shaders(GPUTests)
 
 if (WIN32)
-    target_link_libraries(GPUTests PRIVATE eacp-gpu-dxc)
+    target_link_libraries(GPUTests PRIVATE eacp-gpu-dxc eacp-shader-compiler)
+    eacp_enable_test_dxil(GPUTests)
 endif ()
 
 # The module has eacp linked in, as a plug-in has; the host links nothing of

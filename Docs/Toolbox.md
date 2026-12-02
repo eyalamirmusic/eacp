@@ -7,24 +7,60 @@ Miro reflection (`MIRO_REFLECT`, `toJSON`, `fromJSON`), never hand-walked.
 
 ## Strings — `Core/Utils/Strings.h` (`eacp::Strings`)
 
-- `trim(s)` — strip leading and trailing whitespace
-- `toLower(s)` — ASCII lower case
-- `capitalize(s)` / `uncapitalize(s)` — change the first character's case
-- `equalsCaseInsensitive(a, b)` — ASCII case-insensitive compare
+Everything here is locale-independent: "ASCII" helpers pass bytes above 0x7F
+through unchanged, and number parsing never reads `LC_NUMERIC`.
+
+- `trim(s)` — strip leading and trailing ASCII whitespace, as a new string
+- `trimmedView(s)` / `trimmedView(s, characters)` — the same as a view, or
+  stripping only `characters` (HTTP framing passes `" \t"`)
+- `nextLine(rest)` — the next line as a view, `\r\n` or `\n`, advancing `rest`
+- `forEachLine(text, visit)` — `nextLine` over the whole text
 - `lastNonEmptyLine(text)` — the last line with content
 - `lineContaining(text, needle)` — the first line containing a substring
+- `toLower(s)` / `toUpper(s)` — ASCII case
+- `toLowerAscii(c)` / `toUpperAscii(c)` — one character's ASCII case
+- `capitalize(s)` / `uncapitalize(s)` — change the first character's case
+- `equalsCaseInsensitive(a, b)` — ASCII case-insensitive compare, allocation-free
+- `startsWithCaseInsensitive(text, prefix)` / `endsWithCaseInsensitive(text, suffix)`
+- `isAsciiDigit(c)` / `isAsciiLetter(c)` / `isAsciiAlphanumeric(c)` /
+  `isAsciiSpace(c)` — ASCII character tests (space is ` \t\n\v\f\r`)
+- `split(text, delimiter, maximumParts)` / `join(parts, separator)` — empty pieces kept
 - `hexCharToInt(c)` — one hex digit to its value
-- `widen(utf8)` / `narrow(wide)` — UTF-8 to and from `std::wstring`
+- `parseHex(text)` — hex text, optional `0x`, to `uint64_t`
+- `toHex(bytes)` — lowercase hex, two digits a byte
+- `formatHex(value)` — an integer's bit pattern, zero padded to its width
+- `percentDecode(text)` — `%XX` escapes to bytes, malformed `%` kept, `+` kept
 - `toString(value)` — strings, bool, char, enums and numbers to text
 - `concat(args...)` — `toString` of each argument, joined
 - `tryParse<T>(s)` — whole string to an integer, float or double, or nullopt
 - `tryParseBool(s)` — text to bool, or nullopt
 - `parseOr<T>(s, fallback)` — `tryParse` with a default
-- `tryParseInt` / `tryParseFloat` / `parseIntOr` / `parseFloatOr` — fixed-type forms
-- In #177, pending: `toUpper`, `split(text, delimiter, maximumParts)`,
-  `join(parts, separator)`, `parseHex(text)`
-- `toHex(bytes)` — lowercase hex, two digits a byte
+- `tryParseInt` / `tryParseFloat` / `parseIntOr` / `parseFloatOr` — fixed-type
+  forms of `tryParse`, as strict: no whitespace, sign `+` or trailing text
+- `tryParseWholeNumber(text, base)` — digits only, no sign, to a non-negative `int64_t`
 - Not here: `startsWith`/`endsWith`/`contains` — use `std::string_view`'s own
+
+UTF-8, all strict (overlongs, surrogates, past U+10FFFF and truncated sequences
+become U+FFFD, one per maximal subpart) and none failing:
+
+- `decodeUtf8(text, index)` — one codepoint, advancing `index`
+- `appendUtf8(out, codepoint)` — encode one codepoint
+- `isUtf8Continuation(c)` — a `10xxxxxx` byte
+- `isValidUtf8(text)` / `sanitizeUtf8(text)` — check, or replace what is invalid
+- `truncateUtf8(text, maxBytes)` — a prefix that splits no sequence
+- `toUtf16(utf8)` / `appendUtf16(out, codepoint)` / `decodeUtf16(text, index)` /
+  `toUtf8(utf16)` — `std::u16string`, unpaired surrogates replaced
+- `widen(utf8)` / `narrow(wide)` — UTF-8 to and from `std::wstring`
+- `Text::toUtf16WithByteOffsets(text)` (`Text/Utf8.h`) — UTF-16 plus the byte
+  each unit came from, for platform shapers
+- Apple, plain C++ (`Core/Apple/CFStrings.h`): `toCFString(s)` — never null,
+  NULs kept, invalid UTF-8 replaced; `toStdString(CFStringRef)` — null-safe;
+  `CFRef<T>` (`Core/Apple/CFRef.h`) — move-only owner of a +1 reference
+- Apple, Objective-C (`Core/ObjC/Strings.h`, which includes the above):
+  `toNSString(s)` — never nil; `toStdString(NSString* | NSError* | NSData*)` —
+  nil-safe
+- Android (`Core/Android/Jni.h`): `Jni::toString(env, jstring)` / `Jni::toJava`
+  — through UTF-16, never modified UTF-8
 
 ## Formatting — `Core/Utils/Format.h` (`eacp::Strings`)
 
@@ -106,7 +142,7 @@ Miro reflection (`MIRO_REFLECT`, `toJSON`, `fromJSON`), never hand-walked.
 
 - `Base64::encode(bytes)` / `Base64::decode(text)` — RFC 4648
 - `Hashing::fnv1a64(text)` — standard 64-bit FNV-1a, stable across builds
-- `Hashing::toHex(value)` — 16 lowercase hex digits, zero padded
+- `Strings::formatHex(Hashing::fnv1a64(text))` — that hash as 16 lowercase hex digits
 - `Zip::Reader` — `entries`, `find`, `read`, `readText`, `extract`, `extractAll`
 - `Zip::Writer` — `add`, `addFile`, `addDirectory`, `finish`, `writeTo`
 - `Zip::compress` / `decompress` / `decompressText` — one zlib blob
@@ -122,10 +158,16 @@ Miro reflection (`MIRO_REFLECT`, `toJSON`, `fromJSON`), never hand-walked.
 - `Pimpl<T>` — owning pointer-to-implementation
 - `Random` — `getNext(min, max)`, `get<T>(min, max)`, optional seed
 - `Range<T>` — `start`/`length`, `end`, `contains`, `empty`
+- `FixedSizeAny<Size, Alignment>` (`FixedSizeAny.h`) — `std::any` with inline
+  storage and no heap: `emplace<T>(args...)`, `get<T>()`, `holds<T>()`,
+  `hasValue`, `reset`, in-place construction from `inPlaceType<T>`; a type that
+  does not fit fails to compile, the wrong `get<T>` asserts. Neither copyable
+  nor movable. For a header member whose type only a `.cpp` names
 - `getEnv(name)` / `getEnvValue(name)` / `setEnv` / `unsetEnv` — `Environment.h`
 - `Containers.h` — `Vector`, `OwnedVector`, `Array`, `Span`, `OwningPointer`
 - `Broadcaster.h` — `Broadcaster`, `Listener`
-- `Maths/` — `Vec`, `Mat4`, `Constants.h`
+- `Maths/` — `Vec`, `Mat4`, `Constants.h`; include `Maths/Maths.h` directly,
+  `Core.h` does not
 
 ## App — `Core/App/`
 
@@ -134,6 +176,10 @@ Miro reflection (`MIRO_REFLECT`, `toJSON`, `fromJSON`), never hand-walked.
 - `Apps::getAppEnvironment()` — headless flag and arguments
 - `runConsole(argc, argv, body)` (`App.h`) — command-line tool entry point
 - `Apps::quit`, `restart`, `openExternalURL`, `setAppBadge`, `setQuitHandler`
+- `Apps::addShutdownCallback(cb, ShutdownOrder)` / `createAppScoped<T>(args...)`
+  (`Shutdown.h`) — run or destroy at app shutdown (and `restart()`),
+  last-registered first; `ShutdownOrder::last` runs after every normal one,
+  and is where the shared pool's stop and the launched threads' join live
 - `chooseFile` / `chooseSaveFile` / `chooseDirectory` (+ `Async`) — pickers
 - `Clipboard::copyText`, `copyFiles`, `getText`, `hasText` (`Clipboard.h`)
 - `LoginItem.h` — launch at login
@@ -168,6 +214,11 @@ Miro reflection (`MIRO_REFLECT`, `toJSON`, `fromJSON`), never hand-walked.
 - `Thread` — joining thread, `start`, `join`; `ThreadOptions` name
   ("EACP Thread"), priority (`Normal`) and `realtime` (`RealtimeOptions`,
   `forAudio`), a refusal falling back to `High` and reported by `isRealtime()`
+- `launch(body, ThreadOptions)` (`Thread.h`) — the fire-and-forget thread,
+  joined once finished and at shutdown, `restart()` included, by
+  `joinLaunchedThreads()` as a `ShutdownOrder::last` callback;
+  `.joinAtShutdown = false` for work that can block indefinitely, which
+  shutdown then abandons. `Thread::detach` lets a member thread go
 - `setCurrentThreadRealtime(options)` (`ThreadUtils.h`) — realtime for the
   calling thread, true if it took
 - `ThreadPool` / `ThreadPool::shared()` (`ThreadPool.h`) — worker threads,
@@ -181,6 +232,15 @@ Miro reflection (`MIRO_REFLECT`, `toJSON`, `fromJSON`), never hand-walked.
 - `Async<T>` / `AsyncPromise<T>` — `then(onValue, onError)`, `resolve`, `reject`
 - `runEventLoopFor(MS)` / `runEventLoopUntil(predicate, ...)` — pump the loop
 - `BinarySemaphore` / `TaskSemaphore` (`TaskSemaphore.h`) — wait with timeout
+- `Mutex` / `RecursiveMutex` + `ScopedLock` / `ScopedRecursiveLock`
+  (`Mutex.h`) — `lock`, `unlock`, `tryLock`, `ownsLock`, `mutex`. Used instead
+  of `<mutex>`, which the header never includes: the standard types are held
+  in a `FixedSizeAny` and reached only from `Mutex.cpp`. Not
+  constant-initialized, so not for a namespace-scope global; use a
+  function-local static
+- `ConditionVariable` (`Mutex.h`) — `notifyOne`/`notifyAll`, `wait`,
+  `waitFor(lock, MS[, pred])`, `waitUntil(lock, SteadyDeadline[, pred])`;
+  `SteadyDeadline::now()`/`after(MS)`/`from(steady_clock::time_point)`
 - `keepWindowsErrorReportingOn()` (`ThreadUtils-Windows.h`) — stop eacp hiding crashes from Windows Error Reporting
 
 ## Plugins — `Core/Plugins/`
@@ -211,7 +271,8 @@ Miro reflection (`MIRO_REFLECT`, `toJSON`, `fromJSON`), never hand-walked.
   `Response::contentFilePath` — serve a file in slices
 - `Json::Server` / `Json::makeHandler` / `Json::setJson` — reflected JSON routes
 - `throwError(message, status)` / `makePlainTextResponse` — error responses
-- `Rpc::Server` / `Rpc::Client` (`HTTPRpc/`) — RPC over HTTP
+- `Rpc::Server` / `Rpc::Client` (`HTTPRpc/`) — RPC over HTTP;
+  `Rpc::ClientOptions` carries each call's request timeouts
 - Not here: a server-side multipart parser
 
 ## Other networking — `Network/`

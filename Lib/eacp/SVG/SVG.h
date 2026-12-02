@@ -8,3 +8,5 @@
 #include "SVGImage.h"
 #include "SVGPathParser.h"
 #include "XMLParser.h"
+
+#include <eacp/Graphics/Graphics.h>

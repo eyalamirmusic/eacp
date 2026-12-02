@@ -304,8 +304,8 @@ frame from `main()` down to `run()` run before the app is constructed on a
 later turn, a `catch (...)` around the call does not stop the unwinding, and
 nothing after `run()` executes. `Apps::run<T>()` still constructs the app on
 the loop's first turn; what it does after its loop elsewhere — destroy the
-app, stop the shared `ThreadPool` and the `callAfter` timers, return the
-value — is done by `quit()` instead: it schedules a turn that does the same and
+app, run the shutdown pass (`App/Shutdown.h`: app-scoped objects, the shared
+`ThreadPool`'s stop), stop the `callAfter` timers, return the value — is done by `quit()` instead: it schedules a turn that does the same and
 exits the runtime with the return value (`emscripten_force_exit`). `run(func)`
 and `runConsole` work the same way, since both quit once their callback
 returns. In an executable that links the nested pump, `run()` returns after
@@ -319,8 +319,8 @@ owns by value, or in statics, which stay alive with the runtime. With no loop
 at all — before one starts, or after `quit()` — deferred work stays queued, as
 it would in a queue nothing pumps, until a loop starts.
 `attachCurrentThreadAsMain()` does nothing, since a page has no host loop to
-attach to, and `detachCurrentThreadAsMain()` stops the `callAfter` timers and
-the shared pool, as on the platforms with no hosted loop
+attach to, and `detachCurrentThreadAsMain()` runs the shutdown pass and then stops the
+`callAfter` timers, as on the platforms with no hosted loop
 (`EventLoop-Default.cpp`). `stopEventLoop()` ends the innermost `runFor` and
 never the root loop, as on Windows, and `stopProcessRootLoop()` does nothing: a
 page has one eacp copy.

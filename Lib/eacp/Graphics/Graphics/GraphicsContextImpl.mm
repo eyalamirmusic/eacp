@@ -6,6 +6,7 @@
 #include "../Layers/NativeLayer.h"
 #include "../View/View.h"
 
+#include <eacp/Core/ObjC/Strings.h>
 #include <eacp/Core/Threads/Async.h>
 
 #include <cmath>
@@ -387,8 +388,7 @@ void MacOSContext::drawText(const std::string& text,
     if (!ctFont)
         return;
 
-    CFRef<CFStringRef> cfString(
-        CFStringCreateWithCString(nullptr, text.c_str(), kCFStringEncodingUTF8));
+    auto cfString = Strings::toCFString(text);
 
     CFRef<CFMutableAttributedStringRef> attrString(
         CFAttributedStringCreateMutable(nullptr, 0));

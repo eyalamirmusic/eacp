@@ -1,4 +1,5 @@
 #include "CommandTimer.h"
+#include "PassShares.h"
 
 namespace eacp::GPU
 {
@@ -56,8 +57,7 @@ const FrameTimings& CommandTimer::timings(const Device& device)
     double spans[GpuTimestamps::maxTimedPasses] = {};
 
     latest.milliseconds = timestamps->resolveSlot(slot, passCount, activity);
-    sharePassTimes<GpuTimestamps::maxTimedPasses>(
-        activity, passCount, shares, spans);
+    sharePassTimes(activity, passCount, shares, spans);
 
     latest.passes.resize(passCount);
 

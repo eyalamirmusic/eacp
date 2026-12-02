@@ -3,25 +3,19 @@
 #include "../Device/Device.h"
 #include "../Pipeline/RenderPipelineCache.h"
 #include "../Shader/Dxc.h"
+#include "../Shader/ShaderCompilation.h"
 #include "../Shader/ShaderLibraryCache.h"
 #include "ShaderBuilder.h"
 #include "ShaderGraph.h"
 #include "ShaderSets.h"
 
 #include <eacp/Core/Platform/Platform.h>
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Strings.h>
 
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <exception>
-#include <mutex>
-
-#ifndef _MSC_VER
-#include <cxxabi.h>
-#endif
-
-#include <cstdlib>
 
 namespace eacp::GPU
 {
@@ -133,22 +127,22 @@ struct ShaderWarmUp::Job
         else if (result.total > 0)
             result.fraction = (float) result.completed / (float) result.total;
 
-        auto lock = std::lock_guard {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         result.current = current;
         return result;
     }
 
     void setCurrent(const std::string& name)
     {
-        auto lock = std::lock_guard {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         current = name;
     }
 
     void requestCancel()
     {
-        auto lock = std::lock_guard {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         cancelRequested = true;
-        wake.notify_all();
+        wake.notifyAll();
     }
 
     void waitUnlessCancelled(Time::MS duration)
@@ -156,9 +150,9 @@ struct ShaderWarmUp::Job
         if (duration.count <= 0)
             return;
 
-        auto lock = std::unique_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         auto isCancelled = [this] { return cancelRequested.load(); };
-        wake.wait_for(lock, std::chrono::milliseconds(duration.count), isCancelled);
+        wake.waitFor(lock, duration, isCancelled);
     }
 
     void announceProgress(const std::shared_ptr<Job>& self)
@@ -192,8 +186,8 @@ struct ShaderWarmUp::Job
     std::atomic<bool> cancelRequested {false};
     std::atomic<bool> abandoned {false};
 
-    mutable std::mutex mutex;
-    std::condition_variable wake;
+    mutable Threads::Mutex mutex;
+    Threads::ConditionVariable wake;
     std::string current;
 
     std::function<void(const Progress&)> onProgress = [](const Progress&) {};
@@ -271,17 +265,36 @@ struct ShaderWarmUp::Run
             job->setCurrent(shader.name);
 
             const auto compileStarted = std::chrono::steady_clock::now();
-            const auto warmed = cache.warm(*device, shader.source, hold);
-            count(shader, warmed, result);
-
-            if (warmed.valid && shader.hasPipeline)
-                buildPipeline(shader, cache, result);
+            warm(shader, cache, hold, result);
 
             result.timings.add(
                 Timing {shader.name, millisecondsSince(compileStarted)});
 
             ++job->completed;
             job->announceProgress(job);
+        }
+    }
+
+    // A shader whose warnings are errors (setShaderWarningsAsErrors) throws
+    // out of the cache; on the worker it is a failure like any other.
+    void warm(Recorded& shader,
+              ShaderLibraryCache& cache,
+              const std::function<void()>& hold,
+              ShaderWarmUp::Result& result) const
+    {
+        try
+        {
+            const auto warmed = cache.warm(*device, shader.source, hold);
+            count(shader, warmed, result);
+
+            if (warmed.valid && shader.hasPipeline)
+                buildPipeline(shader, cache, result);
+        }
+        catch (const ShaderCompilationError& error)
+        {
+            ++result.compiled;
+            result.failures.add(
+                ShaderWarmUp::Failure {shader.name, error.compilation().info});
         }
     }
 
@@ -480,31 +493,5 @@ ShaderWarmUp::Progress ShaderWarmUp::progress() const
 Device& ShaderWarmUp::device() const
 {
     return target;
-}
-
-std::string ShaderWarmUp::typeNameOf(const std::type_info& type)
-{
-#ifndef _MSC_VER
-    auto status = 0;
-    auto* demangled = abi::__cxa_demangle(type.name(), nullptr, nullptr, &status);
-
-    if (status == 0 && demangled != nullptr)
-    {
-        auto name = std::string {demangled};
-        std::free(demangled);
-        return name;
-    }
-
-    std::free(demangled);
-    return type.name();
-#else
-    auto name = std::string_view {type.name()};
-
-    for (auto keyword: {std::string_view {"struct "}, std::string_view {"class "}})
-        if (name.starts_with(keyword))
-            name.remove_prefix(keyword.size());
-
-    return std::string {name};
-#endif
 }
 } // namespace eacp::GPU

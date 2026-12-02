@@ -477,7 +477,7 @@ auto tPresenterOnMainThread =
 
     auto presentedOnMain = std::atomic<int> {-1};
     auto answeredOnMain = std::atomic<int> {-1};
-    auto worker = std::thread();
+    auto worker = Threads::Thread();
     auto isolation =
         AlertIsolation {[&](const AlertOptions&, Apps::AlertCallback done)
                         {
@@ -488,7 +488,7 @@ auto tPresenterOnMainThread =
     check(runLoopUntil(
         [&]
         {
-            worker = std::thread(
+            worker.start(
                 [&]
                 {
                     Apps::showAlert(
@@ -499,8 +499,7 @@ auto tPresenterOnMainThread =
         },
         [&] { return answeredOnMain != -1; }));
 
-    if (worker.joinable())
-        worker.join();
+    worker.join();
 
     check(presentedOnMain == 1);
     check(answeredOnMain == 1);
@@ -514,10 +513,10 @@ auto tWorkerAnswerReachesMain =
 
     auto answeredOnMain = std::atomic<int> {-1};
     auto answer = std::atomic<int> {-1};
-    auto answerer = std::thread();
+    auto answerer = Threads::Thread();
     auto isolation =
         AlertIsolation {[&](const AlertOptions&, Apps::AlertCallback done)
-                        { answerer = std::thread([done] { done(1); }); }};
+                        { answerer.start([done] { done(1); }); }};
 
     check(runLoopUntil(
         [&]
@@ -531,8 +530,7 @@ auto tWorkerAnswerReachesMain =
         },
         [&] { return answeredOnMain != -1; }));
 
-    if (answerer.joinable())
-        answerer.join();
+    answerer.join();
 
     check(answeredOnMain == 1);
     check(answer == 1);
@@ -681,13 +679,13 @@ auto tHeadlessOnMainThread = test("Alert/headlessAnswerIsOnTheMainThread") = []
         return;
 
     auto answeredOnMain = std::atomic<int> {-1};
-    auto worker = std::thread();
+    auto worker = Threads::Thread();
     auto isolation = AlertIsolation {};
 
     check(runLoopUntil(
         [&]
         {
-            worker = std::thread(
+            worker.start(
                 [&]
                 {
                     Apps::showAlert(
@@ -698,8 +696,7 @@ auto tHeadlessOnMainThread = test("Alert/headlessAnswerIsOnTheMainThread") = []
         },
         [&] { return answeredOnMain != -1; }));
 
-    if (worker.joinable())
-        worker.join();
+    worker.join();
 
     check(answeredOnMain == 1);
 };
@@ -799,16 +796,16 @@ auto tWorkerNoLoop =
     auto answeredOnWorker = std::atomic<int> {-1};
     auto isolation = AlertIsolation {};
 
-    auto worker = std::thread(
+    auto worker = Threads::Thread(
         [&]
         {
-            auto workerId = std::this_thread::get_id();
+            auto workerId = Threads::currentThreadId();
             Apps::showAlert(saveChanges(),
                             [&, workerId](int button)
                             {
                                 answer = button;
                                 answeredOnWorker =
-                                    std::this_thread::get_id() == workerId ? 1 : 0;
+                                    Threads::currentThreadId() == workerId ? 1 : 0;
                             });
         });
 
@@ -937,7 +934,8 @@ auto tGeneration =
     // check must leave it be.
     first.answers[0](0);
 
-    auto worker = std::thread([&] { Apps::setAlertPresenter(recordInto(second)); });
+    auto worker =
+        Threads::Thread([&] { Apps::setAlertPresenter(recordInto(second)); });
     worker.join();
 
     check(pumpUntil([&] { return second.alerts.size() == 1; }));

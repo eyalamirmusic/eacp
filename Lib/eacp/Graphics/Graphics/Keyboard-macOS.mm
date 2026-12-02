@@ -3,6 +3,9 @@
 
 #include "Keyboard-MacOS.h"
 
+#include <eacp/Core/ObjC/Strings.h>
+#include <eacp/Core/Utils/Strings.h>
+
 namespace eacp::Graphics
 {
 
@@ -20,14 +23,9 @@ KeyEvent keyEventFrom(NSEvent* event, KeyEventType type)
 {
     auto e = KeyEvent();
 
-    if (event.characters != nil)
-        e.characters = [event.characters UTF8String];
-
-    if (event.charactersIgnoringModifiers != nil)
-    {
-        e.charactersIgnoringModifiers =
-            [event.charactersIgnoringModifiers UTF8String];
-    }
+    e.characters = Strings::toStdString(event.characters);
+    e.charactersIgnoringModifiers =
+        Strings::toStdString(event.charactersIgnoringModifiers);
 
     e.keyCode = event.keyCode;
     e.type = type;
@@ -111,8 +109,8 @@ std::string Keyboard::keyCodeToCharacter(uint16_t keyCode)
     if (status != noErr || actualLength == 0)
         return "";
 
-    auto str = [[NSString alloc] initWithCharacters:chars length:actualLength];
-    return [str UTF8String];
+    return Strings::toUtf8(
+        {reinterpret_cast<const char16_t*>(chars), (std::size_t) actualLength});
 }
 
 Vector<Key> Keyboard::getPressedKeys()

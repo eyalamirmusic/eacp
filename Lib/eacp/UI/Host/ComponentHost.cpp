@@ -3,8 +3,11 @@
 #include "../Component/GPUComponent.h"
 #include "../Widgets/TouchScroller.h"
 
+#include <eacp/GPU/Frame/Frame.h>
+
 #include <algorithm>
 #include <ranges>
+#include <utility>
 
 namespace eacp::UI
 {
@@ -413,6 +416,16 @@ float ComponentHost::getAscent(const Font& fontToUse) const
     return renderer().ascent(fontToUse);
 }
 
+float ComponentHost::getDescent(const Font& fontToUse) const
+{
+    return renderer().descent(fontToUse);
+}
+
+FontMetrics ComponentHost::getFontMetrics(const Font& fontToUse) const
+{
+    return renderer().metrics(fontToUse);
+}
+
 void ComponentHost::setFontPointSize(float points)
 {
     auto updated = font;
@@ -503,6 +516,10 @@ void ComponentHost::record(Component& component)
     // frame about is a separate matter -- see Component::repaint.
     component.selfDirty = false;
 
+    // A path set from here on is one this frame can still draw: see
+    // rasterizePathsSetWhilePainting, and PathShape for how it tells.
+    painting = true;
+
     {
         auto g = Graphics {component.paintList, gradientRamps(), renderer(), local};
         component.paint(g);
@@ -512,6 +529,8 @@ void ComponentHost::record(Component& component)
         auto g = Graphics {component.overList, gradientRamps(), renderer(), local};
         component.paintOverChildren(g);
     }
+
+    painting = false;
 
     ++paintedThisWalk;
 }
@@ -555,7 +574,12 @@ bool ComponentHost::recordComponent(Component& component)
         repaint();
     }
 
-    return pending;
+    // Itself as well as what is below: a paint() that asked for another left
+    // this component marked, and its repaint() stopped at the parent being
+    // walked, whose bit is about to be recomputed from this answer. Counting
+    // only the children would clear the chain to it, and no walk would reach it
+    // again until something else marked the way.
+    return pending || component.selfDirty;
 }
 
 int ComponentHost::paintDirtyComponents()
@@ -564,6 +588,15 @@ int ComponentHost::paintDirtyComponents()
         return 0;
 
     recordTree();
+
+    // No frame to rasterize in, so a path a paint() set here waits for the
+    // next one, its component marked to be recorded again once it has a mask.
+    if (pathsSetWhilePainting)
+    {
+        pathsSetWhilePainting = false;
+        markOwnersOfDirtyPaths(*root);
+        repaint();
+    }
 
     return paintedThisWalk;
 }
@@ -687,6 +720,24 @@ void ComponentHost::rasterizeDirtyPaths(Component& component,
             // the fix is to start the whole walk again against the new layout.
             if (paths->takeMovedFlag())
                 walk.atlasMoved = true;
+
+            // The recording names the old bounds and uv, so it is stale
+            // whoever changed the shape. Usually the setter has already said so
+            // through repaint(); a path set inside a paint() has not, since the
+            // walk that set it is the one that will record it again. Marked
+            // without asking for a frame, this being the frame.
+            if (!component.selfDirty)
+            {
+                component.selfDirty = true;
+                component.markAncestorsDirty();
+            }
+
+            if (walk.deferDrops && shape->wasDropped())
+            {
+                shape->invalidate();
+                ++walk.deferred;
+                continue;
+            }
         }
 
         // Counted whether or not it was rasterized this frame. A shape the
@@ -866,8 +917,22 @@ void ComponentHost::renderLayer(Layer& layer, GPU::Frame& frame)
     // written and read once.
     auto list = std::optional<DrawList> {};
 
+    // A path the onPaint sets is rasterized after the walk, by which time this
+    // layer has been rendered without it -- and nothing else would ever render
+    // it again, a layer's own drawing being invisible to the host. So the onPaint
+    // runs as a paint() does, and a path it set marks the layer below.
+    auto setBefore = pathsSetWhilePainting;
+    pathsSetWhilePainting = false;
+
     if (layer.getContent() == nullptr)
+    {
+        auto wasPainting = std::exchange(painting, true);
         recordLayer(layer, list.emplace());
+        painting = wasPainting;
+    }
+
+    auto setByOnPaint = pathsSetWhilePainting;
+    pathsSetWhilePainting = setBefore || setByOnPaint;
 
     // The renderers are the tree's own, pointed at this pass and told the
     // layer's size. One set rather than a second, because a pipeline is
@@ -920,6 +985,15 @@ void ComponentHost::renderLayer(Layer& layer, GPU::Frame& frame)
 
     layer.markRendered();
     ++lastRenderedLayers;
+
+    // Rendered again on the next frame, with the mask the pass after this
+    // frame's walk produces. That onPaint sets the same geometry, which changes
+    // nothing, and the layer settles.
+    if (setByOnPaint)
+    {
+        layer.contentChanged();
+        repaint();
+    }
 }
 
 // The captured subtree's own recordings, played as the frame would have played
@@ -1072,6 +1146,7 @@ void ComponentHost::deviceRestored()
     paths.reset();
     masks.clear();
     pathBatch.emplace();
+    paintPathBatch.emplace();
     text.reset();
     ramps.reset();
     imageCache.clear();
@@ -1096,10 +1171,12 @@ void ComponentHost::deviceRestored()
 // atlas on this frame's own command buffer.
 //
 // It has to be here, before beginPass: a compute pass and a render pass cannot
-// be open at once, and the render pass is what samples the atlas. Which is also
-// why a path is set from resized() or a value change and never from paint() --
-// by the time this runs, everything dirty for this frame is already known, so
-// the mask a component draws is this frame's rather than the last one's.
+// be open at once, and the render pass is what samples the atlas. And it runs
+// before the recording walk, so that a path set from resized() or a value
+// change -- the usual place -- has its mask before anything records its uv,
+// and a walk that moved the atlas can still be answered by recording again.
+// A path set inside paint() arrives after this, and is the business of
+// rasterizePathsSetWhilePainting.
 void ComponentHost::rasterizePaths(GPU::Frame& frame)
 {
     if (root == nullptr || !paths.has_value())
@@ -1194,6 +1271,91 @@ void ComponentHost::rasterizePaths(GPU::Frame& frame)
     reportDroppedPaths(walk.dropped);
 }
 
+// The paths a paint() set, drawn on the frame that set them.
+//
+// The pass above has run by the time anything paints, so a shape changed inside
+// paint() is caught here instead: after the recording walk and before the
+// frame's own pass, which is still a point where a compute pass can run. Its
+// component recorded a quad of the old mask -- or nothing, for a shape that had
+// none -- so rasterizing it marks the component, and the walk runs once more
+// to record it against the mask this produces. That second paint() sets the
+// same geometry, which costs a hash and changes nothing.
+//
+// The atlas may not move here. A move would leave every uv recorded this frame
+// pointing at somebody else's texels, and answering it would mean rasterizing
+// and recording the whole tree again; so a shape that does not fit waits for
+// the next frame's pass, which may move it, and that frame is asked for.
+//
+// And once only. A paint() that sets a different path every time it runs would
+// otherwise never let the frame end, so what it sets during the second walk is
+// left to the next frame, as a path set during a walk with no frame to answer
+// it is.
+//
+// A captured subtree has been recorded and its layer rendered before this, so
+// a shape set while recording one is rasterized and recorded here but reaches
+// the layer on the next frame -- the walk's ordinary answer to a captured
+// component painted outside its layer.
+bool ComponentHost::rasterizePathsSetWhilePainting(GPU::Frame& frame)
+{
+    if (!pathsSetWhilePainting || root == nullptr || !paths.has_value())
+        return false;
+
+    pathsSetWhilePainting = false;
+
+    paths->setRelocationAllowed(false);
+
+    auto walk = PathWalk {};
+    walk.deferDrops = true;
+
+    paintPathBatch->begin(paths->getTexture());
+    rasterizeDirtyPaths(*root, *paintPathBatch, walk);
+
+    if (!paintPathBatch->isEmpty())
+    {
+        auto compute = frame.beginCompute();
+        paintPathBatch->dispatch(compute);
+    }
+
+    lastMeshedPaths = walk.meshed;
+    lastSharedMasks = walk.shared;
+
+    reportDroppedPaths(walk.dropped);
+
+    if (walk.deferred > 0)
+        repaint();
+
+    recordTree();
+
+    if (pathsSetWhilePainting)
+    {
+        pathsSetWhilePainting = false;
+        markOwnersOfDirtyPaths(*root);
+        repaint();
+    }
+
+    return true;
+}
+
+void ComponentHost::markOwnersOfDirtyPaths(Component& component)
+{
+    // A hidden subtree keeps its dirty shapes, and the pass on the frame it is
+    // shown rasterizes them and marks their components then.
+    if (!component.isVisible())
+        return;
+
+    for (auto* shape: component.getPathShapes())
+    {
+        if (shape->isDirty() && !component.selfDirty)
+        {
+            component.selfDirty = true;
+            component.markAncestorsDirty();
+        }
+    }
+
+    for (auto* child: component.getChildren())
+        markOwnersOfDirtyPaths(*child);
+}
+
 // The atlas ran out and some masks are not on screen. Reported on the change
 // rather than every frame, so a client that logs it says so once when an
 // interface reaches the ceiling and once when it comes back under it.
@@ -1240,9 +1402,10 @@ void ComponentHost::render(GPU::Frame& frame)
     }
 
     // Before the recording walk, and that is the order rather than an accident:
-    // a path is set from resized() or from a value changing, never from paint(),
-    // so everything dirty is already known -- and a walk that moved the atlas
-    // has to be answered by re-recording the uvs before anything records them.
+    // a path set from resized() or from a value changing is already known, and
+    // a walk that moved the atlas has to be answered by re-recording the uvs
+    // before anything records them. A path set from paint() is not known yet,
+    // and is rasterized after the walk instead -- see below.
     rasterizePaths(frame);
 
     // After the masks: a layer's content is drawn out of the same atlas
@@ -1262,7 +1425,15 @@ void ComponentHost::render(GPU::Frame& frame)
 
     recordTree();
 
-    lastPaintedComponents += paintedForLayers;
+    auto painted = paintedForLayers + lastPaintedComponents;
+
+    // Whatever the walk's paint() calls set, rasterized before the pass opens,
+    // and the components that set it recorded again against their new masks --
+    // so a path set from paint() is drawn on this frame rather than the next.
+    if (rasterizePathsSetWhilePainting(frame))
+        painted += lastPaintedComponents;
+
+    lastPaintedComponents = painted;
 
     text->setViewport({bounds.w, bounds.h}, backingScale());
     text->begin();

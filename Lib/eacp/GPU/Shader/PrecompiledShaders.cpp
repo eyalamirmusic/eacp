@@ -1,12 +1,15 @@
 #include "PrecompiledShaders.h"
+#include "PrecompiledD3D12.h"
+#include "ShaderSource.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/Utils/Strings.h>
 
+#include <algorithm>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <set>
 #include <vector>
@@ -19,7 +22,7 @@ using PrecompiledBytes = Vector<std::uint8_t>;
 
 struct PrecompiledState
 {
-    std::mutex mutex;
+    Threads::Mutex mutex;
     std::map<std::string, std::unique_ptr<PrecompiledBytes>, std::less<>> injected;
     std::vector<std::unique_ptr<PrecompiledBytes>> retired;
     std::optional<bool> requiredOverride;
@@ -43,7 +46,7 @@ bool requiredByEnvironment()
 bool anyInjected()
 {
     auto& s = precompiledState();
-    auto lock = std::lock_guard(s.mutex);
+    auto lock = Threads::ScopedLock(s.mutex);
     return !s.injected.empty();
 }
 
@@ -58,7 +61,6 @@ void reportRequiredMiss(std::string_view resourceName,
         reason,
         ", so the shader library is invalid");
 
-    LOG("GPU: ", text);
     messages.add(CompilationMessageType::Error, text);
 }
 } // namespace
@@ -67,7 +69,7 @@ ResEmbed::DataView find(std::string_view resourceName)
 {
     {
         auto& s = precompiledState();
-        auto lock = std::lock_guard(s.mutex);
+        auto lock = Threads::ScopedLock(s.mutex);
 
         if (auto found = s.injected.find(resourceName); found != s.injected.end())
             return ResEmbed::View {found->second->data(), found->second->getSize()};
@@ -79,7 +81,7 @@ ResEmbed::DataView find(std::string_view resourceName)
 void setForTesting(std::string resourceName, Vector<std::uint8_t> bytes)
 {
     auto& s = precompiledState();
-    auto lock = std::lock_guard(s.mutex);
+    auto lock = Threads::ScopedLock(s.mutex);
 
     auto& slot = s.injected[std::move(resourceName)];
 
@@ -93,7 +95,7 @@ void setForTesting(std::string resourceName, Vector<std::uint8_t> bytes)
 void clearForTesting()
 {
     auto& s = precompiledState();
-    auto lock = std::lock_guard(s.mutex);
+    auto lock = Threads::ScopedLock(s.mutex);
 
     for (auto& [name, bytes]: s.injected)
         s.retired.push_back(std::move(bytes));
@@ -106,7 +108,7 @@ void clearForTesting()
 std::uint64_t configurationGeneration()
 {
     auto& s = precompiledState();
-    auto lock = std::lock_guard(s.mutex);
+    auto lock = Threads::ScopedLock(s.mutex);
     return s.generation;
 }
 
@@ -114,7 +116,7 @@ bool isRequired()
 {
     {
         auto& s = precompiledState();
-        auto lock = std::lock_guard(s.mutex);
+        auto lock = Threads::ScopedLock(s.mutex);
 
         if (s.requiredOverride.has_value())
             return *s.requiredOverride;
@@ -126,7 +128,7 @@ bool isRequired()
 void setRequiredForTesting(bool required)
 {
     auto& s = precompiledState();
-    auto lock = std::lock_guard(s.mutex);
+    auto lock = Threads::ScopedLock(s.mutex);
     s.requiredOverride = required;
     ++s.generation;
 }
@@ -150,11 +152,40 @@ int embeddedCount()
     return count;
 }
 
-void reportMiss(std::string_view resourceName, std::string_view reason)
+bool hasD3D12Blobs(const ShaderSource& source)
+{
+    const auto key = keyFor(source);
+
+    auto stages = Vector<ShaderStage> {ShaderStage::Compute};
+
+    if (!source.isCompute())
+    {
+        stages = {ShaderStage::Vertex};
+
+        if (source.hasFragment())
+            stages.add(ShaderStage::Fragment);
+    }
+
+    const auto hasEvery = [&](D3D12Format format)
+    {
+        return std::ranges::all_of(
+            stages,
+            [&](ShaderStage stage)
+            {
+                return !find(resourceName(key, d3d12Suffix(format, stage))).empty();
+            });
+    };
+
+    return hasEvery(D3D12Format::dxbc) || hasEvery(D3D12Format::dxil);
+}
+
+void reportNotUsed(std::string_view resourceName,
+                   std::string_view reason,
+                   std::string_view instead)
 {
     {
         auto& s = precompiledState();
-        auto lock = std::lock_guard(s.mutex);
+        auto lock = Threads::ScopedLock(s.mutex);
 
         if (!s.reported.emplace(resourceName).second)
             return;
@@ -164,7 +195,13 @@ void reportMiss(std::string_view resourceName, std::string_view reason)
         resourceName,
         " not used (",
         reason,
-        "); compiling from source");
+        "); ",
+        instead);
+}
+
+void reportMiss(std::string_view resourceName, std::string_view reason)
+{
+    reportNotUsed(resourceName, reason, "compiling from source");
 }
 
 bool fallBackAfterMiss(std::string_view resourceName, CompilationInfo& messages)

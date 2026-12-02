@@ -1,3 +1,4 @@
+#include "AllocationCount.h"
 #include "Common.h"
 
 #include <eacp/Core/Utils/Strings.h>
@@ -54,31 +55,29 @@ auto tWidenInvalidLeadByte = test("Strings/widen replaces an invalid lead byte")
 auto tWidenResynchronises =
     test("Strings/widen resumes at the next byte after bad input") = []
 {
-    // A three-byte lead followed by one continuation byte and then text. Each bad
-    // byte costs one U+FFFD and no more, so the "ok" after the damage survives -
-    // which is what discarding the whole sequence would swallow.
+    // A three-byte lead cut short by text: the truncated sequence is one
+    // U+FFFD, and the "ok" after the damage survives.
     check(widen("\xE2\x82"
                 "ok")
-          == L"\uFFFD\uFFFDok");
+          == L"\uFFFDok");
 };
 
 auto tWidenRejectsOverlong = test("Strings/widen replaces an overlong encoding") = []
 {
-    // NUL spelled with two bytes. Accepting these is how a length check gets
-    // walked past, so it decodes to U+FFFD rather than to U+0000.
-    check(widen("\xC0\x80") == L"\uFFFD");
+    // NUL spelled with two bytes: C0 never leads, so each byte is one U+FFFD.
+    check(widen("\xC0\x80") == L"\uFFFD\uFFFD");
 };
 
 auto tWidenRejectsEncodedSurrogate =
     test("Strings/widen replaces a surrogate half") = []
 {
-    // U+D800 spelled in UTF-8 (CESU-8). Not a scalar value, so not decodable.
-    check(widen("\xED\xA0\x80") == L"\uFFFD");
+    // U+D800 spelled in UTF-8 (CESU-8): A0 cannot follow ED.
+    check(widen("\xED\xA0\x80") == L"\uFFFD\uFFFD\uFFFD");
 };
 
 auto tWidenRejectsOutOfRange =
     test("Strings/widen replaces a codepoint past U+10FFFF") = []
-{ check(widen("\xF4\x90\x80\x80") == L"\uFFFD"); };
+{ check(widen("\xF4\x90\x80\x80") == L"\uFFFD\uFFFD\uFFFD\uFFFD"); };
 
 auto tWidenNeverThrows = test("Strings/widen never throws on bad input") = []
 {
@@ -179,6 +178,67 @@ auto tToLower = test("Strings/toLower") = []
     check(eacp::Strings::toLower(".WAV") == ".wav");
     check(eacp::Strings::toLower("MiXeD") == "mixed");
     check(eacp::Strings::toLower("").empty());
+};
+
+using eacp::Strings::isAsciiAlphanumeric;
+using eacp::Strings::isAsciiDigit;
+using eacp::Strings::isAsciiLetter;
+
+constexpr auto firstNonAsciiByte = 0x80;
+constexpr auto lastByte = 0xFF;
+constexpr auto nulByte = char {0x00};
+constexpr auto deleteByte = char {0x7F};
+
+auto tIsAsciiDigit = test("Strings/isAsciiDigit") = []
+{
+    for (auto c: std::string_view {"0123456789"})
+        check(isAsciiDigit(c));
+
+    for (auto c: std::string_view {"aZ/:. -+"})
+        check(!isAsciiDigit(c));
+
+    check(!isAsciiDigit(nulByte));
+    check(!isAsciiDigit(deleteByte));
+};
+
+auto tIsAsciiLetter = test("Strings/isAsciiLetter accepts both cases") = []
+{
+    for (auto c: std::string_view {"abcxyzABCXYZ"})
+        check(isAsciiLetter(c));
+
+    for (auto c: std::string_view {"09@[`{_ -"})
+        check(!isAsciiLetter(c));
+
+    check(!isAsciiLetter(nulByte));
+    check(!isAsciiLetter(deleteByte));
+};
+
+auto tIsAsciiAlphanumeric = test("Strings/isAsciiAlphanumeric") = []
+{
+    for (auto c: std::string_view {"azAZ09"})
+        check(isAsciiAlphanumeric(c));
+
+    for (auto c: std::string_view {"/:@[`{_ -.~"})
+        check(!isAsciiAlphanumeric(c));
+
+    check(!isAsciiAlphanumeric(nulByte));
+    check(!isAsciiAlphanumeric(deleteByte));
+};
+
+auto tAsciiTestsRejectHighBytes =
+    test("Strings/ASCII character tests reject every byte above 0x7F") = []
+{
+    for (auto byte = firstNonAsciiByte; byte <= lastByte; ++byte)
+    {
+        const auto asChar = static_cast<char>(byte);
+
+        if constexpr (std::is_signed_v<char>)
+            check(asChar < 0);
+
+        check(!isAsciiDigit(asChar));
+        check(!isAsciiLetter(asChar));
+        check(!isAsciiAlphanumeric(asChar));
+    }
 };
 
 auto tTryParseInteger = test("Strings/tryParse integers are strict") = []
@@ -440,4 +500,390 @@ auto tFormatHexWritesTheBitPatternOfASignedValue =
 
     check(eacp::Strings::formatHex(accessDeniedResult) == "80070005");
     check(eacp::Strings::formatHex(std::int8_t {-1}) == "ff");
+};
+
+namespace
+{
+constexpr auto replacementUtf8 = std::string_view {"\xEF\xBF\xBD"};
+
+std::u32string decodeEveryCodepoint(std::string_view text)
+{
+    auto codepoints = std::u32string {};
+
+    for (auto index = std::size_t {0}; index < text.size();)
+        codepoints += eacp::Strings::decodeUtf8(text, index);
+
+    return codepoints;
+}
+
+std::string utf8Of(char32_t codepoint)
+{
+    auto text = std::string {};
+    eacp::Strings::appendUtf8(text, codepoint);
+    return text;
+}
+} // namespace
+
+auto tDecodeUtf8Advances =
+    test("Strings/decodeUtf8 reads one codepoint and advances past it") = []
+{
+    const auto text = std::string_view {"a\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80"};
+    auto index = std::size_t {0};
+
+    check(eacp::Strings::decodeUtf8(text, index) == U'a');
+    check(index == 1);
+    check(eacp::Strings::decodeUtf8(text, index) == char32_t {0xE9});
+    check(index == 3);
+    check(eacp::Strings::decodeUtf8(text, index) == char32_t {0x20AC});
+    check(index == 6);
+    check(eacp::Strings::decodeUtf8(text, index) == U'\U0001F600');
+    check(index == 10);
+};
+
+auto tDecodeUtf8MaximalSubparts =
+    test("Strings/decodeUtf8 replaces each maximal subpart once") = []
+{
+    const auto replaced = [](std::size_t count)
+    { return std::u32string(count, eacp::Strings::replacementCharacter); };
+
+    check(decodeEveryCodepoint("\xF7\xBF\xBF\xBF") == replaced(4));
+    check(decodeEveryCodepoint("\xED\xA0\x80") == replaced(3));
+    check(decodeEveryCodepoint("\xC0\x80") == replaced(2));
+    check(decodeEveryCodepoint("\xF0\x80\x80\x80") == replaced(4));
+    check(decodeEveryCodepoint("\xF4\x90\x80\x80") == replaced(4));
+    check(decodeEveryCodepoint("\xE2\x82"
+                               "A")
+          == replaced(1) + U"A");
+    check(decodeEveryCodepoint("\xF0\x9F\x98") == replaced(1));
+    check(decodeEveryCodepoint("\x80\xBF") == replaced(2));
+};
+
+auto tDecodeUtf8EmbeddedNul = test("Strings/decodeUtf8 reads an embedded NUL") = []
+{
+    check(decodeEveryCodepoint(std::string_view {"a\0b", 3})
+          == std::u32string {U'a', U'\0', U'b'});
+};
+
+auto tAppendUtf8 = test("Strings/appendUtf8 encodes and replaces invalid") = []
+{
+    check(utf8Of(U'A') == "A");
+    check(utf8Of(0xE9) == "\xC3\xA9");
+    check(utf8Of(0x20AC) == "\xE2\x82\xAC");
+    check(utf8Of(0x1F600) == "\xF0\x9F\x98\x80");
+    check(utf8Of(0x10FFFF) == "\xF4\x8F\xBF\xBF");
+    check(utf8Of(0xD800) == replacementUtf8);
+    check(utf8Of(0xDFFF) == replacementUtf8);
+    check(utf8Of(0x110000) == replacementUtf8);
+};
+
+auto tIsUtf8Continuation = test("Strings/isUtf8Continuation") = []
+{
+    for (auto byte = 0; byte <= 0xFF; ++byte)
+        check(eacp::Strings::isUtf8Continuation(static_cast<char>(byte))
+              == (byte >= 0x80 && byte <= 0xBF));
+};
+
+auto tIsValidUtf8 = test("Strings/isValidUtf8") = []
+{
+    using eacp::Strings::isValidUtf8;
+
+    check(isValidUtf8(""));
+    check(isValidUtf8("caf\xC3\xA9 \xF0\x9F\x98\x80"));
+    check(isValidUtf8(replacementUtf8));
+    check(isValidUtf8(std::string_view {"a\0b", 3}));
+
+    for (auto bad:
+         {"\xF7\xBF\xBF\xBF", "\xED\xA0\x80", "\xC0\x80", "\xE2\x82", "\xFF"})
+        check(!isValidUtf8(bad));
+};
+
+auto tSanitizeUtf8 = test("Strings/sanitizeUtf8 replaces only what is invalid") = []
+{
+    using eacp::Strings::sanitizeUtf8;
+
+    const auto valid = std::string {"caf\xC3\xA9 \xF0\x9F\x98\x80"};
+    const auto withNul = std::string_view {"a\0b", 3};
+
+    check(sanitizeUtf8(valid) == valid);
+    check(sanitizeUtf8(withNul) == withNul);
+    check(sanitizeUtf8("a\xFF"
+                       "b")
+          == "a\xEF\xBF\xBD"
+             "b");
+    check(sanitizeUtf8("\xED\xA0\x80") == "\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD");
+    check(eacp::Strings::isValidUtf8(sanitizeUtf8("\xF0\x9F\x98"
+                                                  "x\xC0")));
+};
+
+auto tTruncateUtf8 = test("Strings/truncateUtf8 never splits a sequence") = []
+{
+    using eacp::Strings::truncateUtf8;
+
+    const auto cafe = std::string_view {"caf\xC3\xA9"};
+
+    check(truncateUtf8(cafe, 10) == cafe);
+    check(truncateUtf8(cafe, 5) == cafe);
+    check(truncateUtf8(cafe, 4) == "caf");
+    check(truncateUtf8(cafe, 3) == "caf");
+    check(truncateUtf8(cafe, 0).empty());
+    check(truncateUtf8("\xF0\x9F\x98\x80", 3).empty());
+    check(truncateUtf8("ab\xF0\x9F\x98\x80", 5) == "ab");
+    check(truncateUtf8("a\x80\x80\x80\x80", 3) == "a\x80\x80");
+};
+
+auto tToUtf16 = test("Strings/toUtf16 writes surrogate pairs") = []
+{
+    using eacp::Strings::toUtf16;
+
+    check(toUtf16("").empty());
+    check(toUtf16("a\xF0\x9F\x98\x80") == u"a\U0001F600");
+    check(toUtf16("caf\xC3\xA9") == u"caf\xE9");
+    check(toUtf16("\xED\xA0\x80") == u"\xFFFD\xFFFD\xFFFD");
+    check(toUtf16("a\xFF") == u"a\xFFFD");
+};
+
+auto tAppendUtf16 = test("Strings/appendUtf16 replaces a surrogate") = []
+{
+    auto units = std::u16string {};
+    eacp::Strings::appendUtf16(units, 0x1F600);
+    eacp::Strings::appendUtf16(units, 0xDC00);
+
+    check(units == u"\U0001F600\xFFFD");
+};
+
+auto tToUtf8FromUtf16 = test("Strings/toUtf8 replaces unpaired surrogates") = []
+{
+    using eacp::Strings::toUtf8;
+
+    check(toUtf8(u"caf\xE9 \U0001F600") == "caf\xC3\xA9 \xF0\x9F\x98\x80");
+    check(toUtf8(std::u16string(1, char16_t(0xD800))) == replacementUtf8);
+    check(toUtf8(std::u16string(1, char16_t(0xDC00))) == replacementUtf8);
+    check(toUtf8(std::u16string {char16_t(0xD83D), u'x'})
+          == "\xEF\xBF\xBD"
+             "x");
+    check(toUtf8(std::u16string {char16_t(0xDE00), char16_t(0xD83D)})
+          == "\xEF\xBF\xBD\xEF\xBF\xBD");
+};
+
+auto tDecodeUtf16 = test("Strings/decodeUtf16 reads a pair as one codepoint") = []
+{
+    const auto text = std::u16string {u"a\U0001F600"};
+    auto index = std::size_t {0};
+
+    check(eacp::Strings::decodeUtf16(text, index) == U'a');
+    check(eacp::Strings::decodeUtf16(text, index) == U'\U0001F600');
+    check(index == 3);
+};
+
+auto tUtf16RoundTrip = test("Strings/toUtf16 and toUtf8 round-trip valid text") = []
+{
+    const auto original = std::string {"caf\xC3\xA9 \xE2\x82\xAC \xF0\x9F\x98\x80"};
+    check(eacp::Strings::toUtf8(eacp::Strings::toUtf16(original)) == original);
+};
+
+auto tAsciiCaseChars = test("Strings/toLowerAscii and toUpperAscii") = []
+{
+    using eacp::Strings::toLowerAscii;
+    using eacp::Strings::toUpperAscii;
+
+    check(toLowerAscii('A') == 'a');
+    check(toLowerAscii('Z') == 'z');
+    check(toLowerAscii('a') == 'a');
+    check(toLowerAscii('@') == '@');
+    check(toLowerAscii('[') == '[');
+    check(toUpperAscii('a') == 'A');
+    check(toUpperAscii('z') == 'Z');
+    check(toUpperAscii('`') == '`');
+    check(toUpperAscii('{') == '{');
+};
+
+auto tCaseIgnoresLocale =
+    test("Strings/case changes leave bytes above 0x7F alone in any locale") = []
+{
+    auto previous = std::string {std::setlocale(LC_CTYPE, nullptr)};
+
+    for (auto name: {"en_US.ISO8859-1", "de_DE.ISO8859-1", "en_US.ISO-8859-1"})
+        if (std::setlocale(LC_CTYPE, name) != nullptr)
+            break;
+
+    for (auto byte = firstNonAsciiByte; byte <= lastByte; ++byte)
+    {
+        const auto asChar = static_cast<char>(byte);
+        const auto text = std::string(1, asChar);
+
+        check(eacp::Strings::toLowerAscii(asChar) == asChar);
+        check(eacp::Strings::toUpperAscii(asChar) == asChar);
+        check(eacp::Strings::toLower(text) == text);
+        check(eacp::Strings::toUpper(text) == text);
+        check(eacp::Strings::capitalize(text) == text);
+        check(eacp::Strings::uncapitalize(text) == text);
+        check(!eacp::Strings::isAsciiSpace(asChar));
+    }
+
+    check(!eacp::Strings::equalsCaseInsensitive("\xC9", "\xE9"));
+
+    std::setlocale(LC_CTYPE, previous.c_str());
+};
+
+auto tIsAsciiSpace = test("Strings/isAsciiSpace") = []
+{
+    using eacp::Strings::isAsciiSpace;
+
+    for (auto c: std::string_view {" \t\n\v\f\r"})
+        check(isAsciiSpace(c));
+
+    for (auto c: std::string_view {"a0_\x1C\x1F"})
+        check(!isAsciiSpace(c));
+
+    check(!isAsciiSpace(nulByte));
+    check(!isAsciiSpace(deleteByte));
+};
+
+auto tEqualsCaseInsensitive = test("Strings/equalsCaseInsensitive") = []
+{
+    using eacp::Strings::equalsCaseInsensitive;
+
+    check(equalsCaseInsensitive("Content-Length", "content-LENGTH"));
+    check(equalsCaseInsensitive("", ""));
+    check(!equalsCaseInsensitive("abc", "abcd"));
+    check(!equalsCaseInsensitive("abc", "abd"));
+    check(!equalsCaseInsensitive("@", "`"));
+};
+
+auto tEqualsCaseInsensitiveAllocatesNothing =
+    test("Strings/equalsCaseInsensitive allocates nothing") = []
+{
+    const auto left = std::string(64, 'A');
+    const auto right = std::string(64, 'a');
+    auto counter = AllocationCount {};
+
+    check(eacp::Strings::equalsCaseInsensitive(left, right));
+    check(counter.bytes() == 0);
+};
+
+auto tStartsEndsWithCaseInsensitive =
+    test("Strings/startsWith and endsWith case-insensitively") = []
+{
+    using eacp::Strings::endsWithCaseInsensitive;
+    using eacp::Strings::startsWithCaseInsensitive;
+
+    check(startsWithCaseInsensitive("HTTP/1.1", "http/"));
+    check(startsWithCaseInsensitive("abc", ""));
+    check(!startsWithCaseInsensitive("ab", "abc"));
+    check(!startsWithCaseInsensitive("xhttp", "http"));
+    check(endsWithCaseInsensitive("Song.WAV", ".wav"));
+    check(endsWithCaseInsensitive("abc", ""));
+    check(!endsWithCaseInsensitive("wav", ".wav"));
+    check(!endsWithCaseInsensitive("song.wave", ".wav"));
+};
+
+auto tTrimmedView = test("Strings/trimmedView strips ASCII whitespace") = []
+{
+    using eacp::Strings::trimmedView;
+
+    const auto text = std::string_view {"\v\f padded \t\r\n"};
+    const auto trimmed = trimmedView(text);
+
+    check(trimmed == "padded");
+    check(trimmed.data() == text.data() + 3);
+    check(trimmedView("").empty());
+    check(trimmedView(" \t ").empty());
+    check(trimmedView("a") == "a");
+    check(eacp::Strings::trim("\fx\v") == "x");
+};
+
+auto tTrimmedViewCharacters =
+    test("Strings/trimmedView strips only the characters given") = []
+{
+    using eacp::Strings::trimmedView;
+
+    check(trimmedView(" \tvalue\r\n\t ", " \t") == "value\r\n");
+    check(trimmedView("--x--", "-") == "x");
+    check(trimmedView("----", "-").empty());
+    check(trimmedView("x", "") == "x");
+};
+
+auto tNextLine = test("Strings/nextLine splits on LF and drops a CR") = []
+{
+    auto rest = std::string_view {"a\r\nb\n\nc"};
+
+    check(eacp::Strings::nextLine(rest) == "a");
+    check(eacp::Strings::nextLine(rest) == "b");
+    check(eacp::Strings::nextLine(rest).empty());
+    check(!rest.empty());
+    check(eacp::Strings::nextLine(rest) == "c");
+    check(rest.empty());
+};
+
+auto tForEachLine = test("Strings/forEachLine adds no line for a final LF") = []
+{
+    auto collect = [](std::string_view text)
+    {
+        auto lines = std::vector<std::string> {};
+        eacp::Strings::forEachLine(
+            text, [&](std::string_view line) { lines.emplace_back(line); });
+        return lines;
+    };
+
+    check(collect("").empty());
+    check(collect("one\n") == std::vector<std::string> {"one"});
+    check(collect("one\r\ntwo") == std::vector<std::string> {"one", "two"});
+    check(collect("\n\n") == std::vector<std::string> {"", ""});
+    check(collect("\r") == std::vector<std::string> {""});
+};
+
+auto tPercentDecode = test("Strings/percentDecode") = []
+{
+    using eacp::Strings::percentDecode;
+
+    check(percentDecode("a%20b") == "a b");
+    check(percentDecode("%41%2b%2F") == "A+/");
+    check(percentDecode("a+b") == "a+b");
+    check(percentDecode("%zz") == "%zz");
+    check(percentDecode("%4") == "%4");
+    check(percentDecode("%") == "%");
+    check(percentDecode("100%") == "100%");
+    check(percentDecode("%%41") == "%A");
+    check(percentDecode("%00") == std::string(1, '\0'));
+    check(percentDecode("%C3%A9") == "\xC3\xA9");
+};
+
+auto tFixedTypeParsesAreStrict =
+    test("Strings/tryParseInt and tryParseFloat are strict") = []
+{
+    using eacp::Strings::tryParseFloat;
+    using eacp::Strings::tryParseInt;
+
+    check(tryParseInt("42") == 42);
+    check(tryParseInt("-7") == -7);
+    check(!tryParseInt("12abc"));
+    check(!tryParseInt(" 12"));
+    check(!tryParseInt("12 "));
+    check(!tryParseInt("+1"));
+    check(!tryParseInt("99999999999"));
+    check(tryParseFloat("2.5") == 2.5f);
+    check(!tryParseFloat("1e999"));
+    check(!tryParseFloat("2.5px"));
+    check(!tryParseFloat(" 2.5"));
+    check(eacp::Strings::parseIntOr("x", 7) == 7);
+    check(eacp::Strings::parseIntOr("") == 0);
+    check(eacp::Strings::parseFloatOr("1.5") == 1.5f);
+    check(eacp::Strings::parseFloatOr("50%", 3.f) == 3.f);
+};
+
+auto tTryParseWholeNumber =
+    test("Strings/tryParseWholeNumber takes digits and nothing else") = []
+{
+    using eacp::Strings::tryParseWholeNumber;
+
+    check(tryParseWholeNumber("0") == 0);
+    check(tryParseWholeNumber("123") == 123);
+    check(tryParseWholeNumber("1aF", 16) == 0x1af);
+    check(tryParseWholeNumber("9223372036854775807")
+          == std::numeric_limits<std::int64_t>::max());
+
+    for (auto bad: {"", "-1", "-0", "+1", " 1", "1 ", "1a", "9223372036854775808"})
+        check(!tryParseWholeNumber(bad));
+
+    check(!tryParseWholeNumber("0x10", 16));
 };

@@ -150,9 +150,16 @@ things in eacp cover it.
 `NativeChildSurface` is a `View` whose `getNativeParentHandle()` is an X11
 window id (widened into the pointer) for the editor to parent its own window
 into. The id is an XEmbed embedder: a client created inside it or reparented
-into it is sized to fill it, mapped or unmapped as the `XEMBED_MAPPED` bit of
-its `_XEMBED_INFO` says, sent `XEMBED_EMBEDDED_NOTIFY`, and given the X focus
-when it sends `XEMBED_REQUEST_FOCUS`. The container follows the view's bounds
+into it is sized to fill it and kept at that size (its own resize requests
+come to the container, as they do to GtkSocket, and are answered with the
+container's size), mapped or unmapped as the `XEMBED_MAPPED` bit of its
+`_XEMBED_INFO` says, sent `XEMBED_EMBEDDED_NOTIFY` once it has that property
+(even when it sets it after arriving, as `gtk_plug_new(id)` does), and given
+the X focus when it sends `XEMBED_REQUEST_FOCUS`. It is told
+`XEMBED_WINDOW_ACTIVATE` and `XEMBED_WINDOW_DEACTIVATE` as the window the
+surface is in gains and loses the focus, and `XEMBED_FOCUS_OUT` when the
+focus leaves it — a click in the host's own views takes the keys back, and the
+toplevel does not count focus on the client as its own. The container follows the view's bounds
 (an ancestor's move included), its visibility and its window's scale, stays the
 same id when the view is hidden or moved to another window, and lets a client
 still inside go — unmapped, reparented to the root — when it is destroyed, so
@@ -265,6 +272,185 @@ window that it cannot present, and renders off-screen only.
 The HTTP client is libcurl on Linux, so a build needs its development headers
 too (`libcurl4-openssl-dev` on Debian/Ubuntu).
 
+The `WebView` module needs a WebKit: WebKitGTK 4.1, 2.40 or later
+(`libwebkit2gtk-4.1-dev` on Debian/Ubuntu, `webkit2gtk4.1-devel` on Fedora),
+for the default backend, or WPE WebKit 2.0 (`libwpewebkit-2.0-dev`, Debian
+only) for the other. Without either the module is left out, or the configure
+fails under `-DEACP_REQUIRE_WEBVIEW=ON`. See "WebView" below.
+
+## WebView
+
+`WebView` on Linux has two backends over one engine layer, and the configure
+picks one: `EACP_LINUX_WEBVIEW_BACKEND` is `auto` (the default: `gtk` where
+pkg-config finds `webkit2gtk-4.1`, else `wpe`), `gtk` or `wpe`, and the choice
+lands in `EACP_LINUX_WEBVIEW` with a `STATUS` line naming it.
+
+- **gtk** — WebKitGTK 4.1 in a helper process, `eacp-webkit-helper`, its page
+  embedded into eacp's X11 window over XEmbed. Every distribution packages
+  WebKitGTK 4.1 (Ubuntu 24.04 ships 2.52, Debian 13 and Fedora 2.54), so this
+  is the backend an application ships on.
+- **wpe** — WPE WebKit 2.0 in process, its frames presented through a child
+  `GPUView`. Only Debian packages WPE WebKit 2.0, and it has no input yet; it
+  is the route to a WebView in a native Wayland window.
+
+### The engine layer
+
+`WebView-Linux.cpp` is the engine-agnostic front: it maps `WebView::Options`
+to engine settings, runs the `trustedOrigins` check on script messages, serves
+`Options::schemes` and `streamingSchemes` (range reads included, the reader on
+the shared thread pool), chooses between embedded resources and the dev
+server, decides popups and routes the bridge's messages. It talks to an
+`Engine` (`WebView/Engine/Engine.h`) in commands and events, plain reflected
+structs in `Engine/Protocol.h` — `CreateView`, `LoadURL`, `EvaluateScript`,
+`SchemeResponseHead`/`Data`/`End`, ... one way; `NavigationFinished`,
+`ScriptMessage`, `SchemeRequest`, `UnhandledKey`, ... the other — and nothing
+in it calls WebKit. All the WebKit GLib calls are `Engine/WebKitEngine-Linux.cpp`,
+one source compiled against `<webkit2/webkit2.h>` (`EACP_WEBKIT_GTK`) or
+`<wpe/webkit.h>` (`EACP_WEBKIT_WPE`), with `Engine/WebKitCompat-Linux.h`
+covering where the 4.1 API and WPE 2.0's differ (the script-message signal's
+value type, the network session against the web context, downloads, the
+context menu). `InProcessEngine` hands the structs straight to it; `RemoteEngine`
+writes them to a socket. A frame on the wire is two 32-bit little-endian byte
+counts, then the message as JSON tagged by its type's name, then its raw
+`body` (scheme data, a snapshot's PNG), and a header claiming more than the
+reader's limits fails the stream for good. The protocol and `RemoteEngine` are
+`eacp-webkit-protocol`, built on every Linux build whether or not a WebKit is
+installed, so `WebEngineProtocolTests` (every message through the encoding, a
+split and a corrupt stream, `RemoteEngine` over a socketpair with the test
+playing the helper) runs with no WebKit and no display.
+
+### The GTK backend
+
+`eacp-webkit-helper` (`Engine/WebKitHelper-Linux.cpp`) links `webkit2gtk-4.1`
+and is the only thing that does: no eacp library or application brings GTK
+into its process, which matters for a plugin in a host that loads GTK itself.
+`GtkBackend-Linux.cpp` starts one per `WebView` with `posix_spawn`, handing it
+one end of an `AF_UNIX` socketpair as descriptor 3 (`--fd 3`); the eacp end is
+a `Threads::FdWatcher`, so it is pumped by `run()`, `runFor()` and a plugin
+host's `pumpEventLoop()` alike, and writes the socket will not take yet are
+queued rather than blocking the loop. The helper is found through
+`EACP_WEBKIT_HELPER` when that names it, else beside the module this copy of
+eacp is in (`Plugins::getProductModulePath()`, so an app and a plugin bundle
+each carry their own), else where the build tree built it. It runs
+`gtk_main`, exits when the socket closes and with its parent
+(`PR_SET_PDEATHSIG`), and is reaped from the loop with `WNOHANG`, sent
+`SIGTERM` and then `SIGKILL` if it lingers, so nothing ever waits on it. A
+helper that cannot start — not installed, no X server — fails the view: it
+logs why, and every script or snapshot asked of it is answered with an error.
+One that dies after making its view does the same for the requests still
+open, fires `onNavigationFailed` and hides its surface, so its last frame does
+not stay on screen.
+
+The page starts in a `GtkOffscreenWindow`, which is all a `WebView` in no X11
+window ever gets: it loads, runs scripts and takes snapshots with nothing on
+screen. Once the `WebView` is in an X11 window, the surface — a
+`NativeChildSurface` filling it — sends `EmbedInto` with its container's id
+and the helper moves the view into a `GtkPlug` made inside it, which the
+container embeds as any XEmbed client (see "Hosting a plugin's editor" above:
+the sizing, the focus messages and the activation all come from there). The
+page's window is the helper's, so the mouse and keyboard reach WebKit straight
+from the X server; a click into it comes back as `ContentFocusChanged`, and a
+key the page leaves unhandled comes back as `UnhandledKey` (keysym, X keycode,
+GDK state and text), which with `forwardUnhandledKeys` goes to
+`onUnhandledKeyEvent` and then up the `WebView`'s parents. WebKitGTK takes its
+scale from the display once, at startup, so the helper turns the difference
+between that and the window's scale (`SetScale`) into zoom on top of the
+page's own, and the page is laid out in the window's points at any scale.
+WebKit's bubblewrap sandbox cannot start in an unprivileged container; set
+`WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` there, and nowhere else.
+
+### The window system
+
+A page can only be embedded in an X11 window, so a copy that links
+`eacp-webview` on the GTK backend prefers X11: `GtkBackend-Linux.cpp` calls
+`linuxPreferX11()` (`Window/LinuxWindowSystem-Linux.h`) from a static
+initialiser, kept in every link by `--undefined=eacpWebViewLinuxPrefersX11`,
+and a standalone app then takes X11 even where a Wayland compositor answers,
+as a plugin copy always does. On a Wayland desktop that means XWayland.
+`EACP_WINDOW_SYSTEM` still wins: a `WebView` in a Wayland window keeps its page
+off screen and logs once, naming `EACP_WINDOW_SYSTEM=x11`.
+`WebView::isRuntimeAvailable()` is true where the helper is found, `DISPLAY` is
+set and the preferred window system is not Wayland. What a user's machine
+needs is therefore WebKitGTK 4.1 installed and an X server or XWayland.
+
+### The WPE backend
+
+The WPE backend is WPE WebKit through its 2.0 Platform API, the same
+`WebKitEngine` run in process (`InProcessEngine`, linking `eacp-wpe` PRIVATE,
+so no eacp header sees a GLib or WebKit one). `WpePlatform-Linux.cpp` subclasses
+`WPEDisplay`, `WPEView` and `WPEToplevel` in-process — no window-system
+connection — so every frame WebKit renders arrives as a shared-memory buffer
+(B, G, R, A, premultiplied) that `WpeFrame-Linux.cpp` keeps as the view's last
+frame, paced the way WPE's own headless view paces them. `GLibPump-Linux.cpp`
+runs GLib's default main context from eacp's loop as one loop source — an epoll
+set of GLib's poll fds plus a timerfd armed to its next timeout — so WebKit runs
+under `run()`, `runFor()` and `pumpEventLoop()` alike.
+
+On screen, the page is a `GPUView` child filling the WebView
+(`WebViewSurface-Linux.cpp`): it presents through the GPU module's own
+swapchain on the view's Wayland subsurface or X11 child window, so there is no
+second swapchain owner, and draws the last frame as one textured quad with
+blending off (premultiplied, matching the `PRE_MULTIPLIED` composite alpha a
+transparent `GPUView` asks for; where the surface offers only opaque, the
+page's alpha is dropped). The whole frame is uploaded each time; damage
+regions are not used. While the view has a surface, WebKit's next frame waits
+for this one's present: a new frame starts the child's continuous loop, paced
+by the compositor's frame callbacks or the X11 pacer, the present reports the
+buffer rendered to WPE on the next loop turn, and two ticks with nothing new
+stop the loop, so a static page asks for no frames. A buffer is copied out
+the moment it arrives, so it is never released under an upload. With no
+surface — headless, hidden, not yet mapped — the frame clock above paces it as
+before, and it also stands in, after a quarter of a second, for a present that
+never comes. The WebView's bounds and its window's scale (and changes to it)
+reach `wpe_view_resized` and the toplevel's scale; showing and hiding map and
+unmap the WPE view.
+
+Input is not wired yet: the child sets `ignoresMouseEvents` and never takes
+focus, so pointer events already route to the WebView itself (its `mouseDown`
+and friends are empty) and keys reach it once it is focused; feeding them to
+`wpe_view_event` is what remains. `takeSnapshot` comes from the last frame
+rather than from the engine.
+
+### What works
+
+| Feature | GTK | WPE |
+| --- | :---: | :---: |
+| Navigation, history, the navigation and title callbacks | done | done |
+| `evaluateJavaScript`, `callJS`, message handlers with the `trustedOrigins` check, user scripts | done | done |
+| `Options::schemes`, `streamingSchemes` (range reads), `Options::Embedded` and the dev server | done | done |
+| Zoom, user agent, transparent background, ephemeral session | done | done |
+| `takeSnapshot`, `driveOffscreenAnimation` | done | done |
+| Popups (`onNewWindowRequested`, `loadDeclinedPopupsInline`), `onClose`, external URLs | done | done |
+| Downloads, into the Downloads directory | done | done |
+| `debugConsole` (the inspector), the default context menu | done | setting only |
+| On screen | XEmbed `GtkPlug` | child `GPUView` |
+| Mouse, keyboard, `focusContent`, `forwardUnhandledKeys` | done | not yet |
+| A crashed web process or helper reported through `onNavigationFailed` | done | done |
+| File drags in and out (`armFileDrag`, `fileDragEnter`) | not yet | not yet |
+| `armWindowDrag`, window controls | not yet | not yet |
+| A page in a Wayland window | n/a (X11 or XWayland) | done |
+
+### Tests
+
+`WebViewTests` builds from the same sources on both backends.
+`eacp-webview-test-main` makes it headless, which on the GTK backend still
+needs an X server — the helper opens one for its off-screen window — so there
+every group carries the ctest label `webview-x11` and the
+`eacp-linux-display` lock, and runs under `Scripts/with-xvfb`; without a display
+its cases fail rather than skip. `Tests/WebView/WebViewGtkTests-Linux.cpp`
+(group `WebViewGtk`, a plain non-headless `main`, the same label and lock) is
+the GTK backend's own: the page in a helper process, embedded in a real X11
+window and following the `WebView`'s bounds, a crashed and a missing helper,
+the helper ending with its view, keys the page leaves unhandled coming back
+(XTest), zoom and navigation, and layout in points at any scale.
+`Tests/WebView/WebViewPresentTests-Linux.cpp` (group `WebViewPresent`, the WPE
+backend's, its own non-headless binary under the same lock) reads the
+swapchain image back to check the page's colour, a transparent page's
+premultiplied alpha, a resize, a hide and show, and that a static page goes
+idle while an animated one keeps presenting. WebKit's bubblewrap sandbox
+cannot start in an unprivileged container; set
+`WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` there.
+
 ## Building without it
 
 `-DEACP_BUILD_GRAPHICS=OFF` builds the portable half on Linux as on any other
@@ -278,7 +464,9 @@ in [Build.md](Build.md).
 
 | Variable | What it does |
 | --- | --- |
-| `EACP_WINDOW_SYSTEM=wayland\|x11` | Overrides the backend a window gets. Otherwise a plugin copy takes X11 and a standalone app takes Wayland when a compositor answers, X11 when none does |
+| `EACP_WINDOW_SYSTEM=wayland\|x11` | Overrides the backend a window gets. Otherwise a plugin copy, and an app linking the GTK `WebView`, takes X11, and any other standalone app takes Wayland when a compositor answers, X11 when none does |
+| `EACP_WEBKIT_HELPER=<path>` | The `eacp-webkit-helper` the GTK `WebView` starts, instead of the one beside the module or in the build tree |
+| `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` | WebKit's own: turns off its bubblewrap sandbox, which cannot start in an unprivileged container. For tests only |
 | `EACP_HEADLESS=1` | Builds every window with no surface and never shows it; the GPU tests still run on lavapipe with no display server |
 | `EACP_VK_SOFTWARE=1` | Prefers a CPU Vulkan device (Mesa's lavapipe), mirroring `EACP_D3D12_WARP` |
 | `EACP_VK_VALIDATION=1` | Enables `VK_LAYER_KHRONOS_validation` with a debug-utils messenger that logs |

@@ -3,9 +3,7 @@
 #include <eacp/Core/Process/Process.h>
 #include <eacp/Core/Utils/Time.h>
 
-#include <chrono>
 #include <string>
-#include <thread>
 
 // A plug-in's unload, end to end. SharedDeviceUnloadFixture is a module with
 // eacp linked in, as a plug-in built on it is, and SharedDeviceUnloadHost a
@@ -60,7 +58,7 @@ HostRun runHost(const std::string& mode, int cycles, bool paths)
     auto deadline = eacp::Time::Deadline {unloadBudget};
 
     while (host.isRunning() && !deadline.expired())
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        eacp::Time::sleep(eacp::Time::MS {10});
 
     auto run = HostRun {};
     run.exitedInTime = !host.isRunning();

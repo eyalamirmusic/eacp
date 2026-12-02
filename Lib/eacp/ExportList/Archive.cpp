@@ -4,6 +4,8 @@
 #include <eacp/Core/Utils/MemoryMappedFile.h>
 #include <eacp/Core/Utils/Strings.h>
 
+#include <algorithm>
+
 namespace eacp::ExportList
 {
 namespace
@@ -30,8 +32,7 @@ std::string_view trimTrailingSpaces(std::string_view text)
 
 bool isAllDigits(std::string_view text)
 {
-    return !text.empty()
-           && text.find_first_not_of("0123456789") == std::string_view::npos;
+    return !text.empty() && std::ranges::all_of(text, Strings::isAsciiDigit);
 }
 
 class ArchiveReader

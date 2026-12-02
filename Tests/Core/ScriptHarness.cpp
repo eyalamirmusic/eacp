@@ -1,9 +1,8 @@
 #include <eacp/Core/Core.h>
+#include <eacp/Core/Utils/Time.h>
 
-#include <chrono>
 #include <cstdio>
 #include <exception>
-#include <thread>
 
 #ifdef _WIN32
 #include <fcntl.h>
@@ -81,8 +80,7 @@ struct Script
         else if (step == "printError")
             eacp::Console::printError(next());
         else if (step == "sleep")
-            std::this_thread::sleep_for(
-                std::chrono::milliseconds {std::stoi(next())});
+            eacp::Time::sleep(eacp::Time::MS {std::stoi(next())});
         else if (step == "copy")
             return copy();
         else if (step == "write")

@@ -1,12 +1,12 @@
 #include "GameInputBackend.h"
+#include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/Utils/WinInclude.h>
 
 #include <Xinput.h>
 
 #include <algorithm>
-#include <mutex>
-#include <thread>
 #include <vector>
 
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
@@ -199,7 +199,7 @@ private:
     explicit XInputHub(XInputLibrary libraryToUse)
         : library(libraryToUse)
     {
-        poller = std::thread([this] { run(); });
+        poller.start([this] { run(); });
     }
 
     ~XInputHub()
@@ -216,7 +216,7 @@ private:
 
     void add(const Sink& sink)
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         const auto timestampSeconds = GameInputQueue::now();
 
         sinks.push_back(sink);
@@ -233,7 +233,7 @@ private:
     // was the last.
     bool remove(const Sink& sink)
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         std::erase(sinks, sink);
         return --joined == 0;
     }
@@ -277,7 +277,7 @@ private:
             poll.present = library.getState(user, &poll.state) == ERROR_SUCCESS;
         }
 
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
 
         for (auto& sink: sinks)
             resumeIfAccepting(*sink, timestampSeconds);
@@ -380,14 +380,14 @@ private:
     static inline XInputHub* instance = nullptr;
 
     XInputLibrary library;
-    std::mutex mutex;
+    Threads::Mutex mutex;
     std::vector<Sink> sinks;
     Array<XInputSlot, XUSER_MAX_COUNT> slots {};
     int nextGamepadId = 0;
     int joined = 0;
     HANDLE stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     HANDLE timer = makePollTimer();
-    std::thread poller;
+    Threads::Thread poller {{.name = "eacp-gamepads"}};
 };
 
 // Keys and mouse stay the window's: XInput has neither.

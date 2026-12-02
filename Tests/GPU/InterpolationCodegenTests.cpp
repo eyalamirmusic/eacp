@@ -241,44 +241,46 @@ ShaderGraph makeOneVarying(const Interpolation* interpolation)
 }
 } // namespace
 
-static_assert(defaultInterpolation(ValueType::Float3)
-              == Interpolation::perspective());
-static_assert(defaultInterpolation(ValueType::Int2) == Interpolation::flat());
-static_assert(defaultInterpolation(ValueType::UInt).sampling
-              == InterpolationSampling::First);
+auto tDefaultAndValid = test("InterpolationCodegen/defaultsAndValidity") = []
+{
+    check(defaultInterpolation(ValueType::Float3) == Interpolation::perspective());
+    check(defaultInterpolation(ValueType::Int2) == Interpolation::flat());
+    check(defaultInterpolation(ValueType::UInt).sampling
+          == InterpolationSampling::First);
 
-static_assert(isValidInterpolation(ValueType::Float,
-                                   Interpolation::linear(centroid)));
-static_assert(isValidInterpolation(ValueType::Float4, Interpolation::flat(either)));
-static_assert(isValidInterpolation(ValueType::UInt, Interpolation::flat(either)));
-static_assert(!isValidInterpolation(ValueType::Int, Interpolation::perspective()));
-static_assert(!isValidInterpolation(ValueType::UInt3, Interpolation::linear()));
-static_assert(!isValidInterpolation(ValueType::Float,
-                                    {InterpolationType::Flat,
-                                     InterpolationSampling::Center}));
-static_assert(!isValidInterpolation(ValueType::Float,
-                                    {InterpolationType::Flat,
-                                     InterpolationSampling::Sample}));
-static_assert(!isValidInterpolation(ValueType::Float,
-                                    {InterpolationType::Perspective,
-                                     InterpolationSampling::First}));
-static_assert(!isValidInterpolation(ValueType::Float,
-                                    {InterpolationType::Linear,
-                                     InterpolationSampling::Either}));
+    check(isValidInterpolation(ValueType::Float, Interpolation::linear(centroid)));
+    check(isValidInterpolation(ValueType::Float4, Interpolation::flat(either)));
+    check(isValidInterpolation(ValueType::UInt, Interpolation::flat(either)));
+    check(!isValidInterpolation(ValueType::Int, Interpolation::perspective()));
+    check(!isValidInterpolation(ValueType::UInt3, Interpolation::linear()));
+    check(!isValidInterpolation(
+        ValueType::Float, {InterpolationType::Flat, InterpolationSampling::Center}));
+    check(!isValidInterpolation(
+        ValueType::Float, {InterpolationType::Flat, InterpolationSampling::Sample}));
+    check(!isValidInterpolation(
+        ValueType::Float,
+        {InterpolationType::Perspective, InterpolationSampling::First}));
+    check(!isValidInterpolation(
+        ValueType::Float,
+        {InterpolationType::Linear, InterpolationSampling::Either}));
+};
 
-static_assert(getMetalInterpolation(Interpolation::perspective()).empty());
-static_assert(getMetalInterpolation(Interpolation::perspective(centroid))
-              == " [[centroid_perspective]]");
-static_assert(getMetalInterpolation(Interpolation::perspective(perSample))
-              == " [[sample_perspective]]");
-static_assert(getMetalInterpolation(Interpolation::linear())
-              == " [[center_no_perspective]]");
-static_assert(getMetalInterpolation(Interpolation::linear(centroid))
-              == " [[centroid_no_perspective]]");
-static_assert(getMetalInterpolation(Interpolation::linear(perSample))
-              == " [[sample_no_perspective]]");
-static_assert(getMetalInterpolation(Interpolation::flat()) == " [[flat]]");
-static_assert(getMetalInterpolation(Interpolation::flat(either)) == " [[flat]]");
+auto tMetalSpelling = test("InterpolationCodegen/metalAttributeSpellings") = []
+{
+    check(getMetalInterpolation(Interpolation::perspective()).empty());
+    check(getMetalInterpolation(Interpolation::perspective(centroid))
+          == " [[centroid_perspective]]");
+    check(getMetalInterpolation(Interpolation::perspective(perSample))
+          == " [[sample_perspective]]");
+    check(getMetalInterpolation(Interpolation::linear())
+          == " [[center_no_perspective]]");
+    check(getMetalInterpolation(Interpolation::linear(centroid))
+          == " [[centroid_no_perspective]]");
+    check(getMetalInterpolation(Interpolation::linear(perSample))
+          == " [[sample_no_perspective]]");
+    check(getMetalInterpolation(Interpolation::flat()) == " [[flat]]");
+    check(getMetalInterpolation(Interpolation::flat(either)) == " [[flat]]");
+};
 
 auto tEveryQualifier = test("InterpolationCodegen/everyQualifierInEachDialect") = []
 {

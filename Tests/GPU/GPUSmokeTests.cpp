@@ -19,10 +19,9 @@ ShaderSource smokeShaderSource()
 // A compute kernel writing output[i] = input[i] * scale, exercising a storage
 // input, a storage output and a uniform block. Mirrors the Compute example.
 // `input` and `output` are reserved words in GLSL, so the runs are renamed.
-// Every binding number in its sources is one of these.
+// Every binding number in its sources is one of these, and
+// tComputeBindingsMatchSources checks the buffer ones.
 static_assert(vulkanComputeUniformBinding == 16);
-static_assert(vulkanComputeBufferBinding(0) == 0);
-static_assert(vulkanComputeBufferBinding(1) == 1);
 static_assert(ComputePass::threadGroupWidth == 64);
 
 ShaderSource computeShaderSource()
@@ -75,6 +74,12 @@ struct WrapAverageKernel final : ComputeProgram
     }
 };
 } // namespace
+
+auto tComputeBindingsMatchSources = test("GPU/computeBindingsMatchTheSources") = []
+{
+    check(vulkanComputeBufferBinding(0) == 0);
+    check(vulkanComputeBufferBinding(1) == 1);
+};
 
 // Builds every resource type without a window or drawable. On a host with no
 // Metal device (e.g. some headless CI VMs) it self-skips rather than fail.

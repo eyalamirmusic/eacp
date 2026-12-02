@@ -177,7 +177,7 @@ bool pumpUntilStoppedOrDue(WebLoop& loop, Time::MS timeout)
 void finishRootLoop(void*)
 {
     Apps::destroyApp();
-    stopSharedThreadPool();
+    Apps::Detail::runShutdownCallbacks();
     stopCallAfterScheduler();
     emscripten_force_exit(Apps::getReturnValue());
 }
@@ -369,8 +369,8 @@ void attachCurrentThreadAsMain() {}
 
 void detachCurrentThreadAsMain()
 {
+    Apps::Detail::runShutdownCallbacks();
     stopCallAfterScheduler();
-    stopSharedThreadPool();
 }
 
 // One eacp copy per page: there is no other loop to stop.

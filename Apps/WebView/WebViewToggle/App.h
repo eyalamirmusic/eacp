@@ -2,9 +2,9 @@
 
 #include "Types.h"
 
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/WebView/WebView.h>
 
-#include <cstdlib>
 #include <optional>
 
 using namespace eacp;
@@ -232,7 +232,7 @@ struct MyApp
     void setupDemoAutomation()
     {
         auto toggleSeconds =
-            std::atoi(getEnvValue("EACP_DEMO_AUTOTOGGLE_SECONDS").c_str());
+            Strings::parseIntOr(getEnvValue("EACP_DEMO_AUTOTOGGLE_SECONDS"));
 
         if (toggleSeconds > 0)
         {
@@ -246,7 +246,7 @@ struct MyApp
         }
 
         auto quitSeconds =
-            std::atoi(getEnvValue("EACP_DEMO_AUTOQUIT_SECONDS").c_str());
+            Strings::parseIntOr(getEnvValue("EACP_DEMO_AUTOQUIT_SECONDS"));
 
         if (quitSeconds > 0)
         {

@@ -3,6 +3,7 @@
 #include "Common.h"
 
 #include <eacp/Core/Utils/Containers.h>
+#include <eacp/GPUWidgets/View/ClipCoverage.h>
 
 namespace eacp::Text
 {
@@ -61,6 +62,21 @@ public:
 
     void begin();
 
+    // Multiplies every glyph the next flush draws by a clip: its masks are rects
+    // of `coverageAtlas`, and `opaqueUV` the texel of it that multiplies by one,
+    // standing in for an unused mask. The clip's regions are in the same points
+    // the glyphs are placed in. It is state, so a change of it belongs between
+    // flushes, the way a scissor change does.
+    //
+    // An empty clip is none, and draws through the programs an unclipped
+    // renderer always has -- the clipped pair is built the first time a clip
+    // arrives -- so text that is never clipped costs exactly what it did.
+    void setClip(const GPUWidgets::CoverageClip& clip,
+                 const GPU::Texture& coverageAtlas,
+                 const Graphics::Rect& opaqueUV);
+
+    void clearClip();
+
     // Queues one glyph. Mask and colour glyphs go to separate queues because
     // they sample different textures and shade differently: a mask is tinted,
     // a colour glyph carries its own colour and is drawn as-is.
@@ -69,13 +85,15 @@ public:
              const Graphics::Color& color,
              bool colored);
 
-    // Submits the queued glyphs: at most two draw calls, one per atlas.
+    // Submits the queued glyphs: at most two draw calls, one per atlas, under
+    // the clip in force.
     void flush(GPU::RenderPass& pass, GlyphAtlas& atlas);
 
     int queuedGlyphs() const;
 
-    // The two shaders this renderer builds, handed over as graphs so a test
-    // can emit them in a dialect this platform does not itself compile.
+    // The shaders this renderer builds -- mask and colour, each unclipped and
+    // clipped -- handed over as graphs so a test can emit them in a dialect this
+    // platform does not itself compile.
     static void forEachShaderGraph(const GPU::ShaderGraphVisitor& visit);
 
 private:
@@ -86,14 +104,26 @@ private:
                    GPU::Texture& texture,
                    bool colored);
 
+    void prepare(Program& program);
+    void prepareClipped();
+
+    bool isClipped() const;
+
     OwningPointer<Program> maskProgram;
     OwningPointer<Program> colorProgram;
+    OwningPointer<Program> clippedMaskProgram;
+    OwningPointer<Program> clippedColorProgram;
 
     Vector<GlyphInstance> masks;
     Vector<GlyphInstance> colors;
 
+    GPUWidgets::CoverageClip clip;
+    const GPU::Texture* clipAtlas = nullptr;
+    Graphics::Rect clipOpaqueUV;
+
     Graphics::Point viewport {1.f, 1.f};
     int sampleCount = 1;
     bool prepared = false;
+    bool clippedPrepared = false;
 };
 } // namespace eacp::Text

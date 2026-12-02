@@ -131,6 +131,7 @@ void ShaderBuilder::fragmentSampleMask(const UInt& mask)
 GeneratedShader buildShader(const ShaderGraph& graph, ShaderBackend backend)
 {
     auto source = shaderSourceFor(graph, backend);
+    source.name = graph.shaderName();
 
     if (!graph.overrides().empty())
         source.withPipelineConstants();

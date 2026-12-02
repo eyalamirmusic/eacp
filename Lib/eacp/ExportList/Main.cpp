@@ -4,6 +4,7 @@
 #include <eacp/Core/Utils/Console.h>
 #include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/Format.h>
+#include <eacp/Core/Utils/Strings.h>
 
 #include <chrono>
 #include <algorithm>
@@ -42,20 +43,15 @@ Vector<FilePath> readResponseFile(const FilePath& path)
 
     auto paths = Vector<FilePath> {};
     auto text = Files::readFile(path);
-    auto start = std::size_t {0};
 
-    while (start < text.size())
-    {
-        auto end = std::min(text.find('\n', start), text.size());
-        auto trimmed =
-            Strings::trim(std::string_view {text}.substr(start, end - start));
-        auto line = unquoted(trimmed);
+    Strings::forEachLine(text,
+                         [&](std::string_view line)
+                         {
+                             auto entry = unquoted(Strings::trimmedView(line));
 
-        if (!line.empty())
-            paths.add(FilePath {line});
-
-        start = end + 1;
-    }
+                             if (!entry.empty())
+                                 paths.add(FilePath {entry});
+                         });
 
     return paths;
 }

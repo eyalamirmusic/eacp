@@ -97,6 +97,11 @@ struct ShaderSource
 
     ShaderBackend backend = ShaderBackend::Metal;
     std::string source;
+
+    // The shader class it was built from, for messages; empty for a source
+    // written by hand. Not part of its identity: Precompiled::keyFor reads the
+    // text alone.
+    std::string name;
     std::string vertexEntry = "vertexMain";
     std::string fragmentEntry = "fragmentMain";
     std::string computeEntry; // empty unless this is a compute source

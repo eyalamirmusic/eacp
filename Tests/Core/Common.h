@@ -1,7 +1,9 @@
 #pragma once
 
 #include <eacp/Core/Core.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/StdPath.h>
+#include <eacp/Core/Utils/Time.h>
 #include <NanoTest/NanoTest.h>
 #include <atomic>
 #include <cstdint>
@@ -9,7 +11,6 @@
 #include <fstream>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <vector>
 
 // U+00DC n U+00EF c U+00F8 d U+00E9 - U+65E5 U+672C as UTF-8: Latin-1 letters

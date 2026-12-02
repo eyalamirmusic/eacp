@@ -5,7 +5,20 @@
 namespace eacp::Graphics
 {
 
-std::string jsStringLiteral(std::string_view value)
+namespace
+{
+bool isHtmlSpecial(char c)
+{
+    return c == '<' || c == '>' || c == '&';
+}
+
+std::string unicodeEscape(char c)
+{
+    return Strings::format("\\u{:04x}", static_cast<unsigned char>(c));
+}
+} // namespace
+
+std::string jsStringLiteral(std::string_view value, JsStringEscaping escaping)
 {
     auto out = std::string {"\""};
     out.reserve(value.size() + 2);
@@ -36,15 +49,11 @@ std::string jsStringLiteral(std::string_view value)
                 out += "\\f";
                 break;
             default:
-                if (static_cast<unsigned char>(c) < 0x20)
-                {
-                    out +=
-                        Strings::format("\\u{:04x}", static_cast<unsigned char>(c));
-                }
+                if (static_cast<unsigned char>(c) < 0x20
+                    || (escaping == JsStringEscaping::HtmlSafe && isHtmlSpecial(c)))
+                    out += unicodeEscape(c);
                 else
-                {
                     out += c;
-                }
                 break;
         }
     }

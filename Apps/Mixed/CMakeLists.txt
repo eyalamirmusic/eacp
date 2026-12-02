@@ -1,7 +1,12 @@
 set(CMAKE_FOLDER Examples/Mixed)
 
-add_subdirectory(LayeredViews)
-# The live camera under a transparent WebView.
+# Its frame and labels are the retained shape and text layers, part of the
+# platform 2D tier.
+if (EACP_HAS_CONTEXT)
+    add_subdirectory(LayeredViews)
+endif ()
+
+# The live camera under the web view, so only where Camera builds.
 if (EACP_HAS_CAPTURE)
     add_subdirectory(MixedViews)
 endif ()

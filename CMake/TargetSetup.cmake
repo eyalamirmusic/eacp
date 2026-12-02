@@ -299,6 +299,7 @@ endfunction()
 # Removing cl's Debug-only /RTC1 and /Od edits the *directory-scoped* Debug flags
 # (hence PARENT_SCOPE), so keep each force-optimized target in its own
 # subdirectory -- the usual case. The rest of the project keeps the defaults.
+# Under MSVC the target is not scanned for C++ modules, so it cannot use them.
 function(eacp_force_optimization target)
     # The flags below are not the ones the shared PCH image was created under,
     # and MSVC rejects a mismatch outright.
@@ -319,6 +320,14 @@ function(eacp_force_optimization target)
             set(CMAKE_${lang}_FLAGS_DEBUG "${CMAKE_${lang}_FLAGS_DEBUG}"
                     PARENT_SCOPE)
         endforeach ()
+
+        # A scanned target gets its own `import std` BMI target (CMake 4.5),
+        # built under the target's options, so /O2 below, but under the
+        # directory flags and MSVC_RUNTIME_CHECKS of wherever CMake first made
+        # the std module, so /RTC1 too: D8016 in Debug. eacp's force-optimized
+        # targets import no modules, so they skip the scan; a project's own
+        # targets keep theirs.
+        set_target_properties(${target} PROPERTIES CXX_SCAN_FOR_MODULES OFF)
 
         # clang-cl reports CXX_COMPILER_ID==Clang but parses the MSVC-style
         # driver, so its GCC-style flags must tunnel through /clang: or they are

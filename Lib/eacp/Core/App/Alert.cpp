@@ -2,12 +2,12 @@
 #include "AppEnvironment.h"
 #include "../Platform/Platform.h"
 #include "../Threads/EventLoop.h"
+#include "../Threads/Mutex.h"
 #include "../Threads/ThreadUtils.h"
 
 #include <atomic>
 #include <deque>
 #include <memory>
-#include <mutex>
 
 namespace eacp::Apps
 {
@@ -15,7 +15,7 @@ namespace
 {
 struct PresenterSlot
 {
-    std::mutex mutex;
+    Threads::Mutex mutex;
     AlertPresenter presenter;
     int generation = 0;
 };
@@ -133,7 +133,7 @@ void finishAlert(const AlertCallback& onDismissed, int button)
 std::pair<AlertPresenter, int> currentPresenter()
 {
     auto& slot = presenterSlot();
-    auto lock = std::lock_guard(slot.mutex);
+    auto lock = Threads::ScopedLock(slot.mutex);
     return {slot.presenter, slot.generation};
 }
 
@@ -404,7 +404,7 @@ void setAlertPresenter(AlertPresenter presenter)
 
     {
         auto& slot = presenterSlot();
-        auto lock = std::lock_guard(slot.mutex);
+        auto lock = Threads::ScopedLock(slot.mutex);
         old = std::exchange(slot.presenter, std::move(presenter));
         replaced = slot.generation++;
     }

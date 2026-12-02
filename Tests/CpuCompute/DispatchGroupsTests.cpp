@@ -1,6 +1,7 @@
 #include <NanoTest/NanoTest.h>
 
 #include <eacp/Core/Platform/Platform.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
 
 #include <array>
@@ -9,7 +10,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <span>
-#include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -115,7 +115,7 @@ bool runOnThreads(const Executor& executor,
                   const Vector<GroupRange>& ranges)
 {
     auto failures = std::atomic<int> {0};
-    auto threads = std::vector<std::thread> {};
+    auto threads = std::vector<eacp::Threads::Thread> {};
 
     for (auto range: ranges)
     {

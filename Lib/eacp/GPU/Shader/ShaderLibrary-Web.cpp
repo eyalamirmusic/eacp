@@ -1,11 +1,10 @@
 #include "ShaderLibrary.h"
 
 #include "PrecompiledShaders.h"
+#include "ShaderCompilation.h"
 
 #include "../Device/Device.h"
 #include "../WebGPU/WebGPUContext.h"
-
-#include <eacp/Core/Utils/Logging.h>
 
 #include <string>
 #include <string_view>
@@ -14,6 +13,9 @@ namespace eacp::GPU
 {
 namespace
 {
+// The browser's WGSL compiler: Tint in Chrome's Dawn.
+constexpr auto tintCompilerName = std::string_view {"Tint"};
+
 CompilationMessageType messageTypeOf(wgpu::CompilationMessageType type)
 {
     switch (type)
@@ -137,6 +139,7 @@ struct ShaderLibrary::Native
         descriptor.nextInChain = &wgsl;
 
         program.module = context.getDevice().CreateShaderModule(&descriptor);
+        compiler = tintCompilerName;
         program.bindings = scanWgslBindings(source.source);
         program.source = source.source;
 
@@ -148,13 +151,11 @@ struct ShaderLibrary::Native
                                 "the WGSL declares no entry point " + entry);
 
         if (compilation.hasErrors())
-        {
-            LOG("WebGPU: a shader failed to compile\n", compilation.describe());
             program.module = nullptr;
-        }
     }
 
     WebGPUShaderProgram program;
+    std::string_view compiler;
 };
 
 ShaderLibrary::ShaderLibrary(Device& device, const ShaderSource& source)
@@ -165,6 +166,8 @@ ShaderLibrary::ShaderLibrary(Device& device, const ShaderSource& source)
     , pipelineConstants(source.hasPipelineConstants)
     , impl(device, source, compilation)
 {
+    Detail::reportShaderCompilation(
+        Detail::makeShaderCompilation(source, impl->compiler, compilation));
 }
 
 void* ShaderLibrary::nativeLibrary(const PipelineConstants&) const

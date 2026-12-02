@@ -1,5 +1,6 @@
 #include "Common.h"
 
+#include <eacp/Core/Threads/ThreadUtils.h>
 #include <eacp/GPU/Codegen/ShaderSets.h>
 
 #include <atomic>
@@ -617,6 +618,8 @@ auto tDestroyMidRun = test("ShaderWarmUp/destroyingItMidRunNeverCallsBack") = []
 
 auto tFailure = test("ShaderWarmUp/aFailingShaderIsReportedAndTheRestCompile") = []
 {
+    auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
+
     if (!hasDevice())
         return;
 
@@ -651,6 +654,28 @@ auto tFailure = test("ShaderWarmUp/aFailingShaderIsReportedAndTheRestCompile") =
     check(!again->isValid());
     check(again->compilationInfo().hasErrors());
     check(delta.compiles() == 1);
+
+    const auto compilations = expectedDiagnostics.getCompilations();
+    const auto threads = expectedDiagnostics.getHandlerThreads();
+    check(compilations.size() == 4, std::to_string(compilations.size()));
+
+    if (compilations.size() != 4)
+        return;
+
+    check(compilations[0].shaderName.ends_with("TintShader"),
+          compilations[0].shaderName);
+    check(compilations[1].info.hasErrors(), compilations[1].info.describe());
+    check(compilations[2].shaderName.ends_with("TintShader"),
+          compilations[2].shaderName);
+    check(compilations[3].info.hasErrors(), compilations[3].info.describe());
+
+    // Without threads the warm-up compiles on the main thread too.
+    if constexpr (Platform::hasThreads())
+        for (auto index = 0; index < 3; ++index)
+            check(threads[index] != Threads::currentThreadId(),
+                  "the warm-up's compiles reach the handler on its worker");
+
+    check(threads[3] == Threads::currentThreadId());
 };
 
 auto tSets = test("ShaderWarmUp/aShaderSetIsRecordedOnTheWorker") = []

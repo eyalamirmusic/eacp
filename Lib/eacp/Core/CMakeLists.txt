@@ -24,8 +24,10 @@ target_sources(eacp-core PRIVATE
         App/Alert.cpp
         App/App.cpp
         App/Args.cpp
+        App/Shutdown.cpp
         Geometry/Geometry.cpp
         Maths/Mat4.cpp
+        Maths/Vec.cpp
         Platform/AppInfo.cpp
         Platform/Platform.cpp
         Plugins/DynamicLibrary.cpp
@@ -37,6 +39,7 @@ target_sources(eacp-core PRIVATE
         Process/Process.cpp
         Threads/Async.cpp
         Threads/EventLoop.cpp
+        Threads/Mutex.cpp
         Threads/TaskSemaphore.cpp
         Threads/Thread.cpp
         Threads/ThreadId.cpp
@@ -70,6 +73,7 @@ endif ()
 if (APPLE)
     target_sources(eacp-core PRIVATE
             App/CommandLine-Default.cpp
+            Apple/CFStrings.cpp
             ObjC/AutoReleasePool.mm
             ObjC/Strings.mm
             Platform/ScopedAutoReleasePool-Apple.mm
@@ -88,6 +92,9 @@ if (APPLE)
             Utils/MemoryMappedFile-Posix.cpp)
     target_link_libraries(eacp-core PRIVATE
             "-framework Foundation")
+    # PUBLIC: Apple/CFRef.h and Apple/CFStrings.h hand out CoreFoundation types.
+    target_link_libraries(eacp-core PUBLIC
+            "-framework CoreFoundation")
     if (IOS)
         target_sources(eacp-core PRIVATE
                 App/Alert-iOS.mm

@@ -19,6 +19,7 @@ target_sources(eacp-gpuwidgets PRIVATE
         Path/PrefixSum.cpp
         Path/PrefixSumKernels.cpp
         Path/PathTessellator.cpp
+        View/ClipCoverage.cpp
         View/CoverageShader.cpp
         View/PathFillShader.cpp
         View/PathView.cpp

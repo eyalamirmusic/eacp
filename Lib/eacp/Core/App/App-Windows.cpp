@@ -256,9 +256,7 @@ std::wstring buildFilterPattern(const Vector<std::string>& extensions)
             pattern += L';';
 
         pattern += L"*.";
-        // Extensions are ASCII, so a per-char widen is exact.
-        for (char c: extension)
-            pattern += static_cast<wchar_t>(static_cast<unsigned char>(c));
+        pattern += Strings::widen(extension);
     }
     return pattern;
 }

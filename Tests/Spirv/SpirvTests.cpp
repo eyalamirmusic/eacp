@@ -1,11 +1,11 @@
 #include "../TestShaders.h"
 
 #include <NanoTest/NanoTest.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/GPU/Spirv/SpirvCompiler.h>
 
 #include <chrono>
 #include <iostream>
-#include <thread>
 
 using namespace nano;
 using namespace eacp::GPU::Spirv;
@@ -143,10 +143,10 @@ auto tConcurrentCompilesWork = test("Spirv/concurrentCompilesWork") = []
     auto vertex = CompileResult {};
     auto fragment = CompileResult {};
 
-    auto vertexWorker = std::thread(
+    auto vertexWorker = eacp::Threads::Thread(
         [&vertex] { vertex = compileGlsl(Stage::Vertex, texturedQuadSource()); });
 
-    auto fragmentWorker = std::thread(
+    auto fragmentWorker = eacp::Threads::Thread(
         [&fragment]
         { fragment = compileGlsl(Stage::Fragment, texturedQuadSource()); });
 

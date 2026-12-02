@@ -1,4 +1,5 @@
 #include "ThreadUtils.h"
+#include "../Utils/Strings.h"
 
 #include <functional>
 #include <thread>
@@ -7,18 +8,6 @@ namespace eacp::Threads
 {
 namespace
 {
-std::string_view threadNamePrefixOnCharBoundary(std::string_view text,
-                                                std::size_t length)
-{
-    auto isContinuationByte = [&](std::size_t index)
-    { return (static_cast<unsigned char>(text[index]) & 0xC0) == 0x80; };
-
-    while (length > 0 && length < text.size() && isContinuationByte(length))
-        --length;
-
-    return text.substr(0, length);
-}
-
 std::size_t threadNameNumberStart(std::string_view name)
 {
     auto lastNonDigit = name.find_last_not_of("0123456789");
@@ -38,6 +27,16 @@ std::uint64_t currentThreadId()
 {
     return static_cast<std::uint64_t>(
         std::hash<std::thread::id> {}(std::this_thread::get_id()));
+}
+
+int hardwareConcurrency()
+{
+    return static_cast<int>(std::thread::hardware_concurrency());
+}
+
+void yieldCurrentThread()
+{
+    std::this_thread::yield();
 }
 
 RealtimeOptions RealtimeOptions::forAudio(int framesPerBuffer, double sampleRate)
@@ -65,7 +64,7 @@ std::string fitThreadName(std::string_view name, int maxLength)
     if (suffix.size() >= limit)
         return std::string {name.substr(name.size() - limit)};
 
-    auto base = threadNamePrefixOnCharBoundary(name, limit - suffix.size());
+    auto base = Strings::truncateUtf8(name, limit - suffix.size());
     return std::string {base} + std::string {suffix};
 }
 } // namespace eacp::Threads

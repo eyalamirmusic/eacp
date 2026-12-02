@@ -8,6 +8,7 @@
 
 #include <eacp/Core/ObjC/CFRef.h>
 #include <eacp/Core/ObjC/ObjC.h>
+#include <eacp/Core/ObjC/Strings.h>
 #include <eacp/Core/Utils/Containers.h>
 #include <eacp/Core/Utils/Environment.h>
 
@@ -212,7 +213,7 @@ std::string Device::name() const
     if (!isValid())
         return "no Metal device";
 
-    return [[impl->device.get() name] UTF8String];
+    return Strings::toStdString([impl->device.get() name]);
 }
 
 // Metal answers this directly, and answers it for the *texture*: a count it

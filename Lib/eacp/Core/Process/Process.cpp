@@ -1,7 +1,5 @@
 #include "Process.h"
-#include "../Platform/Platform.h"
-
-#include <thread>
+#include "../Threads/Thread.h"
 
 namespace eacp::Processes
 {
@@ -52,7 +50,7 @@ Vector<std::string> tokeniseCommandLine(std::string_view line)
     auto finishToken = [&]
     {
         if (!current.empty())
-            tokens.push_back(std::move(current));
+            tokens.push_back(current);
 
         current.clear();
     };
@@ -107,17 +105,14 @@ Threads::Async<ProcessResult> runAsync(ProcessOptions options)
 {
     auto promise = Threads::AsyncPromise<ProcessResult> {};
 
-    auto job = [promise, processOptions = std::move(options)]() mutable
-    {
-        auto result = run(std::move(processOptions));
-        Threads::callAsync([promise, finished = std::move(result)]() mutable
-                           { promise.resolve(std::move(finished)); });
-    };
-
-    if constexpr (Platform::hasThreads())
-        std::thread(std::move(job)).detach();
-    else
-        Threads::callAsync(job);
+    Threads::launch(
+        [promise, processOptions = std::move(options)]() mutable
+        {
+            auto result = run(std::move(processOptions));
+            Threads::callAsync([promise, finished = std::move(result)]() mutable
+                               { promise.resolve(std::move(finished)); });
+        },
+        {.name = "Process Run", .joinAtShutdown = false});
 
     return promise.get();
 }

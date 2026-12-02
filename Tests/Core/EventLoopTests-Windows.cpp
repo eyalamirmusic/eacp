@@ -15,6 +15,7 @@
 #include <eacp/Core/Utils/WinInclude.h>
 
 #include <chrono>
+#include <cstdio>
 
 #include <tlhelp32.h>
 
@@ -208,7 +209,7 @@ DWORD waitForChildId(eacp::Processes::Process& parent)
         if (auto id = childIdIn(parent.output()))
             return id;
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        eacp::Time::sleep(eacp::Time::MS {5});
     }
 
     return childIdIn(parent.output());

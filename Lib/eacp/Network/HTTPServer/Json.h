@@ -1,6 +1,6 @@
 #pragma once
 
-#include <eacp/Network/Network.h>
+#include <eacp/Network/HTTPServer/HttpServer.h>
 
 #include <Miro/Json.h>
 #include <Miro/Reflect.h>

@@ -355,6 +355,12 @@ void X11Input::deliverKey(uint32_t code, bool down, bool isRepeat)
 // rule on a server with no window manager, where the root's focus is
 // PointerRoot and every crossing would otherwise hand a window the keyboard:
 // keys reach a window there only once something has clicked it.
+//
+// Focus on a window inside this one - a NativeChildSurface's client - is not
+// this window's keyboard, whichever way it got there: a FocusOut of detail
+// Inferior says so when it moves down from the window, and a FocusIn of detail
+// Virtual or NonlinearVirtual when it arrives there from elsewhere. Counting
+// the second as focus would leave a click in the window nothing to take back.
 void X11Input::focusChanged(X11WindowSurface& window,
                             const xcb_focus_in_event_t& event,
                             bool focused)
@@ -363,7 +369,10 @@ void X11Input::focusChanged(X11WindowSurface& window,
         || event.detail == XCB_NOTIFY_DETAIL_POINTER)
         return;
 
-    if (focused)
+    const auto onInferior = event.detail == XCB_NOTIFY_DETAIL_VIRTUAL
+                            || event.detail == XCB_NOTIFY_DETAIL_NONLINEAR_VIRTUAL;
+
+    if (focused && !onInferior)
         setKeyboardFocus(&window);
     else if (keyboardWindow == &window)
         setKeyboardFocus(nullptr);

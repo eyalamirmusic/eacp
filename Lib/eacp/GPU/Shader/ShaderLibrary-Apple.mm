@@ -5,15 +5,19 @@
 #include "../Device/Device.h"
 #include "../Device/MetalErrors-Apple.h"
 #include "PrecompiledShaders.h"
+#include "ShaderCompilation.h"
 #include "ShaderSource.h"
 
 #include <eacp/Core/ObjC/ObjC.h>
+#include <eacp/Core/ObjC/Strings.h>
 #include <eacp/Core/Utils/Strings.h>
 
 namespace eacp::GPU
 {
 namespace
 {
+constexpr auto metalCompilerName = std::string_view {"Metal"};
+
 constexpr std::string_view metalLibrarySuffix()
 {
 #if TARGET_OS_SIMULATOR
@@ -30,17 +34,14 @@ std::string loadFailureOf(NSError* error)
     auto reason = std::string {"newLibraryWithData failed"};
 
     if (error != nil)
-        reason += Strings::concat(": ", error.localizedDescription.UTF8String);
+        reason += ": " + Strings::toStdString(error);
 
     return reason;
 }
 
 std::string metalCompilerLogOf(NSError* error)
 {
-    if (error == nil)
-        return {};
-
-    return error.localizedDescription.UTF8String;
+    return Strings::toStdString(error);
 }
 } // namespace
 
@@ -73,7 +74,7 @@ struct ShaderLibrary::Native
         if (!loadPrecompiledOrNeedSource(metalDevice, name, messages))
             return;
 
-        auto code = @(source.source.c_str());
+        auto code = Strings::toNSString(source.source);
         auto compilerLog = std::string {};
         auto compile = [metalDevice, code, &compilerLog](NSError** error)
         {
@@ -86,6 +87,7 @@ struct ShaderLibrary::Native
 
         library = Detail::buildRetryingTransientFailures<id<MTLLibrary>>(
             "compiling a Metal shader library", compile);
+        compiler = metalCompilerName;
 
         const auto failed = library.get() == nil;
         messages.append(parseMetalLog({compilerLog, {}, failed}));
@@ -129,6 +131,7 @@ struct ShaderLibrary::Native
 
     ObjC::Ptr<NSObject<MTLLibrary>> library;
     bool precompiled = false;
+    std::string_view compiler;
 };
 
 ShaderLibrary::ShaderLibrary(Device& device, const ShaderSource& source)
@@ -139,6 +142,8 @@ ShaderLibrary::ShaderLibrary(Device& device, const ShaderSource& source)
     , pipelineConstants(source.hasPipelineConstants)
     , impl(device, source, compilation)
 {
+    Detail::reportShaderCompilation(Detail::makeShaderCompilation(
+        source, impl->compiler, compilation, impl->precompiled));
 }
 
 bool ShaderLibrary::isValid() const

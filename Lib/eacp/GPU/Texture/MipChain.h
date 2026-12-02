@@ -21,9 +21,6 @@ int mipExtent(int extent, int level);
 // level 0 first - the layout MipChain holds, and the one
 // TextureDescriptor::mipLevels takes. What a caller assembling its own chain
 // sizes the block with.
-//
-// constexpr, as the two above are, so that a caller with a size known at compile
-// time can size a buffer with it rather than a magic number.
 int mipChainBytes(TextureFormat format, int width, int height, int levels);
 
 // Whether buildMipChain knows how to average this format, which is the question

@@ -1,19 +1,19 @@
 #pragma once
 
+#include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/StdPath.h>
+#include <eacp/Core/Utils/Time.h>
 #include <eacp/Network/Network.h>
 #include <Miro/Reflect.h>
 #include <NanoTest/NanoTest.h>
 
-#include <condition_variable>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iterator>
-#include <mutex>
 #include <string>
 #include <system_error>
-#include <thread>
 
 // Only a guard against a wedged fetch, never a speed bound: a stalled CI
 // runner has stretched a loopback fetch that takes milliseconds past 5 s.
@@ -72,7 +72,7 @@ inline eacp::HTTP::ServerOptions threadPoolOptions()
 inline bool runOffTheLoop(const std::function<void()>& work,
                           eacp::Time::MS budget = fetchTimeout)
 {
-    auto worker = std::thread();
+    auto worker = eacp::Threads::Thread();
 
     auto startWorker = [&]
     {
@@ -82,13 +82,12 @@ inline bool runOffTheLoop(const std::function<void()>& work,
             eacp::Threads::callAsync([] { eacp::Threads::stopEventLoop(); });
         };
 
-        worker = std::thread(runAndStop);
+        worker.start(runAndStop);
     };
 
     auto stopped = eacp::Threads::runEventLoopFor(budget, startWorker);
 
-    if (worker.joinable())
-        worker.join();
+    worker.join();
 
     return stopped;
 }
@@ -113,13 +112,13 @@ inline void performExchange(eacp::HTTP::Server& server,
                             const eacp::HTTP::Request& clientRequest,
                             Exchange& out)
 {
-    auto worker = std::thread();
+    auto worker = eacp::Threads::Thread();
 
     auto stopped = eacp::Threads::runEventLoopFor(
         eacp::Time::MS {5000},
         [&]
         {
-            worker = std::thread(
+            worker.start(
                 [&]
                 {
                     out.clientResponse = eacp::HTTP::httpRequest(clientRequest);
@@ -169,22 +168,22 @@ struct StallGate
 
     void wait()
     {
-        auto lock = std::unique_lock(mutex);
-        opened.wait_for(lock, std::chrono::seconds(10), [this] { return isOpen; });
+        auto lock = eacp::Threads::ScopedLock(mutex);
+        opened.waitFor(lock, eacp::Time::MS {10000}, [this] { return isOpen; });
     }
 
     void release()
     {
         {
-            auto lock = std::scoped_lock(mutex);
+            auto lock = eacp::Threads::ScopedLock(mutex);
             isOpen = true;
         }
 
-        opened.notify_all();
+        opened.notifyAll();
     }
 
-    std::mutex mutex;
-    std::condition_variable opened;
+    eacp::Threads::Mutex mutex;
+    eacp::Threads::ConditionVariable opened;
     bool isOpen = false;
 };
 #endif

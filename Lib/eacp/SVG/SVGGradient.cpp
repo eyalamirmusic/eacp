@@ -1,5 +1,6 @@
 #include "SVGGradient.h"
 
+#include "NumberReader.h"
 #include "SVGAttributes.h"
 
 #include <cmath>
@@ -69,12 +70,10 @@ Vector<UI::GradientStop> inheritedStops(const SVGElement& gradient,
 
 UI::GradientSpread parseSpreadMethod(const std::string& value)
 {
-    auto lowered = Strings::toLower(value);
-
-    if (lowered == "reflect")
+    if (Strings::equalsCaseInsensitive(value, "reflect"))
         return UI::GradientSpread::Reflect;
 
-    if (lowered == "repeat")
+    if (Strings::equalsCaseInsensitive(value, "repeat"))
         return UI::GradientSpread::Repeat;
 
     return UI::GradientSpread::Pad;
@@ -104,7 +103,7 @@ Vector<UI::GradientStop> parseGradientStops(const SVGElement& gradient)
         // worth telling the two apart anywhere but here.
         auto offset = child.attr("offset", "0");
 
-        stop.position = Strings::parseFloatOr(offset, 0.f);
+        stop.position = parseNumberOr(offset, 0.f);
 
         if (!offset.empty() && offset.back() == '%')
             stop.position *= 0.01f;
@@ -118,8 +117,8 @@ Vector<UI::GradientStop> parseGradientStops(const SVGElement& gradient)
         auto opacity = read("stop-opacity");
 
         if (!opacity.empty())
-            stop.color = stop.color.withAlpha(stop.color.a
-                                              * Strings::parseFloatOr(opacity, 1.f));
+            stop.color =
+                stop.color.withAlpha(stop.color.a * parseNumberOr(opacity, 1.f));
 
         stops.add(stop);
     }
@@ -178,7 +177,7 @@ UI::Gradient resolveGradient(const std::string& id,
         if (value.empty())
             return defaultFraction * across;
 
-        auto parsed = Strings::parseFloatOr(value, defaultFraction * across);
+        auto parsed = parseNumberOr(value, defaultFraction * across);
 
         return value.back() == '%' ? parsed * 0.01f * across : parsed;
     };

@@ -47,8 +47,8 @@ constexpr auto firstRowTop = 48.f;
 // difference, since the engine's fallback is a serif with a much smaller
 // x-height than Segoe UI. Asking for the family the platform actually has puts
 // both halves in it.
-constexpr auto ui = UI::defaultUIFontFamily();
-constexpr auto mono = Text::defaultMonospaceFamily();
+const auto ui = UI::defaultUIFontFamily();
+const auto mono = Text::defaultMonospaceFamily();
 constexpr auto fox = "The quick brown fox jumps over the lazy dog 0123456789";
 constexpr auto sphinx = "Sphinx of black quartz, judge my vow.";
 constexpr auto kerned = "AVAWATo Ty fi fl: kerned pairs and ligatures";
@@ -67,7 +67,7 @@ struct Row
     const char* text;
 };
 
-constexpr Row rows[] = {
+const Row rows[] = {
     {ui, 11.f, 400, false, false, fox},
     {ui, 13.f, 400, false, false, fox},
     {ui, 16.f, 400, false, false, kerned},

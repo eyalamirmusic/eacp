@@ -9,15 +9,18 @@
 #include <eacp/Core/Platform/Platform.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Format.h>
+#include <eacp/Core/Utils/Strings.h>
 
-#include <algorithm>
-#include <cctype>
 #include <string_view>
 
 namespace eacp::Graphics
 {
 namespace
 {
+// Constant-initialised, so a static initialiser in another translation unit
+// can set it whatever order the two run in.
+bool linuxX11Preferred = false;
+
 LinuxWindowSystem linuxWindowSystemNamed(std::string_view name)
 {
     if (name == "wayland")
@@ -34,17 +37,13 @@ LinuxWindowSystem linuxChooseWindowSystem()
     if (Apps::getAppEnvironment().headless)
         return LinuxWindowSystem::None;
 
-    auto requested = getEnvValue("EACP_WINDOW_SYSTEM");
-    std::transform(requested.begin(),
-                   requested.end(),
-                   requested.begin(),
-                   [](unsigned char c) { return (char) std::tolower(c); });
+    const auto requested = Strings::toLower(getEnvValue("EACP_WINDOW_SYSTEM"));
 
     if (auto named = linuxWindowSystemNamed(requested);
         named != LinuxWindowSystem::None)
         return named;
 
-    if (Platform::isDLL())
+    if (Platform::isDLL() || linuxX11Preferred)
         return LinuxWindowSystem::X11;
 
     return waylandCompositorIsReachable() ? LinuxWindowSystem::Wayland
@@ -106,10 +105,9 @@ std::string linuxFileUri(const std::string& path)
     for (auto character: path)
     {
         const auto byte = (unsigned char) character;
-        const auto unreserved =
-            (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z')
-            || (byte >= '0' && byte <= '9') || byte == '-' || byte == '_'
-            || byte == '.' || byte == '~' || byte == '/';
+        const auto unreserved = Strings::isAsciiAlphanumeric(character)
+                                || byte == '-' || byte == '_' || byte == '.'
+                                || byte == '~' || byte == '/';
 
         if (unreserved)
         {
@@ -128,6 +126,11 @@ LinuxWindowSystem linuxPreferredWindowSystem()
 {
     static const auto preferred = linuxChooseWindowSystem();
     return preferred;
+}
+
+void linuxPreferX11()
+{
+    linuxX11Preferred = true;
 }
 
 std::optional<LinuxOutput> linuxPrimaryOutput()

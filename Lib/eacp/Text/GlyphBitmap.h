@@ -1,7 +1,5 @@
 #pragma once
 
-#include "Common.h"
-
 #include <eacp/Core/Utils/Containers.h>
 
 #include <cstdint>

@@ -18,6 +18,8 @@ target_sources(eacp-gpu-codegen PRIVATE
         Codegen/PackedScalars.cpp
         Codegen/PackedVertex.cpp
         Codegen/Samplers.cpp
+        Codegen/ShaderAuthoring.cpp
+        Codegen/ShaderBindings.cpp
         Codegen/ShaderBuilder.cpp
         Codegen/ShaderComputeEmitter.cpp
         Codegen/ShaderDeclarations.cpp
@@ -38,21 +40,38 @@ target_sources(eacp-gpu-codegen PRIVATE
         Codegen/ShaderStruct.cpp
         Codegen/ShaderStructEmission.cpp
         Codegen/ShaderTexturePrinter.cpp
+        Codegen/ShaderTypes.cpp
         Codegen/ShaderValue.cpp
         Codegen/ShaderWgslHelpers.cpp
         Codegen/TextureFunctions.cpp
         Codegen/UniformLayout.cpp
         Pipeline/VertexLayout.cpp
         Shader/CompilationInfo.cpp
+        Shader/Fxc.cpp
         Shader/PipelineConstants.cpp
+        Shader/PrecompiledD3D12.cpp
+        Shader/PrecompiledNames.cpp
+        Shader/ShaderCompilation.cpp
         Shader/ShaderSource.cpp
         Texture/Texture.cpp)
 
-# Which dialect build() calls the native one: selection only, no backend.
+# How a shader class's C++ name is read back: MSVC's type_info names it plainly,
+# everyone else's is mangled.
+if (WIN32)
+    target_sources(eacp-gpu-codegen PRIVATE Codegen/ShaderTypeName-Windows.cpp)
+else ()
+    target_sources(eacp-gpu-codegen PRIVATE Codegen/ShaderTypeName-Default.cpp)
+endif ()
+
+# Which dialect build() calls the native one: selection only, no backend. On
+# Windows also the DXC loader, which the build tool's DXIL shares with the
+# runtime and which reaches dxcompiler.dll only at run time.
 if (APPLE)
     target_sources(eacp-gpu-codegen PRIVATE Codegen/ShaderBuilder-Apple.cpp)
 elseif (WIN32)
-    target_sources(eacp-gpu-codegen PRIVATE Codegen/ShaderBuilder-Windows.cpp)
+    target_sources(eacp-gpu-codegen PRIVATE
+            Codegen/ShaderBuilder-Windows.cpp
+            Shader/DxcLibrary-Windows.cpp)
 elseif (EMSCRIPTEN)
     target_sources(eacp-gpu-codegen PRIVATE Codegen/ShaderBuilder-Web.cpp)
 else ()
@@ -69,6 +88,10 @@ add_subdirectory(CpuCompute)
 
 # The ahead-of-time shader compiler, device-free for the same reason.
 add_subdirectory(ShaderCompiler)
+
+# What eacp's own tests link to treat shader warnings as errors
+# (eacp_shader_warnings_as_errors).
+add_subdirectory(Test)
 
 if (NOT EACP_HAS_GPU)
     return ()
@@ -94,11 +117,13 @@ target_sources(eacp-gpu PRIVATE
         Frame/OcclusionQueries.cpp
         Frame/RenderPass.cpp
         Pipeline/RenderPipeline.cpp
+        Shader/Dxc.cpp
         Shader/PrecompiledShaders.cpp
         Shader/ShaderLibrary.cpp
         Shader/ShaderLibraryCache.cpp
         Timing/CommandTimer.cpp
         Timing/FrameTimer.cpp
+        Timing/PassShares.cpp
         Texture/MipChain.cpp
         Texture/Sampler.cpp
         Texture/TextureShape.cpp

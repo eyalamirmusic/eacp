@@ -60,6 +60,11 @@ constexpr auto untouchedCentre = "0,0,0,0";
 // expects frames waits for the signal instead.
 constexpr auto frozenSettleTime = eacp::Time::MS {100};
 
+// Three chained frames ride a hidden page's timers, which WebKit throttles to
+// about 1 Hz and App Nap coalesces further on a loaded runner, so they can take
+// well over the ten seconds a round trip through a live page is given.
+constexpr auto throttledAnimationTimeout = eacp::Time::MS {30000};
+
 struct AnimationFixture
 {
     WebView webView;
@@ -89,7 +94,7 @@ struct AnimationFixture
     void waitForPaint()
     {
         check(Threads::runEventLoopUntil([this] { return painted; },
-                                         webViewResultTimeout));
+                                         throttledAnimationTimeout));
     }
 
     static WebView::Options makeOptions(bool driveOffscreen)
@@ -126,6 +131,8 @@ auto tDrivesAnimationOffscreen = test("OffscreenAnimation/paintsWhenEnabled") = 
 //   - WebView2 is composition-hosted and always reports itself visible (so that
 //     renderToImageAsync can snapshot it at all), so its rAF keeps firing and
 //     paints the canvas green even off-screen — the flag is redundant there.
+//   - WPE WebKit on Linux renders into a view eacp keeps visible and mapped
+//     with a frame clock of its own, so it behaves as WebView2 does.
 // Either way the default is not "paints regardless": on macOS it establishes
 // that paintsWhenEnabled's green comes from the flag, and on Windows it pins the
 // native-rAF behaviour the flag harmlessly mirrors.
@@ -134,7 +141,7 @@ auto tAnimationDefaultMatchesPlatform =
 {
     auto fix = AnimationFixture {/*driveOffscreen*/ false};
 
-    if (Platform::isWindows())
+    if (Platform::isWindows() || Platform::isLinux())
     {
         fix.waitForPaint();
         check(fix.centre() == paintedCentre); // native rAF paints it

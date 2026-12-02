@@ -4,7 +4,8 @@
 
 #include <array>
 #include <chrono>
-#include <thread>
+#include <memory>
+#include <string>
 
 using namespace nano;
 using eacp::Threads::callAsync;
@@ -59,7 +60,7 @@ auto tWorkerThreadFlipsPredicate =
         return;
 
     auto flag = false;
-    auto worker = std::thread(
+    auto worker = eacp::Threads::Thread(
         [&]
         {
             eacp::Time::sleepMS(50);
@@ -186,4 +187,46 @@ auto tCallAfterStopsWithADeadlinePending =
 
     check(runEventLoopUntil([&] { return fired; }, eacp::Time::MS {2000}));
     check(!stale);
+};
+
+namespace
+{
+struct MessageFlood
+{
+    bool stop = false;
+    bool finished = false;
+    eacp::Time::Deadline giveUp {eacp::Time::MS {3000}};
+};
+
+void keepFlooding(const std::shared_ptr<MessageFlood>& flood)
+{
+    if (flood->stop || flood->giveUp.expired())
+    {
+        flood->finished = true;
+        return;
+    }
+
+    callAsync([flood] { keepFlooding(flood); });
+}
+} // namespace
+
+auto tRunForReturnsWhileMessagesKeepArriving =
+    test("EventLoop/runFor/returnsOnTimeWhileMessagesKeepArriving") = []
+{
+    using Clock = std::chrono::steady_clock;
+
+    auto flood = std::make_shared<MessageFlood>();
+    callAsync([flood] { keepFlooding(flood); });
+
+    auto start = Clock::now();
+    eacp::Threads::getEventLoop().runFor(eacp::Time::MS {100});
+    auto elapsed =
+        std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start)
+            .count();
+
+    flood->stop = true;
+    check(runEventLoopUntil([&] { return flood->finished; }, eacp::Time::MS {5000}));
+
+    check(elapsed < 1000,
+          "runFor(100 ms) returned after " + std::to_string(elapsed) + " ms");
 };

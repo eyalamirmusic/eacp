@@ -11,6 +11,13 @@ bool isMainThread();
 
 std::uint64_t currentThreadId();
 
+// std::thread::hardware_concurrency: logical cores, 0 when the platform
+// cannot tell.
+int hardwareConcurrency();
+
+// std::this_thread::yield.
+void yieldCurrentThread();
+
 enum class ThreadPriority
 {
     Low,

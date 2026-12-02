@@ -1,10 +1,11 @@
+#include <eacp/Core/Threads/Thread.h>
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/Network/Network.h>
 
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
-#include <thread>
 
 using namespace eacp;
 using namespace GPU;
@@ -80,18 +81,10 @@ bool contains(const std::string& text, std::string_view part)
     return text.find(part) != std::string::npos;
 }
 
-std::string lowercase(std::string text)
-{
-    for (auto& c: text)
-        c = (char) std::tolower((unsigned char) c);
-
-    return text;
-}
-
 std::string headerValue(const HTTP::Response& response, const std::string& name)
 {
     for (const auto& [key, value]: response.headers)
-        if (lowercase(key) == lowercase(name))
+        if (Strings::equalsCaseInsensitive(key, name))
             return value;
 
     return {};
@@ -182,7 +175,7 @@ void performOnWorker(const Work& work, const HTTP::ResponseCallback& callback)
         Threads::callAsync(deliver);
     };
 
-    std::thread(run).detach();
+    Threads::launch(run);
 }
 
 const Array<Vertex, 3> triangleVertices = {
@@ -541,7 +534,7 @@ private:
             std::filesystem::remove(path);
 
             if (!progress->cancel.load()
-                || !contains(lowercase(response.error), "cancel")
+                || !contains(Strings::toLower(response.error), "cancel")
                 || received >= total || !progress->done.load())
                 return done(fail(detail));
 

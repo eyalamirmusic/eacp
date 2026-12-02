@@ -4,10 +4,10 @@
 #include "Backend.h"
 #include <eacp/Core/ObjC/AutoReleasePool.h>
 #include <eacp/Core/ObjC/Strings.h>
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Strings.h>
 
 #include <memory>
-#include <mutex>
 #include <stdexcept>
 #include <string_view>
 
@@ -58,24 +58,7 @@ std::string webSocketTrimReason(const std::string& reason)
 
 bool webSocketIsSecureUrl(const std::string& url)
 {
-    constexpr auto scheme = std::string_view {"wss://"};
-
-    if (url.size() < scheme.size())
-        return false;
-
-    return Strings::equalsCaseInsensitive(
-        std::string_view {url}.substr(0, scheme.size()), scheme);
-}
-
-// §5.6 has no frame for a text payload that is not UTF-8.
-bool webSocketIsUtf8(const std::string& text)
-{
-    auto* string = [[NSString alloc] initWithBytes:text.data()
-                                            length:text.size()
-                                          encoding:NSUTF8StringEncoding];
-    auto valid = string != nil;
-    [string release];
-    return valid;
+    return Strings::startsWithCaseInsensitive(url, "wss://");
 }
 
 std::string webSocketErrorText(nw_error_t error)
@@ -201,7 +184,7 @@ public:
     // Takes the connection, retained, and starts it.
     void start(nw_connection_t connectionToUse)
     {
-        auto lock = std::scoped_lock(mutex);
+        auto lock = Threads::ScopedLock(mutex);
         auto self = shared_from_this();
 
         connection = connectionToUse;
@@ -221,12 +204,13 @@ public:
 
     void send(const Message& message)
     {
-        auto lock = std::scoped_lock(mutex);
+        auto lock = Threads::ScopedLock(mutex);
 
         if (finished || !opened || closeSent)
             return;
 
-        if (message.type == MessageType::text && !webSocketIsUtf8(message.data))
+        if (message.type == MessageType::text
+            && !Strings::isValidUtf8(message.data))
         {
             streamEnded("Text message is not valid UTF-8");
             return;
@@ -242,7 +226,7 @@ public:
 
     void close(int code, const std::string& reason)
     {
-        auto lock = std::scoped_lock(mutex);
+        auto lock = Threads::ScopedLock(mutex);
 
         if (finished || closeSent)
             return;
@@ -264,7 +248,7 @@ public:
     // network.
     void detach()
     {
-        auto lock = std::scoped_lock(mutex);
+        auto lock = Threads::ScopedLock(mutex);
 
         finished = true;
         cancel();
@@ -280,7 +264,7 @@ private:
     void stateChanged(nw_connection_state_t state, nw_error_t error)
     {
         auto pool = ObjC::AutoReleasePool();
-        auto lock = std::scoped_lock(mutex);
+        auto lock = Threads::ScopedLock(mutex);
 
         if (finished)
             return;
@@ -317,7 +301,7 @@ private:
                   nw_error_t error)
     {
         auto pool = ObjC::AutoReleasePool();
-        auto lock = std::scoped_lock(mutex);
+        auto lock = Threads::ScopedLock(mutex);
 
         if (finished)
             return;
@@ -368,7 +352,7 @@ private:
 
     void connectTimedOut()
     {
-        auto lock = std::scoped_lock(mutex);
+        auto lock = Threads::ScopedLock(mutex);
 
         if (finished || opened)
             return;
@@ -378,7 +362,7 @@ private:
 
     void sendFailed(const std::string& error)
     {
-        auto lock = std::scoped_lock(mutex);
+        auto lock = Threads::ScopedLock(mutex);
 
         if (finished)
             return;
@@ -388,7 +372,7 @@ private:
 
     void closeAnswered()
     {
-        auto lock = std::scoped_lock(mutex);
+        auto lock = Threads::ScopedLock(mutex);
         cancel();
     }
 
@@ -584,7 +568,7 @@ private:
         sink->failed(error);
     }
 
-    std::mutex mutex;
+    Threads::Mutex mutex;
     std::shared_ptr<Sink> sink;
     Time::MS connectTimeout;
     dispatch_queue_t queue;

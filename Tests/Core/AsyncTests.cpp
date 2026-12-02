@@ -1,7 +1,5 @@
 #include "Common.h"
 
-#include <thread>
-
 using namespace nano;
 using eacp::Threads::Async;
 using eacp::Threads::AsyncError;
@@ -165,7 +163,7 @@ auto tWorkerThreadResolvesViaCallAsync =
     auto promise = AsyncPromise<int>();
     auto async = promise.get();
 
-    auto worker = std::thread(
+    auto worker = eacp::Threads::Thread(
         [promise]
         {
             eacp::Time::sleepMS(30);

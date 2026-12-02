@@ -8,10 +8,12 @@
 #include "../Spirv/SpirvCompiler.h"
 
 #include <eacp/Core/Platform/Platform.h>
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/ThreadUtils.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/FilePath.h>
 #include <eacp/Core/Utils/Singleton.h>
+#include <eacp/Core/Utils/Strings.h>
 
 #include <algorithm>
 #include <cassert>
@@ -93,21 +95,6 @@ std::string vulkanCacheDirectory()
     return home + "/.cache/eacp";
 }
 
-std::string toHex(const std::uint8_t* bytes, int count)
-{
-    constexpr auto digits = "0123456789abcdef";
-
-    auto text = std::string {};
-
-    for (auto i = 0; i < count; ++i)
-    {
-        text += digits[bytes[i] >> 4];
-        text += digits[bytes[i] & 0xf];
-    }
-
-    return text;
-}
-
 // Keyed by the driver's own cache UUID, so a driver update writes a new file
 // rather than fighting over one.
 std::string vulkanPipelineCachePath(const VkPhysicalDeviceProperties& forProperties)
@@ -118,7 +105,7 @@ std::string vulkanPipelineCachePath(const VkPhysicalDeviceProperties& forPropert
         return {};
 
     return directory + "/pipelines-"
-           + toHex(forProperties.pipelineCacheUUID, VK_UUID_SIZE) + ".bin";
+           + Strings::toHex(forProperties.pipelineCacheUUID) + ".bin";
 }
 
 Vector<std::byte> readFileBytes(const std::string& path)
@@ -1695,7 +1682,7 @@ std::uint64_t VulkanContext::submit(CommandContext* commands, const SubmitSync& 
     }
 
     {
-        auto lock = std::lock_guard<std::mutex> {getVulkanShared().getQueueMutex()};
+        auto lock = Threads::ScopedLock {getVulkanShared().getQueueMutex()};
 
         if (vkQueueSubmit2(getQueue(), 1, &submitInfo, VK_NULL_HANDLE) != VK_SUCCESS)
         {

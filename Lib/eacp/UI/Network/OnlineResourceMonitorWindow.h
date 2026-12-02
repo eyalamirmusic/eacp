@@ -2,6 +2,7 @@
 
 #include "OnlineResourceMonitor.h"
 
+#include <eacp/Graphics/Window/Window.h>
 #include <eacp/UI/Host/ComponentHost.h>
 
 namespace eacp::UI

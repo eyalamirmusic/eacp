@@ -4,8 +4,15 @@
 #include <eacp/Core/ObjC/AutoReleasePool.h>
 #include <eacp/Core/ObjC/ObjC.h>
 #include <eacp/Core/ObjC/Strings.h>
+#include <eacp/Core/Platform/Platform.h>
+#include <eacp/Core/Threads/Async.h>
+#include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/ThreadUtils.h>
 #include <eacp/Core/Utils/Files.h>
+#include <eacp/Core/Utils/MemoryMappedFile.h>
 #include <eacp/Core/Utils/StdPath.h>
+#include <eacp/Core/Utils/Strings.h>
 
 #include <CommonCrypto/CommonDigest.h>
 #include <TargetConditionals.h>
@@ -17,7 +24,6 @@
 #include <cstdio>
 #include <fcntl.h>
 #include <filesystem>
-#include <mutex>
 #include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
@@ -207,16 +213,7 @@ public:
         unsigned char digest[CC_SHA256_DIGEST_LENGTH] = {};
         CC_SHA256_Final(digest, &context);
 
-        constexpr auto digits = "0123456789abcdef";
-        auto text = std::string {};
-
-        for (auto index = 0; index < keyLength / 2; ++index)
-        {
-            text += digits[digest[index] >> 4];
-            text += digits[digest[index] & 0xf];
-        }
-
-        return text;
+        return Strings::toHex(Span<const std::uint8_t> {digest, keyLength / 2});
     }
 
 private:
@@ -317,17 +314,14 @@ NSURL* urlOf(const FilePath& path)
 
 bool startsWithCacheKey(const std::string& name)
 {
-    auto isHexDigit = [](char c)
-    { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); };
+    auto isLowercaseHexDigit = [](char c)
+    { return Strings::hexCharToInt(c) >= 0 && Strings::toLowerAscii(c) == c; };
 
     if ((int) name.size() <= keyLength || name[keyLength] != '.')
         return false;
 
-    for (auto index = 0; index < keyLength; ++index)
-        if (!isHexDigit(name[index]))
-            return false;
-
-    return true;
+    return std::all_of(
+        name.begin(), name.begin() + keyLength, isLowercaseHexDigit);
 }
 
 bool isOlderThanAnHour(const FilePath& path)
@@ -420,13 +414,13 @@ public:
 
     void pin(const std::string& path)
     {
-        auto guard = std::lock_guard {lock};
+        auto guard = Threads::ScopedLock {lock};
         ++counts[path];
     }
 
     void unpin(const std::string& path)
     {
-        auto guard = std::lock_guard {lock};
+        auto guard = Threads::ScopedLock {lock};
         auto count = counts.getValue(path);
 
         if (count != nullptr && --*count == 0)
@@ -436,12 +430,12 @@ public:
     template <typename Work>
     bool runIfUnpinned(const std::string& path, const Work& work)
     {
-        auto guard = std::lock_guard {lock};
+        auto guard = Threads::ScopedLock {lock};
         return counts.getValue(path) == nullptr && work();
     }
 
 private:
-    std::mutex lock;
+    Threads::Mutex lock;
     EA::MapVector<std::string, int> counts;
 };
 
@@ -1184,13 +1178,13 @@ struct Shared
 
     std::shared_ptr<Loaded> current() const
     {
-        auto guard = std::lock_guard {lock};
+        auto guard = Threads::ScopedLock {lock};
         return loaded;
     }
 
     Result install(const LoadOutcome& outcome)
     {
-        auto guard = std::lock_guard {lock};
+        auto guard = Threads::ScopedLock {lock};
         loaded = outcome.loaded;
         return outcome.result;
     }
@@ -1209,7 +1203,7 @@ struct Shared
         if (model == nullptr)
             return {Result::failure("No model is loaded"), {}};
 
-        auto guard = std::lock_guard {predicting};
+        auto guard = Threads::ScopedLock {predicting};
         auto queueWaitSeconds = secondsSince(queued);
 
         if (model->cacheUse)
@@ -1219,8 +1213,8 @@ struct Shared
         return prediction;
     }
 
-    mutable std::mutex lock;
-    std::mutex predicting;
+    mutable Threads::Mutex lock;
+    Threads::Mutex predicting;
     std::shared_ptr<Loaded> loaded;
     dispatch_queue_t queue;
 };
@@ -1230,7 +1224,7 @@ class PendingJobs
 public:
     int add(const Callback& abandon)
     {
-        auto guard = std::lock_guard {lock};
+        auto guard = Threads::ScopedRecursiveLock {lock};
         auto id = nextJob++;
         abandoners[id] = abandon;
         return id;
@@ -1239,7 +1233,7 @@ public:
     template <typename Resolve>
     void settle(int id, const Resolve& resolve)
     {
-        auto guard = std::lock_guard {lock};
+        auto guard = Threads::ScopedRecursiveLock {lock};
 
         if (!alive)
             return;
@@ -1253,7 +1247,7 @@ public:
         auto pending = EA::MapVector<int, Callback> {};
 
         {
-            auto guard = std::lock_guard {lock};
+            auto guard = Threads::ScopedRecursiveLock {lock};
             alive = false;
             pending = abandoners;
             abandoners.clear();
@@ -1272,7 +1266,7 @@ public:
     }
 
 private:
-    std::recursive_mutex lock;
+    Threads::RecursiveMutex lock;
     bool alive = true;
     EA::MapVector<int, Callback> abandoners;
     int nextJob = 0;

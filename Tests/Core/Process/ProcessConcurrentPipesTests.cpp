@@ -4,7 +4,6 @@
 #include <chrono>
 #include <future>
 #include <memory>
-#include <thread>
 
 using namespace nano;
 namespace Proc = eacp::Processes;
@@ -20,7 +19,7 @@ using ProcessList = std::vector<std::unique_ptr<Proc::Process>>;
 ProcessList startChildrenConcurrently()
 {
     auto children = ProcessList(concurrentChildCount);
-    auto starters = std::vector<std::thread> {};
+    auto starters = std::vector<eacp::Threads::Thread> {};
 
     for (auto& child: children)
         starters.emplace_back(

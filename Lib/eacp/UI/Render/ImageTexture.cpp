@@ -1,5 +1,7 @@
 #include "ImageTexture.h"
 
+#include <eacp/GPU/Device/Device.h>
+
 namespace eacp::UI
 {
 ImageTexture::ImageTexture(const GPU::TextureDescriptor& descriptor,

@@ -1,5 +1,7 @@
 #include <eacp/GPU/GPU.h>
 
+#include <cmath>
+
 using namespace eacp;
 using namespace GPU;
 using namespace Maths;

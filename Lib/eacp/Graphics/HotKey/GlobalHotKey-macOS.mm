@@ -2,6 +2,8 @@
 
 #include "GlobalHotKey.h"
 
+#include <eacp/Core/App/AppEnvironment.h>
+#include <eacp/Core/Plugins/ModuleInfo.h>
 #include <eacp/Core/Utils/Singleton.h>
 
 #include <map>

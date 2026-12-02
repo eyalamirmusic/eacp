@@ -7,6 +7,8 @@
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/GPU/GPU.h>
 
+#include <ShaderWarningsAsErrors.h>
+
 #include <string>
 #include <string_view>
 #include <utility>

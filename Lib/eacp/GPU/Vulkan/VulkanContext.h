@@ -3,6 +3,7 @@
 #include "../Spirv/SpirvCompiler.h"
 #include "../Texture/Texture.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/Timer.h>
 #include <eacp/Core/Utils/Containers.h>
 
@@ -12,7 +13,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -194,7 +194,7 @@ private:
         VkFramebuffer framebuffer = VK_NULL_HANDLE;
     };
 
-    std::mutex mutex;
+    Threads::Mutex mutex;
     Vector<RenderPassEntry> renderPasses;
     Vector<FramebufferEntry> framebuffers;
 };
@@ -267,7 +267,7 @@ public:
     const PipelineLayouts& getRenderLayouts() const { return renderLayouts; }
 
     // Serialises vkQueueSubmit; the queue is shared by every Device.
-    std::mutex& getQueueMutex() { return queueMutex; }
+    Threads::Mutex& getQueueMutex() { return queueMutex; }
 
     // Enabled at device creation wherever the device offers it.
     bool supportsSamplerAnisotropy() const;
@@ -348,7 +348,7 @@ private:
     PipelineLayouts computeLayouts;
     PipelineLayouts renderLayouts;
 
-    std::mutex queueMutex;
+    Threads::Mutex queueMutex;
 
     // One per samplingIndex, in that order.
     VkSampler samplers[samplingConfigurations] = {};

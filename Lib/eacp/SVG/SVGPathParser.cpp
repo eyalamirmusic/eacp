@@ -1,6 +1,8 @@
 #include "SVGPathParser.h"
 #include "NumberReader.h"
 
+#include <eacp/Core/Utils/Strings.h>
+
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -387,7 +389,7 @@ void handleClosePath(PathType& path, PathState& state)
 char readCommandChar(NumberReader& reader, char lastCommand)
 {
     auto c = reader.src[(size_t) reader.pos];
-    if (std::isalpha(static_cast<unsigned char>(c)))
+    if (Strings::isAsciiLetter(c))
     {
         reader.pos++;
         return c;
@@ -401,8 +403,8 @@ void dispatchCommand(char cmd,
                      PathType& path,
                      PathState& state)
 {
-    auto relative = std::islower(static_cast<unsigned char>(cmd));
-    auto upper = static_cast<char>(std::toupper(static_cast<unsigned char>(cmd)));
+    auto upper = Strings::toUpperAscii(cmd);
+    auto relative = upper != cmd;
 
     switch (upper)
     {

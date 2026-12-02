@@ -4,7 +4,7 @@
 
 #include "../Common.h"
 
-#include <mutex>
+#include <eacp/Core/Threads/Mutex.h>
 
 using namespace nano;
 namespace Proc = eacp::Processes;
@@ -120,20 +120,20 @@ auto tMergedStreams = test("Process/run/mergedStreams") = []
 
 auto tOnOutputSeesEveryChunk = test("Process/run/onOutputSeesEveryChunk") = []
 {
-    auto mutex = std::mutex {};
+    auto mutex = eacp::Threads::Mutex {};
     auto seen = std::string {};
 
     auto options = bothStreams();
     options.mergeErrorOutput = true;
     options.onOutput = [&](std::string_view chunk)
     {
-        auto lock = std::lock_guard {mutex};
+        auto lock = eacp::Threads::ScopedLock {mutex};
         seen.append(chunk);
     };
 
     auto result = Proc::run(std::move(options));
 
-    auto lock = std::lock_guard {mutex};
+    auto lock = eacp::Threads::ScopedLock {mutex};
     check(!seen.empty());
     check(seen == result.output);
 };

@@ -65,6 +65,43 @@ auto tAtomicSourceIsRight = test("Atomic/bothBackendsDeclareAndAddAtomically") =
     expectGlslCompiles(graph);
 };
 
+// A count nothing reads back: the old value is not bound to a variable, which
+// Metal would warn of as unused.
+struct CountingKernel
+{
+    CountingKernel()
+    {
+        counter = builder.atomicBuffer();
+        builder.atomicAdd(counter, 0u, 1u);
+    }
+
+    const ShaderGraph& graph() const { return builder.graph(); }
+
+    ShaderBuilder builder;
+    AtomicBuffer counter;
+};
+
+auto tUnreadAtomic = test("Atomic/anUnreadResultIsNotDeclared") = []
+{
+    auto kernel = CountingKernel {};
+    const auto& graph = kernel.graph();
+    auto metal = emitMetal(graph);
+    auto hlsl = emitHlsl(graph);
+    auto glsl = emitGlsl(graph);
+
+    check(
+        has(metal,
+            "    atomic_fetch_add_explicit(&buffer0[0u], 1u, memory_order_relaxed);"),
+        metal);
+    check(!has(metal, "v0"), metal);
+    check(has(hlsl, "    InterlockedAdd(buffer0[0u], 1u);"), hlsl);
+    check(!has(hlsl, "v0"), hlsl);
+    check(has(glsl, "    atomicAdd(buffer0[0u], 1u);"), glsl);
+    check(!has(glsl, "v0"), glsl);
+
+    expectGlslCompiles(graph);
+};
+
 // The CPU runs groups in order and a group's lanes in ascending order, each
 // add finishing across the group before the load, so the tickets are the
 // thread ids past the starting count and every lane of a group loads the

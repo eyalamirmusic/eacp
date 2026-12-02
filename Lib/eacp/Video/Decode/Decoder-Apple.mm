@@ -5,6 +5,7 @@
 #include "FrameImage.h"
 
 #include <eacp/Core/ObjC/ObjC.h>
+#include <eacp/Core/ObjC/Strings.h>
 
 #include <algorithm>
 #include <cmath>
@@ -60,12 +61,17 @@ AVAssetTrack* awaitFirstVideoTrack(AVURLAsset* asset)
 
 AVAssetTrack* firstVideoTrack(AVURLAsset* asset)
 {
+#if (defined(__MAC_OS_X_VERSION_MIN_REQUIRED) && __MAC_OS_X_VERSION_MIN_REQUIRED < 120000) \
+    || (defined(__IPHONE_OS_VERSION_MIN_REQUIRED) && __IPHONE_OS_VERSION_MIN_REQUIRED < 150000)
     if (@available(macOS 12.0, iOS 15.0, *))
         return awaitFirstVideoTrack(asset);
 
     // The loader above does not exist below macOS 12 / iOS 15, where the only
     // way in is the synchronous accessor it eventually replaced.
     return [[asset tracksWithMediaType:AVMediaTypeVideo] firstObject];
+#else
+    return awaitFirstVideoTrack(asset);
+#endif
 }
 } // namespace
 
@@ -73,7 +79,7 @@ struct AppleDecoder final : Decoder
 {
     bool open(const FilePath& path) override
     {
-        auto* url = [NSURL fileURLWithPath:@(path.c_str())];
+        auto* url = [NSURL fileURLWithPath:Strings::toNSString(path.str())];
         auto* urlAsset = [AVURLAsset URLAssetWithURL:url options:nil];
 
         if (urlAsset == nil)

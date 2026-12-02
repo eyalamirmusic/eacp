@@ -33,6 +33,7 @@ DrawPlayer::DrawPlayer(ShapeBatch& shapesToUse,
     shapes.setClipMask({});
     meshes.setClipMask({});
     images.setClipMask({});
+    text.clearClip();
 }
 
 Rect DrawPlayer::offsetBy(const Rect& rect, Point origin)
@@ -54,6 +55,16 @@ GradientFill DrawPlayer::offsetBy(const GradientFill& gradient, Point origin)
     return result;
 }
 
+static Rect enclosing(const Rect& a, const Rect& b)
+{
+    auto left = std::min(a.x, b.x);
+    auto top = std::min(a.y, b.y);
+    auto right = std::max(a.right(), b.right());
+    auto bottom = std::max(a.bottom(), b.bottom());
+
+    return {left, top, right - left, bottom - top};
+}
+
 void DrawPlayer::drainInOrder()
 {
     meshes.flush();
@@ -61,6 +72,28 @@ void DrawPlayer::drainInOrder()
     images.flush();
     text.flush(pass);
     text.begin();
+
+    pendingTextCount = 0;
+}
+
+void DrawPlayer::addPendingText(const Rect& surfaceBounds)
+{
+    if (pendingTextCount == maxPendingTextRects)
+    {
+        auto& last = pendingText[pendingTextCount - 1];
+        last = enclosing(last, surfaceBounds);
+        return;
+    }
+
+    pendingText[pendingTextCount++] = surfaceBounds;
+}
+
+bool DrawPlayer::overlapsPendingText(const Rect& surfaceBounds) const
+{
+    return std::any_of(pendingText.begin(),
+                       pendingText.begin() + pendingTextCount,
+                       [&](const Rect& queued)
+                       { return queued.intersects(surfaceBounds); });
 }
 
 void DrawPlayer::applyClip(bool changeScissor, bool changeMask)
@@ -87,12 +120,20 @@ void DrawPlayer::applyClip(bool changeScissor, bool changeMask)
     if (changeMask)
     {
         // Every renderer, and not only the one about to draw: a document's
-        // clipped run may hold shapes of either kind and pictures beside them,
-        // and whichever is told last would otherwise draw the run before it
-        // under this clip.
+        // clipped run may hold shapes of either kind, pictures and captions
+        // beside them, and whichever is told last would otherwise draw the run
+        // before it under this clip. The glyphs read the masks out of the
+        // shapes' atlas, as every other renderer does.
         shapes.setClipMask(clipMask);
         meshes.setClipMask(clipMask);
         images.setClipMask(clipMask);
+
+        if (clipMask.isEmpty())
+            text.clearClip();
+        else
+            text.setClip(clipMask,
+                         shapes.getAtlas().getTexture(),
+                         shapes.getAtlas().getOpaqueUV());
 
         appliedClipMask = clipMask;
     }
@@ -102,6 +143,18 @@ void DrawPlayer::applyClip(bool changeScissor, bool changeMask)
 
 void DrawPlayer::prepareToDraw(const Rect& surfaceBounds, Renderer renderer)
 {
+    // A primitive over glyphs queued before it: they would drain after it and
+    // land on top, so everything queued goes out now, in the order it composes.
+    // That order is right for all of it. The other queue holds what came before
+    // the text, or what came after but missed it, since anything that hit it
+    // would have drained it already. Text that merely sits beside the
+    // primitive breaks nothing.
+    if (renderer != Renderer::Glyphs && overlapsPendingText(surfaceBounds))
+    {
+        drainInOrder();
+        ++rendererSwitches;
+    }
+
     // Unconditionally, and before the clip is even looked at: what decides the
     // order the renderers come out in is which of them flushed first, so every
     // one not about to be used has to be emptied whether or not anything else
@@ -110,12 +163,14 @@ void DrawPlayer::prepareToDraw(const Rect& surfaceBounds, Renderer renderer)
     //
     // The layer renderer queues nothing -- it draws where it is called, a layer
     // being one quad of its own texture -- so it never appears here as something
-    // to drain, only as the thing the other two are drained for.
+    // to drain, only as the thing the other two are drained for. Nor do glyphs
+    // drain anything: theirs is the queue that goes out last, so whatever the
+    // others hold is already ordered under them.
     auto holding = (renderer != Renderer::Quads && !shapes.isEmpty())
                    || (renderer != Renderer::Meshes && !meshes.isEmpty())
                    || (renderer != Renderer::Images && !images.isEmpty());
 
-    if (holding)
+    if (holding && renderer != Renderer::Glyphs)
     {
         if (renderer != Renderer::Meshes)
             meshes.flush();
@@ -127,18 +182,6 @@ void DrawPlayer::prepareToDraw(const Rect& surfaceBounds, Renderer renderer)
             images.flush();
 
         ++rendererSwitches;
-    }
-
-    // And the glyphs, for a layer alone. Text is otherwise left to composite
-    // above the fills of its own clip region whatever order it was issued in --
-    // which is what a component drawing its own background and then its own
-    // caption wants -- but a layer is a picture placed *over* what came before
-    // it, and a document fading a group over a heading means the heading to be
-    // underneath.
-    if (renderer == Renderer::Layers)
-    {
-        text.flush(pass);
-        text.begin();
     }
 
     // A rect the primitive is wholly inside cuts nothing off it, so the change
@@ -187,7 +230,7 @@ void DrawPlayer::playShapes(const DrawList& list,
         if (shape.kind == ShapeDraw::Kind::Shadow)
         {
             auto shadow = ShadowShape {target,
-                                       shape.cornerRadius,
+                                       shape.radii,
                                        shape.shadowOffset,
                                        shape.blurRadius,
                                        shape.spread,
@@ -211,10 +254,10 @@ void DrawPlayer::playShapes(const DrawList& list,
         prepareToDraw(target);
 
         if (shape.kind == ShapeDraw::Kind::Fill)
-            shapes.fillRect(target, shape.colour, shape.cornerRadius, gradient);
+            shapes.fillRect(target, shape.colour, shape.radii, gradient);
         else if (shape.kind == ShapeDraw::Kind::Border)
             shapes.drawRect(
-                target, shape.colour, shape.thickness, shape.cornerRadius, gradient);
+                target, shape.colour, shape.borders, shape.radii, gradient);
         else
             shapes.fillMask(target, shape.colour, shape.maskUV, gradient);
     }
@@ -235,18 +278,15 @@ void DrawPlayer::playGlyphs(const DrawList& list,
     auto bounds = offsetBy(glyphs[run.first].destination, origin);
 
     for (auto i = run.first + 1; i < run.first + run.count; ++i)
-    {
-        const auto& destination = glyphs[i].destination;
+        bounds = enclosing(bounds, offsetBy(glyphs[i].destination, origin));
 
-        auto left = std::min(bounds.x, destination.x + origin.x);
-        auto top = std::min(bounds.y, destination.y + origin.y);
-        auto right = std::max(bounds.right(), destination.right() + origin.x);
-        auto bottom = std::max(bounds.bottom(), destination.bottom() + origin.y);
+    auto reach =
+        Rect {bounds.x - 1.f, bounds.y - 1.f, bounds.w + 2.f, bounds.h + 2.f};
 
-        bounds = {left, top, right - left, bottom - top};
-    }
+    prepareToDraw(reach, Renderer::Glyphs);
 
-    prepareToDraw({bounds.x - 1.f, bounds.y - 1.f, bounds.w + 2.f, bounds.h + 2.f});
+    // After, since a clip change on the way in drains what was pending.
+    addPendingText(reach);
 
     for (auto i = run.first; i < run.first + run.count; ++i)
     {
@@ -285,11 +325,14 @@ void DrawPlayer::playImages(const DrawList& list,
 
         prepareToDraw(target, Renderer::Images);
 
+        const auto& style = image.style;
+
         images.draw(image.image->texture,
                     target,
                     image.uv,
-                    Color::white(image.opacity),
-                    {offsetBy(image.corners.rect, origin), image.corners.radii});
+                    style.tint.withAlpha(style.tint.a * style.opacity),
+                    {offsetBy(image.corners.rect, origin), image.corners.radii},
+                    style.mix);
     }
 }
 
@@ -362,10 +405,7 @@ void DrawPlayer::play(const DrawList& list, Point origin, const Rect& clipToUse)
 
                 clip = clipToUse.intersection(offsetBy(recorded.region, origin));
 
-                clipMask = recorded.mask.isEmpty()
-                               ? ClipMask {}
-                               : ClipMask {offsetBy(recorded.mask.region, origin),
-                                           recorded.mask.uv};
+                clipMask = recorded.mask.translated(origin);
                 break;
             }
 
@@ -379,18 +419,14 @@ void DrawPlayer::play(const DrawList& list, Point origin, const Rect& clipToUse)
 
 void DrawPlayer::flush()
 {
-    // Shapes first, then glyphs: within one clip region text composites above
-    // the fills, which is what a component drawing its own background and then
-    // its own caption wants.
+    // Shapes first, then glyphs. Nothing still queued was drawn over text
+    // queued before it -- that would have drained the glyphs already -- so
+    // glyphs last puts each one over whatever it was issued after.
     //
-    // Only one of the three queues can hold anything by now -- drawing into
-    // any of them empties the others -- so the order among them is whatever
-    // order they were issued in, which is the one that matters.
-    meshes.flush();
-    shapes.flush();
-    images.flush();
-    text.flush(pass);
-    text.begin();
+    // Only one of the three quad queues can hold anything by now -- drawing
+    // into any of them empties the others -- so the order among them is
+    // whatever order they were issued in, which is the one that matters.
+    drainInOrder();
 }
 
 int DrawPlayer::getClipChangeCount() const

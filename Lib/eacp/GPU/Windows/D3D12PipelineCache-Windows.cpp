@@ -3,14 +3,14 @@
 #include "../Device/Device.h"
 #include "D3D12Context.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Containers.h>
+#include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/Utils/Sha256.h>
 
-#include <condition_variable>
 #include <limits>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <string_view>
 #include <type_traits>
 
@@ -169,9 +169,18 @@ State buildState(ID3D12Device* device,
 {
     auto state = State {};
 
-    if (device != nullptr)
-        device->CreateGraphicsPipelineState(
-            &desc, __uuidof(ID3D12PipelineState), state.put_void());
+    if (device == nullptr)
+        return state;
+
+    const auto hr = device->CreateGraphicsPipelineState(
+        &desc, __uuidof(ID3D12PipelineState), state.put_void());
+
+    if (FAILED(hr))
+        LOGF("GPU: CreateGraphicsPipelineState failed (0x{:08X}) for {} bytes of "
+             "vertex and {} bytes of pixel bytecode",
+             static_cast<unsigned>(hr),
+             desc.VS.BytecodeLength,
+             desc.PS.BytecodeLength);
 
     return state;
 }
@@ -222,8 +231,7 @@ struct D3D12PipelineCache::Impl
         return entry;
     }
 
-    void waitUntilReady(std::unique_lock<std::mutex>& lock,
-                        const EntryPointer& entry)
+    void waitUntilReady(Threads::ScopedLock& lock, const EntryPointer& entry)
     {
         auto isReady = [&entry] { return entry->ready; };
         finished.wait(lock, isReady);
@@ -241,7 +249,7 @@ struct D3D12PipelineCache::Impl
                 found != entries.end() && found->second == entry)
                 entries.erase(found);
 
-        finished.notify_all();
+        finished.notifyAll();
     }
 
     EntryPointer find(const CacheKey& key) const
@@ -250,8 +258,8 @@ struct D3D12PipelineCache::Impl
         return found != entries.end() ? found->second : nullptr;
     }
 
-    mutable std::mutex mutex;
-    std::condition_variable finished;
+    mutable Threads::Mutex mutex;
+    Threads::ConditionVariable finished;
     std::map<CacheKey, EntryPointer> entries;
     Followed current {nullptr, nullptr, notYetFollowed};
     RenderPipelineCache::Stats counts;
@@ -279,7 +287,7 @@ void D3D12PipelineCache::follow(const Followed& next)
 {
     auto evicted = Vector<State> {};
     auto previous = next;
-    auto lock = std::lock_guard {impl->mutex};
+    auto lock = Threads::ScopedLock {impl->mutex};
 
     impl->forgetOlderGenerations(next.generation, evicted);
     std::swap(impl->current, previous);
@@ -287,7 +295,7 @@ void D3D12PipelineCache::follow(const Followed& next)
 
 D3D12PipelineCache::Followed D3D12PipelineCache::followed() const
 {
-    auto lock = std::lock_guard {impl->mutex};
+    auto lock = Threads::ScopedLock {impl->mutex};
     return impl->current;
 }
 
@@ -296,7 +304,7 @@ D3D12PipelineCache::State
 {
     const auto key = cacheKeyFor(desc);
     auto evicted = Vector<State> {};
-    auto lock = std::unique_lock {impl->mutex};
+    auto lock = Threads::ScopedLock {impl->mutex};
 
     if (auto existing = impl->find(key))
     {
@@ -331,7 +339,7 @@ bool D3D12PipelineCache::warm(const Followed& against,
                               const D3D12_GRAPHICS_PIPELINE_STATE_DESC& desc)
 {
     const auto key = cacheKeyFor(desc);
-    auto lock = std::unique_lock {impl->mutex};
+    auto lock = Threads::ScopedLock {impl->mutex};
 
     if (against.generation != impl->current.generation)
         return false;
@@ -363,7 +371,7 @@ bool D3D12PipelineCache::warm(const Followed& against,
 
 RenderPipelineCache::Stats D3D12PipelineCache::stats() const
 {
-    auto lock = std::lock_guard {impl->mutex};
+    auto lock = Threads::ScopedLock {impl->mutex};
     auto result = impl->counts;
     result.entries = static_cast<int>(impl->entries.size());
     return result;

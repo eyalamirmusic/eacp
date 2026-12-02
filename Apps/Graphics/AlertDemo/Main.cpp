@@ -1,6 +1,5 @@
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Graphics/Graphics.h>
-
-#include <thread>
 
 using namespace eacp;
 using namespace Graphics;
@@ -201,8 +200,8 @@ private:
             return;
         }
 
-        std::thread([options = demo.options, onDismissed]
-                    { Apps::showAlert(options, onDismissed); })
+        Threads::Thread([options = demo.options, onDismissed]
+                        { Apps::showAlert(options, onDismissed); })
             .join();
     }
 

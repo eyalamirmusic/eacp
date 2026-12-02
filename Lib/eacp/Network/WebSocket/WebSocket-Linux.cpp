@@ -1,18 +1,18 @@
 #include "Backend.h"
 #include "Protocol.h"
 
+#include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
+
 #include <curl/curl.h>
 
 #include <atomic>
-#include <cctype>
 #include <cstddef>
 #include <deque>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <thread>
 
 #if defined(LIBCURL_VERSION_NUM) && LIBCURL_VERSION_NUM >= 0x075600
 #define EACP_WEBSOCKET_HAS_CURL_WS 1
@@ -61,39 +61,6 @@ void webSocketInitCurl()
     (void) once;
 }
 
-char webSocketLower(char c)
-{
-    return (char) std::tolower((unsigned char) c);
-}
-
-bool webSocketStartsWith(std::string_view line, std::string_view lowercaseName)
-{
-    if (line.size() < lowercaseName.size())
-        return false;
-
-    for (auto i = 0; i < (int) lowercaseName.size(); ++i)
-        if (webSocketLower(line[(std::size_t) i]) != lowercaseName[(std::size_t) i])
-            return false;
-
-    return true;
-}
-
-bool webSocketIsBlank(char c)
-{
-    return c == ' ' || c == '\t' || c == '\r' || c == '\n';
-}
-
-std::string_view webSocketTrim(std::string_view text)
-{
-    while (!text.empty() && webSocketIsBlank(text.front()))
-        text.remove_prefix(1);
-
-    while (!text.empty() && webSocketIsBlank(text.back()))
-        text.remove_suffix(1);
-
-    return text;
-}
-
 constexpr auto webSocketProtocolHeader =
     std::string_view {"sec-websocket-protocol:"};
 
@@ -103,10 +70,11 @@ size_t webSocketHeaderCallback(char* buffer, size_t size, size_t items, void* us
     auto line = std::string_view {buffer, total};
     auto& chosen = *static_cast<std::string*>(userp);
 
-    if (webSocketStartsWith(line, "http/"))
+    if (Strings::startsWithCaseInsensitive(line, "http/"))
         chosen.clear();
-    else if (webSocketStartsWith(line, webSocketProtocolHeader))
-        chosen = webSocketTrim(line.substr(webSocketProtocolHeader.size()));
+    else if (Strings::startsWithCaseInsensitive(line, webSocketProtocolHeader))
+        chosen = Strings::trimmedView(line.substr(webSocketProtocolHeader.size()),
+                                      " \t\r\n");
 
     return total;
 }
@@ -230,7 +198,7 @@ public:
 
         applyOptions(options);
         curl_multi_add_handle(multi, handle);
-        worker = std::thread([this] { run(); });
+        worker.start([this] { run(); });
     }
 
     ~WebSocketCurlBackend() override
@@ -238,8 +206,7 @@ public:
         stopRequested.store(true);
         wake.signal();
 
-        if (worker.joinable())
-            worker.join();
+        worker.join();
 
         if (multi != nullptr)
         {
@@ -449,7 +416,7 @@ private:
 
     bool takeNextOutbound()
     {
-        auto lock = std::lock_guard(mutex);
+        auto lock = Threads::ScopedLock(mutex);
 
         if (outbound.empty())
             return false;
@@ -617,7 +584,7 @@ private:
     {
         if (pending.has_value() && pending->offset > 0)
         {
-            auto lock = std::lock_guard(mutex);
+            auto lock = Threads::ScopedLock(mutex);
             outbound.push_front(WebSocketOutbound {payload, flags, 0});
             return;
         }
@@ -662,7 +629,7 @@ private:
             return;
 
         {
-            auto lock = std::lock_guard(mutex);
+            auto lock = Threads::ScopedLock(mutex);
             outbound.push_back(WebSocketOutbound {std::move(payload), flags, 0});
         }
 
@@ -748,7 +715,7 @@ private:
     char errorBuffer[CURL_ERROR_SIZE] {};
 
     WebSocketWakePipe wake;
-    std::mutex mutex;
+    Threads::Mutex mutex;
     std::deque<WebSocketOutbound> outbound;
 
     std::atomic<bool> stopRequested {false};
@@ -762,7 +729,7 @@ private:
     MessageType messageType = MessageType::text;
     bool messageInProgress = false;
 
-    std::thread worker;
+    Threads::Thread worker {{.name = "WebSocket"}};
 };
 } // namespace
 

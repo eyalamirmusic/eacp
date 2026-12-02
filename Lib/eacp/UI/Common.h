@@ -1,7 +1,8 @@
 #pragma once
 
-#include <eacp/Graphics/Graphics.h>
-#include <eacp/Text/Text.h>
+#include <eacp/Core/Utils/Common.h>
+#include <eacp/Graphics/Primitives/Primitives.h>
+#include <eacp/Text/Font.h>
 
 namespace eacp::UI
 {
@@ -22,39 +23,24 @@ using GradientStop = eacp::Graphics::GradientStop;
 // the tree shares.
 using Font = eacp::Text::Font;
 using FontStyle = eacp::Text::FontStyle;
+using FontMetrics = eacp::Text::FontMetrics;
 
 // The platform's stock UI face, the proportional sibling of
 // Text::defaultMonospaceFamily. Same reasoning: no family name ships on all
 // three systems, and asking for a literal one gets a substitute on the others.
-constexpr const char* defaultUIFontFamily()
-{
-    if constexpr (Platform::isWindows())
-        return "Segoe UI";
-    else if constexpr (Platform::isLinux() || Platform::isWeb())
-        return "DejaVu Sans";
-    else if constexpr (Platform::isAndroid())
-        return "sans-serif";
-    else
-        return "Helvetica Neue";
-}
+const char* defaultUIFontFamily();
 
 // True when `outer` covers every point of `inner`. The clip logic asks this of
 // every primitive drawn, and Rect offers contains(Point) only.
 bool contains(const Rect& outer, const Rect& inner);
 
-constexpr bool sameRect(const Rect& a, const Rect& b)
-{
-    return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
-}
+bool sameRect(const Rect& a, const Rect& b);
 
 // One radius per corner, clockwise from the top-left: the order CSS lists them
 // in, and the reason there are four rather than one.
 struct CornerRadii
 {
-    static constexpr CornerRadii all(float radius)
-    {
-        return {radius, radius, radius, radius};
-    }
+    static CornerRadii all(float radius);
 
     float topLeft = 0.f;
     float topRight = 0.f;
@@ -62,19 +48,28 @@ struct CornerRadii
     float bottomLeft = 0.f;
 };
 
+// One width per side of an outline, in the order a rect's edges are read left
+// to right, top to bottom. A side of zero is not drawn at all, which is how a
+// box gets a rule along one edge and nothing on the others.
+struct BorderWidths
+{
+    static BorderWidths all(float width);
+
+    bool isEmpty() const;
+
+    float left = 0.f;
+    float top = 0.f;
+    float right = 0.f;
+    float bottom = 0.f;
+};
+
 // A rectangle whose corners are rounded, each by its own radius. A draw that
 // takes one cuts by it only where it is rounded: an empty rect, or one whose
 // radii are all zero, is uncut -- a square cut being the clip's job.
 struct RoundedRect
 {
-    constexpr bool isEmpty() const { return rect.w <= 0.f || rect.h <= 0.f; }
-
-    constexpr bool isRounded() const
-    {
-        return !isEmpty()
-               && (radii.topLeft > 0.f || radii.topRight > 0.f
-                   || radii.bottomRight > 0.f || radii.bottomLeft > 0.f);
-    }
+    bool isEmpty() const;
+    bool isRounded() const;
 
     Rect rect {};
     CornerRadii radii {};
@@ -86,4 +81,17 @@ struct RoundedRect
 // through itself. One radius for all four is clamped to half the shorter side,
 // which is what fillRoundedRect does.
 CornerRadii fittedRadii(const RoundedRect& shape);
+
+// How a picture is coloured on its way to the screen. `tint` multiplies every
+// sampled texel, alpha included, so opaque white is the picture as it is and a
+// tint's alpha fades it as `opacity` does. `mix` then pulls the tinted colour
+// towards its own by its alpha -- mix(texel * tint, mix, mix.a) on the colour
+// channels alone, so what was transparent stays transparent: an overlay that
+// lands on the picture and not on the holes in it.
+struct ImageStyle
+{
+    Color tint = Color::white();
+    Color mix = Color::transparent();
+    float opacity = 1.f;
+};
 } // namespace eacp::UI

@@ -1,4 +1,5 @@
 #include <eacp/Core/App/Args.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
 
 #if EACP_BENCH_PATHS
@@ -18,7 +19,6 @@
 #include <limits>
 #include <numbers>
 #include <string>
-#include <thread>
 #include <vector>
 
 // The CPU executor against the loop a person would have written instead: the
@@ -376,7 +376,7 @@ private:
 
     const Executor& executor;
     std::vector<Workspace> workspaces;
-    std::vector<std::thread> workers;
+    std::vector<eacp::Threads::Thread> workers;
     const PreparedDispatch* current = nullptr;
     std::atomic<std::uint64_t> generation {0};
     std::atomic<int> remaining {0};
@@ -385,7 +385,7 @@ private:
 
 int crewSize()
 {
-    return std::max(1, (int) std::thread::hardware_concurrency());
+    return std::max(1, eacp::Threads::hardwareConcurrency());
 }
 
 // The same kernel with its groups shared over every hardware thread, against

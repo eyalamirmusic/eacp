@@ -2,6 +2,8 @@
 #include "HttpProtocol.h"
 #include "HttpWeb.h"
 
+#include <eacp/Core/Threads/EventLoop.h>
+
 #include <memory>
 
 // fetch() is asynchronous already, so there is no worker: only the registry
