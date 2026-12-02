@@ -264,7 +264,7 @@ auto tImageRecordsInOwnPoints = test("DrawList/anImageIsRecordedInItsOwnPoints")
     check(images[0].image == image);
     check(sameRect(images[0].bounds, {15.f, 25.f, 50.f, 40.f}), "origin applied");
     check(sameRect(images[0].uv, {0.f, 0.f, 1.f, 1.f}), "the whole of it");
-    check(images[0].opacity == 0.5f);
+    check(images[0].style.opacity == 0.5f);
 
     check(recorder.list.getCommands().size() == 1);
     check(recorder.list.getCommands()[0].kind == DrawCommand::Kind::Images);
@@ -742,4 +742,176 @@ auto tZeroRadiiAreNoCut = test("ImageBatch/aRectWithNoRadiusDoesNotCut") = []
 
     check(isImageColour(rendered.at(20.f, 20.f), red));
     check(isImageColour(rendered.at(5.f, 5.f), red), "drawn past the square");
+};
+
+// Tint and mix: the picture multiplied by one colour and pulled towards
+// another, on the colour channels alone -- what a layout library's image
+// background colour and overlay ask for.
+namespace
+{
+// The left half transparent, the right half `colour`, four texels across so
+// a pixel a quarter of the way in reads one texel and no filtering.
+eacp::Graphics::Image halfTransparent(const Color& colour)
+{
+    auto image = eacp::Graphics::Image {4, 4};
+
+    for (auto y = 0; y < 4; ++y)
+        for (auto x = 0; x < 4; ++x)
+            image.set(x, y, x < 2 ? Color::transparent() : colour);
+
+    return image;
+}
+
+struct Styled final : Component
+{
+    void paint(UI::Graphics& g) override
+    {
+        auto image = getHost()->getImageCache().get(picture);
+
+        if (plain)
+            g.drawImage(image, getLocalBounds());
+        else
+            g.drawImage(image, getLocalBounds(), style);
+    }
+
+    eacp::Graphics::Image picture;
+    ImageStyle style;
+    bool plain = false;
+};
+
+eacp::Graphics::Image renderStyled(const eacp::Graphics::Image& picture,
+                                   const ImageStyle& style,
+                                   const Color& background = Color::transparent(),
+                                   bool plain = false)
+{
+    auto styled = Styled {};
+    styled.picture = picture;
+    styled.style = style;
+    styled.plain = plain;
+
+    auto host = ComponentHost {};
+
+    host.setBackgroundColour(background);
+    host.setRootComponent(styled);
+    host.setBounds({0.f, 0.f, 40.f, 40.f});
+    host.resized();
+
+    return host.renderToImage(1.f);
+}
+
+const auto teal = Color {0.2f, 0.6f, 0.8f, 1.f};
+
+bool isNearlyColour(const Color& actual, const Color& expected)
+{
+    return isImageColour(actual, expected)
+           && isNearlyEqual(actual.a, expected.a, 0.02f);
+}
+} // namespace
+
+auto tStyleIsRecorded = test("DrawList/anImageRecordsItsTintAndMix") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto cache = ImageCache {};
+    auto image = cache.get(solid(4, red));
+    auto recorder = Recorder {};
+
+    recorder.g.drawImage(
+        image,
+        {0.f, 0.f, 10.f, 10.f},
+        ImageStyle {.tint = blue, .mix = Color::white(0.25f), .opacity = 2.f});
+
+    const auto& style = recorder.list.getImages()[0].style;
+
+    check(style.tint.b == 1.f && style.tint.r == 0.f, "the tint");
+    check(style.mix.a == 0.25f, "the mix");
+    check(style.opacity == 1.f, "and the opacity, clamped");
+
+    recorder.g.drawImage(image, {0.f, 0.f, 10.f, 10.f}, {.tint = Color::white(0.f)});
+
+    check(recorder.list.getImages().size() == 1, "a transparent tint draws nothing");
+};
+
+auto tWhiteTintIsNothing = test("ImageBatch/aWhiteTintDrawsThePictureAsItIs") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto picture = halfTransparent(teal);
+
+    auto plain = renderStyled(picture, {}, Color::transparent(), true);
+    auto tinted = renderStyled(picture, {.tint = Color::white()});
+
+    check(largestDifference(plain, tinted) == 0,
+          std::to_string(largestDifference(plain, tinted)) + " apart");
+};
+
+auto tRedTint = test("ImageBatch/aRedTintKeepsTheRedChannelAlone") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto image = renderStyled(solid(2, teal), {.tint = red}, Color::black());
+
+    check(isNearlyColour(image.at(20, 20), {0.2f, 0.f, 0.f, 1.f}),
+          "red times the picture's red, nothing in green or blue");
+};
+
+auto tTintAlphaFades = test("ImageBatch/aTintsAlphaMultipliesCoverage") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto half = renderStyled(solid(2, teal), {.tint = Color::white(0.5f)});
+    check(isNearlyEqual(half.at(20, 20).a, 0.5f, 0.02f), "half the tint's alpha");
+
+    auto quarter =
+        renderStyled(solid(2, teal), {.tint = Color::white(0.5f), .opacity = 0.5f});
+    check(isNearlyEqual(quarter.at(20, 20).a, 0.25f, 0.02f),
+          "and the opacity on top of it");
+
+    auto byOpacity = renderStyled(solid(2, teal), {.opacity = 0.5f});
+    check(largestDifference(half, byOpacity) <= 1, "the same fade either way");
+};
+
+auto tMixLeavesHoles = test("ImageBatch/aMixLeavesTransparentPixelsTransparent") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto style = ImageStyle {.mix = Color {0.f, 1.f, 0.f, 0.75f}};
+
+    auto image = renderStyled(halfTransparent(teal), style);
+
+    check(image.at(5, 20).a < 0.01f, "nothing where the picture is transparent");
+    check(image.at(35, 20).a > 0.99f, "and opaque where it is not");
+
+    auto overWhite = renderStyled(halfTransparent(teal), style, Color::white());
+
+    check(isNearlyColour(overWhite.at(5, 20), Color::white()),
+          "the background shows through the hole untouched");
+};
+
+auto tMixMatchesCpu = test("ImageBatch/aMixOverAnOpaquePixelIsTheCpuMix") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto tint = Color {1.f, 0.5f, 1.f, 1.f};
+    auto overlay = Color {1.f, 1.f, 0.f, 0.25f};
+
+    auto image =
+        renderStyled(solid(2, teal), {.tint = tint, .mix = overlay}, Color::black());
+
+    auto mixed = [&](float picture, float tinted, float towards)
+    { return picture * tinted * (1.f - overlay.a) + towards * overlay.a; };
+
+    auto expected = Color {mixed(teal.r, tint.r, overlay.r),
+                           mixed(teal.g, tint.g, overlay.g),
+                           mixed(teal.b, tint.b, overlay.b),
+                           1.f};
+
+    check(isNearlyColour(image.at(20, 20), expected),
+          "mix(picture * tint, overlay, overlay.a)");
 };

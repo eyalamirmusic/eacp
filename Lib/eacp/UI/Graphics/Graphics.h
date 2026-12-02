@@ -108,11 +108,11 @@ public:
 
     // An outline inside the rect's edges, each side its own width and each
     // corner its own radius: CSS's border, in one colour. The ring is the box
-    // minus the box inset by the widths, the inner box's corners rounded by
-    // what is left of the outer radius once the thinner of the two sides
-    // meeting there is taken off it -- so a uniform border keeps concentric
-    // corners, and a rounded box ruled along one edge alone tapers into the
-    // crescent a browser draws.
+    // minus the box inset by the widths, each inner corner an ellipse whose
+    // radius on each axis is what is left of the outer one once the side
+    // across that axis is taken off it -- so a uniform border keeps concentric
+    // corners, two unequal sides meet in the oval a browser draws, and a
+    // corner whose either side swallows its radius is square inside.
     void drawRoundedRect(const Rect& rect,
                          const CornerRadii& radii,
                          const BorderWidths& widths);
@@ -121,7 +121,8 @@ public:
 
     // The shadow a rounded box casts, in the current colour: how far it falls,
     // how far past the box it spreads, how wide its blur is, and whether it
-    // falls inside the box rather than behind it.
+    // falls inside the box rather than behind it. Each corner keeps its own
+    // radius, as fillRoundedRect's do.
     //
     // Never over the box itself, which is what CSS means by casting a shadow
     // as though the box were opaque: what shows through a translucent card is
@@ -173,9 +174,9 @@ public:
     // clip in force, shape and all, so a photo under a rounded clip is cut by
     // the corners.
     //
-    // Text composites above the images of its clip region whatever order the
-    // two were issued in, exactly as it does above the shapes: a caption over
-    // a picture costs nothing, and a picture over a caption is a layer's job.
+    // Pictures and text stack in the order they were issued, as shapes and
+    // text do: a caption over a picture costs nothing, and a picture over a
+    // caption costs one batch break (see paintOver).
     void drawImage(const ImageRef& image, const Rect& dest, float opacity = 1.f);
 
     // The `source` part of the image, in its own pixels, stretched to `dest`: a
@@ -197,6 +198,22 @@ public:
                    const RoundedRect& corners,
                    float opacity = 1.f);
 
+    // Each of the above, coloured by `style`: tinted, mixed towards a colour
+    // and faded -- see ImageStyle. Still one instance of the image batch, so a
+    // row of differently tinted icons out of one image is still one draw.
+    void drawImage(const ImageRef& image, const Rect& dest, const ImageStyle& style);
+
+    void drawImage(const ImageRef& image,
+                   const Rect& source,
+                   const Rect& dest,
+                   const ImageStyle& style);
+
+    void drawImage(const ImageRef& image,
+                   const Rect& source,
+                   const Rect& dest,
+                   const RoundedRect& corners,
+                   const ImageStyle& style);
+
     // Draws with the pen on the baseline at the string's left edge, and returns
     // the advance so differently coloured runs can be chained along a line.
     float drawText(std::string_view text, Point baselineLeft);
@@ -213,6 +230,14 @@ public:
     float lineHeight() const;
     float ascent() const;
 
+    // Distance from the baseline to the bottom of the glyphs, positive, and
+    // unlike lineHeight() - ascent() without the line gap under it.
+    float descent() const;
+
+    // The face's ascent, descent and leading at once, in points; the three
+    // sum to lineHeight().
+    FontMetrics fontMetrics() const;
+
     // The face the text calls draw and measure in, stacked with the rest of the
     // state -- so a component drawing a heading sets one and its siblings are
     // unaffected, the tree walk restoring it on the way out.
@@ -223,8 +248,10 @@ public:
     // glyphs of that size, once.
     //
     // Measurement follows the font, which is the part that matters: measureText,
-    // lineHeight and ascent all report the face in force, so a centred caption
-    // centres against the glyphs that will actually be drawn.
+    // lineHeight, ascent and descent all report the face in force, so a centred
+    // caption centres against the glyphs that will actually be drawn. That
+    // includes the font's letterSpacing, which drawText and measureText both
+    // apply, so a measured width is the width drawn.
     void setFont(const Font& font);
 
     // The same face at another size or weight, which is what a heading usually
@@ -232,6 +259,10 @@ public:
     // have to name the family the host happens to be using.
     void setFontSize(float pointSize);
     void setFontStyle(FontStyle style);
+
+    // The current font's letterSpacing: extra points between characters, and
+    // none after the last.
+    void setLetterSpacing(float spacing);
 
     const Font& getFont() const;
 
@@ -241,15 +272,34 @@ public:
     // it: a component cannot escape its parent's clip by asking.
     void reduceClipRegion(const Rect& rect);
 
+    // The same, with the corners rounded: what a rounded container clipping its
+    // children asks for. The rect narrows the scissor as the call above does,
+    // and the corners are cut by the distance field fillRoundedRect draws with
+    // -- no path, no mask and no atlas, so it costs what any clip change costs
+    // and nothing for being round. The radii are fitted as fittedRadii fits
+    // them, and radii all zero are the plain rect clip.
+    //
+    // Like reduceClipToShape it cuts everything drawn under it, text included,
+    // and it intersects with every clip already in force, rect, rounded or
+    // shaped. Two rounded clips can be in force at once; a third rounds
+    // nothing, narrowing the scissor to its rect and no further -- the outer two
+    // are kept, so nothing escapes them, and the innermost goes square.
+    void reduceClipRegion(const Rect& rect, const CornerRadii& radii);
+
     // Everything drawn after this lands over everything drawn before it, text
-    // included. Within one clip region text composites above the fills
-    // whatever order it was issued in -- which is what a component drawing
-    // its own background and then its own caption wants, and the wrong thing
-    // for a component that is an opaque object placed over other content: a
-    // sticky header over a page scrolled under it, a menu dropped over a form.
-    // Such a component says so here, before it draws, and pays a batch break
-    // for it. What came before is drawn as it stands; what follows composites
-    // among itself as usual.
+    // included, and pays a batch break for it.
+    //
+    // Drawing already stacks in issue order without it. Text is queued apart
+    // from the fills and drawn after them, so a caption over its own
+    // background costs nothing; a fill, border, image, mesh or layer that
+    // lands on text queued before it sends that text out first, and pays the
+    // same break this does. Text merely beside a fill costs nothing.
+    //
+    // What this adds is the break up front, whatever overlaps: a component
+    // that is an opaque object over other content -- a sticky header, a menu
+    // dropped over a form -- can say so once, rather than leave each of its
+    // primitives to find the text under it. What came before is drawn as it
+    // stands; what follows batches among itself as usual.
     void paintOver();
 
     // Narrows the clip to a vector shape: everything drawn after this is
@@ -268,16 +318,20 @@ public:
     // to that rectangle itself first, and then this refines it wherever there is
     // a mask to refine it with.
     //
-    // Two shaped clips do not intersect, and that is the limit worth knowing:
-    // a fragment reads one mask, so a second call replaces the first -- while
-    // still narrowing the rectangle to the new shape's bounds, so the result is
-    // never larger than either of them asked for. It is exact whenever the outer
-    // clip is a rectangle, which is what a viewport clip is; where it is not,
-    // composing the two regions into one before they arrive is the answer, and
-    // the tier has nothing that does it yet.
+    // A shaped clip inside another intersects with it: a fragment reads two
+    // masks and is multiplied by both, so a clip inside a clip leaves only
+    // where they overlap, as any nesting of rect and rounded clips does.
     //
-    // Text is unaffected. Glyphs are drawn by a renderer that samples no atlas,
-    // so a string under a shaped clip is cut by the bounds and not by the shape.
+    // Two is the limit worth knowing. A third shaped clip in force at once is
+    // refused its mask and narrows the rectangle to its bounds and no further --
+    // the same thing a meshed shape comes to. The outer two are what is kept,
+    // so content never escapes a clip around it; what goes uncut is the
+    // innermost shape, inside its own bounds. Composing regions into one mask
+    // would lift the limit, and the tier has nothing that does it yet.
+    //
+    // Text is cut by the shape like everything else: the glyph renderer reads
+    // the masks out of the same atlas, through a program of its own that only
+    // clipped text uses.
     void reduceClipToShape(const PathShape& shape);
 
     bool hasClipShape() const;

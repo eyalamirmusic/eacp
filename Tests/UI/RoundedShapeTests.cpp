@@ -192,4 +192,57 @@ auto tSwallowedBorderFills =
     check(image.at(100, 100).a > 0.99f, "no seam where the two sides meet");
     check(sameAlpha(image, fill), "the box itself");
 };
+
+// A corner whose two sides agree is the concentric circle a uniform border
+// has, whatever the other sides are doing.
+auto tEvenCornerConcentric =
+    test("RoundedShape/aCornerWhoseSidesAgreeIsConcentric") = []
+{
+    if (!GPU::Device::shared().isValid())
+        return;
+
+    auto image = renderPainted(
+        [](UI::Graphics& g)
+        { g.drawRoundedRect(box, CornerRadii::all(30.f), {6.f, 6.f, 20.f, 20.f}); });
+
+    auto alphaAt = [&](int x, int y) { return image.at(x, y).a; };
+
+    // Out from the top-left's centre along its diagonal: the ring runs from
+    // 24 to 30 there, as it does on every side.
+    auto centre = 20.f + 30.f;
+    auto along = [&](float distance)
+    { return static_cast<int>(std::floor(centre - distance / std::sqrt(2.f))); };
+
+    check(alphaAt(along(27.f), along(27.f)) > 0.9f, "in the ring");
+    check(alphaAt(along(21.f), along(21.f)) < 0.01f, "and inside its inner arc");
+};
+
+// Where they differ, CSS's ellipse: each axis loses the width across it. A
+// 40 corner between a 30-wide left and a 4-wide top is 10 wide and 36 tall
+// inside, centred at (60, 60) -- where the circle of the thinner side, 36
+// across about (86, 60), would leave the ring far wider along the top.
+auto tUnevenCornerElliptical =
+    test("RoundedShape/aCornerWhoseSidesDifferIsAnEllipseInside") = []
+{
+    if (!GPU::Device::shared().isValid())
+        return;
+
+    auto image = renderPainted(
+        [](UI::Graphics& g)
+        { g.drawRoundedRect(box, {40.f, 0.f, 0.f, 0.f}, {30.f, 4.f, 4.f, 4.f}); });
+
+    auto alphaAt = [&](int x, int y) { return image.at(x, y).a; };
+
+    check(alphaAt(35, 100) > 0.99f, "the 30-wide left side");
+    check(alphaAt(100, 22) > 0.99f, "the 4-wide top");
+
+    // Pixel centres either side of the ellipse, x / 10 and y / 36 from its
+    // centre: (9.5, 26.5) is outside it, in the ring; (4.5, 24.5) is inside,
+    // in the hole -- and outside the thinner side's circle, so ringed there.
+    check(alphaAt(50, 33) > 0.9f, "the ring outside the ellipse");
+    check(alphaAt(55, 35) < 0.05f, "the hole inside it");
+
+    // Along the top, past the ellipse but within the circle's reach.
+    check(alphaAt(65, 28) < 0.05f, "the top band is its own 4 wide");
+};
 } // namespace RoundedShapeTests

@@ -415,6 +415,16 @@ float ComponentHost::getAscent(const Font& fontToUse) const
     return renderer().ascent(fontToUse);
 }
 
+float ComponentHost::getDescent(const Font& fontToUse) const
+{
+    return renderer().descent(fontToUse);
+}
+
+FontMetrics ComponentHost::getFontMetrics(const Font& fontToUse) const
+{
+    return renderer().metrics(fontToUse);
+}
+
 void ComponentHost::setFontPointSize(float points)
 {
     auto updated = font;

@@ -164,7 +164,7 @@ void Graphics::drawShadow(const ShadowShape& shadow)
     shape.kind = ShapeDraw::Kind::Shadow;
     shape.rect = toLocal(shadow.box);
     shape.colour = state.colour;
-    shape.radii = CornerRadii::all(shadow.cornerRadius);
+    shape.radii = shadow.radii;
     shape.shadowOffset = shadow.offset;
     shape.spread = shadow.spread;
     shape.blurRadius = shadow.blurRadius;
@@ -269,13 +269,7 @@ void Graphics::drawLayer(const Layer& layer)
 
 void Graphics::drawImage(const ImageRef& image, const Rect& dest, float opacity)
 {
-    if (image == nullptr)
-        return;
-
-    drawImage(image,
-              {0.f, 0.f, (float) image->width, (float) image->height},
-              dest,
-              opacity);
+    drawImage(image, dest, ImageStyle {.opacity = opacity});
 }
 
 void Graphics::drawImage(const ImageRef& image,
@@ -283,7 +277,7 @@ void Graphics::drawImage(const ImageRef& image,
                          const Rect& dest,
                          float opacity)
 {
-    drawImage(image, source, dest, RoundedRect {}, opacity);
+    drawImage(image, source, dest, RoundedRect {}, ImageStyle {.opacity = opacity});
 }
 
 void Graphics::drawImage(const ImageRef& image,
@@ -292,8 +286,38 @@ void Graphics::drawImage(const ImageRef& image,
                          const RoundedRect& corners,
                          float opacity)
 {
+    drawImage(image, source, dest, corners, ImageStyle {.opacity = opacity});
+}
+
+void Graphics::drawImage(const ImageRef& image,
+                         const Rect& dest,
+                         const ImageStyle& style)
+{
+    if (image == nullptr)
+        return;
+
+    drawImage(
+        image, {0.f, 0.f, (float) image->width, (float) image->height}, dest, style);
+}
+
+void Graphics::drawImage(const ImageRef& image,
+                         const Rect& source,
+                         const Rect& dest,
+                         const ImageStyle& style)
+{
+    drawImage(image, source, dest, RoundedRect {}, style);
+}
+
+void Graphics::drawImage(const ImageRef& image,
+                         const Rect& source,
+                         const Rect& dest,
+                         const RoundedRect& corners,
+                         const ImageStyle& style)
+{
+    auto opacity = std::clamp(style.opacity, 0.f, 1.f);
+
     if (image == nullptr || image->width <= 0 || image->height <= 0 || dest.w <= 0.f
-        || dest.h <= 0.f || opacity <= 0.f)
+        || dest.h <= 0.f || opacity <= 0.f || style.tint.a <= 0.f)
         return;
 
     auto cut = corners.isRounded()
@@ -308,7 +332,7 @@ void Graphics::drawImage(const ImageRef& image,
     auto uv = Rect {
         source.x / width, source.y / height, source.w / width, source.h / height};
 
-    list.addImage({image, toLocal(dest), uv, std::clamp(opacity, 0.f, 1.f), cut});
+    list.addImage({image, toLocal(dest), uv, {style.tint, style.mix, opacity}, cut});
 }
 
 float Graphics::drawText(std::string_view textToDraw, Point baselineLeft)
@@ -371,9 +395,24 @@ float Graphics::ascent() const
     return text.ascent(state.font);
 }
 
+float Graphics::descent() const
+{
+    return text.descent(state.font);
+}
+
+FontMetrics Graphics::fontMetrics() const
+{
+    return text.metrics(state.font);
+}
+
 void Graphics::setFont(const Font& font)
 {
     state.font = font;
+}
+
+void Graphics::setLetterSpacing(float spacing)
+{
+    state.font.letterSpacing = spacing;
 }
 
 void Graphics::setFontSize(float pointSize)
@@ -397,6 +436,26 @@ void Graphics::reduceClipRegion(const Rect& rect)
     state.clip = state.clip.intersection(toLocal(rect));
 }
 
+void Graphics::reduceClipRegion(const Rect& rect, const CornerRadii& radii)
+{
+    reduceClipRegion(rect);
+
+    auto shape = RoundedRect {rect, radii};
+
+    if (shape.isEmpty() || !shape.isRounded())
+        return;
+
+    auto fitted = fittedRadii(shape);
+
+    // Refused when both rounded slots are taken, leaving the rect above as the
+    // whole of it: see the header.
+    state.clipMask.add(GPUWidgets::ClipRoundedRect {toLocal(rect),
+                                                    fitted.topLeft,
+                                                    fitted.topRight,
+                                                    fitted.bottomRight,
+                                                    fitted.bottomLeft});
+}
+
 void Graphics::paintOver()
 {
     list.addFence();
@@ -410,25 +469,24 @@ void Graphics::reduceClipToShape(const PathShape& shape)
     // rasterized, or the atlas had no room for it -- and a clip that knows
     // nothing about where it is cannot narrow anything. Whatever rectangle the
     // caller reduced to before this stands, which is how a refused clip comes
-    // out as the region's own box rather than as nothing at all.
+    // out as the region's own box rather than as nothing at all. The masks
+    // already in force stand too: an outer shape still cuts.
     if (bounds.isEmpty())
-    {
-        state.clipMask = {};
         return;
-    }
 
     // Narrowed by the bounds whether or not the mask itself can be used: they
-    // are what a meshed clip comes to, and they are what the glyphs are cut by,
-    // there being no way to sample a mask from the text pipeline.
+    // are what a meshed clip comes to, and what a third shaped clip comes to
+    // once both mask slots are taken.
     reduceClipRegion(bounds);
 
     if (shape.isEmpty() || shape.isMeshed())
-    {
-        state.clipMask = {};
         return;
-    }
 
-    state.clipMask = {toLocal(bounds), shape.getMaskUV()};
+    // Beside the masks already in force rather than in place of them, so a clip
+    // inside a clip is their intersection. Refused when both slots are taken,
+    // leaving the bounds above: see the header.
+    state.clipMask.add(
+        GPUWidgets::ClipMaskRegion {toLocal(bounds), shape.getMaskUV()});
 }
 
 Rect Graphics::getClipBounds() const

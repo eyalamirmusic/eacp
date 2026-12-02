@@ -24,6 +24,11 @@ struct ImageInstance
     // alpha is where an opacity goes.
     float tint[4];
 
+    // What the tinted colour is pulled towards, by this colour's own alpha.
+    // The sample's alpha is left as it was, so a transparent texel stays
+    // transparent. Transparent black pulls nothing.
+    float mix[4];
+
     // The rounded rect the quad is cut to, as its centre and half-size in
     // points, and its four radii clockwise from the top-left. An uncut quad
     // carries a square rect a device pixel larger than itself, and never less
@@ -94,7 +99,8 @@ public:
     void setClipMask(const ClipMask& mask);
 
     // The `uv` rect of `texture`, in normalised coordinates, stretched to
-    // `destination` and multiplied by `tint`. The texture is referred to and
+    // `destination`, multiplied by `tint`, and its colour pulled towards
+    // `mix` by mix's alpha -- see ImageStyle. The texture is referred to and
     // not retained, so it has to outlive the flush -- which the recording that
     // holds it sees to.
     //
@@ -105,7 +111,8 @@ public:
               const Rect& destination,
               const Rect& uv,
               const Color& tint,
-              const RoundedRect& corners = {});
+              const RoundedRect& corners = {},
+              const Color& mix = Color::transparent());
 
     static void forEachShaderGraph(const GPU::ShaderGraphVisitor& visit);
 

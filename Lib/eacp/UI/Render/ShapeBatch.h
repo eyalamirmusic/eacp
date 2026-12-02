@@ -169,9 +169,9 @@ public:
                   const GradientFill& gradient = {});
 
     // The same with a width per side and a radius per corner: the box less
-    // the box inset by the widths, whose corners keep what is left of the
-    // outer radius once the thinner of the two sides meeting there is taken
-    // off. A side of zero is undrawn, and widths that meet across the box
+    // the box inset by the widths, each inner corner an ellipse of the outer
+    // radius less the side across each axis -- a circle where the two sides
+    // meeting there agree, as CSS draws it. A side of zero is undrawn, and widths that meet across the box
     // leave nothing to inset, so the outline fills it.
     void drawRect(const Rect& rect,
                   const Color& color,

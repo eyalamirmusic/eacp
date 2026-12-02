@@ -33,6 +33,7 @@ nano_add_executable(UITests
             SliderTests.cpp
             TabsTests.cpp
             TextEditorTests.cpp
+            TextSpacingTests.cpp
             ThemeTests.cpp
             TouchScrollTests.cpp
             ViewportTests.cpp

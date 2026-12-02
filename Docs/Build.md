@@ -491,6 +491,23 @@ and their tests build with it:
 caller reaching one fails to compile rather than to link. `EACP_HAS_COREML` is
 one on `eacp-ml` in the same way.
 
+All seven are also published as `INTERNAL` cache entries, so a project that
+takes eacp with `add_subdirectory` or CPM — where eacp's own normal variables
+stay in its child scope — reads them like any other variable once the call has
+returned, and gates its own targets on them rather than probing for a target:
+
+```cmake
+CPMAddPackage("gh:eyalamirmusic/eacp#develop")
+
+if (EACP_HAS_TEXT)
+    add_subdirectory(MyUIComponents)
+endif ()
+```
+
+The cache entry is forced to what this configure decided every time, so it is
+never stale after a reconfigure; read it only after eacp has been added, since
+before that it holds the previous run's answer, or nothing on a first one.
+
 ## The pieces that build everywhere
 
 Four pieces of the gated modules are portable and so sit outside all seven:

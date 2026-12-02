@@ -1,6 +1,5 @@
 #include "ShapeBatch.h"
 
-#include "ClipShader.h"
 #include "DrawList.h"
 #include "GradientRamps.h"
 #include "GradientShader.h"
@@ -134,6 +133,28 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
             return outside + inside - cornerRadius;
         };
 
+        // The same box with each corner an ellipse of `ellipse` -- radius on
+        // x, radius on y -- one per box, since a border's inner corner is the
+        // only shape that asks for it. The straight edges are exact; the
+        // corner reads the ellipse's implicit function divided by its
+        // gradient, which is exact on the curve, where the ramp reads it, and
+        // the right sign everywhere else. Every term stays finite at a zero
+        // radius and at the corner's own centre, so the circle this is
+        // selected against never meets a NaN.
+        auto ellipticalBox = [](auto point, auto boxHalfSize, auto ellipse)
+        {
+            auto q = abs(point) - (boxHalfSize - ellipse);
+            auto straight = max(q.x() - ellipse.x(), q.y() - ellipse.y());
+
+            auto safe = max(0.0001f, ellipse);
+            auto towardCurve = max(0.000001f, q);
+            auto scaled = length(towardCurve / safe);
+            auto gradient = length(towardCurve / (safe * safe));
+            auto curved = scaled * (scaled - 1.f) / gradient;
+
+            return select(q.x() > 0.f && q.y() > 0.f, curved, straight);
+        };
+
         auto radius = quarterRadius(local, fragRadii);
         auto distance = roundedBox(local, fragHalfSize, radius);
 
@@ -150,12 +171,11 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
                              - float2((leftWidth + rightWidth) * 0.5f,
                                       (topWidth + bottomWidth) * 0.5f);
 
-        // Its corners keep what is left of the outer radius once the thinner
-        // of the two sides meeting at each is taken off it: concentric for a
-        // uniform border, and a crescent for a rounded box ruled along one
-        // edge. Square where the border is wider than the corner was round,
-        // which is what the inset of a rounded box is; and never more than the
-        // inset box can hold.
+        // Where the two sides meeting at a corner are one width, its inner
+        // corner is a circle of what is left of the outer radius once that
+        // width is taken off it: concentric, square where the border is wider
+        // than the corner was round, and never more than the inset box can
+        // hold.
         auto innerRadii = max(0.f,
                               fragRadii
                                   - float4(min(leftWidth, topWidth),
@@ -166,7 +186,33 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
         auto innerLocal = local - innerCentre;
         auto innerRadius = min(quarterRadius(innerLocal, innerRadii),
                                max(0.f, min(innerHalfSize.x(), innerHalfSize.y())));
-        auto inner = roundedBox(innerLocal, innerHalfSize, innerRadius);
+        auto circularInner = roundedBox(innerLocal, innerHalfSize, innerRadius);
+
+        // Where they differ, an ellipse, as CSS draws it: the outer radius less
+        // the side across each axis -- the left or right width off its width,
+        // the top or bottom off its height. Square when either comes to
+        // nothing, and shrunk evenly to what the inset box can hold.
+        auto innerRight = step(0.f, innerLocal.x());
+        auto innerBelow = step(0.f, innerLocal.y());
+        auto outerRadius = quarterRadius(innerLocal, fragRadii);
+        auto acrossX = mix(leftWidth, rightWidth, innerRight);
+        auto acrossY = mix(topWidth, bottomWidth, innerBelow);
+        auto ellipse =
+            float2(max(0.f, outerRadius - acrossX), max(0.f, outerRadius - acrossY));
+        auto safeEllipse = max(0.0001f, ellipse);
+        auto fit = min(1.f,
+                       min(max(0.f, innerHalfSize.x()) / safeEllipse.x(),
+                           max(0.f, innerHalfSize.y()) / safeEllipse.y()));
+        auto innerEllipse =
+            ellipse * (fit * step(0.0001f, min(ellipse.x(), ellipse.y())));
+        auto ellipticalInner =
+            ellipticalBox(innerLocal, innerHalfSize, innerEllipse);
+
+        // Selected rather than mixed, so the even corner -- every uniform
+        // border, and every corner whose two sides agree -- is exactly the
+        // circle it always was.
+        auto inner =
+            select(abs(acrossX - acrossY) > 0.0001f, ellipticalInner, circularInner);
 
         // Inside the outer box and outside the inner one -- exact at the edges
         // that matter, which are the only places the ramp reads it.
@@ -216,12 +262,15 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
         // the other way up, kept inside the box and nowhere else.
         auto casterGrow = fragCaster.z();
         auto casterHalf = fragHalfSize + float2(casterGrow, casterGrow);
+        auto casterLocal = local - fragCaster.xy();
 
         // Square when the shadow's corners are square, which they are exactly
         // when the box's own are: a spread rounds nothing that was not round.
-        auto casterRadius = max(0.f, radius + casterGrow) * step(0.001f, radius);
-        auto casterDistance =
-            roundedBox(local - fragCaster.xy(), casterHalf, casterRadius);
+        // The corner is the caster's own quarter, which an offset moves.
+        auto shadowRadius = quarterRadius(casterLocal, fragRadii);
+        auto casterRadius =
+            max(0.f, shadowRadius + casterGrow) * step(0.001f, shadowRadius);
+        auto casterDistance = roundedBox(casterLocal, casterHalf, casterRadius);
         auto inCaster = clamp(0.5f - casterDistance * pixelScale, 0.f, 1.f);
 
         auto outerShadow = blurred * (1.f - inCaster);
@@ -243,9 +292,8 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
         // And the clip's, out of the same texture: a clipped shape is its own
         // coverage times the region's, which is one more fetch rather than a
         // stencil or a pass of its own. Unclipped, it reads the opaque texel
-        // and multiplies by one -- see ClipShader.
-        coverage =
-            coverage * clipCoverage(fragPosition, clipRegion, clipMask, maskAtlas);
+        // and multiplies by one -- see GPUWidgets::ClipUniforms.
+        coverage = coverage * clip.coverage(fragPosition, maskAtlas);
 
         auto fill = gradientFill(fragColor,
                                  fragPosition,
@@ -257,15 +305,18 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
         setFragment(float4(fill.x(), fill.y(), fill.z(), fill.w() * coverage));
     }
 
+    void reflectMembers(GPU::ShaderVisitor& visitor) override
+    {
+        EACP_GPU_FIELDS(visitor, screenSize, pixelScale)
+        clip.reflect(visitor);
+        EACP_GPU_FIELDS(visitor, maskAtlas, gradientRamps)
+    }
+
     GPU::Uniform<GPU::Float2> screenSize;
     GPU::Uniform<GPU::Float> pixelScale;
-    GPU::Uniform<GPU::Float4> clipRegion;
-    GPU::Uniform<GPU::Float4> clipMask;
+    GPUWidgets::ClipUniforms clip;
     GPU::Uniform<GPU::Texture2D> maskAtlas;
     GPU::Uniform<GPU::Texture2D> gradientRamps;
-
-    EACP_SHADER(
-        screenSize, pixelScale, clipRegion, clipMask, maskAtlas, gradientRamps)
 };
 
 ShapeBatch::ShapeBatch(const CoverageAtlas& atlasToUse,
@@ -389,11 +440,7 @@ void ShapeBatch::flush()
     program->screenSize = Array {logicalSize.x, logicalSize.y};
     program->pixelScale = pixelScale;
 
-    packClipMask(clip,
-                 atlas.getOpaqueUV(),
-                 program->clipRegion.value,
-                 program->clipMask.value);
-
+    program->clip.set(clip, atlas.getOpaqueUV());
     program->maskAtlas = atlas.getTexture();
     program->gradientRamps = ramps.getTexture();
     program->setInstances(1, instances.data(), instances.size());
@@ -594,11 +641,17 @@ void ShapeBatch::fillShadow(const ShadowShape& shadow,
 
     // Let out with the box, so a spread rounds nothing that was square and a
     // rounded box keeps the shape of its corners however far its shadow
-    // reaches. The shader reads the caster's radius back out of this one.
-    auto radius =
-        shadow.cornerRadius > 0.f ? std::max(0.f, shadow.cornerRadius + grow) : 0.f;
+    // reaches. The shader reads the caster's radii back out of these.
+    auto grown = [grow](float radius)
+    { return radius > 0.f ? std::max(0.f, radius + grow) : 0.f; };
 
-    radius = std::clamp(radius, 0.f, std::min(half.x, half.y));
+    const auto& radii = shadow.radii;
+
+    auto fitted = fittedRadii({{0.f, 0.f, half.x * 2.f, half.y * 2.f},
+                               {grown(radii.topLeft),
+                                grown(radii.topRight),
+                                grown(radii.bottomRight),
+                                grown(radii.bottomLeft)}});
 
     auto centre = Point {box.x + box.w * 0.5f + shadow.offset.x,
                          box.y + box.h * 0.5f + shadow.offset.y};
@@ -627,7 +680,7 @@ void ShapeBatch::fillShadow(const ShadowShape& shadow,
     instance.color[2] = color.b;
     instance.color[3] = color.a;
 
-    setRadii(instance, CornerRadii::all(radius));
+    setRadii(instance, fitted);
 
     // One over twice the blur, so the ramp runs from opaque a blur inside the
     // shadow's edge to nothing a blur outside it; and the flag that chooses

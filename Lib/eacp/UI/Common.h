@@ -23,6 +23,7 @@ using GradientStop = eacp::Graphics::GradientStop;
 // the tree shares.
 using Font = eacp::Text::Font;
 using FontStyle = eacp::Text::FontStyle;
+using FontMetrics = eacp::Text::FontMetrics;
 
 // The platform's stock UI face, the proportional sibling of
 // Text::defaultMonospaceFamily. Same reasoning: no family name ships on all
@@ -80,4 +81,17 @@ struct RoundedRect
 // through itself. One radius for all four is clamped to half the shorter side,
 // which is what fillRoundedRect does.
 CornerRadii fittedRadii(const RoundedRect& shape);
+
+// How a picture is coloured on its way to the screen. `tint` multiplies every
+// sampled texel, alpha included, so opaque white is the picture as it is and a
+// tint's alpha fades it as `opacity` does. `mix` then pulls the tinted colour
+// towards its own by its alpha -- mix(texel * tint, mix, mix.a) on the colour
+// channels alone, so what was transparent stays transparent: an overlay that
+// lands on the picture and not on the holes in it.
+struct ImageStyle
+{
+    Color tint = Color::white();
+    Color mix = Color::transparent();
+    float opacity = 1.f;
+};
 } // namespace eacp::UI

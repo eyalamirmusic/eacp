@@ -87,8 +87,8 @@ whatever the tree holds. [`Lib/eacp/UI/README.md`](Lib/eacp/UI/README.md)
 explains how a frame is built.
 
 - **Drawing** — rectangles, rounded rectangles, lines, shadows, paths with
-  solid or gradient fills, images, text, and clipping to rectangles or shapes,
-  recorded once and replayed through batched shape, mesh, image and glyph
+  solid or gradient fills, images, text, and clipping to rectangles, rounded
+  rectangles or shapes (nested clips intersect, and cut text too), recorded once and replayed through batched shape, mesh, image and glyph
   renderers. A tree that changed nothing records nothing.
 - **Widgets** — labels, buttons, checkboxes, text editors, sliders, knobs,
   scroll panels, viewports, lists, combo boxes, tabs, popup menus and a menu
@@ -106,7 +106,7 @@ explains how a frame is built.
   into a shared atlas, plus a tessellated fill-and-stroke view with gradients.
 - **Text** — glyphs rasterized by CoreText, DirectWrite, FreeType with
   HarfBuzz or Android's own text stack into a GPU atlas, with bidirectional
-  layout, emoji and variable fonts.
+  layout, letter spacing, emoji and variable fonts.
 - **Sprites** — runs of textured quads as one instanced draw per texture,
   including NV12 video frames, which is what the camera and video views draw.
 - **SVG** — documents drawn as a component or rendered to an image, the same
