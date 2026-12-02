@@ -8,6 +8,7 @@
 
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/ThreadUtils.h>
+#include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Singleton.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Graphics/Graphics/SharedDevices.h>
@@ -72,16 +73,6 @@ constexpr std::size_t constantPageBytes = 64 * 1024;
 // handful more and then stops.
 constexpr std::size_t uploadChunkBytes = 1024 * 1024;
 
-// Whether an EACP_D3D12_* environment switch is set to anything but "0".
-bool environmentFlag(const char* name)
-{
-    std::size_t length = 0;
-    char value[8] = {};
-
-    return getenv_s(&length, value, sizeof(value), name) == 0 && length > 1
-           && value[0] != '0';
-}
-
 // EACP_D3D12_WARP=1 skips the hardware adapter and takes the software one. It
 // is a debugging affordance and worth the four lines: WARP is the reference
 // implementation, so an app that misbehaves on a GPU and behaves on WARP has
@@ -90,7 +81,7 @@ bool environmentFlag(const char* name)
 // answered, never a way to run.
 bool forcesWarp()
 {
-    return environmentFlag("EACP_D3D12_WARP");
+    return getEnvFlag("EACP_D3D12_WARP");
 }
 
 // The adapter D3D12CreateDevice(nullptr, ...) picks is the first one DXGI
@@ -358,14 +349,7 @@ UINT adapterVendorId(ID3D12Device* device)
 // fallback anywhere.
 std::optional<bool> samplerTablesOverride()
 {
-    std::size_t length = 0;
-    char value[8] = {};
-
-    if (getenv_s(&length, value, sizeof(value), "EACP_D3D12_SAMPLER_TABLES") != 0
-        || length <= 1)
-        return std::nullopt;
-
-    return value[0] != '0';
+    return getEnvBool("EACP_D3D12_SAMPLER_TABLES");
 }
 
 // The sampler-table bug is not one a recording can reveal: the table binds and
@@ -405,7 +389,7 @@ DriverQuirks probeDriverQuirks(bool onSoftwareRenderer)
 {
     auto quirks = DriverQuirks {};
 
-    if (environmentFlag("EACP_D3D12_QUIRKS"))
+    if (getEnvFlag("EACP_D3D12_QUIRKS"))
     {
         quirks.noDepthResolve = true;
         quirks.noBoxedTextureCopy = true;

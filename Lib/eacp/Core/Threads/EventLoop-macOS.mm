@@ -279,12 +279,12 @@ void Detail::resumeQuitAfterModal()
 bool isEventLoopRunning()
 {
     return s_inRootRunLoop || s_nestedDepth > 0
-           || getEnvValue("EACP_ROOT_LOOP") == "1";
+           || getEnvFlag("EACP_ROOT_LOOP");
 }
 
 void stopProcessRootLoop()
 {
-    if (getEnvValue("EACP_ROOT_LOOP") != "1")
+    if (!getEnvFlag("EACP_ROOT_LOOP"))
         return;
 
     // NSApp is shared by every copy in the process, so stopping it from

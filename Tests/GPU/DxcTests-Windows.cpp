@@ -137,7 +137,7 @@ struct RestoreOptions
 
 bool wantsTheRelease()
 {
-    return getEnvValue("EACP_TEST_DXC") == "1";
+    return getEnvFlag("EACP_TEST_DXC");
 }
 
 bool kernelComputesSquares()

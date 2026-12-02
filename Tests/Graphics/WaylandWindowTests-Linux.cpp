@@ -439,7 +439,7 @@ auto tCompositorIsPresentWhenRequired =
     LOG("Wayland compositor: ",
         reachable ? getEnvValue("WAYLAND_DISPLAY") : std::string {"none reached"});
 
-    if (getEnvValue("EACP_REQUIRE_DISPLAY") != "1")
+    if (!getEnvFlag("EACP_REQUIRE_DISPLAY"))
         return;
 
     check(reachable,

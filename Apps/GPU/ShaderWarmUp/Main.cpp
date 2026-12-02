@@ -997,11 +997,6 @@ float launchSalt()
     return (float) (1 + (std::uint64_t) now % 999983u);
 }
 
-bool isSet(const std::string& variable)
-{
-    return Strings::parseIntOr(getEnvValue(variable), 0) != 0;
-}
-
 void enableDxc()
 {
     GPU::Dxc::enableFromOnlineResource();
@@ -1024,9 +1019,9 @@ int main(int argc, char** argv)
         Strings::parseIntOr(getEnvValue("EACP_SHADER_WARMUP_DELAY_MS"), 0);
     auto complexity = Strings::parseIntOr(
         getEnvValue("EACP_SHADER_WARMUP_COMPLEXITY"), defaultComplexity());
-    auto reuseSystemCache = isSet("EACP_SHADER_WARMUP_REUSE_SYSTEM_CACHE");
+    auto reuseSystemCache = getEnvFlag("EACP_SHADER_WARMUP_REUSE_SYSTEM_CACHE");
     auto measureResponsiveness = false;
-    auto useDxc = isSet("EACP_D3D12_DXC");
+    auto useDxc = getEnvFlag("EACP_D3D12_DXC");
 
     auto cli = Args::Parser {"ShaderWarmUp",
                              "Shaders compiled on a worker before the view exists."};

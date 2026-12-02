@@ -467,12 +467,12 @@ void EventLoop::quit()
 bool isEventLoopRunning()
 {
     return runForDepth > 0 || runForDepthInProcess > 0
-           || getEnvValue("EACP_ROOT_LOOP") == "1";
+           || getEnvFlag("EACP_ROOT_LOOP");
 }
 
 void stopProcessRootLoop()
 {
-    if (getEnvValue("EACP_ROOT_LOOP") != "1")
+    if (!getEnvFlag("EACP_ROOT_LOOP"))
         return;
 
     auto thread = Strings::tryParse<DWORD>(getEnvValue("EACP_ROOT_LOOP_THREAD"));

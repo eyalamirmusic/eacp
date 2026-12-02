@@ -81,7 +81,7 @@ auto tFontsArePresentWhenRequired = test("Text/fontsArePresentWhenRequired") = [
     LOG("Text CJK glyph U+6F22: ", describe(han));
     LOG("Text emoji glyph U+1F600: ", describe(emoji));
 
-    if (getEnvValue("EACP_REQUIRE_FONTS") != "1")
+    if (!getEnvFlag("EACP_REQUIRE_FONTS"))
         return;
 
     check(Strings::equalsCaseInsensitive(monospace, defaultMonospaceFamily()),

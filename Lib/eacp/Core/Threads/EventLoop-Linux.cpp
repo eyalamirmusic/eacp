@@ -166,7 +166,7 @@ std::string rootLoopBridgeAdvertisement()
 // meaning.
 RootLoopBridge* findRootLoopBridge()
 {
-    if (getEnvValue(rootLoopMarkerName) != "1")
+    if (!getEnvFlag(rootLoopMarkerName))
         return nullptr;
 
     const auto advertised = getEnvValue(rootLoopBridgeName);

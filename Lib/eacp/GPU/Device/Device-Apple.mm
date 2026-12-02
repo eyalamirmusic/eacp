@@ -440,7 +440,7 @@ int Device::maxThreadgroupMemory() const
 // hardware that would otherwise never take it.
 bool Device::supportsHalfSimdMatrix() const
 {
-    if (!isValid() || getEnvValue("EACP_NO_PACKED_SIMD_MATRIX") == "1")
+    if (!isValid() || getEnvFlag("EACP_NO_PACKED_SIMD_MATRIX"))
         return false;
 
     auto metalDevice = (__bridge id<MTLDevice>) nativeDevice();
