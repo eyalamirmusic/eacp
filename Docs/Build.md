@@ -524,11 +524,12 @@ a new port reaches them one at a time; the next three hang off
 `EACP_HAS_DRAW` and are Apple/Windows-only, capture excepted, which Android
 has too, and the WebView, which desktop Linux has wherever WebKitGTK 4.1 or
 WPE WebKit 2.0 is installed, and `EACP_HAS_COREML` hangs off
-`EACP_HAS_GPU` and is Apple-only. `Network` needs none of them: it is
-unconditional, over NSURLSession and Network.framework on Apple, WinHTTP on
-Windows, libcurl on Linux and Java's `HttpURLConnection` and sockets through
-JNI on Android, and the WebView page bridge over its RPC, `eacp-ui-network`
-and their tests build with it:
+`EACP_HAS_GPU` and is Apple-only. `Core` and `Network` need none of them:
+`Core` builds on every platform, and `Network` is unconditional too, over
+NSURLSession and Network.framework on Apple, WinHTTP on Windows, libcurl on
+Linux and Java's `HttpURLConnection` and sockets through JNI on Android, and
+the WebView page bridge over its RPC, `eacp-ui-network` and their tests build
+with it:
 
 | Variable | On when | Gates |
 | --- | --- | --- |
