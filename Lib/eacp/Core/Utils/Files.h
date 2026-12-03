@@ -56,6 +56,14 @@ bool isDirectory(const FilePath& path);
 // when either is missing.
 bool isSameFile(const FilePath& a, const FilePath& b);
 
+// Whether path is directory or lies somewhere below it. Both are resolved
+// first: made absolute against the working directory, symlinks followed as
+// far as they exist, "." and ".." removed and trailing separators ignored.
+// Names then compare whole, so /a/bc is not within /a/b, and on Windows
+// without regard to case or slash direction. Neither need exist. False when
+// either is empty or cannot be resolved, so a sandbox check fails closed.
+bool isWithin(const FilePath& path, const FilePath& directory);
+
 // Adds execute permission for owner, group and others, as chmod +x does.
 // True on Windows, which has no execute bit.
 bool setExecutable(const FilePath& path);

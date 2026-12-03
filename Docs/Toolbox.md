@@ -89,6 +89,9 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `copyFile(from, to)` / `copyDirectory(from, to)` — copy, overwriting
 - `moveFile(from, to)` — rename, copy-and-remove across devices
 - `isSameFile(a, b)` — one file under two paths
+- `isWithin(path, dir)` — path is dir or below it, both resolved (symlinks,
+  `..`, relative), whole names, case and slashes ignored on Windows; the one
+  containment check, behind `File::isUnder` too
 - `setExecutable(path)` — `chmod +x`; true on Windows
 - `readSymlink(path)` — a link's target as written
 - `removeFile(path)` — delete one file; `removeAll(path)` — delete a tree
@@ -122,8 +125,8 @@ become U+FFFD, one per maximal subpart) and none failing:
 
 ## File objects — `Core/Utils/`
 
-- `File` (`File.h`) — `exists`, `isRegularFile`, `isUnder(root)`, `size`,
-  `modificationTime`, positional `read(offset, out)`
+- `File` (`File.h`) — `exists`, `isRegularFile`, `isUnder(root)` (that is
+  `Files::isWithin`), `size`, `modificationTime`, positional `read(offset, out)`
 - `FileWriter` (`FileWriter.h`) — open truncate/append, `write`, `seek`,
   `position`, `flush`, `truncate`
 - `TemporaryFile` (`TemporaryFile.h`) — reserved temp path removed on destruction
