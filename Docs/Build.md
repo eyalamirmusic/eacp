@@ -16,20 +16,34 @@ committer names Claude or Anthropic, and `commit-msg` refuses a message with a
 Dependencies are fetched by [CPM](https://github.com/cpm-cmake/CPM.cmake) at
 configure time — `ea_data_structures`, `Miro`, `ResEmbed`,
 [`ESIMD`](https://github.com/eyalamirmusic/ESIMD) (the SIMD kernels behind
-`Graphics`' image operations and the camera frame conversion, a library of its
-own so other projects can take it without eacp; `CMake/FindESIMD.cmake`, the
+`Graphics`' image operations and the camera frame conversion, namespace
+`esimd`, `<ESIMD/ESIMD.h>`, a library of its own so other projects can take it
+without eacp — it was `Lib/eacp/SIMD` until it became a repo of its own, and
+its tests live there; `CMake/FindESIMD.cmake`, the
 `ESIMD` target, `-DCPM_ESIMD_SOURCE=$HOME/Code/ESIMD` for a local checkout) and,
 behind `EACP_BUILD_SPIRV` and so on Linux only by default, `glslang`. A Linux build
 adds `Vulkan-Headers`, `volk` and `VulkanMemoryAllocator`
 (`CMake/FindVulkanBackend.cmake`, one `eacp-vulkan` target, fetched on no
-other platform), `stb` for the PNG/JPEG codec (`CMake/FindStb.cmake`, headers
-only), libcurl for the HTTP client, and three pkg-config groups
+other platform), `stb` for the PNG/JPEG codec (`CMake/FindStb.cmake`, the
+header-only `eacp-stb` target behind the Linux image codec), libcurl for the
+HTTP client, and three pkg-config groups, none of them optional on Linux,
 found against the machine's own libraries: the Wayland client library,
 `wayland-protocols` with `wayland-scanner`, xkbcommon and libdecor
-(`CMake/FindWayland.cmake`); xcb with `xcb-xkb`, `xkbcommon-x11`,
+(`CMake/FindWayland.cmake`, one `eacp-wayland` target holding the generated
+protocol code); xcb with `xcb-xkb`, `xkbcommon-x11`,
 `xcb-randr`, `xcb-xfixes`, `xcb-cursor`, `xcb-icccm` and `xcb-xinput` for the
-X11 backend (`CMake/FindX11Backend.cmake`); and FreeType, HarfBuzz and
-fontconfig for the glyph rasterizer (`CMake/FindLinuxText.cmake`). Nothing
+X11 backend (`CMake/FindX11Backend.cmake`, one `eacp-x11` target; no Xlib
+symbol anywhere); and FreeType, HarfBuzz and
+fontconfig for the glyph rasterizer (`CMake/FindLinuxText.cmake`, one
+`eacp-linux-text` target). One optional group beside them, for the `WebView`,
+left out with a `STATUS` line where it is missing: WebKitGTK 4.1
+(`webkit2gtk-4.1` 2.40+, `libwebkit2gtk-4.1-dev` on Debian/Ubuntu and in the
+`Dockerfile`; `CMake/FindWebKitGTK.cmake`, one `eacp-webkitgtk` target that
+only `eacp-webkit-helper` and its engine link, so GTK enters no eacp library or
+app) or WPE WebKit 2.0 (`wpe-webkit-2.0` 2.50+ and `wpe-platform-2.0`,
+`libwpewebkit-2.0-dev` on Debian; `CMake/FindWPE.cmake`, one `eacp-wpe` target
+that `eacp-webview` links PRIVATE on that backend); `Dockerfile.webview` is a
+Debian image with WPE, which Ubuntu does not ship. Nothing
 links `libvulkan`: `volkInitialize()` opens it by name at runtime, so a
 machine with no driver builds the same binary and reports `Device::isValid()`
 false. The package names are in [Linux.md](Linux.md). An Android build
@@ -47,7 +61,8 @@ The other, `ThirdParty/fmt`, is carried the same way: fmt 12.2.0's
 `include/fmt` headers and `src/format.cc` alone, unmodified, beside its MIT
 license, built as its own static C++ target with its warnings silenced. Only
 `eacp-core` links it, PRIVATE, so no eacp header may include it, and only
-`Utils/Format.cpp` does, behind `eacp::Strings::format`. fmt's `base.h`
+`Utils/Format.cpp` does, behind `eacp::Strings::format` (`Utils/Format.h`, a
+type-erased bridge every module — and `LOGF` — formats through). fmt's `base.h`
 requires `/utf-8` on MSVC of every translation unit that includes it, so the
 fmt target sets the flag PRIVATE on its own `format.cc` and `eacp-core` sets it
 on `Format.cpp` alone. To update it, replace those files and the version in
@@ -142,9 +157,16 @@ its README.
   image saved a third. `<windows.h>` is deliberately not in it: CMake builds a PCH
   with `/FI`, so the payload is force-included into every translation unit,
   and windows.h brings two dozen macros with it — `near` and `far` among them,
-  which collide with ordinary member names. Measured, it saves a portable TU
-  nothing and costs the `*-Windows.cpp` TUs that do want it a flat ~68 ms
-  each to parse it through `WinInclude.h` instead.
+  which are lowercase and so collide with ordinary member names. Measured, it
+  saves a portable TU nothing (475 ms against an STL-only image, 478 ms with
+  windows.h added, 692 ms with no image) and costs the `*-Windows.cpp` TUs
+  that do want it a flat ~68 ms each to parse it through `WinInclude.h`
+  instead.
+
+  ```bash
+  cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Debug -DEACP_UNITY_BUILD=OFF \
+        -DEACP_PCH=ON
+  ```
 
 - `EACP_BUILD_SPIRV` (default `ON` on Linux, `OFF` elsewhere) — builds
   `eacp-spirv`, glslang wrapped as a GLSL-to-SPIR-V compiler (a shallow
@@ -164,6 +186,11 @@ its README.
   prefers a reachable dev server (`Options::Embedded::preferDevServer`).
   Schema codegen still emits TS into `web/src/generated` on every app build.
 
+  ```bash
+  cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Debug -DEACP_UNITY_BUILD=OFF \
+        -DEACP_WEBVIEW_DEV=ON
+  ```
+
 - `EACP_HOT_RELOAD` (default `OFF`) — dev or static mode for every app wired
   with `eacp_add_hot_reload(<app> <library> [SOURCES <files...>]
   [HOT_RELOAD <bool>])` that names no mode of its own (or an empty one). The
@@ -180,13 +207,28 @@ its README.
   that closure in the whole build directory, so in a configuration that has
   it (Release) only `-DEACP_HOT_RELOAD=ON` gives dev mode; an app's own
   `HOT_RELOAD ON` leaves Release static and optimised. A configure prints
-  `<app>: hot reload ON/OFF`. What each mode builds, the module rules and
-  `Plugins::Reloadable` are in [HotReload.md](HotReload.md).
+  `<app>: hot reload ON/OFF`. In dev mode the module's own links are routed to
+  the app and reach it compile-only. An app lists its reloadable functions
+  once with `EACP_RELOADABLE` and reaches them by type through
+  `Plugins::Reloadable` (`create<T>()`, `function<F>()`;
+  `Core/Plugins/Reloadable.h`, included directly, never through `Core.h`).
+  What each mode builds, the module rules and `Plugins::Reloadable` are in
+  [HotReload.md](HotReload.md).
+
+  ```bash
+  cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Debug -DEACP_UNITY_BUILD=OFF \
+        -DEACP_HOT_RELOAD=ON
+  ```
 
 - `EACP_PRECOMPILE_SHADERS` (default `ON`) — compiles the shaders of every app
   wired with `eacp_add_precompiled_shaders` (`CMake/PrecompiledShaders.cmake`)
   at build time and embeds the blobs, which each `ShaderLibrary` loads instead
-  of compiling its source. `OFF` leaves those apps compiling at run time, as
+  of compiling its source: an `<app>-shaders` host tool is built from the
+  call's sources, each listing shaders in a self-registering
+  `EACP_SHADER_SET() { visit<MyShader>(); }`, and run at build time into
+  `<app>-PrecompiledShaders/`, embedded under `EacpShaders`; a successful run
+  deletes the blobs its manifest no longer lists. `Apps/GPU/RotatingTriangle`
+  and `Apps/GPU/Compute` use it. `OFF` leaves those apps compiling at run time, as
   does a cross-compile (iOS, Android) for now and a host that can compile none
   of the requested backends. An app gets its platform's own backend — `metal`
   on Apple, `dxbc` on Windows, `spirv` on Linux — unless its call names
@@ -194,7 +236,8 @@ its README.
   every call, so `-DEACP_PRECOMPILE_SHADER_BACKENDS=spirv` with
   `-DEACP_BUILD_SPIRV=ON` exercises the SPIR-V path on a Mac. A backend the
   host cannot compile is dropped with a `STATUS` line: Metal needs Xcode's
-  Metal Toolchain component (`xcodebuild -downloadComponent MetalToolchain`),
+  Metal Toolchain component (`xcrun -sdk macosx metal --version` must run;
+  `xcodebuild -downloadComponent MetalToolchain`),
   probed once per build directory as the cached `EACP_METAL_TOOLCHAIN_FOUND`
   (`-U` it after installing); DXBC needs a Windows host and SPIR-V
   `eacp-spirv`. A configure prints `<app>: precompiled shaders (<backends>)`
@@ -217,10 +260,18 @@ its README.
 - `EACP_VERBOSE_CONFIGURE` (default `OFF`) — prints the configure detail a
   clean configure leaves out: the FetchContent population of the
   `DOWNLOAD_ONLY` Vulkan sources, the pkg-config and `find_package` probes
-  and the `check_*` results under them. CPM's own line per package prints
-  either way. `CMake/ConfigureLog.cmake` is the whole of it. Warnings and
-  errors sit above the log level, so nothing this hides is something that
-  went wrong.
+  and the `check_*` results under them. CPM's own line per package is not
+  part of that and prints either way: it names the source, the tag, and any
+  local override, which is the one thing worth reading.
+  `CMake/ConfigureLog.cmake` is the whole of it: it raises
+  `CMAKE_MESSAGE_LOG_LEVEL` to `VERBOSE` and drops the `QUIET` it otherwise
+  hands the finders. Warnings and errors sit above the log level, so nothing
+  this hides is something that went wrong.
+
+  ```bash
+  cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Debug -DEACP_UNITY_BUILD=OFF \
+        -DEACP_VERBOSE_CONFIGURE=ON
+  ```
 
 - `EACP_HIDDEN_VISIBILITY` (default `ON`) — compiles eacp with hidden symbol
   visibility.
@@ -237,7 +288,9 @@ its README.
 Studio's SDK or `$ANDROID_HOME` (`CMake/AndroidToolchain.cmake`), for
 `arm64-v8a` at `EACP_ANDROID_MIN_SDK` unless `-DANDROID_ABI` or
 `-DANDROID_PLATFORM` say otherwise. An explicit `-DCMAKE_TOOLCHAIN_FILE` is used as given. The NDK is installed with Studio's
-SDK Manager; eacp installs nothing.
+SDK Manager; eacp installs nothing. What the port itself is — input, network,
+camera and permissions, the activity lifecycle, `Core`'s Android files — is
+[Android.md](Android.md).
 
 The configure writes an Android Studio project, which is how an app is built,
 installed, run, debugged, signed and bundled for Google Play. The project is a
@@ -518,12 +571,14 @@ emitters — string generation with no GPU under it, checked by
 CPU, checked by `CpuComputeTests` and timed by `CpuComputeBench`; it is also
 what gives `GPUCodegenTests` and `GPUTests` a numeric half that runs with no
 device, so the Linux lanes without a driver check what a kernel computes, not
-only that its GLSL compiles. `eacp-webview-bridge` is the page bridge over a
+only that its GLSL compiles — every lane checks a kernel's numbers through a
+CPU half that never self-skips, and one with a device cross-checks the emitted
+kernel against the interpreter. `eacp-webview-bridge` is the page bridge over a
 `ScriptHost` rather than over a web view, checked by `ScriptHostTests`. And
 `eacp-ml-graph` is the graph builder and the MIL, protobuf and blob writers —
 bytes in and bytes out, with no Core ML under it — checked by `MLGraphTests`.
 
-A fifth, `eacp-spirv`, wraps glslang as a GLSL-to-SPIR-V compiler
+A fifth, `eacp-spirv` (`GPU/Spirv/`), wraps glslang as a GLSL-to-SPIR-V compiler
 (`SpirvTests`) and is built on Linux only by default: the Vulkan backend is the
 one that ships it, and the two Linux lanes without a Vulkan device build it
 too, so the GLSL dialect is compiled for real there before any device is
@@ -612,7 +667,7 @@ suites again under an Xvfb, and the WebView there:
 
 ```bash
 docker run --rm -e EACP_HEADLESS=1 -e EACP_REQUIRE_GPU=1 -e EACP_VK_SOFTWARE=1 \
-    -v "$PWD":/workspace eacp-ci-linux \
+    -e EACP_REQUIRE_FONTS=1 -v "$PWD":/workspace eacp-ci-linux \
     ci-build -DEACP_UNITY_BUILD=OFF
 
 docker run --rm -e EACP_REQUIRE_GPU=1 -e EACP_VK_SOFTWARE=1 -e EACP_REQUIRE_DISPLAY=1 \
