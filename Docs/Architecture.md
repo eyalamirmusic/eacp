@@ -1,0 +1,772 @@
+# Architecture
+
+The module-by-module account of eacp's libraries: what each piece of `Core`
+(app lifecycle, shutdown, alerts, threads, network, processes, files, zip),
+`Graphics` and the GPU-adjacent modules does, how it behaves on each platform,
+and which tests cover it. `Docs/Toolbox.md` is the shorter reuse map — read it
+before writing a helper — and the module READMEs (`Lib/eacp/GPU/README.md`,
+`Lib/eacp/UI/README.md`, `Lib/eacp/ML/README.md`) hold the in-depth accounts
+of their modules.
+
+New source files are added directly to the module's CMakeLists.txt under the
+appropriate `target_sources(...)` call. Platform-specific sources go inside the
+matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
+
+## Core Library (`Lib/eacp/Core`)
+
+### App/ - Application lifecycle management
+
+- `App<T>`: Template wrapper for user-defined app structs
+- `run<T>(args...)`: Template function that starts the event loop; `args` are
+  copied and handed to T's constructor on every construction, restarts included
+- Entry point pattern: define a struct and pass to `eacp::Apps::run<MyApp>()`.
+  A struct that is one view in one window is `Graphics::ViewWindow<MyView>`
+  (`Graphics/Window/ViewWindow.h`), and `Graphics::runWindowedApp<MyView>(
+  options, viewArgs...)` runs one as the app with no struct written at all; a
+  struct that does more still pairs its view and window in one member,
+  `Window window {view, options};`
+- Shutdown (`App/Shutdown.h`): `addShutdownCallback(Callback, ShutdownOrder)`
+  from any thread, and `createAppScoped<T>(args...)`, a `T&` to an object a
+  normal callback destroys. One pass is the whole of eacp's shutdown: in
+  `Apps::run` once the app is destroyed (also after `run(func)` and
+  `runConsole`), in `restart()` between destroying the app and making the
+  next, and first in `detachCurrentThreadAsMain`. It runs on the main thread,
+  each callback once and the list then empty for the next app: every
+  `ShutdownOrder::normal` callback, last-registered first, then the `last` ones
+  the same way, a normal one added meanwhile — by a callback, a `last` one
+  included, or by another thread — running before the next `last` one. The
+  thread cleanup is two `last` entries, re-added after each pass by the next
+  use, each behind an atomic flag its own callback clears before it works:
+  `ThreadPool::shared()`'s stop, added by the first thread the shared pool
+  starts (`stopSharedThreadPool`), and the join of launched threads, added by
+  the first `launch()` (`joinLaunchedThreads`). Either may run first: a pool
+  task that launches while the pool stops adds the join again, a launched body
+  that submits adds the stop again, and both run in the same pass, so normal
+  callbacks may use both and everything they start is stopped and joined, at a
+  `restart()` too (queued pool work dropped, `joinAtShutdown = false` threads
+  still passed by while running). Work that keeps resubmitting or launching
+  keeps the pass going. `stopCallAfterScheduler` stays explicit in
+  `detachCurrentThreadAsMain` and at the end of `Apps::run`, after the pass: it
+  is not the app's (a pass at `restart()` must not drop pending `callAfter`s),
+  and stopping it after the threads leaves none to start it again.
+  `Tests/Core/AppShutdownTests.cpp` (`AppShutdown/`, the `Apps::run` cases
+  through `ShutdownHarness`)
+- Command-line tools: `runConsole(argc, argv, body)` (`App/App.h`; or
+  `runConsole(body)` after `setCommandLineArgs`), the
+  `Args::Parser` that binds options to the caller's variables (`App/Args.h`,
+  `Tests/Core/ArgsTests.cpp`; `parse()` reads the stored command line, so a
+  body needs no argc/argv), and `Console::print`/`printError`
+  (`Utils/Console.h`), plain stdout/stderr lines where `LOG` timestamps
+- Role: `Platform::isStandalone()`/`isDLL()`, decided from the loaded images
+  by address, never from paths: a copy in the executable is the application, a
+  copy in a library a guest unless the executable claims it with
+  `EACP_CLAIM_COPY` (`Plugins/ClaimCopy.h`). `Docs/Build.md`, "Who owns the
+  process"
+- Alerts: `showAlert(AlertOptions, onDismissed)` (`App/Alert.h`): title,
+  message, `AlertIcon`, buttons, default and cancel button; returns at once
+  from any thread, queues the alert (per eacp copy) so they come up one at a
+  time in call order, the next let in before the callback runs, and answers
+  the pressed button's index on the main thread exactly once. `NSAlert`'s
+  `runModal` on macOS (a quit that ends the modal is put to the root loop
+  again, and alerts queued behind it are not shown while it is pending,
+  through `Threads/EventLoop-macOS.h`), `TaskDialogIndirect` on Windows
+  (comctl32 v6 through shell32's manifest as an activation context,
+  `MessageBoxW` only when the function cannot be found; the thread's other
+  top-level windows are disabled while it is up), `UIAlertController` on iOS
+  (retried on later turns while nothing can present it). Nobody choosing — a
+  quit, a failed or dismissed dialog, an answer dropped unanswered (the last
+  copy of the answer going answers it), headless, Linux, Android and the web
+  (which never show one), a standalone app with no loop running (answered at once on
+  the calling thread; `isEventLoopRunning` answers for the whole process) —
+  answers `Detail::unansweredButton`: the cancel button, else the default.
+  The platforms' id-to-button mappings are `Detail::` functions in
+  `Alert.cpp` so every lane tests them. `setAlertPresenter` replaces the
+  dialog (and the headless answer) at each alert's turn, which is how
+  `Tests/Core/AlertTests.cpp` and an app's own tests see and answer alerts;
+  replacing it answers the alert the old one held as unanswered.
+  `Apps/Graphics/AlertDemo` is the hand check of the native dialogs.
+
+### Graphics/ - Rendering and UI
+
+- `Context`: Abstract base for drawing operations, backed by Core Graphics on
+  Apple platforms and Direct2D on Windows; absent on Linux (`EACP_HAS_CONTEXT`)
+- `View`: UI component base class with `paint(Context&)` and `mouseDown(MouseEvent)` virtual methods.
+  A `keyDown`/`keyUp` override keeps every key it is handed unless it calls
+  `passKeyOn()` (`dispatchKeyEvent` returns which); on Android a passed-on
+  `KeyCode::Back` — its own code, not `Escape` — leaves the activity, so a view
+  closes a popup on Back and passes every other press on. Keys go to the view
+  that last called `focus()` (the content view when none has) and up its
+  parents while each passes them on: AppKit's first responder on Apple, and on
+  Windows, Linux and Android one record on the root view that the window's
+  `dispatchKeyEvent` reads, dropped when the focused view leaves the tree
+- `Window`: the platform window (Cocoa, Win32, UIKit, Wayland or X11) with configurable flags
+- `Path`: Vector path drawing (rect, ellipse, curves)
+- `Font`: CoreText / DirectWrite typography, `EACP_HAS_CONTEXT` only
+- `Primitives.h`: Basic types (`Point`, `Rect`, `Color`)
+- `Input/GameInput`: keyboard, mouse and gamepad state for a game loop, polled
+  once a frame with `snapshot()` beside the `View` callbacks. `GameInputQueue` is a
+  bounded lock-free MPSC ring (no allocation after construction) that any
+  thread can push into; every snapshot reconciles against the per-key held
+  state so nothing sticks after an overflow or a producer race. The Apple
+  backend (`GameInput-Apple.mm`, GameController's `GCKeyboard`/`GCMouse` on a
+  serial high-priority queue, shared through a ref-counted hub because the
+  framework has one handler slot per device) owns a feed only once it has
+  delivered an event; `GameInput-Default.cpp` returns no backend on Android,
+  so it uses `Window::events.input` alone, and the Linux one is gamepads
+  only, keys and mouse staying the window's. Input counts only
+  while the window is key. `GameInputSource::WindowEvents` forces the window
+  feed. Gamepads (`GamepadState` in `frame.gamepads()`, buttons named by
+  position, raw sticks -1..1 y up and triggers 0..1, up to eight by stable id)
+  come from `GCController` extended gamepads on Apple (the hub sets
+  `shouldMonitorBackgroundEvents`, since GameController otherwise shows a
+  controller only to the frontmost process; verified on macOS with a Switch
+  Pro Controller over USB, reported as `GamepadFamily::Nintendo`, digital
+  ZL/ZR, + as `Start`, - as `Back`, Capture unmapped) and from XInput on
+  Windows (`GameInput-Windows.cpp`: `xinput1_4.dll` loaded by name, the
+  ordinal-100 `XInputGetState` so the Guide button is `Home`, one poll
+  thread per process on a 4 ms high-resolution waitable timer feeding every
+  `GameInput`'s queue through a ref-counted hub like the Apple one; a
+  connected slot is read every tick, an empty one once a second, the
+  XInput user index is the player index, every pad is `GamepadFamily::Xbox`,
+  and keys and mouse stay the window's, so `backendName()` still says
+  "Window events") and from evdev on Linux (`GameInput-Linux.cpp`: no new
+  dependency, one reader thread per process polling every `/dev/input/event*`
+  that reports `BTN_GAMEPAD`, an inotify watch on `/dev/input` for hotplug and
+  an eventfd to stop it or to hand a resumed `GameInput` the whole state, fed
+  through a ref-counted hub like the Windows one; packets are pushed on
+  `SYN_REPORT` stamped with the kernel's own `CLOCK_MONOTONIC` time, a
+  `SYN_DROPPED` re-reads the state through `EVIOCGKEY`/`EVIOCGABS`, a pad the
+  user may not open is told from a keyboard by its sysfs capabilities and
+  logged once, after a 2 s grace for udev's ACL on hotplug, and the player
+  index is -1). The mapping is `Input/EvdevGamepad-Linux.{h,cpp}`, device-free
+  so the tests build it from a capability set: the kernel's positional codes
+  (gamepad.rst) except that xpad, xpadneo and Microsoft's vendor id send
+  `BTN_X`/`BTN_Y` by label, so those two swap; the right stick `ABS_RX/RY`, or
+  `ABS_Z/RZ` where there is no RX/RY (Xbox over Bluetooth); triggers Z/RZ, else
+  `ABS_BRAKE/GAS`, else `ABS_HAT2Y/2X`, else `BTN_TL2/TR2` as 0 or 1 (Switch);
+  the d-pad `ABS_HAT0X/Y` and `BTN_DPAD_*` together; axes normalised over
+  `EVIOCGABS` min/max with no deadzone (`flat` is not applied, the axes being
+  raw everywhere), y flipped up; the family by driver (`xpad`, `playstation`,
+  `sony`, `nintendo`) then vendor id. Joystick-class pads that report
+  `BTN_TRIGGER` rather than `BTN_GAMEPAD` are not taken; Android has no feed yet.
+  Axes are state, buttons follow the key rules, and disconnecting or
+  `releaseAll` releases the buttons and zeroes the axes. Both feeds report
+  changes only, so when a `GameInput` starts accepting again - the window
+  took key focus back, `GameInputBackend::resumed()` - every pad's whole
+  state is pushed once more, and a stick held across the gap counts without
+  moving.
+  `Tests/Graphics/GameInputTests.cpp` (28 `GameInput/` cases) drives the
+  queue directly and real windows; the last one reports a controller that is
+  actually plugged in and passes without one unless `EACP_REQUIRE_GAMEPAD=1`.
+  `Tests/Graphics/GameInputTests-Linux.cpp` (12 cases) checks the evdev
+  mapping per driver family with no device, and drives a uinput pad through
+  the whole backend - hotplug, buttons, axes, resume, a reader started with the
+  pad present, unplug - skipping where `/dev/uinput` or the node it makes is
+  not the user's (`Docs/Linux.md`, "Gamepads").
+  `Apps/UI/GamepadDemo` is the controller tester: a disc the sticks move and aim, each of the fifteen buttons doing a
+  visible thing and announcing its press and release in a log, and a panel of
+  every button and axis named as the pad's `GamepadFamily` prints them
+- `Window/EmbeddedView`: a surface of ours inside a native view a host owns:
+  an `NSView*` on macOS, a `UIView*` on iOS, an `HWND` on Windows, an X11
+  window id on Linux. `EmbeddedView-iOS.mm` is the macOS one in UIKit (a
+  container `UIView` added to the host's, filling and following it until
+  `setBounds`, y-down with nothing to convert, `setPixelsPerPoint` ignored) for
+  an AUv3's `AUViewController`, so it reaches nothing outside the view it was
+  handed: no `UIApplication`, no scene, no `Window-iOS.mm`, and it compiles
+  under `-fapplication-extension`. Scale is the content's own:
+  `View-iOS.mm`'s `didMoveToWindow` takes the landing window's
+  `traitCollection.displayScale` and fires `backingScaleChanged`, the iOS
+  side of AppKit's `viewDidChangeBackingProperties`. Touches reach the content
+  as in a window, the content being the outermost eacp view above the touch.
+  `Tests/Graphics/EmbeddedViewTests-iOS.mm` is built into the simulator's
+  `GraphicsTests`, which CI builds and does not run
+- `Window/NativeChildSurface`: the inverse of `EmbeddedView` — a `View` in our
+  layout whose `getNativeParentHandle()` (an `NSView*`, a child `HWND`, or on
+  Linux an X11 window id) a foreign toolkit parents its own editor into, for
+  plugin hosts. The macOS container clips to its bounds since the macOS 14 SDK
+  stopped doing so. Not in the `Graphics.h` umbrella (it sits under
+  `EACP_HAS_CONTEXT` there, which Linux lacks); include it directly.
+  `backingScale()`/`onBackingScaleChanged` (the GPUView pair's shape) are the
+  container's pixels per point, which a plugin format measuring editors in
+  pixels needs. The Linux one is described in `Docs/Linux.md`, "Source map"
+- `Window/KeyForwarding`, `KeyGrab`: `EmbedderKeyForwarder` sends the keys a
+  hosted editor leaves unhandled back to the host's main window; on macOS it
+  briefly makes that window key and dispatches through `NSApp` so a DAW's
+  shortcut hooks and menu equivalents see them
+
+### Threads/ - Event loop and timing
+
+- `EventLoop`: CFRunLoop wrapper with `run()`, `quit()`, `call(Callback)`
+- `callAsync(Callback)`: Schedule function on main thread, in posting order
+- `runFor` (behind `runEventLoopFor`/`runEventLoopUntil`) makes one
+  non-blocking pass over what is already queued before it looks at its
+  deadline, so a 0 ms pump still runs earlier `callAsync` work; on Windows the
+  pass ends at a `WM_EACP_QUEUED_END` thread message it posts behind the queue
+- `flushMessageThread(Time::MS timeout = 10 s)`: on the main thread, runs every
+  `callAsync` posted before the call, in order (a marker callback and
+  `runEventLoopUntil` in 1 ms slices); returns false if the limit ran out
+- `callAfter(Time::MS, Callback)`: the same, delayed. One shared scheduler
+  thread serves every pending callback, so N deadlines cost one thread, not N;
+  `Threads::delay` is built on it (`Threads/CallAfter.cpp`). It is stopped —
+  pending callbacks dropped, the thread joined — after the shutdown pass by
+  `Apps::run` and by `detachCurrentThreadAsMain` (`stopCallAfterScheduler`),
+  but not at `restart()`.
+  The web has no such thread: one JS timeout armed for the nearest deadline
+  (`EventLoop-Web.cpp`)
+- `Timer`: periodic callbacks, taking either `Time::MS` or an integer Hz
+- `Mutex`, `RecursiveMutex`, `ScopedLock`, `ScopedRecursiveLock`,
+  `ConditionVariable` and `SteadyDeadline` (`Threads/Mutex.h`, which includes
+  no standard or platform header): public headers use these, never `<mutex>`
+  or `<condition_variable>`, which cost tens of milliseconds per translation
+  unit on MSVC and libstdc++. Each holds the standard type
+  (`std::mutex`, `std::recursive_mutex`, `std::condition_variable`) inline in a
+  `FixedSizeAny` (`Utils/FixedSizeAny.h`, no heap) sized for the largest
+  standard library, MSVC's, with `static_assert`s in `Mutex.cpp`, the one file
+  that includes the standard headers. Nothing is constant-initialized, so a
+  mutex is never a namespace-scope global
+- `Thread` (`Threads/Thread.h`): a joining thread whose header keeps
+  `<thread>` out of public headers; the only wrapper eacp has, so new worker
+  threads in headers use it. `ThreadOptions` (`name`, default "EACP Thread",
+  empty for unnamed; `priority`, default `Normal`) is applied on the new thread
+  before the body, through `setCurrentThreadName`/`setCurrentThreadPriority`
+  (`ThreadUtils.h`; Linux names fitted to 15 bytes keeping a trailing index by
+  `fitThreadName`). Priority follows JUCE: Apple QoS (`Normal` is
+  `QOS_CLASS_DEFAULT`), Windows `SetThreadPriority`, Android per-thread nice
+  (10/0/-2), and on desktop Linux no levels, only an inherited realtime policy
+  dropped back to `SCHED_OTHER`. `ThreadOptions::realtime`
+  (`RealtimeOptions`: period, processing time and deadline in fractional ms;
+  `forAudio(frames, rate)`) replaces the priority with
+  `setCurrentThreadRealtime` — Apple's time-constraint policy derived as JUCE
+  does (`Threads/ThreadRealtime.h`), MMCSS "Pro Audio" through `avrt.dll`
+  loaded by name and reverted when the body returns, `SCHED_RR |
+  SCHED_RESET_ON_FORK` at JUCE's mid level on desktop Linux (so no thread it
+  starts is born realtime), nothing on Android. A refusal leaves the thread
+  `High` (`TIME_CRITICAL` on Windows) and the body still runs; `isRealtime()`
+  says which, settled when `start()` returns. Where `Platform::hasThreads()` is
+  false (the web) `start()` prints once and runs nothing
+- `launch(body, ThreadOptions)` (`Threads/Thread.h`): the one fire-and-forget
+  thread. It sits in an immortal process-wide registry until its body returns
+  (a throw is logged, as in `ThreadPool`), and finished ones are joined
+  outside the registry lock by the next `launch()` or by
+  `joinLaunchedThreads()`, which the first `launch()` after each shutdown pass
+  adds as a `ShutdownOrder::last` callback (a no-op when nothing launched; it
+  skips
+  the calling thread and joins what the bodies launch). Work that can block
+  indefinitely — a child process, a network fetch, a pipe a peer may never
+  drain, a watchdog — passes `.joinAtShutdown = false` (a `ThreadOptions`
+  field only `launch` reads): it is still reaped once it finishes, but
+  `joinLaunchedThreads()` passes it by while it runs and exit abandons it as
+  it would a detached thread. Static destruction joins nothing, so a body
+  that never returns cannot hang exit or a DLL's unload.
+  `launchedThreadCount()`, for tests, counts the entries not yet joined,
+  running or finished, unjoined ones included. `Thread::detach()` remains for
+  a member thread that is joined on one path and let go on another
+  (`HttpAsync`'s worker). Where `Platform::hasThreads()` is false (the web)
+  `launch()` runs the body on a later turn of the main loop through
+  `callAsync` instead, so its callers need no branch of their own
+- `ThreadPool` (`Threads/ThreadPool.h`): one mutex, one FIFO, `Thread`s started
+  lazily up to `ThreadPoolOptions::threadCount` (0 is one per logical core),
+  each from a copy of `ThreadPoolOptions::thread` (a `ThreadOptions`, default
+  name "EACP Pool") named `"<name> <index>"`, priority and realtime passed
+  through; a thread is started outside the pool lock, since a realtime start
+  waits for the thread to settle, and `realtimeThreadCount()` counts the grants.
+  `submit(Callback)` is work alone; `submit(PoolTask)` adds `onMainThread`,
+  delivered through one pool-owned `callAsync` poke, and `onCancelled`, which
+  `cancelPending` runs instead; a throwing `work` is logged and skips
+  `onMainThread`. A task is outstanding until its main-thread callback ran or
+  was dropped, and a `waitUntilIdle`/`TaskGroup::wait` on the main thread
+  delivers those callbacks itself, so it needs no running loop. `TaskGroup` is
+  a tag and a count on one pool: a wait on a thread of that pool runs the
+  group's queued tasks so nested waits cannot starve it, and its destructor
+  cancels what has not started, waits for what runs and drops its callbacks;
+  `waitUntilIdle`/`stop` from the pool's own thread asserts. `stop()` drops
+  the queue and undelivered callbacks, joins, and leaves the pool reusable;
+  nothing a task captured is destroyed under the pool lock, so a destructor
+  may call back into the pool.
+  `ThreadPool::shared()` is stopped at each shutdown pass, `restart()`
+  included, by a `ShutdownOrder::last` callback the first thread it starts
+  after the previous pass adds (`stopSharedThreadPool`, a no-op when nothing
+  created it).
+  `Tests/Core/ThreadPoolTests.cpp` (32 `ThreadPool/` cases). Without threads
+  (the web) every pool has zero threads: its queue runs on the main thread one
+  task per loop turn, the first submit after a pass adding the same stop, and
+  the waits run it inline (`Tests/Core/ThreadlessTests-Web.cpp`)
+- `DisplayLink`: CADisplayLink-backed V-sync synchronized callbacks
+- `FramePacer` (`Graphics/Helpers/FramePacer.h`): the frame-rate divider
+  behind `DisplayLink::setMaxFps`, `ComponentHost::setAnimationMaxFps` and
+  every `GPUComponent::setMaxFps` — fires on the tick closest to due, carries
+  the remainder, banks at most half an interval (`Tests/Graphics/FramePacerTests.cpp`)
+- `addLoopSource(fd, events, cb)` / `removeLoopSource(fd)`
+  (`Threads/EventLoop-Linux.h`, Linux only): a pollable descriptor joining the
+  loop's own `poll()` set, so a Wayland or xcb connection can be pumped by
+  eacp's loop without `eacp-core` linking the library that owns it; the
+  four-argument overload adds a `prepare` callback run before every `poll()`,
+  which is where the Wayland connection flushes its requests and dispatches
+  events another reader left queued. The loop is one `epoll` instance holding
+  the waker and every source, so the whole copy is a single descriptor
+- `FdWatcher` (`Threads/EventLoop-Linux.h`, Linux and Android): the RAII,
+  public form of a loop source for descriptors that are not eacp's own — what
+  a VST3 host's `IRunLoop::registerEventHandler` maps to (its `registerTimer`
+  is a `Timer` taking `Time::MS`). Calls back on the loop thread while the fd
+  is readable or hung up, level-triggered. Watchers have ids of their own in
+  the loop's source list beside `addLoopSource`'s one id-0 entry per
+  descriptor, so several watchers on one fd (two instances of a plugin sharing
+  a display connection) are each called, and destroying one never removes
+  another or an `addLoopSource` entry; the epoll registration is the union of
+  what a descriptor's entries want and leaves with the last. Each due entry is
+  looked up again just before its call, so one destroyed earlier in the pump is
+  not called. `Tests/Core/FdWatcherTests-Linux.cpp` (9 `FdWatcher/` cases)
+- `getEventLoopFd()` / `pumpEventLoop()` (`Threads/EventLoop-Linux.h`, Linux
+  only): the hosted loop. A plugin host that owns the process's loop watches
+  the one fd (VST3 `IRunLoop`, CLAP posix-fd) or calls the pump from a timer
+  or idle callback (CLAP timer-support, LV2 `idle`); one pump runs every
+  ready source, every pending `callAsync`/`callAfter`/`Timer`/`DisplayLink`/
+  `Async` delivery and then every `prepare`, never blocks, and is a no-op when
+  re-entered. `run()`/`runFor()` are the same pump behind a `poll()` on the
+  fd, so the standalone loop exercises the hosted one on every tick.
+  `attachCurrentThreadAsMain` is real on Linux (not the `EventLoop-Default`
+  no-op): it makes `isEventLoopRunning` true so deferred work is kept for a
+  pump rather than dropped. Under an eacp host no host code is needed at
+  all: the root copy advertises a bridge in the environment and a
+  `Platform::isDLL()` copy attaches its fd to it on first use, so a hosted
+  copy's callbacks, timers and windows run off the host's loop and
+  `stopProcessRootLoop` is real (see `Docs/Linux.md`, "Source map"). No plugin SDK
+  enters eacp; the VST3/CLAP/LV2 wrapper lives in the plugin project
+
+### Network/ - HTTP and WebSocket abstraction
+
+- `Request`/`Response` structs with `httpRequest()` function (NSURLSession on
+  Apple, WinHTTP on Windows, libcurl on Linux, `HttpURLConnection` on Android,
+  `fetch()` on the web, where blocking needs `eacp-core-nested-pump` and apps
+  use `asyncRequest`; `Docs/Web.md`, "Networking", has the browser's limits)
+- `Request::followRedirects` (default on; off returns the 3xx itself and sends
+  nothing to its Location) and `Request::maxResponseSize` (0 = no limit; the
+  transfer is aborted as the body arrives and reported as an error with status
+  0), for both `httpRequest` and `downloadFile`. Backends share
+  `ResponseSizeLimit` and `responseTooLargeError` from `HttpProtocol.h`
+- `Request::maxRedirects` (negative = the backend's own limit, 0 fails on the
+  first redirect; exceeding it is an error with status 0). Android has no
+  setting for it, so a request that names one has its redirects followed by
+  hand (`redirectedRequest` in `HttpProtocol.h`: 303 and POST-after-301/302
+  become a GET, Authorization, Cookie and Proxy-Authorization dropped across
+  origins, an https-to-http downgrade returned as the 3xx). WinHTTP counts the
+  redirects it follows through a status callback, so only a redirect left
+  unfollowed at the limit is the error
+- `Request::connectTimeout` and `idleTimeout` beside the whole-request
+  `timeout`; unset falls back to `timeout`, then to the backend
+  (`connectLimit`/`idleLimit`). curl: `CURLOPT_CONNECTTIMEOUT_MS`, idle checked
+  in its progress callback (about once a second while nothing moves).
+  WinHTTP: `WinHttpSetTimeouts` plus the watchdog, which also closes the handle
+  at the end of an idle gap; under an idle limit a large body is written in
+  64 KiB slices with `WinHttpWriteData`, each one activity. NSURLSession: idle
+  is `timeoutIntervalForRequest`; connect has no event, so a task with no
+  response and no body byte sent by then is cancelled, and reported as a
+  timeout only if it then ended cancelled. Android:
+  `setConnectTimeout`/`setReadTimeout`
+- `DownloadProgress::cancel` ends `httpRequest` as well as a download, and a
+  stalled one within about 25 ms: NSURLSession's waiting thread waits in
+  slices and cancels the task (a task that completed first keeps its result),
+  curl drives a cancellable transfer through a multi handle polled every
+  25 ms, and WinHTTP's watchdog - started for any request with a progress
+  block - closes the handle. Android checks the flag only per body chunk (for
+  both), so a stall there lasts until the idle or whole-request timeout. The
+  web checks it, and the time limits, from a 50 ms `Timer`
+- `Request::cachePolicy` (default `IgnoreLocalCache`; on Apple the request uses
+  `NSURLRequestReloadIgnoringLocalCacheData`, and a request that would have
+  used `sharedSession` uses one process-wide session of eacp's own with no
+  `URLCache` instead, so nothing is stored either; Android
+  `setUseCaches(false)`; the web `cache: "no-store"`; WinHTTP and curl never
+  cache)
+- User-Agent: each backend adds `userAgentToAdd(req)` (`HttpProtocol`), which
+  is empty when the request has a User-Agent header and otherwise
+  `defaultUserAgent()`: the mutex-guarded value from `setDefaultUserAgent`
+  (empty resets), else empty on Apple/Android/web - so NSURLSession,
+  HttpURLConnection and `fetch()` send the system's own - and `eacpUserAgent()`
+  (`eacp/<project version>`, from `EACP_VERSION_STRING`) on Windows and
+  Linux. WinHTTP's process-wide session is opened with `eacpUserAgent()`, but
+  the agent is also added per request as a header, so a later
+  `setDefaultUserAgent` still applies
+- `Request::resumeDownload`: `downloadFile` in `Http.cpp` measures the file,
+  adds `Range: bytes=N-`, and calls the backend's `downloadFileFrom(req, path,
+  N)`, which picks `DownloadWrite::Replace`/`Append`/`Keep` from the final
+  status through `downloadWriteFor`; an appended file that is whole reports
+  200 and one a short 206 left incomplete is an error, a 416 for a whole file
+  reports 200, any other 416 or a 206 elsewhere starts over without the Range.
+  Ranged requests (resume, parallel chunks and their HEAD probe) send
+  `Accept-Encoding: identity` unless the caller set one
+  (`preferIdentityEncoding`), and WinHTTP skips its decompression for any
+  request that names an Accept-Encoding, which it would otherwise replace
+- `HTTP::URL` (base, ordered `QueryParameter`s, fragment; `parse`,
+  `addParameter`, `toString`) and `parseQueryParameters`, which keeps order
+  and repeats
+- Multipart parts come from a path (`addFileField`) or from bytes already in
+  memory (`addFileBytes`/`FileField::fromBytes`, no temporary file needed)
+- `urlEncode`/`urlDecode` and `parseQueryString` (`HTTP/Http.h`)
+- `OnlineResource` (`Network/OnlineResource/`): a file an app needs from the
+  network, kept under `FilePath::appSupportDirectory() / "Resources"` and
+  fetched at most once. A sidecar (`<path>.resource.json`) records the URL,
+  the app-declared version and the server's ETag / Last-Modified; a later
+  fetch re-downloads on a URL or version change, revalidates with one
+  conditional GET when the server gave validators, and otherwise trusts the
+  copy. A `.zip` is unpacked and `path()` is the folder. Three tiers: the
+  stateful object (`start()` returning `Threads::Async<Result>`, `cancel()`,
+  `progress()` readable from any thread), `fetchAsync(Options)` with the
+  callbacks in `Options`, and the blocking `fetch(Options)` for a console app
+  that needs the file before its loop runs. Destroying the object abandons
+  its Async, so a dead view is never called back. The fetch is split around
+  its download behind one seam (`OnlineResourceInternal.h`,
+  `runOnlineResourceFetch`): `OnlineResource-Threaded.cpp` runs it on a worker
+  thread, `OnlineResource-Web.cpp` on the browser's asynchronous fetch with
+  the unpacking on the main thread, where the blocking `fetch` throws unless
+  the executable links `eacp-core-nested-pump`. `Apps/Console/OnlineResource`
+  and `Apps/Video/DownloadAndPlay` are the two users.
+- `OnlineResources` (`Network/OnlineResource/OnlineResources.h`): the
+  process-wide registry every `OnlineResource` reports into as it starts,
+  finishes and removes, keyed by the path the file lands at. It owns the
+  app's one resource directory (`setDirectory`/`getDirectory`, which is
+  what `OnlineResource::defaultDirectory()` answers). An `Entry` is
+  whether a complete copy is on disk and how big, what last happened
+  (`Status`: idle, fetching, fetched, failed, cancelled) with the error, and
+  the live `Progress` of a transfer in flight. `declare()` lists a resource
+  in the directory before anything fetches it, `fetch(path)` runs one the
+  registry owns, `cancel`/`remove`/`forget` act on one entry, and `clear()`
+  deletes the directory — refused while anything under it is fetching.
+  Listeners are called on the main thread once per loop turn after a state
+  change; progress is polled. `UI::OnlineResourceMonitor` (`UI/Network/`,
+  its own `eacp-ui-network` target so `eacp-ui` stays free of
+  `eacp-network`) is the registry as a list with a progress bar per
+  transfer and Fetch / Cancel / Delete copy / Clear all buttons.
+  `OnlineResourceMonitorHost` is it as a whole component tree and
+  `OnlineResourceMonitorWindow` is that host in a window of its own, so an
+  app sets the directory, declares its resources and constructs one;
+  `Apps/UI/ResourceMonitor` does exactly that over DownloadAndPlay's own
+  folder.
+- `WebSocket::Connection` (`Network/WebSocket/`): a client over the same
+  platform stacks - Network.framework's `nw_ws` (`WebSocket.mm`;
+  NSURLSessionWebSocketTask's cancelWithCloseCode: drops its close frame on
+  GitHub's macOS runners), WinHTTP's WebSocket API,
+  libcurl's `curl_ws_*` (`isSupported()` is false where libcurl lacks it, as on
+  Ubuntu 24.04's 8.5.0), and on Android `java.net.Socket` through JNI with
+  `Protocol.h` framing it, a reader and a writer thread per connection, the
+  certificate checked against the host for `wss://` and `ws://` refused where
+  the network security config refuses cleartext, and on the web the browser's
+  own `WebSocket` (no caller headers: a connection given any fails; close codes
+  outside 1000 and 3000-4999 sent as 1000). `WebSocket.cpp` is the one
+  state machine, marshalling
+  every `Sink` report to the message thread through `Threads::callAsync` and
+  bounding the closing handshake with a `callAfter` holding the endpoint
+  weakly (no thread of its own); each
+  `WebSocket-<Platform>` file implements `Backend.h`'s `makeBackend` and
+  nothing else. `Protocol.h` is RFC 6455 framing and the client handshake
+  (`parseUrl`, `randomClientKey`, `clientHandshakeRequest`,
+  `validateHandshakeResponse`, built everywhere), spoken by
+  `WebSocket::Server` (`Server.h`: over `TCP::Listener`, an accept thread and
+  one per client, clients addressed by `ClientId`, callbacks on the message
+  thread like the client's), by the Android client and by the tests'
+  misbehaving server.
+  `Apps/Network/WebSocketDemo` runs both ends in one process. The library is
+  one translation unit under a unity build, so every file-scope name in
+  `WebSocket/` is prefixed `webSocket`/`WebSocket`.
+
+### Process/ - Child process launch and control (`eacp::Processes`)
+
+- `Process`: launch an executable with args/env/working dir; captures stdout and
+  stderr, feeds stdin, and exposes `wait()`/`isRunning()`/`terminate()`/`kill()`
+- `run()`: blocking convenience returning a `ProcessResult`; `runAsync()` returns
+  a `Threads::Async<ProcessResult>` resolved on the main thread. `run()` closes
+  the child's stdin before waiting, so a child that reads it gets end-of-file
+- `ProcessOptions::commandLine` replaces `executable`/`arguments` when set. On
+  Windows it goes to `CreateProcessW` verbatim (null application name), as JUCE's
+  `ChildProcess::start(String)` does, so `cmd /c "vcvars.bat && cmake …"` reaches
+  cmd unescaped. POSIX has no such call and runs no shell: the line is split by
+  `tokeniseCommandLine` (JUCE's `StringArray::fromTokens(line, true)`: whitespace
+  breaks outside double quotes, quotes stay in the tokens, empty tokens dropped,
+  only the first token unquoted) and that token is spawned through `PATH`; a
+  blank line does not launch. Shell syntax (`&&`, pipes) therefore only works on
+  Windows, through an explicit `cmd /c`
+- `mergeErrorOutput` points the child's stderr at the stdout pipe (POSIX
+  `adddup2` onto `STDERR_FILENO`, Windows `hStdError = hStdOutput`): `output()`
+  is both streams interleaved, `errorOutput()` stays empty. `onOutput` sees each
+  stdout chunk on the reader thread as it is read, before it is appended; it is
+  not called for a separate stderr. Both need `captureOutput`
+- `requestStop()` asks the child to stop and returns whether the request went:
+  SIGTERM on POSIX (to the whole group under `newProcessGroup`, which makes the
+  child a group leader through `POSIX_SPAWN_SETPGROUP`), and on Windows
+  `GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, pid)`, which the child sees as
+  `SIGBREAK` or a console control handler. Windows needs `newProcessGroup`
+  (`CREATE_NEW_PROCESS_GROUP`, which also disables Ctrl+C in the child) and a
+  console shared with the launcher, so it refuses a child without its own group,
+  a `noWindow` or detached one, and fails in a launcher with no console (a GUI
+  app); a child with no handler ends with `STATUS_CONTROL_C_EXIT`.
+  `terminate()`/`kill()` still reach the child alone. The blocking wait in
+  `wait()` holds no lock (`WaitForSingleObject` on the handle, POSIX
+  `waitid(WNOWAIT)` then a `WNOHANG` reap), so `isRunning()`/`requestStop()`
+  answer while another thread waits (`wait()` itself stays on one thread:
+  two concurrent waits on a capturing child race joining the readers); a child
+  already reaped is never waited on again, and POSIX signals under the reap
+  lock, so a reaped pid is never hit. `ProcessStopTests.cpp` and its `-Windows`/`-Posix`
+  halves cover it through the `awaitStopRequest` and
+  `awaitStopRequestWithGrandchild` child modes (`StopRequest-<platform>.cpp`).
+  The Windows signalling cases need the runner to have a console of its own:
+  run from a GUI app or detached, they fail and pop console windows
+- Tests: the `ProcessTests` binary (`Tests/Core/Process/`), whose own `main`
+  runs it as a child in a mode (`--process-child echoInput`, ...) so the cases
+  need no shell; `ProcessTests.cpp` (POSIX), `ProcessTests-Windows.cpp` (the
+  same options through cmd.exe), `ProcessTokeniseTests.cpp` (everywhere)
+- POSIX impl (`Process-Posix.cpp`, fork/exec) shared by macOS+Linux; Windows uses
+  `CreateProcessW` (`Process-Windows.cpp`); iOS and the web launch nothing
+  (`Process-Default.cpp`: `launched()` false). Without threads `runAsync` and
+  `BuildRunner` run their job on a later loop turn through `callAsync`
+- `BuildRunner` (`Process/BuildRunner.h`): one command rerun on demand on a
+  background thread, stderr merged; `onOutput`/`onFinished` on the main thread;
+  `run()` mid-run coalesces into exactly one rerun; a cancelled run finishes
+  with `exited == false`; cancelling or destroying it ends what the command
+  started too (`ProcessOptions::killDescendants`: a job object on Windows, a
+  process group on POSIX)
+- Hot reload (`Plugins/`): `Reloadable` with `EACP_RELOADABLE` is the
+  interface (`Apps/UI/HotReload` reloads a layout function, `Apps/GPU/HotReload`
+  a `GPUView` factory held in a `Graphics::OptionalView`, replaced inside
+  `onReloaded`); `HotReloadLoop`, `ReloadableLibrary` (with its
+  `requiredSymbol` and `validate` refusals) and `BuildFailure` are the layers
+  under it. `Docs/HotReload.md` documents all of them
+
+### ObjC/ - Memory management bridge
+
+- `Ptr<T>`: RAII smart pointer for Objective-C objects (handles retain/release)
+- `CFRef<T>`: RAII wrapper for Core Foundation types
+- `AutoReleasePool`: RAII wrapper for NSAutoreleasePool
+
+### Utils/ - Generic patterns
+
+- `FilePath::appSupportDirectory()` / `appCacheDirectory()`: this app's own
+  folder under the per-user data and cache roots, `<root>/<Company>/<App>`.
+  The names come from the embedded `AppInfo.json` (`Platform::getAppName`,
+  `getCompanyName`; the company is the target's `EACP_COMPANY_NAME` property
+  or the variable of that name, and its level is omitted when empty); an app
+  with no `AppInfo` is named after its executable (`Files::executablePath`).
+  The two-argument overloads take the names instead
+- `Files::forEachEntry` / `listDirectory` / `listFiles` (`Utils/Files.h`):
+  the one directory walk. `forEachEntry` calls a `VisitingFunc` per
+  `DirectoryEntry` (path, `EntryKind` of the entry itself so a symlink is a
+  symlink, depth, hidden) and collects nothing; the visitor answers
+  `Visit::next`, `skipChildren` or `stop`. `DirectoryOptions` is recursion,
+  hidden entries (a leading '.', plus the hidden attribute on Windows and
+  Finder's `UF_HIDDEN` flag on Apple through the `Detail::hasHiddenAttribute`
+  seam in `FilesPlatform.h`; Linux has no such flag) and a `Symlinks`
+  policy — `skip` never descends a link, `follow` keeps the canonical path of
+  every directory entered and silently skips one seen before, so a cycle is a
+  dead end — plus a `TraversalErrorFunc` that defaults to skipping an
+  unreadable entry and can answer `stop`. Each directory is read whole and
+  sorted by name before any visitor call, so the order is deterministic and a
+  visitor may delete what it is shown. `Zip::Writer::addDirectory`, the
+  `OnlineResources` directory size and the Core ML cache's listing and sweep
+  all go through it rather than a `directory_iterator` of their own.
+  `DirectoryOptions::pattern` is a `matchesWildcard` list (`;` or `,`
+  separated, trimmed, `*` and `?` over UTF-8 characters, ASCII case ignored)
+  that filters files only, so directories are still visited and descended
+- File operations (`Utils/Files.h`), all `bool` over `std::error_code`, none
+  throwing: `exists`/`isFile`/`isDirectory`; `copyFile` (one regular file,
+  overwrites, makes parents); `copyDirectory` (removes an existing target
+  first, copies symlinks as symlinks, refuses a target inside the source or
+  above it, either of which the removal would destroy); `moveFile` (refuses a
+  target above the source, or inside a directory source; renames; removes the
+  target and renames again only for the errors that mean something is in the
+  way; copies and removes only on `cross_device_link`; any other error
+  touches nothing); `removeFile` (never a directory); `appendFile` and
+  `writeFileAt` (positional, never truncates). Naming mirrors JUCE so ported
+  code lands on the same names: `legalFileName` is `createLegalFileName`
+  (the same stripped characters, 128 characters counted as code points, an
+  extension of up to 11 kept), `nonexistentSibling`/`nonexistentChild` are
+  `getNonexistentSibling(true)`/`getNonexistentChildFile(…, true)`, and
+  `FilePath::stem`/`hasExtension`/`withExtension` follow
+  `getFileNameWithoutExtension`/`hasFileExtension`/`withFileExtension`, except
+  that a dotfile has no extension, as `FilePath::extension()` already says
+- `FilePath::commonAppDataDirectory`/`applicationsDirectory` are JUCE's
+  `commonApplicationDataDirectory`/`globalApplicationsDirectory` (`/Library`
+  and `/Applications`, ProgramData and Program Files, `/opt` and `/usr`, empty
+  on Android); `appGroupContainerDirectory(id)` is
+  `containerURLForSecurityApplicationGroupIdentifier` on Apple and empty
+  elsewhere. `Files::applicationPath()` is `currentApplicationFile`: from
+  `Plugins::getProductModulePath()`, so a plugin answers for itself, and on
+  macOS `Files::enclosingBundle` of it (the bundle when the binary sits in
+  `<bundle>/Contents/MacOS/`, a pure string check) when that is not empty.
+  `FileWriter` is neither copyable nor movable
+- `Files::openWithSystem` / `revealInFileManager` (`Utils/Files.h`) are
+  JUCE's `File::startAsProcess()` and `revealToUser()`. `Files.cpp` refuses
+  an empty or missing path, makes it absolute and lexically normal
+  (`Detail::systemTarget`, `FilesPlatform.h`), catches everything, and calls
+  the platform half in `Utils/FilesOpen-<platform>`: macOS `NSWorkspace`
+  `openURL:` and `selectFile:inFileViewerRootedAtPath:`; Windows
+  `ShellExecuteW` with the default verb and `SHOpenFolderAndSelectItems`
+  (falling back to `explorer.exe /select,`), each under a `CoInitializeEx`
+  undone only if it was the one that set COM up; Linux spawns `xdg-open`
+  (never through a shell) and reaps it on a detached thread rather than as a
+  detached `Process`, which would leave a zombie per call, and reveals by
+  opening `Files::revealFallbackDirectory` (the parent, a pure string
+  function) since selection has no portable form; iOS, Android and the web
+  (`FilesOpen-Default.cpp`) answer `false`. `true` means launched, which on
+  Linux is only that `xdg-open` started. Tests cover the refusals and the
+  computed targets only; nothing in CI opens a file manager
+- `TemporaryFile` (`Utils/TemporaryFile.h`): reserves
+  `eacp-temp-<64-bit hex><suffix>` in the temp directory (or a given one),
+  creates nothing, and `removeAll`s the path on destruction; move-only.
+  `FileWriter` (`Utils/FileWriter.h`): `std::fstream` opened in+out — never
+  `ios::app`, so `seek` can patch earlier bytes — with `truncate()` through
+  `std::filesystem::resize_file`
+- `Files::FileWatcher` (`Utils/FileWatcher.h`): polls paths on the main thread
+  (`pollInterval`, recursive, a `matchesWildcard` `pattern`) and reports the
+  changed files once per burst after `settle`; `excludedDirectories` are
+  neither listed nor descended, a missing path is watched for appearing, and
+  the callback must not destroy the watcher
+- `Files::SourceWatcher` (`Utils/SourceWatcher.h`): a `FileWatcher` over one
+  source tree, always recursive, matching `Files::sourceFilePattern` (the C,
+  C++ and Objective-C source and header extensions) unless its `Options`
+  name another, with the rest of `FileWatcherOptions` in `Options::watcher`;
+  built from a directory alone or from `Options`
+- `Pimpl<T>`: Pointer-to-implementation pattern
+- `Singleton<T>::get()`: Thread-safe singleton
+- `Vectors`: Container algorithms (`contains`, `eraseMatch`, `find`)
+- `Base64::encode`/`decode`: RFC 4648, the framework's only implementation -
+  the WebSocket handshake's accept key goes through it too
+- `Zip::Reader`/`Zip::Writer` (`Utils/Zip.h`): zip archives over the vendored
+  miniz, read from a file (memory-mapped) or from bytes, written to either.
+  `extractAll` refuses entries that would land outside the target directory.
+  `extract` (one entry to a file) and `extractAll` stream through
+  `mz_zip_reader_extract_iter_*` into a `FileWriter`, one
+  `Zip::extractChunkSize` (1 MiB) buffer per call, never the whole entry, and
+  take an optional `ExtractProgressFunc` called before, per chunk and per
+  entry, whose `false` cancels and removes the file being written.
+  `Zip::compress`/`decompress` deflate a single blob as a zlib stream. It is
+  compiled with `MINIZ_NO_STDIO`: every file goes through `MemoryMappedFile`,
+  `FileWriter` and `Files::writeFile`, so UTF-8 paths take the same route as
+  everything else. `Apps/Console/Zip` is the worked example.
+
+## GPU rendering in a component tree (`Lib/eacp/UI/Component/GPUComponent`)
+
+`UI::GPUComponent` is a `GPUView`'s `render(Frame&)`/`update(FrameTime)` as a
+component: the `ComponentHost`'s own frame is pointed at a texture of the
+component's exact pixels by `GPU::Frame::Redirect` (`GPU/Frame/Frame.h`;
+`beginPass()`, `pixelSize()`, `logicalSize()`, `backingScale()`,
+`drawableFormat()`, `copyDrawable()` and `isValid()` answer for the target,
+everything else is the host frame's, in order on its one command buffer), and
+the result is composited as a layer — clipped, ordered, faded, transformed,
+captured. The host's layer walk renders components children first and siblings
+in tree order, culls the ones its clips leave nothing of, and keeps a
+continuous one's `update()` running while culled or hidden without asking for
+a frame (`isOnScreen()`/`getVisibleBounds()` for the early return; the
+rendered, culled and hidden counts are disjoint and on the host).
+`targetChanged(Frame&)` is where pipelines are built, and runs again after a
+device restore (`onDeviceRestored` follows the host's own rebuild through
+`GPUView::deviceRestored()`); samples default to 1, not 4; the texture caps at
+8192 a side; `setGpuTiming` labels every pass under the component's redirect
+`GPUComponent#n` (the redirect's timing label). **GPU rendering inside a
+component tree goes through `GPUComponent`, never a native child `GPUView`**,
+which sits above the whole tree unclipped on every platform and cannot present
+at all on Android, one presenting surface per window. `Lib/eacp/UI/README.md`
+is the account (frame build order, off-screen rules, costs, a `GPUView` parity
+table), "Redirecting a frame" in `Lib/eacp/GPU/README.md` the redirect;
+`Tests/UI/GPUComponentTests.cpp`, `Tests/GPU/FrameRedirectTests.cpp` and
+`Tests/Graphics/FramePacerTests.cpp` are the suites, and
+`Apps/UI/GPUComponents` (`GPUComponents out.png [tab]` renders headless) the
+stress test.
+
+## CPU compute (`Lib/eacp/GPU/CpuCompute`)
+
+`eacp-cpu-compute` (namespace `eacp::GPU::CpuCompute`, force-optimised in
+every configuration) interprets the `ShaderGraph` a compute kernel records, on
+the calling thread over plain arrays, linking `eacp-gpu-codegen` alone. It rests
+on `ComputeKernel` (`Codegen/ComputeKernel.h`), the device-free half that
+`ComputeProgram` derives from, so every existing kernel runs unchanged and a
+CPU-only one derives from `ComputeKernel`. `Bindings` is a fixed table of
+`ComputePass::portableBufferSlots` spans (the eight every backend has; `maxBufferSlots` is the Metal and Vulkan ceiling of sixteen) set through the kernel's own members;
+`Executor` is a `Plan` plus a `Workspace`, allocated and validated at
+construction (`isValid()`/`reason()`), with `ComputePass`'s dispatch forms and
+`prepareDispatch`/`dispatchGroups` for the caller's threads. No dispatch
+allocates, locks, logs or makes a syscall. Semantics, the undefined-case table
+and the realtime contract: `Lib/eacp/GPU/README.md`, "Running a kernel on the
+CPU"; the GPU-against-CPU test helper is `Tests/GPU/CpuCrossCheck.h`.
+
+## DXC at run time (`Lib/eacp/GPU/Shader/Dxc.h`)
+
+On D3D12, `GPU::Dxc::setOptions({.enabled = true, .locateLibrary = ...})` makes
+every run-time `ShaderLibrary` compile through `dxcompiler.dll` (SM 6.0 DXIL,
+`-O1` by default through `Options::arguments`) instead of FXC; the DLL is
+loaded by path through `Plugins::DynamicLibrary`, lazily on the first compile
+or by `Dxc::load()`, and nothing links it. An unloadable compiler or a device
+with no Shader Model 6.0 logs once and falls back to FXC (`Dxc::status()` says
+why); a shader DXC rejects leaves the library invalid, with no FXC retry.
+Precompiled blobs and the backend's internal shaders are untouched, and off
+Windows the options change nothing (`Dxc-Default.cpp`). The default locator is
+the separate `eacp-gpu-dxc` target (`GPU/Dxc/DxcResource.h`,
+`Dxc::enableFromOnlineResource()`), which fetches the official release through
+`OnlineResource` into `<cache root>/eacp/DXC` so `eacp-gpu` never links
+`eacp-network`; `Apps/GPU/Teapot` uses it. `Tests/GPU/DxcTests-Windows.cpp`
+needs `EACP_TEST_DXC=1` for its download cases, and `EACP_D3D12_DXC=1` runs all
+of `GPUTests` under DXC. "Compiling with DXC at run time" in
+`Lib/eacp/GPU/README.md` is the account, including the three WARP failures
+(DXIL `Htan`/`Hsin`/`Hcos`) and why `-O1`.
+
+## ML (`Lib/eacp/ML`)
+
+Two targets. `eacp-ml-graph` (every platform but iOS; links `eacp-core` and
+`eacp-gpu-codegen`) is `ML::Graph` — inputs with fixed or enumerated shapes,
+fp16 constants that land in the weight blob, the transformer ops (`linear`,
+`matmul`, `softmax`, `layerNorm`, `conv`, `gather`, `concat`, `slice`,
+`scaledDotProductAttention` causal or with a run-time mask lowered to bool,
+`argmax`, `gelu`, `cast`) and `apply`, whose elementwise body is written over
+`GPU::Float` and lowered to MIL by `Graph/Elementwise.cpp` — plus the writers
+under `MIL/` (`MILWriter`, a hand-rolled `Protobuf::Writer`, `Blob::Writer`,
+`Half.h`) that `build()` turns into a `Package`, which `Package::write` lays
+out as an `.mlpackage`. Errors are recorded, not thrown: a failing op returns
+an invalid `Tensor`, `isValid()`/`errors()` report it, and `build()` is then
+empty. `MLGraphTests` (88 `MLGraph/` cases) runs on macOS, Windows and Linux.
+`eacp-ml` (`EACP_HAS_COREML`: `EACP_HAS_GPU` and Apple, a PUBLIC define) is
+`ML::Model` under `Model/`: `load` from a `Package`, an `.mlpackage` or an
+`.mlmodelc`, `ComputeUnits` selection, `predict` blocking or `predictAsync`
+on the model's serial queue resolving on the main thread, `computePlan()`,
+and `MultiArray` (fp16 is IOSurface-backed and zeroed; `copyTo`/`copyFrom` a
+`GPU::Buffer` converting fp16/fp32; `copyRows` into a fixed cache). Compiled
+models are cached at `<cacheDirectory>/<hash>.mlmodelc`, the hash over program
+bytes, `Options::weightsName`/`weightsVersion` (or the blob) and the OS build;
+a hit is never recompiled because Core ML ties its Neural Engine cache to the
+compiled path. The default directory is `CoreML` at the company level of the
+cache root (`<Caches>/<Company>/CoreML`, the app's own folder when AppInfo
+names no company), so a vendor's binaries share compiles; each use touches a
+`<hash>.used` stamp, and a compile evicts least-recently-used models past
+`Options::cacheBudgetBytes` (2 GiB, 0 unlimited), never one a live `Model` of
+the process holds or one used within the hour, through the same
+rename-to-`.trash` the temporaries take. Before macOS 27 a model with
+enumerated input shapes placed on the CPU traps in BNNS on its first
+prediction, so `load` refuses one where the CPU is certain (`isCpuOnly`:
+`cpu`, or `cpuAndNeuralEngine` with no engine) unless
+`enumeratedShapesRunOnTheCpu()`. `MLTests` (53 cases, `TestMain.cpp`
+of its own) checks small programs on every compute-unit setting against fp32
+references; `EACP_REQUIRE_ANE=1` asserts Neural Engine placement (CI's runners
+have none). Both suites and `eacp-ml-graph` are force-optimised, and every ML
+case runs in about half a second or less.
+`Apps/ML/Projection` is the worked example, and the design record, decisions
+and measurements are under "Design record" in `Lib/eacp/ML/README.md`.
+
+## Key Design Patterns
+
+- **Pimpl**: Platform-specific implementations hidden behind abstract interfaces
+- **Template Factory**: `run<T>()` creates applications from user-defined structs
+- **RAII**: Automatic resource cleanup via C++ destructors, especially for ObjC/CF objects
+- **View Hierarchy**: Composable UI through `addSubview()`/`removeSubview()`
+
+## Framework Dependencies
+
+macOS: Foundation, Cocoa, CoreVideo, CoreGraphics, CoreText, Metal,
+GameController, and for `eacp-ml` Core ML and Accelerate.
+Windows: Direct2D, DirectWrite, D3D11/D3D12, DXGI, DirectComposition, WinHTTP.
+Linux: pthreads, libcurl, wayland-client, wayland-cursor, xkbcommon, libdecor,
+xcb with xcb-xkb, xkbcommon-x11, xcb-randr, xcb-xfixes, xcb-cursor,
+xcb-icccm and xcb-xinput, FreeType, HarfBuzz and fontconfig, plus the Vulkan
+loader, opened with `dlopen` rather than linked, and for the `WebView` where
+it is installed WebKitGTK 4.1 (linked by `eacp-webkit-helper` alone) or WPE
+WebKit 2.0.
+Android: android, log, jnigraphics, the Vulkan loader the same way, and
+`java.net`/`javax.net.ssl` through JNI for the network; no libcurl.
+Web: nothing linked; the runtime's `fetch()` and `WebSocket` through
+`Http-Web.js` and `WebSocket-Web.js`, JS libraries `eacp-network` adds to the
+link.

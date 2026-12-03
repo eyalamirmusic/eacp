@@ -11,7 +11,7 @@ and `EACP_HAS_TEXT`, over FreeType and HarfBuzz with fonts the build embeds
 platform 2D tier, capture and the native web view are still off (see
 [Build.md](Build.md)). This page is the account of what the target is, how
 it is built and run, and where it behaves differently from the other
-platforms; `CLAUDE.md` has the short version.
+platforms; `CLAUDE.md` indexes it.
 
 ## The stance
 
