@@ -20,6 +20,8 @@ using eacp::WebSocket::Protocol::parseUrl;
 using eacp::WebSocket::Protocol::randomClientKey;
 using eacp::WebSocket::Protocol::validateHandshakeResponse;
 
+namespace ProtocolNames = eacp::WebSocket::Protocol;
+
 namespace
 {
 std::string protocolPayloadOf(int size)
@@ -97,6 +99,58 @@ std::string protocolValidAnswer(const std::string& extraHeaders = {})
 bool protocolContains(const std::string& text, const std::string& part)
 {
     return text.find(part) != std::string::npos;
+}
+
+using ProtocolInbound = ProtocolNames::Inbound;
+using ProtocolInboundKind = ProtocolNames::Inbound::Kind;
+
+ProtocolNames::FrameReader protocolServerReader(std::int64_t maxSize = 1024)
+{
+    return ProtocolNames::FrameReader(ProtocolNames::Role::server, maxSize);
+}
+
+ProtocolNames::FrameReader protocolClientReader(std::int64_t maxSize = 1024)
+{
+    return ProtocolNames::FrameReader(ProtocolNames::Role::client, maxSize);
+}
+
+std::string protocolFromClient(Opcode opcode, bool fin, const std::string& payload)
+{
+    return encode({opcode, fin, payload}, true);
+}
+
+std::string protocolFromServer(Opcode opcode, bool fin, const std::string& payload)
+{
+    return encode({opcode, fin, payload}, false);
+}
+
+Vector<ProtocolInbound> protocolReadAll(ProtocolNames::FrameReader& reader,
+                                        std::string_view bytes)
+{
+    auto inbound = Vector<ProtocolInbound>();
+    reader.append(bytes);
+
+    while (auto next = reader.next())
+        inbound.add(std::move(*next));
+
+    return inbound;
+}
+
+bool protocolFailsWith(const Vector<ProtocolInbound>& inbound, int code)
+{
+    return !inbound.empty() && inbound.back().kind == ProtocolInboundKind::failure
+           && inbound.back().status.code == code;
+}
+
+// A masked frame header with a length byte no encoder here would write for
+// the opcode: a control frame claiming 126 bytes, or one with FIN clear.
+std::string protocolMaskedHeader(std::uint8_t first, std::uint8_t length)
+{
+    auto header = std::string();
+    header.push_back((char) first);
+    header.push_back((char) (0x80 | length));
+    header.append(4, '\0');
+    return header;
 }
 } // namespace
 
@@ -489,5 +543,313 @@ auto tUnrequestedProtocol =
     check(!offeredOthers.ok);
     check(protocolContains(offeredOthers.error, "mqtt"));
     check(!offeredNone.ok);
+};
+
+auto tSendableHeaders =
+    test("WebSocketProtocol/sendableHeadersDropWhatTheHandshakeOwns") = []
+{
+    auto headers = std::map<std::string, std::string> {
+        {"Origin", "https://eacp.test"},
+        {"Authorization", "Bearer token"},
+        {"host", "elsewhere.test"},
+        {"UPGRADE", "h2c"},
+        {"Connection", "close"},
+        {"Sec-WebSocket-Key", "forged"},
+        {"sec-websocket-version", "8"},
+        {"Sec-WebSocket-Protocol", "mqtt"},
+        {"X-Injected", "a\r\nEvil: yes"},
+        {"X-Bare-Newline", "a\nb"},
+        {"X-Bad\rName", "value"},
+        {"", "nameless"},
+    };
+
+    auto sendable = ProtocolNames::sendableHeaders(headers);
+
+    check(sendable.size() == 2);
+    check(sendable["Origin"] == "https://eacp.test");
+    check(sendable["Authorization"] == "Bearer token");
+};
+
+auto tSendableHeadersEmpty =
+    test("WebSocketProtocol/sendableHeadersOfNothingIsNothing") = []
+{ check(ProtocolNames::sendableHeaders({}).empty()); };
+
+auto tProtocolHeaderValue =
+    test("WebSocketProtocol/theProtocolHeaderJoinsTheOffers") = []
+{
+    check(ProtocolNames::protocolHeaderValue({}).empty());
+    check(ProtocolNames::protocolHeaderValue({"chat"}) == "chat");
+    check(ProtocolNames::protocolHeaderValue({"chat", "superchat"})
+          == "chat, superchat");
+    check(ProtocolNames::protocolHeaderValue({"chat", "a\r\nEvil: yes", ""})
+          == "chat");
+};
+
+auto tListHasToken = test("WebSocketProtocol/aHeaderListMatchesWholeTokens") = []
+{
+    check(ProtocolNames::listHasToken("Upgrade", "upgrade"));
+    check(ProtocolNames::listHasToken("keep-alive, Upgrade", "upgrade"));
+    check(ProtocolNames::listHasToken(" UPGRADE ,keep-alive", "upgrade"));
+    check(!ProtocolNames::listHasToken("notupgrade", "upgrade"));
+    check(!ProtocolNames::listHasToken("upgrade-insecure-requests", "upgrade"));
+    check(!ProtocolNames::listHasToken("keep-alive", "upgrade"));
+    check(!ProtocolNames::listHasToken("", "upgrade"));
+};
+
+auto tCloseReasonFits = test("WebSocketProtocol/aCloseReasonIsCutTo123Bytes") = []
+{
+    auto shortReason = std::string("going away");
+    check(ProtocolNames::fittingCloseReason(shortReason) == shortReason);
+
+    auto exact = std::string(123, 'x');
+    check(ProtocolNames::fittingCloseReason(exact) == exact);
+
+    auto longReason = std::string(200, 'y');
+    check(ProtocolNames::fittingCloseReason(longReason) == std::string(123, 'y'));
+
+    check(encodeClose(1000, ProtocolNames::fittingCloseReason(longReason)).size()
+          == 125);
+};
+
+auto tCloseReasonKeepsUtf8 =
+    test("WebSocketProtocol/aCutCloseReasonSplitsNoCharacter") = []
+{
+    // 122 ASCII bytes and then a three-byte character straddling byte 123
+    auto reason = std::string(122, 'a') + "\xE2\x82\xAC" + "tail";
+    auto fitted = ProtocolNames::fittingCloseReason(reason);
+
+    check(fitted == std::string(122, 'a'));
+    check(eacp::Strings::isValidUtf8(fitted));
+};
+
+auto tEchoableCloseCode = test("WebSocketProtocol/codesNoPeerMaySendEchoAs1000") = []
+{
+    check(ProtocolNames::echoableCloseCode(1005) == 1000);
+    check(ProtocolNames::echoableCloseCode(1006) == 1000);
+    check(ProtocolNames::echoableCloseCode(1000) == 1000);
+    check(ProtocolNames::echoableCloseCode(1001) == 1001);
+    check(ProtocolNames::echoableCloseCode(4002) == 4002);
+};
+
+auto tDecodeReportsMasking =
+    test("WebSocketProtocol/decodeSaysWhetherAFrameWasMasked") = []
+{
+    check(decode(encode({Opcode::text, true, "x"}, true))->masked);
+    check(!decode(encode({Opcode::text, true, "x"}, false))->masked);
+};
+
+auto tReaderMessage = test("WebSocketProtocol/aReaderHandsOverAMessage") = []
+{
+    auto reader = protocolServerReader();
+    auto inbound = protocolReadAll(
+        reader,
+        protocolFromClient(Opcode::text, true, "hello")
+            + protocolFromClient(Opcode::binary, true, std::string("\0\1", 2)));
+
+    check(inbound.size() == 2);
+    check(inbound[0].kind == ProtocolInboundKind::message);
+    check(inbound[0].message.data == "hello");
+    check(inbound[0].message.type == eacp::WebSocket::MessageType::text);
+    check(inbound[1].kind == ProtocolInboundKind::message);
+    check(inbound[1].message.data == std::string("\0\1", 2));
+    check(inbound[1].message.type == eacp::WebSocket::MessageType::binary);
+};
+
+auto tReaderByteAtATime =
+    test("WebSocketProtocol/aReaderWaitsForTheRestOfAFrame") = []
+{
+    auto reader = protocolServerReader();
+    auto wire = protocolFromClient(Opcode::text, true, std::string(300, 'z'));
+    auto inbound = Vector<ProtocolInbound>();
+
+    for (auto byte: wire)
+    {
+        auto more = protocolReadAll(reader, std::string_view(&byte, 1));
+
+        for (auto& item: more)
+            inbound.add(std::move(item));
+    }
+
+    check(inbound.size() == 1);
+    check(inbound[0].message.data == std::string(300, 'z'));
+};
+
+auto tReaderFragments =
+    test("WebSocketProtocol/aReaderReassemblesFragmentsAroundAPing") = []
+{
+    auto reader = protocolServerReader();
+    auto inbound = protocolReadAll(
+        reader,
+        protocolFromClient(Opcode::binary, false, "one ")
+            + protocolFromClient(Opcode::ping, true, "p")
+            + protocolFromClient(Opcode::continuation, false, "two ")
+            + protocolFromClient(Opcode::pong, true, "q")
+            + protocolFromClient(Opcode::continuation, true, "three"));
+
+    check(inbound.size() == 3);
+    check(inbound[0].kind == ProtocolInboundKind::ping);
+    check(inbound[0].payload == "p");
+    check(inbound[1].kind == ProtocolInboundKind::pong);
+    check(inbound[1].payload == "q");
+    check(inbound[2].kind == ProtocolInboundKind::message);
+    check(inbound[2].message.data == "one two three");
+    check(inbound[2].message.type == eacp::WebSocket::MessageType::binary);
+};
+
+auto tReaderLoneContinuation =
+    test("WebSocketProtocol/aReaderRefusesAContinuationWithNoMessage") = []
+{
+    auto reader = protocolServerReader();
+    auto inbound =
+        protocolReadAll(reader, protocolFromClient(Opcode::continuation, true, "x"));
+
+    check(inbound.size() == 1);
+    check(protocolFailsWith(inbound, 1002));
+};
+
+auto tReaderNewMessageMidway =
+    test("WebSocketProtocol/aReaderRefusesANewMessageBeforeTheLastEnds") = []
+{
+    auto reader = protocolServerReader();
+    auto inbound =
+        protocolReadAll(reader,
+                        protocolFromClient(Opcode::text, false, "half")
+                            + protocolFromClient(Opcode::text, true, "again"));
+
+    check(inbound.size() == 1);
+    check(protocolFailsWith(inbound, 1002));
+};
+
+auto tReaderUnmaskedFromClient =
+    test("WebSocketProtocol/aServerReaderRefusesAnUnmaskedFrame") = []
+{
+    auto reader = protocolServerReader();
+    auto inbound =
+        protocolReadAll(reader, protocolFromServer(Opcode::text, true, "plain"));
+
+    check(inbound.size() == 1);
+    check(protocolFailsWith(inbound, 1002));
+};
+
+auto tReaderMaskedFromServer =
+    test("WebSocketProtocol/aClientReaderRefusesAMaskedFrame") = []
+{
+    auto client = protocolClientReader();
+    auto refused =
+        protocolReadAll(client, protocolFromClient(Opcode::text, true, "masked"));
+
+    check(refused.size() == 1);
+    check(protocolFailsWith(refused, 1002));
+
+    auto accepting = protocolClientReader();
+    auto accepted =
+        protocolReadAll(accepting, protocolFromServer(Opcode::text, true, "plain"));
+
+    check(accepted.size() == 1);
+    check(accepted[0].kind == ProtocolInboundKind::message);
+    check(accepted[0].message.data == "plain");
+};
+
+auto tReaderControlRules =
+    test("WebSocketProtocol/aReaderRefusesOversizedOrFragmentedControlFrames") = []
+{
+    auto longPing = protocolServerReader();
+    check(protocolFailsWith(
+        protocolReadAll(longPing, protocolMaskedHeader(0x89, 126)), 1002));
+
+    auto fragmentedPing = protocolServerReader();
+    check(protocolFailsWith(
+        protocolReadAll(fragmentedPing, protocolMaskedHeader(0x09, 0)), 1002));
+
+    auto fragmentedClose = protocolServerReader();
+    check(protocolFailsWith(
+        protocolReadAll(fragmentedClose, protocolMaskedHeader(0x08, 0)), 1002));
+};
+
+auto tReaderOversizedMessage =
+    test("WebSocketProtocol/aReaderRefusesAMessageOverTheLimit") = []
+{
+    auto whole = protocolServerReader(1024);
+    check(protocolFailsWith(
+        protocolReadAll(
+            whole, protocolFromClient(Opcode::text, true, std::string(2000, 'x'))),
+        1009));
+
+    auto assembled = protocolServerReader(1024);
+    check(protocolFailsWith(
+        protocolReadAll(
+            assembled,
+            protocolFromClient(Opcode::text, false, std::string(600, 'a'))
+                + protocolFromClient(
+                    Opcode::continuation, true, std::string(600, 'b'))),
+        1009));
+
+    // The declared length alone is past the limit: refused before the whole
+    // body has arrived.
+    auto declared = protocolServerReader(1024);
+    auto wire = protocolFromClient(Opcode::binary, true, std::string(100000, 'c'));
+    check(protocolFailsWith(protocolReadAll(declared, wire.substr(0, 2000)), 1009));
+};
+
+auto tReaderSmallMessagesTogether =
+    test("WebSocketProtocol/manySmallMessagesInOneReadAreNotTooBig") = []
+{
+    auto reader = protocolServerReader(1024);
+    auto wire = std::string();
+
+    for (auto i = 0; i < 10; ++i)
+        wire += protocolFromClient(Opcode::text, true, std::string(500, 'm'));
+
+    auto inbound = protocolReadAll(reader, wire);
+
+    check(inbound.size() == 10);
+
+    for (const auto& item: inbound)
+        check(item.kind == ProtocolInboundKind::message);
+};
+
+auto tReaderClose = test("WebSocketProtocol/aReaderEndsAtAClose") = []
+{
+    auto reader = protocolServerReader();
+    auto payload = encodeClose(4002, "bye");
+    auto inbound = protocolReadAll(
+        reader,
+        protocolFromClient(Opcode::close, true, payload)
+            + protocolFromClient(Opcode::text, true, "after the close"));
+
+    check(inbound.size() == 1);
+    check(inbound[0].kind == ProtocolInboundKind::close);
+    check(inbound[0].status.code == 4002);
+    check(inbound[0].status.reason == "bye");
+    check(inbound[0].payload == payload);
+
+    check(protocolReadAll(reader, protocolFromClient(Opcode::text, true, "more"))
+              .empty());
+};
+
+auto tReaderBadClose =
+    test("WebSocketProtocol/aReaderRefusesAOneByteClosePayload") = []
+{
+    auto reader = protocolServerReader();
+    auto inbound = protocolReadAll(
+        reader, protocolFromClient(Opcode::close, true, std::string(1, '\x03')));
+
+    check(inbound.size() == 1);
+    check(protocolFailsWith(inbound, 1002));
+};
+
+auto tReaderStopsAfterFailure =
+    test("WebSocketProtocol/aReaderHandsOverNothingAfterAFailure") = []
+{
+    auto reader = protocolServerReader();
+    auto inbound = protocolReadAll(
+        reader,
+        protocolFromClient(Opcode::continuation, true, "x")
+            + protocolFromClient(Opcode::text, true, "never delivered"));
+
+    check(inbound.size() == 1);
+    check(protocolFailsWith(inbound, 1002));
+    check(protocolReadAll(reader, protocolFromClient(Opcode::text, true, "more"))
+              .empty());
 };
 } // namespace WebSocketProtocolTests
