@@ -68,6 +68,12 @@ bool flushMessageThread(Time::MS timeout)
     auto markerRan = std::make_shared<bool>(false);
     callAsync([markerRan] { *markerRan = true; });
 
+    if (!canWaitForEventLoop())
+    {
+        runEventLoopFor(Time::MS {0});
+        return *markerRan;
+    }
+
     return runEventLoopUntil(
         [&markerRan] { return *markerRan; }, timeout, Time::MS {1});
 }

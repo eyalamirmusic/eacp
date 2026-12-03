@@ -831,16 +831,10 @@ void webgpuWake(bool& done)
 
 void webgpuLogReadbackRefused()
 {
-    static auto logged = false;
-
-    if (logged)
-        return;
-
-    logged = true;
-    LOG("WebGPU: reading back from the GPU waits for it, which needs "
-        "eacp-core-nested-pump (eacp_web_executable(<app> NESTED_PUMP)); "
-        "Device::supportsReadback() is false, reads leave their destination "
-        "as it was and a snapshot is empty");
+    LOG_ONCE("WebGPU: reading back from the GPU waits for it, which needs "
+             "eacp-core-nested-pump (eacp_web_executable(<app> NESTED_PUMP)); "
+             "Device::supportsReadback() is false, reads leave their destination "
+             "as it was and a snapshot is empty");
 }
 
 std::uint64_t alignTo(std::uint64_t value, std::uint64_t alignment)

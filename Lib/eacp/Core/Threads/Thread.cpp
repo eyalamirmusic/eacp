@@ -36,9 +36,9 @@ bool threadApplyOptions(const ThreadOptions& options)
 
 [[maybe_unused]] void threadReportNoThreads()
 {
-    static auto reported = false;
+    static constinit auto reported = Logging::OnceFlag {};
 
-    if (std::exchange(reported, true))
+    if (!reported.claim())
         return;
 
     Console::printError("Thread::start: this platform has no threads "

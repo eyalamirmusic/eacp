@@ -272,6 +272,9 @@ auto tFlushRunsEarlierCallbacksInOrder =
 auto tFlushRunsCallbacksPostedFromAWorker =
     test("EventLoop/flush/runsCallbacksPostedFromAWorker") = []
 {
+    if constexpr (!eacp::Platform::hasThreads())
+        return;
+
     constexpr auto count = 200;
     auto order = std::make_shared<EA::Vector<int>>();
 

@@ -107,6 +107,7 @@ bool runEventLoopUntil(const std::function<bool()>& ready,
 // covered, though some may be handled while it pumps. Needs no running loop,
 // so it works in a headless test runner. Must be called on the main thread,
 // and not from inside another event-loop callback. Returns false if `timeout`
-// elapsed before everything ran.
+// elapsed before everything ran. Where canWaitForEventLoop() is false it makes
+// one pass over the queue instead of waiting.
 bool flushMessageThread(Time::MS timeout = Time::MS {10000});
 } // namespace eacp::Threads

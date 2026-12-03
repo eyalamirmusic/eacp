@@ -50,10 +50,19 @@ private:
     eacp::TemporaryFile file {".log"};
 };
 
-// All of them released at once, so they reach the body together.
+// All of them released at once, so they reach the body together. Without
+// threads (the web) each body runs in turn on this one.
 template <typename Body>
 void raceOnThreads(int count, Body body)
 {
+    if constexpr (!eacp::Platform::hasThreads())
+    {
+        for (auto i = 0; i < count; ++i)
+            body(i);
+
+        return;
+    }
+
     auto start = Gate {};
     auto threads = std::vector<Thread> {};
 

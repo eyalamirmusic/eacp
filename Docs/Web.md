@@ -362,7 +362,9 @@ the page having one thread) and once it has returned (a `postRun` clears it).
 `Threads::canWaitForEventLoop()` reports it. In a handler, a blocking call is
 refused and the handler carries on: `runFor` with a positive timeout prints
 once that the wait is skipped, drains what is queued and returns false;
-`runEventLoopUntil` gives up after that one slice; `Async::waitFor` throws
+`runEventLoopUntil` gives up after that one slice; `flushMessageThread` makes
+one `runFor(0)` pass, which runs everything posted before it, and so still
+returns true; `Async::waitFor` throws
 `AsyncError` unless the value is already there; the blocking network calls fail
 at once with their usual message; and the GPU waits take the path an
 executable without the pump takes. Work handed on with `callAsync` (a `Timer`,
@@ -815,8 +817,8 @@ node; `UITests` leaves out `ExitTests`, whose harness is a child process.
 Chrome as `GPUTests` does (below). The node-only link options are given per target, to the suites and
 `CpuComputeBench`, not to the whole `Tests/` directory, so an executable there
 that must also run in a page is not made node-only. What a platform without threads, processes or modules cannot run is left
-out of the source lists or self-skips: `ThreadTests` and `ThreadPoolTests` give
-way to `ThreadlessTests-Web.cpp`, which checks the refusing `Thread`, the
+out of the source lists or self-skips: `ThreadTests`, `ThreadPoolTests` and
+`MutexTests` give way to `ThreadlessTests-Web.cpp`, which checks the refusing `Thread`, the
 zero-thread pool, its inline waits, a running task counting as a pool thread,
 groups destroyed from their own task or callback, and `runAsync` without a
 thread; `ConsoleTests`, `BuildRunnerTests`, `DynamicLibraryTests`,

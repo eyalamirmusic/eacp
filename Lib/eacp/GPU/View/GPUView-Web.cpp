@@ -9,6 +9,7 @@
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/Graphics/Helpers/DisplayLink.h>
 #include <eacp/Graphics/Image/Image.h>
+#include <eacp/Graphics/Image/ImageOps.h>
 #include <eacp/Graphics/View/View-Linux.h>
 
 #include <algorithm>
@@ -600,40 +601,13 @@ Graphics::Image GPUView::renderNativeContent(float scale)
     const auto pixelCount =
         static_cast<std::size_t>(pixelWidth) * static_cast<std::size_t>(pixelHeight);
 
-    auto rgba = Vector<std::uint8_t>(static_cast<int>(pixelCount * 4));
-    texture.read(rgba.data());
+    auto bgra = Vector<std::uint8_t>(static_cast<int>(pixelCount * 4));
+    texture.read(bgra.data());
 
-    auto image = Graphics::Image {};
-    auto* dst = image.prepareForOverwrite(pixelWidth, pixelHeight);
+    const auto rowBytes = static_cast<std::size_t>(pixelWidth) * 4;
 
-    if (dst == nullptr)
-        return {};
-
-    for (auto pixel = std::size_t {0}; pixel < pixelCount; ++pixel)
-    {
-        const auto* src = rgba.data() + pixel * 4;
-        auto* out = dst + pixel * 4;
-        const auto a = src[3];
-
-        if (a == 0)
-        {
-            out[0] = out[1] = out[2] = out[3] = 0;
-            continue;
-        }
-
-        const auto straight = [a](std::uint8_t channel)
-        {
-            return static_cast<std::uint8_t>(
-                std::min(255, (channel * 255 + a / 2) / a));
-        };
-
-        out[0] = straight(src[2]);
-        out[1] = straight(src[1]);
-        out[2] = straight(src[0]);
-        out[3] = a;
-    }
-
-    return image;
+    return Graphics::imageFromPremultipliedBgra(
+        bgra.data(), pixelWidth, pixelHeight, rowBytes);
 }
 
 bool GPUView::renderNativeContentToTarget(void*, float)

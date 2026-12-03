@@ -1,4 +1,5 @@
 #include "Backend.h"
+#include "Protocol.h"
 
 #include <emscripten/emscripten.h>
 
@@ -107,7 +108,8 @@ public:
 
     void close(int code, const std::string& reason) override
     {
-        eacp_web_socket_close(id, webSocketWebCloseCode(code), reason.c_str());
+        auto fitted = std::string {Protocol::fittingCloseReason(reason)};
+        eacp_web_socket_close(id, webSocketWebCloseCode(code), fitted.c_str());
     }
 
 private:

@@ -5,7 +5,6 @@
 #include <NanoTest/NanoTest.h>
 
 #include <memory>
-#include <vector>
 
 namespace
 {
@@ -14,9 +13,9 @@ char** argValues = nullptr;
 
 constexpr auto preludeDeadline = eacp::Time::MS {5000};
 
-std::vector<NoPump::Prelude>& preludes()
+eacp::Vector<NoPump::Prelude>& preludes()
 {
-    static auto list = std::vector<NoPump::Prelude> {};
+    static auto list = eacp::Vector<NoPump::Prelude> {};
     return list;
 }
 
@@ -52,7 +51,7 @@ namespace NoPump
 {
 int prelude(Prelude body)
 {
-    preludes().push_back(std::move(body));
+    preludes().add(body);
     return static_cast<int>(preludes().size());
 }
 

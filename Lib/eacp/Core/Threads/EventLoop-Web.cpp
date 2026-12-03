@@ -4,6 +4,7 @@
 #include "ThreadPool.h"
 #include "../App/App.h"
 #include "../Utils/Console.h"
+#include "../Utils/Logging.h"
 #include "../Utils/Singleton.h"
 
 #include <emscripten/em_js.h>
@@ -201,9 +202,9 @@ void finishRootLoop(void*)
 // one would abort the program, so its wait is refused and it carries on.
 void refuseWaitOutsideMainStack()
 {
-    static auto said = false;
+    static constinit auto said = Logging::OnceFlag {};
 
-    if (std::exchange(said, true))
+    if (!said.claim())
         return;
 
     Console::printError(

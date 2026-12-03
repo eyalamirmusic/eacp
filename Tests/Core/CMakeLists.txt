@@ -33,6 +33,7 @@ set(core_test_sources
         FormatTests.cpp
         GeometryTests.cpp
         HashTests.cpp
+        LogOnceTests.cpp
         MathsTests.cpp
         MemoryMappedFileTests.cpp
         PlatformTests.cpp
@@ -101,14 +102,9 @@ endif ()
 
 # Without threads a Thread refuses to start and a ThreadPool runs its work on
 # the main thread, which ThreadlessTests-Web.cpp covers instead; a mutex or a
-# condition variable has nothing to exclude or wake. LogOnceTests races its
-# sites from many threads.
+# condition variable has nothing to exclude or wake.
 if (EACP_HAS_THREADS)
-    list(APPEND core_test_sources
-            LogOnceTests.cpp
-            MutexTests.cpp
-            ThreadPoolTests.cpp
-            ThreadTests.cpp)
+    list(APPEND core_test_sources MutexTests.cpp ThreadPoolTests.cpp ThreadTests.cpp)
 else ()
     list(APPEND core_test_sources ThreadlessTests-Web.cpp)
 endif ()
