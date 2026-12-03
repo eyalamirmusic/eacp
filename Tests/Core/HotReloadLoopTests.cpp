@@ -273,6 +273,60 @@ auto tExcludesOutputs =
     check(events.builds == 0);
 };
 
+// A staging folder inside the sources is left out of the watch however the
+// two are spelled, and a source change still builds.
+void checkStagingIsNotWatched(const Sandbox& sandbox,
+                              const FilePath& sourcesSpelling,
+                              const FilePath& stagingSpelling)
+{
+    check(eacp::Files::createDirectories(sandbox.sources()));
+
+    auto options = sandbox.options(HarnessScript {});
+    options.sources.directory = sourcesSpelling;
+    options.stagingDirectory = stagingSpelling;
+
+    auto loop = HotReloadLoop {options};
+    auto events = Events {loop};
+
+    writeTestFile(eacp::toStdPath(stagingSpelling / "Copy.cpp"), "x");
+    pumpFor(MS {300});
+    check(events.builds == 0, "a write to the staging folder started a build");
+
+    sandbox.touchSource("int x;");
+    check(events.waitForFinished(1));
+    check(events.builds == 1);
+}
+
+auto tExcludesOutputsSpelledWithDotDot =
+    test("HotReloadLoop/outputsInsideSourcesSpelledWithDotDotAreNotWatched") = []
+{
+    auto sandbox = Sandbox {};
+    check(eacp::Files::createDirectories(sandbox.root.path() / "Other"));
+
+    checkStagingIsNotWatched(sandbox,
+                             sandbox.root.path() / "Other" / ".." / "Sources",
+                             sandbox.sources() / "Staging");
+};
+
+#if defined(_WIN32)
+auto tExcludesOutputsSpelledOtherwise =
+    test("HotReloadLoop/outputsInsideSourcesSpelledOtherwiseAreNotWatched") = []
+{
+    auto sandbox = Sandbox {};
+    auto staging = sandbox.sources().str() + "/Staging";
+
+    for (auto& c: staging)
+    {
+        if (c == '\\')
+            c = '/';
+        else if (c >= 'A' && c <= 'Z')
+            c = static_cast<char>(c - 'A' + 'a');
+    }
+
+    checkStagingIsNotWatched(sandbox, sandbox.sources(), FilePath {staging});
+};
+#endif
+
 auto tClangSummary = test("HotReloadLoop/summaryPrefersALocatedClangError") = []
 {
     auto output = "[1/2] Building CXX object Layout.cpp.o\n"

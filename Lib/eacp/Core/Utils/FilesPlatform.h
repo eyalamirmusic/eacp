@@ -81,4 +81,22 @@ std::error_code replaceFileByMoving(const std::filesystem::path& from,
                                     const std::filesystem::path& to);
 #endif
 
+// The path Files::isWithin compares: absolute, symlinks followed as far as
+// they exist, lexically normal and with no trailing separator. Empty when path
+// is empty or cannot be resolved. Implemented in Files.cpp.
+std::filesystem::path resolvedPath(const FilePath& path);
+
+// Whether two elements of a resolved path name the same entry: ordinal and
+// ignoring case on Windows, whose filesystems fold case, exact elsewhere.
+#if defined(_WIN32)
+bool isSamePathElement(const std::filesystem::path& a,
+                       const std::filesystem::path& b);
+#else
+inline bool isSamePathElement(const std::filesystem::path& a,
+                              const std::filesystem::path& b)
+{
+    return a == b;
+}
+#endif
+
 } // namespace eacp::Detail
