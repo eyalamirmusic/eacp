@@ -158,10 +158,10 @@ void GradientRamps::bake(const Row& source, int row)
         // on the last.
         auto colour = colourAt(source.stops, (float) x / (float) (rampWidth - 1));
 
-        out[x * 4] = Graphics::unitToByte(colour.r);
-        out[x * 4 + 1] = Graphics::unitToByte(colour.g);
-        out[x * 4 + 2] = Graphics::unitToByte(colour.b);
-        out[x * 4 + 3] = Graphics::unitToByte(colour.a);
+        out[x * 4] = eacp::Graphics::unitToByte(colour.r);
+        out[x * 4 + 1] = eacp::Graphics::unitToByte(colour.g);
+        out[x * 4 + 2] = eacp::Graphics::unitToByte(colour.b);
+        out[x * 4 + 3] = eacp::Graphics::unitToByte(colour.a);
     }
 }
 
