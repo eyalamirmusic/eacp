@@ -572,11 +572,8 @@ struct Camera::Native
 
         if (!Android::hasPermission(cameraPermission))
         {
-            static auto warned = std::atomic<bool> {false};
-
-            if (!warned.exchange(true))
-                LOG("Camera: start() without the CAMERA permission; call "
-                    "Camera::requestPermission first");
+            LOG_ONCE("Camera: start() without the CAMERA permission; call "
+                     "Camera::requestPermission first");
 
             return false;
         }
