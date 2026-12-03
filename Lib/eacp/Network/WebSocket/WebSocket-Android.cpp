@@ -25,8 +25,6 @@ namespace
 
 constexpr auto webSocketChunkSize = jsize {64 * 1024};
 constexpr auto webSocketMaxHandshakeBytes = std::size_t {16 * 1024};
-constexpr auto webSocketMaxFrameHeader = std::int64_t {14};
-constexpr auto webSocketMaxCloseReason = std::size_t {123};
 
 struct WebSocketJavaSockets
 {
@@ -125,7 +123,7 @@ jint webSocketMilliseconds(Time::MS timeout)
 
 Protocol::Frame webSocketCloseFrame(int code, const std::string& reason)
 {
-    auto fitting = std::string_view {reason}.substr(0, webSocketMaxCloseReason);
+    auto fitting = Protocol::fittingCloseReason(reason);
     return {Protocol::Opcode::close, true, Protocol::encodeClose(code, fitting)};
 }
 
@@ -148,6 +146,7 @@ public:
         , sink(sinkToUse)
         , java(javaToUse)
         , key(Protocol::randomClientKey())
+        , reader(Protocol::Role::client, optionsToUse.maxMessageSize)
     {
     }
 
@@ -443,6 +442,7 @@ private:
         {
             auto frameForRead = Jni::LocalFrame {env, 8};
             auto more = false;
+            pending.clear();
 
             try
             {
@@ -462,97 +462,49 @@ private:
         }
     }
 
-    // Decodes every whole frame; false once the conversation is over. What
-    // is left is one partial frame, which may not outgrow the limit either.
-    bool drainFrames(std::string& pending)
+    // Hands the reader what arrived and acts on everything it settles; false
+    // once the conversation is over.
+    bool drainFrames(std::string_view arrived)
     {
-        try
-        {
-            while (auto decoded = Protocol::decode(pending))
-            {
-                pending.erase(0, (std::size_t) decoded->consumed);
+        reader.append(arrived);
 
-                if (!handleFrame(decoded->frame))
-                    return false;
-            }
-        }
-        catch (const Protocol::Error& e)
-        {
-            return failWithClose(1002, e.what());
-        }
-
-        auto partial = (std::int64_t) (assembled.size() + pending.size());
-
-        if (partial > options.maxMessageSize + webSocketMaxFrameHeader)
-            return rejectOversized();
+        while (auto inbound = reader.next())
+            if (!handleInbound(*inbound))
+                return false;
 
         return true;
     }
 
-    bool handleFrame(const Protocol::Frame& frame)
+    bool handleInbound(Protocol::Inbound& inbound)
     {
-        switch (frame.opcode)
+        using Kind = Protocol::Inbound::Kind;
+
+        switch (inbound.kind)
         {
-            case Protocol::Opcode::ping:
-                queueControl({Protocol::Opcode::pong, true, frame.payload});
+            case Kind::message:
+                sink->received(std::move(inbound.message));
                 return true;
 
-            case Protocol::Opcode::pong:
+            case Kind::ping:
+                queueControl({Protocol::Opcode::pong, true, inbound.payload});
                 return true;
 
-            case Protocol::Opcode::close:
-                return handleClose(frame.payload);
+            case Kind::pong:
+                return true;
 
-            default:
-                return handleData(frame);
-        }
-    }
+            case Kind::close:
+                queueCloseUnlessSent(
+                    {Protocol::Opcode::close, true, inbound.payload});
+                reportClosed(inbound.status.code, inbound.status.reason);
+                return false;
 
-    bool handleData(const Protocol::Frame& frame)
-    {
-        auto continues = frame.opcode == Protocol::Opcode::continuation;
+            case Kind::failure:
+                if (inbound.status.code == 1009)
+                    return rejectOversized();
 
-        if (continues != messageInProgress)
-            return failWithClose(1002, "A fragment out of sequence");
-
-        if (!continues)
-        {
-            messageInProgress = true;
-            messageType = frame.opcode == Protocol::Opcode::binary
-                              ? MessageType::binary
-                              : MessageType::text;
+                return failWithClose(inbound.status.code, inbound.status.reason);
         }
 
-        auto size = (std::int64_t) (assembled.size() + frame.payload.size());
-
-        if (size > options.maxMessageSize)
-            return rejectOversized();
-
-        assembled += frame.payload;
-
-        if (!frame.fin)
-            return true;
-
-        messageInProgress = false;
-        sink->received({std::exchange(assembled, {}), messageType});
-        return true;
-    }
-
-    bool handleClose(const std::string& payload)
-    {
-        auto status = CloseStatus();
-
-        try
-        {
-            status = Protocol::decodeClose(payload);
-        }
-        catch (const Protocol::Error& e)
-        {
-            return failWithClose(1002, e.what());
-        }
-
-        queueCloseUnlessSent({Protocol::Opcode::close, true, payload});
-        reportClosed(status.code, status.reason);
         return false;
     }
 
@@ -759,9 +711,7 @@ private:
     std::string key;
 
     std::string chosenProtocol;
-    std::string assembled;
-    MessageType messageType = MessageType::text;
-    bool messageInProgress = false;
+    Protocol::FrameReader reader;
     std::atomic<bool> terminalReported {false};
 
     Threads::Mutex mutex;

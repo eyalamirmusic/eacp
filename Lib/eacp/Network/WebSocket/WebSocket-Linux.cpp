@@ -79,21 +79,6 @@ size_t webSocketHeaderCallback(char* buffer, size_t size, size_t items, void* us
     return total;
 }
 
-std::string webSocketProtocolList(const Vector<std::string>& protocols)
-{
-    auto joined = std::string();
-
-    for (const auto& protocol: protocols)
-    {
-        if (!joined.empty())
-            joined += ", ";
-
-        joined += protocol;
-    }
-
-    return joined;
-}
-
 struct WebSocketCurlHeaders
 {
     WebSocketCurlHeaders() = default;
@@ -237,7 +222,9 @@ public:
         if (closeRequested.exchange(true))
             return;
 
-        queueOutbound(Protocol::encodeClose(code, reason), CURLWS_CLOSE);
+        queueOutbound(
+            Protocol::encodeClose(code, Protocol::fittingCloseReason(reason)),
+            CURLWS_CLOSE);
     }
 
 private:
@@ -265,10 +252,10 @@ private:
             curl_easy_setopt(handle, CURLOPT_TIMEOUT_MS, limit);
         }
 
-        for (const auto& [name, value]: options.headers)
+        for (const auto& [name, value]: Protocol::sendableHeaders(options.headers))
             requestHeaders.add(name + ": " + value);
 
-        auto protocols = webSocketProtocolList(options.protocols);
+        auto protocols = Protocol::protocolHeaderValue(options.protocols);
 
         if (!protocols.empty())
             requestHeaders.add("Sec-WebSocket-Protocol: " + protocols);

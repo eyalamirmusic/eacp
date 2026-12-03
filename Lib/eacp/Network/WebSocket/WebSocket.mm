@@ -2,6 +2,7 @@
 #import <Network/Network.h>
 
 #include "Backend.h"
+#include "Protocol.h"
 #include <eacp/Core/ObjC/AutoReleasePool.h>
 #include <eacp/Core/ObjC/Strings.h>
 #include <eacp/Core/Threads/Mutex.h>
@@ -24,37 +25,14 @@ namespace eacp::WebSocket
 namespace
 {
 
-constexpr auto webSocketMaxCloseReasonLength = 123;
-
 // A close frame Network.framework has no receive pending for is not held
 // back: it ends the connection as ENOTCONN instead, and its code and reason
 // are gone. So one receive covers the frame being delivered and the other
 // whatever the peer put behind it in the same read - a last message and a
 // goodbye being the pair that arrives that way.
 constexpr auto webSocketReceivesInFlight = 2;
-constexpr auto webSocketNormalClose = 1000;
 constexpr auto webSocketEmptyClose = 1005;
 constexpr auto webSocketAbnormalClose = 1006;
-
-// RFC 6455's close codes 1005 and 1006 are the two a peer may never put on
-// the wire, so an echo of either goes out as a plain 1000.
-int webSocketEchoableCode(int code)
-{
-    if (code == webSocketEmptyClose || code == webSocketAbnormalClose)
-        return webSocketNormalClose;
-
-    return code;
-}
-
-// §5.5: a close reason is what is left of a control frame's 125 bytes once
-// the code has taken two.
-std::string webSocketTrimReason(const std::string& reason)
-{
-    if ((int) reason.size() <= webSocketMaxCloseReasonLength)
-        return reason;
-
-    return reason.substr(0, (std::size_t) webSocketMaxCloseReasonLength);
-}
 
 bool webSocketIsSecureUrl(const std::string& url)
 {
@@ -141,7 +119,7 @@ nw_parameters_t webSocketParametersFor(const std::string& url,
     nw_ws_options_set_maximum_message_size(webSocket,
                                            (size_t) options.maxMessageSize);
 
-    for (const auto& [name, value]: options.headers)
+    for (const auto& [name, value]: Protocol::sendableHeaders(options.headers))
         nw_ws_options_add_additional_header(webSocket, name.c_str(), value.c_str());
 
     for (const auto& protocol: options.protocols)
@@ -240,7 +218,7 @@ public:
             return;
         }
 
-        sendClose(code, webSocketTrimReason(reason));
+        sendClose(code, std::string(Protocol::fittingCloseReason(reason)));
     }
 
     // The backend is going away: nothing the connection says from here on is
@@ -473,7 +451,7 @@ private:
 
         auto self = shared_from_this();
 
-        sendClose(webSocketEchoableCode(status), reason, ^(nw_error_t) {
+        sendClose(Protocol::echoableCloseCode(status), reason, ^(nw_error_t) {
           self->closeAnswered();
         });
 

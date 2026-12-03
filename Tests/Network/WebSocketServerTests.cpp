@@ -226,11 +226,20 @@ public:
 
     void sendUpgrade(const std::string& path, const std::string& extra = {})
     {
+        sendUpgradeWithConnection(path, "Upgrade", extra);
+    }
+
+    void sendUpgradeWithConnection(const std::string& path,
+                                   const std::string& connectionValue,
+                                   const std::string& extra = {})
+    {
         writeRaw("GET " + path
                  + " HTTP/1.1\r\n"
                    "Host: 127.0.0.1\r\n"
                    "Upgrade: websocket\r\n"
-                   "Connection: Upgrade\r\n"
+                   "Connection: "
+                 + connectionValue
+                 + "\r\n"
                    "Sec-WebSocket-Key: "
                  + webSocketServerExampleKey
                  + "\r\n"
@@ -241,6 +250,11 @@ public:
     void sendFrame(const WebSocketProtocolNames::Frame& frame)
     {
         writeRaw(WebSocketProtocolNames::encode(frame, true));
+    }
+
+    void sendUnmaskedFrame(const WebSocketProtocolNames::Frame& frame)
+    {
+        writeRaw(WebSocketProtocolNames::encode(frame, false));
     }
 
     std::string readHead(MS timeout = MS {5000})
@@ -346,6 +360,24 @@ std::unique_ptr<Server> webSocketServerListening(WebSocketServerRecord& record,
     auto server = std::make_unique<Server>(record.callbacks(), std::move(options));
     server->listen(0);
     return server;
+}
+
+// The server's answer to what the peer just sent: a close carrying 1002, and
+// the client gone with the same code and no message heard.
+bool webSocketServerFailedWith1002(WebSocketServerPeer& peer,
+                                   WebSocketServerRecord& record,
+                                   Server& server)
+{
+    auto answer = peer.readFrame();
+
+    if (!answer.has_value()
+        || answer->opcode != WebSocketProtocolNames::Opcode::close
+        || WebSocketProtocolNames::decodeClose(answer->payload).code != 1002)
+        return false;
+
+    return webSocketServerPumpUntil([&] { return record.disconnects == 1; })
+           && record.closes[0].second.code == 1002 && record.messages.empty()
+           && server.clientCount() == 0;
 }
 } // namespace
 
@@ -520,6 +552,113 @@ auto tServerFailsOnAReservedBit =
     check(webSocketServerPumpUntil([&] { return record.disconnects == 1; }));
     check(record.closes[0].second.code == 1002);
     check(server->clientCount() == 0);
+};
+
+auto tServerFailsOnALoneContinuation =
+    test("WebSocketServer/failsAContinuationWithNoMessageToContinue") = []
+{
+    auto record = WebSocketServerRecord();
+    auto server = webSocketServerListening(record);
+
+    auto peer = WebSocketServerPeer(server->boundPort());
+    peer.sendUpgrade("/lone");
+    check(!peer.readHead().empty());
+
+    peer.sendFrame({WebSocketProtocolNames::Opcode::continuation, true, "stray"});
+
+    check(webSocketServerFailedWith1002(peer, record, *server));
+};
+
+auto tServerFailsOnANewMessageMidway =
+    test("WebSocketServer/failsANewMessageBeforeTheLastOneEnds") = []
+{
+    auto record = WebSocketServerRecord();
+    auto server = webSocketServerListening(record);
+
+    auto peer = WebSocketServerPeer(server->boundPort());
+    peer.sendUpgrade("/interleaved");
+    check(!peer.readHead().empty());
+
+    peer.sendFrame({WebSocketProtocolNames::Opcode::text, false, "first half"});
+    peer.sendFrame({WebSocketProtocolNames::Opcode::text, true, "another"});
+
+    check(webSocketServerFailedWith1002(peer, record, *server));
+};
+
+auto tServerFailsOnAnUnmaskedFrame =
+    test("WebSocketServer/failsAClientFrameThatIsNotMasked") = []
+{
+    auto record = WebSocketServerRecord();
+    auto server = webSocketServerListening(record);
+
+    auto peer = WebSocketServerPeer(server->boundPort());
+    peer.sendUpgrade("/unmasked");
+    check(!peer.readHead().empty());
+
+    peer.sendUnmaskedFrame({WebSocketProtocolNames::Opcode::text, true, "plain"});
+
+    check(webSocketServerFailedWith1002(peer, record, *server));
+};
+
+auto tServerTakesSmallMessagesTogether =
+    test("WebSocketServer/manySmallMessagesInOneWriteAreNotTooBig") = []
+{
+    auto record = WebSocketServerRecord();
+
+    auto options = ServerOptions();
+    options.maxMessageSize = 1024;
+
+    auto server = webSocketServerListening(record, options);
+
+    auto peer = WebSocketServerPeer(server->boundPort());
+    peer.sendUpgrade("/many");
+    check(!peer.readHead().empty());
+
+    auto wire = std::string();
+
+    for (auto i = 0; i < 10; ++i)
+        wire += WebSocketProtocolNames::encode(
+            {WebSocketProtocolNames::Opcode::text, true, std::string(500, 'm')},
+            true);
+
+    peer.writeRaw(wire);
+
+    check(webSocketServerPumpUntil([&] { return record.messages.size() == 10; }));
+    check(record.disconnects == 0);
+};
+
+auto tServerConnectionTokenList =
+    test("WebSocketServer/acceptsUpgradeAmongOtherConnectionTokens") = []
+{
+    auto record = WebSocketServerRecord();
+    auto server = webSocketServerListening(record);
+
+    auto peer = WebSocketServerPeer(server->boundPort());
+    peer.sendUpgradeWithConnection("/tokens", "keep-alive, Upgrade");
+
+    auto head = peer.readHead();
+    check(webSocketServerHeadHas(head, "HTTP/1.1 101 Switching Protocols\r\n"));
+    check(webSocketServerPumpUntil([&] { return record.connects == 1; }));
+};
+
+auto tServerConnectionSubstring =
+    test("WebSocketServer/refusesAConnectionThatOnlyContainsUpgrade") = []
+{
+    auto record = WebSocketServerRecord();
+    auto server = webSocketServerListening(record);
+
+    for (auto value: {"notupgrade", "upgrade-insecure", "keep-alive"})
+    {
+        auto peer = WebSocketServerPeer(server->boundPort());
+        peer.sendUpgradeWithConnection("/substring", value);
+
+        auto head = peer.readHead();
+        check(webSocketServerHeadHas(head, "HTTP/1.1 400 Bad Request\r\n"));
+        check(peer.waitForEnd());
+    }
+
+    webSocketServerPumpFor(webSocketServerQuietPeriod);
+    check(record.connects == 0);
 };
 
 auto tServerEchoesAClose = test("WebSocketServer/echoesTheCloseAPeerSent") = []
