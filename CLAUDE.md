@@ -28,33 +28,12 @@ the README.
 
 ## Platform coverage
 
-Nine capability variables, decided once in the top-level `CMakeLists.txt`, are
-what `Lib`, `Apps` and `Tests` read instead of restating the platform test:
-
-- `EACP_HAS_DRAW` → `Graphics` (with `EmbeddedView`), `Tests/Graphics` →
-  Apple, Windows, Linux, Android, the web
-- `EACP_HAS_GPU` → `GPU`, `GPUWidgets`, `Sprites`, `Apps/GPU`, `Apps/Plugins`
-  → same as DRAW
-- `EACP_HAS_TEXT` → `Text`, `UI`, `SVG`, `Apps/UI`, `Apps/SVG` → same as DRAW
-  (`TEXT` implies `GPU` implies `DRAW`)
-- `EACP_HAS_CONTEXT` → the platform 2D tier (`Graphics::Context`, `Font`,
-  `TextMetrics`, `TextInput`, retained layers), `Apps/Graphics` → Apple and
-  Windows only
-- `EACP_HAS_CAPTURE` → `Camera`, `CameraView`, `Video`, `VideoView` → Apple,
-  Windows, Android (`Video`/`VideoView` not on iOS or Android)
-- `EACP_HAS_WEBVIEW` → the native `WebView` → Apple, Windows, and desktop Linux
-  where WebKitGTK 4.1 or WPE WebKit 2.0 is found
-- `EACP_HAS_COREML` → `eacp-ml`, `MLTests`, `Apps/ML` → Apple only
-- `EACP_HAS_THREADS` → threads a body runs on (code asks
-  `Platform::hasThreads()`) → everywhere but the web
-- `EACP_HAS_SOCKETS` → eacp's own sockets: HTTP/WebSocket servers, TCP, IPC,
-  `eacp-network-json`, the RPC transports (a PUBLIC define on `eacp-network`)
-  → everywhere but the web
-
-`Core` and `Network` (its client half on the web, over `fetch()`) build
-everywhere, as do the device-free `eacp-gpu-codegen`,
-`eacp-cpu-compute`, `eacp-webview-bridge` and `eacp-ml-graph`. The full table,
-the dependencies and the CI lanes are in `Docs/Build.md`.
+`Lib`, `Apps` and `Tests` gate on the capability variables `EACP_HAS_DRAW`,
+`_GPU`, `_TEXT`, `_CONTEXT`, `_CAPTURE`, `_WEBVIEW`, `_COREML`, `_THREADS` and
+`_SOCKETS` (set once in the top-level `CMakeLists.txt`), never on a platform
+test of their own; `_THREADS` and `_SOCKETS` are off only on the web. Which
+platform has which, and what builds everywhere: `Docs/Build.md`, "Capability
+variables".
 
 ## Build Commands
 
@@ -76,50 +55,29 @@ Output executables:
 
 ### Build Options
 
-Full text of every option: `Docs/Build.md`, "Options".
+Every option in full: `Docs/Build.md`, "Options". The ones Claude acts on:
 
-- `EACP_UNITY_BUILD` (default `OFF`): a unity build collapses the per-file
-  entries in `compile_commands.json` that LSP tooling reads, so Claude must
-  keep it off, and pass `-DEACP_UNITY_BUILD=OFF` explicitly so a cached `ON` in
-  an existing build directory does not survive a reconfigure.
-- `EACP_UNITY_BUILD_TESTS` (default `OFF`): unity-builds the tests; Claude
-  keeps it off for normal work. But code must stay unity-safe: a unity batch is
-  one translation unit, so every file-local name in a test source — anonymous
-  namespace helpers, `using` aliases, `t…` registrations — must be unique
-  within its target. Shared helpers go in the directory's `Common.h` (or a
-  header beside it); a file whose helpers would collide wraps its body in a
-  namespace named after it (`namespace MipmapTests`, with an
-  `EACP_SHADER_VALUE` outside it naming the type qualified). This holds for
-  platform-only sources (`-Linux`, `-Windows`, `-Android`, `-iOS`) too, which
-  are unity-built only on their own CI lanes. `-DEACP_UNITY_BUILD_TESTS=ON
-  -DCMAKE_UNITY_BUILD_BATCH_SIZE=0` shows every collision at once.
-- `EACP_CI_BUILD` (default `OFF`): forces every project's unity flag on to
-  reproduce CI exactly. For reproducing CI only, never for LSP-backed work.
-- `EACP_PCH` (default `OFF`): one shared STL precompiled header; `<windows.h>`
-  is deliberately not in it.
-- `EACP_VERBOSE_CONFIGURE` (default `OFF`): prints the finder/probe detail a
-  clean configure hides.
-- `EACP_BUILD_SPIRV` (default `ON` on Linux only): builds `eacp-spirv`
-  (glslang); `ON` on a Mac turns the GLSL compile checks on.
-- `EACP_WEBVIEW_DEV` (default `OFF`): webview apps use the Vite dev server
-  instead of embedded resources.
-- `EACP_HOT_RELOAD` (default `OFF`): dev or static mode for apps wired with
-  `eacp_add_hot_reload`; `Docs/HotReload.md` is the whole account.
-- `EACP_PRECOMPILE_SHADERS` (default `ON`): build-time shader blobs for apps
-  wired with `eacp_add_precompiled_shaders`.
-- Web only (`emcmake cmake`, or Emscripten's toolchain file):
-  `EACP_WEB_SINGLE_FILE` (default `ON`, wasm embedded in the `.js` so a page
-  opens from `file://`), `EACP_WEB_DEFAULT_FONTS` (default `ON`, bundled
-  DejaVu), `EACP_WEB_TEST_NODE` and `EACP_WEB_CHROME`; `Docs/Build.md`, "Web".
+- Keep `EACP_UNITY_BUILD` off, and pass `-DEACP_UNITY_BUILD=OFF` explicitly so
+  a cached `ON` does not survive a reconfigure: a unity build collapses the
+  per-file `compile_commands.json` entries LSP tooling reads.
+- Keep `EACP_UNITY_BUILD_TESTS` off, but write unity-safe tests: a batch is one
+  translation unit, so every file-local name in a test source (anonymous
+  namespace helpers, `using` aliases, `t…` registrations) must be unique within
+  its target. Shared helpers go in the directory's `Common.h` (or a header
+  beside it); a file whose helpers would collide wraps its body in a namespace
+  named after it (`namespace MipmapTests`, with an `EACP_SHADER_VALUE` outside
+  it naming the type qualified). This holds for platform-only sources
+  (`-Linux`, `-Windows`, `-Android`, `-iOS`) too, unity-built only on their own
+  CI lanes. `-DEACP_UNITY_BUILD_TESTS=ON -DCMAKE_UNITY_BUILD_BATCH_SIZE=0`
+  shows every collision at once.
+- `EACP_CI_BUILD` turns all unity flags on: for reproducing CI only, never for
+  LSP-backed work.
+- Web builds (`emcmake cmake`) have options of their own: `Docs/Build.md`,
+  "Web".
 
-### Local Miro source
-
-Pass `-DCPM_Miro_SOURCE=$HOME/Code/Miro` (likewise `CPM_ESIMD_SOURCE`) to build
-against a local checkout. Use `$HOME`, not `~`: CMake does not expand `~`, and
-shell tilde expansion is suppressed inside quotes, so
-`-DCPM_Miro_SOURCE="~/Code/Miro"` silently configures against a non-existent
-path and fails later with errors like `Unknown CMake command
-"miro_add_type_export"`.
+A local Miro or ESIMD checkout (`-DCPM_<Name>_SOURCE=$HOME/...`, `$HOME` not
+`~`): `Docs/Build.md`, "A local Miro source" (ESIMD's flag is under
+"Dependencies").
 
 ## Architecture
 
@@ -140,7 +98,9 @@ are checked before `UNIX`, which both also set.
   form (`.joinAtShutdown = false` for work that can block indefinitely).
 - GPU rendering inside a component tree goes through `UI::GPUComponent`, never
   a native child `GPUView`.
-- Give std::function members a non-null default, so call sites never null-check.
+- Give std::function members a non-null default — a no-op lambda, or one
+  returning an empty value (e.g. `[] { return Image {}; }`) — so call sites
+  invoke them directly without null checks.
 - New example apps use `eacp_add_app`; an app is a struct passed to
   `Apps::run<T>()` (or `Graphics::runWindowedApp<MyView>()` for one view).
 - Linux: code that means the Vulkan backend and its GLSL asks
@@ -198,18 +158,12 @@ are checked before `UNIX`, which both also set.
 
 ## Code Style
 
-Before writing a helper, read `Docs/Toolbox.md`.
-
 Always use the most modern C++ and RAII practices.
-Use auto for variables and whenever possible.
-Don't use auto for functions and member functions
+Use auto for variables whenever possible, but not for functions and member
+functions.
 
-Don't use comments unless absolutely needed. Use named functions to make code self documenting.
-
-Give std::function members a non-null default — a no-op lambda, or one
-returning an empty value (e.g. `[] { return Image {}; }`) — so call sites
-invoke them directly without null checks.
-
+Don't use comments unless absolutely needed. Use named functions to make code
+self documenting.
 
 Enforced via `.clang-format`:
 - Allman brace style
