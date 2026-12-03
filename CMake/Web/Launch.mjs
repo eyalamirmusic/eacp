@@ -13,6 +13,7 @@
 // In the browser and headless modes the page relays the app's output and exit
 // code back, so this prints the same lines node would and exits with the
 // app's code; an app that never exits is served until this is interrupted.
+// A headless run that fails also prints the end of Chrome's own log.
 //
 //   --companion <script.mjs>   start `node <script.mjs> serve` first, wait for
 //                              the JSON line with a baseUrl it prints, append
@@ -40,6 +41,48 @@ let appExitCode = null;
 const cleanups = [];
 let finishing = false;
 
+// Headless Chrome's own log, printed when a run fails: the last lines naming
+// the GPU stack wherever they fell, then the tail.
+const chromeLog = {tail: [], matches: [], partial: ''};
+const chromeLogTailLines = 400;
+const chromeLogMatchLines = 200;
+const chromeLogPattern = /gpu|dawn|vulkan|swiftshader|lost|crash|fatal|error/i;
+
+function keepLast(lines, line, count)
+{
+    lines.push(line);
+
+    if (lines.length > count)
+        lines.shift();
+}
+
+function keepChromeLog(chunk)
+{
+    const lines = (chromeLog.partial + chunk).split('\n');
+    chromeLog.partial = lines.pop();
+
+    for (const line of lines)
+    {
+        keepLast(chromeLog.tail, line, chromeLogTailLines);
+
+        if (chromeLogPattern.test(line))
+            keepLast(chromeLog.matches, line, chromeLogMatchLines);
+    }
+}
+
+function printChromeLog()
+{
+    keepChromeLog('\n');
+
+    if (chromeLog.tail.length === 0)
+        return;
+
+    console.error(`launch: Chrome's log, the GPU lines (last ${chromeLogMatchLines}):`);
+    chromeLog.matches.forEach(line => console.error(`  ${line}`));
+    console.error(`launch: Chrome's log, the tail (last ${chromeLogTailLines} lines):`);
+    chromeLog.tail.forEach(line => console.error(`  ${line}`));
+}
+
 function fail(message, code = 1)
 {
     console.error(`launch: ${message}`);
@@ -58,6 +101,9 @@ async function finish(code)
         try { await cleanup(); }
         catch (error) { console.error(`launch: cleanup failed: ${error.message}`); }
     }
+
+    if (code !== 0)
+        printChromeLog();
 
     for (const stream of [process.stdout, process.stderr])
         await new Promise(resolve => stream.write('', resolve));
@@ -504,7 +550,8 @@ function headlessGpuFlags(webgpu)
         return ['--disable-gpu'];
 
     const vulkan = process.platform === 'linux' ? ['--enable-features=Vulkan'] : [];
-    return ['--enable-unsafe-webgpu', ...vulkan];
+    const verbose = ['--vmodule=*/gpu/*=1,*/dawn/*=1,*/webgpu/*=1'];
+    return ['--enable-unsafe-webgpu', ...vulkan, ...verbose];
 }
 
 function startHeadlessChrome(executable, url, webgpu)
@@ -512,13 +559,14 @@ function startHeadlessChrome(executable, url, webgpu)
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'eacp-launch-chrome-'));
     const chrome = spawn(executable,
                          ['--headless=new', '--no-first-run', '--no-default-browser-check',
-                          ...headlessGpuFlags(webgpu), `--user-data-dir=${profile}`, url],
+                          '--enable-logging=stderr', ...headlessGpuFlags(webgpu),
+                          `--user-data-dir=${profile}`, url],
                          {stdio: ['ignore', 'pipe', 'pipe'],
                           detached: process.platform !== 'win32'});
-    let log = '';
-    const keep = chunk => { log = (log + chunk).slice(-4000); };
-    chrome.stdout.on('data', keep);
-    chrome.stderr.on('data', keep);
+    chrome.stdout.setEncoding('utf8');
+    chrome.stderr.setEncoding('utf8');
+    chrome.stdout.on('data', keepChromeLog);
+    chrome.stderr.on('data', keepChromeLog);
 
     process.on('exit', () => killChromeNow(chrome));
     cleanups.push(async () =>
@@ -536,7 +584,7 @@ function startHeadlessChrome(executable, url, webgpu)
     chrome.on('exit', code =>
     {
         if (!finishing)
-            fail(`Chrome exited (${code}) before the app did\n${log}`);
+            fail(`Chrome exited (${code}) before the app did`);
     });
 }
 
