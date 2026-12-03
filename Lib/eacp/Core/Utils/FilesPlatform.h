@@ -38,6 +38,12 @@ FilePath systemTarget(const FilePath& path);
 bool openWithSystem(const FilePath& target);
 bool revealInFileManager(const FilePath& target);
 
+// The platform half of Apps::openExternalURL on the desktop, beside the file
+// opener it shares its launch with: false for an empty URL, one the system
+// cannot parse, or a launch that did not start. iOS and Android open URLs
+// through their own App files, and answer false here.
+bool openUrlWithSystem(const std::string& url);
+
 // writeFileAtomically's last step: the file at from takes the place of the one
 // at to in a single rename, so to is always either the old file or the new
 // one. std::filesystem::rename everywhere but Windows, whose half is in
@@ -73,6 +79,24 @@ std::error_code replaceFileWithPosixSemantics(const std::filesystem::path& from,
                                               bool ignoringReadOnly = true);
 std::error_code replaceFileByMoving(const std::filesystem::path& from,
                                     const std::filesystem::path& to);
+#endif
+
+// The path Files::isWithin compares: absolute, symlinks followed as far as
+// they exist, lexically normal and with no trailing separator. Empty when path
+// is empty or cannot be resolved. Implemented in Files.cpp.
+std::filesystem::path resolvedPath(const FilePath& path);
+
+// Whether two elements of a resolved path name the same entry: ordinal and
+// ignoring case on Windows, whose filesystems fold case, exact elsewhere.
+#if defined(_WIN32)
+bool isSamePathElement(const std::filesystem::path& a,
+                       const std::filesystem::path& b);
+#else
+inline bool isSamePathElement(const std::filesystem::path& a,
+                              const std::filesystem::path& b)
+{
+    return a == b;
+}
 #endif
 
 } // namespace eacp::Detail

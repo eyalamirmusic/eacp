@@ -205,26 +205,24 @@ bool EventLoop::runFor(Time::MS timeout)
 
     auto deadline = Time::Deadline {timeout};
 
-    while (! s_quitRequested)
+    // The first pass runs whatever the deadline: a run loop given no time
+    // still runs the blocks already queued, so callAsync work posted before
+    // the call is never skipped.
+    do
     {
-        if (deadline.expired())
-        {
-            s_nestedDepth--;
-            return false;
-        }
-
         dispatchPendingEvents();
 
-        if (s_quitRequested || deadline.expired())
-            continue;
+        if (s_quitRequested)
+            break;
 
         auto remainingSecs = (double) deadline.remaining().count / 1000.0;
         CFRunLoopRunInMode(kCFRunLoopDefaultMode, remainingSecs, true);
-    }
+    } while (! s_quitRequested && ! deadline.expired());
 
+    auto stopped = s_quitRequested;
     s_quitRequested = false;
     s_nestedDepth--;
-    return true;
+    return stopped;
 }
 
 void EventLoop::quit()
@@ -279,12 +277,12 @@ void Detail::resumeQuitAfterModal()
 bool isEventLoopRunning()
 {
     return s_inRootRunLoop || s_nestedDepth > 0
-           || getEnvValue("EACP_ROOT_LOOP") == "1";
+           || getEnvFlag("EACP_ROOT_LOOP");
 }
 
 void stopProcessRootLoop()
 {
-    if (getEnvValue("EACP_ROOT_LOOP") != "1")
+    if (!getEnvFlag("EACP_ROOT_LOOP"))
         return;
 
     // NSApp is shared by every copy in the process, so stopping it from

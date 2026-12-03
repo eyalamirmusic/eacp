@@ -1,3 +1,4 @@
+#include <eacp/Core/Utils/Environment.h>
 #include <eacp/GPU/Windows/D3D12Context.h>
 #include <eacp/GPUWidgets/GPUWidgets.h>
 #include <eacp/GPUWidgets/Path/CoverageKernel.h>
@@ -63,12 +64,7 @@ bool enableGpuBasedValidation()
 
 bool validationIsRequired()
 {
-    auto length = std::size_t {0};
-    char value[8] = {};
-
-    return getenv_s(&length, value, sizeof(value), "EACP_REQUIRE_GPU_VALIDATION")
-               == 0
-           && length > 1 && std::string(value) != "0";
+    return getEnvFlag("EACP_REQUIRE_GPU_VALIDATION");
 }
 
 ID3D12Device* nativeDevice()

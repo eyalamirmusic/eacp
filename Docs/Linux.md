@@ -242,7 +242,10 @@ libxcb-xinput-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev
 pkg-config` on Debian/Ubuntu,
 `weston` and `xvfb` to run the window tests without a desktop
 (`Scripts/with-weston` and `Scripts/with-xvfb`, which are also `with-weston` and
-`with-xvfb` in the image) with `libxcb-xtest0-dev` for the X11 suite's own
+`with-xvfb` in the image; `with-weston` takes Weston's GL renderer where a
+`/dev/dri/renderD*` node exists, since a hardware Vulkan device cannot present
+to the no-op one, falls back to no-op otherwise, and
+`EACP_WESTON_RENDERER=gl|noop` forces one) with `libxcb-xtest0-dev` for the X11 suite's own
 synthetic input, and fonts for the text tests to resolve —
 `fonts-dejavu-core fonts-dejavu-extra
 fonts-droid-fallback fonts-noto-color-emoji`. Bitmap (CBDT/sbix) and COLRv0
@@ -262,8 +265,8 @@ both harnesses would leave every `GPUView` dark (Mesa reports no surface
 support on X11, and fails the Wayland surface with
 `VK_ERROR_SURFACE_LOST_KHR`). `with-weston` therefore starts Weston with its GL
 renderer wherever a DRM render node exists, so the driver presents through
-dmabuf as it does to a desktop, and falls back to the default renderer with
-`MESA_VK_WSI_DEBUG=sw` when that renderer cannot start; `with-xvfb` always sets
+dmabuf as it does to a desktop, and falls back to the no-op renderer when that
+one cannot start (`EACP_WESTON_RENDERER=gl|noop` forces one); `with-xvfb` always sets
 `MESA_VK_WSI_DEBUG=sw`, Mesa's software presentation, which copies each image
 through shared memory. Lavapipe presents that way regardless, so CI is
 unchanged. Outside the harnesses a `GPUView` on such a server logs once per

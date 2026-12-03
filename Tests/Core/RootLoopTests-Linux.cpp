@@ -172,7 +172,7 @@ auto tPluginAppQuitStopsTheRootLoop =
 auto tMarkerIsClearedWhenTheRootLoopExits =
     test("RootLoop/markerIsClearedWhenTheRootLoopExits") = []
 {
-    check(getEnvValue("EACP_ROOT_LOOP") != "1");
+    check(!getEnvFlag("EACP_ROOT_LOOP"));
     check(getEnv("EACP_ROOT_LOOP_BRIDGE") == std::nullopt);
 
     auto markerInsideLoop = std::string {};

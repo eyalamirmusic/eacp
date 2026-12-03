@@ -10,6 +10,7 @@
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Graphics/Helpers/DisplayLink.h>
 #include <eacp/Graphics/Image/Image.h>
+#include <eacp/Graphics/Image/ImageOps.h>
 #include <eacp/Graphics/View/View-Linux.h>
 
 #include <algorithm>
@@ -346,14 +347,8 @@ struct GPUView::Native
 
     static void reportNoPresentation()
     {
-        static auto reported = false;
-
-        if (reported)
-            return;
-
-        reported = true;
-        LOG("Vulkan: no swapchain support on this device, so a GPUView renders "
-            "off-screen only");
+        LOG_ONCE("Vulkan: no swapchain support on this device, so a GPUView "
+                 "renders off-screen only");
     }
 
     VkSurfaceFormatKHR chooseFormat(VkPhysicalDevice physical) const
@@ -1147,41 +1142,10 @@ Graphics::Image GPUView::renderNativeContent(float scale)
 
     texture.read(bgra.data());
 
-    auto image = Graphics::Image {};
-    auto* dst = image.prepareForOverwrite(pixelWidth, pixelHeight);
+    const auto rowBytes = static_cast<std::size_t>(pixelWidth) * 4;
 
-    if (dst == nullptr)
-        return {};
-
-    for (auto pixel = std::size_t {0}; pixel < pixelCount; ++pixel)
-    {
-        const auto* src = bgra.data() + pixel * 4;
-        auto* out = dst + pixel * 4;
-
-        const auto b = src[0];
-        const auto g = src[1];
-        const auto r = src[2];
-        const auto a = src[3];
-
-        if (a == 0)
-        {
-            out[0] = out[1] = out[2] = out[3] = 0;
-            continue;
-        }
-
-        const auto straight = [a](std::uint8_t channel)
-        {
-            return static_cast<std::uint8_t>(
-                std::min(255, (channel * 255 + a / 2) / a));
-        };
-
-        out[0] = straight(r);
-        out[1] = straight(g);
-        out[2] = straight(b);
-        out[3] = a;
-    }
-
-    return image;
+    return Graphics::imageFromPremultipliedBgra(
+        bgra.data(), pixelWidth, pixelHeight, rowBytes);
 }
 
 bool GPUView::renderNativeContentToTarget(void*, float)

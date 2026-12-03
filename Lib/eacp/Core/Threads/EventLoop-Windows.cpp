@@ -1,4 +1,4 @@
-#include "../Utils/WinInclude.h"
+#include "../Utils/UniqueHandle-Windows.h"
 
 #include "EventLoop.h"
 #include "CallAfter.h"
@@ -32,6 +32,11 @@ constexpr UINT WM_EACP_STOP_LOOP = WM_APP + 0x42E0;
 // menus, modal dialogs — so deferred work doesn't starve while one of
 // those is on screen.
 constexpr UINT WM_EACP_RUN_PENDING = WM_APP + 0x42E1;
+
+// Posted by runFor behind the messages already queued when it starts. Posted
+// messages are retrieved in order, so whichever pump takes it has handled
+// every message before it.
+constexpr UINT WM_EACP_QUEUED_END = WM_APP + 0x42E2;
 
 struct EventLoopState
 {
@@ -120,6 +125,59 @@ static bool isRunPendingThreadMessage(const MSG& msg)
     return msg.message == WM_EACP_RUN_PENDING && msg.hwnd == nullptr;
 }
 
+struct QueuedMessagesPass
+{
+    WPARAM id = 0;
+    bool reachedEnd = false;
+    QueuedMessagesPass* outer = nullptr;
+};
+
+static thread_local QueuedMessagesPass* innermostQueuedPass = nullptr;
+static thread_local WPARAM lastQueuedPassId = 0;
+
+static LPARAM thisCopysQueuedEndTag()
+{
+    return reinterpret_cast<LPARAM>(&getEventLoopState());
+}
+
+static bool isQueuedEndMarker(const MSG& msg)
+{
+    return msg.message == WM_EACP_QUEUED_END && msg.hwnd == nullptr
+           && msg.lParam == thisCopysQueuedEndTag();
+}
+
+// A nested pump may take an outer pass's marker; the outer pass then has
+// nothing left to wait for. A marker whose pass has already returned is
+// dropped.
+static void markQueuedPassEnded(const MSG& msg)
+{
+    for (auto* pass = innermostQueuedPass; pass != nullptr; pass = pass->outer)
+        if (pass->id == msg.wParam)
+            pass->reachedEnd = true;
+}
+
+struct ScopedQueuedMessagesPass
+{
+    ScopedQueuedMessagesPass()
+    {
+        pass.id = ++lastQueuedPassId;
+        pass.outer = innermostQueuedPass;
+        innermostQueuedPass = &pass;
+
+        PostThreadMessageW(GetCurrentThreadId(),
+                           WM_EACP_QUEUED_END,
+                           pass.id,
+                           thisCopysQueuedEndTag());
+    }
+
+    ~ScopedQueuedMessagesPass() { innermostQueuedPass = pass.outer; }
+
+    ScopedQueuedMessagesPass(const ScopedQueuedMessagesPass&) = delete;
+    ScopedQueuedMessagesPass& operator=(const ScopedQueuedMessagesPass&) = delete;
+
+    QueuedMessagesPass pass;
+};
+
 // The message-only window's class: registered once per copy against this
 // image's HINSTANCE, and unregistered by detachCurrentThreadAsMain, since a class
 // whose procedure lives in an unloaded image would otherwise stay registered
@@ -198,27 +256,23 @@ static void unregisterMessageWindowClass()
 // exits, or even Explorer restarting after a crash, would otherwise take it down.
 static DWORD getParentProcessId()
 {
-    auto snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snapshot == INVALID_HANDLE_VALUE)
+    const auto snapshot =
+        Windows::UniqueHandle {CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)};
+    if (!snapshot)
         return 0;
 
     auto entry = PROCESSENTRY32W {};
     entry.dwSize = sizeof(entry);
     auto self = GetCurrentProcessId();
-    auto parent = DWORD {0};
 
-    if (Process32FirstW(snapshot, &entry))
+    if (Process32FirstW(snapshot.get(), &entry))
         do
         {
             if (entry.th32ProcessID == self)
-            {
-                parent = entry.th32ParentProcessID;
-                break;
-            }
-        } while (Process32NextW(snapshot, &entry));
+                return entry.th32ParentProcessID;
+        } while (Process32NextW(snapshot.get(), &entry));
 
-    CloseHandle(snapshot);
-    return parent;
+    return 0;
 }
 
 // Same graceful quit the window's close button drives; callAsync posts to the
@@ -256,29 +310,27 @@ static void startParentDeathWatchdog(ParentDeathWatchdog& watchdog)
     if (parentPid == 0)
         return;
 
-    auto parent = OpenProcess(SYNCHRONIZE, FALSE, parentPid);
+    auto parent = Windows::UniqueHandle {OpenProcess(SYNCHRONIZE, FALSE, parentPid)};
     if (!parent)
         return;
 
     // If the parent has already exited (e.g. a spawn-and-exit launcher), the
     // process the IDE actually tracks is elsewhere — don't watch, or we'd quit a
     // legitimately-running app immediately.
-    if (WaitForSingleObject(parent, 0) != WAIT_TIMEOUT)
-    {
-        CloseHandle(parent);
+    if (WaitForSingleObject(parent.get(), 0) != WAIT_TIMEOUT)
         return;
-    }
 
     auto wait = HANDLE {};
 
-    if (!RegisterWaitForSingleObject(
-            &wait, parent, quitOnParentDeath, nullptr, INFINITE, WT_EXECUTEONLYONCE))
-    {
-        CloseHandle(parent);
+    if (!RegisterWaitForSingleObject(&wait,
+                                     parent.get(),
+                                     quitOnParentDeath,
+                                     nullptr,
+                                     INFINITE,
+                                     WT_EXECUTEONLYONCE))
         return;
-    }
 
-    watchdog.parent = parent;
+    watchdog.parent = parent.release();
     watchdog.wait = wait;
 }
 
@@ -340,6 +392,62 @@ void initLoopThread()
     PostMessageW(
         getEventLoopState().messageWindow.load(), WM_EACP_RUN_PENDING, 0, 0);
 }
+
+// False when the message ends the pump: WM_EACP_STOP_LOOP, or WM_QUIT, which is
+// re-posted so the outer run() also sees it and shuts the process down cleanly.
+bool dispatchPumpedMessage(const MSG& msg)
+{
+    if (msg.message == WM_QUIT)
+    {
+        PostQuitMessage(static_cast<int>(msg.wParam));
+        return false;
+    }
+
+    if (msg.message == WM_EACP_STOP_LOOP)
+        return false;
+
+    if (isRunPendingThreadMessage(msg))
+    {
+        getPendingCallbacks().run();
+        return true;
+    }
+
+    if (isQueuedEndMarker(msg))
+    {
+        markQueuedPassEnded(msg);
+        return true;
+    }
+
+    TranslateMessage(&msg);
+    DispatchMessage(&msg);
+    return true;
+}
+
+// Whatever the deadline, so a runFor that starts late or is given no time
+// still handles what was posted before it. Messages posted during the pass
+// queue up behind its marker and are left to the timed loop.
+bool pumpMessagesAlreadyQueued()
+{
+    auto scope = ScopedQueuedMessagesPass {};
+    auto msg = MSG();
+
+    while (!scope.pass.reachedEnd && PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE))
+        if (!dispatchPumpedMessage(msg))
+            return false;
+
+    return true;
+}
+
+bool pumpMessagesUntil(const Time::Deadline& deadline)
+{
+    auto msg = MSG();
+
+    while (!deadline.expired() && PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE))
+        if (!dispatchPumpedMessage(msg))
+            return false;
+
+    return true;
+}
 } // namespace
 
 void EventLoop::run()
@@ -398,59 +506,25 @@ bool EventLoop::runFor(Time::MS timeout)
                                            }};
 
     auto deadline = Time::Deadline {timeout};
-    auto timedOut = false;
-    auto running = true;
 
-    while (running)
+    if (!pumpMessagesAlreadyQueued())
+        return true;
+
+    while (!deadline.expired())
     {
-        if (deadline.expired())
-        {
-            timedOut = true;
-            break;
-        }
-
         auto remaining = deadline.remaining().count;
 
         auto wait = MsgWaitForMultipleObjectsEx(
             0, nullptr, (DWORD) remaining, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
 
         if (wait == WAIT_TIMEOUT)
-        {
-            timedOut = true;
-            break;
-        }
+            return false;
 
-        auto msg = MSG();
-        while (!deadline.expired() && PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE))
-        {
-            if (msg.message == WM_QUIT)
-            {
-                // Re-post so the outer run() also sees it and shuts the
-                // process down cleanly; meanwhile break out of this
-                // inner pump.
-                PostQuitMessage(static_cast<int>(msg.wParam));
-                running = false;
-                break;
-            }
-
-            if (isRunPendingThreadMessage(msg))
-            {
-                getPendingCallbacks().run();
-                continue;
-            }
-
-            if (msg.message == WM_EACP_STOP_LOOP)
-            {
-                running = false;
-                break;
-            }
-
-            TranslateMessage(&msg);
-            DispatchMessage(&msg);
-        }
+        if (!pumpMessagesUntil(deadline))
+            return true;
     }
 
-    return !timedOut;
+    return false;
 }
 
 void EventLoop::quit()
@@ -467,12 +541,12 @@ void EventLoop::quit()
 bool isEventLoopRunning()
 {
     return runForDepth > 0 || runForDepthInProcess > 0
-           || getEnvValue("EACP_ROOT_LOOP") == "1";
+           || getEnvFlag("EACP_ROOT_LOOP");
 }
 
 void stopProcessRootLoop()
 {
-    if (getEnvValue("EACP_ROOT_LOOP") != "1")
+    if (!getEnvFlag("EACP_ROOT_LOOP"))
         return;
 
     auto thread = Strings::tryParse<DWORD>(getEnvValue("EACP_ROOT_LOOP_THREAD"));

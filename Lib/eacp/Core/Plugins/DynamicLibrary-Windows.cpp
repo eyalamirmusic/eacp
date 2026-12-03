@@ -1,7 +1,7 @@
 #include "DynamicLibrary.h"
 #include "DynamicLibraryPlatform.h"
 
-#include "../Utils/WinInclude.h"
+#include "../Utils/UniqueHandle-Windows.h"
 
 namespace eacp::Plugins
 {
@@ -36,14 +36,13 @@ long long currentProcessId()
 
 bool isProcessRunning(long long processId)
 {
-    auto process = OpenProcess(SYNCHRONIZE, FALSE, (DWORD) processId);
+    const auto process =
+        Windows::UniqueHandle {OpenProcess(SYNCHRONIZE, FALSE, (DWORD) processId)};
 
-    if (process == nullptr)
+    if (!process)
         return GetLastError() == ERROR_ACCESS_DENIED;
 
-    auto running = WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
-    CloseHandle(process);
-    return running;
+    return WaitForSingleObject(process.get(), 0) == WAIT_TIMEOUT;
 }
 
 void unloadImage(void* handle)

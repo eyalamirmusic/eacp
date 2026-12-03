@@ -1,6 +1,7 @@
 add_library(eacp-graphics STATIC)
 
 target_sources(eacp-graphics PRIVATE
+        Graphics/Keyboard.cpp
         Helpers/DisplayLink.cpp
         Helpers/FramePacer.cpp
         Image/Image.cpp

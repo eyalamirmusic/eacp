@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <set>
 #include <sstream>
 #include <system_error>
 
@@ -94,5 +95,27 @@ std::string getLogFile()
     auto guard = Threads::ScopedLock {state().mutex};
     return state().filePath;
 }
+
+namespace Logging
+{
+struct OnceSet::Keys
+{
+    Threads::Mutex mutex;
+    std::set<std::string, std::less<>> claimed;
+};
+
+OnceSet::OnceSet() = default;
+
+bool OnceSet::claim(std::string_view key)
+{
+    auto guard = Threads::ScopedLock {keys->mutex};
+
+    if (keys->claimed.contains(key))
+        return false;
+
+    keys->claimed.emplace(key);
+    return true;
+}
+} // namespace Logging
 
 } // namespace eacp

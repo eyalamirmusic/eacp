@@ -62,11 +62,6 @@ std::string describeShaderCompilationError(const ShaderCompilation& compilation)
                            " compiled with warnings, which are errors here:\n",
                            describeShaderCompilationDiagnostics(compilation));
 }
-
-bool isEnabledFlag(std::string_view value)
-{
-    return value == "1" || Strings::toLower(value) == "true";
-}
 } // namespace
 
 void printShaderCompilationDiagnostics(const ShaderCompilation& compilation)
@@ -162,7 +157,7 @@ void reportShaderCompilation(const ShaderCompilation& compilation)
 
 bool readShaderWarningsAsErrorsFromEnvironment()
 {
-    return isEnabledFlag(getEnvValue(warningsAsErrorsVariable));
+    return getEnvFlag(warningsAsErrorsVariable);
 }
 } // namespace Detail
 } // namespace eacp::GPU

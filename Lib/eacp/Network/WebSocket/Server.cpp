@@ -25,13 +25,6 @@ constexpr auto webSocketServerHandshakeTimeout = Time::MS {10000};
 constexpr auto webSocketServerReadChunk = 65536;
 constexpr auto webSocketServerMaxRequestLines = 100;
 
-// §5.5's cap on a control frame's payload, less the two bytes of the code.
-constexpr auto webSocketServerMaxCloseReason = 123;
-
-// A frame header at its longest - two bytes, eight of length, four of mask -
-// which is the slack a limit on the message has to leave the framing itself.
-constexpr auto webSocketServerFrameHeader = 14;
-
 TCP::Timeouts webSocketServerTimeouts()
 {
     return {webSocketServerSlice, webSocketServerSlice};
@@ -105,14 +98,9 @@ std::string webSocketServerHandshakeResponse(const std::string& key,
 
 Protocol::Frame webSocketServerCloseFrame(int code, std::string_view reason)
 {
-    auto length = (int) reason.size();
-    auto fits = length < webSocketServerMaxCloseReason
-                    ? length
-                    : webSocketServerMaxCloseReason;
-
     return {Protocol::Opcode::close,
             true,
-            Protocol::encodeClose(code, reason.substr(0, (std::size_t) fits))};
+            Protocol::encodeClose(code, Protocol::fittingCloseReason(reason))};
 }
 
 // The upgrade request as the server reads it, header names lowercased the way
@@ -129,8 +117,7 @@ struct WebSocketServerRequest
     {
         return method == "GET"
                && Strings::equalsCaseInsensitive(header("upgrade"), "websocket")
-               && Strings::toLower(header("connection")).find("upgrade")
-                      != std::string::npos
+               && Protocol::listHasToken(header("connection"), "upgrade")
                && header("sec-websocket-version") == "13"
                && !header("sec-websocket-key").empty();
     }
@@ -419,7 +406,8 @@ private:
 
     CloseStatus frameLoop()
     {
-        auto buffer = std::string();
+        auto reader =
+            Protocol::FrameReader(Protocol::Role::server, options.maxMessageSize);
         auto answering = std::optional<Time::Deadline>();
 
         while (!stopping.load())
@@ -451,114 +439,61 @@ private:
             if (chunk.empty())
                 return {1006, {}};
 
-            buffer += chunk;
+            reader.append(chunk);
 
-            // A frame whose declared length alone is past the limit is caught
-            // here, before the bytes behind it are ever waited for.
-            auto declared =
-                (std::int64_t) options.maxMessageSize + webSocketServerFrameHeader;
-
-            if ((std::int64_t) buffer.size() > declared)
-                return closeWith(1009, "message too big");
-
-            if (auto settled = drainFrames(buffer); settled.has_value())
+            if (auto settled = drainFrames(reader); settled.has_value())
                 return *settled;
         }
 
         return {1006, {}};
     }
 
-    std::optional<CloseStatus> drainFrames(std::string& buffer)
+    std::optional<CloseStatus> drainFrames(Protocol::FrameReader& reader)
     {
-        while (true)
-        {
-            auto decoded = std::optional<Protocol::Decoded>();
-
-            try
-            {
-                decoded = Protocol::decode(buffer);
-            }
-            catch (const Protocol::Error&)
-            {
-                return closeWith(1002, "protocol error");
-            }
-
-            if (!decoded.has_value())
-                return std::nullopt;
-
-            buffer.erase(0, (std::size_t) decoded->consumed);
-
-            if (auto settled = handleFrame(decoded->frame); settled.has_value())
+        while (auto inbound = reader.next())
+            if (auto settled = handleInbound(*inbound); settled.has_value())
                 return settled;
-        }
-    }
-
-    std::optional<CloseStatus> handleFrame(const Protocol::Frame& frame)
-    {
-        switch (frame.opcode)
-        {
-            case Protocol::Opcode::text:
-            case Protocol::Opcode::binary:
-                assembly.clear();
-                assemblyType = frame.opcode == Protocol::Opcode::binary
-                                   ? MessageType::binary
-                                   : MessageType::text;
-                return collect(frame);
-
-            case Protocol::Opcode::continuation:
-                return collect(frame);
-
-            case Protocol::Opcode::ping:
-                writeFrame({Protocol::Opcode::pong, true, frame.payload});
-                return std::nullopt;
-
-            case Protocol::Opcode::pong:
-                return std::nullopt;
-
-            case Protocol::Opcode::close:
-                return peerClosed(frame.payload);
-        }
 
         return std::nullopt;
     }
 
-    std::optional<CloseStatus> collect(const Protocol::Frame& frame)
+    std::optional<CloseStatus> handleInbound(Protocol::Inbound& inbound)
     {
-        auto assembled =
-            (std::int64_t) assembly.size() + (std::int64_t) frame.payload.size();
+        using Kind = Protocol::Inbound::Kind;
 
-        if (assembled > options.maxMessageSize)
-            return closeWith(1009, "message too big");
+        switch (inbound.kind)
+        {
+            case Kind::message:
+                endpoint->received(id, std::move(inbound.message));
+                return std::nullopt;
 
-        assembly += frame.payload;
+            case Kind::ping:
+                writeFrame({Protocol::Opcode::pong, true, inbound.payload});
+                return std::nullopt;
 
-        if (!frame.fin)
-            return std::nullopt;
+            case Kind::pong:
+                return std::nullopt;
 
-        endpoint->received(id, {std::move(assembly), assemblyType});
-        assembly.clear();
+            case Kind::close:
+                return peerClosed(inbound);
+
+            case Kind::failure:
+                return closeWith(inbound.status.code,
+                                 inbound.status.code == 1009 ? "message too big"
+                                                             : "protocol error");
+        }
+
         return std::nullopt;
     }
 
     // §5.5.1: the peer's own code and reason go back to it unchanged, unless
     // this side had already said its piece.
-    CloseStatus peerClosed(const std::string& payload)
+    CloseStatus peerClosed(const Protocol::Inbound& inbound)
     {
-        auto status = CloseStatus();
-
-        try
-        {
-            status = Protocol::decodeClose(payload);
-        }
-        catch (const Protocol::Error&)
-        {
-            status = {1002, {}};
-        }
-
         if (!closeSent.exchange(true))
-            writeFrame({Protocol::Opcode::close, true, payload});
+            writeFrame({Protocol::Opcode::close, true, inbound.payload});
 
-        return status;
+        return inbound.status;
     }
 
     CloseStatus closeWith(int code, const std::string& reason)
@@ -624,8 +559,6 @@ private:
     std::shared_ptr<WebSocketServerEndpoint> endpoint;
 
     Handshake handshake;
-    std::string assembly;
-    MessageType assemblyType = MessageType::text;
 
     Threads::Mutex sendMutex;
     bool finished = false;

@@ -1,7 +1,6 @@
 #include "OnlineResources.h"
 
 #include <eacp/Core/Threads/EventLoop.h>
-#include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/File.h>
 #include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/StdPath.h>
@@ -36,11 +35,6 @@ std::int64_t sizeOnDisk(const FilePath& path)
                         });
 
     return total;
-}
-
-bool isUnder(const FilePath& path, const FilePath& root)
-{
-    return path == root || File {path}.isUnder(root);
 }
 } // namespace
 
@@ -186,7 +180,8 @@ bool OnlineResources::isAnythingFetching() const
     auto lock = Threads::ScopedLock {mutex};
 
     for (const auto& record: records)
-        if (record.entry.isFetching() && isUnder(record.entry.directory, directory))
+        if (record.entry.isFetching()
+            && Files::isWithin(record.entry.directory, directory))
             return true;
 
     return false;
@@ -205,7 +200,7 @@ bool OnlineResources::clear()
 
         for (auto& record: records)
         {
-            if (!isUnder(record.entry.directory, folder))
+            if (!Files::isWithin(record.entry.directory, folder))
                 continue;
 
             record.entry.available = false;

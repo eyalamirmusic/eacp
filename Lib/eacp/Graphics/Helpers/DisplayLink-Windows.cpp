@@ -1,4 +1,4 @@
-#include <eacp/Core/Utils/WinInclude.h>
+#include <eacp/Core/Utils/UniqueHandle-Windows.h>
 
 #include "DisplayLink.h"
 
@@ -57,7 +57,7 @@ struct DisplayLink::Native
     {
         assertMainThread();
 
-        stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        stopEvent.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
         dcomp = LoadLibraryW(L"dcomp.dll");
         waitForClock = loadCompositorClock(dcomp);
         thread.start([this] { waitLoop(); });
@@ -68,9 +68,9 @@ struct DisplayLink::Native
         assertMainThread();
 
         state->alive = false;
-        SetEvent(stopEvent);
+        SetEvent(stopEvent.get());
         thread.join();
-        CloseHandle(stopEvent);
+        stopEvent.reset();
 
         if (dcomp != nullptr)
             FreeLibrary(dcomp);
@@ -90,7 +90,8 @@ struct DisplayLink::Native
     {
         if (waitForClock != nullptr)
         {
-            auto wait = waitForClock(1, &stopEvent, INFINITE);
+            const auto stop = stopEvent.get();
+            auto wait = waitForClock(1, &stop, INFINITE);
 
             if (wait == WAIT_OBJECT_0)
                 return false;
@@ -101,7 +102,7 @@ struct DisplayLink::Native
 
         // No compositor clock (older Windows 10, or none in this session):
         // degrade to a fixed ~60 Hz cadence, still honouring the stop event.
-        return WaitForSingleObject(stopEvent, 16) == WAIT_TIMEOUT;
+        return WaitForSingleObject(stopEvent.get(), 16) == WAIT_TIMEOUT;
     }
 
     void postTick() const
@@ -120,7 +121,7 @@ struct DisplayLink::Native
     }
 
     std::shared_ptr<TickState> state;
-    HANDLE stopEvent = nullptr;
+    Windows::UniqueHandle stopEvent;
     HMODULE dcomp = nullptr;
     WaitForCompositorClockFn waitForClock = nullptr;
     Thread thread {{.name = "DisplayLink"}};

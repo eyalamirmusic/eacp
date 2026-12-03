@@ -23,7 +23,7 @@
 // still crashes.
 inline bool isWarpOnArm64()
 {
-    if (eacp::getEnvValue("EACP_TEST_WARP_ARM64") == "1")
+    if (eacp::getEnvFlag("EACP_TEST_WARP_ARM64"))
         return false;
 
     return eacp::Platform::architectureName() == "arm64"

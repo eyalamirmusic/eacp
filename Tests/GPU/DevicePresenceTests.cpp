@@ -14,7 +14,7 @@ auto tDeviceIsPresentWhenRequired = test("GPU/aDeviceIsPresentWhenRequired") = [
 
     LOG("GPU device: ", device.name());
 
-    if (getEnvValue("EACP_REQUIRE_GPU") != "1")
+    if (!getEnvFlag("EACP_REQUIRE_GPU"))
         return;
 
     check(device.isValid(),

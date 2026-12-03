@@ -6,7 +6,6 @@
 #include <eacp/Core/Utils/Logging.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cassert>
 #include <cmath>
 
@@ -47,16 +46,13 @@ bool fitsSamplerMember(const char* name, const Sampler& sampler, bool comparison
     if (sampler.descriptor().compare.has_value() == comparison)
         return true;
 
-    static auto reported = std::atomic_flag {};
-
-    if (!reported.test_and_set())
-        LOG("eacp: sampler member '",
-            name,
-            comparison
-                ? "' is a comparison sampler and was assigned a Sampler with "
-                  "no CompareFunction"
-                : "' is a plain sampler and was assigned a comparison Sampler",
-            "; it binds nothing");
+    LOG_ONCE("eacp: sampler member '",
+             name,
+             comparison
+                 ? "' is a comparison sampler and was assigned a Sampler with "
+                   "no CompareFunction"
+                 : "' is a plain sampler and was assigned a comparison Sampler",
+             "; it binds nothing");
 
     return false;
 }

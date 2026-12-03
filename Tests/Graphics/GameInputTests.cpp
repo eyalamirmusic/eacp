@@ -761,7 +761,7 @@ auto tAPluggedInGamepadIsReported =
     auto input = GameInput {window};
     window.events.input.activationChanged(true);
 
-    const auto required = eacp::getEnvValue("EACP_REQUIRE_GAMEPAD") == "1";
+    const auto required = eacp::getEnvFlag("EACP_REQUIRE_GAMEPAD");
 
     if (!aGamepadArrives(input, required ? 3.0 : 0.02))
     {

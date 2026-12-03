@@ -3,9 +3,9 @@
 #include "App.h"
 #include "App-Windows-FilePicker.h"
 
+#include "../Utils/FilesPlatform.h"
 #include "../Utils/Strings.h"
 
-#include <shellapi.h>
 #include <shobjidl.h>
 #include <wincrypt.h>
 #include <winrt/base.h>
@@ -237,12 +237,7 @@ bool isDistributionSigned()
 
 void openExternalURL(const std::string& url)
 {
-    if (url.empty())
-        return;
-
-    auto wide = Strings::widen(url);
-
-    ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    eacp::Detail::openUrlWithSystem(url);
 }
 
 namespace detail

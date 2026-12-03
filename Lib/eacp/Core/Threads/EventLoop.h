@@ -100,4 +100,13 @@ bool canWaitForEventLoop();
 bool runEventLoopUntil(const std::function<bool()>& ready,
                        Time::MS timeout,
                        Time::MS slice = Time::MS {20});
+
+// Runs every callback posted with callAsync before the call, in the order they
+// were posted, then returns. Callbacks posted during the flush may be left for
+// a later pump, and OS events (input, painting, native timers) are not
+// covered, though some may be handled while it pumps. Needs no running loop,
+// so it works in a headless test runner. Must be called on the main thread,
+// and not from inside another event-loop callback. Returns false if `timeout`
+// elapsed before everything ran.
+bool flushMessageThread(Time::MS timeout = Time::MS {10000});
 } // namespace eacp::Threads

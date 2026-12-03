@@ -13,12 +13,64 @@ constexpr auto variablesWrittenPerRound = 64;
 constexpr auto writeRounds = 5000;
 constexpr auto variableNamePrefix = "EACP_ENVIRONMENT_RACE_";
 constexpr auto unsetVariableName = "EACP_ENVIRONMENT_RACE_NEVER_SET";
+constexpr auto flagVariableName = "EACP_ENVIRONMENT_FLAG_UNDER_TEST";
 
 std::string getRaceVariableName(int index)
 {
     return variableNamePrefix + std::to_string(index);
 }
+
+std::optional<bool> readFlagAs(std::optional<std::string_view> value)
+{
+    if (value)
+        setEnv(flagVariableName, *value);
+    else
+        unsetEnv(flagVariableName);
+
+    auto result = getEnvBool(flagVariableName);
+    check(getEnvFlag(flagVariableName) == result.value_or(false));
+    unsetEnv(flagVariableName);
+    return result;
+}
 } // namespace
+
+auto tEnvironmentFlagUnsetOrEmptyIsNone =
+    test("Environment/a flag that is unset or empty reads as none") = []
+{
+    check(readFlagAs(std::nullopt) == std::nullopt);
+    check(readFlagAs("") == std::nullopt);
+    check(readFlagAs("   ") == std::nullopt);
+};
+
+auto tEnvironmentFlagReadsOnWords =
+    test("Environment/a flag reads 1, true, yes and on as true") = []
+{
+    for (auto value: {"1", "true", "yes", "on", "TRUE", "True", "yEs", "ON"})
+        check(readFlagAs(value) == true);
+};
+
+auto tEnvironmentFlagReadsOffWords =
+    test("Environment/a flag reads 0, false, no and off as false") = []
+{
+    for (auto value: {"0", "false", "no", "off", "FALSE", "False", "nO", "Off"})
+        check(readFlagAs(value) == false);
+};
+
+auto tEnvironmentFlagIgnoresSurroundingWhitespace =
+    test("Environment/a flag ignores whitespace around its value") = []
+{
+    check(readFlagAs(" 1") == true);
+    check(readFlagAs("true ") == true);
+    check(readFlagAs("\t0\n") == false);
+    check(readFlagAs("  off  ") == false);
+};
+
+auto tEnvironmentFlagRejectsGarbage =
+    test("Environment/a flag that is none of the words reads as none") = []
+{
+    for (auto value: {"2", "-1", "maybe", "enabled", "1 0", "t", "yess"})
+        check(readFlagAs(value) == std::nullopt);
+};
 
 // Adding variables grows environ, which setenv may reallocate. Looking up a
 // name that is never set walks the whole array, so a reader on another thread

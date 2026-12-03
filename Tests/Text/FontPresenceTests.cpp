@@ -36,7 +36,7 @@ bool fontsAreRequired()
 #if EACP_TEST_BUNDLED_FONTS
     return true;
 #else
-    return getEnvValue("EACP_REQUIRE_FONTS") == "1";
+    return getEnvFlag("EACP_REQUIRE_FONTS");
 #endif
 }
 

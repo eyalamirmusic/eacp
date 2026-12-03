@@ -1,4 +1,5 @@
 #include "File.h"
+#include "Files.h"
 #include "StdPath.h"
 
 #include <fstream>
@@ -42,18 +43,7 @@ bool File::isRegularFile() const
 
 bool File::isUnder(const FilePath& root) const
 {
-    // Canonicalise both sides so the check is symlink-consistent (e.g. macOS
-    // /var -> /private/var) regardless of whether the caller pre-normalised.
-    auto ec = std::error_code {};
-    auto canonicalRoot = std::filesystem::weakly_canonical(toStdPath(root), ec);
-    auto canonicalFile = std::filesystem::weakly_canonical(impl->fsPath, ec);
-    auto rel = std::filesystem::relative(canonicalFile, canonicalRoot, ec);
-
-    if (ec || rel.empty())
-        return false;
-
-    // Compared as paths: on Windows a narrow string throws for a name outside the ANSI code page.
-    return *rel.begin() != std::filesystem::path {".."};
+    return Files::isWithin(filePath, root);
 }
 
 std::uint64_t File::size() const

@@ -90,7 +90,7 @@ int main(int argc, char* argv[])
     if (mode != "atexit" && mode != "static")
         return 2;
 
-    if (getEnvValue("EACP_HEADLESS") != "0")
+    if (getEnvBool("EACP_HEADLESS").value_or(true))
         Apps::setHeadless(true);
 
     if (mode == "atexit")

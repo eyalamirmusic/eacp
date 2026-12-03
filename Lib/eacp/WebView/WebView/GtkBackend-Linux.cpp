@@ -367,14 +367,9 @@ private:
 
 void warnAboutWaylandOnce()
 {
-    static auto warned = false;
-
-    if (std::exchange(warned, true))
-        return;
-
-    LOG("WebView: this WebView is in a Wayland window, which the WebKitGTK "
-        "helper cannot be embedded in, so its page is not shown. An app with a "
-        "WebView runs on the X11 backend: EACP_WINDOW_SYSTEM=x11.");
+    LOG_ONCE("WebView: this WebView is in a Wayland window, which the WebKitGTK "
+             "helper cannot be embedded in, so its page is not shown. An app "
+             "with a WebView runs on the X11 backend: EACP_WINDOW_SYSTEM=x11.");
 }
 
 // The page on screen: the helper's GtkPlug inside this NativeChildSurface's

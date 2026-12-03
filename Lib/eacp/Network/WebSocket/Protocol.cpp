@@ -5,6 +5,7 @@
 #include <eacp/Core/Utils/Base64.h>
 
 #include <random>
+#include <utility>
 
 namespace eacp::WebSocket::Protocol
 {
@@ -241,40 +242,6 @@ bool webSocketCanSendHeader(const std::string& name, const std::string& value)
            && !webSocketHasLineBreak(name) && !webSocketHasLineBreak(value);
 }
 
-std::string webSocketJoined(const Vector<std::string>& items)
-{
-    auto joined = std::string();
-
-    for (const auto& item: items)
-    {
-        if (!joined.empty())
-            joined += ", ";
-
-        joined += item;
-    }
-
-    return joined;
-}
-
-bool webSocketListHasToken(std::string_view list, std::string_view token)
-{
-    while (!list.empty())
-    {
-        auto comma = list.find(',');
-
-        if (Strings::equalsCaseInsensitive(
-                Strings::trimmedView(list.substr(0, comma)), token))
-            return true;
-
-        if (comma == std::string_view::npos)
-            break;
-
-        list.remove_prefix(comma + 1);
-    }
-
-    return false;
-}
-
 std::optional<int> webSocketStatusCode(std::string_view statusLine)
 {
     if (!statusLine.starts_with("HTTP/"))
@@ -350,6 +317,14 @@ void webSocketAppendLength(std::string& out, int size, std::uint8_t maskBit)
 
     out.push_back((char) (maskBit | 127));
     webSocketAppendBigEndian(out, size, 8);
+}
+
+Inbound webSocketControlInbound(Inbound::Kind kind, Frame& frame)
+{
+    auto inbound = Inbound();
+    inbound.kind = kind;
+    inbound.payload = std::move(frame.payload);
+    return inbound;
 }
 } // namespace
 
@@ -451,6 +426,7 @@ std::optional<Decoded> decode(std::string_view buffer)
 
     auto decoded = Decoded();
     decoded.consumed = header + (int) length;
+    decoded.masked = masked;
     decoded.frame.opcode = opcode;
     decoded.frame.fin = fin;
     decoded.frame.payload =
@@ -489,6 +465,179 @@ CloseStatus decodeClose(std::string_view payload)
     status.code = (int) webSocketReadBigEndian(payload, 0, 2);
     status.reason = std::string(payload.substr(2));
     return status;
+}
+
+std::string_view fittingCloseReason(std::string_view reason)
+{
+    return Strings::truncateUtf8(reason, (std::size_t) maxCloseReason);
+}
+
+int echoableCloseCode(int code)
+{
+    if (code == 1005 || code == 1006)
+        return 1000;
+
+    return code;
+}
+
+FrameReader::FrameReader(Role readingAs, std::int64_t maxMessageSizeToUse)
+    : role(readingAs)
+    , maxMessageSize(maxMessageSizeToUse)
+{
+}
+
+void FrameReader::append(std::string_view bytes)
+{
+    if (!finished)
+        buffer.append(bytes);
+}
+
+std::optional<Inbound> FrameReader::next()
+{
+    if (finished)
+        return std::nullopt;
+
+    try
+    {
+        while (auto decoded = decode(buffer))
+        {
+            buffer.erase(0, (std::size_t) decoded->consumed);
+            checkMasking(decoded->masked);
+
+            if (auto settled = settle(decoded->frame))
+                return settled;
+        }
+    }
+    catch (const Error& e)
+    {
+        return fail(1002, e.what());
+    }
+
+    // What is left is one partial frame, which may not outgrow the limit
+    // either: a declared length past it is refused before its bytes arrive.
+    auto partial = (std::int64_t) (assembled.size() + buffer.size());
+
+    if (partial > maxMessageSize + maxFrameHeader)
+        return fail(1009, "message too big");
+
+    return std::nullopt;
+}
+
+std::optional<Inbound> FrameReader::settle(Frame& frame)
+{
+    switch (frame.opcode)
+    {
+        case Opcode::ping:
+            return webSocketControlInbound(Inbound::Kind::ping, frame);
+
+        case Opcode::pong:
+            return webSocketControlInbound(Inbound::Kind::pong, frame);
+
+        case Opcode::close:
+        {
+            auto inbound = webSocketControlInbound(Inbound::Kind::close, frame);
+            inbound.status = decodeClose(inbound.payload);
+            finished = true;
+            return inbound;
+        }
+
+        default:
+            return collect(frame);
+    }
+}
+
+std::optional<Inbound> FrameReader::collect(Frame& frame)
+{
+    auto continues = frame.opcode == Opcode::continuation;
+
+    if (continues != messageInProgress)
+        throw Error("A fragment out of sequence");
+
+    if (!continues)
+    {
+        messageInProgress = true;
+        assembledType =
+            frame.opcode == Opcode::binary ? MessageType::binary : MessageType::text;
+    }
+
+    auto size = (std::int64_t) (assembled.size() + frame.payload.size());
+
+    if (size > maxMessageSize)
+        return fail(1009, "message too big");
+
+    assembled += frame.payload;
+
+    if (!frame.fin)
+        return std::nullopt;
+
+    messageInProgress = false;
+
+    auto inbound = Inbound();
+    inbound.message = {std::exchange(assembled, {}), assembledType};
+    return inbound;
+}
+
+Inbound FrameReader::fail(int code, std::string reason)
+{
+    finished = true;
+    buffer.clear();
+    assembled.clear();
+
+    auto inbound = Inbound();
+    inbound.kind = Inbound::Kind::failure;
+    inbound.status = {code, std::move(reason)};
+    return inbound;
+}
+
+void FrameReader::checkMasking(bool masked) const
+{
+    if (role == Role::server && !masked)
+        throw Error("An unmasked frame from a client");
+
+    if (role == Role::client && masked)
+        throw Error("A masked frame from a server");
+}
+
+std::map<std::string, std::string>
+    sendableHeaders(const std::map<std::string, std::string>& headers)
+{
+    auto sendable = std::map<std::string, std::string>();
+
+    for (const auto& [name, value]: headers)
+        if (webSocketCanSendHeader(name, value))
+            sendable.emplace(name, value);
+
+    return sendable;
+}
+
+std::string protocolHeaderValue(const Vector<std::string>& protocols)
+{
+    auto offers = Vector<std::string>();
+
+    for (const auto& protocol: protocols)
+        if (!protocol.empty() && !webSocketHasLineBreak(protocol))
+            offers.add(protocol);
+
+    return Strings::join(offers, ", ");
+}
+
+bool listHasToken(std::string_view list, std::string_view token)
+{
+    while (!list.empty())
+    {
+        auto comma = list.find(',');
+
+        if (Strings::equalsCaseInsensitive(
+                Strings::trimmedView(list.substr(0, comma)), token))
+            return true;
+
+        if (comma == std::string_view::npos)
+            break;
+
+        list.remove_prefix(comma + 1);
+    }
+
+    return false;
 }
 
 std::optional<Address> parseUrl(std::string_view url)
@@ -554,13 +703,13 @@ std::string clientHandshakeRequest(const Address& address,
                "Sec-WebSocket-Version: 13\r\n";
     request += "Sec-WebSocket-Key: " + std::string(key) + "\r\n";
 
-    if (!options.protocols.empty())
-        request +=
-            "Sec-WebSocket-Protocol: " + webSocketJoined(options.protocols) + "\r\n";
+    auto protocols = protocolHeaderValue(options.protocols);
 
-    for (const auto& [name, value]: options.headers)
-        if (webSocketCanSendHeader(name, value))
-            request.append(name).append(": ").append(value).append("\r\n");
+    if (!protocols.empty())
+        request += "Sec-WebSocket-Protocol: " + protocols + "\r\n";
+
+    for (const auto& [name, value]: sendableHeaders(options.headers))
+        request.append(name).append(": ").append(value).append("\r\n");
 
     return request + "\r\n";
 }
@@ -589,7 +738,7 @@ HandshakeResult validateHandshakeResponse(std::string_view head,
     if (!Strings::equalsCaseInsensitive(header("Upgrade"), "websocket"))
         return webSocketHandshakeFailure("The server did not upgrade to websocket");
 
-    if (!webSocketListHasToken(header("Connection"), "upgrade"))
+    if (!listHasToken(header("Connection"), "upgrade"))
         return webSocketHandshakeFailure("The server's Connection is not Upgrade");
 
     if (header("Sec-WebSocket-Accept") != acceptKeyFor(key))

@@ -908,7 +908,9 @@ self-skip when no device came up; `EACP_VK_VALIDATION=1` turns on
 `VK_LAYER_KHRONOS_validation` with a debug-utils messenger that logs. The
 second and third commands are how the window and present tests run for real,
 one window system each: `Scripts/with-weston` (also `with-weston` in the image)
-wraps a command in a headless Weston session, which is where
+wraps a command in a headless Weston session (the GL renderer where a
+`/dev/dri/renderD*` node exists, the no-op one otherwise or if GL fails;
+`EACP_WESTON_RENDERER=gl|noop` forces one), which is where
 `WaylandWindowTests` and `GPUTests`' `Present` cases run, and
 `Scripts/with-xvfb` (`with-xvfb`) wraps one in an Xvfb with no window manager
 at all — the harshest thing a toplevel meets — exporting
@@ -920,10 +922,8 @@ connection as another client, on a thread of its own where it has to own the
 selection while eacp blocks reading it), `EmbeddedViewTests` (17, the
 same default), `NativeChildSurfaceTests` (22, the same default) and the same `Present` cases run over `VK_KHR_xcb_surface`. Only
 the X11 suites are filtered in and out; everything else already ran under
-Weston. On a machine with a GPU, `with-weston` starts Weston's GL renderer where a
-render node exists, since a hardware Vulkan driver presents only through
-`zwp_linux_dmabuf_v1`, which the default headless renderer lacks, and
-`with-xvfb` sets `MESA_VK_WSI_DEBUG=sw`, since Xvfb has no DRI3; lavapipe
+Weston. `with-xvfb` sets `MESA_VK_WSI_DEBUG=sw`, since Xvfb has no DRI3 and a
+hardware Vulkan driver presents to an X server only through it; lavapipe
 presents through shared memory either way (`Docs/Linux.md`).
 `EACP_REQUIRE_DISPLAY=1` makes those tests fail rather than self-skip
 without a display server, as
@@ -1303,7 +1303,14 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
 
 **Threads/** - Event loop and timing
 - `EventLoop`: CFRunLoop wrapper with `run()`, `quit()`, `call(Callback)`
-- `callAsync(Callback)`: Schedule function on main thread
+- `callAsync(Callback)`: Schedule function on main thread, in posting order
+- `runFor` (behind `runEventLoopFor`/`runEventLoopUntil`) makes one
+  non-blocking pass over what is already queued before it looks at its
+  deadline, so a 0 ms pump still runs earlier `callAsync` work; on Windows the
+  pass ends at a `WM_EACP_QUEUED_END` thread message it posts behind the queue
+- `flushMessageThread(Time::MS timeout = 10 s)`: on the main thread, runs every
+  `callAsync` posted before the call, in order (a marker callback and
+  `runEventLoopUntil` in 1 ms slices); returns false if the limit ran out
 - `callAfter(Time::MS, Callback)`: the same, delayed. One shared scheduler
   thread serves every pending callback, so N deadlines cost one thread, not N;
   `Threads::delay` is built on it (`Threads/CallAfter.cpp`). It is stopped —

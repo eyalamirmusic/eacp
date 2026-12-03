@@ -11,9 +11,15 @@ set(EACP_IOS_PLIST "${CMAKE_CURRENT_LIST_DIR}/iOSBundleInfo.plist.in"
 # Include-time too: eacp's libraries take INTERPROCEDURAL_OPTIMIZATION_RELEASE,
 # which under Clang makes their archives bitcode that GNU ld reads only on a -flto
 # link. Fat objects let a plain executable link them (ELF only, so Linux).
+# The LTO mode stays the client's: -ffat-lto-objects goes after whatever
+# CMAKE_<LANG>_COMPILE_OPTIONS_IPO the including directory holds (full or thin),
+# since a build that mixes the two breaks dynamic_cast across them (duplicate
+# typeinfo). eacp_default_setup() picks full LTO when eacp is the top-level build.
 if (LINUX AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     foreach (lang C CXX)
-        set(CMAKE_${lang}_COMPILE_OPTIONS_IPO "-flto=thin;-ffat-lto-objects")
+        if (NOT "-ffat-lto-objects" IN_LIST CMAKE_${lang}_COMPILE_OPTIONS_IPO)
+            list(APPEND CMAKE_${lang}_COMPILE_OPTIONS_IPO -ffat-lto-objects)
+        endif ()
     endforeach ()
 endif ()
 
@@ -549,7 +555,31 @@ function(eacp_default_setup)
     add_compile_definitions(_LIBCPP_REMOVE_TRANSITIVE_INCLUDES)
     eacp_setup_apple()
 
+    # Full LTO in Release when eacp is the top-level build, for every language;
+    # -DCMAKE_CXX_COMPILE_OPTIONS_IPO=-flto=thin picks ThinLTO instead. Set in
+    # the caller's scope (eacp's root, before it adds any target), and with the
+    # fat objects the include-time block above adds under Linux Clang.
     if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        set(CMAKE_CXX_COMPILE_OPTIONS_IPO "-flto=full")
+        if (DEFINED CACHE{CMAKE_CXX_COMPILE_OPTIONS_IPO})
+            set(ltoMode "$CACHE{CMAKE_CXX_COMPILE_OPTIONS_IPO}")
+        else ()
+            set(ltoMode -flto=full)
+        endif ()
+
+        if (LINUX AND NOT "-ffat-lto-objects" IN_LIST ltoMode)
+            list(APPEND ltoMode -ffat-lto-objects)
+        endif ()
+
+        foreach (lang C CXX OBJC OBJCXX)
+            set(CMAKE_${lang}_COMPILE_OPTIONS_IPO ${ltoMode} PARENT_SCOPE)
+        endforeach ()
+
+        # The Xcode generator ignores those options and sets LLVM_LTO from
+        # CMake's internal _CMAKE_LTO_THIN, which Clang.cmake turns on.
+        if (ltoMode MATCHES "thin")
+            set(_CMAKE_LTO_THIN TRUE PARENT_SCOPE)
+        else ()
+            set(_CMAKE_LTO_THIN FALSE PARENT_SCOPE)
+        endif ()
     endif ()
 endfunction()

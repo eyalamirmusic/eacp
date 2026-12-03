@@ -1,4 +1,5 @@
 #include "Window.h"
+#include "../Graphics/Keyboard.h"
 
 #include <eacp/Core/App/App.h>
 
@@ -125,5 +126,25 @@ void WindowInputTap::activationChanged(bool isKey)
 
     for (auto* listener: listeners)
         listener->windowActivationChanged(isKey);
+}
+
+bool Window::isShiftPressed() const
+{
+    return getModifiers().shift;
+}
+
+bool Window::isControlPressed() const
+{
+    return getModifiers().control;
+}
+
+bool Window::isAltPressed() const
+{
+    return getModifiers().alt;
+}
+
+bool Window::isCommandPressed() const
+{
+    return getModifiers().command;
 }
 } // namespace eacp::Graphics
