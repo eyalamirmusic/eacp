@@ -258,6 +258,20 @@ the display server what `EACP_REQUIRE_GPU=1` does for the device, and
 `EACP_REQUIRE_FONTS=1` does it for the fonts, which is the third way a suite can
 report green by skipping everything.
 
+A hardware Vulkan driver presents only through DRI3 on X11 and
+`zwp_linux_dmabuf_v1` on Wayland. Xvfb has no DRI3, and headless Weston's
+default renderer uses no GPU and offers no dmabuf, so on a machine with a GPU
+both harnesses would leave every `GPUView` dark (Mesa reports no surface
+support on X11, and fails the Wayland surface with
+`VK_ERROR_SURFACE_LOST_KHR`). `with-weston` therefore starts Weston with its GL
+renderer wherever a DRM render node exists, so the driver presents through
+dmabuf as it does to a desktop, and falls back to the no-op renderer when that
+one cannot start (`EACP_WESTON_RENDERER=gl|noop` forces one); `with-xvfb` always sets
+`MESA_VK_WSI_DEBUG=sw`, Mesa's software presentation, which copies each image
+through shared memory. Lavapipe presents that way regardless, so CI is
+unchanged. Outside the harnesses a `GPUView` on such a server logs once per
+window that it cannot present, and renders off-screen only.
+
 The HTTP client is libcurl on Linux, so a build needs its development headers
 too (`libcurl4-openssl-dev` on Debian/Ubuntu).
 
@@ -475,7 +489,8 @@ knows only how to apply geometry and request a frame; `ViewSurface` in
 `View-Linux.h` carries a tagged `NativeSurfaceHandle` (`Kind::None|Wayland|X11`,
 connection, surface, window id) instead of Wayland pointers.
 `Window/LinuxInput-Linux.{h,cpp}` holds the input state machines that are not
-protocol — xkbcommon keymap/state and the UTF-8 for a key, key repeat, click
+protocol — xkbcommon keymap/state and the UTF-8 for a key, key repeat, and,
+through the portable `Window/PointerTrackers.{h,cpp}` the web shares, click
 counting and double-click slop, held button and drag origin, wheel
 accumulation, cursor shape — `Window/LinuxSeat-Linux.h` the seat interface both
 `WaylandInput` and `X11Input` implement (polled key state, modifiers, keyboard
@@ -823,8 +838,10 @@ rebuild; `onDeviceRestored` never fires).
 The text half is `Text/GlyphRasterizer-Linux.cpp` on FreeType, HarfBuzz and
 fontconfig, found by pkg-config through `CMake/FindLinuxText.cmake` into one
 `eacp-linux-text` target that `eacp-text` links PRIVATE, so nothing above the
-module sees a FreeType header. Above it sits the one piece of `eacp-text` that
-is portable but only Linux calls: `Text/Bidi.{h,cpp}` and `Text/UnicodeBidi.h`,
+module sees a FreeType header; fontconfig is reached only through
+`Text/FontDiscovery-Linux.cpp`, the discovery half the web replaces with its
+bundled-font registry. Above it sits the one piece of `eacp-text` that
+is portable but only the FreeType rasterizer calls: `Text/Bidi.{h,cpp}` and `Text/UnicodeBidi.h`,
 the Unicode Bidirectional Algorithm (UAX #9) over tables generated from the
 Unicode 16.0 database, run as a paragraph pass before itemization so a mixed
 Hebrew/Arabic/Latin line shapes in visual order. It is built on all three
@@ -878,7 +895,10 @@ connection as another client, on a thread of its own where it has to own the
 selection while eacp blocks reading it), `EmbeddedViewTests` (17, the
 same default), `NativeChildSurfaceTests` (22, the same default) and the same `Present` cases run over `VK_KHR_xcb_surface`. Only
 the X11 suites are filtered in and out; everything else already ran under
-Weston. `EACP_REQUIRE_DISPLAY=1` makes those tests fail rather than self-skip
+Weston. `with-xvfb` sets `MESA_VK_WSI_DEBUG=sw`, since Xvfb has no DRI3 and a
+hardware Vulkan driver presents to an X server only through it; lavapipe
+presents through shared memory either way (see "Dependencies" above).
+`EACP_REQUIRE_DISPLAY=1` makes those tests fail rather than self-skip
 without a display server, as
 `EACP_REQUIRE_FONTS=1` does for the font tests. Weston's headless backend has
 no seat, so Xvfb is the first place input is exercised on any lane: 19 of the

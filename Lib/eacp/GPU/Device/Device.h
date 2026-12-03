@@ -134,6 +134,12 @@ public:
     // registers hold one fixed static sampler and a Sampler bind is dropped.
     bool supportsPerBindSamplers() const;
 
+    // Whether SamplerAddressMode::ClampToBorder reads the descriptor's
+    // borderColor outside the texture. True on Metal, D3D12 and Vulkan; false
+    // on the web, where WebGPU has no border address mode and a ClampToBorder
+    // sampler clamps to the edge instead. An invalid Device answers false.
+    bool supportsClampToBorder() const;
+
     ShaderLibrary makeShaderLibrary(const ShaderSource& source);
 
     RenderPipeline makeRenderPipeline(const RenderPipelineDescriptor& descriptor);
@@ -148,6 +154,13 @@ public:
     CommandBuffer makeCommandBuffer();
 
     bool isValid() const;
+
+    // Whether Buffer::read, Texture::read, readSubresource and
+    // GPUView::renderNativeContent can bring bytes back from the GPU here. True
+    // on every valid native device. False on the web unless the executable
+    // links eacp-core-nested-pump, where each of them would have to wait for
+    // the GPU: the reads then leave dst as it was and a snapshot is empty.
+    bool supportsReadback() const;
 
     // How many times the backend device under this Device was rebuilt after a
     // loss: bumped on D3D12 when a removed device is recreated, always 0 on
@@ -168,6 +181,13 @@ public:
     // GPUView::setSampleCount.
     //
     bool supportsSampleCount(int count) const;
+
+    // Whether a multisampled render target may also have
+    // TextureDescriptor::sampleableDepth, its depth plane readable by a later
+    // pass. True on Metal, D3D12 and Vulkan; false
+    // on the web, where WebGPU resolves no depth, so such a target is invalid
+    // there. An invalid Device answers false.
+    bool supportsMultisampledSampleableDepth() const;
 
     // Whether the block-compressed formats - BC1, BC2, BC3 and BC7 - can be
     // created on this device. Every Mac answers yes, and every Direct3D device

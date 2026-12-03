@@ -46,9 +46,9 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   `restart()` too (queued pool work dropped, `joinAtShutdown = false` threads
   still passed by while running). Work that keeps resubmitting or launching
   keeps the pass going. `stopCallAfterScheduler` stays explicit in
-  `detachCurrentThreadAsMain`, after the pass: it is not the app's (a pass at
-  `restart()` must not drop pending `callAfter`s, and `Apps::run` never
-  stopped it), and stopping it after the threads leaves none to start it again.
+  `detachCurrentThreadAsMain` and at the end of `Apps::run`, after the pass: it
+  is not the app's (a pass at `restart()` must not drop pending `callAfter`s),
+  and stopping it after the threads leaves none to start it again.
   `Tests/Core/AppShutdownTests.cpp` (`AppShutdown/`, the `Apps::run` cases
   through `ShutdownHarness`)
 - Command-line tools: `runConsole(argc, argv, body)` (`App/App.h`; or
@@ -75,8 +75,8 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   top-level windows are disabled while it is up), `UIAlertController` on iOS
   (retried on later turns while nothing can present it). Nobody choosing — a
   quit, a failed or dismissed dialog, an answer dropped unanswered (the last
-  copy of the answer going answers it), headless, Linux and Android (which
-  never show one), a standalone app with no loop running (answered at once on
+  copy of the answer going answers it), headless, Linux, Android and the web
+  (which never show one), a standalone app with no loop running (answered at once on
   the calling thread; `isEventLoopRunning` answers for the whole process) —
   answers `Detail::unansweredButton`: the cancel button, else the default.
   The platforms' id-to-button mappings are `Detail::` functions in
@@ -207,7 +207,12 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   `runEventLoopUntil` in 1 ms slices); returns false if the limit ran out
 - `callAfter(Time::MS, Callback)`: the same, delayed. One shared scheduler
   thread serves every pending callback, so N deadlines cost one thread, not N;
-  `Threads::delay` is built on it (`Threads/CallAfter.cpp`)
+  `Threads::delay` is built on it (`Threads/CallAfter.cpp`). It is stopped —
+  pending callbacks dropped, the thread joined — after the shutdown pass by
+  `Apps::run` and by `detachCurrentThreadAsMain` (`stopCallAfterScheduler`),
+  but not at `restart()`.
+  The web has no such thread: one JS timeout armed for the nearest deadline
+  (`EventLoop-Web.cpp`)
 - `Timer`: periodic callbacks, taking either `Time::MS` or an integer Hz
 - `Mutex`, `RecursiveMutex`, `ScopedLock`, `ScopedRecursiveLock`,
   `ConditionVariable` and `SteadyDeadline` (`Threads/Mutex.h`, which includes
@@ -237,7 +242,8 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   SCHED_RESET_ON_FORK` at JUCE's mid level on desktop Linux (so no thread it
   starts is born realtime), nothing on Android. A refusal leaves the thread
   `High` (`TIME_CRITICAL` on Windows) and the body still runs; `isRealtime()`
-  says which, settled when `start()` returns
+  says which, settled when `start()` returns. Where `Platform::hasThreads()` is
+  false (the web) `start()` prints once and runs nothing
 - `launch(body, ThreadOptions)` (`Threads/Thread.h`): the one fire-and-forget
   thread. It sits in an immortal process-wide registry until its body returns
   (a throw is logged, as in `ThreadPool`), and finished ones are joined
@@ -255,7 +261,9 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   `launchedThreadCount()`, for tests, counts the entries not yet joined,
   running or finished, unjoined ones included. `Thread::detach()` remains for
   a member thread that is joined on one path and let go on another
-  (`HttpAsync`'s worker)
+  (`HttpAsync`'s worker). Where `Platform::hasThreads()` is false (the web)
+  `launch()` runs the body on a later turn of the main loop through
+  `callAsync` instead, so its callers need no branch of their own
 - `ThreadPool` (`Threads/ThreadPool.h`): one mutex, one FIFO, `Thread`s started
   lazily up to `ThreadPoolOptions::threadCount` (0 is one per logical core),
   each from a copy of `ThreadPoolOptions::thread` (a `ThreadOptions`, default
@@ -279,7 +287,10 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   included, by a `ShutdownOrder::last` callback the first thread it starts
   after the previous pass adds (`stopSharedThreadPool`, a no-op when nothing
   created it).
-  `Tests/Core/ThreadPoolTests.cpp` (32 `ThreadPool/` cases)
+  `Tests/Core/ThreadPoolTests.cpp` (32 `ThreadPool/` cases). Without threads
+  (the web) every pool has zero threads: its queue runs on the main thread one
+  task per loop turn, the first submit after a pass adding the same stop, and
+  the waits run it inline (`Tests/Core/ThreadlessTests-Web.cpp`)
 - `DisplayLink`: CADisplayLink-backed V-sync synchronized callbacks
 - `FramePacer` (`Graphics/Helpers/FramePacer.h`): the frame-rate divider
   behind `DisplayLink::setMaxFps`, `ComponentHost::setAnimationMaxFps` and
@@ -325,7 +336,9 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
 ### Network/ - HTTP and WebSocket abstraction
 
 - `Request`/`Response` structs with `httpRequest()` function (NSURLSession on
-  Apple, WinHTTP on Windows, libcurl on Linux, `HttpURLConnection` on Android)
+  Apple, WinHTTP on Windows, libcurl on Linux, `HttpURLConnection` on Android,
+  `fetch()` on the web, where blocking needs `eacp-core-nested-pump` and apps
+  use `asyncRequest`; `Docs/Web.md`, "Networking", has the browser's limits)
 - `Request::followRedirects` (default on; off returns the 3xx itself and sends
   nothing to its Location) and `Request::maxResponseSize` (0 = no limit; the
   transfer is aborted as the body arrives and reported as an error with status
@@ -356,17 +369,19 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   curl drives a cancellable transfer through a multi handle polled every
   25 ms, and WinHTTP's watchdog - started for any request with a progress
   block - closes the handle. Android checks the flag only per body chunk (for
-  both), so a stall there lasts until the idle or whole-request timeout
+  both), so a stall there lasts until the idle or whole-request timeout. The
+  web checks it, and the time limits, from a 50 ms `Timer`
 - `Request::cachePolicy` (default `IgnoreLocalCache`; on Apple the request uses
   `NSURLRequestReloadIgnoringLocalCacheData`, and a request that would have
   used `sharedSession` uses one process-wide session of eacp's own with no
   `URLCache` instead, so nothing is stored either; Android
-  `setUseCaches(false)`; WinHTTP and curl never cache)
+  `setUseCaches(false)`; the web `cache: "no-store"`; WinHTTP and curl never
+  cache)
 - User-Agent: each backend adds `userAgentToAdd(req)` (`HttpProtocol`), which
   is empty when the request has a User-Agent header and otherwise
   `defaultUserAgent()`: the mutex-guarded value from `setDefaultUserAgent`
-  (empty resets), else empty on Apple/Android - so NSURLSession and
-  HttpURLConnection send the system's own - and `eacpUserAgent()`
+  (empty resets), else empty on Apple/Android/web - so NSURLSession,
+  HttpURLConnection and `fetch()` send the system's own - and `eacpUserAgent()`
   (`eacp/<project version>`, from `EACP_VERSION_STRING`) on Windows and
   Linux. WinHTTP's process-wide session is opened with `eacpUserAgent()`, but
   the agent is also added per request as a header, so a later
@@ -398,7 +413,12 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   `progress()` readable from any thread), `fetchAsync(Options)` with the
   callbacks in `Options`, and the blocking `fetch(Options)` for a console app
   that needs the file before its loop runs. Destroying the object abandons
-  its Async, so a dead view is never called back. `Apps/Console/OnlineResource`
+  its Async, so a dead view is never called back. The fetch is split around
+  its download behind one seam (`OnlineResourceInternal.h`,
+  `runOnlineResourceFetch`): `OnlineResource-Threaded.cpp` runs it on a worker
+  thread, `OnlineResource-Web.cpp` on the browser's asynchronous fetch with
+  the unpacking on the main thread, where the blocking `fetch` throws unless
+  the executable links `eacp-core-nested-pump`. `Apps/Console/OnlineResource`
   and `Apps/Video/DownloadAndPlay` are the two users.
 - `OnlineResources` (`Network/OnlineResource/OnlineResources.h`): the
   process-wide registry every `OnlineResource` reports into as it starts,
@@ -429,9 +449,13 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   Ubuntu 24.04's 8.5.0), and on Android `java.net.Socket` through JNI with
   `Protocol.h` framing it, a reader and a writer thread per connection, the
   certificate checked against the host for `wss://` and `ws://` refused where
-  the network security config refuses cleartext. `WebSocket.cpp` is the one
+  the network security config refuses cleartext, and on the web the browser's
+  own `WebSocket` (no caller headers: a connection given any fails; close codes
+  outside 1000 and 3000-4999 sent as 1000). `WebSocket.cpp` is the one
   state machine, marshalling
-  every `Sink` report to the message thread through `Threads::callAsync`; each
+  every `Sink` report to the message thread through `Threads::callAsync` and
+  bounding the closing handshake with a `callAfter` holding the endpoint
+  weakly (no thread of its own); each
   `WebSocket-<Platform>` file implements `Backend.h`'s `makeBackend` and
   nothing else. `Protocol.h` is RFC 6455 framing and the client handshake
   (`parseUrl`, `randomClientKey`, `clientHandshakeRequest`,
@@ -490,7 +514,9 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   need no shell; `ProcessTests.cpp` (POSIX), `ProcessTests-Windows.cpp` (the
   same options through cmd.exe), `ProcessTokeniseTests.cpp` (everywhere)
 - POSIX impl (`Process-Posix.cpp`, fork/exec) shared by macOS+Linux; Windows uses
-  `CreateProcessW` (`Process-Windows.cpp`)
+  `CreateProcessW` (`Process-Windows.cpp`); iOS and the web launch nothing
+  (`Process-Default.cpp`: `launched()` false). Without threads `runAsync` and
+  `BuildRunner` run their job on a later loop turn through `callAsync`
 - `BuildRunner` (`Process/BuildRunner.h`): one command rerun on demand on a
   background thread, stderr merged; `onOutput`/`onFinished` on the main thread;
   `run()` mid-run coalesces into exactly one rerun; a cancelled run finishes
@@ -577,7 +603,7 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   (never through a shell) and reaps it on a detached thread rather than as a
   detached `Process`, which would leave a zombie per call, and reveals by
   opening `Files::revealFallbackDirectory` (the parent, a pure string
-  function) since selection has no portable form; iOS and Android
+  function) since selection has no portable form; iOS, Android and the web
   (`FilesOpen-Default.cpp`) answer `false`. `true` means launched, which on
   Linux is only that `xdg-open` started. Tests cover the refusals and the
   computed targets only; nothing in CI opens a file manager
@@ -741,3 +767,6 @@ it is installed WebKitGTK 4.1 (linked by `eacp-webkit-helper` alone) or WPE
 WebKit 2.0.
 Android: android, log, jnigraphics, the Vulkan loader the same way, and
 `java.net`/`javax.net.ssl` through JNI for the network; no libcurl.
+Web: nothing linked; the runtime's `fetch()` and `WebSocket` through
+`Http-Web.js` and `WebSocket-Web.js`, JS libraries `eacp-network` adds to the
+link.

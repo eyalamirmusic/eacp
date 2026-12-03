@@ -86,10 +86,17 @@ bool isEventLoopRunning();
 // after activation, not before. Platform-specific.
 void scheduleStartup(const Callback& func);
 
+// Whether runEventLoopFor can wait here. True everywhere but the web, where
+// only main()'s stack can suspend: in a handler the browser calls directly (an
+// input event, an animation frame), or in an executable without
+// eacp-core-nested-pump, a wait is refused rather than taken.
+bool canWaitForEventLoop();
+
 // Pumps the event loop in short slices until `ready()` returns true or
 // `timeout` elapses. Returns true if the predicate was met, false on
-// timeout. Must be called on the main thread, and must not be re-entered
-// from inside another event-loop callback.
+// timeout, or at once where canWaitForEventLoop() is false. Must be called on
+// the main thread, and must not be re-entered from inside another event-loop
+// callback.
 bool runEventLoopUntil(const std::function<bool()>& ready,
                        Time::MS timeout,
                        Time::MS slice = Time::MS {20});
@@ -100,6 +107,7 @@ bool runEventLoopUntil(const std::function<bool()>& ready,
 // covered, though some may be handled while it pumps. Needs no running loop,
 // so it works in a headless test runner. Must be called on the main thread,
 // and not from inside another event-loop callback. Returns false if `timeout`
-// elapsed before everything ran.
+// elapsed before everything ran. Where canWaitForEventLoop() is false it makes
+// one pass over the queue instead of waiting.
 bool flushMessageThread(Time::MS timeout = Time::MS {10000});
 } // namespace eacp::Threads

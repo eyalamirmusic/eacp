@@ -203,6 +203,11 @@ bool Device::isValid() const
     return impl->device.get() != nil;
 }
 
+bool Device::supportsReadback() const
+{
+    return isValid();
+}
+
 std::uint64_t Device::backendGeneration() const
 {
     return 0;
@@ -514,6 +519,16 @@ void* Device::createNativeSampler(const SamplerDescriptor& descriptor)
 }
 
 bool Device::supportsPerBindSamplers() const
+{
+    return isValid();
+}
+
+bool Device::supportsClampToBorder() const
+{
+    return isValid();
+}
+
+bool Device::supportsMultisampledSampleableDepth() const
 {
     return isValid();
 }

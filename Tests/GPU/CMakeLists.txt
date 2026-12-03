@@ -27,6 +27,7 @@ nano_add_executable(GPUCodegenTests
             TypesCodegenTests.cpp
             VertexStatementCodegenTests.cpp
             WgslBuiltinCodegenTests.cpp
+            WgslCodegenTests.cpp
         TARGETS eacp-gpu-codegen eacp-cpu-compute eacp-shader-compiler)
 
 # With eacp-spirv around, every emitted GLSL source is compiled by glslang too;
@@ -39,6 +40,13 @@ function(eacp_enable_glsl_compile_checks target)
 endfunction()
 
 eacp_enable_glsl_compile_checks(GPUCodegenTests)
+
+# glslang's own diagnostics, parsed from the GLSL twins the device suite's
+# CompilationInfoDevice cases compile.
+eacp_embed_test_shaders(GPUCodegenTests
+        FILES
+            CompilationInfo/brokenKernel.glsl
+            CompilationInfo/warnedKernel.glsl)
 
 # The DXC the build precompiles DXIL with, for the cases that compile DXIL
 # themselves; without it they self-skip.
@@ -201,6 +209,9 @@ if (APPLE)
     list(APPEND gpu_test_sources PrecompiledTestBlobs-Apple.cpp)
 elseif (WIN32)
     list(APPEND gpu_test_sources PrecompiledTestBlobs-Windows.cpp)
+elseif (EMSCRIPTEN)
+    # PresentTests-Web: a GPUView on the page's canvas, in headless Chrome.
+    list(APPEND gpu_test_sources PrecompiledTestBlobs-Web.cpp PresentTests-Web.cpp)
 else ()
     list(APPEND gpu_test_sources PrecompiledTestBlobs-Linux.cpp)
 endif ()
@@ -256,6 +267,10 @@ nano_add_executable(GPUTests
 
 eacp_enable_glsl_compile_checks(GPUTests)
 
+# The hand-written shaders, one file per dialect under Shaders/<suite>/, read
+# through Common.h's shaderTwins.
+eacp_embed_test_shaders(GPUTests)
+
 if (WIN32)
     target_link_libraries(GPUTests PRIVATE eacp-gpu-dxc eacp-shader-compiler)
     eacp_enable_test_dxil(GPUTests)
@@ -286,6 +301,41 @@ endif ()
 
 if (APPLE)
     target_link_libraries(GPUTests PRIVATE "-framework CoreVideo")
+endif ()
+
+# On the web the suite needs WebGPU, which node has none of, so it runs in
+# headless Chrome with its GPU on: one ctest entry per case group, each a page
+# of its own (eacp_web_discover_tests HEADLESS). It links the nested pump, as
+# every web suite does, but not node's file system, since a page has none.
+if (EMSCRIPTEN)
+    eacp_web_link_options(gpu_web_link_options)
+    target_link_options(GPUTests PRIVATE ${gpu_web_link_options})
+    target_link_libraries(GPUTests PRIVATE eacp-core-nested-pump)
+    set_target_properties(GPUTests PROPERTIES EACP_WEB_NESTED_PUMP TRUE)
+    eacp_web_discover_tests(GPUTests HEADLESS)
+
+    # The same backend without the nested pump, as a windowed app links it:
+    # what may not wait for the GPU - unaligned updates, refused objects,
+    # readbacks - checked on a later turn of the page's loop (NoPump/). Its
+    # device is requested without the features WithheldFeatures-Web.js names.
+    nano_add_executable(GPUNoPumpTests
+            NO_MAIN
+            SOURCES
+                NoPump/TestMain-Web.cpp
+                NoPump/NoPumpTests-Web.cpp
+            TARGETS eacp-gpu)
+
+    # The cases reach WebGPU itself to read back what eacp cannot here, so they
+    # compile against the port's headers as eacp-gpu does.
+    target_compile_options(GPUNoPumpTests PRIVATE --use-port=emdawnwebgpu)
+
+    get_filename_component(withheld_features_pre_js
+            "${CMAKE_CURRENT_SOURCE_DIR}/NoPump/WithheldFeatures-Web.js" ABSOLUTE)
+    target_link_options(GPUNoPumpTests PRIVATE ${gpu_web_link_options}
+            "SHELL:--pre-js \"${withheld_features_pre_js}\"")
+    set_property(TARGET GPUNoPumpTests APPEND PROPERTY
+            LINK_DEPENDS "${withheld_features_pre_js}")
+    eacp_web_discover_tests(GPUNoPumpTests HEADLESS)
 endif ()
 
 if (APPLE AND NOT IOS)

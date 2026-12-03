@@ -2,6 +2,7 @@
 
 #include <NanoTest/NanoTest.h>
 
+#include <eacp/Core/Platform/Platform.h>
 #include <eacp/Core/Threads/Thread.h>
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
 
@@ -521,7 +522,10 @@ bool dispatchOnThreads(const Executor& executor, const PreparedDispatch& prepare
                 failures.fetch_add(1);
         };
 
-        threads[static_cast<std::size_t>(which)].start(runShare);
+        if constexpr (Platform::hasThreads())
+            threads[static_cast<std::size_t>(which)].start(runShare);
+        else
+            runShare();
     }
 
     for (auto& thread: threads)

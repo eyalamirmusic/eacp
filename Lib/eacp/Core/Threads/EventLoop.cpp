@@ -44,10 +44,20 @@ bool runEventLoopUntil(const std::function<bool()>& ready,
 
         if (ready())
             return true;
+
+        if (!canWaitForEventLoop())
+            return false;
     }
 
     return ready();
 }
+
+#if !defined(__EMSCRIPTEN__)
+bool canWaitForEventLoop()
+{
+    return true;
+}
+#endif
 
 // callAsync runs callbacks in the order they were posted on every platform, so
 // once a marker posted now has run, so has everything posted before it.
@@ -57,6 +67,12 @@ bool flushMessageThread(Time::MS timeout)
 
     auto markerRan = std::make_shared<bool>(false);
     callAsync([markerRan] { *markerRan = true; });
+
+    if (!canWaitForEventLoop())
+    {
+        runEventLoopFor(Time::MS {0});
+        return *markerRan;
+    }
 
     return runEventLoopUntil(
         [&markerRan] { return *markerRan; }, timeout, Time::MS {1});

@@ -56,6 +56,9 @@ auto tTimeoutReturnsFalse = test("EventLoop/runUntil/timeoutReturnsFalse") = []
 auto tWorkerThreadFlipsPredicate =
     test("EventLoop/runUntil/workerThreadFlipsPredicate") = []
 {
+    if constexpr (!eacp::Platform::hasThreads())
+        return;
+
     auto flag = false;
     auto worker = eacp::Threads::Thread(
         [&]
@@ -269,6 +272,9 @@ auto tFlushRunsEarlierCallbacksInOrder =
 auto tFlushRunsCallbacksPostedFromAWorker =
     test("EventLoop/flush/runsCallbacksPostedFromAWorker") = []
 {
+    if constexpr (!eacp::Platform::hasThreads())
+        return;
+
     constexpr auto count = 200;
     auto order = std::make_shared<EA::Vector<int>>();
 

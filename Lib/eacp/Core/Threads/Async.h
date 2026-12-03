@@ -266,6 +266,19 @@ private:
         if (state->status != detail::AsyncState<T>::Status::Pending)
             return;
 
+        // On the web, a handler the browser calls directly: runEventLoopFor
+        // refuses the wait and says why, and runs only what is already due.
+        if (!canWaitForEventLoop())
+        {
+            runEventLoopFor(timeout);
+
+            if (state->status == detail::AsyncState<T>::Status::Pending)
+                throw AsyncError {"Async::waitFor cannot wait here: on the web "
+                                  "only main()'s stack can suspend"};
+
+            return;
+        }
+
         state->continuations.push_back([] { stopEventLoop(); });
 
         // Other code (e.g. a Window's onQuit-via-callAsync) may call
