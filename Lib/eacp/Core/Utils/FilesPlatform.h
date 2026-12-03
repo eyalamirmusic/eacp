@@ -38,6 +38,12 @@ FilePath systemTarget(const FilePath& path);
 bool openWithSystem(const FilePath& target);
 bool revealInFileManager(const FilePath& target);
 
+// The platform half of Apps::openExternalURL on the desktop, beside the file
+// opener it shares its launch with: false for an empty URL, one the system
+// cannot parse, or a launch that did not start. iOS and Android open URLs
+// through their own App files, and answer false here.
+bool openUrlWithSystem(const std::string& url);
+
 // writeFileAtomically's last step: the file at from takes the place of the one
 // at to in a single rename, so to is always either the old file or the new
 // one. std::filesystem::rename everywhere but Windows, whose half is in

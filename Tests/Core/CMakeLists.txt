@@ -122,6 +122,11 @@ if (LINUX)
     list(APPEND core_test_sources FileLocationsTests-Linux.cpp)
 endif ()
 
+# xdg-open is replaced by a stub on PATH, which only a POSIX shell runs.
+if (LINUX)
+    list(APPEND core_test_sources OpenUrlTests-Linux.cpp)
+endif ()
+
 if (NOT IOS AND NOT ANDROID)
     list(APPEND core_test_sources ModuleRoleTests.cpp)
 endif ()

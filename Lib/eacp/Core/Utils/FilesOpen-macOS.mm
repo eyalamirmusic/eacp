@@ -6,9 +6,21 @@
 
 namespace eacp::Detail
 {
-// Launch Services opens a directory in Finder and a file (or an .app bundle)
-// with its default application; openURL: answers once the request is handed
-// off, without waiting for the application it starts.
+namespace
+{
+// Launch Services opens a directory in Finder, a file (or an .app bundle)
+// with its default application and a web URL in the default browser;
+// openURL: answers once the request is handed off, without waiting for the
+// application it starts.
+bool openWithWorkspace(NSURL* url)
+{
+    if (url == nil)
+        return false;
+
+    return [[NSWorkspace sharedWorkspace] openURL:url];
+}
+} // namespace
+
 bool openWithSystem(const FilePath& target)
 {
     @autoreleasepool
@@ -18,7 +30,23 @@ bool openWithSystem(const FilePath& target)
         if (path == nil)
             return false;
 
-        return [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:path]];
+        return openWithWorkspace([NSURL fileURLWithPath:path]);
+    }
+}
+
+bool openUrlWithSystem(const std::string& url)
+{
+    if (url.empty())
+        return false;
+
+    @autoreleasepool
+    {
+        auto* text = Strings::toNSString(url);
+
+        if (text == nil)
+            return false;
+
+        return openWithWorkspace([NSURL URLWithString:text]);
     }
 }
 

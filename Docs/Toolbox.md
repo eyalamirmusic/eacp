@@ -99,7 +99,8 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `listDirectory(dir, options)` — entries (path, kind, depth, hidden)
 - `listFiles(dir, options)` — file paths only; `DirectoryOptions` for recursion,
   hidden, symlinks, pattern, errors
-- `openWithSystem(path)` — open with the default app
+- `openWithSystem(path)` — open with the default app (`Detail::openUrlWithSystem`
+  in `FilesPlatform.h` is the same launch for a URL, behind `openExternalURL`)
 - `revealInFileManager(path)` — show in Finder/Explorer/the parent folder
 - `executablePath()` / `applicationPath()` / `enclosingBundle(binary)` — where we run
 - `resourcesDirectory()` / `getBundleResourcePath(name)` — bundled resources
