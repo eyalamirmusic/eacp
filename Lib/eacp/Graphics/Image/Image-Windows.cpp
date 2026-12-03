@@ -1,4 +1,5 @@
 #include "ImageCodec.h"
+#include "ImageOps.h"
 #include "../D2D-Windows.h"
 #include <algorithm>
 
@@ -129,9 +130,8 @@ Image decodeImageBytes(const std::uint8_t* data, int size, std::string& error)
     }
 
     constexpr auto intMax = static_cast<UINT>(std::numeric_limits<int>::max());
-    constexpr auto maxPixels = std::numeric_limits<int>::max() / 4;
     if (width > intMax || height > intMax
-        || static_cast<int>(height) > maxPixels / static_cast<int>(width))
+        || !isValidImageSize(static_cast<int>(width), static_cast<int>(height)))
     {
         error = "decoded image is too large";
         return {};

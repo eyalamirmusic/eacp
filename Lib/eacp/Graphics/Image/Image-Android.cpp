@@ -1,4 +1,5 @@
 #include "ImageCodec.h"
+#include "ImageOps.h"
 
 #include <eacp/Core/Android/Jni.h>
 
@@ -182,12 +183,6 @@ jobject makeDecodeOptions(JNIEnv* env, const AndroidImageJava& java)
     return options;
 }
 
-bool hasValidSize(int width, int height)
-{
-    constexpr auto maxPixels = std::numeric_limits<int>::max() / 4;
-    return width > 0 && height > 0 && height <= maxPixels / width;
-}
-
 Image copyOut(JNIEnv* env, jobject bitmap, std::string& error)
 {
     auto locked = LockedPixels {env, bitmap};
@@ -207,7 +202,7 @@ Image copyOut(JNIEnv* env, jobject bitmap, std::string& error)
     auto width = (int) locked.info.width;
     auto height = (int) locked.info.height;
 
-    if (!hasValidSize(width, height))
+    if (!isValidImageSize(width, height))
     {
         error = "image has zero dimensions or is too large";
         return {};

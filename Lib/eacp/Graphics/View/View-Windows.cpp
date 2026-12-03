@@ -3,6 +3,7 @@
 #include "../Graphics/GraphicsContext.h"
 #include <eacp/Core/Utils/Strings.h>
 #include "../Image/Image.h"
+#include "../Image/ImageOps.h"
 #include "../Layers/NativeLayer-Windows.h"
 
 #include <eacp/Core/Threads/Async.h>
@@ -1074,47 +1075,8 @@ Image readbackComposite(OffscreenComposite& composite)
     if (FAILED(readable->Map(D2D1_MAP_OPTIONS_READ, &mapped)))
         return {};
 
-    auto image = Image {};
-    auto* out =
-        image.prepareForOverwrite(composite.pixelWidth, composite.pixelHeight);
-
-    if (out == nullptr)
-    {
-        readable->Unmap();
-        return {};
-    }
-
-    for (auto y = 0; y < composite.pixelHeight; ++y)
-    {
-        auto* row = mapped.bits + static_cast<std::size_t>(y) * mapped.pitch;
-
-        for (auto x = 0; x < composite.pixelWidth; ++x)
-        {
-            auto* src = row + static_cast<std::size_t>(x) * 4;
-            auto b = src[0];
-            auto g = src[1];
-            auto r = src[2];
-            auto a = src[3];
-
-            auto* dst =
-                out + (static_cast<std::size_t>(y) * composite.pixelWidth + x) * 4;
-
-            if (a == 0)
-            {
-                dst[0] = dst[1] = dst[2] = dst[3] = 0;
-            }
-            else
-            {
-                auto straight = [&](std::uint8_t c) -> std::uint8_t
-                { return static_cast<std::uint8_t>((c * 255 + a / 2) / a); };
-
-                dst[0] = straight(r);
-                dst[1] = straight(g);
-                dst[2] = straight(b);
-                dst[3] = a;
-            }
-        }
-    }
+    auto image = imageFromPremultipliedBgra(
+        mapped.bits, composite.pixelWidth, composite.pixelHeight, mapped.pitch);
 
     readable->Unmap();
     return image;

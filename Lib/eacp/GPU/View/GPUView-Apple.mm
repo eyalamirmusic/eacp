@@ -13,6 +13,7 @@
 
 #include <eacp/Core/ObjC/ObjC.h>
 #include <eacp/Graphics/Image/Image.h>
+#include <eacp/Graphics/Image/ImageOps.h>
 #include <eacp/Graphics/Layers/ImmediateLayerClass.h>
 #include <eacp/Graphics/Primitives/GraphicUtils.h>
 
@@ -569,38 +570,13 @@ Graphics::Image GPUView::renderNativeContent(float scale)
         [commandBuffer commit];
         [commandBuffer waitUntilCompleted];
 
-        auto image = Graphics::Image {};
-        auto* dst = image.prepareForOverwrite((int) pixelWidth, (int) pixelHeight);
-        if (dst == nullptr)
-            return {};
-
         // BGRA8 premultiplied (how Core Animation composites the Metal layer) ->
         // straight-alpha RGBA (what Image holds).
-        auto* src = (const std::uint8_t*) readback.contents;
-        auto count = (int) (pixelWidth * pixelHeight);
-        for (auto i = 0; i < count; ++i)
-        {
-            auto b = src[i * 4 + 0];
-            auto g = src[i * 4 + 1];
-            auto r = src[i * 4 + 2];
-            auto a = src[i * 4 + 3];
-
-            if (a == 0)
-            {
-                dst[i * 4 + 0] = dst[i * 4 + 1] = dst[i * 4 + 2] = dst[i * 4 + 3] = 0;
-                continue;
-            }
-
-            auto straight = [&](std::uint8_t c) -> std::uint8_t
-            { return (std::uint8_t) std::min(255, (c * 255 + a / 2) / a); };
-
-            dst[i * 4 + 0] = straight(r);
-            dst[i * 4 + 1] = straight(g);
-            dst[i * 4 + 2] = straight(b);
-            dst[i * 4 + 3] = a;
-        }
-
-        return image;
+        return Graphics::imageFromPremultipliedBgra(
+            (const std::uint8_t*) readback.contents,
+            (int) pixelWidth,
+            (int) pixelHeight,
+            rowBytes);
     }
 }
 

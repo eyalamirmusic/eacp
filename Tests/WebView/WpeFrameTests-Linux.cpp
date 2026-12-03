@@ -1,6 +1,7 @@
 #include "Common.h"
 
 #include <eacp/WebView/WebView/GLibPump-Linux.h>
+#include <eacp/Graphics/Image/ImageOps.h>
 #include <eacp/WebView/WebView/WpeFrame-Linux.h>
 
 #include <glib.h>
@@ -90,7 +91,7 @@ auto tPremultipliedBgraBecomesStraightRgba =
     test("WpeFrame/premultipliedBgraBecomesStraightRgba") = []
 {
     const std::uint8_t bgra[] = {0, 0, 128, 128, 0, 0, 0, 0, 255, 0, 0, 255};
-    auto image = detail::imageFromPremultipliedBgra(bgra, 3, 1, 12);
+    auto image = imageFromPremultipliedBgra(bgra, 3, 1, 12);
 
     check(image.isValid());
 

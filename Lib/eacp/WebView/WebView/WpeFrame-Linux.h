@@ -7,15 +7,10 @@
 
 namespace eacp::Graphics::detail
 {
-// WPE's shared-memory frames are ARGB8888 in memory order: B, G, R, A per
-// pixel, premultiplied. An Image is R, G, B, A, straight.
-Image imageFromPremultipliedBgra(const std::uint8_t* bgra,
-                                 int width,
-                                 int height,
-                                 int stride);
-
 // The last frame a web view rendered, kept in the form it arrived in so a
-// frame nobody snapshots costs one copy and no conversion.
+// frame nobody snapshots costs one copy and no conversion. WPE's shared-memory
+// frames are ARGB8888 in memory order: B, G, R, A per pixel, premultiplied;
+// toImage makes the straight R, G, B, A an Image holds.
 class WpeFrame
 {
 public:
