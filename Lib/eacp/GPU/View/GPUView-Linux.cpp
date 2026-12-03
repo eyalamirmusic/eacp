@@ -324,14 +324,8 @@ struct GPUView::Native
 
     static void reportNoPresentation()
     {
-        static auto reported = false;
-
-        if (reported)
-            return;
-
-        reported = true;
-        LOG("Vulkan: no swapchain support on this device, so a GPUView renders "
-            "off-screen only");
+        LOG_ONCE("Vulkan: no swapchain support on this device, so a GPUView "
+                 "renders off-screen only");
     }
 
     VkSurfaceFormatKHR chooseFormat(VkPhysicalDevice physical) const

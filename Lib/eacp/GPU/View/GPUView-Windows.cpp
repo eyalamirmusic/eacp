@@ -580,15 +580,8 @@ struct GPUView::Native : DeviceResourceHolder
         // (0x887A0006) and DRIVER_INTERNAL_ERROR (0x887A0020) mean the app
         // gave the GPU work it could not finish; DEVICE_REMOVED (0x887A0005)
         // and DEVICE_RESET (0x887A0007) usually mean it did not.
-        static auto reported = false;
-
-        if (!reported)
-        {
-            reported = true;
-
-            LOGF("GPUView: the D3D12 device was removed, reason 0x{:08X}",
-                 static_cast<unsigned long>(reason));
-        }
+        LOGF_ONCE("GPUView: the D3D12 device was removed, reason 0x{:08X}",
+                  static_cast<unsigned long>(reason));
 
         // Recovery rebuilds this view's swapchain, so run it from a fresh
         // stack frame instead of re-entering while render() is live. The 2D

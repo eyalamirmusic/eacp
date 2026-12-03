@@ -1696,13 +1696,7 @@ std::uint64_t VulkanContext::submit(CommandContext* commands, const SubmitSync& 
 
 void VulkanContext::reportFailedRecording() const
 {
-    static auto reported = false;
-
-    if (reported)
-        return;
-
-    reported = true;
-    LOG("VulkanContext: a recording failed to close and was not submitted");
+    LOG_ONCE("VulkanContext: a recording failed to close and was not submitted");
 }
 
 void VulkanContext::discard(CommandContext* commands)

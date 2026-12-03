@@ -72,6 +72,11 @@ become U+FFFD, one per maximal subpart) and none failing:
 
 - `LOG(args...)` — timestamped log line, arguments `concat`ed
 - `LOGF(pattern, args...)` — timestamped log line through `Strings::format`
+- `LOG_ONCE(args...)` / `LOGF_ONCE(pattern, args...)` — the same, once per
+  call site per process, thread-safe
+- `Logging::OnceFlag` — the atomic flag under `LOG_ONCE`, for a site that does
+  work before its one line
+- `Logging::OnceSet` — `claim(key)` true once per distinct key, thread-safe
 - `logMessage(text)` — log one already-built line
 - `setLogFile(path)` — also write the log to a file
 - `getLogFile()` — the path `setLogFile` stored, empty when none
