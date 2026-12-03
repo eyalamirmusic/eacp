@@ -1,6 +1,6 @@
 #include "App.h"
 
-#include "../Process/Process.h"
+#include "../Utils/FilesPlatform.h"
 
 namespace eacp::Apps
 {
@@ -27,16 +27,9 @@ bool isDistributionSigned()
     return false;
 }
 
-// Spawned with the URL as an argument, never system(): a shell would read the
-// metacharacters a URL may contain as its own.
 void openExternalURL(const std::string& url)
 {
-    auto options = Processes::ProcessOptions {};
-    options.executable = "xdg-open";
-    options.arguments.add(url);
-    options.detached = true;
-
-    auto opener = Processes::Process {std::move(options)};
+    eacp::Detail::openUrlWithSystem(url);
 }
 
 // TODO: wire to a portal (xdg-desktop-portal FileChooser) or GTK dialog.

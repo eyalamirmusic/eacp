@@ -7,6 +7,7 @@
 #include "../ObjC/CFRef.h"
 #include "../ObjC/ObjC.h"
 #include "../ObjC/Strings.h"
+#include "../Utils/FilesPlatform.h"
 
 #include <cstring>
 #include <mach-o/dyld.h>
@@ -115,12 +116,7 @@ void Detail::observeSystemPowerOff()
 
 void openExternalURL(const std::string& url)
 {
-    auto* nsUrl = [NSURL URLWithString:Strings::toNSString(url)];
-
-    if (nsUrl == nil)
-        return;
-
-    [[NSWorkspace sharedWorkspace] openURL:nsUrl];
+    eacp::Detail::openUrlWithSystem(url);
 }
 
 // Extensions ("wav", "gestures") as the content types both panels filter by.
