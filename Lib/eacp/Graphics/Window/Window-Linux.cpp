@@ -179,26 +179,6 @@ bool Window::isKeyPressed(uint16_t nativeKeyCode) const
     return impl->native->isKeyPressed(nativeKeyCode);
 }
 
-bool Window::isShiftPressed() const
-{
-    return getModifiers().shift;
-}
-
-bool Window::isControlPressed() const
-{
-    return getModifiers().control;
-}
-
-bool Window::isAltPressed() const
-{
-    return getModifiers().alt;
-}
-
-bool Window::isCommandPressed() const
-{
-    return getModifiers().command;
-}
-
 ModifierKeys Window::getModifiers() const
 {
     return impl->native->getModifiers();

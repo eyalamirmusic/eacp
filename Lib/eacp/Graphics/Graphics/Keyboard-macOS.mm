@@ -6,17 +6,25 @@
 #include <eacp/Core/ObjC/Strings.h>
 #include <eacp/Core/Utils/Strings.h>
 
+#include "KeyboardNative.h"
+
 namespace eacp::Graphics
 {
 
-ModifierKeys modifierKeysFromEvent(NSEvent* event)
+namespace
 {
-    auto flags = event.modifierFlags;
-
+ModifierKeys modifierKeysFromFlags(NSEventModifierFlags flags)
+{
     return {.shift = (flags & NSEventModifierFlagShift) != 0,
             .control = (flags & NSEventModifierFlagControl) != 0,
             .alt = (flags & NSEventModifierFlagOption) != 0,
             .command = (flags & NSEventModifierFlagCommand) != 0};
+}
+} // namespace
+
+ModifierKeys modifierKeysFromEvent(NSEvent* event)
+{
+    return modifierKeysFromFlags(event.modifierFlags);
 }
 
 KeyEvent keyEventFrom(NSEvent* event, KeyEventType type)
@@ -41,33 +49,19 @@ bool Keyboard::isKeyPressed(uint16_t keyCode)
     return CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, keyCode);
 }
 
-bool Keyboard::isShiftPressed()
-{
-    return (NSEvent.modifierFlags & NSEventModifierFlagShift) != 0;
-}
-
-bool Keyboard::isControlPressed()
-{
-    return (NSEvent.modifierFlags & NSEventModifierFlagControl) != 0;
-}
-
-bool Keyboard::isAltPressed()
-{
-    return (NSEvent.modifierFlags & NSEventModifierFlagOption) != 0;
-}
-
-bool Keyboard::isCommandPressed()
-{
-    return (NSEvent.modifierFlags & NSEventModifierFlagCommand) != 0;
-}
-
 ModifierKeys Keyboard::getModifiers()
 {
-    auto flags = NSEvent.modifierFlags;
-    return {.shift = (flags & NSEventModifierFlagShift) != 0,
-            .control = (flags & NSEventModifierFlagControl) != 0,
-            .alt = (flags & NSEventModifierFlagOption) != 0,
-            .command = (flags & NSEventModifierFlagCommand) != 0};
+    return modifierKeysFromFlags(NSEvent.modifierFlags);
+}
+
+// KeyCodes are the Mac's own virtual key codes, all of which are below 0x80;
+// the ones above (Back, Unknown) name no Mac key.
+std::optional<uint16_t> Detail::windowKeyCodeFor(uint16_t keyCode)
+{
+    if (keyCode >= 0x80)
+        return {};
+
+    return keyCode;
 }
 
 std::string Keyboard::keyCodeToCharacter(uint16_t keyCode)
