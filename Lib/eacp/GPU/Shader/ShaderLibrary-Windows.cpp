@@ -23,7 +23,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <optional>
@@ -273,9 +272,9 @@ struct EmbeddedFormat
 
 void reportLoadedFormat(D3D12Format format, bool shaderModel6, D3D12Format preferred)
 {
-    static auto reported = std::array<std::atomic<bool>, 2> {};
+    static constinit auto reported = std::array<Logging::OnceFlag, 2> {};
 
-    if (reported[static_cast<std::size_t>(format)].exchange(true))
+    if (!reported[static_cast<std::size_t>(format)].claim())
         return;
 
     if (!shaderModel6)

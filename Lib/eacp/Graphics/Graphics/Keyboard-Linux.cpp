@@ -1,8 +1,8 @@
 #include "Keyboard-Linux.h"
+#include "KeyboardNative.h"
 
 #include "../Window/LinuxSeat-Linux.h"
 #include "../Window/LinuxWindowSystem-Linux.h"
-#include "../Window/Window.h"
 
 #include <linux/input-event-codes.h>
 
@@ -163,39 +163,15 @@ uint32_t linuxEvdevFromKeyCode(uint16_t keyCode)
     return 0;
 }
 
-bool Keyboard::isKeyPressed(const Window& window, uint16_t keyCode)
+// The native unit of Window::isKeyPressed here is the evdev keycode.
+std::optional<uint16_t> Detail::windowKeyCodeFor(uint16_t keyCode)
 {
     auto evdev = linuxEvdevFromKeyCode(keyCode);
 
     if (evdev == 0)
-        return false;
+        return {};
 
-    return window.isKeyPressed((uint16_t) evdev);
-}
-
-bool Keyboard::isShiftPressed(const Window& window)
-{
-    return window.isShiftPressed();
-}
-
-bool Keyboard::isControlPressed(const Window& window)
-{
-    return window.isControlPressed();
-}
-
-bool Keyboard::isAltPressed(const Window& window)
-{
-    return window.isAltPressed();
-}
-
-bool Keyboard::isCommandPressed(const Window& window)
-{
-    return window.isCommandPressed();
-}
-
-ModifierKeys Keyboard::getModifiers(const Window& window)
-{
-    return window.getModifiers();
+    return (uint16_t) evdev;
 }
 
 bool Keyboard::isKeyPressed(uint16_t keyCode)
@@ -207,26 +183,6 @@ bool Keyboard::isKeyPressed(uint16_t keyCode)
         return false;
 
     return seat->isKeyPressed(evdev);
-}
-
-bool Keyboard::isShiftPressed()
-{
-    return getModifiers().shift;
-}
-
-bool Keyboard::isControlPressed()
-{
-    return getModifiers().control;
-}
-
-bool Keyboard::isAltPressed()
-{
-    return getModifiers().alt;
-}
-
-bool Keyboard::isCommandPressed()
-{
-    return getModifiers().command;
 }
 
 ModifierKeys Keyboard::getModifiers()

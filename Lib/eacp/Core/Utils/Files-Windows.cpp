@@ -204,5 +204,19 @@ std::error_code replaceFile(const std::filesystem::path& from,
                 from, to, step == ReplaceStep::renameIgnoringReadOnly);
         });
 }
+
+bool isSamePathElement(const std::filesystem::path& a,
+                       const std::filesystem::path& b)
+{
+    const auto& first = a.native();
+    const auto& second = b.native();
+
+    return CompareStringOrdinal(first.c_str(),
+                                static_cast<int>(first.size()),
+                                second.c_str(),
+                                static_cast<int>(second.size()),
+                                TRUE)
+           == CSTR_EQUAL;
+}
 } // namespace Detail
 } // namespace eacp

@@ -1,7 +1,6 @@
 #include <eacp/Core/Utils/WinInclude.h>
 
-#include "Keyboard.h"
-#include "../Window/Window.h"
+#include "KeyboardNative.h"
 #include <eacp/Core/Utils/Strings.h>
 
 namespace eacp::Graphics
@@ -241,41 +240,37 @@ int virtualKeyFromKeyCode(uint16_t keyCode)
     return toVirtualKey(keyCode);
 }
 
-bool Keyboard::isKeyPressed(uint16_t keyCode)
+std::optional<uint16_t> Detail::windowKeyCodeFor(uint16_t keyCode)
 {
-    int vk = toVirtualKey(keyCode);
-    if (vk == 0)
-        return false;
+    auto vk = toVirtualKey(keyCode);
 
+    if (vk == 0)
+        return {};
+
+    return static_cast<uint16_t>(vk);
+}
+
+namespace
+{
+bool isVirtualKeyDown(int vk)
+{
     return (GetAsyncKeyState(vk) & 0x8000) != 0;
 }
+} // namespace
 
-bool Keyboard::isShiftPressed()
+bool Keyboard::isKeyPressed(uint16_t keyCode)
 {
-    return (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+    auto vk = Detail::windowKeyCodeFor(keyCode);
+    return vk && isVirtualKeyDown(*vk);
 }
 
-bool Keyboard::isControlPressed()
-{
-    return (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
-}
-
-bool Keyboard::isAltPressed()
-{
-    return (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
-}
-
-bool Keyboard::isCommandPressed()
-{
-    // Windows doesn't have Command key, map to Windows key
-    return (GetAsyncKeyState(VK_LWIN) & 0x8000) != 0
-           || (GetAsyncKeyState(VK_RWIN) & 0x8000) != 0;
-}
-
+// Windows has no Command key, so command is the Windows key.
 ModifierKeys Keyboard::getModifiers()
 {
-    return {
-        isShiftPressed(), isControlPressed(), isAltPressed(), isCommandPressed()};
+    return {.shift = isVirtualKeyDown(VK_SHIFT),
+            .control = isVirtualKeyDown(VK_CONTROL),
+            .alt = isVirtualKeyDown(VK_MENU),
+            .command = isVirtualKeyDown(VK_LWIN) || isVirtualKeyDown(VK_RWIN)};
 }
 
 Vector<Key> Keyboard::getPressedKeys()
@@ -284,7 +279,7 @@ Vector<Key> Keyboard::getPressedKeys()
 
     for (auto& mapping: keyMappings)
     {
-        if (GetAsyncKeyState(mapping.vk) & 0x8000)
+        if (isVirtualKeyDown(mapping.vk))
         {
             Key key;
             key.keyCode = mapping.keyCode;
@@ -303,42 +298,6 @@ std::string Keyboard::keyCodeToCharacter(uint16_t keyCode)
         return "";
 
     return characterForVirtualKey(vk);
-}
-
-// Window-scoped keyboard state implementations
-// These delegate to the Window's tracked keyboard state
-
-bool Keyboard::isKeyPressed(const Window& window, uint16_t keyCode)
-{
-    int vk = toVirtualKey(keyCode);
-    if (vk == 0)
-        return false;
-    return window.isKeyPressed(static_cast<uint16_t>(vk));
-}
-
-bool Keyboard::isShiftPressed(const Window& window)
-{
-    return window.isShiftPressed();
-}
-
-bool Keyboard::isControlPressed(const Window& window)
-{
-    return window.isControlPressed();
-}
-
-bool Keyboard::isAltPressed(const Window& window)
-{
-    return window.isAltPressed();
-}
-
-bool Keyboard::isCommandPressed(const Window& window)
-{
-    return window.isCommandPressed();
-}
-
-ModifierKeys Keyboard::getModifiers(const Window& window)
-{
-    return window.getModifiers();
 }
 
 } // namespace eacp::Graphics

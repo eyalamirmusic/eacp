@@ -47,10 +47,7 @@ void androidPostDisplayLinkFrame(const AndroidDisplayLinkTickPtr& tick)
 
     if (choreographer == nullptr)
     {
-        static auto reported = false;
-
-        if (!std::exchange(reported, true))
-            LOG("DisplayLink: no AChoreographer on this thread, so no frames");
+        LOG_ONCE("DisplayLink: no AChoreographer on this thread, so no frames");
 
         return;
     }

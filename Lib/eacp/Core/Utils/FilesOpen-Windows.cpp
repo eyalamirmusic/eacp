@@ -1,6 +1,7 @@
 #include "WinInclude.h"
 
 #include "FilesPlatform.h"
+#include "Strings.h"
 
 #include <objbase.h>
 #include <shellapi.h>
@@ -69,6 +70,17 @@ bool openWithSystem(const FilePath& target)
     auto path = target.wide();
 
     return shellExecute(path.c_str(), nullptr);
+}
+
+bool openUrlWithSystem(const std::string& url)
+{
+    if (url.empty())
+        return false;
+
+    auto com = ScopedCom {};
+    auto wide = Strings::widen(url);
+
+    return shellExecute(wide.c_str(), nullptr);
 }
 
 bool revealInFileManager(const FilePath& target)

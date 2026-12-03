@@ -26,15 +26,9 @@ D3D12_GPU_DESCRIPTOR_HANDLE perBindSamplerDescriptor(const Sampler& sampler)
 {
     if (!hasSamplerTables())
     {
-        static auto reported = false;
-
-        if (!reported)
-        {
-            reported = true;
-            LOG("D3D12: this driver ignores sampler table offsets; per-bind "
-                "samplers are dropped and their registers hold a fixed "
-                "linear/repeat static sampler. See SAMPLERS.md.");
-        }
+        LOG_ONCE("D3D12: this driver ignores sampler table offsets; per-bind "
+                 "samplers are dropped and their registers hold a fixed "
+                 "linear/repeat static sampler. See SAMPLERS.md.");
 
         return {};
     }

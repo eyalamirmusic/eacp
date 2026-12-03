@@ -1,8 +1,11 @@
 #include "HotReloadLoop.h"
 #include "../Utils/Files.h"
+#include "../Utils/FilesPlatform.h"
+#include "../Utils/StdPath.h"
 #include "../Utils/Strings.h"
 
 #include <algorithm>
+#include <iterator>
 
 namespace eacp::Plugins
 {
@@ -162,14 +165,23 @@ bool succeeded(const Processes::ProcessResult& result)
     return result.exited && result.exitCode == 0;
 }
 
-bool isInside(const FilePath& path, const FilePath& directory)
+// path, which is within directory, spelled as directory followed by the names
+// below it: how the watcher's walk of directory spells it, which is what its
+// excluded directories are compared against.
+FilePath spelledBelow(const FilePath& path, const FilePath& directory)
 {
-    auto prefix = directory.str();
+    const auto resolved = eacp::Detail::resolvedPath(path);
+    const auto resolvedDirectory = eacp::Detail::resolvedPath(directory);
+    const auto depth =
+        std::distance(resolvedDirectory.begin(), resolvedDirectory.end());
+    auto spelled = toStdPath(directory);
+    auto index = std::ptrdiff_t {0};
 
-    if (!prefix.ends_with('/'))
-        prefix += '/';
+    for (const auto& name: resolved)
+        if (index++ >= depth)
+            spelled /= name;
 
-    return (path.str() + "/").starts_with(prefix);
+    return FilePath {spelled};
 }
 
 HotReloadLoop::Options hotReloadOptionsFor(const HotReloadTarget& target,
@@ -208,8 +220,8 @@ Files::SourceWatcher::Options
 
     for (const auto& output:
          {options.modulePath.parentDirectory(), options.stagingDirectory})
-        if (isInside(output, sources.directory))
-            excluded.add(output);
+        if (Files::isWithin(output, sources.directory))
+            excluded.add(spelledBelow(output, sources.directory));
 
     return sources;
 }

@@ -1,12 +1,10 @@
 #include "Fxc.h"
 
-#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Logging.h>
 
 #include <array>
 #include <atomic>
-#include <set>
 #include <string>
 #include <utility>
 
@@ -31,15 +29,10 @@ std::atomic<Optimization>& chosenOptimization()
 
 void reportUnparseable(const std::string& value, Optimization used)
 {
-    static auto mutex = Threads::Mutex {};
-    static auto reported = std::set<std::string> {};
+    static auto reported = Logging::OnceSet {};
 
-    {
-        auto lock = Threads::ScopedLock {mutex};
-
-        if (!reported.insert(value).second)
-            return;
-    }
+    if (!reported.claim(value))
+        return;
 
     LOG("GPU: ",
         environmentVariable,

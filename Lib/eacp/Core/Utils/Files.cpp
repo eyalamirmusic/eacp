@@ -219,22 +219,6 @@ bool isSameEntry(const std::filesystem::path& a, const std::filesystem::path& b)
     return std::filesystem::equivalent(a, b, ec) && !ec;
 }
 
-// True when `inner` is `outer` or lies somewhere below it, so a recursive
-// copy of outer into inner would never end.
-bool isWithin(const std::filesystem::path& inner, const std::filesystem::path& outer)
-{
-    auto innerError = std::error_code {};
-    auto outerError = std::error_code {};
-    auto canonicalInner = std::filesystem::weakly_canonical(inner, innerError);
-    auto canonicalOuter = std::filesystem::weakly_canonical(outer, outerError);
-
-    if (innerError || outerError)
-        return false;
-
-    auto relative = canonicalInner.lexically_relative(canonicalOuter);
-    return !relative.empty() && *relative.begin() != "..";
-}
-
 bool copyEntry(const std::filesystem::path& from, const std::filesystem::path& to)
 {
     auto ec = std::error_code {};
@@ -307,7 +291,7 @@ bool copyDirectory(const FilePath& from, const FilePath& to)
     const auto target = toStdPath(to);
 
     // Either way round the replace below would delete the source.
-    if (!isDirectory(from) || isWithin(target, source) || isWithin(source, target))
+    if (!isDirectory(from) || isWithin(to, from) || isWithin(from, to))
         return false;
 
     if (!removeAll(to) || !createParentOf(target))
@@ -340,7 +324,7 @@ bool moveFile(const FilePath& from, const FilePath& to)
 
     // Onto one of its own ancestors: replacing the target would delete the
     // source with it.
-    if (!sameEntry && isWithin(source, target))
+    if (!sameEntry && isWithin(from, to))
         return false;
 
     // Into its own subtree. symlink_status: a link is moved, not followed.
@@ -348,7 +332,7 @@ bool moveFile(const FilePath& from, const FilePath& to)
     const auto sourceIsDirectory = std::filesystem::is_directory(
         std::filesystem::symlink_status(source, statusError));
 
-    if (sourceIsDirectory && !sameEntry && isWithin(target, source))
+    if (sourceIsDirectory && !sameEntry && isWithin(to, from))
         return false;
 
     if (!createParentOf(target))
@@ -393,6 +377,27 @@ bool isSameFile(const FilePath& a, const FilePath& b)
 {
     auto ec = std::error_code {};
     return std::filesystem::equivalent(toStdPath(a), toStdPath(b), ec) && !ec;
+}
+
+bool isWithin(const FilePath& path, const FilePath& directory)
+{
+    const auto inner = Detail::resolvedPath(path);
+    const auto outer = Detail::resolvedPath(directory);
+
+    if (inner.empty() || outer.empty())
+        return false;
+
+    auto element = inner.begin();
+
+    for (const auto& name: outer)
+    {
+        if (element == inner.end() || !Detail::isSamePathElement(*element, name))
+            return false;
+
+        ++element;
+    }
+
+    return true;
 }
 
 bool setExecutable(const FilePath& path)
@@ -1089,5 +1094,26 @@ FilePath systemTarget(const FilePath& path)
         return {};
 
     return FilePath {Files::withoutTrailingSeparator(absolute)};
+}
+
+// weakly_canonical alone leaves a relative path relative when no prefix of it
+// exists, so it is made absolute first.
+std::filesystem::path resolvedPath(const FilePath& path)
+{
+    if (path.empty())
+        return {};
+
+    auto ec = std::error_code {};
+    auto absolute = std::filesystem::absolute(toStdPath(path), ec);
+
+    if (ec)
+        return {};
+
+    auto resolved = std::filesystem::weakly_canonical(absolute, ec);
+
+    if (ec)
+        return {};
+
+    return Files::withoutTrailingSeparator(resolved);
 }
 } // namespace eacp::Detail

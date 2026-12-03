@@ -2,6 +2,10 @@
 
 #include "Image.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+
 // Bilinear resampling on Graphics::Image, reproducing the exact OpenCV semantics
 // that image-processing pipelines (e.g. ML preprocessing) are validated against,
 // so they can drop the OpenCV dependency: cv::resize INTER_LINEAR with half-pixel
@@ -46,5 +50,53 @@ Image mirroredCrop(const Image& src, int x, int y, int width, int height);
 // must not alias `src`.
 void resizeBilinear(const Image& src, int dstWidth, int dstHeight, Image& dst);
 void mirroredCrop(const Image& src, int x, int y, int width, int height, Image& dst);
+
+// Whether width x height RGBA8 pixels fit an Image: both positive, and the
+// byte count width * height * 4 within an int (ImageData is int-sized).
+constexpr bool isValidImageSize(int width, int height)
+{
+    constexpr auto maxPixels = (std::numeric_limits<int>::max)() / 4;
+    return width > 0 && height > 0 && height <= maxPixels / width;
+}
+
+// A 0..1 value as a byte, rounded to nearest (halves away from zero) and
+// clamped; NaN is 0.
+constexpr std::uint8_t unitToByte(float value)
+{
+    if (!(value > 0.f))
+        return 0;
+
+    if (value >= 1.f)
+        return 255;
+
+    auto scaled = value * 255.f;
+    auto whole = static_cast<int>(scaled);
+    return static_cast<std::uint8_t>(whole + (scaled - whole >= 0.5f ? 1 : 0));
+}
+
+// The straight value of a premultiplied channel, rounded to nearest. A
+// channel above its alpha (not a valid premultiplied pixel) saturates at 255,
+// and alpha 0 gives 0.
+constexpr std::uint8_t unpremultiplyChannel(int channel, int alpha)
+{
+    if (alpha <= 0)
+        return 0;
+
+    auto straight = (channel * 255 + alpha / 2) / alpha;
+    return static_cast<std::uint8_t>(straight < 255 ? straight : 255);
+}
+
+// Premultiplied RGBA8 to straight RGBA8 in place, by unpremultiplyChannel: a
+// pixel of alpha 0 becomes all zeros, and alpha is kept.
+void unpremultiplyRgba8(std::uint8_t* rgba, std::size_t pixelCount);
+
+// A straight RGBA Image from premultiplied BGRA8 rows `stride` bytes apart
+// (what D3D, Metal, Vulkan and WPE read back), by unpremultiplyChannel. Returns
+// an empty image for a null source, an invalid size or a stride below
+// width * 4.
+Image imageFromPremultipliedBgra(const std::uint8_t* bgra,
+                                 int width,
+                                 int height,
+                                 std::size_t stride);
 
 } // namespace eacp::Graphics

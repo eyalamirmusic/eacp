@@ -27,6 +27,7 @@ set(core_test_sources
         FileWriterTests.cpp
         FilesAppendTests.cpp
         FilesCopyMoveTests.cpp
+        FilesIsWithinTests.cpp
         FilesQueryTests.cpp
         # Only the paths refused before anything is launched, and the targets
         # computed for the launch; nothing here starts a file manager.
@@ -38,6 +39,7 @@ set(core_test_sources
         GeometryTests.cpp
         HashTests.cpp
         HotReloadLoopTests.cpp
+        LogOnceTests.cpp
         MathsTests.cpp
         MemoryMappedFileTests.cpp
         MutexTests.cpp
@@ -60,11 +62,13 @@ set(core_test_sources
 # The file/folder picker seam is Windows-only (App-Windows-FilePicker.h), and
 # so are the wide-path conversions FilePathTests-Windows.cpp covers, and the
 # open handles and read-only attribute FilesTests-Windows.cpp replaces through,
-# and the HANDLE owner UniqueHandleTests-Windows.cpp checks.
+# the drive letters, case and UNC shares FilesIsWithinTests-Windows.cpp
+# compares, and the HANDLE owner UniqueHandleTests-Windows.cpp checks.
 if (WIN32)
     list(APPEND core_test_sources
             FilePathTests-Windows.cpp
             FilePickerWindowsTests.cpp
+            FilesIsWithinTests-Windows.cpp
             FilesTests-Windows.cpp
             UniqueHandleTests-Windows.cpp)
 endif ()
@@ -120,6 +124,11 @@ endif ()
 # per-user folders.
 if (LINUX)
     list(APPEND core_test_sources FileLocationsTests-Linux.cpp)
+endif ()
+
+# xdg-open is replaced by a stub on PATH, which only a POSIX shell runs.
+if (LINUX)
+    list(APPEND core_test_sources OpenUrlTests-Linux.cpp)
 endif ()
 
 if (NOT IOS AND NOT ANDROID)

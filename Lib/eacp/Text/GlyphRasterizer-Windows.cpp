@@ -4,6 +4,7 @@
 #include <eacp/Core/Utils/WinInclude.h>
 #include <eacp/Graphics/D2D-Windows.h>
 #include <eacp/Core/Utils/Strings.h>
+#include <eacp/Graphics/Image/ImageOps.h>
 
 // d2d1.h first: DWRITE_COLOR_F is an alias for the D2D colour struct, and
 // dwrite_3.h only picks up the C++ spelling when D2D's headers came before it.
@@ -391,11 +392,6 @@ struct ColorLayer
     RECT bounds {};
     DWRITE_COLOR_F color {};
 };
-
-std::uint8_t toByte(float value)
-{
-    return static_cast<std::uint8_t>(std::clamp(value * 255.f + 0.5f, 0.f, 255.f));
-}
 } // namespace
 
 struct GlyphRasterizer::Native
@@ -1014,11 +1010,12 @@ struct GlyphRasterizer::Native
         {
             const auto alpha = accumulated[index * 4 + 3];
 
-            bitmap.pixels[index * 4 + 3] = toByte(alpha);
+            bitmap.pixels[index * 4 + 3] = Graphics::unitToByte(alpha);
 
             for (auto channel = 0; channel < 3; ++channel)
                 bitmap.pixels[index * 4 + channel] =
-                    alpha > 0.f ? toByte(accumulated[index * 4 + channel] / alpha)
+                    alpha > 0.f ? Graphics::unitToByte(
+                                      accumulated[index * 4 + channel] / alpha)
                                 : std::uint8_t {};
         }
     }

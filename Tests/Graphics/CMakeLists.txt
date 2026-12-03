@@ -28,11 +28,13 @@ set(graphics_test_sources
         ImageOpsTests.cpp
         ImageTests.cpp
         KeyCodeTests.cpp
+        KeyboardWindowTests.cpp
         MagnifyTests.cpp
         MenuCommandsTests.cpp
         MenuTests.cpp
         MouseTrackingLifetimeTests.cpp
         OptionalViewTests.cpp
+        PixelConversionTests.cpp
         RectTests.cpp
         RoundedRectTests.cpp
         ScrollWheelTests.cpp

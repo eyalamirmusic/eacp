@@ -1,13 +1,11 @@
 #include "PrecompiledD3D12.h"
 #include "PrecompiledNames.h"
 
-#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Logging.h>
 
 #include <atomic>
 #include <cstring>
-#include <set>
 #include <string>
 
 namespace eacp::GPU::Precompiled
@@ -39,15 +37,10 @@ std::atomic<D3D12Format>& chosenFormat()
 
 void reportUnparseableFormat(const std::string& value, D3D12Format used)
 {
-    static auto mutex = Threads::Mutex {};
-    static auto reported = std::set<std::string> {};
+    static auto reported = Logging::OnceSet {};
 
-    {
-        auto lock = Threads::ScopedLock {mutex};
-
-        if (!reported.insert(value).second)
-            return;
-    }
+    if (!reported.claim(value))
+        return;
 
     LOG("GPU: ",
         formatEnvironmentVariable,

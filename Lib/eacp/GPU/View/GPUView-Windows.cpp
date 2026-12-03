@@ -9,6 +9,7 @@
 #include <eacp/Core/Utils/Singleton.h>
 #include <eacp/Core/Utils/UniqueHandle-Windows.h>
 #include <eacp/Graphics/Image/Image.h>
+#include <eacp/Graphics/Image/ImageOps.h>
 
 #include <algorithm>
 #include <cmath>
@@ -579,15 +580,8 @@ struct GPUView::Native : DeviceResourceHolder
         // (0x887A0006) and DRIVER_INTERNAL_ERROR (0x887A0020) mean the app
         // gave the GPU work it could not finish; DEVICE_REMOVED (0x887A0005)
         // and DEVICE_RESET (0x887A0007) usually mean it did not.
-        static auto reported = false;
-
-        if (!reported)
-        {
-            reported = true;
-
-            LOGF("GPUView: the D3D12 device was removed, reason 0x{:08X}",
-                 static_cast<unsigned long>(reason));
-        }
+        LOGF_ONCE("GPUView: the D3D12 device was removed, reason 0x{:08X}",
+                  static_cast<unsigned long>(reason));
 
         // Recovery rebuilds this view's swapchain, so run it from a fresh
         // stack frame instead of re-entering while render() is live. The 2D
@@ -1062,54 +1056,14 @@ Graphics::Image GPUView::renderNativeContent(float scale)
     if (FAILED(readback->Map(0, &readRange, &mappedPtr)) || mappedPtr == nullptr)
         return {};
 
-    auto image = Graphics::Image {};
-    auto* dst = image.prepareForOverwrite(static_cast<int>(pixelWidth),
-                                          static_cast<int>(pixelHeight));
-
-    if (dst == nullptr)
-    {
-        readback->Unmap(0, nullptr);
-        return {};
-    }
-
-    auto rowPitch = footprint.Footprint.RowPitch;
-    auto* base = static_cast<const std::uint8_t*>(mappedPtr);
-
     // BGRA8 premultiplied (how the compositor treats the swapchain) -> straight
     // RGBA (what Image holds), row by row past the 256-byte read-back pitch
     // alignment.
-    for (auto y = UINT {0}; y < pixelHeight; ++y)
-    {
-        auto* srcRow = base + static_cast<std::size_t>(y) * rowPitch;
-
-        for (auto x = UINT {0}; x < pixelWidth; ++x)
-        {
-            auto* src = srcRow + static_cast<std::size_t>(x) * 4;
-            auto* out = dst + (static_cast<std::size_t>(y) * pixelWidth + x) * 4;
-
-            auto b = src[0];
-            auto g = src[1];
-            auto r = src[2];
-            auto a = src[3];
-
-            if (a == 0)
-            {
-                out[0] = out[1] = out[2] = out[3] = 0;
-                continue;
-            }
-
-            auto straight = [&](std::uint8_t c) -> std::uint8_t
-            {
-                return static_cast<std::uint8_t>(
-                    (std::min) (255, (c * 255 + a / 2) / a));
-            };
-
-            out[0] = straight(r);
-            out[1] = straight(g);
-            out[2] = straight(b);
-            out[3] = a;
-        }
-    }
+    auto image = Graphics::imageFromPremultipliedBgra(
+        static_cast<const std::uint8_t*>(mappedPtr),
+        static_cast<int>(pixelWidth),
+        static_cast<int>(pixelHeight),
+        footprint.Footprint.RowPitch);
 
     readback->Unmap(0, nullptr);
     return image;

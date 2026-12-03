@@ -1516,16 +1516,10 @@ DescriptorSlot D3D12Context::allocateFrom(DescriptorAllocator& allocator)
         // a slot whose handles are null, writes a view to a null CPU handle and
         // binds a null GPU handle, and what comes back is the device removed
         // with DXGI_ERROR_DRIVER_INTERNAL_ERROR several frames later.
-        static auto reported = false;
-
-        if (!reported)
-        {
-            reported = true;
-            LOG("D3D12Context: out of descriptors - the heap holds ",
-                allocator.capacity,
-                " and every live texture needs one. Textures created from here "
-                "on will not be sampleable.");
-        }
+        LOG_ONCE("D3D12Context: out of descriptors - the heap holds ",
+                 allocator.capacity,
+                 " and every live texture needs one. Textures created from here "
+                 "on will not be sampleable.");
 
         return {};
     }
@@ -1791,12 +1785,10 @@ std::uint64_t D3D12Context::submit(CommandContext* commands)
 // from Close(), and only the device says which it was.
 void D3D12Context::reportFailedClose() const
 {
-    static auto reported = false;
+    static constinit auto reported = Logging::OnceFlag {};
 
-    if (reported)
+    if (!reported.claim())
         return;
-
-    reported = true;
 
     auto* device = getDevice();
     const auto reason = device != nullptr ? device->GetDeviceRemovedReason() : S_OK;
