@@ -27,19 +27,15 @@ constexpr auto presentTimeout = Time::MS {5000};
 // build its pipelines would cross a rendering update every time.
 constexpr auto buildingTime = std::chrono::milliseconds {40};
 
-// Spread evenly over buildingTime, so a build that suspended would always
-// follow a missed rendering update. Few, because each one is a pipeline and an
-// error scope sent to the GPU process within one task: a burst of hundreds made
-// Chrome drop the page's WebGPU connection on CI's SwiftShader adapter.
-constexpr auto buildsPerFrame = 8;
+constexpr auto maxBuildsPerFrame = 2000;
 
 bool canTest()
 {
     return Device::shared().isValid();
 }
 
-// Green over a red clear, from a pipeline built inside the frame -
-// buildsPerFrame times over buildingTime - then the frame's picture copied out.
+// Green over a red clear, from a pipeline built inside the frame - as many
+// times as fit in buildingTime - then the frame's picture copied out.
 struct LazyPipelineView final : GPUView
 {
     // The canvas context's texture is a copy source only when asked for.
@@ -77,19 +73,14 @@ struct LazyPipelineView final : GPUView
     void buildPipelines()
     {
         const auto start = std::chrono::steady_clock::now();
+        auto builds = 0;
 
-        for (auto build = 1; build <= buildsPerFrame; ++build)
+        do
         {
             pipeline.emplace(makePipeline());
-            spinUntil(start + buildingTime * build / buildsPerFrame);
-        }
-    }
-
-    static void spinUntil(std::chrono::steady_clock::time_point deadline)
-    {
-        while (std::chrono::steady_clock::now() < deadline)
-        {
-        }
+            ++builds;
+        } while (std::chrono::steady_clock::now() - start < buildingTime
+                 && builds < maxBuildsPerFrame);
     }
 
     RenderPipeline makePipeline()
