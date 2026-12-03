@@ -290,6 +290,23 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `IPC::Lock` / `ScopedLock` — named cross-process lock
 - `OnlineResource` / `OnlineResources` — fetch-once files, registry
 
+## Pixels — `Graphics/Image/ImageOps.h` (`eacp::Graphics`)
+
+Built wherever `eacp-graphics` is (Linux and Android included, no
+`EACP_HAS_CONTEXT` needed), so `GPU`, `Text`, `UI` and `WebView` reach it too.
+
+- `unitToByte(value)` — a 0..1 float as a byte, rounded to nearest, clamped,
+  NaN 0
+- `unpremultiplyChannel(channel, alpha)` — one premultiplied channel to
+  straight, rounded to nearest, saturating at 255, 0 for alpha 0
+- `unpremultiplyRgba8(rgba, pixelCount)` — premultiplied RGBA8 to straight in
+  place
+- `imageFromPremultipliedBgra(bgra, width, height, stride)` — a GPU or
+  compositor read-back (premultiplied BGRA8, padded rows) as a straight RGBA
+  `Image`
+- `isValidImageSize(width, height)` — both positive and `w * h * 4` fits an int
+- `resizeBilinear`, `warpAffineInverse`, `mirroredCrop` — OpenCV-exact resampling
+
 ## ea_data_structures (`EA::`, re-exported into `eacp`)
 
 - `Vector<T>` — `add`, `create`, `insert`, `contains`, `addIfNotThere`,

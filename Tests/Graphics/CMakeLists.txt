@@ -33,6 +33,7 @@ set(graphics_test_sources
         MenuTests.cpp
         MouseTrackingLifetimeTests.cpp
         OptionalViewTests.cpp
+        PixelConversionTests.cpp
         RectTests.cpp
         RoundedRectTests.cpp
         ScrollWheelTests.cpp

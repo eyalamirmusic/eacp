@@ -5,6 +5,7 @@
 
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Strings.h>
+#include <eacp/Graphics/Image/ImageOps.h>
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -1481,12 +1482,8 @@ struct GlyphRasterizer::Native
         target[3] = (std::uint8_t) alpha;
 
         for (auto channel = 0; channel < 3; ++channel)
-        {
-            const auto value = (int) (totals[channel] / count);
-
-            target[channel] =
-                (std::uint8_t) (alpha > 0 ? std::min(value * 255 / alpha, 255) : 0);
-        }
+            target[channel] = Graphics::unpremultiplyChannel(
+                (int) (totals[channel] / count), alpha);
     }
 
     FontRequest request;

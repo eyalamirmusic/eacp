@@ -64,4 +64,52 @@ Image mirroredCrop(const Image& src, int x, int y, int width, int height)
     return dst;
 }
 
+void unpremultiplyRgba8(std::uint8_t* rgba, std::size_t pixelCount)
+{
+    for (auto* pixel = rgba; pixel != rgba + pixelCount * 4; pixel += 4)
+    {
+        auto alpha = pixel[3];
+
+        if (alpha == 255)
+            continue;
+
+        pixel[0] = unpremultiplyChannel(pixel[0], alpha);
+        pixel[1] = unpremultiplyChannel(pixel[1], alpha);
+        pixel[2] = unpremultiplyChannel(pixel[2], alpha);
+    }
+}
+
+Image imageFromPremultipliedBgra(const std::uint8_t* bgra,
+                                 int width,
+                                 int height,
+                                 std::size_t stride)
+{
+    if (bgra == nullptr || !isValidImageSize(width, height)
+        || stride < static_cast<std::size_t>(width) * 4)
+        return {};
+
+    auto image = Image {};
+    auto* rgba = image.prepareForOverwrite(width, height);
+
+    if (rgba == nullptr)
+        return {};
+
+    for (auto y = 0; y < height; ++y)
+    {
+        const auto* source = bgra + static_cast<std::size_t>(y) * stride;
+        auto* target = rgba + static_cast<std::size_t>(y) * width * 4;
+
+        for (auto x = 0; x < width; ++x, source += 4, target += 4)
+        {
+            auto alpha = source[3];
+            target[0] = unpremultiplyChannel(source[2], alpha);
+            target[1] = unpremultiplyChannel(source[1], alpha);
+            target[2] = unpremultiplyChannel(source[0], alpha);
+            target[3] = alpha;
+        }
+    }
+
+    return image;
+}
+
 } // namespace eacp::Graphics

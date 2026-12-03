@@ -6,6 +6,7 @@
 
 #include <eacp/Core/ObjC/CFRef.h>
 #include <eacp/Core/ObjC/Strings.h>
+#include <eacp/Graphics/Image/ImageOps.h>
 
 #include <algorithm>
 #include <cmath>
@@ -811,22 +812,11 @@ struct GlyphRasterizer::Native
         auto position = CGPointMake((CGFloat) -left + shift, (CGFloat) -bottom);
         CTFontDrawGlyphs(font, &glyph, &position, 1, context);
 
+        // The atlas stores straight alpha so a colour glyph can be blended
+        // like any other; CoreGraphics hands back premultiplied.
         if (colored)
-        {
-            // The atlas stores straight alpha so a colour glyph can be blended
-            // like any other; CoreGraphics hands back premultiplied.
-            for (auto i = 0; i + 3 < result.pixels.size(); i += 4)
-            {
-                const auto alpha = result.pixels[i + 3];
-
-                if (alpha == 0 || alpha == 255)
-                    continue;
-
-                for (auto channel = 0; channel < 3; ++channel)
-                    result.pixels[i + channel] = (std::uint8_t) std::min(
-                        result.pixels[i + channel] * 255 / alpha, 255);
-            }
-        }
+            Graphics::unpremultiplyRgba8(result.pixels.data(),
+                                         (std::size_t) result.pixels.size() / 4);
 
         return result;
     }
