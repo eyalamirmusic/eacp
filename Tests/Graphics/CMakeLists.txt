@@ -28,6 +28,7 @@ set(graphics_test_sources
         ImageOpsTests.cpp
         ImageTests.cpp
         KeyCodeTests.cpp
+        KeyboardWindowTests.cpp
         MagnifyTests.cpp
         MenuCommandsTests.cpp
         MenuTests.cpp
