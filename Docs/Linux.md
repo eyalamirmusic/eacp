@@ -6,8 +6,8 @@ the graphics modules are built — `EACP_HAS_DRAW`, `EACP_HAS_GPU` and
 [Build.md](Build.md) for the capability variables). What it does not have is
 the platform's own 2D tier, `EACP_HAS_CONTEXT`. This page is the account of
 what the backend is and how to run it; `Lib/eacp/GPU/README.md`'s "Linux"
-section is the Vulkan half in detail, and `CLAUDE.md` is the file-by-file
-map of the window-system seam.
+section is the Vulkan half in detail, and "Source map" below is the
+file-by-file map of the window-system seam.
 
 ## What it is
 
@@ -365,7 +365,7 @@ needs is therefore WebKitGTK 4.1 installed and an X server or XWayland.
 ### The WPE backend
 
 The WPE backend is WPE WebKit through its 2.0 Platform API, the same
-`WebKitEngine` run in process (`InProcessEngine`, linking `eacp-wpe` PRIVATE,
+`WebKitEngine` run in process (`InProcessEngine`, `WpeBackend-Linux.cpp`, linking `eacp-wpe` PRIVATE,
 so no eacp header sees a GLib or WebKit one). `WpePlatform-Linux.cpp` subclasses
 `WPEDisplay`, `WPEView` and `WPEToplevel` in-process — no window-system
 connection — so every frame WebKit renders arrives as a shared-memory buffer
@@ -440,14 +440,491 @@ idle while an animated one keeps presenting. WebKit's bubblewrap sandbox
 cannot start in an unprivileged container; set
 `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` there.
 
+## Source map
+
+The file-by-file account of the backend: where each piece above lives and how
+the halves are joined.
+
+### The window-system seam
+
+`eacp-graphics` is split along a window-system seam, and both backends are
+compiled into every copy: which one a window gets is a runtime decision, not a
+build one. The neutral half: `Window/LinuxWindowSystem-Linux.{h,cpp}` decides
+the preferred backend once per copy (`EACP_WINDOW_SYSTEM=wayland|x11`
+overrides; else a plugin copy — `Platform::isDLL()` — takes X11, a standalone
+app takes Wayland when a compositor answers and X11 otherwise;
+`EACP_HEADLESS=1` gives none) and answers the process-wide questions with no
+window to hang off — the primary output's frame, scale and refresh for
+`Display-Linux.cpp` and `DisplayLink-Linux.cpp`, the seat behind `linuxSeat()`,
+and clipboard installation for the preferred backend alone. `Window-Linux.cpp`
+is option handling plus a `makeWindowNative()` switch on that preference between
+`WaylandWindowNative`, `X11WindowNative` and an explicit headless native
+(`Window/HeadlessWindow-Linux.cpp`, which is also what a preferred backend that
+cannot connect falls back to); each implements `LinuxWindowNative` and holds a
+`LinuxWindowState` beside it (`Window/LinuxWindowNative-Linux.{h,cpp}`: the
+option-derived state and the behaviour no window system decides — constraints,
+`resizeTo`, activation, `closeRequested`). A native is that interface *and* its
+window system's `LinuxWindowSurface` (`Window/LinuxWindowSurface-Linux.h`:
+content view, size, scale, mapped, focus and connection-lost callbacks, a
+`NativeSurfaceHandle`, and the window's `ViewSurfaceBackend`), which is why the
+interface does not derive from the surface. `View-Linux.cpp` keeps the per-view
+records, the sync on bounds/visibility/add/remove, deferred repaint and
+origin-in-window, and asks the window's `ViewSurfaceBackend`
+(`View/ViewSurfaceBackend-Linux.h`) for a `ViewSurfaceNative` child that
+knows only how to apply geometry and request a frame; `ViewSurface` in
+`View-Linux.h` carries a tagged `NativeSurfaceHandle` (`Kind::None|Wayland|X11`,
+connection, surface, window id) instead of Wayland pointers.
+`Window/LinuxInput-Linux.{h,cpp}` holds the input state machines that are not
+protocol — xkbcommon keymap/state and the UTF-8 for a key, key repeat, click
+counting and double-click slop, held button and drag origin, wheel
+accumulation, cursor shape — `Window/LinuxSeat-Linux.h` the seat interface both
+`WaylandInput` and `X11Input` implement (polled key state, modifiers, keyboard
+focus, the pointer's window and position, cursor refresh), so
+`Graphics/Keyboard-Linux.cpp` and the pointer questions a view asks go through
+`linuxSeat()` and include no Wayland header, and `Graphics/Keyboard-Linux.h` the
+evdev-to-`KeyCode` table (`linuxKeyCodeFromEvdev`; X11 keycodes are evdev + 8,
+so one table serves both backends).
+
+### The Wayland half
+
+The Wayland half is one process-wide connection
+(`Window/WaylandDisplay-Linux.cpp`: registry, outputs, libdecor context, the
+surface-to-window map, and the loop source that pumps it through
+`Threads::addLoopSource` with a pre-poll flush), a native that is a
+`wl_surface` under a libdecor frame with a viewport-stretched shm buffer behind
+the content (`Window/WaylandWindow-Linux.cpp`; maximise and full screen are
+libdecor requests whose state comes back in the configure, a full screen asked
+for before the frame exists is set on it before the map, and a configure with
+no size goes back to the last floating size, which is what un-maximising and
+leaving full screen restore; a maximised configure the size constraint would
+change is left unanswered and undone with `unset_maximized`, since xdg-shell
+holds a maximised window to its size exactly, and `toggleMaximize` asks for
+nothing on a window with an aspect ratio or a fixed size), a `wl_subsurface`
+per presenting
+view (`View/WaylandViewSurface-Linux.cpp`, the Wayland `ViewSurfaceBackend`),
+seat protocol glue feeding the shared state machines with pointer-constraints
+for mouse lock (`Window/WaylandInput-Linux.cpp`), the clipboard as a
+`wl_data_device` on the seat (`Window/WaylandClipboard-Linux.cpp`, installed
+into `Core`'s `Clipboard` through the backend hook in
+`Core/App/Clipboard-Linux.h` so `eacp-core` links no Wayland; a copy needs
+keyboard focus on one of our windows), a compositor disconnect that fires
+`onLost` on every view surface and leaves the process headless, the PNG/JPEG
+codec (`Image/Image-Linux.cpp` over stb_image and stb_image_write, linked
+PRIVATE and kept out of the unity batches), and stubs for the tray and system
+appearance. The menu bar is drawn in the window ("Menu bar" above):
+`Menu/Menu-Linux.cpp` keeps the window half — the bar's view as a second root
+bound beside the content (`LinuxWindowSurface::menuBarView`), the content laid
+out `contentTop` lower with every app-facing size leaving the bar out, pointer
+routing between the two roots, and the shortcuts run from
+`LinuxWindowSurface::keyFilter` ahead of the focused view with command as
+Ctrl — and `eacp-ui` registers the presenter that draws it
+(`UI/Widgets/MenuBarPresenter-Linux.cpp`, kept in every link by
+`--undefined=eacpUILinuxMenuBar`).
+
+### The X11 half
+
+The X11 half is its twin, on xcb with no Xlib symbol anywhere.
+`Window/X11Connection-Linux.{h,cpp}` is one connection per copy, opened lazily
+and deliberately *not* gated on the preference — stage 3's `EmbeddedView` is
+X11 whichever backend a toplevel prefers: the atoms interned in one batch, XKB
+through `xkbcommon-x11`, RandR for the primary output (the root's live geometry
+and no refresh where there is no mode, as on Xvfb) with
+`XCB_RANDR_NOTIFY_MASK_SCREEN_CHANGE|CRTC_CHANGE|OUTPUT_CHANGE` selected on the
+root so a screen resize or a mode change drops that cached output, reads it
+again and re-rates the frame pacer, XFixes, an `xcb-cursor` context,
+`PROPERTY_CHANGE` on the root for the `RESOURCE_MANAGER` that carries the
+display's scale and cursor theme,
+the id-to-target map that routes an event to its toplevel and, where the id is
+a view's child window, to the view beside it, and the loop source whose
+`prepare` drains `xcb_poll_for_queued_event` — the events Mesa's WSI pulled off
+the socket it shares with us — before flushing. `xcb_connection_has_error`
+after either step is connection loss, and fires `onConnectionLost` on every
+window once. `Window/X11Window-Linux.cpp` is the toplevel:
+`WM_PROTOCOLS`/`WM_DELETE_WINDOW`, `_NET_WM_NAME` with `WM_NAME` under it, a
+`WM_CLASS` of `eacp`, `_NET_WM_PID`, `WM_NORMAL_HINTS` (minimum size, a fixed
+size when not resizable, aspect), `_MOTIF_WM_HINTS` for borderless, a
+`_NET_WM_STATE` toggle for maximise, an add or remove of
+`_NET_WM_STATE_FULLSCREEN` for full screen (sent again at the `MapNotify`,
+since a window manager ignores it for a window it does not manage yet, and
+read back, with the maximise, from the `_NET_WM_STATE` the window manager
+writes — so under a bare Xvfb nothing grants it) and `WM_CHANGE_STATE` for
+iconify, `mapped`
+taken from the `MapNotify` rather than from the request, `ConfigureNotify` into
+a resize and a real `onMoved` through `xcb_translate_coordinates` — positions
+are real here, unlike Wayland — and `FocusIn`/`FocusOut` into activation. The
+scale of a toplevel is `Xft.dpi` over 96, read from the root's
+`RESOURCE_MANAGER` and kept as a fraction rather than rounded to a whole factor
+(Qt's rule, not GTK's), so 144 is 1.5; the server measures a toplevel in pixels
+and everything above the native in points, and `X11Window-Linux.cpp` converts
+and rounds once at that crossing — the window's size and position on the way
+out, the `ConfigureNotify` and the translated position on the way back,
+`WM_NORMAL_HINTS` in pixels, and `Display` halved into points with the scale
+reported as its `backingScale`. A `PropertyNotify` for `RESOURCE_MANAGER` re-reads
+it and tells every toplevel, which keeps the point size it was laid out at,
+asks the server for the pixels that size now needs and fires
+`backingScaleChanged` down its content tree — the Wayland scale change exactly.
+An `EmbeddedView`'s scale is still only what `setPixelsPerPoint` said.
+`View/X11ViewSurface-Linux.cpp` makes a presenting view an `xcb_create_window`
+child of the toplevel selecting `EXPOSURE` only, so pointer and key events
+propagate up to the toplevel already in its coordinates, and paces frames from
+a process-wide `X11FramePacer` — a `Threads::Timer` at the RandR mode's rate,
+60 Hz where there is none, rebuilt at the new rate when a RandR change moves it
+(a `Timer`'s interval is fixed at construction), dropped as soon as nothing is
+armed, so no pacing thread outlives the last presenting view —
+firing `onFrameDone` where Wayland has `wl_surface.frame`: a pacer, not a
+compositor signal.
+
+`Window/X11Input-Linux.cpp` feeds the
+pointer and key events into the shared state machines, with the keymap taken
+from the server (`xkb_x11_keymap_new_from_device`) and kept current through the
+XKB state, map and new-keyboard events, so layouts and dead keys behave as they
+do on Wayland. Repeat is the server's own — detectable auto-repeat is asked for
+and a press of an already-pressed key is marked `isRepeat`, so `KeyRepeat` is
+not used here — the cursor is `xcb_cursor_load_cursor` over the shared
+`linuxCursorNames` applied to the toplevel, and a `ButtonPress` in an unfocused
+mapped window takes focus with `xcb_set_input_focus`. Focus on a window inside
+a toplevel (a `NativeChildSurface`'s client) is not the toplevel's keyboard:
+a `FocusOut` of detail `Inferior` and a `FocusIn` of detail `Virtual` or
+`NonlinearVirtual` both leave the toplevel unfocused, so a click in it takes
+the keys back from the client. The pointer half is
+XInput 2 where the server has 2.1 or better: `X11Connection` negotiates it once
+(`EACP_X11_NO_XI2=1` refuses it), a window of ours selects
+`XI_ButtonPress/Release/Motion/Enter/Leave` for `XIAllMasterDevices` and leaves
+the core pointer bits out of its own mask — the union the two would otherwise
+form is a press delivered twice on some servers — and every
+`XCB_GE_GENERIC` with the extension's opcode goes straight to the seat, which
+is the only thing that knows what a valuator means. Scrolling is then a
+valuator rather than buttons 4–7: `xcb_input_xi_query_device` is read for each
+device's `ScrollClass` and read again on `XI_DeviceChanged`/`XI_Hierarchy`, a
+per-axis last value makes each report a difference (the first after a change is
+a baseline and scrolls nothing), the difference over the class's increment is
+clicks, and the buttons 4–7 the server emulates beside it carry
+`XIPointerEmulated` and are dropped. X11 measures scroll in clicks and never in
+pixels, so a frame is always lines — fractional ones from a trackpad — and
+`preciseScrolling` stays false; a device with no scroll class at all, which is
+what a virtual pointer under Xvfb or in a VM is, still arrives as buttons 4–7,
+now as XI2 button events with no emulated flag. Mouse lock is
+`xcb_grab_pointer` plus `xcb_xfixes_hide_cursor` plus a warp to the centre,
+held only while the window has keyboard focus, and what it reports is
+`XI_RawMotion` selected on the root for the length of the lock: the device's
+own report, delivered whoever holds the pointer grabbed, and made by no warp —
+so the recentring warp, which a position could never be told apart from the
+hand, contributes nothing and the motion path stops counting deltas while raw
+events are live. Both figures a raw event carries are used, exactly as
+Wayland's relative pointer gives both: `axisvalues` (accelerated) is
+`MouseEvent::delta` and `axisvalues_raw` (the driver's own, before any pointer
+curve) is `rawDelta`, which is what aiming a camera wants. The grab's
+`owner_events` is off for that reason and no other: with it on the server hands
+the same raw event to the root's selection twice — once on the normal delivery
+up from the window under the pointer and once in the delivery to every root a
+raw event always gets — and every delta would be doubled. Without XI2 all of
+this falls back to the core pointer path unchanged, wheel buttons and
+warp-measured deltas included, and that path is a test of its own. The cursor
+theme and its size are
+xcb-cursor's to read out of the same `RESOURCE_MANAGER` (`Xcursor.theme`,
+`Xcursor.size`, and a size derived from `Xft.dpi` when neither names one,
+plus `XCURSOR_PATH` and `XCURSOR_SIZE` from the environment — but not
+`XCURSOR_THEME`, which xcb-util-cursor does not look at), and it reads them
+only at `xcb_cursor_context_new`, so a `RESOURCE_MANAGER` change frees the
+context and the cursors cached from it and builds both again.
+
+The clipboard is
+the `CLIPBOARD` selection (`Window/X11Clipboard-Linux.{h,cpp}`, owned by the
+connection and installed into `Core`'s `Clipboard` through the same backend hook in
+`Core/App/Clipboard-Linux.h` the Wayland one uses), and where Wayland needs the
+serial of an input event on a focused surface of ours, here the owner is a 1x1
+`InputOutput` window made on first use and never mapped — so a plugin copy
+with no toplevel and no keyboard focus can still copy. A copy takes the
+selection with `xcb_set_selection_owner` and checks with
+`xcb_get_selection_owner` that it took; a `SelectionRequest` is answered with
+`TARGETS`, `UTF8_STRING`, `text/plain;charset=utf-8`, `text/plain`, `STRING`
+and `TEXT` for text and
+`text/uri-list` for files (the list built by `linuxUriList`, which both
+backends now share), honouring a requestor that names no property and refusing
+`MULTIPLE` and everything else with a `SelectionNotify` naming none; a
+`SelectionClear` drops the store. A read is `xcb_convert_selection` into one
+property on that window followed by `X11Connection::dispatchUntil`, the loop
+source's own drain-poll-dispatch run by hand for a bounded 2s, so a window whose
+`ConfigureNotify` lands beside the answer still gets it; our own selection is
+answered from the store with no round trip, since the conversion would be served
+by the thread waiting for it. `TARGETS` is asked first and decides both
+`hasText` and which target to convert, an owner that will not answer it holds
+nothing, and an `INCR` reply is read chunk by chunk off the `PropertyNotify`s.
+Sending `INCR` is not implemented: a selection larger than one request to the
+server is refused rather than truncated.
+
+### Embedding: `EmbeddedView` and the root-loop bridge
+
+Embedding is the other half of the X11 backend and the reason for it.
+`Window/EmbeddedView-Linux.cpp` is an `EmbeddedView::Native` that is an
+`X11WindowSurface` and nothing more — no `LinuxWindowNative`, no options, no
+`WindowEvents`, because there is no `Window` above it and the host decides what
+a toplevel decides for itself. The child is an `xcb_create_window` InputOutput
+window of the host's id, `XCB_COPY_FROM_PARENT` in depth and visual, with no
+background pixmap so the host's own paint stands until ours does, and the same
+`x11WindowEventMask` a toplevel selects (now in `X11Connection-Linux.h`, so both
+take it from one place); being an `X11WindowSurface` is the whole of the
+integration, so a `GPUView` inside presents through the same child-window path
+and the seat reaches the content through the same `X11Input`. The host's window
+is watched, never owned: `StructureNotify` is selected on it — unless it is a
+window of this copy's, whose own mask that would replace — and the id is kept in
+a second list on the connection (`watchForeignWindow`, dispatched after the
+window's own target) rather than in the id map, which would take that window's
+routing away from it. The parent's `ConfigureNotify` sizes the surface until
+`setBounds` is first called and never after, a `ReparentNotify` moves the watch,
+and only the child's own `DestroyNotify` is acted on, since the server hands a
+departed client's ids straight back out; a notice the server sent rather than
+one we asked for sets `X11WindowSurface::inferiorsGone`, so the view children
+the server reaped with it are unregistered without a `DestroyWindow` each. With
+no window at all — no connection, `EACP_HEADLESS=1`, a host id of 0 — the
+surface is surfaceless and its content is still laid out at its point size,
+like a headless toplevel. `setPixelsPerPoint` is the whole of the
+scale (0 means 1 — X11 has none to read) and everything follows from it: the
+pixels the surface covers, rounded outwards so no seam of the host's window
+shows, the points its content is laid out in, and the event positions
+`X11Input` now divides by the window's scale. Keyboard focus is the toplevel's
+rule unchanged — a click inside takes it with `xcb_set_input_focus` and nothing
+gives it back, which is what every Linux plugin does.
+`Tests/Graphics/EmbeddedViewTests-Linux.cpp` is the suite: 17 cases in a binary
+with a plain `main` that plays host itself, its own xcb connection owning the
+parent window and eacp driven only through `getEventLoopFd()`/`pumpEventLoop()`,
+2 of them seat-driven and so Xvfb-only;
+`Present/anEmbeddedViewPresentsIntoItsHost` in `Tests/GPU` is the swapchain
+half.
+
+`Apps/Plugins/X11Host` and `Apps/Plugins/X11Plugin` are the in-tree DAW
+stand-in: a host app whose window id crosses a four-function C ABI
+(`Apps/Plugins/X11PluginABI.h` — `open`, `loop_fd`, `pump`, `close`, mirroring
+CLAP's gui and posix-fd extensions) to a `dlopen`ed plugin copy that animates a
+`GPUView` from a 60 Hz `Timer` and reaches the host's loop only through that
+descriptor. When the host executable is itself an eacp app, none of that is
+needed: the copy running the process's root loop (`EventLoop::run`, or an
+outermost `runFor`) advertises a bridge — `EACP_ROOT_LOOP=1` beside
+`EACP_ROOT_LOOP_BRIDGE=<pid>:<address>`, the address of a static C table of
+`attach(fd, pump, context)`, `detach(fd)` and `stop()` in the root copy, the
+same environment channel `EACP_ROOT_LOOP_THREAD` is on Windows and so no
+`-rdynamic` on any host — and a copy for which `Platform::isDLL()` is true
+hands its epoll fd across it on the first thing that defers work
+(`attachCurrentThreadAsMain`, the first `callAsync`, `addLoopSource`, a
+`Window`, `Detail::runAsPlugin`). The root copy pumps that fd as a loop
+source, both on readiness and as a `prepare` before it waits, so a hosted
+`Window`, `Timer`, `callAsync` or `Apps::run<T>` app runs with neither side
+knowing the other; `stopProcessRootLoop` is the table's `stop`, which is how
+a hosted app's `Apps::quit()` ends the thin host. The hosted `LoopState`
+detaches in its destructor, before its epoll fd closes and before `dlclose`
+unmaps the image, and the root holds each guest's pump behind an atomic it
+clears on detach, so a callback already copied out for the round calls into
+nothing, so a bare `DynamicLibrary::close()` inside a loop round is as safe
+as `Plugins::unload`'s deferred one. The pid
+is part of the advertisement because a child process inherits the environment
+without the address space, and a magic/size pair refuses a copy built from
+another revision. Under a foreign host nothing advertises and the path is
+inert. `Tests/Core/RootLoopTests-Linux.cpp` (12 `RootLoop/` cases over the
+`RootLoopTestPlugin` fixture) covers it, and `Apps/Plugins/PluginHost` with
+`DemoPlugin` — both now a `GPUView` (`Apps/Plugins/SpinningTriangle.h`), so
+the pair builds wherever `EACP_HAS_GPU` does — is the demo: the plugin's
+toplevel, its timer and its `callAsync` all run off the host's loop. `X11Host`
+now takes both paths at once, since it is an eacp app as well: the plugin
+attaches through the bridge and the host registers the same fd through the C
+ABI, and `addLoopSource` keeps whichever came last.
+
+### `NativeChildSurface`: a foreign X11 client inside our layout
+
+The opposite direction, a foreign X11 client inside our layout, is
+`Window/NativeChildSurface-Linux.cpp`: the host side of VST3's
+`kPlatformTypeX11EmbedWindowID`. Its container is an `xcb_create_window`
+child of the X11 window the view is in — a toplevel on the X11 backend or an
+`EmbeddedView`'s child, whatever `dynamic_cast<X11WindowSurface*>` of
+`linuxWindowForView` finds, and nothing in a Wayland or headless window, where
+the handle is null (logged once for Wayland, naming `EACP_WINDOW_SYSTEM=x11`)
+and no X connection is opened for it. It is not a presenting view's child
+(`ViewSurfaceBackend`), because those are destroyed whenever the view hides
+and destroying a window destroys the client in it: instead the view registers
+itself as a `LinuxNativeChild` (`Window/LinuxWindowSurface-Linux.h`), which
+`View-Linux.cpp` calls `sync()` on wherever it syncs a presenting view's
+surface — bounds, an ancestor's move, visibility, the window's scale — and
+`release()` on wherever it releases one. A sync places the container at the
+view's origin in window pixels, rounded outwards as an `EmbeddedView` is,
+reparents it if the view is now in another window, and maps or unmaps it; a
+release (the view leaving its window, or the window going) unmaps it and
+parks it on the root, so the id is stable for the surface's life and a
+client outlives the window it was in. The container selects
+`StructureNotify|SubstructureNotify|SubstructureRedirect|FocusChange`, a
+`do_not_propagate` mask for core
+pointer events and the XI2 pointer events (which the seat drops, the container
+being in no map), so a press the client ignores reaches no view of ours; keys
+are left to propagate to the window above. Its events come from
+`X11Connection::addEventObserver`, a per-owner list called for every core
+event before routing, since a substructure event names the client rather than
+the container. Clients are whatever is created in or reparented into it: each
+is sized to fill the container (the embedder decides, per XEmbed), and kept
+that size: a client's own `ConfigureWindow` comes to the container as a
+`ConfigureRequest`, as it does to GtkSocket, and is answered with the
+container's size and a synthetic `ConfigureNotify` in root coordinates, so
+GTK's plug sizing itself to 200x200 once shown never shows at that size; a
+`MapRequest` maps a client without `_XEMBED_INFO` and re-reads the flag of one
+with it. Each is selected for `PropertyChange` unless it is a window of this
+copy's, mapped or unmapped by the `XEMBED_MAPPED` bit of its `_XEMBED_INFO`,
+and sent `XEMBED_EMBEDDED_NOTIFY` (version 0) the first time it has one —
+which may be long after it arrived, since `gtk_plug_new(id)` sets the property
+after its `CreateNotify` — followed by `XEMBED_WINDOW_ACTIVATE` when the window
+is active and `XEMBED_FOCUS_IN` when a client has the focus. It is given the X
+focus with `XEMBED_FOCUS_IN` on `XEMBED_REQUEST_FOCUS`. Activation follows the
+focus of the window the container is in (its `FocusIn`/`FocusOut`, read from
+the same observer, and `xcb_get_input_focus` when the container arrives in a
+window): `XEMBED_WINDOW_ACTIVATE` while the focus is on that window or inside
+it, `XEMBED_WINDOW_DEACTIVATE` when it leaves, and when parked. The container's
+own focus events say whether a client has the focus: `XEMBED_FOCUS_OUT` when
+the focus leaves the container — the host's window taking the keys back, or
+the window losing them, which sends it before the deactivate — and
+`XEMBED_FOCUS_IN` when it arrives inside by any route. Messages to a client are
+sent checked with the error discarded, since a client may destroy its window
+before it is told. Destroying the surface unmaps every child and reparents it
+to the root before destroying the container, as XEmbed says an embedder
+ends, so a plugin's later `XDestroyWindow` is not a `BadWindow` (which Xlib's
+default handler turns into an exit). A host window the server reaped
+(`inferiorsGone`, or the container's own `DestroyNotify`) is never asked about
+again. `backingScale()` is the window's `LinuxWindowSurface::scale` (1 in
+none), and `onBackingScaleChanged` is fired from `sync()`, which every scale
+change already reaches; `reportBackingScale` in `NativeChildSurface.cpp` is
+the cross-platform half, comparing against the last value asked for or reported,
+and macOS reports from `backingScaleChanged` while Windows reports on
+placement and on `WM_DPICHANGED_AFTERPARENT`.
+`Tests/Graphics/NativeChildSurfaceTests-Linux.cpp` is the suite: 22 cases in a plain-`main` binary like `EmbeddedViewTests`, a second xcb
+connection of the test's own playing the plugin, and
+`Wayland/aNativeChildSurfaceHasNoHandle` in `WaylandWindowTests`.
+
+### The Vulkan backend
+
+Under both is the Vulkan backend (`GPU/Vulkan/`): everything from `Device` to
+`RenderPass` is real, the drawable `Frame` presents a swapchain image, and
+`GPUView-Linux.cpp` owns the swapchain over the view's subsurface or child
+window (`eacp-vulkan` defines `VK_USE_PLATFORM_WAYLAND_KHR` and
+`VK_USE_PLATFORM_XCB_KHR`, and the instance enables `VK_KHR_wayland_surface`
+and `VK_KHR_xcb_surface` each when the driver offers it, so one binary presents
+to either; mailbox or FIFO; frames in flight on the context timeline; rebuilt
+on resize and `OUT_OF_DATE`; continuous mode paced by whatever answered
+`requestFrameCallback` — the compositor on Wayland, the pacer on X11 — with
+`setMaxFps` skipping early ticks rather than running a timer, a skipped
+tick's request backed by a one-shot `callAfter` one interval later, since Weston
+15 can leave a commit with nothing new in it unanswered; once, until a callback
+comes, so an occluded surface still idles), every pipeline
+built through one `VkPipelineCache` persisted under `$XDG_CACHE_HOME/eacp/`,
+with the off-screen `renderNativeContent` path
+unchanged beside it. The GPU module knows the window system only as the
+`NativeSurfaceHandle` it branches on in `createSurface()` and neither links
+nor includes it. Under `EACP_HEADLESS=1`, with neither `WAYLAND_DISPLAY` nor
+`DISPLAY` to reach, or when the preferred backend cannot connect, a window is
+built with no surface, exactly the headless backend this grew out of. Device loss is terminal (no `VkDevice`
+rebuild; `onDeviceRestored` never fires).
+
+### The text half
+
+The text half is `Text/GlyphRasterizer-Linux.cpp` on FreeType, HarfBuzz and
+fontconfig, found by pkg-config through `CMake/FindLinuxText.cmake` into one
+`eacp-linux-text` target that `eacp-text` links PRIVATE, so nothing above the
+module sees a FreeType header. Above it sits the one piece of `eacp-text` that
+is portable but only Linux calls: `Text/Bidi.{h,cpp}` and `Text/UnicodeBidi.h`,
+the Unicode Bidirectional Algorithm (UAX #9) over tables generated from the
+Unicode 16.0 database, run as a paragraph pass before itemization so a mixed
+Hebrew/Arabic/Latin line shapes in visual order. It is built on all three
+platforms and called on none of the others: CTLine and IDWriteTextLayout
+reorder inside themselves, so `GlyphRasterizer::shape()` returns visually
+ordered glyphs everywhere and nothing reorders twice. All of it makes
+`eacp-text` real on Linux and with it `eacp-ui`, `eacp-svg` (`SVGComponent`,
+the one SVG renderer everywhere, over `Path`'s recorded geometry), `Apps/UI`,
+`Apps/SVG` and `Apps/GPU`'s `GlyphAtlas` and `VariableFont`. It needs font files as well as libraries — a font test asks
+fontconfig for a family and self-skips when nothing resolves, so an
+installation with no fonts runs the Text suite as a silent green;
+`EACP_REQUIRE_FONTS=1` turns that skip into a failure, and the packages CI and
+the `Dockerfile` install for it are `libfreetype-dev libharfbuzz-dev
+libfontconfig-dev fonts-dejavu-core fonts-dejavu-extra fonts-droid-fallback
+fonts-noto-color-emoji`. FreeType draws bitmap (CBDT/sbix) and COLRv0 colour
+glyphs; a COLRv1-only emoji font (Fedora's Noto Color Emoji) is colour only
+where HarfBuzz 13+ provides `harfbuzz-raster`, which the finder links when
+found (`EACP_HAS_HB_RASTER`, PRIVATE; `-DEACP_USE_HB_RASTER=OFF` declines it)
+to paint those glyphs — without it they come back as masks, empty for Noto.
+
+### What stays absent
+
+What stays absent is `EACP_HAS_CONTEXT`: no 2D `Context`, so `Font`,
+`TextMetrics`, `TextInput` and the retained layer classes are
+left out of the Linux source list rather than stubbed, and with them
+`Apps/Graphics` and the `Apps/GPU` examples that paint a 2D overlay. `EACP_HAS_CONTEXT` is also a PUBLIC compile definition on
+`eacp-graphics`, and the `Graphics.h` umbrella leaves those headers out
+where it is 0. `Path` is there as recorded geometry only
+(`Primitives/Path-Linux.{h,cpp}`, Android's too), which is what
+`SVGPathParser` builds into. Every GPU test but the Metal-only
+`TextureInteropTests.mm` runs there on lavapipe.
+
+## Running the window and present tests
+
+The `Dockerfile` reproduces all four steps of the CI Linux lanes (`ci-build`
+passes `-LE webview-x11` as the plain test step does); the commands are in
+[Build.md](Build.md), "Continuous integration". The Weston and Xvfb steps are
+how the window and present tests run for real, one window system each:
+`Scripts/with-weston` (also `with-weston` in the image)
+wraps a command in a headless Weston session (the GL renderer where a
+`/dev/dri/renderD*` node exists, the no-op one otherwise or if GL fails;
+`EACP_WESTON_RENDERER=gl|noop` forces one), which is where
+`WaylandWindowTests` and `GPUTests`' `Present` cases run, and
+`Scripts/with-xvfb` (`with-xvfb`) wraps one in an Xvfb with no window manager
+at all — the harshest thing a toplevel meets — exporting
+`EACP_WINDOW_SYSTEM=x11` and `EACP_XVFB_OUTPUT`, which is where
+`X11WindowTests` (50 cases over two sources, its own `main` defaulting the
+same override so the binary run by hand on a desktop still tests X11; the 9
+`X11/clipboard` ones in `X11ClipboardTests-Linux.cpp` drive a second xcb
+connection as another client, on a thread of its own where it has to own the
+selection while eacp blocks reading it), `EmbeddedViewTests` (17, the
+same default), `NativeChildSurfaceTests` (22, the same default) and the same `Present` cases run over `VK_KHR_xcb_surface`. Only
+the X11 suites are filtered in and out; everything else already ran under
+Weston. `EACP_REQUIRE_DISPLAY=1` makes those tests fail rather than self-skip
+without a display server, as
+`EACP_REQUIRE_FONTS=1` does for the font tests. Weston's headless backend has
+no seat, so Xvfb is the first place input is exercised on any lane: 19 of the
+`X11WindowTests` cases and 2 of the embedded ones drive the server's own
+pointer and keyboard through XTest, and under XWayland — where the compositor
+owns the seat, so neither XTest nor a warp
+reaches anything — they self-skip again. Two more need no display at all: a
+scroll valuator and an emulated wheel button are arithmetic, and neither server
+this suite can run on has a device with a scroll class to drive one for real.
+Five more rewrite the root's
+`RESOURCE_MANAGER` to drive the scale and the cursor theme, and one drives
+RandR, all keyed on `EACP_XVFB_OUTPUT`: a desktop's resource database and
+screen size belong to the desktop, so on a real session they skip and the rest
+of the suite runs at whatever scale that session named.
+
+A display has one
+pointer, one
+keyboard, one focus and one clipboard, and with no window manager under Xvfb
+every window a case opens lands on top of the last one and exposes it into a
+repaint. A ctest entry is a group of cases, not one case:
+`Tests/CMakeLists.txt` sets `NANO_TEST_GROUP_BY PREFIX`, so the cases named
+`X11/...` run in one process behind the entry `X11`, and
+`Tests/Graphics/CMakeLists.txt`, `Tests/GPU/CMakeLists.txt` and
+`Tests/WebView/CMakeLists.txt` give the groups a
+`RESOURCE_LOCK` by name: `eacp-linux-display` over `X11`, `EmbeddedView`,
+`NativeChildSurface`, `Present`, `WebViewPresent`, `WebViewGtk` and, on the
+GTK backend, every `WebViewTests` group, and `eacp-system-clipboard` over `X11`, `Wayland` and `Tests/Core`'s
+`Clipboard`. Each serialises its own set under `ctest -j` while the rest of the
+suite runs beside them. One case runs on its own through its binary
+(`X11WindowTests --test X11/windowComesUpAtItsConfiguredSize`), one group
+through `ctest -R '^X11$'`.
+`DisplayLinkTests` is a fourth Linux-only binary and a headless one: it plays
+host to the loop, as `EmbeddedViewTests` does, so
+`DisplayLink/ticksOnlyWhenPumped` needs a plain `main` outside `Apps::run`,
+which `pumpEventLoop`'s refusal to re-enter would otherwise make a no-op.
+See `Lib/eacp/GPU/README.md`.
+
 ## Building without it
 
 `-DEACP_BUILD_GRAPHICS=OFF` builds the portable half on Linux as on any other
 platform — `Core`, `Network`, the shader EDSL and emitters, the CPU
 compute interpreter, the ML graph builder — and is the only switch that turns
 the graphics modules off; there is no Linux-specific one. How CI builds and
-tests the backend, and the Docker commands that reproduce its three steps, are
-in [Build.md](Build.md).
+tests the backend, and the Docker commands that reproduce its four steps, are
+in [Build.md](Build.md); "Running the window and present tests" above is what
+those steps run.
 
 ## Environment variables
 
