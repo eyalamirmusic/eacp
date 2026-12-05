@@ -251,6 +251,9 @@ become U+FFFD, one per maximal subpart) and none failing:
   `submit(work | PoolTask)`, `cancelPending`, `waitUntilIdle`, `stop`;
   `ThreadPoolOptions::thread` is each thread's `ThreadOptions`, realtime included
 - `TaskGroup` (`ThreadPool.h`) — a pool's tasks waited on and cancelled together
+- `parallelFor(pool, itemCount, processRange(Range<int>), {.grainSize})`
+  (`ThreadPool.h`) — contiguous ranges taken by whichever pool thread, or the
+  caller, is free; returns when all ran and rethrows the first exception
 - `setCurrentThreadName(name)` (`ThreadUtils.h`) — name the calling thread
 - `setCurrentThreadPriority(priority)` (`ThreadUtils.h`) — `Low`, `Normal`,
   `High`; on desktop Linux only drops an inherited realtime policy
