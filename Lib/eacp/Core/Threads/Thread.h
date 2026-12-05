@@ -31,8 +31,20 @@ public:
     Thread(const Thread&) = delete;
     Thread& operator=(const Thread&) = delete;
 
+    // Clears any earlier stop request before the body runs.
     void start(const Callback& body);
     void join();
+
+    // Asks the body to return; it sees this through isStopRequested() or
+    // waitForStopRequest(). The destructor joins without asking.
+    void requestStop();
+    [[nodiscard]] bool isStopRequested() const;
+
+    // Blocks the calling thread until a stop is requested or the timeout
+    // passes; true when a stop was requested.
+    bool waitForStopRequest(Time::MS timeout);
+
+    void stop();
 
     // Lets the running thread go on alone; this object then holds no thread.
     void detach();
