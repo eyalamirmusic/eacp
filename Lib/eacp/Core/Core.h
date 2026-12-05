@@ -15,6 +15,7 @@
 #include "Process/Process.h"
 #include "Threads/Async.h"
 #include "Threads/EventLoop.h"
+#include "Threads/LaunchAsync.h"
 #include "Threads/Thread.h"
 #include "Threads/ThreadPool.h"
 #include "Threads/Timer.h"

@@ -280,6 +280,19 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   after the previous pass adds (`stopSharedThreadPool`, a no-op when nothing
   created it).
   `Tests/Core/ThreadPoolTests.cpp` (32 `ThreadPool/` cases)
+- `launchAsync(work, where)` (`Threads/LaunchAsync.h`): `std::async` with an
+  `Async` in place of the `std::future`. The result type is deduced from the
+  callable, which is moved into a shared job so move-only work fits the
+  copyable `Callback` that `launch` and `PoolTask` take, and is called once as
+  an rvalue and destroyed on the thread that ran it. `where` is a
+  `ThreadOptions` (a new `launch` thread, settled through `callAsync`), a
+  `ThreadPool&` or a `TaskGroup&` (a `PoolTask` whose `onMainThread` settles
+  it and whose `onCancelled` rejects it). A throw is caught on the worker and
+  becomes the rejection's message, so the pool never sees it. Whatever drops
+  the pool's main-thread callback (a destroyed `TaskGroup`, `stop()`) leaves
+  the `Async` pending, which is how an owner keeps continuations that capture
+  it from running after it is gone. `Processes::runAsync` is built on it.
+  `Tests/Core/LaunchAsyncTests.cpp` (8 `LaunchAsync/` cases)
 - `DisplayLink`: CADisplayLink-backed V-sync synchronized callbacks
 - `FramePacer` (`Graphics/Helpers/FramePacer.h`): the frame-rate divider
   behind `DisplayLink::setMaxFps`, `ComponentHost::setAnimationMaxFps` and
