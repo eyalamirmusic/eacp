@@ -243,6 +243,9 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `setCurrentThreadPriority(priority)` (`ThreadUtils.h`) — `Low`, `Normal`,
   `High`; on desktop Linux only drops an inherited realtime policy
 - `Async<T>` / `AsyncPromise<T>` — `then(onValue, onError)`, `resolve`, `reject`
+- `launchAsync<T>(work, ThreadOptions)` (`Async.h`) — from the main thread, run
+  work through `launch` and get an `Async<T>` settled on the main thread with
+  its value, or rejected with what it threw
 - `runEventLoopFor(MS)` / `runEventLoopUntil(predicate, ...)` — pump the loop;
   one `runEventLoopFor` always handles what was queued before it, even given 0 ms
 - `flushMessageThread(MS = 10 s)` — on the main thread, run every `callAsync`

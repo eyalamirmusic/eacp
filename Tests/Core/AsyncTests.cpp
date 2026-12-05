@@ -1,4 +1,10 @@
 #include "Common.h"
+#include "Gate.h"
+#include "ThreadNames.h"
+
+#include <atomic>
+#include <stdexcept>
+#include <string>
 
 using namespace nano;
 using eacp::Threads::Async;
@@ -172,3 +178,106 @@ auto tWorkerThreadResolvesViaCallAsync =
 
     check(value == 123);
 };
+
+namespace LaunchAsyncTests
+{
+using eacp::Threads::isMainThread;
+using eacp::Threads::launchAsync;
+using eacp::Threads::runEventLoopUntil;
+
+struct WorkThread
+{
+    std::atomic<bool> ranOnMainThread {true};
+    std::string name;
+
+    void recordCurrentThread()
+    {
+        ranOnMainThread = isMainThread();
+        name = currentThreadNameForTest();
+    }
+};
+
+template <typename T>
+bool settles(const Async<T>& async)
+{
+    return runEventLoopUntil([&] { return async.isReady(); }, threadTestBound);
+}
+
+auto tLaunchAsyncValue = test("Async/launchAsync/valueArrivesOnTheMainThread") = []
+{
+    constexpr auto expectedValue = 42;
+    auto work = WorkThread {};
+    auto received = 0;
+    auto receivedOnMainThread = false;
+
+    auto async = launchAsync<int>(
+        [&]
+        {
+            work.recordCurrentThread();
+            return expectedValue;
+        },
+        {.name = "Launch Async"});
+
+    async.then(
+        [&](int value)
+        {
+            received = value;
+            receivedOnMainThread = isMainThread();
+        });
+
+    check(settles(async));
+    check(async.isResolved());
+    check(received == expectedValue);
+    check(receivedOnMainThread);
+    check(!work.ranOnMainThread);
+    check(work.name == "Launch Async");
+};
+
+auto tLaunchAsyncVoid = test("Async/launchAsync/voidWorkResolves") = []
+{
+    auto ran = std::atomic<bool> {false};
+    auto resolved = false;
+
+    auto async = launchAsync<void>([&] { ran = true; });
+    async.then([&] { resolved = isMainThread(); });
+
+    check(settles(async));
+    check(ran);
+    check(resolved);
+};
+
+auto tLaunchAsyncThrows = test("Async/launchAsync/aThrowArrivesAsTheError") = []
+{
+    auto valueCalled = false;
+    auto error = std::string {};
+    auto errorOnMainThread = false;
+
+    auto async =
+        launchAsync<int>([]() -> int { throw std::runtime_error {"work failed"}; });
+
+    async.then([&](int) { valueCalled = true; },
+               [&](const std::string& message)
+               {
+                   error = message;
+                   errorOnMainThread = isMainThread();
+               });
+
+    check(settles(async));
+    check(async.isRejected());
+    check(!valueCalled);
+    check(error == "work failed");
+    check(errorOnMainThread);
+};
+
+auto tLaunchAsyncUnknown = test("Async/launchAsync/aNonStandardThrowIsRejected") = []
+{
+    auto error = std::string {};
+    auto async = launchAsync<void>([] { throw 42; });
+
+    async.then([] {}, [&](const std::string& message) { error = message; });
+
+    check(settles(async));
+    check(async.isRejected());
+    check(error == eacp::Threads::detail::launchAsyncUnknownFailure);
+};
+} // namespace LaunchAsyncTests

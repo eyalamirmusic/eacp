@@ -1,6 +1,7 @@
 #pragma once
 
 #include "EventLoop.h"
+#include "Thread.h"
 #include "ThreadUtils.h"
 
 #include <coroutine>
@@ -293,5 +294,61 @@ private:
 };
 
 Async<void> delay(Time::MS duration);
+
+namespace detail
+{
+inline constexpr auto launchAsyncUnknownFailure =
+    "Threads::launchAsync: work threw an unknown exception";
+
+template <typename T>
+void launchAsyncSettleOnMainThread(AsyncPromise<T>& promise,
+                                   std::function<T()>& work)
+{
+    if constexpr (std::is_void_v<T>)
+    {
+        work();
+        callAsync([promise = std::move(promise)] { promise.resolve(); });
+    }
+    else
+    {
+        auto value = work();
+        callAsync([promise = std::move(promise), value = std::move(value)]() mutable
+                  { promise.resolve(std::move(value)); });
+    }
+}
+} // namespace detail
+
+// Main thread only. Runs work through launch() with these options and settles
+// the Async on the main thread: its value, or a rejection with what it threw.
+template <typename T>
+Async<T> launchAsync(std::function<T()> work, const ThreadOptions& options = {})
+{
+    assertMainThread();
+    auto promise = AsyncPromise<T> {};
+    auto result = promise.get();
+
+    launch(
+        [promise = std::move(promise), work = std::move(work)]() mutable
+        {
+            try
+            {
+                detail::launchAsyncSettleOnMainThread(promise, work);
+            }
+            catch (const std::exception& e)
+            {
+                callAsync(
+                    [promise = std::move(promise), message = std::string {e.what()}]
+                    { promise.reject(message); });
+            }
+            catch (...)
+            {
+                callAsync([promise = std::move(promise)]
+                          { promise.reject(detail::launchAsyncUnknownFailure); });
+            }
+        },
+        options);
+
+    return result;
+}
 
 } // namespace eacp::Threads
