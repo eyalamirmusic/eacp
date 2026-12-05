@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <deque>
 #include <exception>
 
@@ -645,6 +646,33 @@ bool TaskGroup::isIdle() const
 {
     auto lock = ThreadPoolLock(pool.state->mutex);
     return tag->outstanding == 0;
+}
+
+namespace
+{
+int threadPoolRangeBoundary(int itemCount, int rangeIndex, int rangeCount)
+{
+    auto wideItemCount = static_cast<std::int64_t>(itemCount);
+    auto boundary = wideItemCount * rangeIndex / rangeCount;
+    return static_cast<int>(boundary);
+}
+} // namespace
+
+void forEachRange(ThreadPool& pool,
+                  int itemCount,
+                  const std::function<void(int first, int last)>& processRange)
+{
+    auto rangeCount = std::min(itemCount, pool.threadCount());
+    auto group = TaskGroup {pool};
+
+    for (auto range = 0; range < rangeCount; ++range)
+    {
+        auto first = threadPoolRangeBoundary(itemCount, range, rangeCount);
+        auto last = threadPoolRangeBoundary(itemCount, range + 1, rangeCount);
+        group.submit([first, last, &processRange] { processRange(first, last); });
+    }
+
+    group.wait();
 }
 
 void stopSharedThreadPool()

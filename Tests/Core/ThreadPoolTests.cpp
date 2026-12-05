@@ -12,6 +12,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <stdexcept>
 #include <vector>
 
@@ -848,5 +849,135 @@ auto tRealtimeLazyFromTask =
     check(pool.waitUntilIdleFor(bound));
     check(innerRan);
     check(pool.startedThreadCount() == 2);
+};
+
+constexpr auto rangePoolThreadCount = 4;
+constexpr auto largeItemCount = 100'003;
+constexpr auto rangeWorkPause = Time::MS {5};
+
+using IndexRange = std::pair<int, int>;
+
+std::vector<int> itemCountsAroundThreadCount()
+{
+    return {
+        0, 1, rangePoolThreadCount - 1, rangePoolThreadCount + 3, largeItemCount};
+}
+
+std::vector<IndexRange> collectRanges(ThreadPool& pool, int itemCount)
+{
+    auto mutex = Mutex {};
+    auto ranges = std::vector<IndexRange> {};
+
+    forEachRange(pool,
+                 itemCount,
+                 [&](int first, int last)
+                 {
+                     auto lock = ScopedLock(mutex);
+                     ranges.emplace_back(first, last);
+                 });
+
+    std::sort(ranges.begin(), ranges.end());
+    return ranges;
+}
+
+auto tRangesVisitOnce = test("ThreadPool/ranges/visitEveryIndexExactlyOnce") = []
+{
+    auto pool = ThreadPool {withThreads(rangePoolThreadCount)};
+
+    for (auto itemCount: itemCountsAroundThreadCount())
+    {
+        auto visits = std::vector<std::atomic<int>>(static_cast<size_t>(itemCount));
+
+        forEachRange(pool,
+                     itemCount,
+                     [&](int first, int last)
+                     {
+                         for (auto index = first; index < last; ++index)
+                             ++visits[static_cast<size_t>(index)];
+                     });
+
+        for (auto& count: visits)
+            check(count == 1);
+    }
+};
+
+auto tRangesContiguous = test("ThreadPool/ranges/areContiguousAndOnePerThread") = []
+{
+    auto pool = ThreadPool {withThreads(rangePoolThreadCount)};
+
+    for (auto itemCount: itemCountsAroundThreadCount())
+    {
+        auto ranges = collectRanges(pool, itemCount);
+        auto expectedRangeCount = std::min(itemCount, rangePoolThreadCount);
+        check(static_cast<int>(ranges.size()) == expectedRangeCount);
+
+        auto nextFirst = 0;
+
+        for (auto [first, last]: ranges)
+        {
+            check(first == nextFirst);
+            check(last > first);
+            nextFirst = last;
+        }
+
+        check(nextFirst == itemCount);
+    }
+};
+
+auto tRangesWait = test("ThreadPool/ranges/returnOnlyOnceEveryRangeHasRun") = []
+{
+    auto pool = ThreadPool {withThreads(rangePoolThreadCount)};
+    auto finishedRanges = std::atomic<int> {0};
+
+    forEachRange(pool,
+                 rangePoolThreadCount,
+                 [&](int, int)
+                 {
+                     Time::sleep(rangeWorkPause);
+                     ++finishedRanges;
+                 });
+
+    check(finishedRanges == rangePoolThreadCount);
+    check(pool.isIdle());
+};
+
+auto tRangesFromPoolThread =
+    test("ThreadPool/ranges/completeWhenCalledFromAThreadOfThePool") = []
+{
+    auto pool = ThreadPool {withThreads(1)};
+    auto visited = std::atomic<int> {0};
+    auto returned = std::atomic<bool> {false};
+
+    pool.submit(
+        [&]
+        {
+            forEachRange(pool,
+                         rangePoolThreadCount,
+                         [&](int first, int last) { visited += last - first; });
+            returned = true;
+        });
+
+    check(pool.waitUntilIdleFor(bound));
+    check(returned);
+    check(visited == rangePoolThreadCount);
+};
+
+auto tRangesThrow =
+    test("ThreadPool/ranges/aThrowingRangeIsDroppedAndTheCallReturns") = []
+{
+    auto pool = ThreadPool {withThreads(rangePoolThreadCount)};
+    auto finishedRanges = std::atomic<int> {0};
+
+    forEachRange(pool,
+                 rangePoolThreadCount,
+                 [&](int first, int)
+                 {
+                     if (first == 0)
+                         throw std::runtime_error {"range failed"};
+
+                     ++finishedRanges;
+                 });
+
+    check(finishedRanges == rangePoolThreadCount - 1);
 };
 } // namespace ThreadPoolTests
