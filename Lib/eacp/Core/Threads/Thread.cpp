@@ -32,18 +32,61 @@ bool threadApplyOptions(const ThreadOptions& options)
 }
 } // namespace
 
+struct StopState
+{
+    void request()
+    {
+        {
+            auto lock = ScopedLock(mutex);
+            requested = true;
+        }
+
+        requestMade.notifyAll();
+    }
+
+    bool waitFor(const Time::MS& timeout)
+    {
+        auto lock = ScopedLock(mutex);
+        return requestMade.waitFor(lock, timeout, [this] { return isRequested(); });
+    }
+
+    bool isRequested() const { return requested.load(std::memory_order_acquire); }
+
+    // Set under the mutex so a waiter cannot check it and then miss the notify.
+    std::atomic<bool> requested {false};
+    Mutex mutex;
+    ConditionVariable requestMade;
+};
+
+StopToken::StopToken(std::shared_ptr<StopState> stateToUse)
+    : state(std::move(stateToUse))
+{
+}
+
+bool StopToken::isStopRequested() const
+{
+    return state->isRequested();
+}
+
+bool StopToken::waitForStopRequest(Time::MS timeout) const
+{
+    return state->waitFor(timeout);
+}
+
 struct Thread::Native
 {
     void takeOver(Native& other)
     {
         thread.swap(other.thread);
         id.swap(other.id);
+        stopState.swap(other.stopState);
         std::swap(options, other.options);
         realtime = other.realtime.exchange(realtime.load());
     }
 
     std::thread thread;
     std::shared_ptr<AtomicId> id = std::make_shared<AtomicId>();
+    std::shared_ptr<StopState> stopState = std::make_shared<StopState>();
     ThreadOptions options;
     std::atomic<bool> realtime {false};
 };
@@ -59,9 +102,15 @@ Thread::Thread(const Callback& body, const ThreadOptions& optionsToUse)
     start(body);
 }
 
+Thread::Thread(const StoppableCallback& body, const ThreadOptions& optionsToUse)
+{
+    setOptions(optionsToUse);
+    start(body);
+}
+
 Thread::~Thread()
 {
-    join();
+    stop();
 }
 
 Thread::Thread(Thread&& other) noexcept
@@ -73,7 +122,7 @@ Thread& Thread::operator=(Thread&& other) noexcept
 {
     if (this != &other)
     {
-        join();
+        stop();
         impl->takeOver(*other.impl);
     }
 
@@ -82,17 +131,24 @@ Thread& Thread::operator=(Thread&& other) noexcept
 
 void Thread::start(const Callback& body)
 {
-    join();
+    start([body](StopToken) { body(); });
+}
 
+void Thread::start(const StoppableCallback& body)
+{
+    stop();
+    impl->stopState = std::make_shared<StopState>();
+
+    auto token = StopToken {impl->stopState};
     auto id = std::make_shared<AtomicId>();
     auto settled = std::make_shared<std::promise<bool>>();
     auto outcome = settled->get_future();
 
-    auto run = [id, body, settled, options = impl->options]
+    auto run = [id, body, token, settled, options = impl->options]
     {
         id->store(std::this_thread::get_id());
         settled->set_value(threadApplyOptions(options));
-        body();
+        body(token);
 
         if (options.realtime)
             endCurrentThreadRealtime();
@@ -114,6 +170,19 @@ void Thread::join()
     }
 
     impl->realtime = false;
+}
+
+void Thread::requestStop()
+{
+    impl->stopState->request();
+}
+
+void Thread::stop()
+{
+    if (isJoinable())
+        requestStop();
+
+    join();
 }
 
 void Thread::detach()

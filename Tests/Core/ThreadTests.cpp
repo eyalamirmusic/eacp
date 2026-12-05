@@ -712,4 +712,185 @@ auto tLaunchDefaultStillJoined =
     release->open();
     check(drainLaunchedThreads());
 };
+
+constexpr auto shortStopWait = eacp::Time::MS {20};
+
+using eacp::Threads::StopToken;
+
+auto tStopEndsALoopingBody = test("Thread/stop/endsABodyThatLoopsUntilAsked") = []
+{
+    auto started = Gate {};
+    auto sawRequest = std::atomic<bool> {false};
+
+    auto thread = Thread {[&](StopToken token)
+                          {
+                              started.open();
+
+                              while (!token.isStopRequested())
+                                  eacp::Threads::yieldCurrentThread();
+
+                              sawRequest = true;
+                          }};
+
+    check(started.wait());
+    thread.stop();
+
+    check(sawRequest);
+    check(!thread.isJoinable());
+};
+
+auto tStopWakesAWait = test("Thread/stop/requestWakesAWaitingBody") = []
+{
+    auto waiting = Gate {};
+    auto woken = std::atomic<bool> {false};
+
+    auto thread = Thread {[&](StopToken token)
+                          {
+                              waiting.open();
+                              woken = token.waitForStopRequest(threadTestBound);
+                          }};
+
+    check(waiting.wait());
+    pause();
+    thread.requestStop();
+    thread.join();
+
+    check(woken);
+};
+
+auto tStopWaitTimesOut = test("Thread/stop/waitWithoutARequestTimesOut") = []
+{
+    auto requested = std::atomic<bool> {true};
+    auto seen = std::atomic<bool> {true};
+
+    auto thread = Thread {[&](StopToken token)
+                          {
+                              requested = token.waitForStopRequest(shortStopWait);
+                              seen = token.isStopRequested();
+                          }};
+    thread.join();
+
+    check(!requested);
+    check(!seen);
+};
+
+auto tStopClearedByStart = test("Thread/stop/startGivesANewTokenWithNoRequest") = []
+{
+    auto first = std::optional<StopToken> {};
+    auto thread = Thread {[&](StopToken token) { first = token; }};
+    thread.stop();
+    check(first.has_value());
+    check(first->isStopRequested());
+
+    thread.requestStop();
+
+    auto sawRequest = std::atomic<bool> {true};
+    thread.start([&](StopToken token) { sawRequest = token.isStopRequested(); });
+    thread.join();
+
+    check(!sawRequest);
+};
+
+auto tStopReachesAMovedBody =
+    test("Thread/stop/bodyStartedBeforeAMoveSeesTheRequest") = []
+{
+    auto started = Gate {};
+    auto sawRequest = std::atomic<bool> {false};
+
+    auto source = Thread {[&](StopToken token)
+                          {
+                              started.open();
+                              sawRequest = token.waitForStopRequest(threadTestBound);
+                          }};
+
+    check(started.wait());
+
+    auto moved = Thread {std::move(source)};
+    auto assigned = Thread {};
+    assigned = std::move(moved);
+
+    check(!source.isJoinable());
+    check(!moved.isJoinable());
+
+    assigned.stop();
+    check(sawRequest);
+};
+
+auto tStopOnAssignment = test("Thread/stop/assigningOverARunningBodyStopsIt") = []
+{
+    auto started = Gate {};
+    auto sawRequest = std::atomic<bool> {false};
+
+    auto thread = Thread {[&](StopToken token)
+                          {
+                              started.open();
+                              sawRequest = token.waitForStopRequest(threadTestBound);
+                          }};
+
+    check(started.wait());
+    thread = Thread {};
+
+    check(sawRequest);
+    check(!thread.isJoinable());
+};
+
+auto tStopOnDestruction = test("Thread/stop/destructionEndsALoopingBody") = []
+{
+    auto started = Gate {};
+    auto sawRequest = std::atomic<bool> {false};
+
+    {
+        auto thread = Thread {[&](StopToken token)
+                              {
+                                  started.open();
+
+                                  while (!token.isStopRequested())
+                                      token.waitForStopRequest(threadTestBound);
+
+                                  sawRequest = true;
+                              }};
+
+        check(started.wait());
+    }
+
+    check(sawRequest);
+};
+
+auto tStopLeavesTokenlessBodies =
+    test("Thread/stop/bodyWithoutATokenRunsToItsEnd") = []
+{
+    auto finished = std::atomic<bool> {false};
+
+    {
+        auto thread = Thread {[&]
+                              {
+                                  pause();
+                                  finished = true;
+                              }};
+    }
+
+    check(finished);
+};
+
+auto tStopSkipsDetached = test("Thread/stop/detachedBodyIsNotAsked") = []
+{
+    auto release = std::make_shared<Gate>();
+    auto done = std::make_shared<Gate>();
+    auto sawRequest = std::make_shared<std::atomic<bool>>(true);
+
+    {
+        auto thread = Thread {[release, done, sawRequest](StopToken token)
+                              {
+                                  release->wait();
+                                  *sawRequest = token.isStopRequested();
+                                  done->open();
+                              }};
+        thread.detach();
+        thread.stop();
+    }
+
+    release->open();
+    check(done->wait());
+    check(!*sawRequest);
+};
 } // namespace ThreadTests

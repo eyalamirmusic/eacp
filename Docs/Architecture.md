@@ -237,7 +237,11 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   SCHED_RESET_ON_FORK` at JUCE's mid level on desktop Linux (so no thread it
   starts is born realtime), nothing on Android. A refusal leaves the thread
   `High` (`TIME_CRITICAL` on Windows) and the body still runs; `isRealtime()`
-  says which, settled when `start()` returns
+  says which, settled when `start()` returns. Like `std::jthread`, a body
+  that takes a `StopToken` gets one by value, sharing a `StopState` with its
+  `Thread` that a move carries; `start()` gives each body a fresh one, and the
+  destructor, move assignment and `start()` request a stop before joining. The
+  token's check is one atomic load; its wait takes the state's mutex
 - `launch(body, ThreadOptions)` (`Threads/Thread.h`): the one fire-and-forget
   thread. It sits in an immortal process-wide registry until its body returns
   (a throw is logged, as in `ThreadPool`), and finished ones are joined

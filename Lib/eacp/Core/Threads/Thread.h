@@ -18,21 +18,55 @@ struct ThreadOptions
     bool joinAtShutdown = true;
 };
 
+struct StopState;
+
+// Handed by value to a Thread body that takes one; stays valid when the Thread
+// that started the body is moved, and after it is destroyed.
+class StopToken
+{
+public:
+    [[nodiscard]] bool isStopRequested() const;
+
+    // Blocks until a stop is requested or the timeout passes; true when a stop
+    // was requested.
+    bool waitForStopRequest(Time::MS timeout) const;
+
+private:
+    friend class Thread;
+    explicit StopToken(std::shared_ptr<StopState> stateToUse);
+
+    std::shared_ptr<StopState> state;
+};
+
+using StoppableCallback = std::function<void(StopToken)>;
+
 class Thread
 {
 public:
     Thread(const ThreadOptions& optionsToUse = {});
     Thread(const Callback& body, const ThreadOptions& optionsToUse = {});
+    Thread(const StoppableCallback& body, const ThreadOptions& optionsToUse = {});
+
+    // Calls stop(), so a body looping on its StopToken ends instead of hanging.
     ~Thread();
 
+    // The running body's token moves with it. Assigning over a running body
+    // stops it first, as the destructor does.
     Thread(Thread&& other) noexcept;
     Thread& operator=(Thread&& other) noexcept;
 
     Thread(const Thread&) = delete;
     Thread& operator=(const Thread&) = delete;
 
+    // Stops a running body first; the new body gets a token with no request.
     void start(const Callback& body);
+    void start(const StoppableCallback& body);
     void join();
+
+    // The body sees the request only through its StopToken. stop() requests,
+    // then joins; a detached body is not asked.
+    void requestStop();
+    void stop();
 
     // Lets the running thread go on alone; this object then holds no thread.
     void detach();
