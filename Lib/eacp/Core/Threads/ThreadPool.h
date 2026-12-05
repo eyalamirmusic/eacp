@@ -97,6 +97,15 @@ private:
     OwningPointer<Tag> tag;
 };
 
+// Splits [0, itemCount) into min(itemCount, pool.threadCount()) contiguous
+// ranges, runs processRange(first, last) for each, last exclusive, through a
+// TaskGroup on the pool, and returns once every range has run. A range that
+// throws is logged and dropped, and the call still returns; a stopping pool
+// runs none.
+void forEachRange(ThreadPool& pool,
+                  int itemCount,
+                  const std::function<void(int first, int last)>& processRange);
+
 // Stops ThreadPool::shared() if anything ever created it. The first thread the
 // shared pool starts after each shutdown pass adds this as a
 // ShutdownOrder::last callback (Apps/Shutdown.h). Internal to eacp.
