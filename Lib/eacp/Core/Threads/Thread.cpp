@@ -30,6 +30,41 @@ bool threadApplyOptions(const ThreadOptions& options)
     setCurrentThreadPriority(options.priority);
     return false;
 }
+
+struct ThreadStopRequest
+{
+    void request()
+    {
+        {
+            auto lock = ScopedLock(mutex);
+            requested = true;
+        }
+
+        requestMade.notifyAll();
+    }
+
+    void clear()
+    {
+        auto lock = ScopedLock(mutex);
+        requested = false;
+    }
+
+    bool isRequested()
+    {
+        auto lock = ScopedLock(mutex);
+        return requested;
+    }
+
+    bool waitFor(Time::MS timeout)
+    {
+        auto lock = ScopedLock(mutex);
+        return requestMade.waitFor(lock, timeout, [this] { return requested; });
+    }
+
+    Mutex mutex;
+    ConditionVariable requestMade;
+    bool requested = false;
+};
 } // namespace
 
 struct Thread::Native
@@ -38,12 +73,15 @@ struct Thread::Native
     {
         thread.swap(other.thread);
         id.swap(other.id);
+        stopRequest.swap(other.stopRequest);
         std::swap(options, other.options);
         realtime = other.realtime.exchange(realtime.load());
     }
 
     std::thread thread;
     std::shared_ptr<AtomicId> id = std::make_shared<AtomicId>();
+    std::shared_ptr<ThreadStopRequest> stopRequest =
+        std::make_shared<ThreadStopRequest>();
     ThreadOptions options;
     std::atomic<bool> realtime {false};
 };
@@ -83,6 +121,7 @@ Thread& Thread::operator=(Thread&& other) noexcept
 void Thread::start(const Callback& body)
 {
     join();
+    impl->stopRequest->clear();
 
     auto id = std::make_shared<AtomicId>();
     auto settled = std::make_shared<std::promise<bool>>();
@@ -114,6 +153,27 @@ void Thread::join()
     }
 
     impl->realtime = false;
+}
+
+void Thread::requestStop()
+{
+    impl->stopRequest->request();
+}
+
+bool Thread::isStopRequested() const
+{
+    return impl->stopRequest->isRequested();
+}
+
+bool Thread::waitForStopRequest(Time::MS timeout)
+{
+    return impl->stopRequest->waitFor(timeout);
+}
+
+void Thread::stop()
+{
+    requestStop();
+    join();
 }
 
 void Thread::detach()

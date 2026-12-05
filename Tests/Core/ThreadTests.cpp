@@ -712,4 +712,100 @@ auto tLaunchDefaultStillJoined =
     release->open();
     check(drainLaunchedThreads());
 };
+
+constexpr auto shortStopWait = eacp::Time::MS {20};
+
+auto tStopEndsALoopingBody = test("Thread/stop/endsABodyThatLoopsUntilAsked") = []
+{
+    auto thread = Thread {};
+    auto started = Gate {};
+    auto sawRequest = std::atomic<bool> {false};
+
+    thread.start(
+        [&]
+        {
+            started.open();
+
+            while (!thread.isStopRequested())
+                eacp::Threads::yieldCurrentThread();
+
+            sawRequest = true;
+        });
+
+    check(started.wait());
+    check(!thread.isStopRequested());
+    thread.stop();
+
+    check(sawRequest);
+    check(!thread.isJoinable());
+    check(thread.isStopRequested());
+};
+
+auto tStopWakesAWait = test("Thread/stop/requestWakesAWaitingBody") = []
+{
+    auto thread = Thread {};
+    auto waiting = Gate {};
+    auto woken = std::atomic<bool> {false};
+
+    thread.start(
+        [&]
+        {
+            waiting.open();
+            woken = thread.waitForStopRequest(threadTestBound);
+        });
+
+    check(waiting.wait());
+    pause();
+    thread.requestStop();
+    thread.join();
+
+    check(woken);
+};
+
+auto tStopWaitTimesOut = test("Thread/stop/waitWithoutARequestTimesOut") = []
+{
+    auto thread = Thread {};
+    auto requested = std::atomic<bool> {true};
+
+    thread.start([&] { requested = thread.waitForStopRequest(shortStopWait); });
+    thread.join();
+
+    check(!requested);
+    check(!thread.isStopRequested());
+};
+
+auto tStopClearedByStart = test("Thread/stop/startClearsAnEarlierRequest") = []
+{
+    auto thread = Thread {[] {}};
+    thread.stop();
+    check(thread.isStopRequested());
+
+    auto sawRequest = std::atomic<bool> {true};
+    auto waited = std::atomic<bool> {true};
+
+    thread.start(
+        [&]
+        {
+            sawRequest = thread.isStopRequested();
+            waited = thread.waitForStopRequest(shortStopWait);
+        });
+
+    thread.join();
+    check(!sawRequest);
+    check(!waited);
+};
+
+auto tStopMoves = test("Thread/stop/moveCarriesTheRequest") = []
+{
+    auto source = Thread {};
+    source.requestStop();
+
+    auto target = Thread {std::move(source)};
+    check(target.isStopRequested());
+    check(target.waitForStopRequest(shortStopWait));
+
+    auto assigned = Thread {};
+    assigned = std::move(target);
+    check(assigned.isStopRequested());
+};
 } // namespace ThreadTests
