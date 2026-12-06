@@ -688,9 +688,13 @@ Headless Chrome on macOS exposes WebGPU (Metal) only with its GPU process:
 and adds `--enable-unsafe-webgpu`, which Linux needs and macOS ignores. On
 Linux it also adds `--enable-features=Vulkan`, since Chrome's WebGPU runs on
 Vulkan there and leaves it off; without it `requestAdapter` never answered on
-the Linux machine it was tried on. A Linux machine with no GPU, a CI runner
-among them, then gets Chrome's own SwiftShader adapter (`google swiftshader`,
-a fallback adapter) with no flag naming it.
+the Linux machine it was tried on. Linux runs are then SwiftShader's on both
+sides: `--use-webgpu-adapter=swiftshader` gives the page Chrome's own adapter
+(`google swiftshader`), and `--use-angle=swiftshader` puts the compositor's GL
+on ANGLE over the same. With Chrome's default GL, a machine with no GPU (a CI
+runner) has no shared image for a WebGPU canvas's texture: the GPU process
+drops the page's instance on the first frame a canvas presents, and the
+device is lost ("A valid external Instance reference no longer exists").
 
 ## Text
 
