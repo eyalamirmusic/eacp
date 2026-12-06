@@ -3,6 +3,7 @@
 #include "../Component/Component.h"
 
 #include <eacp/Core/Utils/Logging.h>
+#include <eacp/GPU/Device/Device.h>
 
 #include <algorithm>
 #include <cmath>

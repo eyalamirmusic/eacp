@@ -4,6 +4,9 @@
 #include "GradientRamps.h"
 #include "GradientShader.h"
 
+#include <eacp/GPU/Codegen/ShaderProgram.h>
+#include <eacp/GPUWidgets/View/ClipCoverage.h>
+
 #include <algorithm>
 #include <cmath>
 

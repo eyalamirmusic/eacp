@@ -3,10 +3,10 @@
 #include "../Common.h"
 
 #include <eacp/GPU/Texture/Texture.h>
-#include <eacp/GPUWidgets/Path/CoverageKernel.h>
 
 #include <cstdint>
 #include <limits>
+#include <optional>
 
 namespace eacp::UI
 {

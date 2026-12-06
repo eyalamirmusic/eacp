@@ -1,5 +1,6 @@
 #include "../Common.h"
 #include "ProcessChildModes.h"
+#include <eacp/Core/Threads/Async.h>
 #include <eacp/Core/Threads/Mutex.h>
 
 #include <csignal>

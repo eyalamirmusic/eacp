@@ -3,6 +3,7 @@
 #include "../Render/Layer.h"
 #include "Component.h"
 
+#include <eacp/GPU/Frame/Frame.h>
 #include <eacp/Graphics/Helpers/DisplayLink.h>
 #include <eacp/Graphics/Helpers/FramePacer.h>
 

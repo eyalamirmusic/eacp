@@ -2,6 +2,7 @@
 #include "GlyphAtlas.h"
 
 #include <eacp/GPU/Codegen/ShaderProgram.h>
+#include <eacp/GPUWidgets/View/ClipCoverage.h>
 #include <eacp/GPU/Pipeline/RenderPipeline.h>
 
 // No EACP_SHADER_VALUE declarations here: every field the shader reads is a

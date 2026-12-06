@@ -1,5 +1,8 @@
 #include "ImageBatch.h"
 
+#include <eacp/GPU/Codegen/ShaderProgram.h>
+#include <eacp/GPUWidgets/View/ClipCoverage.h>
+
 #include <algorithm>
 
 namespace eacp::UI

@@ -5,6 +5,7 @@
 #include "Path/PathStroker.h"
 #include "Path/PathTessellator.h"
 #include "View/ClipCoverage.h"
+#include "View/CoverageClip.h"
 #include "View/CoverageShader.h"
 #include "View/PathFillShader.h"
 #include "View/PathView.h"
