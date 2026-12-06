@@ -542,18 +542,20 @@ function killChromeNow(chrome)
 // Headless Chrome exposes WebGPU only with its GPU process: with --webgpu the
 // GPU stays on, and --enable-unsafe-webgpu lets it through where the platform
 // has not shipped it yet (Linux). Linux's Dawn runs on Vulkan, which Chrome
-// leaves off there. Linux's headless runs are SwiftShader's on both sides: Dawn
-// on its adapter, and the compositor's GL on ANGLE over it. With the default
-// GL instead, a GPU-less machine (a CI runner) has no shared image for a
-// WebGPU canvas's texture, and the GPU process drops the page's instance on
-// its first frame, losing the device.
+// leaves off there. Linux's headless runs are SwiftShader's throughout: Dawn
+// on its adapter, the compositor's GL on ANGLE over it, and Chrome's own
+// Vulkan, which backs a WebGPU canvas's texture, on the SwiftShader Chrome
+// ships. Its default, the system's Vulkan loader, has no driver on a GPU-less
+// machine (a CI runner), so the canvas gets no shared image and the GPU
+// process drops the page's instance on its first frame, losing the device.
 function headlessGpuFlags(webgpu)
 {
     if (!webgpu)
         return ['--disable-gpu'];
 
     const linux = process.platform === 'linux'
-                      ? ['--enable-features=Vulkan', '--use-webgpu-adapter=swiftshader',
+                      ? ['--enable-features=Vulkan', '--use-vulkan=swiftshader',
+                         '--use-webgpu-adapter=swiftshader',
                          '--use-angle=swiftshader']
                       : [];
     const verbose = ['--vmodule=*/gpu/*=1,*/dawn/*=1,*/webgpu/*=1'];
