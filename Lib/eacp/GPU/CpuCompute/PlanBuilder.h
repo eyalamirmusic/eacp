@@ -3,6 +3,7 @@
 #include "Plan.h"
 
 #include <eacp/Core/Utils/Format.h>
+#include <eacp/GPU/Codegen/BuiltinCalls.h>
 
 #include <cstdint>
 #include <limits>
@@ -30,20 +31,8 @@ inline bool isIntegerFamily(ValueType type)
 // Both float families: an f16 lane is held as the float it rounds to.
 inline bool isFloatFamily(ValueType type)
 {
-    switch (type)
-    {
-        case ValueType::Float:
-        case ValueType::Float2:
-        case ValueType::Float3:
-        case ValueType::Float4:
-        case ValueType::Half:
-        case ValueType::Half2:
-        case ValueType::Half3:
-        case ValueType::Half4:
-            return true;
-        default:
-            return isMatrix(type);
-    }
+    auto family = getValueFamily(type);
+    return family == ValueFamily::Float || family == ValueFamily::Half;
 }
 
 inline bool isScalarInteger(ValueType type)
@@ -70,8 +59,6 @@ std::string formatReason(std::string_view pattern, const Args&... args)
     else
         return Strings::format(pattern, args...);
 }
-
-struct BitHelperName;
 
 class PlanBuilder
 {
@@ -271,19 +258,19 @@ private:
     void decodeBoolCompare(int id, Plan::Node&, const Expr&);
     void decodeMul(int id, Plan::Node&, const Expr&);
     void decodeCall(int id, Plan::Node&, const Expr&);
-    bool decodeNamedCall(int id, Plan::Node&, const Expr&);
+    void decodeBuiltinCall(int id, Plan::Node&, const Expr&, const BuiltinInfo&);
     void decodeConversionCall(int id, Plan::Node&, const Expr&);
     void decodeMath(int id, Plan::Node&, const Expr&, MathFunction);
     void decodeBroadcast(int id, Plan::Node&, const Expr&, Op);
     void decodeAbs(int id, Plan::Node&, const Expr&);
-    void decodeMinMax(int id, Plan::Node&, const Expr&);
-    void decodeMatrixFunction(int id, Plan::Node&, const Expr&);
-    void decodeBoolReduction(int id, Plan::Node&, const Expr&);
+    void decodeMinMax(int id, Plan::Node&, const Expr&, Builtin);
+    void decodeMatrixFunction(int id, Plan::Node&, const Expr&, Builtin);
+    void decodeBoolReduction(int id, Plan::Node&, const Expr&, Builtin);
     void decodeBitcast(int id, Plan::Node&, const Expr&);
-    void decodeHelper(int id, Plan::Node&, const Expr&);
-    void decodePackedHelper(int id, Plan::Node&, const Expr&);
-    void decodeNamedBitHelper(int id, Plan::Node&, const Expr&);
-    void decodeBitHelper(int id, Plan::Node&, const Expr&, const BitHelperName&);
+    void decodeHelper(int id, Plan::Node&, const Expr&, const BuiltinInfo*);
+    void decodeComponentHelper(int id, Plan::Node&, const Expr&, const BuiltinInfo&);
+    void decodePackedHelper(int id, Plan::Node&, const Expr&, const BuiltinInfo&);
+    void decodeBitHelper(int id, Plan::Node&, const Expr&, const BuiltinInfo&);
     void decodeGeometric(int id, Plan::Node&, const Expr&, Op);
     void decodeConversion(int id, Plan::Node&, const Expr&);
 

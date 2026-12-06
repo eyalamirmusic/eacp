@@ -1,5 +1,6 @@
 #include "ShaderExpressionPrinter.h"
 
+#include "BuiltinCalls.h"
 #include "ShaderFunctionEmission.h"
 #include "ShaderGroupSpelling.h"
 #include "ShaderOverrideEmission.h"
@@ -95,8 +96,12 @@ std::string ExprPrinter::printCondition(int node) const
 
 ValueType ExprPrinter::getBroadcastType(const Expr& call) const
 {
-    auto widens = (backend == Backend::Vulkan && isGenTypeCall(call.text))
-                  || (backend == Backend::Metal && isMetalGenTypeCall(call.text));
+    using namespace BuiltinTraits;
+
+    auto widens =
+        (backend == Backend::Vulkan && hasBuiltinTrait(call.text, glslWidensScalars))
+        || (backend == Backend::Metal
+            && hasBuiltinTrait(call.text, metalWidensScalars));
 
     if (!widens)
         return ValueType::Float;
