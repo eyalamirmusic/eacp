@@ -1,5 +1,6 @@
 #include "ShaderHelpers.h"
 
+#include "BuiltinCalls.h"
 #include "ShaderOverrideEmission.h"
 #include "ShaderStructEmission.h"
 #include "ShaderWgslHelpers.h"
@@ -13,7 +14,7 @@ namespace
 // stands alone: which ones are emitted is decided per helper.
 struct ShaderHelper
 {
-    std::string_view name;
+    Builtin builtin;
 
     // Null where the dialect has the function natively.
     std::string_view metal;
@@ -662,7 +663,7 @@ constexpr auto unpackSnorm16x2HelperGlsl = std::string_view {
     "}\n\n"};
 
 const auto shaderHelpers = Array<ShaderHelper, 30> {
-    ShaderHelper {"eacpUnpackHalf2",
+    ShaderHelper {Builtin::UnpackHalf2,
                   "inline float2 eacpUnpackHalf2(uint bits)\n"
                   "{\n"
                   "    return float2(as_type<half2>(bits));\n"
@@ -675,13 +676,13 @@ const auto shaderHelpers = Array<ShaderHelper, 30> {
                   "{\n"
                   "    return unpackHalf2x16(bits);\n"
                   "}\n\n"},
-    ShaderHelper {"eacpErf", erfHelper, erfHelper, erfHelperGlsl},
-    ShaderHelper {"eacpErfc", erfcHelper, erfcHelper, erfcHelperGlsl},
-    ShaderHelper {"eacpSaturatingTanh",
+    ShaderHelper {Builtin::Erf, erfHelper, erfHelper, erfHelperGlsl},
+    ShaderHelper {Builtin::Erfc, erfcHelper, erfcHelper, erfcHelperGlsl},
+    ShaderHelper {Builtin::SaturatingTanh,
                   saturatingTanhHelper,
                   saturatingTanhHelper,
                   saturatingTanhHelperGlsl},
-    ShaderHelper {"eacpReadHalf",
+    ShaderHelper {Builtin::ReadHalf,
                   "inline float eacpReadHalf(uint bits, uint parity)\n"
                   "{\n"
                   "    return float(as_type<half2>(bits >> (16u * parity)).x);\n"
@@ -696,7 +697,7 @@ const auto shaderHelpers = Array<ShaderHelper, 30> {
                   "}\n\n"},
 
     // f32tof16 zeroes the upper sixteen bits, so the low half needs no mask.
-    ShaderHelper {"eacpPackHalf2",
+    ShaderHelper {Builtin::PackHalf2,
                   "inline uint eacpPackHalf2(float2 values)\n"
                   "{\n"
                   "    return as_type<uint>(half2(values));\n"
@@ -711,7 +712,7 @@ const auto shaderHelpers = Array<ShaderHelper, 30> {
                   "}\n\n"},
 
     // Not through fp16: its five exponent bits would flush small weights.
-    ShaderHelper {"eacpUnpackBFloat16x2",
+    ShaderHelper {Builtin::UnpackBFloat16x2,
                   "inline float2 eacpUnpackBFloat16x2(uint bits)\n"
                   "{\n"
                   "    return float2(as_type<float>(bits << 16u),\n"
@@ -728,7 +729,7 @@ const auto shaderHelpers = Array<ShaderHelper, 30> {
                   "                uintBitsToFloat(bits & 0xffff0000u));\n"
                   "}\n\n"},
 
-    ShaderHelper {"eacpReadBFloat16",
+    ShaderHelper {Builtin::ReadBFloat16,
                   "inline float eacpReadBFloat16(uint bits, uint parity)\n"
                   "{\n"
                   "    return as_type<float>((bits >> (16u * parity)) << 16u);\n"
@@ -742,12 +743,12 @@ const auto shaderHelpers = Array<ShaderHelper, 30> {
                   "    return uintBitsToFloat((bits >> (16u * parity)) << 16u);\n"
                   "}\n\n"},
 
-    ShaderHelper {"eacpPackBFloat16x2",
+    ShaderHelper {Builtin::PackBFloat16x2,
                   packBFloat16HelperMetal,
                   packBFloat16HelperHlsl,
                   packBFloat16HelperGlsl},
 
-    ShaderHelper {"eacpReadInt8",
+    ShaderHelper {Builtin::ReadInt8,
                   "float eacpReadInt8(uint bits, uint byteIndex)\n"
                   "{\n"
                   "    uint value = (bits >> (8u * byteIndex)) & 0xffu;\n"
@@ -764,7 +765,7 @@ const auto shaderHelpers = Array<ShaderHelper, 30> {
                   "    return float(value ^ 0x80u) - 128.0;\n"
                   "}\n\n"},
 
-    ShaderHelper {"eacpReadUInt8",
+    ShaderHelper {Builtin::ReadUInt8,
                   "float eacpReadUInt8(uint bits, uint byteIndex)\n"
                   "{\n"
                   "    return float((bits >> (8u * byteIndex)) & 0xffu);\n"
@@ -778,74 +779,76 @@ const auto shaderHelpers = Array<ShaderHelper, 30> {
                   "    return float((bits >> (8u * byteIndex)) & 0xffu);\n"
                   "}\n\n"},
 
-    ShaderHelper {"eacpUnpackInt8x4",
+    ShaderHelper {Builtin::UnpackInt8x4,
                   unpackInt8x4Helper,
                   unpackInt8x4Helper,
                   unpackInt8x4HelperGlsl},
 
-    ShaderHelper {"eacpUnpackUInt8x4",
+    ShaderHelper {Builtin::UnpackUInt8x4,
                   unpackUInt8x4Helper,
                   unpackUInt8x4Helper,
                   unpackUInt8x4HelperGlsl},
 
-    ShaderHelper {"eacpUnpackInt4x4",
+    ShaderHelper {Builtin::UnpackInt4x4,
                   unpackInt4x4Helper,
                   unpackInt4x4Helper,
                   unpackInt4x4HelperGlsl},
 
-    ShaderHelper {"eacpUnpackUInt4x4",
+    ShaderHelper {Builtin::UnpackUInt4x4,
                   unpackUInt4x4Helper,
                   unpackUInt4x4Helper,
                   unpackUInt4x4HelperGlsl},
 
-    ShaderHelper {
-        "eacpPackInt8x4", packInt8x4Helper, packInt8x4Helper, packInt8x4HelperGlsl},
+    ShaderHelper {Builtin::PackInt8x4,
+                  packInt8x4Helper,
+                  packInt8x4Helper,
+                  packInt8x4HelperGlsl},
 
-    ShaderHelper {"eacpPackUInt8x4",
+    ShaderHelper {Builtin::PackUInt8x4,
                   packUInt8x4Helper,
                   packUInt8x4Helper,
                   packUInt8x4HelperGlsl},
 
-    ShaderHelper {"log10", {}, {}, log10HelperGlsl},
+    ShaderHelper {Builtin::Log10, {}, {}, log10HelperGlsl},
 
-    ShaderHelper {"asinh", asinhHelperMetal, asinhHelperHlsl, {}},
-    ShaderHelper {"acosh", {}, acoshHelperHlsl, {}},
-    ShaderHelper {"atanh", {}, atanhHelperHlsl, {}},
+    ShaderHelper {Builtin::Asinh, asinhHelperMetal, asinhHelperHlsl, {}},
+    ShaderHelper {Builtin::Acosh, {}, acoshHelperHlsl, {}},
+    ShaderHelper {Builtin::Atanh, {}, atanhHelperHlsl, {}},
 
-    ShaderHelper {"eacpQuantizeToF16",
+    ShaderHelper {Builtin::QuantizeToF16,
                   quantizeToF16HelperMetal,
                   quantizeToF16HelperHlsl,
                   quantizeToF16HelperGlsl},
 
-    ShaderHelper {"eacpPackUnorm8x4",
+    ShaderHelper {Builtin::PackUnorm8x4,
                   packUnorm8x4HelperMetal,
                   packUnorm8x4HelperHlsl,
                   packUnorm8x4HelperGlsl},
-    ShaderHelper {"eacpPackSnorm8x4",
+    ShaderHelper {Builtin::PackSnorm8x4,
                   packSnorm8x4HelperMetal,
                   packSnorm8x4HelperHlsl,
                   packSnorm8x4HelperGlsl},
-    ShaderHelper {"eacpPackUnorm16x2",
+    ShaderHelper {Builtin::PackUnorm16x2,
                   packUnorm16x2HelperMetal,
                   packUnorm16x2HelperHlsl,
                   packUnorm16x2HelperGlsl},
-    ShaderHelper {"eacpPackSnorm16x2",
+    ShaderHelper {Builtin::PackSnorm16x2,
                   packSnorm16x2HelperMetal,
                   packSnorm16x2HelperHlsl,
                   packSnorm16x2HelperGlsl},
-    ShaderHelper {"eacpUnpackUnorm8x4",
+    ShaderHelper {Builtin::UnpackUnorm8x4,
                   unpackUnorm8x4Helper,
                   unpackUnorm8x4Helper,
                   unpackUnorm8x4HelperGlsl},
-    ShaderHelper {"eacpUnpackSnorm8x4",
+    ShaderHelper {Builtin::UnpackSnorm8x4,
                   unpackSnorm8x4HelperMetal,
                   unpackSnorm8x4HelperHlsl,
                   unpackSnorm8x4HelperGlsl},
-    ShaderHelper {"eacpUnpackUnorm16x2",
+    ShaderHelper {Builtin::UnpackUnorm16x2,
                   unpackUnorm16x2Helper,
                   unpackUnorm16x2Helper,
                   unpackUnorm16x2HelperGlsl},
-    ShaderHelper {"eacpUnpackSnorm16x2",
+    ShaderHelper {Builtin::UnpackSnorm16x2,
                   unpackSnorm16x2HelperMetal,
                   unpackSnorm16x2HelperHlsl,
                   unpackSnorm16x2HelperGlsl}};
@@ -863,7 +866,7 @@ enum class BitHelperShape
 
 struct BitHelper
 {
-    std::string_view name;
+    Builtin builtin;
     BitHelperShape shape;
     std::string_view metal;
     std::string_view directX;
@@ -975,7 +978,7 @@ constexpr auto insertBitsHelperGlsl = std::string_view {
 // A zero is answered before the dialect's own first-bit search, so nothing
 // depends on what that returns for one.
 const auto bitHelpers = Array<BitHelper, 8> {
-    BitHelper {"eacpCountOneBits",
+    BitHelper {Builtin::CountOneBits,
                BitHelperShape::Unary,
                "uint eacpCountOneBits(uint x)\n"
                "{\n"
@@ -1002,7 +1005,7 @@ const auto bitHelpers = Array<BitHelper, 8> {
                "    return bitCount(x);\n"
                "}\n\n"},
 
-    BitHelper {"eacpReverseBits",
+    BitHelper {Builtin::ReverseBits,
                BitHelperShape::Unary,
                "uint eacpReverseBits(uint x)\n"
                "{\n"
@@ -1029,7 +1032,7 @@ const auto bitHelpers = Array<BitHelper, 8> {
                "    return bitfieldReverse(x);\n"
                "}\n\n"},
 
-    BitHelper {"eacpCountLeadingZeros",
+    BitHelper {Builtin::CountLeadingZeros,
                BitHelperShape::Unary,
                "uint eacpCountLeadingZeros(uint x)\n"
                "{\n"
@@ -1056,7 +1059,7 @@ const auto bitHelpers = Array<BitHelper, 8> {
                "    return int(eacpCountLeadingZeros(uint(x)));\n"
                "}\n\n"},
 
-    BitHelper {"eacpCountTrailingZeros",
+    BitHelper {Builtin::CountTrailingZeros,
                BitHelperShape::Unary,
                "uint eacpCountTrailingZeros(uint x)\n"
                "{\n"
@@ -1086,7 +1089,7 @@ const auto bitHelpers = Array<BitHelper, 8> {
     // An Int's search is over its magnitude bits: ~x of a negative one, so 0
     // and -1 both have none.
     BitHelper {
-        "eacpFirstLeadingBit",
+        Builtin::FirstLeadingBit,
         BitHelperShape::Unary,
         "uint eacpFirstLeadingBit(uint x)\n"
         "{\n"
@@ -1114,7 +1117,7 @@ const auto bitHelpers = Array<BitHelper, 8> {
         "    return int(eacpFirstLeadingBit(uint(x < 0 ? ~x : x)));\n"
         "}\n\n"},
 
-    BitHelper {"eacpFirstTrailingBit",
+    BitHelper {Builtin::FirstTrailingBit,
                BitHelperShape::Unary,
                "uint eacpFirstTrailingBit(uint x)\n"
                "{\n"
@@ -1141,13 +1144,13 @@ const auto bitHelpers = Array<BitHelper, 8> {
                "    return int(eacpFirstTrailingBit(uint(x)));\n"
                "}\n\n"},
 
-    BitHelper {"eacpExtractBits",
+    BitHelper {Builtin::ExtractBits,
                BitHelperShape::Extract,
                extractBitsHelperMetal,
                extractBitsHelperHlsl,
                extractBitsHelperGlsl},
 
-    BitHelper {"eacpInsertBits",
+    BitHelper {Builtin::InsertBits,
                BitHelperShape::Insert,
                insertBitsHelperMetal,
                insertBitsHelperHlsl,
@@ -1174,21 +1177,23 @@ std::string_view getHelperDefinition(const ShaderHelper& helper, Backend backend
 // The fallback's packed fragment load widens through these helpers without
 // a call node naming them.
 bool doesHelperWidenPackedSimdMatrix(const ShaderGraph& graph,
-                                     std::string_view name,
+                                     Builtin builtin,
                                      Backend backend)
 {
     if (backend == Backend::Metal)
         return false;
 
-    if (name == "eacpReadHalf")
+    if (builtin == Builtin::ReadHalf)
         return graph.usesPackedSimdMatrix(SimdMatrixElement::Half);
 
-    return name == "eacpReadBFloat16"
+    return builtin == Builtin::ReadBFloat16
            && graph.usesPackedSimdMatrix(SimdMatrixElement::BFloat16);
 }
 
-bool doesGraphCallHelper(const ShaderGraph& graph, std::string_view name)
+bool doesGraphCallHelper(const ShaderGraph& graph, Builtin builtin)
 {
+    auto name = getBuiltinName(builtin);
+
     for (auto node = 0; node < graph.nodeCount(); ++node)
     {
         const auto& expr = graph.expr(node);
@@ -1200,10 +1205,10 @@ bool doesGraphCallHelper(const ShaderGraph& graph, std::string_view name)
     return false;
 }
 
-bool isHelperUsed(const ShaderGraph& graph, std::string_view name, Backend backend)
+bool isHelperUsed(const ShaderGraph& graph, Builtin builtin, Backend backend)
 {
-    return doesHelperWidenPackedSimdMatrix(graph, name, backend)
-           || doesGraphCallHelper(graph, name);
+    return doesHelperWidenPackedSimdMatrix(graph, builtin, backend)
+           || doesGraphCallHelper(graph, builtin);
 }
 
 std::string_view getBitHelperDefinition(const BitHelper& helper, Backend backend)
@@ -1223,10 +1228,10 @@ std::string_view getBitHelperDefinition(const BitHelper& helper, Backend backend
     return helper.metal;
 }
 
-bool doesGraphCallHelperAt(const ShaderGraph& graph,
-                           std::string_view name,
-                           ValueType type)
+bool doesGraphCallHelperAt(const ShaderGraph& graph, Builtin builtin, ValueType type)
 {
+    auto name = getBuiltinName(builtin);
+
     for (auto node = 0; node < graph.nodeCount(); ++node)
     {
         const auto& expr = graph.expr(node);
@@ -1256,16 +1261,16 @@ std::string getBitHelperParameters(BitHelperShape shape, std::string_view type)
 std::string getBitHelperComponentCall(const BitHelper& helper, int component)
 {
     auto lane = getVectorComponentSuffix(component);
+    auto name = getBuiltinName(helper.builtin);
 
     switch (helper.shape)
     {
         case BitHelperShape::Unary:
-            return Strings::format("{}(x{})", helper.name, lane);
+            return Strings::format("{}(x{})", name, lane);
         case BitHelperShape::Extract:
-            return Strings::format("{}(x{}, offset, count)", helper.name, lane);
+            return Strings::format("{}(x{}, offset, count)", name, lane);
         case BitHelperShape::Insert:
-            return Strings::format(
-                "{0}(x{1}, y{1}, offset, count)", helper.name, lane);
+            return Strings::format("{0}(x{1}, y{1}, offset, count)", name, lane);
     }
 
     return {};
@@ -1288,7 +1293,7 @@ std::string getBitHelperVectorOverload(const BitHelper& helper,
 
     return Strings::format("{} {}({})\n{{\n    return {}({});\n}}\n\n",
                            typeName,
-                           helper.name,
+                           getBuiltinName(helper.builtin),
                            getBitHelperParameters(helper.shape, typeName),
                            typeName,
                            components);
@@ -1307,13 +1312,13 @@ std::string getBitHelperDefinitions(const ShaderGraph& graph, Backend backend)
 
     for (const auto& helper: bitHelpers)
     {
-        if (!doesGraphCallHelper(graph, helper.name))
+        if (!doesGraphCallHelper(graph, helper.builtin))
             continue;
 
         definitions += getBitHelperDefinition(helper, backend);
 
         for (auto type: bitHelperVectorTypes)
-            if (doesGraphCallHelperAt(graph, helper.name, type))
+            if (doesGraphCallHelperAt(graph, helper.builtin, type))
                 definitions += getBitHelperVectorOverload(helper, backend, type);
     }
 
@@ -1333,7 +1338,7 @@ std::string getMetalHalfAsinhDefinitions(const ShaderGraph& graph, Backend backe
     {
         auto type = halfVectorOf(width);
 
-        if (doesGraphCallHelperAt(graph, "asinh", type))
+        if (doesGraphCallHelperAt(graph, Builtin::Asinh, type))
             definitions += Strings::format(
                 "{0} eacpAsinh({0} x)\n{{\n    return copysign(asinh(abs(x)), "
                 "x);\n}}\n\n",
@@ -1456,7 +1461,7 @@ std::string getHelperDefinitions(const ShaderGraph& graph, Backend backend)
 
     for (const auto& helper: shaderHelpers)
     {
-        if (!isHelperUsed(graph, helper.name, backend))
+        if (!isHelperUsed(graph, helper.builtin, backend))
             continue;
 
         definitions += getHelperDefinition(helper, backend);

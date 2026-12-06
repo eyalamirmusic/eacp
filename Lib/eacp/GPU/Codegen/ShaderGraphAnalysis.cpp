@@ -1,5 +1,7 @@
 #include "ShaderGraphAnalysis.h"
 
+#include "BuiltinCalls.h"
+
 #include <initializer_list>
 
 namespace eacp::GPU::ShaderEmission
@@ -120,7 +122,7 @@ bool isLocalWanted(ExprKind kind)
 
 bool isDerivativeCall(const Expr& expr)
 {
-    return expr.text == "dfdx" || expr.text == "dfdy" || expr.text == "fwidth";
+    return isBuiltinOfForm(expr.text, BuiltinForm::Derivative);
 }
 
 // A plain sample's level is derived unless it was given one; a layered or a

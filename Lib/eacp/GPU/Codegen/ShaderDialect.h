@@ -75,8 +75,6 @@ bool isWgslTypedHelper(const std::string& name);
 // WGSL divides no matrix by a scalar, so it is a helper per matrix type that
 // divides each column.
 std::string getWgslMatrixDivideName(ValueType matrix);
-bool isGenTypeCall(const std::string& name);
-bool isMetalGenTypeCall(const std::string& name);
 std::string_view getGlslComparisonFunction(const std::string& op);
 
 std::string getHlslSamplerName(const TextureSampling& sampling);

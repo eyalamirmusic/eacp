@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <string_view>
 
 namespace eacp::GPU
@@ -76,11 +78,111 @@ enum class ValueType
 
 inline constexpr auto lastValueType = ValueType::Half4x3;
 
+// Which of the vocabularies a type belongs to: the two float families, the
+// unsigned integers, the signed ones and the booleans, each crossed into
+// explicitly. A struct is in none.
+enum class ValueFamily : unsigned char
+{
+    Float,
+    UInt,
+    Int,
+    Bool,
+    Half,
+    None
+};
+
+// A vector is one column of `rows` components, a matrix `columns` of them.
+// The spellings are MSL's, GLSL's, HLSL's (see hlslTypeName) and WGSL's.
+struct ValueTypeTraits
+{
+    ValueType type;
+    ValueFamily family;
+    int columns;
+    int rows;
+    const char* name;
+    const char* glslName;
+    const char* hlslName;
+    const char* wgslName;
+};
+
+inline constexpr auto valueTypeCount =
+    static_cast<std::size_t>(ValueType::Struct) + 1;
+
+// One row per ValueType, in the enum's order. HLSL holds the f16 family in
+// float and names a matrix rows first.
+inline constexpr auto valueTypeTable = []
+{
+    using enum ValueType;
+    using F = ValueFamily;
+
+    return std::array<ValueTypeTraits, valueTypeCount> {{
+        {Float, F::Float, 1, 1, "float", "float", "float", "f32"},
+        {Float2, F::Float, 1, 2, "float2", "vec2", "float2", "vec2<f32>"},
+        {Float3, F::Float, 1, 3, "float3", "vec3", "float3", "vec3<f32>"},
+        {Float4, F::Float, 1, 4, "float4", "vec4", "float4", "vec4<f32>"},
+        {Float2x2, F::Float, 2, 2, "float2x2", "mat2", "float2x2", "mat2x2<f32>"},
+        {Float3x3, F::Float, 3, 3, "float3x3", "mat3", "float3x3", "mat3x3<f32>"},
+        {Float4x4, F::Float, 4, 4, "float4x4", "mat4", "float4x4", "mat4x4<f32>"},
+        {Float2x3, F::Float, 2, 3, "float2x3", "mat2x3", "float3x2", "mat2x3<f32>"},
+        {Float2x4, F::Float, 2, 4, "float2x4", "mat2x4", "float4x2", "mat2x4<f32>"},
+        {Float3x2, F::Float, 3, 2, "float3x2", "mat3x2", "float2x3", "mat3x2<f32>"},
+        {Float3x4, F::Float, 3, 4, "float3x4", "mat3x4", "float4x3", "mat3x4<f32>"},
+        {Float4x2, F::Float, 4, 2, "float4x2", "mat4x2", "float2x4", "mat4x2<f32>"},
+        {Float4x3, F::Float, 4, 3, "float4x3", "mat4x3", "float3x4", "mat4x3<f32>"},
+        {UInt, F::UInt, 1, 1, "uint", "uint", "uint", "u32"},
+        {UInt2, F::UInt, 1, 2, "uint2", "uvec2", "uint2", "vec2<u32>"},
+        {UInt3, F::UInt, 1, 3, "uint3", "uvec3", "uint3", "vec3<u32>"},
+        {UInt4, F::UInt, 1, 4, "uint4", "uvec4", "uint4", "vec4<u32>"},
+        {Int, F::Int, 1, 1, "int", "int", "int", "i32"},
+        {Int2, F::Int, 1, 2, "int2", "ivec2", "int2", "vec2<i32>"},
+        {Int3, F::Int, 1, 3, "int3", "ivec3", "int3", "vec3<i32>"},
+        {Int4, F::Int, 1, 4, "int4", "ivec4", "int4", "vec4<i32>"},
+        {Bool, F::Bool, 1, 1, "bool", "bool", "bool", "bool"},
+        {Bool2, F::Bool, 1, 2, "bool2", "bvec2", "bool2", "vec2<bool>"},
+        {Bool3, F::Bool, 1, 3, "bool3", "bvec3", "bool3", "vec3<bool>"},
+        {Bool4, F::Bool, 1, 4, "bool4", "bvec4", "bool4", "vec4<bool>"},
+        {Half, F::Half, 1, 1, "half", "float16_t", "float", "f16"},
+        {Half2, F::Half, 1, 2, "half2", "f16vec2", "float2", "vec2<f16>"},
+        {Half3, F::Half, 1, 3, "half3", "f16vec3", "float3", "vec3<f16>"},
+        {Half4, F::Half, 1, 4, "half4", "f16vec4", "float4", "vec4<f16>"},
+        {Half2x2, F::Half, 2, 2, "half2x2", "f16mat2", "float2x2", "mat2x2<f16>"},
+        {Half3x3, F::Half, 3, 3, "half3x3", "f16mat3", "float3x3", "mat3x3<f16>"},
+        {Half4x4, F::Half, 4, 4, "half4x4", "f16mat4", "float4x4", "mat4x4<f16>"},
+        {Half2x3, F::Half, 2, 3, "half2x3", "f16mat2x3", "float3x2", "mat2x3<f16>"},
+        {Half2x4, F::Half, 2, 4, "half2x4", "f16mat2x4", "float4x2", "mat2x4<f16>"},
+        {Half3x2, F::Half, 3, 2, "half3x2", "f16mat3x2", "float2x3", "mat3x2<f16>"},
+        {Half3x4, F::Half, 3, 4, "half3x4", "f16mat3x4", "float4x3", "mat3x4<f16>"},
+        {Half4x2, F::Half, 4, 2, "half4x2", "f16mat4x2", "float2x4", "mat4x2<f16>"},
+        {Half4x3, F::Half, 4, 3, "half4x3", "f16mat4x3", "float3x4", "mat4x3<f16>"},
+        {Struct, F::None, 0, 0, "struct", "struct", "struct", "struct"},
+    }};
+}();
+
+constexpr bool isValueTypeTableInEnumOrder()
+{
+    for (auto index = 0; index < static_cast<int>(valueTypeTable.size()); ++index)
+        if (valueTypeTable[index].type != static_cast<ValueType>(index))
+            return false;
+
+    return true;
+}
+
+static_assert(isValueTypeTableInEnumOrder());
+
+constexpr const ValueTypeTraits& getValueTypeTraits(ValueType type)
+{
+    return valueTypeTable[static_cast<std::size_t>(type)];
+}
+
+constexpr ValueFamily getValueFamily(ValueType type)
+{
+    return getValueTypeTraits(type).family;
+}
+
 // The f16 family, matrices included.
 constexpr bool isHalf(ValueType type)
 {
-    return static_cast<int>(type) >= static_cast<int>(ValueType::Half)
-           && static_cast<int>(type) <= static_cast<int>(lastValueType);
+    return getValueFamily(type) == ValueFamily::Half;
 }
 
 // The float matrices, WGSL's matCxR: C columns of R rows each, named columns
@@ -91,62 +193,14 @@ constexpr bool isHalf(ValueType type)
 // round (hlslTypeName). The half matrices are the same shapes over f16.
 constexpr int matrixColumns(ValueType type)
 {
-    switch (type)
-    {
-        case ValueType::Float2x2:
-        case ValueType::Float2x3:
-        case ValueType::Float2x4:
-        case ValueType::Half2x2:
-        case ValueType::Half2x3:
-        case ValueType::Half2x4:
-            return 2;
-        case ValueType::Float3x3:
-        case ValueType::Float3x2:
-        case ValueType::Float3x4:
-        case ValueType::Half3x3:
-        case ValueType::Half3x2:
-        case ValueType::Half3x4:
-            return 3;
-        case ValueType::Float4x4:
-        case ValueType::Float4x2:
-        case ValueType::Float4x3:
-        case ValueType::Half4x4:
-        case ValueType::Half4x2:
-        case ValueType::Half4x3:
-            return 4;
-        default:
-            return 0;
-    }
+    const auto& traits = getValueTypeTraits(type);
+    return traits.columns > 1 ? traits.columns : 0;
 }
 
 constexpr int matrixRows(ValueType type)
 {
-    switch (type)
-    {
-        case ValueType::Float2x2:
-        case ValueType::Float3x2:
-        case ValueType::Float4x2:
-        case ValueType::Half2x2:
-        case ValueType::Half3x2:
-        case ValueType::Half4x2:
-            return 2;
-        case ValueType::Float3x3:
-        case ValueType::Float2x3:
-        case ValueType::Float4x3:
-        case ValueType::Half3x3:
-        case ValueType::Half2x3:
-        case ValueType::Half4x3:
-            return 3;
-        case ValueType::Float4x4:
-        case ValueType::Float2x4:
-        case ValueType::Float3x4:
-        case ValueType::Half4x4:
-        case ValueType::Half2x4:
-        case ValueType::Half3x4:
-            return 4;
-        default:
-            return 0;
-    }
+    const auto& traits = getValueTypeTraits(type);
+    return traits.columns > 1 ? traits.rows : 0;
 }
 
 constexpr bool isMatrix(ValueType type)
@@ -174,56 +228,8 @@ ValueType matrixColumnType(ValueType type);
 
 constexpr int componentCount(ValueType type)
 {
-    switch (type)
-    {
-        case ValueType::Float:
-        case ValueType::UInt:
-        case ValueType::Int:
-        case ValueType::Bool:
-        case ValueType::Half:
-            return 1;
-        case ValueType::Float2:
-        case ValueType::UInt2:
-        case ValueType::Int2:
-        case ValueType::Bool2:
-        case ValueType::Half2:
-            return 2;
-        case ValueType::Float3:
-        case ValueType::UInt3:
-        case ValueType::Int3:
-        case ValueType::Bool3:
-        case ValueType::Half3:
-            return 3;
-        case ValueType::Float4:
-        case ValueType::UInt4:
-        case ValueType::Int4:
-        case ValueType::Bool4:
-        case ValueType::Half4:
-            return 4;
-        case ValueType::Float2x2:
-        case ValueType::Float3x3:
-        case ValueType::Float4x4:
-        case ValueType::Float2x3:
-        case ValueType::Float2x4:
-        case ValueType::Float3x2:
-        case ValueType::Float3x4:
-        case ValueType::Float4x2:
-        case ValueType::Float4x3:
-        case ValueType::Half2x2:
-        case ValueType::Half3x3:
-        case ValueType::Half4x4:
-        case ValueType::Half2x3:
-        case ValueType::Half2x4:
-        case ValueType::Half3x2:
-        case ValueType::Half3x4:
-        case ValueType::Half4x2:
-        case ValueType::Half4x3:
-            return matrixColumns(type) * matrixRows(type);
-        case ValueType::Struct:
-            return 0;
-    }
-
-    return 1;
+    const auto& traits = getValueTypeTraits(type);
+    return traits.columns * traits.rows;
 }
 
 // The same shape in the other float family: Half3 for Float3, Float2x3 for
@@ -238,20 +244,17 @@ ValueType floatEquivalent(ValueType type);
 // family.
 constexpr bool isUnsignedInteger(ValueType type)
 {
-    return type == ValueType::UInt || type == ValueType::UInt2
-           || type == ValueType::UInt3 || type == ValueType::UInt4;
+    return getValueFamily(type) == ValueFamily::UInt;
 }
 
 constexpr bool isSignedInteger(ValueType type)
 {
-    return type == ValueType::Int || type == ValueType::Int2
-           || type == ValueType::Int3 || type == ValueType::Int4;
+    return getValueFamily(type) == ValueFamily::Int;
 }
 
 constexpr bool isBoolean(ValueType type)
 {
-    return type == ValueType::Bool || type == ValueType::Bool2
-           || type == ValueType::Bool3 || type == ValueType::Bool4;
+    return getValueFamily(type) == ValueFamily::Bool;
 }
 
 int byteSize(ValueType type);
@@ -303,92 +306,7 @@ int storageComponentOffset(ValueType type, int component);
 const char* typeName(ValueType type);
 const char* glslTypeName(ValueType type);
 
-constexpr const char* wgslTypeName(ValueType type)
-{
-    switch (type)
-    {
-        case ValueType::Float:
-            return "f32";
-        case ValueType::Float2:
-            return "vec2<f32>";
-        case ValueType::Float3:
-            return "vec3<f32>";
-        case ValueType::Float4:
-            return "vec4<f32>";
-        case ValueType::Float2x2:
-            return "mat2x2<f32>";
-        case ValueType::Float3x3:
-            return "mat3x3<f32>";
-        case ValueType::Float4x4:
-            return "mat4x4<f32>";
-        case ValueType::Float2x3:
-            return "mat2x3<f32>";
-        case ValueType::Float2x4:
-            return "mat2x4<f32>";
-        case ValueType::Float3x2:
-            return "mat3x2<f32>";
-        case ValueType::Float3x4:
-            return "mat3x4<f32>";
-        case ValueType::Float4x2:
-            return "mat4x2<f32>";
-        case ValueType::Float4x3:
-            return "mat4x3<f32>";
-        case ValueType::UInt:
-            return "u32";
-        case ValueType::UInt2:
-            return "vec2<u32>";
-        case ValueType::UInt3:
-            return "vec3<u32>";
-        case ValueType::UInt4:
-            return "vec4<u32>";
-        case ValueType::Int:
-            return "i32";
-        case ValueType::Int2:
-            return "vec2<i32>";
-        case ValueType::Int3:
-            return "vec3<i32>";
-        case ValueType::Int4:
-            return "vec4<i32>";
-        case ValueType::Bool:
-            return "bool";
-        case ValueType::Bool2:
-            return "vec2<bool>";
-        case ValueType::Bool3:
-            return "vec3<bool>";
-        case ValueType::Bool4:
-            return "vec4<bool>";
-        case ValueType::Half:
-            return "f16";
-        case ValueType::Half2:
-            return "vec2<f16>";
-        case ValueType::Half3:
-            return "vec3<f16>";
-        case ValueType::Half4:
-            return "vec4<f16>";
-        case ValueType::Half2x2:
-            return "mat2x2<f16>";
-        case ValueType::Half3x3:
-            return "mat3x3<f16>";
-        case ValueType::Half4x4:
-            return "mat4x4<f16>";
-        case ValueType::Half2x3:
-            return "mat2x3<f16>";
-        case ValueType::Half2x4:
-            return "mat2x4<f16>";
-        case ValueType::Half3x2:
-            return "mat3x2<f16>";
-        case ValueType::Half3x4:
-            return "mat3x4<f16>";
-        case ValueType::Half4x2:
-            return "mat4x2<f16>";
-        case ValueType::Half4x3:
-            return "mat4x3<f16>";
-        case ValueType::Struct:
-            return "struct";
-    }
-
-    return "f32";
-}
+const char* wgslTypeName(ValueType type);
 
 // HLSL names a matrix rows first: MSL's float2x3, two columns of three rows,
 // is HLSL's float3x2. Every other type is spelled as typeName spells it - but
@@ -399,18 +317,7 @@ const char* hlslTypeName(ValueType type);
 // A constructor-style cast is a call under the target's canonical type name.
 const char* glslTypeNameFor(std::string_view canonicalName);
 
-constexpr const char* wgslTypeNameFor(std::string_view canonicalName)
-{
-    for (auto raw = 0; raw <= static_cast<int>(lastValueType); ++raw)
-    {
-        auto type = static_cast<ValueType>(raw);
-
-        if (canonicalName == typeName(type))
-            return wgslTypeName(type);
-    }
-
-    return nullptr;
-}
+const char* wgslTypeNameFor(std::string_view canonicalName);
 
 // The HLSL spelling of the same cast: a conversion to Half3 is one to float3,
 // which the emitter then rounds to f16.
