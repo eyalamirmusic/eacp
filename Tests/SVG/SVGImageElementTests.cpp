@@ -1,4 +1,5 @@
 #include <eacp/Core/Utils/Base64.h>
+#include <eacp/GPU/Device/Device.h>
 #include <eacp/SVG/SVG.h>
 
 #include <NanoTest/NanoTest.h>

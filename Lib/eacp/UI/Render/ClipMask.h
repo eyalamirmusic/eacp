@@ -2,7 +2,7 @@
 
 #include "../Common.h"
 
-#include <eacp/GPUWidgets/View/ClipCoverage.h>
+#include <eacp/GPUWidgets/View/CoverageClip.h>
 
 namespace eacp::UI
 {
