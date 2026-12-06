@@ -3,6 +3,7 @@
 
 #include "Keyboard-MacOS.h"
 
+#include <eacp/Core/ObjC/CFRef.h>
 #include <eacp/Core/ObjC/Strings.h>
 #include <eacp/Core/Utils/Strings.h>
 
@@ -66,19 +67,16 @@ std::optional<uint16_t> Detail::windowKeyCodeFor(uint16_t keyCode)
 
 std::string Keyboard::keyCodeToCharacter(uint16_t keyCode)
 {
-    auto inputSource = TISCopyCurrentKeyboardInputSource();
+    auto inputSource = CFRef<TISInputSourceRef> {TISCopyCurrentKeyboardInputSource()};
 
-    if (inputSource == nullptr)
+    if (!inputSource)
         return "";
 
     auto layoutData = static_cast<CFDataRef>(
         TISGetInputSourceProperty(inputSource, kTISPropertyUnicodeKeyLayoutData));
 
     if (layoutData == nullptr)
-    {
-        CFRelease(inputSource);
         return "";
-    }
 
     auto keyboardLayout =
         reinterpret_cast<const UCKeyboardLayout*>(CFDataGetBytePtr(layoutData));
@@ -97,8 +95,6 @@ std::string Keyboard::keyCodeToCharacter(uint16_t keyCode)
                                      4,
                                      &actualLength,
                                      chars);
-
-    CFRelease(inputSource);
 
     if (status != noErr || actualLength == 0)
         return "";

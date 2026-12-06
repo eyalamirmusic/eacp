@@ -55,7 +55,10 @@ become U+FFFD, one per maximal subpart) and none failing:
   each unit came from, for platform shapers
 - Apple, plain C++ (`Core/Apple/CFStrings.h`): `toCFString(s)` — never null,
   NULs kept, invalid UTF-8 replaced; `toStdString(CFStringRef)` — null-safe;
-  `CFRef<T>` (`Core/Apple/CFRef.h`) — move-only owner of a +1 reference
+  `CFRef<T>` (`Core/Apple/CFRef.h`) — move-only owner of a +1 reference;
+  `Apple::PixelBufferLock` / `Apple::lockForReading(buffer)`
+  (`Core/Apple/PixelBufferLock.h`) — a CVPixelBuffer's base address locked for
+  a scope
 - Apple, Objective-C (`Core/ObjC/Strings.h`, which includes the above):
   `toNSString(s)` — never nil; `toStdString(NSString* | NSError* | NSData*)` —
   nil-safe

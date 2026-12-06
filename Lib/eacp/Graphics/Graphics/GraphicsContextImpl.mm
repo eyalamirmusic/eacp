@@ -114,10 +114,9 @@ static void compositeView(CGContextRef ctx, View& view, float scale)
 
 // Builds the off-screen bitmap and composites the view's synchronous content
 // (paint, layers, GPU, child views) into it, leaving the flipped/scaled context
-// open so the caller can overlay async web content before finalizing. Returns a
-// retained context the caller owns (wrap in a CFRef or CFRelease it); CFRef is
-// copy-unsafe, so ownership is passed as a raw handle rather than by value.
-static CGContextRef makeCompositeContext(View& view, const Rect& bounds, float scale)
+// open so the caller can overlay async web content before finalizing.
+static CFRef<CGContextRef>
+    makeCompositeContext(View& view, const Rect& bounds, float scale)
 {
     auto pixelWidth = static_cast<int>(std::lround(bounds.w * scale));
     auto pixelHeight = static_cast<int>(std::lround(bounds.h * scale));
@@ -129,14 +128,15 @@ static CGContextRef makeCompositeContext(View& view, const Rect& bounds, float s
     auto bitmapInfo = static_cast<std::uint32_t>(kCGImageAlphaPremultipliedLast)
                       | static_cast<std::uint32_t>(kCGBitmapByteOrder32Big);
 
-    auto context = CGBitmapContextCreate(nullptr,
-                                         static_cast<std::size_t>(pixelWidth),
-                                         static_cast<std::size_t>(pixelHeight),
-                                         8,
-                                         0,
-                                         colorSpace,
-                                         bitmapInfo);
-    if (context == nullptr)
+    auto context = CFRef<CGContextRef> {
+        CGBitmapContextCreate(nullptr,
+                              static_cast<std::size_t>(pixelWidth),
+                              static_cast<std::size_t>(pixelHeight),
+                              8,
+                              0,
+                              colorSpace,
+                              bitmapInfo)};
+    if (!context)
         return nullptr;
 
     // paint() and the shape/text layers draw top-left origin to match the
@@ -165,8 +165,8 @@ static Image imageFromContext(CGContextRef context)
 
 Image renderLayerToImage(View& view, const Rect& bounds, float scale)
 {
-    auto context = CFRef<CGContextRef>(makeCompositeContext(view, bounds, scale));
-    return imageFromContext(context.get());
+    auto context = makeCompositeContext(view, bounds, scale);
+    return imageFromContext(context);
 }
 
 namespace
@@ -205,17 +205,10 @@ void collectAsyncContent(View& view,
 
 // Shared across the pending web snapshots: owns the open composite context and
 // counts completions, resolving the promise once the last snapshot lands. The
-// context outlives this call (it is drawn into from async callbacks), so it is
-// owned here rather than in a copy-unsafe CFRef.
+// context outlives this call (it is drawn into from async callbacks).
 struct AsyncComposite
 {
-    ~AsyncComposite()
-    {
-        if (context != nullptr)
-            CFRelease(context);
-    }
-
-    CGContextRef context = nullptr;
+    CFRef<CGContextRef> context;
     Threads::AsyncPromise<Image> promise;
     int remaining = 0;
 };
@@ -228,7 +221,7 @@ Threads::Async<Image>
     auto result = state->promise.get();
 
     state->context = makeCompositeContext(view, bounds, scale);
-    if (state->context == nullptr)
+    if (!state->context)
     {
         state->promise.resolve({});
         return result;
