@@ -5,6 +5,7 @@
 
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Strings.h>
+#include <eacp/Core/Utils/UniqueFd.h>
 
 #include <wayland-cursor.h>
 
@@ -699,24 +700,19 @@ void WaylandInput::disengageMouseLock()
 
 void WaylandInput::keymapArrived(uint32_t format, int32_t fd, uint32_t size)
 {
-    if (format != WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1)
-    {
-        ::close(fd);
-        return;
-    }
+    const auto keymapFd = Posix::UniqueFd {fd};
 
-    auto* text = ::mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+    if (format != WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1)
+        return;
+
+    auto* text = ::mmap(nullptr, size, PROT_READ, MAP_PRIVATE, keymapFd.get(), 0);
 
     if (text == MAP_FAILED)
-    {
-        ::close(fd);
         return;
-    }
 
     keyboardState.setKeymapFromText(static_cast<const char*>(text));
 
     ::munmap(text, size);
-    ::close(fd);
 }
 
 void WaylandInput::keyboardEntered(uint32_t serial,

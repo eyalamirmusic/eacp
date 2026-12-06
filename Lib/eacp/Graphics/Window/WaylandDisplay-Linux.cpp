@@ -7,6 +7,7 @@
 
 #include <eacp/Core/Threads/EventLoop-Linux.h>
 #include <eacp/Core/Utils/Environment.h>
+#include <eacp/Core/Utils/UniqueFd.h>
 
 #include <algorithm>
 #include <cerrno>
@@ -401,36 +402,30 @@ bool WaylandShmBuffer::create(wl_shm* shm, int w, int h, Color colour)
     const auto stride = w * 4;
     byteSize = (size_t) stride * (size_t) h;
 
-    auto fd = ::memfd_create("eacp-wayland", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+    auto fd = Posix::UniqueFd {
+        ::memfd_create("eacp-wayland", MFD_CLOEXEC | MFD_ALLOW_SEALING)};
 
-    if (fd < 0)
+    if (!fd || ::ftruncate(fd.get(), (off_t) byteSize) != 0)
     {
         byteSize = 0;
         return false;
     }
 
-    if (::ftruncate(fd, (off_t) byteSize) != 0)
-    {
-        ::close(fd);
-        byteSize = 0;
-        return false;
-    }
-
-    pixels = ::mmap(nullptr, byteSize, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    pixels =
+        ::mmap(nullptr, byteSize, PROT_READ | PROT_WRITE, MAP_SHARED, fd.get(), 0);
 
     if (pixels == MAP_FAILED)
     {
         pixels = nullptr;
-        ::close(fd);
         byteSize = 0;
         return false;
     }
 
-    auto* pool = wl_shm_create_pool(shm, fd, (int32_t) byteSize);
+    auto* pool = wl_shm_create_pool(shm, fd.get(), (int32_t) byteSize);
     buffer =
         wl_shm_pool_create_buffer(pool, 0, w, h, stride, WL_SHM_FORMAT_ARGB8888);
     wl_shm_pool_destroy(pool);
-    ::close(fd);
+    fd.reset();
 
     auto* words = static_cast<uint32_t*>(pixels);
     std::fill(
