@@ -1,6 +1,5 @@
 #include "X11Clipboard-Linux.h"
 
-#include <cstdlib>
 #include <cstring>
 
 namespace eacp::Graphics
@@ -13,12 +12,6 @@ constexpr auto x11ClipboardTimeout = Time::MS {2000};
 
 // 256 KB a round trip while a property is being read out in pieces.
 constexpr uint32_t x11ClipboardChunkWords = 1u << 16;
-
-template <typename T>
-const T& x11SelectionAs(const xcb_generic_event_t& event)
-{
-    return *reinterpret_cast<const T*>(&event);
-}
 
 // What one ChangeProperty can carry: the server's limit less its header, with
 // a word or two of slack.
@@ -135,16 +128,10 @@ bool X11Clipboard::ensureWindow()
 
 xcb_window_t X11Clipboard::selectionOwner()
 {
-    auto* reply = xcb_get_selection_owner_reply(
-        xcb(), xcb_get_selection_owner(xcb(), atoms().clipboard), nullptr);
+    auto reply = x11Reply(xcb_get_selection_owner_reply(
+        xcb(), xcb_get_selection_owner(xcb(), atoms().clipboard), nullptr));
 
-    if (reply == nullptr)
-        return XCB_NONE;
-
-    const auto owner = reply->owner;
-    std::free(reply);
-
-    return owner;
+    return reply == nullptr ? XCB_NONE : reply->owner;
 }
 
 // A clear for an ownership we lost and then took back before the loop ran is
@@ -247,8 +234,7 @@ bool X11Clipboard::handleEvent(const xcb_generic_event_t& event)
     {
         case XCB_SELECTION_REQUEST:
         {
-            const auto& request =
-                x11SelectionAs<xcb_selection_request_event_t>(event);
+            const auto& request = x11EventAs<xcb_selection_request_event_t>(event);
 
             if (request.owner != window)
                 return false;
@@ -259,7 +245,7 @@ bool X11Clipboard::handleEvent(const xcb_generic_event_t& event)
 
         case XCB_SELECTION_CLEAR:
         {
-            const auto& cleared = x11SelectionAs<xcb_selection_clear_event_t>(event);
+            const auto& cleared = x11EventAs<xcb_selection_clear_event_t>(event);
 
             if (cleared.owner != window)
                 return false;
@@ -274,7 +260,7 @@ bool X11Clipboard::handleEvent(const xcb_generic_event_t& event)
 
         case XCB_SELECTION_NOTIFY:
         {
-            const auto& notify = x11SelectionAs<xcb_selection_notify_event_t>(event);
+            const auto& notify = x11EventAs<xcb_selection_notify_event_t>(event);
 
             if (notify.requestor != window)
                 return false;
@@ -286,7 +272,7 @@ bool X11Clipboard::handleEvent(const xcb_generic_event_t& event)
 
         case XCB_PROPERTY_NOTIFY:
         {
-            const auto& changed = x11SelectionAs<xcb_property_notify_event_t>(event);
+            const auto& changed = x11EventAs<xcb_property_notify_event_t>(event);
 
             if (changed.window != window)
                 return false;
@@ -523,7 +509,7 @@ std::string X11Clipboard::readProperty(xcb_atom_t& type)
 
     while (connection.isConnected())
     {
-        auto* reply =
+        auto reply = x11Reply(
             xcb_get_property_reply(xcb(),
                                    xcb_get_property(xcb(),
                                                     0,
@@ -532,23 +518,20 @@ std::string X11Clipboard::readProperty(xcb_atom_t& type)
                                                     XCB_GET_PROPERTY_TYPE_ANY,
                                                     offset,
                                                     x11ClipboardChunkWords),
-                                   nullptr);
+                                   nullptr));
 
         if (reply == nullptr)
             break;
 
         type = reply->type;
 
-        const auto* bytes = (const char*) xcb_get_property_value(reply);
-        const auto length = (size_t) xcb_get_property_value_length(reply);
-        const auto more = reply->bytes_after > 0;
+        const auto* bytes = (const char*) xcb_get_property_value(reply.get());
+        const auto length = (size_t) xcb_get_property_value_length(reply.get());
 
         data.append(bytes, length);
         offset += (uint32_t) (length / 4);
 
-        std::free(reply);
-
-        if (!more)
+        if (reply->bytes_after == 0)
             break;
     }
 

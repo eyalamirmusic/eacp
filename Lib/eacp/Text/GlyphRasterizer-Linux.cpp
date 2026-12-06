@@ -4,6 +4,7 @@
 #include "Utf8.h"
 
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Utils/CDeleter.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Graphics/Image/ImageOps.h>
 
@@ -45,70 +46,17 @@ constexpr auto linuxPaintsColorOutlines = true;
 constexpr auto linuxPaintsColorOutlines = false;
 #endif
 
-struct LinuxFaceDeleter
-{
-    void operator()(FT_FaceRec_* face) const { FT_Done_Face(face); }
-};
-
-struct LinuxShaperFontDeleter
-{
-    void operator()(hb_font_t* font) const { hb_font_destroy(font); }
-};
-
-struct LinuxShaperFaceDeleter
-{
-    void operator()(hb_face_t* face) const { hb_face_destroy(face); }
-};
-
-struct LinuxShaperBufferDeleter
-{
-    void operator()(hb_buffer_t* buffer) const { hb_buffer_destroy(buffer); }
-};
+using LinuxFace = CPtr<FT_FaceRec_, FT_Done_Face>;
+using LinuxShaperFont = CPtr<hb_font_t, hb_font_destroy>;
+using LinuxShaperFace = CPtr<hb_face_t, hb_face_destroy>;
+using LinuxShaperBuffer = CPtr<hb_buffer_t, hb_buffer_destroy>;
+using LinuxPattern = CPtr<FcPattern, FcPatternDestroy>;
+using LinuxFontSet = CPtr<FcFontSet, FcFontSetDestroy>;
+using LinuxObjectSet = CPtr<FcObjectSet, FcObjectSetDestroy>;
 
 #if EACP_HAS_HB_RASTER
-struct LinuxRasterPaintDeleter
-{
-    void operator()(hb_raster_paint_t* paint) const
-    {
-        hb_raster_paint_destroy(paint);
-    }
-};
-
-struct LinuxRasterImageDeleter
-{
-    void operator()(hb_raster_image_t* image) const
-    {
-        hb_raster_image_destroy(image);
-    }
-};
-#endif
-
-struct LinuxPatternDeleter
-{
-    void operator()(FcPattern* pattern) const { FcPatternDestroy(pattern); }
-};
-
-struct LinuxFontSetDeleter
-{
-    void operator()(FcFontSet* set) const { FcFontSetDestroy(set); }
-};
-
-struct LinuxObjectSetDeleter
-{
-    void operator()(FcObjectSet* set) const { FcObjectSetDestroy(set); }
-};
-
-using LinuxFace = std::unique_ptr<FT_FaceRec_, LinuxFaceDeleter>;
-using LinuxShaperFont = std::unique_ptr<hb_font_t, LinuxShaperFontDeleter>;
-using LinuxShaperFace = std::unique_ptr<hb_face_t, LinuxShaperFaceDeleter>;
-using LinuxShaperBuffer = std::unique_ptr<hb_buffer_t, LinuxShaperBufferDeleter>;
-using LinuxPattern = std::unique_ptr<FcPattern, LinuxPatternDeleter>;
-using LinuxFontSet = std::unique_ptr<FcFontSet, LinuxFontSetDeleter>;
-using LinuxObjectSet = std::unique_ptr<FcObjectSet, LinuxObjectSetDeleter>;
-
-#if EACP_HAS_HB_RASTER
-using LinuxRasterPaint = std::unique_ptr<hb_raster_paint_t, LinuxRasterPaintDeleter>;
-using LinuxRasterImage = std::unique_ptr<hb_raster_image_t, LinuxRasterImageDeleter>;
+using LinuxRasterPaint = CPtr<hb_raster_paint_t, hb_raster_paint_destroy>;
+using LinuxRasterImage = CPtr<hb_raster_image_t, hb_raster_image_destroy>;
 #endif
 
 // The bytes live for the life of the process: every FT_Face opened over them
