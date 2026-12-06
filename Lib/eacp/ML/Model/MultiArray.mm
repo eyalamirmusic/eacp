@@ -1,5 +1,6 @@
 #include "MultiArrayNative.h"
 
+#include <eacp/Core/Apple/PixelBufferLock.h>
 #include <eacp/Core/ObjC/AutoReleasePool.h>
 #include <eacp/Core/ObjC/CFRef.h>
 #include <eacp/Core/ObjC/ObjC.h>
@@ -12,6 +13,7 @@
 #include <algorithm>
 #include <cstring>
 #include <limits>
+#include <optional>
 
 namespace eacp::ML
 {
@@ -264,35 +266,22 @@ bool isAllocatable(const Shape& shape)
 class CpuAccess
 {
 public:
-    CpuAccess(const MultiArray::Native& nativeToUse, bool readOnly)
-        : native(nativeToUse)
-        , flags(readOnly ? kCVPixelBufferLock_ReadOnly : 0)
+    CpuAccess(const MultiArray::Native& native, bool readOnly)
     {
-        if (native.surface)
-        {
-            CVPixelBufferLockBaseAddress(native.surface, flags);
-            bytes = static_cast<std::byte*>(CVPixelBufferGetBaseAddress(native.surface));
-        }
-        else
+        if (!native.surface)
         {
             bytes = native.bytes;
+            return;
         }
-    }
 
-    ~CpuAccess()
-    {
-        if (native.surface)
-            CVPixelBufferUnlockBaseAddress(native.surface, flags);
+        lock.emplace(native.surface, readOnly ? kCVPixelBufferLock_ReadOnly : 0);
+        bytes = static_cast<std::byte*>(lock->baseAddress());
     }
-
-    CpuAccess(const CpuAccess&) = delete;
-    CpuAccess& operator=(const CpuAccess&) = delete;
 
     std::byte* data() const { return bytes; }
 
 private:
-    const MultiArray::Native& native;
-    CVPixelBufferLockFlags flags;
+    std::optional<Apple::PixelBufferLock> lock;
     std::byte* bytes = nullptr;
 };
 

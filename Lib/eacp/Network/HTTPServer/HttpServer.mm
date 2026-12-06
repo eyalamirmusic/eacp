@@ -4,6 +4,7 @@
 
 #include "../HTTP/HttpProtocol.h"
 
+#include <eacp/Core/Apple/CFRef.h>
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/Thread.h>
 
@@ -24,8 +25,8 @@ constexpr auto streamingBodyReadChunk = 64 * 1024;
 
 struct Connection
 {
-    CFSocketRef socket = nullptr;
-    CFRunLoopSourceRef source = nullptr;
+    CFRef<CFSocketRef> socket;
+    CFRef<CFRunLoopSourceRef> source;
     RequestParser parser;
     std::string remoteAddr;
     int remotePort = -1;
@@ -156,8 +157,8 @@ struct Server::Impl
 
     ServerOptions options;
     OwningPointer<Dispatcher> dispatcher;
-    CFSocketRef listenSocket = nullptr;
-    CFRunLoopSourceRef listenSource = nullptr;
+    CFRef<CFSocketRef> listenSocket;
+    CFRef<CFRunLoopSourceRef> listenSource;
     RequestHandler handler;
     StreamingRouteFinder findStreamingRoute;
     int boundPort = -1;
@@ -208,10 +209,10 @@ bool Server::Impl::start(int port, RequestHandler h, StreamingRouteFinder finder
     findStreamingRoute = std::move(finder);
 
     auto context = CFSocketContext{0, this, nullptr, nullptr, nullptr};
-    listenSocket = CFSocketCreate(kCFAllocatorDefault,
-                                  PF_INET, SOCK_STREAM, IPPROTO_TCP,
-                                  kCFSocketAcceptCallBack,
-                                  &Impl::acceptCallback, &context);
+    listenSocket.reset(CFSocketCreate(kCFAllocatorDefault,
+                                      PF_INET, SOCK_STREAM, IPPROTO_TCP,
+                                      kCFSocketAcceptCallBack,
+                                      &Impl::acceptCallback, &context));
     if (!listenSocket)
         return false;
 
@@ -224,29 +225,24 @@ bool Server::Impl::start(int port, RequestHandler h, StreamingRouteFinder finder
     addr.sin_port = htons((uint16_t) port);
     addr.sin_addr.s_addr = bindAddress(options.bindTo);
 
-    auto data = CFDataCreate(kCFAllocatorDefault,
-                             (const UInt8*) &addr, sizeof(addr));
-    auto err = CFSocketSetAddress(listenSocket, data);
-    CFRelease(data);
+    auto data = CFRef<CFDataRef>(CFDataCreate(kCFAllocatorDefault,
+                                              (const UInt8*) &addr, sizeof(addr)));
 
-    if (err != kCFSocketSuccess)
+    if (CFSocketSetAddress(listenSocket, data) != kCFSocketSuccess)
     {
         CFSocketInvalidate(listenSocket);
-        CFRelease(listenSocket);
-        listenSocket = nullptr;
+        listenSocket.release();
         return false;
     }
 
-    auto boundData = CFSocketCopyAddress(listenSocket);
-    if (boundData)
+    if (auto boundData = CFRef<CFDataRef>(CFSocketCopyAddress(listenSocket)))
     {
         auto* boundAddr = (const sockaddr_in*) CFDataGetBytePtr(boundData);
         boundPort = ntohs(boundAddr->sin_port);
-        CFRelease(boundData);
     }
 
-    listenSource = CFSocketCreateRunLoopSource(kCFAllocatorDefault,
-                                               listenSocket, 0);
+    listenSource.reset(CFSocketCreateRunLoopSource(kCFAllocatorDefault,
+                                                   listenSocket, 0));
     CFRunLoopAddSource(CFRunLoopGetMain(), listenSource,
                        kCFRunLoopCommonModes);
 
@@ -268,14 +264,12 @@ void Server::Impl::stop()
     {
         CFRunLoopRemoveSource(CFRunLoopGetMain(), listenSource,
                               kCFRunLoopCommonModes);
-        CFRelease(listenSource);
-        listenSource = nullptr;
+        listenSource.release();
     }
     if (listenSocket)
     {
         CFSocketInvalidate(listenSocket);
-        CFRelease(listenSocket);
-        listenSocket = nullptr;
+        listenSocket.release();
     }
     boundPort = -1;
 }
@@ -286,21 +280,21 @@ void Server::Impl::onAccept(CFSocketNativeHandle clientFd)
     readPeerEndpoint(clientFd, conn->remoteAddr, conn->remotePort);
 
     auto context = CFSocketContext{0, this, nullptr, nullptr, nullptr};
-    conn->socket = CFSocketCreateWithNative(kCFAllocatorDefault, clientFd,
-                                            kCFSocketReadCallBack,
-                                            &Impl::clientCallback, &context);
+    conn->socket.reset(CFSocketCreateWithNative(kCFAllocatorDefault, clientFd,
+                                                kCFSocketReadCallBack,
+                                                &Impl::clientCallback, &context));
     if (!conn->socket)
     {
         close(clientFd);
         return;
     }
 
-    conn->source = CFSocketCreateRunLoopSource(kCFAllocatorDefault,
-                                               conn->socket, 0);
+    conn->source.reset(CFSocketCreateRunLoopSource(kCFAllocatorDefault,
+                                                   conn->socket, 0));
     CFRunLoopAddSource(CFRunLoopGetMain(), conn->source,
                        kCFRunLoopCommonModes);
 
-    auto cf = conn->socket;
+    auto cf = conn->socket.get();
     connections[cf] = std::move(conn);
 }
 
@@ -310,8 +304,7 @@ void Server::Impl::detachKeepingFdOpen(Connection& conn)
     {
         CFRunLoopRemoveSource(CFRunLoopGetMain(), conn.source,
                               kCFRunLoopCommonModes);
-        CFRelease(conn.source);
-        conn.source = nullptr;
+        conn.source.release();
     }
 
     if (conn.socket)
@@ -319,8 +312,7 @@ void Server::Impl::detachKeepingFdOpen(Connection& conn)
         auto flags = CFSocketGetSocketFlags(conn.socket);
         CFSocketSetSocketFlags(conn.socket, flags & ~kCFSocketCloseOnInvalidate);
         CFSocketInvalidate(conn.socket);
-        CFRelease(conn.socket);
-        conn.socket = nullptr;
+        conn.socket.release();
     }
 }
 
@@ -330,15 +322,13 @@ void Server::Impl::detachClosingFd(Connection& conn)
     {
         CFRunLoopRemoveSource(CFRunLoopGetMain(), conn.source,
                               kCFRunLoopCommonModes);
-        CFRelease(conn.source);
-        conn.source = nullptr;
+        conn.source.release();
     }
 
     if (conn.socket)
     {
         CFSocketInvalidate(conn.socket);
-        CFRelease(conn.socket);
-        conn.socket = nullptr;
+        conn.socket.release();
     }
 }
 

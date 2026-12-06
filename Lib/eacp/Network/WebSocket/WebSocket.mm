@@ -4,6 +4,7 @@
 #include "Backend.h"
 #include "Protocol.h"
 #include <eacp/Core/ObjC/AutoReleasePool.h>
+#include <eacp/Core/ObjC/CFRef.h>
 #include <eacp/Core/ObjC/Strings.h>
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Strings.h>
@@ -44,10 +45,8 @@ std::string webSocketErrorText(nw_error_t error)
     if (error == nullptr)
         return {};
 
-    auto cfError = nw_error_copy_cf_error(error);
-    auto text = Strings::toStdString((__bridge NSError*) cfError);
-    CFRelease(cfError);
-    return text;
+    auto cfError = CFRef<CFErrorRef> {nw_error_copy_cf_error(error)};
+    return Strings::toStdString((__bridge NSError*) cfError.get());
 }
 
 std::string webSocketBytesOf(dispatch_data_t content)
