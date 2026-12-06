@@ -1,6 +1,8 @@
 #include "ConnectionInternal.h"
 #include "../Common-Posix.h"
 
+#include <eacp/Core/Utils/UniqueFd.h>
+
 #include <algorithm>
 #include <fcntl.h>
 #include <netdb.h>
@@ -73,14 +75,15 @@ int tryConnect(const addrinfo& candidate,
                Time::MS ioTimeout,
                std::string& why)
 {
-    auto fd =
-        ::socket(candidate.ai_family, candidate.ai_socktype, candidate.ai_protocol);
-    if (fd < 0)
+    auto owned = Posix::UniqueFd {
+        ::socket(candidate.ai_family, candidate.ai_socktype, candidate.ai_protocol)};
+    if (!owned)
     {
         why = std::strerror(errno);
         return kInvalidFd;
     }
 
+    const auto fd = owned.get();
     setNonBlocking(fd, true);
     auto result = ::connect(fd, candidate.ai_addr, candidate.ai_addrlen);
 
@@ -89,28 +92,25 @@ int tryConnect(const addrinfo& candidate,
         if (errno != EINPROGRESS)
         {
             why = std::strerror(errno);
-            ::close(fd);
             return kInvalidFd;
         }
 
         if (!waitWritable(fd, connectTimeout))
         {
             why = "connect timed out";
-            ::close(fd);
             return kInvalidFd;
         }
 
         if (auto error = pendingSocketError(fd); error != 0)
         {
             why = std::strerror(error);
-            ::close(fd);
             return kInvalidFd;
         }
     }
 
     setNonBlocking(fd, false);
     armTimeouts(fd, ioTimeout);
-    return fd;
+    return owned.release();
 }
 
 bool timedOut()
@@ -196,10 +196,11 @@ int socketReceive(NativeSocket socket, char* buffer, int length)
 NativeSocket
     socketListen(std::uint16_t port, std::uint16_t& boundPort, BindInterface bindTo)
 {
-    auto fd = ::socket(AF_INET, SOCK_STREAM, 0);
-    if (fd < 0)
+    auto owned = Posix::UniqueFd {::socket(AF_INET, SOCK_STREAM, 0)};
+    if (!owned)
         throwErrno("socket");
 
+    const auto fd = owned.get();
     auto yes = 1;
     ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
 
@@ -210,27 +211,17 @@ NativeSocket
     addr.sin_port = htons(port);
 
     if (::bind(fd, (sockaddr*) &addr, sizeof(addr)) < 0)
-    {
-        auto saved = errno;
-        ::close(fd);
-        errno = saved;
         throwErrno("bind");
-    }
 
     if (::listen(fd, SOMAXCONN) < 0)
-    {
-        auto saved = errno;
-        ::close(fd);
-        errno = saved;
         throwErrno("listen");
-    }
 
     auto bound = sockaddr_in {};
     auto length = (socklen_t) sizeof(bound);
     if (::getsockname(fd, (sockaddr*) &bound, &length) == 0)
         boundPort = ntohs(bound.sin_port);
 
-    return (NativeSocket) fd;
+    return (NativeSocket) owned.release();
 }
 
 void socketShutdown(NativeSocket socket) noexcept
@@ -241,16 +232,15 @@ void socketShutdown(NativeSocket socket) noexcept
 
 AcceptWaker acceptWakerCreate()
 {
-    int ends[2] = {kInvalidFd, kInvalidFd};
+    auto ends = Posix::openCloseOnExecPipe();
 
-    if (::pipe(ends) != 0)
+    if (!ends.isValid())
         throwErrno("pipe");
 
-    for (auto end: ends)
-        ::fcntl(end, F_SETFD, FD_CLOEXEC);
-
-    ::fcntl(ends[1], F_SETFL, ::fcntl(ends[1], F_GETFL, 0) | O_NONBLOCK);
-    return {(NativeSocket) ends[0], (NativeSocket) ends[1]};
+    const auto writeEnd = ends.writeEnd.get();
+    ::fcntl(writeEnd, F_SETFL, ::fcntl(writeEnd, F_GETFL, 0) | O_NONBLOCK);
+    return {(NativeSocket) ends.readEnd.release(),
+            (NativeSocket) ends.writeEnd.release()};
 }
 
 void acceptWakerSignal(const AcceptWaker& waker) noexcept

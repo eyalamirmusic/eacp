@@ -90,12 +90,14 @@ if (WIN32)
 endif ()
 
 # Permission bits, symlinks and FIFOs — the file behaviour Windows has no form
-# of. Each portable half covers the rest.
+# of. Each portable half covers the rest. Also the descriptor owner
+# UniqueFdTests-Posix.cpp checks.
 if (NOT WIN32)
     list(APPEND core_test_sources
             FilesTests-Posix.cpp
             MemoryMappedFileTests-Posix.cpp
-            ModuleInfoTests-Posix.cpp)
+            ModuleInfoTests-Posix.cpp
+            UniqueFdTests-Posix.cpp)
 endif ()
 
 if (APPLE AND NOT IOS)

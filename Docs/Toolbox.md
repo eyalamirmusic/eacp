@@ -143,6 +143,10 @@ become U+FFFD, one per maximal subpart) and none failing:
   move-only owner of a kernel `HANDLE` closed with `CloseHandle`; null and
   `INVALID_HANDLE_VALUE` are both empty; `get`, `release`, `reset`, `put()`
   for out-parameters
+- `Posix::UniqueFd` (`UniqueFd.h`, POSIX sources only) — move-only owner of a
+  file descriptor closed with `close`; any negative value is empty; `get`,
+  `release`, `reset`. Beside it `openCloseOnExecPipe()` (an `FdPipe` of two
+  close-on-exec ends, both empty on failure) and `retryOnEintr(fn)`
 
 ## Time — `Core/Utils/Time.h` (`eacp::Time`)
 
