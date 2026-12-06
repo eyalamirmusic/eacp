@@ -20,7 +20,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <linux/input-event-codes.h>
 
 // File-scope names carry an x11/X11 prefix: this is one unity TU under
@@ -81,12 +80,6 @@ struct X11XkbAnyEvent
     xcb_timestamp_t time;
     uint8_t deviceId;
 };
-
-template <typename T>
-const T& x11InputAs(const xcb_generic_event_t& event)
-{
-    return *reinterpret_cast<const T*>(&event);
-}
 
 uint32_t x11EvdevFromButton(uint8_t button)
 {
@@ -233,17 +226,16 @@ void X11Input::requestDetectableAutoRepeat()
 {
     constexpr uint32_t flag = XCB_XKB_PER_CLIENT_FLAG_DETECTABLE_AUTO_REPEAT;
 
-    auto* reply = xcb_xkb_per_client_flags_reply(
+    auto reply = x11Reply(xcb_xkb_per_client_flags_reply(
         xcb(),
         xcb_xkb_per_client_flags(
             xcb(), (xcb_xkb_device_spec_t) deviceId, flag, flag, 0, 0, 0),
-        nullptr);
+        nullptr));
 
     if (reply == nullptr)
         return;
 
     detectableAutoRepeat = (reply->value & flag) != 0;
-    std::free(reply);
 
     if (!detectableAutoRepeat)
         LOG("X11: the server would not turn on detectable auto-repeat, so a "
@@ -266,21 +258,19 @@ void X11Input::loadKeymap()
 // locked right now has to be asked for rather than waited for.
 void X11Input::readServerState()
 {
-    auto* reply = xcb_xkb_get_state_reply(
-        xcb(), xcb_xkb_get_state(xcb(), (xcb_xkb_device_spec_t) deviceId), nullptr);
+    auto reply = x11Reply(xcb_xkb_get_state_reply(
+        xcb(), xcb_xkb_get_state(xcb(), (xcb_xkb_device_spec_t) deviceId), nullptr));
 
     if (reply == nullptr)
         return;
 
     keyboardState.setModifiers(
         reply->baseMods, reply->latchedMods, reply->lockedMods, reply->lockedGroup);
-
-    std::free(reply);
 }
 
 void X11Input::handleXkbEvent(const xcb_generic_event_t& event)
 {
-    const auto& any = x11InputAs<X11XkbAnyEvent>(event);
+    const auto& any = x11EventAs<X11XkbAnyEvent>(event);
 
     if ((int32_t) any.deviceId != deviceId)
         return;
@@ -295,7 +285,7 @@ void X11Input::handleXkbEvent(const xcb_generic_event_t& event)
 
         case XCB_XKB_STATE_NOTIFY:
         {
-            const auto& state = x11InputAs<xcb_xkb_state_notify_event_t>(event);
+            const auto& state = x11EventAs<xcb_xkb_state_notify_event_t>(event);
 
             keyboardState.setModifiers(state.baseMods,
                                        state.latchedMods,
@@ -809,23 +799,23 @@ void X11Input::engageMouseLock(X11WindowSurface& window)
         || !connection.isConnected())
         return;
 
-    auto* reply = xcb_grab_pointer_reply(xcb(),
-                                         xcb_grab_pointer(xcb(),
-                                                          0,
-                                                          window.getWindow(),
-                                                          x11PointerGrabMask,
-                                                          XCB_GRAB_MODE_ASYNC,
-                                                          XCB_GRAB_MODE_ASYNC,
-                                                          window.getWindow(),
-                                                          XCB_CURSOR_NONE,
-                                                          XCB_CURRENT_TIME),
-                                         nullptr);
+    auto reply =
+        x11Reply(xcb_grab_pointer_reply(xcb(),
+                                        xcb_grab_pointer(xcb(),
+                                                         0,
+                                                         window.getWindow(),
+                                                         x11PointerGrabMask,
+                                                         XCB_GRAB_MODE_ASYNC,
+                                                         XCB_GRAB_MODE_ASYNC,
+                                                         window.getWindow(),
+                                                         XCB_CURSOR_NONE,
+                                                         XCB_CURRENT_TIME),
+                                        nullptr));
 
     if (reply == nullptr)
         return;
 
     const auto granted = reply->status == XCB_GRAB_STATUS_SUCCESS;
-    std::free(reply);
 
     if (!granted)
         return;
@@ -939,13 +929,13 @@ void X11Input::readScrollDevices()
     if (!xinput || !connection.isConnected())
         return;
 
-    auto* reply = xcb_input_xi_query_device_reply(
-        xcb(), xcb_input_xi_query_device(xcb(), XCB_INPUT_DEVICE_ALL), nullptr);
+    auto reply = x11Reply(xcb_input_xi_query_device_reply(
+        xcb(), xcb_input_xi_query_device(xcb(), XCB_INPUT_DEVICE_ALL), nullptr));
 
     if (reply == nullptr)
         return;
 
-    auto devices = xcb_input_xi_query_device_infos_iterator(reply);
+    auto devices = xcb_input_xi_query_device_infos_iterator(reply.get());
 
     for (; devices.rem > 0; xcb_input_xi_device_info_next(&devices))
     {
@@ -970,8 +960,6 @@ void X11Input::readScrollDevices()
         if (found.vertical.present || found.horizontal.present)
             scrollDevices.add(found);
     }
-
-    std::free(reply);
 }
 
 X11ScrollDevice* X11Input::scrollDeviceFor(uint16_t sourceId)
@@ -1004,7 +992,7 @@ void X11Input::selectRawMotion(bool wanted)
 
 void X11Input::xinputEvent(const xcb_generic_event_t& event)
 {
-    switch (x11InputAs<xcb_ge_generic_event_t>(event).event_type)
+    switch (x11EventAs<xcb_ge_generic_event_t>(event).event_type)
     {
         case XCB_INPUT_MOTION:
             xinputMotion(event);
@@ -1049,7 +1037,7 @@ void X11Input::xinputEvent(const xcb_generic_event_t& event)
 // one of these either.
 X11WindowSurface* X11Input::windowForXinputEvent(const xcb_generic_event_t& event)
 {
-    const auto& device = x11InputAs<xcb_input_button_press_event_t>(event);
+    const auto& device = x11EventAs<xcb_input_button_press_event_t>(event);
 
     return connection.findWindow(device.event).windowSurface;
 }
@@ -1061,7 +1049,7 @@ void X11Input::xinputMotion(const xcb_generic_event_t& event)
     if (window == nullptr)
         return;
 
-    const auto& motion = x11InputAs<xcb_input_motion_event_t>(event);
+    const auto& motion = x11EventAs<xcb_input_motion_event_t>(event);
 
     // Before the scroll rather than after it: a wheel turned the moment the
     // pointer arrived would otherwise be delivered to the window it left.
@@ -1091,7 +1079,7 @@ void X11Input::xinputButton(const xcb_generic_event_t& event, bool pressed)
     if (window == nullptr)
         return;
 
-    const auto& button = x11InputAs<xcb_input_button_press_event_t>(event);
+    const auto& button = x11EventAs<xcb_input_button_press_event_t>(event);
 
     if (x11IsEmulatedWheelButton(button.flags, button.detail))
         return;
@@ -1107,7 +1095,7 @@ void X11Input::xinputButton(const xcb_generic_event_t& event, bool pressed)
 // one rule about what a crossing means serves both.
 void X11Input::xinputCrossing(const xcb_generic_event_t& event, bool entering)
 {
-    const auto& crossing = x11InputAs<xcb_input_enter_event_t>(event);
+    const auto& crossing = x11EventAs<xcb_input_enter_event_t>(event);
 
     auto* window = connection.findWindow(crossing.event).windowSurface;
 
@@ -1133,7 +1121,7 @@ void X11Input::rawMotion(const xcb_generic_event_t& event)
     if (lockedWindow == nullptr)
         return;
 
-    const auto& raw = x11InputAs<xcb_input_raw_motion_event_t>(event);
+    const auto& raw = x11EventAs<xcb_input_raw_motion_event_t>(event);
 
     const auto* mask = xcb_input_raw_button_press_valuator_mask(&raw);
     const auto words = xcb_input_raw_button_press_valuator_mask_length(&raw);
@@ -1177,7 +1165,7 @@ void X11Input::rawMotion(const xcb_generic_event_t& event)
 // false, which is the truth rather than points nothing ever measured.
 bool X11Input::accumulateScroll(const xcb_generic_event_t& event)
 {
-    const auto& motion = x11InputAs<xcb_input_motion_event_t>(event);
+    const auto& motion = x11EventAs<xcb_input_motion_event_t>(event);
 
     auto* device = scrollDeviceFor(motion.sourceid);
 

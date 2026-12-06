@@ -3,12 +3,14 @@
 #include "../Primitives/Primitives.h"
 #include "LinuxWindowSurface-Linux.h"
 
+#include <eacp/Core/Utils/CDeleter.h>
 #include <eacp/Core/Utils/Time.h>
 
 #include <xcb/xcb.h>
 #include <xcb/xcb_cursor.h>
 
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -21,6 +23,27 @@ namespace eacp::Graphics
 class View;
 class X11Clipboard;
 class X11Input;
+
+inline void x11FreeReply(void* reply)
+{
+    std::free(reply);
+}
+
+// Every xcb reply, error and polled event is the caller's to free.
+template <typename T>
+using X11Reply = CPtr<T, x11FreeReply>;
+
+template <typename T>
+X11Reply<T> x11Reply(T* reply)
+{
+    return X11Reply<T> {reply};
+}
+
+template <typename T>
+const T& x11EventAs(const xcb_generic_event_t& event)
+{
+    return *reinterpret_cast<const T*>(&event);
+}
 
 // A position on the wire is a signed 16-bit number and a size an unsigned one,
 // while both start as points an app may put anything at all in.

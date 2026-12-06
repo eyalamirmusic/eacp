@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 
 // An embedded surface is always X11, whatever window system this copy prefers:
 // the id the host handed over is one, and every plugin API on Linux hands out
@@ -21,12 +20,6 @@ namespace eacp::Graphics
 {
 namespace
 {
-template <typename T>
-const T& x11EmbeddedAs(const xcb_generic_event_t& event)
-{
-    return *reinterpret_cast<const T*>(&event);
-}
-
 // What the server measures the child in, which is not what the surface is
 // placed in.
 struct X11PixelRect
@@ -219,17 +212,13 @@ struct EmbeddedView::Native final : X11WindowSurface
 
         auto* xcb = connection->getConnection();
 
-        auto* reply =
-            xcb_get_geometry_reply(xcb, xcb_get_geometry(xcb, parent), nullptr);
+        auto reply = x11Reply(
+            xcb_get_geometry_reply(xcb, xcb_get_geometry(xcb, parent), nullptr));
 
         if (reply == nullptr)
             return;
 
-        const auto width = (int) reply->width;
-        const auto height = (int) reply->height;
-        std::free(reply);
-
-        takePixelSize(width, height);
+        takePixelSize((int) reply->width, (int) reply->height);
     }
 
     // The connection, and only while this child is a live id on it.
@@ -261,35 +250,35 @@ struct EmbeddedView::Native final : X11WindowSurface
         switch (event.response_type & ~0x80)
         {
             case XCB_MAP_NOTIFY:
-                mapNotify(x11EmbeddedAs<xcb_map_notify_event_t>(event));
+                mapNotify(x11EventAs<xcb_map_notify_event_t>(event));
                 break;
 
             case XCB_UNMAP_NOTIFY:
-                unmapNotify(x11EmbeddedAs<xcb_unmap_notify_event_t>(event));
+                unmapNotify(x11EventAs<xcb_unmap_notify_event_t>(event));
                 break;
 
             case XCB_CONFIGURE_NOTIFY:
-                configureNotify(x11EmbeddedAs<xcb_configure_notify_event_t>(event));
+                configureNotify(x11EventAs<xcb_configure_notify_event_t>(event));
                 break;
 
             case XCB_REPARENT_NOTIFY:
-                reparentNotify(x11EmbeddedAs<xcb_reparent_notify_event_t>(event));
+                reparentNotify(x11EventAs<xcb_reparent_notify_event_t>(event));
                 break;
 
             case XCB_DESTROY_NOTIFY:
-                destroyNotify(x11EmbeddedAs<xcb_destroy_notify_event_t>(event));
+                destroyNotify(x11EventAs<xcb_destroy_notify_event_t>(event));
                 break;
 
             case XCB_EXPOSE:
-                expose(x11EmbeddedAs<xcb_expose_event_t>(event));
+                expose(x11EventAs<xcb_expose_event_t>(event));
                 break;
 
             case XCB_FOCUS_IN:
-                focusChanged(x11EmbeddedAs<xcb_focus_in_event_t>(event), true);
+                focusChanged(x11EventAs<xcb_focus_in_event_t>(event), true);
                 break;
 
             case XCB_FOCUS_OUT:
-                focusChanged(x11EmbeddedAs<xcb_focus_out_event_t>(event), false);
+                focusChanged(x11EventAs<xcb_focus_out_event_t>(event), false);
                 break;
 
             // Everything the seat says, with nothing of ours to add: an event
@@ -298,7 +287,7 @@ struct EmbeddedView::Native final : X11WindowSurface
             case XCB_KEY_PRESS:
             case XCB_KEY_RELEASE:
             {
-                const auto& key = x11EmbeddedAs<xcb_key_press_event_t>(event);
+                const auto& key = x11EventAs<xcb_key_press_event_t>(event);
 
                 if (auto* seatInput = seatFor(key.event))
                     seatInput->keyChanged(
@@ -309,7 +298,7 @@ struct EmbeddedView::Native final : X11WindowSurface
             case XCB_BUTTON_PRESS:
             case XCB_BUTTON_RELEASE:
             {
-                const auto& button = x11EmbeddedAs<xcb_button_press_event_t>(event);
+                const auto& button = x11EventAs<xcb_button_press_event_t>(event);
 
                 if (auto* seatInput = seatFor(button.event))
                     seatInput->buttonChanged(*this,
@@ -321,7 +310,7 @@ struct EmbeddedView::Native final : X11WindowSurface
 
             case XCB_MOTION_NOTIFY:
             {
-                const auto& motion = x11EmbeddedAs<xcb_motion_notify_event_t>(event);
+                const auto& motion = x11EventAs<xcb_motion_notify_event_t>(event);
 
                 if (auto* seatInput = seatFor(motion.event))
                     seatInput->pointerMoved(*this, motion);
@@ -330,7 +319,7 @@ struct EmbeddedView::Native final : X11WindowSurface
 
             case XCB_ENTER_NOTIFY:
             {
-                const auto& entered = x11EmbeddedAs<xcb_enter_notify_event_t>(event);
+                const auto& entered = x11EventAs<xcb_enter_notify_event_t>(event);
 
                 if (auto* seatInput = seatFor(entered.event))
                     seatInput->pointerEntered(*this, entered);
@@ -339,7 +328,7 @@ struct EmbeddedView::Native final : X11WindowSurface
 
             case XCB_LEAVE_NOTIFY:
             {
-                const auto& left = x11EmbeddedAs<xcb_leave_notify_event_t>(event);
+                const auto& left = x11EventAs<xcb_leave_notify_event_t>(event);
 
                 if (auto* seatInput = seatFor(left.event))
                     seatInput->pointerLeft(*this, left);
