@@ -40,6 +40,7 @@ set(core_test_sources
         GeometryTests.cpp
         HashTests.cpp
         HotReloadLoopTests.cpp
+        LaunchAsyncTests.cpp
         LogOnceTests.cpp
         MathsTests.cpp
         MemoryMappedFileTests.cpp

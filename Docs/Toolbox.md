@@ -255,6 +255,10 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `setCurrentThreadPriority(priority)` (`ThreadUtils.h`) — `Low`, `Normal`,
   `High`; on desktop Linux only drops an inherited realtime policy
 - `Async<T>` / `AsyncPromise<T>` — `then(onValue, onError)`, `resolve`, `reject`
+- `launchAsync(work, ThreadOptions | ThreadPool& | TaskGroup&)`
+  (`LaunchAsync.h`) — run work on a new `launch` thread, a pool or a group and
+  get an `Async` of its deduced result, settled on the main thread with its
+  value or rejected with what it threw; a destroyed `TaskGroup` drops the result
 - `runEventLoopFor(MS)` / `runEventLoopUntil(predicate, ...)` — pump the loop;
   one `runEventLoopFor` always handles what was queued before it, even given 0 ms
 - `flushMessageThread(MS = 10 s)` — on the main thread, run every `callAsync`
