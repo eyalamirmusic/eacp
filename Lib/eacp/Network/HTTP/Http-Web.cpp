@@ -4,6 +4,7 @@
 #include <eacp/Core/Threads/EventLoop-Web.h>
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/Timer.h>
+#include <eacp/Core/Utils/CDeleter.h>
 
 #include <emscripten/emscripten.h>
 
@@ -39,12 +40,7 @@ using WebHttpClock = std::chrono::steady_clock;
 
 constexpr auto webHttpCheckInterval = Time::MS {50};
 
-struct WebHttpFileCloser
-{
-    void operator()(std::FILE* file) const { std::fclose(file); }
-};
-
-using WebHttpFile = std::unique_ptr<std::FILE, WebHttpFileCloser>;
+using WebHttpFile = CPtr<std::FILE, fclose>;
 
 // filePath empty keeps the body in memory.
 struct WebHttpTransfer

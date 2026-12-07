@@ -49,12 +49,6 @@ constexpr uint32_t x11ChildNoPropagateMask =
     XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_BUTTON_RELEASE
     | XCB_EVENT_MASK_POINTER_MOTION | XCB_EVENT_MASK_BUTTON_MOTION;
 
-template <typename T>
-const T& x11ChildEventAs(const xcb_generic_event_t& event)
-{
-    return *reinterpret_cast<const T*>(&event);
-}
-
 struct X11ChildPixels
 {
     int x = 0;
@@ -145,17 +139,12 @@ bool x11ChildFocusIsBelow(uint8_t detail)
 xcb_window_t x11ChildParentOf(xcb_connection_t* xcb, xcb_window_t window)
 {
     xcb_generic_error_t* error = nullptr;
-    auto* tree = xcb_query_tree_reply(xcb, xcb_query_tree(xcb, window), &error);
+    auto tree =
+        x11Reply(xcb_query_tree_reply(xcb, xcb_query_tree(xcb, window), &error));
 
     std::free(error);
 
-    if (tree == nullptr)
-        return XCB_NONE;
-
-    const auto parent = tree->parent;
-    std::free(tree);
-
-    return parent;
+    return tree == nullptr ? XCB_NONE : tree->parent;
 }
 
 // Whether the X focus is on the window or anywhere inside it, for a container
@@ -163,13 +152,13 @@ xcb_window_t x11ChildParentOf(xcb_connection_t* xcb, xcb_window_t window)
 bool x11ChildFocusIsWithin(X11Connection& connection, xcb_window_t window)
 {
     auto* xcb = connection.getConnection();
-    auto* reply = xcb_get_input_focus_reply(xcb, xcb_get_input_focus(xcb), nullptr);
+    auto reply =
+        x11Reply(xcb_get_input_focus_reply(xcb, xcb_get_input_focus(xcb), nullptr));
 
     if (reply == nullptr)
         return false;
 
     auto focus = reply->focus;
-    std::free(reply);
 
     const auto root = connection.getScreen()->root;
 
@@ -411,19 +400,17 @@ struct NativeChildSurface::Native final : LinuxNativeChild
         auto* xcb = connection->getConnection();
         auto root = connection->getScreen()->root;
 
-        if (auto* tree =
-                xcb_query_tree_reply(xcb, xcb_query_tree(xcb, container), nullptr))
+        if (auto tree = x11Reply(
+                xcb_query_tree_reply(xcb, xcb_query_tree(xcb, container), nullptr)))
         {
-            const auto* children = xcb_query_tree_children(tree);
-            const auto count = xcb_query_tree_children_length(tree);
+            const auto* children = xcb_query_tree_children(tree.get());
+            const auto count = xcb_query_tree_children_length(tree.get());
 
             for (auto i = 0; i < count; ++i)
             {
                 xcb_unmap_window(xcb, children[i]);
                 xcb_reparent_window(xcb, children[i], root, 0, 0);
             }
-
-            std::free(tree);
         }
 
         xcb_destroy_window(xcb, container);
@@ -464,8 +451,7 @@ struct NativeChildSurface::Native final : LinuxNativeChild
         {
             case XCB_CREATE_NOTIFY:
             {
-                const auto& created =
-                    x11ChildEventAs<xcb_create_notify_event_t>(event);
+                const auto& created = x11EventAs<xcb_create_notify_event_t>(event);
 
                 if (created.parent == container)
                     addClient(created.window);
@@ -474,8 +460,7 @@ struct NativeChildSurface::Native final : LinuxNativeChild
 
             case XCB_REPARENT_NOTIFY:
             {
-                const auto& moved =
-                    x11ChildEventAs<xcb_reparent_notify_event_t>(event);
+                const auto& moved = x11EventAs<xcb_reparent_notify_event_t>(event);
 
                 if (moved.window == container)
                     break;
@@ -490,7 +475,7 @@ struct NativeChildSurface::Native final : LinuxNativeChild
             case XCB_DESTROY_NOTIFY:
             {
                 const auto& destroyed =
-                    x11ChildEventAs<xcb_destroy_notify_event_t>(event);
+                    x11EventAs<xcb_destroy_notify_event_t>(event);
 
                 if (destroyed.window == container)
                     forgetContainer();
@@ -501,8 +486,7 @@ struct NativeChildSurface::Native final : LinuxNativeChild
 
             case XCB_PROPERTY_NOTIFY:
             {
-                const auto& changed =
-                    x11ChildEventAs<xcb_property_notify_event_t>(event);
+                const auto& changed = x11EventAs<xcb_property_notify_event_t>(event);
 
                 if (auto* connection = x11ChildLiveConnection();
                     connection != nullptr
@@ -516,13 +500,13 @@ struct NativeChildSurface::Native final : LinuxNativeChild
             }
 
             case XCB_CLIENT_MESSAGE:
-                clientMessage(x11ChildEventAs<xcb_client_message_event_t>(event));
+                clientMessage(x11EventAs<xcb_client_message_event_t>(event));
                 break;
 
             case XCB_CONFIGURE_REQUEST:
             {
                 const auto& request =
-                    x11ChildEventAs<xcb_configure_request_event_t>(event);
+                    x11EventAs<xcb_configure_request_event_t>(event);
 
                 if (request.parent == container)
                     answerConfigureRequest(request.window);
@@ -531,8 +515,7 @@ struct NativeChildSurface::Native final : LinuxNativeChild
 
             case XCB_MAP_REQUEST:
             {
-                const auto& request =
-                    x11ChildEventAs<xcb_map_request_event_t>(event);
+                const auto& request = x11EventAs<xcb_map_request_event_t>(event);
 
                 if (request.parent == container)
                     answerMapRequest(request.window);
@@ -541,7 +524,7 @@ struct NativeChildSurface::Native final : LinuxNativeChild
 
             case XCB_FOCUS_IN:
             case XCB_FOCUS_OUT:
-                focusChanged(x11ChildEventAs<xcb_focus_in_event_t>(event),
+                focusChanged(x11EventAs<xcb_focus_in_event_t>(event),
                              (event.response_type & ~0x80) == XCB_FOCUS_IN);
                 break;
 
@@ -574,15 +557,14 @@ struct NativeChildSurface::Native final : LinuxNativeChild
 
         xcb_generic_error_t* error = nullptr;
 
-        if (auto* origin = xcb_translate_coordinates_reply(
+        if (auto origin = x11Reply(xcb_translate_coordinates_reply(
                 xcb,
                 xcb_translate_coordinates(
                     xcb, container, connection->getScreen()->root, 0, 0),
-                &error))
+                &error)))
         {
             notify.x = origin->dst_x;
             notify.y = origin->dst_y;
-            std::free(origin);
         }
 
         std::free(error);
@@ -804,21 +786,19 @@ struct NativeChildSurface::Native final : LinuxNativeChild
         auto* xcb = connection.getConnection();
         const auto atom = connection.getAtoms().xembedInfo;
 
-        auto* reply = xcb_get_property_reply(
+        auto reply = x11Reply(xcb_get_property_reply(
             xcb,
             xcb_get_property(xcb, 0, window, atom, XCB_GET_PROPERTY_TYPE_ANY, 0, 2),
-            nullptr);
+            nullptr));
 
         if (reply == nullptr)
             return false;
 
         const auto valid =
-            reply->format == 32 && xcb_get_property_value_length(reply) >= 8;
-        const auto flags =
-            valid ? static_cast<const uint32_t*>(xcb_get_property_value(reply))[1]
-                  : 0u;
-
-        std::free(reply);
+            reply->format == 32 && xcb_get_property_value_length(reply.get()) >= 8;
+        const auto flags = valid ? static_cast<const uint32_t*>(
+                                       xcb_get_property_value(reply.get()))[1]
+                                 : 0u;
 
         if (!valid)
             return false;

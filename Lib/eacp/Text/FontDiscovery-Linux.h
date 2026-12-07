@@ -4,6 +4,7 @@
 #include "GlyphRasterizer.h"
 
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Utils/CDeleter.h>
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -19,12 +20,7 @@
 // on the web (FontDiscovery-Web.cpp). Everything here is that seam.
 namespace eacp::Text::LinuxText
 {
-struct LinuxFaceDeleter
-{
-    void operator()(FT_FaceRec_* face) const { FT_Done_Face(face); }
-};
-
-using LinuxFace = std::unique_ptr<FT_FaceRec_, LinuxFaceDeleter>;
+using LinuxFace = CPtr<FT_FaceRec_, FT_Done_Face>;
 
 constexpr int linuxNormalWidth = 100;
 

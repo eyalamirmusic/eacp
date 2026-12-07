@@ -1,25 +1,19 @@
 #include "../Utils/WinInclude.h"
 
+#include "../Utils/CDeleter.h"
 #include "CommandLine.h"
 
 #include <shellapi.h>
-
-#include <memory>
 
 namespace eacp::Apps::Detail
 {
 namespace
 {
-struct LocalFreeDeleter
-{
-    void operator()(wchar_t** list) const { LocalFree(list); }
-};
-
 Vector<std::wstring> processArguments()
 {
     auto count = 0;
-    auto list = std::unique_ptr<wchar_t*, LocalFreeDeleter> {
-        CommandLineToArgvW(GetCommandLineW(), &count)};
+    auto list =
+        CPtr<wchar_t*, LocalFree> {CommandLineToArgvW(GetCommandLineW(), &count)};
     auto arguments = Vector<std::wstring> {};
 
     if (list == nullptr)

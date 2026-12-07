@@ -1,6 +1,7 @@
 #include "ChannelInternal.h"
 
 #include <eacp/Core/Utils/StdPath.h>
+#include <eacp/Core/Utils/UniqueFd.h>
 
 #include <fcntl.h>
 #include <sys/select.h>
@@ -118,38 +119,34 @@ sockaddr_un toAddress(const std::string& path)
 NativeChannel channelTryConnect(const std::string& safeName)
 {
     auto path = endpointPath(safeName, false);
-    auto fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    auto fd = Posix::UniqueFd {::socket(AF_UNIX, SOCK_STREAM, 0)};
 
-    if (fd < 0)
+    if (!fd)
         fail("cannot create a socket");
 
-    configureDescriptor(fd);
+    configureDescriptor(fd.get());
     auto address = toAddress(path);
 
-    if (::connect(fd, (sockaddr*) &address, sizeof(address)) == 0)
-        return fd;
-
-    auto reason = errno;
-    ::close(fd);
+    if (::connect(fd.get(), (sockaddr*) &address, sizeof(address)) == 0)
+        return fd.release();
 
     // Nobody serving yet: no endpoint, or a bound-but-dead one. The portable
     // retry loop owns what happens next.
-    if (reason == ENOENT || reason == ECONNREFUSED)
+    if (errno == ENOENT || errno == ECONNREFUSED)
         return invalidChannel;
 
-    errno = reason;
     fail("cannot connect to channel '" + safeName + "'");
 }
 
 NativeChannel channelBind(const std::string& safeName)
 {
     auto path = endpointPath(safeName, true);
-    auto fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    auto fd = Posix::UniqueFd {::socket(AF_UNIX, SOCK_STREAM, 0)};
 
-    if (fd < 0)
+    if (!fd)
         fail("cannot create a socket");
 
-    configureDescriptor(fd);
+    configureDescriptor(fd.get());
 
     // A leftover endpoint here is always a corpse: the caller holds the
     // server lock, so no live server owns this name.
@@ -157,39 +154,27 @@ NativeChannel channelBind(const std::string& safeName)
 
     auto address = toAddress(path);
 
-    if (::bind(fd, (sockaddr*) &address, sizeof(address)) < 0)
-    {
-        auto reason = errno;
-        ::close(fd);
-        errno = reason;
+    if (::bind(fd.get(), (sockaddr*) &address, sizeof(address)) < 0)
         fail("cannot bind channel '" + safeName + "'");
-    }
 
     ::chmod(path.c_str(), 0600);
 
-    if (::listen(fd, SOMAXCONN) < 0)
-    {
-        auto reason = errno;
-        ::close(fd);
-        errno = reason;
+    if (::listen(fd.get(), SOMAXCONN) < 0)
         fail("cannot listen on channel '" + safeName + "'");
-    }
 
-    return fd;
+    return fd.release();
 }
 
 ChannelWaker channelWakerCreate()
 {
-    int ends[2] = {-1, -1};
+    auto ends = Posix::openCloseOnExecPipe();
 
-    if (::pipe(ends) != 0)
+    if (!ends.isValid())
         fail("cannot create a channel waker");
 
-    for (auto end: ends)
-        ::fcntl(end, F_SETFD, FD_CLOEXEC);
-
-    ::fcntl(ends[1], F_SETFL, ::fcntl(ends[1], F_GETFL, 0) | O_NONBLOCK);
-    return {ends[0], ends[1]};
+    const auto writeEnd = ends.writeEnd.get();
+    ::fcntl(writeEnd, F_SETFL, ::fcntl(writeEnd, F_GETFL, 0) | O_NONBLOCK);
+    return {ends.readEnd.release(), ends.writeEnd.release()};
 }
 
 void channelWakerSignal(const ChannelWaker& waker) noexcept

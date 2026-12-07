@@ -1,4 +1,5 @@
 #include "MemoryMappedFilePlatform.h"
+#include "UniqueFd.h"
 
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -13,23 +14,21 @@ MappingFile openForMapping(const FilePath& path)
     // reading otherwise waits for a writer to arrive, and this call has to be
     // able to reject one. It costs a regular file nothing — the flag governs
     // reads through the descriptor, and the bytes here come from the mapping.
-    auto descriptor = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    auto descriptor =
+        Posix::UniqueFd {::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK)};
 
-    if (descriptor < 0)
+    if (!descriptor)
         return {};
 
     // fstat rather than stat: it answers for the file that was opened, and
     // that is the one about to be mapped.
     struct stat info = {};
 
-    if (::fstat(descriptor, &info) != 0 || !S_ISREG(info.st_mode))
-    {
-        ::close(descriptor);
+    if (::fstat(descriptor.get(), &info) != 0 || !S_ISREG(info.st_mode))
         return {};
-    }
 
     auto file = MappingFile {};
-    file.handle = descriptor;
+    file.handle = descriptor.release();
     file.size = static_cast<std::uint64_t>(info.st_size);
 
     return file;

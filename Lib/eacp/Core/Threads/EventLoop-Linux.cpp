@@ -9,6 +9,7 @@
 #include "../Utils/Environment.h"
 #include "../Utils/Singleton.h"
 #include "../Utils/Strings.h"
+#include "../Utils/UniqueFd.h"
 
 #include <atomic>
 #include <cerrno>
@@ -25,45 +26,33 @@ namespace eacp::Threads
 struct PipeWaker
 {
     PipeWaker()
+        : ends(Posix::openCloseOnExecPipe())
     {
-        int fds[2];
-        if (::pipe(fds) != 0)
+        if (!ends.isValid())
             return;
 
-        readFd = fds[0];
-        writeFd = fds[1];
-
-        ::fcntl(readFd, F_SETFL, O_NONBLOCK);
-        ::fcntl(writeFd, F_SETFL, O_NONBLOCK);
-        ::fcntl(readFd, F_SETFD, FD_CLOEXEC);
-        ::fcntl(writeFd, F_SETFD, FD_CLOEXEC);
+        ::fcntl(ends.readEnd.get(), F_SETFL, O_NONBLOCK);
+        ::fcntl(ends.writeEnd.get(), F_SETFL, O_NONBLOCK);
     }
 
-    ~PipeWaker()
-    {
-        if (readFd >= 0)
-            ::close(readFd);
-        if (writeFd >= 0)
-            ::close(writeFd);
-    }
+    int readFd() const { return ends.readEnd.get(); }
 
     void wake()
     {
         char b = 1;
-        auto r = ::write(writeFd, &b, 1);
+        auto r = ::write(ends.writeEnd.get(), &b, 1);
         (void) r;
     }
 
     void drain()
     {
         char buf[64];
-        while (::read(readFd, buf, sizeof(buf)) > 0)
+        while (::read(readFd(), buf, sizeof(buf)) > 0)
         {
         }
     }
 
-    int readFd = -1;
-    int writeFd = -1;
+    Posix::FdPipe ends;
 };
 
 struct LoopSource
@@ -203,7 +192,7 @@ struct LoopState
     LoopState()
         : epollFd(::epoll_create1(EPOLL_CLOEXEC))
     {
-        watchLoopFd(epollFd, waker.readFd, POLLIN);
+        watchLoopFd(epollFd.get(), waker.readFd(), POLLIN);
     }
 
     // Before the descriptor closes, and before the image this copy lives in
@@ -211,22 +200,20 @@ struct LoopState
     ~LoopState()
     {
         detachFromRootLoop();
-
-        if (epollFd >= 0)
-            ::close(epollFd);
+        epollFd.reset();
     }
 
     void detachFromRootLoop()
     {
         if (auto* bridge = rootBridge.exchange(nullptr))
-            bridge->detach(epollFd);
+            bridge->detach(epollFd.get());
     }
 
     LoopState(const LoopState&) = delete;
     LoopState& operator=(const LoopState&) = delete;
 
     PipeWaker waker;
-    int epollFd = -1;
+    Posix::UniqueFd epollFd;
 
     Mutex mutex;
     Vector<Callback> queue;
@@ -319,9 +306,9 @@ void rewatchLoopFd(LoopState& loop, int fd)
     }
 
     if (watched)
-        watchLoopFd(loop.epollFd, fd, events);
+        watchLoopFd(loop.epollFd.get(), fd, events);
     else
-        unwatchLoopFd(loop.epollFd, fd);
+        unwatchLoopFd(loop.epollFd.get(), fd);
 }
 
 bool sourceWantsReadiness(const LoopSource& source, uint32_t ready)
@@ -341,7 +328,7 @@ struct DueSource
 void dispatchReadySources(LoopState& loop)
 {
     auto ready = Array<epoll_event, maxReadySourcesPerPump> {};
-    auto count = ::epoll_wait(loop.epollFd, ready.data(), ready.size(), 0);
+    auto count = ::epoll_wait(loop.epollFd.get(), ready.data(), ready.size(), 0);
 
     auto due = Vector<DueSource> {};
 
@@ -352,7 +339,7 @@ void dispatchReadySources(LoopState& loop)
         {
             auto fd = ready[i].data.fd;
 
-            if (fd == loop.waker.readFd)
+            if (fd == loop.waker.readFd())
                 continue;
 
             for (const auto& source: loop.sources)
@@ -391,7 +378,7 @@ void pumpLoopOnce(LoopState& loop)
 
 WaitResult waitForLoopActivity(const LoopState& loop, int timeoutMs)
 {
-    return waitForLoopFd(loop.epollFd, timeoutMs);
+    return waitForLoopFd(loop.epollFd.get(), timeoutMs);
 }
 
 void pumpLoopState(LoopState& loop)
@@ -427,7 +414,7 @@ void attachToRootLoop(LoopState& loop)
 
     loop.hosted = true;
     loop.rootBridge = bridge;
-    bridge->attach(loop.epollFd, pumpFromRootLoop, &loop);
+    bridge->attach(loop.epollFd.get(), pumpFromRootLoop, &loop);
 }
 
 // Root side. Another copy already running the root loop keeps it: a nested
@@ -534,7 +521,7 @@ void rootLoopStop()
 
 int getEventLoopFd()
 {
-    return getLoop().epollFd;
+    return getLoop().epollFd.get();
 }
 
 void pumpEventLoop()

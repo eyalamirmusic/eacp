@@ -115,9 +115,13 @@ if (EMSCRIPTEN)
     list(APPEND core_test_sources BrowserCallbackTests-Web.cpp)
 endif ()
 
-# Launches ModuleInfoHarness three ways; the web launches nothing.
+# Launches ModuleInfoHarness three ways; the web launches nothing. The
+# descriptor owner UniqueFdTests-Posix.cpp checks is observed through
+# close-on-exec pipes, which mean nothing where nothing is exec'd.
 if (NOT WIN32 AND NOT EMSCRIPTEN)
-    list(APPEND core_test_sources ModuleInfoTests-Posix.cpp)
+    list(APPEND core_test_sources
+            ModuleInfoTests-Posix.cpp
+            UniqueFdTests-Posix.cpp)
 endif ()
 
 if (APPLE AND NOT IOS)

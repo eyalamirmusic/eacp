@@ -1,4 +1,5 @@
 #include "Process.h"
+#include "../Threads/Async.h"
 #include "../Threads/Thread.h"
 
 namespace eacp::Processes

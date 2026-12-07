@@ -55,7 +55,10 @@ become U+FFFD, one per maximal subpart) and none failing:
   each unit came from, for platform shapers
 - Apple, plain C++ (`Core/Apple/CFStrings.h`): `toCFString(s)` — never null,
   NULs kept, invalid UTF-8 replaced; `toStdString(CFStringRef)` — null-safe;
-  `CFRef<T>` (`Core/Apple/CFRef.h`) — move-only owner of a +1 reference
+  `CFRef<T>` (`Core/Apple/CFRef.h`) — move-only owner of a +1 reference;
+  `Apple::PixelBufferLock` / `Apple::lockForReading(buffer)`
+  (`Core/Apple/PixelBufferLock.h`) — a CVPixelBuffer's base address locked for
+  a scope
 - Apple, Objective-C (`Core/ObjC/Strings.h`, which includes the above):
   `toNSString(s)` — never nil; `toStdString(NSString* | NSError* | NSData*)` —
   nil-safe
@@ -143,6 +146,10 @@ become U+FFFD, one per maximal subpart) and none failing:
   move-only owner of a kernel `HANDLE` closed with `CloseHandle`; null and
   `INVALID_HANDLE_VALUE` are both empty; `get`, `release`, `reset`, `put()`
   for out-parameters
+- `Posix::UniqueFd` (`UniqueFd.h`, POSIX sources only) — move-only owner of a
+  file descriptor closed with `close`; any negative value is empty; `get`,
+  `release`, `reset`. Beside it `openCloseOnExecPipe()` (an `FdPipe` of two
+  close-on-exec ends, both empty on failure) and `retryOnEintr(fn)`
 
 ## Time — `Core/Utils/Time.h` (`eacp::Time`)
 
@@ -169,6 +176,11 @@ become U+FFFD, one per maximal subpart) and none failing:
 
 - `Singleton::get<T>()` / `getImmortal<T>()` — function-static instance
 - `Pimpl<T>` — owning pointer-to-implementation
+- `CPtr<T, Free>` (`CDeleter.h`) — a `unique_ptr` freeing a C object with a C
+  function (`CPtr<FcPattern, FcPatternDestroy>`), never a deleter struct by
+  hand; on X11, `X11Reply<T>` / `x11Reply(reply)` own an xcb reply, error or
+  polled event and `x11EventAs<T>(event)` casts an event
+  (`Graphics/Window/X11Connection-Linux.h`)
 - `Random` — `getNext(min, max)`, `get<T>(min, max)`, optional seed
 - `Range<T>` — `start`/`length`, `end`, `contains`, `empty`
 - `FixedSizeAny<Size, Alignment>` (`FixedSizeAny.h`) — `std::any` with inline

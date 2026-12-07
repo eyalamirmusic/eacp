@@ -4,7 +4,9 @@
 #include "Camera.h"
 #include "CameraDevices-Apple.h"
 
+#include <eacp/Core/Apple/PixelBufferLock.h>
 #include <eacp/Core/ObjC/AutoReleasePool.h>
+#include <eacp/Core/ObjC/CFRef.h>
 #include <eacp/Core/ObjC/ObjC.h>
 #include <eacp/Core/ObjC/RuntimeClass.h>
 #include <eacp/Core/ObjC/Strings.h>
@@ -29,26 +31,17 @@ namespace eacp::Cameras
 // section guarding a retained CVPixelBuffer.
 struct LatestFrame
 {
-    ~LatestFrame()
-    {
-        if (current != nullptr)
-            CFRelease(current);
-    }
-
     void set(CVPixelBufferRef buffer)
     {
-        auto* retained = (CVPixelBufferRef) CFRetain(buffer);
-        CVPixelBufferRef previous = nullptr;
+        auto retained = CFRef<CVPixelBufferRef> {(CVPixelBufferRef) CFRetain(buffer)};
+        auto previous = CFRef<CVPixelBufferRef> {};
 
         {
             auto lock = Threads::ScopedLock {mutex};
-            previous = current;
-            current = retained;
+            previous = std::move(current);
+            current = std::move(retained);
             ++sequence;
         }
-
-        if (previous != nullptr)
-            CFRelease(previous);
     }
 
     // Returns the current buffer retained (caller releases), or null.
@@ -56,10 +49,10 @@ struct LatestFrame
     {
         auto lock = Threads::ScopedLock {mutex};
 
-        if (current != nullptr)
+        if (current)
             CFRetain(current);
 
-        return current;
+        return current.get();
     }
 
     // Copies the current frame into `out` as tightly packed BGRA when it is
@@ -67,25 +60,25 @@ struct LatestFrame
     // outside it so the capture thread is never blocked on the memcpy.
     bool copyInto(FramePixels& out)
     {
-        CVPixelBufferRef buffer = nullptr;
+        auto buffer = CFRef<CVPixelBufferRef> {};
         std::uint64_t copiedSequence = 0;
 
         {
             auto lock = Threads::ScopedLock {mutex};
 
-            if (current == nullptr || sequence == out.sequence)
+            if (!current || sequence == out.sequence)
                 return false;
 
-            buffer = (CVPixelBufferRef) CFRetain(current);
+            buffer.reset((CVPixelBufferRef) CFRetain(current));
             copiedSequence = sequence;
         }
 
-        CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
+        auto pixels = Apple::lockForReading(buffer);
 
         auto width = (int) CVPixelBufferGetWidth(buffer);
         auto height = (int) CVPixelBufferGetHeight(buffer);
         auto stride = (int) CVPixelBufferGetBytesPerRow(buffer);
-        const auto* base = (const std::uint8_t*) CVPixelBufferGetBaseAddress(buffer);
+        const auto* base = (const std::uint8_t*) pixels.baseAddress();
 
         out.width = width;
         out.height = height;
@@ -99,15 +92,12 @@ struct LatestFrame
                         base + y * stride,
                         (std::size_t) rowBytes);
 
-        CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
-        CFRelease(buffer);
-
         out.sequence = copiedSequence;
         return true;
     }
 
     Threads::Mutex mutex;
-    CVPixelBufferRef current = nullptr;
+    CFRef<CVPixelBufferRef> current;
     std::uint64_t sequence = 0;
 };
 
@@ -172,12 +162,12 @@ void cameraDelegateCaptureOutput(id self,
     if (!context->callback)
         return;
 
-    CVPixelBufferLockBaseAddress(pixelBuffer, kCVPixelBufferLock_ReadOnly);
+    auto pixels = Apple::lockForReading(pixelBuffer);
 
     auto width = (int) CVPixelBufferGetWidth(pixelBuffer);
     auto height = (int) CVPixelBufferGetHeight(pixelBuffer);
     auto bytesPerRow = (int) CVPixelBufferGetBytesPerRow(pixelBuffer);
-    auto base = (const std::uint8_t*) CVPixelBufferGetBaseAddress(pixelBuffer);
+    auto base = (const std::uint8_t*) pixels.baseAddress();
 
     auto presentation = CMSampleBufferGetPresentationTimeStamp(sampleBuffer);
     auto timestamp =
@@ -192,8 +182,6 @@ void cameraDelegateCaptureOutput(id self,
                              pixelBuffer);
 
     context->callback(frame);
-
-    CVPixelBufferUnlockBaseAddress(pixelBuffer, kCVPixelBufferLock_ReadOnly);
 }
 
 Class getCameraDelegateClass()

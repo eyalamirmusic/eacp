@@ -8,24 +8,9 @@ namespace eacp::Text::LinuxText
 {
 namespace
 {
-struct FontconfigPatternDeleter
-{
-    void operator()(FcPattern* pattern) const { FcPatternDestroy(pattern); }
-};
-
-struct FontconfigFontSetDeleter
-{
-    void operator()(FcFontSet* set) const { FcFontSetDestroy(set); }
-};
-
-struct FontconfigObjectSetDeleter
-{
-    void operator()(FcObjectSet* set) const { FcObjectSetDestroy(set); }
-};
-
-using FontconfigPattern = std::unique_ptr<FcPattern, FontconfigPatternDeleter>;
-using FontconfigFontSet = std::unique_ptr<FcFontSet, FontconfigFontSetDeleter>;
-using FontconfigObjectSet = std::unique_ptr<FcObjectSet, FontconfigObjectSetDeleter>;
+using FontconfigPattern = CPtr<FcPattern, FcPatternDestroy>;
+using FontconfigFontSet = CPtr<FcFontSet, FcFontSetDestroy>;
+using FontconfigObjectSet = CPtr<FcObjectSet, FcObjectSetDestroy>;
 
 std::string fontconfigString(const FcChar8* text)
 {

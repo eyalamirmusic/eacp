@@ -1,10 +1,15 @@
 #pragma once
 
-#include "../Threads/Async.h"
 #include "../Utils/Common.h"
 
 #include <functional>
 #include <string_view>
+
+namespace eacp::Threads
+{
+template <typename T>
+class Async;
+} // namespace eacp::Threads
 
 namespace eacp::Processes
 {

@@ -5,6 +5,10 @@
 #include "CoverageAtlas.h"
 #include "Gradient.h"
 
+#include <eacp/GPU/Codegen/Forward.h>
+#include <eacp/GPU/Frame/RenderPass.h>
+#include <eacp/GPU/Pipeline/RenderPipeline.h>
+
 namespace eacp::UI
 {
 class GradientRamps;
