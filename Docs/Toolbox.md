@@ -240,6 +240,10 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `Thread` — joining thread, `start`, `join`; `ThreadOptions` name
   ("EACP Thread"), priority (`Normal`) and `realtime` (`RealtimeOptions`,
   `forAudio`), a refusal falling back to `High` and reported by `isRealtime()`
+- `StopToken` — a `Thread` body that takes one (`StoppableCallback`) gets it
+  by value: `isStopRequested()`, `waitForStopRequest(MS)` (true when asked);
+  `Thread::requestStop`, `stop` (asks, then joins), and the destructor, move
+  assignment and `start` all stop a running body first
 - `launch(body, ThreadOptions)` (`Thread.h`) — the fire-and-forget thread,
   joined once finished and at shutdown, `restart()` included, by
   `joinLaunchedThreads()` as a `ShutdownOrder::last` callback;
