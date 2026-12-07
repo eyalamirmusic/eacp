@@ -153,10 +153,11 @@ if (EMSCRIPTEN)
     # The example apps and the quit harnesses, built without JSPI as an app
     # is. HelloNetwork in a browser shows the browser's own rules - CORS,
     # forbidden headers, opaque redirects - that the node-run cases cannot; a
-    # harness checks that a real exit with work in flight stays clean. Console
-    # and ZipDemo are examples of every platform, run unchanged.
+    # harness checks that a real exit with work in flight stays clean, and
+    # NoPumpWaitHarness that a refused wait keeps its contract. Console and
+    # ZipDemo are examples of every platform, run unchanged.
     foreach (app HelloLoop HelloNetwork QuitWithTimerHarness QuitWithFetchHarness
-            Console ZipDemo WebWindowHarness)
+            NoPumpWaitHarness Console ZipDemo WebWindowHarness)
         if (TARGET ${app})
             eacp_web_add_app_tests(${app})
         endif ()

@@ -94,9 +94,10 @@ bool canWaitForEventLoop();
 
 // Pumps the event loop in short slices until `ready()` returns true or
 // `timeout` elapses. Returns true if the predicate was met, false on
-// timeout, or at once where canWaitForEventLoop() is false. Must be called on
-// the main thread, and must not be re-entered from inside another event-loop
-// callback.
+// timeout. Where canWaitForEventLoop() is false it makes one pass over the
+// queue instead of waiting, and returns whether `ready()` then holds. Must be
+// called on the main thread, and must not be re-entered from inside another
+// event-loop callback.
 bool runEventLoopUntil(const std::function<bool()>& ready,
                        Time::MS timeout,
                        Time::MS slice = Time::MS {20});

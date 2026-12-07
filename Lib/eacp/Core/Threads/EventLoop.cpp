@@ -35,6 +35,14 @@ bool runEventLoopUntil(const std::function<bool()>& ready,
     if (ready())
         return true;
 
+    // A positive timeout would be refused, by throwing where the executable
+    // has no nested pump: one pass over what is queued is all it can do.
+    if (!canWaitForEventLoop())
+    {
+        runEventLoopFor(Time::MS {0});
+        return ready();
+    }
+
     auto deadline = Time::Deadline {timeout};
 
     while (!deadline.expired())
@@ -44,9 +52,6 @@ bool runEventLoopUntil(const std::function<bool()>& ready,
 
         if (ready())
             return true;
-
-        if (!canWaitForEventLoop())
-            return false;
     }
 
     return ready();

@@ -364,6 +364,12 @@ if (EMSCRIPTEN)
     target_link_libraries(QuitWithTimerHarness PRIVATE eacp-core)
     eacp_web_executable(QuitWithTimerHarness NO_GALLERY)
 
+    # Waits from main(), a callAsync callback and a browser handler without the
+    # nested pump, each of which must keep its documented contract.
+    add_executable(NoPumpWaitHarness NoPumpWaitHarness-Web.cpp)
+    target_link_libraries(NoPumpWaitHarness PRIVATE eacp-core)
+    eacp_web_executable(NoPumpWaitHarness NO_GALLERY)
+
     # Throws out of a main() suspended in a nested pump, which must end the run
     # at once with the message and a non-zero code (Tests/CMakeLists.txt).
     add_executable(ThrowFromMainHarness ThrowFromMainHarness-Web.cpp)
