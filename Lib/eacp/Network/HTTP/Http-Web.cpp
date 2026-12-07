@@ -326,10 +326,10 @@ std::string acceptWebHttpChunk(WebHttpTransfer& transfer, std::string_view chunk
     return {};
 }
 
-void startWebHttpTransfer(const Request& req,
-                          const std::string& filePath,
-                          std::int64_t resumeFrom,
-                          WebHttpDone done)
+int startWebHttpTransfer(const Request& req,
+                         const std::string& filePath,
+                         std::int64_t resumeFrom,
+                         WebHttpDone done)
 {
     auto& transfers = webHttpTransfers();
     auto id = transfers.nextId++;
@@ -352,9 +352,33 @@ void startWebHttpTransfer(const Request& req,
                         req.bodyFilePath.c_str(),
                         webHttpRedirectMode(req).c_str(),
                         webHttpCacheMode(req).c_str());
+    return id;
 }
 
-Response waitForWebHttp(const std::function<void(WebHttpDone)>& start)
+// A blocking wait the pump throws out of leaves its transfer running, still
+// holding the caller's DownloadProgress and destination file: it is ended
+// here, so nothing touches either once the wait has gone.
+struct WebHttpWaitGuard
+{
+    explicit WebHttpWaitGuard(int idToUse)
+        : id(idToUse)
+    {
+    }
+
+    ~WebHttpWaitGuard()
+    {
+        if (findWebHttpTransfer(id) != nullptr)
+            failWebHttp(id, "The blocking request was abandoned");
+    }
+
+    WebHttpWaitGuard(const WebHttpWaitGuard&) = delete;
+    WebHttpWaitGuard& operator=(const WebHttpWaitGuard&) = delete;
+
+    int id = 0;
+};
+
+// start begins exactly one transfer and returns its id.
+Response waitForWebHttp(const std::function<int(WebHttpDone)>& start)
 {
     if (!webHttpCanBlock())
         return webHttpFailure(
@@ -363,13 +387,16 @@ Response waitForWebHttp(const std::function<void(WebHttpDone)>& start)
             "directly (an input event, an animation frame): use asyncRequest or "
             "asyncDownload");
 
-    auto result = std::optional<Response> {};
-    start([&result](Response response) { result = std::move(response); });
+    // Shared with the completion, which is still queued when the pump throws
+    // after the transfer has finished.
+    auto result = std::make_shared<std::optional<Response>>();
+    auto keepResult = [result](Response response) { *result = std::move(response); };
+    auto guard = WebHttpWaitGuard {start(keepResult)};
 
-    while (!result)
+    while (!*result)
         Threads::runEventLoopFor(webHttpCheckInterval);
 
-    return std::move(*result);
+    return std::move(**result);
 }
 } // namespace
 } // namespace eacp::HTTP
@@ -458,7 +485,10 @@ void startWebDownload(const Request& req,
     auto offset = bytesToResumeFrom(req, filePath);
 
     if (offset <= 0)
-        return startWebHttpTransfer(req, filePath, 0, finish);
+    {
+        startWebHttpTransfer(req, filePath, 0, finish);
+        return;
+    }
 
     auto settle = [req, filePath, offset, finish](Response response)
     {
@@ -481,17 +511,20 @@ bool webHttpCanBlock()
 
 Response httpRequest(const Request& req)
 {
-    return waitForWebHttp([&req](WebHttpDone done)
-                          { startWebRequest(req, std::move(done)); });
+    auto start = [&req](const WebHttpDone& done)
+    { return startWebHttpTransfer(req, {}, 0, done); };
+
+    return waitForWebHttp(start);
 }
 
 Response downloadFileFrom(const Request& req,
                           const std::string& filePath,
                           std::int64_t resumeFrom)
 {
-    return waitForWebHttp(
-        [&](WebHttpDone done)
-        { startWebHttpTransfer(req, filePath, resumeFrom, std::move(done)); });
+    auto start = [&](const WebHttpDone& done)
+    { return startWebHttpTransfer(req, filePath, resumeFrom, done); };
+
+    return waitForWebHttp(start);
 }
 
 // One stream: chunk threads are what the split is for.

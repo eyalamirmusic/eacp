@@ -5,6 +5,7 @@
 #include <emscripten/em_js.h>
 #include <emscripten/emscripten.h>
 
+#include <filesystem>
 #include <functional>
 
 using namespace nano;
@@ -479,6 +480,54 @@ auto tParallel = test("WebHttpDownload/parallelChunksAreOneStream") = []
     auto path = tempPath("web-parallel.bin");
     check(req.downloadTo(path).statusCode == 200);
     check(readFile(path) == pattern(0, 2000000));
+};
+
+struct AbandonedWaitError
+{
+};
+
+std::uintmax_t sizeOnDisk(const std::string& path)
+{
+    auto error = std::error_code {};
+    auto size = std::filesystem::file_size(path, error);
+    return error ? 0 : size;
+}
+
+// A throw out of the pump a blocking download waits in ends its transfer:
+// the rest of the body arrives later and writes to neither the progress nor
+// the file.
+auto tAbandoned = test("WebHttpDownload/aThrowOutOfTheWaitEndsItsTransfer") = []
+{
+    auto path = tempPath("web-abandoned.bin");
+    auto progress = DownloadProgress {};
+    auto req = Request {url("/stall?total=100000&after=1000&ms=700")};
+    req.progress = &progress;
+
+    eacp::Threads::callAfter(eacp::Time::MS {300},
+                             [] { throw AbandonedWaitError {}; });
+
+    auto threw = false;
+
+    try
+    {
+        req.downloadTo(path);
+    }
+    catch (const AbandonedWaitError&)
+    {
+        threw = true;
+    }
+
+    check(threw);
+
+    auto receivedWhenAbandoned = progress.bytesReceived.load();
+    auto sizeWhenAbandoned = sizeOnDisk(path);
+    check(receivedWhenAbandoned == 1000);
+
+    eacp::Threads::runEventLoopFor(eacp::Time::MS {1200});
+
+    check(progress.bytesReceived.load() == receivedWhenAbandoned);
+    check(sizeOnDisk(path) == sizeWhenAbandoned);
+    check(!progress.done.load());
 };
 
 auto tExit = test("WebHttp/theRuntimeExitingSilencesATransfer") = []
