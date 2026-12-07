@@ -144,7 +144,11 @@ enum : std::uint8_t
 
     // WGSL has no overloading, so these are helpers defined once per argument
     // type and named after it (getWgslTypedHelperName).
-    wgslTypedHelper = 1 << 3
+    wgslTypedHelper = 1 << 3,
+
+    // WGSL's own function on an unsigned argument, but a typed helper as
+    // above on a signed one.
+    wgslSignedTypedHelper = 1 << 4
 };
 } // namespace BuiltinTraits
 
@@ -178,7 +182,9 @@ inline constexpr auto builtinCount =
 // Most of eacp's bit and packing helpers are WGSL's own functions under their
 // own names. Chrome on Metal lowers WGSL's asinh to Metal's, so it is a helper
 // on WGSL too; the normalized packs stay helpers there, as Chrome on Metal
-// rounds them differently from WGSL's formula (ShaderWgslHelpers.cpp).
+// rounds them differently from WGSL's formula (ShaderWgslHelpers.cpp), and so
+// is a signed extractBits, whose count of zero gives -1 for a negative value
+// there rather than 0.
 inline constexpr auto builtinTable = []
 {
     using namespace BuiltinTraits;
@@ -188,6 +194,7 @@ inline constexpr auto builtinTable = []
     constexpr auto exact = halfExact;
     constexpr auto genType = glslWidensScalars;
     constexpr auto typed = wgslTypedHelper;
+    constexpr auto signedTyped = wgslSignedTypedHelper;
     constexpr auto wgsl = [](std::string_view name)
     { return BuiltinSpellings {.wgsl = name}; };
 
@@ -297,7 +304,12 @@ inline constexpr auto builtinTable = []
          BitHelper,
          none,
          wgsl("firstTrailingBit")},
-        {ExtractBits, "eacpExtractBits", 3, BitHelper, none, wgsl("extractBits")},
+        {ExtractBits,
+         "eacpExtractBits",
+         3,
+         BitHelper,
+         signedTyped,
+         wgsl("extractBits")},
         {InsertBits, "eacpInsertBits", 4, BitHelper, none, wgsl("insertBits")},
         {UnpackHalf2,
          "eacpUnpackHalf2",

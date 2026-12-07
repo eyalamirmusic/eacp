@@ -169,14 +169,18 @@ std::string getWgslBitcastName(const std::string& name)
     return Strings::format("bitcast<{}>", spelling != nullptr ? spelling : target);
 }
 
-bool isWgslTypedHelper(const std::string& name)
+bool isWgslTypedHelper(const std::string& name, ValueType argument)
 {
-    return hasBuiltinTrait(name, BuiltinTraits::wgslTypedHelper);
+    if (hasBuiltinTrait(name, BuiltinTraits::wgslTypedHelper))
+        return true;
+
+    return isSignedInteger(argument)
+           && hasBuiltinTrait(name, BuiltinTraits::wgslSignedTypedHelper);
 }
 
 std::string getWgslTypedHelperName(const std::string& name, ValueType argument)
 {
-    if (!isWgslTypedHelper(name))
+    if (!isWgslTypedHelper(name, argument))
         return {};
 
     auto renamed = findBuiltinSpelling(Backend::WebGPU, name);

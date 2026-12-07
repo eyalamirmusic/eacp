@@ -70,7 +70,7 @@ std::string getCallName(Backend backend, const std::string& name);
 // WGSL has no overloading, so a helper defined per argument type is named after
 // it: eacpErf_float2 for eacpErf of a float2. Empty for a call that is not one.
 std::string getWgslTypedHelperName(const std::string& name, ValueType argument);
-bool isWgslTypedHelper(const std::string& name);
+bool isWgslTypedHelper(const std::string& name, ValueType argument);
 
 // WGSL divides no matrix by a scalar, so it is a helper per matrix type that
 // divides each column.

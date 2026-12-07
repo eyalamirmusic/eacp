@@ -164,8 +164,10 @@ constexpr auto wgslHelpers = Array<WgslHelper, 20> {{
 
 // One body per helper WGSL cannot overload, written once over the argument's
 // whole type {0}, so a vector runs it componentwise without a loop. The
-// helpers' own reasons are the C-family ones' (ShaderHelpers.cpp).
-constexpr auto wgslTypedHelperBodies = Array<WgslHelper, 5> {{
+// helpers' own reasons are the C-family ones' (ShaderHelpers.cpp), but for
+// extractBits, defined only over the signed integers: Chrome on Metal gives -1
+// for a count of zero there, where WGSL's clamped count of zero gives 0.
+constexpr auto wgslTypedHelperBodies = Array<WgslHelper, 6> {{
     {"asinh",
      "fn {1}(x: {0}) -> {0}\n"
      "{{\n"
@@ -201,6 +203,13 @@ constexpr auto wgslTypedHelperBodies = Array<WgslHelper, 5> {{
      "fn {1}(x: {0}) -> {0}\n"
      "{{\n"
      "    return log2(x) * 0.30102999566;\n"
+     "}}\n\n"},
+    {"eacpExtractBits",
+     "fn {1}(x: {0}, offset: u32, count: u32) -> {0}\n"
+     "{{\n"
+     "    let o = min(offset, 32u);\n"
+     "    let c = min(count, 32u - o);\n"
+     "    return select(extractBits(x, o, c), {0}(0), c == 0u);\n"
      "}}\n\n"},
 }};
 
@@ -258,7 +267,7 @@ std::string getWgslTypedHelperDefinitions(const ShaderGraph& graph)
         auto argument = graph.expr(expr.args[0]).type;
         auto name = getWgslTypedHelperName(expr.text, argument);
 
-        if (defined.contains(name))
+        if (name.empty() || defined.contains(name))
             continue;
 
         defined.add(name);

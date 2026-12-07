@@ -402,4 +402,31 @@ auto tHelpers = test("Wgsl/aHelperWgslLacksIsDefinedPerArgumentType") = []
     check(has(wgsl, "countOneBits(bitcast<u32>("));
     check(!has(wgsl, "fn eacpErf_float2"));
 };
+
+auto tSignedExtract =
+    test("Wgsl/aSignedExtractBitsIsAHelperAndAnUnsignedOneIsNot") = []
+{
+    auto builder = ShaderBuilder {};
+    auto input = builder.uintInputBuffer();
+    auto output = builder.uintOutputBuffer();
+    auto id = builder.threadId();
+    auto word = input[id];
+    auto signedPair = toInt(input.read2(id));
+
+    builder.write(output,
+                  id,
+                  extractBits(word, id, 3u)
+                      + toUInt(extractBits(toInt(word), 1u, id)
+                               + extractBits(signedPair, 2u, id).y()));
+
+    auto wgsl = emitWgsl(builder.graph());
+
+    check(has(wgsl, "fn extractBits_int(x: i32, offset: u32, count: u32) -> i32"),
+          wgsl);
+    check(has(wgsl,
+              "fn extractBits_int2(x: vec2<i32>, offset: u32, count: u32) -> "
+              "vec2<i32>"));
+    check(has(wgsl, "select(extractBits(x, o, c), vec2<i32>(0), c == 0u)"));
+    check(!has(wgsl, "fn extractBits_uint"));
+};
 } // namespace WgslCodegenTests

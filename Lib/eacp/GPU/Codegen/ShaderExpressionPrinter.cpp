@@ -435,10 +435,11 @@ std::string ExprPrinter::printSwizzle(const Expr& expr) const
 
 std::string ExprPrinter::printCall(const Expr& expr) const
 {
-    auto name =
-        backend == Backend::WebGPU && isWgslTypedHelper(expr.text)
+    auto typedName =
+        backend == Backend::WebGPU && !expr.args.empty()
             ? getWgslTypedHelperName(expr.text, graph.expr(expr.args[0]).type)
-            : getCallName(backend, expr.text);
+            : std::string {};
+    auto name = typedName.empty() ? getCallName(backend, expr.text) : typedName;
 
     return Strings::format(
         "{}({})", name, printArguments(expr, getBroadcastType(expr)));
