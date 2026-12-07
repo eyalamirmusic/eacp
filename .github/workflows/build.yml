@@ -539,6 +539,7 @@ jobs:
           -DCMAKE_CXX_SCAN_FOR_MODULES=OFF
           -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           -DEACP_WEB_TEST_NODE="$(command -v node)"
+          -DEACP_WEB_TEST_CASE_GROUPS="PackedHalf;Intrinsics"
 
       - name: Build
         run: cmake --build build
@@ -557,16 +558,22 @@ jobs:
             exit 1
           fi
 
-      # Everything but the GPUTests groups whose cases fail on SwiftShader
-      # alone: they pass on a hardware adapter (macOS's Metal) and are named
-      # here so each one is a decision, not a filter that grows quietly.
-      # Formats makes an RG16Unorm texture, which SwiftShader's device refuses
-      # (it has no texture-formats-tier1), and the page then hangs until the
-      # 300 s timeout. PackedHalf's packing cases and
+      # Everything but the GPUTests cases that fail on SwiftShader alone: they
+      # pass on a hardware adapter (macOS's Metal) and are named here so each
+      # one is a decision, not a filter that grows quietly. PackedHalf and
+      # Intrinsics are registered per case (EACP_WEB_TEST_CASE_GROUPS above),
+      # so only their failing cases are left out: the four packing cases and
       # Intrinsics/errorFunctionIsOddAboutZero get bit patterns from
-      # SwiftShader's half conversion and erf that are not the exact ones the
-      # cases check for.
+      # SwiftShader's half conversion and erf that are not the exact ones they
+      # check for. Formats stays out whole. SwiftShader has no
+      # texture-formats-tier1, so its RG16Unorm and RGBA16Unorm textures used
+      # to throw in the page and hang it until the 300 s timeout. The backend
+      # now refuses those formats up front, but refusing alone only turns the
+      # hang into a failure: the cases check that the texture is valid. They
+      # now also skip what Device::supportsTextureFormat and
+      # supportsRenderTarget refuse, which may be enough, but the group has
+      # not yet been seen green on SwiftShader, so it stays out until it is.
       - name: Test
         run: >
           ctest --test-dir build --output-on-failure -j 4
-          -E '^(Formats|PackedHalf|Intrinsics)$'
+          -E '^(Formats|PackedHalf/(packHalf2RoundTripsEveryPattern|writeHalf2IsThePackedStore|writeHalf4IsTheWidePackedStore|packHalf2NarrowsAsItsBackendRounds)|Intrinsics/errorFunctionIsOddAboutZero)$'

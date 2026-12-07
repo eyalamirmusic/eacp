@@ -1,9 +1,12 @@
 # Registers one ctest entry per case group of a web suite, each running
 # `<node> <suite>.js --test-group <group>`, or `<run_prefix> --test-group
 # <group>` where the suite runs in a page (run_prefix is then its headless
-# launch command). Included by the script eacp_web_discover_tests generates,
-# which sets target, node, executable, fixture, fixture_groups, run_prefix,
-# cmake_command and discover_script.
+# launch command). A group named in case_groups is registered one entry per
+# case instead, `<group>/<case>` running `--test <group>/<case>`, so a CI lane
+# can leave out one case rather than the group. Included by the script
+# eacp_web_discover_tests generates, which sets target, node, executable,
+# fixture, fixture_groups, case_groups, run_prefix, cmake_command and
+# discover_script.
 #
 # A suite whose cases cannot be listed - not built, a crash, nothing listed -
 # is one failing entry, <target>.discovery, rather than a quiet zero: that
@@ -42,23 +45,35 @@ if (DEFINED failure)
 endif ()
 
 string(REPLACE "\n" ";" names "${listed}")
-set(groups "")
+set(entries "")
 
 foreach (name IN LISTS names)
     string(REGEX REPLACE "/.*" "" group "${name}")
-    list(APPEND groups "${group}")
+
+    if (group IN_LIST case_groups)
+        list(APPEND entries "${name}")
+    else ()
+        list(APPEND entries "${group}")
+    endif ()
 endforeach ()
 
-list(REMOVE_DUPLICATES groups)
+list(REMOVE_DUPLICATES entries)
 
-foreach (group IN LISTS groups)
+foreach (entry IN LISTS entries)
+    string(REGEX REPLACE "/.*" "" group "${entry}")
+    set(filter --test-group "${entry}")
+
+    if (NOT entry STREQUAL group)
+        set(filter --test "${entry}")
+    endif ()
+
     if (run_prefix STREQUAL "")
-        add_test("${group}" ${node} "${executable}" --test-group "${group}")
+        add_test("${entry}" ${node} "${executable}" ${filter})
     else ()
-        add_test("${group}" ${run_prefix} --test-group "${group}")
+        add_test("${entry}" ${run_prefix} ${filter})
     endif ()
 
     if (NOT fixture STREQUAL "" AND group MATCHES "${fixture_groups}")
-        set_tests_properties("${group}" PROPERTIES FIXTURES_REQUIRED "${fixture}")
+        set_tests_properties("${entry}" PROPERTIES FIXTURES_REQUIRED "${fixture}")
     endif ()
 endforeach ()

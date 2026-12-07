@@ -65,6 +65,9 @@ if (NOT EACP_WEB_CHROME)
             "-DEACP_WEB_CHROME=<path> names one")
 endif ()
 
+set(EACP_WEB_TEST_CASE_GROUPS "" CACHE STRING
+        "Web test groups registered as one ctest entry per case")
+
 set(EACP_WEB_UNCAUGHT_EXCEPTION "${CMAKE_CURRENT_LIST_DIR}/Web/UncaughtException.js"
         CACHE INTERNAL "eacp web uncaught exception handling")
 
@@ -101,6 +104,7 @@ set(EACP_WEB_DISCOVER_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/Web/DiscoverTests.cmake"
 # NANO_TEST_GROUP_BY PREFIX does natively (Web/DiscoverTests.cmake). The
 # whole-suite entry NanoTest added is the caller's to ignore
 # (CTEST_CUSTOM_TESTS_IGNORE): this runs ahead of it, so it cannot change it.
+# A group named in EACP_WEB_TEST_CASE_GROUPS gets one entry per case instead.
 #
 # A target whose EACP_WEB_TEST_FIXTURE property names a ctest fixture has it
 # required by every group matching the regular expression in its
@@ -141,6 +145,7 @@ set(node ${EACP_WEB_TEST_NODE})
 set(executable [==[$<TARGET_FILE:${target}>]==])
 set(fixture [==[${fixture}]==])
 set(fixture_groups [==[${fixture_groups}]==])
+set(case_groups [==[${EACP_WEB_TEST_CASE_GROUPS}]==])
 set(run_prefix [==[${run_prefix}]==])
 set(cmake_command [==[${CMAKE_COMMAND}]==])
 set(discover_script [==[${EACP_WEB_DISCOVER_SCRIPT}]==])

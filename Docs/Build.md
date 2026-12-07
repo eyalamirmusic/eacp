@@ -429,6 +429,10 @@ cache variables are the target's own:
 - `EACP_WEB_CHROME` — the Chrome, found once at configure, that the
   `<app>Headless` ctest entries run in; those entries exist only when one is
   found, and a `STATUS` line says when none was.
+- `EACP_WEB_TEST_CASE_GROUPS` (default empty) — test groups of the web suites
+  registered as one ctest entry per case (`<group>/<case>`, run with
+  `--test`) rather than one per group, so that `ctest -E` can leave out a
+  single case. The web CI lane names `PackedHalf` and `Intrinsics`.
 - `EACP_WEB_SINGLE_FILE` (default `ON`) — links every executable that can run
   in a browser `-sSINGLE_FILE=1`, its wasm embedded in its `.js`, so its page,
   `<app>-run` and the `web-gallery` folder open from `file://` with no server.
