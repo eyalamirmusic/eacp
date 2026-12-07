@@ -60,6 +60,36 @@ auto tJoinFromDirectory = test("FilePath/joinFromDirectory") = []
     check(joined.str().find("//") == std::string::npos);
 };
 
+auto tJoinTakesEveryRightHandSide =
+    test("FilePath/operator/ takes literals, strings and another FilePath") = []
+{
+    const auto base = FilePath {"dir"};
+    const auto expected = FilePath {"dir/name"};
+    const auto text = std::string {"name"};
+    const auto view = std::string_view {"name"};
+    const char* pointer = "name";
+
+    check(base / "name" == expected);
+    check(base / text == expected);
+    check(base / view == expected);
+    check(base / pointer == expected);
+    check(base / FilePath {"name"} == expected);
+    check(FilePath {"dir/"} / FilePath {"name"} == expected);
+    check(FilePath {} / FilePath {"name"} == FilePath {"name"});
+    check(base / FilePath {"a"} / "b" / std::string {"c"} / std::string_view {"d"}
+          == FilePath {"dir/a/b/c/d"});
+};
+
+auto tJoinAppendsAnAbsoluteRightHandSide =
+    test("FilePath/operator/ appends an absolute right-hand side") = []
+{
+    const auto base = FilePath {"dir"};
+
+    check(base / "/abs" == FilePath {"dir//abs"});
+    check(base / FilePath {"/abs"} == FilePath {"dir//abs"});
+    check(base / std::string {"/abs"} == FilePath {"dir//abs"});
+};
+
 auto tParentDirectory = test("FilePath/parentDirectory") = []
 {
     check(FilePath {"dir/sub/image.png"}.parentDirectory().str() == "dir/sub");

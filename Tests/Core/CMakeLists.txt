@@ -29,6 +29,7 @@ set(core_test_sources
         FilesCopyMoveTests.cpp
         FilesIsWithinTests.cpp
         FilesQueryTests.cpp
+        FilesResolveTests.cpp
         # Only the paths refused before anything is launched, and the targets
         # computed for the launch; nothing here starts a file manager.
         FilesOpenTests.cpp
