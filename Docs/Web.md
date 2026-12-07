@@ -349,7 +349,12 @@ own work, so a blocking call — `httpRequest`, `OnlineResource::fetch`,
 pump completes, as on Linux and macOS (Windows posts `WM_QUIT` again, so there
 it does not). Not linked,
 `runFor(0)` drains what is queued and returns, and any positive timeout prints
-an error naming `eacp-core-nested-pump` and throws `std::logic_error`.
+an error naming `eacp-core-nested-pump` and throws `std::logic_error`: a direct
+nested pump is the executable's mistake. What waits on one keeps its own
+contract instead, as in a handler (below): `canWaitForEventLoop()` is false
+everywhere in such an executable, so `runEventLoopUntil`, `flushMessageThread`
+and `Async::waitFor` make one `runFor(0)` pass and never hand it a positive
+timeout, and the blocking network calls fail with their usual message.
 
 Only `main()` is a JSPI promising export, so only `main()`'s stack can
 suspend. Every other way in — a DOM event, an animation frame (and so a
@@ -362,10 +367,11 @@ the page having one thread) and once it has returned (a `postRun` clears it).
 `Threads::canWaitForEventLoop()` reports it. In a handler, a blocking call is
 refused and the handler carries on: `runFor` with a positive timeout prints
 once that the wait is skipped, drains what is queued and returns false;
-`runEventLoopUntil` gives up after that one slice; `flushMessageThread` makes
+`runEventLoopUntil` makes one `runFor(0)` pass and returns whether the
+predicate then holds; `flushMessageThread` makes
 one `runFor(0)` pass, which runs everything posted before it, and so still
-returns true; `Async::waitFor` throws
-`AsyncError` unless the value is already there; the blocking network calls fail
+returns true; `Async::waitFor` makes the same pass and throws
+`AsyncError` unless the value is then there; the blocking network calls fail
 at once with their usual message; and the GPU waits take the path an
 executable without the pump takes. Work handed on with `callAsync` (a `Timer`,
 `callAfter`, a `DisplayLink` tick, an HTTP reply all arrive that way) runs in
@@ -651,8 +657,11 @@ itself (`ShaderBuilder` picks `ShaderBackend::WebGPU` on the web).
 - **Reading back needs the nested pump.** `Buffer::read`, `Texture::read`,
   `CommandBuffer::wait`/`commit`, a shader's compile messages and a
   pipeline's validation wait for a callback, which an executable linked with
-  `eacp-core-nested-pump` does by suspending through JSPI. Without it
-  `Device::supportsReadback()` is false, the reads leave their destination as
+  `eacp-core-nested-pump` does by suspending through JSPI, and only on
+  `main()`'s stack. Without it, and with it in an animation frame, a DOM
+  handler or a canvas frame (below), `Device::supportsReadback()` is false (it
+  answers for where it is called, not for the executable), the reads leave
+  their destination as
   it was (with a message, once), `GPUView::renderNativeContent` returns an
   empty image, the waits return at once, and a texture or pipeline counts as
   valid until the device answers on a later turn - then a refused one turns
@@ -682,6 +691,15 @@ itself (`ShaderBuilder` picks `ShaderBackend::WebGPU` on the web).
   takes a shader's MSL, HLSL, GLSL and WGSL and keeps the one the platform's
   backend compiles, so an example such as `Triangle` carries all four and no
   web branch.
+- **Where Chrome on Metal strays from WGSL, the codegen does not call the
+  built-in.** Chrome lowers WGSL to MSL there, and a few built-ins come out
+  as Metal computes them rather than as WGSL defines them: `asinh` cancels for
+  a negative argument, the normalized packs round differently, and a signed
+  `extractBits` whose clamped count is 0 gives -1 for a negative value where
+  WGSL says 0. Each is a helper in the emitted WGSL instead
+  (`ShaderWgslHelpers.cpp`; for `extractBits` only on `i32` and its vectors,
+  as `extractBits_int`, `extractBits_int2`, ...), so `WgslIntrinsics` and the
+  other GPU groups match their CPU twins on Metal.
 
 Headless Chrome on macOS exposes WebGPU (Metal) only with its GPU process:
 `Launch.mjs headless --webgpu` drops the `--disable-gpu` every other run gets
@@ -896,7 +914,7 @@ is aborted or something calls into it after it exited (`Aborted`, `aborted:`,
 from Emscripten's `ASSERTIONS`, which a Debug build has; a Release web build
 prints none of them, so there the entries check little beyond the exit code
 and the timeout. The node entries are the point: the path real apps take
-is tested on a machine without Chrome. `Tests/CMakeLists.txt` registers these seven first:
+is tested on a machine without Chrome. `Tests/CMakeLists.txt` registers these eight first:
 
 - `HelloLoop` runs `callAsync`, `callAfter` and a `Timer` on the page's loop
   in order and quits.
@@ -909,6 +927,13 @@ is tested on a machine without Chrome. `Tests/CMakeLists.txt` registers these se
 - `QuitWithTimerHarness` (`Tests/Core/QuitWithTimerHarness-Web.cpp`) quits
   with a static `Threads::Timer` alive, whose teardown during static
   destruction must not abort the exit.
+- `NoPumpWaitHarness` (`Tests/Core/NoPumpWaitHarness-Web.cpp`) checks the
+  refused waits of "The nested pump" from `main()`, from a `callAsync`
+  callback and from a `setTimeout` handler: `Async::waitFor` throws
+  `AsyncError` (and returns a value a queued callback resolves),
+  `runEventLoopUntil` returns false at once without throwing (and true when a
+  queued callback satisfies it), and a direct `runEventLoopFor` with a
+  positive timeout throws `std::logic_error`.
 - `QuitWithFetchHarness` (`Tests/Network/QuitWithFetchHarness-Web.cpp`)
   starts an `asyncRequest` the server answers only after 800 ms and opens a
   `WebSocket::Connection`; at 200 ms it sends a message, releases the
@@ -985,9 +1010,12 @@ leaves its destination alone, and that a snapshot is empty. Its device is
 requested without `texture-formats-tier1`, `-tier2` and
 `rg11b10ufloat-renderable` (`WithheldFeatures-Web.js` sets
 `Module.eacpWebGPUWithheldFeatures`, which `WebGPU.js` leaves out of the
-request), so the format cases meet a device without them on any adapter. The cases a backend
-feature the web lacks is behind fail rather than skip, and are listed in
-`plan.md` (Phase 3, open items).
+request), so the format cases meet a device without them on any adapter.
+Elsewhere in `GPUTests` a case behind a backend feature the web lacks skips
+where a `Device` query says the device has none (`supportsOcclusionQueries`,
+`supportsClampToBorder`, `supportsMultisampledSampleableDepth`,
+`supportsTextureFormat`, `supportsRenderTarget`); those gaps are listed under
+"Not there yet".
 
 `TextTests` (120 cases, the Linux bidi shaping cases among them) and
 `SVGImageTests` (23) are pages in the same way, each group in headless Chrome
@@ -1007,29 +1035,60 @@ CI's web lane (`build-web` in `.github/workflows/build.yml`, Ubuntu,
 `Debug`) runs all of this, `GPUTests` on SwiftShader (see "The GPU"). Its
 `Show the WebGPU device` step runs `GPU/aDeviceIsPresentWhenRequired` in a
 page and fails on `no WebGPU device`,
-because `EACP_REQUIRE_GPU` cannot reach a page's environment. Three groups
-fail on SwiftShader and pass on Metal, and the lane excludes them by name:
-`Formats` makes an RG16Unorm texture the device has no
-`texture-formats-tier1` for, which throws in the page and leaves it hanging
-until the 300 s timeout, and `PackedHalf` (the four packing cases) and
+because `EACP_REQUIRE_GPU` cannot reach a page's environment. A few cases
+fail on SwiftShader and pass on Metal, and the lane excludes them by name.
+It configures with `-DEACP_WEB_TEST_CASE_GROUPS="PackedHalf;Intrinsics"`, so
+those two groups are one ctest entry per case and only their failing cases
+are left out: the four packing cases of `PackedHalf`
+(`packHalf2RoundTripsEveryPattern`, `writeHalf2IsThePackedStore`,
+`writeHalf4IsTheWidePackedStore`, `packHalf2NarrowsAsItsBackendRounds`) and
 `Intrinsics/errorFunctionIsOddAboutZero` get bit patterns from SwiftShader
-that are not the exact ones they check for.
+that are not the exact ones they check for. `Formats` is still left out
+whole. Its RG16Unorm and RGBA16Unorm textures need `texture-formats-tier1`,
+which SwiftShader lacks, and used to throw in the page and hang it until the
+300 s timeout. The backend now refuses such a texture or pipeline up front,
+but refusing alone only turns the hang into a failure, the cases checking
+that the texture is valid. They now also skip a format `supportsTextureFormat`
+or `supportsRenderTarget` refuses, which may be enough, but the group has not
+yet been seen green on SwiftShader, so it stays out until it is.
 
 ## Not there yet
 
 - **Graphics.** Windows, views, input, the GPU, text, UI and SVG are there,
   but no 2D `Context`, so of `Apps/GPU` only the examples with no 2D overlay
-  build (`plan.md` is the roadmap to the rest). No colour emoji or CJK face is
+  build, and `AlertDemo` does not build. No colour emoji or CJK face is
   bundled, and the in-window menu bar is not drawn. No
   `TouchEvent`s (a finger is the left button), no `Magnify` from a pinch, no
   gamepads, image cursors are the arrow, and a presenting view smaller than
-  its window still gets the whole canvas.
+  its window still gets the whole canvas (per-view canvases stacked over the
+  window's would match the subsurface model). A canvas size the page or full
+  screen imposes skips the window's size constraint. Desktop-sized layouts
+  (`WidgetGallery`) overlap in a short canvas. The component-tier
+  `Apps/Graphics` apps build on the web but are still kept off Linux
+  (`EACP_HAS_TEXT AND NOT LINUX` in `Apps/CMakeLists.txt`), where they have
+  never been built.
 - **GPU gaps.** No occlusion queries, GPU timestamps, GPU mip generation,
   layered rendering, count-driven indirect draws, border-colour sampling,
   multisampled sampleable depth, storage binds off WebGPU's 256-byte offset
   grid, or worker-thread `Device`s; every `Device` shares the page's one
   device and queue. `CpuCompute` builds but starts a thread, which the web
-  refuses.
+  refuses. A canvas's `copyDrawable` works only with `setReadableDrawable`,
+  and there is no `Buffer::readAsync` for an app without the nested pump.
+- **Roadmap.** In rough order: touch through pointer events, the Gamepad API
+  for `GameInput`, CSS cursors, the clipboard through the paste event and
+  `navigator.clipboard`, alerts as an in-page dialog, file pickers through
+  `<input type=file>` and downloads, a menu bar; `WebView` as an `<iframe>`
+  with a `postMessage` bridge for `ScriptHost`; a Canvas2D `Context`
+  (`EACP_HAS_CONTEXT`), for `AlertDemo` and the `Apps/GPU` overlays; the camera
+  through `getUserMedia` (`EACP_HAS_CAPTURE`) and video through WebCodecs;
+  persistence and opt-in threads (below). Servers, sockets, IPC, plugins and
+  Core ML stay out for good.
+- **Known and left alone.** `TaskGroup::wait()` from a task can still return
+  early when the group's remaining task is further up the same stack. The
+  network examples' defaults depend on httpbingo.org staying up and
+  CORS-friendly; their ctest entries do not. `ThreadPool::stop()` resetting
+  `mainThreadRunPending`, and a pending `callAfter` no longer keeping node
+  alive after `main()` returns, have no test.
 - **Persistence.** The in-memory file system is all there is; nothing written
   in a page survives it.
 - **Threads, opt-in.** A cross-origin isolated page could have them; the
@@ -1041,3 +1100,15 @@ that are not the exact ones they check for.
   untried. The nested pump has run in Chrome (`GPUTests`, the `NESTED_PUMP`
   GPU examples), and WebGPU on macOS's Metal adapter and Chrome's SwiftShader
   on Linux.
+- **Not yet verified.** A `devicePixelRatio` change while running (zoom, a
+  move between displays): 2x was checked only as a launch flag. Trusted input
+  in a visible browser, full screen and pointer lock (which need a user
+  gesture): only synthesised events in headless Chrome. A `GPUView` resize,
+  scale change, transparency and MSAA on a real page; `HotReloadGPU` beyond a
+  static check. Release web builds of the GPU suite, and the after-exit test
+  patterns there (they print nothing in Release). In a browser, only the
+  network app entries ran: the timeouts other than the whole-request one,
+  cancel, the size limit, resume, zip unpacking and the WebSocket failure
+  paths pass under node only. A node 24 list passed as `EACP_WEB_TEST_NODE`;
+  the no-Chrome `STATUS` path, the Chrome search on Windows hosts, and
+  `Launch.mjs browser` (`<app>-run`) on Windows and Linux.

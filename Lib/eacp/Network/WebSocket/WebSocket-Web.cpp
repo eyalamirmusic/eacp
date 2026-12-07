@@ -39,7 +39,7 @@ std::map<int, WebSocketWebState>& webSocketWebStates()
     return states;
 }
 
-WebSocketWebState* findWebSocketWebState(int id)
+WebSocketWebState* webSocketWebFindState(int id)
 {
     auto& states = webSocketWebStates();
     auto found = states.find(id);
@@ -47,7 +47,7 @@ WebSocketWebState* findWebSocketWebState(int id)
 }
 
 // The terminal report: once, and the browser's socket is let go with it.
-void failWebSocketWeb(int id, WebSocketWebState& state, const std::string& error)
+void webSocketWebFail(int id, WebSocketWebState& state, const std::string& error)
 {
     if (std::exchange(state.ended, true))
         return;
@@ -140,7 +140,7 @@ extern "C"
     EMSCRIPTEN_KEEPALIVE void eacp_web_socket_opened(int id, const char* protocol)
     {
         using namespace eacp::WebSocket;
-        auto* state = findWebSocketWebState(id);
+        auto* state = webSocketWebFindState(id);
 
         if (state == nullptr || state->ended)
             return;
@@ -152,13 +152,13 @@ extern "C"
         eacp_web_socket_message(int id, const char* data, int length, int binary)
     {
         using namespace eacp::WebSocket;
-        auto* state = findWebSocketWebState(id);
+        auto* state = webSocketWebFindState(id);
 
         if (state == nullptr || state->ended)
             return;
 
         if (length > state->maxMessageSize)
-            return failWebSocketWeb(id, *state, "message exceeds maxMessageSize");
+            return webSocketWebFail(id, *state, "message exceeds maxMessageSize");
 
         auto message = Message {};
         message.data.assign(data, (std::size_t) length);
@@ -170,7 +170,7 @@ extern "C"
         eacp_web_socket_closed(int id, int code, const char* reason)
     {
         using namespace eacp::WebSocket;
-        auto* state = findWebSocketWebState(id);
+        auto* state = webSocketWebFindState(id);
 
         if (state == nullptr || std::exchange(state->ended, true))
             return;
@@ -182,7 +182,7 @@ extern "C"
     {
         using namespace eacp::WebSocket;
 
-        if (auto* state = findWebSocketWebState(id))
-            failWebSocketWeb(id, *state, error);
+        if (auto* state = webSocketWebFindState(id))
+            webSocketWebFail(id, *state, error);
     }
 }

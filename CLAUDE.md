@@ -144,8 +144,9 @@ are checked before `UNIX`, which both also set.
   `web-gallery`, the browser loop and `run()`/`quit()`, the nested pump,
   threadless fallbacks, `fetch()`/`WebSocket` limits, canvas windows and
   input, WebGPU, bundled fonts, the node and headless-Chrome test suites) →
-  `Docs/Web.md`, with configure options in `Docs/Build.md`, "Web", the WebGPU
-  backend in `Lib/eacp/GPU/README.md`, "The web", and the roadmap in `plan.md`
+  `Docs/Web.md` (its open items and roadmap under "Not there yet"), with
+  configure options in `Docs/Build.md`, "Web", and the WebGPU backend in
+  `Lib/eacp/GPU/README.md`, "The web"
 - GPU module: backends, shaders, precompiled shaders, frame redirect, CPU
   compute semantics, DXC at run time, Vulkan and WebGPU detail →
   `Lib/eacp/GPU/README.md`
