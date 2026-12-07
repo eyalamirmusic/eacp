@@ -311,6 +311,22 @@ void describeVertexBuffers(const VertexLayout& layout, PipelineParts& parts)
         parts.buffers.clear();
 }
 
+// A colour format the device has no feature for is a TypeError WebGPU throws
+// in the page, not a pipeline it refuses, so it is refused here first.
+bool deviceRendersEveryTarget(const Device& device,
+                              const RenderPipelineDescriptor& descriptor)
+{
+    for (auto index = 0; index < descriptor.colorTargetCount(); ++index)
+    {
+        const auto format = textureFormatFor(descriptor.colorTarget(index).format);
+
+        if (!device.supportsRenderTarget(format))
+            return false;
+    }
+
+    return true;
+}
+
 void describeColorTargets(const RenderPipelineDescriptor& descriptor,
                           bool hasFragment,
                           PipelineParts& parts)
@@ -382,6 +398,15 @@ struct RenderPipeline::Native
 
         if (!context.isValid() || library == nullptr || !library->isValid())
             return;
+
+        if (!deviceRendersEveryTarget(device, descriptor))
+        {
+            LOG("WebGPU: the device lacks the feature a colour target's format "
+                "needs (texture-formats-tier1 for 16-bit unorm, "
+                "rg11b10ufloat-renderable for RG11B10), so the pipeline is "
+                "invalid");
+            return;
+        }
 
         auto* compiled = static_cast<WebGPUShaderProgram*>(library->nativeLibrary());
 

@@ -5592,8 +5592,10 @@ text on every platform (`WgslCodegenTests.cpp`).
   keepalive would abort an app that quits before the answer comes. A texture
   format WebGPU only creates with a feature - the 16-bit unorm ones need
   `texture-formats-tier1`, an RG11B10 render target
-  `rg11b10ufloat-renderable` - is refused up front on a device without it.
-  Ordering needs no wait: the queue runs submissions in order and
+  `rg11b10ufloat-renderable` - is refused up front on a device without it,
+  as is a render pipeline with such a colour target, since WebGPU would throw
+  rather than hand back an invalid object. `Device::supportsTextureFormat` and
+  `supportsRenderTarget` say so beforehand. Ordering needs no wait: the queue runs submissions in order and
   `queue.writeBuffer`/`writeTexture` (what `update` is) land ahead of
   everything submitted after them. `writeBuffer` takes whole words, so a
   `Buffer::update` off that grid writes the words it covers whole and edits

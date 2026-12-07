@@ -156,10 +156,19 @@ public:
     bool isValid() const;
 
     // Whether Buffer::read, Texture::read, readSubresource and
-    // GPUView::renderNativeContent can bring bytes back from the GPU here. True
-    // on every valid native device. False on the web unless the executable
-    // links eacp-core-nested-pump, where each of them would have to wait for
-    // the GPU: the reads then leave dst as it was and a snapshot is empty.
+    // GPUView::renderNativeContent can bring bytes back from the GPU from where
+    // this is called. True on every valid native device, wherever it is asked.
+    // On the web each of them has to wait for the GPU, which only main()'s own
+    // stack can do, by suspending through JSPI. So it is false in an executable
+    // that does not link eacp-core-nested-pump, and in one that does it is
+    // false whenever the code running is not on main()'s stack: in an
+    // animation frame (a GPUView's render), a DOM event handler (a View's
+    // mouseDown), or any other callback the browser makes directly. It is
+    // false inside a GPUView's canvas frame even on main()'s stack, and true in
+    // work callAsync hands to a running loop, which the pump runs there
+    // (Docs/Web.md, "The nested pump" and "The GPU"). Ask it where the read is
+    // made rather than once at startup. Where it is false the reads leave dst
+    // as it was and a snapshot is empty.
     bool supportsReadback() const;
 
     // How many times the backend device under this Device was rebuilt after a
@@ -205,6 +214,26 @@ public:
     // the file - has to make it before it asks for the texture rather than by
     // finding out afterwards.
     bool supportsBlockCompression() const;
+
+    // Whether a texture of this format can be created, uploaded and sampled (or
+    // read, for an integer format) on this device. True for every uncompressed
+    // format on Metal, and for the block formats where supportsBlockCompression
+    // is; on D3D12 the driver's D3D12_FORMAT_SUPPORT1_TEXTURE2D; on Vulkan
+    // VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT. On the web the 16-bit unorm formats
+    // need texture-formats-tier1 and the block formats texture-compression-bc,
+    // which not every adapter has (Chrome's SwiftShader has neither). A
+    // texture asked for in a format the device refuses is invalid. An invalid
+    // Device answers no.
+    bool supportsTextureFormat(TextureFormat format) const;
+
+    // Whether a pass can render into a texture of this format: a renderTarget
+    // texture in it is created rather than invalid. Never a block format or
+    // RGB9E5Float (isRenderableFormat); past that, every format
+    // supportsTextureFormat takes on Metal; on D3D12 the driver's
+    // D3D12_FORMAT_SUPPORT1_RENDER_TARGET; on Vulkan
+    // VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT. On the web an RG11B10Float target
+    // also needs rg11b10ufloat-renderable. An invalid Device answers no.
+    bool supportsRenderTarget(TextureFormat format) const;
 
     // The grid a ranged storage-buffer bind's offset has to sit on, in bytes -
     // ComputePass::setInputBuffer/setOutputBuffer over a BufferRange, and

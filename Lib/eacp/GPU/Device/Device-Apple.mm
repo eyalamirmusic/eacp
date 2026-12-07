@@ -255,6 +255,22 @@ bool Device::supportsBlockCompression() const
     return false;
 }
 
+// Every uncompressed format eacp names is one every Metal GPU it runs on
+// creates, samples and, where isRenderableFormat says so, renders into; the
+// block formats are the one family that varies.
+bool Device::supportsTextureFormat(TextureFormat format) const
+{
+    if (isCompressedFormat(format))
+        return supportsBlockCompression();
+
+    return isValid();
+}
+
+bool Device::supportsRenderTarget(TextureFormat format) const
+{
+    return isRenderableFormat(format) && supportsTextureFormat(format);
+}
+
 // Nothing to ask the device. Metal aligns a setBuffer offset to four bytes on
 // every GPU eacp runs on, so the grid is the API's own and a range on it binds
 // here whatever the hardware. Vulkan is where this varies, which is why it is a

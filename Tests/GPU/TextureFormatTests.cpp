@@ -40,6 +40,18 @@ bool canTest()
     return Device::shared().isValid();
 }
 
+// A format the device refuses is skipped rather than failed: on the web the
+// 16-bit unorm ones need a feature not every adapter has.
+bool canSample(TextureFormat format)
+{
+    return Device::shared().supportsTextureFormat(format);
+}
+
+bool canRenderInto(TextureFormat format)
+{
+    return Device::shared().supportsRenderTarget(format);
+}
+
 struct QuadVertex
 {
     float position[2];
@@ -712,6 +724,9 @@ auto tFormatRoundTrip = test("Formats/everyNewFormatUploadsAndReadsBack") = []
 
     for (const auto format: newUncompressed)
     {
+        if (!canSample(format))
+            continue;
+
         const auto stride = bytesPerPixel(format);
         auto bytes = Vector<std::uint8_t> {};
 
@@ -730,6 +745,9 @@ auto tFormatRoundTrip = test("Formats/everyNewFormatUploadsAndReadsBack") = []
 
         for (const auto renderTarget: {false, true})
         {
+            if (renderTarget && !canRenderInto(format))
+                continue;
+
             auto texture = makeTexture(format,
                                        targetSize,
                                        targetSize,
@@ -866,6 +884,9 @@ auto tFormatPackedSample = test("Formats/sixteenBitAndPackedFormatsSample") = []
 
     for (const auto& item: cases)
     {
+        if (!canSample(item.format))
+            continue;
+
         const auto stride = bytesPerPixel(item.format);
         auto pixels = Vector<std::uint8_t> {};
 
@@ -971,6 +992,9 @@ auto tFormatFloatTargets = test("Formats/aPassDrawsIntoEachNewFloatFormat") = []
 
     for (const auto format: floatTargets)
     {
+        if (!canRenderInto(format))
+            continue;
+
         auto pipeline = makePipeline(library, pixelFormatFor(format));
         check(pipeline.isValid());
 
@@ -1277,6 +1301,53 @@ auto tFormatKernelAnswers =
         check(device.supportsMipGeneration(TextureFormat::RGB10A2Unorm));
         check(device.supportsMipGeneration(TextureFormat::RG11B10Float));
     }
+};
+
+auto tFormatDeviceAnswers = test("Formats/theDeviceSaysWhichFormatsItTakes") = []
+{
+    if (!canTest())
+        return;
+
+    auto& device = Device::shared();
+
+    for (auto value = 0; value <= (int) lastFormat; ++value)
+    {
+        const auto format = (TextureFormat) value;
+
+        if (device.supportsRenderTarget(format))
+        {
+            check(isRenderableFormat(format));
+            check(device.supportsTextureFormat(format));
+        }
+
+        if (device.supportsComputeWrite(format))
+            check(device.supportsTextureFormat(format));
+
+        if (isCompressedFormat(format) && !device.supportsBlockCompression())
+            check(!device.supportsTextureFormat(format));
+
+        if constexpr (Platform::isApple())
+        {
+            if (!isCompressedFormat(format))
+                check(device.supportsTextureFormat(format));
+
+            if (isRenderableFormat(format))
+                check(device.supportsRenderTarget(format));
+        }
+    }
+
+    for (const auto format: {TextureFormat::RGBA8Unorm,
+                             TextureFormat::BGRA8Unorm,
+                             TextureFormat::RGBA16Float,
+                             TextureFormat::RGB10A2Unorm})
+    {
+        check(device.supportsTextureFormat(format));
+        check(device.supportsRenderTarget(format));
+    }
+
+    check(device.supportsTextureFormat(TextureFormat::RG11B10Float));
+    check(device.supportsTextureFormat(TextureFormat::RGB9E5Float));
+    check(!device.supportsRenderTarget(TextureFormat::RGB9E5Float));
 };
 
 auto tFormatKernelWrites = test("Formats/aKernelWritesTheNewFormats") = []

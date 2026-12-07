@@ -281,6 +281,31 @@ bool Device::supportsComputeWrite(TextureFormat format) const
 
 namespace
 {
+bool hasOptimalTilingFeature(TextureFormat format, VkFormatFeatureFlags feature)
+{
+    VkFormatProperties properties = {};
+    vkGetPhysicalDeviceFormatProperties(
+        getVulkanShared().getPhysicalDevice(), toVkFormat(format), &properties);
+
+    return (properties.optimalTilingFeatures & feature) == feature;
+}
+} // namespace
+
+bool Device::supportsTextureFormat(TextureFormat format) const
+{
+    return isValid()
+           && hasOptimalTilingFeature(format, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
+}
+
+bool Device::supportsRenderTarget(TextureFormat format) const
+{
+    return isValid() && isRenderableFormat(format)
+           && hasOptimalTilingFeature(format,
+                                      VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT);
+}
+
+namespace
+{
 // The formats SPIR-V's Shader capability declares an image in; every other
 // qualifier needs StorageImageExtendedFormats. A write-only image is declared
 // with no qualifier at all, so only a read-write one asks.

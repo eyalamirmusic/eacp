@@ -5,6 +5,7 @@
 #include "../WebGPU/WebGPUContext.h"
 
 #include <algorithm>
+#include <optional>
 
 namespace eacp::GPU
 {
@@ -64,6 +65,52 @@ bool Device::supportsSampleCount(int count) const
 bool Device::supportsBlockCompression() const
 {
     return impl->context.hasFeature(wgpu::FeatureName::TextureCompressionBC);
+}
+
+namespace
+{
+// The formats WebGPU creates only with a feature enabled, which it refuses
+// with a thrown TypeError or a validation error rather than an object eacp
+// could see is invalid: the 16-bit unorm ones need texture-formats-tier1, and
+// RG11B10 drawn into needs rg11b10ufloat-renderable.
+std::optional<wgpu::FeatureName> featureNeededFor(TextureFormat format,
+                                                  bool renderTarget)
+{
+    switch (format)
+    {
+        case TextureFormat::R16Unorm:
+        case TextureFormat::RG16Unorm:
+        case TextureFormat::RGBA16Unorm:
+            return wgpu::FeatureName::TextureFormatsTier1;
+        case TextureFormat::RG11B10Float:
+            if (renderTarget)
+                return wgpu::FeatureName::RG11B10UfloatRenderable;
+            return std::nullopt;
+        default:
+            return std::nullopt;
+    }
+}
+} // namespace
+
+bool Device::supportsTextureFormat(TextureFormat format) const
+{
+    if (!isValid() || toWGPUFormat(format) == wgpu::TextureFormat::Undefined)
+        return false;
+
+    if (isCompressedFormat(format))
+        return supportsBlockCompression();
+
+    const auto feature = featureNeededFor(format, false);
+    return !feature || impl->context.hasFeature(*feature);
+}
+
+bool Device::supportsRenderTarget(TextureFormat format) const
+{
+    if (!isRenderableFormat(format) || !supportsTextureFormat(format))
+        return false;
+
+    const auto feature = featureNeededFor(format, true);
+    return !feature || impl->context.hasFeature(*feature);
 }
 
 int Device::storageBufferOffsetAlignment() const
