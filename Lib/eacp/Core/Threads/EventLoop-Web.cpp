@@ -112,6 +112,9 @@ void scheduleDrain(WebLoop& loop)
         return;
     }
 
+    if (!loopIsRunning(loop))
+        return;
+
     if (!std::exchange(loop.drainScheduled, true))
         emscripten_set_immediate(runScheduledDrain, nullptr);
 }
