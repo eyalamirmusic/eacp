@@ -5,7 +5,10 @@
 #include "CoverageAtlas.h"
 #include "Gradient.h"
 
-#include <eacp/GPUWidgets/GPUWidgets.h>
+#include <eacp/GPU/Codegen/Forward.h>
+#include <eacp/GPU/Frame/RenderPass.h>
+#include <eacp/GPU/Pipeline/RenderPipeline.h>
+#include <eacp/GPUWidgets/Path/PathTessellator.h>
 
 namespace eacp::UI
 {

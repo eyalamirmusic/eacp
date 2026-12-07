@@ -4,8 +4,6 @@
 #include <glslang/Public/ResourceLimits.h>
 #include <glslang/Public/ShaderLang.h>
 
-#include <mutex>
-
 namespace eacp::GPU::Spirv
 {
 bool CompileResult::succeeded() const
@@ -75,8 +73,11 @@ void appendTo(std::string& log, const char* text)
 // still inside glslang.
 void initializeGlslang()
 {
-    static auto once = std::once_flag {};
-    std::call_once(once, [] { glslang::InitializeProcess(); });
+    [[maybe_unused]] static const auto initialised = []
+    {
+        glslang::InitializeProcess();
+        return true;
+    }();
 }
 
 glslang::EShTargetClientVersion clientVersion(Target target)
@@ -172,7 +173,10 @@ CompileResult compileGlsl(Stage stage, const std::string& source, Target target)
 
 void warmUp()
 {
-    static auto once = std::once_flag {};
-    std::call_once(once, [] { compileGlsl(Stage::Compute, warmUpSource()); });
+    [[maybe_unused]] static const auto warmedUp = []
+    {
+        compileGlsl(Stage::Compute, warmUpSource());
+        return true;
+    }();
 }
 } // namespace eacp::GPU::Spirv

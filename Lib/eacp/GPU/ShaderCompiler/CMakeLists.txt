@@ -9,10 +9,10 @@ target_sources(eacp-shader-compiler PRIVATE
         ShaderCompiler.cpp)
 
 if (WIN32)
-    target_sources(eacp-shader-compiler PRIVATE Dxbc-Windows.cpp)
+    target_sources(eacp-shader-compiler PRIVATE Dxbc-Windows.cpp Dxil-Windows.cpp)
     target_link_libraries(eacp-shader-compiler PRIVATE d3dcompiler)
 else ()
-    target_sources(eacp-shader-compiler PRIVATE Dxbc-Default.cpp)
+    target_sources(eacp-shader-compiler PRIVATE Dxbc-Default.cpp Dxil-Default.cpp)
 endif ()
 
 target_link_libraries(eacp-shader-compiler PUBLIC eacp-gpu-codegen)

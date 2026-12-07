@@ -2,6 +2,8 @@
 
 #include <NanoTest/NanoTest.h>
 
+#include <cmath>
+
 using namespace nano;
 using namespace eacp;
 using namespace eacp::GPUWidgets;

@@ -1,11 +1,10 @@
 #include "Common.h"
 
+#include <eacp/Core/Utils/Time.h>
 #include <eacp/Core/Utils/WinInclude.h>
 #include <eacp/Graphics/DComp-Windows.h>
 
-#include <chrono>
 #include <iostream>
-#include <thread>
 
 using namespace nano;
 using namespace eacp;
@@ -139,7 +138,7 @@ bool composedWithin(Predicate composed, int attempts = 60)
         if (composed())
             return true;
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        Time::sleep(Time::MS {50});
     }
 
     return false;
@@ -258,7 +257,7 @@ auto tLaterSiblingWinsPixels = test("Composition/laterSiblingWinsPixels") = []
             pixel = clientCenterPixel(hwnd);
 
             if (!isGreen(pixel))
-                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                Time::sleep(Time::MS {50});
         }
 
         if (!isGreen(pixel))

@@ -2,16 +2,17 @@
 
 #include <NanoTest/NanoTest.h>
 
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <climits>
 #include <cstdint>
 #include <span>
 #include <string>
-#include <thread>
 
 // WGSL's atomics on the CPU executor: every read-modify-write on an
 // AtomicBuffer, an IntAtomicBuffer and the two SharedAtomic forms, one element
@@ -504,7 +505,7 @@ constexpr auto splitThreads = 8;
 bool dispatchOnThreads(const Executor& executor, const PreparedDispatch& prepared)
 {
     auto failures = std::atomic<int> {0};
-    auto threads = std::array<std::thread, splitThreads> {};
+    auto threads = std::array<eacp::Threads::Thread, splitThreads> {};
     auto groups = prepared.groupCount();
 
     for (auto which = 0; which < splitThreads; ++which)
@@ -520,7 +521,7 @@ bool dispatchOnThreads(const Executor& executor, const PreparedDispatch& prepare
                 failures.fetch_add(1);
         };
 
-        threads[static_cast<std::size_t>(which)] = std::thread {runShare};
+        threads[static_cast<std::size_t>(which)].start(runShare);
     }
 
     for (auto& thread: threads)

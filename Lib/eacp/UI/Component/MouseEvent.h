@@ -2,6 +2,8 @@
 
 #include "../Common.h"
 
+#include <eacp/Graphics/View/View.h>
+
 namespace eacp::UI
 {
 // A mouse event as the component receiving it sees it.

@@ -4,7 +4,8 @@
 
 #include "DomNode.h"
 
-#include <eacp/Graphics/Graphics.h>
+#include <eacp/Core/Threads/Async.h>
+#include <eacp/Graphics/Image/Image.h>
 
 namespace eacp::Graphics
 {

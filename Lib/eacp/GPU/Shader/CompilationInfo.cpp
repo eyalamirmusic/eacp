@@ -343,6 +343,11 @@ bool CompilationInfo::hasErrors() const
     return countOf(CompilationMessageType::Error) > 0;
 }
 
+bool CompilationInfo::hasWarnings() const
+{
+    return countOf(CompilationMessageType::Warning) > 0;
+}
+
 int CompilationInfo::countOf(CompilationMessageType type) const
 {
     auto count = 0;

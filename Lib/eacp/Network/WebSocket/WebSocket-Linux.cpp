@@ -1,17 +1,18 @@
 #include "Backend.h"
 #include "Protocol.h"
 
+#include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
+
 #include <curl/curl.h>
 
 #include <atomic>
 #include <cstddef>
 #include <deque>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <thread>
 
 #if defined(LIBCURL_VERSION_NUM) && LIBCURL_VERSION_NUM >= 0x075600
 #define EACP_WEBSOCKET_HAS_CURL_WS 1
@@ -76,21 +77,6 @@ size_t webSocketHeaderCallback(char* buffer, size_t size, size_t items, void* us
                                       " \t\r\n");
 
     return total;
-}
-
-std::string webSocketProtocolList(const Vector<std::string>& protocols)
-{
-    auto joined = std::string();
-
-    for (const auto& protocol: protocols)
-    {
-        if (!joined.empty())
-            joined += ", ";
-
-        joined += protocol;
-    }
-
-    return joined;
 }
 
 struct WebSocketCurlHeaders
@@ -197,7 +183,7 @@ public:
 
         applyOptions(options);
         curl_multi_add_handle(multi, handle);
-        worker = std::thread([this] { run(); });
+        worker.start([this] { run(); });
     }
 
     ~WebSocketCurlBackend() override
@@ -205,8 +191,7 @@ public:
         stopRequested.store(true);
         wake.signal();
 
-        if (worker.joinable())
-            worker.join();
+        worker.join();
 
         if (multi != nullptr)
         {
@@ -237,7 +222,9 @@ public:
         if (closeRequested.exchange(true))
             return;
 
-        queueOutbound(Protocol::encodeClose(code, reason), CURLWS_CLOSE);
+        queueOutbound(
+            Protocol::encodeClose(code, Protocol::fittingCloseReason(reason)),
+            CURLWS_CLOSE);
     }
 
 private:
@@ -265,10 +252,10 @@ private:
             curl_easy_setopt(handle, CURLOPT_TIMEOUT_MS, limit);
         }
 
-        for (const auto& [name, value]: options.headers)
+        for (const auto& [name, value]: Protocol::sendableHeaders(options.headers))
             requestHeaders.add(name + ": " + value);
 
-        auto protocols = webSocketProtocolList(options.protocols);
+        auto protocols = Protocol::protocolHeaderValue(options.protocols);
 
         if (!protocols.empty())
             requestHeaders.add("Sec-WebSocket-Protocol: " + protocols);
@@ -416,7 +403,7 @@ private:
 
     bool takeNextOutbound()
     {
-        auto lock = std::lock_guard(mutex);
+        auto lock = Threads::ScopedLock(mutex);
 
         if (outbound.empty())
             return false;
@@ -584,7 +571,7 @@ private:
     {
         if (pending.has_value() && pending->offset > 0)
         {
-            auto lock = std::lock_guard(mutex);
+            auto lock = Threads::ScopedLock(mutex);
             outbound.push_front(WebSocketOutbound {payload, flags, 0});
             return;
         }
@@ -629,7 +616,7 @@ private:
             return;
 
         {
-            auto lock = std::lock_guard(mutex);
+            auto lock = Threads::ScopedLock(mutex);
             outbound.push_back(WebSocketOutbound {std::move(payload), flags, 0});
         }
 
@@ -715,7 +702,7 @@ private:
     char errorBuffer[CURL_ERROR_SIZE] {};
 
     WebSocketWakePipe wake;
-    std::mutex mutex;
+    Threads::Mutex mutex;
     std::deque<WebSocketOutbound> outbound;
 
     std::atomic<bool> stopRequested {false};
@@ -729,7 +716,7 @@ private:
     MessageType messageType = MessageType::text;
     bool messageInProgress = false;
 
-    std::thread worker;
+    Threads::Thread worker {{.name = "WebSocket"}};
 };
 } // namespace
 

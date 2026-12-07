@@ -1,6 +1,5 @@
 #include "Keyboard-Android.h"
-
-#include "../Window/Window.h"
+#include "KeyboardNative.h"
 
 #include <eacp/Core/Android/Jni.h>
 #include <eacp/Core/Utils/Strings.h>
@@ -255,34 +254,10 @@ void androidKeyboardReset()
     androidKeyboardState() = {};
 }
 
-bool Keyboard::isKeyPressed(const Window&, uint16_t keyCode)
+// The window answers from the same KeyCode-keyed state the global queries read.
+std::optional<uint16_t> Detail::windowKeyCodeFor(uint16_t keyCode)
 {
-    return isKeyPressed(keyCode);
-}
-
-bool Keyboard::isShiftPressed(const Window&)
-{
-    return isShiftPressed();
-}
-
-bool Keyboard::isControlPressed(const Window&)
-{
-    return isControlPressed();
-}
-
-bool Keyboard::isAltPressed(const Window&)
-{
-    return isAltPressed();
-}
-
-bool Keyboard::isCommandPressed(const Window&)
-{
-    return isCommandPressed();
-}
-
-ModifierKeys Keyboard::getModifiers(const Window&)
-{
-    return getModifiers();
+    return keyCode;
 }
 
 bool Keyboard::isKeyPressed(uint16_t keyCode)
@@ -290,26 +265,6 @@ bool Keyboard::isKeyPressed(uint16_t keyCode)
     auto isThisKey = [keyCode](const Key& key) { return key.keyCode == keyCode; };
 
     return androidKeyboardState().pressed.findIf(isThisKey) != nullptr;
-}
-
-bool Keyboard::isShiftPressed()
-{
-    return getModifiers().shift;
-}
-
-bool Keyboard::isControlPressed()
-{
-    return getModifiers().control;
-}
-
-bool Keyboard::isAltPressed()
-{
-    return getModifiers().alt;
-}
-
-bool Keyboard::isCommandPressed()
-{
-    return getModifiers().command;
 }
 
 ModifierKeys Keyboard::getModifiers()

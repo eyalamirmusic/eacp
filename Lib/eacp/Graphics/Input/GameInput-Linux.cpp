@@ -1,12 +1,14 @@
 #include "GameInputBackend.h"
 #include "EvdevGamepad-Linux.h"
+#include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/Utils/Strings.h>
+#include <eacp/Core/Utils/UniqueFd.h>
 
 #include <linux/input.h>
 #include <fcntl.h>
 #include <poll.h>
-#include <pthread.h>
 #include <sys/eventfd.h>
 #include <sys/inotify.h>
 #include <sys/ioctl.h>
@@ -17,10 +19,8 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <mutex>
 #include <set>
 #include <sstream>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -56,52 +56,6 @@ struct EvdevSink
 };
 
 using Sink = std::shared_ptr<EvdevSink>;
-
-class FileDescriptor
-{
-public:
-    FileDescriptor() = default;
-
-    explicit FileDescriptor(int fdToUse)
-        : fd(fdToUse)
-    {
-    }
-
-    FileDescriptor(FileDescriptor&& other) noexcept
-        : fd(std::exchange(other.fd, -1))
-    {
-    }
-
-    FileDescriptor& operator=(FileDescriptor&& other) noexcept
-    {
-        if (this != &other)
-        {
-            close();
-            fd = std::exchange(other.fd, -1);
-        }
-
-        return *this;
-    }
-
-    FileDescriptor(const FileDescriptor&) = delete;
-    FileDescriptor& operator=(const FileDescriptor&) = delete;
-
-    ~FileDescriptor() { close(); }
-
-    int get() const { return fd; }
-    bool isValid() const { return fd >= 0; }
-
-private:
-    void close()
-    {
-        if (fd >= 0)
-            ::close(fd);
-
-        fd = -1;
-    }
-
-    int fd = -1;
-};
 
 // The kernel's bitmask of `Bits` codes as EVIOCGBIT and EVIOCGKEY fill it.
 template <std::size_t Bits>
@@ -249,7 +203,7 @@ const char* familyName(GamepadFamily family)
 // under the hub's lock.
 struct EvdevDevice
 {
-    FileDescriptor fd;
+    Posix::UniqueFd fd;
     std::string node;
     int id = -1;
     EvdevGamepad pad;
@@ -281,7 +235,7 @@ public:
     {
         if (instance == nullptr)
         {
-            auto wake = FileDescriptor {::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)};
+            auto wake = Posix::UniqueFd {::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)};
 
             if (!wake.isValid())
                 return nullptr;
@@ -311,7 +265,7 @@ public:
     }
 
 private:
-    explicit EvdevHub(FileDescriptor wakeToUse)
+    explicit EvdevHub(Posix::UniqueFd wakeToUse)
         : wakeFd(std::move(wakeToUse))
         , notifyFd(::inotify_init1(IN_CLOEXEC | IN_NONBLOCK))
     {
@@ -320,13 +274,13 @@ private:
             const auto mask = IN_CREATE | IN_ATTRIB | IN_DELETE | IN_MOVED_TO;
 
             if (::inotify_add_watch(notifyFd.get(), evdevDirectory, mask) < 0)
-                notifyFd = FileDescriptor {};
+                notifyFd.reset();
         }
 
         // Before the reader starts, so the pads already plugged in reach the
         // first sink as it joins.
         scan(false);
-        reader = std::thread([this] { run(); });
+        reader.start([this] { run(); });
     }
 
     ~EvdevHub()
@@ -338,7 +292,7 @@ private:
 
     void add(const Sink& sink)
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         const auto timestampSeconds = GameInputQueue::now();
 
         sinks.push_back(sink);
@@ -359,15 +313,13 @@ private:
     // was the last.
     bool remove(const Sink& sink)
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         std::erase(sinks, sink);
         return --joined == 0;
     }
 
     void run()
     {
-        pthread_setname_np(pthread_self(), "eacp-gamepads");
-
         while (!stopping.load())
             waitAndHandle();
     }
@@ -395,7 +347,7 @@ private:
             if (stopping.load())
                 return;
 
-            auto lock = std::scoped_lock {mutex};
+            auto lock = Threads::ScopedLock {mutex};
             resumeSinks(GameInputQueue::now());
         }
 
@@ -525,7 +477,7 @@ private:
         if (isOpen(node) || ignored.contains(node))
             return;
 
-        auto fd = FileDescriptor {
+        auto fd = Posix::UniqueFd {
             ::open(devicePath(node).c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC)};
 
         if (!fd.isValid())
@@ -578,7 +530,7 @@ private:
             "in the group that owns the node (usually 'input')");
     }
 
-    void attach(FileDescriptor fd,
+    void attach(Posix::UniqueFd fd,
                 const std::string& node,
                 const EvdevDeviceInfo& info)
     {
@@ -606,7 +558,7 @@ private:
             "), ",
             familyName(device->pad.family()));
 
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         const auto timestampSeconds = GameInputQueue::now();
 
         for (auto& sink: sinks)
@@ -622,7 +574,7 @@ private:
 
     void detach(const std::string& node)
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         const auto found =
             std::find_if(devices.begin(),
                          devices.end(),
@@ -684,7 +636,7 @@ private:
                 return false;
 
             const auto count = (std::size_t) length / sizeof(input_event);
-            auto lock = std::scoped_lock {mutex};
+            auto lock = Threads::ScopedLock {mutex};
 
             for (auto index = std::size_t {0}; index < count; ++index)
                 handle(device, events[index]);
@@ -771,9 +723,9 @@ private:
     static inline EvdevHub* instance = nullptr;
     static inline int nextGamepadId = 0;
 
-    FileDescriptor wakeFd;
-    FileDescriptor notifyFd;
-    std::mutex mutex;
+    Posix::UniqueFd wakeFd;
+    Posix::UniqueFd notifyFd;
+    Threads::Mutex mutex;
     std::vector<Sink> sinks;
     std::vector<std::unique_ptr<EvdevDevice>> devices;
     std::vector<PendingNode> pending;
@@ -781,7 +733,7 @@ private:
     std::set<std::string> warned;
     std::atomic<bool> stopping {false};
     int joined = 0;
-    std::thread reader;
+    Threads::Thread reader {{.name = "eacp-gamepads"}};
 };
 
 // Keys and mouse stay the window's: evdev keyboards and mice belong to the

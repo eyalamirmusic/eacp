@@ -7,8 +7,6 @@
 #pragma comment(lib, "Dwmapi.lib")
 #pragma comment(lib, "Advapi32.lib")
 
-#include <mutex>
-
 namespace eacp::Graphics
 {
 namespace
@@ -76,15 +74,14 @@ bool isSystemDarkMode()
 
 void ensureDarkModeAppInitialised()
 {
-    static std::once_flag once;
-    std::call_once(once,
-                   []
-                   {
-                       if (auto setMode = uxTheme().setPreferredAppMode)
-                           setMode(PreferredAppMode::AllowDark);
+    [[maybe_unused]] static const auto initialised = []
+    {
+        if (auto setMode = uxTheme().setPreferredAppMode)
+            setMode(PreferredAppMode::AllowDark);
 
-                       refreshMenuTheme();
-                   });
+        refreshMenuTheme();
+        return true;
+    }();
 }
 
 void refreshMenuTheme()

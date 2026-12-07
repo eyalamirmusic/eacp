@@ -2,6 +2,9 @@
 
 #include "../Host/ComponentHost.h"
 
+#include <eacp/GPU/Device/Device.h>
+#include <eacp/GPU/Frame/Frame.h>
+
 #include <atomic>
 
 namespace eacp::UI

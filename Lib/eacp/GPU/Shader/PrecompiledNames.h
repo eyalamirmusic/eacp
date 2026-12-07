@@ -27,6 +27,10 @@ inline constexpr std::string_view vertexDxbcSuffix = ".vs.dxbc";
 inline constexpr std::string_view pixelDxbcSuffix = ".ps.dxbc";
 inline constexpr std::string_view computeDxbcSuffix = ".cs.dxbc";
 
+inline constexpr std::string_view vertexDxilSuffix = ".vs.dxil";
+inline constexpr std::string_view pixelDxilSuffix = ".ps.dxil";
+inline constexpr std::string_view computeDxilSuffix = ".cs.dxil";
+
 // The emitted text is the whole identity: two sources that hash alike share a
 // binary, and any change to the emitter changes every key it touches.
 std::string keyFor(std::string_view sourceText);

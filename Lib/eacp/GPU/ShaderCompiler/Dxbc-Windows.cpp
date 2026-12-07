@@ -2,6 +2,8 @@
 
 #include "Backends.h"
 
+#include <eacp/GPU/Shader/FxcFlags-Windows.h>
+
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 
@@ -9,8 +11,9 @@
 #include <string>
 
 // The same FXC call ShaderLibrary-Windows.cpp makes at run time - no file
-// name, no defines, no include handler, D3DCOMPILE_ENABLE_STRICTNESS - so the
-// bytecode is what the runtime would have compiled from the same text.
+// name, no defines, no include handler, the same Fxc::compileFlags - so the
+// bytecode is what the runtime would have compiled from the same text at the
+// same optimization level.
 
 namespace eacp::GPU::ShaderCompiler::Detail
 {
@@ -40,7 +43,8 @@ bool isDxbcAvailable()
 
 Blob compileDxbc(const std::string& source,
                  const std::string& entry,
-                 const char* profile)
+                 const char* profile,
+                 Fxc::Optimization optimization)
 {
     Microsoft::WRL::ComPtr<ID3DBlob> code;
     Microsoft::WRL::ComPtr<ID3DBlob> errors;
@@ -52,7 +56,7 @@ Blob compileDxbc(const std::string& source,
                          nullptr,
                          entry.c_str(),
                          profile,
-                         D3DCOMPILE_ENABLE_STRICTNESS,
+                         Fxc::compileFlags(optimization),
                          0,
                          code.GetAddressOf(),
                          errors.GetAddressOf());

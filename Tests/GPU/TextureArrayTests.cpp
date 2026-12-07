@@ -41,12 +41,22 @@ struct Dialects
     std::string hlslSample;
     std::string glslDeclaration;
     std::string glslSample;
+    bool samplesCubeDirections = false;
 };
 
 constexpr auto cubeDirections = R"(
     float3(1.0, 0.0, 0.0), float3(-1.0, 0.0, 0.0),
     float3(0.0, 1.0, 0.0), float3(0.0, -1.0, 0.0),
     float3(0.0, 0.0, 1.0), float3(0.0, 0.0, -1.0))";
+
+std::string declareDirectionsWhereSampled(const Dialects& dialects,
+                                          const std::string& declaration)
+{
+    if (!dialects.samplesCubeDirections)
+        return {};
+
+    return declaration;
+}
 
 std::string mslColumns(const Dialects& dialects)
 {
@@ -64,9 +74,12 @@ struct VertexOut
     float4 position [[position]];
 };
 
-constant float3 directions[6] = {)"
-           + std::string {cubeDirections} + R"(};
-
+)"
+           + declareDirectionsWhereSampled(dialects,
+                                           "constant float3 directions[6] = {"
+                                               + std::string {cubeDirections}
+                                               + "};\n")
+           + R"(
 vertex VertexOut vertexMain(VertexIn in [[stage_in]])
 {
     VertexOut out;
@@ -91,9 +104,12 @@ std::string hlslColumns(const Dialects& dialects)
     return dialects.hlslDeclaration + R"( image : register(t0);
 SamplerState imageSampler : register(s8);
 
-static const float3 directions[6] = {)"
-           + std::string {cubeDirections} + R"(};
-
+)"
+           + declareDirectionsWhereSampled(dialects,
+                                           "static const float3 directions[6] = {"
+                                               + std::string {cubeDirections}
+                                               + "};\n")
+           + R"(
 float4 vertexMain(float2 position : TEXCOORD0) : SV_Position
 {
     return float4(position, 0.0, 1.0);
@@ -129,12 +145,14 @@ void main()
 layout(set = 0, binding = 8) uniform )"
            + dialects.glslDeclaration + R"( image;
 layout(location = 0) out vec4 fragColor;
-
-const vec3 directions[6] = vec3[6](
-    vec3(1.0, 0.0, 0.0), vec3(-1.0, 0.0, 0.0),
-    vec3(0.0, 1.0, 0.0), vec3(0.0, -1.0, 0.0),
-    vec3(0.0, 0.0, 1.0), vec3(0.0, 0.0, -1.0));
-
+)"
+           + declareDirectionsWhereSampled(
+               dialects,
+               "const vec3 directions[6] = vec3[6](\n"
+               "    vec3(1.0, 0.0, 0.0), vec3(-1.0, 0.0, 0.0),\n"
+               "    vec3(0.0, 1.0, 0.0), vec3(0.0, -1.0, 0.0),\n"
+               "    vec3(0.0, 0.0, 1.0), vec3(0.0, 0.0, -1.0));\n")
+           + R"(
 void main()
 {
     uint column = uint(gl_FragCoord.x);
@@ -172,9 +190,11 @@ Dialects cubeArrayDialects()
     return {"texturecube_array<float>",
             "image.sample(imageSampler, directions[column % 6], column / 6)",
             "TextureCubeArray<float4>",
-            "image.Sample(imageSampler, float4(directions[column % 6], column / 6))",
+            "image.Sample(imageSampler, float4(directions[uint(column) % 6u], "
+            "uint(column) / 6u))",
             "samplerCubeArray",
-            "texture(image, vec4(directions[column % 6u], float(column / 6u)))"};
+            "texture(image, vec4(directions[column % 6u], float(column / 6u)))",
+            true};
 }
 
 ShaderLibrary makeColumnsLibrary(const Dialects& dialects)

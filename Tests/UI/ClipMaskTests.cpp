@@ -1,6 +1,10 @@
-#include <eacp/UI/Render/ClipShader.h>
+#include "Common.h"
+
+#include <eacp/UI/Render/ClipMask.h>
 
 #include <NanoTest/NanoTest.h>
+
+#include <cmath>
 
 // The two uniforms a clip becomes, and the one case that has to come out right
 // without anybody drawing anything.
@@ -17,6 +21,10 @@
 using namespace nano;
 using namespace eacp;
 using namespace eacp::UI;
+
+using GPUWidgets::ClipMaskRegion;
+using GPUWidgets::ClipRoundedRect;
+using GPUWidgets::packClipMask;
 
 namespace
 {
@@ -65,7 +73,8 @@ auto tClipMapsItsOwnBox = test("ClipMask/aRegionMapsItsBoxOntoItsAtlasRect") = [
     auto region = Array<float, 4> {};
     auto mask = Array<float, 4> {};
 
-    auto clip = ClipMask {{100.f, 200.f, 50.f, 20.f}, {0.5f, 0.25f, 0.1f, 0.05f}};
+    auto clip =
+        ClipMaskRegion {{100.f, 200.f, 50.f, 20.f}, {0.5f, 0.25f, 0.1f, 0.05f}};
 
     packClipMask(clip, opaque, region, mask);
 
@@ -89,6 +98,130 @@ auto tEmptyRegion = test("ClipMask/aRegionOfNoSizeIsNoClip") = []
     // Which is what a caller holding a clip it could not place has: the two are
     // one value, so nothing downstream has to test for both.
     check(ClipMask {}.isEmpty());
-    check(ClipMask {{10.f, 10.f, 0.f, 5.f}, {}}.isEmpty(), "no width");
-    check(!ClipMask {{10.f, 10.f, 5.f, 5.f}, {}}.isEmpty());
+    check(ClipMaskRegion {{10.f, 10.f, 0.f, 5.f}, {}}.isEmpty(), "no width");
+    check(!ClipMaskRegion {{10.f, 10.f, 5.f, 5.f}, {}}.isEmpty());
+
+    auto clip = ClipMask {};
+    check(clip.add(ClipMaskRegion {{10.f, 10.f, 0.f, 5.f}, {}}));
+    check(clip.isEmpty(), "adding nothing adds no slot");
+};
+
+auto tTwoMasks = test("ClipMask/twoMasksAreHeldAtOnceAndAThirdIsRefused") = []
+{
+    auto clip = ClipMask {};
+    auto outer = ClipMaskRegion {{0.f, 0.f, 50.f, 50.f}, {0.f, 0.f, 0.1f, 0.1f}};
+    auto inner = ClipMaskRegion {{20.f, 20.f, 50.f, 50.f}, {0.2f, 0.f, 0.1f, 0.1f}};
+    auto third = ClipMaskRegion {{30.f, 30.f, 5.f, 5.f}, {0.4f, 0.f, 0.1f, 0.1f}};
+
+    check(clip.add(outer));
+    check(clip.add(inner));
+    check(clip.getMaskCount() == 2, "a clip inside a clip keeps both");
+
+    check(clip.add(outer), "one already held counts as added");
+    check(clip.getMaskCount() == 2, "and takes no second slot");
+
+    check(!clip.add(third), "a third has no slot");
+    check(sameRect(clip.masks[0].region, outer.region), "the outer is kept");
+    check(sameRect(clip.masks[1].region, inner.region));
+};
+
+auto tTwoRounded = test("ClipMask/roundedRectsHaveSlotsOfTheirOwn") = []
+{
+    auto clip = ClipMask {};
+    auto mask = ClipMaskRegion {{0.f, 0.f, 50.f, 50.f}, {0.f, 0.f, 0.1f, 0.1f}};
+
+    check(clip.add(mask));
+    check(clip.add(ClipRoundedRect {{0.f, 0.f, 40.f, 40.f}, 8.f, 8.f, 8.f, 8.f}));
+    check(clip.add(ClipRoundedRect {{5.f, 5.f, 30.f, 30.f}, 4.f, 4.f, 4.f, 4.f}));
+    check(!clip.add(ClipRoundedRect {{6.f, 6.f, 3.f, 3.f}, 1.f, 1.f, 1.f, 1.f}));
+
+    check(clip.getMaskCount() == 1);
+    check(clip.getRoundedRectCount() == 2);
+};
+
+auto tTranslated =
+    test("ClipMask/movingAClipMovesItsRegionsAndNotItsAtlasRects") = []
+{
+    auto clip = ClipMask {};
+    clip.add(ClipMaskRegion {{10.f, 20.f, 30.f, 40.f}, {0.5f, 0.5f, 0.1f, 0.1f}});
+    clip.add(ClipRoundedRect {{1.f, 2.f, 3.f, 4.f}, 1.f, 0.f, 0.f, 0.f});
+
+    auto moved = clip.translated({100.f, 200.f});
+
+    check(sameRect(moved.masks[0].region, {110.f, 220.f, 30.f, 40.f}));
+    check(sameRect(moved.masks[0].uv, {0.5f, 0.5f, 0.1f, 0.1f}));
+    check(sameRect(moved.roundedRects[0].rect, {101.f, 202.f, 3.f, 4.f}));
+    check(moved.masks[1].isEmpty(), "an empty slot stays empty");
+
+    check(!sameClipMask(clip, moved));
+    check(sameClipMask(moved, clip.translated({100.f, 200.f})));
+};
+
+auto tRoundedClipRecorded =
+    test("ClipMask/aRoundedClipNarrowsTheRectAndRecordsItsCorners") = []
+{
+    auto recorder = Recorder {{0.f, 0.f, 200.f, 200.f}};
+    auto& g = recorder.g;
+
+    g.translate(10.f, 10.f);
+    g.reduceClipRegion({0.f, 0.f, 100.f, 120.f}, {100.f, 100.f, 0.f, 0.f});
+
+    check(g.hasClipShape());
+    check(sameRect(g.getClipBounds(), {0.f, 0.f, 100.f, 120.f}));
+
+    g.fillRect({0.f, 0.f, 10.f, 10.f});
+
+    const auto& clips = recorder.list.getClips();
+    check(clips.size() == 1);
+
+    const auto& rounded = clips.back().mask.roundedRects[0];
+
+    check(sameRect(rounded.rect, {10.f, 10.f, 100.f, 120.f}), "in surface space");
+
+    // Fitted as a fill's are: two corners of 100 along a side of 100 shrink to
+    // half of it each.
+    check(std::abs(rounded.topLeft - 50.f) < 0.001f);
+    check(std::abs(rounded.topRight - 50.f) < 0.001f);
+    check(rounded.bottomRight == 0.f);
+};
+
+auto tSquareRoundedIsRect = test("ClipMask/aRoundedClipWithNoRadiusIsARectClip") = []
+{
+    auto recorder = Recorder {{0.f, 0.f, 200.f, 200.f}};
+    recorder.g.reduceClipRegion({10.f, 10.f, 50.f, 50.f}, CornerRadii {});
+
+    check(!recorder.g.hasClipShape());
+    check(sameRect(recorder.g.getClipBounds(), {10.f, 10.f, 50.f, 50.f}));
+};
+
+auto tThirdRounded = test("ClipMask/aThirdRoundedClipNarrowsOnlyTheRect") = []
+{
+    auto recorder = Recorder {{0.f, 0.f, 200.f, 200.f}};
+    auto& g = recorder.g;
+
+    g.reduceClipRegion({0.f, 0.f, 100.f, 100.f}, CornerRadii::all(10.f));
+    g.reduceClipRegion({10.f, 10.f, 80.f, 80.f}, CornerRadii::all(10.f));
+
+    {
+        auto scope = UI::Graphics::ScopedState {g};
+        g.reduceClipRegion({20.f, 20.f, 40.f, 40.f}, CornerRadii::all(5.f));
+
+        check(sameRect(g.getClipBounds(), {20.f, 20.f, 40.f, 40.f}),
+              "the rect still narrows");
+
+        g.fillRect({0.f, 0.f, 10.f, 10.f});
+    }
+
+    g.fillRect({0.f, 0.f, 10.f, 10.f});
+
+    const auto& clips = recorder.list.getClips();
+    check(clips.size() == 2);
+
+    const auto& inner = clips[0].mask;
+    check(inner.getRoundedRectCount() == 2, "the outer two are kept");
+    check(sameRect(inner.roundedRects[0].rect, {0.f, 0.f, 100.f, 100.f}));
+    check(sameRect(inner.roundedRects[1].rect, {10.f, 10.f, 80.f, 80.f}));
+
+    check(sameClipMask(clips[1].mask, inner), "and restored as they were");
+    check(sameRect(clips[1].region, {10.f, 10.f, 80.f, 80.f}));
 };

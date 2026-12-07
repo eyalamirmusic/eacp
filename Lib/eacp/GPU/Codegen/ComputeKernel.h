@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../Frame/ComputePass.h"
+#include "ShaderAuthoring.h"
 #include "ShaderMembers.h"
 
 #include <cassert>
@@ -20,7 +21,7 @@ namespace eacp::GPU
 // Base for struct-authored compute kernels. Derive, declare uniform and buffer
 // members, list them with EACP_SHADER, write define(), and call compile() from
 // the constructor.
-class ComputeKernel
+class ComputeKernel : public ShaderAuthoring
 {
 public:
     ComputeKernel();
@@ -109,24 +110,6 @@ protected:
     // volume, fixing the rank exactly as the two above do.
     UInt2 threadId2();
     UInt3 threadId3();
-    Float constant(float value);
-    Half halfConstant(float value);
-    UInt unsignedInteger(unsigned value);
-
-    // WGSL's override, its value given at prepare() (OverrideValues.h). See
-    // ShaderBuilder::overrideConstant.
-    template <OverridableHandle T>
-    T overrideConstant(const std::string& name)
-    {
-        return builder.overrideConstant<T>(name);
-    }
-
-    template <OverridableHandle T>
-    T overrideConstant(const std::string& name,
-                       typename detail::OverrideDefault<T>::type defaultValue)
-    {
-        return builder.overrideConstant<T>(name, defaultValue);
-    }
 
     // The threadgroup vocabulary, forwarded on the terms the ids above set:
     // where a thread sits in its group, which group it is in, the implicit
@@ -319,135 +302,6 @@ protected:
                                   const AtomicOperand<AtomicValue<Target>>& value)
     {
         return builder.atomicCompareExchangeWeak(target, index, compare, value);
-    }
-
-    // Control flow, forwarded from the builder on the terms ShaderProgram
-    // forwards it: a mutable local, the two branching statements, the loop and
-    // its two jumps. The unsigned overload is the counter a reduction kernel
-    // walks a buffer with - it lives beside the UInt indices threadId() hands
-    // out, and the uint comparisons are what bound it.
-    template <ShaderHandleLike T>
-    Var<ShaderHandle<T>> var(const T& initialValue)
-    {
-        return builder.var(initialValue);
-    }
-
-    template <typename T>
-        requires(isMatrix(ValueTypeOf<T>::value))
-    Var<T> var(const T& initialValue)
-    {
-        return builder.var(initialValue);
-    }
-
-    template <ShaderStructLike T>
-    Var<T> var(const T& initialValue)
-    {
-        return builder.var(initialValue);
-    }
-
-    Var<Float> var(float initialValue);
-    Var<Bool> var(bool initialValue);
-    Var<Int> var(int initialValue);
-    Var<UInt> var(unsigned initialValue);
-
-    // A private array per invocation (see PrivateArray and
-    // ShaderBuilder::privateArray).
-    template <typename T, int Size>
-    PrivateArray<T, Size> privateArray()
-    {
-        return builder.privateArray<T, Size>();
-    }
-
-    template <typename T, typename... Rest>
-        requires(ShaderHandleLike<T> || ShaderMatrixLike<T>)
-    PrivateArray<detail::StoredHandle<T>, 1 + (int) sizeof...(Rest)>
-        privateArray(const T& first, const Rest&... rest)
-    {
-        return builder.privateArray(first, rest...);
-    }
-
-    template <typename Body>
-    void ifThen(const Bool& condition, Body&& body)
-    {
-        builder.ifThen(condition, std::forward<Body>(body));
-    }
-
-    template <typename Then, typename Else>
-    void ifThen(const Bool& condition, Then&& whenTrue, Else&& whenFalse)
-    {
-        builder.ifThen(
-            condition, std::forward<Then>(whenTrue), std::forward<Else>(whenFalse));
-    }
-
-    template <typename Body>
-    void loop(const Bool& condition, Body&& body)
-    {
-        builder.loop(condition, std::forward<Body>(body));
-    }
-
-    template <typename Body, typename Continuing>
-    void loop(const Bool& condition, Body&& body, Continuing&& continuing)
-    {
-        builder.loop(condition,
-                     std::forward<Body>(body),
-                     std::forward<Continuing>(continuing));
-    }
-
-    template <typename Update, typename Body>
-    void forLoop(const Bool& condition, Update&& update, Body&& body)
-    {
-        builder.forLoop(
-            condition, std::forward<Update>(update), std::forward<Body>(body));
-    }
-
-    void breakLoop();
-    void continueLoop();
-    void breakLoopIf(const Bool& condition);
-
-    template <typename Selector, typename... Bodies>
-    void switchOn(const Selector& selector, const SwitchClause<Bodies>&... clauses)
-    {
-        builder.switchOn(selector, clauses...);
-    }
-
-    template <typename Body>
-    static SwitchClause<std::decay_t<Body>> caseOf(std::int64_t value, Body&& body)
-    {
-        return GPU::caseOf(value, std::forward<Body>(body));
-    }
-
-    template <typename Body>
-    static SwitchClause<std::decay_t<Body>>
-        caseOf(std::initializer_list<std::int64_t> values, Body&& body)
-    {
-        return GPU::caseOf(values, std::forward<Body>(body));
-    }
-
-    template <typename Body>
-    static SwitchClause<std::decay_t<Body>> defaultCase(Body&& body)
-    {
-        return GPU::defaultCase(std::forward<Body>(body));
-    }
-
-    // Ends this invocation. Every thread of a group that barriers or folds
-    // afterwards must still reach that barrier or fold - a return some take
-    // and others do not, ahead of one, is undefined on the GPU. Inside a
-    // function's body it leaves the function, and returnEarly(value) returns
-    // its result.
-    void returnEarly();
-
-    template <ShaderFunctionValue T>
-    void returnEarly(const T& value)
-    {
-        builder.returnEarly(value);
-    }
-
-    // WGSL's fn: a function emitted once and called through the handle
-    // returned. See ShaderBuilder::function and ShaderFunction.h.
-    template <typename Signature, typename Body>
-    ShaderFunction<Signature> function(const std::string& name, Body&& body)
-    {
-        return builder.function<Signature>(name, std::forward<Body>(body));
     }
 
     void write(const OutputBuffer& buffer, const UInt& index, const Float& value);
@@ -646,13 +500,6 @@ protected:
         builder.write(buffer, index, member, value);
     }
 
-    // A shader struct's zero value.
-    template <ShaderStructLike T>
-    T structZero()
-    {
-        return builder.structZero<T>();
-    }
-
     // An atomic element, set rather than added to - what a kernel computing a
     // dispatch size writes, and how one zeroes its shared counters.
     template <AtomicStorage Target>
@@ -708,7 +555,6 @@ protected:
 private:
     const void* packWithExtents(const std::uint32_t* extents, int count);
 
-    ShaderBuilder builder;
     GeneratedShader generated;
     Vector<std::byte> uniformBytes;
 };

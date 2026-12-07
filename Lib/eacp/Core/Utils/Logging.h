@@ -1,8 +1,10 @@
 #pragma once
 
 #include "Format.h"
+#include "Pimpl.h"
 #include "Strings.h"
 
+#include <atomic>
 #include <string>
 #include <string_view>
 
@@ -42,4 +44,64 @@ void setLogFile(std::string_view path);
 // The path setLogFile stored; empty when none.
 std::string getLogFile();
 
+namespace Logging
+{
+// A flag one caller claims: claim() is true exactly once over the flag's life,
+// whichever threads race for it. Constant-initialised, so a function-local
+// `static constinit OnceFlag` costs no guard. LOG_ONCE is the usual way in.
+class OnceFlag
+{
+public:
+    constexpr OnceFlag() = default;
+
+    OnceFlag(const OnceFlag&) = delete;
+    OnceFlag& operator=(const OnceFlag&) = delete;
+
+    bool claim() noexcept
+    {
+        return !claimed.exchange(true, std::memory_order_relaxed);
+    }
+
+private:
+    std::atomic<bool> claimed {false};
+};
+
+// The same per key: claim(key) is true the first time that key is claimed,
+// from any thread, and false after. For a line logged once per distinct value.
+class OnceSet
+{
+public:
+    OnceSet();
+
+    OnceSet(const OnceSet&) = delete;
+    OnceSet& operator=(const OnceSet&) = delete;
+
+    bool claim(std::string_view key);
+
+private:
+    struct Keys;
+    Pimpl<Keys> keys;
+};
+} // namespace Logging
+
 } // namespace eacp
+
+// LOG(...) the first time this call site is reached, from any thread, and
+// never again in the process. The arguments are evaluated only then. Each
+// expansion is its own site, so a template has one per specialisation.
+#define LOG_ONCE(...)                                                               \
+    do                                                                              \
+    {                                                                               \
+        static constinit auto eacpLogOnceFlag = ::eacp::Logging::OnceFlag {};       \
+        if (eacpLogOnceFlag.claim())                                                \
+            ::eacp::LOG(__VA_ARGS__);                                               \
+    } while (false)
+
+// LOGF(...) under the same rule.
+#define LOGF_ONCE(...)                                                              \
+    do                                                                              \
+    {                                                                               \
+        static constinit auto eacpLogOnceFlag = ::eacp::Logging::OnceFlag {};       \
+        if (eacpLogOnceFlag.claim())                                                \
+            ::eacp::LOGF(__VA_ARGS__);                                              \
+    } while (false)

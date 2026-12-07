@@ -16,7 +16,6 @@
 
 #include <algorithm>
 #include <cerrno>
-#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <limits>
@@ -50,12 +49,6 @@ constexpr uint32_t x11XinputPointerMask =
     XCB_INPUT_XI_EVENT_MASK_BUTTON_PRESS | XCB_INPUT_XI_EVENT_MASK_BUTTON_RELEASE
     | XCB_INPUT_XI_EVENT_MASK_MOTION | XCB_INPUT_XI_EVENT_MASK_ENTER
     | XCB_INPUT_XI_EVENT_MASK_LEAVE;
-
-template <typename T>
-const T& x11EventAs(const xcb_generic_event_t& event)
-{
-    return *reinterpret_cast<const T*>(&event);
-}
 
 // Zero for an event that names no window, and so goes nowhere.
 xcb_window_t x11EventWindow(const xcb_generic_event_t& event)
@@ -133,40 +126,27 @@ xcb_screen_t* x11ScreenOf(xcb_connection_t* connection, int number)
     return iterator.data;
 }
 
-// Owned by the caller, as every xcb reply is.
-xcb_randr_get_crtc_info_reply_t* x11PrimaryCrtcInfo(xcb_connection_t* connection,
-                                                    xcb_window_t root)
+X11Reply<xcb_randr_get_crtc_info_reply_t>
+    x11PrimaryCrtcInfo(xcb_connection_t* connection, xcb_window_t root)
 {
-    auto* primary = xcb_randr_get_output_primary_reply(
-        connection, xcb_randr_get_output_primary(connection, root), nullptr);
+    auto primary = x11Reply(xcb_randr_get_output_primary_reply(
+        connection, xcb_randr_get_output_primary(connection, root), nullptr));
 
-    if (primary == nullptr)
+    if (primary == nullptr || primary->output == XCB_NONE)
         return nullptr;
 
-    const auto output = primary->output;
-    std::free(primary);
-
-    if (output == XCB_NONE)
-        return nullptr;
-
-    auto* info = xcb_randr_get_output_info_reply(
+    auto info = x11Reply(xcb_randr_get_output_info_reply(
         connection,
-        xcb_randr_get_output_info(connection, output, XCB_CURRENT_TIME),
-        nullptr);
+        xcb_randr_get_output_info(connection, primary->output, XCB_CURRENT_TIME),
+        nullptr));
 
-    if (info == nullptr)
+    if (info == nullptr || info->crtc == XCB_NONE)
         return nullptr;
 
-    const auto crtc = info->crtc;
-    std::free(info);
-
-    if (crtc == XCB_NONE)
-        return nullptr;
-
-    return xcb_randr_get_crtc_info_reply(
+    return x11Reply(xcb_randr_get_crtc_info_reply(
         connection,
-        xcb_randr_get_crtc_info(connection, crtc, XCB_CURRENT_TIME),
-        nullptr);
+        xcb_randr_get_crtc_info(connection, info->crtc, XCB_CURRENT_TIME),
+        nullptr));
 }
 
 int x11RefreshMilliHz(xcb_connection_t* connection,
@@ -176,18 +156,19 @@ int x11RefreshMilliHz(xcb_connection_t* connection,
     if (mode == XCB_NONE)
         return 0;
 
-    auto* resources = xcb_randr_get_screen_resources_current_reply(
+    auto resources = x11Reply(xcb_randr_get_screen_resources_current_reply(
         connection,
         xcb_randr_get_screen_resources_current(connection, root),
-        nullptr);
+        nullptr));
 
     if (resources == nullptr)
         return 0;
 
     auto refresh = 0;
-    const auto* modes = xcb_randr_get_screen_resources_current_modes(resources);
+    const auto* modes =
+        xcb_randr_get_screen_resources_current_modes(resources.get());
     const auto count =
-        xcb_randr_get_screen_resources_current_modes_length(resources);
+        xcb_randr_get_screen_resources_current_modes_length(resources.get());
 
     for (auto i = 0; i < count; ++i)
     {
@@ -203,7 +184,6 @@ int x11RefreshMilliHz(xcb_connection_t* connection,
         break;
     }
 
-    std::free(resources);
     return refresh;
 }
 
@@ -215,16 +195,11 @@ Rect x11RootFrame(xcb_connection_t* connection, const xcb_screen_t& screen)
     auto frame = Rect {
         0.f, 0.f, (float) screen.width_in_pixels, (float) screen.height_in_pixels};
 
-    auto* reply = xcb_get_geometry_reply(
-        connection, xcb_get_geometry(connection, screen.root), nullptr);
+    auto reply = x11Reply(xcb_get_geometry_reply(
+        connection, xcb_get_geometry(connection, screen.root), nullptr));
 
-    if (reply == nullptr)
-        return frame;
-
-    if (reply->width > 0 && reply->height > 0)
+    if (reply != nullptr && reply->width > 0 && reply->height > 0)
         frame = {0.f, 0.f, (float) reply->width, (float) reply->height};
-
-    std::free(reply);
 
     return frame;
 }
@@ -237,41 +212,35 @@ std::string x11ResourceDatabase(xcb_connection_t* connection, xcb_window_t root)
 {
     constexpr uint32_t initialWords = 4096;
 
-    auto read = [connection, root](uint32_t words) -> xcb_get_property_reply_t*
+    auto read = [connection, root](uint32_t words)
     {
-        return xcb_get_property_reply(connection,
-                                      xcb_get_property(connection,
-                                                       0,
-                                                       root,
-                                                       XCB_ATOM_RESOURCE_MANAGER,
-                                                       XCB_ATOM_STRING,
-                                                       0,
-                                                       words),
-                                      nullptr);
+        return x11Reply(
+            xcb_get_property_reply(connection,
+                                   xcb_get_property(connection,
+                                                    0,
+                                                    root,
+                                                    XCB_ATOM_RESOURCE_MANAGER,
+                                                    XCB_ATOM_STRING,
+                                                    0,
+                                                    words),
+                                   nullptr));
     };
 
-    auto* reply = read(initialWords);
+    auto reply = read(initialWords);
 
     if (reply == nullptr)
         return {};
 
     if (reply->bytes_after > 0)
     {
-        const auto needed = initialWords + (reply->bytes_after + 3) / 4;
-        std::free(reply);
-
-        reply = read(needed);
+        reply = read(initialWords + (reply->bytes_after + 3) / 4);
 
         if (reply == nullptr)
             return {};
     }
 
-    auto database = std::string {(const char*) xcb_get_property_value(reply),
-                                 (size_t) xcb_get_property_value_length(reply)};
-
-    std::free(reply);
-
-    return database;
+    return std::string {(const char*) xcb_get_property_value(reply.get()),
+                        (size_t) xcb_get_property_value_length(reply.get())};
 }
 
 // The value of one key, and nothing where the database does not name it. Only
@@ -491,11 +460,9 @@ void X11Connection::internAtoms()
 
     for (auto i = size_t {0}; i < count; ++i)
     {
-        if (auto* reply = xcb_intern_atom_reply(connection, cookies[i], nullptr))
-        {
+        if (auto reply =
+                x11Reply(xcb_intern_atom_reply(connection, cookies[i], nullptr)))
             atoms.*(requests[i].member) = reply->atom;
-            std::free(reply);
-        }
     }
 }
 
@@ -530,7 +497,7 @@ void X11Connection::setupXkb()
 // path and nothing else.
 void X11Connection::setupXinput()
 {
-    if (getEnvValue("EACP_X11_NO_XI2") == "1")
+    if (getEnvFlag("EACP_X11_NO_XI2"))
     {
         LOG("X11: EACP_X11_NO_XI2 is set, so the pointer is the core one: "
             "scrolling arrives as buttons 4-7 and a mouse lock measures "
@@ -543,11 +510,11 @@ void X11Connection::setupXinput()
     if (extension == nullptr || extension->present == 0)
         return;
 
-    auto* reply = xcb_input_xi_query_version_reply(
+    auto reply = x11Reply(xcb_input_xi_query_version_reply(
         connection,
         xcb_input_xi_query_version(
             connection, x11XinputVersionMajor, x11XinputVersionMinor),
-        nullptr);
+        nullptr));
 
     if (reply == nullptr)
         return;
@@ -555,8 +522,6 @@ void X11Connection::setupXinput()
     const auto usable = reply->major_version > x11XinputVersionMajor
                         || (reply->major_version == x11XinputVersionMajor
                             && reply->minor_version >= x11XinputLeastMinor);
-
-    std::free(reply);
 
     if (usable)
         xinputOpcode = extension->major_opcode;
@@ -616,17 +581,16 @@ void X11Connection::setupRandr()
     if (extension == nullptr || extension->present == 0)
         return;
 
-    auto* reply = xcb_randr_query_version_reply(
+    auto reply = x11Reply(xcb_randr_query_version_reply(
         connection,
         xcb_randr_query_version(
             connection, x11RandrVersionMajor, x11RandrVersionMinor),
-        nullptr);
+        nullptr));
 
     if (reply == nullptr)
         return;
 
     randrAvailable = reply->major_version > 1 || reply->minor_version >= 3;
-    std::free(reply);
 
     if (!randrAvailable)
         return;
@@ -652,13 +616,11 @@ void X11Connection::setupXfixes()
     if (extension == nullptr || extension->present == 0)
         return;
 
-    auto* reply = xcb_xfixes_query_version_reply(
+    x11Reply(xcb_xfixes_query_version_reply(
         connection,
         xcb_xfixes_query_version(
             connection, XCB_XFIXES_MAJOR_VERSION, XCB_XFIXES_MINOR_VERSION),
-        nullptr);
-
-    std::free(reply);
+        nullptr));
 }
 
 // A PropertyNotify on the root is how a session says the resource database
@@ -774,11 +736,8 @@ void X11Connection::prepareForPoll()
 // left in xcb's queue. Reads nothing itself.
 void X11Connection::drainQueuedEvents()
 {
-    while (auto* event = xcb_poll_for_queued_event(connection))
-    {
+    while (auto event = x11Reply(xcb_poll_for_queued_event(connection)))
         dispatch(*event);
-        std::free(event);
-    }
 }
 
 void X11Connection::readAndDispatch()
@@ -786,11 +745,8 @@ void X11Connection::readAndDispatch()
     if (!isConnected())
         return;
 
-    while (auto* event = xcb_poll_for_event(connection))
-    {
+    while (auto event = x11Reply(xcb_poll_for_event(connection)))
         dispatch(*event);
-        std::free(event);
-    }
 
     checkForConnectionLoss();
 }
@@ -1030,7 +986,7 @@ const std::optional<X11OutputInfo>& X11Connection::getPrimaryOutput() const
     // root window is the one output there is.
     auto output = X11OutputInfo {x11RootFrame(connection, *screen), 0};
 
-    if (auto* crtc =
+    if (auto crtc =
             randrAvailable ? x11PrimaryCrtcInfo(connection, screen->root) : nullptr)
     {
         if (crtc->width > 0 && crtc->height > 0)
@@ -1042,8 +998,6 @@ const std::optional<X11OutputInfo>& X11Connection::getPrimaryOutput() const
             output.refreshMilliHz =
                 x11RefreshMilliHz(connection, screen->root, crtc->mode);
         }
-
-        std::free(crtc);
     }
 
     primaryOutput = output;

@@ -3,13 +3,14 @@
 #include <chrono>
 
 #include "LoggingPlatform.h"
+#include "../Threads/Mutex.h"
 
 #include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
-#include <mutex>
+#include <set>
 #include <sstream>
 #include <system_error>
 
@@ -20,7 +21,7 @@ namespace
 {
 struct LogState
 {
-    std::mutex mutex;
+    Threads::Mutex mutex;
     std::string filePath;
     std::ofstream file;
 };
@@ -55,7 +56,7 @@ void logMessage(std::string_view text)
     auto line = timestamp() + " | " + std::string {text};
 
     {
-        auto guard = std::lock_guard {state().mutex};
+        auto guard = Threads::ScopedLock {state().mutex};
         std::cout << line << std::endl;
 
         if (state().file.is_open())
@@ -70,7 +71,7 @@ void logMessage(std::string_view text)
 
 void setLogFile(std::string_view path)
 {
-    auto guard = std::lock_guard {state().mutex};
+    auto guard = Threads::ScopedLock {state().mutex};
 
     if (state().file.is_open())
         state().file.close();
@@ -91,8 +92,30 @@ void setLogFile(std::string_view path)
 
 std::string getLogFile()
 {
-    auto guard = std::lock_guard {state().mutex};
+    auto guard = Threads::ScopedLock {state().mutex};
     return state().filePath;
 }
+
+namespace Logging
+{
+struct OnceSet::Keys
+{
+    Threads::Mutex mutex;
+    std::set<std::string, std::less<>> claimed;
+};
+
+OnceSet::OnceSet() = default;
+
+bool OnceSet::claim(std::string_view key)
+{
+    auto guard = Threads::ScopedLock {keys->mutex};
+
+    if (keys->claimed.contains(key))
+        return false;
+
+    keys->claimed.emplace(key);
+    return true;
+}
+} // namespace Logging
 
 } // namespace eacp

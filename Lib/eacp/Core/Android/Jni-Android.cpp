@@ -1,10 +1,10 @@
 #include "Jni.h"
 
 #include <eacp/Core/Utils/Logging.h>
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Strings.h>
 
 #include <atomic>
-#include <mutex>
 
 namespace eacp::Jni
 {
@@ -140,7 +140,7 @@ namespace
 {
 struct StoredActivity final
 {
-    std::mutex lock;
+    Threads::Mutex lock;
     jobject activity = nullptr;
 };
 
@@ -157,7 +157,7 @@ void setActivity(JNIEnv* env, jobject activity)
         return;
 
     auto& stored = storedActivity();
-    auto guard = std::scoped_lock {stored.lock};
+    auto guard = Threads::ScopedLock {stored.lock};
 
     if (stored.activity != nullptr)
         env->DeleteGlobalRef(stored.activity);
@@ -171,7 +171,7 @@ jobject activity(JNIEnv* env)
         return nullptr;
 
     auto& stored = storedActivity();
-    auto guard = std::scoped_lock {stored.lock};
+    auto guard = Threads::ScopedLock {stored.lock};
 
     return stored.activity != nullptr ? env->NewLocalRef(stored.activity) : nullptr;
 }

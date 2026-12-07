@@ -19,7 +19,7 @@ struct AppEnvironment
     // host's and each dlopen'd plugin's — starts with the same answer; use
     // setHeadless() to change it at runtime for this copy and all copies
     // loaded afterwards.
-    bool headless = getEnvValue("EACP_HEADLESS") == "1";
+    bool headless = getEnvFlag("EACP_HEADLESS");
 
     // Snapshot of main()'s argc/argv as UTF-8, populated by
     // setCommandLineArgs(). Index 0 is the executable path, per the argv

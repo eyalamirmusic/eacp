@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <source_location>
 #include <linux/input-event-codes.h>
@@ -900,7 +901,7 @@ auto tServerIsPresentWhenRequired = test("X11/aServerIsPresentWhenRequired") = [
     LOG("X server: ",
         reachable ? getEnvValue("DISPLAY") : std::string {"none reached"});
 
-    if (getEnvValue("EACP_REQUIRE_DISPLAY") != "1")
+    if (!getEnvFlag("EACP_REQUIRE_DISPLAY"))
         return;
 
     check(reachable,

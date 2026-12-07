@@ -11,6 +11,7 @@
 
 #include <fstream>
 #include <memory>
+#include <stdexcept>
 
 namespace eacp::HTTP
 {

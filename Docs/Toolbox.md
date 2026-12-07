@@ -53,9 +53,15 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `widen(utf8)` / `narrow(wide)` — UTF-8 to and from `std::wstring`
 - `Text::toUtf16WithByteOffsets(text)` (`Text/Utf8.h`) — UTF-16 plus the byte
   each unit came from, for platform shapers
-- Apple (`Core/ObjC/Strings.h`): `toNSString(s)` / `toCFString(s)` — never nil,
-  NULs kept, invalid UTF-8 replaced; `toStdString(NSString* | CFStringRef |
-  NSError* | NSData*)` — nil-safe
+- Apple, plain C++ (`Core/Apple/CFStrings.h`): `toCFString(s)` — never null,
+  NULs kept, invalid UTF-8 replaced; `toStdString(CFStringRef)` — null-safe;
+  `CFRef<T>` (`Core/Apple/CFRef.h`) — move-only owner of a +1 reference;
+  `Apple::PixelBufferLock` / `Apple::lockForReading(buffer)`
+  (`Core/Apple/PixelBufferLock.h`) — a CVPixelBuffer's base address locked for
+  a scope
+- Apple, Objective-C (`Core/ObjC/Strings.h`, which includes the above):
+  `toNSString(s)` — never nil; `toStdString(NSString* | NSError* | NSData*)` —
+  nil-safe
 - Android (`Core/Android/Jni.h`): `Jni::toString(env, jstring)` / `Jni::toJava`
   — through UTF-16, never modified UTF-8
 
@@ -69,6 +75,11 @@ become U+FFFD, one per maximal subpart) and none failing:
 
 - `LOG(args...)` — timestamped log line, arguments `concat`ed
 - `LOGF(pattern, args...)` — timestamped log line through `Strings::format`
+- `LOG_ONCE(args...)` / `LOGF_ONCE(pattern, args...)` — the same, once per
+  call site per process, thread-safe
+- `Logging::OnceFlag` — the atomic flag under `LOG_ONCE`, for a site that does
+  work before its one line
+- `Logging::OnceSet` — `claim(key)` true once per distinct key, thread-safe
 - `logMessage(text)` — log one already-built line
 - `setLogFile(path)` — also write the log to a file
 - `getLogFile()` — the path `setLogFile` stored, empty when none
@@ -86,6 +97,9 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `copyFile(from, to)` / `copyDirectory(from, to)` — copy, overwriting
 - `moveFile(from, to)` — rename, copy-and-remove across devices
 - `isSameFile(a, b)` — one file under two paths
+- `isWithin(path, dir)` — path is dir or below it, both resolved (symlinks,
+  `..`, relative), whole names, case and slashes ignored on Windows; the one
+  containment check, behind `File::isUnder` too
 - `setExecutable(path)` — `chmod +x`; true on Windows
 - `readSymlink(path)` — a link's target as written
 - `removeFile(path)` — delete one file; `removeAll(path)` — delete a tree
@@ -96,7 +110,8 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `listDirectory(dir, options)` — entries (path, kind, depth, hidden)
 - `listFiles(dir, options)` — file paths only; `DirectoryOptions` for recursion,
   hidden, symlinks, pattern, errors
-- `openWithSystem(path)` — open with the default app
+- `openWithSystem(path)` — open with the default app (`Detail::openUrlWithSystem`
+  in `FilesPlatform.h` is the same launch for a URL, behind `openExternalURL`)
 - `revealInFileManager(path)` — show in Finder/Explorer/the parent folder
 - `executablePath()` / `applicationPath()` / `enclosingBundle(binary)` — where we run
 - `resourcesDirectory()` / `getBundleResourcePath(name)` — bundled resources
@@ -119,14 +134,22 @@ become U+FFFD, one per maximal subpart) and none failing:
 
 ## File objects — `Core/Utils/`
 
-- `File` (`File.h`) — `exists`, `isRegularFile`, `isUnder(root)`, `size`,
-  `modificationTime`, positional `read(offset, out)`
+- `File` (`File.h`) — `exists`, `isRegularFile`, `isUnder(root)` (that is
+  `Files::isWithin`), `size`, `modificationTime`, positional `read(offset, out)`
 - `FileWriter` (`FileWriter.h`) — open truncate/append, `write`, `seek`,
   `position`, `flush`, `truncate`
 - `TemporaryFile` (`TemporaryFile.h`) — reserved temp path removed on destruction
 - `MemoryMappedFile` (`MemoryMappedFile.h`) — read-only map, `bytes()`, `text()`
 - `Files::FileWatcher` (`FileWatcher.h`) — poll paths, report changed files
 - `Files::SourceWatcher` (`SourceWatcher.h`) — `FileWatcher` over a source tree
+- `Windows::UniqueHandle` (`UniqueHandle-Windows.h`, Windows sources only) —
+  move-only owner of a kernel `HANDLE` closed with `CloseHandle`; null and
+  `INVALID_HANDLE_VALUE` are both empty; `get`, `release`, `reset`, `put()`
+  for out-parameters
+- `Posix::UniqueFd` (`UniqueFd.h`, POSIX sources only) — move-only owner of a
+  file descriptor closed with `close`; any negative value is empty; `get`,
+  `release`, `reset`. Beside it `openCloseOnExecPipe()` (an `FdPipe` of two
+  close-on-exec ends, both empty on failure) and `retryOnEintr(fn)`
 
 ## Time — `Core/Utils/Time.h` (`eacp::Time`)
 
@@ -153,9 +176,22 @@ become U+FFFD, one per maximal subpart) and none failing:
 
 - `Singleton::get<T>()` / `getImmortal<T>()` — function-static instance
 - `Pimpl<T>` — owning pointer-to-implementation
+- `CPtr<T, Free>` (`CDeleter.h`) — a `unique_ptr` freeing a C object with a C
+  function (`CPtr<FcPattern, FcPatternDestroy>`), never a deleter struct by
+  hand; on X11, `X11Reply<T>` / `x11Reply(reply)` own an xcb reply, error or
+  polled event and `x11EventAs<T>(event)` casts an event
+  (`Graphics/Window/X11Connection-Linux.h`)
 - `Random` — `getNext(min, max)`, `get<T>(min, max)`, optional seed
 - `Range<T>` — `start`/`length`, `end`, `contains`, `empty`
+- `FixedSizeAny<Size, Alignment>` (`FixedSizeAny.h`) — `std::any` with inline
+  storage and no heap: `emplace<T>(args...)`, `get<T>()`, `holds<T>()`,
+  `hasValue`, `reset`, in-place construction from `inPlaceType<T>`; a type that
+  does not fit fails to compile, the wrong `get<T>` asserts. Neither copyable
+  nor movable. For a header member whose type only a `.cpp` names
 - `getEnv(name)` / `getEnvValue(name)` / `setEnv` / `unsetEnv` — `Environment.h`
+- `getEnvFlag(name)` / `getEnvBool(name)` (`Environment.h`) — an environment
+  switch through `Strings::tryParseBool` of the trimmed value; every `EACP_*`
+  flag is read this way, never compared with `"1"` by hand
 - `Containers.h` — `Vector`, `OwnedVector`, `Array`, `Span`, `OwningPointer`
 - `Broadcaster.h` — `Broadcaster`, `Listener`
 - `Maths/` — `Vec`, `Mat4`, `Constants.h`; include `Maths/Maths.h` directly,
@@ -168,6 +204,10 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `Apps::getAppEnvironment()` — headless flag and arguments
 - `runConsole(argc, argv, body)` (`App.h`) — command-line tool entry point
 - `Apps::quit`, `restart`, `openExternalURL`, `setAppBadge`, `setQuitHandler`
+- `Apps::addShutdownCallback(cb, ShutdownOrder)` / `createAppScoped<T>(args...)`
+  (`Shutdown.h`) — run or destroy at app shutdown (and `restart()`),
+  last-registered first; `ShutdownOrder::last` runs after every normal one,
+  and is where the shared pool's stop and the launched threads' join live
 - `chooseFile` / `chooseSaveFile` / `chooseDirectory` (+ `Async`) — pickers
 - `Clipboard::copyText`, `copyFiles`, `getText`, `hasText` (`Clipboard.h`)
 - `LoginItem.h` — launch at login
@@ -200,6 +240,11 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `Thread` — joining thread, `start`, `join`; `ThreadOptions` name
   ("EACP Thread"), priority (`Normal`) and `realtime` (`RealtimeOptions`,
   `forAudio`), a refusal falling back to `High` and reported by `isRealtime()`
+- `launch(body, ThreadOptions)` (`Thread.h`) — the fire-and-forget thread,
+  joined once finished and at shutdown, `restart()` included, by
+  `joinLaunchedThreads()` as a `ShutdownOrder::last` callback;
+  `.joinAtShutdown = false` for work that can block indefinitely, which
+  shutdown then abandons. `Thread::detach` lets a member thread go
 - `setCurrentThreadRealtime(options)` (`ThreadUtils.h`) — realtime for the
   calling thread, true if it took
 - `ThreadPool` / `ThreadPool::shared()` (`ThreadPool.h`) — worker threads,
@@ -210,8 +255,20 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `setCurrentThreadPriority(priority)` (`ThreadUtils.h`) — `Low`, `Normal`,
   `High`; on desktop Linux only drops an inherited realtime policy
 - `Async<T>` / `AsyncPromise<T>` — `then(onValue, onError)`, `resolve`, `reject`
-- `runEventLoopFor(MS)` / `runEventLoopUntil(predicate, ...)` — pump the loop
+- `runEventLoopFor(MS)` / `runEventLoopUntil(predicate, ...)` — pump the loop;
+  one `runEventLoopFor` always handles what was queued before it, even given 0 ms
+- `flushMessageThread(MS = 10 s)` — on the main thread, run every `callAsync`
+  posted before the call, in order; false if the limit ran out
 - `BinarySemaphore` / `TaskSemaphore` (`TaskSemaphore.h`) — wait with timeout
+- `Mutex` / `RecursiveMutex` + `ScopedLock` / `ScopedRecursiveLock`
+  (`Mutex.h`) — `lock`, `unlock`, `tryLock`, `ownsLock`, `mutex`. Used instead
+  of `<mutex>`, which the header never includes: the standard types are held
+  in a `FixedSizeAny` and reached only from `Mutex.cpp`. Not
+  constant-initialized, so not for a namespace-scope global; use a
+  function-local static
+- `ConditionVariable` (`Mutex.h`) — `notifyOne`/`notifyAll`, `wait`,
+  `waitFor(lock, MS[, pred])`, `waitUntil(lock, SteadyDeadline[, pred])`;
+  `SteadyDeadline::now()`/`after(MS)`/`from(steady_clock::time_point)`
 - `keepWindowsErrorReportingOn()` (`ThreadUtils-Windows.h`) — stop eacp hiding crashes from Windows Error Reporting
 
 ## Plugins — `Core/Plugins/`
@@ -253,6 +310,23 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `IPC::Messenger` / `MessageServer` — named local message channel
 - `IPC::Lock` / `ScopedLock` — named cross-process lock
 - `OnlineResource` / `OnlineResources` — fetch-once files, registry
+
+## Pixels — `Graphics/Image/ImageOps.h` (`eacp::Graphics`)
+
+Built wherever `eacp-graphics` is (Linux and Android included, no
+`EACP_HAS_CONTEXT` needed), so `GPU`, `Text`, `UI` and `WebView` reach it too.
+
+- `unitToByte(value)` — a 0..1 float as a byte, rounded to nearest, clamped,
+  NaN 0
+- `unpremultiplyChannel(channel, alpha)` — one premultiplied channel to
+  straight, rounded to nearest, saturating at 255, 0 for alpha 0
+- `unpremultiplyRgba8(rgba, pixelCount)` — premultiplied RGBA8 to straight in
+  place
+- `imageFromPremultipliedBgra(bgra, width, height, stride)` — a GPU or
+  compositor read-back (premultiplied BGRA8, padded rows) as a straight RGBA
+  `Image`
+- `isValidImageSize(width, height)` — both positive and `w * h * 4` fits an int
+- `resizeBilinear`, `warpAffineInverse`, `mirroredCrop` — OpenCV-exact resampling
 
 ## ea_data_structures (`EA::`, re-exported into `eacp`)
 

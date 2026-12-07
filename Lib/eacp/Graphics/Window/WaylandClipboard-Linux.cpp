@@ -2,13 +2,14 @@
 
 #include "WaylandInput-Linux.h"
 
+#include <eacp/Core/Threads/Thread.h>
+#include <eacp/Core/Utils/UniqueFd.h>
+
 #include <algorithm>
 #include <cerrno>
 #include <csignal>
 #include <fcntl.h>
-#include <mutex>
 #include <poll.h>
-#include <thread>
 #include <unistd.h>
 
 namespace eacp::Graphics
@@ -30,9 +31,11 @@ constexpr auto waylandClipboardTimeout = Time::MS {2000};
 // would take the process with it. Process-Posix.cpp does the same.
 void waylandIgnoreBrokenPipes()
 {
-    static auto once = std::once_flag {};
-
-    std::call_once(once, [] { std::signal(SIGPIPE, SIG_IGN); });
+    [[maybe_unused]] static const auto ignored = []
+    {
+        std::signal(SIGPIPE, SIG_IGN);
+        return true;
+    }();
 }
 
 int waylandMillisecondsLeft(Time::Deadline deadline)
@@ -327,15 +330,15 @@ void WaylandClipboard::sendSelection(int fd)
 {
     auto payload = sourceData;
 
-    std::thread(
+    Threads::launch(
         [payload, fd]
         {
-            if (payload != nullptr)
-                waylandWriteAll(fd, *payload);
+            const auto owned = Posix::UniqueFd {fd};
 
-            ::close(fd);
-        })
-        .detach();
+            if (payload != nullptr)
+                waylandWriteAll(owned.get(), *payload);
+        },
+        {.name = "Clipboard Send", .joinAtShutdown = false});
 }
 
 // Something else took the selection; this source will never be asked again.
@@ -446,18 +449,20 @@ std::string WaylandClipboard::receiveSelection(const Vector<std::string>& mimes)
     if (wanted == nullptr)
         return {};
 
-    int ends[2] = {-1, -1};
+    auto ends = Posix::openCloseOnExecPipe();
 
-    if (::pipe2(ends, O_CLOEXEC) != 0)
+    if (!ends.isValid())
         return {};
+
+    const auto readEnd = ends.readEnd.get();
 
     // Only this end: the writer is another client, and a non-blocking fd is
     // not what it expects.
-    if (auto flags = ::fcntl(ends[0], F_GETFL, 0); flags >= 0)
-        ::fcntl(ends[0], F_SETFL, flags | O_NONBLOCK);
+    if (auto flags = ::fcntl(readEnd, F_GETFL, 0); flags >= 0)
+        ::fcntl(readEnd, F_SETFL, flags | O_NONBLOCK);
 
-    wl_data_offer_receive(selection->offer, wanted->c_str(), ends[1]);
-    ::close(ends[1]);
+    wl_data_offer_receive(selection->offer, wanted->c_str(), ends.writeEnd.get());
+    ends.writeEnd.reset();
 
     display.flush();
 
@@ -482,7 +487,7 @@ std::string WaylandClipboard::receiveSelection(const Vector<std::string>& mimes)
         wl_display_flush(connection);
 
         pollfd watched[2] = {
-            {ends[0], POLLIN, 0},
+            {readEnd, POLLIN, 0},
             {wl_display_get_fd(connection), POLLIN, 0},
         };
 
@@ -510,7 +515,7 @@ std::string WaylandClipboard::receiveSelection(const Vector<std::string>& mimes)
 
         while (draining)
         {
-            const auto received = ::read(ends[0], buffer, sizeof(buffer));
+            const auto received = ::read(readEnd, buffer, sizeof(buffer));
 
             if (received > 0)
             {
@@ -524,8 +529,6 @@ std::string WaylandClipboard::receiveSelection(const Vector<std::string>& mimes)
             draining = received < 0 && errno == EINTR;
         }
     }
-
-    ::close(ends[0]);
 
     return text;
 }

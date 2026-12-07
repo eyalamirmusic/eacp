@@ -1,4 +1,5 @@
 #include "DetachedChildMark-Windows.h"
+#include "../Utils/UniqueHandle-Windows.h"
 
 #include <string>
 
@@ -6,7 +7,7 @@ namespace eacp::Processes
 {
 namespace
 {
-std::wstring markNameFor(DWORD processId)
+std::wstring detachedChildMarkNameFor(DWORD processId)
 {
     return L"Local\\eacp-detached-child-" + std::to_wstring(processId);
 }
@@ -14,31 +15,28 @@ std::wstring markNameFor(DWORD processId)
 
 void markAsDetachedChild(HANDLE suspendedChild, DWORD childProcessId)
 {
-    auto mark = CreateEventW(nullptr, TRUE, FALSE, markNameFor(childProcessId).c_str());
+    auto name = detachedChildMarkNameFor(childProcessId);
+    auto mark =
+        Windows::UniqueHandle {CreateEventW(nullptr, TRUE, FALSE, name.c_str())};
 
-    if (mark == nullptr)
+    if (!mark)
         return;
 
     auto markInChild = HANDLE {};
     DuplicateHandle(GetCurrentProcess(),
-                    mark,
+                    mark.get(),
                     suspendedChild,
                     &markInChild,
                     0,
                     FALSE,
                     DUPLICATE_SAME_ACCESS);
-    CloseHandle(mark);
 }
 
 bool isCurrentProcessADetachedChild()
 {
-    auto name = markNameFor(GetCurrentProcessId());
-    auto mark = OpenEventW(SYNCHRONIZE, FALSE, name.c_str());
+    auto name = detachedChildMarkNameFor(GetCurrentProcessId());
+    auto mark = Windows::UniqueHandle {OpenEventW(SYNCHRONIZE, FALSE, name.c_str())};
 
-    if (mark == nullptr)
-        return false;
-
-    CloseHandle(mark);
-    return true;
+    return mark.isValid();
 }
 } // namespace eacp::Processes

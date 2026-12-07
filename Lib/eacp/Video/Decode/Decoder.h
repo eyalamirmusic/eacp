@@ -2,6 +2,8 @@
 
 #include "VideoFrame.h"
 
+#include <eacp/Core/Utils/FilePath.h>
+
 namespace eacp::Video
 {
 // What a decoder reports about the track it opened.

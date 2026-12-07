@@ -3,6 +3,8 @@
 #include "VulkanContext.h"
 #include "VulkanTypes.h"
 
+#include <eacp/Core/Threads/Mutex.h>
+
 namespace eacp::GPU
 {
 namespace
@@ -160,7 +162,7 @@ VkRenderPass makeRenderPass(VkDevice device, const VulkanRenderPassKey& key)
 VkRenderPass VulkanRenderPassCache::get(VkDevice device,
                                         const VulkanRenderPassKey& key)
 {
-    auto lock = std::lock_guard<std::mutex> {mutex};
+    auto lock = Threads::ScopedLock {mutex};
 
     for (const auto& entry: renderPasses)
         if (entry.key == key)
@@ -181,7 +183,7 @@ VkFramebuffer VulkanRenderPassCache::getFramebuffer(VkDevice device,
                                                     std::uint32_t height,
                                                     std::uint32_t layers)
 {
-    auto lock = std::lock_guard<std::mutex> {mutex};
+    auto lock = Threads::ScopedLock {mutex};
 
     for (const auto& entry: framebuffers)
         if (entry.renderPass == renderPass && entry.width == width
@@ -214,7 +216,7 @@ VkFramebuffer VulkanRenderPassCache::getFramebuffer(VkDevice device,
 
 void VulkanRenderPassCache::forgetView(VkDevice device, VkImageView view)
 {
-    auto lock = std::lock_guard<std::mutex> {mutex};
+    auto lock = Threads::ScopedLock {mutex};
 
     auto kept = Vector<FramebufferEntry> {};
 
@@ -231,7 +233,7 @@ void VulkanRenderPassCache::forgetView(VkDevice device, VkImageView view)
 
 void VulkanRenderPassCache::destroyAll(VkDevice device)
 {
-    auto lock = std::lock_guard<std::mutex> {mutex};
+    auto lock = Threads::ScopedLock {mutex};
 
     for (const auto& entry: framebuffers)
         vkDestroyFramebuffer(device, entry.framebuffer, nullptr);

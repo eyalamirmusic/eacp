@@ -1,12 +1,12 @@
 #include "GameInputBackend.h"
+#include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Logging.h>
-#include <eacp/Core/Utils/WinInclude.h>
+#include <eacp/Core/Utils/UniqueHandle-Windows.h>
 
 #include <Xinput.h>
 
 #include <algorithm>
-#include <mutex>
-#include <thread>
 #include <vector>
 
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
@@ -142,20 +142,20 @@ void pushWholeGamepadState(GameInputQueue& queue,
         id, GamepadAxis::RightTrigger, triggerAxisValue(pad.bRightTrigger));
 }
 
-HANDLE makePollTimer()
+Windows::UniqueHandle makePollTimer()
 {
-    auto* timer = CreateWaitableTimerExW(
-        nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    auto timer = Windows::UniqueHandle {CreateWaitableTimerExW(
+        nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS)};
 
-    if (timer == nullptr)
-        timer = CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
+    if (!timer)
+        timer.reset(CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS));
 
-    if (timer == nullptr)
-        return nullptr;
+    if (!timer)
+        return {};
 
     auto due = LARGE_INTEGER {};
     due.QuadPart = -xinputPollPeriodMs * 10'000LL;
-    SetWaitableTimer(timer, &due, xinputPollPeriodMs, nullptr, nullptr, FALSE);
+    SetWaitableTimer(timer.get(), &due, xinputPollPeriodMs, nullptr, nullptr, FALSE);
     return timer;
 }
 
@@ -199,24 +199,21 @@ private:
     explicit XInputHub(XInputLibrary libraryToUse)
         : library(libraryToUse)
     {
-        poller = std::thread([this] { run(); });
+        poller.start([this] { run(); });
     }
 
     ~XInputHub()
     {
-        SetEvent(stopEvent);
+        SetEvent(stopEvent.get());
         poller.join();
-
-        if (timer != nullptr)
-            CloseHandle(timer);
-
-        CloseHandle(stopEvent);
+        timer.reset();
+        stopEvent.reset();
         FreeLibrary(library.module);
     }
 
     void add(const Sink& sink)
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         const auto timestampSeconds = GameInputQueue::now();
 
         sinks.push_back(sink);
@@ -233,7 +230,7 @@ private:
     // was the last.
     bool remove(const Sink& sink)
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         std::erase(sinks, sink);
         return --joined == 0;
     }
@@ -248,11 +245,11 @@ private:
 
     bool waitForTick()
     {
-        if (timer == nullptr)
-            return WaitForSingleObject(stopEvent, (DWORD) xinputPollPeriodMs)
+        if (!timer)
+            return WaitForSingleObject(stopEvent.get(), (DWORD) xinputPollPeriodMs)
                    == WAIT_TIMEOUT;
 
-        HANDLE handles[] = {stopEvent, timer};
+        HANDLE handles[] = {stopEvent.get(), timer.get()};
         return WaitForMultipleObjects(2, handles, FALSE, INFINITE)
                == WAIT_OBJECT_0 + 1;
     }
@@ -277,7 +274,7 @@ private:
             poll.present = library.getState(user, &poll.state) == ERROR_SUCCESS;
         }
 
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
 
         for (auto& sink: sinks)
             resumeIfAccepting(*sink, timestampSeconds);
@@ -380,14 +377,14 @@ private:
     static inline XInputHub* instance = nullptr;
 
     XInputLibrary library;
-    std::mutex mutex;
+    Threads::Mutex mutex;
     std::vector<Sink> sinks;
     Array<XInputSlot, XUSER_MAX_COUNT> slots {};
     int nextGamepadId = 0;
     int joined = 0;
-    HANDLE stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    HANDLE timer = makePollTimer();
-    std::thread poller;
+    Windows::UniqueHandle stopEvent {CreateEventW(nullptr, TRUE, FALSE, nullptr)};
+    Windows::UniqueHandle timer = makePollTimer();
+    Threads::Thread poller {{.name = "eacp-gamepads"}};
 };
 
 // Keys and mouse stay the window's: XInput has neither.

@@ -4,6 +4,8 @@
 #include "CoverageAtlas.h"
 #include "Layer.h"
 
+#include <eacp/GPU/Codegen/Forward.h>
+
 namespace eacp::UI
 {
 // A layer's texture drawn back into the pass, faded by its opacity.

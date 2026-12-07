@@ -2,6 +2,8 @@
 
 #include "CoverageAtlas.h"
 
+#include <eacp/GPUWidgets/Path/PathRasterizer.h>
+
 #include <cstdint>
 #include <unordered_map>
 

@@ -1,5 +1,8 @@
 #include "Backend.h"
+#include "Protocol.h"
 
+#include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Core/Utils/WinInclude.h>
 
@@ -10,11 +13,9 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <utility>
 
 // WinHTTP's WebSocket API (Windows 8 and later) does the framing, the masking
@@ -30,13 +31,10 @@ namespace
 constexpr auto webSocketSwitchingProtocols = 101;
 constexpr auto webSocketReceiveChunkSize = 64 * 1024;
 constexpr auto webSocketErrorTextLength = 512;
-constexpr auto webSocketMaxCloseReasonLength = 123;
 constexpr auto webSocketDefaultTimeoutMilliseconds = std::int64_t {30000};
 constexpr auto webSocketKeepAliveMilliseconds = DWORD {30000};
 
-// RFC 6455's close codes. 1005 and 1006 are the two a peer may never put on
-// the wire, so an echo of either goes out as a plain 1000.
-constexpr USHORT webSocketNormalClose = 1000;
+// RFC 6455's close codes
 constexpr USHORT webSocketEmptyClose = 1005;
 constexpr USHORT webSocketAbnormalClose = 1006;
 constexpr USHORT webSocketMessageTooBigClose = 1009;
@@ -164,29 +162,13 @@ std::wstring webSocketRequestHeaders(const Options& options)
 {
     auto lines = std::string();
 
-    for (const auto& [key, value]: options.headers)
-    {
-        lines.append(key);
-        lines.append(": ");
-        lines.append(value);
-        lines.append("\r\n");
-    }
+    for (const auto& [key, value]: Protocol::sendableHeaders(options.headers))
+        lines.append(key).append(": ").append(value).append("\r\n");
 
-    if (!options.protocols.empty())
-    {
-        lines.append("Sec-WebSocket-Protocol: ");
+    auto protocols = Protocol::protocolHeaderValue(options.protocols);
 
-        auto separator = std::string();
-
-        for (const auto& protocol: options.protocols)
-        {
-            lines.append(separator);
-            lines.append(protocol);
-            separator = ", ";
-        }
-
-        lines.append("\r\n");
-    }
+    if (!protocols.empty())
+        lines.append("Sec-WebSocket-Protocol: ").append(protocols).append("\r\n");
 
     return Strings::widen(lines);
 }
@@ -244,14 +226,6 @@ bool webSocketBufferCompletesMessage(WINHTTP_WEB_SOCKET_BUFFER_TYPE type)
            || type == WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE;
 }
 
-USHORT webSocketEchoableStatus(USHORT status)
-{
-    if (status == webSocketEmptyClose || status == webSocketAbnormalClose)
-        return webSocketNormalClose;
-
-    return status;
-}
-
 // The transport for one connection. The worker thread owns the handshake and
 // the receive loop; send, close and the destructor arrive on the message
 // thread, so the only concurrency is that thread against the worker: handles
@@ -268,7 +242,7 @@ public:
         , options(optionsToUse)
         , sink(std::move(sinkToUse))
     {
-        worker = std::thread([this] { run(); });
+        worker.start([this] { run(); });
     }
 
     ~WebSocketTransport() override
@@ -278,8 +252,7 @@ public:
         closeHandle(webSocketHandle);
         closeHandle(requestHandle);
 
-        if (worker.joinable())
-            worker.join();
+        worker.join();
 
         closeHandle(connectionHandle);
     }
@@ -307,7 +280,7 @@ public:
         auto result = DWORD {ERROR_SUCCESS};
 
         {
-            auto lock = std::scoped_lock(sendMutex);
+            auto lock = Threads::ScopedLock(sendMutex);
             result = WinHttpWebSocketSend(socket, type, payload, length);
         }
 
@@ -510,7 +483,7 @@ private:
     void reportPeerClose(HINTERNET socket)
     {
         auto status = webSocketEmptyClose;
-        char reason[webSocketMaxCloseReasonLength] {};
+        char reason[Protocol::maxCloseReason] {};
         auto consumed = DWORD {0};
 
         auto queried = WinHttpWebSocketQueryCloseStatus(
@@ -526,7 +499,9 @@ private:
         // A close we did not ask for is answered here; one we did is the
         // peer's reply to a frame already sent.
         if (!closeRequested.load() && !tearingDown.load())
-            shutdown(socket, webSocketEchoableStatus(status), text);
+            shutdown(socket,
+                     static_cast<USHORT>(Protocol::echoableCloseCode(status)),
+                     text);
 
         reportClosed(static_cast<int>(status), text);
     }
@@ -573,10 +548,10 @@ private:
 
     void shutdown(HINTERNET socket, USHORT status, const std::string& reason)
     {
-        auto text = reason.substr(0, (std::size_t) webSocketMaxCloseReasonLength);
+        auto text = std::string(Protocol::fittingCloseReason(reason));
         auto length = static_cast<DWORD>(text.size());
 
-        auto lock = std::scoped_lock(sendMutex);
+        auto lock = Threads::ScopedLock(sendMutex);
         WinHttpWebSocketShutdown(
             socket, status, length > 0 ? text.data() : nullptr, length);
     }
@@ -621,19 +596,19 @@ private:
 
     HINTERNET handleOf(HINTERNET& slot)
     {
-        auto lock = std::scoped_lock(handleMutex);
+        auto lock = Threads::ScopedLock(handleMutex);
         return slot;
     }
 
     void adoptHandle(HINTERNET& slot, HINTERNET handle)
     {
-        auto lock = std::scoped_lock(handleMutex);
+        auto lock = Threads::ScopedLock(handleMutex);
         slot = handle;
     }
 
     void closeHandle(HINTERNET& slot)
     {
-        auto lock = std::scoped_lock(handleMutex);
+        auto lock = Threads::ScopedLock(handleMutex);
 
         if (slot)
         {
@@ -653,18 +628,18 @@ private:
     Options options;
     std::shared_ptr<Sink> sink;
 
-    std::mutex handleMutex;
+    Threads::Mutex handleMutex;
     HINTERNET connectionHandle = nullptr;
     HINTERNET requestHandle = nullptr;
     HINTERNET webSocketHandle = nullptr;
 
-    std::mutex sendMutex;
+    Threads::Mutex sendMutex;
 
     std::atomic<bool> tearingDown {false};
     std::atomic<bool> closeRequested {false};
     std::atomic<bool> terminated {false};
 
-    std::thread worker;
+    Threads::Thread worker {{.name = "WebSocket"}};
 };
 
 } // namespace

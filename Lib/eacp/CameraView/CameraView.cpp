@@ -1,7 +1,8 @@
 #include "CameraView.h"
 
-#include <eacp/GPU/GPU.h>
-#include <eacp/Graphics/Graphics.h>
+#include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/GPU/Device/Device.h>
+#include <eacp/GPU/Frame/Frame.h>
 
 namespace eacp::Cameras
 {

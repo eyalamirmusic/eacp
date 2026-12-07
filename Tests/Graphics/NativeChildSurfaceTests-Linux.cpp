@@ -624,7 +624,7 @@ auto tAServerIsPresentWhenRequired =
 
     LOG("X11 server: ", reachable ? getEnvValue("DISPLAY") : std::string {"none"});
 
-    if (getEnvValue("EACP_REQUIRE_DISPLAY") != "1")
+    if (!getEnvFlag("EACP_REQUIRE_DISPLAY"))
         return;
 
     check(reachable,

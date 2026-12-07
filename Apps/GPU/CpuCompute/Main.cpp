@@ -1,4 +1,5 @@
 #include <eacp/Core/App/Args.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
 #include <eacp/GPU/GPU.h>
 
@@ -7,7 +8,6 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
-#include <thread>
 #include <vector>
 
 using namespace eacp;
@@ -124,7 +124,7 @@ double runOnCpuThreads(CpuCompute::Executor& executor,
         {
             auto prepared = executor.prepareDispatch(bindings, elementCount);
             auto each = (prepared.groupCount() + threadCount - 1) / threadCount;
-            auto workers = std::vector<std::thread> {};
+            auto workers = std::vector<Threads::Thread> {};
 
             for (auto k = 0; k < threadCount; ++k)
                 workers.emplace_back(
@@ -205,7 +205,7 @@ void runCpuCompute(bool forceCpuOnly)
         millisPerRun([&] { executor.dispatch(bindings, elementCount); });
     std::printf("  cpu, one thread            %8.3f ms per dispatch\n", cpuMillis);
 
-    auto threadCount = std::max(1, (int) std::thread::hardware_concurrency());
+    auto threadCount = std::max(1, Threads::hardwareConcurrency());
     auto threaded = bindings;
     threaded.set(kernel.output, onThreads);
     auto threadsMillis = runOnCpuThreads(executor, threaded, threadCount);

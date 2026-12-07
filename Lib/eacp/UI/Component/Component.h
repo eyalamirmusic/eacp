@@ -4,6 +4,9 @@
 #include "KeyEvent.h"
 #include "MouseEvent.h"
 
+#include <eacp/Graphics/View/FileDrag.h>
+#include <eacp/Graphics/View/MouseCursor.h>
+
 #include <functional>
 #include <memory>
 
@@ -292,6 +295,11 @@ public:
     // Zero while this component is not in a host, there being no font to measure
     // against.
     float measureText(std::string_view text, const Font& font) const;
+
+    // The face's ascent, descent and leading in points, for placing text
+    // against a box without a paint() in hand; all zero while this component
+    // is not in a host, as measureText is.
+    FontMetrics getFontMetrics(const Font& font) const;
 
     // The font a component with nothing to say about its own draws in: the
     // host's. Zero-initialized while there is no host.

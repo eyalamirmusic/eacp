@@ -1,6 +1,6 @@
 #include "Common.h"
 
-#include <thread>
+#include <eacp/Core/Threads/Thread.h>
 // Exercises the bridge-side async model: C++ command handlers stay
 // completely synchronous, and the bridge turns each call into an async
 // one. runCommand runs a Miro dispatch under a chosen execution mode and
@@ -58,12 +58,12 @@ public:
 
     void echoAsync(const EchoRequest& req, Miro::Completer<EchoResponse> done)
     {
-        std::thread([req, done] { done.resolve({req.text + "!"}); }).detach();
+        eacp::Threads::launch([req, done] { done.resolve({req.text + "!"}); });
     }
 
     void boomAsync(const EchoRequest&, Miro::Completer<EchoResponse> done)
     {
-        std::thread([done] { done.reject("kaboom"); }).detach();
+        eacp::Threads::launch([done] { done.reject("kaboom"); });
     }
 };
 

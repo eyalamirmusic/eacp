@@ -1,6 +1,8 @@
 #include <eacp/GPU/GPU.h>
 #include <eacp/WebView/WebView.h>
 
+#include <cmath>
+
 using namespace eacp;
 using namespace eacp::Graphics;
 

@@ -1,12 +1,10 @@
 #include "Timer.h"
 #include "EventLoop.h"
+#include "Mutex.h"
+#include "Thread.h"
 #include "ThreadUtils.h"
-#include <chrono>
 
-#include <condition_variable>
 #include <memory>
-#include <mutex>
-#include <thread>
 
 namespace eacp::Threads
 {
@@ -25,13 +23,13 @@ struct Timer::Native
 
     Native(const Callback& cbToUse, double intervalSec)
         : state(std::make_shared<State>(cbToUse, true))
-        , period(std::chrono::duration<double>(intervalSec))
+        , periodNanoseconds(static_cast<long long>(intervalSec * 1e9))
     {
         assertMainThread();
         assert(intervalSec > 0 && "Timer interval must be positive");
 
         running = true;
-        worker = std::thread([this] { tick(); });
+        worker.start([this] { tick(); });
     }
 
     ~Native()
@@ -39,20 +37,21 @@ struct Timer::Native
         assertMainThread();
         state->alive = false;
         {
-            auto lock = std::lock_guard(mutex);
+            auto lock = ScopedLock(mutex);
             running = false;
         }
-        cv.notify_all();
-        if (worker.joinable())
-            worker.join();
+        cv.notifyAll();
+        worker.join();
     }
 
     void tick()
     {
         while (true)
         {
-            auto lock = std::unique_lock(mutex);
-            cv.wait_for(lock, period, [this] { return !running; });
+            auto lock = ScopedLock(mutex);
+            auto deadline = SteadyDeadline {SteadyDeadline::now().nanoseconds
+                                            + periodNanoseconds};
+            cv.waitUntil(lock, deadline, [this] { return !running; });
             if (!running)
                 return;
             lock.unlock();
@@ -66,11 +65,11 @@ struct Timer::Native
     }
 
     std::shared_ptr<State> state;
-    std::chrono::duration<double> period;
+    long long periodNanoseconds;
     bool running = false;
-    std::mutex mutex;
-    std::condition_variable cv;
-    std::thread worker;
+    Mutex mutex;
+    ConditionVariable cv;
+    Thread worker {{.name = "EACP Timer"}};
 };
 
 Timer::Timer(const Callback& cbToUse, Time::MS interval)

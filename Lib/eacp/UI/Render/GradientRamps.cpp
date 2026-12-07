@@ -2,6 +2,9 @@
 
 #include "ContentHash.h"
 
+#include <eacp/GPU/Device/Device.h>
+#include <eacp/Graphics/Image/ImageOps.h>
+
 #include <algorithm>
 #include <cmath>
 
@@ -76,11 +79,6 @@ Color colourAt(const Vector<GradientStop>& stops, float t)
     }
 
     return stops.back().color;
-}
-
-std::uint8_t toByte(float value)
-{
-    return (std::uint8_t) std::lround(std::clamp(value, 0.f, 1.f) * 255.f);
 }
 
 // Sorted and clamped, so the baking above can assume both. A stable sort,
@@ -160,10 +158,10 @@ void GradientRamps::bake(const Row& source, int row)
         // on the last.
         auto colour = colourAt(source.stops, (float) x / (float) (rampWidth - 1));
 
-        out[x * 4] = toByte(colour.r);
-        out[x * 4 + 1] = toByte(colour.g);
-        out[x * 4 + 2] = toByte(colour.b);
-        out[x * 4 + 3] = toByte(colour.a);
+        out[x * 4] = eacp::Graphics::unitToByte(colour.r);
+        out[x * 4 + 1] = eacp::Graphics::unitToByte(colour.g);
+        out[x * 4 + 2] = eacp::Graphics::unitToByte(colour.b);
+        out[x * 4 + 3] = eacp::Graphics::unitToByte(colour.a);
     }
 }
 

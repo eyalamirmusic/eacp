@@ -1,6 +1,9 @@
 #include "Common.h"
 
-#include <thread>
+#include <eacp/Core/Threads/Thread.h>
+
+#include <cstdint>
+#include <optional>
 #include <type_traits>
 // Drives the page -> C++ command path on a real WebView (window.eacp.invoke
 // -> WebViewBridge::onMessage -> Miro dispatch). Covers the two features
@@ -31,16 +34,16 @@ auto tPerCommandWorkerThread =
     auto transport = WebViewBridge {webView};
     window.setContentView(webView);
 
-    auto mainThread = std::this_thread::get_id();
-    auto mainCmdThread = std::thread::id {};
-    auto workerCmdThread = std::thread::id {};
+    auto mainThread = Threads::currentThreadId();
+    auto mainCmdThread = std::optional<std::uint64_t> {};
+    auto workerCmdThread = std::optional<std::uint64_t> {};
 
     transport.getBridge().on<Message, Message>(
         "pingMain",
         std::function<Message(const Message&)> {[&](const Message& m)
                                                 {
                                                     mainCmdThread =
-                                                        std::this_thread::get_id();
+                                                        Threads::currentThreadId();
                                                     return Message {m.text + "!"};
                                                 }});
 
@@ -49,7 +52,7 @@ auto tPerCommandWorkerThread =
         std::function<Message(const Message&)> {[&](const Message& m)
                                                 {
                                                     workerCmdThread =
-                                                        std::this_thread::get_id();
+                                                        Threads::currentThreadId();
                                                     return Message {m.text + "!"};
                                                 }});
 
@@ -74,7 +77,7 @@ auto tPerCommandWorkerThread =
     // worker thread the bridge spawned just for it.
     check(mainCmdThread == mainThread);
     check(workerCmdThread != mainThread);
-    check(workerCmdThread != std::thread::id {});
+    check(workerCmdThread.has_value());
 };
 
 auto tAsyncCommandResolvesPageInvoke =
@@ -90,9 +93,8 @@ auto tAsyncCommandResolvesPageInvoke =
         std::function<void(const Message&, Miro::Completer<Message>)> {
             [](const Message& m, Miro::Completer<Message> complete)
             {
-                std::thread([m, complete]
-                            { complete.resolve(Message {m.text + "-done"}); })
-                    .detach();
+                Threads::launch([m, complete]
+                                { complete.resolve(Message {m.text + "-done"}); });
             }});
 
     auto result = std::string {};
@@ -126,7 +128,7 @@ auto tAsyncCommandRejectsPageInvoke =
         "fail",
         std::function<void(const Message&, Miro::Completer<Message>)> {
             [](const Message&, Miro::Completer<Message> complete)
-            { std::thread([complete] { complete.reject("nope"); }).detach(); }});
+            { Threads::launch([complete] { complete.reject("nope"); }); }});
 
     auto error = std::string {};
     auto done = false;

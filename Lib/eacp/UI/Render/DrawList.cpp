@@ -2,6 +2,36 @@
 
 namespace eacp::UI
 {
+ShadowShape::ShadowShape(const Rect& boxToUse,
+                         float cornerRadius,
+                         Point offsetToUse,
+                         float blurRadiusToUse,
+                         float spreadToUse,
+                         bool insetToUse)
+    : ShadowShape(boxToUse,
+                  CornerRadii::all(cornerRadius),
+                  offsetToUse,
+                  blurRadiusToUse,
+                  spreadToUse,
+                  insetToUse)
+{
+}
+
+ShadowShape::ShadowShape(const Rect& boxToUse,
+                         const CornerRadii& radiiToUse,
+                         Point offsetToUse,
+                         float blurRadiusToUse,
+                         float spreadToUse,
+                         bool insetToUse)
+    : box(boxToUse)
+    , radii(radiiToUse)
+    , offset(offsetToUse)
+    , blurRadius(blurRadiusToUse)
+    , spread(spreadToUse)
+    , inset(insetToUse)
+{
+}
+
 void DrawList::clear()
 {
     commands.clear();

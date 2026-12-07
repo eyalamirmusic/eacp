@@ -1,7 +1,6 @@
 #include "OnlineResources.h"
 
 #include <eacp/Core/Threads/EventLoop.h>
-#include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/File.h>
 #include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/StdPath.h>
@@ -36,11 +35,6 @@ std::int64_t sizeOnDisk(const FilePath& path)
                         });
 
     return total;
-}
-
-bool isUnder(const FilePath& path, const FilePath& root)
-{
-    return path == root || File {path}.isUnder(root);
 }
 } // namespace
 
@@ -94,7 +88,7 @@ void OnlineResources::refreshFromDisk(Record& record)
 void OnlineResources::setDirectory(FilePath newDirectory)
 {
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         directory = std::move(newDirectory);
     }
 
@@ -103,7 +97,7 @@ void OnlineResources::setDirectory(FilePath newDirectory)
 
 FilePath OnlineResources::getDirectory() const
 {
-    auto lock = std::scoped_lock {mutex};
+    auto lock = Threads::ScopedLock {mutex};
     return directory;
 }
 
@@ -112,7 +106,7 @@ void OnlineResources::declare(OnlineResource::Info info)
     auto resource = OnlineResource {std::move(info), getDirectory()};
 
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         refreshFromDisk(recordFor(resource));
     }
 
@@ -124,7 +118,7 @@ Threads::Async<OnlineResource::Result> OnlineResources::fetch(const FilePath& pa
     auto* resource = static_cast<OnlineResource*>(nullptr);
 
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
 
         if (auto* record = findRecord(path); record && !record->entry.isFetching())
         {
@@ -150,7 +144,7 @@ void OnlineResources::cancel(const FilePath& path)
     auto cancelLive = std::function<void()> {};
 
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
 
         if (auto* record = findRecord(path); record && record->cancelLive)
             cancelLive = record->cancelLive;
@@ -173,7 +167,7 @@ bool OnlineResources::remove(const FilePath& path)
 void OnlineResources::forget(const FilePath& path)
 {
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         records.eraseIf([&](const Record& record)
                         { return record.entry.path == path; });
     }
@@ -183,10 +177,11 @@ void OnlineResources::forget(const FilePath& path)
 
 bool OnlineResources::isAnythingFetching() const
 {
-    auto lock = std::scoped_lock {mutex};
+    auto lock = Threads::ScopedLock {mutex};
 
     for (const auto& record: records)
-        if (record.entry.isFetching() && isUnder(record.entry.directory, directory))
+        if (record.entry.isFetching()
+            && Files::isWithin(record.entry.directory, directory))
             return true;
 
     return false;
@@ -201,11 +196,11 @@ bool OnlineResources::clear()
     Files::removeAll(folder);
 
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
 
         for (auto& record: records)
         {
-            if (!isUnder(record.entry.directory, folder))
+            if (!Files::isWithin(record.entry.directory, folder))
                 continue;
 
             record.entry.available = false;
@@ -219,7 +214,7 @@ bool OnlineResources::clear()
 
 Vector<OnlineResources::Entry> OnlineResources::entries() const
 {
-    auto lock = std::scoped_lock {mutex};
+    auto lock = Threads::ScopedLock {mutex};
     auto result = Vector<Entry> {};
 
     for (const auto& record: records)
@@ -246,7 +241,7 @@ std::optional<OnlineResources::Entry>
 OnlineResources::ListenerId
     OnlineResources::addListener(std::function<void()> listener)
 {
-    auto lock = std::scoped_lock {mutex};
+    auto lock = Threads::ScopedLock {mutex};
     auto id = nextListenerId++;
     listeners.add({id, std::move(listener)});
     return id;
@@ -254,7 +249,7 @@ OnlineResources::ListenerId
 
 void OnlineResources::removeListener(ListenerId id)
 {
-    auto lock = std::scoped_lock {mutex};
+    auto lock = Threads::ScopedLock {mutex};
     listeners.eraseIf([id](const Listener& listener) { return listener.id == id; });
 }
 
@@ -264,7 +259,7 @@ void OnlineResources::removeListener(ListenerId id)
 void OnlineResources::notify()
 {
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
 
         if (notificationPending)
             return;
@@ -280,7 +275,7 @@ void OnlineResources::deliverNotification()
     auto callbacks = Vector<std::function<void()>> {};
 
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         notificationPending = false;
 
         for (const auto& listener: listeners)
@@ -297,7 +292,7 @@ void OnlineResources::reportStarted(
     std::function<void()> cancelLive)
 {
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         auto& record = recordFor(resource);
         record.entry.status = Status::fetching;
         record.entry.error.clear();
@@ -313,7 +308,7 @@ void OnlineResources::reportFinished(const FilePath& path,
                                      const OnlineResource::Result& result)
 {
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
         auto* record = findRecord(path);
 
         if (record == nullptr)
@@ -342,7 +337,7 @@ void OnlineResources::reportFinished(const FilePath& path,
 void OnlineResources::reportRemoved(const FilePath& path)
 {
     {
-        auto lock = std::scoped_lock {mutex};
+        auto lock = Threads::ScopedLock {mutex};
 
         if (auto* record = findRecord(path))
         {

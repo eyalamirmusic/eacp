@@ -1,6 +1,7 @@
 #include "PathShape.h"
 
 #include "../Component/Component.h"
+#include "../Host/ComponentHost.h"
 #include "ContentHash.h"
 #include "MaskCache.h"
 
@@ -90,11 +91,28 @@ void PathShape::setPath(const GPUWidgets::Path& newPath, GPUWidgets::FillRule ru
     path = newPath;
     fillRule = rule;
     geometryHash = hash;
+
+    changed();
+}
+
+// The component drew this shape as a quad of its bounds sampling a rect of the
+// atlas, and both are about to change. Asking the owner to paint again is what
+// puts the new ones into what the frame replays.
+//
+// Unless a paint() is running, which is the frame being built: the host then
+// rasterizes the shape after the walk and records its owner again itself, so
+// the change is drawn on this frame -- and a repaint() here would only ask for
+// another frame after it with nothing left to draw.
+void PathShape::changed()
+{
     dirty = true;
 
-    // The component drew this shape as a quad of its bounds sampling a rect of
-    // the atlas, and both are about to change. Asking the owner to paint again
-    // is what puts the new ones into what the frame replays.
+    if (auto* host = owner.getHost(); host != nullptr && host->painting)
+    {
+        host->pathsSetWhilePainting = true;
+        return;
+    }
+
     owner.repaint();
 }
 
@@ -113,9 +131,8 @@ void PathShape::setBacking(Backing newBacking)
         return;
 
     backing = newBacking;
-    dirty = true;
 
-    owner.repaint();
+    changed();
 }
 
 void PathShape::clear()
@@ -123,12 +140,11 @@ void PathShape::clear()
     path.clear();
     geometryHash = 0;
     mesh.clear();
-    dirty = true;
     ready = false;
     dropped = false;
     bounds = {};
 
-    owner.repaint();
+    changed();
 }
 
 bool PathShape::isEmpty() const

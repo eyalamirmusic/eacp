@@ -3,6 +3,7 @@
 #include <eacp/Core/Android/Jni.h>
 #include <eacp/Core/Android/Permissions-Android.h>
 #include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Logging.h>
 
 #include <camera/NdkCameraCaptureSession.h>
@@ -21,7 +22,6 @@
 #include <cstring>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -449,7 +449,7 @@ struct LatestFrame
     const std::uint8_t*
         publish(Vector<std::uint8_t>& packed, int width, int height, int rotation)
     {
-        std::lock_guard<std::mutex> lock(mutex);
+        auto lock = Threads::ScopedLock {mutex};
 
         std::swap(data, packed);
         frameWidth = width;
@@ -461,7 +461,7 @@ struct LatestFrame
 
     bool copyInto(FramePixels& out)
     {
-        std::lock_guard<std::mutex> lock(mutex);
+        auto lock = Threads::ScopedLock {mutex};
 
         if (frameWidth <= 0 || sequence == out.sequence)
             return false;
@@ -479,12 +479,12 @@ struct LatestFrame
 
     void clear()
     {
-        std::lock_guard<std::mutex> lock(mutex);
+        auto lock = Threads::ScopedLock {mutex};
         frameWidth = 0;
         frameHeight = 0;
     }
 
-    std::mutex mutex;
+    Threads::Mutex mutex;
     Vector<std::uint8_t> data;
     int frameWidth = 0;
     int frameHeight = 0;
@@ -496,13 +496,13 @@ struct CaptureContext
 {
     void setFrameArrived(const Callback& callbackToUse)
     {
-        std::lock_guard<std::mutex> lock(callbacksMutex);
+        auto lock = Threads::ScopedLock {callbacksMutex};
         frameArrived = callbackToUse;
     }
 
     void setFrameCallback(const FrameCallback& callbackToUse)
     {
-        std::lock_guard<std::mutex> lock(callbacksMutex);
+        auto lock = Threads::ScopedLock {callbacksMutex};
         frameCallback = callbackToUse;
     }
 
@@ -511,7 +511,7 @@ struct CaptureContext
         auto arrived = Callback {};
 
         {
-            std::lock_guard<std::mutex> lock(callbacksMutex);
+            auto lock = Threads::ScopedLock {callbacksMutex};
             arrived = frameArrived;
         }
 
@@ -523,7 +523,7 @@ struct CaptureContext
         auto callback = FrameCallback {};
 
         {
-            std::lock_guard<std::mutex> lock(callbacksMutex);
+            auto lock = Threads::ScopedLock {callbacksMutex};
             callback = frameCallback;
         }
 
@@ -532,7 +532,7 @@ struct CaptureContext
 
     LatestFrame latest;
 
-    std::mutex callbacksMutex;
+    Threads::Mutex callbacksMutex;
     Callback frameArrived = [] {};
     FrameCallback frameCallback = [](const CameraFrame&) {};
 };
@@ -572,11 +572,8 @@ struct Camera::Native
 
         if (!Android::hasPermission(cameraPermission))
         {
-            static auto warned = std::atomic<bool> {false};
-
-            if (!warned.exchange(true))
-                LOG("Camera: start() without the CAMERA permission; call "
-                    "Camera::requestPermission first");
+            LOG_ONCE("Camera: start() without the CAMERA permission; call "
+                     "Camera::requestPermission first");
 
             return false;
         }
@@ -724,7 +721,7 @@ struct Camera::Native
 
     void setDelivering(bool shouldDeliver)
     {
-        std::lock_guard<std::mutex> lock(deliveryMutex);
+        auto lock = Threads::ScopedLock {deliveryMutex};
         delivering = shouldDeliver;
     }
 
@@ -785,7 +782,7 @@ struct Camera::Native
 
     void onImage(AImageReader* source)
     {
-        std::lock_guard<std::mutex> lock(deliveryMutex);
+        auto lock = Threads::ScopedLock {deliveryMutex};
 
         if (!delivering)
             return;
@@ -855,7 +852,7 @@ struct Camera::Native
     std::atomic<std::uint64_t> generation {0};
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
 
-    std::mutex deliveryMutex;
+    Threads::Mutex deliveryMutex;
     bool delivering = false;
 
     int sensorOrientation = 0;

@@ -1,6 +1,7 @@
 #include "LayerRenderer.h"
 
-#include "ClipShader.h"
+#include <eacp/GPU/Codegen/ShaderProgram.h>
+#include <eacp/GPUWidgets/View/ClipCoverage.h>
 
 #include <algorithm>
 
@@ -83,9 +84,23 @@ struct LayerRenderer::Program final : GPU::ShaderProgram
         auto colour = mix(sampled.xyz() / coverage, sampled.xyz(), opaque);
 
         auto alpha = max(sampled.w(), opaque) * opacity
-                     * clipCoverage(fragPosition, clipRegion, clipMask, clipAtlas);
+                     * clip.coverage(fragPosition, clipAtlas);
 
         setFragment(float4(colour.x(), colour.y(), colour.z(), alpha));
+    }
+
+    void reflectMembers(GPU::ShaderVisitor& visitor) override
+    {
+        EACP_GPU_FIELDS(visitor,
+                        screenSize,
+                        destination,
+                        contentUV,
+                        opacity,
+                        opaque,
+                        matrix,
+                        offset)
+        clip.reflect(visitor);
+        EACP_GPU_FIELDS(visitor, content, clipAtlas)
     }
 
     GPU::Uniform<GPU::Float2> screenSize;
@@ -100,22 +115,9 @@ struct LayerRenderer::Program final : GPU::ShaderProgram
     GPU::Uniform<GPU::Float4> matrix;
     GPU::Uniform<GPU::Float2> offset;
 
-    GPU::Uniform<GPU::Float4> clipRegion;
-    GPU::Uniform<GPU::Float4> clipMask;
+    GPUWidgets::ClipUniforms clip;
     GPU::Uniform<GPU::Texture2D> content;
     GPU::Uniform<GPU::Texture2D> clipAtlas;
-
-    EACP_SHADER(screenSize,
-                destination,
-                contentUV,
-                opacity,
-                opaque,
-                matrix,
-                offset,
-                clipRegion,
-                clipMask,
-                content,
-                clipAtlas)
 };
 
 LayerRenderer::LayerRenderer(Point logicalSizeToUse,
@@ -170,11 +172,7 @@ void LayerRenderer::draw(GPU::RenderPass& pass,
         Array<float, 4> {placement.a, placement.b, placement.c, placement.d};
     program->offset = Array {placement.tx, placement.ty};
 
-    packClipMask(clip,
-                 atlas.getOpaqueUV(),
-                 program->clipRegion.value,
-                 program->clipMask.value);
-
+    program->clip.set(clip, atlas.getOpaqueUV());
     program->content = layer.getTexture();
     program->clipAtlas = atlas.getTexture();
 

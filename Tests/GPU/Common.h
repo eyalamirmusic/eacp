@@ -6,6 +6,8 @@
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/GPU/GPU.h>
 
+#include <ShaderWarningsAsErrors.h>
+
 #include <string>
 #include <utility>
 
@@ -19,7 +21,7 @@
 // still crashes.
 inline bool isWarpOnArm64()
 {
-    if (eacp::getEnvValue("EACP_TEST_WARP_ARM64") == "1")
+    if (eacp::getEnvFlag("EACP_TEST_WARP_ARM64"))
         return false;
 
     return eacp::Platform::architectureName() == "arm64"

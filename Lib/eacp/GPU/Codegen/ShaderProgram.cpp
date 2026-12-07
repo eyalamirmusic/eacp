@@ -1,11 +1,11 @@
 #include "ShaderProgram.h"
+#include "ShaderTypeName.h"
 
 #include "../Shader/ShaderLibraryCache.h"
 
 #include <eacp/Core/Utils/Logging.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cassert>
 #include <cmath>
 
@@ -46,16 +46,13 @@ bool fitsSamplerMember(const char* name, const Sampler& sampler, bool comparison
     if (sampler.descriptor().compare.has_value() == comparison)
         return true;
 
-    static auto reported = std::atomic_flag {};
-
-    if (!reported.test_and_set())
-        LOG("eacp: sampler member '",
-            name,
-            comparison
-                ? "' is a comparison sampler and was assigned a Sampler with "
-                  "no CompareFunction"
-                : "' is a plain sampler and was assigned a comparison Sampler",
-            "; it binds nothing");
+    LOG_ONCE("eacp: sampler member '",
+             name,
+             comparison
+                 ? "' is a comparison sampler and was assigned a Sampler with "
+                   "no CompareFunction"
+                 : "' is a plain sampler and was assigned a comparison Sampler",
+             "; it binds nothing");
 
     return false;
 }
@@ -735,6 +732,7 @@ void ShaderProgram::compile()
     auto buildVisitor = ShaderBuildVisitor {builder};
     reflectMembers(buildVisitor);
     define();
+    builder.setShaderName(getShaderTypeName(typeid(*this)));
     generated = builder.build();
 
     // define() assembled the vertex layout from the pulled fields' real
@@ -839,16 +837,6 @@ UInt ShaderProgram::sampleMask()
     return builder.sampleMask();
 }
 
-Float ShaderProgram::constant(float value)
-{
-    return builder.constant(value);
-}
-
-Half ShaderProgram::halfConstant(float value)
-{
-    return builder.halfConstant(value);
-}
-
 Bool ShaderProgram::boolean(bool value)
 {
     return builder.boolean(value);
@@ -857,51 +845,6 @@ Bool ShaderProgram::boolean(bool value)
 Int ShaderProgram::integer(int value)
 {
     return builder.integer(value);
-}
-
-UInt ShaderProgram::unsignedInteger(unsigned value)
-{
-    return builder.unsignedInteger(value);
-}
-
-Var<Float> ShaderProgram::var(float initialValue)
-{
-    return builder.var(initialValue);
-}
-
-Var<Bool> ShaderProgram::var(bool initialValue)
-{
-    return builder.var(initialValue);
-}
-
-Var<Int> ShaderProgram::var(int initialValue)
-{
-    return builder.var(initialValue);
-}
-
-Var<UInt> ShaderProgram::var(unsigned initialValue)
-{
-    return builder.var(initialValue);
-}
-
-void ShaderProgram::breakLoop()
-{
-    builder.breakLoop();
-}
-
-void ShaderProgram::continueLoop()
-{
-    builder.continueLoop();
-}
-
-void ShaderProgram::breakLoopIf(const Bool& condition)
-{
-    builder.breakLoopIf(condition);
-}
-
-void ShaderProgram::returnEarly()
-{
-    builder.returnEarly();
 }
 
 void ShaderProgram::discard()

@@ -2,6 +2,8 @@
 
 #include "../Common.h"
 
+#include <eacp/Core/Utils/FilePath.h>
+
 namespace eacp::ML
 {
 // Which devices Core ML may place a model's ops on. The engine-only forms

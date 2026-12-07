@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdlib>
 #include <optional>
 #include <string>
 #include <unistd.h>
@@ -51,12 +50,6 @@ constexpr uint32_t x11MotifFuncMove = 1u << 2;
 constexpr uint32_t x11MotifFuncMinimize = 1u << 3;
 constexpr uint32_t x11MotifFuncMaximize = 1u << 4;
 constexpr uint32_t x11MotifFuncClose = 1u << 5;
-
-template <typename T>
-const T& x11As(const xcb_generic_event_t& event)
-{
-    return *reinterpret_cast<const T*>(&event);
-}
 
 // Not premultiplied and not transparency: this is the colour the server shows
 // where nothing of ours has painted yet.
@@ -397,44 +390,44 @@ struct X11WindowNative final
         switch (event.response_type & ~0x80)
         {
             case XCB_MAP_NOTIFY:
-                mapNotify(x11As<xcb_map_notify_event_t>(event));
+                mapNotify(x11EventAs<xcb_map_notify_event_t>(event));
                 break;
 
             case XCB_UNMAP_NOTIFY:
-                unmapNotify(x11As<xcb_unmap_notify_event_t>(event));
+                unmapNotify(x11EventAs<xcb_unmap_notify_event_t>(event));
                 break;
 
             case XCB_CONFIGURE_NOTIFY:
-                configureNotify(x11As<xcb_configure_notify_event_t>(event),
+                configureNotify(x11EventAs<xcb_configure_notify_event_t>(event),
                                 (event.response_type & 0x80) != 0);
                 break;
 
             case XCB_REPARENT_NOTIFY:
-                reparentNotify(x11As<xcb_reparent_notify_event_t>(event));
+                reparentNotify(x11EventAs<xcb_reparent_notify_event_t>(event));
                 break;
 
             case XCB_DESTROY_NOTIFY:
-                destroyNotify(x11As<xcb_destroy_notify_event_t>(event));
+                destroyNotify(x11EventAs<xcb_destroy_notify_event_t>(event));
                 break;
 
             case XCB_EXPOSE:
-                expose(x11As<xcb_expose_event_t>(event));
+                expose(x11EventAs<xcb_expose_event_t>(event));
                 break;
 
             case XCB_FOCUS_IN:
-                focusChanged(x11As<xcb_focus_in_event_t>(event), true);
+                focusChanged(x11EventAs<xcb_focus_in_event_t>(event), true);
                 break;
 
             case XCB_FOCUS_OUT:
-                focusChanged(x11As<xcb_focus_out_event_t>(event), false);
+                focusChanged(x11EventAs<xcb_focus_out_event_t>(event), false);
                 break;
 
             case XCB_CLIENT_MESSAGE:
-                clientMessage(x11As<xcb_client_message_event_t>(event));
+                clientMessage(x11EventAs<xcb_client_message_event_t>(event));
                 break;
 
             case XCB_PROPERTY_NOTIFY:
-                propertyNotify(x11As<xcb_property_notify_event_t>(event));
+                propertyNotify(x11EventAs<xcb_property_notify_event_t>(event));
                 break;
 
             // Everything the seat says. The window has nothing to add: an
@@ -445,7 +438,7 @@ struct X11WindowNative final
             case XCB_KEY_RELEASE:
                 if (auto* seatInput = getInput())
                     seatInput->keyChanged(*this,
-                                          x11As<xcb_key_press_event_t>(event),
+                                          x11EventAs<xcb_key_press_event_t>(event),
                                           (event.response_type & ~0x80)
                                               == XCB_KEY_PRESS);
                 break;
@@ -453,28 +446,28 @@ struct X11WindowNative final
             case XCB_BUTTON_PRESS:
             case XCB_BUTTON_RELEASE:
                 if (auto* seatInput = getInput())
-                    seatInput->buttonChanged(*this,
-                                             x11As<xcb_button_press_event_t>(event),
-                                             (event.response_type & ~0x80)
-                                                 == XCB_BUTTON_PRESS);
+                    seatInput->buttonChanged(
+                        *this,
+                        x11EventAs<xcb_button_press_event_t>(event),
+                        (event.response_type & ~0x80) == XCB_BUTTON_PRESS);
                 break;
 
             case XCB_MOTION_NOTIFY:
                 if (auto* seatInput = getInput())
-                    seatInput->pointerMoved(*this,
-                                            x11As<xcb_motion_notify_event_t>(event));
+                    seatInput->pointerMoved(
+                        *this, x11EventAs<xcb_motion_notify_event_t>(event));
                 break;
 
             case XCB_ENTER_NOTIFY:
                 if (auto* seatInput = getInput())
                     seatInput->pointerEntered(
-                        *this, x11As<xcb_enter_notify_event_t>(event));
+                        *this, x11EventAs<xcb_enter_notify_event_t>(event));
                 break;
 
             case XCB_LEAVE_NOTIFY:
                 if (auto* seatInput = getInput())
-                    seatInput->pointerLeft(*this,
-                                           x11As<xcb_leave_notify_event_t>(event));
+                    seatInput->pointerLeft(
+                        *this, x11EventAs<xcb_leave_notify_event_t>(event));
                 break;
 
             default:
@@ -621,19 +614,16 @@ struct X11WindowNative final
 
         auto* xcb = connection->getConnection();
 
-        auto* reply = xcb_translate_coordinates_reply(
+        auto reply = x11Reply(xcb_translate_coordinates_reply(
             xcb,
             xcb_translate_coordinates(
                 xcb, getWindow(), connection->getScreen()->root, 0, 0),
-            nullptr);
+            nullptr));
 
         if (reply == nullptr)
             return;
 
-        const auto position = pointsFromPixels(reply->dst_x, reply->dst_y);
-        std::free(reply);
-
-        reportPosition(position);
+        reportPosition(pointsFromPixels(reply->dst_x, reply->dst_y));
     }
 
     // A screen position the server gave, in the points WindowOptions and
@@ -765,11 +755,11 @@ struct X11WindowNative final
         auto* xcb = connection->getConnection();
         const auto& atoms = connection->getAtoms();
 
-        auto* reply = xcb_get_property_reply(
+        auto reply = x11Reply(xcb_get_property_reply(
             xcb,
             xcb_get_property(
                 xcb, 0, getWindow(), atoms.netWmState, XCB_ATOM_ATOM, 0, 64),
-            nullptr);
+            nullptr));
 
         if (reply == nullptr)
             return;
@@ -777,8 +767,8 @@ struct X11WindowNative final
         if (reply->type == XCB_ATOM_ATOM && reply->format == 32)
         {
             const auto* values =
-                static_cast<const xcb_atom_t*>(xcb_get_property_value(reply));
-            const auto count = xcb_get_property_value_length(reply) / 4;
+                static_cast<const xcb_atom_t*>(xcb_get_property_value(reply.get()));
+            const auto count = xcb_get_property_value_length(reply.get()) / 4;
 
             auto horizontal = false;
             auto vertical = false;
@@ -799,8 +789,6 @@ struct X11WindowNative final
         {
             state.fullScreen = false;
         }
-
-        std::free(reply);
     }
 
     void setVisible(bool shouldBeVisible) override

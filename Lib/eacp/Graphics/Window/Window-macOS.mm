@@ -5,6 +5,7 @@
 #include "../Graphics/Keyboard.h"
 #include "../Helpers/ImageConversion-macOS.h"
 #include "../Primitives/GraphicUtils.h"
+#include <eacp/Core/App/AppEnvironment.h>
 #include <eacp/Core/ObjC/RuntimeClass.h>
 #include <eacp/Core/ObjC/Strings.h>
 #include <eacp/Core/Threads/EventLoop.h>
@@ -1111,26 +1112,6 @@ bool Window::isMouseLocked() const
 bool Window::isKeyPressed(uint16_t virtualKeyCode) const
 {
     return Keyboard::isKeyPressed(virtualKeyCode);
-}
-
-bool Window::isShiftPressed() const
-{
-    return Keyboard::isShiftPressed();
-}
-
-bool Window::isControlPressed() const
-{
-    return Keyboard::isControlPressed();
-}
-
-bool Window::isAltPressed() const
-{
-    return Keyboard::isAltPressed();
-}
-
-bool Window::isCommandPressed() const
-{
-    return Keyboard::isCommandPressed();
 }
 
 ModifierKeys Window::getModifiers() const

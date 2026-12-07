@@ -1,19 +1,21 @@
 #include "EventLoop-Linux.h"
 #include "CallAfter.h"
-#include "ThreadPool.h"
+#include "Thread.h"
 #include "EventLoopWait-Linux.h"
+#include "Mutex.h"
 #include "ThreadUtils-Linux.h"
+#include "../App/Shutdown.h"
 #include "../Platform/Platform.h"
 #include "../Utils/Environment.h"
 #include "../Utils/Singleton.h"
 #include "../Utils/Strings.h"
+#include "../Utils/UniqueFd.h"
 
 #include <atomic>
 #include <cerrno>
 #include <cstdlib>
 #include <fcntl.h>
 #include <memory>
-#include <mutex>
 #include <poll.h>
 #include <sys/epoll.h>
 #include <unistd.h>
@@ -24,45 +26,33 @@ namespace eacp::Threads
 struct PipeWaker
 {
     PipeWaker()
+        : ends(Posix::openCloseOnExecPipe())
     {
-        int fds[2];
-        if (::pipe(fds) != 0)
+        if (!ends.isValid())
             return;
 
-        readFd = fds[0];
-        writeFd = fds[1];
-
-        ::fcntl(readFd, F_SETFL, O_NONBLOCK);
-        ::fcntl(writeFd, F_SETFL, O_NONBLOCK);
-        ::fcntl(readFd, F_SETFD, FD_CLOEXEC);
-        ::fcntl(writeFd, F_SETFD, FD_CLOEXEC);
+        ::fcntl(ends.readEnd.get(), F_SETFL, O_NONBLOCK);
+        ::fcntl(ends.writeEnd.get(), F_SETFL, O_NONBLOCK);
     }
 
-    ~PipeWaker()
-    {
-        if (readFd >= 0)
-            ::close(readFd);
-        if (writeFd >= 0)
-            ::close(writeFd);
-    }
+    int readFd() const { return ends.readEnd.get(); }
 
     void wake()
     {
         char b = 1;
-        auto r = ::write(writeFd, &b, 1);
+        auto r = ::write(ends.writeEnd.get(), &b, 1);
         (void) r;
     }
 
     void drain()
     {
         char buf[64];
-        while (::read(readFd, buf, sizeof(buf)) > 0)
+        while (::read(readFd(), buf, sizeof(buf)) > 0)
         {
         }
     }
 
-    int readFd = -1;
-    int writeFd = -1;
+    Posix::FdPipe ends;
 };
 
 struct LoopSource
@@ -165,7 +155,7 @@ std::string rootLoopBridgeAdvertisement()
 // meaning.
 RootLoopBridge* findRootLoopBridge()
 {
-    if (getEnvValue(rootLoopMarkerName) != "1")
+    if (!getEnvFlag(rootLoopMarkerName))
         return nullptr;
 
     const auto advertised = getEnvValue(rootLoopBridgeName);
@@ -202,7 +192,7 @@ struct LoopState
     LoopState()
         : epollFd(::epoll_create1(EPOLL_CLOEXEC))
     {
-        watchLoopFd(epollFd, waker.readFd, POLLIN);
+        watchLoopFd(epollFd.get(), waker.readFd(), POLLIN);
     }
 
     // Before the descriptor closes, and before the image this copy lives in
@@ -210,36 +200,34 @@ struct LoopState
     ~LoopState()
     {
         detachFromRootLoop();
-
-        if (epollFd >= 0)
-            ::close(epollFd);
+        epollFd.reset();
     }
 
     void detachFromRootLoop()
     {
         if (auto* bridge = rootBridge.exchange(nullptr))
-            bridge->detach(epollFd);
+            bridge->detach(epollFd.get());
     }
 
     LoopState(const LoopState&) = delete;
     LoopState& operator=(const LoopState&) = delete;
 
     PipeWaker waker;
-    int epollFd = -1;
+    Posix::UniqueFd epollFd;
 
-    std::mutex mutex;
+    Mutex mutex;
     Vector<Callback> queue;
 
     std::atomic<bool> running {false};
     std::atomic<bool> hosted {false};
     std::atomic<int> pumpDepth {0};
 
-    std::mutex sourceMutex;
+    Mutex sourceMutex;
     Vector<LoopSource> sources;
     uint64_t lastWatchId = 0;
 
     // Root side: the hosted copies attached to this loop.
-    std::mutex guestMutex;
+    Mutex guestMutex;
     Vector<std::shared_ptr<RootLoopGuest>> guests;
 
     // Hosted side: the root copy's bridge, once attached to.
@@ -276,7 +264,7 @@ void drainPending(LoopState& loop)
 {
     auto pending = Vector<Callback>();
     {
-        auto lock = std::lock_guard(loop.mutex);
+        auto lock = ScopedLock(loop.mutex);
         pending = std::move(loop.queue);
     }
     for (auto& cb: pending)
@@ -290,7 +278,7 @@ void runSourcePrepares(LoopState& loop)
     auto prepares = Vector<Callback> {};
 
     {
-        auto lock = std::lock_guard(loop.sourceMutex);
+        auto lock = ScopedLock(loop.sourceMutex);
 
         for (const auto& source: loop.sources)
             if (source.prepare)
@@ -318,9 +306,9 @@ void rewatchLoopFd(LoopState& loop, int fd)
     }
 
     if (watched)
-        watchLoopFd(loop.epollFd, fd, events);
+        watchLoopFd(loop.epollFd.get(), fd, events);
     else
-        unwatchLoopFd(loop.epollFd, fd);
+        unwatchLoopFd(loop.epollFd.get(), fd);
 }
 
 bool sourceWantsReadiness(const LoopSource& source, uint32_t ready)
@@ -340,18 +328,18 @@ struct DueSource
 void dispatchReadySources(LoopState& loop)
 {
     auto ready = Array<epoll_event, maxReadySourcesPerPump> {};
-    auto count = ::epoll_wait(loop.epollFd, ready.data(), ready.size(), 0);
+    auto count = ::epoll_wait(loop.epollFd.get(), ready.data(), ready.size(), 0);
 
     auto due = Vector<DueSource> {};
 
     {
-        auto lock = std::lock_guard(loop.sourceMutex);
+        auto lock = ScopedLock(loop.sourceMutex);
 
         for (auto i = 0; i < count; ++i)
         {
             auto fd = ready[i].data.fd;
 
-            if (fd == loop.waker.readFd)
+            if (fd == loop.waker.readFd())
                 continue;
 
             for (const auto& source: loop.sources)
@@ -365,7 +353,7 @@ void dispatchReadySources(LoopState& loop)
         auto callback = Callback {};
 
         {
-            auto lock = std::lock_guard(loop.sourceMutex);
+            auto lock = ScopedLock(loop.sourceMutex);
 
             for (const auto& source: loop.sources)
                 if (source.fd == entry.fd && source.watchId == entry.watchId)
@@ -390,7 +378,7 @@ void pumpLoopOnce(LoopState& loop)
 
 WaitResult waitForLoopActivity(const LoopState& loop, int timeoutMs)
 {
-    return waitForLoopFd(loop.epollFd, timeoutMs);
+    return waitForLoopFd(loop.epollFd.get(), timeoutMs);
 }
 
 void pumpLoopState(LoopState& loop)
@@ -426,7 +414,7 @@ void attachToRootLoop(LoopState& loop)
 
     loop.hosted = true;
     loop.rootBridge = bridge;
-    bridge->attach(loop.epollFd, pumpFromRootLoop, &loop);
+    bridge->attach(loop.epollFd.get(), pumpFromRootLoop, &loop);
 }
 
 // Root side. Another copy already running the root loop keeps it: a nested
@@ -496,7 +484,7 @@ void rootLoopAttach(int fd, RootLoopPump pump, void* context)
     guest->pump = pump;
 
     {
-        auto lock = std::lock_guard(loop.guestMutex);
+        auto lock = ScopedLock(loop.guestMutex);
         forgetGuestLocked(loop, fd);
         loop.guests.add(guest);
     }
@@ -518,7 +506,7 @@ void rootLoopDetach(int fd)
     auto& loop = getLoop();
 
     {
-        auto lock = std::lock_guard(loop.guestMutex);
+        auto lock = ScopedLock(loop.guestMutex);
         forgetGuestLocked(loop, fd);
     }
 
@@ -533,7 +521,7 @@ void rootLoopStop()
 
 int getEventLoopFd()
 {
-    return getLoop().epollFd;
+    return getLoop().epollFd.get();
 }
 
 void pumpEventLoop()
@@ -618,7 +606,7 @@ void EventLoop::call(Callback func)
 {
     auto& loop = getLoop();
     {
-        auto lock = std::lock_guard(loop.mutex);
+        auto lock = ScopedLock(loop.mutex);
         loop.queue.add(std::move(func));
     }
 
@@ -631,7 +619,7 @@ void addLoopSource(int fd, short events, Callback callback, Callback prepare)
     auto& loop = getLoop();
 
     {
-        auto lock = std::lock_guard(loop.sourceMutex);
+        auto lock = ScopedLock(loop.sourceMutex);
 
         loop.sources.removeIndexesMatching(
             [fd](const LoopSource& source)
@@ -657,7 +645,7 @@ void removeLoopSource(int fd)
     auto& loop = getLoop();
 
     {
-        auto lock = std::lock_guard(loop.sourceMutex);
+        auto lock = ScopedLock(loop.sourceMutex);
 
         loop.sources.removeIndexesMatching(
             [fd](const LoopSource& source)
@@ -675,7 +663,7 @@ FdWatcher::FdWatcher(int fdToWatch, Callback onReadable)
     auto& loop = getLoop();
 
     {
-        auto lock = std::lock_guard(loop.sourceMutex);
+        auto lock = ScopedLock(loop.sourceMutex);
 
         id = ++loop.lastWatchId;
         loop.sources.add(LoopSource {fd, POLLIN, std::move(onReadable), {}, id});
@@ -695,7 +683,7 @@ FdWatcher::~FdWatcher()
     auto released = Callback {};
 
     {
-        auto lock = std::lock_guard(loop.sourceMutex);
+        auto lock = ScopedLock(loop.sourceMutex);
 
         for (auto& source: loop.sources)
             if (source.watchId == id)
@@ -739,14 +727,14 @@ void attachCurrentThreadAsMain()
 // reads nothing more from it.
 void detachCurrentThreadAsMain()
 {
+    Apps::Detail::runShutdownCallbacks();
     stopCallAfterScheduler();
-    stopSharedThreadPool();
 
     auto& loop = getLoop();
     loop.detachFromRootLoop();
     loop.hosted = false;
 
-    auto lock = std::lock_guard(loop.mutex);
+    auto lock = ScopedLock(loop.mutex);
     loop.queue.clear();
 }
 

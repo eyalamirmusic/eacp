@@ -22,7 +22,7 @@ namespace ModelTests
 {
 using eacp::Array;
 using eacp::FilePath;
-using eacp::getEnvValue;
+using eacp::getEnvFlag;
 using eacp::LOG;
 using eacp::toStdPath;
 namespace Files = eacp::Files;
@@ -32,7 +32,7 @@ using namespace eacp::ML;
 
 inline bool isAneRequired()
 {
-    return getEnvValue("EACP_REQUIRE_ANE") == "1";
+    return getEnvFlag("EACP_REQUIRE_ANE");
 }
 
 constexpr bool isIOS()

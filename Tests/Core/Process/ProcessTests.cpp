@@ -1,7 +1,9 @@
 #include "../Common.h"
 #include "ProcessChildModes.h"
+#include <eacp/Core/Threads/Async.h>
+#include <eacp/Core/Threads/Mutex.h>
+
 #include <csignal>
-#include <mutex>
 
 #include <sys/types.h>
 #include <unistd.h>
@@ -184,20 +186,20 @@ auto tMergedStreams = test("Process/run/mergedStreams") = []
 
 auto tOnOutputSeesEveryChunk = test("Process/run/onOutputSeesEveryChunk") = []
 {
-    auto mutex = std::mutex {};
+    auto mutex = eacp::Threads::Mutex {};
     auto seen = std::string {};
 
     auto options = bothStreams();
     options.mergeErrorOutput = true;
     options.onOutput = [&](std::string_view chunk)
     {
-        auto lock = std::lock_guard {mutex};
+        auto lock = eacp::Threads::ScopedLock {mutex};
         seen.append(chunk);
     };
 
     auto result = Proc::run(std::move(options));
 
-    auto lock = std::lock_guard {mutex};
+    auto lock = eacp::Threads::ScopedLock {mutex};
     check(seen == "one\ntwo\nthree\n");
     check(seen == result.output);
 };
@@ -205,19 +207,19 @@ auto tOnOutputSeesEveryChunk = test("Process/run/onOutputSeesEveryChunk") = []
 auto tOnOutputSkipsSeparateStderr =
     test("Process/run/onOutputSkipsSeparateStderr") = []
 {
-    auto mutex = std::mutex {};
+    auto mutex = eacp::Threads::Mutex {};
     auto seen = std::string {};
 
     auto options = bothStreams();
     options.onOutput = [&](std::string_view chunk)
     {
-        auto lock = std::lock_guard {mutex};
+        auto lock = eacp::Threads::ScopedLock {mutex};
         seen.append(chunk);
     };
 
     auto result = Proc::run(std::move(options));
 
-    auto lock = std::lock_guard {mutex};
+    auto lock = eacp::Threads::ScopedLock {mutex};
     check(seen == "one\nthree\n");
     check(result.errorOutput == "two\n");
 };

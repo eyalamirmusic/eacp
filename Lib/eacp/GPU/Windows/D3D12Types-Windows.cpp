@@ -26,15 +26,9 @@ D3D12_GPU_DESCRIPTOR_HANDLE perBindSamplerDescriptor(const Sampler& sampler)
 {
     if (!hasSamplerTables())
     {
-        static auto reported = false;
-
-        if (!reported)
-        {
-            reported = true;
-            LOG("D3D12: this driver ignores sampler table offsets; per-bind "
-                "samplers are dropped and their registers hold a fixed "
-                "linear/repeat static sampler. See SAMPLERS.md.");
-        }
+        LOG_ONCE("D3D12: this driver ignores sampler table offsets; per-bind "
+                 "samplers are dropped and their registers hold a fixed "
+                 "linear/repeat static sampler. See SAMPLERS.md.");
 
         return {};
     }
@@ -204,6 +198,24 @@ void bindComputeRootState(D3D12Context& context, ID3D12GraphicsCommandList* list
                                      context.getSamplerHeap()};
     list->SetDescriptorHeaps(2, heaps);
     list->SetComputeRootSignature(context.getComputeRootSignature());
+
+    const auto unboundRead = context.getUnboundReadBufferAddress();
+    const auto unboundWrite = context.getUnboundWriteBufferAddress();
+
+    if (unboundRead != 0 && unboundWrite != 0)
+    {
+        for (auto slot = 0; slot < maxUniformSlots; ++slot)
+            list->SetComputeRootConstantBufferView(computeCBVParam(slot),
+                                                   unboundRead);
+
+        for (auto slot = 0; slot < maxBufferSlots; ++slot)
+        {
+            list->SetComputeRootShaderResourceView(computeSRVParam(slot),
+                                                   unboundRead);
+            list->SetComputeRootUnorderedAccessView(computeUAVParam(slot),
+                                                    unboundWrite);
+        }
+    }
 
     // Resource Binding Tier 1 hardware requires every descriptor table the root
     // signature declares to be populated before a dispatch, even the ones the

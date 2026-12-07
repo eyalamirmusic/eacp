@@ -1,12 +1,12 @@
 #include "Common.h"
 
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Graphics/Image/Image.h>
 #include <eacp/Video/AudioRing.h>
 #include <eacp/Video/Encoder.h>
 
 #include <atomic>
 #include <cmath>
-#include <thread>
 
 using namespace nano;
 using namespace eacp;
@@ -178,7 +178,7 @@ auto tRingSurvivesConcurrentAccess =
     auto abort = std::atomic<bool> {false};
     auto refused = std::atomic<int> {0};
 
-    auto producer = std::thread(
+    auto producer = Threads::Thread(
         [&]
         {
             auto block = RampBlock {2, blockFrames};
@@ -188,7 +188,7 @@ auto tRingSurvivesConcurrentAccess =
                 while (!ring.write(block.at(frame)) && !abort.load())
                 {
                     ++refused;
-                    std::this_thread::yield();
+                    Threads::yieldCurrentThread();
                 }
         });
 
@@ -202,7 +202,7 @@ auto tRingSurvivesConcurrentAccess =
 
         if (!block.isValid())
         {
-            std::this_thread::yield();
+            Threads::yieldCurrentThread();
             continue;
         }
 

@@ -1,31 +1,29 @@
 #include "Image.h"
+#include <eacp/Core/Utils/File.h>
+#include <eacp/Core/Utils/Files.h>
 #include <algorithm>
+#include <cmath>
+#include <stdexcept>
 
 #include "ImageCodec.h"
+#include "ImageOps.h"
 
 namespace eacp::Graphics
 {
 
 namespace
 {
-std::uint8_t toByte(float value)
-{
-    auto scaled = std::lround(std::clamp(value, 0.f, 1.f) * 255.f);
-    return static_cast<std::uint8_t>(scaled);
-}
-
-// Byte count for the given dimensions, or -1 when they are negative or
-// the result would overflow an int (ImageData is int-sized).
+// Byte count for the given dimensions, 0 for an empty image, or -1 when they
+// are negative or the result would overflow an int (ImageData is int-sized).
 int byteCountFor(int width, int height)
 {
     if (width < 0 || height < 0)
         return -1;
 
-    constexpr auto maxPixels = std::numeric_limits<int>::max() / 4;
-    if (width != 0 && height > maxPixels / width)
-        return -1;
+    if (width == 0 || height == 0)
+        return 0;
 
-    return width * height * 4;
+    return isValidImageSize(width, height) ? width * height * 4 : -1;
 }
 
 int validatedByteCount(int width, int height)
@@ -191,10 +189,10 @@ void Image::set(int x, int y, const Color& color)
 
     auto i = (y * w + x) * 4;
     auto* p = writablePixels().data();
-    p[i] = toByte(color.r);
-    p[i + 1] = toByte(color.g);
-    p[i + 2] = toByte(color.b);
-    p[i + 3] = toByte(color.a);
+    p[i] = unitToByte(color.r);
+    p[i + 1] = unitToByte(color.g);
+    p[i + 2] = unitToByte(color.b);
+    p[i + 3] = unitToByte(color.a);
 }
 
 std::uint8_t* Image::prepareForOverwrite(int width, int height)

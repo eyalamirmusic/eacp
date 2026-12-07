@@ -1,12 +1,11 @@
 #include "Common.h"
 
+#include <eacp/Core/Utils/Time.h>
 #include <eacp/Core/Utils/WinInclude.h>
 #include <eacp/Graphics/DComp-Windows.h>
 #include <eacp/Graphics/Graphics.h>
 
-#include <chrono>
 #include <iostream>
-#include <thread>
 
 // GPUView::setTransparent, read back as the pixels DWM composes. A top-level
 // Window's composition target is topmost, so its visual tree is drawn over the
@@ -156,7 +155,7 @@ Rgb waitForPixel(HWND hwnd, Predicate&& accept)
         if (accept(pixel))
             return pixel;
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        eacp::Time::sleep(eacp::Time::MS {50});
     }
 
     std::cout << "center pixel after deadline: r=" << pixel.r << " g=" << pixel.g

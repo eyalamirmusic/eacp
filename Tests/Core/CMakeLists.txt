@@ -3,6 +3,8 @@ set(core_test_sources
         AlertTests.cpp
         AllocationCount.cpp
         AppAffordanceTests.cpp
+        # Runs ShutdownHarness as a child for the cases that need Apps::run.
+        AppShutdownTests.cpp
         AppTests.cpp
         ArgsTests.cpp
         AsyncCoroutineTests.cpp
@@ -25,18 +27,22 @@ set(core_test_sources
         FileWriterTests.cpp
         FilesAppendTests.cpp
         FilesCopyMoveTests.cpp
+        FilesIsWithinTests.cpp
         FilesQueryTests.cpp
         # Only the paths refused before anything is launched, and the targets
         # computed for the launch; nothing here starts a file manager.
         FilesOpenTests.cpp
         FilesTests.cpp
         FilesWildcardTests.cpp
+        FixedSizeAnyTests.cpp
         FormatTests.cpp
         GeometryTests.cpp
         HashTests.cpp
         HotReloadLoopTests.cpp
+        LogOnceTests.cpp
         MathsTests.cpp
         MemoryMappedFileTests.cpp
+        MutexTests.cpp
         PlatformTests.cpp
         PluginObjectTests.cpp
         ProcessDescendantsTests.cpp
@@ -55,12 +61,16 @@ set(core_test_sources
 
 # The file/folder picker seam is Windows-only (App-Windows-FilePicker.h), and
 # so are the wide-path conversions FilePathTests-Windows.cpp covers, and the
-# open handles and read-only attribute FilesTests-Windows.cpp replaces through.
+# open handles and read-only attribute FilesTests-Windows.cpp replaces through,
+# the drive letters, case and UNC shares FilesIsWithinTests-Windows.cpp
+# compares, and the HANDLE owner UniqueHandleTests-Windows.cpp checks.
 if (WIN32)
     list(APPEND core_test_sources
             FilePathTests-Windows.cpp
             FilePickerWindowsTests.cpp
-            FilesTests-Windows.cpp)
+            FilesIsWithinTests-Windows.cpp
+            FilesTests-Windows.cpp
+            UniqueHandleTests-Windows.cpp)
 endif ()
 
 # A hosted copy under a foreign host's own Win32 pump: attach, detach, attach
@@ -80,21 +90,26 @@ if (WIN32)
 endif ()
 
 # Permission bits, symlinks and FIFOs — the file behaviour Windows has no form
-# of. Each portable half covers the rest.
+# of. Each portable half covers the rest. Also the descriptor owner
+# UniqueFdTests-Posix.cpp checks.
 if (NOT WIN32)
     list(APPEND core_test_sources
             FilesTests-Posix.cpp
             MemoryMappedFileTests-Posix.cpp
-            ModuleInfoTests-Posix.cpp)
+            ModuleInfoTests-Posix.cpp
+            UniqueFdTests-Posix.cpp)
 endif ()
 
 if (APPLE AND NOT IOS)
     list(APPEND core_test_sources AppTerminationTests.cpp)
 endif ()
 
-# The Foundation and Core Foundation string bridges in ObjC/Strings.h.
+# The Foundation string bridges in ObjC/Strings.h, and the plain C++ Core
+# Foundation ones and CFRef in Apple/.
 if (APPLE)
-    list(APPEND core_test_sources StringsTests-Apple.mm)
+    list(APPEND core_test_sources
+            CFStringsTests-Apple.cpp
+            StringsTests-Apple.mm)
 endif ()
 
 # Threads::addLoopSource, FdWatcher and the hosted pump live in
@@ -111,6 +126,11 @@ endif ()
 # per-user folders.
 if (LINUX)
     list(APPEND core_test_sources FileLocationsTests-Linux.cpp)
+endif ()
+
+# xdg-open is replaced by a stub on PATH, which only a POSIX shell runs.
+if (LINUX)
+    list(APPEND core_test_sources OpenUrlTests-Linux.cpp)
 endif ()
 
 if (NOT IOS AND NOT ANDROID)
@@ -150,6 +170,15 @@ target_link_libraries(ConsoleHarness PRIVATE eacp-core)
 target_compile_definitions(CoreTests PRIVATE
         EACP_CONSOLE_HARNESS="$<TARGET_FILE:ConsoleHarness>")
 add_dependencies(CoreTests ConsoleHarness)
+
+# A program that owns its loop through Apps::run, which AppShutdownTests runs
+# to read the order of the shutdown sequence off its stdout.
+add_executable(ShutdownHarness ShutdownHarness.cpp)
+target_link_libraries(ShutdownHarness PRIVATE eacp-core)
+
+target_compile_definitions(CoreTests PRIVATE
+        EACP_SHUTDOWN_HARNESS="$<TARGET_FILE:ShutdownHarness>")
+add_dependencies(CoreTests ShutdownHarness)
 
 # The build command BuildRunnerTests, HotReloadLoopTests and ReloadableTests
 # run, and the child ProcessDescendantsTests starts: a list of steps (print,

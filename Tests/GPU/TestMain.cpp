@@ -24,7 +24,7 @@ int exitCode = 0;
 // DXC unloaded ran on FXC instead, and fails rather than say otherwise.
 bool runsUnderDxc()
 {
-    return eacp::getEnvValue("EACP_D3D12_DXC") == "1";
+    return eacp::getEnvFlag("EACP_D3D12_DXC");
 }
 
 void enableDxcWhenAsked()

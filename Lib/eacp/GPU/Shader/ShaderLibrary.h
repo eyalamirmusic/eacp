@@ -15,6 +15,8 @@ class Device;
 class ShaderLibrary
 {
 public:
+    // Throws ShaderCompilationError for a compile that warned while
+    // setShaderWarningsAsErrors is on (Shader/ShaderCompilation.h).
     ShaderLibrary(Device& device, const ShaderSource& source);
 
     const std::string& vertexEntry() const;
@@ -36,9 +38,10 @@ public:
     // was given, and anything the library reports of itself - no device, an
     // empty source, a precompiled binary required and missing. An invalid
     // library always holds an error; a valid one may hold warnings. Empty for a
-    // library loaded precompiled, and for a clean compile. The compiler's text
-    // is still logged as it was. Metal drops warnings from a library it builds,
-    // so there they come only beside an error.
+    // library loaded precompiled, and for a clean compile. The same goes to the
+    // shader compilation handler (ShaderCompilation.h) once the library is made.
+    // Metal drops warnings from a library it builds, so there they come only
+    // beside an error.
     const CompilationInfo& compilationInfo() const;
 
     // The same for the variant `constants` builds: on D3D, where each set of

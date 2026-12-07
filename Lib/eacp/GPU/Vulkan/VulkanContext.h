@@ -1,8 +1,10 @@
 #pragma once
 
+#include "../Common/FencedPools.h"
 #include "../Spirv/SpirvCompiler.h"
 #include "../Texture/Texture.h"
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/Timer.h>
 #include <eacp/Core/Utils/Containers.h>
 
@@ -12,7 +14,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -194,7 +195,7 @@ private:
         VkFramebuffer framebuffer = VK_NULL_HANDLE;
     };
 
-    std::mutex mutex;
+    Threads::Mutex mutex;
     Vector<RenderPassEntry> renderPasses;
     Vector<FramebufferEntry> framebuffers;
 };
@@ -267,7 +268,7 @@ public:
     const PipelineLayouts& getRenderLayouts() const { return renderLayouts; }
 
     // Serialises vkQueueSubmit; the queue is shared by every Device.
-    std::mutex& getQueueMutex() { return queueMutex; }
+    Threads::Mutex& getQueueMutex() { return queueMutex; }
 
     // Enabled at device creation wherever the device offers it.
     bool supportsSamplerAnisotropy() const;
@@ -348,7 +349,7 @@ private:
     PipelineLayouts computeLayouts;
     PipelineLayouts renderLayouts;
 
-    std::mutex queueMutex;
+    Threads::Mutex queueMutex;
 
     // One per samplingIndex, in that order.
     VkSampler samplers[samplingConfigurations] = {};
@@ -453,36 +454,22 @@ public:
     void followMainThread() { mainThreadOwned = true; }
 
 private:
-    struct ConstantPage
+    // A makeHostBuffer result.
+    struct HostBuffer
     {
         VkBuffer buffer = VK_NULL_HANDLE;
         VmaAllocation allocation = nullptr;
         std::byte* mapped = nullptr;
-        std::size_t bytes = 0;
-        std::size_t used = 0;
-        std::uint64_t freeAt = 0;
-        bool lent = false;
-
-        std::size_t remaining() const { return bytes - used; }
     };
 
-    // `freeAt` is the value that must pass before the slot can be lent again;
-    // `lent` covers the window before submit stamps that value.
-    struct PooledBuffer
-    {
-        VkBuffer buffer = VK_NULL_HANDLE;
-        VmaAllocation allocation = nullptr;
-        std::byte* mapped = nullptr;
-        std::size_t bytes = 0;
-        std::uint64_t freeAt = 0;
-        bool lent = false;
-    };
+    using ConstantPage = FencedPools::Page<HostBuffer>;
+    using PooledBuffer = FencedPools::Slot<HostBuffer>;
 
     // `stamped` marks the ones a completion value has been worked out for.
     struct Retired
     {
         Callback destroy;
-        std::uint64_t completionValue = 0;
+        std::uint64_t fenceValue = 0;
         bool stamped = false;
     };
 
@@ -514,10 +501,6 @@ private:
                            VkBufferUsageFlags usage,
                            bool readBack,
                            std::byte*& mapped);
-
-    void returnPooled(Vector<PooledBuffer>& pool,
-                      Vector<int>& taken,
-                      std::uint64_t freeAt);
 
     // `freeAt` is 0 for a recording that never reached the GPU.
     void returnStaging(CommandContext& commands, std::uint64_t freeAt);

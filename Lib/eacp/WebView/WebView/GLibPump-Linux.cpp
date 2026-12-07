@@ -1,7 +1,7 @@
 #include "GLibPump-Linux.h"
 
-#include <eacp/Core/Core.h>
 #include <eacp/Core/Threads/EventLoop-Linux.h>
+#include <eacp/Core/Threads/ThreadUtils.h>
 #include <eacp/Core/Utils/Singleton.h>
 
 #include <glib.h>

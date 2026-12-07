@@ -16,6 +16,14 @@ std::optional<std::string> getEnv(std::string_view name);
 // callers that treat "unset" and "empty" the same.
 std::string getEnvValue(std::string_view name);
 
+// Reads an environment variable as a boolean switch: Strings::tryParseBool of
+// the trimmed value (1/0, true/false, yes/no, on/off, case ignored), or nullopt
+// when it is unset, empty or none of those.
+std::optional<bool> getEnvBool(std::string_view name);
+
+// Whether a switch is on: getEnvBool, with unset and unparseable as off.
+bool getEnvFlag(std::string_view name);
+
 // Sets (or overwrites) an environment variable for this process.
 void setEnv(std::string_view name, std::string_view value);
 

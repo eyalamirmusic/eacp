@@ -1,17 +1,15 @@
 #include "ThreadPool.h"
 #include "EventLoop.h"
+#include "Mutex.h"
 #include "Thread.h"
+#include "../App/Shutdown.h"
 #include "../Platform/ScopedAutoReleasePool.h"
 #include "../Utils/Singleton.h"
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
-#include <condition_variable>
 #include <deque>
 #include <exception>
-#include <mutex>
-#include <thread>
 
 namespace eacp::Threads
 {
@@ -23,9 +21,8 @@ struct TaskGroup::Tag
 
 namespace
 {
-using ThreadPoolClock = std::chrono::steady_clock;
-using ThreadPoolDeadline = std::optional<ThreadPoolClock::time_point>;
-using ThreadPoolLock = std::unique_lock<std::mutex>;
+using ThreadPoolDeadline = std::optional<SteadyDeadline>;
+using ThreadPoolLock = ScopedLock;
 
 struct ThreadPoolEntry
 {
@@ -45,11 +42,6 @@ std::atomic<bool> threadPoolSharedCreated {false};
 int threadPoolResolvedCount(int requested)
 {
     return requested > 0 ? requested : ThreadPool::defaultThreadCount();
-}
-
-ThreadPoolDeadline threadPoolDeadlineAfter(Time::MS timeout)
-{
-    return ThreadPoolClock::now() + std::chrono::milliseconds(timeout.count);
 }
 
 bool threadPoolRunWork(const Callback& work)
@@ -108,7 +100,7 @@ struct ThreadPool::State : std::enable_shared_from_this<ThreadPool::State>
     bool isCurrentThreadOurs() const
     {
         auto lock = ThreadPoolLock(mutex);
-        return workerIds.contains(std::this_thread::get_id());
+        return workerIds.contains(currentThreadId());
     }
 
     bool submit(ThreadPoolEntry entry)
@@ -140,13 +132,16 @@ struct ThreadPool::State : std::enable_shared_from_this<ThreadPool::State>
         }
 
         lock.unlock();
-        workAvailable.notify_one();
+        workAvailable.notifyOne();
 
         if (wakesGroupWaiters)
-            progress.notify_all();
+            progress.notifyAll();
 
         if (needsThread)
+        {
             startThread(index);
+            onThreadStarted();
+        }
 
         return true;
     }
@@ -169,14 +164,14 @@ struct ThreadPool::State : std::enable_shared_from_this<ThreadPool::State>
             realtimeThreads += granted ? 1 : 0;
         }
 
-        progress.notify_all();
+        progress.notifyAll();
     }
 
     void runWorker()
     {
         auto lock = ThreadPoolLock(mutex);
         --startingThreads;
-        workerIds.add(std::this_thread::get_id());
+        workerIds.add(currentThreadId());
 
         while (!exiting)
         {
@@ -193,7 +188,7 @@ struct ThreadPool::State : std::enable_shared_from_this<ThreadPool::State>
             runEntry(lock, std::move(entry));
         }
 
-        workerIds.removeAllMatches(std::this_thread::get_id());
+        workerIds.removeAllMatches(currentThreadId());
     }
 
     // Nothing a task captured is destroyed with the lock held: its destructor
@@ -227,13 +222,13 @@ struct ThreadPool::State : std::enable_shared_from_this<ThreadPool::State>
         if (group != nullptr)
             --group->outstanding;
 
-        progress.notify_all();
+        progress.notifyAll();
     }
 
     void queueCompletion(ThreadPoolLock& lock, ThreadPoolCompletion completion)
     {
         completions.push_back(std::move(completion));
-        progress.notify_all();
+        progress.notifyAll();
 
         if (pokePending)
             return;
@@ -332,7 +327,8 @@ struct ThreadPool::State : std::enable_shared_from_this<ThreadPool::State>
 
         while (outstandingFor(group) > 0)
         {
-            if (deadline && ThreadPoolClock::now() >= *deadline)
+            if (deadline
+                && SteadyDeadline::now().nanoseconds >= deadline->nanoseconds)
                 return false;
 
             if (onMainThread && !completions.empty())
@@ -358,7 +354,7 @@ struct ThreadPool::State : std::enable_shared_from_this<ThreadPool::State>
             }
 
             if (deadline)
-                progress.wait_until(lock, *deadline);
+                progress.waitUntil(lock, *deadline);
             else
                 progress.wait(lock);
         }
@@ -411,7 +407,7 @@ struct ThreadPool::State : std::enable_shared_from_this<ThreadPool::State>
         if (isCurrentThreadOurs())
             return;
 
-        auto stopLock = std::lock_guard(stopMutex);
+        auto stopLock = ScopedLock(stopMutex);
         auto everything = [](const auto&) { return true; };
         auto joining = Vector<Thread> {};
         auto droppedEntries = std::deque<ThreadPoolEntry> {};
@@ -430,7 +426,7 @@ struct ThreadPool::State : std::enable_shared_from_this<ThreadPool::State>
             realtimeThreads = 0;
         }
 
-        workAvailable.notify_all();
+        workAvailable.notifyAll();
         droppedEntries.clear();
         droppedCompletions.clear();
 
@@ -448,20 +444,21 @@ struct ThreadPool::State : std::enable_shared_from_this<ThreadPool::State>
             reservedThreads = 0;
         }
 
-        progress.notify_all();
+        progress.notifyAll();
     }
 
     const ThreadPoolOptions options;
     const int threadCount;
+    Callback onThreadStarted = [] {};
 
-    mutable std::mutex mutex;
-    std::mutex stopMutex;
-    std::condition_variable workAvailable;
-    std::condition_variable progress;
+    mutable Mutex mutex;
+    Mutex stopMutex;
+    ConditionVariable workAvailable;
+    ConditionVariable progress;
     std::deque<ThreadPoolEntry> queue;
     std::deque<ThreadPoolCompletion> completions;
     Vector<Thread> threads;
-    Vector<std::thread::id> workerIds;
+    Vector<std::uint64_t> workerIds;
     int outstanding = 0;
     int idleThreads = 0;
     int reservedThreads = 0;
@@ -487,16 +484,42 @@ ThreadPool::~ThreadPool()
     stop();
 }
 
+namespace
+{
+std::atomic<bool> sharedThreadPoolStopRegistered {false};
+
+void stopSharedThreadPoolAtShutdown()
+{
+    sharedThreadPoolStopRegistered = false;
+    stopSharedThreadPool();
+}
+
+// Each pass of the shutdown callbacks clears the list, so the stop is added
+// again by the first thread the pool starts after it.
+void registerSharedThreadPoolStop()
+{
+    if (!sharedThreadPoolStopRegistered.exchange(true))
+        Apps::addShutdownCallback(stopSharedThreadPoolAtShutdown,
+                                  Apps::ShutdownOrder::last);
+}
+} // namespace
+
 ThreadPool& ThreadPool::shared()
 {
-    auto& pool = Singleton::get<ThreadPool>();
+    static auto& pool = []() -> ThreadPool&
+    {
+        auto& created = Singleton::get<ThreadPool>();
+        created.state->onThreadStarted = registerSharedThreadPoolStop;
+        return created;
+    }();
+
     threadPoolSharedCreated = true;
     return pool;
 }
 
 int ThreadPool::defaultThreadCount()
 {
-    auto cores = static_cast<int>(std::thread::hardware_concurrency());
+    auto cores = hardwareConcurrency();
     return cores == 0 ? 2 : std::max(cores, 1);
 }
 
@@ -533,7 +556,7 @@ bool ThreadPool::waitUntilIdleFor(Time::MS timeout)
     if (isPoolThread())
         return false;
 
-    return state->wait(nullptr, threadPoolDeadlineAfter(timeout));
+    return state->wait(nullptr, SteadyDeadline::after(timeout));
 }
 
 bool ThreadPool::isIdle() const
@@ -615,7 +638,7 @@ void TaskGroup::wait()
 
 bool TaskGroup::waitFor(Time::MS timeout)
 {
-    return pool.state->wait(tag.get(), threadPoolDeadlineAfter(timeout));
+    return pool.state->wait(tag.get(), SteadyDeadline::after(timeout));
 }
 
 bool TaskGroup::isIdle() const

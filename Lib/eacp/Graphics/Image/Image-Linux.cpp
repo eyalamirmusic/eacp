@@ -1,4 +1,5 @@
 #include "../Image/ImageCodec.h"
+#include "../Image/ImageOps.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,12 +36,6 @@ struct DecodedPixels
     stbi_uc* pixels;
 };
 
-bool fitsInAnImage(int width, int height)
-{
-    constexpr auto maxPixels = std::numeric_limits<int>::max() / 4;
-    return width > 0 && height > 0 && height <= maxPixels / width;
-}
-
 void appendEncodedBytes(void* context, void* data, int size)
 {
     auto& bytes = *static_cast<std::vector<std::uint8_t>*>(context);
@@ -74,7 +69,7 @@ Image decodeImageBytes(const std::uint8_t* data, int size, std::string& error)
         return {};
     }
 
-    if (!fitsInAnImage(width, height))
+    if (!isValidImageSize(width, height))
     {
         error = "decoded image is too large";
         return {};
@@ -92,7 +87,7 @@ ImageData encodeImageBytes(const std::uint8_t* rgba,
                            float quality,
                            std::string& error)
 {
-    if (rgba == nullptr || !fitsInAnImage(width, height))
+    if (rgba == nullptr || !isValidImageSize(width, height))
     {
         error = "nothing to encode";
         return {};

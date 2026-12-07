@@ -6,6 +6,7 @@
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Singleton.h>
+#include <eacp/Core/Utils/UniqueFd.h>
 #include <eacp/Graphics/View/View-Linux.h>
 #include <eacp/Graphics/Window/LinuxWindowSurface-Linux.h>
 #include <eacp/Graphics/Window/LinuxWindowSystem-Linux.h>
@@ -184,13 +185,16 @@ LaunchedHelper launchHelper(const std::string& path)
     if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, ends) != 0)
         return {.error = std::string {"socketpair failed: "} + std::strerror(errno)};
 
+    auto ourEnd = Posix::UniqueFd {ends[0]};
+    auto helperEnd = Posix::UniqueFd {ends[1]};
+
     auto arguments =
         std::vector<std::string> {path, "--fd", std::to_string(helperDescriptor)};
     auto argumentPointers = pointersTo(arguments);
 
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
-    posix_spawn_file_actions_adddup2(&actions, ends[1], helperDescriptor);
+    posix_spawn_file_actions_adddup2(&actions, helperEnd.get(), helperDescriptor);
 
     posix_spawnattr_t attributes;
     posix_spawnattr_init(&attributes);
@@ -217,15 +221,12 @@ LaunchedHelper launchHelper(const std::string& path)
 
     posix_spawnattr_destroy(&attributes);
     posix_spawn_file_actions_destroy(&actions);
-    ::close(ends[1]);
+    helperEnd.reset();
 
     if (result != 0)
-    {
-        ::close(ends[0]);
         return {.error = "could not start " + path + ": " + std::strerror(result)};
-    }
 
-    launched.socket = ends[0];
+    launched.socket = ourEnd.release();
     return launched;
 }
 
@@ -367,14 +368,9 @@ private:
 
 void warnAboutWaylandOnce()
 {
-    static auto warned = false;
-
-    if (std::exchange(warned, true))
-        return;
-
-    LOG("WebView: this WebView is in a Wayland window, which the WebKitGTK "
-        "helper cannot be embedded in, so its page is not shown. An app with a "
-        "WebView runs on the X11 backend: EACP_WINDOW_SYSTEM=x11.");
+    LOG_ONCE("WebView: this WebView is in a Wayland window, which the WebKitGTK "
+             "helper cannot be embedded in, so its page is not shown. An app "
+             "with a WebView runs on the X11 backend: EACP_WINDOW_SYSTEM=x11.");
 }
 
 // The page on screen: the helper's GtkPlug inside this NativeChildSurface's

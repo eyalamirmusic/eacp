@@ -1,16 +1,16 @@
 #include "Process.h"
 #include "SpawnDirectory-Posix.h"
+#include "../Threads/Mutex.h"
+#include "../Threads/Thread.h"
 #include "../Utils/Environment-Posix.h"
 #include "../Utils/Logging.h"
+#include "../Utils/Time.h"
+#include "../Utils/UniqueFd.h"
 
 #include <cerrno>
-#include <chrono>
 #include <csignal>
 #include <cstdlib>
-#include <mutex>
-#include <thread>
 
-#include <fcntl.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -21,8 +21,11 @@ namespace
 {
 void ignoreSigPipeOnce()
 {
-    static std::once_flag flag;
-    std::call_once(flag, [] { std::signal(SIGPIPE, SIG_IGN); });
+    [[maybe_unused]] static const auto ignored = []
+    {
+        std::signal(SIGPIPE, SIG_IGN);
+        return true;
+    }();
 }
 
 // Copies the parent environment and applies overrides (replaced by name, else
@@ -137,7 +140,7 @@ struct Process::Native
     // pid reused, between the check and the signal.
     bool requestStop()
     {
-        auto lock = std::lock_guard {reapMutex};
+        auto lock = Threads::ScopedLock {reapMutex};
 
         if (pid <= 0 || hasExited())
             return false;
@@ -159,7 +162,7 @@ struct Process::Native
             return;
         }
 
-        auto lock = std::lock_guard {reapMutex};
+        auto lock = Threads::ScopedLock {reapMutex};
 
         if (pid > 0 && !reaped)
             ::kill(-pid, signal);
@@ -167,7 +170,7 @@ struct Process::Native
 
     bool writeToInput(const std::string& data)
     {
-        if (inputFd < 0)
+        if (!inputFd)
             return false;
 
         auto total = 0;
@@ -175,16 +178,16 @@ struct Process::Native
 
         while (total < size)
         {
-            auto written =
-                ::write(inputFd, data.data() + total, (std::size_t) (size - total));
+            auto written = Posix::retryOnEintr(
+                [&]
+                {
+                    return ::write(inputFd.get(),
+                                   data.data() + total,
+                                   (std::size_t) (size - total));
+                });
 
             if (written < 0)
-            {
-                if (errno == EINTR)
-                    continue;
-
                 return false;
-            }
 
             total += (int) written;
         }
@@ -192,24 +195,17 @@ struct Process::Native
         return true;
     }
 
-    void closeInput()
-    {
-        if (inputFd >= 0)
-        {
-            ::close(inputFd);
-            inputFd = -1;
-        }
-    }
+    void closeInput() { inputFd.reset(); }
 
     std::string output() const
     {
-        auto lock = std::lock_guard {bufferMutex};
+        auto lock = Threads::ScopedLock {bufferMutex};
         return outBuffer;
     }
 
     std::string errorOutput() const
     {
-        auto lock = std::lock_guard {bufferMutex};
+        auto lock = Threads::ScopedLock {bufferMutex};
         return errBuffer;
     }
 
@@ -249,13 +245,13 @@ private:
         auto argv = toCArray(argStrings);
         auto envp = toCArray(envStrings);
 
-        int inPipe[2] = {-1, -1};
-        int outPipe[2] = {-1, -1};
-        int errPipe[2] = {-1, -1};
+        auto in = Posix::FdPipe {};
+        auto out = Posix::FdPipe {};
+        auto err = Posix::FdPipe {};
 
         const auto merge = options.mergeErrorOutput;
 
-        if (options.captureOutput && !createPipes(inPipe, outPipe, errPipe, !merge))
+        if (options.captureOutput && !createPipes(in, out, err, !merge))
             return;
 
         auto actions = posix_spawn_file_actions_t {};
@@ -263,10 +259,13 @@ private:
 
         if (options.captureOutput)
         {
-            posix_spawn_file_actions_adddup2(&actions, inPipe[0], STDIN_FILENO);
-            posix_spawn_file_actions_adddup2(&actions, outPipe[1], STDOUT_FILENO);
+            const auto errWriteEnd = merge ? out.writeEnd.get() : err.writeEnd.get();
+
             posix_spawn_file_actions_adddup2(
-                &actions, merge ? outPipe[1] : errPipe[1], STDERR_FILENO);
+                &actions, in.readEnd.get(), STDIN_FILENO);
+            posix_spawn_file_actions_adddup2(
+                &actions, out.writeEnd.get(), STDOUT_FILENO);
+            posix_spawn_file_actions_adddup2(&actions, errWriteEnd, STDERR_FILENO);
         }
 
         if (!options.workingDirectory.empty()
@@ -277,7 +276,6 @@ private:
                 " in ",
                 options.workingDirectory);
             posix_spawn_file_actions_destroy(&actions);
-            closeAllPipes(inPipe, outPipe, errPipe);
             return;
         }
 
@@ -299,12 +297,11 @@ private:
             // Preserve that 127 "command not found" contract for callers.
             pid = -1;
             execFailed = true;
-            closeAllPipes(inPipe, outPipe, errPipe);
             return;
         }
 
         if (options.captureOutput)
-            adoptPipes(inPipe, outPipe, errPipe);
+            adoptPipes(in, out, err);
     }
 
     static void setSpawnFlags(posix_spawnattr_t& attr,
@@ -344,75 +341,48 @@ private:
         posix_spawnattr_setflags(&attr, spawnFlags);
     }
 
-    // Close-on-exec, so a child started concurrently by another Process never
-    // inherits these ends; dup2 onto 0/1/2 clears the flag on the copy.
-    static bool openCloseOnExecPipe(int (&fds)[2])
+    // Without a separate error pipe (merged stderr) err is left empty.
+    static bool createPipes(Posix::FdPipe& in,
+                            Posix::FdPipe& out,
+                            Posix::FdPipe& err,
+                            bool separateErr)
     {
-#if defined(__APPLE__)
-        if (pipe(fds) != 0)
+        in = Posix::openCloseOnExecPipe();
+
+        if (!in.isValid())
             return false;
 
-        fcntl(fds[0], F_SETFD, FD_CLOEXEC);
-        fcntl(fds[1], F_SETFD, FD_CLOEXEC);
-        return true;
-#else
-        return pipe2(fds, O_CLOEXEC) == 0;
-#endif
-    }
+        out = Posix::openCloseOnExecPipe();
 
-    // Without a separate error pipe (merged stderr) err is left at {-1, -1}.
-    static bool
-        createPipes(int (&in)[2], int (&out)[2], int (&err)[2], bool separateErr)
-    {
-        if (!openCloseOnExecPipe(in))
+        if (!out.isValid())
             return false;
 
-        if (!openCloseOnExecPipe(out))
-        {
-            ::close(in[0]);
-            ::close(in[1]);
-            return false;
-        }
+        if (separateErr)
+            err = Posix::openCloseOnExecPipe();
 
-        if (separateErr && !openCloseOnExecPipe(err))
-        {
-            ::close(in[0]);
-            ::close(in[1]);
-            ::close(out[0]);
-            ::close(out[1]);
-            return false;
-        }
-
-        return true;
-    }
-
-    static void closeAllPipes(int (&in)[2], int (&out)[2], int (&err)[2])
-    {
-        for (auto fd: {in[0], in[1], out[0], out[1], err[0], err[1]})
-            if (fd >= 0)
-                ::close(fd);
+        return !separateErr || err.isValid();
     }
 
     // Keep the parent ends and stream the child's output; the child's ends were
     // dup'd onto its stdio by the file actions.
-    void adoptPipes(int (&in)[2], int (&out)[2], int (&err)[2])
+    void adoptPipes(Posix::FdPipe& in, Posix::FdPipe& out, Posix::FdPipe& err)
     {
-        ::close(in[0]);
-        ::close(out[1]);
-        inputFd = in[1];
+        in.readEnd.reset();
+        out.writeEnd.reset();
+        inputFd = std::move(in.writeEnd);
 
-        outReader =
-            std::thread([this, fd = out[0]] { drain(fd, outBuffer, onOutput); });
+        outReader.start([this, fd = out.readEnd.release()]
+                        { drain(Posix::UniqueFd {fd}, outBuffer, onOutput); });
 
-        if (err[0] >= 0)
+        if (err.readEnd)
         {
-            ::close(err[1]);
-            errReader =
-                std::thread([this, fd = err[0]] { drain(fd, errBuffer, nullptr); });
+            err.writeEnd.reset();
+            errReader.start([this, fd = err.readEnd.release()]
+                            { drain(Posix::UniqueFd {fd}, errBuffer, nullptr); });
         }
     }
 
-    void drain(int fd,
+    void drain(Posix::UniqueFd fd,
                std::string& dest,
                const std::function<void(std::string_view)>& onChunk)
     {
@@ -420,36 +390,24 @@ private:
 
         for (;;)
         {
-            auto count = ::read(fd, buffer, sizeof buffer);
+            auto count = Posix::retryOnEintr(
+                [&] { return ::read(fd.get(), buffer, sizeof buffer); });
 
-            if (count > 0)
-            {
-                if (onChunk)
-                    onChunk(std::string_view {buffer, (std::size_t) count});
-
-                auto lock = std::lock_guard {bufferMutex};
-                dest.append(buffer, (std::size_t) count);
-            }
-            else if (count < 0 && errno == EINTR)
-            {
-                continue;
-            }
-            else
-            {
+            if (count <= 0)
                 break;
-            }
-        }
 
-        ::close(fd);
+            if (onChunk)
+                onChunk(std::string_view {buffer, (std::size_t) count});
+
+            auto lock = Threads::ScopedLock {bufferMutex};
+            dest.append(buffer, (std::size_t) count);
+        }
     }
 
     void joinReaders()
     {
-        if (outReader.joinable())
-            outReader.join();
-
-        if (errReader.joinable())
-            errReader.join();
+        outReader.join();
+        errReader.join();
     }
 
     // The blocking wait leaves the child unreaped (WNOWAIT) and holds no lock,
@@ -466,33 +424,31 @@ private:
 
         if (!blocking)
         {
-            auto lock = std::lock_guard {reapMutex};
+            auto lock = Threads::ScopedLock {reapMutex};
             return hasExited();
         }
 
         for (;;)
         {
             {
-                auto lock = std::lock_guard {reapMutex};
+                auto lock = Threads::ScopedLock {reapMutex};
 
                 if (reapIfExited(WNOHANG))
                     return true;
             }
 
             if (!waitUntilExited())
-                std::this_thread::sleep_for(std::chrono::milliseconds {10});
+                Time::sleep(Time::MS {10});
         }
     }
 
     bool waitUntilExited() const
     {
         auto info = siginfo_t {};
-        auto result = waitid(P_PID, (id_t) pid, &info, WEXITED | WNOWAIT);
+        auto waitForExit = [&]
+        { return waitid(P_PID, (id_t) pid, &info, WEXITED | WNOWAIT); };
 
-        while (result != 0 && errno == EINTR)
-            result = waitid(P_PID, (id_t) pid, &info, WEXITED | WNOWAIT);
-
-        return result == 0;
+        return Posix::retryOnEintr(waitForExit) == 0;
     }
 
     // Needs reapMutex held. A child whose descendants are to be ended is not
@@ -505,10 +461,8 @@ private:
 
         auto info = siginfo_t {};
         auto options = WEXITED | WNOHANG | WNOWAIT;
-        auto result = waitid(P_PID, (id_t) pid, &info, options);
-
-        while (result != 0 && errno == EINTR)
-            result = waitid(P_PID, (id_t) pid, &info, options);
+        auto result = Posix::retryOnEintr(
+            [&] { return waitid(P_PID, (id_t) pid, &info, options); });
 
         if (result != 0)
             return reapIfExited(WNOHANG);
@@ -526,10 +480,8 @@ private:
             return false;
 
         int status = 0;
-        auto result = waitpid(pid, &status, waitOptions);
-
-        while (result < 0 && errno == EINTR)
-            result = waitpid(pid, &status, waitOptions);
+        auto result =
+            Posix::retryOnEintr([&] { return waitpid(pid, &status, waitOptions); });
 
         if (result == 0)
             return false;
@@ -546,7 +498,7 @@ private:
         if (execFailed)
             return 127;
 
-        auto lock = std::lock_guard {reapMutex};
+        auto lock = Threads::ScopedLock {reapMutex};
 
         if (!reaped)
             return -1;
@@ -566,16 +518,16 @@ private:
     const bool leadsItsOwnGroup;
     const bool killsDescendants;
     const std::function<void(std::string_view)> onOutput;
-    int inputFd = -1;
+    Posix::UniqueFd inputFd;
 
-    std::thread outReader;
-    std::thread errReader;
+    Threads::Thread outReader {{.name = "Process Stdout"}};
+    Threads::Thread errReader {{.name = "Process Stderr"}};
 
-    mutable std::mutex bufferMutex;
+    mutable Threads::Mutex bufferMutex;
     std::string outBuffer;
     std::string errBuffer;
 
-    mutable std::mutex reapMutex;
+    mutable Threads::Mutex reapMutex;
     mutable bool reaped = false;
     mutable int exitStatus = 0;
     bool waitedFor = false;

@@ -24,8 +24,10 @@ target_sources(eacp-core PRIVATE
         App/Alert.cpp
         App/App.cpp
         App/Args.cpp
+        App/Shutdown.cpp
         Geometry/Geometry.cpp
         Maths/Mat4.cpp
+        Maths/Vec.cpp
         Platform/AppInfo.cpp
         Platform/Platform.cpp
         Plugins/DynamicLibrary.cpp
@@ -38,6 +40,7 @@ target_sources(eacp-core PRIVATE
         Threads/Async.cpp
         Threads/CallAfter.cpp
         Threads/EventLoop.cpp
+        Threads/Mutex.cpp
         Threads/TaskSemaphore.cpp
         Threads/Thread.cpp
         Threads/ThreadId.cpp
@@ -65,6 +68,7 @@ target_sources(eacp-core PRIVATE
 if (APPLE)
     target_sources(eacp-core PRIVATE
             App/CommandLine-Default.cpp
+            Apple/CFStrings.cpp
             ObjC/AutoReleasePool.mm
             ObjC/Strings.mm
             Platform/ScopedAutoReleasePool-Apple.mm
@@ -83,6 +87,9 @@ if (APPLE)
             Utils/MemoryMappedFile-Posix.cpp)
     target_link_libraries(eacp-core PRIVATE
             "-framework Foundation")
+    # PUBLIC: Apple/CFRef.h and Apple/CFStrings.h hand out CoreFoundation types.
+    target_link_libraries(eacp-core PUBLIC
+            "-framework CoreFoundation")
     if (IOS)
         target_sources(eacp-core PRIVATE
                 App/Alert-iOS.mm
@@ -101,7 +108,7 @@ if (APPLE)
                 App/Clipboard-macOS.mm
                 App/LoginItem-macOS.mm
                 Process/Process-Posix.cpp
-                Process/SpawnDirectory-Posix.cpp
+                Process/SpawnDirectory-macOS.cpp
                 Threads/EventLoop-macOS.mm
                 Utils/FilesOpen-macOS.mm)
         target_link_libraries(eacp-core PRIVATE
@@ -146,13 +153,15 @@ elseif (UNIX AND NOT APPLE)
             Plugins/ModuleInfo-Linux.cpp
             Plugins/ModuleInfo-Posix.cpp
             Process/Process-Posix.cpp
+            Process/SpawnDirectory-Linux.cpp
             Threads/EventLoop-Linux.cpp
             Threads/ThreadUtils-Linux.cpp
             Threads/Timer-Linux.cpp
             Utils/Environment-Posix.cpp
             Utils/MemoryMappedFile-Posix.cpp)
     find_package(Threads ${EACP_FIND_QUIET} REQUIRED)
-    target_link_libraries(eacp-core PRIVATE Threads::Threads)
+    # dlsym and dladdr live in libdl before glibc 2.34.
+    target_link_libraries(eacp-core PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 
     if (ANDROID)
         target_sources(eacp-core PRIVATE
@@ -160,7 +169,6 @@ elseif (UNIX AND NOT APPLE)
                 Android/Permissions-Android.cpp
                 App/App-Android.cpp
                 App/Clipboard-Android.cpp
-                Process/SpawnDirectory-Android.cpp
                 Threads/EventLoop-Android.cpp
                 Utils/FilePath-Android.cpp
                 Utils/Files-Android.cpp
@@ -171,7 +179,6 @@ elseif (UNIX AND NOT APPLE)
         target_sources(eacp-core PRIVATE
                 App/App-Linux.cpp
                 App/Clipboard-Linux.cpp
-                Process/SpawnDirectory-Posix.cpp
                 Threads/EventLoopWait-Linux.cpp
                 Utils/FilePath-Linux.cpp
                 Utils/Files-Linux.cpp

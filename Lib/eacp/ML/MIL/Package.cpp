@@ -1,5 +1,8 @@
 #include "Package.h"
 
+#include <eacp/Core/Utils/File.h>
+#include <eacp/Core/Utils/Files.h>
+
 #include <exception>
 
 namespace eacp::ML

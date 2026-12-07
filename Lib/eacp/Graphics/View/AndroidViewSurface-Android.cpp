@@ -69,10 +69,7 @@ public:
 
         if (choreographer == nullptr)
         {
-            static auto reported = false;
-
-            if (!std::exchange(reported, true))
-                LOG("GPUView: no AChoreographer on this thread, so no frames");
+            LOG_ONCE("GPUView: no AChoreographer on this thread, so no frames");
 
             return;
         }

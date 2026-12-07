@@ -163,6 +163,16 @@ if (EACP_HAS_GPU AND APPLE)
     set(EACP_HAS_COREML ON)
 endif ()
 
+# The same seven, published to the cache so a project that pulls eacp in with
+# add_subdirectory or CPM -- where these normal variables stay in eacp's own
+# scope -- can read them after the call. INTERNAL forces the value on every
+# configure, so the cache always holds what was decided just above, never a
+# stale answer from an earlier run.
+foreach (capability IN ITEMS DRAW GPU TEXT CONTEXT CAPTURE WEBVIEW COREML)
+    set(EACP_HAS_${capability} ${EACP_HAS_${capability}} CACHE INTERNAL
+            "Whether eacp built with the ${capability} capability")
+endforeach ()
+
 include(TargetSetup)
 include(EacpSchema)
 include(EacpPlugin)

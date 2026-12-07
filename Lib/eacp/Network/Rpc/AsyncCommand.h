@@ -2,6 +2,8 @@
 
 #include "../Common.h"
 
+#include <eacp/Core/Threads/Async.h>
+
 #include <Miro/Bridge.h>
 #include <Miro/Reflect.h>
 

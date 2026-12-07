@@ -3,6 +3,7 @@
 
 #include "../Common.h"
 
+#include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Singleton.h>
 
@@ -49,7 +50,7 @@ void handleRenderingDeviceReplaced()
         listener();
 }
 
-// EACP_DCOMP_UNAVAILABLE=1 (anything but "0") makes composition-device
+// EACP_DCOMP_UNAVAILABLE=1 makes composition-device
 // creation fail with E_ACCESSDENIED, which is what DCompositionCreateDevice2
 // answers in a session with no desktop compositor: a service, a CI runner, a
 // job started over ssh into session 0. It lets that state be tested, and
@@ -57,8 +58,7 @@ void handleRenderingDeviceReplaced()
 // built, so it has to be set before the first graphics call.
 bool compositionForcedUnavailable()
 {
-    const auto value = getEnvValue("EACP_DCOMP_UNAVAILABLE");
-    return !value.empty() && value != "0";
+    return getEnvFlag("EACP_DCOMP_UNAVAILABLE");
 }
 
 struct InjectedFault

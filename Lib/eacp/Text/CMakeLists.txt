@@ -36,7 +36,10 @@ elseif (UNIX)
     target_link_libraries(eacp-text PRIVATE eacp-linux-text)
 endif ()
 
-target_link_libraries(eacp-text PUBLIC eacp-gpu)
+# eacp-gpuwidgets for the clip a glyph can be drawn under (ClipCoverage), which
+# the UI tier's own renderers share: below both, so this module needs nothing
+# of the UI one.
+target_link_libraries(eacp-text PUBLIC eacp-gpu eacp-gpuwidgets)
 
 set_default_target_setting(eacp-text)
 eacp_enable_unity_build(eacp-text)

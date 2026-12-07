@@ -2,19 +2,18 @@
 #include "HttpProtocol.h"
 
 #include <eacp/Core/Android/Jni.h>
+#include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/File.h>
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <cstdio>
 #include <functional>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <stdexcept>
-#include <thread>
 
 // java.net.HttpURLConnection through JNI: the NDK has no HTTP client, and this
 // one carries the platform's TLS, certificate store, proxy settings and
@@ -146,18 +145,25 @@ public:
 
         auto due = Clock::now() + std::chrono::milliseconds(timeout.count);
         auto watchUntilDue = [this, due] { watch(due); };
-        watchdog = std::thread(watchUntilDue);
+        watchdog.start(watchUntilDue);
     }
 
     bool hasExpired() const { return expired.load(); }
 
 private:
+    static Threads::SteadyDeadline toSteadyDeadline(Clock::time_point due)
+    {
+        auto sinceEpoch = due.time_since_epoch();
+        return {std::chrono::duration_cast<std::chrono::nanoseconds>(sinceEpoch)
+                    .count()};
+    }
+
     void watch(Clock::time_point due)
     {
-        auto lock = std::unique_lock(mutex);
+        auto lock = Threads::ScopedLock(mutex);
         auto isFinished = [this] { return finished; };
 
-        if (settled.wait_until(lock, due, isFinished))
+        if (settled.waitUntil(lock, toSteadyDeadline(due), isFinished))
             return;
 
         expired.store(true);
@@ -175,22 +181,21 @@ private:
     void stopWatchdog()
     {
         {
-            auto lock = std::scoped_lock(mutex);
+            auto lock = Threads::ScopedLock(mutex);
             finished = true;
         }
 
-        settled.notify_all();
+        settled.notifyAll();
 
-        if (watchdog.joinable())
-            watchdog.join();
+        watchdog.join();
     }
 
     JNIEnv* env;
     jmethodID disconnect;
     jobject connection = nullptr;
-    std::thread watchdog;
-    std::mutex mutex;
-    std::condition_variable settled;
+    Threads::Thread watchdog {{.name = "HTTP Watchdog"}};
+    Threads::Mutex mutex;
+    Threads::ConditionVariable settled;
     std::atomic<bool> expired {false};
     bool finished = false;
 };
@@ -447,7 +452,8 @@ private:
     jobject openOutput(jlong bodyLength)
     {
         env->CallVoidMethod(connection, java.setDoOutput, JNI_TRUE);
-        env->CallVoidMethod(connection, java.setFixedLengthStreamingMode, bodyLength);
+        env->CallVoidMethod(
+            connection, java.setFixedLengthStreamingMode, bodyLength);
         check();
 
         auto* stream = env->CallObjectMethod(connection, java.getOutputStream);

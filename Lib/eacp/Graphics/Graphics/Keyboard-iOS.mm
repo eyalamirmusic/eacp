@@ -1,4 +1,5 @@
 #include "Keyboard-iOS.h"
+#include "KeyboardNative.h"
 
 #import <UIKit/UIKit.h>
 
@@ -199,29 +200,15 @@ bool Keyboard::isKeyPressed(uint16_t keyCode)
     return iosKeyboardState().pressed.findIf(isThisKey) != nullptr;
 }
 
-bool Keyboard::isShiftPressed()
-{
-    return getModifiers().shift;
-}
-
-bool Keyboard::isControlPressed()
-{
-    return getModifiers().control;
-}
-
-bool Keyboard::isAltPressed()
-{
-    return getModifiers().alt;
-}
-
-bool Keyboard::isCommandPressed()
-{
-    return getModifiers().command;
-}
-
 ModifierKeys Keyboard::getModifiers()
 {
     return iosKeyboardState().modifiers;
+}
+
+// The window answers from the same KeyCode-keyed state the global queries read.
+std::optional<uint16_t> Detail::windowKeyCodeFor(uint16_t keyCode)
+{
+    return keyCode;
 }
 
 // UIKit maps a key to text only for a press in flight; there is no lookup by

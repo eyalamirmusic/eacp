@@ -4,6 +4,8 @@
 
 #include "FrameImage.h"
 
+#include <eacp/Core/Apple/PixelBufferLock.h>
+#include <eacp/Core/ObjC/CFRef.h>
 #include <eacp/Core/ObjC/ObjC.h>
 #include <eacp/Core/ObjC/Strings.h>
 
@@ -61,12 +63,17 @@ AVAssetTrack* awaitFirstVideoTrack(AVURLAsset* asset)
 
 AVAssetTrack* firstVideoTrack(AVURLAsset* asset)
 {
+#if (defined(__MAC_OS_X_VERSION_MIN_REQUIRED) && __MAC_OS_X_VERSION_MIN_REQUIRED < 120000) \
+    || (defined(__IPHONE_OS_VERSION_MIN_REQUIRED) && __IPHONE_OS_VERSION_MIN_REQUIRED < 150000)
     if (@available(macOS 12.0, iOS 15.0, *))
         return awaitFirstVideoTrack(asset);
 
     // The loader above does not exist below macOS 12 / iOS 15, where the only
     // way in is the synchronous accessor it eventually replaced.
     return [[asset tracksWithMediaType:AVMediaTypeVideo] firstObject];
+#else
+    return awaitFirstVideoTrack(asset);
+#endif
 }
 } // namespace
 
@@ -109,18 +116,15 @@ struct AppleDecoder final : Decoder
         if (!output)
             return false;
 
-        auto sample = [output.get() copyNextSampleBuffer];
+        auto sample = CFRef<CMSampleBufferRef> {[output.get() copyNextSampleBuffer]};
 
-        if (sample == nullptr)
+        if (!sample)
             return false;
 
         auto pixelBuffer = CMSampleBufferGetImageBuffer(sample);
 
         if (pixelBuffer == nullptr)
-        {
-            CFRelease(sample);
             return false;
-        }
 
         auto frameInfo = FrameInfo {};
         frameInfo.width = (int) CVPixelBufferGetWidth(pixelBuffer);
@@ -144,7 +148,6 @@ struct AppleDecoder final : Decoder
                                            [](void* buffer) { CFRelease(buffer); },
                                            frameInfo);
 
-        CFRelease(sample);
         return true;
     }
 
@@ -239,12 +242,12 @@ Graphics::Image nativeBufferToImage(void* buffer)
     if (CVPixelBufferGetPixelFormatType(pixelBuffer) != kCVPixelFormatType_32BGRA)
         return {};
 
-    CVPixelBufferLockBaseAddress(pixelBuffer, kCVPixelBufferLock_ReadOnly);
+    auto pixels = Apple::lockForReading(pixelBuffer);
 
     auto width = (int) CVPixelBufferGetWidth(pixelBuffer);
     auto height = (int) CVPixelBufferGetHeight(pixelBuffer);
     auto stride = (int) CVPixelBufferGetBytesPerRow(pixelBuffer);
-    const auto* base = (const std::uint8_t*) CVPixelBufferGetBaseAddress(pixelBuffer);
+    const auto* base = (const std::uint8_t*) pixels.baseAddress();
 
     auto image = Graphics::Image {};
 
@@ -266,7 +269,6 @@ Graphics::Image nativeBufferToImage(void* buffer)
         }
     }
 
-    CVPixelBufferUnlockBaseAddress(pixelBuffer, kCVPixelBufferLock_ReadOnly);
     return image;
 }
 } // namespace eacp::Video

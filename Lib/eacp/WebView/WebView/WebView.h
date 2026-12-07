@@ -4,7 +4,10 @@
 
 #include "ScriptHost.h"
 
-#include <eacp/Graphics/Graphics.h>
+#include <eacp/Core/Threads/Async.h>
+#include <eacp/Core/Utils/Range.h>
+#include <eacp/Graphics/Image/Image.h>
+#include <eacp/Graphics/View/View.h>
 
 namespace eacp::Graphics
 {

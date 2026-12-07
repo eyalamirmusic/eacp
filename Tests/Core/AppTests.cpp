@@ -1,7 +1,5 @@
 #include "Common.h"
 
-#include <thread>
-
 using namespace nano;
 using eacp::Apps::App;
 using eacp::Apps::getAppFactory;
@@ -190,14 +188,14 @@ auto tRestartFromAnyThread = test("App/restartIsSafeFromBackgroundThread") = []
     resetAppState();
     installCountedFactory();
 
-    auto worker = std::thread();
+    auto worker = eacp::Threads::Thread();
 
     auto stopped = runEventLoopFor(eacp::Time::MS {2000},
                                    [&]
                                    {
                                        getAppFactory()();
 
-                                       worker = std::thread(
+                                       worker.start(
                                            []
                                            {
                                                restart();
@@ -205,8 +203,7 @@ auto tRestartFromAnyThread = test("App/restartIsSafeFromBackgroundThread") = []
                                            });
                                    });
 
-    if (worker.joinable())
-        worker.join();
+    worker.join();
 
     check(stopped);
     check(CountedPayload::ctorCount == 2);

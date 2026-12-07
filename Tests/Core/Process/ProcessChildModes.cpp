@@ -1,13 +1,14 @@
 #include "ProcessChildModes.h"
 #include "StopRequest.h"
 
+#include <eacp/Core/Utils/Time.h>
+
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <functional>
 #include <string>
-#include <thread>
 
 namespace ProcessChildModes
 {
@@ -50,7 +51,8 @@ int exitWithCode(const std::string& code)
 
 int sleepForSeconds(const std::string& seconds)
 {
-    std::this_thread::sleep_for(std::chrono::seconds {std::stoi(seconds)});
+    eacp::Time::sleep(
+        eacp::Time::MS {static_cast<std::int64_t>(std::stoi(seconds)) * 1000});
     return 0;
 }
 
@@ -79,7 +81,7 @@ bool waitForStopRequest()
 
     while (!StopRequest::wasRequested()
            && std::chrono::steady_clock::now() < deadline)
-        std::this_thread::sleep_for(std::chrono::milliseconds {10});
+        eacp::Time::sleep(eacp::Time::MS {10});
 
     return StopRequest::wasRequested();
 }
@@ -107,7 +109,7 @@ bool waitFor(const std::function<bool()>& condition)
     const auto deadline = std::chrono::steady_clock::now() + stopRequestDeadline;
 
     while (!condition() && std::chrono::steady_clock::now() < deadline)
-        std::this_thread::sleep_for(std::chrono::milliseconds {10});
+        eacp::Time::sleep(eacp::Time::MS {10});
 
     return condition();
 }

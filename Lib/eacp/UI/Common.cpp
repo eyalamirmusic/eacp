@@ -1,5 +1,7 @@
 #include "Common.h"
 
+#include <eacp/Core/Platform/Platform.h>
+
 #include <algorithm>
 
 namespace eacp::UI
@@ -34,6 +36,16 @@ bool sameRect(const Rect& a, const Rect& b)
 CornerRadii CornerRadii::all(float radius)
 {
     return {radius, radius, radius, radius};
+}
+
+BorderWidths BorderWidths::all(float width)
+{
+    return {width, width, width, width};
+}
+
+bool BorderWidths::isEmpty() const
+{
+    return left <= 0.f && top <= 0.f && right <= 0.f && bottom <= 0.f;
 }
 
 bool RoundedRect::isEmpty() const

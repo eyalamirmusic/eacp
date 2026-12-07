@@ -9,7 +9,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string_view>
-#include <thread>
 
 namespace
 {
@@ -79,13 +78,13 @@ int runHarnessApp(int argc, char* argv[])
 
 int main(int argc, char* argv[])
 {
-    std::thread(
+    eacp::Threads::launch(
         []
         {
             eacp::Time::sleepMS(15000);
             std::_Exit(3);
-        })
-        .detach();
+        },
+        {.name = "Exit Watchdog", .joinAtShutdown = false});
 
     auto exitCode = runHarnessApp(argc, argv);
 

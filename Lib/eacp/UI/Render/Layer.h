@@ -2,7 +2,8 @@
 
 #include "../Common.h"
 
-#include <eacp/GPU/GPU.h>
+#include <eacp/GPU/Frame/RenderPass.h>
+#include <eacp/GPU/Pipeline/RenderPipeline.h>
 #include <eacp/GPUWidgets/Path/AffineTransform.h>
 
 #include <functional>

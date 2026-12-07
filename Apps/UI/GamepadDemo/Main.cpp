@@ -1,5 +1,5 @@
 #include <eacp/Core/Utils/Strings.h>
-#include <eacp/Graphics/Graphics.h>
+#include <eacp/GPU/GPU.h>
 #include <eacp/Text/TextRenderer.h>
 #include <eacp/UI/Render/CoverageAtlas.h>
 #include <eacp/UI/Render/GradientRamps.h>
@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <optional>
 #include <string>
 #include <string_view>

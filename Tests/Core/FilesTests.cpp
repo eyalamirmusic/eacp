@@ -8,7 +8,6 @@
 #include <new>
 #include <filesystem>
 #include <fstream>
-#include <thread>
 #include <vector>
 
 using namespace nano;

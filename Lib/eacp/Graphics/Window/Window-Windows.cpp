@@ -3,6 +3,9 @@
 #include "Window.h"
 #include "CompositionHostWindow-Windows.h"
 #include "WindowGeometry-Windows.h"
+#include <eacp/Core/App/AppEnvironment.h>
+#include <eacp/Core/Plugins/ModuleInfo.h>
+#include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/Strings.h>
 #include "../Helpers/DarkMode-Windows.h"
 #include "../Helpers/ImageConversion-Windows.h"
@@ -796,10 +799,6 @@ struct Window::Native
     }
 
     bool isKeyPressed(uint16_t vk) const { return host.isKeyPressed(vk); }
-    bool isShiftPressed() const { return host.isShiftPressed(); }
-    bool isControlPressed() const { return host.isControlPressed(); }
-    bool isAltPressed() const { return host.isAltPressed(); }
-    bool isCommandPressed() const { return host.isCommandPressed(); }
     ModifierKeys getModifiers() const { return host.getModifiers(); }
 
     static LRESULT CALLBACK windowProc(HWND hwnd,
@@ -1183,26 +1182,6 @@ bool Window::isMouseLocked() const
 bool Window::isKeyPressed(uint16_t virtualKeyCode) const
 {
     return impl->isKeyPressed(virtualKeyCode);
-}
-
-bool Window::isShiftPressed() const
-{
-    return impl->isShiftPressed();
-}
-
-bool Window::isControlPressed() const
-{
-    return impl->isControlPressed();
-}
-
-bool Window::isAltPressed() const
-{
-    return impl->isAltPressed();
-}
-
-bool Window::isCommandPressed() const
-{
-    return impl->isCommandPressed();
 }
 
 ModifierKeys Window::getModifiers() const

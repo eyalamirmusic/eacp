@@ -2,9 +2,12 @@
 
 #include "Encoder-Apple.h"
 
+#include <eacp/Core/Apple/PixelBufferLock.h>
 #include <eacp/Core/ObjC/Strings.h>
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Strings.h>
-#include <eacp/Graphics/Graphics.h>
+#include <eacp/Graphics/Image/Image.h>
+#include <eacp/Graphics/View/View.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -24,8 +27,8 @@ NSString* fileTypeForPath(const FilePath& path)
 }
 
 // A standalone IOSurface-backed, Metal-compatible BGRA buffer (for the GpuDirect
-// support probe, before the encoder's pool exists). Caller releases.
-CVPixelBufferRef makeMetalPixelBuffer(int width, int height)
+// support probe, before the encoder's pool exists).
+CFRef<CVPixelBufferRef> makeMetalPixelBuffer(int width, int height)
 {
     NSDictionary* attributes = @{
         (id) kCVPixelBufferMetalCompatibilityKey : @YES,
@@ -39,7 +42,17 @@ CVPixelBufferRef makeMetalPixelBuffer(int width, int height)
                         kCVPixelFormatType_32BGRA,
                         (CFDictionaryRef) attributes,
                         &buffer);
-    return buffer;
+    return {buffer};
+}
+
+CFRef<CVPixelBufferRef> encoderBufferFromPool(CVPixelBufferPoolRef bufferPool)
+{
+    CVPixelBufferRef buffer = nullptr;
+    if (CVPixelBufferPoolCreatePixelBuffer(nullptr, bufferPool, &buffer)
+        != kCVReturnSuccess)
+        return {};
+
+    return {buffer};
 }
 
 AVAssetWriterInput* makeVideoInput(const VideoSpec& spec)
@@ -188,7 +201,7 @@ bool AppleEncoder::begin(const FilePath& path, const EncoderSpec& spec)
     adaptor = ad;
 
     {
-        auto lock = std::lock_guard {audioMutex};
+        auto lock = Threads::ScopedLock {audioMutex};
         audioInput = audioIn;
         audioFormat = std::move(format);
         audioSpec = spec.audio.value_or(AudioSpec {});
@@ -196,7 +209,7 @@ bool AppleEncoder::begin(const FilePath& path, const EncoderSpec& spec)
 
     // The encoder outlives one recording -- a second start() reuses it -- and
     // the new writer has a session of its own to open.
-    auto lock = std::lock_guard {sessionMutex};
+    auto lock = Threads::ScopedLock {sessionMutex};
     sessionStarted = false;
 
     return true;
@@ -209,7 +222,7 @@ CVPixelBufferPoolRef AppleEncoder::pool() const
 
 void AppleEncoder::startSessionIfNeeded(CMTime pts)
 {
-    auto lock = std::lock_guard {sessionMutex};
+    auto lock = Threads::ScopedLock {sessionMutex};
 
     if (sessionStarted)
         return;
@@ -238,32 +251,29 @@ void AppleEncoder::appendImage(const Graphics::Image& image, double ptsSeconds)
     if (bufferPool == nullptr)
         return;
 
-    CVPixelBufferRef buffer = nullptr;
-    if (CVPixelBufferPoolCreatePixelBuffer(nullptr, bufferPool, &buffer)
-        != kCVReturnSuccess)
+    auto buffer = encoderBufferFromPool(bufferPool);
+    if (!buffer)
         return;
 
-    CVPixelBufferLockBaseAddress(buffer, 0);
-
-    auto* dst = static_cast<std::uint8_t*>(CVPixelBufferGetBaseAddress(buffer));
-    auto dstStride = (int) CVPixelBufferGetBytesPerRow(buffer);
-    compositeOverBlackBGRA(image, dst, width, height, dstStride);
-
-    CVPixelBufferUnlockBaseAddress(buffer, 0);
+    {
+        auto pixels = Apple::PixelBufferLock {buffer};
+        auto* dst = static_cast<std::uint8_t*>(pixels.baseAddress());
+        auto dstStride = (int) CVPixelBufferGetBytesPerRow(buffer);
+        compositeOverBlackBGRA(image, dst, width, height, dstStride);
+    }
 
     append(buffer, CMTimeMakeWithSeconds(ptsSeconds, 600));
-    CVPixelBufferRelease(buffer);
 }
 
 bool AppleEncoder::acceptsAudio() const
 {
-    auto lock = std::lock_guard {audioMutex};
+    auto lock = Threads::ScopedLock {audioMutex};
     return audioInput && audioFormat;
 }
 
 void AppleEncoder::appendAudio(const AudioBuffer& buffer, double ptsSeconds)
 {
-    auto lock = std::lock_guard {audioMutex};
+    auto lock = Threads::ScopedLock {audioMutex};
 
     if (!audioInput || !audioFormat || !buffer.isValid())
         return;
@@ -333,12 +343,7 @@ bool AppleEncoder::canCaptureNativeContent(Graphics::View& view,
                                            int probeHeight)
 {
     auto probeBuffer = makeMetalPixelBuffer(probeWidth, probeHeight);
-    auto supported = probeBuffer != nullptr
-                     && view.renderNativeContentToTarget(probeBuffer, scale);
-    if (probeBuffer != nullptr)
-        CVPixelBufferRelease(probeBuffer);
-
-    return supported;
+    return probeBuffer && view.renderNativeContentToTarget(probeBuffer.get(), scale);
 }
 
 bool AppleEncoder::appendNativeContent(Graphics::View& view, float scale, double pts)
@@ -347,16 +352,14 @@ bool AppleEncoder::appendNativeContent(Graphics::View& view, float scale, double
     if (bufferPool == nullptr)
         return false;
 
-    CVPixelBufferRef buffer = nullptr;
-    if (CVPixelBufferPoolCreatePixelBuffer(nullptr, bufferPool, &buffer)
-        != kCVReturnSuccess)
+    auto buffer = encoderBufferFromPool(bufferPool);
+    if (!buffer)
         return false;
 
-    auto captured = view.renderNativeContentToTarget(buffer, scale);
+    auto captured = view.renderNativeContentToTarget(buffer.get(), scale);
     if (captured)
         append(buffer, CMTimeMakeWithSeconds(pts, 600));
 
-    CVPixelBufferRelease(buffer);
     return captured;
 }
 
@@ -374,7 +377,7 @@ Threads::Async<void> AppleEncoder::finish()
     [input.get() markAsFinished];
 
     {
-        auto lock = std::lock_guard {audioMutex};
+        auto lock = Threads::ScopedLock {audioMutex};
 
         if (audioInput)
             [audioInput.get() markAsFinished];

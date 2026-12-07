@@ -1,5 +1,7 @@
 #include "ShaderGraphAnalysis.h"
 
+#include "BuiltinCalls.h"
+
 #include <initializer_list>
 
 namespace eacp::GPU::ShaderEmission
@@ -120,7 +122,7 @@ bool isLocalWanted(ExprKind kind)
 
 bool isDerivativeCall(const Expr& expr)
 {
-    return expr.text == "dfdx" || expr.text == "dfdy" || expr.text == "fwidth";
+    return isBuiltinOfForm(expr.text, BuiltinForm::Derivative);
 }
 
 // A plain sample's level is derived unless it was given one; a layered or a
@@ -316,6 +318,63 @@ bool StalenessQuery::doesAnArgumentReadStaleValue(int node)
             return true;
 
     return false;
+}
+
+namespace
+{
+void markIfVariableRead(const ShaderGraph& graph, int node, Vector<char>& read)
+{
+    if (node < 0)
+        return;
+
+    const auto& expr = graph.expr(node);
+
+    if (expr.kind == ExprKind::VarRead)
+        read[expr.index] = 1;
+}
+
+Vector<int> collectStageOutputs(const ShaderGraph& graph)
+{
+    auto outputs = Vector<int> {graph.position(),
+                                graph.fragment(),
+                                graph.fragmentDepth(),
+                                graph.sampleMask(),
+                                graph.discard()};
+
+    for (const auto& varying: graph.varyings())
+        outputs.add(varying.sourceNode);
+
+    return outputs;
+}
+
+Vector<int> collectEveryStatementOperand(const ShaderGraph& graph)
+{
+    auto operands = Vector<int> {};
+
+    for (auto index = 0; index < graph.statementCount(); ++index)
+        addStatementExpressions(
+            graph.statement(index), LoopConditions::Included, operands);
+
+    return operands;
+}
+} // namespace
+
+Vector<char> collectReadVariables(const ShaderGraph& graph)
+{
+    auto read = Vector<char> {};
+    read.resize(graph.variables().size(), 0);
+
+    for (auto node = 0; node < graph.nodeCount(); ++node)
+        for (auto argument: graph.expr(node).args)
+            markIfVariableRead(graph, argument, read);
+
+    for (auto operand: collectEveryStatementOperand(graph))
+        markIfVariableRead(graph, operand, read);
+
+    for (auto output: collectStageOutputs(graph))
+        markIfVariableRead(graph, output, read);
+
+    return read;
 }
 
 void collectStatementExpressions(const ShaderGraph& graph,

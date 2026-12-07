@@ -2,10 +2,11 @@
 
 #include "../Common.h"
 
-#include <eacp/GPUWidgets/GPUWidgets.h>
+#include <eacp/GPU/Texture/Texture.h>
 
 #include <cstdint>
 #include <limits>
+#include <optional>
 
 namespace eacp::UI
 {

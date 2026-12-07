@@ -396,6 +396,13 @@ float Component::measureText(std::string_view text, const Font& font) const
     return found != nullptr ? found->measureText(text, font) : 0.f;
 }
 
+FontMetrics Component::getFontMetrics(const Font& font) const
+{
+    auto* found = findHost();
+
+    return found != nullptr ? found->getFontMetrics(font) : FontMetrics {};
+}
+
 Font Component::getHostFont() const
 {
     auto* found = findHost();

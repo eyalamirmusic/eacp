@@ -190,7 +190,7 @@ struct BuiltinKernel final : ComputeProgram
         put(normalize(z));
         put(acosh(y));
         put(atan2(z, x));
-        put(pow(x, z * 0.5f));
+        put(pow(abs(x), z * 0.5f));
         put(min(z, x));
         put(max(z, x));
         put(step(x, z));
@@ -538,7 +538,7 @@ auto tQuery = test("Float16Device/theDeviceAnswersTheQuery") = []
 
     // Mesa's lavapipe, the CI device, has both features, so there the GPU
     // halves of this suite are known to run rather than to have skipped.
-    if (Platform::isLinux() && getEnvValue("EACP_VK_SOFTWARE") == "1")
+    if (Platform::isLinux() && getEnvFlag("EACP_VK_SOFTWARE"))
         check(device.supportsShaderFloat16());
 };
 

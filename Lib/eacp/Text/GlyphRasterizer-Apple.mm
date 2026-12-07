@@ -6,6 +6,7 @@
 
 #include <eacp/Core/ObjC/CFRef.h>
 #include <eacp/Core/ObjC/Strings.h>
+#include <eacp/Graphics/Image/ImageOps.h>
 
 #include <algorithm>
 #include <cmath>
@@ -224,15 +225,15 @@ bool isItalicFont(CTFontRef font)
     return (CTFontGetSymbolicTraits(font) & kCTFontTraitItalic) != 0;
 }
 
-CTFontRef retained(CTFontRef font)
+CFRef<CTFontRef> retained(CTFontRef font)
 {
-    return (CTFontRef) CFRetain(font);
+    return {(CTFontRef) CFRetain(font)};
 }
 
 // The font leaning syntheticItalicAngle to the right, as WebKit draws a
 // synthetic italic: a shear on the font's own matrix, so every glyph CoreText
-// draws or bounds leans. Returns a +1 retained font.
-CTFontRef sheared(CTFontRef font)
+// draws or bounds leans.
+CFRef<CTFontRef> sheared(CTFontRef font)
 {
     constexpr auto degreesToRadians = 3.14159265358979323846 / 180.0;
     const auto shear = (CGFloat) std::tan(syntheticItalicAngle * degreesToRadians);
@@ -240,23 +241,19 @@ CTFontRef sheared(CTFontRef font)
 
     if (auto* leaning =
             CTFontCreateCopyWithAttributes(font, CTFontGetSize(font), &matrix, nullptr))
-        return leaning;
+        return {leaning};
 
     return retained(font);
 }
 
 // The italic sibling CoreText finds for a face, else the face itself.
-// Returns a +1 retained font.
-CTFontRef italicSiblingOf(CTFontRef font)
+CFRef<CTFontRef> italicSiblingOf(CTFontRef font)
 {
-    if (auto* derived = CTFontCreateCopyWithSymbolicTraits(
-            font, 0, nullptr, kCTFontTraitItalic, kCTFontTraitItalic))
-    {
-        if (isItalicFont(derived))
-            return derived;
+    auto derived = CFRef<CTFontRef> {CTFontCreateCopyWithSymbolicTraits(
+        font, 0, nullptr, kCTFontTraitItalic, kCTFontTraitItalic)};
 
-        CFRelease(derived);
-    }
+    if (derived && isItalicFont(derived))
+        return derived;
 
     return retained(font);
 }
@@ -275,20 +272,20 @@ struct VariantFont
 VariantFont variantFontOf(CTFontRef font, bool lacksItalic, const FontVariant& variant)
 {
     auto result = VariantFont {};
-    result.shaping.reset(lacksItalic ? italicSiblingOf(font) : retained(font));
+    result.shaping = lacksItalic ? italicSiblingOf(font) : retained(font);
 
     const auto leans =
         lacksItalic && wantsSyntheticItalic(variant, isItalicFont(result.shaping.get()));
 
-    result.drawing.reset(leans ? sheared(result.shaping.get())
-                               : retained(result.shaping.get()));
+    result.drawing =
+        leans ? sheared(result.shaping.get()) : retained(result.shaping.get());
 
     return result;
 }
 
 VariantFont makeVariant(CTFontRef base, const FontVariant& variant)
 {
-    auto font = CFRef<CTFontRef> {retained(base)};
+    auto font = retained(base);
 
     if (variant.weight >= 600)
         if (auto* derived = CTFontCreateCopyWithSymbolicTraits(
@@ -624,7 +621,7 @@ struct GlyphRasterizer::Native
 
         if (found == shearedFallbacks.end())
             found = shearedFallbacks
-                        .emplace(index, CFRef<CTFontRef> {sheared(fallbacks[index].get())})
+                        .emplace(index, sheared(fallbacks[index].get()))
                         .first;
 
         return found->second.get();
@@ -811,22 +808,11 @@ struct GlyphRasterizer::Native
         auto position = CGPointMake((CGFloat) -left + shift, (CGFloat) -bottom);
         CTFontDrawGlyphs(font, &glyph, &position, 1, context);
 
+        // The atlas stores straight alpha so a colour glyph can be blended
+        // like any other; CoreGraphics hands back premultiplied.
         if (colored)
-        {
-            // The atlas stores straight alpha so a colour glyph can be blended
-            // like any other; CoreGraphics hands back premultiplied.
-            for (auto i = 0; i + 3 < result.pixels.size(); i += 4)
-            {
-                const auto alpha = result.pixels[i + 3];
-
-                if (alpha == 0 || alpha == 255)
-                    continue;
-
-                for (auto channel = 0; channel < 3; ++channel)
-                    result.pixels[i + channel] = (std::uint8_t) std::min(
-                        result.pixels[i + channel] * 255 / alpha, 255);
-            }
-        }
+            Graphics::unpremultiplyRgba8(result.pixels.data(),
+                                         (std::size_t) result.pixels.size() / 4);
 
         return result;
     }

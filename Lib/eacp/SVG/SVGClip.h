@@ -67,8 +67,8 @@ ClipRegion resolveClipPath(const std::string& reference,
 //
 // Worth asking of a clip, because a rectangular one needs no mask at all: it is
 // a scissor rect, which costs the atlas nothing, nests exactly with every other
-// rectangle in force, and cuts the glyphs a mask cannot reach. A viewport clip
-// is the common case and it is always this.
+// clip in force and takes none of the two mask slots a fragment has. A viewport
+// clip is the common case and it is always this.
 std::optional<Graphics::Rect> asAxisAlignedRect(const GPUWidgets::Path& path);
 
 // Whether the region is placed against the geometry it cuts rather than in the

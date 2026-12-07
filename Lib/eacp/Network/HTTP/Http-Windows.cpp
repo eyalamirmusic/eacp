@@ -1,6 +1,8 @@
+#include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Core/Utils/File.h>
-#include <eacp/Core/Utils/WinInclude.h>
+#include <eacp/Core/Utils/UniqueHandle-Windows.h>
 
 #include "Http.h"
 #include "HttpProtocol.h"
@@ -10,10 +12,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <limits>
-#include <mutex>
-#include <thread>
+#include <stdexcept>
 
 // WinHTTP (classic Win32) rather than Windows.Web.Http (WinRT): no apartment
 // requirement, no cppwinrt include cost, and bodies travel as raw bytes both
@@ -215,13 +215,13 @@ public:
 
         idleLimit = std::chrono::milliseconds(idleTimeout.count);
         lastActivity = now;
-        watchdog = std::thread([this, due] { watch(due); });
+        watchdog.start([this, due] { watch(due); });
     }
 
     // Data arrived: the silence the idle limit measures starts again.
     void noteActivity()
     {
-        auto lock = std::scoped_lock(mutex);
+        auto lock = Threads::ScopedLock(mutex);
         lastActivity = Clock::now();
     }
 
@@ -258,15 +258,35 @@ private:
         return progress != nullptr && progress->cancel.load();
     }
 
+    static Threads::SteadyDeadline toSteadyDeadline(Clock::time_point due)
+    {
+        auto sinceEpoch = due.time_since_epoch();
+        return {std::chrono::duration_cast<std::chrono::nanoseconds>(sinceEpoch)
+                    .count()};
+    }
+
+    bool waitUntilFinished(Threads::ScopedLock& lock, Clock::time_point next)
+    {
+        auto isFinished = [this] { return finished; };
+
+        if (next == Clock::time_point::max())
+        {
+            settled.wait(lock, isFinished);
+            return true;
+        }
+
+        return settled.waitUntil(lock, toSteadyDeadline(next), isFinished);
+    }
+
     void watch(Clock::time_point due)
     {
-        auto lock = std::unique_lock(mutex);
+        auto lock = Threads::ScopedLock(mutex);
 
         while (true)
         {
             auto next = std::min({due, idleDue(), nextCancelCheck()});
 
-            if (settled.wait_until(lock, next, [this] { return finished; }))
+            if (waitUntilFinished(lock, next))
                 return;
 
             if (isCancelled())
@@ -291,14 +311,13 @@ private:
     void stopWatchdog()
     {
         {
-            auto lock = std::scoped_lock(mutex);
+            auto lock = Threads::ScopedLock(mutex);
             finished = true;
         }
 
-        settled.notify_all();
+        settled.notifyAll();
 
-        if (watchdog.joinable())
-            watchdog.join();
+        watchdog.join();
     }
 
     // Whichever of the watchdog and the destructor gets here first does the
@@ -313,9 +332,9 @@ private:
     const DownloadProgress* progress = nullptr;
     std::chrono::milliseconds idleLimit {0};
     Clock::time_point lastActivity;
-    std::thread watchdog;
-    std::mutex mutex;
-    std::condition_variable settled;
+    Threads::Thread watchdog {{.name = "HTTP Watchdog"}};
+    Threads::Mutex mutex;
+    Threads::ConditionVariable settled;
     std::atomic<bool> expired {false};
     std::atomic<bool> cancelled {false};
     std::atomic<bool> closed {false};
@@ -766,18 +785,20 @@ std::string readBodyToString(TimedRequestHandle& request,
     }
 }
 
-HANDLE openDestinationFile(const std::string& filePath, DownloadWrite write)
+Windows::UniqueHandle openDestinationFile(const std::string& filePath,
+                                          DownloadWrite write)
 {
     auto appending = write == DownloadWrite::Append;
-    auto handle = CreateFileW(Strings::widen(filePath).c_str(),
-                              appending ? FILE_APPEND_DATA : GENERIC_WRITE,
-                              0,
-                              nullptr,
-                              appending ? OPEN_ALWAYS : CREATE_ALWAYS,
-                              FILE_ATTRIBUTE_NORMAL,
-                              nullptr);
+    auto handle = Windows::UniqueHandle {
+        CreateFileW(Strings::widen(filePath).c_str(),
+                    appending ? FILE_APPEND_DATA : GENERIC_WRITE,
+                    0,
+                    nullptr,
+                    appending ? OPEN_ALWAYS : CREATE_ALWAYS,
+                    FILE_ATTRIBUTE_NORMAL,
+                    nullptr)};
 
-    if (handle == INVALID_HANDLE_VALUE)
+    if (!handle)
         throw std::runtime_error("Failed to create file: " + filePath);
 
     return handle;
@@ -892,20 +913,11 @@ Response downloadFileInternal(const Request& req,
 
     reportExpectedSize(req, queryContentLength(opened.request.get()), alreadyOnDisk);
 
-    auto file = openDestinationFile(filePath, write);
+    const auto file = openDestinationFile(filePath, write);
 
-    try
-    {
-        streamBodyToFile(
-            opened.request, file, req, filePath, alreadyOnDisk, timeout, limit);
-    }
-    catch (...)
-    {
-        CloseHandle(file);
-        throw;
-    }
+    streamBodyToFile(
+        opened.request, file.get(), req, filePath, alreadyOnDisk, timeout, limit);
 
-    CloseHandle(file);
     return response;
 }
 

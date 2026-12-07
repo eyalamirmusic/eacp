@@ -9,177 +9,196 @@ namespace eacp::GPU::CpuCompute
 {
 namespace
 {
-struct MathName
+// The CPU forms of the builtins (Codegen/BuiltinCalls.h), keyed by its enum;
+// names, argument counts and what kind of function each is come from there.
+struct MathMapping
 {
-    std::string_view name;
+    Builtin builtin;
     MathFunction function;
 };
 
-constexpr auto mathNames = Array<MathName, 25> {
-    {"sin", MathFunction::Sin},     {"cos", MathFunction::Cos},
-    {"tan", MathFunction::Tan},     {"asin", MathFunction::Asin},
-    {"acos", MathFunction::Acos},   {"atan", MathFunction::Atan},
-    {"sinh", MathFunction::Sinh},   {"cosh", MathFunction::Cosh},
-    {"tanh", MathFunction::Tanh},   {"asinh", MathFunction::Asinh},
-    {"acosh", MathFunction::Acosh}, {"atanh", MathFunction::Atanh},
-    {"exp", MathFunction::Exp},     {"exp2", MathFunction::Exp2},
-    {"log", MathFunction::Log},     {"log2", MathFunction::Log2},
-    {"log10", MathFunction::Log10}, {"sqrt", MathFunction::Sqrt},
-    {"rsqrt", MathFunction::Rsqrt}, {"floor", MathFunction::Floor},
-    {"ceil", MathFunction::Ceil},   {"trunc", MathFunction::Trunc},
-    {"round", MathFunction::Round}, {"fract", MathFunction::Fract},
-    {"sign", MathFunction::Sign}};
+constexpr auto mathFunctions = Array<MathMapping, 25> {
+    {Builtin::Sin, MathFunction::Sin},     {Builtin::Cos, MathFunction::Cos},
+    {Builtin::Tan, MathFunction::Tan},     {Builtin::Asin, MathFunction::Asin},
+    {Builtin::Acos, MathFunction::Acos},   {Builtin::Atan, MathFunction::Atan},
+    {Builtin::Sinh, MathFunction::Sinh},   {Builtin::Cosh, MathFunction::Cosh},
+    {Builtin::Tanh, MathFunction::Tanh},   {Builtin::Asinh, MathFunction::Asinh},
+    {Builtin::Acosh, MathFunction::Acosh}, {Builtin::Atanh, MathFunction::Atanh},
+    {Builtin::Exp, MathFunction::Exp},     {Builtin::Exp2, MathFunction::Exp2},
+    {Builtin::Log, MathFunction::Log},     {Builtin::Log2, MathFunction::Log2},
+    {Builtin::Log10, MathFunction::Log10}, {Builtin::Sqrt, MathFunction::Sqrt},
+    {Builtin::Rsqrt, MathFunction::Rsqrt}, {Builtin::Floor, MathFunction::Floor},
+    {Builtin::Ceil, MathFunction::Ceil},   {Builtin::Trunc, MathFunction::Trunc},
+    {Builtin::Round, MathFunction::Round}, {Builtin::Fract, MathFunction::Fract},
+    {Builtin::Sign, MathFunction::Sign}};
 
-struct NamedOp
+struct OpMapping
 {
-    std::string_view name;
+    Builtin builtin;
     Op op;
-    int arguments;
 };
 
-constexpr auto geometricNames =
-    Array<NamedOp, 8> {{"dot", Op::Dot, 2},
-                       {"length", Op::Length, 1},
-                       {"distance", Op::Distance, 2},
-                       {"normalize", Op::Normalize, 1},
-                       {"cross", Op::Cross, 2},
-                       {"reflect", Op::Reflect, 2},
-                       {"refract", Op::Refract, 3},
-                       {"faceforward", Op::FaceForward, 3}};
+// The broadcast and the geometric builtins.
+constexpr auto builtinOps =
+    Array<OpMapping, 15> {{Builtin::Pow, Op::Pow},
+                          {Builtin::Atan2, Op::Atan2},
+                          {Builtin::Step, Op::Step},
+                          {Builtin::Clamp, Op::Clamp},
+                          {Builtin::Mix, Op::Mix},
+                          {Builtin::Smoothstep, Op::Smoothstep},
+                          {Builtin::Fma, Op::Fma},
+                          {Builtin::Dot, Op::Dot},
+                          {Builtin::Length, Op::Length},
+                          {Builtin::Distance, Op::Distance},
+                          {Builtin::Normalize, Op::Normalize},
+                          {Builtin::Cross, Op::Cross},
+                          {Builtin::Reflect, Op::Reflect},
+                          {Builtin::Refract, Op::Refract},
+                          {Builtin::FaceForward, Op::FaceForward}};
 
-constexpr auto broadcastNames = Array<NamedOp, 7> {{"pow", Op::Pow, 2},
-                                                   {"atan2", Op::Atan2, 2},
-                                                   {"step", Op::Step, 2},
-                                                   {"clamp", Op::Clamp, 3},
-                                                   {"mix", Op::Mix, 3},
-                                                   {"smoothstep", Op::Smoothstep, 3},
-                                                   {"fma", Op::Fma, 3}};
-
-struct HelperName
+struct HelperMapping
 {
-    std::string_view name;
+    Builtin builtin;
     HelperFunction function;
 };
 
 // The helpers applied per component, at any float width.
-constexpr auto componentHelperNames =
-    Array<HelperName, 4> {{"eacpErf", HelperFunction::Erf},
-                          {"eacpErfc", HelperFunction::Erfc},
-                          {"eacpSaturatingTanh", HelperFunction::SaturatingTanh},
-                          {"eacpQuantizeToF16", HelperFunction::QuantizeToF16}};
-
-} // namespace
+constexpr auto componentHelpers = Array<HelperMapping, 4> {
+    {Builtin::Erf, HelperFunction::Erf},
+    {Builtin::Erfc, HelperFunction::Erfc},
+    {Builtin::SaturatingTanh, HelperFunction::SaturatingTanh},
+    {Builtin::QuantizeToF16, HelperFunction::QuantizeToF16}};
 
 // The bit helpers, at any integer width: the value arguments are the result's
-// type, the field arguments (offset, count) a scalar UInt.
-struct BitHelperName
+// type, the rest (offset, count) a scalar UInt.
+struct BitHelperMapping
 {
-    std::string_view name;
+    Builtin builtin;
     HelperFunction unsignedFunction;
     HelperFunction signedFunction;
     int valueArguments;
-    int fieldArguments;
 };
 
-namespace
-{
-constexpr auto bitHelperNames =
-    Array<BitHelperName, 8> {{"eacpCountOneBits",
-                              HelperFunction::CountOneBits,
-                              HelperFunction::CountOneBits,
-                              1,
-                              0},
-                             {"eacpReverseBits",
-                              HelperFunction::ReverseBits,
-                              HelperFunction::ReverseBits,
-                              1,
-                              0},
-                             {"eacpCountLeadingZeros",
-                              HelperFunction::CountLeadingZeros,
-                              HelperFunction::CountLeadingZeros,
-                              1,
-                              0},
-                             {"eacpCountTrailingZeros",
-                              HelperFunction::CountTrailingZeros,
-                              HelperFunction::CountTrailingZeros,
-                              1,
-                              0},
-                             {"eacpFirstLeadingBit",
-                              HelperFunction::FirstLeadingBitUnsigned,
-                              HelperFunction::FirstLeadingBitSigned,
-                              1,
-                              0},
-                             {"eacpFirstTrailingBit",
-                              HelperFunction::FirstTrailingBit,
-                              HelperFunction::FirstTrailingBit,
-                              1,
-                              0},
-                             {"eacpExtractBits",
-                              HelperFunction::ExtractBitsUnsigned,
-                              HelperFunction::ExtractBitsSigned,
-                              1,
-                              2},
-                             {"eacpInsertBits",
-                              HelperFunction::InsertBits,
-                              HelperFunction::InsertBits,
-                              2,
-                              2}};
+constexpr auto bitHelpers =
+    Array<BitHelperMapping, 8> {{Builtin::CountOneBits,
+                                 HelperFunction::CountOneBits,
+                                 HelperFunction::CountOneBits,
+                                 1},
+                                {Builtin::ReverseBits,
+                                 HelperFunction::ReverseBits,
+                                 HelperFunction::ReverseBits,
+                                 1},
+                                {Builtin::CountLeadingZeros,
+                                 HelperFunction::CountLeadingZeros,
+                                 HelperFunction::CountLeadingZeros,
+                                 1},
+                                {Builtin::CountTrailingZeros,
+                                 HelperFunction::CountTrailingZeros,
+                                 HelperFunction::CountTrailingZeros,
+                                 1},
+                                {Builtin::FirstLeadingBit,
+                                 HelperFunction::FirstLeadingBitUnsigned,
+                                 HelperFunction::FirstLeadingBitSigned,
+                                 1},
+                                {Builtin::FirstTrailingBit,
+                                 HelperFunction::FirstTrailingBit,
+                                 HelperFunction::FirstTrailingBit,
+                                 1},
+                                {Builtin::ExtractBits,
+                                 HelperFunction::ExtractBitsUnsigned,
+                                 HelperFunction::ExtractBitsSigned,
+                                 1},
+                                {Builtin::InsertBits,
+                                 HelperFunction::InsertBits,
+                                 HelperFunction::InsertBits,
+                                 2}};
 
 // The second argument type is read only when the helper takes two.
 struct HelperSignature
 {
     ValueType result;
-    int arguments;
     ValueType first;
     ValueType second;
 };
 
 constexpr auto readSignature =
-    HelperSignature {ValueType::Float, 2, ValueType::UInt, ValueType::UInt};
+    HelperSignature {ValueType::Float, ValueType::UInt, ValueType::UInt};
 constexpr auto unpackPairSignature =
-    HelperSignature {ValueType::Float2, 1, ValueType::UInt, ValueType::UInt};
+    HelperSignature {ValueType::Float2, ValueType::UInt, ValueType::UInt};
 constexpr auto packPairSignature =
-    HelperSignature {ValueType::UInt, 1, ValueType::Float2, ValueType::UInt};
+    HelperSignature {ValueType::UInt, ValueType::Float2, ValueType::UInt};
 constexpr auto unpackQuadSignature =
-    HelperSignature {ValueType::Float4, 1, ValueType::UInt, ValueType::UInt};
+    HelperSignature {ValueType::Float4, ValueType::UInt, ValueType::UInt};
 constexpr auto packIntQuadSignature =
-    HelperSignature {ValueType::UInt, 1, ValueType::Int4, ValueType::UInt};
+    HelperSignature {ValueType::UInt, ValueType::Int4, ValueType::UInt};
 constexpr auto packUIntQuadSignature =
-    HelperSignature {ValueType::UInt, 1, ValueType::UInt4, ValueType::UInt};
+    HelperSignature {ValueType::UInt, ValueType::UInt4, ValueType::UInt};
 constexpr auto packFloatQuadSignature =
-    HelperSignature {ValueType::UInt, 1, ValueType::Float4, ValueType::UInt};
+    HelperSignature {ValueType::UInt, ValueType::Float4, ValueType::UInt};
 
-struct PackedHelperName
+struct PackedHelperMapping
 {
-    std::string_view name;
+    Builtin builtin;
     HelperFunction function;
     HelperSignature signature;
 };
 
 // The packed-data helpers, each with the one signature the shader defines.
-constexpr auto packedHelperNames = Array<PackedHelperName, 22> {
-    {"eacpUnpackHalf2", HelperFunction::UnpackHalf2, unpackPairSignature},
-    {"eacpPackHalf2", HelperFunction::PackHalf2, packPairSignature},
-    {"eacpReadHalf", HelperFunction::ReadHalf, readSignature},
-    {"eacpUnpackBFloat16x2", HelperFunction::UnpackBFloat16x2, unpackPairSignature},
-    {"eacpPackBFloat16x2", HelperFunction::PackBFloat16x2, packPairSignature},
-    {"eacpReadBFloat16", HelperFunction::ReadBFloat16, readSignature},
-    {"eacpReadInt8", HelperFunction::ReadInt8, readSignature},
-    {"eacpReadUInt8", HelperFunction::ReadUInt8, readSignature},
-    {"eacpUnpackInt8x4", HelperFunction::UnpackInt8x4, unpackQuadSignature},
-    {"eacpUnpackUInt8x4", HelperFunction::UnpackUInt8x4, unpackQuadSignature},
-    {"eacpUnpackInt4x4", HelperFunction::UnpackInt4x4, unpackQuadSignature},
-    {"eacpUnpackUInt4x4", HelperFunction::UnpackUInt4x4, unpackQuadSignature},
-    {"eacpPackInt8x4", HelperFunction::PackInt8x4, packIntQuadSignature},
-    {"eacpPackUInt8x4", HelperFunction::PackUInt8x4, packUIntQuadSignature},
-    {"eacpPackUnorm8x4", HelperFunction::PackUnorm8x4, packFloatQuadSignature},
-    {"eacpPackSnorm8x4", HelperFunction::PackSnorm8x4, packFloatQuadSignature},
-    {"eacpPackUnorm16x2", HelperFunction::PackUnorm16x2, packPairSignature},
-    {"eacpPackSnorm16x2", HelperFunction::PackSnorm16x2, packPairSignature},
-    {"eacpUnpackUnorm8x4", HelperFunction::UnpackUnorm8x4, unpackQuadSignature},
-    {"eacpUnpackSnorm8x4", HelperFunction::UnpackSnorm8x4, unpackQuadSignature},
-    {"eacpUnpackUnorm16x2", HelperFunction::UnpackUnorm16x2, unpackPairSignature},
-    {"eacpUnpackSnorm16x2", HelperFunction::UnpackSnorm16x2, unpackPairSignature}};
+constexpr auto packedHelpers = Array<PackedHelperMapping, 22> {
+    {Builtin::UnpackHalf2, HelperFunction::UnpackHalf2, unpackPairSignature},
+    {Builtin::PackHalf2, HelperFunction::PackHalf2, packPairSignature},
+    {Builtin::ReadHalf, HelperFunction::ReadHalf, readSignature},
+    {Builtin::UnpackBFloat16x2,
+     HelperFunction::UnpackBFloat16x2,
+     unpackPairSignature},
+    {Builtin::PackBFloat16x2, HelperFunction::PackBFloat16x2, packPairSignature},
+    {Builtin::ReadBFloat16, HelperFunction::ReadBFloat16, readSignature},
+    {Builtin::ReadInt8, HelperFunction::ReadInt8, readSignature},
+    {Builtin::ReadUInt8, HelperFunction::ReadUInt8, readSignature},
+    {Builtin::UnpackInt8x4, HelperFunction::UnpackInt8x4, unpackQuadSignature},
+    {Builtin::UnpackUInt8x4, HelperFunction::UnpackUInt8x4, unpackQuadSignature},
+    {Builtin::UnpackInt4x4, HelperFunction::UnpackInt4x4, unpackQuadSignature},
+    {Builtin::UnpackUInt4x4, HelperFunction::UnpackUInt4x4, unpackQuadSignature},
+    {Builtin::PackInt8x4, HelperFunction::PackInt8x4, packIntQuadSignature},
+    {Builtin::PackUInt8x4, HelperFunction::PackUInt8x4, packUIntQuadSignature},
+    {Builtin::PackUnorm8x4, HelperFunction::PackUnorm8x4, packFloatQuadSignature},
+    {Builtin::PackSnorm8x4, HelperFunction::PackSnorm8x4, packFloatQuadSignature},
+    {Builtin::PackUnorm16x2, HelperFunction::PackUnorm16x2, packPairSignature},
+    {Builtin::PackSnorm16x2, HelperFunction::PackSnorm16x2, packPairSignature},
+    {Builtin::UnpackUnorm8x4, HelperFunction::UnpackUnorm8x4, unpackQuadSignature},
+    {Builtin::UnpackSnorm8x4, HelperFunction::UnpackSnorm8x4, unpackQuadSignature},
+    {Builtin::UnpackUnorm16x2, HelperFunction::UnpackUnorm16x2, unpackPairSignature},
+    {Builtin::UnpackSnorm16x2,
+     HelperFunction::UnpackSnorm16x2,
+     unpackPairSignature}};
+
+template <typename Table>
+constexpr const auto* findMapping(const Table& table, Builtin builtin)
+{
+    for (const auto& entry: table)
+        if (entry.builtin == builtin)
+            return &entry;
+
+    return static_cast<decltype(&table[0])>(nullptr);
+}
+
+// Every builtin of a form has its CPU form in the table that decodes it.
+template <typename Table>
+constexpr bool mapsEveryBuiltinOf(const Table& table, BuiltinForm form)
+{
+    for (const auto& info: builtinTable)
+        if (info.form == form && findMapping(table, info.id) == nullptr)
+            return false;
+
+    return true;
+}
+
+static_assert(mapsEveryBuiltinOf(mathFunctions, BuiltinForm::Math));
+static_assert(mapsEveryBuiltinOf(builtinOps, BuiltinForm::Broadcast));
+static_assert(mapsEveryBuiltinOf(builtinOps, BuiltinForm::Geometric));
+static_assert(mapsEveryBuiltinOf(componentHelpers, BuiltinForm::ComponentHelper));
+static_assert(mapsEveryBuiltinOf(bitHelpers, BuiltinForm::BitHelper));
+static_assert(mapsEveryBuiltinOf(packedHelpers, BuiltinForm::PackedHelper));
 
 // Op::Leaf marks an operator the type family does not have.
 constexpr auto noBinaryOp = Op::Leaf;
@@ -224,9 +243,6 @@ constexpr auto relationNames =
                             {">=", Relation::GreaterEqual},
                             {"==", Relation::Equal},
                             {"!=", Relation::NotEqual}};
-
-constexpr auto derivativeNames =
-    Array<std::string_view, 3> {"dfdx", "dfdy", "fwidth"};
 
 constexpr auto conversionTargets = Array<ValueType, 16> {ValueType::Float,
                                                          ValueType::Float2,
@@ -1142,14 +1158,17 @@ void PlanBuilder::decodeMul(int id, Plan::Node& node, const Expr& expr)
 void PlanBuilder::decodeCall(int id, Plan::Node& node, const Expr& expr)
 {
     const auto& name = expr.text;
+    const auto* builtin = findBuiltin(name);
 
-    if (derivativeNames.contains(name))
+    if (isBuiltinOfForm(builtin, BuiltinForm::Derivative))
         rejectNode(id, "derivatives exist only in a fragment shader");
     else if (name.starts_with("eacp"))
-        decodeHelper(id, node, expr);
+        decodeHelper(id, node, expr, builtin);
     else if (expr.args.empty())
         rejectNode(id, "a call with no arguments");
-    else if (!decodeNamedCall(id, node, expr))
+    else if (builtin != nullptr)
+        decodeBuiltinCall(id, node, expr, *builtin);
+    else
         decodeConversionCall(id, node, expr);
 }
 
@@ -1165,54 +1184,43 @@ void PlanBuilder::decodeConversionCall(int id, Plan::Node& node, const Expr& exp
         rejectNode(id, "unknown builtin");
 }
 
-bool PlanBuilder::decodeNamedCall(int id, Plan::Node& node, const Expr& expr)
+void PlanBuilder::decodeBuiltinCall(int id,
+                                    Plan::Node& node,
+                                    const Expr& expr,
+                                    const BuiltinInfo& builtin)
 {
-    using Entry = std::pair<std::string_view, NodeDecoder>;
-
-    static constexpr auto decoders =
-        Array<Entry, 7> {Entry {"abs", &PlanBuilder::decodeAbs},
-                         Entry {"min", &PlanBuilder::decodeMinMax},
-                         Entry {"max", &PlanBuilder::decodeMinMax},
-                         Entry {"transpose", &PlanBuilder::decodeMatrixFunction},
-                         Entry {"determinant", &PlanBuilder::decodeMatrixFunction},
-                         Entry {"all", &PlanBuilder::decodeBoolReduction},
-                         Entry {"any", &PlanBuilder::decodeBoolReduction}};
-
-    auto name = std::string_view {expr.text};
-
-    if (auto math = std::ranges::find(mathNames, name, &MathName::name);
-        math != mathNames.end())
+    switch (builtin.form)
     {
-        decodeMath(id, node, expr, math->function);
-        return true;
+        case BuiltinForm::Math:
+            decodeMath(
+                id, node, expr, findMapping(mathFunctions, builtin.id)->function);
+            break;
+        case BuiltinForm::Broadcast:
+            if (requireArguments(id, builtin.arguments) && requireBroadcastable(id))
+                decodeBroadcast(
+                    id, node, expr, findMapping(builtinOps, builtin.id)->op);
+            break;
+        case BuiltinForm::Geometric:
+            if (requireArguments(id, builtin.arguments))
+                decodeGeometric(
+                    id, node, expr, findMapping(builtinOps, builtin.id)->op);
+            break;
+        case BuiltinForm::Absolute:
+            decodeAbs(id, node, expr);
+            break;
+        case BuiltinForm::MinMax:
+            decodeMinMax(id, node, expr, builtin.id);
+            break;
+        case BuiltinForm::MatrixFunction:
+            decodeMatrixFunction(id, node, expr, builtin.id);
+            break;
+        case BuiltinForm::BoolReduction:
+            decodeBoolReduction(id, node, expr, builtin.id);
+            break;
+        default:
+            rejectNode(id, "unknown builtin");
+            break;
     }
-
-    if (auto broadcast = std::ranges::find(broadcastNames, name, &NamedOp::name);
-        broadcast != broadcastNames.end())
-    {
-        if (requireArguments(id, broadcast->arguments) && requireBroadcastable(id))
-            decodeBroadcast(id, node, expr, broadcast->op);
-
-        return true;
-    }
-
-    if (auto geometric = std::ranges::find(geometricNames, name, &NamedOp::name);
-        geometric != geometricNames.end())
-    {
-        if (requireArguments(id, geometric->arguments))
-            decodeGeometric(id, node, expr, geometric->op);
-
-        return true;
-    }
-
-    auto found = std::ranges::find(decoders, name, &Entry::first);
-
-    if (found == decoders.end())
-        return false;
-
-    auto decoder = found->second;
-    (this->*decoder)(id, node, expr);
-    return true;
 }
 
 void PlanBuilder::decodeMath(int id,
@@ -1261,12 +1269,15 @@ void PlanBuilder::decodeAbs(int id, Plan::Node& node, const Expr& expr)
     }
 }
 
-void PlanBuilder::decodeMinMax(int id, Plan::Node& node, const Expr& expr)
+void PlanBuilder::decodeMinMax(int id,
+                               Plan::Node& node,
+                               const Expr& expr,
+                               Builtin builtin)
 {
     if (!requireArguments(id, 2) || !requireBroadcastable(id))
         return;
 
-    auto op = findMinMaxOp(expr.type, expr.text == "min");
+    auto op = findMinMaxOp(expr.type, builtin == Builtin::Min);
 
     if (!op)
     {
@@ -1277,11 +1288,14 @@ void PlanBuilder::decodeMinMax(int id, Plan::Node& node, const Expr& expr)
     node.op = *op;
 }
 
-void PlanBuilder::decodeMatrixFunction(int id, Plan::Node& node, const Expr& expr)
+void PlanBuilder::decodeMatrixFunction(int id,
+                                       Plan::Node& node,
+                                       const Expr& expr,
+                                       Builtin builtin)
 {
     auto operand = getArgumentType(graph, expr, 0);
     auto type = expr.type;
-    auto isTranspose = expr.text == "transpose";
+    auto isTranspose = builtin == Builtin::Transpose;
 
     if (!requireArguments(id, 1) || !isMatrix(operand)
         || (isTranspose && type != transposedMatrix(operand))
@@ -1297,7 +1311,10 @@ void PlanBuilder::decodeMatrixFunction(int id, Plan::Node& node, const Expr& exp
     node.rows = static_cast<std::uint8_t>(matrixRows(operand));
 }
 
-void PlanBuilder::decodeBoolReduction(int id, Plan::Node& node, const Expr& expr)
+void PlanBuilder::decodeBoolReduction(int id,
+                                      Plan::Node& node,
+                                      const Expr& expr,
+                                      Builtin builtin)
 {
     auto operand = getArgumentType(graph, expr, 0);
 
@@ -1310,7 +1327,7 @@ void PlanBuilder::decodeBoolReduction(int id, Plan::Node& node, const Expr& expr
         return;
     }
 
-    node.op = expr.text == "all" ? Op::All : Op::Any;
+    node.op = builtin == Builtin::All ? Op::All : Op::Any;
     node.order = static_cast<std::uint8_t>(componentCount(operand));
 }
 
@@ -1328,44 +1345,48 @@ void PlanBuilder::decodeBitcast(int id, Plan::Node& node, const Expr& expr)
     node.op = Op::CopyBits;
 }
 
-void PlanBuilder::decodeHelper(int id, Plan::Node& node, const Expr& expr)
+void PlanBuilder::decodeHelper(int id,
+                               Plan::Node& node,
+                               const Expr& expr,
+                               const BuiltinInfo* builtin)
 {
-    auto name = std::string_view {expr.text};
-    auto helper = std::ranges::find(componentHelperNames, name, &HelperName::name);
+    if (isBuiltinOfForm(builtin, BuiltinForm::ComponentHelper))
+        decodeComponentHelper(id, node, expr, *builtin);
+    else if (isBuiltinOfForm(builtin, BuiltinForm::PackedHelper))
+        decodePackedHelper(id, node, expr, *builtin);
+    else if (isBuiltinOfForm(builtin, BuiltinForm::BitHelper))
+        decodeBitHelper(id, node, expr, *builtin);
+    else
+        rejectNode(id, "unknown helper");
+}
 
-    if (helper == componentHelperNames.end())
-    {
-        decodePackedHelper(id, node, expr);
-        return;
-    }
-
+void PlanBuilder::decodeComponentHelper(int id,
+                                        Plan::Node& node,
+                                        const Expr& expr,
+                                        const BuiltinInfo& builtin)
+{
     if (requireUnaryFloatVector(id, expr))
     {
         node.op = Op::Helper;
-        node.sub = static_cast<std::uint8_t>(helper->function);
+        node.sub = static_cast<std::uint8_t>(
+            findMapping(componentHelpers, builtin.id)->function);
     }
 }
 
-void PlanBuilder::decodePackedHelper(int id, Plan::Node& node, const Expr& expr)
+void PlanBuilder::decodePackedHelper(int id,
+                                     Plan::Node& node,
+                                     const Expr& expr,
+                                     const BuiltinInfo& builtin)
 {
-    auto name = std::string_view {expr.text};
-    auto packed =
-        std::ranges::find(packedHelperNames, name, &PackedHelperName::name);
-
-    if (packed == packedHelperNames.end())
-    {
-        decodeNamedBitHelper(id, node, expr);
-        return;
-    }
-
+    const auto* packed = findMapping(packedHelpers, builtin.id);
     const auto& signature = packed->signature;
 
-    if (!requireArguments(id, signature.arguments))
+    if (!requireArguments(id, builtin.arguments))
         return;
 
     auto matches = expr.type == signature.result
                    && getArgumentType(graph, expr, 0) == signature.first
-                   && (signature.arguments == 1
+                   && (builtin.arguments == 1
                        || getArgumentType(graph, expr, 1) == signature.second);
 
     if (!matches)
@@ -1378,25 +1399,15 @@ void PlanBuilder::decodePackedHelper(int id, Plan::Node& node, const Expr& expr)
     node.sub = static_cast<std::uint8_t>(packed->function);
 }
 
-void PlanBuilder::decodeNamedBitHelper(int id, Plan::Node& node, const Expr& expr)
-{
-    auto name = std::string_view {expr.text};
-    auto helper = std::ranges::find(bitHelperNames, name, &BitHelperName::name);
-
-    if (helper == bitHelperNames.end())
-        rejectNode(id, "unknown helper");
-    else
-        decodeBitHelper(id, node, expr, *helper);
-}
-
 void PlanBuilder::decodeBitHelper(int id,
                                   Plan::Node& node,
                                   const Expr& expr,
-                                  const BitHelperName& helper)
+                                  const BuiltinInfo& builtin)
 {
+    const auto& helper = *findMapping(bitHelpers, builtin.id);
     auto type = expr.type;
 
-    if (!requireArguments(id, helper.valueArguments + helper.fieldArguments))
+    if (!requireArguments(id, builtin.arguments))
         return;
 
     if (!isSignedInteger(type) && !isUnsignedInteger(type))

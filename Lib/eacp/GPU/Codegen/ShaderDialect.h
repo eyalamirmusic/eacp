@@ -60,8 +60,6 @@ bool isRoundedToHalf(const Expr& expr);
 std::string getRoundHalfFunction(ValueType type);
 
 std::string getCallName(Backend backend, const std::string& name);
-bool isGenTypeCall(const std::string& name);
-bool isMetalGenTypeCall(const std::string& name);
 std::string_view getGlslComparisonFunction(const std::string& op);
 
 std::string getHlslSamplerName(const TextureSampling& sampling);

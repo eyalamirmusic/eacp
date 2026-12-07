@@ -6,6 +6,9 @@
 
 #include "../MIL/Package.h"
 
+#include <eacp/Core/Threads/Async.h>
+#include <eacp/Core/Utils/FilePath.h>
+
 #include <ea_data_structures/Structures/MapVector.h>
 
 namespace eacp::ML

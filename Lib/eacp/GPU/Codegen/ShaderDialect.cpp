@@ -1,5 +1,7 @@
 #include "ShaderDialect.h"
 
+#include "BuiltinCalls.h"
+
 #include <eacp/Core/Utils/Format.h>
 
 #include <algorithm>
@@ -28,31 +30,8 @@ struct BuiltinRename
     std::string_view renamed;
 };
 
-// HLSL's fma is double-only; mad is its float multiply-add. The inverse
-// hyperbolics are helpers there, keyed on the canonical name.
-constexpr auto hlslRenames = Array<BuiltinRename, 8> {{"fract", "frac"},
-                                                      {"mix", "lerp"},
-                                                      {"dfdx", "ddx"},
-                                                      {"dfdy", "ddy"},
-                                                      {"fma", "mad"},
-                                                      {"asinh", "eacpAsinh"},
-                                                      {"acosh", "eacpAcosh"},
-                                                      {"atanh", "eacpAtanh"}};
-
-// Metal's own asinh, under the fast math its library compiles with, cancels for
-// a negative argument; the helper takes it of the magnitude.
-constexpr auto metalRenames =
-    Array<BuiltinRename, 1> {BuiltinRename {"asinh", "eacpAsinh"}};
-
 constexpr auto hlslPrefixRenames = Array<BuiltinRename, 2> {
     {"as_type<uint", "asuint"}, {"as_type<float", "asfloat"}};
-
-// GLSL has no log10; the helper table carries the definition.
-constexpr auto glslRenames = Array<BuiltinRename, 5> {{"atan2", "atan"},
-                                                      {"rsqrt", "inversesqrt"},
-                                                      {"dfdx", "dFdx"},
-                                                      {"dfdy", "dFdy"},
-                                                      {"log10", "eacpLog10"}};
 
 constexpr auto glslPrefixRenames = Array<BuiltinRename, 2> {
     {"as_type<uint", "floatBitsToUint"}, {"as_type<float", "uintBitsToFloat"}};
@@ -77,11 +56,31 @@ std::string_view findPrefixRename(std::span<const BuiltinRename> renames,
     return {};
 }
 
-std::string_view findRename(std::span<const BuiltinRename> exact,
+std::string_view findBuiltinSpelling(Backend backend, const std::string& name)
+{
+    const auto* builtin = findBuiltin(name);
+
+    if (builtin == nullptr)
+        return {};
+
+    switch (backend)
+    {
+        case Backend::Metal:
+            return builtin->spellings.metal;
+        case Backend::DirectX:
+            return builtin->spellings.hlsl;
+        case Backend::Vulkan:
+            return builtin->spellings.glsl;
+    }
+
+    return {};
+}
+
+std::string_view findRename(Backend backend,
                             std::span<const BuiltinRename> prefixed,
                             const std::string& name)
 {
-    if (auto renamed = findExactRename(exact, name); !renamed.empty())
+    if (auto renamed = findBuiltinSpelling(backend, name); !renamed.empty())
         return renamed;
 
     return findPrefixRename(prefixed, name);
@@ -96,28 +95,17 @@ std::string_view findDialectRename(Backend backend, const std::string& name)
         if (const auto* spelling = hlslTypeNameFor(name); spelling != nullptr)
             return spelling;
 
-        return findRename(hlslRenames, hlslPrefixRenames, name);
+        return findRename(backend, hlslPrefixRenames, name);
     }
 
     if (backend == Backend::Metal)
-        return findExactRename(metalRenames, name);
+        return findBuiltinSpelling(backend, name);
 
     if (const auto* spelling = glslTypeNameFor(name); spelling != nullptr)
         return spelling;
 
-    return findRename(glslRenames, glslPrefixRenames, name);
+    return findRename(backend, glslPrefixRenames, name);
 }
-
-constexpr auto halfExactCalls = Array<std::string_view, 10> {"abs",
-                                                             "min",
-                                                             "max",
-                                                             "clamp",
-                                                             "floor",
-                                                             "ceil",
-                                                             "trunc",
-                                                             "round",
-                                                             "sign",
-                                                             "transpose"};
 
 bool isRoundedToHalf(const Expr& expr)
 {
@@ -128,7 +116,7 @@ bool isRoundedToHalf(const Expr& expr)
         return true;
 
     return expr.kind == ExprKind::Call
-           && !halfExactCalls.contains(std::string_view {expr.text});
+           && !hasBuiltinTrait(expr.text, BuiltinTraits::halfExact);
 }
 
 std::string getRoundHalfFunction(ValueType type)
@@ -146,21 +134,6 @@ std::string getCallName(Backend backend, const std::string& name)
         return std::string(renamed);
 
     return name;
-}
-
-// GLSL takes a scalar beside a vector only in a few trailing positions.
-bool isGenTypeCall(const std::string& name)
-{
-    return name == "min" || name == "max" || name == "clamp" || name == "mix"
-           || name == "step" || name == "smoothstep" || name == "pow"
-           || name == "atan2" || name == "fma";
-}
-
-// MSL's fma takes one type throughout; HLSL promotes a scalar itself, and has no
-// one-argument vector constructor to widen it with.
-bool isMetalGenTypeCall(const std::string& name)
-{
-    return name == "fma";
 }
 
 constexpr auto glslComparisonFunctions =
