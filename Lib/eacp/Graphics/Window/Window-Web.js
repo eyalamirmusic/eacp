@@ -15,8 +15,9 @@ addToLibrary({
                          'eacp_web_window_scale_changed', 'eacp_web_frame'],
   $EacpWebWindow__postset: 'addOnExit(EacpWebWindow.releaseAll);',
   $EacpWebWindow: {
-    // id -> {canvas, owned, display, buttons, pointer, release: [() => void]},
-    // pointer being the pointerId holding the buttons, null while none is.
+    // id -> {canvas, owned, display, buttons, pointer, last, release: [() => void]},
+    // pointer being the pointerId holding the buttons, null while none is, and
+    // last what the seat's latest pointer event said: where, and which modifiers.
     windows: new Map(),
 
     // id -> {raf} or {timeout}
@@ -58,6 +59,10 @@ addToLibrary({
     },
 
     pointer(id, entry, event, kind, button) {
+      entry.last = {clientX: event.clientX, clientY: event.clientY,
+                    shiftKey: event.shiftKey, ctrlKey: event.ctrlKey,
+                    altKey: event.altKey, metaKey: event.metaKey,
+                    pointerId: event.pointerId, pointerType: event.pointerType};
       const [x, y] = EacpWebWindow.position(entry.canvas, event);
       const locked = document.pointerLockElement === entry.canvas ? 1 : 0;
       EacpWebWindow.call(() => _eacp_web_window_pointer(
@@ -80,6 +85,21 @@ addToLibrary({
                               now ? EacpWebWindow.PRESSED : EacpWebWindow.RELEASED,
                               button);
       });
+    },
+
+    // A press whose release the canvas will never see - focus or the page
+    // gone, the capture taken away - is released here, where the pointer was
+    // last, as Windows does on WM_CAPTURECHANGED.
+    releaseHeld(id, entry) {
+      if (!entry.buttons) return;
+      if (!entry.last) {
+        entry.buttons = 0;
+        entry.pointer = null;
+        return;
+      }
+      const now = typeof performance !== 'undefined' ? performance.now() : 0;
+      EacpWebWindow.syncButtons(id, entry,
+          {...entry.last, timeStamp: now, movementX: 0, movementY: 0}, 0);
     },
 
     // One pointer is the seat's, as on every other platform: the primary one
@@ -109,12 +129,23 @@ addToLibrary({
         if (EacpWebWindow.drivesSeat(entry, event)) handler(event);
       });
 
-      onPointer('pointerenter', event =>
-          EacpWebWindow.pointer(id, entry, event, EacpWebWindow.ENTERED, 0));
+      // A pointer that comes back with nothing held while a press is still
+      // ours lost its release somewhere the canvas did not see.
+      const releaseIfNoneHeld = event => {
+        if (entry.buttons && event.buttons === 0)
+          EacpWebWindow.syncButtons(id, entry, event, 0);
+      };
+      const releaseHeld = () => EacpWebWindow.releaseHeld(id, entry);
+
+      onPointer('pointerenter', event => {
+        releaseIfNoneHeld(event);
+        EacpWebWindow.pointer(id, entry, event, EacpWebWindow.ENTERED, 0);
+      });
       onPointer('pointerleave', event =>
           EacpWebWindow.pointer(id, entry, event, EacpWebWindow.LEFT, 0));
       // A button held as the pointer moves is a press only once one of ours is
       // held (a chord): a drag begun outside the canvas never pressed here.
+      // One of ours no longer held is released, as releaseIfNoneHeld would.
       onPointer('pointermove', event => {
         EacpWebWindow.syncButtons(id, entry, event, entry.buttons ? event.buttons : 0);
         EacpWebWindow.pointer(id, entry, event, EacpWebWindow.MOVED, 0);
@@ -128,6 +159,11 @@ addToLibrary({
           EacpWebWindow.syncButtons(id, entry, event, event.buttons & ~bit(event)));
       onPointer('pointercancel', event =>
           EacpWebWindow.syncButtons(id, entry, event, 0));
+      // After a pointerup the buttons are already let go; before one, the
+      // capture was taken away and the up will land elsewhere.
+      on(canvas, 'lostpointercapture', event => {
+        if (event.pointerId === entry.pointer) releaseHeld();
+      });
       on(canvas, 'contextmenu', event => event.preventDefault());
       on(canvas, 'wheel', event => {
         event.preventDefault();
@@ -141,9 +177,12 @@ addToLibrary({
       on(canvas, 'focus', () =>
           EacpWebWindow.call(() => _eacp_web_window_focus(id, 1)));
       on(canvas, 'blur', () => {
-        entry.buttons = 0;
-        entry.pointer = null;
+        releaseHeld();
         EacpWebWindow.call(() => _eacp_web_window_focus(id, 0));
+      });
+      on(window, 'blur', releaseHeld);
+      on(document, 'visibilitychange', () => {
+        if (document.visibilityState === 'hidden') releaseHeld();
       });
       on(document, 'fullscreenchange', () =>
           EacpWebWindow.call(() => _eacp_web_window_full_screen(
@@ -228,7 +267,7 @@ addToLibrary({
     canvas.style.touchAction = 'none';
 
     const entry = {canvas, owned, display: canvas.style.display, buttons: 0,
-                   pointer: null, release: []};
+                   pointer: null, last: null, release: []};
     EacpWebWindow.windows.set(id, entry);
     EacpWebWindow.listen(id, entry);
     EacpWebWindow.watchScale();

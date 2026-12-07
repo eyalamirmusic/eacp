@@ -63,6 +63,19 @@ EM_JS(void, harnessPointerFrom, (const char* selector, const char* type,
         clientX: rect.left + x, clientY: rect.top + y, button, buttons}));
 });
 
+// which: 0 the canvas loses focus, 1 the page's window does, 2 the canvas
+// loses pointer 1's capture.
+EM_JS(void, harnessTakeAwayPress, (const char* selector, int which), {
+    const canvas = document.querySelector(UTF8ToString(selector));
+    if (which === 0)
+        canvas.dispatchEvent(new FocusEvent('blur'));
+    else if (which === 1)
+        window.dispatchEvent(new FocusEvent('blur'));
+    else
+        canvas.dispatchEvent(new PointerEvent('lostpointercapture', {
+            pointerId: 1, pointerType: 'mouse', isPrimary: true}));
+});
+
 EM_JS(void, harnessWheel, (const char* selector, double x, double y,
                            double deltaY, int deltaMode), {
     const canvas = document.querySelector(UTF8ToString(selector));
@@ -234,6 +247,7 @@ struct WebWindowHarness
 
         checkPointer();
         checkDragIn();
+        checkReleaseTheCanvasNeverSees();
         checkSecondFinger();
         checkScaleChangeClosingAWindow();
         checkWheel();
@@ -303,6 +317,38 @@ struct WebWindowHarness
                   && view.countSince(first, MouseEventType::Up) == 1,
               "a press after it is a press and a release");
         harnessPointer(selector, "pointerleave", 220, 155, 0, 0);
+    }
+
+    // A press whose release lands where the canvas cannot see it - focus gone,
+    // the capture taken away, the pointer back with nothing held - is released
+    // where the pointer was last, once.
+    bool releasedWhereLastSeen(int which)
+    {
+        auto first = (int) view.mice.size();
+        harnessPointer(selector, "pointerdown", 30, 35, 0, 1);
+
+        if (which == 3)
+            harnessPointer(selector, "pointerenter", 60, 65, 0, 0);
+        else
+            harnessTakeAwayPress(selector, which);
+
+        auto up = view.last(MouseEventType::Up);
+        auto expectedX = which == 3 ? 60.f : 30.f;
+
+        harnessPointer(selector, "pointerup", 30, 35, 0, 0);
+
+        return view.countSince(first, MouseEventType::Up) == 1 && up
+               && up->pos.x == expectedX;
+    }
+
+    void checkReleaseTheCanvasNeverSees()
+    {
+        check(releasedWhereLastSeen(0), "the canvas losing focus releases a press");
+        check(releasedWhereLastSeen(1), "the page losing focus releases a press");
+        check(releasedWhereLastSeen(2), "a capture taken away releases a press");
+        check(releasedWhereLastSeen(3),
+              "a pointer back with nothing held releases a press");
+        harnessPointer(selector, "pointerleave", 60, 65, 0, 0);
     }
 
     // Two fingers: the first, the primary contact, is the pointer; the second
