@@ -19,15 +19,13 @@ using namespace eacp::UI;
 
 namespace
 {
-bool isNear(float a, float b, float tolerance = 0.02f)
-{
-    return std::abs(a - b) <= tolerance;
-}
-
 bool isColour(const Color& actual, const Color& expected)
 {
-    return isNear(actual.r, expected.r) && isNear(actual.g, expected.g)
-           && isNear(actual.b, expected.b) && actual.a > 0.9f;
+    constexpr auto tolerance = 0.02f;
+
+    return isNear(actual.r, expected.r, tolerance)
+           && isNear(actual.g, expected.g, tolerance)
+           && isNear(actual.b, expected.b, tolerance) && actual.a > 0.9f;
 }
 
 struct ClippedFills final : Component

@@ -1,10 +1,11 @@
 #include "Common.h"
 
 using namespace nano;
-using namespace eacp::Geometry;
 
 namespace GeometryTests
 {
+using namespace eacp::Geometry;
+
 auto tRoundsFractionalEdgesOutward =
     test("Geometry/roundsFractionalEdgesOutward") = []
 {

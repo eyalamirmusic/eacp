@@ -2,12 +2,29 @@
 
 #include <eacp/UI/UI.h>
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 
 inline bool hasDevice()
 {
     return eacp::GPU::Device::shared().isValid();
+}
+
+inline bool isNear(float a, float b, float tolerance = 0.01f)
+{
+    return std::abs(a - b) <= tolerance;
+}
+
+// A host with nothing painted yet, white, for a tree to be put in.
+inline void
+    settle(eacp::UI::ComponentHost& host, eacp::UI::Component& root, float size)
+{
+    host.setBackgroundColour(eacp::Graphics::Color::white());
+    host.setBounds({0.f, 0.f, size, size});
+    host.resized();
+    host.setRootComponent(root);
+    root.setBounds({0.f, 0.f, size, size});
 }
 
 inline const auto red = eacp::Graphics::Color {1.f, 0.f, 0.f, 1.f};

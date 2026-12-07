@@ -67,9 +67,9 @@ auto tAtomicSourceIsRight = test("Atomic/bothBackendsDeclareAndAddAtomically") =
 
 // A count nothing reads back: the old value is not bound to a variable, which
 // Metal would warn of as unused.
-struct CountingKernel
+struct UnreadCountKernel
 {
-    CountingKernel()
+    UnreadCountKernel()
     {
         counter = builder.atomicBuffer();
         builder.atomicAdd(counter, 0u, 1u);
@@ -83,7 +83,7 @@ struct CountingKernel
 
 auto tUnreadAtomic = test("Atomic/anUnreadResultIsNotDeclared") = []
 {
-    auto kernel = CountingKernel {};
+    auto kernel = UnreadCountKernel {};
     const auto& graph = kernel.graph();
     auto metal = emitMetal(graph);
     auto hlsl = emitHlsl(graph);
