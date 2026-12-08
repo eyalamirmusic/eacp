@@ -85,6 +85,7 @@ auto tFlushWithAPassOpenIsRefused =
         return;
 
     auto view = FlushMidPassView {};
+    check(view.pipeline.isValid());
 
     if (!view.pipeline.isValid())
         return;

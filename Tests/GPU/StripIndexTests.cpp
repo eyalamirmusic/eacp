@@ -103,6 +103,7 @@ std::optional<Graphics::Image> renderHalves(Halves halves)
         return std::nullopt;
 
     auto view = StripView {};
+    check(view.pipeline.isValid());
 
     if (!view.pipeline.isValid())
         return std::nullopt;
