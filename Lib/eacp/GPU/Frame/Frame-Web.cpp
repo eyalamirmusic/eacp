@@ -251,6 +251,12 @@ void Frame::flush()
     if (impl->recording == nullptr)
         return;
 
+    if (impl->recording->passOpen)
+    {
+        LOG("eacp: flush while a pass is open; end the pass first");
+        return;
+    }
+
     impl->context().submit(*impl->recording);
     impl->recording = impl->context().beginRecording();
 }

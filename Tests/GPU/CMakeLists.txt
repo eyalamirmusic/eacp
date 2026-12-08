@@ -211,7 +211,8 @@ elseif (WIN32)
     list(APPEND gpu_test_sources PrecompiledTestBlobs-Windows.cpp)
 elseif (EMSCRIPTEN)
     # PresentTests-Web: a GPUView on the page's canvas, in headless Chrome.
-    list(APPEND gpu_test_sources PrecompiledTestBlobs-Web.cpp PresentTests-Web.cpp)
+    list(APPEND gpu_test_sources
+         PrecompiledTestBlobs-Web.cpp PresentTests-Web.cpp OpenPassFlushTests-Web.cpp)
 else ()
     list(APPEND gpu_test_sources PrecompiledTestBlobs-Linux.cpp)
 endif ()
