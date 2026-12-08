@@ -40,16 +40,16 @@ bool canTest()
     return Device::shared().isValid();
 }
 
-// A format the device refuses is skipped rather than failed: on the web the
-// 16-bit unorm ones need a feature not every adapter has.
+// A format the device refuses is skipped on the web, whose 16-bit unorm ones
+// need a feature not every adapter has. Every native backend must take them.
 bool canSample(TextureFormat format)
 {
-    return Device::shared().supportsTextureFormat(format);
+    return !Platform::isWeb() || Device::shared().supportsTextureFormat(format);
 }
 
 bool canRenderInto(TextureFormat format)
 {
-    return Device::shared().supportsRenderTarget(format);
+    return !Platform::isWeb() || Device::shared().supportsRenderTarget(format);
 }
 
 struct QuadVertex

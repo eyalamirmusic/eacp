@@ -12,7 +12,8 @@
 // kept in, at their own size rather than widened. The shaders are
 // hand-written.
 //
-// Self-skips without a device, and skips formats the device can't render into.
+// Self-skips without a device, and on the web skips formats the adapter can't
+// render into.
 
 using namespace nano;
 using namespace eacp;
@@ -114,7 +115,8 @@ auto tFormatTargetDraws = test("FormatTarget/aPassDrawsIntoEachFormat") = []
 
     for (const auto& target: targetFormats)
     {
-        if (!Device::shared().supportsRenderTarget(target.format))
+        if (Platform::isWeb()
+            && !Device::shared().supportsRenderTarget(target.format))
             continue;
 
         auto descriptor = TextureDescriptor {};
