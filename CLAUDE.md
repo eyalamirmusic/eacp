@@ -103,12 +103,13 @@ are checked before `UNIX`, which both also set.
   invoke them directly without null checks.
 - New example apps use `eacp_add_app`; an app is a struct passed to
   `Apps::run<T>()` (or `Graphics::runWindowedApp<MyView>()` for one view). A
-  new demo in a group that has a gallery (`Apps/GPU`) is instead
-  `eacp_add_demo(<gallery> <Demo> SOURCES …)` in the group's CMakeLists, its
-  source defining `EACP_DEMO(<Demo>)` in place of `main()` with everything
-  else in `namespace <Demo>Demo` (`Docs/Build.md`, "Example galleries"); code
-  two or more demos repeat goes in `eacp-gallery` (`Apps/Gallery`), which only
-  demo targets link.
+  new demo is instead `eacp_add_demo(<Demo> SOURCES … [CONSOLE]
+  [NESTED_PUMP])` in its module's CMakeLists (`Apps/GPU` so far), which puts
+  it in the one `Gallery` executable, under that module in its launcher; its
+  source defines `EACP_DEMO(<Demo>)` in place of `main()` with everything else
+  in `namespace <Demo>Demo` (`Docs/Build.md`, "Example gallery"); code two or
+  more demos repeat goes in `eacp-gallery` (`Apps/Gallery`), which only demo
+  targets link.
 - Linux: code that means the Vulkan backend and its GLSL asks
   `Platform::isLinuxFamily()`, not `isLinux()` (desktop Linux alone).
 - Web: code that needs a thread asks `Platform::hasThreads()` (`Thread`

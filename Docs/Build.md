@@ -116,14 +116,14 @@ change the version in its README.
         -DEACP_UNITY_BUILD_TESTS=ON -DCMAKE_UNITY_BUILD_BATCH_SIZE=0
   ```
 
-  The example galleries (below, "Example galleries") follow
-  `EACP_UNITY_BUILD`, not this, and their demos keep the same rule: each demo
+  The example gallery (below, "Example gallery") follows
+  `EACP_UNITY_BUILD`, not this, and its demos keep the same rule: each demo
   source's body is in a namespace of its own, `<Demo>Demo`.
 
-- `EACP_STANDALONE_DEMOS` (default `OFF`) — builds each demo of an example
+- `EACP_STANDALONE_DEMOS` (default `OFF`) — builds each demo of the example
   gallery as an executable of its own, named after the demo, instead of
-  compiling the gallery's demos into one executable: for debugging one demo.
-  Android and iOS build them that way whatever it says.
+  compiling every demo into the one `Gallery` executable: for debugging one
+  demo. Android and iOS build them that way whatever it says.
 
 - `EACP_BUILD_GRAPHICS` (default `ON`) — builds the whole drawing half. Turn it
   off to build only the portable modules, on any platform. It is the only
@@ -252,7 +252,7 @@ change the version in its README.
   `<app>-PrecompiledShaders/`, embedded under `EacpShaders`; a successful run
   deletes the blobs its manifest no longer lists. `Apps/GPU/RotatingTriangle`
   and `Apps/GPU/Compute` use it, through `eacp_add_demo`'s `SHADERS`, which
-  keeps each an executable of its own rather than a demo in a gallery.
+  keeps each an executable of its own rather than a demo in the gallery.
   `OFF` leaves those apps compiling at run time, as
   does a cross-compile (iOS, Android) for now and a host that can compile none
   of the requested backends. An app gets its platform's own backend — `metal`
@@ -526,33 +526,36 @@ sets it: on the command line, or as a normal variable or a cache entry, before
 or after eacp's setup runs, and an empty team included.
 `Tests/AppleSetup` checks each of those against the generated Xcode project.
 
-## Example galleries
+## Example gallery
 
 eacp's own examples are `eacp_add_app` targets (`CMake/TargetSetup.cmake`),
-except where a group's demos are compiled into one gallery executable, since
-a link per demo was most of what building the examples cost: `Apps/GPU` is
-`GPUGallery`, the windowed demos, and `GPUConsoleGallery`, the ones that
-compute, print and exit. The functions are in `Apps/Gallery/Gallery.cmake`,
-for eacp's examples only, and the code the demos share is `eacp-gallery`
-(`Apps/Gallery`), which nothing in `Lib` or `Tests` links:
+except the demos, which every module compiles into one executable, `Gallery`
+(`Apps/Gallery`), since a link per demo was most of what building the
+examples cost; `Apps/GPU` is the only module with demos so far. The
+functions are in `Apps/Gallery/Gallery.cmake`, for eacp's examples only, and
+the code the demos share is `eacp-gallery` (`Apps/Gallery`), which nothing in
+`Lib` or `Tests` links:
 
-- `eacp_add_gallery(<gallery> [CONSOLE] [NESTED_PUMP] [DESCRIPTION ...]
-  [ICON ...] [DISPLAY_NAME ...])` — the executable, a bundle and a Windows
-  GUI-subsystem app unless `CONSOLE`; `CONSOLE` and `NESTED_PUMP` are
-  `eacp_add_app`'s and hold for every demo in it, so demos that differ go in
-  galleries of their own.
-- `eacp_add_demo(<gallery> <demo> SOURCES ... [LINKS ...] [SHADERS ...]
-  [DESCRIPTION ...] [ICON ...] [DISPLAY_NAME ...] [BUNDLE_ID ...])` — adds a
-  demo, gated on the capability variables where it is called. `SHADERS` are
-  its `eacp_add_precompiled_shaders` sources, and make it an executable of its
-  own with the gallery's flags, since blobs embedded in a gallery would have
-  every other demo report the shaders it compiles as precompiled ones missing
-  (and fail under `EACP_REQUIRE_PRECOMPILED_SHADERS`); `RotatingTriangle` and
+- `eacp_add_demo(<demo> SOURCES ... [CONSOLE] [NESTED_PUMP] [MODULE ...]
+  [LINKS ...] [SHADERS ...] [DESCRIPTION ...] [ICON ...] [DISPLAY_NAME ...]
+  [BUNDLE_ID ...])` — adds a demo, called in the module's own directory and
+  gated there on the capability variables. `MODULE`, the directory's name
+  unless given, is what the launcher groups it under. `CONSOLE` says it prints
+  rather than opens a window, and `NESTED_PUMP` that it blocks in its body
+  (`eacp_add_app`'s flags; the second matters on the web only). Its sources go
+  in `Gallery-<Module>`, an `OBJECT` library in the module's directory linked
+  into `Gallery`: in that directory so that a `res_embed_add` or other custom
+  command attaches to it, and objects rather than an archive so that a
+  self-registering source is linked whether or not anything names it.
+  `SHADERS` are its `eacp_add_precompiled_shaders` sources, and make it an
+  executable of its own, since blobs embedded in the gallery would have every
+  other demo report the shaders it compiles as precompiled ones missing (and
+  fail under `EACP_REQUIRE_PRECOMPILED_SHADERS`); `RotatingTriangle` and
   `Compute` are built so. `ICON`, `DISPLAY_NAME` and `BUNDLE_ID` are the
   standalone executable's.
-- `eacp_demo_target(<out_var> <demo>)` — the target a demo is built into, its
-  gallery or its own, for what it adds beyond those arguments
-  (`res_embed_add`).
+- `eacp_demo_target(<out_var> <demo>)` — the target a demo's sources are
+  compiled in, its module's library or its own executable, for what it adds
+  beyond those arguments (`res_embed_add`).
 - `eacp_demo_launch(<target_var> <arguments_var> <demo>)` — the executable and
   arguments that run one demo, for a test (the web lane's `Compute` and
   `AsyncCompute` entries).
@@ -560,13 +563,45 @@ for eacp's examples only, and the code the demos share is `eacp-gallery`
 A demo source defines `EACP_DEMO(<demo>) { ... }` (`Apps/Gallery/Demo.h`) where
 it had `main()`, with the same body, `argc` and `argv` included, and keeps the
 rest in `namespace <demo>Demo`, so the demos of one executable stay apart. The
-gallery's `main()` is generated: `--demo <name> [args...]` runs one with the
-arguments after its name, `--list` prints the names and descriptions, and with
-no argument the list is printed and the first demo runs. On the web the page
-takes the same arguments, `<gallery>.html?arg=--demo&arg=<name>`, and the
-`web-gallery` list shows each demo as an entry of its own linking there.
-Under `EACP_STANDALONE_DEMOS` each demo is an executable of its own, with a
-generated `main()` that calls its body.
+gallery's `main()` and its table of demos — name, description, module and
+kind, the modules in the order `Apps` adds them — are generated once `Apps` is
+done. `--demo <name> [args...]` runs one with the arguments after its name and
+`--list` prints the names and descriptions.
+
+With no argument the desktop gallery opens its launcher (`Apps/Gallery/Launcher`,
+drawn by the component tier): the demos under a heading per module, the
+selected one's name, kind and description, and Launch, which a double-click
+does too. Each launch is a child process of the gallery's own executable
+(`Files::executablePath()`) with `--demo <name>`, so a demo has its own event
+loop and windows, and one that quits or crashes takes nothing else down. A
+windowed demo opens its window and prints wherever the gallery does; a
+`CONSOLE` one gets a window of the launcher's showing its stdout and stderr,
+merged, as they arrive (the child's stdout is unbuffered for it), followed to
+the end unless scrolled back, with a Stop button and, once it ends, its exit
+code. Closing a console window ends its demo, and quitting the launcher ends
+every demo still running, windowed ones included. On Windows the gallery is a
+GUI-subsystem app; started from a terminal with an argument it attaches to
+the terminal's console for whichever of stdout and stderr is not already
+redirected, so `--list` and a console demo print there (the prompt comes back
+at once, as for any GUI app), while the launcher's children write into its
+pipes. `Gallery --self-test` (ctest's `GallerySelfTest`) checks the grouping,
+the launcher's selection and Launch, and a child's output and exit code
+captured into a console view; `--live` adds the launcher window launching a
+console and a windowed demo, `--run <demo> [args...]` a real console demo
+through the same capture, and `--snapshot <dir>` PNGs of the launcher and a
+console window.
+
+On the web there are no child processes: the page takes the same arguments,
+`Gallery.html?arg=--demo&arg=<name>`, and with none prints the list and runs
+the first demo; the `web-gallery` list is the launcher there, showing each
+demo as an entry of its own linking to its page. The demos are split in two
+executables on the web by what the page needs: `Gallery` the windowed ones,
+and `ConsoleGallery` the `CONSOLE NESTED_PUMP` ones, which need JSPI, so that
+no windowed demo asks the browser for it; a demo with any other combination
+of the two flags is an executable of its own there. Android and iOS build
+every demo standalone, an app started from the home screen having no command
+line to pick one with, and so does `EACP_STANDALONE_DEMOS`, with a generated
+`main()` that calls the demo's body.
 
 ## Who owns the process
 

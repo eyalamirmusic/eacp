@@ -214,6 +214,14 @@ if (EMSCRIPTEN)
     endif ()
 endif ()
 
+# The example gallery's launcher, headless: the demos grouped by module, and a
+# child of the gallery's own executable captured into a console view, its
+# output in order and its exit code (Apps/Gallery/Launcher/Launcher.h).
+if (TARGET Gallery AND EACP_HAS_TEXT AND NOT EMSCRIPTEN)
+    add_test(NAME GallerySelfTest COMMAND Gallery --self-test)
+    set_tests_properties(GallerySelfTest PROPERTIES TIMEOUT 120)
+endif ()
+
 # Every test binary that can compile a shader treats a compiler warning as an
 # error, which fails the case that compiled it (Lib/eacp/GPU/Test).
 foreach (test_target IN ITEMS

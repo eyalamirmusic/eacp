@@ -396,9 +396,17 @@ function(eacp_web_executable target)
     endif ()
 
     # A deferred call reads its arguments when it runs, so the name is
-    # written into it now.
-    cmake_language(EVAL CODE
-            "cmake_language(DEFER CALL eacp_web_finish_app [==[${target}]==])")
+    # written into it now. EACP_WEB_FINISH_DIRECTORY, set by a caller whose
+    # executable gets its links from directories added after its own (the
+    # example gallery's), defers to the end of that directory instead.
+    set(defer_directory "")
+
+    if (EACP_WEB_FINISH_DIRECTORY)
+        set(defer_directory "DIRECTORY [==[${EACP_WEB_FINISH_DIRECTORY}]==]")
+    endif ()
+
+    cmake_language(EVAL CODE "cmake_language(DEFER ${defer_directory} \
+CALL eacp_web_finish_app [==[${target}]==])")
 
     if (NOT WEB_NO_GALLERY)
         set_property(GLOBAL APPEND PROPERTY EACP_WEB_GALLERY_APPS ${target})
@@ -617,6 +625,11 @@ function(eacp_web_write_gallery)
         # A gallery executable is listed as its demos, each a link to its page
         # with that demo picked.
         get_target_property(demos ${app} EACP_GALLERY_DEMOS)
+        get_target_property(is_gallery ${app} EACP_IS_GALLERY)
+
+        if (NOT demos AND is_gallery)
+            continue()
+        endif ()
 
         if (NOT demos)
             set(demos "")

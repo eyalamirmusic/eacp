@@ -1,10 +1,12 @@
 #include "Demo.h"
+#include "ParentConsole.h"
 
 #include <eacp/Core/App/AppEnvironment.h>
 #include <eacp/Core/Utils/Console.h>
 #include <eacp/Core/Utils/Strings.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <string>
 
 namespace eacp::Gallery
@@ -36,6 +38,14 @@ void printDemos(std::string_view galleryName, Span<const Demo> demos)
     }
 }
 
+// A console demo's printf reaches a pipe, which stdio buffers whole: unbuffered,
+// the launcher's console window shows each line as it is printed.
+void prepareOutput(const Demo& demo)
+{
+    if (demo.kind == DemoKind::Console)
+        std::setvbuf(stdout, nullptr, _IONBF, 0);
+}
+
 // The demo sees argv[0] and whatever followed its name, as its own main() did.
 int runWithArguments(const Demo& demo, char* program, Span<char*> rest)
 {
@@ -47,6 +57,7 @@ int runWithArguments(const Demo& demo, char* program, Span<char*> rest)
     auto count = arguments.size();
     arguments.add(nullptr);
 
+    prepareOutput(demo);
     Apps::setCommandLineArgs(count, arguments.data());
     return demo.run(count, arguments.data());
 }
@@ -55,10 +66,16 @@ int runWithArguments(const Demo& demo, char* program, Span<char*> rest)
 int runGallery(std::string_view galleryName,
                Span<const Demo> demos,
                int argc,
-               char** argv)
+               char** argv,
+               LauncherMain launcher)
 {
     auto arguments = Span<char*> {argv, argc};
     auto first = argc > 1 ? std::string_view {argv[1]} : std::string_view {};
+
+    if (launcher != nullptr && (first.empty() || first.starts_with("--self-test")))
+        return launcher(demos, argc, argv);
+
+    useParentConsole();
 
     if (demos.empty())
     {
@@ -93,6 +110,7 @@ int runGallery(std::string_view galleryName,
 
 int runStandalone(const Demo& demo, int argc, char** argv)
 {
+    prepareOutput(demo);
     return demo.run(argc, argv);
 }
 } // namespace eacp::Gallery

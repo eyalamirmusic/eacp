@@ -174,7 +174,9 @@ server it talks to. `eacp_web_executable` keeps `COMPANION` and `ARGUMENTS` as
 the target's `EACP_WEB_COMPANION` and `EACP_WEB_LAUNCH_ARGUMENTS` properties,
 which are read when a launch command is made: for `<app>-run`, by a call
 `eacp_web_executable` defers to the end of the app's directory, so the app's
-links are known, and by `eacp_web_add_app_tests` for the ctest entries (see
+links are known (or of `EACP_WEB_FINISH_DIRECTORY`, when its caller sets it:
+the example gallery, linked from the module directories added after its own,
+defers to the end of `Apps`), and by `eacp_web_add_app_tests` for the ctest entries (see
 "Testing"), which `Tests/` makes after `Apps/`. They are therefore given to
 `eacp_web_executable`; a property set on the target afterwards reaches only an
 `eacp_web_add_app_tests` called after that.
@@ -250,10 +252,11 @@ the manifest and the list page and adds two targets, neither part of `all`:
   script's file name, empty for none. `index.html` is `Host/index.html` with
   the same manifest written into its `@EACP_WEB_GALLERY_MANIFEST@` the way an
   app page gets its config, so it fetches nothing; it lists the apps as cards
-  linking to `<page>?gallery=1`, a gallery executable (`GPUGallery`,
-  [Build.md](Build.md), "Example galleries") as one card per demo linking to
-  `<page>?arg=--demo&arg=<demo>&gallery=1`, whose page then shows the demo's
-  name and description from its config's `demos`, and under `file://` with any app not
+  linking to `<page>?gallery=1`, a gallery executable (`Gallery` and
+  `ConsoleGallery`, [Build.md](Build.md), "Example gallery") as one card per
+  demo linking to `<page>?arg=--demo&arg=<demo>&gallery=1`, whose page then
+  shows the demo's name and description from its config's `demos` (one with
+  no demos is not listed), and under `file://` with any app not
   single-file it says to serve the folder instead. `apps.json` is kept for
   tooling. The target first removes whatever in the folder it no longer
   writes — an app no longer listed, the `.wasm`s after `EACP_WEB_SINGLE_FILE`

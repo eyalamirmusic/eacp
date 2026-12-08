@@ -4,7 +4,7 @@
 
 #include <string_view>
 
-// One demo of a gallery executable: what eacp_add_demo (Apps/Gallery/Gallery.cmake)
+// One demo of the example gallery: what eacp_add_demo (Apps/Gallery/Gallery.cmake)
 // lists, and what a demo source defines in place of main():
 //
 //   namespace TriangleDemo
@@ -18,27 +18,44 @@
 //   }
 //
 // The body is the old main()'s, argc and argv included, and its names resolve
-// in the demo's own namespace, <Name>Demo, which keeps every demo of a gallery
-// apart from the others in one executable.
+// in the demo's own namespace, <Name>Demo, which keeps every demo apart from
+// the others in one executable.
 
 namespace eacp::Gallery
 {
 using DemoMain = int (*)(int argc, char** argv);
 
+// What a demo opens: a window of its own, or nothing, printing as it goes
+// (eacp_add_demo's CONSOLE).
+enum class DemoKind
+{
+    Window,
+    Console
+};
+
 struct Demo
 {
     std::string_view name;
     std::string_view description;
+
+    // The module that declared it (Apps/<Module>), which the launcher groups by.
+    std::string_view module;
+    DemoKind kind = DemoKind::Window;
     DemoMain run = nullptr;
 };
 
+// The gallery's launcher window, opened when it is started with no argument.
+// It also takes `--self-test` and the hidden modes that test drives.
+using LauncherMain = int (*)(Span<const Demo> demos, int argc, char** argv);
+
 // The gallery's main(): `--demo <name>` runs that demo with the arguments after
-// it, `--list` prints the demos, and with neither the list is printed and the
-// first demo runs.
+// it and `--list` prints the demos. With neither, the launcher opens where there
+// is one; where there is none, the list is printed and the first demo runs.
 int runGallery(std::string_view galleryName,
                Span<const Demo> demos,
                int argc,
-               char** argv);
+               char** argv,
+               LauncherMain launcher = nullptr);
 
 // The main() of a demo built as an executable of its own (EACP_STANDALONE_DEMOS).
 int runStandalone(const Demo& demo, int argc, char** argv);
