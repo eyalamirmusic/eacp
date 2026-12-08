@@ -456,4 +456,73 @@ auto tDetachRunsTheCallbacks =
              "detached\n"
              "launched thread joined: yes\n");
 };
+
+// The web has no child to run these in, so its suite, which links the nested
+// pump, runs the app itself; each group is a process of its own there.
+void runALaterLoop()
+{
+    eacp::Threads::runEventLoopFor(eacp::Time::MS {200});
+}
+
+bool runLeavesACallAfterThatFires()
+{
+    auto fired = std::make_shared<bool>(false);
+
+    eacp::Apps::run(
+        [fired]
+        {
+            eacp::Threads::callAfter(eacp::Time::MS {50},
+                                     [fired] { *fired = true; });
+        });
+
+    runALaterLoop();
+    return *fired;
+}
+
+struct AppLeavingACallAfter
+{
+    AppLeavingACallAfter()
+    {
+        eacp::Threads::callAfter(eacp::Time::MS {50}, [] { fired = true; });
+        eacp::Apps::quit();
+    }
+
+    static inline auto fired = false;
+};
+
+void forgetTheApp()
+{
+    eacp::Apps::getGlobalApp().reset();
+    eacp::Apps::getAppFactory() = {};
+}
+
+bool appLeavesACallAfterThatFires()
+{
+    forgetTheApp();
+    AppLeavingACallAfter::fired = false;
+
+    eacp::Apps::run<AppLeavingACallAfter>();
+
+    runALaterLoop();
+    forgetTheApp();
+    return AppLeavingACallAfter::fired;
+}
+
+auto tRunDropsPendingCallAfters =
+    test("AppShutdown/runDropsTheCallAftersItLeft") = []
+{
+    if constexpr (hasThreadsAndProcesses())
+        check(harnessOutput("callAfter") == "callAfter fired: no\n");
+    else
+        check(!runLeavesACallAfterThatFires());
+};
+
+auto tRunTDropsPendingCallAfters =
+    test("AppShutdown/runOfAnAppDropsTheCallAftersItLeft") = []
+{
+    if constexpr (hasThreadsAndProcesses())
+        check(harnessOutput("appCallAfter") == "callAfter fired: no\n");
+    else
+        check(!appLeavesACallAfterThatFires());
+};
 } // namespace AppShutdownTests

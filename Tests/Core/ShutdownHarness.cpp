@@ -1,6 +1,7 @@
 #include <eacp/Core/Core.h>
 
 #include <atomic>
+#include <memory>
 #include <string>
 
 // Runs Apps::run the way a real program does, for AppShutdownTests to read the
@@ -246,6 +247,49 @@ int runTwice()
     return 0;
 }
 
+// A callAfter run() left pending would otherwise land in the next loop that
+// runs, after the app it may refer to is gone.
+struct AppLeavingACallAfter
+{
+    AppLeavingACallAfter()
+    {
+        eacp::Threads::callAfter(eacp::Time::MS {50}, [] { fired = true; });
+        eacp::Apps::quit();
+    }
+
+    static inline auto fired = false;
+};
+
+void runALaterLoop()
+{
+    eacp::Threads::runEventLoopFor(eacp::Time::MS {200});
+}
+
+int runLeavingACallAfter()
+{
+    auto fired = std::make_shared<bool>(false);
+
+    eacp::Apps::run(
+        [fired]
+        {
+            eacp::Threads::callAfter(eacp::Time::MS {50},
+                                     [fired] { *fired = true; });
+        });
+
+    runALaterLoop();
+    report("callAfter fired", *fired);
+    return 0;
+}
+
+int runAppLeavingACallAfter()
+{
+    eacp::Apps::run<AppLeavingACallAfter>();
+
+    runALaterLoop();
+    report("callAfter fired", AppLeavingACallAfter::fired);
+    return 0;
+}
+
 int runDetach()
 {
     auto launchedDone = Flag {false};
@@ -279,6 +323,12 @@ int main(int argc, char* argv[])
 
     if (mode == "detach")
         return runDetach();
+
+    if (mode == "callAfter")
+        return runLeavingACallAfter();
+
+    if (mode == "appCallAfter")
+        return runAppLeavingACallAfter();
 
     print("unknown mode");
     return 2;
