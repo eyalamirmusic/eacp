@@ -252,6 +252,8 @@ struct WebWindowHarness
         checkScaleChangeClosingAWindow();
         checkWheel();
         checkKeys();
+        checkClosingWindowReleasesPress();
+        checkClosingWindowReleasesKeys();
         checkCursor();
 
         window.setSize({320.f, 200.f});
@@ -443,6 +445,60 @@ struct WebWindowHarness
               "the polled state lets go on release");
     }
 
+    // A window closed with the mouse held over it: its canvas's listeners go
+    // with it, so no release comes, and the pointer must not stay pressed.
+    void checkClosingWindowReleasesPress()
+    {
+        auto otherView = RecordingView {};
+        auto other =
+            std::optional<Window> {std::in_place, otherView, harnessOptions()};
+        auto otherSelector = canvasOf(*other);
+
+        harnessPointer(otherSelector.c_str(), "pointerdown", 40, 40, 0, 1);
+        check(otherView.last(MouseEventType::Down).has_value(),
+              "a press reaches a second window");
+        other.reset();
+
+        auto first = (int) view.mice.size();
+        harnessPointer(selector, "pointermove", 200, 150, 0, 0);
+
+        check(view.countSince(first, MouseEventType::Dragged) == 0
+                  && view.countSince(first, MouseEventType::Moved) == 1,
+              "a window closed mid-press leaves the pointer released");
+        harnessPointer(selector, "pointerleave", 200, 150, 0, 0);
+    }
+
+    // A window closed with a key held, as one closing itself from Escape is:
+    // no key up comes, so the keys it held must not stay down. A window that
+    // never had the keyboard leaves what another holds alone.
+    void checkClosingWindowReleasesKeys()
+    {
+        harnessKey(selector, "keydown", "KeyA", "a", 0);
+
+        auto bystanderView = RecordingView {};
+        auto bystander =
+            std::optional<Window> {std::in_place, bystanderView, harnessOptions()};
+        bystander.reset();
+
+        check(Keyboard::isKeyPressed(KeyCode::A),
+              "closing a window without the keyboard leaves keys held");
+        harnessKey(selector, "keyup", "KeyA", "a", 0);
+
+        auto otherView = RecordingView {};
+        auto other =
+            std::optional<Window> {std::in_place, otherView, harnessOptions()};
+        auto otherSelector = canvasOf(*other);
+
+        harnessKey(otherSelector.c_str(), "keydown", "Escape", "Escape", 1);
+        check(Keyboard::isKeyPressed(KeyCode::Escape) && Keyboard::isShiftPressed(),
+              "a key held in a second window is down");
+        other.reset();
+
+        check(!Keyboard::isKeyPressed(KeyCode::Escape)
+                  && !Keyboard::isShiftPressed(),
+              "closing the window with the keyboard lets its keys go");
+    }
+
     void checkCursor()
     {
         view.setMouseCursor(MouseCursor::PointingHand);
@@ -500,6 +556,13 @@ struct WebWindowHarness
     {
         view.removeSubview(presenter);
         windowHolder.reset();
+    }
+
+    std::string canvasOf(Window& other)
+    {
+        auto* handle = static_cast<const char*>(other.getHandle());
+        check(handle != nullptr, "a second window has a canvas");
+        return handle != nullptr ? std::string(handle) : std::string(selector);
     }
 
     int canvasAttribute(int which) const

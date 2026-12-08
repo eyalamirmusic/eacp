@@ -43,10 +43,12 @@ constexpr float webLinesPerPage = 10.f;
 
 class WebWindowNative;
 
-// One pointer and one keyboard per page, as a Linux seat has.
+// One pointer and one keyboard per page, as a Linux seat has. The keyboard's
+// window is the focused canvas, the only one key events come from.
 struct WebSeat
 {
     WebWindowNative* pointerWindow = nullptr;
+    WebWindowNative* keyboardWindow = nullptr;
     PointerTracker pointer;
     WheelTracker wheel;
     CursorTracker cursor;
@@ -152,12 +154,7 @@ public:
     ~WebWindowNative() override
     {
         linuxUnbindWindow(*this);
-
-        auto& seat = webSeat();
-
-        if (seat.pointerWindow == this)
-            seat.pointerWindow = nullptr;
-
+        releaseSeat();
         eacp_web_window_destroy(windowId);
         webWindows().erase(windowId);
     }
@@ -257,11 +254,15 @@ public:
 
     void focusChanged(bool focused)
     {
-        if (!focused)
-            webKeyboardReset();
+        if (focused)
+            takeKeyboard();
+        else
+            releaseKeyboard();
 
         state.setActive(focused);
     }
+
+    void takeKeyboard() { webSeat().keyboardWindow = this; }
 
     void applyCursor(MouseCursor::Shape shape) const
     {
@@ -286,6 +287,31 @@ public:
     }
 
 private:
+    void releaseKeyboard()
+    {
+        auto& seat = webSeat();
+        webKeyboardReset();
+
+        if (seat.keyboardWindow == this)
+            seat.keyboardWindow = nullptr;
+    }
+
+    // Its canvas's listeners go with it, so no up or blur will come for a
+    // press or a key held over it.
+    void releaseSeat()
+    {
+        auto& seat = webSeat();
+
+        if (seat.pointerWindow == this)
+        {
+            seat.pointer.released();
+            seat.pointerWindow = nullptr;
+        }
+
+        if (seat.keyboardWindow == this)
+            releaseKeyboard();
+    }
+
     void updateBackingSize(Point size)
     {
         pixelWidth = std::max(1, (int) std::lround(size.x * scale));
@@ -735,7 +761,11 @@ extern "C"
 
         auto* window = findWebWindow(id);
 
-        return window != nullptr && window->dispatchKey(event) ? 1 : 0;
+        if (window == nullptr)
+            return 0;
+
+        window->takeKeyboard();
+        return window->dispatchKey(event) ? 1 : 0;
     }
 
     EMSCRIPTEN_KEEPALIVE void eacp_web_window_focus(int id, int focused)
