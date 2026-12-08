@@ -849,16 +849,26 @@ std::size_t toHostSize(std::uint64_t bytes)
 
 wgpu::RenderPipeline
     WebGPURenderPipeline::pipelineFor(wgpu::TextureFormat depthFormat,
-                                      const Vector<int>& unfilterable)
+                                      const Vector<int>& unfilterable,
+                                      wgpu::IndexFormat stripIndexFormat)
 {
+    const auto indexFormat = stripIndexFormatFor(stripIndexFormat);
+
     for (const auto& variant: variants)
         if (variant.depthFormat == depthFormat
-            && variant.unfilterable == unfilterable)
+            && variant.unfilterable == unfilterable
+            && variant.stripIndexFormat == indexFormat)
             return variant.pipeline;
 
-    auto pipeline = build(depthFormat, layoutFor(unfilterable));
-    variants.create(Variant {depthFormat, unfilterable, pipeline});
+    auto pipeline = build(depthFormat, indexFormat, layoutFor(unfilterable));
+    variants.create(Variant {depthFormat, unfilterable, indexFormat, pipeline});
     return pipeline;
+}
+
+wgpu::IndexFormat
+    WebGPURenderPipeline::stripIndexFormatFor(wgpu::IndexFormat format) const
+{
+    return isStrip ? format : wgpu::IndexFormat::Undefined;
 }
 
 const WebGPUBindingLayout&

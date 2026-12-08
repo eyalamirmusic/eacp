@@ -133,13 +133,16 @@ struct WebGPUComputePipeline
 // A render pipeline is built once per depth format a pass attaches, which
 // WebGPU fixes in the pipeline where Metal and Vulkan take it from the pass,
 // and once per set of texture bindings a draw binds an unfilterable float
-// texture to, each of those with its own layout.
+// texture to, each of those with its own layout. A strip topology is also
+// built once per index format an indexed draw binds, which WebGPU fixes in
+// the pipeline where Metal and Vulkan take it from the draw.
 struct WebGPURenderPipeline
 {
     struct Variant
     {
         wgpu::TextureFormat depthFormat = wgpu::TextureFormat::Undefined;
         Vector<int> unfilterable;
+        wgpu::IndexFormat stripIndexFormat = wgpu::IndexFormat::Undefined;
         wgpu::RenderPipeline pipeline;
     };
 
@@ -149,17 +152,25 @@ struct WebGPURenderPipeline
         OwningPointer<WebGPUBindingLayout> layout;
     };
 
-    wgpu::RenderPipeline pipelineFor(wgpu::TextureFormat depthFormat,
-                                     const Vector<int>& unfilterable = {});
+    wgpu::RenderPipeline pipelineFor(
+        wgpu::TextureFormat depthFormat,
+        const Vector<int>& unfilterable = {},
+        wgpu::IndexFormat stripIndexFormat = wgpu::IndexFormat::Undefined);
 
     // The layout of the declared bindings with those listed unfilterable:
     // `layout` itself for none, made once per set otherwise.
     const WebGPUBindingLayout& layoutFor(const Vector<int>& unfilterable);
 
+    // The index format an indexed draw needs this pipeline built for:
+    // `format` for a strip topology, Undefined (as WebGPU requires) otherwise.
+    wgpu::IndexFormat stripIndexFormatFor(wgpu::IndexFormat format) const;
+
     WebGPUBindingLayout layout;
-    std::function<wgpu::RenderPipeline(wgpu::TextureFormat,
-                                       const WebGPUBindingLayout&)>
-        build = [](wgpu::TextureFormat, const WebGPUBindingLayout&)
+    bool isStrip = false;
+    std::function<wgpu::RenderPipeline(
+        wgpu::TextureFormat, wgpu::IndexFormat, const WebGPUBindingLayout&)>
+        build =
+            [](wgpu::TextureFormat, wgpu::IndexFormat, const WebGPUBindingLayout&)
     { return wgpu::RenderPipeline {}; };
     std::function<WebGPUBindingLayout(const Vector<int>&)> makeLayout =
         [](const Vector<int>&) { return WebGPUBindingLayout {}; };

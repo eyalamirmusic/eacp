@@ -33,6 +33,12 @@ wgpu::Sampler nativeOf(const Sampler& sampler)
     return wgpu::Sampler {static_cast<WGPUSampler>(sampler.nativeSampler())};
 }
 
+wgpu::IndexFormat toWGPUIndexFormat(IndexFormat format)
+{
+    return format == IndexFormat::UInt16 ? wgpu::IndexFormat::Uint16
+                                         : wgpu::IndexFormat::Uint32;
+}
+
 WebGPUBufferData* bufferDataOf(const Buffer& buffer)
 {
     auto* data = static_cast<WebGPUBufferData*>(buffer.nativeBuffer());
@@ -163,7 +169,8 @@ struct RenderPass::Native
         if (layout == activeLayout)
             return true;
 
-        auto native = pipeline->pipelineFor(encoder->depthFormat, unfilterable);
+        auto native = pipeline->pipelineFor(
+            encoder->depthFormat, unfilterable, activeStripIndexFormat);
 
         if (native == nullptr)
             return false;
@@ -172,6 +179,29 @@ struct RenderPass::Native
         group = nullptr;
         encoder->pass.SetPipeline(native);
         return true;
+    }
+
+    // A strip pipeline's variant built for the index format this draw binds,
+    // picked by the next selectVariantForBoundTextures when it differs.
+    void requireStripIndexFormat(IndexFormat format)
+    {
+        const auto wanted = pipeline->stripIndexFormatFor(toWGPUIndexFormat(format));
+
+        if (wanted == activeStripIndexFormat)
+            return;
+
+        activeStripIndexFormat = wanted;
+        activeLayout = nullptr;
+        group = nullptr;
+    }
+
+    bool prepareIndexedDraw(IndexFormat format)
+    {
+        if (!canRecord())
+            return false;
+
+        requireStripIndexFormat(format);
+        return prepareDraw();
     }
 
     bool prepareDraw()
@@ -213,9 +243,7 @@ struct RenderPass::Native
                               : data->size - offset;
 
         encoder->pass.SetIndexBuffer(data->buffer,
-                                     format == IndexFormat::UInt16
-                                         ? wgpu::IndexFormat::Uint16
-                                         : wgpu::IndexFormat::Uint32,
+                                     toWGPUIndexFormat(format),
                                      offset,
                                      std::min(size, data->size - offset));
         return true;
@@ -235,6 +263,7 @@ struct RenderPass::Native
     int targetHeight = 0;
     WebGPURenderPipeline* pipeline = nullptr;
     const WebGPUBindingLayout* activeLayout = nullptr;
+    wgpu::IndexFormat activeStripIndexFormat = wgpu::IndexFormat::Undefined;
     WebGPUBindingTable bindings;
     wgpu::BindGroup group;
 };
@@ -344,6 +373,7 @@ void RenderPass::setPipeline(const RenderPipeline& pipeline)
 
     impl->pipeline = state;
     impl->activeLayout = &state->layout;
+    impl->activeStripIndexFormat = wgpu::IndexFormat::Undefined;
     impl->group = nullptr;
     impl->encoder->pass.SetPipeline(native);
 }
@@ -593,7 +623,8 @@ void RenderPass::drawIndexedInstanced(const BufferRange& indices,
                                       int baseVertex)
 {
     if (indexCount <= 0 || instanceCount <= 0 || !impl->canRecord()
-        || !impl->bindIndexRange(indices, format) || !impl->prepareDraw())
+        || !impl->bindIndexRange(indices, format)
+        || !impl->prepareIndexedDraw(format))
         return;
 
     impl->encoder->pass.DrawIndexed(static_cast<std::uint32_t>(indexCount),
@@ -639,7 +670,8 @@ void RenderPass::drawIndexedIndirect(const BufferRange& indices,
     auto* data = bufferDataOf(arguments);
 
     if (!plan || data == nullptr || !impl->canRecord()
-        || !impl->bindIndexRange(indices, format) || !impl->prepareDraw())
+        || !impl->bindIndexRange(indices, format)
+        || !impl->prepareIndexedDraw(format))
         return;
 
     impl->recordIndirectRuns(

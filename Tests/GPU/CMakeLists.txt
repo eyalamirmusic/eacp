@@ -166,6 +166,7 @@ set(gpu_test_sources
         StorePlacementTests.cpp
         StreamedRangeDrawTests.cpp
         StreamingBufferTests.cpp
+        StripIndexTests.cpp
         StructDeviceTests.cpp
         SubresourceTargetTests.cpp
         SuppliedMipChainTests.cpp

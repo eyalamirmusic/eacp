@@ -35,6 +35,12 @@ wgpu::PrimitiveTopology toWGPUTopology(PrimitiveTopology topology)
     }
 }
 
+bool isStrip(PrimitiveTopology topology)
+{
+    return topology == PrimitiveTopology::TriangleStrip
+           || topology == PrimitiveTopology::LineStrip;
+}
+
 wgpu::VertexFormat toWGPUVertexFormat(VertexFormat format)
 {
     switch (format)
@@ -426,9 +432,11 @@ struct RenderPipeline::Native
 
         auto* contextPointer = &context;
 
+        state.isStrip = isStrip(descriptor.topology);
         state.build = [this, contextPointer](wgpu::TextureFormat depthFormat,
+                                             wgpu::IndexFormat stripIndexFormat,
                                              const WebGPUBindingLayout& layout)
-        { return build(*contextPointer, depthFormat, layout); };
+        { return build(*contextPointer, depthFormat, stripIndexFormat, layout); };
 
         state.makeLayout = [this, contextPointer](const Vector<int>& unfilterable)
         {
@@ -463,6 +471,7 @@ struct RenderPipeline::Native
 
     wgpu::RenderPipeline build(WebGPUContext& context,
                                wgpu::TextureFormat depthFormat,
+                               wgpu::IndexFormat stripIndexFormat,
                                const WebGPUBindingLayout& layout)
     {
         auto parts = PipelineParts {};
@@ -483,6 +492,7 @@ struct RenderPipeline::Native
         pipeline.vertex.constants = constants.entries.data();
 
         pipeline.primitive.topology = toWGPUTopology(descriptor.topology);
+        pipeline.primitive.stripIndexFormat = stripIndexFormat;
         pipeline.primitive.cullMode = toWGPUCullMode(descriptor.cullMode);
         pipeline.primitive.frontFace = descriptor.frontFace == Winding::Clockwise
                                            ? wgpu::FrontFace::CW
