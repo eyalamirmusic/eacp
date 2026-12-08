@@ -4,21 +4,20 @@
 #include "GradientRamps.h"
 #include "GradientShader.h"
 
+#include <eacp/GPU/Buffer/RetainedInstances.h>
 #include <eacp/GPU/Codegen/ShaderProgram.h>
 #include <eacp/GPUWidgets/View/ClipCoverage.h>
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
+#include <memory>
+#include <unordered_map>
 
 namespace eacp::UI
 {
 namespace
 {
-// How far past its box a shape's quad reaches, in points, so the coverage ramp
-// has somewhere to land. One point is enough at any scale: the ramp itself is a
-// device pixel wide, and a point is never smaller than one.
-constexpr auto antialiasMargin = 1.f;
-
 // A unit-quad corner, each component 0 or 1, mapped onto every shape's box.
 struct ShapeVertex
 {
@@ -34,20 +33,39 @@ constexpr ShapeVertex shapeUnitQuad[] = {
     {{0.f, 1.f}},
 };
 
-Point normalized(Point value)
+constexpr auto float4sPerShape = (unsigned) (sizeof(ShapeInstance) / 16);
+
+// One slot of the transform buffer: the linear part, then the translation and
+// the transform's scale factor, which the vertex stage multiplies the
+// antialiasing ramp by. Computed here rather than there so the identity's is
+// exactly one, which is what keeps an untransformed shape pixel-identical.
+struct TransformRecord
 {
-    auto length = std::sqrt(value.x * value.x + value.y * value.y);
+    float linear[4];
+    float offset[4];
+};
 
-    if (length <= 0.f)
-        return {1.f, 0.f};
+TransformRecord recordOf(const GPUWidgets::AffineTransform& transform)
+{
+    return {{transform.a, transform.b, transform.c, transform.d},
+            {transform.tx, transform.ty, transform.getScaleFactor(), 0.f}};
+}
 
-    return {value.x / length, value.y / length};
+std::uint64_t mixKey(std::uint64_t hash, std::uint64_t value)
+{
+    hash ^= value + 0x9e3779b97f4a7c15ull + (hash << 6) + (hash >> 2);
+    return hash;
 }
 } // namespace
 
+// The shape shader, in one of two forms that differ only in where a shape's
+// record comes from: an instance attribute for what is drawn immediately, and a
+// storage buffer read through an order buffer for what is retained, so a run of
+// retained blocks wherever they lie in the buffer is one draw.
 struct ShapeBatch::Program final : GPU::ShaderProgram
 {
-    Program()
+    explicit Program(bool pullsRecordsToUse)
+        : pullsRecords(pullsRecordsToUse)
     {
         // Nearest, because a mask is drawn at exactly the size it was
         // rasterized: one texel lands on one device pixel, and filtering a 1:1
@@ -63,10 +81,26 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
         compile();
     }
 
-    void define() override
+    struct Record
     {
-        auto corner = vertexInput(&ShapeVertex::corner);
+        GPU::Float2 origin;
+        GPU::Float2 edgeX;
+        GPU::Float2 edgeY;
+        GPU::Float2 halfSize;
+        GPU::Float2 halfExtent;
+        GPU::Float slot;
+        GPU::Float4 color;
+        GPU::Float4 radii;
+        GPU::Float4 borders;
+        GPU::Float4 gradient;
+        GPU::Float4 gradientRamp;
+        GPU::Float4 mask;
+        GPU::Float4 flags;
+        GPU::Float4 caster;
+    };
 
+    Record instancedRecord()
+    {
         auto origin = instanceInput(&ShapeInstance::origin, 1);
         auto edgeX = instanceInput(&ShapeInstance::edgeX, 1);
         auto edgeY = instanceInput(&ShapeInstance::edgeY, 1);
@@ -80,8 +114,100 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
         auto gradientRamp = instanceInput(&ShapeInstance::gradientRamp, 1);
         auto flags = instanceInput(&ShapeInstance::flags, 1);
         auto caster = instanceInput(&ShapeInstance::caster, 1);
+        auto space = instanceInput(&ShapeInstance::space, 1);
 
-        auto position = origin + corner.x() * edgeX + corner.y() * edgeY;
+        return {origin,
+                edgeX,
+                edgeY,
+                halfSize,
+                halfExtent,
+                space.x(),
+                color,
+                radii,
+                borders,
+                gradient,
+                gradientRamp,
+                mask,
+                flags,
+                caster};
+    }
+
+    // The order buffer says which shape this instance is; the shape is then
+    // eleven float4s of the record buffer, in ShapeInstance's own layout.
+    Record pulledRecord()
+    {
+        auto index = order[orderBase + instanceId()];
+        auto first = index * float4sPerShape;
+        auto at = [&](unsigned field) { return records.read4(first + field); };
+
+        auto boxOrigin = at(0);
+        auto boxEdge = at(1);
+        auto boxExtent = at(2);
+
+        return {boxOrigin.xy(),
+                boxOrigin.zw(),
+                boxEdge.xy(),
+                boxEdge.zw(),
+                boxExtent.xy(),
+                boxExtent.z(),
+                at(3),
+                at(4),
+                at(5),
+                at(6),
+                at(7),
+                at(8),
+                at(9),
+                at(10)};
+    }
+
+    void define() override
+    {
+        auto corner = vertexInput(&ShapeVertex::corner);
+        auto shape = pullsRecords ? pulledRecord() : instancedRecord();
+
+        // The transform this shape is placed through, out of its slot: slot 0,
+        // the identity, for everything drawn immediately.
+        auto slot = GPU::toUInt(shape.slot) * 2u;
+        auto model = transforms.read4(slot);
+        auto modelOffset = transforms.read4(slot + 1u);
+
+        // Device pixels per unit of the shape's own space: the batch's pixel
+        // scale, already multiplied by the view's, times the slot's. The
+        // antialiasing ramp is a device pixel wide whatever this is, which is
+        // what keeps an edge sharp under a zoom.
+        auto deviceScale = pixelScale * modelOffset.z();
+
+        // An unmasked shape carries a sentinel rather than the opaque texel's
+        // uv, which moves whenever the atlas is resized.
+        auto unmasked = shape.mask.z() < 0.f;
+        auto mask = select(unmasked, opaqueUV, shape.mask);
+
+        // The quad was grown on the CPU by a margin of one unit of its own
+        // space, which is at least a device pixel until a transform shrinks
+        // it. Past that, grown here along its own axes by what is missing, so
+        // the ramp still has a pixel to land in. Zero exactly at any scale of
+        // one or more, so an untransformed shape is the quad it always was. A
+        // masked shape carries its own soft edge and is never grown.
+        auto missing = max(0.f, 1.f / deviceScale - ShapeBuilder::antialiasMargin);
+        auto grow = select(unmasked, missing, 0.f);
+        auto growX = normalize(shape.edgeX) * grow;
+        auto growY = normalize(shape.edgeY) * grow;
+        auto origin = shape.origin - growX - growY;
+        auto edgeX = shape.edgeX + growX * 2.f;
+        auto edgeY = shape.edgeY + growY * 2.f;
+        auto halfExtent = shape.halfExtent + float2(grow, grow);
+
+        // Where the shape is in its own space, then in the scene, then on
+        // the screen.
+        auto placed = origin + corner.x() * edgeX + corner.y() * edgeY;
+        auto inScene = float2(
+            model.x() * placed.x() + model.z() * placed.y() + modelOffset.x(),
+            model.y() * placed.x() + model.w() * placed.y() + modelOffset.y());
+        auto position = float2(viewLinear.x() * inScene.x()
+                                   + viewLinear.z() * inScene.y() + viewOffset.x(),
+                               viewLinear.y() * inScene.x()
+                                   + viewLinear.w() * inScene.y() + viewOffset.y());
+
         auto clipX = position.x() / screenSize.x() * 2.f - 1.f;
         auto clipY = 1.f - position.y() / screenSize.y() * 2.f;
         setPosition(float4(clipX, clipY, 0.f, 1.f));
@@ -91,18 +217,22 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
         // the margin -- which is exactly the band the ramp needs.
         auto local = varying((corner - 0.5f) * (halfExtent * 2.f));
 
-        auto fragHalfSize = varying(halfSize);
-        auto fragColor = varying(color);
-        auto fragRadii = varying(radii);
-        auto fragBorders = varying(borders);
+        auto fragHalfSize = varying(shape.halfSize);
+        auto fragColor = varying(shape.color);
+        auto fragRadii = varying(shape.radii);
+        auto fragBorders = varying(shape.borders);
+        auto fragScale = varying(deviceScale, GPU::Interpolation::flat());
 
-        // Where this fragment is in the space the gradient was placed in, which
-        // is the same space the box is expressed in.
+        // Where this fragment is on the screen, which is the space the clip is
+        // in, and where it is in the shape's own space, which is the space the
+        // gradient was placed in. The two are one point when nothing is
+        // transformed.
         auto fragPosition = varying(position);
-        auto fragGradient = varying(gradient);
-        auto fragGradientRamp = varying(gradientRamp);
-        auto fragFlags = varying(flags);
-        auto fragCaster = varying(caster);
+        auto fragShapePosition = varying(placed);
+        auto fragGradient = varying(shape.gradient);
+        auto fragGradientRamp = varying(shape.gradientRamp);
+        auto fragFlags = varying(shape.flags);
+        auto fragCaster = varying(shape.caster);
 
         // Where in the atlas this fragment reads. A zero-sized rect collapses
         // to one texel however big the quad is, which is what an unmasked shape
@@ -228,7 +358,7 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
 
         // Half a device pixel each side of the edge, which is the widest ramp
         // that still reads as a hard edge rather than a blur.
-        auto hardEdge = clamp(0.5f - shapeDistance * pixelScale, 0.f, 1.f);
+        auto hardEdge = clamp(0.5f - shapeDistance * fragScale, 0.f, 1.f);
 
         // A shadow's edge, over a ramp as wide as twice its blur: the same
         // distance read through a curve instead of a line, which is what makes
@@ -274,7 +404,7 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
         auto casterRadius =
             max(0.f, shadowRadius + casterGrow) * step(0.001f, shadowRadius);
         auto casterDistance = roundedBox(casterLocal, casterHalf, casterRadius);
-        auto inCaster = clamp(0.5f - casterDistance * pixelScale, 0.f, 1.f);
+        auto inCaster = clamp(0.5f - casterDistance * fragScale, 0.f, 1.f);
 
         auto outerShadow = blurred * (1.f - inCaster);
         auto insetShadow = (1.f - blurred) * inCaster;
@@ -299,7 +429,7 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
         coverage = coverage * clip.coverage(fragPosition, maskAtlas);
 
         auto fill = gradientFill(fragColor,
-                                 fragPosition,
+                                 fragShapePosition,
                                  fragGradient,
                                  fragGradientRamp,
                                  fragFlags.w(),
@@ -310,17 +440,256 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
 
     void reflectMembers(GPU::ShaderVisitor& visitor) override
     {
-        EACP_GPU_FIELDS(visitor, screenSize, pixelScale)
+        EACP_GPU_FIELDS(
+            visitor, screenSize, pixelScale, opaqueUV, viewLinear, viewOffset)
+        EACP_GPU_FIELDS(visitor, orderBase)
         clip.reflect(visitor);
-        EACP_GPU_FIELDS(visitor, maskAtlas, gradientRamps)
+        EACP_GPU_FIELDS(
+            visitor, maskAtlas, gradientRamps, transforms, records, order)
     }
+
+    void setFrameState(const ShapeBatch& batch, const GPU::Buffer& transformBuffer)
+    {
+        auto view = batch.viewTransform;
+        auto atlasOpaque = batch.atlas.getOpaqueUV();
+
+        screenSize = Array {batch.logicalSize.x, batch.logicalSize.y};
+        pixelScale = batch.pixelScale * view.getScaleFactor();
+        opaqueUV =
+            Array {atlasOpaque.x, atlasOpaque.y, atlasOpaque.w, atlasOpaque.h};
+        viewLinear = Array {view.a, view.b, view.c, view.d};
+        viewOffset = Array {view.tx, view.ty, 0.f, 0.f};
+
+        clip.set(batch.clip, atlasOpaque);
+        maskAtlas = batch.atlas.getTexture();
+        gradientRamps = batch.ramps.getTexture();
+        transforms = transformBuffer;
+    }
+
+    void prepareFor(int sampleCount, GPU::PixelFormat colorFormat)
+    {
+        setVertices(shapeUnitQuad);
+
+        // Always blended: every edge this draws is a coverage ramp, and without
+        // blending the antialiasing would punch holes in whatever is behind it.
+        //
+        // The mode that accumulates the target's own alpha rather than
+        // weighting the source's by itself. Identical on the window, where the
+        // destination is already opaque, and the difference between a correct
+        // layer and one whose every antialiased edge composites too faintly --
+        // see Layer, which renders this same batch into a transparent texture.
+        prepare(sampleCount,
+                false,
+                GPU::PrimitiveTopology::Triangles,
+                GPU::BlendMode::AlphaBlendOntoTransparent,
+                colorFormat);
+    }
+
+    bool pullsRecords = false;
 
     GPU::Uniform<GPU::Float2> screenSize;
     GPU::Uniform<GPU::Float> pixelScale;
+    GPU::Uniform<GPU::Float4> opaqueUV;
+    GPU::Uniform<GPU::Float4> viewLinear;
+    GPU::Uniform<GPU::Float4> viewOffset;
+    GPU::Uniform<GPU::UInt> orderBase;
     GPUWidgets::ClipUniforms clip;
     GPU::Uniform<GPU::Texture2D> maskAtlas;
     GPU::Uniform<GPU::Texture2D> gradientRamps;
+    GPU::Uniform<GPU::InputBuffer> transforms;
+    GPU::Uniform<GPU::InputBuffer> records;
+    GPU::Uniform<GPU::UIntInputBuffer> order;
 };
+
+// Everything retaining keeps between frames: the blocks by key, their shapes,
+// transforms and paint order on the GPU, and the recordings open right now.
+//
+// A block's shapes are one run of the instance store. Where blocks were
+// retained inside it, its layout interleaves pieces of that run with the child
+// blocks, so drawing it again replays the same paint order without its draw
+// code. A frame's paint order is the instance indices of every block reached,
+// written into the order store, which uploads only the positions that differ
+// from the last frame's.
+struct ShapeBatch::Retained
+{
+    struct Entry;
+
+    struct Key
+    {
+        bool operator==(const Key& other) const = default;
+
+        std::uint64_t parent = 0;
+        std::uint64_t id = 0;
+        bool automatic = false;
+    };
+
+    struct KeyHash
+    {
+        std::size_t operator()(const Key& key) const
+        {
+            auto hash = mixKey(key.parent, key.id);
+            return (std::size_t) mixKey(hash, key.automatic ? 1u : 0u);
+        }
+    };
+
+    struct Piece
+    {
+        int begin = 0;
+        int count = 0;
+        Entry* child = nullptr;
+    };
+
+    struct Entry
+    {
+        std::uint64_t serial = 0;
+        std::optional<std::uint64_t> version;
+        GPU::RetainedRun run;
+        GPU::RetainedRun transformSlot;
+        Vector<Piece> layout;
+        AffineTransform local;
+        AffineTransform composed;
+        std::uint64_t visitedFrame = 0;
+        std::uint64_t epoch = 0;
+        std::uint32_t atlasGeneration = 0;
+        bool usesMask = false;
+    };
+
+    struct Recording
+    {
+        Entry* entry = nullptr;
+        Vector<ShapeInstance> captured;
+        Vector<Piece> layout;
+        int pieceStart = 0;
+        int unkeyedCount = 0;
+        bool usesMask = false;
+    };
+
+    Retained() { transforms.add(recordOf({})); }
+
+    static void closePiece(Recording& recording)
+    {
+        auto end = recording.captured.size();
+
+        if (end > recording.pieceStart)
+            recording.layout.add({recording.pieceStart, end - recording.pieceStart});
+
+        recording.pieceStart = end;
+    }
+
+    void setComposed(Entry& entry, const AffineTransform& composed)
+    {
+        if (entry.composed == composed)
+            return;
+
+        entry.composed = composed;
+
+        auto record = recordOf(composed);
+        stats.transformsChanged +=
+            transforms.write(entry.transformSlot.offset, &record, 1);
+    }
+
+    // A block drawn again without its draw code keeps every block inside it,
+    // moved along with it.
+    void keepChildren(Entry& entry)
+    {
+        for (auto& piece: entry.layout)
+        {
+            if (piece.child == nullptr)
+                continue;
+
+            auto& child = *piece.child;
+            child.visitedFrame = frame;
+            ++stats.visited;
+            setComposed(child, child.local.then(entry.composed));
+            keepChildren(child);
+        }
+    }
+
+    void appendPieces(const Entry& entry)
+    {
+        for (auto& piece: entry.layout)
+        {
+            if (piece.child != nullptr)
+            {
+                appendPieces(*piece.child);
+                continue;
+            }
+
+            auto first = entry.run.offset + piece.begin;
+
+            for (auto index = 0; index < piece.count; ++index)
+                pendingOrder.add((std::uint32_t) (first + index));
+        }
+    }
+
+    void deferRelease(Entry& entry)
+    {
+        deferredRuns.add(entry.run);
+        deferredSlots.add(entry.transformSlot);
+    }
+
+    // Runs freed during a frame are taken again only once the device has moved
+    // on to another one, so a run is never rewritten under a draw recorded
+    // earlier in the frame that freed it.
+    void releaseDeferred()
+    {
+        for (auto& run: deferredRuns)
+            instances.release(run);
+
+        for (auto& slot: deferredSlots)
+            transforms.release(slot);
+
+        deferredRuns.clear();
+        deferredSlots.clear();
+    }
+
+    void freeUnvisited()
+    {
+        for (auto it = entries.begin(); it != entries.end();)
+        {
+            if (it->second.visitedFrame == frame)
+            {
+                ++it;
+                continue;
+            }
+
+            deferRelease(it->second);
+            ++stats.freed;
+            it = entries.erase(it);
+        }
+    }
+
+    std::unique_ptr<Program> program;
+    GPU::RetainedInstances<ShapeInstance> instances;
+    GPU::RetainedInstances<TransformRecord> transforms;
+    GPU::RetainedInstances<std::uint32_t> order;
+
+    std::unordered_map<Key, Entry, KeyHash> entries;
+    Vector<Recording> recordings;
+    Vector<std::uint32_t> pendingOrder;
+    Vector<GPU::RetainedRun> deferredRuns;
+    Vector<GPU::RetainedRun> deferredSlots;
+
+    int orderCursor = 0;
+    int rootUnkeyedCount = 0;
+    std::uint64_t frame = 0;
+    std::uint64_t deviceFrame = ~std::uint64_t {0};
+    std::uint64_t epoch = 1;
+    std::uint64_t nextSerial = 1;
+    RetainStats stats;
+};
+
+ShapeBatch::RetainScope::RetainScope(ShapeBatch& batchToUse, bool isRecording)
+    : batch(batchToUse)
+    , recording(isRecording)
+{
+}
+
+ShapeBatch::RetainScope::~RetainScope()
+{
+    if (recording)
+        batch.closeRecording();
+}
 
 ShapeBatch::ShapeBatch(const CoverageAtlas& atlasToUse,
                        GradientRamps& rampsToUse,
@@ -335,22 +704,9 @@ ShapeBatch::ShapeBatch(const CoverageAtlas& atlasToUse,
     , sampleCount(sampleCountToUse)
     , colorFormat(colorFormatToUse)
 {
-    program.create();
-    program->setVertices(shapeUnitQuad);
-
-    // Always blended: every edge this draws is a coverage ramp, and without
-    // blending the antialiasing would punch holes in whatever is behind it.
-    //
-    // The mode that accumulates the target's own alpha rather than weighting the
-    // source's by itself. Identical on the window, where the destination is
-    // already opaque, and the difference between a correct layer and one whose
-    // every antialiased edge composites too faintly -- see Layer, which renders
-    // this same batch into a transparent texture.
-    program->prepare(sampleCount,
-                     false,
-                     GPU::PrimitiveTopology::Triangles,
-                     GPU::BlendMode::AlphaBlendOntoTransparent,
-                     colorFormat);
+    program.create(false);
+    program->prepareFor(sampleCount, colorFormat);
+    retained.create();
 }
 
 ShapeBatch::~ShapeBatch()
@@ -360,10 +716,35 @@ ShapeBatch::~ShapeBatch()
 
 void ShapeBatch::begin(GPU::RenderPass& passToUse)
 {
+    begin(passToUse, {});
+}
+
+void ShapeBatch::begin(GPU::RenderPass& passToUse, const AffineTransform& view)
+{
     detach();
 
     instances.clear();
     pass = &passToUse;
+    viewTransform = view;
+
+    auto& state = *retained;
+    auto deviceFrame = GPU::Device::shared().frameIndex();
+
+    // A second begin() on the same device frame carries on where the first
+    // left off in the order buffer, since draws the first one recorded still
+    // read the positions it wrote.
+    if (deviceFrame != state.deviceFrame || !GPU::Device::shared().isValid())
+    {
+        state.deviceFrame = deviceFrame;
+        state.orderCursor = 0;
+        state.releaseDeferred();
+    }
+
+    ++state.frame;
+    state.stats = {};
+    state.rootUnkeyedCount = 0;
+    state.pendingOrder.clear();
+    state.recordings.clear();
 
     passToUse.addParticipant(*this);
 }
@@ -371,6 +752,7 @@ void ShapeBatch::begin(GPU::RenderPass& passToUse)
 void ShapeBatch::end()
 {
     flush();
+    retained->freeUnvisited();
     detach();
 }
 
@@ -400,6 +782,15 @@ void ShapeBatch::setLogicalSize(Point size)
 void ShapeBatch::setPixelScale(float scale)
 {
     pixelScale = scale > 0.f ? scale : 1.f;
+}
+
+void ShapeBatch::setViewTransform(const AffineTransform& view)
+{
+    if (view == viewTransform)
+        return;
+
+    flush();
+    viewTransform = view;
 }
 
 void ShapeBatch::setScissorRect(const Rect& rectInPixels)
@@ -432,6 +823,12 @@ void ShapeBatch::setClipMask(const ClipMask& mask)
 
 void ShapeBatch::flush()
 {
+    flushImmediate();
+    flushRetained();
+}
+
+void ShapeBatch::flushImmediate()
+{
     if (instances.empty() || pass == nullptr)
         return;
 
@@ -440,168 +837,222 @@ void ShapeBatch::flush()
     // disturb a draw already recorded.
     ramps.commit();
 
-    program->screenSize = Array {logicalSize.x, logicalSize.y};
-    program->pixelScale = pixelScale;
+    auto& state = *retained;
 
-    program->clip.set(clip, atlas.getOpaqueUV());
-    program->maskAtlas = atlas.getTexture();
-    program->gradientRamps = ramps.getTexture();
+    program->setFrameState(*this, *state.transforms.sync());
     program->setInstances(1, instances.data(), instances.size());
 
     pass->drawInstanced(*program, instances.size());
+    ++state.stats.immediateDraws;
 
     instances.clear();
 }
 
-void ShapeBatch::addShape(Point origin,
-                          Point edgeX,
-                          Point edgeY,
-                          Point halfSize,
-                          const Color& color,
-                          const CornerRadii& radii,
-                          const BorderWidths& borders,
-                          const GradientFill& gradient)
+// Every block reached since the last draw, in paint order, as one draw: the
+// order buffer names their shapes wherever they lie in the record buffer.
+void ShapeBatch::flushRetained()
 {
-    if (halfSize.x <= 0.f || halfSize.y <= 0.f || color.a <= 0.f)
+    auto& state = *retained;
+    auto count = state.pendingOrder.size();
+
+    if (count == 0)
         return;
 
-    // Radii past what a side can hold are not rounder corners, they are a
-    // different shape -- and the field would fold through itself drawing it.
-    // One radius for all four comes out clamped to half the shorter side.
-    auto fitted =
-        fittedRadii({{0.f, 0.f, halfSize.x * 2.f, halfSize.y * 2.f}, radii});
-
-    auto widths = BorderWidths {std::max(0.f, borders.left),
-                                std::max(0.f, borders.top),
-                                std::max(0.f, borders.right),
-                                std::max(0.f, borders.bottom)};
-
-    // Widths that meet across the box leave no inside to cut out, so what is
-    // left is the box itself -- drawn as the fill it is, rather than as a ring
-    // around an inside of no size whose edge the ramp would still find.
-    auto swallowed = widths.left + widths.right >= halfSize.x * 2.f
-                     || widths.top + widths.bottom >= halfSize.y * 2.f;
-
-    auto isBorder = !widths.isEmpty() && !swallowed;
-
-    auto instance = ShapeInstance {};
-
-    instance.origin[0] = origin.x;
-    instance.origin[1] = origin.y;
-    instance.edgeX[0] = edgeX.x;
-    instance.edgeX[1] = edgeX.y;
-    instance.edgeY[0] = edgeY.x;
-    instance.edgeY[1] = edgeY.y;
-
-    instance.halfSize[0] = halfSize.x;
-    instance.halfSize[1] = halfSize.y;
-    instance.halfExtent[0] = halfSize.x + antialiasMargin;
-    instance.halfExtent[1] = halfSize.y + antialiasMargin;
-
-    instance.color[0] = color.r;
-    instance.color[1] = color.g;
-    instance.color[2] = color.b;
-    instance.color[3] = color.a;
-
-    setRadii(instance, fitted);
-
-    if (isBorder)
+    if (pass == nullptr)
     {
-        instance.borders[0] = widths.left;
-        instance.borders[1] = widths.top;
-        instance.borders[2] = widths.right;
-        instance.borders[3] = widths.bottom;
-        instance.flags[2] = 1.f;
+        state.pendingOrder.clear();
+        return;
     }
 
-    // Nothing masks a distance-field shape, so it reads the atlas's opaque
-    // texel and its own coverage survives untouched.
-    setMask(instance, atlas.getOpaqueUV());
-    setGradient(instance, gradient);
+    ramps.commit();
 
-    instances.add(instance);
+    state.order.write(state.orderCursor, state.pendingOrder.data(), count);
+
+    const auto* recordBuffer = state.instances.sync();
+    state.stats.instancesUploaded += state.instances.lastUploadCount();
+
+    const auto* orderBuffer = state.order.sync();
+    const auto* transformBuffer = state.transforms.sync();
+
+    if (!state.program)
+    {
+        state.program = std::make_unique<Program>(true);
+        state.program->prepareFor(sampleCount, colorFormat);
+    }
+
+    auto& retainedProgram = *state.program;
+
+    retainedProgram.setFrameState(*this, *transformBuffer);
+    retainedProgram.records = *recordBuffer;
+    retainedProgram.order = *orderBuffer;
+    retainedProgram.orderBase = (std::uint32_t) state.orderCursor;
+
+    pass->drawInstanced(retainedProgram, count);
+    ++state.stats.retainedDraws;
+
+    state.orderCursor += count;
+    state.pendingOrder.clear();
 }
 
-void ShapeBatch::setMask(ShapeInstance& instance, const Rect& maskUV)
+ShapeBuilder ShapeBatch::builder()
 {
-    instance.mask[0] = maskUV.x;
-    instance.mask[1] = maskUV.y;
-    instance.mask[2] = maskUV.w;
-    instance.mask[3] = maskUV.h;
+    auto& state = *retained;
+
+    if (!state.recordings.empty())
+    {
+        auto& recording = state.recordings.back();
+        return ShapeBuilder {recording.captured,
+                             recording.entry->transformSlot.offset};
+    }
+
+    flushRetained();
+    return ShapeBuilder {instances};
 }
 
-void ShapeBatch::setRadii(ShapeInstance& instance, const CornerRadii& radii)
+ShapeBatch::RetainScope ShapeBatch::retain(const DrawKey& key,
+                                           const AffineTransform& transform)
 {
-    instance.radii[0] = radii.topLeft;
-    instance.radii[1] = radii.topRight;
-    instance.radii[2] = radii.bottomRight;
-    instance.radii[3] = radii.bottomLeft;
+    return open(key, false, transform);
 }
 
-void ShapeBatch::setGradient(ShapeInstance& instance, const GradientFill& gradient)
+ShapeBatch::RetainScope ShapeBatch::retain()
 {
-    instance.flags[3] =
-        packGradient(gradient, instance.gradient, instance.gradientRamp);
+    return retainUnkeyed({});
 }
 
-void ShapeBatch::fillMask(const Rect& rect,
-                          const Color& color,
-                          const Rect& maskUV,
-                          const GradientFill& gradient)
+ShapeBatch::RetainScope ShapeBatch::retainUnkeyed(const AffineTransform& transform)
 {
-    if (rect.w <= 0.f || rect.h <= 0.f || color.a <= 0.f)
+    auto& state = *retained;
+    auto& counter = state.recordings.empty() ? state.rootUnkeyedCount
+                                             : state.recordings.back().unkeyedCount;
+
+    return open({(std::uint64_t) counter++, std::nullopt}, true, transform);
+}
+
+ShapeBatch::RetainScope ShapeBatch::open(const DrawKey& key,
+                                         bool automatic,
+                                         const AffineTransform& transform)
+{
+    auto& state = *retained;
+    auto* parentRecording =
+        state.recordings.empty() ? nullptr : &state.recordings.back();
+    auto* parent = parentRecording != nullptr ? parentRecording->entry : nullptr;
+
+    auto entryKey =
+        Retained::Key {parent != nullptr ? parent->serial : 0, key.id, automatic};
+    auto [found, isNew] = state.entries.try_emplace(entryKey);
+    auto& entry = found->second;
+
+    assert(entry.visitedFrame != state.frame
+           && "a retained block's id must be unique within its scope");
+
+    auto composed = parent != nullptr ? transform.then(parent->composed) : transform;
+
+    if (isNew)
+    {
+        auto record = recordOf(composed);
+        entry.serial = state.nextSerial++;
+        entry.transformSlot = state.transforms.add(record);
+        entry.composed = composed;
+        ++state.stats.transformsChanged;
+    }
+    else
+    {
+        state.setComposed(entry, composed);
+    }
+
+    entry.local = transform;
+    entry.visitedFrame = state.frame;
+    ++state.stats.visited;
+
+    auto atlasMoved = entry.usesMask && entry.atlasGeneration != atlas.generation();
+    auto mustRecord = isNew || !key.version.has_value()
+                      || entry.version != key.version || entry.epoch != state.epoch
+                      || atlasMoved;
+
+    if (parentRecording != nullptr)
+    {
+        Retained::closePiece(*parentRecording);
+        parentRecording->layout.add({0, 0, &entry});
+        parentRecording->usesMask = parentRecording->usesMask || entry.usesMask;
+    }
+
+    if (!mustRecord)
+    {
+        state.keepChildren(entry);
+
+        if (parent == nullptr)
+        {
+            flushImmediate();
+            state.appendPieces(entry);
+        }
+
+        return {*this, false};
+    }
+
+    entry.version = key.version;
+    ++state.stats.recorded;
+
+    auto& recording = state.recordings.create();
+    recording.entry = &entry;
+
+    return {*this, true};
+}
+
+void ShapeBatch::closeRecording()
+{
+    auto& state = *retained;
+    assert(!state.recordings.empty() && "a retain scope outlived its frame");
+
+    auto recording = std::move(state.recordings.back());
+    state.recordings.pop_back();
+
+    Retained::closePiece(recording);
+
+    auto& entry = *recording.entry;
+    const auto& captured = recording.captured;
+
+    if (captured.size() == entry.run.count)
+    {
+        state.stats.instancesChanged += state.instances.write(
+            entry.run.offset, captured.data(), captured.size());
+    }
+    else
+    {
+        state.deferredRuns.add(entry.run);
+        entry.run = state.instances.add(captured.data(), captured.size());
+        state.stats.instancesChanged += captured.size();
+    }
+
+    entry.layout = std::move(recording.layout);
+    entry.epoch = state.epoch;
+    entry.atlasGeneration = atlas.generation();
+    entry.usesMask = recording.usesMask;
+
+    if (!state.recordings.empty())
+    {
+        auto& parentRecording = state.recordings.back();
+        parentRecording.usesMask = parentRecording.usesMask || entry.usesMask;
         return;
+    }
 
-    auto instance = ShapeInstance {};
-
-    // The quad is the mask's own footprint exactly - no margin, since the soft
-    // edge is already in the coverage rather than something the field adds.
-    instance.origin[0] = rect.x;
-    instance.origin[1] = rect.y;
-    instance.edgeX[0] = rect.w;
-    instance.edgeX[1] = 0.f;
-    instance.edgeY[0] = 0.f;
-    instance.edgeY[1] = rect.h;
-
-    instance.halfExtent[0] = rect.w * 0.5f;
-    instance.halfExtent[1] = rect.h * 0.5f;
-
-    // A field box larger than the quad by the ramp's own width, so every
-    // fragment lands well inside it and the distance term multiplies by one.
-    // The mask is then the only thing deciding coverage, which is what a path
-    // rasterized to the exact fraction of each pixel it covers needs.
-    instance.halfSize[0] = instance.halfExtent[0] + antialiasMargin;
-    instance.halfSize[1] = instance.halfExtent[1] + antialiasMargin;
-
-    instance.color[0] = color.r;
-    instance.color[1] = color.g;
-    instance.color[2] = color.b;
-    instance.color[3] = color.a;
-
-    setMask(instance, maskUV);
-    setGradient(instance, gradient);
-
-    instances.add(instance);
+    flushImmediate();
+    state.appendPieces(entry);
 }
 
-void ShapeBatch::addAxisAlignedShape(const Rect& rect,
-                                     const Color& color,
-                                     const CornerRadii& radii,
-                                     const BorderWidths& borders,
-                                     const GradientFill& gradient)
+void ShapeBatch::invalidateAll()
 {
-    auto halfSize = Point {rect.w * 0.5f, rect.h * 0.5f};
-    auto grownWidth = rect.w + antialiasMargin * 2.f;
-    auto grownHeight = rect.h + antialiasMargin * 2.f;
+    ++retained->epoch;
+}
 
-    addShape({rect.x - antialiasMargin, rect.y - antialiasMargin},
-             {grownWidth, 0.f},
-             {0.f, grownHeight},
-             halfSize,
-             color,
-             radii,
-             borders,
-             gradient);
+const RetainStats& ShapeBatch::getRetainStats() const
+{
+    return retained->stats;
+}
+
+int ShapeBatch::getRetainedCount() const
+{
+    return (int) retained->entries.size();
 }
 
 void ShapeBatch::fillRect(const Rect& rect,
@@ -609,7 +1060,7 @@ void ShapeBatch::fillRect(const Rect& rect,
                           float cornerRadius,
                           const GradientFill& gradient)
 {
-    fillRect(rect, color, CornerRadii::all(cornerRadius), gradient);
+    builder().fillRect(rect, color, cornerRadius, gradient);
 }
 
 void ShapeBatch::fillRect(const Rect& rect,
@@ -617,92 +1068,7 @@ void ShapeBatch::fillRect(const Rect& rect,
                           const CornerRadii& radii,
                           const GradientFill& gradient)
 {
-    addAxisAlignedShape(rect, color, radii, {}, gradient);
-}
-
-void ShapeBatch::fillShadow(const ShadowShape& shadow,
-                            const Color& color,
-                            const GradientFill& gradient)
-{
-    const auto& box = shadow.box;
-
-    if (box.w <= 0.f || box.h <= 0.f || color.a <= 0.f)
-        return;
-
-    // Where the shadow itself falls: the box moved by the offset, and let out
-    // past it by the spread -- or, inset, held in from it by the spread. A
-    // spread that swallows the box leaves a sliver rather than nothing, which
-    // is what an inset shadow deep enough to fill its box asks for.
-    auto grow = shadow.inset ? -shadow.spread : shadow.spread;
-    auto blur = std::max(0.f, shadow.blurRadius);
-
-    auto half = Point {std::max(0.01f, box.w * 0.5f + grow),
-                       std::max(0.01f, box.h * 0.5f + grow)};
-
-    if (!shadow.inset && (box.w * 0.5f + grow <= 0.f || box.h * 0.5f + grow <= 0.f))
-        return;
-
-    // Let out with the box, so a spread rounds nothing that was square and a
-    // rounded box keeps the shape of its corners however far its shadow
-    // reaches. The shader reads the caster's radii back out of these.
-    auto grown = [grow](float radius)
-    { return radius > 0.f ? std::max(0.f, radius + grow) : 0.f; };
-
-    const auto& radii = shadow.radii;
-
-    auto fitted = fittedRadii({{0.f, 0.f, half.x * 2.f, half.y * 2.f},
-                               {grown(radii.topLeft),
-                                grown(radii.topRight),
-                                grown(radii.bottomRight),
-                                grown(radii.bottomLeft)}});
-
-    auto centre = Point {box.x + box.w * 0.5f + shadow.offset.x,
-                         box.y + box.h * 0.5f + shadow.offset.y};
-
-    // The quad, centred on the shadow as every shape's quad is centred on its
-    // own field: as far as the blur reaches past an outer shadow, and as far
-    // as the box it is held inside for an inset one.
-    auto reach = shadow.inset ? Point {box.w * 0.5f + std::abs(shadow.offset.x),
-                                       box.h * 0.5f + std::abs(shadow.offset.y)}
-                              : Point {half.x + blur, half.y + blur};
-
-    auto instance = ShapeInstance {};
-
-    instance.origin[0] = centre.x - reach.x - antialiasMargin;
-    instance.origin[1] = centre.y - reach.y - antialiasMargin;
-    instance.edgeX[0] = (reach.x + antialiasMargin) * 2.f;
-    instance.edgeY[1] = (reach.y + antialiasMargin) * 2.f;
-
-    instance.halfSize[0] = half.x;
-    instance.halfSize[1] = half.y;
-    instance.halfExtent[0] = reach.x + antialiasMargin;
-    instance.halfExtent[1] = reach.y + antialiasMargin;
-
-    instance.color[0] = color.r;
-    instance.color[1] = color.g;
-    instance.color[2] = color.b;
-    instance.color[3] = color.a;
-
-    setRadii(instance, fitted);
-
-    // One over twice the blur, so the ramp runs from opaque a blur inside the
-    // shadow's edge to nothing a blur outside it; and the flag that chooses
-    // it, which the CPU knows and the fragment stage would otherwise compare
-    // for.
-    instance.flags[0] = blur > 0.f ? 0.5f / blur : 0.f;
-    instance.flags[1] = 1.f;
-
-    // The box that cast it, against the shadow's own centre: where the shadow
-    // is not drawn.
-    instance.caster[0] = -shadow.offset.x;
-    instance.caster[1] = -shadow.offset.y;
-    instance.caster[2] = -grow;
-    instance.caster[3] = shadow.inset ? 1.f : 0.f;
-
-    setMask(instance, atlas.getOpaqueUV());
-    setGradient(instance, gradient);
-
-    instances.add(instance);
+    builder().fillRect(rect, color, radii, gradient);
 }
 
 void ShapeBatch::drawRect(const Rect& rect,
@@ -711,11 +1077,7 @@ void ShapeBatch::drawRect(const Rect& rect,
                           float cornerRadius,
                           const GradientFill& gradient)
 {
-    drawRect(rect,
-             color,
-             BorderWidths::all(thickness),
-             CornerRadii::all(cornerRadius),
-             gradient);
+    builder().drawRect(rect, color, thickness, cornerRadius, gradient);
 }
 
 void ShapeBatch::drawRect(const Rect& rect,
@@ -724,12 +1086,7 @@ void ShapeBatch::drawRect(const Rect& rect,
                           const CornerRadii& radii,
                           const GradientFill& gradient)
 {
-    if (widths.isEmpty())
-        return;
-
-    // Drawn inside the edges, so the outline of a rect never grows it. The field
-    // is measured from the rect's own boundary, so the ring lands within it.
-    addAxisAlignedShape(rect, color, radii, widths, gradient);
+    builder().drawRect(rect, color, widths, radii, gradient);
 }
 
 void ShapeBatch::drawLine(Point a,
@@ -738,53 +1095,38 @@ void ShapeBatch::drawLine(Point a,
                           float thickness,
                           const GradientFill& gradient)
 {
-    if (thickness <= 0.f)
-        return;
+    builder().drawLine(a, b, color, thickness, gradient);
+}
 
-    auto delta = Point {b.x - a.x, b.y - a.y};
-    auto length = std::sqrt(delta.x * delta.x + delta.y * delta.y);
+void ShapeBatch::fillShadow(const ShadowShape& shadow,
+                            const Color& color,
+                            const GradientFill& gradient)
+{
+    builder().fillShadow(shadow, color, gradient);
+}
 
-    if (length <= 0.f)
-        return;
+void ShapeBatch::fillMask(const Rect& rect,
+                          const Color& color,
+                          const Rect& maskUV,
+                          const GradientFill& gradient)
+{
+    auto& state = *retained;
 
-    auto along = normalized(delta);
-    auto across = Point {-along.y, along.x};
+    if (!state.recordings.empty())
+        state.recordings.back().usesMask = true;
 
-    auto halfLength = length * 0.5f;
-    auto halfThickness = thickness * 0.5f;
-
-    auto grownLength = length + antialiasMargin * 2.f;
-    auto grownThickness = thickness + antialiasMargin * 2.f;
-
-    // The grown quad's first corner: back off from the line's midpoint by half
-    // the grown span along each of its own axes.
-    auto midpoint = Point {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f};
-
-    auto origin = Point {midpoint.x - along.x * grownLength * 0.5f
-                             - across.x * grownThickness * 0.5f,
-                         midpoint.y - along.y * grownLength * 0.5f
-                             - across.y * grownThickness * 0.5f};
-
-    // A radius of half the thickness rounds the ends into caps, which is what a
-    // line drawn by hand has and what a square-ended one visibly lacks.
-    addShape(origin,
-             {along.x * grownLength, along.y * grownLength},
-             {across.x * grownThickness, across.y * grownThickness},
-             {halfLength, halfThickness},
-             color,
-             CornerRadii::all(halfThickness),
-             {},
-             gradient);
+    builder().fillMask(rect, color, maskUV, gradient);
 }
 
 void ShapeBatch::forEachShaderGraph(const GPU::ShaderGraphVisitor& visit)
 {
-    visit(Program {}.graph());
+    visit(Program {false}.graph());
+    visit(Program {true}.graph());
 }
 
 bool ShapeBatch::isEmpty() const
 {
-    return instances.empty();
+    return instances.empty() && retained->pendingOrder.empty();
 }
 
 const CoverageAtlas& ShapeBatch::getAtlas() const

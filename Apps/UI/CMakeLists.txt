@@ -56,6 +56,11 @@ add_subdirectory(TouchDemo)
 # fifteen buttons and six axes named as the controller's family prints them.
 add_subdirectory(GamepadDemo)
 
+# ShapeBatch's retained blocks in a plain GPUView: thousands of static tiles
+# recorded once, spinners that change only their transform, immediate overlays
+# on top, and per-frame counts of what was recorded, uploaded and drawn.
+add_subdirectory(RetainedShapes)
+
 # A gallery of SVG documents through the component tier, one at a time, with
 # what each one costs the coverage atlas read out beneath it.
 add_subdirectory(SVGDocument)
