@@ -45,9 +45,9 @@ if (CMAKE_HOST_APPLE)
     add_subdirectory(AppleSetup)
 endif ()
 
-# A host project configured with this build's compiler, which a cross-compile
-# (the web's em++ among them) cannot stand in for; nor does it precompile.
-if (NOT CMAKE_CROSSCOMPILING)
+# A host project configured with this build's compiler, which the web's em++
+# cannot stand in for; nor does the web precompile.
+if (NOT EMSCRIPTEN)
     add_subdirectory(PrecompiledShaders)
 endif ()
 
