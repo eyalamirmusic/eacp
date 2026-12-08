@@ -6,7 +6,8 @@ endif ()
 
 project(eacp VERSION 0.1.0 LANGUAGES C CXX)
 
-if (CMAKE_SIZEOF_VOID_P EQUAL 4)
+# The web is wasm32 by design: wasm64 is not what browsers run by default.
+if (CMAKE_SIZEOF_VOID_P EQUAL 4 AND NOT EMSCRIPTEN)
     message(FATAL_ERROR
             "eacp requires a 64-bit toolchain (x64 or ARM64), but the "
             "selected compiler targets 32-bit "
@@ -27,6 +28,12 @@ endif ()
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/CMake")
 
 include(ConfigureLog)
+
+# Before any target, dependencies included: every object in a web link has to
+# be compiled with the same exception model.
+if (EMSCRIPTEN)
+    include(Web)
+endif ()
 
 option(EACP_UNITY_BUILD "Compile eacp libraries as CMake unity builds" OFF)
 option(EACP_UNITY_BUILD_TESTS "Compile the test executables as unity builds" OFF)
@@ -78,21 +85,36 @@ endif ()
 #                    WebKitGTK 4.1 or WPE WebKit where pkg-config finds one;
 #                    EACP_LINUX_WEBVIEW says which).
 #   EACP_HAS_COREML  a Core ML runtime: the ML module's runner.
+#   EACP_HAS_THREADS threads a body can run on: Thread, the pool's threads.
+#   EACP_HAS_SOCKETS sockets of our own: the servers, TCP, IPC, the RPC
+#                    transports over them.
+set(EACP_HAS_THREADS ON)
+
+if (EMSCRIPTEN)
+    set(EACP_HAS_THREADS OFF)
+endif ()
+
+set(EACP_HAS_SOCKETS ON)
+
+if (EMSCRIPTEN)
+    set(EACP_HAS_SOCKETS OFF)
+endif ()
+
 set(EACP_HAS_DRAW OFF)
 
-if (EACP_BUILD_GRAPHICS AND (APPLE OR WIN32 OR LINUX OR ANDROID))
+if (EACP_BUILD_GRAPHICS AND (APPLE OR WIN32 OR LINUX OR ANDROID OR EMSCRIPTEN))
     set(EACP_HAS_DRAW ON)
 endif ()
 
 set(EACP_HAS_GPU OFF)
 
-if (EACP_HAS_DRAW AND (APPLE OR WIN32 OR LINUX OR ANDROID))
+if (EACP_HAS_DRAW AND (APPLE OR WIN32 OR LINUX OR ANDROID OR EMSCRIPTEN))
     set(EACP_HAS_GPU ON)
 endif ()
 
 set(EACP_HAS_TEXT OFF)
 
-if (EACP_HAS_GPU AND (APPLE OR WIN32 OR LINUX OR ANDROID))
+if (EACP_HAS_GPU AND (APPLE OR WIN32 OR LINUX OR ANDROID OR EMSCRIPTEN))
     set(EACP_HAS_TEXT ON)
 endif ()
 
@@ -163,12 +185,13 @@ if (EACP_HAS_GPU AND APPLE)
     set(EACP_HAS_COREML ON)
 endif ()
 
-# The same seven, published to the cache so a project that pulls eacp in with
+# The same nine, published to the cache so a project that pulls eacp in with
 # add_subdirectory or CPM -- where these normal variables stay in eacp's own
 # scope -- can read them after the call. INTERNAL forces the value on every
 # configure, so the cache always holds what was decided just above, never a
 # stale answer from an earlier run.
-foreach (capability IN ITEMS DRAW GPU TEXT CONTEXT CAPTURE WEBVIEW COREML)
+foreach (capability IN ITEMS
+        THREADS SOCKETS DRAW GPU TEXT CONTEXT CAPTURE WEBVIEW COREML)
     set(EACP_HAS_${capability} ${EACP_HAS_${capability}} CACHE INTERNAL
             "Whether eacp built with the ${capability} capability")
 endforeach ()

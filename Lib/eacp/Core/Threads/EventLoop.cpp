@@ -35,6 +35,14 @@ bool runEventLoopUntil(const std::function<bool()>& ready,
     if (ready())
         return true;
 
+    // A positive timeout would be refused, by throwing where the executable
+    // has no nested pump: one pass over what is queued is all it can do.
+    if (!canWaitForEventLoop())
+    {
+        runEventLoopFor(Time::MS {0});
+        return ready();
+    }
+
     auto deadline = Time::Deadline {timeout};
 
     while (!deadline.expired())
@@ -49,6 +57,13 @@ bool runEventLoopUntil(const std::function<bool()>& ready,
     return ready();
 }
 
+#if !defined(__EMSCRIPTEN__)
+bool canWaitForEventLoop()
+{
+    return true;
+}
+#endif
+
 // callAsync runs callbacks in the order they were posted on every platform, so
 // once a marker posted now has run, so has everything posted before it.
 bool flushMessageThread(Time::MS timeout)
@@ -57,6 +72,12 @@ bool flushMessageThread(Time::MS timeout)
 
     auto markerRan = std::make_shared<bool>(false);
     callAsync([markerRan] { *markerRan = true; });
+
+    if (!canWaitForEventLoop())
+    {
+        runEventLoopFor(Time::MS {0});
+        return *markerRan;
+    }
 
     return runEventLoopUntil(
         [&markerRan] { return *markerRan; }, timeout, Time::MS {1});

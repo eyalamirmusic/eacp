@@ -17,7 +17,8 @@ per clone with `git config core.hooksPath .githooks`.
 eacp is a cross-platform GUI/graphics framework written in modern C++20 with
 Objective-C++ interop. It provides abstractions for application lifecycle,
 graphics rendering, threading, GPU, and networking, on macOS, iOS, Windows,
-Linux (Wayland/X11, Vulkan, FreeType) and Android (NativeActivity, Vulkan).
+Linux (Wayland/X11, Vulkan, FreeType), Android (NativeActivity, Vulkan) and
+the web (Emscripten wasm32: a `<canvas>`, WebGPU, FreeType, one thread).
 
 `README.md` is written for users of the library — interface, capabilities and
 usage — and stays free of build-system and implementation detail. In-depth
@@ -28,8 +29,9 @@ the README.
 ## Platform coverage
 
 `Lib`, `Apps` and `Tests` gate on the capability variables `EACP_HAS_DRAW`,
-`_GPU`, `_TEXT`, `_CONTEXT`, `_CAPTURE`, `_WEBVIEW` and `_COREML` (set once in
-the top-level `CMakeLists.txt`), never on a platform test of their own. Which
+`_GPU`, `_TEXT`, `_CONTEXT`, `_CAPTURE`, `_WEBVIEW`, `_COREML`, `_THREADS` and
+`_SOCKETS` (set once in the top-level `CMakeLists.txt`), never on a platform
+test of their own; `_THREADS` and `_SOCKETS` are off only on the web. Which
 platform has which, and what builds everywhere: `Docs/Build.md`, "Capability
 variables".
 
@@ -70,6 +72,8 @@ Every option in full: `Docs/Build.md`, "Options". The ones Claude acts on:
   shows every collision at once.
 - `EACP_CI_BUILD` turns all unity flags on: for reproducing CI only, never for
   LSP-backed work.
+- Web builds (`emcmake cmake`) have options of their own: `Docs/Build.md`,
+  "Web".
 
 A local Miro or ESIMD checkout (`-DCPM_<Name>_SOURCE=$HOME/...`, `$HOME` not
 `~`): `Docs/Build.md`, "A local Miro source" (ESIMD's flag is under
@@ -81,7 +85,8 @@ New source files are added directly to the module's CMakeLists.txt under the
 appropriate `target_sources(...)` call. Platform-specific sources go inside the
 matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch, and carry the platform as a
 suffix: `Thing-Linux.cpp`, `-Windows`, `-Android`, `-iOS`, `-macOS`, `-Apple`,
-`-Posix` (`.mm` for Objective-C++). CMake's `ANDROID` is checked before `UNIX`.
+`-Posix`, `-Web` (`.mm` for Objective-C++). CMake's `ANDROID` and `EMSCRIPTEN`
+are checked before `UNIX`, which both also set.
 
 ## Must-know rules
 
@@ -100,6 +105,11 @@ suffix: `Thing-Linux.cpp`, `-Windows`, `-Android`, `-iOS`, `-macOS`, `-Apple`,
   `Apps::run<T>()` (or `Graphics::runWindowedApp<MyView>()` for one view).
 - Linux: code that means the Vulkan backend and its GLSL asks
   `Platform::isLinuxFamily()`, not `isLinux()` (desktop Linux alone).
+- Web: code that needs a thread asks `Platform::hasThreads()` (`Thread`
+  refuses to start without one, `launch` and `ThreadPool` fall back to the
+  main loop); blocking waits (`runEventLoopFor`, blocking HTTP,
+  `OnlineResource::fetch`) exist only in executables linking
+  `eacp-core-nested-pump` (`eacp_add_app(... NESTED_PUMP)`).
 - `NativeChildSurface` and `Plugins/Reloadable.h` are included directly, never
   through the `Graphics.h`/`Core.h` umbrellas.
 - No eacp header may include fmt or miniz; format through `Strings::format`
@@ -130,8 +140,16 @@ suffix: `Thing-Linux.cpp`, `-Windows`, `-Android`, `-iOS`, `-macOS`, `-Apple`,
   permissions, activity lifecycle, Android Studio project) → `Docs/Android.md`,
   with configure options in `Docs/Build.md`, "Android", and the step-by-step
   build/run guide in `Apps/Android/README.md`
+- Web target (Emscripten build and `eacp_web_executable`, host pages and
+  `web-gallery`, the browser loop and `run()`/`quit()`, the nested pump,
+  threadless fallbacks, `fetch()`/`WebSocket` limits, canvas windows and
+  input, WebGPU, bundled fonts, the node and headless-Chrome test suites) →
+  `Docs/Web.md` (its open items and roadmap under "Not there yet"), with
+  configure options in `Docs/Build.md`, "Web", and the WebGPU backend in
+  `Lib/eacp/GPU/README.md`, "The web"
 - GPU module: backends, shaders, precompiled shaders, frame redirect, CPU
-  compute semantics, DXC at run time, Vulkan detail → `Lib/eacp/GPU/README.md`
+  compute semantics, DXC at run time, Vulkan and WebGPU detail →
+  `Lib/eacp/GPU/README.md`
 - `UI::GPUComponent`, component trees and widgets → `Lib/eacp/UI/README.md`
 - ML (`ML::Graph`, Core ML `ML::Model`, cache, design record) →
   `Lib/eacp/ML/README.md`

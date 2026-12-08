@@ -5,7 +5,10 @@
 #include <eacp/Core/Utils/Format.h>
 
 #include <algorithm>
+#include <bit>
 #include <cassert>
+#include <cmath>
+#include <cstdint>
 #include <span>
 #include <string_view>
 
@@ -24,6 +27,20 @@ std::string formatShaderFloatLiteral(float value)
     return text;
 }
 
+std::string formatWgslFloatLiteral(float value, bool half)
+{
+    if (std::isfinite(value))
+        return formatShaderFloatLiteral(value) + (half ? "h" : "");
+
+    // Through a function, so the value is not a constant expression, which WGSL
+    // refuses to evaluate to one that is not finite.
+    auto bits = Strings::format("bitcast<f32>({}({}u))",
+                                wgslRuntimeBitsHelper,
+                                std::bit_cast<std::uint32_t>(value));
+
+    return half ? Strings::format("f16({})", bits) : bits;
+}
+
 struct BuiltinRename
 {
     std::string_view canonical;
@@ -35,6 +52,8 @@ constexpr auto hlslPrefixRenames = Array<BuiltinRename, 2> {
 
 constexpr auto glslPrefixRenames = Array<BuiltinRename, 2> {
     {"as_type<uint", "floatBitsToUint"}, {"as_type<float", "uintBitsToFloat"}};
+
+constexpr auto bitcastPrefix = std::string_view {"as_type<"};
 
 std::string_view findExactRename(std::span<const BuiltinRename> renames,
                                  const std::string& name)
@@ -71,6 +90,8 @@ std::string_view findBuiltinSpelling(Backend backend, const std::string& name)
             return builtin->spellings.hlsl;
         case Backend::Vulkan:
             return builtin->spellings.glsl;
+        case Backend::WebGPU:
+            return builtin->spellings.wgsl;
     }
 
     return {};
@@ -101,6 +122,14 @@ std::string_view findDialectRename(Backend backend, const std::string& name)
     if (backend == Backend::Metal)
         return findBuiltinSpelling(backend, name);
 
+    if (backend == Backend::WebGPU)
+    {
+        if (const auto* spelling = wgslTypeNameFor(name); spelling != nullptr)
+            return spelling;
+
+        return findBuiltinSpelling(backend, name);
+    }
+
     if (const auto* spelling = glslTypeNameFor(name); spelling != nullptr)
         return spelling;
 
@@ -128,8 +157,47 @@ std::string getRoundHalfFunction(ValueType type)
         "eacpRoundHalf{}x{}", matrixRows(type), matrixColumns(type));
 }
 
+// as_type<uint2>(x) is bitcast<vec2<u32>>(x).
+std::string getWgslBitcastName(const std::string& name)
+{
+    auto target = name.substr(bitcastPrefix.size());
+
+    if (!target.empty() && target.back() == '>')
+        target.pop_back();
+
+    const auto* spelling = wgslTypeNameFor(target);
+    return Strings::format("bitcast<{}>", spelling != nullptr ? spelling : target);
+}
+
+bool isWgslTypedHelper(const std::string& name, ValueType argument)
+{
+    if (hasBuiltinTrait(name, BuiltinTraits::wgslTypedHelper))
+        return true;
+
+    return isSignedInteger(argument)
+           && hasBuiltinTrait(name, BuiltinTraits::wgslSignedTypedHelper);
+}
+
+std::string getWgslTypedHelperName(const std::string& name, ValueType argument)
+{
+    if (!isWgslTypedHelper(name, argument))
+        return {};
+
+    auto renamed = findBuiltinSpelling(Backend::WebGPU, name);
+    auto base = renamed.empty() ? name : std::string(renamed);
+    return Strings::format("{}_{}", base, typeName(argument));
+}
+
+std::string getWgslMatrixDivideName(ValueType matrix)
+{
+    return Strings::format("eacpMatrixDivide_{}", typeName(matrix));
+}
+
 std::string getCallName(Backend backend, const std::string& name)
 {
+    if (backend == Backend::WebGPU && name.starts_with(bitcastPrefix))
+        return getWgslBitcastName(name);
+
     if (auto renamed = findDialectRename(backend, name); !renamed.empty())
         return std::string(renamed);
 
@@ -209,12 +277,15 @@ std::string_view getDialectTypeName(Backend backend, ValueType type)
     if (backend == Backend::Vulkan)
         return glslTypeName(type);
 
+    if (backend == Backend::WebGPU)
+        return wgslTypeName(type);
+
     return backend == Backend::DirectX ? hlslTypeName(type) : typeName(type);
 }
 
 std::string_view getHalfLiteralSuffix(Backend backend)
 {
-    if (backend == Backend::Metal)
+    if (backend == Backend::Metal || backend == Backend::WebGPU)
         return "h";
 
     return backend == Backend::Vulkan ? "hf" : "";

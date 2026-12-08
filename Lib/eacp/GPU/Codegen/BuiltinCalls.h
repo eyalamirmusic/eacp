@@ -140,7 +140,15 @@ enum : std::uint8_t
     // the scalar arguments of these are widened; MSL's fma takes one type
     // throughout. HLSL promotes a scalar itself.
     glslWidensScalars = 1 << 1,
-    metalWidensScalars = 1 << 2
+    metalWidensScalars = 1 << 2,
+
+    // WGSL has no overloading, so these are helpers defined once per argument
+    // type and named after it (getWgslTypedHelperName).
+    wgslTypedHelper = 1 << 3,
+
+    // WGSL's own function on an unsigned argument, but a typed helper as
+    // above on a signed one.
+    wgslSignedTypedHelper = 1 << 4
 };
 } // namespace BuiltinTraits
 
@@ -150,6 +158,7 @@ struct BuiltinSpellings
     std::string_view metal = {};
     std::string_view hlsl = {};
     std::string_view glsl = {};
+    std::string_view wgsl = {};
 };
 
 struct BuiltinInfo
@@ -169,6 +178,13 @@ inline constexpr auto builtinCount =
 // hyperbolics are helpers there (ShaderHelpers.cpp); Metal's own asinh, under
 // the fast math its library compiles with, cancels for a negative argument, so
 // it is a helper there too. GLSL has no log10.
+//
+// Most of eacp's bit and packing helpers are WGSL's own functions under their
+// own names. Chrome on Metal lowers WGSL's asinh to Metal's, so it is a helper
+// on WGSL too; the normalized packs stay helpers there, as Chrome on Metal
+// rounds them differently from WGSL's formula (ShaderWgslHelpers.cpp), and so
+// is a signed extractBits, whose count of zero gives -1 for a negative value
+// there rather than 0.
 inline constexpr auto builtinTable = []
 {
     using namespace BuiltinTraits;
@@ -177,6 +193,10 @@ inline constexpr auto builtinTable = []
 
     constexpr auto exact = halfExact;
     constexpr auto genType = glslWidensScalars;
+    constexpr auto typed = wgslTypedHelper;
+    constexpr auto signedTyped = wgslSignedTypedHelper;
+    constexpr auto wgsl = [](std::string_view name)
+    { return BuiltinSpellings {.wgsl = name}; };
 
     return std::array<BuiltinInfo, builtinCount> {{
         {Sin, "sin", 1, Math},
@@ -188,16 +208,26 @@ inline constexpr auto builtinTable = []
         {Sinh, "sinh", 1, Math},
         {Cosh, "cosh", 1, Math},
         {Tanh, "tanh", 1, Math},
-        {Asinh, "asinh", 1, Math, none, {.metal = "eacpAsinh", .hlsl = "eacpAsinh"}},
+        {Asinh,
+         "asinh",
+         1,
+         Math,
+         typed,
+         {.metal = "eacpAsinh", .hlsl = "eacpAsinh", .wgsl = "eacpAsinh"}},
         {Acosh, "acosh", 1, Math, none, {.hlsl = "eacpAcosh"}},
         {Atanh, "atanh", 1, Math, none, {.hlsl = "eacpAtanh"}},
         {Exp, "exp", 1, Math},
         {Exp2, "exp2", 1, Math},
         {Log, "log", 1, Math},
         {Log2, "log2", 1, Math},
-        {Log10, "log10", 1, Math, none, {.glsl = "eacpLog10"}},
+        {Log10, "log10", 1, Math, typed, {.glsl = "eacpLog10", .wgsl = "eacpLog10"}},
         {Sqrt, "sqrt", 1, Math},
-        {Rsqrt, "rsqrt", 1, Math, none, {.glsl = "inversesqrt"}},
+        {Rsqrt,
+         "rsqrt",
+         1,
+         Math,
+         none,
+         {.glsl = "inversesqrt", .wgsl = "inverseSqrt"}},
         {Floor, "floor", 1, Math, exact},
         {Ceil, "ceil", 1, Math, exact},
         {Trunc, "trunc", 1, Math, exact},
@@ -221,28 +251,73 @@ inline constexpr auto builtinTable = []
         {Cross, "cross", 2, Geometric},
         {Reflect, "reflect", 2, Geometric},
         {Refract, "refract", 3, Geometric},
-        {FaceForward, "faceforward", 3, Geometric},
+        {FaceForward, "faceforward", 3, Geometric, none, {.wgsl = "faceForward"}},
         {Transpose, "transpose", 1, MatrixFunction, exact},
         {Determinant, "determinant", 1, MatrixFunction},
         {All, "all", 1, BoolReduction},
         {Any, "any", 1, BoolReduction},
-        {Dfdx, "dfdx", 1, Derivative, none, {.hlsl = "ddx", .glsl = "dFdx"}},
-        {Dfdy, "dfdy", 1, Derivative, none, {.hlsl = "ddy", .glsl = "dFdy"}},
+        {Dfdx,
+         "dfdx",
+         1,
+         Derivative,
+         none,
+         {.hlsl = "ddx", .glsl = "dFdx", .wgsl = "dpdx"}},
+        {Dfdy,
+         "dfdy",
+         1,
+         Derivative,
+         none,
+         {.hlsl = "ddy", .glsl = "dFdy", .wgsl = "dpdy"}},
         {Fwidth, "fwidth", 1, Derivative},
-        {Erf, "eacpErf", 1, ComponentHelper},
-        {Erfc, "eacpErfc", 1, ComponentHelper},
-        {SaturatingTanh, "eacpSaturatingTanh", 1, ComponentHelper},
-        {QuantizeToF16, "eacpQuantizeToF16", 1, ComponentHelper},
-        {CountOneBits, "eacpCountOneBits", 1, BitHelper},
-        {ReverseBits, "eacpReverseBits", 1, BitHelper},
-        {CountLeadingZeros, "eacpCountLeadingZeros", 1, BitHelper},
-        {CountTrailingZeros, "eacpCountTrailingZeros", 1, BitHelper},
-        {FirstLeadingBit, "eacpFirstLeadingBit", 1, BitHelper},
-        {FirstTrailingBit, "eacpFirstTrailingBit", 1, BitHelper},
-        {ExtractBits, "eacpExtractBits", 3, BitHelper},
-        {InsertBits, "eacpInsertBits", 4, BitHelper},
-        {UnpackHalf2, "eacpUnpackHalf2", 1, PackedHelper},
-        {PackHalf2, "eacpPackHalf2", 1, PackedHelper},
+        {Erf, "eacpErf", 1, ComponentHelper, typed},
+        {Erfc, "eacpErfc", 1, ComponentHelper, typed},
+        {SaturatingTanh, "eacpSaturatingTanh", 1, ComponentHelper, typed},
+        {QuantizeToF16,
+         "eacpQuantizeToF16",
+         1,
+         ComponentHelper,
+         none,
+         wgsl("quantizeToF16")},
+        {CountOneBits, "eacpCountOneBits", 1, BitHelper, none, wgsl("countOneBits")},
+        {ReverseBits, "eacpReverseBits", 1, BitHelper, none, wgsl("reverseBits")},
+        {CountLeadingZeros,
+         "eacpCountLeadingZeros",
+         1,
+         BitHelper,
+         none,
+         wgsl("countLeadingZeros")},
+        {CountTrailingZeros,
+         "eacpCountTrailingZeros",
+         1,
+         BitHelper,
+         none,
+         wgsl("countTrailingZeros")},
+        {FirstLeadingBit,
+         "eacpFirstLeadingBit",
+         1,
+         BitHelper,
+         none,
+         wgsl("firstLeadingBit")},
+        {FirstTrailingBit,
+         "eacpFirstTrailingBit",
+         1,
+         BitHelper,
+         none,
+         wgsl("firstTrailingBit")},
+        {ExtractBits,
+         "eacpExtractBits",
+         3,
+         BitHelper,
+         signedTyped,
+         wgsl("extractBits")},
+        {InsertBits, "eacpInsertBits", 4, BitHelper, none, wgsl("insertBits")},
+        {UnpackHalf2,
+         "eacpUnpackHalf2",
+         1,
+         PackedHelper,
+         none,
+         wgsl("unpack2x16float")},
+        {PackHalf2, "eacpPackHalf2", 1, PackedHelper, none, wgsl("pack2x16float")},
         {ReadHalf, "eacpReadHalf", 2, PackedHelper},
         {UnpackBFloat16x2, "eacpUnpackBFloat16x2", 1, PackedHelper},
         {PackBFloat16x2, "eacpPackBFloat16x2", 1, PackedHelper},

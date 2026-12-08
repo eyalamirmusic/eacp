@@ -92,7 +92,7 @@ enum class ValueFamily : unsigned char
 };
 
 // A vector is one column of `rows` components, a matrix `columns` of them.
-// The spellings are MSL's, GLSL's and HLSL's (see hlslTypeName).
+// The spellings are MSL's, GLSL's, HLSL's (see hlslTypeName) and WGSL's.
 struct ValueTypeTraits
 {
     ValueType type;
@@ -102,6 +102,7 @@ struct ValueTypeTraits
     const char* name;
     const char* glslName;
     const char* hlslName;
+    const char* wgslName;
 };
 
 inline constexpr auto valueTypeCount =
@@ -112,48 +113,48 @@ inline constexpr auto valueTypeCount =
 inline constexpr auto valueTypeTable = []
 {
     using enum ValueType;
-    using Family = ValueFamily;
+    using F = ValueFamily;
 
     return std::array<ValueTypeTraits, valueTypeCount> {{
-        {Float, Family::Float, 1, 1, "float", "float", "float"},
-        {Float2, Family::Float, 1, 2, "float2", "vec2", "float2"},
-        {Float3, Family::Float, 1, 3, "float3", "vec3", "float3"},
-        {Float4, Family::Float, 1, 4, "float4", "vec4", "float4"},
-        {Float2x2, Family::Float, 2, 2, "float2x2", "mat2", "float2x2"},
-        {Float3x3, Family::Float, 3, 3, "float3x3", "mat3", "float3x3"},
-        {Float4x4, Family::Float, 4, 4, "float4x4", "mat4", "float4x4"},
-        {Float2x3, Family::Float, 2, 3, "float2x3", "mat2x3", "float3x2"},
-        {Float2x4, Family::Float, 2, 4, "float2x4", "mat2x4", "float4x2"},
-        {Float3x2, Family::Float, 3, 2, "float3x2", "mat3x2", "float2x3"},
-        {Float3x4, Family::Float, 3, 4, "float3x4", "mat3x4", "float4x3"},
-        {Float4x2, Family::Float, 4, 2, "float4x2", "mat4x2", "float2x4"},
-        {Float4x3, Family::Float, 4, 3, "float4x3", "mat4x3", "float3x4"},
-        {UInt, Family::UInt, 1, 1, "uint", "uint", "uint"},
-        {UInt2, Family::UInt, 1, 2, "uint2", "uvec2", "uint2"},
-        {UInt3, Family::UInt, 1, 3, "uint3", "uvec3", "uint3"},
-        {UInt4, Family::UInt, 1, 4, "uint4", "uvec4", "uint4"},
-        {Int, Family::Int, 1, 1, "int", "int", "int"},
-        {Int2, Family::Int, 1, 2, "int2", "ivec2", "int2"},
-        {Int3, Family::Int, 1, 3, "int3", "ivec3", "int3"},
-        {Int4, Family::Int, 1, 4, "int4", "ivec4", "int4"},
-        {Bool, Family::Bool, 1, 1, "bool", "bool", "bool"},
-        {Bool2, Family::Bool, 1, 2, "bool2", "bvec2", "bool2"},
-        {Bool3, Family::Bool, 1, 3, "bool3", "bvec3", "bool3"},
-        {Bool4, Family::Bool, 1, 4, "bool4", "bvec4", "bool4"},
-        {Half, Family::Half, 1, 1, "half", "float16_t", "float"},
-        {Half2, Family::Half, 1, 2, "half2", "f16vec2", "float2"},
-        {Half3, Family::Half, 1, 3, "half3", "f16vec3", "float3"},
-        {Half4, Family::Half, 1, 4, "half4", "f16vec4", "float4"},
-        {Half2x2, Family::Half, 2, 2, "half2x2", "f16mat2", "float2x2"},
-        {Half3x3, Family::Half, 3, 3, "half3x3", "f16mat3", "float3x3"},
-        {Half4x4, Family::Half, 4, 4, "half4x4", "f16mat4", "float4x4"},
-        {Half2x3, Family::Half, 2, 3, "half2x3", "f16mat2x3", "float3x2"},
-        {Half2x4, Family::Half, 2, 4, "half2x4", "f16mat2x4", "float4x2"},
-        {Half3x2, Family::Half, 3, 2, "half3x2", "f16mat3x2", "float2x3"},
-        {Half3x4, Family::Half, 3, 4, "half3x4", "f16mat3x4", "float4x3"},
-        {Half4x2, Family::Half, 4, 2, "half4x2", "f16mat4x2", "float2x4"},
-        {Half4x3, Family::Half, 4, 3, "half4x3", "f16mat4x3", "float3x4"},
-        {Struct, Family::None, 0, 0, "struct", "struct", "struct"},
+        {Float, F::Float, 1, 1, "float", "float", "float", "f32"},
+        {Float2, F::Float, 1, 2, "float2", "vec2", "float2", "vec2<f32>"},
+        {Float3, F::Float, 1, 3, "float3", "vec3", "float3", "vec3<f32>"},
+        {Float4, F::Float, 1, 4, "float4", "vec4", "float4", "vec4<f32>"},
+        {Float2x2, F::Float, 2, 2, "float2x2", "mat2", "float2x2", "mat2x2<f32>"},
+        {Float3x3, F::Float, 3, 3, "float3x3", "mat3", "float3x3", "mat3x3<f32>"},
+        {Float4x4, F::Float, 4, 4, "float4x4", "mat4", "float4x4", "mat4x4<f32>"},
+        {Float2x3, F::Float, 2, 3, "float2x3", "mat2x3", "float3x2", "mat2x3<f32>"},
+        {Float2x4, F::Float, 2, 4, "float2x4", "mat2x4", "float4x2", "mat2x4<f32>"},
+        {Float3x2, F::Float, 3, 2, "float3x2", "mat3x2", "float2x3", "mat3x2<f32>"},
+        {Float3x4, F::Float, 3, 4, "float3x4", "mat3x4", "float4x3", "mat3x4<f32>"},
+        {Float4x2, F::Float, 4, 2, "float4x2", "mat4x2", "float2x4", "mat4x2<f32>"},
+        {Float4x3, F::Float, 4, 3, "float4x3", "mat4x3", "float3x4", "mat4x3<f32>"},
+        {UInt, F::UInt, 1, 1, "uint", "uint", "uint", "u32"},
+        {UInt2, F::UInt, 1, 2, "uint2", "uvec2", "uint2", "vec2<u32>"},
+        {UInt3, F::UInt, 1, 3, "uint3", "uvec3", "uint3", "vec3<u32>"},
+        {UInt4, F::UInt, 1, 4, "uint4", "uvec4", "uint4", "vec4<u32>"},
+        {Int, F::Int, 1, 1, "int", "int", "int", "i32"},
+        {Int2, F::Int, 1, 2, "int2", "ivec2", "int2", "vec2<i32>"},
+        {Int3, F::Int, 1, 3, "int3", "ivec3", "int3", "vec3<i32>"},
+        {Int4, F::Int, 1, 4, "int4", "ivec4", "int4", "vec4<i32>"},
+        {Bool, F::Bool, 1, 1, "bool", "bool", "bool", "bool"},
+        {Bool2, F::Bool, 1, 2, "bool2", "bvec2", "bool2", "vec2<bool>"},
+        {Bool3, F::Bool, 1, 3, "bool3", "bvec3", "bool3", "vec3<bool>"},
+        {Bool4, F::Bool, 1, 4, "bool4", "bvec4", "bool4", "vec4<bool>"},
+        {Half, F::Half, 1, 1, "half", "float16_t", "float", "f16"},
+        {Half2, F::Half, 1, 2, "half2", "f16vec2", "float2", "vec2<f16>"},
+        {Half3, F::Half, 1, 3, "half3", "f16vec3", "float3", "vec3<f16>"},
+        {Half4, F::Half, 1, 4, "half4", "f16vec4", "float4", "vec4<f16>"},
+        {Half2x2, F::Half, 2, 2, "half2x2", "f16mat2", "float2x2", "mat2x2<f16>"},
+        {Half3x3, F::Half, 3, 3, "half3x3", "f16mat3", "float3x3", "mat3x3<f16>"},
+        {Half4x4, F::Half, 4, 4, "half4x4", "f16mat4", "float4x4", "mat4x4<f16>"},
+        {Half2x3, F::Half, 2, 3, "half2x3", "f16mat2x3", "float3x2", "mat2x3<f16>"},
+        {Half2x4, F::Half, 2, 4, "half2x4", "f16mat2x4", "float4x2", "mat2x4<f16>"},
+        {Half3x2, F::Half, 3, 2, "half3x2", "f16mat3x2", "float2x3", "mat3x2<f16>"},
+        {Half3x4, F::Half, 3, 4, "half3x4", "f16mat3x4", "float4x3", "mat3x4<f16>"},
+        {Half4x2, F::Half, 4, 2, "half4x2", "f16mat4x2", "float2x4", "mat4x2<f16>"},
+        {Half4x3, F::Half, 4, 3, "half4x3", "f16mat4x3", "float3x4", "mat4x3<f16>"},
+        {Struct, F::None, 0, 0, "struct", "struct", "struct", "struct"},
     }};
 }();
 
@@ -305,6 +306,8 @@ int storageComponentOffset(ValueType type, int component);
 const char* typeName(ValueType type);
 const char* glslTypeName(ValueType type);
 
+const char* wgslTypeName(ValueType type);
+
 // HLSL names a matrix rows first: MSL's float2x3, two columns of three rows,
 // is HLSL's float3x2. Every other type is spelled as typeName spells it - but
 // for the f16 family, which HLSL holds in float (FXC's SM5 has no 16-bit type
@@ -313,6 +316,8 @@ const char* hlslTypeName(ValueType type);
 
 // A constructor-style cast is a call under the target's canonical type name.
 const char* glslTypeNameFor(std::string_view canonicalName);
+
+const char* wgslTypeNameFor(std::string_view canonicalName);
 
 // The HLSL spelling of the same cast: a conversion to Half3 is one to float3,
 // which the emitter then rounds to f16.

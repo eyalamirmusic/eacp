@@ -23,11 +23,6 @@ namespace
 constexpr auto sample = "Letters";
 constexpr auto sampleGaps = 6.f;
 
-bool isNear(float a, float b, float tolerance = 0.01f)
-{
-    return std::abs(a - b) <= tolerance;
-}
-
 Font uiFont(float spacing = 0.f)
 {
     auto font = Font {defaultUIFontFamily(), 18.f};
