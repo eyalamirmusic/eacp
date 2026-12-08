@@ -150,6 +150,16 @@
 
     document.getElementById('back').hidden = params.get('gallery') !== '1';
 
+    // A gallery executable's page names the demo its arguments pick.
+    const demo = args[args.indexOf('--demo') + 1];
+
+    if (args.includes('--demo') && config.demos && demo in config.demos)
+    {
+        document.title = `${demo} (${name})`;
+        document.querySelector('header h1').textContent = demo;
+        document.querySelector('header p').textContent = config.demos[demo];
+    }
+
     const badges = [[config.webgpu, 'webgpu', 'WebGPU'], [config.jspi, 'jspi', 'JSPI'],
                     [config.console, 'console', 'console'],
                     [config.companion, 'companion', 'needs ' + config.companion]];

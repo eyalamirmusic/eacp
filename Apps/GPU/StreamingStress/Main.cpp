@@ -1,6 +1,8 @@
-#include <eacp/Core/App/Args.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Graphics.h>
+
+#include <Gallery/Demo.h>
+#include <Gallery/HeadlessCheck.h>
 
 #include <algorithm>
 #include <chrono>
@@ -65,6 +67,8 @@
 // state, six arenas at the end, and a picture that actually has meshes in it.
 // It exits non-zero if any of that fails.
 
+namespace StreamingStressDemo
+{
 using namespace eacp;
 using namespace GPU;
 
@@ -641,19 +645,15 @@ int runCheck()
     return 0;
 }
 } // namespace
+} // namespace StreamingStressDemo
 
-int main(int argc, char** argv)
+EACP_DEMO(StreamingStress)
 {
-    auto check = false;
-    auto cli = Args::Parser {"StreamingStress",
-                             "GPU::StreamingBuffers under per-draw streaming load."};
-    cli.flag("--check", check, "render headlessly and print the checks, no window");
-
-    if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
-        return *code;
-
-    if (check)
-        return runCheck();
-
-    return eacp::Apps::run<StreamingStressApp>();
+    return Gallery::runOrCheck(
+        argc,
+        argv,
+        "StreamingStress",
+        "GPU::StreamingBuffers under per-draw streaming load.",
+        runCheck,
+        [] { return Apps::run<StreamingStressApp>(); });
 }

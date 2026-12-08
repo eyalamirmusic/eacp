@@ -2,6 +2,7 @@
 #include <eacp/Sprites/Sprites.h>
 #include <eacp/Text/Text.h>
 
+#include <Gallery/Demo.h>
 #include <ResEmbed/ResEmbed.h>
 
 #include <algorithm>
@@ -41,6 +42,8 @@
 // License 1.1, see OFL.txt beside this file — so nothing is installed and
 // nothing is read from disk.
 
+namespace VariableFontDemo
+{
 using namespace eacp;
 
 namespace
@@ -443,8 +446,9 @@ Graphics::WindowOptions windowOptions()
 }
 
 } // namespace
+} // namespace VariableFontDemo
 
-int main()
+EACP_DEMO(VariableFont)
 {
     return Graphics::runWindowedApp<VariableFontView>(windowOptions());
 }

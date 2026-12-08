@@ -15,6 +15,13 @@ std::int64_t nowMs()
     return duration_cast<milliseconds>(steady_clock::now().time_since_epoch())
         .count();
 }
+
+std::int64_t nowNanoseconds()
+{
+    using namespace std::chrono;
+    return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch())
+        .count();
+}
 } // namespace
 
 void sleep(MS duration)
@@ -68,5 +75,20 @@ MS Deadline::remaining() const
 {
     auto left = end - nowMs();
     return MS {left > 0 ? left : 0};
+}
+
+Stopwatch::Stopwatch()
+    : startNanoseconds(nowNanoseconds())
+{
+}
+
+double Stopwatch::elapsedMilliseconds() const
+{
+    return (double) (nowNanoseconds() - startNanoseconds) / 1e6;
+}
+
+void Stopwatch::restart()
+{
+    startNanoseconds = nowNanoseconds();
 }
 } // namespace eacp::Time

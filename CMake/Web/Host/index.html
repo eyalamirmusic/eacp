@@ -129,7 +129,7 @@
     const cardFor = app =>
     {
         const card = element('a', 'card');
-        card.href = app.page + '?gallery=1';
+        card.href = app.page + (app.page.includes('?') ? '&' : '?') + 'gallery=1';
         card.append(element('h2', '', app.name), element('p', '', app.description || ''));
 
         const badges = element('div', 'badges');

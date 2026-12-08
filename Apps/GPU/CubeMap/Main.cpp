@@ -1,6 +1,8 @@
-#include <eacp/Core/App/Args.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Graphics.h>
+
+#include <Gallery/Demo.h>
+#include <Gallery/HeadlessCheck.h>
 
 #include <algorithm>
 #include <cmath>
@@ -47,6 +49,8 @@
 // on each of the six axes in turn, whether the face ahead, the face in the
 // sphere and the direction the gradient runs are the ones the convention says.
 
+namespace CubeMapDemo
+{
 using namespace eacp;
 using namespace GPU;
 using namespace Maths;
@@ -786,18 +790,14 @@ int runCheck()
     return printAxisChecks(view);
 }
 } // namespace
+} // namespace CubeMapDemo
 
-int main(int argc, char** argv)
+EACP_DEMO(CubeMap)
 {
-    auto check = false;
-    auto cli = Args::Parser {"CubeMap", "Cube textures: a sky and a mirror ball."};
-    cli.flag("--check", check, "render headlessly and print the checks, no window");
-
-    if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
-        return *code;
-
-    if (check)
-        return runCheck();
-
-    return eacp::Apps::run<CubeMapApp>();
+    return Gallery::runOrCheck(argc,
+                               argv,
+                               "CubeMap",
+                               "Cube textures: a sky and a mirror ball.",
+                               runCheck,
+                               [] { return Apps::run<CubeMapApp>(); });
 }

@@ -3,6 +3,10 @@
 #include <eacp/GPU/Shader/PrecompiledShaders.h>
 #include <eacp/Graphics/Graphics.h>
 
+#include <Gallery/Demo.h>
+
+namespace RotatingTriangleDemo
+{
 using namespace RotatingTriangle;
 
 namespace
@@ -57,7 +61,9 @@ struct RotatingTriangleView final : GPUView
     float angle = 0.0f;
 };
 
-int main()
+} // namespace RotatingTriangleDemo
+
+EACP_DEMO(RotatingTriangle)
 {
     return Graphics::runWindowedApp<RotatingTriangleView>();
 }

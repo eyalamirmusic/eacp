@@ -1,9 +1,14 @@
 #include <eacp/GPU/GPU.h>
+
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
 
+namespace MazeDemo
+{
 using namespace eacp;
 using namespace GPU;
 using namespace Maths;
@@ -514,7 +519,9 @@ struct MyApp
     }
 };
 
-int main()
+} // namespace MazeDemo
+
+EACP_DEMO(Maze)
 {
     return eacp::Apps::run<MyApp>();
 }

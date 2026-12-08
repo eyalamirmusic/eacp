@@ -3,6 +3,8 @@
 #include <eacp/Sprites/Sprites.h>
 #include <eacp/Text/Text.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <optional>
 #include <string>
@@ -18,6 +20,8 @@
 //
 // Press a key to append it; the atlas rasterizes anything new on the spot.
 
+namespace GlyphAtlasDemo
+{
 using namespace eacp;
 
 namespace
@@ -291,8 +295,9 @@ Graphics::WindowOptions windowOptions()
 }
 
 } // namespace
+} // namespace GlyphAtlasDemo
 
-int main()
+EACP_DEMO(GlyphAtlas)
 {
     return Graphics::runWindowedApp<AtlasTextView>(windowOptions());
 }

@@ -2,11 +2,15 @@
 
 #include <eacp/GPU/Shader/PrecompiledShaders.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <initializer_list>
 
+namespace ComputeDemo
+{
 using namespace ComputeExample;
 
 namespace
@@ -138,7 +142,9 @@ void runCompute()
 }
 } // namespace
 
-int main()
+} // namespace ComputeDemo
+
+EACP_DEMO(Compute)
 {
     return Apps::run(runCompute);
 }

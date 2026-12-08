@@ -169,12 +169,17 @@ if (EMSCRIPTEN)
     # argument, so the entries run offline.
     # The GPU examples that compute and exit: under node, the path a page with
     # no WebGPU takes (no device, said once); in headless Chrome, the kernels
-    # on the real device, failing on any validation error it reports.
-    foreach (app Compute AsyncCompute)
-        if (TARGET ${app})
-            eacp_web_add_app_tests(${app})
-        endif ()
-    endforeach ()
+    # on the real device, failing on any validation error it reports. They are
+    # demos of a gallery, so each entry runs it with that demo picked.
+    if (COMMAND eacp_demo_launch)
+        foreach (demo Compute AsyncCompute)
+            eacp_demo_launch(target arguments ${demo})
+
+            if (target)
+                eacp_web_add_app_tests(${target} NAME ${demo} ARGUMENTS ${arguments})
+            endif ()
+        endforeach ()
+    endif ()
 
     foreach (app OnlineResourceDemo Http BasicHttp)
         if (TARGET ${app})

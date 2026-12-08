@@ -156,6 +156,8 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `MS` — a millisecond count, the unit every eacp API takes; `MS + MS`, `MS * int64`
 - `sleep(MS)` / `sleepMS(int)` — block the calling thread
 - `Deadline(timeout)` — `expired()`, `remaining()`
+- `Stopwatch` — steady-clock `elapsedMilliseconds()` (fractional) since
+  construction or `restart()`, for benchmarks and timing logs
 - In #177, pending: `sinceEpoch()`, `formatIso8601(MS)`
 
 ## Encoding and archives — `Core/Utils/Base64.h`, `Core/Utils/Hash.h`, `Core/Utils/Zip.h`

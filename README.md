@@ -419,7 +419,9 @@ executor.dispatch(bindings, count);
 
 [`Apps/GPU`](Apps/GPU) has a worked example of every piece, from a rotating
 triangle to a teapot, stencil shadows, a cube map, a glyph atlas, particles,
-async compute and a first-person maze.
+async compute and a first-person maze. Most build into two executables:
+`GPUGallery --list` names the windowed ones and `GPUGallery --demo Teapot`
+runs one, and `GPUConsoleGallery` holds the ones that compute and print.
 
 ## Building
 

@@ -1,5 +1,8 @@
 set(CMAKE_FOLDER Examples)
 
+include(Gallery/Gallery.cmake)
+add_subdirectory(Gallery)
+
 if (ANDROID)
     add_subdirectory(Android)
     add_subdirectory(GPU)

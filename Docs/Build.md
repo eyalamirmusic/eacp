@@ -116,6 +116,15 @@ change the version in its README.
         -DEACP_UNITY_BUILD_TESTS=ON -DCMAKE_UNITY_BUILD_BATCH_SIZE=0
   ```
 
+  The example galleries (below, "Example galleries") follow
+  `EACP_UNITY_BUILD`, not this, and their demos keep the same rule: each demo
+  source's body is in a namespace of its own, `<Demo>Demo`.
+
+- `EACP_STANDALONE_DEMOS` (default `OFF`) — builds each demo of an example
+  gallery as an executable of its own, named after the demo, instead of
+  compiling the gallery's demos into one executable: for debugging one demo.
+  Android and iOS build them that way whatever it says.
+
 - `EACP_BUILD_GRAPHICS` (default `ON`) — builds the whole drawing half. Turn it
   off to build only the portable modules, on any platform. It is the only
   switch that leaves the Linux backend out; there is no Linux-specific one.
@@ -242,7 +251,9 @@ change the version in its README.
   `EACP_SHADER_SET() { visit<MyShader>(); }`, and run at build time into
   `<app>-PrecompiledShaders/`, embedded under `EacpShaders`; a successful run
   deletes the blobs its manifest no longer lists. `Apps/GPU/RotatingTriangle`
-  and `Apps/GPU/Compute` use it. `OFF` leaves those apps compiling at run time, as
+  and `Apps/GPU/Compute` use it, through `eacp_add_demo`'s `SHADERS`, which
+  keeps each an executable of its own rather than a demo in a gallery.
+  `OFF` leaves those apps compiling at run time, as
   does a cross-compile (iOS, Android) for now and a host that can compile none
   of the requested backends. An app gets its platform's own backend — `metal`
   on Apple, `dxbc` on Windows, `spirv` on Linux — unless its call names
@@ -362,7 +373,9 @@ configure too, so Studio started from the Dock, with no shell `PATH`, builds.
 
 Of the examples, an Android build takes `Apps/Android`, `Apps/GPU`, `Apps/UI`
 (`SVGDocument` included), `Apps/SVG` and `CameraViewDemo` from `Apps/Camera` —
-each an `eacp_add_app`, so each is a module of the project — and leaves out
+each an `eacp_add_app`, so each is a module of the project, the GPU demos
+included, which Android always builds standalone (`EACP_STANDALONE_DEMOS`,
+above) since an app has no command line to pick a demo with — and leaves out
 the rest, which are console tools, plugin hosts or need a capability Android
 lacks; the capability gates below still apply inside the five, so the GPU
 examples that paint a 2D overlay stay out.
@@ -512,6 +525,48 @@ the end of the top-level directory, so a project's own team wins however it
 sets it: on the command line, or as a normal variable or a cache entry, before
 or after eacp's setup runs, and an empty team included.
 `Tests/AppleSetup` checks each of those against the generated Xcode project.
+
+## Example galleries
+
+eacp's own examples are `eacp_add_app` targets (`CMake/TargetSetup.cmake`),
+except where a group's demos are compiled into one gallery executable, since
+a link per demo was most of what building the examples cost: `Apps/GPU` is
+`GPUGallery`, the windowed demos, and `GPUConsoleGallery`, the ones that
+compute, print and exit. The functions are in `Apps/Gallery/Gallery.cmake`,
+for eacp's examples only, and the code the demos share is `eacp-gallery`
+(`Apps/Gallery`), which nothing in `Lib` or `Tests` links:
+
+- `eacp_add_gallery(<gallery> [CONSOLE] [NESTED_PUMP] [DESCRIPTION ...]
+  [ICON ...] [DISPLAY_NAME ...])` — the executable, a bundle and a Windows
+  GUI-subsystem app unless `CONSOLE`; `CONSOLE` and `NESTED_PUMP` are
+  `eacp_add_app`'s and hold for every demo in it, so demos that differ go in
+  galleries of their own.
+- `eacp_add_demo(<gallery> <demo> SOURCES ... [LINKS ...] [SHADERS ...]
+  [DESCRIPTION ...] [ICON ...] [DISPLAY_NAME ...] [BUNDLE_ID ...])` — adds a
+  demo, gated on the capability variables where it is called. `SHADERS` are
+  its `eacp_add_precompiled_shaders` sources, and make it an executable of its
+  own with the gallery's flags, since blobs embedded in a gallery would have
+  every other demo report the shaders it compiles as precompiled ones missing
+  (and fail under `EACP_REQUIRE_PRECOMPILED_SHADERS`); `RotatingTriangle` and
+  `Compute` are built so. `ICON`, `DISPLAY_NAME` and `BUNDLE_ID` are the
+  standalone executable's.
+- `eacp_demo_target(<out_var> <demo>)` — the target a demo is built into, its
+  gallery or its own, for what it adds beyond those arguments
+  (`res_embed_add`).
+- `eacp_demo_launch(<target_var> <arguments_var> <demo>)` — the executable and
+  arguments that run one demo, for a test (the web lane's `Compute` and
+  `AsyncCompute` entries).
+
+A demo source defines `EACP_DEMO(<demo>) { ... }` (`Apps/Gallery/Demo.h`) where
+it had `main()`, with the same body, `argc` and `argv` included, and keeps the
+rest in `namespace <demo>Demo`, so the demos of one executable stay apart. The
+gallery's `main()` is generated: `--demo <name> [args...]` runs one with the
+arguments after its name, `--list` prints the names and descriptions, and with
+no argument the list is printed and the first demo runs. On the web the page
+takes the same arguments, `<gallery>.html?arg=--demo&arg=<name>`, and the
+`web-gallery` list shows each demo as an entry of its own linking there.
+Under `EACP_STANDALONE_DEMOS` each demo is an executable of its own, with a
+generated `main()` that calls its body.
 
 ## Who owns the process
 

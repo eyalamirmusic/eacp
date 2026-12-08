@@ -1,7 +1,11 @@
 #include <eacp/GPUWidgets/GPUWidgets.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 
+namespace PathQualityDemo
+{
 using namespace eacp;
 
 // The same two shapes, filled three ways, in one window:
@@ -189,7 +193,9 @@ struct PathQualityRoot final : Graphics::View
     Graphics::Font font {Graphics::FontOptions {}.withSize(13.f)};
 };
 
-int main()
+} // namespace PathQualityDemo
+
+EACP_DEMO(PathQuality)
 {
     return Graphics::runWindowedApp<PathQualityRoot>(windowOptions());
 }

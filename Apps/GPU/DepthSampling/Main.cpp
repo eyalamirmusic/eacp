@@ -1,11 +1,13 @@
-#include <eacp/Core/App/Args.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Graphics.h>
+
+#include <Gallery/Demo.h>
+#include <Gallery/HeadlessCheck.h>
+#include <Gallery/PanelLabels.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 #include <optional>
 #include <string>
 
@@ -71,6 +73,8 @@
 // confirmed to differ from the hard one without anyone having to look at a
 // window. It exits non-zero if it does not.
 
+namespace DepthSamplingDemo
+{
 using namespace eacp;
 using namespace GPU;
 
@@ -954,51 +958,6 @@ struct DepthSamplingView final : GPUView
     float spin = radians(38.f);
 };
 
-// Drawn over the GPU output through the platform 2D pipeline, the same way the
-// Blending example labels its panels.
-struct LabelStripView final : Graphics::View
-{
-    void paint(Graphics::Context& g) override
-    {
-        const char* names[panelCount] = {
-            "colour", "depth", "hard particles", "soft particles"};
-
-        const char* notes[panelCount] = {"the target's colour plane",
-                                         "sampled with depthTexture()",
-                                         "depth test only",
-                                         "depth test + depth read"};
-
-        constexpr auto nameHalfCharWidth = 4.5f;
-        constexpr auto noteHalfCharWidth = 3.3f;
-        constexpr auto topBaselineY = 24.f;
-
-        auto bounds = getLocalBounds();
-        auto panelWidth = bounds.w / (float) panelCount;
-        auto bottomBaselineY = bounds.h - 18.f;
-
-        g.setColor(Graphics::Color::white());
-
-        for (auto i = 0; i < panelCount; ++i)
-        {
-            auto centreX = panelWidth * ((float) i + 0.5f);
-            auto nameWidth = (float) std::strlen(names[i]) * nameHalfCharWidth * 2.f;
-            auto noteWidth = (float) std::strlen(notes[i]) * noteHalfCharWidth * 2.f;
-
-            g.drawText(std::string {names[i]},
-                       {centreX - nameWidth * 0.5f, topBaselineY},
-                       nameFont);
-            g.drawText(std::string {notes[i]},
-                       {centreX - noteWidth * 0.5f, bottomBaselineY},
-                       noteFont);
-        }
-    }
-
-    Graphics::Font nameFont {
-        Graphics::FontOptions().withName("Menlo").withSize(15.f)};
-    Graphics::Font noteFont {
-        Graphics::FontOptions().withName("Menlo").withSize(11.f)};
-};
-
 struct RootView final : Graphics::View
 {
     void resized() override
@@ -1018,7 +977,13 @@ struct DepthSamplingApp
 
     RootView root;
     DepthSamplingView scene;
-    LabelStripView labels;
+
+    // Drawn over the GPU output through the platform 2D pipeline.
+    Gallery::PanelLabels labels {
+        {{"colour", "the target's colour plane"},
+         {"depth", "sampled with depthTexture()"},
+         {"hard particles", "depth test only"},
+         {"soft particles", "depth test + depth read"}}};
     Graphics::Window window {root, windowOptions()};
 };
 
@@ -1264,18 +1229,14 @@ int runCheck()
     return 0;
 }
 } // namespace
+} // namespace DepthSamplingDemo
 
-int main(int argc, char** argv)
+EACP_DEMO(DepthSampling)
 {
-    auto check = false;
-    auto cli = Args::Parser {"DepthSampling", "Soft particles over sampled depth."};
-    cli.flag("--check", check, "render headlessly and print the checks, no window");
-
-    if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
-        return *code;
-
-    if (check)
-        return runCheck();
-
-    return eacp::Apps::run<DepthSamplingApp>();
+    return Gallery::runOrCheck(argc,
+                               argv,
+                               "DepthSampling",
+                               "Soft particles over sampled depth.",
+                               runCheck,
+                               [] { return Apps::run<DepthSamplingApp>(); });
 }

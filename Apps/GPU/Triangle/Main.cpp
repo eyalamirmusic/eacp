@@ -1,7 +1,10 @@
 #include <eacp/GPU/GPU.h>
 
+#include <Gallery/Demo.h>
 #include <ResEmbed/ResEmbed.h>
 
+namespace TriangleDemo
+{
 using namespace eacp;
 using namespace GPU;
 
@@ -73,7 +76,9 @@ struct TriangleView final : GPUView
     RenderPipeline pipeline;
 };
 
-int main()
+} // namespace TriangleDemo
+
+EACP_DEMO(Triangle)
 {
     return Graphics::runWindowedApp<TriangleView>();
 }

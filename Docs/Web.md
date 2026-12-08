@@ -250,7 +250,10 @@ the manifest and the list page and adds two targets, neither part of `all`:
   script's file name, empty for none. `index.html` is `Host/index.html` with
   the same manifest written into its `@EACP_WEB_GALLERY_MANIFEST@` the way an
   app page gets its config, so it fetches nothing; it lists the apps as cards
-  linking to `<page>?gallery=1`, and under `file://` with any app not
+  linking to `<page>?gallery=1`, a gallery executable (`GPUGallery`,
+  [Build.md](Build.md), "Example galleries") as one card per demo linking to
+  `<page>?arg=--demo&arg=<demo>&gallery=1`, whose page then shows the demo's
+  name and description from its config's `demos`, and under `file://` with any app not
   single-file it says to serve the folder instead. `apps.json` is kept for
   tooling. The target first removes whatever in the folder it no longer
   writes — an app no longer listed, the `.wasm`s after `EACP_WEB_SINGLE_FILE`

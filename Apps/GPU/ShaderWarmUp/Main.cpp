@@ -1,9 +1,11 @@
 #include <eacp/Core/App/Args.h>
 #include <eacp/Core/Utils/Environment.h>
+#include <eacp/Core/Utils/Time.h>
 #include <eacp/GPU/Dxc/DxcResource.h>
 #include <eacp/UI/UI.h>
 
-#include <chrono>
+#include <Gallery/Demo.h>
+
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -36,10 +38,10 @@
 // exits, with no window. --measure-responsiveness resizes the window on a timer
 // and logs how late the main thread ran, during the warm-up and after it.
 
-using namespace eacp;
-
 namespace ShaderWarmUpDemo
 {
+using namespace eacp;
+
 constexpr auto tileColumns = 4;
 constexpr auto tileRows = 3;
 constexpr auto sceneCount = tileColumns * tileRows;
@@ -48,13 +50,6 @@ constexpr auto marchSteps = 80;
 constexpr auto shadowSteps = 24;
 constexpr auto farPlane = 18.f;
 constexpr auto floorHeight = -1.3f;
-
-using Clock = std::chrono::steady_clock;
-
-double millisecondsSince(Clock::time_point started)
-{
-    return std::chrono::duration<double, std::milli>(Clock::now() - started).count();
-}
 
 // FXC's compile time climbs far faster than linearly with the shape count:
 // about 0.3 s a scene at 4 shapes, 3-4 s at 6 and minutes at 24, where Metal
@@ -197,9 +192,9 @@ struct SceneShader final : GPU::ShaderProgram
         , settings(settingsToUse)
         , shapes(shapesFor(sceneToUse, settingsToUse.complexity))
     {
-        const auto started = Clock::now();
+        const auto stopwatch = Time::Stopwatch {};
         compile();
-        const auto total = millisecondsSince(started);
+        const auto total = stopwatch.elapsedMilliseconds();
 
         LOG("ShaderWarmUp: ",
             nameFor(scene, settings),
@@ -214,7 +209,7 @@ struct SceneShader final : GPU::ShaderProgram
 
     void define() override
     {
-        const auto started = Clock::now();
+        const auto stopwatch = Time::Stopwatch {};
 
         auto corner = vertexInput(&Corner::position);
         auto placed =
@@ -250,7 +245,7 @@ struct SceneShader final : GPU::ShaderProgram
 
         setFragment(float4(salted(colour.get()), 1.f));
 
-        recordMilliseconds = millisecondsSince(started);
+        recordMilliseconds = stopwatch.elapsedMilliseconds();
     }
 
     void march(const GPU::Float3& eye,
@@ -512,29 +507,30 @@ struct ScenesView final : GPU::GPUView
         auto& cache = GPU::ShaderLibraryCache::of(device);
         const auto before = cache.stats();
         const auto statesBefore = GPU::RenderPipelineCache::stats(device);
-        const auto started = Clock::now();
+        const auto total = Time::Stopwatch {};
+        auto step = Time::Stopwatch {};
         const auto pipeline = scenePipeline();
         setSampleCount(pipeline.sampleCount);
 
         for (auto scene = 0; scene < sceneCount; ++scene)
             shaders.createNew(scene, settings).setVertices(unitQuad);
 
-        const auto created = millisecondsSince(started);
-        const auto acquireStarted = Clock::now();
+        const auto created = step.elapsedMilliseconds();
+        step.restart();
 
         for (auto index = 0; index < shaders.size(); ++index)
             cache.acquire(device, shaders[index]->source());
 
-        const auto acquired = millisecondsSince(acquireStarted);
-        const auto prepareStarted = Clock::now();
+        const auto acquired = step.elapsedMilliseconds();
+        step.restart();
 
         for (auto index = 0; index < shaders.size(); ++index)
             shaders[index]->prepare(pipeline);
 
-        const auto prepared = millisecondsSince(prepareStarted);
+        const auto prepared = step.elapsedMilliseconds();
 
         LOG("ShaderWarmUp: the view's programs prepared in ",
-            Strings::format("{:.1f}", millisecondsSince(started)),
+            Strings::format("{:.1f}", total.elapsedMilliseconds()),
             " ms (",
             Strings::format("{:.1f}", created),
             " ms creating them, ",
@@ -744,9 +740,9 @@ struct ProgressHost final : UI::ComponentHost
 
     void render(GPU::Frame& frame) override
     {
-        const auto started = Clock::now();
+        const auto stopwatch = Time::Stopwatch {};
         UI::ComponentHost::render(frame);
-        onRendered(millisecondsSince(started));
+        onRendered(stopwatch.elapsedMilliseconds());
     }
 
     const GPU::ShaderWarmUp& warmUp;
@@ -779,10 +775,8 @@ struct ResponsivenessProbe
 
     void ping()
     {
-        const auto now = Clock::now();
-        const auto interval =
-            std::chrono::duration<double, std::milli>(now - lastPing).count();
-        lastPing = now;
+        const auto interval = sinceLastPing.elapsedMilliseconds();
+        sinceLastPing.restart();
         phase().pingLateness.add(std::max(0.0, interval - 1000.0 / pingHz));
     }
 
@@ -791,9 +785,9 @@ struct ResponsivenessProbe
         const auto wide = (resizes++ % 2) == 0;
         const auto size =
             wide ? Graphics::Point {1100.f, 640.f} : Graphics::Point {900.f, 520.f};
-        const auto started = Clock::now();
+        const auto stopwatch = Time::Stopwatch {};
         window.setSize(size);
-        phase().setSize.add(millisecondsSince(started));
+        phase().setSize.add(stopwatch.elapsedMilliseconds());
     }
 
     static void log(const std::string& name, const PhaseDurations& durations)
@@ -819,7 +813,7 @@ struct ResponsivenessProbe
     const GPU::ShaderWarmUp& warmUp;
     PhaseDurations compiling;
     PhaseDurations afterwards;
-    Clock::time_point lastPing = Clock::now();
+    Time::Stopwatch sinceLastPing;
     int resizes = 0;
     Threads::Timer pinger {[this] { ping(); }, pingHz};
     Threads::Timer resizer {[this] { resize(); }, resizeHz};
@@ -936,7 +930,7 @@ void logFrameCost(GPU::GPUView& view, float scale)
 {
     constexpr auto frames = 10;
     view.renderToImage(scale);
-    const auto started = Clock::now();
+    const auto stopwatch = Time::Stopwatch {};
 
     for (auto frame = 0; frame < frames; ++frame)
         view.renderToImage(scale);
@@ -946,7 +940,7 @@ void logFrameCost(GPU::GPUView& view, float scale)
         "x",
         (int) (540.f * scale),
         " frame of the grid takes ",
-        millisecondsSince(started) / frames,
+        stopwatch.elapsedMilliseconds() / frames,
         " ms, read back included; the GPU took ",
         GPU::Device::shared().lastFrameTimings().milliseconds,
         " ms for the last one timed");
@@ -993,7 +987,7 @@ int snapshot(const FilePath& path, const Settings& settings, int delayMs)
 
 float launchSalt()
 {
-    const auto now = Clock::now().time_since_epoch().count();
+    const auto now = Time::sinceEpoch().count;
     return (float) (1 + (std::uint64_t) now % 999983u);
 }
 
@@ -1010,10 +1004,8 @@ void enableDxc()
 }
 } // namespace ShaderWarmUpDemo
 
-int main(int argc, char** argv)
+EACP_DEMO(ShaderWarmUp)
 {
-    using namespace ShaderWarmUpDemo;
-
     auto snapshotPath = FilePath {};
     auto delayMs =
         Strings::parseIntOr(getEnvValue("EACP_SHADER_WARMUP_DELAY_MS"), 0);
