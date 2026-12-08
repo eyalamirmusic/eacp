@@ -254,17 +254,29 @@ struct GPUView::Native
         view.renderNow();
         renderingFromDisplayLink = false;
 
-        // A tick that had to wait for a drawable found every one of them held:
-        // shown, or queued for a refresh to come. Rendering once per refresh
-        // never empties that queue again, so every later tick would wait about
-        // a whole refresh on the main thread too, and input with it. Skipping
-        // one frame lets the queue drain.
-        skipsNextLinkFrame = lastDrawableWait > refreshInterval(time) * 0.5;
+        skipsNextLinkFrame = drawableQueueNeedsToDrain(time);
     }
 
-    static double refreshInterval(Threads::FrameTime time)
+    // A tick that had to wait for a drawable found every one of them held:
+    // shown, or queued for a refresh to come. Rendering once per refresh never
+    // empties that queue again, so every later tick would wait as long on the
+    // main thread too, and input with it: about a whole refresh on iOS, and up
+    // to two thirds of one on a 120 Hz Mac. Skipping one frame lets the queue
+    // drain, which takes one or two skips after the link starts and none after.
+    bool drawableQueueNeedsToDrain(Threads::FrameTime time)
     {
-        return time.delta > 0.0 ? time.delta : 1.0 / 60.0;
+        return lastDrawableWait > refreshInterval(time) * 0.5;
+    }
+
+    double refreshInterval(Threads::FrameTime time)
+    {
+        if (time.delta > 0.0)
+            return time.delta;
+
+        constexpr auto lastResortFramesPerSecond = 60.0;
+        const auto screenRate = platformMaximumFramesPerSecond(view);
+
+        return 1.0 / (screenRate > 0.0 ? screenRate : lastResortFramesPerSecond);
     }
 
     void refreshWindowVisibility()
