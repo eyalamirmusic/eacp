@@ -121,6 +121,72 @@ auto tClear = test("RetainedInstances/clearRewritesEveryBufferWhole") = []
     check(syncNextFrame(store) == 4);
 };
 
+auto tKeptOnRelease =
+    test("RetainedInstances/aReleasedRunKeepsItsElementsByDefault") = []
+{
+    auto store = Store {};
+    auto values = valuesFrom(1.f, 6);
+    store.add(values.data(), 6);
+
+    for (auto frame = 0; frame <= framesInFlight; ++frame)
+        syncNextFrame(store);
+
+    check(!store.blanksOnRelease());
+    store.release({2, 3});
+
+    check(store[2] == 3.f && store[4] == 5.f, "left where they were");
+    check(syncNextFrame(store) == 0, "and nothing to upload");
+};
+
+auto tBlankedOnRelease =
+    test("RetainedInstances/blankOnReleaseOverwritesAndUploadsTheRun") = []
+{
+    auto store = Store {};
+    store.setBlankOnRelease(true, -1.f);
+    check(store.blanksOnRelease());
+
+    auto values = valuesFrom(1.f, 6);
+    store.add(values.data(), 6);
+
+    for (auto frame = 0; frame <= framesInFlight; ++frame)
+        syncNextFrame(store);
+
+    store.release({2, 3});
+
+    check(store[1] == 2.f);
+    check(store[2] == -1.f && store[3] == -1.f && store[4] == -1.f);
+    check(store[5] == 6.f);
+    check(store.countFree() == 3, "still free to be taken again");
+
+    for (auto frame = 0; frame < framesInFlight; ++frame)
+        check(syncNextFrame(store) == 3, "the blank reaches every buffer");
+
+    check(syncNextFrame(store) == 0);
+
+    auto refill = valuesFrom(50.f, 3);
+    check(store.add(refill.data(), 3) == RetainedRun {2, 3});
+    check(store[3] == 51.f, "and a run taken again is written whole");
+};
+
+auto tZeroBlank = test("RetainedInstances/theDefaultBlankIsAValueInitialisedT") = []
+{
+    auto store = Store {};
+    store.setBlankOnRelease(true);
+
+    auto values = valuesFrom(1.f, 2);
+    auto run = store.add(values.data(), 2);
+    store.release(run);
+
+    check(store[0] == 0.f && store[1] == 0.f);
+
+    store.setBlankOnRelease(false);
+    check(!store.blanksOnRelease());
+
+    run = store.add(values.data(), 2);
+    store.release(run);
+    check(store[0] == 1.f, "and turning it off keeps released elements again");
+};
+
 auto tReadBack = test("RetainedInstances/theBufferHoldsWhatWasWritten") = []
 {
     if (!Device::shared().isValid())

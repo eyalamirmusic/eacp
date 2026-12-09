@@ -43,9 +43,11 @@ struct RetainedRun
 //
 // A run is taken where a run of exactly the same length was released, or at
 // the end. A released run's elements stay where they are until it is taken
-// again; the owner stops referring to them, which is the whole of freeing.
-// Releasing while a frame still in flight draws from the run is the owner's
-// to avoid (ShapeBatch defers its releases to the next frame).
+// again; the owner stops referring to them, which is the whole of freeing -
+// unless setBlankOnRelease asks for them to be overwritten, for an owner that
+// draws the whole buffer rather than the runs it holds. Releasing while a
+// frame still in flight draws from the run is the owner's to avoid
+// (ShapeBatch defers its releases to the next frame).
 class RetainedBuffers
 {
 public:
@@ -61,6 +63,13 @@ public:
     int write(int offset, const void* elements, int count);
 
     void release(const RetainedRun& run);
+
+    // Whether release() writes `blankElement` over every element of the run
+    // it frees, so the next syncs upload it and a draw over the whole buffer
+    // stops showing what was released. Off by default, which costs a release
+    // nothing. A null blankElement is one of zero bytes. Kept across clear().
+    void setBlankOnRelease(bool shouldBlank, const void* blankElement = nullptr);
+    bool blanksOnRelease() const { return !blank.empty(); }
 
     // Forgets every element and run. Every buffer is rewritten whole on its
     // next sync.
@@ -139,6 +148,7 @@ private:
     BufferUsage usage;
     Vector<std::byte> values;
     Vector<std::uint64_t> written;
+    Vector<std::byte> blank;
     std::unordered_map<int, Vector<int>> freed;
     int freeCount = 0;
     std::uint64_t latestWrite = 0;
