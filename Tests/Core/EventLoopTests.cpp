@@ -368,3 +368,25 @@ auto tRunForOneMsRunsQueuedCallbacks =
     auto misses = countShortRunForMisses(eacp::Time::MS {1});
     check(misses == 0, std::to_string(misses) + " of 50 callbacks skipped");
 };
+
+// With no run() to take it, a quit that stopped a nested pump must not stay
+// behind to stop the next one, or (on Windows) starve its timers.
+auto tQuitInsideRunForLeavesLaterPumpsAlone =
+    test("EventLoop/runFor/quitWithNoRootLoopLeavesLaterPumpsAlone") = []
+{
+    if (!eacp::Threads::canWaitForEventLoop())
+        return;
+
+    using eacp::Threads::getEventLoop;
+    using eacp::Threads::runEventLoopFor;
+
+    auto stopped =
+        runEventLoopFor(eacp::Time::MS {2000}, [] { getEventLoop().quit(); });
+
+    auto ticks = 0;
+    auto timer = eacp::Threads::Timer {[&] { ++ticks; }, eacp::Time::MS {10}};
+
+    check(stopped);
+    check(!runEventLoopFor(eacp::Time::MS {200}));
+    check(ticks > 0);
+};
