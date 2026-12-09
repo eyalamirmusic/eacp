@@ -2,8 +2,7 @@
 
 #include <Miro/Bridge.h>
 #include <Miro/Reflect.h>
-
-#include <chrono>
+#include <eacp/Core/Utils/Time.h>
 
 struct PingResponse
 {
@@ -30,10 +29,7 @@ public:
 
     PingResponse ping() const
     {
-        using namespace std::chrono;
-        auto now = system_clock::now().time_since_epoch();
-        return {.pong = true,
-                .serverTimeMs = duration_cast<milliseconds>(now).count()};
+        return {.pong = true, .serverTimeMs = eacp::Time::sinceEpoch().count};
     }
 };
 

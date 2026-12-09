@@ -59,6 +59,11 @@ if (EACP_HAS_SOCKETS)
                 OUTPUT_NAME schema
                 FORMATS     cpp-miro cpp-client)
 
+        # Schema.h's inline ping() reads the clock through eacp::Time.
+        if (TARGET HttpRpcDemoSchema_Codegen)
+            target_link_libraries(HttpRpcDemoSchema_Codegen PRIVATE eacp-core)
+        endif ()
+
         # The server pulls in the API class through Schema.h alone: PingApi's
         # methods are inline since the codegen executable also ODR-uses them.
         eacp_add_demo(HttpRpcServer CONSOLE

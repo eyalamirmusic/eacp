@@ -1,5 +1,6 @@
 #include "Catalogue.h"
 
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/Graphics/Graphics.h>
 #include <eacp/Network/OnlineResource/OnlineResources.h>
 #include <eacp/Text/TextRenderer.h>
@@ -7,7 +8,6 @@
 #include <eacp/VideoView/VideoView.h>
 
 #include <algorithm>
-#include <cstdlib>
 
 #include <Gallery/Demo.h>
 
@@ -420,7 +420,7 @@ struct DownloadApp
 
         if (argument.find("://") == std::string::npos)
         {
-            view.start((int) std::strtol(argument.c_str(), nullptr, 10));
+            view.start(Strings::parseIntOr(argument));
             return;
         }
 
