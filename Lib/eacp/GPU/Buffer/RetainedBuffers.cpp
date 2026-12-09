@@ -33,8 +33,25 @@ void RetainedBuffers::release(const RetainedRun& run)
     if (run.isEmpty())
         return;
 
+    if (blanksOnRelease())
+        for (auto index = 0; index < run.count; ++index)
+            store(run.offset + index, blank.data(), 1, false);
+
     freed[run.count].add(run.offset);
     freeCount += run.count;
+}
+
+void RetainedBuffers::setBlankOnRelease(bool shouldBlank, const void* blankElement)
+{
+    blank.clear();
+
+    if (!shouldBlank)
+        return;
+
+    blank.resize(elementSize, std::byte {0});
+
+    if (blankElement != nullptr)
+        std::memcpy(blank.data(), blankElement, (std::size_t) elementSize);
 }
 
 void RetainedBuffers::clear()

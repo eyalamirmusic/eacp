@@ -40,6 +40,15 @@ public:
     void release(const RetainedRun& run) { storage.release(run); }
     void clear() { storage.clear(); }
 
+    // See RetainedBuffers::setBlankOnRelease: `blank` is written over each
+    // released element, a value-initialised T unless given.
+    void setBlankOnRelease(bool shouldBlank, const T& blank = T {})
+    {
+        storage.setBlankOnRelease(shouldBlank, &blank);
+    }
+
+    bool blanksOnRelease() const { return storage.blanksOnRelease(); }
+
     int size() const { return storage.size(); }
     const T* data() const { return reinterpret_cast<const T*>(storage.data()); }
     const T& operator[](int index) const { return data()[index]; }
