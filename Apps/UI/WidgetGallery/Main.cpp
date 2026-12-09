@@ -4,7 +4,6 @@
 #include <Gallery/Demo.h>
 
 #include <cmath>
-#include <cstdio>
 #include <string>
 
 // The stock widgets, in one window, doing the things that are hard to see from
@@ -48,11 +47,7 @@ std::string percentText(float value)
 
 std::string hertzText(float hertz)
 {
-    auto buffer = Array<char, 32> {};
-    std::snprintf(
-        buffer.data(), (std::size_t) buffer.size(), "%.2f Hz", (double) hertz);
-
-    return buffer.data();
+    return Strings::format("{:.2f} Hz", hertz);
 }
 
 std::string midiNoteName(int note)
