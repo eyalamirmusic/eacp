@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <deque>
 #include <exception>
 
@@ -730,6 +731,123 @@ bool TaskGroup::isIdle() const
 {
     auto lock = ThreadPoolLock(pool.state->mutex);
     return tag->outstanding == 0;
+}
+
+namespace
+{
+constexpr auto parallelForRangesPerThread = 4;
+
+int parallelForDivideRoundingUp(int numerator, int denominator)
+{
+    auto wideNumerator = static_cast<std::int64_t>(numerator);
+    auto quotient = (wideNumerator + denominator - 1) / denominator;
+    return static_cast<int>(quotient);
+}
+
+int parallelForResolvedGrainSize(int itemCount, int requested, int threadCount)
+{
+    if (requested > 0)
+        return requested;
+
+    auto targetRangeCount = threadCount * parallelForRangesPerThread;
+    return parallelForDivideRoundingUp(itemCount, targetRangeCount);
+}
+
+class ParallelForLoop
+{
+public:
+    ParallelForLoop(int itemCountToUse,
+                    int grainSizeToUse,
+                    const std::function<void(Range<int>)>& processRangeToUse)
+        : itemCount(itemCountToUse)
+        , grainSize(grainSizeToUse)
+        , rangeCount(parallelForDivideRoundingUp(itemCount, grainSize))
+        , processRange(processRangeToUse)
+    {
+    }
+
+    int getRangeCount() const { return rangeCount; }
+
+    void runRangesUntilNoneAreLeft()
+    {
+        while (auto range = claimNextRange())
+        {
+            try
+            {
+                processRange(*range);
+            }
+            catch (...)
+            {
+                recordFailure(std::current_exception());
+            }
+        }
+    }
+
+    void rethrowFirstFailure()
+    {
+        if (firstFailure)
+            std::rethrow_exception(firstFailure);
+    }
+
+private:
+    std::optional<Range<int>> claimNextRange()
+    {
+        if (hasFailed)
+            return std::nullopt;
+
+        auto rangeIndex = nextRangeIndex++;
+
+        if (rangeIndex >= rangeCount)
+            return std::nullopt;
+
+        auto wideStart = rangeIndex * grainSize;
+        auto start = static_cast<int>(wideStart);
+        return Range<int> {start, std::min(grainSize, itemCount - start)};
+    }
+
+    void recordFailure(std::exception_ptr failure)
+    {
+        auto lock = ScopedLock(failureMutex);
+
+        if (!firstFailure)
+            firstFailure = std::move(failure);
+
+        hasFailed = true;
+    }
+
+    const int itemCount;
+    const int grainSize;
+    const int rangeCount;
+    const std::function<void(Range<int>)>& processRange;
+
+    std::atomic<std::int64_t> nextRangeIndex {0};
+    std::atomic<bool> hasFailed {false};
+    Mutex failureMutex;
+    std::exception_ptr firstFailure;
+};
+} // namespace
+
+void parallelFor(ThreadPool& pool,
+                 int itemCount,
+                 const std::function<void(Range<int> range)>& processRange,
+                 const ParallelForOptions& options)
+{
+    if (itemCount <= 0)
+        return;
+
+    auto grainSize = parallelForResolvedGrainSize(
+        itemCount, options.grainSize, pool.threadCount());
+    auto loop = ParallelForLoop {itemCount, grainSize, processRange};
+    auto helperCount = std::min(loop.getRangeCount() - 1, pool.threadCount());
+    auto group = TaskGroup {pool};
+
+    for (auto helper = 0; helper < helperCount; ++helper)
+        group.submit([&loop] { loop.runRangesUntilNoneAreLeft(); });
+
+    loop.runRangesUntilNoneAreLeft();
+    group.cancelPending();
+    group.wait();
+    loop.rethrowFirstFailure();
 }
 
 void stopSharedThreadPool()

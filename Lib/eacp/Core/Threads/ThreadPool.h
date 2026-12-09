@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Thread.h"
+#include "../Utils/Range.h"
 
 namespace eacp::Threads
 {
@@ -97,6 +98,24 @@ private:
     ThreadPool& pool;
     std::shared_ptr<Tag> tag;
 };
+
+struct ParallelForOptions
+{
+    // Items in each range, the last range taking what is left over; 0 splits
+    // the loop into about four ranges per pool thread.
+    int grainSize = 0;
+};
+
+// Runs processRange over [0, itemCount) in contiguous ranges, each taken by
+// whichever of the pool's threads or the calling thread is free next, and
+// returns once all have run. Ranges the pool cannot take, because it is busy or
+// stopping, run on the calling thread. If a range throws, ranges not yet
+// started are skipped and the first exception is rethrown here once every
+// started range has returned.
+void parallelFor(ThreadPool& pool,
+                 int itemCount,
+                 const std::function<void(Range<int> range)>& processRange,
+                 const ParallelForOptions& options = {});
 
 // Stops ThreadPool::shared() if anything ever created it. The first thread the
 // shared pool starts after each shutdown pass adds this as a

@@ -12,6 +12,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <stdexcept>
 #include <vector>
 
@@ -848,5 +849,255 @@ auto tRealtimeLazyFromTask =
     check(pool.waitUntilIdleFor(bound));
     check(innerRan);
     check(pool.startedThreadCount() == 2);
+};
+
+constexpr auto parallelPoolThreadCount = 4;
+constexpr auto largeItemCount = 100'003;
+constexpr auto unevenGrainSize = 7;
+
+std::vector<int> itemCountsAroundThreadCount()
+{
+    return {0,
+            1,
+            parallelPoolThreadCount - 1,
+            parallelPoolThreadCount + 3,
+            unevenGrainSize * 5 + 2,
+            largeItemCount};
+}
+
+std::vector<Range<int>>
+    collectRanges(ThreadPool& pool, int itemCount, const ParallelForOptions& options)
+{
+    auto mutex = Mutex {};
+    auto ranges = std::vector<Range<int>> {};
+
+    parallelFor(
+        pool,
+        itemCount,
+        [&](Range<int> range)
+        {
+            auto lock = ScopedLock(mutex);
+            ranges.push_back(range);
+        },
+        options);
+
+    std::sort(ranges.begin(),
+              ranges.end(),
+              [](Range<int> left, Range<int> right)
+              { return left.start < right.start; });
+    return ranges;
+}
+
+void countVisits(std::vector<std::atomic<int>>& visits, Range<int> range)
+{
+    for (auto index = range.start; index < range.end(); ++index)
+        ++visits[static_cast<size_t>(index)];
+}
+
+bool isEveryIndexVisitedOnce(const std::vector<std::atomic<int>>& visits)
+{
+    return std::all_of(visits.begin(),
+                       visits.end(),
+                       [](const std::atomic<int>& count) { return count == 1; });
+}
+
+auto tParallelVisitOnce =
+    test("ThreadPool/parallelFor/visitsEveryIndexExactlyOnce") = []
+{
+    auto pool = ThreadPool {withThreads(parallelPoolThreadCount)};
+
+    for (auto grainSize: {0, 1, unevenGrainSize})
+    {
+        for (auto itemCount: itemCountsAroundThreadCount())
+        {
+            auto visits =
+                std::vector<std::atomic<int>>(static_cast<size_t>(itemCount));
+
+            parallelFor(pool,
+                        itemCount,
+                        [&](Range<int> range) { countVisits(visits, range); },
+                        {.grainSize = grainSize});
+
+            check(isEveryIndexVisitedOnce(visits));
+        }
+    }
+};
+
+auto tParallelGrain =
+    test("ThreadPool/parallelFor/rangesHoldGrainSizeItemsAndTheLastTheRest") = []
+{
+    auto pool = ThreadPool {withThreads(parallelPoolThreadCount)};
+
+    for (auto itemCount: itemCountsAroundThreadCount())
+    {
+        auto ranges = collectRanges(pool, itemCount, {.grainSize = unevenGrainSize});
+        auto nextStart = 0;
+
+        for (auto range: ranges)
+        {
+            check(range.start == nextStart);
+            check(range.length == std::min(unevenGrainSize, itemCount - nextStart));
+            nextStart = range.end();
+        }
+
+        check(nextStart == itemCount);
+    }
+};
+
+auto tParallelDefaultGrain =
+    test("ThreadPool/parallelFor/byDefaultSplitsIntoAFewRangesPerThread") = []
+{
+    auto pool = ThreadPool {withThreads(parallelPoolThreadCount)};
+    auto ranges = collectRanges(pool, largeItemCount, {});
+    auto rangeCount = static_cast<int>(ranges.size());
+
+    check(rangeCount > parallelPoolThreadCount);
+    check(rangeCount <= parallelPoolThreadCount * 4);
+    check(collectRanges(pool, 1, {}).size() == 1);
+};
+
+class ArrivalBarrier
+{
+public:
+    explicit ArrivalBarrier(int expectedToUse)
+        : expected(expectedToUse)
+    {
+    }
+
+    bool arriveAndWait()
+    {
+        auto lock = ScopedLock(mutex);
+        ++arrived;
+        allArrived.notifyAll();
+        return allArrived.waitFor(
+            lock, bound, [this] { return arrived >= expected; });
+    }
+
+private:
+    const int expected;
+    int arrived = 0;
+    Mutex mutex;
+    ConditionVariable allArrived;
+};
+
+auto tParallelBalances =
+    test("ThreadPool/parallelFor/slowItemsInOneSpanRunOnSeparateThreads") = []
+{
+    constexpr auto itemsPerThread = 4;
+    auto pool = ThreadPool {withThreads(parallelPoolThreadCount)};
+    auto slowItemCount = parallelPoolThreadCount;
+    auto slowItemsMet = ArrivalBarrier {slowItemCount};
+    auto everySlowItemMet = std::atomic<bool> {true};
+
+    parallelFor(pool,
+                parallelPoolThreadCount * itemsPerThread,
+                [&](Range<int> range)
+                {
+                    for (auto index = range.start; index < range.end(); ++index)
+                    {
+                        if (index < slowItemCount && !slowItemsMet.arriveAndWait())
+                            everySlowItemMet = false;
+                    }
+                },
+                {.grainSize = 1});
+
+    check(everySlowItemMet);
+};
+
+auto tParallelFromPoolThread =
+    test("ThreadPool/parallelFor/completesWhenCalledFromAThreadOfThePool") = []
+{
+    auto pool = ThreadPool {withThreads(1)};
+    auto visits = std::vector<std::atomic<int>>(largeItemCount);
+    auto returned = std::atomic<bool> {false};
+
+    pool.submit(
+        [&]
+        {
+            parallelFor(pool,
+                        largeItemCount,
+                        [&](Range<int> range) { countVisits(visits, range); });
+            returned = true;
+        });
+
+    check(pool.waitUntilIdleFor(bound));
+    check(returned);
+    check(isEveryIndexVisitedOnce(visits));
+};
+
+auto tParallelThrows = test(
+    "ThreadPool/parallelFor/rethrowsTheFirstFailureAfterStartedRangesReturn") = []
+{
+    constexpr auto failingIndex = 3;
+    auto pool = ThreadPool {withThreads(parallelPoolThreadCount)};
+    auto visits = std::vector<std::atomic<int>>(largeItemCount);
+    auto runningRanges = std::atomic<int> {0};
+    auto runningWhenRethrown = std::optional<int> {};
+
+    try
+    {
+        parallelFor(pool,
+                    largeItemCount,
+                    [&](Range<int> range)
+                    {
+                        ++runningRanges;
+                        countVisits(visits, range);
+
+                        if (range.contains(failingIndex))
+                        {
+                            --runningRanges;
+                            throw std::runtime_error {"range failed"};
+                        }
+
+                        --runningRanges;
+                    },
+                    {.grainSize = 1});
+    }
+    catch (const std::runtime_error&)
+    {
+        runningWhenRethrown = runningRanges.load();
+    }
+
+    check(runningWhenRethrown == 0);
+    check(std::all_of(visits.begin(),
+                      visits.end(),
+                      [](const std::atomic<int>& count) { return count <= 1; }));
+    check(std::any_of(visits.begin(),
+                      visits.end(),
+                      [](const std::atomic<int>& count) { return count == 0; }));
+};
+
+auto tParallelStopping = test(
+    "ThreadPool/parallelFor/runsEveryRangeOnTheCallerWhenThePoolIsStopping") = []
+{
+    auto pool = ThreadPool {withThreads(1)};
+    auto started = Gate {};
+    auto visits = std::vector<std::atomic<int>>(largeItemCount);
+    auto callingThread = std::atomic<std::uint64_t> {0};
+    auto everyRangeOnCaller = std::atomic<bool> {true};
+
+    pool.submit(
+        [&]
+        {
+            started.open();
+            submitUntilRefused(pool);
+            callingThread = currentThreadId();
+
+            parallelFor(pool,
+                        largeItemCount,
+                        [&](Range<int> range)
+                        {
+                            if (currentThreadId() != callingThread)
+                                everyRangeOnCaller = false;
+
+                            countVisits(visits, range);
+                        });
+        });
+
+    check(started.wait());
+    pool.stop();
+
+    check(everyRangeOnCaller);
+    check(isEveryIndexVisitedOnce(visits));
 };
 } // namespace ThreadPoolTests
