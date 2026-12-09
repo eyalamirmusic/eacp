@@ -276,12 +276,15 @@ float TextRenderer::layoutInto(Vector<PlacedGlyph>& into,
     return layout(text, baselineLeft, Graphics::Color::white(), font, true, &into);
 }
 
-void TextRenderer::drawGlyph(const PlacedGlyph& glyph, const Graphics::Color& color)
+void TextRenderer::drawGlyph(const PlacedGlyph& glyph,
+                             const Graphics::Color& color,
+                             Graphics::Point offset)
 {
     if (!glyphs.has_value())
         begin();
 
-    queueGlyph(glyph.pen, glyph.key, glyph.variant, glyph.face, color);
+    auto pen = Graphics::Point {glyph.pen.x + offset.x, glyph.pen.y + offset.y};
+    queueGlyph(pen, glyph.key, glyph.variant, glyph.face, color);
 }
 
 std::uint32_t TextRenderer::generation() const

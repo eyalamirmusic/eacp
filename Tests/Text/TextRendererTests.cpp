@@ -53,24 +53,43 @@ struct SnapView final : GPU::GPUView
 
         text.setViewport({snapViewWidth, snapViewHeight}, backingScale());
         text.begin();
-        text.draw("H", pen, colour);
+
+        if (replayOffset)
+            replayShifted(*replayOffset);
+        else
+            text.draw("H", pen, colour);
+
         text.flush(pass);
     }
 
+    void replayShifted(Graphics::Point offset)
+    {
+        auto glyphs = Vector<PlacedGlyph> {};
+        text.layoutInto(glyphs, "H", pen, text.getFont());
+
+        for (auto& glyph: glyphs)
+            text.drawGlyph(glyph, colour, offset);
+    }
+
     TextRenderer text {24.f, defaultMonospaceFamily()};
+    std::optional<Graphics::Point> replayOffset;
     Graphics::Point pen {8.f, 40.f};
     Graphics::Color background = Graphics::Color::black();
     Graphics::Color colour = Graphics::Color::white();
 };
 
 std::optional<Graphics::Image>
-    render(Graphics::Point pen, float scale = 1.f, bool darkOnLight = false)
+    render(Graphics::Point pen,
+           float scale = 1.f,
+           bool darkOnLight = false,
+           std::optional<Graphics::Point> replayOffset = std::nullopt)
 {
     if (!GPU::Device::shared().isValid() || !fontAvailable())
         return std::nullopt;
 
     auto view = SnapView {};
     view.pen = pen;
+    view.replayOffset = replayOffset;
 
     if (darkOnLight)
     {
@@ -183,6 +202,24 @@ auto tRecordedGlyphNamesItsPen =
     check(glyphs[0].destination.w > 0.f);
     check(glyphs[0].destination.x >= glyphs[0].pen.x - 2.f);
     check(glyphs[0].destination.bottom() > glyphs[0].destination.y);
+};
+
+// A cached layout replayed with an offset is snapped where it lands: the same
+// pixels as the string laid out there, a fraction of a pixel included.
+auto tReplayOffsetSnapsWhereItLands =
+    test("TextRenderer/aReplayedGlyphMovedByAnOffsetDrawsAsLaidOutThere") = []
+{
+    const auto direct = render({8.25f, 40.5f});
+    const auto replayed =
+        render({5.f, 30.f}, 1.f, false, Graphics::Point {3.25f, 10.5f});
+    const auto unshifted = render({5.f, 30.f}, 1.f, false, Graphics::Point {});
+
+    if (!direct || !replayed || !unshifted)
+        return;
+
+    check(ink(*direct) > 1.f);
+    check(sameShiftedDown(*direct, *replayed));
+    check(!sameShiftedDown(*direct, *unshifted));
 };
 
 auto tPensThatSnapAlikeDrawAlike =
