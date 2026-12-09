@@ -54,11 +54,6 @@ struct DemoRoot final : UI::Component
         tabs.setBounds(area);
     }
 
-    void paint(UI::Graphics& g) override
-    {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::background));
-    }
-
     Toolbar toolbar;
     GridPanel grid;
     OverlapPanel overlap;

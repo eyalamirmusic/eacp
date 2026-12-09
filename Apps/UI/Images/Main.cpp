@@ -176,16 +176,18 @@ struct StatsBar final : UI::Component
 {
     void paint(UI::Graphics& g) override
     {
-        if (host == nullptr)
+        auto* owner = getHost();
+
+        if (owner == nullptr)
             return;
 
         auto text =
-            std::to_string(host->getLastComponentCount()) + " components   "
-            + std::to_string(host->getLastClipChangeCount()) + " clip changes   "
-            + std::to_string(host->getLastRendererSwitchCount())
-            + " renderer switches   " + std::to_string(host->getLastImageDrawCount())
-            + " image draws   " + std::to_string(host->getCachedImageCount())
-            + " textures";
+            std::to_string(owner->getLastComponentCount()) + " components   "
+            + std::to_string(owner->getLastClipChangeCount()) + " clip changes   "
+            + std::to_string(owner->getLastRendererSwitchCount())
+            + " renderer switches   "
+            + std::to_string(owner->getLastImageDrawCount()) + " image draws   "
+            + std::to_string(owner->getCachedImageCount()) + " textures";
 
         g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
         g.drawText(text, getLocalBounds(), UI::Justification::Right);
@@ -197,7 +199,6 @@ struct StatsBar final : UI::Component
         }
     }
 
-    UI::ComponentHost* host = nullptr;
     std::string lastPainted;
 };
 
@@ -207,11 +208,6 @@ struct DemoRoot final : UI::Component
     {
         title.setThemeColour(UI::ThemeKeys::text);
         addChildren({title, gallery, stats});
-    }
-
-    void paint(UI::Graphics& g) override
-    {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::background));
     }
 
     void resized() override
@@ -237,7 +233,6 @@ struct DemoHost final : UI::ComponentHost
     DemoHost()
     {
         setFontPointSize(13.f);
-        root.stats.host = this;
         setRootComponent(root);
     }
 

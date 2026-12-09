@@ -164,20 +164,20 @@ struct Stats final : UI::Component
 {
     void paint(UI::Graphics& g) override
     {
-        if (host == nullptr)
+        auto* owner = getHost();
+
+        if (owner == nullptr)
             return;
 
         auto text =
-            std::to_string(host->getLastRenderedLayerCount())
+            std::to_string(owner->getLastRenderedLayerCount())
             + " layers rendered last frame   "
-            + std::to_string(host->getLastComponentCount()) + " components   "
-            + std::to_string(host->getLastClipChangeCount()) + " clip changes";
+            + std::to_string(owner->getLastComponentCount()) + " components   "
+            + std::to_string(owner->getLastClipChangeCount()) + " clip changes";
 
         g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
         g.drawText(text, getLocalBounds(), UI::Justification::Left);
     }
-
-    UI::ComponentHost* host = nullptr;
 };
 
 struct DemoRoot final : UI::Component
@@ -265,11 +265,6 @@ struct DemoRoot final : UI::Component
         place();
     }
 
-    void paint(UI::Graphics& g) override
-    {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::background));
-    }
-
     Vector<OwningPointer<Label>> labels;
     Vector<OwningPointer<Turned>> cards;
     Nested nested;
@@ -285,7 +280,6 @@ struct DemoHost final : UI::ComponentHost
     DemoHost()
     {
         setFontPointSize(13.f);
-        root.stats.host = this;
         setRootComponent(root);
         setContinuous(true);
     }

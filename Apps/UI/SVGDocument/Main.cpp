@@ -508,15 +508,15 @@ struct StatsBar final : UI::Component
         return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10);
     }
 
-    Vector<std::string> describe() const
+    Vector<std::string> describe(UI::ComponentHost* owner) const
     {
         // What the document asks the atlas for, against what the atlas holds.
         // The demand is in device pixels, so it is the mask area times the
         // square of the backing scale; the supply is the atlas squared.
-        auto scale = host->backingScale();
+        auto scale = owner->backingScale();
         auto asked = document->getAtlasMaskArea() * scale * scale;
         auto unmeshed = document->getTotalMaskArea() * scale * scale;
-        auto held = (float) host->getAtlasSize() * (float) host->getAtlasSize();
+        auto held = (float) owner->getAtlasSize() * (float) owner->getAtlasSize();
 
         auto groups = Vector<std::string> {};
 
@@ -526,7 +526,7 @@ struct StatsBar final : UI::Component
                    + std::to_string(document->getClipMaskCount()) + " masked)");
 
         groups.add(std::to_string(document->getOpacityGroupCount()) + " groups ("
-                   + std::to_string(host->getLastRenderedLayerCount())
+                   + std::to_string(owner->getLastRenderedLayerCount())
                    + " rendered) · " + std::to_string(document->getFontCount())
                    + " fonts");
 
@@ -536,11 +536,11 @@ struct StatsBar final : UI::Component
         // The host's figure rather than the document's, because a clip region
         // is a mask like any other and one the atlas refused is as missing from
         // the picture as a shape would be.
-        groups.add(std::to_string((int) (host->getAtlasFillFraction() * 100.f))
+        groups.add(std::to_string((int) (owner->getAtlasFillFraction() * 100.f))
                    + "% reserved · "
-                   + std::to_string(host->getLastDroppedPathCount()) + " dropped · "
-                   + std::to_string(host->getLastClipChangeCount()) + " breaks · "
-                   + std::to_string(host->getLastRendererSwitchCount())
+                   + std::to_string(owner->getLastDroppedPathCount()) + " dropped · "
+                   + std::to_string(owner->getLastClipChangeCount()) + " breaks · "
+                   + std::to_string(owner->getLastRendererSwitchCount())
                    + " switches");
 
         return groups;
@@ -548,10 +548,12 @@ struct StatsBar final : UI::Component
 
     void paint(UI::Graphics& g) override
     {
-        if (host == nullptr || document == nullptr)
+        auto* owner = getHost();
+
+        if (owner == nullptr || document == nullptr)
             return;
 
-        auto groups = describe();
+        auto groups = describe(owner);
         auto lines = linesFor(getWidth());
         auto perLine = groupCount / lines;
         auto area = getLocalBounds();
@@ -586,7 +588,6 @@ struct StatsBar final : UI::Component
         }
     }
 
-    UI::ComponentHost* host = nullptr;
     SVG::SVGComponent* document = nullptr;
     std::string lastPainted;
 };
@@ -658,7 +659,6 @@ struct GalleryHost final : UI::ComponentHost
     {
         setBackgroundColour(Graphics::Color::white());
         setFontPointSize(12.f);
-        gallery.stats.host = this;
         setRootComponent(gallery);
     }
 
