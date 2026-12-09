@@ -289,13 +289,7 @@ void DrawPlayer::playGlyphs(const DrawList& list,
     addPendingText(reach);
 
     for (auto i = run.first; i < run.first + run.count; ++i)
-    {
-        auto placed = glyphs[i];
-        placed.pen = {placed.pen.x + origin.x, placed.pen.y + origin.y};
-        placed.destination = offsetBy(placed.destination, origin);
-
-        text.drawGlyph(placed, run.colour);
-    }
+        text.drawGlyph(glyphs[i], run.colour, origin);
 }
 
 void DrawPlayer::playMesh(const DrawList& list,

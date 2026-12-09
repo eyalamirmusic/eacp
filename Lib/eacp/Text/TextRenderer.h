@@ -151,7 +151,13 @@ public:
     // Queues a glyph an earlier layoutInto placed. The colour is given here
     // rather than held in the glyph, so one recorded run can be drawn in
     // whatever colour the caller is drawing in now.
-    void drawGlyph(const PlacedGlyph& glyph, const Graphics::Color& color);
+    //
+    // The offset moves it before its pen is snapped, so a cached layout
+    // replayed shifted -- on a pan -- is snapped where it lands rather than
+    // where it was laid out, exactly as a fresh layout there would be.
+    void drawGlyph(const PlacedGlyph& glyph,
+                   const Graphics::Color& color,
+                   Graphics::Point offset = {});
 
     // Ticks when the atlas is cleared. A PlacedGlyph names its glyph rather
     // than its texels and is unaffected; what a clear invalidates is a
