@@ -135,3 +135,7 @@ eacp_add_demo(GPUComponents
 # compiled into the app as it stands otherwise. It stays an app of its own: the
 # library it reloads belongs to one executable.
 add_subdirectory(HotReload)
+
+# Graphics::GlobalMouseMonitor: mouse events from anywhere on the desktop, of
+# the kinds ticked in the window, listed as they arrive. Never fires on Linux.
+add_subdirectory(GlobalMouseMonitorDemo)
