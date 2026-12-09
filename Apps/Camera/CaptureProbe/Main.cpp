@@ -2,7 +2,6 @@
 #include <eacp/Graphics/Graphics.h>
 
 #include <atomic>
-#include <cstdio>
 
 #include <Gallery/Demo.h>
 
@@ -55,16 +54,16 @@ std::uint64_t checksum(const Cameras::CameraFrame& frame)
 void captureFrames(const Cameras::CameraDevice& device)
 {
     auto formats = Cameras::Camera::supportedFormats(device);
-    std::printf(
-        "Supported formats for '%s' (%d):\n", device.name.c_str(), formats.size());
+    Console::print(Strings::format(
+        "Supported formats for '{}' ({}):", device.name, formats.size()));
 
     for (auto i = 0; i < formats.size() && i < 8; ++i)
-        std::printf("  %dx%d @ %.0f fps\n",
-                    formats[i].width,
-                    formats[i].height,
-                    formats[i].maxFrameRate);
+        Console::print(Strings::format("  {}x{} @ {:.0f} fps",
+                                       formats[i].width,
+                                       formats[i].height,
+                                       formats[i].maxFrameRate));
 
-    std::printf("\n");
+    Console::print("");
 
     auto camera = std::make_shared<Cameras::Camera>();
     auto frameCount = std::make_shared<std::atomic<int>>(0);
@@ -76,14 +75,14 @@ void captureFrames(const Cameras::CameraDevice& device)
             auto n = ++(*frameCount);
 
             if (n <= 10)
-                std::printf(
-                    "  frame %2d: %dx%d  stride=%d  t=%.3fs  checksum=%llu\n",
+                Console::print(Strings::format(
+                    "  frame {:2}: {}x{}  stride={}  t={:.3f}s  checksum={}",
                     n,
                     frame.width(),
                     frame.height(),
                     frame.bytesPerRow(),
                     frame.timestampSeconds(),
-                    (unsigned long long) checksum(frame));
+                    checksum(frame)));
 
             if (!savedFirst->exchange(true))
             {
@@ -94,15 +93,15 @@ void captureFrames(const Cameras::CameraDevice& device)
                     try
                     {
                         image.save("/tmp/eacp_camera_frame.png");
-                        std::printf(
+                        Console::print(Strings::format(
                             "  saved first frame -> /tmp/eacp_camera_frame.png"
-                            " (%dx%d)\n",
+                            " ({}x{})",
                             image.width(),
-                            image.height());
+                            image.height()));
                     }
                     catch (...)
                     {
-                        std::printf("  (failed to save first frame)\n");
+                        Console::print("  (failed to save first frame)");
                     }
                 }
             }
@@ -110,49 +109,53 @@ void captureFrames(const Cameras::CameraDevice& device)
 
     if (!camera->start({}))
     {
-        std::printf("Failed to start capture.\n");
+        Console::print("Failed to start capture.");
         return;
     }
 
-    std::printf("Capturing... (up to 10 frames or 8s)\n");
+    Console::print("Capturing... (up to 10 frames or 8s)");
     Threads::runEventLoopUntil([frameCount] { return frameCount->load() >= 10; },
                                Time::MS {8000});
 
     camera->stop();
-    std::printf("\nDone. Total frames: %d\n", frameCount->load());
+    Console::print("");
+    Console::print(Strings::format("Done. Total frames: {}", frameCount->load()));
 }
 
 void runProbe()
 {
-    std::printf("eacp camera probe\n\n");
+    Console::print("eacp camera probe");
+    Console::print("");
 
     auto devices = Cameras::Camera::devices();
-    std::printf("Devices (%d):\n", devices.size());
+    Console::print(Strings::format("Devices ({}):", devices.size()));
 
     for (const auto& device: devices)
-        std::printf("  - %s  [%s]%s\n",
-                    device.name.c_str(),
-                    device.id.c_str(),
-                    device.isFrontFacing ? "  (front)" : "");
+        Console::print(Strings::format("  - {}  [{}]{}",
+                                       device.name,
+                                       device.id,
+                                       device.isFrontFacing ? "  (front)" : ""));
 
     if (devices.empty())
-        std::printf("  (none found)\n");
+        Console::print("  (none found)");
 
-    std::printf("\n");
+    Console::print("");
 
     auto status = Cameras::Camera::permissionStatus();
-    std::printf("Permission: %s\n\n", toString(status));
+    Console::print(Strings::format("Permission: {}", toString(status)));
+    Console::print("");
 
     if (status != Cameras::PermissionStatus::Granted)
     {
-        std::printf("Camera access not granted. Grant it in System Settings >\n"
-                    "Privacy & Security > Camera, then re-run to capture frames.\n");
+        Console::print(
+            "Camera access not granted. Grant it in System Settings >\n"
+            "Privacy & Security > Camera, then re-run to capture frames.");
         return;
     }
 
     if (devices.empty())
     {
-        std::printf("No camera device available; nothing to capture.\n");
+        Console::print("No camera device available; nothing to capture.");
         return;
     }
 

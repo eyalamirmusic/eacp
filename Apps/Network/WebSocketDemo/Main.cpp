@@ -23,7 +23,6 @@
 #include <eacp/Core/App/Args.h>
 #include <eacp/Network/Network.h>
 
-#include <iostream>
 #include <set>
 #include <string>
 
@@ -34,11 +33,6 @@ using namespace eacp;
 namespace
 {
 constexpr auto demoTimeout = Time::MS {10000};
-
-void say(const std::string& line)
-{
-    std::cout << line << std::endl;
-}
 
 std::string described(const WebSocket::Message& message)
 {
@@ -63,7 +57,7 @@ bool clientIsSupported()
     if (WebSocket::Connection::isSupported())
         return true;
 
-    say("WebSocket client unsupported on this platform's HTTP stack");
+    Console::print("WebSocket client unsupported on this platform's HTTP stack");
     return false;
 }
 
@@ -98,14 +92,14 @@ WebSocket::ServerCallbacks dialogueServerCallbacks(Dialogue& dialogue)
     callbacks.onConnect =
         [](WebSocket::ClientId id, const WebSocket::Handshake& handshake)
     {
-        say("server: " + named(id) + " opened " + handshake.path + " as \""
-            + handshake.protocol + "\"");
+        Console::print("server: " + named(id) + " opened " + handshake.path
+                       + " as \"" + handshake.protocol + "\"");
     };
 
     callbacks.onMessage =
         [&dialogue](WebSocket::ClientId id, const WebSocket::Message& message)
     {
-        say("server: heard " + described(message) + " from " + named(id));
+        Console::print("server: heard " + described(message) + " from " + named(id));
 
         if (message.type == WebSocket::MessageType::binary)
             dialogue.server->send(
@@ -117,14 +111,14 @@ WebSocket::ServerCallbacks dialogueServerCallbacks(Dialogue& dialogue)
     callbacks.onDisconnect =
         [&dialogue](WebSocket::ClientId id, const WebSocket::CloseStatus& status)
     {
-        say("server: " + named(id) + " left with " + described(status));
+        Console::print("server: " + named(id) + " left with " + described(status));
         dialogue.serverSawTheLeaving = true;
         endDialogueWhenBothEndsAreDone(dialogue);
     };
 
     callbacks.onError = [&dialogue](const std::string& error)
     {
-        say("server: error " + error);
+        Console::print("server: error " + error);
         dialogue.failed = true;
         endDialogueWhenBothEndsAreDone(dialogue);
     };
@@ -138,34 +132,34 @@ WebSocket::Callbacks dialogueClientCallbacks(Dialogue& dialogue)
 
     callbacks.onOpen = [&dialogue](const std::string& protocol)
     {
-        say("client: open, the server picked \"" + protocol + "\"");
-        say("client: sending \"hello\"");
+        Console::print("client: open, the server picked \"" + protocol + "\"");
+        Console::print("client: sending \"hello\"");
         dialogue.client->send("hello");
-        say("client: sending 5 binary bytes");
+        Console::print("client: sending 5 binary bytes");
         dialogue.client->sendBinary(std::string(5, '\x2a'));
     };
 
     callbacks.onMessage = [&dialogue](const WebSocket::Message& message)
     {
-        say("client: heard " + described(message));
+        Console::print("client: heard " + described(message));
 
         if (--dialogue.repliesWanted == 0)
         {
-            say("client: closing with 1000 \"done\"");
+            Console::print("client: closing with 1000 \"done\"");
             dialogue.client->close(1000, "done");
         }
     };
 
     callbacks.onClose = [&dialogue](const WebSocket::CloseStatus& status)
     {
-        say("client: closed with " + described(status));
+        Console::print("client: closed with " + described(status));
         dialogue.clientClosed = true;
         endDialogueWhenBothEndsAreDone(dialogue);
     };
 
     callbacks.onError = [&dialogue](const std::string& error)
     {
-        say("client: error: " + error);
+        Console::print("client: error: " + error);
         dialogue.failed = true;
         endDialogueWhenBothEndsAreDone(dialogue);
     };
@@ -184,12 +178,12 @@ int runBothEnds()
 
     if (!server.listen(0))
     {
-        say("server: could not bind an ephemeral port");
+        Console::print("server: could not bind an ephemeral port");
         return 1;
     }
 
     auto address = "ws://127.0.0.1:" + std::to_string(server.boundPort()) + "/demo";
-    say("server: listening on " + address);
+    Console::print("server: listening on " + address);
 
     if (!clientIsSupported())
         return 1;
@@ -197,7 +191,7 @@ int runBothEnds()
     auto clientOptions = WebSocket::Options();
     clientOptions.protocols = {"demo"};
 
-    say("client: connecting to " + address);
+    Console::print("client: connecting to " + address);
 
     auto client = WebSocket::Connection {
         address, dialogueClientCallbacks(dialogue), clientOptions};
@@ -209,7 +203,7 @@ int runBothEnds()
 
     if (!ended)
     {
-        say("timed out waiting for the dialogue to finish");
+        Console::print("timed out waiting for the dialogue to finish");
         return 1;
     }
 
@@ -226,8 +220,8 @@ int runEchoServer(std::uint16_t port)
     callbacks.onConnect = [&live, &connected](WebSocket::ClientId id,
                                               const WebSocket::Handshake& handshake)
     {
-        say("server: " + named(id) + " joined from " + handshake.peerHost
-            + ", asking for " + handshake.path);
+        Console::print("server: " + named(id) + " joined from " + handshake.peerHost
+                       + ", asking for " + handshake.path);
 
         for (auto other: connected)
             live->send(other, std::to_string(id) + " joined");
@@ -238,7 +232,7 @@ int runEchoServer(std::uint16_t port)
     callbacks.onMessage =
         [&live](WebSocket::ClientId id, const WebSocket::Message& message)
     {
-        say("server: echoing " + described(message) + " to " + named(id));
+        Console::print("server: echoing " + described(message) + " to " + named(id));
 
         if (message.type == WebSocket::MessageType::binary)
             live->sendBinary(id, message.data);
@@ -250,14 +244,14 @@ int runEchoServer(std::uint16_t port)
         [&live, &connected](WebSocket::ClientId id,
                             const WebSocket::CloseStatus& status)
     {
-        say("server: " + named(id) + " left with " + described(status));
+        Console::print("server: " + named(id) + " left with " + described(status));
         connected.erase(id);
         live->broadcast(std::to_string(id) + " left");
     };
 
     callbacks.onError = [&failed](const std::string& error)
     {
-        say("server: error " + error);
+        Console::print("server: error " + error);
         failed = true;
         Threads::stopEventLoop();
     };
@@ -267,12 +261,12 @@ int runEchoServer(std::uint16_t port)
 
     if (!server.listen(port))
     {
-        say("server: could not listen on port " + std::to_string(port));
+        Console::print("server: could not listen on port " + std::to_string(port));
         return 1;
     }
 
-    say("server: listening on ws://localhost:" + std::to_string(server.boundPort())
-        + " (ctrl-c to stop)");
+    Console::print("server: listening on ws://localhost:"
+                   + std::to_string(server.boundPort()) + " (ctrl-c to stop)");
 
     Threads::runEventLoop();
     return failed ? 1 : 0;
@@ -291,37 +285,37 @@ int runOneMessageClient(const std::string& url, const std::string& message)
 
     callbacks.onOpen = [&live, &message](const std::string& protocol)
     {
-        say("client: open, protocol \"" + protocol + "\"");
-        say("client: sending \"" + message + "\"");
+        Console::print("client: open, protocol \"" + protocol + "\"");
+        Console::print("client: sending \"" + message + "\"");
         live->send(message);
     };
 
     callbacks.onMessage = [&live, &closing](const WebSocket::Message& reply)
     {
-        say("client: heard " + described(reply));
+        Console::print("client: heard " + described(reply));
 
         if (closing)
             return;
 
         closing = true;
-        say("client: closing with 1000 \"done\"");
+        Console::print("client: closing with 1000 \"done\"");
         live->close(1000, "done");
     };
 
     callbacks.onClose = [&finished](const WebSocket::CloseStatus& status)
     {
-        say("client: closed with " + described(status));
+        Console::print("client: closed with " + described(status));
         finished = true;
         Threads::stopEventLoop();
     };
 
     callbacks.onError = [&failed](const std::string& error)
     {
-        say("client: error: " + error);
+        Console::print("client: error: " + error);
         failed = true;
     };
 
-    say("client: connecting to " + url);
+    Console::print("client: connecting to " + url);
 
     auto connection = WebSocket::Connection {url, callbacks};
     live = &connection;
@@ -330,7 +324,7 @@ int runOneMessageClient(const std::string& url, const std::string& message)
 
     if (!Threads::runEventLoopUntil(over, demoTimeout))
     {
-        say("client: timed out");
+        Console::print("client: timed out");
         return 1;
     }
 

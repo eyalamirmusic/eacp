@@ -1,9 +1,9 @@
 #include <eacp/CameraView/CameraView.h>
+#include <eacp/Core/Utils/Console.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/WebView/WebView.h>
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 
 #include <Gallery/Demo.h>
 
@@ -306,7 +306,7 @@ struct MixedViewsApp
                     });
                 break;
             default:
-                std::printf("Camera access not granted; showing overlay only.\n");
+                Console::print("Camera access not granted; showing overlay only.");
                 break;
         }
     }

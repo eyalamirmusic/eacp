@@ -82,7 +82,7 @@ struct App
             started = recorder.start(host, path, recordingOptions);
             startTime = time.time;
 
-            LOG(std::string(screen ? "screen" : "snapshot") + " capture -> " + path);
+            LOG(screen ? "screen" : "snapshot", " capture -> ", path);
             if (!started)
                 LOG("recording start FAILED");
         }
