@@ -1,6 +1,8 @@
 #include <eacp/Camera/Camera.h>
 #include <eacp/Graphics/Graphics.h>
 
+#include <Miro/Reflection/ReflectEnum.h>
+
 #include <atomic>
 
 #include <Gallery/Demo.h>
@@ -11,23 +13,6 @@ using namespace eacp;
 
 namespace
 {
-const char* toString(Cameras::PermissionStatus status)
-{
-    switch (status)
-    {
-        case Cameras::PermissionStatus::Granted:
-            return "Granted";
-        case Cameras::PermissionStatus::Denied:
-            return "Denied";
-        case Cameras::PermissionStatus::NotDetermined:
-            return "NotDetermined";
-        case Cameras::PermissionStatus::Restricted:
-            return "Restricted";
-    }
-
-    return "Unknown";
-}
-
 // A cheap content hash over the readable pixels: proves data()/bytesPerRow map a
 // live buffer (and that successive frames differ).
 std::uint64_t checksum(const Cameras::CameraFrame& frame)
@@ -92,12 +77,14 @@ void captureFrames(const Cameras::CameraDevice& device)
                 {
                     try
                     {
-                        image.save("/tmp/eacp_camera_frame.png");
-                        Console::print(Strings::format(
-                            "  saved first frame -> /tmp/eacp_camera_frame.png"
-                            " ({}x{})",
-                            image.width(),
-                            image.height()));
+                        auto path =
+                            FilePath::tempDirectory() / "eacp_camera_frame.png";
+                        image.save(path);
+                        Console::print(
+                            Strings::format("  saved first frame -> {} ({}x{})",
+                                            path.str(),
+                                            image.width(),
+                                            image.height()));
                     }
                     catch (...)
                     {
@@ -142,7 +129,7 @@ void runProbe()
     Console::print("");
 
     auto status = Cameras::Camera::permissionStatus();
-    Console::print(Strings::format("Permission: {}", toString(status)));
+    Console::print(Strings::format("Permission: {}", Miro::enumToString(status)));
     Console::print("");
 
     if (status != Cameras::PermissionStatus::Granted)
