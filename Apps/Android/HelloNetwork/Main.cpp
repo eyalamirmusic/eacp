@@ -1,11 +1,11 @@
 #include <eacp/Core/Threads/Thread.h>
+#include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/Network/Network.h>
 
 #include <algorithm>
-#include <filesystem>
 
 using namespace eacp;
 using namespace GPU;
@@ -74,15 +74,6 @@ void report(const std::string& line)
     LOG("HelloNetwork: ", line);
 }
 
-std::string headerValue(const HTTP::Response& response, const std::string& name)
-{
-    for (const auto& [key, value]: response.headers)
-        if (Strings::equalsCaseInsensitive(key, name))
-            return value;
-
-    return {};
-}
-
 std::string describe(const HTTP::Response& response)
 {
     auto text = "status " + std::to_string(response.statusCode) + ", "
@@ -94,18 +85,10 @@ std::string describe(const HTTP::Response& response)
     return text;
 }
 
-std::int64_t fileSize(const std::string& path)
-{
-    auto error = std::error_code {};
-    auto size = std::filesystem::file_size(path, error);
-    return error ? -1 : (std::int64_t) size;
-}
-
 std::string cachePath(const std::string& name)
 {
     auto folder = FilePath::appCacheDirectory();
-    auto error = std::error_code {};
-    std::filesystem::create_directories(folder.str(), error);
+    Files::createDirectories(folder);
     return (folder / name).str();
 }
 
@@ -336,12 +319,7 @@ private:
             return;
         }
 
-        auto names = std::string {};
-
-        for (const auto& name: failures)
-            names += (names.empty() ? "" : " ") + name;
-
-        report("FAILED " + names);
+        report("FAILED " + Strings::join(failures, " "));
         onOutcome(Outcome::failed);
     }
 
@@ -359,7 +337,8 @@ private:
                 return done(
                     fail("body lacks \"Example Domain\": " + describe(response)));
 
-            auto type = headerValue(response, "Content-Type");
+            auto type =
+                HTTP::findHeaderIgnoringCase(response.headers, "Content-Type");
 
             if (type.empty())
                 return done(fail("no Content-Type header"));
@@ -380,12 +359,7 @@ private:
         httpServer = std::make_unique<HTTP::Server>();
 
         auto hello = [](const HTTP::Request&)
-        {
-            auto response = HTTP::Response {};
-            response.statusCode = 200;
-            response.setContent("hello from loopback", "text/plain");
-            return response;
-        };
+        { return HTTP::makePlainTextResponse(200, "hello from loopback"); };
 
         auto echo = [](const HTTP::Request& request)
         {
@@ -472,8 +446,9 @@ private:
             if (response.statusCode != 200 || !response.error.empty())
                 return done(fail("download: " + describe(response)));
 
-            auto size = fileSize(path);
-            auto declared = headerValue(response, "Content-Length");
+            auto size = static_cast<std::int64_t>(File {path}.size());
+            auto declared =
+                HTTP::findHeaderIgnoringCase(response.headers, "Content-Length");
             auto total = progress->totalBytes.load();
             auto received = progress->bytesReceived.load();
             auto detail = "file " + std::to_string(size) + " bytes, Content-Length "
@@ -525,7 +500,7 @@ private:
             auto total = progress->totalBytes.load();
             auto detail = "cancelled at " + std::to_string(received) + " of "
                           + std::to_string(total) + " bytes, " + describe(response);
-            std::filesystem::remove(path);
+            Files::removeFile(path);
 
             if (!progress->cancel.load()
                 || !Strings::contains(Strings::toLower(response.error), "cancel")
@@ -571,8 +546,7 @@ private:
 
     void onlineResource(const Done& done)
     {
-        auto error = std::error_code {};
-        std::filesystem::remove_all(resourceOptions().directory.str(), error);
+        Files::removeAll(resourceOptions().directory);
 
         auto onFirst = [this, done](const OnlineResource::Result& first)
         {
@@ -595,7 +569,8 @@ private:
     {
         auto onSecond = [done, path](const OnlineResource::Result& second)
         {
-            auto detail = path + ", " + std::to_string(fileSize(path)) + " bytes";
+            auto detail =
+                path + ", " + std::to_string(File {path}.size()) + " bytes";
 
             if (!second.ok || second.downloaded)
                 return done(fail("second fetch: ok " + std::to_string(second.ok)
