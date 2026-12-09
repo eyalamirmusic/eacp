@@ -1,8 +1,8 @@
+#include "../SpinningTriangle.h"
 #include "../X11PluginABI.h"
 
 #include <eacp/Core/Plugins/PluginExport.h>
 #include <eacp/Core/Threads/EventLoop-Linux.h>
-#include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Window/EmbeddedView.h>
 
 #include <cmath>
@@ -12,106 +12,19 @@ using namespace eacp;
 
 namespace
 {
-struct Vertex
+// A background that cycles with the triangle's angle: enough motion that a
+// still of the host's window says whether the plugin is being pumped or not.
+Graphics::Color washFor(float angle)
 {
-    float position[2];
-    float color[3];
-};
-
-GPU::GeneratedShader makeShader()
-{
-    auto builder = GPU::ShaderBuilder {};
-
-    auto position = builder.vertexInput<GPU::Float2>();
-    auto color = builder.vertexInput<GPU::Float3>();
-    auto varyingColor = builder.varying(color);
-
-    builder.position(GPU::float4(position, 0.f, 1.f));
-    builder.fragment(GPU::float4(varyingColor, 1.f));
-
-    return builder.build();
+    auto wash = 0.10f + 0.06f * std::sin(angle * 0.5f);
+    return {wash, wash * 0.8f, 0.18f};
 }
 
-// A triangle spun on the CPU and a background that cycles with it: enough
-// motion that a still of the host's window says whether the plugin is being
-// pumped or not.
-struct SpinningView final : GPU::GPUView
+void logContentSize(const Graphics::View& content)
 {
-    SpinningView()
-        : shader(makeShader())
-        , vertexBuffer(GPU::Device::shared().makeBuffer(vertices))
-        , library(GPU::Device::shared().makeShaderLibrary(shader.source))
-        , pipeline(makePipeline())
-    {
-        writeVertices();
-    }
-
-    GPU::RenderPipeline makePipeline()
-    {
-        auto descriptor = GPU::RenderPipelineDescriptor {};
-        descriptor.library = &library;
-        descriptor.sampleCount = sampleCount();
-        descriptor.vertexLayout = shader.vertexLayout;
-
-        return GPU::Device::shared().makeRenderPipeline(descriptor);
-    }
-
-    // The surface follows the host window until someone calls setBounds on it,
-    // so this is what says the parent's ConfigureNotify reached the child.
-    void resized() override
-    {
-        GPU::GPUView::resized();
-
-        auto bounds = getLocalBounds();
-
-        LOG("X11Plugin: content is now ", (int) bounds.w, "x", (int) bounds.h);
-    }
-
-    void advance()
-    {
-        angle += 0.05f;
-        writeVertices();
-        repaint();
-    }
-
-    void writeVertices()
-    {
-        static constexpr float colors[3][3] = {
-            {1.f, 0.35f, 0.15f}, {0.15f, 1.f, 0.45f}, {0.3f, 0.45f, 1.f}};
-
-        for (auto corner = 0; corner < 3; ++corner)
-        {
-            auto theta = angle + (float) corner * 2.0944f;
-
-            vertices[corner] = {
-                {0.75f * std::cos(theta), 0.75f * std::sin(theta)},
-                {colors[corner][0], colors[corner][1], colors[corner][2]}};
-        }
-
-        vertexBuffer.update(vertices, (int) sizeof(vertices));
-    }
-
-    void render(GPU::Frame& frame) override
-    {
-        ++framesRendered;
-
-        auto wash = 0.10f + 0.06f * std::sin(angle * 0.5f);
-
-        auto pass = frame.beginPass({Graphics::Color {wash, wash * 0.8f, 0.18f}});
-        pass.setPipeline(pipeline);
-        pass.setVertexBuffer(vertexBuffer);
-        pass.draw(3);
-    }
-
-    float angle = 0.f;
-    int framesRendered = 0;
-
-    Vertex vertices[3] {};
-    GPU::GeneratedShader shader;
-    GPU::Buffer vertexBuffer;
-    GPU::ShaderLibrary library;
-    GPU::RenderPipeline pipeline;
-};
+    auto bounds = content.getLocalBounds();
+    LOG("X11Plugin: content is now ", (int) bounds.w, "x", (int) bounds.h);
+}
 
 // The whole of what a plugin owns: a surface in the host's window, the
 // content in it, and the timer that animates it. The timer posts through this
@@ -121,6 +34,11 @@ struct HostedUI
     HostedUI(unsigned long parentWindowId, double scale)
         : view(reinterpret_cast<void*>(parentWindowId))
     {
+        // The surface follows the host window until someone calls setBounds on
+        // it, so this is what says the parent's ConfigureNotify reached the
+        // child.
+        content.onResized = [this] { logContentSize(content); };
+
         view.setPixelsPerPoint((float) scale);
         view.setContentView(content);
     }
@@ -130,9 +48,19 @@ struct HostedUI
         LOG("X11Plugin: closing after ", content.framesRendered, " frames");
     }
 
-    SpinningView content;
+    void advance()
+    {
+        content.advance();
+        content.background = washFor(content.angle);
+    }
+
+    PluginDemo::SpinningTriangleView content {washFor(0.f),
+                                              0.75f,
+                                              {Graphics::Color {1.f, 0.35f, 0.15f},
+                                               Graphics::Color {0.15f, 1.f, 0.45f},
+                                               Graphics::Color {0.3f, 0.45f, 1.f}}};
     Graphics::EmbeddedView view;
-    Threads::Timer timer {[this] { content.advance(); }, 60};
+    Threads::Timer timer {[this] { advance(); }, 60};
 };
 
 std::unique_ptr<HostedUI> hostedUI;
