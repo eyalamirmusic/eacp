@@ -44,19 +44,14 @@ if (EACP_HAS_TEXT AND NOT IOS AND NOT EMSCRIPTEN)
             BUNDLE_ID "com.eacp.embeddedviewdemo"
             DESCRIPTION "A component tree inside a native view a fake plugin host provides.")
 
-    # A menu-bar-only app: LSUIElement makes macOS launch it as an accessory (no
-    # Dock icon) without a flash before setDockIconVisible(false). A gallery
-    # bundle cannot say that for one demo, so on Apple it is its own app.
-    if (APPLE)
-        set(tray_app_standalone STANDALONE)
-    endif ()
-
-    eacp_add_demo(TrayApp ${tray_app_standalone}
+    # It starts as a regular app with its main window shown and steps down to a
+    # bare tray icon through setDockIconVisible(false) at run time, so it needs
+    # no LSUIElement, which would hide the whole gallery's Dock icon.
+    eacp_add_demo(TrayApp
             SOURCES TrayApp/Main.cpp
             LINKS eacp-ui
             DISPLAY_NAME "Tray App"
             BUNDLE_ID "com.eacp.trayapp"
-            PLIST LSUIElement TRUE
             DESCRIPTION "An icon in the menu bar or notification area with a panel of its own.")
 endif ()
 

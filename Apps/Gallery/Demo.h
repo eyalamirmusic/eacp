@@ -43,6 +43,10 @@ struct Demo
     std::string_view module;
     DemoKind kind = DemoKind::Window;
     DemoMain run = nullptr;
+
+    // Keeps the X11 preference a module it links asks for on Linux
+    // (eacp_add_demo's X11); every other gallery process withdraws it.
+    bool needsX11 = false;
 };
 
 // The gallery's launcher window, opened when it is started with no argument.
@@ -60,7 +64,7 @@ int runGallery(std::string_view galleryName,
                char** argv,
                LauncherMain launcher = nullptr);
 
-// The main() of a demo built as an executable of its own (EACP_STANDALONE_DEMOS).
+// The main() of a demo built as an app of its own, on Android and iOS.
 int runStandalone(const Demo& demo, int argc, char** argv);
 
 // Whether the running demo was picked from a gallery rather than built alone.

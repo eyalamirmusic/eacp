@@ -19,18 +19,13 @@
 # ?arg=--demo&arg=<demo>. The demos go in two executables there, by what the
 # page needs: `Gallery` the windowed ones, and `ConsoleGallery` the CONSOLE
 # ones, which links the nested pump and so needs JSPI, so that a windowed demo
-# does not ask the browser for it. A windowed NESTED_PUMP demo is an executable
-# of its own on the web.
+# does not ask the browser for it. A windowed NESTED_PUMP demo has no gallery
+# on the web, and is a configure error there.
 #
-# EACP_STANDALONE_DEMOS builds each demo as an executable of its own instead,
-# named after it, with a generated main(): what a debugger wants for one demo.
-# Android and iOS are always built that way, since an app started from the home
-# screen has no command line to pick a demo with, and so is a demo with
-# precompiled shaders (eacp_add_demo's SHADERS), one that says STANDALONE, and
-# on the web one with a COMPANION.
-option(EACP_STANDALONE_DEMOS "Build each gallery demo as an executable of its own" OFF)
-
-if (ANDROID OR IOS OR EACP_STANDALONE_DEMOS)
+# Android and iOS build each demo as an app of its own instead, named after it,
+# with a generated main(), since an app started from the home screen has no
+# command line to pick a demo with. Everywhere else every demo is in a gallery.
+if (ANDROID OR IOS)
     set(EACP_GALLERY_STANDALONE ON)
 else ()
     set(EACP_GALLERY_STANDALONE OFF)
@@ -62,7 +57,7 @@ endfunction()
 # (and ConsoleGallery on the web), and has their main()s written once the last
 # module is done. A windowed app on the desktop, whatever its demos are, since
 # each runs in a child of its own; the launcher sources are compiled in where
-# EACP_GALLERY_LAUNCHER is on. Nothing under EACP_STANDALONE_DEMOS.
+# EACP_GALLERY_LAUNCHER is on. Nothing on Android and iOS.
 function(eacp_add_gallery_executables)
     if (EACP_GALLERY_STANDALONE)
         return()
@@ -109,10 +104,10 @@ function(eacp_add_gallery_executables)
             CALL eacp_finish_galleries)
 endfunction()
 
-# The gallery a demo with these flags goes in, or empty for one built as an
-# executable of its own. On the web that is the gallery that is CONSOLE when
-# the demo is and links its NESTED_PUMP when it has one: a plain CONSOLE demo
-# goes in ConsoleGallery too, and a windowed NESTED_PUMP one in neither.
+# The gallery a demo with these flags goes in, or empty on Android and iOS. On
+# the web that is the gallery that is CONSOLE when the demo is and links its
+# NESTED_PUMP when it has one: a plain CONSOLE demo goes in ConsoleGallery too,
+# and a windowed NESTED_PUMP one in neither.
 function(eacp_gallery_for_flags out_var flags)
     set(gallery "")
 
@@ -223,12 +218,36 @@ function(eacp_apply_gallery_plist gallery)
     eacp_add_plist_entries(${gallery} ${pairs})
 endfunction()
 
-# eacp_add_demo(<demo> SOURCES <files>... [CONSOLE] [NESTED_PUMP] [STANDALONE]
+# A gallery demo's SHADERS, kept for one eacp_add_precompiled_shaders call on
+# its module's library, run once the module's directory is done, since that
+# call makes one shader tool and one embedded set per target.
+function(eacp_gallery_add_shaders library)
+    set(property EACP_GALLERY_${library}_SHADERS)
+    get_property(scheduled GLOBAL PROPERTY ${property} SET)
+
+    if (NOT scheduled)
+        # A deferred call reads its arguments when it runs, so the name goes in
+        # as text, not as a variable of this scope.
+        cmake_language(EVAL CODE
+                "cmake_language(DEFER CALL eacp_precompile_gallery_shaders [[${library}]])")
+    endif ()
+
+    foreach (source IN LISTS ARGN)
+        get_filename_component(path "${source}" ABSOLUTE)
+        set_property(GLOBAL APPEND PROPERTY ${property} "${path}")
+    endforeach ()
+endfunction()
+
+function(eacp_precompile_gallery_shaders library)
+    get_property(sources GLOBAL PROPERTY EACP_GALLERY_${library}_SHADERS)
+    eacp_add_precompiled_shaders(${library} SOURCES ${sources})
+endfunction()
+
+# eacp_add_demo(<demo> SOURCES <files>... [CONSOLE] [NESTED_PUMP] [X11]
 #               [MODULE <module>] [LINKS <targets>...] [SHADERS <shader TUs>...]
 #               [DESCRIPTION <text>] [ICON <png>] [DISPLAY_NAME <name>]
 #               [BUNDLE_ID <id>] [ORIENTATION portrait|landscape]
-#               [PERMISSIONS <name>...] [PLIST <key> <value>...]
-#               [COMPANION <script.mjs>])
+#               [PERMISSIONS <name>...] [PLIST <key> <value>...])
 #
 # Adds <demo>, whose sources define EACP_DEMO(<demo>), to the gallery, under
 # MODULE: the calling directory's name unless given, which is what the launcher
@@ -238,27 +257,26 @@ endfunction()
 # CONSOLE says the demo prints rather than opens a window, which the launcher
 # shows its output for, and NESTED_PUMP that it blocks in its body
 # (eacp_add_app's two flags; NESTED_PUMP matters on the web only). SHADERS are
-# its eacp_add_precompiled_shaders sources, and a demo with them is always an
-# executable of its own: blobs embedded in the gallery would have every other
-# demo report each shader it compiles as a precompiled one missing, and fail
-# under EACP_REQUIRE_PRECOMPILED_SHADERS. DESCRIPTION is what the launcher,
-# --list and the web gallery show. ICON, DISPLAY_NAME, BUNDLE_ID, ORIENTATION
-# and PERMISSIONS are the standalone executable's (eacp_add_app's); in the
-# gallery its own hold, and the last two mean something on Android and iOS
-# only, where every demo is standalone.
+# its eacp_add_precompiled_shaders sources, precompiled into its module's
+# library together with every other SHADERS of that module once the module's
+# directory is done; the gallery then has every demo report each shader it
+# compiles at run time as a precompiled one missing, once per shader.
+# DESCRIPTION is what the launcher, --list and the web gallery show. ICON,
+# DISPLAY_NAME, BUNDLE_ID, ORIENTATION and PERMISSIONS are the app's on
+# Android and iOS (eacp_add_app's), where every demo is an app of its own; a
+# gallery ignores them.
 #
-# STANDALONE makes the demo an executable of its own everywhere, for one that
-# cannot share a process (a menu-bar app, say); it is a plain flag, so a caller
-# can pass it as a variable that is empty where it does not apply. COMPANION is
-# eacp_add_app's web companion script, and makes the demo standalone on the web,
-# where it is the executable's; elsewhere it is ignored.
+# X11 says the demo needs the X11 preference a module it links asks for on
+# Linux (the GTK WebView's, Docs/Linux.md, "WebView"): a gallery process
+# running anything else, the launcher included, withdraws that preference so
+# it stays on Wayland. It means nothing elsewhere.
 #
 # PLIST pairs are Info.plist entries (eacp_add_plist_entries): the demo's own
-# executable's when standalone, else its gallery's, gathered from every demo in
-# it, where two demos may give the same key only with the same value.
+# app's on iOS, else its gallery's, gathered from every demo in it, where two
+# demos may give the same key only with the same value.
 function(eacp_add_demo demo)
-    cmake_parse_arguments(DEMO "CONSOLE;NESTED_PUMP;STANDALONE"
-            "MODULE;DESCRIPTION;ICON;DISPLAY_NAME;BUNDLE_ID;ORIENTATION;COMPANION"
+    cmake_parse_arguments(DEMO "CONSOLE;NESTED_PUMP;X11"
+            "MODULE;DESCRIPTION;ICON;DISPLAY_NAME;BUNDLE_ID;ORIENTATION"
             "SOURCES;LINKS;SHADERS;PLIST;PERMISSIONS" ${ARGN})
 
     if (NOT DEMO_SOURCES)
@@ -298,21 +316,23 @@ function(eacp_add_demo demo)
     set_property(GLOBAL PROPERTY EACP_DEMO_${demo}_MODULE "${DEMO_MODULE}")
     set_property(GLOBAL PROPERTY EACP_DEMO_${demo}_DESCRIPTION "${DEMO_DESCRIPTION}")
     set_property(GLOBAL PROPERTY EACP_DEMO_${demo}_CONSOLE "${DEMO_CONSOLE}")
+    set_property(GLOBAL PROPERTY EACP_DEMO_${demo}_X11 "${DEMO_X11}")
 
     eacp_gallery_for_flags(gallery "${flags}")
 
-    if (EMSCRIPTEN AND DEMO_COMPANION)
-        set(DEMO_STANDALONE ON)
+    if (NOT gallery AND NOT EACP_GALLERY_STANDALONE)
+        message(FATAL_ERROR "eacp_add_demo(${demo}): no gallery takes a "
+                "windowed NESTED_PUMP demo on the web")
     endif ()
 
-    if (NOT gallery OR DEMO_SHADERS OR DEMO_STANDALONE)
+    if (EACP_GALLERY_STANDALONE)
         set_property(GLOBAL PROPERTY EACP_DEMO_${demo}_TARGET ${demo})
         set(main "${CMAKE_CURRENT_BINARY_DIR}/${demo}-Demo/Main.cpp")
         eacp_write_demo_main("${main}" ${demo})
 
         set(identity "")
 
-        foreach (key DESCRIPTION ICON DISPLAY_NAME BUNDLE_ID ORIENTATION COMPANION)
+        foreach (key DESCRIPTION ICON DISPLAY_NAME BUNDLE_ID ORIENTATION)
             if (DEMO_${key})
                 list(APPEND identity ${key} "${DEMO_${key}}")
             endif ()
@@ -342,6 +362,10 @@ function(eacp_add_demo demo)
     target_sources(${library} PRIVATE ${DEMO_SOURCES})
     target_link_libraries(${library} PUBLIC ${DEMO_LINKS})
 
+    if (DEMO_SHADERS)
+        eacp_gallery_add_shaders(${library} ${DEMO_SHADERS})
+    endif ()
+
     set_property(GLOBAL PROPERTY EACP_DEMO_${demo}_TARGET ${library})
     set_property(GLOBAL PROPERTY EACP_DEMO_${demo}_GALLERY ${gallery})
     set_property(GLOBAL APPEND PROPERTY EACP_GALLERY_${gallery}_DEMOS ${demo})
@@ -353,7 +377,7 @@ endfunction()
 # eacp_demo_target(<out_var> <demo>)
 #
 # The target <demo>'s sources are compiled in: its module's library, or its own
-# executable when it is standalone. For what a demo adds beyond
+# app on Android and iOS. For what a demo adds beyond
 # eacp_add_demo's arguments, such as res_embed_add.
 function(eacp_demo_target out_var demo)
     get_property(target GLOBAL PROPERTY EACP_DEMO_${demo}_TARGET)
@@ -368,7 +392,7 @@ endfunction()
 # eacp_demo_launch(<target_var> <arguments_var> <demo>)
 #
 # The executable that runs <demo> and the arguments that pick it (--demo <demo>
-# in a gallery, none standalone), for a test that runs the demo. Both empty when
+# in a gallery, none on Android and iOS), for a test that runs the demo. Both empty when
 # no such demo was added, as when its gating left it out.
 function(eacp_demo_launch target_var arguments_var demo)
     get_property(target GLOBAL PROPERTY EACP_DEMO_${demo}_TARGET)
@@ -388,6 +412,7 @@ function(eacp_demo_entry out_var demo)
     get_property(description GLOBAL PROPERTY EACP_DEMO_${demo}_DESCRIPTION)
     get_property(module GLOBAL PROPERTY EACP_DEMO_${demo}_MODULE)
     get_property(console GLOBAL PROPERTY EACP_DEMO_${demo}_CONSOLE)
+    get_property(x11 GLOBAL PROPERTY EACP_DEMO_${demo}_X11)
 
     set(kind Window)
 
@@ -395,15 +420,22 @@ function(eacp_demo_entry out_var demo)
         set(kind Console)
     endif ()
 
+    set(needs_x11 false)
+
+    if (x11)
+        set(needs_x11 true)
+    endif ()
+
     string(CONCAT entry "eacp::Gallery::Demo {\"${demo}\",\n"
             "                         R\"eacp(${description})eacp\",\n"
             "                         \"${module}\",\n"
             "                         eacp::Gallery::DemoKind::${kind},\n"
-            "                         ${demo}Demo::runDemo}")
+            "                         ${demo}Demo::runDemo,\n"
+            "                         ${needs_x11}}")
     set(${out_var} "${entry}" PARENT_SCOPE)
 endfunction()
 
-# A demo's own main(), for EACP_STANDALONE_DEMOS.
+# A demo's own main(), for its app on Android and iOS.
 function(eacp_write_demo_main file demo)
     eacp_demo_entry(entry ${demo})
     file(CONFIGURE OUTPUT "${file}" @ONLY CONTENT [==[

@@ -20,8 +20,8 @@ eacp_add_demo(TriangleGen
         LINKS eacp-gpu
         DESCRIPTION "The triangle again, its shader and vertex layout generated from C++.")
 
-# This and Compute embed precompiled shaders (SHADERS), which keeps each an
-# executable of its own rather than a demo in the gallery.
+# This and Compute embed precompiled shaders (SHADERS), compiled at build time
+# into this module's gallery library in one set.
 eacp_add_demo(RotatingTriangle
         SOURCES RotatingTriangle/Main.cpp RotatingTriangle/RotatingShader.h
         SHADERS RotatingTriangle/Shaders.cpp

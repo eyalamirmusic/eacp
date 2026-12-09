@@ -4,16 +4,10 @@ set(CMAKE_FOLDER Examples/WebView)
 # (Apps/Gallery/Gallery.cmake): `Gallery --demo Browser` runs one directly.
 #
 # On Linux the GTK backend makes every program linking eacp-webview prefer X11
-# (Docs/Linux.md, "WebView"), which in the gallery would take the launcher and
-# every other demo off Wayland, so there each WebView demo is an executable of
-# its own.
-if (LINUX AND EACP_LINUX_WEBVIEW STREQUAL "gtk")
-    set(webview_standalone STANDALONE)
-else ()
-    set(webview_standalone "")
-endif ()
+# (Docs/Linux.md, "WebView"); X11 has a demo keep that preference, which the
+# launcher and every other demo withdraw so that they stay on Wayland.
 
-eacp_add_demo(SimpleView ${webview_standalone}
+eacp_add_demo(SimpleView X11
         SOURCES SimpleView/Main.cpp
         LINKS eacp-webview
         DISPLAY_NAME "Simple View App"
@@ -39,7 +33,7 @@ if (EACP_HAS_CONTEXT)
     # One PNG drives both icons: ICON is the standalone executable's at-rest
     # .icns/.ico, and res_embed_add embeds the same file so Main.cpp can decode
     # it into WindowOptions::altTabIcon (the Alt-Tab override).
-    eacp_add_demo(Browser ${webview_standalone}
+    eacp_add_demo(Browser X11
             SOURCES ${browser_sources}
             LINKS ${browser_links}
             ICON "${CMAKE_CURRENT_SOURCE_DIR}/Browser/AltTabIcon.png"
@@ -54,7 +48,7 @@ if (EACP_HAS_CONTEXT)
             CATEGORY  BrowserIcon)
 endif ()
 
-eacp_add_demo(FancyWindow ${webview_standalone}
+eacp_add_demo(FancyWindow X11
         SOURCES FancyWindow/Main.cpp
         LINKS eacp-webview
         DISPLAY_NAME "Fancy Window App"
@@ -62,7 +56,7 @@ eacp_add_demo(FancyWindow ${webview_standalone}
         DESCRIPTION "A frameless window whose title bar and caption buttons are page CSS.")
 
 # navigator.mediaDevices.getUserMedia from the WebView needs both grants.
-eacp_add_demo(WebViewCamera ${webview_standalone}
+eacp_add_demo(WebViewCamera X11
         SOURCES WebViewCamera/Main.cpp
         LINKS eacp-webview
         DISPLAY_NAME "WebView Camera"
@@ -71,7 +65,7 @@ eacp_add_demo(WebViewCamera ${webview_standalone}
               NSMicrophoneUsageDescription "Demos record audio from the microphone."
         DESCRIPTION "getUserMedia in a WebView: the camera previewed, the microphone metered.")
 
-eacp_add_demo(EmbeddedPopups ${webview_standalone}
+eacp_add_demo(EmbeddedPopups X11
         SOURCES EmbeddedPopups/Main.cpp
         LINKS eacp-webview
         DISPLAY_NAME "Embedded Popups"
@@ -84,7 +78,7 @@ eacp_webview_add_vite(${embedded_popups_target}
         NAMESPACE EmbeddedPopupsResources
         CATEGORY EmbeddedPopupsApp)
 
-eacp_add_demo(WebViewDragOut ${webview_standalone}
+eacp_add_demo(WebViewDragOut X11
         SOURCES WebViewDragOut/Main.cpp
         LINKS eacp-webview
         DISPLAY_NAME "WebView Drag Out"
@@ -103,7 +97,7 @@ eacp_webview_add_vite(${drag_out_target}
 # Options::userAgent and Options::loadDeclinedPopupsInline, tested by one page.
 # Its buttons are drawn through a Context with a Font, the platform 2D tier.
 if (EACP_HAS_CONTEXT)
-    eacp_add_demo(UserAgent ${webview_standalone}
+    eacp_add_demo(UserAgent X11
             SOURCES UserAgent/Main.cpp
             LINKS eacp-webview
             DISPLAY_NAME "User Agent"
@@ -136,7 +130,7 @@ eacp_add_webview_app(WebViewEmbed LIBRARY_ONLY
         CATEGORY    WebViewEmbedApp
         REACT)
 
-eacp_add_demo(WebViewEmbed ${webview_standalone}
+eacp_add_demo(WebViewEmbed X11
         SOURCES WebViewEmbed/Main.cpp
         LINKS WebViewEmbed_app
         DISPLAY_NAME "WebView Embed"
@@ -151,7 +145,7 @@ eacp_add_webview_app(WebViewReactAnim LIBRARY_ONLY
         NAMESPACE   WebViewReactAnimResources
         CATEGORY    ReactAnimApp)
 
-eacp_add_demo(WebViewReactAnim ${webview_standalone}
+eacp_add_demo(WebViewReactAnim X11
         SOURCES WebViewReactAnim/Main.cpp
         LINKS WebViewReactAnim_app
         DISPLAY_NAME "WebView React Anim"
@@ -187,16 +181,15 @@ eacp_add_webview_app(WebViewTodo LIBRARY_ONLY
         CATEGORY    TodoApp
         REACT)
 
-eacp_add_demo(WebViewTodo ${webview_standalone}
+eacp_add_demo(WebViewTodo X11
         SOURCES WebViewTodo/Main.cpp
         LINKS WebViewTodo_app
         DISPLAY_NAME "WebView Todo"
         BUNDLE_ID "com.eacp.webviewtodo"
         DESCRIPTION "A React todo list whose state lives in a C++ API, with keyed hooks.")
 
-# Its own binary directory, not WebViewTodo/, which a standalone WebViewTodo
-# executable (EACP_STANDALONE_DEMOS, Linux GTK) would collide with; the same
-# for the tests below.
+# Its own binary directory, not WebViewTodo/, which an iOS WebViewTodo app
+# would collide with; the same for the tests below.
 add_subdirectory(WebViewTodo/Tests WebViewTodoTests)
 
 # Codegen runs against the INNER api, so the TS client is written with `greet`
@@ -212,7 +205,7 @@ eacp_add_webview_app(WebViewSubApi LIBRARY_ONLY
         NAMESPACE   WebViewSubApiResources
         CATEGORY    SubApiApp)
 
-eacp_add_demo(WebViewSubApi ${webview_standalone}
+eacp_add_demo(WebViewSubApi X11
         SOURCES WebViewSubApi/Main.cpp
         LINKS WebViewSubApi_app
         DISPLAY_NAME "WebView Sub-API"
@@ -236,7 +229,7 @@ eacp_add_webview_app(WebViewSubApiReact LIBRARY_ONLY
         CATEGORY    SubApiReactApp
         REACT)
 
-eacp_add_demo(WebViewSubApiReact ${webview_standalone}
+eacp_add_demo(WebViewSubApiReact X11
         SOURCES WebViewSubApiReact/Main.cpp
         LINKS WebViewSubApiReact_app
         DISPLAY_NAME "WebView Sub-API React"
@@ -257,7 +250,7 @@ if (EACP_HAS_CONTEXT)
             CATEGORY    ToggleApp
             REACT)
 
-    eacp_add_demo(WebViewToggle ${webview_standalone}
+    eacp_add_demo(WebViewToggle X11
             SOURCES WebViewToggle/Main.cpp
             LINKS WebViewToggle_app
             DISPLAY_NAME "WebView Toggle"

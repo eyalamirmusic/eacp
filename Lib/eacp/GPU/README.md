@@ -1161,8 +1161,8 @@ builds the pipeline, and the bytecode of each variant held beside the library;
 nothing per draw or dispatch. A hidden constant buffer would have cost nothing
 to build, but a root-signature slot, a bind per draw and a value the compiler
 cannot fold. A precompiled DXBC covers the defaults only - the empty set -
-and every other set compiles at run time even under
-`EACP_REQUIRE_PRECOMPILED_SHADERS=1`. None of the HLSL has been compiled yet.
+and every other set compiles at run time. None of the HLSL has been compiled
+yet.
 
 **Not offered.** WGSL also lets an override size a workgroup or a private
 array. Both are C++ constants of the graph here - the `ThreadGroupShape` a
@@ -1363,8 +1363,7 @@ if (!library.isValid())
 
 An invalid library always holds an error: the compiler's, or one the library
 says of itself - no device, an empty source (a build that declined, which said
-why already), a precompiled binary required by `EACP_REQUIRE_PRECOMPILED_SHADERS`
-and missing, a module the driver refused. A valid one may hold warnings; a
+why already), a module the driver refused. A valid one may hold warnings; a
 library loaded precompiled holds nothing. The compiler's text is still logged
 as before. `compilationInfo(constants)` is the compile behind one value set: on
 D3D, where a set is a compile of its own (see "Overrides"), that variant's
@@ -1441,7 +1440,10 @@ too. The text the emitter produces depends only on the graph, so the compile can
 move to the build: `eacp-shader-compiler` (`ShaderCompiler/ShaderCompiler.h`,
 device-free and built wherever `eacp-gpu-codegen` is) emits each graph an app
 lists, compiles it for every target it will meet, and writes one blob per
-target for ResEmbed to embed under the category `EacpShaders`.
+target for ResEmbed to embed under the category `EacpShaders`, with one
+declaration per shader class, `<keyFor(class name)>.shader` holding the name
+(`Precompiled::declarationName`), which says the class was meant to come
+precompiled ("Precompiled shaders" below).
 
 An app lists its shaders in its shader translation units with
 `EACP_SHADER_SET()` (`Codegen/ShaderSets.h`), as many as it likes, unnamed:
@@ -1499,7 +1501,8 @@ and `Shaders.cpp` include, so the set constructs exactly the programs the app
 draws with; one whose constructor takes arguments is visited once per variant
 the app uses, `visit<Shader>(args...)` for each. `Apps/GPU/RotatingTriangle` and `Apps/GPU/Compute` are the
 examples, each logging at startup whether its shaders came precompiled and how
-many blobs it embeds.
+many blobs it embeds; both are in the gallery, which embeds their blobs as one
+set, and whose other demos compile their shaders at run time as before.
 
 The backends are decided at configure time, and by default an app gets only
 the one its platform reads: `metal` on Apple, `dxbc` and `dxil` on Windows,
@@ -1638,20 +1641,24 @@ the one SPIR-V target the device was given (`spirvResourceName`, spelled by
 `newLibraryWithData:` over the embedded bytes uncopied, D3D12 copied into an
 `ID3DBlob`, Vulkan copied into words (an embedded array is not 4-byte aligned)
 and through the same `vkCreateShaderModule` and texture-binding reflection the
-source compile ends in. `isPrecompiled()` says which happened. A miss, or a
-blob that will not load — Metal refusing it, no DXBC header or a size that
-disagrees with it, no SPIR-V magic — falls back to the source compile exactly
-as before, logged once per blob name when anything is embedded at all (an app
-that embeds nothing misses silently, every time). With
-`EACP_REQUIRE_PRECOMPILED_SHADERS=1` it does not: the library is invalid and
-the log says which blob was missing or bad, which is how a CI lane proves its
-build embedded every shader it draws with. `setForTesting`,
-`setRequiredForTesting` and `clearForTesting` inject blobs and the flag without
-touching the environment; `Tests/GPU/PrecompiledShaderTests.cpp` compiles its
-blobs in process through `PrecompiledTestBlobs.h`, one file per platform
-beside it (`xcrun metal`, FXC, glslang — the Metal cases self-skip on a Mac
-without the Metal Toolchain) and covers a hit that draws or dispatches, the
-fall back from a corrupt blob, and both refusals under the flag.
+source compile ends in. `isPrecompiled()` says which happened. A blob's name
+is its text's hash, so a stale blob and a shader no set lists miss alike; the
+build's declarations tell them apart (`Precompiled::isDeclared`, by
+`ShaderSource::name`, the class the EDSL built it from). A miss of a shader
+whose class is not declared — every shader of an app that embeds nothing, a
+hand-written source, a demo beside precompiled ones in the gallery — compiles
+from source silently, every time. A miss of a declared class — its source
+edited since the blobs were built, or a variant (`visit<Shader>(args...)`) no
+set visits — or a blob that will not load — Metal refusing it, no DXBC header
+or a size that disagrees with it, no SPIR-V magic — falls back to the source
+compile exactly as before, logged once per blob name. `setForTesting` and
+`clearForTesting` inject blobs and declarations without touching the build;
+`Tests/GPU/PrecompiledShaderTests.cpp` compiles its blobs in process through
+`PrecompiledTestBlobs.h`, one file per platform beside it (`xcrun metal`, FXC,
+glslang — the Metal cases self-skip on a Mac without the Metal Toolchain) and
+covers a hit that draws or dispatches, the fall back from a corrupt blob, a
+declared miss compiling from source, and an undeclared shader compiling beside
+another's declaration.
 
 On D3D12 the library picks between the two formats by the device
 (`Shader/PrecompiledD3D12.h`, `Precompiled::chooseFormat`), asking it for
@@ -1707,7 +1714,7 @@ to the DXBC, and a precompiled kernel with DXC enabled never calls the locator.
 A shader with overrides ("Overrides") precompiles as any other: the metallib
 and the SPIR-V hold the unspecialised functions, and each pipeline specialises
 them at load - `OverrideDevice/aPrecompiledKernelSpecialisesAtLoad` loads one
-under the require flag and runs it with two value sets. The DXBC and the DXIL
+and runs it with two value sets. The DXBC and the DXIL
 are the source with its defaults, so on D3D12 only the default set is
 precompiled.
 
@@ -1753,9 +1760,8 @@ An entry's key is a SHA-256 (`Core/Utils/Sha256.h`) over, length-prefixed,
 everything that decides what the compile produces: the backend, the vertex,
 fragment and compute entry points, the thread group, whether the source
 declares pipeline constants, `Precompiled::configurationGeneration()` (bumped
-by every `setForTesting`, `clearForTesting` and `setRequiredForTesting`, so a
-library loaded from an injected blob is never handed out once the blob is
-gone), on D3D12 the DXC configuration (enabled, its state, version and
+by every `setForTesting` and `clearForTesting`, so a library loaded from an
+injected blob is never handed out once the blob is gone), on D3D12 the DXC configuration (enabled, its state, version and
 arguments; `acquire` runs `Dxc::load()` first on the owning thread, which is
 what its first compile would have done), and the source text. A hash rather
 than the text itself so the cache does not keep a second copy of every source;
@@ -5635,8 +5641,8 @@ text on every platform (`WgslCodegenTests.cpp`).
   a scratch buffer, and a new pass dispatches from that; the queue's order
   makes the copy see every earlier dispatch's writes.
 - **No precompiled shaders.** WebGPU takes no binary, so every library is a
-  miss: compiled from its WGSL, and invalid under
-  `EACP_REQUIRE_PRECOMPILED_SHADERS=1`, as a miss is on the other backends.
+  miss, compiled from its WGSL. A web build embeds no declarations either, so
+  no miss is logged.
 - **A `GPUView` is the canvas.** `GPUView-Web.cpp` configures a WebGPU canvas
   context on the selector the window hands over (`Docs/Web.md`, "The surface a
   presenter gets") in `bgra8unorm`, renders each frame into its current

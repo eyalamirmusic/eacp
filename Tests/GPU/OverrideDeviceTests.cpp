@@ -297,13 +297,12 @@ bool pixelIs(const FloatPixels& pixels, int x, int y, float r, float g, float b)
            && pixels[at + 3] == 1.f;
 }
 
-// What a build would have embedded, for one case, under the require flag.
+// What a build would have embedded, for one case.
 struct InjectedShaders
 {
     explicit InjectedShaders(const PrecompiledTestBlobs::Resources& resources)
     {
         Precompiled::clearForTesting();
-        Precompiled::setRequiredForTesting(true);
 
         for (const auto& resource: resources)
             Precompiled::setForTesting(resource.name, resource.bytes);

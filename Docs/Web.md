@@ -79,9 +79,8 @@ demo (`eacp_add_demo`): a windowed one is compiled into the web's `Gallery`
 and every `CONSOLE` one into `ConsoleGallery`, which links the nested pump
 and so needs JSPI even for `Console` and `ZipDemo`, which do not block; each
 is run as `<gallery>.html?arg=--demo&arg=<demo>` ([Build.md](Build.md),
-"Example gallery"). A windowed `NESTED_PUMP` demo, or one with precompiled
-shaders (`RotatingTriangle`, `Compute`), a `COMPANION` or `STANDALONE`, is an
-executable of its own, built through `eacp_add_app` as below. An app joins the web
+"Example gallery"); a windowed `NESTED_PUMP` demo has no gallery on the web
+and is a configure error. An app joins the web
 by being an `eacp_add_app`, the same call that makes it everywhere else, and
 on the web produces `<app>.js`, with the wasm inside it (or beside it as
 `<app>.wasm`, see `EACP_WEB_SINGLE_FILE` below); its CMake has no web branch:

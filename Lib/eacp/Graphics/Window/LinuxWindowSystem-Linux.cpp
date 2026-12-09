@@ -128,9 +128,9 @@ LinuxWindowSystem linuxPreferredWindowSystem()
     return preferred;
 }
 
-void linuxPreferX11()
+void linuxPreferX11(bool preferred)
 {
-    linuxX11Preferred = true;
+    linuxX11Preferred = preferred;
 }
 
 std::optional<LinuxOutput> linuxPrimaryOutput()

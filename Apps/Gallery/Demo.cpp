@@ -1,5 +1,6 @@
 #include "Demo.h"
 #include "ParentConsole.h"
+#include "WindowSystem.h"
 
 #include <eacp/Core/App/AppEnvironment.h>
 #include <eacp/Core/Platform/Platform.h>
@@ -71,6 +72,7 @@ int runWithArguments(const Demo& demo, char* program, Span<char*> rest)
     arguments.add(nullptr);
 
     prepareOutput(demo);
+    keepX11Preference(demo.needsX11);
     runningDemo() = {demo.name, true};
     Platform::overrideAppName(demo.name);
     Apps::setCommandLineArgs(count, arguments.data());
@@ -88,7 +90,10 @@ int runGallery(std::string_view galleryName,
     auto first = argc > 1 ? std::string_view {argv[1]} : std::string_view {};
 
     if (launcher != nullptr && (first.empty() || first.starts_with("--self-test")))
+    {
+        keepX11Preference(false);
         return launcher(demos, argc, argv);
+    }
 
     useParentConsole();
 

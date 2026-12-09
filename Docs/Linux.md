@@ -377,9 +377,11 @@ off screen and logs once, naming `EACP_WINDOW_SYSTEM=x11`.
 `WebView::isRuntimeAvailable()` is true where the helper is found, `DISPLAY` is
 set and the preferred window system is not Wayland. What a user's machine
 needs is therefore WebKitGTK 4.1 installed and an X server or XWayland.
-Because the preference is the whole process's, the `Apps/WebView` and
-`Apps/Mixed` demos are executables of their own on this backend rather than
-part of the `Gallery`, which stays free to run on Wayland.
+`linuxPreferX11(false)` withdraws the preference before the first window:
+the `Gallery` links `eacp-webview`, and its launcher and every demo but the
+`Apps/WebView` and `Apps/Mixed` ones (`eacp_add_demo`'s `X11`) withdraw it, so
+they stay on Wayland while those demos, each in a child process of its own,
+take X11.
 
 ### The WPE backend
 

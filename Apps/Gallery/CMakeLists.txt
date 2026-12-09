@@ -1,6 +1,7 @@
 # The example gallery (Gallery.cmake): eacp-gallery, the code behind its main()
 # and the helpers more than one demo used to carry a copy of, linked by the
-# gallery and every standalone demo, never by Lib or Tests; and the Gallery
+# gallery and every demo built as an app of its own (Android, iOS), never by
+# Lib or Tests; and the Gallery
 # executable itself, with its launcher window, which every module's demos are
 # linked into.
 add_library(eacp-gallery STATIC)
@@ -10,12 +11,20 @@ target_sources(eacp-gallery PRIVATE
         Demo.h
         HeadlessCheck.cpp
         HeadlessCheck.h
-        ParentConsole.h)
+        ParentConsole.h
+        WindowSystem.h)
 
 if (WIN32)
     target_sources(eacp-gallery PRIVATE ParentConsole-Windows.cpp)
 else ()
     target_sources(eacp-gallery PRIVATE ParentConsole-Default.cpp)
+endif ()
+
+if (LINUX AND TARGET eacp-graphics)
+    target_sources(eacp-gallery PRIVATE WindowSystem-Linux.cpp)
+    target_link_libraries(eacp-gallery PRIVATE eacp-graphics)
+else ()
+    target_sources(eacp-gallery PRIVATE WindowSystem-Default.cpp)
 endif ()
 
 target_include_directories(eacp-gallery PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
