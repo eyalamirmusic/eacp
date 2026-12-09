@@ -22,10 +22,17 @@ Point normalized(Point value)
 } // namespace
 
 ShapeBuilder::ShapeBuilder(Vector<ShapeInstance>& targetToUse,
-                           int transformSlotToUse)
+                           int transformSlotToUse,
+                           float minimumSizeToUse)
     : target(targetToUse)
     , transformSlot((float) transformSlotToUse)
 {
+    setMinimumSize(minimumSizeToUse);
+}
+
+void ShapeBuilder::setMinimumSize(float pointsOnScreen)
+{
+    minimumSize = pointsOnScreen > 0.f ? pointsOnScreen : 0.f;
 }
 
 Rect ShapeBuilder::unmaskedUV()
@@ -36,6 +43,7 @@ Rect ShapeBuilder::unmaskedUV()
 void ShapeBuilder::add(ShapeInstance& instance)
 {
     instance.space[0] = transformSlot;
+    instance.space[1] = minimumSize;
     target.add(instance);
 }
 

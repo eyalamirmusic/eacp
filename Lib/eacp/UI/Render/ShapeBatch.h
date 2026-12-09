@@ -200,6 +200,15 @@ public:
     // change of it is a batch break. An empty mask is no clip at all.
     void setClipMask(const ClipMask& mask);
 
+    // The smallest every rect, outline and line drawn from here on shows on
+    // the screen, in view points along each of its own axes, so a tiny object
+    // stays visible at a far zoom: see ShapeBuilder::setMinimumSize. Held in
+    // each shape, so it costs no batch break, and a retained block keeps the
+    // value it was recorded with -- a block that changes it bumps its version.
+    // Back to 0, true size, at every begin().
+    void setMinimumSize(float pointsOnScreen);
+    float getMinimumSize() const;
+
     // Every call below takes the fill twice over: a colour, and a gradient that
     // replaces it where there is one. Both rather than one of the two, because
     // a gradient the ramps had no room for falls back to the colour beside it --
@@ -303,6 +312,7 @@ private:
 
     Point logicalSize;
     float pixelScale = 1.f;
+    float minimumSize = 0.f;
     int sampleCount = 1;
     GPU::PixelFormat colorFormat = GPU::PixelFormat::BGRA8Unorm;
     AffineTransform viewTransform;

@@ -522,4 +522,174 @@ auto tInvalidate = test("RetainedShapes/invalidateAllRecordsEveryBlockAgain") = 
     check(runs == 2);
     check(scene.stats.instancesChanged == 0, "and uploads nothing it already had");
 };
+
+// Stretched four times across and to a quarter down, a thin rect has the edge
+// it would have drawn stretched by hand: the ramp is a device pixel across its
+// narrow way, not across the average of the two.
+auto tStretchedEdge =
+    test("RetainedShapes/aStretchedViewSmoothsAsTheStretchedShapeDoes") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto byHand = Scene {};
+    byHand.draw = [](ShapeBatch& batch)
+    { batch.fillRect({20.f, 25.1f, 80.f, 0.3f}, red); };
+
+    auto stretched = Scene {};
+    stretched.view = AffineTransform::scaling(4.f, 0.25f);
+    stretched.draw = [](ShapeBatch& batch)
+    {
+        if (auto block = batch.retain({1, 1}))
+            batch.fillRect({5.f, 100.4f, 20.f, 1.2f}, red);
+    };
+
+    auto expected = byHand.frame().at(60, 25).r;
+    auto actual = stretched.frame().at(60, 25).r;
+
+    check(expected > 0.2f && expected < 0.8f, "a fraction of a pixel's coverage");
+    check(std::abs(actual - expected) < 0.05f);
+};
+
+// Far zoomed out, a rect a tenth of a pixel across is drawn at the minimum size
+// it asked for, about its own centre, and one with no minimum is not; and a
+// minimum a shape already exceeds changes none of its pixels.
+auto tMinimumSize = test("RetainedShapes/aMinimumSizeKeepsATinyShapeOnScreen") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto scene = Scene {};
+    scene.view = AffineTransform::scaling(0.01f, 0.01f);
+    scene.draw = [](ShapeBatch& batch)
+    {
+        if (auto block = batch.retain({1, 1}))
+        {
+            batch.setMinimumSize(4.f);
+            batch.fillRect({3995.f, 3995.f, 10.f, 10.f}, red);
+            batch.setMinimumSize(0.f);
+            batch.fillRect({7995.f, 3995.f, 10.f, 10.f}, red);
+        }
+
+        batch.setMinimumSize(4.f);
+        batch.drawLine({5000.f, 6000.f}, {9000.f, 6000.f}, green, 5.f);
+    };
+
+    for (auto frame = 0; frame < 2; ++frame)
+    {
+        auto image = scene.frame();
+
+        check(isColour(image.at(39, 39), red), "4 points about its centre");
+        check(isColour(image.at(41, 41), red));
+        check(isColour(image.at(37, 40), black), "and no more");
+        check(image.at(80, 40).r < 0.2f, "a tenth of a pixel without one");
+        check(isColour(image.at(70, 60), green), "an immediate line is thickened");
+    }
+
+    check(scene.stats.recorded == 0, "kept by the block that recorded it");
+
+    auto plain = Scene {};
+    plain.draw = [](ShapeBatch& batch) { drawEverything(batch); };
+
+    auto floored = Scene {};
+    floored.draw = [](ShapeBatch& batch)
+    {
+        batch.setMinimumSize(1.f);
+        drawEverything(batch);
+    };
+
+    check(sameImage(plain.frame(), floored.frame()));
+};
+
+// The retained path inside a GPUComponent: rendered into the component's own
+// texture, of its format, kept from one render to the next, and composited
+// where the component sits.
+struct RetainedComponent final : GPUComponent
+{
+    void render(GPU::Frame& frame) override
+    {
+        auto size = frame.logicalSize();
+        auto scale = frame.backingScale();
+        auto pass = frame.beginPass({black});
+
+        if (!shapes)
+            shapes.emplace(atlas,
+                           ramps,
+                           size,
+                           scale,
+                           sampleCount(),
+                           GPU::pixelFormatFor(frame.drawableFormat()));
+
+        shapes->setLogicalSize(size);
+        shapes->setPixelScale(scale);
+        shapes->begin(pass);
+        draw(*shapes);
+        shapes->end();
+
+        stats = shapes->getRetainStats();
+    }
+
+    std::function<void(ShapeBatch&)> draw = [](ShapeBatch&) {};
+    RetainStats stats;
+
+    CoverageAtlas atlas;
+    GradientRamps ramps;
+    std::optional<ShapeBatch> shapes;
+};
+
+auto tInsideAComponent = test("RetainedShapes/retainedInsideAGPUComponent") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto root = Component {};
+    auto host = ComponentHost {};
+    settle(host, root, 100.f);
+    host.setAnimationClockEnabled(false);
+
+    auto gpu = RetainedComponent {};
+    root.addAndMakeVisible(gpu);
+    gpu.setBounds({20.f, 20.f, 60.f, 40.f});
+
+    auto runs = 0;
+    auto placement = AffineTransform {};
+
+    gpu.draw = [&](ShapeBatch& batch)
+    {
+        if (auto block = batch.retain({1, 1}, placement))
+        {
+            ++runs;
+            batch.fillRect({10.f, 10.f, 20.f, 10.f}, red);
+        }
+
+        batch.fillRect({40.f, 25.f, 10.f, 10.f}, green);
+    };
+
+    auto first = host.renderToImage(1.f);
+    check(runs == 1);
+    check(gpu.stats.recorded == 1);
+    check(isColour(first.at(40, 35), red), "the block, at the component's corner");
+    check(isColour(first.at(65, 50), green), "and the immediate shape");
+    check(isColour(first.at(25, 25), black), "on the component's own clear");
+    check(isColour(first.at(10, 10), Color::white()), "inside its bounds only");
+
+    placement = AffineTransform::translation(0.f, 15.f);
+    gpu.repaint();
+    auto moved = host.renderToImage(1.f);
+
+    check(gpu.getRenderCount() == 2);
+    check(runs == 1, "a move is a transform, not a recording");
+    check(gpu.stats.recorded == 0);
+    check(gpu.stats.instancesChanged == 0);
+    check(gpu.stats.retainedDraws == 1);
+    check(isColour(moved.at(40, 35), black));
+    check(isColour(moved.at(40, 50), red));
+
+    gpu.setBounds({30.f, 20.f, 60.f, 40.f});
+    gpu.repaint();
+    auto shifted = host.renderToImage(1.f);
+
+    check(isColour(shifted.at(50, 50), red), "and moves with the component");
+    check(isColour(shifted.at(75, 50), green));
+};
 } // namespace RetainedShapeTests
