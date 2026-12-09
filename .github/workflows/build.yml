@@ -92,6 +92,23 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      # The ccache action's binary install unpacks ccache's zip with `unzip`
+      # through Git's sh, and Git for Windows 2.56.1, on the newer Windows
+      # images, no longer ships one (hendrikmuhs/ccache-action#487). Where it
+      # is missing, a stand-in of that name runs Windows' own bsdtar, which
+      # reads zips; the action calls it as `unzip <zip> -d <dir>`.
+      - name: Provide unzip for the compiler cache install
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          if command -v unzip; then exit 0; fi
+          shim="$(cygpath -u "$RUNNER_TEMP")/unzip-shim"
+          mkdir -p "$shim"
+          printf '#!/bin/sh\nexec /c/Windows/System32/tar.exe -xf "$1" -C "$3"\n' \
+            > "$shim/unzip"
+          chmod +x "$shim/unzip"
+          cygpath -w "$shim" >> "$GITHUB_PATH"
+
       # A ccache per compiler and architecture, kept in the Actions cache (the
       # two Linux Clang lanes compile identical objects and share one). A
       # translation unit whose preprocessed text, compiler and flags match an
