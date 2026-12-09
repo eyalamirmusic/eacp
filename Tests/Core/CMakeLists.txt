@@ -39,6 +39,7 @@ set(core_test_sources
         MemoryMappedFileTests.cpp
         PlatformTests.cpp
         PluginObjectTests.cpp
+        RandomTests.cpp
         RangeTests.cpp
         Sha256Tests.cpp
         SourceWatcherTests.cpp
