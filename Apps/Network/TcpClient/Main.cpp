@@ -10,8 +10,6 @@
 #include <eacp/Core/App/Args.h>
 #include <eacp/Network/Network.h>
 
-#include <iostream>
-
 EACP_DEMO(TcpClient)
 {
     auto host = std::string {"tcpbin.com"};
@@ -33,12 +31,13 @@ EACP_DEMO(TcpClient)
     {
         auto connection = eacp::TCP::Connection::connect({host, port});
         connection.send("hello world\n");
-        std::cout << "got back: " << connection.receiveLine() << "\n";
+        eacp::Console::print(
+            eacp::Strings::format("got back: {}", connection.receiveLine()));
         return 0;
     }
     catch (const eacp::TCP::Error& e)
     {
-        std::cerr << "TcpClient: " << e.what() << "\n";
+        eacp::Console::printError(eacp::Strings::format("TcpClient: {}", e.what()));
         return 1;
     }
 }

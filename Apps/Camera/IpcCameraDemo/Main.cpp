@@ -2,10 +2,11 @@
 #include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Menu/Menu.h>
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Utils/Console.h>
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Network/Network.h>
 
-#include <cstdio>
 #include <optional>
 #include <string>
 
@@ -104,8 +105,8 @@ struct RemoteFrameView final : GPU::GPUView
         fresh = true;
 
         if (++framesShown % 30 == 0)
-            std::printf(
-                "viewer showed %d frames (%dx%d)\n", framesShown, width, height);
+            Console::print(Strings::format(
+                "viewer showed {} frames ({}x{})", framesShown, width, height));
     }
 
     void render(GPU::Frame& frame) override
@@ -275,8 +276,9 @@ struct IpcCameraApp
             return;
 
         selectedDeviceId = std::move(deviceId);
-        std::printf("switching camera to %s\n",
-                    selectedDeviceId ? selectedDeviceId->c_str() : "system default");
+        Console::print(Strings::format("switching camera to {}",
+                                       selectedDeviceId ? *selectedDeviceId
+                                                        : "system default"));
 
         if (camera->isRunning())
         {
@@ -326,10 +328,10 @@ struct IpcCameraApp
             viewer->send(message);
 
         if (++framesSent % 30 == 0)
-            std::printf("camera shipped %d frames (%dx%d)\n",
-                        framesSent,
-                        frame.width(),
-                        frame.height());
+            Console::print(Strings::format("camera shipped {} frames ({}x{})",
+                                           framesSent,
+                                           frame.width(),
+                                           frame.height()));
     }
 
     void showFrame(std::string message)
@@ -368,7 +370,7 @@ struct IpcCameraApp
                         });
                 break;
             default:
-                std::printf("Camera access not granted; nothing to ship.\n");
+                Console::print("Camera access not granted; nothing to ship.");
                 break;
         }
     }

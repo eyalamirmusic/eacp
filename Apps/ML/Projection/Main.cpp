@@ -1,10 +1,11 @@
+#include <eacp/Core/Utils/Console.h>
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/SeededNormal.h>
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/ML/ML.h>
 
 #include <Gallery/Demo.h>
 
-#include <cstdio>
 #include <optional>
 
 namespace MLProjectionDemo
@@ -97,7 +98,7 @@ ML::Package projectionAndSoftmax(int rows, const Vector<float>& weights)
     graph.output(graph.softmax(graph.linear(x, weight, bias), -1), "y");
 
     if (!graph.isValid())
-        std::printf("graph error: %s\n", graph.errors()[0].c_str());
+        Console::print(Strings::format("graph error: {}", graph.errors()[0]));
 
     return graph.build();
 }
@@ -106,21 +107,21 @@ void printPlan(const ML::Model& model)
 {
     if (!ML::hasComputePlan())
     {
-        std::printf("  compute plan: not available on this OS\n");
+        Console::print("  compute plan: not available on this OS");
         return;
     }
 
     auto plan = model.computePlan();
 
     if (plan.isEmpty())
-        std::printf("  compute plan: empty\n");
+        Console::print("  compute plan: empty");
 
     for (const auto& op: plan.ops)
-        std::printf("  %-24s %-10s %-14s cost %.3f\n",
-                    op.name.c_str(),
-                    op.type.c_str(),
-                    ML::toString(op.device).c_str(),
-                    op.cost);
+        Console::print(Strings::format("  {:<24} {:<10} {:<14} cost {:.3f}",
+                                       op.name,
+                                       op.type,
+                                       ML::toString(op.device),
+                                       op.cost));
 }
 
 double millisecondsOf(const std::function<void()>& work)
@@ -162,20 +163,23 @@ bool timePrediction(ML::Model& model, int rows)
 
     if (!result)
     {
-        std::printf("  predict failed: %s\n", result.error.c_str());
+        Console::print(Strings::format("  predict failed: {}", result.error));
         return false;
     }
 
-    std::printf("  predict median %.3f ms over %d runs (%d warm)\n",
-                median(times),
-                timedRuns,
-                warmRuns);
+    Console::print(
+        Strings::format("  predict median {:.3f} ms over {} runs ({} warm)",
+                        median(times),
+                        timedRuns,
+                        warmRuns));
     return true;
 }
 
 bool runSize(int rows, const Vector<float>& weights, ML::ComputeUnits units)
 {
-    std::printf("\n[%d, %d] x [%d, %d] -> softmax\n", rows, width, width, width);
+    Console::print("");
+    Console::print(Strings::format(
+        "[{}, {}] x [{}, {}] -> softmax", rows, width, width, width));
 
     auto package = projectionAndSoftmax(rows, weights);
 
@@ -192,14 +196,14 @@ bool runSize(int rows, const Vector<float>& weights, ML::ComputeUnits units)
 
     if (!result)
     {
-        std::printf("  load failed: %s\n", result.error.c_str());
+        Console::print(Strings::format("  load failed: {}", result.error));
         return false;
     }
 
-    std::printf("  load %.1f ms, cache %s\n  compiled at %s\n",
-                loadTime,
-                model.wasCacheHit() ? "hit" : "miss (compiled)",
-                model.compiledPath().str().c_str());
+    Console::print(Strings::format("  load {:.1f} ms, cache {}\n  compiled at {}",
+                                   loadTime,
+                                   model.wasCacheHit() ? "hit" : "miss (compiled)",
+                                   model.compiledPath().str()));
 
     printPlan(model);
     return timePrediction(model, rows);
@@ -212,23 +216,24 @@ EACP_DEMO(MLProjection)
 
     if (!units)
     {
-        std::printf("usage: MLProjection [--units all|cpu-ane|cpu-gpu|cpu]\n");
+        Console::print("usage: MLProjection [--units all|cpu-ane|cpu-gpu|cpu]");
         return 1;
     }
 
-    std::printf("Core ML supported: %s\ncompute plan: %s\nNeural Engine: %s\n",
-                yesNo(ML::isSupported()),
-                yesNo(ML::hasComputePlan()),
-                yesNo(ML::hasNeuralEngine()));
+    Console::print(
+        Strings::format("Core ML supported: {}\ncompute plan: {}\nNeural Engine: {}",
+                        yesNo(ML::isSupported()),
+                        yesNo(ML::hasComputePlan()),
+                        yesNo(ML::hasNeuralEngine())));
 
     if (!ML::isSupported())
     {
-        std::printf("This OS has no Core ML runtime eacp can use "
-                    "(macOS 13 or later is needed).\n");
+        Console::print("This OS has no Core ML runtime eacp can use "
+                       "(macOS 13 or later is needed).");
         return 0;
     }
 
-    std::printf("compute units: %s\n", nameOf(*units));
+    Console::print(Strings::format("compute units: {}", nameOf(*units)));
 
     auto weights = seededHalves(width * width, 1234u, 0.05f);
     auto allRan = true;

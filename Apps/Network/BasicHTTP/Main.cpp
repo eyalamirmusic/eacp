@@ -2,7 +2,6 @@
 #include <Miro/Reflect.h>
 #include <eacp/Core/App/Args.h>
 #include <eacp/Network/Network.h>
-#include <iostream>
 
 // A reflected struct sent as JSON in ten POSTs to an echo server, each answer
 // printed: httpbingo.org by default, which sends CORS headers and takes the ten
@@ -44,12 +43,15 @@ EACP_DEMO(BasicHttp)
         r.text = std::to_string(index);
         req.body = Miro::toJSONString(r);
         auto res = req.perform();
-        std::cout << res.content << std::endl;
+        eacp::Console::print(res.content);
 
         if (!res.error.empty() || res.statusCode != 200)
         {
-            std::cout << "request " << index << " failed: status " << res.statusCode
-                      << " " << res.error << std::endl;
+            eacp::Console::print(
+                eacp::Strings::format("request {} failed: status {} {}",
+                                      index,
+                                      res.statusCode,
+                                      res.error));
             ++failures;
         }
     }

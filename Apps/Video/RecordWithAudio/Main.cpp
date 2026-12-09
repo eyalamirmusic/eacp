@@ -245,8 +245,7 @@ struct App
             return;
         }
 
-        LOG(std::string(screen ? "screen" : "snapshot") + " capture + audio -> "
-            + path);
+        LOG(screen ? "screen" : "snapshot", " capture + audio -> ", path);
     }
 
     void stopRecording()

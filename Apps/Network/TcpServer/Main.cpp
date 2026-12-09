@@ -5,8 +5,6 @@
 #include <Gallery/Demo.h>
 #include <eacp/Network/Network.h>
 
-#include <iostream>
-
 EACP_DEMO(TcpServer)
 {
     try
@@ -14,13 +12,14 @@ EACP_DEMO(TcpServer)
         // Zero timeouts == block forever: wait for a client, and wait on its
         // input. That is what a long-lived server wants.
         auto listener = eacp::TCP::Listener::bind(5050, {{0}, {0}});
-        std::cout << "listening on port " << listener.port()
-                  << " (ctrl-c to stop)\n";
+        eacp::Console::print(eacp::Strings::format(
+            "listening on port {} (ctrl-c to stop)", listener.port()));
 
         while (true)
         {
             auto client = listener.accept();
-            std::cout << "client connected from " << client.address().host << "\n";
+            eacp::Console::print(eacp::Strings::format("client connected from {}",
+                                                       client.address().host));
 
             try
             {
@@ -29,13 +28,13 @@ EACP_DEMO(TcpServer)
             }
             catch (const eacp::TCP::Error&)
             {
-                std::cout << "client disconnected\n";
+                eacp::Console::print("client disconnected");
             }
         }
     }
     catch (const std::exception& e)
     {
-        std::cerr << "TcpServer: " << e.what() << "\n";
+        eacp::Console::printError(eacp::Strings::format("TcpServer: {}", e.what()));
         return 1;
     }
 }

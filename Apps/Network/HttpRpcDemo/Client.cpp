@@ -1,10 +1,10 @@
 #include <Gallery/Demo.h>
 #include <eacp/Core/App/Args.h>
+#include <eacp/Core/Utils/Console.h>
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/Network/HTTPRpc/RpcClient.h>
 
 #include "schema.client.h"
-
-#include <iostream>
 
 namespace HttpRpcClientDemo
 {
@@ -42,13 +42,15 @@ EACP_DEMO(HttpRpcClient)
         auto client = MiroClient::Client {rpcClient.asInvoker()};
 
         auto reply = client.ping();
-        std::cout << "ping -> pong=" << (reply.pong ? "true" : "false")
-                  << " serverTimeMs=" << reply.serverTimeMs << "\n";
+        eacp::Console::print(eacp::Strings::format("ping -> pong={} serverTimeMs={}",
+                                                   reply.pong ? "true" : "false",
+                                                   reply.serverTimeMs));
         return 0;
     }
     catch (const std::exception& e)
     {
-        std::cerr << "RPC call failed: " << e.what() << "\n";
+        eacp::Console::printError(
+            eacp::Strings::format("RPC call failed: {}", e.what()));
         return 1;
     }
 }

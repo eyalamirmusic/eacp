@@ -3,9 +3,9 @@
 #include <Gallery/Demo.h>
 #include <eacp/Core/App/Args.h>
 #include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Utils/Console.h>
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/Network/HTTPRpc/RpcServer.h>
-
-#include <iostream>
 
 EACP_DEMO(HttpRpcServer)
 {
@@ -29,12 +29,13 @@ EACP_DEMO(HttpRpcServer)
 
     if (!httpServer.listen(port))
     {
-        std::cerr << "Failed to bind RPC server on port " << port << "\n";
+        eacp::Console::printError(
+            eacp::Strings::format("Failed to bind RPC server on port {}", port));
         return 1;
     }
 
-    std::cout << "RPC listening on http://localhost:" << port
-              << "/rpc (Ctrl-C to quit)\n";
+    eacp::Console::print(eacp::Strings::format(
+        "RPC listening on http://localhost:{}/rpc (Ctrl-C to quit)", port));
 
     eacp::Threads::runEventLoop();
     return 0;

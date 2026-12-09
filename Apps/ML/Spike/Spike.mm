@@ -5,7 +5,9 @@
 #include <eacp/Core/App/Args.h>
 #include <eacp/Core/Apple/CFRef.h>
 #include <eacp/Core/ObjC/Strings.h>
+#include <eacp/Core/Utils/Console.h>
 #include <eacp/Core/Utils/Files.h>
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/ML/Graph/Graph.h>
 #include <eacp/ML/MIL/Blob.h>
@@ -14,7 +16,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <cstdlib>
 #include <random>
 #include <string>
@@ -71,7 +72,7 @@ struct Errors
 
 [[noreturn]] void fail(const std::string& what, const std::string& reason)
 {
-    std::fprintf(stderr, "%s failed: %s\n", what.c_str(), reason.c_str());
+    Console::printError(Strings::format("{} failed: {}", what, reason));
     std::exit(1);
 }
 
@@ -287,12 +288,12 @@ void writePackageTimed(const FilePath& path,
     auto elapsed = stopwatch.elapsedMilliseconds();
 
     auto data = path / "Data" / "com.apple.CoreML";
-    std::printf("write #%d: %.2f ms (model.mlmodel %llu bytes, weight.bin %llu "
-                "bytes)\n",
-                attempt,
-                elapsed,
-                (unsigned long long) File {data / "model.mlmodel"}.size(),
-                (unsigned long long) File {data / "weights" / "weight.bin"}.size());
+    Console::print(Strings::format(
+        "write #{}: {:.2f} ms (model.mlmodel {} bytes, weight.bin {} bytes)",
+        attempt,
+        elapsed,
+        File {data / "model.mlmodel"}.size(),
+        File {data / "weights" / "weight.bin"}.size()));
 }
 
 std::vector<float> randomInput(int rows, unsigned seed)
@@ -447,7 +448,8 @@ NSURL* compileTimed(NSURL* package, int attempt)
     if (!compiled)
         fail("compileModelAtURL", error);
 
-    std::printf("compile #%d: %.1f ms -> %s\n", attempt, elapsed, compiled.path.UTF8String);
+    Console::print(Strings::format(
+        "compile #{}: {:.1f} ms -> {}", attempt, elapsed, compiled.path.UTF8String));
     return compiled;
 }
 #pragma clang diagnostic pop
@@ -467,7 +469,8 @@ NSURL* compileToStablePath(NSURL* package,
     if (keepCompiled && Files::exists(stable))
     {
         Files::removeAll(first);
-        std::printf("reusing compiled model at %s\n", stable.c_str());
+        Console::print(
+            Strings::format("reusing compiled model at {}", stable.str()));
         return toURL(stable);
     }
 
@@ -476,7 +479,7 @@ NSURL* compileToStablePath(NSURL* package,
     if (!Files::moveFile(first, stable))
         fail("move compiled model", first.str() + " -> " + stable.str());
 
-    std::printf("compiled model at %s\n", stable.c_str());
+    Console::print(Strings::format("compiled model at {}", stable.str()));
     return toURL(stable);
 }
 
@@ -492,7 +495,7 @@ MLModel* loadTimed(NSURL* compiled, const Setting& setting, int attempt)
     if (!model)
         fail("modelWithContentsOfURL", error);
 
-    std::printf("  load #%d: %.1f ms\n", attempt, elapsed);
+    Console::print(Strings::format("  load #{}: {:.1f} ms", attempt, elapsed));
     return model;
 }
 
@@ -558,7 +561,8 @@ void printPlan(NSURL* compiled, const Setting& setting)
 {
     auto stopwatch = Time::Stopwatch {};
     auto plan = loadPlan(compiled, setting.units);
-    std::printf("  plan (%.1f ms):\n", stopwatch.elapsedMilliseconds());
+    Console::print(
+        Strings::format("  plan ({:.1f} ms):", stopwatch.elapsedMilliseconds()));
 
     auto function = plan.modelStructure.program.functions[@"main"];
 
@@ -568,13 +572,13 @@ void printPlan(NSURL* compiled, const Setting& setting)
         auto cost = [plan estimatedCostOfMLProgramOperation:operation];
         auto output = operation.outputs.firstObject.name;
 
-        std::printf("    %-8s %-18s preferred %-12s supported %-22s cost %s\n",
-                    operation.operatorName.UTF8String,
-                    output ? output.UTF8String : "-",
-                    usage ? deviceName(usage.preferredComputeDevice).c_str() : "-",
-                    usage ? supportedNames(usage).c_str() : "-",
-                    cost ? [NSString stringWithFormat:@"%.4f", cost.weight].UTF8String
-                         : "-");
+        Console::print(Strings::format(
+            "    {:<8} {:<18} preferred {:<12} supported {:<22} cost {}",
+            operation.operatorName.UTF8String,
+            output ? output.UTF8String : "-",
+            usage ? deviceName(usage.preferredComputeDevice) : "-",
+            usage ? supportedNames(usage) : "-",
+            cost ? Strings::format("{:.4f}", cost.weight) : "-"));
     }
 }
 
@@ -637,7 +641,7 @@ Prediction predict(MLModel* model,
     auto output = [result featureValueForName:outputName].multiArrayValue;
 
     if (outputBacking && output != outputBacking)
-        std::printf("    (output did not come back in the backing array)\n");
+        Console::print("    (output did not come back in the backing array)");
 
     return {read(output), summarize(times)};
 }
@@ -673,14 +677,15 @@ void runShape(MLModel* model,
         auto prediction = predict(model, form.input, form.output, runs);
         auto errors = compare(prediction.values, expected);
 
-        std::printf("    rows %-5d %-15s median %7.3f ms  min %7.3f ms  "
-                    "maxAbs %.3g  maxRel %.3g\n",
-                    rows,
-                    form.name,
-                    prediction.stats.median,
-                    prediction.stats.min,
-                    errors.maxAbs,
-                    errors.maxRel);
+        Console::print(Strings::format(
+            "    rows {:<5} {:<15} median {:7.3f} ms  min {:7.3f} ms  "
+            "maxAbs {:.3g}  maxRel {:.3g}",
+            rows,
+            form.name,
+            prediction.stats.median,
+            prediction.stats.min,
+            errors.maxAbs,
+            errors.maxRel));
     }
 }
 
@@ -694,13 +699,16 @@ void describeInput(MLModel* model)
 {
     auto input = model.modelDescription.inputDescriptionsByName.allValues.firstObject;
     auto constraint = input.multiArrayConstraint;
-    std::printf("input %s shape %s", input.name.UTF8String,
-                [constraint.shape componentsJoinedByString:@"x"].UTF8String);
+    auto line =
+        Strings::format("input {} shape {}",
+                        input.name.UTF8String,
+                        [constraint.shape componentsJoinedByString:@"x"].UTF8String);
 
     for (NSArray<NSNumber*>* shape in constraint.shapeConstraint.enumeratedShapes)
-        std::printf(" | %s", [shape componentsJoinedByString:@"x"].UTF8String);
+        line += Strings::concat(" | ",
+                                [shape componentsJoinedByString:@"x"].UTF8String);
 
-    std::printf("\n");
+    Console::print(line);
 }
 void measure(NSURL* package,
              const FilePath& compiledDirectory,
@@ -708,7 +716,7 @@ void measure(NSURL* package,
              const std::vector<int>& variantRows,
              const Options& options)
 {
-    std::printf("package %s\n", package.path.UTF8String);
+    Console::print(Strings::format("package {}", package.path.UTF8String));
     auto isCompiled = [package.pathExtension isEqualToString:@"mlmodelc"];
     auto compiled =
         isCompiled ? package
@@ -717,7 +725,8 @@ void measure(NSURL* package,
 
     for (const auto& setting: settings)
     {
-        std::printf("\n[%s]\n", setting.name);
+        Console::print("");
+        Console::print(Strings::format("[{}]", setting.name));
         loadTimed(compiled, setting, 1);
         auto model = loadTimed(compiled, setting, 2);
 
@@ -748,7 +757,8 @@ void measureGenerated(const Options& options)
         auto variant = makeVariant(name);
         auto path = root / (options.op + "_softmax_" + name + ".mlpackage");
 
-        std::printf("\n==== %s %s ====\n", options.op.c_str(), name.c_str());
+        Console::print("");
+        Console::print(Strings::format("==== {} {} ====", options.op, name));
         writePackageTimed(path, options.op, variant, weights, 1);
         writePackageTimed(path, options.op, variant, weights, 2);
 

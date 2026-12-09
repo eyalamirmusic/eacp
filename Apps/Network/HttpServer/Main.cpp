@@ -1,8 +1,6 @@
 #include <Gallery/Demo.h>
 #include <eacp/Network/Network.h>
 
-#include <iostream>
-
 namespace HttpServerDemo
 {
 eacp::HTTP::Response handle(const eacp::HTTP::Request& req)
@@ -22,11 +20,11 @@ EACP_DEMO(HttpServer)
 
     if (!ok)
     {
-        std::cerr << "Failed to listen on port 8080\n";
+        eacp::Console::printError("Failed to listen on port 8080");
         return 1;
     }
 
-    std::cout << "Listening on http://localhost:8080\n";
+    eacp::Console::print("Listening on http://localhost:8080");
     eacp::Threads::runEventLoop();
     return 0;
 }
