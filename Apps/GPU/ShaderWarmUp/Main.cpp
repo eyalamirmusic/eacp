@@ -670,11 +670,6 @@ struct ProgressPanel final : UI::Component
         detail.setText(detailFor(progress));
     }
 
-    void paint(UI::Graphics& g) override
-    {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::background));
-    }
-
     void resized() override
     {
         constexpr auto columnWidth = 420.f;
