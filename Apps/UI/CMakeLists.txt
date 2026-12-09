@@ -105,6 +105,15 @@ eacp_add_demo(GamepadDemo
         DISPLAY_NAME "Gamepad Demo"
         DESCRIPTION "Every button and axis of a game controller moving something on screen.")
 
+# ShapeBatch's retained blocks in a plain GPUView: thousands of static tiles
+# recorded once, spinners that change only their transform, immediate overlays
+# on top, and per-frame counts of what was recorded, uploaded and drawn.
+eacp_add_demo(RetainedShapes
+        SOURCES RetainedShapes/Main.cpp
+        LINKS eacp-ui
+        DISPLAY_NAME "Retained Shapes"
+        DESCRIPTION "Thousands of retained tiles and spinners, with per-frame upload counts.")
+
 # A gallery of SVG documents through the component tier, one at a time, with
 # what each one costs the coverage atlas read out beneath it.
 eacp_add_demo(SVGDocument

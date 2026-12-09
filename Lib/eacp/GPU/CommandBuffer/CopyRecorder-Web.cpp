@@ -28,18 +28,6 @@ WebGPURecording* recordingOutsidePasses(void* recording)
     return commands;
 }
 
-WebGPUTextureData* textureDataOf(const Texture& texture)
-{
-    auto* data = static_cast<WebGPUTextureData*>(texture.nativeTexture());
-    return data != nullptr && data->isValid() ? data : nullptr;
-}
-
-WebGPUBufferData* bufferDataOf(const Buffer& buffer)
-{
-    auto* data = static_cast<WebGPUBufferData*>(buffer.nativeBuffer());
-    return data != nullptr && data->buffer != nullptr ? data : nullptr;
-}
-
 wgpu::TexelCopyTextureInfo
     texelCopyOf(const WebGPUTextureData& data, int level, int x, int y, int z)
 {

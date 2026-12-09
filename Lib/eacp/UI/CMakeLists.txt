@@ -29,6 +29,7 @@ target_sources(eacp-ui PRIVATE
         Render/MeshBatch.cpp
         Render/PathShape.cpp
         Render/ShapeBatch.cpp
+        Render/ShapeBuilder.cpp
         Widgets/ComboBox.cpp
         Widgets/ListBox.cpp
         Widgets/MenuBarComponent.cpp

@@ -4,83 +4,46 @@
 #include "ClipMask.h"
 #include "CoverageAtlas.h"
 #include "Gradient.h"
+#include "ShapeBuilder.h"
 
 #include <eacp/GPU/Codegen/Forward.h>
 #include <eacp/GPU/Frame/RenderPass.h>
 #include <eacp/GPU/Pipeline/RenderPipeline.h>
+#include <eacp/GPUWidgets/Path/AffineTransform.h>
+
+#include <concepts>
+#include <cstdint>
+#include <optional>
 
 namespace eacp::UI
 {
 class GradientRamps;
 struct ShadowShape;
 
-// One shape. Everything that varies from shape to shape lives here, so a run of
-// them is a single instanced draw rather than a draw apiece.
-struct ShapeInstance
+// What a retained block of shapes is known by from one frame to the next: an
+// id the caller chooses, unique among the blocks of the scope it is drawn in,
+// and the version of what it draws. A block whose id and version both match
+// the last frame's is not drawn again at all; one with no version is drawn
+// every frame, and its shapes are compared with what the GPU already holds, so
+// only what changed is uploaded. See ShapeBatch::retain.
+struct DrawKey
 {
-    // The destination parallelogram, already grown by the antialiasing margin:
-    // where the box's top-left lands, and where its two axes go from there. A
-    // parallelogram rather than a rect so one primitive covers both axis-aligned
-    // boxes and arbitrarily oriented ones, which is what a line of any angle is.
-    float origin[2];
-    float edgeX[2];
-    float edgeY[2];
+    std::uint64_t id = 0;
+    std::optional<std::uint64_t> version;
+};
 
-    // Half the box's *undrawn* size, in points -- what the distance field is
-    // measured against -- and half the grown size the quad actually spans. The
-    // two differ by the margin, which is what gives the edge somewhere to fade.
-    float halfSize[2];
-    float halfExtent[2];
-
-    float color[4];
-
-    // The radius of each corner in points, clockwise from the top-left as
-    // CornerRadii lists them, already fitted to the box. The field takes the
-    // one of whichever quarter of the box the fragment is in, so a box rounded
-    // unevenly is the same primitive as one rounded evenly.
-    float radii[4];
-
-    // A border's width on each side in points -- left, top, right, bottom, as
-    // BorderWidths lists them. The ring is the box less the box inset by these,
-    // so a uniform border is four equal numbers rather than a case of its own.
-    float borders[4];
-
-    // The four of the affine that takes a fragment into the gradient's own
-    // space, its translation living in the first two of the next field. See
-    // GradientFill for why a whole matrix and not an axis.
-    float gradient[4];
-
-    // That translation, then the row of the ramp texture this shape's colours
-    // were baked into, then the spread mode. See GradientRamps: every gradient
-    // in the interface is a row of one texture, so a gradient-filled shape joins
-    // the same instanced draw as a flat one.
-    float gradientRamp[4];
-
-    // The rect of the coverage atlas this shape's own coverage is multiplied
-    // by, as u, v, width, height. A vector path is a box masked by the coverage
-    // a kernel computed for it; everything else points at the atlas's opaque
-    // texel and is multiplied by one. See CoverageAtlas for why one pipeline
-    // does both.
-    float mask[4];
-
-    // How wide this shape's edge ramp is -- one over twice the blur radius --
-    // and whether it has one at all. A shadow is this same distance field read
-    // through a ramp as wide as its blur instead of one as wide as a pixel, so
-    // it is two numbers on the instance rather than a pipeline of its own.
-    //
-    // Then whether this is a border at all, and which kind of gradient fills
-    // the shape, 0 for none. The border flag is one the CPU already knows
-    // rather than something the shader rederives from the widths: comparing
-    // floats against zero per fragment to answer a question settled per shape
-    // is work.
-    float flags[4];
-
-    // Where the box that cast this shadow sits inside it -- its centre against
-    // this one's, and how much larger it is on every side -- and whether the
-    // shadow falls inside that box rather than outside it. The shadow is not
-    // drawn where the box is, which is what CSS means by casting a shadow as
-    // though the box were opaque.
-    float caster[4];
+// What retaining did on the frame since begin(): how many blocks were reached,
+// how many had their draw code run, and what reached the GPU.
+struct RetainStats
+{
+    int visited = 0;
+    int recorded = 0;
+    int instancesChanged = 0;
+    int instancesUploaded = 0;
+    int transformsChanged = 0;
+    int retainedDraws = 0;
+    int immediateDraws = 0;
+    int freed = 0;
 };
 
 // Draws rounded rectangles, borders and lines, batched and instanced.
@@ -100,9 +63,37 @@ struct ShapeInstance
 // Batching works the way SpriteRenderer's does, and deliberately: begin(pass)
 // joins the pass as a Participant, so whatever is still queued is drawn when the
 // pass ends and there is no flush call to forget.
+//
+// Shapes are drawn immediately -- queued this frame, streamed, gone -- unless
+// they are drawn inside a retain() scope, which keeps them on the GPU from one
+// frame to the next. See retain().
 class ShapeBatch : public GPU::RenderPass::Participant
 {
 public:
+    using AffineTransform = GPUWidgets::AffineTransform;
+
+    // What retain() hands back: true when the block's draw code has to run, in
+    // which case every shape drawn through the batch until it is destroyed is
+    // recorded into the block rather than drawn this frame alone.
+    class [[nodiscard]] RetainScope
+    {
+    public:
+        ~RetainScope();
+
+        RetainScope(const RetainScope&) = delete;
+        RetainScope& operator=(const RetainScope&) = delete;
+
+        explicit operator bool() const { return recording; }
+
+    private:
+        friend class ShapeBatch;
+
+        RetainScope(ShapeBatch& batchToUse, bool isRecording);
+
+        ShapeBatch& batch;
+        bool recording = false;
+    };
+
     // atlas is the coverage texture every shape samples -- a path for its own
     // mask, everything else for the opaque texel that multiplies by one. Taken
     // by reference rather than settable, because the fragment stage always
@@ -122,8 +113,68 @@ public:
     ~ShapeBatch() override;
 
     void begin(GPU::RenderPass& passToUse);
+
+    // The same, with every shape drawn through `view` after its own placement:
+    // a pan and zoom over the whole scene, which costs one uniform rather than
+    // touching any shape.
+    void begin(GPU::RenderPass& passToUse, const AffineTransform& view);
+
+    // Ends the frame: draws what is queued, and frees every retained block that
+    // was not reached since begin().
     void end();
     void flush();
+
+    // Changes the view transform for what is drawn from here on, drawing what
+    // is queued first. An overlay in window space after a zoomed scene is a
+    // call to this with the identity.
+    void setViewTransform(const AffineTransform& view);
+
+    // A block of shapes kept on the GPU from one frame to the next:
+    //
+    //     batch.begin(pass, view);
+    //     drawGrid(batch);                                   // immediate
+    //
+    //     for (auto& e: objects)
+    //         if (auto scope = batch.retain({e.id, e.stamp}, e.transform))
+    //             e.draw(batch);                             // recorded
+    //
+    //     drawSelection(batch);                              // immediate
+    //     batch.end();
+    //
+    // The block is drawn where retain() is called, in paint order with the
+    // immediate shapes around it. Its draw code runs -- the scope is true --
+    // when the key is new, its version changed, it has no version, or the
+    // batch was invalidated since it was recorded; otherwise the shapes the GPU
+    // already holds are drawn again, and nothing is recorded or uploaded.
+    //
+    // The transform places the block: its shapes are drawn in its own space
+    // and moved by this on the GPU, so a block that only moves is never drawn
+    // again. A block retained inside another one is placed relative to it and
+    // is kept and moved with it.
+    //
+    // A block not reached by end() is freed. Clip and scissor are the batch's
+    // at the moment the block is drawn, as they are for an immediate shape.
+    RetainScope retain(const DrawKey& key, const AffineTransform& transform = {});
+
+    // A block with no key of its own: its id is its place among the unkeyed
+    // blocks of the scope it is drawn in, and it has no version, so its draw
+    // code always runs and only what changed is uploaded. Keyed blocks with a
+    // version skip the draw code as well; that is the difference.
+    RetainScope retain();
+
+    template <std::same_as<AffineTransform> Transform>
+    RetainScope retain(const Transform& transform)
+    {
+        return retainUnkeyed(transform);
+    }
+
+    // Makes every retained block record again the next time it is reached,
+    // for when what its draw code would produce has changed under it -- code
+    // that was hot reloaded, say.
+    void invalidateAll();
+
+    const RetainStats& getRetainStats() const;
+    int getRetainedCount() const;
 
     // Whether a flush would draw anything, which is what a caller ordering this
     // renderer against another one has to know: see MeshBatch.
@@ -152,7 +203,8 @@ public:
     // Every call below takes the fill twice over: a colour, and a gradient that
     // replaces it where there is one. Both rather than one of the two, because
     // a gradient the ramps had no room for falls back to the colour beside it --
-    // so a shape always has something to be drawn in.
+    // so a shape always has something to be drawn in. See ShapeBuilder, which
+    // turns each into instances.
     void fillRect(const Rect& rect,
                   const Color& color,
                   float cornerRadius = 0.f,
@@ -175,8 +227,9 @@ public:
     // The same with a width per side and a radius per corner: the box less
     // the box inset by the widths, each inner corner an ellipse of the outer
     // radius less the side across each axis -- a circle where the two sides
-    // meeting there agree, as CSS draws it. A side of zero is undrawn, and widths that meet across the box
-    // leave nothing to inset, so the outline fills it.
+    // meeting there agree, as CSS draws it. A side of zero is undrawn, and
+    // widths that meet across the box leave nothing to inset, so the outline
+    // fills it.
     void drawRect(const Rect& rect,
                   const Color& color,
                   const BorderWidths& widths,
@@ -211,41 +264,37 @@ public:
     //
     // The rect is the mask's own footprint and takes no antialiasing margin: the
     // mask already carries its own soft edge, and the box around it is square.
+    //
+    // A retained block that draws one records again whenever the atlas's
+    // generation changes, since that moves every uv it holds.
     void fillMask(const Rect& rect,
                   const Color& color,
                   const Rect& maskUV,
                   const GradientFill& gradient = {});
 
-    // The shader this batch builds, handed over as a graph so a test can emit
-    // it in a dialect this platform does not itself compile.
+    // The shaders this batch builds -- the immediate one and the retained one
+    // -- handed over as graphs so a test can emit them in a dialect this
+    // platform does not itself compile.
     static void forEachShaderGraph(const GPU::ShaderGraphVisitor& visit);
 
 private:
     struct Program;
+    struct Retained;
 
     void flushInto(GPU::RenderPass& endingPass) override;
     void detach();
 
-    // The core primitive every call above becomes: a parallelogram carrying a
-    // rounded-box field of `halfSize`, grown by the antialiasing margin.
-    void addShape(Point origin,
-                  Point edgeX,
-                  Point edgeY,
-                  Point halfSize,
-                  const Color& color,
-                  const CornerRadii& radii,
-                  const BorderWidths& borders,
-                  const GradientFill& gradient);
+    // Where a shape drawn now goes: the open recording's list, or the frame's,
+    // having drawn the retained blocks queued before it so paint order holds.
+    ShapeBuilder builder();
 
-    void addAxisAlignedShape(const Rect& rect,
-                             const Color& color,
-                             const CornerRadii& radii,
-                             const BorderWidths& borders,
-                             const GradientFill& gradient);
+    void flushImmediate();
+    void flushRetained();
 
-    static void setMask(ShapeInstance& instance, const Rect& maskUV);
-    static void setRadii(ShapeInstance& instance, const CornerRadii& radii);
-    static void setGradient(ShapeInstance& instance, const GradientFill& gradient);
+    RetainScope retainUnkeyed(const AffineTransform& transform);
+    RetainScope
+        open(const DrawKey& key, bool automatic, const AffineTransform& transform);
+    void closeRecording();
 
     const CoverageAtlas& atlas;
     GradientRamps& ramps;
@@ -256,9 +305,11 @@ private:
     float pixelScale = 1.f;
     int sampleCount = 1;
     GPU::PixelFormat colorFormat = GPU::PixelFormat::BGRA8Unorm;
+    AffineTransform viewTransform;
 
     OwningPointer<Program> program;
     Vector<ShapeInstance> instances;
+    OwningPointer<Retained> retained;
 
     GPU::RenderPass* pass = nullptr;
 };

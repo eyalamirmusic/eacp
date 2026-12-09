@@ -148,6 +148,7 @@ set(gpu_test_sources
         RecordedCountsTests.cpp
         RenderBufferRangeTests.cpp
         RenderTargetDepthTests.cpp
+        RetainedInstancesTests.cpp
         RenderTargetTests.cpp
         SamplerBindingDeviceTests.cpp
         SamplerTests.cpp
