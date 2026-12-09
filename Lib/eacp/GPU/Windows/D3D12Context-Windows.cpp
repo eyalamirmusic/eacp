@@ -44,6 +44,15 @@ bool isIntelAdapterWhoseDirect3D12LosesItsDevice(UINT vendorId, UINT deviceId)
            != std::end(intelGen7DeviceFamilies);
 }
 
+UINT64 calculateBufferBytesForTextureCopy(
+    const D3D12_PLACED_SUBRESOURCE_FOOTPRINT& footprint, UINT rowsPerImage)
+{
+    const auto rowPitch = static_cast<UINT64>(footprint.Footprint.RowPitch);
+    const auto rows = static_cast<UINT64>(rowsPerImage) * footprint.Footprint.Depth;
+
+    return footprint.Offset + rowPitch * rows;
+}
+
 namespace
 {
 // How many textures can exist at once. It is a descriptor each, held for the

@@ -1008,16 +1008,18 @@ Graphics::Image GPUView::renderNativeContent(float scale)
 
     auto colorDesc = colorTexture->GetDesc();
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint = {};
-    UINT64 totalBytes = 0;
+    UINT rows = 0;
     device->GetCopyableFootprints(
-        &colorDesc, 0, 1, 0, &footprint, nullptr, nullptr, &totalBytes);
+        &colorDesc, 0, 1, 0, &footprint, &rows, nullptr, nullptr);
+
+    const auto readbackBytes = calculateBufferBytesForTextureCopy(footprint, rows);
 
     D3D12_HEAP_PROPERTIES readbackHeap = {};
     readbackHeap.Type = D3D12_HEAP_TYPE_READBACK;
 
     D3D12_RESOURCE_DESC bufferDesc = {};
     bufferDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    bufferDesc.Width = totalBytes;
+    bufferDesc.Width = readbackBytes;
     bufferDesc.Height = 1;
     bufferDesc.DepthOrArraySize = 1;
     bufferDesc.MipLevels = 1;
@@ -1052,7 +1054,7 @@ Graphics::Image GPUView::renderNativeContent(float scale)
     context.waitIdle();
 
     void* mappedPtr = nullptr;
-    D3D12_RANGE readRange = {0, static_cast<SIZE_T>(totalBytes)};
+    D3D12_RANGE readRange = {0, static_cast<SIZE_T>(readbackBytes)};
     if (FAILED(readback->Map(0, &readRange, &mappedPtr)) || mappedPtr == nullptr)
         return {};
 
