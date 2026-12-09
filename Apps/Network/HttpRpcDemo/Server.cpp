@@ -1,6 +1,7 @@
 #include "Schema.h"
 
 #include <Gallery/Demo.h>
+#include <eacp/Core/App/Args.h>
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Network/HTTPRpc/RpcServer.h>
 
@@ -8,9 +9,14 @@
 
 EACP_DEMO(HttpRpcServer)
 {
-    auto port = 8088;
-    if (argc > 1)
-        port = std::atoi(argv[1]);
+    auto port = std::uint16_t {8088};
+
+    auto cli = eacp::Args::Parser {"HttpRpcServer",
+                                   "Serves the ping API over HTTP at /rpc."};
+    cli.positional(port, "PORT", "the port to listen on").atLeast(1);
+
+    if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
+        return *code;
 
     // Lifetime contract: api declared first → destructed last (after
     // the bridge's listeners and handlers have torn down).
