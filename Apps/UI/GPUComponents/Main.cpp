@@ -1,10 +1,10 @@
 #include "Panels.h"
 
 #include <eacp/Core/App/Args.h>
+#include <eacp/Core/Utils/Time.h>
 
 #include <Gallery/Demo.h>
 
-#include <chrono>
 #include <cstdio>
 
 // GPU components under stress: custom GPU rendering -- a lit mesh, compute
@@ -69,8 +69,6 @@ struct DemoRoot final : UI::Component
 
 struct DemoHost final : UI::ComponentHost
 {
-    using Clock = std::chrono::steady_clock;
-
     explicit DemoHost(bool live)
     {
         setFontPointSize(13.f);
@@ -93,18 +91,17 @@ struct DemoHost final : UI::ComponentHost
 
     void render(GPU::Frame& frame) override
     {
-        auto start = Clock::now();
+        auto stopwatch = Time::Stopwatch {};
         UI::ComponentHost::render(frame);
 
-        cpuSeconds += std::chrono::duration<double>(Clock::now() - start).count();
+        cpuSeconds += stopwatch.elapsedMilliseconds() / 1000.0;
         ++framesRendered;
     }
 
     void refreshStats()
     {
-        auto now = Clock::now();
-        auto seconds =
-            std::max(1e-3, std::chrono::duration<double>(now - lastStats).count());
+        auto seconds = std::max(1e-3, sinceLastStats.elapsedMilliseconds() / 1000.0);
+        sinceLastStats.restart();
         auto& counters = tileCounters();
 
         auto fps = (double) framesRendered / seconds;
@@ -136,7 +133,6 @@ struct DemoHost final : UI::ComponentHost
         for (auto* frame: liveTileFrames())
             frame->refreshStats();
 
-        lastStats = now;
         lastCounters = counters;
         framesRendered = 0;
         cpuSeconds = 0.0;
@@ -159,7 +155,7 @@ struct DemoHost final : UI::ComponentHost
 
     DemoRoot root;
     OwningPointer<Threads::Timer> statsTimer;
-    Clock::time_point lastStats = Clock::now();
+    Time::Stopwatch sinceLastStats;
     TileCounters lastCounters;
     std::string status;
     double cpuSeconds = 0.0;
