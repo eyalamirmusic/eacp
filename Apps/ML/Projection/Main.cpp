@@ -1,8 +1,8 @@
+#include <eacp/Core/Utils/Time.h>
 #include <eacp/ML/ML.h>
 
 #include <Gallery/Demo.h>
 
-#include <chrono>
 #include <cstdio>
 #include <optional>
 #include <random>
@@ -126,13 +126,10 @@ void printPlan(const ML::Model& model)
 
 double millisecondsOf(const std::function<void()>& work)
 {
-    using Clock = std::chrono::steady_clock;
-
-    auto start = Clock::now();
+    auto stopwatch = Time::Stopwatch {};
     work();
-    auto elapsed = Clock::now() - start;
 
-    return std::chrono::duration<double, std::milli>(elapsed).count();
+    return stopwatch.elapsedMilliseconds();
 }
 
 double median(Vector<double> values)

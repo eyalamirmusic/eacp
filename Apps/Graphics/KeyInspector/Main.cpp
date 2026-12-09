@@ -1,4 +1,5 @@
 #include <eacp/Core/App/Clipboard.h>
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/UI/UI.h>
 
 #include <Gallery/Demo.h>
@@ -107,7 +108,7 @@ std::string printable(const std::string& text)
     for (const auto character: text)
     {
         if (static_cast<unsigned char>(character) < 0x20)
-            result += "\\x" + std::to_string(static_cast<int>(character));
+            result += "\\x" + Strings::formatHex(character);
         else
             result += character;
     }
