@@ -61,21 +61,11 @@ void ConsoleView::append(std::string_view chunk)
     unfinished.append(chunk);
 
     auto rest = std::string_view {unfinished};
-    auto consumed = std::size_t {0};
 
-    while (true)
-    {
-        auto end = rest.find('\n');
+    while (rest.find('\n') != std::string_view::npos)
+        addLine(Strings::nextLine(rest));
 
-        if (end == std::string_view::npos)
-            break;
-
-        addLine(rest.substr(0, end));
-        rest.remove_prefix(end + 1);
-        consumed += end + 1;
-    }
-
-    unfinished.erase(0, consumed);
+    unfinished.erase(0, unfinished.size() - rest.size());
     list.updateContent();
     scrollToEndIfFollowing();
     list.repaint();

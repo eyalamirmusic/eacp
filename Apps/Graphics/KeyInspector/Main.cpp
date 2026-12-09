@@ -137,12 +137,8 @@ struct InspectorContent final : UI::Component
     {
         if (event.modifiers.command && event.charactersIgnoringModifiers == "c")
         {
-            auto joined = std::string {};
-
-            for (const auto& row: rows)
-                joined += row + "\n";
-
-            const auto copied = Clipboard::copyText(joined);
+            const auto copied =
+                Clipboard::copyText(Strings::join(rows, "\n") + "\n");
             add(copied ? "-- copied the log to the clipboard" : "-- copy failed");
 
             return true;
