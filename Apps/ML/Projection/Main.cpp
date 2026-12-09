@@ -1,3 +1,4 @@
+#include <eacp/Core/App/Args.h>
 #include <eacp/Core/Utils/Console.h>
 #include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/SeededNormal.h>
@@ -6,8 +7,6 @@
 
 #include <Gallery/Demo.h>
 
-#include <optional>
-
 namespace MLProjectionDemo
 {
 using namespace eacp;
@@ -15,59 +14,6 @@ using namespace eacp;
 constexpr auto width = 384;
 constexpr auto warmRuns = 3;
 constexpr auto timedRuns = 20;
-
-struct UnitsChoice
-{
-    const char* name;
-    ML::ComputeUnits units;
-};
-
-constexpr auto unitChoices = Array<UnitsChoice, 4> {
-    {"all", ML::ComputeUnits::all},
-    {"cpu-ane", ML::ComputeUnits::cpuAndNeuralEngine},
-    {"cpu-gpu", ML::ComputeUnits::cpuAndGPU},
-    {"cpu", ML::ComputeUnits::cpu},
-};
-
-std::optional<ML::ComputeUnits> unitsNamed(const std::string& name)
-{
-    for (const auto& choice: unitChoices)
-        if (name == choice.name)
-            return choice.units;
-
-    return std::nullopt;
-}
-
-const char* nameOf(ML::ComputeUnits units)
-{
-    for (const auto& choice: unitChoices)
-        if (units == choice.units)
-            return choice.name;
-
-    return "?";
-}
-
-std::optional<ML::ComputeUnits> parseUnits(int argc, char** argv)
-{
-    auto units = ML::ComputeUnits::all;
-
-    for (auto i = 1; i < argc; ++i)
-    {
-        auto arg = std::string {argv[i]};
-
-        if (arg != "--units" || i + 1 >= argc)
-            return std::nullopt;
-
-        auto named = unitsNamed(argv[++i]);
-
-        if (!named)
-            return std::nullopt;
-
-        units = *named;
-    }
-
-    return units;
-}
 
 const char* yesNo(bool value)
 {
@@ -212,13 +158,15 @@ bool runSize(int rows, const Vector<float>& weights, ML::ComputeUnits units)
 
 EACP_DEMO(MLProjection)
 {
-    auto units = parseUnits(argc, argv);
+    auto units = ML::ComputeUnits::all;
 
-    if (!units)
-    {
-        Console::print("usage: MLProjection [--units all|cpu-ane|cpu-gpu|cpu]");
-        return 1;
-    }
+    auto cli = Args::Parser {
+        "MLProjection",
+        "Builds a projection graph, loads it through Core ML and times it."};
+    cli.option("--units", units, "the devices Core ML may run the model on");
+
+    if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
+        return *code;
 
     Console::print(
         Strings::format("Core ML supported: {}\ncompute plan: {}\nNeural Engine: {}",
@@ -233,13 +181,13 @@ EACP_DEMO(MLProjection)
         return 0;
     }
 
-    Console::print(Strings::format("compute units: {}", nameOf(*units)));
+    Console::print(Strings::format("compute units: {}", Miro::enumToString(units)));
 
     auto weights = seededHalves(width * width, 1234u, 0.05f);
     auto allRan = true;
 
     for (auto rows: {448, 1024, 1500})
-        allRan = runSize(rows, weights, *units) && allRan;
+        allRan = runSize(rows, weights, units) && allRan;
 
     return allRan ? 0 : 1;
 }

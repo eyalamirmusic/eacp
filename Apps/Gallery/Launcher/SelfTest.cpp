@@ -3,6 +3,7 @@
 #include "LauncherWindows.h"
 
 #include <eacp/Core/App/AppEnvironment.h>
+#include <eacp/Core/App/Args.h>
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/Console.h>
 #include <eacp/Core/Utils/FilePath.h>
@@ -22,29 +23,35 @@ struct SelfTestOptions
     bool live = false;
 };
 
-SelfTestOptions readSelfTestOptions()
+// --run takes the demo and every argument after it, the demo's own options
+// included, so only the arguments before it are the self-test's.
+std::optional<int> readSelfTestOptions(SelfTestOptions& options)
 {
     const auto& arguments = Apps::commandLineArgs();
-    auto options = SelfTestOptions {};
+    auto ownArguments = Vector<std::string> {};
+    auto index = 2;
 
-    for (auto index = 2; index < arguments.size(); ++index)
-    {
-        if (arguments[index] == "--snapshot" && index + 1 < arguments.size())
-        {
-            options.snapshotDirectory = arguments[++index];
-        }
-        else if (arguments[index] == "--live")
-        {
-            options.live = true;
-        }
-        else if (arguments[index] == "--run")
-        {
-            for (++index; index < arguments.size(); ++index)
-                options.run.add(arguments[index]);
-        }
-    }
+    for (; index < arguments.size() && arguments[index] != "--run"; ++index)
+        ownArguments.add(arguments[index]);
 
-    return options;
+    for (++index; index < arguments.size(); ++index)
+        options.run.add(arguments[index]);
+
+    auto cli = Args::Parser {
+        "Gallery --self-test",
+        "Checks the launcher headlessly: the demo list and a child's output."};
+    cli.flag("--live",
+             options.live,
+             "also launch a console and a windowed demo from the launcher");
+    cli.option("--snapshot",
+               options.snapshotDirectory,
+               "render the launcher and a console window into PNGs here")
+        .hint("<dir>");
+    cli.epilogue("--run <demo> [args...] runs a real console demo through the "
+                 "capture and prints what it caught. It ends the self-test's "
+                 "options: everything after the demo's name goes to the demo.");
+
+    return cli.exitCodeFor(cli.parse(ownArguments));
 }
 
 class Checks
@@ -372,7 +379,11 @@ void saveSnapshots(Span<const Demo> demos,
 
 int runSelfTest(Span<const Demo> demos)
 {
-    auto options = readSelfTestOptions();
+    auto options = SelfTestOptions {};
+
+    if (auto code = readSelfTestOptions(options))
+        return *code;
+
     auto checks = Checks {};
 
     checkGrouping(demos, checks);
