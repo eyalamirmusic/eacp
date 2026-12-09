@@ -1,3 +1,4 @@
+#include <eacp/Core/Utils/Time.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Graphics.h>
 
@@ -5,7 +6,6 @@
 #include <Gallery/HeadlessCheck.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -331,7 +331,7 @@ struct StreamingStressView final : GPUView
         if (bounds.w <= 0.f || bounds.h <= 0.f)
             return;
 
-        const auto started = std::chrono::steady_clock::now();
+        const auto stopwatch = Time::Stopwatch {};
 
         const auto count = meshCount();
         const auto aspect = bounds.w / bounds.h;
@@ -355,13 +355,13 @@ struct StreamingStressView final : GPUView
 
         // After the pass has been destroyed, so the encoder closing is inside
         // the measurement - on a per-draw renderer that is not a rounding error.
-        const auto finished = std::chrono::steady_clock::now();
+        const auto cpuMilliseconds = stopwatch.elapsedMilliseconds();
 
         lastDraws = count;
         lastStreamed = streamed;
         lastLayout = layout;
 
-        cpuSeconds += std::chrono::duration<double>(finished - started).count();
+        cpuSeconds += cpuMilliseconds / 1000.0;
         ++framesSinceReport;
         ++frameCounter;
 

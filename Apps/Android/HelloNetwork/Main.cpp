@@ -1,10 +1,10 @@
 #include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Strings.h>
+#include <eacp/Core/Utils/Time.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/Network/Network.h>
 
 #include <algorithm>
-#include <chrono>
 #include <filesystem>
 
 using namespace eacp;
@@ -36,9 +36,7 @@ constexpr auto requestTimeout = Time::MS {30000};
 constexpr auto stepTimeout = Time::MS {60000};
 constexpr auto cancelAfterBytes = std::int64_t {256 * 1024};
 constexpr auto unroutableTimeout = Time::MS {1000};
-constexpr auto unroutableLimit = std::chrono::milliseconds {3000};
-
-using Clock = std::chrono::steady_clock;
+constexpr auto unroutableLimit = Time::MS {3000};
 
 enum class Outcome
 {
@@ -283,7 +281,8 @@ private:
     struct Step
     {
         std::string name;
-        std::function<void(const Done&)> run;
+        std::function<void(const Done&)> run = [](const Done& done)
+        { done(skip("no check")); };
     };
 
     template <typename Function>
@@ -549,14 +548,13 @@ private:
     {
         auto request = HTTP::Request {unroutableUrl};
         request.timeout = unroutableTimeout;
-        auto started = Clock::now();
+        auto stopwatch = Time::Stopwatch {};
 
-        auto onResponse = [done, started](const HTTP::Response& response)
+        auto onResponse = [done, stopwatch](const HTTP::Response& response)
         {
-            auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-                Clock::now() - started);
+            auto elapsed = Time::MS {(std::int64_t) stopwatch.elapsedMilliseconds()};
             auto detail = describe(response) + " after "
-                          + std::to_string(elapsed.count()) + " ms";
+                          + std::to_string(elapsed.count) + " ms";
 
             if (response.error.empty() || elapsed > unroutableLimit)
                 return done(fail(detail));
@@ -704,12 +702,11 @@ private:
         if (!WebSocket::Connection::isSupported())
             return done(skip("WebSocket::Connection::isSupported() is false"));
 
-        auto started = Clock::now();
-        auto elapsed = [started]
+        auto stopwatch = Time::Stopwatch {};
+        auto elapsed = [stopwatch]
         {
-            auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                Clock::now() - started);
-            return std::to_string(ms.count()) + " ms";
+            return std::to_string((std::int64_t) stopwatch.elapsedMilliseconds())
+                   + " ms";
         };
 
         auto callbacks = WebSocket::Callbacks {};
