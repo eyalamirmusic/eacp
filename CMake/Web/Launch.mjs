@@ -23,7 +23,8 @@
 //   --webgpu                   give headless Chrome its GPU, so the page has
 //                              WebGPU (it runs with --disable-gpu otherwise)
 //   --run-for <seconds>        headless, for a windowed app that never exits:
-//                              pass once it has run that long, if with --webgpu
+//                              pass once it has run that long from its wasm
+//                              being compiled, if with --webgpu
 //                              it presented a frame and a canvas showed more
 //                              than one colour; its exit, if it exits, decides
 
@@ -372,7 +373,7 @@ function pageFor(appFile, args, runFor)
             };
         }
 
-        setTimeout(() =>
+        return () => setTimeout(() =>
         {
             const counts = [...frames.values()];
             report({kind: 'ran', seconds, canvases: counts.length,
@@ -381,8 +382,9 @@ function pageFor(appFile, args, runFor)
         }, seconds * 1000);
     };
 
-    if (config.runFor > 0)
-        watchFrames(config.runFor);
+    // The clock starts once the wasm is compiled, not at page load: a large
+    // app takes seconds to compile on a slow machine before main runs.
+    const startRunClock = config.runFor > 0 ? watchFrames(config.runFor) : () => {};
 
     window.addEventListener('error', e => print('err', 'page error: ' + e.message));
     window.addEventListener('unhandledrejection',
@@ -393,6 +395,7 @@ function pageFor(appFile, args, runFor)
         print: text => print('out', text),
         printErr: text => print('err', text),
         onExit: exited,
+        onRuntimeInitialized: startRunClock,
         onAbort: reason =>
         {
             print('err', 'aborted: ' + reason);

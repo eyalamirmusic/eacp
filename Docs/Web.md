@@ -1054,7 +1054,9 @@ and the headless one is `Launch.mjs headless ... --run-for 3`, whose page
 wraps `GPUCanvasContext.getCurrentTexture` to count the frames each WebGPU
 canvas presents and `GPUQueue.submit` to read each canvas back (drawn onto a
 32 by 32 2D canvas in the task that drew it, the only time its texture can be
-read) until one shows more than one colour. After three seconds the page
+read) until one shows more than one colour. Three seconds after the wasm is
+compiled (`Module.onRuntimeInitialized`, not page load: the Gallery's 80 MB
+`.js` takes seconds to compile on a CI runner before `main` runs) the page
 reports both, and the run passes if the app has presented a frame and one
 was more than a clear colour (with `--webgpu`; without, it passes on running
 that long). It still fails on an exit with a non-zero code and on the usual
