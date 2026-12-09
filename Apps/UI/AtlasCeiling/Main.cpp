@@ -1,3 +1,4 @@
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/UI/UI.h>
 
 #include <Gallery/Demo.h>
@@ -57,7 +58,7 @@ constexpr auto scrollPerSecond = 240.f;
 GPUWidgets::Path polygon(const Graphics::Rect& area, int index)
 {
     auto sides = 3 + index % 9;
-    auto turn = 6.28318531f / (float) sides;
+    auto turn = Maths::twoPi / (float) sides;
     auto phase = 0.37f * (float) index;
 
     auto radius = 0.5f * std::min(area.w, area.h);

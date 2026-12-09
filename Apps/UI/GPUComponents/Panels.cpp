@@ -387,7 +387,7 @@ OverlapPanel::OverlapPanel()
 void OverlapPanel::placeTransform()
 {
     auto& tile = mesh.getTile();
-    auto angle = (rotation.getValue() - 0.5f) * 2.f * pi;
+    auto angle = (rotation.getValue() - 0.5f) * Maths::twoPi;
     auto factor = 0.5f + scale.getValue();
     auto turn = GPUWidgets::AffineTransform::rotation(angle).then(
         GPUWidgets::AffineTransform::scaling(factor, factor));

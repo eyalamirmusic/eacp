@@ -44,9 +44,9 @@ Color tileColor(int column, int row)
 {
     auto hue = (float) ((column * 7 + row * 13) % 36) / 36.f;
 
-    return {0.25f + 0.5f * std::abs(std::sin(hue * 6.283f)),
-            0.25f + 0.5f * std::abs(std::sin(hue * 6.283f + 2.1f)),
-            0.25f + 0.5f * std::abs(std::sin(hue * 6.283f + 4.2f)),
+    return {0.25f + 0.5f * std::abs(std::sin(hue * Maths::twoPi)),
+            0.25f + 0.5f * std::abs(std::sin(hue * Maths::twoPi + 2.1f)),
+            0.25f + 0.5f * std::abs(std::sin(hue * Maths::twoPi + 4.2f)),
             1.f};
 }
 

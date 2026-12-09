@@ -6,8 +6,6 @@ using namespace GPU;
 
 namespace
 {
-constexpr auto tau = 6.2831853f;
-
 struct QuadVertex
 {
     Maths::Vec2 position;
@@ -46,7 +44,7 @@ struct FullScreenProgram : ShaderProgram
                    const RGB& frequency,
                    const RGB& phase)
     {
-        auto angle = (rgb(frequency) * value + rgb(phase)) * tau;
+        auto angle = (rgb(frequency) * value + rgb(phase)) * Maths::twoPi;
         return rgb(base) + rgb(amplitude) * cos(angle);
     }
 
@@ -85,7 +83,7 @@ struct PlasmaShader final : FullScreenProgram
         auto value = field * 0.25f * bands + length(second) * 0.35f + t * 0.1f;
 
         auto colour = palette(value, base, amplitude, frequency, phase);
-        auto sheen = smoothstep(0.75f, 1.f, sin(value * tau * 2.f)) * 0.35f;
+        auto sheen = smoothstep(0.75f, 1.f, sin(value * Maths::twoPi * 2.f)) * 0.35f;
 
         setFragment(float4(colour + sheen, 1.f));
     }
@@ -121,7 +119,8 @@ struct TunnelShader final : FullScreenProgram
         auto angle = atan2(offset.y(), offset.x());
         auto distance = depth / radius + time * speed;
 
-        auto around = angle * (stripes / tau) + distance * twist + time * spin;
+        auto around =
+            angle * (stripes / Maths::twoPi) + distance * twist + time * spin;
         auto stripe = smoothstep(0.3f, 0.48f, abs(fract(around) - 0.5f));
         auto ring = smoothstep(0.85f, 1.f, abs(sin(distance * rings)));
 

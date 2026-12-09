@@ -74,8 +74,6 @@ using namespace GPU;
 
 namespace
 {
-constexpr auto pi = 3.14159265358979f;
-
 // A little over Doom 3's per-frame draw count, which is what made the per-write
 // design's cost visible in the first place.
 constexpr auto defaultMeshCount = 2000;
@@ -129,12 +127,6 @@ struct MeshShader final : ShaderProgram
     EACP_SHADER(viewScale)
 };
 
-struct Vec2
-{
-    float x = 0.f;
-    float y = 0.f;
-};
-
 // The grid every mesh gets a cell of. Sized from the count, so the surge does
 // not merely draw twice as much - it re-lays-out the picture, which is what a
 // scene change looks like from the buffers' point of view.
@@ -164,7 +156,7 @@ Layout layoutFor(int count, float aspect)
 // drawn. That is the point of the shuffle: the order changes every frame and
 // the picture does not, so anything that does move is a slice read at the wrong
 // offset rather than an artefact of the test.
-Vec2 cellCentre(const Layout& layout, int id)
+Maths::Vec2 cellCentre(const Layout& layout, int id)
 {
     const auto column = id % layout.columns;
     const auto row = id / layout.columns;
@@ -189,7 +181,9 @@ Graphics::Color colorFor(int id)
     const auto channel = [hue](float phase)
     { return 0.32f + 0.68f * (0.5f + 0.5f * std::cos(hue + phase)); };
 
-    return {channel(0.f), channel(2.f * pi / 3.f), channel(4.f * pi / 3.f)};
+    return {channel(0.f),
+            channel(Maths::twoPi / 3.f),
+            channel(2.f * Maths::twoPi / 3.f)};
 }
 
 // One mesh into the scratch vectors: a bright centre and a darker rim, spun and
@@ -216,7 +210,7 @@ void buildMesh(Vector<MeshVertex>& vertices,
 
     for (auto side = 0; side < sides; ++side)
     {
-        const auto angle = spin + (float) side * (2.f * pi / (float) sides);
+        const auto angle = spin + (float) side * (Maths::twoPi / (float) sides);
         vertices.add(
             MeshVertex {{centre.x + std::cos(angle) * radius,
                          centre.y + std::sin(angle) * radius},

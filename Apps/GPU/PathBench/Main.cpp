@@ -152,8 +152,7 @@ GPUWidgets::Path denseArtwork(float extent, int rings, int sides)
 
         for (auto i = 1; i < sides; ++i)
         {
-            constexpr auto tau = 6.2831853f;
-            auto angle = tau * (float) i / (float) sides;
+            auto angle = Maths::twoPi * (float) i / (float) sides;
 
             // A wobble on the radius, so no two rings are the same polygon and
             // no segment is exactly horizontal.
