@@ -327,6 +327,15 @@ auto tStaticPageGoesIdle =
 
     check(page.waitForPresents(1), "no frame of the page was presented");
 
+    // WebKit's first frame can still be the blank one from before the page
+    // painted, with the page itself a frame behind: idle is measured from the
+    // page on screen, not from that.
+    auto pixels = page.readBackUntil([](const auto& read)
+                                     { return centreIs(read, 40, 40, 40, 255); });
+
+    check(pixels.has_value() && centreIs(*pixels, 40, 40, 40, 255),
+          describe("the page never reached the swapchain", pixels));
+
     check(Threads::runEventLoopUntil([&] { return !page.surface().isContinuous(); },
                                      presentTimeout),
           "a static page kept its frame loop running");
