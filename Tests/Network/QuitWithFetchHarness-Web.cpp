@@ -5,6 +5,8 @@
 
 using namespace eacp;
 
+// The request is answered long after the socket can open even on a loaded
+// runner, so it is still in flight when the open quits.
 struct QuitWithFetchHarness
 {
     QuitWithFetchHarness()
@@ -20,13 +22,16 @@ struct QuitWithFetchHarness
 
         const auto& server = args.back();
 
-        HTTP::asyncRequest(HTTP::Request {server + "/slow-headers?ms=800"},
+        HTTP::asyncRequest(HTTP::Request {server + "/slow-headers?ms=10000"},
                            [this](const HTTP::Response&)
                            { fail("the request answered before the quit"); });
 
-        webSocket.create("ws" + server.substr(4) + "/ws", WebSocket::Callbacks {});
+        auto callbacks = WebSocket::Callbacks {};
+        callbacks.onOpen = [this](const std::string&) { quitWithBothInFlight(); };
+        callbacks.onError = [this](const std::string& error)
+        { fail(Strings::concat("the socket failed: ", error)); };
 
-        Threads::callAfter(Time::MS {200}, [this] { quitWithBothInFlight(); });
+        webSocket.create("ws" + server.substr(4) + "/ws", std::move(callbacks));
     }
 
     void fail(const std::string& reason)
@@ -40,9 +45,6 @@ struct QuitWithFetchHarness
     {
         if (failed)
             return;
-
-        if (webSocket->state() != WebSocket::State::open)
-            return fail("the socket had not opened by the quit");
 
         webSocket->send("echoed after the exit");
         leaveTheSocketOpenAcrossTheExit();

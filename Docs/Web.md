@@ -975,11 +975,11 @@ is tested on a machine without Chrome. `Tests/CMakeLists.txt` registers these ei
   queued callback satisfies it), and a direct `runEventLoopFor` with a
   positive timeout throws `std::logic_error`.
 - `QuitWithFetchHarness` (`Tests/Network/QuitWithFetchHarness-Web.cpp`)
-  starts an `asyncRequest` the server answers only after 800 ms and opens a
-  `WebSocket::Connection`; at 200 ms it sends a message, releases the
-  connection so the socket stays open across the exit, and quits. Its server
-  is a `COMPANION` `TestServer.mjs`, as `HelloNetwork`'s is, not the ctest
-  fixture, and nothing may call into the exited runtime.
+  starts an `asyncRequest` the server answers only after 10 s and opens a
+  `WebSocket::Connection`; once the socket opens it sends a message, releases
+  the connection so the socket stays open across the exit, and quits. Its
+  server is a `COMPANION` `TestServer.mjs`, as `HelloNetwork`'s is, not the
+  ctest fixture, and nothing may call into the exited runtime.
 - `Console` (`Apps/Console/Console`), the desktop example unchanged: a 1 Hz
   `Timer` that logs four ticks and quits.
 - `ZipDemo` (`Apps/Console/Zip`), unchanged: an archive built in memory,
