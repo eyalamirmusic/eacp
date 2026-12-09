@@ -13,7 +13,7 @@ EACP_DEMO(HttpRpcServer)
 
     auto cli = eacp::Args::Parser {"HttpRpcServer",
                                    "Serves the ping API over HTTP at /rpc."};
-    cli.positional(port, "PORT", "the port to listen on").atLeast(1);
+    cli.positional(port, "PORT", "the port to listen on").atLeast(1).atMost(65535);
 
     if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
         return *code;
