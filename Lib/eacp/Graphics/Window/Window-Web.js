@@ -1,23 +1,28 @@
 // The DOM half of Window-Web.cpp: one <canvas> per window id, its pointer,
 // wheel, key, focus and layout events forwarded to the eacp_web_window_*
-// exports, plus what Display, SystemAppearance and AnimationFrame ask of the
-// page. Under node there is no document: has_dom answers 0 and every query
-// answers as an empty page would. When the runtime exits every listener,
-// observer and pending frame is released, since the program they would call
-// into is gone.
+// exports, one more canvas over it per presenting view (WebViewSurface-Web.cpp),
+// plus what Display, SystemAppearance and AnimationFrame ask of the page. Under
+// node there is no document: has_dom answers 0 and every query answers as an
+// empty page would. When the runtime exits every listener, observer and pending
+// frame is released, since the program they would call into is gone.
 
 addToLibrary({
   $EacpWebWindow__deps: ['$addOnExit', '$callUserCallback', '$withStackSave',
-                         '$stringToUTF8OnStack',
+                         '$stringToUTF8OnStack', '$UTF8ToString',
                          'eacp_web_window_pointer', 'eacp_web_window_wheel',
                          'eacp_web_window_key', 'eacp_web_window_focus',
                          'eacp_web_window_resized', 'eacp_web_window_full_screen',
                          'eacp_web_window_scale_changed', 'eacp_web_frame'],
   $EacpWebWindow__postset: 'addOnExit(EacpWebWindow.releaseAll);',
   $EacpWebWindow: {
-    // id -> {canvas, owned, display, buttons, pointer, last, release: [() => void]},
-    // pointer being the pointerId holding the buttons, null while none is, and
-    // last what the seat's latest pointer event said: where, and which modifiers.
+    // id -> {canvas, owned, wrapper, display, buttons, pointer, last, views,
+    // nextView, origin, follow, stretched, release: [() => void]}, pointer being
+    // the pointerId holding the buttons, null while none is, and last what the
+    // seat's latest pointer event said: where, and which modifiers. wrapper is
+    // the positioned <div> an owned canvas sits in, views the presenting views'
+    // canvases (selector -> {canvas, x, y}, x and y in points from the window
+    // canvas's top-left), origin where that top-left was when they were last
+    // placed, and follow the frame that checks it has not moved since.
     windows: new Map(),
 
     // id -> {raf} or {timeout}
@@ -184,12 +189,18 @@ addToLibrary({
       on(document, 'visibilitychange', () => {
         if (document.visibilityState === 'hidden') releaseHeld();
       });
-      on(document, 'fullscreenchange', () =>
-          EacpWebWindow.call(() => _eacp_web_window_full_screen(
-              id, document.fullscreenElement === canvas ? 1 : 0)));
+      on(document, 'fullscreenchange', () => {
+        const fullScreen =
+            document.fullscreenElement === EacpWebWindow.fullScreenTarget(entry);
+        EacpWebWindow.stretch(entry, fullScreen);
+        EacpWebWindow.call(() => _eacp_web_window_full_screen(id, fullScreen ? 1 : 0));
+      });
+      on(window, 'resize', () => EacpWebWindow.placeViews(entry));
+      entry.release.push(() => EacpWebWindow.stopFollowing(entry));
 
       if (typeof ResizeObserver === 'function') {
         const observer = new ResizeObserver(entries => {
+          EacpWebWindow.placeViews(entry);
           const rect = entries[entries.length - 1].contentRect;
           if (rect.width > 0 && rect.height > 0)
             EacpWebWindow.call(() => _eacp_web_window_resized(id, rect.width, rect.height));
@@ -197,6 +208,73 @@ addToLibrary({
         observer.observe(canvas);
         entry.release.push(() => observer.disconnect());
       }
+    },
+
+    // Full screen takes what holds the canvas, since a canvas alone would leave
+    // the view canvases beside it behind: an owned canvas's wrapper, a page
+    // canvas's parent. The canvas is stretched over it meanwhile, as it would
+    // be were it the element in full screen itself.
+    fullScreenTarget(entry) {
+      return entry.wrapper || entry.canvas.parentElement || entry.canvas;
+    },
+
+    stretch(entry, fullScreen) {
+      const style = entry.canvas.style;
+      if (fullScreen && !entry.stretched) {
+        entry.stretched = {width: style.width, height: style.height};
+        style.width = '100%';
+        style.height = '100%';
+      } else if (!fullScreen && entry.stretched) {
+        style.width = entry.stretched.width;
+        style.height = entry.stretched.height;
+        entry.stretched = null;
+      }
+    },
+
+    // A view canvas is a sibling of the window's, absolutely positioned, so
+    // both share a containing block, in whose coordinates the window canvas's
+    // content box starts here.
+    canvasOrigin(entry) {
+      const canvas = entry.canvas;
+      return [canvas.offsetLeft + canvas.clientLeft, canvas.offsetTop + canvas.clientTop];
+    },
+
+    placeView(view, origin) {
+      view.canvas.style.left = (origin[0] + view.x) + 'px';
+      view.canvas.style.top = (origin[1] + view.y) + 'px';
+    },
+
+    placeViews(entry) {
+      if (!entry.views.size) return;
+      entry.origin = EacpWebWindow.canvasOrigin(entry);
+      for (const view of entry.views.values()) EacpWebWindow.placeView(view, entry.origin);
+    },
+
+    // A canvas can move without resizing - the page's layout above it changing
+    // - which no observer reports, so while it has view canvases every frame
+    // checks where it is.
+    follow(entry) {
+      if (entry.follow !== null || typeof requestAnimationFrame !== 'function') return;
+      const check = () => {
+        entry.follow = null;
+        if (!entry.views.size) return;
+        const [left, top] = EacpWebWindow.canvasOrigin(entry);
+        if (!entry.origin || left !== entry.origin[0] || top !== entry.origin[1])
+          EacpWebWindow.placeViews(entry);
+        entry.follow = requestAnimationFrame(check);
+      };
+      entry.follow = requestAnimationFrame(check);
+    },
+
+    stopFollowing(entry) {
+      if (entry.follow !== null) cancelAnimationFrame(entry.follow);
+      entry.follow = null;
+    },
+
+    viewOf(id, selector) {
+      const entry = EacpWebWindow.windows.get(id);
+      const view = entry?.views.get(UTF8ToString(selector));
+      return view ? [entry, view] : [null, null];
     },
 
     // A zoom or a move to another display changes devicePixelRatio, which a
@@ -243,7 +321,8 @@ addToLibrary({
   eacp_web_window_has_dom: () => EacpWebWindow.hasDom() ? 1 : 0,
 
   // The page's own canvas (Module.canvas) goes to the first window that asks;
-  // every other window makes one, hidden until shown and sized by the window.
+  // every other window makes one, hidden until shown and sized by the window,
+  // in a positioned <div> of its own that its view canvases are placed in.
   // A page canvas with a layout keeps it, and reports it before this returns.
   eacp_web_window_create__deps: ['$EacpWebWindow', '$stringToNewUTF8'],
   eacp_web_window_create: (id, width, height) => {
@@ -251,6 +330,7 @@ addToLibrary({
 
     let canvas = Module['canvas'];
     let owned = false;
+    let wrapper = null;
 
     if (!(canvas instanceof HTMLCanvasElement) || EacpWebWindow.claimed(canvas)) {
       canvas = document.createElement('canvas');
@@ -259,15 +339,20 @@ addToLibrary({
       canvas.style.outline = 'none';
       canvas.style.width = width + 'px';
       canvas.style.height = height + 'px';
-      (document.body || document.documentElement).appendChild(canvas);
+      wrapper = document.createElement('div');
+      wrapper.style.position = 'relative';
+      wrapper.style.display = 'none';
+      wrapper.appendChild(canvas);
+      (document.body || document.documentElement).appendChild(wrapper);
     }
 
     if (!canvas.id) canvas.id = 'eacp-canvas-' + id;
     if (!canvas.hasAttribute('tabindex')) canvas.tabIndex = 0;
     canvas.style.touchAction = 'none';
 
-    const entry = {canvas, owned, display: canvas.style.display, buttons: 0,
-                   pointer: null, last: null, release: []};
+    const entry = {canvas, owned, wrapper, display: canvas.style.display, buttons: 0,
+                   pointer: null, last: null, views: new Map(), nextView: 0,
+                   origin: null, follow: null, stretched: null, release: []};
     EacpWebWindow.windows.set(id, entry);
     EacpWebWindow.listen(id, entry);
     EacpWebWindow.watchScale();
@@ -284,7 +369,10 @@ addToLibrary({
     if (!entry) return;
     EacpWebWindow.windows.delete(id);
     EacpWebWindow.release(entry);
-    if (entry.owned) entry.canvas.remove();
+    for (const view of entry.views.values()) view.canvas.remove();
+    entry.views.clear();
+    EacpWebWindow.stretch(entry, false);
+    if (entry.owned) entry.wrapper.remove();
     else entry.canvas.style.display = entry.display;
   },
 
@@ -310,6 +398,7 @@ addToLibrary({
     if (!entry) return;
     const shown = entry.owned ? 'block' : entry.display;
     entry.canvas.style.display = visible ? shown : 'none';
+    if (entry.wrapper) entry.wrapper.style.display = visible ? 'block' : 'none';
   },
 
   eacp_web_window_set_title__deps: ['$EacpWebWindow', '$UTF8ToString'],
@@ -329,10 +418,84 @@ addToLibrary({
 
   eacp_web_window_set_full_screen__deps: ['$EacpWebWindow'],
   eacp_web_window_set_full_screen: (id, fullScreen) => {
-    const canvas = EacpWebWindow.windows.get(id)?.canvas;
-    if (!canvas) return;
-    if (fullScreen) canvas.requestFullscreen?.().catch(() => {});
-    else if (document.fullscreenElement === canvas) document.exitFullscreen().catch(() => {});
+    const entry = EacpWebWindow.windows.get(id);
+    if (!entry) return;
+    const target = EacpWebWindow.fullScreenTarget(entry);
+    if (fullScreen) target.requestFullscreen?.().catch(() => {});
+    else if (document.fullscreenElement === target) document.exitFullscreen().catch(() => {});
+  },
+
+  // A presenting view's canvas: a sibling of the window's, over it and over
+  // every view canvas the window already has, letting the pointer through to
+  // the window's canvas, which keeps every event. Returns its CSS selector as
+  // a malloc'd string, null when the window has no canvas in a document.
+  eacp_web_view_canvas_create__deps: ['$EacpWebWindow', '$stringToNewUTF8'],
+  eacp_web_view_canvas_create: (id) => {
+    const entry = EacpWebWindow.windows.get(id);
+    if (!entry || !entry.canvas.parentNode) return 0;
+
+    const canvas = document.createElement('canvas');
+    canvas.id = `eacp-canvas-${id}-view-${++entry.nextView}`;
+    canvas.style.position = 'absolute';
+    canvas.style.pointerEvents = 'none';
+    canvas.style.left = '0px';
+    canvas.style.top = '0px';
+
+    const zIndex = getComputedStyle(entry.canvas).zIndex;
+    if (zIndex !== 'auto') canvas.style.zIndex = zIndex;
+
+    let anchor = entry.canvas;
+    for (const view of entry.views.values())
+      if (anchor.compareDocumentPosition(view.canvas) & Node.DOCUMENT_POSITION_FOLLOWING)
+        anchor = view.canvas;
+    anchor.after(canvas);
+
+    const selector = '#' + canvas.id;
+    entry.views.set(selector, {canvas, x: 0, y: 0});
+    EacpWebWindow.follow(entry);
+    return stringToNewUTF8(selector);
+  },
+
+  eacp_web_view_canvas_destroy__deps: ['$EacpWebWindow'],
+  eacp_web_view_canvas_destroy: (id, selector) => {
+    const [entry, view] = EacpWebWindow.viewOf(id, selector);
+    if (!view) return;
+    entry.views.delete('#' + view.canvas.id);
+    view.canvas.remove();
+    if (!entry.views.size) EacpWebWindow.stopFollowing(entry);
+  },
+
+  // x and y in points from the window canvas's top-left, the CSS size in
+  // points, and the backing size in pixels, which is written only when it
+  // changes, since writing it clears the canvas.
+  eacp_web_view_canvas_set_geometry__deps: ['$EacpWebWindow'],
+  eacp_web_view_canvas_set_geometry: (id, selector, x, y, width, height,
+                                      pixelWidth, pixelHeight) => {
+    const [entry, view] = EacpWebWindow.viewOf(id, selector);
+    if (!view) return;
+    const canvas = view.canvas;
+    canvas.style.width = width + 'px';
+    canvas.style.height = height + 'px';
+    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+
+    view.x = x;
+    view.y = y;
+    const [left, top] = EacpWebWindow.canvasOrigin(entry);
+    if (!entry.origin || left !== entry.origin[0] || top !== entry.origin[1])
+      EacpWebWindow.placeViews(entry);
+    else
+      EacpWebWindow.placeView(view, entry.origin);
+  },
+
+  // Directly above `sibling`, another of the window's view canvases: later in
+  // the document is higher, as all of them are positioned alike.
+  eacp_web_view_canvas_place_above__deps: ['$EacpWebWindow'],
+  eacp_web_view_canvas_place_above: (id, selector, sibling) => {
+    const [, view] = EacpWebWindow.viewOf(id, selector);
+    const [, below] = EacpWebWindow.viewOf(id, sibling);
+    if (!view || !below || view === below) return;
+    if (below.canvas.nextElementSibling !== view.canvas) below.canvas.after(view.canvas);
   },
 
   eacp_web_window_set_pointer_lock__deps: ['$EacpWebWindow'],

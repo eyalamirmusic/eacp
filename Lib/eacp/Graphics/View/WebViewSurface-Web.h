@@ -5,8 +5,10 @@
 
 #include <string>
 
-// The web half of a presenting view. A window is one <canvas>, so the whole
-// canvas goes to one presenting view at a time, as Android's one surface does.
+// The web half of a presenting view: a <canvas> of its own, absolutely
+// positioned over the window's at the view's bounds, as a Wayland subsurface is
+// over its toplevel. The window's canvas keeps the input; the view's lets the
+// pointer through.
 
 namespace eacp::Graphics
 {

@@ -21,6 +21,22 @@ extern "C"
     void eacp_web_window_set_full_screen(int id, int fullScreen);
     void eacp_web_window_set_pointer_lock(int id, int locked);
 
+    // A presenting view's own <canvas> over the window's, named by the CSS
+    // selector create returns as a malloc'd string, null with no canvas.
+    char* eacp_web_view_canvas_create(int id);
+    void eacp_web_view_canvas_destroy(int id, const char* selector);
+    void eacp_web_view_canvas_set_geometry(int id,
+                                           const char* selector,
+                                           double x,
+                                           double y,
+                                           double width,
+                                           double height,
+                                           int pixelWidth,
+                                           int pixelHeight);
+    void eacp_web_view_canvas_place_above(int id,
+                                          const char* selector,
+                                          const char* sibling);
+
     double eacp_web_device_pixel_ratio();
 
     // The screen's size and the viewport's, in CSS pixels; zeroes with no DOM.

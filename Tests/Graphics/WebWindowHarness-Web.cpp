@@ -8,8 +8,9 @@
 
 // A window on a real <canvas> in a page, driven by DOM events the harness
 // dispatches on it: the canvas, its sizes and cursor, the pointer, wheel and
-// key events a view receives, a presenting view's Kind::Web surface and its
-// frames, and the DisplayLink. Under node there is no page, and the same
+// key events a view receives, two presenting views' Kind::Web surfaces - a
+// canvas each over the window's, placed, sized, stacked and removed with their
+// views - and their frames, and the DisplayLink. Under node there is no page, and the same
 // window must come up headless: laid out, never shown. Exits 0 when every
 // check held.
 
@@ -18,6 +19,11 @@ using namespace eacp::Graphics;
 
 // What the page's devicePixelRatio watch calls on a zoom or a display change.
 extern "C" void eacp_web_window_scale_changed(double ratio);
+
+// What a view surface's placeAbove restacks its canvas with.
+extern "C" void eacp_web_view_canvas_place_above(int id,
+                                                 const char* selector,
+                                                 const char* sibling);
 
 namespace
 {
@@ -50,6 +56,38 @@ EM_JS(int, harnessCanvasCursorIs, (const char* selector, const char* cursor), {
 
 EM_JS(int, harnessCanvasExists, (const char* selector), {
     return document.querySelector(UTF8ToString(selector)) ? 1 : 0;
+});
+
+// Where a view canvas sits on screen, from the window canvas's top-left, in CSS
+// pixels: which 0 is x, 1 is y. NaN when either is missing.
+EM_JS(double, harnessOffsetFrom, (const char* selector, const char* window,
+                                  int which), {
+    const view = document.querySelector(UTF8ToString(selector));
+    const canvas = document.querySelector(UTF8ToString(window));
+    if (!view || !canvas) return NaN;
+    const a = view.getBoundingClientRect();
+    const b = canvas.getBoundingClientRect();
+    return which === 0 ? a.left - b.left - canvas.clientLeft
+                       : a.top - b.top - canvas.clientTop;
+});
+
+// Whether `upper` paints over `lower`: both positioned alike, so later in the
+// document.
+EM_JS(int, harnessIsAbove, (const char* upper, const char* lower), {
+    const a = document.querySelector(UTF8ToString(upper));
+    const b = document.querySelector(UTF8ToString(lower));
+    return a && b && (b.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING)
+        ? 1 : 0;
+});
+
+// What the pointer would hit at a point on the window canvas: 1 when it is the
+// window canvas, whatever view canvas lies over it. The canvas comes after the
+// page's output, so it is scrolled into view first.
+EM_JS(int, harnessPointerReachesWindow, (const char* window, double x, double y), {
+    const canvas = document.querySelector(UTF8ToString(window));
+    canvas.scrollIntoView({block: 'start', inline: 'start'});
+    const rect = canvas.getBoundingClientRect();
+    return document.elementFromPoint(rect.left + x, rect.top + y) === canvas ? 1 : 0;
 });
 
 EM_JS(void, harnessPointerFrom, (const char* selector, const char* type,
@@ -187,12 +225,17 @@ struct WebWindowHarness
 {
     WebWindowHarness()
     {
-        view.addSubview(presenter);
-        presenter.setBounds({0.f, 0.f, 100.f, 100.f});
+        view.addSubview(group);
+        group.addChildren({presenter, second});
+        group.setBounds({10.f, 10.f, 300.f, 180.f});
+        presenter.setBounds({20.f, 10.f, 100.f, 80.f});
+        second.setBounds({150.f, 20.f, 60.f, 40.f});
 
         auto& record = requestViewSurface(presenter);
         record.onAvailable = [this] { surfaceAvailable(); };
         record.onFrameDone = [this] { ++surfaceFrames; };
+
+        requestViewSurface(second).onAvailable = [this] { surfaceAvailable(); };
 
         if (harnessHasDom() != 0)
             checkCanvas();
@@ -507,22 +550,159 @@ struct WebWindowHarness
               "the view's cursor is the canvas's CSS cursor");
     }
 
+    // Both presenting views have their surfaces: once each, the first time. A
+    // turn later, since the first sync to make them may be a scale change the
+    // checks above are still in the middle of.
     void surfaceAvailable()
     {
-        auto& record = requestViewSurface(presenter);
+        if (++available == 2)
+            Threads::callAsync([this] { checkSurfacesThenTick(); });
+    }
 
-        check(record.handle.kind == NativeSurfaceHandle::Kind::Web,
-              "a presenting view's surface is Kind::Web");
-        check(record.handle.surface != nullptr
-                  && Strings::concat(static_cast<const char*>(record.handle.surface))
-                         == selector,
-              "its surface is the canvas's selector");
-        check(record.handle.window != 0, "its window id is not zero");
-        check(record.pixelWidth == canvasAttribute(0),
-              "its pixel size is the canvas's");
+    void checkSurfacesThenTick()
+    {
+        checkSurfaces();
+        checkParentMovesSurfaces();
+        checkStacking();
+        checkScaleResizesSurfaces();
+        checkHidingRemovesSurfaces();
 
-        record.requestFrameCallback();
+        requestViewSurface(presenter).requestFrameCallback();
         startDisplayLink();
+    }
+
+    static std::string surfaceOf(View& presenting)
+    {
+        auto* surface = requestViewSurface(presenting).handle.surface;
+        return surface != nullptr ? std::string(static_cast<const char*>(surface))
+                                  : std::string();
+    }
+
+    // The canvas a presenting view draws into sits at its origin in the window,
+    // at its size in points, with its bounds times the scale as pixels.
+    bool surfaceMatches(View& presenting, Point origin)
+    {
+        auto& record = requestViewSurface(presenting);
+        auto canvas = surfaceOf(presenting);
+        auto bounds = presenting.getBounds();
+        auto scale = record.scale;
+        auto pixelWidth = (int) std::lround(bounds.w * scale);
+        auto pixelHeight = (int) std::lround(bounds.h * scale);
+        auto near = [](double a, float b) { return std::abs(a - b) < 0.01; };
+
+        return !canvas.empty() && record.pixelWidth == pixelWidth
+               && record.pixelHeight == pixelHeight
+               && harnessCanvasAttribute(canvas.c_str(), 0) == pixelWidth
+               && harnessCanvasAttribute(canvas.c_str(), 1) == pixelHeight
+               && harnessCanvasAttribute(canvas.c_str(), 2) == (int) bounds.w
+               && harnessCanvasAttribute(canvas.c_str(), 3) == (int) bounds.h
+               && near(harnessOffsetFrom(canvas.c_str(), selector, 0), origin.x)
+               && near(harnessOffsetFrom(canvas.c_str(), selector, 1), origin.y);
+    }
+
+    void checkSurfaces()
+    {
+        auto& record = requestViewSurface(presenter);
+        auto first = surfaceOf(presenter);
+        auto other = surfaceOf(second);
+
+        check(record.handle.kind == NativeSurfaceHandle::Kind::Web
+                  && requestViewSurface(second).handle.kind
+                         == NativeSurfaceHandle::Kind::Web,
+              "a presenting view's surface is Kind::Web");
+        check(!first.empty() && first != selector,
+              "its surface is a canvas of its own, not the window's");
+        check(!other.empty() && other != first,
+              "two presenting views get two canvases");
+        check(harnessCanvasExists(first.c_str()) == 1
+                  && harnessCanvasExists(other.c_str()) == 1,
+              "both canvases are in the page");
+        check(record.handle.window != 0, "its window id is not zero");
+        check(std::abs(record.scale - harnessDevicePixelRatio()) < 0.001,
+              "its scale is devicePixelRatio");
+        check(surfaceMatches(presenter, {30.f, 20.f}),
+              "the first canvas is at its view's bounds, at devicePixelRatio");
+        check(surfaceMatches(second, {160.f, 30.f}),
+              "the second canvas is at its view's bounds, at devicePixelRatio");
+        check(harnessPointerReachesWindow(selector, 50, 40) == 1,
+              "the pointer passes through a view canvas to the window's");
+    }
+
+    void checkParentMovesSurfaces()
+    {
+        group.setBounds({25.f, 15.f, 300.f, 180.f});
+
+        check(surfaceMatches(presenter, {45.f, 25.f})
+                  && surfaceMatches(second, {175.f, 35.f}),
+              "moving the parent moves both canvases");
+
+        presenter.setBounds({20.f, 10.f, 120.f, 90.f});
+        check(surfaceMatches(presenter, {45.f, 25.f}),
+              "resizing a view resizes its canvas");
+    }
+
+    void checkStacking()
+    {
+        auto first = surfaceOf(presenter);
+        auto other = surfaceOf(second);
+        auto windowId = (int) requestViewSurface(presenter).handle.window;
+
+        check(harnessIsAbove(other.c_str(), first.c_str()) == 1,
+              "a newer canvas starts above the older");
+
+        eacp_web_view_canvas_place_above(windowId, first.c_str(), other.c_str());
+        check(harnessIsAbove(first.c_str(), other.c_str()) == 1,
+              "placeAbove restacks a canvas above its sibling");
+
+        group.setBounds({10.f, 10.f, 300.f, 180.f});
+        check(harnessIsAbove(first.c_str(), other.c_str()) == 1,
+              "the order holds through a move");
+    }
+
+    void checkScaleResizesSurfaces()
+    {
+        auto scale = harnessDevicePixelRatio();
+        auto resized = 0;
+        requestViewSurface(presenter).onResized = [&] { ++resized; };
+
+        eacp_web_window_scale_changed(scale * 2.0);
+        check(resized == 1
+                  && std::abs(requestViewSurface(presenter).scale - scale * 2.0)
+                         < 0.001
+                  && surfaceMatches(presenter, {30.f, 20.f}),
+              "a scale change resizes the canvas's pixels and tells the view");
+
+        eacp_web_window_scale_changed(scale);
+        requestViewSurface(presenter).onResized = [] {};
+        check(surfaceMatches(presenter, {30.f, 20.f}), "and back at the old scale");
+    }
+
+    static bool inPage(const std::string& canvas)
+    {
+        return !canvas.empty() && harnessCanvasExists(canvas.c_str()) == 1;
+    }
+
+    void checkHidingRemovesSurfaces()
+    {
+        auto other = surfaceOf(second);
+        second.setVisible(false);
+
+        check(!inPage(other) && !requestViewSurface(second).handle.isValid(),
+              "hiding a view removes its canvas");
+
+        second.setVisible(true);
+        check(inPage(surfaceOf(second)), "showing it again makes a new one");
+
+        auto first = surfaceOf(presenter);
+        other = surfaceOf(second);
+        window.setVisible(false);
+        check(!inPage(first) && !inPage(other),
+              "hiding the window removes its view canvases");
+
+        window.setVisible(true);
+        check(surfaceMatches(presenter, {30.f, 20.f})
+                  && surfaceMatches(second, {160.f, 30.f}),
+              "showing the window brings them back at their bounds");
     }
 
     void startDisplayLink()
@@ -554,8 +734,16 @@ struct WebWindowHarness
 
     void closeWindow()
     {
-        view.removeSubview(presenter);
+        auto first = surfaceOf(presenter);
+        auto other = surfaceOf(second);
+
+        group.removeSubview(presenter);
+        check(!inPage(first) && inPage(other),
+              "removing a view removes its canvas alone");
+
+        view.removeSubview(group);
         windowHolder.reset();
+        check(!inPage(other), "the window's view canvases go with it");
     }
 
     std::string canvasOf(Window& other)
@@ -586,7 +774,9 @@ struct WebWindowHarness
     }
 
     RecordingView view;
+    View group;
     View presenter;
+    View second;
     std::optional<Window> windowHolder {std::in_place, view, harnessOptions()};
     Window& window = *windowHolder;
 
@@ -594,6 +784,7 @@ struct WebWindowHarness
     std::optional<Threads::DisplayLink> link;
     int ticks = 0;
     int surfaceFrames = 0;
+    int available = 0;
     int failures = 0;
     bool finished = false;
 };

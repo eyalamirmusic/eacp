@@ -546,7 +546,9 @@ What is the web's own is in `-Web` files, with the DOM half in one JS library,
 - **A window is a `<canvas>`** (`Window/Window-Web.cpp`). The first window
   takes the page's own canvas when the page set `Module.canvas`, as
   Emscripten's shells and each app's `<app>.html` do; every other window, and the first when there is
-  none, makes a canvas of its own, appended to the body, hidden until shown,
+  none, makes a canvas of its own, appended to the body inside a
+  `<div style="position: relative">` of its own (the containing block its view
+  canvases are placed in, below), hidden until shown,
   and removed when the window is destroyed. A canvas gets an id when it has
   none (`eacp-canvas-<n>`), a `tabindex` so it takes keyboard focus, and
   `touch-action: none`. The window's size is the canvas's CSS size in points;
@@ -557,8 +559,11 @@ What is the web's own is in `-Web` files, with the DOM half in one JS library,
   page's layout being the authority; a page canvas that already has a layout
   when the window takes it keeps that size. `setSize` writes the CSS size.
   `setVisible` is `display`, `setTitle` the document's title and the canvas's
-  `aria-label`, `setFullScreen` `requestFullscreen()` (granted only inside a
-  user gesture; `isFullScreen` follows `fullscreenchange`), `setMouseLocked`
+  `aria-label`, `setFullScreen` `requestFullscreen()` on what holds the canvas
+  — an owned canvas's `<div>`, a page canvas's parent — so its view canvases
+  come along, with the canvas stretched to fill it meanwhile (granted only
+  inside a user gesture; `isFullScreen` follows `fullscreenchange`),
+  `setMouseLocked`
   the Pointer Lock API, and minimise, maximise and `setPosition` keep the
   value and do nothing else. `Window::getHandle()` is the canvas's selector as
   a `const char*`. No close request ever comes from a page.
@@ -598,8 +603,8 @@ What is the web's own is in `-Web` files, with the DOM half in one JS library,
   can cover, and the backing scale `devicePixelRatio`; all read live. A change
   of `devicePixelRatio` — a zoom, a move to another display — is caught by a
   `matchMedia('(resolution: <n>dppx)')` query re-armed each time, and every
-  window takes the new scale: its backing size, then its presenting view's
-  surface, then `backingScaleChanged` down the tree. Under node the display is
+  window takes the new scale: its backing size, then its presenting views'
+  surfaces, then `backingScaleChanged` down the tree. Under node the display is
   the 1280 × 800 fallback at scale 1. `isSystemDarkMode` is
   `prefers-color-scheme`.
 - **Frames** (`Helpers/AnimationFrame-Web.{h,cpp}`). One
@@ -616,28 +621,49 @@ into the exited runtime.
 
 ### The surface a presenter gets
 
-A presenting view (`requestViewSurface`, `View/View-Linux.h`) gets the whole
-canvas, whatever its bounds, one presenting view per window at a time, as on
-Android (`View/WebViewSurface-Web.cpp`). The record's `NativeSurfaceHandle` is:
+Every presenting view (`requestViewSurface`, `View/View-Linux.h`) gets a
+`<canvas>` of its own at its bounds, as a Wayland subsurface is on desktop
+Linux (`View/WebViewSurface-Web.cpp`, the DOM half `eacp_web_view_canvas_*` in
+`Window/Window-Web.js`), so a window holds as many as it has presenting views:
+a sidebar, a toolbar and a content view each draw in their own rectangle. The
+view canvas, `eacp-canvas-<window id>-view-<n>`, is a sibling of the window's,
+inserted after it and after every view canvas the window already has, so a new
+one starts on top; `position: absolute` in the containing block the two share
+(an owned canvas's `<div>`, a page canvas's positioned ancestor), its left and
+top the window canvas's `offsetLeft + clientLeft` (and `offsetTop +
+clientTop`) plus the view's origin in the window (`linuxViewOriginInWindow`),
+and its CSS size the view's size in points. It copies the window canvas's
+`z-index` when that is not `auto`, and has `pointer-events: none`, so the
+window's canvas still receives every pointer, wheel and key event and the
+input path is the one above. `placeAbove` moves it in the document to just
+after its sibling, which is how the shared layer restacks. The offsets are
+re-applied when the window canvas resizes (its `ResizeObserver`) and when the
+page does, and while a window has view canvases one `requestAnimationFrame`
+loop checks the window canvas's offset each frame, so the views follow it when
+the page's layout moves it without resizing it. The window's own canvas
+stays, drawn by nothing, under them. The record's `NativeSurfaceHandle` is:
 
 - `kind` — `NativeSurfaceHandle::Kind::Web`;
-- `surface` — a `const char*`, the canvas's CSS selector (`"#eacp-canvas-1"`,
-  or `"#" + CSS.escape(id)` for a page canvas with an id of its own),
-  NUL-terminated, owned by the window and valid until the record's `onLost`.
-  It is what `WGPUEmscriptenSurfaceSourceCanvasHTMLSelector` takes;
+- `surface` — a `const char*`, the view canvas's CSS selector
+  (`"#eacp-canvas-1-view-1"`), NUL-terminated, owned by the view's surface and
+  valid until the record's `onLost`. It is what
+  `WGPUEmscriptenSurfaceSourceCanvasHTMLSelector` takes;
 - `window` — the window's id, never zero;
 - `connection` — null.
 
-`pixelWidth`/`pixelHeight` are the canvas's `width`/`height` attributes,
-which the window keeps at its CSS size times `devicePixelRatio`, so a presenter
+`pixelWidth`/`pixelHeight` are the view canvas's `width`/`height` attributes,
+the view's bounds times `devicePixelRatio`, rounded, at least 1 (written only
+when they change, since writing them clears the canvas), so a presenter
 configures its context at that size and reads `onResized` for a change (a
-resize, a scale change); it never sets the canvas's size itself. `scale` is
-`devicePixelRatio`. `requestFrameCallback` is one `requestAnimationFrame`, and
-`onFrameDone` runs inside it rather than on a later turn, which is where a
-canvas is best drawn. `onAvailable` comes a turn after the request, once the
-window is shown; `onLost` when the window is hidden or destroyed, or the view
-leaves it or hides. Under node there is no canvas, so `onAvailable` never
-fires.
+resize of the view, a scale change); it never sets the canvas's size itself. A
+move of the view or any of its parents moves the canvas without an
+`onResized`. `scale` is `devicePixelRatio`. `requestFrameCallback` is one
+`requestAnimationFrame`, and `onFrameDone` runs inside it rather than on a
+later turn, which is where a canvas is best drawn. `onAvailable` comes a turn
+after the request, once the window is shown and the view has a non-empty size;
+`onLost` — and the canvas removed — when the window is hidden or destroyed, or
+the view leaves it, hides or shrinks to nothing. Under node there is no canvas,
+so `onAvailable` never fires.
 
 ## The GPU
 
@@ -670,8 +696,8 @@ itself (`ShaderBuilder` picks `ShaderBackend::WebGPU` on the web).
   example that reads results back in `main()` is a `NESTED_PUMP` one
   (`Compute`, `AsyncCompute`, `CpuCompute`, `PathBench`), and one that only
   draws is not.
-- **A `GPUView` is the canvas.** It configures a WebGPU context on the
-  canvas the window hands over ("The surface a presenter gets") in
+- **A `GPUView` is a canvas.** It configures a WebGPU context on the
+  view canvas the window hands over ("The surface a presenter gets") in
   `bgra8unorm`, renders each frame into the context's current texture, and the
   page shows it when the turn returns; continuous rendering is paced by
   `requestAnimationFrame`. Nothing waits while such a frame is open
@@ -946,14 +972,20 @@ is tested on a machine without Chrome. `Tests/CMakeLists.txt` registers these ei
   written to the in-memory file system, read back, extracted and deflated, in
   `main()` with no loop.
 - `WebWindowHarness` (`Tests/Graphics/WebWindowHarness-Web.cpp`) opens a
-  window with a recording view and a presenting child. In a page it checks
+  window with a recording view and two presenting children. In a page it checks
   the canvas (shown, its CSS and backing sizes at `devicePixelRatio`), then
   dispatches DOM events on it — a move, two quick presses counting 2, a drag
   and its delta, a right press, a pixel and a line wheel, a key kept (its
   default prevented, the polled state holding it) and released (passed on) —
-  checks the CSS cursor follows the view's, `setSize`, the presenting view's
-  `Kind::Web` surface (its selector, id and pixel size) and its one answered
-  frame, three `DisplayLink` ticks, and that the window's canvas goes with it.
+  checks the CSS cursor follows the view's, `setSize`, the presenting views'
+  `Kind::Web` surfaces — a canvas each, distinct from the window's and from
+  each other, at the view's origin and size, its pixels the bounds times
+  `devicePixelRatio`, letting the pointer through to the window's canvas;
+  both moved by their parent's `setBounds`, a newer one above an older and the
+  order `placeAbove` sets holding through a move, a scale change resizing the
+  pixels with an `onResized`, and the canvas removed when its view hides, the
+  window hides or the view is removed — the one answered frame, three
+  `DisplayLink` ticks, and that the window's canvases go with it.
   Under node the same window must come up headless: no canvas, never shown,
   sized and resized, and the `DisplayLink` ticking on its timeout.
 
@@ -1059,9 +1091,9 @@ yet been seen green on SwiftShader, so it stays out until it is.
   build, and `AlertDemo` does not build. No colour emoji or CJK face is
   bundled, and the in-window menu bar is not drawn. No
   `TouchEvent`s (a finger is the left button), no `Magnify` from a pinch, no
-  gamepads, image cursors are the arrow, and a presenting view smaller than
-  its window still gets the whole canvas (per-view canvases stacked over the
-  window's would match the subsurface model). A canvas size the page or full
+  gamepads, and image cursors are the arrow. A view canvas is not clipped to
+  its parent's bounds or the window canvas's, as a subsurface is not either,
+  and a CSS transform on the window canvas is not followed. A canvas size the page or full
   screen imposes skips the window's size constraint. Desktop-sized layouts
   (`WidgetGallery`) overlap in a short canvas. The component-tier
   `Apps/Graphics` apps build on the web but are still kept off Linux

@@ -1,42 +1,104 @@
 #include "WebViewSurface-Web.h"
 
+#include "View.h"
 #include "../Helpers/AnimationFrame-Web.h"
+#include "../Window/WebWindowSystem-Web.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
 
 namespace eacp::Graphics
 {
 namespace
 {
+int webViewRoundToPixels(float points, float scale)
+{
+    return std::max((int) std::lround(points * scale), 1);
+}
+
+std::string webViewCanvasSelector(int windowId)
+{
+    auto* text = eacp_web_view_canvas_create(windowId);
+
+    if (text == nullptr)
+        return {};
+
+    auto selector = std::string(text);
+    std::free(text);
+    return selector;
+}
+
 class WebViewSurfaceNative : public ViewSurfaceNative
 {
 public:
-    WebViewSurfaceNative(WebWindowSurface& windowToUse,
-                         ViewSurface& recordToUse,
-                         ViewSurfaceNative*& holderToUse)
-        : window(windowToUse)
+    WebViewSurfaceNative(View& viewToUse,
+                         WebWindowSurface& windowToUse,
+                         ViewSurface& recordToUse)
+        : view(viewToUse)
+        , window(windowToUse)
         , record(recordToUse)
-        , holder(holderToUse)
     {
-        holder = this;
     }
 
     ~WebViewSurfaceNative() override
     {
-        if (holder == this)
-            holder = nullptr;
+        if (!selector.empty())
+            eacp_web_view_canvas_destroy(window.windowId, selector.c_str());
     }
 
-    // The surface is the whole canvas, whatever the view's bounds.
+    bool create()
+    {
+        selector = webViewCanvasSelector(window.windowId);
+
+        if (selector.empty())
+            return false;
+
+        record.handle = {NativeSurfaceHandle::Kind::Web,
+                         nullptr,
+                         (void*) selector.c_str(),
+                         (uint32_t) window.windowId};
+
+        applyGeometry();
+        return true;
+    }
+
     bool applyGeometry() override
     {
-        auto changed = window.pixelWidth != record.pixelWidth
-                       || window.pixelHeight != record.pixelHeight
-                       || window.scale != record.scale;
+        auto bounds = view.getBounds();
+        auto origin = linuxViewOriginInWindow(view);
+        auto scale = window.scale;
+        auto pixelWidth = webViewRoundToPixels(bounds.w, scale);
+        auto pixelHeight = webViewRoundToPixels(bounds.h, scale);
 
-        record.pixelWidth = window.pixelWidth;
-        record.pixelHeight = window.pixelHeight;
-        record.scale = window.scale;
+        eacp_web_view_canvas_set_geometry(window.windowId,
+                                          selector.c_str(),
+                                          origin.x,
+                                          origin.y,
+                                          bounds.w,
+                                          bounds.h,
+                                          pixelWidth,
+                                          pixelHeight);
+
+        auto changed = pixelWidth != record.pixelWidth
+                       || pixelHeight != record.pixelHeight || scale != record.scale;
+
+        record.pixelWidth = pixelWidth;
+        record.pixelHeight = pixelHeight;
+        record.scale = scale;
 
         return changed;
+    }
+
+    void placeAbove(const NativeSurfaceHandle& sibling) override
+    {
+        if (sibling.kind != NativeSurfaceHandle::Kind::Web
+            || sibling.surface == nullptr)
+            return;
+
+        eacp_web_view_canvas_place_above(window.windowId,
+                                         selector.c_str(),
+                                         static_cast<const char*>(sibling.surface));
     }
 
     // Answered from inside the browser's frame callback, which is where a
@@ -54,9 +116,14 @@ public:
     }
 
 private:
+    View& view;
     WebWindowSurface& window;
     ViewSurface& record;
-    ViewSurfaceNative*& holder;
+
+    // "#eacp-canvas-1-view-2". Never reassigned once set, since the record's
+    // handle points into it until its onLost.
+    std::string selector;
+
     AnimationFrame frame;
 };
 
@@ -68,24 +135,19 @@ public:
     {
     }
 
-    std::unique_ptr<ViewSurfaceNative> createSurface(View&,
+    std::unique_ptr<ViewSurfaceNative> createSurface(View& view,
                                                      ViewSurface& record) override
     {
-        if (holder != nullptr || window.canvasSelector.empty())
-            return nullptr;
+        auto native = std::make_unique<WebViewSurfaceNative>(view, window, record);
 
-        auto native = std::make_unique<WebViewSurfaceNative>(window, record, holder);
-
-        record.handle = window.nativeSurface;
-        native->applyGeometry();
+        if (!native->create())
+            return {};
 
         return native;
     }
 
 private:
     WebWindowSurface& window;
-
-    ViewSurfaceNative* holder = nullptr;
 };
 } // namespace
 
