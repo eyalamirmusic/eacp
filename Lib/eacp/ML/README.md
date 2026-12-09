@@ -352,6 +352,8 @@ refuses its output backings as dynamic). `Apps/ML/Projection`
 (`Gallery --demo MLProjection`, whose app name is the demo's, so with no
 company its default cache is `~/Library/Caches/MLProjection/CoreML`) builds the
 graph above, loads it under `--units all|cpu-ane|cpu-gpu|cpu`, prints the
-compute plan and times the prediction; `Apps/ML/Spike` is the raw
-Objective-C++ spike the module grew out of, kept as a reference for the file
-formats.
+compute plan and times the prediction; `Apps/ML/Spike` (`MLSpike`) is the raw
+Objective-C++ measurement harness the module grew out of: it writes its
+packages through `ML::Graph` (moving the constants inline for its `inline`
+variant), then compiles, loads, plans and predicts through Core ML directly,
+timing each step and comparing IOSurface-backed arrays against plain ones.
