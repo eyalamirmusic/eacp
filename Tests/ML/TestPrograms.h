@@ -3,6 +3,7 @@
 // The programs MLTests runs, built through ML::Graph, each beside the fp32
 // scalar reference it is checked against.
 
+#include <eacp/Core/Utils/SeededNormal.h>
 #include <eacp/ML/MIL/Half.h>
 #include <eacp/ML/ML.h>
 
@@ -16,57 +17,14 @@ namespace TestPrograms
 using eacp::Vector;
 using namespace eacp::ML;
 
-// splitmix64 through Box-Muller: the real models need tens of millions of
-// values, which std::normal_distribution is slow to make, and its output
-// differs between standard libraries where this is the same everywhere.
-class SeededNormal
-{
-public:
-    explicit SeededNormal(unsigned seed)
-        : state(seed)
-    {
-    }
-
-    std::pair<float, float> nextPair()
-    {
-        constexpr auto twoPi = 6.283185307179586;
-        auto radius = std::sqrt(-2.0 * std::log(1.0 - nextUniform()));
-        auto angle = twoPi * nextUniform();
-        return {(float) (radius * std::cos(angle)),
-                (float) (radius * std::sin(angle))};
-    }
-
-private:
-    double nextUniform()
-    {
-        state += 0x9e3779b97f4a7c15ull;
-        auto mixed = state;
-        mixed = (mixed ^ (mixed >> 30)) * 0xbf58476d1ce4e5b9ull;
-        mixed = (mixed ^ (mixed >> 27)) * 0x94d049bb133111ebull;
-        mixed ^= mixed >> 31;
-        return (double) (mixed >> 11) * 0x1.0p-53;
-    }
-
-    std::uint64_t state;
-};
-
 inline Vector<float> seededValues(int count, unsigned seed, float spread)
 {
-    auto normal = SeededNormal {seed};
+    auto normal = eacp::SeededNormal {seed};
     auto values = Vector<float> {};
     values.reserve(count);
 
-    auto addRounded = [&values, spread](float value)
-    { values.add(halfToFloat(floatToHalf(value * spread))); };
-
-    while (values.size() < count)
-    {
-        auto [first, second] = normal.nextPair();
-        addRounded(first);
-
-        if (values.size() < count)
-            addRounded(second);
-    }
+    for (auto i = 0; i < count; ++i)
+        values.add(halfToFloat(floatToHalf(normal.next() * spread)));
 
     return values;
 }
