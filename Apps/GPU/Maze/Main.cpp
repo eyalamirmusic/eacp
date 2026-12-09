@@ -208,8 +208,7 @@ void addQuad(MazeMesh& mesh,
     mesh.vertices.add(c);
     mesh.vertices.add(d);
 
-    mesh.indices.getVector().insert(
-        mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+    mesh.indices.add({base, base + 1, base + 2, base, base + 2, base + 3});
 }
 
 // One unit-square wall face per solid cell edge that borders a walkable cell.

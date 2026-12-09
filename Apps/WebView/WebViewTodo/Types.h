@@ -101,28 +101,22 @@ public:
     void toggleTodo(const TodoIdRequest& req)
     {
         auto next = todos.snapshot();
-        for (auto& item: next.items)
+
+        if (auto* item = findItem(next, req.id))
         {
-            if (item.id == req.id)
-            {
-                item.completed = !item.completed;
-                todos.publish(std::move(next));
-                return;
-            }
+            item->completed = !item->completed;
+            todos.publish(std::move(next));
         }
     }
 
     void editTodo(const EditTodoRequest& req)
     {
         auto next = todos.snapshot();
-        for (auto& item: next.items)
+
+        if (auto* item = findItem(next, req.id))
         {
-            if (item.id == req.id)
-            {
-                item.text = req.text;
-                todos.publish(std::move(next));
-                return;
-            }
+            item->text = req.text;
+            todos.publish(std::move(next));
         }
     }
 
@@ -147,6 +141,12 @@ public:
     Miro::Event<TodoState> todos;
 
 private:
+    static TodoItem* findItem(TodoState& state, long long id)
+    {
+        return state.items.findIf([id](const TodoItem& item)
+                                  { return item.id == id; });
+    }
+
     long long nextId = 1;
 };
 

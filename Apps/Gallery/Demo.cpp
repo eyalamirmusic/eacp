@@ -29,11 +29,8 @@ RunningDemo& runningDemo()
 
 const Demo* findDemo(Span<const Demo> demos, std::string_view name)
 {
-    for (auto& demo: demos)
-        if (Strings::equalsCaseInsensitive(demo.name, name))
-            return &demo;
-
-    return nullptr;
+    return demos.findIf([name](const Demo& demo)
+                        { return Strings::equalsCaseInsensitive(demo.name, name); });
 }
 
 void printDemos(std::string_view galleryName, Span<const Demo> demos)

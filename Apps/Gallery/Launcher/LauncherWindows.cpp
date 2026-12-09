@@ -33,12 +33,8 @@ Graphics::WindowOptions consoleWindowOptions(const Demo& demo, bool& closed)
 template <typename T>
 int countRunning(const OwnedVector<T>& items)
 {
-    auto running = 0;
-
-    for (auto& item: items)
-        running += item->isRunning() ? 1 : 0;
-
-    return running;
+    return items.countIf([](const OwningPointer<T>& item)
+                         { return item->isRunning(); });
 }
 } // namespace
 

@@ -19,10 +19,9 @@ namespace
 // eacp_add_precompiled_shaders) or the device compiled their source just now.
 void logKernelOrigin(std::initializer_list<const ComputeProgram*> kernels)
 {
-    auto precompiled = std::count_if(kernels.begin(),
-                                     kernels.end(),
-                                     [](const ComputeProgram* kernel)
-                                     { return kernel->isPrecompiled(); });
+    auto precompiled = EA::Vectors::countIf(kernels,
+                                            [](const ComputeProgram* kernel)
+                                            { return kernel->isPrecompiled(); });
     auto total = std::ssize(kernels);
 
     LOG("Compute: ",

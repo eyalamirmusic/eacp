@@ -5,7 +5,6 @@
 #include <Gallery/HeadlessCheck.h>
 #include <Gallery/PanelLabels.h>
 
-#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -128,13 +127,11 @@ Vector<CubeEdge> buildCubeEdges()
             auto start = cubeFaces[face][corner];
             auto end = cubeFaces[face][(corner + 1) % 4];
 
-            auto existing =
-                std::find_if(edges.begin(),
-                             edges.end(),
-                             [&](const CubeEdge& edge)
+            auto* existing =
+                edges.findIf([&](const CubeEdge& edge)
                              { return edge.startA == end && edge.endA == start; });
 
-            if (existing != edges.end())
+            if (existing != nullptr)
             {
                 existing->faceB = face;
                 existing->startB = start;
