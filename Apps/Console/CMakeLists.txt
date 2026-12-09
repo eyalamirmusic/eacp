@@ -1,5 +1,3 @@
-set(CMAKE_FOLDER Examples/Console)
-
 # The console demos, in the example gallery under Console
 # (Apps/Gallery/Gallery.cmake). Console stays the first demo of the first
 # module: the launcher's --live self-test launches it, so it is quick and

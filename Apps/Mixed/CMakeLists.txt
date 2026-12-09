@@ -1,5 +1,3 @@
-set(CMAKE_FOLDER Examples/Mixed)
-
 # The demos mixing native views with the WebView, in the example gallery under
 # Mixed (Apps/Gallery/Gallery.cmake): `Gallery --demo LayeredViews` runs one.
 #
