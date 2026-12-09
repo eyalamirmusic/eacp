@@ -156,6 +156,43 @@ bool hasLeftScreen(NSWindow* window)
     return pumpUntil(windowServerTimeout, [&] { return !isWindowOnScreen(window); });
 }
 
+// The window server takes as long to bring a restored window back as it takes
+// to report one gone, and a screen that sleeps or locks meanwhile never brings
+// it back at all.
+bool hasReturnedToScreen(NSWindow* window)
+{
+    if (pumpUntil(windowServerTimeout, [&] { return isWindowOnScreen(window); }))
+        return true;
+
+    LOG("HiddenWindow: skipped, the restored window never came back on screen");
+    return false;
+}
+
+// Above every ordinary window, so one that a test running beside this one
+// opens cannot cover it: the window server reports a covered window occluded,
+// and a continuous view pauses in a window that has left the screen.
+void raiseAboveOtherWindows(CountingView& view)
+{
+    view.getNativeWindow().level = NSFloatingWindowLevel;
+}
+
+// A window that reached the screen and left it again, as when the display
+// sleeps or locks, is paused by design: minimisedWindowStopsAndResumes pins
+// that, so a view in such a window cannot show whether it renders on.
+struct ScreenWatch
+{
+    void sample(NSWindow* window)
+    {
+        if (isWindowOnScreen(window))
+            wasOnScreen = true;
+        else if (wasOnScreen)
+            leftScreen = true;
+    }
+
+    bool wasOnScreen = false;
+    bool leftScreen = false;
+};
+
 // Fifteen frames in three seconds cannot be reached if nextDrawable is timing
 // out (one second each once the three drawables are spent), and the stall
 // bound catches a single timeout on its own. Measuring starts after the first
@@ -166,15 +203,31 @@ void checkRendersContinuously(CountingView& view)
     constexpr auto framesToSee = 15;
     constexpr auto limit = Time::MS {3000};
 
-    check(pumpUntil(presentTimeout, [&] { return view.renders > 0; }),
-          "a continuous view that was never on screen did not render a frame");
+    auto watch = ScreenWatch {};
+    auto watched = [&](const std::function<bool()>& done)
+    {
+        return [&watch, &view, done]
+        {
+            watch.sample(view.getNativeWindow());
+            return done();
+        };
+    };
 
-    const auto result = pumpUntilMeasuring(limit,
-                                           [&]
-                                           {
-                                               return view.renders >= framesToSee
-                                                      && view.updates >= framesToSee;
-                                           });
+    auto hasRendered = [&] { return view.renders > 0; };
+    auto hasRenderedEnough = [&]
+    { return view.renders >= framesToSee && view.updates >= framesToSee; };
+
+    const auto firstFrame = pumpUntil(presentTimeout, watched(hasRendered));
+    const auto result = pumpUntilMeasuring(limit, watched(hasRenderedEnough));
+
+    if (watch.leftScreen)
+    {
+        LOG("HiddenWindow: skipped, the window left the screen while measured");
+        return;
+    }
+
+    check(firstFrame,
+          "a continuous view that was never on screen did not render a frame");
 
     if (!result.done)
         LOGF("HiddenWindow: {} renders and {} updates in {} ms",
@@ -227,6 +280,7 @@ auto tMinimisedStops = test("HiddenWindow/minimisedWindowStopsAndResumes") = []
     auto window = Graphics::Window {makeTestWindowOptions()};
     window.setContentView(view);
     window.setVisible(true);
+    raiseAboveOtherWindows(view);
     view.setContinuous(true);
 
     if (!startsRendering(view))
@@ -247,6 +301,10 @@ auto tMinimisedStops = test("HiddenWindow/minimisedWindowStopsAndResumes") = []
 
     [nativeWindow deminiaturize:nil];
     const auto rendersBefore = view.renders;
+
+    if (!hasReturnedToScreen(nativeWindow))
+        return;
+
     check(pumpUntil(presentTimeout, [&] { return view.renders > rendersBefore; }),
           "rendering did not resume after the window was restored");
 };
@@ -281,6 +339,7 @@ auto tEacpWindow = test("HiddenWindow/aShownEacpWindowRendersContinuously") = []
     auto window = Graphics::Window {makeTestWindowOptions()};
     window.setContentView(view);
     window.setVisible(true);
+    raiseAboveOtherWindows(view);
     view.setContinuous(true);
 
     checkRendersContinuously(view);
@@ -311,6 +370,7 @@ auto tOrderedOutStops = test("HiddenWindow/orderedOutWindowStopsAndResumes") = [
     auto window = Graphics::Window {makeTestWindowOptions()};
     window.setContentView(view);
     window.setVisible(true);
+    raiseAboveOtherWindows(view);
     view.setContinuous(true);
 
     if (!startsRendering(view))
@@ -329,6 +389,10 @@ auto tOrderedOutStops = test("HiddenWindow/orderedOutWindowStopsAndResumes") = [
 
     [nativeWindow orderFrontRegardless];
     const auto rendersBefore = view.renders;
+
+    if (!hasReturnedToScreen(nativeWindow))
+        return;
+
     check(pumpUntil(presentTimeout, [&] { return view.renders > rendersBefore; }),
           "rendering did not resume after the window was shown again");
 };
