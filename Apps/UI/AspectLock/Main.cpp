@@ -221,11 +221,6 @@ struct DemoRoot final : UI::Component
         addChildren({header, inspector, canvas});
     }
 
-    void paint(UI::Graphics& g) override
-    {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::background));
-    }
-
     void resized() override
     {
         auto area = getLocalBounds();

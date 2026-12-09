@@ -425,13 +425,15 @@ struct StatsBar final : UI::Component
 {
     void paint(UI::Graphics& g) override
     {
-        if (host == nullptr)
+        auto* owner = getHost();
+
+        if (owner == nullptr)
             return;
 
-        auto text = std::to_string(host->getLastComponentCount()) + " components   "
-                    + std::to_string(host->getLastClipChangeCount())
+        auto text = std::to_string(owner->getLastComponentCount()) + " components   "
+                    + std::to_string(owner->getLastClipChangeCount())
                     + " batch breaks   "
-                    + std::to_string(host->getLastPaintedComponentCount())
+                    + std::to_string(owner->getLastPaintedComponentCount())
                     + " painted   " + std::to_string(generatedRowCount) + " rows";
 
         g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
@@ -444,7 +446,6 @@ struct StatsBar final : UI::Component
         }
     }
 
-    UI::ComponentHost* host = nullptr;
     std::string lastPainted;
 };
 
@@ -523,11 +524,6 @@ struct DemoRoot final : UI::Component
         addAndMakeVisible(tabs);
     }
 
-    void paint(UI::Graphics& g) override
-    {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::background));
-    }
-
     void resized() override { tabs.setBounds(getLocalBounds()); }
 
     ControlsPage controls;
@@ -541,7 +537,6 @@ struct DemoHost final : UI::ComponentHost
         : root(startupTab)
     {
         setFontPointSize(13.f);
-        root.lists.stats.host = this;
         setRootComponent(root);
     }
 
