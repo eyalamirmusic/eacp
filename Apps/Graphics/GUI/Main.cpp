@@ -1,6 +1,8 @@
 #include <eacp/Core/Platform/Platform.h>
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <string>
 
@@ -18,6 +20,8 @@
 // state and paint() reads it, so a hover is a repaint and the colour is decided
 // in one place.
 
+namespace GUIDemo
+{
 using namespace eacp;
 
 namespace
@@ -212,8 +216,9 @@ struct MyApp
     eacp::Graphics::Window window {host};
 };
 } // namespace
+} // namespace GUIDemo
 
-int main()
+EACP_DEMO(GUI)
 {
     return eacp::Apps::run<MyApp>();
 }

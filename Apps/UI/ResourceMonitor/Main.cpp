@@ -1,6 +1,7 @@
 #include <eacp/Core/App/App.h>
 #include <eacp/UI/Network/OnlineResourceMonitorWindow.h>
 
+#include <Gallery/Demo.h>
 #include <Miro/Json.h>
 #include <Miro/Reflect.h>
 #include <ResEmbed/ResEmbed.h>
@@ -13,6 +14,8 @@
 // what that app fetched shows up here already on disk, what is fetched here
 // plays there without a download, and Clear all empties the cache both use.
 
+namespace ResourceMonitorDemo
+{
 using namespace eacp;
 
 namespace
@@ -45,7 +48,7 @@ struct Catalogue
 
 Catalogue loadCatalogue()
 {
-    if (auto resource = ResEmbed::get("Clips.json", "Clips"))
+    if (auto resource = ResEmbed::get("Clips.json", "ResourceMonitorClips"))
         return Miro::createFromJSONString<Catalogue>(resource.toStringView());
 
     return {};
@@ -72,8 +75,9 @@ struct App
     UI::OnlineResourceMonitorWindow window;
 };
 } // namespace
+} // namespace ResourceMonitorDemo
 
-int main(int argc, char* argv[])
+EACP_DEMO(ResourceMonitor)
 {
     return eacp::Apps::run<App>(argc, argv);
 }

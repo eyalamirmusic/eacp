@@ -154,12 +154,16 @@ change the version in its README.
   `Dockerfile.webview` is a Debian image with WPE WebKit, the place to build
   and test the WPE backend (Ubuntu ships no WPE WebKit 2.0).
 
-- The Vite example apps under `Apps/WebView` (`WebViewEmbed`,
+- The Vite demos under `Apps/WebView` (`WebViewEmbed`,
   `WebViewReactAnim`, `WebViewTodo`, `WebViewSubApi`, `WebViewSubApiReact`,
   `WebViewToggle`) build their pages with node, and are added only where
   `node` is on the `PATH`; without it configure skips them with a `STATUS`
   line. `WebViewToggle` also needs `EACP_HAS_CONTEXT`, since its toolbar is
-  drawn through a `Context`, so Linux leaves it out.
+  drawn through a `Context`, so Linux leaves it out. Each is two calls:
+  `eacp_add_webview_app(<Demo> LIBRARY_ONLY APP_HEADER ...)` builds
+  `<Demo>_app` (schema codegen, Vite build, embedded page) and no executable,
+  and `eacp_add_demo(<Demo> ... LINKS <Demo>_app)` puts it in the gallery
+  (below, "Example gallery"); the app's tests link `<Demo>_app` too.
 
 - `EACP_CI_BUILD` (default `OFF`) — the single switch that reproduces CI's
   exact configuration locally. It forces `EACP_UNITY_BUILD`,
@@ -373,9 +377,9 @@ configure too, so Studio started from the Dock, with no shell `PATH`, builds.
 
 Of the examples, an Android build takes `Apps/Android`, `Apps/GPU`, `Apps/UI`
 (`SVGDocument` included), `Apps/SVG` and `CameraViewDemo` from `Apps/Camera` —
-each an `eacp_add_app`, so each is a module of the project, the GPU demos
-included, which Android always builds standalone (`EACP_STANDALONE_DEMOS`,
-above) since an app has no command line to pick a demo with — and leaves out
+each an `eacp_add_app` or a gallery demo, which Android always builds as an
+app of its own (`EACP_STANDALONE_DEMOS`, above) since an app has no command
+line to pick a demo with, so each is a module of the project — and leaves out
 the rest, which are console tools, plugin hosts or need a capability Android
 lacks; the capability gates below still apply inside the five, so the GPU
 examples that paint a 2D overlay stay out.
@@ -528,17 +532,26 @@ or after eacp's setup runs, and an empty team included.
 
 ## Example gallery
 
-eacp's own examples are `eacp_add_app` targets (`CMake/TargetSetup.cmake`),
-except the demos, which every module compiles into one executable, `Gallery`
-(`Apps/Gallery`), since a link per demo was most of what building the
-examples cost; `Apps/GPU` is the only module with demos so far. The
+eacp's own examples are demos, which every module under `Apps` compiles into
+one executable, `Gallery` (`Apps/Gallery`), since a link per example was most
+of what building them cost. A few stay `eacp_add_app` targets
+(`CMake/TargetSetup.cmake`): the `Apps/Web` and `Apps/Android` hello apps,
+the two `HotReload` apps (the library each reloads belongs to one
+executable) and `Apps/ML/Spike` (its deployment target and ARC flags would
+apply to the whole gallery). Some demos are standalone executables all the
+same (`STANDALONE`, `SHADERS`, below): `RotatingTriangle` and `Compute`,
+`TrayApp` on Apple (its `LSUIElement` would hide the whole gallery's Dock
+icon), and on Linux with the GTK `WebView` backend every `Apps/WebView` and
+`Apps/Mixed` demo, since linking `eacp-webview` there pins the whole process
+to X11 ([Linux.md](Linux.md), "WebView"). The
 functions are in `Apps/Gallery/Gallery.cmake`, for eacp's examples only, and
 the code the demos share is `eacp-gallery` (`Apps/Gallery`), which nothing in
 `Lib` or `Tests` links:
 
-- `eacp_add_demo(<demo> SOURCES ... [CONSOLE] [NESTED_PUMP] [MODULE ...]
-  [LINKS ...] [SHADERS ...] [DESCRIPTION ...] [ICON ...] [DISPLAY_NAME ...]
-  [BUNDLE_ID ...])` — adds a demo, called in the module's own directory and
+- `eacp_add_demo(<demo> SOURCES ... [CONSOLE] [NESTED_PUMP] [STANDALONE]
+  [MODULE ...] [LINKS ...] [SHADERS ...] [DESCRIPTION ...] [ICON ...]
+  [DISPLAY_NAME ...] [BUNDLE_ID ...] [ORIENTATION ...] [PERMISSIONS ...]
+  [PLIST <key> <value>...] [COMPANION ...])` — adds a demo, called in the module's own directory and
   gated there on the capability variables. `MODULE`, the directory's name
   unless given, is what the launcher groups it under. `CONSOLE` says it prints
   rather than opens a window, and `NESTED_PUMP` that it blocks in its body
@@ -551,14 +564,55 @@ the code the demos share is `eacp-gallery` (`Apps/Gallery`), which nothing in
   executable of its own, since blobs embedded in the gallery would have every
   other demo report the shaders it compiles as precompiled ones missing (and
   fail under `EACP_REQUIRE_PRECOMPILED_SHADERS`); `RotatingTriangle` and
-  `Compute` are built so. `ICON`, `DISPLAY_NAME` and `BUNDLE_ID` are the
-  standalone executable's.
+  `Compute` are built so. `ICON`, `DISPLAY_NAME`, `BUNDLE_ID`, `ORIENTATION`
+  and `PERMISSIONS` are the standalone executable's (`eacp_add_app`'s); the
+  last two matter on iOS and Android only, where every demo is standalone, so
+  a gallery ignores them. `STANDALONE` makes the demo an executable of its own
+  everywhere, for one that cannot share a process; it is a plain flag, so a
+  caller can pass a variable that is empty where it does not apply
+  (`if (APPLE) set(standalone STANDALONE) endif ()`, then `${standalone}`).
+  `COMPANION` is `eacp_add_app`'s web companion script and makes the demo
+  standalone on the web (ignored elsewhere). `PLIST` pairs are Info.plist
+  entries (`eacp_add_plist_entries`): the standalone executable's, or else
+  its gallery's, gathered from all its demos, where two demos may give one
+  key only with the same value (a different one is a configure error).
 - `eacp_demo_target(<out_var> <demo>)` — the target a demo's sources are
   compiled in, its module's library or its own executable, for what it adds
   beyond those arguments (`res_embed_add`).
 - `eacp_demo_launch(<target_var> <arguments_var> <demo>)` — the executable and
-  arguments that run one demo, for a test (the web lane's `Compute` and
-  `AsyncCompute` entries).
+  arguments that run one demo, for a test, both empty when the demo was not
+  added. The web lane in `Tests/CMakeLists.txt` runs each example it tests
+  this way when it is a demo and as its own target otherwise, passing any
+  companion through `eacp_web_add_app_tests(... COMPANION <script>)`.
+
+A demo that starts its own executable again (a child process of itself) passes
+`Gallery::relaunchArguments()` first (`Apps/Gallery/Demo.h`): `--demo <name>`
+in a gallery, so the child runs the demo rather than the launcher, and nothing
+standalone; `Gallery::isInGallery()` says which.
+
+A gallery running `--demo <name>` calls `Platform::overrideAppName(<name>)`
+first, so the demo is the app it was as a standalone executable:
+`getAppName()`, `FilePath::appSupportDirectory()` and `appCacheDirectory()`,
+the OnlineResources default folder, the Core ML default cache (company-wide
+when a company is set, else e.g. `~/Library/Caches/MLProjection/CoreML`) and
+the Windows WebView2 data folder (`%LOCALAPPDATA%\<demo>\WebView2`) are all
+named after the demo. Folders a demo names explicitly are unchanged.
+
+An example moved into the gallery follows these conventions:
+
+- The demo is named as its old target was, so tests, docs and habits that
+  name it still find it.
+- Every `res_embed_add` `NAMESPACE`, and every vite or WebView resource
+  namespace, is unique across the whole gallery: prefix it with the demo's
+  name.
+- The `EACP_DEMO` body ends with an explicit `return`.
+- Gating on capability variables lives in the module's `CMakeLists.txt`,
+  around the `eacp_add_demo` call.
+- Everything the demo defines — types, helpers, `using` declarations — is
+  inside `namespace <demo>Demo`, with no file-local name that could collide
+  with another demo's in a unity batch.
+- `Console` stays the first module `Apps/CMakeLists.txt` adds: the
+  launcher's `--live` self-test launches the first console demo.
 
 A demo source defines `EACP_DEMO(<demo>) { ... }` (`Apps/Gallery/Demo.h`) where
 it had `main()`, with the same body, `argc` and `argv` included, and keeps the
@@ -596,9 +650,10 @@ On the web there are no child processes: the page takes the same arguments,
 the first demo; the `web-gallery` list is the launcher there, showing each
 demo as an entry of its own linking to its page. The demos are split in two
 executables on the web by what the page needs: `Gallery` the windowed ones,
-and `ConsoleGallery` the `CONSOLE NESTED_PUMP` ones, which need JSPI, so that
-no windowed demo asks the browser for it; a demo with any other combination
-of the two flags is an executable of its own there. Android and iOS build
+and `ConsoleGallery` every `CONSOLE` one, `NESTED_PUMP` or not, linked with
+the nested pump and so needing JSPI, so that no windowed demo asks the
+browser for it; a windowed `NESTED_PUMP` demo, like one with `COMPANION`,
+`SHADERS` or `STANDALONE`, is an executable of its own there. Android and iOS build
 every demo standalone, an app started from the home screen having no command
 line to pick one with, and so does `EACP_STANDALONE_DEMOS`, with a generated
 `main()` that calls the demo's body.
@@ -619,7 +674,8 @@ library that links eacp) answers three questions about itself
   eacp host's root loop and prefers X11.
 - **Product image**: the image that is the application to the user and the
   OS: what `Files::applicationPath()` names, where the Windows icon is loaded
-  from, what the WebView2 data folder is named after (`getProductModulePath`,
+  from, what the WebView2 data folder is named after unless
+  `Platform::overrideAppName` gave the app a name (`getProductModulePath`,
   `getProductModuleHandle`).
 
 A copy in the executable is the application and its product is the

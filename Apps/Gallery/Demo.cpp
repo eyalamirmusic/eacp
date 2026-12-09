@@ -2,6 +2,7 @@
 #include "ParentConsole.h"
 
 #include <eacp/Core/App/AppEnvironment.h>
+#include <eacp/Core/Platform/Platform.h>
 #include <eacp/Core/Utils/Console.h>
 #include <eacp/Core/Utils/Strings.h>
 
@@ -13,6 +14,18 @@ namespace eacp::Gallery
 {
 namespace
 {
+struct RunningDemo
+{
+    std::string_view name;
+    bool inGallery = false;
+};
+
+RunningDemo& runningDemo()
+{
+    static auto running = RunningDemo {};
+    return running;
+}
+
 const Demo* findDemo(Span<const Demo> demos, std::string_view name)
 {
     for (auto& demo: demos)
@@ -58,6 +71,8 @@ int runWithArguments(const Demo& demo, char* program, Span<char*> rest)
     arguments.add(nullptr);
 
     prepareOutput(demo);
+    runningDemo() = {demo.name, true};
+    Platform::overrideAppName(demo.name);
     Apps::setCommandLineArgs(count, arguments.data());
     return demo.run(count, arguments.data());
 }
@@ -111,6 +126,22 @@ int runGallery(std::string_view galleryName,
 int runStandalone(const Demo& demo, int argc, char** argv)
 {
     prepareOutput(demo);
+    runningDemo() = {demo.name, false};
     return demo.run(argc, argv);
+}
+
+bool isInGallery()
+{
+    return runningDemo().inGallery;
+}
+
+Vector<std::string> relaunchArguments()
+{
+    auto& running = runningDemo();
+
+    if (!running.inGallery)
+        return {};
+
+    return {"--demo", std::string {running.name}};
 }
 } // namespace eacp::Gallery

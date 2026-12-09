@@ -44,6 +44,8 @@ enum class TileKind
 };
 
 constexpr int tileKindCount = 6;
+constexpr auto pi = 3.14159265f;
+constexpr int fpsChoices[] = {0, 15, 30, 60};
 
 // Each tile makes its pipelines in targetChanged, which the component calls
 // before the first render and again whenever the MSAA toggle or a depth change

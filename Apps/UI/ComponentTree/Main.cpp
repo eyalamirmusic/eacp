@@ -1,5 +1,7 @@
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <string>
 
 // A lightweight component tree in a single GPUView.
@@ -23,6 +25,8 @@
 // panel doing anything about it, since paint() is handed a Graphics already
 // clipped to the component's own bounds.
 
+namespace ComponentTreeDemo
+{
 using namespace eacp;
 
 namespace
@@ -250,8 +254,9 @@ Graphics::WindowOptions makeOptions()
 }
 
 } // namespace
+} // namespace ComponentTreeDemo
 
-int main()
+EACP_DEMO(ComponentTree)
 {
     return Graphics::runWindowedApp<DemoHost>(makeOptions());
 }

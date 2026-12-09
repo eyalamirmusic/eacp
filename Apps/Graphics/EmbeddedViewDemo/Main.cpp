@@ -1,5 +1,7 @@
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 // A component tree inside a host-provided native view.
 //
 // The point of the demo is the boundary: `EmbeddedView` attaches to an NSView or
@@ -22,6 +24,8 @@
 // strip is at the top of the window on both platforms, and if the conversion
 // were missing it would be at the bottom on one of them.
 
+namespace EmbeddedViewDemoDemo
+{
 using namespace eacp;
 
 namespace
@@ -106,8 +110,9 @@ struct FakeHostApp
                                      {initialWidth, initialHeight}};
 };
 } // namespace
+} // namespace EmbeddedViewDemoDemo
 
-int main()
+EACP_DEMO(EmbeddedViewDemo)
 {
     return eacp::Apps::run<FakeHostApp>();
 }

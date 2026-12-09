@@ -7,6 +7,8 @@
 
 #include <optional>
 
+namespace WebViewToggleDemo
+{
 using namespace eacp;
 
 // A push button drawn by the framework itself, so the window's chrome stays
@@ -267,3 +269,4 @@ struct MyApp
     int toggleTicks = 0;
     int elapsedSeconds = 0;
 };
+} // namespace WebViewToggleDemo

@@ -1,6 +1,8 @@
 #include <eacp/Core/App/Args.h>
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -30,6 +32,8 @@
 // ComponentTree does, and the one to read is the component count -- it is a
 // three-digit number with ten thousand rows on screen.
 
+namespace WidgetGalleryDemo
+{
 using namespace eacp;
 
 namespace
@@ -557,8 +561,9 @@ Graphics::WindowOptions makeOptions()
 }
 
 } // namespace
+} // namespace WidgetGalleryDemo
 
-int main(int argc, char** argv)
+EACP_DEMO(WidgetGallery)
 {
     Apps::setCommandLineArgs(argc, argv);
 

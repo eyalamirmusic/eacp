@@ -1,5 +1,7 @@
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <string>
 
 // Rows that check off, and edit in place on a double click.
@@ -16,6 +18,8 @@
 // keyboard reaches it by the ordinary route: the row takes focus, the key is
 // offered to the editor first and to its parents after.
 
+namespace TodoDemo
+{
 using namespace eacp;
 
 namespace
@@ -211,8 +215,9 @@ struct TodoApp
     eacp::Graphics::Window window {host};
 };
 } // namespace
+} // namespace TodoDemo
 
-int main()
+EACP_DEMO(Todo)
 {
     return eacp::Apps::run<TodoApp>();
 }

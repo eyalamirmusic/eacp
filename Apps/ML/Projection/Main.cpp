@@ -1,14 +1,16 @@
 #include <eacp/ML/ML.h>
 
+#include <Gallery/Demo.h>
+
 #include <chrono>
 #include <cstdio>
 #include <optional>
 #include <random>
 
+namespace MLProjectionDemo
+{
 using namespace eacp;
 
-namespace
-{
 constexpr auto width = 384;
 constexpr auto warmRuns = 3;
 constexpr auto timedRuns = 20;
@@ -206,9 +208,9 @@ bool runSize(int rows, const Vector<float>& weights, ML::ComputeUnits units)
     printPlan(model);
     return timePrediction(model, rows);
 }
-} // namespace
+} // namespace MLProjectionDemo
 
-int main(int argc, char** argv)
+EACP_DEMO(MLProjection)
 {
     auto units = parseUnits(argc, argv);
 

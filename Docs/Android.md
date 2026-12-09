@@ -65,7 +65,10 @@ thread; `permissionStatus()` is `Granted` or `Denied`, never `NotDetermined`,
 and `start()` without it returns false. The manifest side is `eacp_add_app`'s
 `PERMISSIONS` (`CAMERA` is `android.permission.CAMERA`, a dotted name is taken
 as written, and `CAMERA` adds an optional `android.hardware.camera.any`
-`uses-feature`), which is how `Apps/Camera/CameraViewDemo` builds for Android.
+`uses-feature`), passed on by `eacp_add_demo`'s `PERMISSIONS`, which is how
+`Apps/Camera/CameraViewDemo` builds for Android: there every gallery demo is
+an app of its own, so it is still the target, and the Studio module,
+`CameraViewDemo`.
 
 ## The activity lifecycle
 
@@ -99,7 +102,11 @@ executable, or on Android as the shared library NativeActivity loads, with
 `PERMISSIONS` (Android's manifest permissions) and `DESCRIPTION` (one line,
 the target's `EACP_APP_DESCRIPTION`, which the web page and gallery show); on the web
 it is also the app's `eacp_web_executable`, given `NESTED_PUMP`, `CONSOLE`
-and `COMPANION`, which nothing else reads, so no example has a web branch. The
+and `COMPANION`, which nothing else reads, so no example has a web branch.
+eacp's own examples are gallery demos (`eacp_add_demo`, [Build.md](Build.md),
+"Example gallery"), which on Android are each an `eacp_add_app` named after
+the demo, since an app started from the home screen has no command line to
+pick a demo with. The
 prerequisites are Android Studio with an NDK (the SDK Manager installs it),
 CMake and Ninja; eacp installs nothing and packages nothing itself. `cmake -G Ninja -B
 build-android -DCMAKE_SYSTEM_NAME=Android`, as `-DCMAKE_SYSTEM_NAME=iOS` is

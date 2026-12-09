@@ -1,5 +1,9 @@
 #include <eacp/WebView/WebView.h>
 
+#include <Gallery/Demo.h>
+
+namespace UserAgentDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -263,8 +267,9 @@ struct UserAgentApp
     DemoRoot root;
     Window window {root, getOptions()};
 };
+} // namespace UserAgentDemo
 
-int main()
+EACP_DEMO(UserAgent)
 {
     return eacp::Apps::run<UserAgentApp>();
 }

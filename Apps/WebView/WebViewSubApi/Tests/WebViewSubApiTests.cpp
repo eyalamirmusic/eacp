@@ -1,4 +1,4 @@
-#include "App.h"
+#include "WebViewSubApi/App.h"
 
 #include <eacp/WebView/Test/TestApp.h>
 
@@ -21,6 +21,7 @@
 // default ever stopped being a plain pass-through.
 
 using namespace eacp::WebView::Test;
+using namespace WebViewSubApiDemo;
 
 using nano::check;
 

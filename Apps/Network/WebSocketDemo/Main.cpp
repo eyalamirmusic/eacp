@@ -19,6 +19,7 @@
 // wss:// needs nothing extra on macOS and Windows; on Linux it works only
 // where libcurl was built with WebSocket support.
 
+#include <Gallery/Demo.h>
 #include <eacp/Core/App/Args.h>
 #include <eacp/Network/Network.h>
 
@@ -26,6 +27,8 @@
 #include <set>
 #include <string>
 
+namespace WebSocketDemoDemo
+{
 using namespace eacp;
 
 namespace
@@ -334,8 +337,9 @@ int runOneMessageClient(const std::string& url, const std::string& message)
     return failed ? 1 : 0;
 }
 } // namespace
+} // namespace WebSocketDemoDemo
 
-int main(int argc, char** argv)
+EACP_DEMO(WebSocketDemo)
 {
     auto serve = false;
     auto port = std::optional<std::uint16_t> {};

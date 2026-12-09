@@ -5,6 +5,8 @@
 #include <eacp/UI/Render/GradientRamps.h>
 #include <eacp/UI/Render/ShapeBatch.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -23,6 +25,8 @@
 // panel shows all fifteen buttons and six axes as the frame sees them, named
 // as the controller's family prints them.
 
+namespace GamepadDemoDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -774,8 +778,9 @@ struct GamepadApp final
     GameInput input {window};
 };
 } // namespace
+} // namespace GamepadDemoDemo
 
-int main()
+EACP_DEMO(GamepadDemo)
 {
     return Apps::run<GamepadApp>();
 }

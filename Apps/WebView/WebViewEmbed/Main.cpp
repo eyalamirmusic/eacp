@@ -1,29 +1,8 @@
-#include "Types.h"
+#include "App.h"
 
-#include <eacp/WebView/WebView.h>
+#include <Gallery/Demo.h>
 
-using namespace eacp;
-using namespace Graphics;
-
-struct MyApp
-{
-    MyApp()
-    {
-        transport.getBridge().use(params);
-
-        setApplicationMenuBar(buildDefaultWebViewMenuBar(), window);
-    }
-
-    // params declared first → destructed last (after the transport's
-    // bridge has torn down its listeners and handlers).
-    Api::ParametersApi params;
-    WebView webView {embeddedOptions("WebApp")};
-    WebViewBridge transport {webView};
-    Window window {webView};
-    Threads::Timer timer {[this] { params.advanceTick(); }, 30};
-};
-
-int main()
+EACP_DEMO(WebViewEmbed)
 {
     return eacp::Apps::run<MyApp>();
 }

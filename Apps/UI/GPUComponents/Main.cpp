@@ -2,6 +2,8 @@
 
 #include <eacp/Core/App/Args.h>
 
+#include <Gallery/Demo.h>
+
 #include <chrono>
 #include <cstdio>
 
@@ -17,9 +19,8 @@
 // The footer reads the host's own figures; its second line is the proof that a
 // culled continuous tile keeps updating while it stops rendering.
 
-using namespace eacp;
-using namespace GPUComponentsDemo;
-
+namespace GPUComponentsDemo
+{
 namespace
 {
 constexpr auto snapshotWidth = 1280.f;
@@ -197,8 +198,9 @@ int snapshot(const FilePath& path, int tab)
     return 0;
 }
 } // namespace
+} // namespace GPUComponentsDemo
 
-int main(int argc, char** argv)
+EACP_DEMO(GPUComponents)
 {
     auto snapshotPath = FilePath {};
     auto tab = 0;

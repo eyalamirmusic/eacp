@@ -1,6 +1,10 @@
 #include <eacp/WebView/WebView.h>
-#include <WebResources.h>
+#include <EmbeddedPopupsResources.h>
 
+#include <Gallery/Demo.h>
+
+namespace EmbeddedPopupsDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -69,8 +73,9 @@ struct ParentView final : View
     WebView webView {embeddedOptions("EmbeddedPopupsApp")};
     EA::OwnedVector<PopupWindow> popups;
 };
+} // namespace EmbeddedPopupsDemo
 
-int main()
+EACP_DEMO(EmbeddedPopups)
 {
     return Graphics::runWindowedApp<ParentView>();
 }

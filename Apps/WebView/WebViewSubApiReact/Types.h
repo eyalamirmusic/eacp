@@ -3,6 +3,8 @@
 #include <Miro/Bridge.h>
 #include <Miro/Reflect.h>
 
+namespace WebViewSubApiReactDemo
+{
 struct Counter
 {
     int value = 0;
@@ -66,3 +68,4 @@ public:
 };
 
 } // namespace Api
+} // namespace WebViewSubApiReactDemo

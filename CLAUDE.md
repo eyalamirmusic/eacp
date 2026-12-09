@@ -45,13 +45,14 @@ cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Debug -DEACP_UNITY_BUILD=OFF
 cmake --build build
 
 # Build specific target
-cmake --build build --target GUI
-cmake --build build --target Console
+cmake --build build --target Gallery
+cmake --build build --target eacp-ui
 ```
 
-Output executables:
-- `build/Apps/GUI/GUI.app` (macOS bundle)
-- `build/Apps/Console/Console` (command-line app)
+Nearly every example is a demo in one executable, `build/Apps/Gallery/Gallery`
+(`Gallery.app/Contents/MacOS/Gallery` on macOS, `Gallery.exe` on Windows):
+run it alone for the launcher, `Gallery --list` to name the demos,
+`Gallery --demo GUI` or `Gallery --demo Console` to run one.
 
 ### Build Options
 
@@ -101,11 +102,12 @@ are checked before `UNIX`, which both also set.
 - Give std::function members a non-null default — a no-op lambda, or one
   returning an empty value (e.g. `[] { return Image {}; }`) — so call sites
   invoke them directly without null checks.
-- New example apps use `eacp_add_app`; an app is a struct passed to
-  `Apps::run<T>()` (or `Graphics::runWindowedApp<MyView>()` for one view). A
-  new demo is instead `eacp_add_demo(<Demo> SOURCES … [CONSOLE]
-  [NESTED_PUMP])` in its module's CMakeLists (`Apps/GPU` so far), which puts
-  it in the one `Gallery` executable, under that module in its launcher; its
+- An app is a struct passed to `Apps::run<T>()` (or
+  `Graphics::runWindowedApp<MyView>()` for one view). Every new example is a
+  demo, `eacp_add_demo(<Demo> SOURCES … [CONSOLE] [NESTED_PUMP])` in its
+  module's CMakeLists, which puts it in the one `Gallery` executable, under
+  that module in its launcher (`eacp_add_app` only for the few that cannot
+  share a process, e.g. hot reload or `Apps/Web`); its
   source defines `EACP_DEMO(<Demo>)` in place of `main()` with everything else
   in `namespace <Demo>Demo` (`Docs/Build.md`, "Example gallery"); code two or
   more demos repeat goes in `eacp-gallery` (`Apps/Gallery`), which only demo
@@ -116,7 +118,7 @@ are checked before `UNIX`, which both also set.
   refuses to start without one, `launch` and `ThreadPool` fall back to the
   main loop); blocking waits (`runEventLoopFor`, blocking HTTP,
   `OnlineResource::fetch`) exist only in executables linking
-  `eacp-core-nested-pump` (`eacp_add_app(... NESTED_PUMP)`).
+  `eacp-core-nested-pump` (`NESTED_PUMP` on `eacp_add_demo`/`eacp_add_app`).
 - `NativeChildSurface` and `Plugins/Reloadable.h` are included directly, never
   through the `Graphics.h`/`Core.h` umbrellas.
 - No eacp header may include fmt or miniz; format through `Strings::format`

@@ -74,7 +74,14 @@ overlay: `Triangle`, `TriangleGen`, `RotatingTriangle`, `Teapot`,
 `EmbeddedViewDemo` or `TrayApp`, which a page has no shell for) and the glyph
 examples `GlyphAtlas`, `VariableFont` and `ShaderWarmUp`. The servers, TCP and
 IPC examples are behind `EACP_HAS_SOCKETS` and `Apps/Plugins` is never added.
-An app joins the web
+Every one of them but the `Apps/Web` three and `HotReloadGPU` is a gallery
+demo (`eacp_add_demo`): a windowed one is compiled into the web's `Gallery`
+and every `CONSOLE` one into `ConsoleGallery`, which links the nested pump
+and so needs JSPI even for `Console` and `ZipDemo`, which do not block; each
+is run as `<gallery>.html?arg=--demo&arg=<demo>` ([Build.md](Build.md),
+"Example gallery"). A windowed `NESTED_PUMP` demo, or one with precompiled
+shaders (`RotatingTriangle`, `Compute`), a `COMPANION` or `STANDALONE`, is an
+executable of its own, built through `eacp_add_app` as below. An app joins the web
 by being an `eacp_add_app`, the same call that makes it everywhere else, and
 on the web produces `<app>.js`, with the wasm inside it (or beside it as
 `<app>.wasm`, see `EACP_WEB_SINGLE_FILE` below); its CMake has no web branch:
@@ -777,7 +784,8 @@ program carries (`FontDiscovery-Web.cpp`):
   as on a Linux with an old HarfBuzz.
 
 The cost is in every app that links `eacp-text`. Measured on Release builds
-with `EACP_WEB_SINGLE_FILE` off: the four fonts are 2,135,464 bytes of the
+with `EACP_WEB_SINGLE_FILE` off, before the examples moved into the gallery
+(so each demo below was an executable of its own): the four fonts are 2,135,464 bytes of the
 wasm, 1.13 MB gzipped and 0.75 MB with brotli (`GlyphAtlas.wasm` is 4.54 MB
 with them and 2.40 MB with `-DEACP_WEB_DEFAULT_FONTS=OFF`; `WidgetGallery.wasm`
 4.93 MB and 2.80 MB), and the text stack itself — FreeType, HarfBuzz,
@@ -963,7 +971,9 @@ is tested on a machine without Chrome. `Tests/CMakeLists.txt` registers these ei
   Under node the same window must come up headless: no canvas, never shown,
   sized and resized, and the `DisplayLink` ticking on its timeout.
 
-Each must exit 0, and none of them links `eacp-core-nested-pump`. Three more
+Each must exit 0, and none of them links `eacp-core-nested-pump`, bar
+`Console` and `ZipDemo`, which run in `ConsoleGallery` (linked with it for
+its blocking demos) but never block. Three more
 do, the network examples that block in `main()`, unchanged on every platform:
 
 - `OnlineResourceDemo` (`Apps/Console/OnlineResource`) fetches

@@ -169,18 +169,23 @@ set(EACP_WEB_LAUNCHER "${CMAKE_CURRENT_LIST_DIR}/Web/Launch.mjs"
 # EACP_WEB_COMPANION names a node script, that script is started first
 # (`node <script> serve`, printing a JSON line with a baseUrl) and the URL
 # appended to them. Both are read when the command is made. ARGUMENTS, given
-# after the mode, replace the property's (a gallery's --demo <name>).
+# after the mode, replace the property's (a gallery's --demo <name>), and
+# COMPANION the property's companion (one gallery demo's).
 #
 # An app linked with NESTED_PUMP needs JSPI, so its launcher, which runs it
 # under its own node in node mode, is the test node rather than the emulator.
 function(eacp_web_launch_command out_var target mode)
-    cmake_parse_arguments(PARSE_ARGV 3 LAUNCH "" "" "ARGUMENTS")
+    cmake_parse_arguments(PARSE_ARGV 3 LAUNCH "" "COMPANION" "ARGUMENTS")
     get_target_property(companion ${target} EACP_WEB_COMPANION)
     get_target_property(arguments ${target} EACP_WEB_LAUNCH_ARGUMENTS)
     get_target_property(nested_pump ${target} EACP_WEB_NESTED_PUMP)
 
     if (DEFINED LAUNCH_ARGUMENTS)
         set(arguments ${LAUNCH_ARGUMENTS})
+    endif ()
+
+    if (LAUNCH_COMPANION)
+        set(companion "${LAUNCH_COMPANION}")
     endif ()
     set(node ${CMAKE_CROSSCOMPILING_EMULATOR})
 
@@ -271,7 +276,8 @@ function(eacp_web_links_target out_var target library)
     set(${out_var} FALSE PARENT_SCOPE)
 endfunction()
 
-# eacp_web_add_app_tests(<target> [NAME <name>] [ARGUMENTS <arg>...])
+# eacp_web_add_app_tests(<target> [NAME <name>] [COMPANION <script.mjs>]
+#                        [ARGUMENTS <arg>...])
 #
 # An app that exits with its verdict as ctest entries: <name> under node,
 # the path an app takes with no browser around, and <name>Headless in
@@ -280,8 +286,10 @@ endfunction()
 # into it after it exited, which a debug build checks (ASSERTIONS). <name> is
 # <target> unless given; ARGUMENTS replace the target's launch arguments, which
 # is how one demo of a gallery is run (eacp_demo_launch, Apps/Gallery/Gallery.cmake).
+# COMPANION is started for these entries in place of the target's own, if any:
+# a test server whose URL the app takes as its last argument.
 function(eacp_web_add_app_tests target)
-    cmake_parse_arguments(PARSE_ARGV 1 TESTS "" "NAME" "ARGUMENTS")
+    cmake_parse_arguments(PARSE_ARGV 1 TESTS "" "NAME;COMPANION" "ARGUMENTS")
 
     if (NOT TESTS_NAME)
         set(TESTS_NAME ${target})
@@ -290,7 +298,11 @@ function(eacp_web_add_app_tests target)
     set(launch_arguments "")
 
     if (DEFINED TESTS_ARGUMENTS)
-        set(launch_arguments ARGUMENTS ${TESTS_ARGUMENTS})
+        list(APPEND launch_arguments ARGUMENTS ${TESTS_ARGUMENTS})
+    endif ()
+
+    if (TESTS_COMPANION)
+        list(APPEND launch_arguments COMPANION "${TESTS_COMPANION}")
     endif ()
 
     set(names ${TESTS_NAME})

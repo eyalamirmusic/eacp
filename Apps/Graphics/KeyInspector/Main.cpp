@@ -1,6 +1,8 @@
 #include <eacp/Core/App/Clipboard.h>
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <string>
 
 // Key events and the clipboard, made visible.
@@ -14,6 +16,8 @@
 // Cmd+C copies the log, Cmd+V pastes the clipboard into it, so the round trip
 // is exercised by hand as well as by the tests.
 
+namespace KeyInspectorDemo
+{
 using namespace eacp;
 
 namespace
@@ -247,8 +251,9 @@ struct KeyInspectorApp
     Graphics::Window window {host, windowOptions()};
 };
 } // namespace
+} // namespace KeyInspectorDemo
 
-int main()
+EACP_DEMO(KeyInspector)
 {
     return eacp::Apps::run<KeyInspectorApp>();
 }

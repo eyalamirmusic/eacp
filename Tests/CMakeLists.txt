@@ -150,43 +150,63 @@ if (EMSCRIPTEN)
         target_link_options(CpuComputeBench PRIVATE ${node_link_options})
     endif ()
 
+    # One example's entries, named after it: the gallery that runs it with it
+    # picked when it is a demo (eacp_demo_launch, Apps/Gallery/Gallery.cmake),
+    # else its own executable, or nothing when neither was built. Apps is
+    # configured before Tests, so every demo is known here.
+    function(eacp_web_add_example_tests example)
+        cmake_parse_arguments(PARSE_ARGV 1 EXAMPLE "" "COMPANION" "")
+        set(target "")
+        set(arguments "")
+
+        if (COMMAND eacp_demo_launch)
+            eacp_demo_launch(target arguments ${example})
+        endif ()
+
+        if (NOT target AND TARGET ${example})
+            set(target ${example})
+        endif ()
+
+        if (NOT target)
+            return()
+        endif ()
+
+        set(options NAME ${example})
+
+        if (arguments)
+            list(APPEND options ARGUMENTS ${arguments})
+        endif ()
+
+        if (EXAMPLE_COMPANION)
+            list(APPEND options COMPANION "${EXAMPLE_COMPANION}")
+        endif ()
+
+        eacp_web_add_app_tests(${target} ${options})
+    endfunction()
+
     # The example apps and the quit harnesses, built without JSPI as an app
     # is. HelloNetwork in a browser shows the browser's own rules - CORS,
     # forbidden headers, opaque redirects - that the node-run cases cannot; a
     # harness checks that a real exit with work in flight stays clean, and
     # NoPumpWaitHarness that a refused wait keeps its contract. Console and
-    # ZipDemo are examples of every platform, run unchanged.
-    foreach (app HelloLoop HelloNetwork QuitWithTimerHarness QuitWithFetchHarness
-            NoPumpWaitHarness Console ZipDemo WebWindowHarness)
-        if (TARGET ${app})
-            eacp_web_add_app_tests(${app})
-        endif ()
-    endforeach ()
-
-    # The network examples, which block in main() through the nested pump. Their
-    # <app>-run talks to the public hosts they default to; their ctest entries
-    # get the test server as a companion, whose URL they take as their last
-    # argument, so the entries run offline.
+    # ZipDemo are examples of every platform, run unchanged (in ConsoleGallery,
+    # which links JSPI for its nested-pump demos).
     # The GPU examples that compute and exit: under node, the path a page with
     # no WebGPU takes (no device, said once); in headless Chrome, the kernels
-    # on the real device, failing on any validation error it reports. They are
-    # demos of a gallery, so each entry runs it with that demo picked.
-    if (COMMAND eacp_demo_launch)
-        foreach (demo Compute AsyncCompute)
-            eacp_demo_launch(target arguments ${demo})
+    # on the real device, failing on any validation error it reports.
+    foreach (example HelloLoop QuitWithTimerHarness QuitWithFetchHarness
+            NoPumpWaitHarness Console ZipDemo WebWindowHarness Compute
+            AsyncCompute)
+        eacp_web_add_example_tests(${example})
+    endforeach ()
 
-            if (target)
-                eacp_web_add_app_tests(${target} NAME ${demo} ARGUMENTS ${arguments})
-            endif ()
-        endforeach ()
-    endif ()
-
-    foreach (app OnlineResourceDemo Http BasicHttp)
-        if (TARGET ${app})
-            set_target_properties(${app} PROPERTIES EACP_WEB_COMPANION
-                    "${PROJECT_SOURCE_DIR}/Tests/Network/Web/TestServer.mjs")
-            eacp_web_add_app_tests(${app})
-        endif ()
+    # The network examples: HelloNetwork, and the others, which block in main()
+    # through the nested pump. Their <app>-run talks to the public hosts they
+    # default to; their ctest entries get the test server as a companion, whose
+    # URL they take as their last argument, so the entries run offline.
+    foreach (example HelloNetwork OnlineResourceDemo Http BasicHttp)
+        eacp_web_add_example_tests(${example} COMPANION
+                "${PROJECT_SOURCE_DIR}/Tests/Network/Web/TestServer.mjs")
     endforeach ()
 
     # A C++ exception out of a main() suspended in a nested pump must abort at

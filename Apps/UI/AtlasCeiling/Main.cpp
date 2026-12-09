@@ -1,5 +1,7 @@
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -34,6 +36,8 @@
 // tabs and stacked shapes that reach the ceiling, which is why this demo is a
 // list forty rows long rather than a full window of vector art.
 
+namespace AtlasCeilingDemo
+{
 using namespace eacp;
 
 namespace
@@ -291,8 +295,9 @@ Graphics::WindowOptions makeOptions()
 }
 
 } // namespace
+} // namespace AtlasCeilingDemo
 
-int main()
+EACP_DEMO(AtlasCeiling)
 {
     return Graphics::runWindowedApp<DemoHost>(makeOptions());
 }

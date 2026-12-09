@@ -1,8 +1,12 @@
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <cmath>
 
+namespace TrayAppDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -251,8 +255,9 @@ struct TrayApp
     Window mainWindow {mainHost, getMainWindowOptions()};
     TrayIcon tray;
 };
+} // namespace TrayAppDemo
 
-int main()
+EACP_DEMO(TrayApp)
 {
     return eacp::Apps::run<TrayApp>();
 }

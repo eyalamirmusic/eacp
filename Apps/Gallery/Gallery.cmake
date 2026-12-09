@@ -18,15 +18,16 @@
 # launcher, listing each demo as an entry of its own, which opens the page with
 # ?arg=--demo&arg=<demo>. The demos go in two executables there, by what the
 # page needs: `Gallery` the windowed ones, and `ConsoleGallery` the CONSOLE
-# NESTED_PUMP ones, which need JSPI, so that a windowed demo does not ask the
-# browser for it. A demo with another combination of the two flags is an
-# executable of its own on the web.
+# ones, which links the nested pump and so needs JSPI, so that a windowed demo
+# does not ask the browser for it. A windowed NESTED_PUMP demo is an executable
+# of its own on the web.
 #
 # EACP_STANDALONE_DEMOS builds each demo as an executable of its own instead,
 # named after it, with a generated main(): what a debugger wants for one demo.
 # Android and iOS are always built that way, since an app started from the home
 # screen has no command line to pick a demo with, and so is a demo with
-# precompiled shaders (eacp_add_demo's SHADERS).
+# precompiled shaders (eacp_add_demo's SHADERS), one that says STANDALONE, and
+# on the web one with a COMPANION.
 option(EACP_STANDALONE_DEMOS "Build each gallery demo as an executable of its own" OFF)
 
 if (ANDROID OR IOS OR EACP_STANDALONE_DEMOS)
@@ -109,7 +110,9 @@ function(eacp_add_gallery_executables)
 endfunction()
 
 # The gallery a demo with these flags goes in, or empty for one built as an
-# executable of its own.
+# executable of its own. On the web that is the gallery that is CONSOLE when
+# the demo is and links its NESTED_PUMP when it has one: a plain CONSOLE demo
+# goes in ConsoleGallery too, and a windowed NESTED_PUMP one in neither.
 function(eacp_gallery_for_flags out_var flags)
     set(gallery "")
 
@@ -119,7 +122,25 @@ function(eacp_gallery_for_flags out_var flags)
         foreach (candidate IN LISTS galleries)
             get_property(accepted GLOBAL PROPERTY EACP_GALLERY_${candidate}_FLAGS)
 
-            if (NOT EMSCRIPTEN OR "${accepted}" STREQUAL "${flags}")
+            if (NOT EMSCRIPTEN)
+                set(gallery ${candidate})
+                break()
+            endif ()
+
+            set(demo_console OFF)
+            set(gallery_console OFF)
+
+            if ("CONSOLE" IN_LIST flags)
+                set(demo_console ON)
+            endif ()
+
+            if ("CONSOLE" IN_LIST accepted)
+                set(gallery_console ON)
+            endif ()
+
+            if (demo_console STREQUAL gallery_console
+                    AND (NOT "NESTED_PUMP" IN_LIST flags
+                         OR "NESTED_PUMP" IN_LIST accepted))
                 set(gallery ${candidate})
                 break()
             endif ()
@@ -155,10 +176,59 @@ function(eacp_gallery_module_library out_var gallery module)
     set(${out_var} ${library} PARENT_SCOPE)
 endfunction()
 
-# eacp_add_demo(<demo> SOURCES <files>... [CONSOLE] [NESTED_PUMP]
+# A gallery demo's PLIST pairs, kept for eacp_finish_galleries to give the
+# gallery: each key once, whichever demo gave it, and a second demo giving it
+# another value is an error, since the one executable can have only one.
+function(eacp_gallery_add_plist_entries gallery demo)
+    set(pairs "${ARGN}")
+
+    while (NOT "${pairs}" STREQUAL "")
+        list(POP_FRONT pairs key value)
+        set(property EACP_GALLERY_${gallery}_PLIST_${key})
+        get_property(known GLOBAL PROPERTY ${property} SET)
+
+        if (NOT known)
+            set_property(GLOBAL PROPERTY ${property} "${value}")
+            set_property(GLOBAL PROPERTY ${property}_DEMO ${demo})
+            set_property(GLOBAL APPEND PROPERTY EACP_GALLERY_${gallery}_PLIST_KEYS
+                    ${key})
+            continue()
+        endif ()
+
+        get_property(existing GLOBAL PROPERTY ${property})
+
+        if (NOT existing STREQUAL value)
+            get_property(owner GLOBAL PROPERTY ${property}_DEMO)
+            message(FATAL_ERROR "eacp_add_demo(${demo}): PLIST ${key} is "
+                    "'${value}', but ${owner} gave ${gallery} '${existing}'")
+        endif ()
+    endwhile ()
+endfunction()
+
+# The PLIST pairs every demo of <gallery> gave, on its executable.
+function(eacp_apply_gallery_plist gallery)
+    get_property(keys GLOBAL PROPERTY EACP_GALLERY_${gallery}_PLIST_KEYS)
+
+    if (NOT keys)
+        return()
+    endif ()
+
+    set(pairs "")
+
+    foreach (key IN LISTS keys)
+        get_property(value GLOBAL PROPERTY EACP_GALLERY_${gallery}_PLIST_${key})
+        list(APPEND pairs ${key} "${value}")
+    endforeach ()
+
+    eacp_add_plist_entries(${gallery} ${pairs})
+endfunction()
+
+# eacp_add_demo(<demo> SOURCES <files>... [CONSOLE] [NESTED_PUMP] [STANDALONE]
 #               [MODULE <module>] [LINKS <targets>...] [SHADERS <shader TUs>...]
 #               [DESCRIPTION <text>] [ICON <png>] [DISPLAY_NAME <name>]
-#               [BUNDLE_ID <id>])
+#               [BUNDLE_ID <id>] [ORIENTATION portrait|landscape]
+#               [PERMISSIONS <name>...] [PLIST <key> <value>...]
+#               [COMPANION <script.mjs>])
 #
 # Adds <demo>, whose sources define EACP_DEMO(<demo>), to the gallery, under
 # MODULE: the calling directory's name unless given, which is what the launcher
@@ -172,12 +242,24 @@ endfunction()
 # executable of its own: blobs embedded in the gallery would have every other
 # demo report each shader it compiles as a precompiled one missing, and fail
 # under EACP_REQUIRE_PRECOMPILED_SHADERS. DESCRIPTION is what the launcher,
-# --list and the web gallery show. ICON, DISPLAY_NAME and BUNDLE_ID are the
-# standalone executable's (eacp_add_app's); in the gallery its own hold.
+# --list and the web gallery show. ICON, DISPLAY_NAME, BUNDLE_ID, ORIENTATION
+# and PERMISSIONS are the standalone executable's (eacp_add_app's); in the
+# gallery its own hold, and the last two mean something on Android and iOS
+# only, where every demo is standalone.
+#
+# STANDALONE makes the demo an executable of its own everywhere, for one that
+# cannot share a process (a menu-bar app, say); it is a plain flag, so a caller
+# can pass it as a variable that is empty where it does not apply. COMPANION is
+# eacp_add_app's web companion script, and makes the demo standalone on the web,
+# where it is the executable's; elsewhere it is ignored.
+#
+# PLIST pairs are Info.plist entries (eacp_add_plist_entries): the demo's own
+# executable's when standalone, else its gallery's, gathered from every demo in
+# it, where two demos may give the same key only with the same value.
 function(eacp_add_demo demo)
-    cmake_parse_arguments(DEMO "CONSOLE;NESTED_PUMP"
-            "MODULE;DESCRIPTION;ICON;DISPLAY_NAME;BUNDLE_ID"
-            "SOURCES;LINKS;SHADERS" ${ARGN})
+    cmake_parse_arguments(DEMO "CONSOLE;NESTED_PUMP;STANDALONE"
+            "MODULE;DESCRIPTION;ICON;DISPLAY_NAME;BUNDLE_ID;ORIENTATION;COMPANION"
+            "SOURCES;LINKS;SHADERS;PLIST;PERMISSIONS" ${ARGN})
 
     if (NOT DEMO_SOURCES)
         message(FATAL_ERROR "eacp_add_demo(${demo}): SOURCES is required")
@@ -186,6 +268,13 @@ function(eacp_add_demo demo)
     if (DEMO_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "eacp_add_demo(${demo}): unknown arguments "
                 "${DEMO_UNPARSED_ARGUMENTS}")
+    endif ()
+
+    list(LENGTH DEMO_PLIST plist_count)
+    math(EXPR plist_remainder "${plist_count} % 2")
+
+    if (plist_remainder)
+        message(FATAL_ERROR "eacp_add_demo(${demo}): PLIST expects key value pairs")
     endif ()
 
     get_property(taken GLOBAL PROPERTY EACP_DEMO_${demo}_MODULE SET)
@@ -212,22 +301,34 @@ function(eacp_add_demo demo)
 
     eacp_gallery_for_flags(gallery "${flags}")
 
-    if (NOT gallery OR DEMO_SHADERS)
+    if (EMSCRIPTEN AND DEMO_COMPANION)
+        set(DEMO_STANDALONE ON)
+    endif ()
+
+    if (NOT gallery OR DEMO_SHADERS OR DEMO_STANDALONE)
         set_property(GLOBAL PROPERTY EACP_DEMO_${demo}_TARGET ${demo})
         set(main "${CMAKE_CURRENT_BINARY_DIR}/${demo}-Demo/Main.cpp")
         eacp_write_demo_main("${main}" ${demo})
 
         set(identity "")
 
-        foreach (key DESCRIPTION ICON DISPLAY_NAME BUNDLE_ID)
+        foreach (key DESCRIPTION ICON DISPLAY_NAME BUNDLE_ID ORIENTATION COMPANION)
             if (DEMO_${key})
                 list(APPEND identity ${key} "${DEMO_${key}}")
             endif ()
         endforeach ()
 
+        if (DEMO_PERMISSIONS)
+            list(APPEND identity PERMISSIONS ${DEMO_PERMISSIONS})
+        endif ()
+
         eacp_add_app(${demo} ${DEMO_SOURCES} "${main}" ${flags} ${identity})
         target_link_libraries(${demo} PRIVATE eacp-gallery ${DEMO_LINKS})
         eacp_demo_app_settings(${demo} "${DEMO_CONSOLE}")
+
+        if (DEMO_PLIST)
+            eacp_add_plist_entries(${demo} ${DEMO_PLIST})
+        endif ()
 
         if (DEMO_SHADERS)
             eacp_add_precompiled_shaders(${demo} SOURCES ${DEMO_SHADERS})
@@ -236,6 +337,7 @@ function(eacp_add_demo demo)
         return()
     endif ()
 
+    eacp_gallery_add_plist_entries(${gallery} ${demo} ${DEMO_PLIST})
     eacp_gallery_module_library(library ${gallery} "${DEMO_MODULE}")
     target_sources(${library} PRIVATE ${DEMO_SOURCES})
     target_link_libraries(${library} PUBLIC ${DEMO_LINKS})
@@ -329,6 +431,7 @@ function(eacp_finish_galleries)
 
     foreach (gallery IN LISTS galleries)
         eacp_write_gallery_main(${gallery})
+        eacp_apply_gallery_plist(${gallery})
     endforeach ()
 endfunction()
 

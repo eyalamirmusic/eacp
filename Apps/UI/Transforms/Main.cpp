@@ -1,6 +1,8 @@
 #include <eacp/Core/App/Args.h>
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <cmath>
 #include <string>
 
@@ -22,6 +24,8 @@
 // the box happens to sit -- and a layer inside another one composites the same
 // wherever the outer one put it, which is the bottom-right pair.
 
+namespace TransformsDemo
+{
 using namespace eacp;
 
 namespace
@@ -332,8 +336,9 @@ int snapshot(const FilePath& path)
     return 0;
 }
 } // namespace
+} // namespace TransformsDemo
 
-int main(int argc, char** argv)
+EACP_DEMO(Transforms)
 {
     auto snapshotPath = FilePath {};
 

@@ -1,3 +1,4 @@
+#include <Gallery/Demo.h>
 #include <Miro/Reflect.h>
 #include <eacp/Core/App/Args.h>
 #include <eacp/Network/Network.h>
@@ -7,14 +8,17 @@
 // printed: httpbingo.org by default, which sends CORS headers and takes the ten
 // at once, or the httpbin-compatible server given as the argument. Exits 1 if
 // any request failed.
+namespace BasicHttpDemo
+{
 struct Req
 {
     std::string text;
 
     MIRO_REFLECT(text)
 };
+} // namespace BasicHttpDemo
 
-int main(int argc, char** argv)
+EACP_DEMO(BasicHttp)
 {
     auto server = std::string {"https://httpbingo.org"};
 

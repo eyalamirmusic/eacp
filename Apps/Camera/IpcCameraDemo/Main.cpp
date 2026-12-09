@@ -9,6 +9,8 @@
 #include <optional>
 #include <string>
 
+#include <Gallery/Demo.h>
+
 // One camera, two processes. The first instance claims the channel name,
 // opens the camera and shows it locally through CameraView's zero-copy
 // path, then launches this same executable again; the second instance
@@ -21,6 +23,8 @@
 // Frames ride the raw Messenger, not the RPC bridge: megabytes of pixels
 // are exactly what the length-prefixed binary framing is for, and exactly
 // what JSON is not.
+namespace IpcCameraDemoDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -395,6 +399,7 @@ struct IpcCameraApp
 
         auto options = Processes::ProcessOptions {};
         options.executable = arguments[0];
+        options.arguments = Gallery::relaunchArguments();
         options.captureOutput = false;
         child.emplace(std::move(options));
     }
@@ -434,8 +439,9 @@ struct IpcCameraApp
     std::optional<Threads::Timer> quitTimer;
     std::optional<Time::Deadline> quitDeadline;
 };
+} // namespace IpcCameraDemoDemo
 
-int main(int argc, char* argv[])
+EACP_DEMO(IpcCameraDemo)
 {
     return Apps::run<IpcCameraApp>(argc, argv);
 }

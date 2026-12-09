@@ -1,5 +1,9 @@
 #include <eacp/WebView/WebView.h>
 
+#include <Gallery/Demo.h>
+
+namespace FancyWindowDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -194,8 +198,9 @@ struct MyApp
     RootView rootView;
     Window window {rootView, getOptions()};
 };
+} // namespace FancyWindowDemo
 
-int main()
+EACP_DEMO(FancyWindow)
 {
     return eacp::Apps::run<MyApp>();
 }

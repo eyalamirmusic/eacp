@@ -2,11 +2,12 @@
 // The mirror image of TcpClient - together they exercise both halves of the
 // library with no external server. Ctrl-C to stop.
 
+#include <Gallery/Demo.h>
 #include <eacp/Network/Network.h>
 
 #include <iostream>
 
-int main()
+EACP_DEMO(TcpServer)
 {
     try
     {

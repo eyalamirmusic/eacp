@@ -18,7 +18,7 @@ struct PluginApp
         window.setTitle("WebViewReactAnim (plugin)");
     }
 
-    Api::Clock clock;
+    WebViewReactAnimDemo::Api::Clock clock;
     WebView webView {embeddedOptions("ReactAnimApp")};
     WebViewBridge transport {webView};
     Window window {webView};

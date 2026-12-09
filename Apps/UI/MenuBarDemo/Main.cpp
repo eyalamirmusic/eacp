@@ -1,5 +1,7 @@
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <string>
 
 // One Graphics::MenuBar handed to setApplicationMenuBar, and the state its
@@ -12,6 +14,8 @@
 // Show Grid ticks as the grid comes and goes. Each shortcut (Ctrl+I, Ctrl+G,
 // Ctrl+Q on Linux and Windows; Cmd on macOS) does what its item does.
 
+namespace MenuBarDemoDemo
+{
 using namespace eacp;
 
 namespace
@@ -177,8 +181,9 @@ struct App
     Graphics::Window window {host, makeOptions()};
 };
 } // namespace
+} // namespace MenuBarDemoDemo
 
-int main()
+EACP_DEMO(MenuBarDemo)
 {
     return eacp::Apps::run<App>();
 }

@@ -1,5 +1,9 @@
 #include <eacp/WebView/WebView.h>
 
+#include <Gallery/Demo.h>
+
+namespace WebViewCameraDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -157,8 +161,9 @@ struct MyApp
     WebView webView;
     Window window {webView};
 };
+} // namespace WebViewCameraDemo
 
-int main()
+EACP_DEMO(WebViewCamera)
 {
     return eacp::Apps::run<MyApp>();
 }

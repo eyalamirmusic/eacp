@@ -27,6 +27,11 @@
 # those two args become optional and ignored. SOURCES then carry the
 # plugin's exported entry points instead of main().
 #
+# LIBRARY_ONLY (with APP_HEADER, not with PLUGIN) builds ${TARGET}_app
+# and no executable, for a caller whose main() lives elsewhere, such as
+# a gallery demo linking ${TARGET}_app. SOURCES, BUNDLE_ID and
+# BUNDLE_NAME are then not needed and are ignored.
+#
 # Usage (library mode):
 #   eacp_add_webview_app(<TARGET>
 #       APP_HEADER      <header>          # header containing the app struct
@@ -46,6 +51,7 @@
 #       [REACT]                           # emit React hook bindings
 #       [PLUGIN]                          # build an eacp plugin (MODULE)
 #                                         # instead of an executable
+#       [LIBRARY_ONLY]                    # build ${TARGET}_app alone
 #   )
 #
 # LINK_LIBRARIES is for native libraries the app's API/command headers
@@ -58,14 +64,23 @@
 # in one shot, so callers don't have to reach into the generated
 # ${TARGET}Schema_Codegen target by hand.
 function(eacp_add_webview_app TARGET)
-    set(options REACT PLUGIN)
+    set(options REACT PLUGIN LIBRARY_ONLY)
     set(oneValueArgs WEB_DIR BUNDLE_ID BUNDLE_NAME NAMESPACE CATEGORY SCHEMA_NAME
             PACKAGE_MANAGER APP_HEADER)
     set(multiValueArgs SOURCES COMMAND_SOURCES SCHEMA_FORMATS API API_HEADER
             LINK_LIBRARIES)
     cmake_parse_arguments(ARG "${options}" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
 
-    if (NOT ARG_SOURCES)
+    if (ARG_LIBRARY_ONLY)
+        if (NOT ARG_APP_HEADER)
+            message(FATAL_ERROR "eacp_add_webview_app(${TARGET}): LIBRARY_ONLY "
+                    "needs APP_HEADER")
+        endif ()
+        if (ARG_PLUGIN)
+            message(FATAL_ERROR "eacp_add_webview_app(${TARGET}): LIBRARY_ONLY "
+                    "and PLUGIN are mutually exclusive")
+        endif ()
+    elseif (NOT ARG_SOURCES)
         message(FATAL_ERROR "eacp_add_webview_app(${TARGET}): SOURCES is required")
     endif ()
     if (ARG_COMMAND_SOURCES AND ARG_API)
@@ -81,10 +96,14 @@ function(eacp_add_webview_app TARGET)
     if (NOT ARG_WEB_DIR)
         message(FATAL_ERROR "eacp_add_webview_app(${TARGET}): WEB_DIR is required")
     endif ()
-    if (NOT ARG_BUNDLE_ID AND NOT ARG_PLUGIN)
+    set(MAKES_EXECUTABLE ON)
+    if (ARG_PLUGIN OR ARG_LIBRARY_ONLY)
+        set(MAKES_EXECUTABLE OFF)
+    endif ()
+    if (NOT ARG_BUNDLE_ID AND MAKES_EXECUTABLE)
         message(FATAL_ERROR "eacp_add_webview_app(${TARGET}): BUNDLE_ID is required")
     endif ()
-    if (NOT ARG_BUNDLE_NAME AND NOT ARG_PLUGIN)
+    if (NOT ARG_BUNDLE_NAME AND MAKES_EXECUTABLE)
         message(FATAL_ERROR "eacp_add_webview_app(${TARGET}): BUNDLE_NAME is required")
     endif ()
     if (NOT ARG_NAMESPACE)
@@ -104,7 +123,8 @@ function(eacp_add_webview_app TARGET)
     endif ()
 
     set(TS_GENERATED_DIR "${ARG_WEB_DIR}/src/generated")
-    set(CPP_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/cpp-generated")
+    # Per target, since one directory can declare several apps.
+    set(CPP_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/${TARGET}-cpp-generated")
 
     # Library mode adds a STATIC ${TARGET}_app carrying everything the
     # test target needs to link. The executable links it for the
@@ -132,10 +152,12 @@ function(eacp_add_webview_app TARGET)
             # not on Linux).
             set_target_properties(${APP_LIB_TARGET} PROPERTIES
                     POSITION_INDEPENDENT_CODE ON)
-        else ()
+        elseif (NOT ARG_LIBRARY_ONLY)
             add_executable(${TARGET} ${ARG_SOURCES})
         endif ()
-        target_link_libraries(${TARGET} PRIVATE ${APP_LIB_TARGET})
+        if (NOT ARG_LIBRARY_ONLY)
+            target_link_libraries(${TARGET} PRIVATE ${APP_LIB_TARGET})
+        endif ()
     else ()
         # Legacy single-target layout.
         set(APP_LIB_TARGET "${TARGET}")
@@ -280,7 +302,7 @@ function(eacp_add_webview_app TARGET)
     # Bundle + GUI-subsystem setup only makes sense for executables. A plugin
     # is a plain MODULE the host dlopens — eacp_add_plugin already applied
     # the default target settings (hidden visibility included).
-    if (NOT ARG_PLUGIN)
+    if (MAKES_EXECUTABLE)
         set_target_properties(${TARGET} PROPERTIES
                 MACOSX_BUNDLE TRUE
                 MACOSX_BUNDLE_BUNDLE_NAME "${ARG_BUNDLE_NAME}"

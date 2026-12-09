@@ -8,7 +8,6 @@ namespace GPUComponentsDemo
 {
 namespace
 {
-constexpr auto pi = 3.14159265f;
 constexpr int particleCount = 6000;
 constexpr auto particleBytes = (int) sizeof(Particle) * particleCount;
 constexpr int maxRings = 12;
@@ -142,8 +141,6 @@ OwningPointer<DemoTile> makeTile(TileKind kind)
 
     return tile;
 }
-
-constexpr int fpsChoices[] = {0, 15, 30, 60};
 } // namespace
 
 TileCounters& tileCounters()

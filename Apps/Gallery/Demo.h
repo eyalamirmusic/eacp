@@ -2,6 +2,7 @@
 
 #include <eacp/Core/Utils/Containers.h>
 
+#include <string>
 #include <string_view>
 
 // One demo of the example gallery: what eacp_add_demo (Apps/Gallery/Gallery.cmake)
@@ -50,7 +51,9 @@ using LauncherMain = int (*)(Span<const Demo> demos, int argc, char** argv);
 
 // The gallery's main(): `--demo <name>` runs that demo with the arguments after
 // it and `--list` prints the demos. With neither, the launcher opens where there
-// is one; where there is none, the list is printed and the first demo runs.
+// is one; where there is none, the list is printed and the first demo runs. A
+// demo run so takes its own name as the app's (Platform::overrideAppName), so
+// its app folders and WebView2 data are its own, as when it was built alone.
 int runGallery(std::string_view galleryName,
                Span<const Demo> demos,
                int argc,
@@ -59,6 +62,14 @@ int runGallery(std::string_view galleryName,
 
 // The main() of a demo built as an executable of its own (EACP_STANDALONE_DEMOS).
 int runStandalone(const Demo& demo, int argc, char** argv);
+
+// Whether the running demo was picked from a gallery rather than built alone.
+bool isInGallery();
+
+// What a demo that starts its own executable again (Files::executablePath() or
+// argv[0]) passes first so the child runs it rather than the launcher:
+// {"--demo", <name>} in a gallery, nothing standalone.
+Vector<std::string> relaunchArguments();
 } // namespace eacp::Gallery
 
 #define EACP_DEMO(Name)                                                          \
