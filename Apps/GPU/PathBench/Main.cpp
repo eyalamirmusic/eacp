@@ -201,19 +201,51 @@ double cpuMilliseconds(GPUWidgets::PathRasterizer& rasterizer,
     return stopwatch.elapsedMilliseconds() / (double) repetitions;
 }
 
-// One command buffer submitted and waited on with nothing in it. Every GPU
-// figure below rides on top of this, and at UI scale it is most of what a naive
-// reading would call the GPU's time - so it is measured and subtracted rather
-// than left to flatter the comparison.
+// The least a dispatch can be: one thread group, each thread writing its index.
+struct FloorKernel final : GPU::ComputeProgram
+{
+    GPU::Uniform<GPU::OutputBuffer> output;
+    EACP_SHADER(output)
+
+    FloorKernel()
+    {
+        compile();
+        prepare();
+    }
+
+    void define() override
+    {
+        auto at = threadId();
+        write(output, at, toFloat(at));
+    }
+};
+
+// One command buffer submitted and waited on, holding one trivial dispatch.
+// Every GPU figure below rides on top of this, and at UI scale it is most of
+// what a naive reading would call the GPU's time - so it is measured and
+// subtracted rather than left to flatter the comparison.
+//
+// Not an empty buffer: every backend submits and waits on one, but a driver may
+// signal its completion without the GPU ever running anything. An empty floor
+// was 2-20 us depending on the driver, a tenth or less of a real round trip.
 double submitFloor()
 {
-    auto once = []
+    constexpr auto threads = GPU::ComputePass::threadGroupWidth;
+
+    auto kernel = FloorKernel {};
+    auto target = GPU::Buffer {GPU::Device::shared(),
+                               nullptr,
+                               threads * (std::int64_t) sizeof(float),
+                               GPU::BufferUsage::Storage};
+    kernel.output = target;
+
+    auto once = [&]
     {
         auto commands = GPU::Device::shared().makeCommandBuffer();
 
         {
             auto pass = commands.beginCompute();
-            (void) pass;
+            pass.dispatch(kernel, threads);
         }
 
         commands.commit();
