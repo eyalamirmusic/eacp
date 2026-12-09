@@ -45,6 +45,12 @@ struct EventLoopState
     // (which never sets it) can't quit the host's loop.
     std::atomic<DWORD> loopThreadId {0};
 
+    // True while this copy's run() pumps. Only then is there an outer loop to
+    // take a WM_QUIT: with none, a pump re-posts it on its way out and it
+    // stays queued, so every later runFor ends at once and WM_TIMER, which
+    // the system generates only after WM_QUIT, never fires again.
+    std::atomic<bool> rootRunActive {false};
+
     // Message-only window that EventLoop::call posts WM_EACP_RUN_PENDING to.
     // Owned by the loop thread (created in initLoopThread, destroyed in
     // run()'s teardown). Read from worker threads in EventLoop::call —
@@ -460,6 +466,7 @@ void EventLoop::run()
     // id rides along because WM_QUIT must target the pumping thread.
     setEnv("EACP_ROOT_LOOP", "1");
     setEnv("EACP_ROOT_LOOP_THREAD", std::to_string(GetCurrentThreadId()));
+    getEventLoopState().rootRunActive = true;
 
     // Outer run exits only on WM_QUIT — never on WM_EACP_STOP_LOOP, so
     // nested runFor calls can settle without taking the whole process
@@ -486,6 +493,7 @@ void EventLoop::run()
     }
 
     setEnv("EACP_ROOT_LOOP", "0");
+    getEventLoopState().rootRunActive = false;
     getEventLoopState().loopThreadId = 0;
     destroyMessageWindow();
 
@@ -527,15 +535,27 @@ bool EventLoop::runFor(Time::MS timeout)
     return false;
 }
 
+static void postToLoopThread(UINT message)
+{
+    if (auto id = getEventLoopState().loopThreadId.load())
+        PostThreadMessageW(id, message, 0, 0);
+}
+
+// Under run(), WM_QUIT: GetMessage in run() returns 0, and inner runFor calls
+// see it too and unwind, re-posting it so the outer run still gets it. With
+// only runFor pumping there is no run() to take it, so the pump is stopped as
+// on macOS and Linux, leaving nothing queued for later ones.
+static void stopOutermostPump()
+{
+    if (getEventLoopState().rootRunActive)
+        postToLoopThread(WM_QUIT);
+    else if (runForDepthInProcess > 0)
+        postToLoopThread(WM_EACP_STOP_LOOP);
+}
+
 void EventLoop::quit()
 {
-    // Outer-run quit: post WM_QUIT so GetMessage in run() returns 0
-    // and the loop exits. Inner runFor calls will also see it (via
-    // PeekMessage) and unwind, re-posting WM_QUIT on their way out so
-    // the outer run still gets it.
-    auto id = getEventLoopState().loopThreadId.load();
-    if (id != 0)
-        PostThreadMessageW(id, WM_QUIT, 0, 0);
+    stopOutermostPump();
 }
 
 bool isEventLoopRunning()
@@ -584,18 +604,13 @@ void EventLoop::call(Callback func)
 // signalling that the result is ready). When called from inside a
 // nested runFor we only unwind that inner pump, leaving the outer
 // run() alive so Apps::quit's queued stop still has a chance to run;
-// when called from outside any runFor we PostQuitMessage so the
-// outer run exits.
+// when called from outside any runFor the outer run exits.
 void stopEventLoop()
 {
-    auto id = getEventLoopState().loopThreadId.load();
-    if (id == 0)
-        return;
-
     if (runForDepth > 0)
-        PostThreadMessageW(id, WM_EACP_STOP_LOOP, 0, 0);
+        postToLoopThread(WM_EACP_STOP_LOOP);
     else
-        PostThreadMessageW(id, WM_QUIT, 0, 0);
+        stopOutermostPump();
 }
 
 void scheduleStartup(const Callback& func)
