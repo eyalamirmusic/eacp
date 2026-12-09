@@ -1,5 +1,3 @@
-set(CMAKE_FOLDER Examples/WebView)
-
 # The WebView demos, in the example gallery under WebView
 # (Apps/Gallery/Gallery.cmake): `Gallery --demo Browser` runs one directly.
 #

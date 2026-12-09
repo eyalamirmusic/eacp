@@ -1,5 +1,3 @@
-set(CMAKE_FOLDER Examples/Network)
-
 # The network demos, in the example gallery under Network
 # (Apps/Gallery/Gallery.cmake), each printing as it goes.
 

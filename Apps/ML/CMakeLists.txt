@@ -1,5 +1,3 @@
-set(CMAKE_FOLDER Examples/ML)
-
 # The spike stays an executable of its own: its macOS 14.4 deployment target
 # and ARC flags would otherwise apply to the whole gallery.
 add_subdirectory(Spike)

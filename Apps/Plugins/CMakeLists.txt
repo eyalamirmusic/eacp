@@ -1,5 +1,3 @@
-set(CMAKE_FOLDER Examples/Plugins)
-
 # Host and plugin each draw a GPUView, so a window and a device are the whole
 # of what the pair needs - the same everywhere the graphics modules build. The
 # plugins stay modules of their own; each host is a demo in the gallery, its

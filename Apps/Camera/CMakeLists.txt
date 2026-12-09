@@ -1,5 +1,3 @@
-set(CMAKE_FOLDER Examples/Camera)
-
 # The camera demos, in the example gallery under Camera
 # (Apps/Gallery/Gallery.cmake): `Gallery --demo CameraViewDemo` runs one. macOS
 # grants the camera (TCC) only to a bundle that says why it wants it, hence the

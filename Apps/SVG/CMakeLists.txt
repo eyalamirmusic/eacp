@@ -1,5 +1,3 @@
-set(CMAKE_FOLDER Examples/SVG)
-
 # The SVG demo, in the example gallery under SVG (Apps/Gallery/Gallery.cmake).
 
 eacp_add_demo(SVG

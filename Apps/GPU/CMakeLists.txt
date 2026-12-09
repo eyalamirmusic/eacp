@@ -1,5 +1,3 @@
-set(CMAKE_FOLDER Examples/GPU)
-
 # The GPU demos, in the example gallery under GPU (Apps/Gallery/Gallery.cmake):
 # `Gallery` opens the launcher, `Gallery --demo Teapot` runs one directly.
 

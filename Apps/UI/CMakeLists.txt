@@ -1,5 +1,3 @@
-set(CMAKE_FOLDER Examples/UI)
-
 # The component-tier demos, in the example gallery under UI
 # (Apps/Gallery/Gallery.cmake): `Gallery --demo WidgetGallery 1` runs one
 # directly, with its own arguments after its name.

@@ -1,5 +1,3 @@
-set(CMAKE_FOLDER Examples/Video)
-
 # The video demos, in the example gallery under Video
 # (Apps/Gallery/Gallery.cmake): `Gallery --demo PlayingHeavyContent` runs one.
 

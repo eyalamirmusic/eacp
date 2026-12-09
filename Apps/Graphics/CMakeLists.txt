@@ -1,5 +1,3 @@
-set(CMAKE_FOLDER Examples/Graphics)
-
 # The Graphics demos, in the example gallery under Graphics
 # (Apps/Gallery/Gallery.cmake): `Gallery --demo Todo` runs one directly.
 
