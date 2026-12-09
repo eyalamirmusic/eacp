@@ -22,10 +22,10 @@
 // None of that reaches a caller. The whole of it is
 // Text::registerMemoryFont(bytes, size) — which copies the bytes and hands
 // back the family the platform filed the face under, not necessarily the name
-// the file was known by — and then Text::Font::weight, or the FontVariant a
-// shape() takes, on every request. The rasterizer asks the face's own axes
-// only for what matching a face could not supply, and the atlas keys on the
-// variant, so two weights of one file are two cache entries and not one.
+// the file was known by — and then Text::Font::weight on every request. The
+// rasterizer asks the face's own axes only for what matching a face could not
+// supply, and the atlas keys on the variant, so two weights of one file are
+// two cache entries and not one.
 //
 // The left and right arrows (or - and =) move the live row's weight. In steps
 // of a hundred, because Font::variant() rounds a weight to the nearest of
@@ -100,13 +100,12 @@ const std::optional<Text::RegisteredFont>& embeddedFont()
     return registered;
 }
 
-// One string of the frame, so that the walk which asks the atlas for glyphs
-// and the walk which draws them are the same walk.
-enum class Pass
+Text::Font specimenFont(const std::string& family, int weight)
 {
-    collect,
-    draw
-};
+    auto font = Text::Font {family, specimenPointSize};
+    font.weight = weight;
+    return font;
+}
 
 struct VariableFontView final : GPU::GPUView
 {
@@ -131,92 +130,8 @@ struct VariableFontView final : GPU::GPUView
                       note}};
     }
 
-    // The atlas has to rasterize at the display's real scale, so it is built
-    // once the view knows what that is - and told about a move to a display
-    // with a different one.
-    void ensureAtlas()
-    {
-        const auto scale = backingScale();
-
-        if (atlas && builtAtScale == scale)
-            return;
-
-        auto request = Text::FontRequest {};
-        request.family = Text::defaultMonospaceFamily();
-        request.pointSize = notePointSize;
-        request.scale = scale;
-
-        if (atlas)
-        {
-            atlas->setScale(scale);
-            builtAtScale = scale;
-            return;
-        }
-
-        if (!Text::GlyphRasterizer {request}.isValid())
-            return;
-
-        atlas = makeOwned<Text::GlyphAtlas>(
-            Text::rasterizerFaceFactory(), request, 512, 4096);
-
-        if (const auto& registered = embeddedFont())
-            variableFace =
-                atlas->findOrAddFace(registered->family, specimenPointSize);
-
-        staticFace = atlas->findOrAddFace(staticFamily(), specimenPointSize);
-        builtAtScale = scale;
-
-        measureColumns();
-    }
-
-    // The specimen is not the same width at every weight or in either family,
-    // so the second column starts past the widest any row will be.
-    void measureColumns()
-    {
-        auto widest = 0.f;
-
-        for (const auto weight: weights)
-        {
-            const auto variant = Text::FontVariant {weight, false};
-
-            if (variableFace >= 0)
-                widest = std::max(
-                    widest, atlas->shape(specimen, variant, variableFace).advance);
-
-            widest = std::max(widest,
-                              atlas->shape(specimen, variant, staticFace).advance);
-        }
-
-        specimenColumn = margin + labelColumnWidth;
-        staticColumn = specimenColumn + widest + columnGap;
-    }
-
     void resized() override { repaint(); }
-
-    // The size both renderers project from, taken off the frame each time: it
-    // is a uniform on each rather than anything they compiled, and read there it
-    // is always the size of the target being drawn into.
-    void ensureRenderers(Graphics::Point size)
-    {
-        if (size.x <= 0.f || size.y <= 0.f)
-            return;
-
-        if (sprites)
-            sprites->setLogicalSize(size);
-        else
-            sprites.emplace(size, sampleCount());
-
-        if (!glyphs)
-            glyphs.emplace();
-
-        glyphs->setViewportSize(size);
-    }
-
-    void backingScaleChanged() override
-    {
-        ensureAtlas();
-        repaint();
-    }
+    void backingScaleChanged() override { repaint(); }
 
     void keyDown(const Graphics::KeyEvent& event) override
     {
@@ -238,101 +153,67 @@ struct VariableFontView final : GPU::GPUView
         repaint();
     }
 
-    float widthOf(std::string_view text, int face, const Text::FontVariant& variant)
+    // The specimen is not the same width at every weight or in either family,
+    // so the second column starts past the widest any row will be.
+    void measureColumns()
     {
-        return atlas->shape(text, variant, face).advance;
+        auto widest = widestSpecimen(staticFamily());
+
+        if (const auto& registered = embeddedFont())
+            widest = std::max(widest, widestSpecimen(registered->family));
+
+        staticColumn = specimenColumn + widest + columnGap;
     }
 
-    // Shapes one string through the atlas and places each glyph by its own
-    // bearings. Returns the pen position it ended at.
-    float drawText(std::string_view text,
-                   int face,
-                   const Text::FontVariant& variant,
-                   float x,
-                   float baseline,
-                   const Graphics::Color& color,
-                   Pass pass)
+    float widestSpecimen(const std::string& family)
     {
-        const auto shaped = atlas->shape(text, variant, face);
+        auto widest = 0.f;
 
-        if (pass == Pass::collect)
-            return x + shaped.advance;
+        for (const auto weight: weights)
+            widest = std::max(widest,
+                              text.measure(specimen, specimenFont(family, weight)));
 
-        for (const auto& placed: shaped.glyphs)
-        {
-            const auto& glyph = placed.slot;
-
-            if (!glyph.valid || glyph.empty)
-                continue;
-
-            const auto destination =
-                Graphics::Rect {x + placed.pen.x + glyph.offset.x,
-                                baseline + placed.pen.y + glyph.offset.y,
-                                glyph.src.w / builtAtScale,
-                                glyph.src.h / builtAtScale};
-
-            glyphs->add(destination,
-                        glyph.src,
-                        color,
-                        glyph.format == Text::GlyphFormat::Color);
-        }
-
-        return x + shaped.advance;
+        return widest;
     }
 
-    void drawRow(int weight, float top, float rowHeight, bool live, Pass pass)
+    void drawRow(int weight, float top, float rowHeight, bool live)
     {
-        const auto variant = Text::FontVariant {weight, false};
-        const auto metrics = atlas->metrics(variant, staticFace);
+        const auto staticFont = specimenFont(staticFamily(), weight);
+        const auto metrics = text.metrics(staticFont);
         const auto baseline =
             top + (rowHeight - metrics.lineHeight()) * 0.5f + metrics.ascent;
 
-        if (pass == Pass::draw)
-            sprites->fillRect({0.f, top, sprites->getLogicalSize().x, rowHeight},
-                              live ? liveRowFill : rowFill);
+        sprites->fillRect({0.f, top, sprites->getLogicalSize().x, rowHeight},
+                          live ? liveRowFill : rowFill);
 
         const auto label = std::to_string(weight);
-        const auto labelVariant = Text::FontVariant {};
         const auto labelRight = margin + labelColumnWidth - columnGap * 0.4f;
 
-        drawText(label,
-                 labelFace,
-                 labelVariant,
-                 labelRight - widthOf(label, labelFace, labelVariant),
-                 baseline,
-                 live ? heading : note,
-                 pass);
+        text.draw(label,
+                  {labelRight - text.measure(label), baseline},
+                  live ? heading : note);
 
-        if (variableFace >= 0)
-            drawText(specimen,
-                     variableFace,
-                     variant,
-                     specimenColumn,
-                     baseline,
-                     ink,
-                     pass);
+        if (const auto& registered = embeddedFont())
+            text.draw(specimen,
+                      {specimenColumn, baseline},
+                      ink,
+                      specimenFont(registered->family, weight));
 
-        drawText(specimen, staticFace, variant, staticColumn, baseline, ink, pass);
+        text.draw(specimen, {staticColumn, baseline}, ink, staticFont);
     }
 
-    void layOutFrame(Pass pass)
+    void layOutFrame()
     {
-        const auto noteMetrics = atlas->metrics(Text::FontVariant {}, labelFace);
-        const auto noteHeight = noteMetrics.lineHeight() * 1.5f;
+        const auto noteHeight = text.lineHeight() * 1.5f;
+        const auto noteAscent = text.ascent();
         const auto rowHeight =
-            atlas->metrics(Text::FontVariant {}, staticFace).lineHeight() * 1.4f;
+            text.lineHeight(Text::Font {staticFamily(), specimenPointSize}) * 1.4f;
 
         auto y = margin;
 
         for (const auto& line: notes)
         {
-            drawText(line.text,
-                     labelFace,
-                     {},
-                     margin,
-                     y + noteMetrics.ascent,
-                     line.color,
-                     pass);
+            text.draw(line.text, {margin, y + noteAscent}, line.color);
             y += noteHeight;
         }
 
@@ -343,70 +224,56 @@ struct VariableFontView final : GPU::GPUView
             registered ? registered->family + " - one file, wght 100 to 900"
                        : std::string {"(not registered)"};
 
-        drawText(variableHeading,
-                 labelFace,
-                 {},
-                 specimenColumn,
-                 y + noteMetrics.ascent,
-                 heading,
-                 pass);
-        drawText(std::string {staticFamily()} + " - the faces the family has",
-                 labelFace,
-                 {},
-                 staticColumn,
-                 y + noteMetrics.ascent,
-                 heading,
-                 pass);
+        text.draw(variableHeading, {specimenColumn, y + noteAscent}, heading);
+        text.draw(std::string {staticFamily()} + " - the faces the family has",
+                  {staticColumn, y + noteAscent},
+                  heading);
 
         y += noteHeight;
 
         for (const auto weight: weights)
         {
-            drawRow(weight, y, rowHeight, false, pass);
+            drawRow(weight, y, rowHeight, false);
             y += rowHeight;
         }
 
         y += noteHeight * 0.5f;
 
-        drawText("Live row - left and right arrows, or - and =, move it by 100",
-                 labelFace,
-                 {},
-                 specimenColumn,
-                 y + noteMetrics.ascent,
-                 heading,
-                 pass);
+        text.draw("Live row - left and right arrows, or - and =, move it by 100",
+                  {specimenColumn, y + noteAscent},
+                  heading);
 
         y += noteHeight;
 
-        drawRow(liveWeight, y, rowHeight, true, pass);
+        drawRow(liveWeight, y, rowHeight, true);
     }
 
     void render(GPU::Frame& frame) override
     {
-        ensureAtlas();
-        ensureRenderers(frame.logicalSize());
-
+        const auto size = frame.logicalSize();
         auto pass = frame.beginPass({background});
 
-        if (!sprites || !glyphs || !atlas)
+        if (size.x <= 0.f || size.y <= 0.f)
             return;
 
-        // Every glyph the frame needs is requested before the first draw, then
-        // committed once. Uploading mid-pass would mutate a texture the earlier
-        // draws have already bound.
-        layOutFrame(Pass::collect);
-        atlas->commit();
+        if (sprites)
+            sprites->setLogicalSize(size);
+        else
+            sprites.emplace(size, sampleCount());
+
+        text.setViewport(size, frame.backingScale());
+        measureColumns();
 
         sprites->begin(pass);
-        glyphs->begin();
+        text.begin();
 
-        layOutFrame(Pass::draw);
+        layOutFrame();
 
         // The stripes are queued rather than drawn, and the pass would not
         // collect them until it ends - by which time the text would already be
         // under them.
         sprites->flush();
-        glyphs->flush(pass, *atlas);
+        text.flush(pass);
     }
 
     struct Note
@@ -416,15 +283,9 @@ struct VariableFontView final : GPU::GPUView
     };
 
     std::optional<Sprites::SpriteRenderer> sprites;
-    std::optional<Text::GlyphRenderer> glyphs;
-    OwningPointer<Text::GlyphAtlas> atlas;
+    Text::TextRenderer text {notePointSize};
 
-    static constexpr int labelFace = 0;
-    int variableFace = -1;
-    int staticFace = 0;
-    float builtAtScale = 0.f;
-
-    float specimenColumn = margin + labelColumnWidth;
+    static constexpr float specimenColumn = margin + labelColumnWidth;
     float staticColumn = 0.f;
 
     Vector<Note> notes;
