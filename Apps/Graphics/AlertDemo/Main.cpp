@@ -1,6 +1,10 @@
 #include <eacp/Core/Threads/Thread.h>
 #include <eacp/Graphics/Graphics.h>
 
+#include <Gallery/Demo.h>
+
+namespace AlertDemoDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -228,8 +232,9 @@ struct AlertDemoApp
     AlertRoot root;
     Window window {root, getOptions()};
 };
+} // namespace AlertDemoDemo
 
-int main()
+EACP_DEMO(AlertDemo)
 {
     return eacp::Apps::run<AlertDemoApp>();
 }

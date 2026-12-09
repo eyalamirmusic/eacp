@@ -11,7 +11,7 @@
 - (pid_t)_webProcessIdentifier;
 @end
 
-void killContentProcess(eacp::Graphics::WebView& webView)
+void BrowserDemo::killContentProcess(eacp::Graphics::WebView& webView)
 {
     auto* wkWebView = eacp::Graphics::detail::wkWebViewOf(&webView);
 

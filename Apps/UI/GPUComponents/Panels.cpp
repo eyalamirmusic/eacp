@@ -7,9 +7,7 @@ namespace GPUComponentsDemo
 {
 namespace
 {
-constexpr auto pi = 3.14159265f;
 constexpr int gridCounts[] = {16, 32, 64};
-constexpr int fpsChoices[] = {0, 15, 30, 60};
 constexpr int maxChurnTiles = 12;
 
 void addFpsItems(UI::ComboBox& box)

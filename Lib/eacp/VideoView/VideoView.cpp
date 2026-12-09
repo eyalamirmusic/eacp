@@ -232,6 +232,10 @@ bool VideoView::drawZeroCopy(const VideoFrame& frame, Rect& imageArea)
         return false;
 
     drawFrameTexture(texture, imageArea);
+
+    // The renderer queues the quad by reference, and the wrapped texture dies
+    // with this call.
+    renderer->flush();
     return true;
 }
 

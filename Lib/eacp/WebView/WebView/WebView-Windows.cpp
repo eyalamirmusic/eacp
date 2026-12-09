@@ -12,6 +12,7 @@
 #include <eacp/Graphics/Window/CompositionHostWindow-Windows.h>
 #include <eacp/Core/App/AppEnvironment.h>
 #include <eacp/Core/Plugins/ModuleInfo.h>
+#include <eacp/Core/Platform/Platform.h>
 #include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Core/Threads/ThreadUtils.h>
@@ -73,11 +74,12 @@ namespace
 {
 // WebView2's default user data folder sits next to the executable, which is
 // read-only for installed apps (e.g. Program Files) and makes environment
-// creation fail outright. Use %LOCALAPPDATA%\<exe name>\WebView2 instead;
-// WebView2 creates the directories on demand. A non-empty `suffix`
-// (Options::userDataFolderSuffix) isolates a WebView into its own folder
-// (WebView2-<suffix>) so views with different custom-scheme registrations in
-// the same executable don't collide on a shared folder — see the option's doc.
+// creation fail outright. Use %LOCALAPPDATA%\<exe name>\WebView2 instead, or
+// the name Platform::overrideAppName gave in place of the exe's, so each
+// gallery demo has its own; WebView2 creates the directories on demand. A
+// non-empty `suffix` (Options::userDataFolderSuffix) isolates a WebView into
+// its own folder (WebView2-<suffix>) so views with different custom-scheme
+// registrations in the same executable don't collide on a shared folder.
 std::wstring defaultUserDataFolder(const std::string& suffix)
 {
     PWSTR localAppData = nullptr;
@@ -88,6 +90,13 @@ std::wstring defaultUserDataFolder(const std::string& suffix)
     auto folder = std::wstring {localAppData};
     CoTaskMemFree(localAppData);
 
+    auto leaf = std::wstring {L"WebView2"};
+    if (!suffix.empty())
+        leaf += L"-" + Strings::widen(suffix);
+
+    if (auto name = eacp::Platform::getAppNameOverride(); !name.empty())
+        return folder + L"\\" + Strings::widen(name) + L"\\" + leaf;
+
     wchar_t modulePath[MAX_PATH] = {};
     GetModuleFileNameW(
         (HMODULE) eacp::Plugins::getProductModuleHandle(), modulePath, MAX_PATH);
@@ -97,10 +106,6 @@ std::wstring defaultUserDataFolder(const std::string& suffix)
         moduleName.resize(dot);
     if (moduleName.empty())
         moduleName = L"eacp";
-
-    auto leaf = std::wstring {L"WebView2"};
-    if (!suffix.empty())
-        leaf += L"-" + Strings::widen(suffix);
 
     return folder + L"\\" + moduleName + L"\\" + leaf;
 }

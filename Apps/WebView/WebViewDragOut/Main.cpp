@@ -2,12 +2,16 @@
 #include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/StdPath.h>
 #include <eacp/Core/Utils/Strings.h>
-#include <WebResources.h>
+#include <WebViewDragOutResources.h>
 #include <algorithm>
+
+#include <Gallery/Demo.h>
 
 #include <cstdlib>
 #include <fstream>
 
+namespace WebViewDragOutDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -129,8 +133,9 @@ struct MyApp
     WebViewBridge transport {webView, api};
     Window window {webView};
 };
+} // namespace WebViewDragOutDemo
 
-int main()
+EACP_DEMO(WebViewDragOut)
 {
     return eacp::Apps::run<MyApp>();
 }

@@ -1,7 +1,11 @@
 #include <eacp/Graphics/Graphics.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 
+namespace AppBadgeDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -181,8 +185,9 @@ struct AppBadgeApp
     BadgeRoot root;
     Window window {root, getOptions()};
 };
+} // namespace AppBadgeDemo
 
-int main()
+EACP_DEMO(AppBadge)
 {
     return eacp::Apps::run<AppBadgeApp>();
 }

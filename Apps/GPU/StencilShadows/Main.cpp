@@ -1,11 +1,13 @@
-#include <eacp/Core/App/Args.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Graphics.h>
+
+#include <Gallery/Demo.h>
+#include <Gallery/HeadlessCheck.h>
+#include <Gallery/PanelLabels.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 #include <string>
 
 // Stencil shadow volumes: the algorithm the stencil buffer exists for, and the
@@ -46,6 +48,8 @@
 // which is how the shadow is confirmed to fall where it should without anyone
 // having to look at a window.
 
+namespace StencilShadowsDemo
+{
 using namespace eacp;
 using namespace GPU;
 using namespace Maths;
@@ -634,49 +638,6 @@ struct StencilShadowsView final : GPUView
     float spin = 0.f;
 };
 
-// Drawn over the GPU output through the platform 2D pipeline, the same way the
-// Blending example labels its panels.
-struct LabelStripView final : Graphics::View
-{
-    void paint(Graphics::Context& g) override
-    {
-        const char* names[panelCount] = {
-            "no stencil", "shadow volumes", "stencil shadows"};
-
-        const char* notes[panelCount] = {
-            "lit everywhere", "what is being counted", "count == 0 is lit"};
-
-        constexpr auto nameHalfCharWidth = 4.5f;
-        constexpr auto noteHalfCharWidth = 3.3f;
-        constexpr auto topBaselineY = 24.f;
-
-        auto bounds = getLocalBounds();
-        auto panelWidth = bounds.w / (float) panelCount;
-        auto bottomBaselineY = bounds.h - 18.f;
-
-        g.setColor(Graphics::Color::white());
-
-        for (auto i = 0; i < panelCount; ++i)
-        {
-            auto centreX = panelWidth * ((float) i + 0.5f);
-            auto nameWidth = (float) std::strlen(names[i]) * nameHalfCharWidth * 2.f;
-            auto noteWidth = (float) std::strlen(notes[i]) * noteHalfCharWidth * 2.f;
-
-            g.drawText(std::string {names[i]},
-                       {centreX - nameWidth * 0.5f, topBaselineY},
-                       nameFont);
-            g.drawText(std::string {notes[i]},
-                       {centreX - noteWidth * 0.5f, bottomBaselineY},
-                       noteFont);
-        }
-    }
-
-    Graphics::Font nameFont {
-        Graphics::FontOptions().withName("Menlo").withSize(15.f)};
-    Graphics::Font noteFont {
-        Graphics::FontOptions().withName("Menlo").withSize(11.f)};
-};
-
 struct RootView final : Graphics::View
 {
     void resized() override
@@ -696,7 +657,11 @@ struct StencilShadowsApp
 
     RootView root;
     StencilShadowsView shadows;
-    LabelStripView labels;
+
+    // Drawn over the GPU output through the platform 2D pipeline.
+    Gallery::PanelLabels labels {{{"no stencil", "lit everywhere"},
+                                  {"shadow volumes", "what is being counted"},
+                                  {"stencil shadows", "count == 0 is lit"}}};
     Graphics::Window window {root, windowOptions()};
 };
 
@@ -786,18 +751,14 @@ int printLuminanceGrid()
     return 0;
 }
 } // namespace
+} // namespace StencilShadowsDemo
 
-int main(int argc, char** argv)
+EACP_DEMO(StencilShadows)
 {
-    auto check = false;
-    auto cli = Args::Parser {"StencilShadows", "Stencil shadow volumes."};
-    cli.flag("--check", check, "render headlessly and print the checks, no window");
-
-    if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
-        return *code;
-
-    if (check)
-        return printLuminanceGrid();
-
-    return eacp::Apps::run<StencilShadowsApp>();
+    return Gallery::runOrCheck(argc,
+                               argv,
+                               "StencilShadows",
+                               "Stencil shadow volumes.",
+                               printLuminanceGrid,
+                               [] { return Apps::run<StencilShadowsApp>(); });
 }

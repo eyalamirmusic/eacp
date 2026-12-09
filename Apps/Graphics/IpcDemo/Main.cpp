@@ -2,6 +2,8 @@
 #include <eacp/Network/IPCRpc/RpcServer.h>
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <optional>
 
 // Two windows, two processes, one typed RPC bridge. The first instance
@@ -11,6 +13,8 @@
 // command and hears back how many dots the server holds; the server
 // pushes its own clicks to the client as "dot" events. Both directions
 // are Miro-serialized structs - no strings are parsed anywhere.
+namespace IpcDemoDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -120,6 +124,7 @@ private:
 
         auto options = Processes::ProcessOptions {};
         options.executable = arguments[0];
+        options.arguments = Gallery::relaunchArguments();
         options.captureOutput = false;
         child.emplace(std::move(options));
     }
@@ -284,8 +289,9 @@ struct IpcDemoApp
     Window window;
     int received = 0;
 };
+} // namespace IpcDemoDemo
 
-int main(int argc, char* argv[])
+EACP_DEMO(IpcDemo)
 {
-    return Apps::run<IpcDemoApp>(argc, argv);
+    return eacp::Apps::run<IpcDemoApp>(argc, argv);
 }

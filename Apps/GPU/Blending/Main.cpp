@@ -1,7 +1,12 @@
 #include <eacp/GPU/GPU.h>
 
+#include <Gallery/Demo.h>
+#include <Gallery/PanelLabels.h>
+
 #include <cmath>
 
+namespace BlendingDemo
+{
 using namespace eacp;
 using namespace GPU;
 using namespace Maths;
@@ -172,65 +177,10 @@ struct BlendingView final : GPUView
     RenderPipeline additive;
 };
 
-// Sibling view drawn on top of the GPU output via the platform 2D pipeline.
-// The View's paint surface is transparent except where drawText lands, so the
-// GPU pixels show through. Same pattern as any HUD label over a GPUView.
-struct LabelStripView final : Graphics::View
-{
-    void paint(Graphics::Context& g) override
-    {
-        struct Panel
-        {
-            const char* name;
-            const char* expected;
-        };
-        const Panel panels[3] = {
-            {"None", "blue overwrites all"},
-            {"AlphaBlend", "murky blue-tinted mix"},
-            {"Additive", "overlaps -> WHITE"},
-        };
-
-        // Menlo is monospaced. These halve-widths are approximate but good
-        // enough to keep each label visually centred inside its panel.
-        constexpr float nameHalfCharWidth = 4.5f;
-        constexpr float expectedHalfCharWidth = 3.3f;
-        constexpr float topBaselineY = 24.f;
-
-        // Layout tracks the view's current bounds so the labels stay pinned to
-        // the panel centres and window edges through live resizes.
-        const auto bounds = getLocalBounds();
-        const auto currentPanelWidth = bounds.w / 3.f;
-        const auto bottomBaselineY = bounds.h - 18.f;
-
-        g.setColor(Graphics::Color::white());
-
-        for (auto i = 0; i < 3; ++i)
-        {
-            const auto panelCentreX = currentPanelWidth * ((float) i + 0.5f);
-
-            const auto nameWidth =
-                (float) std::strlen(panels[i].name) * nameHalfCharWidth * 2.f;
-            const auto expectedWidth = (float) std::strlen(panels[i].expected)
-                                       * expectedHalfCharWidth * 2.f;
-
-            g.drawText(std::string {panels[i].name},
-                       {panelCentreX - nameWidth * 0.5f, topBaselineY},
-                       nameFont);
-            g.drawText(std::string {panels[i].expected},
-                       {panelCentreX - expectedWidth * 0.5f, bottomBaselineY},
-                       expectedFont);
-        }
-    }
-
-    Graphics::Font nameFont {
-        Graphics::FontOptions().withName("Menlo").withSize(15.f)};
-    Graphics::Font expectedFont {
-        Graphics::FontOptions().withName("Menlo").withSize(11.f)};
-};
-
 // Root container: fills the window and stretches both children to the same
 // bounds. eacp z-order is insertion order, so BlendingView (added first) sits
-// underneath LabelStripView (added second).
+// underneath the labels (added second), drawn by the platform 2D pipeline on a
+// surface that is transparent except where the text lands.
 struct RootView final : Graphics::View
 {
     void resized() override
@@ -250,11 +200,14 @@ struct BlendingApp
 
     RootView root;
     BlendingView blending;
-    LabelStripView labels;
+    Gallery::PanelLabels labels {{{"None", "blue overwrites all"},
+                                  {"AlphaBlend", "murky blue-tinted mix"},
+                                  {"Additive", "overlaps -> WHITE"}}};
     Graphics::Window window {root, windowOptions()};
 };
+} // namespace BlendingDemo
 
-int main()
+EACP_DEMO(Blending)
 {
     return eacp::Apps::run<BlendingApp>();
 }

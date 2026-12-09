@@ -10,6 +10,10 @@
 #include <cstdint>
 #include <cstdio>
 
+#include <Gallery/Demo.h>
+
+namespace PlayingHeavyContentDemo
+{
 using namespace eacp;
 
 namespace
@@ -342,8 +346,9 @@ struct PlaybackApp
     PlaybackView view;
     Graphics::Window window {view, windowOptions()};
 };
+} // namespace PlayingHeavyContentDemo
 
-int main(int argc, char* argv[])
+EACP_DEMO(PlayingHeavyContent)
 {
     Apps::setCommandLineArgs(argc, argv);
 

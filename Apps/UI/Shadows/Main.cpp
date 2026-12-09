@@ -1,6 +1,8 @@
 #include <eacp/Core/App/Args.h>
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <string>
 
 // Shadows in the component tier: a blurred rounded box, which is the shape
@@ -21,6 +23,8 @@
 // Nowhere is a shadow drawn under the card that casts it, which is what lets a
 // translucent one show the page rather than its own shadow.
 
+namespace ShadowsDemo
+{
 using namespace eacp;
 
 namespace
@@ -290,8 +294,9 @@ int snapshot(const FilePath& path)
     return 0;
 }
 } // namespace
+} // namespace ShadowsDemo
 
-int main(int argc, char** argv)
+EACP_DEMO(Shadows)
 {
     auto snapshotPath = FilePath {};
 

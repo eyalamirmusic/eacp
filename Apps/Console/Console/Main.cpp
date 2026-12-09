@@ -1,5 +1,8 @@
+#include <Gallery/Demo.h>
 #include <eacp/Core/Core.h>
 
+namespace ConsoleDemo
+{
 using namespace eacp;
 
 struct App
@@ -17,8 +20,9 @@ struct App
     int numTimes = 0;
     Threads::Timer timer {[&] { update(); }, 1};
 };
+} // namespace ConsoleDemo
 
-int main()
+EACP_DEMO(Console)
 {
-    return Apps::run<App>();
+    return eacp::Apps::run<App>();
 }

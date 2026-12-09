@@ -1,5 +1,9 @@
 #include <eacp/GPUWidgets/GPUWidgets.h>
 
+#include <Gallery/Demo.h>
+
+namespace PathStrokeDemo
+{
 using namespace eacp;
 
 // Stroking through the coverage kernel, next to the platform's own stroker.
@@ -261,7 +265,9 @@ struct PathStrokeRoot final : Graphics::View
     Graphics::Font font {Graphics::FontOptions {}.withSize(13.f)};
 };
 
-int main()
+} // namespace PathStrokeDemo
+
+EACP_DEMO(PathStroke)
 {
     return Graphics::runWindowedApp<PathStrokeRoot>(windowOptions());
 }

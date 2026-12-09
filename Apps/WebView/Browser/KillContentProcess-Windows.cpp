@@ -4,7 +4,7 @@
 
 #include <wrl.h>
 
-namespace KillContentProcessWindows
+namespace BrowserDemo::KillContentProcessWindows
 {
 using Microsoft::WRL::ComPtr;
 
@@ -109,11 +109,11 @@ ComPtr<ICoreWebView2Environment13> getEnvironment(ICoreWebView2* webView)
 
     return environmentWithProcesses;
 }
-} // namespace KillContentProcessWindows
+} // namespace BrowserDemo::KillContentProcessWindows
 
 // Finds the renderer through WebView2's own process list: the one running the
 // view's main frame. Asynchronous, so the kill lands on a later loop turn.
-void killContentProcess(eacp::Graphics::WebView& webView)
+void BrowserDemo::killContentProcess(eacp::Graphics::WebView& webView)
 {
     using namespace KillContentProcessWindows;
 

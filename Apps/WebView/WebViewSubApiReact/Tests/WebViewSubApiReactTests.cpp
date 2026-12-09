@@ -1,4 +1,4 @@
-#include "App.h"
+#include "WebViewSubApiReact/App.h"
 
 #include <eacp/WebView/Test/TestApp.h>
 
@@ -35,6 +35,7 @@
 // — which is the thing under test here.
 
 using namespace eacp::WebView::Test;
+using namespace WebViewSubApiReactDemo;
 
 using nano::check;
 

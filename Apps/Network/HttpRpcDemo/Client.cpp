@@ -1,10 +1,11 @@
+#include <Gallery/Demo.h>
 #include <eacp/Network/HTTPRpc/RpcClient.h>
 
 #include "schema.client.h"
 
 #include <iostream>
 
-int main(int argc, char** argv)
+EACP_DEMO(HttpRpcClient)
 {
     auto baseUrl = std::string {"http://localhost:8088/rpc"};
     if (argc > 1)

@@ -9,10 +9,13 @@
 namespace eacp::GPU
 {
 class ShaderLibrary;
-}
+enum class CompareFunction;
+} // namespace eacp::GPU
 
 namespace eacp::GPU::Detail
 {
+MTLCompareFunction toMetalCompareFunction(CompareFunction compare);
+
 // The library's function of that name, +1, or nil. A library declaring
 // pipeline-overridable constants has its function specialised with
 // `constants` - MTLFunctionConstantValues at each constant's index, the ones

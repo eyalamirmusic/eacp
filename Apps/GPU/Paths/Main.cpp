@@ -1,7 +1,11 @@
 #include <eacp/GPUWidgets/GPUWidgets.h>
 
+#include <Gallery/Demo.h>
+
 #include <cmath>
 
+namespace PathsDemo
+{
 using namespace eacp;
 using namespace eacp::GPUWidgets;
 
@@ -113,7 +117,9 @@ struct PathsApp
                              }()};
 };
 
-int main()
+} // namespace PathsDemo
+
+EACP_DEMO(Paths)
 {
     return eacp::Apps::run<PathsApp>();
 }

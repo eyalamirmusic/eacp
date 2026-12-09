@@ -6,6 +6,8 @@
 #include <eacp/UI/Render/GradientRamps.h>
 #include <eacp/UI/Render/ShapeBatch.h>
 
+#include <Gallery/Demo.h>
+
 #include <array>
 #include <cmath>
 #include <optional>
@@ -21,6 +23,8 @@
 // frames the tiles cost nothing but their slot in one draw: no recording, no
 // upload, and a spinner's motion is one transform per frame.
 
+namespace RetainedShapesDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -239,8 +243,9 @@ WindowOptions windowOptions()
     return options;
 }
 } // namespace
+} // namespace RetainedShapesDemo
 
-int main()
+EACP_DEMO(RetainedShapes)
 {
     return runWindowedApp<RetainedShapesView>(windowOptions());
 }

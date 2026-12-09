@@ -1,6 +1,7 @@
 #include "Catalogue.h"
 
 #include <eacp/Graphics/Graphics.h>
+#include <eacp/Network/OnlineResource/OnlineResources.h>
 #include <eacp/Text/TextRenderer.h>
 #include <eacp/Video/Decode/Player.h>
 #include <eacp/VideoView/VideoView.h>
@@ -10,8 +11,11 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include <Gallery/Demo.h>
+
+namespace DownloadAndPlayDemo
+{
 using namespace eacp;
-using namespace VideoDemo;
 
 namespace
 {
@@ -440,7 +444,16 @@ struct DownloadApp
     Graphics::Window window {view, windowOptions()};
 };
 
-int main(int argc, char* argv[])
+// Named here rather than taken from the app's own AppInfo, so the clips are
+// cached in one place whether the demo runs alone or inside the gallery.
+FilePath resourceDirectory()
 {
+    return FilePath::appSupportDirectory("eacp", "Download and Play") / "Resources";
+}
+} // namespace DownloadAndPlayDemo
+
+EACP_DEMO(DownloadAndPlay)
+{
+    eacp::OnlineResources::get().setDirectory(resourceDirectory());
     return eacp::Apps::run<DownloadApp>(argc, argv);
 }

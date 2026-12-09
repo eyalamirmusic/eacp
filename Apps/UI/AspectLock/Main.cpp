@@ -1,5 +1,7 @@
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <string>
 
 // A ratio-locked canvas under a header and beside an inspector, neither of
@@ -26,6 +28,8 @@
 // the 16:9 window nearest to it, width winning as on a corner drag. The app
 // cannot put the window into a shape it would refuse the user.
 
+namespace AspectLockDemo
+{
 using namespace eacp;
 
 namespace
@@ -272,8 +276,9 @@ struct App
     Graphics::Window window {host, makeOptions()};
 };
 } // namespace
+} // namespace AspectLockDemo
 
-int main()
+EACP_DEMO(AspectLock)
 {
     return eacp::Apps::run<App>();
 }

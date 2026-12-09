@@ -2,9 +2,13 @@
 
 #include <eacp/Core/Utils/Containers.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <cmath>
 
+namespace ComputeParticlesDemo
+{
 using namespace eacp;
 using namespace GPU;
 
@@ -294,7 +298,9 @@ struct ParticleView final : GPUView
     bool front = true;
 };
 
-int main()
+} // namespace ComputeParticlesDemo
+
+EACP_DEMO(ComputeParticles)
 {
     return Graphics::runWindowedApp<ParticleView>(windowOptions());
 }

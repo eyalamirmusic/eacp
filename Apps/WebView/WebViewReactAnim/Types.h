@@ -6,9 +6,10 @@
 #include <chrono>
 #include <cmath>
 
-// Tick stays at file scope (not in an Api:: namespace) so its
-// qualifiedName matches the baseline TS output exactly — switching the
-// codegen path mustn't change the wire format.
+namespace WebViewReactAnimDemo
+{
+// Tick stays outside Api::. The generated TS names it by its short
+// name, so neither namespace reaches the wire format.
 struct Tick
 {
     double angle = 0.0;
@@ -53,3 +54,4 @@ private:
 };
 
 } // namespace Api
+} // namespace WebViewReactAnimDemo

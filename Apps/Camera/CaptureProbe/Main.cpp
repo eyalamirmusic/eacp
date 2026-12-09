@@ -4,6 +4,10 @@
 #include <atomic>
 #include <cstdio>
 
+#include <Gallery/Demo.h>
+
+namespace CameraProbeDemo
+{
 using namespace eacp;
 
 namespace
@@ -155,8 +159,9 @@ void runProbe()
     captureFrames(devices.front());
 }
 } // namespace
+} // namespace CameraProbeDemo
 
-int main()
+EACP_DEMO(CameraProbe)
 {
     return eacp::Apps::run(runProbe);
 }

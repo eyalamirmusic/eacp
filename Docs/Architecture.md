@@ -544,6 +544,10 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   `getCompanyName`; the company is the target's `EACP_COMPANY_NAME` property
   or the variable of that name, and its level is omitted when empty); an app
   with no `AppInfo` is named after its executable (`Files::executablePath`).
+  `Platform::overrideAppName(name)` renames the app for the rest of the
+  process (an empty name undoes it, `getAppNameOverride()` reads it):
+  `getAppName()`, these folders and the Windows WebView2 data folder follow
+  it, which is how each gallery demo keeps folders of its own.
   The two-argument overloads take the names instead
 - `Files::forEachEntry` / `listDirectory` / `listFiles` (`Utils/Files.h`):
   the one directory walk. `forEachEntry` calls a `VisitingFunc` per
@@ -667,7 +671,7 @@ is the account (frame build order, off-screen rules, costs, a `GPUView` parity
 table), "Redirecting a frame" in `Lib/eacp/GPU/README.md` the redirect;
 `Tests/UI/GPUComponentTests.cpp`, `Tests/GPU/FrameRedirectTests.cpp` and
 `Tests/Graphics/FramePacerTests.cpp` are the suites, and
-`Apps/UI/GPUComponents` (`GPUComponents out.png [tab]` renders headless) the
+`Apps/UI/GPUComponents` (`Gallery --demo GPUComponents out.png [tab]` renders headless) the
 stress test.
 
 ## CPU compute (`Lib/eacp/GPU/CpuCompute`)

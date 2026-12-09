@@ -168,14 +168,25 @@ set(EACP_WEB_LAUNCHER "${CMAKE_CURRENT_LIST_DIR}/Web/Launch.mjs"
 # arguments in its EACP_WEB_LAUNCH_ARGUMENTS property and, when
 # EACP_WEB_COMPANION names a node script, that script is started first
 # (`node <script> serve`, printing a JSON line with a baseUrl) and the URL
-# appended to them. Both are read when the command is made.
+# appended to them. Both are read when the command is made. ARGUMENTS, given
+# after the mode, replace the property's (a gallery's --demo <name>), and
+# COMPANION the property's companion (one gallery demo's).
 #
 # An app linked with NESTED_PUMP needs JSPI, so its launcher, which runs it
 # under its own node in node mode, is the test node rather than the emulator.
 function(eacp_web_launch_command out_var target mode)
+    cmake_parse_arguments(PARSE_ARGV 3 LAUNCH "" "COMPANION" "ARGUMENTS")
     get_target_property(companion ${target} EACP_WEB_COMPANION)
     get_target_property(arguments ${target} EACP_WEB_LAUNCH_ARGUMENTS)
     get_target_property(nested_pump ${target} EACP_WEB_NESTED_PUMP)
+
+    if (DEFINED LAUNCH_ARGUMENTS)
+        set(arguments ${LAUNCH_ARGUMENTS})
+    endif ()
+
+    if (LAUNCH_COMPANION)
+        set(companion "${LAUNCH_COMPANION}")
+    endif ()
     set(node ${CMAKE_CROSSCOMPILING_EMULATOR})
 
     if (nested_pump)
@@ -265,19 +276,40 @@ function(eacp_web_links_target out_var target library)
     set(${out_var} FALSE PARENT_SCOPE)
 endfunction()
 
-# eacp_web_add_app_tests(<target>)
+# eacp_web_add_app_tests(<target> [NAME <name>] [COMPANION <script.mjs>]
+#                        [ARGUMENTS <arg>...])
 #
-# An app that exits with its verdict as ctest entries: <target> under node,
-# the path an app takes with no browser around, and <target>Headless in
+# An app that exits with its verdict as ctest entries: <name> under node,
+# the path an app takes with no browser around, and <name>Headless in
 # headless Chrome wherever configure found one. Either fails on the exit code,
 # on not exiting within 60 s, and on what the runtime prints when its exit is aborted or something calls
-# into it after it exited, which a debug build checks (ASSERTIONS).
+# into it after it exited, which a debug build checks (ASSERTIONS). <name> is
+# <target> unless given; ARGUMENTS replace the target's launch arguments, which
+# is how one demo of a gallery is run (eacp_demo_launch, Apps/Gallery/Gallery.cmake).
+# COMPANION is started for these entries in place of the target's own, if any:
+# a test server whose URL the app takes as its last argument.
 function(eacp_web_add_app_tests target)
-    set(names ${target})
+    cmake_parse_arguments(PARSE_ARGV 1 TESTS "" "NAME;COMPANION" "ARGUMENTS")
+
+    if (NOT TESTS_NAME)
+        set(TESTS_NAME ${target})
+    endif ()
+
+    set(launch_arguments "")
+
+    if (DEFINED TESTS_ARGUMENTS)
+        list(APPEND launch_arguments ARGUMENTS ${TESTS_ARGUMENTS})
+    endif ()
+
+    if (TESTS_COMPANION)
+        list(APPEND launch_arguments COMPANION "${TESTS_COMPANION}")
+    endif ()
+
+    set(names ${TESTS_NAME})
     set(modes node)
 
     if (EACP_WEB_CHROME)
-        list(APPEND names ${target}Headless)
+        list(APPEND names ${TESTS_NAME}Headless)
         list(APPEND modes headless)
     endif ()
 
@@ -291,7 +323,7 @@ function(eacp_web_add_app_tests target)
     endif ()
 
     foreach (name mode IN ZIP_LISTS names modes)
-        eacp_web_launch_command(command ${target} ${mode})
+        eacp_web_launch_command(command ${target} ${mode} ${launch_arguments})
         add_test(NAME ${name}
                 COMMAND ${command}
                 WORKING_DIRECTORY "$<TARGET_FILE_DIR:${target}>")
@@ -376,9 +408,17 @@ function(eacp_web_executable target)
     endif ()
 
     # A deferred call reads its arguments when it runs, so the name is
-    # written into it now.
-    cmake_language(EVAL CODE
-            "cmake_language(DEFER CALL eacp_web_finish_app [==[${target}]==])")
+    # written into it now. EACP_WEB_FINISH_DIRECTORY, set by a caller whose
+    # executable gets its links from directories added after its own (the
+    # example gallery's), defers to the end of that directory instead.
+    set(defer_directory "")
+
+    if (EACP_WEB_FINISH_DIRECTORY)
+        set(defer_directory "DIRECTORY [==[${EACP_WEB_FINISH_DIRECTORY}]==]")
+    endif ()
+
+    cmake_language(EVAL CODE "cmake_language(DEFER ${defer_directory} \
+CALL eacp_web_finish_app [==[${target}]==])")
 
     if (NOT WEB_NO_GALLERY)
         set_property(GLOBAL APPEND PROPERTY EACP_WEB_GALLERY_APPS ${target})
@@ -452,10 +492,15 @@ function(eacp_web_json_bool out_var value)
 endfunction()
 
 # The app's settings as one JSON object, {name, page, script, description,
-# webgpu, jspi, console, singleFile, companion, arguments}, with page and
+# webgpu, jspi, console, singleFile, companion, arguments, demos}, with page and
 # script after <prefix>: what its page is written with and what apps.json and
-# the gallery's index.html list.
+# the gallery's index.html list. demos maps each demo of a gallery executable
+# (Apps/Gallery/Gallery.cmake) to its description, which the page shows when
+# its arguments pick one. With DEMO <name> the object is that demo's entry in
+# the list instead: its name and description, and the gallery's page with
+# ?arg=--demo&arg=<name>.
 function(eacp_web_app_json out_var app prefix)
+    cmake_parse_arguments(PARSE_ARGV 3 JSON "" "DEMO" "")
     get_target_property(description ${app} EACP_APP_DESCRIPTION)
     get_target_property(companion ${app} EACP_WEB_APP_COMPANION)
     get_target_property(arguments ${app} EACP_WEB_LAUNCH_ARGUMENTS)
@@ -490,12 +535,37 @@ function(eacp_web_app_json out_var app prefix)
         set(description "")
     endif ()
 
+    get_target_property(demos ${app} EACP_GALLERY_DEMOS)
+    set(json_demos "")
+
+    if (NOT demos)
+        set(demos "")
+    endif ()
+
+    foreach (demo IN LISTS demos)
+        get_property(demo_description GLOBAL PROPERTY EACP_DEMO_${demo}_DESCRIPTION)
+        eacp_web_json_string(key "${demo}")
+        eacp_web_json_string(value "${demo_description}")
+        list(APPEND json_demos "${key}: ${value}")
+    endforeach ()
+
+    list(JOIN json_demos ", " json_demos)
+    set(name_text "${app}")
+    set(query "")
+
+    if (JSON_DEMO)
+        set(name_text "${JSON_DEMO}")
+        get_property(description GLOBAL PROPERTY EACP_DEMO_${JSON_DEMO}_DESCRIPTION)
+        set(query "?arg=--demo&arg=${JSON_DEMO}")
+    endif ()
+
     # The file names are generator expressions, which the escaping would
     # break, so they are added after it.
-    eacp_web_json_string(name "${app}")
+    eacp_web_json_string(name "${name_text}")
     eacp_web_json_string(page "${prefix}")
     eacp_web_json_string(script "${prefix}")
-    string(REGEX REPLACE "\"$" "$<TARGET_FILE_BASE_NAME:${app}>.html\"" page "${page}")
+    string(REGEX REPLACE "\"$" "$<TARGET_FILE_BASE_NAME:${app}>.html${query}\"" page
+            "${page}")
     string(REGEX REPLACE "\"$" "$<TARGET_FILE_NAME:${app}>\"" script "${script}")
     eacp_web_json_string(description "${description}")
     eacp_web_json_string(companion "${companion}")
@@ -508,7 +578,8 @@ function(eacp_web_app_json out_var app prefix)
      \"description\": ${description},
      \"webgpu\": ${webgpu}, \"jspi\": ${jspi}, \"console\": ${console},
      \"singleFile\": ${single_file},
-     \"companion\": ${companion}, \"arguments\": [${json_arguments}]}"
+     \"companion\": ${companion}, \"arguments\": [${json_arguments}],
+     \"demos\": {${json_demos}}}"
             PARENT_SCOPE)
 endfunction()
 
@@ -563,9 +634,28 @@ function(eacp_web_write_gallery)
     set(separator "")
 
     foreach (app IN LISTS apps)
-        eacp_web_app_json(entry ${app} "${app}/")
-        string(APPEND entries "${separator}    ${entry}")
-        set(separator ",\n")
+        # A gallery executable is listed as its demos, each a link to its page
+        # with that demo picked.
+        get_target_property(demos ${app} EACP_GALLERY_DEMOS)
+        get_target_property(is_gallery ${app} EACP_IS_GALLERY)
+
+        if (NOT demos AND is_gallery)
+            continue()
+        endif ()
+
+        if (NOT demos)
+            set(demos "")
+            eacp_web_app_json(entry ${app} "${app}/")
+            string(APPEND entries "${separator}    ${entry}")
+            set(separator ",\n")
+        endif ()
+
+        foreach (demo IN LISTS demos)
+            eacp_web_app_json(entry ${app} "${app}/" DEMO ${demo})
+            string(APPEND entries "${separator}    ${entry}")
+            set(separator ",\n")
+        endforeach ()
+
         set(base "$<TARGET_FILE_DIR:${app}>/$<TARGET_FILE_BASE_NAME:${app}>")
         set(app_files "${base}.html" "$<TARGET_FILE:${app}>")
         string(APPEND files "${app}/$<TARGET_FILE_BASE_NAME:${app}>.html\n"

@@ -2,6 +2,8 @@
 #include <eacp/SVG/SVG.h>
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <cmath>
 #include <string>
 
@@ -37,6 +39,8 @@
 // document is letterboxed into a component of the wrong aspect rather than
 // stretched, which is what preserveAspectRatio's own default says.
 
+namespace SVGDocumentDemo
+{
 using namespace eacp;
 
 namespace
@@ -674,8 +678,9 @@ Graphics::WindowOptions makeOptions()
 }
 
 } // namespace
+} // namespace SVGDocumentDemo
 
-int main(int argc, char* argv[])
+EACP_DEMO(SVGDocument)
 {
     Apps::setCommandLineArgs(argc, argv);
 

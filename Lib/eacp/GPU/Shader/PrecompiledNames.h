@@ -38,6 +38,14 @@ std::string keyFor(const ShaderSource& source);
 
 std::string resourceName(std::string_view key, std::string_view suffix);
 
+// Beside the blobs, one resource per shader class a set visited, holding its
+// name: <keyFor(name)>.shader. It tells a miss of a shader the build meant to
+// precompile - a stale blob, a variant no set visited - from one of a shader
+// it never saw, which compiles at run time unremarked.
+inline constexpr std::string_view declarationSuffix = ".shader";
+
+std::string declarationName(std::string_view shaderName);
+
 std::string_view spirvStageSuffix(Spirv::Stage stage);
 
 // <key>.<target>.<stage>.spv, e.g. "0123456789abcdef.vk13spv16.frag.spv".

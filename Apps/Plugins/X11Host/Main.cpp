@@ -4,15 +4,17 @@
 #include <eacp/Core/Threads/EventLoop-Linux.h>
 #include <eacp/Graphics/Graphics.h>
 
+#include <Gallery/Demo.h>
+
 #include <cstdlib>
 #include <poll.h>
 #include <string>
 #include <string_view>
 
+namespace X11HostDemo
+{
 using namespace eacp;
 
-namespace
-{
 // What a DAW does with a plugin's GUI: hand over a window id, register the
 // descriptor the plugin asks for, pump it whenever it is readable, and on the
 // way out take the descriptor back before letting the image go.
@@ -170,12 +172,12 @@ struct HostApp
     Graphics::Window window {hostWindowOptions()};
     HostedPlugin plugin {pluginPath};
 };
-} // namespace
+} // namespace X11HostDemo
 
 // The preference is read once per copy the first time a window is made, so the
 // override has to be in place before anything opens one - in this process both
 // copies then take X11, which is the only thing a plugin API can name.
-int main(int argc, char** argv)
+EACP_DEMO(X11Host)
 {
     setenv("EACP_WINDOW_SYSTEM", "x11", 1);
 

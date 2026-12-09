@@ -1,5 +1,7 @@
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <cmath>
 #include <string>
 
@@ -19,6 +21,8 @@
 // destroys the card and builds another one in the column that took it — which is
 // also why a drag carries an id rather than a pointer.
 
+namespace TaskBoardDemo
+{
 using namespace eacp;
 
 namespace
@@ -562,8 +566,9 @@ struct TaskBoardApp
     eacp::Graphics::Window window {host, windowOptions()};
 };
 } // namespace
+} // namespace TaskBoardDemo
 
-int main(int argc, char* argv[])
+EACP_DEMO(TaskBoard)
 {
-    return Apps::run<TaskBoardApp>(argc, argv);
+    return eacp::Apps::run<TaskBoardApp>(argc, argv);
 }

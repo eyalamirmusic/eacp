@@ -8,6 +8,7 @@
 #include <eacp/GPU/Codegen/ComputeKernel.h>
 #include <eacp/GPU/Codegen/ShaderSets.h>
 #include <eacp/GPU/Shader/PrecompiledD3D12.h>
+#include <eacp/GPU/Shader/PrecompiledNames.h>
 #include <eacp/GPU/ShaderCompiler/Backends.h>
 #include <eacp/GPU/ShaderCompiler/ShaderCompiler.h>
 
@@ -205,6 +206,27 @@ Vector<std::string> expectedBlobNames(const ShaderCompiler::Options& options)
     return expectedBlobNames(options, {&kernel.graph()});
 }
 
+// One declaration per named shader class, once a run wrote any blob at all.
+Vector<std::string>
+    expectedDeclarationNames(const ShaderCompiler::Report& report,
+                             const Vector<const ShaderGraph*>& shaders)
+{
+    auto names = Vector<std::string> {};
+
+    if (report.blobs.empty())
+        return names;
+
+    for (auto* shader: shaders)
+    {
+        auto name = Precompiled::declarationName(shader->shaderName());
+
+        if (!shader->shaderName().empty() && !names.contains(name))
+            names.add(name);
+    }
+
+    return names;
+}
+
 bool sameNames(const Vector<FilePath>& blobs, const Vector<std::string>& names)
 {
     if (blobs.size() != names.size())
@@ -270,6 +292,15 @@ auto tTheMacroRegistersItsSet =
                                        &negating.graph(),
                                        &byThree.graph(),
                                        &byFive.graph()})));
+
+    auto triangle = recordTriangle();
+    check(sameNames(report.declarations,
+                    expectedDeclarationNames(report,
+                                             {&triangle.graph(),
+                                              &doubling.graph(),
+                                              &negating.graph(),
+                                              &byThree.graph(),
+                                              &byFive.graph()})));
 };
 
 // An unsigned division by a constant zero, which compiles everywhere and which
@@ -411,11 +442,22 @@ auto tWritesEveryBlobAndTheManifest =
         check(!Files::readFile(blob).empty(), blob.str());
     }
 
+    auto kernel = DoublingKernel {};
+    check(sameNames(report.declarations,
+                    expectedDeclarationNames(report, {&kernel.graph()})));
+
+    for (const auto& declaration: report.declarations)
+        check(Files::readFile(declaration) == kernel.graph().shaderName(),
+              declaration.str());
+
     auto listed = linesOf(Files::readFile(options.manifest));
-    check(listed.size() == report.blobs.size());
+    check(listed.size() == report.blobs.size() + report.declarations.size());
 
     for (const auto& blob: report.blobs)
         check(listed.contains(blob.str()), blob.str());
+
+    for (const auto& declaration: report.declarations)
+        check(listed.contains(declaration.str()), declaration.str());
 };
 
 auto tTheKeyIsTheHashOfWhatBuildEmits =
@@ -486,7 +528,8 @@ auto tSupersededBlobsArePruned =
         options.outputDirectory / "0123456789abcdef.metallib",
         options.outputDirectory / "0123456789abcdef.vs.dxbc",
         options.outputDirectory / "0123456789abcdef.cs.dxil",
-        options.outputDirectory / "0123456789abcdef.vk13spv16.frag.spv"};
+        options.outputDirectory / "0123456789abcdef.vk13spv16.frag.spv",
+        options.outputDirectory / "0123456789abcdef.shader"};
     auto unrelated =
         Vector<FilePath> {options.outputDirectory / "notes.txt",
                           options.outputDirectory / "FEDCBA9876543210.metallib",
@@ -531,8 +574,11 @@ auto tSupersededBlobsArePruned =
     for (const auto& blob: report.blobs)
         check(Files::isFile(blob), blob.str());
 
+    for (const auto& declaration: report.declarations)
+        check(Files::isFile(declaration), declaration.str());
+
     auto listed = linesOf(Files::readFile(options.manifest));
-    check(listed.size() == report.blobs.size());
+    check(listed.size() == report.blobs.size() + report.declarations.size());
 
     auto again = ShaderCompiler::compile(options, sets);
     check(again.succeeded(), again.error);

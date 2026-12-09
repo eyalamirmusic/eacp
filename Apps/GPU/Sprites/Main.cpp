@@ -1,8 +1,12 @@
 #include <eacp/GPU/GPU.h>
 #include <eacp/Sprites/Sprites.h>
 
+#include <Gallery/Demo.h>
+
 #include <cstdlib>
 
+namespace SpritesDemo
+{
 using namespace eacp;
 
 namespace
@@ -100,7 +104,9 @@ struct SpritesView final : GPU::GPUView
     GPU::Texture sprite = GPU::Device::shared().makeTexture(makeSpriteImage());
 };
 
-int main()
+} // namespace SpritesDemo
+
+EACP_DEMO(Sprites)
 {
     return Graphics::runWindowedApp<SpritesView>(windowOptions());
 }

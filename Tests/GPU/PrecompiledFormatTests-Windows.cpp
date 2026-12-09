@@ -110,10 +110,9 @@ std::string
 
 struct InjectedShaders
 {
-    InjectedShaders(const Vector<Blob>& blobs, bool required)
+    explicit InjectedShaders(const Vector<Blob>& blobs)
     {
         Precompiled::clearForTesting();
-        Precompiled::setRequiredForTesting(required);
 
         for (const auto& blob: blobs)
             Precompiled::setForTesting(blob.name, blob.bytes);
@@ -191,8 +190,7 @@ bool scales(ScaleKernel& kernel)
 }
 } // namespace
 
-// Under the require flag only a blob can build the library, so a kernel that
-// runs here ran from whichever format the device took.
+// A kernel that runs precompiled here ran from whichever format the device took.
 auto tBothFormatsLoad =
     test("PrecompiledFormat/aBuildWithBothFormatsLoadsAndRuns") = []
 {
@@ -200,7 +198,7 @@ auto tBothFormatsLoad =
         return;
 
     auto kernel = ScaleKernel {2.f};
-    const auto injected = InjectedShaders {precompile(kernel, true, true), true};
+    const auto injected = InjectedShaders {precompile(kernel, true, true)};
 
     check(scales(kernel));
     check(kernel.isPrecompiled());
@@ -215,7 +213,7 @@ auto tDxilAloneNeedsShaderModel6 =
     auto kernel = ScaleKernel {3.f};
     const auto blobs = precompile(kernel, false, true);
     const auto log = LogCapture {};
-    const auto injected = InjectedShaders {blobs, false};
+    const auto injected = InjectedShaders {blobs};
 
     check(scales(kernel));
 
@@ -238,7 +236,7 @@ auto tTheOtherFormatIsRejected =
     const auto blobs = precompile(kernel, false, true);
     const auto name = renamed(blobs.front().name, ".cs.dxil", ".cs.dxbc");
     const auto log = LogCapture {};
-    const auto injected = InjectedShaders {{{name, blobs.front().bytes}}, false};
+    const auto injected = InjectedShaders {{{name, blobs.front().bytes}}};
 
     check(scales(kernel));
     check(!kernel.isPrecompiled());
@@ -257,7 +255,7 @@ auto tADamagedDxilFallsBackToDxbc =
     blobs.add({dxilName, Vector<std::uint8_t>(64)});
 
     const auto log = LogCapture {};
-    const auto injected = InjectedShaders {blobs, true};
+    const auto injected = InjectedShaders {blobs};
 
     check(scales(kernel));
     check(kernel.isPrecompiled());
@@ -281,7 +279,7 @@ auto tPreferringDxbcSkipsTheDxil =
     blobs.add({dxilName, Vector<std::uint8_t>(64)});
 
     const auto log = LogCapture {};
-    const auto injected = InjectedShaders {blobs, true};
+    const auto injected = InjectedShaders {blobs};
     const auto ran = scales(kernel);
 
     Precompiled::setPreferredFormat(D3D12Format::dxil);
@@ -311,7 +309,7 @@ auto tPrecompiledNeverLoadsDxc =
 
     auto kernel = ScaleKernel {11.f};
     const auto blobs = precompile(kernel, true, testDxcDirectory().has_value());
-    const auto injected = InjectedShaders {blobs, true};
+    const auto injected = InjectedShaders {blobs};
 
     check(scales(kernel));
     check(kernel.isPrecompiled());

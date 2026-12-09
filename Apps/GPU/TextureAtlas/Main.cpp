@@ -2,6 +2,8 @@
 #include <eacp/Graphics/Graphics.h>
 #include <eacp/Sprites/Sprites.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <cstdint>
 #include <optional>
@@ -19,6 +21,8 @@
 // Sampling is Nearest and the atlas is drawn magnified, so the texel grid stays
 // visible and each upload is easy to see landing.
 
+namespace TextureAtlasDemo
+{
 using namespace eacp;
 
 namespace
@@ -206,7 +210,9 @@ Graphics::WindowOptions windowOptions()
 
 } // namespace
 
-int main()
+} // namespace TextureAtlasDemo
+
+EACP_DEMO(TextureAtlas)
 {
     return Graphics::runWindowedApp<AtlasView>(windowOptions());
 }

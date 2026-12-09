@@ -5,6 +5,8 @@
 #include <eacp/UI/Render/GradientRamps.h>
 #include <eacp/UI/Render/ShapeBatch.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -16,6 +18,8 @@
 // touchEnded. The corner line counts them and prints the safe-area insets, and
 // keeps clear of them. On a desktop the mouse is one finger.
 
+namespace TouchDemoDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -229,8 +233,9 @@ WindowOptions windowOptions()
     return options;
 }
 } // namespace
+} // namespace TouchDemoDemo
 
-int main()
+EACP_DEMO(TouchDemo)
 {
     return runWindowedApp<TouchView>(windowOptions());
 }

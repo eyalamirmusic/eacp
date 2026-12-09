@@ -1,6 +1,0 @@
-eacp_add_app(DepthSampling Main.cpp)
-target_link_libraries(DepthSampling PRIVATE eacp-gpu)
-set_target_properties(DepthSampling PROPERTIES MACOSX_BUNDLE TRUE)
-
-eacp_set_gui_subsystem(DepthSampling)
-set_default_target_setting(DepthSampling)

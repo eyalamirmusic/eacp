@@ -1,8 +1,12 @@
 #include <eacp/GPUWidgets/GPUWidgets.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <cmath>
 
+namespace PathCoverageDemo
+{
 using namespace eacp;
 using namespace GPU;
 
@@ -142,7 +146,9 @@ struct PathCoverageView final : GPUView
     float builtScale = 0.f;
 };
 
-int main()
+} // namespace PathCoverageDemo
+
+EACP_DEMO(PathCoverage)
 {
     return Graphics::runWindowedApp<PathCoverageView>(windowOptions());
 }

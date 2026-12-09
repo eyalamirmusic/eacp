@@ -1,5 +1,9 @@
 #include <eacp/Graphics/Graphics.h>
 
+#include <Gallery/Demo.h>
+
+namespace WindowPositionDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -173,8 +177,9 @@ struct WindowPositionApp
     PositionRoot root;
     Window window {root, getOptions()};
 };
+} // namespace WindowPositionDemo
 
-int main()
+EACP_DEMO(WindowPosition)
 {
     return eacp::Apps::run<WindowPositionApp>();
 }

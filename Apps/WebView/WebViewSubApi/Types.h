@@ -5,6 +5,8 @@
 
 #include <string>
 
+namespace WebViewSubApiDemo
+{
 struct Greeting
 {
     std::string text;
@@ -72,3 +74,4 @@ public:
 };
 
 } // namespace Api
+} // namespace WebViewSubApiDemo

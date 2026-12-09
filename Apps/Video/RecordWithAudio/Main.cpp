@@ -23,6 +23,10 @@
 #include <cmath>
 #include <string>
 
+#include <Gallery/Demo.h>
+
+namespace RecordWithAudioDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -285,8 +289,9 @@ struct App
 
     Threads::DisplayLink link {[this] { tick(); }};
 };
+} // namespace RecordWithAudioDemo
 
-int main()
+EACP_DEMO(RecordWithAudio)
 {
     return eacp::Apps::run<App>();
 }

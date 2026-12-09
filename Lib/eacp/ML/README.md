@@ -348,7 +348,9 @@ unset because its macOS runners have none. Every case runs in about half a
 second or less: the Whisper-sized encoder and decode-step suites took 30 s and
 more each, mostly in the Neural Engine's compile, and were removed rather than
 shrunk, because a reduced encoder behaves differently on the engine (Core ML
-refuses its output backings as dynamic). `Apps/ML/Projection` builds the
+refuses its output backings as dynamic). `Apps/ML/Projection`
+(`Gallery --demo MLProjection`, whose app name is the demo's, so with no
+company its default cache is `~/Library/Caches/MLProjection/CoreML`) builds the
 graph above, loads it under `--units all|cpu-ane|cpu-gpu|cpu`, prints the
 compute plan and times the prediction; `Apps/ML/Spike` is the raw
 Objective-C++ spike the module grew out of, kept as a reference for the file

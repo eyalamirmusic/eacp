@@ -2,12 +2,14 @@
 
 #include <eacp/Graphics/Graphics.h>
 
+#include <Gallery/Demo.h>
+
 #include <utility>
 
+namespace PluginHostDemo
+{
 using namespace eacp;
 
-namespace
-{
 struct App
 {
     App()
@@ -21,7 +23,7 @@ struct App
             return;
         }
 
-        if (auto getName = library.findFunction<const char* (*) ()>("demo_get_name"))
+        if (auto getName = library.findFunction<const char* (*)()>("demo_get_name"))
             LOG("Host: loaded '", getName(), "'");
 
         if (auto openWindow = library.findFunction<void (*)()>("demo_open_window"))
@@ -62,9 +64,9 @@ struct App
     Graphics::Window window {view};
     Threads::Timer timer {[&] { update(); }, 1};
 };
-} // namespace
+} // namespace PluginHostDemo
 
-int main()
+EACP_DEMO(PluginHost)
 {
     return Apps::run<App>();
 }
