@@ -207,15 +207,7 @@ struct Column final : UI::Component
     void removeCard(TaskCard& card)
     {
         removeChildComponent(card);
-
-        for (auto i = 0; i < cards.size(); ++i)
-        {
-            if (cards[i].get() != &card)
-                continue;
-
-            cards.removeAt(i);
-            break;
-        }
+        cards.removeItem(card);
 
         resized();
         repaint();

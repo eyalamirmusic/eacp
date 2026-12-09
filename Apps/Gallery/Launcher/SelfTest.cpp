@@ -70,12 +70,8 @@ private:
 
 int countRowsOf(const Vector<LauncherRow>& rows, const Demo& demo)
 {
-    auto count = 0;
-
-    for (auto& row: rows)
-        count += row.demo == &demo ? 1 : 0;
-
-    return count;
+    return rows.countIf([&demo](const LauncherRow& row)
+                        { return row.demo == &demo; });
 }
 
 bool everyDemoUnderItsHeading(const Vector<LauncherRow>& rows)
@@ -208,11 +204,9 @@ ChildRun runIntoConsole(
 
 bool containsLine(const Vector<std::string>& lines, std::string_view text)
 {
-    for (auto& line: lines)
-        if (line.find(text) != std::string::npos)
-            return true;
-
-    return false;
+    return lines.findIf([text](const std::string& line)
+                        { return line.find(text) != std::string::npos; })
+           != nullptr;
 }
 
 void checkEcho(Checks& checks)
@@ -283,11 +277,7 @@ void runRealDemo(const Vector<std::string>& run, Checks& checks)
 
 const Demo* firstOfKind(Span<const Demo> demos, DemoKind kind)
 {
-    for (auto& demo: demos)
-        if (demo.kind == kind)
-            return &demo;
-
-    return nullptr;
+    return demos.findIf([kind](const Demo& demo) { return demo.kind == kind; });
 }
 
 // The launcher in its window, launching the first console demo and the first

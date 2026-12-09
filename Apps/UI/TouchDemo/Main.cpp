@@ -111,11 +111,8 @@ struct TouchView final : GPU::GPUView
 
     Finger* find(int id)
     {
-        for (auto& finger: fingers)
-            if (finger.id == id)
-                return &finger;
-
-        return nullptr;
+        return fingers.findIf([id](const Finger& finger)
+                              { return finger.id == id; });
     }
 
     void lift(int id)
