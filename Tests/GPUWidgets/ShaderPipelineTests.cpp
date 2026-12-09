@@ -1,3 +1,4 @@
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/GPUWidgets/GPUWidgets.h>
 
 #include <NanoTest/NanoTest.h>
@@ -7,14 +8,6 @@
 using namespace nano;
 using namespace eacp;
 using namespace eacp::GPUWidgets;
-
-namespace
-{
-bool contains(const std::string& haystack, const std::string& needle)
-{
-    return haystack.find(needle) != std::string::npos;
-}
-} // namespace
 
 auto tVertexColorCompiles = test("GPUWidgets/vertexColorShaderCompiles") = []
 {
@@ -44,27 +37,27 @@ auto tFillCodegen = test("GPUWidgets/fillShaderCodegen") = []
 
     if (shader.source().backend == GPU::ShaderBackend::Vulkan)
     {
-        check(contains(source, "uniform Uniforms"));
-        check(contains(source, "vec2 u0")); // viewport
-        check(contains(source, "vec4 u1")); // colour
-        check(contains(source, "fragColor = uniforms.u1;"));
-        check(!contains(source, "vary0"));
+        check(Strings::contains(source, "uniform Uniforms"));
+        check(Strings::contains(source, "vec2 u0")); // viewport
+        check(Strings::contains(source, "vec4 u1")); // colour
+        check(Strings::contains(source, "fragColor = uniforms.u1;"));
+        check(!Strings::contains(source, "vary0"));
     }
     else if (shader.source().backend == GPU::ShaderBackend::WebGPU)
     {
-        check(contains(source, "struct Uniforms"));
-        check(contains(source, "u0: ")); // viewport
-        check(contains(source, "u1: ")); // colour
-        check(contains(source, "uniforms.u1"));
-        check(!contains(source, "@location(0) v0"));
+        check(Strings::contains(source, "struct Uniforms"));
+        check(Strings::contains(source, "u0: ")); // viewport
+        check(Strings::contains(source, "u1: ")); // colour
+        check(Strings::contains(source, "uniforms.u1"));
+        check(!Strings::contains(source, "@location(0) v0"));
     }
     else
     {
-        check(contains(source, "struct Uniforms"));
-        check(contains(source, "float2 u0")); // viewport
-        check(contains(source, "float4 u1")); // colour
-        check(contains(source, "return uniforms.u1;"));
-        check(!contains(source, "v0"));
+        check(Strings::contains(source, "struct Uniforms"));
+        check(Strings::contains(source, "float2 u0")); // viewport
+        check(Strings::contains(source, "float4 u1")); // colour
+        check(Strings::contains(source, "return uniforms.u1;"));
+        check(!Strings::contains(source, "v0"));
     }
 
     check(shader.source().vertexEntry == "vertexMain");

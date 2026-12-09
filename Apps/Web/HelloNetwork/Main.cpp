@@ -1,4 +1,5 @@
 #include <eacp/Core/Core.h>
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/Network/HTTP/HttpProtocol.h>
 #include <eacp/Network/Network.h>
 
@@ -38,11 +39,6 @@ std::string pattern(int size)
         bytes[(std::size_t) i] = (char) (i % 251);
 
     return bytes;
-}
-
-bool contains(const std::string& text, const std::string& part)
-{
-    return text.find(part) != std::string::npos;
 }
 
 std::string serverFromArguments()
@@ -156,7 +152,7 @@ struct HelloNetwork
     {
         auto response = HTTP::httpRequest(HTTP::Request {url("/get")});
         auto refused = response.statusCode == 0
-                       && contains(response.error, "eacp-core-nested-pump");
+                       && Strings::contains(response.error, "eacp-core-nested-pump");
 
         auto fetchRefused = false;
 
@@ -169,7 +165,7 @@ struct HelloNetwork
         }
         catch (const std::exception& e)
         {
-            fetchRefused = contains(e.what(), "eacp-core-nested-pump");
+            fetchRefused = Strings::contains(e.what(), "eacp-core-nested-pump");
         }
 
         done(refused && fetchRefused, response.error);
@@ -207,11 +203,11 @@ struct HelloNetwork
                 HTTP::setDefaultUserAgent("");
                 auto body = response.content;
                 auto passed = response.statusCode == 200
-                              && contains(body, R"("method":"POST")")
-                              && contains(body, "posted-body")
-                              && contains(body, R"("x-test":"abc")")
-                              && !contains(body, "elsewhere.example");
-                auto agent = contains(body, "HelloNetwork/1.0")
+                              && Strings::contains(body, R"("method":"POST")")
+                              && Strings::contains(body, "posted-body")
+                              && Strings::contains(body, R"("x-test":"abc")")
+                              && !Strings::contains(body, "elsewhere.example");
+                auto agent = Strings::contains(body, "HelloNetwork/1.0")
                                  ? "our User-Agent sent"
                                  : "our User-Agent replaced by the runtime's";
                 return std::pair {passed, describe(response) + ", " + agent};
@@ -255,7 +251,7 @@ struct HelloNetwork
             {
                 return std::pair {
                     response.statusCode == 200
-                        && contains(response.content, R"("path":"/echo")"),
+                        && Strings::contains(response.content, R"("path":"/echo")"),
                     describe(response)};
             },
             done);
@@ -271,7 +267,7 @@ struct HelloNetwork
             req,
             [](const HTTP::Response& response)
             {
-                auto hidden = contains(response.error, "exposes neither");
+                auto hidden = Strings::contains(response.error, "exposes neither");
                 auto returned = response.statusCode == 302;
                 auto detail = hidden     ? "hidden by the runtime, as a browser does"
                               : returned ? "returned whole, as node does"

@@ -3,6 +3,7 @@
 // Device-free: GPUCodegenTests links eacp-gpu-codegen, and eacp-cpu-compute to
 // run the graphs it emits.
 #include <eacp/Core/Platform/Platform.h>
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/GPU/Codegen/ShaderBindings.h>
 #include <eacp/GPU/Codegen/ShaderBuilder.h>
 #include <eacp/GPU/Codegen/ShaderEmitter.h>
@@ -21,10 +22,7 @@
 #include <string>
 #include <string_view>
 
-inline bool contains(std::string_view haystack, std::string_view needle)
-{
-    return haystack.find(needle) != std::string_view::npos;
-}
+using eacp::Strings::contains;
 
 inline bool has(std::string_view source, std::string_view text)
 {

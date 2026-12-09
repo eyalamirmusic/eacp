@@ -1,5 +1,7 @@
 #include "CpuCrossCheck.h"
 
+#include <eacp/Core/Utils/Strings.h>
+
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -470,8 +472,7 @@ auto tUnpackHalf2 = test("PackedHalf/unpacksEveryFloat16Class") = []
 // ordinary arithmetic carries no definition for one.
 auto tHelperIsNotAlwaysEmitted = test("PackedHalf/emitsTheHelperOnlyWhenUsed") = []
 {
-    auto contains = [](const std::string& text, const char* needle)
-    { return text.find(needle) != std::string::npos; };
+    using Strings::contains;
 
     auto plain = PlainKernel {};
     auto unpacking = UnpackKernel {};
@@ -821,8 +822,7 @@ auto tHalf4SourceIsRight = test("PackedHalf/theFourWideReadIsOneRecordRead") = [
 auto tHalfHelpersAreNotAlwaysEmitted =
     test("PackedHalf/emitsEachHalfHelperOnlyWhenUsed") = []
 {
-    auto contains = [](const std::string& text, const char* needle)
-    { return text.find(needle) != std::string::npos; };
+    using Strings::contains;
 
     auto plain = PlainKernel {};
     auto reading = ReadHalfKernel {};
