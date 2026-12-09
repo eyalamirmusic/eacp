@@ -185,6 +185,9 @@ become U+FFFD, one per maximal subpart) and none failing:
   (`Graphics/Window/X11Connection-Linux.h`)
 - `Random` — `getNext(min, max)`, `get<T>(min, max)` (integral `T`: max
   inclusive), optional seed
+- `SeededNormal` (`SeededNormal.h`) — `next()`, standard normal floats from a
+  seed, the same sequence on every platform; never `std::normal_distribution`
+  where results must match across standard libraries
 - `Range<T>` — `start`/`length`, `end`, `contains`, `empty`
 - `FixedSizeAny<Size, Alignment>` (`FixedSizeAny.h`) — `std::any` with inline
   storage and no heap: `emplace<T>(args...)`, `get<T>()`, `holds<T>()`,

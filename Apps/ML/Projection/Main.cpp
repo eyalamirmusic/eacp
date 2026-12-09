@@ -1,3 +1,4 @@
+#include <eacp/Core/Utils/SeededNormal.h>
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/ML/ML.h>
 
@@ -5,7 +6,6 @@
 
 #include <cstdio>
 #include <optional>
-#include <random>
 
 namespace MLProjectionDemo
 {
@@ -75,12 +75,11 @@ const char* yesNo(bool value)
 
 Vector<float> seededHalves(int count, unsigned seed, float spread)
 {
-    auto engine = std::mt19937 {seed};
-    auto normal = std::normal_distribution<float> {0.0f, spread};
+    auto normal = SeededNormal {seed};
     auto values = Vector<float> {};
 
     for (auto i = 0; i < count; ++i)
-        values.add(ML::halfToFloat(ML::floatToHalf(normal(engine))));
+        values.add(ML::halfToFloat(ML::floatToHalf(normal.next() * spread)));
 
     return values;
 }
