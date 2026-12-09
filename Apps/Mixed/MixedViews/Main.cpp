@@ -292,23 +292,24 @@ struct MixedViewsApp
 
     void beginCapture()
     {
-        switch (Cameras::Camera::permissionStatus())
+        if (Cameras::Camera::permissionStatus()
+            == Cameras::PermissionStatus::Granted)
         {
-            case Cameras::PermissionStatus::Granted:
-                startCamera();
-                break;
-            case Cameras::PermissionStatus::NotDetermined:
-                Cameras::Camera::requestPermission(
-                    [this](bool granted)
-                    {
-                        if (granted)
-                            startCamera();
-                    });
-                break;
-            default:
-                std::printf("Camera access not granted; showing overlay only.\n");
-                break;
+            startCamera();
+            return;
         }
+
+        // Asked whatever the status: Android reports Denied until the user
+        // says yes, and elsewhere a decided request answers at once.
+        auto onAnswer = [this](bool granted)
+        {
+            if (granted)
+                startCamera();
+            else
+                std::printf("Camera access not granted; showing overlay only.\n");
+        };
+
+        Cameras::Camera::requestPermission(onAnswer);
     }
 
     Cameras::Camera camera;
