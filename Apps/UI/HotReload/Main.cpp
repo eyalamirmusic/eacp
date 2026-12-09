@@ -70,11 +70,6 @@ struct DemoRoot final : UI::Component
         return options;
     }
 
-    void paint(UI::Graphics& g) override
-    {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::background));
-    }
-
     void resized() override
     {
         placeStatus();
