@@ -38,7 +38,6 @@ struct Server::Impl
 {
     explicit Impl(ServerOptions opts)
         : options(opts)
-        , dispatcher(makeDispatcher(opts))
     {
     }
 
@@ -124,6 +123,7 @@ bool Server::Impl::start(int port, RequestHandler h, StreamingRouteFinder finder
 
     handler = std::move(h);
     findStreamingRoute = std::move(finder);
+    dispatcher = makeDispatcher(options);
     running = true;
     acceptThread.start([this] { acceptLoop(); });
     return true;

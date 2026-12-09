@@ -8,10 +8,13 @@
 #include <Miro/Reflect.h>
 #include <NanoTest/NanoTest.h>
 
+#include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <memory>
+#include <random>
 #include <string>
 #include <system_error>
 
@@ -28,9 +31,19 @@ inline std::string baseUrl(int port)
     return "http://127.0.0.1:" + std::to_string(port);
 }
 
+// Tagged per process: two copies of the suite running at once, from two
+// checkouts or two loops, would otherwise rewrite and remove each other's
+// files mid-transfer, and Windows refuses to remove one the other has open.
+inline const std::string& tempFileProcessTag()
+{
+    static const auto tag = std::to_string(std::random_device {}());
+    return tag;
+}
+
 inline std::string tempPath(const std::string& name)
 {
-    auto path = std::filesystem::temp_directory_path() / ("eacp-" + name);
+    auto path = std::filesystem::temp_directory_path()
+                / ("eacp-" + tempFileProcessTag() + "-" + name);
     auto ec = std::error_code();
     std::filesystem::remove(path, ec);
     return path.string();
@@ -69,27 +82,53 @@ inline eacp::HTTP::ServerOptions threadPoolOptions()
     return options;
 }
 
+// Runs work(0) to work(count - 1) on threads of their own while the loop
+// spins, until the last returns or the budget runs out. Every case of a group
+// shares one process, so a stop the last worker posts after the budget ran
+// out must not end the next case's loop: it is dropped once this one returns.
+inline bool runWorkersOffTheLoop(int count,
+                                 const std::function<void(int)>& work,
+                                 eacp::Time::MS budget = fetchTimeout)
+{
+    auto loopHasReturned = std::make_shared<bool>(false);
+    auto remaining = std::make_shared<std::atomic<int>>(count);
+    auto workers = eacp::Vector<eacp::Threads::Thread>();
+    workers.reserve(count);
+
+    auto stopThisLoop = [loopHasReturned]
+    {
+        if (!*loopHasReturned)
+            eacp::Threads::stopEventLoop();
+    };
+
+    auto startWorkers = [&]
+    {
+        for (auto i = 0; i < count; ++i)
+        {
+            workers.emplace_back(
+                [&, i]
+                {
+                    work(i);
+
+                    if (remaining->fetch_sub(1) == 1)
+                        eacp::Threads::callAsync(stopThisLoop);
+                });
+        }
+    };
+
+    auto stopped = eacp::Threads::runEventLoopFor(budget, startWorkers);
+    *loopHasReturned = true;
+
+    for (auto& worker: workers)
+        worker.join();
+
+    return stopped;
+}
+
 inline bool runOffTheLoop(const std::function<void()>& work,
                           eacp::Time::MS budget = fetchTimeout)
 {
-    auto worker = eacp::Threads::Thread();
-
-    auto startWorker = [&]
-    {
-        auto runAndStop = [&]
-        {
-            work();
-            eacp::Threads::callAsync([] { eacp::Threads::stopEventLoop(); });
-        };
-
-        worker.start(runAndStop);
-    };
-
-    auto stopped = eacp::Threads::runEventLoopFor(budget, startWorker);
-
-    worker.join();
-
-    return stopped;
+    return runWorkersOffTheLoop(1, [&](int) { work(); }, budget);
 }
 
 inline eacp::HTTP::Response performOffTheLoop(eacp::HTTP::Server& server,
@@ -112,22 +151,8 @@ inline void performExchange(eacp::HTTP::Server& server,
                             const eacp::HTTP::Request& clientRequest,
                             Exchange& out)
 {
-    auto worker = eacp::Threads::Thread();
-
-    auto stopped = eacp::Threads::runEventLoopFor(
-        eacp::Time::MS {5000},
-        [&]
-        {
-            worker.start(
-                [&]
-                {
-                    out.clientResponse = eacp::HTTP::httpRequest(clientRequest);
-                    eacp::Threads::callAsync([] { eacp::Threads::stopEventLoop(); });
-                });
-        });
-
-    worker.join();
-    out.completed = stopped;
+    out.completed = runOffTheLoop(
+        [&] { out.clientResponse = eacp::HTTP::httpRequest(clientRequest); });
     server.stop();
 }
 #endif

@@ -11,8 +11,6 @@ using eacp::HTTP::Response;
 using eacp::HTTP::Server;
 using eacp::HTTP::ServerOptions;
 using eacp::HTTP::ServerThreadingMode;
-using eacp::Threads::callAsync;
-using eacp::Threads::stopEventLoop;
 
 namespace
 {
@@ -28,22 +26,8 @@ void performServerExchange(Server& server,
                            const Request& clientRequest,
                            ServerExchange& out)
 {
-    auto worker = eacp::Threads::Thread();
-
-    auto stopped = eacp::Threads::runEventLoopFor(
-        eacp::Time::MS {5000},
-        [&]
-        {
-            worker.start(
-                [&]
-                {
-                    out.clientResponse = clientRequest.perform();
-                    callAsync([] { stopEventLoop(); });
-                });
-        });
-
-    worker.join();
-    out.completed = stopped;
+    out.completed =
+        runOffTheLoop([&] { out.clientResponse = clientRequest.perform(); });
     server.stop();
 }
 
@@ -55,36 +39,13 @@ struct ParallelExchange
 
 void performParallelExchange(Server& server,
                              const Vector<Request>& requests,
-                             ParallelExchange& out,
-                             eacp::Time::MS timeout = eacp::Time::MS {10000})
+                             ParallelExchange& out)
 {
     auto n = requests.size();
     out.responses.assign(n, Response());
 
-    auto remaining = std::make_shared<std::atomic<int>>(n);
-    auto workers = Vector<eacp::Threads::Thread>();
-    workers.reserve(n);
-
-    auto stopped = eacp::Threads::runEventLoopFor(
-        timeout,
-        [&]
-        {
-            for (auto i = 0; i < n; ++i)
-            {
-                workers.emplace_back(
-                    [&, i]
-                    {
-                        out.responses[i] = eacp::HTTP::httpRequest(requests[i]);
-                        if (remaining->fetch_sub(1) == 1)
-                            callAsync([] { stopEventLoop(); });
-                    });
-            }
-        });
-
-    for (auto& w: workers)
-        w.join();
-
-    out.completed = stopped;
+    out.completed = runWorkersOffTheLoop(
+        n, [&](int i) { out.responses[i] = eacp::HTTP::httpRequest(requests[i]); });
     server.stop();
 }
 } // namespace
@@ -114,6 +75,38 @@ auto tStopAllowsRelisten = test("HttpServer/stopAllowsRelisten") = []
     server.stop();
     check(server.listen(0, [](const Request&) { return Response(); }));
 };
+
+namespace
+{
+void checkServesAfterRelisten(const ServerOptions& options)
+{
+    auto server = Server(options);
+    auto answer = [](const Request&)
+    {
+        auto res = Response();
+        res.content = "again";
+        return res;
+    };
+
+    check(server.listen(0, answer));
+    server.stop();
+    check(server.listen(0, answer));
+
+    auto response =
+        performOffTheLoop(server, Request(baseUrl(server.boundPort()) + "/"));
+
+    check(response.statusCode == 200);
+    check(response.content == "again");
+}
+} // namespace
+
+auto tRelistenServesOnTheLoop =
+    test("HttpServer/listeningAgainAfterStopServesOnTheLoop") = []
+{ checkServesAfterRelisten(ServerOptions {}); };
+
+auto tRelistenServesOnThePool =
+    test("HttpServer/listeningAgainAfterStopServesOnThePool") = []
+{ checkServesAfterRelisten(threadPoolOptions()); };
 
 auto tHandlerReceivesGet = test("HttpServer/handlerReceivesGetRequest") = []
 {
@@ -610,6 +603,43 @@ auto tStopNotBlockedByPartialRequest =
     check(stopCompletesWithin(server, client, eacp::Time::MS {3000}));
 };
 
+// The threaded server reads a request on its own thread and queues the handler
+// on the event loop, which this case does not spin until the server has
+// stopped: the handler's captures may be gone by then, so it must not run. On
+// Apple the request is read on the loop itself, so nothing is queued.
+auto tStopKeepsQueuedRequestFromHandler =
+    test("HttpServer/aRequestStillQueuedAtStopNeverReachesTheHandler") = []
+{
+    auto handlerCalls = std::make_shared<std::atomic<int>>(0);
+    auto server = Server();
+    check(server.listen(0,
+                        [handlerCalls](const Request&)
+                        {
+                            ++*handlerCalls;
+                            return Response();
+                        }));
+
+    auto client = connectRaw(server.boundPort());
+    client.send("GET /late HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    eacp::Time::sleepMS(200);
+    server.stop();
+    eacp::Threads::runEventLoopFor(eacp::Time::MS {200}, [] {});
+
+    auto reply = std::string();
+
+    try
+    {
+        for (auto chunk = client.receive(); !chunk.empty(); chunk = client.receive())
+            reply += chunk;
+    }
+    catch (const eacp::TCP::Error&)
+    {
+    }
+
+    check(*handlerCalls == 0);
+    check(reply.empty() || reply.starts_with("HTTP/1.1 503"));
+};
+
 auto tSlowClientNotDroppedByRecvTimeout =
     test("HttpServer/slowClientPausingBetweenChunksStillGetsServed") = []
 {
@@ -625,41 +655,32 @@ auto tSlowClientNotDroppedByRecvTimeout =
     auto port = server.boundPort();
 
     auto response = std::string();
-    auto worker = eacp::Threads::Thread();
 
-    auto stopped = eacp::Threads::runEventLoopFor(
-        eacp::Time::MS {5000},
+    auto stopped = runOffTheLoop(
         [&]
         {
-            worker.start(
-                [&]
-                {
-                    try
-                    {
-                        auto client = connectRaw(port);
-                        client.send("GET /slow HTTP/1.1\r\nHost: 127.0.0.1\r\n");
-                        // Comfortably past the 100ms SO_RCVTIMEO the server
-                        // arms on an idle connection, which is what must not
-                        // drop the client.
-                        eacp::Time::sleepMS(150);
-                        client.send("Connection: close\r\n\r\n");
+            try
+            {
+                auto client = connectRaw(port);
+                client.send("GET /slow HTTP/1.1\r\nHost: 127.0.0.1\r\n");
+                // Comfortably past the 100ms SO_RCVTIMEO the server arms on an
+                // idle connection, which is what must not drop the client.
+                eacp::Time::sleepMS(150);
+                client.send("Connection: close\r\n\r\n");
 
-                        while (true)
-                        {
-                            auto chunk = client.receive();
-                            if (chunk.empty())
-                                break;
-                            response += chunk;
-                        }
-                    }
-                    catch (const eacp::TCP::Error&)
-                    {
-                    }
-                    callAsync([] { stopEventLoop(); });
-                });
+                while (true)
+                {
+                    auto chunk = client.receive();
+                    if (chunk.empty())
+                        break;
+                    response += chunk;
+                }
+            }
+            catch (const eacp::TCP::Error&)
+            {
+            }
         });
 
-    worker.join();
     check(stopped);
     check(response.rfind("HTTP/1.1 200", 0) == 0);
     check(response.find("slow-ok") != std::string::npos);
