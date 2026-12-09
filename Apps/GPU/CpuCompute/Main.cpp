@@ -1,6 +1,8 @@
 #include <eacp/Core/App/Args.h>
 #include <eacp/Core/Platform/Platform.h>
 #include <eacp/Core/Threads/Thread.h>
+#include <eacp/Core/Utils/Console.h>
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
 #include <eacp/GPU/GPU.h>
@@ -9,7 +11,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <functional>
 #include <vector>
 
@@ -158,11 +159,12 @@ void reportAgreement(const char* label, const Floats& a, const Floats& b)
     auto difference = maxDifference(a, b);
     auto agrees = difference <= tolerance;
 
-    std::printf("  %-26s max |difference| %.3g, %s (tolerance %.0e)\n",
-                label,
-                (double) difference,
-                agrees ? "agree" : "DISAGREE",
-                (double) tolerance);
+    Console::print(
+        Strings::format("  {:<26} max |difference| {:.3g}, {} (tolerance {:.0e})",
+                        label,
+                        (double) difference,
+                        agrees ? "agree" : "DISAGREE",
+                        (double) tolerance));
 
     if (!agrees)
         Apps::setReturnValue(1);
@@ -187,21 +189,22 @@ void runCpuCompute(bool forceCpuOnly)
 
     if (!executor.isValid())
     {
-        std::printf("CpuCompute: the kernel cannot run on the CPU: %s\n",
-                    executor.reason().c_str());
+        Console::print(Strings::format(
+            "CpuCompute: the kernel cannot run on the CPU: {}", executor.reason()));
         Apps::setReturnValue(1);
         return;
     }
 
     const auto& plan = executor.plan();
-    std::printf("CpuCompute: %d elements, %d timed runs per path\n",
-                elementCount,
-                repetitions);
-    std::printf("  plan: %d lanes per group, %d groups per batch, "
-                "footprint %zu bytes\n\n",
-                plan.lanes(),
-                plan.groupsPerBatch(),
-                plan.footprintBytes());
+    Console::print(Strings::format("CpuCompute: {} elements, {} timed runs per path",
+                                   elementCount,
+                                   repetitions));
+    Console::print(
+        Strings::format("  plan: {} lanes per group, {} groups per batch, "
+                        "footprint {} bytes\n",
+                        plan.lanes(),
+                        plan.groupsPerBatch(),
+                        plan.footprintBytes()));
 
     auto onCpu = Floats((std::size_t) elementCount);
     auto onThreads = Floats((std::size_t) elementCount);
@@ -212,7 +215,8 @@ void runCpuCompute(bool forceCpuOnly)
 
     auto cpuMillis =
         millisPerRun([&] { executor.dispatch(bindings, elementCount); });
-    std::printf("  cpu, one thread            %8.3f ms per dispatch\n", cpuMillis);
+    Console::print(Strings::format(
+        "  cpu, one thread            {:8.3f} ms per dispatch", cpuMillis));
 
     if (Platform::hasThreads())
     {
@@ -220,30 +224,33 @@ void runCpuCompute(bool forceCpuOnly)
         auto threaded = bindings;
         threaded.set(kernel.output, onThreads);
         auto threadsMillis = runOnCpuThreads(executor, threaded, threadCount);
-        std::printf("  cpu, %2d threads            %8.3f ms per dispatch "
-                    "(thread start included)\n",
-                    threadCount,
-                    threadsMillis);
+        Console::print(
+            Strings::format("  cpu, {:2} threads            {:8.3f} ms per dispatch "
+                            "(thread start included)",
+                            threadCount,
+                            threadsMillis));
     }
     else
     {
-        std::printf("  cpu, threads               skipped: this platform has "
-                    "no threads\n");
+        Console::print("  cpu, threads               skipped: this platform has "
+                       "no threads");
     }
 
     auto deviceValid = !forceCpuOnly && Device::shared().isValid();
 
     if (!deviceValid)
     {
-        std::printf("  gpu: %s; the CPU path ran alone\n\n",
-                    forceCpuOnly ? "skipped (--cpu-only)" : "no device came up");
+        Console::print(Strings::format("  gpu: {}; the CPU path ran alone\n",
+                                       forceCpuOnly ? "skipped (--cpu-only)"
+                                                    : "no device came up"));
         reportThreadsAgreement(onThreads, onCpu);
         return;
     }
 
     auto onGpu = Floats((std::size_t) elementCount);
     auto gpuMillis = runOnGpu(kernel, left, right, onGpu);
-    std::printf("  gpu, commit and wait       %8.3f ms per dispatch\n\n", gpuMillis);
+    Console::print(Strings::format(
+        "  gpu, commit and wait       {:8.3f} ms per dispatch\n", gpuMillis));
 
     reportAgreement("gpu vs cpu:", onGpu, onCpu);
     reportThreadsAgreement(onThreads, onCpu);

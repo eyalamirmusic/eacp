@@ -1,3 +1,5 @@
+#include <eacp/Core/Utils/Console.h>
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Graphics.h>
 
@@ -6,7 +8,6 @@
 #include <Gallery/PanelLabels.h>
 
 #include <cmath>
-#include <cstdio>
 #include <string>
 
 // Stencil shadow volumes: the algorithm the stencil buffer exists for, and the
@@ -691,7 +692,7 @@ int printLuminanceGrid()
 
     if (!image.isValid())
     {
-        std::printf("no GPU device\n");
+        Console::print("no GPU device");
         return 1;
     }
 
@@ -704,20 +705,22 @@ int printLuminanceGrid()
 
     for (auto panel = 0; panel < panelCount; ++panel)
     {
-        std::printf("\n%s\n", names[panel]);
+        Console::print(Strings::format("\n{}", names[panel]));
 
         for (auto y = 0; y < panelHeight; ++y)
         {
+            auto row = std::string {};
+
             for (auto x = 0; x < panelWidth; ++x)
             {
                 auto luminance = luminanceOf(image.at(panel * panelWidth + x, y));
                 auto step = (int) (luminance * 9.999f);
 
                 means[panel] += luminance;
-                std::printf("%c", ramp[step < 0 ? 0 : (step > 9 ? 9 : step)]);
+                row += ramp[step < 0 ? 0 : (step > 9 ? 9 : step)];
             }
 
-            std::printf("\n");
+            Console::print(row);
         }
 
         means[panel] /= (float) (panelWidth * panelHeight);
@@ -737,13 +740,15 @@ int printLuminanceGrid()
                 ++darkened;
         }
 
-    std::printf("\nmean luminance   ");
+    auto meanLine = std::string {"\nmean luminance   "};
 
     for (auto panel = 0; panel < panelCount; ++panel)
-        std::printf("%-16s %.3f   ", names[panel], means[panel]);
+        meanLine += Strings::format("{:<16} {:.3f}   ", names[panel], means[panel]);
 
-    std::printf("\nshadowed pixels  %.1f%% of the frame\n",
-                100.f * (float) darkened / (float) (panelWidth * panelHeight));
+    Console::print(meanLine);
+    Console::print(Strings::format("shadowed pixels  {:.1f}% of the frame",
+                                   100.f * (float) darkened
+                                       / (float) (panelWidth * panelHeight)));
 
     return 0;
 }

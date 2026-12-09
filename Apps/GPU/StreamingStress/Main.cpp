@@ -1,3 +1,5 @@
+#include <eacp/Core/Utils/Console.h>
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Graphics.h>
@@ -8,7 +10,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <numeric>
 
 // GPU::StreamingBuffers under the load it was rebuilt for: a renderer that
@@ -371,19 +372,19 @@ struct StreamingStressView final : GPUView
         const auto arenas = vertices.bufferCount() + indices.bufferCount();
         const auto reserved = vertices.bytesReserved() + indices.bytesReserved();
 
-        std::printf("draws %5d   streamed %8.1f KB   created %3d   arenas %2d   "
-                    "reserved %8.1f KB   cpu %6.2f ms   gpu %6.2f ms%s\n",
-                    lastDraws,
-                    (double) lastStreamed / 1024.0,
-                    created - buffersAtLastReport,
-                    arenas,
-                    (double) reserved / 1024.0,
-                    1000.0 * cpuSeconds / (double) std::max(1, framesSinceReport),
-                    Device::shared().lastFrameTimings().milliseconds,
-                    surging ? "   <- surge" : "");
-
-        // A pipe would hold the line, and a scripted run is killed from outside.
-        std::fflush(stdout);
+        // Console::print flushes: a pipe would hold the line, and a scripted run
+        // is killed from outside.
+        Console::print(Strings::format(
+            "draws {:5}   streamed {:8.1f} KB   created {:3}   arenas {:2}   "
+            "reserved {:8.1f} KB   cpu {:6.2f} ms   gpu {:6.2f} ms{}",
+            lastDraws,
+            (double) lastStreamed / 1024.0,
+            created - buffersAtLastReport,
+            arenas,
+            (double) reserved / 1024.0,
+            1000.0 * cpuSeconds / (double) std::max(1, framesSinceReport),
+            Device::shared().lastFrameTimings().milliseconds,
+            surging ? "   <- surge" : ""));
 
         buffersAtLastReport = created;
         cpuSeconds = 0.0;
@@ -431,12 +432,12 @@ struct StreamingStressApp
     {
         view.printStats = true;
 
-        std::printf("%d meshes a frame, each its own write + bind + drawIndexed; "
-                    "the load doubles for one second in every three.\n"
-                    "`created` is the number that matters: GPU buffers made in "
-                    "the last second, which is zero once the arenas are warm.\n\n",
-                    defaultMeshCount);
-        std::fflush(stdout);
+        Console::print(Strings::format(
+            "{} meshes a frame, each its own write + bind + drawIndexed; "
+            "the load doubles for one second in every three.\n"
+            "`created` is the number that matters: GPU buffers made in "
+            "the last second, which is zero once the arenas are warm.\n",
+            defaultMeshCount));
     }
 
     StreamingStressView view;
@@ -536,7 +537,7 @@ int runCheck()
 
         if (!image.isValid())
         {
-            std::printf("no GPU device\n");
+            Console::print("no GPU device");
             return 1;
         }
 
@@ -547,45 +548,45 @@ int runCheck()
                          view.vertices.bufferCount() + view.indices.bufferCount()});
     }
 
-    std::printf(
-        "%d x %d, %d frames, %d meshes a frame (doubled over frames %d-%d)\n\n",
+    Console::print(Strings::format(
+        "{} x {}, {} frames, {} meshes a frame (doubled over frames {}-{})\n",
         checkSize,
         checkSize,
         checkFrames,
         defaultMeshCount,
         surgeFirstFrame,
-        surgeLastFrame);
+        surgeLastFrame));
 
-    std::printf("frame   draws   streamed KB   buffers created   arenas alive\n");
+    Console::print("frame   draws   streamed KB   buffers created   arenas alive");
 
     for (auto frame = 0; frame < records.size(); ++frame)
     {
         const auto& record = records[frame];
 
-        std::printf("%5d   %5d   %11.1f   %15d   %12d%s\n",
-                    frame,
-                    record.draws,
-                    record.kilobytes,
-                    record.created,
-                    record.arenas,
-                    isSteadyFrame(frame) ? "   steady" : "");
+        Console::print(Strings::format("{:5}   {:5}   {:11.1f}   {:15}   {:12}{}",
+                                       frame,
+                                       record.draws,
+                                       record.kilobytes,
+                                       record.created,
+                                       record.arenas,
+                                       isSteadyFrame(frame) ? "   steady" : ""));
     }
 
     auto failures = 0;
 
-    std::printf("\nnothing allocated on a steady frame\n");
+    Console::print("\nnothing allocated on a steady frame");
     for (auto frame = 0; frame < records.size(); ++frame)
     {
         if (!isSteadyFrame(frame) || records[frame].created == 0)
             continue;
 
-        std::printf(
-            "  frame %d created %d buffers\n", frame, records[frame].created);
+        Console::print(Strings::format(
+            "  frame {} created {} buffers", frame, records[frame].created));
         ++failures;
     }
 
     if (failures == 0)
-        std::printf("  every steady frame created 0\n");
+        Console::print("  every steady frame created 0");
 
     const auto arenas = view.vertices.bufferCount() + view.indices.bufferCount();
     const auto expected = 2 * StreamingBuffers::framesInFlight;
@@ -593,22 +594,23 @@ int runCheck()
     if (arenas != expected)
         ++failures;
 
-    std::printf("\narenas folded back to one per pool\n");
-    std::printf("  %d alive, %d expected (%d frames in flight x 2 streams)\n",
-                arenas,
-                expected,
-                StreamingBuffers::framesInFlight);
-    std::printf(
-        "  %.1f KB reserved across them\n",
+    Console::print("\narenas folded back to one per pool");
+    Console::print(
+        Strings::format("  {} alive, {} expected ({} frames in flight x 2 streams)",
+                        arenas,
+                        expected,
+                        StreamingBuffers::framesInFlight));
+    Console::print(Strings::format(
+        "  {:.1f} KB reserved across them",
         (double) (view.vertices.bytesReserved() + view.indices.bytesReserved())
-            / 1024.0);
+            / 1024.0));
 
     // Nine cells spread over the grid, which is what says the slices were read
     // at their own offsets: a bind ignoring the offset would draw the arena's
     // first mesh two thousand times and leave the rest at the clear colour.
     const auto& layout = view.lastLayout;
 
-    std::printf("\nthe last frame drew meshes where they belong\n");
+    Console::print("\nthe last frame drew meshes where they belong");
 
     for (auto row = 1; row <= 3; ++row)
         for (auto column = 1; column <= 3; ++column)
@@ -620,10 +622,11 @@ int runCheck()
                 continue;
 
             const auto brightness = cellBrightness(image, layout, id);
-            std::printf("  cell %5d  brightness %.3f%s\n",
-                        id,
-                        (double) brightness,
-                        brightness > 0.15f ? "" : "   <- background");
+            Console::print(
+                Strings::format("  cell {:5}  brightness {:.3f}{}",
+                                id,
+                                (double) brightness,
+                                brightness > 0.15f ? "" : "   <- background"));
 
             if (brightness <= 0.15f)
                 ++failures;
@@ -631,11 +634,12 @@ int runCheck()
 
     if (failures > 0)
     {
-        std::printf("\n%d check%s failed\n", failures, failures == 1 ? "" : "s");
+        Console::print(Strings::format(
+            "\n{} check{} failed", failures, failures == 1 ? "" : "s"));
         return 1;
     }
 
-    std::printf("\nok\n");
+    Console::print("\nok");
     return 0;
 }
 } // namespace
