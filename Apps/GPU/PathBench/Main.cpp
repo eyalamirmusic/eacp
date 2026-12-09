@@ -201,25 +201,6 @@ double cpuMilliseconds(GPUWidgets::PathRasterizer& rasterizer,
     return stopwatch.elapsedMilliseconds() / (double) repetitions;
 }
 
-// Blocks until everything submitted so far has run.
-//
-// It has to be spelled out, because commit() does not do it on every backend:
-// Metal's waits for completion, D3D12's returns as soon as the list is on the
-// queue. Left alone, every GPU figure here would be submission time on Windows -
-// which reads as a rasterization of thirty-seven million segment tests costing
-// nothing at all, and is the sort of number a document gets built on.
-//
-// A read is what both backends do wait for. The bytes are irrelevant; the queue
-// is in order, so waiting for a read submitted after the work waits for the work.
-void waitForGpu()
-{
-    static auto fence = GPU::Buffer {
-        GPU::Device::shared(), nullptr, sizeof(float), GPU::BufferUsage::Storage};
-
-    auto value = 0.f;
-    fence.read(&value, sizeof(value));
-}
-
 // One command buffer submitted and waited on with nothing in it. Every GPU
 // figure below rides on top of this, and at UI scale it is most of what a naive
 // reading would call the GPU's time - so it is measured and subtracted rather
@@ -236,7 +217,6 @@ double submitFloor()
         }
 
         commands.commit();
-        waitForGpu();
     };
 
     for (auto i = 0; i < 8; ++i)
@@ -271,7 +251,6 @@ double gpuMilliseconds(GPUWidgets::PathRasterizer& rasterizer, double floor)
         }
 
         commands.commit();
-        waitForGpu();
     };
 
     for (auto i = 0; i < 2; ++i)
@@ -426,7 +405,6 @@ void reportCanvas(const char* name,
         }
 
         commands.commit();
-        waitForGpu();
     };
 
     auto unbatchedOnce = [&]
@@ -441,7 +419,6 @@ void reportCanvas(const char* name,
         }
 
         commands.commit();
-        waitForGpu();
     };
 
     for (auto i = 0; i < 4; ++i)

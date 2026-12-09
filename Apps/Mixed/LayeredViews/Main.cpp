@@ -303,11 +303,7 @@ struct Panel : View
             bounds.withPosition(mouse.x - dragOffset.x, mouse.y - dragOffset.y));
     }
 
-    void mouseUp(const MouseEvent&) override
-    {
-        if (onRaise)
-            onRaise();
-    }
+    void mouseUp(const MouseEvent&) override { onRaise(); }
 
     void resized() override
     {
@@ -334,7 +330,7 @@ struct Panel : View
         layoutOverlay(content);
     }
 
-    std::function<void()> onRaise;
+    std::function<void()> onRaise = [] {};
 
 protected:
     static constexpr float titleHeight = 28.0f;
