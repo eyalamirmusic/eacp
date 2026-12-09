@@ -220,3 +220,44 @@ auto tAllWorkspacesKeepsItsSpacesBehaviour =
     check((behavior & NSWindowCollectionBehaviorFullScreenAuxiliary) != 0);
     check((behavior & NSWindowCollectionBehaviorFullScreenNone) == 0);
 };
+
+WindowOptions fullSizeContentOptions()
+{
+    auto options = WindowOptions {};
+    options.isPrimary = false;
+    options.flags.add(WindowFlags::FullSizeContentView);
+    options.titlebarTransparent = true;
+    return options;
+}
+
+void layOutContent(Window& window)
+{
+    [nativeWindow(window).contentView layoutSubtreeIfNeeded];
+}
+
+// A title bar drawn over the content is the content view's safe area, as a
+// status bar is on iOS.
+auto tTitleBarIsTheSafeArea =
+    test("Window/titleBarOverFullSizeContentIsTheSafeArea") = []
+{
+    auto content = View {};
+    auto window = Window {content, fullSizeContentOptions()};
+    layOutContent(window);
+
+    auto nativeInsets = nativeWindow(window).contentView.safeAreaInsets;
+
+    check(nativeInsets.top > 0);
+    check(content.getSafeAreaInsets().top == (float) nativeInsets.top);
+};
+
+auto tTitledWindowHasNoSafeArea = test("Window/titledWindowHasNoSafeArea") = []
+{
+    auto options = WindowOptions {};
+    options.isPrimary = false;
+
+    auto content = View {};
+    auto window = Window {content, options};
+    layOutContent(window);
+
+    check(content.getSafeAreaInsets().top == 0.f);
+};
