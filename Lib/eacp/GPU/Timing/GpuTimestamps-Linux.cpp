@@ -4,6 +4,9 @@
 #include "../Device/Device.h"
 #include "../Vulkan/VulkanTypes.h"
 
+#include <functional>
+#include <optional>
+
 namespace eacp::GPU
 {
 namespace
@@ -35,6 +38,7 @@ struct GpuTimestamps::Native
         if (!context.isValid() || !getVulkanShared().supportsTimestamps())
             return;
 
+        creatingContext = std::ref(context);
         device = context.getDevice();
         period = getVulkanShared().getTimestampPeriod();
 
@@ -50,18 +54,26 @@ struct GpuTimestamps::Native
         supported = period > 0.f;
     }
 
+    // A buffer already submitted still writes these when it is destroyed.
     ~Native()
     {
-        if (device == VK_NULL_HANDLE)
+        if (!creatingContext.has_value())
             return;
 
         for (auto& slot: slots)
+        {
             if (slot.pool != VK_NULL_HANDLE)
-                vkDestroyQueryPool(device, slot.pool, nullptr);
+            {
+                creatingContext->get().deferRelease(
+                    [device = device, pool = slot.pool]
+                    { vkDestroyQueryPool(device, pool, nullptr); });
+            }
+        }
     }
 
     Array<Slot, slotCount> slots;
 
+    std::optional<std::reference_wrapper<VulkanContext>> creatingContext;
     VkDevice device = VK_NULL_HANDLE;
 
     // Nanoseconds per tick.
