@@ -525,19 +525,6 @@ auto tPathSetInPaintSettles =
     check(tree.shaped.paints == paints, "the next frame paints nothing");
 };
 
-namespace
-{
-// A host with nothing painted yet, white, for the trees below to be put in.
-void settle(ComponentHost& host, Component& root, float size)
-{
-    host.setBackgroundColour(Color::white());
-    host.setBounds({0.f, 0.f, size, size});
-    host.resized();
-    host.setRootComponent(root);
-    root.setBounds({0.f, 0.f, size, size});
-}
-} // namespace
-
 // The pass after the walk may not move the atlas, every uv the walk recorded
 // being in it as it is. A shape that needs a larger one waits for the next
 // frame's pass, which may grow it -- and is not reported as dropped meanwhile,

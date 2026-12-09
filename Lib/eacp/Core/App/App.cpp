@@ -2,6 +2,7 @@
 #include "AppEnvironment.h"
 #include "CommandLine.h"
 #include "../Platform/Platform.h"
+#include "../Threads/CallAfter.h"
 #include "../Threads/EventLoop.h"
 #include "../Utils/Console.h"
 #include "../Utils/FilePath.h"
@@ -167,9 +168,17 @@ namespace
 int runRootLoop(const Callback& onFirstTick, const Callback& afterLoop)
 {
     setReturnValue(0);
+    // On the web, unless the executable links eacp-core-nested-pump,
+    // runEventLoop does not return: it unwinds this stack to the browser as an
+    // exception would, running the destructors of every caller's locals before
+    // the app is constructed, and quit() does the steps below itself
+    // (EventLoop-Web.cpp).
     Threads::runEventLoop(onFirstTick);
     afterLoop();
     Detail::runShutdownCallbacks();
+    // A callAfter the app left would land in the next loop, after the app it
+    // may refer to is gone. After the pass, so no thread starts it again.
+    Threads::stopCallAfterScheduler();
     return getReturnValue();
 }
 } // namespace
@@ -198,8 +207,10 @@ int Detail::runAppFactory(const AppFactory& createFunc)
 
 int run(const Callback& func)
 {
+    // By value: on the web runEventLoop can unwind the caller's stack before
+    // this runs (runRootLoop).
     return runRootLoop(
-        [&func]
+        [func]
         {
             func();
             quit();
@@ -245,7 +256,7 @@ int runConsole(const std::function<int()>& body)
     // run(func) quits once the callback returns and hands back the return
     // value, so setting it here is the quit(code) of an app-shaped program.
     return run(
-        [&body]
+        [body]
         {
             setDockIconVisible(false);
             setReturnValue(runConsoleBody(body));

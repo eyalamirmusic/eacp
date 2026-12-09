@@ -95,8 +95,11 @@ since assets live in the APK; `FilePath`'s data and cache roots are
 `eacp_add_app` builds an example as an
 executable, or on Android as the shared library NativeActivity loads, with
 `BUNDLE_ID`, `DISPLAY_NAME`, `VERSION`, `VERSION_CODE`, `ICON`,
-`ORIENTATION` (`portrait` or `landscape`, applied on iOS and Android) and
-`PERMISSIONS` (Android's manifest permissions). The
+`ORIENTATION` (`portrait` or `landscape`, applied on iOS and Android),
+`PERMISSIONS` (Android's manifest permissions) and `DESCRIPTION` (one line,
+the target's `EACP_APP_DESCRIPTION`, which the web page and gallery show); on the web
+it is also the app's `eacp_web_executable`, given `NESTED_PUMP`, `CONSOLE`
+and `COMPANION`, which nothing else reads, so no example has a web branch. The
 prerequisites are Android Studio with an NDK (the SDK Manager installs it),
 CMake and Ninja; eacp installs nothing and packages nothing itself. `cmake -G Ninja -B
 build-android -DCMAKE_SYSTEM_NAME=Android`, as `-DCMAKE_SYSTEM_NAME=iOS` is

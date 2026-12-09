@@ -121,6 +121,11 @@ const char* hlslTypeName(ValueType type)
     return getValueTypeTraits(type).hlslName;
 }
 
+const char* wgslTypeName(ValueType type)
+{
+    return getValueTypeTraits(type).wgslName;
+}
+
 const char* glslTypeNameFor(std::string_view canonicalName)
 {
     return findSpellingOfName(
@@ -131,5 +136,11 @@ const char* hlslTypeNameFor(std::string_view canonicalName)
 {
     return findSpellingOfName(
         canonicalName, ValueType::Half, &ValueTypeTraits::hlslName);
+}
+
+const char* wgslTypeNameFor(std::string_view canonicalName)
+{
+    return findSpellingOfName(
+        canonicalName, ValueType::Float, &ValueTypeTraits::wgslName);
 }
 } // namespace eacp::GPU

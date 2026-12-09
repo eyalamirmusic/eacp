@@ -816,15 +816,6 @@ bool isRedAt(const eacp::Graphics::Image& image, int x, int y)
     auto pixel = image.at(x, y);
     return pixel.r > 0.9f && pixel.g < 0.1f && pixel.b < 0.1f;
 }
-
-void settle(ComponentHost& host, Component& root, float size)
-{
-    host.setBackgroundColour(Color::white());
-    host.setBounds({0.f, 0.f, size, size});
-    host.resized();
-    host.setRootComponent(root);
-    root.setBounds({0.f, 0.f, size, size});
-}
 } // namespace
 
 // A layer belonging to a hidden component is not rendered while its shapes have

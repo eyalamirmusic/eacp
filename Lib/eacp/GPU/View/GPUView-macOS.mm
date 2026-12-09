@@ -21,6 +21,39 @@ double platformBackingScale(GPUView& view)
 
 namespace
 {
+// What Core Graphics reports for the screen's current mode, for systems older
+// than NSScreen.maximumFramesPerSecond. Zero for a panel that does not say.
+double currentModeRefreshRate(NSScreen* screen)
+{
+    auto* number = (NSNumber*) screen.deviceDescription[@"NSScreenNumber"];
+    auto mode = CGDisplayCopyDisplayMode((CGDirectDisplayID) number.unsignedIntValue);
+
+    if (mode == nullptr)
+        return 0.0;
+
+    const auto rate = CGDisplayModeGetRefreshRate(mode);
+    CGDisplayModeRelease(mode);
+    return rate;
+}
+} // namespace
+
+double platformMaximumFramesPerSecond(GPUView& view)
+{
+    auto* nativeView = (__bridge NSView*) view.getHandle();
+    auto* screen = nativeView.window.screen != nil ? nativeView.window.screen
+                                                   : NSScreen.mainScreen;
+
+    if (screen == nil)
+        return 0.0;
+
+    if (@available(macOS 12.0, *))
+        return (double) screen.maximumFramesPerSecond;
+
+    return currentModeRefreshRate(screen);
+}
+
+namespace
+{
 char hasBeenOnScreenKey;
 
 bool isOnScreen(NSWindow* window)
