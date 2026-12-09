@@ -183,7 +183,8 @@ become U+FFFD, one per maximal subpart) and none failing:
   hand; on X11, `X11Reply<T>` / `x11Reply(reply)` own an xcb reply, error or
   polled event and `x11EventAs<T>(event)` casts an event
   (`Graphics/Window/X11Connection-Linux.h`)
-- `Random` — `getNext(min, max)`, `get<T>(min, max)`, optional seed
+- `Random` — `getNext(min, max)`, `get<T>(min, max)` (integral `T`: max
+  inclusive), optional seed
 - `Range<T>` — `start`/`length`, `end`, `contains`, `empty`
 - `FixedSizeAny<Size, Alignment>` (`FixedSizeAny.h`) — `std::any` with inline
   storage and no heap: `emplace<T>(args...)`, `get<T>()`, `holds<T>()`,

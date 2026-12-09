@@ -1,9 +1,10 @@
 #pragma once
 
+#include <eacp/Core/Utils/Time.h>
+
 #include <Miro/Bridge.h>
 #include <Miro/Reflect.h>
 
-#include <chrono>
 #include <cmath>
 
 namespace WebViewReactAnimDemo
@@ -19,7 +20,6 @@ struct Tick
 
 namespace Api
 {
-using namespace std::chrono;
 // The whole WebViewReactAnim API. The `reflect` method is the single
 // source of truth for codegen (DescribeReflector walks it) and runtime
 // (BindReflector walks the same body to install handlers + subscribe
@@ -38,7 +38,7 @@ public:
 
     Tick getCurrentTick() const
     {
-        auto seconds = duration<double>(steady_clock::now() - startTime).count();
+        auto seconds = stopwatch.elapsedMilliseconds() / 1000.0;
         return {.angle = std::fmod(seconds * 90.0, 360.0)};
     }
 
@@ -50,7 +50,7 @@ public:
     Miro::Event<Tick> tick;
 
 private:
-    steady_clock::time_point startTime = steady_clock::now();
+    eacp::Time::Stopwatch stopwatch;
 };
 
 } // namespace Api
