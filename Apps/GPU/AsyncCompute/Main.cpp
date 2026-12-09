@@ -1,11 +1,11 @@
 #include <eacp/GPU/GPU.h>
 
+#include <eacp/Core/Utils/Console.h>
 #include <eacp/Core/Utils/Containers.h>
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Time.h>
 
 #include <Gallery/Demo.h>
-
-#include <cstdio>
 
 namespace AsyncComputeDemo
 {
@@ -168,24 +168,29 @@ void report(const Timing& blocking,
             int mismatches,
             double warmupSum)
 {
-    std::printf("  blocking commit()      %7.2f ms to return, %7.2f ms total\n",
-                blocking.toReturn,
-                blocking.total);
-    std::printf("  non-blocking commitAsync() %7.2f ms to return, %7.2f ms total\n",
-                async.toReturn,
-                async.total);
-    std::printf("\n  CPU work alone accounts for roughly %.2f ms of each.\n",
-                blocking.total - blocking.toReturn);
-    std::printf("  overlap saved %.2f ms.\n\n", blocking.total - async.total);
+    Console::print(Strings::format(
+        "  blocking commit()      {:7.2f} ms to return, {:7.2f} ms total",
+        blocking.toReturn,
+        blocking.total));
+    Console::print(Strings::format(
+        "  non-blocking commitAsync() {:7.2f} ms to return, {:7.2f} ms total",
+        async.toReturn,
+        async.total));
+    Console::print(
+        Strings::format("\n  CPU work alone accounts for roughly {:.2f} ms of each.",
+                        blocking.total - blocking.toReturn));
+    Console::print(Strings::format("  overlap saved {:.2f} ms.\n",
+                                   blocking.total - async.total));
 
     // The sums are printed rather than dropped so the optimiser cannot delete
     // the CPU work the whole measurement is about. All three must agree.
-    std::printf("  outputs %s (%d mismatches); CPU sums %.6f / %.6f / %.6f\n",
-                mismatches == 0 ? "identical" : "DIFFER",
-                mismatches,
-                warmupSum,
-                blocking.cpuSum,
-                async.cpuSum);
+    Console::print(Strings::format(
+        "  outputs {} ({} mismatches); CPU sums {:.6f} / {:.6f} / {:.6f}",
+        mismatches == 0 ? "identical" : "DIFFER",
+        mismatches,
+        warmupSum,
+        blocking.cpuSum,
+        async.cpuSum));
 }
 
 void runAsyncCompute()
@@ -194,7 +199,7 @@ void runAsyncCompute()
 
     if (!device.isValid())
     {
-        std::printf("AsyncCompute: no GPU device available; skipping.\n");
+        Console::print("AsyncCompute: no GPU device available; skipping.");
         return;
     }
 
@@ -206,8 +211,8 @@ void runAsyncCompute()
     kernel.gain = 0.9f;
     kernel.prepare();
 
-    std::printf("AsyncCompute: %d elements, one dispatch each way.\n\n",
-                elementCount);
+    Console::print(Strings::format(
+        "AsyncCompute: {} elements, one dispatch each way.\n", elementCount));
 
     // Warm-up, so the two measured runs pay the same price for the CPU work.
     // Without it the first one absorbs the cold caches and the comparison
