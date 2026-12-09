@@ -351,7 +351,8 @@ shrunk, because a reduced encoder behaves differently on the engine (Core ML
 refuses its output backings as dynamic). `Apps/ML/Projection`
 (`Gallery --demo MLProjection`, whose app name is the demo's, so with no
 company its default cache is `~/Library/Caches/MLProjection/CoreML`) builds the
-graph above, loads it under `--units all|cpu-ane|cpu-gpu|cpu`, prints the
+graph above, loads it under `--units <ComputeUnits>` (`all`, `cpu`, `cpuAndGPU`
+or `cpuAndNeuralEngine`, in any case), prints the
 compute plan and times the prediction; `Apps/ML/Spike` (`MLSpike`) is the raw
 Objective-C++ measurement harness the module grew out of: it writes its
 packages through `ML::Graph` (moving the constants inline for its `inline`
