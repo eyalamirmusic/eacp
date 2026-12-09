@@ -2,11 +2,11 @@
 
 #include <eacp/Core/App/Args.h>
 #include <eacp/Core/Threads/EventLoop-Linux.h>
+#include <eacp/Core/Utils/Environment.h>
 #include <eacp/Graphics/Graphics.h>
 
 #include <Gallery/Demo.h>
 
-#include <cstdlib>
 #include <poll.h>
 #include <string>
 #include <string_view>
@@ -179,7 +179,7 @@ struct HostApp
 // copies then take X11, which is the only thing a plugin API can name.
 EACP_DEMO(X11Host)
 {
-    setenv("EACP_WINDOW_SYSTEM", "x11", 1);
+    setEnv("EACP_WINDOW_SYSTEM", "x11");
 
     if (auto code = readArguments(argc, argv))
         return *code;

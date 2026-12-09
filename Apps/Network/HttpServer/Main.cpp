@@ -5,11 +5,8 @@ namespace HttpServerDemo
 {
 eacp::HTTP::Response handle(const eacp::HTTP::Request& req)
 {
-    auto res = eacp::HTTP::Response();
-    res.statusCode = 200;
-    res.headers["Content-Type"] = "text/plain";
-    res.content = req.type + " " + req.url + "\nbody: " + req.body + "\n";
-    return res;
+    return eacp::HTTP::makePlainTextResponse(
+        200, req.type + " " + req.url + "\nbody: " + req.body + "\n");
 }
 } // namespace HttpServerDemo
 

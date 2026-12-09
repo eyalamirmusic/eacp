@@ -1,5 +1,6 @@
 #include "KillContentProcess.h"
 
+#include <eacp/Core/Utils/UniqueHandle-Windows.h>
 #include <eacp/WebView/WebView/WebViewPlatform-Windows.h>
 
 #include <wrl.h>
@@ -58,13 +59,11 @@ void terminateProcess(ICoreWebView2ProcessExtendedInfo* process)
     info->get_ProcessId(&processId);
 
     auto windowsProcessId = static_cast<DWORD>(processId);
-    auto handle = OpenProcess(PROCESS_TERMINATE, FALSE, windowsProcessId);
+    auto handle = eacp::Windows::UniqueHandle {
+        OpenProcess(PROCESS_TERMINATE, FALSE, windowsProcessId)};
 
-    if (handle == nullptr)
-        return;
-
-    TerminateProcess(handle, killedProcessExitCode);
-    CloseHandle(handle);
+    if (handle)
+        TerminateProcess(handle.get(), killedProcessExitCode);
 }
 
 void terminateRendererOfFrame(ICoreWebView2ProcessExtendedInfoCollection* processes,
