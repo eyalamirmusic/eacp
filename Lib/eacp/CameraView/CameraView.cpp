@@ -235,6 +235,10 @@ bool CameraView::renderZeroCopy(Graphics::Rect& imageArea)
                               false,
                               Graphics::Color::white(),
                               frameSampling);
+
+        // The renderer queues the quad by reference, and the wrapped texture
+        // dies with this call.
+        renderer->flush();
         drew = true;
     }
 

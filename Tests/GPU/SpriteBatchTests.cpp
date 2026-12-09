@@ -96,7 +96,51 @@ Graphics::Image renderDrawing(std::function<void(Sprites::SpriteRenderer&)> draw
     auto view = DrawingView {std::move(draw)};
     return view.renderToImage(1.f);
 }
+
+template <typename TextureArg>
+concept drawableTexture =
+    requires(Sprites::SpriteRenderer& sprites, TextureArg&& texture) {
+        sprites.drawTexture(std::forward<TextureArg>(texture), Graphics::Rect {});
+        sprites.drawTexture(
+            std::forward<TextureArg>(texture), Graphics::Rect {}, Graphics::Rect {});
+        sprites.drawTextureQuad(std::forward<TextureArg>(texture),
+                                Graphics::Point {},
+                                Graphics::Point {},
+                                Graphics::Point {});
+    };
 } // namespace
+
+// A queued quad refers to its texture, so a temporary would be freed before the
+// run it joined is drawn.
+static_assert(drawableTexture<Texture&>);
+static_assert(drawableTexture<const Texture&>);
+static_assert(!drawableTexture<Texture>);
+
+auto tFlushedTextureMayDieBeforePassEnd =
+    test("SpriteBatch/flushedTextureMayDieBeforePassEnd") = []
+{
+    // CameraView's and VideoView's wrapped frames die with the call drawing
+    // them; without the flush the fill below would bind the freed texture.
+    auto image = renderDrawing(
+        [](auto& sprites)
+        {
+            {
+                auto green = solidTexture(0, 255, 0);
+                sprites.drawTexture(green, {0.f, 0.f, viewW, viewH});
+                sprites.flush();
+            }
+
+            sprites.fillRect({0.f, 0.f, viewW / 4.f, viewH}, Graphics::Color::red());
+        });
+
+    if (image.width() == 0)
+        return;
+
+    const auto row = image.height() / 2;
+
+    check(isRed(image.at(image.width() / 8, row)));
+    check(isGreen(image.at(image.width() * 3 / 4, row)));
+};
 
 auto tPassEndDrawsWithoutExplicitEnd =
     test("SpriteBatch/passEndDrawsWithoutExplicitEnd") = []
