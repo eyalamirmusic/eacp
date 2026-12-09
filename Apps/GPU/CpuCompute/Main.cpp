@@ -1,4 +1,5 @@
 #include <eacp/Core/App/Args.h>
+#include <eacp/Core/Platform/Platform.h>
 #include <eacp/Core/Threads/Thread.h>
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
 #include <eacp/GPU/GPU.h>
@@ -169,6 +170,12 @@ void reportAgreement(const char* label, const Floats& a, const Floats& b)
         Apps::setReturnValue(1);
 }
 
+void reportThreadsAgreement(const Floats& onThreads, const Floats& onCpu)
+{
+    if (Platform::hasThreads())
+        reportAgreement("cpu threads vs cpu:", onThreads, onCpu);
+}
+
 void runCpuCompute(bool forceCpuOnly)
 {
     auto left = makeSignal(0.001f);
@@ -209,14 +216,22 @@ void runCpuCompute(bool forceCpuOnly)
         millisPerRun([&] { executor.dispatch(bindings, elementCount); });
     std::printf("  cpu, one thread            %8.3f ms per dispatch\n", cpuMillis);
 
-    auto threadCount = std::max(1, Threads::hardwareConcurrency());
-    auto threaded = bindings;
-    threaded.set(kernel.output, onThreads);
-    auto threadsMillis = runOnCpuThreads(executor, threaded, threadCount);
-    std::printf("  cpu, %2d threads            %8.3f ms per dispatch "
-                "(thread start included)\n",
-                threadCount,
-                threadsMillis);
+    if (Platform::hasThreads())
+    {
+        auto threadCount = std::max(1, Threads::hardwareConcurrency());
+        auto threaded = bindings;
+        threaded.set(kernel.output, onThreads);
+        auto threadsMillis = runOnCpuThreads(executor, threaded, threadCount);
+        std::printf("  cpu, %2d threads            %8.3f ms per dispatch "
+                    "(thread start included)\n",
+                    threadCount,
+                    threadsMillis);
+    }
+    else
+    {
+        std::printf("  cpu, threads               skipped: this platform has "
+                    "no threads\n");
+    }
 
     auto deviceValid = !forceCpuOnly && Device::shared().isValid();
 
@@ -224,7 +239,7 @@ void runCpuCompute(bool forceCpuOnly)
     {
         std::printf("  gpu: %s; the CPU path ran alone\n\n",
                     forceCpuOnly ? "skipped (--cpu-only)" : "no device came up");
-        reportAgreement("cpu threads vs cpu:", onThreads, onCpu);
+        reportThreadsAgreement(onThreads, onCpu);
         return;
     }
 
@@ -233,7 +248,7 @@ void runCpuCompute(bool forceCpuOnly)
     std::printf("  gpu, commit and wait       %8.3f ms per dispatch\n\n", gpuMillis);
 
     reportAgreement("gpu vs cpu:", onGpu, onCpu);
-    reportAgreement("cpu threads vs cpu:", onThreads, onCpu);
+    reportThreadsAgreement(onThreads, onCpu);
 }
 } // namespace
 
