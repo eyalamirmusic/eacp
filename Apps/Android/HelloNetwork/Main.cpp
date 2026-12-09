@@ -283,7 +283,8 @@ private:
     struct Step
     {
         std::string name;
-        std::function<void(const Done&)> run;
+        std::function<void(const Done&)> run = [](const Done& done)
+        { done(skip("no check")); };
     };
 
     template <typename Function>
