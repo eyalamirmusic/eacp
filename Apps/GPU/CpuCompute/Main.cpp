@@ -1,13 +1,13 @@
 #include <eacp/Core/App/Args.h>
 #include <eacp/Core/Platform/Platform.h>
 #include <eacp/Core/Threads/Thread.h>
+#include <eacp/Core/Utils/Time.h>
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
 #include <eacp/GPU/GPU.h>
 
 #include <Gallery/Demo.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -52,20 +52,18 @@ struct CrossfadeKernel final : ComputeProgram
     EACP_SHADER(left, right, output, blend, gain)
 };
 
-using Clock = std::chrono::steady_clock;
 using Floats = std::vector<float>;
 
 double millisPerRun(const std::function<void()>& run)
 {
     run();
 
-    auto start = Clock::now();
+    auto stopwatch = Time::Stopwatch {};
 
     for (auto rep = 0; rep < repetitions; ++rep)
         run();
 
-    auto total = std::chrono::duration<double, std::milli>(Clock::now() - start);
-    return total.count() / repetitions;
+    return stopwatch.elapsedMilliseconds() / repetitions;
 }
 
 Floats makeSignal(float frequency)

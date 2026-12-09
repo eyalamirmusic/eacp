@@ -153,9 +153,11 @@ if (EMSCRIPTEN)
     # One example's entries, named after it: the gallery that runs it with it
     # picked when it is a demo (eacp_demo_launch, Apps/Gallery/Gallery.cmake),
     # else its own executable, or nothing when neither was built. Apps is
-    # configured before Tests, so every demo is known here.
+    # configured before Tests, so every demo is known here. ARGUMENTS follow
+    # the ones that pick the demo.
     function(eacp_web_add_example_tests example)
-        cmake_parse_arguments(PARSE_ARGV 1 EXAMPLE "" "COMPANION;RUN_FOR" "")
+        cmake_parse_arguments(PARSE_ARGV 1 EXAMPLE "" "COMPANION;RUN_FOR"
+                "ARGUMENTS")
         set(target "")
         set(arguments "")
 
@@ -172,6 +174,7 @@ if (EMSCRIPTEN)
         endif ()
 
         set(options NAME ${example})
+        list(APPEND arguments ${EXAMPLE_ARGUMENTS})
 
         if (arguments)
             list(APPEND options ARGUMENTS ${arguments})
@@ -209,11 +212,19 @@ if (EMSCRIPTEN)
     # Every windowed demo of the web's Gallery, in headless Chrome alone: run
     # for three seconds, it must report no error and present a frame of more
     # than one colour (eacp_web_add_app_tests RUN_FOR). A demo added to the
-    # gallery is tested here with no line of its own.
+    # gallery is tested here with no line of its own. ShaderWarmUp compiles
+    # and raymarches four shapes a scene rather than 24: on the runner's
+    # SwiftShader the default took 35 s to over a minute.
     get_property(windowed_demos GLOBAL PROPERTY EACP_GALLERY_Gallery_DEMOS)
 
     foreach (demo IN LISTS windowed_demos)
-        eacp_web_add_example_tests(${demo} RUN_FOR 3)
+        set(demo_arguments "")
+
+        if (demo STREQUAL "ShaderWarmUp")
+            set(demo_arguments ARGUMENTS --complexity 4)
+        endif ()
+
+        eacp_web_add_example_tests(${demo} RUN_FOR 3 ${demo_arguments})
     endforeach ()
 
     # The network examples: HelloNetwork, and the others, which block in main()

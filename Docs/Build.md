@@ -867,6 +867,10 @@ tripled the macOS and MSVC build steps for a few seconds of test time. The
 `NDEBUG`-only paths — the D3D12 debug layer, `Device::assertOwningThread`, the
 Android JNI local-reference check — are exercised by a local Debug build, not by CI.
 
+`.github/workflows/pages.yml` builds `web-gallery` `Release` with the web
+lane's emsdk on a push to `main` or a manual run, and deploys `<build>/web/`
+to GitHub Pages from `main` only.
+
 Every lane of the build matrix, and the web lane, compiles through
 [ccache](https://ccache.dev) (`hendrikmuhs/ccache-action`, which installs it
 and keeps its directory in the Actions cache under one key per compiler and

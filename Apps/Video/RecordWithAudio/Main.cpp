@@ -15,11 +15,11 @@
 
 #include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Environment.h>
+#include <eacp/Core/Utils/Time.h>
 #include <eacp/UI/UI.h>
 #include <eacp/Video/VideoRecorder.h>
 
 #include <atomic>
-#include <chrono>
 #include <cmath>
 #include <string>
 
@@ -47,14 +47,10 @@ constexpr auto bouncePeriod = 2.0;
 class Clock
 {
 public:
-    double elapsed() const
-    {
-        auto since = std::chrono::steady_clock::now() - start;
-        return std::chrono::duration<double>(since).count();
-    }
+    double elapsed() const { return stopwatch.elapsedMilliseconds() / 1000.0; }
 
 private:
-    std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+    Time::Stopwatch stopwatch;
 };
 
 double bouncePhase(double seconds)
