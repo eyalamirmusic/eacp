@@ -51,6 +51,9 @@ bool equalsCaseInsensitive(std::string_view a, std::string_view b);
 bool startsWithCaseInsensitive(std::string_view text, std::string_view prefix);
 bool endsWithCaseInsensitive(std::string_view text, std::string_view suffix);
 
+// string_view::contains is C++23; an empty part is found in any text.
+bool contains(std::string_view text, std::string_view part);
+
 // The pieces between each delimiter, empty ones included. With maximumParts
 // above zero the last piece is the unsplit rest, so "a b c" split on ' ' into
 // two is {"a", "b c"}.

@@ -750,6 +750,20 @@ auto tEqualsCaseInsensitive = test("Strings/equalsCaseInsensitive") = []
     check(!equalsCaseInsensitive("@", "`"));
 };
 
+auto tStringsContains = test("Strings/contains") = []
+{
+    using eacp::Strings::contains;
+
+    check(contains("Content-Length: 12", "Length"));
+    check(contains("abc", "abc"));
+    check(contains("abc", ""));
+    check(contains("", ""));
+    check(!contains("", "a"));
+    check(!contains("abc", "abcd"));
+    check(!contains("abc", "ABC"));
+    check(contains(std::string_view {"a\0b", 3}, std::string_view {"\0b", 2}));
+};
+
 auto tEqualsCaseInsensitiveAllocatesNothing =
     test("Strings/equalsCaseInsensitive allocates nothing") = []
 {

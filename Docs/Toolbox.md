@@ -22,6 +22,7 @@ through unchanged, and number parsing never reads `LC_NUMERIC`.
 - `capitalize(s)` / `uncapitalize(s)` — change the first character's case
 - `equalsCaseInsensitive(a, b)` — ASCII case-insensitive compare, allocation-free
 - `startsWithCaseInsensitive(text, prefix)` / `endsWithCaseInsensitive(text, suffix)`
+- `contains(text, part)` — substring test (`std::string_view::contains` is C++23)
 - `isAsciiDigit(c)` / `isAsciiLetter(c)` / `isAsciiAlphanumeric(c)` /
   `isAsciiSpace(c)` — ASCII character tests (space is ` \t\n\v\f\r`)
 - `split(text, delimiter, maximumParts)` / `join(parts, separator)` — empty pieces kept
@@ -38,7 +39,7 @@ through unchanged, and number parsing never reads `LC_NUMERIC`.
 - `tryParseInt` / `tryParseFloat` / `parseIntOr` / `parseFloatOr` — fixed-type
   forms of `tryParse`, as strict: no whitespace, sign `+` or trailing text
 - `tryParseWholeNumber(text, base)` — digits only, no sign, to a non-negative `int64_t`
-- Not here: `startsWith`/`endsWith`/`contains` — use `std::string_view`'s own
+- Not here: `startsWith`/`endsWith` — use `std::string_view`'s `starts_with`/`ends_with`
 
 UTF-8, all strict (overlongs, surrogates, past U+10FFFF and truncated sequences
 become U+FFFD, one per maximal subpart) and none failing:
@@ -88,7 +89,7 @@ become U+FFFD, one per maximal subpart) and none failing:
 ## Files — `Core/Utils/Files.h` (`eacp::Files`)
 
 - `readFile(path)` — whole file as a string
-- `writeFile(path, bytes)` — replace a file with bytes (text overload in #177)
+- `writeFile(path, bytes | text)` — replace a file
 - `writeFileAtomically(path, bytes | text)` — write to a sibling, then rename over
 - `appendFile(path, bytes | text)` — append to the end
 - `writeFileAt(path, offset, bytes)` — positional write, never truncates
@@ -158,7 +159,10 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `Deadline(timeout)` — `expired()`, `remaining()`
 - `Stopwatch` — steady-clock `elapsedMilliseconds()` (fractional) since
   construction or `restart()`, for benchmarks and timing logs
-- In #177, pending: `sinceEpoch()`, `formatIso8601(MS)`
+- `sinceEpoch()` — wall-clock `MS` since the Unix epoch, for timestamps that
+  leave the process
+- `formatIso8601(MS)` — UTC as ISO 8601 with milliseconds,
+  `2026-10-27T18:48:02.569Z`
 
 ## Encoding and archives — `Core/Utils/Base64.h`, `Core/Utils/Hash.h`, `Core/Utils/Zip.h`
 

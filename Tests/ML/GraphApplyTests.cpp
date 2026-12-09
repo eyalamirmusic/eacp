@@ -1,5 +1,7 @@
 #include "GraphCommon.h"
 
+#include <eacp/Core/Utils/Strings.h>
+
 #include <functional>
 
 // The elementwise apply: an expression written with the shader EDSL's value
@@ -15,11 +17,6 @@ using GPU::Float;
 
 namespace
 {
-bool contains(const std::string& text, std::string_view fragment)
-{
-    return text.find(fragment) != std::string::npos;
-}
-
 std::string appliedText(const std::function<Float(const Float&)>& body)
 {
     auto graph = Graph {};
@@ -58,19 +55,19 @@ auto tApplyBinaries = test("MLGraph/Apply/everyArithmeticOperator") = []
     buildChecked(graph);
 
     auto text = graph.toText();
-    check(contains(text, "sub_2 = sub(x = a, y = b);"));
-    check(contains(text, "mul_3 = mul(x = a, y = b);"));
-    check(contains(text, "add_4 = add(x = mul_3, y = a);"));
-    check(
-        contains(text, "tensor<fp32, [2, 3]> y = real_div(x = sub_2, y = add_4);"));
+    check(Strings::contains(text, "sub_2 = sub(x = a, y = b);"));
+    check(Strings::contains(text, "mul_3 = mul(x = a, y = b);"));
+    check(Strings::contains(text, "add_4 = add(x = mul_3, y = a);"));
+    check(Strings::contains(
+        text, "tensor<fp32, [2, 3]> y = real_div(x = sub_2, y = add_4);"));
 };
 
 auto tApplyNegate = test("MLGraph/Apply/unaryMinusIsAMultiply") = []
 {
     auto negate = [](const Float& x) { return -x; };
     auto text = appliedText(negate);
-    check(contains(text, "tensor<fp16, []> y_y = const()[val = -1];"));
-    check(contains(text, "y = mul(x = x, y = y_y);"));
+    check(Strings::contains(text, "tensor<fp16, []> y_y = const()[val = -1];"));
+    check(Strings::contains(text, "y = mul(x = x, y = y_y);"));
 };
 
 auto tApplyCalls = test("MLGraph/Apply/everyLoweredCall") = []
@@ -84,27 +81,29 @@ auto tApplyCalls = test("MLGraph/Apply/everyLoweredCall") = []
     auto text = appliedText(unary);
 
     for (auto op: {"exp", "tanh", "sqrt", "abs", "floor", "erf"})
-        check(contains(text, std::string {" = "} + op + "(x = x);"));
+        check(Strings::contains(text, std::string {" = "} + op + "(x = x);"));
 
-    check(contains(text, "log_2 = log(x = x, epsilon = log_2_epsilon);"));
-    check(contains(text, "tensor<fp16, []> log_2_epsilon = const()[val = 0];"));
-    check(contains(text, "rsqrt(x = x, epsilon = rsqrt_"));
+    check(Strings::contains(text, "log_2 = log(x = x, epsilon = log_2_epsilon);"));
+    check(Strings::contains(text,
+                            "tensor<fp16, []> log_2_epsilon = const()[val = 0];"));
+    check(Strings::contains(text, "rsqrt(x = x, epsilon = rsqrt_"));
 
     auto binary = [](const Float& x)
     { return max(x, 0.5f) + min(x, 2.f) + pow(x, 3.f); };
 
     auto calls = appliedText(binary);
-    check(contains(calls, "= maximum(x = x, y = maximum_1_y);"));
-    check(contains(calls, "= minimum(x = x, y = minimum_2_y);"));
-    check(contains(calls, "= pow(x = x, y = pow_4_y);"));
-    check(contains(calls, "tensor<fp16, []> pow_4_y = const()[val = 3];"));
+    check(Strings::contains(calls, "= maximum(x = x, y = maximum_1_y);"));
+    check(Strings::contains(calls, "= minimum(x = x, y = minimum_2_y);"));
+    check(Strings::contains(calls, "= pow(x = x, y = pow_4_y);"));
+    check(Strings::contains(calls, "tensor<fp16, []> pow_4_y = const()[val = 3];"));
 };
 
 auto tApplyClamp = test("MLGraph/Apply/clampIsClipOrAPairOfBounds") = []
 {
     auto clampToUnit = [](const Float& x) { return clamp(x, -1.f, 1.f); };
     auto constant = appliedText(clampToUnit);
-    check(contains(constant, "y = clip(x = x, alpha = y_alpha, beta = y_beta);"));
+    check(Strings::contains(constant,
+                            "y = clip(x = x, alpha = y_alpha, beta = y_beta);"));
 
     auto graph = Graph {};
     auto x = graph.input("x", {4}, DType::float16);
@@ -115,8 +114,8 @@ auto tApplyClamp = test("MLGraph/Apply/clampIsClipOrAPairOfBounds") = []
     buildChecked(graph);
 
     auto text = graph.toText();
-    check(contains(text, "maximum_2 = maximum(x = x, y = low);"));
-    check(contains(text, "y = minimum(x = maximum_2, y = y_y);"));
+    check(Strings::contains(text, "maximum_2 = maximum(x = x, y = low);"));
+    check(Strings::contains(text, "y = minimum(x = maximum_2, y = y_y);"));
 };
 
 auto tApplyCompareSelect = test("MLGraph/Apply/comparisonsAndSelect") = []
@@ -124,9 +123,10 @@ auto tApplyCompareSelect = test("MLGraph/Apply/comparisonsAndSelect") = []
     auto body = [](const Float& x) { return select(x > 0.f, x, x * 0.1f); };
     auto text = appliedText(body);
 
-    check(contains(
+    check(Strings::contains(
         text, "tensor<bool, [4]> greater_1 = greater(x = x, y = greater_1_y);"));
-    check(contains(text, "y = select(cond = greater_1, a = x, b = mul_2);"));
+    check(
+        Strings::contains(text, "y = select(cond = greater_1, a = x, b = mul_2);"));
 
     auto every = [](const Float& x)
     {
@@ -145,7 +145,7 @@ auto tApplyCompareSelect = test("MLGraph/Apply/comparisonsAndSelect") = []
                    "logical_and",
                    "logical_or",
                    "logical_not"})
-        check(contains(logic, op));
+        check(Strings::contains(logic, op));
 };
 
 auto tApplyBroadcast = test("MLGraph/Apply/scalarTensorsBroadcast") = []
@@ -163,9 +163,10 @@ auto tApplyBroadcast = test("MLGraph/Apply/scalarTensorsBroadcast") = []
     buildChecked(graph);
 
     auto text = graph.toText();
-    check(contains(text, "tensor<fp16, [3, 4]> mul_3 = mul(x = x, y = scale);"));
-    check(contains(text, "tensor<fp16, []> y_y = const()[val = 0.5];"));
-    check(!contains(text, "scalar"));
+    check(Strings::contains(text,
+                            "tensor<fp16, [3, 4]> mul_3 = mul(x = x, y = scale);"));
+    check(Strings::contains(text, "tensor<fp16, []> y_y = const()[val = 0.5];"));
+    check(!Strings::contains(text, "scalar"));
 };
 
 auto tApplyVector = test("MLGraph/Apply/anyNumberOfOperands") = []

@@ -514,6 +514,11 @@ bool endsWithCaseInsensitive(std::string_view text, std::string_view suffix)
                                     suffix);
 }
 
+bool contains(std::string_view text, std::string_view part)
+{
+    return text.find(part) != std::string_view::npos;
+}
+
 Vector<std::string> split(std::string_view text, char delimiter, int maximumParts)
 {
     auto parts = Vector<std::string> {};
