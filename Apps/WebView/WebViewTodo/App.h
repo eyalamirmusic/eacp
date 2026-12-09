@@ -3,6 +3,8 @@
 #include "Types.h"
 #include <eacp/WebView/WebView.h>
 
+namespace WebViewTodoDemo
+{
 using namespace eacp;
 
 struct MyApp
@@ -18,3 +20,4 @@ struct MyApp
     Graphics::WebViewBridge transport {webView, todos};
     Graphics::Window window {webView};
 };
+} // namespace WebViewTodoDemo

@@ -3,6 +3,8 @@
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
 #include <eacp/GPU/GPU.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -10,6 +12,8 @@
 #include <functional>
 #include <vector>
 
+namespace CpuComputeDemo
+{
 using namespace eacp;
 using namespace GPU;
 
@@ -233,7 +237,9 @@ void runCpuCompute(bool forceCpuOnly)
 }
 } // namespace
 
-int main(int argc, char* argv[])
+} // namespace CpuComputeDemo
+
+EACP_DEMO(CpuCompute)
 {
     auto forceCpuOnly = false;
     auto cli = Args::Parser {"CpuCompute",

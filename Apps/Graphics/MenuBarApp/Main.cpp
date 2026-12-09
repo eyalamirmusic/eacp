@@ -1,7 +1,11 @@
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <string>
 
+namespace MenuBarAppDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -175,8 +179,9 @@ struct MenuBarApp
                        return options;
                    }()};
 };
+} // namespace MenuBarAppDemo
 
-int main(int argc, char* argv[])
+EACP_DEMO(MenuBarApp)
 {
-    return Apps::run<MenuBarApp>(argc, argv);
+    return eacp::Apps::run<MenuBarApp>(argc, argv);
 }

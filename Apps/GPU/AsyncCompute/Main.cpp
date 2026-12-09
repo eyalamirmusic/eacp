@@ -1,10 +1,14 @@
 #include <eacp/GPU/GPU.h>
 
 #include <eacp/Core/Utils/Containers.h>
+#include <eacp/Core/Utils/Time.h>
 
-#include <chrono>
+#include <Gallery/Demo.h>
+
 #include <cstdio>
 
+namespace AsyncComputeDemo
+{
 using namespace eacp;
 using namespace GPU;
 
@@ -55,14 +59,6 @@ struct MixKernel final : ComputeProgram
     EACP_SHADER(output, scale, gain)
 };
 
-using Clock = std::chrono::steady_clock;
-
-double millisSince(Clock::time_point start)
-{
-    auto delta = Clock::now() - start;
-    return std::chrono::duration<double, std::milli>(delta).count();
-}
-
 // Stands in for whatever else the frame has to get done - laying out a list,
 // decoding audio, walking a scene. Every caller keeps the result and report()
 // prints it, so the compiler cannot delete the work being measured.
@@ -109,13 +105,13 @@ Timing runBlocking(Device& device, MixKernel& kernel, const Buffer& output)
     recordDispatch(commands, kernel);
 
     auto timing = Timing {};
-    auto start = Clock::now();
+    auto stopwatch = Time::Stopwatch {};
 
     commands.commit();
-    timing.toReturn = millisSince(start);
+    timing.toReturn = stopwatch.elapsedMilliseconds();
 
     timing.cpuSum = doCpuWork();
-    timing.total = millisSince(start);
+    timing.total = stopwatch.elapsedMilliseconds();
 
     return timing;
 }
@@ -130,10 +126,10 @@ Timing runNonBlocking(Device& device, MixKernel& kernel, const Buffer& output)
     recordDispatch(commands, kernel);
 
     auto timing = Timing {};
-    auto start = Clock::now();
+    auto stopwatch = Time::Stopwatch {};
 
     auto finished = commands.commitAsync();
-    timing.toReturn = millisSince(start);
+    timing.toReturn = stopwatch.elapsedMilliseconds();
 
     timing.cpuSum = doCpuWork();
 
@@ -141,7 +137,7 @@ Timing runNonBlocking(Device& device, MixKernel& kernel, const Buffer& output)
     // the kernel has almost certainly finished, so this is where the overlap is
     // collected rather than where it is paid for.
     finished.waitFor(Time::MS {5000});
-    timing.total = millisSince(start);
+    timing.total = stopwatch.elapsedMilliseconds();
 
     return timing;
 }
@@ -229,7 +225,9 @@ void runAsyncCompute()
 }
 } // namespace
 
-int main()
+} // namespace AsyncComputeDemo
+
+EACP_DEMO(AsyncCompute)
 {
     return Apps::run(runAsyncCompute);
 }

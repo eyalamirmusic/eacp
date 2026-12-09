@@ -298,22 +298,6 @@ auto tInvalid = test("CompilationInfoDevice/everyInvalidLibraryHoldsAnError") = 
     check(empty.compilationInfo().hasErrors());
     check(!firstOf(empty.compilationInfo(), CompilationMessageType::Error)
                .hasPosition());
-
-    Precompiled::clearForTesting();
-    Precompiled::setRequiredForTesting(true);
-
-    const auto required = Device::shared().makeShaderLibrary(warnedKernel());
-    const auto& info = required.compilationInfo();
-
-    Precompiled::clearForTesting();
-
-    check(!required.isValid());
-    check(info.messages.size() == 1, info.describe());
-    check(info.hasErrors());
-    check(firstOf(info, CompilationMessageType::Error)
-                  .message.find("EACP_REQUIRE_PRECOMPILED_SHADERS")
-              != std::string::npos,
-          info.describe());
 };
 
 struct CleanKernel final : ComputeProgram

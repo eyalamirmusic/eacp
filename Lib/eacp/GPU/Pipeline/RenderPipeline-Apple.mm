@@ -188,31 +188,6 @@ static MTLColorWriteMask toMetalWriteMask(const ColorWriteMask& mask)
     return (MTLColorWriteMask) value;
 }
 
-static MTLCompareFunction toMetalCompareFunction(CompareFunction compare)
-{
-    switch (compare)
-    {
-        case DepthCompare::Never:
-            return MTLCompareFunctionNever;
-        case DepthCompare::Less:
-            return MTLCompareFunctionLess;
-        case DepthCompare::LessEqual:
-            return MTLCompareFunctionLessEqual;
-        case DepthCompare::Equal:
-            return MTLCompareFunctionEqual;
-        case DepthCompare::NotEqual:
-            return MTLCompareFunctionNotEqual;
-        case DepthCompare::GreaterEqual:
-            return MTLCompareFunctionGreaterEqual;
-        case DepthCompare::Greater:
-            return MTLCompareFunctionGreater;
-        case DepthCompare::Always:
-            return MTLCompareFunctionAlways;
-    }
-
-    return MTLCompareFunctionLessEqual;
-}
-
 static MTLStencilOperation toMetalStencilOperation(StencilOp op)
 {
     switch (op)
@@ -246,7 +221,8 @@ static MTLStencilDescriptor* makeStencilDescriptor(
 {
     auto descriptor = [[MTLStencilDescriptor alloc] init];
 
-    descriptor.stencilCompareFunction = toMetalCompareFunction(face.compare);
+    descriptor.stencilCompareFunction =
+        Detail::toMetalCompareFunction(face.compare);
     descriptor.stencilFailureOperation = toMetalStencilOperation(face.stencilFail);
     descriptor.depthFailureOperation = toMetalStencilOperation(face.depthFail);
     descriptor.depthStencilPassOperation = toMetalStencilOperation(face.pass);
@@ -419,8 +395,9 @@ struct RenderPipeline::Native
             // under it, and must not disturb it: Always with no write is the
             // depth test not happening, which is what `depth` off means.
             depthDescriptor.depthCompareFunction =
-                descriptor.depth ? toMetalCompareFunction(descriptor.depthCompare)
-                                 : MTLCompareFunctionAlways;
+                descriptor.depth
+                    ? Detail::toMetalCompareFunction(descriptor.depthCompare)
+                    : MTLCompareFunctionAlways;
             depthDescriptor.depthWriteEnabled =
                 descriptor.depth && descriptor.depthWrite ? YES : NO;
 

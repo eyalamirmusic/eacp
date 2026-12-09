@@ -1,7 +1,12 @@
 #include <eacp/GPU/GPU.h>
+
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <cmath>
 
+namespace InstancingDemo
+{
 using namespace eacp;
 using namespace GPU;
 
@@ -551,7 +556,9 @@ struct InstancingApp
     Graphics::Window window {root, windowOptions()};
 };
 
-int main()
+} // namespace InstancingDemo
+
+EACP_DEMO(Instancing)
 {
     return eacp::Apps::run<InstancingApp>();
 }

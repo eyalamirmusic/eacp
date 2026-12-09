@@ -53,4 +53,19 @@ public:
 private:
     std::int64_t end = 0;
 };
+
+// Steady-clock time since construction or the last restart(), in fractional
+// milliseconds, for benchmarks and profiling logs.
+class Stopwatch
+{
+public:
+    Stopwatch();
+
+    double elapsedMilliseconds() const;
+
+    void restart();
+
+private:
+    std::int64_t startNanoseconds = 0;
+};
 } // namespace eacp::Time

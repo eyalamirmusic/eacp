@@ -290,7 +290,10 @@ req.headers["Content-Type"] = "application/json";
 auto res = req.perform();
 ```
 
-More examples live under [`Apps/`](Apps), grouped by the module they exercise.
+More examples live under [`Apps/`](Apps), grouped by the module they exercise,
+and nearly all of them run from one program, the example gallery: `Gallery`
+opens a launcher that lists them by module, `Gallery --list` names them and
+`Gallery --demo <Name> [args...]` runs one.
 
 ## Shaders in C++
 
@@ -419,7 +422,8 @@ executor.dispatch(bindings, count);
 
 [`Apps/GPU`](Apps/GPU) has a worked example of every piece, from a rotating
 triangle to a teapot, stencil shadows, a cube map, a glyph atlas, particles,
-async compute and a first-person maze.
+async compute and a first-person maze, nearly all of them in the example
+gallery (`Gallery --demo Teapot`).
 
 ## Building
 
@@ -455,7 +459,7 @@ Lib/eacp/
   WebView/    System web view embedding
   Camera/     Capture devices and frames, plus a view to show them
   Video/      Screen capture, encoding and decoding, plus a view for playback
-Apps/         Example applications
+Apps/         Example applications, run from the Gallery
 Tests/        Unit tests
 Docs/         The build system and the Linux backend
 ThirdParty/   Vendored libraries (miniz, fmt)

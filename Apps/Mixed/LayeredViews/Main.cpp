@@ -3,6 +3,10 @@
 
 #include <cmath>
 
+#include <Gallery/Demo.h>
+
+namespace LayeredViewsDemo
+{
 using namespace eacp;
 using namespace eacp::Graphics;
 
@@ -22,9 +26,12 @@ struct GpuVertex
     Maths::Vec2 position;
     GpuRGB color;
 };
+} // namespace LayeredViewsDemo
 
-EACP_SHADER_VALUE(GpuRGB, Float3)
+EACP_SHADER_VALUE(LayeredViewsDemo::GpuRGB, Float3)
 
+namespace LayeredViewsDemo
+{
 namespace
 {
 using namespace eacp::GPU;
@@ -542,8 +549,9 @@ WindowOptions windowOptions()
     opts.backgroundColor = Color {0.04f, 0.045f, 0.06f};
     return opts;
 }
+} // namespace LayeredViewsDemo
 
-int main()
+EACP_DEMO(LayeredViews)
 {
     return Graphics::runWindowedApp<LayeredRoot>(windowOptions());
 }

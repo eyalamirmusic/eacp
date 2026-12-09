@@ -2,6 +2,8 @@
 #include <eacp/Graphics/Graphics.h>
 #include <eacp/Sprites/Sprites.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <optional>
 
@@ -20,6 +22,8 @@
 // a line is worth. The right edge of each pane carries a scrollbar so the
 // position is visible while dragging.
 
+namespace ClippingDemo
+{
 using namespace eacp;
 
 namespace
@@ -220,7 +224,9 @@ Graphics::WindowOptions windowOptions()
 
 } // namespace
 
-int main()
+} // namespace ClippingDemo
+
+EACP_DEMO(Clipping)
 {
     return Graphics::runWindowedApp<ClippingView>(windowOptions());
 }

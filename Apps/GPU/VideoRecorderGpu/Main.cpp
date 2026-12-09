@@ -2,9 +2,13 @@
 #include <eacp/GPU/GPU.h>
 #include <eacp/Video/VideoRecorder.h>
 
+#include <Gallery/Demo.h>
+
 #include <cmath>
 #include <string>
 
+namespace VideoRecorderGpuDemo
+{
 using namespace eacp;
 using namespace GPU;
 
@@ -129,7 +133,9 @@ struct App
     Threads::DisplayLink link {[this](Threads::FrameTime time) { tick(time); }};
 };
 
-int main()
+} // namespace VideoRecorderGpuDemo
+
+EACP_DEMO(VideoRecorderGpu)
 {
     return eacp::Apps::run<App>();
 }

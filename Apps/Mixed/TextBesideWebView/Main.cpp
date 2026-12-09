@@ -5,6 +5,8 @@
 #include <iterator>
 #include <string>
 
+#include <Gallery/Demo.h>
+
 // The same lines of text twice: on the left the system web view -- the
 // browser engine drawing through the platform's own text stack, which is the
 // text the rest of the system is judged against -- and on the right the
@@ -31,6 +33,8 @@
 // it is for, and why this page is dark on light: the common case, and the one
 // the tier used to draw a sixth too heavy.
 
+namespace TextBesideWebViewDemo
+{
 using namespace eacp;
 
 namespace
@@ -298,8 +302,9 @@ Graphics::WindowOptions makeOptions()
 }
 
 } // namespace
+} // namespace TextBesideWebViewDemo
 
-int main()
+EACP_DEMO(TextBesideWebView)
 {
     return Graphics::runWindowedApp<SplitView>(makeOptions());
 }

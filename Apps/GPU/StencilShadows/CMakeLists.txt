@@ -1,6 +1,0 @@
-eacp_add_app(StencilShadows Main.cpp)
-target_link_libraries(StencilShadows PRIVATE eacp-gpu)
-set_target_properties(StencilShadows PROPERTIES MACOSX_BUNDLE TRUE)
-
-eacp_set_gui_subsystem(StencilShadows)
-set_default_target_setting(StencilShadows)

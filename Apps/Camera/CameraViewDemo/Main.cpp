@@ -10,6 +10,10 @@
 #include <optional>
 #include <string>
 
+#include <Gallery/Demo.h>
+
+namespace CameraViewDemoDemo
+{
 using namespace eacp;
 
 namespace
@@ -245,8 +249,9 @@ struct CameraApp
     std::optional<Time::Deadline> quitDeadline;
 };
 } // namespace
+} // namespace CameraViewDemoDemo
 
-int main()
+EACP_DEMO(CameraViewDemo)
 {
     return eacp::Apps::run<CameraApp>();
 }

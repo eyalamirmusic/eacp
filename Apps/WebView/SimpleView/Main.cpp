@@ -1,5 +1,9 @@
 #include <eacp/WebView/WebView.h>
 
+#include <Gallery/Demo.h>
+
+namespace SimpleViewDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -67,8 +71,9 @@ struct ParentView final : View
     WebView webView;
     EA::OwnedVector<PopupWindow> popups;
 };
+} // namespace SimpleViewDemo
 
-int main()
+EACP_DEMO(SimpleView)
 {
     return Graphics::runWindowedApp<ParentView>();
 }

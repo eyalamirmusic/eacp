@@ -8,6 +8,8 @@
 #include <string>
 #include <utility>
 
+namespace WebViewTodoDemo
+{
 struct TodoItem
 {
     long long id = 0;
@@ -149,3 +151,4 @@ private:
 };
 
 } // namespace Api
+} // namespace WebViewTodoDemo

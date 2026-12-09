@@ -32,11 +32,30 @@ const AppInfo& appInfo()
     static const AppInfo info = loadAppInfo();
     return info;
 }
+
+std::string& appNameOverride()
+{
+    static auto name = std::string {};
+    return name;
+}
 } // namespace
 
 std::string_view getAppName()
 {
+    if (auto& name = appNameOverride(); !name.empty())
+        return name;
+
     return appInfo().name;
+}
+
+void overrideAppName(std::string_view name)
+{
+    appNameOverride() = name;
+}
+
+std::string_view getAppNameOverride()
+{
+    return appNameOverride();
 }
 
 std::string_view getCompanyName()

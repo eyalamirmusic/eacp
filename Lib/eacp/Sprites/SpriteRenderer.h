@@ -94,6 +94,10 @@ struct YuvTransform
 // the change would otherwise be drawn under it rather than under the state they
 // were issued in. That is what flush() is for, and why the scissor wrappers
 // below are worth preferring: they do it themselves.
+//
+// A queued quad refers to its texture without retaining it: keep the texture
+// until the pass ends, or flush() before it goes (a wrapped camera or video
+// frame, say). Temporaries are refused at compile time.
 class SpriteRenderer : public GPU::RenderPass::Participant
 {
 public:
@@ -173,6 +177,25 @@ public:
                          const Color& tint = Color::white(),
                          GPU::TextureSampling sampling = {});
 
+    // A temporary would be gone before the queued quad is drawn.
+    void drawTexture(const GPU::Texture&&,
+                     const Rect&,
+                     bool = false,
+                     bool = false,
+                     const Color& = Color::white(),
+                     GPU::TextureSampling = {}) = delete;
+    void drawTexture(const GPU::Texture&&,
+                     const Rect&,
+                     const Rect&,
+                     const Color& = Color::white(),
+                     GPU::TextureSampling = {}) = delete;
+    void drawTextureQuad(const GPU::Texture&&,
+                         Point,
+                         Point,
+                         Point,
+                         const Color& = Color::white(),
+                         GPU::TextureSampling = {}) = delete;
+
     // As drawTextureQuad, but the image comes from a video frame's two NV12
     // planes and is converted to RGB in the shader. `luma` is the full-size
     // single-channel plane and `chroma` the half-size Cb/Cr one.
@@ -228,8 +251,8 @@ private:
     Pimpl<Programs> programs;
 
     // The open run: the quads queued so far, and what all of them share. The
-    // texture is referred to and not retained, so it has to outlive the flush -
-    // which it does, a run never outliving the pass it was queued in.
+    // texture is referred to and not retained, so it has to outlive the flush
+    // (see the class comment).
     Vector<SpriteInstance> instances;
     const GPU::Texture* batchTexture = nullptr;
     GPU::TextureSampling batchSampling {};

@@ -1,11 +1,12 @@
 #include "Schema.h"
 
+#include <Gallery/Demo.h>
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Network/HTTPRpc/RpcServer.h>
 
 #include <iostream>
 
-int main(int argc, char** argv)
+EACP_DEMO(HttpRpcServer)
 {
     auto port = 8088;
     if (argc > 1)

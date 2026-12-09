@@ -52,13 +52,15 @@ X11 while a standalone app takes Wayland when a compositor answers and X11 when
 none does. That embedded surface, together with an event loop that is one `epoll`
 descriptor with a pump (`getEventLoopFd`, `pumpEventLoop`) a plugin host's own
 loop can drive, is what audio-plugin hosting on Linux needs —
-`Apps/Plugins/X11Host` and `X11Plugin` run the whole path in-tree, a window id
+`X11Host` and `X11Plugin` (`Apps/Plugins`, `Gallery --demo X11Host`) run the
+whole path in-tree, a window id
 and four C functions apart. When the host is itself an eacp app even those
 four are not needed: the copy running the root loop advertises a bridge in the
 process environment, a copy loaded from a dynamic library attaches its
 descriptor to it on the first thing it defers, and its windows, timers and
 `callAsync`s then run off the host's loop with no code on either side —
-`Apps/Plugins/PluginHost` and `DemoPlugin`, now a `GPUView` pair, show it. A Vulkan backend under it: everything from `Device`
+`PluginHost` and `DemoPlugin` (`Gallery --demo PluginHost`), now a `GPUView`
+pair, show it. A Vulkan backend under it: everything from `Device`
 to `RenderPass` is real, the drawable `Frame` renders
 into a swapchain image and presents it, and `GPUView` owns that swapchain —
 mailbox or FIFO, frames in flight, rebuilt on resize and `OUT_OF_DATE`, with
@@ -375,6 +377,11 @@ off screen and logs once, naming `EACP_WINDOW_SYSTEM=x11`.
 `WebView::isRuntimeAvailable()` is true where the helper is found, `DISPLAY` is
 set and the preferred window system is not Wayland. What a user's machine
 needs is therefore WebKitGTK 4.1 installed and an X server or XWayland.
+`linuxPreferX11(false)` withdraws the preference before the first window:
+the `Gallery` links `eacp-webview`, and its launcher and every demo but the
+`Apps/WebView` and `Apps/Mixed` ones (`eacp_add_demo`'s `X11`) withdraw it, so
+they stay on Wayland while those demos, each in a child process of its own,
+take X11.
 
 ### The WPE backend
 
@@ -708,7 +715,7 @@ parent window and eacp driven only through `getEventLoopFd()`/`pumpEventLoop()`,
 half.
 
 `Apps/Plugins/X11Host` and `Apps/Plugins/X11Plugin` are the in-tree DAW
-stand-in: a host app whose window id crosses a four-function C ABI
+stand-in (`Gallery --demo X11Host [--exit-after-ms N]`): a host demo whose window id crosses a four-function C ABI
 (`Apps/Plugins/X11PluginABI.h` — `open`, `loop_fd`, `pump`, `close`, mirroring
 CLAP's gui and posix-fd extensions) to a `dlopen`ed plugin copy that animates a
 `GPUView` from a 60 Hz `Timer` and reaches the host's loop only through that
@@ -737,7 +744,8 @@ another revision. Under a foreign host nothing advertises and the path is
 inert. `Tests/Core/RootLoopTests-Linux.cpp` (12 `RootLoop/` cases over the
 `RootLoopTestPlugin` fixture) covers it, and `Apps/Plugins/PluginHost` with
 `DemoPlugin` — both now a `GPUView` (`Apps/Plugins/SpinningTriangle.h`), so
-the pair builds wherever `EACP_HAS_GPU` does — is the demo: the plugin's
+the pair builds wherever `EACP_HAS_GPU` does, the host run as
+`Gallery --demo PluginHost` — is the demo: the plugin's
 toplevel, its timer and its `callAsync` all run off the host's loop. `X11Host`
 now takes both paths at once, since it is an eacp app as well: the plugin
 attaches through the bridge and the host registers the same fd through the C

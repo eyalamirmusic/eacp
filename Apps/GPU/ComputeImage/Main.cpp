@@ -1,5 +1,9 @@
 #include <eacp/GPU/GPU.h>
 
+#include <Gallery/Demo.h>
+
+namespace ComputeImageDemo
+{
 using namespace eacp;
 using namespace GPU;
 
@@ -25,9 +29,12 @@ struct QuadVertex
     float position[2];
 };
 } // namespace
+} // namespace ComputeImageDemo
 
-EACP_SHADER_VALUE(QuadVertex, Float2)
+EACP_SHADER_VALUE(ComputeImageDemo::QuadVertex, Float2)
 
+namespace ComputeImageDemo
+{
 namespace
 {
 // Two triangles covering clip space, so the fragment stage runs once per pixel
@@ -183,7 +190,9 @@ struct ComputeImageView final : GPUView
     float elapsed = 0.f;
 };
 
-int main()
+} // namespace ComputeImageDemo
+
+EACP_DEMO(ComputeImage)
 {
     return Graphics::runWindowedApp<ComputeImageView>(windowOptions());
 }

@@ -2,11 +2,15 @@
 
 #include <eacp/GPU/Shader/PrecompiledShaders.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <initializer_list>
 
+namespace ComputeDemo
+{
 using namespace ComputeExample;
 
 namespace
@@ -15,9 +19,10 @@ namespace
 // eacp_add_precompiled_shaders) or the device compiled their source just now.
 void logKernelOrigin(std::initializer_list<const ComputeProgram*> kernels)
 {
-    auto precompiled = std::ranges::count_if(kernels,
-                                             [](const ComputeProgram* kernel)
-                                             { return kernel->isPrecompiled(); });
+    auto precompiled = std::count_if(kernels.begin(),
+                                     kernels.end(),
+                                     [](const ComputeProgram* kernel)
+                                     { return kernel->isPrecompiled(); });
     auto total = std::ssize(kernels);
 
     LOG("Compute: ",
@@ -138,7 +143,9 @@ void runCompute()
 }
 } // namespace
 
-int main()
+} // namespace ComputeDemo
+
+EACP_DEMO(Compute)
 {
     return Apps::run(runCompute);
 }

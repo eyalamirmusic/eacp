@@ -2,9 +2,13 @@
 #include <eacp/UI/UI.h>
 #include <eacp/Video/VideoRecorder.h>
 
+#include <Gallery/Demo.h>
+
 #include <cmath>
 #include <string>
 
+namespace VideoRecorderDemoDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -114,8 +118,9 @@ struct App
 
     Threads::DisplayLink link {[this](Threads::FrameTime time) { tick(time); }};
 };
+} // namespace VideoRecorderDemoDemo
 
-int main()
+EACP_DEMO(VideoRecorderDemo)
 {
     return eacp::Apps::run<App>();
 }

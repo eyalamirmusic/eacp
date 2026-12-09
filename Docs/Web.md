@@ -74,7 +74,13 @@ overlay: `Triangle`, `TriangleGen`, `RotatingTriangle`, `Teapot`,
 `EmbeddedViewDemo` or `TrayApp`, which a page has no shell for) and the glyph
 examples `GlyphAtlas`, `VariableFont` and `ShaderWarmUp`. The servers, TCP and
 IPC examples are behind `EACP_HAS_SOCKETS` and `Apps/Plugins` is never added.
-An app joins the web
+Every one of them but the `Apps/Web` three and `HotReloadGPU` is a gallery
+demo (`eacp_add_demo`): a windowed one is compiled into the web's `Gallery`
+and every `CONSOLE` one into `ConsoleGallery`, which links the nested pump
+and so needs JSPI even for `Console` and `ZipDemo`, which do not block; each
+is run as `<gallery>.html?arg=--demo&arg=<demo>` ([Build.md](Build.md),
+"Example gallery"); a windowed `NESTED_PUMP` demo has no gallery on the web
+and is a configure error. An app joins the web
 by being an `eacp_add_app`, the same call that makes it everywhere else, and
 on the web produces `<app>.js`, with the wasm inside it (or beside it as
 `<app>.wasm`, see `EACP_WEB_SINGLE_FILE` below); its CMake has no web branch:
@@ -174,7 +180,9 @@ server it talks to. `eacp_web_executable` keeps `COMPANION` and `ARGUMENTS` as
 the target's `EACP_WEB_COMPANION` and `EACP_WEB_LAUNCH_ARGUMENTS` properties,
 which are read when a launch command is made: for `<app>-run`, by a call
 `eacp_web_executable` defers to the end of the app's directory, so the app's
-links are known, and by `eacp_web_add_app_tests` for the ctest entries (see
+links are known (or of `EACP_WEB_FINISH_DIRECTORY`, when its caller sets it:
+the example gallery, linked from the module directories added after its own,
+defers to the end of `Apps`), and by `eacp_web_add_app_tests` for the ctest entries (see
 "Testing"), which `Tests/` makes after `Apps/`. They are therefore given to
 `eacp_web_executable`; a property set on the target afterwards reaches only an
 `eacp_web_add_app_tests` called after that.
@@ -250,7 +258,11 @@ the manifest and the list page and adds two targets, neither part of `all`:
   script's file name, empty for none. `index.html` is `Host/index.html` with
   the same manifest written into its `@EACP_WEB_GALLERY_MANIFEST@` the way an
   app page gets its config, so it fetches nothing; it lists the apps as cards
-  linking to `<page>?gallery=1`, and under `file://` with any app not
+  linking to `<page>?gallery=1`, a gallery executable (`Gallery` and
+  `ConsoleGallery`, [Build.md](Build.md), "Example gallery") as one card per
+  demo linking to `<page>?arg=--demo&arg=<demo>&gallery=1`, whose page then
+  shows the demo's name and description from its config's `demos` (one with
+  no demos is not listed), and under `file://` with any app not
   single-file it says to serve the folder instead. `apps.json` is kept for
   tooling. The target first removes whatever in the folder it no longer
   writes — an app no longer listed, the `.wasm`s after `EACP_WEB_SINGLE_FILE`
@@ -797,7 +809,8 @@ program carries (`FontDiscovery-Web.cpp`):
   as on a Linux with an old HarfBuzz.
 
 The cost is in every app that links `eacp-text`. Measured on Release builds
-with `EACP_WEB_SINGLE_FILE` off: the four fonts are 2,135,464 bytes of the
+with `EACP_WEB_SINGLE_FILE` off, before the examples moved into the gallery
+(so each demo below was an executable of its own): the four fonts are 2,135,464 bytes of the
 wasm, 1.13 MB gzipped and 0.75 MB with brotli (`GlyphAtlas.wasm` is 4.54 MB
 with them and 2.40 MB with `-DEACP_WEB_DEFAULT_FONTS=OFF`; `WidgetGallery.wasm`
 4.93 MB and 2.80 MB), and the text stack itself — FreeType, HarfBuzz,
@@ -989,7 +1002,9 @@ is tested on a machine without Chrome. `Tests/CMakeLists.txt` registers these ei
   Under node the same window must come up headless: no canvas, never shown,
   sized and resized, and the `DisplayLink` ticking on its timeout.
 
-Each must exit 0, and none of them links `eacp-core-nested-pump`. Three more
+Each must exit 0, and none of them links `eacp-core-nested-pump`, bar
+`Console` and `ZipDemo`, which run in `ConsoleGallery` (linked with it for
+its blocking demos) but never block. Three more
 do, the network examples that block in `main()`, unchanged on every platform:
 
 - `OnlineResourceDemo` (`Apps/Console/OnlineResource`) fetches

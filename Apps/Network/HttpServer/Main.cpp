@@ -1,7 +1,10 @@
+#include <Gallery/Demo.h>
 #include <eacp/Network/Network.h>
 
 #include <iostream>
 
+namespace HttpServerDemo
+{
 eacp::HTTP::Response handle(const eacp::HTTP::Request& req)
 {
     auto res = eacp::HTTP::Response();
@@ -10,8 +13,9 @@ eacp::HTTP::Response handle(const eacp::HTTP::Request& req)
     res.content = req.type + " " + req.url + "\nbody: " + req.body + "\n";
     return res;
 }
+} // namespace HttpServerDemo
 
-int main()
+EACP_DEMO(HttpServer)
 {
     auto server = eacp::HTTP::Server();
     auto ok = server.listen(8080, handle);

@@ -1,8 +1,12 @@
+#include <Gallery/Demo.h>
 #include <eacp/Core/App/Args.h>
 #include <eacp/Core/Core.h>
 #include <eacp/Network/Network.h>
 
+namespace OnlineResourceDemoDemo
+{
 using namespace eacp;
+}
 
 // A console app that needs a file from the network asks for it and has it on
 // disk when the call returns. The first run downloads it into this app's own
@@ -11,7 +15,7 @@ using namespace eacp;
 // throws if the file could not be had. The file is the robots.txt of
 // httpbingo.org, which sends CORS headers, so this runs in a browser page too,
 // or of the server given as the argument.
-int main(int argc, char** argv)
+EACP_DEMO(OnlineResourceDemo)
 {
     auto server = std::string {"https://httpbingo.org"};
 
@@ -26,4 +30,5 @@ int main(int argc, char** argv)
 
     auto res = OnlineResource::fetch({.info = {.url = server + "/robots.txt"}});
     LOG(res->read());
+    return 0;
 }

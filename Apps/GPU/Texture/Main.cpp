@@ -1,5 +1,9 @@
 #include <eacp/GPU/GPU.h>
 
+#include <Gallery/Demo.h>
+
+namespace TextureDemo
+{
 using namespace eacp;
 using namespace GPU;
 
@@ -82,7 +86,9 @@ struct TextureView final : GPUView
     TexturedShader shader;
 };
 
-int main()
+} // namespace TextureDemo
+
+EACP_DEMO(Texture)
 {
     return Graphics::runWindowedApp<TextureView>();
 }

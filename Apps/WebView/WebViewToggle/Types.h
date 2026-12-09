@@ -5,8 +5,11 @@
 
 #include <functional>
 
-// PanelState stays at file scope so its qualifiedName matches the
-// generated TS exactly; the defaults double as the hooks' initial value.
+namespace WebViewToggleDemo
+{
+// The generated TS names PanelState by its short name, so the demo's
+// namespace never reaches the wire; the defaults double as the hooks'
+// initial value.
 struct PanelState
 {
     long long ticks = 0;
@@ -72,3 +75,4 @@ public:
 };
 
 } // namespace Api
+} // namespace WebViewToggleDemo

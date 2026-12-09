@@ -33,8 +33,10 @@ LinuxWindowSystem linuxPreferredWindowSystem();
 // A module this copy links that needs X11 windows (eacp-webview, whose page is
 // embedded over XEmbed) says so from a static initialiser: a standalone app
 // then takes X11 even where a compositor answers. EACP_WINDOW_SYSTEM still
-// wins. Too late once the preference has been decided.
-void linuxPreferX11();
+// wins. False withdraws it, for a process that links such a module but opens
+// none of its windows (the example gallery's launcher and its other demos).
+// Too late once the preference has been decided.
+void linuxPreferX11(bool preferred = true);
 
 // The preferred backend's primary output, and nothing when it has no
 // connection, no output, or no mode yet.

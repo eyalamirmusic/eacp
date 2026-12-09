@@ -2,15 +2,19 @@
 
 #include <eacp/WebView/WebView.h>
 
+#include <Gallery/Demo.h>
+
+namespace BrowserDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
 // A minimal browser demonstrating the window chrome options:
 //
-//   eacp_set_app_icon (CMakeLists.txt)  bakes Icon.icns / Icon.ico into
-//       the bundle / executable — Finder, Explorer, the Dock and the
-//       taskbar all show it, at rest and while running, with no runtime
-//       code
+//   ICON (Apps/WebView/CMakeLists.txt)  bakes Icon.icns / Icon.ico into
+//       the bundle / executable when built standalone — Finder, Explorer,
+//       the Dock and the taskbar all show it, at rest and while running,
+//       with no runtime code
 //   WindowOptions::altTabIcon           the blue icon everywhere, except
 //       the Windows Alt-Tab switcher, which shows this orange override
 //   WebView::Options::statusBar         off, so hovering a link shows no
@@ -62,7 +66,7 @@ struct BrowserView final : View
 
 Image decodeIcon(const std::string& name)
 {
-    auto png = ResEmbed::get(name, "Browser");
+    auto png = ResEmbed::get(name, "BrowserIcon");
     return Image::decode(png.data(), png.getSize());
 }
 
@@ -102,8 +106,9 @@ struct BrowserWithDebugMenu
 
     ViewWindow<BrowserView> shown {windowOptions()};
 };
+} // namespace BrowserDemo
 
-int main()
+EACP_DEMO(Browser)
 {
     return Apps::run<BrowserWithDebugMenu>();
 }

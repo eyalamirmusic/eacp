@@ -154,4 +154,12 @@ std::string_view getAppName();
 std::string_view getCompanyName();
 std::string_view getAppVersion();
 
+// Renames the running app for the rest of the process, for an executable that
+// runs one of several (the example gallery's demos): getAppName(), the folders
+// named after the app and WebView2's data folder follow it. Empty undoes it.
+void overrideAppName(std::string_view name);
+
+// The name overrideAppName gave, empty when there is none.
+std::string_view getAppNameOverride();
+
 } // namespace eacp::Platform

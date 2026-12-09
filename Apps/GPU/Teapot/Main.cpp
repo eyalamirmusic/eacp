@@ -4,6 +4,10 @@
 
 #include "TeapotData.h"
 
+#include <Gallery/Demo.h>
+
+namespace TeapotDemo
+{
 using namespace eacp;
 using namespace GPU;
 using namespace Maths;
@@ -234,7 +238,9 @@ struct TeapotView final : GPUView
     float spin = 0.0f;
 };
 
-int main()
+} // namespace TeapotDemo
+
+EACP_DEMO(Teapot)
 {
     Dxc::enableFromOnlineResource();
     return Graphics::runWindowedApp<TeapotView>(windowOptions());

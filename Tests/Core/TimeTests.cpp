@@ -22,3 +22,19 @@ auto tFormatsIso8601 = test("Time/formatIso8601") = []
 
 auto tSinceEpochIsWallClock = test("Time/sinceEpochIsWallClock") = []
 { check(eacp::Time::sinceEpoch() > selfDestructCrash); };
+
+auto tStopwatchMeasuresASleep = test("Time/stopwatchMeasuresASleep") = []
+{
+    auto stopwatch = eacp::Time::Stopwatch {};
+    eacp::Time::sleep(MS {20});
+    check(stopwatch.elapsedMilliseconds() >= 20.0);
+};
+
+auto tStopwatchRestartsFromNow = test("Time/stopwatchRestartsFromNow") = []
+{
+    auto stopwatch = eacp::Time::Stopwatch {};
+    eacp::Time::sleep(MS {20});
+    const auto beforeRestart = stopwatch.elapsedMilliseconds();
+    stopwatch.restart();
+    check(stopwatch.elapsedMilliseconds() < beforeRestart);
+};

@@ -1,6 +1,8 @@
 #include "App.h"
 
-int main(int argc, char* argv[])
+#include <Gallery/Demo.h>
+
+EACP_DEMO(WebViewTodo)
 {
     return eacp::Apps::run<MyApp>(argc, argv);
 }

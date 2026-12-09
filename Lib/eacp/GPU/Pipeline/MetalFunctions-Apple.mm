@@ -1,6 +1,7 @@
 #import <Metal/Metal.h>
 
 #include "MetalFunctions-Apple.h"
+#include "RenderPipeline.h"
 
 #include "../Device/MetalErrors-Apple.h"
 #include "../Shader/ShaderLibrary.h"
@@ -51,6 +52,31 @@ void setConstantValue(MTLFunctionConstantValues* values,
     }
 }
 } // namespace
+
+MTLCompareFunction toMetalCompareFunction(CompareFunction compare)
+{
+    switch (compare)
+    {
+        case CompareFunction::Never:
+            return MTLCompareFunctionNever;
+        case CompareFunction::Less:
+            return MTLCompareFunctionLess;
+        case CompareFunction::LessEqual:
+            return MTLCompareFunctionLessEqual;
+        case CompareFunction::Equal:
+            return MTLCompareFunctionEqual;
+        case CompareFunction::NotEqual:
+            return MTLCompareFunctionNotEqual;
+        case CompareFunction::GreaterEqual:
+            return MTLCompareFunctionGreaterEqual;
+        case CompareFunction::Greater:
+            return MTLCompareFunctionGreater;
+        case CompareFunction::Always:
+            return MTLCompareFunctionAlways;
+    }
+
+    return MTLCompareFunctionNever;
+}
 
 id<MTLFunction> makeMetalFunction(const ShaderLibrary& library,
                                   const std::string& name,

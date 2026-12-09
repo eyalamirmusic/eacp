@@ -399,4 +399,5 @@ host's own figures — frame rate, CPU and GPU time, components rendered, culled
 and hidden,
 layers rendered, components painted — and its second line is the proof that a
 culled continuous tile keeps updating while it stops rendering.
-`GPUComponents out.png [tab]` renders one tab headless into an image.
+`Gallery --demo GPUComponents out.png [tab]` renders one tab headless into an
+image.

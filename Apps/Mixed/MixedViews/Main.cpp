@@ -5,6 +5,10 @@
 #include <cmath>
 #include <cstdio>
 
+#include <Gallery/Demo.h>
+
+namespace MixedViewsDemo
+{
 using namespace eacp;
 
 namespace
@@ -312,8 +316,9 @@ struct MixedViewsApp
     Graphics::Window window {root, makeOptions()};
 };
 } // namespace
+} // namespace MixedViewsDemo
 
-int main()
+EACP_DEMO(MixedViews)
 {
     return eacp::Apps::run<MixedViewsApp>();
 }

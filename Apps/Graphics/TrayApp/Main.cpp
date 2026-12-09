@@ -1,8 +1,12 @@
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <cmath>
 
+namespace TrayAppDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -170,9 +174,8 @@ struct TrayApp
         // this never fires there — use the menu item instead.
         tray.setOnClick([this] { togglePanel(); });
 
-        // The bundle is LSUIElement, so the app launched with no Dock icon
-        // and the main window is already on screen — promote it to a regular
-        // Dock app to match, with no icon flash on the way.
+        // The main window is on screen from launch, so the app starts as a
+        // regular Dock app; closing the window steps it down to the tray.
         showMainWindow(true);
     }
 
@@ -251,8 +254,9 @@ struct TrayApp
     Window mainWindow {mainHost, getMainWindowOptions()};
     TrayIcon tray;
 };
+} // namespace TrayAppDemo
 
-int main()
+EACP_DEMO(TrayApp)
 {
     return eacp::Apps::run<TrayApp>();
 }

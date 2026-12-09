@@ -6,10 +6,12 @@
 #include <algorithm>
 #include <cmath>
 
-// Parameters stays at file scope so its qualifiedName matches the
-// baseline TS exactly. Defaults double as the hook's initial value
-// (toJSON(Parameters{}) is what defaultPayloadJson feeds the hooks
-// codegen).
+namespace WebViewEmbedDemo
+{
+// The generated TS names each type by its short name, so the demo's
+// namespace never reaches the wire. Defaults double as the hook's
+// initial value (toJSON(Parameters{}) is what defaultPayloadJson feeds
+// the hooks codegen).
 struct Parameters
 {
     double level = 0.5;
@@ -74,3 +76,4 @@ private:
 };
 
 } // namespace Api
+} // namespace WebViewEmbedDemo

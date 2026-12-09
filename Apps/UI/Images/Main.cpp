@@ -1,6 +1,8 @@
 #include <eacp/Core/App/Args.h>
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -19,6 +21,8 @@
 // rather than a scatter of texels -- the checker in it would otherwise alias
 // into moire at 64 and vanish into noise below that.
 
+namespace ImagesDemo
+{
 using namespace eacp;
 
 namespace
@@ -277,8 +281,9 @@ int snapshot(const FilePath& path)
     return 0;
 }
 } // namespace
+} // namespace ImagesDemo
 
-int main(int argc, char** argv)
+EACP_DEMO(Images)
 {
     auto snapshotPath = FilePath {};
 

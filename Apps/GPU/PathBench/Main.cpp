@@ -1,10 +1,15 @@
 ﻿#include <eacp/GPUWidgets/GPUWidgets.h>
 
+#include <eacp/Core/Utils/Time.h>
+
+#include <Gallery/Demo.h>
+
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdio>
 
+namespace PathBenchDemo
+{
 using namespace eacp;
 using Graphics::Point;
 using Graphics::Rect;
@@ -32,14 +37,6 @@ namespace
 {
 constexpr auto repetitions = 200;
 constexpr auto warmups = 20;
-
-using Clock = std::chrono::steady_clock;
-
-double millisecondsSince(Clock::time_point start)
-{
-    auto elapsed = Clock::now() - start;
-    return std::chrono::duration<double, std::milli>(elapsed).count();
-}
 
 // ------------------------------------------------------------------ the paths
 
@@ -196,12 +193,12 @@ double cpuMilliseconds(GPUWidgets::PathRasterizer& rasterizer,
     for (auto i = 0; i < warmups; ++i)
         rasterizer.setPath(path);
 
-    auto start = Clock::now();
+    auto stopwatch = Time::Stopwatch {};
 
     for (auto i = 0; i < repetitions; ++i)
         rasterizer.setPath(path);
 
-    return millisecondsSince(start) / (double) repetitions;
+    return stopwatch.elapsedMilliseconds() / (double) repetitions;
 }
 
 // Blocks until everything submitted so far has run.
@@ -246,12 +243,12 @@ double submitFloor()
         once();
 
     constexpr auto passes = 40;
-    auto start = Clock::now();
+    auto stopwatch = Time::Stopwatch {};
 
     for (auto i = 0; i < passes; ++i)
         once();
 
-    return millisecondsSince(start) / (double) passes;
+    return stopwatch.elapsedMilliseconds() / (double) passes;
 }
 
 // Many dispatches on one command buffer, committed once. Submitting each one on
@@ -281,12 +278,12 @@ double gpuMilliseconds(GPUWidgets::PathRasterizer& rasterizer, double floor)
         batch();
 
     constexpr auto rounds = 5;
-    auto start = Clock::now();
+    auto stopwatch = Time::Stopwatch {};
 
     for (auto i = 0; i < rounds; ++i)
         batch();
 
-    auto perBatch = millisecondsSince(start) / (double) rounds;
+    auto perBatch = stopwatch.elapsedMilliseconds() / (double) rounds;
     return std::max(0.0, (perBatch - floor) / (double) passes);
 }
 
@@ -457,19 +454,19 @@ void reportCanvas(const char* name,
 
     constexpr auto rounds = 20;
 
-    auto cpuStart = Clock::now();
+    auto stopwatch = Time::Stopwatch {};
 
     for (auto i = 0; i < rounds; ++i)
         cpuOnce();
 
-    auto cpu = millisecondsSince(cpuStart) / (double) rounds;
+    auto cpu = stopwatch.elapsedMilliseconds() / (double) rounds;
 
     // A whole frame each way, binning included, because the bytes go up when the
     // work is recorded now: timing the two dispatches alone would give the
     // unbatched side buffers that were already filled and the batched side a
     // gather it does every time. Re-binning before each is what makes both send
     // what a canvas whose paths all move sends.
-    auto unbatchedStart = Clock::now();
+    stopwatch.restart();
 
     for (auto i = 0; i < rounds; ++i)
     {
@@ -477,9 +474,9 @@ void reportCanvas(const char* name,
         unbatchedOnce();
     }
 
-    auto unbatched = millisecondsSince(unbatchedStart) / (double) rounds;
+    auto unbatched = stopwatch.elapsedMilliseconds() / (double) rounds;
 
-    auto batchedStart = Clock::now();
+    stopwatch.restart();
 
     for (auto i = 0; i < rounds; ++i)
     {
@@ -487,7 +484,7 @@ void reportCanvas(const char* name,
         batchedOnce();
     }
 
-    auto batched = millisecondsSince(batchedStart) / (double) rounds;
+    auto batched = stopwatch.elapsedMilliseconds() / (double) rounds;
 
     std::printf("%-26s %7d %9d %9.3f %9.3f %9.3f %6d %7d\n",
                 name,
@@ -501,7 +498,9 @@ void reportCanvas(const char* name,
 }
 } // namespace
 
-int main()
+} // namespace PathBenchDemo
+
+EACP_DEMO(PathBench)
 {
     if (!GPU::Device::shared().isValid())
     {

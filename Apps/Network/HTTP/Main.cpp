@@ -1,14 +1,17 @@
+#include <Gallery/Demo.h>
 #include <eacp/Core/App/Args.h>
 #include <eacp/Core/Core.h>
 #include <eacp/Network/Network.h>
-
-using namespace eacp;
 
 // The HTTP client's blocking calls, one of each kind, against an
 // httpbin-compatible server: httpbingo.org by default, which sends CORS
 // headers, so the same requests run in a browser page too. Give another
 // server's URL as the argument (ctest gives Tests/Network/Web/TestServer.mjs).
 // Exits 1 if any request failed.
+namespace HttpDemo
+{
+using namespace eacp;
+
 namespace
 {
 int failures = 0;
@@ -38,8 +41,9 @@ void getAndPrint(const std::string& url)
     printResponse(HTTP::httpRequest(url));
 }
 } // namespace
+} // namespace HttpDemo
 
-int main(int argc, char** argv)
+EACP_DEMO(Http)
 {
     auto server = std::string {"https://httpbingo.org"};
 
