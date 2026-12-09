@@ -1,12 +1,13 @@
 #include "Kernels.h"
 
+#include <eacp/Core/Utils/Console.h>
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/GPU/Shader/PrecompiledShaders.h>
 
 #include <Gallery/Demo.h>
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <initializer_list>
 
 namespace ComputeDemo
@@ -19,10 +20,9 @@ namespace
 // eacp_add_precompiled_shaders) or the device compiled their source just now.
 void logKernelOrigin(std::initializer_list<const ComputeProgram*> kernels)
 {
-    auto precompiled = std::count_if(kernels.begin(),
-                                     kernels.end(),
-                                     [](const ComputeProgram* kernel)
-                                     { return kernel->isPrecompiled(); });
+    auto precompiled = EA::Vectors::countIf(kernels,
+                                            [](const ComputeProgram* kernel)
+                                            { return kernel->isPrecompiled(); });
     auto total = std::ssize(kernels);
 
     LOG("Compute: ",
@@ -38,7 +38,7 @@ void logKernelOrigin(std::initializer_list<const ComputeProgram*> kernels)
 
 void printWave(const char* name, const float* samples, int count)
 {
-    std::printf("%s\n", name);
+    Console::print(name);
 
     constexpr auto width = 41;
 
@@ -51,10 +51,10 @@ void printWave(const char* name, const float* samples, int count)
         bar[width / 2] = '|';
         bar[(std::size_t) std::clamp(column, 0, width - 1)] = '*';
 
-        std::printf("  %+.3f  %s\n", (double) samples[i], bar.c_str());
+        Console::print(Strings::format("  {:+.3f}  {}", samples[i], bar));
     }
 
-    std::printf("\n");
+    Console::print("");
 }
 
 // Compute with the shader EDSL: two struct-authored kernels chained over
@@ -69,7 +69,7 @@ void runCompute()
 
     if (!device.isValid())
     {
-        std::printf("Compute: no GPU device available; skipping.\n");
+        Console::print("Compute: no GPU device available; skipping.");
         return;
     }
 

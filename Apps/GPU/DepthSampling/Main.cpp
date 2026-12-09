@@ -1,3 +1,5 @@
+#include <eacp/Core/Utils/Console.h>
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Graphics.h>
 
@@ -7,7 +9,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <optional>
 #include <string>
 
@@ -949,10 +950,12 @@ void printPanels(const Graphics::Image& image,
 {
     const char* ramp = " .:-=+*#%@";
 
-    std::printf("\n%-*s   %s\n", gridWidth, leftName, rightName);
+    Console::print(Strings::format("\n{:<{}}   {}", leftName, gridWidth, rightName));
 
     for (auto row = 0; row < gridHeight; ++row)
     {
+        auto line = std::string {};
+
         for (auto panel: {leftPanel, rightPanel})
         {
             for (auto column = 0; column < gridWidth; ++column)
@@ -960,14 +963,14 @@ void printPanels(const Graphics::Image& image,
                 auto level = cellLuminance(image, panel, column, row);
                 auto step = (int) (level * 9.999f);
 
-                std::printf("%c", ramp[std::clamp(step, 0, 9)]);
+                line += ramp[std::clamp(step, 0, 9)];
             }
 
             if (panel == leftPanel)
-                std::printf("   ");
+                line += "   ";
         }
 
-        std::printf("\n");
+        Console::print(line);
     }
 }
 
@@ -992,16 +995,17 @@ int runCheck()
 
     if (!image.isValid())
     {
-        std::printf("no GPU device\n");
+        Console::print("no GPU device");
         return 1;
     }
 
-    std::printf("target %d x %d   hasSampleableDepth %s   near %.2f  far %.2f\n",
-                view.targetWidth,
-                view.targetHeight,
-                view.sceneTarget->hasSampleableDepth() ? "yes" : "no",
-                (double) nearPlane,
-                (double) farPlane);
+    Console::print(Strings::format(
+        "target {} x {}   hasSampleableDepth {}   near {:.2f}  far {:.2f}",
+        view.targetWidth,
+        view.targetHeight,
+        view.sceneTarget->hasSampleableDepth() ? "yes" : "no",
+        (double) nearPlane,
+        (double) farPlane));
 
     if (!view.sceneTarget->hasSampleableDepth())
         return 1;
@@ -1052,28 +1056,34 @@ int runCheck()
     auto asByte = quantiseToByte(probe);
     auto asHalf = quantiseToHalf(probe);
 
-    std::printf("\nR32Float depth copy   %d x %d texels, read with Texture::read\n",
-                view.targetWidth,
-                view.targetHeight);
-    std::printf("  min %.6f  (%.3f units, the nearest geometry)\n",
-                (double) minDepth,
-                (double) linearDistance(minDepth));
-    std::printf("  max %.6f  (%.3f units, the far plane where nothing drew)\n",
-                (double) maxDepth,
-                (double) linearDistance(maxDepth));
+    Console::print(Strings::format(
+        "\nR32Float depth copy   {} x {} texels, read with Texture::read",
+        view.targetWidth,
+        view.targetHeight));
+    Console::print(
+        Strings::format("  min {:.6f}  ({:.3f} units, the nearest geometry)",
+                        (double) minDepth,
+                        (double) linearDistance(minDepth)));
+    Console::print(Strings::format(
+        "  max {:.6f}  ({:.3f} units, the far plane where nothing drew)",
+        (double) maxDepth,
+        (double) linearDistance(maxDepth)));
 
-    std::printf("\nthe scene behind the puff at (%d, %d)\n", worstX, worstY);
-    std::printf("  as read   R32Float  %.6f  ->  %8.4f units\n",
-                (double) probe,
-                (double) linearDistance(probe));
-    std::printf("  as 8 bits           %.6f  ->  %8.4f units  (%.4f off)\n",
-                (double) asByte,
-                (double) linearDistance(asByte),
-                (double) std::abs(linearDistance(asByte) - linearDistance(probe)));
-    std::printf("  as a half float     %.6f  ->  %8.4f units  (%.4f off)\n",
-                (double) asHalf,
-                (double) linearDistance(asHalf),
-                (double) std::abs(linearDistance(asHalf) - linearDistance(probe)));
+    Console::print(
+        Strings::format("\nthe scene behind the puff at ({}, {})", worstX, worstY));
+    Console::print(Strings::format("  as read   R32Float  {:.6f}  ->  {:8.4f} units",
+                                   (double) probe,
+                                   (double) linearDistance(probe)));
+    Console::print(Strings::format(
+        "  as 8 bits           {:.6f}  ->  {:8.4f} units  ({:.4f} off)",
+        (double) asByte,
+        (double) linearDistance(asByte),
+        (double) std::abs(linearDistance(asByte) - linearDistance(probe))));
+    Console::print(Strings::format(
+        "  as a half float     {:.6f}  ->  {:8.4f} units  ({:.4f} off)",
+        (double) asHalf,
+        (double) linearDistance(asHalf),
+        (double) std::abs(linearDistance(asHalf) - linearDistance(probe))));
 
     auto exponent = binaryExponent(probe);
 
@@ -1081,31 +1091,34 @@ int runCheck()
     auto halfStep = stepInUnits(probe, std::ldexp(1.f, exponent - 11));
     auto byteStep = stepInUnits(probe, 1.f / 255.f);
 
-    std::printf("  one step of the format here, in world units\n");
-    std::printf("    R32Float %.6f   half float %.4f   8 bits %.4f\n",
-                (double) floatStep,
-                (double) halfStep,
-                (double) byteStep);
-    std::printf("  steps across the %.2f-unit fade\n", (double) fadeDistance);
-    std::printf("    R32Float %d   half float %d   8 bits %d\n",
-                (int) (fadeDistance / floatStep),
-                (int) (fadeDistance / halfStep),
-                (int) (fadeDistance / byteStep));
+    Console::print("  one step of the format here, in world units");
+    Console::print(
+        Strings::format("    R32Float {:.6f}   half float {:.4f}   8 bits {:.4f}",
+                        (double) floatStep,
+                        (double) halfStep,
+                        (double) byteStep));
+    Console::print(Strings::format("  steps across the {:.2f}-unit fade",
+                                   (double) fadeDistance));
+    Console::print(Strings::format("    R32Float {}   half float {}   8 bits {}",
+                                   (int) (fadeDistance / floatStep),
+                                   (int) (fadeDistance / halfStep),
+                                   (int) (fadeDistance / byteStep)));
 
-    std::printf("\nhard vs soft\n");
-    std::printf("  luminance at (%d, %d)   hard %.4f   soft %.4f   drop %.4f\n",
-                worstX,
-                worstY,
-                (double) luminanceAt(image, 2, worstX, worstY),
-                (double) luminanceAt(image, 3, worstX, worstY),
-                (double) worstDrop);
-    std::printf("  %.1f%% of the panel the fade dissolved\n",
-                100.f * (float) dissolved
-                    / (float) (checkPanelSize * checkPanelSize));
+    Console::print("\nhard vs soft");
+    Console::print(Strings::format(
+        "  luminance at ({}, {})   hard {:.4f}   soft {:.4f}   drop {:.4f}",
+        worstX,
+        worstY,
+        (double) luminanceAt(image, 2, worstX, worstY),
+        (double) luminanceAt(image, 3, worstX, worstY),
+        (double) worstDrop));
+    Console::print(Strings::format("  {:.1f}% of the panel the fade dissolved",
+                                   100.f * (float) dissolved
+                                       / (float) (checkPanelSize * checkPanelSize)));
 
     if (worstDrop <= 0.02f)
     {
-        std::printf("\nthe soft panel does not differ from the hard one\n");
+        Console::print("\nthe soft panel does not differ from the hard one");
         return 1;
     }
 

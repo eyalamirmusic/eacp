@@ -74,11 +74,6 @@ void report(const std::string& line)
     LOG("HelloNetwork: ", line);
 }
 
-bool contains(const std::string& text, std::string_view part)
-{
-    return text.find(part) != std::string::npos;
-}
-
 std::string headerValue(const HTTP::Response& response, const std::string& name)
 {
     for (const auto& [key, value]: response.headers)
@@ -360,7 +355,7 @@ private:
             if (response.statusCode != 200)
                 return done(fail("expected 200, got " + describe(response)));
 
-            if (!contains(response.content, "Example Domain"))
+            if (!Strings::contains(response.content, "Example Domain"))
                 return done(
                     fail("body lacks \"Example Domain\": " + describe(response)));
 
@@ -533,7 +528,7 @@ private:
             std::filesystem::remove(path);
 
             if (!progress->cancel.load()
-                || !contains(Strings::toLower(response.error), "cancel")
+                || !Strings::contains(Strings::toLower(response.error), "cancel")
                 || received >= total || !progress->done.load())
                 return done(fail(detail));
 

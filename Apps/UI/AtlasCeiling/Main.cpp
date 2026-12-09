@@ -1,3 +1,4 @@
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/UI/UI.h>
 
 #include <Gallery/Demo.h>
@@ -57,7 +58,7 @@ constexpr auto scrollPerSecond = 240.f;
 GPUWidgets::Path polygon(const Graphics::Rect& area, int index)
 {
     auto sides = 3 + index % 9;
-    auto turn = 6.28318531f / (float) sides;
+    auto turn = Maths::twoPi / (float) sides;
     auto phase = 0.37f * (float) index;
 
     auto radius = 0.5f * std::min(area.w, area.h);
@@ -164,14 +165,16 @@ struct StatsBar final : UI::Component
 {
     void paint(UI::Graphics& g) override
     {
-        if (host == nullptr)
+        auto* owner = getHost();
+
+        if (owner == nullptr)
             return;
 
-        auto dropped = host->getLastDroppedPathCount();
-        auto percent = (int) (100.f * host->getAtlasFillFraction() + 0.5f);
+        auto dropped = owner->getLastDroppedPathCount();
+        auto percent = (int) (100.f * owner->getAtlasFillFraction() + 0.5f);
 
         auto text = std::to_string(tileCount) + " shapes   atlas "
-                    + std::to_string(host->getAtlasSize()) + "²  "
+                    + std::to_string(owner->getAtlasSize()) + "²  "
                     + std::to_string(percent) + "% full   " + std::to_string(dropped)
                     + " dropped";
 
@@ -186,7 +189,6 @@ struct StatsBar final : UI::Component
         }
     }
 
-    UI::ComponentHost* host = nullptr;
     std::string lastPainted;
 };
 
@@ -199,11 +201,6 @@ struct DemoRoot final : UI::Component
         list.setContent(grid);
 
         addChildren({title, list, stats});
-    }
-
-    void paint(UI::Graphics& g) override
-    {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::background));
     }
 
     void resized() override
@@ -233,7 +230,6 @@ struct DemoHost final : UI::ComponentHost
     DemoHost()
     {
         setFontPointSize(13.f);
-        root.stats.host = this;
         setRootComponent(root);
 
         onPathsDropped = [](int count)

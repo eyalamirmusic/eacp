@@ -5,8 +5,6 @@
 
 #include <Gallery/Demo.h>
 
-#include <cstdio>
-
 // GPU components under stress: custom GPU rendering -- a lit mesh, compute
 // particles, multisampled lines, a transparent plasma, a feedback loop over
 // app-owned textures and a tile that only draws when touched -- each a
@@ -25,13 +23,6 @@ namespace
 {
 constexpr auto snapshotWidth = 1280.f;
 constexpr auto snapshotHeight = 820.f;
-
-std::string format(const char* pattern, double value)
-{
-    char text[48];
-    std::snprintf(text, sizeof(text), pattern, value);
-    return text;
-}
 
 struct DemoRoot final : UI::Component
 {
@@ -52,11 +43,6 @@ struct DemoRoot final : UI::Component
         toolbar.setBounds(area.removeFromTop(40.f));
         footer.setBounds(area.removeFromBottom(44.f));
         tabs.setBounds(area);
-    }
-
-    void paint(UI::Graphics& g) override
-    {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::background));
     }
 
     Toolbar toolbar;
@@ -109,16 +95,22 @@ struct DemoHost final : UI::ComponentHost
         auto gpu = GPU::Device::shared().lastFrameTimings().milliseconds;
 
         auto rate = [&](std::int64_t current, std::int64_t previous)
-        { return format("%.0f/s", (double) (current - previous) / seconds); };
+        {
+            return Strings::format("{:.0f}/s",
+                                   (double) (current - previous) / seconds);
+        };
 
-        auto first =
-            format("%.1f fps", fps) + "   CPU " + format("%.2f ms", cpu) + "   GPU "
-            + format("%.2f ms", gpu) + "   GPU components "
-            + std::to_string(getLastRenderedGPUComponentCount()) + " rendered / "
-            + std::to_string(getLastCulledGPUComponentCount()) + " culled / "
-            + std::to_string(getLastHiddenGPUComponentCount()) + " hidden   layers "
-            + std::to_string(getLastRenderedLayerCount()) + "   painted "
-            + std::to_string(getLastPaintedComponentCount());
+        auto first = Strings::format(
+            "{:.1f} fps   CPU {:.2f} ms   GPU {:.2f} ms   GPU components {} "
+            "rendered / {} culled / {} hidden   layers {}   painted {}",
+            fps,
+            cpu,
+            gpu,
+            getLastRenderedGPUComponentCount(),
+            getLastCulledGPUComponentCount(),
+            getLastHiddenGPUComponentCount(),
+            getLastRenderedLayerCount(),
+            getLastPaintedComponentCount());
 
         auto second =
             "tile updates " + rate(counters.updates, lastCounters.updates) + ", "

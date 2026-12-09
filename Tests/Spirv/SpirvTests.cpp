@@ -2,6 +2,7 @@
 
 #include <NanoTest/NanoTest.h>
 #include <eacp/Core/Threads/Thread.h>
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/GPU/Spirv/SpirvCompiler.h>
 
 #include <chrono>
@@ -34,11 +35,6 @@ std::string undeclaredIdentifierSource()
 std::string fragmentOnlySource()
 {
     return testShaderFile("fragmentOnly.glsl");
-}
-
-bool contains(const std::string& text, std::string_view fragment)
-{
-    return text.find(fragment) != std::string::npos;
 }
 
 void checkIsSpirvModule(const CompileResult& result)
@@ -112,8 +108,8 @@ auto tErrorReportsLineAndIdentifier =
 
     check(!result.succeeded());
     check(result.words.empty());
-    check(contains(result.log, "missingSymbol"));
-    check(contains(result.log, ":8:"));
+    check(eacp::Strings::contains(result.log, "missingSymbol"));
+    check(eacp::Strings::contains(result.log, ":8:"));
 };
 
 auto tMissingStageBlockFails = test("Spirv/missingStageBlockFails") = []

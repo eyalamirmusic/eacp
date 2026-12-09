@@ -216,8 +216,7 @@ struct IpcCameraApp
             {
                 {
                     auto guard = Threads::ScopedLock {viewersMutex};
-                    viewers.eraseIf([leaving](IPC::Messenger* candidate)
-                                    { return candidate == leaving; });
+                    viewers.removeAllMatches(leaving);
                 }
 
                 updateCameraTitle();

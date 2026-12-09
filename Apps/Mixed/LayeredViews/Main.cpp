@@ -122,17 +122,11 @@ struct PrimitiveSurface final : View
         auto delta = static_cast<float>(time.delta);
         phase += waveSpeed * delta;
 
-        auto living = Vector<Ripple> {};
-
         for (auto& ripple: ripples)
-        {
             ripple.radius += rippleSpeed * delta;
 
-            if (ripple.radius < maxRippleRadius)
-                living.add(ripple);
-        }
-
-        ripples = living;
+        ripples.eraseIf([](const Ripple& ripple)
+                        { return ripple.radius >= maxRippleRadius; });
         repaint();
     }
 

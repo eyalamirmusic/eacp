@@ -1,12 +1,13 @@
 ﻿#include <eacp/GPUWidgets/GPUWidgets.h>
 
+#include <eacp/Core/Utils/Console.h>
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Time.h>
 
 #include <Gallery/Demo.h>
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 
 namespace PathBenchDemo
 {
@@ -152,8 +153,7 @@ GPUWidgets::Path denseArtwork(float extent, int rings, int sides)
 
         for (auto i = 1; i < sides; ++i)
         {
-            constexpr auto tau = 6.2831853f;
-            auto angle = tau * (float) i / (float) sides;
+            auto angle = Maths::twoPi * (float) i / (float) sides;
 
             // A wobble on the radius, so no two rings are the same polygon and
             // no segment is exactly horizontal.
@@ -274,22 +274,23 @@ void report(Case& item, double floor)
 
     if (rasterizer.isEmpty())
     {
-        std::printf("%-26s  (empty)\n", item.name);
+        Console::print(Strings::format("{:<26}  (empty)", item.name));
         return;
     }
 
     auto cpu = cpuMilliseconds(rasterizer, item.path);
     auto gpu = gpuMilliseconds(rasterizer, floor);
 
-    std::printf("%-26s %5d x %-5d %8d %12lld %9.3f %9.3f %8.0f%%\n",
-                item.name,
-                rasterizer.getCoverageWidth(),
-                rasterizer.getCoverageHeight(),
-                rasterizer.getSegmentCount(),
-                rasterizer.getSegmentTests(),
-                cpu,
-                gpu,
-                100.0 * cpu / (cpu + gpu));
+    Console::print(
+        Strings::format("{:<26} {:5} x {:<5} {:8} {:12} {:9.3f} {:9.3f} {:8.0f}%",
+                        item.name,
+                        rasterizer.getCoverageWidth(),
+                        rasterizer.getCoverageHeight(),
+                        rasterizer.getSegmentCount(),
+                        rasterizer.getSegmentTests(),
+                        cpu,
+                        gpu,
+                        100.0 * cpu / (cpu + gpu)));
 }
 
 // The workload rung 3 is actually for: a canvas of paths, all of them moving, so
@@ -463,15 +464,16 @@ void reportCanvas(const char* name,
 
     auto batched = stopwatch.elapsedMilliseconds() / (double) rounds;
 
-    std::printf("%-26s %7d %9d %9.3f %9.3f %9.3f %6d %7d\n",
-                name,
-                count,
-                rasterizers[0].getSegmentCount() * count,
-                cpu,
-                unbatched,
-                batched,
-                batch.getDispatchCount(),
-                batch.getBufferUpdateCount());
+    Console::print(
+        Strings::format("{:<26} {:7} {:9} {:9.3f} {:9.3f} {:9.3f} {:6} {:7}",
+                        name,
+                        count,
+                        rasterizers[0].getSegmentCount() * count,
+                        cpu,
+                        unbatched,
+                        batched,
+                        batch.getDispatchCount(),
+                        batch.getBufferUpdateCount()));
 }
 } // namespace
 
@@ -481,7 +483,7 @@ EACP_DEMO(PathBench)
 {
     if (!GPU::Device::shared().isValid())
     {
-        std::printf("PathBench: no GPU device available; skipping.\n");
+        Console::print("PathBench: no GPU device available; skipping.");
         return 0;
     }
 
@@ -497,29 +499,30 @@ EACP_DEMO(PathBench)
     cases.add({"artwork, 20k segments", denseArtwork(900.f, 100, 200), 2.f});
     cases.add({"artwork, 100k segments", denseArtwork(900.f, 200, 500), 2.f});
 
-    std::printf("submit floor: %.3f ms\n\n", floor);
+    Console::print(Strings::format("submit floor: {:.3f} ms\n", floor));
 
-    std::printf("%-26s %13s %8s %12s %9s %9s %9s\n",
-                "path",
-                "coverage px",
-                "segments",
-                "seg. tests",
-                "CPU ms",
-                "GPU ms",
-                "CPU share");
+    Console::print(Strings::format("{:<26} {:>13} {:>8} {:>12} {:>9} {:>9} {:>9}",
+                                   "path",
+                                   "coverage px",
+                                   "segments",
+                                   "seg. tests",
+                                   "CPU ms",
+                                   "GPU ms",
+                                   "CPU share"));
 
     for (auto& item: cases)
         report(item, floor);
 
-    std::printf("\n%-26s %7s %9s %9s %9s %9s %6s %7s\n",
-                "canvas, all moving",
-                "paths",
-                "segments",
-                "bin ms",
-                "one each",
-                "batched",
-                "disp.",
-                "uploads");
+    Console::print(
+        Strings::format("\n{:<26} {:>7} {:>9} {:>9} {:>9} {:>9} {:>6} {:>7}",
+                        "canvas, all moving",
+                        "paths",
+                        "segments",
+                        "bin ms",
+                        "one each",
+                        "batched",
+                        "disp.",
+                        "uploads"));
 
     auto lane = automationCurve(1200.f, 192.f, 40);
     reportCanvas("automation lanes x 32", 32, lane, 2.f);

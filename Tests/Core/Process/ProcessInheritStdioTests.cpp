@@ -1,6 +1,8 @@
 #include "../Common.h"
 #include "StdioCapture.h"
 
+#include <eacp/Core/Utils/Strings.h>
+
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -21,11 +23,6 @@ std::string contentsOf(const std::string& file)
     auto buffer = std::ostringstream {};
     buffer << stream.rdbuf();
     return buffer.str();
-}
-
-bool contains(const std::string& text, const std::string& needle)
-{
-    return text.find(needle) != std::string::npos;
 }
 } // namespace
 
@@ -48,7 +45,7 @@ auto tChildWritesThrough = test("Process/inheritStdio/childWritesThrough") = []
     check(result.exited);
     check(result.exitCode == 0);
     check(result.output.empty());
-    check(contains(contentsOf(file), "inherit-proof"));
+    check(eacp::Strings::contains(contentsOf(file), "inherit-proof"));
     std::filesystem::remove(file);
 };
 
@@ -62,7 +59,7 @@ auto tCaptureStaysCaptured = test("Process/inheritStdio/captureStaysCaptured") =
     }
 
     check(result.exitCode == 0);
-    check(contains(result.output, "captured-text"));
+    check(eacp::Strings::contains(result.output, "captured-text"));
     check(contentsOf(file).empty());
     std::filesystem::remove(file);
 };
@@ -84,7 +81,7 @@ auto tStreamsWhileRunning = test("Process/inheritStdio/streamsWhileRunning") = [
 
         while (process.isRunning())
         {
-            if (contains(contentsOf(file), "live-proof"))
+            if (eacp::Strings::contains(contentsOf(file), "live-proof"))
             {
                 sawItLive = process.isRunning();
                 break;
@@ -112,7 +109,7 @@ auto tNoWindowStillCaptures = test("Process/noWindow/stillCaptures") = []
     auto result = Proc::run(std::move(options));
 
     check(result.exitCode == 0);
-    check(contains(result.output, "no-window-captured"));
+    check(eacp::Strings::contains(result.output, "no-window-captured"));
 };
 
 auto tNoWindowStillWritesThrough = test("Process/noWindow/stillWritesThrough") = []
@@ -128,6 +125,6 @@ auto tNoWindowStillWritesThrough = test("Process/noWindow/stillWritesThrough") =
     }
 
     check(result.exitCode == 0);
-    check(contains(contentsOf(file), "no-window-through"));
+    check(eacp::Strings::contains(contentsOf(file), "no-window-through"));
     std::filesystem::remove(file);
 };

@@ -7,8 +7,6 @@
 #include <eacp/VideoView/VideoView.h>
 
 #include <algorithm>
-#include <cstdarg>
-#include <cstdio>
 #include <cstdlib>
 
 #include <Gallery/Demo.h>
@@ -29,21 +27,9 @@ constexpr auto margin = 24.0f;
 constexpr auto rowHeight = 62.0f;
 constexpr auto rowGap = 8.0f;
 
-std::string formatted(const char* format, ...)
-{
-    char buffer[512] = {};
-
-    va_list args;
-    va_start(args, format);
-    std::vsnprintf(buffer, sizeof(buffer), format, args);
-    va_end(args);
-
-    return buffer;
-}
-
 std::string megabytes(std::int64_t bytes)
 {
-    return formatted("%.1f MB", (double) bytes / (1024.0 * 1024.0));
+    return Strings::format("{:.1f} MB", (double) bytes / (1024.0 * 1024.0));
 }
 
 Graphics::WindowOptions windowOptions()
@@ -253,11 +239,11 @@ struct BrowserView final : Video::VideoView
         // A server that declares no length gives no percentage to show, only
         // how much has arrived.
         auto status = fraction >= 0.0f
-                          ? formatted("%s of %s  (%.0f%%)",
-                                      megabytes(received).c_str(),
-                                      megabytes(total).c_str(),
-                                      fraction * 100.0f)
-                          : formatted("%s so far", megabytes(received).c_str());
+                          ? Strings::format("{} of {}  ({:.0f}%)",
+                                            megabytes(received),
+                                            megabytes(total),
+                                            fraction * 100.0f)
+                          : Strings::format("{} so far", megabytes(received));
 
         text.draw(status, {margin, bar.y + bar.h + 22.0f}, {0.6f, 0.68f, 0.78f});
         text.draw("Click anywhere to cancel",
@@ -286,18 +272,19 @@ struct BrowserView final : Video::VideoView
         sprites.drawRect(back, {1.0f, 1.0f, 1.0f, 0.25f}, 1.0f);
         text.draw("< back", {back.x + 14.0f, back.y + 19.0f}, {0.9f, 0.94f, 1.0f});
 
-        auto hud = formatted("%s   %dx%d %.0ffps   render %.0f fps   "
-                             "decoded %llu  skipped %llu   queue %d/%d   %s",
-                             title.c_str(),
-                             info.width,
-                             info.height,
-                             info.frameRate,
-                             smoothedFps,
-                             (unsigned long long) stats.decoded,
-                             (unsigned long long) stats.skipped,
-                             stats.queued,
-                             stats.depth,
-                             lastFrameWasZeroCopy() ? "zero-copy" : "cpu copy");
+        auto hud =
+            Strings::format("{}   {}x{} {:.0f}fps   render {:.0f} fps   "
+                            "decoded {}  skipped {}   queue {}/{}   {}",
+                            title,
+                            info.width,
+                            info.height,
+                            info.frameRate,
+                            smoothedFps,
+                            stats.decoded,
+                            stats.skipped,
+                            stats.queued,
+                            stats.depth,
+                            lastFrameWasZeroCopy() ? "zero-copy" : "cpu copy");
 
         auto panel = Graphics::Rect {
             back.x + back.w + 10.0f, back.y, text.measure(hud) + 24.0f, back.h};

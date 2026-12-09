@@ -6,9 +6,7 @@
 #include <eacp/VideoView/VideoView.h>
 
 #include <algorithm>
-#include <cstdarg>
 #include <cstdint>
-#include <cstdio>
 
 #include <Gallery/Demo.h>
 
@@ -60,18 +58,6 @@ FilePath resolveVideoPath(const FilePath& given)
                "only; cached afterwards).");
 
     return Video::cachedSyntheticClip(clipOptions());
-}
-
-std::string formatted(const char* format, ...)
-{
-    char buffer[256] = {};
-
-    va_list args;
-    va_start(args, format);
-    std::vsnprintf(buffer, sizeof(buffer), format, args);
-    va_end(args);
-
-    return buffer;
 }
 
 Graphics::WindowOptions windowOptions()
@@ -156,18 +142,17 @@ struct PlaybackView final : Video::VideoView
         auto stats = player.stream().stats();
         const auto& info = player.stream().info();
 
-        logMessage(formatted(
-            "benchmark %dx%d %.0f fps | %.1f s | decode %.1f fps | render %.1f "
-            "fps | skipped %llu | starved %llu | %s",
-            info.width,
-            info.height,
-            info.frameRate,
-            elapsed,
-            (double) (stats.decoded - atWindowStart.decoded) / elapsed,
-            (double) renderedFrames / elapsed,
-            (unsigned long long) (stats.skipped - atWindowStart.skipped),
-            (unsigned long long) (stats.starved - atWindowStart.starved),
-            lastFrameWasZeroCopy() ? "zero-copy" : "cpu copy"));
+        LOGF("benchmark {}x{} {:.0f} fps | {:.1f} s | decode {:.1f} fps | render "
+             "{:.1f} fps | skipped {} | starved {} | {}",
+             info.width,
+             info.height,
+             info.frameRate,
+             elapsed,
+             (double) (stats.decoded - atWindowStart.decoded) / elapsed,
+             (double) renderedFrames / elapsed,
+             stats.skipped - atWindowStart.skipped,
+             stats.starved - atWindowStart.starved,
+             lastFrameWasZeroCopy() ? "zero-copy" : "cpu copy");
 
         Apps::quit();
     }
@@ -200,26 +185,26 @@ struct PlaybackView final : Video::VideoView
         auto stats = player.stream().stats();
 
         const std::string lines[] = {
-            formatted("%dx%d  %.0f fps  %.1fs%s",
-                      info.width,
-                      info.height,
-                      info.frameRate,
-                      info.duration,
-                      info.rotationDegrees != 0
-                          ? formatted("  rot %d", info.rotationDegrees).c_str()
-                          : ""),
-            formatted("render  %.1f fps", smoothedFps),
-            formatted("decoded %llu   skipped %llu   starved %llu",
-                      (unsigned long long) stats.decoded,
-                      (unsigned long long) stats.skipped,
-                      (unsigned long long) stats.starved),
-            formatted("queue   %d/%d", stats.queued, stats.depth),
-            formatted("upload  %s",
-                      lastFrameWasZeroCopy() ? "zero-copy" : "cpu copy"),
-            formatted("%.2f / %.2f s  %s",
-                      player.position(),
-                      info.duration,
-                      player.isPlaying() ? "playing" : "paused"),
+            Strings::format("{}x{}  {:.0f} fps  {:.1f}s{}",
+                            info.width,
+                            info.height,
+                            info.frameRate,
+                            info.duration,
+                            info.rotationDegrees != 0
+                                ? Strings::format("  rot {}", info.rotationDegrees)
+                                : std::string {}),
+            Strings::format("render  {:.1f} fps", smoothedFps),
+            Strings::format("decoded {}   skipped {}   starved {}",
+                            stats.decoded,
+                            stats.skipped,
+                            stats.starved),
+            Strings::format("queue   {}/{}", stats.queued, stats.depth),
+            Strings::format("upload  {}",
+                            lastFrameWasZeroCopy() ? "zero-copy" : "cpu copy"),
+            Strings::format("{:.2f} / {:.2f} s  {}",
+                            player.position(),
+                            info.duration,
+                            player.isPlaying() ? "playing" : "paused"),
         };
 
         auto bounds = getLocalBounds();

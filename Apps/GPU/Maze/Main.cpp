@@ -3,9 +3,7 @@
 #include <Gallery/Demo.h>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
-#include <cstdio>
 
 namespace MazeDemo
 {
@@ -208,8 +206,7 @@ void addQuad(MazeMesh& mesh,
     mesh.vertices.add(c);
     mesh.vertices.add(d);
 
-    mesh.indices.getVector().insert(
-        mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+    mesh.indices.add({base, base + 1, base + 2, base, base + 2, base + 3});
 }
 
 // One unit-square wall face per solid cell edge that borders a walkable cell.
@@ -424,16 +421,10 @@ struct MazeView final : GPUView
 
         lastTitleTime = time.time;
 
-        auto title = std::array<char, 160> {};
-        auto name = input->backendName();
-        std::snprintf(title.data(),
-                      title.size(),
-                      "Maze - input: %.*s - last key to frame: %.2f ms",
-                      (int) name.size(),
-                      name.data(),
-                      lastKeyAge * 1000.0);
-
-        window->setTitle(title.data());
+        window->setTitle(
+            Strings::format("Maze - input: {} - last key to frame: {:.2f} ms",
+                            input->backendName(),
+                            lastKeyAge * 1000.0));
     }
 
     // Axes resolve separately so a blocked diagonal slides along the wall

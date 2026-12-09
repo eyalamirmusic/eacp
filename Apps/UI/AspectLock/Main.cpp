@@ -49,8 +49,7 @@ std::string sizeText(float width, float height)
 std::string ratioText(float width, float height)
 {
     auto ratio = height > 0.f ? width / height : 0.f;
-    auto text = std::to_string(ratio);
-    return text.substr(0, text.find('.') + 4);
+    return Strings::format("{:.3f}", ratio);
 }
 
 struct Header final : UI::Component
@@ -219,11 +218,6 @@ struct DemoRoot final : UI::Component
         { inspector.showSizes({getWidth(), getHeight()}, {width, height}); };
 
         addChildren({header, inspector, canvas});
-    }
-
-    void paint(UI::Graphics& g) override
-    {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::background));
     }
 
     void resized() override
