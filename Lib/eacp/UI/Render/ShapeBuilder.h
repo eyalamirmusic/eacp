@@ -30,8 +30,10 @@ struct ShapeInstance
     float halfExtent[2];
 
     // The slot of the batch's transform buffer this shape is placed through,
-    // then a spare. Slot 0 is the identity, which is every immediate shape's;
-    // a retained one takes the slot of the entry that recorded it.
+    // then the smallest size it is drawn at on the screen, in view points, 0
+    // for none. Slot 0 is the identity, which is every immediate shape's; a
+    // retained one takes the slot of the entry that recorded it. See
+    // ShapeBuilder::setMinimumSize.
     float space[2];
 
     float color[4];
@@ -97,7 +99,16 @@ class ShapeBuilder
 {
 public:
     explicit ShapeBuilder(Vector<ShapeInstance>& targetToUse,
-                          int transformSlotToUse = 0);
+                          int transformSlotToUse = 0,
+                          float minimumSizeToUse = 0.f);
+
+    // The smallest a rect, outline or line built from here on is drawn on the
+    // screen, in view points along each of its own axes: the vertex stage
+    // grows one the view and its placement shrink below this about its
+    // centre, its corners and borders with it, so a far zoom never loses it.
+    // 0, the default, draws everything at its true size. Shadows and masks
+    // are never grown.
+    void setMinimumSize(float pointsOnScreen);
 
     void fillRect(const Rect& rect,
                   const Color& color,
@@ -174,5 +185,6 @@ private:
 
     Vector<ShapeInstance>& target;
     float transformSlot = 0.f;
+    float minimumSize = 0.f;
 };
 } // namespace eacp::UI

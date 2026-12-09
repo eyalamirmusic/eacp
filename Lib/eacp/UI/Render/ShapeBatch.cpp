@@ -36,9 +36,8 @@ constexpr ShapeVertex shapeUnitQuad[] = {
 constexpr auto float4sPerShape = (unsigned) (sizeof(ShapeInstance) / 16);
 
 // One slot of the transform buffer: the linear part, then the translation and
-// the transform's scale factor, which the vertex stage multiplies the
-// antialiasing ramp by. Computed here rather than there so the identity's is
-// exactly one, which is what keeps an untransformed shape pixel-identical.
+// two spares. How much it scales a shape is the vertex stage's to work out,
+// once it is composed with the view.
 struct TransformRecord
 {
     float linear[4];
@@ -48,7 +47,7 @@ struct TransformRecord
 TransformRecord recordOf(const GPUWidgets::AffineTransform& transform)
 {
     return {{transform.a, transform.b, transform.c, transform.d},
-            {transform.tx, transform.ty, transform.getScaleFactor(), 0.f}};
+            {transform.tx, transform.ty, 0.f, 0.f}};
 }
 
 std::uint64_t mixKey(std::uint64_t hash, std::uint64_t value)
@@ -89,6 +88,7 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
         GPU::Float2 halfSize;
         GPU::Float2 halfExtent;
         GPU::Float slot;
+        GPU::Float minimumSize;
         GPU::Float4 color;
         GPU::Float4 radii;
         GPU::Float4 borders;
@@ -122,6 +122,7 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
                 halfSize,
                 halfExtent,
                 space.x(),
+                space.y(),
                 color,
                 radii,
                 borders,
@@ -150,6 +151,7 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
                 boxEdge.zw(),
                 boxExtent.xy(),
                 boxExtent.z(),
+                boxExtent.w(),
                 at(3),
                 at(4),
                 at(5),
@@ -171,16 +173,70 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
         auto model = transforms.read4(slot);
         auto modelOffset = transforms.read4(slot + 1u);
 
-        // Device pixels per unit of the shape's own space: the batch's pixel
-        // scale, already multiplied by the view's, times the slot's. The
+        // Where the view takes a direction of the scene, and where the slot
+        // and then the view take one of the shape's own space, in view points.
+        auto viewed = [&](auto inScene)
+        {
+            return float2(
+                viewLinear.x() * inScene.x() + viewLinear.z() * inScene.y(),
+                viewLinear.y() * inScene.x() + viewLinear.w() * inScene.y());
+        };
+
+        auto towardView = [&](auto direction)
+        {
+            return viewed(
+                float2(model.x() * direction.x() + model.z() * direction.y(),
+                       model.y() * direction.x() + model.w() * direction.y()));
+        };
+
+        // The least the two together scale any direction by -- the smaller
+        // singular value of their linear part -- so a stretched or skewed
+        // shape gets a ramp a device pixel wide across its narrowest way, not
+        // an average of its two. Exactly one for the identity, and the
+        // factor itself for a uniform scale, so neither changes a pixel.
+        auto columnX = viewed(model.xy());
+        auto columnY = viewed(model.zw());
+        auto even = (columnX.x() + columnY.y()) * 0.5f;
+        auto odd = (columnX.x() - columnY.y()) * 0.5f;
+        auto shear = (columnX.y() + columnY.x()) * 0.5f;
+        auto turn = (columnX.y() - columnY.x()) * 0.5f;
+        auto leastScale =
+            abs(sqrt(even * even + turn * turn) - sqrt(odd * odd + shear * shear));
+
+        // Device pixels per unit of the shape's own space, at the least. The
         // antialiasing ramp is a device pixel wide whatever this is, which is
         // what keeps an edge sharp under a zoom.
-        auto deviceScale = pixelScale * modelOffset.z();
+        auto deviceScale = pixelScale * max(1.0e-6f, leastScale);
 
         // An unmasked shape carries a sentinel rather than the opaque texel's
         // uv, which moves whenever the atlas is resized.
         auto unmasked = shape.mask.z() < 0.f;
         auto mask = select(unmasked, opaqueUV, shape.mask);
+
+        auto axisX = normalize(shape.edgeX);
+        auto axisY = normalize(shape.edgeY);
+
+        // A shape asked to show at least minimumSize view points along each of
+        // its axes is grown about its centre to that, its borders with each
+        // axis and its corners with the larger. Zero growth -- and every
+        // number exactly as it was -- for one already that big, or one with
+        // no minimum. Never a shadow or a mask, whose edges are not a box's.
+        auto growable = unmasked && shape.flags.y() < 0.5f;
+        auto minimum = select(growable, shape.minimumSize, 0.f);
+        auto shownX = max(1.0e-6f, length(towardView(axisX)));
+        auto shownY = max(1.0e-6f, length(towardView(axisY)));
+        auto halfSize =
+            max(shape.halfSize,
+                float2(minimum * 0.5f / shownX, minimum * 0.5f / shownY));
+        auto enlarged = halfSize - shape.halfSize;
+        auto ratio = halfSize / max(1.0e-6f, shape.halfSize);
+        auto roomiest = min(halfSize.x(), halfSize.y());
+        auto grownRadii = min(shape.radii * max(ratio.x(), ratio.y()),
+                              float4(roomiest, roomiest, roomiest, roomiest));
+        auto radii =
+            select(max(enlarged.x(), enlarged.y()) > 0.f, grownRadii, shape.radii);
+        auto borders =
+            shape.borders * float4(ratio.x(), ratio.y(), ratio.x(), ratio.y());
 
         // The quad was grown on the CPU by a margin of one unit of its own
         // space, which is at least a device pixel until a transform shrinks
@@ -190,12 +246,12 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
         // masked shape carries its own soft edge and is never grown.
         auto missing = max(0.f, 1.f / deviceScale - ShapeBuilder::antialiasMargin);
         auto grow = select(unmasked, missing, 0.f);
-        auto growX = normalize(shape.edgeX) * grow;
-        auto growY = normalize(shape.edgeY) * grow;
+        auto growX = axisX * (enlarged.x() + grow);
+        auto growY = axisY * (enlarged.y() + grow);
         auto origin = shape.origin - growX - growY;
         auto edgeX = shape.edgeX + growX * 2.f;
         auto edgeY = shape.edgeY + growY * 2.f;
-        auto halfExtent = shape.halfExtent + float2(grow, grow);
+        auto halfExtent = shape.halfExtent + enlarged + float2(grow, grow);
 
         // Where the shape is in its own space, then in the scene, then on
         // the screen.
@@ -217,10 +273,10 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
         // the margin -- which is exactly the band the ramp needs.
         auto local = varying((corner - 0.5f) * (halfExtent * 2.f));
 
-        auto fragHalfSize = varying(shape.halfSize);
+        auto fragHalfSize = varying(halfSize);
         auto fragColor = varying(shape.color);
-        auto fragRadii = varying(shape.radii);
-        auto fragBorders = varying(shape.borders);
+        auto fragRadii = varying(radii);
+        auto fragBorders = varying(borders);
         auto fragScale = varying(deviceScale, GPU::Interpolation::flat());
 
         // Where this fragment is on the screen, which is the space the clip is
@@ -454,7 +510,7 @@ struct ShapeBatch::Program final : GPU::ShaderProgram
         auto atlasOpaque = batch.atlas.getOpaqueUV();
 
         screenSize = Array {batch.logicalSize.x, batch.logicalSize.y};
-        pixelScale = batch.pixelScale * view.getScaleFactor();
+        pixelScale = batch.pixelScale;
         opaqueUV =
             Array {atlasOpaque.x, atlasOpaque.y, atlasOpaque.w, atlasOpaque.h};
         viewLinear = Array {view.a, view.b, view.c, view.d};
@@ -727,6 +783,8 @@ void ShapeBatch::begin(GPU::RenderPass& passToUse, const AffineTransform& view)
     pass = &passToUse;
     viewTransform = view;
 
+    minimumSize = 0.f;
+
     auto& state = *retained;
     auto deviceFrame = GPU::Device::shared().frameIndex();
 
@@ -901,12 +959,22 @@ ShapeBuilder ShapeBatch::builder()
     if (!state.recordings.empty())
     {
         auto& recording = state.recordings.back();
-        return ShapeBuilder {recording.captured,
-                             recording.entry->transformSlot.offset};
+        return ShapeBuilder {
+            recording.captured, recording.entry->transformSlot.offset, minimumSize};
     }
 
     flushRetained();
-    return ShapeBuilder {instances};
+    return ShapeBuilder {instances, 0, minimumSize};
+}
+
+void ShapeBatch::setMinimumSize(float pointsOnScreen)
+{
+    minimumSize = pointsOnScreen > 0.f ? pointsOnScreen : 0.f;
+}
+
+float ShapeBatch::getMinimumSize() const
+{
+    return minimumSize;
 }
 
 ShapeBatch::RetainScope ShapeBatch::retain(const DrawKey& key,
