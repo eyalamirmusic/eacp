@@ -150,7 +150,8 @@ page back to the terminal (below). The same script has a `node`
 mode, which runs the app under node, and a `headless` mode, which does what
 `browser` does in the headless Chrome named by `--chrome` (the ctest entries
 pass `EACP_WEB_CHROME`), failing with 124 if the app has not exited within
-120 s, and at once with no Chrome. No target runs those two; the app's ctest
+120 s, and at once with no Chrome; `--run-for <seconds>` is for a windowed
+app that never exits instead (see "Testing"). No target runs those two; the app's ctest
 entries do (see "Testing"), and by hand, from the app's build directory, they
 are
 
@@ -1033,10 +1034,36 @@ Last, `ThrowFromMainHarness` and `ThrowFromMainHarnessHeadless` run a
 and pass on the `Aborted(uncaught exception: ...)` line within 20 s (see
 "Uncaught exceptions").
 
-The GPU runs in the browser alone. `Compute` and `AsyncCompute` are
+The GPU runs in the browser alone. `Compute`, `AsyncCompute` and
+`CpuCompute` are
 WebGPU app entries (they link `eacp-gpu`): under node they say there is no device and exit 0, and
 as `<app>Headless` they run their kernels on the page's device and fail on any
-`WebGPU: ` line. `GPUTests` needs WebGPU throughout, so it is built as a page
+`WebGPU: ` line. `CpuCompute` skips its threaded CPU row where
+`Platform::hasThreads()` is false, so on the web it compares the GPU against
+the one-thread CPU interpreter. `PathBench` has no entry: it is a benchmark,
+about 30 s in a page on an M4 Max, and would outrun the 60 s limit on
+SwiftShader.
+
+Every windowed demo of the web's `Gallery` (all of them but `HotReloadGPU`'s
+and the `Apps/Web` apps, which are not demos) gets one entry,
+`<demo>Headless`, from `eacp_web_add_app_tests(Gallery NAME <demo>
+ARGUMENTS --demo <demo> RUN_FOR 3)`, which `Tests/CMakeLists.txt` makes for
+each demo in the gallery's list, so a demo added to it is run with no test of
+its own. `RUN_FOR` is for an app that never exits: there is no node entry,
+and the headless one is `Launch.mjs headless ... --run-for 3`, whose page
+wraps `GPUCanvasContext.getCurrentTexture` to count the frames each WebGPU
+canvas presents and `GPUQueue.submit` to read each canvas back (drawn onto a
+32 by 32 2D canvas in the task that drew it, the only time its texture can be
+read) until one shows more than one colour. Three seconds after the wasm is
+compiled (`Module.onRuntimeInitialized`, not page load: the Gallery's 80 MB
+`.js` takes seconds to compile on a CI runner before `main` runs) the page
+reports both, and the run passes if the app has presented a frame and one
+was more than a clear colour (with `--webgpu`; without, it passes on running
+that long). It still fails on an exit with a non-zero code and on the usual
+patterns, and on `page error: ` and `unhandled rejection: ` too. A run takes
+about 3.5 s; the 37 run in about 40 s at `-j 4` on an M4 Max. They prove that
+each demo starts, raises nothing and draws, not that it draws the right thing
+or that its input works.
 (the nested pump, no node file system) and registered by
 `eacp_web_discover_tests(GPUTests HEADLESS)`: its cases are listed through
 node as every suite's are, and each group is an entry running
@@ -1118,8 +1145,7 @@ yet been seen green on SwiftShader, so it stays out until it is.
   layered rendering, count-driven indirect draws, border-colour sampling,
   multisampled sampleable depth, storage binds off WebGPU's 256-byte offset
   grid, or worker-thread `Device`s; every `Device` shares the page's one
-  device and queue. `CpuCompute` builds but starts a thread, which the web
-  refuses. A canvas's `copyDrawable` works only with `setReadableDrawable`,
+  device and queue. A canvas's `copyDrawable` works only with `setReadableDrawable`,
   and there is no `Buffer::readAsync` for an app without the nested pump.
 - **Roadmap.** In rough order: touch through pointer events, the Gamepad API
   for `GameInput`, CSS cursors, the clipboard through the paste event and
@@ -1150,7 +1176,9 @@ yet been seen green on SwiftShader, so it stays out until it is.
 - **Not yet verified.** A `devicePixelRatio` change while running (zoom, a
   move between displays): 2x was checked only as a launch flag. Trusted input
   in a visible browser, full screen and pointer lock (which need a user
-  gesture): only synthesised events in headless Chrome. A `GPUView` resize,
+  gesture): only synthesised events in headless Chrome, and none at all in
+  the windowed gallery demos, whose entries only start them and watch them
+  draw. A `GPUView` resize,
   scale change, transparency and MSAA on a real page; `HotReloadGPU` beyond a
   static check. Release web builds of the GPU suite, and the after-exit test
   patterns there (they print nothing in Release). In a browser, only the

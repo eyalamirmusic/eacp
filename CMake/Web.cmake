@@ -170,12 +170,13 @@ set(EACP_WEB_LAUNCHER "${CMAKE_CURRENT_LIST_DIR}/Web/Launch.mjs"
 # (`node <script> serve`, printing a JSON line with a baseUrl) and the URL
 # appended to them. Both are read when the command is made. ARGUMENTS, given
 # after the mode, replace the property's (a gallery's --demo <name>), and
-# COMPANION the property's companion (one gallery demo's).
+# COMPANION the property's companion (one gallery demo's). RUN_FOR <seconds>
+# is Launch.mjs's --run-for, a headless run of a windowed app that never exits.
 #
 # An app linked with NESTED_PUMP needs JSPI, so its launcher, which runs it
 # under its own node in node mode, is the test node rather than the emulator.
 function(eacp_web_launch_command out_var target mode)
-    cmake_parse_arguments(PARSE_ARGV 3 LAUNCH "" "COMPANION" "ARGUMENTS")
+    cmake_parse_arguments(PARSE_ARGV 3 LAUNCH "" "COMPANION;RUN_FOR" "ARGUMENTS")
     get_target_property(companion ${target} EACP_WEB_COMPANION)
     get_target_property(arguments ${target} EACP_WEB_LAUNCH_ARGUMENTS)
     get_target_property(nested_pump ${target} EACP_WEB_NESTED_PUMP)
@@ -207,6 +208,10 @@ function(eacp_web_launch_command out_var target mode)
 
     if (mode STREQUAL "headless" AND webgpu)
         list(APPEND command --webgpu)
+    endif ()
+
+    if (LAUNCH_RUN_FOR)
+        list(APPEND command --run-for ${LAUNCH_RUN_FOR})
     endif ()
 
     list(APPEND command --)
@@ -288,8 +293,14 @@ endfunction()
 # is how one demo of a gallery is run (eacp_demo_launch, Apps/Gallery/Gallery.cmake).
 # COMPANION is started for these entries in place of the target's own, if any:
 # a test server whose URL the app takes as its last argument.
+#
+# RUN_FOR <seconds> is for a windowed app that never exits: <name>Headless
+# alone, which passes once the app has run that long (Launch.mjs --run-for),
+# a WebGPU one only if it presented a frame that was more than one colour, and
+# which also fails on a page error or an unhandled rejection.
 function(eacp_web_add_app_tests target)
-    cmake_parse_arguments(PARSE_ARGV 1 TESTS "" "NAME;COMPANION" "ARGUMENTS")
+    cmake_parse_arguments(PARSE_ARGV 1 TESTS "" "NAME;COMPANION;RUN_FOR"
+            "ARGUMENTS")
 
     if (NOT TESTS_NAME)
         set(TESTS_NAME ${target})
@@ -305,8 +316,13 @@ function(eacp_web_add_app_tests target)
         list(APPEND launch_arguments COMPANION "${TESTS_COMPANION}")
     endif ()
 
-    set(names ${TESTS_NAME})
-    set(modes node)
+    set(names "")
+    set(modes "")
+
+    if (NOT TESTS_RUN_FOR)
+        list(APPEND names ${TESTS_NAME})
+        list(APPEND modes node)
+    endif ()
 
     if (EACP_WEB_CHROME)
         list(APPEND names ${TESTS_NAME}Headless)
@@ -320,6 +336,11 @@ function(eacp_web_add_app_tests target)
 
     if (webgpu)
         list(APPEND failures "WebGPU: ")
+    endif ()
+
+    if (TESTS_RUN_FOR)
+        list(APPEND launch_arguments RUN_FOR ${TESTS_RUN_FOR})
+        list(APPEND failures "page error: " "unhandled rejection: ")
     endif ()
 
     foreach (name mode IN ZIP_LISTS names modes)

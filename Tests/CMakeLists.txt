@@ -155,7 +155,7 @@ if (EMSCRIPTEN)
     # else its own executable, or nothing when neither was built. Apps is
     # configured before Tests, so every demo is known here.
     function(eacp_web_add_example_tests example)
-        cmake_parse_arguments(PARSE_ARGV 1 EXAMPLE "" "COMPANION" "")
+        cmake_parse_arguments(PARSE_ARGV 1 EXAMPLE "" "COMPANION;RUN_FOR" "")
         set(target "")
         set(arguments "")
 
@@ -181,6 +181,10 @@ if (EMSCRIPTEN)
             list(APPEND options COMPANION "${EXAMPLE_COMPANION}")
         endif ()
 
+        if (EXAMPLE_RUN_FOR)
+            list(APPEND options RUN_FOR ${EXAMPLE_RUN_FOR})
+        endif ()
+
         eacp_web_add_app_tests(${target} ${options})
     endfunction()
 
@@ -194,10 +198,22 @@ if (EMSCRIPTEN)
     # The GPU examples that compute and exit: under node, the path a page with
     # no WebGPU takes (no device, said once); in headless Chrome, the kernels
     # on the real device, failing on any validation error it reports.
+    # CpuCompute's threaded row stands down without threads. PathBench, a
+    # benchmark taking half a minute on an M4 Max, is left out.
     foreach (example HelloLoop QuitWithTimerHarness QuitWithFetchHarness
             NoPumpWaitHarness Console ZipDemo WebWindowHarness Compute
-            AsyncCompute)
+            AsyncCompute CpuCompute)
         eacp_web_add_example_tests(${example})
+    endforeach ()
+
+    # Every windowed demo of the web's Gallery, in headless Chrome alone: run
+    # for three seconds, it must report no error and present a frame of more
+    # than one colour (eacp_web_add_app_tests RUN_FOR). A demo added to the
+    # gallery is tested here with no line of its own.
+    get_property(windowed_demos GLOBAL PROPERTY EACP_GALLERY_Gallery_DEMOS)
+
+    foreach (demo IN LISTS windowed_demos)
+        eacp_web_add_example_tests(${demo} RUN_FOR 3)
     endforeach ()
 
     # The network examples: HelloNetwork, and the others, which block in main()

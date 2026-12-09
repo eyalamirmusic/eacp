@@ -22,6 +22,11 @@
 //   --timeout <seconds>        that limit, for a suite that runs longer
 //   --webgpu                   give headless Chrome its GPU, so the page has
 //                              WebGPU (it runs with --disable-gpu otherwise)
+//   --run-for <seconds>        headless, for a windowed app that never exits:
+//                              pass once it has run that long from its wasm
+//                              being compiled, if with --webgpu
+//                              it presented a frame and a canvas showed more
+//                              than one colour; its exit, if it exits, decides
 
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
@@ -38,6 +43,7 @@ const headlessTimeoutSeconds = 120;
 // after is still relayed, and an abort then still fails the run.
 const afterExitMs = 1000;
 let appExitCode = null;
+let requireFrames = false;
 const cleanups = [];
 let finishing = false;
 
@@ -118,7 +124,7 @@ function parseCommandLine(argv)
     const appArguments = separator < 0 ? [] : argv.slice(separator + 1);
     const [mode, app, ...rest] = own;
     const options = {mode, app, appArguments, companion: '', chrome: '',
-                     webgpu: false, timeout: headlessTimeoutSeconds};
+                     webgpu: false, timeout: headlessTimeoutSeconds, runFor: 0};
 
     for (let i = 0; i < rest.length; i += 2)
     {
@@ -140,9 +146,14 @@ function parseCommandLine(argv)
             options.chrome = value;
         else if (rest[i] === '--timeout')
             options.timeout = Number(value);
+        else if (rest[i] === '--run-for')
+            options.runFor = Number(value);
         else
             throw new Error(`unknown option ${rest[i]}`);
     }
+
+    if (options.runFor > 0 && mode !== 'headless')
+        throw new Error('--run-for is for headless runs');
 
     if (!['node', 'browser', 'headless', 'open'].includes(mode) || !app)
         throw new Error('usage: Launch.mjs <node|browser|headless> <app.js> '
@@ -236,9 +247,9 @@ async function runUnderNode(options, args)
         finish(code ?? 128 + (os.constants.signals[signal] ?? 0)));
 }
 
-function pageFor(appFile, args)
+function pageFor(appFile, args, runFor)
 {
-    const config = JSON.stringify({script: appFile, arguments: args})
+    const config = JSON.stringify({script: appFile, arguments: args, runFor})
                        .replaceAll('<', '\\u003c');
 
     return `<!doctype html>
@@ -308,6 +319,73 @@ function pageFor(appFile, args)
         report({kind: 'exit', code});
     };
 
+    // A run of a set length (--run-for): the frames each WebGPU canvas
+    // presented, and the most colours one of them showed. A canvas's texture
+    // can be read only in the task that drew it, so each one is sampled after
+    // every submit of a task it drew in, until it shows more than one.
+    const watchFrames = seconds =>
+    {
+        const frames = new Map();
+        const colours = new Map();
+        const drawnThisTask = new Set();
+        const probe = document.createElement('canvas');
+        probe.width = probe.height = 32;
+        const pixels = probe.getContext('2d', {willReadFrequently: true});
+
+        const countColours = canvas =>
+        {
+            pixels.clearRect(0, 0, 32, 32);
+            pixels.drawImage(canvas, 0, 0, 32, 32);
+            const data = pixels.getImageData(0, 0, 32, 32).data;
+            const seen = new Set();
+
+            for (let i = 0; i < data.length; i += 4)
+                seen.add(data.subarray(i, i + 4).join());
+
+            return seen.size;
+        };
+
+        if (globalThis.GPUCanvasContext)
+        {
+            const getCurrentTexture = GPUCanvasContext.prototype.getCurrentTexture;
+            const submit = GPUQueue.prototype.submit;
+
+            GPUCanvasContext.prototype.getCurrentTexture = function()
+            {
+                frames.set(this.canvas, (frames.get(this.canvas) ?? 0) + 1);
+
+                if (drawnThisTask.size === 0)
+                    setTimeout(() => drawnThisTask.clear(), 0);
+
+                drawnThisTask.add(this.canvas);
+                return getCurrentTexture.call(this);
+            };
+
+            GPUQueue.prototype.submit = function(...buffers)
+            {
+                const result = submit.apply(this, buffers);
+
+                for (const canvas of drawnThisTask)
+                    if ((colours.get(canvas) ?? 0) < 2)
+                        colours.set(canvas, countColours(canvas));
+
+                return result;
+            };
+        }
+
+        return () => setTimeout(() =>
+        {
+            const counts = [...frames.values()];
+            report({kind: 'ran', seconds, canvases: counts.length,
+                    frames: counts.reduce((sum, count) => sum + count, 0),
+                    colours: Math.max(0, ...colours.values())});
+        }, seconds * 1000);
+    };
+
+    // The clock starts once the wasm is compiled, not at page load: a large
+    // app takes seconds to compile on a slow machine before main runs.
+    const startRunClock = config.runFor > 0 ? watchFrames(config.runFor) : () => {};
+
     window.addEventListener('error', e => print('err', 'page error: ' + e.message));
     window.addEventListener('unhandledrejection',
                             e => print('err', 'unhandled rejection: ' + e.reason));
@@ -317,6 +395,7 @@ function pageFor(appFile, args)
         print: text => print('out', text),
         printErr: text => print('err', text),
         onExit: exited,
+        onRuntimeInitialized: startRunClock,
         onAbort: reason =>
         {
             print('err', 'aborted: ' + reason);
@@ -376,7 +455,8 @@ function siteFor(options, args)
 
     if (options.mode === 'headless')
         return {root, redirect: '', pages: {'/': ['text/html; charset=utf-8',
-                                                  pageFor(path.basename(options.app), args)]}};
+                                                  pageFor(path.basename(options.app), args,
+                                                          options.runFor)]}};
 
     return {root, redirect: appPageUrl(options, args), pages: {}};
 }
@@ -482,6 +562,28 @@ function relayEvent(event)
         console.error(event.text);
     else if (event.kind === 'exit')
         exitAfterAWhile(Number(event.code) || 0);
+    else if (event.kind === 'ran')
+        judgeRun(event);
+}
+
+// The end of a --run-for run the app did not exit within: with WebGPU it must
+// have presented a frame and drawn more than a clear colour.
+function judgeRun(event)
+{
+    if (appExitCode !== null)
+        return;
+
+    console.log(`launch: ran ${event.seconds} s, ${event.frames} frames presented `
+                + `on ${event.canvases} WebGPU canvases, one read back with `
+                + `${event.colours} colours`);
+
+    if (requireFrames && event.frames === 0)
+        return fail('no WebGPU canvas presented a frame');
+
+    if (requireFrames && event.colours < 2)
+        return fail('every frame sampled was a single colour');
+
+    finish(0);
 }
 
 function exitAfterAWhile(code)
@@ -617,6 +719,7 @@ async function runInBrowser(options, args)
         return fail('no Chrome; configure with -DEACP_WEB_CHROME=<path>, or pass '
                     + '--chrome <path>');
 
+    requireFrames = options.runFor > 0 && options.webgpu;
     setTimeout(() => fail(`the app did not exit within ${options.timeout} s`,
                           timeoutExitCode),
                options.timeout * 1000).unref();

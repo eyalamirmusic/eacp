@@ -504,8 +504,8 @@ EACP_DEMO(PathBench)
 {
     if (!GPU::Device::shared().isValid())
     {
-        std::printf("no GPU device\n");
-        return 1;
+        std::printf("PathBench: no GPU device available; skipping.\n");
+        return 0;
     }
 
     auto floor = submitFloor();

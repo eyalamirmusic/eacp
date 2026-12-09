@@ -577,7 +577,10 @@ the code the demos share is `eacp-gallery` (`Apps/Gallery`), which nothing in
   arguments that run one demo, for a test, both empty when the demo was not
   added. The web lane in `Tests/CMakeLists.txt` runs each example it tests
   this way when it is a demo and as its own target otherwise, passing any
-  companion through `eacp_web_add_app_tests(... COMPANION <script>)`.
+  companion through `eacp_web_add_app_tests(... COMPANION <script>)`, and
+  every windowed demo of the web's `Gallery` in headless Chrome for a few
+  seconds (`RUN_FOR`, [Web.md](Web.md), "Testing"), so a new windowed demo is
+  run there with no test of its own.
 
 A demo that starts its own executable again (a child process of itself) passes
 `Gallery::relaunchArguments()` first (`Apps/Gallery/Demo.h`): `--demo <name>`
@@ -833,7 +836,8 @@ the network backend included, then configures once
 more with no NDK named, which exercises the newest-installed path. A web lane
 on Ubuntu builds the Emscripten target ([Web.md](Web.md)) with emsdk at a
 pinned release and runs its suite under node 26, for JSPI, and in the image's
-headless Chrome, whose WebGPU there is its own SwiftShader adapter; a step
+headless Chrome, whose WebGPU there is its own SwiftShader adapter, every
+windowed gallery demo included; a step
 before the tests fails the lane when the page got no device, since the GPU
 cases would otherwise self-skip, and the three `GPUTests` groups that fail on
 SwiftShader alone (`Formats`, `PackedHalf`, `Intrinsics`) are excluded by
