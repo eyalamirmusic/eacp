@@ -16,9 +16,10 @@ using eacp::Threads::detachCurrentThreadAsMain;
 
 namespace
 {
-void pumpAsAHostWould(eacp::Time::MS duration)
+bool pumpAsAHostWouldUntil(const std::function<bool()>& ready,
+                           eacp::Time::MS timeout)
 {
-    auto deadline = eacp::Time::Deadline {duration};
+    auto deadline = eacp::Time::Deadline {timeout};
 
     while (!deadline.expired())
     {
@@ -30,9 +31,22 @@ void pumpAsAHostWould(eacp::Time::MS duration)
             DispatchMessageW(&msg);
         }
 
+        if (ready())
+            return true;
+
         Sleep(5);
     }
+
+    return ready();
 }
+
+void pumpAsAHostWould(eacp::Time::MS duration)
+{
+    pumpAsAHostWouldUntil([] { return false; }, duration);
+}
+
+// Long enough for a loaded machine to start the callAfter thread and wake it.
+constexpr auto callbackBudget = eacp::Time::MS {5000};
 } // namespace
 
 auto tHostPumpRunsAttachedCallbacks =
@@ -45,7 +59,7 @@ auto tHostPumpRunsAttachedCallbacks =
     callAsync([&] { ran = true; });
     callAfter(eacp::Time::MS {20}, [&] { delayed = true; });
 
-    pumpAsAHostWould(eacp::Time::MS {300});
+    pumpAsAHostWouldUntil([&] { return ran && delayed; }, callbackBudget);
     check(ran);
     check(delayed);
 
@@ -54,7 +68,8 @@ auto tHostPumpRunsAttachedCallbacks =
 
 // What the host's pump dispatched after an unload would have landed in freed
 // code: the window, the scheduler and the queue must all be gone.
-auto tDetachLeavesNothing = test("HostedLoop/detachLeavesNothingForTheHostsPump") = []
+auto tDetachLeavesNothing =
+    test("HostedLoop/detachLeavesNothingForTheHostsPump") = []
 {
     attachCurrentThreadAsMain();
 
@@ -79,7 +94,7 @@ auto tReattachStartsOver = test("HostedLoop/aLaterAttachWorksAgain") = []
     callAsync([&] { ran = true; });
     callAfter(eacp::Time::MS {20}, [&] { delayed = true; });
 
-    pumpAsAHostWould(eacp::Time::MS {300});
+    pumpAsAHostWouldUntil([&] { return ran && delayed; }, callbackBudget);
     check(ran);
     check(delayed);
 
