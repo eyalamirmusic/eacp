@@ -41,6 +41,7 @@ set(core_test_sources
         PluginObjectTests.cpp
         RandomTests.cpp
         RangeTests.cpp
+        SeededNormalTests.cpp
         Sha256Tests.cpp
         SourceWatcherTests.cpp
         StringsTests.cpp
