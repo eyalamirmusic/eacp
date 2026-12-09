@@ -2,12 +2,15 @@
 
 #include <eacp/GPU/GPU.h>
 
+#include <array>
 #include <cmath>
+#include <functional>
 
-// What both halves of the DemoPlugin pair draw: a clear in the copy's own
-// colour with a triangle spun over it. A still of either window then says
-// which eacp copy is alive and which one is being pumped - the host's
-// triangle stands still, the plugin's only turns while its own Timer fires.
+// What both halves of the DemoPlugin pair draw, and the X11Plugin too: a clear
+// in the copy's own colour with a triangle spun over it. A still of either
+// window then says which eacp copy is alive and which one is being pumped - the
+// host's triangle stands still, the plugin's only turns while its own Timer
+// fires.
 //
 // The GPU tier is the whole of what this needs, so the pair builds wherever
 // EACP_HAS_GPU does rather than only where the platform has a 2D Context.
@@ -18,6 +21,13 @@ struct Vertex
     float position[2];
     float color[3];
 };
+
+using CornerColors = std::array<Graphics::Color, 3>;
+
+inline constexpr CornerColors defaultCornerColors {
+    Graphics::Color {1.f, 0.9f, 0.4f},
+    Graphics::Color {1.f, 1.f, 1.f},
+    Graphics::Color {0.4f, 0.9f, 1.f}};
 
 inline GPU::GeneratedShader makeTriangleShader()
 {
@@ -35,8 +45,12 @@ inline GPU::GeneratedShader makeTriangleShader()
 
 struct SpinningTriangleView final : GPU::GPUView
 {
-    explicit SpinningTriangleView(Graphics::Color backgroundColor)
-        : background(backgroundColor)
+    explicit SpinningTriangleView(Graphics::Color backgroundColor,
+                                  float radiusToUse = 0.7f,
+                                  CornerColors cornersToUse = defaultCornerColors)
+        : radius(radiusToUse)
+        , corners(cornersToUse)
+        , background(backgroundColor)
         , shader(makeTriangleShader())
         , vertexBuffer(GPU::Device::shared().makeBuffer(vertices))
         , library(GPU::Device::shared().makeShaderLibrary(shader.source))
@@ -55,6 +69,12 @@ struct SpinningTriangleView final : GPU::GPUView
         return GPU::Device::shared().makeRenderPipeline(descriptor);
     }
 
+    void resized() override
+    {
+        GPU::GPUView::resized();
+        onResized();
+    }
+
     void advance()
     {
         angle += 0.05f;
@@ -64,16 +84,13 @@ struct SpinningTriangleView final : GPU::GPUView
 
     void writeVertices()
     {
-        static constexpr float colors[3][3] = {
-            {1.f, 0.9f, 0.4f}, {1.f, 1.f, 1.f}, {0.4f, 0.9f, 1.f}};
-
         for (auto corner = 0; corner < 3; ++corner)
         {
             auto theta = angle + (float) corner * 2.0944f;
+            auto& color = corners[(size_t) corner];
 
-            vertices[corner] = {
-                {0.7f * std::cos(theta), 0.7f * std::sin(theta)},
-                {colors[corner][0], colors[corner][1], colors[corner][2]}};
+            vertices[corner] = {{radius * std::cos(theta), radius * std::sin(theta)},
+                                {color.r, color.g, color.b}};
         }
 
         vertexBuffer.update(vertices, (int) sizeof(vertices));
@@ -91,6 +108,9 @@ struct SpinningTriangleView final : GPU::GPUView
 
     float angle = 0.f;
     int framesRendered = 0;
+    float radius;
+    CornerColors corners;
+    std::function<void()> onResized = [] {};
 
     Vertex vertices[3] {};
     Graphics::Color background;
