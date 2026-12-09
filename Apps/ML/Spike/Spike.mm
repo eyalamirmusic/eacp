@@ -8,6 +8,7 @@
 #include <eacp/Core/Utils/Console.h>
 #include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/Format.h>
+#include <eacp/Core/Utils/SeededNormal.h>
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/ML/Graph/Graph.h>
 #include <eacp/ML/MIL/Blob.h>
@@ -17,7 +18,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
-#include <random>
 #include <string>
 #include <vector>
 
@@ -152,12 +152,11 @@ std::vector<float> loadWeights(const Options& options)
 // stores.
 std::vector<float> generateWeights()
 {
-    auto engine = std::mt19937 {1234u};
-    auto normal = std::normal_distribution<float> {0.0f, 0.05f};
+    auto normal = SeededNormal {1234u};
     auto values = std::vector<float>((size_t) (columns * columns));
 
     for (auto& value: values)
-        value = ML::halfToFloat(ML::floatToHalf(normal(engine)));
+        value = ML::halfToFloat(ML::floatToHalf(normal.next() * 0.05f));
 
     return values;
 }
@@ -298,12 +297,11 @@ void writePackageTimed(const FilePath& path,
 
 std::vector<float> randomInput(int rows, unsigned seed)
 {
-    auto engine = std::mt19937 {seed};
-    auto normal = std::normal_distribution<float> {0.0f, 1.0f};
+    auto normal = SeededNormal {seed};
     auto values = std::vector<float>((size_t) (rows * columns));
 
     for (auto& value: values)
-        value = (float) (Half) normal(engine);
+        value = (float) (Half) normal.next();
 
     return values;
 }
