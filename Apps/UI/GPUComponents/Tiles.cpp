@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 
 namespace GPUComponentsDemo
 {
@@ -102,13 +101,6 @@ bool canMultisample()
 {
     return GPU::Device::shared().isValid()
            && GPU::Device::shared().supportsSampleCount(4);
-}
-
-std::string formatMilliseconds(double ms)
-{
-    char text[32];
-    std::snprintf(text, sizeof(text), "%.2f ms", ms);
-    return text;
 }
 
 OwningPointer<DemoTile> makeTile(TileKind kind)
@@ -963,7 +955,7 @@ std::string TileFrame::statsText()
         text += "  culled";
 
     if (tile->isGpuTiming())
-        text += "  " + formatMilliseconds(tile->lastGpuMilliseconds());
+        text += Strings::format("  {:.2f} ms", tile->lastGpuMilliseconds());
 
     return text;
 }

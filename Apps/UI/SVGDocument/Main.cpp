@@ -504,8 +504,7 @@ struct StatsBar final : UI::Component
 
     static std::string millions(float texels)
     {
-        auto tenths = (int) std::round(texels / 100000.f);
-        return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10);
+        return Strings::format("{:.1f}", texels / 1000000.f);
     }
 
     Vector<std::string> describe() const

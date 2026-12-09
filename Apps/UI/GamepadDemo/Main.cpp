@@ -1,3 +1,4 @@
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/Text/TextRenderer.h>
@@ -10,7 +11,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdio>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -699,9 +699,9 @@ struct GamepadView final : GPU::GPUView
                                  1.f);
             }
 
-            auto label = std::array<char, 16> {};
-            std::snprintf(label.data(), label.size(), "%+.2f", value);
-            text.draw(label.data(), {barLeft + barWidth + 8.f, top}, labelColor);
+            text.draw(Strings::format("{:+.2f}", value),
+                      {barLeft + barWidth + 8.f, top},
+                      labelColor);
 
             top += text.lineHeight() + 8.f;
         }

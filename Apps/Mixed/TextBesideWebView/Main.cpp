@@ -102,17 +102,7 @@ float rowTop(int index)
 
 std::string pixels(float value)
 {
-    auto text = std::to_string(value);
-
-    // to_string writes six decimals; the fraction matters, the trailing zeros
-    // do not.
-    while (text.size() > 1 && text.back() == '0')
-        text.pop_back();
-
-    if (text.back() == '.')
-        text.pop_back();
-
-    return text + "px";
+    return Strings::shortestRoundTrip(value) + "px";
 }
 
 // What the row says it is, ahead of its text: "16px bold", "Georgia 16px".
