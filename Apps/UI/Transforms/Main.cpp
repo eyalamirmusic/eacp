@@ -1,4 +1,5 @@
 #include <eacp/Core/App/Args.h>
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/UI/UI.h>
 
 #include <Gallery/Demo.h>
@@ -224,7 +225,7 @@ struct DemoRoot final : UI::Component
 
         for (auto turn: {0.f, 15.f, 30.f, 45.f, 90.f})
             cards[degrees++]->setPlacement(
-                Transform::rotation(turn * 3.14159265f / 180.f));
+                Transform::rotation(Maths::radians(turn)));
 
         cards[5]->setPlacement(Transform::scaling(0.6f, 0.6f));
         cards[6]->setPlacement(Transform::scaling(1.4f, 1.4f));

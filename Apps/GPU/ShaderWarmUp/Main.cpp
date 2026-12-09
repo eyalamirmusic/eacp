@@ -1,4 +1,5 @@
 #include <eacp/Core/App/Args.h>
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/GPU/Dxc/DxcResource.h>
@@ -113,27 +114,27 @@ struct Random
 
 void paletteColour(int scene, float position, float* rgb)
 {
-    constexpr auto twoPi = 6.2831853f;
     const auto offset = (float) scene / (float) sceneCount;
     const float spread[3] = {0.f, 0.33f, 0.67f};
 
     for (auto channel = 0; channel < 3; ++channel)
         rgb[channel] =
             0.55f
-            + 0.45f * std::cos(twoPi * (position * 0.8f + offset + spread[channel]));
+            + 0.45f
+                  * std::cos(Maths::twoPi
+                             * (position * 0.8f + offset + spread[channel]));
 }
 
 void placeShape(int scene, int index, int count, Random& random, float* centre)
 {
-    constexpr auto twoPi = 6.2831853f;
     const auto along = (float) index / (float) count;
 
     switch (scene % 4)
     {
         case 0:
-            centre[0] = 1.4f * std::cos(along * twoPi);
+            centre[0] = 1.4f * std::cos(along * Maths::twoPi);
             centre[1] = random.between(-0.5f, 0.6f);
-            centre[2] = 1.4f * std::sin(along * twoPi);
+            centre[2] = 1.4f * std::sin(along * Maths::twoPi);
             break;
         case 1:
             centre[0] = std::cos((float) index * 0.9f) * 0.9f;
@@ -147,7 +148,7 @@ void placeShape(int scene, int index, int count, Random& random, float* centre)
             break;
         default:
             centre[0] = -1.7f + 3.4f * along;
-            centre[1] = 0.5f * std::sin(along * twoPi * 2.f);
+            centre[1] = 0.5f * std::sin(along * Maths::twoPi * 2.f);
             centre[2] = random.between(-0.6f, 0.6f);
             break;
     }

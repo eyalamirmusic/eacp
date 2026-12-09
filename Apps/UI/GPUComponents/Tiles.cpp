@@ -30,11 +30,11 @@ TorusMesh buildTorus(float major, float minor, int rings, int sides)
 
     for (auto ring = 0; ring <= rings; ++ring)
     {
-        auto u = (float) ring / (float) rings * 2.f * pi;
+        auto u = (float) ring / (float) rings * Maths::twoPi;
 
         for (auto side = 0; side <= sides; ++side)
         {
-            auto v = (float) side / (float) sides * 2.f * pi;
+            auto v = (float) side / (float) sides * Maths::twoPi;
             auto normal = Maths::Vec3 {
                 std::cos(u) * std::cos(v), std::sin(v), std::sin(u) * std::cos(v)};
             auto centre =
@@ -493,7 +493,7 @@ void MsaaTile::rebuildLines()
 
     for (auto i = 0; i < spokes; ++i)
     {
-        auto a = angle + (float) i / (float) spokes * 2.f * pi;
+        auto a = angle + (float) i / (float) spokes * Maths::twoPi;
         auto inner = 0.12f;
         auto outer = 0.95f;
         auto c = std::cos(a);
@@ -507,7 +507,7 @@ void MsaaTile::rebuildLines()
 
     auto corner = [&](int index)
     {
-        auto a = -angle * 2.f + (float) index / (float) starPoints * 2.f * pi;
+        auto a = -angle * 2.f + (float) index / (float) starPoints * Maths::twoPi;
         return UI::Point {std::cos(a) * 0.7f * xScale, std::sin(a) * 0.7f};
     };
 
@@ -641,7 +641,7 @@ void FeedbackTile::moveEmitters()
 
     for (auto i = 0; i < emitters; ++i)
     {
-        auto phase = (float) i / (float) emitters * 2.f * pi;
+        auto phase = (float) i / (float) emitters * Maths::twoPi;
         auto x = 0.65f * std::sin(t * (0.6f + 0.13f * (float) i) + phase);
         auto y = 0.6f * std::cos(t * (0.45f + 0.07f * (float) i) + phase * 1.7f);
         auto colour = hue(phase + t * 0.3f);
