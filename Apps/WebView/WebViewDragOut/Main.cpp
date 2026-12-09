@@ -1,14 +1,8 @@
 #include <eacp/WebView/WebView.h>
 #include <eacp/Core/Utils/Files.h>
-#include <eacp/Core/Utils/StdPath.h>
-#include <eacp/Core/Utils/Strings.h>
 #include <WebViewDragOutResources.h>
-#include <algorithm>
 
 #include <Gallery/Demo.h>
-
-#include <cstdlib>
-#include <fstream>
 
 namespace WebViewDragOutDemo
 {
@@ -24,29 +18,12 @@ constexpr auto category = "DragOutApp";
 // the provider for it below (see diskFileProvider / dragOutOptions).
 constexpr auto audioScheme = "audiofile";
 
-constexpr Array audioExtensions = {
-    ".wav", ".mp3", ".aif", ".aiff", ".flac", ".m4a", ".aac", ".ogg"};
+constexpr auto audioFilePattern =
+    "*.wav; *.mp3; *.aif; *.aiff; *.flac; *.m4a; *.aac; *.ogg";
 
-std::string lowerExtension(const std::filesystem::path& path)
+FilePath bundledAssetDir()
 {
-    return Strings::toLower(path.extension().string());
-}
-
-bool isAudioFile(const std::filesystem::path& path)
-{
-    auto ext = lowerExtension(path);
-    return std::find(audioExtensions.begin(), audioExtensions.end(), ext)
-           != audioExtensions.end();
-}
-
-std::filesystem::path downloadsDir()
-{
-    return toStdPath(FilePath::downloadsDirectory());
-}
-
-std::filesystem::path bundledAssetDir()
-{
-    return std::filesystem::temp_directory_path() / "eacp-dragout";
+    return FilePath::tempDirectory() / "eacp-dragout";
 }
 
 // Embedded app resources + the `audiofile` scheme that streams the listed
@@ -57,8 +34,8 @@ std::filesystem::path bundledAssetDir()
 WebView::Options dragOutOptions()
 {
     auto options = embeddedOptions(category);
-    options.streamingSchemes[audioScheme] =
-        fileStreamProvider({downloadsDir().string(), bundledAssetDir().string()});
+    options.streamingSchemes[audioScheme] = fileStreamProvider(
+        {FilePath::downloadsDirectory().str(), bundledAssetDir().str()});
     return options;
 }
 
@@ -71,15 +48,10 @@ std::string extractBundledAsset(const std::string& name)
     if (!asset)
         return {};
 
-    auto ec = std::error_code {};
-    auto dir = bundledAssetDir();
-    std::filesystem::create_directories(dir, ec);
+    auto path = bundledAssetDir() / name;
+    Files::writeFile(path, asset.toStringView());
 
-    auto path = dir / name;
-    auto out = std::ofstream {path, std::ios::binary};
-    out.write(asset.asCharPointer(), static_cast<std::streamsize>(asset.size()));
-
-    return path.string();
+    return path.str();
 }
 
 WebView::DraggableFileList buildFileList()
@@ -95,9 +67,11 @@ WebView::DraggableFileList buildFileList()
     }
 
     // Then real audio files from ~/Downloads.
-    for (const auto& file: Files::listFiles(FilePath::downloadsDirectory()))
-        if (isAudioFile(toStdPath(file)))
-            list.files.push_back({file.str(), Files::filenameFromPath(file.str())});
+    auto audioOnly = Files::DirectoryOptions {.pattern = audioFilePattern};
+
+    for (const auto& file:
+         Files::listFiles(FilePath::downloadsDirectory(), audioOnly))
+        list.files.push_back({file.str(), file.fileName()});
 
     return list;
 }
