@@ -16,18 +16,6 @@ namespace eacp::GPU
 {
 namespace
 {
-bool isFiltering(const SamplerDescriptor& descriptor)
-{
-    return descriptor.minFilter == SamplerFilter::Linear
-           || descriptor.magFilter == SamplerFilter::Linear
-           || descriptor.mipFilter == SamplerMipFilter::Linear;
-}
-
-bool isFiltering(TextureSampling sampling)
-{
-    return sampling.filter == TextureFilter::Linear;
-}
-
 wgpu::Sampler nativeOf(const Sampler& sampler)
 {
     return wgpu::Sampler {static_cast<WGPUSampler>(sampler.nativeSampler())};
@@ -37,12 +25,6 @@ wgpu::IndexFormat toWGPUIndexFormat(IndexFormat format)
 {
     return format == IndexFormat::UInt16 ? wgpu::IndexFormat::Uint16
                                          : wgpu::IndexFormat::Uint32;
-}
-
-WebGPUBufferData* bufferDataOf(const Buffer& buffer)
-{
-    auto* data = static_cast<WebGPUBufferData*>(buffer.nativeBuffer());
-    return data != nullptr && data->buffer != nullptr ? data : nullptr;
 }
 } // namespace
 

@@ -21,6 +21,7 @@
 
 namespace eacp::GPU
 {
+class Buffer;
 class Device;
 class WebGPUContext;
 
@@ -462,6 +463,13 @@ wgpu::TextureFormat toWGPUFormat(TextureFormat format);
 wgpu::TextureFormat toWGPUFormat(PixelFormat format);
 wgpu::CompareFunction toWGPUCompare(CompareFunction compare);
 wgpu::TextureViewDimension sampledDimension(TextureType kind);
+
+bool isFiltering(const SamplerDescriptor& descriptor);
+bool isFiltering(TextureSampling sampling);
+
+// A buffer's or texture's WebGPU data, or null where it holds none.
+WebGPUBufferData* bufferDataOf(const Buffer& buffer);
+WebGPUTextureData* textureDataOf(const Texture& texture);
 
 std::uint64_t alignTo(std::uint64_t value, std::uint64_t alignment);
 

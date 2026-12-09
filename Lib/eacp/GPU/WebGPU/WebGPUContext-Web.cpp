@@ -1,5 +1,6 @@
 #include "WebGPUContext.h"
 
+#include "../Buffer/Buffer.h"
 #include "../Codegen/ShaderBindings.h"
 #include "../Device/Device.h"
 
@@ -1425,5 +1426,29 @@ wgpu::TextureViewDimension sampledDimension(TextureType kind)
         default:
             return wgpu::TextureViewDimension::e2D;
     }
+}
+
+bool isFiltering(const SamplerDescriptor& descriptor)
+{
+    return descriptor.minFilter == SamplerFilter::Linear
+           || descriptor.magFilter == SamplerFilter::Linear
+           || descriptor.mipFilter == SamplerMipFilter::Linear;
+}
+
+bool isFiltering(TextureSampling sampling)
+{
+    return sampling.filter == TextureFilter::Linear;
+}
+
+WebGPUBufferData* bufferDataOf(const Buffer& buffer)
+{
+    auto* data = static_cast<WebGPUBufferData*>(buffer.nativeBuffer());
+    return data != nullptr && data->buffer != nullptr ? data : nullptr;
+}
+
+WebGPUTextureData* textureDataOf(const Texture& texture)
+{
+    auto* data = static_cast<WebGPUTextureData*>(texture.nativeTexture());
+    return data != nullptr && data->isValid() ? data : nullptr;
 }
 } // namespace eacp::GPU

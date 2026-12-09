@@ -10,27 +10,6 @@
 
 namespace eacp::GPU
 {
-namespace
-{
-WebGPUTextureData* boundTextureDataOf(const Texture& texture)
-{
-    auto* data = static_cast<WebGPUTextureData*>(texture.nativeTexture());
-    return data != nullptr && data->isValid() ? data : nullptr;
-}
-
-bool isFiltering(const SamplerDescriptor& descriptor)
-{
-    return descriptor.minFilter == SamplerFilter::Linear
-           || descriptor.magFilter == SamplerFilter::Linear
-           || descriptor.mipFilter == SamplerMipFilter::Linear;
-}
-
-bool isFiltering(TextureSampling sampling)
-{
-    return sampling.filter == TextureFilter::Linear;
-}
-} // namespace
-
 struct ComputePass::Native
 {
     Native(void* encoderHandle, DispatchOrder)
@@ -269,7 +248,7 @@ void ComputePass::setInputTexture(const Texture& texture,
                                   int slot,
                                   TextureSampling sampling)
 {
-    auto* data = boundTextureDataOf(texture);
+    auto* data = textureDataOf(texture);
 
     if (data == nullptr || impl->contextPointer == nullptr)
         return;
@@ -285,7 +264,7 @@ void ComputePass::setInputTexture(const Texture& texture,
                                   int slot,
                                   const Sampler& sampler)
 {
-    auto* data = boundTextureDataOf(texture);
+    auto* data = textureDataOf(texture);
 
     if (data == nullptr || !sampler.isValid() || impl->contextPointer == nullptr)
         return;
@@ -318,7 +297,7 @@ void ComputePass::setInputTextureLevel(const Texture& texture,
                                        int level,
                                        TextureSampling sampling)
 {
-    auto* data = boundTextureDataOf(texture);
+    auto* data = textureDataOf(texture);
 
     if (data == nullptr || level < 0 || level >= data->mipLevels
         || impl->contextPointer == nullptr)
@@ -333,7 +312,7 @@ void ComputePass::setInputTextureLevel(const Texture& texture,
 
 void ComputePass::setOutputTextureLevel(const Texture& texture, int slot, int level)
 {
-    auto* data = boundTextureDataOf(texture);
+    auto* data = textureDataOf(texture);
 
     if (!impl->isSlot(slot, maxTextureSlots) || data == nullptr
         || !data->computeWrite || level < 0 || level >= data->mipLevels)
@@ -349,7 +328,7 @@ void ComputePass::setInputTextureAsArray(const Texture& texture,
                                          int level,
                                          TextureSampling sampling)
 {
-    auto* data = boundTextureDataOf(texture);
+    auto* data = textureDataOf(texture);
 
     if (data == nullptr || level < 0 || level >= data->mipLevels
         || impl->contextPointer == nullptr)
@@ -393,7 +372,7 @@ void ComputePass::setInputDepthTextureSlice(const Texture& renderTarget,
                                             int slot,
                                             TextureSampling sampling)
 {
-    auto* data = boundTextureDataOf(renderTarget);
+    auto* data = textureDataOf(renderTarget);
 
     if (data == nullptr || data->depth == nullptr || impl->contextPointer == nullptr)
         return;
@@ -409,7 +388,7 @@ void ComputePass::setInputDepthTextureSlice(const Texture& renderTarget,
                                             int slot,
                                             const Sampler& sampler)
 {
-    auto* data = boundTextureDataOf(renderTarget);
+    auto* data = textureDataOf(renderTarget);
 
     if (data == nullptr || data->depth == nullptr || !sampler.isValid())
         return;
