@@ -11,8 +11,6 @@ using eacp::HTTP::DownloadProgress;
 using eacp::HTTP::Request;
 using eacp::HTTP::Response;
 using eacp::HTTP::Server;
-using eacp::Threads::callAsync;
-using eacp::Threads::stopEventLoop;
 
 namespace
 {
@@ -190,23 +188,7 @@ Response
     downloadOffTheLoop(Server& server, const Request& req, const std::string& path)
 {
     auto result = Response();
-    auto worker = eacp::Threads::Thread();
-
-    auto startWorker = [&]
-    {
-        auto runAndStop = [&]
-        {
-            result = req.downloadTo(path);
-            callAsync([] { stopEventLoop(); });
-        };
-
-        worker.start(runAndStop);
-    };
-
-    check(eacp::Threads::runEventLoopFor(eacp::Time::MS {10000}, startWorker));
-
-    worker.join();
-
+    check(runOffTheLoop([&] { result = req.downloadTo(path); }));
     server.stop();
     return result;
 }

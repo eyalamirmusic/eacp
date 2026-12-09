@@ -7,8 +7,6 @@ using eacp::HTTP::DownloadProgress;
 using eacp::HTTP::Request;
 using eacp::HTTP::Response;
 using eacp::HTTP::Server;
-using eacp::Threads::callAsync;
-using eacp::Threads::stopEventLoop;
 
 namespace
 {
@@ -21,25 +19,10 @@ struct DownloadOutcome
 void performDownload(Server& server,
                      const Request& clientRequest,
                      const std::string& destPath,
-                     DownloadOutcome& out,
-                     eacp::Time::MS timeout = eacp::Time::MS {5000})
+                     DownloadOutcome& out)
 {
-    auto worker = eacp::Threads::Thread();
-    auto stopped = eacp::Threads::runEventLoopFor(
-        timeout,
-        [&]
-        {
-            worker.start(
-                [&]
-                {
-                    out.response = clientRequest.downloadTo(destPath);
-                    callAsync([] { stopEventLoop(); });
-                });
-        });
-
-    worker.join();
-
-    out.eventLoopFinished = stopped;
+    out.eventLoopFinished =
+        runOffTheLoop([&] { out.response = clientRequest.downloadTo(destPath); });
     server.stop();
 }
 } // namespace
@@ -173,8 +156,7 @@ auto tCancelHaltsTransfer = test("HttpDownloadProgress/cancelHaltsTransfer") = [
     req.progress = &progress;
 
     auto out = DownloadOutcome();
-    performDownload(
-        server, req, tempPath("progress-cancel.bin"), out, eacp::Time::MS {5000});
+    performDownload(server, req, tempPath("progress-cancel.bin"), out);
 
     check(progress.done.load());
     check(progress.cancel.load());
