@@ -54,24 +54,39 @@ std::int64_t getPeakResidentBytes()
 #endif
 }
 
-char getPatternByteAt(std::int64_t offset)
+constexpr auto patternPeriod = std::int64_t {251};
+
+// The pattern from offset 0, one period longer than any slice taken from it,
+// so the bytes at any offset are a slice starting at offset % patternPeriod.
+// Byte by byte, writing and checking 160 MiB took a debug build on a loaded
+// Windows box past the exchange's 60 s.
+const std::string& getPatternRun()
 {
-    constexpr auto patternPeriod = 251;
-    return (char) (offset % patternPeriod);
+    static const auto run = []
+    {
+        auto bytes = std::string((std::size_t) (mebibyte + patternPeriod), '\0');
+
+        for (auto i = std::size_t {0}; i < bytes.size(); ++i)
+            bytes[i] = (char) ((std::int64_t) i % patternPeriod);
+
+        return bytes;
+    }();
+
+    return run;
+}
+
+std::string_view getPatternAt(std::int64_t offset, std::size_t length)
+{
+    return std::string_view(getPatternRun())
+        .substr((std::size_t) (offset % patternPeriod), length);
 }
 
 void writePatternFile(const std::string& path, std::int64_t size)
 {
     auto writer = eacp::FileWriter(eacp::FilePath(path));
-    auto piece = std::string((std::size_t) mebibyte, '\0');
 
     for (auto written = std::int64_t {0}; written < size; written += mebibyte)
-    {
-        for (auto i = std::int64_t {0}; i < mebibyte; ++i)
-            piece[(std::size_t) i] = getPatternByteAt(written + i);
-
-        writer.write(piece);
-    }
+        writer.write(getPatternAt(written, (std::size_t) mebibyte));
 }
 
 struct BodyTally
@@ -93,9 +108,8 @@ void tallyWholeBody(RequestBodyReader& body, BodyTally& tally)
         if (piece.empty())
             return;
 
-        for (auto i = std::size_t {0}; i < piece.size(); ++i)
-            if (piece[i] != getPatternByteAt(tally.byteCount + (std::int64_t) i))
-                tally.matchesPattern = false;
+        if (piece != getPatternAt(tally.byteCount, piece.size()))
+            tally.matchesPattern = false;
 
         tally.byteCount += (std::int64_t) piece.size();
         tally.largestPiece = std::max(tally.largestPiece, piece.size());
