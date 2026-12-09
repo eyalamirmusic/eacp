@@ -243,9 +243,40 @@ struct GPUView::Native
 
         view.update(time);
 
+        if (skipsNextLinkFrame)
+        {
+            skipsNextLinkFrame = false;
+            return;
+        }
+
+        lastDrawableWait = 0.0;
         renderingFromDisplayLink = true;
         view.renderNow();
         renderingFromDisplayLink = false;
+
+        skipsNextLinkFrame = drawableQueueNeedsToDrain(time);
+    }
+
+    // A tick that had to wait for a drawable found every one of them held:
+    // shown, or queued for a refresh to come. Rendering once per refresh never
+    // empties that queue again, so every later tick would wait as long on the
+    // main thread too, and input with it: about a whole refresh on iOS, and up
+    // to two thirds of one on a 120 Hz Mac. Skipping one frame lets the queue
+    // drain, which takes one or two skips after the link starts and none after.
+    bool drawableQueueNeedsToDrain(Threads::FrameTime time)
+    {
+        return lastDrawableWait > refreshInterval(time) * 0.5;
+    }
+
+    double refreshInterval(Threads::FrameTime time)
+    {
+        if (time.delta > 0.0)
+            return time.delta;
+
+        constexpr auto lastResortFramesPerSecond = 60.0;
+        const auto screenRate = platformMaximumFramesPerSecond(view);
+
+        return 1.0 / (screenRate > 0.0 ? screenRate : lastResortFramesPerSecond);
     }
 
     void refreshWindowVisibility()
@@ -293,6 +324,10 @@ struct GPUView::Native
     bool continuous = false;
     bool transparent = false;
     bool renderingFromDisplayLink = false;
+    bool skipsNextLinkFrame = false;
+
+    // How long the last frame waited in nextDrawable, in seconds.
+    double lastDrawableWait = 0.0;
 
     // Set while a frame of this view is open, so one nested in it on the same
     // view is refused rather than taking a second drawable of the layer.
@@ -458,6 +493,15 @@ void GPUView::paint(Graphics::Context& context)
         return;
 
     impl->refreshWindowVisibility();
+
+    // While the display link drives the view, its next tick draws whatever
+    // this repaint asked for. Drawing here as well would be a second frame per
+    // refresh, presented in a transaction the main thread waits on, and would
+    // fill the drawable queue the link's own frames then wait on. A live
+    // resize still draws here, so new content lands with the new size.
+    if (impl->displayLink != nullptr && !platformIsInLiveResize(*this))
+        return;
+
     renderNow();
 }
 
@@ -477,7 +521,9 @@ bool GPUView::renderFrame(const std::function<void(Frame&)>& draw)
 
     @autoreleasepool
     {
+        const auto waitStart = CACurrentMediaTime();
         id<CAMetalDrawable> drawable = [layer nextDrawable];
+        impl->lastDrawableWait = CACurrentMediaTime() - waitStart;
 
         if (drawable == nil)
             return false;

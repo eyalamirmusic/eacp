@@ -18,8 +18,9 @@
 #include <cstdint>
 #include <string_view>
 
-// A presenting view on the web is the window's <canvas> under a WebGPU canvas
-// context: the window backend hands its CSS selector over in the view's
+// A presenting view on the web is a <canvas> of its own, over the window's at
+// the view's bounds, under a WebGPU canvas context: the window backend hands
+// its CSS selector over in the view's
 // NativeSurfaceHandle (Kind::Web), the context is configured at the canvas's
 // pixel size, and each frame renders into the texture the context hands out
 // for that turn, which the page shows once the turn returns - there is no

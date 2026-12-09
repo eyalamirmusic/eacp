@@ -31,8 +31,8 @@ struct NativeSurfaceHandle
     void* connection = nullptr;
 
     // wl_surface* or ANativeWindow*, and null on X11. On the web a const char*:
-    // the CSS selector of the window's <canvas> ("#eacp-canvas-1"), owned by
-    // the window and valid until the record's onLost.
+    // the CSS selector of the view's own <canvas> ("#eacp-canvas-1-view-1"),
+    // valid until the record's onLost.
     void* surface = nullptr;
 
     // xcb_window_t; on the web the window's id, never zero; zero elsewhere.

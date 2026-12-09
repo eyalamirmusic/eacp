@@ -5584,7 +5584,7 @@ text on every platform (`WgslCodegenTests.cpp`).
   validation (an error scope) are asynchronous in WebGPU. In an executable
   linked with `eacp-core-nested-pump` each waits through JSPI, suspending until
   the callback wakes it, on `main()`'s stack and outside a canvas frame
-  (`Docs/Web.md`, "The nested pump" and "A `GPUView` is the canvas"); in an
+  (`Docs/Web.md`, "The nested pump" and "A `GPUView` is a canvas"); in an
   animation frame, a DOM handler, a `GPUView`'s render and in an executable
   without the pump, `Device::supportsReadback()` is false, the reads leave their
   destination as it was (with a message saying so once),
@@ -5643,8 +5643,9 @@ text on every platform (`WgslCodegenTests.cpp`).
 - **No precompiled shaders.** WebGPU takes no binary, so every library is a
   miss, compiled from its WGSL. A web build embeds no declarations either, so
   no miss is logged.
-- **A `GPUView` is the canvas.** `GPUView-Web.cpp` configures a WebGPU canvas
-  context on the selector the window hands over (`Docs/Web.md`, "The surface a
+- **A `GPUView` is a canvas.** `GPUView-Web.cpp` configures a WebGPU canvas
+  context on the selector of the view's own canvas, placed over the window's
+  at the view's bounds (`Docs/Web.md`, "The surface a
   presenter gets") in `bgra8unorm`, renders each frame into its current
   texture, and lets the page show it when the turn returns; frames are paced by
   the window's `requestAnimationFrame`. Multisampling and depth are companions
