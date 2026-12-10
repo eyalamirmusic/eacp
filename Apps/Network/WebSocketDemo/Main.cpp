@@ -37,19 +37,19 @@ constexpr auto demoTimeout = Time::MS {10000};
 std::string described(const WebSocket::Message& message)
 {
     if (message.type == WebSocket::MessageType::binary)
-        return std::to_string(message.data.size()) + " binary bytes";
+        return Strings::format("{} binary bytes", message.data.size());
 
     return "\"" + message.data + "\"";
 }
 
 std::string described(const WebSocket::CloseStatus& status)
 {
-    return std::to_string(status.code) + " \"" + status.reason + "\"";
+    return Strings::format("{} \"{}\"", status.code, status.reason);
 }
 
 std::string named(WebSocket::ClientId client)
 {
-    return "client " + std::to_string(client);
+    return Strings::format("client {}", client);
 }
 
 bool clientIsSupported()
@@ -103,7 +103,7 @@ WebSocket::ServerCallbacks dialogueServerCallbacks(Dialogue& dialogue)
 
         if (message.type == WebSocket::MessageType::binary)
             dialogue.server->send(
-                id, std::to_string(message.data.size()) + " bytes received");
+                id, Strings::format("{} bytes received", message.data.size()));
         else
             dialogue.server->send(id, "server got: " + message.data);
     };
@@ -182,7 +182,7 @@ int runBothEnds()
         return 1;
     }
 
-    auto address = "ws://127.0.0.1:" + std::to_string(server.boundPort()) + "/demo";
+    auto address = Strings::format("ws://127.0.0.1:{}/demo", server.boundPort());
     Console::print("server: listening on " + address);
 
     if (!clientIsSupported())
@@ -224,7 +224,7 @@ int runEchoServer(std::uint16_t port)
                        + ", asking for " + handshake.path);
 
         for (auto other: connected)
-            live->send(other, std::to_string(id) + " joined");
+            live->send(other, Strings::format("{} joined", id));
 
         connected.insert(id);
     };
@@ -246,7 +246,7 @@ int runEchoServer(std::uint16_t port)
     {
         Console::print("server: " + named(id) + " left with " + described(status));
         connected.erase(id);
-        live->broadcast(std::to_string(id) + " left");
+        live->broadcast(Strings::format("{} left", id));
     };
 
     callbacks.onError = [&failed](const std::string& error)
@@ -261,12 +261,13 @@ int runEchoServer(std::uint16_t port)
 
     if (!server.listen(port))
     {
-        Console::print("server: could not listen on port " + std::to_string(port));
+        Console::print(Strings::format("server: could not listen on port {}", port));
         return 1;
     }
 
-    Console::print("server: listening on ws://localhost:"
-                   + std::to_string(server.boundPort()) + " (ctrl-c to stop)");
+    Console::print(
+        Strings::format("server: listening on ws://localhost:{} (ctrl-c to stop)",
+                        server.boundPort()));
 
     Threads::runEventLoop();
     return failed ? 1 : 0;

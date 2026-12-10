@@ -190,13 +190,13 @@ struct ToggleRoot final : Graphics::View
         if (panel)
         {
             auto clicks = panel->api.getState().pageClicks;
-            return "WebView open — pings from page: " + std::to_string(clicks);
+            return Strings::format("WebView open — pings from page: {}", clicks);
         }
 
         if (openCount > 0)
         {
-            return "WebView destroyed (opened " + std::to_string(openCount)
-                   + "x this run)";
+            return Strings::format("WebView destroyed (opened {}x this run)",
+                                   openCount);
         }
 
         return "Click the button to create a WebView + bridge dynamically";

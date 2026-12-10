@@ -45,8 +45,8 @@ constexpr auto readySelector = R"([data-testid="ready"])";
 
 std::string showing(const std::string& testId, int value)
 {
-    return R"([data-testid=")" + testId + R"("][data-value=")"
-           + std::to_string(value) + R"("])";
+    return eacp::Strings::format(
+        R"([data-testid="{}"][data-value="{}"])", testId, value);
 }
 
 std::string counterShowing(int value)

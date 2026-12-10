@@ -107,8 +107,7 @@ struct PositionRoot final : View
         g.fillRect(getLocalBounds());
 
         g.setColor(Color::white(0.94f));
-        g.drawText(std::to_string((int) position.x) + ", "
-                       + std::to_string((int) position.y),
+        g.drawText(Strings::format("{}, {}", (int) position.x, (int) position.y),
                    {26.f, 92.f},
                    positionFont);
 

@@ -254,9 +254,9 @@ struct App
         recorder.stop().then(
             [this]
             {
-                LOG("recording finished: " + path + " (dropped "
-                    + std::to_string(recorder.droppedAudioFrames())
-                    + " audio frames)");
+                LOGF("recording finished: {} (dropped {} audio frames)",
+                     path,
+                     recorder.droppedAudioFrames());
                 Apps::quit();
             });
     }

@@ -186,7 +186,7 @@ struct VariableFontView final : GPU::GPUView
         sprites->fillRect({0.f, top, sprites->getLogicalSize().x, rowHeight},
                           live ? liveRowFill : rowFill);
 
-        const auto label = std::to_string(weight);
+        const auto label = Strings::toString(weight);
         const auto labelRight = margin + labelColumnWidth - columnGap * 0.4f;
 
         text.draw(label,

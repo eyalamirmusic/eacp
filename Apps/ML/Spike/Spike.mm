@@ -395,7 +395,7 @@ MLMultiArray* surfaceArray(int rows)
                                       (__bridge CFDictionaryRef) attributes,
                                       &created);
     if (status != kCVReturnSuccess)
-        fail("CVPixelBufferCreate", std::to_string(status));
+        fail("CVPixelBufferCreate", Strings::toString(status));
 
     auto buffer = CFRef<CVPixelBufferRef> {created};
     return [[MLMultiArray alloc] initWithPixelBuffer:buffer
