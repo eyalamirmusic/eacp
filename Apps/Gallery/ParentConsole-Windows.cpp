@@ -1,6 +1,6 @@
 #include "ParentConsole.h"
 
-#include <windows.h>
+#include <eacp/Core/Utils/WinInclude.h>
 
 #include <cstdio>
 

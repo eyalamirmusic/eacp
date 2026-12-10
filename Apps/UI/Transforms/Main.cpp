@@ -1,8 +1,9 @@
-#include <eacp/Core/App/Args.h>
 #include <eacp/Core/Maths/Maths.h>
 #include <eacp/UI/UI.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/HostSnapshot.h>
+#include <Gallery/HostStatsBar.h>
 
 #include <cmath>
 #include <string>
@@ -136,25 +137,14 @@ struct Nested final : UI::Component
     UI::Layer outer;
 };
 
-struct Stats final : UI::Component
+std::string describeFrame(const UI::ComponentHost& host)
 {
-    void paint(UI::Graphics& g) override
-    {
-        auto* owner = getHost();
-
-        if (owner == nullptr)
-            return;
-
-        auto text = Strings::format(
-            "{} layers rendered last frame   {} components   {} clip changes",
-            owner->getLastRenderedLayerCount(),
-            owner->getLastComponentCount(),
-            owner->getLastClipChangeCount());
-
-        g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
-        g.drawText(text, getLocalBounds(), UI::Justification::Left);
-    }
-};
+    return Strings::format(
+        "{} layers rendered last frame   {} components   {} clip changes",
+        host.getLastRenderedLayerCount(),
+        host.getLastComponentCount(),
+        host.getLastClipChangeCount());
+}
 
 struct DemoRoot final : UI::Component
 {
@@ -183,6 +173,9 @@ struct DemoRoot final : UI::Component
             label.setThemeColour(UI::ThemeKeys::dimText);
             addAndMakeVisible(label);
         }
+
+        stats.describe = describeFrame;
+        stats.justification = UI::Justification::Left;
 
         addAndMakeVisible(nested);
         addAndMakeVisible(spinner);
@@ -243,18 +236,17 @@ struct DemoRoot final : UI::Component
     Vector<OwningPointer<Turned>> cards;
     Nested nested;
     Turned spinner;
-    Stats stats;
+    Gallery::HostStatsBar stats;
 };
 
 // The spin is the demonstration: the layer's texture is rendered once and the
 // matrix is read where it is composited, so a frame of it costs a quad and the
 // count in the footer stays at nothing.
-struct DemoHost final : UI::ComponentHost
+struct DemoHost final : UI::HostFor<DemoRoot>
 {
     DemoHost()
+        : HostFor({.fontPointSize = 13.f})
     {
-        setFontPointSize(13.f);
-        setRootComponent(root);
         setContinuous(true);
     }
 
@@ -266,7 +258,6 @@ struct DemoHost final : UI::ComponentHost
         root.stats.repaint();
     }
 
-    DemoRoot root;
     float angle = 0.f;
 };
 
@@ -281,48 +272,15 @@ Graphics::WindowOptions makeOptions()
 
     return options;
 }
-
-// The same tree rendered to a file with no window, which is how the picture is
-// looked at on a machine with nobody at the screen.
-int snapshot(const FilePath& path)
-{
-    auto host = DemoHost {};
-    host.setBounds({0.f, 0.f, 1250.f, 780.f});
-    host.resized();
-
-    // Twice: the footer reads the last frame's figures, and the layers are
-    // rendered by the first of them.
-    host.renderToImage(host.backingScale());
-    host.root.stats.repaint();
-
-    auto image = host.renderToImage(host.backingScale());
-
-    if (!image.isValid())
-        return 1;
-
-    image.save(path);
-
-    return 0;
-}
 } // namespace
 } // namespace TransformsDemo
 
 EACP_DEMO(Transforms)
 {
-    auto snapshotPath = FilePath {};
-
-    auto cli = Args::Parser {"Transforms",
-                             "Transforms on a layer's composite, in the component "
-                             "tier."};
-    cli.positional(snapshotPath,
-                   "snapshot",
-                   "render one frame to this PNG and exit, with no window");
-
-    if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
-        return *code;
-
-    if (!snapshotPath.empty())
-        return snapshot(snapshotPath);
-
-    return Graphics::runWindowedApp<DemoHost>(makeOptions());
+    return Gallery::runOrSnapshot<DemoHost>(
+        argc,
+        argv,
+        "Transforms",
+        "Transforms on a layer's composite, in the component tier.",
+        makeOptions());
 }

@@ -587,6 +587,16 @@ A demo that starts its own executable again (a child process of itself) passes
 in a gallery, so the child runs the demo rather than the launcher, and nothing
 in an app of its own; `Gallery::isInGallery()` says which.
 
+Wherever there is text (`EACP_HAS_TEXT`), `eacp-gallery` links `eacp-ui` and
+holds what the component-tier demos share: `Gallery::HostStatsBar` (a footer
+line of the host's last-frame figures, `describe`d by the demo, that repaints
+itself until they settle), `Gallery::DemoPage<Content>` (a title, the content
+and that footer), `Gallery::LabelledControl<Control>` (a knob or fader with
+its name over it and its value under it), and `Gallery::runOrSnapshot<Host>`
+(`HostSnapshot.h`: a host in a window, or with a PNG path on the command line
+rendered headlessly at the window's size and saved, footers repainted between
+the two frames it takes; `saveSnapshot` is the headless part alone).
+
 A gallery running `--demo <name>` calls `Platform::overrideAppName(<name>)`
 first, so the demo is the app it was as a standalone executable:
 `getAppName()`, `FilePath::appSupportDirectory()` and `appCacheDirectory()`,

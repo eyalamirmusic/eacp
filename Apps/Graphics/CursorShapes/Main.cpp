@@ -92,13 +92,6 @@ struct Bands final : UI::Component
     }();
 };
 
-struct Host final : UI::ComponentHost
-{
-    Host() { setRootComponent(bands); }
-
-    Bands bands;
-};
-
 eacp::Graphics::WindowOptions windowOptions()
 {
     auto options = eacp::Graphics::WindowOptions {};
@@ -116,5 +109,6 @@ eacp::Graphics::WindowOptions windowOptions()
 
 EACP_DEMO(CursorShapes)
 {
-    return eacp::Graphics::runWindowedApp<Host>(argc, argv, windowOptions());
+    return eacp::Graphics::runWindowedApp<UI::HostFor<Bands>>(
+        argc, argv, windowOptions());
 }

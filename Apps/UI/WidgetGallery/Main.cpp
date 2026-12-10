@@ -2,6 +2,8 @@
 #include <eacp/UI/UI.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/HostStatsBar.h>
+#include <Gallery/LabelledControl.h>
 
 #include <cmath>
 #include <string>
@@ -158,64 +160,18 @@ struct EventLog final
     Vector<std::string> lines;
 };
 
-// A control with its name over it and its value under it, which is what a knob
-// or a fader on a panel actually is. Knob and Slider answer the same calls, so
-// this is written once and instantiated for both.
+// Every gesture on a knob or a fader, as a line in the log under its name.
 template <typename Control>
-struct LabelledControl final : UI::Component
+void logGestures(EventLog& log, Gallery::LabelledControl<Control>& labelled)
 {
-    template <typename... Args>
-    LabelledControl(EventLog& logToUse,
-                    std::string nameToUse,
-                    float startValue,
-                    Args&&... args)
-        : log(logToUse)
-        , name(std::move(nameToUse))
-        , control(std::forward<Args>(args)...)
-        , caption(name)
-    {
-        caption.setThemeColour(UI::ThemeKeys::dimText);
-        caption.setJustification(UI::Justification::Centred);
-        readout.setJustification(UI::Justification::Centred);
+    const auto& name = labelled.name;
 
-        control.setDefaultValue(startValue);
-        control.setValue(startValue);
-        showValue();
+    labelled.onDragStart = [&log, &name] { log.add(name, "dragStart"); };
+    labelled.onDragEnd = [&log, &name] { log.add(name, "dragEnd"); };
 
-        control.onDragStart = [this] { log.add(name, "dragStart"); };
-        control.onDragEnd = [this] { log.add(name, "dragEnd"); };
-
-        control.onValueChange = [this](float value)
-        {
-            showValue();
-            log.add(name, "value " + percentText(value));
-        };
-
-        addChildren({caption, control, readout});
-    }
-
-    void showValue() { readout.setText(percentText(control.getValue())); }
-
-    void resized() override
-    {
-        auto area = getLocalBounds();
-
-        caption.setBounds(area.removeFromTop(16.f));
-        readout.setBounds(area.removeFromBottom(16.f));
-        control.setBounds(shapeControl(area.inset(6.f, 4.f)));
-    }
-
-    // What the control takes out of the middle: a knob fills it, a fader is a
-    // strip or a column across it, the track being the whole of its bounds.
-    std::function<UI::Rect(const UI::Rect&)> shapeControl = [](const UI::Rect& area)
-    { return area; };
-
-    EventLog& log;
-    std::string name;
-    Control control;
-    UI::Label caption;
-    UI::Label readout;
-};
+    labelled.onValueChange = [&log, &name](float value)
+    { log.add(name, "value " + percentText(value)); };
+}
 
 struct ControlsPage final : UI::Component
 {
@@ -224,6 +180,13 @@ struct ControlsPage final : UI::Component
         presetCaption.setThemeColour(UI::ThemeKeys::dimText);
         editorCaption.setThemeColour(UI::ThemeKeys::dimText);
         programCaption.setThemeColour(UI::ThemeKeys::dimText);
+
+        logGestures(log, gain);
+        logGestures(log, tone);
+        logGestures(log, mix);
+        logGestures(log, level);
+        logGestures(log, leftFader);
+        logGestures(log, rightFader);
 
         preset.addItems({"Init", "Warm", "Bright", "Hollow", "Bell"});
         preset.setSelectedIndex(0);
@@ -323,15 +286,15 @@ struct ControlsPage final : UI::Component
     UI::Label presetCaption {"Preset"};
     UI::ComboBox preset {"choose"};
 
-    LabelledControl<UI::Knob> gain {log, "gain", 0.7f};
-    LabelledControl<UI::Knob> tone {log, "tone", 0.5f};
-    LabelledControl<UI::Knob> mix {log, "mix", 0.35f};
+    Gallery::LabelledControl<UI::Knob> gain {"gain", 0.7f};
+    Gallery::LabelledControl<UI::Knob> tone {"tone", 0.5f};
+    Gallery::LabelledControl<UI::Knob> mix {"mix", 0.35f};
 
-    LabelledControl<UI::Slider> level {log, "level", 0.6f};
-    LabelledControl<UI::Slider> leftFader {
-        log, "left", 0.8f, UI::Slider::Orientation::Vertical};
-    LabelledControl<UI::Slider> rightFader {
-        log, "right", 0.8f, UI::Slider::Orientation::Vertical};
+    Gallery::LabelledControl<UI::Slider> level {"level", 0.6f};
+    Gallery::LabelledControl<UI::Slider> leftFader {
+        "left", 0.8f, UI::Slider::Orientation::Vertical};
+    Gallery::LabelledControl<UI::Slider> rightFader {
+        "right", 0.8f, UI::Slider::Orientation::Vertical};
 
     UI::Button trigger {"Trigger"};
     UI::Button latch {"Latch"};
@@ -413,37 +376,15 @@ struct NoteTable final : UI::ListBoxModel
     std::function<void(int)> onSelect = [](int) {};
 };
 
-// Reads the host's figures at paint time rather than being told them, and asks
-// for one more frame while they are still moving. ComponentTree's footer
-// explains why at length; the count to read here is the first one.
-struct StatsBar final : UI::Component
+// The footer's line; the count to read here is the first one.
+std::string describeFrame(const UI::ComponentHost& host)
 {
-    void paint(UI::Graphics& g) override
-    {
-        auto* owner = getHost();
-
-        if (owner == nullptr)
-            return;
-
-        auto text =
-            Strings::format("{} components   {} batch breaks   {} painted   {} rows",
-                            owner->getLastComponentCount(),
-                            owner->getLastClipChangeCount(),
-                            owner->getLastPaintedComponentCount(),
-                            generatedRowCount);
-
-        g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
-        g.drawText(text, getLocalBounds(), UI::Justification::Right);
-
-        if (text != lastPainted)
-        {
-            lastPainted = text;
-            Threads::callAsync([this] { repaint(); });
-        }
-    }
-
-    std::string lastPainted;
-};
+    return Strings::format("{} components   {} batch breaks   {} painted   {} rows",
+                           host.getLastComponentCount(),
+                           host.getLastClipChangeCount(),
+                           host.getLastPaintedComponentCount(),
+                           generatedRowCount);
+}
 
 struct ListPage final : UI::Component
 {
@@ -471,6 +412,8 @@ struct ListPage final : UI::Component
         notesList.setModel(&notes);
         notesList.setSelectedRow(69, true);
         notesList.scrollToRow(69);
+
+        stats.describe = describeFrame;
 
         addChildren({rowsCaption, rowsList, rowsSelection});
         addChildren({notesCaption, notesList, notesSelection, stats});
@@ -506,7 +449,7 @@ struct ListPage final : UI::Component
     UI::ListBox rowsList;
     UI::ListBox notesList;
 
-    StatsBar stats;
+    Gallery::HostStatsBar stats;
 };
 
 struct DemoRoot final : UI::Component
@@ -525,18 +468,6 @@ struct DemoRoot final : UI::Component
     ControlsPage controls;
     ListPage lists;
     UI::TabbedComponent tabs;
-};
-
-struct DemoHost final : UI::ComponentHost
-{
-    explicit DemoHost(int startupTab)
-        : root(startupTab)
-    {
-        setFontPointSize(13.f);
-        setRootComponent(root);
-    }
-
-    DemoRoot root;
 };
 
 Graphics::WindowOptions makeOptions()
@@ -570,5 +501,6 @@ EACP_DEMO(WidgetGallery)
     if (auto code = cli.exitCodeFor(cli.parse()))
         return *code;
 
-    return Graphics::runWindowedApp<DemoHost>(makeOptions(), startupTab);
+    return Graphics::runWindowedApp<UI::HostFor<DemoRoot>>(
+        makeOptions(), UI::HostOptions {.fontPointSize = 13.f}, startupTab);
 }

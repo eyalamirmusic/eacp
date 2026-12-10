@@ -69,16 +69,8 @@ struct PanelContent final : UI::Component
     UI::Label subtitle {"Toggled from the tray, never recreated"};
 };
 
-struct PanelHost final : UI::ComponentHost
-{
-    PanelHost()
-    {
-        setBackgroundColour({0.11f, 0.11f, 0.13f, 1.f});
-        setRootComponent(content);
-    }
-
-    PanelContent content;
-};
+const auto hostOptions =
+    UI::HostOptions {.background = UI::Color {0.11f, 0.11f, 0.13f, 1.f}};
 
 // The main window's content: a written-out description of the three ways to
 // put this app away, because the whole point of the window is that two of
@@ -113,17 +105,6 @@ struct MainContent final : UI::Component
     UI::Label closeLine {"Red button: Dock icon goes, tray icon stays"};
     UI::Label quitLine {"Cmd+Q / Dock ▸ Quit: the same, not an exit"};
     UI::Label trayLine {"Tray ▸ Quit: the only way out"};
-};
-
-struct MainHost final : UI::ComponentHost
-{
-    MainHost()
-    {
-        setBackgroundColour({0.11f, 0.11f, 0.13f, 1.f});
-        setRootComponent(content);
-    }
-
-    MainContent content;
 };
 
 struct TrayApp
@@ -248,8 +229,8 @@ struct TrayApp
 
     void togglePanel() { window.setVisible(!window.isVisible()); }
 
-    PanelHost panelHost;
-    MainHost mainHost;
+    UI::HostFor<PanelContent> panelHost {hostOptions};
+    UI::HostFor<MainContent> mainHost {hostOptions};
     Window window {panelHost, getPanelOptions()};
     Window mainWindow {mainHost, getMainWindowOptions()};
     TrayIcon tray;

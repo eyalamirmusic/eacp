@@ -238,17 +238,6 @@ struct Specimen final : UI::Component
     }
 };
 
-struct SpecimenHost final : UI::ComponentHost
-{
-    SpecimenHost()
-    {
-        setBackgroundColour(UI::Color::white());
-        setRootComponent(specimen);
-    }
-
-    Specimen specimen;
-};
-
 Graphics::WebView::Options webViewOptions()
 {
     auto options = Graphics::WebView::Options {};
@@ -276,7 +265,7 @@ struct SplitView final : Graphics::View
     }
 
     Graphics::WebView webView {webViewOptions()};
-    SpecimenHost host;
+    UI::HostFor<Specimen> host {{.background = UI::Color::white()}};
 };
 
 Graphics::WindowOptions makeOptions()

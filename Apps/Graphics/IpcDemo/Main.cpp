@@ -218,20 +218,6 @@ struct DemoContent final : UI::Component
     UI::Label status;
 };
 
-struct DemoHost final : UI::ComponentHost
-{
-    DemoHost(const std::string& roleName,
-             const UI::Color& roleColour,
-             const UI::Color& dotColour)
-        : content(roleName, roleColour, dotColour)
-    {
-        setBackgroundColour({0.12f, 0.12f, 0.14f, 1.f});
-        setRootComponent(content);
-    }
-
-    DemoContent content;
-};
-
 namespace
 {
 const auto serverColor = Color {0.35f, 0.65f, 1.f};
@@ -249,43 +235,44 @@ WindowOptions windowOptionsFor(bool isServer)
 struct IpcDemoApp
 {
     IpcDemoApp()
-        : host(peer.isServer() ? "Server" : "Client",
+        : host({.background = Color {0.12f, 0.12f, 0.14f, 1.f}},
+               peer.isServer() ? "Server" : "Client",
                peer.isServer() ? serverColor : clientColor,
                peer.isServer() ? clientColor : serverColor)
         , window(host, windowOptionsFor(peer.isServer()))
     {
-        auto& content = host.content;
+        auto& content = host.root;
 
         content.setStatus(peer.isServer() ? "Waiting for the second instance..."
                                           : "Connecting...");
         content.field.onClick = [this](Point relative) { peer.sendDot(relative); };
 
         peer.onConnected = [this]
-        { host.content.setStatus("Connected - click anywhere to send"); };
+        { host.root.setStatus("Connected - click anywhere to send"); };
 
         peer.onDot = [this](Point relative)
         {
             ++received;
-            host.content.field.addDot(relative);
-            host.content.setStatus(Strings::format(
+            host.root.field.addDot(relative);
+            host.root.setStatus(Strings::format(
                 "Received {} {}", received, received == 1 ? "click" : "clicks"));
         };
 
         peer.onTotal = [this](int total)
         {
-            host.content.setStatus(Strings::format(
+            host.root.setStatus(Strings::format(
                 "Server now holds {} {}", total, total == 1 ? "dot" : "dots"));
         };
 
         peer.onPeerLeft = [this]
         {
-            host.content.setStatus(
-                peer.isServer() ? "Peer left - waiting for a new one" : "Peer left");
+            host.root.setStatus(peer.isServer() ? "Peer left - waiting for a new one"
+                                                : "Peer left");
         };
     }
 
     Peer peer;
-    DemoHost host;
+    UI::HostFor<DemoContent> host;
     Window window;
     int received = 0;
 };

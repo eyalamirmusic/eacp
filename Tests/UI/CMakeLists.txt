@@ -13,6 +13,7 @@ nano_add_executable(UITests
             GPUComponentTests.cpp
             GradientRampsTests.cpp
             GradientTests.cpp
+            HostForTests.cpp
             ImageBatchTests.cpp
             KeyboardTests.cpp
             ListBoxTests.cpp

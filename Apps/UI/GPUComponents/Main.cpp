@@ -4,6 +4,7 @@
 #include <eacp/Core/Utils/Time.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/HostSnapshot.h>
 
 // GPU components under stress: custom GPU rendering -- a lit mesh, compute
 // particles, multisampled lines, a transparent plasma, a feedback loop over
@@ -53,13 +54,11 @@ struct DemoRoot final : UI::Component
     StatsFooter footer;
 };
 
-struct DemoHost final : UI::ComponentHost
+struct DemoHost final : UI::HostFor<DemoRoot>
 {
     explicit DemoHost(bool live)
+        : HostFor({.fontPointSize = 13.f})
     {
-        setFontPointSize(13.f);
-        setRootComponent(root);
-
         auto onHostMaxFps = [this](int fps) { setAnimationMaxFps(fps); };
         auto onSnapshot = [this] { saveSnapshot(); };
 
@@ -147,7 +146,6 @@ struct DemoHost final : UI::ComponentHost
         status = "saved " + path.str();
     }
 
-    DemoRoot root;
     OwningPointer<Threads::Timer> statsTimer;
     Time::Stopwatch sinceLastStats;
     TileCounters lastCounters;
@@ -171,21 +169,10 @@ Graphics::WindowOptions makeOptions()
 int snapshot(const FilePath& path, int tab)
 {
     auto host = DemoHost {false};
-    host.setBounds({0.f, 0.f, snapshotWidth, snapshotHeight});
-    host.resized();
     host.root.tabs.setCurrentTabIndex(tab);
 
-    host.renderToImage(host.backingScale());
-    host.refreshStats();
-
-    auto image = host.renderToImage(host.backingScale());
-
-    if (!image.isValid())
-        return 1;
-
-    image.save(path);
-
-    return 0;
+    return Gallery::saveSnapshot(
+        host, snapshotWidth, snapshotHeight, path, [&host] { host.refreshStats(); });
 }
 } // namespace
 } // namespace GPUComponentsDemo

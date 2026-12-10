@@ -101,17 +101,6 @@ struct DemoRoot final : UI::Component
     Plugins::Reloadable reloadable {reloadOptions()};
 };
 
-struct DemoHost final : UI::ComponentHost
-{
-    DemoHost()
-    {
-        setFontPointSize(13.f);
-        setRootComponent(root);
-    }
-
-    DemoRoot root;
-};
-
 Graphics::WindowOptions makeOptions()
 {
     auto options = Graphics::WindowOptions {};
@@ -126,5 +115,6 @@ Graphics::WindowOptions makeOptions()
 
 int main()
 {
-    return Graphics::runWindowedApp<DemoHost>(makeOptions());
+    return Graphics::runWindowedApp<UI::HostFor<DemoRoot>>(
+        makeOptions(), UI::HostOptions {.fontPointSize = 13.f});
 }
