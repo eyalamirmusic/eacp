@@ -1,6 +1,7 @@
 #include <eacp/Core/App/Args.h>
 #include <eacp/Core/Maths/Maths.h>
 #include <eacp/Core/Utils/Environment.h>
+#include <eacp/Core/Utils/Random.h>
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/GPU/Dxc/DxcResource.h>
 #include <eacp/UI/UI.h>
@@ -99,19 +100,6 @@ struct Shape
     float colour[3] {};
 };
 
-struct Random
-{
-    float next()
-    {
-        state = state * 1664525u + 1013904223u;
-        return (float) (state >> 8) / 16777216.f;
-    }
-
-    float between(float low, float high) { return low + (high - low) * next(); }
-
-    std::uint32_t state;
-};
-
 void paletteColour(int scene, float position, float* rgb)
 {
     const auto offset = (float) scene / (float) sceneCount;
@@ -133,7 +121,7 @@ void placeShape(int scene, int index, int count, Random& random, float* centre)
     {
         case 0:
             centre[0] = 1.4f * std::cos(along * Maths::twoPi);
-            centre[1] = random.between(-0.5f, 0.6f);
+            centre[1] = random.get(-0.5f, 0.6f);
             centre[2] = 1.4f * std::sin(along * Maths::twoPi);
             break;
         case 1:
@@ -142,21 +130,21 @@ void placeShape(int scene, int index, int count, Random& random, float* centre)
             centre[2] = std::sin((float) index * 0.9f) * 0.9f;
             break;
         case 2:
-            centre[0] = random.between(-1.2f, 1.2f);
-            centre[1] = random.between(-0.8f, 0.9f);
-            centre[2] = random.between(-1.2f, 1.2f);
+            centre[0] = random.get(-1.2f, 1.2f);
+            centre[1] = random.get(-0.8f, 0.9f);
+            centre[2] = random.get(-1.2f, 1.2f);
             break;
         default:
             centre[0] = -1.7f + 3.4f * along;
             centre[1] = 0.5f * std::sin(along * Maths::twoPi * 2.f);
-            centre[2] = random.between(-0.6f, 0.6f);
+            centre[2] = random.get(-0.6f, 0.6f);
             break;
     }
 }
 
 Vector<Shape> shapesFor(int scene, int count)
 {
-    auto random = Random {0x9e3779b9u * (std::uint32_t) (scene + 1)};
+    auto random = Random {0x9e3779b9u * (unsigned) (scene + 1)};
     auto shapes = Vector<Shape> {};
     const auto scale = std::sqrt(24.f / (float) count);
 
@@ -165,10 +153,10 @@ Vector<Shape> shapesFor(int scene, int count)
         auto shape = Shape {};
         shape.kind = (ShapeKind) ((index + scene) % 4);
         placeShape(scene, index, count, random, shape.centre);
-        shape.size = random.between(0.16f, 0.3f) * std::min(scale, 1.4f);
-        shape.orbit = random.between(0.05f, 0.25f);
-        shape.speed = random.between(0.4f, 1.3f);
-        shape.phase = random.between(0.f, Maths::twoPi);
+        shape.size = random.get(0.16f, 0.3f) * std::min(scale, 1.4f);
+        shape.orbit = random.get(0.05f, 0.25f);
+        shape.speed = random.get(0.4f, 1.3f);
+        shape.phase = random.get(0.f, Maths::twoPi);
         paletteColour(scene, (float) index / (float) count, shape.colour);
         shapes.add(shape);
     }
