@@ -6,7 +6,6 @@
 #include <eacp/Graphics/Window/EmbeddedView.h>
 
 #include <cmath>
-#include <memory>
 
 using namespace eacp;
 
@@ -63,7 +62,7 @@ struct HostedUI
     Threads::Timer timer {[this] { advance(); }, 60};
 };
 
-std::unique_ptr<HostedUI> hostedUI;
+OwningPointer<HostedUI> hostedUI;
 } // namespace
 
 EACP_PLUGIN_EXPORT int eacp_x11_plugin_open(unsigned long parentWindowId,
@@ -72,7 +71,7 @@ EACP_PLUGIN_EXPORT int eacp_x11_plugin_open(unsigned long parentWindowId,
     if (hostedUI != nullptr)
         return 0;
 
-    hostedUI = std::make_unique<HostedUI>(parentWindowId, scale);
+    hostedUI.create(parentWindowId, scale);
 
     LOG("X11Plugin: opened on window ", parentWindowId, " at scale ", scale);
 

@@ -116,7 +116,7 @@ struct BrowserView final : Video::VideoView
         message = "Fetching " + info.name;
         setContinuous(true); // keep the progress bar moving
 
-        resource = std::make_unique<OnlineResource>(std::move(info));
+        resource.create(std::move(info));
 
         // Destroying `resource` abandons this, so a view going away
         // mid-transfer is never called back.
@@ -393,7 +393,7 @@ struct BrowserView final : Video::VideoView
     Video::FrameStream stream;
     Video::Player player {stream};
     Text::TextRenderer text {13.0f};
-    std::unique_ptr<OnlineResource> resource;
+    OwningPointer<OnlineResource> resource;
 
     Mode mode = Mode::Browsing;
     std::string message;
