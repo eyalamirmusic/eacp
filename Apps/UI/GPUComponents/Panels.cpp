@@ -105,11 +105,8 @@ void TileShelf::wire(TileFrame& frame)
 
 int TileShelf::indexOf(const TileFrame* frame) const
 {
-    for (auto i = 0; i < tiles.size(); ++i)
-        if (tiles[i].get() == frame)
-            return i;
-
-    return -1;
+    return tiles.getIndexIf([frame](const auto& tile)
+                            { return tile.get() == frame; });
 }
 
 bool TileShelf::holds(const TileFrame* frame) const
@@ -128,7 +125,7 @@ void TileShelf::moveTile(TileFrame& frame, TileShelf& destination)
 
     auto& slot = destination.tiles.create();
     slot.reset(tiles[index].release());
-    tiles.erase(tiles.begin() + index);
+    tiles.removeAt(index);
 
     destination.wire(frame);
     destination.addAndMakeVisible(frame);
@@ -147,7 +144,7 @@ void TileShelf::remove(TileFrame& frame)
         return;
 
     removeChildComponent(frame);
-    tiles.erase(tiles.begin() + index);
+    tiles.removeAt(index);
 
     resized();
     onTilesChanged();
