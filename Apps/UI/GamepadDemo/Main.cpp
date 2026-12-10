@@ -287,11 +287,9 @@ struct GamepadView final : GPU::GPUView
 
     static GamepadFamily familyOf(const GameInputFrame& frame, int id)
     {
-        for (const auto& pad: frame.gamepads())
-            if (pad.id() == id)
-                return pad.family();
-
-        return GamepadFamily::Generic;
+        const auto* pad = frame.gamepads().findIf([id](const GamepadState& candidate)
+                                                  { return candidate.id() == id; });
+        return pad != nullptr ? pad->family() : GamepadFamily::Generic;
     }
 
     void announce(std::string message)

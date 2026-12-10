@@ -133,7 +133,7 @@ struct EventLog final
     {
         paintRowBackground(g, row, rowBounds, selected);
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
         g.drawText(lines[row], rowBounds.inset(8.f, 0.f));
     }
 
@@ -141,7 +141,7 @@ struct EventLog final
     // invisible without a frame drawn over it.
     void paintOverChildren(UI::Graphics& g) override
     {
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::outline));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::outline));
         g.drawRect(list.getBounds());
     }
 
@@ -431,7 +431,7 @@ struct StatsBar final : UI::Component
                     + std::to_string(owner->getLastPaintedComponentCount())
                     + " painted   " + std::to_string(generatedRowCount) + " rows";
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
         g.drawText(text, getLocalBounds(), UI::Justification::Right);
 
         if (text != lastPainted)

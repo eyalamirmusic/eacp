@@ -61,10 +61,10 @@ struct Card final : UI::Component
             g.drawShadow({box, radius, offset, blur, spread});
         }
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::panel));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::panel));
         g.fillRoundedRect(box, radius);
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
         g.drawText(caption, box, UI::Justification::Centred);
     }
 
@@ -91,10 +91,10 @@ struct StackedCard final : UI::Component
             g.drawShadow({box, 10.f, {0.f, depth * depth}, depth * depth * 1.5f});
         }
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::panel));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::panel));
         g.fillRoundedRect(box, 10.f);
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
         g.drawText("stacked", box, UI::Justification::Centred);
     }
 };
@@ -107,13 +107,13 @@ struct InsetCard final : UI::Component
     {
         auto box = cardBox();
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::panel));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::panel));
         g.fillRoundedRect(box, 10.f);
 
         g.setColour(shadowColour);
         g.drawShadow({box, 10.f, {0.f, 3.f}, 10.f, 0.f, true});
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
         g.drawText("inset", box, UI::Justification::Centred);
     }
 };
@@ -131,7 +131,7 @@ struct Stats final : UI::Component
                     + std::to_string(owner->getLastClipChangeCount())
                     + " clip changes";
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
         g.drawText(text, getLocalBounds(), UI::Justification::Left);
     }
 };

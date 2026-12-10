@@ -11,18 +11,13 @@ using namespace Graphics;
 
 struct MyApp
 {
-    MyApp()
-    {
-        transport.getBridge().use(params);
-
-        setApplicationMenuBar(buildDefaultWebViewMenuBar(), window);
-    }
+    MyApp() { setApplicationMenuBar(buildDefaultWebViewMenuBar(), window); }
 
     // params declared first → destructed last (after the transport's
     // bridge has torn down its listeners and handlers).
     Api::ParametersApi params;
     WebView webView {embeddedOptions("WebViewEmbedApp")};
-    WebViewBridge transport {webView};
+    WebViewBridge transport {webView, params};
     Window window {webView};
     Threads::Timer timer {[this] { params.advanceTick(); }, 30};
 };
