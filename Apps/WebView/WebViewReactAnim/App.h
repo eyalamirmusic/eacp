@@ -11,15 +11,7 @@ using namespace Graphics;
 
 struct MyApp
 {
-    MyApp()
-    {
-        // Binds clock.getCurrentTick to the bridge's command table and
-        // subscribes a listener to clock.tick that re-emits each
-        // published snapshot over the WebView wire.
-        transport.getBridge().use(clock);
-
-        setApplicationMenuBar(buildDefaultWebViewMenuBar(), window);
-    }
+    MyApp() { setApplicationMenuBar(buildDefaultWebViewMenuBar(), window); }
 
     // Declaration order matters: clock comes first so it's destructed
     // *last*, after the transport's bound listeners have torn down.
@@ -27,7 +19,7 @@ struct MyApp
     // as a defence-in-depth, but the right ordering is the contract.)
     Api::Clock clock;
     WebView webView {embeddedOptions("ReactAnimApp")};
-    WebViewBridge transport {webView};
+    WebViewBridge transport {webView, clock};
     Window window {webView};
     Threads::Timer timer {[&] { clock.update(); }, 120};
 };

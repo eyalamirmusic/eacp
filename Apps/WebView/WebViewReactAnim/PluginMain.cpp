@@ -12,15 +12,11 @@ using namespace Graphics;
 
 struct PluginApp
 {
-    PluginApp()
-    {
-        transport.getBridge().use(clock);
-        window.setTitle("WebViewReactAnim (plugin)");
-    }
+    PluginApp() { window.setTitle("WebViewReactAnim (plugin)"); }
 
     WebViewReactAnimDemo::Api::Clock clock;
     WebView webView {embeddedOptions("ReactAnimApp")};
-    WebViewBridge transport {webView};
+    WebViewBridge transport {webView, clock};
     Window window {webView};
     Threads::Timer timer {[&] { clock.update(); }, 120};
 };
