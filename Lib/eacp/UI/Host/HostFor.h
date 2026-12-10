@@ -12,8 +12,8 @@ namespace eacp::UI
 // keyboard focus of the tree. Anything left unset keeps ComponentHost's default.
 struct HostOptions
 {
-    std::optional<Color> background;
-    std::optional<float> fontPointSize;
+    std::optional<Color> background = std::nullopt;
+    std::optional<float> fontPointSize = std::nullopt;
     bool focusRoot = false;
 };
 
