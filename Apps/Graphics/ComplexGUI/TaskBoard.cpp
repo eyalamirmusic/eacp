@@ -215,11 +215,9 @@ struct Column final : UI::Component
 
     TaskCard* findCard(int id) const
     {
-        for (auto& card: cards)
-            if (card->data.id == id)
-                return card.get();
-
-        return nullptr;
+        auto* found =
+            cards.findIf([id](const auto& card) { return card->data.id == id; });
+        return found != nullptr ? found->get() : nullptr;
     }
 
     void paint(UI::Graphics& g) override
@@ -361,11 +359,10 @@ struct Board final : UI::Component
 
     Column* columnHolding(int id)
     {
-        for (auto* column: columns())
-            if (column->findCard(id) != nullptr)
-                return column;
-
-        return nullptr;
+        auto all = columns();
+        auto* found = all.findIf([id](Column* column)
+                                 { return column->findCard(id) != nullptr; });
+        return found != nullptr ? *found : nullptr;
     }
 
     // The card is rebuilt rather than reparented, which is why the drag carries
