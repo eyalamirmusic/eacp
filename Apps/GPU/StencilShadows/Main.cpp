@@ -360,26 +360,11 @@ struct StencilShadowsView final : GPUView
     // cube is drawn from or its silhouette would belong to another pose.
     void updateCubeCorners()
     {
-        auto cosSpin = std::cos(spin);
-        auto sinSpin = std::sin(spin);
-        auto tilt = radians(24.f);
-        auto cosTilt = std::cos(tilt);
-        auto sinTilt = std::sin(tilt);
+        auto model = Mat4::translation(cubeCentre) * Mat4::rotationX(radians(24.f))
+                     * Mat4::rotationY(spin) * Mat4::scale(cubeHalfSize);
 
         for (auto i = 0; i < 8; ++i)
-        {
-            auto local = cubeCorners[i] * cubeHalfSize;
-
-            auto spun = Vec3 {local.x * cosSpin + local.z * sinSpin,
-                              local.y,
-                              -local.x * sinSpin + local.z * cosSpin};
-
-            auto tilted = Vec3 {spun.x,
-                                spun.y * cosTilt - spun.z * sinTilt,
-                                spun.y * sinTilt + spun.z * cosTilt};
-
-            corners[i] = tilted + cubeCentre;
-        }
+            corners[i] = transformPoint(model, cubeCorners[i]);
 
         for (auto face = 0; face < 6; ++face)
         {
