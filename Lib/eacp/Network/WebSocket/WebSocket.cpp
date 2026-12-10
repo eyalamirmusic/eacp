@@ -261,6 +261,12 @@ void Connection::sendBinary(std::string_view bytes)
     impl->sendIfOpen({std::string(bytes), MessageType::binary});
 }
 
+void Connection::send(const Message& message)
+{
+    Threads::assertMainThread();
+    impl->sendIfOpen(message);
+}
+
 void Connection::close(int code, std::string_view reason)
 {
     Threads::assertMainThread();

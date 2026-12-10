@@ -1,4 +1,5 @@
 #include "SelfTest.h"
+#include "../Checks.h"
 #include "../ParentConsole.h"
 #include "LauncherWindows.h"
 
@@ -53,27 +54,6 @@ std::optional<int> readSelfTestOptions(SelfTestOptions& options)
 
     return cli.exitCodeFor(cli.parse(ownArguments));
 }
-
-class Checks
-{
-public:
-    void expect(bool passed, std::string_view what)
-    {
-        if (passed)
-        {
-            Console::print(Strings::concat("ok    ", what));
-            return;
-        }
-
-        ++failures;
-        Console::printError(Strings::concat("FAIL  ", what));
-    }
-
-    int exitCode() const { return failures == 0 ? 0 : 1; }
-
-private:
-    int failures = 0;
-};
 
 int countRowsOf(const Vector<LauncherRow>& rows, const Demo& demo)
 {

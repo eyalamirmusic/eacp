@@ -438,3 +438,23 @@ auto tResponseSetRedirectExplicitStatus =
     check(res.statusCode == 301);
     check(res.headers["Location"] == "/new-home");
 };
+
+auto tResponseSucceeded = test("HttpResponse/succeededMeansNoErrorAndA2xx") = []
+{
+    auto withStatus = [](int status, std::string error = {})
+    {
+        auto res = Response();
+        res.statusCode = status;
+        res.error = std::move(error);
+        return res;
+    };
+
+    check(withStatus(200).succeeded());
+    check(withStatus(204).succeeded());
+    check(withStatus(299).succeeded());
+    check(!withStatus(0).succeeded());
+    check(!withStatus(199).succeeded());
+    check(!withStatus(300).succeeded());
+    check(!withStatus(404).succeeded());
+    check(!withStatus(200, "connection reset").succeeded());
+};

@@ -1,3 +1,4 @@
+#include <Gallery/Checks.h>
 #include <Gallery/Demo.h>
 #include <eacp/Core/App/Args.h>
 #include <eacp/Core/Core.h>
@@ -14,9 +15,9 @@ using namespace eacp;
 
 namespace
 {
-int failures = 0;
+Gallery::Checks checks;
 
-void printResponse(const HTTP::Response& res)
+void printResponse(const std::string& what, const HTTP::Response& res)
 {
     LOG("Status: ", res.statusCode);
 
@@ -25,20 +26,18 @@ void printResponse(const HTTP::Response& res)
     else
         LOG("Content: " + res.content);
 
-    if (!res.error.empty() || res.statusCode < 200 || res.statusCode >= 300)
-        ++failures;
-
+    checks.expect(res.succeeded(), what);
     LOG("");
 }
 
 void performAndPrint(const HTTP::Request& req)
 {
-    printResponse(req.perform());
+    printResponse(req.type + " " + req.url, req.perform());
 }
 
 void getAndPrint(const std::string& url)
 {
-    printResponse(HTTP::httpRequest(url));
+    printResponse("GET " + url, HTTP::httpRequest(url));
 }
 } // namespace
 } // namespace HttpDemo
@@ -53,8 +52,7 @@ EACP_DEMO(Http)
     if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
         return *code;
 
-    while (server.ends_with("/"))
-        server.pop_back();
+    server = std::string {Strings::trimmedView(server, "/")};
 
     // 1. A JSON document
     getAndPrint(server + "/json");
@@ -117,13 +115,11 @@ EACP_DEMO(Http)
         LOG("Download status: ", res.statusCode);
 
         if (!res.error.empty())
-        {
             LOG("Download error: " + res.error);
-            ++failures;
-        }
         else
             LOG("Downloaded to ", downloaded.str());
 
+        checks.expect(res.error.empty(), "download to " + downloaded.str());
         LOG("");
     }
 
@@ -135,6 +131,6 @@ EACP_DEMO(Http)
         performAndPrint(req);
     }
 
-    LOG("=== All requests completed, ", failures, " failed ===");
-    return failures == 0 ? 0 : 1;
+    LOG("=== All requests completed, ", checks.failureCount(), " failed ===");
+    return checks.exitCode();
 }

@@ -1,3 +1,4 @@
+#include <Gallery/Checks.h>
 #include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/Format.h>
@@ -46,29 +47,10 @@ enum class Outcome
     failed
 };
 
-struct Result
-{
-    bool passed = false;
-    bool skipped = false;
-    std::string detail;
-};
-
-Result pass(const std::string& detail)
-{
-    return {true, false, detail};
-}
-
-Result fail(const std::string& detail)
-{
-    return {false, false, detail};
-}
-
-Result skip(const std::string& detail)
-{
-    return {true, true, detail};
-}
-
-using Done = std::function<void(const Result&)>;
+using Done = Gallery::CheckDone;
+using Gallery::fail;
+using Gallery::pass;
+using Gallery::skip;
 
 void report(const std::string& line)
 {
@@ -240,77 +222,31 @@ public:
     void start(const OutcomeCallback& onOutcomeToUse)
     {
         onOutcome = onOutcomeToUse;
-        steps = {
-            {"https-get", [this](const Done& done) { httpsGet(done); }},
-            {"loopback", [this](const Done& done) { loopbackGet(done); }},
-            {"download", [this](const Done& done) { download(done); }},
-            {"timeout", [this](const Done& done) { unroutable(done); }},
-            {"online-resource", [this](const Done& done) { onlineResource(done); }},
-            {"websocket", [this](const Done& done) { webSocketEcho(done); }},
-            {"websocket-refused",
-             [this](const Done& done) { webSocketRefused(done); }},
-            {"websocket-tls", [this](const Done& done) { webSocketTls(done); }},
-        };
 
-        runNext();
+        checks.add("https-get", [this](const Done& done) { httpsGet(done); });
+        checks.add("loopback", [this](const Done& done) { loopbackGet(done); });
+        checks.add("download", [this](const Done& done) { download(done); });
+        checks.add("timeout", [this](const Done& done) { unroutable(done); });
+        checks.add("online-resource",
+                   [this](const Done& done) { onlineResource(done); });
+        checks.add("websocket", [this](const Done& done) { webSocketEcho(done); });
+        checks.add("websocket-refused",
+                   [this](const Done& done) { webSocketRefused(done); });
+        checks.add("websocket-tls",
+                   [this](const Done& done) { webSocketTls(done); });
+
+        checks.start([this](const Vector<std::string>& failures)
+                     { finishAll(failures); });
     }
 
 private:
-    struct Step
-    {
-        std::string name;
-        std::function<void(const Done&)> run = [](const Done& done)
-        { done(skip("no check")); };
-    };
-
     template <typename Function>
     auto whileAlive(const Function& function) const
     {
-        auto token = std::weak_ptr<bool> {alive};
-
-        return [token, function](const auto&... args)
-        {
-            if (token.lock())
-                function(args...);
-        };
+        return checks.whileAlive(function);
     }
 
-    void runNext()
-    {
-        if (current == (int) steps.size())
-        {
-            finishAll();
-            return;
-        }
-
-        auto index = current;
-        auto finish = [this, index](const Result& result)
-        { finishStep(index, result); };
-        auto expire = [this, index]
-        { finishStep(index, fail("no answer within 60 s")); };
-
-        Threads::callAfter(stepTimeout, whileAlive(expire));
-        report("RUN " + steps[index].name);
-        steps[index].run(whileAlive(finish));
-    }
-
-    void finishStep(int index, const Result& result)
-    {
-        if (index != current)
-            return;
-
-        const auto& name = steps[index].name;
-        auto verdict = result.skipped ? "SKIP " : result.passed ? "PASS " : "FAIL ";
-        report(verdict + name + ": " + result.detail);
-
-        if (!result.passed)
-            failures.add(name);
-
-        ++current;
-        runNext();
-    }
-
-    void finishAll()
+    void finishAll(const Vector<std::string>& failures)
     {
         if (failures.empty())
         {
@@ -444,7 +380,7 @@ private:
         auto onResponse =
             [this, done, path, progress](const HTTP::Response& response)
         {
-            if (response.statusCode != 200 || !response.error.empty())
+            if (!response.succeeded())
                 return done(fail("download: " + describe(response)));
 
             auto size = static_cast<std::int64_t>(File {path}.size());
@@ -604,12 +540,7 @@ private:
         auto serverCallbacks = WebSocket::ServerCallbacks {};
         serverCallbacks.onMessage =
             [this](WebSocket::ClientId client, const WebSocket::Message& message)
-        {
-            if (message.type == WebSocket::MessageType::binary)
-                webSocketServer->sendBinary(client, message.data);
-            else
-                webSocketServer->send(client, message.data);
-        };
+        { webSocketServer->send(client, message); };
 
         webSocketServer.create(serverCallbacks);
 
@@ -627,12 +558,7 @@ private:
         callbacks.onOpen = [this, exchange](const std::string&)
         {
             for (const auto& message: exchange->expected)
-            {
-                if (message.type == WebSocket::MessageType::binary)
-                    webSocketClient->sendBinary(message.data);
-                else
-                    webSocketClient->send(message.data);
-            }
+                webSocketClient->send(message);
         };
         callbacks.onMessage = [this, exchange](const WebSocket::Message& message)
         {
@@ -753,17 +679,17 @@ private:
         tlsClient.create(tlsEchoUrl, callbacks);
     }
 
-    std::shared_ptr<bool> alive = std::make_shared<bool>(true);
     OutcomeCallback onOutcome = [](Outcome) {};
-    Vector<Step> steps;
-    Vector<std::string> failures;
-    int current = 0;
 
     OwningPointer<HTTP::Server> httpServer;
     OwningPointer<WebSocket::Server> webSocketServer;
     OwningPointer<WebSocket::Connection> webSocketClient;
     OwningPointer<WebSocket::Connection> refusedClient;
     OwningPointer<WebSocket::Connection> tlsClient;
+
+    Gallery::CheckSequence checks {
+        stepTimeout,
+        Gallery::Checks {[](bool, const std::string& line) { report(line); }}};
 };
 
 struct HelloNetwork

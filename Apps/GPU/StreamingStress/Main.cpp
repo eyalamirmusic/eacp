@@ -4,6 +4,7 @@
 #include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Graphics.h>
 
+#include <Gallery/Checks.h>
 #include <Gallery/Demo.h>
 #include <Gallery/HeadlessCheck.h>
 
@@ -572,27 +573,25 @@ int runCheck()
                                        isSteadyFrame(frame) ? "   steady" : ""));
     }
 
-    auto failures = 0;
+    auto checks = Gallery::Checks {};
 
     Console::print("\nnothing allocated on a steady frame");
     for (auto frame = 0; frame < records.size(); ++frame)
     {
-        if (!isSteadyFrame(frame) || records[frame].created == 0)
+        if (!isSteadyFrame(frame) || checks.count(records[frame].created == 0))
             continue;
 
         Console::print(Strings::format(
             "  frame {} created {} buffers", frame, records[frame].created));
-        ++failures;
     }
 
-    if (failures == 0)
+    if (checks.allPassed())
         Console::print("  every steady frame created 0");
 
     const auto arenas = view.vertices.bufferCount() + view.indices.bufferCount();
     const auto expected = 2 * StreamingBuffers::framesInFlight;
 
-    if (arenas != expected)
-        ++failures;
+    checks.count(arenas == expected);
 
     Console::print("\narenas folded back to one per pool");
     Console::print(
@@ -622,21 +621,18 @@ int runCheck()
                 continue;
 
             const auto brightness = cellBrightness(image, layout, id);
-            Console::print(
-                Strings::format("  cell {:5}  brightness {:.3f}{}",
-                                id,
-                                (double) brightness,
-                                brightness > 0.15f ? "" : "   <- background"));
-
-            if (brightness <= 0.15f)
-                ++failures;
+            const auto lit = checks.count(brightness > 0.15f);
+            Console::print(Strings::format("  cell {:5}  brightness {:.3f}{}",
+                                           id,
+                                           (double) brightness,
+                                           lit ? "" : "   <- background"));
         }
 
-    if (failures > 0)
+    if (const auto failures = checks.failureCount(); failures > 0)
     {
         Console::print(Strings::format(
             "\n{} check{} failed", failures, failures == 1 ? "" : "s"));
-        return 1;
+        return checks.exitCode();
     }
 
     Console::print("\nok");

@@ -36,6 +36,11 @@ void Response::setRedirect(const std::string& url, int status)
     headers["Location"] = url;
 }
 
+bool Response::succeeded() const
+{
+    return error.empty() && statusCode >= 200 && statusCode < 300;
+}
+
 bool Request::hasHeader(const std::string& key) const
 {
     for (auto& [k, v]: headers)

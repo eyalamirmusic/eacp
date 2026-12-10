@@ -826,6 +826,12 @@ void Server::sendBinary(ClientId client, std::string_view bytes)
     impl->sendTo(client, {std::string(bytes), MessageType::binary});
 }
 
+void Server::send(ClientId client, const Message& message)
+{
+    Threads::assertMainThread();
+    impl->sendTo(client, message);
+}
+
 void Server::broadcast(std::string_view text)
 {
     Threads::assertMainThread();

@@ -14,6 +14,9 @@ struct Response
     void setHeader(const std::string& key, const std::string& value);
     void setRedirect(const std::string& url, int status = 302);
 
+    // No error, and a 2xx status
+    bool succeeded() const;
+
     std::string content;
 
     // Server only: when set, the server sends this file as the body, read in

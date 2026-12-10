@@ -68,6 +68,10 @@ public:
     // Dropped for an id that is not connected
     void send(ClientId client, std::string_view text);
     void sendBinary(ClientId client, std::string_view bytes);
+
+    // As text or binary, by the message's type: a received one echoed as is
+    void send(ClientId client, const Message& message);
+
     void broadcast(std::string_view text);
     void close(ClientId client, int code = 1000, std::string_view reason = {});
 

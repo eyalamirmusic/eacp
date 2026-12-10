@@ -1,3 +1,4 @@
+#include <Gallery/Checks.h>
 #include <eacp/Core/Core.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Network/HTTP/HttpProtocol.h>
@@ -12,13 +13,8 @@ using namespace eacp;
 // the node-run suites cannot.
 namespace
 {
-using Done = std::function<void(bool passed, const std::string& detail)>;
-
-struct Check
-{
-    std::string name;
-    std::function<void(const Done&)> run = [](const Done&) {};
-};
+using Done = Gallery::CheckDone;
+using Gallery::CheckResult;
 
 constexpr auto answerLimit = Time::MS {10000};
 constexpr auto downloadSize = 300000;
@@ -49,24 +45,17 @@ std::string serverFromArguments()
         if (arg.starts_with("http://") || arg.starts_with("https://"))
             server = arg;
 
-    while (server.ends_with("/"))
-        server.pop_back();
-
-    return server;
+    return std::string {Strings::trimmedView(server, "/")};
 }
 
-void request(
-    const HTTP::Request& req,
-    std::function<std::pair<bool, std::string>(const HTTP::Response&)> judge,
-    const Done& done)
+void request(const HTTP::Request& req,
+             std::function<CheckResult(const HTTP::Response&)> judge,
+             const Done& done)
 {
     HTTP::asyncRequest(
         req,
         [judge = std::move(judge), done](const HTTP::Response& response)
-        {
-            auto [passed, detail] = judge(response);
-            done(passed, detail);
-        });
+        { done(judge(response)); });
 }
 } // namespace
 
@@ -82,6 +71,7 @@ struct HelloNetwork
             return;
         }
 
+        addChecks();
         Console::print(Strings::concat("HelloNetwork on ",
                                        Platform::name(),
                                        " against ",
@@ -89,13 +79,30 @@ struct HelloNetwork
                                        ", ",
                                        checks.size(),
                                        " checks"));
-        runNext();
+        checks.start([this](const Vector<std::string>& failed)
+                     { finish(failed.empty()); });
     }
 
-    ~HelloNetwork()
+    ~HelloNetwork() { HTTP::cancelAllAsyncRequests(); }
+
+    void addChecks()
     {
-        *alive = false;
-        HTTP::cancelAllAsyncRequests();
+        checks.add("a blocking call is refused",
+                   [this](const Done& d) { checkBlockingIsRefused(d); });
+        checks.add("GET", [this](const Done& d) { checkGet(d); });
+        checks.add("POST", [this](const Done& d) { checkPost(d); });
+        checks.add("404", [this](const Done& d) { checkNotFound(d); });
+        checks.add("timeout", [this](const Done& d) { checkTimeout(d); });
+        checks.add("followed redirects",
+                   [this](const Done& d) { checkFollowedRedirects(d); });
+        checks.add("unfollowed redirect",
+                   [this](const Done& d) { checkUnfollowedRedirect(d); });
+        checks.add("download and read back",
+                   [this](const Done& d) { checkDownload(d); });
+        checks.add("fetchAsync twice",
+                   [this](const Done& d) { checkOnlineResource(d); });
+        checks.add("WebSocket echo and close",
+                   [this](const Done& d) { checkWebSocket(d); });
     }
 
     std::string url(const std::string& path) const { return server + path; }
@@ -105,47 +112,11 @@ struct HelloNetwork
         return "ws" + server.substr(4) + path;
     }
 
-    void runNext()
-    {
-        if (next == checks.size())
-            return finish();
-
-        auto index = next++;
-        auto reported = std::make_shared<bool>(false);
-        auto report = [this, alive = alive, index, reported](
-                          bool passed, const std::string& detail)
-        {
-            if (!*alive || std::exchange(*reported, true))
-                return;
-
-            record(index, passed, detail);
-            Threads::callAsync(
-                [this, alive]
-                {
-                    if (*alive)
-                        runNext();
-                });
-        };
-
-        Threads::callAfter(answerLimit,
-                           [report] { report(false, "no answer in time"); });
-        checks[index].run(report);
-    }
-
-    void record(int index, bool passed, const std::string& detail)
-    {
-        failures += passed ? 0 : 1;
-        Console::print(Strings::concat(passed ? "  ok    " : "  FAIL  ",
-                                       checks[index].name,
-                                       detail.empty() ? "" : ": ",
-                                       detail));
-    }
-
-    void finish()
+    void finish(bool passed)
     {
         webSocket.reset();
-        Console::print(failures == 0 ? "PASS" : "FAIL");
-        Apps::quit(failures == 0 ? 0 : 1);
+        Console::print(passed ? "PASS" : "FAIL");
+        Apps::quit(passed ? 0 : 1);
     }
 
     void checkBlockingIsRefused(const Done& done) const
@@ -168,7 +139,7 @@ struct HelloNetwork
             fetchRefused = Strings::contains(e.what(), "eacp-core-nested-pump");
         }
 
-        done(refused && fetchRefused, response.error);
+        done({refused && fetchRefused, response.error});
     }
 
     void checkGet(const Done& done) const
@@ -182,9 +153,9 @@ struct HelloNetwork
                 auto passed = response.statusCode == 200
                               && response.content.starts_with("hello from ")
                               && custom == "custom-value";
-                return std::pair {passed,
-                                  describe(response) + ", X-Custom "
-                                      + (custom.empty() ? "hidden" : custom)};
+                return CheckResult {passed,
+                                    describe(response) + ", X-Custom "
+                                        + (custom.empty() ? "hidden" : custom)};
             },
             done);
     }
@@ -210,7 +181,7 @@ struct HelloNetwork
                 auto agent = Strings::contains(body, "HelloNetwork/1.0")
                                  ? "our User-Agent sent"
                                  : "our User-Agent replaced by the runtime's";
-                return std::pair {passed, describe(response) + ", " + agent};
+                return CheckResult {passed, describe(response) + ", " + agent};
             },
             done);
     }
@@ -221,9 +192,9 @@ struct HelloNetwork
             HTTP::Request {url("/status?code=404")},
             [](const HTTP::Response& response)
             {
-                return std::pair {response.statusCode == 404
-                                      && response.error.empty(),
-                                  describe(response)};
+                return CheckResult {response.statusCode == 404
+                                        && response.error.empty(),
+                                    describe(response)};
             },
             done);
     }
@@ -237,8 +208,8 @@ struct HelloNetwork
             req,
             [](const HTTP::Response& response)
             {
-                return std::pair {response.error == HTTP::timedOutError(),
-                                  describe(response)};
+                return CheckResult {response.error == HTTP::timedOutError(),
+                                    describe(response)};
             },
             done);
     }
@@ -249,7 +220,7 @@ struct HelloNetwork
             HTTP::Request {url("/chain?n=3")},
             [](const HTTP::Response& response)
             {
-                return std::pair {
+                return CheckResult {
                     response.statusCode == 200
                         && Strings::contains(response.content, R"("path":"/echo")"),
                     describe(response)};
@@ -272,7 +243,7 @@ struct HelloNetwork
                 auto detail = hidden     ? "hidden by the runtime, as a browser does"
                               : returned ? "returned whole, as node does"
                                          : describe(response);
-                return std::pair {hidden || returned, std::string {detail}};
+                return CheckResult {hidden || returned, std::string {detail}};
             },
             done);
     }
@@ -288,9 +259,9 @@ struct HelloNetwork
             [path = download.filePath, done](const HTTP::Response& r)
             {
                 auto readBack = Files::readFile(path);
-                done(r.statusCode == 200 && readBack == pattern(downloadSize),
-                     Strings::format(
-                         "{}, {} bytes read back", describe(r), readBack.size()));
+                done({r.statusCode == 200 && readBack == pattern(downloadSize),
+                      Strings::format(
+                          "{}, {} bytes read back", describe(r), readBack.size())});
             });
     }
 
@@ -306,15 +277,15 @@ struct HelloNetwork
         auto second = [options, done](const OnlineResource::Result& first)
         {
             if (!first.ok || !first.downloaded)
-                return done(false, "first fetch: " + first.error);
+                return done(Gallery::fail("first fetch: " + first.error));
 
             auto again = options;
             again.onFinished = [done](const OnlineResource::Result& result)
             {
-                done(result.ok && !result.downloaded,
-                     result.ok
-                         ? (result.downloaded ? "downloaded again" : "kept on 304")
-                         : result.error);
+                done({result.ok && !result.downloaded,
+                      result.ok
+                          ? (result.downloaded ? "downloaded again" : "kept on 304")
+                          : result.error});
             };
             OnlineResource::fetchAsync(again);
         };
@@ -333,38 +304,22 @@ struct HelloNetwork
             echoed = message.data;
             webSocket->close(1000, "bye");
         };
-        callbacks.onError = [done](const std::string& error) { done(false, error); };
+        callbacks.onError = [done](const std::string& error)
+        { done(Gallery::fail(error)); };
         callbacks.onClose = [this, done](const WebSocket::CloseStatus& status)
         {
-            done(echoed == "hello" && status.code == 1000,
-                 Strings::format(
-                     "echoed \"{}\", closed with {}", echoed, status.code));
+            done({echoed == "hello" && status.code == 1000,
+                  Strings::format(
+                      "echoed \"{}\", closed with {}", echoed, status.code)});
         };
 
         webSocket.create(webSocketUrl("/ws"), callbacks);
     }
 
     std::string server = serverFromArguments();
-    std::shared_ptr<bool> alive = std::make_shared<bool>(true);
     OwningPointer<WebSocket::Connection> webSocket;
     std::string echoed;
-    int next = 0;
-    int failures = 0;
-
-    Vector<Check> checks {
-        {"a blocking call is refused",
-         [this](const Done& d) { checkBlockingIsRefused(d); }},
-        {"GET", [this](const Done& d) { checkGet(d); }},
-        {"POST", [this](const Done& d) { checkPost(d); }},
-        {"404", [this](const Done& d) { checkNotFound(d); }},
-        {"timeout", [this](const Done& d) { checkTimeout(d); }},
-        {"followed redirects", [this](const Done& d) { checkFollowedRedirects(d); }},
-        {"unfollowed redirect",
-         [this](const Done& d) { checkUnfollowedRedirect(d); }},
-        {"download and read back", [this](const Done& d) { checkDownload(d); }},
-        {"fetchAsync twice", [this](const Done& d) { checkOnlineResource(d); }},
-        {"WebSocket echo and close", [this](const Done& d) { checkWebSocket(d); }},
-    };
+    Gallery::CheckSequence checks {answerLimit};
 };
 
 int main(int argc, char* argv[])

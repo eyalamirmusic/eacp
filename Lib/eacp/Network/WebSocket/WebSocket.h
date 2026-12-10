@@ -85,6 +85,9 @@ public:
     void send(std::string_view text);
     void sendBinary(std::string_view bytes);
 
+    // As text or binary, by the message's type: a received one echoed as is
+    void send(const Message& message);
+
     // Starts the closing handshake. Before open it abandons the attempt,
     // reporting onClose with 1006 and no onError. A browser lets a script
     // send only 1000 and 3000-4999, so on the web any other code goes as 1000.

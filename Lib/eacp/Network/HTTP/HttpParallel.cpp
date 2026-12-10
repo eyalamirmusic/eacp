@@ -46,10 +46,7 @@ RangeProbe probeRangeSupport(const Request& req)
     auto probe = RangeProbe();
     probe.headers = response.headers;
 
-    auto succeeded = response.error.empty() && response.statusCode >= 200
-                     && response.statusCode < 300;
-
-    if (!succeeded)
+    if (!response.succeeded())
         return probe;
 
     probe.supportsRanges =

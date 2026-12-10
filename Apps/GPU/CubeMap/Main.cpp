@@ -3,6 +3,7 @@
 #include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Graphics.h>
 
+#include <Gallery/Checks.h>
 #include <Gallery/Demo.h>
 #include <Gallery/HeadlessCheck.h>
 
@@ -725,7 +726,9 @@ int printAxisChecks(CubeMapView& view)
     Console::print(
         "\ncamera  sky ahead         ball centre       v down  u leftward");
 
-    auto failures = 0;
+    auto checks = Gallery::Checks {};
+    auto verdict = [&checks](bool passed)
+    { return checks.count(passed) ? "ok" : "FAIL"; };
 
     for (auto axis = 0; axis < 6; ++axis)
     {
@@ -749,14 +752,6 @@ int printAxisChecks(CubeMapView& view)
         auto left = bandMean(image, 0, 0, band, size);
         auto right = bandMean(image, size - band, 0, size, size);
 
-        auto skyOk = skyFace == ahead;
-        auto ballOk = ballFace == axis;
-        auto verticalOk = top > bottom;
-        auto horizontalOk = left > right;
-
-        failures += (int) (!skyOk) + (int) (!ballOk) + (int) (!verticalOk)
-                    + (int) (!horizontalOk);
-
         auto nameOf = [](int face) { return face < 0 ? "--" : skyFaces[face].name; };
 
         Console::print(Strings::format(
@@ -764,17 +759,18 @@ int printAxisChecks(CubeMapView& view)
             skyFaces[axis].name,
             nameOf(skyFace),
             skyFaces[ahead].name,
-            skyOk ? "ok" : "FAIL",
+            verdict(skyFace == ahead),
             nameOf(ballFace),
             skyFaces[axis].name,
-            ballOk ? "ok" : "FAIL",
-            verticalOk ? "ok" : "FAIL",
-            horizontalOk ? "ok" : "FAIL"));
+            verdict(ballFace == axis),
+            verdict(top > bottom),
+            verdict(left > right)));
     }
 
-    Console::print(Strings::format("\n{} of 24 checks failed", failures));
+    Console::print(
+        Strings::format("\n{} of 24 checks failed", checks.failureCount()));
 
-    return failures == 0 ? 0 : 1;
+    return checks.exitCode();
 }
 
 // What stands in for looking at the window. Everything on screen here is one

@@ -1,3 +1,4 @@
+#include <Gallery/Checks.h>
 #include <Gallery/Demo.h>
 #include <Miro/Reflect.h>
 #include <eacp/Core/App/Args.h>
@@ -27,15 +28,14 @@ EACP_DEMO(BasicHttp)
     if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
         return *code;
 
-    while (server.ends_with("/"))
-        server.pop_back();
+    server = std::string {eacp::Strings::trimmedView(server, "/")};
 
     auto req = eacp::HTTP::Request(server + "/post");
 
     req.type = "POST";
     req.headers["Content-Type"] = "application/json";
 
-    auto failures = 0;
+    auto checks = eacp::Gallery::Checks {};
 
     for (int index = 0; index < 10; ++index)
     {
@@ -45,16 +45,11 @@ EACP_DEMO(BasicHttp)
         auto res = req.perform();
         eacp::Console::print(res.content);
 
-        if (!res.error.empty() || res.statusCode != 200)
-        {
-            eacp::Console::print(
-                eacp::Strings::format("request {} failed: status {} {}",
-                                      index,
-                                      res.statusCode,
-                                      res.error));
-            ++failures;
-        }
+        checks.expect(
+            res.succeeded(),
+            eacp::Strings::format(
+                "request {}: status {} {}", index, res.statusCode, res.error));
     }
 
-    return failures == 0 ? 0 : 1;
+    return checks.exitCode();
 }

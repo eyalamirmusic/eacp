@@ -300,6 +300,7 @@ become U+FFFD, one per maximal subpart) and none failing:
   in an executable linking `eacp-core-nested-pump`; apps use the async calls)
 - `downloadFile(req, path)` — stream a response to a file, resumable
 - `asyncRequest` / `asyncDownload` (`HttpAsync.h`) — callback on the main thread
+- `Response::succeeded()` — no error and a 2xx status
 - `Request::post`, `addFormField`, `addFileField`, `addFileBytes` — multipart body
 - `URL` — `parse`, `addParameter`, `getParameter`, `query`, `toString`
 - `urlEncode` / `urlDecode` / `parseQueryString` / `parseQueryParameters`
@@ -321,8 +322,10 @@ become U+FFFD, one per maximal subpart) and none failing:
 The servers, `TCP` and `IPC` (here and under HTTP above) need
 `EACP_HAS_SOCKETS`, which the web lacks.
 
-- `WebSocket::Connection` — `send`, `sendBinary`, `close`, `Callbacks`
-- `WebSocket::Server` — `listen`, `send`, `broadcast`, `close`, `clientCount`
+- `WebSocket::Connection` — `send`, `sendBinary`, `close`, `Callbacks`;
+  `send(Message)` goes as text or binary by the message's type
+- `WebSocket::Server` — `listen`, `send`, `broadcast`, `close`, `clientCount`;
+  `send(client, Message)` likewise
 - `TCP::Connection` / `TCP::Listener` — `connect`, `send`, `receiveLine`, `accept`
 - `IPC::Messenger` / `MessageServer` — named local message channel
 - `IPC::Lock` / `ScopedLock` — named cross-process lock

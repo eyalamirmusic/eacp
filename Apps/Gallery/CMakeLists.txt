@@ -1,12 +1,15 @@
 # The example gallery (Gallery.cmake): eacp-gallery, the code behind its main()
 # and the helpers more than one demo used to carry a copy of, linked by the
-# gallery and every demo built as an app of its own (Android, iOS), never by
-# Lib or Tests; and the Gallery
+# gallery, every demo built as an app of its own (Android, iOS) and the
+# HelloNetwork apps of Apps/Web and Apps/Android, never by Lib or Tests; and the
+# Gallery
 # executable itself, with its launcher window, which every module's demos are
 # linked into.
 add_library(eacp-gallery STATIC)
 
 target_sources(eacp-gallery PRIVATE
+        Checks.cpp
+        Checks.h
         Demo.cpp
         Demo.h
         HeadlessCheck.cpp

@@ -233,11 +233,7 @@ int runEchoServer(std::uint16_t port)
         [&live](WebSocket::ClientId id, const WebSocket::Message& message)
     {
         Console::print("server: echoing " + described(message) + " to " + named(id));
-
-        if (message.type == WebSocket::MessageType::binary)
-            live->sendBinary(id, message.data);
-        else
-            live->send(id, message.data);
+        live->send(id, message);
     };
 
     callbacks.onDisconnect =

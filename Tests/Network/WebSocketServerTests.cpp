@@ -1158,6 +1158,53 @@ auto tServerEchoesForTheClient =
     check(!record.reentered);
 };
 
+auto tServerSendsAMessageByItsType =
+    test("WebSocketServer/sendsAMessageAsTheTypeItCarries") = []
+{
+    if (webSocketServerClientSkipped())
+        return;
+
+    auto record = WebSocketServerRecord();
+    auto server = std::unique_ptr<Server>();
+
+    auto callbacks = record.callbacks();
+    auto heard = callbacks.onMessage;
+
+    callbacks.onMessage = [&](ClientId id, const Message& message)
+    {
+        heard(id, message);
+        server->send(id, message);
+    };
+
+    server = std::make_unique<Server>(std::move(callbacks));
+    check(server->listen(0));
+
+    auto client = WebSocketServerClientRecord();
+    auto connection = webSocketServerConnect(webSocketServerUrl(*server), client);
+    check(webSocketServerClientOpened(client));
+
+    auto sent = Vector<Message> {
+        {"as text", MessageType::text},
+        {std::string("\x00\xff\x01", 3), MessageType::binary},
+        {"", MessageType::binary},
+    };
+
+    for (const auto& message: sent)
+        connection->send(message);
+
+    auto allBack = [&] { return client.messages.size() == sent.size(); };
+    check(webSocketServerPumpUntil(allBack));
+
+    for (auto i = 0; i < sent.size(); ++i)
+    {
+        check(record.messages[i].second.type == sent[i].type);
+        check(client.messages[i].type == sent[i].type);
+        check(client.messages[i].data == sent[i].data);
+    }
+
+    check(client.errors == 0);
+};
+
 auto tServerCarriesThreeMegabytes =
     test("WebSocketServer/carriesThreeMegabytesBothWays") = []
 {

@@ -25,8 +25,7 @@ EACP_DEMO(OnlineResourceDemo)
     if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
         return *code;
 
-    while (server.ends_with("/"))
-        server.pop_back();
+    server = std::string {Strings::trimmedView(server, "/")};
 
     auto res = OnlineResource::fetch({.info = {.url = server + "/robots.txt"}});
     LOG(res->read());
