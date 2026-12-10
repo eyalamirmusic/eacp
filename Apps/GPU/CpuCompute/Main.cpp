@@ -2,6 +2,7 @@
 #include <eacp/Core/Platform/Platform.h>
 #include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Console.h>
+#include <eacp/Core/Utils/Containers.h>
 #include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
@@ -12,7 +13,6 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
-#include <vector>
 
 namespace CpuComputeDemo
 {
@@ -53,7 +53,7 @@ struct CrossfadeKernel final : ComputeProgram
     EACP_SHADER(left, right, output, blend, gain)
 };
 
-using Floats = std::vector<float>;
+using Floats = Vector<float>;
 
 double millisPerRun(const std::function<void()>& run)
 {
@@ -69,10 +69,10 @@ double millisPerRun(const std::function<void()>& run)
 
 Floats makeSignal(float frequency)
 {
-    auto values = Floats((std::size_t) elementCount);
+    auto values = Floats(elementCount);
 
     for (auto i = 0; i < elementCount; ++i)
-        values[(std::size_t) i] = 1.5f * std::sin((float) i * frequency);
+        values[i] = 1.5f * std::sin((float) i * frequency);
 
     return values;
 }
@@ -118,24 +118,24 @@ double runOnCpuThreads(CpuCompute::Executor& executor,
                        const CpuCompute::Bindings& bindings,
                        int threadCount)
 {
-    auto workspaces = std::vector<CpuCompute::Workspace> {};
+    auto workspaces = Vector<CpuCompute::Workspace> {};
 
     for (auto k = 0; k < threadCount; ++k)
-        workspaces.emplace_back(executor.plan());
+        workspaces.create(executor.plan());
 
     return millisPerRun(
         [&]
         {
             auto prepared = executor.prepareDispatch(bindings, elementCount);
             auto each = (prepared.groupCount() + threadCount - 1) / threadCount;
-            auto workers = std::vector<Threads::Thread> {};
+            auto workers = Vector<Threads::Thread> {};
 
             for (auto k = 0; k < threadCount; ++k)
-                workers.emplace_back(
+                workers.create(
                     [&, k]
                     {
                         executor.dispatchGroups(
-                            prepared, k * each, each, workspaces[(std::size_t) k]);
+                            prepared, k * each, each, workspaces[k]);
                     });
 
             for (auto& worker: workers)
@@ -148,8 +148,7 @@ float maxDifference(const Floats& a, const Floats& b)
     auto largest = 0.f;
 
     for (auto i = 0; i < elementCount; ++i)
-        largest =
-            std::max(largest, std::abs(a[(std::size_t) i] - b[(std::size_t) i]));
+        largest = std::max(largest, std::abs(a[i] - b[i]));
 
     return largest;
 }
@@ -206,8 +205,8 @@ void runCpuCompute(bool forceCpuOnly)
                         plan.groupsPerBatch(),
                         plan.footprintBytes()));
 
-    auto onCpu = Floats((std::size_t) elementCount);
-    auto onThreads = Floats((std::size_t) elementCount);
+    auto onCpu = Floats(elementCount);
+    auto onThreads = Floats(elementCount);
     auto bindings = CpuCompute::Bindings {};
     bindings.set(kernel.left, left);
     bindings.set(kernel.right, right);
@@ -247,7 +246,7 @@ void runCpuCompute(bool forceCpuOnly)
         return;
     }
 
-    auto onGpu = Floats((std::size_t) elementCount);
+    auto onGpu = Floats(elementCount);
     auto gpuMillis = runOnGpu(kernel, left, right, onGpu);
     Console::print(Strings::format(
         "  gpu, commit and wait       {:8.3f} ms per dispatch\n", gpuMillis));
