@@ -128,11 +128,7 @@ bool isGreen(const Texture& texture)
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.title = "eacp web present tests";
-    options.width = 64;
-    options.height = 64;
-    return options;
+    return {.title = "eacp web present tests", .width = 64, .height = 64};
 }
 } // namespace
 

@@ -127,12 +127,7 @@ bool matchesPixels(int reported, float points, float scale)
 
 Graphics::WindowOptions windowSized(int width, int height)
 {
-    auto options = Graphics::WindowOptions {};
-    options.title = "eacp present tests";
-    options.width = width;
-    options.height = height;
-
-    return options;
+    return {.title = "eacp present tests", .width = width, .height = height};
 }
 
 void showWith(Graphics::Window& window, Graphics::View& view)
