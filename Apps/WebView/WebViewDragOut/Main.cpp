@@ -96,16 +96,12 @@ private:
     WebView::DraggableFileList fileList;
 };
 
-struct MyApp
+struct MyApp : BridgedWebViewApp<DragOutApi>
 {
-    MyApp() { setApplicationMenuBar(buildDefaultWebViewMenuBar(), window); }
-
-    // api declared first -> destructed last (after the bridge tears down its
-    // handlers/listeners, which hold &api).
-    DragOutApi api;
-    WebView webView {dragOutOptions()};
-    WebViewBridge transport {webView, api};
-    Window window {webView};
+    MyApp()
+        : BridgedWebViewApp(dragOutOptions())
+    {
+    }
 };
 } // namespace WebViewDragOutDemo
 

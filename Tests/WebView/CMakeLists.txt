@@ -71,6 +71,11 @@ endif ()
 #                           the page coming back after its content process is
 #                           killed, through KillContentProcess-<platform>;
 #                           Apple and Windows only
+#   BridgedWebViewWindowTests
+#                           the app shell's api reached from the page through
+#                           its bridge, and its window showing its view
+#   PopupWindowsTests       window.open popups given windows of their own and
+#                           released when they close
 #
 # The WPE backend adds WpeFrameTests-Linux.cpp, its frame conversion and the
 # GLib pump. UserAgentTests' popup cases and RenderToImageAsyncTests'
@@ -79,8 +84,10 @@ endif ()
 # (still headless: eacp-webview-test-main forces it) and fail without one.
 if (TARGET eacp-webview-test-main)
     list(APPEND webview_test_sources
+            BridgedWebViewWindowTests.cpp
             CommandDispatchTests.cpp
             OffscreenAnimationTests.cpp
+            PopupWindowsTests.cpp
             RenderToImageAsyncTests.cpp
             SnapshotDeadlineTests.cpp
             StreamingPumpTests.cpp

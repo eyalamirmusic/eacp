@@ -10,15 +10,15 @@ namespace
 using namespace eacp;
 using namespace Graphics;
 
-struct PluginApp
+struct PluginApp : BridgedWebViewWindow<WebViewReactAnimDemo::Api::Clock>
 {
-    PluginApp() { window.setTitle("WebViewReactAnim (plugin)"); }
+    PluginApp()
+        : BridgedWebViewWindow(embeddedOptions("ReactAnimApp"))
+    {
+        window.setTitle("WebViewReactAnim (plugin)");
+    }
 
-    WebViewReactAnimDemo::Api::Clock clock;
-    WebView webView {embeddedOptions("ReactAnimApp")};
-    WebViewBridge transport {webView, clock};
-    Window window {webView};
-    Threads::Timer timer {[&] { clock.update(); }, 120};
+    Threads::Timer timer {[this] { api.update(); }, 120};
 };
 
 OwningPointer<PluginApp> app;

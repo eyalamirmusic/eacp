@@ -88,7 +88,7 @@ auto tPrefixedInvokeReachesNestedCommand =
 {
     check(driver().waitFor(greetingSelector));
     check(driver().text(greetingSelector) == "hello world");
-    check(app().root.nested.greetedName() == "world");
+    check(app().api.nested.greetedName() == "world");
 };
 
 // The subscribe path, driven from C++ so it is independent of the invoke path:
@@ -97,7 +97,7 @@ auto tPrefixedInvokeReachesNestedCommand =
 auto tPrefixedSubscriptionReceivesNestedEvent =
     test("SubApi/prefixedSubscriptionReceivesNestedEvent") = []
 {
-    app().root.nested.publishTick(7);
+    app().api.nested.publishTick(7);
 
     check(driver().waitFor(tickSelector));
     check(driver().text(tickSelector) == "7");
@@ -116,7 +116,7 @@ auto tPrefixedSubscriptionReceivesNestedEvent =
 auto tSubscriptionMadeBeforeConfigureIsRebound =
     test("SubApi/subscriptionMadeBeforeConfigureIsRebound") = []
 {
-    app().root.nested.publishTick(9);
+    app().api.nested.publishTick(9);
 
     check(driver().waitFor(earlyTickSelector));
     check(driver().text(earlyTickSelector) == "9");

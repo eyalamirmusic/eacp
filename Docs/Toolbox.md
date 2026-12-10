@@ -345,6 +345,17 @@ Built wherever `eacp-graphics` is (Linux and Android included, no
 - `isValidImageSize(width, height)` — both positive and `w * h * 4` fits an int
 - `resizeBilinear`, `warpAffineInverse`, `mirroredCrop` — OpenCV-exact resampling
 
+## WebView apps — `WebView/WebView/` (`eacp::Graphics`)
+
+- `BridgedWebViewWindow<Api>` (`BridgedWebViewWindow.h`) — `api`, `webView`,
+  `transport` (the `WebViewBridge` between them) and `window`, declared so the
+  api outlives the bridge; derive to add members (a timer driving the api).
+  `BridgedWebViewApp<Api>` adds the default WebView menu bar, for an app's own
+  window rather than a plugin's
+- `PopupWindows(webView, options)` (`PopupWindows.h`) — every `window.open`
+  popup in a window of its own built from `options()`, released when the page
+  or the user closes it; declare it after the WebView
+
 ## ea_data_structures (`EA::`, re-exported into `eacp`)
 
 - `Vector<T>` — `add`, `create`, `insert`, `contains`, `addIfNotThere`,

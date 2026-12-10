@@ -9,16 +9,13 @@ namespace WebViewEmbedDemo
 using namespace eacp;
 using namespace Graphics;
 
-struct MyApp
+struct MyApp : BridgedWebViewApp<Api::ParametersApi>
 {
-    MyApp() { setApplicationMenuBar(buildDefaultWebViewMenuBar(), window); }
+    MyApp()
+        : BridgedWebViewApp(embeddedOptions("WebViewEmbedApp"))
+    {
+    }
 
-    // params declared first → destructed last (after the transport's
-    // bridge has torn down its listeners and handlers).
-    Api::ParametersApi params;
-    WebView webView {embeddedOptions("WebViewEmbedApp")};
-    WebViewBridge transport {webView, params};
-    Window window {webView};
-    Threads::Timer timer {[this] { params.advanceTick(); }, 30};
+    Threads::Timer timer {[this] { api.advanceTick(); }, 30};
 };
 } // namespace WebViewEmbedDemo

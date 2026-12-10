@@ -8,70 +8,23 @@ namespace EmbeddedPopupsDemo
 using namespace eacp;
 using namespace Graphics;
 
-struct PopupWindow final
+WindowOptions childWindowOptions()
 {
-    PopupWindow(EA::OwningPointer<WebView> popup,
-                std::function<void(PopupWindow*)> onClose)
-        : closeHandler(std::move(onClose))
-        , webView(std::move(popup))
-        , window(*webView, makeWindowOptions())
-    {
-        webView->onClose = [this]() { requestClose(); };
-    }
-
-    std::function<void(PopupWindow*)> closeHandler;
-    EA::OwningPointer<WebView> webView;
-    bool closing = false;
-    Window window;
-
-private:
-    WindowOptions makeWindowOptions()
-    {
-        auto opts = WindowOptions {};
-        opts.title = "Child window";
-        opts.width = 420;
-        opts.height = 320;
-        opts.isPrimary = false;
-        opts.onQuit = [this]() { requestClose(); };
-        return opts;
-    }
-
-    void requestClose()
-    {
-        if (closing)
-            return;
-        closing = true;
-        if (closeHandler)
-            closeHandler(this);
-    }
-};
+    auto opts = WindowOptions {};
+    opts.title = "Child window";
+    opts.width = 420;
+    opts.height = 320;
+    return opts;
+}
 
 struct ParentView final : View
 {
-    ParentView()
-    {
-        webView.onNewWindowRequested =
-            [this](EA::OwningPointer<WebView> popup, const std::string&)
-        {
-            openPopup(std::move(popup));
-            return true;
-        };
-        addChildren({webView});
-    }
+    ParentView() { addChildren({webView}); }
 
     void resized() override { scaleToFit({webView}); }
 
-    void openPopup(EA::OwningPointer<WebView> popupWebView)
-    {
-        popups.createNew(std::move(popupWebView),
-                         [this](PopupWindow* p)
-                         { Threads::callAsync([this, p]() { closePopup(p); }); });
-    }
-
-    void closePopup(PopupWindow* popup) { popups.removeItem(*popup); }
-
     WebView webView {embeddedOptions("EmbeddedPopupsApp")};
-    EA::OwnedVector<PopupWindow> popups;
+    PopupWindows popups {webView, childWindowOptions};
 };
 } // namespace EmbeddedPopupsDemo
 

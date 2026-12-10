@@ -90,7 +90,7 @@ auto tStoreFetchUsesConfiguredPrefix =
 auto tStoreSubscriptionReceivesPrefixedEvent =
     test("SubApiReact/storeSubscriptionReceivesPrefixedEvent") = []
 {
-    app().root.nested.publishCounter(7);
+    app().api.nested.publishCounter(7);
 
     check(driver().waitFor(counterShowing(7)));
 };
@@ -101,7 +101,7 @@ auto tStoreSubscriptionReceivesPrefixedEvent =
 auto tEffectSubscriptionReceivesPrefixedEvent =
     test("SubApiReact/effectSubscriptionReceivesPrefixedEvent") = []
 {
-    app().root.nested.publishPulse(3);
+    app().api.nested.publishPulse(3);
 
     check(driver().waitFor(pulseShowing(3)));
 };

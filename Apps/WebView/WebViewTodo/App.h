@@ -7,17 +7,11 @@ namespace WebViewTodoDemo
 {
 using namespace eacp;
 
-struct MyApp
+struct MyApp : Graphics::BridgedWebViewApp<Api::TodosApi>
 {
     MyApp()
+        : BridgedWebViewApp(Graphics::embeddedOptions("TodoApp"))
     {
-        Graphics::setApplicationMenuBar(Graphics::buildDefaultWebViewMenuBar(),
-                                        window);
     }
-
-    Api::TodosApi todos;
-    Graphics::WebView webView {Graphics::embeddedOptions("TodoApp")};
-    Graphics::WebViewBridge transport {webView, todos};
-    Graphics::Window window {webView};
 };
 } // namespace WebViewTodoDemo

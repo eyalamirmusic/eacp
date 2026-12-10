@@ -7,17 +7,11 @@ namespace WebViewSubApiDemo
 {
 using namespace eacp;
 
-struct MyApp
+struct MyApp : Graphics::BridgedWebViewApp<Api::RootApi>
 {
     MyApp()
+        : BridgedWebViewApp(Graphics::embeddedOptions("SubApiApp"))
     {
-        Graphics::setApplicationMenuBar(Graphics::buildDefaultWebViewMenuBar(),
-                                        window);
     }
-
-    Api::RootApi root;
-    Graphics::WebView webView {Graphics::embeddedOptions("SubApiApp")};
-    Graphics::WebViewBridge transport {webView, root};
-    Graphics::Window window {webView};
 };
 } // namespace WebViewSubApiDemo
