@@ -5,79 +5,23 @@
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/WebView/WebView.h>
 
+#include <Gallery/DemoButton.h>
+
 #include <optional>
 
 namespace WebViewToggleDemo
 {
 using namespace eacp;
 
-// A push button drawn by the framework itself, so the window's chrome stays
-// fully native while the web content comes and goes.
-struct ToggleButton final : Graphics::View
+inline Gallery::DemoButtonColors toggleButtonColors()
 {
-    ToggleButton()
-    {
-        setHandlesMouseEvents(true);
-        setMouseCursor(Graphics::MouseCursor::PointingHand);
-    }
-
-    void setText(std::string newText)
-    {
-        text = std::move(newText);
-        repaint();
-    }
-
-    void paint(Graphics::Context& g) override
-    {
-        auto bounds = getLocalBounds();
-
-        auto fill = pressed   ? Graphics::Color {0.24f, 0.42f, 0.70f, 1.0f}
-                    : hovered ? Graphics::Color {0.40f, 0.66f, 0.98f, 1.0f}
-                              : Graphics::Color {0.33f, 0.56f, 0.90f, 1.0f};
-
-        g.setColor(fill);
-        g.fillRoundedRect(bounds, 8.0f);
-
-        g.setColor(Graphics::Color {1.0f, 1.0f, 1.0f, 0.95f});
-        g.drawText(text, {14.0f, bounds.h * 0.5f + 4.5f}, font);
-    }
-
-    void mouseEntered(const Graphics::MouseEvent&) override
-    {
-        hovered = true;
-        repaint();
-    }
-
-    void mouseExited(const Graphics::MouseEvent&) override
-    {
-        hovered = false;
-        pressed = false;
-        repaint();
-    }
-
-    void mouseDown(const Graphics::MouseEvent&) override
-    {
-        pressed = true;
-        repaint();
-    }
-
-    void mouseUp(const Graphics::MouseEvent& event) override
-    {
-        pressed = false;
-        repaint();
-
-        if (getLocalBounds().contains(event.pos))
-            onClick();
-    }
-
-    std::function<void()> onClick = [] {};
-
-    std::string text = "Open WebView";
-    Graphics::Font font {
-        Graphics::FontOptions().withName("Helvetica-Bold").withSize(13.0f)};
-    bool hovered = false;
-    bool pressed = false;
-};
+    auto colors = Gallery::DemoButtonColors {};
+    colors.normal = {0.33f, 0.56f, 0.90f, 1.0f};
+    colors.hovered = {0.40f, 0.66f, 0.98f, 1.0f};
+    colors.pressed = {0.24f, 0.42f, 0.70f, 1.0f};
+    colors.text = {1.0f, 1.0f, 1.0f, 0.95f};
+    return colors;
+}
 
 // ephemeralSession ties the page's network session to the WebView, so on
 // macOS the WebKit Networking helper process is destroyed with it instead
@@ -109,6 +53,8 @@ struct ToggleRoot final : Graphics::View
     ToggleRoot()
     {
         addSubview(button);
+        button.setText("Open WebView");
+        button.setColors(toggleButtonColors());
         button.onClick = [this] { toggle(); };
     }
 
@@ -202,7 +148,9 @@ struct ToggleRoot final : Graphics::View
         return "Click the button to create a WebView + bridge dynamically";
     }
 
-    ToggleButton button;
+    // A push button drawn by the framework itself, so the window's chrome
+    // stays fully native while the web content comes and goes.
+    Gallery::DemoButton button;
     std::optional<WebPanel> panel;
     int openCount = 0;
     Graphics::Font statusFont {

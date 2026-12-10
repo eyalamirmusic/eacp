@@ -1,6 +1,7 @@
 #include <eacp/WebView/WebView.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/DemoButton.h>
 
 namespace UserAgentDemo
 {
@@ -66,65 +67,6 @@ std::string demoPage()
 }
 } // namespace
 
-struct Button final : View
-{
-    Button()
-    {
-        setHandlesMouseEvents(true);
-        setMouseCursor(MouseCursor::PointingHand);
-    }
-
-    void setText(std::string newText)
-    {
-        text = std::move(newText);
-        repaint();
-    }
-
-    void setSelected(bool shouldBeSelected)
-    {
-        selected = shouldBeSelected;
-        repaint();
-    }
-
-    void paint(Context& g) override
-    {
-        auto fill = selected  ? Color {0.24f, 0.42f, 0.70f, 1.f}
-                    : hovered ? Color::white(0.16f)
-                              : Color::white(0.10f);
-
-        g.setColor(fill);
-        g.fillRoundedRect(getLocalBounds(), 7.f);
-
-        g.setColor(Color::white(selected ? 0.98f : 0.72f));
-        g.drawText(text, {12.f, getLocalBounds().h * 0.5f + 4.5f}, font);
-    }
-
-    void mouseEntered(const MouseEvent&) override
-    {
-        hovered = true;
-        repaint();
-    }
-
-    void mouseExited(const MouseEvent&) override
-    {
-        hovered = false;
-        repaint();
-    }
-
-    void mouseUp(const MouseEvent& event) override
-    {
-        if (getLocalBounds().contains(event.pos))
-            onClick();
-    }
-
-    std::function<void()> onClick = [] {};
-
-    std::string text;
-    Font font {FontOptions().withName("Helvetica-Bold").withSize(12.f)};
-    bool hovered = false;
-    bool selected = false;
-};
-
 struct DemoRoot final : View
 {
     DemoRoot()
@@ -132,6 +74,7 @@ struct DemoRoot final : View
         for (auto i = 0; i < presets.size(); ++i)
         {
             presetButtons[i].setText(presets[i].name);
+            presetButtons[i].setFontSize(12.f);
             presetButtons[i].onClick = [this, i] { selectPreset(i); };
             addSubview(presetButtons[i]);
         }
@@ -237,8 +180,8 @@ private:
                "request does to it";
     }
 
-    Button presetButtons[presets.size()];
-    Button inlineButton;
+    Gallery::DemoButton presetButtons[presets.size()];
+    Gallery::DemoButton inlineButton;
     std::optional<WebView> webView;
     std::string declinedURL;
     int presetIndex = 0;

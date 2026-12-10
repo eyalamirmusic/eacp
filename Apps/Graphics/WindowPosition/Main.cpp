@@ -1,6 +1,7 @@
 #include <eacp/Graphics/Graphics.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/DemoButton.h>
 
 namespace WindowPositionDemo
 {
@@ -19,54 +20,6 @@ using namespace Graphics;
 // The pair is what lets an app put a window back where it was left: read
 // getPosition on the way out, hand it to WindowOptions::initialPosition on the
 // way in (that one also clamps to the display, which setPosition does not).
-
-struct Button final : View
-{
-    Button()
-    {
-        setHandlesMouseEvents(true);
-        setMouseCursor(MouseCursor::PointingHand);
-    }
-
-    void setText(std::string newText)
-    {
-        text = std::move(newText);
-        repaint();
-    }
-
-    void paint(Context& g) override
-    {
-        g.setColor(hovered ? Color::white(0.18f) : Color::white(0.10f));
-        g.fillRoundedRect(getLocalBounds(), 7.f);
-
-        g.setColor(Color::white(0.82f));
-        g.drawText(text, {12.f, getLocalBounds().h * 0.5f + 4.5f}, font);
-    }
-
-    void mouseEntered(const MouseEvent&) override
-    {
-        hovered = true;
-        repaint();
-    }
-
-    void mouseExited(const MouseEvent&) override
-    {
-        hovered = false;
-        repaint();
-    }
-
-    void mouseUp(const MouseEvent& event) override
-    {
-        if (getLocalBounds().contains(event.pos))
-            onClick();
-    }
-
-    std::function<void()> onClick = [] {};
-
-    std::string text;
-    Font font {FontOptions().withName("Helvetica-Bold").withSize(12.f)};
-    bool hovered = false;
-};
 
 struct PositionRoot final : View
 {
@@ -133,10 +86,10 @@ private:
         onMoveRequested({x, y});
     }
 
-    Button topLeft;
-    Button topRight;
-    Button bottomLeft;
-    Button bottomRight;
+    Gallery::DemoButton topLeft;
+    Gallery::DemoButton topRight;
+    Gallery::DemoButton bottomLeft;
+    Gallery::DemoButton bottomRight;
     Point position;
 
     Font positionFont {FontOptions().withName("Helvetica-Bold").withSize(34.f)};

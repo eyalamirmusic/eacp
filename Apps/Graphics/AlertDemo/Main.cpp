@@ -2,6 +2,7 @@
 #include <eacp/Graphics/Graphics.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/DemoButton.h>
 
 namespace AlertDemoDemo
 {
@@ -13,54 +14,6 @@ using namespace Graphics;
 // thread, and two raised at once. The button pressed is written beside them,
 // so Return, Escape and the mouse can each be checked against what the options
 // asked for.
-
-struct Button final : View
-{
-    Button()
-    {
-        setHandlesMouseEvents(true);
-        setMouseCursor(MouseCursor::PointingHand);
-    }
-
-    void setText(std::string newText)
-    {
-        text = std::move(newText);
-        repaint();
-    }
-
-    void paint(Context& g) override
-    {
-        g.setColor(hovered ? Color::white(0.18f) : Color::white(0.11f));
-        g.fillRoundedRect(getLocalBounds(), 8.f);
-
-        g.setColor(Color::white(0.85f));
-        g.drawText(text, {14.f, getLocalBounds().h * 0.5f + 5.f}, font);
-    }
-
-    void mouseEntered(const MouseEvent&) override
-    {
-        hovered = true;
-        repaint();
-    }
-
-    void mouseExited(const MouseEvent&) override
-    {
-        hovered = false;
-        repaint();
-    }
-
-    void mouseUp(const MouseEvent& event) override
-    {
-        if (getLocalBounds().contains(event.pos))
-            onClick();
-    }
-
-    std::function<void()> onClick = [] {};
-
-    std::string text;
-    Font font {FontOptions().withName("Helvetica-Bold").withSize(13.f)};
-    bool hovered = false;
-};
 
 struct Demo
 {
@@ -210,7 +163,7 @@ private:
     }
 
     Vector<Demo> all = demos();
-    OwnedVector<Button> buttons;
+    OwnedVector<Gallery::DemoButton> buttons;
     std::string lastAnswer = "Nothing pressed yet";
     Font answerFont {FontOptions().withName("Helvetica").withSize(14.f)};
 };

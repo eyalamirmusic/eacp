@@ -1,6 +1,7 @@
 #include <eacp/Graphics/Graphics.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/DemoButton.h>
 
 #include <algorithm>
 
@@ -19,54 +20,6 @@ using namespace Graphics;
 // The badge is text, not a number, so what an app puts there is its own
 // decision: this one caps at 99+ the way a mail client does, and clears with
 // an empty string.
-
-struct Button final : View
-{
-    Button()
-    {
-        setHandlesMouseEvents(true);
-        setMouseCursor(MouseCursor::PointingHand);
-    }
-
-    void setText(std::string newText)
-    {
-        text = std::move(newText);
-        repaint();
-    }
-
-    void paint(Context& g) override
-    {
-        g.setColor(hovered ? Color::white(0.18f) : Color::white(0.11f));
-        g.fillRoundedRect(getLocalBounds(), 8.f);
-
-        g.setColor(Color::white(0.85f));
-        g.drawText(text, {14.f, getLocalBounds().h * 0.5f + 5.f}, font);
-    }
-
-    void mouseEntered(const MouseEvent&) override
-    {
-        hovered = true;
-        repaint();
-    }
-
-    void mouseExited(const MouseEvent&) override
-    {
-        hovered = false;
-        repaint();
-    }
-
-    void mouseUp(const MouseEvent& event) override
-    {
-        if (getLocalBounds().contains(event.pos))
-            onClick();
-    }
-
-    std::function<void()> onClick = [] {};
-
-    std::string text;
-    Font font {FontOptions().withName("Helvetica-Bold").withSize(13.f)};
-    bool hovered = false;
-};
 
 struct BadgeRoot final : View
 {
@@ -152,10 +105,10 @@ private:
         autoIncoming.setText(incoming ? "Stop the messages" : "One a second");
     }
 
-    Button addOne;
-    Button addTen;
-    Button clear;
-    Button autoIncoming;
+    Gallery::DemoButton addOne;
+    Gallery::DemoButton addTen;
+    Gallery::DemoButton clear;
+    Gallery::DemoButton autoIncoming;
     std::optional<Threads::Timer> incoming;
     int unread = 0;
 
