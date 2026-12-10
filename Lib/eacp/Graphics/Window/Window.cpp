@@ -7,20 +7,6 @@
 
 namespace eacp::Graphics
 {
-WindowOptions::WindowOptions()
-{
-    flags.add({WindowFlags::Titled,
-               WindowFlags::Closable,
-               WindowFlags::Miniaturizable,
-               WindowFlags::Resizable});
-}
-
-WindowOptions::WindowOptions(const WindowOptions&) = default;
-WindowOptions::WindowOptions(WindowOptions&&) noexcept = default;
-WindowOptions& WindowOptions::operator=(const WindowOptions&) = default;
-WindowOptions& WindowOptions::operator=(WindowOptions&&) noexcept = default;
-WindowOptions::~WindowOptions() = default;
-
 Callback WindowOptions::effectiveOnQuit() const
 {
     if (onQuit)
