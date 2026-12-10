@@ -181,13 +181,13 @@ struct StatsBar final : UI::Component
         if (owner == nullptr)
             return;
 
-        auto text =
-            std::to_string(owner->getLastComponentCount()) + " components   "
-            + std::to_string(owner->getLastClipChangeCount()) + " clip changes   "
-            + std::to_string(owner->getLastRendererSwitchCount())
-            + " renderer switches   "
-            + std::to_string(owner->getLastImageDrawCount()) + " image draws   "
-            + std::to_string(owner->getCachedImageCount()) + " textures";
+        auto text = Strings::format("{} components   {} clip changes   {} renderer "
+                                    "switches   {} image draws   {} textures",
+                                    owner->getLastComponentCount(),
+                                    owner->getLastClipChangeCount(),
+                                    owner->getLastRendererSwitchCount(),
+                                    owner->getLastImageDrawCount(),
+                                    owner->getCachedImageCount());
 
         g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
         g.drawText(text, getLocalBounds(), UI::Justification::Right);

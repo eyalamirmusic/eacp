@@ -39,7 +39,7 @@ struct ChannelStrip final : UI::Component
 {
     explicit ChannelStrip(int indexToUse)
         : index(indexToUse)
-        , name("Channel " + std::to_string(indexToUse + 1))
+        , name(Strings::format("Channel {}", indexToUse + 1))
     {
         name.setThemeColour(UI::ThemeKeys::dimText);
 
@@ -62,8 +62,7 @@ struct ChannelStrip final : UI::Component
     void levelChanged(float value)
     {
         auto decibels = static_cast<int>(value * 100.f);
-        name.setText("Channel " + std::to_string(index + 1) + "  ("
-                     + std::to_string(decibels) + ")");
+        name.setText(Strings::format("Channel {}  ({})", index + 1, decibels));
     }
 
     void paint(UI::Graphics& g) override
@@ -148,11 +147,12 @@ struct StatsBar final : UI::Component
         if (owner == nullptr)
             return;
 
-        auto text =
-            std::to_string(owner->getLastComponentCount()) + " components   "
-            + std::to_string(owner->getLastClipChangeCount()) + " batch breaks   "
-            + std::to_string(owner->getLastPaintedComponentCount()) + " painted   "
-            + std::to_string(owner->getLastSharedMaskCount()) + " masks shared";
+        auto text = Strings::format(
+            "{} components   {} batch breaks   {} painted   {} masks shared",
+            owner->getLastComponentCount(),
+            owner->getLastClipChangeCount(),
+            owner->getLastPaintedComponentCount(),
+            owner->getLastSharedMaskCount());
 
         g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
         g.drawText(text, getLocalBounds(), UI::Justification::Right);

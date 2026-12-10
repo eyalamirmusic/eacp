@@ -145,11 +145,11 @@ struct Stats final : UI::Component
         if (owner == nullptr)
             return;
 
-        auto text =
-            std::to_string(owner->getLastRenderedLayerCount())
-            + " layers rendered last frame   "
-            + std::to_string(owner->getLastComponentCount()) + " components   "
-            + std::to_string(owner->getLastClipChangeCount()) + " clip changes";
+        auto text = Strings::format(
+            "{} layers rendered last frame   {} components   {} clip changes",
+            owner->getLastRenderedLayerCount(),
+            owner->getLastComponentCount(),
+            owner->getLastClipChangeCount());
 
         g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
         g.drawText(text, getLocalBounds(), UI::Justification::Left);
@@ -170,7 +170,7 @@ struct DemoRoot final : UI::Component
         };
 
         for (auto degrees: {0, 15, 30, 45, 90})
-            add(std::to_string(degrees) + "°");
+            add(Strings::format("{}°", degrees));
 
         for (auto caption: {"0.6x", "1.4x", "skew x", "skew y", "flipped"})
             add(caption);

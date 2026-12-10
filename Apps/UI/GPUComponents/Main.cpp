@@ -112,13 +112,15 @@ struct DemoHost final : UI::ComponentHost
             getLastRenderedLayerCount(),
             getLastPaintedComponentCount());
 
-        auto second =
-            "tile updates " + rate(counters.updates, lastCounters.updates) + ", "
-            + rate(counters.offScreenUpdates, lastCounters.offScreenUpdates)
-            + " off screen and still ticking   CPU work skipped "
-            + rate(counters.skippedCpuWork, lastCounters.skippedCpuWork)
-            + "   total updates " + std::to_string(counters.updates) + "   "
-            + std::to_string(liveTileFrames().size()) + " tiles   " + status;
+        auto second = Strings::format(
+            "tile updates {}, {} off screen and still ticking   CPU work skipped "
+            "{}   total updates {}   {} tiles   {}",
+            rate(counters.updates, lastCounters.updates),
+            rate(counters.offScreenUpdates, lastCounters.offScreenUpdates),
+            rate(counters.skippedCpuWork, lastCounters.skippedCpuWork),
+            counters.updates,
+            liveTileFrames().size(),
+            status);
 
         root.footer.setLines(first, second);
 

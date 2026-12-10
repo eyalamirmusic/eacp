@@ -13,7 +13,7 @@ constexpr int maxChurnTiles = 12;
 void addFpsItems(UI::ComboBox& box)
 {
     for (auto choice: fpsChoices)
-        box.addItem(choice == 0 ? "no cap" : std::to_string(choice) + " fps");
+        box.addItem(choice == 0 ? "no cap" : Strings::format("{} fps", choice));
 
     box.setSelectedIndex(0);
 }
@@ -187,7 +187,7 @@ void TileShelf::paint(UI::Graphics& g)
 GridPanel::GridPanel()
 {
     for (auto value: gridCounts)
-        count.addItem(std::to_string(value) + " tiles");
+        count.addItem(Strings::format("{} tiles", value));
 
     auto onCount = [this](int index)
     {
@@ -305,7 +305,7 @@ OverlayCard::OverlayCard()
     auto onClicked = [this]
     {
         ++clickCount;
-        clicks.setText(std::to_string(clickCount) + " clicks");
+        clicks.setText(Strings::format("{} clicks", clickCount));
     };
 
     button.onClick = onClicked;
@@ -359,7 +359,7 @@ OverlapPanel::OverlapPanel()
     fade.onValueChange = onFade;
 
     for (auto i = 1; i <= 30; ++i)
-        longList.addItem("Option " + std::to_string(i));
+        longList.addItem(Strings::format("Option {}", i));
 
     menuHint.setThemeColour(UI::ThemeKeys::dimText);
     comboCaption.setThemeColour(UI::ThemeKeys::dimText);
@@ -566,9 +566,12 @@ void ChurnPanel::setChurning(bool shouldChurn)
 
 void ChurnPanel::updateCounts()
 {
-    counts.setText(std::to_string(totalTiles()) + " alive   " + std::to_string(added)
-                   + " added   " + std::to_string(removed) + " removed   "
-                   + std::to_string(moved) + " reparented");
+    counts.setText(
+        Strings::format("{} alive   {} added   {} removed   {} reparented",
+                        totalTiles(),
+                        added,
+                        removed,
+                        moved));
 }
 
 void ChurnPanel::resized()

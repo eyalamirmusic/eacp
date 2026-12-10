@@ -116,7 +116,7 @@ struct Tile final : UI::Component
         g.fillPath(shape);
 
         g.setColour(theme.get(UI::ThemeKeys::dimText));
-        g.drawText(std::to_string(index),
+        g.drawText(Strings::toString(index),
                    getLocalBounds().inset(8.f, 4.f),
                    UI::Justification::Left);
     }
@@ -172,10 +172,11 @@ struct StatsBar final : UI::Component
         auto dropped = owner->getLastDroppedPathCount();
         auto percent = (int) (100.f * owner->getAtlasFillFraction() + 0.5f);
 
-        auto text = std::to_string(tileCount) + " shapes   atlas "
-                    + std::to_string(owner->getAtlasSize()) + "²  "
-                    + std::to_string(percent) + "% full   " + std::to_string(dropped)
-                    + " dropped";
+        auto text = Strings::format("{} shapes   atlas {}²  {}% full   {} dropped",
+                                    tileCount,
+                                    owner->getAtlasSize(),
+                                    percent,
+                                    dropped);
 
         g.setColour(getHostTheme().get(dropped > 0 ? UI::ThemeKeys::text
                                                    : UI::ThemeKeys::dimText));

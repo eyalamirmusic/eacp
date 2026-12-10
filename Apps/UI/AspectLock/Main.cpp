@@ -43,7 +43,7 @@ const auto lock = Graphics::AspectRatioLock {
 
 std::string sizeText(float width, float height)
 {
-    return std::to_string((int) width) + " x " + std::to_string((int) height);
+    return Strings::format("{} x {}", (int) width, (int) height);
 }
 
 std::string ratioText(float width, float height)
