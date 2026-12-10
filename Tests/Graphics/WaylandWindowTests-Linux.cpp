@@ -918,13 +918,10 @@ namespace
 {
 WindowOptions constrainedWindowOptions()
 {
-    auto options = WindowOptions {};
-    options.width = 640;
-    options.height = 480;
-    options.title = "eacp Wayland tests";
-    options.isPrimary = false;
-
-    return options;
+    return {.title = "eacp Wayland tests",
+            .width = 640,
+            .height = 480,
+            .isPrimary = false};
 }
 
 void maximiseAndSettle(Window& window)

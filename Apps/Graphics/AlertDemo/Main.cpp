@@ -217,14 +217,10 @@ private:
 
 WindowOptions windowOptions()
 {
-    auto options = WindowOptions();
-
-    options.title = "Alert Demo";
-    options.width = 760;
-    options.height = 420;
-    options.backgroundColor = Color {0.11f, 0.12f, 0.15f, 1.f};
-
-    return options;
+    return {.title = "Alert Demo",
+            .width = 760,
+            .height = 420,
+            .backgroundColor = Color {0.11f, 0.12f, 0.15f, 1.f}};
 }
 } // namespace AlertDemoDemo
 

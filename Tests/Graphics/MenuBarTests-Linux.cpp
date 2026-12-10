@@ -105,11 +105,7 @@ struct StandInFactory
 
 WindowOptions sized(int width, int height)
 {
-    auto options = WindowOptions {};
-    options.width = width;
-    options.height = height;
-
-    return options;
+    return {.width = width, .height = height};
 }
 
 MenuBar fileMenuBar(int& saves, bool& canSave)

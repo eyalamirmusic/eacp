@@ -72,17 +72,12 @@ Image decodeIcon(const std::string& name)
 
 WindowOptions windowOptions()
 {
-    auto options = WindowOptions();
-
-    options.title = "EACP Browser";
-    options.width = 1100;
-    options.height = 760;
-    options.minWidth = 480;
-    options.minHeight = 320;
-
-    options.altTabIcon = [] { return decodeIcon("AltTabIcon.png"); };
-
-    return options;
+    return {.title = "EACP Browser",
+            .width = 1100,
+            .height = 760,
+            .minWidth = 480,
+            .minHeight = 320,
+            .altTabIcon = [] { return decodeIcon("AltTabIcon.png"); }};
 }
 
 MenuBar buildBrowserMenuBar(WebView& webView)

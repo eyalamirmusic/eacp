@@ -92,15 +92,11 @@ struct WindowEvents
     WindowInputTap input;
 };
 
+// An aggregate, built with designated initializers:
+// `{.title = "Demo", .width = 720, .height = 520}`. Those must name fields in
+// declaration order, so the ones set most often come first; keep it that way.
 struct WindowOptions
 {
-    WindowOptions();
-    WindowOptions(const WindowOptions&);
-    WindowOptions(WindowOptions&&) noexcept;
-    WindowOptions& operator=(const WindowOptions&);
-    WindowOptions& operator=(WindowOptions&&) noexcept;
-    ~WindowOptions();
-
     Callback effectiveOnQuit() const;
     bool effectiveAllowsFullScreen() const;
 
@@ -123,9 +119,19 @@ struct WindowOptions
     // then through the rule as a corner resize.
     Point effectiveSize(Point size) const;
 
-    // When the user closes the window. If left empty, falls back to
-    // Apps::quit when isPrimary is true, or a no-op otherwise.
-    Callback onQuit {};
+    std::string title = "New Window";
+    int width = 640;
+    int height = 400;
+
+    // Minimum content size in points (0 = no minimum). Content-relative, to
+    // match width/height and the resize callbacks.
+    int minWidth = 0;
+    int minHeight = 0;
+
+    // macOS: background colour shown behind the content view — before the web
+    // view first paints and during live resize. Unset uses the system window
+    // background; set to black to avoid a white flash on launch/resize.
+    std::optional<Color> backgroundColor {};
 
     // Set to false for secondary/popup windows so closing them doesn't
     // terminate the app when onQuit is unset.
@@ -137,6 +143,57 @@ struct WindowOptions
     // a tray icon, a Dock reopen (Apps::setReopenHandler) or a notification
     // click. Quitting the app still tears the window down normally.
     bool hidesOnClose = false;
+
+    // When the user closes the window. If left empty, falls back to
+    // Apps::quit when isPrimary is true, or a no-op otherwise.
+    Callback onQuit {};
+
+    EA::Vector<WindowFlags> flags {WindowFlags::Titled,
+                                   WindowFlags::Closable,
+                                   WindowFlags::Miniaturizable,
+                                   WindowFlags::Resizable};
+
+    // When false, the title bar still shows but the title text is hidden.
+    bool showTitle = true;
+
+    // When true, the title bar draws no background, so a FullSizeContentView's
+    // content shows through beneath the traffic lights (otherwise macOS paints
+    // a translucent grey band over it).
+    bool titlebarTransparent = false;
+
+    // The hairline separator drawn under the title bar. Set false to drop it
+    // so a custom header blends into the content with no chrome line.
+    bool showTitlebarSeparator = true;
+
+    // macOS: inset of the window controls (close / minimise / zoom) from the
+    // top-left, in points; mirrors Electron's trafficLightPosition. Only
+    // meaningful with a hidden/transparent title bar (FullSizeContentView);
+    // unset leaves them at the default macOS position.
+    std::optional<Point> trafficLightPosition {};
+
+    // Nothing is painted behind the content view, so wherever the content is
+    // see-through the desktop is. For floating cards and HUDs, where the page
+    // draws one small shape and the surplus around it must not exist. Wins
+    // over backgroundColor.
+    //
+    // The content then defines the whole window: macOS makes the window
+    // non-opaque with a clear background, and Windows creates it with no
+    // redirection surface (WS_EX_NOREDIRECTIONBITMAP) and no frame — so no
+    // system rounding or shadow is drawn around the transparent surplus, and
+    // cornerRadius is left to the content as well.
+    bool transparentBackground = false;
+
+    // Rounds the window's corners (points). Borderless windows are square
+    // by default; set this to get the standard macOS rounded shape. On
+    // macOS this makes the window non-opaque with a clear background
+    // (overriding backgroundColor) so the clipped content view defines the
+    // visible shape. Windows 11 rounds via DWM at the system radius — the
+    // value is ignored there; earlier Windows stays square.
+    std::optional<float> cornerRadius {};
+
+    // iOS only; see SystemStatusBar. Hidden by default, as a game or a
+    // full-screen canvas wants.
+    SystemStatusBar statusBar = SystemStatusBar::Hidden;
 
     // Called after the window has been resized. Sizes are in points and refer
     // to the content view, not the outer frame.
@@ -176,50 +233,6 @@ struct WindowOptions
     SizeConstraint sizeConstraint = [](const ResizeRequest& request)
     { return request.size; };
 
-    int width = 640;
-    int height = 400;
-    std::string title = "New Window";
-
-    // When false, the title bar still shows but the title text is hidden.
-    bool showTitle = true;
-
-    // When true, the title bar draws no background, so a FullSizeContentView's
-    // content shows through beneath the traffic lights (otherwise macOS paints
-    // a translucent grey band over it).
-    bool titlebarTransparent = false;
-
-    // The hairline separator drawn under the title bar. Set false to drop it
-    // so a custom header blends into the content with no chrome line.
-    bool showTitlebarSeparator = true;
-
-    // macOS: inset of the window controls (close / minimise / zoom) from the
-    // top-left, in points; mirrors Electron's trafficLightPosition. Only
-    // meaningful with a hidden/transparent title bar (FullSizeContentView);
-    // unset leaves them at the default macOS position.
-    std::optional<Point> trafficLightPosition;
-
-    // macOS: background colour shown behind the content view — before the web
-    // view first paints and during live resize. Unset uses the system window
-    // background; set to black to avoid a white flash on launch/resize.
-    std::optional<Color> backgroundColor;
-
-    // Nothing is painted behind the content view, so wherever the content is
-    // see-through the desktop is. For floating cards and HUDs, where the page
-    // draws one small shape and the surplus around it must not exist. Wins
-    // over backgroundColor.
-    //
-    // The content then defines the whole window: macOS makes the window
-    // non-opaque with a clear background, and Windows creates it with no
-    // redirection surface (WS_EX_NOREDIRECTIONBITMAP) and no frame — so no
-    // system rounding or shadow is drawn around the transparent surplus, and
-    // cornerRadius is left to the content as well.
-    bool transparentBackground = false;
-
-    // Minimum content size in points (0 = no minimum). Content-relative, to
-    // match width/height and the resize callbacks above.
-    int minWidth = 0;
-    int minHeight = 0;
-
     // Locks the whole content's proportions: the user can resize the window,
     // but only into shapes of this width-to-height ratio. Only the ratio is
     // read, so {16, 9} and {1920, 1080} mean the same thing, and a ratio with
@@ -227,7 +240,7 @@ struct WindowOptions
     // `sizeConstraint = AspectRatioLock {ratio}`, for the case with no fixed
     // border; the two compose (see effectiveSizeConstraint) so either can be
     // set alone.
-    std::optional<Point> aspectRatio;
+    std::optional<Point> aspectRatio {};
 
     // Whether the user can send the window fullscreen - the green button, the
     // Window menu's Enter Full Screen, ctrl-cmd-F. Mirrors Electron's
@@ -247,7 +260,12 @@ struct WindowOptions
     // which only the app asks for), and its maximise path honours the
     // constraint on its own. No-op on iOS. Window::setFullScreen honours it
     // on macOS too, where it is the same system full screen.
-    std::optional<bool> allowsFullScreen;
+    std::optional<bool> allowsFullScreen {};
+
+    // Initial position of the window's top-left corner in screen points,
+    // measured from the primary display's top-left (Electron convention).
+    // Unset centers the window (macOS) / uses the system default (Windows).
+    std::optional<Point> initialPosition {};
 
     // Keeps the window above normal windows (macOS NSFloatingWindowLevel,
     // Windows WS_EX_TOPMOST). Mirrors Electron's alwaysOnTop.
@@ -266,11 +284,6 @@ struct WindowOptions
     // Lets mouse clicks pass through this window to whatever is underneath.
     // Useful for transient HUDs and overlays. No-op on iOS.
     bool ignoresMouseEvents = false;
-
-    // Initial position of the window's top-left corner in screen points,
-    // measured from the primary display's top-left (Electron convention).
-    // Unset centers the window (macOS) / uses the system default (Windows).
-    std::optional<Point> initialPosition;
 
     // Overrides the RUNNING app's icon with a dynamically generated one —
     // badge counts, progress overlays, theme-aware art. Called once when
@@ -291,20 +304,6 @@ struct WindowOptions
     // executable's embedded icon. No-op on macOS, which has no per-window
     // icons.
     std::function<Image()> altTabIcon = [] { return Image {}; };
-
-    // Rounds the window's corners (points). Borderless windows are square
-    // by default; set this to get the standard macOS rounded shape. On
-    // macOS this makes the window non-opaque with a clear background
-    // (overriding backgroundColor) so the clipped content view defines the
-    // visible shape. Windows 11 rounds via DWM at the system radius — the
-    // value is ignored there; earlier Windows stays square.
-    std::optional<float> cornerRadius;
-
-    // iOS only; see SystemStatusBar. Hidden by default, as a game or a
-    // full-screen canvas wants.
-    SystemStatusBar statusBar = SystemStatusBar::Hidden;
-
-    EA::Vector<WindowFlags> flags;
 };
 
 struct ModifierKeys;

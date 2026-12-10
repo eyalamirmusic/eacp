@@ -58,13 +58,11 @@ PathType makeShapes(const Graphics::Rect& panel)
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 1080;
-    options.height = 640;
-    options.title = "eacp - Path Quality";
-    options.minWidth = 640;
-    options.minHeight = 400;
-    return options;
+    return {.title = "eacp - Path Quality",
+            .width = 1080,
+            .height = 640,
+            .minWidth = 640,
+            .minHeight = 400};
 }
 } // namespace
 

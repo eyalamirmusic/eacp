@@ -472,14 +472,11 @@ struct DemoRoot final : UI::Component
 
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 1120;
-    options.height = 620;
-    options.title = "eacp UI — widget gallery";
-    options.minWidth = 720;
-    options.minHeight = 520;
-
-    return options;
+    return {.title = "eacp UI — widget gallery",
+            .width = 1120,
+            .height = 620,
+            .minWidth = 720,
+            .minHeight = 520};
 }
 
 } // namespace

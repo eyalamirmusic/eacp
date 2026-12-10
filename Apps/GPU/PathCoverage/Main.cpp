@@ -56,13 +56,11 @@ GPUWidgets::Path makeStar(const Graphics::Point& centre, float radius)
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 900;
-    options.height = 500;
-    options.title = "eacp - Path Coverage";
-    options.minWidth = 320;
-    options.minHeight = 240;
-    return options;
+    return {.title = "eacp - Path Coverage",
+            .width = 900,
+            .height = 500,
+            .minWidth = 320,
+            .minHeight = 240};
 }
 } // namespace
 

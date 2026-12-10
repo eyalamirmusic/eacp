@@ -169,20 +169,12 @@ struct AppBadgeApp
     // lied to the Dock, which keeps drawing it until the tile is rebuilt.
     ~AppBadgeApp() { Apps::setAppBadge(""); }
 
-    static WindowOptions getOptions()
-    {
-        auto options = WindowOptions();
-
-        options.title = "App Badge";
-        options.width = 740;
-        options.height = 300;
-        options.backgroundColor = Color {0.11f, 0.12f, 0.15f, 1.f};
-
-        return options;
-    }
-
     BadgeRoot root;
-    Window window {root, getOptions()};
+    Window window {root,
+                   {.title = "App Badge",
+                    .width = 740,
+                    .height = 300,
+                    .backgroundColor = Color {0.11f, 0.12f, 0.15f, 1.f}}};
 };
 } // namespace AppBadgeDemo
 

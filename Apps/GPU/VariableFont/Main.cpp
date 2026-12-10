@@ -294,16 +294,12 @@ struct VariableFontView final : GPU::GPUView
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-
-    options.width = 880;
-    options.height = 545;
-    options.minWidth = 480;
-    options.minHeight = 320;
-    options.title = "Variable Font";
-    options.backgroundColor = background;
-
-    return options;
+    return {.title = "Variable Font",
+            .width = 880,
+            .height = 545,
+            .minWidth = 480,
+            .minHeight = 320,
+            .backgroundColor = background};
 }
 
 } // namespace

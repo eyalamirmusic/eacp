@@ -165,14 +165,8 @@ struct TrayApp
     // intact instead of being destroyed, and the app keeps running.
     static WindowOptions getMainWindowOptions()
     {
-        auto options = WindowOptions();
-
-        options.width = 460;
-        options.height = 220;
-        options.title = "Tray App";
-        options.hidesOnClose = true;
-
-        return options;
+        return {
+            .title = "Tray App", .width = 460, .height = 220, .hidesOnClose = true};
     }
 
     // A small tray companion: borderless and rounded (cornerRadius defines
@@ -181,20 +175,14 @@ struct TrayApp
     // from whatever they're working in.
     static WindowOptions getPanelOptions()
     {
-        auto options = WindowOptions();
-
-        options.width = 320;
-        options.height = 180;
-        options.isPrimary = false;
-
-        options.flags = {WindowFlags::Borderless};
-        options.cornerRadius = 14.f;
-
-        options.alwaysOnTop = true;
-        options.visibleOnAllWorkspaces = true;
-        options.showInactive = true;
-
-        return options;
+        return {.width = 320,
+                .height = 180,
+                .isPrimary = false,
+                .flags = {WindowFlags::Borderless},
+                .cornerRadius = 14.f,
+                .alwaysOnTop = true,
+                .visibleOnAllWorkspaces = true,
+                .showInactive = true};
     }
 
     Menu createTrayMenu()

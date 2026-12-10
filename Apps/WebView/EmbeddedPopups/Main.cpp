@@ -27,13 +27,11 @@ struct PopupWindow final
 private:
     WindowOptions makeWindowOptions()
     {
-        auto opts = WindowOptions {};
-        opts.title = "Child window";
-        opts.width = 420;
-        opts.height = 320;
-        opts.isPrimary = false;
-        opts.onQuit = [this]() { requestClose(); };
-        return opts;
+        return {.title = "Child window",
+                .width = 420,
+                .height = 320,
+                .isPrimary = false,
+                .onQuit = [this]() { requestClose(); }};
     }
 
     void requestClose()

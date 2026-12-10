@@ -190,16 +190,12 @@ struct AtlasView final : GPU::GPUView
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-
-    options.width = 640;
-    options.height = 700;
-    options.minWidth = 320;
-    options.minHeight = 360;
-    options.title = "Texture Atlas";
-    options.backgroundColor = background;
-
-    return options;
+    return {.title = "Texture Atlas",
+            .width = 640,
+            .height = 700,
+            .minWidth = 320,
+            .minHeight = 360,
+            .backgroundColor = background};
 }
 
 } // namespace

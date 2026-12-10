@@ -83,18 +83,13 @@ struct FakeHostApp
 
     Graphics::WindowOptions makeOptions()
     {
-        auto options = Graphics::WindowOptions {};
-
-        options.title = "Fake Plugin Host";
-        options.width = initialWidth;
-        options.height = initialHeight;
-
         // The host lays the surface out again itself, because placing it once
         // took it off the automatic sizing that would have done so.
-        options.onResize = [this](int width, int height)
-        { placeSurface(width, height); };
-
-        return options;
+        return {.title = "Fake Plugin Host",
+                .width = initialWidth,
+                .height = initialHeight,
+                .onResize = [this](int width, int height)
+                { placeSurface(width, height); }};
     }
 
     UI::HostFor<PluginContent> host;

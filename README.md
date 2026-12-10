@@ -256,23 +256,16 @@ A GUI app embedding a web view:
 using namespace eacp;
 using namespace Graphics;
 
-WindowOptions windowOptions()
-{
-    auto options = WindowOptions {};
-    options.title = "Browser";
-    options.width = 1100;
-    options.height = 760;
-    return options;
-}
-
 // A Window built with its view adopts it as its content, so the pair is two
 // members and the constructor body is left for what the app actually does.
+// WindowOptions takes designated initializers, named in declaration order:
+// title, width, height, minWidth, minHeight, backgroundColor, then the rest.
 struct MyApp
 {
     MyApp() { webView.loadURL("https://example.com"); }
 
     WebView webView;
-    Window window {webView, windowOptions()};
+    Window window {webView, {.title = "Browser", .width = 1100, .height = 760}};
 };
 
 int main()
@@ -299,10 +292,7 @@ struct HelloView final : Graphics::View
 
 int main()
 {
-    auto options = Graphics::WindowOptions {};
-    options.title = "Hello";
-
-    return Graphics::runWindowedApp<HelloView>(options);
+    return Graphics::runWindowedApp<HelloView>({.title = "Hello"});
 }
 ```
 

@@ -107,14 +107,9 @@ struct PathsApp
 
     PathView view;
     Graphics::Window window {view,
-                             []
-                             {
-                                 auto options = Graphics::WindowOptions {};
-                                 options.width = (int) designWidth;
-                                 options.height = (int) designHeight;
-                                 options.title = "GPUWidgets - Paths";
-                                 return options;
-                             }()};
+                             {.title = "GPUWidgets - Paths",
+                              .width = (int) designWidth,
+                              .height = (int) designHeight}};
 };
 
 } // namespace PathsDemo

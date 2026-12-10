@@ -168,14 +168,12 @@ struct TeapotShader final : ShaderProgram
 // by default because the ratio is set.
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 960;
-    options.height = 540;
-    options.minWidth = 480;
-    options.minHeight = 270;
-    options.title = "eacp GPU - Teapot";
-    options.aspectRatio = Graphics::Point {16.0f, 9.0f};
-    return options;
+    return {.title = "eacp GPU - Teapot",
+            .width = 960,
+            .height = 540,
+            .minWidth = 480,
+            .minHeight = 270,
+            .aspectRatio = Graphics::Point {16.0f, 9.0f}};
 }
 
 // On D3D12 the shaders go through DXC rather than FXC: the first compile

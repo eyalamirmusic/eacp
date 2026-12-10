@@ -233,14 +233,10 @@ struct RetainedShapesView final : GPU::GPUView
 
 WindowOptions windowOptions()
 {
-    auto options = WindowOptions {};
-
-    options.width = 1100;
-    options.height = 760;
-    options.title = "Retained Shapes";
-    options.backgroundColor = background;
-
-    return options;
+    return {.title = "Retained Shapes",
+            .width = 1100,
+            .height = 760,
+            .backgroundColor = background};
 }
 } // namespace
 } // namespace RetainedShapesDemo

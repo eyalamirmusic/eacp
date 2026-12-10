@@ -246,11 +246,7 @@ struct Probe
 
 WindowOptions windowSized(int width, int height)
 {
-    auto options = WindowOptions {};
-    options.title = windowTitle;
-    options.width = width;
-    options.height = height;
-    return options;
+    return {.title = windowTitle, .width = width, .height = height};
 }
 
 const std::string readyPage = R"HTML(<!doctype html><html><head><style>

@@ -757,18 +757,12 @@ struct GamepadApp final
         view.focus();
     }
 
-    static WindowOptions options()
-    {
-        auto result = WindowOptions {};
-        result.width = 1180;
-        result.height = 720;
-        result.title = "Gamepad Demo";
-        result.backgroundColor = background;
-        return result;
-    }
-
     GamepadView view;
-    Window window {view, options()};
+    Window window {view,
+                   {.title = "Gamepad Demo",
+                    .width = 1180,
+                    .height = 720,
+                    .backgroundColor = background}};
     GameInput input {window};
 };
 } // namespace

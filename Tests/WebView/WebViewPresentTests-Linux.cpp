@@ -96,11 +96,7 @@ const std::string animatedPage = R"HTML(<!doctype html><html><head><style>
 
 WindowOptions windowSized(int width, int height)
 {
-    auto options = WindowOptions {};
-    options.title = "eacp WebView present tests";
-    options.width = width;
-    options.height = height;
-    return options;
+    return {.title = "eacp WebView present tests", .width = width, .height = height};
 }
 
 bool near(int value, int target, int tolerance = 6)

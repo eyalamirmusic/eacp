@@ -182,13 +182,11 @@ constexpr auto maxVolumeVertices = 6 * 6 + 6 * 6 + 12 * 6;
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 1080;
-    options.height = 400;
-    options.minWidth = 600;
-    options.minHeight = 240;
-    options.title = "eacp GPU - Stencil Shadows";
-    return options;
+    return {.title = "eacp GPU - Stencil Shadows",
+            .width = 1080,
+            .height = 400,
+            .minWidth = 600,
+            .minHeight = 240};
 }
 
 // Lit by a point light in the fragment stage, so a ground plane of two

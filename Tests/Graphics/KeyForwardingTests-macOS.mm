@@ -204,11 +204,7 @@ bool isSpace(const KeyEvent& key)
 
 WindowOptions pluginWindowOptions()
 {
-    auto options = WindowOptions {};
-    options.width = 300;
-    options.height = 200;
-    options.showInactive = true;
-    return options;
+    return {.width = 300, .height = 200, .showInactive = true};
 }
 
 void showWithoutActivating(Window& window)

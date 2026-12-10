@@ -193,14 +193,11 @@ struct DemoRoot final : eacp::Gallery::DemoPage<Gallery>
 
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 1100;
-    options.height = 820;
-    options.title = "eacp UI — images";
-    options.minWidth = 480;
-    options.minHeight = 320;
-
-    return options;
+    return {.title = "eacp UI — images",
+            .width = 1100,
+            .height = 820,
+            .minWidth = 480,
+            .minHeight = 320};
 }
 } // namespace
 } // namespace ImagesDemo

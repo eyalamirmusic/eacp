@@ -655,14 +655,11 @@ struct Gallery final : UI::Component
 
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 760;
-    options.height = 680;
-    options.title = "eacp SVG — component tier (click to cycle)";
-    options.minWidth = 360;
-    options.minHeight = 400;
-
-    return options;
+    return {.title = "eacp SVG — component tier (click to cycle)",
+            .width = 760,
+            .height = 680,
+            .minWidth = 360,
+            .minHeight = 400};
 }
 
 } // namespace

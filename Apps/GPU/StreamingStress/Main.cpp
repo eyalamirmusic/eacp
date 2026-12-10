@@ -246,13 +246,11 @@ int strideFor(int count, std::uint64_t frame)
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 1100;
-    options.height = 720;
-    options.minWidth = 480;
-    options.minHeight = 360;
-    options.title = "eacp GPU - Streaming Stress";
-    return options;
+    return {.title = "eacp GPU - Streaming Stress",
+            .width = 1100,
+            .height = 720,
+            .minWidth = 480,
+            .minHeight = 360};
 }
 } // namespace
 

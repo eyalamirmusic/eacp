@@ -213,11 +213,7 @@ struct RecordingView : View
 
 WindowOptions harnessOptions()
 {
-    auto options = WindowOptions {};
-    options.title = "WebWindowHarness";
-    options.width = 400;
-    options.height = 300;
-    return options;
+    return {.title = "WebWindowHarness", .width = 400, .height = 300};
 }
 } // namespace
 

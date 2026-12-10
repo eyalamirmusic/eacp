@@ -8,26 +8,22 @@ namespace
 {
 Graphics::WindowOptions launcherWindowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.title = "eacp Gallery";
-    options.width = 860;
-    options.height = 540;
-    options.minWidth = 640;
-    options.minHeight = 400;
-    return options;
+    return {.title = "eacp Gallery",
+            .width = 860,
+            .height = 540,
+            .minWidth = 640,
+            .minHeight = 400};
 }
 
 Graphics::WindowOptions consoleWindowOptions(const Demo& demo, bool& closed)
 {
-    auto options = Graphics::WindowOptions {};
-    options.title = Strings::concat(demo.name, " - console");
-    options.width = 760;
-    options.height = 480;
-    options.minWidth = 360;
-    options.minHeight = 240;
-    options.isPrimary = false;
-    options.onQuit = [&closed] { closed = true; };
-    return options;
+    return {.title = Strings::concat(demo.name, " - console"),
+            .width = 760,
+            .height = 480,
+            .minWidth = 360,
+            .minHeight = 240,
+            .isPrimary = false,
+            .onQuit = [&closed] { closed = true; }};
 }
 
 template <typename T>

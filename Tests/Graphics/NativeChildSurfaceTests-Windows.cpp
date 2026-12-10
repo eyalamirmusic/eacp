@@ -18,11 +18,7 @@ using namespace eacp::Graphics;
 
 WindowOptions surfaceWindowOptions()
 {
-    auto options = WindowOptions {};
-    options.width = 300;
-    options.height = 200;
-    options.showInactive = true;
-    return options;
+    return {.width = 300, .height = 200, .showInactive = true};
 }
 
 void settleSurface()

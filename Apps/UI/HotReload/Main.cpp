@@ -103,13 +103,11 @@ struct DemoRoot final : UI::Component
 
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 860;
-    options.height = 560;
-    options.title = "eacp UI — hot-reloaded layout";
-    options.minWidth = 480;
-    options.minHeight = 320;
-    return options;
+    return {.title = "eacp UI — hot-reloaded layout",
+            .width = 860,
+            .height = 560,
+            .minWidth = 480,
+            .minHeight = 320};
 }
 } // namespace
 

@@ -209,15 +209,6 @@ struct ToggleRoot final : Graphics::View
         Graphics::FontOptions().withName("Helvetica").withSize(12.0f)};
 };
 
-inline Graphics::WindowOptions toggleWindowOptions()
-{
-    auto options = Graphics::WindowOptions {};
-    options.width = 960;
-    options.height = 660;
-    options.title = "WebView Toggle";
-    return options;
-}
-
 struct MyApp
 {
     MyApp()
@@ -263,7 +254,8 @@ struct MyApp
     }
 
     ToggleRoot root;
-    Graphics::Window window {root, toggleWindowOptions()};
+    Graphics::Window window {
+        root, {.title = "WebView Toggle", .width = 960, .height = 660}};
     std::optional<Threads::Timer> autoToggle;
     std::optional<Threads::Timer> autoQuit;
     int toggleTicks = 0;

@@ -31,15 +31,6 @@ std::string megabytes(std::int64_t bytes)
 {
     return Strings::format("{:.1f} MB", (double) bytes / (1024.0 * 1024.0));
 }
-
-Graphics::WindowOptions windowOptions()
-{
-    auto options = Graphics::WindowOptions {};
-    options.width = windowWidth;
-    options.height = windowHeight;
-    options.title = "eacp Video — download and play";
-    return options;
-}
 } // namespace
 
 // Offers the clips listed in the embedded Clips.json, fetches the one you pick,
@@ -428,7 +419,10 @@ struct DownloadApp
     }
 
     BrowserView view;
-    Graphics::Window window {view, windowOptions()};
+    Graphics::Window window {view,
+                             {.title = "eacp Video — download and play",
+                              .width = windowWidth,
+                              .height = windowHeight}};
 };
 
 // Named here rather than taken from the app's own AppInfo, so the clips are

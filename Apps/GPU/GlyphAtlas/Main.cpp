@@ -282,16 +282,12 @@ struct AtlasTextView final : GPU::GPUView
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-
-    options.width = 820;
-    options.height = 420;
-    options.minWidth = 360;
-    options.minHeight = 200;
-    options.title = "Glyph Atlas";
-    options.backgroundColor = background;
-
-    return options;
+    return {.title = "Glyph Atlas",
+            .width = 820,
+            .height = 420,
+            .minWidth = 360,
+            .minHeight = 200,
+            .backgroundColor = background};
 }
 
 } // namespace

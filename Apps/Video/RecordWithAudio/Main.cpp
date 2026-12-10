@@ -267,14 +267,7 @@ struct App
     Video::VideoRecorder recorder;
     ToneDevice device {recorder, audio, clock};
 
-    WindowOptions options = []
-    {
-        auto o = WindowOptions();
-        o.width = 320;
-        o.height = 200;
-        return o;
-    }();
-    Window window {host, options};
+    Window window {host, {.width = 320, .height = 200}};
 
     bool started = false;
     bool stopping = false;

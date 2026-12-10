@@ -70,8 +70,5 @@ struct InputLogView : View
 
 int main()
 {
-    auto options = WindowOptions {};
-    options.title = "Hello Input";
-
-    return runWindowedApp<InputLogView>(options);
+    return runWindowedApp<InputLogView>({.title = "Hello Input"});
 }

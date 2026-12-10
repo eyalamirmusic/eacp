@@ -111,11 +111,8 @@ GeneratedShader makeBlendingShader()
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = viewWidth;
-    options.height = viewHeight;
-    options.title = "eacp GPU - Blending";
-    return options;
+    return {
+        .title = "eacp GPU - Blending", .width = viewWidth, .height = viewHeight};
 }
 } // namespace
 

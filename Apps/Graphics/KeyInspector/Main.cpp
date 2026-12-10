@@ -219,14 +219,10 @@ struct InspectorHost final : UI::HostFor<InspectorContent>
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-
-    options.width = 720;
-    options.height = 460;
-    options.title = "Key Inspector";
-    options.backgroundColor = backgroundColour;
-
-    return options;
+    return {.title = "Key Inspector",
+            .width = 720,
+            .height = 460,
+            .backgroundColor = backgroundColour};
 }
 
 struct KeyInspectorApp

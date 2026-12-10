@@ -220,14 +220,10 @@ struct TouchView final : GPU::GPUView
 
 WindowOptions windowOptions()
 {
-    auto options = WindowOptions {};
-
-    options.width = 900;
-    options.height = 600;
-    options.title = "Touch Demo";
-    options.backgroundColor = background;
-
-    return options;
+    return {.title = "Touch Demo",
+            .width = 900,
+            .height = 600,
+            .backgroundColor = background};
 }
 } // namespace
 } // namespace TouchDemoDemo

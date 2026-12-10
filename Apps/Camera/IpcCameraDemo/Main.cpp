@@ -76,12 +76,11 @@ std::string encodeFrame(const Cameras::CameraFrame& frame)
 
 WindowOptions windowOptionsFor(bool isCamera)
 {
-    auto options = WindowOptions {};
-    options.width = 960;
-    options.height = 540;
-    options.title = isCamera ? "IPC Camera - capturing" : "IPC Camera - Viewer";
-    options.initialPosition = isCamera ? Point {80.f, 120.f} : Point {1060.f, 120.f};
-    return options;
+    return {.title = isCamera ? "IPC Camera - capturing" : "IPC Camera - Viewer",
+            .width = 960,
+            .height = 540,
+            .initialPosition =
+                isCamera ? Point {80.f, 120.f} : Point {1060.f, 120.f}};
 }
 } // namespace
 

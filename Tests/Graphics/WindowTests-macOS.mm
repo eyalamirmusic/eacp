@@ -37,12 +37,10 @@ NSSize contentSizeOf(Window& window, NSSize frameSize)
 
 WindowOptions lockedOptions()
 {
-    auto options = WindowOptions {};
-    options.isPrimary = false;
-    options.width = 960;
-    options.height = 540;
-    options.sizeConstraint = AspectRatioLock {eacp::Graphics::Point {16.f, 9.f}};
-    return options;
+    return {.width = 960,
+            .height = 540,
+            .isPrimary = false,
+            .sizeConstraint = AspectRatioLock {eacp::Graphics::Point {16.f, 9.f}}};
 }
 
 // A user drag: AppKit asks windowWillResize:toSize: with a frame size, and

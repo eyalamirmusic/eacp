@@ -94,14 +94,10 @@ struct Bands final : UI::Component
 
 eacp::Graphics::WindowOptions windowOptions()
 {
-    auto options = eacp::Graphics::WindowOptions {};
-
-    options.width = 760;
-    options.height = 200;
-    options.title = "Cursor Shapes — move across the bands";
-    options.backgroundColor = eacp::Graphics::Color {0.16f, 0.17f, 0.21f};
-
-    return options;
+    return {.title = "Cursor Shapes — move across the bands",
+            .width = 760,
+            .height = 200,
+            .backgroundColor = eacp::Graphics::Color {0.16f, 0.17f, 0.21f}};
 }
 
 } // namespace

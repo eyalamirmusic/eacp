@@ -102,14 +102,7 @@ struct App
     Host host;
     Video::VideoRecorder recorder;
 
-    WindowOptions options = []
-    {
-        auto o = WindowOptions();
-        o.width = 240;
-        o.height = 160;
-        return o;
-    }();
-    Window window {host, options};
+    Window window {host, {.width = 240, .height = 160}};
 
     bool started = false;
     bool stopping = false;
