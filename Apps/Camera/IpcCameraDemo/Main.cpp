@@ -413,14 +413,8 @@ struct IpcCameraApp
         if (seconds <= 0.0)
             return;
 
-        quitDeadline.emplace(Time::MS {(std::int64_t) (seconds * 1000.0)});
-        quitTimer.emplace(
-            [this]
-            {
-                if (quitDeadline->expired())
-                    Apps::quit();
-            },
-            4);
+        Threads::callAfter(Time::MS {(std::int64_t) (seconds * 1000.0)},
+                           [] { Apps::quit(); });
     }
 
     std::optional<IPC::MessageServer> server;
@@ -437,8 +431,6 @@ struct IpcCameraApp
 
     std::optional<Window> window;
     std::optional<Processes::Process> child;
-    std::optional<Threads::Timer> quitTimer;
-    std::optional<Time::Deadline> quitDeadline;
 };
 } // namespace IpcCameraDemoDemo
 

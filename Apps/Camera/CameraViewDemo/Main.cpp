@@ -213,7 +213,7 @@ struct CameraApp
         Cameras::Camera::requestPermission(onAnswer);
     }
 
-    // Timer-driven, not render-driven, so it fires even when no camera ever
+    // Time-driven, not render-driven, so it fires even when no camera ever
     // delivers a frame.
     void armAutoQuit()
     {
@@ -223,21 +223,17 @@ struct CameraApp
         if (seconds <= 0.0)
             return;
 
-        quitDeadline.emplace(Time::MS {(std::int64_t) (seconds * 1000.0)});
-        quitTimer.emplace(
-            [this]
-            {
-                if (!quitDeadline->expired())
-                    return;
+        auto logAndQuit = [this]
+        {
+            LOG("auto-quit: ",
+                view.overlayTicks,
+                " ticks, ",
+                view.framesWithImage,
+                " with image");
+            Apps::quit();
+        };
 
-                LOG("auto-quit: ",
-                    view.overlayTicks,
-                    " ticks, ",
-                    view.framesWithImage,
-                    " with image");
-                Apps::quit();
-            },
-            100);
+        Threads::callAfter(Time::MS {(std::int64_t) (seconds * 1000.0)}, logAndQuit);
     }
 
     Cameras::Camera camera;
@@ -245,8 +241,6 @@ struct CameraApp
     Graphics::Window window {view, makeOptions()};
     // nullopt = system default. What the Camera menu's checkmarks read.
     std::optional<std::string> selectedDeviceId;
-    std::optional<Threads::Timer> quitTimer;
-    std::optional<Time::Deadline> quitDeadline;
 };
 } // namespace
 } // namespace CameraViewDemoDemo
