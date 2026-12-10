@@ -75,9 +75,6 @@ struct ControlledCameraView final : Cameras::CameraView
     void update(Threads::FrameTime frameTime) override
     {
         orbitPhase += orbitSpeed * static_cast<float>(frameTime.delta);
-
-        if (autoQuitSeconds > 0.0 && frameTime.time >= autoQuitSeconds)
-            Apps::quit();
     }
 
     void drawOverlay(Sprites::SpriteRenderer& sprites,
@@ -114,7 +111,6 @@ struct ControlledCameraView final : Cameras::CameraView
     float reticleSize = 28.0f; // logical units
     float orbitSpeed = 1.2f; // radians / second
     float orbitPhase = 0.0f;
-    double autoQuitSeconds = 0.0;
 };
 
 std::string controlPageHtml()
@@ -269,43 +265,15 @@ struct MixedViewsApp
 {
     MixedViewsApp()
     {
-        root.cameraView.autoQuitSeconds =
-            Strings::parseOr(getEnvValue("EACP_DEMO_AUTOQUIT_SECONDS"), 0.0);
-
         root.cameraView.attach(camera);
-        beginCapture();
+        camera.startWhenPermitted(
+            {},
+            []
+            { Console::print("Camera access not granted; showing overlay only."); });
+        Gallery::armAutoQuit();
     }
 
     ~MixedViewsApp() { camera.stop(); }
-
-    void startCamera()
-    {
-        auto config = Cameras::CameraConfig {};
-        config.width = 1280;
-        config.height = 720;
-        camera.start(config);
-    }
-
-    void beginCapture()
-    {
-        switch (Cameras::Camera::permissionStatus())
-        {
-            case Cameras::PermissionStatus::Granted:
-                startCamera();
-                break;
-            case Cameras::PermissionStatus::NotDetermined:
-                Cameras::Camera::requestPermission(
-                    [this](bool granted)
-                    {
-                        if (granted)
-                            startCamera();
-                    });
-                break;
-            default:
-                Console::print("Camera access not granted; showing overlay only.");
-                break;
-        }
-    }
 
     Cameras::Camera camera;
     MixedRoot root;

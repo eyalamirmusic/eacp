@@ -586,6 +586,12 @@ A demo that starts its own executable again (a child process of itself) passes
 `Gallery::relaunchArguments()` first (`Apps/Gallery/Demo.h`): `--demo <name>`
 in a gallery, so the child runs the demo rather than the launcher, and nothing
 in an app of its own; `Gallery::isInGallery()` says which.
+`Gallery::launchSecondInstance()` starts that child, as `IpcDemo` and
+`IpcCameraDemo` do. A demo a script runs for a while calls
+`Gallery::armAutoQuit(beforeQuit)`, which quits once
+`EACP_DEMO_AUTOQUIT_SECONDS` has passed. The camera demos' device menu is
+`Gallery::cameraDeviceMenu` (`Apps/Gallery/CameraDeviceMenu.h`,
+header-only, so `eacp-gallery` links no camera).
 
 A gallery running `--demo <name>` calls `Platform::overrideAppName(<name>)`
 first, so the demo is the app it was as a standalone executable:

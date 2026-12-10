@@ -208,6 +208,16 @@ public:
     // after — poll isRunning() or wait for the first frame. Check
     // permissionStatus() first, since capture needs Granted.
     bool start(const CameraConfig& config = {});
+
+    // start() once access is granted: at once when it already is, otherwise
+    // after asking, whatever the status (Android reports Denied until the user
+    // says yes, and elsewhere a decided request answers at once). onDenied runs
+    // on the main thread when access is refused, or at once when a headless
+    // run (CI) leaves an undecided permission unasked rather than summon the
+    // system dialog. An answer arriving after the Camera is gone is dropped.
+    void startWhenPermitted(
+        const CameraConfig& config = {}, Callback onDenied = [] {});
+
     void stop();
     bool isRunning() const;
 
@@ -234,5 +244,9 @@ public:
 private:
     struct Native;
     Pimpl<Native> impl;
+
+    // What a pending permission answer holds weakly, to find out whether the
+    // Camera that asked still exists.
+    std::shared_ptr<Camera*> lifetime = std::make_shared<Camera*>(this);
 };
 } // namespace eacp::Cameras

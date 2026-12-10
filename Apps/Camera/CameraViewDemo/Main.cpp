@@ -1,7 +1,6 @@
 #include <eacp/CameraView/CameraView.h>
 #include <eacp/Core/Platform/Platform.h>
 #include <eacp/Core/Utils/Logging.h>
-#include <eacp/Core/Utils/Strings.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Menu/Menu.h>
 #include <algorithm>
@@ -10,6 +9,7 @@
 #include <optional>
 #include <string>
 
+#include <Gallery/CameraDeviceMenu.h>
 #include <Gallery/Demo.h>
 
 namespace CameraViewDemoDemo
@@ -86,35 +86,20 @@ struct CameraApp
 
         view.attach(camera);
         installMenuBar();
-        beginCapture();
-        armAutoQuit();
+        startCamera();
+        Gallery::armAutoQuit([this] { logProgress(); });
     }
 
     ~CameraApp() { camera.stop(); }
 
-    // The Camera menu: every device the system reports, checkable, with the
-    // mark following selectedDeviceId live (no rebuild on switch). Exercises
-    // MenuItem::withCheckableAction against real hardware.
+    // Exercises MenuItem::withCheckableAction against real hardware.
     void installMenuBar()
     {
-        auto cameraMenu = Graphics::Menu {"Camera"};
-
-        cameraMenu.add(Graphics::MenuItem::withCheckableAction(
-            "System Default",
-            [this] { selectDevice({}); },
-            [this] { return !selectedDeviceId.has_value(); }));
-
-        cameraMenu.addSeparator();
-
-        for (const auto& device: Cameras::Camera::devices())
-            cameraMenu.add(Graphics::MenuItem::withCheckableAction(
-                device.name,
-                [this, id = device.id] { selectDevice(id); },
-                [this, id = device.id] { return selectedDeviceId == id; }));
-
         auto bar = Graphics::MenuBar {};
         bar.add(Graphics::standardApplicationMenu("eacp Camera"));
-        bar.add(std::move(cameraMenu));
+        bar.add(Gallery::cameraDeviceMenu(selectedDeviceId,
+                                          [this](std::optional<std::string> id)
+                                          { selectDevice(std::move(id)); }));
 
         Graphics::setApplicationMenuBar(bar, window);
     }
@@ -130,15 +115,8 @@ struct CameraApp
 
         // The view stays attached across the restart: it follows the Camera
         // object, not the capture session.
-        if (camera.isRunning())
-        {
-            camera.stop();
-            startCamera();
-        }
-        else
-        {
-            beginCapture();
-        }
+        camera.stop();
+        startCamera();
     }
 
     // The device start() opens with no id: Android takes the first back
@@ -176,7 +154,7 @@ struct CameraApp
         config.height = 720;
         config.deviceId = selectedDeviceId;
         view.setMirrored(shouldMirror());
-        camera.start(config);
+        camera.startWhenPermitted(config, [this] { showOverlayOnly(); });
     }
 
     // Without frames the default on-arrival mode never renders; fall back to
@@ -187,49 +165,13 @@ struct CameraApp
         view.setRenderMode(Cameras::CameraView::RenderMode::Continuous);
     }
 
-    void beginCapture()
+    void logProgress()
     {
-        if (Cameras::Camera::permissionStatus()
-            == Cameras::PermissionStatus::Granted)
-        {
-            startCamera();
-            return;
-        }
-
-        // Asked whatever the status: Android reports Denied until the user
-        // says yes, and elsewhere a decided request answers at once.
-        auto onAnswer = [this](bool granted)
-        {
-            if (granted)
-                startCamera();
-            else
-                showOverlayOnly();
-        };
-
-        Cameras::Camera::requestPermission(onAnswer);
-    }
-
-    // Time-driven, not render-driven, so it fires even when no camera ever
-    // delivers a frame.
-    void armAutoQuit()
-    {
-        auto seconds =
-            Strings::parseOr(getEnvValue("EACP_DEMO_AUTOQUIT_SECONDS"), 0.0);
-
-        if (seconds <= 0.0)
-            return;
-
-        auto logAndQuit = [this]
-        {
-            LOG("auto-quit: ",
-                view.overlayTicks,
-                " ticks, ",
-                view.framesWithImage,
-                " with image");
-            Apps::quit();
-        };
-
-        Threads::callAfter(Time::MS {(std::int64_t) (seconds * 1000.0)}, logAndQuit);
+        LOG("auto-quit: ",
+            view.overlayTicks,
+            " ticks, ",
+            view.framesWithImage,
+            " with image");
     }
 
     Cameras::Camera camera;

@@ -1,5 +1,6 @@
 #include "Camera.h"
 
+#include <eacp/Core/App/AppEnvironment.h>
 #include <eacp/Graphics/Image/Image.h>
 #include <ESIMD/ESIMD.h>
 
@@ -161,5 +162,39 @@ void CameraFrame::toImage(Graphics::Image& reuse) const
         nv12ToImage(*this, reuse);
     else
         bgraToImage(pixels, frameWidth, frameHeight, rowBytes, reuse);
+}
+
+void Camera::startWhenPermitted(const CameraConfig& config, Callback onDenied)
+{
+    auto status = permissionStatus();
+
+    if (status == PermissionStatus::Granted)
+    {
+        start(config);
+        return;
+    }
+
+    if (status == PermissionStatus::NotDetermined
+        && Apps::getAppEnvironment().headless)
+    {
+        onDenied();
+        return;
+    }
+
+    auto onAnswer =
+        [owner = std::weak_ptr {lifetime}, config, onDenied](bool granted)
+    {
+        auto camera = owner.lock();
+
+        if (camera == nullptr)
+            return;
+
+        if (granted)
+            (*camera)->start(config);
+        else
+            onDenied();
+    };
+
+    requestPermission(onAnswer);
 }
 } // namespace eacp::Cameras

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <eacp/Core/Process/Process.h>
+#include <eacp/Core/Utils/Common.h>
 #include <eacp/Core/Utils/Containers.h>
 
 #include <string>
@@ -74,6 +76,16 @@ bool isInGallery();
 // argv[0]) passes first so the child runs it rather than the launcher:
 // {"--demo", <name>} in a gallery, nothing standalone.
 Vector<std::string> relaunchArguments();
+
+// Starts this executable again running the same demo (relaunchArguments()),
+// its output left on the console, for a demo whose second process plays the
+// other role. Null when the command line gives no executable.
+OwningPointer<Processes::Process> launchSecondInstance();
+
+// Quits the app once EACP_DEMO_AUTOQUIT_SECONDS has passed, calling beforeQuit
+// first; does nothing when the variable is unset or not a positive number.
+// Time-driven, so it fires whether or not anything renders.
+void armAutoQuit(Callback beforeQuit = [] {});
 } // namespace eacp::Gallery
 
 #define EACP_DEMO(Name)                                                          \

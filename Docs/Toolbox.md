@@ -328,6 +328,16 @@ The servers, `TCP` and `IPC` (here and under HTTP above) need
 - `IPC::Lock` / `ScopedLock` — named cross-process lock
 - `OnlineResource` / `OnlineResources` — fetch-once files, registry
 
+## Camera — `Camera/Camera.h` (`eacp::Cameras`)
+
+Built where `EACP_HAS_CAPTURE` is on.
+
+- `Camera::startWhenPermitted(config, onDenied)` — start now if access is
+  granted, else ask (whatever the status: Android reports `Denied` until the
+  user agrees) and start on a yes; never `permissionStatus()` +
+  `requestPermission` by hand
+- `Camera::devices()` / `supportedFormats(device)` — what can be captured
+
 ## Pixels — `Graphics/Image/ImageOps.h` (`eacp::Graphics`)
 
 Built wherever `eacp-graphics` is (Linux and Android included, no

@@ -228,9 +228,9 @@ struct MyApp
     }
 
     // EACP_DEMO_AUTOTOGGLE_SECONDS=N flips the panel every N seconds, and
-    // EACP_DEMO_AUTOQUIT_SECONDS ends the run — together they make process
-    // teardown observable from a script (watch the OS web helper processes
-    // appear and disappear while the app cycles).
+    // EACP_DEMO_AUTOQUIT_SECONDS ends the run (Main.cpp) — together they make
+    // process teardown observable from a script (watch the OS web helper
+    // processes appear and disappear while the app cycles).
     void setupDemoAutomation()
     {
         auto toggleSeconds =
@@ -246,27 +246,11 @@ struct MyApp
                 },
                 1);
         }
-
-        auto quitSeconds =
-            Strings::parseIntOr(getEnvValue("EACP_DEMO_AUTOQUIT_SECONDS"));
-
-        if (quitSeconds > 0)
-        {
-            autoQuit.emplace(
-                [this, quitSeconds]
-                {
-                    if (++elapsedSeconds >= quitSeconds)
-                        Apps::quit();
-                },
-                1);
-        }
     }
 
     ToggleRoot root;
     Graphics::Window window {root, toggleWindowOptions()};
     std::optional<Threads::Timer> autoToggle;
-    std::optional<Threads::Timer> autoQuit;
     int toggleTicks = 0;
-    int elapsedSeconds = 0;
 };
 } // namespace WebViewToggleDemo

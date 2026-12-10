@@ -2,9 +2,12 @@
 #include "ParentConsole.h"
 #include "WindowSystem.h"
 
+#include <eacp/Core/App/App.h>
 #include <eacp/Core/App/AppEnvironment.h>
 #include <eacp/Core/Platform/Platform.h>
+#include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/Console.h>
+#include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Strings.h>
 
 #include <algorithm>
@@ -145,5 +148,37 @@ Vector<std::string> relaunchArguments()
         return {};
 
     return {"--demo", std::string {running.name}};
+}
+
+OwningPointer<Processes::Process> launchSecondInstance()
+{
+    auto process = OwningPointer<Processes::Process> {};
+    auto& arguments = Apps::getAppEnvironment().commandLineArgs;
+
+    if (arguments.size() == 0)
+        return process;
+
+    auto options = Processes::ProcessOptions {};
+    options.executable = arguments[0];
+    options.arguments = relaunchArguments();
+    options.captureOutput = false;
+    process.create(std::move(options));
+    return process;
+}
+
+void armAutoQuit(Callback beforeQuit)
+{
+    auto seconds = Strings::parseOr(getEnvValue("EACP_DEMO_AUTOQUIT_SECONDS"), 0.0);
+
+    if (seconds <= 0.0)
+        return;
+
+    auto quit = [beforeQuit]
+    {
+        beforeQuit();
+        Apps::quit();
+    };
+
+    Threads::callAfter(Time::MS {(std::int64_t) (seconds * 1000.0)}, quit);
 }
 } // namespace eacp::Gallery

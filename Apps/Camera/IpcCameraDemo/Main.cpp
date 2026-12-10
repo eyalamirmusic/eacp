@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 
+#include <Gallery/CameraDeviceMenu.h>
 #include <Gallery/Demo.h>
 
 // One camera, two processes. The first instance claims the channel name,
@@ -192,7 +193,7 @@ struct IpcCameraApp
         else
             becomeViewer();
 
-        armAutoQuit();
+        Gallery::armAutoQuit();
     }
 
     ~IpcCameraApp()
@@ -223,7 +224,7 @@ struct IpcCameraApp
             };
         };
 
-        launchSecondInstance();
+        child = Gallery::launchSecondInstance();
 
         camera.emplace();
         camera->setFrameCallback([this](const Cameras::CameraFrame& frame)
@@ -236,32 +237,18 @@ struct IpcCameraApp
         window->setContentView(*cameraView);
 
         installMenuBar();
-        beginCapture();
+        startCamera();
     }
 
-    // The same Camera menu CameraViewDemo builds: every device the system
-    // reports, checkable, the mark following selectedDeviceId live. Only the
-    // capturing instance installs it — the viewer owns no camera to pick.
+    // The same Camera menu CameraViewDemo builds. Only the capturing instance
+    // installs it — the viewer owns no camera to pick.
     void installMenuBar()
     {
-        auto cameraMenu = Menu {"Camera"};
-
-        cameraMenu.add(MenuItem::withCheckableAction(
-            "System Default",
-            [this] { selectDevice({}); },
-            [this] { return !selectedDeviceId.has_value(); }));
-
-        cameraMenu.addSeparator();
-
-        for (const auto& device: Cameras::Camera::devices())
-            cameraMenu.add(MenuItem::withCheckableAction(
-                device.name,
-                [this, id = device.id] { selectDevice(id); },
-                [this, id = device.id] { return selectedDeviceId == id; }));
-
         auto bar = MenuBar {};
         bar.add(standardApplicationMenu("IPC Camera"));
-        bar.add(std::move(cameraMenu));
+        bar.add(Gallery::cameraDeviceMenu(selectedDeviceId,
+                                          [this](std::optional<std::string> id)
+                                          { selectDevice(std::move(id)); }));
 
         setApplicationMenuBar(bar, *window);
     }
@@ -280,15 +267,8 @@ struct IpcCameraApp
                                        selectedDeviceId ? *selectedDeviceId
                                                         : "system default"));
 
-        if (camera->isRunning())
-        {
-            camera->stop();
-            startCamera();
-        }
-        else
-        {
-            beginCapture();
-        }
+        camera->stop();
+        startCamera();
     }
 
     void becomeViewer()
@@ -351,37 +331,13 @@ struct IpcCameraApp
         remoteView->showFrame(width, height, std::move(message));
     }
 
-    void beginCapture()
-    {
-        switch (Cameras::Camera::permissionStatus())
-        {
-            case Cameras::PermissionStatus::Granted:
-                startCamera();
-                break;
-            case Cameras::PermissionStatus::NotDetermined:
-                // Headless runs (CI) must not summon the system permission
-                // dialog; they simply show no image.
-                if (!Apps::getAppEnvironment().headless)
-                    Cameras::Camera::requestPermission(
-                        [this](bool granted)
-                        {
-                            if (granted)
-                                startCamera();
-                        });
-                break;
-            default:
-                Console::print("Camera access not granted; nothing to ship.");
-                break;
-        }
-    }
-
     void startCamera()
     {
         auto config = Cameras::CameraConfig {};
-        config.width = 1280;
-        config.height = 720;
         config.deviceId = selectedDeviceId;
-        camera->start(config);
+        camera->startWhenPermitted(
+            config,
+            [] { Console::print("Camera access not granted; nothing to ship."); });
     }
 
     void updateCameraTitle()
@@ -390,32 +346,6 @@ struct IpcCameraApp
         window->setTitle(Strings::format("IPC Camera - capturing ({} {})",
                                          count,
                                          count == 1 ? "viewer" : "viewers"));
-    }
-
-    void launchSecondInstance()
-    {
-        auto& arguments = Apps::getAppEnvironment().commandLineArgs;
-
-        if (arguments.size() == 0)
-            return;
-
-        auto options = Processes::ProcessOptions {};
-        options.executable = arguments[0];
-        options.arguments = Gallery::relaunchArguments();
-        options.captureOutput = false;
-        child.emplace(std::move(options));
-    }
-
-    void armAutoQuit()
-    {
-        auto seconds =
-            Strings::parseOr(getEnvValue("EACP_DEMO_AUTOQUIT_SECONDS"), 0.0);
-
-        if (seconds <= 0.0)
-            return;
-
-        Threads::callAfter(Time::MS {(std::int64_t) (seconds * 1000.0)},
-                           [] { Apps::quit(); });
     }
 
     std::optional<IPC::MessageServer> server;
@@ -431,7 +361,7 @@ struct IpcCameraApp
     std::optional<RemoteFrameView> remoteView;
 
     std::optional<Window> window;
-    std::optional<Processes::Process> child;
+    OwningPointer<Processes::Process> child;
 };
 } // namespace IpcCameraDemoDemo
 

@@ -77,7 +77,7 @@ public:
         {
             server->onClientConnected = [this] { onConnected(); };
             server->onClientDisconnected = [this] { onPeerLeft(); };
-            launchSecondInstance();
+            child = Gallery::launchSecondInstance();
         }
         else
         {
@@ -115,26 +115,12 @@ public:
     Callback onPeerLeft = [] {};
 
 private:
-    void launchSecondInstance()
-    {
-        auto& arguments = Apps::getAppEnvironment().commandLineArgs;
-
-        if (arguments.size() == 0)
-            return;
-
-        auto options = Processes::ProcessOptions {};
-        options.executable = arguments[0];
-        options.arguments = Gallery::relaunchArguments();
-        options.captureOutput = false;
-        child.emplace(std::move(options));
-    }
-
     DotApi api;
     Miro::Bridge bridge;
     std::optional<IPC::RpcServer> server;
     std::optional<IPC::RpcClient> client;
 
-    std::optional<Processes::Process> child;
+    OwningPointer<Processes::Process> child;
 };
 
 // Every dot the peer has sent, drawn as one component.
@@ -282,6 +268,8 @@ struct IpcDemoApp
             host.content.setStatus(
                 peer.isServer() ? "Peer left - waiting for a new one" : "Peer left");
         };
+
+        Gallery::armAutoQuit();
     }
 
     Peer peer;
