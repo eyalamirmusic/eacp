@@ -156,14 +156,11 @@ struct DemoHost final : UI::HostFor<DemoRoot>
 
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = (int) snapshotWidth;
-    options.height = (int) snapshotHeight;
-    options.title = "eacp UI — GPU components";
-    options.minWidth = 640;
-    options.minHeight = 420;
-
-    return options;
+    return {.title = "eacp UI — GPU components",
+            .width = (int) snapshotWidth,
+            .height = (int) snapshotHeight,
+            .minWidth = 640,
+            .minHeight = 420};
 }
 
 int snapshot(const FilePath& path, int tab)

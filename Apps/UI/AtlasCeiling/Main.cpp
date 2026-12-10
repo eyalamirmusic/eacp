@@ -244,14 +244,11 @@ struct DemoHost final : UI::HostFor<DemoRoot>
 
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 1100;
-    options.height = 720;
-    options.title = "eacp UI — the coverage atlas ceiling";
-    options.minWidth = 480;
-    options.minHeight = 320;
-
-    return options;
+    return {.title = "eacp UI — the coverage atlas ceiling",
+            .width = 1100,
+            .height = 720,
+            .minWidth = 480,
+            .minHeight = 320};
 }
 
 } // namespace

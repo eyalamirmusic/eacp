@@ -118,11 +118,9 @@ constexpr auto windowHeight = 240;
 
 Graphics::WindowOptions makeTestWindowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.title = "eacp hidden window tests";
-    options.width = windowWidth;
-    options.height = windowHeight;
-    return options;
+    return {.title = "eacp hidden window tests",
+            .width = windowWidth,
+            .height = windowHeight};
 }
 
 bool isWindowOnScreen(NSWindow* window)

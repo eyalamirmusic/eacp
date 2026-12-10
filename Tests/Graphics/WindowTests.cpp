@@ -43,6 +43,22 @@ auto tHeadlessFullScreenChangesNothing =
     check(window.getSize().y == size.y);
 };
 
+static_assert(std::is_aggregate_v<WindowOptions>);
+
+auto tDesignatedOptionsKeepDefaults =
+    test("WindowOptions/designatedInitializersKeepDefaults") = []
+{
+    auto options = WindowOptions {.title = "Designated", .width = 320};
+
+    check(options.title == "Designated");
+    check(options.width == 320);
+    check(options.height == 400);
+    check(options.isPrimary);
+    check(options.flags.size() == 4);
+    check(options.flags.contains(WindowFlags::Titled));
+    check(options.flags.contains(WindowFlags::Resizable));
+};
+
 auto tSecondaryWindowDefaultQuitIsNoOp =
     test("WindowOptions/secondaryDefaultQuitIsNoOp") = []
 {

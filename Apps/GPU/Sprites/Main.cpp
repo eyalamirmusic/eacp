@@ -38,14 +38,12 @@ Graphics::Image makeSpriteImage()
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = viewWidth;
-    options.height = viewHeight;
-    options.title = "eacp Sprites";
-    options.flags = {Graphics::WindowFlags::Titled,
-                     Graphics::WindowFlags::Closable,
-                     Graphics::WindowFlags::Miniaturizable};
-    return options;
+    return {.title = "eacp Sprites",
+            .width = viewWidth,
+            .height = viewHeight,
+            .flags = {Graphics::WindowFlags::Titled,
+                      Graphics::WindowFlags::Closable,
+                      Graphics::WindowFlags::Miniaturizable}};
 }
 } // namespace
 

@@ -262,14 +262,12 @@ struct InstancedProgram final : SpinProgram
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
     // Three panels side by side; the layout re-flows to equal thirds on resize.
-    options.width = 3 * windowW;
-    options.height = windowH;
-    options.title = "eacp - Instancing";
-    options.minWidth = windowW;
-    options.minHeight = 320;
-    return options;
+    return {.title = "eacp - Instancing",
+            .width = 3 * windowW,
+            .height = windowH,
+            .minWidth = windowW,
+            .minHeight = 320};
 }
 } // namespace
 

@@ -521,15 +521,11 @@ struct Board final : UI::Component
 
 eacp::Graphics::WindowOptions windowOptions()
 {
-    auto options = eacp::Graphics::WindowOptions {};
-
-    options.width = 1000;
-    options.height = 640;
-    options.title = "Task Board";
-    options.minWidth = 640;
-    options.minHeight = 420;
-
-    return options;
+    return {.title = "Task Board",
+            .width = 1000,
+            .height = 640,
+            .minWidth = 640,
+            .minHeight = 420};
 }
 
 struct TaskBoardApp

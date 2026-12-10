@@ -270,14 +270,11 @@ struct SplitView final : Graphics::View
 
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.title = "eacp Mixed — system web view | TextRenderer";
-    options.width = 1360;
-    options.height = 640;
-    options.minWidth = 800;
-    options.minHeight = 400;
-
-    return options;
+    return {.title = "eacp Mixed — system web view | TextRenderer",
+            .width = 1360,
+            .height = 640,
+            .minWidth = 800,
+            .minHeight = 400};
 }
 
 } // namespace

@@ -224,14 +224,11 @@ struct DemoRoot final : UI::Component
 
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 1250;
-    options.height = 880;
-    options.title = "eacp UI — shadows";
-    options.minWidth = 480;
-    options.minHeight = 320;
-
-    return options;
+    return {.title = "eacp UI — shadows",
+            .width = 1250,
+            .height = 880,
+            .minWidth = 480,
+            .minHeight = 320};
 }
 } // namespace
 } // namespace ShadowsDemo

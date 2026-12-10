@@ -210,16 +210,12 @@ struct ClippingView final : GPU::GPUView
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-
-    options.width = 720;
-    options.height = 520;
-    options.minWidth = 360;
-    options.minHeight = 240;
-    options.title = "Clipping";
-    options.backgroundColor = background;
-
-    return options;
+    return {.title = "Clipping",
+            .width = 720,
+            .height = 520,
+            .minWidth = 360,
+            .minHeight = 240,
+            .backgroundColor = background};
 }
 
 } // namespace

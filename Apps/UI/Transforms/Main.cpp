@@ -263,14 +263,11 @@ struct DemoHost final : UI::HostFor<DemoRoot>
 
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 1250;
-    options.height = 780;
-    options.title = "eacp UI — transforms";
-    options.minWidth = 480;
-    options.minHeight = 320;
-
-    return options;
+    return {.title = "eacp UI — transforms",
+            .width = 1250,
+            .height = 780,
+            .minWidth = 480,
+            .minHeight = 320};
 }
 } // namespace
 } // namespace TransformsDemo

@@ -26,10 +26,7 @@ struct PopupWindow final
 private:
     WindowOptions makeWindowOptions()
     {
-        auto opts = WindowOptions {};
-        opts.isPrimary = false;
-        opts.onQuit = [this]() { requestClose(); };
-        return opts;
+        return {.isPrimary = false, .onQuit = [this]() { requestClose(); }};
     }
 
     void requestClose()

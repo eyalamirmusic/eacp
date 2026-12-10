@@ -198,14 +198,11 @@ struct DemoRoot final : UI::Component
 
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 900;
-    options.height = 640;
-    options.title = "eacp UI — component tree";
-    options.minWidth = 480;
-    options.minHeight = 320;
-
-    return options;
+    return {.title = "eacp UI — component tree",
+            .width = 900,
+            .height = 640,
+            .minWidth = 480,
+            .minHeight = 320};
 }
 
 } // namespace

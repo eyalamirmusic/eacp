@@ -42,20 +42,11 @@ struct DocumentView final : UI::ComponentHost
 
     SVG::SVGComponent document;
 };
-
-Graphics::WindowOptions makeOptions()
-{
-    auto options = Graphics::WindowOptions {};
-    options.width = 400;
-    options.height = 400;
-    options.title = "eacp SVG";
-
-    return options;
-}
 } // namespace
 } // namespace SVGDemo
 
 EACP_DEMO(SVG)
 {
-    return Graphics::runWindowedApp<DocumentView>(makeOptions());
+    return Graphics::runWindowedApp<DocumentView>(
+        {.title = "eacp SVG", .width = 400, .height = 400});
 }

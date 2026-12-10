@@ -225,10 +225,9 @@ const auto clientColor = Color {1.f, 0.6f, 0.25f};
 
 WindowOptions windowOptionsFor(bool isServer)
 {
-    auto options = WindowOptions {};
-    options.title = isServer ? "IPC Demo - Server" : "IPC Demo - Client";
-    options.initialPosition = isServer ? Point {120.f, 140.f} : Point {800.f, 140.f};
-    return options;
+    return {.title = isServer ? "IPC Demo - Server" : "IPC Demo - Client",
+            .initialPosition =
+                isServer ? Point {120.f, 140.f} : Point {800.f, 140.f}};
 }
 } // namespace
 

@@ -125,10 +125,7 @@ std::optional<int> readArguments(int argc, char** argv)
 
 Graphics::WindowOptions hostWindowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.title = "X11Host (host eacp)";
-
-    return options;
+    return {.title = "X11Host (host eacp)"};
 }
 
 struct HostApp

@@ -161,20 +161,12 @@ struct WindowPositionApp
         root.setReportedPosition(window.getPosition());
     }
 
-    static WindowOptions getOptions()
-    {
-        auto options = WindowOptions();
-
-        options.title = "Window Position";
-        options.width = 560;
-        options.height = 240;
-        options.backgroundColor = Color {0.11f, 0.12f, 0.15f, 1.f};
-
-        return options;
-    }
-
     PositionRoot root;
-    Window window {root, getOptions()};
+    Window window {root,
+                   {.title = "Window Position",
+                    .width = 560,
+                    .height = 240,
+                    .backgroundColor = Color {0.11f, 0.12f, 0.15f, 1.f}}};
 };
 } // namespace WindowPositionDemo
 

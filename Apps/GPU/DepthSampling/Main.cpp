@@ -507,13 +507,11 @@ TextureDescriptor describeDepthCopy(int width, int height)
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 1280;
-    options.height = 420;
-    options.minWidth = 720;
-    options.minHeight = 260;
-    options.title = "eacp GPU - Depth Sampling";
-    return options;
+    return {.title = "eacp GPU - Depth Sampling",
+            .width = 1280,
+            .height = 420,
+            .minWidth = 720,
+            .minHeight = 260};
 }
 } // namespace
 

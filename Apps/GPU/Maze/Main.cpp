@@ -493,15 +493,8 @@ struct MyApp
     }
 
     MazeView maze;
-    Graphics::Window window {maze, options()};
+    Graphics::Window window {maze, {.title = "Maze"}};
     Graphics::GameInput input {window};
-
-    static Graphics::WindowOptions options()
-    {
-        auto result = Graphics::WindowOptions {};
-        result.title = "Maze";
-        return result;
-    }
 };
 
 } // namespace MazeDemo

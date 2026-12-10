@@ -116,14 +116,7 @@ struct App
     SpinView view;
     Video::VideoRecorder recorder;
 
-    Graphics::WindowOptions options = []
-    {
-        auto o = Graphics::WindowOptions();
-        o.width = 240;
-        o.height = 160;
-        return o;
-    }();
-    Graphics::Window window {view, options};
+    Graphics::Window window {view, {.width = 240, .height = 160}};
 
     bool started = false;
     bool stopping = false;

@@ -158,15 +158,10 @@ struct MenuBarApp
     UI::HostFor<StateContent> host {
         {.background = UI::Color {0.11f, 0.11f, 0.13f, 1.f}, .focusRoot = true}};
     Window window {host,
-                   []
-                   {
-                       auto options = WindowOptions {};
-                       options.width = 620;
-                       options.height = 220;
-                       options.title = "Menu Enablement";
-                       options.backgroundColor = Color {0.11f, 0.11f, 0.13f};
-                       return options;
-                   }()};
+                   {.title = "Menu Enablement",
+                    .width = 620,
+                    .height = 220,
+                    .backgroundColor = Color {0.11f, 0.11f, 0.13f}}};
 };
 } // namespace MenuBarAppDemo
 

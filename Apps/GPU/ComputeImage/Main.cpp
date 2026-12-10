@@ -133,13 +133,11 @@ TextureDescriptor describeTarget()
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 800;
-    options.height = 800;
-    options.title = "eacp - Compute Image";
-    options.minWidth = 320;
-    options.minHeight = 320;
-    return options;
+    return {.title = "eacp - Compute Image",
+            .width = 800,
+            .height = 800,
+            .minWidth = 320,
+            .minHeight = 320};
 }
 } // namespace
 

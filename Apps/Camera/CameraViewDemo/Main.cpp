@@ -18,15 +18,6 @@ using namespace eacp;
 
 namespace
 {
-Graphics::WindowOptions makeOptions()
-{
-    auto options = Graphics::WindowOptions {};
-    options.width = 1280;
-    options.height = 720;
-    options.title = "eacp Camera";
-    return options;
-}
-
 // The camera view plus an animated overlay drawn in the same GPU pass — standing
 // in for AI results (landmarks, boxes). It also self-reports render progress so
 // the display path can be checked without eyes on the window.
@@ -234,7 +225,8 @@ struct CameraApp
 
     Cameras::Camera camera;
     DemoCameraView view;
-    Graphics::Window window {view, makeOptions()};
+    Graphics::Window window {view,
+                             {.title = "eacp Camera", .width = 1280, .height = 720}};
     // nullopt = system default. What the Camera menu's checkmarks read.
     std::optional<std::string> selectedDeviceId;
 };

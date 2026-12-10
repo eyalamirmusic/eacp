@@ -83,12 +83,7 @@ struct Content final : UI::Component
 
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 640;
-    options.height = 400;
-    options.title = "eacp UI - menu bar";
-
-    return options;
+    return {.title = "eacp UI - menu bar", .width = 640, .height = 400};
 }
 
 struct App

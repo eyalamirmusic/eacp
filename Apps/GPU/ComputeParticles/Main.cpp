@@ -193,13 +193,11 @@ struct DrawParticles final : ShaderProgram
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 900;
-    options.height = 700;
-    options.title = "eacp - Compute Particles";
-    options.minWidth = 320;
-    options.minHeight = 240;
-    return options;
+    return {.title = "eacp - Compute Particles",
+            .width = 900,
+            .height = 700,
+            .minWidth = 320,
+            .minHeight = 240};
 }
 } // namespace
 

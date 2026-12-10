@@ -530,14 +530,12 @@ struct LayeredRoot final : View
 
 WindowOptions windowOptions()
 {
-    auto opts = WindowOptions {};
-    opts.width = 1100;
-    opts.height = 760;
-    opts.minWidth = 720;
-    opts.minHeight = 520;
-    opts.title = "Layered Views — Primitives · GPU · WebView";
-    opts.backgroundColor = Color {0.04f, 0.045f, 0.06f};
-    return opts;
+    return {.title = "Layered Views — Primitives · GPU · WebView",
+            .width = 1100,
+            .height = 760,
+            .minWidth = 720,
+            .minHeight = 520,
+            .backgroundColor = Color {0.04f, 0.045f, 0.06f}};
 }
 } // namespace LayeredViewsDemo
 

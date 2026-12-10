@@ -235,16 +235,13 @@ struct DemoRoot final : UI::Component
 
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 960 + (int) inspectorWidth;
-    options.height = 540 + (int) headerHeight;
-    options.minWidth = 480 + (int) inspectorWidth;
-    options.minHeight = 270 + (int) headerHeight;
-    options.title = "eacp UI - aspect lock under a header";
-    options.sizeConstraint = lock;
-    options.allowsFullScreen = false;
-
-    return options;
+    return {.title = "eacp UI - aspect lock under a header",
+            .width = 960 + (int) inspectorWidth,
+            .height = 540 + (int) headerHeight,
+            .minWidth = 480 + (int) inspectorWidth,
+            .minHeight = 270 + (int) headerHeight,
+            .sizeConstraint = lock,
+            .allowsFullScreen = false};
 }
 
 struct App

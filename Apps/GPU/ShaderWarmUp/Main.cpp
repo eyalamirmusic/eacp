@@ -820,13 +820,11 @@ GPU::ShaderWarmUp::Options makeWarmUpOptions(int delayMs)
 
 Graphics::WindowOptions makeWindowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 960;
-    options.height = 540;
-    options.title = "eacp GPU - shaders warmed up on a worker";
-    options.minWidth = 480;
-    options.minHeight = 270;
-    return options;
+    return {.title = "eacp GPU - shaders warmed up on a worker",
+            .width = 960,
+            .height = 540,
+            .minWidth = 480,
+            .minHeight = 270};
 }
 
 struct DemoApp

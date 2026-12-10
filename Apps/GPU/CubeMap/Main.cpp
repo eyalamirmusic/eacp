@@ -340,13 +340,11 @@ struct MirrorShader final : ShaderProgram
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 900;
-    options.height = 600;
-    options.minWidth = 480;
-    options.minHeight = 320;
-    options.title = "eacp GPU - Cube Map";
-    return options;
+    return {.title = "eacp GPU - Cube Map",
+            .width = 900,
+            .height = 600,
+            .minWidth = 480,
+            .minHeight = 320};
 }
 } // namespace
 

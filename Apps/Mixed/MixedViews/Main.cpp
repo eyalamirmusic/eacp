@@ -13,15 +13,6 @@ using namespace eacp;
 
 namespace
 {
-Graphics::WindowOptions makeOptions()
-{
-    auto options = Graphics::WindowOptions {};
-    options.width = 1280;
-    options.height = 720;
-    options.title = "eacp Mixed — Camera + transparent WebView controls";
-    return options;
-}
-
 // The native GPU camera view, with overlay parameters driven live from the web
 // sliders. tint washes the frame like a colour filter; the reticle is an
 // AR-style marker whose size and orbit speed track their sliders. setMirrored
@@ -266,7 +257,11 @@ struct MixedViewsApp
 
     Cameras::Camera camera;
     MixedRoot root;
-    Graphics::Window window {root, makeOptions()};
+    Graphics::Window window {
+        root,
+        {.title = "eacp Mixed — Camera + transparent WebView controls",
+         .width = 1280,
+         .height = 720}};
 };
 } // namespace
 } // namespace MixedViewsDemo

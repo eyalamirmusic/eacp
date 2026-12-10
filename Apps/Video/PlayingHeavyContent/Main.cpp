@@ -59,15 +59,6 @@ FilePath resolveVideoPath(const FilePath& given)
 
     return Video::cachedSyntheticClip(clipOptions());
 }
-
-Graphics::WindowOptions windowOptions()
-{
-    auto options = Graphics::WindowOptions {};
-    options.width = windowWidth;
-    options.height = windowHeight;
-    options.title = "eacp Video Playback";
-    return options;
-}
 } // namespace
 
 // A player view with a scrub bar and a stats HUD.
@@ -329,7 +320,10 @@ struct PlaybackApp
     }
 
     PlaybackView view;
-    Graphics::Window window {view, windowOptions()};
+    Graphics::Window window {view,
+                             {.title = "eacp Video Playback",
+                              .width = windowWidth,
+                              .height = windowHeight}};
 };
 } // namespace PlayingHeavyContentDemo
 
