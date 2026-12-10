@@ -50,14 +50,14 @@ void captureFrames(const Cameras::CameraDevice& device)
 
     Console::print("");
 
-    auto camera = std::make_shared<Cameras::Camera>();
-    auto frameCount = std::make_shared<std::atomic<int>>(0);
-    auto savedFirst = std::make_shared<std::atomic<bool>>(false);
+    auto frameCount = std::atomic<int> {0};
+    auto savedFirst = std::atomic<bool> {false};
+    auto camera = Cameras::Camera {};
 
-    camera->setFrameCallback(
-        [frameCount, savedFirst](const Cameras::CameraFrame& frame)
+    camera.setFrameCallback(
+        [&frameCount, &savedFirst](const Cameras::CameraFrame& frame)
         {
-            auto n = ++(*frameCount);
+            auto n = ++frameCount;
 
             if (n <= 10)
                 Console::print(Strings::format(
@@ -69,7 +69,7 @@ void captureFrames(const Cameras::CameraDevice& device)
                     frame.timestampSeconds(),
                     checksum(frame)));
 
-            if (!savedFirst->exchange(true))
+            if (!savedFirst.exchange(true))
             {
                 auto image = frame.toImage();
 
@@ -94,19 +94,19 @@ void captureFrames(const Cameras::CameraDevice& device)
             }
         });
 
-    if (!camera->start({}))
+    if (!camera.start({}))
     {
         Console::print("Failed to start capture.");
         return;
     }
 
     Console::print("Capturing... (up to 10 frames or 8s)");
-    Threads::runEventLoopUntil([frameCount] { return frameCount->load() >= 10; },
+    Threads::runEventLoopUntil([&frameCount] { return frameCount.load() >= 10; },
                                Time::MS {8000});
 
-    camera->stop();
+    camera.stop();
     Console::print("");
-    Console::print(Strings::format("Done. Total frames: {}", frameCount->load()));
+    Console::print(Strings::format("Done. Total frames: {}", frameCount.load()));
 }
 
 void runProbe()
