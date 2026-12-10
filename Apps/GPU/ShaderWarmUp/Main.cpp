@@ -168,7 +168,7 @@ Vector<Shape> shapesFor(int scene, int count)
         shape.size = random.between(0.16f, 0.3f) * std::min(scale, 1.4f);
         shape.orbit = random.between(0.05f, 0.25f);
         shape.speed = random.between(0.4f, 1.3f);
-        shape.phase = random.between(0.f, 6.28f);
+        shape.phase = random.between(0.f, Maths::twoPi);
         paletteColour(scene, (float) index / (float) count, shape.colour);
         shapes.add(shape);
     }
