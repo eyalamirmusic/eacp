@@ -254,6 +254,19 @@ public:
                   float thickness = 1.f,
                   const GradientFill& gradient = {});
 
+    // A disc, and a ring drawn inside the same circle: the rounded box whose
+    // corner radius is half its side, around `centre`.
+    void fillCircle(Point centre,
+                    float radius,
+                    const Color& color,
+                    const GradientFill& gradient = {});
+
+    void drawCircle(Point centre,
+                    float radius,
+                    const Color& color,
+                    float thickness = 1.f,
+                    const GradientFill& gradient = {});
+
     // The shadow a box casts: the same rounded-box field, read through a ramp
     // as wide as the blur rather than as wide as a pixel, and cut back out of
     // the box itself -- outside it for an outer shadow, inside it for an inset

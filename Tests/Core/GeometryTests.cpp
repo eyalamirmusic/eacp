@@ -92,6 +92,24 @@ auto tAddsAndSubtractsPoints = test("Geometry/addsAndSubtractsPoints") = []
     check(Insets<int> {.top = 1, .bottom = 2}.size() == Point<int> {0, 3});
 };
 
+auto tScalesPointsByAFactor = test("Geometry/scalesPointsByAFactor") = []
+{
+    check(Point<float> {1.5f, -2.f} * 2.f == Point<float> {3.f, -4.f});
+    check(Point<int> {3, -4} * -2 == Point<int> {-6, 8});
+    check(Point<double> {1., 2.} * 0. == Point<double> {});
+};
+
+auto tCentresRectanglesOnAPoint = test("Geometry/centresRectanglesOnAPoint") = []
+{
+    auto disc = Rectangle<float>::centredOn({10.f, 20.f}, 8.f, 4.f);
+    check(disc == Rectangle<float> {6.f, 18.f, 8.f, 4.f});
+    check(disc.center() == Point<float> {10.f, 20.f});
+
+    auto odd = Rectangle<int>::centredOn({5, 5}, 3, 5);
+    check(odd == Rectangle<int> {4, 3, 3, 5});
+    check(odd.center() == Point<int> {5, 5});
+};
+
 auto tRoundsIntegerLengthsToTheNearest =
     test("Geometry/roundsIntegerLengthsToTheNearest") = []
 {

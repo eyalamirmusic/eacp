@@ -106,6 +106,12 @@ Point<T> Point<T>::operator-(const Point& other) const
 }
 
 template <typename T>
+Point<T> Point<T>::operator*(T factor) const
+{
+    return {x * factor, y * factor};
+}
+
+template <typename T>
 Point<T> Insets<T>::size() const
 {
     return {left + right, top + bottom};
@@ -118,6 +124,12 @@ Rectangle<T>::Rectangle(T xToUse, T yToUse, T wToUse, T hToUse)
     , w(wToUse)
     , h(hToUse)
 {
+}
+
+template <typename T>
+Rectangle<T> Rectangle<T>::centredOn(const Point<T>& centre, T width, T height)
+{
+    return {centre.x - width / T {2}, centre.y - height / T {2}, width, height};
 }
 
 template <typename T>

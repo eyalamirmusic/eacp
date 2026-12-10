@@ -14,6 +14,7 @@ nano_add_executable(UITests
             GradientRampsTests.cpp
             GradientTests.cpp
             ImageBatchTests.cpp
+            ImmediateCanvasTests.cpp
             KeyboardTests.cpp
             ListBoxTests.cpp
             MagnifyTests.cpp

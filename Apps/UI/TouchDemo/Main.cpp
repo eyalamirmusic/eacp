@@ -1,16 +1,13 @@
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/GPU/GPU.h>
-#include <eacp/Text/TextRenderer.h>
-#include <eacp/UI/Render/CoverageAtlas.h>
-#include <eacp/UI/Render/GradientRamps.h>
-#include <eacp/UI/Render/ShapeBatch.h>
+#include <eacp/UI/Render/ImmediateCanvas.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/Palette.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <optional>
 #include <string>
 
 // Every finger on the screen as a disc and a label, through View's touch API:
@@ -31,23 +28,6 @@ constexpr auto mouseId = -1;
 constexpr auto smallestDisc = 12.f;
 constexpr auto largestDisc = 120.f;
 constexpr auto discWithoutRadius = 36.f;
-
-constexpr auto palette = std::to_array<Color>({
-    {0.95f, 0.36f, 0.42f},
-    {0.36f, 0.72f, 0.98f},
-    {0.52f, 0.86f, 0.46f},
-    {0.98f, 0.76f, 0.30f},
-    {0.74f, 0.52f, 0.98f},
-    {0.30f, 0.88f, 0.82f},
-    {0.98f, 0.56f, 0.24f},
-    {0.94f, 0.50f, 0.82f},
-});
-
-Color colorFor(int id)
-{
-    constexpr auto count = (int) palette.size();
-    return palette[((id % count) + count) % count];
-}
 
 float discRadius(float touchRadius)
 {
@@ -123,44 +103,31 @@ struct TouchView final : GPU::GPUView
 
     void render(GPU::Frame& frame) override
     {
-        auto size = frame.logicalSize();
-        auto scale = frame.backingScale();
         auto pass = frame.beginPass({background});
 
-        if (size.x <= 0.f || size.y <= 0.f)
+        if (!canvas.begin(frame, pass))
             return;
 
-        if (!shapes)
-            shapes.emplace(atlas, ramps, size, scale, sampleCount());
-
-        shapes->setLogicalSize(size);
-        shapes->setPixelScale(scale);
-        shapes->begin(pass);
-
-        text.setViewport(size, scale);
-        text.begin();
+        auto size = frame.logicalSize();
 
         for (auto& finger: fingers)
             drawFinger(finger, size);
 
         drawStatus(size);
-
-        shapes->end();
-        text.flush(pass);
+        canvas.end();
     }
 
     void drawFinger(const Finger& finger, Point size)
     {
+        auto& shapes = canvas.shapes();
+        auto& text = canvas.text();
         auto radius = discRadius(finger.radius);
-        auto color = colorFor(finger.id);
+        auto color = Gallery::paletteColour(finger.id);
         auto ring = radius + 6.f;
         auto [x, y] = finger.pos;
 
-        shapes->fillRect({x - radius, y - radius, radius * 2.f, radius * 2.f},
-                         color.withAlpha(0.55f),
-                         radius);
-        shapes->drawRect(
-            {x - ring, y - ring, ring * 2.f, ring * 2.f}, color, 3.f, ring);
+        shapes.fillCircle(finger.pos, radius, color.withAlpha(0.55f));
+        shapes.drawCircle(finger.pos, ring, color, 3.f);
 
         auto label = Strings::concat("#",
                                      finger.id,
@@ -180,6 +147,7 @@ struct TouchView final : GPU::GPUView
 
     void drawStatus(Point size)
     {
+        auto& text = canvas.text();
         auto insets = getSafeAreaInsets();
         auto margin = 26.f;
         auto height = text.lineHeight();
@@ -200,9 +168,10 @@ struct TouchView final : GPU::GPUView
 
         auto width = std::max(text.measure(lines[0]), text.measure(lines[1]));
 
-        shapes->fillRect({left - 10.f, top - 8.f, width + 20.f, height * 2.f + 16.f},
-                         Color {1.f, 1.f, 1.f, 0.08f},
-                         8.f);
+        canvas.shapes().fillRect(
+            {left - 10.f, top - 8.f, width + 20.f, height * 2.f + 16.f},
+            Color {1.f, 1.f, 1.f, 0.08f},
+            8.f);
 
         for (auto& line: lines)
         {
@@ -211,10 +180,7 @@ struct TouchView final : GPU::GPUView
         }
     }
 
-    UI::CoverageAtlas atlas;
-    UI::GradientRamps ramps;
-    std::optional<UI::ShapeBatch> shapes;
-    Text::TextRenderer text {15.f};
+    UI::ImmediateCanvas canvas {15.f};
     Vector<Finger> fingers;
 };
 

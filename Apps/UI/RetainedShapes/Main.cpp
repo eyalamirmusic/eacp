@@ -1,16 +1,12 @@
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/GPU/GPU.h>
-#include <eacp/Text/TextRenderer.h>
-#include <eacp/UI/Render/CoverageAtlas.h>
 #include <eacp/UI/Render/DrawList.h>
-#include <eacp/UI/Render/GradientRamps.h>
-#include <eacp/UI/Render/ShapeBatch.h>
+#include <eacp/UI/Render/ImmediateCanvas.h>
 
 #include <Gallery/Demo.h>
 
 #include <array>
 #include <cmath>
-#include <optional>
 
 // ShapeBatch's retained blocks in an ordinary GPUView::render(): a few thousand
 // static tiles that are recorded once and never again, a handful of spinning
@@ -101,32 +97,24 @@ struct RetainedShapesView final : GPU::GPUView
 
     void render(GPU::Frame& frame) override
     {
-        auto size = frame.logicalSize();
-        auto scale = frame.backingScale();
         auto pass = frame.beginPass({background});
 
-        if (size.x <= 0.f || size.y <= 0.f)
+        if (!canvas.begin(frame, pass, viewTransform()))
             return;
 
-        if (!shapes)
-            shapes.emplace(atlas, ramps, size, scale, sampleCount());
-
-        shapes->setLogicalSize(size);
-        shapes->setPixelScale(scale);
-        shapes->begin(pass, viewTransform());
+        auto size = frame.logicalSize();
 
         drawTiles();
         drawSpinners();
 
-        shapes->setViewTransform({});
+        canvas.shapes().setViewTransform({});
         drawOverlay(size);
 
-        shapes->end();
-
-        text.setViewport(size, scale);
-        text.begin();
+        // Draws counted when they are flushed, so the status reads them after.
+        canvas.shapes().flush();
         drawStatus(size);
-        text.flush(pass);
+
+        canvas.end();
     }
 
     AffineTransform viewTransform() const
@@ -141,6 +129,8 @@ struct RetainedShapesView final : GPU::GPUView
     // change, and the tile's transform is the identity.
     void drawTiles()
     {
+        auto& shapes = canvas.shapes();
+
         for (auto row = 0; row < tileRows; ++row)
         {
             for (auto column = 0; column < tileColumns; ++column)
@@ -148,8 +138,8 @@ struct RetainedShapesView final : GPU::GPUView
                 auto id = (std::uint64_t) row * (std::uint64_t) tileColumns
                           + (std::uint64_t) column;
 
-                if (auto tile = shapes->retain({id, 1}))
-                    drawTile(*shapes, column, row);
+                if (auto tile = shapes.retain({id, 1}))
+                    drawTile(shapes, column, row);
             }
         }
     }
@@ -158,6 +148,8 @@ struct RetainedShapesView final : GPU::GPUView
     // and the moon's, relative to its spinner, is moved with it.
     void drawSpinners()
     {
+        auto& shapes = canvas.shapes();
+
         for (auto index = 0; index < spinnerCount; ++index)
         {
             auto angle = seconds * (0.4f + 0.15f * (float) index);
@@ -169,13 +161,13 @@ struct RetainedShapesView final : GPU::GPUView
                 AffineTransform::translation(centre.x, centre.y));
             auto id = std::uint64_t {1'000'000} + (std::uint64_t) index;
 
-            if (auto spinner = shapes->retain({id, 1}, placement))
+            if (auto spinner = shapes.retain({id, 1}, placement))
             {
-                drawSpinner(*shapes, index);
+                drawSpinner(shapes, index);
 
-                if (auto moon = shapes->retain(
+                if (auto moon = shapes.retain(
                         {1, 1}, AffineTransform::translation(52.f, 0.f)))
-                    drawMoon(*shapes);
+                    drawMoon(shapes);
             }
         }
     }
@@ -183,24 +175,26 @@ struct RetainedShapesView final : GPU::GPUView
     // Immediate, in window space, on top of everything retained.
     void drawOverlay(Point size)
     {
-        shapes->drawRect({pointer.x - 30.f, pointer.y - 30.f, 60.f, 60.f},
-                         {1.f, 0.85f, 0.3f, 1.f},
-                         2.f,
-                         6.f);
-        shapes->fillRect(
+        auto& shapes = canvas.shapes();
+
+        shapes.drawRect(
+            Rect::centredOn(pointer, 60.f, 60.f), {1.f, 0.85f, 0.3f, 1.f}, 2.f, 6.f);
+        shapes.fillRect(
             {16.f, size.y - 96.f, 560.f, 80.f}, {0.f, 0.f, 0.f, 0.6f}, 10.f);
     }
 
     void drawStatus(Point size)
     {
-        const auto& stats = shapes->getRetainStats();
+        auto& shapes = canvas.shapes();
+        auto& text = canvas.text();
+        const auto& stats = shapes.getRetainStats();
         auto top = size.y - 96.f + 12.f + text.ascent();
         auto lines = std::array {Strings::concat("blocks reached ",
                                                  stats.visited,
                                                  "   recorded ",
                                                  stats.recorded,
                                                  "   held ",
-                                                 shapes->getRetainedCount()),
+                                                 shapes.getRetainedCount()),
                                  Strings::concat("instances changed ",
                                                  stats.instancesChanged,
                                                  "   uploaded ",
@@ -220,10 +214,7 @@ struct RetainedShapesView final : GPU::GPUView
         }
     }
 
-    UI::CoverageAtlas atlas;
-    UI::GradientRamps ramps;
-    std::optional<UI::ShapeBatch> shapes;
-    Text::TextRenderer text {14.f};
+    UI::ImmediateCanvas canvas {14.f};
 
     float seconds = 0.f;
     Point pan;

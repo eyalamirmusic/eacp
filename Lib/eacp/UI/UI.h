@@ -20,6 +20,7 @@
 #include "Render/ImageBatch.h"
 #include "Render/ImageCache.h"
 #include "Render/ImageTexture.h"
+#include "Render/ImmediateCanvas.h"
 #include "Render/Layer.h"
 #include "Render/LayerRenderer.h"
 #include "Render/MaskCache.h"

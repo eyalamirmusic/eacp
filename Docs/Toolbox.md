@@ -328,6 +328,20 @@ The servers, `TCP` and `IPC` (here and under HTTP above) need
 - `IPC::Lock` / `ScopedLock` — named cross-process lock
 - `OnlineResource` / `OnlineResources` — fetch-once files, registry
 
+## Geometry — `Core/Geometry/Geometry.h` (`eacp::Geometry`)
+
+`Graphics::Point` and `Graphics::Rect` are the float instances.
+
+- `Point` — `+`, `-`, `* factor`, `length`, `distanceTo`, `normalized`, `to<U>`
+- `Rectangle::centredOn(centre, w, h)` — the rect of a size around a point
+  (a disc's box)
+- `center`, `contains`, `intersects`, `intersection`, `isEmpty`
+- `inset(...)`, `withX`/`withY`/`withWidth`/`withHeight`/`withPosition`/`withSize`
+- `fromLeft`/`fromRight`/`fromTop`/`fromBottom` — a slice against an edge;
+  `removeFrom…` takes it off the rect
+- `getRelative` / `getRelativePoint` — to and from 0..1 coordinates
+- `roundedOutwardTo<U>()` — the covering rect of whole units
+
 ## Pixels — `Graphics/Image/ImageOps.h` (`eacp::Graphics`)
 
 Built wherever `eacp-graphics` is (Linux and Android included, no

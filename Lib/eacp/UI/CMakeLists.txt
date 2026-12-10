@@ -23,6 +23,7 @@ target_sources(eacp-ui PRIVATE
         Render/ImageBatch.cpp
         Render/ImageCache.cpp
         Render/ImageTexture.cpp
+        Render/ImmediateCanvas.cpp
         Render/Layer.cpp
         Render/LayerRenderer.cpp
         Render/MaskCache.cpp

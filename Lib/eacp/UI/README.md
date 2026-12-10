@@ -60,6 +60,23 @@ Everything before step 4 is passes and dispatches on one command buffer, ordered
 by the queue, so nothing needs a fence. A tree that changed nothing records
 nothing: a frame with no stale component and no stale layer is step 5 alone.
 
+## Drawing without a tree: ImmediateCanvas
+
+`UI::ImmediateCanvas` (`Render/ImmediateCanvas.{h,cpp}`) is the shape and
+glyph batchers without the host: a `ShapeBatch` with its own atlas and ramps,
+and a `Text::TextRenderer`, for a `render(Frame&)` that draws a few shapes and
+labels straight into its pass — a plain `GPUView`'s, or a `GPUComponent`'s.
+`begin(frame, pass, view)` sizes both to the frame and starts them on the pass
+(false, with nothing begun, for a frame with no area), `shapes()` and `text()`
+draw, and `end()` flushes the shapes and then the text, so text lands on top.
+The batch is built on the first `begin()`, since building it compiles its
+pipelines; the sample count is the constructor's, and must match the pass.
+There are no components, no recordings and no layers, so nothing is kept from
+frame to frame but what `ShapeBatch::retain` keeps. `Apps/UI/RetainedShapes`,
+`TouchDemo` and `GamepadDemo` draw through it, and
+`Tests/UI/ImmediateCanvasTests.cpp` (`ImmediateCanvas/`) covers it with
+`ShapeBatch::fillCircle` and `drawCircle`.
+
 ## GPUComponent
 
 `UI::GPUComponent` (`Component/GPUComponent.{h,cpp}`) is custom GPU rendering

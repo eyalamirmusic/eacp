@@ -21,6 +21,9 @@ struct Point
     Point operator+(const Point& other) const;
     Point operator-(const Point& other) const;
 
+    // Both coordinates scaled by the same factor: a direction times a speed.
+    Point operator*(T factor) const;
+
     bool operator==(const Point&) const = default;
 
     T x = T {};
@@ -59,6 +62,11 @@ struct Rectangle
     Rectangle() = default;
 
     Rectangle(T xToUse, T yToUse, T wToUse, T hToUse);
+
+    // The rect of the given size whose center() is `centre`: a disc of radius
+    // r is centredOn(c, 2r, 2r). For int, the half extents are truncated
+    // toward zero, as center() truncates them, so center() gives `centre` back.
+    static Rectangle centredOn(const Point<T>& centre, T width, T height);
 
     Rectangle getRelative(const Rectangle& ratio) const;
 

@@ -1,12 +1,10 @@
 #include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/GPU/GPU.h>
-#include <eacp/Text/TextRenderer.h>
-#include <eacp/UI/Render/CoverageAtlas.h>
-#include <eacp/UI/Render/GradientRamps.h>
-#include <eacp/UI/Render/ShapeBatch.h>
+#include <eacp/UI/Render/ImmediateCanvas.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/Palette.h>
 
 #include <algorithm>
 #include <array>
@@ -54,28 +52,6 @@ constexpr auto announcementLife = 4.0;
 constexpr auto maxAnnouncements = 9;
 constexpr auto maxMarkers = 40;
 
-constexpr auto palette = std::to_array<Color>({
-    {0.95f, 0.36f, 0.42f},
-    {0.36f, 0.72f, 0.98f},
-    {0.52f, 0.86f, 0.46f},
-    {0.98f, 0.76f, 0.30f},
-    {0.74f, 0.52f, 0.98f},
-    {0.30f, 0.88f, 0.82f},
-    {0.98f, 0.56f, 0.24f},
-    {0.94f, 0.50f, 0.82f},
-});
-
-Color colorFor(int index)
-{
-    constexpr auto count = (int) palette.size();
-    return palette[((index % count) + count) % count];
-}
-
-Point scaled(Point point, float factor)
-{
-    return {point.x * factor, point.y * factor};
-}
-
 // Sticks arrive raw, and a resting one rarely reads zero: inside the dead zone
 // is nothing, outside it is rescaled to start from zero.
 Point outsideDeadZone(Point stick)
@@ -86,18 +62,13 @@ Point outsideDeadZone(Point stick)
         return {};
 
     const auto scale = std::min((length - deadZone) / (1.f - deadZone), 1.f);
-    return scaled(stick.normalized(), scale);
+    return stick.normalized() * scale;
 }
 
 // Up on a stick is down the screen's y.
 Point toScreen(Point stick)
 {
     return {stick.x, -stick.y};
-}
-
-Rect discRect(Point centre, float radius)
-{
-    return {centre.x - radius, centre.y - radius, radius * 2.f, radius * 2.f};
 }
 
 // What the controller prints on the face buttons, by family; the rest are
@@ -316,8 +287,7 @@ struct GamepadView final : GPU::GPUView
             verticalSpeed = jumpSpeed;
 
         if (pad.wasPressed(Button::East))
-            dash =
-                scaled((move.length() > 0.f ? move : aim).normalized(), dashSpeed);
+            dash = (move.length() > 0.f ? move : aim).normalized() * dashSpeed;
 
         if (pad.wasPressed(Button::West))
             dropMarker();
@@ -367,7 +337,7 @@ struct GamepadView final : GPU::GPUView
             return;
 
         const auto speed = walkSpeed * (running ? runFactor : 1.f);
-        pos = pos + scaled(move, speed * delta);
+        pos = pos + move * (speed * delta);
 
         fire(pad.axis(Axis::RightTrigger), delta);
     }
@@ -387,8 +357,7 @@ struct GamepadView final : GPU::GPUView
         while (shotsOwed >= 1.f)
         {
             shotsOwed -= 1.f;
-            bullets.add(
-                {pos, scaled(aim.normalized(), bulletSpeed), bulletLife, color()});
+            bullets.add({pos, aim.normalized() * bulletSpeed, bulletLife, color()});
         }
     }
 
@@ -402,8 +371,8 @@ struct GamepadView final : GPU::GPUView
 
     void simulate(float delta)
     {
-        pos = pos + scaled(dash, delta);
-        dash = scaled(dash, std::max(1.f - dashDrag * delta, 0.f));
+        pos = pos + dash * delta;
+        dash = dash * std::max(1.f - dashDrag * delta, 0.f);
 
         verticalSpeed -= gravity * delta;
         height = std::max(height + verticalSpeed * delta, 0.f);
@@ -419,14 +388,14 @@ struct GamepadView final : GPU::GPUView
 
         for (auto& bullet: bullets)
         {
-            bullet.pos = bullet.pos + scaled(bullet.velocity, delta);
+            bullet.pos = bullet.pos + bullet.velocity * delta;
             bullet.life -= delta;
         }
 
         bullets.eraseIf([](const Bullet& bullet) { return bullet.life <= 0.f; });
     }
 
-    Color color() const { return colorFor(colorIndex); }
+    Color color() const { return Gallery::paletteColour(colorIndex); }
 
     Rect arenaRect() const
     {
@@ -453,22 +422,12 @@ struct GamepadView final : GPU::GPUView
 
     void render(GPU::Frame& frame) override
     {
-        auto size = frame.logicalSize();
-        auto scale = frame.backingScale();
         auto pass = frame.beginPass({background});
 
-        if (size.x <= 0.f || size.y <= 0.f)
+        if (!canvas.begin(frame, pass))
             return;
 
-        if (!shapes)
-            shapes.emplace(atlas, ramps, size, scale, sampleCount());
-
-        shapes->setLogicalSize(size);
-        shapes->setPixelScale(scale);
-        shapes->begin(pass);
-
-        text.setViewport(size, scale);
-        text.begin();
+        auto size = frame.logicalSize();
 
         drawArena();
         drawAnnouncements();
@@ -477,25 +436,25 @@ struct GamepadView final : GPU::GPUView
             drawPanel();
 
         if (flash > 0.f)
-            shapes->fillRect({0.f, 0.f, size.x, size.y}, Color::white(flash * 0.6f));
+            canvas.shapes().fillRect({0.f, 0.f, size.x, size.y},
+                                     Color::white(flash * 0.6f));
 
-        shapes->end();
-        text.flush(pass);
+        canvas.end();
     }
 
     void drawArena()
     {
         const auto arena = arenaRect();
-        shapes->drawRect(arena, Color::gray(0.3f), 2.f, 12.f);
+        canvas.shapes().drawRect(arena, Color::gray(0.3f), 2.f, 12.f);
 
         for (const auto& marker: markers)
-            shapes->fillRect(
-                discRect(marker.pos, 7.f), marker.color.withAlpha(0.8f), 2.f);
+            canvas.shapes().fillRect(Rect::centredOn(marker.pos, 14.f, 14.f),
+                                     marker.color.withAlpha(0.8f),
+                                     2.f);
 
         for (const auto& bullet: bullets)
-            shapes->fillRect(discRect(bullet.pos, 5.f),
-                             bullet.color.withAlpha(bullet.life / bulletLife),
-                             5.f);
+            canvas.shapes().fillCircle(
+                bullet.pos, 5.f, bullet.color.withAlpha(bullet.life / bulletLife));
 
         drawPlayer();
         drawTitle(arena);
@@ -512,37 +471,33 @@ struct GamepadView final : GPU::GPUView
             playerRadius * (1.f - std::min(lift / 200.f, 0.4f));
         const auto body = Point {pos.x, pos.y - lift};
 
-        shapes->fillRect(
-            discRect(pos, shadowRadius), Color::black(0.45f), shadowRadius);
+        canvas.shapes().fillCircle(pos, shadowRadius, Color::black(0.45f));
 
         if (shield > 0.f)
         {
             const auto radius = playerRadius + 10.f + shield * 40.f;
-            shapes->drawRect(discRect(body, radius),
-                             tint.withAlpha(0.35f + shield * 0.5f),
-                             3.f,
-                             radius);
+            canvas.shapes().drawCircle(
+                body, radius, tint.withAlpha(0.35f + shield * 0.5f), 3.f);
         }
 
         const auto turret =
-            body
-            + scaled(aim.normalized(), playerRadius + 14.f + aim.length() * 30.f);
-        shapes->drawLine(body, turret, tint, 6.f);
+            body + aim.normalized() * (playerRadius + 14.f + aim.length() * 30.f);
+        canvas.shapes().drawLine(body, turret, tint, 6.f);
 
-        shapes->fillRect(discRect(body, playerRadius), tint, playerRadius);
-        shapes->drawRect(discRect(body, playerRadius),
-                         Color::white(running ? 0.95f : 0.4f),
-                         running ? 4.f : 2.f,
-                         playerRadius);
+        canvas.shapes().fillCircle(body, playerRadius, tint);
+        canvas.shapes().drawCircle(body,
+                                   playerRadius,
+                                   Color::white(running ? 0.95f : 0.4f),
+                                   running ? 4.f : 2.f);
     }
 
     void drawTitle(const Rect& arena)
     {
         auto left = arena.x + 16.f;
-        auto top = arena.y + 14.f + text.ascent();
+        auto top = arena.y + 14.f + canvas.text().ascent();
 
-        text.draw("Gamepad Demo", {left, top}, labelColor);
-        top += text.lineHeight() + 2.f;
+        canvas.text().draw("Gamepad Demo", {left, top}, labelColor);
+        top += canvas.text().lineHeight() + 2.f;
 
         const auto lines = std::array<std::string_view, 3> {
             "Left stick moves, right stick aims, RT fires, LT shields, LB/RB recolour",
@@ -551,8 +506,8 @@ struct GamepadView final : GPU::GPUView
 
         for (auto line: lines)
         {
-            text.draw(line, {left, top}, dimColor);
-            top += text.lineHeight();
+            canvas.text().draw(line, {left, top}, dimColor);
+            top += canvas.text().lineHeight();
         }
     }
 
@@ -571,9 +526,9 @@ struct GamepadView final : GPU::GPUView
             if (alpha <= 0.f)
                 continue;
 
-            text.draw(
+            canvas.text().draw(
                 entry.text, {arena.x + 16.f, bottom}, labelColor.withAlpha(alpha));
-            bottom -= text.lineHeight();
+            bottom -= canvas.text().lineHeight();
         }
     }
 
@@ -584,34 +539,36 @@ struct GamepadView final : GPU::GPUView
                                  margin,
                                  panelWidth,
                                  bounds.h - margin * 2.f};
-        shapes->fillRect(panel, panelColor, 12.f);
+        canvas.shapes().fillRect(panel, panelColor, 12.f);
 
         auto left = panel.x + 16.f;
-        auto top = panel.y + 14.f + text.ascent();
+        auto top = panel.y + 14.f + canvas.text().ascent();
 
         if (!firstPad)
         {
-            text.draw("No controller", {left, top}, labelColor);
-            top += text.lineHeight();
-            text.draw("Plug one in: it is picked up live", {left, top}, dimColor);
-            top += text.lineHeight();
-            text.draw(
+            canvas.text().draw("No controller", {left, top}, labelColor);
+            top += canvas.text().lineHeight();
+            canvas.text().draw(
+                "Plug one in: it is picked up live", {left, top}, dimColor);
+            top += canvas.text().lineHeight();
+            canvas.text().draw(
                 Strings::concat("input: ", backendName), {left, top}, dimColor);
             return;
         }
 
-        text.draw(Strings::concat(familyName(firstPad->family()),
-                                  " controller ",
-                                  firstPad->id(),
-                                  ", player ",
-                                  firstPad->playerIndex() + 1),
-                  {left, top},
-                  labelColor);
-        top += text.lineHeight();
-        text.draw(Strings::concat(padCount, " connected, input: ", backendName),
-                  {left, top},
-                  dimColor);
-        top += text.lineHeight() + 10.f;
+        canvas.text().draw(Strings::concat(familyName(firstPad->family()),
+                                           " controller ",
+                                           firstPad->id(),
+                                           ", player ",
+                                           firstPad->playerIndex() + 1),
+                           {left, top},
+                           labelColor);
+        top += canvas.text().lineHeight();
+        canvas.text().draw(
+            Strings::concat(padCount, " connected, input: ", backendName),
+            {left, top},
+            dimColor);
+        top += canvas.text().lineHeight() + 10.f;
 
         top = drawButtons(*firstPad, left, top, panel.w - 32.f);
         drawAxes(*firstPad, left, top + 10.f, panel.w - 32.f);
@@ -622,7 +579,7 @@ struct GamepadView final : GPU::GPUView
         constexpr auto columns = 3;
         const auto gap = 6.f;
         const auto chipWidth = (width - gap * (columns - 1)) / columns;
-        const auto chipHeight = text.lineHeight() + 10.f;
+        const auto chipHeight = canvas.text().lineHeight() + 10.f;
         const auto tint = color();
 
         for (auto index = 0; index < GamepadState::buttonCount; ++index)
@@ -630,20 +587,21 @@ struct GamepadView final : GPU::GPUView
             const auto button = (GamepadButton) index;
             const auto column = index % columns;
             const auto row = index / columns;
-            const auto chip = Rect {left + column * (chipWidth + gap),
-                                    top - text.ascent() + row * (chipHeight + gap),
-                                    chipWidth,
-                                    chipHeight};
+            const auto chip =
+                Rect {left + column * (chipWidth + gap),
+                      top - canvas.text().ascent() + row * (chipHeight + gap),
+                      chipWidth,
+                      chipHeight};
             const auto down = pad.isDown(button);
 
             if (down)
-                shapes->fillRect(chip, tint, 6.f);
+                canvas.shapes().fillRect(chip, tint, 6.f);
             else
-                shapes->drawRect(chip, Color::gray(0.35f), 1.f, 6.f);
+                canvas.shapes().drawRect(chip, Color::gray(0.35f), 1.f, 6.f);
 
-            text.draw(buttonName(button, pad.family()),
-                      {chip.x + 8.f, chip.y + 5.f + text.ascent()},
-                      down ? Color::black(0.85f) : dimColor);
+            canvas.text().draw(buttonName(button, pad.family()),
+                               {chip.x + 8.f, chip.y + 5.f + canvas.text().ascent()},
+                               down ? Color::black(0.85f) : dimColor);
         }
 
         const auto rows = (GamepadState::buttonCount + columns - 1) / columns;
@@ -662,42 +620,43 @@ struct GamepadView final : GPU::GPUView
         {
             const auto axis = (GamepadAxis) index;
             const auto value = pad.axis(axis);
-            const auto barTop = top - barHeight * 0.5f - text.ascent() * 0.35f;
+            const auto barTop =
+                top - barHeight * 0.5f - canvas.text().ascent() * 0.35f;
 
-            text.draw(axisName(axis), {left, top}, dimColor);
-            shapes->drawRect({barLeft, barTop, barWidth, barHeight},
-                             Color::gray(0.35f),
-                             1.f,
-                             5.f);
+            canvas.text().draw(axisName(axis), {left, top}, dimColor);
+            canvas.shapes().drawRect({barLeft, barTop, barWidth, barHeight},
+                                     Color::gray(0.35f),
+                                     1.f,
+                                     5.f);
 
             if (isTrigger(axis))
-                shapes->fillRect({barLeft,
-                                  barTop,
-                                  barWidth * std::clamp(value, 0.f, 1.f),
-                                  barHeight},
-                                 tint,
-                                 5.f);
+                canvas.shapes().fillRect({barLeft,
+                                          barTop,
+                                          barWidth * std::clamp(value, 0.f, 1.f),
+                                          barHeight},
+                                         tint,
+                                         5.f);
             else
             {
                 const auto centre = barLeft + barWidth * 0.5f;
                 const auto extent = barWidth * 0.5f * std::clamp(value, -1.f, 1.f);
-                shapes->fillRect({std::min(centre, centre + extent),
-                                  barTop,
-                                  std::abs(extent),
-                                  barHeight},
-                                 tint,
-                                 5.f);
-                shapes->drawLine({centre, barTop - 2.f},
-                                 {centre, barTop + barHeight + 2.f},
-                                 Color::gray(0.5f),
-                                 1.f);
+                canvas.shapes().fillRect({std::min(centre, centre + extent),
+                                          barTop,
+                                          std::abs(extent),
+                                          barHeight},
+                                         tint,
+                                         5.f);
+                canvas.shapes().drawLine({centre, barTop - 2.f},
+                                         {centre, barTop + barHeight + 2.f},
+                                         Color::gray(0.5f),
+                                         1.f);
             }
 
-            text.draw(Strings::format("{:+.2f}", value),
-                      {barLeft + barWidth + 8.f, top},
-                      labelColor);
+            canvas.text().draw(Strings::format("{:+.2f}", value),
+                               {barLeft + barWidth + 8.f, top},
+                               labelColor);
 
-            top += text.lineHeight() + 8.f;
+            top += canvas.text().lineHeight() + 8.f;
         }
     }
 
@@ -706,23 +665,21 @@ struct GamepadView final : GPU::GPUView
                      float pointSize,
                      const Color& tint)
     {
-        auto font = text.getFont();
+        auto font = canvas.text().getFont();
         font.pointSize = pointSize;
 
-        const auto width = text.measure(string, font);
-        text.draw(string,
-                  {centre.x - width * 0.5f, centre.y + text.ascent(font) * 0.35f},
-                  tint,
-                  font);
+        const auto width = canvas.text().measure(string, font);
+        canvas.text().draw(
+            string,
+            {centre.x - width * 0.5f, centre.y + canvas.text().ascent(font) * 0.35f},
+            tint,
+            font);
     }
 
     Window* window = nullptr;
     GameInput* input = nullptr;
 
-    UI::CoverageAtlas atlas;
-    UI::GradientRamps ramps;
-    std::optional<UI::ShapeBatch> shapes;
-    Text::TextRenderer text {15.f};
+    UI::ImmediateCanvas canvas {15.f};
 
     Point pos;
     Point aim {0.f, -1.f};

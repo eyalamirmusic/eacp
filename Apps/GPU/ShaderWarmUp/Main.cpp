@@ -100,7 +100,7 @@ struct Shape
     float colour[3] {};
 };
 
-void paletteColour(int scene, float position, float* rgb)
+void sceneGradientColour(int scene, float position, float* rgb)
 {
     const auto offset = (float) scene / (float) sceneCount;
     const float spread[3] = {0.f, 0.33f, 0.67f};
@@ -157,7 +157,7 @@ Vector<Shape> shapesFor(int scene, int count)
         shape.orbit = random.get(0.05f, 0.25f);
         shape.speed = random.get(0.4f, 1.3f);
         shape.phase = random.get(0.f, Maths::twoPi);
-        paletteColour(scene, (float) index / (float) count, shape.colour);
+        sceneGradientColour(scene, (float) index / (float) count, shape.colour);
         shapes.add(shape);
     }
 

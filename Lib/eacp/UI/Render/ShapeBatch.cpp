@@ -1166,6 +1166,29 @@ void ShapeBatch::drawLine(Point a,
     builder().drawLine(a, b, color, thickness, gradient);
 }
 
+void ShapeBatch::fillCircle(Point centre,
+                            float radius,
+                            const Color& color,
+                            const GradientFill& gradient)
+{
+    auto diameter = radius * 2.f;
+    fillRect(Rect::centredOn(centre, diameter, diameter), color, radius, gradient);
+}
+
+void ShapeBatch::drawCircle(Point centre,
+                            float radius,
+                            const Color& color,
+                            float thickness,
+                            const GradientFill& gradient)
+{
+    auto diameter = radius * 2.f;
+    drawRect(Rect::centredOn(centre, diameter, diameter),
+             color,
+             thickness,
+             radius,
+             gradient);
+}
+
 void ShapeBatch::fillShadow(const ShadowShape& shadow,
                             const Color& color,
                             const GradientFill& gradient)

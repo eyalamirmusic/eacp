@@ -30,6 +30,11 @@ endif ()
 target_include_directories(eacp-gallery PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_link_libraries(eacp-gallery PUBLIC eacp-core)
 
+if (EACP_HAS_DRAW)
+    target_sources(eacp-gallery PRIVATE Palette.cpp Palette.h)
+    target_link_libraries(eacp-gallery PUBLIC eacp-graphics)
+endif ()
+
 if (EACP_HAS_CONTEXT)
     target_sources(eacp-gallery PRIVATE PanelLabels.cpp PanelLabels.h)
     target_link_libraries(eacp-gallery PUBLIC eacp-graphics)
