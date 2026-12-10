@@ -148,8 +148,8 @@ std::string escaped(std::string_view text)
 
 std::string cssFont(const char* family, float size, int weight, bool italic)
 {
-    return std::string {italic ? "italic " : ""} + std::to_string(weight) + " "
-           + pixels(size) + " '" + family + "'";
+    return Strings::format(
+        "{}{} {} '{}'", italic ? "italic " : "", weight, pixels(size), family);
 }
 
 std::string placed(const std::string& classes,

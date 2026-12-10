@@ -63,7 +63,7 @@ struct StateContent final : UI::Component
     void refresh()
     {
         documentLine.setText(documentOpen ? "Document: open" : "Document: closed");
-        counterLine.setText("Counter: " + std::to_string(counter));
+        counterLine.setText(Strings::format("Counter: {}", counter));
     }
 
     void paint(UI::Graphics& g) override { g.fillAll({0.11f, 0.11f, 0.13f, 1.f}); }

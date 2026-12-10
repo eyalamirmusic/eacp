@@ -110,10 +110,9 @@ struct BadgeRoot final : View
                    countFont);
 
         g.setColor(Color::white(0.45f));
-        g.drawText(std::to_string(unread)
-                       + " unread — look at the Dock tile "
-                         "(macOS) or the taskbar button "
-                         "(Windows)",
+        g.drawText(Strings::format("{} unread — look at the Dock tile (macOS) "
+                                   "or the taskbar button (Windows)",
+                                   unread),
                    {32.f, 168.f},
                    labelFont);
     }
@@ -133,7 +132,7 @@ private:
         if (unread <= 0)
             return {};
 
-        return unread > 99 ? std::string {"99+"} : std::to_string(unread);
+        return unread > 99 ? std::string {"99+"} : Strings::toString(unread);
     }
 
     void applyBadge() { Apps::setAppBadge(badgeText()); }

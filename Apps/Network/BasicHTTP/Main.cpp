@@ -40,7 +40,7 @@ EACP_DEMO(BasicHttp)
     for (int index = 0; index < 10; ++index)
     {
         Req r;
-        r.text = std::to_string(index);
+        r.text = eacp::Strings::toString(index);
         req.body = Miro::toJSONString(r);
         auto res = req.perform();
         eacp::Console::print(res.content);

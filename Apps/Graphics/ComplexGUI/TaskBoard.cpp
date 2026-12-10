@@ -240,7 +240,7 @@ struct Column final : UI::Component
         g.setFontStyle(UI::FontStyle::Regular);
         g.setFontSize(11.f);
         g.setColour(UI::Color::gray(0.6f));
-        g.drawText(std::to_string(cards.size()) + " tasks", header);
+        g.drawText(Strings::format("{} tasks", cards.size()), header);
     }
 
     void resized() override
@@ -341,7 +341,7 @@ struct Board final : UI::Component
     void addCardTo(Column& column)
     {
         auto data =
-            makeCard("New task " + std::to_string(nextId), "Click to select");
+            makeCard(Strings::format("New task {}", nextId), "Click to select");
 
         selectCard(&column.addCard(data));
     }

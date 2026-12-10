@@ -267,14 +267,14 @@ struct IpcDemoApp
         {
             ++received;
             host.content.field.addDot(relative);
-            host.content.setStatus("Received " + std::to_string(received)
-                                   + (received == 1 ? " click" : " clicks"));
+            host.content.setStatus(Strings::format(
+                "Received {} {}", received, received == 1 ? "click" : "clicks"));
         };
 
         peer.onTotal = [this](int total)
         {
-            host.content.setStatus("Server now holds " + std::to_string(total)
-                                   + (total == 1 ? " dot" : " dots"));
+            host.content.setStatus(Strings::format(
+                "Server now holds {} {}", total, total == 1 ? "dot" : "dots"));
         };
 
         peer.onPeerLeft = [this]

@@ -28,7 +28,7 @@ std::string describe(const HTTP::Response& response)
     if (!response.error.empty())
         return response.error;
 
-    return "status " + std::to_string(response.statusCode);
+    return Strings::format("status {}", response.statusCode);
 }
 
 std::string pattern(int size)
@@ -280,7 +280,7 @@ struct HelloNetwork
     void checkDownload(const Done& done) const
     {
         auto download = HTTP::DownloadRequest {
-            url("/bytes?size=" + std::to_string(downloadSize)),
+            url(Strings::format("/bytes?size={}", downloadSize)),
             "/tmp/eacp-hello-network-download.bin"};
 
         HTTP::asyncDownload(
@@ -289,8 +289,8 @@ struct HelloNetwork
             {
                 auto readBack = Files::readFile(path);
                 done(r.statusCode == 200 && readBack == pattern(downloadSize),
-                     describe(r) + ", " + std::to_string(readBack.size())
-                         + " bytes read back");
+                     Strings::format(
+                         "{}, {} bytes read back", describe(r), readBack.size()));
             });
     }
 
@@ -337,8 +337,8 @@ struct HelloNetwork
         callbacks.onClose = [this, done](const WebSocket::CloseStatus& status)
         {
             done(echoed == "hello" && status.code == 1000,
-                 "echoed \"" + echoed + "\", closed with "
-                     + std::to_string(status.code));
+                 Strings::format(
+                     "echoed \"{}\", closed with {}", echoed, status.code));
         };
 
         webSocket.create(webSocketUrl("/ws"), callbacks);

@@ -71,7 +71,7 @@ std::string nameFor(std::uint16_t code)
         if (named.code == code)
             return named.name;
 
-    return "code " + std::to_string(code);
+    return Strings::format("code {}", code);
 }
 
 std::string modifiersOf(const Graphics::ModifierKeys& modifiers)
@@ -155,8 +155,9 @@ struct InspectorContent final : UI::Component
             }
 
             const auto text = Clipboard::getText();
-            add("-- pasted " + std::to_string(text.size()) + " bytes: \""
-                + printable(text.substr(0, 40)) + "\"");
+            add(Strings::format("-- pasted {} bytes: \"{}\"",
+                                text.size(),
+                                printable(text.substr(0, 40))));
 
             return true;
         }

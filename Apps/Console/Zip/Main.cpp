@@ -23,7 +23,7 @@ Zip::Bytes buildArchive()
     auto noise = std::string {};
 
     for (auto i = 0; i < 1000; ++i)
-        noise += "line " + std::to_string(i) + "\n";
+        noise += Strings::format("line {}\n", i);
 
     writer.add("data/lines.txt", noise);
     writer.add("data/stored.txt", "kept as-is", Zip::Level::none);

@@ -387,8 +387,9 @@ struct IpcCameraApp
     void updateCameraTitle()
     {
         auto count = viewers.size();
-        window->setTitle("IPC Camera - capturing (" + std::to_string(count)
-                         + (count == 1 ? " viewer)" : " viewers)"));
+        window->setTitle(Strings::format("IPC Camera - capturing ({} {})",
+                                         count,
+                                         count == 1 ? "viewer" : "viewers"));
     }
 
     void launchSecondInstance()
