@@ -118,17 +118,6 @@ struct InsetCard final : UI::Component
     }
 };
 
-struct Label final : UI::Component
-{
-    void paint(UI::Graphics& g) override
-    {
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
-        g.drawText(text, getLocalBounds(), UI::Justification::Left);
-    }
-
-    std::string text;
-};
-
 struct Stats final : UI::Component
 {
     void paint(UI::Graphics& g) override
@@ -153,11 +142,9 @@ struct DemoRoot final : UI::Component
     {
         auto row = [&](const char* text, auto& cards)
         {
-            auto label = OwningPointer<Label> {};
-            label.create();
-            label->text = text;
-            addAndMakeVisible(*label);
-            labels.add(std::move(label));
+            auto& label = labels.createNew(text);
+            label.setThemeColour(UI::ThemeKeys::dimText);
+            addAndMakeVisible(label);
 
             for (auto& card: cards)
                 addAndMakeVisible(*card);
@@ -233,7 +220,7 @@ struct DemoRoot final : UI::Component
         stats.setBounds({margin + spill, getHeight() - 26.f, 400.f, 18.f});
     }
 
-    Vector<OwningPointer<Label>> labels;
+    OwnedVector<UI::Label> labels;
     Vector<OwningPointer<Card>> blurs;
     Vector<OwningPointer<Card>> spreads;
     Vector<OwningPointer<Card>> radii;

@@ -149,17 +149,6 @@ struct Nested final : UI::Component
     UI::Layer outer;
 };
 
-struct Label final : UI::Component
-{
-    void paint(UI::Graphics& g) override
-    {
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
-        g.drawText(text, getLocalBounds(), UI::Justification::Left);
-    }
-
-    std::string text;
-};
-
 struct Stats final : UI::Component
 {
     void paint(UI::Graphics& g) override
@@ -203,11 +192,9 @@ struct DemoRoot final : UI::Component
                           "A scale magnifies what was drawn; a skew leans it",
                           "A layer inside a layer, each turned in its own space"})
         {
-            auto label = OwningPointer<Label> {};
-            label.create();
-            label->text = text;
-            addAndMakeVisible(*label);
-            labels.add(std::move(label));
+            auto& label = labels.createNew(text);
+            label.setThemeColour(UI::ThemeKeys::dimText);
+            addAndMakeVisible(label);
         }
 
         addAndMakeVisible(nested);
@@ -265,7 +252,7 @@ struct DemoRoot final : UI::Component
         place();
     }
 
-    Vector<OwningPointer<Label>> labels;
+    OwnedVector<UI::Label> labels;
     Vector<OwningPointer<Turned>> cards;
     Nested nested;
     Turned spinner;
