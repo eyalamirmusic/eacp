@@ -1,17 +1,19 @@
 # eacp
 
 A cross-platform C++20 framework that abstracts native OS primitives behind a
-single, modern API. Write a desktop or mobile app once and have it use the
-platform's own windows, views, input, networking and GPU directly: there is no
-bundled renderer, no bundled widget toolkit and no VM. That reaches the GPU
-too: a shader is a C++ struct, emitted as Metal, HLSL and GLSL from one source,
-and the pipeline around it is one API over all three backends.
+single, modern API. Write a desktop, mobile or browser app once and have it
+use the platform's own windows, views, input, networking and GPU directly:
+there is no bundled renderer, no bundled widget toolkit and no VM. That
+reaches the GPU too: a shader is a C++ struct, emitted as Metal, HLSL, GLSL
+and WGSL from one source, and the pipeline around it is one API over all four
+backends.
 
 ## Graphics
 
 Windows, views and input are the platform's own — Cocoa, Win32, UIKit,
-Android's NativeActivity, and Wayland or X11 on Linux — so an eacp window
-looks, moves and resizes like every other window on the desk.
+Android's NativeActivity, Wayland or X11 on Linux, and a `<canvas>` in a
+browser page — so an eacp window looks, moves and resizes like every other
+window on the desk.
 
 - **Windows** — the usual options: transparent backgrounds, always-on-top,
   click-through, size and aspect-ratio constraints, fullscreen, rounded
@@ -43,14 +45,16 @@ looks, moves and resizes like every other window on the desk.
 
 ## GPU
 
-Metal on Apple platforms, Direct3D 12 on Windows and Vulkan on Linux and
-Android, behind one API with nothing backend-specific in any header.
+Metal on Apple platforms, Direct3D 12 on Windows, Vulkan on Linux and
+Android, and WebGPU in the browser, behind one API with nothing
+backend-specific in any header.
 [`Lib/eacp/GPU/README.md`](Lib/eacp/GPU/README.md) is the full account.
 
 - **Shaders in C++** — a shader is a struct whose body records a graph of
-  typed values; the emitters print it as MSL, HLSL and GLSL. The CPU vertex
-  struct _is_ the vertex layout, uniforms and textures are typed members, and
-  anything the backends cannot pack identically is a compile error. The EDSL
+  typed values; the emitters print it as MSL, HLSL, GLSL and WGSL. The CPU
+  vertex struct _is_ the vertex layout, uniforms and textures are typed
+  members, and anything the backends cannot pack identically is a compile
+  error. The EDSL
   has the float, integer, unsigned and boolean families, matrices, swizzles,
   the intrinsics, branches and loops, arrays, 2D, cube and depth textures,
   storage buffers in either stage, and instancing.
@@ -148,31 +152,36 @@ explains how a frame is built.
 ## Supported platforms
 
 The dividing line is drawing. Everything that never touches a screen builds
-everywhere, which is what makes eacp usable for a headless service as well as
-a GUI. The graphics stack wraps each platform's own compositor instead of
-shipping one: Cocoa and Metal, Win32 and D3D12, UIKit, NativeActivity and
-Vulkan, and Wayland or X11 with Vulkan.
+everywhere, the web's missing threads and sockets aside, which is what makes
+eacp usable for a headless service as well as a GUI. The graphics stack wraps
+each platform's own compositor instead of shipping one: Cocoa and Metal, Win32
+and D3D12, UIKit, NativeActivity and Vulkan, Wayland or X11 with Vulkan, and a
+browser `<canvas>` with WebGPU.
 
-| | macOS | Windows | iOS | Android | Linux |
-| --- | :---: | :---: | :---: | :---: | :---: |
-| App core, files, processes, plugins | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Networking | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Windows, views, input | ✅ | ✅ | ✅ | ✅ | ✅ |
-| 2D drawing, fonts, menus, tray | ✅ | ✅ | ✅ | — | — |
-| Game input | ✅ | ✅ | ✅ | ✅ | ✅ |
-| GPU and the shader EDSL | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Compute kernels on the CPU | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Text, sprites, UI components, SVG | ✅ | ✅ | ✅ | ✅ | ✅ |
-| WebView | ✅ | ✅ | ✅ | — | ✅ |
-| Camera | ✅ | ✅ | ✅ | ✅ | — |
-| Video | ✅ | ✅ | — | — | — |
-| ML through Core ML | ✅ | — | ✅ | — | — |
+| | macOS | Windows | iOS | Android | Linux | Web |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| App core, files | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Plugins (shared libraries) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Child processes | ✅ | ✅ | — | ✅ | ✅ | — |
+| Threads and thread pools | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| HTTP and WebSocket clients | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Servers, TCP, IPC, RPC | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Windows, views, input | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| 2D drawing, fonts, menus, tray | ✅ | ✅ | ✅ | — | — | — |
+| Game input | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| GPU and the shader EDSL | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Compute kernels on the CPU | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Text, sprites, UI components, SVG | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| WebView | ✅ | ✅ | ✅ | — | ✅ | — |
+| Camera | ✅ | ✅ | ✅ | ✅ | — | — |
+| Video | ✅ | ✅ | — | — | — | — |
+| ML through Core ML | ✅ | — | ✅ | — | — | — |
 
 Where there is no 2D tier, everything drawn through the GPU — the component
-tier, its text and images, and SVG — works in full, and Android and Linux keep
-the image codecs. Gamepads come from GameController on Apple platforms, XInput
-on Windows and evdev on Linux; on Android game input is the window's own keys
-and mouse.
+tier, its text and images, and SVG — works in full, and Android, Linux and the
+web keep the image codecs. Gamepads come from GameController on Apple
+platforms, XInput on Windows and evdev on Linux; on Android and the web game
+input is the window's own keys and mouse.
 
 Android is a NativeActivity app on Vulkan 1.1 with touch and soft-keyboard
 input, the camera behind a runtime permission prompt, and networking over the
@@ -185,11 +194,28 @@ test with no display
 server at all; [`Docs/Linux.md`](Docs/Linux.md) is the full account. The
 Linux WebView needs WebKitGTK 4.1 installed on the user's machine, which every
 major distribution packages, and shows its page in an X11 window, so on a
-Wayland desktop an app with a WebView runs under XWayland.
+Wayland desktop an app with a WebView runs under XWayland; WPE WebKit 2.0 is
+the alternative backend, which takes no input yet.
 
-CI builds and tests macOS, Windows x64 and ARM64, and Linux (including the
-graphics stack on Mesa's software Vulkan under Weston and Xvfb), and builds
-iOS for the simulator and Android. macOS is the most exercised of them.
+The web is wasm32 through Emscripten, in a browser page (or under node, with
+no window): a window is a `<canvas>`, the GPU is WebGPU with shaders emitted
+as WGSL, and text is FreeType and HarfBuzz over bundled DejaVu fonts, with
+your own fonts registered for CJK or colour emoji. A program is a guest on
+the browser's event loop with one thread: `Thread` runs nothing, a thread
+pool runs its tasks on the main loop, and blocking calls such as a blocking
+HTTP request work only in an app built with the nested pump, so the
+asynchronous calls are the way in. Networking is the browser's `fetch()` and
+`WebSocket`, with their rules (CORS, no custom WebSocket headers) and no
+servers or sockets of its own. Files live in an in-memory file system that
+does not survive a reload, and there are no gamepads, touch events, clipboard
+or native alerts yet, nor a few GPU features WebGPU lacks (occlusion queries,
+timestamps, GPU mipmap generation); [`Docs/Web.md`](Docs/Web.md) is the full
+account, with what is still to come.
+
+CI builds and tests macOS, Windows x64 and ARM64, Linux (including the
+graphics stack on Mesa's software Vulkan under Weston and Xvfb) and the web
+(under node and in headless Chrome), and builds iOS for the simulator and
+Android. macOS is the most exercised of them.
 
 ## A taste of the API
 
@@ -300,8 +326,8 @@ opens a launcher that lists them by module, `Gallery --list` names them and
 There is no shader string anywhere in an eacp app. A shader is a struct whose
 body records a graph of typed value handles, and the emitters turn that one
 graph into Metal Shading Language for macOS and iOS, HLSL for Direct3D 12 on
-Windows and GLSL for Vulkan on Linux and Android, compiled to SPIR-V inside
-the binary. Vertex inputs are pulled straight out of the CPU vertex struct, so
+Windows, GLSL for Vulkan on Linux and Android, compiled to SPIR-V inside the
+binary, and WGSL for WebGPU in the browser. Vertex inputs are pulled straight out of the CPU vertex struct, so
 that struct _is_ the vertex layout, and a CPU vector crosses to the GPU packed
 exactly as the shader type it registers as.
 
@@ -437,7 +463,8 @@ cmake --build build
 
 Every option, the dependencies, the Linux packages and how CI runs are in
 [`Docs/Build.md`](Docs/Build.md) and [`Docs/Linux.md`](Docs/Linux.md);
-[`Apps/Android/README.md`](Apps/Android/README.md) is the Android guide.
+[`Apps/Android/README.md`](Apps/Android/README.md) is the Android guide and
+[`Docs/Web.md`](Docs/Web.md) the web one.
 
 ## Repository layout
 
@@ -449,7 +476,7 @@ Lib/eacp/
   Core/       App lifecycle, threading, processes, plugins, files, maths
   Network/    HTTP client and server, WebSocket, TCP, IPC, RPC
   Graphics/   Windows, views, input, menus, tray, 2D drawing
-  GPU/        Metal / D3D12 / Vulkan, the shader EDSL and its CPU interpreter
+  GPU/        Metal / D3D12 / Vulkan / WebGPU, the shader EDSL and its CPU interpreter
   GPUWidgets/ GPU path rasterization and gradients
   Text/       Glyph rasterization, bidi, and a GPU glyph atlas
   Sprites/    Batched textured-quad renderer
@@ -461,7 +488,7 @@ Lib/eacp/
   Video/      Screen capture, encoding and decoding, plus a view for playback
 Apps/         Example applications, run from the Gallery
 Tests/        Unit tests
-Docs/         The build system and the Linux backend
+Docs/         The build system and the Linux and web backends
 ThirdParty/   Vendored libraries (miniz, fmt)
 CMake/        Build helpers
 ```
@@ -472,6 +499,8 @@ CMake/        Build helpers
   capability variables and the CI matrix.
 - [`Docs/Linux.md`](Docs/Linux.md) — the Linux backend: Wayland, X11, Vulkan
   and FreeType.
+- [`Docs/Web.md`](Docs/Web.md) — the web target: the browser loop, `<canvas>`
+  windows, WebGPU, `fetch()` and `WebSocket`, and what is not there yet.
 - [`Docs/Toolbox.md`](Docs/Toolbox.md) — what Core, Network and the bundled
   libraries already provide, one line per function.
 - [`Apps/Android/README.md`](Apps/Android/README.md) — building, running and

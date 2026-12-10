@@ -365,6 +365,9 @@ the wrong one everywhere, for reasons each platform states differently:
   window system rather than by the tree.
 - **Android.** A window has one presenting surface, the activity's
   `ANativeWindow`, so a second `GPUView` cannot present at all.
+- **The web.** Each presenting view is a canvas of its own placed over the
+  window's — on top, unclipped by the tree, ordered by the page rather than by
+  the tree.
 
 And on all of them it is a swapchain, a present and a frame per view, each
 paced and submitted on its own. A component is one more set of passes on the

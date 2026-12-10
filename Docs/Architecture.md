@@ -89,7 +89,8 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
 ### Graphics/ - Rendering and UI
 
 - `Context`: Abstract base for drawing operations, backed by Core Graphics on
-  Apple platforms and Direct2D on Windows; absent on Linux (`EACP_HAS_CONTEXT`)
+  Apple platforms and Direct2D on Windows; absent on Linux, Android and the web
+  (`EACP_HAS_CONTEXT`)
 - `View`: UI component base class with `paint(Context&)` and `mouseDown(MouseEvent)` virtual methods.
   A `keyDown`/`keyUp` override keeps every key it is handed unless it calls
   `passKeyOn()` (`dispatchKeyEvent` returns which); on Android a passed-on
@@ -97,9 +98,10 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   closes a popup on Back and passes every other press on. Keys go to the view
   that last called `focus()` (the content view when none has) and up its
   parents while each passes them on: AppKit's first responder on Apple, and on
-  Windows, Linux and Android one record on the root view that the window's
+  Windows, Linux, Android and the web one record on the root view that the window's
   `dispatchKeyEvent` reads, dropped when the focused view leaves the tree
-- `Window`: the platform window (Cocoa, Win32, UIKit, Wayland or X11) with configurable flags
+- `Window`: the platform window (Cocoa, Win32, UIKit, Wayland or X11, Android's
+  `ANativeWindow`, or a `<canvas>` on the web) with configurable flags
 - `Path`: Vector path drawing (rect, ellipse, curves)
 - `Font`: CoreText / DirectWrite typography, `EACP_HAS_CONTEXT` only
 - `Primitives.h`: Basic types (`Point`, `Rect`, `Color`)
@@ -513,7 +515,8 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   runs it as a child in a mode (`--process-child echoInput`, ...) so the cases
   need no shell; `ProcessTests.cpp` (POSIX), `ProcessTests-Windows.cpp` (the
   same options through cmd.exe), `ProcessTokeniseTests.cpp` (everywhere)
-- POSIX impl (`Process-Posix.cpp`, fork/exec) shared by macOS+Linux; Windows uses
+- POSIX impl (`Process-Posix.cpp`, fork/exec) shared by macOS, Linux and
+  Android; Windows uses
   `CreateProcessW` (`Process-Windows.cpp`); iOS and the web launch nothing
   (`Process-Default.cpp`: `launched()` false). Without threads `runAsync` and
   `BuildRunner` run their job on a later loop turn through `callAsync`
@@ -712,7 +715,7 @@ of `GPUTests` under DXC. "Compiling with DXC at run time" in
 
 ## ML (`Lib/eacp/ML`)
 
-Two targets. `eacp-ml-graph` (every platform but iOS; links `eacp-core` and
+Two targets. `eacp-ml-graph` (every platform; links `eacp-core` and
 `eacp-gpu-codegen`) is `ML::Graph` — inputs with fixed or enumerated shapes,
 fp16 constants that land in the weight blob, the transformer ops (`linear`,
 `matmul`, `softmax`, `layerNorm`, `conv`, `gather`, `concat`, `slice`,
@@ -723,7 +726,8 @@ under `MIL/` (`MILWriter`, a hand-rolled `Protobuf::Writer`, `Blob::Writer`,
 `Half.h`) that `build()` turns into a `Package`, which `Package::write` lays
 out as an `.mlpackage`. Errors are recorded, not thrown: a failing op returns
 an invalid `Tensor`, `isValid()`/`errors()` report it, and `build()` is then
-empty. `MLGraphTests` (88 `MLGraph/` cases) runs on macOS, Windows and Linux.
+empty. `MLGraphTests` (88 `MLGraph/` cases) builds everywhere but iOS, the web
+(under node) included.
 `eacp-ml` (`EACP_HAS_COREML`: `EACP_HAS_GPU` and Apple, a PUBLIC define) is
 `ML::Model` under `Model/`: `load` from a `Package`, an `.mlpackage` or an
 `.mlmodelc`, `ComputeUnits` selection, `predict` blocking or `predictAsync`
@@ -771,6 +775,7 @@ it is installed WebKitGTK 4.1 (linked by `eacp-webkit-helper` alone) or WPE
 WebKit 2.0.
 Android: android, log, jnigraphics, the Vulkan loader the same way, and
 `java.net`/`javax.net.ssl` through JNI for the network; no libcurl.
-Web: nothing linked; the runtime's `fetch()` and `WebSocket` through
-`Http-Web.js` and `WebSocket-Web.js`, JS libraries `eacp-network` adds to the
-link.
+Web: no system library; Emscripten's ports instead (`emdawnwebgpu` for WebGPU,
+`freetype` and `harfbuzz` for text), and the runtime's `fetch()` and
+`WebSocket` through `Http-Web.js` and `WebSocket-Web.js`, JS libraries
+`eacp-network` adds to the link.

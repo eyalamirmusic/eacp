@@ -1,6 +1,6 @@
 # GPU
 
-Metal on Apple platforms, D3D12 on Windows, Vulkan on Linux and WebGPU on the
+Metal on Apple platforms, D3D12 on Windows, Vulkan on Linux and Android and WebGPU on the
 web, behind one API — and a shader EDSL that makes a shader a C++ struct rather than a string
 literal per backend. The same kernel the EDSL records also runs with no device
 at all: `CpuCompute/` interprets it on the calling thread ("Running a kernel on
