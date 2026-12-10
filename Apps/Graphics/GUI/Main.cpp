@@ -208,17 +208,11 @@ struct Host final : UI::ComponentHost
     DemoRoot root;
 };
 
-struct MyApp
-{
-    MyApp() { LOG(Platform::getAppName(), " v", Platform::getAppVersion()); }
-
-    Host host;
-    eacp::Graphics::Window window {host};
-};
 } // namespace
 } // namespace GUIDemo
 
 EACP_DEMO(GUI)
 {
-    return eacp::Apps::run<MyApp>();
+    LOG(Platform::getAppName(), " v", Platform::getAppVersion());
+    return Graphics::runWindowedApp<Host>();
 }
