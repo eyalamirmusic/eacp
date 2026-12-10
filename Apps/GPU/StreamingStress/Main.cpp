@@ -473,11 +473,6 @@ bool isSteadyFrame(int frame)
     return frame < surgeFirstFrame || frame > surgeLastFrame + 2;
 }
 
-float luminanceOf(const Graphics::Color& color)
-{
-    return 0.2126f * color.r + 0.7152f * color.g + 0.0722f * color.b;
-}
-
 // The brightest of the nine pixels around a cell's centre. A mesh's bright
 // vertex is its centre one and sits exactly there, and the maximum over a small
 // block keeps a one-pixel rounding difference from failing a real picture.
@@ -500,7 +495,7 @@ float cellBrightness(const Graphics::Image& image, const Layout& layout, int id)
         for (auto dx = -1; dx <= 1; ++dx)
             brightest = std::max(
                 brightest,
-                luminanceOf(image.at((int) centreX + dx, (int) centreY + dy)));
+                image.at((int) centreX + dx, (int) centreY + dy).luminance());
 
     return brightest;
 }

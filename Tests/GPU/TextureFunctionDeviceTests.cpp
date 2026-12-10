@@ -62,11 +62,7 @@ bool near(float value, float expected)
     return std::abs(value - expected) < 0.003f;
 }
 
-std::uint32_t rgba(int red, int green, int blue)
-{
-    return 0xff000000u | ((std::uint32_t) blue << 16) | ((std::uint32_t) green << 8)
-           | (std::uint32_t) red;
-}
+using eacp::Graphics::packRgba8;
 
 int levelRed(int level)
 {
@@ -80,7 +76,7 @@ int sliceGreen(int slice)
 
 std::uint32_t levelColour(int slice, int level)
 {
-    return rgba(levelRed(level), sliceGreen(slice), 0);
+    return packRgba8(levelRed(level), sliceGreen(slice), 0);
 }
 
 float unorm(int value)
@@ -810,22 +806,24 @@ auto tGather =
     quadDescriptor.width = 2;
     quadDescriptor.height = 2;
 
-    const std::uint32_t quadTexels[] = {
-        rgba(10, 110, 0), rgba(20, 120, 0), rgba(30, 130, 0), rgba(40, 140, 0)};
+    const std::uint32_t quadTexels[] = {packRgba8(10, 110, 0),
+                                        packRgba8(20, 120, 0),
+                                        packRgba8(30, 130, 0),
+                                        packRgba8(40, 140, 0)};
     auto quad = Device::shared().makeTexture(quadDescriptor, quadTexels);
 
     auto layersDescriptor = quadDescriptor;
     layersDescriptor.kind = TextureType::TwoDArray;
     layersDescriptor.arrayLength = 2;
 
-    const std::uint32_t layerTexels[] = {rgba(0, 0, 1),
-                                         rgba(0, 0, 2),
-                                         rgba(0, 0, 3),
-                                         rgba(0, 0, 4),
-                                         rgba(0, 0, 60),
-                                         rgba(0, 0, 70),
-                                         rgba(0, 0, 80),
-                                         rgba(0, 0, 90)};
+    const std::uint32_t layerTexels[] = {packRgba8(0, 0, 1),
+                                         packRgba8(0, 0, 2),
+                                         packRgba8(0, 0, 3),
+                                         packRgba8(0, 0, 4),
+                                         packRgba8(0, 0, 60),
+                                         packRgba8(0, 0, 70),
+                                         packRgba8(0, 0, 80),
+                                         packRgba8(0, 0, 90)};
     auto quadLayers = Device::shared().makeTexture(layersDescriptor, layerTexels);
     auto cubes = makeLevelled(TextureType::CubeArray, 4, 4, 1, 2);
 
@@ -856,7 +854,7 @@ auto tLoads = test("TextureFunctionDevice/loadReadsLevelsLayersAndImages") = []
 
     for (auto y = 0; y < 4; ++y)
         for (auto x = 0; x < 4; ++x)
-            gridTexels.add(rgba(10 * x + 5, 10 * y + 5, 0));
+            gridTexels.add(packRgba8(10 * x + 5, 10 * y + 5, 0));
 
     auto grid = Device::shared().makeTexture(gridDescriptor, gridTexels.data());
 

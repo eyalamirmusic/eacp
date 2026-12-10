@@ -60,11 +60,7 @@ bool near(float value, float expected)
     return std::abs(value - expected) < 0.003f;
 }
 
-std::uint32_t rgba(int red, int green, int blue)
-{
-    return 0xff000000u | ((std::uint32_t) blue << 16) | ((std::uint32_t) green << 8)
-           | (std::uint32_t) red;
-}
+using eacp::Graphics::packRgba8;
 
 float unorm(int value)
 {
@@ -120,7 +116,7 @@ Texture makeRedGreen()
     descriptor.width = 2;
     descriptor.height = 1;
 
-    const std::uint32_t texels[] = {rgba(255, 0, 0), rgba(0, 255, 0)};
+    const std::uint32_t texels[] = {packRgba8(255, 0, 0), packRgba8(0, 255, 0)};
     return Device::shared().makeTexture(descriptor, texels);
 }
 
@@ -415,7 +411,7 @@ Texture makeLevelled()
         const auto side = std::max(1, levelledSize >> level);
 
         for (auto i = 0; i < side * side; ++i)
-            pixels.add(rgba(levelRed(level), 0, 0));
+            pixels.add(packRgba8(levelRed(level), 0, 0));
     }
 
     return Device::shared().makeTexture(descriptor, pixels.data());
@@ -715,8 +711,10 @@ auto tGather = test("SamplerBindingDevice/aKernelsGatherWrapsAsItsSamplerSays") 
     descriptor.width = 2;
     descriptor.height = 2;
 
-    const std::uint32_t texels[] = {
-        rgba(10, 0, 0), rgba(20, 0, 0), rgba(30, 0, 0), rgba(40, 0, 0)};
+    const std::uint32_t texels[] = {packRgba8(10, 0, 0),
+                                    packRgba8(20, 0, 0),
+                                    packRgba8(30, 0, 0),
+                                    packRgba8(40, 0, 0)};
     auto image = Device::shared().makeTexture(descriptor, texels);
 
     auto kernel = CornerKernel {};

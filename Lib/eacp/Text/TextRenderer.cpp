@@ -197,9 +197,7 @@ namespace
 // between those two steps leaves either side within a few percent of it.
 bool isLightText(const Graphics::Color& colour)
 {
-    const auto luma = 0.2126f * colour.r + 0.7152f * colour.g + 0.0722f * colour.b;
-
-    return luma >= 0.7f;
+    return colour.luminance() >= 0.7f;
 }
 } // namespace
 

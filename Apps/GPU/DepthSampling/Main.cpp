@@ -877,14 +877,9 @@ constexpr auto checkPanelSize = 200;
 constexpr auto gridWidth = 38;
 constexpr auto gridHeight = 19;
 
-float luminanceOf(const Graphics::Color& color)
-{
-    return 0.2126f * color.r + 0.7152f * color.g + 0.0722f * color.b;
-}
-
 float luminanceAt(const Graphics::Image& image, int panel, int x, int y)
 {
-    return luminanceOf(image.at(panel * checkPanelSize + x, y));
+    return image.at(panel * checkPanelSize + x, y).luminance();
 }
 
 // A whole cell of the grid rather than one pixel out of it, so a puff's edge

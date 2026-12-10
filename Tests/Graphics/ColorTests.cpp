@@ -227,3 +227,54 @@ auto tColorInterpolationClamps = test("Color/interpolatedWithClampsProportion") 
     check(from.interpolatedWith(to, -1.f).r == 0.f);
     check(from.interpolatedWith(to, 2.f).r == 1.f);
 };
+
+namespace
+{
+static_assert(Color::gray(1.f).luminance() > 0.9999f
+                  && Color::gray(1.f).luminance() < 1.0001f,
+              "luminance is constexpr, and white is 1");
+
+bool sameColor(const Color& color, const Color& expected)
+{
+    return same(color.r, expected.r) && same(color.g, expected.g)
+           && same(color.b, expected.b) && same(color.a, expected.a);
+}
+} // namespace
+
+auto tColorLuminanceWeights = test("Color/luminanceUsesRec709Weights") = []
+{
+    check(same(Color::red().luminance(), 0.2126));
+    check(same(Color::green().luminance(), 0.7152));
+    check(same(Color::blue().luminance(), 0.0722));
+    check(same(Color::gray(0.5f).luminance(), 0.5));
+    check(same(Color::white(0.f).luminance(), 1.0));
+};
+
+auto tColorFromHSVPrimaries = test("Color/fromHSVGivesEachSextant") = []
+{
+    check(sameColor(Color::fromHSV(0.f, 1.f, 1.f), Color::red()));
+    check(sameColor(Color::fromHSV(60.f, 1.f, 1.f), Color::yellow()));
+    check(sameColor(Color::fromHSV(120.f, 1.f, 1.f), Color::green()));
+    check(sameColor(Color::fromHSV(180.f, 1.f, 1.f), Color::cyan()));
+    check(sameColor(Color::fromHSV(240.f, 1.f, 1.f), Color::blue()));
+    check(sameColor(Color::fromHSV(300.f, 1.f, 1.f), Color::magenta()));
+    check(sameColor(Color::fromHSV(30.f, 1.f, 1.f), Color {1.f, 0.5f, 0.f}));
+    check(sameColor(Color::fromHSV(330.f, 1.f, 1.f), Color {1.f, 0.f, 0.5f}));
+};
+
+auto tColorFromHSVWrapsHue = test("Color/fromHSVWrapsAnyHueAngle") = []
+{
+    check(sameColor(Color::fromHSV(360.f, 1.f, 1.f), Color::red()));
+    check(sameColor(Color::fromHSV(480.f, 1.f, 1.f), Color::green()));
+    check(sameColor(Color::fromHSV(-120.f, 1.f, 1.f), Color::blue()));
+    check(sameColor(Color::fromHSV(-30.f, 1.f, 1.f), Color {1.f, 0.f, 0.5f}));
+};
+
+auto tColorFromHSVSaturationValue =
+    test("Color/fromHSVScalesBySaturationAndValue") = []
+{
+    check(sameColor(Color::fromHSV(200.f, 0.f, 0.4f), Color::gray(0.4f)));
+    check(sameColor(Color::fromHSV(0.f, 0.5f, 0.8f), Color {0.8f, 0.4f, 0.4f}));
+    check(sameColor(Color::fromHSV(120.f, 1.f, 0.f), Color::black()));
+    check(Color::fromHSV(90.f, 1.f, 1.f, 0.25f).a == 0.25f);
+};

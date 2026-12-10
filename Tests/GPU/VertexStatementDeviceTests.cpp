@@ -50,11 +50,7 @@ bool hasDevice()
     return Device::shared().isValid();
 }
 
-std::uint32_t rgba(int red, int green, int blue)
-{
-    return 0xff000000u | ((std::uint32_t) blue << 16) | ((std::uint32_t) green << 8)
-           | (std::uint32_t) red;
-}
+using eacp::Graphics::packRgba8;
 
 Texture makeTarget()
 {
@@ -73,7 +69,7 @@ Texture makeHeights(int left, int right)
     descriptor.width = 2;
     descriptor.height = 1;
 
-    const std::uint32_t texels[] = {rgba(left, 0, 0), rgba(right, 0, 0)};
+    const std::uint32_t texels[] = {packRgba8(left, 0, 0), packRgba8(right, 0, 0)};
     return Device::shared().makeTexture(descriptor, texels);
 }
 

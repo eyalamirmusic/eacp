@@ -31,11 +31,13 @@ constexpr Vertex quad[] = {
 Texture makeCheckerboard(Device& device)
 {
     constexpr auto size = 8;
+    constexpr auto dark = Graphics::packRgba8(0x4b, 0x3f, 0x3a);
+    constexpr auto light = Graphics::packRgba8(0xf2, 0xec, 0xe8);
     std::uint32_t pixels[size * size];
 
     for (auto y = 0; y < size; ++y)
         for (auto x = 0; x < size; ++x)
-            pixels[y * size + x] = (x + y) % 2 == 0 ? 0xff3a3f4b : 0xffe8ecf2;
+            pixels[y * size + x] = (x + y) % 2 == 0 ? dark : light;
 
     auto descriptor = TextureDescriptor {};
     descriptor.width = size;
