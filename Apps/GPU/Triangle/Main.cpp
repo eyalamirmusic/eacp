@@ -1,3 +1,4 @@
+#include <eacp/Core/Utils/Console.h>
 #include <eacp/GPU/GPU.h>
 
 #include <Gallery/Demo.h>
@@ -28,17 +29,19 @@ std::string embeddedShader(const char* fileName)
     return shader ? shader.toString() : std::string {};
 }
 
+ShaderSource nativeTriangleShader()
+{
+    return ShaderSource::native({embeddedShader("Triangle.metal"),
+                                 embeddedShader("Triangle.hlsl"),
+                                 embeddedShader("Triangle.glsl"),
+                                 embeddedShader("Triangle.wgsl")});
+}
+
 ShaderSource loadTriangleShader()
 {
-    auto shader = ShaderSource::native({embeddedShader("Triangle.metal"),
-                                        embeddedShader("Triangle.hlsl"),
-                                        embeddedShader("Triangle.glsl"),
-                                        embeddedShader("Triangle.wgsl")});
-
-    if (shader.source.empty())
-        throw std::runtime_error("Triangle: no embedded shader for this backend");
-
-    return shader.withVertex("vertexMain").withFragment("fragmentMain");
+    return nativeTriangleShader()
+        .withVertex("vertexMain")
+        .withFragment("fragmentMain");
 }
 } // namespace
 
@@ -80,5 +83,11 @@ struct TriangleView final : GPUView
 
 EACP_DEMO(Triangle)
 {
+    if (nativeTriangleShader().source.empty())
+    {
+        Console::print("Triangle: no embedded shader for this backend; skipping.");
+        return 0;
+    }
+
     return Graphics::runWindowedApp<TriangleView>();
 }
