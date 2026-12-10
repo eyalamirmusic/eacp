@@ -2,7 +2,7 @@
 
 #include "Tiles.h"
 
-#include <random>
+#include <eacp/Core/Utils/Random.h>
 
 namespace GPUComponentsDemo
 {
@@ -168,7 +168,7 @@ private:
     TileShelf left;
     TileShelf right;
 
-    std::mt19937 random {20261013u};
+    Random random {20261013u};
     OwningPointer<Threads::Timer> churnTimer;
     int added = 0;
     int removed = 0;
