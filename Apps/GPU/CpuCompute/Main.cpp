@@ -12,7 +12,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <functional>
 
 namespace CpuComputeDemo
 {
@@ -28,6 +27,7 @@ namespace
 {
 constexpr auto elementCount = 1 << 20;
 constexpr auto elementBytes = (std::int64_t) sizeof(float) * elementCount;
+constexpr auto warmups = 1;
 constexpr auto repetitions = 20;
 constexpr auto tolerance = 1e-5f;
 
@@ -54,18 +54,6 @@ struct CrossfadeKernel final : ComputeProgram
 };
 
 using Floats = Vector<float>;
-
-double millisPerRun(const std::function<void()>& run)
-{
-    run();
-
-    auto stopwatch = Time::Stopwatch {};
-
-    for (auto rep = 0; rep < repetitions; ++rep)
-        run();
-
-    return stopwatch.elapsedMilliseconds() / repetitions;
-}
 
 Floats makeSignal(float frequency)
 {
@@ -94,18 +82,19 @@ double runOnGpu(CrossfadeKernel& kernel,
     kernel.output = outputBuffer;
     kernel.prepare(device);
 
-    auto millis = millisPerRun(
-        [&]
+    auto dispatchOnce = [&]
+    {
+        auto commands = device.makeCommandBuffer();
+
         {
-            auto commands = device.makeCommandBuffer();
+            auto pass = commands.beginCompute();
+            pass.dispatch(kernel, elementCount);
+        }
 
-            {
-                auto pass = commands.beginCompute();
-                pass.dispatch(kernel, elementCount);
-            }
+        commands.commit();
+    };
 
-            commands.commit();
-        });
+    auto millis = Time::millisecondsPerRun(warmups, repetitions, dispatchOnce);
 
     outputBuffer.read(result.data(), elementBytes);
     return millis;
@@ -123,7 +112,9 @@ double runOnCpuThreads(CpuCompute::Executor& executor,
     for (auto k = 0; k < threadCount; ++k)
         workspaces.create(executor.plan());
 
-    return millisPerRun(
+    return Time::millisecondsPerRun(
+        warmups,
+        repetitions,
         [&]
         {
             auto prepared = executor.prepareDispatch(bindings, elementCount);
@@ -212,8 +203,8 @@ void runCpuCompute(bool forceCpuOnly)
     bindings.set(kernel.right, right);
     bindings.set(kernel.output, onCpu);
 
-    auto cpuMillis =
-        millisPerRun([&] { executor.dispatch(bindings, elementCount); });
+    auto cpuMillis = Time::millisecondsPerRun(
+        warmups, repetitions, [&] { executor.dispatch(bindings, elementCount); });
     Console::print(Strings::format(
         "  cpu, one thread            {:8.3f} ms per dispatch", cpuMillis));
 

@@ -159,6 +159,12 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `Deadline(timeout)` — `expired()`, `remaining()`
 - `Stopwatch` — steady-clock `elapsedMilliseconds()` (fractional) since
   construction or `restart()`, for benchmarks and timing logs
+- `millisecondsPerRun(warmups, runs, fn)` — mean milliseconds per call of `fn`
+  after untimed warm-up calls
+- `Samples` — repeated timings in milliseconds: `add`, `median`,
+  `percentile(fraction)` (interpolated), `minimum`, `maximum`, and `describe()`
+  ("40 samples, median 1.2 ms, p95 3.4 ms, max 5.6 ms"); a benchmark's
+  hand-rolled sort-and-index belongs here
 - `sinceEpoch()` — wall-clock `MS` since the Unix epoch, for timestamps that
   leave the process
 - `formatIso8601(MS)` — UTC as ISO 8601 with milliseconds,

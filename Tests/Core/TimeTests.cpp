@@ -38,3 +38,76 @@ auto tStopwatchRestartsFromNow = test("Time/stopwatchRestartsFromNow") = []
     stopwatch.restart();
     check(stopwatch.elapsedMilliseconds() < beforeRestart);
 };
+
+namespace
+{
+eacp::Time::Samples samplesOf(std::initializer_list<double> values)
+{
+    auto samples = eacp::Time::Samples {};
+
+    for (auto value: values)
+        samples.add(value);
+
+    return samples;
+}
+} // namespace
+
+auto tSamplesEmptyReportZero = test("Time/samplesEmptyReportZero") = []
+{
+    auto samples = eacp::Time::Samples {};
+    check(samples.isEmpty());
+    check(samples.size() == 0);
+    check(samples.median() == 0.0);
+    check(samples.percentile(0.95) == 0.0);
+    check(samples.minimum() == 0.0);
+    check(samples.maximum() == 0.0);
+    check(samples.describe() == "none");
+};
+
+auto tSamplesOrderStatistics = test("Time/samplesOrderStatistics") = []
+{
+    auto samples = samplesOf({5.0, 1.0, 4.0, 2.0, 3.0});
+    check(samples.size() == 5);
+    check(samples.median() == 3.0);
+    check(samples.minimum() == 1.0);
+    check(samples.maximum() == 5.0);
+    check(samples.percentile(0.25) == 2.0);
+    check(samples.percentile(-1.0) == 1.0);
+    check(samples.percentile(2.0) == 5.0);
+};
+
+auto tSamplesInterpolate = test("Time/samplesInterpolate") = []
+{
+    auto samples = samplesOf({4.0, 1.0, 3.0, 2.0});
+    check(samples.median() == 2.5);
+    check(samplesOf({1.0, 2.0, 3.0, 4.0, 5.0}).percentile(0.125) == 1.5);
+    check(samplesOf({7.0}).percentile(0.95) == 7.0);
+};
+
+auto tSamplesDescribe = test("Time/samplesDescribe") = []
+{
+    auto samples = eacp::Time::Samples {};
+
+    for (auto i = 0; i <= 100; ++i)
+        samples.add((double) i);
+
+    check(samples.describe()
+          == "101 samples, median 50.0 ms, p95 95.0 ms, max 100.0 ms");
+};
+
+auto tMillisecondsPerRunCountsRuns = test("Time/millisecondsPerRunCountsRuns") = []
+{
+    auto calls = 0;
+    auto perRun = eacp::Time::millisecondsPerRun(2, 3, [&] { ++calls; });
+    check(calls == 5);
+    check(perRun >= 0.0);
+    check(eacp::Time::millisecondsPerRun(1, 0, [&] { ++calls; }) == 0.0);
+    check(calls == 6);
+};
+
+auto tMillisecondsPerRunAverages = test("Time/millisecondsPerRunAverages") = []
+{
+    auto perRun =
+        eacp::Time::millisecondsPerRun(0, 2, [] { eacp::Time::sleep(MS {10}); });
+    check(perRun >= 10.0);
+};

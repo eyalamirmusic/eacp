@@ -677,37 +677,11 @@ struct ProgressPanel final : UI::Component
     UI::Label detail;
 };
 
-struct Durations
-{
-    void add(double milliseconds) { samples.add(milliseconds); }
-
-    std::string describe() const
-    {
-        if (samples.size() == 0)
-            return "none";
-
-        auto sorted = samples;
-        sorted.sort();
-
-        auto at = [&sorted](double fraction)
-        { return sorted[(int) (fraction * (double) (sorted.size() - 1))]; };
-
-        return Strings::format("{} samples, median {:.1f} ms, p95 {:.1f} ms, "
-                               "max {:.1f} ms",
-                               sorted.size(),
-                               at(0.5),
-                               at(0.95),
-                               sorted[sorted.size() - 1]);
-    }
-
-    Vector<double> samples;
-};
-
 struct PhaseDurations
 {
-    Durations pingLateness;
-    Durations setSize;
-    Durations render;
+    Time::Samples pingLateness;
+    Time::Samples setSize;
+    Time::Samples render;
 };
 
 struct ProgressHost final : UI::ComponentHost
