@@ -62,16 +62,15 @@ GPUWidgets::Path polygon(const Graphics::Rect& area, int index)
     auto phase = 0.37f * (float) index;
 
     auto radius = 0.5f * std::min(area.w, area.h);
-    auto centreX = area.x + 0.5f * area.w;
-    auto centreY = area.y + 0.5f * area.h;
+    auto centre = area.center();
 
     auto path = GPUWidgets::Path {};
 
     for (auto corner = 0; corner < sides; ++corner)
     {
         auto angle = phase + turn * (float) corner;
-        auto point = Graphics::Point {centreX + radius * std::cos(angle),
-                                      centreY + radius * std::sin(angle)};
+        auto point = Graphics::Point {centre.x + radius * std::cos(angle),
+                                      centre.y + radius * std::sin(angle)};
 
         if (corner == 0)
             path.moveTo(point);

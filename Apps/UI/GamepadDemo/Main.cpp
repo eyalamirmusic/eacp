@@ -440,11 +440,7 @@ struct GamepadView final : GPU::GPUView
                 std::max(bounds.h - margin * 2.f, 1.f)};
     }
 
-    Point arenaCentre() const
-    {
-        auto arena = arenaRect();
-        return {arena.x + arena.w * 0.5f, arena.y + arena.h * 0.5f};
-    }
+    Point arenaCentre() const { return arenaRect().center(); }
 
     void resized() override
     {

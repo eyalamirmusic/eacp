@@ -381,7 +381,7 @@ void OverlapPanel::placeTransform()
     auto turn = GPUWidgets::AffineTransform::rotation(angle).then(
         GPUWidgets::AffineTransform::scaling(factor, factor));
 
-    tile.setTransform(turn.about({tile.getWidth() * 0.5f, tile.getHeight() * 0.5f}));
+    tile.setTransform(turn.about(tile.getLocalBounds().center()));
 }
 
 void OverlapPanel::resized()

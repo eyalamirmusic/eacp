@@ -73,10 +73,7 @@ struct Turned final : UI::Component
 
     Rect cardBox() const { return {room, room, cardWidth, cardHeight}; }
 
-    Point middle() const
-    {
-        return {room + cardWidth * 0.5f, room + cardHeight * 0.5f};
-    }
+    Point middle() const { return cardBox().center(); }
 
     void resized() override { layer.setBounds(getLocalBounds()); }
 
@@ -126,13 +123,11 @@ struct Nested final : UI::Component
         outer.setBounds(getLocalBounds());
         inner.setBounds(getLocalBounds());
 
-        outer.setTransform(GPUWidgets::AffineTransform::rotationAbout(
-            -0.35f, {room + cardWidth * 0.5f, room + cardHeight * 0.5f}));
+        outer.setTransform(
+            GPUWidgets::AffineTransform::rotationAbout(-0.35f, outerBox().center()));
 
-        inner.setTransform(GPUWidgets::AffineTransform::rotationAbout(
-            0.7f,
-            {innerBox().x + innerBox().w * 0.5f,
-             innerBox().y + innerBox().h * 0.5f}));
+        inner.setTransform(
+            GPUWidgets::AffineTransform::rotationAbout(0.7f, innerBox().center()));
     }
 
     void paint(UI::Graphics& g) override { g.drawLayer(outer); }
