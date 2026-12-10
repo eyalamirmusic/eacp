@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Containers.h"
+
 #include <compare>
 #include <cstdint>
 #include <string>
@@ -68,4 +70,48 @@ public:
 private:
     std::int64_t startNanoseconds = 0;
 };
+
+// Repeated timings of one operation in milliseconds, for benchmarks that
+// report a median or percentiles rather than a mean. An empty set reports 0.
+class Samples
+{
+public:
+    void add(double milliseconds);
+
+    int size() const;
+    bool isEmpty() const;
+
+    double median() const;
+
+    // Linearly interpolated between the two nearest samples; 0 is the
+    // minimum, 0.5 the median and 1 the maximum.
+    double percentile(double fraction) const;
+
+    double minimum() const;
+    double maximum() const;
+
+    // "40 samples, median 1.2 ms, p95 3.4 ms, max 5.6 ms", or "none".
+    std::string describe() const;
+
+private:
+    Vector<double> sorted() const;
+
+    Vector<double> values;
+};
+
+// Runs `run` `warmups` times untimed, then `runs` times timed, and returns the
+// mean milliseconds per timed run.
+template <typename Callable>
+double millisecondsPerRun(int warmups, int runs, Callable&& run)
+{
+    for (auto i = 0; i < warmups; ++i)
+        run();
+
+    auto stopwatch = Stopwatch {};
+
+    for (auto i = 0; i < runs; ++i)
+        run();
+
+    return runs > 0 ? stopwatch.elapsedMilliseconds() / (double) runs : 0.0;
+}
 } // namespace eacp::Time

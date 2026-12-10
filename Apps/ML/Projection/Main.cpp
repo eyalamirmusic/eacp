@@ -78,12 +78,6 @@ double millisecondsOf(const std::function<void()>& work)
     return stopwatch.elapsedMilliseconds();
 }
 
-double median(Vector<double> values)
-{
-    values.sort();
-    return values[values.size() / 2];
-}
-
 bool timePrediction(ML::Model& model, int rows)
 {
     auto input = ML::MultiArray::create({rows, width}, ML::DType::float16);
@@ -102,7 +96,7 @@ bool timePrediction(ML::Model& model, int rows)
     for (auto i = 0; i < warmRuns && result; ++i)
         predictOnce();
 
-    auto times = Vector<double> {};
+    auto times = Time::Samples {};
 
     for (auto i = 0; i < timedRuns && result; ++i)
         times.add(millisecondsOf(predictOnce));
@@ -115,7 +109,7 @@ bool timePrediction(ML::Model& model, int rows)
 
     Console::print(
         Strings::format("  predict median {:.3f} ms over {} runs ({} warm)",
-                        median(times),
+                        times.median(),
                         timedRuns,
                         warmRuns));
     return true;

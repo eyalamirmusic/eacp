@@ -58,12 +58,6 @@ const Setting settings[] = {
     {"CPUOnly", MLComputeUnitsCPUOnly},
 };
 
-struct Stats
-{
-    double median = 0.0;
-    double min = 0.0;
-};
-
 struct Errors
 {
     double maxAbs = 0.0;
@@ -580,16 +574,10 @@ void printPlan(NSURL* compiled, const Setting& setting)
     }
 }
 
-Stats summarize(std::vector<double> times)
-{
-    EA::Vectors::sort(times);
-    return {times[times.size() / 2], times.front()};
-}
-
 struct Prediction
 {
     std::vector<float> values;
-    Stats stats;
+    Time::Samples times;
 };
 
 Prediction predict(MLModel* model,
@@ -627,13 +615,13 @@ Prediction predict(MLModel* model,
     for (auto i = 0; i < 3; ++i)
         runOnce();
 
-    auto times = std::vector<double> {};
+    auto times = Time::Samples {};
 
     for (auto i = 0; i < runs; ++i)
     {
         auto stopwatch = Time::Stopwatch {};
         runOnce();
-        times.push_back(stopwatch.elapsedMilliseconds());
+        times.add(stopwatch.elapsedMilliseconds());
     }
 
     auto output = [result featureValueForName:outputName].multiArrayValue;
@@ -641,7 +629,7 @@ Prediction predict(MLModel* model,
     if (outputBacking && output != outputBacking)
         Console::print("    (output did not come back in the backing array)");
 
-    return {read(output), summarize(times)};
+    return {read(output), times};
 }
 
 void runShape(MLModel* model,
@@ -680,8 +668,8 @@ void runShape(MLModel* model,
             "maxAbs {:.3g}  maxRel {:.3g}",
             rows,
             form.name,
-            prediction.stats.median,
-            prediction.stats.min,
+            prediction.times.median(),
+            prediction.times.minimum(),
             errors.maxAbs,
             errors.maxRel));
     }

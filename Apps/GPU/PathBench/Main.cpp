@@ -190,15 +190,8 @@ struct Case
 double cpuMilliseconds(GPUWidgets::PathRasterizer& rasterizer,
                        const GPUWidgets::Path& path)
 {
-    for (auto i = 0; i < warmups; ++i)
-        rasterizer.setPath(path);
-
-    auto stopwatch = Time::Stopwatch {};
-
-    for (auto i = 0; i < repetitions; ++i)
-        rasterizer.setPath(path);
-
-    return stopwatch.elapsedMilliseconds() / (double) repetitions;
+    return Time::millisecondsPerRun(
+        warmups, repetitions, [&] { rasterizer.setPath(path); });
 }
 
 // The least a dispatch can be: one thread group, each thread writing its index.
@@ -251,16 +244,7 @@ double submitFloor()
         commands.commit();
     };
 
-    for (auto i = 0; i < 8; ++i)
-        once();
-
-    constexpr auto passes = 40;
-    auto stopwatch = Time::Stopwatch {};
-
-    for (auto i = 0; i < passes; ++i)
-        once();
-
-    return stopwatch.elapsedMilliseconds() / (double) passes;
+    return Time::millisecondsPerRun(8, 40, once);
 }
 
 // Many dispatches on one command buffer, committed once. Submitting each one on
@@ -285,16 +269,7 @@ double gpuMilliseconds(GPUWidgets::PathRasterizer& rasterizer, double floor)
         commands.commit();
     };
 
-    for (auto i = 0; i < 2; ++i)
-        batch();
-
-    constexpr auto rounds = 5;
-    auto stopwatch = Time::Stopwatch {};
-
-    for (auto i = 0; i < rounds; ++i)
-        batch();
-
-    auto perBatch = stopwatch.elapsedMilliseconds() / (double) rounds;
+    auto perBatch = Time::millisecondsPerRun(2, 5, batch);
     return std::max(0.0, (perBatch - floor) / (double) passes);
 }
 
@@ -464,37 +439,28 @@ void reportCanvas(const char* name,
 
     constexpr auto rounds = 20;
 
-    auto stopwatch = Time::Stopwatch {};
-
-    for (auto i = 0; i < rounds; ++i)
-        cpuOnce();
-
-    auto cpu = stopwatch.elapsedMilliseconds() / (double) rounds;
+    auto cpu = Time::millisecondsPerRun(0, rounds, cpuOnce);
 
     // A whole frame each way, binning included, because the bytes go up when the
     // work is recorded now: timing the two dispatches alone would give the
     // unbatched side buffers that were already filled and the batched side a
     // gather it does every time. Re-binning before each is what makes both send
     // what a canvas whose paths all move sends.
-    stopwatch.restart();
+    auto unbatched = Time::millisecondsPerRun(0,
+                                              rounds,
+                                              [&]
+                                              {
+                                                  cpuOnce();
+                                                  unbatchedOnce();
+                                              });
 
-    for (auto i = 0; i < rounds; ++i)
-    {
-        cpuOnce();
-        unbatchedOnce();
-    }
-
-    auto unbatched = stopwatch.elapsedMilliseconds() / (double) rounds;
-
-    stopwatch.restart();
-
-    for (auto i = 0; i < rounds; ++i)
-    {
-        cpuOnce();
-        batchedOnce();
-    }
-
-    auto batched = stopwatch.elapsedMilliseconds() / (double) rounds;
+    auto batched = Time::millisecondsPerRun(0,
+                                            rounds,
+                                            [&]
+                                            {
+                                                cpuOnce();
+                                                batchedOnce();
+                                            });
 
     Console::print(
         Strings::format("{:<26} {:7} {:9} {:9.3f} {:9.3f} {:9.3f} {:6} {:7}",
