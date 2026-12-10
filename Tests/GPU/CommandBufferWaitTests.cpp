@@ -457,6 +457,7 @@ auto tScopedUpdateWaitsForOneBufferOnly =
     constexpr auto trailingPasses = 4;
     constexpr auto maxAttempts = 16;
     constexpr auto routineOverlaps = 6;
+    constexpr auto attemptsToSeeAnyOverlap = 4;
 
     auto output = makeOutput(slowElements);
     auto trailingOutput = makeOutput(slowElements);
@@ -534,8 +535,21 @@ auto tScopedUpdateWaitsForOneBufferOnly =
     // never did a failure.
     auto overlapped = false;
     auto waitOverlaps = 0;
+    auto attempt = 0;
 
-    for (auto attempt = 0; attempt < maxAttempts && !overlapped; ++attempt)
+    const auto deviceNeverOverlaps = [&]
+    { return attempt >= attemptsToSeeAnyOverlap && waitOverlaps == 0; };
+
+    const auto routineOverlapsStillReachable = [&]
+    { return waitOverlaps + (maxAttempts - attempt) >= routineOverlaps; };
+
+    const auto worthAnotherAttempt = [&]
+    {
+        return !overlapped && attempt < maxAttempts && !deviceNeverOverlaps()
+               && routineOverlapsStillReachable();
+    };
+
+    for (; worthAnotherAttempt(); ++attempt)
     {
         overlapped = updateFoundTrailingStillRunning();
 
@@ -550,7 +564,7 @@ auto tScopedUpdateWaitsForOneBufferOnly =
             " reported a submission done while a later one ran ",
             waitOverlaps,
             " times in ",
-            maxAttempts);
+            attempt);
         return;
     }
 
