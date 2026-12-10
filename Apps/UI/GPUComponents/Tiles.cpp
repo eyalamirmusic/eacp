@@ -106,7 +106,7 @@ bool canMultisample()
 OwningPointer<DemoTile> makeTile(TileKind kind)
 {
     static auto serial = 0;
-    auto name = std::string {kindName(kind)} + " " + std::to_string(++serial);
+    auto name = Strings::format("{} {}", kindName(kind), ++serial);
     auto tile = OwningPointer<DemoTile> {};
 
     switch (kind)
@@ -867,7 +867,7 @@ TileFrame::TileFrame(TileKind kindToUse)
     frames().add(this);
 
     for (auto choice: fpsChoices)
-        fps.addItem(choice == 0 ? "no cap" : std::to_string(choice) + " fps");
+        fps.addItem(choice == 0 ? "no cap" : Strings::format("{} fps", choice));
 
     title.setText(tile->getName());
     title.setFontSize(11.f);
@@ -944,10 +944,10 @@ void TileFrame::syncControls()
 
 std::string TileFrame::statsText()
 {
-    auto text = std::to_string(tile->getRenderCount()) + " renders";
+    auto text = Strings::format("{} renders", tile->getRenderCount());
 
     if (tile->sampleCount() > 1)
-        text += "  x" + std::to_string(tile->sampleCount());
+        text += Strings::format("  x{}", tile->sampleCount());
 
     if (tile->wasHiddenLastFrame())
         text += "  hidden";
@@ -1045,7 +1045,7 @@ void TileFrame::showMenu(const UI::MouseEvent& event)
             syncControls();
         };
 
-        rates.addItem(choice == 0 ? "No cap" : std::to_string(choice) + " fps",
+        rates.addItem(choice == 0 ? "No cap" : Strings::format("{} fps", choice),
                       cap,
                       true,
                       tile->maxFps() == choice);

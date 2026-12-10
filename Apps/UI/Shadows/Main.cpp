@@ -127,9 +127,9 @@ struct Stats final : UI::Component
         if (owner == nullptr)
             return;
 
-        auto text = std::to_string(owner->getLastComponentCount()) + " components   "
-                    + std::to_string(owner->getLastClipChangeCount())
-                    + " clip changes";
+        auto text = Strings::format("{} components   {} clip changes",
+                                    owner->getLastComponentCount(),
+                                    owner->getLastClipChangeCount());
 
         g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
         g.drawText(text, getLocalBounds(), UI::Justification::Left);
@@ -155,7 +155,7 @@ struct DemoRoot final : UI::Component
             auto card = OwningPointer<Card> {};
             card.create();
             card->blur = blur;
-            card->caption = "blur " + std::to_string((int) blur);
+            card->caption = Strings::format("blur {}", (int) blur);
             blurs.add(std::move(card));
         }
 
@@ -165,7 +165,7 @@ struct DemoRoot final : UI::Component
             card.create();
             card->blur = 12.f;
             card->spread = spread;
-            card->caption = "spread " + std::to_string((int) spread);
+            card->caption = Strings::format("spread {}", (int) spread);
             spreads.add(std::move(card));
         }
 
@@ -175,7 +175,7 @@ struct DemoRoot final : UI::Component
             card.create();
             card->blur = 16.f;
             card->radius = radius;
-            card->caption = "radius " + std::to_string((int) radius);
+            card->caption = Strings::format("radius {}", (int) radius);
             radii.add(std::move(card));
         }
 

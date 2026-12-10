@@ -381,13 +381,14 @@ std::string makeTilesDocument(int columns, int rows)
     auto width = columns * cell;
     auto height = rows * cell;
 
-    auto markup = std::string {R"(<svg xmlns="http://www.w3.org/2000/svg" width=")"}
-                  + std::to_string(width) + R"(" height=")" + std::to_string(height)
-                  + R"(" viewBox="0 0 )" + std::to_string(width) + " "
-                  + std::to_string(height) + R"(">)";
+    auto markup = Strings::format(
+        R"(<svg xmlns="http://www.w3.org/2000/svg" width="{0}" height="{1}" )"
+        R"(viewBox="0 0 {0} {1}">)",
+        width,
+        height);
 
     auto corner = [cell](int column, int row)
-    { return std::to_string(column * cell) + "," + std::to_string(row * cell); };
+    { return Strings::format("{},{}", column * cell, row * cell); };
 
     for (auto row = 0; row < rows; ++row)
     {
@@ -419,13 +420,11 @@ std::string makeStackedDocument(int shapeCount)
 {
     auto size = 1000;
 
-    auto markup = std::string {R"(<svg xmlns="http://www.w3.org/2000/svg" width=")"}
-                  + std::to_string(size) + R"(" height=")" + std::to_string(size)
-                  + R"(" viewBox="0 0 )" + std::to_string(size) + " "
-                  + std::to_string(size) + R"(">)";
-
-    markup += R"(<rect x="0" y="0" width=")" + std::to_string(size) + R"(" height=")"
-              + std::to_string(size) + R"(" fill="#F7F4EF"/>)";
+    auto markup = Strings::format(
+        R"(<svg xmlns="http://www.w3.org/2000/svg" width="{0}" height="{0}" )"
+        R"(viewBox="0 0 {0} {0}">)"
+        R"(<rect x="0" y="0" width="{0}" height="{0}" fill="#F7F4EF"/>)",
+        size);
 
     for (auto index = 0; index < shapeCount; ++index)
     {
@@ -440,10 +439,12 @@ std::string makeStackedDocument(int shapeCount)
         auto colours = {
             "#4A90D9", "#3B7A57", "#D96A4A", "#7A4FA3", "#F5A623", "#2C5F8A"};
 
-        markup += R"(<circle cx=")" + std::to_string(centreX) + R"(" cy=")"
-                  + std::to_string(centreY) + R"(" r=")" + std::to_string(radius)
-                  + R"(" fill=")" + std::string(*(colours.begin() + shade))
-                  + R"(" opacity="0.55"/>)";
+        markup += Strings::format(
+            R"(<circle cx="{}" cy="{}" r="{}" fill="{}" opacity="0.55"/>)",
+            centreX,
+            centreY,
+            radius,
+            *(colours.begin() + shade));
     }
 
     return markup + "</svg>";
@@ -519,15 +520,16 @@ struct StatsBar final : UI::Component
 
         auto groups = Vector<std::string> {};
 
-        groups.add(std::to_string(document->getShapeCount()) + " shapes · "
-                   + std::to_string(document->getMeshedShapeCount()) + " meshed · "
-                   + std::to_string(document->getClipCount()) + " clips ("
-                   + std::to_string(document->getClipMaskCount()) + " masked)");
+        groups.add(Strings::format("{} shapes · {} meshed · {} clips ({} masked)",
+                                   document->getShapeCount(),
+                                   document->getMeshedShapeCount(),
+                                   document->getClipCount(),
+                                   document->getClipMaskCount()));
 
-        groups.add(std::to_string(document->getOpacityGroupCount()) + " groups ("
-                   + std::to_string(owner->getLastRenderedLayerCount())
-                   + " rendered) · " + std::to_string(document->getFontCount())
-                   + " fonts");
+        groups.add(Strings::format("{} groups ({} rendered) · {} fonts",
+                                   document->getOpacityGroupCount(),
+                                   owner->getLastRenderedLayerCount(),
+                                   document->getFontCount()));
 
         groups.add("asks " + millions(asked) + "M texels of a " + millions(held)
                    + "M atlas (" + millions(unmeshed) + "M unmeshed)");
@@ -535,12 +537,12 @@ struct StatsBar final : UI::Component
         // The host's figure rather than the document's, because a clip region
         // is a mask like any other and one the atlas refused is as missing from
         // the picture as a shape would be.
-        groups.add(std::to_string((int) (owner->getAtlasFillFraction() * 100.f))
-                   + "% reserved · "
-                   + std::to_string(owner->getLastDroppedPathCount()) + " dropped · "
-                   + std::to_string(owner->getLastClipChangeCount()) + " breaks · "
-                   + std::to_string(owner->getLastRendererSwitchCount())
-                   + " switches");
+        groups.add(
+            Strings::format("{}% reserved · {} dropped · {} breaks · {} switches",
+                            (int) (owner->getAtlasFillFraction() * 100.f),
+                            owner->getLastDroppedPathCount(),
+                            owner->getLastClipChangeCount(),
+                            owner->getLastRendererSwitchCount()));
 
         return groups;
     }
@@ -612,8 +614,8 @@ struct Gallery final : UI::Component
 
         auto& toShow = documents[current];
         title.setText(toShow.name);
-        hint.setText(std::to_string(current + 1) + " of " + std::to_string(count)
-                     + " · click or tap for the next");
+        hint.setText(Strings::format(
+            "{} of {} · click or tap for the next", current + 1, count));
 
         auto parsed = SVG::parseXML(toShow.markup);
 

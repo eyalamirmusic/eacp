@@ -40,8 +40,8 @@ struct Content final : UI::Component
 
     void refresh()
     {
-        counter.setText("Counter: " + std::to_string(state.counter) + "  (step "
-                        + std::to_string(state.step) + ")");
+        counter.setText(
+            Strings::format("Counter: {}  (step {})", state.counter, state.step));
         command.setText("Last command: " + state.lastCommand);
         repaint();
     }
@@ -125,11 +125,11 @@ struct App
 
         for (auto step: {1, 5, 10})
             steps.add(MenuItem::withCheckableAction(
-                "By " + std::to_string(step),
+                Strings::format("By {}", step),
                 [this, &state, step]
                 {
                     state.step = step;
-                    did("Step by " + std::to_string(step));
+                    did(Strings::format("Step by {}", step));
                 },
                 [&state, step] { return state.step == step; }));
 

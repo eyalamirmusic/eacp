@@ -42,7 +42,7 @@ constexpr auto generatedRowCount = 10000;
 
 std::string percentText(float value)
 {
-    return std::to_string(std::lround(value * 100.f)) + "%";
+    return Strings::format("{}%", std::lround(value * 100.f));
 }
 
 std::string hertzText(float hertz)
@@ -55,7 +55,7 @@ std::string midiNoteName(int note)
     constexpr const char* names[] = {
         "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 
-    return std::string {names[note % 12]} + std::to_string(note / 12 - 1);
+    return Strings::format("{}{}", names[note % 12], note / 12 - 1);
 }
 
 float midiNoteHertz(int note)
@@ -65,8 +65,8 @@ float midiNoteHertz(int note)
 
 std::string generatedRowText(int row)
 {
-    return "Row " + std::to_string(row + 1) + "   voice "
-           + std::to_string(row % 64 + 1) + "   " + midiNoteName(row % 128);
+    return Strings::format(
+        "Row {}   voice {}   {}", row + 1, row % 64 + 1, midiNoteName(row % 128));
 }
 
 UI::Rect centredStrip(const UI::Rect& area, float height)
@@ -118,7 +118,7 @@ struct EventLog final
 
     void add(const std::string& widget, const std::string& event)
     {
-        lines.add(std::to_string(lines.size() + 1) + "   " + widget + "   " + event);
+        lines.add(Strings::format("{}   {}   {}", lines.size() + 1, widget, event));
 
         list.updateContent();
         list.scrollToRow(lines.size() - 1);
@@ -231,7 +231,7 @@ struct ControlsPage final : UI::Component
         { log.add("preset", "change " + preset.getItemText(index)); };
 
         for (auto index = 0; index < 40; ++index)
-            program.addItem("Program " + std::to_string(index + 1));
+            program.addItem(Strings::format("Program {}", index + 1));
 
         program.setSelectedIndex(0);
         program.onChange = [this](int index)
@@ -405,7 +405,7 @@ struct NoteTable final : UI::ListBoxModel
         if (column == 1)
             return hertzText(midiNoteHertz(note));
 
-        return std::to_string(note);
+        return Strings::toString(note);
     }
 
     void selectedRowChanged(int row) override { onSelect(row); }
@@ -425,11 +425,12 @@ struct StatsBar final : UI::Component
         if (owner == nullptr)
             return;
 
-        auto text = std::to_string(owner->getLastComponentCount()) + " components   "
-                    + std::to_string(owner->getLastClipChangeCount())
-                    + " batch breaks   "
-                    + std::to_string(owner->getLastPaintedComponentCount())
-                    + " painted   " + std::to_string(generatedRowCount) + " rows";
+        auto text =
+            Strings::format("{} components   {} batch breaks   {} painted   {} rows",
+                            owner->getLastComponentCount(),
+                            owner->getLastClipChangeCount(),
+                            owner->getLastPaintedComponentCount(),
+                            generatedRowCount);
 
         g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
         g.drawText(text, getLocalBounds(), UI::Justification::Right);
@@ -453,7 +454,7 @@ struct ListPage final : UI::Component
             label->setThemeColour(UI::ThemeKeys::dimText);
 
         rows.onSelect = [this](int row)
-        { rowsSelection.setText("selected row " + std::to_string(row)); };
+        { rowsSelection.setText(Strings::format("selected row {}", row)); };
 
         notes.onSelect = [this](int row)
         {
