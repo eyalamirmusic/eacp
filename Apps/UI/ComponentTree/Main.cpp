@@ -68,7 +68,7 @@ struct ChannelStrip final : UI::Component
 
     void paint(UI::Graphics& g) override
     {
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::panel));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::panel));
         g.fillRoundedRect(getLocalBounds().inset(0.f, 2.f), 6.f);
     }
 
@@ -154,7 +154,7 @@ struct StatsBar final : UI::Component
             + std::to_string(owner->getLastPaintedComponentCount()) + " painted   "
             + std::to_string(owner->getLastSharedMaskCount()) + " masks shared";
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
         g.drawText(text, getLocalBounds(), UI::Justification::Right);
 
         // The request itself would survive -- the recording walk clears a

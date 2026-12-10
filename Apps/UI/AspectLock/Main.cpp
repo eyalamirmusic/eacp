@@ -64,8 +64,8 @@ struct Header final : UI::Component
 
     void paint(UI::Graphics& g) override
     {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::panel));
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::outline));
+        g.fillAll(getHostTheme().get(UI::ThemeKeys::panel));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::outline));
         g.fillRect(getLocalBounds().fromBottom(1.f));
     }
 
@@ -105,15 +105,15 @@ struct Canvas final : UI::Component
             g.drawLine({0.f, y}, {area.w, y});
         }
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::accentDim));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::accentDim));
         g.drawLine({0.f, 0.f}, {area.w, area.h});
         g.drawLine({area.w, 0.f}, {0.f, area.h});
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::accent));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::accent));
         g.drawRect(area, 2.f);
 
         g.setFontSize(28.f);
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::text));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::text));
         g.drawText("16 : 9", area, UI::Justification::Centred);
     }
 
@@ -156,8 +156,8 @@ struct Inspector final : UI::Component
 
     void paint(UI::Graphics& g) override
     {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::panel));
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::outline));
+        g.fillAll(getHostTheme().get(UI::ThemeKeys::panel));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::outline));
         g.fillRect(getLocalBounds().fromLeft(1.f));
     }
 
