@@ -145,7 +145,7 @@ struct Label final : UI::Component
 {
     void paint(UI::Graphics& g) override
     {
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
         g.drawText(text, getLocalBounds(), UI::Justification::Left);
     }
 
@@ -167,7 +167,7 @@ struct Stats final : UI::Component
             + std::to_string(owner->getLastComponentCount()) + " components   "
             + std::to_string(owner->getLastClipChangeCount()) + " clip changes";
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
         g.drawText(text, getLocalBounds(), UI::Justification::Left);
     }
 };

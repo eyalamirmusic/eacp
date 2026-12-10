@@ -103,7 +103,7 @@ struct Tile final : UI::Component
 
     void paint(UI::Graphics& g) override
     {
-        const auto& theme = UI::defaultTheme();
+        const auto& theme = getHostTheme();
 
         g.setColour(theme.get(UI::ThemeKeys::panel));
         g.fillRoundedRect(getLocalBounds().inset(3.f), 6.f);
@@ -178,8 +178,8 @@ struct StatsBar final : UI::Component
                     + std::to_string(percent) + "% full   " + std::to_string(dropped)
                     + " dropped";
 
-        g.setColour(UI::defaultTheme().get(dropped > 0 ? UI::ThemeKeys::text
-                                                       : UI::ThemeKeys::dimText));
+        g.setColour(getHostTheme().get(dropped > 0 ? UI::ThemeKeys::text
+                                                   : UI::ThemeKeys::dimText));
         g.drawText(text, getLocalBounds(), UI::Justification::Right);
 
         if (text != lastPainted)

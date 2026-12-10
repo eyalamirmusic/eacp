@@ -22,7 +22,7 @@ struct Sidebar final : UI::Component
 
     void paint(UI::Graphics& g) override
     {
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::panel));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::panel));
         g.fillRoundedRect(getLocalBounds(), 8.f);
     }
 
