@@ -145,30 +145,33 @@ struct FileWatcher::Impl
 
     void poll()
     {
+        auto quietBeforeScan = quietTime();
         auto current = takeSnapshot(paths, dirOptions, options.excludedDirectories);
 
         if (current != snapshot)
         {
             addDifferences(snapshot, current, dirty);
             snapshot = current;
-            settleDeadline.emplace(options.settle);
+            sinceLastChange.emplace();
             return;
         }
 
-        if (hasSettled())
+        if (!dirty.empty() && quietBeforeScan >= (double) options.settle.count)
             fire();
     }
 
-    bool hasSettled() const
+    // Read before a scan, so a slow scan cannot count as quiet time it never
+    // observed.
+    double quietTime() const
     {
-        return !dirty.empty() && settleDeadline && settleDeadline->expired();
+        return sinceLastChange ? sinceLastChange->elapsedMilliseconds() : 0.0;
     }
 
     void fire()
     {
         auto changed = toPaths(dirty);
         dirty.clear();
-        settleDeadline.reset();
+        sinceLastChange.reset();
         onChanged(changed);
     }
 
@@ -178,7 +181,7 @@ struct FileWatcher::Impl
     DirectoryOptions dirOptions;
     Snapshot snapshot;
     std::set<std::string> dirty;
-    std::optional<Time::Deadline> settleDeadline;
+    std::optional<Time::Stopwatch> sinceLastChange;
     std::optional<Threads::Timer> timer;
 };
 
