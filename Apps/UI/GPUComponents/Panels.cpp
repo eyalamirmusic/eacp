@@ -341,9 +341,9 @@ void OverlayCard::resized()
 
 void OverlayCard::paint(UI::Graphics& g)
 {
-    g.setColour(UI::defaultTheme().get(UI::ThemeKeys::panel).withAlpha(0.88f));
+    g.setColour(getHostTheme().get(UI::ThemeKeys::panel).withAlpha(0.88f));
     g.fillRoundedRect(getLocalBounds(), 8.f);
-    g.setColour(UI::defaultTheme().get(UI::ThemeKeys::outline));
+    g.setColour(getHostTheme().get(UI::ThemeKeys::outline));
     g.drawRoundedRect(getLocalBounds(), 8.f);
 }
 
@@ -700,7 +700,7 @@ void Toolbar::resized()
 
 void Toolbar::paint(UI::Graphics& g)
 {
-    g.setColour(UI::defaultTheme().get(UI::ThemeKeys::panel));
+    g.setColour(getHostTheme().get(UI::ThemeKeys::panel));
     g.fillRect(getLocalBounds());
 }
 
@@ -716,15 +716,15 @@ void StatsFooter::setLines(const std::string& first, const std::string& second)
 
 void StatsFooter::paint(UI::Graphics& g)
 {
-    g.setColour(UI::defaultTheme().get(UI::ThemeKeys::panel));
+    g.setColour(getHostTheme().get(UI::ThemeKeys::panel));
     g.fillRect(getLocalBounds());
 
     auto area = getLocalBounds().inset(10.f, 3.f);
     auto line = area.h * 0.5f;
 
-    g.setColour(UI::defaultTheme().get(UI::ThemeKeys::text));
+    g.setColour(getHostTheme().get(UI::ThemeKeys::text));
     g.drawText(top, area.removeFromTop(line));
-    g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
+    g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
     g.drawText(bottom, area);
 }
 } // namespace GPUComponentsDemo

@@ -597,7 +597,7 @@ struct ProgressBar final : UI::Component
         auto track = getLocalBounds();
         auto radius = track.h * 0.5f;
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::panel));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::panel));
         g.fillRoundedRect(track, radius);
 
         auto filled = track;
@@ -606,7 +606,7 @@ struct ProgressBar final : UI::Component
         if (filled.w <= 0.f)
             return;
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::accent));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::accent));
         g.fillRoundedRect(filled, radius);
     }
 

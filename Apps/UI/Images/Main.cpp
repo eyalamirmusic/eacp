@@ -110,7 +110,7 @@ struct Gallery final : UI::Component
 
     void paint(UI::Graphics& g) override
     {
-        const auto& theme = UI::defaultTheme();
+        const auto& theme = getHostTheme();
 
         // Kept, rather than asked for on every paint: the cache finds an image
         // by hashing its pixels, and half a megapixel is worth hashing once.
@@ -189,7 +189,7 @@ struct StatsBar final : UI::Component
             + std::to_string(owner->getLastImageDrawCount()) + " image draws   "
             + std::to_string(owner->getCachedImageCount()) + " textures";
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
         g.drawText(text, getLocalBounds(), UI::Justification::Right);
 
         if (text != lastPainted)
