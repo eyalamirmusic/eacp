@@ -24,10 +24,6 @@ Graphics::WindowOptions makeOptions()
     options.width = 1280;
     options.height = 720;
     options.title = "eacp Camera";
-    options.flags = {Graphics::WindowFlags::Titled,
-                     Graphics::WindowFlags::Closable,
-                     Graphics::WindowFlags::Miniaturizable,
-                     Graphics::WindowFlags::Resizable};
     return options;
 }
 

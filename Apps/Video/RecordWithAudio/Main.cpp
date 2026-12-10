@@ -13,6 +13,7 @@
 //
 // EACP_CAPTURE=screen switches tiers.
 
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Time.h>
@@ -32,8 +33,6 @@ using namespace Graphics;
 
 namespace
 {
-constexpr auto twoPi = 6.283185307179586;
-
 // The box crosses the window and comes back every two seconds, so it is against
 // a wall on every whole second -- which is where the blip below lands. Picture
 // and sound each read the time and work out their own state from it, never from
@@ -64,7 +63,7 @@ float blipSample(double seconds)
     auto sinceBlip = std::fmod(seconds, bouncePeriod / 2.0);
     auto envelope = std::exp(-sinceBlip * 25.0);
 
-    return (float) (0.3 * envelope * std::sin(twoPi * 880.0 * sinceBlip));
+    return (float) (0.3 * envelope * std::sin(Maths::twoPi * 880.0 * sinceBlip));
 }
 
 bool wantsScreenTier()

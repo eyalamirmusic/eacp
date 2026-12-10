@@ -108,7 +108,7 @@ struct TodoRow final : UI::Component
         if (!isMouseOver() && !editing)
             return;
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::hover));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::hover));
         g.fillRoundedRect(getLocalBounds(), 6.f);
     }
 
@@ -134,7 +134,7 @@ struct TodoRow final : UI::Component
         auto captionLeft = padding + 26.f;
         auto width = measureText(itemText, getHostFont());
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
         g.drawLine({captionLeft, getHeight() * 0.5f},
                    {captionLeft + width, getHeight() * 0.5f},
                    1.f);

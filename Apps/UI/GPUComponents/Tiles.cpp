@@ -994,7 +994,7 @@ void TileFrame::resized()
 
 void TileFrame::paint(UI::Graphics& g)
 {
-    g.setColour(UI::defaultTheme().get(UI::ThemeKeys::panel));
+    g.setColour(getHostTheme().get(UI::ThemeKeys::panel));
     g.fillRect(getLocalBounds());
 }
 
@@ -1002,8 +1002,8 @@ void TileFrame::paintOverChildren(UI::Graphics& g)
 {
     auto focused = tile->hasKeyboardFocus();
 
-    g.setColour(UI::defaultTheme().get(focused ? UI::ThemeKeys::accent
-                                               : UI::ThemeKeys::outline));
+    g.setColour(getHostTheme().get(focused ? UI::ThemeKeys::accent
+                                           : UI::ThemeKeys::outline));
     g.drawRect(getLocalBounds(), focused ? 2.f : 1.f);
 }
 

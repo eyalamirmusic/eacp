@@ -491,3 +491,16 @@ auto tApplyTransform = test("GPUWidgets/applyTransformMatchesTransformed") = []
     for (auto i = 0; i < got.size(); ++i)
         check(near(got[i], want[i], 1e-6f));
 };
+
+auto tTransformAbout = test("GPUWidgets/aboutKeepsTheCentreFixed") = []
+{
+    auto centre = Point {10.f, 20.f};
+    auto scaled = AffineTransform::scaling(2.f, 3.f).about(centre);
+
+    check(near(scaled.apply(centre), centre), "the centre stays put");
+    check(near(scaled.apply({11.f, 21.f}), {12.f, 23.f}),
+          "and the rest scales away from it");
+
+    auto turned = AffineTransform::rotation(0.3f).about(centre);
+    check(turned == AffineTransform::rotationAbout(0.3f, centre));
+};

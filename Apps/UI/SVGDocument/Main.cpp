@@ -558,7 +558,7 @@ struct StatsBar final : UI::Component
         auto area = getLocalBounds();
         auto summary = std::string {};
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
 
         for (auto line = 0; line < lines; ++line)
         {
