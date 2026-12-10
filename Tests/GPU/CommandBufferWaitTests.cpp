@@ -455,7 +455,9 @@ auto tScopedUpdateWaitsForOneBufferOnly =
     constexpr auto markerCount = 1 << 10;
     constexpr auto marker = 777.0f;
     constexpr auto trailingPasses = 4;
-    constexpr auto maxAttempts = 8;
+    constexpr auto maxAttempts = 16;
+    constexpr auto routineOverlaps = 6;
+    constexpr auto attemptsToSeeAnyOverlap = 4;
 
     auto output = makeOutput(slowElements);
     auto trailingOutput = makeOutput(slowElements);
@@ -503,11 +505,6 @@ auto tScopedUpdateWaitsForOneBufferOnly =
         return trailingWasRunning;
     };
 
-    auto overlapped = false;
-
-    for (auto attempt = 0; attempt < maxAttempts && !overlapped; ++attempt)
-        overlapped = updateFoundTrailingStillRunning();
-
     // The same pair with a plain wait(), which needs nothing of update(): a
     // device that never reports the first done while the second still runs
     // (Honeykrisp signals them together) leaves nothing here to tell apart.
@@ -531,20 +528,44 @@ auto tScopedUpdateWaitsForOneBufferOnly =
         return trailingWasRunning;
     };
 
-    if (!overlapped)
+    // Interleaved, so both probes sample the same moments. A device that
+    // signals them together only now and then (Honeykrisp with other processes
+    // on the GPU) gives the plain wait an odd overlap the update never got, by
+    // chance alone; only a wait that overlaps routinely makes an update that
+    // never did a failure.
+    auto overlapped = false;
+    auto waitOverlaps = 0;
+    auto attempt = 0;
+
+    const auto deviceNeverOverlaps = [&]
+    { return attempt >= attemptsToSeeAnyOverlap && waitOverlaps == 0; };
+
+    const auto routineOverlapsStillReachable = [&]
+    { return waitOverlaps + (maxAttempts - attempt) >= routineOverlaps; };
+
+    const auto worthAnotherAttempt = [&]
     {
-        auto deviceCanTell = false;
+        return !overlapped && attempt < maxAttempts && !deviceNeverOverlaps()
+               && routineOverlapsStillReachable();
+    };
 
-        for (auto attempt = 0; attempt < maxAttempts && !deviceCanTell; ++attempt)
-            deviceCanTell = waitFoundTrailingStillRunning();
+    for (; worthAnotherAttempt(); ++attempt)
+    {
+        overlapped = updateFoundTrailingStillRunning();
 
-        if (!deviceCanTell)
-        {
-            LOG("CommandBufferWait/aScopedUpdateWaitsForOneBufferOnly: ",
-                device.name(),
-                " never reports a submission done while a later one runs");
-            return;
-        }
+        if (!overlapped && waitFoundTrailingStillRunning())
+            ++waitOverlaps;
+    }
+
+    if (!overlapped && waitOverlaps < routineOverlaps)
+    {
+        LOG("CommandBufferWait/aScopedUpdateWaitsForOneBufferOnly: ",
+            device.name(),
+            " reported a submission done while a later one ran ",
+            waitOverlaps,
+            " times in ",
+            attempt);
+        return;
     }
 
     check(overlapped);

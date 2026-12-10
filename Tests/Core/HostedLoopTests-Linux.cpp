@@ -12,6 +12,7 @@ using eacp::Threads::AsyncPromise;
 using eacp::Threads::attachCurrentThreadAsMain;
 using eacp::Threads::callAfter;
 using eacp::Threads::callAsync;
+using eacp::Threads::detachCurrentThreadAsMain;
 using eacp::Threads::getEventLoopFd;
 using eacp::Threads::isEventLoopRunning;
 using eacp::Threads::isMainThread;
@@ -22,6 +23,18 @@ using eacp::Threads::Timer;
 
 namespace
 {
+// The test binary plays the hosted copy, so each case detaches again as a
+// plugin would before unloading: left hosted, the copy reports a running loop
+// to every later case in the process.
+struct HostedLoopAttachment
+{
+    HostedLoopAttachment() { attachCurrentThreadAsMain(); }
+    ~HostedLoopAttachment() { detachCurrentThreadAsMain(); }
+
+    HostedLoopAttachment(const HostedLoopAttachment&) = delete;
+    HostedLoopAttachment& operator=(const HostedLoopAttachment&) = delete;
+};
+
 // A self-pipe standing in for a display connection.
 struct HostedPipe
 {
@@ -94,16 +107,20 @@ auto tAttachMarksTheCopyAsHosted = test("HostedLoop/attachMarksTheCopyAsHosted")
 {
     check(!isEventLoopRunning());
 
-    attachCurrentThreadAsMain();
+    {
+        auto hosted = HostedLoopAttachment {};
 
-    check(isEventLoopRunning());
-    check(isMainThread());
+        check(isEventLoopRunning());
+        check(isMainThread());
+    }
+
+    check(!isEventLoopRunning());
 };
 
 auto tLoopFdIsOneStableDescriptor =
     test("HostedLoop/loopFdIsOneStableDescriptor") = []
 {
-    attachCurrentThreadAsMain();
+    auto hosted = HostedLoopAttachment {};
 
     auto fd = getEventLoopFd();
     check(fd >= 0);
@@ -121,7 +138,7 @@ auto tLoopFdIsOneStableDescriptor =
 auto tLoopFdIsReadableExactlyWhenThereIsWork =
     test("HostedLoop/loopFdIsReadableExactlyWhenThereIsWork") = []
 {
-    attachCurrentThreadAsMain();
+    auto hosted = HostedLoopAttachment {};
 
     pumpEventLoop();
     check(!loopFdIsReadable());
@@ -135,7 +152,7 @@ auto tLoopFdIsReadableExactlyWhenThereIsWork =
 
 auto tCallAsyncWaitsForAPump = test("HostedLoop/callAsyncWaitsForAPump") = []
 {
-    attachCurrentThreadAsMain();
+    auto hosted = HostedLoopAttachment {};
 
     auto fired = false;
     callAsync([&] { fired = true; });
@@ -150,7 +167,7 @@ auto tCallAsyncWaitsForAPump = test("HostedLoop/callAsyncWaitsForAPump") = []
 auto tHostPollsTheLoopFdForWorkerThreadCallbacks =
     test("HostedLoop/hostPollsTheLoopFdForWorkerThreadCallbacks") = []
 {
-    attachCurrentThreadAsMain();
+    auto hosted = HostedLoopAttachment {};
 
     auto fired = false;
     auto onLoopThread = false;
@@ -178,7 +195,7 @@ auto tHostPollsTheLoopFdForWorkerThreadCallbacks =
 
 auto tCallAfterWaitsForAPump = test("HostedLoop/callAfterWaitsForAPump") = []
 {
-    attachCurrentThreadAsMain();
+    auto hosted = HostedLoopAttachment {};
 
     auto fired = false;
     callAfter(eacp::Time::MS {20}, [&] { fired = true; });
@@ -192,7 +209,7 @@ auto tCallAfterWaitsForAPump = test("HostedLoop/callAfterWaitsForAPump") = []
 
 auto tTimerTicksOnlyWhenPumped = test("HostedLoop/timerTicksOnlyWhenPumped") = []
 {
-    attachCurrentThreadAsMain();
+    auto hosted = HostedLoopAttachment {};
 
     auto ticks = 0;
     auto timer = Timer {[&] { ++ticks; }, eacp::Time::MS {20}};
@@ -206,7 +223,7 @@ auto tTimerTicksOnlyWhenPumped = test("HostedLoop/timerTicksOnlyWhenPumped") = [
 
 auto tAsyncSettlesOnlyWhenPumped = test("HostedLoop/asyncSettlesOnlyWhenPumped") = []
 {
-    attachCurrentThreadAsMain();
+    auto hosted = HostedLoopAttachment {};
 
     auto promise = AsyncPromise<int> {};
     auto async = promise.get();
@@ -235,7 +252,7 @@ auto tAsyncSettlesOnlyWhenPumped = test("HostedLoop/asyncSettlesOnlyWhenPumped")
 
 auto tLoopSourceFiresUnderAHost = test("HostedLoop/loopSourceFiresUnderAHost") = []
 {
-    attachCurrentThreadAsMain();
+    auto hosted = HostedLoopAttachment {};
 
     auto pipe = HostedPipe {};
     auto calls = 0;
@@ -273,7 +290,7 @@ auto tLoopSourceFiresUnderAHost = test("HostedLoop/loopSourceFiresUnderAHost") =
 auto tPrepareRunsAtTheEndOfEveryPump =
     test("HostedLoop/prepareRunsAtTheEndOfEveryPump") = []
 {
-    attachCurrentThreadAsMain();
+    auto hosted = HostedLoopAttachment {};
 
     auto pipe = HostedPipe {};
     auto prepares = 0;
@@ -295,7 +312,7 @@ auto tPrepareRunsAtTheEndOfEveryPump =
 auto tSourceAddedFromACallbackIsPolledNextRound =
     test("HostedLoop/sourceAddedFromACallbackIsPolledNextRound") = []
 {
-    attachCurrentThreadAsMain();
+    auto hosted = HostedLoopAttachment {};
 
     auto pipe = HostedPipe {};
     auto calls = 0;
@@ -327,7 +344,7 @@ auto tSourceAddedFromACallbackIsPolledNextRound =
 // call returns at once and the outer round finishes its work.
 auto tReEntrantPumpIsANoOp = test("HostedLoop/reEntrantPumpIsANoOp") = []
 {
-    attachCurrentThreadAsMain();
+    auto hosted = HostedLoopAttachment {};
 
     auto queuedFromInside = false;
     auto ranDuringInnerPump = false;
@@ -352,7 +369,7 @@ auto tReEntrantPumpIsANoOp = test("HostedLoop/reEntrantPumpIsANoOp") = []
 auto tPumpWithNothingToDoReturnsAtOnce =
     test("HostedLoop/pumpWithNothingToDoReturnsAtOnce") = []
 {
-    attachCurrentThreadAsMain();
+    auto hosted = HostedLoopAttachment {};
 
     auto budget = eacp::Time::Deadline {eacp::Time::MS {1000}};
 
@@ -374,7 +391,7 @@ auto tRunEventLoopUntilStillWorksStandalone =
 auto tRunEventLoopUntilStillWorksWhenHosted =
     test("HostedLoop/runEventLoopUntilStillWorksWhenHosted") = []
 {
-    attachCurrentThreadAsMain();
+    auto hosted = HostedLoopAttachment {};
 
     auto ticks = 0;
     auto timer = Timer {[&] { ++ticks; }, eacp::Time::MS {20}};
@@ -391,7 +408,7 @@ auto tRunEventLoopUntilStillWorksWhenHosted =
 auto tRunEventLoopUntilTimesOutWhenHosted =
     test("HostedLoop/runEventLoopUntilTimesOutWhenHosted") = []
 {
-    attachCurrentThreadAsMain();
+    auto hosted = HostedLoopAttachment {};
 
     auto lowerBound = eacp::Time::Deadline {eacp::Time::MS {100}};
     auto upperBound = eacp::Time::Deadline {eacp::Time::MS {2000}};
