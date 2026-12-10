@@ -237,8 +237,7 @@ eacp_add_demo(WebViewSubApiReact X11
 add_subdirectory(WebViewSubApiReact/Tests WebViewSubApiReactTests)
 
 # Its toolbar button and status line are drawn through a Context with a Font,
-# the platform 2D tier; the button is eacp-gallery's DemoButton, so the app
-# library (and with it WebViewToggleTests) links eacp-gallery.
+# the platform 2D tier.
 if (EACP_HAS_CONTEXT)
     eacp_add_webview_app(WebViewToggle LIBRARY_ONLY
             APP_HEADER  WebViewToggle/App.h
@@ -248,8 +247,6 @@ if (EACP_HAS_CONTEXT)
             NAMESPACE   WebViewToggleResources
             CATEGORY    ToggleApp
             REACT)
-
-    target_link_libraries(WebViewToggle_app PUBLIC eacp-gallery)
 
     eacp_add_demo(WebViewToggle X11
             SOURCES WebViewToggle/Main.cpp

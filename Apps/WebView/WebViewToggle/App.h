@@ -5,23 +5,12 @@
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/WebView/WebView.h>
 
-#include <Gallery/DemoButton.h>
-
+#include <functional>
 #include <optional>
 
 namespace WebViewToggleDemo
 {
 using namespace eacp;
-
-inline Gallery::DemoButtonColors toggleButtonColors()
-{
-    auto colors = Gallery::DemoButtonColors {};
-    colors.normal = {0.33f, 0.56f, 0.90f, 1.0f};
-    colors.hovered = {0.40f, 0.66f, 0.98f, 1.0f};
-    colors.pressed = {0.24f, 0.42f, 0.70f, 1.0f};
-    colors.text = {1.0f, 1.0f, 1.0f, 0.95f};
-    return colors;
-}
 
 // ephemeralSession ties the page's network session to the WebView, so on
 // macOS the WebKit Networking helper process is destroyed with it instead
@@ -48,16 +37,11 @@ struct WebPanel
     Threads::Timer timer {[this] { api.advanceTick(); }, 30};
 };
 
+// The button that toggles the panel is the demo's (Main.cpp), laid over
+// buttonArea() and told of each change through onOpenChanged, so the tests
+// build this without the gallery.
 struct ToggleRoot final : Graphics::View
 {
-    ToggleRoot()
-    {
-        addSubview(button);
-        button.setText("Open WebView");
-        button.setColors(toggleButtonColors());
-        button.onClick = [this] { toggle(); };
-    }
-
     bool isOpen() const { return panel.has_value(); }
 
     void open()
@@ -71,7 +55,7 @@ struct ToggleRoot final : Graphics::View
         panel->webView.setBounds(webArea());
 
         openCount++;
-        button.setText("Close WebView");
+        onOpenChanged(true);
         repaint();
     }
 
@@ -82,7 +66,7 @@ struct ToggleRoot final : Graphics::View
 
         panel.reset();
 
-        button.setText("Open WebView");
+        onOpenChanged(false);
         repaint();
     }
 
@@ -96,11 +80,11 @@ struct ToggleRoot final : Graphics::View
 
     void resized() override
     {
-        button.setBounds({16.0f, 16.0f, 150.0f, 36.0f});
-
         if (panel)
             panel->webView.setBounds(webArea());
     }
+
+    Graphics::Rect buttonArea() const { return {16.0f, 16.0f, 150.0f, 36.0f}; }
 
     Graphics::Rect webArea() const
     {
@@ -148,9 +132,7 @@ struct ToggleRoot final : Graphics::View
         return "Click the button to create a WebView + bridge dynamically";
     }
 
-    // A push button drawn by the framework itself, so the window's chrome
-    // stays fully native while the web content comes and goes.
-    Gallery::DemoButton button;
+    std::function<void(bool)> onOpenChanged = [](bool) {};
     std::optional<WebPanel> panel;
     int openCount = 0;
     Graphics::Font statusFont {
