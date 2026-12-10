@@ -22,50 +22,6 @@ Graphics::WindowOptions makeOptions()
     return options;
 }
 
-Graphics::Color
-    hsvColor(float hueDegrees, float saturation, float value, float alpha)
-{
-    auto h = std::fmod(hueDegrees, 360.0f) / 60.0f;
-    auto c = value * saturation;
-    auto x = c * (1.0f - std::fabs(std::fmod(h, 2.0f) - 1.0f));
-    auto m = value - c;
-
-    auto r = 0.0f, g = 0.0f, b = 0.0f;
-
-    if (h < 1.0f)
-    {
-        r = c;
-        g = x;
-    }
-    else if (h < 2.0f)
-    {
-        r = x;
-        g = c;
-    }
-    else if (h < 3.0f)
-    {
-        g = c;
-        b = x;
-    }
-    else if (h < 4.0f)
-    {
-        g = x;
-        b = c;
-    }
-    else if (h < 5.0f)
-    {
-        r = x;
-        b = c;
-    }
-    else
-    {
-        r = c;
-        b = x;
-    }
-
-    return {r + m, g + m, b + m, alpha};
-}
-
 // The native GPU camera view, with overlay parameters driven live from the web
 // sliders. tint washes the frame like a colour filter; the reticle is an
 // AR-style marker whose size and orbit speed track their sliders. setMirrored
@@ -87,7 +43,8 @@ struct ControlledCameraView final : Cameras::CameraView
                                                                : getLocalBounds();
 
         if (tintStrength > 0.0f)
-            sprites.fillRect(area, hsvColor(tintHue, 0.85f, 1.0f, tintStrength));
+            sprites.fillRect(
+                area, Graphics::Color::fromHSV(tintHue, 0.85f, 1.0f, tintStrength));
 
         auto center = area.center();
         auto radius = 0.28f * std::min(area.w, area.h);

@@ -36,12 +36,6 @@ constexpr auto background = Graphics::Color {0.09f, 0.10f, 0.13f};
 constexpr auto barBack = Graphics::Color {1.f, 1.f, 1.f, 0.10f};
 constexpr auto barFill = Graphics::Color {0.40f, 0.75f, 0.55f};
 
-std::uint32_t packRGBA(int r, int g, int b)
-{
-    return 0xff000000u | ((std::uint32_t) b << 16) | ((std::uint32_t) g << 8)
-           | (std::uint32_t) r;
-}
-
 // Stands in for a rasterized glyph: a bordered block whose hue depends on the
 // slot, so each upload is individually recognisable once it lands.
 Vector<std::uint32_t> makeTile(int index)
@@ -59,8 +53,8 @@ Vector<std::uint32_t> makeTile(int index)
             const auto edge =
                 x == 0 || y == 0 || x == tileSize - 1 || y == tileSize - 1;
 
-            pixels[y * tileSize + x] =
-                edge ? packRGBA(20, 22, 28) : packRGBA(r, g, b);
+            pixels[y * tileSize + x] = edge ? Graphics::packRgba8(20, 22, 28)
+                                            : Graphics::packRgba8(r, g, b);
         }
     }
 
@@ -70,7 +64,7 @@ Vector<std::uint32_t> makeTile(int index)
 GPU::Texture makeEmptyAtlas()
 {
     auto pixels = Vector<std::uint32_t> {};
-    pixels.resize(atlasSize * atlasSize, packRGBA(24, 26, 32));
+    pixels.resize(atlasSize * atlasSize, Graphics::packRgba8(24, 26, 32));
 
     auto descriptor = GPU::TextureDescriptor {};
     descriptor.width = atlasSize;

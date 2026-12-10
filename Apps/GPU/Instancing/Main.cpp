@@ -94,55 +94,6 @@ constexpr PerVertex unitTriangleVerts[] = {
     {{+0.8660254f, -0.5f}, {1.f, 0.f}},
 };
 
-// HSV -> RGB with S = V = 1, so hue picks a pure spectral colour.
-Graphics::Color hueColor(float hueTurns)
-{
-    auto wrap = hueTurns - std::floor(hueTurns);
-    auto h6 = wrap * 6.f;
-    auto x = 1.f - std::fabs(std::fmod(h6, 2.f) - 1.f);
-
-    float r = 0.f, g = 0.f, b = 0.f;
-
-    if (h6 < 1.f)
-    {
-        r = 1.f;
-        g = x;
-        b = 0.f;
-    }
-    else if (h6 < 2.f)
-    {
-        r = x;
-        g = 1.f;
-        b = 0.f;
-    }
-    else if (h6 < 3.f)
-    {
-        r = 0.f;
-        g = 1.f;
-        b = x;
-    }
-    else if (h6 < 4.f)
-    {
-        r = 0.f;
-        g = x;
-        b = 1.f;
-    }
-    else if (h6 < 5.f)
-    {
-        r = x;
-        g = 0.f;
-        b = 1.f;
-    }
-    else
-    {
-        r = 1.f;
-        g = 0.f;
-        b = x;
-    }
-
-    return {r, g, b};
-}
-
 // Grid cell centre for a `cols x rows` layout inside `[leftX, rightX] x [botY,
 // topY]`. `index` is row-major.
 void cellCentre(int index,
@@ -170,7 +121,7 @@ float rotationSpeedFor(int index, int total)
 Graphics::Color colorFor(int index, int cols, int rows)
 {
     auto row = index / cols;
-    return hueColor((float) row / (float) rows);
+    return Graphics::Color::fromHSV(360.f * (float) row / (float) rows, 1.f, 1.f);
 }
 
 Vector<PerInstanceTransform> buildInstancedTransforms()

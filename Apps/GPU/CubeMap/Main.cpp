@@ -131,17 +131,10 @@ float faceBrightness(int x, int y)
     return onGridLine ? shade * 0.35f : shade;
 }
 
-// RGBA8 is little-endian here: A B G R from the top.
 std::uint32_t packColor(Vec3 color, float brightness)
 {
-    auto channel = [brightness](float value)
-    {
-        auto scaled = (int) std::lround(value * brightness * 255.f);
-        return (std::uint32_t) std::clamp(scaled, 0, 255);
-    };
-
-    return channel(color.x) | (channel(color.y) << 8) | (channel(color.z) << 16)
-           | 0xff000000u;
+    return Graphics::packRgba8(Graphics::Color {
+        color.x * brightness, color.y * brightness, color.z * brightness});
 }
 
 // All six faces as one block, which is what the upload takes: face after face
@@ -571,11 +564,6 @@ int faceOf(const Graphics::Color& color)
     return best;
 }
 
-float luminance(float r, float g, float b)
-{
-    return 0.2126f * r + 0.7152f * g + 0.0722f * b;
-}
-
 char faceLetter(const Graphics::Color& color)
 {
     auto face = faceOf(color);
@@ -597,7 +585,7 @@ float brightnessOf(const Graphics::Color& color)
 
     const auto& hue = skyFaces[face].color;
     auto scale =
-        luminance(color.r, color.g, color.b) / luminance(hue.x, hue.y, hue.z);
+        color.luminance() / Graphics::Color {hue.x, hue.y, hue.z}.luminance();
 
     return std::clamp(scale, 0.f, 1.f);
 }

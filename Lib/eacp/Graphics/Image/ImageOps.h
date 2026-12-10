@@ -74,6 +74,30 @@ constexpr std::uint8_t unitToByte(float value)
     return static_cast<std::uint8_t>(whole + (scaled - whole >= 0.5f ? 1 : 0));
 }
 
+// One RGBA8Unorm texel as the uint32 a texture upload takes: red in the low
+// byte and alpha in the high one, so its bytes lie R, G, B, A in memory on the
+// little-endian hosts eacp runs on. Each channel is clamped to 0..255.
+constexpr std::uint32_t packRgba8(int red, int green, int blue, int alpha = 255)
+{
+    auto toByte = [](int channel)
+    {
+        return static_cast<std::uint32_t>(
+            channel < 0 ? 0 : (channel > 255 ? 255 : channel));
+    };
+
+    return toByte(red) | toByte(green) << 8 | toByte(blue) << 16
+           | toByte(alpha) << 24;
+}
+
+// A Color as an RGBA8Unorm texel, each channel by unitToByte.
+constexpr std::uint32_t packRgba8(const Color& color)
+{
+    return packRgba8(unitToByte(color.r),
+                     unitToByte(color.g),
+                     unitToByte(color.b),
+                     unitToByte(color.a));
+}
+
 // The straight value of a premultiplied channel, rounded to nearest. A
 // channel above its alpha (not a valid premultiplied pixel) saturates at 255,
 // and alpha 0 gives 0.

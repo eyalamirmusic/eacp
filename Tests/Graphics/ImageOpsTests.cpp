@@ -1,5 +1,9 @@
 #include "Common.h"
 
+#include <array>
+#include <cstdint>
+#include <cstring>
+
 using namespace nano;
 using eacp::Graphics::Image;
 using eacp::Graphics::ImageData;
@@ -126,4 +130,29 @@ auto tMirroredCropRejectsOutOfBounds =
     check(!mirroredCrop(src, 6, 0, 4, 4)); // x + width > srcW
     check(!mirroredCrop(src, -1, 0, 2, 2)); // negative x
     check(!mirroredCrop(Image {}, 0, 0, 2, 2)); // invalid source
+};
+
+static_assert(eacp::Graphics::packRgba8(0x11, 0x22, 0x33, 0x44) == 0x44332211u);
+static_assert(eacp::Graphics::packRgba8(1, 2, 3) == 0xff030201u);
+
+auto tPackRgba8LaysOutRgbaBytes = test("ImageOps/packRgba8LaysOutRgbaBytes") = []
+{
+    auto texel = eacp::Graphics::packRgba8(0x4b, 0x3f, 0x3a, 0x80);
+    auto bytes = std::array<std::uint8_t, 4> {};
+    std::memcpy(bytes.data(), &texel, sizeof texel);
+
+    check(bytes[0] == 0x4b && bytes[1] == 0x3f && bytes[2] == 0x3a);
+    check(bytes[3] == 0x80);
+};
+
+auto tPackRgba8ClampsChannels = test("ImageOps/packRgba8ClampsChannels") = []
+{ check(eacp::Graphics::packRgba8(-5, 300, 128, 999) == 0xff80ff00u); };
+
+auto tPackRgba8FromColor = test("ImageOps/packRgba8RoundsAColor") = []
+{
+    using eacp::Graphics::Color;
+
+    check(eacp::Graphics::packRgba8(Color::red()) == 0xff0000ffu);
+    check(eacp::Graphics::packRgba8(Color {0.f, 0.f, 1.f, 0.f}) == 0x00ff0000u);
+    check(eacp::Graphics::packRgba8(Color {0.5f, 2.f, -1.f}) == 0xff00ff80u);
 };

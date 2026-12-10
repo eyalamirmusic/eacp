@@ -334,6 +334,13 @@ The servers, `TCP` and `IPC` (here and under HTTP above) need
 - `IPC::Lock` / `ScopedLock` — named cross-process lock
 - `OnlineResource` / `OnlineResources` — fetch-once files, registry
 
+## Colour — `Graphics/Primitives/Primitives.h` (`eacp::Graphics::Color`)
+
+- `fromRGBA8`, `fromARGB` / `toARGB`, `fromRGB` — 8-bit and packed hex forms
+- `fromHSV(hueDegrees, saturation, value, alpha)` — HSV, any hue angle
+- `luminance()` — Rec. 709 relative luminance, constexpr
+- `interpolatedWith`, `brighter`, `darker`, `withAlpha`
+
 ## Pixels — `Graphics/Image/ImageOps.h` (`eacp::Graphics`)
 
 Built wherever `eacp-graphics` is (Linux and Android included, no
@@ -341,6 +348,8 @@ Built wherever `eacp-graphics` is (Linux and Android included, no
 
 - `unitToByte(value)` — a 0..1 float as a byte, rounded to nearest, clamped,
   NaN 0
+- `packRgba8(r, g, b, a = 255)` / `packRgba8(Color)` — one `RGBA8Unorm` texel
+  as the `uint32` a texture upload takes (red in the low byte), constexpr
 - `unpremultiplyChannel(channel, alpha)` — one premultiplied channel to
   straight, rounded to nearest, saturating at 255, 0 for alpha 0
 - `unpremultiplyRgba8(rgba, pixelCount)` — premultiplied RGBA8 to straight in

@@ -421,7 +421,7 @@ auto tReadModifyWriteColour = test(
     auto pixels = Vector<std::uint32_t> {};
 
     for (auto i = 0; i < texelsPerImage; ++i)
-        pixels.add(0xff000000u | (std::uint32_t) (i * 8) | (40u << 8));
+        pixels.add(Graphics::packRgba8(i * 8, 40, 0));
 
     auto image = makeTexture(TextureFormat::RGBA8Unorm, {}, pixels.data());
     auto kernel = InvertColours {};

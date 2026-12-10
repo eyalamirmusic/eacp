@@ -1,5 +1,6 @@
 #include "Primitives.h"
 #include <algorithm>
+#include <cmath>
 
 namespace eacp::Graphics
 {
@@ -84,6 +85,36 @@ Color Color::fromARGB(std::uint32_t argb)
 Color Color::fromRGB(std::uint32_t rgb, float alpha)
 {
     return fromARGB(rgb | 0xff000000u).withAlpha(alpha);
+}
+
+Color Color::fromHSV(float hueDegrees, float saturation, float value, float alpha)
+{
+    auto hue = std::fmod(hueDegrees, 360.f);
+
+    if (hue < 0.f)
+        hue += 360.f;
+
+    auto sector = hue / 60.f;
+    auto chroma = value * saturation;
+    auto second = chroma * (1.f - std::abs(std::fmod(sector, 2.f) - 1.f));
+    auto m = value - chroma;
+
+    if (sector < 1.f)
+        return {chroma + m, second + m, m, alpha};
+
+    if (sector < 2.f)
+        return {second + m, chroma + m, m, alpha};
+
+    if (sector < 3.f)
+        return {m, chroma + m, second + m, alpha};
+
+    if (sector < 4.f)
+        return {m, second + m, chroma + m, alpha};
+
+    if (sector < 5.f)
+        return {second + m, m, chroma + m, alpha};
+
+    return {chroma + m, m, second + m, alpha};
 }
 
 std::uint32_t Color::toARGB() const

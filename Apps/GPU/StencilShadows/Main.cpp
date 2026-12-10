@@ -650,11 +650,6 @@ struct StencilShadowsApp
 
 namespace
 {
-float luminanceOf(const Graphics::Color& color)
-{
-    return 0.2126f * color.r + 0.7152f * color.g + 0.0722f * color.b;
-}
-
 // One frame, rendered with no window, printed as three luminance grids and
 // measured. A shadow is a dark region in a lit one, which a terminal can show
 // and an arithmetic mean can pin: the panels that count the volume come back
@@ -698,7 +693,7 @@ int printLuminanceGrid()
 
             for (auto x = 0; x < panelWidth; ++x)
             {
-                auto luminance = luminanceOf(image.at(panel * panelWidth + x, y));
+                auto luminance = image.at(panel * panelWidth + x, y).luminance();
                 auto step = (int) (luminance * 9.999f);
 
                 means[panel] += luminance;
@@ -718,8 +713,8 @@ int printLuminanceGrid()
     for (auto y = 0; y < panelHeight; ++y)
         for (auto x = 0; x < panelWidth; ++x)
         {
-            auto unshadowed = luminanceOf(image.at(x, y));
-            auto shadowed = luminanceOf(image.at(2 * panelWidth + x, y));
+            auto unshadowed = image.at(x, y).luminance();
+            auto shadowed = image.at(2 * panelWidth + x, y).luminance();
 
             if (unshadowed - shadowed > 0.05f)
                 ++darkened;

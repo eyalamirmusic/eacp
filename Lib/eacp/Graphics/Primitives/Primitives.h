@@ -69,6 +69,17 @@ struct Color
     // above the low 24 are ignored.
     static Color fromRGB(std::uint32_t rgb, float alpha = 1.f);
 
+    // A point on the HSV wheel: the hue in degrees, wrapped into [0, 360) so
+    // any angle works, and saturation and value in [0, 1].
+    static Color
+        fromHSV(float hueDegrees, float saturation, float value, float alpha = 1.f);
+
+    // The relative luminance by the Rec. 709 weights, alpha ignored.
+    constexpr float luminance() const
+    {
+        return 0.2126f * r + 0.7152f * g + 0.0722f * b;
+    }
+
     // The inverse of fromARGB: each channel clamped to [0, 1] and rounded to
     // the nearest byte.
     std::uint32_t toARGB() const;
