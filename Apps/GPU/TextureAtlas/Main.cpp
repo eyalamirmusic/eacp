@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <optional>
 
 // Texture::update(region, ...) — filling one texture a tile at a time, which is
 // how a glyph atlas is built: glyphs are rasterized as they are first needed and
@@ -90,21 +89,6 @@ struct AtlasView final : GPU::GPUView
 
     void resized() override { repaint(); }
 
-    // A resize only moves the logical space; the pipelines the renderer compiled
-    // are unaffected, so it is set rather than rebuilt - and set from the frame,
-    // whose size is the one being drawn into whatever the layout pass has
-    // reached.
-    void ensureRenderer(Graphics::Point size)
-    {
-        if (size.x <= 0.f || size.y <= 0.f)
-            return;
-
-        if (sprites)
-            sprites->setLogicalSize(size);
-        else
-            sprites.emplace(size, sampleCount());
-    }
-
     void addNextTile()
     {
         if (nextTile >= tileCount)
@@ -149,14 +133,10 @@ struct AtlasView final : GPU::GPUView
     void render(GPU::Frame& frame) override
     {
         const auto size = frame.logicalSize();
-        ensureRenderer(size);
+        sprites.ensure(size, sampleCount());
 
         auto pass = frame.beginPass({background});
-
-        if (!sprites)
-            return;
-
-        sprites->begin(pass);
+        sprites.begin(pass);
 
         const auto bounds = Graphics::Rect {0.f, 0.f, size.x, size.y};
         const auto margin = 24.f;
@@ -170,21 +150,21 @@ struct AtlasView final : GPU::GPUView
 
         // The default Nearest keeps the texel grid crisp under magnification, so
         // an upload is visible as a hard-edged block rather than a smear.
-        sprites->drawTexture(atlas, atlasRect);
+        sprites.drawTexture(atlas, atlasRect);
 
         const auto barRect = Graphics::Rect {
             atlasRect.x, atlasRect.y + side + margin / 2.f, side, barHeight};
 
-        sprites->fillRect(barRect, barBack);
-        sprites->fillRect({barRect.x,
-                           barRect.y,
-                           barRect.w * (float) nextTile / (float) tileCount,
-                           barRect.h},
-                          barFill);
+        sprites.fillRect(barRect, barBack);
+        sprites.fillRect({barRect.x,
+                          barRect.y,
+                          barRect.w * (float) nextTile / (float) tileCount,
+                          barRect.h},
+                         barFill);
     }
 
     GPU::Texture atlas;
-    std::optional<Sprites::SpriteRenderer> sprites;
+    Sprites::SpriteRenderer sprites;
 
     int nextTile = 0;
     long long uploadedBytes = 0;

@@ -131,19 +131,6 @@ void VideoView::update(Threads::FrameTime frameTime)
         player->advance(frameTime.delta);
 }
 
-void VideoView::ensureRenderer()
-{
-    auto bounds = getLocalBounds();
-    auto size = Point {bounds.w, bounds.h};
-
-    if (!renderer.has_value() || size.x != rendererSize.x
-        || size.y != rendererSize.y)
-    {
-        renderer.emplace(size, sampleCount());
-        rendererSize = size;
-    }
-}
-
 Point VideoView::displaySize(int textureWidth,
                              int textureHeight,
                              int rotationDegrees)
@@ -209,12 +196,12 @@ void VideoView::drawFrameTexture(const GPU::Texture& texture, Rect& imageArea)
 
     auto placement = computePlacement(imageArea, rotation, mirrored);
 
-    renderer->drawTextureQuad(texture,
-                              placement.origin,
-                              placement.edgeX,
-                              placement.edgeY,
-                              Color::white(),
-                              frameSampling);
+    renderer.drawTextureQuad(texture,
+                             placement.origin,
+                             placement.edgeX,
+                             placement.edgeY,
+                             Color::white(),
+                             frameSampling);
 }
 
 bool VideoView::drawZeroCopy(const VideoFrame& frame, Rect& imageArea)
@@ -235,7 +222,7 @@ bool VideoView::drawZeroCopy(const VideoFrame& frame, Rect& imageArea)
 
     // The renderer queues the quad by reference, and the wrapped texture dies
     // with this call.
-    renderer->flush();
+    renderer.flush();
     return true;
 }
 
@@ -307,30 +294,30 @@ bool VideoView::drawUpload(const VideoFrame& frame, Rect& imageArea)
 
     auto yuv = frame.yuvTransform();
 
-    renderer->drawNv12Quad(*uploadTexture,
-                           *chromaTexture,
-                           {yuv.lumaOffset,
-                            yuv.lumaScale,
-                            yuv.chromaOffset,
-                            yuv.chromaScale,
-                            yuv.redV,
-                            yuv.greenU,
-                            yuv.greenV,
-                            yuv.blueU},
-                           placement.origin,
-                           placement.edgeX,
-                           placement.edgeY,
-                           Color::white(),
-                           frameSampling);
+    renderer.drawNv12Quad(*uploadTexture,
+                          *chromaTexture,
+                          {yuv.lumaOffset,
+                           yuv.lumaScale,
+                           yuv.chromaOffset,
+                           yuv.chromaScale,
+                           yuv.redV,
+                           yuv.greenU,
+                           yuv.greenV,
+                           yuv.blueU},
+                          placement.origin,
+                          placement.edgeX,
+                          placement.edgeY,
+                          Color::white(),
+                          frameSampling);
     return true;
 }
 
 void VideoView::render(GPU::Frame& frame)
 {
-    ensureRenderer();
+    renderer.ensure(frame.logicalSize(), sampleCount());
 
     auto pass = frame.beginPass({Color::black()});
-    renderer->begin(pass);
+    renderer.begin(pass);
 
     auto imageArea = Rect {};
 
@@ -360,7 +347,7 @@ void VideoView::render(GPU::Frame& frame)
         }
     }
 
-    drawOverlay(pass, *renderer, imageArea);
+    drawOverlay(pass, renderer, imageArea);
 }
 
 void VideoView::drawOverlay(GPU::RenderPass&, Sprites::SpriteRenderer&, const Rect&)

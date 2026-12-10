@@ -112,14 +112,7 @@ struct RemoteFrameView final : GPU::GPUView
     void render(GPU::Frame& frame) override
     {
         auto bounds = getLocalBounds();
-        auto size = Point {bounds.w, bounds.h};
-
-        // A resize is a new logical size and nothing more: the pipelines the
-        // renderer compiled are unaffected by it.
-        if (!renderer.has_value())
-            renderer.emplace(size, sampleCount());
-        else
-            renderer->setLogicalSize(size);
+        renderer.ensure({bounds.w, bounds.h}, sampleCount());
 
         if (fresh)
         {
@@ -144,13 +137,13 @@ struct RemoteFrameView final : GPU::GPUView
         if (!texture.has_value() || !texture->isValid() || width <= 0)
             return;
 
-        renderer->begin(pass);
+        renderer.begin(pass);
 
         auto imageArea = Sprites::fitRect(
             bounds.w, bounds.h, width, height, Sprites::Fit::Contain);
         // Linear: the frame is fitted to the window by an arbitrary factor, so
         // the default Nearest would alias it.
-        renderer->drawTexture(
+        renderer.drawTexture(
             *texture,
             imageArea,
             false,
@@ -158,7 +151,7 @@ struct RemoteFrameView final : GPU::GPUView
             Graphics::Color::white(),
             {GPU::TextureFilter::Linear, GPU::TextureAddressMode::Clamp});
 
-        renderer->end();
+        renderer.end();
     }
 
     int width = 0;
@@ -170,7 +163,7 @@ struct RemoteFrameView final : GPU::GPUView
     bool fresh = false;
     int framesShown = 0;
 
-    std::optional<Sprites::SpriteRenderer> renderer;
+    Sprites::SpriteRenderer renderer;
     std::optional<GPU::Texture> texture;
 };
 

@@ -83,7 +83,6 @@ protected:
     void render(GPU::Frame& frame) override;
 
 private:
-    void ensureRenderer();
     void applyRenderMode();
     Graphics::Rect
         imageAreaFor(int textureWidth, int textureHeight, int rotationDegrees) const;
@@ -107,8 +106,7 @@ private:
     // the view, so one queued behind a teardown backs off instead of dangling.
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
 
-    std::optional<Sprites::SpriteRenderer> renderer;
-    Graphics::Point rendererSize {0.0f, 0.0f};
+    Sprites::SpriteRenderer renderer;
 
     // CPU-upload path: a frame reused across calls and the textures it feeds.
     // BGRA8 uses only uploadTexture; NV12 puts luma there and the half-size

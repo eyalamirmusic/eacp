@@ -116,7 +116,6 @@ protected:
     void update(Threads::FrameTime frameTime) override;
 
 private:
-    void ensureRenderer();
     void applyFrameReadyCallback();
     Rect imageAreaFor(int textureWidth, int textureHeight) const;
 
@@ -141,8 +140,7 @@ private:
     bool zeroCopyLastFrame = false;
     UploadMode uploadMode = UploadMode::Auto;
 
-    std::optional<Sprites::SpriteRenderer> renderer;
-    Point rendererSize {0.0f, 0.0f};
+    Sprites::SpriteRenderer renderer;
 
     // The CPU-upload path's textures, reused across frames and rebuilt only
     // when the frame size or pixel format changes. A BGRA frame uses only the

@@ -2,8 +2,6 @@
 
 #include <eacp/Sprites/Sprites.h>
 
-#include <optional>
-
 // What batching is allowed to change, and what it is not.
 //
 // SpriteRenderer queues quads and draws a run of them at once, which is only
@@ -73,23 +71,42 @@ struct DrawingView final : GPUView
 
     void render(Frame& frame) override
     {
-        // Outlives the pass deliberately - see CoordinateSpaceTests, where a
-        // renderer built as a local released its pipeline while the command list
-        // recording its draws was still waiting to be submitted.
-        if (!sprites)
-            sprites.emplace(Graphics::Point {viewW, viewH}, sampleCount());
+        sprites.ensure(frame.logicalSize(), sampleCount());
 
         auto pass = frame.beginPass({Graphics::Color::black()});
 
         // No end() anywhere: the pass drains the renderer as it closes. That is
         // the contract, so the tests below are all drawn through it.
-        sprites->begin(pass);
-        draw(*sprites);
+        sprites.begin(pass);
+        draw(sprites);
     }
 
     std::function<void(Sprites::SpriteRenderer&)> draw;
-    std::optional<Sprites::SpriteRenderer> sprites;
+
+    // Outlives the pass deliberately - see CoordinateSpaceTests, where a
+    // renderer built as a local released its pipeline while the command list
+    // recording its draws was still waiting to be submitted.
+    Sprites::SpriteRenderer sprites;
 };
+
+// The left half of a view `width` logical units wide, stated in those units
+// rather than read back from the renderer, so a renderer sized wrongly misses.
+std::function<void(Sprites::SpriteRenderer&)> fillLeftHalfGreen(float width)
+{
+    return [width](Sprites::SpriteRenderer& sprites)
+    {
+        sprites.fillRect({0.f, 0.f, width / 2.f, viewH},
+                         Graphics::Color {0.f, 1.f, 0.f});
+    };
+}
+
+bool leftHalfIsGreen(const Graphics::Image& image)
+{
+    const auto row = image.height() / 2;
+
+    return isGreen(image.at(image.width() / 4, row))
+           && isBlack(image.at(image.width() * 3 / 4, row));
+}
 
 Graphics::Image renderDrawing(std::function<void(Sprites::SpriteRenderer&)> draw)
 {
@@ -348,6 +365,40 @@ auto tLogicalSizeChangeKeepsEarlierQuads =
     // The green one under the halved mapping: its logical x of viewW/4 is half
     // way across, and it runs to the right edge.
     check(isGreen(image.at(image.width() * 3 / 4, row)));
+};
+
+auto tEnsureFollowsTheFrameSize = test("SpriteBatch/ensureFollowsTheFrameSize") = []
+{
+    // A renderer held across frames is told nothing when the view resizes but
+    // what ensure() reads off the next frame. Left at the old width, half of it
+    // would cover the whole of the wider target.
+    auto view = DrawingView {fillLeftHalfGreen(viewW)};
+    const auto first = view.renderToImage(1.f);
+
+    if (first.width() == 0)
+        return;
+
+    check(leftHalfIsGreen(first));
+
+    view.setBounds({0.f, 0.f, viewW * 2.f, viewH});
+    view.draw = fillLeftHalfGreen(viewW * 2.f);
+
+    check(leftHalfIsGreen(view.renderToImage(1.f)));
+};
+
+auto tEnsureRebuildsForANewSampleCount =
+    test("SpriteBatch/ensureRebuildsForANewSampleCount") = []
+{
+    // The pipelines are compiled for one sample count, and a pass at another
+    // rejects their draws. ensure() has to drop them when the view's changes.
+    if (!Device::shared().isValid() || !Device::shared().supportsSampleCount(4))
+        return;
+
+    auto view = DrawingView {fillLeftHalfGreen(viewW)};
+    check(leftHalfIsGreen(view.renderToImage(1.f)));
+
+    view.setSampleCount(4);
+    check(leftHalfIsGreen(view.renderToImage(1.f)));
 };
 
 // The regression gate for the per-flush allocation SpriteRenderer used to do.
