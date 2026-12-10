@@ -183,8 +183,8 @@ struct VariableFontView final : GPU::GPUView
         const auto baseline =
             top + (rowHeight - metrics.lineHeight()) * 0.5f + metrics.ascent;
 
-        sprites->fillRect({0.f, top, sprites->getLogicalSize().x, rowHeight},
-                          live ? liveRowFill : rowFill);
+        sprites.fillRect({0.f, top, sprites.getLogicalSize().x, rowHeight},
+                         live ? liveRowFill : rowFill);
 
         const auto label = Strings::toString(weight);
         const auto labelRight = margin + labelColumnWidth - columnGap * 0.4f;
@@ -256,15 +256,11 @@ struct VariableFontView final : GPU::GPUView
         if (size.x <= 0.f || size.y <= 0.f)
             return;
 
-        if (sprites)
-            sprites->setLogicalSize(size);
-        else
-            sprites.emplace(size, sampleCount());
-
+        sprites.ensure(size, sampleCount());
         text.setViewport(size, frame.backingScale());
         measureColumns();
 
-        sprites->begin(pass);
+        sprites.begin(pass);
         text.begin();
 
         layOutFrame();
@@ -272,7 +268,7 @@ struct VariableFontView final : GPU::GPUView
         // The stripes are queued rather than drawn, and the pass would not
         // collect them until it ends - by which time the text would already be
         // under them.
-        sprites->flush();
+        sprites.flush();
         text.flush(pass);
     }
 
@@ -282,7 +278,7 @@ struct VariableFontView final : GPU::GPUView
         Graphics::Color color;
     };
 
-    std::optional<Sprites::SpriteRenderer> sprites;
+    Sprites::SpriteRenderer sprites;
     Text::TextRenderer text {notePointSize};
 
     static constexpr float specimenColumn = margin + labelColumnWidth;

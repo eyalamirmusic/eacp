@@ -180,19 +180,6 @@ void CameraView::applyRenderMode()
         });
 }
 
-void CameraView::ensureRenderer()
-{
-    auto bounds = getLocalBounds();
-    auto size = Graphics::Point {bounds.w, bounds.h};
-
-    if (!renderer.has_value() || size.x != rendererSize.x
-        || size.y != rendererSize.y)
-    {
-        renderer.emplace(size, sampleCount());
-        rendererSize = size;
-    }
-}
-
 Graphics::Rect CameraView::computeImageArea(float viewWidth,
                                             float viewHeight,
                                             int textureWidth,
@@ -229,16 +216,16 @@ bool CameraView::renderZeroCopy(Graphics::Rect& imageArea)
     if (texture.isValid())
     {
         imageArea = imageAreaFor(texture.width(), texture.height(), 0);
-        renderer->drawTexture(texture,
-                              imageArea,
-                              mirrored,
-                              false,
-                              Graphics::Color::white(),
-                              frameSampling);
+        renderer.drawTexture(texture,
+                             imageArea,
+                             mirrored,
+                             false,
+                             Graphics::Color::white(),
+                             frameSampling);
 
         // The renderer queues the quad by reference, and the wrapped texture
         // dies with this call.
-        renderer->flush();
+        renderer.flush();
         drew = true;
     }
 
@@ -308,35 +295,35 @@ bool CameraView::renderCpuUpload(Graphics::Rect& imageArea)
 
     if (uploadedFormat != PixelFormat::NV12)
     {
-        renderer->drawTextureQuad(*uploadTexture,
-                                  placement.origin,
-                                  placement.edgeX,
-                                  placement.edgeY,
-                                  Graphics::Color::white(),
-                                  frameSampling);
+        renderer.drawTextureQuad(*uploadTexture,
+                                 placement.origin,
+                                 placement.edgeX,
+                                 placement.edgeY,
+                                 Graphics::Color::white(),
+                                 frameSampling);
         return true;
     }
 
     if (!chromaTexture.has_value() || !chromaTexture->isValid())
         return false;
 
-    renderer->drawNv12Quad(*uploadTexture,
-                           *chromaTexture,
-                           yuvTransformFor(scratch.yuvMatrix, scratch.fullRangeYuv),
-                           placement.origin,
-                           placement.edgeX,
-                           placement.edgeY,
-                           Graphics::Color::white(),
-                           frameSampling);
+    renderer.drawNv12Quad(*uploadTexture,
+                          *chromaTexture,
+                          yuvTransformFor(scratch.yuvMatrix, scratch.fullRangeYuv),
+                          placement.origin,
+                          placement.edgeX,
+                          placement.edgeY,
+                          Graphics::Color::white(),
+                          frameSampling);
     return true;
 }
 
 void CameraView::render(GPU::Frame& frame)
 {
-    ensureRenderer();
+    renderer.ensure(frame.logicalSize(), sampleCount());
 
     auto pass = frame.beginPass({Graphics::Color::black()});
-    renderer->begin(pass);
+    renderer.begin(pass);
 
     auto imageArea = Graphics::Rect {};
 
@@ -351,7 +338,7 @@ void CameraView::render(GPU::Frame& frame)
             renderCpuUpload(imageArea);
     }
 
-    drawOverlay(*renderer, imageArea);
+    drawOverlay(renderer, imageArea);
 }
 
 void CameraView::drawOverlay(Sprites::SpriteRenderer&, const Graphics::Rect&) {}

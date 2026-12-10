@@ -138,10 +138,7 @@ struct AtlasTextView final : GPU::GPUView
         if (size.x <= 0.f || size.y <= 0.f)
             return;
 
-        if (sprites)
-            sprites->setLogicalSize(size);
-        else
-            sprites.emplace(size, sampleCount());
+        sprites.ensure(size, sampleCount());
 
         if (!glyphs)
             glyphs.emplace();
@@ -230,7 +227,7 @@ struct AtlasTextView final : GPU::GPUView
 
         auto pass = frame.beginPass({background});
 
-        if (!sprites || !glyphs || !atlas)
+        if (!glyphs || !atlas)
             return;
 
         const auto metrics = atlas->metrics();
@@ -246,14 +243,14 @@ struct AtlasTextView final : GPU::GPUView
 
         atlas->commit();
 
-        sprites->begin(pass);
+        sprites.begin(pass);
         glyphs->begin();
 
         for (const auto& line: lines)
         {
-            sprites->fillRect({0.f, baseline - metrics.ascent, size.x, lineHeight},
-                              &line == &lines.back() ? gutter
-                                                     : Graphics::Color {0, 0, 0, 0});
+            sprites.fillRect({0.f, baseline - metrics.ascent, size.x, lineHeight},
+                             &line == &lines.back() ? gutter
+                                                    : Graphics::Color {0, 0, 0, 0});
 
             layOutLine(line, left, baseline, false);
             baseline += lineHeight;
@@ -263,14 +260,14 @@ struct AtlasTextView final : GPU::GPUView
         // collect them until it ends - by which time the glyphs below would
         // already be under them. This is the one thing batching still asks of a
         // caller: say when, if the order matters before the pass is over.
-        sprites->flush();
+        sprites.flush();
 
         // Every glyph in one or two draw calls, issued after the gutter fills so
         // the text lands on top of them.
         glyphs->flush(pass, *atlas);
     }
 
-    std::optional<Sprites::SpriteRenderer> sprites;
+    Sprites::SpriteRenderer sprites;
     std::optional<Text::GlyphRenderer> glyphs;
     OwningPointer<Text::GlyphAtlas> atlas;
     int proportionalFace = 0;

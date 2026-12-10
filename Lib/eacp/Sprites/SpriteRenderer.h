@@ -106,11 +106,25 @@ public:
     // attachment the pass writes: the default suits a view's drawable, and a
     // renderer drawing into a texture (Frame::beginPass(texture)) passes
     // GPU::pixelFormatFor(that texture's format) instead.
-    SpriteRenderer(Point logicalSizeToUse,
-                   int sampleCountToUse,
-                   GPU::PixelFormat colorFormatToUse = GPU::PixelFormat::BGRA8Unorm);
+    //
+    // A view holds one by value and calls ensure() each frame, so the size and
+    // sample count it is built with only matter to a caller that never does.
+    explicit SpriteRenderer(
+        Point logicalSizeToUse = {1.0f, 1.0f},
+        int sampleCountToUse = 1,
+        GPU::PixelFormat colorFormatToUse = GPU::PixelFormat::BGRA8Unorm);
 
     ~SpriteRenderer() override;
+
+    // Matches the renderer to the target it is about to draw into: sets the
+    // logical size, and when the sample count differs from the one the
+    // pipelines were compiled for, drops them to be rebuilt on next use. Cheap
+    // when nothing changed, so a view calls it at the top of every render():
+    //
+    //     sprites.ensure(frame.logicalSize(), sampleCount());
+    //     auto pass = frame.beginPass({background});
+    //     sprites.begin(pass);
+    void ensure(Point logicalSizeToUse, int sampleCountToUse);
 
     // Call once per frame with the pass, before any draw call. Joins the pass,
     // which draws anything still queued when it ends.
