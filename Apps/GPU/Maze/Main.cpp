@@ -1,5 +1,6 @@
 #include <eacp/GPU/GPU.h>
 
+#include <Gallery/AppendQuad.h>
 #include <Gallery/Demo.h>
 
 #include <algorithm>
@@ -199,14 +200,7 @@ void addQuad(MazeMesh& mesh,
              const Vertex& c,
              const Vertex& d)
 {
-    auto base = (std::uint32_t) mesh.vertices.size();
-
-    mesh.vertices.add(a);
-    mesh.vertices.add(b);
-    mesh.vertices.add(c);
-    mesh.vertices.add(d);
-
-    mesh.indices.add({base, base + 1, base + 2, base, base + 2, base + 3});
+    Gallery::appendQuad(mesh.vertices, mesh.indices, a, b, c, d);
 }
 
 // One unit-square wall face per solid cell edge that borders a walkable cell.

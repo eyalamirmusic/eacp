@@ -5,6 +5,7 @@
 #include <eacp/Graphics/Graphics.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/GpuCheck.h>
 #include <Gallery/HeadlessCheck.h>
 
 #include <algorithm>
@@ -533,13 +534,10 @@ int runCheck()
 
         const auto before = Device::shared().buffersCreated();
 
-        image = view.renderToImage(1.f);
+        image = Gallery::renderOrReport(view);
 
         if (!image.isValid())
-        {
-            Console::print("no GPU device");
             return 1;
-        }
 
         records.add(
             FrameRecord {view.lastDraws,

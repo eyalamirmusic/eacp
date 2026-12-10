@@ -117,6 +117,7 @@ set(gpu_test_sources
         FrameRedirectTests.cpp
         FrameTimingTests.cpp
         FragmentBuiltInTests.cpp
+        FullScreenQuadTests.cpp
         FunctionDeviceTests.cpp
         GPUSmokeTests.cpp
         GPUSnapshotTests.cpp

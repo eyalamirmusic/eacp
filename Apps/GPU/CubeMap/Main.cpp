@@ -4,7 +4,10 @@
 #include <eacp/Graphics/Graphics.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/GpuCheck.h>
 #include <Gallery/HeadlessCheck.h>
+#include <Gallery/LuminanceGrid.h>
+#include <Gallery/Overlay.h>
 
 #include <algorithm>
 #include <cmath>
@@ -514,15 +517,6 @@ struct LegendView final : Graphics::View
     Graphics::Font font {Graphics::FontOptions().withName("Menlo").withSize(13.f)};
 };
 
-struct RootView final : Graphics::View
-{
-    void resized() override
-    {
-        for (auto* child: getSubviews())
-            child->setBounds(getLocalBounds());
-    }
-};
-
 struct CubeMapApp
 {
     CubeMapApp()
@@ -531,7 +525,7 @@ struct CubeMapApp
         root.addSubview(legend);
     }
 
-    RootView root;
+    Gallery::Overlay root;
     CubeMapView scene;
     LegendView legend;
     Graphics::Window window {root, windowOptions()};
@@ -662,20 +656,8 @@ void printFaceMap(CubeMapView& view)
               " - bright toward u = 1 and v = 0\n";
     Console::print(legend);
 
-    const char* ramp = " .:-=+*#%@";
-
-    for (auto y = 0; y < height; ++y)
-    {
-        auto row = std::string {};
-
-        for (auto x = 0; x < width; ++x)
-        {
-            auto step = (int) (brightnessOf(image.at(x, y)) * 9.999f);
-            row += ramp[std::clamp(step, 0, 9)];
-        }
-
-        Console::print(row);
-    }
+    Gallery::printLuminanceGrid(
+        width, height, [&](int x, int y) { return brightnessOf(image.at(x, y)); });
 }
 
 // The camera on each axis in turn, looking at the ball, and four questions per
@@ -786,11 +768,8 @@ int runCheck()
 
     view.setBounds({0.f, 0.f, 32.f, 32.f});
 
-    if (!view.renderToImage(1.f).isValid())
-    {
-        Console::print("no GPU device");
+    if (!Gallery::renderOrReport(view).isValid())
         return 1;
-    }
 
     printFaceMap(view);
 

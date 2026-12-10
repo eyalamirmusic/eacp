@@ -6,19 +6,15 @@
 #include <eacp/GPU/GPU.h>
 #include <eacp/Network/Network.h>
 
+#include <Gallery/RotatingTriangleShader.h>
+
 #include <algorithm>
 
 using namespace eacp;
 using namespace GPU;
 using namespace Maths;
 
-struct Vertex
-{
-    Vec2 position;
-    Graphics::Color color;
-};
-
-EACP_SHADER_VALUE(Graphics::Color, Float4)
+using Vertex = Gallery::RotatingTriangleVertex;
 
 namespace
 {
@@ -160,31 +156,6 @@ const Array<Vertex, 3> triangleVertices = {
     Vertex {{0.5f, -0.3f}, {0.6f, 0.6f, 0.6f}},
 };
 
-struct TriangleShader final : ShaderProgram
-{
-    TriangleShader() { compile(); }
-
-    void define() override
-    {
-        auto position = vertexInput(&Vertex::position);
-        auto color = vertexInput(&Vertex::color);
-
-        auto c = cos(angle);
-        auto s = sin(angle);
-        auto px = position.x();
-        auto py = position.y();
-        auto rotated = float2(px * c - py * s, (px * s + py * c) * aspect);
-
-        setPosition(float4(rotated, 0.0f, 1.0f));
-        setFragment(varying(color));
-    }
-
-    Uniform<Float> angle;
-    Uniform<Float> aspect;
-
-    EACP_SHADER(angle, aspect)
-};
-
 Graphics::Color colorFor(Outcome outcome)
 {
     switch (outcome)
@@ -225,7 +196,7 @@ struct StatusView final : GPUView
         pass.draw(triangle);
     }
 
-    TriangleShader triangle;
+    Gallery::RotatingTriangleShader triangle;
     Outcome outcome = Outcome::running;
     float angle = 0.f;
 };

@@ -5,6 +5,7 @@
 #include <eacp/GPU/Shader/PrecompiledShaders.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/GpuCheck.h>
 
 #include <algorithm>
 #include <cmath>
@@ -65,13 +66,10 @@ void printWave(const char* name, const float* samples, int count)
 // both backends (and lets D3D rebind the outputs as inputs).
 void runCompute()
 {
-    auto& device = Device::shared();
-
-    if (!device.isValid())
-    {
-        Console::print("Compute: no GPU device available; skipping.");
+    if (Gallery::skipWithoutGpu("Compute"))
         return;
-    }
+
+    auto& device = Device::shared();
 
     constexpr auto count = 24;
     constexpr auto bytes = sizeof(float) * count;

@@ -7,12 +7,21 @@
 add_library(eacp-gallery STATIC)
 
 target_sources(eacp-gallery PRIVATE
+        AppendQuad.h
         Demo.cpp
         Demo.h
         HeadlessCheck.cpp
         HeadlessCheck.h
+        LuminanceGrid.cpp
+        LuminanceGrid.h
         ParentConsole.h
         WindowSystem.h)
+
+# Header-only, for the demos and apps that link eacp-gpu, which eacp-gallery
+# does not.
+if (EACP_HAS_GPU)
+    target_sources(eacp-gallery PRIVATE GpuCheck.h RotatingTriangleShader.h)
+endif ()
 
 if (WIN32)
     target_sources(eacp-gallery PRIVATE ParentConsole-Windows.cpp)
@@ -31,7 +40,7 @@ target_include_directories(eacp-gallery PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_link_libraries(eacp-gallery PUBLIC eacp-core)
 
 if (EACP_HAS_CONTEXT)
-    target_sources(eacp-gallery PRIVATE PanelLabels.cpp PanelLabels.h)
+    target_sources(eacp-gallery PRIVATE Overlay.h PanelLabels.cpp PanelLabels.h)
     target_link_libraries(eacp-gallery PUBLIC eacp-graphics)
 endif ()
 

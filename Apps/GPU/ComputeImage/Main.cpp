@@ -24,30 +24,6 @@ namespace
 {
 constexpr int imageSize = 512;
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace ComputeImageDemo
-
-EACP_SHADER_VALUE(ComputeImageDemo::QuadVertex, Float2)
-
-namespace ComputeImageDemo
-{
-namespace
-{
-// Two triangles covering clip space, so the fragment stage runs once per pixel
-// of the window.
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{+1.f, -1.f}},
-    {{-1.f, +1.f}},
-    {{+1.f, -1.f}},
-    {{+1.f, +1.f}},
-    {{-1.f, +1.f}},
-};
-
 // A plasma: four travelling waves summed and mapped through a two-colour ramp.
 // One work item per texel, so the whole image is one dispatch and the CPU
 // contributes a single scalar - what time it is.
@@ -99,7 +75,7 @@ struct DrawImage final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
+        auto position = vertexInput(&FullScreenVertex::position);
         auto uv = varying(position * 0.5f + 0.5f);
         auto centred = varying(position);
 
@@ -152,7 +128,7 @@ struct ComputeImageView final : GPUView
         kernel.texelSize = 1.f / (float) imageSize;
         kernel.prepare();
 
-        renderer.setVertices(fullQuad);
+        renderer.setVertices(fullScreenQuad);
         renderer.image = target;
         renderer.prepare(sampleCount());
 

@@ -1,6 +1,7 @@
 #include <eacp/GPU/GPU.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/Overlay.h>
 
 #include <algorithm>
 #include <cmath>
@@ -475,16 +476,8 @@ struct LabelView final : Graphics::View
 
 // ─── Layout: one window, three panels side by side ──────────────────────
 
-// One panel: the GPU view fills it, the label overlays it. Insertion order is
-// z-order, so the label (added second) sits on top of the GPU view.
-struct PanelView final : Graphics::View
-{
-    void resized() override
-    {
-        for (auto* child: getSubviews())
-            child->setBounds(getLocalBounds());
-    }
-};
+// One panel: the GPU view fills it, the label (added second) overlays it.
+using PanelView = Gallery::Overlay;
 
 // Tiles its panel children left-to-right in equal columns, so the three test
 // surfaces share one window and re-flow on resize.

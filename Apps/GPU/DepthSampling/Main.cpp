@@ -3,9 +3,12 @@
 #include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Graphics.h>
 
+#include <Gallery/AppendQuad.h>
 #include <Gallery/Demo.h>
+#include <Gallery/GpuCheck.h>
 #include <Gallery/HeadlessCheck.h>
-#include <Gallery/PanelLabels.h>
+#include <Gallery/LuminanceGrid.h>
+#include <Gallery/Overlay.h>
 
 #include <algorithm>
 #include <cmath>
@@ -140,28 +143,12 @@ struct PuffVertex
     Vec2 corner;
 };
 
-// A full-screen triangle pair in clip space. No texture coordinate: the
-// position *is* the coordinate, one flip away, and saying so once is better
-// than carrying the flip in the data.
-struct QuadVertex
-{
-    Vec2 position;
-};
-
-constexpr QuadVertex fullScreenQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 // Clip space to the texture coordinate that reads the same point of a render
 // target: x straight across, y flipped, because clip space has y up and row 0
-// of a texture is the top. Both the full-screen passes and the particle fade go
-// through this, which is the point of it being one function - a fade looking up
-// a mirrored texel would still fade, just around the wrong geometry.
+// of a texture is the top. Both the full-screen passes (GPU::fullScreenQuad,
+// whose position is its only coordinate) and the particle fade go through
+// this, which is the point of it being one function - a fade looking up a
+// mirrored texel would still fade, just around the wrong geometry.
 Float2 targetCoordinate(const Float2& ndc)
 {
     return float2(ndc.x() * 0.5f + 0.5f, 0.5f - ndc.y() * 0.5f);
@@ -215,7 +202,7 @@ struct ColorPanelShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
+        auto position = vertexInput(&FullScreenVertex::position);
 
         setPosition(float4(position, 0.f, 1.f));
         setFragment(sample(sceneColor, varying(targetCoordinate(position))));
@@ -235,7 +222,7 @@ struct DepthPanelShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
+        auto position = vertexInput(&FullScreenVertex::position);
 
         setPosition(float4(position, 0.f, 1.f));
 
@@ -263,7 +250,7 @@ struct DepthCopyShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
+        auto position = vertexInput(&FullScreenVertex::position);
 
         setPosition(float4(position, 0.f, 1.f));
 
@@ -402,12 +389,11 @@ void appendQuad(Vector<SceneVertex>& out,
                 Vec3 normal,
                 Vec3 color)
 {
-    out.add(SceneVertex {a, normal, color});
-    out.add(SceneVertex {b, normal, color});
-    out.add(SceneVertex {c, normal, color});
-    out.add(SceneVertex {a, normal, color});
-    out.add(SceneVertex {c, normal, color});
-    out.add(SceneVertex {d, normal, color});
+    Gallery::appendQuad(out,
+                        {a, normal, color},
+                        {b, normal, color},
+                        {c, normal, color},
+                        {d, normal, color});
 }
 
 void appendBox(Vector<SceneVertex>& out, const Box& box)
@@ -842,34 +828,15 @@ struct DepthSamplingView final : GPUView
     float spin = radians(38.f);
 };
 
-struct RootView final : Graphics::View
+int runWindow()
 {
-    void resized() override
-    {
-        for (auto* child: getSubviews())
-            child->setBounds(getLocalBounds());
-    }
-};
-
-struct DepthSamplingApp
-{
-    DepthSamplingApp()
-    {
-        root.addSubview(scene);
-        root.addSubview(labels);
-    }
-
-    RootView root;
-    DepthSamplingView scene;
-
-    // Drawn over the GPU output through the platform 2D pipeline.
-    Gallery::PanelLabels labels {
+    return Gallery::runWithPanelLabels<DepthSamplingView>(
         {{"colour", "the target's colour plane"},
          {"depth", "sampled with depthTexture()"},
          {"hard particles", "depth test only"},
-         {"soft particles", "depth test + depth read"}}};
-    Graphics::Window window {root, windowOptions()};
-};
+         {"soft particles", "depth test + depth read"}},
+        windowOptions());
+}
 
 namespace
 {
@@ -948,30 +915,22 @@ void printPanels(const Graphics::Image& image,
                  const char* leftName,
                  const char* rightName)
 {
-    const char* ramp = " .:-=+*#%@";
+    auto gridOf = [&](int panel)
+    {
+        return Gallery::luminanceGrid(
+            gridWidth,
+            gridHeight,
+            [&](int column, int row)
+            { return cellLuminance(image, panel, column, row); });
+    };
+
+    auto left = gridOf(leftPanel);
+    auto right = gridOf(rightPanel);
 
     Console::print(Strings::format("\n{:<{}}   {}", leftName, gridWidth, rightName));
 
     for (auto row = 0; row < gridHeight; ++row)
-    {
-        auto line = std::string {};
-
-        for (auto panel: {leftPanel, rightPanel})
-        {
-            for (auto column = 0; column < gridWidth; ++column)
-            {
-                auto level = cellLuminance(image, panel, column, row);
-                auto step = (int) (level * 9.999f);
-
-                line += ramp[std::clamp(step, 0, 9)];
-            }
-
-            if (panel == leftPanel)
-                line += "   ";
-        }
-
-        Console::print(line);
-    }
+        Console::print(left[row] + "   " + right[row]);
 }
 
 // One frame, rendered with no window, measured three ways: that the target
@@ -991,13 +950,10 @@ int runCheck()
     view.setBounds(
         {0.f, 0.f, (float) (checkPanelSize * panelCount), (float) checkPanelSize});
 
-    auto image = view.renderToImage(1.f);
+    auto image = Gallery::renderOrReport(view);
 
     if (!image.isValid())
-    {
-        Console::print("no GPU device");
         return 1;
-    }
 
     Console::print(Strings::format(
         "target {} x {}   hasSampleableDepth {}   near {:.2f}  far {:.2f}",
@@ -1134,5 +1090,5 @@ EACP_DEMO(DepthSampling)
                                "DepthSampling",
                                "Soft particles over sampled depth.",
                                runCheck,
-                               [] { return Apps::run<DepthSamplingApp>(); });
+                               runWindow);
 }

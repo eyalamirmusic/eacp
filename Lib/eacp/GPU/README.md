@@ -2263,6 +2263,31 @@ The pipeline has to agree with what it draws into: `prepare(...)` takes a
 `pixelFormatFor(itsFormat)`. Neither backend takes a draw whose pipeline
 disagrees with its attachment.
 
+### A full-screen pass
+
+The pass that reads such a texture back is usually one quad over the whole
+target. `GPU::fullScreenQuad` (`Codegen/FullScreenQuad.h`) is that quad: six
+`FullScreenVertex`es, two triangles covering clip space, counter-clockwise and
+so front-facing. The position doubles as the coordinate, one scale and offset
+away:
+
+```cpp
+void define() override
+{
+    auto position = vertexInput(&FullScreenVertex::position);
+    setPosition(float4(position, 0.f, 1.f));
+
+    auto uv = varying(position * 0.5f + 0.5f);   // y up: flip for a texture row
+    setFragment(sample(image, uv));
+}
+
+// ... once:
+reader.setVertices(fullScreenQuad);
+```
+
+`Tests/GPU/FullScreenQuadTests.cpp` pins that it covers every pixel, upright,
+under back-face culling too.
+
 ### Depth
 
 A target drawing a 3D scene needs a depth buffer, and asks for one on the same

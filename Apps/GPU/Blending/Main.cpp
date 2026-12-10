@@ -1,7 +1,7 @@
 #include <eacp/GPU/GPU.h>
 
 #include <Gallery/Demo.h>
-#include <Gallery/PanelLabels.h>
+#include <Gallery/Overlay.h>
 
 #include <cmath>
 
@@ -176,38 +176,13 @@ struct BlendingView final : GPUView
     RenderPipeline alphaBlend;
     RenderPipeline additive;
 };
-
-// Root container: fills the window and stretches both children to the same
-// bounds. eacp z-order is insertion order, so BlendingView (added first) sits
-// underneath the labels (added second), drawn by the platform 2D pipeline on a
-// surface that is transparent except where the text lands.
-struct RootView final : Graphics::View
-{
-    void resized() override
-    {
-        for (auto* child: getSubviews())
-            child->setBounds(getLocalBounds());
-    }
-};
-
-struct BlendingApp
-{
-    BlendingApp()
-    {
-        root.addSubview(blending);
-        root.addSubview(labels);
-    }
-
-    RootView root;
-    BlendingView blending;
-    Gallery::PanelLabels labels {{{"None", "blue overwrites all"},
-                                  {"AlphaBlend", "murky blue-tinted mix"},
-                                  {"Additive", "overlaps -> WHITE"}}};
-    Graphics::Window window {root, windowOptions()};
-};
 } // namespace BlendingDemo
 
 EACP_DEMO(Blending)
 {
-    return eacp::Apps::run<BlendingApp>();
+    return Gallery::runWithPanelLabels<BlendingView>(
+        {{"None", "blue overwrites all"},
+         {"AlphaBlend", "murky blue-tinted mix"},
+         {"Additive", "overlaps -> WHITE"}},
+        windowOptions());
 }

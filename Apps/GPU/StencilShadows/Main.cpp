@@ -3,9 +3,12 @@
 #include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Graphics.h>
 
+#include <Gallery/AppendQuad.h>
 #include <Gallery/Demo.h>
+#include <Gallery/GpuCheck.h>
 #include <Gallery/HeadlessCheck.h>
-#include <Gallery/PanelLabels.h>
+#include <Gallery/LuminanceGrid.h>
+#include <Gallery/Overlay.h>
 
 #include <cmath>
 #include <string>
@@ -384,12 +387,7 @@ struct StencilShadowsView final : GPUView
     void appendSceneQuad(
         Vector<SceneVertex>& out, Vec3 a, Vec3 b, Vec3 c, Vec3 d, Vec3 normal) const
     {
-        out.add(SceneVertex {a, normal});
-        out.add(SceneVertex {b, normal});
-        out.add(SceneVertex {c, normal});
-        out.add(SceneVertex {a, normal});
-        out.add(SceneVertex {c, normal});
-        out.add(SceneVertex {d, normal});
+        Gallery::appendQuad(out, {a, normal}, {b, normal}, {c, normal}, {d, normal});
     }
 
     void updateSceneBuffer()
@@ -621,32 +619,14 @@ struct StencilShadowsView final : GPUView
     float spin = 0.f;
 };
 
-struct RootView final : Graphics::View
+int runWindow()
 {
-    void resized() override
-    {
-        for (auto* child: getSubviews())
-            child->setBounds(getLocalBounds());
-    }
-};
-
-struct StencilShadowsApp
-{
-    StencilShadowsApp()
-    {
-        root.addSubview(shadows);
-        root.addSubview(labels);
-    }
-
-    RootView root;
-    StencilShadowsView shadows;
-
-    // Drawn over the GPU output through the platform 2D pipeline.
-    Gallery::PanelLabels labels {{{"no stencil", "lit everywhere"},
-                                  {"shadow volumes", "what is being counted"},
-                                  {"stencil shadows", "count == 0 is lit"}}};
-    Graphics::Window window {root, windowOptions()};
-};
+    return Gallery::runWithPanelLabels<StencilShadowsView>(
+        {{"no stencil", "lit everywhere"},
+         {"shadow volumes", "what is being counted"},
+         {"stencil shadows", "count == 0 is lit"}},
+        windowOptions());
+}
 
 namespace
 {
@@ -664,7 +644,7 @@ float luminanceOf(const Graphics::Color& color)
 // winding of the volume's side walls could be settled rather than assumed - a
 // volume wound inside out shadows everything *except* where the occluder is,
 // which shows up here as a shadowed fraction near 1 instead of near 0.2.
-int printLuminanceGrid()
+int runCheck()
 {
     constexpr auto panelWidth = 44;
     constexpr auto panelHeight = 20;
@@ -673,15 +653,11 @@ int printLuminanceGrid()
     auto view = StencilShadowsView {};
     view.setBounds({0.f, 0.f, (float) width, (float) panelHeight});
 
-    auto image = view.renderToImage(1.f);
+    auto image = Gallery::renderOrReport(view);
 
     if (!image.isValid())
-    {
-        Console::print("no GPU device");
         return 1;
-    }
 
-    const char* ramp = " .:-=+*#%@";
     const char* names[panelCount] = {
         "no stencil", "shadow volumes", "stencil shadows"};
 
@@ -692,21 +668,15 @@ int printLuminanceGrid()
     {
         Console::print(Strings::format("\n{}", names[panel]));
 
-        for (auto y = 0; y < panelHeight; ++y)
-        {
-            auto row = std::string {};
-
-            for (auto x = 0; x < panelWidth; ++x)
-            {
-                auto luminance = luminanceOf(image.at(panel * panelWidth + x, y));
-                auto step = (int) (luminance * 9.999f);
-
-                means[panel] += luminance;
-                row += ramp[step < 0 ? 0 : (step > 9 ? 9 : step)];
-            }
-
-            Console::print(row);
-        }
+        Gallery::printLuminanceGrid(panelWidth,
+                                    panelHeight,
+                                    [&](int x, int y)
+                                    {
+                                        auto luminance = luminanceOf(
+                                            image.at(panel * panelWidth + x, y));
+                                        means[panel] += luminance;
+                                        return luminance;
+                                    });
 
         means[panel] /= (float) (panelWidth * panelHeight);
     }
@@ -746,6 +716,6 @@ EACP_DEMO(StencilShadows)
                                argv,
                                "StencilShadows",
                                "Stencil shadow volumes.",
-                               printLuminanceGrid,
-                               [] { return Apps::run<StencilShadowsApp>(); });
+                               runCheck,
+                               runWindow);
 }

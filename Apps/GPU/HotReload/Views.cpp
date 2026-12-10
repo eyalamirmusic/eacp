@@ -6,27 +6,13 @@ using namespace GPU;
 
 namespace
 {
-struct QuadVertex
-{
-    Maths::Vec2 position;
-};
-
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{+1.f, -1.f}},
-    {{-1.f, +1.f}},
-    {{+1.f, -1.f}},
-    {{+1.f, +1.f}},
-    {{-1.f, +1.f}},
-};
-
 using RGB = float[3];
 
 struct FullScreenProgram : ShaderProgram
 {
     Float2 screenPosition()
     {
-        auto position = vertexInput(&QuadVertex::position);
+        auto position = vertexInput(&FullScreenVertex::position);
         setPosition(float4(position, 0.f, 1.f));
 
         auto centred = varying(position);
@@ -140,7 +126,7 @@ struct FullScreenView final : GPUView
 {
     FullScreenView()
     {
-        shader.setVertices(fullQuad);
+        shader.setVertices(fullScreenQuad);
         shader.prepare(sampleCount());
         setContinuous(true);
     }

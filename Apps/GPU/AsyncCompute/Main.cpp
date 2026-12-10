@@ -6,6 +6,7 @@
 #include <eacp/Core/Utils/Time.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/GpuCheck.h>
 
 namespace AsyncComputeDemo
 {
@@ -195,13 +196,10 @@ void report(const Timing& blocking,
 
 void runAsyncCompute()
 {
-    auto& device = Device::shared();
-
-    if (!device.isValid())
-    {
-        Console::print("AsyncCompute: no GPU device available; skipping.");
+    if (Gallery::skipWithoutGpu("AsyncCompute"))
         return;
-    }
+
+    auto& device = Device::shared();
 
     auto blockingOutput = device.makeBuffer(elementBytes);
     auto asyncOutput = device.makeBuffer(elementBytes);

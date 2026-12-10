@@ -5,6 +5,7 @@
 #include <eacp/Core/Utils/Time.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/GpuCheck.h>
 
 #include <algorithm>
 #include <cmath>
@@ -513,11 +514,8 @@ void reportCanvas(const char* name,
 
 EACP_DEMO(PathBench)
 {
-    if (!GPU::Device::shared().isValid())
-    {
-        Console::print("PathBench: no GPU device available; skipping.");
+    if (Gallery::skipWithoutGpu("PathBench"))
         return 0;
-    }
 
     auto floor = submitFloor();
 
