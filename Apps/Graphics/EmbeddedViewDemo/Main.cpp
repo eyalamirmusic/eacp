@@ -57,13 +57,6 @@ struct PluginContent final : UI::Component
     UI::Label label {"Embedded into host-provided NSView"};
 };
 
-struct Host final : UI::ComponentHost
-{
-    Host() { setRootComponent(content); }
-
-    PluginContent content;
-};
-
 struct FakeHostApp
 {
     static constexpr auto initialWidth = 640;
@@ -104,7 +97,7 @@ struct FakeHostApp
         return options;
     }
 
-    Host host;
+    UI::HostFor<PluginContent> host;
     Graphics::Window window {makeOptions()};
     Graphics::EmbeddedView embedded {window.getContentViewHandle(),
                                      {initialWidth, initialHeight}};

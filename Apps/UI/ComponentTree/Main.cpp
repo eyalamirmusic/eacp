@@ -1,6 +1,7 @@
 #include <eacp/UI/UI.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/HostStatsBar.h>
 
 #include <string>
 
@@ -128,52 +129,19 @@ struct StripList final : UI::Component
     OwnedVector<ChannelStrip> strips;
 };
 
-// Reads the host's figures at paint time rather than being told them.
-//
-// A component told the numbers would have to repaint to show a change, and the
-// figures are only complete once the walk that produced them is over -- so the
-// label paints the last frame's and asks for one more to catch up.
-//
-// The count worth watching is the third. It is how many components the frame
-// painted, against how many it drew: it settles at zero on a tree that is
-// sitting still, and reports one while a strip's meter is moving, whatever the
-// two hundred components around it are doing.
-struct StatsBar final : UI::Component
+// The footer's line. The count worth watching is the third. It is how many
+// components the frame painted, against how many it drew: it settles at zero on
+// a tree that is sitting still, and reports one while a strip's meter is moving,
+// whatever the two hundred components around it are doing.
+std::string describeFrame(const UI::ComponentHost& host)
 {
-    void paint(UI::Graphics& g) override
-    {
-        auto* owner = getHost();
-
-        if (owner == nullptr)
-            return;
-
-        auto text = Strings::format(
-            "{} components   {} batch breaks   {} painted   {} masks shared",
-            owner->getLastComponentCount(),
-            owner->getLastClipChangeCount(),
-            owner->getLastPaintedComponentCount(),
-            owner->getLastSharedMaskCount());
-
-        g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
-        g.drawText(text, getLocalBounds(), UI::Justification::Right);
-
-        // The request itself would survive -- the recording walk clears a
-        // component's flag before painting it, so a repaint from inside a paint
-        // marks it for the next frame rather than being cleared on the way out.
-        // What does not survive is the *frame*: asking the native view for one
-        // from inside its own draw cycle is coalesced into the cycle already
-        // running. So the ask is posted to the loop, which puts it after the
-        // frame. Self-limiting -- once the figure stops changing, so does this.
-        if (text != lastPainted)
-        {
-            lastPainted = text;
-            LOG(text);
-            Threads::callAsync([this] { repaint(); });
-        }
-    }
-
-    std::string lastPainted;
-};
+    return Strings::format(
+        "{} components   {} batch breaks   {} painted   {} masks shared",
+        host.getLastComponentCount(),
+        host.getLastClipChangeCount(),
+        host.getLastPaintedComponentCount(),
+        host.getLastSharedMaskCount());
+}
 
 struct DemoRoot final : UI::Component
 {
@@ -185,6 +153,9 @@ struct DemoRoot final : UI::Component
         clearAll.onClick = [this] { setAllToggles(false); };
 
         list.setContent(strips);
+
+        stats.describe = describeFrame;
+        stats.logChanges = true;
 
         addChildren({title, selectAll, clearAll, list, stats});
     }
@@ -222,18 +193,7 @@ struct DemoRoot final : UI::Component
     UI::Button clearAll {"All off"};
     UI::ScrollPanel list;
     StripList strips;
-    StatsBar stats;
-};
-
-struct DemoHost final : UI::ComponentHost
-{
-    DemoHost()
-    {
-        setFontPointSize(13.f);
-        setRootComponent(root);
-    }
-
-    DemoRoot root;
+    Gallery::HostStatsBar stats;
 };
 
 Graphics::WindowOptions makeOptions()
@@ -253,5 +213,6 @@ Graphics::WindowOptions makeOptions()
 
 EACP_DEMO(ComponentTree)
 {
-    return Graphics::runWindowedApp<DemoHost>(makeOptions());
+    return Graphics::runWindowedApp<UI::HostFor<DemoRoot>>(
+        makeOptions(), UI::HostOptions {.fontPointSize = 13.f});
 }

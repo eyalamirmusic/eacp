@@ -1,7 +1,8 @@
-#include <eacp/Core/App/Args.h>
 #include <eacp/UI/UI.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/HostSnapshot.h>
+#include <Gallery/HostStatsBar.h>
 
 #include <string>
 
@@ -118,23 +119,12 @@ struct InsetCard final : UI::Component
     }
 };
 
-struct Stats final : UI::Component
+std::string describeFrame(const UI::ComponentHost& host)
 {
-    void paint(UI::Graphics& g) override
-    {
-        auto* owner = getHost();
-
-        if (owner == nullptr)
-            return;
-
-        auto text = Strings::format("{} components   {} clip changes",
-                                    owner->getLastComponentCount(),
-                                    owner->getLastClipChangeCount());
-
-        g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
-        g.drawText(text, getLocalBounds(), UI::Justification::Left);
-    }
-};
+    return Strings::format("{} components   {} clip changes",
+                           host.getLastComponentCount(),
+                           host.getLastClipChangeCount());
+}
 
 struct DemoRoot final : UI::Component
 {
@@ -183,6 +173,9 @@ struct DemoRoot final : UI::Component
         row("A spread is a bigger box", spreads);
         row("Rounded, at any radius", radii);
 
+        stats.describe = describeFrame;
+        stats.justification = UI::Justification::Left;
+
         addAndMakeVisible(stacked);
         addAndMakeVisible(inset);
         addAndMakeVisible(stats);
@@ -226,18 +219,7 @@ struct DemoRoot final : UI::Component
     Vector<OwningPointer<Card>> radii;
     StackedCard stacked;
     InsetCard inset;
-    Stats stats;
-};
-
-struct DemoHost final : UI::ComponentHost
-{
-    DemoHost()
-    {
-        setFontPointSize(13.f);
-        setRootComponent(root);
-    }
-
-    DemoRoot root;
+    Gallery::HostStatsBar stats;
 };
 
 Graphics::WindowOptions makeOptions()
@@ -251,46 +233,16 @@ Graphics::WindowOptions makeOptions()
 
     return options;
 }
-
-// The same tree rendered to a file with no window, which is how the picture is
-// looked at on a machine with nobody at the screen.
-int snapshot(const FilePath& path)
-{
-    auto host = DemoHost {};
-    host.setBounds({0.f, 0.f, 1250.f, 880.f});
-    host.resized();
-
-    // Twice: the footer reads the last frame's figures, and with no event loop
-    // to answer its own repaint it has to be asked by hand.
-    host.renderToImage(host.backingScale());
-    host.root.stats.repaint();
-
-    auto image = host.renderToImage(host.backingScale());
-
-    if (!image.isValid())
-        return 1;
-
-    image.save(path);
-
-    return 0;
-}
 } // namespace
 } // namespace ShadowsDemo
 
 EACP_DEMO(Shadows)
 {
-    auto snapshotPath = FilePath {};
-
-    auto cli = Args::Parser {"Shadows", "Shadows in the component tier."};
-    cli.positional(snapshotPath,
-                   "snapshot",
-                   "render one frame to this PNG and exit, with no window");
-
-    if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
-        return *code;
-
-    if (!snapshotPath.empty())
-        return snapshot(snapshotPath);
-
-    return Graphics::runWindowedApp<DemoHost>(makeOptions());
+    return Gallery::runOrSnapshot<UI::HostFor<DemoRoot>>(
+        argc,
+        argv,
+        "Shadows",
+        "Shadows in the component tier.",
+        makeOptions(),
+        UI::HostOptions {.fontPointSize = 13.f});
 }

@@ -233,17 +233,6 @@ struct DemoRoot final : UI::Component
     Canvas canvas;
 };
 
-struct DemoHost final : UI::ComponentHost
-{
-    DemoHost()
-    {
-        setFontPointSize(13.f);
-        setRootComponent(root);
-    }
-
-    DemoRoot root;
-};
-
 Graphics::WindowOptions makeOptions()
 {
     auto options = Graphics::WindowOptions {};
@@ -266,7 +255,7 @@ struct App
         { window.setSize(size); };
     }
 
-    DemoHost host;
+    UI::HostFor<DemoRoot> host {{.fontPointSize = 13.f}};
     Graphics::Window window {host, makeOptions()};
 };
 } // namespace

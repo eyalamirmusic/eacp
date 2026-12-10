@@ -519,17 +519,6 @@ struct Board final : UI::Component
     UI::DragAndDropContainer dragging {*this};
 };
 
-struct Host final : UI::ComponentHost
-{
-    Host()
-    {
-        setBackgroundColour(UI::Color::gray(0.1f));
-        setRootComponent(board);
-    }
-
-    Board board;
-};
-
 eacp::Graphics::WindowOptions windowOptions()
 {
     auto options = eacp::Graphics::WindowOptions {};
@@ -545,13 +534,10 @@ eacp::Graphics::WindowOptions windowOptions()
 
 struct TaskBoardApp
 {
-    TaskBoardApp()
-    {
-        host.focus();
-        host.board.grabKeyboardFocus();
-    }
+    TaskBoardApp() { host.focus(); }
 
-    Host host;
+    UI::HostFor<Board> host {
+        {.background = UI::Color::gray(0.1f), .focusRoot = true}};
     eacp::Graphics::Window window {host, windowOptions()};
 };
 } // namespace

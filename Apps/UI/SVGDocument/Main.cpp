@@ -653,19 +653,6 @@ struct Gallery final : UI::Component
     StatsBar stats;
 };
 
-struct GalleryHost final : UI::ComponentHost
-{
-    explicit GalleryHost(int startingDocument)
-        : gallery(startingDocument)
-    {
-        setBackgroundColour(Graphics::Color::white());
-        setFontPointSize(12.f);
-        setRootComponent(gallery);
-    }
-
-    Gallery gallery;
-};
-
 Graphics::WindowOptions makeOptions()
 {
     auto options = Graphics::WindowOptions {};
@@ -700,5 +687,9 @@ EACP_DEMO(SVGDocument)
     if (auto code = cli.exitCodeFor(cli.parse()))
         return *code;
 
-    return Graphics::runWindowedApp<GalleryHost>(makeOptions(), startingDocument);
+    auto hostOptions = UI::HostOptions {.background = Graphics::Color::white(),
+                                        .fontPointSize = 12.f};
+
+    return Graphics::runWindowedApp<UI::HostFor<Gallery>>(
+        makeOptions(), hostOptions, startingDocument);
 }

@@ -38,6 +38,19 @@ endif ()
 set_default_target_setting(eacp-gallery)
 eacp_enable_unity_build(eacp-gallery)
 
+# What the component-tier demos share: a stats footer, the page around it, a
+# labelled knob or fader, and a headless snapshot of a host.
+if (EACP_HAS_TEXT)
+    target_sources(eacp-gallery PRIVATE
+            DemoPage.h
+            HostSnapshot.cpp
+            HostSnapshot.h
+            HostStatsBar.cpp
+            HostStatsBar.h
+            LabelledControl.h)
+    target_link_libraries(eacp-gallery PUBLIC eacp-ui)
+endif ()
+
 eacp_add_gallery_executables(
         Launcher/ConsoleView.cpp
         Launcher/ConsoleView.h

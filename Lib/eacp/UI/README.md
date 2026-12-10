@@ -7,6 +7,29 @@ refresh, whatever the tree holds. This file is the implementation side of it:
 how a frame is built, and `GPUComponent`, which puts custom GPU rendering —
 a `GPUView`'s `render(Frame&)` — inside that tree as an ordinary component.
 
+## A host that owns its root
+
+`ComponentHost::setRootComponent` takes a component it does not own, so a
+tree filling one view would otherwise need a struct of its own: a host subclass with
+the root as a member, set up in its constructor. `UI::HostFor<Root>`
+(`Host/HostFor.h`) is that struct. Its `root` is built from the constructor's
+arguments after a `UI::HostOptions` — `background`, `fontPointSize`, each
+left at the host's default when unset, and `focusRoot`, which hands the root
+the tree's keyboard focus once it is in — and is the host's root from then
+on. It is a view built from its arguments, so it is what
+`Graphics::runWindowedApp` and `ViewWindow` take:
+
+```cpp
+return Graphics::runWindowedApp<UI::HostFor<MyRoot>>(
+    windowOptions, UI::HostOptions {.fontPointSize = 13.f}, rootArgs...);
+```
+
+A host that does more — an `update()` for `setContinuous`, a `render()` that
+times the frame — derives from `HostFor<Root>` and passes its options up.
+`focusRoot` is the tree's focus only: the native view still has to be the
+window's key view for a key to reach the tree, which is the window's to give
+it or the caller's, by `focus()` once the window exists.
+
 ## How a frame is built
 
 `ComponentHost::render` is the whole of it, and the order of its steps is the

@@ -2,6 +2,7 @@
 #include <eacp/UI/UI.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/DemoPage.h>
 
 #include <algorithm>
 #include <cmath>
@@ -45,7 +46,6 @@ namespace
 {
 constexpr auto tileCount = 240;
 constexpr auto tileSize = 170.f;
-constexpr auto padding = 12.f;
 
 // Points a second, which walks the forty rows in about half a minute - long
 // enough to watch the atlas fill and reach its ceiling on the way down.
@@ -157,81 +157,45 @@ struct TileGrid final : UI::Component
     OwnedVector<Tile> tiles;
 };
 
-// Reads the host's figures at paint time, for the reason ComponentTree's does:
-// a repaint asked for from inside the frame that produced them is cleared on the
-// way out, so anything derived from a frame has to be read during the next one.
-struct StatsBar final : UI::Component
+std::string describeAtlas(const UI::ComponentHost& host)
 {
-    void paint(UI::Graphics& g) override
-    {
-        auto* owner = getHost();
+    auto percent = (int) (100.f * host.getAtlasFillFraction() + 0.5f);
 
-        if (owner == nullptr)
-            return;
+    return Strings::format("{} shapes   atlas {}²  {}% full   {} dropped",
+                           tileCount,
+                           host.getAtlasSize(),
+                           percent,
+                           host.getLastDroppedPathCount());
+}
 
-        auto dropped = owner->getLastDroppedPathCount();
-        auto percent = (int) (100.f * owner->getAtlasFillFraction() + 0.5f);
+bool droppedAny(const UI::ComponentHost& host)
+{
+    return host.getLastDroppedPathCount() > 0;
+}
 
-        auto text = Strings::format("{} shapes   atlas {}²  {}% full   {} dropped",
-                                    tileCount,
-                                    owner->getAtlasSize(),
-                                    percent,
-                                    dropped);
-
-        g.setColour(getHostTheme().get(dropped > 0 ? UI::ThemeKeys::text
-                                                   : UI::ThemeKeys::dimText));
-        g.drawText(text, getLocalBounds(), UI::Justification::Right);
-
-        if (text != lastPainted)
-        {
-            lastPainted = text;
-            Threads::callAsync([this] { repaint(); });
-        }
-    }
-
-    std::string lastPainted;
-};
-
-struct DemoRoot final : UI::Component
+// The list of tiles, scrolling, between the title and the footer.
+struct DemoRoot final : Gallery::DemoPage<UI::ScrollPanel>
 {
     DemoRoot()
+        : DemoPage("eacp UI — more vector shapes than the coverage atlas holds")
     {
-        title.setThemeColour(UI::ThemeKeys::text);
+        content.setContent(grid);
 
-        list.setContent(grid);
-
-        addChildren({title, list, stats});
+        stats.describe = describeAtlas;
+        stats.highlight = droppedAny;
     }
 
-    void resized() override
-    {
-        auto area = getLocalBounds().inset(padding);
-
-        title.setBounds(area.removeFromTop(28.f));
-        area.removeFromTop(padding);
-
-        stats.setBounds(area.removeFromBottom(22.f));
-        area.removeFromBottom(6.f);
-
-        list.setBounds(area);
-    }
-
-    UI::Label title {"eacp UI — more vector shapes than the coverage atlas holds"};
-    UI::ScrollPanel list;
     TileGrid grid;
-    StatsBar stats;
 };
 
 // Walks the list to the bottom once, so the tail - which is where the shapes
 // the atlas had no room for are - is on screen without anybody touching the
 // wheel. It stops there, and the wheel still works.
-struct DemoHost final : UI::ComponentHost
+struct DemoHost final : UI::HostFor<DemoRoot>
 {
     DemoHost()
+        : HostFor({.fontPointSize = 13.f})
     {
-        setFontPointSize(13.f);
-        setRootComponent(root);
-
         onPathsDropped = [](int count)
         { LOG("coverage atlas: ", count, " shapes with no room in it"); };
 
@@ -264,17 +228,17 @@ struct DemoHost final : UI::ComponentHost
         if (step <= 0.f)
             return;
 
-        auto before = root.list.getScrollPosition();
-        root.list.setScrollPosition(before + step);
+        auto& list = root.content;
+        auto before = list.getScrollPosition();
+        list.setScrollPosition(before + step);
 
-        if (root.list.getScrollPosition() == before && !stopping)
+        if (list.getScrollPosition() == before && !stopping)
         {
             stopping = true;
             Threads::callAsync([this] { setContinuous(false); });
         }
     }
 
-    DemoRoot root;
     bool stopping = false;
 };
 

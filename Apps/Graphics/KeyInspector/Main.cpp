@@ -206,21 +206,15 @@ struct InspectorContent final : UI::Component
     Vector<std::string> rows;
 };
 
-struct InspectorHost final : UI::ComponentHost
+struct InspectorHost final : UI::HostFor<InspectorContent>
 {
     InspectorHost()
+        : HostFor({.background = backgroundColour, .focusRoot = true})
     {
-        setBackgroundColour(backgroundColour);
-
         // Tab is a key to report like any other here, not a way out of the one
         // component in the tree.
         setTabMovesFocus(false);
-
-        setRootComponent(content);
-        content.grabKeyboardFocus();
     }
-
-    InspectorContent content;
 };
 
 Graphics::WindowOptions windowOptions()

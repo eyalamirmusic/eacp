@@ -92,18 +92,6 @@ struct StateContent final : UI::Component
         "Space toggles the document \u00b7 Up/Down move the counter"};
 };
 
-struct StateHost final : UI::ComponentHost
-{
-    StateHost()
-    {
-        setBackgroundColour({0.11f, 0.11f, 0.13f, 1.f});
-        setRootComponent(content);
-        content.grabKeyboardFocus();
-    }
-
-    StateContent content;
-};
-
 struct MenuBarApp
 {
     MenuBarApp()
@@ -127,13 +115,13 @@ struct MenuBarApp
             "Close Document",
             [this] { toggleDocument(); },
             commandKey("w"),
-            [this] { return host.content.documentOpen; }));
+            [this] { return host.root.documentOpen; }));
 
         demo.add(MenuItem::withAction(
             "Reset Counter",
             [this] { resetCounter(); },
             {},
-            [this] { return host.content.counter > 0; }));
+            [this] { return host.root.counter > 0; }));
 
         demo.addSeparator();
 
@@ -151,23 +139,24 @@ struct MenuBarApp
 
     void toggleDocument()
     {
-        host.content.documentOpen = !host.content.documentOpen;
-        host.content.refresh();
+        host.root.documentOpen = !host.root.documentOpen;
+        host.root.refresh();
     }
 
     void incrementCounter()
     {
-        ++host.content.counter;
-        host.content.refresh();
+        ++host.root.counter;
+        host.root.refresh();
     }
 
     void resetCounter()
     {
-        host.content.counter = 0;
-        host.content.refresh();
+        host.root.counter = 0;
+        host.root.refresh();
     }
 
-    StateHost host;
+    UI::HostFor<StateContent> host {
+        {.background = UI::Color {0.11f, 0.11f, 0.13f, 1.f}, .focusRoot = true}};
     Window window {host,
                    []
                    {

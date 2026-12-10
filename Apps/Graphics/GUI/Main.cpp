@@ -197,22 +197,15 @@ struct DemoRoot final : UI::Component
     TextPanel text;
 };
 
-struct Host final : UI::ComponentHost
-{
-    Host()
-    {
-        setBackgroundColour({0.1f, 0.1f, 0.1f, 1.f});
-        setRootComponent(root);
-    }
-
-    DemoRoot root;
-};
-
 } // namespace
 } // namespace GUIDemo
 
 EACP_DEMO(GUI)
 {
     LOG(Platform::getAppName(), " v", Platform::getAppVersion());
-    return Graphics::runWindowedApp<Host>();
+
+    auto hostOptions =
+        UI::HostOptions {.background = UI::Color {0.1f, 0.1f, 0.1f, 1.f}};
+
+    return Graphics::runWindowedApp<UI::HostFor<DemoRoot>>({}, hostOptions);
 }

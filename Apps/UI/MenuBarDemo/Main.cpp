@@ -81,19 +81,6 @@ struct Content final : UI::Component
     UI::Label hint {"Ctrl+I counts, Ctrl+G toggles the grid"};
 };
 
-struct DemoHost final : UI::ComponentHost
-{
-    DemoHost()
-    {
-        setFontPointSize(13.f);
-        setRootComponent(content);
-        content.refresh();
-    }
-
-    DemoState state;
-    Content content {state};
-};
-
 Graphics::WindowOptions makeOptions()
 {
     auto options = Graphics::WindowOptions {};
@@ -106,12 +93,16 @@ Graphics::WindowOptions makeOptions()
 
 struct App
 {
-    App() { installMenuBar(); }
+    App()
+    {
+        host.root.refresh();
+        installMenuBar();
+    }
 
     void did(std::string command)
     {
-        host.state.lastCommand = std::move(command);
-        host.content.refresh();
+        demoState.lastCommand = std::move(command);
+        host.root.refresh();
     }
 
     void installMenuBar()
@@ -119,7 +110,7 @@ struct App
         using Graphics::commandKey;
         using Graphics::MenuItem;
 
-        auto& state = host.state;
+        auto& state = demoState;
 
         auto steps = Graphics::Menu {"Step"};
 
@@ -177,7 +168,8 @@ struct App
         Graphics::setApplicationMenuBar(bar, window);
     }
 
-    DemoHost host;
+    DemoState demoState;
+    UI::HostFor<Content> host {{.fontPointSize = 13.f}, demoState};
     Graphics::Window window {host, makeOptions()};
 };
 } // namespace

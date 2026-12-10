@@ -196,22 +196,11 @@ struct TodoList final : UI::Component
     OwnedVector<TodoRow> rows;
 };
 
-struct Host final : UI::ComponentHost
-{
-    Host()
-    {
-        setBackgroundColour({0.08f, 0.08f, 0.1f, 1.f});
-        setRootComponent(list);
-    }
-
-    TodoList list;
-};
-
 struct TodoApp
 {
     TodoApp() { host.focus(); }
 
-    Host host;
+    UI::HostFor<TodoList> host {{.background = UI::Color {0.08f, 0.08f, 0.1f, 1.f}}};
     eacp::Graphics::Window window {host};
 };
 } // namespace
