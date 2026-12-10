@@ -1,5 +1,6 @@
 #include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Files.h>
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/GPU/GPU.h>
@@ -76,8 +77,8 @@ void report(const std::string& line)
 
 std::string describe(const HTTP::Response& response)
 {
-    auto text = "status " + std::to_string(response.statusCode) + ", "
-                + std::to_string(response.content.size()) + " bytes";
+    auto text = Strings::format(
+        "status {}, {} bytes", response.statusCode, response.content.size());
 
     if (!response.error.empty())
         text += ", error \"" + response.error + "\"";
@@ -116,8 +117,7 @@ std::string textPayload(std::size_t size)
 std::string describe(const WebSocket::Message& message)
 {
     auto type = message.type == WebSocket::MessageType::binary ? "binary" : "text";
-    return std::string {type} + " of " + std::to_string(message.data.size())
-           + " bytes";
+    return Strings::format("{} of {} bytes", type, message.data.size());
 }
 
 bool sameMessage(const WebSocket::Message& a, const WebSocket::Message& b)
@@ -351,12 +351,13 @@ private:
 
     std::string loopbackUrl(const std::string& path) const
     {
-        return "http://127.0.0.1:" + std::to_string(httpServer->boundPort()) + path;
+        return Strings::format(
+            "http://127.0.0.1:{}{}", httpServer->boundPort(), path);
     }
 
     void loopbackGet(const Done& done)
     {
-        httpServer = std::make_unique<HTTP::Server>();
+        httpServer.create();
 
         auto hello = [](const HTTP::Request&)
         { return HTTP::makePlainTextResponse(200, "hello from loopback"); };
@@ -419,7 +420,7 @@ private:
             if (response.statusCode != 404)
                 return done(fail("GET /missing: " + describe(response)));
 
-            auto port = std::to_string(httpServer->boundPort());
+            auto port = Strings::toString(httpServer->boundPort());
             httpServer.reset();
             done(pass("GET 200, POST echoed, 404 on port " + port));
         };
@@ -451,11 +452,14 @@ private:
                 HTTP::findHeaderIgnoringCase(response.headers, "Content-Length");
             auto total = progress->totalBytes.load();
             auto received = progress->bytesReceived.load();
-            auto detail = "file " + std::to_string(size) + " bytes, Content-Length "
-                          + declared + ", totalBytes " + std::to_string(total)
-                          + ", bytesReceived " + std::to_string(received);
+            auto detail = Strings::format(
+                "file {} bytes, Content-Length {}, totalBytes {}, bytesReceived {}",
+                size,
+                declared,
+                total,
+                received);
 
-            if (size <= 0 || declared != std::to_string(size) || total != size
+            if (size <= 0 || declared != Strings::toString(size) || total != size
                 || received != size || !progress->done.load())
                 return done(fail(detail));
 
@@ -498,8 +502,10 @@ private:
         {
             auto received = progress->bytesReceived.load();
             auto total = progress->totalBytes.load();
-            auto detail = "cancelled at " + std::to_string(received) + " of "
-                          + std::to_string(total) + " bytes, " + describe(response);
+            auto detail = Strings::format("cancelled at {} of {} bytes, {}",
+                                          received,
+                                          total,
+                                          describe(response));
             Files::removeFile(path);
 
             if (!progress->cancel.load()
@@ -523,8 +529,8 @@ private:
         auto onResponse = [done, stopwatch](const HTTP::Response& response)
         {
             auto elapsed = Time::MS {(std::int64_t) stopwatch.elapsedMilliseconds()};
-            auto detail = describe(response) + " after "
-                          + std::to_string(elapsed.count) + " ms";
+            auto detail =
+                Strings::format("{} after {} ms", describe(response), elapsed.count);
 
             if (response.error.empty() || elapsed > unroutableLimit)
                 return done(fail(detail));
@@ -551,9 +557,11 @@ private:
         auto onFirst = [this, done](const OnlineResource::Result& first)
         {
             if (!first.ok || !first.downloaded)
-                return done(fail("first fetch: ok " + std::to_string(first.ok)
-                                 + ", downloaded " + std::to_string(first.downloaded)
-                                 + ", error \"" + first.error + "\""));
+                return done(fail(Strings::format(
+                    "first fetch: ok {}, downloaded {}, error \"{}\"",
+                    first.ok,
+                    first.downloaded,
+                    first.error)));
 
             onlineResourceAgain(done, first.path.str());
         };
@@ -569,14 +577,14 @@ private:
     {
         auto onSecond = [done, path](const OnlineResource::Result& second)
         {
-            auto detail =
-                path + ", " + std::to_string(File {path}.size()) + " bytes";
+            auto detail = Strings::format("{}, {} bytes", path, File {path}.size());
 
             if (!second.ok || second.downloaded)
-                return done(fail("second fetch: ok " + std::to_string(second.ok)
-                                 + ", downloaded "
-                                 + std::to_string(second.downloaded) + ", error \""
-                                 + second.error + "\""));
+                return done(fail(Strings::format(
+                    "second fetch: ok {}, downloaded {}, error \"{}\"",
+                    second.ok,
+                    second.downloaded,
+                    second.error)));
 
             done(pass("downloaded once, then a cache hit: " + detail));
         };
@@ -603,7 +611,7 @@ private:
                 webSocketServer->send(client, message.data);
         };
 
-        webSocketServer = std::make_unique<WebSocket::Server>(serverCallbacks);
+        webSocketServer.create(serverCallbacks);
 
         if (!webSocketServer->listen(0))
             return done(fail("WebSocket::Server could not listen"));
@@ -633,10 +641,11 @@ private:
             if (index >= (int) exchange->expected.size())
                 exchange->mismatch = "unexpected extra " + describe(message);
             else if (!sameMessage(message, exchange->expected[index]))
-                exchange->mismatch = "echo " + std::to_string(index)
-                                     + " differs: got " + describe(message)
-                                     + ", sent "
-                                     + describe(exchange->expected[index]);
+                exchange->mismatch =
+                    Strings::format("echo {} differs: got {}, sent {}",
+                                    index,
+                                    describe(message),
+                                    describe(exchange->expected[index]));
 
             if (!exchange->mismatch.empty()
                 || exchange->received == (int) exchange->expected.size())
@@ -646,11 +655,12 @@ private:
         { done(fail("client error: " + error)); };
         callbacks.onClose = [done, exchange](const WebSocket::CloseStatus& status)
         {
-            auto detail = std::to_string(exchange->received) + " of "
-                          + std::to_string(exchange->expected.size())
-                          + " echoes byte-exact (short text, 200 KB binary, 200 KB "
-                            "text), closed "
-                          + std::to_string(status.code);
+            auto detail = Strings::format(
+                "{} of {} echoes byte-exact (short text, 200 KB binary, 200 KB "
+                "text), closed {}",
+                exchange->received,
+                exchange->expected.size(),
+                status.code);
 
             if (!exchange->mismatch.empty())
                 return done(fail(exchange->mismatch + "; " + detail));
@@ -663,8 +673,8 @@ private:
         };
 
         auto url =
-            "ws://127.0.0.1:" + std::to_string(webSocketServer->boundPort()) + "/";
-        webSocketClient = std::make_unique<WebSocket::Connection>(url, callbacks);
+            Strings::format("ws://127.0.0.1:{}/", webSocketServer->boundPort());
+        webSocketClient.create(url, callbacks);
     }
 
     void webSocketRefused(const Done& done)
@@ -674,10 +684,7 @@ private:
 
         auto stopwatch = Time::Stopwatch {};
         auto elapsed = [stopwatch]
-        {
-            return std::to_string((std::int64_t) stopwatch.elapsedMilliseconds())
-                   + " ms";
-        };
+        { return Strings::format("{:.0f} ms", stopwatch.elapsedMilliseconds()); };
 
         auto callbacks = WebSocket::Callbacks {};
         callbacks.onOpen = [done](const std::string&)
@@ -686,12 +693,11 @@ private:
         { done(pass("error \"" + error + "\" after " + elapsed())); };
         callbacks.onClose = [done, elapsed](const WebSocket::CloseStatus& status)
         {
-            done(fail("closed " + std::to_string(status.code)
-                      + " with no onError after " + elapsed()));
+            done(fail(Strings::format(
+                "closed {} with no onError after {}", status.code, elapsed())));
         };
 
-        refusedClient =
-            std::make_unique<WebSocket::Connection>(refusedWebSocketUrl, callbacks);
+        refusedClient.create(refusedWebSocketUrl, callbacks);
     }
 
     void webSocketTls(const Done& done)
@@ -727,10 +733,12 @@ private:
         { done(fail("client error: " + error)); };
         callbacks.onClose = [done, exchange](const WebSocket::CloseStatus& status)
         {
-            auto detail = std::string {exchange->greeted ? "greeting skipped, " : ""}
-                          + "echo " + (exchange->echoed ? "received" : "missing")
-                          + ", closed " + std::to_string(status.code) + " \""
-                          + status.reason + "\"";
+            auto detail =
+                Strings::format("{}echo {}, closed {} \"{}\"",
+                                exchange->greeted ? "greeting skipped, " : "",
+                                exchange->echoed ? "received" : "missing",
+                                status.code,
+                                status.reason);
 
             if (!exchange->unexpected.empty())
                 return done(
@@ -742,7 +750,7 @@ private:
             done(pass(detail));
         };
 
-        tlsClient = std::make_unique<WebSocket::Connection>(tlsEchoUrl, callbacks);
+        tlsClient.create(tlsEchoUrl, callbacks);
     }
 
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
@@ -751,11 +759,11 @@ private:
     Vector<std::string> failures;
     int current = 0;
 
-    std::unique_ptr<HTTP::Server> httpServer;
-    std::unique_ptr<WebSocket::Server> webSocketServer;
-    std::unique_ptr<WebSocket::Connection> webSocketClient;
-    std::unique_ptr<WebSocket::Connection> refusedClient;
-    std::unique_ptr<WebSocket::Connection> tlsClient;
+    OwningPointer<HTTP::Server> httpServer;
+    OwningPointer<WebSocket::Server> webSocketServer;
+    OwningPointer<WebSocket::Connection> webSocketClient;
+    OwningPointer<WebSocket::Connection> refusedClient;
+    OwningPointer<WebSocket::Connection> tlsClient;
 };
 
 struct HelloNetwork
