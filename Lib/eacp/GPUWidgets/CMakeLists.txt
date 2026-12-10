@@ -21,6 +21,7 @@ target_sources(eacp-gpuwidgets PRIVATE
         Path/PathTessellator.cpp
         View/ClipCoverage.cpp
         View/CoverageClip.cpp
+        View/CoveragePathView.cpp
         View/CoverageShader.cpp
         View/PathFillShader.cpp
         View/PathView.cpp

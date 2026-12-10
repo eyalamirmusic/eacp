@@ -1,6 +1,7 @@
 #include <eacp/GPUWidgets/GPUWidgets.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/PanelLabels.h>
 
 namespace PathStrokeDemo
 {
@@ -77,70 +78,6 @@ Graphics::WindowOptions windowOptions()
 }
 } // namespace
 
-// Rasterizes whatever path it is given and paints the mask. Single-sampled on
-// purpose: MSAA here would be smoothing the quad's own axis-aligned edges while
-// taking credit for the mask's.
-struct StrokePanel final : GPU::GPUView
-{
-    StrokePanel()
-    {
-        setSampleCount(1);
-        quad.prepareQuad(sampleCount());
-    }
-
-    void render(GPU::Frame& frame) override
-    {
-        rebuildIfNeeded();
-
-        {
-            auto compute = frame.beginCompute();
-            rasterizer.dispatch(compute);
-        }
-
-        auto pass = frame.beginPass({background});
-
-        if (rasterizer.isEmpty())
-            return;
-
-        auto covered = rasterizer.getCoveredBounds();
-        const auto& mask = rasterizer.getCoverage();
-
-        quad.setViewport(built.w * builtScale, built.h * builtScale);
-        quad.drawMask(pass,
-                      mask,
-                      {covered.x * builtScale,
-                       covered.y * builtScale,
-                       (float) mask.width(),
-                       (float) mask.height()},
-                      ink);
-    }
-
-    void rebuildIfNeeded()
-    {
-        auto bounds = getLocalBounds();
-        auto scale = backingScale();
-
-        if (bounds.w == built.w && bounds.h == built.h && scale == builtScale)
-            return;
-
-        built = bounds;
-        builtScale = scale;
-
-        rasterizer.setScale(scale);
-        rasterizer.setPath(build(bounds));
-    }
-
-    // Set by the owner: what this panel strokes.
-    std::function<GPUWidgets::Path(const Graphics::Rect&)> build =
-        [](const Graphics::Rect&) { return GPUWidgets::Path {}; };
-
-    GPUWidgets::PathRasterizer rasterizer;
-    GPUWidgets::CoverageShader quad;
-
-    Graphics::Rect built;
-    float builtScale = 0.f;
-};
-
 // The platform's panel, stroking the same geometry through the same Context
 // every non-GPU eacp view draws with.
 struct PlatformPanel final : Graphics::View
@@ -164,17 +101,25 @@ struct PathStrokeRoot final : Graphics::View
 {
     PathStrokeRoot()
     {
-        coverage.build = [](const Graphics::Rect& panel)
+        coverage.setPathBuilder(
+            [](const Graphics::Rect& panel)
+            {
+                return GPUWidgets::strokeToFill(
+                    comparedShapes<GPUWidgets::Path>(panel),
+                    {strokeWidth,
+                     GPUWidgets::LineCap::Butt,
+                     GPUWidgets::LineJoin::Miter});
+            });
+
+        variants.setPathBuilder(sampler);
+
+        for (auto* panel: {&coverage, &variants})
         {
-            return GPUWidgets::strokeToFill(comparedShapes<GPUWidgets::Path>(panel),
-                                            {strokeWidth,
-                                             GPUWidgets::LineCap::Butt,
-                                             GPUWidgets::LineJoin::Miter});
-        };
+            panel->setFillColor(ink);
+            panel->setBackgroundColor(background);
+        }
 
-        variants.build = [](const Graphics::Rect& panel) { return sampler(panel); };
-
-        addChildren({coverage, platform, variants});
+        addChildren({coverage, platform, variants, labels});
     }
 
     // Every join against every cap, on a chevron of about fifty degrees - open
@@ -239,30 +184,25 @@ struct PathStrokeRoot final : Graphics::View
         coverage.setBounds({0.f, headerHeight, panel, height});
         platform.setBounds({panel, headerHeight, panel, height});
         variants.setBounds({panel * 2.f, headerHeight, panel, height});
+        labels.setBounds({0.f, 0.f, bounds.w, headerHeight});
     }
 
     void paint(Graphics::Context& g) override
     {
-        auto bounds = getLocalBounds();
-        auto panel = bounds.w / 3.f;
-
         g.setColor(background);
-        g.fillRect(bounds);
-
-        g.setColor(Graphics::Color::gray(0.62f));
-
-        const char* labels[] = {
-            "compute coverage", "CoreGraphics", "joins and caps"};
-
-        for (auto i = 0; i < 3; ++i)
-            g.drawText(labels[i], {panel * (float) i + 18.f, 22.f}, font);
+        g.fillRect(getLocalBounds());
     }
 
-    StrokePanel coverage;
+    // The coverage panels are single-sampled on purpose: MSAA on them would be
+    // smoothing the quad's own axis-aligned edges while taking credit for the
+    // mask's.
+    GPUWidgets::CoveragePathView coverage;
     PlatformPanel platform;
-    StrokePanel variants;
+    GPUWidgets::CoveragePathView variants;
 
-    Graphics::Font font {Graphics::FontOptions {}.withSize(13.f)};
+    Gallery::PanelLabels labels {
+        {{"compute coverage"}, {"CoreGraphics"}, {"joins and caps"}},
+        Gallery::PanelLabelAlignment::Left};
 };
 
 } // namespace PathStrokeDemo

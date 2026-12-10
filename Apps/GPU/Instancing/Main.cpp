@@ -1,6 +1,7 @@
 #include <eacp/GPU/GPU.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/PanelLabels.h>
 
 #include <algorithm>
 #include <cmath>
@@ -423,60 +424,11 @@ struct RowScanView final : GPUView
     float elapsed = 0.f;
 };
 
-// ─── Chrome: title + bottom "what you see / what this tests" ────────────
-
-struct LabelView final : Graphics::View
-{
-    LabelView(std::string t, std::string yss, std::string tt)
-        : title(std::move(t))
-        , youShouldSee(std::move(yss))
-        , thisTests(std::move(tt))
-    {
-    }
-
-    void paint(Graphics::Context& g) override
-    {
-        constexpr float halfCharTitle = 4.6f;
-        constexpr float halfCharBody = 3.3f;
-        constexpr float titleY = 28.f;
-        constexpr float bodyLine1Yoff = 44.f;
-        constexpr float bodyLine2Yoff = 22.f;
-
-        const auto bounds = getLocalBounds();
-        const auto cx = bounds.w * 0.5f;
-
-        // Centre each line, but never start it left of a small margin, so a
-        // line wider than the panel stays readable from its start instead of
-        // being clipped off the left edge.
-        constexpr float leftMargin = 8.f;
-        const auto startX = [&](const std::string& text, float halfChar)
-        { return std::max(leftMargin, cx - (float) text.size() * halfChar); };
-
-        g.setColor(Graphics::Color::white());
-
-        g.drawText(title, {startX(title, halfCharTitle), titleY}, titleFont);
-        g.drawText(youShouldSee,
-                   {startX(youShouldSee, halfCharBody), bounds.h - bodyLine1Yoff},
-                   bodyFont);
-        g.drawText(thisTests,
-                   {startX(thisTests, halfCharBody), bounds.h - bodyLine2Yoff},
-                   bodyFont);
-    }
-
-    std::string title;
-    std::string youShouldSee;
-    std::string thisTests;
-
-    Graphics::Font titleFont {
-        Graphics::FontOptions().withName("Menlo").withSize(15.f)};
-    Graphics::Font bodyFont {
-        Graphics::FontOptions().withName("Menlo").withSize(11.f)};
-};
-
 // ─── Layout: one window, three panels side by side ──────────────────────
 
-// One panel: the GPU view fills it, the label overlays it. Insertion order is
-// z-order, so the label (added second) sits on top of the GPU view.
+// One panel: the GPU view fills it, its title and "what you see / what this
+// tests" overlay it. Insertion order is z-order, so the label (added second)
+// sits on top of the GPU view, and each panel clips its own over-wide lines.
 struct PanelView final : Graphics::View
 {
     void resized() override
@@ -529,29 +481,29 @@ struct InstancingApp
     // Panel A - baseline (no instancing).
     PanelView panelA;
     NonInstancedView gpuA;
-    LabelView labelA {
+    Gallery::PanelLabels labelA {{{
         "Non-instanced",
         "you should see: 36 triangles, hue by row, spinning at varied rates",
         "tests: the shared shader math without instancing (baseline)",
-    };
+    }}};
 
     // Panel B - drawInstanced.
     PanelView panelB;
     InstancedView gpuB;
-    LabelView labelB {
+    Gallery::PanelLabels labelB {{{
         "drawInstanced",
         "you should see: 1000 triangles (40x25), rainbow rows, all spinning at varied rates",
         "tests: multi-buffer layout (slots 0/1/2) and drawInstanced(program, 1000)",
-    };
+    }}};
 
     // Panel C - drawIndexedInstanced + firstInstance.
     PanelView panelC;
     RowScanView gpuC;
-    LabelView labelC {
+    Gallery::PanelLabels labelC {{{
         "drawIndexedInstanced + firstInstance",
         "you should see: one row of 40 triangles at a time scanning top->bottom over time",
         "tests: firstInstance offset stepping through the buffer, indexed instanced draw",
-    };
+    }}};
 
     Graphics::Window window {root, windowOptions()};
 };

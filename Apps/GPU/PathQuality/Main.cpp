@@ -1,6 +1,7 @@
 #include <eacp/GPUWidgets/GPUWidgets.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/PanelLabels.h>
 
 #include <algorithm>
 
@@ -68,66 +69,6 @@ Graphics::WindowOptions windowOptions()
 }
 } // namespace
 
-// The kernel's panel. Single-sampled on purpose: MSAA on this view would be
-// smoothing the quad's own four straight edges, which are axis-aligned and need
-// nothing, while taking credit for the mask's.
-struct CoveragePanel final : GPU::GPUView
-{
-    CoveragePanel()
-    {
-        setSampleCount(1);
-        quad.prepareQuad(sampleCount());
-    }
-
-    void render(GPU::Frame& frame) override
-    {
-        rasterizeIfNeeded();
-
-        {
-            auto compute = frame.beginCompute();
-            rasterizer.dispatch(compute);
-        }
-
-        auto pass = frame.beginPass({background});
-
-        if (rasterizer.isEmpty())
-            return;
-
-        const auto& mask = rasterizer.getCoverage();
-        auto covered = rasterizer.getCoveredBounds();
-
-        quad.setViewport(built.w * builtScale, built.h * builtScale);
-        quad.drawMask(pass,
-                      mask,
-                      {covered.x * builtScale,
-                       covered.y * builtScale,
-                       (float) mask.width(),
-                       (float) mask.height()},
-                      fill);
-    }
-
-    void rasterizeIfNeeded()
-    {
-        auto bounds = getLocalBounds();
-        auto scale = backingScale();
-
-        if (bounds.w == built.w && bounds.h == built.h && scale == builtScale)
-            return;
-
-        built = bounds;
-        builtScale = scale;
-
-        rasterizer.setScale(scale);
-        rasterizer.setPath(makeShapes<GPUWidgets::Path>(bounds));
-    }
-
-    GPUWidgets::PathRasterizer rasterizer;
-    GPUWidgets::CoverageShader quad;
-
-    Graphics::Rect built;
-    float builtScale = 0.f;
-};
-
 // The platform's panel. An ordinary View, so its pixels come from the same
 // CoreGraphics that draws every other non-GPU eacp view.
 struct PlatformPanel final : Graphics::View
@@ -150,10 +91,14 @@ struct PathQualityRoot final : Graphics::View
 {
     PathQualityRoot()
     {
+        coverage.setPathBuilder(makeShapes<GPUWidgets::Path>);
+        coverage.setFillColor(fill);
+        coverage.setBackgroundColor(background);
+
         tessellated.setFillColor(fill);
         tessellated.setBackgroundColor(background);
 
-        addChildren({coverage, tessellated, platform});
+        addChildren({coverage, tessellated, platform, labels});
     }
 
     void resized() override
@@ -165,32 +110,27 @@ struct PathQualityRoot final : Graphics::View
         coverage.setBounds({0.f, headerHeight, panel, height});
         tessellated.setBounds({panel, headerHeight, panel, height});
         platform.setBounds({panel * 2.f, headerHeight, panel, height});
+        labels.setBounds({0.f, 0.f, bounds.w, headerHeight});
 
         tessellated.setPath(makeShapes<GPUWidgets::Path>({0.f, 0.f, panel, height}));
     }
 
     void paint(Graphics::Context& g) override
     {
-        auto bounds = getLocalBounds();
-        auto panel = bounds.w / 3.f;
-
         g.setColor(background);
-        g.fillRect(bounds);
-
-        g.setColor(Graphics::Color::gray(0.62f));
-
-        const char* labels[] = {
-            "compute coverage", "ear clip + 4x MSAA", "CoreGraphics"};
-
-        for (auto i = 0; i < 3; ++i)
-            g.drawText(labels[i], {panel * (float) i + 18.f, 22.f}, font);
+        g.fillRect(getLocalBounds());
     }
 
-    CoveragePanel coverage;
+    // The kernel's panel is single-sampled on purpose: MSAA on it would be
+    // smoothing the quad's own axis-aligned edges while taking credit for the
+    // mask's.
+    GPUWidgets::CoveragePathView coverage;
     GPUWidgets::PathView tessellated;
     PlatformPanel platform;
 
-    Graphics::Font font {Graphics::FontOptions {}.withSize(13.f)};
+    Gallery::PanelLabels labels {
+        {{"compute coverage"}, {"ear clip + 4x MSAA"}, {"CoreGraphics"}},
+        Gallery::PanelLabelAlignment::Left};
 };
 
 } // namespace PathQualityDemo

@@ -9,19 +9,31 @@ namespace eacp::Gallery
 struct PanelLabel
 {
     std::string name;
-    std::string note;
+    std::string note = {};
+    std::string secondNote = {};
+};
+
+enum class PanelLabelAlignment
+{
+    Centred,
+    Left
 };
 
 // A transparent strip over a view split into equal columns, one per label: each
-// name centred along the top and its note along the bottom, in Menlo, centred
-// by an approximate character width. Needs the 2D tier (EACP_HAS_CONTEXT).
+// name along the top and its notes along the bottom (the second note, when there
+// is one, below the first), in Menlo. Centred by an approximate character width,
+// but never starting left of a small margin so an over-wide line stays readable,
+// or left-aligned in each column. Needs the 2D tier (EACP_HAS_CONTEXT).
 struct PanelLabels final : Graphics::View
 {
-    explicit PanelLabels(Vector<PanelLabel> labelsToUse);
+    explicit PanelLabels(
+        Vector<PanelLabel> labelsToUse,
+        PanelLabelAlignment alignmentToUse = PanelLabelAlignment::Centred);
 
     void paint(Graphics::Context& g) override;
 
     Vector<PanelLabel> labels;
+    PanelLabelAlignment alignment;
 
     Graphics::Font nameFont {
         Graphics::FontOptions().withName("Menlo").withSize(15.f)};

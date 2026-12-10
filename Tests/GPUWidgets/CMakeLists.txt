@@ -1,5 +1,6 @@
 set(gpu_widgets_test_sources
         CoverageBatchTests.cpp
+        CoveragePathViewTests.cpp
         PathKernelCpuTests.cpp
         PathTests.cpp
         PathRasterizerTests.cpp

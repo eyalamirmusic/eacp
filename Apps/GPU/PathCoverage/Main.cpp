@@ -66,84 +66,41 @@ Graphics::WindowOptions windowOptions()
 }
 } // namespace
 
-struct PathCoverageView final : GPUView
+GPUWidgets::Path centredStar(const Graphics::Rect& panel)
+{
+    auto radius = std::min(panel.w, panel.h) * 0.38f;
+    return makeStar({panel.w * 0.5f, panel.h * 0.5f}, radius);
+}
+
+struct PathCoverageView final : Graphics::View
 {
     PathCoverageView()
     {
-        setSampleCount(1);
-        quad.prepareQuad(sampleCount());
+        setUp(nonZero, GPUWidgets::FillRule::NonZero);
+        setUp(evenOdd, GPUWidgets::FillRule::EvenOdd);
+
+        addChildren({nonZero, evenOdd});
     }
 
-    void render(Frame& frame) override
+    static void setUp(GPUWidgets::CoveragePathView& panel, GPUWidgets::FillRule rule)
     {
-        rasterizeIfNeeded();
-
-        {
-            auto compute = frame.beginCompute();
-            nonZero.dispatch(compute);
-            evenOdd.dispatch(compute);
-        }
-
-        auto pass = frame.beginPass({background});
-
-        quad.setViewport(builtWidth * builtScale, builtHeight * builtScale);
-
-        drawCoverage(pass, nonZero);
-        drawCoverage(pass, evenOdd);
+        panel.setPathBuilder(centredStar);
+        panel.setFillRule(rule);
+        panel.setFillColor(fill);
+        panel.setBackgroundColor(background);
     }
 
-    void drawCoverage(RenderPass& pass, const GPUWidgets::PathRasterizer& rasterizer)
-    {
-        if (rasterizer.isEmpty())
-            return;
-
-        const auto& mask = rasterizer.getCoverage();
-        auto covered = rasterizer.getCoveredBounds();
-
-        quad.drawMask(pass,
-                      mask,
-                      {covered.x * builtScale,
-                       covered.y * builtScale,
-                       (float) mask.width(),
-                       (float) mask.height()},
-                      fill);
-    }
-
-    // The path is authored in logical points and rasterized at the device
-    // scale, so the coverage texture is one texel per physical pixel however
-    // the window is sized or whichever display it is on.
-    void rasterizeIfNeeded()
+    void resized() override
     {
         auto bounds = getLocalBounds();
-        auto scale = backingScale();
+        auto panel = bounds.w * 0.5f;
 
-        if (bounds.w == builtWidth && bounds.h == builtHeight && scale == builtScale)
-            return;
-
-        builtWidth = bounds.w;
-        builtHeight = bounds.h;
-        builtScale = scale;
-
-        auto panel = builtWidth * 0.5f;
-        auto radius = std::min(panel, builtHeight) * 0.38f;
-
-        nonZero.setScale(scale);
-        evenOdd.setScale(scale);
-
-        nonZero.setPath(makeStar({panel * 0.5f, builtHeight * 0.5f}, radius),
-                        GPUWidgets::FillRule::NonZero);
-
-        evenOdd.setPath(makeStar({panel * 1.5f, builtHeight * 0.5f}, radius),
-                        GPUWidgets::FillRule::EvenOdd);
+        nonZero.setBounds({0.f, 0.f, panel, bounds.h});
+        evenOdd.setBounds({panel, 0.f, panel, bounds.h});
     }
 
-    GPUWidgets::PathRasterizer nonZero;
-    GPUWidgets::PathRasterizer evenOdd;
-    GPUWidgets::CoverageShader quad;
-
-    float builtWidth = 0.f;
-    float builtHeight = 0.f;
-    float builtScale = 0.f;
+    GPUWidgets::CoveragePathView nonZero;
+    GPUWidgets::CoveragePathView evenOdd;
 };
 
 } // namespace PathCoverageDemo
