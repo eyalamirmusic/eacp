@@ -10,6 +10,8 @@
 #include <algorithm>
 
 #include <Gallery/Demo.h>
+#include <Gallery/FpsMeter.h>
+#include <Gallery/ScrubBar.h>
 
 namespace DownloadAndPlayDemo
 {
@@ -85,13 +87,7 @@ struct BrowserView final : Video::VideoView
     void update(Threads::FrameTime frameTime) override
     {
         VideoView::update(frameTime);
-
-        if (frameTime.delta > 0.0)
-        {
-            auto instant = 1.0 / frameTime.delta;
-            smoothedFps =
-                smoothedFps > 0.0 ? smoothedFps * 0.9 + instant * 0.1 : instant;
-        }
+        fpsMeter.update(frameTime.delta);
     }
 
     void start(int index)
@@ -255,17 +251,8 @@ struct BrowserView final : Video::VideoView
     {
         const auto& info = stream.info();
         auto stats = stream.stats();
-        auto duration = info.duration;
-        auto fraction =
-            duration > 0.0 ? (float) (player.position() / duration) : 0.0f;
 
-        auto bar = scrubArea();
-        sprites.fillRect(bar, {0.0f, 0.0f, 0.0f, 0.5f});
-
-        auto played = bar;
-        played.w = bar.w * fraction;
-        sprites.fillRect(played, {0.25f, 0.7f, 1.0f, 0.9f});
-        sprites.drawRect(bar, {1.0f, 1.0f, 1.0f, 0.3f}, 1.0f);
+        scrubBar.draw(sprites);
 
         auto back = backArea();
         sprites.fillRect(back, {0.0f, 0.0f, 0.0f, 0.55f});
@@ -279,7 +266,7 @@ struct BrowserView final : Video::VideoView
                             info.width,
                             info.height,
                             info.frameRate,
-                            smoothedFps,
+                            fpsMeter.fps(),
                             stats.decoded,
                             stats.skipped,
                             stats.queued,
@@ -358,12 +345,8 @@ struct BrowserView final : Video::VideoView
         {
             if (backArea().contains(event.pos))
                 showCatalogue();
-            else if (scrubArea().contains(event.pos))
-                scrubTo(event.pos.x);
-            else if (player.isPlaying())
-                player.pause();
-            else
-                player.play();
+            else if (!scrubBar.mouseDown(event.pos))
+                Gallery::togglePlayback(player);
 
             return;
         }
@@ -374,24 +357,15 @@ struct BrowserView final : Video::VideoView
 
     void mouseDragged(const Graphics::MouseEvent& event) override
     {
-        if (mode == Mode::Playing && scrubArea().contains(event.pos))
-            scrubTo(event.pos.x);
+        scrubBar.mouseDragged(event.pos);
     }
 
-    void scrubTo(float x)
-    {
-        auto bar = scrubArea();
-        auto duration = stream.info().duration;
-
-        if (bar.w <= 0.0f || duration <= 0.0)
-            return;
-
-        player.setPosition(duration * std::clamp((x - bar.x) / bar.w, 0.0f, 1.0f));
-        repaint();
-    }
+    void mouseUp(const Graphics::MouseEvent&) override { scrubBar.mouseUp(); }
 
     Video::FrameStream stream;
     Video::Player player {stream};
+    Gallery::ScrubBar scrubBar {player, [this] { return scrubArea(); }};
+    Gallery::FpsMeter fpsMeter;
     Text::TextRenderer text {13.0f};
     OwningPointer<OnlineResource> resource;
 
@@ -399,7 +373,6 @@ struct BrowserView final : Video::VideoView
     std::string message;
     std::string title;
     int hovered = -1;
-    double smoothedFps = 0.0;
 };
 
 struct DownloadApp

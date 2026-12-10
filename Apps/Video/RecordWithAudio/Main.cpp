@@ -15,16 +15,16 @@
 
 #include <eacp/Core/Maths/Maths.h>
 #include <eacp/Core/Threads/Thread.h>
-#include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/UI/UI.h>
 #include <eacp/Video/VideoRecorder.h>
 
 #include <atomic>
 #include <cmath>
-#include <string>
 
 #include <Gallery/Demo.h>
+#include <Gallery/Recording.h>
+#include <Gallery/SlidingBox.h>
 
 namespace RecordWithAudioDemo
 {
@@ -68,16 +68,18 @@ float blipSample(double seconds)
 
 bool wantsScreenTier()
 {
-    return getEnvValue("EACP_CAPTURE") == "screen";
+    return Gallery::captureModeFromEnvironment() == Video::CaptureMode::Screen;
 }
 
-FilePath outputPath()
+Gallery::TimedRecordingOptions recordingOptions(const Video::AudioSpec& audio)
 {
-    auto dir = FilePath::downloadsDirectory();
-    if (dir.empty())
-        dir = FilePath::tempDirectory();
-
-    return dir / "eacp-recording-with-audio.mp4";
+    auto options = Gallery::TimedRecordingOptions {};
+    options.fileName = "eacp-recording-with-audio.mp4";
+    options.recording.mode = Gallery::captureModeFromEnvironment();
+    options.recording.audio = audio;
+    options.startAfter = 0.5;
+    options.length = 4.0;
+    return options;
 }
 
 // Stands in for an audio device: a thread producing exactly as many frames as
@@ -155,24 +157,6 @@ private:
     Threads::Thread thread {{.name = "Tone Device"}};
 };
 
-struct Bouncing final : UI::Component
-{
-    void paint(UI::Graphics& g) override
-    {
-        auto area = getLocalBounds();
-
-        g.fillAll({0.1f, 0.1f, 0.12f, 1.f});
-
-        auto boxSize = 40.f;
-        auto x = (float) phase * (area.w - boxSize);
-
-        g.setColour({0.95f, 0.3f, 0.2f, 1.f});
-        g.fillRect({x, area.h / 2.f - boxSize / 2.f, boxSize, boxSize});
-    }
-
-    double phase = 0.0;
-};
-
 struct Host final : UI::ComponentHost
 {
     Host()
@@ -181,7 +165,7 @@ struct Host final : UI::ComponentHost
         setRootComponent(bouncing);
     }
 
-    Bouncing bouncing;
+    Gallery::SlidingBox bouncing;
 };
 } // namespace
 
@@ -207,6 +191,13 @@ struct App
                                   "System Settings and relaunch");
                 });
 
+        recording.onFinished = [this]
+        {
+            LOG("dropped ",
+                recording.recorder.droppedAudioFrames(),
+                " audio frames");
+        };
+
         device.start();
     }
 
@@ -216,56 +207,14 @@ struct App
 
         host.bouncing.phase = bouncePhase(now);
         host.bouncing.repaint();
-
-        if (!started && now > 0.5)
-            startRecording(now);
-
-        if (started && !stopping && (now - startTime) >= 4.0)
-            stopRecording();
-    }
-
-    void startRecording(double now)
-    {
-        path = outputPath().str();
-
-        auto recordingOptions = Video::RecordingOptions {};
-        auto screen = wantsScreenTier();
-        recordingOptions.mode =
-            screen ? Video::CaptureMode::Screen : Video::CaptureMode::Snapshot;
-        recordingOptions.audio = audio;
-
-        started = recorder.start(host, path, recordingOptions);
-        startTime = now;
-
-        if (!started)
-        {
-            LOG("recording start FAILED -- see the reason above");
-            Apps::quit();
-            return;
-        }
-
-        LOG(screen ? "screen" : "snapshot", " capture + audio -> ", path);
-    }
-
-    void stopRecording()
-    {
-        stopping = true;
-
-        recorder.stop().then(
-            [this]
-            {
-                LOGF("recording finished: {} (dropped {} audio frames)",
-                     path,
-                     recorder.droppedAudioFrames());
-                Apps::quit();
-            });
+        recording.tick(now);
     }
 
     Host host;
     Clock clock;
     Video::AudioSpec audio;
-    Video::VideoRecorder recorder;
-    ToneDevice device {recorder, audio, clock};
+    Gallery::TimedRecording recording {host, recordingOptions(audio)};
+    ToneDevice device {recording.recorder, audio, clock};
 
     WindowOptions options = []
     {
@@ -275,11 +224,6 @@ struct App
         return o;
     }();
     Window window {host, options};
-
-    bool started = false;
-    bool stopping = false;
-    double startTime = 0.0;
-    std::string path;
 
     Threads::DisplayLink link {[this] { tick(); }};
 };

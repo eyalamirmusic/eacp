@@ -9,6 +9,8 @@
 #include <cstdint>
 
 #include <Gallery/Demo.h>
+#include <Gallery/FpsMeter.h>
+#include <Gallery/ScrubBar.h>
 
 namespace PlayingHeavyContentDemo
 {
@@ -104,16 +106,7 @@ struct PlaybackView final : Video::VideoView
     void update(Threads::FrameTime frameTime) override
     {
         VideoView::update(frameTime);
-
-        // Exponentially smoothed, so the number is readable rather than
-        // flickering with every refresh.
-        if (frameTime.delta > 0.0)
-        {
-            auto instant = 1.0 / frameTime.delta;
-            smoothedFps =
-                smoothedFps > 0.0 ? smoothedFps * 0.9 + instant * 0.1 : instant;
-        }
-
+        fpsMeter.update(frameTime.delta);
         runBenchmark(frameTime.time);
     }
 
@@ -157,28 +150,6 @@ struct PlaybackView final : Video::VideoView
         Apps::quit();
     }
 
-    void drawScrubBar(Sprites::SpriteRenderer& sprites)
-    {
-        auto area = scrubArea();
-        auto duration = player.stream().info().duration;
-        auto progress =
-            duration > 0.0 ? (float) (player.position() / duration) : 0.0f;
-
-        sprites.fillRect(area, {0.0f, 0.0f, 0.0f, 0.45f});
-
-        auto played = area;
-        played.w = area.w * progress;
-        sprites.fillRect(played, {0.25f, 0.7f, 1.0f, 0.9f});
-
-        sprites.drawRect(area, {1.0f, 1.0f, 1.0f, 0.35f}, 1.0f);
-
-        // A dot on the playhead, so the position is readable even when the
-        // played portion is too short to see.
-        auto dot = Graphics::Rect {
-            area.x + area.w * progress - 3.0f, area.y - 2.0f, 6.0f, area.h + 4.0f};
-        sprites.fillRect(dot, {1.0f, 1.0f, 1.0f, 0.95f});
-    }
-
     void drawHud(GPU::RenderPass& pass, Sprites::SpriteRenderer& sprites)
     {
         const auto& info = player.stream().info();
@@ -193,7 +164,7 @@ struct PlaybackView final : Video::VideoView
                             info.rotationDegrees != 0
                                 ? Strings::format("  rot {}", info.rotationDegrees)
                                 : std::string {}),
-            Strings::format("render  {:.1f} fps", smoothedFps),
+            Strings::format("render  {:.1f} fps", fpsMeter.fps()),
             Strings::format("decoded {}   skipped {}   starved {}",
                             stats.decoded,
                             stats.skipped,
@@ -243,64 +214,28 @@ struct PlaybackView final : Video::VideoView
                      Sprites::SpriteRenderer& sprites,
                      const Graphics::Rect&) override
     {
-        drawScrubBar(sprites);
+        scrubBar.draw(sprites);
         drawHud(pass, sprites);
     }
 
     void mouseDown(const Graphics::MouseEvent& event) override
     {
-        if (scrubArea().contains(event.pos))
-        {
-            scrubbing = true;
-            wasPlaying = player.isPlaying();
-            player.pause();
-            scrubTo(event.pos.x);
-            return;
-        }
-
-        if (player.isPlaying())
-            player.pause();
-        else
-            player.play();
+        if (!scrubBar.mouseDown(event.pos))
+            Gallery::togglePlayback(player);
     }
 
     void mouseDragged(const Graphics::MouseEvent& event) override
     {
-        if (scrubbing)
-            scrubTo(event.pos.x);
+        scrubBar.mouseDragged(event.pos);
     }
 
-    void mouseUp(const Graphics::MouseEvent&) override
-    {
-        if (!scrubbing)
-            return;
-
-        scrubbing = false;
-
-        if (wasPlaying)
-            player.play();
-    }
-
-    void scrubTo(float x)
-    {
-        auto area = scrubArea();
-        auto duration = player.stream().info().duration;
-
-        if (area.w <= 0.0f || duration <= 0.0)
-            return;
-
-        auto fraction = std::clamp((x - area.x) / area.w, 0.0f, 1.0f);
-        player.setPosition(duration * fraction);
-        repaint();
-    }
+    void mouseUp(const Graphics::MouseEvent&) override { scrubBar.mouseUp(); }
 
     Video::FrameStream stream;
     Video::Player player {stream};
+    Gallery::ScrubBar scrubBar {player, [this] { return scrubArea(); }};
     Text::TextRenderer hud {12.0f};
-
-    double smoothedFps = 0.0;
-    bool scrubbing = false;
-    bool wasPlaying = false;
+    Gallery::FpsMeter fpsMeter;
 
     const double benchmarkLimit;
     double windowStart = -1.0;

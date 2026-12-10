@@ -1,11 +1,9 @@
-#include <eacp/Core/Utils/Environment.h>
 #include <eacp/GPU/GPU.h>
-#include <eacp/Video/VideoRecorder.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/Recording.h>
 
 #include <cmath>
-#include <string>
 
 namespace VideoRecorderGpuDemo
 {
@@ -14,13 +12,11 @@ using namespace GPU;
 
 namespace
 {
-FilePath outputPath()
+Gallery::TimedRecordingOptions recordingOptions()
 {
-    auto dir = FilePath::downloadsDirectory();
-    if (dir.empty())
-        dir = FilePath::tempDirectory();
-
-    return dir / "eacp-recording.mp4";
+    auto options = Gallery::TimedRecordingOptions {};
+    options.recording.mode = Video::CaptureMode::GpuDirect;
+    return options;
 }
 
 const char* triangleShader = R"(
@@ -87,34 +83,11 @@ struct App
     {
         view.phase = (float) (std::fmod(time.time, 2.0) / 2.0);
         view.repaint();
-
-        if (!started && time.time > 0.3)
-        {
-            path = outputPath().str();
-
-            auto options = Video::RecordingOptions {};
-            options.mode = Video::CaptureMode::GpuDirect;
-
-            started = recorder.start(view, path, options);
-            startTime = time.time;
-            LOG(started ? "GpuDirect capture -> " + path
-                        : std::string("GpuDirect start FAILED"));
-        }
-
-        if (started && !stopping && (time.time - startTime) >= 2.0)
-        {
-            stopping = true;
-            recorder.stop().then(
-                [this]
-                {
-                    LOG("recording finished: " + path);
-                    Apps::quit();
-                });
-        }
+        recording.tick(time.time);
     }
 
     SpinView view;
-    Video::VideoRecorder recorder;
+    Gallery::TimedRecording recording {view, recordingOptions()};
 
     Graphics::WindowOptions options = []
     {
@@ -124,11 +97,6 @@ struct App
         return o;
     }();
     Graphics::Window window {view, options};
-
-    bool started = false;
-    bool stopping = false;
-    double startTime = 0.0;
-    std::string path;
 
     Threads::DisplayLink link {[this](Threads::FrameTime time) { tick(time); }};
 };

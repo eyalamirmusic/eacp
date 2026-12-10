@@ -9,6 +9,7 @@ add_library(eacp-gallery STATIC)
 target_sources(eacp-gallery PRIVATE
         Demo.cpp
         Demo.h
+        FpsMeter.h
         HeadlessCheck.cpp
         HeadlessCheck.h
         ParentConsole.h
@@ -33,6 +34,22 @@ target_link_libraries(eacp-gallery PUBLIC eacp-core)
 if (EACP_HAS_CONTEXT)
     target_sources(eacp-gallery PRIVATE PanelLabels.cpp PanelLabels.h)
     target_link_libraries(eacp-gallery PUBLIC eacp-graphics)
+endif ()
+
+# The video demos' helpers, where Lib builds the video modules (EACP_HAS_CAPTURE
+# but not iOS or Android).
+if (TARGET eacp-video-view)
+    target_sources(eacp-gallery PRIVATE ScrubBar.cpp ScrubBar.h)
+    target_link_libraries(eacp-gallery PUBLIC eacp-video-view)
+endif ()
+
+if (TARGET eacp-video AND TARGET eacp-ui)
+    target_sources(eacp-gallery PRIVATE
+            Recording.cpp
+            Recording.h
+            SlidingBox.cpp
+            SlidingBox.h)
+    target_link_libraries(eacp-gallery PUBLIC eacp-video eacp-ui)
 endif ()
 
 set_default_target_setting(eacp-gallery)
