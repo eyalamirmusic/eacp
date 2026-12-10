@@ -471,7 +471,7 @@ int ChurnPanel::totalTiles() const
 
 TileShelf& ChurnPanel::randomShelf()
 {
-    return random() % 2 == 0 ? left : right;
+    return random.get(0, 1) == 0 ? left : right;
 }
 
 TileShelf& ChurnPanel::shelfHolding(TileFrame& frame)
@@ -485,7 +485,7 @@ void ChurnPanel::addTile()
         return;
 
     auto& shelf = left.getNumTiles() <= right.getNumTiles() ? left : right;
-    shelf.add(static_cast<TileKind>(random() % tileKindCount));
+    shelf.add(static_cast<TileKind>(random.get(0, tileKindCount - 1)));
 
     ++added;
     updateCounts();
@@ -498,7 +498,7 @@ void ChurnPanel::removeTile()
     if (shelf.getNumTiles() == 0)
         return;
 
-    auto pick = (int) (random() % (unsigned) shelf.getNumTiles());
+    auto pick = random.get(0, shelf.getNumTiles() - 1);
 
     for (auto i = 0; i < shelf.getNumTiles(); ++i)
     {
@@ -525,7 +525,7 @@ void ChurnPanel::reparentTile()
     if (source.getNumTiles() == 0)
         return;
 
-    auto pick = (int) (random() % (unsigned) source.getNumTiles());
+    auto pick = random.get(0, source.getNumTiles() - 1);
     moveToOtherShelf(source.getTileFrame(pick));
 }
 
@@ -542,7 +542,7 @@ void ChurnPanel::moveToOtherShelf(TileFrame& frame)
 
 void ChurnPanel::churnOnce()
 {
-    auto roll = random() % 10;
+    auto roll = random.get(0, 9);
 
     if (roll < 4)
         addTile();
