@@ -146,8 +146,8 @@ struct RemoteFrameView final : GPU::GPUView
 
         renderer->begin(pass);
 
-        auto imageArea = Cameras::CameraView::computeImageArea(
-            bounds.w, bounds.h, width, height, Cameras::CameraView::Fit::Contain);
+        auto imageArea = Sprites::fitRect(
+            bounds.w, bounds.h, width, height, Sprites::Fit::Contain);
         // Linear: the frame is fitted to the window by an arbitrary factor, so
         // the default Nearest would alias it.
         renderer->drawTexture(
