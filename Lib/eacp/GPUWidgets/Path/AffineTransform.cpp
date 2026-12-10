@@ -31,8 +31,13 @@ AffineTransform AffineTransform::skew(float radiansX, float radiansY)
 AffineTransform AffineTransform::rotationAbout(float radians,
                                                const Graphics::Point& centre)
 {
+    return rotation(radians).about(centre);
+}
+
+AffineTransform AffineTransform::about(const Graphics::Point& centre) const
+{
     return translation(-centre.x, -centre.y)
-        .then(rotation(radians))
+        .then(*this)
         .then(translation(centre.x, centre.y));
 }
 

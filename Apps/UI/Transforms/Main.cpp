@@ -44,14 +44,6 @@ constexpr auto margin = 30.f;
 // component that draws it.
 constexpr auto room = 60.f;
 
-GPUWidgets::AffineTransform about(const GPUWidgets::AffineTransform& transform,
-                                  Point centre)
-{
-    return GPUWidgets::AffineTransform::translation(-centre.x, -centre.y)
-        .then(transform)
-        .then(GPUWidgets::AffineTransform::translation(centre.x, centre.y));
-}
-
 // A card with a stripe down it, so a turn is legible and an overlap is
 // visible: the whole point of a layer is that the group is composited as one
 // thing, and the stripe is what shows it.
@@ -90,7 +82,7 @@ struct Turned final : UI::Component
 
     void setPlacement(const GPUWidgets::AffineTransform& transform)
     {
-        layer.setTransform(about(transform, middle()));
+        layer.setTransform(transform.about(middle()));
     }
 
     void paint(UI::Graphics& g) override { g.drawLayer(layer); }
@@ -134,13 +126,13 @@ struct Nested final : UI::Component
         outer.setBounds(getLocalBounds());
         inner.setBounds(getLocalBounds());
 
-        outer.setTransform(
-            about(GPUWidgets::AffineTransform::rotation(-0.35f),
-                  {room + cardWidth * 0.5f, room + cardHeight * 0.5f}));
+        outer.setTransform(GPUWidgets::AffineTransform::rotationAbout(
+            -0.35f, {room + cardWidth * 0.5f, room + cardHeight * 0.5f}));
 
-        inner.setTransform(about(GPUWidgets::AffineTransform::rotation(0.7f),
-                                 {innerBox().x + innerBox().w * 0.5f,
-                                  innerBox().y + innerBox().h * 0.5f}));
+        inner.setTransform(GPUWidgets::AffineTransform::rotationAbout(
+            0.7f,
+            {innerBox().x + innerBox().w * 0.5f,
+             innerBox().y + innerBox().h * 0.5f}));
     }
 
     void paint(UI::Graphics& g) override { g.drawLayer(outer); }

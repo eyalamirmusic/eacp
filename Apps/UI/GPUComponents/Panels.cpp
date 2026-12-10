@@ -31,14 +31,6 @@ void paintPage(UI::Graphics& g, const UI::Rect& area)
     g.setColour(UI::defaultTheme().get(UI::ThemeKeys::background));
     g.fillRect(area);
 }
-
-GPUWidgets::AffineTransform about(const GPUWidgets::AffineTransform& transform,
-                                  UI::Point centre)
-{
-    return GPUWidgets::AffineTransform::translation(-centre.x, -centre.y)
-        .then(transform)
-        .then(GPUWidgets::AffineTransform::translation(centre.x, centre.y));
-}
 } // namespace
 
 void TileShelf::setTileSize(UI::Point size)
@@ -392,8 +384,7 @@ void OverlapPanel::placeTransform()
     auto turn = GPUWidgets::AffineTransform::rotation(angle).then(
         GPUWidgets::AffineTransform::scaling(factor, factor));
 
-    tile.setTransform(
-        about(turn, {tile.getWidth() * 0.5f, tile.getHeight() * 0.5f}));
+    tile.setTransform(turn.about({tile.getWidth() * 0.5f, tile.getHeight() * 0.5f}));
 }
 
 void OverlapPanel::resized()
