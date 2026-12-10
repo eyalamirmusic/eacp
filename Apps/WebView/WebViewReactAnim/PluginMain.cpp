@@ -21,12 +21,12 @@ struct PluginApp
     Threads::Timer timer {[&] { clock.update(); }, 120};
 };
 
-std::unique_ptr<PluginApp> app;
+OwningPointer<PluginApp> app;
 } // namespace
 
 EACP_PLUGIN_EXPORT void reactanim_open_window()
 {
-    app = std::make_unique<PluginApp>();
+    app.create();
 }
 
 EACP_PLUGIN_EXPORT void reactanim_close_window()
