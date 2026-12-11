@@ -104,19 +104,25 @@ void RpcServer::handle(Messenger& client, const std::string& body)
     if (!envelope)
         return;
 
-    auto invoke = [this, command = envelope->command, payload = envelope->payload](
-                      Miro::Resolve resolve)
-    { bridge.dispatchAsync(command, payload, resolve); };
+    auto token = std::weak_ptr<bool> {alive};
+
+    auto invoke =
+        [this, token, command = envelope->command, payload = envelope->payload](
+            Miro::Resolve resolve)
+    {
+        if (!token.expired())
+            bridge.dispatchAsync(command, payload, resolve);
+    };
 
     auto work = Rpc::runCommand(commandExecution, std::move(invoke));
 
     // The reply lands back on the main thread, where the client may
     // already have hung up - a departed session is simply not written to.
     Rpc::resolveWith(std::move(work),
-                     [this, id = envelope->id, target = &client](
+                     [this, token, id = envelope->id, target = &client](
                          const Miro::Json::Value& result, const std::string* error)
                      {
-                         if (clients.contains(target))
+                         if (!token.expired() && clients.contains(target))
                              target->send(printReply(id, result, error));
                      });
 }
