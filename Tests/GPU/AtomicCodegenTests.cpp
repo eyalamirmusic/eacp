@@ -113,8 +113,8 @@ auto tAtomicRuns = test("Atomic/bothBackendsDeclareAndAddAtomically/runs") = []
     auto executor = CpuCompute::Executor {kernel.graph()};
     expectPlans(executor);
 
-    auto counter = filledWith(1, start);
-    auto output = filledWith(count, -1.f);
+    auto counter = filled(1, start);
+    auto output = filled(count, -1.f);
 
     auto bindings = CpuCompute::Bindings {};
     bindings.set(kernel.counter, counter);

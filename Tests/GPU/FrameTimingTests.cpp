@@ -3,7 +3,6 @@
 #include <eacp/GPU/Timing/PassShares.h>
 
 #include <cmath>
-#include <memory>
 #include <string>
 
 // Device::lastFrameTimings() - what the GPU spent on each labelled pass.
@@ -334,7 +333,7 @@ struct WorkView final : GPUView
 
         for (auto cost: costs)
         {
-            auto& shader = *shaders.add(std::make_unique<LoopShader>());
+            auto& shader = shaders.createNew();
             shader.iterations = cost;
             shader.setVertices(fullQuad, 6);
             shader.prepare(1);
@@ -355,7 +354,7 @@ struct WorkView final : GPUView
     }
 
     Texture targets[2] = {makeWorkTarget(), makeWorkTarget()};
-    Vector<std::unique_ptr<LoopShader>> shaders;
+    OwnedVector<LoopShader> shaders;
 };
 
 } // namespace

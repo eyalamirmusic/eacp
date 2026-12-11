@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "CpuCrossCheck.h"
 
 #include <eacp/GPU/Codegen/ShaderEmitter.h>
@@ -67,51 +68,11 @@ struct BumpKernel final : ComputeProgram
 constexpr auto floatBytes = (int) sizeof(float);
 constexpr auto uintBytes = (int) sizeof(std::uint32_t);
 
-Vector<float> rampValues(int elements)
-{
-    auto values = Vector<float> {};
-    values.resize(elements);
-
-    for (auto i = 0; i < elements; ++i)
-        values[i] = (float) i;
-
-    return values;
-}
-
-Buffer makeRamp(int elements)
-{
-    auto values = rampValues(elements);
-
-    return Buffer {Device::shared(),
-                   values.data(),
-                   floatBytes * elements,
-                   BufferUsage::Storage};
-}
-
 // The CPU's BufferRange: count elements of a host array from first on.
 std::span<float> hostElements(Vector<float>& values, int first, int count)
 {
     return std::span<float> {values.data(), (std::size_t) values.size()}.subspan(
         (std::size_t) first, (std::size_t) count);
-}
-
-Buffer makeFilled(int elements, float value)
-{
-    auto values = Vector<float> {};
-    values.assign(elements, value);
-
-    return Buffer {Device::shared(),
-                   values.data(),
-                   floatBytes * elements,
-                   BufferUsage::Storage};
-}
-
-Vector<float> readFloats(const Buffer& buffer, int elements)
-{
-    auto values = Vector<float> {};
-    values.resize(elements);
-    buffer.read(values.data(), floatBytes * elements);
-    return values;
 }
 
 // Everything ComputePass::dispatch(program, count) does apart from the buffer
@@ -145,7 +106,7 @@ auto tInputBoundAtOffset = test("GPU/computeInputBoundAtOffset") = []
     const auto first = rowElements(floatBytes);
 
     {
-        auto input = rampValues(first + count);
+        auto input = ramp(first + count);
         auto output = filled(count, -1.0f);
 
         auto kernel = CopyKernel {};
@@ -163,8 +124,8 @@ auto tInputBoundAtOffset = test("GPU/computeInputBoundAtOffset") = []
     if (!device.isValid())
         return;
 
-    auto input = makeRamp(first + count);
-    auto output = makeFilled(count, -1.0f);
+    auto input = storageBufferOf(ramp(first + count));
+    auto output = storageBufferOf(filled(count, -1.0f));
 
     auto kernel = CopyKernel {};
     kernel.prepare();
@@ -181,7 +142,7 @@ auto tInputBoundAtOffset = test("GPU/computeInputBoundAtOffset") = []
 
     commands.commit();
 
-    auto values = readFloats(output, count);
+    auto values = readBack<float>(output, count);
 
     for (auto i = 0; i < count; ++i)
         check(values[i] == (float) (first + i));
@@ -199,7 +160,7 @@ auto tVectorReadFromAnOffsetRange =
     const auto first = rowElements(floatBytes);
 
     {
-        auto input = rampValues(first + count);
+        auto input = ramp(first + count);
         auto output = filled(count, -1.0f);
 
         auto kernel = RecordCopyKernel {};
@@ -217,8 +178,8 @@ auto tVectorReadFromAnOffsetRange =
     if (!device.isValid())
         return;
 
-    auto input = makeRamp(first + count);
-    auto output = makeFilled(count, -1.0f);
+    auto input = storageBufferOf(ramp(first + count));
+    auto output = storageBufferOf(filled(count, -1.0f));
 
     auto kernel = RecordCopyKernel {};
     kernel.prepare();
@@ -235,7 +196,7 @@ auto tVectorReadFromAnOffsetRange =
 
     commands.commit();
 
-    auto values = readFloats(output, count);
+    auto values = readBack<float>(output, count);
 
     for (auto i = 0; i < count; ++i)
         check(values[i] == (float) (first + i));
@@ -250,7 +211,7 @@ auto tOutputBoundAtOffset = test("GPU/computeOutputBoundAtOffset") = []
     const auto capacity = row + 2 * count;
 
     {
-        auto input = rampValues(count);
+        auto input = ramp(count);
         auto output = filled(capacity, -1.0f);
 
         auto kernel = CopyKernel {};
@@ -271,8 +232,8 @@ auto tOutputBoundAtOffset = test("GPU/computeOutputBoundAtOffset") = []
     if (!device.isValid())
         return;
 
-    auto input = makeRamp(count);
-    auto output = makeFilled(capacity, -1.0f);
+    auto input = storageBufferOf(ramp(count));
+    auto output = storageBufferOf(filled(capacity, -1.0f));
 
     auto kernel = CopyKernel {};
     kernel.prepare();
@@ -289,7 +250,7 @@ auto tOutputBoundAtOffset = test("GPU/computeOutputBoundAtOffset") = []
 
     commands.commit();
 
-    auto values = readFloats(output, capacity);
+    auto values = readBack<float>(output, capacity);
 
     for (auto i = 0; i < capacity; ++i)
     {
@@ -309,7 +270,7 @@ auto tProgramMembersTakeRanges = test("GPU/computeProgramMembersTakeRanges") = [
     auto kernel = CopyKernel {};
 
     CrossCheck {kernel}
-        .input(kernel.input, rampValues(capacity), sourceRow, count)
+        .input(kernel.input, ramp(capacity), sourceRow, count)
         .output(kernel.output, filled(capacity, -1.0f), destRow, count)
         .run(count,
              [&](const Readback& readback)
@@ -337,7 +298,7 @@ auto tWholeBufferStillBindsFromZero =
     auto kernel = CopyKernel {};
 
     CrossCheck {kernel}
-        .input(kernel.input, rampValues(count))
+        .input(kernel.input, ramp(count))
         .output(kernel.output, count, -1.0f)
         .run(count,
              [&](const Readback& readback)
@@ -386,7 +347,7 @@ auto tOutOfRangeBindsNothing = test("GPU/computeOutOfRangeRangeBindsNothing") = 
     constexpr auto count = 4;
 
     {
-        auto input = rampValues(count);
+        auto input = ramp(count);
         auto scratch = filled(count, -2.0f);
         auto output = filled(count, -1.0f);
 
@@ -412,9 +373,9 @@ auto tOutOfRangeBindsNothing = test("GPU/computeOutOfRangeRangeBindsNothing") = 
     if (!device.isValid())
         return;
 
-    auto input = makeRamp(count);
-    auto scratch = makeFilled(count, 0.0f);
-    auto output = makeFilled(count, -1.0f);
+    auto input = storageBufferOf(ramp(count));
+    auto scratch = storageBufferOf(filled(count, 0.0f));
+    auto output = storageBufferOf(filled(count, -1.0f));
 
     auto kernel = CopyKernel {};
     kernel.prepare();
@@ -442,8 +403,8 @@ auto tOutOfRangeBindsNothing = test("GPU/computeOutOfRangeRangeBindsNothing") = 
 
     commands.commit();
 
-    auto written = readFloats(scratch, count);
-    auto untouched = readFloats(output, count);
+    auto written = readBack<float>(scratch, count);
+    auto untouched = readBack<float>(output, count);
 
     for (auto i = 0; i < count; ++i)
     {

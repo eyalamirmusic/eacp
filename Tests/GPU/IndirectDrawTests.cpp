@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "Common.h"
 
 #include <cstdint>
@@ -57,16 +58,12 @@ using DrawCall = std::function<void(RenderPass&, const Buffer&, const Buffer&)>;
 
 Buffer makeWordBuffer(const Vector<std::uint32_t>& words)
 {
-    auto padded = Vector<std::uint32_t> {};
-    padded.assign(argumentWords, 0u);
+    auto padded = filled(argumentWords, 0u);
 
     for (auto i = 0; i < words.size() && i < argumentWords; ++i)
         padded[i] = words[i];
 
-    return Buffer {Device::shared(),
-                   padded.data(),
-                   (std::int64_t) sizeof(std::uint32_t) * argumentWords,
-                   BufferUsage::Storage};
+    return storageBufferOf(padded);
 }
 
 struct IndirectDrawView final : GPUView
@@ -162,24 +159,6 @@ bool rightHalfOnly(const Graphics::Image& image)
            && countGreen(image) == halfPixels;
 }
 
-bool sameColor(const Graphics::Color& a, const Graphics::Color& b)
-{
-    return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
-}
-
-bool samePixels(const Graphics::Image& a, const Graphics::Image& b)
-{
-    if (a.width() != b.width() || a.height() != b.height())
-        return false;
-
-    for (auto y = 0; y < a.height(); ++y)
-        for (auto x = 0; x < a.width(); ++x)
-            if (!sameColor(a.at(x, y), b.at(x, y)))
-                return false;
-
-    return true;
-}
-
 DrawCall drawIndirectAt(std::int64_t offset)
 {
     return [offset](RenderPass& pass, const Buffer& arguments, const Buffer&)
@@ -215,7 +194,7 @@ auto tIndirectDrawMatchesDirectDraw = test("IndirectDraw/matchesTheDirectDraw") 
 
     check(indirect.isValid());
     check(rightHalfOnly(indirect));
-    check(samePixels(indirect, direct));
+    check(indirect == direct);
 };
 
 auto tIndirectDrawReadsAtOffset = test("IndirectDraw/readsTheRecordAtItsOffset") = []
@@ -240,7 +219,7 @@ auto tIndirectDrawIndexedMatchesDirect =
                          { pass.drawIndexed(indices, 3, IndexFormat::UInt16, 3); });
 
     check(rightHalfOnly(indirect));
-    check(samePixels(indirect, direct));
+    check(indirect == direct);
 };
 
 auto tIndirectDrawIndexedBaseVertex =
@@ -259,8 +238,7 @@ auto tIndirectDrawMultiDraw = test("IndirectDraw/multiDrawAtBgfxStride") = []
     if (!hasDevice())
         return;
 
-    auto words = Vector<std::uint32_t> {};
-    words.assign(16, 0u);
+    auto words = filled(16, 0u);
     words[0] = 3;
     words[1] = 1;
     words[8] = 3;

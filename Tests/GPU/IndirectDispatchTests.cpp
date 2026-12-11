@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "CpuCrossCheck.h"
 
 // A dispatch whose size the GPU decided.
@@ -133,22 +134,10 @@ Vector<float> candidateValues(int howMany)
     return values;
 }
 
-Buffer makeCandidates(int howMany)
-{
-    auto values = candidateValues(howMany);
-
-    return Buffer {Device::shared(),
-                   values.data(),
-                   (int) sizeof(float) * capacity,
-                   BufferUsage::Storage};
-}
-
 // Four uints: the three the dispatch reads, and the exact count after them.
-Buffer makeArguments()
+Vector<std::uint32_t> initialArguments()
 {
-    std::uint32_t initial[] = {0u, 1u, 1u, 0u};
-
-    return Buffer {Device::shared(), initial, sizeof(initial), BufferUsage::Storage};
+    return {0u, 1u, 1u, 0u};
 }
 
 // The three stages, with whatever consumer is being observed dispatched
@@ -157,15 +146,8 @@ Buffer makeArguments()
 template <typename Consumer>
 Vector<float> runPipeline(const Buffer& candidates, Consumer& consume)
 {
-    auto arguments = makeArguments();
-
-    auto blank = Vector<float> {};
-    blank.assign(capacity, untouched);
-
-    auto output = Buffer {Device::shared(),
-                          blank.data(),
-                          (int) sizeof(float) * capacity,
-                          BufferUsage::Storage};
+    auto arguments = storageBufferOf(initialArguments());
+    auto output = storageBufferOf(filled(capacity, untouched));
 
     auto counter = CountKernel {};
     counter.candidates = candidates;
@@ -204,10 +186,7 @@ Vector<float> runPipeline(const Buffer& candidates, Consumer& consume)
 
     commands.commit();
 
-    auto values = Vector<float> {};
-    values.resize(capacity);
-    output.read(values.data(), (int) sizeof(float) * capacity);
-    return values;
+    return readBack<float>(output, capacity);
 }
 
 // The same three stages on the CPU, over one host array of arguments that
@@ -215,11 +194,7 @@ Vector<float> runPipeline(const Buffer& candidates, Consumer& consume)
 template <typename Consumer>
 Vector<float> runPipelineOnCpu(const Vector<float>& candidates, Consumer& consume)
 {
-    auto arguments = Vector<std::uint32_t> {};
-
-    for (auto word: {0u, 1u, 1u, 0u})
-        arguments.add(word);
-
+    auto arguments = initialArguments();
     auto output = filled(capacity, untouched);
 
     auto counter = CountKernel {};
@@ -258,7 +233,7 @@ void checkPipeline(int howMany, const PipelineCheck& expect)
         return;
 
     auto gpuConsumer = Consumer {};
-    auto onGpu = runPipeline(makeCandidates(howMany), gpuConsumer);
+    auto onGpu = runPipeline(storageBufferOf(candidateValues(howMany)), gpuConsumer);
     expect(onGpu, "gpu");
     expectAgreement(onCpu, onGpu);
 }

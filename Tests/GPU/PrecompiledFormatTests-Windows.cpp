@@ -1,4 +1,6 @@
+#include "Buffers.h"
 #include "Common.h"
+#include "DxcCommon.h"
 
 #include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/Logging.h>
@@ -58,15 +60,6 @@ struct Blob
     std::string name;
     Vector<std::uint8_t> bytes;
 };
-
-std::optional<FilePath> testDxcDirectory()
-{
-#ifdef EACP_TEST_DXC_DIRECTORY
-    return FilePath {EACP_TEST_DXC_DIRECTORY};
-#else
-    return std::nullopt;
-#endif
-}
 
 bool deviceSupportsShaderModel6()
 {
@@ -141,27 +134,12 @@ struct LogCapture
     TemporaryFile file {".log"};
 };
 
-struct RestoreDxcOptions
-{
-    RestoreDxcOptions()
-        : saved(Dxc::getOptions())
-    {
-    }
-
-    ~RestoreDxcOptions() { Dxc::setOptions(saved); }
-
-    Dxc::Options saved;
-};
-
 bool scales(ScaleKernel& kernel)
 {
-    auto& device = Device::shared();
     const auto values = Vector<float> {1.f, 2.f, 3.f, 4.f};
-    const auto bytes =
-        (std::int64_t) values.getSize() * (std::int64_t) sizeof(float);
 
-    auto input = device.makeBuffer(values.data(), bytes, BufferUsage::Storage);
-    auto output = device.makeBuffer(bytes, BufferUsage::Storage);
+    auto input = storageBufferOf(values);
+    auto output = outputBuffer<float>(values.size());
 
     kernel.input = input;
     kernel.output = output;
@@ -170,17 +148,9 @@ bool scales(ScaleKernel& kernel)
     if (!kernel.isValid())
         return false;
 
-    auto commands = device.makeCommandBuffer();
+    dispatchAndWait(kernel, values.size());
 
-    {
-        auto pass = commands.beginCompute();
-        pass.dispatch(kernel, values.size());
-    }
-
-    commands.commit();
-
-    auto result = Vector<float>(values.size());
-    output.read(result.data(), bytes);
+    auto result = readBack<float>(output, values.size());
 
     for (auto i = 0; i < values.size(); ++i)
         if (result[i] != values[i] * kernel.factor)

@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "Common.h"
 
 #include <bit>
@@ -162,26 +163,14 @@ bool matches(const float* record, const Expected& expected)
 template <typename Kernel>
 Vector<float> runKernel(Kernel& kernel, int records)
 {
-    auto& device = Device::shared();
-    auto output =
-        device.makeBuffer((std::int64_t) records * 16, BufferUsage::Storage);
+    auto output = outputBuffer<float>(records * 4);
     kernel.output = output;
-    kernel.prepare(device);
+    kernel.prepare(Device::shared());
     check(kernel.pipeline().isValid());
 
-    auto commands = device.makeCommandBuffer();
+    dispatchAndWait(kernel, 1);
 
-    {
-        auto pass = commands.beginCompute();
-        pass.dispatch(kernel, 1);
-    }
-
-    commands.commit();
-
-    auto values = Vector<float> {};
-    values.resize(records * 4);
-    output.read(values.data(), (std::int64_t) records * 16);
-    return values;
+    return readBack<float>(output, records * 4);
 }
 
 struct FrameRunner final : GPUView

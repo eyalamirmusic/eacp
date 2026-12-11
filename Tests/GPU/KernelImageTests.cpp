@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "Common.h"
 
 #include <eacp/GPU/Codegen/PackedScalars.h>
@@ -397,14 +398,6 @@ void drawDepth(Frame& frame,
     pass.draw(6);
 }
 
-Vector<float> readFloats(const Buffer& buffer, int count)
-{
-    auto values = Vector<float> {};
-    values.resize((std::size_t) count);
-    buffer.read(values.data(), (std::int64_t) (count * (int) sizeof(float)));
-    return values;
-}
-
 // The left half at `left`, the right half at the far plane the pass cleared to.
 bool holdsHalfAndHalf(const Vector<float>& values, float left)
 {
@@ -649,7 +642,7 @@ auto tKernelImageReadsDepth = test("KernelImage/aKernelReadsATargetsDepth") = []
             pass.dispatch(imageSize, imageSize);
         });
 
-    check(holdsHalfAndHalf(readFloats(values, texelCount), 0.25f));
+    check(holdsHalfAndHalf(readBack<float>(values, texelCount), 0.25f));
 };
 
 // Every backend reads an array target's depth as the array, level 0 of each
@@ -691,8 +684,8 @@ auto tKernelImageReadsDepthLayer =
             }
         });
 
-    check(holdsHalfAndHalf(readFloats(layerZero, texelCount), 0.75f));
-    check(holdsHalfAndHalf(readFloats(layerOne, texelCount), 0.25f));
+    check(holdsHalfAndHalf(readBack<float>(layerZero, texelCount), 0.75f));
+    check(holdsHalfAndHalf(readBack<float>(layerOne, texelCount), 0.25f));
 };
 
 auto tKernelImageCubeAsArray =
@@ -766,7 +759,7 @@ auto tKernelImageCubeAsArray =
     auto sampled = Array<std::uint32_t, 6> {};
     columns.read(sampled.data());
 
-    const auto read = readFloats(faceValues, 6 * 4);
+    const auto read = readBack<float>(faceValues, 6 * 4);
 
     for (auto face = 0; face < 6; ++face)
     {
@@ -841,7 +834,7 @@ bool eachSliceReadsAs2D(TextureType kind, int layers, int nearSlice)
 
     for (auto slice = 0; slice < scene.slices(); ++slice)
     {
-        const auto values = readFloats(slices[(std::size_t) slice], texelCount);
+        const auto values = readBack<float>(slices[(std::size_t) slice], texelCount);
         all = all && holdsHalfAndHalf(values, slice == nearSlice ? 0.25f : 1.f);
     }
 
@@ -1063,8 +1056,8 @@ auto tKernelImageSeparateDepthTarget =
     check(drawn.size() == 2 && drawn[0] && drawn[1]);
     check(holdsRedLeftHalf(readColorImage(array, 1)));
     check(holdsRedLeftHalf(readColorImage(volume, 2)));
-    check(holdsHalfAndHalf(readFloats(arrayValues, texelCount), 0.25f));
-    check(holdsHalfAndHalf(readFloats(volumeValues, texelCount), 0.25f));
+    check(holdsHalfAndHalf(readBack<float>(arrayValues, texelCount), 0.25f));
+    check(holdsHalfAndHalf(readBack<float>(volumeValues, texelCount), 0.25f));
 };
 
 // The depth plane of an array target at another slice than its colour's
@@ -1135,7 +1128,7 @@ auto tKernelImageDepthAtAnotherSlice =
     }
 
     check(holdsRedLeftHalf(readColorImage(scene, 0)));
-    check(holdsHalfAndHalf(readFloats(layerZero, texelCount), 1.f));
-    check(holdsHalfAndHalf(readFloats(layerOne, texelCount), 0.25f));
+    check(holdsHalfAndHalf(readBack<float>(layerZero, texelCount), 1.f));
+    check(holdsHalfAndHalf(readBack<float>(layerOne, texelCount), 0.25f));
 };
 } // namespace KernelImageTests

@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "Common.h"
 
 #include <type_traits>
@@ -220,14 +221,7 @@ auto tLiteralIndexReadsElementZero =
     kernel.output = output;
     kernel.prepare();
 
-    auto commands = device.makeCommandBuffer();
-
-    {
-        auto pass = commands.beginCompute();
-        pass.dispatch(kernel, 1);
-    }
-
-    commands.commit();
+    dispatchAndWait(kernel, 1);
 
     float values[4] = {};
     output.read(values, (int) sizeof(values));
@@ -248,33 +242,19 @@ auto tReadsBackWhatItWrote = test("BufferAccess/aKernelReadsBackWhatItWrote") = 
 
     constexpr auto count = 128;
 
-    auto source = Vector<float> {};
+    auto source = ramp(count, -4.f, 0.25f);
 
-    for (auto i = 0; i < count; ++i)
-        source.add((float) i * 0.25f - 4.0f);
-
-    auto input = device.makeBuffer(
-        source.data(), count * (int) sizeof(float), BufferUsage::Storage);
-
-    auto output =
-        device.makeBuffer(count * (int) sizeof(float), BufferUsage::Storage);
+    auto input = storageBufferOf(source);
+    auto output = outputBuffer<float>(count);
 
     auto kernel = ReadBackKernel {};
     kernel.input = input;
     kernel.output = output;
     kernel.prepare();
 
-    auto commands = device.makeCommandBuffer();
+    dispatchAndWait(kernel, count);
 
-    {
-        auto pass = commands.beginCompute();
-        pass.dispatch(kernel, count);
-    }
-
-    commands.commit();
-
-    auto values = Vector<float>(count);
-    output.read(values.data(), count * (int) sizeof(float));
+    auto values = readBack<float>(output, count);
 
     for (auto i = 0; i < count; ++i)
         check(values[i] == source[i] * 2.0f + 1.0f);
@@ -292,17 +272,12 @@ auto tStoreGivesUpTheReadsName =
 
     constexpr auto count = 64;
 
-    auto source = Vector<float> {};
+    auto source = ramp(count, 1.f);
 
-    for (auto i = 0; i < count; ++i)
-        source.add((float) i + 1.0f);
-
-    auto bytes = count * (int) sizeof(float);
-
-    auto input = device.makeBuffer(source.data(), bytes, BufferUsage::Storage);
-    auto output = device.makeBuffer(bytes, BufferUsage::Storage);
-    auto doubled = device.makeBuffer(bytes, BufferUsage::Storage);
-    auto after = device.makeBuffer(bytes, BufferUsage::Storage);
+    auto input = storageBufferOf(source);
+    auto output = outputBuffer<float>(count);
+    auto doubled = outputBuffer<float>(count);
+    auto after = outputBuffer<float>(count);
 
     auto kernel = RereadKernel {};
     kernel.input = input;
@@ -311,19 +286,10 @@ auto tStoreGivesUpTheReadsName =
     kernel.after = after;
     kernel.prepare();
 
-    auto commands = device.makeCommandBuffer();
+    dispatchAndWait(kernel, count);
 
-    {
-        auto pass = commands.beginCompute();
-        pass.dispatch(kernel, count);
-    }
-
-    commands.commit();
-
-    auto beforeStore = Vector<float>(count);
-    auto afterStore = Vector<float>(count);
-    doubled.read(beforeStore.data(), bytes);
-    after.read(afterStore.data(), bytes);
+    auto beforeStore = readBack<float>(doubled, count);
+    auto afterStore = readBack<float>(after, count);
 
     for (auto i = 0; i < count; ++i)
     {
@@ -358,17 +324,13 @@ auto tWideStoresMatchTheLayout =
 
     constexpr auto threads = 16;
     constexpr auto count = threads * 4;
-    constexpr auto bytes = count * (int) sizeof(float);
 
-    auto source = Vector<float> {};
+    auto source = ramp(count, -3.f, 0.5f);
 
-    for (auto i = 0; i < count; ++i)
-        source.add((float) i * 0.5f - 3.0f);
-
-    auto input = device.makeBuffer(source.data(), bytes, BufferUsage::Storage);
-    auto quads = device.makeBuffer(bytes, BufferUsage::Storage);
-    auto triples = device.makeBuffer(bytes, BufferUsage::Storage);
-    auto pairs = device.makeBuffer(bytes, BufferUsage::Storage);
+    auto input = storageBufferOf(source);
+    auto quads = outputBuffer<float>(count);
+    auto triples = outputBuffer<float>(count);
+    auto pairs = outputBuffer<float>(count);
 
     auto kernel = WideStoreKernel {};
     kernel.input = input;
@@ -377,22 +339,11 @@ auto tWideStoresMatchTheLayout =
     kernel.pairs = pairs;
     kernel.prepare();
 
-    auto commands = device.makeCommandBuffer();
+    dispatchAndWait(kernel, threads);
 
-    {
-        auto pass = commands.beginCompute();
-        pass.dispatch(kernel, threads);
-    }
-
-    commands.commit();
-
-    auto wide = Vector<float>(count);
-    auto three = Vector<float>(count);
-    auto two = Vector<float>(count);
-
-    quads.read(wide.data(), bytes);
-    triples.read(three.data(), bytes);
-    pairs.read(two.data(), bytes);
+    auto wide = readBack<float>(quads, count);
+    auto three = readBack<float>(triples, count);
+    auto two = readBack<float>(pairs, count);
 
     for (auto thread = 0; thread < threads; ++thread)
     {
@@ -419,30 +370,18 @@ auto tWideStoreHoldsItsValue = test("BufferAccess/aWideStoreHoldsItsValue") = []
 
     constexpr auto threads = 16;
     constexpr auto count = threads * 4;
-    constexpr auto bytes = count * (int) sizeof(float);
 
-    auto source = Vector<float> {};
+    auto source = ramp(count);
 
-    for (auto i = 0; i < count; ++i)
-        source.add((float) i);
-
-    auto inPlace = device.makeBuffer(source.data(), bytes, BufferUsage::Storage);
+    auto inPlace = storageBufferOf(source);
 
     auto kernel = WideReverseKernel {};
     kernel.inPlace = inPlace;
     kernel.prepare();
 
-    auto commands = device.makeCommandBuffer();
+    dispatchAndWait(kernel, threads);
 
-    {
-        auto pass = commands.beginCompute();
-        pass.dispatch(kernel, threads);
-    }
-
-    commands.commit();
-
-    auto values = Vector<float>(count);
-    inPlace.read(values.data(), bytes);
+    auto values = readBack<float>(inPlace, count);
 
     for (auto thread = 0; thread < threads; ++thread)
         for (auto lane = 0; lane < 4; ++lane)

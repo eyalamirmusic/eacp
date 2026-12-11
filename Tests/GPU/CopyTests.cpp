@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "Common.h"
 
 #include <functional>
@@ -118,33 +119,12 @@ Vector<std::uint32_t> readTexture(const Texture& texture)
 
 Vector<std::uint32_t> readBuffer(const Buffer& buffer)
 {
-    auto values = Vector<std::uint32_t> {};
-    values.resize((std::size_t) (buffer.size() / 4));
-    buffer.read(values.data(), buffer.size());
-    return values;
-}
-
-Vector<std::uint32_t> filled(int count, std::uint32_t value)
-{
-    auto values = Vector<std::uint32_t> {};
-
-    for (auto index = 0; index < count; ++index)
-        values.add(value);
-
-    return values;
-}
-
-Buffer makeBuffer(const Vector<std::uint32_t>& values)
-{
-    return Device::shared().makeBuffer(
-        values.data(), (std::int64_t) values.size() * 4, BufferUsage::Storage);
+    return readBack<std::uint32_t>(buffer, (int) (buffer.size() / 4));
 }
 
 Buffer makeZeroBuffer(int words)
 {
-    auto zeros = Vector<std::uint32_t> {};
-    zeros.resize((std::size_t) words);
-    return makeBuffer(zeros);
+    return storageBufferOf(filled(words, 0u));
 }
 
 struct FrameRunner final : GPUView
@@ -352,7 +332,7 @@ auto tCopyBufferToBuffer = test("Copy/bufferToBufferAtOffsets") = []
     if (!canCopy())
         return;
 
-    auto source = makeBuffer(texels(16));
+    auto source = storageBufferOf(texels(16));
     auto destination = makeZeroBuffer(16);
 
     runFrame([&](Frame& frame) { frame.copy(source, destination, 8, 20, 24); });
@@ -372,7 +352,7 @@ auto tCopyWholeBuffer = test("Copy/aWholeBufferToTheStartOfAnother") = []
     if (!canCopy())
         return;
 
-    auto source = makeBuffer(texels(4));
+    auto source = storageBufferOf(texels(4));
     auto destination = makeZeroBuffer(8);
 
     runFrame([&](Frame& frame) { frame.copy(source, destination); });
@@ -403,7 +383,7 @@ auto tCopyBufferToTextureSampled = test("Copy/bufferToTextureIsSampledAfter") = 
         padded.add(0xdeadbeef);
     }
 
-    auto source = makeBuffer(padded);
+    auto source = storageBufferOf(padded);
     auto uploaded = makeZeroTexture();
     auto target = makeTarget();
 
@@ -577,7 +557,7 @@ auto tCopyRefusals = test("Copy/badCopiesAreRefused") = []
     floatDescriptor.format = TextureFormat::R32Float;
     auto floats = Device::shared().makeTexture(floatDescriptor);
 
-    auto buffer = makeBuffer(texels(8));
+    auto buffer = storageBufferOf(texels(8));
     auto bufferDestination = makeZeroBuffer(8);
 
     runFrame(

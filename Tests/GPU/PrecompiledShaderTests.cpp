@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "Common.h"
 #include "PrecompiledTestBlobs.h"
 
@@ -253,11 +254,9 @@ auto tPrecompiledKernelRuns = test("Precompiled/aKernelLoadsItsBinaryAndRuns") =
     const auto injected = InjectedShaders {resources};
 
     const auto values = Vector<float> {1.f, 2.f, 3.f, 4.f};
-    const auto bytes =
-        (std::int64_t) values.getSize() * (std::int64_t) sizeof(float);
 
-    auto input = device.makeBuffer(values.data(), bytes, BufferUsage::Storage);
-    auto output = device.makeBuffer(bytes, BufferUsage::Storage);
+    auto input = storageBufferOf(values);
+    auto output = outputBuffer<float>(values.size());
 
     kernel.input = input;
     kernel.output = output;
@@ -269,17 +268,9 @@ auto tPrecompiledKernelRuns = test("Precompiled/aKernelLoadsItsBinaryAndRuns") =
     if (!kernel.isValid())
         return;
 
-    auto commands = device.makeCommandBuffer();
+    dispatchAndWait(kernel, values.size());
 
-    {
-        auto pass = commands.beginCompute();
-        pass.dispatch(kernel, values.size());
-    }
-
-    commands.commit();
-
-    auto result = Vector<float>(values.size());
-    output.read(result.data(), bytes);
+    auto result = readBack<float>(output, values.size());
 
     for (auto i = 0; i < values.size(); ++i)
         check(result[i] == values[i] * 3.f);

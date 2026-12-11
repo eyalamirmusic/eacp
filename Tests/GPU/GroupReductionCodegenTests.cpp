@@ -219,7 +219,7 @@ Vector<float>
     auto executor = CpuCompute::Executor {kernel.graph()};
     expectPlans(executor, location);
 
-    auto output = filledWith(outputCount, -1.f);
+    auto output = filled(outputCount, -1.f);
 
     auto bindings = CpuCompute::Bindings {};
     bindings.set(kernel.input, input);
@@ -663,7 +663,7 @@ auto tTwoDimensionalGroupRuns = test("GroupReduction/aTwoDGroupFoldsWhole/runs")
     auto executor = CpuCompute::Executor {kernel.graph()};
     expectPlans(executor);
 
-    auto output = filledWith(width * height, -1.f);
+    auto output = filled(width * height, -1.f);
 
     auto bindings = CpuCompute::Bindings {};
     bindings.set(kernel.input, input);

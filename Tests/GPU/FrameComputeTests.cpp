@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "Common.h"
 
 #include <cmath>
@@ -554,16 +555,7 @@ auto tVectorElementsRoundTrip = test("FrameCompute/vectorElementsRoundTrip") = [
     kernel.output = output;
     kernel.prepare();
 
-    {
-        auto commands = device.makeCommandBuffer();
-
-        {
-            auto pass = commands.beginCompute();
-            pass.dispatch(kernel, records);
-        }
-
-        commands.commit();
-    }
+    dispatchAndWait(kernel, records);
 
     float result[kernelCount] = {};
     output.read(result, sizeof(result));
@@ -655,16 +647,7 @@ auto tComputeWriteFollowsTheDevice =
     kernel.target = target;
     kernel.prepare();
 
-    {
-        auto commands = device.makeCommandBuffer();
-
-        {
-            auto pass = commands.beginCompute();
-            pass.dispatch(kernel, viewWidth, viewHeight);
-        }
-
-        commands.commit();
-    }
+    dispatchAndWait(kernel, viewWidth, viewHeight);
 
     std::uint8_t texels[viewWidth * viewHeight] = {};
     target.read(texels);
@@ -780,16 +763,7 @@ auto tGridDispatchCoversTheGrid = test("FrameCompute/gridDispatchCoversTheGrid")
     kernel.stride = (std::uint32_t) gridWidth;
     kernel.prepare();
 
-    {
-        auto commands = device.makeCommandBuffer();
-
-        {
-            auto pass = commands.beginCompute();
-            pass.dispatch(kernel, gridWidth, gridHeight);
-        }
-
-        commands.commit();
-    }
+    dispatchAndWait(kernel, gridWidth, gridHeight);
 
     float result[cells] = {};
     output.read(result, sizeof(result));
@@ -932,16 +906,7 @@ auto tSharedMemoryGroupSums = test("FrameCompute/sharedMemoryGroupSums") = []
     kernel.output = sums;
     kernel.prepare();
 
-    {
-        auto commands = device.makeCommandBuffer();
-
-        {
-            auto pass = commands.beginCompute();
-            pass.dispatch(kernel, count);
-        }
-
-        commands.commit();
-    }
+    dispatchAndWait(kernel, count);
 
     float result[groups] = {};
     sums.read(result, sizeof(result));
