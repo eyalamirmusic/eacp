@@ -51,12 +51,6 @@ struct MonitorHarness
         host.setRootComponent(monitor);
     }
 
-    void click(Point position)
-    {
-        host.mouseDown(mouseAt(position));
-        host.mouseUp(mouseAt(position));
-    }
-
     ComponentHost host;
     OnlineResourceMonitor monitor;
 };
@@ -114,7 +108,7 @@ auto tMonitorClickSelects = test("OnlineResourceMonitor/clickingARowSelectsIt") 
     check(!harness.monitor.getSelectedEntry().has_value());
 
     // The second row: rows start under the two-line header.
-    harness.click({hostWidth * 0.5f, 12.f + 44.f + 48.f + 24.f});
+    click(harness.host, {hostWidth * 0.5f, 12.f + 44.f + 48.f + 24.f});
 
     auto selected = harness.monitor.getSelectedEntry();
     check(selected.has_value());

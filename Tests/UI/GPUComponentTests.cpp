@@ -1,6 +1,5 @@
-#include <eacp/UI/UI.h>
+#include "Common.h"
 
-#include <eacp/Core/Maths/Maths.h>
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/Graphics/Window/Window.h>
@@ -8,7 +7,6 @@
 #include <NanoTest/NanoTest.h>
 
 #include <cmath>
-#include <memory>
 
 using namespace nano;
 using namespace eacp;
@@ -18,15 +16,6 @@ namespace GPUComponentTests
 {
 namespace
 {
-const auto blue = Color {0.f, 0.f, 1.f, 1.f};
-const auto red = Color {1.f, 0.f, 0.f, 1.f};
-const auto green = Color {0.f, 1.f, 0.f, 1.f};
-
-bool hasDevice()
-{
-    return GPU::Device::shared().isValid();
-}
-
 bool isColour(const eacp::Graphics::Image& image, int x, int y, const Color& c)
 {
     auto pixel = image.at(x, y);
@@ -39,16 +28,6 @@ bool isColour(const eacp::Graphics::Image& image, int x, int y, const Color& c)
 bool isEmpty(const eacp::Graphics::Image& image, int x, int y)
 {
     return image.at(x, y).a < 0.1f;
-}
-
-eacp::Graphics::MouseEvent mouseAt(Point position)
-{
-    auto event = eacp::Graphics::MouseEvent {};
-
-    event.pos = position;
-    event.downPos = position;
-
-    return event;
 }
 
 struct FrameReport
@@ -101,23 +80,21 @@ struct ClearComponent : GPUComponent
     MouseEvent lastWheel;
 };
 
-struct RestorableHost final : ComponentHost
+struct RestorableHost final : HostFor<Component>
 {
+    RestorableHost()
+        : HostFor(HostOptions {.background = Color::transparent()})
+    {
+        setBounds({0.f, 0.f, 100.f, 100.f});
+        resized();
+        setAnimationClockEnabled(false);
+    }
+
     using ComponentHost::deviceRestored;
 };
 
 struct Fixture
 {
-    Fixture()
-    {
-        host.setBackgroundColour({0.f, 0.f, 0.f, 0.f});
-        host.setBounds({0.f, 0.f, 100.f, 100.f});
-        host.resized();
-        host.setAnimationClockEnabled(false);
-        host.setRootComponent(root);
-    }
-
-    Component root;
     RestorableHost host;
 };
 } // namespace
@@ -131,7 +108,7 @@ auto tClearLandsInBounds =
     auto fixture = Fixture {};
     auto gpu = ClearComponent {};
 
-    fixture.root.addAndMakeVisible(gpu);
+    fixture.host.root.addAndMakeVisible(gpu);
     gpu.setBounds({20.f, 30.f, 40.f, 20.f});
 
     auto image = fixture.host.renderToImage(1.f);
@@ -166,16 +143,16 @@ auto tFrameAnswersForTheComponent =
     auto fixture = Fixture {};
     auto gpu = ClearComponent {};
 
-    fixture.root.addAndMakeVisible(gpu);
+    fixture.host.root.addAndMakeVisible(gpu);
     gpu.setBounds({20.f, 30.f, 40.f, 20.f});
 
     auto image = fixture.host.renderToImage(2.f);
 
     check(gpu.report.redirected);
     check(gpu.report.valid);
-    check(gpu.report.pixelSize.x == 80.f && gpu.report.pixelSize.y == 40.f,
+    check(gpu.report.pixelSize == Point {80.f, 40.f},
           "the component's pixels, not the host's 200x200");
-    check(gpu.report.logicalSize.x == 40.f && gpu.report.logicalSize.y == 20.f);
+    check(gpu.report.logicalSize == Point {40.f, 20.f});
     check(gpu.report.backingScale == 2.f);
     check(gpu.report.format == GPU::TextureFormat::BGRA8Unorm);
     check(isColour(image, 80, 80, blue), "and the host still composites it");
@@ -191,7 +168,7 @@ auto tCompositedWhereItSits =
     auto panel = Component {};
     auto gpu = ClearComponent {};
 
-    fixture.root.addAndMakeVisible(panel);
+    fixture.host.root.addAndMakeVisible(panel);
     panel.setBounds({10.f, 10.f, 60.f, 60.f});
     panel.addAndMakeVisible(gpu);
     gpu.setBounds({10.f, 10.f, 20.f, 20.f});
@@ -218,7 +195,7 @@ auto tClippedByParent = test("GPUComponent/isClippedByItsParent") = []
     auto parent = Component {};
     auto gpu = ClearComponent {};
 
-    fixture.root.addAndMakeVisible(parent);
+    fixture.host.root.addAndMakeVisible(parent);
     parent.setBounds({0.f, 0.f, 50.f, 50.f});
     parent.addAndMakeVisible(gpu);
     gpu.setBounds({25.f, 25.f, 50.f, 50.f});
@@ -240,7 +217,7 @@ auto tOpaqueAndTransparent =
     auto gpu = ClearComponent {};
 
     gpu.colour = {0.5f, 0.f, 0.f, 0.5f};
-    fixture.root.addAndMakeVisible(gpu);
+    fixture.host.root.addAndMakeVisible(gpu);
     gpu.setBounds({0.f, 0.f, 50.f, 50.f});
 
     auto opaque = fixture.host.renderToImage(1.f);
@@ -268,7 +245,7 @@ auto tOpacityComposites =
     auto fixture = Fixture {};
     auto gpu = ClearComponent {};
 
-    fixture.root.addAndMakeVisible(gpu);
+    fixture.host.root.addAndMakeVisible(gpu);
     gpu.setBounds({0.f, 0.f, 50.f, 50.f});
     fixture.host.renderToImage(1.f);
 
@@ -378,7 +355,7 @@ auto tDepthAndMultisample =
     auto fixture = Fixture {};
     auto scene = DepthScene {};
 
-    fixture.root.addAndMakeVisible(scene);
+    fixture.host.root.addAndMakeVisible(scene);
     scene.setBounds({20.f, 20.f, 50.f, 30.f});
 
     auto image = fixture.host.renderToImage(1.f);
@@ -399,7 +376,7 @@ auto tStencil = test("GPUComponent/aStencilPlaneComesWithItsDepthBuffer") = []
     auto gpu = ClearComponent {};
 
     gpu.setStencil(true);
-    fixture.root.addAndMakeVisible(gpu);
+    fixture.host.root.addAndMakeVisible(gpu);
     gpu.setBounds({0.f, 0.f, 10.f, 10.f});
     fixture.host.renderToImage(1.f);
 
@@ -545,7 +522,7 @@ auto tComputeThenDraw = test("GPUComponent/aComputePassFeedsTheDrawInOneRender")
     auto fixture = Fixture {};
     auto view = ComputeThenDrawView {};
 
-    fixture.root.addAndMakeVisible(view);
+    fixture.host.root.addAndMakeVisible(view);
     view.setBounds({10.f, 10.f, 20.f, 20.f});
 
     auto image = fixture.host.renderToImage(1.f);
@@ -565,8 +542,8 @@ auto tTreeOrder =
     auto first = ClearComponent {};
     auto second = Sampler {first};
 
-    fixture.root.addAndMakeVisible(first);
-    fixture.root.addAndMakeVisible(second);
+    fixture.host.root.addAndMakeVisible(first);
+    fixture.host.root.addAndMakeVisible(second);
     first.setBounds({0.f, 0.f, 20.f, 20.f});
     second.setBounds({50.f, 50.f, 20.f, 20.f});
     first.colour = green;
@@ -594,7 +571,7 @@ auto tRepaintAndContinuous =
     auto fixture = Fixture {};
     auto gpu = ClearComponent {};
 
-    fixture.root.addAndMakeVisible(gpu);
+    fixture.host.root.addAndMakeVisible(gpu);
     gpu.setBounds({0.f, 0.f, 20.f, 20.f});
     fixture.host.renderToImage(1.f);
 
@@ -623,7 +600,7 @@ auto tExactResize =
     auto fixture = Fixture {};
     auto gpu = ClearComponent {};
 
-    fixture.root.addAndMakeVisible(gpu);
+    fixture.host.root.addAndMakeVisible(gpu);
     gpu.setBounds({0.f, 0.f, 40.f, 20.f});
     fixture.host.renderToImage(1.f);
 
@@ -636,7 +613,7 @@ auto tExactResize =
     check(gpu.renders == 2);
     check(gpu.getLayer().getTexture().width() == 10, "shrunk, not kept");
     check(gpu.getLayer().getTexture().height() == 5);
-    check(gpu.report.pixelSize.x == 10.f && gpu.report.pixelSize.y == 5.f);
+    check(gpu.report.pixelSize == Point {10.f, 5.f});
     check(isColour(image, 5, 2, blue));
     check(isEmpty(image, 20, 2));
 
@@ -655,7 +632,7 @@ auto tCulled = test("GPUComponent/scrolledOutIsCulledAndRendersWhenBack") = []
     auto viewport = Component {};
     auto gpu = ClearComponent {};
 
-    fixture.root.addAndMakeVisible(viewport);
+    fixture.host.root.addAndMakeVisible(viewport);
     viewport.setBounds({0.f, 0.f, 50.f, 50.f});
     viewport.addAndMakeVisible(gpu);
     gpu.setBounds({0.f, 60.f, 20.f, 20.f});
@@ -686,7 +663,7 @@ auto tVisibleBounds = test("GPUComponent/reportsWhatOfItIsOnScreen") = []
     auto parent = Component {};
     auto gpu = ClearComponent {};
 
-    fixture.root.addAndMakeVisible(parent);
+    fixture.host.root.addAndMakeVisible(parent);
     parent.setBounds({0.f, 0.f, 50.f, 50.f});
     parent.addAndMakeVisible(gpu);
     gpu.setBounds({25.f, 30.f, 50.f, 50.f});
@@ -696,8 +673,7 @@ auto tVisibleBounds = test("GPUComponent/reportsWhatOfItIsOnScreen") = []
     auto visible = gpu.getVisibleBounds();
 
     check(gpu.isOnScreen());
-    check(visible.x == 0.f && visible.y == 0.f);
-    check(visible.w == 25.f && visible.h == 20.f, "cut by the parent");
+    check(visible == Rect {0.f, 0.f, 25.f, 20.f}, "cut by the parent");
 
     gpu.setBounds({60.f, 0.f, 50.f, 50.f});
     fixture.host.renderToImage(1.f);
@@ -725,7 +701,7 @@ auto tHidden = test("GPUComponent/aHiddenOneIsNotRenderedAndKeepsItsTexture") = 
     auto page = Component {};
     auto gpu = ClearComponent {};
 
-    fixture.root.addAndMakeVisible(page);
+    fixture.host.root.addAndMakeVisible(page);
     page.setBounds({0.f, 0.f, 50.f, 50.f});
     page.addAndMakeVisible(gpu);
     gpu.setBounds({0.f, 0.f, 20.f, 20.f});
@@ -770,7 +746,7 @@ auto tCountsAreDisjoint =
     auto onHiddenPage = ClearComponent {};
     auto culledOnHiddenPage = ClearComponent {};
 
-    fixture.root.addAndMakeVisible(viewport);
+    fixture.host.root.addAndMakeVisible(viewport);
     viewport.setBounds({0.f, 0.f, 50.f, 50.f});
     viewport.addChildren({shown, scrolledOut, zeroSize, hiddenItself});
     shown.setBounds({0.f, 0.f, 10.f, 10.f});
@@ -779,7 +755,7 @@ auto tCountsAreDisjoint =
     hiddenItself.setBounds({30.f, 0.f, 10.f, 10.f});
     hiddenItself.setVisible(false);
 
-    fixture.root.addAndMakeVisible(page);
+    fixture.host.root.addAndMakeVisible(page);
     page.setBounds({0.f, 50.f, 50.f, 50.f});
     page.addChildren({onHiddenPage, culledOnHiddenPage});
     onHiddenPage.setBounds({0.f, 0.f, 10.f, 10.f});
@@ -850,7 +826,7 @@ auto tTargetChanged =
     auto fixture = Fixture {};
     auto gpu = TargetWatcher {};
 
-    fixture.root.addAndMakeVisible(gpu);
+    fixture.host.root.addAndMakeVisible(gpu);
     gpu.setBounds({0.f, 0.f, 20.f, 20.f});
 
     fixture.host.renderToImage(1.f);
@@ -897,7 +873,7 @@ auto tGpuTimingOff = test("GPUComponent/gpuTimingIsOffAndZeroByDefault") = []
     auto fixture = Fixture {};
     auto gpu = ClearComponent {};
 
-    fixture.root.addAndMakeVisible(gpu);
+    fixture.host.root.addAndMakeVisible(gpu);
     gpu.setBounds({0.f, 0.f, 20.f, 20.f});
 
     for (auto frame = 0; frame < 4; ++frame)
@@ -922,7 +898,7 @@ auto tGpuTimingOn = test("GPUComponent/gpuTimingSumsTheComponentsOwnPasses") = [
     auto timed = ClearComponent {};
     auto untimed = ClearComponent {};
 
-    fixture.root.addChildren({timed, untimed});
+    fixture.host.root.addChildren({timed, untimed});
     timed.setBounds({0.f, 0.f, 50.f, 50.f});
     untimed.setBounds({50.f, 0.f, 50.f, 50.f});
     timed.setGpuTiming(true);
@@ -990,7 +966,7 @@ auto tCaptured =
     auto panel = CapturedPanel {};
     auto gpu = ClearComponent {};
 
-    fixture.root.addAndMakeVisible(panel);
+    fixture.host.root.addAndMakeVisible(panel);
     panel.setBounds({10.f, 10.f, 60.f, 60.f});
     panel.content.addAndMakeVisible(gpu);
     gpu.setBounds({10.f, 10.f, 20.f, 20.f});
@@ -1024,7 +1000,7 @@ auto tBackingScale = test("GPUComponent/aScaleChangeIsReportedAndRendersAgain") 
     auto onScale = [&reported](float scale) { reported = scale; };
 
     gpu.onBackingScaleChanged = onScale;
-    fixture.root.addAndMakeVisible(gpu);
+    fixture.host.root.addAndMakeVisible(gpu);
     gpu.setBounds({0.f, 0.f, 20.f, 20.f});
 
     fixture.host.renderToImage(1.f);
@@ -1049,7 +1025,7 @@ auto tContinuousTicksUntilRemoved =
     gpu.setContinuous(true);
     check(!gpu.isAnimating(), "nothing to tick it outside a host");
 
-    fixture.root.addAndMakeVisible(gpu);
+    fixture.host.root.addAndMakeVisible(gpu);
     gpu.setBounds({0.f, 0.f, 20.f, 20.f});
 
     check(fixture.host.isAnimating(), "joining the host starts the clock");
@@ -1070,14 +1046,14 @@ auto tContinuousTicksUntilRemoved =
     fixture.host.renderToImage(1.f);
     check(gpu.renders == 2, "an update asks for a render");
 
-    fixture.root.removeChildComponent(gpu);
+    fixture.host.root.removeChildComponent(gpu);
 
     check(!fixture.host.isAnimating());
 
     fixture.host.advanceAnimations(0.5);
     check(gpu.updates == 2, "and a removed one is not ticked");
 
-    fixture.root.addAndMakeVisible(gpu);
+    fixture.host.root.addAndMakeVisible(gpu);
     check(fixture.host.isAnimating(), "added back, it resumes");
 
     gpu.setContinuous(false);
@@ -1097,8 +1073,8 @@ auto tReparent = test("GPUComponent/aReparentedContinuousComponentResumes") = []
     auto second = Component {};
     auto gpu = ClearComponent {};
 
-    fixture.root.addAndMakeVisible(first);
-    fixture.root.addAndMakeVisible(second);
+    fixture.host.root.addAndMakeVisible(first);
+    fixture.host.root.addAndMakeVisible(second);
     first.setBounds({0.f, 0.f, 50.f, 50.f});
     second.setBounds({50.f, 50.f, 50.f, 50.f});
 
@@ -1122,7 +1098,7 @@ auto tReparent = test("GPUComponent/aReparentedContinuousComponentResumes") = []
     detached.addAndMakeVisible(gpu);
     check(!gpu.isAnimating(), "a subtree outside the host has no clock");
 
-    fixture.root.addAndMakeVisible(detached);
+    fixture.host.root.addAndMakeVisible(detached);
     check(gpu.isAnimating(), "until the subtree joins it");
 };
 
@@ -1136,7 +1112,7 @@ auto tCulledContinuous =
     auto viewport = Component {};
     auto gpu = ClearComponent {};
 
-    fixture.root.addAndMakeVisible(viewport);
+    fixture.host.root.addAndMakeVisible(viewport);
     viewport.setBounds({0.f, 0.f, 50.f, 50.f});
     viewport.addAndMakeVisible(gpu);
     gpu.setBounds({0.f, 80.f, 20.f, 20.f});
@@ -1183,7 +1159,7 @@ auto tMaxFps = test("GPUComponent/maxFpsPacesUpdates") = []
     auto fixture = Fixture {};
     auto gpu = ClearComponent {};
 
-    fixture.root.addAndMakeVisible(gpu);
+    fixture.host.root.addAndMakeVisible(gpu);
     gpu.setBounds({0.f, 0.f, 20.f, 20.f});
     gpu.setMaxFps(60);
     gpu.setContinuous(true);
@@ -1209,9 +1185,9 @@ auto tDeletedWhileContinuous =
         return;
 
     auto fixture = Fixture {};
-    auto gpu = std::make_unique<ClearComponent>();
+    auto gpu = makeOwned<ClearComponent>();
 
-    fixture.root.addAndMakeVisible(*gpu);
+    fixture.host.root.addAndMakeVisible(*gpu);
     gpu->setBounds({0.f, 0.f, 20.f, 20.f});
     gpu->setContinuous(true);
     fixture.host.advanceAnimations(0.1);
@@ -1288,7 +1264,7 @@ auto tRenderNow = test("GPUComponent/renderNowRendersOrLeavesItToTheNextFrame") 
     auto fixture = Fixture {};
     auto gpu = ClearComponent {};
 
-    fixture.root.addAndMakeVisible(gpu);
+    fixture.host.root.addAndMakeVisible(gpu);
     gpu.setBounds({0.f, 0.f, 20.f, 20.f});
     fixture.host.renderToImage(1.f);
 
@@ -1311,7 +1287,7 @@ auto tDeviceRestored =
     auto onRestored = [&restored] { ++restored; };
 
     gpu.onDeviceRestored = onRestored;
-    fixture.root.addAndMakeVisible(gpu);
+    fixture.host.root.addAndMakeVisible(gpu);
     gpu.setBounds({10.f, 10.f, 20.f, 20.f});
     fixture.host.renderToImage(1.f);
 
@@ -1335,7 +1311,7 @@ auto tDeviceRestoredChangesTheTarget =
     auto fixture = Fixture {};
     auto gpu = TargetWatcher {};
 
-    fixture.root.addAndMakeVisible(gpu);
+    fixture.host.root.addAndMakeVisible(gpu);
     gpu.setBounds({10.f, 10.f, 20.f, 20.f});
     fixture.host.renderToImage(1.f);
 
@@ -1376,7 +1352,7 @@ auto tCopyDrawableCopiesTheComponent =
     auto fixture = Fixture {};
     auto gpu = Copier {};
 
-    fixture.root.addAndMakeVisible(gpu);
+    fixture.host.root.addAndMakeVisible(gpu);
     gpu.setBounds({0.f, 0.f, 8.f, 4.f});
 
     fixture.host.renderToImage(1.f);
@@ -1399,7 +1375,7 @@ auto tInput = test("GPUComponent/rawDeltaPressureAndScrollPhaseReachIt") = []
     auto fixture = Fixture {};
     auto gpu = ClearComponent {};
 
-    fixture.root.addAndMakeVisible(gpu);
+    fixture.host.root.addAndMakeVisible(gpu);
     gpu.setBounds({10.f, 10.f, 50.f, 50.f});
 
     fixture.host.mouseDown(mouseAt({20.f, 20.f}));
@@ -1411,10 +1387,10 @@ auto tInput = test("GPUComponent/rawDeltaPressureAndScrollPhaseReachIt") = []
     drag.pressure = 0.25f;
     fixture.host.mouseDragged(drag);
 
-    check(gpu.lastDrag.rawDelta.x == 11.f && gpu.lastDrag.rawDelta.y == -7.f);
+    check(gpu.lastDrag.rawDelta == Point {11.f, -7.f});
     check(gpu.lastDrag.delta.x == 5.f);
     check(gpu.lastDrag.pressure == 0.25f);
-    check(gpu.lastDrag.position.x == 15.f && gpu.lastDrag.position.y == 12.f);
+    check(gpu.lastDrag.position == Point {15.f, 12.f});
 
     fixture.host.mouseUp(drag);
 

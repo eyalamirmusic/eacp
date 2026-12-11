@@ -29,7 +29,7 @@ struct Painted final : UI::Component
         g.setColour(UI::Color {0.2f, 0.4f, 0.8f, 1.f});
         g.fillRoundedRect(getLocalBounds(), 6.f);
 
-        g.setColour(UI::Color {1.f, 1.f, 1.f, 1.f});
+        g.setColour(UI::Color::white());
         g.drawText("exit", getLocalBounds(), UI::Justification::Centred);
     }
 };
@@ -38,21 +38,18 @@ struct Editor
 {
     Editor()
     {
-        host.setRootComponent(root);
-
         auto options = Graphics::WindowOptions {
             .title = "ExitHarness", .width = 240, .height = 160};
 
-        window = std::make_unique<Graphics::Window>(host, options);
+        window = makeOwned<Graphics::Window>(host, options);
         window->setVisible(true);
 
         // A frame through the shared device, so its process-wide half is up.
         host.renderToImage(1.f);
     }
 
-    Painted root;
-    UI::ComponentHost host;
-    std::unique_ptr<Graphics::Window> window;
+    UI::HostFor<Painted> host;
+    OwningPointer<Graphics::Window> window;
 };
 
 Editor* editor = nullptr;
