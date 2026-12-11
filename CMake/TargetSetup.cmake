@@ -61,10 +61,10 @@ endif ()
 #
 # DESCRIPTION is one line saying what the app shows, kept as the target's
 # EACP_APP_DESCRIPTION property; the web page and gallery are what read it. On the web
-# the app is also an eacp_web_executable, given NESTED_PUMP, CONSOLE and
-# COMPANION, which only that branch reads (CMake/Web.cmake).
+# the app is also an eacp_web_executable, given NESTED_PUMP, CONSOLE, THREADS
+# and COMPANION, which only that branch reads (CMake/Web.cmake).
 function(eacp_add_app target)
-    cmake_parse_arguments(APP "NESTED_PUMP;CONSOLE"
+    cmake_parse_arguments(APP "NESTED_PUMP;CONSOLE;THREADS"
             "BUNDLE_ID;DISPLAY_NAME;VERSION;VERSION_CODE;ICON;ORIENTATION;DESCRIPTION;COMPANION"
             "PERMISSIONS" ${ARGN})
 
@@ -107,7 +107,7 @@ function(eacp_add_app target)
     if (EMSCRIPTEN)
         set(web_arguments "")
 
-        foreach (flag NESTED_PUMP CONSOLE)
+        foreach (flag NESTED_PUMP CONSOLE THREADS)
             if (APP_${flag})
                 list(APPEND web_arguments ${flag})
             endif ()

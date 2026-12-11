@@ -164,7 +164,7 @@ auto tUnknownKeysIgnored = test("GameInput/keysOutsideTheTableAreIgnored") = []
 
 auto tManyProducers = test("GameInput/manyProducerThreadsLoseNoMovement") = []
 {
-    if constexpr (!eacp::Platform::hasThreads())
+    if (!eacp::Platform::hasThreads())
         return;
 
     constexpr auto threadCount = 4;
@@ -462,7 +462,7 @@ auto tManyGamepads = test("GameInput/eightGamepadsFitAndTheNinthIsIgnored") = []
 auto tRacingProducersLeaveNothingStuck =
     test("GameInput/racingProducersOnOneKeyLeaveNothingStuck") = []
 {
-    if constexpr (!eacp::Platform::hasThreads())
+    if (!eacp::Platform::hasThreads())
         return;
 
     constexpr auto threadCount = 3;

@@ -87,12 +87,19 @@ constexpr bool isWeb()
     return current() == OS::Web;
 }
 
-// Whether a Thread can run a body. The web build is single-threaded: a page is
-// a guest on the browser's one loop, so Thread::start refuses and a ThreadPool
-// runs its work on the main thread. EACP_HAS_THREADS in CMake.
-constexpr bool hasThreads()
+// The web's answer, which the executable picks at link time: eacp-core's weak
+// one-thread default, or eacp-web-threads (WebThreadMode-*-Web.cpp).
+bool webHasThreads();
+
+// Whether a Thread can run a body. A one-thread web executable is a guest on
+// the browser's one loop, so Thread::start refuses and a ThreadPool runs its
+// work on the main thread. Not constexpr: on the web the link decides.
+inline bool hasThreads()
 {
-    return !isWeb();
+    if constexpr (isWeb())
+        return webHasThreads();
+    else
+        return true;
 }
 
 // Apple || Linux family || Web. The web counts because Emscripten's musl is the

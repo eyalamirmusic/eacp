@@ -157,7 +157,7 @@ auto tThenInvokesErrorCallback = test("Async/then/invokesErrorCallback") = []
 auto tWorkerThreadResolvesViaCallAsync =
     test("Async/waitFor/workerThreadResolves") = []
 {
-    if constexpr (!eacp::Platform::hasThreads())
+    if (!eacp::Platform::hasThreads())
         return;
 
     auto promise = AsyncPromise<int>();

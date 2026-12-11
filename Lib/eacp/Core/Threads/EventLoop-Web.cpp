@@ -2,6 +2,7 @@
 #include "CallAfter.h"
 #include "EventLoop.h"
 #include "ThreadPool.h"
+#include "WebThreadMode-Web.h"
 #include "../App/App.h"
 #include "../Utils/Console.h"
 #include "../Utils/Logging.h"
@@ -17,7 +18,7 @@
 #include <optional>
 #include <stdexcept>
 
-// One thread, and the loop is the browser's (or node's): callAsync queues the
+// The loop is the main thread's, and the browser's (or node's): callAsync queues the
 // work and schedules one drain on a later turn of that loop. run() does not
 // return: it unwinds the caller's stack back to the browser, as an exception
 // would, with the runtime kept alive; quit() then does the teardown run<T>()
@@ -291,6 +292,7 @@ void EventLoop::run()
     if (!eacpWebHasNestedPump())
     {
         scheduleDrainIfPending(loop);
+        WebThreadMode::holdRootLoopOpen();
         emscripten_exit_with_live_runtime();
     }
 
@@ -335,6 +337,12 @@ bool EventLoop::runFor(Time::MS timeout)
 
 void EventLoop::quit()
 {
+    if (!WebThreadMode::isMainThread())
+    {
+        WebThreadMode::runOnMainThread([this] { quit(); });
+        return;
+    }
+
     auto& loop = getLoop();
 
     if (eacpWebHasNestedPump())
@@ -352,13 +360,28 @@ void EventLoop::quit()
 // quit() does that.
 void stopEventLoop()
 {
+    if (!WebThreadMode::isMainThread())
+    {
+        WebThreadMode::runOnMainThread([] { stopEventLoop(); });
+        return;
+    }
+
     auto& loop = getLoop();
     loop.stopRequested = true;
     scheduleDrain(loop);
 }
 
+// The loop's state is the main thread's alone: a worker's call reaches it
+// through the main thread's own queue (WebThreadMode-Web.h).
 void EventLoop::call(Callback func)
 {
+    if (!WebThreadMode::isMainThread())
+    {
+        WebThreadMode::runOnMainThread([this, func = std::move(func)]
+                                       { call(func); });
+        return;
+    }
+
     auto& loop = getLoop();
     loop.queue.add(std::move(func));
     scheduleDrain(loop);
@@ -371,6 +394,13 @@ void scheduleStartup(const Callback& func)
 
 void callAfter(Time::MS delay, Callback func)
 {
+    if (!WebThreadMode::isMainThread())
+    {
+        WebThreadMode::runOnMainThread([delay, func = std::move(func)]
+                                       { callAfter(delay, func); });
+        return;
+    }
+
     if (delay.count <= 0)
     {
         callAsync(func);

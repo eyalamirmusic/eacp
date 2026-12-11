@@ -161,7 +161,7 @@ void BuildRunner::startRun()
         Threads::callAsync(deliver);
     };
 
-    if constexpr (Platform::hasThreads())
+    if (Platform::hasThreads())
         worker.start(work);
     else
         Threads::callAsync(work);

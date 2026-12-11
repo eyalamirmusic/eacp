@@ -131,7 +131,7 @@ inline bool runOnThreads(const Executor& executor,
                 failures.fetch_add(1);
         };
 
-        if constexpr (Platform::hasThreads())
+        if (Platform::hasThreads())
             threads.create(runRange);
         else
             runRange();

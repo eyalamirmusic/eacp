@@ -185,7 +185,7 @@ auto tRestartWithoutFactoryIsSafe = test("App/restartIsNoOpWhenFactoryIsEmpty") 
 
 auto tRestartFromAnyThread = test("App/restartIsSafeFromBackgroundThread") = []
 {
-    if constexpr (!eacp::Platform::hasThreads())
+    if (!eacp::Platform::hasThreads())
         return;
 
     resetAppState();

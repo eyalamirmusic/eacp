@@ -135,7 +135,7 @@ auto tTwoDevicesRunIndependently = test("GPU/twoDevicesRunIndependently") = []
 auto tSharedDeviceStaysWithTheMainThread =
     test("GPU/sharedDeviceStaysWithTheMainThread") = []
 {
-    if constexpr (!Platform::hasThreads())
+    if (!Platform::hasThreads())
         return;
 
     if (!Device::shared().isValid())
@@ -159,7 +159,7 @@ auto tSharedDeviceStaysWithTheMainThread =
 // pools, its buffers - was made on that thread and dies there.
 auto tDeviceRunsOnAWorkerThread = test("GPU/deviceRunsOnAWorkerThread") = []
 {
-    if constexpr (!Platform::hasThreads())
+    if (!Platform::hasThreads())
         return;
 
     if (!Device::shared().isValid())
@@ -194,7 +194,7 @@ auto tDeviceRunsOnAWorkerThread = test("GPU/deviceRunsOnAWorkerThread") = []
 // window to land in.
 auto tWorkerDevicesRunConcurrently = test("GPU/workerDevicesRunConcurrently") = []
 {
-    if constexpr (!Platform::hasThreads())
+    if (!Platform::hasThreads())
         return;
 
     if (!Device::shared().isValid())

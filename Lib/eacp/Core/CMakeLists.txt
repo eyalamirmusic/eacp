@@ -161,6 +161,7 @@ elseif (EMSCRIPTEN)
             Threads/EventLoop-Web.cpp
             Threads/ThreadUtils-Web.cpp
             Threads/Timer-Web.cpp
+            Threads/WebThreadMode-NoThreads-Web.cpp
             Utils/Environment-Posix.cpp
             Utils/FilePath-Linux.cpp
             Utils/Files-Web.cpp
@@ -176,6 +177,25 @@ elseif (EMSCRIPTEN)
     target_link_libraries(eacp-core-nested-pump PUBLIC eacp-core)
     target_link_options(eacp-core-nested-pump INTERFACE -sJSPI)
     set_default_target_setting(eacp-core-nested-pump)
+
+    # The thread mode, picked the same way: eacp-core's weak one-thread
+    # answers (WebThreadMode-Web.h) unless the executable links this, which
+    # replaces them and links it with -pthread. eacp-core, compiled with
+    # atomics (EACP_WEB_ATOMICS), is the same library in both.
+    add_library(eacp-web-threads OBJECT Threads/WebThreadMode-Threads-Web.cpp)
+    target_link_libraries(eacp-web-threads PUBLIC eacp-core)
+    target_link_options(eacp-web-threads INTERFACE -pthread
+            -sPTHREAD_POOL_SIZE=${EACP_WEB_PTHREAD_POOL_SIZE})
+    set_default_target_setting(eacp-web-threads)
+
+    # What a consumer's own objects need to link with these: wasm's exceptions
+    # in every object, and atomics for a -pthread link.
+    target_compile_options(eacp-core INTERFACE -fwasm-exceptions)
+    target_link_options(eacp-core INTERFACE -fwasm-exceptions)
+
+    if (EACP_WEB_ATOMICS)
+        target_compile_options(eacp-core INTERFACE -matomics -mbulk-memory)
+    endif ()
 elseif (UNIX AND NOT APPLE)
     target_sources(eacp-core PRIVATE
             App/Alert-Default.cpp

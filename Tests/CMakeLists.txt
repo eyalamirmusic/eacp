@@ -209,6 +209,21 @@ if (EMSCRIPTEN)
         eacp_web_add_example_tests(${example})
     endforeach ()
 
+    # The thread modes from one eacp-core. The THREADS one under node alone:
+    # a page needs cross-origin isolation for SharedArrayBuffer, which
+    # Launch.mjs does not serve yet.
+    eacp_web_add_example_tests(WebNoThreadsHarness)
+
+    if (TARGET WebThreadsHarness)
+        eacp_web_launch_command(command WebThreadsHarness node)
+        add_test(NAME WebThreadsHarness
+                COMMAND ${command}
+                WORKING_DIRECTORY "$<TARGET_FILE_DIR:WebThreadsHarness>")
+        set_tests_properties(WebThreadsHarness PROPERTIES
+                FAIL_REGULAR_EXPRESSION "Aborted;aborted:;Assertion failed;FAIL"
+                TIMEOUT 60)
+    endif ()
+
     # Every windowed demo of the web's Gallery, in headless Chrome alone: run
     # for three seconds, it must report no error and present a frame of more
     # than one colour (eacp_web_add_app_tests RUN_FOR). A demo added to the

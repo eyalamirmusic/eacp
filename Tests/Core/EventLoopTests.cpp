@@ -56,7 +56,7 @@ auto tTimeoutReturnsFalse = test("EventLoop/runUntil/timeoutReturnsFalse") = []
 auto tWorkerThreadFlipsPredicate =
     test("EventLoop/runUntil/workerThreadFlipsPredicate") = []
 {
-    if constexpr (!eacp::Platform::hasThreads())
+    if (!eacp::Platform::hasThreads())
         return;
 
     auto flag = false;
@@ -268,7 +268,7 @@ auto tFlushRunsEarlierCallbacksInOrder =
 auto tFlushRunsCallbacksPostedFromAWorker =
     test("EventLoop/flush/runsCallbacksPostedFromAWorker") = []
 {
-    if constexpr (!eacp::Platform::hasThreads())
+    if (!eacp::Platform::hasThreads())
         return;
 
     constexpr auto count = 200;

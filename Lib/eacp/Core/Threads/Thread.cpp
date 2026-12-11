@@ -98,7 +98,7 @@ void Thread::start(const Callback& body)
 {
     join();
 
-    if constexpr (!Platform::hasThreads())
+    if (!Platform::hasThreads())
     {
         threadReportNoThreads();
         return;
@@ -266,7 +266,7 @@ void launch(const Callback& body, const ThreadOptions& options)
 {
     // With no threads the body runs on the main loop instead, as every
     // fire-and-forget job did before launch() existed (Platform::hasThreads).
-    if constexpr (!Platform::hasThreads())
+    if (!Platform::hasThreads())
     {
         callAsync([body] { launchRunBody(body); });
         return;

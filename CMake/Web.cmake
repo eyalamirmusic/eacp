@@ -8,6 +8,20 @@
 add_compile_options(-fwasm-exceptions)
 add_link_options(-fwasm-exceptions)
 
+# Atomics and bulk memory in every object, which is what -pthread turns on at
+# compile time, so one build of the libraries links into both one-thread and
+# -pthread executables (THREADS on eacp_web_executable): wasm-ld refuses a
+# shared-memory link with any object compiled without them, while a one-thread
+# link takes them, atomics on unshared memory being valid wasm.
+option(EACP_WEB_ATOMICS "Compile the web build with atomics, for THREADS apps" ON)
+
+if (EACP_WEB_ATOMICS)
+    add_compile_options(-matomics -mbulk-memory)
+endif ()
+
+set(EACP_WEB_PTHREAD_POOL_SIZE 4 CACHE STRING
+        "Workers a THREADS web executable starts with (-sPTHREAD_POOL_SIZE)")
+
 # A browser-capable executable's wasm embedded in its .js (-sSINGLE_FILE=1), so
 # its page, and the gallery, run from a file:// URL with no server. OFF keeps
 # the .wasm beside the .js, which a page can fetch only over http.
@@ -387,9 +401,25 @@ endfunction()
 # NESTED_PUMP links eacp-core-nested-pump, and with it JSPI, so blocking code
 # written for the other platforms - httpRequest, OnlineResource::fetch, a
 # runEventLoopFor in main() - runs unchanged, on an engine that has JSPI only.
+#
+# THREADS links eacp-web-threads, and with it -pthread: Thread and ThreadPool
+# get real threads, and a worker's callAsync reaches the main thread. Such an
+# executable needs SharedArrayBuffer (a page served cross-origin isolated), so
+# its wasm is never embedded in its .js.
 function(eacp_web_executable target)
-    cmake_parse_arguments(WEB "NODE_FILESYSTEM;NESTED_PUMP;CONSOLE;NO_GALLERY"
+    cmake_parse_arguments(WEB
+            "NODE_FILESYSTEM;NESTED_PUMP;CONSOLE;NO_GALLERY;THREADS"
             "COMPANION;DESCRIPTION" "ARGUMENTS" ${ARGN})
+
+    if (WEB_THREADS)
+        if (NOT EACP_WEB_ATOMICS)
+            message(FATAL_ERROR "eacp: ${target} is THREADS, which needs "
+                    "EACP_WEB_ATOMICS on")
+        endif ()
+
+        target_link_libraries(${target} PRIVATE eacp-web-threads)
+        set_target_properties(${target} PROPERTIES EACP_WEB_THREADS TRUE)
+    endif ()
 
     if (WEB_NESTED_PUMP)
         target_link_libraries(${target} PRIVATE eacp-core-nested-pump)
@@ -411,7 +441,7 @@ function(eacp_web_executable target)
         return()
     endif ()
 
-    if (EACP_WEB_SINGLE_FILE)
+    if (EACP_WEB_SINGLE_FILE AND NOT WEB_THREADS)
         target_link_options(${target} PRIVATE -sSINGLE_FILE=1)
     endif ()
 

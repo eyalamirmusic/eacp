@@ -378,4 +378,16 @@ if (EMSCRIPTEN)
     add_executable(ThrowFromMainHarness ThrowFromMainHarness-Web.cpp)
     target_link_libraries(ThrowFromMainHarness PRIVATE eacp-core)
     eacp_web_executable(ThrowFromMainHarness NESTED_PUMP NO_GALLERY)
+
+    # One source, one eacp-core, both thread modes picked at link time
+    # (Tests/CMakeLists.txt registers them).
+    add_executable(WebNoThreadsHarness WebThreadModeHarness-Web.cpp)
+    target_link_libraries(WebNoThreadsHarness PRIVATE eacp-core)
+    eacp_web_executable(WebNoThreadsHarness NO_GALLERY)
+
+    if (EACP_WEB_ATOMICS)
+        add_executable(WebThreadsHarness WebThreadModeHarness-Web.cpp)
+        target_link_libraries(WebThreadsHarness PRIVATE eacp-core)
+        eacp_web_executable(WebThreadsHarness THREADS NO_GALLERY)
+    endif ()
 endif ()

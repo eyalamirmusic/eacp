@@ -109,7 +109,7 @@ auto tCoroChainsMultipleAwaits = test("Async/coro/chainsMultipleAwaits") = []
 
 auto tCoroResumesAfterWorkerThread = test("Async/coro/resumesAfterWorkerThread") = []
 {
-    if constexpr (!eacp::Platform::hasThreads())
+    if (!eacp::Platform::hasThreads())
         return;
 
     auto producer = AsyncPromise<int>();
