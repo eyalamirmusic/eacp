@@ -30,32 +30,6 @@ namespace
 constexpr auto imageSize = 4;
 constexpr auto texelCount = imageSize * imageSize;
 
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void runFrame(std::function<void(Frame&)> draw)
-{
-    auto view = FrameRunner {};
-    view.draw = std::move(draw);
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-    view.renderToImage(1.f);
-}
-
 ComputePipeline makeKernel(
     ShaderTwins twins,
     const std::source_location& location = std::source_location::current())
@@ -100,39 +74,6 @@ constexpr WrittenFormat floatFormats[] = {
     {TextureFormat::RGBA32Float, "rgba32f", 4, "rgba32float"},
 };
 
-float channelOf(TextureFormat format, const std::uint8_t* texel, int channel)
-{
-    switch (format)
-    {
-        case TextureFormat::R8Unorm:
-        case TextureFormat::RG8Unorm:
-        case TextureFormat::RGBA8Unorm:
-            return (float) texel[channel] / 255.f;
-
-        case TextureFormat::R16Float:
-        case TextureFormat::RG16Float:
-        case TextureFormat::RGBA16Float:
-        {
-            auto bits = std::uint16_t {};
-            std::memcpy(&bits, texel + channel * 2, sizeof(bits));
-            return halfToFloat(bits);
-        }
-
-        case TextureFormat::R16Unorm:
-        {
-            auto bits = std::uint16_t {};
-            std::memcpy(&bits, texel + channel * 2, sizeof(bits));
-            return (float) bits / 65535.f;
-        }
-
-        default:
-        {
-            auto value = 0.f;
-            std::memcpy(&value, texel + channel * 4, sizeof(value));
-            return value;
-        }
-    }
-}
 
 // Texel (x, y) gets a = (x + 4y + 1) / 255 and b = (3x + 2) / 255: a value of
 // its own in every texel, and one an 8-bit channel holds exactly.
@@ -424,20 +365,6 @@ bool holdsHalfAndHalf(const Vector<float>& values, float left)
 }
 
 // A 6 x 1 target, column n sampling the cube along face n's axis.
-struct PositionVertex
-{
-    float position[2];
-};
-
-constexpr PositionVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 std::uint32_t faceColor(int face)
 {
     return 0xff000000u | ((std::uint32_t) 64 << 16)
@@ -474,7 +401,7 @@ std::uint32_t packColor(const float* rgba)
 auto tKernelImageDeviceAnswers =
     test("KernelImage/theDeviceSaysWhichFormatsAKernelWrites") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto& device = Device::shared();
@@ -517,7 +444,7 @@ auto tKernelImageDeviceAnswers =
 auto tKernelImageWritesEachFormat =
     test("KernelImage/aKernelWritesEveryFormatTheDeviceTakes") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     for (const auto& written: floatFormats)
@@ -546,7 +473,7 @@ auto tKernelImageWritesEachFormat =
 auto tKernelImageWritesIntegers =
     test("KernelImage/aKernelWritesAnIntegerImage") = []
 {
-    if (!canTest() || !Device::shared().supportsComputeWrite(TextureFormat::R32Uint))
+    if (!hasDevice() || !Device::shared().supportsComputeWrite(TextureFormat::R32Uint))
         return;
 
     auto texture = makeImage(TextureFormat::R32Uint);
@@ -567,7 +494,7 @@ auto tKernelImageWritesIntegers =
 auto tKernelImageReadWrite =
     test("KernelImage/aKernelReadsAndWritesATexelThroughOneBind") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     for (const auto& written: readWriteFormats)
@@ -624,7 +551,7 @@ auto tKernelImageReadWrite =
 
 auto tKernelImageReadsDepth = test("KernelImage/aKernelReadsATargetsDepth") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto scene =
@@ -657,7 +584,7 @@ auto tKernelImageReadsDepth = test("KernelImage/aKernelReadsATargetsDepth") = []
 auto tKernelImageReadsDepthLayer =
     test("KernelImage/aKernelReadsOneLayerOfAnArraysDepth") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto scene =
@@ -698,7 +625,7 @@ auto tKernelImageReadsDepthLayer =
 auto tKernelImageCubeAsArray =
     test("KernelImage/aKernelWritesACubeAsAnArrayAndADrawSamplesIt") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto descriptor = TextureDescriptor {};
@@ -730,7 +657,7 @@ auto tKernelImageCubeAsArray =
     pipelineDescriptor.library = &library;
     pipelineDescriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
     pipelineDescriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
-    pipelineDescriptor.vertexLayout.stride = sizeof(PositionVertex);
+    pipelineDescriptor.vertexLayout.stride = sizeof(QuadVertex);
 
     auto sampleCube = Device::shared().makeRenderPipeline(pipelineDescriptor);
     auto quad = Device::shared().makeBuffer(fullQuad, sizeof(fullQuad));
@@ -770,11 +697,7 @@ auto tKernelImageCubeAsArray =
 
     for (auto face = 0; face < 6; ++face)
     {
-        auto pixels = Vector<std::uint32_t> {};
-        pixels.resize(texelCount);
-        cube.readSubresource(TextureRegion::wholeLevel(0, face), pixels.data());
-
-        for (auto pixel: pixels)
+        for (auto pixel: readLevel(cube, 0, face))
             check(isNear(pixel, faceColor(face)));
 
         check(isNear(sampled[(std::size_t) face], faceColor(face)));
@@ -852,7 +775,7 @@ bool eachSliceReadsAs2D(TextureType kind, int layers, int nearSlice)
 auto tKernelImageDepthSliceOfArray =
     test("KernelImage/aKernelReadsOneLayerOfAnArraysDepthAs2D") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     check(eachSliceReadsAs2D(TextureType::TwoDArray, 3, 1));
@@ -861,7 +784,7 @@ auto tKernelImageDepthSliceOfArray =
 auto tKernelImageDepthSliceOfCube =
     test("KernelImage/aKernelReadsOneFaceOfACubesDepthAs2D") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     check(eachSliceReadsAs2D(TextureType::Cube, 1, 4));
@@ -872,7 +795,7 @@ auto tKernelImageDepthSliceOfCube =
 auto tKernelImageFragmentDepthSlice =
     test("KernelImage/aFragmentShaderReadsOneLayerOfAnArraysDepthAs2D") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto scene =
@@ -898,7 +821,7 @@ auto tKernelImageFragmentDepthSlice =
     pipelineDescriptor.library = &library;
     pipelineDescriptor.colorFormat = pixelFormatFor(TextureFormat::R32Float);
     pipelineDescriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
-    pipelineDescriptor.vertexLayout.stride = sizeof(PositionVertex);
+    pipelineDescriptor.vertexLayout.stride = sizeof(QuadVertex);
 
     auto readDepth = Device::shared().makeRenderPipeline(pipelineDescriptor);
     auto quad = Device::shared().makeBuffer(fullQuad, sizeof(fullQuad));
@@ -972,23 +895,6 @@ bool drawWithDepthFrom(Frame& frame,
     return true;
 }
 
-Vector<std::uint32_t> readColorImage(const Texture& texture, int slice)
-{
-    const auto volume = texture.kind() == TextureType::ThreeD;
-    auto region = TextureRegion::wholeLevel(0, volume ? 0 : slice);
-
-    if (volume)
-    {
-        region.origin.z = slice;
-        region.size.depth = 1;
-    }
-
-    auto values = Vector<std::uint32_t> {};
-    values.resize((std::size_t) texelCount);
-    texture.readSubresource(region, values.data());
-    return values;
-}
-
 // The left half red, which is what the depth pipeline draws, and the right
 // half the black the pass cleared to.
 bool holdsRedLeftHalf(const Vector<std::uint32_t>& values)
@@ -1015,7 +921,7 @@ bool holdsRedLeftHalf(const Vector<std::uint32_t>& values)
 auto tKernelImageSeparateDepthTarget =
     test("KernelImage/aPassTakesItsDepthFromAnother2DTarget") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto array =
@@ -1061,8 +967,8 @@ auto tKernelImageSeparateDepthTarget =
         });
 
     check(drawn.size() == 2 && drawn[0] && drawn[1]);
-    check(holdsRedLeftHalf(readColorImage(array, 1)));
-    check(holdsRedLeftHalf(readColorImage(volume, 2)));
+    check(holdsRedLeftHalf(readLevel(array, 0, 1)));
+    check(holdsRedLeftHalf(readLevel(volume, 0, 2)));
     check(holdsHalfAndHalf(readFloats(arrayValues, texelCount), 0.25f));
     check(holdsHalfAndHalf(readFloats(volumeValues, texelCount), 0.25f));
 };
@@ -1073,7 +979,7 @@ auto tKernelImageSeparateDepthTarget =
 auto tKernelImageDepthAtAnotherSlice =
     test("KernelImage/aPassTakesItsDepthAtAnotherSlice") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto scene =
@@ -1134,7 +1040,7 @@ auto tKernelImageDepthAtAnotherSlice =
         check(!drawn[1] && !drawn[2] && !drawn[3]);
     }
 
-    check(holdsRedLeftHalf(readColorImage(scene, 0)));
+    check(holdsRedLeftHalf(readLevel(scene, 0)));
     check(holdsHalfAndHalf(readFloats(layerZero, texelCount), 1.f));
     check(holdsHalfAndHalf(readFloats(layerOne, texelCount), 0.25f));
 };

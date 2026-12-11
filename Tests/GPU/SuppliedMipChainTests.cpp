@@ -41,29 +41,6 @@ constexpr auto textureSize = 64;
 // magnifying - the size MipmapTests minifies to, for the same reason.
 constexpr auto minifiedSize = 8;
 
-struct QuadVertex
-{
-    float position[2];
-    float uv[2];
-};
-} // namespace
-} // namespace SuppliedMipChainTests
-
-EACP_SHADER_VALUE(SuppliedMipChainTests::QuadVertex, Float2)
-
-namespace SuppliedMipChainTests
-{
-namespace
-{
-constexpr QuadVertex unitQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
 struct ChainShader final : ShaderProgram
 {
     ChainShader()
@@ -77,8 +54,8 @@ struct ChainShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = vertexInput(&QuadVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
         setFragment(sample(image, varying(uv)));
@@ -95,7 +72,7 @@ struct ChainView final : GPUView
     {
         setSampleCount(1);
 
-        shader.setVertices(unitQuad, 6);
+        shader.setVertices(fullTexturedQuad, 6);
         shader.image = textureToShow;
         shader.prepare(sampleCount());
     }

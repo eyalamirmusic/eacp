@@ -18,27 +18,6 @@ namespace
 {
 constexpr auto viewSize = 4.f;
 
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
-struct FrameRunner final : GPUView
-{
-    void render(Frame& frame) override { draw(frame); }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-Graphics::Image runFrame(const std::function<void(Frame&)>& draw)
-{
-    auto view = FrameRunner {};
-    view.setSampleCount(1);
-    view.draw = draw;
-    view.setBounds({0.f, 0.f, viewSize, viewSize});
-    return view.renderToImage(1.f);
-}
-
 Texture makeTarget(int width, int height, int samples = 1, bool renderTarget = true)
 {
     auto descriptor = TextureDescriptor {};
@@ -100,12 +79,12 @@ const auto green = Graphics::Color {0.f, 1.f, 0.f, 1.f};
 
 auto tAnswersForTarget = test("FrameRedirect/theFrameAnswersForTheTarget") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto target = makeTarget(6, 2);
 
-    runFrame(
+    runBareFrame(
         [&](Frame& frame)
         {
             check(!frame.isRedirected());
@@ -128,7 +107,7 @@ auto tAnswersForTarget = test("FrameRedirect/theFrameAnswersForTheTarget") = []
 
     auto notATarget = makeTarget(2, 2, 1, false);
 
-    runFrame(
+    runBareFrame(
         [&](Frame& frame)
         {
             auto redirect = Frame::Redirect {frame, notATarget, 1.f};
@@ -138,12 +117,12 @@ auto tAnswersForTarget = test("FrameRedirect/theFrameAnswersForTheTarget") = []
 
 auto tDefaultPass = test("FrameRedirect/theDefaultPassRendersIntoTheTarget") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto target = makeTarget(3, 3);
 
-    const auto image = runFrame(
+    const auto image = runBareFrame(
         [&](Frame& frame)
         {
             clear(frame, red);
@@ -158,13 +137,13 @@ auto tDefaultPass = test("FrameRedirect/theDefaultPassRendersIntoTheTarget") = [
 
 auto tNesting = test("FrameRedirect/redirectsNestAndRestore") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto outer = makeTarget(2, 2);
     auto inner = makeTarget(5, 5);
 
-    runFrame(
+    runBareFrame(
         [&](Frame& frame)
         {
             auto first = Frame::Redirect {frame, outer, 1.f};
@@ -188,7 +167,7 @@ auto tNesting = test("FrameRedirect/redirectsNestAndRestore") = []
 
 auto tCopyDrawable = test("FrameRedirect/copyDrawableCopiesTheTarget") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto target = makeTarget(4, 2);
@@ -197,7 +176,7 @@ auto tCopyDrawable = test("FrameRedirect/copyDrawableCopiesTheTarget") = []
     auto copied = false;
     auto refused = true;
 
-    runFrame(
+    runBareFrame(
         [&](Frame& frame)
         {
             auto redirect = Frame::Redirect {frame, target, 1.f};
@@ -216,13 +195,13 @@ auto tCopyDrawable = test("FrameRedirect/copyDrawableCopiesTheTarget") = []
 
 auto tMultisampled = test("FrameRedirect/aMultisampledTargetIsResolved") = []
 {
-    if (!canTest() || !Device::shared().supportsSampleCount(4))
+    if (!hasDevice() || !Device::shared().supportsSampleCount(4))
         return;
 
     auto target = makeTarget(4, 4, 4);
     auto copy = makeTarget(4, 4, 1, false);
 
-    runFrame(
+    runBareFrame(
         [&](Frame& frame)
         {
             auto redirect = Frame::Redirect {frame, target, 1.f};
@@ -238,31 +217,9 @@ auto tMultisampled = test("FrameRedirect/aMultisampledTargetIsResolved") = []
 
 namespace
 {
-struct QuadVertex
-{
-    float position[2];
-};
-
 struct InstanceColor
 {
     float color[3];
-};
-} // namespace
-} // namespace FrameRedirectTests
-
-EACP_SHADER_VALUE(FrameRedirectTests::QuadVertex, Float2)
-
-namespace FrameRedirectTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
 };
 
 struct ColorKernel final : ComputeProgram
@@ -302,7 +259,7 @@ struct ColorFromBuffer final : ShaderProgram
 auto tComputeFirst =
     test("FrameRedirect/aComputePassFeedsTheRedirectedPassOnOneFrame") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto colors =
@@ -321,7 +278,7 @@ auto tComputeFirst =
 
     auto target = makeTarget(3, 3);
 
-    runFrame(
+    runBareFrame(
         [&](Frame& frame)
         {
             auto redirect = Frame::Redirect {frame, target, 1.f};
@@ -341,12 +298,12 @@ auto tComputeFirst =
 auto tDrawableUntouched =
     test("FrameRedirect/theDrawableIsUntouchedOutsideTheScope") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto target = makeTarget(2, 2);
 
-    const auto image = runFrame(
+    const auto image = runBareFrame(
         [&](Frame& frame)
         {
             {
@@ -363,7 +320,7 @@ auto tDrawableUntouched =
 
 auto tTimingLabel = test("FrameRedirect/aTimingLabelTimesThePassesUnderIt") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto target = makeTarget(2, 2);
@@ -389,8 +346,8 @@ auto tTimingLabel = test("FrameRedirect/aTimingLabelTimesThePassesUnderIt") = []
         clear(frame, slate);
     };
 
-    runFrame(draw);
-    runFrame(draw);
+    runBareFrame(draw);
+    runBareFrame(draw);
 
     if (!Device::shared().supportsPassTimings())
         return;

@@ -30,21 +30,7 @@ constexpr auto viewHeight = 4;
 constexpr std::uint32_t red = 0xff0000ff; // RGBA8, little-endian: A B G R
 constexpr std::uint32_t green = 0xff00ff00;
 
-struct QuadVertex
-{
-    float position[2];
-    float uv[2];
-};
-} // namespace
-} // namespace TextureLifetimeTests
-
-EACP_SHADER_VALUE(TextureLifetimeTests::QuadVertex, Float2)
-
-namespace TextureLifetimeTests
-{
-namespace
-{
-constexpr QuadVertex leftHalf[] = {
+constexpr TexturedQuadVertex leftHalf[] = {
     {{-1.f, -1.f}, {0.f, 1.f}},
     {{0.f, -1.f}, {1.f, 1.f}},
     {{-1.f, 1.f}, {0.f, 0.f}},
@@ -53,7 +39,7 @@ constexpr QuadVertex leftHalf[] = {
     {{-1.f, 1.f}, {0.f, 0.f}},
 };
 
-constexpr QuadVertex rightHalf[] = {
+constexpr TexturedQuadVertex rightHalf[] = {
     {{0.f, -1.f}, {0.f, 1.f}},
     {{1.f, -1.f}, {1.f, 1.f}},
     {{0.f, 1.f}, {0.f, 0.f}},
@@ -64,7 +50,7 @@ constexpr QuadVertex rightHalf[] = {
 
 struct TexturedQuad final : ShaderProgram
 {
-    explicit TexturedQuad(const QuadVertex* quad)
+    explicit TexturedQuad(const TexturedQuadVertex* quad)
     {
         compile();
         setVertices(quad, 6);
@@ -72,8 +58,8 @@ struct TexturedQuad final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = vertexInput(&QuadVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
         setFragment(sample(image, varying(uv)));

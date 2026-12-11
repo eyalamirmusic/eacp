@@ -42,16 +42,6 @@ using namespace eacp::GPU;
 
 namespace
 {
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-
-EACP_SHADER_VALUE(QuadVertex, Float2)
-
-namespace
-{
 constexpr QuadVertex fullScreenTriangle[] = {
     {{-1.f, -1.f}}, {{3.f, -1.f}}, {{-1.f, 3.f}}};
 
