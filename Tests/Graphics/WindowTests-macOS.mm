@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 
 #include "Common.h"
+#include "CommonApple.h"
 
 // The platform half of the size constraint and the fullscreen opt-out.
 // SizeConstraintTests covers the arithmetic and WindowTests.cpp the policy;
@@ -19,20 +20,15 @@ using namespace nano;
 // spelled out here.
 using namespace eacp::Graphics;
 
-NSWindow* nativeWindow(Window& window)
-{
-    return (__bridge NSWindow*) window.getHandle();
-}
-
 id<NSWindowDelegate> delegateOf(Window& window)
 {
-    return nativeWindow(window).delegate;
+    return nsWindowOf(window).delegate;
 }
 
 NSSize contentSizeOf(Window& window, NSSize frameSize)
 {
     auto frame = NSMakeRect(0, 0, frameSize.width, frameSize.height);
-    return [nativeWindow(window) contentRectForFrameRect:frame].size;
+    return [nsWindowOf(window) contentRectForFrameRect:frame].size;
 }
 
 WindowOptions lockedOptions()
@@ -48,7 +44,7 @@ WindowOptions lockedOptions()
 auto tDragIsConstrained = test("Window/dragIsConstrainedThroughTheDelegate") = []
 {
     auto window = Window {lockedOptions()};
-    auto* native = nativeWindow(window);
+    auto* native = nsWindowOf(window);
 
     // Only the width moves, so the width drives.
     auto wider = [native frameRectForContentRect:NSMakeRect(0, 0, 1600, 540)].size;
@@ -65,7 +61,7 @@ auto tDragIsConstrained = test("Window/dragIsConstrainedThroughTheDelegate") = [
 auto tZoomIsFitted = test("Window/zoomIsFittedThroughTheDelegate") = []
 {
     auto window = Window {lockedOptions()};
-    auto* native = nativeWindow(window);
+    auto* native = nsWindowOf(window);
 
     auto tooWide = [native frameRectForContentRect:NSMakeRect(100, 100, 3000, 540)];
     auto answer = [delegateOf(window) windowWillUseStandardFrame:native
@@ -85,7 +81,7 @@ auto tFullScreenIsFitted = test("Window/fullScreenContentIsFittedThroughTheDeleg
 {
     auto window = Window {lockedOptions()};
 
-    auto answer = [delegateOf(window) window:nativeWindow(window)
+    auto answer = [delegateOf(window) window:nsWindowOf(window)
                      willUseFullScreenContentSize:NSMakeSize(2000, 540)];
 
     check(answer.width == 960);
@@ -100,7 +96,7 @@ auto tWindowOpensAtASnappedSize =
     options.height = 100;
 
     auto window = Window {options};
-    auto content = contentSizeOf(window, nativeWindow(window).frame.size);
+    auto content = contentSizeOf(window, nsWindowOf(window).frame.size);
 
     check(content.width == 960);
     check(content.height == 540);
@@ -115,7 +111,7 @@ auto tSameProposalSameAnswer =
     test("Window/sameProposalGetsTheSameAnswerThroughoutADrag") = []
 {
     auto window = Window {lockedOptions()};
-    auto* native = nativeWindow(window);
+    auto* native = nsWindowOf(window);
     auto delegate = delegateOf(window);
 
     [delegate windowWillStartLiveResize:
@@ -151,7 +147,7 @@ auto tRatioLockDeniesFullScreen = test("Window/ratioLockSetsFullScreenNone") = [
         .isPrimary = false, .aspectRatio = eacp::Graphics::Point {16.f, 9.f}};
 
     auto window = Window {options};
-    auto behavior = nativeWindow(window).collectionBehavior;
+    auto behavior = nsWindowOf(window).collectionBehavior;
 
     check((behavior & NSWindowCollectionBehaviorFullScreenNone) != 0);
 
@@ -171,7 +167,7 @@ auto tExplicitOptInWinsOverTheRatio =
 
     auto window = Window {options};
 
-    check((nativeWindow(window).collectionBehavior
+    check((nsWindowOf(window).collectionBehavior
            & NSWindowCollectionBehaviorFullScreenNone)
           == 0);
 };
@@ -182,7 +178,7 @@ auto tConstrainedWindowKeepsFullScreen =
 {
     auto window = Window {lockedOptions()};
 
-    check((nativeWindow(window).collectionBehavior
+    check((nsWindowOf(window).collectionBehavior
            & NSWindowCollectionBehaviorFullScreenNone)
           == 0);
 };
@@ -191,7 +187,7 @@ auto tPlainWindowKeepsFullScreen = test("Window/plainWindowKeepsFullScreen") = [
 {
     auto window = Window {{.isPrimary = false}};
 
-    check((nativeWindow(window).collectionBehavior
+    check((nsWindowOf(window).collectionBehavior
            & NSWindowCollectionBehaviorFullScreenNone)
           == 0);
 };
@@ -208,7 +204,7 @@ auto tAllWorkspacesKeepsItsSpacesBehaviour =
                        .visibleOnAllWorkspaces = true};
 
     auto window = Window {options};
-    auto behavior = nativeWindow(window).collectionBehavior;
+    auto behavior = nsWindowOf(window).collectionBehavior;
 
     check((behavior & NSWindowCollectionBehaviorCanJoinAllSpaces) != 0);
     check((behavior & NSWindowCollectionBehaviorFullScreenAuxiliary) != 0);

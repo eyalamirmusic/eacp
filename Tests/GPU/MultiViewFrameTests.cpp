@@ -1,4 +1,4 @@
-#include "Common.h"
+#include "DrawableCopy.h"
 
 #include <cstdint>
 #include <functional>
@@ -22,31 +22,11 @@ using namespace eacp::GPU;
 
 namespace MultiViewFrameTests
 {
+using namespace DrawableCopy;
+
 namespace
 {
 constexpr auto viewSize = 4.f;
-
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
-struct FrameRunner final : GPUView
-{
-    explicit FrameRunner(int samples = 1) { setSampleCount(samples); }
-
-    void render(Frame& frame) override { draw(frame); }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-Graphics::Image runFrame(std::function<void(Frame&)> draw, int samples = 1)
-{
-    auto view = FrameRunner {samples};
-    view.draw = std::move(draw);
-    view.setBounds({0.f, 0.f, viewSize, viewSize});
-    return view.renderToImage(1.f);
-}
 
 // A bare view, laid out by hand: it is in no window, so nothing else would
 // size its drawable.
@@ -62,39 +42,6 @@ struct ExtraView
 
     GPUView view;
 };
-
-Texture makeTexture(TextureFormat format,
-                    int width,
-                    int height,
-                    bool renderTarget = false,
-                    int samples = 1)
-{
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = width;
-    descriptor.height = height;
-    descriptor.format = format;
-    descriptor.renderTarget = renderTarget;
-    descriptor.sampleCount = samples;
-    return Device::shared().makeTexture(descriptor);
-}
-
-Texture makeCopyTarget(const Frame& frame)
-{
-    const auto size = frame.pixelSize();
-    return makeTexture(frame.drawableFormat(), (int) size.x, (int) size.y);
-}
-
-void clear(Frame& frame, const Graphics::Color& color)
-{
-    auto pass = frame.beginPass({color});
-    pass.end();
-}
-
-void clear(Frame& frame, const Texture& target, const Graphics::Color& color)
-{
-    auto pass = frame.beginPass(target, {color});
-    pass.end();
-}
 
 // Whether every texel of a BGRA8 (or RGBA8) texture is `color`, within a step.
 bool holds(const Texture& texture, const Graphics::Color& color)
@@ -148,7 +95,7 @@ const auto amber = Graphics::Color {1.f, 0.75f, 0.f, 1.f};
 auto tMultiViewOneExtra =
     test("MultiView/aFrameRendersIntoAnotherViewsDrawable") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto extra = ExtraView {};
@@ -165,7 +112,7 @@ auto tMultiViewOneExtra =
     auto outerIndex = std::uint64_t {0};
     auto openInside = false;
 
-    const auto image = runFrame(
+    const auto image = runBareFrame(
         [&](Frame& frame)
         {
             outerIndex = Device::shared().frameIndex();
@@ -215,7 +162,7 @@ auto tMultiViewOneExtra =
 
 auto tMultiViewTwoExtras = test("MultiView/oneFrameDrawsIntoTwoMoreViews") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto first = ExtraView {};
@@ -226,7 +173,7 @@ auto tMultiViewTwoExtras = test("MultiView/oneFrameDrawsIntoTwoMoreViews") = []
     auto renderedFirst = false;
     auto renderedSecond = false;
 
-    const auto image = runFrame(
+    const auto image = runBareFrame(
         [&](Frame& frame)
         {
             clear(frame, slate);
@@ -266,7 +213,7 @@ auto tMultiViewTwoExtras = test("MultiView/oneFrameDrawsIntoTwoMoreViews") = []
 
 auto tMultiViewOwnFrame = test("MultiView/aViewDoesNotNestInItsOwnFrame") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto extra = ExtraView {};
@@ -293,7 +240,7 @@ auto tMultiViewOwnFrame = test("MultiView/aViewDoesNotNestInItsOwnFrame") = []
 auto tMultiViewThrowingDraw =
     test("MultiView/aViewRendersAgainAfterADrawThatThrew") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto extra = ExtraView {};
@@ -334,7 +281,7 @@ auto tMultiViewThrowingDraw =
 
 auto tMultiViewUnreadable = test("MultiView/anUnreadableDrawableIsNotCopied") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto extra = ExtraView {false};

@@ -68,4 +68,25 @@ inline float distanceToSegment(const Graphics::Point& p,
     return std::sqrt((p.x - nearestX) * (p.x - nearestX)
                      + (p.y - nearestY) * (p.y - nearestY));
 }
+
+// The shoelace area of a closed polygon: its sign is its winding order.
+inline float signedArea(const Vector<Graphics::Point>& polygon)
+{
+    auto sum = 0.f;
+    auto count = polygon.size();
+
+    for (auto i = 0; i < count; ++i)
+    {
+        const auto& a = polygon[i];
+        const auto& b = polygon[(i + 1) % count];
+        sum += a.x * b.y - b.x * a.y;
+    }
+
+    return sum * 0.5f;
+}
+
+inline float polygonArea(const Vector<Graphics::Point>& polygon)
+{
+    return std::abs(signedArea(polygon));
+}
 } // namespace eacp::GPUWidgets::shapes

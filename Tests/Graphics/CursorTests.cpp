@@ -100,10 +100,7 @@ Image checkerImage(int size)
 
     for (auto y = 0; y < size; ++y)
         for (auto x = 0; x < size; ++x)
-            image.set(x,
-                      y,
-                      (x + y) % 2 == 0 ? Color {1.f, 0.f, 0.f, 1.f}
-                                       : Color {0.f, 0.f, 1.f, 0.5f});
+            image.set(x, y, (x + y) % 2 == 0 ? Color::red() : Color::blue(0.5f));
 
     return image;
 }
@@ -165,7 +162,7 @@ auto tWritingTheSourceDoesNotReachTheCursor =
     const auto before = MouseCursor {image, {0.f, 0.f}};
     const auto original = before.getImage().at(0, 0);
 
-    image.set(0, 0, Color {0.f, 1.f, 0.f, 1.f});
+    image.set(0, 0, Color::green());
 
     check(before.getImage().at(0, 0).r == original.r);
     check(before.getImage().at(0, 0).g == original.g);

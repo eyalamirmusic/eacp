@@ -23,11 +23,6 @@ namespace CompilationInfoDeviceTests
 {
 namespace
 {
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
 ShaderBackend currentBackend()
 {
     return detail::nativeShaderBackend();
@@ -131,7 +126,7 @@ auto tBroken = test("CompilationInfoDevice/aBrokenKernelReportsWhereItBroke") = 
 {
     auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
 
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     const auto library = Device::shared().makeShaderLibrary(brokenKernel());
@@ -159,7 +154,7 @@ auto tWarned = test("CompilationInfoDevice/aWarningIsKeptOnASuccess") = []
 {
     auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
 
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     const auto library = Device::shared().makeShaderLibrary(warnedKernel());
@@ -199,7 +194,7 @@ auto tWarned = test("CompilationInfoDevice/aWarningIsKeptOnASuccess") = []
 auto tWarnedThrows =
     test("CompilationInfoDevice/aWarningThrowsWhereWarningsAreErrors") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     check(getShaderWarningsAsErrors(), "the test binaries turn it on");
@@ -227,7 +222,7 @@ auto tMetalWarning =
 {
     auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
 
-    if (!canTest() || currentBackend() != ShaderBackend::Metal)
+    if (!hasDevice() || currentBackend() != ShaderBackend::Metal)
         return;
 
     const auto library = Device::shared().makeShaderLibrary(
@@ -249,7 +244,7 @@ auto tFragment = test("CompilationInfoDevice/aBrokenStageIsNamed") = []
 {
     auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
 
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     const auto library = Device::shared().makeShaderLibrary(brokenFragment());
@@ -287,7 +282,7 @@ auto tInvalid = test("CompilationInfoDevice/everyInvalidLibraryHoldsAnError") = 
 {
     auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
 
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     const auto empty = Device::shared().makeShaderLibrary(
@@ -316,7 +311,7 @@ struct CleanKernel final : ComputeProgram
 
 auto tClean = test("CompilationInfoDevice/aCleanCompileSaysNothing") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
@@ -356,7 +351,7 @@ auto tValueSets = test("CompilationInfoDevice/eachValueSetHasItsOwnCompile") = [
 {
     auto expectedDiagnostics = TestSupport::ExpectedShaderDiagnostics {};
 
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     const auto library = Device::shared().makeShaderLibrary(valueSetKernel());

@@ -543,19 +543,6 @@ struct VertexOut
 )";
 }
 
-struct AttributeRunner final : GPUView
-{
-    AttributeRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
 // A position and then 16 bytes of attribute, of which the format reads its
 // own size from the start.
 struct AttributeVertex
@@ -707,16 +694,14 @@ std::array<float, 4> drawAttribute(const ShaderLibrary& library,
     if (!texture.isValid() || !pipeline.isValid())
         return result;
 
-    auto view = AttributeRunner {};
-    view.draw = [&](Frame& frame)
-    {
-        auto pass = frame.beginPass(texture, {Graphics::Color::black()});
-        pass.setPipeline(pipeline);
-        pass.setVertexBuffer(quad);
-        pass.draw(6);
-    };
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-    view.renderToImage(1.f);
+    runFrame(
+        [&](Frame& frame)
+        {
+            auto pass = frame.beginPass(texture, {Graphics::Color::black()});
+            pass.setPipeline(pipeline);
+            pass.setVertexBuffer(quad);
+            pass.draw(6);
+        });
 
     float texels[attributeTargetSize * attributeTargetSize * 4] = {};
     texture.read(texels);

@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "KeyForwarding.h"
 
 #include <eacp/Core/Utils/WinInclude.h>
 
@@ -7,36 +8,17 @@
 using namespace nano;
 using namespace eacp;
 using namespace eacp::Graphics;
+using KeyForwarding::isSpace;
+using KeyForwarding::pluginWindowOptions;
 
 namespace
 {
-struct KeyLog
+using KeyLog = KeyForwarding::KeyLog<WPARAM>;
+
+void recordKey(KeyLog* log, UINT message, WPARAM virtualKey)
 {
-    struct Entry
-    {
-        bool isDown = false;
-        WPARAM virtualKey = 0;
-    };
-
-    void add(UINT message, WPARAM virtualKey)
-    {
-        entries.add({message == WM_KEYDOWN || message == WM_SYSKEYDOWN, virtualKey});
-    }
-
-    int count(bool isDown, WPARAM virtualKey) const
-    {
-        return entries.countIf(
-            [&](const Entry& entry)
-            { return entry.isDown == isDown && entry.virtualKey == virtualKey; });
-    }
-
-    bool receivedOnePress(WPARAM virtualKey) const
-    {
-        return count(true, virtualKey) == 1 && count(false, virtualKey) == 1;
-    }
-
-    Vector<Entry> entries;
-};
+    log->add(message == WM_KEYDOWN || message == WM_SYSKEYDOWN, virtualKey);
+}
 
 struct FakeWindowState
 {
@@ -60,7 +42,7 @@ LRESULT CALLBACK fakeWindowProc(HWND hwnd,
 
     if (state != nullptr && isKeyMessage(message))
     {
-        state->log->add(message, wParam);
+        recordKey(state->log, message, wParam);
 
         if (state->passesUp)
             PostMessageW(GetParent(hwnd), message, wParam, lParam);
@@ -139,19 +121,9 @@ LRESULT CALLBACK recordingEditProc(HWND hwnd,
         reinterpret_cast<RecordedEdit*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
 
     if (isKeyMessage(message))
-        edit->log->add(message, wParam);
+        recordKey(edit->log, message, wParam);
 
     return CallWindowProcW(edit->original, hwnd, message, wParam, lParam);
-}
-
-bool isSpace(const KeyEvent& key)
-{
-    return key.keyCode == KeyCode::Space;
-}
-
-WindowOptions pluginWindowOptions()
-{
-    return {.width = 300, .height = 200, .showInactive = true};
 }
 
 void settle()
