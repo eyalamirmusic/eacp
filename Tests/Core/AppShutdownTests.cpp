@@ -1,5 +1,5 @@
 #include "Common.h"
-#include "Gate.h"
+#include "../Gate.h"
 
 using namespace nano;
 
