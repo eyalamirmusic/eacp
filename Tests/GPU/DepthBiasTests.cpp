@@ -163,12 +163,7 @@ Graphics::Color centreOf(const Scene& scene)
     auto view = BiasView {scene};
     check(view.hasDepth());
 
-    view.setBounds({0.f, 0.f, (float) viewWidth, (float) viewHeight});
-
-    auto image = view.renderToImage(1.f);
-    check(image.isValid());
-
-    return image.at(viewWidth / 2, viewHeight / 2);
+    return snapshotPixel(view, viewWidth, viewHeight, viewWidth / 2, viewHeight / 2);
 }
 
 bool probeWins(const Scene& scene)

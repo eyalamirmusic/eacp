@@ -313,16 +313,11 @@ Vector<std::uint32_t> levelTexels(int slice, int level, int count)
     return values;
 }
 
-int extent(int size, int level)
-{
-    return std::max(1, size >> level);
-}
-
 Vector<std::uint32_t> readLevel(const Texture& texture, int level, int slice)
 {
-    const auto width = extent(texture.width(), level);
-    const auto height = extent(texture.height(), level);
-    const auto depth = extent(texture.volumeDepth(), level);
+    const auto width = mipExtent(texture.width(), level);
+    const auto height = mipExtent(texture.height(), level);
+    const auto depth = mipExtent(texture.volumeDepth(), level);
 
     auto values = Vector<std::uint32_t> {};
     values.resize((std::size_t) (width * height * depth));
@@ -351,7 +346,7 @@ Vector<std::uint32_t> packedChains(int slices, int size, int levels)
     for (auto slice = 0; slice < slices; ++slice)
         for (auto level = 0; level < levels; ++level)
         {
-            const auto count = extent(size, level) * extent(size, level);
+            const auto count = mipExtent(size, level) * mipExtent(size, level);
 
             for (const auto value: levelTexels(slice, level, count))
                 values.add(value);
@@ -482,7 +477,7 @@ auto tCubeChain = test("TextureArray/aCubeTakesTheCallersChain") = []
     for (auto face = 0; face < 6; ++face)
         for (auto level = 0; level < levels; ++level)
         {
-            const auto count = extent(size, level) * extent(size, level);
+            const auto count = mipExtent(size, level) * mipExtent(size, level);
             check(readLevel(cube, level, face) == levelTexels(face, level, count));
         }
 };
@@ -527,7 +522,7 @@ auto tSubresources = test("TextureArray/subresourcesFillEveryLevelOfEveryLayer")
     for (auto layer = 0; layer < layers; ++layer)
         for (auto level = 0; level < levels; ++level)
             storage.add(levelTexels(
-                layer, level, extent(size, level) * extent(size, level)));
+                layer, level, mipExtent(size, level) * mipExtent(size, level)));
 
     for (auto layer = 0; layer < layers; ++layer)
         for (auto level = 0; level < levels; ++level)

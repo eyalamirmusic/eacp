@@ -123,24 +123,6 @@ Buffer makeZeroBuffer(int words)
     zeros.resize((std::size_t) words);
     return makeBuffer(zeros);
 }
-
-// Reads one level (or face) of a texture through a texture-to-buffer copy on a
-// command buffer of its own, since Texture::read reaches level 0 alone.
-Vector<std::uint32_t> readLevel(const Texture& texture, int level, int slice = 0)
-{
-    const auto width = std::max(1, texture.width() >> level);
-    auto buffer = makeZeroBuffer(width * width);
-    auto commands = Device::shared().makeCommandBuffer();
-
-    auto layout = BufferTextureCopy {};
-    layout.level = level;
-    layout.slice = slice;
-
-    commands.copy(texture, buffer, layout);
-    commands.commit();
-
-    return readBuffer(buffer);
-}
 } // namespace
 
 auto tCopyWholeTexture = test("Copy/aWholeTextureArrivesWhole") = []

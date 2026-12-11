@@ -57,11 +57,6 @@ float unorm(int value)
     return (float) value / 255.f;
 }
 
-int extent(int size, int level)
-{
-    return std::max(1, size >> level);
-}
-
 int slicesOf(TextureType kind, int layers)
 {
     if (kind == TextureType::Cube)
@@ -93,14 +88,14 @@ Texture makeLevelled(TextureType kind,
     auto pixels = Vector<std::uint32_t> {};
     auto addLevel = [&](int slice, int level)
     {
-        for (auto i = 0; i < extent(width, level) * extent(height, level); ++i)
+        for (auto i = 0; i < mipExtent(width, level) * mipExtent(height, level); ++i)
             pixels.add(levelColour(slice, level));
     };
 
     if (kind == TextureType::ThreeD)
     {
         for (auto level = 0; level < levels; ++level)
-            for (auto image = 0; image < extent(depth, level); ++image)
+            for (auto image = 0; image < mipExtent(depth, level); ++image)
                 addLevel(image, level);
     }
     else

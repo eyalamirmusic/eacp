@@ -97,14 +97,7 @@ struct CubeView final : GPUView
 Graphics::Color sampleAlong(Texture& cube, float x, float y, float z)
 {
     auto view = CubeView {cube, x, y, z};
-    view.setBounds({0.f, 0.f, (float) viewWidth, (float) viewHeight});
-
-    auto image = view.renderToImage(1.f);
-
-    if (!image.isValid())
-        return {};
-
-    return image.at(viewWidth / 2, viewHeight / 2);
+    return snapshotPixel(view, viewWidth, viewHeight, viewWidth / 2, viewHeight / 2);
 }
 
 bool isColor(const Graphics::Color& c, std::uint32_t packed)

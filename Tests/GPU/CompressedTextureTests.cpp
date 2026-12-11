@@ -151,14 +151,7 @@ struct CubeView final : GPUView
 Graphics::Color sampleAlong(Texture& cube, float x, float y, float z)
 {
     auto view = CubeView {cube, x, y, z};
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-
-    auto image = view.renderToImage(1.f);
-
-    if (!image.isValid())
-        return {};
-
-    return image.at(2, 2);
+    return snapshotPixel(view, 4, 4, 2, 2);
 }
 
 template <typename Shader>

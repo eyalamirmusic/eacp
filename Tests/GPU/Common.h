@@ -246,6 +246,50 @@ inline eacp::Graphics::Image
     return runFrame(std::move(draw), size, samples, true);
 }
 
+// The pixel at (x, y) of `view` snapshotted at width x height, or a clear
+// colour if the snapshot failed, which is a failed check too.
+inline eacp::Graphics::Color snapshotPixel(
+    eacp::GPU::GPUView& view,
+    int width,
+    int height,
+    int x,
+    int y,
+    const std::source_location& location = std::source_location::current())
+{
+    view.setBounds({0.f, 0.f, (float) width, (float) height});
+
+    const auto image = view.renderToImage(1.f);
+    nano::check(image.isValid(), location);
+
+    if (!image.isValid())
+        return {};
+
+    return image.at(x, y);
+}
+
+// One image of an RGBA8 texture at `level`: `slice` is the array layer, the
+// cube face or, in a volume, the z.
+inline eacp::Vector<std::uint32_t>
+    readLevel(const eacp::GPU::Texture& texture, int level, int slice = 0)
+{
+    using namespace eacp::GPU;
+
+    const auto volume = texture.kind() == TextureType::ThreeD;
+    auto region = TextureRegion::wholeLevel(level, volume ? 0 : slice);
+
+    if (volume)
+    {
+        region.origin.z = slice;
+        region.size.depth = 1;
+    }
+
+    auto values = eacp::Vector<std::uint32_t> {};
+    values.resize((std::size_t) (mipExtent(texture.width(), level)
+                                 * mipExtent(texture.height(), level)));
+    texture.readSubresource(region, values.data());
+    return values;
+}
+
 using PassDraw = std::function<void(eacp::GPU::RenderPass&)>;
 
 // One pass into `target`, cleared to `clear`, read back into `pixels` before

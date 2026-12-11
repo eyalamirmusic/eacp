@@ -730,11 +730,7 @@ auto tKernelImageCubeAsArray =
 
     for (auto face = 0; face < 6; ++face)
     {
-        auto pixels = Vector<std::uint32_t> {};
-        pixels.resize(texelCount);
-        cube.readSubresource(TextureRegion::wholeLevel(0, face), pixels.data());
-
-        for (auto pixel: pixels)
+        for (auto pixel: readLevel(cube, 0, face))
             check(isNear(pixel, faceColor(face)));
 
         check(isNear(sampled[(std::size_t) face], faceColor(face)));
@@ -932,23 +928,6 @@ bool drawWithDepthFrom(Frame& frame,
     return true;
 }
 
-Vector<std::uint32_t> readColorImage(const Texture& texture, int slice)
-{
-    const auto volume = texture.kind() == TextureType::ThreeD;
-    auto region = TextureRegion::wholeLevel(0, volume ? 0 : slice);
-
-    if (volume)
-    {
-        region.origin.z = slice;
-        region.size.depth = 1;
-    }
-
-    auto values = Vector<std::uint32_t> {};
-    values.resize((std::size_t) texelCount);
-    texture.readSubresource(region, values.data());
-    return values;
-}
-
 // The left half red, which is what the depth pipeline draws, and the right
 // half the black the pass cleared to.
 bool holdsRedLeftHalf(const Vector<std::uint32_t>& values)
@@ -1021,8 +1000,8 @@ auto tKernelImageSeparateDepthTarget =
         });
 
     check(drawn.size() == 2 && drawn[0] && drawn[1]);
-    check(holdsRedLeftHalf(readColorImage(array, 1)));
-    check(holdsRedLeftHalf(readColorImage(volume, 2)));
+    check(holdsRedLeftHalf(readLevel(array, 0, 1)));
+    check(holdsRedLeftHalf(readLevel(volume, 0, 2)));
     check(holdsHalfAndHalf(readFloats(arrayValues, texelCount), 0.25f));
     check(holdsHalfAndHalf(readFloats(volumeValues, texelCount), 0.25f));
 };
@@ -1094,7 +1073,7 @@ auto tKernelImageDepthAtAnotherSlice =
         check(!drawn[1] && !drawn[2] && !drawn[3]);
     }
 
-    check(holdsRedLeftHalf(readColorImage(scene, 0)));
+    check(holdsRedLeftHalf(readLevel(scene, 0)));
     check(holdsHalfAndHalf(readFloats(layerZero, texelCount), 1.f));
     check(holdsHalfAndHalf(readFloats(layerOne, texelCount), 0.25f));
 };

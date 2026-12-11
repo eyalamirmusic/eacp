@@ -204,22 +204,12 @@ struct StencilView final : GPUView
 
 Graphics::Color centrePixel(GPUView& view)
 {
-    view.setBounds({0.f, 0.f, (float) viewWidth, (float) viewHeight});
-
-    auto image = view.renderToImage(1.f);
-    check(image.isValid());
-
-    return image.at(viewWidth / 2, viewHeight / 2);
+    return snapshotPixel(view, viewWidth, viewHeight, viewWidth / 2, viewHeight / 2);
 }
 
 Graphics::Color leftPixel(GPUView& view)
 {
-    view.setBounds({0.f, 0.f, (float) viewWidth, (float) viewHeight});
-
-    auto image = view.renderToImage(1.f);
-    check(image.isValid());
-
-    return image.at(viewWidth / 4, viewHeight / 2);
+    return snapshotPixel(view, viewWidth, viewHeight, viewWidth / 4, viewHeight / 2);
 }
 
 bool isBlue(const Graphics::Color& color)

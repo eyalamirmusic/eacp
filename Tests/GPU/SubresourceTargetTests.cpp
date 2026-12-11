@@ -96,15 +96,10 @@ Graphics::Color asColor(std::uint32_t rgba)
     return {channel(0), channel(8), channel(16), channel(24)};
 }
 
-int extent(int size, int level)
-{
-    return std::max(1, size >> level);
-}
-
 int imagesAt(const Texture& texture, int level)
 {
     return texture.kind() == TextureType::ThreeD
-               ? extent(texture.volumeDepth(), level)
+               ? mipExtent(texture.volumeDepth(), level)
                : texture.slices();
 }
 
@@ -135,24 +130,6 @@ void clearEveryImage(Frame& frame, const Texture& texture)
         }
 }
 
-Vector<std::uint32_t> readImage(const Texture& texture, int level, int slice)
-{
-    const auto volume = texture.kind() == TextureType::ThreeD;
-
-    auto region = TextureRegion::wholeLevel(level, volume ? 0 : slice);
-
-    if (volume)
-    {
-        region.origin.z = slice;
-        region.size.depth = 1;
-    }
-
-    auto values = Vector<std::uint32_t> {};
-    values.resize((std::size_t) (extent(texture.width(), level)
-                                 * extent(texture.height(), level)));
-    texture.readSubresource(region, values.data());
-    return values;
-}
 
 bool isFilledWith(const Vector<std::uint32_t>& values, std::uint32_t expected)
 {
@@ -191,7 +168,7 @@ bool othersUntouched(const Texture& texture, int drawnLevel, int drawnSlice)
 
             const auto expected = imageColor(imageIndex(texture, level, slice));
 
-            if (!isFilledWith(readImage(texture, level, slice), expected))
+            if (!isFilledWith(readLevel(texture, level, slice), expected))
                 return false;
         }
 
@@ -258,7 +235,7 @@ void drawInto(const Texture& texture, int level, int slice, bool depth = false)
             }
         });
 
-    check(passWidth == extent(texture.width(), level));
+    check(passWidth == mipExtent(texture.width(), level));
 }
 } // namespace
 
@@ -283,7 +260,7 @@ auto tSubresourceRenderLevel = test("Subresource/aPassRendersIntoOneLevel") = []
 
     drawInto(texture, 1, 0);
 
-    check(isFilledWith(readImage(texture, 1, 0), drawnColor));
+    check(isFilledWith(readLevel(texture, 1, 0), drawnColor));
     check(othersUntouched(texture, 1, 0));
 };
 
@@ -305,7 +282,7 @@ auto tSubresourceRenderLevelDepth =
 
     drawInto(texture, 1, 0, true);
 
-    check(isFilledWith(readImage(texture, 1, 0), nearColor));
+    check(isFilledWith(readLevel(texture, 1, 0), nearColor));
     check(othersUntouched(texture, 1, 0));
 };
 
@@ -324,7 +301,7 @@ auto tSubresourceRenderLayer = test("Subresource/aPassRendersIntoOneLayer") = []
 
     drawInto(texture, 0, 2);
 
-    check(isFilledWith(readImage(texture, 0, 2), drawnColor));
+    check(isFilledWith(readLevel(texture, 0, 2), drawnColor));
     check(othersUntouched(texture, 0, 2));
 };
 
@@ -348,7 +325,7 @@ auto tSubresourceRenderCubeFace =
 
     drawInto(texture, 1, 4, true);
 
-    check(isFilledWith(readImage(texture, 1, 4), nearColor));
+    check(isFilledWith(readLevel(texture, 1, 4), nearColor));
     check(othersUntouched(texture, 1, 4));
 };
 
@@ -368,7 +345,7 @@ auto tSubresourceRenderVolume =
 
     drawInto(texture, 1, 1);
 
-    check(isFilledWith(readImage(texture, 1, 1), drawnColor));
+    check(isFilledWith(readLevel(texture, 1, 1), drawnColor));
     check(othersUntouched(texture, 1, 1));
 
     auto withDepth = describeTarget(TextureType::ThreeD, 4, 1, 1, 4);
@@ -427,10 +404,10 @@ auto tSubresourceLayered = test("Subresource/theVertexShaderPicksTheLayer") = []
     const auto red = [](int fifths)
     { return 0xff000000u | (std::uint32_t) (fifths * 51); };
 
-    check(isFilledWith(readImage(texture, 0, 0), red(1)));
-    check(isFilledWith(readImage(texture, 0, 1), red(1)));
-    check(isFilledWith(readImage(texture, 0, 2), red(3)));
-    check(isFilledWith(readImage(texture, 0, 3), red(4)));
+    check(isFilledWith(readLevel(texture, 0, 0), red(1)));
+    check(isFilledWith(readLevel(texture, 0, 1), red(1)));
+    check(isFilledWith(readLevel(texture, 0, 2), red(3)));
+    check(isFilledWith(readLevel(texture, 0, 3), red(4)));
 };
 
 auto tSubresourceRefusals =
@@ -547,11 +524,11 @@ auto tSubresourceComputeLevels =
                     pass.setInputTextureLevel(texture, 0, level - 1);
 
                 pass.setOutputTextureLevel(texture, 1, level);
-                pass.dispatch(extent(4, level), extent(4, level));
+                pass.dispatch(mipExtent(4, level), mipExtent(4, level));
             }
         });
 
-    const auto levelOne = readImage(texture, 1, 0);
+    const auto levelOne = readLevel(texture, 1, 0);
     const std::uint32_t expectedOne[] = {
         0xff000000u | 40, 0xff000000u | 80, 0xff000000u | 120, 0xff000000u | 160};
 
@@ -561,8 +538,8 @@ auto tSubresourceComputeLevels =
         check(isFilledWith(Vector<std::uint32_t> {levelOne[(std::size_t) index]},
                            expectedOne[index]));
 
-    check(isFilledWith(readImage(texture, 2, 0), 0xff000000u | 100));
-    check(readImage(texture, 0, 0) == levelZero);
+    check(isFilledWith(readLevel(texture, 2, 0), 0xff000000u | 100));
+    check(readLevel(texture, 0, 0) == levelZero);
 };
 
 // A box of one volume's images into another's, z offsets on both sides, and
