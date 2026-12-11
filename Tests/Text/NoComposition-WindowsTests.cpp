@@ -105,7 +105,7 @@ FilePath logPath()
 
 bool logContains(std::string_view text)
 {
-    return Files::readFile(logPath()).find(text) != std::string::npos;
+    return Strings::contains(Files::readFile(logPath()), text);
 }
 
 template <typename Predicate>

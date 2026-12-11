@@ -490,7 +490,7 @@ auto tDiscardRefused = test("ControlFlow/aDiscardIsRefusedByName") = []
 
     auto executor = Executor {graph};
     check(!executor.isValid());
-    check(executor.reason().find("Discard") != std::string::npos, executor.reason());
+    check(Strings::contains(executor.reason(), "Discard"), executor.reason());
 };
 
 auto tNoAllocation = test("ControlFlow/aDispatchAfterTheFirstAllocatesNothing") = []

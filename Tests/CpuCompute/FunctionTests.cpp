@@ -428,8 +428,7 @@ auto tArray = test("Function/aCallInAConstantArrayIsRefusedByName") = []
     auto executor = Executor {kernel.builder.graph()};
 
     check(!executor.isValid());
-    check(executor.reason().find("constant array") != std::string::npos,
-          executor.reason());
+    check(Strings::contains(executor.reason(), "constant array"), executor.reason());
 };
 
 auto tSquares = test("Function/twoCallsInOneExpressionKeepTwoValues") = []

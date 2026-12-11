@@ -371,8 +371,8 @@ auto tDetectsDowngrade = test("HttpRedirectedRequest/detectsADowngrade") = []
 auto tRedirectErrorWithoutLimit =
     test("HttpRedirect/errorNamesNoLimitWhenThereIsNone") = []
 {
-    check(eacp::HTTP::tooManyRedirectsError(-1).find("-1") == std::string::npos);
-    check(eacp::HTTP::tooManyRedirectsError(3).find('3') != std::string::npos);
+    check(!eacp::Strings::contains(eacp::HTTP::tooManyRedirectsError(-1), "-1"));
+    check(eacp::Strings::contains(eacp::HTTP::tooManyRedirectsError(3), "3"));
 };
 
 auto tIdentityEncoding = test("HttpRange/prefersTheIdentityEncoding") = []

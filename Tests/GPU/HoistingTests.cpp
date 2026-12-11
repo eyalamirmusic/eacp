@@ -584,7 +584,7 @@ auto tBranchBodyRecomputesWhatItMoved =
                               emitGlsl(builder.graph())})
     {
         check(occurrences(source, "(buffer0[gid] * v0)") == 2);
-        check(source.find("buffer1[gid] = t0;") == std::string::npos);
+        check(!contains(source, "buffer1[gid] = t0;"));
     }
 
     expectGlslCompiles(builder.graph());

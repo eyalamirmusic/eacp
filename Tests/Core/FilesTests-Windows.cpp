@@ -260,7 +260,7 @@ auto tAtomicReplacesNonAsciiPath = test("Files/atomicReplacesNonAsciiPath") = []
 
     // The same file as a UTF-8 FilePath, the form callers hand in.
     const auto utf8 = FilePath {path}.str();
-    check(utf8.find("\xC3\x96lfarbe") != std::string::npos);
+    check(eacp::Strings::contains(utf8, "\xC3\x96lfarbe"));
     check(FilePath {utf8}.wide() == path.wstring());
 
     eacp::Files::writeFileAtomically(FilePath {utf8}, std::string_view {"old"});

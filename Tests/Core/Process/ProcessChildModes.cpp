@@ -1,6 +1,7 @@
 #include "ProcessChildModes.h"
 #include "StopRequest.h"
 
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/Core/Utils/Time.h>
 
 #include <chrono>
@@ -124,8 +125,7 @@ int writeMarkersOnStopRequestWithGrandchild(const std::string& markerFile)
         createChildOptions(awaitStopRequest, {markerFile + grandchildSuffix})};
 
     if (!waitFor(
-            [&]
-            { return grandchild.output().find(readyLine) != std::string::npos; }))
+            [&] { return eacp::Strings::contains(grandchild.output(), readyLine); }))
         return stopRequestTimeoutExitCode;
 
     announceReady(markerFile);

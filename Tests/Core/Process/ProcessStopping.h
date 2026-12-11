@@ -31,8 +31,8 @@ inline bool becomesReady(const eacp::Processes::Process& process)
     return waitUntil(
         [&]
         {
-            return process.output().find(ProcessChildModes::readyLine)
-                   != std::string::npos;
+            return eacp::Strings::contains(process.output(),
+                                           ProcessChildModes::readyLine);
         },
         readyDeadline);
 }

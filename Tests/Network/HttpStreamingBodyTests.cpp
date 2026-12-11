@@ -335,7 +335,7 @@ auto tRejectsEarly = test("HttpStreamingBody/rejectsBeforeReadingTheBody") = []
                                   "Expect: 100-continue\r\n\r\n");
 
     check(reply.starts_with("HTTP/1.1 413"));
-    check(reply.find("100 Continue") == std::string::npos);
+    check(!eacp::Strings::contains(reply, "100 Continue"));
 };
 
 auto tExpectContinue = test("HttpStreamingBody/sendsContinueOnFirstRead") = []

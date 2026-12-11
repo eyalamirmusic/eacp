@@ -138,8 +138,8 @@ auto tEncoderFused = test("MLGraph/Encoder/layerWithFusedAttention") = []
     check(graph.specification().program.main.opset == "CoreML8");
 
     auto text = graph.toText();
-    check(text.find("scaled_dot_product_attention(") != std::string::npos);
-    check(text.find("tensor<fp32, [16, 16]> rows = cast(") != std::string::npos);
+    check(Strings::contains(text, "scaled_dot_product_attention("));
+    check(Strings::contains(text, "tensor<fp32, [16, 16]> rows = cast("));
 };
 
 namespace
@@ -183,8 +183,8 @@ auto tWhisperEncoder = test("MLGraph/Encoder/whisperTinyAtItsRealSizes") = []
     check(countOf(specification, "slice_by_index") == 1);
 
     auto text = graph.toText();
-    check(text.find("blocks_3_attn_key_weight") != std::string::npos);
-    check(text.find("blocks_3_attn_key_bias") == std::string::npos);
+    check(Strings::contains(text, "blocks_3_attn_key_weight"));
+    check(!Strings::contains(text, "blocks_3_attn_key_bias"));
     check(package.weights.size() > 2 * 8'000'000);
 };
 

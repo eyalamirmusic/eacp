@@ -382,17 +382,6 @@ void checkRoundTrip(const Vector<float>& result,
               name);
     }
 }
-
-int countOccurrences(const std::string& haystack, const std::string& needle)
-{
-    auto count = 0;
-
-    for (auto found = haystack.find(needle); found != std::string::npos;
-         found = haystack.find(needle, found + needle.size()))
-        ++count;
-
-    return count;
-}
 } // namespace
 
 // What the encoding *is*, pinned against values rather than against the shift
@@ -771,7 +760,7 @@ auto tQuadSourceIsRight = test("PackedBFloat16/theFourWideReadIsOneRecordRead") 
 
         // Three spellings of the name: the one definition and the two calls,
         // one per word, which is what says nothing unpacks twice over.
-        check(countOccurrences(source, "eacpUnpackBFloat16x2(") == 3);
+        check(occurrences(source, "eacpUnpackBFloat16x2(") == 3);
     }
 
     // One eight-byte load on Metal, and the two words taken out of it in

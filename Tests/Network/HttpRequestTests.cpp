@@ -217,7 +217,7 @@ auto tUrlEncodeUsesUpperHex = test("HttpUrlEncode/usesUppercaseHexPerByte") = []
 auto tUrlEncodeRoundTrips = test("HttpUrlEncode/roundTripsThroughUrlDecode") = []
 {
     auto raw = std::string("channels/12 34/messages?q=a+b&r=/x#frag");
-    check(eacp::HTTP::urlEncode(raw).find('+') == std::string::npos);
+    check(!eacp::Strings::contains(eacp::HTTP::urlEncode(raw), "+"));
     check(eacp::HTTP::urlDecode(eacp::HTTP::urlEncode(raw)) == raw);
 };
 

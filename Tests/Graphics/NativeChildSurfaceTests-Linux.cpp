@@ -592,14 +592,14 @@ struct LogCapture
 
     bool sawProtocolError() const
     {
-        return read().find("X11: protocol error") != std::string::npos;
+        return Strings::contains(read(), "X11: protocol error");
     }
 
     // By request: CreateWindow is 1, DestroyWindow 4, ReparentWindow 7.
     bool sawErrorFromRequest(int major) const
     {
-        return read().find("from request " + std::to_string(major) + ".")
-               != std::string::npos;
+        return Strings::contains(read(),
+                                 "from request " + std::to_string(major) + ".");
     }
 
     TemporaryFile file {".log"};

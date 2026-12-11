@@ -330,7 +330,7 @@ auto tRegistryClear =
     check(server.listen(0,
                         [&](const Request& request)
                         {
-                            if (request.url.find("slow") != std::string::npos)
+                            if (eacp::Strings::contains(request.url, "slow"))
                                 gate.wait();
 
                             auto response = Response();

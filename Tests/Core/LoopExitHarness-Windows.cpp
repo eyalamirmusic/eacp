@@ -137,7 +137,7 @@ std::wstring commandLineFor(const char* mode)
     auto path = std::wstring(MAX_PATH, L'\0');
     path.resize(GetModuleFileNameW(nullptr, path.data(), MAX_PATH));
 
-    return L"\"" + path + L"\" " + std::wstring(mode, mode + std::strlen(mode));
+    return L"\"" + path + L"\" " + eacp::Strings::widen(mode);
 }
 
 bool readUntilLoopRuns(HANDLE output)
@@ -146,7 +146,7 @@ bool readUntilLoopRuns(HANDLE output)
     char buffer[256];
     auto read = DWORD {};
 
-    while (text.find(loopRunningLine) == std::string::npos)
+    while (!eacp::Strings::contains(text, loopRunningLine))
     {
         if (!ReadFile(output, buffer, sizeof(buffer), &read, nullptr) || read == 0)
             return false;

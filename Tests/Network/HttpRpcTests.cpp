@@ -48,9 +48,8 @@ auto tRpcDispatchesTypedHandler =
 
     check(exchange.completed);
     check(exchange.clientResponse.statusCode == 200);
-    check(exchange.clientResponse.content.find("\"result\"") != std::string::npos);
-    check(exchange.clientResponse.content.find("Hello, World!")
-          != std::string::npos);
+    check(eacp::Strings::contains(exchange.clientResponse.content, "\"result\""));
+    check(eacp::Strings::contains(exchange.clientResponse.content, "Hello, World!"));
 };
 
 auto tRpcUnknownCommandReturns404 =
@@ -74,7 +73,7 @@ auto tRpcUnknownCommandReturns404 =
 
     check(exchange.completed);
     check(exchange.clientResponse.statusCode == 404);
-    check(exchange.clientResponse.content.find("\"error\"") != std::string::npos);
+    check(eacp::Strings::contains(exchange.clientResponse.content, "\"error\""));
 };
 
 auto tRpcHttpErrorPropagatesStatus =
@@ -99,9 +98,9 @@ auto tRpcHttpErrorPropagatesStatus =
 
     check(exchange.completed);
     check(exchange.clientResponse.statusCode == 400);
-    check(exchange.clientResponse.content.find("\"error\"") != std::string::npos);
-    check(exchange.clientResponse.content.find("name must not be empty")
-          != std::string::npos);
+    check(eacp::Strings::contains(exchange.clientResponse.content, "\"error\""));
+    check(eacp::Strings::contains(exchange.clientResponse.content,
+                                  "name must not be empty"));
 };
 
 auto tRpcUnexpectedExceptionReturns500 =
@@ -126,7 +125,7 @@ auto tRpcUnexpectedExceptionReturns500 =
 
     check(exchange.completed);
     check(exchange.clientResponse.statusCode == 500);
-    check(exchange.clientResponse.content.find("kaboom") != std::string::npos);
+    check(eacp::Strings::contains(exchange.clientResponse.content, "kaboom"));
 };
 
 auto tRpcMalformedBodyReturns400 =
@@ -149,8 +148,8 @@ auto tRpcMalformedBodyReturns400 =
 
     check(exchange.completed);
     check(exchange.clientResponse.statusCode == 400);
-    check(exchange.clientResponse.content.find("Invalid JSON body")
-          != std::string::npos);
+    check(eacp::Strings::contains(exchange.clientResponse.content,
+                                  "Invalid JSON body"));
 };
 
 // ---------- Client side ----------
@@ -237,7 +236,7 @@ auto tRpcClientThrowsOnHandlerError = test("HttpRpc/clientThrowsOnHandlerError")
                   });
 
     check(caughtStatus == 400);
-    check(caughtMessage.find("name must not be empty") != std::string::npos);
+    check(eacp::Strings::contains(caughtMessage, "name must not be empty"));
 };
 
 auto tRpcClientThrowsOnUnknownCommand =
@@ -336,7 +335,7 @@ CaughtError greetCatchingError(const Rpc::Client& client)
 
 bool mentionsATimeout(const std::string& message)
 {
-    return eacp::Strings::toLower(message).find("timed out") != std::string::npos;
+    return eacp::Strings::contains(eacp::Strings::toLower(message), "timed out");
 }
 
 GreetResponse slowGreet(const GreetRequest& req)
@@ -401,7 +400,7 @@ auto tRpcClientTimeoutEndsStalledCall =
     check(gaveUpEarly);
     check(caught.statusCode == 0);
     check(mentionsATimeout(caught.message));
-    check(caught.message.find("'greet'") != std::string::npos);
+    check(eacp::Strings::contains(caught.message, "'greet'"));
 };
 
 auto tRpcClientGenerousTimeoutCompletes =

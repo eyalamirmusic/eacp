@@ -471,9 +471,6 @@ auto tStorageBufferStrideIsFourBytes =
     auto metal = emitMetal(graph);
     auto hlsl = emitHlsl(graph);
 
-    auto has = [](const std::string& source, const char* text)
-    { return source.find(text) != std::string::npos; };
-
     check(has(metal, "device const float* buffer0"));
     check(has(metal, "device float* buffer1"));
     check(has(metal, "device atomic_uint* buffer2"));

@@ -276,7 +276,7 @@ auto tNoCompilerThere = test("Dxc/aFolderWithoutTheCompilerSaysWhichDll") = []
     const auto status = Dxc::load();
     check(status.state == Dxc::State::failed);
     check(status.directory == FilePath::tempDirectory());
-    check(status.error.find("dxcompiler.dll") != std::string::npos);
+    check(contains(status.error, "dxcompiler.dll"));
     check(status.version.empty());
 };
 
@@ -287,7 +287,7 @@ auto tThrowingLocator = test("Dxc/aLocatorThatThrowsKeepsItsMessage") = []
 
     const auto status = Dxc::load();
     check(status.state == Dxc::State::failed);
-    check(status.error.find("no network") != std::string::npos);
+    check(contains(status.error, "no network"));
 
     if (Device::shared().isValid())
         check(kernelComputesSquares());

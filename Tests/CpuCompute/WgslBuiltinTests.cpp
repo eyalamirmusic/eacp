@@ -551,7 +551,7 @@ Vector<float> builtinInputs()
 
 bool refusedNaming(const Executor& executor, const char* name)
 {
-    return !executor.isValid() && executor.reason().find(name) != std::string::npos;
+    return !executor.isValid() && Strings::contains(executor.reason(), name);
 }
 } // namespace
 

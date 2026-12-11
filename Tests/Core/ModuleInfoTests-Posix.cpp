@@ -1,9 +1,10 @@
 #include "Common.h"
 
+#include <eacp/Core/Utils/Strings.h>
+
 #include <fcntl.h>
 #include <filesystem>
 #include <spawn.h>
-#include <sstream>
 #include <string>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -26,13 +27,11 @@ struct ModuleInfoReport
 
 ModuleInfoReport parseModuleInfoReport(const std::string& output)
 {
-    auto report = ModuleInfoReport {};
-    auto lines = std::istringstream {output};
+    auto rest = std::string_view {output};
+    auto role = std::string {eacp::Strings::nextLine(rest)};
+    auto application = std::string {eacp::Strings::nextLine(rest)};
 
-    std::getline(lines, report.role);
-    std::getline(lines, report.application);
-
-    return report;
+    return {role, application};
 }
 
 ModuleInfoReport runModuleInfoHarness(Proc::ProcessOptions options)

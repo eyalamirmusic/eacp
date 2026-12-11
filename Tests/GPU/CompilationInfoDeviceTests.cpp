@@ -143,8 +143,7 @@ auto tBroken = test("CompilationInfoDevice/aBrokenKernelReportsWhereItBroke") = 
     const auto& error = firstOf(info, CompilationMessageType::Error);
     check(error.line == 7, error.describe());
     check(error.column == brokenColumn(), error.describe());
-    check(error.message.find("undeclaredThing") != std::string::npos,
-          error.describe());
+    check(contains(error.message, "undeclaredThing"), error.describe());
 
     if (currentBackend() == ShaderBackend::Metal
         || currentBackend() == ShaderBackend::WebGPU)
@@ -240,7 +239,7 @@ auto tMetalWarning =
 
     const auto& warning = firstOf(info, CompilationMessageType::Warning);
     check(warning.line == 3 && warning.column == 2, describe(library));
-    check(warning.message.find("eacp sample warning") != std::string::npos);
+    check(contains(warning.message, "eacp sample warning"));
 
     const auto& error = firstOf(info, CompilationMessageType::Error);
     check(error.line == 7 && error.column == 16, describe(library));
@@ -259,8 +258,7 @@ auto tFragment = test("CompilationInfoDevice/aBrokenStageIsNamed") = []
     check(!library.isValid());
 
     const auto& error = firstOf(info, CompilationMessageType::Error);
-    check(error.message.find("missingColour") != std::string::npos,
-          describe(library));
+    check(contains(error.message, "missingColour"), describe(library));
 
     switch (currentBackend())
     {

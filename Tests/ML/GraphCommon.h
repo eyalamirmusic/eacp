@@ -111,7 +111,7 @@ inline eacp::ML::Package buildChecked(
 inline bool failedWith(const eacp::ML::Graph& graph, std::string_view fragment)
 {
     for (auto& error: graph.errors())
-        if (error.find(fragment) != std::string::npos)
+        if (eacp::Strings::contains(error, fragment))
             return true;
 
     return false;

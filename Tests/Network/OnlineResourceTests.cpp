@@ -488,7 +488,7 @@ auto tFetchTimesOut = test("OnlineResource/fetchThrowsAfterItsTimeout") = []
         message = error.what();
     }
 
-    check(message.find("Could not fetch Late") != std::string::npos);
+    check(eacp::Strings::contains(message, "Could not fetch Late"));
 
     // The transfer itself gave up: the worker has reported back, so the
     // caller can exit without a thread still inside the request.
@@ -530,8 +530,8 @@ auto tFetchThrowsOnFailure =
         message = error.what();
     }
 
-    check(message.find("missing.bin") != std::string::npos);
-    check(message.find("HTTP 404") != std::string::npos);
+    check(eacp::Strings::contains(message, "missing.bin"));
+    check(eacp::Strings::contains(message, "HTTP 404"));
 
     server.stop();
 };

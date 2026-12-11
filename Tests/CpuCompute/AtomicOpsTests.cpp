@@ -962,7 +962,7 @@ auto tRefusals = test("AtomicOps/anAtomicOnPlainSharedMemoryIsRefused") = []
 
     auto executor = Executor {graph};
     check(!executor.isValid());
-    check(executor.reason().find("not atomic") != std::string::npos);
+    check(Strings::contains(executor.reason(), "not atomic"));
 };
 
 auto tNoAllocation = test("AtomicOps/aDispatchAfterTheFirstAllocatesNothing") = []

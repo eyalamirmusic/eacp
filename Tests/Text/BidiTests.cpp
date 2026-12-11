@@ -1,8 +1,8 @@
 #include "Common.h"
 
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/Text/UnicodeBidi.h>
 
-#include <sstream>
 #include <string>
 
 // The Unicode Bidirectional Algorithm over a curated subset of the official
@@ -204,14 +204,7 @@ constexpr ConformanceCase conformanceCases[] = {
 
 Vector<std::string> fieldsOf(const char* text)
 {
-    auto stream = std::istringstream {text};
-    auto result = Vector<std::string> {};
-    auto word = std::string {};
-
-    while (stream >> word)
-        result.add(word);
-
-    return result;
+    return Strings::split(text, ' ');
 }
 
 Vector<char32_t> codepointsOf(const char* text)
@@ -219,7 +212,7 @@ Vector<char32_t> codepointsOf(const char* text)
     auto result = Vector<char32_t> {};
 
     for (const auto& word: fieldsOf(text))
-        result.add((char32_t) std::stoul(word, nullptr, 16));
+        result.add((char32_t) Strings::parseHex(word).value_or(0));
 
     return result;
 }
@@ -253,7 +246,8 @@ auto tBidiConformance = test("Text/bidiConformance") = []
             if (expected[index] == "x")
                 check(level == bidiRemovedLevel, testCase.codepoints);
             else
-                check(level == std::stoi(expected[index]), testCase.codepoints);
+                check(level == Strings::parseIntOr(expected[index], -1),
+                      testCase.codepoints);
         }
 
         const auto order = bidiVisualOrder(resolved);
@@ -262,7 +256,7 @@ auto tBidiConformance = test("Text/bidiConformance") = []
         check(order.size() == expectedOrder.size(), testCase.codepoints);
 
         for (auto index = 0; index < expectedOrder.size(); ++index)
-            check(order[index] == std::stoi(expectedOrder[index]),
+            check(order[index] == Strings::parseIntOr(expectedOrder[index], -1),
                   testCase.codepoints);
     }
 };

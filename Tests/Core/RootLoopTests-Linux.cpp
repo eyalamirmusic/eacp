@@ -187,7 +187,7 @@ auto tMarkerIsClearedWhenTheRootLoopExits =
                              });
 
     check(markerInsideLoop == "1");
-    check(bridgeInsideLoop.find(':') != std::string::npos);
+    check(Strings::contains(bridgeInsideLoop, ":"));
 
     check(getEnvValue("EACP_ROOT_LOOP") == "0");
     check(getEnv("EACP_ROOT_LOOP_BRIDGE") == std::nullopt);
