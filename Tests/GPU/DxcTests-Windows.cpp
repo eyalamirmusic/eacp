@@ -182,7 +182,7 @@ bool kernelComputesSquares()
 
 bool isNear(float value, float target)
 {
-    return std::abs(value - target) <= 0.01f;
+    return Maths::nearlyEqual(value, target, 0.01f);
 }
 
 bool renderDrawsTheColour()

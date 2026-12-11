@@ -33,7 +33,7 @@ eacp::Graphics::Image solid(int size, const Color& colour)
 
 bool isNearlyEqual(float a, float b, float tolerance = 1e-4f)
 {
-    return std::abs(a - b) <= tolerance;
+    return Maths::nearlyEqual(a, b, tolerance);
 }
 
 // A host rendered at its own scale, which is the scale its clips and glyphs

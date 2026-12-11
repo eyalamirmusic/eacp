@@ -57,7 +57,7 @@ bool canTest()
 
 bool near(float value, float expected)
 {
-    return std::abs(value - expected) < 0.003f;
+    return Maths::nearlyEqual(value, expected, 0.003f);
 }
 
 using eacp::Graphics::packRgba8;

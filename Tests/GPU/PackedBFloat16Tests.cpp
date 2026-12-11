@@ -689,8 +689,8 @@ auto tRangeFloat16Lacks = test("PackedBFloat16/holdsWhatFloat16Cannot") = []
     auto small = bfloat16ToFloat(bfloat16FromFloat(1.0e-6f));
     auto large = bfloat16ToFloat(bfloat16FromFloat(1.0e30f));
 
-    check(std::abs(small - 1.0e-6f) < 1.0e-8f);
-    check(std::abs(large - 1.0e30f) < 1.0e28f);
+    check(Maths::nearlyEqual(small, 1.0e-6f, 1.0e-8f));
+    check(Maths::nearlyEqual(large, 1.0e30f, 1.0e28f));
 
     // What the same two values become through fp16, which is why a bf16
     // checkpoint may not be routed through readHalf: one loses most of its

@@ -278,14 +278,14 @@ using BytePixels = Array<unsigned char, pixelCount * 4>;
 
 bool near(float value, float expected)
 {
-    return std::abs(value - expected) < 0.002f;
+    return Maths::nearlyEqual(value, expected, 0.002f);
 }
 
 // Every pixel's red within two steps of `expected` out of 255.
 bool everyPixelNear(const BytePixels& pixels, float expected)
 {
     for (auto i = 0; i < pixelCount; ++i)
-        if (std::abs((float) pixels[i * 4] - expected * 255.f) > 2.f)
+        if (!Maths::nearlyEqual((float) pixels[i * 4], expected * 255.f, 2.f))
             return false;
 
     return true;

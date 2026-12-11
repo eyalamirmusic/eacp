@@ -462,8 +462,8 @@ auto tKernelOutputFeedsDraw = test("FrameCompute/kernelOutputFeedsTheDraw") = []
 
     // And close to the values themselves, within what the read-back's transfer
     // through the compositor leaves.
-    check(std::abs(pixel.r - channelBase) < 0.1f);
-    check(std::abs(pixel.b - (channelBase + 2.f * channelStep)) < 0.1f);
+    check(Maths::nearlyEqual(pixel.r, channelBase, 0.1f));
+    check(Maths::nearlyEqual(pixel.b, channelBase + 2.f * channelStep, 0.1f));
 };
 
 // The compute-to-fragment path: a kernel writes a texture and the next pass on
@@ -493,8 +493,8 @@ auto tKernelImageFeedsTheDraw = test("FrameCompute/kernelImageFeedsTheDraw") = [
     // width-2 samples texel width-2, within what the read-back's transfer
     // through the compositor leaves.
     constexpr auto lastColumn = (float) (viewWidth - 1);
-    check(std::abs(left.r - 1.f / lastColumn) < 0.15f);
-    check(std::abs(right.r - (lastColumn - 1.f) / lastColumn) < 0.15f);
+    check(Maths::nearlyEqual(left.r, 1.f / lastColumn, 0.15f));
+    check(Maths::nearlyEqual(right.r, (lastColumn - 1.f) / lastColumn, 0.15f));
 
     // And down the height. Whichever way up the sampled image lands on screen,
     // two rows apart must differ, which they cannot if the y coordinate never
@@ -525,9 +525,9 @@ auto tIndexedBufferReadFeedsTheDraw =
     // The record the shader was pointed at, not the one before it.
     constexpr auto first = paletteRecord * channelCount;
 
-    check(std::abs(pixel.r - paletteValueAt(first)) < 0.1f);
-    check(std::abs(pixel.g - paletteValueAt(first + 1)) < 0.1f);
-    check(std::abs(pixel.b - paletteValueAt(first + 2)) < 0.1f);
+    check(Maths::nearlyEqual(pixel.r, paletteValueAt(first), 0.1f));
+    check(Maths::nearlyEqual(pixel.g, paletteValueAt(first + 1), 0.1f));
+    check(Maths::nearlyEqual(pixel.b, paletteValueAt(first + 2), 0.1f));
 
     // And distinguishable from record 0, so the checks above could have failed.
     check(std::abs(paletteValueAt(first) - paletteValueAt(0)) > 0.2f);
@@ -678,7 +678,7 @@ auto tComputeWriteFollowsTheDevice =
             auto expected = (float) x / (float) (viewWidth - 1) * 255.f;
             auto actual = (float) texels[y * viewWidth + x];
 
-            check(std::abs(actual - expected) <= 1.f,
+            check(Maths::nearlyEqual(actual, expected, 1.f),
                   "texel " + std::to_string(x) + ", " + std::to_string(y));
         }
     }

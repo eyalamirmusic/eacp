@@ -494,7 +494,7 @@ auto tRealtimeMath = test("Thread/realtimeConversionsFollowJuce") = []
     check(realtimeSchedulerPriority(-5, 10) == 5);
 
     auto audio = RealtimeOptions::forAudio(64, 48000.0);
-    check(std::abs(audio.maxProcessingTimeMs - 64.0 / 48.0) < 1e-9);
+    check(eacp::Maths::nearlyEqual(audio.maxProcessingTimeMs, 64.0 / 48.0, 1e-9));
     check(audio.periodMs == 0.0);
     check(audio.processingTimeMs == 0.0);
     check(RealtimeOptions::forAudio(0, 48000.0).maxProcessingTimeMs == 0.0);

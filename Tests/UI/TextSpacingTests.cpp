@@ -203,7 +203,7 @@ auto tSpacedInk = test("TextSpacing/drawnInkWidensByTheMeasuredSpacing") = []
 
     check(plainLeft >= 0 && spacedLeft >= 0);
     check(spacedLeft == plainLeft, "the first glyph does not move");
-    check(std::abs((float) (spacedRight - plainRight) - 15.f) <= 1.f,
+    check(isNear((float) (spacedRight - plainRight), 15.f, 1.f),
           "ink widened by " + std::to_string(spacedRight - plainRight)
               + " pixels, three gaps of 5 points expected");
 };

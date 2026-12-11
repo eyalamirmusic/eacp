@@ -443,7 +443,7 @@ float floatAt(const Vector<std::uint8_t>& bytes, int texel, int channel)
 
 bool near(double value, double expected, double tolerance)
 {
-    return std::fabs(value - expected) <= tolerance;
+    return Maths::nearlyEqual(value, expected, tolerance);
 }
 
 double srgbToLinear(double encoded)

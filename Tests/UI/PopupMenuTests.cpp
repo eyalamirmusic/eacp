@@ -1,3 +1,4 @@
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/UI/UI.h>
 
 #include <NanoTest/NanoTest.h>
@@ -347,9 +348,9 @@ auto tPopupSubMenuByClick = test("PopupMenu/aSubMenuOpensBesideItsItem") = []
     auto child = harness.menu.getPanelBounds(1);
 
     check(child.x >= parent.right() - 1.f, "to the right");
-    check(std::abs(harness.menu.getItemBounds(1, 0).y
-                   - harness.menu.getItemBounds(0, 4).y)
-              < 0.5f,
+    check(Maths::nearlyEqual(harness.menu.getItemBounds(1, 0).y,
+                             harness.menu.getItemBounds(0, 4).y,
+                             0.5f),
           "its first row level with the row that opened it");
 
     harness.click(harness.centreOf(1, 2));

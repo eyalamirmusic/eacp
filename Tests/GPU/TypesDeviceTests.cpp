@@ -660,7 +660,7 @@ FloatPixels drawAndRead(const std::function<void(RenderPass&)>& draw)
 
 bool near(float value, float expected)
 {
-    return std::abs(value - expected) < 0.002f;
+    return Maths::nearlyEqual(value, expected, 0.002f);
 }
 
 // Each column's shade out of a private array, after a write one element to

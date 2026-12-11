@@ -50,8 +50,9 @@ bool colorsMatch(const Graphics::Color& a, const Graphics::Color& b)
     // the frame uniquely.
     constexpr auto tolerance = 0.15f;
 
-    return std::abs(a.r - b.r) < tolerance && std::abs(a.g - b.g) < tolerance
-           && std::abs(a.b - b.b) < tolerance;
+    return Maths::nearlyEqual(a.r, b.r, tolerance)
+           && Maths::nearlyEqual(a.g, b.g, tolerance)
+           && Maths::nearlyEqual(a.b, b.b, tolerance);
 }
 } // namespace
 
@@ -67,7 +68,7 @@ auto tOpensEncodedFile = test("Decoder/opensEncodedFile") = []
     auto info = decoder->info();
     check(info.width == 320);
     check(info.height == 240);
-    check(std::abs(info.duration - 1.6) < 0.15);
+    check(Maths::nearlyEqual(info.duration, 1.6, 0.15));
 };
 
 // Every frame comes out, in presentation order, with rising timestamps.
@@ -163,7 +164,7 @@ auto tWritesAudioTrack = test("Encoder/writesAudioTrackBesideVideo") = []
     check(audio.present);
     check(audio.numChannels == options.audio->numChannels);
     check(audio.sampleRate == options.audio->sampleRate);
-    check(std::abs(audio.seconds() - options.duration) < 0.1);
+    check(Maths::nearlyEqual(audio.seconds(), options.duration, 0.1));
 };
 
 // The video-only clip the other tests use must stay video-only: a track that

@@ -212,6 +212,12 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `Broadcaster.h` — `Broadcaster`, `Listener`
 - `Maths/` — `Vec`, `Mat4`, `Constants.h`; include `Maths/Maths.h` directly,
   `Core.h` does not
+- `Maths::nearlyEqual(a, b, allowed)` (`Maths/Constants.h`) — float or double
+  equality with slack, `|a - b| <= allowed` (default `Maths::tolerance`, 1e-5),
+  never true for a NaN; overloads take two `Vec`s or two `Mat4`s. Tests compare
+  floats through it, passing their own tolerance, never a local `isNear`/`approx`
+  or an inline `std::abs(a - b) < eps`. Both values and the tolerance share one
+  type: cast a float to double (or the reverse) when they are mixed
 
 ## App — `Core/App/`
 

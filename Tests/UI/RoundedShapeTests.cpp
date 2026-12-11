@@ -1,3 +1,4 @@
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/UI/UI.h>
 
 #include <NanoTest/NanoTest.h>
@@ -48,7 +49,7 @@ bool sameAlpha(const eacp::Graphics::Image& a, const eacp::Graphics::Image& b)
 {
     for (auto y = 0; y < 200; ++y)
         for (auto x = 0; x < 200; ++x)
-            if (std::abs(a.at(x, y).a - b.at(x, y).a) > 0.004f)
+            if (!Maths::nearlyEqual(a.at(x, y).a, b.at(x, y).a, 0.004f))
                 return false;
 
     return true;

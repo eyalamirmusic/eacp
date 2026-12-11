@@ -650,7 +650,7 @@ auto tNormaliseRuns = test("Hoisting/theNormaliserScalesByTheSameFactor") = []
 
                      auto inverse = 1.0f / total;
 
-                     if (std::abs(factors[row] - inverse) > 1e-6f)
+                     if (!Maths::nearlyEqual(factors[row], inverse, 1e-6f))
                          continue;
 
                      auto correct = 0;
@@ -659,7 +659,8 @@ auto tNormaliseRuns = test("Hoisting/theNormaliserScalesByTheSameFactor") = []
                      {
                          auto at = row * (int) rowLength + column;
 
-                         if (std::abs(normalised[at] - rows[at] * inverse) <= 1e-6f)
+                         if (Maths::nearlyEqual(
+                                 normalised[at], rows[at] * inverse, 1e-6f))
                              ++correct;
                      }
 
@@ -693,7 +694,7 @@ auto tRaisedScaleRuns = test("Hoisting/theRaisedFactorReachesEveryIteration") = 
 
                 for (auto row = 0; row < rowCount; ++row)
                 {
-                    if (std::abs(seeds[row] - rows[row] * 2.0f) > 1e-6f)
+                    if (!Maths::nearlyEqual(seeds[row], rows[row] * 2.0f, 1e-6f))
                         continue;
 
                     for (auto step = 0; step < (int) rowLength; ++step)

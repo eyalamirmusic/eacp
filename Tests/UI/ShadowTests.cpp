@@ -229,6 +229,5 @@ auto tBlurredShadowPerCorner =
     auto pastSquare = image.at(156, 43).a;
 
     check(pastRound < pastSquare, "the rounded corner casts less");
-    check(std::abs(image.at(156, 156).a - pastSquare) < 0.01f,
-          "and the square ones alike");
+    check(isNear(image.at(156, 156).a, pastSquare), "and the square ones alike");
 };

@@ -1,3 +1,4 @@
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/Core/Utils/Base64.h>
 #include <eacp/GPU/Device/Device.h>
 #include <eacp/SVG/SVG.h>
@@ -56,8 +57,9 @@ bool isClear(const Graphics::Color& pixel)
 
 bool near(const Graphics::Color& pixel, float r, float g, float b)
 {
-    return pixel.a > 0.9f && std::abs(pixel.r - r) < 0.15f
-           && std::abs(pixel.g - g) < 0.15f && std::abs(pixel.b - b) < 0.15f;
+    return pixel.a > 0.9f && Maths::nearlyEqual(pixel.r, r, 0.15f)
+           && Maths::nearlyEqual(pixel.g, g, 0.15f)
+           && Maths::nearlyEqual(pixel.b, b, 0.15f);
 }
 
 bool isRed(const Graphics::Color& pixel)

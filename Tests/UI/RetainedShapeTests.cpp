@@ -68,9 +68,8 @@ struct Scene final : GPU::GPUView
 
 bool isColour(const Color& actual, const Color& expected)
 {
-    auto near = [](float a, float b) { return std::abs(a - b) < 0.02f; };
-    return near(actual.r, expected.r) && near(actual.g, expected.g)
-           && near(actual.b, expected.b);
+    return isNear(actual.r, expected.r, 0.02f) && isNear(actual.g, expected.g, 0.02f)
+           && isNear(actual.b, expected.b, 0.02f);
 }
 
 bool sameImage(const eacp::Graphics::Image& a, const eacp::Graphics::Image& b)
@@ -548,7 +547,7 @@ auto tStretchedEdge =
     auto actual = stretched.frame().at(60, 25).r;
 
     check(expected > 0.2f && expected < 0.8f, "a fraction of a pixel's coverage");
-    check(std::abs(actual - expected) < 0.05f);
+    check(isNear(actual, expected, 0.05f));
 };
 
 // Far zoomed out, a rect a tenth of a pixel across is drawn at the minimum size

@@ -1,3 +1,4 @@
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/Graphics/Graphics.h>
 #include <eacp/Graphics/View/View-Linux.h>
 
@@ -584,7 +585,8 @@ struct WebWindowHarness
         auto scale = record.scale;
         auto pixelWidth = (int) std::lround(bounds.w * scale);
         auto pixelHeight = (int) std::lround(bounds.h * scale);
-        auto near = [](double a, float b) { return std::abs(a - b) < 0.01; };
+        auto near = [](double a, float b)
+        { return Maths::nearlyEqual(a, (double) b, 0.01); };
 
         return !canvas.empty() && record.pixelWidth == pixelWidth
                && record.pixelHeight == pixelHeight
@@ -614,7 +616,8 @@ struct WebWindowHarness
                   && harnessCanvasExists(other.c_str()) == 1,
               "both canvases are in the page");
         check(record.handle.window != 0, "its window id is not zero");
-        check(std::abs(record.scale - harnessDevicePixelRatio()) < 0.001,
+        check(Maths::nearlyEqual(
+                  (double) record.scale, harnessDevicePixelRatio(), 0.001),
               "its scale is devicePixelRatio");
         check(surfaceMatches(presenter, {30.f, 20.f}),
               "the first canvas is at its view's bounds, at devicePixelRatio");
@@ -663,8 +666,9 @@ struct WebWindowHarness
 
         eacp_web_window_scale_changed(scale * 2.0);
         check(resized == 1
-                  && std::abs(requestViewSurface(presenter).scale - scale * 2.0)
-                         < 0.001
+                  && Maths::nearlyEqual((double) requestViewSurface(presenter).scale,
+                                        scale * 2.0,
+                                        0.001)
                   && surfaceMatches(presenter, {30.f, 20.f}),
               "a scale change resizes the canvas's pixels and tells the view");
 

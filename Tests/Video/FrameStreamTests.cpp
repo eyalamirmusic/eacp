@@ -13,7 +13,7 @@ auto tInfo = test("FrameStream/reportsTrackInfo") = []
 
     check(fake.stream.isOpen());
     check(fake.stream.info().width == 2);
-    check(std::abs(fake.stream.info().duration - 3.0) < 0.001);
+    check(Maths::nearlyEqual(fake.stream.info().duration, 3.0, 0.001));
 };
 
 // The playhead lands inside a frame's presentation interval, so time 0.25 at

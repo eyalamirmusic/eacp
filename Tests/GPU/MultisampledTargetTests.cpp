@@ -616,8 +616,8 @@ auto tDepthResolvesForSampling =
     const auto covered = view.depths[(targetSize / 2) * targetSize + 1];
     const auto empty = view.depths[(targetSize / 2) * targetSize + targetSize - 2];
 
-    check(std::abs(covered - quadDepth) < 0.01f);
-    check(std::abs(empty - 1.f) < 0.01f);
+    check(Maths::nearlyEqual(covered, quadDepth, 0.01f));
+    check(Maths::nearlyEqual(empty, 1.f, 0.01f));
 };
 
 // The control that says the number above is the multisampled path's rather than
@@ -640,7 +640,7 @@ auto tSingleSampledDepthReadsTheSame =
     const auto covered = view.depths[(targetSize / 2) * targetSize + 1];
     const auto empty = view.depths[(targetSize / 2) * targetSize + targetSize - 2];
 
-    check(std::abs(covered - quadDepth) < 0.01f);
-    check(std::abs(empty - 1.f) < 0.01f);
+    check(Maths::nearlyEqual(covered, quadDepth, 0.01f));
+    check(Maths::nearlyEqual(empty, 1.f, 0.01f));
 };
 } // namespace MultisampledTargetTests

@@ -8,7 +8,7 @@ namespace
 {
 bool approx(double a, double b)
 {
-    return std::abs(a - b) < 0.0001;
+    return Maths::nearlyEqual(a, b, 0.0001);
 }
 } // namespace
 

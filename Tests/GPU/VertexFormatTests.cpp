@@ -55,9 +55,9 @@ bool matches(const Graphics::Image& a, const Graphics::Image& b)
             const auto first = a.at(x, y);
             const auto second = b.at(x, y);
 
-            if (std::abs(first.r - second.r) > tolerance
-                || std::abs(first.g - second.g) > tolerance
-                || std::abs(first.b - second.b) > tolerance)
+            if (!Maths::nearlyEqual(first.r, second.r, tolerance)
+                || !Maths::nearlyEqual(first.g, second.g, tolerance)
+                || !Maths::nearlyEqual(first.b, second.b, tolerance))
                 return false;
         }
     }
@@ -374,8 +374,8 @@ auto tHalfRoundTrips = test("VertexFormat/halfRoundTripsExactValues") = []
     const float approximate[] = {0.1f, 0.333f, 12.345f, -678.9f};
 
     for (auto value: approximate)
-        check(std::abs(halfToFloat(halfFromFloat(value)) - value)
-              <= std::abs(value) * 0.001f);
+        check(Maths::nearlyEqual(
+            halfToFloat(halfFromFloat(value)), value, std::abs(value) * 0.001f));
 };
 
 // The edges, where a naive conversion goes wrong quietly: too large should
@@ -736,7 +736,7 @@ bool readAsExpected(const std::array<float, 4>& read, const AttributeCase& entry
         const auto want = entry.expected[i];
         const auto slack = std::max(1e-3f, std::abs(want) * 1e-6f);
 
-        if (!(std::abs(read[(std::size_t) i] - want) <= slack))
+        if (!Maths::nearlyEqual(read[(std::size_t) i], want, slack))
         {
             LOG("VertexFormat ",
                 entry.name,

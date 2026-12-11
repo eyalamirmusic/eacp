@@ -1,3 +1,4 @@
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/UI/UI.h>
 
 #include <NanoTest/NanoTest.h>
@@ -49,11 +50,6 @@ eacp::Graphics::MouseEvent wheel(Point delta, bool precise)
     event.preciseScrolling = precise;
 
     return event;
-}
-
-bool near(float a, float b)
-{
-    return std::abs(a - b) < 0.01f;
 }
 
 bool samePoint(Point a, Point b)
@@ -277,7 +273,8 @@ auto tThumbGeometry = test("Viewport/theThumbsMeasureTheViewAndItsPosition") = [
     check(sameRect(viewport.getVerticalTrackBounds(), {192.f, 0.f, 8.f, 92.f}));
 
     auto across = viewport.getHorizontalThumbBounds();
-    check(across.x == 0.f && near(across.w, 192.f * 192.f / 600.f),
+    check(across.x == 0.f
+              && Maths::nearlyEqual(across.w, 192.f * 192.f / 600.f, 0.01f),
           "the part of the content in view");
 
     auto upAndDown = viewport.getVerticalThumbBounds();
@@ -286,7 +283,7 @@ auto tThumbGeometry = test("Viewport/theThumbsMeasureTheViewAndItsPosition") = [
     viewport.setViewPosition({204.f, 308.f});
 
     across = viewport.getHorizontalThumbBounds();
-    check(near(across.x, (192.f - across.w) * 0.5f), "halfway");
+    check(Maths::nearlyEqual(across.x, (192.f - across.w) * 0.5f, 0.01f), "halfway");
     check(viewport.getVerticalThumbBounds().y == 92.f - 24.f, "at the end");
 
     viewport.setScrollbarsShown(false, true);
@@ -311,7 +308,7 @@ auto tThumbDrag = test("Viewport/draggingAThumbScrollsAndATrackClickPages") = []
     host.mouseDown(mouseAt(grab, 1.0));
     host.mouseDragged(mouseAt({grab.x + travel * 0.5f, grab.y}, 1.1));
 
-    check(near(viewport.getViewPosition().x, 204.f),
+    check(Maths::nearlyEqual(viewport.getViewPosition().x, 204.f, 0.01f),
           "half the travel, half the way");
     check(viewport.getViewPosition().y == 0.f);
 

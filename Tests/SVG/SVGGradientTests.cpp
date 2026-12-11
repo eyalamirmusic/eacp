@@ -1,3 +1,4 @@
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/SVG/SVG.h>
 
 #include <NanoTest/NanoTest.h>
@@ -32,7 +33,7 @@ constexpr auto tolerance = 0.001f;
 
 bool isNear(float a, float b)
 {
-    return std::abs(a - b) < tolerance;
+    return Maths::nearlyEqual(a, b, tolerance);
 }
 
 bool isNear(const Graphics::Point& point, float x, float y)

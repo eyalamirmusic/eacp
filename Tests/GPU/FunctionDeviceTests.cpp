@@ -75,11 +75,6 @@ Vector<float> inputs()
     return values;
 }
 
-bool isNear(float value, float expected)
-{
-    return std::abs(value - expected) <= tolerance;
-}
-
 struct BlendKernel final : ComputeProgram
 {
     BlendKernel() { compile(); }
@@ -446,7 +441,7 @@ FloatPixels drawAndRead(const std::function<void(RenderPass&)>& draw)
 
 bool near(float value, float expected)
 {
-    return std::abs(value - expected) < 0.002f;
+    return Maths::nearlyEqual(value, expected, 0.002f);
 }
 } // namespace
 
@@ -459,7 +454,10 @@ auto tBlend = test("FunctionDevice/nestedCallsReturnEarlyLikeTheCpu") = []
         auto mismatches = 0;
 
         for (auto index = 0; index < threadCount; ++index)
-            mismatches += isNear(output[index], expectedBlend(index)) ? 0 : 1;
+            mismatches +=
+                Maths::nearlyEqual(output[index], expectedBlend(index), tolerance)
+                    ? 0
+                    : 1;
 
         check(mismatches == 0, readback.name());
     };

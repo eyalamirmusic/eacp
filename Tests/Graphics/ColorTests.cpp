@@ -93,13 +93,13 @@ auto tColorBrighterAndDarker = test("Color/brighterAndDarkerShiftChannels") = []
     auto base = Color {0.4f, 0.5f, 0.6f, 0.75f};
 
     auto up = base.brighter(0.2f);
-    check(std::abs(up.r - 0.6f) < 0.0001f);
-    check(std::abs(up.g - 0.7f) < 0.0001f);
+    check(same(up.r, 0.6f));
+    check(same(up.g, 0.7f));
     check(up.a == 0.75f);
 
     auto down = base.darker(0.2f);
-    check(std::abs(down.r - 0.2f) < 0.0001f);
-    check(std::abs(down.g - 0.3f) < 0.0001f);
+    check(same(down.r, 0.2f));
+    check(same(down.g, 0.3f));
     check(down.a == 0.75f);
 };
 
@@ -160,9 +160,9 @@ auto tColorFromARGB = test("Color/fromARGBReadsAlphaFromTheTopByte") = []
 {
     auto color = Color::fromARGB(0xff336699u);
 
-    check(std::abs(color.r - 0x33 / 255.f) < 0.0001f);
-    check(std::abs(color.g - 0x66 / 255.f) < 0.0001f);
-    check(std::abs(color.b - 0x99 / 255.f) < 0.0001f);
+    check(same(color.r, 0x33 / 255.f));
+    check(same(color.g, 0x66 / 255.f));
+    check(same(color.b, 0x99 / 255.f));
     check(color.a == 1.f);
 
     check(Color::fromARGB(0x00ff0000u).a == 0.f);
@@ -183,7 +183,7 @@ auto tColorFromRGBA8 = test("Color/fromRGBA8ScalesBytesToUnit") = []
 
     check(color.r == 1.f);
     check(color.g == 0.f);
-    check(std::abs(color.b - 0.2f) < 0.0001f);
+    check(same(color.b, 0.2f));
     check(color.a == 1.f);
     check(Color::fromRGBA8(0, 0, 0, 0).a == 0.f);
 };
@@ -207,10 +207,10 @@ auto tColorInterpolates = test("Color/interpolatedWithBlendsEveryChannel") = []
     auto to = Color {1.f, 0.6f, 0.f, 1.f};
 
     auto quarter = from.interpolatedWith(to, 0.25f);
-    check(std::abs(quarter.r - 0.25f) < 0.0001f);
-    check(std::abs(quarter.g - 0.3f) < 0.0001f);
-    check(std::abs(quarter.b - 0.75f) < 0.0001f);
-    check(std::abs(quarter.a - 0.25f) < 0.0001f);
+    check(same(quarter.r, 0.25f));
+    check(same(quarter.g, 0.3f));
+    check(same(quarter.b, 0.75f));
+    check(same(quarter.a, 0.25f));
 
     auto start = from.interpolatedWith(to, 0.f);
     check(start.r == from.r && start.a == from.a);

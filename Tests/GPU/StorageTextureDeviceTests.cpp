@@ -381,7 +381,7 @@ void runFrame(const std::function<void(Frame&)>& draw)
 
 bool near(float value, float expected, float tolerance = 1.5e-3f)
 {
-    return std::fabs(value - expected) <= tolerance;
+    return Maths::nearlyEqual(value, expected, tolerance);
 }
 
 float unorm(std::uint8_t value)

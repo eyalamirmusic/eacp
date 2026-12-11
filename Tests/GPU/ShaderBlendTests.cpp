@@ -81,7 +81,7 @@ struct BlendView final : GPUView
 
 bool isNear(float value, float target, float tolerance = 0.06f)
 {
-    return std::abs(value - target) <= tolerance;
+    return Maths::nearlyEqual(value, target, tolerance);
 }
 } // namespace
 

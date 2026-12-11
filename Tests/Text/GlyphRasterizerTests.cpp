@@ -140,7 +140,7 @@ auto tMonospaceAdvancesMatch =
     {
         const auto advance =
             rasterizer.rasterize(codepoint, FontStyle::Regular).advance;
-        check(std::abs(advance - reference) < 0.5f);
+        check(Maths::nearlyEqual(advance, reference, 0.5f));
     }
 };
 
@@ -541,8 +541,8 @@ auto tSubpixelOffsetMovesTheInk =
     const auto before = inkOf(whole);
     const auto after = inkOf(half);
 
-    check(std::abs(after.centre - before.centre - 0.5) < 0.15);
-    check(std::abs(after.mass - before.mass) < before.mass * 0.05);
+    check(Maths::nearlyEqual(after.centre - before.centre, 0.5, 0.15));
+    check(Maths::nearlyEqual(after.mass, before.mass, before.mass * 0.05));
 };
 
 // The platform thickens light text more than dark - CoreGraphics by a sixth

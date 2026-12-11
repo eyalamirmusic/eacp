@@ -235,7 +235,7 @@ auto tUnormTargetClamps = test("RenderTarget/eightBitTargetLosesTheRange") = []
 
     check(pixel.b < 0.25f);
     check(pixel.r > 0.1f);
-    check(std::abs(pixel.r - pixel.g) < 0.1f);
+    check(Maths::nearlyEqual(pixel.r, pixel.g, 0.1f));
 };
 
 // Nothing drawn into the target is the target's clear colour, not the last

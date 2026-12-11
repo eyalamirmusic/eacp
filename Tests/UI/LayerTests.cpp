@@ -1,3 +1,4 @@
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/UI/UI.h>
 
 #include <NanoTest/NanoTest.h>
@@ -356,8 +357,10 @@ bool samePixels(const eacp::Graphics::Image& a, const eacp::Graphics::Image& b)
             auto p = a.at(x, y);
             auto q = b.at(x, y);
 
-            if (std::abs(p.r - q.r) > 0.02f || std::abs(p.g - q.g) > 0.02f
-                || std::abs(p.b - q.b) > 0.02f || std::abs(p.a - q.a) > 0.02f)
+            if (!Maths::nearlyEqual(p.r, q.r, 0.02f)
+                || !Maths::nearlyEqual(p.g, q.g, 0.02f)
+                || !Maths::nearlyEqual(p.b, q.b, 0.02f)
+                || !Maths::nearlyEqual(p.a, q.a, 0.02f))
                 return false;
         }
     }
@@ -482,8 +485,9 @@ bool isColour(const eacp::Graphics::Image& image, int x, int y, const Color& c)
 {
     auto pixel = image.at(x, y);
 
-    return pixel.a > 0.9f && std::abs(pixel.r - c.r) < 0.1f
-           && std::abs(pixel.g - c.g) < 0.1f && std::abs(pixel.b - c.b) < 0.1f;
+    return pixel.a > 0.9f && Maths::nearlyEqual(pixel.r, c.r, 0.1f)
+           && Maths::nearlyEqual(pixel.g, c.g, 0.1f)
+           && Maths::nearlyEqual(pixel.b, c.b, 0.1f);
 }
 } // namespace
 

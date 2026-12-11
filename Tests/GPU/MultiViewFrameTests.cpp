@@ -131,7 +131,7 @@ bool imageHolds(const Graphics::Image& image, const Graphics::Color& color)
     const auto pixel = image.at(1, 1);
 
     const auto near = [](float a, float b)
-    { return a > b - 0.01f && a < b + 0.01f; };
+    { return Maths::nearlyEqual(a, b, 0.01f); };
 
     return near(pixel.r, color.r) && near(pixel.g, color.g)
            && near(pixel.b, color.b);

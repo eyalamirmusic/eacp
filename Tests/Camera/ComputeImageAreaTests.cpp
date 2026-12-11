@@ -1,7 +1,6 @@
 #include <eacp/CameraView/CameraView.h>
+#include <eacp/Core/Maths/Maths.h>
 #include <NanoTest/NanoTest.h>
-
-#include <cmath>
 
 using namespace nano;
 using namespace eacp;
@@ -9,15 +8,14 @@ using namespace eacp::Cameras;
 
 namespace
 {
-bool approx(float a, float b)
-{
-    return std::abs(a - b) < 0.001f;
-}
+constexpr auto areaTolerance = 0.001f;
 
 bool rectEquals(const Graphics::Rect& rect, float x, float y, float w, float h)
 {
-    return approx(rect.x, x) && approx(rect.y, y) && approx(rect.w, w)
-           && approx(rect.h, h);
+    return Maths::nearlyEqual(rect.x, x, areaTolerance)
+           && Maths::nearlyEqual(rect.y, y, areaTolerance)
+           && Maths::nearlyEqual(rect.w, w, areaTolerance)
+           && Maths::nearlyEqual(rect.h, h, areaTolerance);
 }
 } // namespace
 

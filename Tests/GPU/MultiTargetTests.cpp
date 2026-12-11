@@ -670,11 +670,11 @@ auto tMixedFormats = test("MultiTarget/threeTargetsInThreeFormats") = []
 
     const auto half = readRgba16FloatAt(halves, 1, 1);
 
-    check(std::abs(half[0] - 0.25f) < 0.01f);
-    check(std::abs(half[1] - 0.5f) < 0.01f);
-    check(std::abs(half[2] - 2.5f) < 0.01f);
+    check(Maths::nearlyEqual(half[0], 0.25f, 0.01f));
+    check(Maths::nearlyEqual(half[1], 0.5f, 0.01f));
+    check(Maths::nearlyEqual(half[2], 2.5f, 0.01f));
 
-    check(std::abs(readR32FloatAt(single, 2, 2) - 3.5f) < 0.001f);
+    check(Maths::nearlyEqual(readR32FloatAt(single, 2, 2), 3.5f, 0.001f));
 };
 
 // Depth comes from the first target and tests every attachment's fragments

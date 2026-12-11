@@ -205,9 +205,9 @@ bool matches(const Graphics::Color& c, std::uint32_t rgba)
 
     constexpr auto tolerance = 0.05f;
 
-    return std::abs(c.r - channel(0)) < tolerance
-           && std::abs(c.g - channel(8)) < tolerance
-           && std::abs(c.b - channel(16)) < tolerance;
+    return Maths::nearlyEqual(c.r, channel(0), tolerance)
+           && Maths::nearlyEqual(c.g, channel(8), tolerance)
+           && Maths::nearlyEqual(c.b, channel(16), tolerance);
 }
 
 // Every pixel of columns [first, first + pixels) against the nearest sampler's
@@ -486,8 +486,8 @@ auto tLinearPerBind = test("Sampler/linearWeighsTheTexelCentres") = []
             const auto weight = std::clamp(u * 2.f - 0.5f, 0.f, 1.f);
             const auto colour = image.at(x, y);
 
-            if (std::abs(colour.g - weight) > 0.03f
-                || std::abs(colour.r - (1.f - weight)) > 0.03f)
+            if (!Maths::nearlyEqual(colour.g, weight, 0.03f)
+                || !Maths::nearlyEqual(colour.r, 1.f - weight, 0.03f))
                 ++mismatches;
 
             if (weight > 0.1f && weight < 0.9f)
