@@ -519,6 +519,25 @@ bool contains(std::string_view text, std::string_view part)
     return text.find(part) != std::string_view::npos;
 }
 
+int countOccurrences(std::string_view text, std::string_view part)
+{
+    if (part.empty())
+        return 0;
+
+    auto found = 0;
+
+    for (auto at = text.find(part); at != std::string_view::npos;
+         at = text.find(part, at + part.size()))
+        ++found;
+
+    return found;
+}
+
+Span<const std::uint8_t> asBytes(std::string_view text)
+{
+    return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()};
+}
+
 Vector<std::string> split(std::string_view text, char delimiter, int maximumParts)
 {
     auto parts = Vector<std::string> {};

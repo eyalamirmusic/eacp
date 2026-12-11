@@ -15,31 +15,16 @@ using eacp::Threads::runEventLoopUntil;
 using eacp::Time::MS;
 using State = HotReloadLoop::State;
 
-using AnswerFunction = int (*)();
-
 const auto fixtureA = FilePath {EACP_RELOAD_FIXTURE_A};
 const auto fixtureB = FilePath {EACP_RELOAD_FIXTURE_B};
 const auto fixtureC = FilePath {EACP_RELOAD_FIXTURE_C};
-constexpr auto answerSymbol = "eacpReloadFixtureAnswer";
-
-int answerOf(ReloadableLibrary& library)
-{
-    auto answer = library.findFunction<AnswerFunction>(answerSymbol);
-    return answer != nullptr ? answer() : 0;
-}
-
-void pumpFor(MS duration)
-{
-    auto never = [] { return false; };
-    runEventLoopUntil(never, duration);
-}
 
 struct Sandbox : HotReloadSandbox
 {
     HotReloadLoop::Options options(const HarnessScript& buildScript) const
     {
         auto answerOptions = loopOptions(buildScript);
-        answerOptions.requiredSymbol = answerSymbol;
+        answerOptions.requiredSymbol = reloadFixtureAnswerSymbol;
         return answerOptions;
     }
 };

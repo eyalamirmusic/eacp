@@ -1,8 +1,6 @@
+#include "../LogCapture.h"
 #include "Common.h"
 #include "../Gate.h"
-
-#include <eacp/Core/Utils/Logging.h>
-#include <eacp/Core/Utils/TemporaryFile.h>
 
 #include <atomic>
 #include <string>
@@ -16,39 +14,6 @@ namespace LogOnceTests
 using eacp::Threads::Thread;
 
 constexpr auto racingThreads = 16;
-
-// Every line logged while it lives also lands in a file of its own, which
-// count() reads back; the log file in force before is restored after.
-class CapturedLog
-{
-public:
-    CapturedLog()
-        : previous(eacp::getLogFile())
-    {
-        eacp::setLogFile(file.path().str());
-    }
-
-    ~CapturedLog() { eacp::setLogFile(previous); }
-
-    CapturedLog(const CapturedLog&) = delete;
-    CapturedLog& operator=(const CapturedLog&) = delete;
-
-    int count(std::string_view marker) const
-    {
-        auto text = file.path().read();
-        auto found = 0;
-
-        for (auto at = text.find(marker); at != std::string::npos;
-             at = text.find(marker, at + marker.size()))
-            ++found;
-
-        return found;
-    }
-
-private:
-    std::string previous;
-    eacp::TemporaryFile file {".log"};
-};
 
 // All of them released at once, so they reach the body together. Without
 // threads (the web) each body runs in turn on this one.
@@ -121,7 +86,7 @@ auto tOnceFlagClaimedOnce = test("LogOnce/aOnceFlagIsClaimedOnceAcrossThreads") 
 
 auto tOneSiteManyThreads = test("LogOnce/oneSiteHitFromManyThreadsLogsOnce") = []
 {
-    auto log = CapturedLog {};
+    auto log = LogCapture {};
 
     raceOnThreads(racingThreads, [](int) { logFromTheRacedSite(); });
     logFromTheRacedSite();
@@ -132,7 +97,7 @@ auto tOneSiteManyThreads = test("LogOnce/oneSiteHitFromManyThreadsLogsOnce") = [
 auto tFormattedSiteManyThreads =
     test("LogOnce/aFormattedSiteHitFromManyThreadsLogsOnce") = []
 {
-    auto log = CapturedLog {};
+    auto log = LogCapture {};
 
     raceOnThreads(racingThreads, [](int) { logFromTheRacedFormattedSite(); });
 
@@ -141,7 +106,7 @@ auto tFormattedSiteManyThreads =
 
 auto tTwoSitesEachOnce = test("LogOnce/twoSitesEachLogOnce") = []
 {
-    auto log = CapturedLog {};
+    auto log = LogCapture {};
 
     for (auto i = 0; i < 3; ++i)
     {
@@ -156,7 +121,7 @@ auto tTwoSitesEachOnce = test("LogOnce/twoSitesEachLogOnce") = []
 auto tArgumentsEvaluatedOnce =
     test("LogOnce/argumentsAreEvaluatedOnlyWhenLogged") = []
 {
-    auto log = CapturedLog {};
+    auto log = LogCapture {};
     auto evaluations = 0;
     auto describe = [&evaluations]
     {
@@ -187,7 +152,7 @@ auto tOnceSetConcurrent = test("LogOnce/aOnceSetLogsOncePerKeyAcrossThreads") = 
 {
     constexpr auto keyCount = 4;
 
-    auto log = CapturedLog {};
+    auto log = LogCapture {};
     auto set = eacp::Logging::OnceSet {};
     auto claims = std::vector<std::atomic<int>>(keyCount);
 

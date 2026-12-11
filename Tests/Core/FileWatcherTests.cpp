@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "WatcherChangeLog.h"
 
 #include <optional>
 
@@ -15,45 +16,12 @@ using eacp::Files::writeFile;
 using eacp::Threads::runEventLoopUntil;
 using eacp::Time::MS;
 
-struct ChangeLog
-{
-    Vector<Vector<FilePath>> calls;
-
-    FileWatcher::ChangedFunc recorder()
-    {
-        auto record = [this](const Vector<FilePath>& changed)
-        { calls.add(changed); };
-        return record;
-    }
-
-    bool waitForCalls(int count)
-    {
-        auto reached = [this, count] { return calls.size() >= count; };
-        return runEventLoopUntil(reached, MS {5000});
-    }
-};
-
 FileWatcherOptions fastOptions()
 {
     auto options = FileWatcherOptions {};
     options.pollInterval = MS {20};
     options.settle = MS {50};
     return options;
-}
-
-void pumpFor(MS duration)
-{
-    auto never = [] { return false; };
-    runEventLoopUntil(never, duration);
-}
-
-bool contains(const Vector<FilePath>& paths, const FilePath& path)
-{
-    for (const auto& candidate: paths)
-        if (candidate == path)
-            return true;
-
-    return false;
 }
 
 auto tModifiedFileFiresOnce =
@@ -63,7 +31,7 @@ auto tModifiedFileFiresOnce =
     auto file = dir.path() / "source.cpp";
     writeFile(file, "a");
 
-    auto log = ChangeLog {};
+    auto log = WatcherChangeLog {};
     auto watcher = FileWatcher {{dir.path()}, log.recorder(), fastOptions()};
 
     writeFile(file, "abc");
@@ -87,7 +55,7 @@ auto tWritesCoalesce = test("FileWatcher/writesInsideTheSettleWindowCoalesce") =
     auto options = fastOptions();
     options.settle = MS {300};
 
-    auto log = ChangeLog {};
+    auto log = WatcherChangeLog {};
     auto watcher = FileWatcher {{dir.path()}, log.recorder(), options};
 
     writeFile(first, "abc");
@@ -99,8 +67,8 @@ auto tWritesCoalesce = test("FileWatcher/writesInsideTheSettleWindowCoalesce") =
 
     check(log.calls.size() == 1);
     check(log.calls[0].size() == 2);
-    check(contains(log.calls[0], first));
-    check(contains(log.calls[0], second));
+    check(log.calls[0].contains(first));
+    check(log.calls[0].contains(second));
 };
 
 auto tPatternFilters = test("FileWatcher/filesNotMatchingThePatternAreIgnored") = []
@@ -112,7 +80,7 @@ auto tPatternFilters = test("FileWatcher/filesNotMatchingThePatternAreIgnored") 
     auto options = fastOptions();
     options.pattern = "*.cpp;*.h";
 
-    auto log = ChangeLog {};
+    auto log = WatcherChangeLog {};
     auto watcher = FileWatcher {{dir.path()}, log.recorder(), options};
 
     writeFile(other, "ignored");
@@ -133,7 +101,7 @@ auto tCreatedAndRemoved = test("FileWatcher/createdAndRemovedFilesAreReported") 
     auto created = dir.path() / "nested/created.h";
     writeFile(doomed, "x");
 
-    auto log = ChangeLog {};
+    auto log = WatcherChangeLog {};
     auto watcher = FileWatcher {{dir.path()}, log.recorder(), fastOptions()};
 
     eacp::Files::removeFile(doomed);
@@ -144,8 +112,8 @@ auto tCreatedAndRemoved = test("FileWatcher/createdAndRemovedFilesAreReported") 
 
     check(log.calls.size() == 1);
     check(log.calls[0].size() == 2);
-    check(contains(log.calls[0], doomed));
-    check(contains(log.calls[0], created));
+    check(log.calls[0].contains(doomed));
+    check(log.calls[0].contains(created));
 };
 
 auto tSingleFile = test("FileWatcher/watchesASingleFilePath") = []
@@ -154,7 +122,7 @@ auto tSingleFile = test("FileWatcher/watchesASingleFilePath") = []
     auto watched = dir.path() / "watched.txt";
     auto sibling = dir.path() / "sibling.txt";
 
-    auto log = ChangeLog {};
+    auto log = WatcherChangeLog {};
     auto watcher = FileWatcher {{watched}, log.recorder(), fastOptions()};
 
     check(watcher.getPaths().size() == 1);
@@ -183,7 +151,7 @@ auto tDestroyStops = test("FileWatcher/destroyingTheWatcherStopsCallbacks") = []
     auto options = fastOptions();
     options.settle = MS {250};
 
-    auto log = ChangeLog {};
+    auto log = WatcherChangeLog {};
     auto watcher = std::optional<FileWatcher> {};
     watcher.emplace(Vector<FilePath> {dir.path()}, log.recorder(), options);
 

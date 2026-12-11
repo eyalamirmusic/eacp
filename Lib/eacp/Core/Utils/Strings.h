@@ -54,6 +54,14 @@ bool endsWithCaseInsensitive(std::string_view text, std::string_view suffix);
 // string_view::contains is C++23; an empty part is found in any text.
 bool contains(std::string_view text, std::string_view part);
 
+// How many times part occurs in text, matches taken left to right without
+// overlapping, so "aaaa" holds "aa" twice. Zero for an empty part.
+int countOccurrences(std::string_view text, std::string_view part);
+
+// The bytes of text, as the Span binary APIs take: a view of text's storage,
+// so text must outlive it.
+Span<const std::uint8_t> asBytes(std::string_view text);
+
 // The pieces between each delimiter, empty ones included. With maximumParts
 // above zero the last piece is the unsplit rest, so "a b c" split on ' ' into
 // two is {"a", "b c"}.

@@ -80,11 +80,6 @@ inline bool mentionsAll(std::string_view text,
     return true;
 }
 
-inline Bytes bytesOf(const std::string& text)
-{
-    return Bytes {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()};
-}
-
 // A COFF header for machine with no sections and no symbols: an empty object.
 inline std::string emptyObject(std::uint16_t machine)
 {
