@@ -3,14 +3,17 @@
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Time.h>
 
-// Every blocking wait in the thread tests gives up after this, so a bug fails
-// rather than hangs; a passing run never waits on it.
+// Every blocking wait in the tests gives up after this, so a bug fails rather
+// than hangs; a passing run never waits on it.
 inline constexpr auto threadTestBound = eacp::Time::MS {30000};
 
-// One-shot latch for the thread tests.
+// One-shot latch. It opens as it is destroyed, so a test that fails before
+// opening it never leaves a thread blocked in wait() until the bound.
 class Gate
 {
 public:
+    ~Gate() { open(); }
+
     void open()
     {
         {

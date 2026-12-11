@@ -29,6 +29,16 @@ CountResponse count(const Json::EmptyRequest&)
 {
     return {.n = 7};
 }
+
+Json::ErrorResponse jsonErrorOf(const Response& res)
+{
+    return Miro::createFromJSONString<Json::ErrorResponse>(res.content);
+}
+
+std::string jsonGreetingOf(const Response& res)
+{
+    return Miro::createFromJSONString<GreetResponse>(res.content).greeting;
+}
 } // namespace
 
 auto tJsonSetJsonSetsContentTypeAndBody =
@@ -38,8 +48,7 @@ auto tJsonSetJsonSetsContentTypeAndBody =
     auto value = GreetResponse {.greeting = "hi"};
     Json::setJson(res, value);
     check(res.headers["Content-Type"] == "application/json");
-    check(eacp::Strings::contains(res.content, "\"greeting\""));
-    check(eacp::Strings::contains(res.content, "\"hi\""));
+    check(jsonGreetingOf(res) == "hi");
 };
 
 auto tJsonThrowErrorBuildsJsonResponse =
@@ -56,10 +65,10 @@ auto tJsonThrowErrorBuildsJsonResponse =
         check(e.statusCode == 403);
         check(e.response.statusCode == 403);
         check(e.response.headers.at("Content-Type") == "application/json");
-        check(eacp::Strings::contains(e.response.content, "\"error\""));
-        check(eacp::Strings::contains(e.response.content, "\"not allowed\""));
-        check(eacp::Strings::contains(e.response.content, "\"status\""));
-        check(eacp::Strings::contains(e.response.content, "403"));
+
+        auto envelope = jsonErrorOf(e.response);
+        check(envelope.error == "not allowed");
+        check(envelope.status == 403);
     }
     check(caught);
 };
@@ -84,13 +93,12 @@ auto tJsonMakeHandlerDeserializesAndSerializes =
 {
     auto handler = Json::makeHandler(greet);
     auto req = Request();
-    req.body = "{\"name\":\"World\"}";
+    req.body = Miro::toJSONString(GreetRequest {.name = "World"});
 
     auto res = handler(req);
     check(res.statusCode == 200);
     check(res.headers["Content-Type"] == "application/json");
-    check(eacp::Strings::contains(res.content, "\"greeting\""));
-    check(eacp::Strings::contains(res.content, "Hello, World!"));
+    check(jsonGreetingOf(res) == "Hello, World!");
 };
 
 auto tJsonMakeHandlerInvalidBodyThrows =
@@ -119,7 +127,7 @@ auto tJsonMakeHandlerForwardsHandlerError =
 {
     auto handler = Json::makeHandler(greet);
     auto req = Request();
-    req.body = "{\"name\":\"\"}";
+    req.body = Miro::toJSONString(GreetRequest {.name = ""});
 
     auto caught = false;
     try
@@ -137,19 +145,17 @@ auto tJsonMakeHandlerForwardsHandlerError =
 auto tJsonServerTypedPostHappyPath = test("HttpJson/serverTypedPostHappyPath") = []
 {
     auto server = Json::Server();
-    auto port = 0;
     auto ex = Exchange();
 
     server.post("/greet", greet);
     check(server.listen(0));
-    port = server.boundPort();
 
-    performExchange(
-        server, Request::post(baseUrl(port) + "/greet", "{\"name\":\"Eyal\"}"), ex);
+    auto body = Miro::toJSONString(GreetRequest {.name = "Eyal"});
+    performExchange(server, Request::post(urlOf(server, "/greet"), body), ex);
 
     check(ex.completed);
     check(ex.clientResponse.statusCode == 200);
-    check(eacp::Strings::contains(ex.clientResponse.content, "Hello, Eyal!"));
+    check(jsonGreetingOf(ex.clientResponse) == "Hello, Eyal!");
     check(ex.clientResponse.headers["Content-Type"] == "application/json");
 };
 
@@ -157,67 +163,60 @@ auto tJsonServerTypedPostInvalidJsonReturns400 =
     test("HttpJson/serverTypedPostInvalidJsonReturns400Envelope") = []
 {
     auto server = Json::Server();
-    auto port = 0;
     auto ex = Exchange();
 
     server.post("/greet", greet);
     check(server.listen(0));
-    port = server.boundPort();
 
     performExchange(
-        server, Request::post(baseUrl(port) + "/greet", "this-is-not-json"), ex);
+        server, Request::post(urlOf(server, "/greet"), "this-is-not-json"), ex);
 
     check(ex.completed);
     check(ex.clientResponse.statusCode == 400);
-    check(eacp::Strings::contains(ex.clientResponse.content, "\"error\""));
-    check(
-        eacp::Strings::contains(ex.clientResponse.content, "Invalid request body"));
+
+    auto envelope = jsonErrorOf(ex.clientResponse);
+    check(envelope.error.starts_with("Invalid request body"));
+    check(envelope.status == 400);
 };
 
 auto tJsonServerTypedPostHandlerThrownError =
     test("HttpJson/serverTypedPostForwardsHandlerThrowError") = []
 {
     auto server = Json::Server();
-    auto port = 0;
     auto ex = Exchange();
 
     server.post("/greet", greet);
     check(server.listen(0));
-    port = server.boundPort();
 
-    performExchange(
-        server, Request::post(baseUrl(port) + "/greet", "{\"name\":\"\"}"), ex);
+    auto body = Miro::toJSONString(GreetRequest {.name = ""});
+    performExchange(server, Request::post(urlOf(server, "/greet"), body), ex);
 
     check(ex.completed);
     check(ex.clientResponse.statusCode == 400);
-    check(eacp::Strings::contains(ex.clientResponse.content,
-                                  "name must not be empty"));
+    check(jsonErrorOf(ex.clientResponse).error == "name must not be empty");
 };
 
 auto tJsonServerEmptyRequestHandler =
     test("HttpJson/serverTypedPostEmptyRequestAcceptsEmptyBody") = []
 {
     auto server = Json::Server();
-    auto port = 0;
     auto ex = Exchange();
 
     server.post("/count", count);
     check(server.listen(0));
-    port = server.boundPort();
 
-    performExchange(server, Request::post(baseUrl(port) + "/count", "{}"), ex);
+    performExchange(server, Request::post(urlOf(server, "/count"), "{}"), ex);
 
     check(ex.completed);
     check(ex.clientResponse.statusCode == 200);
-    check(eacp::Strings::contains(ex.clientResponse.content, "\"n\""));
-    check(eacp::Strings::contains(ex.clientResponse.content, "7"));
+    check(Miro::createFromJSONString<CountResponse>(ex.clientResponse.content).n
+          == 7);
 };
 
 auto tJsonServerInheritsRawPostOverload =
     test("HttpJson/serverStillAcceptsUntypedPost") = []
 {
     auto server = Json::Server();
-    auto port = 0;
     auto ex = Exchange();
 
     server.post("/raw",
@@ -230,9 +229,8 @@ auto tJsonServerInheritsRawPostOverload =
                         return res;
                     }));
     check(server.listen(0));
-    port = server.boundPort();
 
-    performExchange(server, Request::post(baseUrl(port) + "/raw", ""), ex);
+    performExchange(server, Request::post(urlOf(server, "/raw"), ""), ex);
 
     check(ex.completed);
     check(ex.clientResponse.statusCode == 200);
