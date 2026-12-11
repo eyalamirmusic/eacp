@@ -19,6 +19,7 @@
 #include <eacp/GPU/Spirv/SpirvCompiler.h>
 #endif
 
+#include <initializer_list>
 #include <source_location>
 #include <string>
 #include <string_view>
@@ -39,6 +40,28 @@ inline int occurrences(std::string_view haystack, std::string_view needle)
         ++found;
 
     return found;
+}
+
+// Every fragment in the source; each one missing fails with the source.
+inline void checkAll(const std::string& source,
+                     std::initializer_list<std::string_view> fragments,
+                     std::source_location where = std::source_location::current())
+{
+    for (auto fragment: fragments)
+        nano::check(has(source, fragment),
+                    std::string(fragment) + "\n---\n" + source,
+                    where);
+}
+
+// No fragment in the source; each one present fails with the source.
+inline void checkNone(const std::string& source,
+                      std::initializer_list<std::string_view> fragments,
+                      std::source_location where = std::source_location::current())
+{
+    for (auto fragment: fragments)
+        nano::check(!has(source, fragment),
+                    std::string(fragment) + "\n---\n" + source,
+                    where);
 }
 
 // Where eacp-spirv is built (Linux by default) the emitted GLSL is compiled.

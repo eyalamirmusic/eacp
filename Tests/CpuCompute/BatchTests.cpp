@@ -1,10 +1,8 @@
+#include "Common.h"
+
 #include <NanoTest/NanoTest.h>
 
-#include <eacp/Core/Utils/Console.h>
-#include <eacp/GPU/CpuCompute/CpuCompute.h>
-
 #include <array>
-#include <bit>
 #include <cstdint>
 #include <limits>
 #include <span>
@@ -18,6 +16,7 @@ using namespace nano;
 using namespace eacp;
 using namespace eacp::GPU;
 using namespace eacp::GPU::CpuCompute;
+using namespace CpuComputeTests;
 
 namespace BatchTests
 {
@@ -27,22 +26,6 @@ namespace
 constexpr auto sentinel = -1.f;
 constexpr auto sentinelBits = 0xdeadbeefu;
 constexpr auto batchWidths = std::array {1, 4, 16};
-
-using Words = Vector<std::uint32_t>;
-
-Vector<float> makeFloats(int count, float value)
-{
-    auto values = Vector<float> {};
-    values.resize(count, value);
-    return values;
-}
-
-Words makeUInts(int count, std::uint32_t value)
-{
-    auto values = Words {};
-    values.resize(count, value);
-    return values;
-}
 
 Vector<float> wobble(int count)
 {
@@ -54,28 +37,10 @@ Vector<float> wobble(int count)
     return values;
 }
 
-float elementOr(const Vector<float>& values, std::uint32_t index)
-{
-    return index < (std::uint32_t) values.size() ? values[(int) index] : 0.f;
-}
-
-Words bitsOf(const Vector<float>& values)
-{
-    auto bits = Words {};
-
-    for (auto value: values)
-        bits.add(std::bit_cast<std::uint32_t>(value));
-
-    return bits;
-}
-
 Words joined(const Words& a, const Words& b)
 {
     auto all = a;
-
-    for (auto word: b)
-        all.add(word);
-
+    all.addFrom(b);
     return all;
 }
 
@@ -94,24 +59,8 @@ PlanOptions batchesOf(const ComputeKernel& kernel, int groups)
 
 bool sameWords(const Words& a, const Words& b, int groups)
 {
-    if (a.size() != b.size())
-        return false;
-
-    for (auto i = 0; i < a.size(); ++i)
-    {
-        if (a[i] != b[i])
-        {
-            Console::print(Strings::format(
-                "    {} groups per batch: word {} is 0x{:08x}, not 0x{:08x}",
-                groups,
-                i,
-                a[i],
-                b[i]));
-            return false;
-        }
-    }
-
-    return true;
+    return CpuComputeTests::sameWords(
+        a, b, Strings::format("{} groups per batch: ", groups));
 }
 
 // Runs the kernel at every batch width through `run`, which dispatches and

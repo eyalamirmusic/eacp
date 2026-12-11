@@ -119,14 +119,6 @@ Float4 widen(const Float& a, const Float& b, const Float& c, const Float& d)
 {
     return float4(a, b, c, d);
 }
-
-void checkAll(const std::string& source,
-              std::initializer_list<const char*> expected,
-              const std::source_location& location = std::source_location::current())
-{
-    for (const auto* text: expected)
-        check(contains(source, text), text, location);
-}
 } // namespace
 
 auto tDeclarations =

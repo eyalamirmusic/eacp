@@ -215,7 +215,7 @@ ArgmaxCase logitsCase(const std::string& name,
 
 Vector<float> suppressing(int vocabulary, const Vector<int>& tokens)
 {
-    auto suppress = TestPrograms::zeros(vocabulary);
+    auto suppress = Vector<float>(vocabulary);
 
     for (auto token: tokens)
         suppress[token] = -INFINITY;
@@ -246,7 +246,7 @@ int lastTied(int vocabulary)
 Vector<ArgmaxCase> logitsCases(int vocabulary)
 {
     auto cases = Vector<ArgmaxCase> {};
-    auto none = TestPrograms::zeros(vocabulary);
+    auto none = Vector<float>(vocabulary);
 
     for (auto seed: {71u, 72u, 73u, 74u})
         cases.add(logitsCase(eacp::Strings::concat("seed ", seed),
@@ -314,7 +314,7 @@ ArgmaxCase projectedCase(const std::string& name,
                          int column,
                          const Vector<float>& suppress)
 {
-    auto x = TestPrograms::zeros(net.width);
+    auto x = Vector<float>(net.width);
     x[column] = 1.0f;
 
     auto inputs = Inputs {};
@@ -329,7 +329,7 @@ Vector<ArgmaxCase> projectedCases(const TestPrograms::ProjectedArgmax& net)
 {
     auto cases = Vector<ArgmaxCase> {};
     auto vocabulary = net.vocabulary;
-    auto none = TestPrograms::zeros(vocabulary);
+    auto none = Vector<float>(vocabulary);
 
     for (auto column: {0, 5, 200, net.width - 1})
         cases.add(projectedCase(

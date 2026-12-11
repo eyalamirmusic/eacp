@@ -1,18 +1,12 @@
+#include "Common.h"
+
 #include <NanoTest/NanoTest.h>
 
-#include <eacp/Core/Platform/Platform.h>
-#include <eacp/Core/Threads/Thread.h>
-#include <eacp/Core/Utils/Console.h>
-#include <eacp/GPU/CpuCompute/CpuCompute.h>
-
 #include <array>
-#include <atomic>
-#include <bit>
 #include <cstdint>
 #include <span>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 // A dispatch split over the caller's own threads: prepareDispatch once, then
 // dispatchGroups over disjoint ranges, each thread in a workspace of its own.
@@ -23,6 +17,7 @@ using namespace nano;
 using namespace eacp;
 using namespace eacp::GPU;
 using namespace eacp::GPU::CpuCompute;
+using namespace CpuComputeTests;
 
 namespace DispatchGroupsTests
 {
@@ -31,22 +26,6 @@ namespace
 {
 constexpr auto sentinel = -1.f;
 constexpr auto sentinelBits = 0xdeadbeefu;
-
-using Words = Vector<std::uint32_t>;
-
-Vector<float> makeFloats(int count, float value)
-{
-    auto values = Vector<float> {};
-    values.resize(count, value);
-    return values;
-}
-
-Words makeUInts(int count, std::uint32_t value)
-{
-    auto values = Words {};
-    values.resize(count, value);
-    return values;
-}
 
 Vector<float> wobble(int count)
 {
@@ -57,40 +36,6 @@ Vector<float> wobble(int count)
 
     return values;
 }
-
-Words bitsOf(const Vector<float>& values)
-{
-    auto bits = Words {};
-
-    for (auto value: values)
-        bits.add(std::bit_cast<std::uint32_t>(value));
-
-    return bits;
-}
-
-bool sameWords(const Words& a, const Words& b)
-{
-    if (a.size() != b.size())
-        return false;
-
-    for (auto i = 0; i < a.size(); ++i)
-    {
-        if (a[i] != b[i])
-        {
-            Console::print(Strings::format(
-                "    word {} is 0x{:08x}, not 0x{:08x}", i, a[i], b[i]));
-            return false;
-        }
-    }
-
-    return true;
-}
-
-struct GroupRange
-{
-    std::int64_t first = 0;
-    std::int64_t count = 0;
-};
 
 // The ranges between cuts at the given fractions of the dispatch's groups.
 Vector<GroupRange> rangesAt(std::int64_t total, std::span<const double> fractions)
@@ -107,38 +52,6 @@ Vector<GroupRange> rangesAt(std::int64_t total, std::span<const double> fraction
 
     ranges.add({first, total - first});
     return ranges;
-}
-
-// Each range on a thread of its own, each thread in a workspace of its own;
-// one after another on the calling thread where there are no threads.
-bool runOnThreads(const Executor& executor,
-                  const PreparedDispatch& prepared,
-                  const Vector<GroupRange>& ranges)
-{
-    auto failures = std::atomic<int> {0};
-    auto threads = std::vector<eacp::Threads::Thread> {};
-
-    for (auto range: ranges)
-    {
-        auto runRange = [&executor, &prepared, &failures, range]
-        {
-            auto workspace = Workspace {executor.plan()};
-
-            if (!executor.dispatchGroups(
-                    prepared, range.first, range.count, workspace))
-                failures.fetch_add(1);
-        };
-
-        if constexpr (Platform::hasThreads())
-            threads.emplace_back(runRange);
-        else
-            runRange();
-    }
-
-    for (auto& thread: threads)
-        thread.join();
-
-    return failures.load() == 0;
 }
 
 // Each range in turn on the calling thread, all in one fresh workspace.

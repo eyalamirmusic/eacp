@@ -1,15 +1,11 @@
 #include "CountingHeap.h"
 
-#include <NanoTest/NanoTest.h>
+#include "Common.h"
 
-#include <eacp/Core/Platform/Platform.h>
-#include <eacp/Core/Threads/Thread.h>
-#include <eacp/GPU/CpuCompute/CpuCompute.h>
+#include <NanoTest/NanoTest.h>
 
 #include <algorithm>
 #include <array>
-#include <atomic>
-#include <bit>
 #include <climits>
 #include <cstdint>
 #include <span>
@@ -27,6 +23,7 @@ using namespace nano;
 using namespace eacp;
 using namespace eacp::GPU;
 using namespace eacp::GPU::CpuCompute;
+using namespace CpuComputeTests;
 
 namespace AtomicOpsTests
 {
@@ -44,16 +41,6 @@ constexpr auto readModifyWrites = std::array {AtomicOperation::Add,
                                               AtomicOperation::Xor,
                                               AtomicOperation::Exchange};
 
-std::int32_t signedOf(std::uint32_t word)
-{
-    return std::bit_cast<std::int32_t>(word);
-}
-
-std::uint32_t wordOf(std::int32_t value)
-{
-    return std::bit_cast<std::uint32_t>(value);
-}
-
 // What WGSL says the element holds after the operation.
 std::uint32_t referenceAfter(AtomicOperation operation,
                              bool isSigned,
@@ -68,12 +55,12 @@ std::uint32_t referenceAfter(AtomicOperation operation,
             return old - value;
         case AtomicOperation::Max:
             if (isSigned)
-                return wordOf(std::max(signedOf(old), signedOf(value)));
+                return bitsOf(std::max(signedOf(old), signedOf(value)));
 
             return std::max(old, value);
         case AtomicOperation::Min:
             if (isSigned)
-                return wordOf(std::min(signedOf(old), signedOf(value)));
+                return bitsOf(std::min(signedOf(old), signedOf(value)));
 
             return std::min(old, value);
         case AtomicOperation::And:
@@ -152,19 +139,7 @@ struct Pairs
 
 Vector<std::int32_t> signedWords(const Vector<std::uint32_t>& words)
 {
-    auto values = Vector<std::int32_t> {};
-
-    for (auto word: words)
-        values.add(signedOf(word));
-
-    return values;
-}
-
-Vector<std::uint32_t> wordsOf(int count, std::uint32_t value)
-{
-    auto words = Vector<std::uint32_t> {};
-    words.resize(count, value);
-    return words;
+    return EA::Vectors::transform(words, signedOf);
 }
 
 // One read-modify-write a thread on its own element of a buffer: the old
@@ -431,10 +406,10 @@ ContendedResult contendedReference(int count)
         words[5] |= hash & 0x11111111u;
         words[6] ^= hash;
 
-        ints[0] = signedOf(wordOf(ints[0]) + wordOf(signedOf(i) - 2000));
+        ints[0] = signedOf(bitsOf(ints[0]) + bitsOf(signedOf(i) - 2000));
         ints[1] = std::max(ints[1], signedOf(hash));
         ints[2] = std::min(ints[2], signedOf(hash));
-        ints[3] = signedOf(wordOf(ints[3]) - wordOf(signedOf(i & 15u) - 7));
+        ints[3] = signedOf(bitsOf(ints[3]) - bitsOf(signedOf(i & 15u) - 7));
     }
 
     return result;
@@ -505,33 +480,8 @@ constexpr auto splitThreads = 8;
 
 bool dispatchOnThreads(const Executor& executor, const PreparedDispatch& prepared)
 {
-    auto failures = std::atomic<int> {0};
-    auto threads = std::array<eacp::Threads::Thread, splitThreads> {};
-    auto groups = prepared.groupCount();
-
-    for (auto which = 0; which < splitThreads; ++which)
-    {
-        auto first = groups * which / splitThreads;
-        auto last = groups * (which + 1) / splitThreads;
-
-        auto runShare = [&executor, &prepared, &failures, first, last]
-        {
-            auto workspace = Workspace {executor.plan()};
-
-            if (!executor.dispatchGroups(prepared, first, last - first, workspace))
-                failures.fetch_add(1);
-        };
-
-        if constexpr (Platform::hasThreads())
-            threads[static_cast<std::size_t>(which)].start(runShare);
-        else
-            runShare();
-    }
-
-    for (auto& thread: threads)
-        thread.join();
-
-    return failures.load() == 0;
+    return runOnThreads(
+        executor, prepared, evenRanges(prepared.groupCount(), splitThreads));
 }
 
 void expectPermutation(Vector<std::uint32_t> values, std::uint32_t first)
@@ -611,7 +561,7 @@ auto tBufferOps = test("AtomicOps/everyOperationOnABufferYieldsTheOldValue") = [
 
             auto counters = pairs.initial;
             auto intCounters = signedWords(pairs.initial);
-            auto olds = wordsOf(perElementCount, 0xdeadbeefu);
+            auto olds = makeUInts(perElementCount, 0xdeadbeefu);
 
             auto bindings = Bindings {};
             bindings.set(kernel.operands, pairs.operand);
@@ -624,7 +574,7 @@ auto tBufferOps = test("AtomicOps/everyOperationOnABufferYieldsTheOldValue") = [
 
             for (auto i = 0; i < perElementCount; ++i)
             {
-                auto after = isSigned ? wordOf(intCounters[i]) : counters[i];
+                auto after = isSigned ? bitsOf(intCounters[i]) : counters[i];
                 auto expected = referenceAfter(
                     operation, isSigned, pairs.initial[i], pairs.operand[i]);
 
@@ -651,8 +601,8 @@ auto tSharedOps =
             auto executor = Executor {kernel};
             check(executor.isValid(), executor.reason());
 
-            auto olds = wordsOf(perElementCount, 0xdeadbeefu);
-            auto finals = wordsOf(perElementCount, 0xdeadbeefu);
+            auto olds = makeUInts(perElementCount, 0xdeadbeefu);
+            auto finals = makeUInts(perElementCount, 0xdeadbeefu);
 
             auto bindings = Bindings {};
             bindings.set(kernel.initial, pairs.initial);
@@ -681,9 +631,9 @@ auto tSharedOps =
 auto tSignedEdges = test("AtomicOps/signedMaxAndMinOrderAsIntegers") = []
 {
     auto initial = Vector<std::uint32_t> {
-        wordOf(INT_MIN), wordOf(INT_MAX), wordOf(-1), 0u, wordOf(-7)};
+        bitsOf(INT_MIN), bitsOf(INT_MAX), bitsOf(-1), 0u, bitsOf(-7)};
     auto operand = Vector<std::uint32_t> {
-        wordOf(INT_MAX), wordOf(INT_MIN), 0u, wordOf(-1), wordOf(-3)};
+        bitsOf(INT_MAX), bitsOf(INT_MIN), 0u, bitsOf(-1), bitsOf(-3)};
 
     struct Expected
     {
@@ -695,17 +645,17 @@ auto tSignedEdges = test("AtomicOps/signedMaxAndMinOrderAsIntegers") = []
     auto expectations = std::array {
         Expected {AtomicOperation::Max,
                   true,
-                  {wordOf(INT_MAX), wordOf(INT_MAX), 0u, 0u, wordOf(-3)}},
+                  {bitsOf(INT_MAX), bitsOf(INT_MAX), 0u, 0u, bitsOf(-3)}},
         Expected {
             AtomicOperation::Min,
             true,
-            {wordOf(INT_MIN), wordOf(INT_MIN), wordOf(-1), wordOf(-1), wordOf(-7)}},
+            {bitsOf(INT_MIN), bitsOf(INT_MIN), bitsOf(-1), bitsOf(-1), bitsOf(-7)}},
         Expected {AtomicOperation::Max,
                   false,
-                  {0x80000000u, 0x80000000u, 0xffffffffu, 0xffffffffu, wordOf(-3)}},
+                  {0x80000000u, 0x80000000u, 0xffffffffu, 0xffffffffu, bitsOf(-3)}},
         Expected {AtomicOperation::Min,
                   false,
-                  {0x7fffffffu, 0x7fffffffu, 0u, 0u, wordOf(-7)}},
+                  {0x7fffffffu, 0x7fffffffu, 0u, 0u, bitsOf(-7)}},
     };
 
     for (const auto& expected: expectations)
@@ -715,7 +665,7 @@ auto tSignedEdges = test("AtomicOps/signedMaxAndMinOrderAsIntegers") = []
 
         auto counters = initial;
         auto intCounters = signedWords(initial);
-        auto olds = wordsOf(initial.size(), 0u);
+        auto olds = makeUInts(initial.size(), 0u);
 
         auto bindings = Bindings {};
         bindings.set(kernel.operands, operand);
@@ -726,7 +676,7 @@ auto tSignedEdges = test("AtomicOps/signedMaxAndMinOrderAsIntegers") = []
 
         for (auto i = 0; i < initial.size(); ++i)
         {
-            auto after = expected.isSigned ? wordOf(intCounters[i]) : counters[i];
+            auto after = expected.isSigned ? bitsOf(intCounters[i]) : counters[i];
             check(after == expected.after[static_cast<std::size_t>(i)]);
             check(olds[i] == initial[i]);
         }
@@ -749,9 +699,9 @@ auto tCompareExchange =
         check(executor.isValid(), executor.reason());
 
         auto intCounters = signedWords(pairs.initial);
-        auto olds = wordsOf(perElementCount, 0xdeadbeefu);
-        auto exchanged = wordsOf(perElementCount, 0xdeadbeefu);
-        auto finals = wordsOf(perElementCount, 0xdeadbeefu);
+        auto olds = makeUInts(perElementCount, 0xdeadbeefu);
+        auto exchanged = makeUInts(perElementCount, 0xdeadbeefu);
+        auto finals = makeUInts(perElementCount, 0xdeadbeefu);
 
         auto bindings = Bindings {};
         bindings.set(kernel.initial, pairs.initial);
@@ -768,7 +718,7 @@ auto tCompareExchange =
         for (auto i = 0; i < perElementCount; ++i)
         {
             auto stored = i % 2 == 0;
-            auto after = shared ? finals[i] : wordOf(intCounters[i]);
+            auto after = shared ? finals[i] : bitsOf(intCounters[i]);
             auto expected = stored ? pairs.operand[i] : pairs.initial[i];
 
             if (olds[i] == pairs.initial[i] && exchanged[i] == (stored ? 1u : 0u)
@@ -796,7 +746,7 @@ auto tSharedHistogram = test("AtomicOps/sharedCountersSumTheGroupAfterABarrier")
         values.add(state);
     }
 
-    auto totals = wordsOf(groups * 6, 0xdeadbeefu);
+    auto totals = makeUInts(groups * 6, 0xdeadbeefu);
     auto bindings = Bindings {};
     bindings.set(kernel.values, values);
     bindings.set(kernel.totals, totals);
@@ -819,8 +769,8 @@ auto tSharedHistogram = test("AtomicOps/sharedCountersSumTheGroupAfterABarrier")
         for (auto bin = 0; bin < 4; ++bin)
             check(totals[group * 6 + bin] == bins[static_cast<std::size_t>(bin)]);
 
-        check(totals[group * 6 + 4] == wordOf(low));
-        check(totals[group * 6 + 5] == wordOf(high));
+        check(totals[group * 6 + 4] == bitsOf(low));
+        check(totals[group * 6 + 5] == bitsOf(high));
     }
 };
 
@@ -867,8 +817,8 @@ auto tCasCounter =
 
     for (auto split: {false, true})
     {
-        auto counter = wordsOf(1, 0u);
-        auto tickets = wordsOf(count, 0xdeadbeefu);
+        auto counter = makeUInts(1, 0u);
+        auto tickets = makeUInts(count, 0xdeadbeefu);
 
         auto bindings = Bindings {};
         bindings.set(kernel.counter, counter);
@@ -898,8 +848,8 @@ auto tExchange = test("AtomicOps/exchangedValuesAreEachTakenOutOnce") = []
 
     for (auto split: {false, true})
     {
-        auto slot = wordsOf(1, 0u);
-        auto olds = wordsOf(count, 0xdeadbeefu);
+        auto slot = makeUInts(1, 0u);
+        auto olds = makeUInts(count, 0xdeadbeefu);
 
         auto bindings = Bindings {};
         bindings.set(kernel.slot, slot);
@@ -926,11 +876,11 @@ auto tOutOfRange = test("AtomicOps/anElementOutOfRangeIsLeftAloneAndYieldsZero")
     auto kernel = CompareExchangeKernel {false};
     auto executor = Executor {kernel};
 
-    auto inputs = wordsOf(4, 7u);
+    auto inputs = makeUInts(4, 7u);
     auto intCounters = Vector<std::int32_t> {7, 7};
-    auto olds = wordsOf(4, 0xdeadbeefu);
-    auto exchanged = wordsOf(4, 0xdeadbeefu);
-    auto finals = wordsOf(4, 0u);
+    auto olds = makeUInts(4, 0xdeadbeefu);
+    auto exchanged = makeUInts(4, 0xdeadbeefu);
+    auto finals = makeUInts(4, 0u);
 
     auto bindings = Bindings {};
     bindings.set(kernel.initial, inputs);
@@ -975,8 +925,8 @@ auto tNoAllocation = test("AtomicOps/aDispatchAfterTheFirstAllocatesNothing") = 
 
     auto start = contendedStart();
     auto pairs = Pairs {};
-    auto olds = wordsOf(perElementCount, 0u);
-    auto finals = wordsOf(perElementCount, 0u);
+    auto olds = makeUInts(perElementCount, 0u);
+    auto finals = makeUInts(perElementCount, 0u);
 
     auto contendedBindings = Bindings {};
     contendedBindings.set(contended.counters, start.counters);
