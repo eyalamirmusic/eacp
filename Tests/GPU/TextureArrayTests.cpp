@@ -19,20 +19,6 @@ namespace TextureArrayTests
 {
 namespace
 {
-struct PositionVertex
-{
-    float position[2];
-};
-
-constexpr PositionVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 struct Dialects
 {
     std::string mslDeclaration;
@@ -273,7 +259,7 @@ Vector<std::uint32_t>
     descriptor.library = &library;
     descriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
     descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
-    descriptor.vertexLayout.stride = sizeof(PositionVertex);
+    descriptor.vertexLayout.stride = sizeof(QuadVertex);
 
     auto pipeline = Device::shared().makeRenderPipeline(descriptor);
     auto vertices = Device::shared().makeBuffer(fullQuad);

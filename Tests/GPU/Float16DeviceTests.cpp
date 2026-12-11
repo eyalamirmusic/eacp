@@ -38,28 +38,6 @@ constexpr auto halfSentinel = std::uint16_t {0xcafeu};
 constexpr auto targetSize = 4;
 constexpr auto pixelCount = targetSize * targetSize;
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace Float16DeviceTests
-
-EACP_SHADER_VALUE(Float16DeviceTests::QuadVertex, Float2)
-
-namespace Float16DeviceTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 std::uint16_t halfBits(float value)
 {
     return CpuCompute::narrowToHalf(value);

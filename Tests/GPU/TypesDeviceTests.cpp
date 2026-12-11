@@ -35,28 +35,6 @@ constexpr auto sentinel = -1234.5f;
 constexpr auto targetSize = 4;
 constexpr auto pixelCount = targetSize * targetSize;
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace TypesDeviceTests
-
-EACP_SHADER_VALUE(TypesDeviceTests::QuadVertex, Float2)
-
-namespace TypesDeviceTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 template <int Width>
 FloatVectorOf<Width> readVector(const InputBuffer& values, const UInt& first)
 {

@@ -34,28 +34,6 @@ constexpr auto targetSize = 4;
 constexpr auto pixelCount = targetSize * targetSize;
 constexpr auto samples = 4;
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace FragmentBuiltInTests
-
-EACP_SHADER_VALUE(FragmentBuiltInTests::QuadVertex, Float2)
-
-namespace FragmentBuiltInTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 // The left half counter-clockwise in clip space - the front face by eacp's
 // convention - and the right half clockwise.
 constexpr QuadVertex opposedHalves[] = {

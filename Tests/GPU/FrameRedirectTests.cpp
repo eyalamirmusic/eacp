@@ -217,31 +217,9 @@ auto tMultisampled = test("FrameRedirect/aMultisampledTargetIsResolved") = []
 
 namespace
 {
-struct QuadVertex
-{
-    float position[2];
-};
-
 struct InstanceColor
 {
     float color[3];
-};
-} // namespace
-} // namespace FrameRedirectTests
-
-EACP_SHADER_VALUE(FrameRedirectTests::QuadVertex, Float2)
-
-namespace FrameRedirectTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
 };
 
 struct ColorKernel final : ComputeProgram

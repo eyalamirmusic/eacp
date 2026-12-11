@@ -29,28 +29,6 @@ constexpr auto leftHalfPixels = std::uint64_t {viewSize / 2 * viewSize};
 constexpr auto nearDepth = 0.25f;
 constexpr auto farDepth = 0.75f;
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace OcclusionQueryTests
-
-EACP_SHADER_VALUE(OcclusionQueryTests::QuadVertex, Float2)
-
-namespace OcclusionQueryTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 constexpr QuadVertex leftQuad[] = {
     {{-1.f, -1.f}},
     {{0.f, -1.f}},

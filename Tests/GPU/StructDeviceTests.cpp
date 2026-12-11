@@ -125,28 +125,6 @@ static_assert(StructLayout<AllTypes>::size == 464);
 static_assert(StructLayout<AllTypes>::offsetOf<&AllTypes::m43>() == 192);
 static_assert(StructLayout<AllTypes>::offsetOf<&AllTypes::m42>() == 432);
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace StructDeviceTests
-
-EACP_SHADER_VALUE(StructDeviceTests::QuadVertex, Float2)
-
-namespace StructDeviceTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 float rounded(float value)
 {
     return CpuCompute::quantizeToF16(value);

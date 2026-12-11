@@ -33,28 +33,6 @@ constexpr auto threadCount = 300;
 constexpr auto targetSize = 4;
 constexpr auto pixelCount = targetSize * targetSize;
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace ControlFlowDeviceTests
-
-EACP_SHADER_VALUE(ControlFlowDeviceTests::QuadVertex, Float2)
-
-namespace ControlFlowDeviceTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 constexpr QuadVertex twoQuads[] = {
     {{-1.f, -1.f}},
     {{1.f, -1.f}},

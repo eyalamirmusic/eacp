@@ -398,20 +398,6 @@ bool holdsHalfAndHalf(const Vector<float>& values, float left)
 }
 
 // A 6 x 1 target, column n sampling the cube along face n's axis.
-struct PositionVertex
-{
-    float position[2];
-};
-
-constexpr PositionVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 std::uint32_t faceColor(int face)
 {
     return 0xff000000u | ((std::uint32_t) 64 << 16)
@@ -704,7 +690,7 @@ auto tKernelImageCubeAsArray =
     pipelineDescriptor.library = &library;
     pipelineDescriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
     pipelineDescriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
-    pipelineDescriptor.vertexLayout.stride = sizeof(PositionVertex);
+    pipelineDescriptor.vertexLayout.stride = sizeof(QuadVertex);
 
     auto sampleCube = Device::shared().makeRenderPipeline(pipelineDescriptor);
     auto quad = Device::shared().makeBuffer(fullQuad, sizeof(fullQuad));
@@ -872,7 +858,7 @@ auto tKernelImageFragmentDepthSlice =
     pipelineDescriptor.library = &library;
     pipelineDescriptor.colorFormat = pixelFormatFor(TextureFormat::R32Float);
     pipelineDescriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
-    pipelineDescriptor.vertexLayout.stride = sizeof(PositionVertex);
+    pipelineDescriptor.vertexLayout.stride = sizeof(QuadVertex);
 
     auto readDepth = Device::shared().makeRenderPipeline(pipelineDescriptor);
     auto quad = Device::shared().makeBuffer(fullQuad, sizeof(fullQuad));

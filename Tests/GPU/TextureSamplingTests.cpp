@@ -33,34 +33,10 @@ constexpr auto viewHeight = 4;
 constexpr std::uint32_t red = 0xff0000ff; // RGBA8, little-endian: A B G R
 constexpr std::uint32_t green = 0xff00ff00;
 
-struct QuadVertex
-{
-    float position[2];
-    float uv[2];
-};
-} // namespace
-} // namespace TextureSamplingTests
-
-EACP_SHADER_VALUE(TextureSamplingTests::QuadVertex, Float2)
-
-namespace TextureSamplingTests
-{
-namespace
-{
-// A full-viewport quad whose u runs 0..1: each texel covers half the width.
-constexpr QuadVertex unitQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
 // The same quad with u running 1..2 — entirely outside the texture. Clamp holds
 // the last texel across the whole width; Repeat wraps and draws the texture
 // again. Nothing else distinguishes the two.
-constexpr QuadVertex wrappedQuad[] = {
+constexpr TexturedQuadVertex wrappedQuad[] = {
     {{-1.f, -1.f}, {1.f, 1.f}},
     {{1.f, -1.f}, {2.f, 1.f}},
     {{-1.f, 1.f}, {1.f, 0.f}},
@@ -79,8 +55,8 @@ struct SamplingShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = vertexInput(&QuadVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
         setFragment(sample(image, varying(uv)));
@@ -95,7 +71,7 @@ struct SamplingView final : GPUView
 {
     SamplingView(Texture& textureToShow,
                  TextureSampling sampling,
-                 const QuadVertex* quad)
+                 const TexturedQuadVertex* quad)
         : shader(sampling)
     {
         setSampleCount(1);
@@ -128,7 +104,7 @@ Texture makeTwoTexelTexture()
 }
 
 Graphics::Image
-    readBack(Texture& texture, TextureSampling sampling, const QuadVertex* quad)
+    readBack(Texture& texture, TextureSampling sampling, const TexturedQuadVertex* quad)
 {
     auto view = SamplingView {texture, sampling, quad};
     view.setBounds({0.f, 0.f, (float) viewWidth, (float) viewHeight});
@@ -179,7 +155,7 @@ auto tBothTexelsDrawn = test("TextureSampling/bothTexelsAreDrawn") = []
         return;
 
     auto image = readBack(
-        texture, {TextureFilter::Nearest, TextureAddressMode::Clamp}, unitQuad);
+        texture, {TextureFilter::Nearest, TextureAddressMode::Clamp}, fullTexturedQuad);
 
     check(image.isValid());
     check(count(image, isRed) > 0);
@@ -242,7 +218,7 @@ auto tNearestDoesNotBlend = test("TextureSampling/nearestKeepsTexelsDistinct") =
         return;
 
     auto image = readBack(
-        texture, {TextureFilter::Nearest, TextureAddressMode::Clamp}, unitQuad);
+        texture, {TextureFilter::Nearest, TextureAddressMode::Clamp}, fullTexturedQuad);
 
     check(image.isValid());
     check(count(image, isBlended) == 0);
@@ -262,7 +238,7 @@ auto tLinearBlends = test("TextureSampling/linearBlendsBetweenTexels") = []
         return;
 
     auto image = readBack(
-        texture, {TextureFilter::Linear, TextureAddressMode::Clamp}, unitQuad);
+        texture, {TextureFilter::Linear, TextureAddressMode::Clamp}, fullTexturedQuad);
 
     check(image.isValid());
     check(count(image, isBlended) > 0);

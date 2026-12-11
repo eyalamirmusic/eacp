@@ -25,20 +25,6 @@ namespace
 {
 constexpr auto targetSize = 4;
 
-struct PositionVertex
-{
-    float position[2];
-};
-
-constexpr PositionVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 struct TargetFormat
 {
     TextureFormat format;
@@ -110,7 +96,7 @@ auto tFormatTargetDraws = test("FormatTarget/aPassDrawsIntoEachFormat") = []
         pipelineDescriptor.library = &library;
         pipelineDescriptor.colorFormat = pixelFormatFor(target.format);
         pipelineDescriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
-        pipelineDescriptor.vertexLayout.stride = sizeof(PositionVertex);
+        pipelineDescriptor.vertexLayout.stride = sizeof(QuadVertex);
 
         auto pipeline = Device::shared().makeRenderPipeline(pipelineDescriptor);
 

@@ -19,6 +19,41 @@ inline bool hasDevice()
     return eacp::GPU::Device::shared().isValid();
 }
 
+struct QuadVertex
+{
+    float position[2];
+};
+
+// The same with a texture coordinate, v running down from the top.
+struct TexturedQuadVertex
+{
+    float position[2];
+    float uv[2];
+};
+
+EACP_SHADER_VALUE(QuadVertex, Float2)
+EACP_SHADER_VALUE(TexturedQuadVertex, Float2)
+
+// The whole target as two triangles, counter-clockwise in clip space - the
+// space setPosition writes, with y up - so front faces under eacp's convention.
+constexpr QuadVertex fullQuad[] = {
+    {{-1.f, -1.f}},
+    {{1.f, -1.f}},
+    {{-1.f, 1.f}},
+    {{1.f, -1.f}},
+    {{1.f, 1.f}},
+    {{-1.f, 1.f}},
+};
+
+constexpr TexturedQuadVertex fullTexturedQuad[] = {
+    {{-1.f, -1.f}, {0.f, 1.f}},
+    {{1.f, -1.f}, {1.f, 1.f}},
+    {{-1.f, 1.f}, {0.f, 0.f}},
+    {{1.f, -1.f}, {1.f, 1.f}},
+    {{1.f, 1.f}, {1.f, 0.f}},
+    {{-1.f, 1.f}, {0.f, 0.f}},
+};
+
 // WARP's ARM64 JIT access-violates running the three largest kernels in the
 // suite - TypesDevice's 4x4 matrix kernel, Float16Device's builtins and its
 // four-column matrices - from FXC's DXBC and DXC's DXIL alike, at a PC in no

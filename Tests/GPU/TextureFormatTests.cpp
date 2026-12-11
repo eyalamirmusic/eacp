@@ -47,21 +47,6 @@ bool canRenderInto(TextureFormat format)
     return !Platform::isWeb() || Device::shared().supportsRenderTarget(format);
 }
 
-struct QuadVertex
-{
-    float position[2];
-    float uv[2];
-};
-
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
 // ---------------------------------------------------------------------------
 // Shaders. The quad's uv runs 0..1 across the target; the integer readers
 // address texels by the fragment's own position instead.
@@ -351,7 +336,7 @@ RenderPipeline makePipeline(const ShaderLibrary& library,
     descriptor.blendMode = blend;
     descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
     descriptor.vertexLayout.attribute(VertexFormat::Float2, 8);
-    descriptor.vertexLayout.stride = sizeof(QuadVertex);
+    descriptor.vertexLayout.stride = sizeof(TexturedQuadVertex);
 
     return Device::shared().makeRenderPipeline(descriptor);
 }
@@ -382,7 +367,7 @@ Vector<std::uint8_t> drawInto(const RenderPipeline& pipeline,
                               int draws = 1)
 {
     auto target = makeTexture(targetFormat, width, height, nullptr, true);
-    auto quad = Device::shared().makeBuffer(fullQuad, sizeof(fullQuad));
+    auto quad = Device::shared().makeBuffer(fullTexturedQuad, sizeof(fullTexturedQuad));
 
     auto bytes = Vector<std::uint8_t> {};
 

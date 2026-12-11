@@ -20,28 +20,6 @@ namespace VertexStatementDeviceTests
 {
 namespace
 {
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace VertexStatementDeviceTests
-
-EACP_SHADER_VALUE(VertexStatementDeviceTests::QuadVertex, Float2)
-
-namespace VertexStatementDeviceTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 constexpr auto targetSize = 8;
 constexpr auto halfSize = targetSize / 2;
 

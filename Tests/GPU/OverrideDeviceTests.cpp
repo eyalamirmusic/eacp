@@ -190,20 +190,6 @@ struct GpuRun
     Vector<std::uint32_t> uints;
 };
 
-struct QuadVertex
-{
-    float position[2];
-};
-
-constexpr QuadVertex quad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 // The vertex stage scales the quad by one override; the fragment stage colours
 // it from three more.
 struct OverrideShader final : ShaderProgram
@@ -211,7 +197,7 @@ struct OverrideShader final : ShaderProgram
     OverrideShader()
     {
         compile();
-        setVertices(quad);
+        setVertices(fullQuad);
     }
 
     void define() override

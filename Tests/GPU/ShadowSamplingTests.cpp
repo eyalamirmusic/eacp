@@ -30,30 +30,7 @@ constexpr auto backLayerDepth = 0.75f;
 constexpr auto frontLayerDepth = 0.25f;
 constexpr auto farPlane = 1.f;
 
-struct QuadVertex
-{
-    float position[2];
-    float uv[2];
-};
-} // namespace
-} // namespace ShadowSamplingTests
-
-EACP_SHADER_VALUE(ShadowSamplingTests::QuadVertex, Float2)
-
-namespace ShadowSamplingTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
-constexpr QuadVertex leftHalf[] = {
+constexpr TexturedQuadVertex leftHalf[] = {
     {{-1.f, -1.f}, {0.f, 1.f}},
     {{0.f, -1.f}, {0.5f, 1.f}},
     {{-1.f, 1.f}, {0.f, 0.f}},
@@ -74,7 +51,7 @@ struct DepthWriter final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
+        auto position = vertexInput(&TexturedQuadVertex::position);
 
         setPosition(float4(position, depth, 1.f));
         setFragment(float4(depth, 0.f, 0.f, 1.f));
@@ -91,8 +68,8 @@ struct LayerReader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = vertexInput(&QuadVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
 
@@ -119,8 +96,8 @@ struct LayerCompareReader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = varying(vertexInput(&QuadVertex::uv));
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = varying(vertexInput(&TexturedQuadVertex::uv));
 
         setPosition(float4(position, 0.f, 1.f));
 
@@ -149,8 +126,8 @@ struct PlaneCompareReader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = vertexInput(&QuadVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
 
@@ -190,7 +167,7 @@ TextureDescriptor describeFloatTarget()
 template <typename Program>
 void prepareReader(Program& program)
 {
-    program.setVertices(fullQuad, 6);
+    program.setVertices(fullTexturedQuad, 6);
     program.prepare(1,
                     false,
                     PrimitiveTopology::Triangles,
@@ -207,7 +184,7 @@ struct Scene
               Device::shared().makeTexture(describeScene(TextureType::TwoDArray, 2)))
         , plane(Device::shared().makeTexture(describeScene(TextureType::TwoD, 1)))
     {
-        back.setVertices(fullQuad, 6);
+        back.setVertices(fullTexturedQuad, 6);
         back.depth = backLayerDepth;
 
         front.setVertices(leftHalf, 6);

@@ -24,30 +24,8 @@ namespace StorageTextureDeviceTests
 {
 namespace
 {
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace StorageTextureDeviceTests
-
-EACP_SHADER_VALUE(StorageTextureDeviceTests::QuadVertex, Float2)
-
-namespace StorageTextureDeviceTests
-{
-namespace
-{
 constexpr auto side = 4;
 constexpr auto texelsPerImage = side * side;
-
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
 
 bool canReadWrite(TextureFormat format)
 {

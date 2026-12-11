@@ -23,41 +23,18 @@ constexpr auto size = 4;
 constexpr std::uint32_t red = 0xff0000ff;
 constexpr std::uint32_t green = 0xff00ff00;
 
-struct QuadVertex
-{
-    float position[2];
-    float uv[2];
-};
-} // namespace
-} // namespace CopyTests
-
-EACP_SHADER_VALUE(CopyTests::QuadVertex, Float2)
-
-namespace CopyTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
 struct SamplingShader final : ShaderProgram
 {
     SamplingShader()
     {
         compile();
-        setVertices(fullQuad, 6);
+        setVertices(fullTexturedQuad, 6);
     }
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = vertexInput(&QuadVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
         setFragment(sample(image, varying(uv)));

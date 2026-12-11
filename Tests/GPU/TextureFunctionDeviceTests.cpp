@@ -25,28 +25,6 @@ namespace TextureFunctionDeviceTests
 {
 namespace
 {
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace TextureFunctionDeviceTests
-
-EACP_SHADER_VALUE(TextureFunctionDeviceTests::QuadVertex, Float2)
-
-namespace TextureFunctionDeviceTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 bool canTestCubeArrays()
 {
     return hasDevice() && Device::shared().supportsCubeArrays();

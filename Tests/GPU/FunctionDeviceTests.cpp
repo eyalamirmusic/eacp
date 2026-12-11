@@ -38,28 +38,6 @@ constexpr auto tolerance = 1e-5f;
 constexpr auto targetSize = 4;
 constexpr auto pixelCount = targetSize * targetSize;
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace FunctionDeviceTests
-
-EACP_SHADER_VALUE(FunctionDeviceTests::QuadVertex, Float2)
-
-namespace FunctionDeviceTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 float inputAt(int index)
 {
     return 0.125f * (float) index - 3.f;

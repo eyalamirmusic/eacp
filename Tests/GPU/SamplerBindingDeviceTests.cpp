@@ -24,28 +24,6 @@ namespace SamplerBindingDeviceTests
 {
 namespace
 {
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace SamplerBindingDeviceTests
-
-EACP_SHADER_VALUE(SamplerBindingDeviceTests::QuadVertex, Float2)
-
-namespace SamplerBindingDeviceTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 constexpr auto stripWidth = 16;
 constexpr auto stripHeight = 4;
 

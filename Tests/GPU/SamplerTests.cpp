@@ -30,15 +30,9 @@ constexpr std::uint32_t green = 0xff00ff00;
 constexpr std::uint32_t blue = 0xffff0000;
 constexpr std::uint32_t white = 0xffffffff;
 
-struct QuadVertex
-{
-    float position[2];
-    float uv[2];
-};
-
 // Covers x in [left, right] of the target, u running u0..u1 across it, and v
 // held on the centre of the texture's top row so only u is ever addressed.
-Array<QuadVertex, 6> quadOver(float left, float right, float u0, float u1)
+Array<TexturedQuadVertex, 6> quadOver(float left, float right, float u0, float u1)
 {
     constexpr auto v = 0.25f;
 
@@ -52,16 +46,6 @@ Array<QuadVertex, 6> quadOver(float left, float right, float u0, float u1)
     }};
 }
 
-// The whole target, sampling the whole texture.
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
 RenderPipeline makeQuadPipeline(const ShaderLibrary& library, int sampleCount)
 {
     auto descriptor = RenderPipelineDescriptor {};
@@ -69,7 +53,7 @@ RenderPipeline makeQuadPipeline(const ShaderLibrary& library, int sampleCount)
     descriptor.sampleCount = sampleCount;
     descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
     descriptor.vertexLayout.attribute(VertexFormat::Float2, 8);
-    descriptor.vertexLayout.stride = sizeof(QuadVertex);
+    descriptor.vertexLayout.stride = sizeof(TexturedQuadVertex);
 
     return Device::shared().makeRenderPipeline(descriptor);
 }
@@ -110,7 +94,7 @@ struct SamplerView final : GPUView
         return makeQuadPipeline(library, sampleCount());
     }
 
-    void addDraw(const Array<QuadVertex, 6>& quad, const Sampler& sampler)
+    void addDraw(const Array<TexturedQuadVertex, 6>& quad, const Sampler& sampler)
     {
         draws.add({Device::shared().makeBuffer(quad.data(), sizeof(quad)), sampler});
     }
@@ -504,7 +488,7 @@ constexpr auto depthTargetSize = 4;
 constexpr auto writtenDepth = 0.25f;
 
 // The left half only, so the right half of the depth buffer keeps its clear.
-constexpr QuadVertex leftHalf[] = {
+constexpr TexturedQuadVertex leftHalf[] = {
     {{-1.f, -1.f}, {0.f, 1.f}},
     {{0.f, -1.f}, {0.5f, 1.f}},
     {{-1.f, 1.f}, {0.f, 0.f}},
@@ -512,22 +496,14 @@ constexpr QuadVertex leftHalf[] = {
     {{0.f, 1.f}, {0.5f, 0.f}},
     {{-1.f, 1.f}, {0.f, 0.f}},
 };
-} // namespace
-} // namespace SamplerTests
 
-EACP_SHADER_VALUE(SamplerTests::QuadVertex, Float2)
-
-namespace SamplerTests
-{
-namespace
-{
 struct DepthWriter final : ShaderProgram
 {
     DepthWriter() { compile(); }
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
+        auto position = vertexInput(&TexturedQuadVertex::position);
 
         setPosition(float4(position, writtenDepth, 1.f));
         setFragment(float4(color, 1.f));
@@ -557,7 +533,7 @@ struct CompareView final : GPUView
         : scene(Device::shared().makeTexture(describeDepthScene()))
         , library(makeLibrary(nativeShaderSource("Sampler/compare")))
         , pipeline(makePipeline())
-        , vertices(Device::shared().makeBuffer(fullQuad))
+        , vertices(Device::shared().makeBuffer(fullTexturedQuad))
         , sampler(Device::shared().makeSampler(describeCompare(function)))
     {
         writer.setVertices(leftHalf, 6);

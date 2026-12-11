@@ -45,28 +45,6 @@ constexpr std::uint32_t yellow = 0xff00ffff;
 constexpr std::uint32_t cyan = 0xffffff00;
 constexpr std::uint32_t magenta = 0xffff00ff;
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace CubeTextureTests
-
-EACP_SHADER_VALUE(CubeTextureTests::QuadVertex, Float2)
-
-namespace CubeTextureTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 // One direction for the whole quad, so every fragment reads the same texel and
 // the read-back is one colour rather than a picture to interpret. The direction
 // is a uniform rather than a vertex attribute for exactly that reason.
