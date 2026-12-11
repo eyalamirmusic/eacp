@@ -11,11 +11,6 @@ using namespace ExportListTesting;
 
 namespace ExportListLibraryTests
 {
-std::string fileBytes(const FilePath& path)
-{
-    return Files::readFile(path);
-}
-
 Machine machineOf(const FilePath& path)
 {
     auto collector = Collector {};
@@ -25,7 +20,7 @@ Machine machineOf(const FilePath& path)
 
 auto tReadsClassicObject = test("ExportList/readsAClassicObject") = []
 {
-    auto bytes = fileBytes(EXPORT_LIST_CLASSIC);
+    auto bytes = Files::readFile(EXPORT_LIST_CLASSIC);
     check(detectObjectFormat(bytesOf(bytes)) == ObjectFormat::Coff);
 
     auto exports = exportsOf({EXPORT_LIST_CLASSIC});
@@ -38,7 +33,7 @@ auto tReadsClassicObject = test("ExportList/readsAClassicObject") = []
 // classic object and only cl's is checked for its format.
 auto tReadsBigObj = test("ExportList/readsABigObjObjectAsTheClassicOne") = []
 {
-    auto bytes = fileBytes(EXPORT_LIST_BIGOBJ);
+    auto bytes = Files::readFile(EXPORT_LIST_BIGOBJ);
 
 #ifdef __clang__
     Console::print("ExportList/readsABigObjObjectAsTheClassicOne: clang-cl wrote a "
@@ -70,7 +65,7 @@ auto tReadsArchive = test("ExportList/readsEveryMemberOfAnArchive") = []
 auto tReadsThinArchive = test("ExportList/readsAThinArchive") = []
 {
 #ifdef EXPORT_LIST_THIN_ARCHIVE
-    auto bytes = fileBytes(EXPORT_LIST_THIN_ARCHIVE);
+    auto bytes = Files::readFile(EXPORT_LIST_THIN_ARCHIVE);
     check(bytes.starts_with("!<thin>\n"));
 
     auto statistics = Statistics {};
@@ -255,7 +250,7 @@ auto tRefusesMsvcLinkTimeCodeBytes = test("ExportList/refusesMsvcGlHeader") = []
 
 auto tRefusesCorruptInput = test("ExportList/refusesCorruptAndUnknownInput") = []
 {
-    auto bytes = fileBytes(EXPORT_LIST_CLASSIC);
+    auto bytes = Files::readFile(EXPORT_LIST_CLASSIC);
     auto truncated = bytes.substr(0, 64);
     auto truncatedMessage = errorFrom(
         [&]
@@ -274,7 +269,7 @@ auto tRefusesCorruptInput = test("ExportList/refusesCorruptAndUnknownInput") = [
         });
     check(mentionsAll(unknownMessage, {"notes.txt", "neither"}), unknownMessage);
 
-    auto archive = fileBytes(EXPORT_LIST_ARCHIVE).substr(0, 100);
+    auto archive = Files::readFile(EXPORT_LIST_ARCHIVE).substr(0, 100);
     auto archiveMessage = errorFrom(
         [&]
         {

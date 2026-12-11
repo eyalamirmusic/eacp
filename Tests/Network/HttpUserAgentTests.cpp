@@ -1,7 +1,5 @@
 #include "Common.h"
 #include <eacp/Core/Threads/Mutex.h>
-#include <filesystem>
-#include <system_error>
 
 using namespace nano;
 using eacp::HTTP::Request;
@@ -71,15 +69,13 @@ std::string agentSeenDownloading(const Request& req)
     auto sent = req;
     sent.url = host.url();
 
-    auto path = tempPath("agent-download.bin");
+    const auto temporary = eacp::TemporaryFile {"-agent-download.bin"};
+    const auto path = temporary.path().str();
     auto res = Response();
 
     check(runOffTheLoop([&] { res = sent.downloadTo(path); }, agentBudget));
     host.server.stop();
     check(res.statusCode == 200);
-
-    auto ec = std::error_code();
-    std::filesystem::remove(path, ec);
 
     return host.lastAgent();
 }

@@ -193,7 +193,8 @@ std::string echoWholeBody(RequestBodyReader& body)
 auto tLargeBodyStreamsFlat =
     test("HttpStreamingBody/largeBodyStreamsWithFlatMemory") = []
 {
-    auto bodyPath = tempPath("streaming-large-body.bin");
+    const auto bodyFile = eacp::TemporaryFile {"-streaming-large-body.bin"};
+    const auto bodyPath = bodyFile.path().str();
     writePatternFile(bodyPath, largeBodyBytes);
 
     auto tally = BodyTally();
@@ -207,7 +208,8 @@ auto tLargeBodyStreamsFlat =
                              });
     check(server.listen(0));
 
-    auto warmUpPath = tempPath("streaming-warm-up-body.bin");
+    const auto warmUpFile = eacp::TemporaryFile {"-streaming-warm-up-body.bin"};
+    const auto warmUpPath = warmUpFile.path().str();
     writePatternFile(warmUpPath, mebibyte);
 
     auto upload = [&](const std::string& path)
@@ -240,9 +242,6 @@ auto tLargeBodyStreamsFlat =
     check(tally.matchesPattern);
     check(tally.largestPiece <= handlerReadSize);
     check(peakGrowth < largestAllowedPeakGrowth);
-
-    std::filesystem::remove(bodyPath);
-    std::filesystem::remove(warmUpPath);
 };
 
 auto tChunkedBody = test("HttpStreamingBody/chunkedBodyIsDecoded") = []
@@ -447,7 +446,8 @@ auto tBufferedRoutesBeside =
 
 auto tFileResponse = test("HttpStreamingBody/responseBodyIsSentFromAFile") = []
 {
-    auto filePath = tempPath("streaming-response.bin");
+    const auto responseFile = eacp::TemporaryFile {"-streaming-response.bin"};
+    const auto filePath = responseFile.path().str();
     writePatternFile(filePath, mebibyte);
 
     auto server = Server();
@@ -469,8 +469,6 @@ auto tFileResponse = test("HttpStreamingBody/responseBodyIsSentFromAFile") = []
 
     check(response.statusCode == statusOk);
     check(response.content == readFile(filePath));
-
-    std::filesystem::remove(filePath);
 };
 
 } // namespace HttpStreamingBodyTests

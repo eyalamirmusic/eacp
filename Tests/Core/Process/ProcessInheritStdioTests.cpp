@@ -3,28 +3,8 @@
 
 #include <eacp/Core/Utils/Strings.h>
 
-#include <filesystem>
-#include <fstream>
-#include <sstream>
-
 using namespace nano;
 namespace Proc = eacp::Processes;
-
-namespace
-{
-std::string tempPath(const std::string& name)
-{
-    return (std::filesystem::temp_directory_path() / name).string();
-}
-
-std::string contentsOf(const std::string& file)
-{
-    auto stream = std::ifstream {file, std::ios::binary};
-    auto buffer = std::ostringstream {};
-    buffer << stream.rdbuf();
-    return buffer.str();
-}
-} // namespace
 
 // With captureOutput off, the child's stdout must land in whatever the
 // parent's stdout points at — here, a file the test redirected it to. The
@@ -32,7 +12,8 @@ std::string contentsOf(const std::string& file)
 // leaving the file empty.
 auto tChildWritesThrough = test("Process/inheritStdio/childWritesThrough") = []
 {
-    const auto file = tempPath("eacp-inherit-through.txt");
+    const auto temporary = eacp::TemporaryFile {".txt"};
+    const auto file = temporary.path().str();
     auto result = Proc::ProcessResult {};
     {
         auto redirect = StdioCapture::StdoutToFile {file};
@@ -45,13 +26,13 @@ auto tChildWritesThrough = test("Process/inheritStdio/childWritesThrough") = []
     check(result.exited);
     check(result.exitCode == 0);
     check(result.output.empty());
-    check(eacp::Strings::contains(contentsOf(file), "inherit-proof"));
-    std::filesystem::remove(file);
+    check(eacp::Strings::contains(readTestFile(file), "inherit-proof"));
 };
 
 auto tCaptureStaysCaptured = test("Process/inheritStdio/captureStaysCaptured") = []
 {
-    const auto file = tempPath("eacp-inherit-captured.txt");
+    const auto temporary = eacp::TemporaryFile {".txt"};
+    const auto file = temporary.path().str();
     auto result = Proc::ProcessResult {};
     {
         auto redirect = StdioCapture::StdoutToFile {file};
@@ -60,8 +41,7 @@ auto tCaptureStaysCaptured = test("Process/inheritStdio/captureStaysCaptured") =
 
     check(result.exitCode == 0);
     check(eacp::Strings::contains(result.output, "captured-text"));
-    check(contentsOf(file).empty());
-    std::filesystem::remove(file);
+    check(readTestFile(file).empty());
 };
 
 // Streaming, not buffering: the marker must be visible while the child is
@@ -71,7 +51,8 @@ auto tCaptureStaysCaptured = test("Process/inheritStdio/captureStaysCaptured") =
 // ctest's timeout is what ends a child that never prints.
 auto tStreamsWhileRunning = test("Process/inheritStdio/streamsWhileRunning") = []
 {
-    const auto file = tempPath("eacp-inherit-live.txt");
+    const auto temporary = eacp::TemporaryFile {".txt"};
+    const auto file = temporary.path().str();
     auto sawItLive = false;
     {
         auto redirect = StdioCapture::StdoutToFile {file};
@@ -81,7 +62,7 @@ auto tStreamsWhileRunning = test("Process/inheritStdio/streamsWhileRunning") = [
 
         while (process.isRunning())
         {
-            if (eacp::Strings::contains(contentsOf(file), "live-proof"))
+            if (eacp::Strings::contains(readTestFile(file), "live-proof"))
             {
                 sawItLive = process.isRunning();
                 break;
@@ -96,7 +77,6 @@ auto tStreamsWhileRunning = test("Process/inheritStdio/streamsWhileRunning") = [
     }
 
     check(sawItLive);
-    std::filesystem::remove(file);
 };
 
 // noWindow only changes how the child is created, never where its output
@@ -114,7 +94,8 @@ auto tNoWindowStillCaptures = test("Process/noWindow/stillCaptures") = []
 
 auto tNoWindowStillWritesThrough = test("Process/noWindow/stillWritesThrough") = []
 {
-    const auto file = tempPath("eacp-no-window-through.txt");
+    const auto temporary = eacp::TemporaryFile {".txt"};
+    const auto file = temporary.path().str();
     auto result = Proc::ProcessResult {};
     {
         auto redirect = StdioCapture::StdoutToFile {file};
@@ -125,6 +106,5 @@ auto tNoWindowStillWritesThrough = test("Process/noWindow/stillWritesThrough") =
     }
 
     check(result.exitCode == 0);
-    check(eacp::Strings::contains(contentsOf(file), "no-window-through"));
-    std::filesystem::remove(file);
+    check(eacp::Strings::contains(readTestFile(file), "no-window-through"));
 };

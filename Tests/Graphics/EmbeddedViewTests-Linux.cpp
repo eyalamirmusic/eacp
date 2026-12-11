@@ -18,8 +18,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <source_location>
 #include <linux/input-event-codes.h>
 #include <optional>
@@ -452,33 +450,16 @@ struct EmbeddedHost
 // own. Nothing else in this process writes there.
 struct LogCapture
 {
-    LogCapture()
-        : path(std::filesystem::temp_directory_path()
-               / ("eacp-embedded-" + std::to_string(::getpid()) + ".log"))
-    {
-        std::error_code ignored;
-        std::filesystem::remove(path, ignored);
+    LogCapture() { setLogFile(file.path().str()); }
 
-        setLogFile(path.string());
-    }
+    ~LogCapture() { setLogFile({}); }
 
-    ~LogCapture()
-    {
-        setLogFile({});
+    LogCapture(const LogCapture&) = delete;
+    LogCapture& operator=(const LogCapture&) = delete;
 
-        std::error_code ignored;
-        std::filesystem::remove(path, ignored);
-    }
+    std::string read() const { return Files::readFile(file.path()); }
 
-    std::string read() const
-    {
-        auto file = std::ifstream {path};
-
-        return {std::istreambuf_iterator<char> {file},
-                std::istreambuf_iterator<char> {}};
-    }
-
-    std::filesystem::path path;
+    TemporaryFile file {".log"};
 };
 
 // Every thread this process has, which is how a pacing timer that outlived the

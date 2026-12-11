@@ -35,8 +35,6 @@ auto tAtomicKeepsPermissions = test("Files/atomicKeepsPermissions") = []
     // Without the copy, the renamed-in file arrives with the process umask and
     // the script stops being runnable.
     check(std::filesystem::status(path).permissions() == executable);
-
-    std::filesystem::remove_all(dir);
 };
 
 // rename(2) asks the directory, not the file, so a read-only file is
@@ -59,8 +57,6 @@ auto tAtomicReplacesReadOnlyFile = test("Files/atomicReplacesReadOnlyFile") = []
 
     check(readTestFile(path) == "new");
     check(std::filesystem::status(path).permissions() == readOnly);
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tAtomicFollowsSymlinks = test("Files/atomicFollowsSymlinks") = []
@@ -79,8 +75,6 @@ auto tAtomicFollowsSymlinks = test("Files/atomicFollowsSymlinks") = []
     // the real one stale.
     check(std::filesystem::is_symlink(link));
     check(readTestFile(real) == "through the link");
-
-    std::filesystem::remove_all(dir);
 };
 
 // A FIFO has no size to report in advance, so a reader that asks for one and
@@ -145,7 +139,7 @@ using eacp::Files::Symlinks;
 using eacp::Files::Visit;
 
 // a/x.txt, a/up -> a (a cycle), file-link -> a/x.txt, dir-link -> a.
-std::filesystem::path linkedTree(const std::string& name)
+ScratchDirectory linkedTree(const std::string& name)
 {
     auto dir = scratchDirectory("files-" + name);
 
@@ -186,8 +180,6 @@ auto tSymlinksSkipped =
     auto files =
         eacp::Files::listFiles(FilePath {dir}, recursiveWith(Symlinks::skip));
     check(files.size() == 1);
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tSymlinksFollowed = test("Files/followEntersEachDirectoryOnce") = []
@@ -204,8 +196,6 @@ auto tSymlinksFollowed = test("Files/followEntersEachDirectoryOnce") = []
     auto files =
         eacp::Files::listFiles(FilePath {dir}, recursiveWith(Symlinks::follow));
     check(files.size() == 2);
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tUnreadableDirectory = test("Files/anUnreadableDirectoryReachesOnError") = []
@@ -245,7 +235,6 @@ auto tUnreadableDirectory = test("Files/anUnreadableDirectoryReachesOnError") = 
           == std::vector<std::string> {"locked"});
 
     chmod((dir / "locked").c_str(), 0755);
-    std::filesystem::remove_all(dir);
 };
 
 auto tCopyDirectoryKeepsSymlinks =
@@ -263,8 +252,6 @@ auto tCopyDirectoryKeepsSymlinks =
     check(std::filesystem::read_symlink(dir / "dst/link.txt") == "real.txt");
     check(readTestFile(dir / "dst/link.txt") == "real");
     check(std::filesystem::is_symlink(dir / "dst/up"));
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tRemoveFileTakesALink =
@@ -277,8 +264,6 @@ auto tRemoveFileTakesALink =
     check(eacp::Files::removeFile(FilePath {dir / "link"}));
     check(!std::filesystem::exists(std::filesystem::symlink_status(dir / "link")));
     check(std::filesystem::exists(dir / "real/a.txt"));
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tMoveLinkIntoItsTarget =
@@ -293,8 +278,6 @@ auto tMoveLinkIntoItsTarget =
     check(std::filesystem::is_symlink(dir / "real/link"));
     check(!std::filesystem::exists(std::filesystem::symlink_status(dir / "link")));
     check(readTestFile(dir / "real/a.txt") == "a");
-
-    std::filesystem::remove_all(dir);
 };
 
 #ifdef __APPLE__
@@ -317,8 +300,6 @@ auto tFinderHidden = test("Files/aFinderHiddenFileIsHiddenWithoutADot") = []
           == std::vector<std::string> {"flagged.txt", "plain.txt"});
     check(all[0].isHidden);
     check(!all[1].isHidden);
-
-    std::filesystem::remove_all(dir);
 };
 #endif
 
@@ -340,8 +321,6 @@ auto tSetExecutableAddsExecuteBits =
     check(std::filesystem::status(path).permissions()
           == (readWrite | executeForEveryone));
     check(!eacp::Files::setExecutable(FilePath {dir / "missing.sh"}));
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tReadSymlinkGivesTarget = test("Files/readSymlink gives the link's text") = []
@@ -351,6 +330,4 @@ auto tReadSymlinkGivesTarget = test("Files/readSymlink gives the link's text") =
     std::filesystem::create_symlink("target.txt", dir / "link.txt");
 
     check(eacp::Files::readSymlink(FilePath {dir / "link.txt"}) == "target.txt");
-
-    std::filesystem::remove_all(dir);
 };

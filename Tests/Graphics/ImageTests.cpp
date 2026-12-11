@@ -1,7 +1,8 @@
 #include "ImagePatterns.h"
 
+#include <eacp/Core/Utils/TemporaryFile.h>
+
 #include <cstring>
-#include <filesystem>
 
 using namespace nano;
 using eacp::Graphics::Image;
@@ -117,10 +118,11 @@ auto tEqualitySemantics = test("Image/equalitySemantics") = []
 auto tSaveUnknownExtensionThrows = test("Image/saveUnknownExtensionThrows") = []
 {
     auto image = makeOpaquePattern(2, 2);
+    const auto bmp = eacp::TemporaryFile {".bmp"};
     auto threw = false;
     try
     {
-        image.save(std::filesystem::temp_directory_path() / "eacp-image-test.bmp");
+        image.save(bmp.path());
     }
     catch (const std::runtime_error&)
     {
@@ -150,10 +152,9 @@ auto tDecodeEmptyReturnsInvalid = test("Image/decodeEmptyReturnsInvalid") = []
 auto tLoadMissingFileReturnsInvalid =
     test("Image/loadMissingFileReturnsInvalid") = []
 {
+    const auto missing = eacp::TemporaryFile {".png"};
     auto error = std::string {};
-    auto loaded = Image::load(std::filesystem::temp_directory_path()
-                                  / "eacp-image-does-not-exist.png",
-                              &error);
+    auto loaded = Image::load(missing.path(), &error);
     check(!loaded);
     check(!error.empty());
 };

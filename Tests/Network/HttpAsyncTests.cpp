@@ -1,7 +1,4 @@
 #include "Common.h"
-#include <filesystem>
-#include <fstream>
-#include <system_error>
 
 using namespace nano;
 using eacp::HTTP::asyncDownload;
@@ -204,7 +201,8 @@ auto tDownloadWritesTheFile = test("HttpAsync/downloadWritesTheFile") = []
     auto handler = [](const Request&) { return respondWith("payload-bytes"); };
     check(server.listen(0, handler));
 
-    auto destination = tempPath("async-download");
+    const auto temporary = eacp::TemporaryFile {"-async-download"};
+    const auto destination = temporary.path().str();
     auto req = DownloadRequest(baseUrl(server.boundPort()) + "/file", destination);
 
     auto received = Response();
@@ -225,9 +223,6 @@ auto tDownloadWritesTheFile = test("HttpAsync/downloadWritesTheFile") = []
     check(received.error.empty());
     check(received.statusCode == 200);
     check(readFile(destination) == "payload-bytes");
-
-    auto ec = std::error_code();
-    std::filesystem::remove(destination, ec);
 
     server.stop();
 };

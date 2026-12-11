@@ -25,8 +25,6 @@ auto tRequestStopIsGraceful =
     check(ProcessStopping::exitCodeOnceStopped(process)
           == ProcessChildModes::stoppedExitCode);
     check(ProcessStopping::stoppedGracefully(marker));
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tRequestStopAfterExit =
@@ -90,8 +88,6 @@ auto tRequestStopWhileWaiting =
     check(sent.get());
     check(exitCode.get() == ProcessChildModes::stoppedExitCode);
     check(ProcessStopping::stoppedGracefully(marker));
-
-    std::filesystem::remove_all(dir);
 };
 
 // The request goes to the whole group: a grandchild the child started, which
@@ -115,8 +111,6 @@ auto tRequestStopReachesTheGroup =
     check(ProcessStopping::stoppedGracefully(marker));
     check(ProcessStopping::stoppedGracefully(
         ProcessStopping::withSuffix(marker, ProcessChildModes::grandchildSuffix)));
-
-    std::filesystem::remove_all(dir);
 };
 
 // A child already reaped is never waited on again: a second wait(), or one after

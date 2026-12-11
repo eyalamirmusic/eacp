@@ -17,8 +17,6 @@ auto tIsSameFileForOnePath = test("Files/isSameFile through two spellings") = []
                                    FilePath {dir / "b.txt"}));
     check(!eacp::Files::isSameFile(FilePath {dir / "a.txt"},
                                    FilePath {dir / "missing.txt"}));
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tAtomicWritesText = test("Files/writeFileAtomically takes text") = []
@@ -30,8 +28,6 @@ auto tAtomicWritesText = test("Files/writeFileAtomically takes text") = []
     eacp::Files::writeFileAtomically(path, std::string_view {"second"});
 
     check(eacp::Files::readFile(path) == "second");
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tReadSymlinkOfPlainFile =
@@ -42,6 +38,4 @@ auto tReadSymlinkOfPlainFile =
 
     check(eacp::Files::readSymlink(FilePath {dir / "plain.txt"}).empty());
     check(eacp::Files::readSymlink(FilePath {dir / "missing.txt"}).empty());
-
-    std::filesystem::remove_all(dir);
 };

@@ -248,7 +248,8 @@ auto tZipAddsFilesAndDirectories = test("Zip/addsFilesAndDirectories") = []
 auto tZipAddsNonAsciiDirectories = test("Zip/addDirectory/utf8Names") = []
 {
     const auto name = nonAsciiName();
-    const auto dir = FilePath {scratchDirectory("zip-tree-utf8")};
+    const auto scratch = scratchDirectory("zip-tree-utf8");
+    const auto dir = FilePath {scratch};
     check(eacp::Files::createDirectories(FilePath {dir.str() + "/" + name}));
     eacp::Files::writeFile(FilePath {dir.str() + "/" + name + "/" + name + ".txt"},
                            std::string_view {"unicode"});

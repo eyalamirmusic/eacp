@@ -1,9 +1,6 @@
 #include "Common.h"
 
-#include <eacp/Core/Utils/StdPath.h>
-
 #include <algorithm>
-#include <filesystem>
 
 // The registry every OnlineResource reports into. These share the process
 // with every other suite's fetches, so each case names its own directory and

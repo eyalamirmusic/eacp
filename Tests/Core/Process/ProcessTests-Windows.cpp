@@ -154,6 +154,4 @@ auto tWorkingDirectory = test("Process/run/workingDirectory") = []
     if (lines.size() == 1)
         check(std::filesystem::canonical(lines.front())
               == std::filesystem::canonical(dir));
-
-    std::filesystem::remove_all(dir);
 };

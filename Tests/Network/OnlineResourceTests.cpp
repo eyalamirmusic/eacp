@@ -1,10 +1,8 @@
 #include "Common.h"
 
-#include <eacp/Core/Utils/StdPath.h>
 #include <eacp/Core/Utils/Zip.h>
 
 #include <atomic>
-#include <filesystem>
 #include <memory>
 
 using namespace nano;
@@ -283,11 +281,7 @@ auto tMissingSidecar = test("OnlineResource/aCopyWithoutASidecarIsReplaced") = [
     auto server = StaticFileServer {"fresh"};
     auto directory = scratchDirectory("resource-nosidecar");
 
-    std::filesystem::create_directories(eacp::toStdPath(directory));
-    auto stale = std::string {"stale"};
-    eacp::Files::writeFile(
-        directory / "data.txt",
-        {reinterpret_cast<const std::uint8_t*>(stale.data()), (int) stale.size()});
+    eacp::Files::writeFile(directory / "data.txt", "stale");
 
     auto resource = OnlineResource {{"Data", server.url("data.txt")}, directory};
     check(!resource.isAvailable());
@@ -475,7 +469,8 @@ auto tFetchTimesOut = test("OnlineResource/fetchThrowsAfterItsTimeout") = []
     auto options = OnlineResource::Options {};
     options.info.name = "Late";
     options.info.url = baseUrl(server.boundPort()) + "/late.txt";
-    options.directory = scratchDirectory("resource-timeout");
+    const auto directory = scratchDirectory("resource-timeout");
+    options.directory = directory;
     options.info.timeout = eacp::Time::MS {100};
 
     auto finished = std::optional<OnlineResource::Result> {};
@@ -521,7 +516,8 @@ auto tFetchThrowsOnFailure =
 
     auto options = OnlineResource::Options {};
     options.info.url = baseUrl(server.boundPort()) + "/missing.bin";
-    options.directory = scratchDirectory("resource-throws");
+    const auto directory = scratchDirectory("resource-throws");
+    options.directory = directory;
 
     auto message = std::string {};
 

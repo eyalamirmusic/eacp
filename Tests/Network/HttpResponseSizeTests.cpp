@@ -1,8 +1,6 @@
 #include "Common.h"
 #include <atomic>
-#include <filesystem>
 #include <sstream>
-#include <system_error>
 
 using namespace nano;
 using eacp::HTTP::DownloadProgress;
@@ -161,7 +159,8 @@ auto tDownloadOverTheLimit =
     req.progress = &progress;
 
     auto res = Response();
-    auto path = tempPath("size-download.bin");
+    const auto temporary = eacp::TemporaryFile {"-size-download.bin"};
+    const auto path = temporary.path().str();
     auto download = [&] { res = req.downloadTo(path); };
     check(runOffTheLoop(download));
     server.stop();

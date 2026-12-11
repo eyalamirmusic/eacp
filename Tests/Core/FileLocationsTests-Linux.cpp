@@ -116,8 +116,6 @@ auto tUserDirs = test("FileLocationsLinux/userDirsFileIsReadLikeJuce") = []
 
     writeTestFile(config / "user-dirs.dirs", "XDG_MUSIC_DIR=\"$HOME/Music\"\n");
     check(FilePath::musicDirectory().str() == (home / "Music").string());
-
-    std::filesystem::remove_all(root);
 };
 
 auto tUserDirsMissingFile = test("FileLocationsLinux/noUserDirsFileFallsBack") = []
@@ -130,7 +128,5 @@ auto tUserDirsMissingFile = test("FileLocationsLinux/noUserDirsFileFallsBack") =
     check(FilePath::musicDirectory().str() == (root / "home" / "Music").string());
     check(FilePath::desktopDirectory().str()
           == (root / "home" / "Desktop").string());
-
-    std::filesystem::remove_all(root);
 };
 } // namespace FileLocationsLinuxTests

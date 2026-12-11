@@ -8,9 +8,9 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // U+00DC n U+00EF c U+00F8 d U+00E9 - U+65E5 U+672C as UTF-8: Latin-1 letters
@@ -21,24 +21,38 @@ inline std::string nonAsciiName()
     return {text.begin(), text.end()};
 }
 
-inline std::filesystem::path scratchDirectory(const std::string& name)
+// A fresh, empty directory under the temp directory, unique to this run and
+// removed with everything in it when it goes out of scope, so a check that
+// fails part-way still cleans up. It is the directory's path, so `dir / name`
+// and `FilePath {dir}` work on it directly.
+class ScratchDirectory : public std::filesystem::path
 {
-    auto dir = std::filesystem::temp_directory_path() / ("eacp-" + name);
+public:
+    explicit ScratchDirectory(std::string_view name)
+        : ScratchDirectory(eacp::TemporaryFile {"-" + std::string {name}})
+    {
+    }
 
-    std::filesystem::remove_all(dir);
-    std::filesystem::create_directories(dir);
+private:
+    explicit ScratchDirectory(eacp::TemporaryFile directory)
+        : path(eacp::toStdPath(directory.path()))
+        , owner(std::move(directory))
+    {
+        eacp::Files::createDirectories(owner.path());
+    }
 
-    return dir;
+    eacp::TemporaryFile owner;
+};
+
+inline ScratchDirectory scratchDirectory(std::string_view name)
+{
+    return ScratchDirectory {name};
 }
 
 inline void writeTestFile(const std::filesystem::path& path,
                           std::string_view contents)
 {
-    if (path.has_parent_path())
-        std::filesystem::create_directories(path.parent_path());
-
-    auto out = std::ofstream {path, std::ios::binary | std::ios::trunc};
-    out.write(contents.data(), static_cast<std::streamsize>(contents.size()));
+    eacp::Files::writeFile(eacp::FilePath {path}, contents);
 }
 
 inline eacp::Processes::ProcessOptions shellCommand(const std::string& script)
@@ -57,10 +71,7 @@ inline std::string readTestFile(const std::filesystem::path& path)
 inline void writeAtomically(const std::filesystem::path& path,
                             std::string_view contents)
 {
-    eacp::Files::writeFileAtomically(
-        eacp::FilePath {path},
-        eacp::Span {reinterpret_cast<const std::uint8_t*>(contents.data()),
-                    (int) contents.size()});
+    eacp::Files::writeFileAtomically(eacp::FilePath {path}, contents);
 }
 
 inline std::vector<std::string>

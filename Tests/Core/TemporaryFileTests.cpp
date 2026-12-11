@@ -34,7 +34,7 @@ auto tDeletesFile = test("TemporaryFile/deletesTheFileWhenDone") = []
     {
         auto temp = TemporaryFile {".txt"};
         path = temp.path();
-        writeTestFile(eacp::toStdPath(path), "data");
+        eacp::Files::writeFile(path, "data");
         check(eacp::Files::isFile(path));
     }
 
@@ -48,7 +48,7 @@ auto tDeletesDirectory = test("TemporaryFile/deletesADirectoryTree") = []
     {
         auto temp = TemporaryFile {};
         path = temp.path();
-        writeTestFile(eacp::toStdPath(path / "nested/file.txt"), "x");
+        eacp::Files::writeFile(path / "nested/file.txt", "x");
     }
 
     check(!eacp::Files::exists(path));
@@ -62,11 +62,10 @@ auto tInDirectory = test("TemporaryFile/inAGivenDirectory") = []
         auto temp = TemporaryFile {FilePath {dir}, ".mid"};
         check(temp.path().parentDirectory() == FilePath {dir});
         check(temp.sibling("fixed.mid") == FilePath {dir / "fixed.mid"});
-        writeTestFile(eacp::toStdPath(temp.path()), "x");
+        eacp::Files::writeFile(temp.path(), "x");
     }
 
     check(fs::is_empty(dir));
-    fs::remove_all(dir);
 };
 
 auto tMoveAssignReleasesOld =
@@ -78,17 +77,17 @@ auto tMoveAssignReleasesOld =
     {
         auto target = TemporaryFile {".old"};
         oldPath = target.path();
-        writeTestFile(eacp::toStdPath(oldPath), "old");
+        eacp::Files::writeFile(oldPath, "old");
 
         auto source = TemporaryFile {".new"};
         newPath = source.path();
-        writeTestFile(eacp::toStdPath(newPath), "new");
+        eacp::Files::writeFile(newPath, "new");
 
         target = std::move(source);
 
         check(!eacp::Files::exists(oldPath));
         check(target.path() == newPath);
-        check(readTestFile(eacp::toStdPath(newPath)) == "new");
+        check(eacp::Files::readFile(newPath) == "new");
     }
 
     check(!eacp::Files::exists(newPath));
@@ -104,7 +103,7 @@ auto tMove = test("TemporaryFile/moveTransfersOwnership") = []
         {
             auto inner = TemporaryFile {".bin"};
             path = inner.path();
-            writeTestFile(eacp::toStdPath(path), "x");
+            eacp::Files::writeFile(path, "x");
             outer = std::move(inner);
         }
 

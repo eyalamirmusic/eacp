@@ -11,6 +11,7 @@ using eacp::TemporaryFile;
 using eacp::Vector;
 using eacp::Files::FileWatcher;
 using eacp::Files::FileWatcherOptions;
+using eacp::Files::writeFile;
 using eacp::Threads::runEventLoopUntil;
 using eacp::Time::MS;
 
@@ -44,11 +45,6 @@ void pumpFor(MS duration)
 {
     auto never = [] { return false; };
     runEventLoopUntil(never, duration);
-}
-
-void writeFile(const FilePath& path, std::string_view contents)
-{
-    writeTestFile(eacp::toStdPath(path), contents);
 }
 
 bool contains(const Vector<FilePath>& paths, const FilePath& path)

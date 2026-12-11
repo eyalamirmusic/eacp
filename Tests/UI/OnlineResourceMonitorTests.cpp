@@ -3,11 +3,9 @@
 #include <eacp/UI/Network/OnlineResourceMonitor.h>
 
 #include <eacp/Core/Utils/Files.h>
-#include <eacp/Core/Utils/StdPath.h>
+#include <eacp/Core/Utils/TemporaryFile.h>
 
 #include <NanoTest/NanoTest.h>
-
-#include <filesystem>
 
 // The monitor over the registry, with nothing fetched: what it lists, what a
 // click selects and what Clear does to the registry's directory. Nothing is
@@ -21,19 +19,6 @@ namespace
 {
 constexpr auto hostWidth = 600.f;
 constexpr auto hostHeight = 400.f;
-
-FilePath scratchDirectory(const std::string& name)
-{
-    auto path = std::filesystem::temp_directory_path() / ("eacp-monitor-" + name);
-    auto ignored = std::error_code {};
-    std::filesystem::remove_all(path, ignored);
-    return FilePath {path};
-}
-
-bool exists(const FilePath& path)
-{
-    return std::filesystem::exists(toStdPath(path));
-}
 
 OnlineResource::Info infoFor(const std::string& name, const std::string& url)
 {
@@ -88,7 +73,8 @@ void forgetAll()
 auto tMonitorListsTheRegistry =
     test("OnlineResourceMonitor/listsTheRegistryAndFollowsIt") = []
 {
-    auto directory = scratchDirectory("lists");
+    const auto scratch = TemporaryFile {"-monitor-lists"};
+    const auto& directory = scratch.path();
     auto& registry = OnlineResources::get();
     auto scope = ScopedDirectory {directory};
     forgetAll();
@@ -114,7 +100,8 @@ auto tMonitorListsTheRegistry =
 
 auto tMonitorClickSelects = test("OnlineResourceMonitor/clickingARowSelectsIt") = []
 {
-    auto directory = scratchDirectory("select");
+    const auto scratch = TemporaryFile {"-monitor-select"};
+    const auto& directory = scratch.path();
     auto& registry = OnlineResources::get();
     auto scope = ScopedDirectory {directory};
     forgetAll();
@@ -139,25 +126,22 @@ auto tMonitorClickSelects = test("OnlineResourceMonitor/clickingARowSelectsIt") 
 auto tMonitorClearDeletesTheFolder =
     test("OnlineResourceMonitor/clearAllDeletesTheDirectory") = []
 {
-    auto directory = scratchDirectory("clear");
+    const auto scratch = TemporaryFile {"-monitor-clear"};
+    const auto& directory = scratch.path();
     auto& registry = OnlineResources::get();
     auto scope = ScopedDirectory {directory};
     forgetAll();
 
-    std::filesystem::create_directories(toStdPath(directory));
-    auto stale = std::string {"stale"};
-    Files::writeFile(
-        directory / "stale.bin",
-        {reinterpret_cast<const std::uint8_t*>(stale.data()), (int) stale.size()});
+    Files::writeFile(directory / "stale.bin", "stale");
 
     registry.declare(infoFor("Stale", "https://host/stale.bin"));
 
     auto harness = MonitorHarness {};
-    check(exists(directory));
+    check(Files::exists(directory));
 
     harness.monitor.clearAll();
 
-    check(!exists(directory));
+    check(!Files::exists(directory));
     check(harness.monitor.getRows().size() == 1);
     check(!harness.monitor.getRows()[0].available);
 
