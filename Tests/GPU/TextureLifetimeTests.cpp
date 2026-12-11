@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "TexturePixels.h"
 
 #include <optional>
 
@@ -26,9 +27,6 @@ namespace
 {
 constexpr auto viewWidth = 16;
 constexpr auto viewHeight = 4;
-
-constexpr std::uint32_t red = 0xff0000ff; // RGBA8, little-endian: A B G R
-constexpr std::uint32_t green = 0xff00ff00;
 
 constexpr TexturedQuadVertex leftHalf[] = {
     {{-1.f, -1.f}, {0.f, 1.f}},
@@ -70,16 +68,6 @@ struct TexturedQuad final : ShaderProgram
     EACP_SHADER(image)
 };
 
-Texture solidTexture(std::uint32_t colour)
-{
-    const std::uint32_t pixel[] = {colour};
-
-    auto descriptor = TextureDescriptor {
-        .width = 1, .height = 1, .format = TextureFormat::RGBA8Unorm};
-
-    return Device::shared().makeTexture(descriptor, pixel);
-}
-
 // The left half drawn from a red texture, which is then destroyed and a green
 // one made in its place for the right half, all in one frame.
 struct ReplacingView final : GPUView
@@ -96,12 +84,12 @@ struct ReplacingView final : GPUView
     {
         auto pass = frame.beginPass({{0.f, 0.f, 0.f, 1.f}});
 
-        auto first = std::optional<Texture> {solidTexture(red)};
+        auto first = std::optional<Texture> {solidTexture(255, 0, 0)};
         left.image = *first;
         pass.draw(left);
         first.reset();
 
-        replacement.emplace(solidTexture(green));
+        replacement.emplace(solidTexture(0, 255, 0));
         right.image = *replacement;
         pass.draw(right);
     }
@@ -110,16 +98,6 @@ struct ReplacingView final : GPUView
     TexturedQuad right {rightHalf};
     std::optional<Texture> replacement;
 };
-
-bool isRed(const Graphics::Color& c)
-{
-    return c.r > 0.5f && c.g < 0.5f;
-}
-
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f;
-}
 } // namespace
 
 auto tDestroyedTextureKeepsItsDraw =

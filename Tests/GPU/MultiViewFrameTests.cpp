@@ -1,4 +1,5 @@
 #include "DrawableCopy.h"
+#include "TexturePixels.h"
 
 #include <cstdint>
 #include <functional>
@@ -42,47 +43,6 @@ struct ExtraView
 
     GPUView view;
 };
-
-// Whether every texel of a BGRA8 (or RGBA8) texture is `color`, within a step.
-bool holds(const Texture& texture, const Graphics::Color& color)
-{
-    if (!texture.isValid())
-        return false;
-
-    auto bytes = Vector<std::uint8_t> {};
-    bytes.resize((std::size_t) (texture.width() * texture.height() * 4));
-    texture.read(bytes.data());
-
-    const auto bgra = texture.format() == TextureFormat::BGRA8Unorm;
-    const float wanted[] = {
-        bgra ? color.b : color.r, color.g, bgra ? color.r : color.b, color.a};
-
-    for (auto texel = 0; texel < texture.width() * texture.height(); ++texel)
-        for (auto channel = 0; channel < 4; ++channel)
-        {
-            const auto got = (int) bytes[(std::size_t) (texel * 4 + channel)];
-            const auto expected = (int) (wanted[channel] * 255.f + 0.5f);
-
-            if (got < expected - 1 || got > expected + 1)
-                return false;
-        }
-
-    return true;
-}
-
-bool imageHolds(const Graphics::Image& image, const Graphics::Color& color)
-{
-    if (!image.isValid())
-        return false;
-
-    const auto pixel = image.at(1, 1);
-
-    const auto near = [](float a, float b)
-    { return Maths::nearlyEqual(a, b, 0.01f); };
-
-    return near(pixel.r, color.r) && near(pixel.g, color.g)
-           && near(pixel.b, color.b);
-}
 
 const auto slate = Graphics::Color {0.25f, 0.5f, 0.75f, 1.f};
 const auto red = Graphics::Color {1.f, 0.f, 0.f, 1.f};
@@ -143,7 +103,7 @@ auto tMultiViewOneExtra =
         });
 
     check(imageHolds(image, red));
-    check(holds(outerCopy, red));
+    check(textureHolds(outerCopy, red));
     check(!Device::shared().isFrameOpen());
 
     // Linux and Windows give a view in no window no swapchain to render into.
@@ -155,9 +115,9 @@ auto tMultiViewOneExtra =
 
     check(openInside);
     check(nestedIndex == outerIndex);
-    check(holds(extraCopy, blue));
-    check(holds(seenInside, green));
-    check(holds(seenAfter, magenta));
+    check(textureHolds(extraCopy, blue));
+    check(textureHolds(seenInside, green));
+    check(textureHolds(seenAfter, magenta));
 };
 
 auto tMultiViewTwoExtras = test("MultiView/oneFrameDrawsIntoTwoMoreViews") = []
@@ -205,10 +165,10 @@ auto tMultiViewTwoExtras = test("MultiView/oneFrameDrawsIntoTwoMoreViews") = []
         check(renderedFirst && renderedSecond);
 
     if (renderedFirst)
-        check(holds(firstCopy, amber));
+        check(textureHolds(firstCopy, amber));
 
     if (renderedSecond)
-        check(holds(secondCopy, magenta));
+        check(textureHolds(secondCopy, magenta));
 };
 
 auto tMultiViewOwnFrame = test("MultiView/aViewDoesNotNestInItsOwnFrame") = []

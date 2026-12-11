@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 // The TextureSampling a shader declares must actually reach the GPU. The two
@@ -110,32 +111,11 @@ Graphics::Image
     return view.renderToImage(1.f);
 }
 
-bool isRed(const Graphics::Color& c)
-{
-    return c.r > 0.5f && c.g < 0.5f;
-}
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f;
-}
-
 // Neither source colour: only interpolation between the two texels makes one,
 // so this is what separates Linear from Nearest.
 bool isBlended(const Graphics::Color& c)
 {
     return c.r > 0.2f && c.r < 0.8f && c.g > 0.2f && c.g < 0.8f;
-}
-
-int count(const Graphics::Image& image, bool (*predicate)(const Graphics::Color&))
-{
-    auto total = 0;
-
-    for (auto y = 0; y < image.height(); ++y)
-        for (auto x = 0; x < image.width(); ++x)
-            if (predicate(image.at(x, y)))
-                ++total;
-
-    return total;
 }
 } // namespace
 
@@ -156,8 +136,8 @@ auto tBothTexelsDrawn = test("TextureSampling/bothTexelsAreDrawn") = []
         texture, {TextureFilter::Nearest, TextureAddressMode::Clamp}, fullTexturedQuad);
 
     check(image.isValid());
-    check(count(image, isRed) > 0);
-    check(count(image, isGreen) > 0);
+    check(countPixels(image, isRed) > 0);
+    check(countPixels(image, isGreen) > 0);
 };
 
 // Clamp, sampled entirely past the right edge: every pixel is the last texel.
@@ -177,8 +157,8 @@ auto tClampHoldsTheEdge = test("TextureSampling/clampHoldsTheLastTexel") = []
         texture, {TextureFilter::Nearest, TextureAddressMode::Clamp}, wrappedQuad);
 
     check(image.isValid());
-    check(count(image, isGreen) == viewWidth * viewHeight);
-    check(count(image, isRed) == 0);
+    check(countPixels(image, isGreen) == viewWidth * viewHeight);
+    check(countPixels(image, isRed) == 0);
 };
 
 // Repeat over the same out-of-range UVs draws the texture again, so the red
@@ -199,8 +179,8 @@ auto tRepeatWrapsAround = test("TextureSampling/repeatWrapsBackToTheFirstTexel")
         texture, {TextureFilter::Nearest, TextureAddressMode::Repeat}, wrappedQuad);
 
     check(image.isValid());
-    check(count(image, isRed) > 0);
-    check(count(image, isGreen) > 0);
+    check(countPixels(image, isRed) > 0);
+    check(countPixels(image, isGreen) > 0);
 };
 
 // Nearest snaps to one texel or the other, so the boundary is hard: no pixel
@@ -219,7 +199,7 @@ auto tNearestDoesNotBlend = test("TextureSampling/nearestKeepsTexelsDistinct") =
         texture, {TextureFilter::Nearest, TextureAddressMode::Clamp}, fullTexturedQuad);
 
     check(image.isValid());
-    check(count(image, isBlended) == 0);
+    check(countPixels(image, isBlended) == 0);
 };
 
 // Linear interpolates between the texel centres, so the pixels between them are
@@ -239,6 +219,6 @@ auto tLinearBlends = test("TextureSampling/linearBlendsBetweenTexels") = []
         texture, {TextureFilter::Linear, TextureAddressMode::Clamp}, fullTexturedQuad);
 
     check(image.isValid());
-    check(count(image, isBlended) > 0);
+    check(countPixels(image, isBlended) > 0);
 };
 } // namespace TextureSamplingTests

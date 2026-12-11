@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "../Pixels.h"
 
 #include <eacp/Core/App/AppEnvironment.h>
 #include <eacp/Core/Threads/EventLoop.h>
@@ -99,11 +100,6 @@ WindowOptions windowSized(int width, int height)
     return {.title = "eacp WebView present tests", .width = width, .height = height};
 }
 
-bool near(int value, int target, int tolerance = 6)
-{
-    return std::abs(value - target) <= tolerance;
-}
-
 bool matchesPixels(int reported, float points, float scale)
 {
     auto expected = (int) std::lround(points * scale);
@@ -114,9 +110,9 @@ bool matchesPixels(int reported, float points, float scale)
 bool centreIs(const detail::PresentedPixels& pixels, int b, int g, int r, int a)
 {
     const auto& centre = pixels.centre;
+    auto read = Graphics::packRgba8(centre[0], centre[1], centre[2], centre[3]);
 
-    return near(centre[0], b) && near(centre[1], g) && near(centre[2], r)
-           && near(centre[3], a);
+    return texelsNear(read, Graphics::packRgba8(b, g, r, a), 6);
 }
 
 std::string describe(const std::string& what,

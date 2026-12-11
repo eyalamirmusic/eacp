@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Buffers.h"
 #include "Common.h"
 
@@ -23,11 +24,6 @@ constexpr auto targetSize = 40;
 constexpr auto halfPixels = targetSize / 2 * targetSize;
 constexpr auto argumentWords = 32;
 constexpr auto bgfxStride = std::int64_t {32};
-
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f;
-}
 
 struct CopyWordsKernel final : ComputeProgram
 {
@@ -134,28 +130,16 @@ Graphics::Image render(const Vector<std::uint32_t>& words, DrawCall issue)
     return view.renderToImage(1.f);
 }
 
-int countGreen(const Graphics::Image& image)
-{
-    auto total = 0;
-
-    for (auto y = 0; y < image.height(); ++y)
-        for (auto x = 0; x < image.width(); ++x)
-            if (isGreen(image.at(x, y)))
-                ++total;
-
-    return total;
-}
-
 bool leftHalfOnly(const Graphics::Image& image)
 {
     return isGreen(image.at(2, 20)) && !isGreen(image.at(38, 20))
-           && countGreen(image) == halfPixels;
+           && countPixels(image, isGreen) == halfPixels;
 }
 
 bool rightHalfOnly(const Graphics::Image& image)
 {
     return !isGreen(image.at(2, 20)) && isGreen(image.at(38, 20))
-           && countGreen(image) == halfPixels;
+           && countPixels(image, isGreen) == halfPixels;
 }
 
 DrawCall drawIndirectAt(std::int64_t offset)
@@ -241,7 +225,7 @@ auto tIndirectDrawMultiDraw = test("IndirectDraw/multiDrawAtBgfxStride") = []
 
     auto image = render(words, drawIndirectRun(2, bgfxStride));
 
-    check(countGreen(image) == targetSize * targetSize);
+    check(countPixels(image, isGreen) == targetSize * targetSize);
 };
 
 auto tIndirectDrawIndexedMultiDraw = test("IndirectDraw/indexedMultiDrawPacked") = []
@@ -257,7 +241,7 @@ auto tIndirectDrawIndexedMultiDraw = test("IndirectDraw/indexedMultiDrawPacked")
                 BufferRange::of(indices), IndexFormat::UInt16, arguments, 0, 2);
         });
 
-    check(countGreen(image) == targetSize * targetSize);
+    check(countPixels(image, isGreen) == targetSize * targetSize);
 };
 
 auto tIndirectDrawZeroInstances = test("IndirectDraw/zeroInstancesDrawNothing") = []
@@ -265,8 +249,9 @@ auto tIndirectDrawZeroInstances = test("IndirectDraw/zeroInstancesDrawNothing") 
     if (!hasDevice())
         return;
 
-    check(countGreen(render({3, 0, 0, 0}, drawIndirectAt(0))) == 0);
-    check(countGreen(render({3, 0, 0, 0, 0}, drawIndexedIndirectAt(0))) == 0);
+    check(countPixels(render({3, 0, 0, 0}, drawIndirectAt(0)), isGreen) == 0);
+    check(countPixels(render({3, 0, 0, 0, 0}, drawIndexedIndirectAt(0)), isGreen)
+          == 0);
 
     auto words = Vector<std::uint32_t> {3, 0, 3, 0, 3, 1, 0, 0};
     check(leftHalfOnly(render(words, drawIndirectRun(2, 0))));
@@ -281,12 +266,12 @@ auto tIndirectDrawRefusals =
     auto words = Vector<std::uint32_t> {3, 1, 0, 0};
     auto pastTheEnd = (std::int64_t) sizeof(std::uint32_t) * argumentWords - 12;
 
-    check(countGreen(render(words, drawIndirectAt(2))) == 0);
-    check(countGreen(render(words, drawIndirectAt(-4))) == 0);
-    check(countGreen(render(words, drawIndirectAt(pastTheEnd))) == 0);
-    check(countGreen(render(words, drawIndirectRun(2, 12))) == 0);
-    check(countGreen(render(words, drawIndirectRun(5, bgfxStride))) == 0);
-    check(countGreen(render(words, drawIndirectRun(0, 0))) == 0);
+    check(countPixels(render(words, drawIndirectAt(2)), isGreen) == 0);
+    check(countPixels(render(words, drawIndirectAt(-4)), isGreen) == 0);
+    check(countPixels(render(words, drawIndirectAt(pastTheEnd)), isGreen) == 0);
+    check(countPixels(render(words, drawIndirectRun(2, 12)), isGreen) == 0);
+    check(countPixels(render(words, drawIndirectRun(5, bgfxStride)), isGreen) == 0);
+    check(countPixels(render(words, drawIndirectRun(0, 0)), isGreen) == 0);
 };
 
 auto tIndirectDrawIndirectCount = test("IndirectDraw/countFollowsTheDevice") = []
@@ -307,6 +292,6 @@ auto tIndirectDrawIndirectCount = test("IndirectDraw/countFollowsTheDevice") = [
     if (supported)
         check(leftHalfOnly(image));
     else
-        check(countGreen(image) == 0);
+        check(countPixels(image, isGreen) == 0);
 };
 } // namespace IndirectDrawTests

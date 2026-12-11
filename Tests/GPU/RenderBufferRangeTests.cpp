@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <algorithm>
@@ -91,21 +92,6 @@ Vector<float> paletteValues()
 }
 
 constexpr auto clearBlue = Graphics::Color {0.f, 0.f, 1.f, 1.f};
-
-bool isRed(const Graphics::Color& c)
-{
-    return c.r > 0.5f && c.g < 0.5f && c.b < 0.5f;
-}
-
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f && c.b < 0.5f;
-}
-
-bool isClear(const Graphics::Color& c)
-{
-    return c.b > 0.5f && c.r < 0.5f && c.g < 0.5f;
-}
 
 // Reads its colour out of record zero of whatever range it was bound over.
 struct PaletteShader final : ShaderProgram
@@ -338,7 +324,7 @@ auto tVertexGuardsLeaveTheBind =
 
     check(image.isValid());
     check(isRed(image.at(8, 16)), "the triangle bound first is the one drawn");
-    check(isClear(image.at(24, 16)), "and nothing else was");
+    check(isBlue(image.at(24, 16)), "and nothing else was");
 };
 
 auto tIndexGuardsDrawNothing =
@@ -352,7 +338,7 @@ auto tIndexGuardsDrawNothing =
     auto image = view.renderToImage(1.f);
 
     check(image.isValid());
-    check(isClear(image.at(24, 16)), "no draw took an unbindable index range");
+    check(isBlue(image.at(24, 16)), "no draw took an unbindable index range");
     check(isGreen(image.at(8, 16)), "and the draw after them still happened");
 };
 } // namespace RenderBufferRangeTests

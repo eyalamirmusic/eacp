@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <algorithm>
@@ -179,18 +180,6 @@ std::uint32_t expectedNearest(SamplerAddressMode mode, float u)
     return 0;
 }
 
-bool matches(const Graphics::Color& c, std::uint32_t rgba)
-{
-    const auto channel = [rgba](int shift)
-    { return (float) ((rgba >> shift) & 0xff) / 255.f; };
-
-    constexpr auto tolerance = 0.05f;
-
-    return Maths::nearlyEqual(c.r, channel(0), tolerance)
-           && Maths::nearlyEqual(c.g, channel(8), tolerance)
-           && Maths::nearlyEqual(c.b, channel(16), tolerance);
-}
-
 // Every pixel of columns [first, first + pixels) against the nearest sampler's
 // answer for u0..u1 across them.
 int countMismatches(const Graphics::Image& image,
@@ -207,7 +196,8 @@ int countMismatches(const Graphics::Image& image,
         {
             const auto expected = expectedNearest(mode, centreU(x, u0, u1, pixels));
 
-            if (!matches(image.at(first + x, y), expected))
+            if (!isNearColor(
+                    image.at(first + x, y), Graphics::unpackRgba8(expected), 0.05f))
                 ++mismatches;
         }
 

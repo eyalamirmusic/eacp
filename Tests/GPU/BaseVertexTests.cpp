@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <cstdint>
@@ -24,16 +25,6 @@ using namespace eacp::GPU;
 
 namespace
 {
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f;
-}
-
-bool isRed(const Graphics::Color& c)
-{
-    return c.r > 0.5f && c.g < 0.5f;
-}
-
 ShaderSource shaderSource()
 {
     return nativeShaderSource("BaseVertex/green");
@@ -105,18 +96,6 @@ struct BaseVertexView final : GPUView
     Buffer indexBuffer;
     RenderPipeline pipeline;
 };
-
-int countGreen(const Graphics::Image& image)
-{
-    auto total = 0;
-
-    for (auto y = 0; y < image.height(); ++y)
-        for (auto x = 0; x < image.width(); ++x)
-            if (isGreen(image.at(x, y)))
-                ++total;
-
-    return total;
-}
 } // namespace
 
 // The baseline the rest of the file leans on: at zero, the parameter is not
@@ -143,7 +122,7 @@ auto tZeroDrawsTheFirstTriangle = test("BaseVertex/zeroDrawsTheFirstTriangle") =
     check(isRed(image.at(20, 20))); // first column of the right half
     check(isRed(image.at(38, 20)));
 
-    check(countGreen(image) == 20 * 40);
+    check(countPixels(image, isGreen) == 20 * 40);
 };
 
 // The whole point of the parameter. Same buffer, same indices, same everything
@@ -175,7 +154,7 @@ auto tOffsetSelectsLaterVertices = test("BaseVertex/offsetSelectsLaterVertices")
     check(isGreen(image.at(20, 20))); // and the right half is drawn
     check(isGreen(image.at(38, 20)));
 
-    check(countGreen(image) == 20 * 40);
+    check(countPixels(image, isGreen) == 20 * 40);
 };
 
 // The instanced path takes the offset in a different argument position on both
@@ -202,7 +181,7 @@ auto tInstancedTakesTheSameOffset =
     check(image.isValid());
     check(isRed(image.at(2, 20)));
     check(isGreen(image.at(38, 20)));
-    check(countGreen(image) == 20 * 40);
+    check(countPixels(image, isGreen) == 20 * 40);
 };
 
 // The instanced path with no offset still draws what it did before the
@@ -227,5 +206,5 @@ auto tInstancedZeroIsUnchanged = test("BaseVertex/instancedZeroDrawsTheFirst") =
     check(image.isValid());
     check(isGreen(image.at(2, 20)));
     check(isRed(image.at(38, 20)));
-    check(countGreen(image) == 20 * 40);
+    check(countPixels(image, isGreen) == 20 * 40);
 };

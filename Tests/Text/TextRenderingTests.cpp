@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "../Pixels.h"
 
 #include <eacp/Sprites/Sprites.h>
 
@@ -105,14 +106,7 @@ struct TextView final : GPU::GPUView
 
 int inkPixels(const Graphics::Image& image)
 {
-    auto total = 0;
-
-    for (auto y = 0; y < image.height(); ++y)
-        for (auto x = 0; x < image.width(); ++x)
-            if (image.at(x, y).r > 0.35f)
-                ++total;
-
-    return total;
+    return countPixels(image, [](const Graphics::Color& c) { return c.r > 0.35f; });
 }
 
 // Rightmost column carrying ink — how far the text actually reached.
@@ -274,16 +268,7 @@ auto tSecondFrameMatchesFirst =
     auto second = view.renderToImage(1.f);
 
     check(first.isValid() && second.isValid());
-    check(first.width() == second.width());
-
-    auto differing = 0;
-
-    for (auto y = 0; y < first.height(); ++y)
-        for (auto x = 0; x < first.width(); ++x)
-            if (!Maths::nearlyEqual(first.at(x, y).r, second.at(x, y).r, 0.01f))
-                ++differing;
-
-    check(differing == 0);
+    check(imagesNear(first, second, 0.01f));
 };
 
 // A glyph rasterized *after* the atlas has already uploaded once must still

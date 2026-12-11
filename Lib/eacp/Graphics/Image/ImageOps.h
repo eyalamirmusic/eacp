@@ -74,6 +74,12 @@ constexpr std::uint8_t unitToByte(float value)
     return static_cast<std::uint8_t>(whole + (scaled - whole >= 0.5f ? 1 : 0));
 }
 
+// A byte as a 0..1 value, the inverse of unitToByte for every byte.
+constexpr float byteToUnit(std::uint8_t value)
+{
+    return static_cast<float>(value) / 255.f;
+}
+
 // One RGBA8Unorm texel as the uint32 a texture upload takes: red in the low
 // byte and alpha in the high one, so its bytes lie R, G, B, A in memory on the
 // little-endian hosts eacp runs on. Each channel is clamped to 0..255.
@@ -96,6 +102,16 @@ constexpr std::uint32_t packRgba8(const Color& color)
                      unitToByte(color.g),
                      unitToByte(color.b),
                      unitToByte(color.a));
+}
+
+// The inverse of packRgba8: an RGBA8Unorm texel, red in the low byte, as a
+// Color, each channel by byteToUnit.
+constexpr Color unpackRgba8(std::uint32_t texel)
+{
+    auto channel = [texel](int shift)
+    { return byteToUnit(static_cast<std::uint8_t>((texel >> shift) & 0xffu)); };
+
+    return {channel(0), channel(8), channel(16), channel(24)};
 }
 
 // The straight value of a premultiplied channel, rounded to nearest. A

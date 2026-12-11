@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "../Pixels.h"
 
 #include <NanoTest/NanoTest.h>
 
@@ -19,15 +20,6 @@ using namespace eacp::UI;
 
 namespace
 {
-bool isColour(const Color& actual, const Color& expected)
-{
-    constexpr auto tolerance = 0.02f;
-
-    return isNear(actual.r, expected.r, tolerance)
-           && isNear(actual.g, expected.g, tolerance)
-           && isNear(actual.b, expected.b, tolerance) && actual.a > 0.9f;
-}
-
 struct ClippedFills final : Component
 {
     // From resized() rather than paint(): a path set while painting is
@@ -98,8 +90,9 @@ auto tClippedFills = test("ClippedFill/aFillUnderAClipAwayFromTheOriginDraws") =
         auto at = [&](float x, float y)
         { return image.at((int) (x * scale), (int) (y * scale)); };
 
-        check(isColour(at(75.f, 75.f), red), "a rect fill under the moved clip");
-        check(isColour(at(225.f, 75.f), blue), "a mask fill under the moved clip");
+        check(isOpaqueNear(at(75.f, 75.f), red), "a rect fill under the moved clip");
+        check(isOpaqueNear(at(225.f, 75.f), blue),
+              "a mask fill under the moved clip");
         check(at(75.f, 30.f).a < 0.1f, "and nothing above the clip");
         check(at(225.f, 30.f).a < 0.1f);
     }
@@ -124,14 +117,14 @@ auto tUnclipped = test("ClippedFill/anUnclippedComponentPaintsPastItsBounds") = 
 
     auto clipped = host.renderToImage(1.f);
 
-    check(isColour(at(clipped, 150.f, 75.f), red));
+    check(isOpaqueNear(at(clipped, 150.f, 75.f), red));
     check(at(clipped, 90.f, 75.f).a < 0.1f, "cut at its bounds by default");
 
     parent.child.setPaintingIsUnclipped(true);
     auto unclipped = host.renderToImage(1.f);
 
-    check(isColour(at(unclipped, 90.f, 75.f), red), "past its left edge");
-    check(isColour(at(unclipped, 210.f, 75.f), red), "and its right");
+    check(isOpaqueNear(at(unclipped, 90.f, 75.f), red), "past its left edge");
+    check(isOpaqueNear(at(unclipped, 210.f, 75.f), red), "and its right");
     check(at(unclipped, 150.f, 30.f).a < 0.1f, "and nowhere it did not paint");
 };
 

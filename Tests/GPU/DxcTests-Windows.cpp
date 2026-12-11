@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Buffers.h"
 #include "Common.h"
 #include "DxcCommon.h"
@@ -145,11 +146,6 @@ bool kernelComputesSquares()
     return true;
 }
 
-bool isNear(float value, float target)
-{
-    return Maths::nearlyEqual(value, target, 0.01f);
-}
-
 bool renderDrawsTheColour()
 {
     auto view = FlatView {};
@@ -163,8 +159,8 @@ bool renderDrawsTheColour()
     if (!image.isValid())
         return false;
 
-    const auto pixel = image.at(8, 8);
-    return isNear(pixel.r, 0.25f) && isNear(pixel.g, 0.5f) && isNear(pixel.b, 0.75f);
+    return isNearColor(
+        image.at(8, 8), Graphics::Color {0.25f, 0.5f, 0.75f, 1.f}, 0.01f);
 }
 
 void enableWithLocator(std::function<FilePath()> locate)

@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <cstdint>
@@ -102,16 +103,9 @@ Graphics::Color sampleAlong(Texture& cube, float x, float y, float z)
 
 bool isColor(const Graphics::Color& c, std::uint32_t packed)
 {
-    const auto r = (float) (packed & 0xff) / 255.f;
-    const auto g = (float) ((packed >> 8) & 0xff) / 255.f;
-    const auto b = (float) ((packed >> 16) & 0xff) / 255.f;
-
     // A tenth of the range, which separates six primaries comfortably and still
     // allows for whatever the drawable's own format does on the way back.
-    const auto near = [](float a, float bb)
-    { return Maths::nearlyEqual(a, bb, 0.1f); };
-
-    return near(c.r, r) && near(c.g, g) && near(c.b, b);
+    return isNearColor(c, Graphics::unpackRgba8(packed), 0.1f);
 }
 
 // Six single-texel faces, one colour each, in the +X, -X, +Y, -Y, +Z, -Z order

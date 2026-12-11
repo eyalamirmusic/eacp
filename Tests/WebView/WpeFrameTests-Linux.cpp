@@ -1,12 +1,11 @@
 #include "Common.h"
+#include "../Pixels.h"
 
 #include <eacp/WebView/WebView/GLibPump-Linux.h>
 #include <eacp/Graphics/Image/ImageOps.h>
 #include <eacp/WebView/WebView/WpeFrame-Linux.h>
 
 #include <glib.h>
-
-#include <cmath>
 
 // The Linux backend's own pieces: the frames WPE hands over becoming an
 // image, end to end through takeSnapshot and on their own, and GLib's main
@@ -25,11 +24,6 @@ const std::string redPageHtml = R"HTML(<!doctype html><html><head><style>
     window.webkit.messageHandlers.ready.postMessage('ready');
   }, 50);
 </script></body></html>)HTML";
-
-bool channelNear(float channel, int target)
-{
-    return std::abs((int) std::lround(channel * 255.f) - target) <= 8;
-}
 
 struct RedPage
 {
@@ -76,10 +70,8 @@ auto tRedPageSnapshotsRed = test("WpeFrame/redPageSnapshotsRed") = []
     check(image.height() == 48);
 
     auto centre = image.at(32, 24);
-    check(WpeFrameTests::channelNear(centre.r, 255));
-    check(WpeFrameTests::channelNear(centre.g, 0));
-    check(WpeFrameTests::channelNear(centre.b, 0));
-    check(WpeFrameTests::channelNear(centre.a, 255));
+    check(isNearRgb8(centre, 255, 0, 0, 8));
+    check(byteDistance(centre.a, 255) <= 8);
 };
 
 auto tPremultipliedBgraBecomesStraightRgba =

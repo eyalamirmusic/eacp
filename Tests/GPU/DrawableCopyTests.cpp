@@ -1,6 +1,6 @@
 #include "DrawableCopy.h"
+#include "TexturePixels.h"
 
-#include <cstdint>
 #include <functional>
 
 // Frame::copyDrawable: the picture a frame has drawn into its own target so
@@ -19,47 +19,6 @@ using namespace DrawableCopy;
 
 namespace
 {
-// Whether every texel of a BGRA8 (or RGBA8) texture is `color`, within a step.
-bool holds(const Texture& texture, const Graphics::Color& color)
-{
-    if (!texture.isValid())
-        return false;
-
-    auto bytes = Vector<std::uint8_t> {};
-    bytes.resize((std::size_t) (texture.width() * texture.height() * 4));
-    texture.read(bytes.data());
-
-    const auto bgra = texture.format() == TextureFormat::BGRA8Unorm;
-    const float wanted[] = {
-        bgra ? color.b : color.r, color.g, bgra ? color.r : color.b, color.a};
-
-    for (auto texel = 0; texel < texture.width() * texture.height(); ++texel)
-        for (auto channel = 0; channel < 4; ++channel)
-        {
-            const auto got = (int) bytes[(std::size_t) (texel * 4 + channel)];
-            const auto expected = (int) (wanted[channel] * 255.f + 0.5f);
-
-            if (got < expected - 1 || got > expected + 1)
-                return false;
-        }
-
-    return true;
-}
-
-bool imageHolds(const Graphics::Image& image, const Graphics::Color& color)
-{
-    if (!image.isValid())
-        return false;
-
-    const auto pixel = image.at(1, 1);
-
-    const auto near = [](float a, float b)
-    { return Maths::nearlyEqual(a, b, 0.01f); };
-
-    return near(pixel.r, color.r) && near(pixel.g, color.g)
-           && near(pixel.b, color.b);
-}
-
 const auto slate = Graphics::Color {0.25f, 0.5f, 0.75f, 1.f};
 const auto red = Graphics::Color {1.f, 0.f, 0.f, 1.f};
 } // namespace
@@ -93,7 +52,7 @@ auto tDrawableCopy = test("DrawableCopy/theFramesPictureIsCopiedOut") = []
             samples);
 
         check(copied);
-        check(holds(copy, slate));
+        check(textureHolds(copy, slate));
         check(imageHolds(image, red));
     }
 };

@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "TexturePixels.h"
 
 // RenderPass::bind - a program drawn over geometry the app owns rather than
 // geometry the program owns.
@@ -96,31 +97,7 @@ struct TexturedShader final : ShaderProgram
     EACP_SHADER(image)
 };
 
-Texture solidTexture(std::uint8_t r, std::uint8_t g, std::uint8_t b)
-{
-    auto descriptor = TextureDescriptor {.width = 1, .height = 1};
-
-    const std::uint8_t pixel[] = {r, g, b, 255};
-
-    return Device::shared().makeTexture(descriptor, pixel);
-}
-
 constexpr auto clearBlue = Graphics::Color {0.f, 0.f, 1.f, 1.f};
-
-bool isRed(const Graphics::Color& c)
-{
-    return c.r > 0.5f && c.g < 0.5f && c.b < 0.5f;
-}
-
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f && c.b < 0.5f;
-}
-
-bool isBlue(const Graphics::Color& c)
-{
-    return c.b > 0.5f && c.r < 0.5f && c.g < 0.5f;
-}
 
 // The app's geometry: a Buffer this view owns, which no program is ever told
 // about.

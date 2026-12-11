@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 // RenderPipelineDescriptor::cullMode, and the winding convention that gives it
@@ -130,21 +131,6 @@ Halves render(CullMode mode)
     return {image.at(viewWidth / 4, viewHeight / 2),
             image.at(viewWidth * 3 / 4, viewHeight / 2)};
 }
-
-bool isRed(const Graphics::Color& color)
-{
-    return color.r > 0.5f && color.g < 0.5f;
-}
-
-bool isGreen(const Graphics::Color& color)
-{
-    return color.g > 0.5f && color.r < 0.5f;
-}
-
-bool isCleared(const Graphics::Color& color)
-{
-    return color.r < 0.5f && color.g < 0.5f;
-}
 } // namespace
 
 // The control, and the one that makes the others mean anything: with no culling
@@ -172,7 +158,7 @@ auto tCullBackKeepsTheFrontFace = test("CullMode/backKeepsTheFrontFace") = []
     auto halves = render(CullMode::Back);
 
     check(isRed(halves.left));
-    check(isCleared(halves.right));
+    check(isBlack(halves.right));
 };
 
 // And the mirror image, which is what pins the convention rather than merely
@@ -185,7 +171,7 @@ auto tCullFrontKeepsTheBackFace = test("CullMode/frontKeepsTheBackFace") = []
 
     auto halves = render(CullMode::Front);
 
-    check(isCleared(halves.left));
+    check(isBlack(halves.left));
     check(isGreen(halves.right));
 };
 

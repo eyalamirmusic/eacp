@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "../Pixels.h"
 
 #include <eacp/GPU/GPU.h>
 
@@ -65,12 +66,6 @@ struct Scene final : GPU::GPUView
     std::optional<ShapeBatch> shapes;
 };
 
-bool isColour(const Color& actual, const Color& expected)
-{
-    return isNear(actual.r, expected.r, 0.02f) && isNear(actual.g, expected.g, 0.02f)
-           && isNear(actual.b, expected.b, 0.02f);
-}
-
 // Every primitive the batch has, with fractional edges, round corners and an
 // angled line, so a difference in any part of the shader shows.
 void drawEverything(ShapeBatch& batch)
@@ -115,7 +110,7 @@ auto tRecordsOnce = test("RetainedShapes/recordsOnceAndNotAgainWhenUnchanged") =
     check(scene.stats.recorded == 0);
     check(scene.stats.instancesChanged == 0);
     check(scene.stats.retainedDraws == 1, "but it is still on the screen");
-    check(isColour(second.at(20, 20), red));
+    check(isNearColor(second.at(20, 20), red));
     check(first == second);
 };
 
@@ -148,7 +143,7 @@ auto tVersionBump = test("RetainedShapes/recordsAgainWhenTheVersionChanges") = [
 
     check(runs == 2);
     check(scene.stats.instancesChanged == 1);
-    check(isColour(image.at(20, 20), blue));
+    check(isNearColor(image.at(20, 20), blue));
 };
 
 auto tFreesUnvisited = test("RetainedShapes/freesBlocksNotReached") = []
@@ -177,8 +172,8 @@ auto tFreesUnvisited = test("RetainedShapes/freesBlocksNotReached") = []
 
     check(scene.stats.freed == 1);
     check(scene.shapes->getRetainedCount() == 1);
-    check(isColour(image.at(20, 20), red));
-    check(isColour(image.at(70, 20), black), "and a freed block is not drawn");
+    check(isNearColor(image.at(20, 20), red));
+    check(isNearColor(image.at(70, 20), black), "and a freed block is not drawn");
 };
 
 auto tPaintOrder =
@@ -204,9 +199,9 @@ auto tPaintOrder =
     {
         auto image = scene.frame();
 
-        check(isColour(image.at(15, 15), red));
-        check(isColour(image.at(40, 30), blue), "immediate over the first block");
-        check(isColour(image.at(60, 40), green), "the second block over it");
+        check(isNearColor(image.at(15, 15), red));
+        check(isNearColor(image.at(40, 30), blue), "immediate over the first block");
+        check(isNearColor(image.at(60, 40), green), "the second block over it");
         check(scene.stats.retainedDraws == 2);
         check(scene.stats.immediateDraws == 1);
     }
@@ -255,7 +250,7 @@ auto tTransformOnly =
     };
 
     auto before = scene.frame();
-    check(isColour(before.at(20, 20), red));
+    check(isNearColor(before.at(20, 20), red));
 
     placement = AffineTransform::translation(50.f, 0.f);
     auto after = scene.frame();
@@ -263,8 +258,8 @@ auto tTransformOnly =
     check(runs == 1);
     check(scene.stats.instancesChanged == 0);
     check(scene.stats.transformsChanged == 1);
-    check(isColour(after.at(70, 20), red));
-    check(isColour(after.at(20, 20), black));
+    check(isNearColor(after.at(70, 20), red));
+    check(isNearColor(after.at(20, 20), black));
 };
 
 auto tUnkeyed = test("RetainedShapes/unkeyedBlocksUploadOnlyWhatChanged") = []
@@ -300,15 +295,15 @@ auto tUnkeyed = test("RetainedShapes/unkeyedBlocksUploadOnlyWhatChanged") = []
     check(scene.stats.recorded == 2);
     check(scene.stats.instancesChanged == 0);
     check(scene.stats.instancesUploaded == 0, "but nothing identical is uploaded");
-    check(isColour(image.at(20, 20), red));
-    check(isColour(image.at(80, 20), green));
+    check(isNearColor(image.at(20, 20), red));
+    check(isNearColor(image.at(80, 20), green));
 
     colour = green;
     image = scene.frame();
 
     check(scene.stats.instancesChanged == 1, "only the shape that changed");
     check(scene.stats.instancesUploaded == 1);
-    check(isColour(image.at(20, 20), green));
+    check(isNearColor(image.at(20, 20), green));
 };
 
 auto tNesting = test("RetainedShapes/aNestedBlockMovesWithItsParent") = []
@@ -342,9 +337,9 @@ auto tNesting = test("RetainedShapes/aNestedBlockMovesWithItsParent") = []
     auto image = scene.frame();
 
     check(scene.shapes->getRetainedCount() == 2, "the child is its own block");
-    check(isColour(image.at(20, 10), red));
-    check(isColour(image.at(14, 55), blue));
-    check(isColour(image.at(20, 45), green), "drawn after the child, so over it");
+    check(isNearColor(image.at(20, 10), red));
+    check(isNearColor(image.at(14, 55), blue));
+    check(isNearColor(image.at(20, 45), green), "drawn after the child, so over it");
 
     parentPlace = AffineTransform::translation(60.f, 0.f);
     image = scene.frame();
@@ -352,9 +347,9 @@ auto tNesting = test("RetainedShapes/aNestedBlockMovesWithItsParent") = []
     check(parentRuns == 1 && childRuns == 1);
     check(scene.stats.visited == 2, "the child is kept with its parent");
     check(scene.stats.transformsChanged == 2);
-    check(isColour(image.at(70, 10), red));
-    check(isColour(image.at(64, 55), blue), "and moved with it");
-    check(isColour(image.at(14, 55), black));
+    check(isNearColor(image.at(70, 10), red));
+    check(isNearColor(image.at(64, 55), blue), "and moved with it");
+    check(isNearColor(image.at(14, 55), black));
     check(scene.shapes->getRetainedCount() == 2);
 };
 
@@ -456,9 +451,9 @@ auto tZoomKeepsEdges = test("RetainedShapes/aZoomedViewKeepsAOnePixelEdge") = []
 
     // Scaled by four the rect spans 20 to 60, and its edge is still one pixel
     // of ramp rather than four.
-    check(isColour(image.at(40, 40), red));
-    check(isColour(image.at(21, 40), red));
-    check(isColour(image.at(18, 40), black));
+    check(isNearColor(image.at(40, 40), red));
+    check(isNearColor(image.at(21, 40), red));
+    check(isNearColor(image.at(18, 40), black));
 
     // Shrunk to a quarter, a rect two device pixels wide still draws: the quad
     // grows in the vertex stage to keep a pixel of ramp round it.
@@ -556,11 +551,12 @@ auto tMinimumSize = test("RetainedShapes/aMinimumSizeKeepsATinyShapeOnScreen") =
     {
         auto image = scene.frame();
 
-        check(isColour(image.at(39, 39), red), "4 points about its centre");
-        check(isColour(image.at(41, 41), red));
-        check(isColour(image.at(37, 40), black), "and no more");
+        check(isNearColor(image.at(39, 39), red), "4 points about its centre");
+        check(isNearColor(image.at(41, 41), red));
+        check(isNearColor(image.at(37, 40), black), "and no more");
         check(image.at(80, 40).r < 0.2f, "a tenth of a pixel without one");
-        check(isColour(image.at(70, 60), green), "an immediate line is thickened");
+        check(isNearColor(image.at(70, 60), green),
+              "an immediate line is thickened");
     }
 
     check(scene.stats.recorded == 0, "kept by the block that recorded it");
@@ -645,10 +641,11 @@ auto tInsideAComponent = test("RetainedShapes/retainedInsideAGPUComponent") = []
     auto first = host.renderToImage(1.f);
     check(runs == 1);
     check(gpu.stats.recorded == 1);
-    check(isColour(first.at(40, 35), red), "the block, at the component's corner");
-    check(isColour(first.at(65, 50), green), "and the immediate shape");
-    check(isColour(first.at(25, 25), black), "on the component's own clear");
-    check(isColour(first.at(10, 10), Color::white()), "inside its bounds only");
+    check(isNearColor(first.at(40, 35), red),
+          "the block, at the component's corner");
+    check(isNearColor(first.at(65, 50), green), "and the immediate shape");
+    check(isNearColor(first.at(25, 25), black), "on the component's own clear");
+    check(isNearColor(first.at(10, 10), Color::white()), "inside its bounds only");
 
     placement = AffineTransform::translation(0.f, 15.f);
     gpu.repaint();
@@ -659,14 +656,14 @@ auto tInsideAComponent = test("RetainedShapes/retainedInsideAGPUComponent") = []
     check(gpu.stats.recorded == 0);
     check(gpu.stats.instancesChanged == 0);
     check(gpu.stats.retainedDraws == 1);
-    check(isColour(moved.at(40, 35), black));
-    check(isColour(moved.at(40, 50), red));
+    check(isNearColor(moved.at(40, 35), black));
+    check(isNearColor(moved.at(40, 50), red));
 
     gpu.setBounds({30.f, 20.f, 60.f, 40.f});
     gpu.repaint();
     auto shifted = host.renderToImage(1.f);
 
-    check(isColour(shifted.at(50, 50), red), "and moves with the component");
-    check(isColour(shifted.at(75, 50), green));
+    check(isNearColor(shifted.at(50, 50), red), "and moves with the component");
+    check(isNearColor(shifted.at(75, 50), green));
 };
 } // namespace RetainedShapeTests

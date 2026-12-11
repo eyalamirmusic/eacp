@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "../Pixels.h"
 
 #include <eacp/Video/Decode/FrameImage.h>
 #include <eacp/Video/Demux/Mp4Demuxer.h>
@@ -36,11 +37,7 @@ bool colorsMatch(const Graphics::Color& a, const Graphics::Color& b)
     // H.264 at this bitrate moves a flat field by a few levels at most; the
     // palette is far enough apart that a generous tolerance still identifies
     // the frame uniquely.
-    constexpr auto tolerance = 0.15f;
-
-    return Maths::nearlyEqual(a.r, b.r, tolerance)
-           && Maths::nearlyEqual(a.g, b.g, tolerance)
-           && Maths::nearlyEqual(a.b, b.b, tolerance);
+    return isNearColor(a, b, 0.15f);
 }
 } // namespace
 

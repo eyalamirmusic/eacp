@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "../Pixels.h"
 
 #include <NanoTest/NanoTest.h>
 
@@ -293,23 +294,6 @@ struct StackScene
 
     HostFor<Stack> host {HostOptions {.background = Color::white()}};
 };
-
-bool isRed(const Color& colour)
-{
-    return colour.r > 0.9f && colour.g < 0.1f && colour.b < 0.1f;
-}
-
-int countPixels(const eacp::Graphics::Image& image, bool (*matches)(const Color&))
-{
-    auto count = 0;
-
-    for (auto y = 0; y < image.height(); ++y)
-        for (auto x = 0; x < image.width(); ++x)
-            if (matches(image.at(x, y)))
-                ++count;
-
-    return count;
-}
 } // namespace
 
 auto tFillOverTextHidesIt = test("DrawPlayer/aFillIssuedAfterTextHidesIt") = []
@@ -323,7 +307,10 @@ auto tFillOverTextHidesIt = test("DrawPlayer/aFillIssuedAfterTextHidesIt") = []
     auto image = scene.render();
 
     check(image.isValid());
-    check(countPixels(image, [](const Color& c) { return !isRed(c); }) == 0,
+    auto isNotRed = [](const Color& c)
+    { return !isNearColor(c, Color::red(), 0.1f); };
+
+    check(countPixels(image, isNotRed) == 0,
           "the fill covers every glyph it was drawn over");
     check(scene.host.getLastRendererSwitchCount() == 1,
           "and the glyphs going out first is one break");

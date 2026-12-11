@@ -1,6 +1,5 @@
 #include "Common.h"
-
-#include <cmath>
+#include "../Pixels.h"
 
 // Drives View::renderToImageAsync end to end on a real WebView: the page paints
 // a known colour, the async snapshot is awaited with waitFor (the pattern a unit
@@ -13,14 +12,6 @@ using namespace eacp::Graphics;
 
 namespace
 {
-bool isNear(const Color& c, int r, int g, int b, int tolerance = 12)
-{
-    auto within = [&](float channel, int target)
-    { return std::abs((int) std::lround(channel * 255.f) - target) <= tolerance; };
-
-    return within(c.r, r) && within(c.g, g) && within(c.b, b);
-}
-
 // Solid red page. A short setTimeout defers the ready signal to let layout
 // settle -- requestAnimationFrame would not fire for an off-screen (headless)
 // web view, but timers do.
@@ -58,7 +49,7 @@ auto tAsyncSnapshotCapturesWebContent =
     check(image.isValid());
     check(image.width() == 120);
     check(image.height() == 80);
-    check(isNear(image.at(60, 40), 224, 16, 16)); // page red at the centre
+    check(isNearRgb8(image.at(60, 40), 224, 16, 16, 12)); // page red at the centre
 };
 
 // A subtree with no web content still resolves (immediately) through the async

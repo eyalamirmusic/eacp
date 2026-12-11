@@ -334,11 +334,6 @@ bool near(float value, float expected, float tolerance = 1.5e-3f)
 {
     return Maths::nearlyEqual(value, expected, tolerance);
 }
-
-float unorm(std::uint8_t value)
-{
-    return (float) value / 255.f;
-}
 } // namespace
 
 auto tReadModifyWrite =
@@ -385,8 +380,9 @@ auto tReadModifyWriteColour = test(
 
     for (auto i = 0; i < texelsPerImage; ++i)
     {
-        check(
-            near(unorm(bytes[i * 4]), 1.f - unorm((std::uint8_t) (i * 8)), 2.5e-3f));
+        check(near(Graphics::byteToUnit(bytes[i * 4]),
+                   1.f - Graphics::byteToUnit((std::uint8_t) (i * 8)),
+                   2.5e-3f));
         check(bytes[i * 4 + 1] == 40);
         check(bytes[i * 4 + 3] == 255);
     }

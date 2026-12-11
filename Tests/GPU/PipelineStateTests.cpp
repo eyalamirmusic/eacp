@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 // RenderPipelineDescriptor's face culling and depth state, checked by drawing
@@ -29,24 +30,6 @@ namespace PipelineStateTests
 {
 namespace
 {
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f && c.b < 0.5f;
-}
-
-bool isRed(const Graphics::Color& c)
-{
-    return c.r > 0.5f && c.g < 0.5f && c.b < 0.5f;
-}
-
-// The clear colour, and so "nothing was drawn here". A third colour rather than
-// one of the two the geometry uses, so a culled triangle and an occluded quad
-// read as themselves instead of as each other.
-bool isBlue(const Graphics::Color& c)
-{
-    return c.b > 0.5f && c.r < 0.5f && c.g < 0.5f;
-}
-
 ShaderSource shaderSource()
 {
     return nativeShaderSource("PipelineState/color");

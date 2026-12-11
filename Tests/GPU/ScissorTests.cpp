@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <cmath>
@@ -22,16 +23,6 @@ namespace ScissorTests
 {
 namespace
 {
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f;
-}
-
-bool isRed(const Graphics::Color& c)
-{
-    return c.r > 0.5f && c.g < 0.5f;
-}
-
 ShaderSource shaderSource()
 {
     return nativeShaderSource("Scissor/green");
@@ -93,21 +84,6 @@ struct ScissorView final : GPUView
     Buffer vertexBuffer;
     RenderPipeline pipeline;
 };
-
-// Counts green pixels across the whole image, for assertions that care how much
-// survived rather than exactly where -- those stay correct whichever way up the
-// backend hands the read-back back.
-int countGreen(const Graphics::Image& image)
-{
-    auto total = 0;
-
-    for (auto y = 0; y < image.height(); ++y)
-        for (auto x = 0; x < image.width(); ++x)
-            if (isGreen(image.at(x, y)))
-                ++total;
-
-    return total;
-}
 } // namespace
 
 // The baseline the rest of the file leans on: with no scissor set, the triangle
@@ -127,7 +103,7 @@ auto tNoScissorFillsTarget = test("Scissor/withoutScissorFillsWholeTarget") = []
     auto image = view.renderToImage(1.f);
 
     check(image.isValid());
-    check(countGreen(image) == image.width() * image.height());
+    check(countPixels(image, isGreen) == image.width() * image.height());
 };
 
 // The x axis needs no orientation assumption -- neither backend mirrors
@@ -156,7 +132,7 @@ auto tClipsToRect = test("Scissor/clipsDrawingToRect") = []
     check(isRed(image.at(20, 20))); // first column outside
     check(isRed(image.at(38, 20))); // well outside
 
-    check(countGreen(image) == 20 * 40);
+    check(countPixels(image, isGreen) == 20 * 40);
 };
 
 // Clipping on the other axis, asserted by area so the test does not depend on
@@ -178,7 +154,7 @@ auto tClipsVertically = test("Scissor/clipsOnTheVerticalAxis") = []
     auto image = view.renderToImage(1.f);
 
     check(image.isValid());
-    check(countGreen(image) == 40 * 20);
+    check(countPixels(image, isGreen) == 40 * 20);
 };
 
 // The clamp is the reason this API is safe to call from a scrolled view. Metal
@@ -204,7 +180,7 @@ auto tClampsToTarget = test("Scissor/clampsRectToRenderTarget") = []
     auto image = view.renderToImage(1.f);
 
     check(image.isValid());
-    check(countGreen(image) == image.width() * image.height());
+    check(countPixels(image, isGreen) == image.width() * image.height());
 };
 
 // A scrolled-away pane collapses to an empty rect rather than a negative one;
@@ -226,7 +202,7 @@ auto tEmptyRectDiscardsEverything = test("Scissor/emptyRectDrawsNothing") = []
     auto image = view.renderToImage(1.f);
 
     check(image.isValid());
-    check(countGreen(image) == 0);
+    check(countPixels(image, isGreen) == 0);
 };
 
 // A rect entirely past the far edge clamps to empty, not back into view -- the
@@ -248,7 +224,7 @@ auto tFullyOutsideDrawsNothing = test("Scissor/fullyOutsideRectDrawsNothing") = 
     auto image = view.renderToImage(1.f);
 
     check(image.isValid());
-    check(countGreen(image) == 0);
+    check(countPixels(image, isGreen) == 0);
 };
 
 // clearScissorRect puts the whole target back, so a widget tree can restore
@@ -271,7 +247,7 @@ auto tClearRestoresFullTarget = test("Scissor/clearRestoresFullTarget") = []
     auto image = view.renderToImage(1.f);
 
     check(image.isValid());
-    check(countGreen(image) == image.width() * image.height());
+    check(countPixels(image, isGreen) == image.width() * image.height());
 };
 
 // The rect is in render-target pixels, not logical points, so the same rect
@@ -295,6 +271,6 @@ auto tRectIsInPixels = test("Scissor/rectIsInRenderTargetPixels") = []
 
     check(image.isValid());
     check(image.width() == 80);
-    check(countGreen(image) == 20 * 80);
+    check(countPixels(image, isGreen) == 20 * 80);
 };
 } // namespace ScissorTests

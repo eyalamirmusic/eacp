@@ -1,6 +1,5 @@
 #include "Common.h"
-
-#include <cmath>
+#include "../Pixels.h"
 
 using namespace nano;
 using namespace eacp::Graphics;
@@ -9,10 +8,7 @@ namespace
 {
 bool isNear(const Color& c, int r, int g, int b, int tolerance = 6)
 {
-    auto within = [&](float channel, int target)
-    { return std::abs((int) std::lround(channel * 255.f) - target) <= tolerance; };
-
-    return within(c.r, r) && within(c.g, g) && within(c.b, b);
+    return isNearRgb8(c, r, g, b, tolerance);
 }
 
 // Fills its whole local bounds with a solid colour via paint().
