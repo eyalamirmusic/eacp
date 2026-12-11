@@ -1,4 +1,5 @@
 #include "CpuPathKernels.h"
+#include "PrefixSumCounts.h"
 
 #include <eacp/GPUWidgets/GPUWidgets.h>
 #include <eacp/GPUWidgets/Path/PrefixSumKernels.h>
@@ -31,18 +32,6 @@ using namespace eacp::GPUWidgets;
 namespace
 {
 constexpr auto perGroup = ScanBlockKernel::perGroup;
-
-// Something with a shape to it, so a scan that lost an element is a different
-// number rather than the same one.
-Vector<std::uint32_t> countsOfLength(int count)
-{
-    auto values = Vector<std::uint32_t> {};
-
-    for (auto i = 0; i < count; ++i)
-        values.add((std::uint32_t) ((i * 7 + (i % 13)) % 31));
-
-    return values;
-}
 
 struct Result
 {

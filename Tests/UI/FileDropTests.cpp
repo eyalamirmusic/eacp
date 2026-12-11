@@ -59,9 +59,9 @@ struct Tree
     Tree()
     {
         host.setBounds({0.f, 0.f, 400.f, 300.f});
-        host.setRootComponent(root);
+        host.root.setBounds({0.f, 0.f, 400.f, 300.f});
 
-        root.addAndMakeVisible(outer);
+        host.root.addAndMakeVisible(outer);
         outer.setBounds({100.f, 50.f, 200.f, 200.f});
 
         outer.addAndMakeVisible(plain);
@@ -70,12 +70,11 @@ struct Tree
         plain.addAndMakeVisible(inner);
         inner.setBounds({20.f, 30.f, 50.f, 50.f});
 
-        root.addAndMakeVisible(cover);
+        host.root.addAndMakeVisible(cover);
         cover.setBounds({300.f, 0.f, 100.f, 300.f});
     }
 
-    ComponentHost host;
-    Component root;
+    HostFor<Component> host;
     Slot outer;
     Component plain;
     Slot inner;
@@ -141,7 +140,7 @@ auto tHitTestLetsDropsThrough =
     auto tree = Tree {};
     auto glass = Transparent {};
 
-    tree.root.addAndMakeVisible(glass);
+    tree.host.root.addAndMakeVisible(glass);
     glass.setBounds({0.f, 0.f, 400.f, 300.f});
 
     check(tree.host.findFileDropTarget(tree.files, {130.f, 90.f}) == &tree.inner);
@@ -164,11 +163,11 @@ auto tDragSequenceIsRouted =
 
     check(host.fileDragEnter(tree.files, {130.f, 90.f}));
     check(tree.inner.enters == 1);
-    check(tree.inner.last.x == 10.f && tree.inner.last.y == 10.f);
+    check(tree.inner.last == Point {10.f, 10.f});
 
     check(host.fileDragMove(tree.files, {135.f, 95.f}));
     check(tree.inner.moves == 1);
-    check(tree.inner.last.x == 15.f && tree.inner.last.y == 15.f);
+    check(tree.inner.last == Point {15.f, 15.f});
 
     check(host.fileDragMove(tree.files, {110.f, 60.f}));
     check(tree.inner.exits == 1);
@@ -194,7 +193,7 @@ auto tDropGoesToTheTargetUnderThePointer =
 
     check(tree.inner.drops == 1);
     check(tree.inner.exits == 0, "the drop is the last call, not an exit");
-    check(tree.inner.last.x == 20.f && tree.inner.last.y == 20.f);
+    check(tree.inner.last == Point {20.f, 20.f});
     check(tree.inner.dropped.size() == 1);
     check(tree.inner.dropped[0] == "/tmp/kick.wav");
 
@@ -210,9 +209,9 @@ auto tDeletedTargetIsForgotten =
     test("FileDrop/aTargetDeletedMidDragIsNotCalledAgain") = []
 {
     auto tree = Tree {};
-    auto doomed = std::make_unique<Slot>();
+    auto doomed = makeOwned<Slot>();
 
-    tree.root.addAndMakeVisible(*doomed);
+    tree.host.root.addAndMakeVisible(*doomed);
     doomed->setBounds({0.f, 0.f, 50.f, 50.f});
 
     check(tree.host.fileDragEnter(tree.files, {10.f, 10.f}));
@@ -235,6 +234,6 @@ auto tSafeAreaOffsetIsApplied =
     tree.host.fileDragEnter(tree.files, {130.f + root.x, 90.f + root.y});
 
     check(tree.inner.enters == 1);
-    check(tree.inner.last.x == 10.f && tree.inner.last.y == 10.f);
+    check(tree.inner.last == Point {10.f, 10.f});
 };
 } // namespace FileDropTests

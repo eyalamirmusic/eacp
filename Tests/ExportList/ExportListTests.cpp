@@ -21,7 +21,7 @@ Machine machineOf(const FilePath& path)
 auto tReadsClassicObject = test("ExportList/readsAClassicObject") = []
 {
     auto bytes = Files::readFile(EXPORT_LIST_CLASSIC);
-    check(detectObjectFormat(bytesOf(bytes)) == ObjectFormat::Coff);
+    check(detectObjectFormat(Strings::asBytes(bytes)) == ObjectFormat::Coff);
 
     auto exports = exportsOf({EXPORT_LIST_CLASSIC});
     check(findExport(exports, Symbols::plainFunction) != nullptr);
@@ -39,7 +39,7 @@ auto tReadsBigObj = test("ExportList/readsABigObjObjectAsTheClassicOne") = []
     Console::print("ExportList/readsABigObjObjectAsTheClassicOne: clang-cl wrote a "
                    "classic object; its format is checked under cl");
 #else
-    check(detectObjectFormat(bytesOf(bytes)) == ObjectFormat::BigObj);
+    check(detectObjectFormat(Strings::asBytes(bytes)) == ObjectFormat::BigObj);
 #endif
 
     for (auto filter: {Filter::HotReload, Filter::Unfiltered})
@@ -215,13 +215,14 @@ auto tRefusesBitcodeBytes = test("ExportList/refusesLlvmBitcode") = []
     for (auto magic: {std::string {"BC\xC0\xDE\x35\x14\x00\x00", 8},
                       std::string {"\xDE\xC0\x17\x0B\x00\x00\x00\x00", 8}})
     {
-        check(detectObjectFormat(bytesOf(magic)) == ObjectFormat::Bitcode);
+        check(detectObjectFormat(Strings::asBytes(magic)) == ObjectFormat::Bitcode);
 
         auto message = errorFrom(
             [&]
             {
                 auto collector = Collector {};
-                collector.addBytes(bytesOf(magic), FilePath {"thin-lto.obj"});
+                collector.addBytes(Strings::asBytes(magic),
+                                   FilePath {"thin-lto.obj"});
             });
         check(mentionsAll(message, {"thin-lto.obj", "LLVM bitcode", "/GL"}),
               message);
@@ -237,13 +238,15 @@ auto tRefusesMsvcLinkTimeCodeBytes = test("ExportList/refusesMsvcGlHeader") = []
     header[6] = '\x64';
     header[7] = '\x86';
 
-    check(detectObjectFormat(bytesOf(header)) == ObjectFormat::LinkTimeCode);
+    check(detectObjectFormat(Strings::asBytes(header))
+          == ObjectFormat::LinkTimeCode);
 
     auto message = errorFrom(
         [&]
         {
             auto collector = Collector {};
-            collector.addBytes(bytesOf(header), FilePath {"whole-program.obj"});
+            collector.addBytes(Strings::asBytes(header),
+                               FilePath {"whole-program.obj"});
         });
     check(mentionsAll(message, {"whole-program.obj", "/GL"}), message);
 };
@@ -256,7 +259,8 @@ auto tRefusesCorruptInput = test("ExportList/refusesCorruptAndUnknownInput") = [
         [&]
         {
             auto collector = Collector {};
-            collector.addBytes(bytesOf(truncated), FilePath {"cut-short.obj"});
+            collector.addBytes(Strings::asBytes(truncated),
+                               FilePath {"cut-short.obj"});
         });
     check(mentionsAll(truncatedMessage, {"cut-short.obj"}), truncatedMessage);
 
@@ -265,7 +269,7 @@ auto tRefusesCorruptInput = test("ExportList/refusesCorruptAndUnknownInput") = [
         [&]
         {
             auto collector = Collector {};
-            collector.addBytes(bytesOf(text), FilePath {"notes.txt"});
+            collector.addBytes(Strings::asBytes(text), FilePath {"notes.txt"});
         });
     check(mentionsAll(unknownMessage, {"notes.txt", "neither"}), unknownMessage);
 
@@ -274,7 +278,8 @@ auto tRefusesCorruptInput = test("ExportList/refusesCorruptAndUnknownInput") = [
         [&]
         {
             auto collector = Collector {};
-            collector.addBytes(bytesOf(archive), FilePath {"cut-short.lib"});
+            collector.addBytes(Strings::asBytes(archive),
+                               FilePath {"cut-short.lib"});
         });
     check(mentionsAll(archiveMessage, {"cut-short.lib"}), archiveMessage);
 
@@ -288,16 +293,17 @@ auto tRefusesMixedMachines = test("ExportList/refusesInputsForTwoMachines") = []
     auto arm64 = emptyObject(0xAA64);
     auto x64 = emptyObject(0x8664);
     auto collector = Collector {};
-    collector.addBytes(bytesOf(arm64), FilePath {"arm64.obj"});
+    collector.addBytes(Strings::asBytes(arm64), FilePath {"arm64.obj"});
     check(collector.machine() == Machine::Arm64);
 
-    auto message =
-        errorFrom([&] { collector.addBytes(bytesOf(x64), FilePath {"x64.obj"}); });
+    auto message = errorFrom(
+        [&] { collector.addBytes(Strings::asBytes(x64), FilePath {"x64.obj"}); });
     check(mentionsAll(message, {"x64.obj", "X64", "ARM64"}), message);
 
     auto i386 = emptyObject(0x014C);
     auto i386Message = errorFrom(
-        [&] { Collector {}.addBytes(bytesOf(i386), FilePath {"x86.obj"}); });
+        [&]
+        { Collector {}.addBytes(Strings::asBytes(i386), FilePath {"x86.obj"}); });
     check(mentionsAll(i386Message, {"x86.obj", "0x014C"}), i386Message);
 };
 
@@ -354,7 +360,7 @@ auto tHighSectionNumbers =
     {
         auto object = objectWithManySections(sections);
         auto collector = Collector {};
-        collector.addBytes(bytesOf(object), FilePath {"many-sections.obj"});
+        collector.addBytes(Strings::asBytes(object), FilePath {"many-sections.obj"});
         auto exports = collector.exports(Filter::HotReload);
 
         check(findExport(exports, "highSect") != nullptr,
@@ -368,7 +374,11 @@ auto tNamesWhatItRefuses = test("ExportList/namesWhatARefusedInputIs") = []
     auto refusal = [](const std::string& bytes)
     {
         return errorFrom(
-            [&] { Collector {}.addBytes(bytesOf(bytes), FilePath {"input.obj"}); });
+            [&]
+            {
+                Collector {}.addBytes(Strings::asBytes(bytes),
+                                      FilePath {"input.obj"});
+            });
     };
 
     auto arm64x = refusal(emptyObject(0xA64E));

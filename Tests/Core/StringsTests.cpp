@@ -764,6 +764,33 @@ auto tStringsContains = test("Strings/contains") = []
     check(contains(std::string_view {"a\0b", 3}, std::string_view {"\0b", 2}));
 };
 
+auto tStringsCountOccurrences = test("Strings/countOccurrences") = []
+{
+    using eacp::Strings::countOccurrences;
+
+    check(countOccurrences("a b a c a", "a") == 3);
+    check(countOccurrences("aaaa", "aa") == 2);
+    check(countOccurrences("aaa", "aa") == 1);
+    check(countOccurrences("abc", "abc") == 1);
+    check(countOccurrences("abc", "abcd") == 0);
+    check(countOccurrences("abc", "") == 0);
+    check(countOccurrences("", "a") == 0);
+    check(
+        countOccurrences(std::string_view {"\0x\0x", 4}, std::string_view {"\0x", 2})
+        == 2);
+};
+
+auto tStringsAsBytes = test("Strings/asBytes views the text's bytes") = []
+{
+    const auto text = std::string {"a\0\xFF", 3};
+    const auto bytes = eacp::Strings::asBytes(text);
+
+    check(bytes.size() == 3);
+    check(bytes.data() == reinterpret_cast<const std::uint8_t*>(text.data()));
+    check(bytes[0] == 'a' && bytes[1] == 0 && bytes[2] == 0xFF);
+    check(eacp::Strings::asBytes("").size() == 0);
+};
+
 auto tEqualsCaseInsensitiveAllocatesNothing =
     test("Strings/equalsCaseInsensitive allocates nothing") = []
 {

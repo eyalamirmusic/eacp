@@ -3,7 +3,19 @@
 #include "Common.h"
 #include "HarnessScript.h"
 #include <eacp/Core/Plugins/HotReloadLoop.h>
+#include <eacp/Core/Plugins/ReloadableLibrary.h>
 #include <eacp/Core/Utils/TemporaryFile.h>
+
+// The function each ReloadFixture build exports, answering its own number.
+constexpr auto reloadFixtureAnswerSymbol = "eacpReloadFixtureAnswer";
+
+// The loaded build's answer, or 0 when nothing with the symbol is loaded.
+inline int answerOf(const eacp::Plugins::ReloadableLibrary& library)
+{
+    using AnswerFunction = int (*)();
+    auto answer = library.findFunction<AnswerFunction>(reloadFixtureAnswerSymbol);
+    return answer != nullptr ? answer() : 0;
+}
 
 struct HotReloadSandbox
 {
@@ -17,6 +29,8 @@ struct HotReloadSandbox
         return root.path() / ("Module" + extension);
     }
 
+    eacp::FilePath stagingDirectory() const { return root.path() / "Staging"; }
+
     eacp::Plugins::HotReloadLoop::Options
         loopOptions(const HarnessScript& buildScript) const
     {
@@ -26,7 +40,7 @@ struct HotReloadSandbox
         options.sources.watcher.settle = eacp::Time::MS {50};
         options.buildCommand = buildScript.options();
         options.modulePath = modulePath();
-        options.stagingDirectory = root.path() / "Staging";
+        options.stagingDirectory = stagingDirectory();
         return options;
     }
 

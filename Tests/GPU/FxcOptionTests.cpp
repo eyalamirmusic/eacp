@@ -1,9 +1,7 @@
+#include "../LogCapture.h"
 #include "CodegenCommon.h"
 
 #include <eacp/Core/Utils/Environment.h>
-#include <eacp/Core/Utils/Files.h>
-#include <eacp/Core/Utils/Logging.h>
-#include <eacp/Core/Utils/TemporaryFile.h>
 #include <eacp/GPU/Shader/Fxc.h>
 #include <eacp/GPU/ShaderCompiler/ShaderCompiler.h>
 
@@ -33,42 +31,13 @@ constexpr auto everyLevel = std::array {Optimization::standard,
 struct ScopedOverride
 {
     explicit ScopedOverride(std::optional<std::string_view> value)
-        : previous(getEnv(Fxc::environmentVariable))
+        : environment(Fxc::environmentVariable, value)
     {
-        if (value)
-            setEnv(Fxc::environmentVariable, *value);
-        else
-            unsetEnv(Fxc::environmentVariable);
     }
 
-    ~ScopedOverride()
-    {
-        Fxc::setOptimization(Optimization::standard);
+    ~ScopedOverride() { Fxc::setOptimization(Optimization::standard); }
 
-        if (previous)
-            setEnv(Fxc::environmentVariable, *previous);
-        else
-            unsetEnv(Fxc::environmentVariable);
-    }
-
-    ScopedOverride(const ScopedOverride&) = delete;
-    ScopedOverride& operator=(const ScopedOverride&) = delete;
-
-    std::optional<std::string> previous;
-};
-
-struct LogCapture
-{
-    LogCapture() { setLogFile(file.path().str()); }
-
-    ~LogCapture() { setLogFile({}); }
-
-    LogCapture(const LogCapture&) = delete;
-    LogCapture& operator=(const LogCapture&) = delete;
-
-    std::string read() const { return Files::readFile(file.path()); }
-
-    TemporaryFile file {".log"};
+    ScopedEnv environment;
 };
 
 auto tNamesRoundTrip = test("FxcOption/everyLevelParsesFromItsName") = []

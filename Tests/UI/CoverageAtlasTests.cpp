@@ -718,7 +718,7 @@ struct Filled final : Component
 
     void paint(UI::Graphics& g) override
     {
-        g.setColour(Color {1.f, 0.f, 0.f, 1.f});
+        g.setColour(Color::red());
         g.fillPath(shape);
     }
 
@@ -800,7 +800,7 @@ struct Layered final : Component
         layer.setBounds({0.f, 0.f, 20.f, 20.f});
         layer.onPaint = [this](UI::Graphics& g)
         {
-            g.setColour(Color {1.f, 0.f, 0.f, 1.f});
+            g.setColour(Color::red());
             g.fillPath(shape);
         };
     }

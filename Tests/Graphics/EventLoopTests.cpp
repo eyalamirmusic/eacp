@@ -1,11 +1,7 @@
 #include "Common.h"
 
 #include <eacp/Core/Threads/Thread.h>
-
-#include <algorithm>
-#include <chrono>
-#include <string>
-#include <vector>
+#include <eacp/Core/Utils/Time.h>
 
 using namespace nano;
 using eacp::Threads::AsyncPromise;
@@ -13,18 +9,13 @@ using eacp::Threads::callAsync;
 
 namespace
 {
-using Clock = std::chrono::steady_clock;
-using Millis = std::chrono::duration<double, std::milli>;
-
 double measureWaitForLagAfterResolveMs()
 {
     auto promise = AsyncPromise<int>();
     auto async = promise.get();
-    auto resolvedAt = Clock::time_point {};
+    auto sinceResolve = eacp::Time::Stopwatch {};
 
-    auto stampResolve = [&resolvedAt](const int&) { resolvedAt = Clock::now(); };
-
-    async.then(stampResolve);
+    async.then([&sinceResolve](const int&) { sinceResolve.restart(); });
 
     auto resolveLater = [promise]
     {
@@ -35,28 +26,11 @@ double measureWaitForLagAfterResolveMs()
     auto worker = eacp::Threads::Thread(resolveLater);
 
     auto value = async.waitFor(eacp::Time::MS {1000});
-    auto returnedAt = Clock::now();
+    auto lag = sinceResolve.elapsedMilliseconds();
     worker.join();
 
     check(value == 7);
-    return Millis(returnedAt - resolvedAt).count();
-}
-
-double medianOf(std::vector<double> values)
-{
-    auto middle = values.begin() + (std::ptrdiff_t) (values.size() / 2);
-    std::nth_element(values.begin(), middle, values.end());
-    return *middle;
-}
-
-std::string describeLags(const std::vector<double>& lags)
-{
-    auto text = eacp::Strings::format("median lag {:g} ms of", medianOf(lags));
-
-    for (auto lag: lags)
-        text += eacp::Strings::format(" {:g}", lag);
-
-    return text;
+    return lag;
 }
 } // namespace
 
@@ -72,10 +46,10 @@ auto tWaitForReturnsOnResolve =
     constexpr auto attempts = 11;
     constexpr auto maxMedianLagMs = 2.0;
 
-    auto lags = std::vector<double>();
+    auto lags = eacp::Time::Samples {};
 
     for (auto attempt = 0; attempt < attempts; ++attempt)
-        lags.push_back(measureWaitForLagAfterResolveMs());
+        lags.add(measureWaitForLagAfterResolveMs());
 
-    check(medianOf(lags) < maxMedianLagMs, describeLags(lags));
+    check(lags.median() < maxMedianLagMs, "waitFor lag: " + lags.describe());
 };

@@ -1,3 +1,5 @@
+#include "PrefixSumCounts.h"
+
 #include <eacp/Core/Utils/Console.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/GPU/Windows/D3D12Context.h>
@@ -226,16 +228,6 @@ winrt::com_ptr<ID3D12InfoQueue> validatedQueue()
 
     Console::print(Strings::concat("GPU-based validation is reporting on ", name));
     return queue;
-}
-
-Vector<std::uint32_t> countsOfLength(int count)
-{
-    auto values = Vector<std::uint32_t> {};
-
-    for (auto i = 0; i < count; ++i)
-        values.add((std::uint32_t) ((i * 7 + (i % 13)) % 31));
-
-    return values;
 }
 
 // The whole of PrefixSum over exact-sized buffers, its offsets held to the

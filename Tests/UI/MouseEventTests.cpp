@@ -1,4 +1,4 @@
-#include <eacp/UI/UI.h>
+#include "Common.h"
 
 #include <NanoTest/NanoTest.h>
 
@@ -16,17 +16,6 @@ namespace MouseEventTests
 {
 namespace
 {
-eacp::Graphics::MouseEvent mouseAt(Point position, int clickCount = 1)
-{
-    auto event = eacp::Graphics::MouseEvent {};
-
-    event.pos = position;
-    event.downPos = position;
-    event.clickCount = clickCount;
-
-    return event;
-}
-
 UI::MouseEvent pressWith(MouseButton button, ModifierKeys modifiers = {})
 {
     auto event = UI::MouseEvent {};
@@ -59,21 +48,17 @@ struct Harness
     Harness()
     {
         host.setBounds({0.f, 0.f, 100.f, 100.f});
-        host.setRootComponent(root);
 
-        root.setBounds({0.f, 0.f, 100.f, 100.f});
-        root.addAndMakeVisible(target);
+        host.root.setBounds({0.f, 0.f, 100.f, 100.f});
+        host.root.addAndMakeVisible(target);
         target.setBounds({0.f, 0.f, 100.f, 100.f});
     }
 
-    void click(int clickCount)
-    {
-        host.mouseDown(mouseAt({50.f, 50.f}, clickCount));
-        host.mouseUp(mouseAt({50.f, 50.f}, clickCount));
-    }
+    void click(int clickCount) { ::click(host, centre, clickCount); }
 
-    ComponentHost host;
-    Component root;
+    static inline const auto centre = Point {50.f, 50.f};
+
+    HostFor<Component> host;
     Recorder target;
 };
 
@@ -189,17 +174,16 @@ auto tDoubleClickSkipsDeleted =
         void mouseDoubleClick(const UI::MouseEvent&) override { ++doubles; }
 
         int& doubles;
-        std::unique_ptr<DeletesOnRelease>* owner = nullptr;
+        OwningPointer<DeletesOnRelease>* owner = nullptr;
     };
 
-    auto target = std::make_unique<DeletesOnRelease>(doubles);
+    auto target = makeOwned<DeletesOnRelease>(doubles);
     target->owner = &target;
 
     root.addAndMakeVisible(*target);
     target->setBounds({0.f, 0.f, 100.f, 100.f});
 
-    host.mouseDown(mouseAt({50.f, 50.f}, 2));
-    host.mouseUp(mouseAt({50.f, 50.f}, 2));
+    click(host, {50.f, 50.f}, 2);
 
     check(target == nullptr);
     check(doubles == 0);
@@ -240,28 +224,24 @@ struct FocusDeletionHarness
     FocusDeletionHarness()
     {
         host.setBounds({0.f, 0.f, 100.f, 100.f});
-        host.setRootComponent(root);
-        root.setBounds({0.f, 0.f, 100.f, 100.f});
+        host.root.setBounds({0.f, 0.f, 100.f, 100.f});
 
-        root.addAndMakeVisible(focused);
-        root.addAndMakeVisible(*pressed);
+        host.root.addAndMakeVisible(focused);
+        host.root.addAndMakeVisible(*pressed);
         focused.setBounds({0.f, 0.f, 100.f, 50.f});
         pressed->setBounds({0.f, 50.f, 100.f, 50.f});
 
-        host.mouseDown(mouseAt(focusedPoint));
-        host.mouseUp(mouseAt(focusedPoint));
+        click(host, focusedPoint);
         focused.onFocusLost = [this] { pressed.reset(); };
     }
 
     static inline const auto focusedPoint = Point {50.f, 25.f};
     static inline const auto pressedPoint = Point {50.f, 75.f};
 
-    ComponentHost host;
-    Component root;
+    HostFor<Component> host;
     int presses = 0;
     LosesFocus focused;
-    std::unique_ptr<CountsPresses> pressed =
-        std::make_unique<CountsPresses>(presses);
+    OwningPointer<CountsPresses> pressed = makeOwned<CountsPresses>(presses);
 };
 
 auto tPressDeletedByFocusLoss =
@@ -270,8 +250,7 @@ auto tPressDeletedByFocusLoss =
     auto harness = FocusDeletionHarness {};
     check(harness.host.getFocusedComponent() == &harness.focused);
 
-    harness.host.mouseDown(mouseAt(FocusDeletionHarness::pressedPoint));
-    harness.host.mouseUp(mouseAt(FocusDeletionHarness::pressedPoint));
+    click(harness.host, FocusDeletionHarness::pressedPoint);
 
     check(harness.pressed == nullptr);
     check(harness.presses == 0);
