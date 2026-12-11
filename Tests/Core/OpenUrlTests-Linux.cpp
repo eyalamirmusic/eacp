@@ -8,10 +8,8 @@
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/FilesPlatform.h>
 
-#include <chrono>
 #include <fstream>
 #include <optional>
-#include <thread>
 
 #include <sys/stat.h>
 #include <unistd.h>
@@ -112,17 +110,7 @@ ChildState xdgOpenChildren()
 template <typename Condition>
 bool waitFor(Condition condition)
 {
-    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds {5};
-
-    while (!condition())
-    {
-        if (std::chrono::steady_clock::now() > deadline)
-            return false;
-
-        std::this_thread::sleep_for(std::chrono::milliseconds {10});
-    }
-
-    return true;
+    return eacp::Time::waitUntil(condition, eacp::Time::MS {5000});
 }
 
 auto tOpenUrlLeavesNoZombies =

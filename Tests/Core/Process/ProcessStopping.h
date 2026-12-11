@@ -5,42 +5,32 @@
 
 #include <chrono>
 #include <filesystem>
-#include <functional>
 #include <future>
 
 // What the requestStop() cases share: waiting for the awaitStopRequest child to
 // say it is ready, and for a child to exit, each with a deadline.
 namespace ProcessStopping
 {
-constexpr auto readyDeadline = std::chrono::seconds {30};
-constexpr auto exitDeadline = std::chrono::seconds {10};
-
-inline bool waitUntil(const std::function<bool()>& condition,
-                      std::chrono::milliseconds deadline)
-{
-    const auto end = std::chrono::steady_clock::now() + deadline;
-
-    while (!condition() && std::chrono::steady_clock::now() < end)
-        eacp::Time::sleep(eacp::Time::MS {5});
-
-    return condition();
-}
+constexpr auto readyDeadline = eacp::Time::MS {30000};
+constexpr auto exitDeadline = eacp::Time::MS {10000};
+constexpr auto pollInterval = eacp::Time::MS {5};
 
 inline bool becomesReady(const eacp::Processes::Process& process)
 {
-    return waitUntil(
+    return eacp::Time::waitUntil(
         [&]
         {
             return eacp::Strings::contains(process.output(),
                                            ProcessChildModes::readyLine);
         },
-        readyDeadline);
+        readyDeadline,
+        pollInterval);
 }
 
-inline bool exitsWithin(eacp::Processes::Process& process,
-                        std::chrono::milliseconds deadline)
+inline bool exitsWithin(eacp::Processes::Process& process, eacp::Time::MS deadline)
 {
-    return waitUntil([&] { return !process.isRunning(); }, deadline);
+    return eacp::Time::waitUntil(
+        [&] { return !process.isRunning(); }, deadline, pollInterval);
 }
 
 // Kills a child still running after the deadline, so a failing case never
@@ -85,13 +75,15 @@ inline std::filesystem::path withSuffix(const std::filesystem::path& marker,
 inline bool readyFileAppears(const std::filesystem::path& marker)
 {
     const auto readyFile = withSuffix(marker, ProcessChildModes::readyFileSuffix);
-    return waitUntil([&] { return std::filesystem::exists(readyFile); },
-                     readyDeadline);
+    return eacp::Time::waitUntil([&] { return std::filesystem::exists(readyFile); },
+                                 readyDeadline,
+                                 pollInterval);
 }
 
 template <typename Result>
-bool arrivesWithin(std::future<Result>& result, std::chrono::milliseconds deadline)
+bool arrivesWithin(std::future<Result>& result, eacp::Time::MS deadline)
 {
-    return result.wait_for(deadline) == std::future_status::ready;
+    return result.wait_for(std::chrono::milliseconds {deadline.count})
+           == std::future_status::ready;
 }
 } // namespace ProcessStopping
