@@ -338,7 +338,7 @@ void checkShape(
         auto expected = expectedShape<Columns, Rows>(values);
         check(expected.size() == output.size(), "the reference's size", location);
         check(output == expected,
-              "matrix " + std::to_string(Columns) + "x" + std::to_string(Rows),
+              Strings::format("matrix {}x{}", Columns, Rows),
               location);
     }
 }

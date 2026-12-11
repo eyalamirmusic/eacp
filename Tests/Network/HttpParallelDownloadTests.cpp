@@ -54,7 +54,7 @@ Response handleRangeRequest(const Request& req,
         stats.headCount.fetch_add(1);
         auto res = Response();
         res.statusCode = 200;
-        res.headers["Content-Length"] = std::to_string(body.size());
+        res.headers["Content-Length"] = eacp::Strings::toString(body.size());
         if (advertiseRanges)
             res.headers["Accept-Ranges"] = "bytes";
         return res;

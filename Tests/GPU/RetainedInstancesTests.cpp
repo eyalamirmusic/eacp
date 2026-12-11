@@ -17,16 +17,6 @@ using Store = RetainedInstances<float>;
 
 constexpr auto framesInFlight = Store::framesInFlight;
 
-Vector<float> valuesFrom(float first, int count)
-{
-    auto values = Vector<float> {};
-
-    for (auto index = 0; index < count; ++index)
-        values.add(first + (float) index);
-
-    return values;
-}
-
 int syncNextFrame(Store& store)
 {
     Device::shared().beginFrame();
@@ -37,9 +27,9 @@ int syncNextFrame(Store& store)
 auto tRunReuse = test("RetainedInstances/aReleasedRunIsTakenByOneOfItsLength") = []
 {
     auto store = Store {};
-    auto three = valuesFrom(0.f, 3);
-    auto five = valuesFrom(10.f, 5);
-    auto two = valuesFrom(20.f, 2);
+    auto three = ramp(3);
+    auto five = ramp(5, 10.f);
+    auto two = ramp(2, 20.f);
 
     auto first = store.add(three.data(), 3);
     auto second = store.add(five.data(), 5);
@@ -61,7 +51,7 @@ auto tRunReuse = test("RetainedInstances/aReleasedRunIsTakenByOneOfItsLength") =
 auto tDirtyRuns = test("RetainedInstances/uploadsOnlyWhatChangedOncePerBuffer") = []
 {
     auto store = Store {};
-    auto values = valuesFrom(0.f, 40);
+    auto values = ramp(40);
     store.add(values.data(), 40);
 
     for (auto frame = 0; frame < framesInFlight; ++frame)
@@ -86,7 +76,7 @@ auto tDirtyRuns = test("RetainedInstances/uploadsOnlyWhatChangedOncePerBuffer") 
 auto tBridging = test("RetainedInstances/nearbyChangesUploadAsOneRun") = []
 {
     auto store = Store {};
-    auto values = valuesFrom(0.f, 100);
+    auto values = ramp(100);
     store.add(values.data(), 100);
 
     auto since = store.getLatestWrite();
@@ -107,7 +97,7 @@ auto tBridging = test("RetainedInstances/nearbyChangesUploadAsOneRun") = []
 auto tClear = test("RetainedInstances/clearRewritesEveryBufferWhole") = []
 {
     auto store = Store {};
-    auto values = valuesFrom(0.f, 8);
+    auto values = ramp(8);
     store.add(values.data(), 8);
 
     for (auto frame = 0; frame <= framesInFlight; ++frame)
@@ -125,7 +115,7 @@ auto tKeptOnRelease =
     test("RetainedInstances/aReleasedRunKeepsItsElementsByDefault") = []
 {
     auto store = Store {};
-    auto values = valuesFrom(1.f, 6);
+    auto values = ramp(6, 1.f);
     store.add(values.data(), 6);
 
     for (auto frame = 0; frame <= framesInFlight; ++frame)
@@ -145,7 +135,7 @@ auto tBlankedOnRelease =
     store.setBlankOnRelease(true, -1.f);
     check(store.blanksOnRelease());
 
-    auto values = valuesFrom(1.f, 6);
+    auto values = ramp(6, 1.f);
     store.add(values.data(), 6);
 
     for (auto frame = 0; frame <= framesInFlight; ++frame)
@@ -163,7 +153,7 @@ auto tBlankedOnRelease =
 
     check(syncNextFrame(store) == 0);
 
-    auto refill = valuesFrom(50.f, 3);
+    auto refill = ramp(3, 50.f);
     check(store.add(refill.data(), 3) == RetainedRun {2, 3});
     check(store[3] == 51.f, "and a run taken again is written whole");
 };
@@ -173,7 +163,7 @@ auto tZeroBlank = test("RetainedInstances/theDefaultBlankIsAValueInitialisedT") 
     auto store = Store {};
     store.setBlankOnRelease(true);
 
-    auto values = valuesFrom(1.f, 2);
+    auto values = ramp(2, 1.f);
     auto run = store.add(values.data(), 2);
     store.release(run);
 
@@ -193,7 +183,7 @@ auto tReadBack = test("RetainedInstances/theBufferHoldsWhatWasWritten") = []
         return;
 
     auto store = Store {};
-    auto values = valuesFrom(1.f, 600);
+    auto values = ramp(600, 1.f);
     store.add(values.data(), 600);
 
     Device::shared().beginFrame();

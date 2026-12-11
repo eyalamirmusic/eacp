@@ -1,9 +1,7 @@
 #include "Common.h"
+#include "../HostedLoopPump-Linux.h"
 
 #include <eacp/Graphics/Helpers/DisplayLink.h>
-#include <eacp/Core/Threads/EventLoop-Linux.h>
-
-#include <poll.h>
 
 // The half of plan.md stage 0 that HostedLoopTests could not cover: a
 // DisplayLink lives in eacp-graphics, which CoreTests must not link. Its
@@ -15,33 +13,6 @@
 
 using namespace nano;
 using namespace eacp;
-
-namespace
-{
-// Everything a VST3/CLAP host offers: one descriptor to wait on and one call
-// to make when it fires. Never touches runEventLoop.
-struct FakeHost
-{
-    template <typename Predicate>
-    bool pumpUntil(Predicate ready, Time::MS timeout)
-    {
-        auto deadline = Time::Deadline {timeout};
-
-        while (!ready())
-        {
-            if (deadline.expired())
-                return ready();
-
-            auto fds = pollfd {Threads::getEventLoopFd(), POLLIN, 0};
-            ::poll(&fds, 1, (int) deadline.remaining().count);
-
-            Threads::pumpEventLoop();
-        }
-
-        return true;
-    }
-};
-} // namespace
 
 auto tDisplayLinkTicksOnlyWhenPumped = test("DisplayLink/ticksOnlyWhenPumped") = []
 {
@@ -61,7 +32,7 @@ auto tDisplayLinkTicksOnlyWhenPumped = test("DisplayLink/ticksOnlyWhenPumped") =
     Time::sleepMS(150);
     check(ticks == 0, "a DisplayLink ticked with nothing pumping the loop");
 
-    auto host = FakeHost {};
+    auto host = HostedLoopPump {};
 
     check(host.pumpUntil([&] { return ticks >= 3; }, Time::MS {5000}),
           "the host's pump never delivered a DisplayLink tick");

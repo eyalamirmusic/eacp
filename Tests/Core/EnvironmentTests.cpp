@@ -17,7 +17,7 @@ constexpr auto flagVariableName = "EACP_ENVIRONMENT_FLAG_UNDER_TEST";
 
 std::string getRaceVariableName(int index)
 {
-    return variableNamePrefix + std::to_string(index);
+    return Strings::concat(variableNamePrefix, index);
 }
 
 constexpr auto scopedVariableName = "EACP_ENVIRONMENT_SCOPED_UNDER_TEST";

@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "../HostedLoopPump-Linux.h"
 #include "SelfPipe.h"
 
 #include <eacp/Core/Threads/Async.h>
@@ -41,32 +42,6 @@ bool loopFdIsReadable()
     return ::poll(&fds, 1, 0) > 0;
 }
 
-// Everything a VST3/CLAP host offers: one descriptor to wait on and one call
-// to make when it fires. Never touches runEventLoop.
-struct FakeHost
-{
-    template <typename Predicate>
-    bool pumpUntil(Predicate ready, eacp::Time::MS timeout)
-    {
-        auto deadline = eacp::Time::Deadline {timeout};
-
-        while (!ready())
-        {
-            if (deadline.expired())
-                return ready();
-
-            auto fds = pollfd {getEventLoopFd(), POLLIN, 0};
-            ::poll(&fds, 1, (int) deadline.remaining().count);
-
-            pumpEventLoop();
-            ++pumps;
-        }
-
-        return true;
-    }
-
-    int pumps = 0;
-};
 } // namespace
 
 auto tAttachMarksTheCopyAsHosted = test("HostedLoop/attachMarksTheCopyAsHosted") = []
@@ -150,7 +125,7 @@ auto tHostPollsTheLoopFdForWorkerThreadCallbacks =
                 });
         });
 
-    auto host = FakeHost {};
+    auto host = HostedLoopPump {};
     auto delivered = host.pumpUntil([&] { return fired; }, eacp::Time::MS {2000});
 
     worker.join();
@@ -183,7 +158,7 @@ auto tTimerTicksOnlyWhenPumped = test("HostedLoop/timerTicksOnlyWhenPumped") = [
     eacp::Time::sleepMS(120);
     check(ticks == 0);
 
-    auto host = FakeHost {};
+    auto host = HostedLoopPump {};
     check(host.pumpUntil([&] { return ticks >= 3; }, eacp::Time::MS {5000}));
 };
 
@@ -208,7 +183,7 @@ auto tAsyncSettlesOnlyWhenPumped = test("HostedLoop/asyncSettlesOnlyWhenPumped")
     check(value == 0);
     check(!async.isReady());
 
-    auto host = FakeHost {};
+    auto host = HostedLoopPump {};
     check(host.pumpUntil([&] { return value == 7; }, eacp::Time::MS {2000}));
 
     worker.join();
@@ -240,7 +215,7 @@ auto tLoopSourceFiresUnderAHost = test("HostedLoop/loopSourceFiresUnderAHost") =
             pipe.poke();
         });
 
-    auto host = FakeHost {};
+    auto host = HostedLoopPump {};
     auto woke = host.pumpUntil([&] { return calls > 0; }, eacp::Time::MS {2000});
 
     writer.join();
@@ -296,7 +271,7 @@ auto tSourceAddedFromACallbackIsPolledNextRound =
             pipe.poke();
         });
 
-    auto host = FakeHost {};
+    auto host = HostedLoopPump {};
     auto fired = host.pumpUntil([&] { return calls > 0; }, eacp::Time::MS {2000});
 
     removeLoopSource(pipe.readFd());

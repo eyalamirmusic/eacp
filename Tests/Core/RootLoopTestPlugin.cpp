@@ -23,7 +23,7 @@ int bumpLoadCount()
     const auto name = "EACP_ROOT_LOOP_PLUGIN_LOADS";
     const auto loads = eacp::Strings::parseIntOr(eacp::getEnvValue(name));
 
-    eacp::setEnv(name, std::to_string(loads + 1));
+    eacp::setEnv(name, eacp::Strings::toString(loads + 1));
 
     return 0;
 }

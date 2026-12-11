@@ -80,8 +80,8 @@ auto tMultipleLines = test("Tcp/streamsManyLinesOverOneConnection") = []
     auto ok = true;
     for (auto i = 0; i < lines; ++i)
     {
-        client.send("line" + std::to_string(i) + "\n");
-        ok = ok && client.receiveLine() == "line" + std::to_string(i) + "!";
+        client.send(eacp::Strings::format("line{}\n", i));
+        ok = ok && client.receiveLine() == eacp::Strings::format("line{}!", i);
     }
 
     server.join();
@@ -311,12 +311,13 @@ auto tManyConnections = test("Tcp/listenerServesManyConnections") = []
     for (auto i = 0; i < clients; ++i)
     {
         connections.add(dial(listener));
-        connections.back().send("c" + std::to_string(i) + "\n");
+        connections.back().send(eacp::Strings::format("c{}\n", i));
     }
 
     auto ok = true;
     for (auto i = 0; i < clients; ++i)
-        ok = ok && connections[i].receiveLine() == "c" + std::to_string(i) + "-ack";
+        ok = ok
+             && connections[i].receiveLine() == eacp::Strings::format("c{}-ack", i);
 
     server.join();
     check(ok);

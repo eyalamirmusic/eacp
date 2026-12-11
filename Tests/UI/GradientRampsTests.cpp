@@ -154,7 +154,7 @@ auto tCustomCeiling = test("GradientRamps/theCeilingIsWhatTheOptionsSay") = []
     for (auto i = 0; i < 4; ++i)
     {
         auto v = ramps.rowFor(twoStop(red, {0.f, (float) i / 4.f, 0.f, 1.f}));
-        check(v == ((float) i + 0.5f) / 4.f, "row " + std::to_string(i));
+        check(v == ((float) i + 0.5f) / 4.f, Strings::concat("row ", i));
     }
 
     check(ramps.getRowCount() == 4);

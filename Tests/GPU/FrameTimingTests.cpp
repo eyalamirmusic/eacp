@@ -3,7 +3,6 @@
 #include <eacp/GPU/Timing/PassShares.h>
 
 #include <cmath>
-#include <memory>
 #include <string>
 
 // Device::lastFrameTimings() - what the GPU spent on each labelled pass.
@@ -154,7 +153,7 @@ auto tPassesPastTheCapAreDropped =
     auto view = TimedView {};
 
     for (auto pass = 0; pass < GpuTimestamps::maxTimedPasses + 4; ++pass)
-        view.labels.add("pass" + std::to_string(pass));
+        view.labels.add(Strings::concat("pass", pass));
 
     const auto& timings = renderAndCollect(view);
 
@@ -167,7 +166,7 @@ auto tPassesPastTheCapAreDropped =
     // tail rather than an arbitrary handful.
     check(timings.passes[0].label == "pass0");
     check(timings.passes[GpuTimestamps::maxTimedPasses - 1].label
-          == "pass" + std::to_string(GpuTimestamps::maxTimedPasses - 1));
+          == Strings::concat("pass", GpuTimestamps::maxTimedPasses - 1));
 };
 
 // Timings describe a frame that has already been drawn, and saying which one is
@@ -333,7 +332,7 @@ struct WorkView final : GPUView
 
         for (auto cost: costs)
         {
-            auto& shader = *shaders.add(std::make_unique<LoopShader>());
+            auto& shader = shaders.createNew();
             shader.iterations = cost;
             shader.setVertices(fullQuad, 6);
             shader.prepare(1);
@@ -348,13 +347,13 @@ struct WorkView final : GPUView
             shader.previous = targets[(index + 1) % 2];
 
             auto pass = frame.beginPass(targets[index % 2],
-                                        {.label = "pass" + std::to_string(index)});
+                                        {.label = Strings::concat("pass", index)});
             pass.draw(shader);
         }
     }
 
     Texture targets[2] = {makeWorkTarget(), makeWorkTarget()};
-    Vector<std::unique_ptr<LoopShader>> shaders;
+    OwnedVector<LoopShader> shaders;
 };
 
 } // namespace

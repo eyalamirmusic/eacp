@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "Common.h"
 
 #include <cstdint>
@@ -53,38 +54,6 @@ std::uint32_t repeated(std::uint8_t value)
     const auto word = (std::uint32_t) value;
     return word | (word << 8) | (word << 16) | (word << 24);
 }
-
-Buffer makeWords(std::uint32_t value)
-{
-    auto words = Vector<std::uint32_t> {};
-    words.assign(count, value);
-
-    return Buffer {Device::shared(), words.data(), byteCount, BufferUsage::Storage};
-}
-
-Buffer makeFloats(float value)
-{
-    auto values = Vector<float> {};
-    values.assign(count, value);
-
-    return Buffer {Device::shared(), values.data(), byteCount, BufferUsage::Storage};
-}
-
-Vector<std::uint32_t> readWords(const Buffer& buffer)
-{
-    auto words = Vector<std::uint32_t> {};
-    words.resize(count);
-    buffer.read(words.data(), byteCount);
-    return words;
-}
-
-Vector<float> readFloats(const Buffer& buffer)
-{
-    auto values = Vector<float> {};
-    values.resize(count);
-    buffer.read(values.data(), byteCount);
-    return values;
-}
 } // namespace
 
 // A buffer that never held anything, filled through the command buffer: every
@@ -103,7 +72,7 @@ auto tFillCoversTheBuffer = test("GPU/bufferFillCoversTheBuffer") = []
     commands.fill(buffer, pattern);
     commands.commit();
 
-    for (auto word: readWords(buffer))
+    for (auto word: readBack<std::uint32_t>(buffer, count))
         check(word == repeated(pattern));
 };
 
@@ -116,21 +85,21 @@ auto tRangeFillStaysInItsRange = test("GPU/bufferRangeFillStaysInRange") = []
         return;
 
     constexpr auto first = 16;
-    constexpr auto filled = 8;
+    constexpr auto filledWords = 8;
     constexpr auto wordBytes = (int) sizeof(std::uint32_t);
 
-    auto buffer = makeWords(sentinel);
+    auto buffer = storageBufferOf(filled(count, sentinel));
 
     auto commands = device.makeCommandBuffer();
-    commands.fill(BufferRange {&buffer, first * wordBytes, filled * wordBytes},
+    commands.fill(BufferRange {&buffer, first * wordBytes, filledWords * wordBytes},
                   pattern);
     commands.commit();
 
-    auto words = readWords(buffer);
+    auto words = readBack<std::uint32_t>(buffer, count);
 
     for (auto i = 0; i < count; ++i)
     {
-        const auto inRange = i >= first && i < first + filled;
+        const auto inRange = i >= first && i < first + filledWords;
         check(words[i] == (inRange ? repeated(pattern) : sentinel));
     }
 };
@@ -144,8 +113,8 @@ auto tPassAfterFillSeesIt = test("GPU/bufferFillIsSeenByALaterPass") = []
     if (!device.isValid())
         return;
 
-    auto input = makeFloats(7.0f);
-    auto output = makeFloats(-1.0f);
+    auto input = storageBufferOf(filled(count, 7.0f));
+    auto output = storageBufferOf(filled(count, -1.0f));
 
     auto kernel = CopyKernel {};
     kernel.input = input;
@@ -163,7 +132,7 @@ auto tPassAfterFillSeesIt = test("GPU/bufferFillIsSeenByALaterPass") = []
 
     commands.commit();
 
-    for (auto value: readFloats(output))
+    for (auto value: readBack<float>(output, count))
         check(value == 0.0f);
 };
 
@@ -201,11 +170,8 @@ auto tFillAfterPassOverwritesIt = test("GPU/bufferFillOverwritesAnEarlierPass") 
     commands.fill(target, pattern);
     commands.commit();
 
-    auto ramp = readFloats(witness);
+    check(readBack<float>(witness, count) == ramp(count));
 
-    for (auto i = 0; i < count; ++i)
-        check(ramp[i] == (float) i);
-
-    for (auto word: readWords(target))
+    for (auto word: readBack<std::uint32_t>(target, count))
         check(word == repeated(pattern));
 };

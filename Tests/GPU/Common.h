@@ -249,6 +249,43 @@ inline eacp::Graphics::Image
     return runFrame(std::move(draw), size, samples, true);
 }
 
+// One 1-thread dispatch of `kernel` inside a frame, after `before`, read back
+// as `records` float4s from its storage `output`.
+template <typename Kernel>
+eacp::Vector<float> runKernelInFrame(
+    Kernel& kernel,
+    int records,
+    const FrameDraw& before = [](eacp::GPU::Frame&) {},
+    const std::source_location& location = std::source_location::current())
+{
+    using namespace eacp::GPU;
+
+    auto& device = Device::shared();
+    const auto bytes = (std::int64_t) records * 16;
+    auto output = device.makeBuffer(bytes, BufferUsage::Storage);
+    kernel.output = output;
+    kernel.prepare(device);
+    nano::check(kernel.pipeline().isValid(), location);
+
+    auto values = eacp::Vector<float>((std::size_t) records * 4);
+
+    auto draw = [&](Frame& frame)
+    {
+        before(frame);
+
+        {
+            auto pass = frame.beginCompute();
+            pass.dispatch(kernel, 1);
+        }
+
+        frame.flush();
+        output.read(values.data(), bytes);
+    };
+
+    nano::check(runFrame(draw).isValid(), location);
+    return values;
+}
+
 // The pixel at (x, y) of `view` snapshotted at width x height, or a clear
 // colour if the snapshot failed, which is a failed check too.
 inline eacp::Graphics::Color snapshotPixel(

@@ -34,14 +34,6 @@ enum class Backend
     Gpu
 };
 
-template <typename T>
-Vector<T> filled(int elements, T value)
-{
-    auto values = Vector<T> {};
-    values.assign(elements, value);
-    return values;
-}
-
 inline Vector<float> asFloats(const Vector<std::uint32_t>& words)
 {
     auto floats = Vector<float> {};

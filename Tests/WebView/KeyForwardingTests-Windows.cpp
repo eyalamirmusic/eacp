@@ -69,9 +69,14 @@ struct KeyForwardingFixture
     {
         // cancelable: true so the page's preventDefault() actually takes, the
         // way a real key event (which is always cancelable) behaves.
-        auto script = target + ".dispatchEvent(new KeyboardEvent('" + type
-                      + "', {key: '" + key + "', keyCode: " + std::to_string(keyCode)
-                      + ", bubbles: true, cancelable: true}))";
+        auto script = Strings::concat(target,
+                                      ".dispatchEvent(new KeyboardEvent('",
+                                      type,
+                                      "', {key: '",
+                                      key,
+                                      "', keyCode: ",
+                                      keyCode,
+                                      ", bubbles: true, cancelable: true}))");
         evaluate(webView, script + "; 'ok'");
     }
 

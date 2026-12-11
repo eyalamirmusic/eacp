@@ -4,7 +4,6 @@
 
 #include <array>
 #include <cstdint>
-#include <cstdio>
 #include <limits>
 #include <span>
 #include <utility>
@@ -773,11 +772,12 @@ auto tBatchDefaultWidth = test("Batch/theDefaultBatchAndItsFootprint") = []
     check(plan.laneStride() == plan.batchLanes());
 
     auto narrow = Executor {kernel, batchesOf(kernel, 1)};
-    std::printf("    StreamKernel footprint: %zu bytes at %d lanes, %zu at %d\n",
-                plan.footprintBytes(),
-                plan.batchLanes(),
-                narrow.plan().footprintBytes(),
-                narrow.plan().batchLanes());
+    Console::print(
+        Strings::format("    StreamKernel footprint: {} bytes at {} lanes, {} at {}",
+                        plan.footprintBytes(),
+                        plan.batchLanes(),
+                        narrow.plan().footprintBytes(),
+                        narrow.plan().batchLanes()));
 
     check(plan.footprintBytes() <= PlanOptions::defaultBatchBytes);
 };
@@ -854,11 +854,12 @@ auto tBatchBigTable =
     check(plan.footprintBytes() == oneGroup.plan().footprintBytes());
     check(plan.footprintBytes() < unbounded.plan().footprintBytes());
 
-    std::printf("    256-entry float4 table: %zu bytes at %d lanes, %zu at %d\n",
-                plan.footprintBytes(),
-                plan.batchLanes(),
-                unbounded.plan().footprintBytes(),
-                unbounded.plan().batchLanes());
+    Console::print(
+        Strings::format("    256-entry float4 table: {} bytes at {} lanes, {} at {}",
+                        plan.footprintBytes(),
+                        plan.batchLanes(),
+                        unbounded.plan().footprintBytes(),
+                        unbounded.plan().batchLanes()));
 
     auto words = graph.run(executor);
     check(sameWords(words, graph.twin(), 1));
@@ -888,9 +889,10 @@ auto tBatchHalved = test("Batch/aBatchOverTheBudgetIsHalvedUntilItFits") = []
         PlanOptions {PlanOptions::defaultBatchLanes, plan.footprintBytes() - 1}};
     check(tight.plan().groupsPerBatch() == groups / 2);
 
-    std::printf("    16-entry float4 table: %d groups per batch, %zu bytes\n",
-                groups,
-                plan.footprintBytes());
+    Console::print(
+        Strings::format("    16-entry float4 table: {} groups per batch, {} bytes",
+                        groups,
+                        plan.footprintBytes()));
 
     check(sameWords(graph.run(executor), graph.twin(), groups));
 };

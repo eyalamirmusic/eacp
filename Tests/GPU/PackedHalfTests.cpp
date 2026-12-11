@@ -5,7 +5,6 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <limits>
 
 // asUInt, asFloat, unpackHalf2, packHalf2 and InputBuffer::readHalf: reading
@@ -314,8 +313,7 @@ std::uint16_t narrowed(float value, Rounding rounding)
     if (rounding == Rounding::NearestEven)
         return CpuCompute::narrowToHalf(value);
 
-    auto bits = std::uint32_t {};
-    std::memcpy(&bits, &value, sizeof(bits));
+    auto bits = wordOf(value);
 
     auto sign = (std::uint16_t) ((bits >> 16) & 0x8000u);
     auto exponent = (int) ((bits >> 23) & 0xffu);

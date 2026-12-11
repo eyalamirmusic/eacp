@@ -214,8 +214,8 @@ auto tWinding = test("PathStroker/everyContourWindsTheSameWay") = []
             }
 
             check(positive == 0 || negative == 0,
-                  std::to_string(positive) + " contours one way, "
-                      + std::to_string(negative) + " the other");
+                  Strings::format(
+                      "{} contours one way, {} the other", positive, negative));
         }
     }
 };
@@ -255,12 +255,14 @@ auto tCoversTheRibbon = test("PathStroker/roundStrokeIsTheDistanceField") = []
             return;
 
         check(verdict.missing == 0,
-              std::to_string(verdict.missing) + " pixels inside the stroke left "
-                  + "unfilled, first at (" + std::to_string(verdict.worstMissing.x)
-                  + ", " + std::to_string(verdict.worstMissing.y) + ")");
+              Strings::format(
+                  "{} pixels inside the stroke left unfilled, first at ({}, {})",
+                  verdict.missing,
+                  verdict.worstMissing.x,
+                  verdict.worstMissing.y));
 
         check(verdict.extra == 0,
-              std::to_string(verdict.extra) + " pixels filled outside the stroke");
+              Strings::concat(verdict.extra, " pixels filled outside the stroke"));
     }
 };
 
@@ -351,8 +353,9 @@ auto tSmoothCurveBevels = test("PathStroker/aFlattenedCurveGetsCheapJoins") = []
 
     // A quad and a join for every segment, and the join is the three-point one.
     check(outline.getSubPaths().size() == sourceSegments * 2,
-          std::to_string(outline.getSubPaths().size()) + " contours for "
-              + std::to_string(sourceSegments) + " segments");
+          Strings::format("{} contours for {} segments",
+                          outline.getSubPaths().size(),
+                          sourceSegments));
 
     auto triangles = 0;
 
@@ -361,8 +364,7 @@ auto tSmoothCurveBevels = test("PathStroker/aFlattenedCurveGetsCheapJoins") = []
             ++triangles;
 
     check(triangles == sourceSegments,
-          std::to_string(triangles) + " beveled corners of "
-              + std::to_string(sourceSegments));
+          Strings::format("{} beveled corners of {}", triangles, sourceSegments));
 
     // A real corner still gets the join it asked for, which is a whole disc.
     auto square = strokeToFill(closedSquare(), style);
@@ -372,7 +374,7 @@ auto tSmoothCurveBevels = test("PathStroker/aFlattenedCurveGetsCheapJoins") = []
         if (sub.points.size() > 4)
             ++discs;
 
-    check(discs == 4, std::to_string(discs) + " round joins on a square");
+    check(discs == 4, Strings::concat(discs, " round joins on a square"));
 };
 
 // A zero-length sub-path is the "dot" a moveTo and a lineTo to the same place
@@ -438,7 +440,7 @@ auto tDashCutsIntoOnLengths = test("PathStroker/aDashPatternCutsThePolylineUp") 
     auto dashes = dashPath(straightLine(10.f), {{2.f, 2.f}, 0.f});
 
     check(dashes.getSubPaths().size() == 3,
-          std::to_string(dashes.getSubPaths().size()) + " dashes");
+          Strings::concat(dashes.getSubPaths().size(), " dashes"));
     check(Maths::nearlyEqual(lengthOf(dashes), 6.f, 0.01f),
           "three on-lengths of two");
 
@@ -485,7 +487,7 @@ auto tClosedPathDashesRound =
     // Forty units of perimeter under "20 on 20 off" is one dash of twenty, and
     // it can only be twenty if the closing edge was walked.
     check(Maths::nearlyEqual(lengthOf(dashes), 20.f, 0.01f),
-          std::to_string(lengthOf(dashes)) + " of a 40-unit perimeter");
+          Strings::format("{} of a 40-unit perimeter", lengthOf(dashes)));
 
     check(dashes.getSubPaths().size() == 1);
     check(!dashes.getSubPaths()[0].closed,

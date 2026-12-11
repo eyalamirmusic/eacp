@@ -206,11 +206,13 @@ void checkEachMatchesAlone(Vector<Entry>& entries, const GPU::Texture& target)
 
         auto difference = compare(batched, alone, entry.width, entry.height);
 
-        auto where = std::to_string(difference.past) + " pixels differ in path "
-                     + std::to_string(i) + ", worst "
-                     + std::to_string(difference.worst) + " at ("
-                     + std::to_string(difference.worstX) + ", "
-                     + std::to_string(difference.worstY) + ")";
+        auto where =
+            Strings::format("{} pixels differ in path {}, worst {} at ({}, {})",
+                            difference.past,
+                            i,
+                            difference.worst,
+                            difference.worstX,
+                            difference.worstY);
 
         check(difference.past == 0, where);
     }
@@ -476,7 +478,7 @@ auto tOneChannelMatchesFour =
         for (auto at = 0; at < fromOne.size(); ++at)
         {
             check(fromOne[at] == fromFour[at],
-                  "path " + std::to_string(i) + " texel " + std::to_string(at));
+                  Strings::format("path {} texel {}", i, at));
 
             if (fromOne[at] > 0.f)
                 ++covered;

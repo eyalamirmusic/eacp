@@ -1,6 +1,5 @@
 #include "Common.h"
 #include <atomic>
-#include <sstream>
 
 using namespace nano;
 using eacp::HTTP::DownloadProgress;
@@ -34,9 +33,7 @@ void checkIsTooLarge(const Response& res)
 
 std::string chunk(const std::string& bytes)
 {
-    auto size = std::stringstream();
-    size << std::hex << bytes.size();
-    return size.str() + "\r\n" + bytes + "\r\n";
+    return eacp::Strings::format("{:x}\r\n{}\r\n", bytes.size(), bytes);
 }
 
 // HTTP::Server always sends a Content-Length, so a body whose size is only

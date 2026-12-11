@@ -566,8 +566,9 @@ auto tBuiltins = test("Float16Device/everyBuiltinAgreesToAFewUlps") = []
         }
 
         check(agreeing == cpu.size(),
-              "worst disagreement " + std::to_string(worstUlps)
-                  + " f16 ulps, in record " + std::to_string(worstRecord));
+              Strings::format("worst disagreement {} f16 ulps, in record {}",
+                              worstUlps,
+                              worstRecord));
     };
 
     CrossCheck {kernel}
@@ -835,7 +836,7 @@ auto tFragment = test("Float16Device/aFragmentComputesInHalves") = []
     for (auto i = 0; i < pixelCount; ++i)
     {
         auto expected = (float) (i % targetSize) * 0.25f + 0.125f;
-        check(pixels[i] == expected, std::to_string(pixels[i]));
+        check(pixels[i] == expected, Strings::format("{}", pixels[i]));
     }
 };
 } // namespace Float16DeviceTests

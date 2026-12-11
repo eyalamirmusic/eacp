@@ -284,11 +284,13 @@ void expectMatchesReference(const Path& path, float scale, FillRule rule)
     if (!result.ran)
         return;
 
-    auto where =
-        std::to_string(result.pixelsOver) + " pixels past tolerance, worst at ("
-        + std::to_string(result.worstX) + ", " + std::to_string(result.worstY)
-        + "): expected " + std::to_string(result.worstExpected) + ", read back "
-        + std::to_string(result.worstActual);
+    auto where = Strings::format(
+        "{} pixels past tolerance, worst at ({}, {}): expected {}, read back {}",
+        result.pixelsOver,
+        result.worstX,
+        result.worstY,
+        result.worstExpected,
+        result.worstActual);
 
     check(result.pixelsOver == 0, where);
 }
@@ -421,15 +423,13 @@ auto tEntryBoundHolds = test("PathRasterizer/theEntryBoundIsOne") = []
             auto reserved = rasterizer.getEntryBound();
 
             check(counted <= reserved,
-                  std::to_string(counted) + " entries in room for "
-                      + std::to_string(reserved));
+                  Strings::format("{} entries in room for {}", counted, reserved));
 
             // And a bound rather than a shrug. Loose enough that the derivation
             // has room to be conservative, tight enough that reserving the whole
             // tile grid per segment would not pass.
             check(reserved <= counted * 2 + 64,
-                  std::to_string(reserved) + " reserved for "
-                      + std::to_string(counted));
+                  Strings::format("{} reserved for {}", reserved, counted));
         }
     }
 };

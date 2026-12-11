@@ -351,7 +351,7 @@ auto tDeviceChainMinifiesLikeCpu =
 
             check(isBlended(b));
             check(isNearColor(a, b, 1.f / 255.f),
-                  "texel " + std::to_string(x) + ", " + std::to_string(y));
+                  Strings::format("texel {}, {}", x, y));
         }
 };
 

@@ -33,12 +33,12 @@ constexpr auto fetchTimeout = eacp::Time::MS {30000};
 // and SO_REUSEADDR lets them all bind it and steal each other's connections.
 inline std::string baseUrl(int port)
 {
-    return "http://127.0.0.1:" + std::to_string(port);
+    return eacp::Strings::format("http://127.0.0.1:{}", port);
 }
 
 inline std::string webSocketUrl(int port, std::string_view path = {})
 {
-    return "ws://127.0.0.1:" + std::to_string(port) + std::string {path};
+    return eacp::Strings::format("ws://127.0.0.1:{}{}", port, path);
 }
 
 // Bytes that differ from their neighbours and repeat only every 251, so a
@@ -112,9 +112,8 @@ inline eacp::HTTP::Response
     res.statusCode = 206;
     res.content =
         entity.substr((std::size_t) first, (std::size_t) (last - first + 1));
-    res.headers["Content-Range"] = "bytes " + std::to_string(first) + "-"
-                                   + std::to_string(last) + "/"
-                                   + std::to_string(entity.size());
+    res.headers["Content-Range"] =
+        eacp::Strings::format("bytes {}-{}/{}", first, last, entity.size());
     return res;
 }
 

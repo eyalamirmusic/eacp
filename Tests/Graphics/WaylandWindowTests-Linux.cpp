@@ -1,9 +1,7 @@
-#include "Common.h"
+#include "LinuxTestSupport-Linux.h"
 
 #include <eacp/Core/App/Clipboard.h>
 #include <eacp/Core/Threads/EventLoop.h>
-#include <eacp/Core/Utils/Environment.h>
-#include <eacp/Graphics/View/View-Linux.h>
 #include <eacp/Graphics/Window/NativeChildSurface.h>
 
 #include <wayland-client.h>
@@ -119,28 +117,8 @@ struct ClipboardGuard
     std::string previous;
 };
 
-struct PresentingView : View
+struct PresentingView : PresentingViewOf<>
 {
-    PresentingView()
-        : record(requestViewSurface(*this))
-    {
-        record.onAvailable = [this] { ++available; };
-        record.onLost = [this] { ++lost; };
-        record.onResized = [this] { ++resized; };
-        record.onFrameDone = [this] { ++frames; };
-    }
-
-    ~PresentingView() override
-    {
-        // ~View fires onLost when this object's own members are already gone.
-        record.onAvailable = [] {};
-        record.onLost = [] {};
-        record.onResized = [] {};
-        record.onFrameDone = [] {};
-    }
-
-    bool hasSurface() const { return record.handle.isValid(); }
-
     wl_display* getDisplay() const
     {
         return static_cast<wl_display*>(record.handle.connection);
@@ -150,12 +128,6 @@ struct PresentingView : View
     {
         return static_cast<wl_surface*>(record.handle.surface);
     }
-
-    ViewSurface& record;
-    int available = 0;
-    int lost = 0;
-    int resized = 0;
-    int frames = 0;
 };
 
 // A frame callback only arrives once the surface is committed with a buffer.
@@ -359,18 +331,7 @@ WaylandTestOutput waylandReadFirstOutput()
 // Set by Scripts/with-weston, and by nothing a real desktop session runs.
 std::optional<Point> waylandWestonOutputSize()
 {
-    const auto parts = Strings::split(getEnvValue("EACP_WESTON_OUTPUT"), 'x');
-
-    if (parts.size() != 2)
-        return {};
-
-    const auto width = Strings::tryParseFloat(parts[0]);
-    const auto height = Strings::tryParseFloat(parts[1]);
-
-    if (!width || !height)
-        return {};
-
-    return Point {*width, *height};
+    return outputSizeFrom("EACP_WESTON_OUTPUT");
 }
 
 struct TestShmBuffer
@@ -431,17 +392,8 @@ struct TestShmBuffer
 auto tCompositorIsPresentWhenRequired =
     test("Wayland/aCompositorIsPresentWhenRequired") = []
 {
-    const auto reachable = waylandCompositorReachable();
-
-    LOG("Wayland compositor: ",
-        reachable ? getEnvValue("WAYLAND_DISPLAY") : std::string {"none reached"});
-
-    if (!getEnvFlag("EACP_REQUIRE_DISPLAY"))
-        return;
-
-    check(reachable,
-          "EACP_REQUIRE_DISPLAY=1 but no Wayland compositor was reached - every "
-          "other case in this binary would have skipped and reported a pass");
+    checkDisplayPresentWhenRequired(
+        waylandCompositorReachable(), "Wayland compositor", "WAYLAND_DISPLAY");
 };
 
 auto tWindowComesUpAtItsSize = test("Wayland/windowComesUpAtItsConfiguredSize") = []

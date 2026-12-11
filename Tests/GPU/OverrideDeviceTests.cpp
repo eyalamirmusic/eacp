@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "CpuCrossCheck.h"
 #include "PrecompiledTestBlobs.h"
 
@@ -136,32 +137,18 @@ void crossCheck(OverrideKernel& kernel,
 struct GpuRun
 {
     explicit GpuRun(OverrideKernel& kernel)
-        : input(Device::shared().makeBuffer(
-              inputs().data(), threadCount * 4, BufferUsage::Storage))
-        , output(Device::shared().makeBuffer(threadCount * 4, BufferUsage::Storage))
-        , indices(Device::shared().makeBuffer(threadCount * 4, BufferUsage::Storage))
+        : input(storageBufferOf(inputs()))
+        , output(storageBufferOf(filled(threadCount, sentinel)))
+        , indices(outputBuffer<std::uint32_t>(threadCount))
     {
-        auto fill = Vector<float> {};
-        fill.resize(threadCount, sentinel);
-        output.update(fill.data(), threadCount * 4);
-
         kernel.input = input;
         kernel.output = output;
         kernel.indices = indices;
 
-        auto commands = Device::shared().makeCommandBuffer();
+        dispatchAndWait(kernel, threadCount);
 
-        {
-            auto pass = commands.beginCompute();
-            pass.dispatch(kernel, threadCount);
-        }
-
-        commands.commit();
-
-        floats.resize(threadCount);
-        uints.resize(threadCount);
-        output.read(floats.data(), threadCount * 4);
-        indices.read(uints.data(), threadCount * 4);
+        floats = readBack<float>(output, threadCount);
+        uints = readBack<std::uint32_t>(indices, threadCount);
     }
 
     bool matches(const Expected& expected) const

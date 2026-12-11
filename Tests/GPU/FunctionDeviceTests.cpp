@@ -538,7 +538,7 @@ auto tBothStages = test("FunctionDevice/bothRenderStagesCallOneFunction") = []
 
     for (auto i = 0; i < pixelCount; ++i)
         check(near(pixels[i], columns[i % targetSize]),
-              std::to_string(i) + ": " + std::to_string(pixels[i]));
+              Strings::format("{}: {}", i, pixels[i]));
 };
 
 auto tVertexCall = test("FunctionDevice/aVertexStageCallAndAFragmentDiscard") = []
@@ -557,7 +557,7 @@ auto tVertexCall = test("FunctionDevice/aVertexStageCallAndAFragmentDiscard") = 
     {
         auto drawn = i % targetSize >= targetSize / 2 && i / targetSize > 0;
         check(near(pixels[i], drawn ? 1.f : -1.f),
-              std::to_string(i) + ": " + std::to_string(pixels[i]));
+              Strings::format("{}: {}", i, pixels[i]));
     }
 };
 } // namespace FunctionDeviceTests

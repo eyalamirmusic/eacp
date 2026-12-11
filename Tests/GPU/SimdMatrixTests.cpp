@@ -1,12 +1,11 @@
+#include "Buffers.h"
 #include "CpuCrossCheck.h"
 
 #include <eacp/Core/Utils/Environment.h>
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <cstdint>
-#include <vector>
 
 // What a SIMD-group matrix has to answer with on a device: the same product a
 // scalar reference computes, out of fragments a whole SIMD group holds between
@@ -45,48 +44,26 @@ float scattered(int index, int salt)
     return (float) (((index * 37 + salt * 11) % 23) - 11) * 0.125f;
 }
 
-std::vector<float> scatteredValues(int count, int salt)
+Vector<float> scatteredValues(int count, int salt)
 {
-    auto values = std::vector<float> {};
+    auto values = Vector<float> {};
 
     for (auto i = 0; i < count; ++i)
-        values.push_back(scattered(i, salt));
+        values.add(scattered(i, salt));
 
-    return values;
-}
-
-Buffer bufferOf(const std::vector<float>& values)
-{
-    auto buffer = Device::shared().makeBuffer((int) (values.size() * sizeof(float)),
-                                              BufferUsage::Storage);
-
-    buffer.update(values.data(), (int) (values.size() * sizeof(float)));
-    return buffer;
-}
-
-Buffer outputOf(std::size_t count)
-{
-    return Device::shared().makeBuffer((int) (count * sizeof(float)),
-                                       BufferUsage::Storage);
-}
-
-std::vector<float> readBack(Buffer& buffer, std::size_t count)
-{
-    auto values = std::vector<float>(count);
-    buffer.read(values.data(), (int) (count * sizeof(float)));
     return values;
 }
 
 // C[m, n] = fill + sum over k of a[m, k] * b[n, k] - the second operand read
 // along k, which is the layout an nn.Linear weight already has.
-std::vector<float> referenceProduct(const std::vector<float>& a,
-                                    const std::vector<float>& b,
-                                    int rows,
-                                    int columns,
-                                    int inner,
-                                    float fill)
+Vector<float> referenceProduct(const Vector<float>& a,
+                               const Vector<float>& b,
+                               int rows,
+                               int columns,
+                               int inner,
+                               float fill)
 {
-    auto result = std::vector<float>((std::size_t) rows * columns);
+    auto result = Vector<float>(rows * columns);
 
     for (auto m = 0; m < rows; ++m)
         for (auto n = 0; n < columns; ++n)
@@ -94,10 +71,9 @@ std::vector<float> referenceProduct(const std::vector<float>& a,
             auto total = (double) fill;
 
             for (auto k = 0; k < inner; ++k)
-                total += (double) a[(std::size_t) m * inner + k]
-                         * (double) b[(std::size_t) n * inner + k];
+                total += (double) a[m * inner + k] * (double) b[n * inner + k];
 
-            result[(std::size_t) m * columns + n] = (float) total;
+            result[m * columns + n] = (float) total;
         }
 
     return result;
@@ -189,12 +165,12 @@ float widenedFrom(SimdMatrixElement element, std::uint16_t bits)
 // Values a sixteen-bit format cannot hold exactly - a tenth is not a dyadic
 // fraction - so a load that widened the wrong element, or the right one from
 // the wrong half of its word, lands somewhere the tolerance does not reach.
-std::vector<float> inexactValues(int count, int salt)
+Vector<float> inexactValues(int count, int salt)
 {
-    auto values = std::vector<float> {};
+    auto values = Vector<float> {};
 
     for (auto i = 0; i < count; ++i)
-        values.push_back((float) (((i * 29 + salt * 13) % 19) - 9) * 0.1f);
+        values.add((float) (((i * 29 + salt * 13) % 19) - 9) * 0.1f);
 
     return values;
 }
@@ -206,7 +182,7 @@ std::vector<float> inexactValues(int count, int salt)
 // agree with the reference to the last bit and the test would pass anyway.
 constexpr auto belowSixteenBits = 0x1p-12f;
 
-std::vector<float> finelyScatteredValues(int count, int salt)
+Vector<float> finelyScatteredValues(int count, int salt)
 {
     auto values = scatteredValues(count, salt);
 
@@ -218,12 +194,12 @@ std::vector<float> finelyScatteredValues(int count, int salt)
 
 // Two elements to a word, the low half first: the layout every packed read in
 // the EDSL already assumes, and what makes the offset count in elements.
-std::vector<std::uint32_t> packedWordsOf(const std::vector<float>& values,
-                                         SimdMatrixElement element)
+Vector<std::uint32_t> packedWordsOf(const Vector<float>& values,
+                                    SimdMatrixElement element)
 {
-    auto words = std::vector<std::uint32_t>((values.size() + 1) / 2);
+    auto words = Vector<std::uint32_t>((values.size() + 1) / 2);
 
-    for (auto i = std::size_t {}; i < values.size(); ++i)
+    for (auto i = 0; i < values.size(); ++i)
         words[i / 2] |= (std::uint32_t) narrowedTo(element, values[i])
                         << (16 * (i % 2));
 
@@ -232,34 +208,23 @@ std::vector<std::uint32_t> packedWordsOf(const std::vector<float>& values,
 
 // The same words as the float array a buffer declared float holds them in,
 // which is what the CPU binds for a packed InputBuffer.
-Vector<float> packedHostArrayOf(const std::vector<float>& values,
+Vector<float> packedHostArrayOf(const Vector<float>& values,
                                 SimdMatrixElement element)
 {
-    auto array = Vector<float> {};
-
-    for (auto word: packedWordsOf(values, element))
-        array.add(std::bit_cast<float>(word));
-
-    return array;
+    return asFloats(packedWordsOf(values, element));
 }
 
-Buffer packedBufferOf(const std::vector<float>& values, SimdMatrixElement element)
+Buffer packedBufferOf(const Vector<float>& values, SimdMatrixElement element)
 {
-    auto words = packedWordsOf(values, element);
-    auto bytes = (int) (words.size() * sizeof(std::uint32_t));
-    auto buffer = Device::shared().makeBuffer(bytes, BufferUsage::Storage);
-
-    buffer.update(words.data(), bytes);
-    return buffer;
+    return storageBufferOf(packedWordsOf(values, element));
 }
 
-std::vector<float> roundTripped(const std::vector<float>& values,
-                                SimdMatrixElement element)
+Vector<float> roundTripped(const Vector<float>& values, SimdMatrixElement element)
 {
-    auto widened = std::vector<float> {};
+    auto widened = Vector<float> {};
 
     for (auto value: values)
-        widened.push_back(widenedFrom(element, narrowedTo(element, value)));
+        widened.add(widenedFrom(element, narrowedTo(element, value)));
 
     return widened;
 }
@@ -441,56 +406,51 @@ float toleranceFor(int inner)
     return 2.0e-4f * (float) inner;
 }
 
-template <typename Values>
-void checkMatches(const Values& values,
-                  const std::vector<float>& expected,
+void checkMatches(const Vector<float>& values,
+                  const Vector<float>& expected,
                   float tolerance,
                   const char* backend = "gpu")
 {
-    check((std::size_t) values.size() == expected.size(), backend);
+    check(values.size() == expected.size(), backend);
 
     auto worst = 0.f;
 
-    for (auto i = std::size_t {}; i < expected.size(); ++i)
-        worst = std::max(worst, std::abs(values[(int) i] - expected[i]));
+    for (auto i = 0; i < expected.size(); ++i)
+        worst = std::max(worst, std::abs(values[i] - expected[i]));
 
     check(worst <= tolerance, backend);
 }
 
-Vector<float> hostArray(const std::vector<float>& values)
+Vector<float> firstElements(const Vector<float>& values, int count)
 {
-    auto array = Vector<float> {};
-
-    for (auto value: values)
-        array.add(value);
-
-    return array;
+    auto first = Vector<float> {};
+    first.assign(values.begin(), values.begin() + count);
+    return first;
 }
 
 // The blocked product run once over one shape on both backends, the first
 // `checkedRows` rows of what each wrote compared with `expected`.
-void checkTiledProduct(const std::vector<float>& a,
-                       const std::vector<float>& b,
+void checkTiledProduct(const Vector<float>& a,
+                       const Vector<float>& b,
                        int rows,
                        int columns,
                        int inner,
                        int checkedRows,
-                       const std::vector<float>& expected)
+                       const Vector<float>& expected)
 {
     auto kernel = TiledProduct {};
     kernel.setShape(rows, columns, inner);
 
     CrossCheck {kernel}
-        .input(kernel.a, hostArray(a))
-        .input(kernel.b, hostArray(b))
+        .input(kernel.a, a)
+        .input(kernel.b, b)
         .output(kernel.output, rows * columns)
         .run(TiledProduct::gridWidth(columns),
              TiledProduct::gridHeight(rows),
              [&](const Readback& readback)
              {
-                 const auto& written = readback.floats(kernel.output);
-                 auto checked = std::vector<float>(
-                     written.begin(), written.begin() + checkedRows * columns);
+                 auto checked = firstElements(readback.floats(kernel.output),
+                                              checkedRows * columns);
 
                  checkMatches(
                      checked, expected, toleranceFor(inner), readback.name());
@@ -509,20 +469,19 @@ auto tOneFragmentProduct =
     // The kernel's fragments are read row-major, so the second operand's rows
     // are the product's inner index - a plain row-by-column product, unlike the
     // blocked one below, whose second operand is read along k.
-    auto expected = std::vector<float>(fragmentElements, accumulatorFill);
+    auto expected = filled(fragmentElements, accumulatorFill);
 
     for (auto m = 0; m < fragment; ++m)
         for (auto n = 0; n < fragment; ++n)
             for (auto k = 0; k < fragment; ++k)
-                expected[(std::size_t) m * fragment + n] +=
-                    a[(std::size_t) m * fragment + k]
-                    * b[(std::size_t) k * fragment + n];
+                expected[m * fragment + n] +=
+                    a[m * fragment + k] * b[k * fragment + n];
 
     auto kernel = FragmentProduct {};
 
     CrossCheck {kernel}
-        .input(kernel.a, hostArray(a))
-        .input(kernel.b, hostArray(b))
+        .input(kernel.a, a)
+        .input(kernel.b, b)
         .output(kernel.output, fragmentElements)
         .run(ComputeProgram::simdWidth,
              [&](const Readback& readback)
@@ -594,7 +553,7 @@ auto tTiledProductAtEncoderShape =
     auto a = scatteredValues(rows * inner, 13);
     auto b = scatteredValues(columns * inner, 17);
 
-    auto strip = std::vector<float>(a.begin(), a.begin() + checkedRows * inner);
+    auto strip = firstElements(a, checkedRows * inner);
     auto expected = referenceProduct(strip, b, checkedRows, columns, inner, 0.f);
 
     checkTiledProduct(a, b, rows, columns, inner, checkedRows, expected);
@@ -614,11 +573,11 @@ namespace
 // The CPU half runs whatever the device answers and is bound by hand: the
 // packed operand is the float array holding its words.
 Vector<float> packedProductOnCpu(SimdMatrixElement element,
-                                 const std::vector<float>& a,
-                                 const std::vector<float>& b)
+                                 const Vector<float>& a,
+                                 const Vector<float>& b)
 {
     auto kernel = PackedFragmentProduct {element};
-    auto left = hostArray(a);
+    auto left = a;
     auto right = packedHostArrayOf(b, element);
     auto result = filled(fragmentElements, 0.f);
 
@@ -650,14 +609,13 @@ void checkPackedFragmentProduct(SimdMatrixElement element)
     auto b = inexactValues(fragmentElements, 23);
 
     auto stored = roundTripped(b, element);
-    auto expected = std::vector<float>(fragmentElements, accumulatorFill);
+    auto expected = filled(fragmentElements, accumulatorFill);
 
     for (auto m = 0; m < fragment; ++m)
         for (auto n = 0; n < fragment; ++n)
             for (auto k = 0; k < fragment; ++k)
-                expected[(std::size_t) m * fragment + n] +=
-                    a[(std::size_t) m * fragment + k]
-                    * stored[(std::size_t) k * fragment + n];
+                expected[m * fragment + n] +=
+                    a[m * fragment + k] * stored[k * fragment + n];
 
     checkMatches(
         packedProductOnCpu(element, a, b), expected, toleranceFor(fragment), "cpu");
@@ -665,9 +623,9 @@ void checkPackedFragmentProduct(SimdMatrixElement element)
     if (!holdsPackedFragmentsNatively(element))
         return;
 
-    auto left = bufferOf(a);
+    auto left = storageBufferOf(a);
     auto right = packedBufferOf(b, element);
-    auto result = outputOf(fragmentElements);
+    auto result = outputBuffer<float>(fragmentElements);
 
     auto kernel = PackedFragmentProduct {element};
     kernel.a = left;
@@ -678,17 +636,10 @@ void checkPackedFragmentProduct(SimdMatrixElement element)
     check(kernel.fitsPackedSimdMatrix(device));
     check(kernel.isValid());
 
-    auto commands = device.makeCommandBuffer();
-
-    {
-        auto pass = commands.beginCompute();
-        pass.dispatch(kernel, ComputeProgram::simdWidth);
-    }
-
-    commands.commit();
+    dispatchAndWait(kernel, ComputeProgram::simdWidth);
 
     checkMatches(
-        readBack(result, fragmentElements), expected, toleranceFor(fragment));
+        readBack<float>(result, fragmentElements), expected, toleranceFor(fragment));
 }
 
 // Whether prepare() has a refusal to make here at all. A packed fragment is a
@@ -796,12 +747,12 @@ auto tRefusedKernelDispatchesNothing =
     if (!packedFragmentsCanBeRefused(kernel))
         return;
 
-    auto a = bufferOf(scatteredValues(fragmentElements, 31));
+    auto a = storageBufferOf(scatteredValues(fragmentElements, 31));
     auto b = packedBufferOf(inexactValues(fragmentElements, 37),
                             SimdMatrixElement::BFloat16);
 
-    auto untouched = std::vector<float>(fragmentElements, 7.5f);
-    auto result = bufferOf(untouched);
+    auto untouched = filled(fragmentElements, 7.5f);
+    auto result = storageBufferOf(untouched);
 
     kernel.a = a;
     kernel.b = b;
@@ -810,16 +761,9 @@ auto tRefusedKernelDispatchesNothing =
 
     check(!kernel.isValid());
 
-    auto commands = device.makeCommandBuffer();
+    dispatchAndWait(kernel, ComputeProgram::simdWidth);
 
-    {
-        auto pass = commands.beginCompute();
-        pass.dispatch(kernel, ComputeProgram::simdWidth);
-    }
-
-    commands.commit();
-
-    checkMatches(readBack(result, fragmentElements), untouched, 0.f);
+    checkMatches(readBack<float>(result, fragmentElements), untouched, 0.f);
 };
 
 // Whether the float operand of a mixed product is narrowed to the packed
@@ -837,16 +781,14 @@ auto tRefusedKernelDispatchesNothing =
 auto tMixedProductKeepsTheFloatOperand =
     test("SimdMatrix/aMixedProductDoesNotNarrowTheFloatOperand") = []
 {
-    auto& device = Device::shared();
-
     for (auto element: {SimdMatrixElement::Half, SimdMatrixElement::BFloat16})
     {
-        auto a = std::vector<float>(fragmentElements, 1.f + belowSixteenBits);
-        auto b = std::vector<float>(fragmentElements, 1.f);
+        auto a = filled(fragmentElements, 1.f + belowSixteenBits);
+        auto b = filled(fragmentElements, 1.f);
 
         auto kept = accumulatorFill + (float) fragment * (1.f + belowSixteenBits);
         auto narrowed = accumulatorFill + (float) fragment;
-        auto expected = std::vector<float>(fragmentElements, kept);
+        auto expected = filled(fragmentElements, kept);
 
         check(std::abs(kept - narrowed) > 1.0e-3f);
         checkMatches(packedProductOnCpu(element, a, b), expected, 1.0e-5f, "cpu");
@@ -854,9 +796,9 @@ auto tMixedProductKeepsTheFloatOperand =
         if (!holdsPackedFragmentsNatively(element))
             continue;
 
-        auto left = bufferOf(a);
+        auto left = storageBufferOf(a);
         auto right = packedBufferOf(b, element);
-        auto result = outputOf(fragmentElements);
+        auto result = outputBuffer<float>(fragmentElements);
 
         auto kernel = PackedFragmentProduct {element};
         kernel.a = left;
@@ -866,15 +808,8 @@ auto tMixedProductKeepsTheFloatOperand =
 
         check(kernel.isValid());
 
-        auto commands = device.makeCommandBuffer();
+        dispatchAndWait(kernel, ComputeProgram::simdWidth);
 
-        {
-            auto pass = commands.beginCompute();
-            pass.dispatch(kernel, ComputeProgram::simdWidth);
-        }
-
-        commands.commit();
-
-        checkMatches(readBack(result, fragmentElements), expected, 1.0e-5f);
+        checkMatches(readBack<float>(result, fragmentElements), expected, 1.0e-5f);
     }
 };

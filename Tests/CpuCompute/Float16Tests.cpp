@@ -382,7 +382,7 @@ void expectRoundedTwins(const Vector<std::uint16_t>& halves,
     }
 
     check(agreeing == halves.size(),
-          "element " + std::to_string(firstMiss) + " is not its f32 twin rounded",
+          Strings::format("element {} is not its f32 twin rounded", firstMiss),
           location);
 }
 

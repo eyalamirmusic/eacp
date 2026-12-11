@@ -193,8 +193,8 @@ Dialects arrayDialects()
 
 Dialects volumeDialects(int depth)
 {
-    const auto w = "(float(column) + 0.5) / " + std::to_string(depth) + ".0";
-    const auto wgslW = "(f32(column) + 0.5) / " + std::to_string(depth) + ".0";
+    const auto w = Strings::format("(float(column) + 0.5) / {}.0", depth);
+    const auto wgslW = Strings::format("(f32(column) + 0.5) / {}.0", depth);
 
     return {"texture3d<float>",
             "image.sample(imageSampler, float3(0.5, 0.5, " + w + "))",
@@ -289,16 +289,6 @@ std::uint32_t texelValue(int slice, int level, int index)
 std::uint32_t sliceColor(int slice)
 {
     return texelValue(slice, 0, 0);
-}
-
-Vector<std::uint32_t> filled(int count, std::uint32_t value)
-{
-    auto values = Vector<std::uint32_t> {};
-
-    for (auto index = 0; index < count; ++index)
-        values.add(value);
-
-    return values;
 }
 
 Vector<std::uint32_t> levelTexels(int slice, int level, int count)

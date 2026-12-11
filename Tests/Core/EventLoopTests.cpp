@@ -355,14 +355,14 @@ auto tRunForZeroRunsQueuedCallbacks =
     test("EventLoop/runFor/zeroTimeoutRunsACallbackQueuedBefore") = []
 {
     auto misses = countShortRunForMisses(eacp::Time::MS {0});
-    check(misses == 0, std::to_string(misses) + " of 50 callbacks skipped");
+    check(misses == 0, eacp::Strings::format("{} of 50 callbacks skipped", misses));
 };
 
 auto tRunForOneMsRunsQueuedCallbacks =
     test("EventLoop/runFor/oneMillisecondRunsACallbackQueuedBefore") = []
 {
     auto misses = countShortRunForMisses(eacp::Time::MS {1});
-    check(misses == 0, std::to_string(misses) + " of 50 callbacks skipped");
+    check(misses == 0, eacp::Strings::format("{} of 50 callbacks skipped", misses));
 };
 
 // With no run() to take it, a quit that stopped a nested pump must not stay

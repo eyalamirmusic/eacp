@@ -83,18 +83,14 @@ int reportRuntimeThreadsLeft(bool throughRunFor, int argc, char* argv[])
     else
         eacp::Apps::runConsole(argc, argv, [] { return 0; });
 
-    std::printf("runtime threads left: %d\n", countNewRuntimeThreads(before));
+    eacp::Console::print(eacp::Strings::format("runtime threads left: {}",
+                                               countNewRuntimeThreads(before)));
     return 0;
 }
 
 int runUntilQuit()
 {
-    eacp::Threads::callAsync(
-        []
-        {
-            std::printf("%s\n", loopRunningLine);
-            std::fflush(stdout);
-        });
+    eacp::Threads::callAsync([] { eacp::Console::print(loopRunningLine); });
 
     eacp::Threads::getEventLoop().run();
     return quitExitCode;
@@ -194,8 +190,7 @@ int startAChildThenExit()
     if (!readUntilLoopRuns(readEnd.get()))
         return 1;
 
-    std::printf("child %lu\n", info.dwProcessId);
-    std::fflush(stdout);
+    eacp::Console::print(eacp::Strings::concat("child ", info.dwProcessId));
 
     waitForInputToClose();
     return 0;
@@ -223,8 +218,8 @@ int reportHandlesAcrossDetach()
     passOfTheLoop();
     auto again = handleCount();
 
-    std::printf(
-        "handles watching %d detached %d again %d\n", watching, detached, again);
+    eacp::Console::print(eacp::Strings::format(
+        "handles watching {} detached {} again {}", watching, detached, again));
     return 0;
 }
 

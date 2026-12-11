@@ -1,4 +1,5 @@
-#include "Common.h"
+#include "Buffers.h"
+#include "CommandBufferCommon.h"
 
 #include <string>
 
@@ -19,27 +20,6 @@ namespace CommandBufferTimingTests
 namespace
 {
 constexpr auto elementCount = 1 << 14;
-
-struct RampKernel final : ComputeProgram
-{
-    RampKernel() { compile(); }
-
-    void define() override
-    {
-        auto i = threadId();
-        write(output, i, toFloat(i) * 0.5f);
-    }
-
-    Uniform<OutputBuffer> output;
-
-    EACP_SHADER(output)
-};
-
-Buffer makeOutput()
-{
-    return Device::shared().makeBuffer((int) sizeof(float) * elementCount,
-                                       BufferUsage::Storage);
-}
 
 // The bounds a measurement can be held to. The buffer's own total needs no
 // counters and is reported everywhere; the breakdown needs them, and is asked
@@ -107,7 +87,7 @@ struct HeavyRampKernel final : ComputeProgram
 // Honeykrisp writes a pass's start timestamp after its first dispatch, so the
 // heavy-first pass measures as short as the light kernel.
 bool passStartPrecedesItsFirstDispatch(Device& device,
-                                       RampKernel& light,
+                                       HalfRampKernel& light,
                                        HeavyRampKernel& heavy)
 {
     auto commands = device.makeCommandBuffer();
@@ -145,10 +125,10 @@ auto tLabelledPassesComeBack =
     if (!device.isValid())
         return;
 
-    auto first = makeOutput();
-    auto second = makeOutput();
+    auto first = outputBuffer<float>(elementCount);
+    auto second = outputBuffer<float>(elementCount);
 
-    auto kernel = RampKernel {};
+    auto kernel = HalfRampKernel {};
     kernel.prepare();
 
     auto commands = device.makeCommandBuffer();
@@ -188,9 +168,9 @@ auto tUnlabelledPassIsNotTimed =
     if (!device.isValid())
         return;
 
-    auto output = makeOutput();
+    auto output = outputBuffer<float>(elementCount);
 
-    auto kernel = RampKernel {};
+    auto kernel = HalfRampKernel {};
     kernel.output = output;
     kernel.prepare();
 
@@ -227,9 +207,9 @@ auto tAsyncCommitReportsToo = test("CommandBufferTiming/asyncCommitReportsToo") 
     if (!device.isValid())
         return;
 
-    auto output = makeOutput();
+    auto output = outputBuffer<float>(elementCount);
 
-    auto kernel = RampKernel {};
+    auto kernel = HalfRampKernel {};
     kernel.output = output;
     kernel.prepare();
 
@@ -266,9 +246,9 @@ auto tUntimedBufferReportsNothing =
     if (!device.isValid())
         return;
 
-    auto output = makeOutput();
+    auto output = outputBuffer<float>(elementCount);
 
-    auto kernel = RampKernel {};
+    auto kernel = HalfRampKernel {};
     kernel.output = output;
     kernel.prepare();
 
@@ -300,9 +280,9 @@ auto tSharesSumToTheBuffer = test("CommandBufferTiming/sharesSumToTheBuffer") = 
     constexpr auto heavyPass = 2;
     constexpr auto attempts = 4;
 
-    auto output = makeOutput();
+    auto output = outputBuffer<float>(elementCount);
 
-    auto light = RampKernel {};
+    auto light = HalfRampKernel {};
     light.output = output;
     light.prepare();
 
@@ -318,7 +298,7 @@ auto tSharesSumToTheBuffer = test("CommandBufferTiming/sharesSumToTheBuffer") = 
 
         for (auto index = 0; index < passCount; ++index)
         {
-            auto pass = commands.beginCompute("pass" + std::to_string(index));
+            auto pass = commands.beginCompute(Strings::concat("pass", index));
 
             if (index == heavyPass)
                 pass.dispatch(heavy, elementCount);

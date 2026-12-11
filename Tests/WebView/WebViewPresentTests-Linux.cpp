@@ -123,10 +123,14 @@ std::string describe(const std::string& what,
 
     const auto& centre = pixels->centre;
 
-    return what + " (read " + std::to_string(pixels->width) + "x"
-           + std::to_string(pixels->height) + ", BGRA " + std::to_string(centre[0])
-           + "," + std::to_string(centre[1]) + "," + std::to_string(centre[2]) + ","
-           + std::to_string(centre[3]) + ")";
+    return Strings::format("{} (read {}x{}, BGRA {},{},{},{})",
+                           what,
+                           pixels->width,
+                           pixels->height,
+                           centre[0],
+                           centre[1],
+                           centre[2],
+                           centre[3]);
 }
 
 struct ShownPage

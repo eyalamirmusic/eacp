@@ -14,7 +14,6 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 #include <limits>
 #include <numbers>
@@ -86,15 +85,16 @@ void noPreparation() {}
 
 void printHeader(const char* what, const char* unit)
 {
-    std::printf("  %-34s %9s | %11s %11s %8s | %9s %9s | %9s\n",
-                what,
-                unit,
-                "interp ms",
-                "hand ms",
-                "ratio",
-                "interp ns",
-                "hand ns",
-                "footprint");
+    Console::print(
+        Strings::format("  {:<34} {:>9} | {:>11} {:>11} {:>8} | {:>9} {:>9} | {:>9}",
+                        what,
+                        unit,
+                        "interp ms",
+                        "hand ms",
+                        "ratio",
+                        "interp ns",
+                        "hand ns",
+                        "footprint"));
 }
 
 void printRow(const char* name,
@@ -106,16 +106,17 @@ void printRow(const char* name,
 {
     auto perItem = [&](double ms) { return ms * 1e6 / (double) items; };
 
-    std::printf("  %-34s %9lld | %11.3f %11.3f %7.2fx | %9.2f %9.2f | %8.1fK%s\n",
-                name,
-                items,
-                interpreted.median,
-                handWritten.median,
-                interpreted.median / handWritten.median,
-                perItem(interpreted.median),
-                perItem(handWritten.median),
-                (double) footprint / 1024.0,
-                same ? "" : "   <-- MISMATCH");
+    Console::print(Strings::format(
+        "  {:<34} {:9} | {:11.3f} {:11.3f} {:7.2f}x | {:9.2f} {:9.2f} | {:8.1f}K{}",
+        name,
+        items,
+        interpreted.median,
+        handWritten.median,
+        interpreted.median / handWritten.median,
+        perItem(interpreted.median),
+        perItem(handWritten.median),
+        (double) footprint / 1024.0,
+        same ? "" : "   <-- MISMATCH"));
 
     if (!same)
         ++gMismatches;
@@ -123,12 +124,12 @@ void printRow(const char* name,
 
 bool reportIfDifferent(const char* name, int index, std::uint32_t a, std::uint32_t b)
 {
-    std::printf("  !! %s: first difference at %d (interpreter 0x%08x, hand-written "
-                "0x%08x)\n",
-                name,
-                index,
-                a,
-                b);
+    Console::print(Strings::format(
+        "  !! {}: first difference at {} (interpreter 0x{:08x}, hand-written 0x{:08x})",
+        name,
+        index,
+        a,
+        b));
     return false;
 }
 
@@ -379,7 +380,7 @@ void benchStreamOnThreads(const std::string& name,
 
     gSink += std::bit_cast<std::uint32_t>(interpreted[streamCount / 3]);
 
-    auto label = name + " x" + std::to_string(threads);
+    auto label = Strings::format("{} x{}", name, threads);
     printRow(label.c_str(),
              streamCount,
              crewTime,
@@ -398,7 +399,8 @@ void benchStream(
 
     if (!executor.isValid())
     {
-        std::printf("  %-34s invalid plan: %s\n", name, executor.reason().c_str());
+        Console::print(
+            Strings::format("  {:<34} invalid plan: {}", name, executor.reason()));
         ++gMismatches;
         return;
     }
@@ -429,14 +431,16 @@ void benchStream(
 
 void benchStreams(PlanOptions options)
 {
-    std::printf("stream kernels, %d elements, batches of up to %d lanes:\n",
-                streamCount,
-                options.targetBatchLanes);
+    Console::print(
+        Strings::format("stream kernels, {} elements, batches of up to {} lanes:",
+                        streamCount,
+                        options.targetBatchLanes));
 
     if (crewSize() > 1)
-        std::printf("(a row ending xN splits the groups over N threads through "
-                    "dispatchGroups, the threads made outside the timed runs; its "
-                    "ratio is against the single-threaded loop)\n");
+        Console::print(
+            "(a row ending xN splits the groups over N threads through "
+            "dispatchGroups, the threads made outside the timed runs; its "
+            "ratio is against the single-threaded loop)");
 
     printHeader("kernel", "elements");
 
@@ -907,7 +911,8 @@ bool sameRuns(const char* name, const BinArrays& interpreted, const BinArrays& h
     {
         if (!(runOf(interpreted, tile) == runOf(hand, tile)))
         {
-            std::printf("  !! %s: tile %d holds different segments\n", name, tile);
+            Console::print(Strings::format(
+                "  !! {}: tile {} holds different segments", name, tile));
             return false;
         }
     }
@@ -925,7 +930,8 @@ void benchScene(const char* name, const Scene& scene)
 
     if (!executor.isValid())
     {
-        std::printf("  %-34s invalid plan: %s\n", name, executor.reason().c_str());
+        Console::print(
+            Strings::format("  {:<34} invalid plan: {}", name, executor.reason()));
         ++gMismatches;
         return;
     }
@@ -980,8 +986,10 @@ void benchScene(const char* name, const Scene& scene)
 
 void benchBinning()
 {
-    std::printf("\nBinKernel over the PathBench scene (scale %.0f), per segment:\n",
-                (double) pathScale);
+    Console::print(
+        Strings::format("\nBinKernel over the PathBench scene (scale {:.0f}), per "
+                        "segment:",
+                        (double) pathScale));
     printHeader("path / pass", "segments");
 
     auto cases = pathBenchCases();
@@ -1009,7 +1017,7 @@ void sweepBatchWidths()
 {
     for (auto lanes: {64, 256, 512, 1024, 2048, 4096})
     {
-        std::printf("\n");
+        Console::print("");
         benchStreams(PlanOptions {lanes, std::numeric_limits<std::size_t>::max()});
     }
 }
@@ -1027,12 +1035,12 @@ int main(int argc, char** argv)
         return *code;
 
 #if !defined(NDEBUG)
-    std::printf("Note: a Debug build -- the executor is always optimised, but "
-                "build Release for representative numbers.\n\n");
+    Console::print("Note: a Debug build -- the executor is always optimised, but "
+                   "build Release for representative numbers.\n");
 #endif
 
-    std::printf("eacp-cpu-compute benchmark | interpreter vs hand-written C++, "
-                "median of runs\n\n");
+    Console::print("eacp-cpu-compute benchmark | interpreter vs hand-written C++, "
+                   "median of runs\n");
 
     benchStreams(PlanOptions {});
 
@@ -1042,17 +1050,18 @@ int main(int argc, char** argv)
 #if EACP_BENCH_PATHS
     benchBinning();
 #else
-    std::printf("\nBinKernel skipped: this build has no eacp-gpuwidgets.\n");
+    Console::print("\nBinKernel skipped: this build has no eacp-gpuwidgets.");
 #endif
 
-    std::printf("\nchecksum %llu\n", static_cast<unsigned long long>(gSink));
+    Console::print(
+        Strings::format("\nchecksum {}", static_cast<std::uint64_t>(gSink)));
 
     if (gMismatches > 0)
     {
-        std::printf("\n%d MISMATCH%s between the interpreter and the hand-written "
-                    "loops\n",
-                    gMismatches,
-                    gMismatches == 1 ? "" : "ES");
+        Console::print(Strings::format(
+            "\n{} MISMATCH{} between the interpreter and the hand-written loops",
+            gMismatches,
+            gMismatches == 1 ? "" : "ES"));
         return 1;
     }
 

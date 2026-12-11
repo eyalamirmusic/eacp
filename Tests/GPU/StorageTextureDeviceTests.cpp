@@ -355,7 +355,7 @@ auto tReadModifyWrite =
     heights.read(values.data());
 
     for (auto i = 0; i < texelsPerImage; ++i)
-        check(values[i] == seed[i] * 2.f + 1.5f, std::to_string(i));
+        check(values[i] == seed[i] * 2.f + 1.5f, Strings::toString(i));
 };
 
 auto tReadModifyWriteColour = test(
@@ -470,8 +470,7 @@ auto tLayers =
     constexpr auto layerCount = 3;
     const auto shape = Shape {TextureType::TwoDArray, layerCount};
 
-    auto tallySeed = Vector<std::uint32_t> {};
-    tallySeed.resize(texelsPerImage * layerCount, 4u);
+    auto tallySeed = filled(texelsPerImage * layerCount, 4u);
 
     auto layers = makeTexture(TextureFormat::RGBA32Float, shape);
     auto tally = makeTexture(TextureFormat::R32Uint, shape, tallySeed.data());
@@ -507,8 +506,7 @@ auto tVolume =
     constexpr auto depth = 2;
     const auto shape = Shape {TextureType::ThreeD, 1, depth};
 
-    auto depthSeed = Vector<float> {};
-    depthSeed.resize(texelsPerImage * depth, 0.25f);
+    auto depthSeed = filled(texelsPerImage * depth, 0.25f);
 
     auto colours = makeTexture(TextureFormat::RGBA8Unorm, shape);
     auto depths = makeTexture(TextureFormat::R32Float, shape, depthSeed.data());
@@ -552,7 +550,7 @@ auto tCubeFaces =
         const auto bytes = readImage<std::uint8_t>(cube, face, 4);
 
         for (auto i = 0; i < texelsPerImage; ++i)
-            check(bytes[i * 4] == face * 10, "face " + std::to_string(face));
+            check(bytes[i * 4] == face * 10, Strings::concat("face ", face));
     }
 };
 
@@ -732,6 +730,6 @@ auto tFragmentRead =
     check(runFrame(draw).isValid());
 
     for (auto i = 0; i < texelsPerImage; ++i)
-        check(bytes[i * 4] == ids[i], std::to_string(i));
+        check(bytes[i * 4] == ids[i], Strings::toString(i));
 };
 } // namespace StorageTextureDeviceTests

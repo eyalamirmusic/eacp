@@ -600,7 +600,7 @@ auto tDeviceChainDrawsLikeCpu =
 
     for (auto scale: {1.f, 2.f})
     {
-        auto label = " at " + std::to_string((int) scale) + "x";
+        auto label = Strings::format(" at {}x", (int) scale);
 
         auto full = drawThrough(host, shown, reference, 64.f, scale);
         auto fullCached = drawThrough(host, shown, cached, 64.f, scale);
@@ -611,8 +611,9 @@ auto tDeviceChainDrawsLikeCpu =
         auto smallCached = drawThrough(host, shown, cached, 13.f, scale);
 
         check(largestDifference(small, smallCached) <= 1,
-              "minified, " + std::to_string(largestDifference(small, smallCached))
-                  + " apart" + label);
+              Strings::format("minified, {} apart{}",
+                              largestDifference(small, smallCached),
+                              label));
     }
 };
 
@@ -671,8 +672,8 @@ auto tUncutEdgesKeepTheirAlpha =
         auto reference = drawCut(host, cut, far, scale);
 
         check(largestDifference(uncut, reference) == 0,
-              "at " + std::to_string(scale) + "x, "
-                  + std::to_string(largestDifference(uncut, reference)) + " apart");
+              Strings::format(
+                  "at {}x, {} apart", scale, largestDifference(uncut, reference)));
     }
 };
 
@@ -815,7 +816,7 @@ auto tWhiteTintIsNothing = test("ImageBatch/aWhiteTintDrawsThePictureAsItIs") = 
     auto tinted = renderStyled(picture, {.tint = Color::white()});
 
     check(largestDifference(plain, tinted) == 0,
-          std::to_string(largestDifference(plain, tinted)) + " apart");
+          Strings::concat(largestDifference(plain, tinted), " apart"));
 };
 
 auto tRedTint = test("ImageBatch/aRedTintKeepsTheRedChannelAlone") = []
