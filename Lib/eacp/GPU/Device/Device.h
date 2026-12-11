@@ -11,9 +11,11 @@
 #include "../Timing/FrameTimer.h"
 
 #include <eacp/Core/Threads/ThreadUtils.h>
+#include <eacp/Core/Utils/Containers.h>
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <typeinfo>
 
@@ -74,6 +76,23 @@ public:
     Buffer makeBuffer(const T (&array)[N], BufferUsage usage = BufferUsage::Vertex)
     {
         return makeBuffer(array, (std::int64_t) sizeof(array), usage);
+    }
+
+    // A buffer holding a copy of the elements, sizeof(T) bytes each.
+    template <typename T>
+    Buffer makeBuffer(std::span<const T> elements,
+                      BufferUsage usage = BufferUsage::Vertex)
+    {
+        return makeBuffer(
+            elements.data(), (std::int64_t) elements.size_bytes(), usage);
+    }
+
+    template <typename T>
+    Buffer makeBuffer(const Vector<T>& elements,
+                      BufferUsage usage = BufferUsage::Vertex)
+    {
+        return makeBuffer(std::span<const T> {elements.data(), elements.getSize()},
+                          usage);
     }
 
     // An uninitialised buffer of the given size, e.g. a compute output target.
