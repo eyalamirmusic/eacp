@@ -17,7 +17,8 @@ int currentLoadCount()
 
 int bumpLoadCount()
 {
-    eacp::setEnv("EACP_TEST_PLUGIN_LOADS", std::to_string(currentLoadCount() + 1));
+    eacp::setEnv("EACP_TEST_PLUGIN_LOADS",
+                 eacp::Strings::toString(currentLoadCount() + 1));
 
     return 0;
 }

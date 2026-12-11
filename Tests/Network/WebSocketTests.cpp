@@ -213,7 +213,7 @@ auto tTextEcho = test("WebSocket/echoesTextAndKeepsTheOrderOfABurst") = []
     check(record.messages[0].type == MessageType::text);
 
     for (auto i = 0; i < burst; ++i)
-        connection->send("m" + std::to_string(i));
+        connection->send(eacp::Strings::concat("m", i));
 
     auto allBack = [&] { return record.messages.size() == burst + 1; };
     check(webSocketPumpUntil(allBack));
@@ -221,7 +221,8 @@ auto tTextEcho = test("WebSocket/echoesTextAndKeepsTheOrderOfABurst") = []
     auto inOrder = true;
 
     for (auto i = 0; i < burst; ++i)
-        inOrder = inOrder && record.messages[i + 1].data == "m" + std::to_string(i);
+        inOrder =
+            inOrder && record.messages[i + 1].data == eacp::Strings::concat("m", i);
 
     check(inOrder);
     check(!record.offMessageThread);

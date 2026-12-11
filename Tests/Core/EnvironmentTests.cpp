@@ -17,7 +17,7 @@ constexpr auto flagVariableName = "EACP_ENVIRONMENT_FLAG_UNDER_TEST";
 
 std::string getRaceVariableName(int index)
 {
-    return variableNamePrefix + std::to_string(index);
+    return Strings::concat(variableNamePrefix, index);
 }
 
 std::optional<bool> readFlagAs(std::optional<std::string_view> value)

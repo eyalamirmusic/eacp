@@ -428,9 +428,9 @@ auto tLinear = test("InterpolationDevice/linearSkipsThePerspectiveDivide") = []
             const auto* pixel = pixels.data() + (y * targetSize + x) * 4;
             const auto t = ((float) x + 0.5f) / (float) targetSize;
 
-            check(near(pixel[0], perspectiveAt(t)), std::to_string(pixel[0]));
-            check(near(pixel[1], perspectiveAt(t)), std::to_string(pixel[1]));
-            check(near(pixel[2], t), std::to_string(pixel[2]));
+            check(near(pixel[0], perspectiveAt(t)), Strings::format("{}", pixel[0]));
+            check(near(pixel[1], perspectiveAt(t)), Strings::format("{}", pixel[1]));
+            check(near(pixel[2], t), Strings::format("{}", pixel[2]));
         }
     }
 };
@@ -449,10 +449,11 @@ auto tFlat = test("InterpolationDevice/flatTakesEachTrianglesFirstVertex") = []
     check(values.allWhole);
 
     for (auto value = 0; value < (int) values.seen.size(); ++value)
-        check(values.seen[value] == (value % 10 == 0), std::to_string(value));
+        check(values.seen[value] == (value % 10 == 0), Strings::toString(value));
 
     for (auto id: values.vertexIds)
-        check(id == 0.f || id == 3.f || id == 6.f || id == 9.f, std::to_string(id));
+        check(id == 0.f || id == 3.f || id == 6.f || id == 9.f,
+              Strings::format("{}", id));
 };
 
 // Triangle 0 of the strip is vertices 0, 1, 2 and triangle 1 is 1, 2, 3, wound
@@ -475,7 +476,7 @@ auto tStrip = test("InterpolationDevice/aStripsTriangleTakesItsFirstVertex") = [
     check(!values.seen[4]);
 
     for (auto id: values.vertexIds)
-        check(id == 0.f || id == 1.f, std::to_string(id));
+        check(id == 0.f || id == 1.f, Strings::format("{}", id));
 };
 
 auto tCentroid = test("InterpolationDevice/centroidStaysInsideThePrimitive") = []
@@ -488,9 +489,9 @@ auto tCentroid = test("InterpolationDevice/centroidStaysInsideThePrimitive") = [
 
     const auto pixels = drawMultisampled(program);
 
-    check(largest(pixels, 0) >= 60, std::to_string(largest(pixels, 0)));
-    check(largest(pixels, 1) <= 2, std::to_string(largest(pixels, 1)));
-    check(largest(pixels, 2) <= 2, std::to_string(largest(pixels, 2)));
+    check(largest(pixels, 0) >= 60, Strings::toString(largest(pixels, 0)));
+    check(largest(pixels, 1) <= 2, Strings::toString(largest(pixels, 1)));
+    check(largest(pixels, 2) <= 2, Strings::toString(largest(pixels, 2)));
 };
 
 auto tSampleRateQuery =
@@ -536,8 +537,8 @@ auto tSample = test("InterpolationDevice/sampleInterpolatesAtEachSample") = []
     centroid.setVertices(fullQuad);
     const auto atCentroid = drawMultisampled(centroid);
 
-    check(largest(atCentre, 0) <= 2, std::to_string(largest(atCentre, 0)));
-    check(smallest(atSamples, 0) >= 20, std::to_string(smallest(atSamples, 0)));
+    check(largest(atCentre, 0) <= 2, Strings::toString(largest(atCentre, 0)));
+    check(smallest(atSamples, 0) >= 20, Strings::toString(smallest(atSamples, 0)));
 
     // A pixel the quad covers whole has its centroid at its centre; only the
     // two along the shared diagonal are covered in part by each triangle.
@@ -549,7 +550,7 @@ auto tSample = test("InterpolationDevice/sampleInterpolatesAtEachSample") = []
                 && atCentroid[(y * msaaSize + x) * 4] > 2)
                 ++awayFromTheDiagonal;
 
-    check(awayFromTheDiagonal == 0, std::to_string(awayFromTheDiagonal));
+    check(awayFromTheDiagonal == 0, Strings::toString(awayFromTheDiagonal));
 
     auto corners = SampledCornerShader {};
     corners.setVertices(corneredTriangle);

@@ -4,8 +4,6 @@
 #include <eacp/Core/Utils/WinInclude.h>
 #include <eacp/Graphics/DComp-Windows.h>
 
-#include <iostream>
-
 using namespace nano;
 using namespace eacp;
 using namespace eacp::Graphics;
@@ -146,8 +144,7 @@ bool composedWithin(Predicate composed, int attempts = 60)
 
 void report(const char* where, const Rgb& pixel)
 {
-    std::cout << where << " pixel: r=" << pixel.r << " g=" << pixel.g
-              << " b=" << pixel.b << "\n";
+    LOGF("{} pixel: r={} g={} b={}", where, pixel.r, pixel.g, pixel.b);
 }
 
 // A real window for the length of a case, in a suite that runs headless.
@@ -261,8 +258,7 @@ auto tLaterSiblingWinsPixels = test("Composition/laterSiblingWinsPixels") = []
         }
 
         if (!isGreen(pixel))
-            std::cout << "center pixel after deadline: r=" << pixel.r
-                      << " g=" << pixel.g << " b=" << pixel.b << "\n";
+            report("center (after deadline)", pixel);
 
         check(isGreen(pixel));
     }

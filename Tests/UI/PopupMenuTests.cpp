@@ -445,7 +445,7 @@ struct TallHarness : Harness
         menu.clear();
 
         for (auto id = 1; id <= 40; ++id)
-            menu.addItem(id, "item " + std::to_string(id));
+            menu.addItem(id, Strings::concat("item ", id));
     }
 };
 } // namespace

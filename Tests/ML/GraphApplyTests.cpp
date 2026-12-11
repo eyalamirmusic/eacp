@@ -175,7 +175,7 @@ auto tApplyVector = test("MLGraph/Apply/anyNumberOfOperands") = []
     auto parts = Vector<Tensor> {};
 
     for (auto index = 0; index < 4; ++index)
-        parts.add(graph.input("x" + std::to_string(index), {2}, DType::float16));
+        parts.add(graph.input(Strings::concat("x", index), {2}, DType::float16));
 
     auto total = [](const Vector<Float>& values)
     { return values[0] + values[1] + values[2] + values[3]; };

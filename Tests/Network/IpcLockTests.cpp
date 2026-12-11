@@ -17,14 +17,15 @@ Proc::ProcessResult
     auto arguments = eacp::Vector<std::string> {name, mode};
 
     if (ms > 0)
-        arguments.add(std::to_string(ms));
+        arguments.add(eacp::Strings::toString(ms));
 
     return Proc::run(EACP_IPC_LOCK_HARNESS, arguments);
 }
 
 Proc::Process holdInAnotherProcess(const std::string& name, int ms)
 {
-    return Proc::Process {EACP_IPC_LOCK_HARNESS, {name, "hold", std::to_string(ms)}};
+    return Proc::Process {EACP_IPC_LOCK_HARNESS,
+                          {name, "hold", eacp::Strings::toString(ms)}};
 }
 
 // The harness prints "locked" once it genuinely holds the lock; until then a

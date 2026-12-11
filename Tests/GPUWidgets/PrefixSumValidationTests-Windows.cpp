@@ -1,3 +1,4 @@
+#include <eacp/Core/Utils/Console.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/GPU/Windows/D3D12Context.h>
 #include <eacp/GPUWidgets/GPUWidgets.h>
@@ -12,7 +13,6 @@
 
 #include <cstdint>
 #include <cstdlib>
-#include <iostream>
 #include <string>
 
 // The prefix sum under the D3D12 debug layer's GPU-based validation, which is
@@ -187,7 +187,7 @@ bool validationReportsAnOverread(ID3D12InfoQueue& queue)
 bool skipBecause(const std::string& why)
 {
     auto message = "GPU-based validation unavailable, skipping: " + why;
-    std::cout << message << '\n';
+    Console::print(message);
 
     if (validationIsRequired())
         check(false, message + " (EACP_REQUIRE_GPU_VALIDATION is set)");
@@ -200,7 +200,8 @@ bool skipBecause(const std::string& why)
 winrt::com_ptr<ID3D12InfoQueue> validatedQueue()
 {
     if (!validationLayerEnabled)
-        return skipBecause("no D3D12 debug layer; install the Windows Graphics Tools"),
+        return skipBecause(
+                   "no D3D12 debug layer; install the Windows Graphics Tools"),
                nullptr;
 
     if (!GPU::Device::shared().isValid())
@@ -220,9 +221,10 @@ winrt::com_ptr<ID3D12InfoQueue> validatedQueue()
                nullptr;
 
     if (isSoftwareAdapter(device))
-        return skipBecause(name + " faults running the validated scan kernel"), nullptr;
+        return skipBecause(name + " faults running the validated scan kernel"),
+               nullptr;
 
-    std::cout << "GPU-based validation is reporting on " << name << '\n';
+    Console::print(Strings::concat("GPU-based validation is reporting on ", name));
     return queue;
 }
 
@@ -244,7 +246,8 @@ void expectScans(int count)
     auto bytes = (int) sizeof(std::uint32_t) * count;
     auto& device = GPU::Device::shared();
 
-    auto source = GPU::Buffer {device, counts.data(), bytes, GPU::BufferUsage::Storage};
+    auto source =
+        GPU::Buffer {device, counts.data(), bytes, GPU::BufferUsage::Storage};
     auto destination =
         GPU::Buffer {device, nullptr, bytes, GPU::BufferUsage::Storage};
 
@@ -275,8 +278,7 @@ void expectScans(int count)
         running += counts[i];
     }
 
-    check(wrong == 0,
-          std::to_string(wrong) + " of " + std::to_string(count) + " elements wrong");
+    check(wrong == 0, Strings::format("{} of {} elements wrong", wrong, count));
 }
 } // namespace
 
@@ -309,9 +311,12 @@ auto tScansReadInsideTheirBuffers =
         auto errors = takeErrors(*queue);
 
         check(errors.count == 0,
-              "count " + std::to_string(count) + ": " + std::to_string(errors.count)
-                  + " GPU validation errors (" + std::to_string(errors.outOfBounds)
-                  + " root descriptor out of bounds), first: " + errors.first);
+              Strings::format("count {}: {} GPU validation errors ({} root "
+                              "descriptor out of bounds), first: {}",
+                              count,
+                              errors.count,
+                              errors.outOfBounds,
+                              errors.first));
     }
 
     check(SUCCEEDED(nativeDevice()->GetDeviceRemovedReason()),

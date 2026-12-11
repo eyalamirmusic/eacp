@@ -86,9 +86,9 @@ struct TricklingServer
             {
             }
 
-            peer.send("HTTP/1.1 200 OK\r\nContent-Length: "
-                      + std::to_string(bodySize())
-                      + "\r\nConnection: close\r\n\r\n");
+            peer.send(eacp::Strings::format("HTTP/1.1 200 OK\r\nContent-Length: "
+                                            "{}\r\nConnection: close\r\n\r\n",
+                                            bodySize()));
 
             for (auto i = 0; i < pieces; ++i)
             {

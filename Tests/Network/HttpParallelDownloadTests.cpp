@@ -38,7 +38,7 @@ Response handleRangeRequest(const Request& req,
         stats.headCount.fetch_add(1);
         auto res = Response();
         res.statusCode = 200;
-        res.headers["Content-Length"] = std::to_string(body.size());
+        res.headers["Content-Length"] = eacp::Strings::toString(body.size());
         if (advertiseRanges)
             res.headers["Accept-Ranges"] = "bytes";
         return res;
@@ -71,9 +71,8 @@ Response handleRangeRequest(const Request& req,
     auto res = Response();
     res.statusCode = 206;
     res.content = body.substr((std::size_t) start, (std::size_t) (end - start + 1));
-    res.headers["Content-Range"] = "bytes " + std::to_string(start) + "-"
-                                   + std::to_string(end) + "/"
-                                   + std::to_string(body.size());
+    res.headers["Content-Range"] =
+        eacp::Strings::format("bytes {}-{}/{}", start, end, body.size());
     return res;
 }
 

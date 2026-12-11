@@ -2,13 +2,13 @@
 
 #include <eacp/Core/Platform/Platform.h>
 #include <eacp/Core/Threads/Thread.h>
+#include <eacp/Core/Utils/Console.h>
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
 
 #include <array>
 #include <atomic>
 #include <bit>
 #include <cstdint>
-#include <cstdio>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -77,7 +77,8 @@ bool sameWords(const Words& a, const Words& b)
     {
         if (a[i] != b[i])
         {
-            std::printf("    word %d is 0x%08x, not 0x%08x\n", i, a[i], b[i]);
+            Console::print(Strings::format(
+                "    word {} is 0x{:08x}, not 0x{:08x}", i, a[i], b[i]));
             return false;
         }
     }

@@ -2,9 +2,9 @@
 // argument to the stdout it inherited, flushes, and stays alive until it is
 // killed or the process whose id is its second argument is gone. Only the
 // test decides when it ends, and a test that dies first cannot orphan it.
+#include <eacp/Core/Utils/Console.h>
 #include <eacp/Core/Utils/Time.h>
 
-#include <cstdio>
 #include <string>
 
 #ifdef _WIN32
@@ -37,8 +37,7 @@ int main(int argc, char** argv)
     if (argc < 3)
         return 2;
 
-    std::printf("%s\n", argv[1]);
-    std::fflush(stdout);
+    eacp::Console::print(argv[1]);
 
     waitForParentToExit(std::stol(argv[2]));
     return 0;

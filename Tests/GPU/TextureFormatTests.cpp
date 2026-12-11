@@ -100,7 +100,7 @@ std::string hlslSample(int samplerRegister)
     return R"(
 Texture2D image : register(t0);
 SamplerState imageSampler : register(s)"
-           + std::to_string(samplerRegister) + R"();
+           + Strings::toString(samplerRegister) + R"();
 
 struct VertexIn
 {

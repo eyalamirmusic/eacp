@@ -358,7 +358,7 @@ auto tSimdMatrixPairs = test("SimdMatrix/eachSimdGroupHoldsItsOwnFragments") = [
         auto at = block * elements;
         auto expected =
             multiplyAdd(Fragment {}, patchOf(a, at, side), patchOf(b, at, side));
-        check(holdsPatch(output, at, side, expected), std::to_string(block));
+        check(holdsPatch(output, at, side, expected), Strings::toString(block));
     }
 };
 
@@ -501,7 +501,7 @@ auto tSimdMatrixOutOfRange =
     check(tileReads == elements);
 
     for (auto lane = 0; lane < simdGroupWidth; ++lane)
-        check(tileBack[lane] == tileValue(lane), std::to_string(lane));
+        check(tileBack[lane] == tileValue(lane), Strings::toString(lane));
 };
 
 // ---------------------------------------------------------------------------
@@ -804,9 +804,9 @@ auto tSimdMatrixPartialGroup =
         auto executor = Executor {builder.graph()};
         const auto& reason = executor.reason();
 
-        check(!executor.isValid(), std::to_string(threads));
+        check(!executor.isValid(), Strings::toString(threads));
         check(reason.find("whole SIMD groups") != std::string::npos, reason);
-        check(reason.find(std::to_string(threads)) != std::string::npos, reason);
+        check(reason.find(Strings::toString(threads)) != std::string::npos, reason);
     }
 
     auto whole = ShaderBuilder {};

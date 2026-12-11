@@ -65,7 +65,8 @@ struct RangeServer
         if (start >= (std::int64_t) body.size())
         {
             auto res = status(416, {});
-            res.headers["Content-Range"] = "bytes */" + std::to_string(body.size());
+            res.headers["Content-Range"] =
+                eacp::Strings::concat("bytes */", body.size());
             return res;
         }
 
@@ -85,9 +86,8 @@ struct RangeServer
         auto end = length < 0 ? size : std::min(size, start + length);
         auto res =
             status(206, entity.substr((size_t) start, (size_t) (end - start)));
-        res.headers["Content-Range"] = "bytes " + std::to_string(start) + "-"
-                                       + std::to_string(end - 1) + "/"
-                                       + std::to_string(size);
+        res.headers["Content-Range"] =
+            eacp::Strings::format("bytes {}-{}/{}", start, end - 1, size);
         return res;
     }
 

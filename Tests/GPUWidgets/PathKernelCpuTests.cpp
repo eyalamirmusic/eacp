@@ -550,10 +550,12 @@ void expectSameRuns(const Stages& onCpu,
         }
     }
 
-    check(
-        differingTiles == 0,
-        where + std::to_string(differingTiles) + " of " + std::to_string(scene.tiles)
-            + " tiles hold different segments, first " + std::to_string(firstTile));
+    check(differingTiles == 0,
+          where
+              + Strings::format("{} of {} tiles hold different segments, first {}",
+                                differingTiles,
+                                scene.tiles,
+                                firstTile));
 
     auto untouchedCpu = 0;
     auto untouchedGpu = 0;

@@ -590,7 +590,7 @@ struct LogCapture
     // By request: CreateWindow is 1, DestroyWindow 4, ReparentWindow 7.
     bool sawErrorFromRequest(int major) const
     {
-        return read().find("from request " + std::to_string(major) + ".")
+        return read().find(Strings::format("from request {}.", major))
                != std::string::npos;
     }
 

@@ -76,7 +76,10 @@ public:
     WebSocketTestServer(const WebSocketTestServer&) = delete;
     WebSocketTestServer& operator=(const WebSocketTestServer&) = delete;
 
-    std::string url() const { return "ws://127.0.0.1:" + std::to_string(boundPort); }
+    std::string url() const
+    {
+        return eacp::Strings::format("ws://127.0.0.1:{}", boundPort);
+    }
 
     // Header names are matched case-insensitively, as HTTP spells them.
     std::string requestHeader(const std::string& name) const

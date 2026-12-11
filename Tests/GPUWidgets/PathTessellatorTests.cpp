@@ -227,8 +227,8 @@ auto tCoversTheShape = test("PathTessellator/meshCoversExactlyTheShape") = []
             }
         }
 
-        check(missing == 0, std::to_string(missing) + " points inside, unfilled");
-        check(extra == 0, std::to_string(extra) + " points outside, filled");
+        check(missing == 0, Strings::concat(missing, " points inside, unfilled"));
+        check(extra == 0, Strings::concat(extra, " points outside, filled"));
     }
 };
 
@@ -247,7 +247,7 @@ auto tInkMatchesTheArea = test("PathTessellator/featherIsCentredOnTheOutline") =
         auto difference = std::abs(inkedArea(mesh) - polygonArea(shape));
 
         check(difference < feather * feather * 4.f,
-              "inked area differs by " + std::to_string(difference));
+              Strings::format("inked area differs by {}", difference));
     }
 };
 
@@ -294,9 +294,8 @@ auto tDoesNotOverlapItself = test("PathTessellator/trianglesDoNotOverlap") = []
         }
 
         check(overlapping == 0,
-              std::to_string(overlapping)
-                  + " points covered by more than one "
-                    "triangle");
+              Strings::concat(overlapping,
+                              " points covered by more than one triangle"));
     }
 };
 

@@ -359,10 +359,13 @@ auto tMeasureIsScaleIndependent =
         {
             const auto width = measuredAt(scale, family);
 
-            check(Maths::nearlyEqual(width, reference, reference * 0.002f),
-                  std::string {family} + " measured " + std::to_string(width)
-                      + " points at scale " + std::to_string(scale) + " against "
-                      + std::to_string(reference) + " at 1");
+            check(
+                Maths::nearlyEqual(width, reference, reference * 0.002f),
+                Strings::format("{} measured {} points at scale {} against {} at 1",
+                                family,
+                                width,
+                                scale,
+                                reference));
         }
     }
 };
@@ -451,9 +454,11 @@ auto tLetterSpacingGrowsTheAdvance =
             const auto spaced = text.measure(string, spacedFont(spacing));
 
             check(isNear(spaced, plain + spacing * (count - 1.f)),
-                  std::string {string} + " measured " + std::to_string(spaced)
-                      + " at spacing " + std::to_string(spacing) + " against "
-                      + std::to_string(plain) + " unspaced");
+                  Strings::format("{} measured {} at spacing {} against {} unspaced",
+                                  string,
+                                  spaced,
+                                  spacing,
+                                  plain));
         }
     }
 
@@ -479,7 +484,7 @@ auto tLetterSpacingKeepsMarksOnTheirBase =
     const auto spaced = text.measure(string, spacedFont(4.f));
 
     check(isNear(spaced, plain + 4.f),
-          "grew by " + std::to_string(spaced - plain) + ", not one spacing");
+          Strings::format("grew by {}, not one spacing", spaced - plain));
 };
 
 // Measuring, laying out and drawing are one walk, so the spacing reaches all
@@ -580,8 +585,9 @@ auto tSpacedInkMatchesTheMeasure =
     check(plainLeft >= 0 && spacedLeft >= 0);
     check(spacedLeft == plainLeft, "the first glyph does not move");
     check(isNear((float) (spacedRight - plainRight), measured, 1.f),
-          "ink widened by " + std::to_string(spacedRight - plainRight)
-              + " pixels against " + std::to_string(measured) + " measured");
+          Strings::format("ink widened by {} pixels against {} measured",
+                          spacedRight - plainRight,
+                          measured));
 };
 
 // Descent is the face's own, below the baseline and positive, and the three

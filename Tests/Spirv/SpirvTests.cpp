@@ -2,11 +2,11 @@
 
 #include <NanoTest/NanoTest.h>
 #include <eacp/Core/Threads/Thread.h>
+#include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/GPU/Spirv/SpirvCompiler.h>
 
 #include <chrono>
-#include <iostream>
 
 using namespace nano;
 using namespace eacp::GPU::Spirv;
@@ -164,6 +164,8 @@ auto tCompileTimings = test("Spirv/compileTimings") = []
     for (auto run = 0; run < steadyRuns; ++run)
         steady += millisecondsToCompile(Stage::Fragment, source);
 
-    std::cout << "Spirv: first compile in this process " << first
-              << " ms, steady state " << steady / steadyRuns << " ms per stage\n";
+    eacp::LOGF("Spirv: first compile in this process {:.3f} ms, steady state "
+               "{:.3f} ms per stage",
+               first,
+               steady / steadyRuns);
 };

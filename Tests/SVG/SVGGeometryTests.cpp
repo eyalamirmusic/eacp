@@ -344,9 +344,10 @@ auto tMaskAreaFollowsTheShapes =
 
     for (auto i = 0; i < 16; ++i)
     {
-        tiled += R"(<rect x=")" + std::to_string((i % 4) * 25) + R"(" y=")"
-                 + std::to_string((i / 4) * 25)
-                 + R"(" width="25" height="25" fill="red"/>)";
+        tiled += Strings::format(
+            R"(<rect x="{}" y="{}" width="25" height="25" fill="red"/>)",
+            (i % 4) * 25,
+            (i / 4) * 25);
 
         stacked += R"(<rect x="0" y="0" width="100" height="100" fill="red"/>)";
     }
@@ -797,9 +798,8 @@ auto tRadiusTakesTheDiagonal =
     auto asPercentage =
         geometryOf(R"(<circle cx="50%" cy="50%" r="50%"/>)", viewport);
 
-    auto asNumber = geometryOf(R"(<circle cx="80" cy="60" r=")"
-                                   + std::to_string(radius) + R"("/>)",
-                               viewport);
+    auto asNumber = geometryOf(
+        Strings::format(R"(<circle cx="80" cy="60" r="{}"/>)", radius), viewport);
 
     check(isNearRect(asPercentage.getBounds(), asNumber.getBounds()),
           "a radius belongs to neither axis, so it takes the diagonal");

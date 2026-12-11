@@ -335,7 +335,7 @@ void checkShape(bool cpuOnly = false)
     auto kernel = Kernel {};
     auto values = shapeInputs(Kernel::inputStride);
     auto expected = expectedShape<Columns, Rows>(values);
-    auto name = std::to_string(Columns) + "x" + std::to_string(Rows);
+    auto name = Strings::format("{}x{}", Columns, Rows);
 
     auto verify = [&](const Readback& readback)
     {
@@ -900,7 +900,8 @@ auto tFragmentArray =
     constexpr auto shades = Array<float, targetSize> {0.1f, 0.2f, 0.3f, 0.9f};
 
     for (auto i = 0; i < pixelCount; ++i)
-        check(near(pixels[i], shades[i % targetSize]), std::to_string(pixels[i]));
+        check(near(pixels[i], shades[i % targetSize]),
+              Strings::format("{}", pixels[i]));
 };
 
 auto tVertexArray = test("TypesDevice/aVertexPlacesTheQuadOutOfAPrivateArray") = []
@@ -917,7 +918,7 @@ auto tVertexArray = test("TypesDevice/aVertexPlacesTheQuadOutOfAPrivateArray") =
 
     for (auto i = 0; i < pixelCount; ++i)
         check(near(pixels[i], i % targetSize < targetSize / 2 ? 1.f : -1.f),
-              std::to_string(pixels[i]));
+              Strings::format("{}", pixels[i]));
 };
 
 auto tUniformRender = test("TypesDevice/aFragmentReadsUniformMatrices") = []
@@ -937,6 +938,6 @@ auto tUniformRender = test("TypesDevice/aFragmentReadsUniformMatrices") = []
     auto expected = (2.f + 4.f + 6.f) + 9.f + 16.f;
 
     for (auto i = 0; i < pixelCount; ++i)
-        check(near(pixels[i], expected), std::to_string(pixels[i]));
+        check(near(pixels[i], expected), Strings::format("{}", pixels[i]));
 };
 } // namespace TypesDeviceTests

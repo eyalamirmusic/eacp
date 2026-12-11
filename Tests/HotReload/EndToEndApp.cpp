@@ -6,7 +6,6 @@
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/TemporaryFile.h>
 
-#include <iostream>
 #include <optional>
 #include <string>
 
@@ -52,7 +51,7 @@ std::string withStep(int step)
 {
     return replaced(Files::readFile(moduleTemplate),
                     "step = 1;",
-                    "step = " + std::to_string(step) + ";");
+                    Strings::format("step = {};", step));
 }
 
 void writeSource(const std::string& text)
@@ -90,7 +89,7 @@ struct EndToEnd
         writeSource(Files::readFile(moduleTemplate));
 
         if (!Processes::run(buildCommand()).exited)
-            std::cerr << "HotReloadEndToEnd: could not rebuild the template\n";
+            Console::printError("HotReloadEndToEnd: could not rebuild the template");
     }
 
     FilePath leftover() const
@@ -138,11 +137,11 @@ struct EndToEnd
                 "the copy left by an earlier run was not swept");
         require(reloadable->describeState() == "generation 0",
                 "first load: " + reloadable->describeState());
-        require(answer() == 41, "generation 0 answered " + std::to_string(answer()));
+        require(answer() == 41, Strings::concat("generation 0 answered ", answer()));
 
         writeSource(withStep(2));
         waitFor("generation 1");
-        require(answer() == 42, "generation 1 answered " + std::to_string(answer()));
+        require(answer() == 42, Strings::concat("generation 1 answered ", answer()));
 
         writeSource(withStep(3) + "\nthis is not C++;\n");
         waitFor("build failed");
@@ -154,7 +153,7 @@ struct EndToEnd
 
         writeSource(withStep(4));
         waitFor("generation 2");
-        require(answer() == 44, "generation 2 answered " + std::to_string(answer()));
+        require(answer() == 44, Strings::concat("generation 2 answered ", answer()));
     }
 
     Time::Deadline deadline {overallTimeout};
@@ -169,16 +168,17 @@ int main()
     {
         auto endToEnd = EndToEnd {};
         endToEnd.run();
-        std::cout << "HotReloadEndToEnd: passed\n";
+        eacp::Console::print("HotReloadEndToEnd: passed");
         return 0;
     }
     catch (const Failed& failure)
     {
-        std::cerr << "HotReloadEndToEnd: " << failure.what << "\n";
+        eacp::Console::printError("HotReloadEndToEnd: " + failure.what);
     }
     catch (const std::exception& exception)
     {
-        std::cerr << "HotReloadEndToEnd: " << exception.what() << "\n";
+        eacp::Console::printError(
+            eacp::Strings::concat("HotReloadEndToEnd: ", exception.what()));
     }
 
     return 1;

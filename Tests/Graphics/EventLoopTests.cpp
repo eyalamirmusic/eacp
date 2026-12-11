@@ -4,7 +4,7 @@
 
 #include <algorithm>
 #include <chrono>
-#include <sstream>
+#include <string>
 #include <vector>
 
 using namespace nano;
@@ -51,13 +51,12 @@ double medianOf(std::vector<double> values)
 
 std::string describeLags(const std::vector<double>& lags)
 {
-    auto text = std::ostringstream();
-    text << "median lag " << medianOf(lags) << " ms of";
+    auto text = eacp::Strings::format("median lag {:g} ms of", medianOf(lags));
 
     for (auto lag: lags)
-        text << ' ' << lag;
+        text += eacp::Strings::format(" {:g}", lag);
 
-    return text.str();
+    return text;
 }
 } // namespace
 

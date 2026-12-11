@@ -198,7 +198,7 @@ auto tOnceSetConcurrent = test("LogOnce/aOnceSetLogsOncePerKeyAcrossThreads") = 
                       {
                           auto key = (thread + pass) % keyCount;
 
-                          if (set.claim("logOnce-key-" + std::to_string(key)))
+                          if (set.claim(eacp::Strings::concat("logOnce-key-", key)))
                           {
                               ++claims[static_cast<std::size_t>(key)];
                               eacp::LOG("logOnce-key-", key, "-logged");
@@ -209,7 +209,7 @@ auto tOnceSetConcurrent = test("LogOnce/aOnceSetLogsOncePerKeyAcrossThreads") = 
     for (auto key = 0; key < keyCount; ++key)
     {
         check(claims[static_cast<std::size_t>(key)].load() == 1);
-        check(log.count("logOnce-key-" + std::to_string(key) + "-logged") == 1);
+        check(log.count(eacp::Strings::concat("logOnce-key-", key, "-logged")) == 1);
     }
 };
 } // namespace LogOnceTests

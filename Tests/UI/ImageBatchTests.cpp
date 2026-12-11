@@ -485,10 +485,8 @@ auto tImageIsCutByCorners = test("ImageBatch/anImageIsCutByItsCorners") = []
             auto source = Rect {0.f, 0.f, 2.f, 2.f};
 
             for (auto i = 0; i < 4; ++i)
-                g.drawImage(image,
-                            source,
-                            {(float) i * 10.f, 0.f, 10.f, bounds.h},
-                            box);
+                g.drawImage(
+                    image, source, {(float) i * 10.f, 0.f, 10.f, bounds.h}, box);
         }
     };
 
@@ -511,7 +509,8 @@ auto tImageIsCutByCorners = test("ImageBatch/anImageIsCutByItsCorners") = []
     check(isImageColour(rendered.at(5.f, 20.f), red), "the edge between corners");
     check(host.getLastImageDrawCount() == 1, "four tiles, one box, one draw");
 
-    auto edge = rendered.at(16.f - 16.f / std::sqrt(2.f), 16.f - 16.f / std::sqrt(2.f));
+    auto edge =
+        rendered.at(16.f - 16.f / std::sqrt(2.f), 16.f - 16.f / std::sqrt(2.f));
 
     check(edge.g > 0.05f && edge.g < 0.95f, "anti-aliased on the curve");
 };
@@ -628,7 +627,7 @@ auto tDeviceChainDrawsLikeCpu =
 
     for (auto scale: {1.f, 2.f})
     {
-        auto label = " at " + std::to_string((int) scale) + "x";
+        auto label = Strings::format(" at {}x", (int) scale);
 
         auto full = drawThrough(host, shown, reference, 64.f, scale);
         auto fullCached = drawThrough(host, shown, cached, 64.f, scale);
@@ -639,8 +638,9 @@ auto tDeviceChainDrawsLikeCpu =
         auto smallCached = drawThrough(host, shown, cached, 13.f, scale);
 
         check(largestDifference(small, smallCached) <= 1,
-              "minified, " + std::to_string(largestDifference(small, smallCached))
-                  + " apart" + label);
+              Strings::format("minified, {} apart{}",
+                              largestDifference(small, smallCached),
+                              label));
     }
 };
 
@@ -659,10 +659,8 @@ struct Cut final : Component
     RoundedRect corners;
 };
 
-eacp::Graphics::Image drawCut(ComponentHost& host,
-                              Cut& cut,
-                              const RoundedRect& corners,
-                              float scale)
+eacp::Graphics::Image
+    drawCut(ComponentHost& host, Cut& cut, const RoundedRect& corners, float scale)
 {
     cut.corners = corners;
     cut.repaint();
@@ -701,8 +699,8 @@ auto tUncutEdgesKeepTheirAlpha =
         auto reference = drawCut(host, cut, far, scale);
 
         check(largestDifference(uncut, reference) == 0,
-              "at " + std::to_string(scale) + "x, "
-                  + std::to_string(largestDifference(uncut, reference)) + " apart");
+              Strings::format(
+                  "at {}x, {} apart", scale, largestDifference(uncut, reference)));
     }
 };
 
@@ -723,7 +721,8 @@ auto tZeroRadiiAreNoCut = test("ImageBatch/aRectWithNoRadiusDoesNotCut") = []
     auto image = cache.get(solid(2, red));
     auto recorder = Recorder {};
 
-    recorder.g.drawImage(image, {0.f, 0.f, 2.f, 2.f}, {0.f, 0.f, 40.f, 40.f}, square);
+    recorder.g.drawImage(
+        image, {0.f, 0.f, 2.f, 2.f}, {0.f, 0.f, 40.f, 40.f}, square);
 
     check(recorder.list.getImages()[0].corners.isEmpty(), "recorded uncut");
 
@@ -844,7 +843,7 @@ auto tWhiteTintIsNothing = test("ImageBatch/aWhiteTintDrawsThePictureAsItIs") = 
     auto tinted = renderStyled(picture, {.tint = Color::white()});
 
     check(largestDifference(plain, tinted) == 0,
-          std::to_string(largestDifference(plain, tinted)) + " apart");
+          Strings::concat(largestDifference(plain, tinted), " apart"));
 };
 
 auto tRedTint = test("ImageBatch/aRedTintKeepsTheRedChannelAlone") = []

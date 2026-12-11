@@ -1,9 +1,9 @@
 #include <eacp/Core/App/Args.h>
+#include <eacp/Core/Utils/Console.h>
 #include <eacp/Video/Decode/Decoder.h>
 
 #include <algorithm>
 #include <chrono>
-#include <cstdio>
 
 // What PlayingHeavyContent cannot measure. That sample runs a real playback
 // clock, so every rate it reports is pinned to the clip's frame rate by
@@ -40,18 +40,20 @@ OwningPointer<Video::Decoder> benchDecoderOpen(const FilePath& path,
 
     if (!opened)
     {
-        std::printf("  Decoder::open %-5s FAILED (%.1f ms)\n", label, elapsed);
+        Console::print(Strings::format(
+            "  Decoder::open {:<5} FAILED ({:.1f} ms)", label, elapsed));
         return nullptr;
     }
 
     auto info = decoder->info();
-    std::printf("  Decoder::open %-5s %8.1f ms   %dx%d  %.0f fps  %.1f s\n",
-                label,
-                elapsed,
-                info.width,
-                info.height,
-                info.frameRate,
-                info.duration);
+    Console::print(Strings::format(
+        "  Decoder::open {:<5} {:8.1f} ms   {}x{}  {:.0f} fps  {:.1f} s",
+        label,
+        elapsed,
+        info.width,
+        info.height,
+        info.frameRate,
+        info.duration));
 
     return decoder;
 }
@@ -72,14 +74,15 @@ void benchThroughput(Video::Decoder& decoder, int frames)
 
     if (decoded == 0 || elapsed <= 0.0)
     {
-        std::printf("  decode             no frames\n");
+        Console::print("  decode             no frames");
         return;
     }
 
-    std::printf("  decode             %8.1f fps  (%d frames in %.2f s)\n",
-                decoded * 1000.0 / elapsed,
-                decoded,
-                elapsed / 1000.0);
+    Console::print(
+        Strings::format("  decode             {:8.1f} fps  ({} frames in {:.2f} s)",
+                        decoded * 1000.0 / elapsed,
+                        decoded,
+                        elapsed / 1000.0));
 }
 
 // Seek plus the first frame after it, which is the latency a scrub bar feels.
@@ -91,7 +94,7 @@ void benchSeek(Video::Decoder& decoder, Video::SeekMode mode, const char* label)
 
     if (duration <= 0.0)
     {
-        std::printf("  seek %-9s     unknown duration\n", label);
+        Console::print(Strings::format("  seek {:<9}     unknown duration", label));
         return;
     }
 
@@ -114,10 +117,11 @@ void benchSeek(Video::Decoder& decoder, Video::SeekMode mode, const char* label)
         worst = std::max(worst, elapsed);
     }
 
-    std::printf("  seek %-9s     %8.1f ms mean   %.1f ms worst\n",
-                label,
-                total / seeks,
-                worst);
+    Console::print(
+        Strings::format("  seek {:<9}     {:8.1f} ms mean   {:.1f} ms worst",
+                        label,
+                        total / seeks,
+                        worst));
 }
 } // namespace
 
@@ -137,7 +141,7 @@ int main(int argc, char* argv[])
     if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
         return *code;
 
-    std::printf("%s\n", path.str().c_str());
+    Console::print(path.str());
 
     benchDecoderOpen(path, "cold");
     auto decoder = benchDecoderOpen(path, "warm");
@@ -149,6 +153,6 @@ int main(int argc, char* argv[])
     benchSeek(*decoder, Video::SeekMode::Keyframe, "keyframe");
     benchSeek(*decoder, Video::SeekMode::Accurate, "accurate");
 
-    std::printf("\n");
+    Console::print("");
     return 0;
 }

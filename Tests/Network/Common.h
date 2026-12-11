@@ -29,7 +29,7 @@ constexpr auto fetchTimeout = eacp::Time::MS {30000};
 // and SO_REUSEADDR lets them all bind it and steal each other's connections.
 inline std::string baseUrl(int port)
 {
-    return "http://127.0.0.1:" + std::to_string(port);
+    return eacp::Strings::format("http://127.0.0.1:{}", port);
 }
 
 // A directory name under the temp directory, unique to this run and not yet

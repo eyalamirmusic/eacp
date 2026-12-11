@@ -409,7 +409,7 @@ auto tReadModifyWrite =
     heights.read(values.data());
 
     for (auto i = 0; i < texelsPerImage; ++i)
-        check(values[i] == seed[i] * 2.f + 1.5f, std::to_string(i));
+        check(values[i] == seed[i] * 2.f + 1.5f, Strings::toString(i));
 };
 
 auto tReadModifyWriteColour = test(
@@ -605,7 +605,7 @@ auto tCubeFaces =
         const auto bytes = readImage<std::uint8_t>(cube, face, 4);
 
         for (auto i = 0; i < texelsPerImage; ++i)
-            check(bytes[i * 4] == face * 10, "face " + std::to_string(face));
+            check(bytes[i * 4] == face * 10, Strings::concat("face ", face));
     }
 };
 
@@ -787,6 +787,6 @@ auto tFragmentRead =
     runFrame(draw);
 
     for (auto i = 0; i < texelsPerImage; ++i)
-        check(bytes[i * 4] == ids[i], std::to_string(i));
+        check(bytes[i * 4] == ids[i], Strings::toString(i));
 };
 } // namespace StorageTextureDeviceTests

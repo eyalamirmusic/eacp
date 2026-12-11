@@ -731,7 +731,7 @@ auto tQueries = test("TextureFunctionDevice/queriesReportSizesLevelsAndLayers") 
 
     for (auto i = 0; i < (int) std::size(expected); ++i)
         check(std::bit_cast<std::uint32_t>(words[i]) == expected[i],
-              "query " + std::to_string(i));
+              Strings::concat("query ", i));
 };
 
 auto tLevels = test("TextureFunctionDevice/sampleLevelReadsTheLevelNamed") = []
@@ -938,7 +938,7 @@ auto tBias = test("TextureFunctionDevice/sampleBiasMovesTheDerivedLevel") = []
         for (auto i = 0; i < biasSize * biasSize; ++i)
             everyPixel = everyPixel && matches(pixels.data() + i * 4, expected);
 
-        check(everyPixel, "bias " + std::to_string(bias));
+        check(everyPixel, Strings::concat("bias ", bias));
     }
 };
 
