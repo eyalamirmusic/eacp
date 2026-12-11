@@ -10,35 +10,7 @@ using namespace nano;
 namespace FileLocationsLinuxTests
 {
 using eacp::FilePath;
-
-// Sets an environment variable, or removes it, for the length of a scope and
-// puts back what was there.
-struct ScopedVariable
-{
-    ScopedVariable(std::string_view nameToUse, std::optional<std::string_view> value)
-        : name(nameToUse)
-        , previous(eacp::getEnv(nameToUse))
-    {
-        if (value.has_value())
-            eacp::setEnv(name, *value);
-        else
-            eacp::unsetEnv(name);
-    }
-
-    ~ScopedVariable()
-    {
-        if (previous.has_value())
-            eacp::setEnv(name, *previous);
-        else
-            eacp::unsetEnv(name);
-    }
-
-    ScopedVariable(const ScopedVariable&) = delete;
-    ScopedVariable& operator=(const ScopedVariable&) = delete;
-
-    std::string name;
-    std::optional<std::string> previous;
-};
+using eacp::ScopedEnv;
 
 std::string passwordDatabaseHomeForTest()
 {
@@ -49,16 +21,16 @@ std::string passwordDatabaseHomeForTest()
 auto tHomeTrailingSlash = test("FileLocationsLinux/homeDropsATrailingSlash") = []
 {
     {
-        auto home = ScopedVariable {"HOME", "/home/someone/"};
+        auto home = ScopedEnv {"HOME", "/home/someone/"};
         check(FilePath::homeDirectory().str() == "/home/someone");
     }
 
     {
-        auto home = ScopedVariable {"HOME", "/home/someone"};
+        auto home = ScopedEnv {"HOME", "/home/someone"};
         check(FilePath::homeDirectory().str() == "/home/someone");
     }
 
-    auto root = ScopedVariable {"HOME", "/"};
+    auto root = ScopedEnv {"HOME", "/"};
     check(FilePath::homeDirectory().str() == "/");
 };
 
@@ -70,11 +42,11 @@ auto tHomeFallback = test("FileLocationsLinux/homeFallsBackToPasswordDatabase") 
         expected.pop_back();
 
     {
-        auto home = ScopedVariable {"HOME", std::nullopt};
+        auto home = ScopedEnv {"HOME", std::nullopt};
         check(FilePath::homeDirectory().str() == expected);
     }
 
-    auto empty = ScopedVariable {"HOME", ""};
+    auto empty = ScopedEnv {"HOME", ""};
     check(FilePath::homeDirectory().str() == expected);
 };
 
@@ -104,8 +76,8 @@ auto tUserDirs = test("FileLocationsLinux/userDirsFileIsReadLikeJuce") = []
                   "XDG_VIDEOS_DIR=\""
                       + elsewhere.string() + "\"\n");
 
-    auto homeVariable = ScopedVariable {"HOME", home.string()};
-    auto configVariable = ScopedVariable {"XDG_CONFIG_HOME", config.string()};
+    auto homeVariable = ScopedEnv {"HOME", home.string()};
+    auto configVariable = ScopedEnv {"XDG_CONFIG_HOME", config.string()};
 
     check(FilePath::musicDirectory().str() == (home / "Tunes").string());
     check(FilePath::downloadsDirectory().str() == (home / "Downloads").string());
@@ -121,9 +93,8 @@ auto tUserDirs = test("FileLocationsLinux/userDirsFileIsReadLikeJuce") = []
 auto tUserDirsMissingFile = test("FileLocationsLinux/noUserDirsFileFallsBack") = []
 {
     auto root = scratchDirectory("xdg-no-user-dirs");
-    auto homeVariable = ScopedVariable {"HOME", (root / "home").string()};
-    auto configVariable =
-        ScopedVariable {"XDG_CONFIG_HOME", (root / "config").string()};
+    auto homeVariable = ScopedEnv {"HOME", (root / "home").string()};
+    auto configVariable = ScopedEnv {"XDG_CONFIG_HOME", (root / "config").string()};
 
     check(FilePath::musicDirectory().str() == (root / "home" / "Music").string());
     check(FilePath::desktopDirectory().str()

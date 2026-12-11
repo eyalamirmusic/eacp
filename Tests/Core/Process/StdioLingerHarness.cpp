@@ -8,7 +8,7 @@
 #include <string>
 
 #ifdef _WIN32
-#include <eacp/Core/Utils/WinInclude.h>
+#include <eacp/Core/Utils/UniqueHandle-Windows.h>
 #else
 #include <unistd.h>
 #endif
@@ -18,13 +18,11 @@ namespace
 void waitForParentToExit(long parent)
 {
 #ifdef _WIN32
-    auto handle = OpenProcess(SYNCHRONIZE, FALSE, (DWORD) parent);
+    auto handle = eacp::Windows::UniqueHandle {
+        OpenProcess(SYNCHRONIZE, FALSE, (DWORD) parent)};
 
-    if (handle == nullptr)
-        return;
-
-    WaitForSingleObject(handle, INFINITE);
-    CloseHandle(handle);
+    if (handle)
+        WaitForSingleObject(handle.get(), INFINITE);
 #else
     while (getppid() == (pid_t) parent)
         eacp::Time::sleep(eacp::Time::MS {50});

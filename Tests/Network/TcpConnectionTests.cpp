@@ -601,7 +601,7 @@ auto tTcpInterruptWakesAccept = test("Tcp/interruptWakesABlockedAccept") = []
 auto tTcpInterruptWakesReceive = test("Tcp/interruptWakesABlockedReceive") = []
 {
     auto listener = Listener::bind(0, testTimeouts());
-    auto stalled = StallGate();
+    auto stalled = Gate();
 
     auto holdSilently = [&]
     {
@@ -646,7 +646,7 @@ auto tTcpInterruptWakesReceive = test("Tcp/interruptWakesABlockedReceive") = []
     check(ended.load());
     check(!timedOut.load());
 
-    stalled.release();
+    stalled.open();
     server.join();
 };
 
@@ -654,7 +654,7 @@ auto tIdleReceiveTimesOut =
     test("Tcp/receiveTimesOutWithTimeoutErrorWhenPeerIsIdle") = []
 {
     auto listener = Listener::bind(0, testTimeouts());
-    auto stalled = StallGate();
+    auto stalled = Gate();
 
     // Server holds the connection open but sends nothing, until the client has
     // had its timeout.
@@ -679,7 +679,7 @@ auto tIdleReceiveTimesOut =
         timedOut = true;
     }
 
-    stalled.release();
+    stalled.open();
     server.join();
     check(timedOut);
 };

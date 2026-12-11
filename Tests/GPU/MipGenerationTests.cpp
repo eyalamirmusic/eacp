@@ -103,14 +103,12 @@ bool isFilledWith(const Vector<std::uint32_t>& values, std::uint32_t expected)
 
 TextureDescriptor describeTarget(TextureType kind, int size, int layers = 1)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = size;
-    descriptor.height = size;
-    descriptor.kind = kind;
-    descriptor.arrayLength = layers;
-    descriptor.mipLevels = mipLevelCount(size, size);
-    descriptor.renderTarget = true;
-    return descriptor;
+    return {.width = size,
+            .height = size,
+            .renderTarget = true,
+            .mipLevels = mipLevelCount(size, size),
+            .kind = kind,
+            .arrayLength = layers};
 }
 
 // Every level of every slice holds that slice's level 0 colour.
@@ -323,10 +321,8 @@ auto tMipGenerationAfterUpdate =
     auto pixels = Vector<std::uint32_t> {};
     pixels.resize((std::size_t) (size * size), before);
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = size;
-    descriptor.height = size;
-    descriptor.mipmapped = true;
+    auto descriptor =
+        TextureDescriptor {.width = size, .height = size, .mipmapped = true};
 
     auto texture = Device::shared().makeTexture(descriptor, pixels.data());
 
@@ -364,12 +360,11 @@ auto tMipGenerationFromSubresources =
     auto pixels = Vector<std::uint32_t> {};
     pixels.resize((std::size_t) (size * size * 2), color);
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = size;
-    descriptor.height = size;
-    descriptor.kind = TextureType::TwoDArray;
-    descriptor.arrayLength = 2;
-    descriptor.mipLevels = mipLevelCount(size, size);
+    auto descriptor = TextureDescriptor {.width = size,
+                                         .height = size,
+                                         .mipLevels = mipLevelCount(size, size),
+                                         .kind = TextureType::TwoDArray,
+                                         .arrayLength = 2};
 
     const TextureSubresource levelZero[] = {
         {0, 0, pixels.data(), size * 4, 0},

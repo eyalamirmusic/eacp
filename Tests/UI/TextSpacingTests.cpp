@@ -179,17 +179,10 @@ auto tSpacedInk = test("TextSpacing/drawnInkWidensByTheMeasuredSpacing") = []
 
     auto renderWith = [](float spacing)
     {
-        auto host = ComponentHost {};
         auto caption = SpacedCaption {};
-
         caption.spacing = spacing;
-        host.setBackgroundColour({0.f, 0.f, 0.f, 0.f});
-        host.setBounds({0.f, 0.f, 256.f, 64.f});
-        host.resized();
-        host.setRootComponent(caption);
-        caption.setBounds({0.f, 0.f, 256.f, 64.f});
 
-        return host.renderToImage(1.f);
+        return renderAlone(caption, 256.f, 64.f);
     };
 
     const auto plain = renderWith(0.f);

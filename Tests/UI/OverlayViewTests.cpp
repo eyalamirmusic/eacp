@@ -1,4 +1,4 @@
-#include <eacp/UI/UI.h>
+#include "Common.h"
 
 #include <NanoTest/NanoTest.h>
 
@@ -39,27 +39,18 @@ struct Tree
     Tree()
     {
         host.setBounds({0.f, 0.f, 400.f, 300.f});
-        host.setRootComponent(root);
+        host.root.setBounds({0.f, 0.f, 400.f, 300.f});
 
-        root.addAndMakeVisible(target);
+        host.root.addAndMakeVisible(target);
         target.setBounds({100.f, 50.f, 200.f, 200.f});
 
         host.addSubview(overlay);
         overlay.setBounds({100.f, 50.f, 200.f, 200.f});
     }
 
-    void pressAt(Point position)
-    {
-        auto event = eacp::Graphics::MouseEvent {};
-        event.pos = position;
-        event.downPos = position;
-        event.type = eacp::Graphics::MouseEventType::Down;
+    void pressAt(Point position) { host.dispatchMouseEvent(mouseAt(position)); }
 
-        host.dispatchMouseEvent(event);
-    }
-
-    ComponentHost host;
-    Component root;
+    HostFor<Component> host;
     Pressable target;
     Overlay overlay;
 };

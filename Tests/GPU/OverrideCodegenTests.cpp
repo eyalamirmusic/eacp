@@ -41,16 +41,6 @@ struct Sources
     std::string glsl;
 };
 
-void checkAll(const std::string& source,
-              std::initializer_list<std::string_view> fragments,
-              const std::source_location& where = std::source_location::current())
-{
-    for (auto fragment: fragments)
-        check(has(source, fragment),
-              std::string(fragment) + "\n---\n" + source,
-              where);
-}
-
 // One override of each integer and boolean type and a Float, one with no
 // default, all read in one expression.
 struct KernelGraph

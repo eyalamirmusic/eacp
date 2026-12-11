@@ -32,15 +32,11 @@ struct Pinchable final : Component
 
 eacp::Graphics::MouseEvent pinchAt(Point position, float scale)
 {
-    auto event = eacp::Graphics::MouseEvent {};
-
-    event.type = eacp::Graphics::MouseEventType::Magnify;
-    event.pos = position;
-    event.downPos = position;
-    event.magnifyScale = scale;
-    event.scrollPhase = eacp::Graphics::ScrollPhase::Changed;
-
-    return event;
+    return {.pos = position,
+            .downPos = position,
+            .type = eacp::Graphics::MouseEventType::Magnify,
+            .scrollPhase = eacp::Graphics::ScrollPhase::Changed,
+            .magnifyScale = scale};
 }
 
 struct Tree
@@ -48,17 +44,16 @@ struct Tree
     Tree()
     {
         host.setBounds({0.f, 0.f, 400.f, 300.f});
-        host.setRootComponent(root);
+        host.root.setBounds({0.f, 0.f, 400.f, 300.f});
 
-        root.addAndMakeVisible(parent);
+        host.root.addAndMakeVisible(parent);
         parent.setBounds({100.f, 50.f, 200.f, 200.f});
 
         parent.addAndMakeVisible(child);
         child.setBounds({20.f, 30.f, 50.f, 50.f});
     }
 
-    ComponentHost host;
-    Component root;
+    HostFor<Component> host;
     Pinchable parent;
     Pinchable child;
 };
@@ -116,7 +111,7 @@ auto tIgnoresPress = test("Magnify/goesToThePointerNotToThePressedComponent") = 
 {
     auto tree = Tree {};
     auto other = Pinchable {};
-    tree.root.addAndMakeVisible(other);
+    tree.host.root.addAndMakeVisible(other);
     other.setBounds({0.f, 0.f, 50.f, 50.f});
 
     auto down = pinchAt({10.f, 10.f}, 1.f);

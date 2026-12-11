@@ -220,11 +220,10 @@ using FloatPixels = Array<float, pixelCount * 4>;
 
 FloatPixels drawFloat(ShaderProgram& program)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::RGBA32Float;
-    descriptor.renderTarget = true;
+    auto descriptor = TextureDescriptor {.width = targetSize,
+                                         .height = targetSize,
+                                         .format = TextureFormat::RGBA32Float,
+                                         .renderTarget = true};
 
     auto target = Device::shared().makeTexture(descriptor);
     auto pixels = FloatPixels {};
@@ -236,10 +235,8 @@ FloatPixels drawFloat(ShaderProgram& program)
 
 RenderPipelineDescriptor describeFloatPipeline()
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.sampleCount = 1;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA32Float);
-    return descriptor;
+    return {.colorFormat = pixelFormatFor(TextureFormat::RGBA32Float),
+            .sampleCount = 1};
 }
 
 bool pixelIs(const FloatPixels& pixels, int x, int y, float r, float g, float b)

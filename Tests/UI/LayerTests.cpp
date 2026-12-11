@@ -1,10 +1,8 @@
-#include <eacp/Core/Maths/Maths.h>
-#include <eacp/UI/UI.h>
+#include "Common.h"
 
 #include <NanoTest/NanoTest.h>
 
 #include <cmath>
-#include <memory>
 
 // A layer's contract with the component that owns it and the host that renders
 // it, which is the part nothing on screen would report.
@@ -110,7 +108,7 @@ struct Square final : Component
     {
         layer.onPaint = [this](UI::Graphics& g)
         {
-            g.setColour(Color {1.f, 0.f, 0.f, 1.f});
+            g.setColour(Color::red());
             g.fillRect(layer.getBounds());
         };
     }
@@ -127,14 +125,7 @@ eacp::Graphics::Image renderSquare(const Rect& bounds,
     content.layer.setBounds(bounds);
     content.layer.setTransform(transform);
 
-    auto host = ComponentHost {};
-
-    host.setBackgroundColour({0.f, 0.f, 0.f, 0.f});
-    host.setBounds({0.f, 0.f, 200.f, 200.f});
-    host.resized();
-    host.setRootComponent(content);
-
-    return host.renderToImage(1.f);
+    return renderAlone(content, 200.f, 200.f);
 }
 
 bool isRed(const eacp::Graphics::Image& image, int x, int y)
@@ -152,7 +143,7 @@ bool isEmpty(const eacp::Graphics::Image& image, int x, int y)
 auto tUnturnedLayerLandsInItsBounds =
     test("Layer/anUnturnedLayerFillsTheBoundsItWasGiven") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto image = renderSquare({50.f, 50.f, 50.f, 50.f}, {});
@@ -168,7 +159,7 @@ auto tUnturnedLayerLandsInItsBounds =
 auto tLayerDrawingRendersOffScreen =
     test("Layer/aLayerWhoseDrawingRendersOffScreenIsStillDrawn") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     struct Nesting final : Component
@@ -179,7 +170,7 @@ auto tLayerDrawingRendersOffScreen =
             layer.onPaint = [this](UI::Graphics& g)
             {
                 nested = renderSquare({0.f, 0.f, 10.f, 10.f}, {});
-                g.setColour(Color {1.f, 0.f, 0.f, 1.f});
+                g.setColour(Color::red());
                 g.fillRect(layer.getBounds());
             };
         }
@@ -193,14 +184,7 @@ auto tLayerDrawingRendersOffScreen =
     auto content = Nesting {};
     content.layer.setBounds({50.f, 50.f, 50.f, 50.f});
 
-    auto host = ComponentHost {};
-
-    host.setBackgroundColour({0.f, 0.f, 0.f, 0.f});
-    host.setBounds({0.f, 0.f, 200.f, 200.f});
-    host.resized();
-    host.setRootComponent(content);
-
-    auto image = host.renderToImage(1.f);
+    auto image = renderAlone(content, 200.f, 200.f);
 
     check(isRed(content.nested, 5, 5), "the picture rendered inside");
     check(isRed(image, 75, 75), "and the layer around it");
@@ -214,7 +198,7 @@ auto tLayerDrawingRendersOffScreen =
 auto tLayerRecordedBeforeItIsRendered =
     test("Layer/aLayerRecordedBeforeItsFirstFrameIsStillDrawn") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto content = Square {};
@@ -222,7 +206,7 @@ auto tLayerRecordedBeforeItIsRendered =
 
     auto host = ComponentHost {};
 
-    host.setBackgroundColour({0.f, 0.f, 0.f, 0.f});
+    host.setBackgroundColour(Color::transparent());
     host.setBounds({0.f, 0.f, 200.f, 200.f});
     host.resized();
     host.setRootComponent(content);
@@ -250,7 +234,7 @@ auto tLayerRecordedBeforeItIsRendered =
 // would have set the bounds.
 auto tTranslatedLayerMoves = test("Layer/aTranslatedLayerDrawsWhereItWasSent") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto image = renderSquare({50.f, 50.f, 50.f, 50.f},
@@ -266,7 +250,7 @@ auto tTranslatedLayerMoves = test("Layer/aTranslatedLayerDrawsWhereItWasSent") =
 auto tScaledLayerGrowsFromItsOwnOrigin =
     test("Layer/aScaledLayerGrowsFromItsOwnCorner") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto image = renderSquare({50.f, 50.f, 50.f, 50.f},
@@ -279,7 +263,7 @@ auto tScaledLayerGrowsFromItsOwnOrigin =
 
 auto tRotatedLayerTurns = test("Layer/aRotatedLayerIsCutByAnUprightScissor") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     // A quarter turn about the middle of a 60-point square at (70, 70) leaves
@@ -308,9 +292,9 @@ struct InsetSquare final : Component
         {
             auto bounds = layer.getBounds();
 
-            g.setColour(Color {0.f, 0.f, 1.f, 1.f});
+            g.setColour(Color::blue());
             g.fillRect(bounds);
-            g.setColour(Color {1.f, 0.f, 0.f, 1.f});
+            g.setColour(Color::red());
             g.fillRect({bounds.x + 10.f, bounds.y + 10.f, 20.f, 20.f});
         };
     }
@@ -324,20 +308,17 @@ struct LayerHost
 {
     LayerHost()
     {
-        host.setBackgroundColour({0.f, 0.f, 0.f, 0.f});
         host.setBounds({0.f, 0.f, 200.f, 200.f});
         host.resized();
-        host.setRootComponent(content);
     }
 
     eacp::Graphics::Image render(const Rect& bounds, float scale)
     {
-        content.layer.setBounds(bounds);
+        host.root.layer.setBounds(bounds);
         return host.renderToImage(scale);
     }
 
-    InsetSquare content;
-    ComponentHost host;
+    HostFor<InsetSquare> host {HostOptions {.background = Color::transparent()}};
 };
 
 eacp::Graphics::Image renderFresh(const Rect& bounds, float scale)
@@ -375,7 +356,7 @@ bool samePixels(const eacp::Graphics::Image& a, const eacp::Graphics::Image& b)
 auto tShrunkLayerMatchesAFreshOne =
     test("Layer/aShrunkLayerDrawsAsAFreshOneOfItsNewSize") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto wide = Rect {20.f, 20.f, 150.f, 150.f};
@@ -399,7 +380,7 @@ auto tShrunkLayerMatchesAFreshOne =
 // resolution at another and is rendered again rather than resampled.
 auto tLayerFollowsTheScale = test("Layer/aLayerIsRenderedAgainAtANewScale") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto wide = Rect {20.f, 20.f, 150.f, 150.f};
@@ -416,9 +397,6 @@ auto tLayerFollowsTheScale = test("Layer/aLayerIsRenderedAgainAtANewScale") = []
 
 namespace
 {
-const auto red = Color {1.f, 0.f, 0.f, 1.f};
-const auto green = Color {0.f, 1.f, 0.f, 1.f};
-
 struct Fill final : Component
 {
     void paint(UI::Graphics& g) override
@@ -469,16 +447,13 @@ struct CapturingHost
 {
     CapturingHost()
     {
-        host.setBackgroundColour({0.f, 0.f, 0.f, 0.f});
         host.setBounds({0.f, 0.f, 200.f, 200.f});
         host.resized();
-        host.setRootComponent(owner);
     }
 
     eacp::Graphics::Image render() { return host.renderToImage(1.f); }
 
-    Capturing owner;
-    ComponentHost host;
+    HostFor<Capturing> host {HostOptions {.background = Color::transparent()}};
 };
 
 bool isColour(const eacp::Graphics::Image& image, int x, int y, const Color& c)
@@ -494,21 +469,21 @@ bool isColour(const eacp::Graphics::Image& image, int x, int y, const Color& c)
 auto tContentIsCapturedNotDrawn =
     test("Layer/aCapturedSubtreeGoesIntoTheLayerAndNotTheFrame") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto fixture = CapturingHost {};
 
-    check(fixture.owner.layer.getContent() == &fixture.owner.content);
+    check(fixture.host.root.layer.getContent() == &fixture.host.root.content);
 
     auto uncomposited = fixture.render();
 
     check(isEmpty(uncomposited, 40, 40), "the frame steps over the subtree");
-    check(!fixture.owner.layer.isEmpty(), "and the layer holds it");
+    check(!fixture.host.root.layer.isEmpty(), "and the layer holds it");
     check(fixture.host.getLastRenderedLayerCount() == 1);
 
-    fixture.owner.composite = true;
-    fixture.owner.repaint();
+    fixture.host.root.composite = true;
+    fixture.host.root.repaint();
 
     auto composited = fixture.render();
 
@@ -518,7 +493,7 @@ auto tContentIsCapturedNotDrawn =
 
     // Moved by the composite rather than by the content, so what is drawn there
     // can only have come out of the texture.
-    fixture.owner.layer.setTransform(
+    fixture.host.root.layer.setTransform(
         GPUWidgets::AffineTransform::translation(100.f, 0.f));
 
     auto moved = fixture.render();
@@ -530,19 +505,19 @@ auto tContentIsCapturedNotDrawn =
 auto tCapturedChangeDirtiesTheLayer =
     test("Layer/aChangeInsideTheCapturedSubtreeRendersTheLayerAgain") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto fixture = CapturingHost {};
-    fixture.owner.composite = true;
+    fixture.host.root.composite = true;
 
     fixture.render();
     fixture.render();
 
     check(fixture.host.getLastRenderedLayerCount() == 0, "nothing changed");
 
-    fixture.owner.inner.colour = green;
-    fixture.owner.inner.repaint();
+    fixture.host.root.inner.colour = green;
+    fixture.host.root.inner.repaint();
 
     auto repainted = fixture.render();
 
@@ -553,7 +528,7 @@ auto tCapturedChangeDirtiesTheLayer =
     check(fixture.host.getLastRenderedLayerCount() == 0);
 
     // A move records nothing, and still changes what the layer holds.
-    fixture.owner.inner.setBounds({20.f, 20.f, 10.f, 10.f});
+    fixture.host.root.inner.setBounds({20.f, 20.f, 10.f, 10.f});
 
     auto moved = fixture.render();
 
@@ -561,7 +536,7 @@ auto tCapturedChangeDirtiesTheLayer =
     check(isColour(moved, 45, 45, green));
     check(isColour(moved, 35, 35, red));
 
-    fixture.owner.inner.setVisible(false);
+    fixture.host.root.inner.setVisible(false);
 
     auto hidden = fixture.render();
 
@@ -575,14 +550,14 @@ auto tCapturedChangeDirtiesTheLayer =
 auto tHiddenChildDoesNotKeepTheLayerBusy =
     test("Layer/aHiddenChildInsideTheCapturedSubtreeCostsNothing") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto fixture = CapturingHost {};
     auto popup = Fill {};
 
     popup.setVisible(false);
-    fixture.owner.content.addChildComponent(popup);
+    fixture.host.root.content.addChildComponent(popup);
 
     fixture.render();
     fixture.render();
@@ -590,13 +565,13 @@ auto tHiddenChildDoesNotKeepTheLayerBusy =
     check(fixture.host.getLastRenderedLayerCount() == 0);
     check(fixture.host.getLastPaintedComponentCount() == 0);
 
-    fixture.owner.inner.repaint();
+    fixture.host.root.inner.repaint();
     fixture.render();
 
     check(fixture.host.getLastPaintedComponentCount() == 1,
           "painted for the layer, and counted");
 
-    fixture.owner.content.removeChildComponent(popup);
+    fixture.host.root.content.removeChildComponent(popup);
 };
 
 // Recorded by hand, as a headless snapshot does, before the frame that renders
@@ -605,16 +580,16 @@ auto tHiddenChildDoesNotKeepTheLayerBusy =
 auto tCapturedRecordedByHand =
     test("Layer/aCapturedSubtreeRecordedByHandIsStillRenderedAgain") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto fixture = CapturingHost {};
-    fixture.owner.composite = true;
+    fixture.host.root.composite = true;
 
     fixture.render();
 
-    fixture.owner.inner.colour = green;
-    fixture.owner.inner.repaint();
+    fixture.host.root.inner.colour = green;
+    fixture.host.root.inner.repaint();
 
     check(fixture.host.paintDirtyComponents() > 0);
     check(isColour(fixture.render(), 35, 35, green));
@@ -623,16 +598,16 @@ auto tCapturedRecordedByHand =
 auto tClearingContentRestoresTheFrame =
     test("Layer/clearingTheContentPutsTheSubtreeBackInTheFrame") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto fixture = CapturingHost {};
 
     check(isEmpty(fixture.render(), 25, 25));
 
-    fixture.owner.layer.setContent(nullptr);
+    fixture.host.root.layer.setContent(nullptr);
 
-    check(fixture.owner.layer.getContent() == nullptr);
+    check(fixture.host.root.layer.getContent() == nullptr);
     check(isColour(fixture.render(), 25, 25, red), "drawn by the frame again");
 };
 
@@ -640,7 +615,7 @@ auto tDeletedContentIsLetGo = test("Layer/aLayerLetsGoOfContentThatIsDeleted") =
 {
     auto owner = Component {};
     auto layer = Layer {owner};
-    auto content = std::make_unique<Component>();
+    auto content = makeOwned<Component>();
 
     owner.addAndMakeVisible(*content);
     layer.setContent(content.get());
@@ -672,19 +647,19 @@ auto tRemovedContentIsLetGo = test("Layer/aLayerLetsGoOfContentThatIsRemoved") =
 auto tDeletedContentRendersSafely =
     test("Layer/aFrameAfterTheContentIsDeletedDrawsNothingOfIt") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto host = ComponentHost {};
     auto owner = Component {};
     auto layer = Layer {owner};
-    auto content = std::make_unique<Fill>();
+    auto content = makeOwned<Fill>();
 
     owner.addAndMakeVisible(*content);
     layer.setContent(content.get());
     layer.setBounds({0.f, 0.f, 50.f, 50.f});
 
-    host.setBackgroundColour({0.f, 0.f, 0.f, 0.f});
+    host.setBackgroundColour(Color::transparent());
     host.setBounds({0.f, 0.f, 100.f, 100.f});
     host.resized();
     host.setRootComponent(owner);
@@ -786,56 +761,53 @@ struct SceneHost
 {
     SceneHost()
     {
-        host.setBackgroundColour({0.f, 0.f, 0.f, 0.f});
         host.setBounds({0.f, 0.f, 100.f, 100.f});
         host.resized();
-        host.setRootComponent(scene);
-        scene.layer.setBounds({20.f, 20.f, 50.f, 30.f});
+        host.root.layer.setBounds({20.f, 20.f, 50.f, 30.f});
     }
 
-    Scene scene;
-    ComponentHost host;
+    HostFor<Scene> host {HostOptions {.background = Color::transparent()}};
 };
 } // namespace
 
 auto tOwnPassIsCalledWithTheContentArea =
     test("Layer/anOnRenderLayerIsHandedItsAreaInDevicePixels") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto fixture = SceneHost {};
 
-    check(fixture.scene.layer.getColorFormat() == GPU::PixelFormat::BGRA8Unorm);
-    check(!fixture.scene.layer.hasDepth());
-    check(fixture.scene.layer.getSampleCount() == 1);
+    check(fixture.host.root.layer.getColorFormat() == GPU::PixelFormat::BGRA8Unorm);
+    check(!fixture.host.root.layer.hasDepth());
+    check(fixture.host.root.layer.getSampleCount() == 1);
 
-    fixture.scene.layer.setDepth(true);
-
-    fixture.host.renderToImage(2.f);
-
-    check(fixture.scene.renders == 1);
-    check(sameRect(fixture.scene.lastArea, {0.f, 0.f, 100.f, 60.f}));
-    check(fixture.scene.layer.getTexture().hasDepth());
+    fixture.host.root.layer.setDepth(true);
 
     fixture.host.renderToImage(2.f);
 
-    check(fixture.scene.renders == 1, "and not again while nothing changed");
+    check(fixture.host.root.renders == 1);
+    check(sameRect(fixture.host.root.lastArea, {0.f, 0.f, 100.f, 60.f}));
+    check(fixture.host.root.layer.getTexture().hasDepth());
 
-    fixture.scene.layer.setDirty();
     fixture.host.renderToImage(2.f);
 
-    check(fixture.scene.renders == 2, "until asked");
+    check(fixture.host.root.renders == 1, "and not again while nothing changed");
+
+    fixture.host.root.layer.setDirty();
+    fixture.host.renderToImage(2.f);
+
+    check(fixture.host.root.renders == 2, "until asked");
 };
 
 auto tOwnPassHasDepthAndComposites =
     test("Layer/anOnRenderLayerDepthTestsAndIsComposited") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto fixture = SceneHost {};
-    fixture.scene.layer.setDepth(true);
+    fixture.host.root.layer.setDepth(true);
 
     auto image = fixture.host.renderToImage(1.f);
 
@@ -847,17 +819,16 @@ auto tOwnPassHasDepthAndComposites =
 auto tOwnPassMultisamples =
     test("Layer/aMultisampledOnRenderLayerIsResolvedAndComposited") = []
 {
-    if (!GPU::Device::shared().isValid()
-        || !GPU::Device::shared().supportsSampleCount(4))
+    if (!hasDevice() || !GPU::Device::shared().supportsSampleCount(4))
         return;
 
     auto fixture = SceneHost {};
-    fixture.scene.layer.setDepth(true);
-    fixture.scene.layer.setSampleCount(4);
+    fixture.host.root.layer.setDepth(true);
+    fixture.host.root.layer.setSampleCount(4);
 
     auto image = fixture.host.renderToImage(1.f);
 
-    check(fixture.scene.layer.getTexture().sampleCount() == 4);
+    check(fixture.host.root.layer.getTexture().sampleCount() == 4);
     check(isColour(image, 45, 35, red));
 };
 
@@ -899,7 +870,7 @@ struct CapturedScene final : Component
 auto tOwnPassFollowsAnEarlierLayer =
     test("Layer/anOnRenderLayerIsRenderedAgainWhenAnEarlierOneIs") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto host = ComponentHost {};

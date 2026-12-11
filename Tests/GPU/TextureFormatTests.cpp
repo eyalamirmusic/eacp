@@ -330,10 +330,8 @@ RenderPipeline makePipeline(const ShaderLibrary& library,
                             PixelFormat format,
                             BlendMode blend = BlendMode::None)
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.colorFormat = format;
-    descriptor.blendMode = blend;
+    auto descriptor = RenderPipelineDescriptor {
+        .library = &library, .colorFormat = format, .blendMode = blend};
     descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
     descriptor.vertexLayout.attribute(VertexFormat::Float2, 8);
     descriptor.vertexLayout.stride = sizeof(TexturedQuadVertex);
@@ -347,11 +345,10 @@ Texture makeTexture(TextureFormat format,
                     const void* pixels,
                     bool renderTarget = false)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = width;
-    descriptor.height = height;
-    descriptor.format = format;
-    descriptor.renderTarget = renderTarget;
+    auto descriptor = TextureDescriptor {.width = width,
+                                         .height = height,
+                                         .format = format,
+                                         .renderTarget = renderTarget};
 
     return Device::shared().makeTexture(descriptor, pixels);
 }
@@ -1189,11 +1186,10 @@ ComputePipeline makeKernel(
 Vector<std::uint8_t> writeWithKernel(const ComputePipeline& pipeline,
                                      TextureFormat format)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = format;
-    descriptor.computeWrite = true;
+    auto descriptor = TextureDescriptor {.width = targetSize,
+                                         .height = targetSize,
+                                         .format = format,
+                                         .computeWrite = true};
 
     auto texture = Device::shared().makeTexture(descriptor);
     auto bytes = Vector<std::uint8_t> {};
@@ -1739,11 +1735,10 @@ auto tFormatGpuSrgbChain =
 
     const auto expected = (int) std::lround(linearToSrgb(0.5) * 255.0);
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 2;
-    descriptor.format = TextureFormat::RGBA8UnormSrgb;
-    descriptor.mipmapped = true;
+    auto descriptor = TextureDescriptor {.width = 2,
+                                         .height = 2,
+                                         .format = TextureFormat::RGBA8UnormSrgb,
+                                         .mipmapped = true};
 
     auto cpu = Device::shared().makeTexture(descriptor, pixels.data());
     check(cpu.isValid() && cpu.mipLevels() == 2);
@@ -1881,11 +1876,10 @@ auto tFormatSharedExponentRoundTrip =
                TextureFormat::RGB9E5Float, targetSize, targetSize, nullptr, true)
                .isValid());
 
-    auto written = TextureDescriptor {};
-    written.width = targetSize;
-    written.height = targetSize;
-    written.format = TextureFormat::RGB9E5Float;
-    written.computeWrite = true;
+    auto written = TextureDescriptor {.width = targetSize,
+                                      .height = targetSize,
+                                      .format = TextureFormat::RGB9E5Float,
+                                      .computeWrite = true};
     check(!Device::shared().makeTexture(written).isValid());
 
     check(!Device::shared().supportsComputeWrite(TextureFormat::RGB9E5Float));
@@ -1982,11 +1976,10 @@ auto tFormatSharedExponentChain =
     const std::uint32_t pixels[] = {
         rgb9e5Texels[0], rgb9e5Texels[1], rgb9e5Texels[1], rgb9e5Texels[0]};
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 2;
-    descriptor.format = TextureFormat::RGB9E5Float;
-    descriptor.mipmapped = true;
+    auto descriptor = TextureDescriptor {.width = 2,
+                                         .height = 2,
+                                         .format = TextureFormat::RGB9E5Float,
+                                         .mipmapped = true};
 
     auto texture = Device::shared().makeTexture(descriptor, pixels);
     check(texture.isValid() && texture.mipLevels() == 2);

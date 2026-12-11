@@ -1,11 +1,11 @@
 #include "Common.h"
 #include "../HostedLoopPump-Linux.h"
+#include "SelfPipe.h"
 
 #include <eacp/Core/Threads/Async.h>
 #include <eacp/Core/Threads/EventLoop-Linux.h>
 
 #include <poll.h>
-#include <unistd.h>
 
 using namespace nano;
 using eacp::Threads::addLoopSource;
@@ -34,40 +34,6 @@ struct HostedLoopAttachment
 
     HostedLoopAttachment(const HostedLoopAttachment&) = delete;
     HostedLoopAttachment& operator=(const HostedLoopAttachment&) = delete;
-};
-
-// A self-pipe standing in for a display connection.
-struct HostedPipe
-{
-    HostedPipe()
-    {
-        auto created = ::pipe(fds);
-        (void) created;
-    }
-
-    ~HostedPipe()
-    {
-        ::close(fds[0]);
-        ::close(fds[1]);
-    }
-
-    void poke() const
-    {
-        char byte = 1;
-        auto written = ::write(fds[1], &byte, 1);
-        (void) written;
-    }
-
-    void drain() const
-    {
-        char buffer[16];
-        auto got = ::read(fds[0], buffer, sizeof(buffer));
-        (void) got;
-    }
-
-    int readFd() const { return fds[0]; }
-
-    int fds[2] {-1, -1};
 };
 
 bool loopFdIsReadable()
@@ -100,7 +66,7 @@ auto tLoopFdIsOneStableDescriptor =
     auto fd = getEventLoopFd();
     check(fd >= 0);
 
-    auto pipe = HostedPipe {};
+    auto pipe = SelfPipe {};
     addLoopSource(pipe.readFd(), POLLIN, [&] { pipe.drain(); });
 
     check(getEventLoopFd() == fd);
@@ -229,7 +195,7 @@ auto tLoopSourceFiresUnderAHost = test("HostedLoop/loopSourceFiresUnderAHost") =
 {
     auto hosted = HostedLoopAttachment {};
 
-    auto pipe = HostedPipe {};
+    auto pipe = SelfPipe {};
     auto calls = 0;
     auto onLoopThread = false;
 
@@ -267,7 +233,7 @@ auto tPrepareRunsAtTheEndOfEveryPump =
 {
     auto hosted = HostedLoopAttachment {};
 
-    auto pipe = HostedPipe {};
+    auto pipe = SelfPipe {};
     auto prepares = 0;
 
     addLoopSource(pipe.readFd(), POLLIN, [&] { pipe.drain(); }, [&] { ++prepares; });
@@ -289,7 +255,7 @@ auto tSourceAddedFromACallbackIsPolledNextRound =
 {
     auto hosted = HostedLoopAttachment {};
 
-    auto pipe = HostedPipe {};
+    auto pipe = SelfPipe {};
     auto calls = 0;
 
     callAsync(

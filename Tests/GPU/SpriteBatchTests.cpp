@@ -35,10 +35,8 @@ Texture solidTexture(unsigned char r, unsigned char g, unsigned char b)
 {
     const unsigned char pixel[] = {r, g, b, 255};
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 1;
-    descriptor.height = 1;
-    descriptor.format = TextureFormat::RGBA8Unorm;
+    auto descriptor = TextureDescriptor {
+        .width = 1, .height = 1, .format = TextureFormat::RGBA8Unorm};
 
     return Device::shared().makeTexture(descriptor, pixel);
 }

@@ -1,6 +1,6 @@
-#include <NanoTest/NanoTest.h>
+#include "Common.h"
 
-#include <eacp/GPU/CpuCompute/CpuCompute.h>
+#include <NanoTest/NanoTest.h>
 
 #include <cmath>
 #include <cstdint>
@@ -10,6 +10,7 @@ using namespace nano;
 using namespace eacp;
 using namespace eacp::GPU;
 using namespace eacp::GPU::CpuCompute;
+using namespace CpuComputeTests;
 
 namespace KernelTests
 {
@@ -27,13 +28,6 @@ constexpr auto twoPi = 2.0f * std::numbers::pi_v<float>;
 // 64 * 62 + 29: the last group runs 29 of its 64 lanes.
 constexpr auto elementCount = 3997;
 constexpr auto sentinel = -7.f;
-
-Vector<float> makeFloats(int count, float value)
-{
-    auto values = Vector<float> {};
-    values.resize(count, value);
-    return values;
-}
 
 // The mix the executor computes, a + (b - a) * t, in that order.
 float mixOf(float from, float to, float amount)

@@ -11,13 +11,10 @@
 // control run LoopExitHarness as a child.
 
 #include "Common.h"
-
-#include <eacp/Core/Utils/WinInclude.h>
+#include "ProcessThreads-Windows.h"
 
 #include <chrono>
 #include <cstdio>
-
-#include <tlhelp32.h>
 
 using namespace nano;
 
@@ -33,30 +30,6 @@ constexpr auto otherCopyClassName = L"EACPEventLoopTestOtherCopyWindow";
 auto runPendingReceived = 0;
 
 constexpr auto repeatedRunForPasses = 20;
-
-int countThreadsInThisProcess()
-{
-    auto snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-    if (snapshot == INVALID_HANDLE_VALUE)
-        return -1;
-
-    auto entry = THREADENTRY32 {};
-    entry.dwSize = sizeof(entry);
-    auto self = GetCurrentProcessId();
-    auto threadCount = 0;
-
-    if (Thread32First(snapshot, &entry))
-    {
-        do
-        {
-            if (entry.th32OwnerProcessID == self)
-                ++threadCount;
-        } while (Thread32Next(snapshot, &entry));
-    }
-
-    CloseHandle(snapshot);
-    return threadCount;
-}
 
 // Each watchdog install opens the parent's process handle, so a second one
 // shows here even though a thread-pool wait starts no thread.
@@ -148,13 +121,13 @@ auto tRepeatedRunForInstallsOneParentDeathWatchdog =
     test("EventLoop/Windows/repeatedRunForInstallsOneParentWatch") = []
 {
     eacp::Threads::getEventLoop().runFor(eacp::Time::MS {0});
-    auto threadsAfterFirstPass = countThreadsInThisProcess();
+    auto threadsAfterFirstPass = threadsOfThisProcess().size();
     auto handlesAfterFirstPass = countHandlesInThisProcess();
 
     for (auto pass = 0; pass < repeatedRunForPasses; ++pass)
         eacp::Threads::getEventLoop().runFor(eacp::Time::MS {0});
 
-    check(countThreadsInThisProcess() == threadsAfterFirstPass);
+    check(threadsOfThisProcess().size() == threadsAfterFirstPass);
     check(countHandlesInThisProcess() == handlesAfterFirstPass);
 };
 
@@ -249,27 +222,26 @@ auto tLoopQuitsWhenItsParentExits =
     auto childId = waitForChildId(parent);
     check(childId != 0, parent.output());
 
-    auto child = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
-                                 | PROCESS_TERMINATE,
-                             FALSE,
-                             childId);
-    check(child != nullptr);
+    auto child = eacp::Windows::UniqueHandle {OpenProcess(
+        SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
+        FALSE,
+        childId)};
+    check(child.isValid());
 
     parent.closeInput();
     check(parent.wait() == 0);
 
-    if (child == nullptr)
+    if (!child)
         return;
 
-    auto quit = WaitForSingleObject(child, (DWORD) parentDeathQuitBudget.count)
+    auto quit = WaitForSingleObject(child.get(), (DWORD) parentDeathQuitBudget.count)
                 == WAIT_OBJECT_0;
 
     if (!quit)
-        TerminateProcess(child, 1);
+        TerminateProcess(child.get(), 1);
 
     auto exitCode = DWORD {};
-    GetExitCodeProcess(child, &exitCode);
-    CloseHandle(child);
+    GetExitCodeProcess(child.get(), &exitCode);
 
     check(quit);
     check(exitCode == harnessQuitExitCode);

@@ -78,7 +78,7 @@ auto tRequestStopWhileWaiting =
     auto sent =
         std::async(std::launch::async, [&] { return process.requestStop(); });
     const auto answered =
-        ProcessStopping::arrivesWithin(sent, std::chrono::seconds {3});
+        ProcessStopping::arrivesWithin(sent, eacp::Time::MS {3000});
     check(answered);
 
     if (!answered
@@ -123,7 +123,7 @@ auto tWaitTwice = test("Process/wait/aSecondWaitReturnsTheSameCode") = []
     check(process.wait() == 7);
 
     auto again = std::async(std::launch::async, [&] { return process.wait(); });
-    check(ProcessStopping::arrivesWithin(again, std::chrono::seconds {5}));
+    check(ProcessStopping::arrivesWithin(again, eacp::Time::MS {5000}));
     check(again.get() == 7);
 };
 
@@ -134,6 +134,6 @@ auto tWaitAfterIsRunning = test("Process/wait/afterIsRunningSawTheExit") = []
     check(ProcessStopping::exitsWithin(process, ProcessStopping::exitDeadline));
 
     auto code = std::async(std::launch::async, [&] { return process.wait(); });
-    check(ProcessStopping::arrivesWithin(code, std::chrono::seconds {5}));
+    check(ProcessStopping::arrivesWithin(code, eacp::Time::MS {5000}));
     check(code.get() == 7);
 };

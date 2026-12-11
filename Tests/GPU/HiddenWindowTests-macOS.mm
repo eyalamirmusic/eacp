@@ -9,7 +9,6 @@
 #include <eacp/Core/Utils/Time.h>
 
 #include <algorithm>
-#include <chrono>
 
 // A continuous GPUView in a window that is minimised or ordered out stops
 // rendering, keeps the main thread free, and resumes when the window is back.
@@ -42,31 +41,12 @@ bool noDeviceOrDisplay()
     return !Device::shared().isValid() || Apps::getAppEnvironment().headless;
 }
 
-// Returns the longest single event-loop slice seen, which is how long the main
-// thread was unavailable to anything else queued on it.
-std::chrono::milliseconds pumpFor(Time::MS duration)
-{
-    constexpr auto slice = Time::MS {8};
-
-    auto longest = std::chrono::milliseconds {0};
-    auto deadline = Time::Deadline {duration};
-
-    while (!deadline.expired())
-    {
-        const auto before = std::chrono::steady_clock::now();
-        Threads::runEventLoopFor(slice);
-        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now() - before);
-        longest = std::max(longest, elapsed);
-    }
-
-    return longest;
-}
-
+// The longest single event-loop slice seen is how long the main thread was
+// unavailable to anything else queued on it.
 struct PumpResult
 {
     bool done = false;
-    std::chrono::milliseconds longestSlice {0};
+    double longestSliceMilliseconds = 0.0;
 };
 
 PumpResult pumpUntilMeasuring(Time::MS limit, const std::function<bool()>& done)
@@ -84,20 +64,19 @@ PumpResult pumpUntilMeasuring(Time::MS limit, const std::function<bool()>& done)
             return result;
         }
 
-        const auto before = std::chrono::steady_clock::now();
+        auto stopwatch = Time::Stopwatch {};
         Threads::runEventLoopFor(slice);
-        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now() - before);
-        result.longestSlice = std::max(result.longestSlice, elapsed);
+        result.longestSliceMilliseconds =
+            std::max(result.longestSliceMilliseconds, stopwatch.elapsedMilliseconds());
     }
 
     result.done = done();
     return result;
 }
 
-bool pumpUntil(Time::MS limit, const std::function<bool()>& done)
+double longestSliceWhilePumping(Time::MS duration)
 {
-    return pumpUntilMeasuring(limit, done).done;
+    return pumpUntilMeasuring(duration, [] { return false; }).longestSliceMilliseconds;
 }
 
 constexpr auto presentTimeout = Time::MS {3000};
@@ -112,8 +91,8 @@ constexpr auto windowServerTimeout = Time::MS {10000};
 // The stall these cases exist to catch is nextDrawable giving up, which takes a
 // full second. Half of that still catches it, and leaves room for the
 // scheduling hiccups of a runner with more test processes than cores.
-constexpr auto nextDrawableTimeout = std::chrono::milliseconds {1000};
-constexpr auto longestAcceptableStall = nextDrawableTimeout / 2;
+constexpr auto nextDrawableTimeoutMilliseconds = 1000.0;
+constexpr auto longestAcceptableStallMilliseconds = nextDrawableTimeoutMilliseconds / 2;
 constexpr auto windowWidth = 320;
 constexpr auto windowHeight = 240;
 
@@ -135,13 +114,13 @@ bool startsRendering(CountingView& view)
 {
     constexpr auto framesToSee = 3;
 
-    const auto rendered = pumpUntil(presentTimeout,
-                                    [&]
-                                    {
-                                        return view.renders >= framesToSee
-                                               && isWindowOnScreen(
-                                                   view.getNativeWindow());
-                                    });
+    const auto rendered = Threads::runEventLoopUntil(
+        [&]
+        {
+            return view.renders >= framesToSee
+                   && isWindowOnScreen(view.getNativeWindow());
+        },
+        presentTimeout);
 
     if (rendered)
         return true;
@@ -152,7 +131,8 @@ bool startsRendering(CountingView& view)
 
 bool hasLeftScreen(NSWindow* window)
 {
-    return pumpUntil(windowServerTimeout, [&] { return !isWindowOnScreen(window); });
+    return Threads::runEventLoopUntil([&] { return !isWindowOnScreen(window); },
+                                      windowServerTimeout);
 }
 
 // The window server takes as long to bring a restored window back as it takes
@@ -160,7 +140,8 @@ bool hasLeftScreen(NSWindow* window)
 // it back at all.
 bool hasReturnedToScreen(NSWindow* window)
 {
-    if (pumpUntil(windowServerTimeout, [&] { return isWindowOnScreen(window); }))
+    if (Threads::runEventLoopUntil([&] { return isWindowOnScreen(window); },
+                                   windowServerTimeout))
         return true;
 
     LOG("HiddenWindow: skipped, the restored window never came back on screen");
@@ -216,7 +197,8 @@ void checkRendersContinuously(CountingView& view)
     auto hasRenderedEnough = [&]
     { return view.renders >= framesToSee && view.updates >= framesToSee; };
 
-    const auto firstFrame = pumpUntil(presentTimeout, watched(hasRendered));
+    const auto firstFrame =
+        Threads::runEventLoopUntil(watched(hasRendered), presentTimeout);
     const auto result = pumpUntilMeasuring(limit, watched(hasRenderedEnough));
 
     if (watch.leftScreen)
@@ -235,7 +217,7 @@ void checkRendersContinuously(CountingView& view)
              limit.count);
 
     check(result.done, "a continuous view that was never on screen did not render");
-    check(result.longestSlice < longestAcceptableStall,
+    check(result.longestSliceMilliseconds < longestAcceptableStallMilliseconds,
           "rendering a view that was never on screen stalled the main thread");
 }
 
@@ -252,15 +234,15 @@ NSWindow* makeWindowNeverOrderedIn()
 
 void checkStaysStoppedAndResponsive(CountingView& view)
 {
-    pumpFor(settleTime);
+    Threads::runEventLoopFor(settleTime);
 
     const auto rendersBefore = view.renders;
     const auto updatesBefore = view.updates;
-    const auto longestStall = pumpFor(hiddenObservation);
+    const auto longestStall = longestSliceWhilePumping(hiddenObservation);
 
     check(view.renders == rendersBefore, "frames kept rendering while hidden");
     check(view.updates == updatesBefore, "update() kept running while hidden");
-    check(longestStall < longestAcceptableStall,
+    check(longestStall < longestAcceptableStallMilliseconds,
           "the main thread stalled while the window was hidden");
 }
 } // namespace
@@ -299,7 +281,8 @@ auto tMinimisedStops = test("HiddenWindow/minimisedWindowStopsAndResumes") = []
     if (!hasReturnedToScreen(nativeWindow))
         return;
 
-    check(pumpUntil(presentTimeout, [&] { return view.renders > rendersBefore; }),
+    check(Threads::runEventLoopUntil([&] { return view.renders > rendersBefore; },
+                                     presentTimeout),
           "rendering did not resume after the window was restored");
 };
 
@@ -387,6 +370,7 @@ auto tOrderedOutStops = test("HiddenWindow/orderedOutWindowStopsAndResumes") = [
     if (!hasReturnedToScreen(nativeWindow))
         return;
 
-    check(pumpUntil(presentTimeout, [&] { return view.renders > rendersBefore; }),
+    check(Threads::runEventLoopUntil([&] { return view.renders > rendersBefore; },
+                                     presentTimeout),
           "rendering did not resume after the window was shown again");
 };

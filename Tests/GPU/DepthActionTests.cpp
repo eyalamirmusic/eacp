@@ -101,11 +101,11 @@ struct DepthView final : GPUView
         setSampleCount(1);
         setDepth(true);
 
-        auto descriptor = RenderPipelineDescriptor {};
-        descriptor.sampleCount = sampleCount();
-        descriptor.depth = true;
-        descriptor.depthCompare = CompareFunction::Less;
-        descriptor.depthWrite = true;
+        auto descriptor =
+            RenderPipelineDescriptor {.sampleCount = sampleCount(),
+                                      .depth = true,
+                                      .depthCompare = CompareFunction::Less,
+                                      .depthWrite = true};
 
         nearQuad.depth = nearDepth;
         nearQuad.color = Array {0.f, 0.f, 1.f, 1.f};
@@ -153,9 +153,8 @@ struct StencilView final : GPUView
         setSampleCount(1);
         setStencil(true);
 
-        auto writerPipeline = RenderPipelineDescriptor {};
-        writerPipeline.sampleCount = sampleCount();
-        writerPipeline.stencil = true;
+        auto writerPipeline =
+            RenderPipelineDescriptor {.sampleCount = sampleCount(), .stencil = true};
         writerPipeline.stencilFront.pass = StencilOp::Replace;
         writerPipeline.stencilBack.pass = StencilOp::Replace;
 
@@ -164,9 +163,8 @@ struct StencilView final : GPUView
         writer.setVertices(leftQuad);
         writer.prepare(writerPipeline);
 
-        auto testerPipeline = RenderPipelineDescriptor {};
-        testerPipeline.sampleCount = sampleCount();
-        testerPipeline.stencil = true;
+        auto testerPipeline =
+            RenderPipelineDescriptor {.sampleCount = sampleCount(), .stencil = true};
         testerPipeline.stencilFront.compare = CompareFunction::Equal;
         testerPipeline.stencilBack.compare = CompareFunction::Equal;
 

@@ -41,7 +41,7 @@ struct RedirectingServer
         return res;
     }
 
-    std::string startUrl() const { return baseUrl(server.boundPort()) + "/start"; }
+    std::string startUrl() const { return urlOf(server, "/start"); }
 
     Server server;
     bool listening = false;
@@ -62,7 +62,7 @@ struct ChainServer
     Response answer(const Request& req)
     {
         auto res = Response();
-        auto remaining = std::stoi(req.pathWithoutQuery().substr(5));
+        auto remaining = eacp::Strings::parseIntOr(req.pathWithoutQuery().substr(5));
 
         if (remaining > 0)
         {
@@ -78,7 +78,7 @@ struct ChainServer
 
     std::string urlWithHops(int hops) const
     {
-        return baseUrl(server.boundPort()) + "/hop/" + std::to_string(hops);
+        return urlOf(server, "/hop/" + std::to_string(hops));
     }
 
     Server server;

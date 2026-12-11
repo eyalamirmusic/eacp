@@ -1,9 +1,9 @@
 #include "Common.h"
+#include "SelfPipe.h"
 
 #include <eacp/Core/Threads/EventLoop-Linux.h>
 
 #include <poll.h>
-#include <unistd.h>
 
 using namespace nano;
 using eacp::Threads::addLoopSource;
@@ -11,47 +11,10 @@ using eacp::Threads::isMainThread;
 using eacp::Threads::removeLoopSource;
 using eacp::Threads::runEventLoopUntil;
 
-namespace
-{
-// A self-pipe standing in for a display connection.
-struct SourcePipe
-{
-    SourcePipe()
-    {
-        auto created = ::pipe(fds);
-        (void) created;
-    }
-
-    ~SourcePipe()
-    {
-        ::close(fds[0]);
-        ::close(fds[1]);
-    }
-
-    void poke() const
-    {
-        char byte = 1;
-        auto written = ::write(fds[1], &byte, 1);
-        (void) written;
-    }
-
-    void drain() const
-    {
-        char buffer[16];
-        auto got = ::read(fds[0], buffer, sizeof(buffer));
-        (void) got;
-    }
-
-    int readFd() const { return fds[0]; }
-
-    int fds[2] {-1, -1};
-};
-} // namespace
-
 auto tWriteFromAnotherThreadWakesThePump =
     test("EventLoopSource/writeFromAnotherThreadWakesThePump") = []
 {
-    auto pipe = SourcePipe {};
+    auto pipe = SelfPipe {};
     auto calls = 0;
     auto onLoopThread = false;
 
@@ -84,7 +47,7 @@ auto tWriteFromAnotherThreadWakesThePump =
 auto tRemovedSourceStopsFiring =
     test("EventLoopSource/removedSourceStopsFiring") = []
 {
-    auto pipe = SourcePipe {};
+    auto pipe = SelfPipe {};
     auto calls = 0;
 
     addLoopSource(pipe.readFd(),
@@ -112,7 +75,7 @@ auto tRemovedSourceStopsFiring =
 auto tSourceCallbackCanPumpTheLoop =
     test("EventLoopSource/callbackCanPumpTheLoop") = []
 {
-    auto pipe = SourcePipe {};
+    auto pipe = SelfPipe {};
     auto nestedRan = false;
     auto calls = 0;
 
@@ -142,7 +105,7 @@ auto tSourceCallbackCanPumpTheLoop =
 auto tPrepareRunsBeforeThePollThatWakes =
     test("EventLoopSource/prepareRunsBeforeThePollThatWakes") = []
 {
-    auto pipe = SourcePipe {};
+    auto pipe = SelfPipe {};
     auto prepares = 0;
     auto calls = 0;
 
@@ -173,7 +136,7 @@ auto tPrepareRunsBeforeThePollThatWakes =
 auto tReAddingReplacesTheCallback =
     test("EventLoopSource/reAddingReplacesTheCallback") = []
 {
-    auto pipe = SourcePipe {};
+    auto pipe = SelfPipe {};
     auto first = 0;
     auto second = 0;
 

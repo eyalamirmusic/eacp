@@ -37,26 +37,6 @@ struct Sources
     std::string glsl;
 };
 
-void checkAll(const std::string& source,
-              std::initializer_list<std::string_view> fragments,
-              const std::source_location& where = std::source_location::current())
-{
-    for (auto fragment: fragments)
-        check(has(source, fragment),
-              std::string(fragment) + "\n---\n" + source,
-              where);
-}
-
-void checkNone(const std::string& source,
-               std::initializer_list<std::string_view> fragments,
-               const std::source_location& where = std::source_location::current())
-{
-    for (auto fragment: fragments)
-        check(!has(source, fragment),
-              std::string(fragment) + "\n---\n" + source,
-              where);
-}
-
 struct Particle
 {
     Float3 position;

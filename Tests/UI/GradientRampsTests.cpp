@@ -33,8 +33,6 @@ Gradient twoStop(const Color& from, const Color& to)
 
     return gradient;
 }
-
-const auto green = Color {0.f, 1.f, 0.f, 1.f};
 } // namespace
 
 auto tSharesByColour = test("GradientRamps/oneRowPerDistinctStopList") = []

@@ -8,10 +8,8 @@
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/FilesPlatform.h>
 
-#include <chrono>
 #include <fstream>
 #include <optional>
-#include <thread>
 
 #include <sys/stat.h>
 #include <unistd.h>
@@ -20,27 +18,7 @@ using namespace nano;
 
 namespace OpenUrlLinuxTests
 {
-struct ScopedPath
-{
-    explicit ScopedPath(const std::string& value)
-        : previous(eacp::getEnv("PATH"))
-    {
-        eacp::setEnv("PATH", value);
-    }
-
-    ~ScopedPath()
-    {
-        if (previous.has_value())
-            eacp::setEnv("PATH", *previous);
-        else
-            eacp::unsetEnv("PATH");
-    }
-
-    ScopedPath(const ScopedPath&) = delete;
-    ScopedPath& operator=(const ScopedPath&) = delete;
-
-    std::optional<std::string> previous;
-};
+using eacp::ScopedEnv;
 
 std::filesystem::path writeStubXdgOpen(const std::filesystem::path& dir)
 {
@@ -112,17 +90,7 @@ ChildState xdgOpenChildren()
 template <typename Condition>
 bool waitFor(Condition condition)
 {
-    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds {5};
-
-    while (!condition())
-    {
-        if (std::chrono::steady_clock::now() > deadline)
-            return false;
-
-        std::this_thread::sleep_for(std::chrono::milliseconds {10});
-    }
-
-    return true;
+    return eacp::Time::waitUntil(condition, eacp::Time::MS {5000});
 }
 
 auto tOpenUrlLeavesNoZombies =
@@ -134,7 +102,7 @@ auto tOpenUrlLeavesNoZombies =
     constexpr auto calls = 3;
 
     {
-        auto path = ScopedPath {dir.string()};
+        auto path = ScopedEnv {"PATH", dir.string()};
 
         for (auto index = 0; index < calls; ++index)
             eacp::Apps::openExternalURL(url);
@@ -159,7 +127,7 @@ auto tOpenFileLeavesNoZombies =
     auto log = writeStubXdgOpen(dir);
 
     {
-        auto path = ScopedPath {dir.string()};
+        auto path = ScopedEnv {"PATH", dir.string()};
         check(eacp::Files::openWithSystem(eacp::FilePath {dir}));
     }
 
@@ -177,12 +145,12 @@ auto tOpenUrlHelperLaunches =
     auto log = writeStubXdgOpen(dir);
 
     {
-        auto path = ScopedPath {empty.string()};
+        auto path = ScopedEnv {"PATH", empty.string()};
         check(!eacp::Detail::openUrlWithSystem("https://example.com"));
     }
 
     {
-        auto path = ScopedPath {dir.string()};
+        auto path = ScopedEnv {"PATH", dir.string()};
         check(!eacp::Detail::openUrlWithSystem(""));
         check(eacp::Detail::openUrlWithSystem("https://example.com"));
     }
