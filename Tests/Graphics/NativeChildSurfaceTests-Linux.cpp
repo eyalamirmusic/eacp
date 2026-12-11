@@ -1,24 +1,13 @@
-#include "Common.h"
+#include "X11TestSupport-Linux.h"
+#include "../HostedLoopPump-Linux.h"
 
-#include <eacp/Core/App/AppEnvironment.h>
-#include <eacp/Core/Threads/EventLoop-Linux.h>
-#include <eacp/Core/Utils/Environment.h>
 #include <eacp/Graphics/Menu/LinuxMenuBar-Linux.h>
-#include <eacp/Graphics/View/View-Linux.h>
 #include <eacp/Graphics/Window/EmbeddedView.h>
 #include <eacp/Graphics/Window/NativeChildSurface.h>
 
-#include <xcb/xcb.h>
-
-#include <algorithm>
-#include <cstdlib>
-#include <cstring>
 #include <optional>
-#include <poll.h>
 #include <string>
-#include <unistd.h>
 #include <utility>
-#include <vector>
 
 // The Linux NativeChildSurface against a real server, with the test playing
 // both sides of a plugin host: its own connection owns the host's window, an
@@ -38,7 +27,7 @@ using namespace eacp::Graphics;
 namespace NativeChildSurfaceTests
 {
 constexpr auto childTestTimeout = Time::MS {5000};
-constexpr auto childPumpSlice = 8;
+constexpr auto childPumpSlice = Time::MS {8};
 
 constexpr uint32_t xembedEmbeddedNotify = 0;
 constexpr uint32_t xembedWindowActivate = 1;
@@ -48,17 +37,6 @@ constexpr uint32_t xembedFocusIn = 4;
 constexpr uint32_t xembedFocusOut = 5;
 constexpr uint32_t xembedMapped = 1;
 
-bool x11ServerReachable()
-{
-    if (Apps::getAppEnvironment().headless)
-        return false;
-
-    if (getEnvValue("EACP_WINDOW_SYSTEM") != "x11")
-        return false;
-
-    return !getEnvValue("DISPLAY").empty();
-}
-
 WindowOptions childSurfaceWindowOptions()
 {
     return {.title = "eacp native child surface tests",
@@ -67,245 +45,25 @@ WindowOptions childSurfaceWindowOptions()
             .isPrimary = false};
 }
 
-struct Pump
+HostedLoopPump childPump()
 {
-    template <typename Predicate>
-    bool until(Predicate ready, Time::MS timeout = childTestTimeout)
-    {
-        auto deadline = Time::Deadline {timeout};
-
-        while (!ready())
-        {
-            if (deadline.expired())
-                return ready();
-
-            const auto remaining = (int) deadline.remaining().count;
-
-            auto fds = pollfd {Threads::getEventLoopFd(), POLLIN, 0};
-            ::poll(&fds, 1, std::min(remaining, childPumpSlice));
-
-            Threads::pumpEventLoop();
-        }
-
-        return true;
-    }
-
-    void forDuration(Time::MS howLong)
-    {
-        until([] { return false; }, howLong);
-    }
-};
-
-struct Connection
-{
-    Connection()
-        : connection(xcb_connect(nullptr, nullptr))
-    {
-        if (xcb_connection_has_error(connection) != 0)
-        {
-            xcb_disconnect(connection);
-            connection = nullptr;
-        }
-    }
-
-    ~Connection()
-    {
-        if (connection != nullptr)
-            xcb_disconnect(connection);
-    }
-
-    Connection(const Connection&) = delete;
-    Connection& operator=(const Connection&) = delete;
-
-    bool isValid() const { return connection != nullptr; }
-
-    xcb_screen_t* screen() const
-    {
-        return xcb_setup_roots_iterator(xcb_get_setup(connection)).data;
-    }
-
-    xcb_atom_t intern(const char* name) const
-    {
-        auto* reply = xcb_intern_atom_reply(
-            connection,
-            xcb_intern_atom(connection, 0, (uint16_t) std::strlen(name), name),
-            nullptr);
-
-        if (reply == nullptr)
-            return XCB_ATOM_NONE;
-
-        const auto atom = reply->atom;
-        std::free(reply);
-
-        return atom;
-    }
-
-    xcb_connection_t* connection = nullptr;
-};
-
-struct Geometry
-{
-    bool found = false;
-    int x = 0;
-    int y = 0;
-    int width = 0;
-    int height = 0;
-};
-
-Geometry geometryOf(const Connection& connection, xcb_window_t window)
-{
-    auto geometry = Geometry {};
-
-    if (window == XCB_NONE || !connection.isValid())
-        return geometry;
-
-    auto* xcb = connection.connection;
-    auto* reply =
-        xcb_get_geometry_reply(xcb, xcb_get_geometry(xcb, window), nullptr);
-
-    if (reply == nullptr)
-        return geometry;
-
-    geometry = {true, reply->x, reply->y, reply->width, reply->height};
-    std::free(reply);
-
-    return geometry;
+    return {.timeout = childTestTimeout, .slice = childPumpSlice};
 }
 
-bool hasGeometry(const Geometry& geometry, int x, int y, int width, int height)
+bool hasGeometry(const TestGeometry& geometry, int x, int y, int width, int height)
 {
     return geometry.found && geometry.x == x && geometry.y == y
            && geometry.width == width && geometry.height == height;
 }
 
-xcb_window_t parentOf(const Connection& connection, xcb_window_t window)
-{
-    if (window == XCB_NONE || !connection.isValid())
-        return XCB_NONE;
-
-    auto* xcb = connection.connection;
-    auto* reply = xcb_query_tree_reply(xcb, xcb_query_tree(xcb, window), nullptr);
-
-    if (reply == nullptr)
-        return XCB_NONE;
-
-    const auto parent = reply->parent;
-    std::free(reply);
-
-    return parent;
-}
-
-// XCB_MAP_STATE_UNMAPPED, _UNVIEWABLE or _VIEWABLE, and nothing for a window
-// that does not exist.
-std::optional<uint8_t> mapStateOf(const Connection& connection, xcb_window_t window)
-{
-    if (window == XCB_NONE || !connection.isValid())
-        return {};
-
-    auto* xcb = connection.connection;
-    auto* reply = xcb_get_window_attributes_reply(
-        xcb, xcb_get_window_attributes(xcb, window), nullptr);
-
-    if (reply == nullptr)
-        return {};
-
-    const auto state = reply->map_state;
-    std::free(reply);
-
-    return state;
-}
-
-bool isViewable(const Connection& connection, xcb_window_t window)
-{
-    return mapStateOf(connection, window) == XCB_MAP_STATE_VIEWABLE;
-}
-
-xcb_window_t focusedWindow(const Connection& connection)
-{
-    if (!connection.isValid())
-        return XCB_NONE;
-
-    auto* xcb = connection.connection;
-    auto* reply = xcb_get_input_focus_reply(xcb, xcb_get_input_focus(xcb), nullptr);
-
-    if (reply == nullptr)
-        return XCB_NONE;
-
-    const auto focus = reply->focus;
-    std::free(reply);
-
-    return focus;
-}
-
 // SetInputFocus is a request, not a device event, so a case that moves the
 // focus with it runs on every server.
-void focusOn(const Connection& connection, xcb_window_t window)
+void focusOn(xcb_connection_t* connection, xcb_window_t window)
 {
     xcb_set_input_focus(
-        connection.connection, XCB_INPUT_FOCUS_PARENT, window, XCB_CURRENT_TIME);
-    xcb_flush(connection.connection);
+        connection, XCB_INPUT_FOCUS_PARENT, window, XCB_CURRENT_TIME);
+    xcb_flush(connection);
 }
-
-// What a DAW owns: a window on a connection of its own, in the far corner
-// where no other suite's window lands.
-struct HostWindow
-{
-    HostWindow(Connection& connectionToUse, int width, int height)
-        : connection(connectionToUse)
-    {
-        if (!connection.isValid())
-            return;
-
-        auto* screen = connection.screen();
-        auto* xcb = connection.connection;
-
-        window = xcb_generate_id(xcb);
-
-        const auto x = std::max((int) screen->width_in_pixels - width - 40, 0);
-        const auto y = std::max((int) screen->height_in_pixels - height - 40, 0);
-
-        const uint32_t values[] = {screen->black_pixel,
-                                   XCB_EVENT_MASK_STRUCTURE_NOTIFY};
-
-        xcb_create_window(xcb,
-                          XCB_COPY_FROM_PARENT,
-                          window,
-                          screen->root,
-                          (int16_t) x,
-                          (int16_t) y,
-                          (uint16_t) width,
-                          (uint16_t) height,
-                          0,
-                          XCB_WINDOW_CLASS_INPUT_OUTPUT,
-                          screen->root_visual,
-                          XCB_CW_BACK_PIXEL | XCB_CW_EVENT_MASK,
-                          values);
-
-        const uint32_t above = XCB_STACK_MODE_ABOVE;
-
-        xcb_map_window(xcb, window);
-        xcb_configure_window(xcb, window, XCB_CONFIG_WINDOW_STACK_MODE, &above);
-        xcb_flush(xcb);
-    }
-
-    ~HostWindow() { destroyNow(); }
-
-    void destroyNow()
-    {
-        if (window == XCB_NONE)
-            return;
-
-        xcb_destroy_window(connection.connection, window);
-        xcb_flush(connection.connection);
-
-        window = XCB_NONE;
-    }
-
-    bool isUp() const { return isViewable(connection, window); }
-
-    Connection& connection;
-    xcb_window_t window = XCB_NONE;
-};
 
 struct XembedMessage
 {
@@ -424,7 +182,7 @@ struct ForeignClient
 
     void readEvents()
     {
-        while (auto* event = xcb_poll_for_event(connection.connection))
+        while (const auto event = x11Reply(xcb_poll_for_event(connection)))
         {
             const auto type = event->response_type & 0x7f;
 
@@ -434,50 +192,46 @@ struct ForeignClient
             // Only one somebody sent: the embedder's answer to a request.
             if (type == XCB_CONFIGURE_NOTIFY && (event->response_type & 0x80) != 0)
             {
-                const auto* configured =
-                    reinterpret_cast<const xcb_configure_notify_event_t*>(event);
+                const auto& configured =
+                    x11EventAs<xcb_configure_notify_event_t>(*event);
 
-                if (configured->window == window)
-                    answeredSizes.push_back({configured->width, configured->height});
+                if (configured.window == window)
+                    answeredSizes.add({configured.width, configured.height});
             }
 
             if (type == XCB_CLIENT_MESSAGE)
             {
-                const auto* message =
-                    reinterpret_cast<const xcb_client_message_event_t*>(event);
+                const auto& message = x11EventAs<xcb_client_message_event_t>(*event);
 
-                if (message->type == xembed)
-                    messages.push_back({message->data.data32[1],
-                                        message->data.data32[2],
-                                        message->data.data32[3],
-                                        message->data.data32[4]});
+                if (message.type == xembed)
+                    messages.add({message.data.data32[1],
+                                  message.data.data32[2],
+                                  message.data.data32[3],
+                                  message.data.data32[4]});
             }
-
-            std::free(event);
         }
     }
 
     std::optional<XembedMessage> received(uint32_t opcode)
     {
-        readEvents();
-
-        for (const auto& message: messages)
-            if (message.opcode == opcode)
-                return message;
+        if (const auto position = positionOf(opcode))
+            return messages[*position];
 
         return {};
     }
 
     // Where in the order the message came, so a case can say which came first.
-    std::optional<size_t> positionOf(uint32_t opcode)
+    std::optional<int> positionOf(uint32_t opcode)
     {
         readEvents();
 
-        for (size_t i = 0; i < messages.size(); ++i)
-            if (messages[i].opcode == opcode)
-                return i;
+        const auto index = messages.getIndexIf([opcode](const XembedMessage& message)
+                                               { return message.opcode == opcode; });
 
-        return {};
+        if (index < 0)
+            return {};
+
+        return index;
     }
 
     void forgetMessages()
@@ -490,33 +244,27 @@ struct ForeignClient
     {
         readEvents();
 
-        return std::ranges::find(answeredSizes, std::pair {width, height})
-               != answeredSizes.end();
+        return answeredSizes.contains(std::pair {width, height});
     }
 
     // Checked, so a window somebody else already destroyed shows as an error
     // here rather than as a stray event later.
     bool destroyCleanly()
     {
-        auto* error = xcb_request_check(
-            connection.connection,
-            xcb_destroy_window_checked(connection.connection, window));
+        const auto error = x11Reply(xcb_request_check(
+            connection, xcb_destroy_window_checked(connection, window)));
 
         window = XCB_NONE;
 
-        if (error == nullptr)
-            return true;
-
-        std::free(error);
-        return false;
+        return error == nullptr;
     }
 
-    Connection connection;
+    TestConnection connection;
     xcb_window_t window = XCB_NONE;
     xcb_atom_t xembed = XCB_ATOM_NONE;
     xcb_atom_t xembedInfo = XCB_ATOM_NONE;
-    std::vector<XembedMessage> messages;
-    std::vector<std::pair<int, int>> answeredSizes;
+    Vector<XembedMessage> messages;
+    Vector<std::pair<int, int>> answeredSizes;
     int errors = 0;
 };
 
@@ -529,7 +277,7 @@ struct Scene
     Scene()
         : host(connection, 600, 400)
     {
-        pump.until([this] { return host.isUp(); });
+        pump.pumpUntil([this] { return host.isUp(); });
 
         frame.setBounds({10.f, 10.f, 500.f, 300.f});
         surface.setBounds({20.f, 30.f, 200.f, 100.f});
@@ -539,7 +287,7 @@ struct Scene
         embedded.emplace(reinterpret_cast<void*>((uintptr_t) host.window));
         embedded->setContentView(content);
 
-        pump.until([this] { return isViewable(connection, embeddedWindow()); });
+        pump.pumpUntil([this] { return isViewable(connection, embeddedWindow()); });
     }
 
     ~Scene() { embedded.reset(); }
@@ -555,7 +303,7 @@ struct Scene
         return (xcb_window_t) (uintptr_t) surface.getNativeParentHandle();
     }
 
-    Geometry containerGeometry() { return geometryOf(connection, handle()); }
+    TestGeometry containerGeometry() { return geometryOf(connection, handle()); }
 
     // A client that maps itself and is inside, viewable.
     bool attach(ForeignClient& client)
@@ -563,12 +311,12 @@ struct Scene
         client.reparentInto(handle());
         client.map();
 
-        return pump.until([&] { return isViewable(connection, client.window); });
+        return pump.pumpUntil([&] { return isViewable(connection, client.window); });
     }
 
-    Connection connection;
+    TestConnection connection;
     HostWindow host;
-    Pump pump;
+    HostedLoopPump pump = childPump();
 
     View content;
     View frame;
@@ -607,18 +355,7 @@ struct LogCapture
 
 auto tAServerIsPresentWhenRequired =
     test("NativeChildSurface/aServerIsPresentWhenRequired") = []
-{
-    const auto reachable = x11ServerReachable();
-
-    LOG("X11 server: ", reachable ? getEnvValue("DISPLAY") : std::string {"none"});
-
-    if (!getEnvFlag("EACP_REQUIRE_DISPLAY"))
-        return;
-
-    check(reachable,
-          "EACP_REQUIRE_DISPLAY=1 but no X server was reached - every other "
-          "case in this binary would have skipped and reported a pass");
-};
+{ checkDisplayPresentWhenRequired(x11DisplaySelected(), "X server", "DISPLAY"); };
 
 auto tNoHandleOutsideAWindow = test("NativeChildSurface/noHandleOutsideAWindow") = []
 {
@@ -639,7 +376,7 @@ auto tNoHandleOutsideAWindow = test("NativeChildSurface/noHandleOutsideAWindow")
 auto tTheHandleIsAWindowAtTheViewsBounds =
     test("NativeChildSurface/theHandleIsAWindowAtTheViewsBounds") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto scene = Scene {};
@@ -648,14 +385,14 @@ auto tTheHandleIsAWindowAtTheViewsBounds =
     check(scene.handle() == scene.handle(), "the handle changed between asks");
     check(parentOf(scene.connection, scene.handle()) == scene.embeddedWindow());
     check(hasGeometry(scene.containerGeometry(), 30, 40, 200, 100));
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
         [&] { return isViewable(scene.connection, scene.handle()); }));
 };
 
 auto tAReparentedClientFillsTheSurface =
     test("NativeChildSurface/aReparentedClientFillsTheSurface") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto scene = Scene {};
@@ -663,7 +400,7 @@ auto tAReparentedClientFillsTheSurface =
 
     check(scene.attach(client), "the client never became viewable inside");
     check(parentOf(scene.connection, client.window) == scene.handle());
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
         [&]
         {
             return hasGeometry(
@@ -677,7 +414,7 @@ auto tAReparentedClientFillsTheSurface =
 auto tAClientCreatedInsideFillsTheSurface =
     test("NativeChildSurface/aClientCreatedInsideFillsTheSurface") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto scene = Scene {};
@@ -685,9 +422,9 @@ auto tAClientCreatedInsideFillsTheSurface =
 
     client.map();
 
-    check(scene.pump.until([&]
-                           { return isViewable(scene.connection, client.window); }));
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
+        [&] { return isViewable(scene.connection, client.window); }));
+    check(scene.pump.pumpUntil(
         [&]
         {
             return hasGeometry(
@@ -698,7 +435,7 @@ auto tAClientCreatedInsideFillsTheSurface =
 auto tTheClientFollowsTheViewsBounds =
     test("NativeChildSurface/theClientFollowsTheViewsBounds") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto scene = Scene {};
@@ -708,9 +445,9 @@ auto tTheClientFollowsTheViewsBounds =
 
     scene.surface.setBounds({50.f, 60.f, 320.f, 180.f});
 
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
         [&] { return hasGeometry(scene.containerGeometry(), 60, 70, 320, 180); }));
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
         [&]
         {
             return hasGeometry(
@@ -721,14 +458,14 @@ auto tTheClientFollowsTheViewsBounds =
     // has to call refreshPlacement for it.
     scene.frame.setBounds({100.f, 5.f, 500.f, 300.f});
 
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
         [&] { return hasGeometry(scene.containerGeometry(), 150, 65, 320, 180); }));
 };
 
 auto tTheEmbeddersScaleIsThePixels =
     test("NativeChildSurface/theEmbeddersScaleIsThePixels") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto scene = Scene {};
@@ -738,9 +475,9 @@ auto tTheEmbeddersScaleIsThePixels =
 
     scene.embedded->setPixelsPerPoint(2.f);
 
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
         [&] { return hasGeometry(scene.containerGeometry(), 60, 80, 400, 200); }));
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
         [&]
         {
             return hasGeometry(
@@ -751,21 +488,20 @@ auto tTheEmbeddersScaleIsThePixels =
 auto tTheEmbeddersScaleIsReported =
     test("NativeChildSurface/theEmbeddersScaleIsReported") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto scene = Scene {};
-    auto reported = std::vector<float> {};
+    auto reported = Vector<float> {};
 
-    scene.surface.onBackingScaleChanged = [&](float scale)
-    { reported.push_back(scale); };
+    scene.surface.onBackingScaleChanged = [&](float scale) { reported.add(scale); };
 
     check(scene.surface.backingScale() == 1.f);
 
     scene.embedded->setPixelsPerPoint(2.f);
 
     check(scene.surface.backingScale() == 2.f);
-    check(reported == std::vector<float> {2.f});
+    check(reported == Vector<float> {2.f});
 
     // The same scale again is no change.
     scene.embedded->setPixelsPerPoint(2.f);
@@ -776,7 +512,7 @@ auto tTheEmbeddersScaleIsReported =
     scene.embedded->setPixelsPerPoint(1.5f);
 
     check(scene.surface.backingScale() == 1.5f);
-    check(reported == std::vector<float> {2.f, 1.5f});
+    check(reported == Vector<float> {2.f, 1.5f});
 
     // Out of every window it is 1, and going back into one says so.
     scene.frame.removeSubview(scene.surface);
@@ -785,7 +521,7 @@ auto tTheEmbeddersScaleIsReported =
 
     scene.frame.addSubview(scene.surface);
 
-    check(reported == std::vector<float> {2.f, 1.5f, 1.5f});
+    check(reported == Vector<float> {2.f, 1.5f, 1.5f});
     check(scene.surface.backingScale() == 1.5f);
 };
 
@@ -801,58 +537,23 @@ auto tNoWindowIsScaleOne = test("NativeChildSurface/noWindowIsScaleOne") = []
     check(calls == 0);
 };
 
-std::string resourceDatabaseOf(const Connection& connection)
-{
-    auto* xcb = connection.connection;
-    auto root = connection.screen()->root;
-
-    auto* reply = xcb_get_property_reply(
-        xcb,
-        xcb_get_property(
-            xcb, 0, root, XCB_ATOM_RESOURCE_MANAGER, XCB_ATOM_STRING, 0, 65536),
-        nullptr);
-
-    if (reply == nullptr)
-        return {};
-
-    auto database = std::string {(const char*) xcb_get_property_value(reply),
-                                 (size_t) xcb_get_property_value_length(reply)};
-
-    std::free(reply);
-
-    return database;
-}
-
-void writeResourceDatabase(const Connection& connection, const std::string& database)
-{
-    xcb_change_property(connection.connection,
-                        XCB_PROP_MODE_REPLACE,
-                        connection.screen()->root,
-                        XCB_ATOM_RESOURCE_MANAGER,
-                        XCB_ATOM_STRING,
-                        8,
-                        (uint32_t) database.size(),
-                        database.c_str());
-    xcb_flush(connection.connection);
-}
-
 // A toplevel's scale is the display's Xft.dpi, which only a server of this
 // suite's own may have rewritten: a desktop's resource database is the
 // desktop's.
 auto tAToplevelsDpiIsReported =
     test("NativeChildSurface/aToplevelsDpiIsReported") = []
 {
-    if (!x11ServerReachable() || getEnvValue("EACP_XVFB_OUTPUT").empty())
+    if (!x11DisplaySelected() || getEnvValue("EACP_XVFB_OUTPUT").empty())
         return;
 
-    auto connection = Connection {};
-    auto pump = Pump {};
+    auto connection = TestConnection {};
+    auto pump = childPump();
 
     auto content = View {};
     auto surface = NativeChildSurface {};
-    auto reported = std::vector<float> {};
+    auto reported = Vector<float> {};
 
-    surface.onBackingScaleChanged = [&](float scale) { reported.push_back(scale); };
+    surface.onBackingScaleChanged = [&](float scale) { reported.add(scale); };
     surface.setBounds({10.f, 20.f, 100.f, 50.f});
     content.addSubview(surface);
 
@@ -867,7 +568,7 @@ auto tAToplevelsDpiIsReported =
         auto window = Window {options};
         window.setContentView(content);
 
-        check(pump.until([&] { return window.isVisible(); }));
+        check(pump.pumpUntil([&] { return window.isVisible(); }));
 
         const auto before = surface.backingScale();
         const auto handle =
@@ -875,10 +576,10 @@ auto tAToplevelsDpiIsReported =
 
         writeResourceDatabase(connection, "Xft.dpi:\t192\n");
 
-        check(pump.until([&] { return surface.backingScale() == 2.f; }),
+        check(pump.pumpUntil([&] { return surface.backingScale() == 2.f; }),
               "Xft.dpi 192 never reached the surface");
         check(!reported.empty() && reported.back() == 2.f);
-        check(pump.until(
+        check(pump.pumpUntil(
             [&]
             {
                 return hasGeometry(geometryOf(connection, handle), 20, 40, 200, 100);
@@ -886,7 +587,7 @@ auto tAToplevelsDpiIsReported =
 
         writeResourceDatabase(connection, original);
 
-        check(pump.until([&] { return surface.backingScale() == before; }));
+        check(pump.pumpUntil([&] { return surface.backingScale() == before; }));
         check(reported.back() == before);
     }
 
@@ -896,7 +597,7 @@ auto tAToplevelsDpiIsReported =
 auto tHidingUnmapsAndShowingMapsAgain =
     test("NativeChildSurface/hidingUnmapsAndShowingMapsAgain") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto scene = Scene {};
@@ -908,7 +609,7 @@ auto tHidingUnmapsAndShowingMapsAgain =
 
     scene.surface.setVisible(false);
 
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
         [&]
         {
             return mapStateOf(scene.connection, client.window)
@@ -918,13 +619,13 @@ auto tHidingUnmapsAndShowingMapsAgain =
 
     scene.surface.setVisible(true);
 
-    check(scene.pump.until([&]
-                           { return isViewable(scene.connection, client.window); }));
+    check(scene.pump.pumpUntil(
+        [&] { return isViewable(scene.connection, client.window); }));
 
     // A hidden ancestor hides it the same way.
     scene.frame.setVisible(false);
 
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
         [&]
         {
             return mapStateOf(scene.connection, client.window)
@@ -933,15 +634,15 @@ auto tHidingUnmapsAndShowingMapsAgain =
 
     scene.frame.setVisible(true);
 
-    check(scene.pump.until([&]
-                           { return isViewable(scene.connection, client.window); }));
+    check(scene.pump.pumpUntil(
+        [&] { return isViewable(scene.connection, client.window); }));
     check(scene.handle() == handle, "hiding replaced the container");
 };
 
 auto tAnXembedClientIsMappedByItsFlag =
     test("NativeChildSurface/anXembedClientIsMappedByItsFlag") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto scene = Scene {};
@@ -950,7 +651,7 @@ auto tAnXembedClientIsMappedByItsFlag =
     client.setXembedInfo(0);
     client.reparentInto(scene.handle());
 
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
               [&] { return client.received(xembedEmbeddedNotify).has_value(); }),
           "the client was never sent XEMBED_EMBEDDED_NOTIFY");
 
@@ -959,18 +660,18 @@ auto tAnXembedClientIsMappedByItsFlag =
     check(notify.data1 == scene.handle(), "the notify named another embedder");
     check(notify.data2 == 0, "the notify offered a protocol version past 0");
 
-    scene.pump.forDuration(Time::MS {100});
+    scene.pump.pumpFor(Time::MS {100});
     check(mapStateOf(scene.connection, client.window) == XCB_MAP_STATE_UNMAPPED);
 
     client.setXembedInfo(xembedMapped);
 
-    check(scene.pump.until([&]
-                           { return isViewable(scene.connection, client.window); }),
+    check(scene.pump.pumpUntil(
+              [&] { return isViewable(scene.connection, client.window); }),
           "XEMBED_MAPPED did not map the client");
 
     client.setXembedInfo(0);
 
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
               [&]
               {
                   return mapStateOf(scene.connection, client.window)
@@ -984,7 +685,7 @@ auto tAnXembedClientIsMappedByItsFlag =
 
 auto tAFocusRequestIsGranted = test("NativeChildSurface/aFocusRequestIsGranted") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto scene = Scene {};
@@ -993,15 +694,15 @@ auto tAFocusRequestIsGranted = test("NativeChildSurface/aFocusRequestIsGranted")
     client.setXembedInfo(xembedMapped);
     client.reparentInto(scene.handle());
 
-    check(scene.pump.until([&]
-                           { return isViewable(scene.connection, client.window); }));
+    check(scene.pump.pumpUntil(
+        [&] { return isViewable(scene.connection, client.window); }));
 
     client.requestFocus(scene.handle());
 
-    check(
-        scene.pump.until([&] { return client.received(xembedFocusIn).has_value(); }),
-        "the client was never sent XEMBED_FOCUS_IN");
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
+              [&] { return client.received(xembedFocusIn).has_value(); }),
+          "the client was never sent XEMBED_FOCUS_IN");
+    check(scene.pump.pumpUntil(
               [&] { return focusedWindow(scene.connection) == client.window; }),
           "the X focus never reached the client");
 };
@@ -1012,14 +713,14 @@ auto tAFocusRequestIsGranted = test("NativeChildSurface/aFocusRequestIsGranted")
 auto tAClientSizingItselfIsGivenTheSurfacesSize =
     test("NativeChildSurface/aClientSizingItselfIsGivenTheSurfacesSize") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto scene = Scene {};
     auto client = ForeignClient {};
 
     check(scene.attach(client));
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
         [&]
         {
             return hasGeometry(
@@ -1028,7 +729,7 @@ auto tAClientSizingItselfIsGivenTheSurfacesSize =
 
     client.configure(5, 7, 300, 260);
 
-    check(scene.pump.until([&] { return client.wasAnsweredWith(200, 100); }),
+    check(scene.pump.pumpUntil([&] { return client.wasAnsweredWith(200, 100); }),
           "the client's request was never answered with the surface's size");
     check(hasGeometry(geometryOf(scene.connection, client.window), 0, 0, 200, 100),
           "the client kept the size it asked for");
@@ -1036,7 +737,7 @@ auto tAClientSizingItselfIsGivenTheSurfacesSize =
     // And again after the surface itself changed size.
     scene.surface.setBounds({20.f, 30.f, 260.f, 140.f});
 
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
         [&]
         {
             return hasGeometry(
@@ -1045,7 +746,7 @@ auto tAClientSizingItselfIsGivenTheSurfacesSize =
 
     client.configure(0, 0, 200, 200);
 
-    check(scene.pump.until([&] { return client.wasAnsweredWith(260, 140); }));
+    check(scene.pump.pumpUntil([&] { return client.wasAnsweredWith(260, 140); }));
     check(hasGeometry(geometryOf(scene.connection, client.window), 0, 0, 260, 140));
 
     client.readEvents();
@@ -1058,7 +759,7 @@ auto tAClientSizingItselfIsGivenTheSurfacesSize =
 auto tActivationFollowsTheWindowsFocus =
     test("NativeChildSurface/activationFollowsTheWindowsFocus") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto scene = Scene {};
@@ -1070,12 +771,12 @@ auto tActivationFollowsTheWindowsFocus =
     client.setXembedInfo(xembedMapped);
     client.reparentInto(scene.handle());
 
-    check(scene.pump.until([&]
-                           { return isViewable(scene.connection, client.window); }));
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
+        [&] { return isViewable(scene.connection, client.window); }));
+    check(scene.pump.pumpUntil(
         [&] { return client.received(xembedEmbeddedNotify).has_value(); }));
 
-    scene.pump.forDuration(Time::MS {100});
+    scene.pump.pumpFor(Time::MS {100});
 
     check(!client.received(xembedWindowActivate),
           "the client was told it was active in a window without the focus");
@@ -1083,13 +784,13 @@ auto tActivationFollowsTheWindowsFocus =
     client.forgetMessages();
     focusOn(scene.connection, scene.embeddedWindow());
 
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
               [&] { return client.received(xembedWindowActivate).has_value(); }),
           "focusing the window never told the client it was active");
 
     focusOn(scene.connection, scene.host.window);
 
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
               [&] { return client.received(xembedWindowDeactivate).has_value(); }),
           "the window losing the focus never told the client");
     check(!client.received(xembedFocusOut),
@@ -1105,7 +806,7 @@ auto tActivationFollowsTheWindowsFocus =
 auto tTakingTheFocusBackTellsTheClient =
     test("NativeChildSurface/takingTheFocusBackTellsTheClient") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto scene = Scene {};
@@ -1115,41 +816,41 @@ auto tTakingTheFocusBackTellsTheClient =
     client.setXembedInfo(xembedMapped);
     client.reparentInto(scene.handle());
 
-    check(scene.pump.until([&]
-                           { return isViewable(scene.connection, client.window); }));
+    check(scene.pump.pumpUntil(
+        [&] { return isViewable(scene.connection, client.window); }));
 
     focusOn(scene.connection, scene.embeddedWindow());
 
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
         [&] { return client.received(xembedWindowActivate).has_value(); }));
 
     client.requestFocus(scene.handle());
 
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
         [&] { return focusedWindow(scene.connection) == client.window; }));
     check(client.received(xembedFocusIn).has_value());
 
     client.forgetMessages();
     focusOn(scene.connection, scene.embeddedWindow());
 
-    check(scene.pump.until([&]
-                           { return client.received(xembedFocusOut).has_value(); }),
+    check(scene.pump.pumpUntil(
+              [&] { return client.received(xembedFocusOut).has_value(); }),
           "the host taking the focus back never told the client");
 
-    scene.pump.forDuration(Time::MS {100});
+    scene.pump.pumpFor(Time::MS {100});
 
     check(!client.received(xembedWindowDeactivate),
           "the window was still focused, but the client was told it was not");
 
     client.requestFocus(scene.handle());
 
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
         [&] { return focusedWindow(scene.connection) == client.window; }));
 
     client.forgetMessages();
     focusOn(scene.connection, root);
 
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
               [&] { return client.received(xembedWindowDeactivate).has_value(); }),
           "the focus leaving the window never deactivated the client");
 
@@ -1169,30 +870,30 @@ auto tTakingTheFocusBackTellsTheClient =
 auto tALateXembedInfoIsStillAnnounced =
     test("NativeChildSurface/aLateXembedInfoIsStillAnnounced") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto scene = Scene {};
 
     focusOn(scene.connection, scene.embeddedWindow());
-    scene.pump.forDuration(Time::MS {50});
+    scene.pump.pumpFor(Time::MS {50});
 
     auto client = ForeignClient {scene.handle()};
 
     client.map();
 
-    check(scene.pump.until([&]
-                           { return isViewable(scene.connection, client.window); }),
+    check(scene.pump.pumpUntil(
+              [&] { return isViewable(scene.connection, client.window); }),
           "a client that maps itself was never mapped");
 
-    scene.pump.forDuration(Time::MS {100});
+    scene.pump.pumpFor(Time::MS {100});
 
     check(!client.received(xembedEmbeddedNotify),
           "a client with no _XEMBED_INFO was spoken to in XEmbed");
 
     client.setXembedInfo(xembedMapped);
 
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
               [&] { return client.received(xembedWindowActivate).has_value(); }),
           "the late client was never told its window is active");
 
@@ -1215,7 +916,7 @@ auto tALateXembedInfoIsStillAnnounced =
 auto tDestroyingItLetsTheClientGo =
     test("NativeChildSurface/destroyingItLetsTheClientGo") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto log = LogCapture {};
@@ -1235,12 +936,12 @@ auto tDestroyingItLetsTheClientGo =
         client.reparentInto(handle);
         client.map();
 
-        check(scene.pump.until(
+        check(scene.pump.pumpUntil(
             [&] { return isViewable(scene.connection, client.window); }));
 
         editor.reset();
 
-        check(scene.pump.until(
+        check(scene.pump.pumpUntil(
                   [&] { return !mapStateOf(scene.connection, handle).has_value(); }),
               "the container outlived the surface");
 
@@ -1262,7 +963,7 @@ auto tDestroyingItLetsTheClientGo =
 auto tTheWindowGoingAwayLetsTheClientGo =
     test("NativeChildSurface/theWindowGoingAwayLetsTheClientGo") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto log = LogCapture {};
@@ -1275,7 +976,7 @@ auto tTheWindowGoingAwayLetsTheClientGo =
 
     scene.embedded.reset();
 
-    scene.pump.forDuration(Time::MS {100});
+    scene.pump.pumpFor(Time::MS {100});
 
     check(mapStateOf(scene.connection, client.window).has_value(),
           "the client went down with the window");
@@ -1286,8 +987,8 @@ auto tTheWindowGoingAwayLetsTheClientGo =
     scene.embedded.emplace(reinterpret_cast<void*>((uintptr_t) scene.host.window));
     scene.embedded->setContentView(scene.content);
 
-    check(scene.pump.until([&]
-                           { return isViewable(scene.connection, client.window); }),
+    check(scene.pump.pumpUntil(
+              [&] { return isViewable(scene.connection, client.window); }),
           "the client did not come back in the new window");
     check(scene.handle() == handle, "the surface's handle changed");
     check(parentOf(scene.connection, handle) == scene.embeddedWindow());
@@ -1302,7 +1003,7 @@ auto tTheWindowGoingAwayLetsTheClientGo =
 auto tTheHostDestroyingItsWindowIsClean =
     test("NativeChildSurface/theHostDestroyingItsWindowIsClean") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto scene = Scene {};
@@ -1315,10 +1016,10 @@ auto tTheHostDestroyingItsWindowIsClean =
 
     scene.host.destroyNow();
 
-    check(scene.pump.until(
+    check(scene.pump.pumpUntil(
         [&] { return !mapStateOf(scene.connection, handle).has_value(); }));
 
-    scene.pump.forDuration(Time::MS {100});
+    scene.pump.pumpFor(Time::MS {100});
 
     check(scene.surface.getNativeParentHandle() == nullptr);
 
@@ -1327,7 +1028,7 @@ auto tTheHostDestroyingItsWindowIsClean =
     scene.surface.setVisible(true);
     scene.embedded.reset();
 
-    scene.pump.forDuration(Time::MS {100});
+    scene.pump.pumpFor(Time::MS {100});
 
     // Not any error at all: a request already on its way when another client
     // destroyed the window is the host's timing. Making, moving or destroying
@@ -1343,11 +1044,11 @@ auto tTheHostDestroyingItsWindowIsClean =
 auto tAToplevelWindowHoldsTheSurface =
     test("NativeChildSurface/aToplevelWindowHoldsTheSurface") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
-    auto connection = Connection {};
-    auto pump = Pump {};
+    auto connection = TestConnection {};
+    auto pump = childPump();
 
     auto content = View {};
     auto surface = NativeChildSurface {};
@@ -1361,7 +1062,7 @@ auto tAToplevelWindowHoldsTheSurface =
         auto window = Window {childSurfaceWindowOptions()};
         window.setContentView(content);
 
-        check(pump.until([&] { return window.isVisible(); }));
+        check(pump.pumpUntil([&] { return window.isVisible(); }));
 
         const auto toplevel = (xcb_window_t) (uintptr_t) window.getHandle();
         const auto handle =
@@ -1373,8 +1074,8 @@ auto tAToplevelWindowHoldsTheSurface =
         client.reparentInto(handle);
         client.map();
 
-        check(pump.until([&] { return isViewable(connection, client.window); }));
-        check(pump.until(
+        check(pump.pumpUntil([&] { return isViewable(connection, client.window); }));
+        check(pump.pumpUntil(
             [&]
             {
                 return geometryOf(connection, client.window).width
@@ -1382,7 +1083,7 @@ auto tAToplevelWindowHoldsTheSurface =
             }));
     }
 
-    pump.forDuration(Time::MS {100});
+    pump.pumpFor(Time::MS {100});
 
     check(mapStateOf(connection, client.window).has_value(),
           "the client went down with the toplevel");
@@ -1391,19 +1092,18 @@ auto tAToplevelWindowHoldsTheSurface =
 };
 
 // The toplevel's children, bottom of the stack first.
-std::vector<xcb_window_t> stackOf(const Connection& connection, xcb_window_t window)
+Vector<xcb_window_t> stackOf(xcb_connection_t* connection, xcb_window_t window)
 {
-    auto* xcb = connection.connection;
-    auto* reply = xcb_query_tree_reply(xcb, xcb_query_tree(xcb, window), nullptr);
+    const auto reply = x11Reply(xcb_query_tree_reply(
+        connection, xcb_query_tree(connection, window), nullptr));
 
-    if (reply == nullptr)
-        return {};
+    auto stack = Vector<xcb_window_t> {};
 
-    auto* children = xcb_query_tree_children(reply);
-    auto stack = std::vector<xcb_window_t>(
-        children, children + xcb_query_tree_children_length(reply));
+    if (!reply)
+        return stack;
 
-    std::free(reply);
+    const auto* children = xcb_query_tree_children(reply.get());
+    stack.assign(children, children + xcb_query_tree_children_length(reply.get()));
 
     return stack;
 }
@@ -1438,11 +1138,11 @@ struct PresentingMenuBar final : LinuxMenuBarPresenter
 auto tAMenuBarStaysAboveTheSurface =
     test("NativeChildSurface/aMenuBarStaysAboveTheSurface") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
-    auto connection = Connection {};
-    auto pump = Pump {};
+    auto connection = TestConnection {};
+    auto pump = childPump();
 
     PresentingMenuBar* bar = nullptr;
 
@@ -1471,7 +1171,7 @@ auto tAMenuBarStaysAboveTheSurface =
         setApplicationMenuBar(menus, window);
 
         check(bar != nullptr);
-        check(pump.until(
+        check(pump.pumpUntil(
             [&] { return window.isVisible() && bar->surface.handle.window != 0; }));
 
         // Only now, so its container is made after the bar's child window.
@@ -1486,15 +1186,14 @@ auto tAMenuBarStaysAboveTheSurface =
 
         auto stacked = false;
 
-        check(pump.until(
+        check(pump.pumpUntil(
             [&]
             {
-                auto stack = stackOf(connection, toplevel);
-                auto barAt = std::ranges::find(stack, barWindow);
-                auto containerAt = std::ranges::find(stack, container);
+                const auto stack = stackOf(connection, toplevel);
+                const auto barAt = stack.getIndexOf(barWindow);
+                const auto containerAt = stack.getIndexOf(container);
 
-                stacked = barAt != stack.end() && containerAt != stack.end()
-                          && barAt > containerAt;
+                stacked = containerAt >= 0 && barAt > containerAt;
                 return stacked;
             }));
 
@@ -1517,9 +1216,9 @@ int main(int argc, char* argv[])
 
     // Held for the whole run: an Xvfb whose last client disconnects resets,
     // and a connection eacp opens during the reset fails for the process.
-    auto keepServerUp = std::optional<NativeChildSurfaceTests::Connection> {};
+    auto keepServerUp = std::optional<TestConnection> {};
 
-    if (NativeChildSurfaceTests::x11ServerReachable())
+    if (x11DisplaySelected())
         keepServerUp.emplace();
 
     return nano::run(argc, argv);

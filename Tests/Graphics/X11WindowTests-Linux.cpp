@@ -1,37 +1,25 @@
-#include "Common.h"
+#include "TestViews.h"
+#include "X11TestSupport-Linux.h"
 
 #include <eacp/Core/Threads/EventLoop.h>
-#include <eacp/Core/Utils/Environment.h>
 #include <eacp/Graphics/Graphics/Keyboard.h>
-#include <eacp/Graphics/View/View-Linux.h>
 #include <eacp/Graphics/Window/LinuxSeat-Linux.h>
 #include <eacp/Graphics/Window/LinuxWindowSystem-Linux.h>
 #include <eacp/Graphics/Window/X11Input-Linux.h>
 
 #include <xcb/randr.h>
-#include <xcb/xcb.h>
 #include <xcb/xfixes.h>
 #include <xcb/xinput.h>
 
-#if EACP_HAS_XTEST
-#include <xcb/xtest.h>
-#endif
-
 #include <algorithm>
 #include <cerrno>
-#include <cstdlib>
-#include <cstring>
-#include <filesystem>
-#include <source_location>
 #include <linux/input-event-codes.h>
 #include <optional>
 #include <poll.h>
 #include <signal.h>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <unistd.h>
-#include <vector>
 
 // The X11 backend against a real server: not headless, and every case
 // self-skips without one, unless EACP_REQUIRE_DISPLAY=1. The input cases drive
@@ -61,13 +49,7 @@ bool x11ServerReachable()
 {
     static const auto reachable = []
     {
-        if (Apps::getAppEnvironment().headless)
-            return false;
-
-        if (getEnvValue("EACP_WINDOW_SYSTEM") != "x11")
-            return false;
-
-        if (getEnvValue("DISPLAY").empty())
+        if (!x11DisplaySelected())
             return false;
 
         auto probe = Window {WindowOptions {}};
@@ -90,59 +72,6 @@ xcb_window_t windowIdOf(Window& window)
     return (xcb_window_t) (uintptr_t) window.getHandle();
 }
 
-// A connection of the test's own, so nothing asserted here comes from the one
-// the backend is being tested through.
-struct TestConnection
-{
-    TestConnection()
-        : connection(xcb_connect(nullptr, nullptr))
-    {
-        if (xcb_connection_has_error(connection) != 0)
-        {
-            xcb_disconnect(connection);
-            connection = nullptr;
-        }
-    }
-
-    ~TestConnection()
-    {
-        if (connection != nullptr)
-            xcb_disconnect(connection);
-    }
-
-    bool isValid() const { return connection != nullptr; }
-
-    xcb_connection_t* connection = nullptr;
-};
-
-struct TestGeometry
-{
-    bool found = false;
-    int x = 0;
-    int y = 0;
-    int width = 0;
-    int height = 0;
-};
-
-TestGeometry geometryOf(xcb_connection_t* connection, xcb_window_t window)
-{
-    auto geometry = TestGeometry {};
-
-    if (connection == nullptr || window == XCB_NONE)
-        return geometry;
-
-    auto* reply = xcb_get_geometry_reply(
-        connection, xcb_get_geometry(connection, window), nullptr);
-
-    if (reply == nullptr)
-        return geometry;
-
-    geometry = {true, reply->x, reply->y, reply->width, reply->height};
-    std::free(reply);
-
-    return geometry;
-}
-
 // Where the window really is, which under a reparenting window manager is not
 // what its own geometry says.
 TestGeometry rootPositionOf(xcb_connection_t* connection, xcb_window_t window)
@@ -152,31 +81,13 @@ TestGeometry rootPositionOf(xcb_connection_t* connection, xcb_window_t window)
     if (!position.found)
         return position;
 
-    auto* setup = xcb_get_setup(connection);
-    auto root = xcb_setup_roots_iterator(setup).data->root;
+    const auto origin = rootOriginOf(connection, window);
 
-    auto* reply = xcb_translate_coordinates_reply(
-        connection,
-        xcb_translate_coordinates(connection, window, root, 0, 0),
-        nullptr);
-
-    if (reply == nullptr)
-        return position;
-
-    position.x = reply->dst_x;
-    position.y = reply->dst_y;
-    std::free(reply);
+    position.x = (int) origin.x;
+    position.y = (int) origin.y;
 
     return position;
 }
-
-// A content view that counts the one thing a scale change tells it.
-struct ScaleCountingView : View
-{
-    void backingScaleChanged() override { ++scaleChanges; }
-
-    int scaleChanges = 0;
-};
 
 // The view is declared first so it outlives the window.
 struct ServerWindow
@@ -214,90 +125,12 @@ struct ServerWindow
     std::optional<Window> window;
 };
 
-struct PresentingView : View
-{
-    PresentingView()
-        : record(requestViewSurface(*this))
-    {
-        record.onAvailable = [this] { ++available; };
-        record.onLost = [this] { ++lost; };
-        record.onResized = [this] { ++resized; };
-        record.onFrameDone = [this] { ++frames; };
-    }
-
-    ~PresentingView() override
-    {
-        // ~View fires onLost when this object's own members are already gone.
-        record.onAvailable = [] {};
-        record.onLost = [] {};
-        record.onResized = [] {};
-        record.onFrameDone = [] {};
-    }
-
-    bool hasSurface() const { return record.handle.isValid(); }
-
-    xcb_window_t id() const { return (xcb_window_t) record.handle.window; }
-
-    ViewSurface& record;
-    int available = 0;
-    int lost = 0;
-    int resized = 0;
-    int frames = 0;
-};
-
-// A view that remembers what it was told, and nothing else. Mouse events only
-// reach a view that asks for them.
-struct RecordingView : View
-{
-    RecordingView() { getProperties().handlesMouseEvents = true; }
-
-    void mouseDown(const MouseEvent& event) override { downs.push_back(event); }
-    void mouseUp(const MouseEvent& event) override { ups.push_back(event); }
-    void mouseDragged(const MouseEvent& event) override { drags.push_back(event); }
-    void mouseMoved(const MouseEvent& event) override { moves.push_back(event); }
-    void mouseWheel(const MouseEvent& event) override { wheels.push_back(event); }
-    void keyDown(const KeyEvent& event) override { keyDowns.push_back(event); }
-    void keyUp(const KeyEvent& event) override { keyUps.push_back(event); }
-
-    void forget()
-    {
-        downs.clear();
-        ups.clear();
-        drags.clear();
-        moves.clear();
-        wheels.clear();
-        keyDowns.clear();
-        keyUps.clear();
-    }
-
-    std::vector<MouseEvent> downs;
-    std::vector<MouseEvent> ups;
-    std::vector<MouseEvent> drags;
-    std::vector<MouseEvent> moves;
-    std::vector<MouseEvent> wheels;
-    std::vector<KeyEvent> keyDowns;
-    std::vector<KeyEvent> keyUps;
-};
+using PresentingView = X11PresentingView<>;
 
 // A presenting view that also takes mouse events: its child window selects no
 // input at all, so everything over it has to propagate to the toplevel and be
 // hit-tested back down to here.
-struct RecordingPresenter : RecordingView
-{
-    RecordingPresenter()
-        : record(requestViewSurface(*this))
-    {
-        record.onAvailable = [this] { ++available; };
-    }
-
-    ~RecordingPresenter() override
-    {
-        record.onAvailable = [] {};
-    }
-
-    ViewSurface& record;
-    int available = 0;
-};
+using RecordingPresenter = PresentingViewOf<RecordingView>;
 
 // Every other suite's windows come up at the origin, this file's own included,
 // and a display has one stack: a window on top of this one would take the
@@ -351,177 +184,6 @@ struct InputWindow
     std::optional<Window> window;
 };
 
-// XTest against the test's own connection: the server's real pointer and
-// keyboard, so what the backend sees is indistinguishable from a device.
-struct FakeInput
-{
-    explicit FakeInput(xcb_connection_t* connectionToUse)
-        : connection(connectionToUse)
-    {
-#if EACP_HAS_XTEST
-        if (connection == nullptr)
-            return;
-
-        const auto* extension = xcb_get_extension_data(connection, &xcb_test_id);
-
-        available = extension != nullptr && extension->present != 0;
-        root = xcb_setup_roots_iterator(xcb_get_setup(connection)).data->root;
-#endif
-    }
-
-    // A warp rather than XTest's own motion: Xwayland accepts a fake motion
-    // and does nothing with it - the pointer belongs to the compositor there -
-    // while WarpPointer moves it on both servers and generates the same
-    // MotionNotify a hand would. It is what xdotool does for the same reason.
-    void moveTo(Point rootPosition)
-    {
-        if (!available)
-            return;
-
-        xcb_warp_pointer(connection,
-                         XCB_NONE,
-                         root,
-                         0,
-                         0,
-                         0,
-                         0,
-                         (int16_t) rootPosition.x,
-                         (int16_t) rootPosition.y);
-        xcb_flush(connection);
-    }
-
-    // XTest's own motion, which is relative when the detail is non-zero: the
-    // server's virtual XTEST pointer posts it as a device would, so it is the
-    // only thing here that makes an XI2 raw event - a warp makes none, which
-    // is the whole reason a locked pointer is measured from one.
-    void moveBy(Point delta)
-    {
-        fake(XCB_MOTION_NOTIFY, 1, (int16_t) delta.x, (int16_t) delta.y);
-    }
-
-    void button(uint8_t number, bool pressed)
-    {
-        fake(pressed ? XCB_BUTTON_PRESS : XCB_BUTTON_RELEASE, number, 0, 0);
-    }
-
-    void click(uint8_t number)
-    {
-        button(number, true);
-        button(number, false);
-    }
-
-    // The evdev code the framework speaks, turned back into what the server
-    // wants: X11 keycodes are evdev + 8.
-    void key(uint32_t evdevCode, bool pressed)
-    {
-        fake(pressed ? XCB_KEY_PRESS : XCB_KEY_RELEASE,
-             (uint8_t) (evdevCode + 8),
-             0,
-             0);
-    }
-
-    void fake(uint8_t type, uint8_t detail, int16_t x, int16_t y)
-    {
-#if EACP_HAS_XTEST
-        if (!available)
-            return;
-
-        xcb_test_fake_input(
-            connection, type, detail, XCB_CURRENT_TIME, root, x, y, 0);
-        xcb_flush(connection);
-#else
-        (void) type;
-        (void) detail;
-        (void) x;
-        (void) y;
-#endif
-    }
-
-    bool available = false;
-    xcb_window_t root = XCB_NONE;
-    xcb_connection_t* connection = nullptr;
-};
-
-// Where the window's top left really is, whatever a window manager's frame put
-// around it, so a local point can be aimed at in root coordinates.
-Point rootOriginOf(xcb_connection_t* probe, xcb_window_t window)
-{
-    const auto position = rootPositionOf(probe, window);
-
-    return {(float) position.x, (float) position.y};
-}
-
-// check() reports and carries on, which is what a suite wants - but a case
-// that then reads the event it has just failed to find would take the process
-// down with it instead of failing.
-bool checkArrived(
-    bool condition,
-    std::string_view message = {},
-    const std::source_location& location = std::source_location::current())
-{
-    check(condition, message, location);
-
-    return condition;
-}
-
-// Under Xwayland the pointer and the keyboard belong to the compositor: an X
-// client's synthetic input moves the server's own idea of where the pointer is
-// without the compositor ever hearing about it, so nothing is delivered to a
-// window that has not grabbed - the same shape of problem as Weston's headless
-// backend advertising no seat. The extension is on no other server, which
-// makes it the test.
-bool serverOwnsItsSeat(xcb_connection_t* probe)
-{
-    auto* reply = xcb_query_extension_reply(
-        probe, xcb_query_extension(probe, 8, "XWAYLAND"), nullptr);
-
-    const auto compositorOwned = reply != nullptr && reply->present != 0;
-    std::free(reply);
-
-    return !compositorOwned;
-}
-
-// Nothing to assert without a server whose seat is its own to drive; a case
-// that cannot run says so once rather than failing.
-bool canDriveTheSeat(xcb_connection_t* probe, const FakeInput& input)
-{
-    if (!input.available)
-    {
-        LOG("XTest is not available on this server: the input cases cannot "
-            "synthesise a pointer or a key, and are skipped.");
-
-        return false;
-    }
-
-    if (!serverOwnsItsSeat(probe))
-    {
-        LOG("This is an Xwayland server, whose pointer and keyboard the "
-            "compositor owns: neither XTest nor a warp reaches a window that "
-            "has not grabbed, so the input cases are skipped. Scripts/"
-            "with-xvfb runs them for real, which is what CI does.");
-
-        return false;
-    }
-
-    return true;
-}
-
-xcb_atom_t atomNamed(xcb_connection_t* probe, const char* name)
-{
-    auto* reply = xcb_intern_atom_reply(
-        probe,
-        xcb_intern_atom(probe, 0, (uint16_t) std::strlen(name), name),
-        nullptr);
-
-    if (reply == nullptr)
-        return XCB_ATOM_NONE;
-
-    const auto atom = reply->atom;
-    std::free(reply);
-
-    return atom;
-}
-
 // Nothing else on this display may be over the window a case is aiming at, and
 // there are two ways to say so: with no window manager the stack is the
 // client's own to change, and with one the request that counts is
@@ -540,11 +202,11 @@ void raiseWindow(xcb_connection_t* probe, xcb_window_t window)
     event.response_type = XCB_CLIENT_MESSAGE;
     event.format = 32;
     event.window = window;
-    event.type = atomNamed(probe, "_NET_WM_STATE");
+    event.type = internAtom(probe, "_NET_WM_STATE");
 
     // Add the state, and say it comes from an ordinary application.
     event.data.data32[0] = 1;
-    event.data.data32[1] = atomNamed(probe, "_NET_WM_STATE_ABOVE");
+    event.data.data32[1] = internAtom(probe, "_NET_WM_STATE_ABOVE");
     event.data.data32[3] = 1;
 
     xcb_send_event(probe,
@@ -583,49 +245,31 @@ bool takeFocus(xcb_connection_t* probe, InputWindow& host)
 // it replaces would be told about the same press twice on some servers.
 bool pointerGoesThroughXinput(xcb_connection_t* probe, xcb_window_t window)
 {
-    auto* reply = xcb_get_window_attributes_reply(
-        probe, xcb_get_window_attributes(probe, window), nullptr);
+    const auto reply = x11Reply(xcb_get_window_attributes_reply(
+        probe, xcb_get_window_attributes(probe, window), nullptr));
 
-    if (reply == nullptr)
+    if (!reply)
         return false;
 
-    const auto core = (reply->all_event_masks & XCB_EVENT_MASK_POINTER_MOTION) != 0;
-
-    std::free(reply);
-
-    return !core;
+    return (reply->all_event_masks & XCB_EVENT_MASK_POINTER_MOTION) == 0;
 }
 
 // Where the server has the pointer right now, in root coordinates.
 Point pointerPosition(xcb_connection_t* probe, xcb_window_t root)
 {
-    auto* reply =
-        xcb_query_pointer_reply(probe, xcb_query_pointer(probe, root), nullptr);
+    const auto reply = x11Reply(
+        xcb_query_pointer_reply(probe, xcb_query_pointer(probe, root), nullptr));
 
-    if (reply == nullptr)
+    if (!reply)
         return {};
 
-    const auto position = Point {(float) reply->root_x, (float) reply->root_y};
-    std::free(reply);
-
-    return position;
+    return {(float) reply->root_x, (float) reply->root_y};
 }
 
 // Set by Scripts/with-xvfb, and by nothing a real desktop session runs.
 std::optional<Point> xvfbOutputSize()
 {
-    const auto parts = Strings::split(getEnvValue("EACP_XVFB_OUTPUT"), 'x');
-
-    if (parts.size() != 2)
-        return {};
-
-    const auto width = Strings::tryParseFloat(parts[0]);
-    const auto height = Strings::tryParseFloat(parts[1]);
-
-    if (!width || !height)
-        return {};
-
-    return Point {*width, *height};
+    return outputSizeFrom("EACP_XVFB_OUTPUT");
 }
 
 // A geometry the server reports is in pixels and everything a case asks a
@@ -660,27 +304,6 @@ bool canChangeTheResourceDatabase()
     return false;
 }
 
-std::string resourceDatabaseOf(xcb_connection_t* probe)
-{
-    const auto root = xcb_setup_roots_iterator(xcb_get_setup(probe)).data->root;
-
-    auto* reply = xcb_get_property_reply(
-        probe,
-        xcb_get_property(
-            probe, 0, root, XCB_ATOM_RESOURCE_MANAGER, XCB_ATOM_STRING, 0, 65536),
-        nullptr);
-
-    if (reply == nullptr)
-        return {};
-
-    auto database = std::string {(const char*) xcb_get_property_value(reply),
-                                 (size_t) xcb_get_property_value_length(reply)};
-
-    std::free(reply);
-
-    return database;
-}
-
 // What the backend made of the database, seen through the one public thing
 // that reports it.
 bool scaleBecomes(float wanted)
@@ -713,17 +336,7 @@ struct ResourceDatabase
 
     void write(const std::string& database)
     {
-        const auto root = xcb_setup_roots_iterator(xcb_get_setup(probe)).data->root;
-
-        xcb_change_property(probe,
-                            XCB_PROP_MODE_REPLACE,
-                            root,
-                            XCB_ATOM_RESOURCE_MANAGER,
-                            XCB_ATOM_STRING,
-                            8,
-                            (uint32_t) database.size(),
-                            database.c_str());
-        xcb_flush(probe);
+        writeResourceDatabase(probe, database);
     }
 
     xcb_connection_t* probe = nullptr;
@@ -735,27 +348,22 @@ struct ResourceDatabase
 // gave it. Zero where XFixes cannot answer.
 Point cursorImageSize(xcb_connection_t* probe)
 {
-    auto* version = xcb_xfixes_query_version_reply(
+    const auto version = x11Reply(xcb_xfixes_query_version_reply(
         probe,
         xcb_xfixes_query_version(
             probe, XCB_XFIXES_MAJOR_VERSION, XCB_XFIXES_MINOR_VERSION),
-        nullptr);
+        nullptr));
 
-    if (version == nullptr)
+    if (!version)
         return {};
 
-    std::free(version);
+    const auto image = x11Reply(xcb_xfixes_get_cursor_image_reply(
+        probe, xcb_xfixes_get_cursor_image(probe), nullptr));
 
-    auto* image = xcb_xfixes_get_cursor_image_reply(
-        probe, xcb_xfixes_get_cursor_image(probe), nullptr);
-
-    if (image == nullptr)
+    if (!image)
         return {};
 
-    const auto size = Point {(float) image->width, (float) image->height};
-    std::free(image);
-
-    return size;
+    return {(float) image->width, (float) image->height};
 }
 
 // Whether any theme with cursors in it is installed, which is what decides
@@ -772,20 +380,22 @@ bool aCursorThemeIsInstalled()
     }
     else
     {
-        const auto home = getEnvValue("HOME");
+        const auto home = FilePath::homeDirectory();
 
-        roots = {home + "/.local/share/icons",
-                 home + "/.icons",
+        roots = {(home / ".local/share/icons").str(),
+                 (home / ".icons").str(),
                  "/usr/share/icons",
                  "/usr/share/pixmaps"};
     }
 
-    auto ignored = std::error_code {};
+    // A theme is as often a symlink to one as a directory, and exists() follows
+    // it.
+    const auto hasCursors = [](const Files::DirectoryEntry& theme)
+    { return Files::exists(theme.path / "cursors"); };
 
     for (const auto& root: roots)
-        for (const auto& theme: std::filesystem::directory_iterator {root, ignored})
-            if (std::filesystem::exists(theme.path() / "cursors", ignored))
-                return true;
+        if (Files::listDirectory(root, {.includeHidden = true}).findIf(hasCursors))
+            return true;
 
     return false;
 }
@@ -802,16 +412,10 @@ Point serverOutputSize(xcb_connection_t* probe)
 
 bool randrIsUsable(xcb_connection_t* probe)
 {
-    auto* reply = xcb_randr_query_version_reply(
-        probe, xcb_randr_query_version(probe, 1, 5), nullptr);
+    const auto reply = x11Reply(xcb_randr_query_version_reply(
+        probe, xcb_randr_query_version(probe, 1, 5), nullptr));
 
-    if (reply == nullptr)
-        return false;
-
-    const auto usable = reply->major_version > 1 || reply->minor_version >= 3;
-    std::free(reply);
-
-    return usable;
+    return reply && (reply->major_version > 1 || reply->minor_version >= 3);
 }
 
 // True when the server took the new screen size. Xvfb refuses every one of
@@ -824,56 +428,45 @@ bool resizeTheScreen(xcb_connection_t* probe, Point size)
 
     const auto root = xcb_setup_roots_iterator(xcb_get_setup(probe)).data->root;
 
-    auto* error = xcb_request_check(probe,
-                                    xcb_randr_set_screen_size_checked(
-                                        probe,
-                                        root,
-                                        (uint16_t) size.x,
-                                        (uint16_t) size.y,
-                                        (uint32_t) (size.x * millimetresPerPoint),
-                                        (uint32_t) (size.y * millimetresPerPoint)));
+    const auto error =
+        x11Reply(xcb_request_check(probe,
+                                   xcb_randr_set_screen_size_checked(
+                                       probe,
+                                       root,
+                                       (uint16_t) size.x,
+                                       (uint16_t) size.y,
+                                       (uint32_t) (size.x * millimetresPerPoint),
+                                       (uint32_t) (size.y * millimetresPerPoint))));
 
-    if (error == nullptr)
-        return true;
-
-    std::free(error);
-
-    return false;
+    return error == nullptr;
 }
 
 xcb_randr_output_t primaryOutputOf(xcb_connection_t* probe)
 {
     const auto root = xcb_setup_roots_iterator(xcb_get_setup(probe)).data->root;
 
-    auto* reply = xcb_randr_get_output_primary_reply(
-        probe, xcb_randr_get_output_primary(probe, root), nullptr);
+    const auto reply = x11Reply(xcb_randr_get_output_primary_reply(
+        probe, xcb_randr_get_output_primary(probe, root), nullptr));
 
-    if (reply == nullptr)
-        return XCB_NONE;
-
-    const auto output = reply->output;
-    std::free(reply);
-
-    return output;
+    return reply ? reply->output : (xcb_randr_output_t) XCB_NONE;
 }
 
 xcb_randr_output_t firstOutputOf(xcb_connection_t* probe)
 {
     const auto root = xcb_setup_roots_iterator(xcb_get_setup(probe)).data->root;
 
-    auto* reply = xcb_randr_get_screen_resources_current_reply(
-        probe, xcb_randr_get_screen_resources_current(probe, root), nullptr);
+    const auto reply = x11Reply(xcb_randr_get_screen_resources_current_reply(
+        probe, xcb_randr_get_screen_resources_current(probe, root), nullptr));
 
-    if (reply == nullptr)
+    if (!reply)
         return XCB_NONE;
 
-    const auto* outputs = xcb_randr_get_screen_resources_current_outputs(reply);
-    const auto count = xcb_randr_get_screen_resources_current_outputs_length(reply);
+    const auto* outputs =
+        xcb_randr_get_screen_resources_current_outputs(reply.get());
+    const auto count =
+        xcb_randr_get_screen_resources_current_outputs_length(reply.get());
 
-    const auto output = count > 0 ? outputs[0] : (xcb_randr_output_t) XCB_NONE;
-    std::free(reply);
-
-    return output;
+    return count > 0 ? outputs[0] : (xcb_randr_output_t) XCB_NONE;
 }
 
 void setPrimaryOutput(xcb_connection_t* probe, xcb_randr_output_t output)
@@ -887,19 +480,7 @@ void setPrimaryOutput(xcb_connection_t* probe, xcb_randr_output_t output)
 
 // The one case that does not self-skip.
 auto tServerIsPresentWhenRequired = test("X11/aServerIsPresentWhenRequired") = []
-{
-    const auto reachable = x11ServerReachable();
-
-    LOG("X server: ",
-        reachable ? getEnvValue("DISPLAY") : std::string {"none reached"});
-
-    if (!getEnvFlag("EACP_REQUIRE_DISPLAY"))
-        return;
-
-    check(reachable,
-          "EACP_REQUIRE_DISPLAY=1 but no X server was reached - every other "
-          "case in this binary would have skipped and reported a pass");
-};
+{ checkDisplayPresentWhenRequired(x11ServerReachable(), "X server", "DISPLAY"); };
 
 auto tWindowComesUpAtItsSize = test("X11/windowComesUpAtItsConfiguredSize") = []
 {
@@ -1132,26 +713,17 @@ auto tDeleteWindowHidesAHidesOnCloseWindow =
     auto probe = TestConnection {};
     check(probe.isValid());
 
-    auto protocols = xcb_intern_atom_reply(
-        probe.connection,
-        xcb_intern_atom(probe.connection, 0, 12, "WM_PROTOCOLS"),
-        nullptr);
-    auto deleteWindow = xcb_intern_atom_reply(
-        probe.connection,
-        xcb_intern_atom(probe.connection, 0, 16, "WM_DELETE_WINDOW"),
-        nullptr);
+    const auto protocols = probe.intern("WM_PROTOCOLS");
+    const auto deleteWindow = probe.intern("WM_DELETE_WINDOW");
 
-    check(protocols != nullptr && deleteWindow != nullptr);
+    check(protocols != XCB_ATOM_NONE && deleteWindow != XCB_ATOM_NONE);
 
     auto event = xcb_client_message_event_t {};
     event.response_type = XCB_CLIENT_MESSAGE;
     event.format = 32;
     event.window = windowIdOf(*window);
-    event.type = protocols->atom;
-    event.data.data32[0] = deleteWindow->atom;
-
-    std::free(protocols);
-    std::free(deleteWindow);
+    event.type = protocols;
+    event.data.data32[0] = deleteWindow;
 
     xcb_send_event(probe.connection,
                    0,
@@ -2279,20 +1851,6 @@ auto tClickActivatesAnUnfocusedWindow =
     check(host.activations >= 1);
 };
 
-xcb_window_t inputFocusOf(xcb_connection_t* probe)
-{
-    auto* reply =
-        xcb_get_input_focus_reply(probe, xcb_get_input_focus(probe), nullptr);
-
-    if (reply == nullptr)
-        return XCB_NONE;
-
-    const auto focus = reply->focus;
-    std::free(reply);
-
-    return focus;
-}
-
 // Focus put straight onto a window inside the toplevel - a NativeChildSurface's
 // client taking it - arrives at the toplevel as a FocusIn of detail Virtual,
 // which is not the toplevel's own keyboard: were it counted as one, a click in
@@ -2342,7 +1900,7 @@ auto tFocusOnAWindowInsideIsNotTheWindowsOwn =
 
     Threads::runEventLoopFor(Time::MS {150});
 
-    check(inputFocusOf(xcb) == inside);
+    check(focusedWindow(xcb) == inside);
     check(!host.active, "focus on a window inside was taken for the window's own");
 
     auto input = FakeInput {xcb};
@@ -2360,7 +1918,7 @@ auto tFocusOnAWindowInsideIsNotTheWindowsOwn =
 
         check(host.active,
               "a click in the window left the keys with the window inside");
-        check(inputFocusOf(xcb) == host.id());
+        check(focusedWindow(xcb) == host.id());
     }
 
     xcb_destroy_window(xcb, inside);
@@ -2463,7 +2021,7 @@ auto tMouseLockDeliversDeltas =
 
     // The grab is the observable half: nobody else can take the pointer while
     // it is held.
-    auto* contested =
+    const auto contested = x11Reply(
         xcb_grab_pointer_reply(probe.connection,
                                xcb_grab_pointer(probe.connection,
                                                 1,
@@ -2474,7 +2032,7 @@ auto tMouseLockDeliversDeltas =
                                                 XCB_NONE,
                                                 XCB_CURSOR_NONE,
                                                 XCB_CURRENT_TIME),
-                               nullptr);
+                               nullptr));
 
     check(contested != nullptr);
     check(contested->status == XCB_GRAB_STATUS_ALREADY_GRABBED,
@@ -2482,8 +2040,6 @@ auto tMouseLockDeliversDeltas =
 
     if (contested->status == XCB_GRAB_STATUS_SUCCESS)
         xcb_ungrab_pointer(probe.connection, XCB_CURRENT_TIME);
-
-    std::free(contested);
 
     host.content.forget();
 
@@ -2512,7 +2068,7 @@ auto tMouseLockDeliversDeltas =
     host.window->setMouseLocked(false);
     Threads::runEventLoopFor(Time::MS {100});
 
-    auto* released =
+    const auto released = x11Reply(
         xcb_grab_pointer_reply(probe.connection,
                                xcb_grab_pointer(probe.connection,
                                                 1,
@@ -2523,7 +2079,7 @@ auto tMouseLockDeliversDeltas =
                                                 XCB_NONE,
                                                 XCB_CURSOR_NONE,
                                                 XCB_CURRENT_TIME),
-                               nullptr);
+                               nullptr));
 
     check(released != nullptr);
     check(released->status == XCB_GRAB_STATUS_SUCCESS,
@@ -2534,8 +2090,6 @@ auto tMouseLockDeliversDeltas =
         xcb_ungrab_pointer(probe.connection, XCB_CURRENT_TIME);
         xcb_flush(probe.connection);
     }
-
-    std::free(released);
 };
 
 auto tALockedPointerCountsNoWarp =

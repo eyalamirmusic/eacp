@@ -1,30 +1,12 @@
-#include "Common.h"
+#include "X11TestSupport-Linux.h"
+#include "../HostedLoopPump-Linux.h"
 
-#include <eacp/Core/App/AppEnvironment.h>
-#include <eacp/Core/Threads/EventLoop-Linux.h>
-#include <eacp/Core/Utils/Environment.h>
 #include <eacp/Graphics/Graphics/Keyboard.h>
-#include <eacp/Graphics/View/View-Linux.h>
 #include <eacp/Graphics/Window/EmbeddedView.h>
 
-#include <xcb/xcb.h>
-
-#if EACP_HAS_XTEST
-#include <xcb/xtest.h>
-#endif
-
-#include <algorithm>
-#include <chrono>
-#include <cstdlib>
-#include <cstring>
-#include <filesystem>
-#include <source_location>
 #include <linux/input-event-codes.h>
 #include <optional>
-#include <poll.h>
 #include <string>
-#include <unistd.h>
-#include <vector>
 
 // The Linux EmbeddedView against a real server, with the test playing host:
 // its own xcb connection creates the parent window, and eacp is driven only by
@@ -49,333 +31,20 @@ constexpr auto embeddedTestTimeout = Time::MS {5000};
 // in one go: a state this file checks for often arrives with no event of
 // eacp's behind it, so the predicate has to be asked again whatever the loop
 // is doing.
-constexpr auto embeddedPumpSlice = 8;
-
-bool x11ServerReachable()
-{
-    if (Apps::getAppEnvironment().headless)
-        return false;
-
-    if (getEnvValue("EACP_WINDOW_SYSTEM") != "x11")
-        return false;
-
-    return !getEnvValue("DISPLAY").empty();
-}
-
-// Everything a VST3 or CLAP host offers a plugin: one descriptor to wait on
-// and one call to make when it fires.
-struct FakeHost
-{
-    template <typename Predicate>
-    bool pumpUntil(Predicate ready, Time::MS timeout = embeddedTestTimeout)
-    {
-        auto deadline = Time::Deadline {timeout};
-
-        while (!ready())
-        {
-            if (deadline.expired())
-                return ready();
-
-            const auto remaining = (int) deadline.remaining().count;
-
-            auto fds = pollfd {Threads::getEventLoopFd(), POLLIN, 0};
-            ::poll(&fds, 1, std::min(remaining, embeddedPumpSlice));
-
-            Threads::pumpEventLoop();
-        }
-
-        return true;
-    }
-
-    void pumpFor(Time::MS howLong)
-    {
-        pumpUntil([] { return false; }, howLong);
-    }
-};
-
-// A connection of the test's own: what it asserts about a window comes from
-// the server rather than from the backend under test, and the host window it
-// creates belongs to another client, exactly as a DAW's does.
-struct TestConnection
-{
-    TestConnection()
-        : connection(xcb_connect(nullptr, nullptr))
-    {
-        if (xcb_connection_has_error(connection) != 0)
-        {
-            xcb_disconnect(connection);
-            connection = nullptr;
-        }
-    }
-
-    ~TestConnection()
-    {
-        if (connection != nullptr)
-            xcb_disconnect(connection);
-    }
-
-    bool isValid() const { return connection != nullptr; }
-
-    xcb_screen_t* screen() const
-    {
-        return xcb_setup_roots_iterator(xcb_get_setup(connection)).data;
-    }
-
-    xcb_connection_t* connection = nullptr;
-};
-
-struct TestGeometry
-{
-    bool found = false;
-    int x = 0;
-    int y = 0;
-    int width = 0;
-    int height = 0;
-};
-
-TestGeometry geometryOf(xcb_connection_t* connection, xcb_window_t window)
-{
-    auto geometry = TestGeometry {};
-
-    if (connection == nullptr || window == XCB_NONE)
-        return geometry;
-
-    auto* reply = xcb_get_geometry_reply(
-        connection, xcb_get_geometry(connection, window), nullptr);
-
-    if (reply == nullptr)
-        return geometry;
-
-    geometry = {true, reply->x, reply->y, reply->width, reply->height};
-    std::free(reply);
-
-    return geometry;
-}
-
-xcb_window_t parentOf(xcb_connection_t* connection, xcb_window_t window)
-{
-    if (window == XCB_NONE)
-        return XCB_NONE;
-
-    auto* reply = xcb_query_tree_reply(
-        connection, xcb_query_tree(connection, window), nullptr);
-
-    if (reply == nullptr)
-        return XCB_NONE;
-
-    const auto parent = reply->parent;
-    std::free(reply);
-
-    return parent;
-}
-
-bool isMapped(xcb_connection_t* connection, xcb_window_t window)
-{
-    if (window == XCB_NONE)
-        return false;
-
-    auto* reply = xcb_get_window_attributes_reply(
-        connection, xcb_get_window_attributes(connection, window), nullptr);
-
-    if (reply == nullptr)
-        return false;
-
-    const auto mapped = reply->map_state != XCB_MAP_STATE_UNMAPPED;
-    std::free(reply);
-
-    return mapped;
-}
-
-xcb_window_t focusedWindow(xcb_connection_t* connection)
-{
-    auto* reply = xcb_get_input_focus_reply(
-        connection, xcb_get_input_focus(connection), nullptr);
-
-    if (reply == nullptr)
-        return XCB_NONE;
-
-    const auto focus = reply->focus;
-    std::free(reply);
-
-    return focus;
-}
-
-Point rootOriginOf(xcb_connection_t* connection, xcb_window_t window)
-{
-    auto* screen = xcb_setup_roots_iterator(xcb_get_setup(connection)).data;
-
-    auto* reply = xcb_translate_coordinates_reply(
-        connection,
-        xcb_translate_coordinates(connection, window, screen->root, 0, 0),
-        nullptr);
-
-    if (reply == nullptr)
-        return {};
-
-    const auto origin = Point {(float) reply->dst_x, (float) reply->dst_y};
-    std::free(reply);
-
-    return origin;
-}
-
-// The window every case is embedded into: somebody else's, on somebody else's
-// connection, in the far corner where no other suite's window lands.
-struct HostWindow
-{
-    HostWindow(TestConnection& connectionToUse, int width, int height)
-        : connection(connectionToUse.connection)
-    {
-        auto* screen = connectionToUse.screen();
-
-        if (screen == nullptr)
-            return;
-
-        window = xcb_generate_id(connection);
-
-        const auto x = std::max((int) screen->width_in_pixels - width - 40, 0);
-        const auto y = std::max((int) screen->height_in_pixels - height - 40, 0);
-
-        const uint32_t values[] = {screen->black_pixel,
-                                   XCB_EVENT_MASK_STRUCTURE_NOTIFY};
-
-        xcb_create_window(connection,
-                          XCB_COPY_FROM_PARENT,
-                          window,
-                          screen->root,
-                          (int16_t) x,
-                          (int16_t) y,
-                          (uint16_t) width,
-                          (uint16_t) height,
-                          0,
-                          XCB_WINDOW_CLASS_INPUT_OUTPUT,
-                          screen->root_visual,
-                          XCB_CW_BACK_PIXEL | XCB_CW_EVENT_MASK,
-                          values);
-
-        static constexpr auto title = "eacp embedded view tests";
-
-        xcb_change_property(connection,
-                            XCB_PROP_MODE_REPLACE,
-                            window,
-                            XCB_ATOM_WM_NAME,
-                            XCB_ATOM_STRING,
-                            8,
-                            (uint32_t) std::strlen(title),
-                            title);
-
-        xcb_map_window(connection, window);
-
-        raise();
-    }
-
-    ~HostWindow()
-    {
-        if (window == XCB_NONE)
-            return;
-
-        xcb_destroy_window(connection, window);
-        xcb_flush(connection);
-    }
-
-    // Nothing else on this display may be over the host: with no window
-    // manager the stack is the client's own to change, and a desktop session's
-    // window manager restacks on its own time.
-    void raise()
-    {
-        const uint32_t above = XCB_STACK_MODE_ABOVE;
-
-        xcb_configure_window(
-            connection, window, XCB_CONFIG_WINDOW_STACK_MODE, &above);
-        xcb_flush(connection);
-    }
-
-    // What a host does when it closes the plugin's window rather than the
-    // whole application: our child goes with it, as every inferior does.
-    void destroyNow()
-    {
-        if (window == XCB_NONE)
-            return;
-
-        xcb_destroy_window(connection, window);
-        xcb_flush(connection);
-
-        window = XCB_NONE;
-    }
-
-    void resizeTo(int width, int height)
-    {
-        const uint32_t values[] = {(uint32_t) width, (uint32_t) height};
-
-        xcb_configure_window(connection,
-                             window,
-                             XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT,
-                             values);
-        xcb_flush(connection);
-    }
-
-    bool isUp() const { return window != XCB_NONE && isMapped(connection, window); }
-
-    TestGeometry geometry() const { return geometryOf(connection, window); }
-
-    xcb_connection_t* connection = nullptr;
-    xcb_window_t window = XCB_NONE;
-};
-
-// A view that remembers what it was told, and nothing else. Mouse events only
-// reach a view that asks for them.
-struct RecordingView : View
-{
-    RecordingView() { getProperties().handlesMouseEvents = true; }
-
-    void mouseDown(const MouseEvent& event) override { downs.push_back(event); }
-    void mouseUp(const MouseEvent& event) override { ups.push_back(event); }
-    void keyDown(const KeyEvent& event) override { keyDowns.push_back(event); }
-    void keyUp(const KeyEvent& event) override { keyUps.push_back(event); }
-
-    std::vector<MouseEvent> downs;
-    std::vector<MouseEvent> ups;
-    std::vector<KeyEvent> keyDowns;
-    std::vector<KeyEvent> keyUps;
-};
-
-// What a GPUView is to the window backend: a view with a native child window
-// of its own under it. The GPU module itself is one layer further up, and
-// Tests/GPU's Present/anEmbeddedViewPresentsIntoItsHost is where a real
-// swapchain goes into one of these.
-struct PresentingView : RecordingView
-{
-    PresentingView()
-        : record(requestViewSurface(*this))
-    {
-        record.onAvailable = [this] { ++available; };
-        record.onLost = [this] { ++lost; };
-        record.onResized = [this] { ++resized; };
-    }
-
-    ~PresentingView() override
-    {
-        // ~View fires onLost when this object's own members are already gone.
-        record.onAvailable = [] {};
-        record.onLost = [] {};
-        record.onResized = [] {};
-    }
-
-    bool hasSurface() const { return record.handle.isValid(); }
-
-    xcb_window_t id() const { return (xcb_window_t) record.handle.window; }
-
-    ViewSurface& record;
-    int available = 0;
-    int lost = 0;
-    int resized = 0;
-};
+constexpr auto embeddedPumpSlice = Time::MS {8};
+
+// The GPU module itself is one layer further up, and Tests/GPU's
+// Present/anEmbeddedViewPresentsIntoItsHost is where a real swapchain goes
+// into one of these.
+using PresentingView = X11PresentingView<RecordingView>;
 
 // The host, its window and the surface inside it, in the order they have to go
 // away in: the content view outlives the surface that was drawn against it.
+// The host window belongs to another client, exactly as a DAW's does.
 struct EmbeddedHost
 {
     EmbeddedHost(int width = 600, int height = 400)
-        : host(connection, width, height)
+        : host(connection, width, height, "eacp embedded view tests")
     {
         pump.pumpUntil([this] { return host.isUp(); });
 
@@ -395,7 +64,7 @@ struct EmbeddedHost
 
     ~EmbeddedHost() { view.reset(); }
 
-    bool isUp() { return id() != XCB_NONE && isMapped(connection.connection, id()); }
+    bool isUp() { return isMapped(connection, id()); }
 
     // Not const: an EmbeddedView's handle is the surface's own, and asking for
     // it is not a const question anywhere.
@@ -404,7 +73,7 @@ struct EmbeddedHost
         return view ? (xcb_window_t) (uintptr_t) view->getHandle() : XCB_NONE;
     }
 
-    TestGeometry childGeometry() { return geometryOf(connection.connection, id()); }
+    TestGeometry childGeometry() { return geometryOf(connection, id()); }
 
     void waitForHostToSettle()
     {
@@ -441,7 +110,7 @@ struct EmbeddedHost
     RecordingView content;
     TestConnection connection;
     HostWindow host;
-    FakeHost pump;
+    HostedLoopPump pump {.timeout = embeddedTestTimeout, .slice = embeddedPumpSlice};
     std::optional<EmbeddedView> view;
 };
 
@@ -466,22 +135,18 @@ struct LogCapture
 // view it was pacing shows itself: one thread per Threads::Timer.
 int threadCount()
 {
-    auto count = 0;
-
-    for (const auto& entry: std::filesystem::directory_iterator {"/proc/self/task"})
-        count += entry.is_directory() ? 1 : 0;
-
-    return count;
+    return Files::listDirectory("/proc/self/task")
+        .countIf([](const Files::DirectoryEntry& entry)
+                 { return entry.kind == Files::EntryKind::directory; });
 }
 
 bool threadCountSettlesTo(int expected)
 {
-    const auto deadline =
-        std::chrono::steady_clock::now() + std::chrono::seconds {2};
+    const auto deadline = Time::Deadline {Time::MS {2000}};
 
     while (threadCount() != expected)
     {
-        if (std::chrono::steady_clock::now() > deadline)
+        if (deadline.expired())
             return false;
 
         Time::sleep(Time::MS {1});
@@ -489,149 +154,12 @@ bool threadCountSettlesTo(int expected)
 
     return true;
 }
-
-// XTest against the test's own connection: the server's real pointer and
-// keyboard, so what the backend sees is indistinguishable from a device.
-struct FakeInput
-{
-    explicit FakeInput(xcb_connection_t* connectionToUse)
-        : connection(connectionToUse)
-    {
-#if EACP_HAS_XTEST
-        if (connection == nullptr)
-            return;
-
-        const auto* extension = xcb_get_extension_data(connection, &xcb_test_id);
-
-        available = extension != nullptr && extension->present != 0;
-        root = xcb_setup_roots_iterator(xcb_get_setup(connection)).data->root;
-#endif
-    }
-
-    // A warp rather than XTest's own motion, for the reason X11WindowTests
-    // gives: it is the one thing that moves the pointer on both servers.
-    void moveTo(Point rootPosition)
-    {
-        if (!available)
-            return;
-
-        xcb_warp_pointer(connection,
-                         XCB_NONE,
-                         root,
-                         0,
-                         0,
-                         0,
-                         0,
-                         (int16_t) rootPosition.x,
-                         (int16_t) rootPosition.y);
-        xcb_flush(connection);
-    }
-
-    void button(uint8_t number, bool pressed)
-    {
-        fake(pressed ? XCB_BUTTON_PRESS : XCB_BUTTON_RELEASE, number);
-    }
-
-    void click(uint8_t number)
-    {
-        button(number, true);
-        button(number, false);
-    }
-
-    // The evdev code the framework speaks, turned back into what the server
-    // wants: X11 keycodes are evdev + 8.
-    void key(uint32_t evdevCode, bool pressed)
-    {
-        fake(pressed ? XCB_KEY_PRESS : XCB_KEY_RELEASE, (uint8_t) (evdevCode + 8));
-    }
-
-    void fake(uint8_t type, uint8_t detail)
-    {
-#if EACP_HAS_XTEST
-        if (!available)
-            return;
-
-        xcb_test_fake_input(
-            connection, type, detail, XCB_CURRENT_TIME, root, 0, 0, 0);
-        xcb_flush(connection);
-#else
-        (void) type;
-        (void) detail;
-#endif
-    }
-
-    bool available = false;
-    xcb_window_t root = XCB_NONE;
-    xcb_connection_t* connection = nullptr;
-};
-
-// Under Xwayland the pointer and the keyboard belong to the compositor, so an
-// X client's synthetic input reaches nothing that has not grabbed. The
-// extension is on no other server, which makes it the test.
-bool serverOwnsItsSeat(xcb_connection_t* probe)
-{
-    auto* reply = xcb_query_extension_reply(
-        probe, xcb_query_extension(probe, 8, "XWAYLAND"), nullptr);
-
-    const auto compositorOwned = reply != nullptr && reply->present != 0;
-    std::free(reply);
-
-    return !compositorOwned;
-}
-
-bool canDriveTheSeat(xcb_connection_t* probe, const FakeInput& input)
-{
-    if (!input.available)
-    {
-        LOG("XTest is not available on this server: the input cases cannot "
-            "synthesise a pointer or a key, and are skipped.");
-
-        return false;
-    }
-
-    if (!serverOwnsItsSeat(probe))
-    {
-        LOG("This is an Xwayland server, whose pointer and keyboard the "
-            "compositor owns: neither XTest nor a warp reaches a window that "
-            "has not grabbed, so the input cases are skipped. Scripts/"
-            "with-xvfb runs them for real, which is what CI does.");
-
-        return false;
-    }
-
-    return true;
-}
-
-// check() reports and carries on, which is what a suite wants - but a case
-// that then reads the event it has just failed to find would take the process
-// down with it instead of failing.
-bool checkArrived(
-    bool condition,
-    std::string_view message = {},
-    const std::source_location& location = std::source_location::current())
-{
-    check(condition, message, location);
-
-    return condition;
-}
 } // namespace
 
 // The one case that does not self-skip.
 auto tServerIsPresentWhenRequired =
     test("EmbeddedView/aServerIsPresentWhenRequired") = []
-{
-    const auto reachable = x11ServerReachable();
-
-    LOG("X server: ",
-        reachable ? getEnvValue("DISPLAY") : std::string {"none reached"});
-
-    if (!getEnvFlag("EACP_REQUIRE_DISPLAY"))
-        return;
-
-    check(reachable,
-          "EACP_REQUIRE_DISPLAY=1 but no X server was reached - every other "
-          "case in this binary would have skipped and reported a pass");
-};
+{ checkDisplayPresentWhenRequired(x11DisplaySelected(), "X server", "DISPLAY"); };
 
 // No server to ask, no id to be given: what the host gets back is the surface
 // a headless build makes, and everything on it still answers.
@@ -678,7 +206,7 @@ auto tNoHostIdIsSurfaceless =
 auto tChildFillsTheHost =
     test("EmbeddedView/theSurfaceIsAChildOfTheHostFillingIt") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto embedded = EmbeddedHost {600, 400};
@@ -688,8 +216,7 @@ auto tChildFillsTheHost =
     if (!checkArrived(embedded.id() != XCB_NONE, "no child window was made"))
         return;
 
-    check(parentOf(embedded.connection.connection, embedded.id())
-              == embedded.host.window,
+    check(parentOf(embedded.connection, embedded.id()) == embedded.host.window,
           "the surface is not a child of the host's window");
 
     const auto geometry = embedded.childGeometry();
@@ -714,7 +241,7 @@ auto tChildFillsTheHost =
 auto tSetBoundsPlacesTheSurface =
     test("EmbeddedView/setBoundsPlacesTheSurfaceInTheHost") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto embedded = EmbeddedHost {600, 400};
@@ -740,7 +267,7 @@ auto tSetBoundsPlacesTheSurface =
 auto tSetSizeResizesAboutTheTopLeft =
     test("EmbeddedView/setSizeResizesAboutTheTopLeft") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto embedded = EmbeddedHost {600, 400};
@@ -778,7 +305,7 @@ auto tSetSizeResizesAboutTheTopLeft =
 auto tSurfaceFollowsTheHost =
     test("EmbeddedView/theSurfaceFollowsTheHostUntilItIsPlaced") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto embedded = EmbeddedHost {600, 400};
@@ -828,7 +355,7 @@ auto tSurfaceFollowsTheHost =
 auto tPixelsPerPointHalvesThePoints =
     test("EmbeddedView/pixelsPerPointHalvesTheContentPointSize") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto embedded = EmbeddedHost {600, 400};
@@ -855,7 +382,7 @@ auto tPixelsPerPointHalvesThePoints =
 auto tPixelsPerPointPlacesInPixels =
     test("EmbeddedView/pixelsPerPointPlacesTheSurfaceInPixels") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto embedded = EmbeddedHost {600, 400};
@@ -881,7 +408,7 @@ auto tPixelsPerPointPlacesInPixels =
 auto tVisibilityMapsAndUnmaps =
     test("EmbeddedView/setVisibleUnmapsAndMapsTheSurface") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto embedded = EmbeddedHost {400, 300};
@@ -911,7 +438,7 @@ auto tVisibilityMapsAndUnmaps =
 auto tPresentingViewGetsAChildWindow =
     test("EmbeddedView/aPresentingViewGetsASurfaceInsideTheHost") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     // The subview goes after the surface it will be inside, so it is the
@@ -953,7 +480,7 @@ auto tPresentingViewGetsAChildWindow =
 auto tTeardownWithAPresenterInside =
     test("EmbeddedView/destroyingItWithAPresentingViewInsideIsClean") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto embedded = EmbeddedHost {400, 300};
@@ -988,7 +515,7 @@ auto tTeardownWithAPresenterInside =
 auto tHostDestroyingItsWindowIsClean =
     test("EmbeddedView/theHostDestroyingItsWindowIsClean") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto embedded = EmbeddedHost {400, 300};
@@ -1037,7 +564,7 @@ auto tHostDestroyingItsWindowIsClean =
 auto tPacerLeavesNoThreadBehind =
     test("EmbeddedView/aPacedViewLeavesNoThreadBehindWhenItGoes") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto embedded = EmbeddedHost {400, 300};
@@ -1072,7 +599,7 @@ auto tPacerLeavesNoThreadBehind =
 auto tSetContentViewTwice =
     test("EmbeddedView/setContentViewAgainMovesTheSurfacesContent") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto embedded = EmbeddedHost {400, 300};
@@ -1105,7 +632,7 @@ auto tSetContentViewTwice =
 // and on X11 nothing about the first one makes the second any different.
 auto tTwoSurfacesInOneHost = test("EmbeddedView/twoSurfacesShareOneHostWindow") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto embedded = EmbeddedHost {600, 400};
@@ -1170,7 +697,7 @@ auto tTwoSurfacesInOneHost = test("EmbeddedView/twoSurfacesShareOneHostWindow") 
 auto tClickTakesTheKeyboardFocus =
     test("EmbeddedView/aClickTakesTheKeyboardFocus") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto embedded = EmbeddedHost {400, 300};
@@ -1210,7 +737,7 @@ auto tClickTakesTheKeyboardFocus =
 auto tKeysReachTheContentView =
     test("EmbeddedView/aKeyPressReachesTheContentView") = []
 {
-    if (!x11ServerReachable())
+    if (!x11DisplaySelected())
         return;
 
     auto embedded = EmbeddedHost {400, 300};

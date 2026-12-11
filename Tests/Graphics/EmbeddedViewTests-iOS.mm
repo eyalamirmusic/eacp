@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 
 #include "Common.h"
+#include "TestViews.h"
 
 #include <eacp/Core/ObjC/ObjC.h>
 
@@ -44,12 +45,6 @@ UIView* nativeViewOf(View& view)
 constexpr auto followsHost =
     UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 
-struct ScaleCountingView final : View
-{
-    void backingScaleChanged() override { ++changes; }
-
-    int changes = 0;
-};
 } // namespace
 
 // The rect is in eacp's space and UIKit's is the same one, so the frame is the
@@ -192,7 +187,7 @@ auto tContentTakesTheScaleOfTheScreenItLandsOn =
     {
         check(same(nativeViewOf(content).contentScaleFactor, screenScale));
         check(same(nativeViewOf(content).layer.contentsScale, screenScale));
-        check(content.changes == 1);
+        check(content.scaleChanges == 1);
     }
 
     [host.get() removeFromSuperview];
