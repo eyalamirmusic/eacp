@@ -166,11 +166,6 @@ struct CacheDelta
     ShaderLibraryCache::Stats before;
 };
 
-bool hasDevice()
-{
-    return Device::shared().isValid();
-}
-
 // Without threads the whole run is one turn of the loop, so nothing is ever
 // in flight for a case to catch midway.
 bool canCatchItMidRun()

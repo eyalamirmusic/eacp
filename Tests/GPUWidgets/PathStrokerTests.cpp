@@ -40,21 +40,6 @@ constexpr auto margin = 1.5f;
 
 // ------------------------------------------------------------------ geometry
 
-float signedArea(const Vector<Point>& contour)
-{
-    auto sum = 0.f;
-    auto count = contour.size();
-
-    for (auto i = 0; i < count; ++i)
-    {
-        const auto& a = contour[i];
-        const auto& b = contour[(i + 1) % count];
-        sum += a.x * b.y - b.x * a.y;
-    }
-
-    return sum * 0.5f;
-}
-
 float distanceToPath(const Point& p, const Path& path)
 {
     auto best = std::numeric_limits<float>::max();
@@ -220,7 +205,7 @@ auto tWinding = test("PathStroker/everyContourWindsTheSameWay") = []
 
             for (const auto& sub: outline.getSubPaths())
             {
-                auto area = signedArea(sub.points);
+                auto area = shapes::signedArea(sub.points);
 
                 if (area > 0.f)
                     ++positive;

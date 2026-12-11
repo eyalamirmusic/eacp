@@ -1,4 +1,4 @@
-#include "Common.h"
+#include "DrawableCopy.h"
 
 #include <cstdint>
 #include <functional>
@@ -15,59 +15,10 @@ using namespace eacp::GPU;
 
 namespace DrawableCopyTests
 {
+using namespace DrawableCopy;
+
 namespace
 {
-constexpr auto viewSize = 4.f;
-
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
-struct FrameRunner final : GPUView
-{
-    explicit FrameRunner(int samples = 1) { setSampleCount(samples); }
-
-    void render(Frame& frame) override { draw(frame); }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-Graphics::Image runFrame(std::function<void(Frame&)> draw, int samples = 1)
-{
-    auto view = FrameRunner {samples};
-    view.draw = std::move(draw);
-    view.setBounds({0.f, 0.f, viewSize, viewSize});
-    return view.renderToImage(1.f);
-}
-
-Texture makeTexture(TextureFormat format,
-                    int width,
-                    int height,
-                    bool renderTarget = false,
-                    int samples = 1)
-{
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = width;
-    descriptor.height = height;
-    descriptor.format = format;
-    descriptor.renderTarget = renderTarget;
-    descriptor.sampleCount = samples;
-    return Device::shared().makeTexture(descriptor);
-}
-
-Texture makeCopyTarget(const Frame& frame)
-{
-    const auto size = frame.pixelSize();
-    return makeTexture(frame.drawableFormat(), (int) size.x, (int) size.y);
-}
-
-void clear(Frame& frame, const Graphics::Color& color)
-{
-    auto pass = frame.beginPass({color});
-    pass.end();
-}
-
 // Whether every texel of a BGRA8 (or RGBA8) texture is `color`, within a step.
 bool holds(const Texture& texture, const Graphics::Color& color)
 {
@@ -115,7 +66,7 @@ const auto red = Graphics::Color {1.f, 0.f, 0.f, 1.f};
 
 auto tDrawableCopy = test("DrawableCopy/theFramesPictureIsCopiedOut") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     for (const auto samples: {1, 4})
@@ -128,7 +79,7 @@ auto tDrawableCopy = test("DrawableCopy/theFramesPictureIsCopiedOut") = []
 
         // The copy holds the picture as it was when it was recorded; the pass
         // after it is what the frame presents.
-        const auto image = runFrame(
+        const auto image = runBareFrame(
             [&](Frame& frame)
             {
                 check(frame.drawableFormat() == TextureFormat::BGRA8Unorm);
@@ -138,6 +89,7 @@ auto tDrawableCopy = test("DrawableCopy/theFramesPictureIsCopiedOut") = []
                 copied = frame.copyDrawable(copy);
                 clear(frame, red);
             },
+            4.f,
             samples);
 
         check(copied);
@@ -149,10 +101,10 @@ auto tDrawableCopy = test("DrawableCopy/theFramesPictureIsCopiedOut") = []
 auto tDrawableCopyRefusals =
     test("DrawableCopy/aTextureThatDoesNotFitIsRefused") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
-    runFrame(
+    runBareFrame(
         [&](Frame& frame)
         {
             const auto size = frame.pixelSize();

@@ -45,22 +45,17 @@ struct KeyForwardingFixture
 {
     WebView webView {forwardingOptions()};
     Window window {};
-    bool ready = false;
     Vector<KeyEvent> received;
 
     KeyForwardingFixture()
     {
         window.setContentView(webView);
-        webView.addScriptMessageHandler(
-            "ready", [this](const std::string&) { ready = true; });
         webView.onUnhandledKeyEvent = [this](const KeyEvent& event)
         {
             received.add(event);
             return true;
         };
-        webView.loadHTML(keyForwardingPageHtml);
-        check(Threads::runEventLoopUntil([this] { return ready; },
-                                         firstNavigationTimeout));
+        loadUntilReady(webView, keyForwardingPageHtml);
     }
 
     // Dispatches a genuine DOM KeyboardEvent so the injected key-events.js runs
@@ -77,7 +72,7 @@ struct KeyForwardingFixture
         auto script = target + ".dispatchEvent(new KeyboardEvent('" + type
                       + "', {key: '" + key + "', keyCode: " + std::to_string(keyCode)
                       + ", bubbles: true, cancelable: true}))";
-        webView.callJS(script + "; 'ok'").waitFor(webViewResultTimeout);
+        evaluate(webView, script + "; 'ok'");
     }
 
     bool waitForReceivedCount(int count)

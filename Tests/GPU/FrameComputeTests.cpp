@@ -34,34 +34,12 @@ constexpr auto channelBase = 0.25f;
 constexpr auto channelStep = 0.25f;
 constexpr auto channelCount = 3;
 
-struct QuadVertex
-{
-    float position[2];
-};
-
 // One instance, whose colour is the three floats the kernel wrote. The same
 // bytes the kernel indexes as a flat float array are read here at this struct's
 // stride, which is the whole compute-feeds-graphics contract in one type.
 struct InstanceColor
 {
     float color[3];
-};
-} // namespace
-} // namespace FrameComputeTests
-
-EACP_SHADER_VALUE(FrameComputeTests::QuadVertex, Float2)
-
-namespace FrameComputeTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
 };
 
 // Writes channelBase + index * channelStep. Deliberately a function of the

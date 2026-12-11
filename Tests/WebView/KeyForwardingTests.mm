@@ -43,23 +43,17 @@ struct Fixture
 {
     WebView webView {forwardingOptions()};
     Window window {};
-    bool ready = false;
     Vector<KeyEvent> received;
 
     Fixture()
     {
         window.setContentView(webView);
-        webView.addScriptMessageHandler("ready",
-                                        [this](const std::string&)
-                                        { ready = true; });
         webView.onUnhandledKeyEvent = [this](const KeyEvent& event)
         {
             received.add(event);
             return true;
         };
-        webView.loadHTML(pageHtml);
-        check(Threads::runEventLoopUntil([this] { return ready; },
-                                         firstNavigationTimeout));
+        loadUntilReady(webView, pageHtml);
         webView.focusContent();
     }
 
@@ -147,7 +141,7 @@ struct Fixture
 
     void runJS(const std::string& script)
     {
-        webView.callJS(script + "; 'ok'").waitFor(webViewResultTimeout);
+        evaluate(webView, script + "; 'ok'");
     }
 };
 } // namespace

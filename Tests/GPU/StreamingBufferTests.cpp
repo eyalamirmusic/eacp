@@ -88,11 +88,6 @@ bool isAligned(const BufferRange& range)
 {
     return range.offset % alignment == 0;
 }
-
-bool hasDevice()
-{
-    return Device::shared().isValid();
-}
 } // namespace
 
 // The correctness property, stated directly: an arena must not come back until

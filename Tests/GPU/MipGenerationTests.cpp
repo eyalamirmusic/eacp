@@ -25,36 +25,10 @@ bool canTest()
            && Device::shared().supportsMipGeneration(TextureFormat::RGBA8Unorm);
 }
 
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void runFrame(std::function<void(Frame&)> draw)
-{
-    auto view = FrameRunner {};
-    view.draw = std::move(draw);
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-    view.renderToImage(1.f);
-}
-
-int extent(int size, int level)
-{
-    return std::max(1, size >> level);
-}
-
 int imagesAt(const Texture& texture, int level)
 {
     return texture.kind() == TextureType::ThreeD
-               ? extent(texture.volumeDepth(), level)
+               ? mipExtent(texture.volumeDepth(), level)
                : texture.slices();
 }
 
@@ -101,25 +75,6 @@ void fillLevelZero(Frame& frame,
                        level == 0 ? zColor(slice) : staleColor);
 }
 
-Vector<std::uint32_t> readImage(const Texture& texture, int level, int slice)
-{
-    const auto volume = texture.kind() == TextureType::ThreeD;
-
-    auto region = TextureRegion::wholeLevel(level, volume ? 0 : slice);
-
-    if (volume)
-    {
-        region.origin.z = slice;
-        region.size.depth = 1;
-    }
-
-    auto values = Vector<std::uint32_t> {};
-    values.resize((std::size_t) (extent(texture.width(), level)
-                                 * extent(texture.height(), level)));
-    texture.readSubresource(region, values.data());
-    return values;
-}
-
 bool isFilledWith(const Vector<std::uint32_t>& values, std::uint32_t expected)
 {
     const auto close = [](std::uint32_t a, std::uint32_t b)
@@ -163,7 +118,7 @@ bool everyLevelHoldsItsSlice(const Texture& texture)
 {
     for (auto level = 1; level < texture.mipLevels(); ++level)
         for (auto slice = 0; slice < texture.slices(); ++slice)
-            if (!isFilledWith(readImage(texture, level, slice), sliceColor(slice)))
+            if (!isFilledWith(readLevel(texture, level, slice), sliceColor(slice)))
                 return false;
 
     return true;
@@ -216,7 +171,7 @@ auto tMipGeneration2D = test("MipGeneration/aTargetsChainIsFilledFromLevelZero")
 
     generateFromLevelZero(texture);
 
-    check(isFilledWith(readImage(texture, 0, 0), sliceColor(0)));
+    check(isFilledWith(readLevel(texture, 0, 0), sliceColor(0)));
     check(everyLevelHoldsItsSlice(texture));
 };
 
@@ -250,7 +205,7 @@ auto tMipGenerationFilters =
 
     runFrame([&](Frame& frame) { frame.generateMipmaps(texture); });
 
-    const auto levelOne = readImage(texture, 1, 0);
+    const auto levelOne = readLevel(texture, 1, 0);
 
     check(levelOne.size() == 16);
 
@@ -260,7 +215,7 @@ auto tMipGenerationFilters =
         check(isFilledWith({levelOne[2], levelOne[7], levelOne[15]}, right));
     }
 
-    check(isFilledWith(readImage(texture, 3, 0), 0xff640064u));
+    check(isFilledWith(readLevel(texture, 3, 0), 0xff640064u));
 };
 
 auto tMipGenerationCube = test("MipGeneration/aCubesFacesEachGetTheirOwnChain") = []
@@ -348,9 +303,9 @@ auto tMipGenerationVolume = test("MipGeneration/aVolumeIsFilteredAlongZToo") = [
             frame.generateMipmaps(texture);
         });
 
-    check(isFilledWith(readImage(texture, 1, 0), front));
-    check(isFilledWith(readImage(texture, 1, 1), back));
-    check(isFilledWith(readImage(texture, 2, 0), 0xff640064u));
+    check(isFilledWith(readLevel(texture, 1, 0), front));
+    check(isFilledWith(readLevel(texture, 1, 1), back));
+    check(isFilledWith(readLevel(texture, 2, 0), 0xff640064u));
 };
 
 // A sampled texture whose CPU-built chain goes stale when level 0 is
@@ -385,14 +340,14 @@ auto tMipGenerationAfterUpdate =
 
     texture.updateSubresource(TextureRegion::wholeLevel(0), pixels.data());
 
-    check(isFilledWith(readImage(texture, 2, 0), before));
+    check(isFilledWith(readLevel(texture, 2, 0), before));
 
     auto commands = Device::shared().makeCommandBuffer();
     commands.generateMipmaps(texture);
     commands.commit();
 
     for (auto level = 0; level < texture.mipLevels(); ++level)
-        check(isFilledWith(readImage(texture, level, 0), after));
+        check(isFilledWith(readLevel(texture, level, 0), after));
 };
 
 // Levels the GPU has never written, asked for with no pixels, filled from a
@@ -433,7 +388,7 @@ auto tMipGenerationFromSubresources =
 
     for (auto slice = 0; slice < 2; ++slice)
         for (auto level = 1; level < texture.mipLevels(); ++level)
-            check(isFilledWith(readImage(texture, level, slice), color));
+            check(isFilledWith(readLevel(texture, level, slice), color));
 };
 
 // An integer target is refused with a trace and nothing recorded, which under

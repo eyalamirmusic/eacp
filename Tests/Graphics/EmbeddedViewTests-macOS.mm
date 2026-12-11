@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 
 #include "Common.h"
+#include "CommonApple.h"
 
 #include <eacp/Core/ObjC/ObjC.h>
 
@@ -41,11 +42,6 @@ eacp::ObjC::Ptr<NSView> makeHost()
     auto frame = NSMakeRect(0, 0, hostWidth, hostHeight);
     return {[[HostClass alloc] initWithFrame:frame]};
 }
-
-NSView* surfaceOf(EmbeddedView& embedded)
-{
-    return (__bridge NSView*) embedded.getHandle();
-}
 } // namespace
 
 // The host is a plain AppKit view, so its subviews are measured up from its
@@ -59,7 +55,7 @@ auto tPlacesFromTheTopOfAnUnflippedHost =
 
     embedded.setBounds({20.f, 40.f, 100.f, 60.f});
 
-    auto frame = surfaceOf(embedded).frame;
+    auto frame = nsViewOf(embedded).frame;
 
     check(same(frame.origin.x, 20.));
     check(same(frame.origin.y, hostHeight - 40. - 60.));
@@ -81,7 +77,7 @@ auto tPlacesDirectlyInsideAFlippedHost =
 
     embedded.setBounds({20.f, 40.f, 100.f, 60.f});
 
-    auto frame = surfaceOf(embedded).frame;
+    auto frame = nsViewOf(embedded).frame;
 
     check(same(frame.origin.x, 20.));
     check(same(frame.origin.y, 40.));
@@ -97,12 +93,12 @@ auto tPlacingTakesTheSurfaceOffAutomaticSizing =
     auto host = makeHost<NSView>();
     auto embedded = EmbeddedView {host.get()};
 
-    check(surfaceOf(embedded).autoresizingMask
+    check(nsViewOf(embedded).autoresizingMask
           == (NSViewWidthSizable | NSViewHeightSizable));
 
     embedded.setBounds({0.f, 0.f, 100.f, 60.f});
 
-    check(surfaceOf(embedded).autoresizingMask == NSViewNotSizable);
+    check(nsViewOf(embedded).autoresizingMask == NSViewNotSizable);
 };
 
 // setSize is the other host's call — the one that handed over its whole window
@@ -115,12 +111,12 @@ auto tResizingLeavesAutomaticSizingAlone =
 
     embedded.setSize(320, 200);
 
-    check(surfaceOf(embedded).autoresizingMask
+    check(nsViewOf(embedded).autoresizingMask
           == (NSViewWidthSizable | NSViewHeightSizable));
 
     // Resized about its top-left, which in an unflipped host means the frame's
     // origin moves by the difference in height.
-    check(same(surfaceOf(embedded).frame.origin.y, hostHeight - 200.));
+    check(same(nsViewOf(embedded).frame.origin.y, hostHeight - 200.));
     check(same(embedded.getBounds().w, 320.));
 };
 
@@ -131,17 +127,17 @@ auto tVisibilityReachesAppKit =
     auto embedded = EmbeddedView {host.get()};
 
     check(embedded.isVisible());
-    check(!surfaceOf(embedded).hidden);
+    check(!nsViewOf(embedded).hidden);
 
     embedded.setVisible(false);
 
     check(!embedded.isVisible());
-    check(surfaceOf(embedded).hidden);
+    check(nsViewOf(embedded).hidden);
 
     embedded.setVisible(true);
 
     check(embedded.isVisible());
-    check(!surfaceOf(embedded).hidden);
+    check(!nsViewOf(embedded).hidden);
 };
 
 // The surface is the host's subview for exactly as long as the EmbeddedView

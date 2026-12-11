@@ -29,38 +29,14 @@ constexpr std::uint32_t black = 0xff000000;
 constexpr std::uint32_t red = 0xff0000ff; // RGBA8, little-endian: A B G R
 constexpr std::uint32_t green = 0xff00ff00;
 
-struct QuadVertex
-{
-    float position[2];
-    float uv[2];
-};
-} // namespace
-} // namespace TextureRegionTests
-
-EACP_SHADER_VALUE(TextureRegionTests::QuadVertex, Float2)
-
-namespace TextureRegionTests
-{
-namespace
-{
-// Two triangles covering clip space, with uv running 0..1 across them.
-constexpr QuadVertex fullScreenQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
 struct SampleShader final : ShaderProgram
 {
     SampleShader() { compile(); }
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = vertexInput(&QuadVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
         setFragment(sample(image, varying(uv)));
@@ -79,7 +55,7 @@ struct TextureView final : GPUView
     {
         setSampleCount(1);
 
-        shader.setVertices(fullScreenQuad);
+        shader.setVertices(fullTexturedQuad);
         shader.image = textureToShow;
         shader.prepare(sampleCount());
     }

@@ -176,11 +176,6 @@ DrawCall drawIndexedIndirectAt(std::int64_t offset)
     return [offset](RenderPass& pass, const Buffer& arguments, const Buffer& indices)
     { pass.drawIndexedIndirect(indices, IndexFormat::UInt16, arguments, offset); };
 }
-
-bool hasDevice()
-{
-    return Device::shared().isValid();
-}
 } // namespace
 
 auto tIndirectDrawMatchesDirectDraw = test("IndirectDraw/matchesTheDirectDraw") = []
