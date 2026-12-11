@@ -5,10 +5,13 @@
 
 #include <eacp/Core/Platform/Platform.h>
 #include <eacp/Core/Utils/Environment.h>
+#include <eacp/GPU/Codegen/PackedScalars.h>
 #include <eacp/GPU/GPU.h>
 
 #include <ShaderWarningsAsErrors.h>
 
+#include <cstdint>
+#include <cstring>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -288,6 +291,38 @@ inline eacp::Vector<std::uint32_t>
                                  * mipExtent(texture.height(), level)));
     texture.readSubresource(region, values.data());
     return values;
+}
+
+// One channel of a texel of an unorm, half or float format, as a float.
+inline float
+    channelOf(eacp::GPU::TextureFormat format, const std::uint8_t* texel, int channel)
+{
+    using eacp::GPU::TextureFormat;
+
+    auto bits = std::uint16_t {};
+    auto value = 0.f;
+
+    switch (format)
+    {
+        case TextureFormat::R8Unorm:
+        case TextureFormat::RG8Unorm:
+        case TextureFormat::RGBA8Unorm:
+            return (float) texel[channel] / 255.f;
+
+        case TextureFormat::R16Float:
+        case TextureFormat::RG16Float:
+        case TextureFormat::RGBA16Float:
+            std::memcpy(&bits, texel + channel * 2, sizeof(bits));
+            return eacp::GPU::halfToFloat(bits);
+
+        case TextureFormat::R16Unorm:
+            std::memcpy(&bits, texel + channel * 2, sizeof(bits));
+            return (float) bits / 65535.f;
+
+        default:
+            std::memcpy(&value, texel + channel * 4, sizeof(value));
+            return value;
+    }
 }
 
 using PassDraw = std::function<void(eacp::GPU::RenderPass&)>;

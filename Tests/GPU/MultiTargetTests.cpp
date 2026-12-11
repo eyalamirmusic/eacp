@@ -1,6 +1,7 @@
 #include "Common.h"
 
-#include <cmath>
+#include <eacp/GPU/Codegen/PackedScalars.h>
+
 #include <cstring>
 #include <functional>
 
@@ -355,18 +356,6 @@ bool matches(const Rgba8& pixel, int r, int g, int b, int a = 255)
 
     return close(pixel[0], r) && close(pixel[1], g) && close(pixel[2], b)
            && close(pixel[3], a);
-}
-
-float halfToFloat(std::uint16_t half)
-{
-    const auto sign = (half & 0x8000) != 0 ? -1.f : 1.f;
-    const auto exponent = (half >> 10) & 0x1f;
-    const auto mantissa = half & 0x3ff;
-
-    if (exponent == 0)
-        return sign * std::ldexp((float) mantissa, -24);
-
-    return sign * std::ldexp((float) (mantissa | 0x400), exponent - 25);
 }
 
 Array<float, 4> readRgba16FloatAt(const Texture& texture, int x, int y)

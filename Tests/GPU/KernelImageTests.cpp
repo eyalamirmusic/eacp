@@ -74,39 +74,6 @@ constexpr WrittenFormat floatFormats[] = {
     {TextureFormat::RGBA32Float, "rgba32f", 4, "rgba32float"},
 };
 
-float channelOf(TextureFormat format, const std::uint8_t* texel, int channel)
-{
-    switch (format)
-    {
-        case TextureFormat::R8Unorm:
-        case TextureFormat::RG8Unorm:
-        case TextureFormat::RGBA8Unorm:
-            return (float) texel[channel] / 255.f;
-
-        case TextureFormat::R16Float:
-        case TextureFormat::RG16Float:
-        case TextureFormat::RGBA16Float:
-        {
-            auto bits = std::uint16_t {};
-            std::memcpy(&bits, texel + channel * 2, sizeof(bits));
-            return halfToFloat(bits);
-        }
-
-        case TextureFormat::R16Unorm:
-        {
-            auto bits = std::uint16_t {};
-            std::memcpy(&bits, texel + channel * 2, sizeof(bits));
-            return (float) bits / 65535.f;
-        }
-
-        default:
-        {
-            auto value = 0.f;
-            std::memcpy(&value, texel + channel * 4, sizeof(value));
-            return value;
-        }
-    }
-}
 
 // Texel (x, y) gets a = (x + 4y + 1) / 255 and b = (3x + 2) / 255: a value of
 // its own in every texel, and one an 8-bit channel holds exactly.
