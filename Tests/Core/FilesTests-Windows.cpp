@@ -139,8 +139,6 @@ auto tAtomicReplacesFileHeldOpen = test("Files/atomicReplacesFileHeldOpen") = []
 
     check(entryCount(dir) == 1);
     check(readTestFile(path) == "new");
-
-    std::filesystem::remove_all(dir);
 };
 
 // A handle opened without FILE_SHARE_DELETE forbids every rename of the file
@@ -178,7 +176,6 @@ auto tAtomicFailsCleanlyOnFileHeldWithoutShareDelete =
         check(entryCount(dir) == 1);
 
         setReadOnly(path, false);
-        std::filesystem::remove_all(dir);
     }
 };
 
@@ -201,7 +198,6 @@ auto tAtomicReplacesReadOnlyFile = test("Files/atomicReplacesReadOnlyFile") = []
     check(entryCount(dir) == 1);
 
     setReadOnly(path, false);
-    std::filesystem::remove_all(dir);
 };
 
 auto tAtomicReplacesReadOnlyFileHeldOpen =
@@ -227,7 +223,6 @@ auto tAtomicReplacesReadOnlyFileHeldOpen =
     check(entryCount(dir) == 1);
 
     setReadOnly(path, false);
-    std::filesystem::remove_all(dir);
 };
 
 // A MemoryMappedFile is a share-everything handle and a live view: the save
@@ -251,8 +246,6 @@ auto tAtomicReplacesMappedFile = test("Files/atomicReplacesMappedFile") = []
     }
 
     check(entryCount(dir) == 1);
-
-    std::filesystem::remove_all(dir);
 };
 
 // The UTF-8 FilePath has to reach every wide call intact: the parent's
@@ -284,8 +277,6 @@ auto tAtomicReplacesNonAsciiPath = test("Files/atomicReplacesNonAsciiPath") = []
     check(readTestFile(path) == "new");
     check(entryCount(dir) == 1);
     check(std::filesystem::directory_iterator(dir)->path().filename() == wideName);
-
-    std::filesystem::remove_all(root);
 };
 
 // The fallback, driven directly: the system here has POSIX semantics, so
@@ -303,8 +294,6 @@ auto tReplaceByMovingReplacesAFile = test("Files/replaceByMovingReplacesAFile") 
 
     check(readTestFile(to) == "new");
     check(entryCount(dir) == 1);
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tReplaceByMovingReplacesAReadOnlyFile =
@@ -327,7 +316,6 @@ auto tReplaceByMovingReplacesAReadOnlyFile =
     check(entryCount(dir) == 1);
 
     setReadOnly(to, false);
-    std::filesystem::remove_all(dir);
 };
 
 // MoveFileExW has no POSIX semantics, so where the fallback is all there is a
@@ -356,7 +344,6 @@ auto tReplaceByMovingLeavesAFileHeldOpenWhole =
     check(readTestFile(from) == "new");
 
     setReadOnly(to, false);
-    std::filesystem::remove_all(dir);
 };
 
 auto tPosixRenameRefusesAHolderWithoutShareDelete =
@@ -381,8 +368,6 @@ auto tPosixRenameRefusesAHolderWithoutShareDelete =
 
     check(readTestFile(to) == "old");
     check(readTestFile(from) == "new");
-
-    std::filesystem::remove_all(dir);
 };
 
 // The whole fallback decision, every answer the steps can give. Only older
@@ -557,6 +542,5 @@ auto tReplaceWithoutTheReadOnlyFlagStillLands =
     check(entryCount(dir) == 1);
 
     setReadOnly(to, false);
-    std::filesystem::remove_all(dir);
 };
 } // namespace FilesWindowsTests

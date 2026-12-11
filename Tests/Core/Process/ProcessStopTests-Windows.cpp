@@ -35,7 +35,6 @@ auto tRequestStopNeedsAGroup = test("Process/requestStop/refusedWithoutAGroup") 
 
     process.kill();
     process.wait();
-    std::filesystem::remove_all(dir);
 };
 
 auto tRequestStopNeedsTheConsole =
@@ -56,7 +55,6 @@ auto tRequestStopNeedsTheConsole =
 
     process.kill();
     process.wait();
-    std::filesystem::remove_all(dir);
 };
 
 auto tRequestStopDetached = test("Process/requestStop/refusedForADetachedChild") = []

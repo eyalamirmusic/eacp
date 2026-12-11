@@ -3,7 +3,6 @@
 #include <atomic>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <new>
 #include <numeric>
 #include <optional>
@@ -43,8 +42,6 @@ auto tMapsWholeFile = test("MemoryMappedFile/mapsWholeFile") = []
     check(file.text() == "hello world");
     check(file.bytes().size() == 11);
     check(file.bytes()[0] == 'h');
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tMapsBinaryContent = test("MemoryMappedFile/mapsBinaryContent") = []
@@ -60,8 +57,6 @@ auto tMapsBinaryContent = test("MemoryMappedFile/mapsBinaryContent") = []
     check(file.isValid());
     check(file.size() == 5);
     check(file.text() == contents);
-
-    std::filesystem::remove_all(dir);
 };
 
 // Valid and empty are separate answers. Both platforms refuse a zero-length
@@ -81,8 +76,6 @@ auto tMapsAnEmptyFile = test("MemoryMappedFile/mapsAnEmptyFile") = []
     check(file.size() == 0);
     check(file.bytes().empty());
     check(file.text().empty());
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tMissingFileIsInvalid = test("MemoryMappedFile/missingFileIsInvalid") = []
@@ -95,8 +88,6 @@ auto tMissingFileIsInvalid = test("MemoryMappedFile/missingFileIsInvalid") = []
     check(file.empty());
     check(file.bytes().empty());
     check(file.text().empty());
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tDirectoryIsInvalid = test("MemoryMappedFile/directoryIsInvalid") = []
@@ -106,8 +97,6 @@ auto tDirectoryIsInvalid = test("MemoryMappedFile/directoryIsInvalid") = []
     const auto file = MemoryMappedFile {FilePath {dir}};
 
     check(!file.isValid());
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tKeepsThePath = test("MemoryMappedFile/keepsThePath") = []
@@ -120,8 +109,6 @@ auto tKeepsThePath = test("MemoryMappedFile/keepsThePath") = []
     const auto file = MemoryMappedFile {FilePath {path}};
 
     check(file.path() == FilePath {path});
-
-    std::filesystem::remove_all(dir);
 };
 
 // --- windows -----------------------------------------------------------------
@@ -138,8 +125,6 @@ auto tMapsAWindow = test("MemoryMappedFile/mapsAWindow") = []
     check(file.isValid());
     check(file.size() == 4);
     check(file.text() == "defg");
-
-    std::filesystem::remove_all(dir);
 };
 
 // The offset a caller gives and the offset a platform will accept are not the
@@ -164,8 +149,6 @@ auto tMapsAnUnalignedWindow = test("MemoryMappedFile/mapsAnUnalignedWindow") = [
     check(file.isValid());
     check(file.size() == length);
     check(file.text() == std::string_view {contents}.substr(offset, length));
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tMapsToTheEndFromAnOffset =
@@ -180,8 +163,6 @@ auto tMapsToTheEndFromAnOffset =
 
     check(file.isValid());
     check(file.text() == "hij");
-
-    std::filesystem::remove_all(dir);
 };
 
 // A length running past the end is clamped rather than refused, so a caller
@@ -198,8 +179,6 @@ auto tClampsALengthPastTheEnd = test("MemoryMappedFile/clampsALengthPastTheEnd")
     check(file.isValid());
     check(file.size() == 4);
     check(file.text() == "ghij");
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tMapsTheEmptyWindowAtTheEnd =
@@ -214,8 +193,6 @@ auto tMapsTheEmptyWindowAtTheEnd =
 
     check(file.isValid());
     check(file.empty());
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tOffsetPastTheEndIsInvalid =
@@ -230,8 +207,6 @@ auto tOffsetPastTheEndIsInvalid =
 
     check(!file.isValid());
     check(file.empty());
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tZeroLengthWindowIsValid = test("MemoryMappedFile/zeroLengthWindowIsValid") = []
@@ -245,8 +220,6 @@ auto tZeroLengthWindowIsValid = test("MemoryMappedFile/zeroLengthWindowIsValid")
 
     check(file.isValid());
     check(file.empty());
-
-    std::filesystem::remove_all(dir);
 };
 
 // --- lifetime ----------------------------------------------------------------
@@ -269,8 +242,6 @@ auto tOutlivesTheOpenFile = test("MemoryMappedFile/outlivesTheOpenFile") = []
 
     check(moved.isValid());
     check(moved.text() == contents);
-
-    std::filesystem::remove_all(dir);
 };
 
 // std::optional::emplace needs only the move constructor; assigning into a
@@ -302,8 +273,6 @@ auto tIsMoveAssignable = test("MemoryMappedFile/isMoveAssignable") = []
     plain = MemoryMappedFile {FilePath {second}};
 
     check(plain.text() == "second file");
-
-    std::filesystem::remove_all(dir);
 };
 
 // --- cost --------------------------------------------------------------------
@@ -334,8 +303,6 @@ auto tMappingDoesNotAllocateTheFile =
     // cache, not the heap.
     check(std::accumulate(file.bytes().begin(), file.bytes().end(), std::size_t {0})
           == size * std::size_t {'x'});
-
-    std::filesystem::remove_all(dir);
 };
 
 // The case the size_t surface exists for: a file past what an int counts.
@@ -370,6 +337,4 @@ auto tMapsAFileLargerThanAnInt =
     check(tail.size() == 4);
     check(tail.bytes().size() == 4);
     check(tail.bytes().data() != nullptr);
-
-    std::filesystem::remove_all(dir);
 };

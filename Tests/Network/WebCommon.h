@@ -85,12 +85,6 @@ inline std::string pattern(int offset, int size)
     return bytes;
 }
 
-inline void writeBytes(const std::string& path, const std::string& bytes)
-{
-    auto out = std::ofstream(path, std::ios::binary | std::ios::trunc);
-    out << bytes;
-}
-
 inline long long millisecondsSince(Clock::time_point start)
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()

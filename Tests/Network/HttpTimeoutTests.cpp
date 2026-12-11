@@ -1,7 +1,5 @@
 #include "Common.h"
 #include <chrono>
-#include <filesystem>
-#include <system_error>
 #include <vector>
 
 #if !defined(_WIN32)
@@ -267,7 +265,8 @@ auto tDownloadTimesOut = test("HttpTimeout/downloadFailsWhenTheServerStalls") = 
     req.timeout = MS {50};
     req.progress = &progress;
 
-    auto destination = tempPath("timeout-stalled");
+    const auto temporary = eacp::TemporaryFile {"-timeout-stalled"};
+    const auto destination = temporary.path().str();
     auto gaveUpEarly = false;
 
     auto perform = [&]
@@ -285,9 +284,6 @@ auto tDownloadTimesOut = test("HttpTimeout/downloadFailsWhenTheServerStalls") = 
     check(gaveUpEarly);
     check(!res.error.empty());
     check(progress.done.load());
-
-    auto ec = std::error_code();
-    std::filesystem::remove(destination, ec);
 };
 
 auto tPhaseLimitsDefaultToUnset = test("HttpTimeout/phaseLimitsDefaultToUnset") = []
@@ -367,16 +363,14 @@ auto tIdleFiresOnStalledDownload =
     req.idleTimeout = MS {300};
     req.progress = &progress;
 
-    auto destination = tempPath("timeout-idle-stalled");
+    const auto temporary = eacp::TemporaryFile {"-timeout-idle-stalled"};
+    const auto destination = temporary.path().str();
     auto outcome =
         performAgainstStall(server, [&] { return req.downloadTo(destination); });
 
     check(outcome.gaveUpEarly);
     check(!outcome.response.error.empty());
     check(progress.done.load());
-
-    auto ec = std::error_code();
-    std::filesystem::remove(destination, ec);
 };
 
 auto tIdleSparesSteadyDownload =
@@ -389,17 +383,15 @@ auto tIdleSparesSteadyDownload =
     req.idleTimeout = MS {1000};
     req.progress = &progress;
 
-    auto destination = tempPath("timeout-idle-steady");
+    const auto temporary = eacp::TemporaryFile {"-timeout-idle-steady"};
+    const auto destination = temporary.path().str();
     auto res = responseOffTheLoop([&] { return req.downloadTo(destination); });
 
     check(res.error.empty());
     check(res.statusCode == 200);
     check(progress.bytesReceived.load() == server.bodySize());
 
-    auto ec = std::error_code();
-    check(std::filesystem::file_size(destination, ec)
-          == (uintmax_t) server.bodySize());
-    std::filesystem::remove(destination, ec);
+    check(eacp::File {temporary.path()}.size() == (std::uint64_t) server.bodySize());
 };
 
 // Connecting to loopback is immediate, so this pins down the other half: a
@@ -540,7 +532,8 @@ auto tCancelEndsStalledDownload =
     req.idleTimeout = anIdleLimitTheCancelMustBeat;
     req.progress = &progress;
 
-    auto destination = tempPath("cancel-stalled");
+    const auto temporary = eacp::TemporaryFile {"-cancel-stalled"};
+    const auto destination = temporary.path().str();
     auto outcome = cancelDuringStall(
         server, progress, [&] { return req.downloadTo(destination); });
 
@@ -549,9 +542,6 @@ auto tCancelEndsStalledDownload =
     check(!outcome.response.error.empty());
     check(outcome.response.statusCode == 0);
     check(progress.done.load());
-
-    auto ec = std::error_code();
-    std::filesystem::remove(destination, ec);
 };
 
 #if !defined(_WIN32)

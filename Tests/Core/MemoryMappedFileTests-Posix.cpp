@@ -30,6 +30,4 @@ auto tFifoIsInvalid = test("MemoryMappedFile/fifoIsInvalid") = []
     const auto file = MemoryMappedFile {FilePath {path}};
 
     check(!file.isValid());
-
-    std::filesystem::remove_all(dir);
 };

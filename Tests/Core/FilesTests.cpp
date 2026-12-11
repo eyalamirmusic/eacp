@@ -7,7 +7,6 @@
 #include <cstdlib>
 #include <new>
 #include <filesystem>
-#include <fstream>
 #include <vector>
 
 using namespace nano;
@@ -41,8 +40,6 @@ auto tAtomicCreatesFile = test("Files/atomicCreatesFile") = []
     writeAtomically(path, "hello");
 
     check(readTestFile(path) == "hello");
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tAtomicReplacesWholeFile = test("Files/atomicReplacesWholeFile") = []
@@ -55,8 +52,6 @@ auto tAtomicReplacesWholeFile = test("Files/atomicReplacesWholeFile") = []
 
     // A truncating write that stopped early would leave the old tail behind.
     check(readTestFile(path) == "short");
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tAtomicLeavesNoTemporaries = test("Files/atomicLeavesNoTemporaries") = []
@@ -72,8 +67,6 @@ auto tAtomicLeavesNoTemporaries = test("Files/atomicLeavesNoTemporaries") = []
     // repeated saves must not accumulate files in the directory.
     check(entryCount(dir) == 1);
     check(readTestFile(path) == "three");
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tAtomicCreatesParentDirectories =
@@ -85,8 +78,6 @@ auto tAtomicCreatesParentDirectories =
     writeAtomically(path, "nested");
 
     check(readTestFile(path) == "nested");
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tAtomicWritesEmpty = test("Files/atomicWritesEmpty") = []
@@ -99,8 +90,6 @@ auto tAtomicWritesEmpty = test("Files/atomicWritesEmpty") = []
 
     check(File {path}.exists());
     check(File {path}.size() == 0);
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tAtomicThrowsOnUnwritableTarget =
@@ -126,8 +115,6 @@ auto tAtomicThrowsOnUnwritableTarget =
 
     // And the failed attempt cleans up after itself.
     check(entryCount(dir) == 1);
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tModificationTimeMoves = test("File/modificationTimeMoves") = []
@@ -148,8 +135,6 @@ auto tModificationTimeMoves = test("File/modificationTimeMoves") = []
         path, std::filesystem::last_write_time(path) + std::chrono::seconds {2});
 
     check(File {path}.modificationTime() != first);
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tModificationTimeMissing = test("File/modificationTimeMissing") = []
@@ -157,8 +142,6 @@ auto tModificationTimeMissing = test("File/modificationTimeMissing") = []
     auto dir = scratchDirectory("files-mtime-missing");
 
     check(File {dir / "nothing-here.txt"}.modificationTime() == 0);
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tCreateAndRemoveDirectories = test("Files/createAndRemoveDirectories") = []
@@ -176,8 +159,6 @@ auto tCreateAndRemoveDirectories = test("Files/createAndRemoveDirectories") = []
     check(eacp::Files::removeAll(top));
     check(!File {top}.exists());
     check(eacp::Files::removeAll(top));
-
-    std::filesystem::remove_all(dir);
 };
 
 // --- reading ----------------------------------------------------------------
@@ -308,7 +289,7 @@ using eacp::Files::DirectoryOptions;
 using eacp::Files::EntryKind;
 using eacp::Files::Visit;
 
-std::filesystem::path listingTree(const std::string& name)
+ScratchDirectory listingTree(const std::string& name)
 {
     auto dir = scratchDirectory("files-" + name);
 
@@ -345,8 +326,6 @@ auto tListsInNameOrder = test("Files/listsADirectoryInNameOrder") = []
     check(entries[0].depth == 0);
     check(!entries[0].isHidden);
     check(entries[0].file().size() == 1);
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tListsRecursively =
@@ -361,8 +340,6 @@ auto tListsRecursively =
               "a.txt", "b", "b/inner", "b/inner/y.txt", "b/x.txt", "c.txt"});
     check(entries[2].depth == 1);
     check(entries[3].depth == 2);
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tHidesDotfiles = test("Files/hidesDotEntriesUnlessAsked") = []
@@ -387,8 +364,6 @@ auto tHidesDotfiles = test("Files/hidesDotEntriesUnlessAsked") = []
     check(std::find(visible.begin(), visible.end(), ".config/z.txt")
           == visible.end());
     check(std::find(visible.begin(), visible.end(), ".hidden") == visible.end());
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tSkipChildren = test("Files/skipChildrenPrunesASubtree") = []
@@ -410,8 +385,6 @@ auto tSkipChildren = test("Files/skipChildrenPrunesASubtree") = []
 
     check(completed);
     check(seen == std::vector<std::string> {"a.txt", "b", "c.txt"});
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tStop = test("Files/stopEndsTheWalk") = []
@@ -428,8 +401,6 @@ auto tStop = test("Files/stopEndsTheWalk") = []
                               });
 
     check(visits == 1);
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tListFiles = test("Files/listFilesIsRegularFilesOnly") = []
@@ -446,8 +417,6 @@ auto tListFiles = test("Files/listFilesIsRegularFilesOnly") = []
     check(
         names
         == std::vector<std::string> {"a.txt", "b/inner/y.txt", "b/x.txt", "c.txt"});
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tMissingDirectory =
@@ -481,8 +450,6 @@ auto tMissingDirectory =
     check(reported.front().path == missing);
     check(reported.front().message.starts_with("cannot list"));
     check(eacp::Files::listDirectory(missing).size() == 0);
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tDeleteWhileVisiting = test("Files/aVisitorMayDeleteWhatItIsShown") = []
@@ -504,8 +471,6 @@ auto tDeleteWhileVisiting = test("Files/aVisitorMayDeleteWhatItIsShown") = []
 
     check(visits == 6);
     check(eacp::Files::listFiles(FilePath {dir}, recursive()).size() == 0);
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tWriteFileTakesText = test("Files/writeFileTakesTextAndMakesParents") = []

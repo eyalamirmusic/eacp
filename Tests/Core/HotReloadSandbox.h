@@ -70,7 +70,7 @@ struct HotReloadSandbox
 
     void touchSource(std::string_view contents) const
     {
-        writeTestFile(eacp::toStdPath(sources() / "nested/Layout.cpp"), contents);
+        eacp::Files::writeFile(sources() / "nested/Layout.cpp", contents);
     }
 
     eacp::TemporaryFile root;

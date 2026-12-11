@@ -2,7 +2,9 @@
 
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/Thread.h>
+#include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/StdPath.h>
+#include <eacp/Core/Utils/TemporaryFile.h>
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/Network/Network.h>
 #include <Miro/Reflect.h>
@@ -10,13 +12,12 @@
 
 #include <atomic>
 #include <filesystem>
-#include <fstream>
 #include <functional>
-#include <iterator>
 #include <memory>
-#include <random>
 #include <string>
+#include <string_view>
 #include <system_error>
+#include <utility>
 
 // Only a guard against a wedged fetch, never a speed bound: a stalled CI
 // runner has stretched a loopback fetch that takes milliseconds past 5 s.
@@ -31,43 +32,35 @@ inline std::string baseUrl(int port)
     return "http://127.0.0.1:" + std::to_string(port);
 }
 
-// Tagged per process: two copies of the suite running at once, from two
-// checkouts or two loops, would otherwise rewrite and remove each other's
-// files mid-transfer, and Windows refuses to remove one the other has open.
-inline const std::string& tempFileProcessTag()
+// A directory name under the temp directory, unique to this run and not yet
+// created, removed with everything in it when this goes out of scope, so a
+// check that fails part-way still cleans up. It is the directory's path, so
+// `directory / name` works on it directly.
+class ScratchDirectory : public eacp::FilePath
 {
-    static const auto tag = std::to_string(std::random_device {}());
-    return tag;
+public:
+    explicit ScratchDirectory(std::string_view name)
+        : ScratchDirectory(eacp::TemporaryFile {"-" + std::string {name}})
+    {
+    }
+
+private:
+    explicit ScratchDirectory(eacp::TemporaryFile directory)
+        : FilePath(directory.path())
+        , owner(std::move(directory))
+    {
+    }
+
+    eacp::TemporaryFile owner;
+};
+
+inline ScratchDirectory scratchDirectory(std::string_view name)
+{
+    return ScratchDirectory {name};
 }
 
-inline std::string tempPath(const std::string& name)
-{
-    auto path = std::filesystem::temp_directory_path()
-                / ("eacp-" + tempFileProcessTag() + "-" + name);
-    auto ec = std::error_code();
-    std::filesystem::remove(path, ec);
-    return path.string();
-}
-
-inline eacp::FilePath scratchDirectory(const std::string& name)
-{
-    auto path = std::filesystem::temp_directory_path() / ("eacp-" + name);
-    auto ignored = std::error_code {};
-    std::filesystem::remove_all(path, ignored);
-    return eacp::FilePath {path};
-}
-
-inline std::string readFile(const std::string& path)
-{
-    auto file = std::ifstream(path, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(file),
-                       std::istreambuf_iterator<char>());
-}
-
-inline bool exists(const eacp::FilePath& path)
-{
-    return std::filesystem::exists(eacp::toStdPath(path));
-}
+using eacp::Files::exists;
+using eacp::Files::readFile;
 
 // The servers, and the threads their blocking clients run on, exist only where
 // the suite can open sockets of its own.

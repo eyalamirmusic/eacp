@@ -5,7 +5,6 @@
 #include <emscripten/em_js.h>
 #include <emscripten/emscripten.h>
 
-#include <filesystem>
 #include <functional>
 
 using namespace nano;
@@ -71,8 +70,9 @@ auto tPostPut = test("WebHttp/postAndPutCarryTheirBodies") = []
 
 auto tMultipart = test("WebHttp/multipartCarriesFieldsAndFiles") = []
 {
-    auto file = tempPath("web-multipart.txt");
-    writeBytes(file, "file-on-disk");
+    const auto temporary = eacp::TemporaryFile {"-web-multipart.txt"};
+    const auto file = temporary.path().str();
+    eacp::Files::writeFile(file, "file-on-disk");
 
     auto req = Request {url("/echo")};
     req.addFormField("field", "value-1");
@@ -92,8 +92,9 @@ auto tMultipart = test("WebHttp/multipartCarriesFieldsAndFiles") = []
 
 auto tBodyFile = test("WebHttp/bodyFilePathIsUploaded") = []
 {
-    auto file = tempPath("web-upload.bin");
-    writeBytes(file, pattern(7, 300000));
+    const auto temporary = eacp::TemporaryFile {"-web-upload.bin"};
+    const auto file = temporary.path().str();
+    eacp::Files::writeFile(file, pattern(7, 300000));
 
     auto req = Request {url("/echo")};
     req.type = "PUT";
@@ -102,7 +103,8 @@ auto tBodyFile = test("WebHttp/bodyFilePathIsUploaded") = []
     check(echo.bodyLength == 300000);
     check(echo.header("content-length") == "300000");
 
-    req.bodyFilePath = tempPath("web-upload-missing.bin");
+    const auto missingFile = eacp::TemporaryFile {"-web-upload-missing.bin"};
+    req.bodyFilePath = missingFile.path().str();
     auto missing = req.perform();
     check(missing.statusCode == 0);
     check(!missing.error.empty());
@@ -383,7 +385,8 @@ auto tCross = test("WebHttpRedirect/crossingOriginsDropsCredentials") = []
 
 auto tDownload = test("WebHttpDownload/downloadsToAFileWithProgress") = []
 {
-    auto path = tempPath("web-download.bin");
+    const auto temporary = eacp::TemporaryFile {"-web-download.bin"};
+    const auto path = temporary.path().str();
     auto progress = DownloadProgress {};
     auto req = Request {url("/bytes?size=1000000")};
     req.progress = &progress;
@@ -398,7 +401,8 @@ auto tDownload = test("WebHttpDownload/downloadsToAFileWithProgress") = []
 
 auto tAsyncDownload = test("WebHttpDownload/asyncDownloadWritesTheFile") = []
 {
-    auto path = tempPath("web-async-download.bin");
+    const auto temporary = eacp::TemporaryFile {"-web-async-download.bin"};
+    const auto path = temporary.path().str();
     auto response = asyncDownload(Request {url("/bytes?size=200000")}, path);
     check(response->statusCode == 200);
     check(readFile(path) == pattern(0, 200000));
@@ -409,7 +413,8 @@ auto tAsyncDownload = test("WebHttpDownload/asyncDownloadWritesTheFile") = []
 
 auto tEncoded = test("WebHttpDownload/anEncodedBodyHasNoKnownTotal") = []
 {
-    auto path = tempPath("web-download-gzip.txt");
+    const auto temporary = eacp::TemporaryFile {"-web-download-gzip.txt"};
+    const auto path = temporary.path().str();
     auto progress = DownloadProgress {};
     auto req = Request {url("/gzip")};
     req.progress = &progress;
@@ -421,8 +426,9 @@ auto tEncoded = test("WebHttpDownload/anEncodedBodyHasNoKnownTotal") = []
 
 auto tResume = test("WebHttpDownload/resumeAppendsTheRest") = []
 {
-    auto path = tempPath("web-resume.bin");
-    writeBytes(path, pattern(0, 40000));
+    const auto temporary = eacp::TemporaryFile {"-web-resume.bin"};
+    const auto path = temporary.path().str();
+    eacp::Files::writeFile(path, pattern(0, 40000));
 
     auto progress = DownloadProgress {};
     auto req = Request {url("/range?size=100000")};
@@ -443,18 +449,19 @@ auto tResume = test("WebHttpDownload/resumeAppendsTheRest") = []
 // Range when the file on disk cannot be the start of this one.
 auto tAsyncResume = test("WebHttpDownload/asyncResumeAppendsOrStartsOver") = []
 {
-    auto path = tempPath("web-async-resume.bin");
+    const auto temporary = eacp::TemporaryFile {"-web-async-resume.bin"};
+    const auto path = temporary.path().str();
     auto req = Request {url("/range?size=100000")};
     req.resumeDownload = true;
 
-    writeBytes(path, pattern(0, 40000));
+    eacp::Files::writeFile(path, pattern(0, 40000));
     check(asyncDownload(req, path)->statusCode == 200);
     check(readFile(path) == pattern(0, 100000));
 
     check(asyncDownload(req, path)->statusCode == 200);
     check(readFile(path) == pattern(0, 100000));
 
-    writeBytes(path, pattern(0, 150000));
+    eacp::Files::writeFile(path, pattern(0, 150000));
     auto restarted = asyncDownload(req, path);
     check(restarted->error.empty());
     check(restarted->statusCode == 200);
@@ -463,8 +470,9 @@ auto tAsyncResume = test("WebHttpDownload/asyncResumeAppendsOrStartsOver") = []
 
 auto tKeep = test("WebHttpDownload/anErrorStatusLeavesThePartialFile") = []
 {
-    auto path = tempPath("web-resume-404.bin");
-    writeBytes(path, "partial");
+    const auto temporary = eacp::TemporaryFile {"-web-resume-404.bin"};
+    const auto path = temporary.path().str();
+    eacp::Files::writeFile(path, "partial");
 
     auto req = Request {url("/status?code=404")};
     req.resumeDownload = true;
@@ -477,7 +485,8 @@ auto tParallel = test("WebHttpDownload/parallelChunksAreOneStream") = []
     auto req = Request {url("/range?size=2000000")};
     req.parallelChunks = 4;
 
-    auto path = tempPath("web-parallel.bin");
+    const auto temporary = eacp::TemporaryFile {"-web-parallel.bin"};
+    const auto path = temporary.path().str();
     check(req.downloadTo(path).statusCode == 200);
     check(readFile(path) == pattern(0, 2000000));
 };
@@ -486,19 +495,13 @@ struct AbandonedWaitError
 {
 };
 
-std::uintmax_t sizeOnDisk(const std::string& path)
-{
-    auto error = std::error_code {};
-    auto size = std::filesystem::file_size(path, error);
-    return error ? 0 : size;
-}
-
 // A throw out of the pump a blocking download waits in ends its transfer:
 // the rest of the body arrives later and writes to neither the progress nor
 // the file.
 auto tAbandoned = test("WebHttpDownload/aThrowOutOfTheWaitEndsItsTransfer") = []
 {
-    auto path = tempPath("web-abandoned.bin");
+    const auto temporary = eacp::TemporaryFile {"-web-abandoned.bin"};
+    const auto path = temporary.path().str();
     auto progress = DownloadProgress {};
     auto req = Request {url("/stall?total=100000&after=1000&ms=700")};
     req.progress = &progress;
@@ -520,13 +523,13 @@ auto tAbandoned = test("WebHttpDownload/aThrowOutOfTheWaitEndsItsTransfer") = []
     check(threw);
 
     auto receivedWhenAbandoned = progress.bytesReceived.load();
-    auto sizeWhenAbandoned = sizeOnDisk(path);
+    auto sizeWhenAbandoned = eacp::File {temporary.path()}.size();
     check(receivedWhenAbandoned == 1000);
 
     eacp::Threads::runEventLoopFor(eacp::Time::MS {1200});
 
     check(progress.bytesReceived.load() == receivedWhenAbandoned);
-    check(sizeOnDisk(path) == sizeWhenAbandoned);
+    check(eacp::File {temporary.path()}.size() == sizeWhenAbandoned);
     check(!progress.done.load());
 };
 

@@ -1,7 +1,4 @@
 #include "Common.h"
-#include <filesystem>
-#include <fstream>
-#include <system_error>
 
 using namespace nano;
 using eacp::HTTP::DownloadProgress;
@@ -138,7 +135,8 @@ auto tParallelDownloadReassembles =
     req.parallelChunks = 4;
 
     auto out = ParallelOutcome();
-    auto destination = tempPath("parallel-assembled.bin");
+    const auto temporary = eacp::TemporaryFile {"-parallel-assembled.bin"};
+    const auto destination = temporary.path().str();
     performParallelDownload(server, req, destination, out);
 
     check(out.eventLoopFinished);
@@ -171,7 +169,8 @@ auto tParallelFallsBackWhenNoRange =
     req.parallelChunks = 4;
 
     auto out = ParallelOutcome();
-    auto destination = tempPath("parallel-fallback.bin");
+    const auto temporary = eacp::TemporaryFile {"-parallel-fallback.bin"};
+    const auto destination = temporary.path().str();
     performParallelDownload(server, req, destination, out);
 
     check(out.eventLoopFinished);
@@ -198,7 +197,8 @@ auto tParallelFallsBackOnSmallFile =
     req.parallelChunks = 4;
 
     auto out = ParallelOutcome();
-    auto destination = tempPath("parallel-small.bin");
+    const auto temporary = eacp::TemporaryFile {"-parallel-small.bin"};
+    const auto destination = temporary.path().str();
     performParallelDownload(server, req, destination, out);
 
     check(out.eventLoopFinished);
@@ -274,7 +274,8 @@ auto tParallelReportsIntermediateProgress =
         });
 
     auto out = ParallelOutcome();
-    auto destination = tempPath("parallel-intermediate.bin");
+    const auto temporary = eacp::TemporaryFile {"-parallel-intermediate.bin"};
+    const auto destination = temporary.path().str();
     performParallelDownload(server, req, destination, out);
 
     samplerStop.store(true);
@@ -303,7 +304,8 @@ auto tParallelChunksOneSkipsProbe =
     req.parallelChunks = 1;
 
     auto out = ParallelOutcome();
-    auto destination = tempPath("parallel-single.bin");
+    const auto temporary = eacp::TemporaryFile {"-parallel-single.bin"};
+    const auto destination = temporary.path().str();
     performParallelDownload(server, req, destination, out);
 
     check(out.eventLoopFinished);

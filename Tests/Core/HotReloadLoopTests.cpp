@@ -267,7 +267,7 @@ auto tExcludesOutputs =
     auto loop = HotReloadLoop {options};
     auto events = Events {loop};
 
-    writeTestFile(eacp::toStdPath(options.stagingDirectory / "Copy.cpp"), "x");
+    eacp::Files::writeFile(options.stagingDirectory / "Copy.cpp", "x");
     pumpFor(MS {300});
 
     check(events.builds == 0);
@@ -288,7 +288,7 @@ void checkStagingIsNotWatched(const Sandbox& sandbox,
     auto loop = HotReloadLoop {options};
     auto events = Events {loop};
 
-    writeTestFile(eacp::toStdPath(stagingSpelling / "Copy.cpp"), "x");
+    eacp::Files::writeFile(stagingSpelling / "Copy.cpp", "x");
     pumpFor(MS {300});
     check(events.builds == 0, "a write to the staging folder started a build");
 

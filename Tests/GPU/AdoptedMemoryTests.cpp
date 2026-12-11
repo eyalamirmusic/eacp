@@ -1,10 +1,10 @@
 #include "Common.h"
 
+#include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/MemoryMappedFile.h>
+#include <eacp/Core/Utils/TemporaryFile.h>
 
 #include <cstdint>
-#include <filesystem>
-#include <fstream>
 #include <memory>
 #include <new>
 
@@ -86,19 +86,13 @@ std::int64_t byteCountOf(const Vector<float>& values)
     return (std::int64_t) values.size() * (std::int64_t) sizeof(float);
 }
 
-std::filesystem::path writeScratchFile(const std::string& name,
-                                       const Vector<float>& values)
+TemporaryFile writeScratchFile(const Vector<float>& values)
 {
-    const auto dir = std::filesystem::temp_directory_path() / "eacp-adopted-memory";
-
-    std::filesystem::create_directories(dir);
-
-    const auto path = dir / name;
-    auto out = std::ofstream {path, std::ios::binary | std::ios::trunc};
-
-    out.write((const char*) values.data(), (std::streamsize) byteCountOf(values));
-
-    return path;
+    auto file = TemporaryFile {".bin"};
+    Files::writeFile(file.path(),
+                     Span {reinterpret_cast<const std::uint8_t*>(values.data()),
+                           (int) byteCountOf(values)});
+    return file;
 }
 
 Vector<float> doubledThrough(Device& device, const Buffer& input, int count)
@@ -251,12 +245,12 @@ auto tMappedFileBecomesOneBuffer =
 
     const auto source = ramp(elementCount);
     const auto bytes = byteCountOf(source);
-    const auto path = writeScratchFile("ramp.bin", source);
+    const auto scratch = writeScratchFile(source);
 
     // Behind a shared_ptr because the mapping has to outlive the call that made
     // it and a std::function has to be copyable - which is what the callback in
     // ExternalMemory is for.
-    auto mapped = std::make_shared<MemoryMappedFile>(FilePath {path});
+    auto mapped = std::make_shared<MemoryMappedFile>(scratch.path());
 
     check(mapped->isValid());
     check((std::int64_t) mapped->size() == bytes);

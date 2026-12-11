@@ -99,7 +99,5 @@ auto tListingFiltersFiles = test("FilesWildcard/listingFiltersFilesOnly") = []
 
     options.pattern.clear();
     check(listedNames(dir, options).size() == 7);
-
-    fs::remove_all(dir);
 };
 } // namespace FilesWildcardTests

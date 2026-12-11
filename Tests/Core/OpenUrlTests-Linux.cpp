@@ -9,6 +9,7 @@
 #include <eacp/Core/Utils/FilesPlatform.h>
 
 #include <chrono>
+#include <fstream>
 #include <optional>
 #include <thread>
 
@@ -56,10 +57,9 @@ std::filesystem::path writeStubXdgOpen(const std::filesystem::path& dir)
 std::vector<std::string> recordedCalls(const std::filesystem::path& log)
 {
     auto lines = std::vector<std::string> {};
-    auto in = std::ifstream {log};
 
-    for (auto line = std::string {}; std::getline(in, line);)
-        lines.push_back(line);
+    eacp::Strings::forEachLine(
+        readTestFile(log), [&](std::string_view line) { lines.emplace_back(line); });
 
     return lines;
 }
@@ -150,8 +150,6 @@ auto tOpenUrlLeavesNoZombies =
     auto children = xdgOpenChildren();
     check(children.zombies == 0);
     check(children.count == 0);
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tOpenFileLeavesNoZombies =
@@ -168,8 +166,6 @@ auto tOpenFileLeavesNoZombies =
     check(waitFor([&] { return recordedCalls(log).size() == 1; }));
     waitFor([] { return xdgOpenChildren().count == 0; });
     check(xdgOpenChildren().count == 0);
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tOpenUrlHelperLaunches =
@@ -196,7 +192,5 @@ auto tOpenUrlHelperLaunches =
 
     waitFor([] { return xdgOpenChildren().count == 0; });
     check(xdgOpenChildren().count == 0);
-
-    std::filesystem::remove_all(dir);
 };
 } // namespace OpenUrlLinuxTests

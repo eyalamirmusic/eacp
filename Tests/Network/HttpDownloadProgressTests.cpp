@@ -1,6 +1,4 @@
 #include "Common.h"
-#include <filesystem>
-#include <system_error>
 
 using namespace nano;
 using eacp::HTTP::DownloadProgress;
@@ -57,7 +55,8 @@ auto tUpdatesOnSuccess =
     req.progress = &progress;
 
     auto out = DownloadOutcome();
-    performDownload(server, req, tempPath("progress-success.bin"), out);
+    const auto temporary = eacp::TemporaryFile {"-progress-success.bin"};
+    performDownload(server, req, temporary.path().str(), out);
 
     check(out.eventLoopFinished);
     check(out.response.statusCode == 200);
@@ -86,7 +85,8 @@ auto tReportsContentLength =
     req.progress = &progress;
 
     auto out = DownloadOutcome();
-    performDownload(server, req, tempPath("progress-content-length.bin"), out);
+    const auto temporary = eacp::TemporaryFile {"-progress-content-length.bin"};
+    performDownload(server, req, temporary.path().str(), out);
 
     check(out.eventLoopFinished);
     check(progress.totalBytes.load() == (std::int64_t) body.size());
@@ -111,7 +111,8 @@ auto tDoneEvenWithoutProgressArg =
     auto req = Request(baseUrl(port) + "/data");
 
     auto out = DownloadOutcome();
-    performDownload(server, req, tempPath("progress-no-progress.bin"), out);
+    const auto temporary = eacp::TemporaryFile {"-progress-no-progress.bin"};
+    performDownload(server, req, temporary.path().str(), out);
 
     check(out.eventLoopFinished);
     check(out.response.statusCode == 200);
@@ -123,7 +124,8 @@ auto tDoneOnError = test("HttpDownloadProgress/setsDoneEvenOnError") = []
     auto req = Request("http://127.0.0.1:1/never");
     req.progress = &progress;
 
-    auto res = req.downloadTo(tempPath("progress-err.bin"));
+    const auto temporary = eacp::TemporaryFile {"-progress-err.bin"};
+    auto res = req.downloadTo(temporary.path().str());
 
     check(!res.error.empty());
     check(progress.done.load());
@@ -156,7 +158,8 @@ auto tCancelHaltsTransfer = test("HttpDownloadProgress/cancelHaltsTransfer") = [
     req.progress = &progress;
 
     auto out = DownloadOutcome();
-    performDownload(server, req, tempPath("progress-cancel.bin"), out);
+    const auto temporary = eacp::TemporaryFile {"-progress-cancel.bin"};
+    performDownload(server, req, temporary.path().str(), out);
 
     check(progress.done.load());
     check(progress.cancel.load());

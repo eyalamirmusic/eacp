@@ -13,9 +13,6 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
-#include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <optional>
 #include <poll.h>
 #include <string>
@@ -576,31 +573,14 @@ struct Scene
 // provoke one reads them back out of a log file of its own.
 struct LogCapture
 {
-    LogCapture()
-        : path(std::filesystem::temp_directory_path()
-               / ("eacp-native-child-" + std::to_string(::getpid()) + ".log"))
-    {
-        std::error_code ignored;
-        std::filesystem::remove(path, ignored);
+    LogCapture() { setLogFile(file.path().str()); }
 
-        setLogFile(path.string());
-    }
+    ~LogCapture() { setLogFile({}); }
 
-    ~LogCapture()
-    {
-        setLogFile({});
+    LogCapture(const LogCapture&) = delete;
+    LogCapture& operator=(const LogCapture&) = delete;
 
-        std::error_code ignored;
-        std::filesystem::remove(path, ignored);
-    }
-
-    std::string read() const
-    {
-        auto file = std::ifstream {path};
-
-        return {std::istreambuf_iterator<char> {file},
-                std::istreambuf_iterator<char> {}};
-    }
+    std::string read() const { return Files::readFile(file.path()); }
 
     bool sawProtocolError() const
     {
@@ -614,7 +594,7 @@ struct LogCapture
                != std::string::npos;
     }
 
-    std::filesystem::path path;
+    TemporaryFile file {".log"};
 };
 
 auto tAServerIsPresentWhenRequired =

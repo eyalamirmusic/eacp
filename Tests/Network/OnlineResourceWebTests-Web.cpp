@@ -11,12 +11,12 @@ using namespace WebTests;
 
 OnlineResource::Options optionsFor(const std::string& path,
                                    const std::string& fileName,
-                                   const std::string& directory)
+                                   const eacp::FilePath& directory)
 {
     auto options = OnlineResource::Options {};
     options.info.url = url(path);
     options.info.fileName = fileName;
-    options.directory = scratchDirectory(directory);
+    options.directory = directory;
     return options;
 }
 
@@ -46,7 +46,8 @@ std::string zipOf(const std::map<std::string, std::string>& files)
 
 auto tPlain = test("WebOnlineResource/fetchAsyncDownloadsAFile") = []
 {
-    auto options = optionsFor("/bytes?size=20000", "plain.bin", "web-or-plain");
+    const auto directory = scratchDirectory("web-or-plain");
+    auto options = optionsFor("/bytes?size=20000", "plain.bin", directory);
     auto result = fetchedAsync(options);
 
     check(result->ok);
@@ -57,11 +58,14 @@ auto tPlain = test("WebOnlineResource/fetchAsyncDownloadsAFile") = []
 
 auto tZip = test("WebOnlineResource/fetchAsyncUnpacksAZip") = []
 {
-    auto archive = tempPath("web-or-archive.zip");
-    writeBytes(archive, zipOf({{"a.txt", "first"}, {"dir/b.txt", "second"}}));
+    const auto temporary = eacp::TemporaryFile {"-web-or-archive.zip"};
+    const auto archive = temporary.path().str();
+    eacp::Files::writeFile(archive,
+                           zipOf({{"a.txt", "first"}, {"dir/b.txt", "second"}}));
 
+    const auto directory = scratchDirectory("web-or-zip");
     auto options = optionsFor(
-        "/file?path=" + eacp::HTTP::urlEncode(archive), "bundle.zip", "web-or-zip");
+        "/file?path=" + eacp::HTTP::urlEncode(archive), "bundle.zip", directory);
     auto result = fetchedAsync(options);
 
     check(result->ok);
@@ -72,8 +76,8 @@ auto tZip = test("WebOnlineResource/fetchAsyncUnpacksAZip") = []
 
 auto tRevalidate = test("WebOnlineResource/aSecondFetchRevalidatesWith304") = []
 {
-    auto options =
-        optionsFor("/etag?tag=web-v1&size=5000", "etag.bin", "web-or-etag");
+    const auto directory = scratchDirectory("web-or-etag");
+    auto options = optionsFor("/etag?tag=web-v1&size=5000", "etag.bin", directory);
 
     auto first = fetchedAsync(options);
     check(first->ok);
@@ -88,8 +92,8 @@ auto tRevalidate = test("WebOnlineResource/aSecondFetchRevalidatesWith304") = []
 
 auto tCancel = test("WebOnlineResource/cancelEndsAStalledFetch") = []
 {
-    auto options =
-        optionsFor("/stall?after=1000&ms=0", "stalled.bin", "web-or-cancel");
+    const auto directory = scratchDirectory("web-or-cancel");
+    auto options = optionsFor("/stall?after=1000&ms=0", "stalled.bin", directory);
     auto resource = OnlineResource {options.info, options.directory};
 
     auto result = std::optional<OnlineResource::Result> {};
@@ -105,7 +109,8 @@ auto tCancel = test("WebOnlineResource/cancelEndsAStalledFetch") = []
 
 auto tFailure = test("WebOnlineResource/anErrorStatusIsAFailure") = []
 {
-    auto options = optionsFor("/status?code=404", "missing.bin", "web-or-404");
+    const auto directory = scratchDirectory("web-or-404");
+    auto options = optionsFor("/status?code=404", "missing.bin", directory);
     auto result = fetchedAsync(options);
 
     check(!result->ok);
@@ -115,7 +120,8 @@ auto tFailure = test("WebOnlineResource/anErrorStatusIsAFailure") = []
 auto tBlocking =
     test("WebOnlineResource/blockingFetchWorksWhereTheSuiteCanBlock") = []
 {
-    auto options = optionsFor("/bytes?size=3000", "blocking.bin", "web-or-blocking");
+    const auto directory = scratchDirectory("web-or-blocking");
+    auto options = optionsFor("/bytes?size=3000", "blocking.bin", directory);
     auto result = OnlineResource::fetch(options);
 
     check(result.ok);

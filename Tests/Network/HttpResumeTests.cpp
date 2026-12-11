@@ -2,9 +2,6 @@
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Zip.h>
 #include <eacp/Network/HTTP/HttpProtocol.h>
-#include <filesystem>
-#include <fstream>
-#include <system_error>
 
 using namespace nano;
 using eacp::HTTP::DownloadProgress;
@@ -14,18 +11,6 @@ using eacp::HTTP::Server;
 
 namespace
 {
-void writeFile(const std::string& path, const std::string& bytes)
-{
-    auto out = std::ofstream(path, std::ios::binary | std::ios::trunc);
-    out << bytes;
-}
-
-void removeFile(const std::string& path)
-{
-    auto ec = std::error_code();
-    std::filesystem::remove(path, ec);
-}
-
 std::string makeBody()
 {
     auto body = std::string();
@@ -196,13 +181,12 @@ Response
 struct ResumeCase
 {
     ResumeCase(const std::string& name, const std::string& existing)
-        : path(tempPath("resume-" + name))
+        : temporary("-resume-" + name)
+        , path(temporary.path().str())
     {
         check(host.listening);
-        writeFile(path, existing);
+        eacp::Files::writeFile(temporary.path(), existing);
     }
-
-    ~ResumeCase() { removeFile(path); }
 
     Response download(const std::string& route, bool resume = true)
     {
@@ -213,6 +197,7 @@ struct ResumeCase
     }
 
     RangeServer host;
+    eacp::TemporaryFile temporary;
     std::string path;
     DownloadProgress progress;
 };
@@ -305,7 +290,7 @@ auto tKeepsPartialOnError = test("HttpResume/anErrorLeavesThePartialFile") = []
 auto tNoFileDownloadsWhole = test("HttpResume/noFileMeansAPlainDownload") = []
 {
     auto run = ResumeCase("absent.bin", {});
-    removeFile(run.path);
+    eacp::Files::removeFile(run.temporary.path());
 
     auto res = run.download("/range");
 

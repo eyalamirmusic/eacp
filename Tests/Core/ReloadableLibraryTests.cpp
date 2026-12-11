@@ -150,7 +150,7 @@ auto tGarbageBuild = test("ReloadableLibrary/unloadableBuildKeepsTheImage") = []
     check(library.reload());
     auto loaded = library.getLoadedPath();
 
-    writeTestFile(eacp::toStdPath(sandbox.builtPath()), "not a library");
+    Files::writeFile(sandbox.builtPath(), "not a library");
 
     check(!library.reload());
     check(library.isOpen());

@@ -1,7 +1,5 @@
 #include "Common.h"
 #include <eacp/Core/Threads/Mutex.h>
-#include <filesystem>
-#include <fstream>
 #include <algorithm>
 
 using namespace nano;
@@ -1059,12 +1057,9 @@ auto tHandlerReceivesInMemoryFilePart =
 auto tHandlerReceivesFilePartFromDisk =
     test("HttpServer/multipartReadsFilePartFromDisk") = []
 {
-    auto path = (std::filesystem::temp_directory_path() / "eacp-multipart-part.txt")
-                    .string();
-    {
-        auto out = std::ofstream {path, std::ios::binary};
-        out << "bytes off disk";
-    }
+    const auto directory = eacp::TemporaryFile {};
+    const auto path = (directory.path() / "eacp-multipart-part.txt").str();
+    eacp::Files::writeFile(path, "bytes off disk");
 
     auto server = Server();
     auto ex = ServerExchange();
@@ -1082,7 +1077,6 @@ auto tHandlerReceivesFilePartFromDisk =
     req.addFileBytes("files[1]", "memo.txt", "bytes from memory", "text/plain");
 
     performServerExchange(server, req, ex);
-    std::filesystem::remove(path);
 
     check(ex.completed);
     check(ex.handlerCalled);

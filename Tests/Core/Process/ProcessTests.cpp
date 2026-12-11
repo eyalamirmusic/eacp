@@ -149,8 +149,6 @@ auto tWorkingDirectory = test("Process/run/workingDirectory") = []
     check(result.exitCode == 0);
     check(std::filesystem::canonical(withoutTrailingNewline(result.output))
           == std::filesystem::canonical(dir));
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tRunClosesInput = test("Process/run/closesInput") = []

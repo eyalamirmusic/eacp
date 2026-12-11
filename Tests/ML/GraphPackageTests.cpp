@@ -22,11 +22,6 @@ Graph projection(float firstWeight, bool withUnusedConstant = false)
     return graph;
 }
 
-FilePath scratchDirectory(std::string_view name)
-{
-    return FilePath::tempDirectory() / "eacp-MLGraphTests-packages" / name;
-}
-
 bool exists(const FilePath& path)
 {
     return File {path}.exists();
@@ -71,7 +66,8 @@ auto tPackageManifest = test("MLGraph/Package/manifestHasFixedIdentifiers") = []
 auto tPackageLayout = test("MLGraph/Package/writeProducesTheDirectoryLayout") = []
 {
     auto package = buildChecked(projection(1.f));
-    auto directory = scratchDirectory("Projection.mlpackage");
+    const auto scratch = TemporaryFile {"-Projection.mlpackage"};
+    const auto& directory = scratch.path();
 
     check(package.write(directory));
 
@@ -85,8 +81,6 @@ auto tPackageLayout = test("MLGraph/Package/writeProducesTheDirectoryLayout") = 
     Files::writeFile(stray, asBytes(std::string_view {"left over"}));
     check(package.write(directory));
     check(!exists(stray));
-
-    Files::removeAll(directory);
 };
 
 auto tPackageNoWeights = test("MLGraph/Package/noConstantsMeansNoWeightFile") = []
@@ -96,20 +90,20 @@ auto tPackageNoWeights = test("MLGraph/Package/noConstantsMeansNoWeightFile") = 
     graph.output(graph.softmax(x, 0), "y");
 
     auto package = buildChecked(graph);
-    auto directory = scratchDirectory("NoWeights.mlpackage");
+    const auto scratch = TemporaryFile {"-NoWeights.mlpackage"};
+    const auto& directory = scratch.path();
 
     check(package.weights.empty());
     check(package.write(directory));
     check(exists(directory / "Data" / "com.apple.CoreML" / "weights"));
     check(
         !exists(directory / "Data" / "com.apple.CoreML" / "weights" / "weight.bin"));
-
-    Files::removeAll(directory);
 };
 
 auto tPackageEmpty = test("MLGraph/Package/anEmptyPackageIsNotWritten") = []
 {
-    auto directory = scratchDirectory("Empty.mlpackage");
+    const auto scratch = TemporaryFile {"-Empty.mlpackage"};
+    const auto& directory = scratch.path();
     check(!Package {}.write(directory));
     check(!exists(directory));
 };
@@ -118,7 +112,8 @@ auto tPackageRefusesForeignPath =
     test("MLGraph/Package/refusesToReplaceAnythingButAnMlpackage") = []
 {
     auto package = buildChecked(projection(1.f));
-    auto directory = scratchDirectory("NotAPackage");
+    const auto scratch = TemporaryFile {"-NotAPackage"};
+    const auto& directory = scratch.path();
     auto kept = directory / "kept.txt";
     Files::writeFile(kept, asBytes(std::string_view {"keep me"}));
 
@@ -128,8 +123,6 @@ auto tPackageRefusesForeignPath =
     Files::removeAll(directory);
     check(package.write(directory));
     check(exists(directory / "Manifest.json"));
-
-    Files::removeAll(directory);
 };
 
 auto tPackageDeterministic = test("MLGraph/Package/bytesAreStable") = []
