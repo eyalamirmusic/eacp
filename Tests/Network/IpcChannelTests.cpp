@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "HarnessOutput.h"
 
 #include <atomic>
 
@@ -15,21 +16,6 @@ constexpr auto succeeded = 0;
 // Long enough that a slow CI box is not the thing being tested; a wedged
 // test still fails in seconds rather than hanging on accept-forever.
 constexpr auto testWait = eacp::Time::MS {10000};
-
-bool waitForOutput(Proc::Process& harness, const std::string& text)
-{
-    auto deadline = eacp::Time::Deadline {eacp::Time::MS {5000}};
-
-    while (!deadline.expired())
-    {
-        if (eacp::Strings::contains(harness.output(), text))
-            return true;
-
-        eacp::Time::sleep(eacp::Time::MS {10});
-    }
-
-    return false;
-}
 } // namespace
 
 auto tNoServerThrows = test("Ipc/Channel/connectWithoutAServerThrows") = []

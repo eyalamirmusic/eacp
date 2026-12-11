@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "HarnessOutput.h"
 
 using namespace nano;
 using eacp::IPC::Lock;
@@ -28,21 +29,10 @@ Proc::Process holdInAnotherProcess(const std::string& name, int ms)
                           {name, "hold", eacp::Strings::toString(ms)}};
 }
 
-// The harness prints "locked" once it genuinely holds the lock; until then a
-// test that acted would be racing process startup rather than the lock.
-bool waitUntilHeld(Proc::Process& harness)
+// The harness prints "locked" once it genuinely holds the lock.
+bool waitUntilHeld(const Proc::Process& harness)
 {
-    auto deadline = eacp::Time::Deadline {eacp::Time::MS {5000}};
-
-    while (!deadline.expired())
-    {
-        if (eacp::Strings::contains(harness.output(), "locked"))
-            return true;
-
-        eacp::Time::sleep(eacp::Time::MS {10});
-    }
-
-    return false;
+    return waitForOutput(harness, "locked");
 }
 } // namespace
 

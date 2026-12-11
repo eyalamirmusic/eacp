@@ -157,6 +157,11 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `MS` — a millisecond count, the unit every eacp API takes; `MS + MS`, `MS * int64`
 - `sleep(MS)` / `sleepMS(int)` — block the calling thread
 - `Deadline(timeout)` — `expired()`, `remaining()`
+- `waitUntil(condition, timeout, poll = 10 ms)` — sleep-poll `condition` off
+  the event loop until it holds or `timeout` passes; true if it held. For
+  worker threads, child processes and waits on another process (a child's
+  output, its exit, a file appearing); on the main thread with a loop to pump,
+  use `runEventLoopUntil`
 - `Stopwatch` — steady-clock `elapsedMilliseconds()` (fractional) since
   construction or `restart()`, for benchmarks and timing logs
 - `millisecondsPerRun(warmups, runs, fn)` — mean milliseconds per call of `fn`
