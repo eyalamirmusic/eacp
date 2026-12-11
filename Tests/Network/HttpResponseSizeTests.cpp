@@ -96,7 +96,7 @@ auto tAtTheLimit = test("HttpResponseSize/bodyAtTheLimitArrives") = []
     auto body = std::string((size_t) limit, 'a');
     check(serveBody(server, body));
 
-    auto req = Request(baseUrl(server.boundPort()) + "/data");
+    auto req = Request(urlOf(server, "/data"));
     req.maxResponseSize = limit;
 
     auto res = performOffTheLoop(server, req);
@@ -111,7 +111,7 @@ auto tOverTheLimit = test("HttpResponseSize/bodyOverTheLimitIsAnError") = []
     auto server = Server();
     check(serveBody(server, std::string(64 * 1024, 'b')));
 
-    auto req = Request(baseUrl(server.boundPort()) + "/data");
+    auto req = Request(urlOf(server, "/data"));
     req.maxResponseSize = limit;
 
     checkIsTooLarge(performOffTheLoop(server, req));
@@ -154,7 +154,7 @@ auto tDownloadOverTheLimit =
     check(serveBody(server, std::string(64 * 1024, 'd')));
 
     auto progress = DownloadProgress();
-    auto req = Request(baseUrl(server.boundPort()) + "/data");
+    auto req = Request(urlOf(server, "/data"));
     req.maxResponseSize = limit;
     req.progress = &progress;
 
@@ -176,7 +176,7 @@ auto tZeroIsNoLimit = test("HttpResponseSize/zeroIsNoLimit") = []
     auto body = std::string(64 * 1024, 'e');
     check(serveBody(server, body));
 
-    auto req = Request(baseUrl(server.boundPort()) + "/data");
+    auto req = Request(urlOf(server, "/data"));
 
     auto res = performOffTheLoop(server, req);
 

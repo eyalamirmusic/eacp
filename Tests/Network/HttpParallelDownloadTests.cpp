@@ -1,4 +1,7 @@
 #include "Common.h"
+#include <eacp/Network/HTTP/HttpProtocol.h>
+
+#include <optional>
 
 using namespace nano;
 using eacp::HTTP::DownloadProgress;
@@ -7,18 +10,31 @@ using eacp::HTTP::Response;
 using eacp::HTTP::Server;
 using eacp::HTTP::ServerOptions;
 using eacp::HTTP::ServerThreadingMode;
-using eacp::Threads::callAsync;
-using eacp::Threads::stopEventLoop;
 
 namespace
 {
-std::string makePayload(int size)
+struct ParallelRange
 {
-    auto out = std::string();
-    out.reserve((std::size_t) size);
-    for (auto i = 0; i < size; ++i)
-        out.push_back((char) ('A' + (i % 26)));
-    return out;
+    std::int64_t first = 0;
+    std::int64_t last = 0;
+};
+
+std::optional<ParallelRange> parallelRangeOf(std::string_view header)
+{
+    constexpr auto prefix = std::string_view {"bytes="};
+
+    if (!header.starts_with(prefix))
+        return {};
+
+    auto rest = header.substr(prefix.size());
+    auto dash = rest.find('-');
+    auto first = eacp::HTTP::parseByteCount(rest.substr(0, dash));
+    auto last = eacp::HTTP::parseByteCount(rest.substr(dash + 1));
+
+    if (!first || !last)
+        return {};
+
+    return ParallelRange {*first, *last};
 }
 
 struct RangeStats
@@ -54,27 +70,17 @@ Response handleRangeRequest(const Request& req,
         return res;
     }
 
-    auto prefix = std::string("bytes=");
-    if (rangeHeader.substr(0, prefix.size()) != prefix)
+    auto range = parallelRangeOf(rangeHeader);
+
+    if (!range)
     {
         auto res = Response();
         res.statusCode = 400;
         return res;
     }
 
-    auto rest = rangeHeader.substr(prefix.size());
-    auto dash = rest.find('-');
-    auto start = std::stoll(rest.substr(0, dash));
-    auto end = std::stoll(rest.substr(dash + 1));
-
     stats.rangeCount.fetch_add(1);
-    auto res = Response();
-    res.statusCode = 206;
-    res.content = body.substr((std::size_t) start, (std::size_t) (end - start + 1));
-    res.headers["Content-Range"] = "bytes " + std::to_string(start) + "-"
-                                   + std::to_string(end) + "/"
-                                   + std::to_string(body.size());
-    return res;
+    return partialContent(body, range->first, range->last);
 }
 
 struct ParallelOutcome
@@ -89,22 +95,8 @@ void performParallelDownload(Server& server,
                              ParallelOutcome& out,
                              eacp::Time::MS timeout = eacp::Time::MS {15000})
 {
-    auto worker = eacp::Threads::Thread();
-    auto stopped = eacp::Threads::runEventLoopFor(
-        timeout,
-        [&]
-        {
-            worker.start(
-                [&]
-                {
-                    out.response = clientRequest.downloadTo(destPath);
-                    callAsync([] { stopEventLoop(); });
-                });
-        });
-
-    worker.join();
-
-    out.eventLoopFinished = stopped;
+    auto download = [&] { out.response = clientRequest.downloadTo(destPath); };
+    out.eventLoopFinished = runOffTheLoop(download, timeout);
     server.stop();
 }
 
@@ -120,17 +112,15 @@ Server makePoolServer()
 auto tParallelDownloadReassembles =
     test("HttpParallelDownload/assemblesFileFromRangeWorkers") = []
 {
-    auto body = makePayload(2 * 1024 * 1024 + 137);
+    auto body = pattern(0, 2 * 1024 * 1024 + 137);
     auto stats = RangeStats();
 
     auto server = makePoolServer();
     check(server.listen(0,
                         [&](const Request& req)
                         { return handleRangeRequest(req, body, stats, true); }));
-    auto port = server.boundPort();
-
     auto progress = DownloadProgress();
-    auto req = Request(baseUrl(port) + "/big");
+    auto req = Request(urlOf(server, "/big"));
     req.progress = &progress;
     req.parallelChunks = 4;
 
@@ -154,17 +144,15 @@ auto tParallelDownloadReassembles =
 auto tParallelFallsBackWhenNoRange =
     test("HttpParallelDownload/fallsBackWhenServerLacksAcceptRanges") = []
 {
-    auto body = makePayload(2 * 1024 * 1024 + 9);
+    auto body = pattern(0, 2 * 1024 * 1024 + 9);
     auto stats = RangeStats();
 
     auto server = makePoolServer();
     check(server.listen(0,
                         [&](const Request& req)
                         { return handleRangeRequest(req, body, stats, false); }));
-    auto port = server.boundPort();
-
     auto progress = DownloadProgress();
-    auto req = Request(baseUrl(port) + "/big");
+    auto req = Request(urlOf(server, "/big"));
     req.progress = &progress;
     req.parallelChunks = 4;
 
@@ -184,16 +172,14 @@ auto tParallelFallsBackWhenNoRange =
 auto tParallelFallsBackOnSmallFile =
     test("HttpParallelDownload/fallsBackWhenTotalBelowThreshold") = []
 {
-    auto body = makePayload(8 * 1024);
+    auto body = pattern(0, 8 * 1024);
     auto stats = RangeStats();
 
     auto server = makePoolServer();
     check(server.listen(0,
                         [&](const Request& req)
                         { return handleRangeRequest(req, body, stats, true); }));
-    auto port = server.boundPort();
-
-    auto req = Request(baseUrl(port) + "/small");
+    auto req = Request(urlOf(server, "/small"));
     req.parallelChunks = 4;
 
     auto out = ParallelOutcome();
@@ -211,7 +197,7 @@ auto tParallelFallsBackOnSmallFile =
 auto tParallelReportsIntermediateProgress =
     test("HttpParallelDownload/reportsIntermediateProgress") = []
 {
-    auto body = makePayload(4 * 1024 * 1024 + 31);
+    auto body = pattern(0, 4 * 1024 * 1024 + 31);
     auto stats = RangeStats();
     auto chunkBytes = (std::int64_t) (body.size() / 4);
     auto highestSeen = std::atomic<std::int64_t>(0);
@@ -231,9 +217,7 @@ auto tParallelReportsIntermediateProgress =
         auto res = handleRangeRequest(req, body, stats, true);
         if (req.type != "HEAD" && res.statusCode == 206)
         {
-            auto rangeHeader = req.getHeader("Range");
-            auto rest = rangeHeader.substr(std::string("bytes=").size());
-            auto start = std::stoll(rest.substr(0, rest.find('-')));
+            auto start = parallelRangeOf(req.getHeader("Range"))->first;
             auto chunkIndex = start / chunkBytes;
             waitUntilObserved(chunkIndex * chunkBytes);
         }
@@ -242,10 +226,8 @@ auto tParallelReportsIntermediateProgress =
 
     auto server = makePoolServer();
     check(server.listen(0, steppedHandler));
-    auto port = server.boundPort();
-
     auto progress = DownloadProgress();
-    auto req = Request(baseUrl(port) + "/big");
+    auto req = Request(urlOf(server, "/big"));
     req.progress = &progress;
     req.parallelChunks = 4;
 
@@ -291,16 +273,14 @@ auto tParallelReportsIntermediateProgress =
 auto tParallelChunksOneSkipsProbe =
     test("HttpParallelDownload/parallelChunksOneIssuesNoHeadProbe") = []
 {
-    auto body = makePayload(2 * 1024 * 1024);
+    auto body = pattern(0, 2 * 1024 * 1024);
     auto stats = RangeStats();
 
     auto server = makePoolServer();
     check(server.listen(0,
                         [&](const Request& req)
                         { return handleRangeRequest(req, body, stats, true); }));
-    auto port = server.boundPort();
-
-    auto req = Request(baseUrl(port) + "/single");
+    auto req = Request(urlOf(server, "/single"));
     req.parallelChunks = 1;
 
     auto out = ParallelOutcome();

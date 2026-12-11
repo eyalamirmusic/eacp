@@ -2,6 +2,7 @@
 
 using namespace nano;
 using eacp::HTTP::DownloadProgress;
+using eacp::HTTP::makePlainTextResponse;
 using eacp::HTTP::Request;
 using eacp::HTTP::Response;
 using eacp::HTTP::Server;
@@ -40,18 +41,11 @@ auto tUpdatesOnSuccess =
     auto server = Server();
     auto body = std::string(4096, 'x');
 
-    check(server.listen(0,
-                        [&](const Request&)
-                        {
-                            auto res = Response();
-                            res.statusCode = 200;
-                            res.content = body;
-                            return res;
-                        }));
-    auto port = server.boundPort();
+    check(server.listen(
+        0, [&](const Request&) { return makePlainTextResponse(200, body); }));
 
     auto progress = DownloadProgress();
-    auto req = Request(baseUrl(port) + "/data");
+    auto req = Request(urlOf(server, "/data"));
     req.progress = &progress;
 
     auto out = DownloadOutcome();
@@ -70,18 +64,11 @@ auto tReportsContentLength =
     auto server = Server();
     auto body = std::string(2048, 'y');
 
-    check(server.listen(0,
-                        [&](const Request&)
-                        {
-                            auto res = Response();
-                            res.statusCode = 200;
-                            res.content = body;
-                            return res;
-                        }));
-    auto port = server.boundPort();
+    check(server.listen(
+        0, [&](const Request&) { return makePlainTextResponse(200, body); }));
 
     auto progress = DownloadProgress();
-    auto req = Request(baseUrl(port) + "/data");
+    auto req = Request(urlOf(server, "/data"));
     req.progress = &progress;
 
     auto out = DownloadOutcome();
@@ -98,17 +85,10 @@ auto tDoneEvenWithoutProgressArg =
     auto server = Server();
     auto body = std::string(1024, 'z');
 
-    check(server.listen(0,
-                        [&](const Request&)
-                        {
-                            auto res = Response();
-                            res.statusCode = 200;
-                            res.content = body;
-                            return res;
-                        }));
-    auto port = server.boundPort();
+    check(server.listen(
+        0, [&](const Request&) { return makePlainTextResponse(200, body); }));
 
-    auto req = Request(baseUrl(port) + "/data");
+    auto req = Request(urlOf(server, "/data"));
 
     auto out = DownloadOutcome();
     const auto temporary = eacp::TemporaryFile {"-progress-no-progress.bin"};
@@ -141,20 +121,13 @@ auto tCancelHaltsTransfer = test("HttpDownloadProgress/cancelHaltsTransfer") = [
     auto server = Server();
     auto body = std::string(4096, 'q');
 
-    check(server.listen(0,
-                        [&](const Request&)
-                        {
-                            auto res = Response();
-                            res.statusCode = 200;
-                            res.content = body;
-                            return res;
-                        }));
-    auto port = server.boundPort();
+    check(server.listen(
+        0, [&](const Request&) { return makePlainTextResponse(200, body); }));
 
     auto progress = DownloadProgress();
     progress.cancel.store(true);
 
-    auto req = Request(baseUrl(port) + "/big");
+    auto req = Request(urlOf(server, "/big"));
     req.progress = &progress;
 
     auto out = DownloadOutcome();
