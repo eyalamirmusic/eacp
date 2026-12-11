@@ -753,9 +753,6 @@ auto tHalfSourceIsRight = test("PackedHalf/bothBackendsSpellTheHalfHelpers") = [
     auto metal = emitMetal(builder.graph());
     auto hlsl = emitHlsl(builder.graph());
 
-    auto has = [](const std::string& source, const char* text)
-    { return source.find(text) != std::string::npos; };
-
     check(has(metal, "eacpReadHalf"));
     check(has(metal, "as_type<half2>"));
     check(has(metal, "as_type<uint>(half2("));
@@ -788,9 +785,6 @@ auto tHalf4SourceIsRight = test("PackedHalf/theFourWideReadIsOneRecordRead") = [
     auto metal = emitMetal(graph);
     auto hlsl = emitHlsl(graph);
     auto glsl = emitGlsl(graph);
-
-    auto has = [](const std::string& source, const std::string& text)
-    { return source.find(text) != std::string::npos; };
 
     // The index counts records of four halves, which is two words.
     for (const auto& source: {metal, hlsl, glsl})
@@ -835,18 +829,8 @@ auto tHalfHelpersAreNotAlwaysEmitted =
         if (!wgsl)
             return contains(text, "eacpPackHalf2");
 
-        auto count = [&](std::string_view needle)
-        {
-            auto found = 0;
-
-            for (auto at = text.find(needle); at != std::string::npos;
-                 at = text.find(needle, at + 1))
-                ++found;
-
-            return found;
-        };
-
-        return count("pack2x16float(") > count("unpack2x16float(");
+        return occurrences(text, "pack2x16float(")
+               > occurrences(text, "unpack2x16float(");
     };
 
     check(!contains(plain.source().source, "eacpReadHalf"));

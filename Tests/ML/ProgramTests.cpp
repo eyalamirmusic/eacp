@@ -779,7 +779,7 @@ auto tEnumeratedOnTheCpu =
     check(cpuOnly.isLoaded() == enumeratedShapesRunOnTheCpu());
 
     if (!refused.ok)
-        check(refused.error.find("enumerated") != std::string::npos, refused.error);
+        check(eacp::Strings::contains(refused.error, "enumerated"), refused.error);
 
     auto withGpu = Model {};
     auto allowed = withGpu.load(package, optionsFor(ComputeUnits::cpuAndGPU, cache));
@@ -811,7 +811,7 @@ auto tMissingInputFails = test("MLPrograms/aMissingInputFailsWithAMessage") = []
     auto outputs = Outputs {};
     auto result = model.predict({}, outputs);
     check(!result.ok);
-    check(result.error.find("input x") != std::string::npos, result.error);
+    check(eacp::Strings::contains(result.error, "input x"), result.error);
 };
 
 auto tUnloadedModelFails = test("MLPrograms/anUnloadedModelRefusesToPredict") = []

@@ -359,14 +359,18 @@ WaylandTestOutput waylandReadFirstOutput()
 // Set by Scripts/with-weston, and by nothing a real desktop session runs.
 std::optional<Point> waylandWestonOutputSize()
 {
-    const auto value = getEnvValue("EACP_WESTON_OUTPUT");
-    const auto separator = value.find('x');
+    const auto parts = Strings::split(getEnvValue("EACP_WESTON_OUTPUT"), 'x');
 
-    if (separator == std::string::npos)
+    if (parts.size() != 2)
         return {};
 
-    return Point {std::stof(value.substr(0, separator)),
-                  std::stof(value.substr(separator + 1))};
+    const auto width = Strings::tryParseFloat(parts[0]);
+    const auto height = Strings::tryParseFloat(parts[1]);
+
+    if (!width || !height)
+        return {};
+
+    return Point {*width, *height};
 }
 
 struct TestShmBuffer

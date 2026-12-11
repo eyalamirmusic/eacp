@@ -25,7 +25,7 @@ auto tNativeStringInvertsWideConversion =
                        L"\\\\?\\C:\\very\\long\\path.wav"})
     {
         auto path = FilePath {std::filesystem::path {native}};
-        check(path.str().find('\\') == std::string::npos);
+        check(!eacp::Strings::contains(path.str(), "\\"));
         check(path.wide() == native);
         check(FilePath {path.nativeString()}.wide() == native);
         check(FilePath::fromNative(path.nativeString()) == path);

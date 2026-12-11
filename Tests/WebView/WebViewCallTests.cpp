@@ -98,7 +98,7 @@ auto tCallThrowingFunctionRejects =
     catch (const Threads::AsyncError& e)
     {
         threw = true;
-        check(std::string {e.what()}.find("kaboom") != std::string::npos);
+        check(Strings::contains(e.what(), "kaboom"));
     }
 
     check(threw);
@@ -117,8 +117,7 @@ auto tCallMissingFunctionRejects =
     catch (const Threads::AsyncError& e)
     {
         threw = true;
-        check(std::string {e.what()}.find("no exposed function")
-              != std::string::npos);
+        check(Strings::contains(e.what(), "no exposed function"));
     }
 
     check(threw);

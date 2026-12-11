@@ -45,15 +45,15 @@ auto tWritesThenLeavesAlone =
     auto run = ToolRun {};
     auto first = run.run({EXPORT_LIST_CLASSIC, EXPORT_LIST_ARCHIVE});
     check(first.exitCode == 0, first.errorOutput);
-    check(first.output.find("written") != std::string::npos, first.output);
+    check(Strings::contains(first.output, "written"), first.output);
 
     auto text = Files::readFile(run.output);
     check(text.starts_with("NAME App.exe\nEXPORTS\n"));
-    check(text.find(Symbols::plainFunction) != std::string::npos);
+    check(Strings::contains(text, Symbols::plainFunction));
 
     auto second = run.run({EXPORT_LIST_CLASSIC, EXPORT_LIST_ARCHIVE});
     check(second.exitCode == 0, second.errorOutput);
-    check(second.output.find("unchanged") != std::string::npos, second.output);
+    check(Strings::contains(second.output, "unchanged"), second.output);
     check(Files::readFile(run.output) == text);
 };
 
@@ -93,7 +93,7 @@ auto tFailsAboveLimit = test("ExportList/tool/failsAboveTheLimitAndWarnsNearIt")
 
     auto near = run.run({EXPORT_LIST_CLASSIC}, {"--warn-at", "3"});
     check(near.exitCode == 0, near.errorOutput);
-    check(near.errorOutput.find("warning") != std::string::npos, near.errorOutput);
+    check(Strings::contains(near.errorOutput, "warning"), near.errorOutput);
 };
 
 // The list eacp_add_export_list wrote at build time is what the host was
@@ -104,11 +104,11 @@ auto tHostRunsModule =
 {
     auto text = Files::readFile(EXPORT_LIST_FIXTURE_DEF);
     check(text.starts_with("NAME ExportListFixtureHost.exe\nEXPORTS\n"));
-    check(text.find(Symbols::archiveOnly) != std::string::npos);
+    check(Strings::contains(text, Symbols::archiveOnly));
 
     auto result = Proc::run(EXPORT_LIST_FIXTURE_HOST, {EXPORT_LIST_FIXTURE_MODULE});
     check(result.exitCode == 0, result.output);
-    check(result.output.find("exportListModuleEntry(2) = 20") != std::string::npos,
+    check(Strings::contains(result.output, "exportListModuleEntry(2) = 20"),
           result.output);
 };
 
@@ -117,7 +117,6 @@ auto tRefusesNoInputs = test("ExportList/tool/refusesAnEmptyInputList") = []
     auto run = ToolRun {};
     auto result = run.run({});
     check(result.exitCode == 1);
-    check(result.errorOutput.find("no inputs") != std::string::npos,
-          result.errorOutput);
+    check(Strings::contains(result.errorOutput, "no inputs"), result.errorOutput);
 };
 } // namespace ExportListToolTests

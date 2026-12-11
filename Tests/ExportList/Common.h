@@ -74,7 +74,7 @@ inline bool mentionsAll(std::string_view text,
         return false;
 
     for (auto fragment: fragments)
-        if (text.find(fragment) == std::string_view::npos)
+        if (!Strings::contains(text, fragment))
             return false;
 
     return true;

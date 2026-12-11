@@ -1,9 +1,9 @@
 #include "Common.h"
 #include <eacp/Core/Plugins/DynamicLibrary.h>
 #include <eacp/Core/Plugins/ModuleInfo.h>
+#include <eacp/Core/Utils/Strings.h>
 
 #include <map>
-#include <sstream>
 
 using namespace nano;
 using namespace eacp;
@@ -16,16 +16,15 @@ using ModuleRoleReport = std::map<std::string, std::string>;
 ModuleRoleReport parseModuleRoleReport(const std::string& output)
 {
     auto report = ModuleRoleReport {};
-    auto lines = std::istringstream {output};
 
-    for (auto line = std::string {}; std::getline(lines, line);)
-    {
-        if (!line.empty() && line.back() == '\r')
-            line.pop_back();
+    Strings::forEachLine(output,
+                         [&](std::string_view line)
+                         {
+                             auto parts = Strings::split(line, '=', 2);
 
-        if (auto equals = line.find('='); equals != std::string::npos)
-            report[line.substr(0, equals)] = line.substr(equals + 1);
-    }
+                             if (parts.size() == 2)
+                                 report[parts[0]] = parts[1];
+                         });
 
     return report;
 }

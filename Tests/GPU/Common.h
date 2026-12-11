@@ -27,8 +27,7 @@ inline bool isWarpOnArm64()
         return false;
 
     return eacp::Platform::architectureName() == "arm64"
-           && eacp::GPU::Device::shared().name().find("Basic Render Driver")
-                  != std::string::npos;
+           && contains(eacp::GPU::Device::shared().name(), "Basic Render Driver");
 }
 
 // The hand-written twins, one per dialect. The GLSL one also goes through

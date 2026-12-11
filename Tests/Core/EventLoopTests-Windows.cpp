@@ -163,13 +163,13 @@ namespace
 int runtimeThreadsLeftByLoopExitHarness(const std::string& mode)
 {
     auto result = eacp::Processes::run(EACP_LOOP_EXIT_HARNESS, {mode});
-    auto prefix = std::string {"runtime threads left: "};
-    auto at = result.output.find(prefix);
+    auto prefix = std::string_view {"runtime threads left: "};
+    auto line = eacp::Strings::lineContaining(result.output, prefix);
 
-    if (!result.exited || result.exitCode != 0 || at == std::string::npos)
+    if (!result.exited || result.exitCode != 0 || !line.starts_with(prefix))
         return -1;
 
-    return std::stoi(result.output.substr(at + prefix.size()));
+    return eacp::Strings::parseIntOr(line.substr(prefix.size()), -1);
 }
 } // namespace
 
@@ -190,14 +190,15 @@ constexpr auto parentDeathQuitBudget = eacp::Time::MS {2000};
 
 DWORD childIdIn(const std::string& output)
 {
-    auto prefix = std::string {"child "};
-    auto at = output.find(prefix);
-    auto end = output.find('\n', at);
+    // Whole lines only: one the harness is still writing has no '\n' yet.
+    auto wholeLines = std::string_view {output}.substr(0, output.rfind('\n') + 1);
+    auto words = eacp::Strings::split(
+        eacp::Strings::lineContaining(wholeLines, "child "), ' ');
 
-    if (at == std::string::npos || end == std::string::npos)
+    if (words.size() != 2)
         return 0;
 
-    return (DWORD) std::stoul(output.substr(at + prefix.size()));
+    return eacp::Strings::parseOr<DWORD>(words[1], 0);
 }
 
 DWORD waitForChildId(eacp::Processes::Process& parent)

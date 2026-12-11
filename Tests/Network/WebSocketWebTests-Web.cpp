@@ -132,7 +132,7 @@ auto tHeaders = test("WebWebSocket/headersFailAtConstruction") = []
         Connection {webSocketUrl("/ws"), recorder.callbacks(), options};
 
     check(recorder.waitForClose());
-    check(recorder.error.find("headers") != std::string::npos);
+    check(eacp::Strings::contains(recorder.error, "headers"));
     check(recorder.closed->code == 1006);
 };
 

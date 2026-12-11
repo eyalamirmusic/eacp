@@ -34,8 +34,8 @@ auto tAppDirectories = test("FilePath/appDirectories") = []
 
     // No company: the level is left out rather than left blank.
     check(FilePath::appSupportDirectory("", "My App") == root / "My App");
-    check(FilePath::appSupportDirectory("", "My App").str().find("//")
-          == std::string::npos);
+    check(!eacp::Strings::contains(FilePath::appSupportDirectory("", "My App").str(),
+                                   "//"));
 
     // This binary embeds no AppInfo, so the app level comes from somewhere
     // else - but it is never empty, and never the bare root.
@@ -57,7 +57,7 @@ auto tJoinFromDirectory = test("FilePath/joinFromDirectory") = []
 {
     auto joined = FilePath::homeDirectory() / "eacp-test.txt";
     check(joined.extension() == ".txt");
-    check(joined.str().find("//") == std::string::npos);
+    check(!eacp::Strings::contains(joined.str(), "//"));
 };
 
 auto tJoinTakesEveryRightHandSide =

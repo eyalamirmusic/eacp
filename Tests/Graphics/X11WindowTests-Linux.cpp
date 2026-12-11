@@ -614,14 +614,18 @@ Point pointerPosition(xcb_connection_t* probe, xcb_window_t root)
 // Set by Scripts/with-xvfb, and by nothing a real desktop session runs.
 std::optional<Point> xvfbOutputSize()
 {
-    const auto value = getEnvValue("EACP_XVFB_OUTPUT");
-    const auto separator = value.find('x');
+    const auto parts = Strings::split(getEnvValue("EACP_XVFB_OUTPUT"), 'x');
 
-    if (separator == std::string::npos)
+    if (parts.size() != 2)
         return {};
 
-    return Point {std::stof(value.substr(0, separator)),
-                  std::stof(value.substr(separator + 1))};
+    const auto width = Strings::tryParseFloat(parts[0]);
+    const auto height = Strings::tryParseFloat(parts[1]);
+
+    if (!width || !height)
+        return {};
+
+    return Point {*width, *height};
 }
 
 // A geometry the server reports is in pixels and everything a case asks a
@@ -760,17 +764,11 @@ Point cursorImageSize(xcb_connection_t* probe)
 // whatever the database says.
 bool aCursorThemeIsInstalled()
 {
-    auto roots = std::vector<std::string> {};
+    auto roots = Vector<std::string> {};
 
     if (const auto path = getEnvValue("XCURSOR_PATH"); !path.empty())
     {
-        for (auto rest = std::string_view {path}; !rest.empty();)
-        {
-            const auto end = rest.find(':');
-            roots.emplace_back(rest.substr(0, end));
-            rest = end == std::string_view::npos ? std::string_view {}
-                                                 : rest.substr(end + 1);
-        }
+        roots = Strings::split(path, ':');
     }
     else
     {

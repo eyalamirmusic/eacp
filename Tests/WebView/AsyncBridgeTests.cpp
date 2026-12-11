@@ -213,7 +213,7 @@ auto tUnknownCommandRejects = test("AsyncBridge/unknownCommand/surfacesAsError")
     catch (const eacp::Threads::AsyncError& e)
     {
         threw = true;
-        check(std::string {e.what()}.find("unknown command") != std::string::npos);
+        check(eacp::Strings::contains(e.what(), "unknown command"));
     }
 
     check(threw);

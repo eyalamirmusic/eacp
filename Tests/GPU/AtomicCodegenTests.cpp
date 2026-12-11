@@ -39,9 +39,6 @@ auto tAtomicSourceIsRight = test("Atomic/bothBackendsDeclareAndAddAtomically") =
     auto hlsl = emitHlsl(graph);
     auto glsl = emitGlsl(graph);
 
-    auto has = [](const std::string& source, std::string_view text)
-    { return source.find(text) != std::string::npos; };
-
     check(has(metal, "device atomic_uint* buffer0"));
     check(has(metal,
               "atomic_fetch_add_explicit(&buffer0[0u], 1u, memory_order_relaxed)"));

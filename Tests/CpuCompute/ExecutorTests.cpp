@@ -550,8 +550,8 @@ auto tStrayBreak = test("Executor/aBreakOutsideALoopIsInvalid") = []
     auto kernel = StrayBreakKernel {};
     auto executor = Executor {kernel};
     check(!executor.isValid());
-    check(executor.reason().find("Break") != std::string::npos);
-    check(executor.reason().find("outside a loop") != std::string::npos);
+    check(Strings::contains(executor.reason(), "Break"));
+    check(Strings::contains(executor.reason(), "outside a loop"));
 };
 
 // ---------------------------------------------------------------------------
@@ -2444,7 +2444,7 @@ struct ImageKernel final : ComputeKernel
 
 bool refusedNaming(const Executor& executor, const char* name)
 {
-    return !executor.isValid() && executor.reason().find(name) != std::string::npos;
+    return !executor.isValid() && Strings::contains(executor.reason(), name);
 }
 } // namespace
 

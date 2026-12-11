@@ -124,11 +124,6 @@ private:
 
     static eacp::Time::MS requestHeadTimeout() { return eacp::Time::MS {10000}; }
 
-    static std::string_view trimmed(std::string_view text)
-    {
-        return eacp::Strings::trimmedView(text, " \t");
-    }
-
     void run()
     {
         while (!stopping.load())
@@ -231,12 +226,8 @@ private:
                 return true;
             }
 
-            auto view = std::string_view(text);
-            auto colon = view.find(':');
-
-            if (colon != std::string_view::npos)
-                headers[eacp::Strings::toLower(trimmed(view.substr(0, colon)))] =
-                    std::string(trimmed(view.substr(colon + 1)));
+            if (auto header = eacp::HTTP::parseHeaderLine(text))
+                headers[eacp::Strings::toLower(header->name)] = header->value;
         }
 
         return false;
@@ -286,7 +277,7 @@ private:
 
         auto comma = offered.find(',');
         auto first = std::string_view(offered).substr(0, comma);
-        return std::string(trimmed(first));
+        return eacp::Strings::trim(first);
     }
 
     std::string handshakeResponse() const
