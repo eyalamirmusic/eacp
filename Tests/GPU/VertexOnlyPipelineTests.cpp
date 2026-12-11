@@ -24,22 +24,7 @@ constexpr std::uint32_t opaqueBlue = 0xffff0000;
 constexpr std::uint32_t opaqueRed = 0xff0000ff;
 constexpr std::uint32_t opaqueBlack = 0xff000000;
 
-struct QuadVertex
-{
-    float position[2];
-    float uv[2];
-};
-
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
-constexpr QuadVertex leftHalf[] = {
+constexpr TexturedQuadVertex leftHalf[] = {
     {{-1.f, -1.f}, {0.f, 1.f}},
     {{0.f, -1.f}, {0.5f, 1.f}},
     {{-1.f, 1.f}, {0.f, 0.f}},
@@ -67,7 +52,7 @@ RenderPipelineDescriptor describePositionOnly(const ShaderLibrary& library)
     descriptor.library = &library;
     descriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
     descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
-    descriptor.vertexLayout.stride = sizeof(QuadVertex);
+    descriptor.vertexLayout.stride = sizeof(TexturedQuadVertex);
     return descriptor;
 }
 
@@ -149,7 +134,7 @@ struct DepthOnlyView final : GPUView
                   .withFragment("fragmentMain")))
         , reader(makeReader())
         , left(Device::shared().makeBuffer(leftHalf))
-        , full(Device::shared().makeBuffer(fullQuad))
+        , full(Device::shared().makeBuffer(fullTexturedQuad))
         , sampler(Device::shared().makeSampler({}))
     {
     }
@@ -162,7 +147,7 @@ struct DepthOnlyView final : GPUView
         descriptor.library = &showDepth;
         descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
         descriptor.vertexLayout.attribute(VertexFormat::Float2, 8);
-        descriptor.vertexLayout.stride = sizeof(QuadVertex);
+        descriptor.vertexLayout.stride = sizeof(TexturedQuadVertex);
         return Device::shared().makeRenderPipeline(descriptor);
     }
 
@@ -220,7 +205,7 @@ struct StencilOnlyView final : GPUView
         , marker(makeStencilMarker(vertexOnly))
         , tested(makeStencilTested(solid))
         , left(Device::shared().makeBuffer(leftHalf))
-        , full(Device::shared().makeBuffer(fullQuad))
+        , full(Device::shared().makeBuffer(fullTexturedQuad))
     {
     }
 

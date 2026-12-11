@@ -34,28 +34,6 @@ constexpr auto targetSize = 4;
 constexpr auto pixelCount = targetSize * targetSize;
 constexpr auto samples = 4;
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace FragmentBuiltInTests
-
-EACP_SHADER_VALUE(FragmentBuiltInTests::QuadVertex, Float2)
-
-namespace FragmentBuiltInTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 // The left half counter-clockwise in clip space - the front face by eacp's
 // convention - and the right half clockwise.
 constexpr QuadVertex opposedHalves[] = {
@@ -192,17 +170,6 @@ struct FullCoverageShader final : ShaderProgram
     EACP_SHADER()
 };
 
-TextureDescriptor describeFloatTarget(bool depth)
-{
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::R32Float;
-    descriptor.renderTarget = true;
-    descriptor.depth = depth;
-    return descriptor;
-}
-
 TextureDescriptor describeMultisampledTarget()
 {
     auto descriptor = TextureDescriptor {};
@@ -232,48 +199,6 @@ RenderPipelineDescriptor describeMultisampledPipeline()
     return descriptor;
 }
 
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-// One pass into `target`, cleared to `clear`, read back before the frame ends
-// into `pixels`.
-void drawAndRead(Texture& target,
-                 const Graphics::Color& clear,
-                 void* pixels,
-                 const std::function<void(RenderPass&)>& draw)
-{
-    auto view = FrameRunner {};
-
-    auto drawFrame = [&](Frame& frame)
-    {
-        {
-            auto descriptor = RenderPassDescriptor {};
-            descriptor.clearColor = clear;
-
-            auto pass = frame.beginPass(target, descriptor);
-            draw(pass);
-        }
-
-        frame.flush();
-        target.read(pixels);
-    };
-
-    view.draw = drawFrame;
-    view.setBounds({0.f, 0.f, (float) targetSize, (float) targetSize});
-    check(view.renderToImage(1.f).isValid());
-}
-
-using FloatPixels = Array<float, pixelCount>;
 using BytePixels = Array<unsigned char, pixelCount * 4>;
 
 bool near(float value, float expected)
@@ -291,14 +216,9 @@ bool everyPixelNear(const BytePixels& pixels, float expected)
     return true;
 }
 
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
 bool canMultisample()
 {
-    return canTest() && Device::shared().supportsSampleCount(samples);
+    return hasDevice() && Device::shared().supportsSampleCount(samples);
 }
 
 template <typename Program>
@@ -311,25 +231,22 @@ BytePixels drawMultisampled(Program& program)
     auto pixels = BytePixels {};
 
     auto draw = [&](RenderPass& pass) { pass.draw(program); };
-    drawAndRead(target, Graphics::Color::black(), pixels.data(), draw);
+    drawAndReadTarget(target, pixels.data(), draw);
     return pixels;
 }
 } // namespace
 
 auto tFrontFacing = test("FragmentBuiltIn/frontFacingTellsTheTwoWindingsApart") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = FrontFacingShader {};
     program.setVertices(opposedHalves);
     program.prepare(describeFloatPipeline(false));
 
-    auto target = Device::shared().makeTexture(describeFloatTarget(false));
-    auto values = FloatPixels {};
-
     auto draw = [&](RenderPass& pass) { pass.draw(program); };
-    drawAndRead(target, {-1.f, 0.f, 0.f, 1.f}, values.data(), draw);
+    const auto values = drawIntoFloatTarget(targetSize, draw);
 
     for (auto i = 0; i < pixelCount; ++i)
         check(near(values[i], i % targetSize < targetSize / 2 ? 1.f : 0.f));
@@ -338,7 +255,7 @@ auto tFrontFacing = test("FragmentBuiltIn/frontFacingTellsTheTwoWindingsApart") 
 auto tFragmentDepth =
     test("FragmentBuiltIn/fragmentDepthIsWhatTheDepthTestSees") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto writer = DepthWritingShader {};
@@ -349,16 +266,13 @@ auto tFragmentDepth =
     over.setVertices(fullQuad);
     over.prepare(describeFloatPipeline(true));
 
-    auto target = Device::shared().makeTexture(describeFloatTarget(true));
-    auto values = FloatPixels {};
-
     auto draw = [&](RenderPass& pass)
     {
         pass.draw(writer);
         pass.draw(over);
     };
 
-    drawAndRead(target, {-1.f, 0.f, 0.f, 1.f}, values.data(), draw);
+    const auto values = drawIntoFloatTarget(targetSize, draw, true);
 
     for (auto i = 0; i < pixelCount; ++i)
         check(near(values[i], i % targetSize < targetSize / 2 ? 0.f : 1.f));

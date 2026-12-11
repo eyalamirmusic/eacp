@@ -35,11 +35,6 @@ namespace
 constexpr auto targetSize = 4;
 constexpr auto texelCount = targetSize * targetSize;
 
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
 // A format the device refuses is skipped on the web, whose 16-bit unorm ones
 // need a feature not every adapter has. Every native backend must take them.
 bool canSample(TextureFormat format)
@@ -50,42 +45,6 @@ bool canSample(TextureFormat format)
 bool canRenderInto(TextureFormat format)
 {
     return !Platform::isWeb() || Device::shared().supportsRenderTarget(format);
-}
-
-struct QuadVertex
-{
-    float position[2];
-    float uv[2];
-};
-
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void runFrame(std::function<void(Frame&)> draw)
-{
-    auto view = FrameRunner {};
-    view.draw = std::move(draw);
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-    view.renderToImage(1.f);
 }
 
 // ---------------------------------------------------------------------------
@@ -377,7 +336,7 @@ RenderPipeline makePipeline(const ShaderLibrary& library,
     descriptor.blendMode = blend;
     descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
     descriptor.vertexLayout.attribute(VertexFormat::Float2, 8);
-    descriptor.vertexLayout.stride = sizeof(QuadVertex);
+    descriptor.vertexLayout.stride = sizeof(TexturedQuadVertex);
 
     return Device::shared().makeRenderPipeline(descriptor);
 }
@@ -408,7 +367,7 @@ Vector<std::uint8_t> drawInto(const RenderPipeline& pipeline,
                               int draws = 1)
 {
     auto target = makeTexture(targetFormat, width, height, nullptr, true);
-    auto quad = Device::shared().makeBuffer(fullQuad, sizeof(fullQuad));
+    auto quad = Device::shared().makeBuffer(fullTexturedQuad, sizeof(fullTexturedQuad));
 
     auto bytes = Vector<std::uint8_t> {};
 
@@ -719,7 +678,7 @@ auto tFormatTraits = test("Formats/everyFormatDescribesItself") = []
 
 auto tFormatRoundTrip = test("Formats/everyNewFormatUploadsAndReadsBack") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     for (const auto format: newUncompressed)
@@ -774,7 +733,7 @@ auto tFormatRoundTrip = test("Formats/everyNewFormatUploadsAndReadsBack") = []
 
 auto tFormatSrgbSample = test("Formats/srgbIsDecodedWhenSampled") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto library = makeLibrary(sampleTwins(0));
@@ -816,7 +775,7 @@ auto tFormatSrgbSample = test("Formats/srgbIsDecodedWhenSampled") = []
 
 auto tFormatSrgbFilter = test("Formats/srgbIsDecodedBeforeTheFilter") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     // Halfway between a black texel and a white one: 0.5 when the sampler
@@ -844,7 +803,7 @@ auto tFormatSrgbFilter = test("Formats/srgbIsDecodedBeforeTheFilter") = []
 
 auto tFormatPackedSample = test("Formats/sixteenBitAndPackedFormatsSample") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto library = makeLibrary(sampleTwins(0));
@@ -914,7 +873,7 @@ auto tFormatPackedSample = test("Formats/sixteenBitAndPackedFormatsSample") = []
 
 auto tFormatIntegerRead = test("Formats/integerFormatsReadAsIntegers") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto uintLibrary = makeLibrary(mslReadIntegers("uint"),
@@ -982,7 +941,7 @@ auto tFormatIntegerRead = test("Formats/integerFormatsReadAsIntegers") = []
 
 auto tFormatFloatTargets = test("Formats/aPassDrawsIntoEachNewFloatFormat") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto library = makeLibrary(mslFlat("float4", "float4(0.25, 0.5, 0.75, 1.0)"),
@@ -1025,7 +984,7 @@ auto tFormatFloatTargets = test("Formats/aPassDrawsIntoEachNewFloatFormat") = []
 
 auto tFormatSrgbBlend = test("Formats/srgbTargetsBlendInLinearLight") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     // Two additive draws of 0.25 over a clear of 0: 0.5 in light, stored as
@@ -1058,7 +1017,7 @@ auto tFormatSrgbBlend = test("Formats/srgbTargetsBlendInLinearLight") = []
 
 auto tFormatIntegerTargets = test("Formats/aPassWritesEachIntegerFormat") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto uintLibrary = makeLibrary(mslFlat("uint4", "uint4(7, 100, 200, 250)"),
@@ -1260,7 +1219,7 @@ Vector<std::uint8_t> writeWithKernel(const ComputePipeline& pipeline,
 auto tFormatKernelAnswers =
     test("Formats/theDeviceSaysWhichNewFormatsAKernelWrites") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto& device = Device::shared();
@@ -1305,7 +1264,7 @@ auto tFormatKernelAnswers =
 
 auto tFormatDeviceAnswers = test("Formats/theDeviceSaysWhichFormatsItTakes") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto& device = Device::shared();
@@ -1352,7 +1311,7 @@ auto tFormatDeviceAnswers = test("Formats/theDeviceSaysWhichFormatsItTakes") = [
 
 auto tFormatKernelWrites = test("Formats/aKernelWritesTheNewFormats") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     for (const auto& written: kernelFloatFormats)
@@ -1510,7 +1469,7 @@ void writeBC7(std::uint8_t* block)
 
 auto tFormatBlocks = test("Formats/theNewBlockFormatsDecode") = []
 {
-    if (!canTest() || !Device::shared().supportsBlockCompression())
+    if (!hasDevice() || !Device::shared().supportsBlockCompression())
         return;
 
     auto library = makeLibrary(sampleTwins(0));
@@ -1764,7 +1723,7 @@ auto tFormatCpuChains = test("Formats/theCpuChainAveragesTheNewFormats") = []
 auto tFormatGpuSrgbChain =
     test("Formats/theGpuChainOfAnSrgbTextureAveragesLight") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     // Through `mipmapped` (the CPU chain) and through generateMipmaps (the
@@ -1882,7 +1841,7 @@ const std::uint32_t rgb9e5Texels[] = {
 auto tFormatSharedExponentRoundTrip =
     test("Formats/rgb9e5UploadsReadsBackAndIsNoTarget") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto bytes = Vector<std::uint8_t> {};
@@ -1935,7 +1894,7 @@ auto tFormatSharedExponentRoundTrip =
 
 auto tFormatSharedExponentSample = test("Formats/rgb9e5SamplesAsItsDecode") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto library = makeLibrary(sampleTwins(0));
@@ -2015,7 +1974,7 @@ auto tFormatSharedExponentChain =
         }
     }
 
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     // Through `mipmapped`: a 2x2 of the first two texels twice over keeps the

@@ -43,30 +43,6 @@ namespace
 constexpr auto viewWidth = 8;
 constexpr auto viewHeight = 4;
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace StencilTests
-
-EACP_SHADER_VALUE(StencilTests::QuadVertex, Float2)
-
-namespace StencilTests
-{
-namespace
-{
-// Counter-clockwise in clip space - the space setPosition writes, with y up -
-// so these are front faces under eacp's convention. See CullMode's note.
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 constexpr QuadVertex leftQuad[] = {
     {{-1.f, -1.f}},
     {{0.f, -1.f}},

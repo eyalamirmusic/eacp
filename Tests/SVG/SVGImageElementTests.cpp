@@ -1,9 +1,7 @@
-#include <eacp/Core/Maths/Maths.h>
+#include "Common.h"
+
 #include <eacp/Core/Utils/Base64.h>
 #include <eacp/GPU/Device/Device.h>
-#include <eacp/SVG/SVG.h>
-
-#include <NanoTest/NanoTest.h>
 
 #include "../Pixels.h"
 
@@ -86,15 +84,7 @@ std::string patternOfQuadrants()
 
 int imageCount(const std::string& body)
 {
-    auto root = SVG::parseXML(document(body));
-    auto component = SVG::SVGComponent {};
-
-    component.setBounds({0.f, 0.f, 40.f, 40.f});
-
-    if (root.has_value())
-        component.setDocument(*root);
-
-    return component.getImageCount();
+    return componentFor(document(body), 40.f, 40.f)->getImageCount();
 }
 } // namespace
 
@@ -215,7 +205,7 @@ auto tJpegPayload = test("SVGImageElement/decodesAJpegPayload") = []
 
     for (auto y = 0; y < 8; ++y)
         for (auto x = 0; x < 8; ++x)
-            source.set(x, y, {0.f, 0.f, 1.f, 1.f});
+            source.set(x, y, Graphics::Color::blue());
 
     auto bytes = source.toJpeg(1.f);
     auto encoded = Base64::encode({reinterpret_cast<const char*>(bytes.data()),

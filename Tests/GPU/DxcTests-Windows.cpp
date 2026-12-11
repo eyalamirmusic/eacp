@@ -20,16 +20,6 @@ using namespace eacp::GPU;
 
 namespace DxcTests
 {
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace DxcTests
-
-EACP_SHADER_VALUE(DxcTests::QuadVertex, Float2)
-
-namespace DxcTests
-{
 namespace
 {
 constexpr auto elementCount = 64;

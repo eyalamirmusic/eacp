@@ -31,19 +31,6 @@ struct ScaleKernel final : ComputeProgram
     EACP_SHADER(input, output, scale)
 };
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace ProgramGraphTests
-
-EACP_SHADER_VALUE(ProgramGraphTests::QuadVertex, Float2)
-
-namespace ProgramGraphTests
-{
-namespace
-{
 struct FlatColourProgram final : ShaderProgram
 {
     FlatColourProgram() { compile(); }

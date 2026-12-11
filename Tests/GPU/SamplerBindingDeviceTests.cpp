@@ -24,28 +24,6 @@ namespace SamplerBindingDeviceTests
 {
 namespace
 {
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace SamplerBindingDeviceTests
-
-EACP_SHADER_VALUE(SamplerBindingDeviceTests::QuadVertex, Float2)
-
-namespace SamplerBindingDeviceTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 constexpr auto stripWidth = 16;
 constexpr auto stripHeight = 4;
 
@@ -137,27 +115,6 @@ void prepareShader(Shader& shader)
                    pixelFormatFor(TextureFormat::RGBA32Float));
 }
 
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void runFrame(const std::function<void(Frame&)>& draw)
-{
-    auto view = FrameRunner {};
-    view.draw = draw;
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-    check(view.renderToImage(1.f).isValid());
-}
-
 // One draw of `shader` into `target`, read back as floats.
 template <typename Shader>
 Vector<float> drawAndRead(
@@ -181,7 +138,7 @@ Vector<float> drawAndRead(
         target.read(pixels.data());
     };
 
-    runFrame(draw);
+    check(runFrame(draw).isValid());
     return pixels;
 }
 
@@ -375,7 +332,7 @@ Vector<float> runKernel(
         output.read(values.data(), (std::int64_t) records * 16);
     };
 
-    runFrame(draw);
+    check(runFrame(draw).isValid());
     return values;
 }
 

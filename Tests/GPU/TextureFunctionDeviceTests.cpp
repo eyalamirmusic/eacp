@@ -25,36 +25,9 @@ namespace TextureFunctionDeviceTests
 {
 namespace
 {
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace TextureFunctionDeviceTests
-
-EACP_SHADER_VALUE(TextureFunctionDeviceTests::QuadVertex, Float2)
-
-namespace TextureFunctionDeviceTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
 bool canTestCubeArrays()
 {
-    return canTest() && Device::shared().supportsCubeArrays();
+    return hasDevice() && Device::shared().supportsCubeArrays();
 }
 
 bool near(float value, float expected)
@@ -78,11 +51,6 @@ int sliceGreen(int slice)
 std::uint32_t levelColour(int slice, int level)
 {
     return packRgba8(levelRed(level), sliceGreen(slice), 0);
-}
-
-int extent(int size, int level)
-{
-    return std::max(1, size >> level);
 }
 
 int slicesOf(TextureType kind, int layers)
@@ -116,14 +84,14 @@ Texture makeLevelled(TextureType kind,
     auto pixels = Vector<std::uint32_t> {};
     auto addLevel = [&](int slice, int level)
     {
-        for (auto i = 0; i < extent(width, level) * extent(height, level); ++i)
+        for (auto i = 0; i < mipExtent(width, level) * mipExtent(height, level); ++i)
             pixels.add(levelColour(slice, level));
     };
 
     if (kind == TextureType::ThreeD)
     {
         for (auto level = 0; level < levels; ++level)
-            for (auto image = 0; image < extent(depth, level); ++image)
+            for (auto image = 0; image < mipExtent(depth, level); ++image)
                 addLevel(image, level);
     }
     else
@@ -181,27 +149,6 @@ Vector<float> runKernel(Kernel& kernel, int records)
     values.resize(records * 4);
     output.read(values.data(), (std::int64_t) records * 16);
     return values;
-}
-
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void runFrame(const std::function<void(Frame&)>& draw)
-{
-    auto view = FrameRunner {};
-    view.draw = draw;
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-    check(view.renderToImage(1.f).isValid());
 }
 
 // Twenty-three numbers: sizes at a level, level and layer counts.
@@ -523,7 +470,7 @@ Vector<float> runKernelInFrame(Kernel& kernel,
         output.read(values.data(), (std::int64_t) records * 16);
     };
 
-    runFrame(draw);
+    check(runFrame(draw).isValid());
     return values;
 }
 
@@ -767,7 +714,7 @@ auto tLevels = test("TextureFunctionDevice/sampleLevelReadsTheLevelNamed") = []
 
 auto tGrad = test("TextureFunctionDevice/sampleGradPicksTheLevelOfItsGradients") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto kernel = GradKernel {};
@@ -845,7 +792,7 @@ auto tGather =
 
 auto tLoads = test("TextureFunctionDevice/loadReadsLevelsLayersAndImages") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto gridDescriptor = TextureDescriptor {};
@@ -928,7 +875,7 @@ auto tBias = test("TextureFunctionDevice/sampleBiasMovesTheDerivedLevel") = []
             target.read(pixels.data());
         };
 
-        runFrame(draw);
+        check(runFrame(draw).isValid());
 
         const auto expected = Expected {byteToUnit((std::uint8_t) levelRed(bias)),
                                         byteToUnit((std::uint8_t) levelRed(bias)),
@@ -946,7 +893,7 @@ auto tBias = test("TextureFunctionDevice/sampleBiasMovesTheDerivedLevel") = []
 
 auto tPlane = test("TextureFunctionDevice/aDepthPlaneLoadsComparesAndGathers") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto target =
@@ -983,7 +930,7 @@ auto tPlane = test("TextureFunctionDevice/aDepthPlaneLoadsComparesAndGathers") =
 
 auto tCube = test("TextureFunctionDevice/aDepthCubeReadsEachFace") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto target =
@@ -1044,7 +991,7 @@ auto tCube = test("TextureFunctionDevice/aDepthCubeReadsEachFace") = []
         copy.read(pixels.data());
     };
 
-    runFrame(drawAndRead);
+    check(runFrame(drawAndRead).isValid());
     check(matches(pixels.data(), {faceDepth(2), 1.f, 0.f, 1.f}));
 };
 

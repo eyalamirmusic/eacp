@@ -7,6 +7,12 @@ namespace ImagePatterns
 using eacp::Graphics::Image;
 using eacp::Graphics::ImageData;
 
+inline Image
+    imageFromBytes(int width, int height, std::initializer_list<std::uint8_t> rgba)
+{
+    return Image(width, height, ImageData(rgba));
+}
+
 // Deterministic, fully opaque RGBA pattern. Opaque alpha keeps the PNG
 // round-trip byte-exact (no premultiplied-alpha precision loss).
 inline Image makeOpaquePattern(int width, int height)

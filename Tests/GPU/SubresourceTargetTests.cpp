@@ -28,11 +28,6 @@ struct ColorVertex
 
 static_assert(webgpuTextureBinding(1) == 18);
 
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
 RenderPipeline makePipeline(const ShaderSource& source, bool depth = false)
 {
     auto library = Device::shared().makeShaderLibrary(source);
@@ -83,27 +78,6 @@ Buffer makeQuad(std::uint32_t rgba, float z = 0.5f)
     return Device::shared().makeBuffer(vertices, sizeof(vertices));
 }
 
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void runFrame(std::function<void(Frame&)> draw)
-{
-    auto view = FrameRunner {};
-    view.draw = std::move(draw);
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-    view.renderToImage(1.f);
-}
-
 // A distinct opaque RGBA8 colour per image, as the bytes read back hold it.
 std::uint32_t imageColor(int image)
 {
@@ -111,15 +85,10 @@ std::uint32_t imageColor(int image)
            | ((std::uint32_t) ((image * 53 + 7) & 0xff) << 8);
 }
 
-int extent(int size, int level)
-{
-    return std::max(1, size >> level);
-}
-
 int imagesAt(const Texture& texture, int level)
 {
     return texture.kind() == TextureType::ThreeD
-               ? extent(texture.volumeDepth(), level)
+               ? mipExtent(texture.volumeDepth(), level)
                : texture.slices();
 }
 
@@ -150,24 +119,6 @@ void clearEveryImage(Frame& frame, const Texture& texture)
         }
 }
 
-Vector<std::uint32_t> readImage(const Texture& texture, int level, int slice)
-{
-    const auto volume = texture.kind() == TextureType::ThreeD;
-
-    auto region = TextureRegion::wholeLevel(level, volume ? 0 : slice);
-
-    if (volume)
-    {
-        region.origin.z = slice;
-        region.size.depth = 1;
-    }
-
-    auto values = Vector<std::uint32_t> {};
-    values.resize((std::size_t) (extent(texture.width(), level)
-                                 * extent(texture.height(), level)));
-    texture.readSubresource(region, values.data());
-    return values;
-}
 
 bool isFilledWith(const Vector<std::uint32_t>& values, std::uint32_t expected)
 {
@@ -192,7 +143,7 @@ bool othersUntouched(const Texture& texture, int drawnLevel, int drawnSlice)
 
             const auto expected = imageColor(imageIndex(texture, level, slice));
 
-            if (!isFilledWith(readImage(texture, level, slice), expected))
+            if (!isFilledWith(readLevel(texture, level, slice), expected))
                 return false;
         }
 
@@ -259,7 +210,7 @@ void drawInto(const Texture& texture, int level, int slice, bool depth = false)
             }
         });
 
-    check(passWidth == extent(texture.width(), level));
+    check(passWidth == mipExtent(texture.width(), level));
 }
 } // namespace
 
@@ -271,7 +222,7 @@ auto tSubresourceComputeBindings = test("Subresource/computeTextureBindings") = 
 
 auto tSubresourceRenderLevel = test("Subresource/aPassRendersIntoOneLevel") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto texture =
@@ -284,14 +235,14 @@ auto tSubresourceRenderLevel = test("Subresource/aPassRendersIntoOneLevel") = []
 
     drawInto(texture, 1, 0);
 
-    check(isFilledWith(readImage(texture, 1, 0), drawnColor));
+    check(isFilledWith(readLevel(texture, 1, 0), drawnColor));
     check(othersUntouched(texture, 1, 0));
 };
 
 auto tSubresourceRenderLevelDepth =
     test("Subresource/theDepthPlaneFollowsTheLevel") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto descriptor = describeTarget(TextureType::TwoD, 8, 2);
@@ -306,13 +257,13 @@ auto tSubresourceRenderLevelDepth =
 
     drawInto(texture, 1, 0, true);
 
-    check(isFilledWith(readImage(texture, 1, 0), nearColor));
+    check(isFilledWith(readLevel(texture, 1, 0), nearColor));
     check(othersUntouched(texture, 1, 0));
 };
 
 auto tSubresourceRenderLayer = test("Subresource/aPassRendersIntoOneLayer") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto texture = Device::shared().makeTexture(
@@ -325,7 +276,7 @@ auto tSubresourceRenderLayer = test("Subresource/aPassRendersIntoOneLayer") = []
 
     drawInto(texture, 0, 2);
 
-    check(isFilledWith(readImage(texture, 0, 2), drawnColor));
+    check(isFilledWith(readLevel(texture, 0, 2), drawnColor));
     check(othersUntouched(texture, 0, 2));
 };
 
@@ -334,7 +285,7 @@ auto tSubresourceRenderLayer = test("Subresource/aPassRendersIntoOneLayer") = []
 auto tSubresourceRenderCubeFace =
     test("Subresource/aPassRendersIntoACubeFaceAtALevel") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto descriptor = describeTarget(TextureType::Cube, 8, 2);
@@ -349,14 +300,14 @@ auto tSubresourceRenderCubeFace =
 
     drawInto(texture, 1, 4, true);
 
-    check(isFilledWith(readImage(texture, 1, 4), nearColor));
+    check(isFilledWith(readLevel(texture, 1, 4), nearColor));
     check(othersUntouched(texture, 1, 4));
 };
 
 auto tSubresourceRenderVolume =
     test("Subresource/aPassRendersIntoOneImageOfAVolume") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto texture = Device::shared().makeTexture(
@@ -369,7 +320,7 @@ auto tSubresourceRenderVolume =
 
     drawInto(texture, 1, 1);
 
-    check(isFilledWith(readImage(texture, 1, 1), drawnColor));
+    check(isFilledWith(readLevel(texture, 1, 1), drawnColor));
     check(othersUntouched(texture, 1, 1));
 
     auto withDepth = describeTarget(TextureType::ThreeD, 4, 1, 1, 4);
@@ -380,7 +331,7 @@ auto tSubresourceRenderVolume =
 
 auto tSubresourceLayered = test("Subresource/theVertexShaderPicksTheLayer") = []
 {
-    if (!canTest() || !Device::shared().supportsLayeredRendering())
+    if (!hasDevice() || !Device::shared().supportsLayeredRendering())
         return;
 
     constexpr auto layers = 4;
@@ -428,16 +379,16 @@ auto tSubresourceLayered = test("Subresource/theVertexShaderPicksTheLayer") = []
     const auto red = [](int fifths)
     { return 0xff000000u | (std::uint32_t) (fifths * 51); };
 
-    check(isFilledWith(readImage(texture, 0, 0), red(1)));
-    check(isFilledWith(readImage(texture, 0, 1), red(1)));
-    check(isFilledWith(readImage(texture, 0, 2), red(3)));
-    check(isFilledWith(readImage(texture, 0, 3), red(4)));
+    check(isFilledWith(readLevel(texture, 0, 0), red(1)));
+    check(isFilledWith(readLevel(texture, 0, 1), red(1)));
+    check(isFilledWith(readLevel(texture, 0, 2), red(3)));
+    check(isFilledWith(readLevel(texture, 0, 3), red(4)));
 };
 
 auto tSubresourceRefusals =
     test("Subresource/aPassRefusesImagesTheTextureLacks") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto array = Device::shared().makeTexture(
@@ -493,7 +444,7 @@ auto tSubresourceRefusals =
 auto tSubresourceComputeLevels =
     test("Subresource/aKernelReadsOneLevelAndWritesTheNext") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto descriptor = TextureDescriptor {};
@@ -548,11 +499,11 @@ auto tSubresourceComputeLevels =
                     pass.setInputTextureLevel(texture, 0, level - 1);
 
                 pass.setOutputTextureLevel(texture, 1, level);
-                pass.dispatch(extent(4, level), extent(4, level));
+                pass.dispatch(mipExtent(4, level), mipExtent(4, level));
             }
         });
 
-    const auto levelOne = readImage(texture, 1, 0);
+    const auto levelOne = readLevel(texture, 1, 0);
     const std::uint32_t expectedOne[] = {
         0xff000000u | 40, 0xff000000u | 80, 0xff000000u | 120, 0xff000000u | 160};
 
@@ -562,15 +513,15 @@ auto tSubresourceComputeLevels =
         check(isFilledWith(Vector<std::uint32_t> {levelOne[(std::size_t) index]},
                            expectedOne[index]));
 
-    check(isFilledWith(readImage(texture, 2, 0), 0xff000000u | 100));
-    check(readImage(texture, 0, 0) == levelZero);
+    check(isFilledWith(readLevel(texture, 2, 0), 0xff000000u | 100));
+    check(readLevel(texture, 0, 0) == levelZero);
 };
 
 // A box of one volume's images into another's, z offsets on both sides, and
 // the whole-texture copy reaching every image of every level.
 auto tSubresourceVolumeCopy = test("Subresource/aCopyMovesABoxOfImages") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     constexpr auto size = 4;
@@ -635,7 +586,7 @@ auto tSubresourceVolumeCopy = test("Subresource/aCopyMovesABoxOfImages") = []
 
 auto tSubresourceSliceRangeCopy = test("Subresource/aCopyMovesARunOfLayers") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     constexpr auto layers = 4;
