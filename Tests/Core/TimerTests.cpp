@@ -52,7 +52,7 @@ auto tDestructionStopsTicking = test("Timer/destructionStopsTicking") = []
     }
 
     auto afterStopping = ticks;
-    runEventLoopUntil([] { return false; }, eacp::Time::MS {100});
+    eacp::Threads::runEventLoopFor(eacp::Time::MS {100});
 
     check(ticks == afterStopping);
 };
