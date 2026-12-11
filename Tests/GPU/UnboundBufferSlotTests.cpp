@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "Common.h"
 
 #include <cstdint>
@@ -26,19 +27,6 @@ struct Params
     std::uint32_t count;
 };
 
-Buffer makeFilled(float first, float step)
-{
-    auto values = Vector<float> {};
-
-    for (auto i = 0; i < count; ++i)
-        values.add(first + step * (float) i);
-
-    return Buffer {Device::shared(),
-                   values.data(),
-                   (std::int64_t) sizeof(float) * count,
-                   BufferUsage::Storage};
-}
-
 ComputePipeline makePipeline()
 {
     auto source = nativeComputeShaderSource("UnboundBufferSlot/unbound")
@@ -51,8 +39,8 @@ ComputePipeline makePipeline()
 Vector<float> runWithOnlyTheUsedSlotsBound()
 {
     auto pipeline = makePipeline();
-    auto source = makeFilled(1.f, 1.f);
-    auto target = makeFilled(-1.f, 0.f);
+    auto source = storageBufferOf(ramp(count, 1.f));
+    auto target = storageBufferOf(filled(count, -1.f));
 
     auto commands = Device::shared().makeCommandBuffer();
 
@@ -68,11 +56,7 @@ Vector<float> runWithOnlyTheUsedSlotsBound()
 
     commands.commit();
 
-    auto values = Vector<float> {};
-    values.resize(count);
-    target.read(values.data(), (std::int64_t) sizeof(float) * count);
-
-    return values;
+    return readBack<float>(target, count);
 }
 
 bool matchesExpected(const Vector<float>& values)

@@ -448,6 +448,8 @@ struct HostParticle
     float mass = 0.f;
     float velocity[2] {};
     std::uint32_t flags = 0u;
+
+    bool operator==(const HostParticle&) const = default;
 };
 
 HostParticle movedParticle(int i, float massAdded)
@@ -457,14 +459,6 @@ HostParticle movedParticle(int i, float massAdded)
             (1.f + f * 0.25f) * 0.5f + massAdded,
             {-f, 0.5f},
             (std::uint32_t) i * 2u | 1u};
-}
-
-bool isSameParticle(const HostParticle& a, const HostParticle& b)
-{
-    return a.position[0] == b.position[0] && a.position[1] == b.position[1]
-           && a.position[2] == b.position[2] && a.mass == b.mass
-           && a.velocity[0] == b.velocity[0] && a.velocity[1] == b.velocity[1]
-           && a.flags == b.flags;
 }
 
 std::string describeParticle(const HostParticle& p)
@@ -506,7 +500,7 @@ void checkParticles(
                                      written.template get<&Particle::flags>(i)};
             auto expected = expectedAt(i);
 
-            if (isSameParticle(got, expected))
+            if (got == expected)
                 continue;
 
             if (wrong++ == 0)

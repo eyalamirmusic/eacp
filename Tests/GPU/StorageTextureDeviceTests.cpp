@@ -474,8 +474,7 @@ auto tLayers =
     constexpr auto layerCount = 3;
     const auto shape = Shape {TextureType::TwoDArray, layerCount};
 
-    auto tallySeed = Vector<std::uint32_t> {};
-    tallySeed.resize(texelsPerImage * layerCount, 4u);
+    auto tallySeed = filled(texelsPerImage * layerCount, 4u);
 
     auto layers = makeTexture(TextureFormat::RGBA32Float, shape);
     auto tally = makeTexture(TextureFormat::R32Uint, shape, tallySeed.data());
@@ -511,8 +510,7 @@ auto tVolume =
     constexpr auto depth = 2;
     const auto shape = Shape {TextureType::ThreeD, 1, depth};
 
-    auto depthSeed = Vector<float> {};
-    depthSeed.resize(texelsPerImage * depth, 0.25f);
+    auto depthSeed = filled(texelsPerImage * depth, 0.25f);
 
     auto colours = makeTexture(TextureFormat::RGBA8Unorm, shape);
     auto depths = makeTexture(TextureFormat::R32Float, shape, depthSeed.data());

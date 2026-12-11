@@ -114,10 +114,23 @@ inline void expectGlslCompiles(
 // The `.../runs` cases dispatch the same graph on the CPU executor.
 
 template <typename T>
-eacp::Vector<T> filledWith(int count, T value)
+eacp::Vector<T> filled(int count, T value)
 {
     auto values = eacp::Vector<T> {};
     values.resize(count, value);
+    return values;
+}
+
+// first, first + step, first + 2 * step, ...: distinct in every element, so a
+// value read from the wrong offset fails rather than matching anyway.
+template <typename T = float>
+eacp::Vector<T> ramp(int count, T first = T {0}, T step = T {1})
+{
+    auto values = eacp::Vector<T> {};
+
+    for (auto i = 0; i < count; ++i)
+        values.add(first + step * (T) i);
+
     return values;
 }
 

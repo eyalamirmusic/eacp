@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "Common.h"
 
 #include <cstdint>
@@ -32,19 +33,6 @@ bool hasHighSlots()
     return device.isValid() && device.maxComputeBufferSlots() > 15;
 }
 
-Buffer makeFilled(float first, float step)
-{
-    auto values = Vector<float> {};
-
-    for (auto i = 0; i < count; ++i)
-        values.add(first + step * (float) i);
-
-    return Buffer {Device::shared(),
-                   values.data(),
-                   (std::int64_t) sizeof(float) * count,
-                   BufferUsage::Storage};
-}
-
 ComputePipeline makeHighSlotPipeline()
 {
     auto source = nativeComputeShaderSource("ComputeBufferSlot/highSlots")
@@ -57,10 +45,10 @@ ComputePipeline makeHighSlotPipeline()
 Vector<float> runHighSlotKernel(bool bindPastTheEnd)
 {
     auto pipeline = makeHighSlotPipeline();
-    auto low = makeFilled(1.f, 1.f);
-    auto high = makeFilled(100.f, 10.f);
-    auto result = makeFilled(-1.f, 0.f);
-    auto decoy = makeFilled(0.f, 0.f);
+    auto low = storageBufferOf(ramp(count, 1.f));
+    auto high = storageBufferOf(ramp(count, 100.f, 10.f));
+    auto result = storageBufferOf(filled(count, -1.f));
+    auto decoy = storageBufferOf(filled(count, 0.f));
 
     auto commands = Device::shared().makeCommandBuffer();
 
@@ -80,11 +68,7 @@ Vector<float> runHighSlotKernel(bool bindPastTheEnd)
 
     commands.commit();
 
-    auto values = Vector<float> {};
-    values.resize(count);
-    result.read(values.data(), (std::int64_t) sizeof(float) * count);
-
-    return values;
+    return readBack<float>(result, count);
 }
 
 bool matchesExpected(const Vector<float>& values)

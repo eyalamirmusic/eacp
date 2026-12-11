@@ -3,7 +3,6 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <limits>
 
 // unpackBFloat16x2, packBFloat16x2 and InputBuffer::readBFloat16: the bf16
@@ -41,20 +40,6 @@ namespace
 std::uint32_t packed(std::uint16_t low, std::uint16_t high)
 {
     return (std::uint32_t) low | ((std::uint32_t) high << 16);
-}
-
-float assembled(std::uint32_t word)
-{
-    auto value = 0.0f;
-    std::memcpy(&value, &word, sizeof(value));
-    return value;
-}
-
-std::uint32_t bitsOf(float value)
-{
-    auto word = std::uint32_t {};
-    std::memcpy(&word, &value, sizeof(word));
-    return word;
 }
 
 // The reference: the shader helper's C++ twin rather than bfloat16ToFloat,
@@ -371,7 +356,7 @@ void checkRoundTrip(const Vector<float>& result,
 {
     for (auto i = 0; i < words.size(); ++i)
     {
-        auto word = bitsOf(result[i]);
+        auto word = wordOf(result[i]);
 
         check(bfloat16Matches((std::uint16_t) (word & 0xffffu),
                               (std::uint16_t) (words[i] & 0xffffu)),
@@ -419,7 +404,7 @@ auto tHostHelpers = test("PackedBFloat16/hostHelpersAreTheSameEncoding") = []
 
     // A signalling NaN is quieted rather than turned into an infinity, which is
     // what rounding one would do.
-    check(isBFloat16NaN(bfloat16FromFloat(assembled(0x7f800001u))));
+    check(isBFloat16NaN(bfloat16FromFloat(std::bit_cast<float>(0x7f800001u))));
 };
 
 auto tUnpack = test("PackedBFloat16/unpacksEveryBFloat16Class") = []
@@ -634,7 +619,7 @@ auto tBFloat16Narrowing = test("PackedBFloat16/narrowsToNearestEvenEverywhere") 
     auto ties = 0;
 
     for (auto value: narrowingValues)
-        if ((bitsOf(value) & 0xffffu) == 0x8000u)
+        if ((wordOf(value) & 0xffffu) == 0x8000u)
             ++ties;
 
     check(ties > 0);
@@ -658,7 +643,7 @@ auto tBFloat16Narrowing = test("PackedBFloat16/narrowsToNearestEvenEverywhere") 
 
                  for (auto i = 0; i < count; ++i)
                  {
-                     auto word = bitsOf(result[i]);
+                     auto word = wordOf(result[i]);
 
                      check(bfloat16Matches((std::uint16_t) (word & 0xffffu),
                                            narrowed(values[i * 2])),

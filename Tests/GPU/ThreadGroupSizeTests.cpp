@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "CpuCrossCheck.h"
 
 // The threadgroup a kernel asked for, on the device.
@@ -182,25 +183,6 @@ struct WideConsumeKernel final : ComputeProgram
 
 constexpr auto untouched = -1.f;
 
-Buffer makeOutput(int count)
-{
-    auto blank = Vector<float> {};
-    blank.assign(count, untouched);
-
-    return Buffer {Device::shared(),
-                   blank.data(),
-                   (int) sizeof(float) * count,
-                   BufferUsage::Storage};
-}
-
-Vector<float> readAll(const Buffer& buffer, int count)
-{
-    auto values = Vector<float> {};
-    values.resize(count);
-    buffer.read(values.data(), (int) sizeof(float) * count);
-    return values;
-}
-
 template <typename Kernel>
 void expectLocalIdsWrap(Kernel& kernel, int count, int width)
 {
@@ -223,13 +205,8 @@ void expectLocalIdsWrap(Kernel& kernel, int count, int width)
 
 int countWritten(const Vector<float>& values)
 {
-    auto written = 0;
-
-    for (auto value: values)
-        if (value != untouched)
-            ++written;
-
-    return written;
+    return EA::Vectors::countIf(values,
+                                [](float value) { return value != untouched; });
 }
 } // namespace
 
@@ -364,15 +341,12 @@ auto tIndirectDispatchUsesTheProgramsGroup =
     constexpr auto marked = 300;
     constexpr auto groups = (marked + wideGroup - 1) / wideGroup;
 
-    std::uint32_t initial[] = {0u, 1u, 1u, (std::uint32_t) marked};
+    const auto initial = Vector<std::uint32_t> {0u, 1u, 1u, (std::uint32_t) marked};
 
     auto onCpu = filled(capacity, untouched);
 
     {
-        auto words = Vector<std::uint32_t> {};
-
-        for (auto word: initial)
-            words.add(word);
+        auto words = initial;
 
         auto prepare = PrepareWideKernel {};
         auto prepareBindings = CpuCompute::Bindings {};
@@ -392,9 +366,8 @@ auto tIndirectDispatchUsesTheProgramsGroup =
     if (!device.isValid())
         return;
 
-    auto arguments =
-        device.makeBuffer(initial, sizeof(initial), BufferUsage::Storage);
-    auto output = makeOutput(capacity);
+    auto arguments = storageBufferOf(initial);
+    auto output = storageBufferOf(filled(capacity, untouched));
 
     auto prepare = PrepareWideKernel {};
     prepare.arguments = arguments;
@@ -420,7 +393,7 @@ auto tIndirectDispatchUsesTheProgramsGroup =
         commands.commit();
     }
 
-    auto onGpu = readAll(output, capacity);
+    auto onGpu = readBack<float>(output, capacity);
 
     check(countWritten(onGpu) == groups * wideGroup, "gpu");
     expectAgreement(onCpu, onGpu);

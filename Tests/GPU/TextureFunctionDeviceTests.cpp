@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "Common.h"
 
 #include <bit>
@@ -129,26 +130,14 @@ bool matches(const float* record, const Expected& expected)
 template <typename Kernel>
 Vector<float> runKernel(Kernel& kernel, int records)
 {
-    auto& device = Device::shared();
-    auto output =
-        device.makeBuffer((std::int64_t) records * 16, BufferUsage::Storage);
+    auto output = outputBuffer<float>(records * 4);
     kernel.output = output;
-    kernel.prepare(device);
+    kernel.prepare(Device::shared());
     check(kernel.pipeline().isValid());
 
-    auto commands = device.makeCommandBuffer();
+    dispatchAndWait(kernel, 1);
 
-    {
-        auto pass = commands.beginCompute();
-        pass.dispatch(kernel, 1);
-    }
-
-    commands.commit();
-
-    auto values = Vector<float> {};
-    values.resize(records * 4);
-    output.read(values.data(), (std::int64_t) records * 16);
-    return values;
+    return readBack<float>(output, records * 4);
 }
 
 // Twenty-three numbers: sizes at a level, level and layer counts.
@@ -438,38 +427,6 @@ void drawDepth(
 
     auto draw = [&](RenderPass& pass) { pass.draw(writer); };
     drawIntoSlice(frame, target, slice, draw);
-}
-
-template <typename Kernel>
-Vector<float> runKernelInFrame(Kernel& kernel,
-                               int records,
-                               const std::function<void(Frame&)>& before)
-{
-    auto& device = Device::shared();
-    auto output =
-        device.makeBuffer((std::int64_t) records * 16, BufferUsage::Storage);
-    kernel.output = output;
-    kernel.prepare(device);
-    check(kernel.pipeline().isValid());
-
-    auto values = Vector<float> {};
-    values.resize(records * 4);
-
-    auto draw = [&](Frame& frame)
-    {
-        before(frame);
-
-        {
-            auto pass = frame.beginCompute();
-            pass.dispatch(kernel, 1);
-        }
-
-        frame.flush();
-        output.read(values.data(), (std::int64_t) records * 16);
-    };
-
-    check(runFrame(draw).isValid());
-    return values;
 }
 
 // A 4x4 plane: 0.25 on its left half, 0.75 on its right.

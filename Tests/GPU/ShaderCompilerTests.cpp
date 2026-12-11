@@ -1,4 +1,5 @@
 #include "CodegenCommon.h"
+#include "DxcCommon.h"
 
 #include <eacp/Core/App/Args.h>
 #include <eacp/Core/Utils/Files.h>
@@ -664,27 +665,12 @@ auto tMetalFlagsFollowTheMinimumOs =
     check(!ShaderCompiler::Detail::isValidOsVersion("eleven"));
 };
 
-// The DXC release CMake/PrecompiledShaders.cmake unpacked, where the build
-// precompiles DXIL (Tests/GPU/CMakeLists.txt); nothing elsewhere.
-std::optional<FilePath> testDxcDirectory()
-{
-#ifdef EACP_TEST_DXC_DIRECTORY
-    return FilePath {EACP_TEST_DXC_DIRECTORY};
-#else
-    return std::nullopt;
-#endif
-}
-
 Vector<FilePath> blobsEndingWith(const Vector<FilePath>& blobs,
                                  std::string_view ending)
 {
-    auto matching = Vector<FilePath> {};
-
-    for (const auto& blob: blobs)
-        if (blob.fileName().ends_with(ending))
-            matching.add(blob);
-
-    return matching;
+    return EA::Vectors::filter(blobs,
+                               [ending](const FilePath& blob)
+                               { return blob.fileName().ends_with(ending); });
 }
 
 std::optional<Precompiled::D3D12Format> containerFormatOf(const FilePath& blob)

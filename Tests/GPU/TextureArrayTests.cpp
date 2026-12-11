@@ -291,16 +291,6 @@ std::uint32_t sliceColor(int slice)
     return texelValue(slice, 0, 0);
 }
 
-Vector<std::uint32_t> filled(int count, std::uint32_t value)
-{
-    auto values = Vector<std::uint32_t> {};
-
-    for (auto index = 0; index < count; ++index)
-        values.add(value);
-
-    return values;
-}
-
 Vector<std::uint32_t> levelTexels(int slice, int level, int count)
 {
     auto values = Vector<std::uint32_t> {};

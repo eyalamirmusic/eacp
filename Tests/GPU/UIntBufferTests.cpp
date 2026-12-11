@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "CpuCrossCheck.h"
 
 #include <eacp/GPU/Codegen/ShaderEmitter.h>
@@ -23,7 +24,6 @@ namespace UIntBufferTests
 {
 namespace
 {
-constexpr auto floatBytes = (int) sizeof(float);
 constexpr auto uintBytes = (int) sizeof(std::uint32_t);
 
 // The four ids the gather test looks up: the first two rows of the table, and
@@ -174,53 +174,6 @@ struct RereadKernel final : ComputeProgram
 
     EACP_SHADER(output)
 };
-
-Buffer makeUInts(const Vector<std::uint32_t>& values)
-{
-    return Buffer {Device::shared(),
-                   values.data(),
-                   uintBytes * values.size(),
-                   BufferUsage::Storage};
-}
-
-Buffer makeFilledUInts(int elements, std::uint32_t value)
-{
-    auto values = Vector<std::uint32_t> {};
-    values.assign(elements, value);
-    return makeUInts(values);
-}
-
-Buffer makeFloats(const Vector<float>& values)
-{
-    return Buffer {Device::shared(),
-                   values.data(),
-                   floatBytes * values.size(),
-                   BufferUsage::Storage};
-}
-
-Buffer makeFilledFloats(int elements, float value)
-{
-    auto values = Vector<float> {};
-    values.assign(elements, value);
-    return makeFloats(values);
-}
-
-Vector<std::uint32_t> readUInts(const Buffer& buffer, int elements)
-{
-    auto values = Vector<std::uint32_t> {};
-    values.resize(elements);
-    buffer.read(values.data(), uintBytes * elements);
-    return values;
-}
-
-Vector<float> readFloats(const Buffer& buffer, int elements)
-{
-    auto values = Vector<float> {};
-    values.resize(elements);
-    buffer.read(values.data(), floatBytes * elements);
-    return values;
-}
-
 } // namespace
 
 // Ids read as integers index a table directly, with no bitcast on the way in
@@ -300,10 +253,7 @@ auto tOneKernelHandsIdsToTheNext =
 {
     constexpr auto threads = 64;
 
-    auto rows = Vector<float> {};
-
-    for (auto i = 0; i < threads; ++i)
-        rows.add((float) i * 0.5f);
+    auto rows = ramp(threads, 0.f, 0.5f);
 
     auto expectGathered = [&](const Vector<float>& values, const char* backend)
     {
@@ -335,9 +285,9 @@ auto tOneKernelHandsIdsToTheNext =
     if (!device.isValid())
         return;
 
-    auto ids = makeFilledUInts(threads, 0u);
-    auto table = makeFloats(rows);
-    auto output = makeFilledFloats(threads, -1.0f);
+    auto ids = storageBufferOf(filled(threads, 0u));
+    auto table = storageBufferOf(rows);
+    auto output = storageBufferOf(filled(threads, -1.0f));
 
     auto write = IdKernel {};
     write.ids = ids;
@@ -363,7 +313,7 @@ auto tOneKernelHandsIdsToTheNext =
 
     commands.commit();
 
-    expectGathered(readFloats(output, threads), "gpu");
+    expectGathered(readBack<float>(output, threads), "gpu");
 };
 
 // The counters an atomic kernel left behind, read by a later kernel as plain
@@ -405,8 +355,8 @@ auto tAtomicStorageReadsBackAsUInts =
     if (!device.isValid())
         return;
 
-    auto counts = makeFilledUInts(bins, 0u);
-    auto output = makeFilledUInts(bins, 0u);
+    auto counts = storageBufferOf(filled(bins, 0u));
+    auto output = storageBufferOf(filled(bins, 0u));
 
     auto bin = BinKernel {};
     bin.counts = counts;
@@ -431,7 +381,7 @@ auto tAtomicStorageReadsBackAsUInts =
 
     commands.commit();
 
-    auto onGpu = readUInts(output, bins);
+    auto onGpu = readBack<std::uint32_t>(output, bins);
 
     expectEvenBins(onGpu, "gpu");
     expectAgreement(onCpu, onGpu);

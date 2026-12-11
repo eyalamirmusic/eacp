@@ -331,7 +331,7 @@ auto tSimdMatrixRuns = test("SimdMatrix/eachBackendSpellsItsOwnWay/runs") = []
     for (auto i = 0; i < written; ++i)
         a.add(scattered(i));
 
-    auto output = filledWith(written + 8, -1.f);
+    auto output = filled(written + 8, -1.f);
 
     auto bindings = CpuCompute::Bindings {};
     bindings.set(kernel.a, a);
@@ -389,7 +389,7 @@ auto tSimdMatrixHasNoGuardRuns =
     for (auto i = 0; i < count; ++i)
         a.add(scattered(i));
 
-    auto output = filledWith(room + 8, -1.f);
+    auto output = filled(room + 8, -1.f);
 
     auto bindings = CpuCompute::Bindings {};
     bindings.set(kernel.a, a);
@@ -535,7 +535,7 @@ void checkPackedRuns(SimdMatrixElement element)
         weights.add(std::bit_cast<float>(bits));
     }
 
-    auto output = filledWith(2 * 64 + 8, -1.f);
+    auto output = filled(2 * 64 + 8, -1.f);
 
     auto bindings = CpuCompute::Bindings {};
     bindings.set(kernel.weights, weights);

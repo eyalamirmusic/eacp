@@ -301,39 +301,6 @@ struct CompareShader final : ShaderProgram
     EACP_SHADER(depth, shadow, plain)
 };
 
-template <typename Kernel>
-Vector<float> runKernel(
-    Kernel& kernel,
-    int records,
-    const std::function<void(Frame&)>& before = [](Frame&) {})
-{
-    auto& device = Device::shared();
-    auto output =
-        device.makeBuffer((std::int64_t) records * 16, BufferUsage::Storage);
-    kernel.output = output;
-    kernel.prepare(device);
-    check(kernel.pipeline().isValid());
-
-    auto values = Vector<float> {};
-    values.resize(records * 4);
-
-    auto draw = [&](Frame& frame)
-    {
-        before(frame);
-
-        {
-            auto pass = frame.beginCompute();
-            pass.dispatch(kernel, 1);
-        }
-
-        frame.flush();
-        output.read(values.data(), (std::int64_t) records * 16);
-    };
-
-    check(runFrame(draw).isValid());
-    return values;
-}
-
 constexpr auto levelledSize = 8;
 constexpr auto levelledLevels = 4;
 
@@ -617,7 +584,7 @@ auto tLevels = test("SamplerBindingDevice/aKernelsSamplerClampsTheLevelItReads")
     auto readThrough = [&](const SamplerDescriptor& descriptor)
     {
         kernel.through = makeSampler(descriptor);
-        return runKernel(kernel, 3);
+        return runKernelInFrame(kernel, 3);
     };
 
     const auto unclamped = readThrough(mipmapped());
@@ -669,11 +636,11 @@ auto tGather = test("SamplerBindingDevice/aKernelsGatherWrapsAsItsSamplerSays") 
 
     kernel.through =
         makeSampler(samplerWith(SamplerFilter::Nearest, SamplerAddressMode::Repeat));
-    const auto repeated = runKernel(kernel, 1);
+    const auto repeated = runKernelInFrame(kernel, 1);
 
     kernel.through = makeSampler(
         samplerWith(SamplerFilter::Nearest, SamplerAddressMode::ClampToEdge));
-    const auto clamped = runKernel(kernel, 1);
+    const auto clamped = runKernelInFrame(kernel, 1);
 
     check(matches(repeated.data(), {unorm(20), unorm(10), unorm(30), unorm(40)}));
     check(matches(clamped.data(), {unorm(10), unorm(10), unorm(10), unorm(10)}));
@@ -694,10 +661,10 @@ auto tKernelCompare =
     auto drawPlane = [&](Frame& frame) { plane.draw(frame); };
 
     kernel.shadow = makeSampler(comparing(CompareFunction::Less));
-    const auto less = runKernel(kernel, 2, drawPlane);
+    const auto less = runKernelInFrame(kernel, 2, drawPlane);
 
     kernel.shadow = makeSampler(comparing(CompareFunction::Greater));
-    const auto greater = runKernel(kernel, 2, drawPlane);
+    const auto greater = runKernelInFrame(kernel, 2, drawPlane);
 
     check(matches(less.data(), {0.f, 1.f, 0.25f, 1.f}));
     check(matches(less.data() + 4, {0.f, 1.f, 1.f, 0.f}));

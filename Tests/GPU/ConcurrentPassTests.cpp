@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "Common.h"
 
 // A pass whose dispatches may overlap, and the barrier that orders the ones
@@ -85,33 +86,14 @@ float sliceBase(int index)
     return (float) (index * 1000);
 }
 
-Buffer makeFilled(int elements, float value)
-{
-    auto values = Vector<float> {};
-    values.assign(elements, value);
-
-    return Buffer {Device::shared(),
-                   values.data(),
-                   floatBytes * elements,
-                   BufferUsage::Storage};
-}
-
-Vector<float> readFloats(const Buffer& buffer, int elements)
-{
-    auto values = Vector<float> {};
-    values.resize(elements);
-    buffer.read(values.data(), floatBytes * elements);
-    return values;
-}
-
 // A ramp, doubled, then offset by one: 2i + 1 out of three dispatches that only
 // give that answer if each saw the one before it.
 struct Chain
 {
     Chain()
-        : stage(makeFilled(elementCount, -1.f))
-        , doubled(makeFilled(elementCount, -1.f))
-        , result(makeFilled(elementCount, -1.f))
+        : stage(storageBufferOf(filled(elementCount, -1.f)))
+        , doubled(storageBufferOf(filled(elementCount, -1.f)))
+        , result(storageBufferOf(filled(elementCount, -1.f)))
     {
         ramp.output = stage;
         ramp.base = 0.f;
@@ -141,7 +123,7 @@ struct Chain
 
     void checkResult() const
     {
-        auto values = readFloats(result, elementCount);
+        auto values = readBack<float>(result, elementCount);
 
         for (auto i = 0; i < elementCount; ++i)
             check(values[i] == 2.f * (float) i + 1.f);
@@ -210,7 +192,7 @@ auto tIndependentDispatchesAllLand =
         return;
 
     const auto stride = sliceStrideElements();
-    auto output = makeFilled(stride * sliceCount, -1.f);
+    auto output = storageBufferOf(filled(stride * sliceCount, -1.f));
 
     auto kernel = RampKernel {};
     kernel.prepare();
@@ -230,7 +212,7 @@ auto tIndependentDispatchesAllLand =
 
     commands.commit();
 
-    auto values = readFloats(output, stride * sliceCount);
+    auto values = readBack<float>(output, stride * sliceCount);
 
     for (auto index = 0; index < sliceCount; ++index)
         for (auto i = 0; i < sliceElements; ++i)
@@ -272,14 +254,14 @@ auto tNextPassSeesTheConcurrentPass =
     const auto stride = sliceStrideElements();
     const auto capacity = stride * sliceCount;
 
-    auto filled = makeFilled(capacity, -1.f);
-    auto doubled = makeFilled(capacity, -1.f);
+    auto ramped = storageBufferOf(filled(capacity, -1.f));
+    auto doubled = storageBufferOf(filled(capacity, -1.f));
 
     auto ramp = RampKernel {};
     ramp.prepare();
 
     auto scale = ScaleAddKernel {};
-    scale.input = filled;
+    scale.input = ramped;
     scale.output = doubled;
     scale.scale = 2.f;
     scale.bias = 0.f;
@@ -292,7 +274,7 @@ auto tNextPassSeesTheConcurrentPass =
 
         for (auto index = 0; index < sliceCount; ++index)
         {
-            ramp.output = slice(filled, index);
+            ramp.output = slice(ramped, index);
             ramp.base = sliceBase(index);
             pass.dispatch(ramp, sliceElements);
         }
@@ -305,7 +287,7 @@ auto tNextPassSeesTheConcurrentPass =
 
     commands.commit();
 
-    auto values = readFloats(doubled, capacity);
+    auto values = readBack<float>(doubled, capacity);
 
     for (auto index = 0; index < sliceCount; ++index)
         for (auto i = 0; i < sliceElements; ++i)

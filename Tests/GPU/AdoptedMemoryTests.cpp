@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "Common.h"
 
 #include <eacp/Core/Utils/Files.h>
@@ -69,18 +70,6 @@ void freePages(std::uint8_t* pages)
     ::operator delete(pages, pageAlignment());
 }
 
-// Distinct in every element, so bytes that arrived from the wrong offset are a
-// failed comparison rather than filler that matches anyway.
-Vector<float> ramp(int count)
-{
-    auto values = Vector<float> {};
-
-    for (auto i = 0; i < count; ++i)
-        values.add((float) i * 0.5f - 3.0f);
-
-    return values;
-}
-
 std::int64_t byteCountOf(const Vector<float>& values)
 {
     return (std::int64_t) values.size() * (std::int64_t) sizeof(float);
@@ -95,29 +84,18 @@ TemporaryFile writeScratchFile(const Vector<float>& values)
     return file;
 }
 
-Vector<float> doubledThrough(Device& device, const Buffer& input, int count)
+Vector<float> doubledThrough(const Buffer& input, int count)
 {
-    auto output = device.makeBuffer(
-        (std::int64_t) count * (std::int64_t) sizeof(float), BufferUsage::Storage);
+    auto output = outputBuffer<float>(count);
 
     auto kernel = DoubleKernel {};
     kernel.input = input;
     kernel.output = output;
     kernel.prepare();
 
-    auto commands = device.makeCommandBuffer();
+    dispatchAndWait(kernel, count);
 
-    {
-        auto pass = commands.beginCompute();
-        pass.dispatch(kernel, count);
-    }
-
-    commands.commit();
-
-    auto values = Vector<float>(count);
-    output.read(values.data(), (std::int64_t) count * (std::int64_t) sizeof(float));
-
-    return values;
+    return readBack<float>(output, count);
 }
 } // namespace
 
@@ -150,7 +128,7 @@ auto tBufferOverPagesReadsThem =
     if (!device.isValid())
         return;
 
-    const auto source = ramp(elementCount);
+    const auto source = ramp(elementCount, -3.f, 0.5f);
     const auto bytes = byteCountOf(source);
 
     auto* pages = allocatePages(bytes);
@@ -165,13 +143,9 @@ auto tBufferOverPagesReadsThem =
         check(buffer.isValid());
         check(buffer.size() == bytes);
 
-        auto values = Vector<float>(elementCount);
-        buffer.read(values.data(), bytes);
+        check(readBack<float>(buffer, elementCount) == source);
 
-        for (auto i = 0; i < elementCount; ++i)
-            check(values[i] == source[i]);
-
-        const auto doubled = doubledThrough(device, buffer, elementCount);
+        const auto doubled = doubledThrough(buffer, elementCount);
 
         for (auto i = 0; i < elementCount; ++i)
             check(doubled[i] == source[i] * 2.0f);
@@ -198,7 +172,7 @@ auto tAdoptedMemoryIsShared =
     if (!device.isValid() || !Buffer::canAdoptMemory(device))
         return;
 
-    const auto source = ramp(elementCount);
+    const auto source = ramp(elementCount, -3.f, 0.5f);
     const auto bytes = byteCountOf(source);
 
     auto* pages = allocatePages(bytes);
@@ -243,7 +217,7 @@ auto tMappedFileBecomesOneBuffer =
     if (!device.isValid())
         return;
 
-    const auto source = ramp(elementCount);
+    const auto source = ramp(elementCount, -3.f, 0.5f);
     const auto bytes = byteCountOf(source);
     const auto scratch = writeScratchFile(source);
 
@@ -278,24 +252,16 @@ auto tMappedFileBecomesOneBuffer =
     check(slice.isValid());
     check(sliceOffset % device.storageBufferOffsetAlignment() == 0);
 
-    auto output = device.makeBuffer(slice.bytes, BufferUsage::Storage);
+    auto output = outputBuffer<float>(sliceElements);
 
     auto kernel = DoubleKernel {};
     kernel.input = slice;
     kernel.output = output;
     kernel.prepare();
 
-    auto commands = device.makeCommandBuffer();
+    dispatchAndWait(kernel, sliceElements);
 
-    {
-        auto pass = commands.beginCompute();
-        pass.dispatch(kernel, sliceElements);
-    }
-
-    commands.commit();
-
-    auto values = Vector<float>(sliceElements);
-    output.read(values.data(), slice.bytes);
+    auto values = readBack<float>(output, sliceElements);
 
     for (auto i = 0; i < sliceElements; ++i)
         check(values[i] == source[sliceOffsetElements + i] * 2.0f);
