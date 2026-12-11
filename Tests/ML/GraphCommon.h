@@ -40,9 +40,7 @@ inline Bytes halves(std::initializer_list<float> values)
 
 inline Bytes zeroHalves(int count)
 {
-    auto bytes = Bytes {};
-    bytes.resize(count * 2, 0);
-    return bytes;
+    return Bytes(count * 2);
 }
 
 inline eacp::ML::Tensor zeroConstant(eacp::ML::Graph& graph,

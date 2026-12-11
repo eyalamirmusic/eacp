@@ -8,6 +8,8 @@
 #include <eacp/Core/Utils/StdPath.h>
 #include <eacp/ML/ML.h>
 
+#include <Miro/Reflection/ReflectEnum.h>
+
 #include <NanoTest/NanoTest.h>
 
 #include <TargetConditionals.h>
@@ -78,15 +80,13 @@ inline FilePath sharedCacheDirectory()
 
 inline Vector<std::string> entriesOf(const FilePath& directory)
 {
-    auto names = Vector<std::string> {};
-
     auto options = Files::DirectoryOptions {};
     options.includeHidden = true;
 
-    for (const auto& entry: Files::listDirectory(directory, options))
-        names.add(Files::filenameFromPath(entry.path.str()));
+    auto nameOf = [](const Files::DirectoryEntry& entry)
+    { return Files::filenameFromPath(entry.path.str()); };
 
-    return names;
+    return EA::Vectors::transform(Files::listDirectory(directory, options), nameOf);
 }
 
 inline Options optionsFor(ComputeUnits units, const FilePath& cacheDirectory)
@@ -99,19 +99,7 @@ inline Options optionsFor(ComputeUnits units, const FilePath& cacheDirectory)
 
 inline std::string nameOf(ComputeUnits units)
 {
-    switch (units)
-    {
-        case ComputeUnits::all:
-            return "all";
-        case ComputeUnits::cpuAndNeuralEngine:
-            return "cpuAndNeuralEngine";
-        case ComputeUnits::cpuAndGPU:
-            return "cpuAndGPU";
-        case ComputeUnits::cpu:
-            return "cpu";
-    }
-
-    return "?";
+    return std::string {Miro::enumToString(units)};
 }
 
 struct Errors
