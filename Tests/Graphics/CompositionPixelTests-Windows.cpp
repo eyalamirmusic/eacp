@@ -280,7 +280,7 @@ auto tHiddenViewStaysHidden =
             pixel = clientCenterPixel(hwnd);
             return isGreen(pixel);
         },
-        10);
+        Time::MS {500});
 
     if (turnedGreen)
         report("center", pixel);
