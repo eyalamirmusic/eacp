@@ -38,16 +38,11 @@ struct CallFixture
     WebView webView {};
     Window window {};
     WebViewBridge transport {webView};
-    bool ready = false;
 
     CallFixture()
     {
         window.setContentView(webView);
-        webView.addScriptMessageHandler(
-            "ready", [this](const std::string&) { ready = true; });
-        webView.loadHTML(callPageHtml);
-        check(Threads::runEventLoopUntil([this] { return ready; },
-                                         firstNavigationTimeout));
+        loadUntilReady(webView, callPageHtml);
     }
 };
 } // namespace

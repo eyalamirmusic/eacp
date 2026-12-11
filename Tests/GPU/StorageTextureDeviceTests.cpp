@@ -24,39 +24,12 @@ namespace StorageTextureDeviceTests
 {
 namespace
 {
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace StorageTextureDeviceTests
-
-EACP_SHADER_VALUE(StorageTextureDeviceTests::QuadVertex, Float2)
-
-namespace StorageTextureDeviceTests
-{
-namespace
-{
 constexpr auto side = 4;
 constexpr auto texelsPerImage = side * side;
 
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
 bool canReadWrite(TextureFormat format)
 {
-    return canTest() && Device::shared().supportsComputeReadWrite(format);
+    return hasDevice() && Device::shared().supportsComputeReadWrite(format);
 }
 
 struct Shape
@@ -357,27 +330,6 @@ struct ShowIds final : ShaderProgram
     EACP_SHADER(ids)
 };
 
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void runFrame(const std::function<void(Frame&)>& draw)
-{
-    auto view = FrameRunner {};
-    view.draw = draw;
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-    check(view.renderToImage(1.f).isValid());
-}
-
 bool near(float value, float expected, float tolerance = 1.5e-3f)
 {
     return Maths::nearlyEqual(value, expected, tolerance);
@@ -482,7 +434,7 @@ auto tReadModifyWriteIntegers =
 auto tWriteIntegers = test(
     "StorageTextureDevice/aKernelWritesEightBitUnsignedAndSixteenBitSigned") = []
 {
-    if (!canTest()
+    if (!hasDevice()
         || !Device::shared().supportsComputeWrite(TextureFormat::RGBA8Uint)
         || !Device::shared().supportsComputeWrite(TextureFormat::RG16Sint))
         return;
@@ -589,7 +541,7 @@ auto tVolume =
 auto tCubeFaces =
     test("StorageTextureDevice/aCubeIsWrittenAsTheArrayOfItsFaces") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto cube = makeTexture(TextureFormat::RGBA8Unorm, {TextureType::Cube});
@@ -613,7 +565,7 @@ auto tCubeFaces =
 auto tReadOnly =
     test("StorageTextureDevice/readOnlyStorageLoadsNeedNoComputeWrite") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto ids = Vector<std::uint32_t> {};
@@ -700,7 +652,7 @@ auto tQueries = test("StorageTextureDevice/dimensionsAndLayersOfEveryShape") = [
 auto tRefused =
     test("StorageTextureDevice/aFormatTheDeviceCannotReadAndWriteIsRefused") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto& device = Device::shared();
@@ -719,7 +671,7 @@ auto tRefused =
 auto tMemberFits =
     test("StorageTextureDevice/aMemberBindsOnlyItsFormatAndShape") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     constexpr auto plane = StorageTextureLayout {
@@ -744,7 +696,7 @@ auto tMemberFits =
 auto tFragmentRead =
     test("StorageTextureDevice/aFragmentShaderLoadsAReadStorageTexture") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto ids = Vector<std::uint32_t> {};
@@ -781,7 +733,7 @@ auto tFragmentRead =
         target.read(bytes.data());
     };
 
-    runFrame(draw);
+    check(runFrame(draw).isValid());
 
     for (auto i = 0; i < texelsPerImage; ++i)
         check(bytes[i * 4] == ids[i], std::to_string(i));

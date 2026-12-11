@@ -30,30 +30,7 @@ constexpr auto backLayerDepth = 0.75f;
 constexpr auto frontLayerDepth = 0.25f;
 constexpr auto farPlane = 1.f;
 
-struct QuadVertex
-{
-    float position[2];
-    float uv[2];
-};
-} // namespace
-} // namespace ShadowSamplingTests
-
-EACP_SHADER_VALUE(ShadowSamplingTests::QuadVertex, Float2)
-
-namespace ShadowSamplingTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
-constexpr QuadVertex leftHalf[] = {
+constexpr TexturedQuadVertex leftHalf[] = {
     {{-1.f, -1.f}, {0.f, 1.f}},
     {{0.f, -1.f}, {0.5f, 1.f}},
     {{-1.f, 1.f}, {0.f, 0.f}},
@@ -74,7 +51,7 @@ struct DepthWriter final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
+        auto position = vertexInput(&TexturedQuadVertex::position);
 
         setPosition(float4(position, depth, 1.f));
         setFragment(float4(depth, 0.f, 0.f, 1.f));
@@ -91,8 +68,8 @@ struct LayerReader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = vertexInput(&QuadVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
 
@@ -119,8 +96,8 @@ struct LayerCompareReader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = varying(vertexInput(&QuadVertex::uv));
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = varying(vertexInput(&TexturedQuadVertex::uv));
 
         setPosition(float4(position, 0.f, 1.f));
 
@@ -149,8 +126,8 @@ struct PlaneCompareReader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = vertexInput(&QuadVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
 
@@ -186,33 +163,12 @@ TextureDescriptor describeFloatTarget()
 template <typename Program>
 void prepareReader(Program& program)
 {
-    program.setVertices(fullQuad, 6);
+    program.setVertices(fullTexturedQuad, 6);
     program.prepare(1,
                     false,
                     PrimitiveTopology::Triangles,
                     BlendMode::None,
                     pixelFormatFor(TextureFormat::R32Float));
-}
-
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void runFrame(std::function<void(Frame&)> draw)
-{
-    auto view = FrameRunner {};
-    view.draw = std::move(draw);
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-    check(view.renderToImage(1.f).isValid());
 }
 
 // The two layers the file is about: the back one covered whole, the front one
@@ -224,7 +180,7 @@ struct Scene
               Device::shared().makeTexture(describeScene(TextureType::TwoDArray, 2)))
         , plane(Device::shared().makeTexture(describeScene(TextureType::TwoD, 1)))
     {
-        back.setVertices(fullQuad, 6);
+        back.setVertices(fullTexturedQuad, 6);
         back.depth = backLayerDepth;
 
         front.setVertices(leftHalf, 6);
@@ -280,7 +236,7 @@ Array<float, pixelCount> readThrough(Scene& scene, Program& reader)
     auto copy = Device::shared().makeTexture(describeFloatTarget());
     auto values = Array<float, pixelCount> {};
 
-    runFrame(
+    const auto image = runFrame(
         [&](Frame& frame)
         {
             scene.draw(frame);
@@ -296,6 +252,8 @@ Array<float, pixelCount> readThrough(Scene& scene, Program& reader)
             frame.flush();
             copy.read(values.data());
         });
+
+    check(image.isValid());
 
     return values;
 }
@@ -318,17 +276,12 @@ bool holdsHalves(const Array<float, pixelCount>& values, float left, float right
 
     return true;
 }
-
-bool canTest()
-{
-    return Device::shared().isValid();
-}
 } // namespace
 
 auto tEachLayerReadsAsWritten =
     test("ShadowSampling/aDepthArrayReadsEachLayerItWasDrawnInto") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto scene = Scene {};
@@ -354,7 +307,7 @@ auto tEachLayerReadsAsWritten =
 auto tCompareAgainstALayer =
     test("ShadowSampling/aComparisonIsOneInFrontOfTheStoredDepthAndZeroBehind") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto scene = Scene {};
@@ -387,7 +340,7 @@ auto tCompareAgainstALayer =
 auto tLinearCompareFilters =
     test("ShadowSampling/aLinearComparisonAcrossAnEdgeGivesAFraction") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto scene = Scene {};
@@ -413,7 +366,7 @@ auto tLinearCompareFilters =
 auto tCompareAgainstAPlane =
     test("ShadowSampling/aDepth2DComparesThroughTheSameSampling") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto scene = Scene {};

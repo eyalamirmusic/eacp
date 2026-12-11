@@ -2,6 +2,7 @@
 #import <objc/runtime.h>
 
 #include "Common.h"
+#include "CommonApple.h"
 
 // The AppKit half of OS file drops: a view that accepts them registers for file
 // URLs, and the dragging-destination methods hand the paths and the position to
@@ -73,11 +74,6 @@ struct DropView final : View
     eacp::Graphics::Point lastPosition;
 };
 
-NSView* nativeViewOf(View& view)
-{
-    return (__bridge NSView*) view.getHandle();
-}
-
 EacpTestDraggingInfo* dragOf(NSArray<NSString*>* paths, NSPoint location)
 {
     auto* pasteboard = [NSPasteboard pasteboardWithUniqueName];
@@ -105,7 +101,7 @@ id<NSDraggingInfo> asDraggingInfo(EacpTestDraggingInfo* info)
 auto tRegistersForFileURLs = test("FileDrop/acceptingRegistersForFileURLs") = []
 {
     auto view = View {};
-    auto* native = nativeViewOf(view);
+    auto* native = nsViewOf(view);
 
     check(![native.registeredDraggedTypes containsObject:NSPasteboardTypeFileURL]);
 
@@ -124,7 +120,7 @@ auto tDraggingReachesTheView =
     view.setBounds({0.f, 0.f, 200.f, 100.f});
     view.setAcceptsFileDrops();
 
-    auto* native = (NSView<NSDraggingDestination>*) nativeViewOf(view);
+    auto* native = (NSView<NSDraggingDestination>*) nsViewOf(view);
     auto* info = dragOf(@[ @"/tmp/kick one.wav", @"/tmp/snare.wav" ], {30.f, 40.f});
 
     check([native draggingEntered:asDraggingInfo(info)] == NSDragOperationCopy);

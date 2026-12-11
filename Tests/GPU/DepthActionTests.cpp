@@ -54,30 +54,6 @@ constexpr auto viewHeight = 4;
 constexpr auto nearDepth = 0.25f;
 constexpr auto farDepth = 0.75f;
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace DepthActionTests
-
-EACP_SHADER_VALUE(DepthActionTests::QuadVertex, Float2)
-
-namespace DepthActionTests
-{
-namespace
-{
-// Counter-clockwise in clip space - the space setPosition writes, with y up -
-// so these are front faces under eacp's convention.
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 constexpr QuadVertex leftQuad[] = {
     {{-1.f, -1.f}},
     {{0.f, -1.f}},
@@ -226,22 +202,12 @@ struct StencilView final : GPUView
 
 Graphics::Color centrePixel(GPUView& view)
 {
-    view.setBounds({0.f, 0.f, (float) viewWidth, (float) viewHeight});
-
-    auto image = view.renderToImage(1.f);
-    check(image.isValid());
-
-    return image.at(viewWidth / 2, viewHeight / 2);
+    return snapshotPixel(view, viewWidth, viewHeight, viewWidth / 2, viewHeight / 2);
 }
 
 Graphics::Color leftPixel(GPUView& view)
 {
-    view.setBounds({0.f, 0.f, (float) viewWidth, (float) viewHeight});
-
-    auto image = view.renderToImage(1.f);
-    check(image.isValid());
-
-    return image.at(viewWidth / 4, viewHeight / 2);
+    return snapshotPixel(view, viewWidth, viewHeight, viewWidth / 4, viewHeight / 2);
 }
 
 bool isBlue(const Graphics::Color& color)

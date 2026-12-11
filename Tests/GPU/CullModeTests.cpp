@@ -42,19 +42,6 @@ namespace
 constexpr auto viewWidth = 8;
 constexpr auto viewHeight = 4;
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace CullModeTests
-
-EACP_SHADER_VALUE(CullModeTests::QuadVertex, Float2)
-
-namespace CullModeTests
-{
-namespace
-{
 // The left half of the frame, wound counter-clockwise in clip space - the space
 // setPosition writes, with y up - so it is the front face: bottom left, bottom
 // right, top left. CullMode::Back keeps it and CullMode::Front does not.

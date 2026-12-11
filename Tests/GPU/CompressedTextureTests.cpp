@@ -42,30 +42,6 @@ namespace CompressedTextureTests
 {
 namespace
 {
-struct QuadVertex
-{
-    float position[2];
-    float uv[2];
-};
-} // namespace
-} // namespace CompressedTextureTests
-
-EACP_SHADER_VALUE(CompressedTextureTests::QuadVertex, Float2)
-
-namespace CompressedTextureTests
-{
-namespace
-{
-// The whole texture across the whole viewport, uv running 0..1 left to right.
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
 // Nearest on both, so a texel drawn 1:1 comes back as itself: these cases are
 // equalities against a decode written down in advance, not ranges around a
 // filtered neighbourhood.
@@ -86,8 +62,8 @@ struct ColorShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = vertexInput(&QuadVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
 
@@ -112,8 +88,8 @@ struct AlphaShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = vertexInput(&QuadVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
 
@@ -139,7 +115,7 @@ struct CubeShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
+        auto position = vertexInput(&TexturedQuadVertex::position);
 
         setPosition(float4(position, 0.f, 1.f));
         setFragment(sample(image, direction));
@@ -157,7 +133,7 @@ struct CubeView final : GPUView
     {
         setSampleCount(1);
 
-        shader.setVertices(fullQuad, 6);
+        shader.setVertices(fullTexturedQuad, 6);
         shader.image = cube;
         shader.direction = {x, y, z};
         shader.prepare(sampleCount());
@@ -175,14 +151,7 @@ struct CubeView final : GPUView
 Graphics::Color sampleAlong(Texture& cube, float x, float y, float z)
 {
     auto view = CubeView {cube, x, y, z};
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-
-    auto image = view.renderToImage(1.f);
-
-    if (!image.isValid())
-        return {};
-
-    return image.at(2, 2);
+    return snapshotPixel(view, 4, 4, 2, 2);
 }
 
 template <typename Shader>
@@ -192,7 +161,7 @@ struct TextureView final : GPUView
     {
         setSampleCount(1);
 
-        shader.setVertices(fullQuad, 6);
+        shader.setVertices(fullTexturedQuad, 6);
         shader.image = textureToShow;
         shader.prepare(sampleCount());
     }

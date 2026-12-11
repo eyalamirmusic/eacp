@@ -1,9 +1,6 @@
 #include "Common.h"
 
-#include <eacp/GPU/Codegen/PackedScalars.h>
-
 #include <cmath>
-#include <cstring>
 #include <functional>
 
 // Every uncompressed float and normalised format as a render target, drawn
@@ -25,41 +22,6 @@ namespace
 {
 constexpr auto targetSize = 4;
 
-struct PositionVertex
-{
-    float position[2];
-};
-
-constexpr PositionVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void runFrame(std::function<void(Frame&)> draw)
-{
-    auto view = FrameRunner {};
-    view.draw = std::move(draw);
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-    view.renderToImage(1.f);
-}
-
 struct TargetFormat
 {
     TextureFormat format;
@@ -74,32 +36,6 @@ constexpr TargetFormat targetFormats[] = {
     {TextureFormat::RG32Float, 2},
     {TextureFormat::R16Unorm, 1},
 };
-
-float channelOf(TextureFormat format, const std::uint8_t* texel, int channel)
-{
-    auto bits = std::uint16_t {};
-    auto value = 0.f;
-
-    switch (format)
-    {
-        case TextureFormat::R8Unorm:
-        case TextureFormat::RG8Unorm:
-            return (float) texel[channel] / 255.f;
-
-        case TextureFormat::R16Float:
-        case TextureFormat::RG16Float:
-            std::memcpy(&bits, texel + channel * 2, sizeof(bits));
-            return halfToFloat(bits);
-
-        case TextureFormat::R16Unorm:
-            std::memcpy(&bits, texel + channel * 2, sizeof(bits));
-            return (float) bits / 65535.f;
-
-        default:
-            std::memcpy(&value, texel + channel * 4, sizeof(value));
-            return value;
-    }
-}
 } // namespace
 
 auto tFormatTargetDraws = test("FormatTarget/aPassDrawsIntoEachFormat") = []
@@ -129,7 +65,7 @@ auto tFormatTargetDraws = test("FormatTarget/aPassDrawsIntoEachFormat") = []
         auto pipelineDescriptor = RenderPipelineDescriptor {
             .library = &library, .colorFormat = pixelFormatFor(target.format)};
         pipelineDescriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
-        pipelineDescriptor.vertexLayout.stride = sizeof(PositionVertex);
+        pipelineDescriptor.vertexLayout.stride = sizeof(QuadVertex);
 
         auto pipeline = Device::shared().makeRenderPipeline(pipelineDescriptor);
 

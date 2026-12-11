@@ -27,21 +27,7 @@ struct ColumnVertex
     float top;
 };
 
-struct PositionVertex
-{
-    float position[2];
-};
-
-constexpr PositionVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
-constexpr PositionVertex leftHalf[] = {
+constexpr QuadVertex leftHalf[] = {
     {{-1.f, -1.f}},
     {{0.f, -1.f}},
     {{-1.f, 1.f}},
@@ -241,7 +227,7 @@ struct DepthCompareView final : GPUView
             .colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm),
             .depth = true};
         descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
-        descriptor.vertexLayout.stride = sizeof(PositionVertex);
+        descriptor.vertexLayout.stride = sizeof(QuadVertex);
         return Device::shared().makeRenderPipeline(descriptor);
     }
 
@@ -311,7 +297,7 @@ struct TwoStagesView final : GPUView
 
         auto descriptor = RenderPipelineDescriptor {.library = &library};
         descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
-        descriptor.vertexLayout.stride = sizeof(PositionVertex);
+        descriptor.vertexLayout.stride = sizeof(QuadVertex);
         return Device::shared().makeRenderPipeline(descriptor);
     }
 

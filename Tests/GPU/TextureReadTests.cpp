@@ -32,19 +32,6 @@ namespace
 {
 constexpr auto targetSize = 4;
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace TextureReadTests
-
-EACP_SHADER_VALUE(TextureReadTests::QuadVertex, Float2)
-
-namespace TextureReadTests
-{
-namespace
-{
 // The left half of the target, so one draw can be told from another by where it
 // landed rather than only by its colour.
 constexpr QuadVertex leftHalf[] = {

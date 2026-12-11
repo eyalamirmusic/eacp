@@ -125,28 +125,6 @@ static_assert(StructLayout<AllTypes>::size == 464);
 static_assert(StructLayout<AllTypes>::offsetOf<&AllTypes::m43>() == 192);
 static_assert(StructLayout<AllTypes>::offsetOf<&AllTypes::m42>() == 432);
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace StructDeviceTests
-
-EACP_SHADER_VALUE(StructDeviceTests::QuadVertex, Float2)
-
-namespace StructDeviceTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 float rounded(float value)
 {
     return CpuCompute::quantizeToF16(value);
@@ -458,59 +436,10 @@ StructBufferData<AllTypes> allTypes(int count)
     return data;
 }
 
-TextureDescriptor describeFloatTarget()
-{
-    return {.width = targetSize,
-            .height = targetSize,
-            .format = TextureFormat::R32Float,
-            .renderTarget = true};
-}
-
 RenderPipelineDescriptor describeFloatPipeline()
 {
     return {.colorFormat = pixelFormatFor(TextureFormat::R32Float),
             .sampleCount = 1};
-}
-
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-using FloatPixels = Array<float, pixelCount>;
-
-FloatPixels drawAndRead(const std::function<void(RenderPass&)>& draw)
-{
-    auto target = Device::shared().makeTexture(describeFloatTarget());
-    auto pixels = FloatPixels {};
-    auto view = FrameRunner {};
-
-    auto drawFrame = [&](Frame& frame)
-    {
-        {
-            auto descriptor = RenderPassDescriptor {};
-            descriptor.clearColor = {-1.f, 0.f, 0.f, 1.f};
-
-            auto pass = frame.beginPass(target, descriptor);
-            draw(pass);
-        }
-
-        frame.flush();
-        target.read(pixels.data());
-    };
-
-    view.draw = drawFrame;
-    view.setBounds({0.f, 0.f, (float) targetSize, (float) targetSize});
-    check(view.renderToImage(1.f).isValid());
-    return pixels;
 }
 
 struct HostParticle
@@ -803,7 +732,7 @@ auto tFragment = test("StructDevice/aFragmentReadsABufferOfStructs") = []
     check(program.pipeline().isValid());
 
     auto draw = [&](RenderPass& pass) { pass.draw(program); };
-    auto pixels = drawAndRead(draw);
+    auto pixels = drawIntoFloatTarget(targetSize, draw);
 
     for (auto i = 0; i < pixelCount; ++i)
     {

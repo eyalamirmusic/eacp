@@ -1,7 +1,5 @@
 #include "Common.h"
 
-#include <eacp/Core/Utils/Environment.h>
-#include <eacp/Core/Utils/Strings.h>
 #include <eacp/Text/UnicodeEmoji.h>
 
 #include <initializer_list>
@@ -27,19 +25,6 @@ constexpr const char* presentationFamily()
 FontRequest presentationRequest()
 {
     return {.family = presentationFamily(), .pointSize = 32.f, .scale = 1.f};
-}
-
-bool hasPresentationFamily(const GlyphRasterizer& rasterizer)
-{
-    const auto resolved = rasterizer.isValid()
-                          && Strings::equalsCaseInsensitive(
-                              rasterizer.resolvedFamily(), presentationFamily());
-
-    check(resolved || !getEnvFlag("EACP_REQUIRE_FONTS"),
-          "EACP_REQUIRE_FONTS=1 but the family this test needs did not resolve, "
-          "so the emoji-presentation rule was never exercised");
-
-    return resolved;
 }
 
 GlyphBitmap firstGlyphOf(const GlyphRasterizer& rasterizer,
@@ -78,7 +63,7 @@ auto tPresentationChoosesTheFace = test("Text/emojiPresentationChoosesTheFace") 
 {
     const auto rasterizer = GlyphRasterizer {presentationRequest()};
 
-    if (!hasPresentationFamily(rasterizer))
+    if (!resolvesFamily(rasterizer, presentationFamily(), "emoji-presentation rule"))
         return;
 
     const auto emoji = firstGlyphOf(rasterizer, {grinningFace});
@@ -101,7 +86,7 @@ auto tVariationSelectorStaysWithItsBase =
 {
     const auto rasterizer = GlyphRasterizer {presentationRequest()};
 
-    if (!hasPresentationFamily(rasterizer))
+    if (!resolvesFamily(rasterizer, presentationFamily(), "emoji-presentation rule"))
         return;
 
     // A variation selector is a mark on the codepoint before it, so it

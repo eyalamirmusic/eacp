@@ -36,17 +36,12 @@ struct SnapshotFixture
 {
     WebView webView {};
     Window window {};
-    bool ready = false;
 
     SnapshotFixture()
     {
         window.setContentView(webView);
         webView.setBounds({0.f, 0.f, 120.f, 80.f});
-        webView.addScriptMessageHandler(
-            "ready", [this](const std::string&) { ready = true; });
-        webView.loadHTML(snapshotPageHtml);
-        check(Threads::runEventLoopUntil([this] { return ready; },
-                                         firstNavigationTimeout));
+        loadUntilReady(webView, snapshotPageHtml);
     }
 };
 } // namespace

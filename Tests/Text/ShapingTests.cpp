@@ -101,13 +101,6 @@ FontRequest requestFor(const char* family, float pointSize = 32.f)
     return {.family = family, .pointSize = pointSize, .scale = 1.f};
 }
 
-// The platform has the family itself, not a substitute for it.
-bool has(const GlyphRasterizer& rasterizer, const char* family)
-{
-    return rasterizer.isValid()
-           && Strings::equalsCaseInsensitive(rasterizer.resolvedFamily(), family);
-}
-
 long long ink(const GlyphBitmap& bitmap)
 {
     long long total = 0;
@@ -123,7 +116,7 @@ auto tKernedPairIsNarrower = test("Shaping/kernedPairIsNarrowerThanItsGlyphs") =
 {
     const auto rasterizer = GlyphRasterizer {requestFor(proportionalFamily())};
 
-    if (!has(rasterizer, proportionalFamily()))
+    if (!hasFamily(rasterizer, proportionalFamily()))
         return;
 
     const auto pair = rasterizer.shape("AV", {});
@@ -142,7 +135,7 @@ auto tLigatureIsOneGlyph = test("Shaping/ligatureIsOneGlyph") = []
 {
     const auto rasterizer = GlyphRasterizer {requestFor(ligatingFamily())};
 
-    if (!has(rasterizer, ligatingFamily()))
+    if (!hasFamily(rasterizer, ligatingFamily()))
         return;
 
     const auto fi = rasterizer.shape("fi", {});
@@ -159,7 +152,7 @@ auto tClustersMapToBytes = test("Shaping/clustersAreByteOffsets") = []
 {
     const auto rasterizer = GlyphRasterizer {requestFor(proportionalFamily())};
 
-    if (!has(rasterizer, proportionalFamily()))
+    if (!hasFamily(rasterizer, proportionalFamily()))
         return;
 
     const auto ascii = rasterizer.shape("ab", {});
@@ -182,7 +175,7 @@ auto tFallbackRunsAreNumbered = test("Shaping/fallbackFacesAreNumbered") = []
 {
     const auto rasterizer = GlyphRasterizer {requestFor(fallbackFamily())};
 
-    if (!has(rasterizer, fallbackFamily()))
+    if (!hasFamily(rasterizer, fallbackFamily()))
         return;
 
     const auto missing = std::string {fallbackCodepoint()};
@@ -211,7 +204,7 @@ auto tWeightsDrawDifferently =
 {
     const auto rasterizer = GlyphRasterizer {requestFor(weightedFamily())};
 
-    if (!has(rasterizer, weightedFamily()))
+    if (!hasFamily(rasterizer, weightedFamily()))
         return;
 
     const auto at = [&](int weight)
@@ -244,7 +237,7 @@ auto tCodepointRasterizesThroughShaping =
 {
     const auto rasterizer = GlyphRasterizer {requestFor(proportionalFamily())};
 
-    if (!has(rasterizer, proportionalFamily()))
+    if (!hasFamily(rasterizer, proportionalFamily()))
         return;
 
     const auto walked = rasterizer.rasterize(U'A', FontStyle::Regular);
@@ -259,8 +252,8 @@ auto tCodepointRasterizesThroughShaping =
 // than the sum of its parts there too - which is what layout sees.
 auto tRendererMeasuresKerning = test("Shaping/rendererMeasuresTheKernedPair") = []
 {
-    if (!has(GlyphRasterizer {requestFor(proportionalFamily())},
-             proportionalFamily()))
+    if (!hasFamily(GlyphRasterizer {requestFor(proportionalFamily())},
+                   proportionalFamily()))
         return;
 
     auto renderer = TextRenderer {32.f, proportionalFamily()};
@@ -288,7 +281,7 @@ auto tWidthBeforeWeight =
 {
     const auto rasterizer = GlyphRasterizer {requestFor(weightedFamily())};
 
-    if (!has(rasterizer, weightedFamily()))
+    if (!hasFamily(rasterizer, weightedFamily()))
         return;
 
     const auto bold = rasterizer.shape("M", {700, false});
@@ -310,7 +303,7 @@ auto tOpticalSizeFollowsThePointSize =
 {
     const auto* family = opticallySizedFamily();
 
-    if (!has(GlyphRasterizer {requestFor(family, 16.f)}, family))
+    if (!hasFamily(GlyphRasterizer {requestFor(family, 16.f)}, family))
         return;
 
     const auto measured = [family](float scale)
