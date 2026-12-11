@@ -1,8 +1,7 @@
 #include "Common.h"
 
+#include <eacp/Core/Utils/Time.h>
 #include <eacp/Graphics/Helpers/AnimationFrame-Web.h>
-
-#include <chrono>
 
 // An animation frame's callback runs inside the browser's frame callback, a
 // stack JSPI cannot suspend: a blocking call there is refused and the program
@@ -25,10 +24,9 @@ auto tBlockingInAFrame = test("AnimationFrame/aBlockingCallInAFrameIsRefused") =
     frame.request(
         [&]
         {
-            auto start = std::chrono::steady_clock::now();
+            auto stopwatch = Time::Stopwatch {};
             stopped = Threads::runEventLoopFor(Time::MS {200});
-            auto elapsed = std::chrono::steady_clock::now() - start;
-            waited = std::chrono::duration<double, std::milli>(elapsed).count();
+            waited = stopwatch.elapsedMilliseconds();
             returned = true;
         });
 

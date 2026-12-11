@@ -1,9 +1,11 @@
 #include "Common.h"
 
+#include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/Core/Utils/WinInclude.h>
 #include <eacp/Graphics/DComp-Windows.h>
 
+#include <functional>
 #include <iostream>
 
 using namespace nano;
@@ -104,16 +106,6 @@ Rgb clientCenterPixel(HWND hwnd)
     return clientPixelAt(hwnd, 0.5f, 0.5f);
 }
 
-void pumpPendingMessages()
-{
-    auto message = MSG {};
-    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
-    {
-        TranslateMessage(&message);
-        DispatchMessageW(&message);
-    }
-}
-
 bool isGreen(const Rgb& pixel)
 {
     return pixel.g > 200 && pixel.r >= 0 && pixel.r < 60 && pixel.b >= 0
@@ -128,20 +120,10 @@ bool isRed(const Rgb& pixel)
 
 // DWM picks the committed visual tree up asynchronously, so poll: the deadline
 // only matters when the backend is broken.
-template <typename Predicate>
-bool composedWithin(Predicate composed, int attempts = 60)
+bool composedWithin(const std::function<bool()>& composed,
+                    Time::MS timeout = Time::MS {3000})
 {
-    for (auto attempt = 0; attempt < attempts; ++attempt)
-    {
-        pumpPendingMessages();
-
-        if (composed())
-            return true;
-
-        Time::sleep(Time::MS {50});
-    }
-
-    return false;
+    return Threads::runEventLoopUntil(composed, timeout, Time::MS {50});
 }
 
 void report(const char* where, const Rgb& pixel)
@@ -245,23 +227,17 @@ auto tLaterSiblingWinsPixels = test("Composition/laterSiblingWinsPixels") = []
         auto hwnd = static_cast<HWND>(window.getHandle());
         auto pixel = Rgb {};
 
-        // DWM picks the committed visual tree up asynchronously, so poll —
-        // the loop exits on the first green frame, and the deadline only
-        // matters when the backend is genuinely broken.
-        for (auto attempt = 0; attempt < 60 && !isGreen(pixel); ++attempt)
-        {
-            pumpPendingMessages();
-            pixel = clientCenterPixel(hwnd);
+        auto turnedGreen = composedWithin(
+            [&]
+            {
+                pixel = clientCenterPixel(hwnd);
+                return isGreen(pixel);
+            });
 
-            if (!isGreen(pixel))
-                Time::sleep(Time::MS {50});
-        }
+        if (!turnedGreen)
+            report("center", pixel);
 
-        if (!isGreen(pixel))
-            std::cout << "center pixel after deadline: r=" << pixel.r
-                      << " g=" << pixel.g << " b=" << pixel.b << "\n";
-
-        check(isGreen(pixel));
+        check(turnedGreen);
     }
 
     environment.headless = previousHeadless;
@@ -346,7 +322,8 @@ auto tRemovedHiddenViewStaysOut =
     content.removeSubview(content.removed);
     content.removed.setVisible(true);
 
-    auto cameBack = composedWithin([&] { return isGreen(sample()); }, 20);
+    auto cameBack =
+        composedWithin([&] { return isGreen(sample()); }, Time::MS {1000});
 
     if (cameBack)
         report("center", pixel);

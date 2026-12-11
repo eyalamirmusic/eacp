@@ -5,6 +5,8 @@
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/Graphics/Input/HidKeyCodes.h>
 
+#include <optional>
+
 using namespace nano;
 using namespace eacp::Graphics;
 
@@ -699,8 +701,10 @@ auto tTwoPlatformFeedsCoexist =
     auto firstWindow = Window {};
     auto secondWindow = Window {};
 
-    auto first = std::make_unique<GameInput>(firstWindow);
-    auto second = std::make_unique<GameInput>(secondWindow);
+    auto first = std::optional<GameInput> {};
+    auto second = std::optional<GameInput> {};
+    first.emplace(firstWindow);
+    second.emplace(secondWindow);
 
     const auto name = std::string {second->backendName()};
     check(!first->backendName().empty());
@@ -736,19 +740,12 @@ namespace
 // The platform feed announces a controller on joining (Apple) or on its first
 // poll tick (Windows); one that is not there never does. GameController tells
 // a process about a controller through the main run loop, so the wait pumps it.
-bool aGamepadArrives(GameInput& input, double seconds)
+bool aGamepadArrives(GameInput& input, eacp::Time::MS timeout)
 {
-    const auto deadline = GameInput::now() + seconds;
-
-    while (input.snapshot().gamepads().empty())
-    {
-        if (GameInput::now() > deadline)
-            return false;
-
-        eacp::Threads::runEventLoopFor(eacp::Time::MS {10});
-    }
-
-    return true;
+    return eacp::Threads::runEventLoopUntil(
+        [&] { return !input.snapshot().gamepads().empty(); },
+        timeout,
+        eacp::Time::MS {10});
 }
 } // namespace
 
@@ -763,7 +760,7 @@ auto tAPluggedInGamepadIsReported =
 
     const auto required = eacp::getEnvFlag("EACP_REQUIRE_GAMEPAD");
 
-    if (!aGamepadArrives(input, required ? 3.0 : 0.02))
+    if (!aGamepadArrives(input, eacp::Time::MS {required ? 3000 : 20}))
     {
         eacp::LOG("GameInput: no gamepad connected");
         check(!required, "EACP_REQUIRE_GAMEPAD=1 but no controller was reported");
