@@ -6,12 +6,27 @@ using namespace nano;
 using eacp::HTTP::Error;
 using eacp::HTTP::Request;
 using eacp::HTTP::Response;
-using eacp::Threads::callAsync;
-using eacp::Threads::stopEventLoop;
 namespace Rpc = eacp::HTTP::Rpc;
 
 namespace
 {
+struct RpcGreetReply
+{
+    GreetResponse result;
+    MIRO_REFLECT(result)
+};
+
+struct RpcErrorReply
+{
+    std::string error;
+    MIRO_REFLECT(error)
+};
+
+std::string rpcErrorOf(const Response& res)
+{
+    return Miro::createFromJSONString<RpcErrorReply>(res.content).error;
+}
+
 GreetResponse rpcGreet(const GreetRequest& req)
 {
     if (req.name.empty())
@@ -37,19 +52,20 @@ auto tRpcDispatchesTypedHandler =
     auto ok = httpServer.listen(0);
     check(ok);
 
-    auto port = httpServer.boundPort();
-
     auto exchange = Exchange();
-    auto clientReq = Request::post(
-        baseUrl(port) + "/rpc", R"({"command":"greet","payload":{"name":"World"}})");
+    auto clientReq =
+        Request::post(urlOf(httpServer, "/rpc"),
+                      R"({"command":"greet","payload":{"name":"World"}})");
     clientReq.headers["Content-Type"] = "application/json";
 
     performExchange(httpServer, clientReq, exchange);
 
     check(exchange.completed);
     check(exchange.clientResponse.statusCode == 200);
-    check(eacp::Strings::contains(exchange.clientResponse.content, "\"result\""));
-    check(eacp::Strings::contains(exchange.clientResponse.content, "Hello, World!"));
+
+    auto reply =
+        Miro::createFromJSONString<RpcGreetReply>(exchange.clientResponse.content);
+    check(reply.result.greeting == "Hello, World!");
 };
 
 auto tRpcUnknownCommandReturns404 =
@@ -62,10 +78,8 @@ auto tRpcUnknownCommandReturns404 =
     auto ok = httpServer.listen(0);
     check(ok);
 
-    auto port = httpServer.boundPort();
-
     auto exchange = Exchange();
-    auto clientReq = Request::post(baseUrl(port) + "/rpc",
+    auto clientReq = Request::post(urlOf(httpServer, "/rpc"),
                                    R"({"command":"missing","payload":{}})");
     clientReq.headers["Content-Type"] = "application/json";
 
@@ -73,7 +87,7 @@ auto tRpcUnknownCommandReturns404 =
 
     check(exchange.completed);
     check(exchange.clientResponse.statusCode == 404);
-    check(eacp::Strings::contains(exchange.clientResponse.content, "\"error\""));
+    check(!rpcErrorOf(exchange.clientResponse).empty());
 };
 
 auto tRpcHttpErrorPropagatesStatus =
@@ -87,10 +101,8 @@ auto tRpcHttpErrorPropagatesStatus =
     auto ok = httpServer.listen(0);
     check(ok);
 
-    auto port = httpServer.boundPort();
-
     auto exchange = Exchange();
-    auto clientReq = Request::post(baseUrl(port) + "/rpc",
+    auto clientReq = Request::post(urlOf(httpServer, "/rpc"),
                                    R"({"command":"greet","payload":{"name":""}})");
     clientReq.headers["Content-Type"] = "application/json";
 
@@ -98,8 +110,7 @@ auto tRpcHttpErrorPropagatesStatus =
 
     check(exchange.completed);
     check(exchange.clientResponse.statusCode == 400);
-    check(eacp::Strings::contains(exchange.clientResponse.content, "\"error\""));
-    check(eacp::Strings::contains(exchange.clientResponse.content,
+    check(eacp::Strings::contains(rpcErrorOf(exchange.clientResponse),
                                   "name must not be empty"));
 };
 
@@ -114,10 +125,8 @@ auto tRpcUnexpectedExceptionReturns500 =
     auto ok = httpServer.listen(0);
     check(ok);
 
-    auto port = httpServer.boundPort();
-
     auto exchange = Exchange();
-    auto clientReq = Request::post(baseUrl(port) + "/rpc",
+    auto clientReq = Request::post(urlOf(httpServer, "/rpc"),
                                    R"({"command":"boom","payload":{"name":"x"}})");
     clientReq.headers["Content-Type"] = "application/json";
 
@@ -125,7 +134,7 @@ auto tRpcUnexpectedExceptionReturns500 =
 
     check(exchange.completed);
     check(exchange.clientResponse.statusCode == 500);
-    check(eacp::Strings::contains(exchange.clientResponse.content, "kaboom"));
+    check(eacp::Strings::contains(rpcErrorOf(exchange.clientResponse), "kaboom"));
 };
 
 auto tRpcMalformedBodyReturns400 =
@@ -138,18 +147,15 @@ auto tRpcMalformedBodyReturns400 =
     auto ok = httpServer.listen(0);
     check(ok);
 
-    auto port = httpServer.boundPort();
-
     auto exchange = Exchange();
-    auto clientReq = Request::post(baseUrl(port) + "/rpc", "not-json");
+    auto clientReq = Request::post(urlOf(httpServer, "/rpc"), "not-json");
     clientReq.headers["Content-Type"] = "application/json";
 
     performExchange(httpServer, clientReq, exchange);
 
     check(exchange.completed);
     check(exchange.clientResponse.statusCode == 400);
-    check(eacp::Strings::contains(exchange.clientResponse.content,
-                                  "Invalid JSON body"));
+    check(rpcErrorOf(exchange.clientResponse).starts_with("Invalid JSON body"));
 };
 
 // ---------- Client side ----------
@@ -157,22 +163,10 @@ auto tRpcMalformedBodyReturns400 =
 namespace
 {
 
-template <typename Fn>
-void runWithServer(int port, eacp::HTTP::Server& server, Fn&& clientWork)
+void runWithServer(eacp::HTTP::Server& server,
+                   const std::function<void()>& clientWork)
 {
-    auto worker = eacp::Threads::Thread();
-    auto stopped = eacp::Threads::runEventLoopFor(
-        eacp::Time::MS {5000},
-        [&]
-        {
-            worker.start(
-                [&]
-                {
-                    clientWork();
-                    callAsync([] { stopEventLoop(); });
-                });
-        });
-    worker.join();
+    auto stopped = runOffTheLoop(clientWork, eacp::Time::MS {5000});
     server.stop();
     check(stopped);
 }
@@ -188,15 +182,12 @@ auto tRpcClientRoundTripsTypedCall = test("HttpRpc/clientRoundTripsTypedCall") =
     auto ok = httpServer.listen(0);
     check(ok);
 
-    auto port = httpServer.boundPort();
-
     auto reply = GreetResponse {};
 
-    runWithServer(port,
-                  httpServer,
+    runWithServer(httpServer,
                   [&]
                   {
-                      auto client = Rpc::Client {baseUrl(port) + "/rpc"};
+                      auto client = Rpc::Client {urlOf(httpServer, "/rpc")};
                       reply = client.invoke<GreetResponse>(
                           "greet", GreetRequest {.name = "Eyal"});
                   });
@@ -213,18 +204,15 @@ auto tRpcClientThrowsOnHandlerError = test("HttpRpc/clientThrowsOnHandlerError")
     auto ok = httpServer.listen(0);
     check(ok);
 
-    auto port = httpServer.boundPort();
-
     auto caughtStatus = 0;
     auto caughtMessage = std::string {};
 
-    runWithServer(port,
-                  httpServer,
+    runWithServer(httpServer,
                   [&]
                   {
                       try
                       {
-                          auto client = Rpc::Client {baseUrl(port) + "/rpc"};
+                          auto client = Rpc::Client {urlOf(httpServer, "/rpc")};
                           (void) client.invoke<GreetResponse>(
                               "greet", GreetRequest {.name = ""});
                       }
@@ -248,17 +236,14 @@ auto tRpcClientThrowsOnUnknownCommand =
     auto ok = httpServer.listen(0);
     check(ok);
 
-    auto port = httpServer.boundPort();
-
     auto caughtStatus = 0;
 
-    runWithServer(port,
-                  httpServer,
+    runWithServer(httpServer,
                   [&]
                   {
                       try
                       {
-                          auto client = Rpc::Client {baseUrl(port) + "/rpc"};
+                          auto client = Rpc::Client {urlOf(httpServer, "/rpc")};
                           (void) client.invoke<GreetResponse>(
                               "missing", GreetRequest {.name = "x"});
                       }
@@ -280,24 +265,17 @@ auto tRpcAsInvokerWorks = test("HttpRpc/asInvokerProducesUsableInvokeCallable") 
     auto ok = httpServer.listen(0);
     check(ok);
 
-    auto port = httpServer.boundPort();
-
     auto out = std::string {};
 
-    runWithServer(port,
-                  httpServer,
+    runWithServer(httpServer,
                   [&]
                   {
-                      auto client = Rpc::Client {baseUrl(port) + "/rpc"};
+                      auto client = Rpc::Client {urlOf(httpServer, "/rpc")};
                       auto invoker = client.asInvoker();
 
-                      auto payload = Miro::JSON {Miro::Json::Object {}};
-                      payload.asObject()["name"] =
-                          Miro::JSON {std::string {"Invoker"}};
-
+                      auto payload = Miro::toJSON(GreetRequest {.name = "Invoker"});
                       auto result = invoker("greet", payload);
-                      check(result.isObject());
-                      out = result["greeting"].asString();
+                      out = Miro::createFromJSON<GreetResponse>(result).greeting;
                   });
 
     check(out == "Hello, Invoker!");
@@ -367,7 +345,7 @@ auto tRpcClientTimeoutEndsStalledCall =
     auto httpServer = eacp::HTTP::Server(threadPoolOptions());
     auto bridge = Miro::Bridge {};
     auto rpc = Rpc::Server {httpServer, bridge};
-    auto stalled = StallGate();
+    auto stalled = Gate();
 
     auto stallThenGreet = [&](const GreetRequest& req)
     {
@@ -378,22 +356,20 @@ auto tRpcClientTimeoutEndsStalledCall =
     bridge.on<GreetRequest, GreetResponse>("greet", stallThenGreet);
     check(httpServer.listen(0));
 
-    auto port = httpServer.boundPort();
     auto caught = CaughtError();
     auto gaveUpEarly = false;
 
-    runWithServer(port,
-                  httpServer,
+    runWithServer(httpServer,
                   [&]
                   {
-                      auto client = Rpc::Client {baseUrl(port) + "/rpc",
+                      auto client = Rpc::Client {urlOf(httpServer, "/rpc"),
                                                  timeoutOf(eacp::Time::MS {200})};
 
                       auto beforeTheServerReplies =
                           eacp::Time::Deadline {withoutWaitingForTheServer};
                       caught = greetCatchingError(client);
                       gaveUpEarly = !beforeTheServerReplies.expired();
-                      stalled.release();
+                      stalled.open();
                   });
 
     check(caught.thrown);
@@ -413,14 +389,12 @@ auto tRpcClientGenerousTimeoutCompletes =
     bridge.on<GreetRequest, GreetResponse>("greet", &slowGreet);
     check(httpServer.listen(0));
 
-    auto port = httpServer.boundPort();
     auto reply = GreetResponse {};
 
-    runWithServer(port,
-                  httpServer,
+    runWithServer(httpServer,
                   [&]
                   {
-                      auto client = Rpc::Client {baseUrl(port) + "/rpc",
+                      auto client = Rpc::Client {urlOf(httpServer, "/rpc"),
                                                  timeoutOf(eacp::Time::MS {4000})};
                       reply = client.invoke<GreetResponse>(
                           "greet", GreetRequest {.name = "Patient"});

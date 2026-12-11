@@ -1,19 +1,14 @@
 #include "Common.h"
+#include "WebSocketClient.h"
 #include "WebSocketTestServer.h"
-
-#include <memory>
 
 using namespace nano;
 
 namespace WebSocketTests
 {
-using eacp::Vector;
 using eacp::Threads::runEventLoopUntil;
 using eacp::Time::MS;
-using eacp::WebSocket::Callbacks;
-using eacp::WebSocket::CloseStatus;
 using eacp::WebSocket::Connection;
-using eacp::WebSocket::Message;
 using eacp::WebSocket::MessageType;
 using eacp::WebSocket::Options;
 using eacp::WebSocket::State;
@@ -26,94 +21,9 @@ constexpr auto webSocketPumpTimeout = MS {10000};
 // left to send an ordering barrier down, a short wait is all there is.
 constexpr auto webSocketQuietPeriod = MS {50};
 
-// Everything a connection said, in the order it said it, and whether any of
-// it arrived somewhere other than the message thread - which is half of what
-// these tests are checking.
-struct WebSocketRecord
-{
-    Callbacks callbacks()
-    {
-        auto result = Callbacks();
-
-        result.onOpen = [this](const std::string& selected)
-        {
-            noteThread();
-            ++opens;
-            protocol = selected;
-            order.emplace_back("open");
-        };
-
-        result.onMessage = [this](const Message& message)
-        {
-            noteThread();
-            messages.push_back(message);
-            order.emplace_back("message");
-        };
-
-        result.onClose = [this](const CloseStatus& status)
-        {
-            noteThread();
-            ++closes;
-            close = status;
-            order.emplace_back("close");
-        };
-
-        result.onError = [this](const std::string& text)
-        {
-            noteThread();
-            ++errors;
-            error = text;
-            order.emplace_back("error");
-        };
-
-        return result;
-    }
-
-    void noteThread()
-    {
-        if (!eacp::Threads::isMainThread())
-            offMessageThread = true;
-    }
-
-    int opens = 0;
-    int closes = 0;
-    int errors = 0;
-    std::string protocol;
-    std::string error;
-    CloseStatus close;
-    Vector<Message> messages;
-    Vector<std::string> order;
-    bool offMessageThread = false;
-};
-
 bool webSocketPumpUntil(const std::function<bool()>& ready)
 {
     return runEventLoopUntil(ready, webSocketPumpTimeout);
-}
-
-void webSocketPumpFor(MS duration)
-{
-    runEventLoopUntil([] { return false; }, duration);
-}
-
-// A libcurl built without the protocol answers false, and every case below
-// is about a socket that would never open there.
-bool webSocketSkipped()
-{
-    return !Connection::isSupported();
-}
-
-std::unique_ptr<Connection> webSocketConnect(const std::string& url,
-                                             WebSocketRecord& record,
-                                             const Options& options = {})
-{
-    return std::make_unique<Connection>(url, record.callbacks(), options);
-}
-
-bool webSocketOpened(WebSocketRecord& record)
-{
-    return webSocketPumpUntil([&] { return record.opens > 0 || record.closes > 0; })
-           && record.opens == 1;
 }
 
 std::string webSocketBytesOfEveryValue()
@@ -312,7 +222,7 @@ auto tMessageOverTheLimit = test("WebSocket/failsOnAMessageOverMaxMessageSize") 
     connection->send(std::string(4096, 'x'));
 
     check(webSocketPumpUntil([&] { return record.closes > 0; }));
-    webSocketPumpFor(webSocketQuietPeriod);
+    pumpIgnoringStops(webSocketQuietPeriod);
 
     check(record.errors == 1);
     check(record.closes == 1);
@@ -398,7 +308,7 @@ auto tClientClose = test("WebSocket/aClientCloseIsAnsweredAndReported") = []
     check(connection->state() == State::closing);
 
     check(webSocketPumpUntil([&] { return record.closes > 0; }));
-    webSocketPumpFor(webSocketQuietPeriod);
+    pumpIgnoringStops(webSocketQuietPeriod);
 
     check(server.sawClose());
     check(server.closeStatus().code == 4000);
@@ -425,7 +335,7 @@ auto tCloseIsIdempotent = test("WebSocket/closingTwiceReportsOneClose") = []
     connection->close(4002, "second");
 
     check(webSocketPumpUntil([&] { return record.closes > 0; }));
-    webSocketPumpFor(webSocketQuietPeriod);
+    pumpIgnoringStops(webSocketQuietPeriod);
 
     check(record.closes == 1);
     check(record.errors == 0);
@@ -489,7 +399,7 @@ auto tServerClose = test("WebSocket/aServerCloseArrivesWithItsCodeAndReason") = 
     auto connection = webSocketConnect(server.url(), record);
 
     check(webSocketPumpUntil([&] { return record.closes > 0; }));
-    webSocketPumpFor(webSocketQuietPeriod);
+    pumpIgnoringStops(webSocketQuietPeriod);
 
     check(record.closes == 1);
     check(record.errors == 0);
@@ -518,7 +428,7 @@ auto tMessageThenClose =
     auto connection = webSocketConnect(server.url(), record);
 
     check(webSocketPumpUntil([&] { return record.closes > 0; }));
-    webSocketPumpFor(webSocketQuietPeriod);
+    pumpIgnoringStops(webSocketQuietPeriod);
 
     check(record.messages.size() == 1);
     check(!record.messages.empty() && record.messages[0].data == "last");
@@ -534,10 +444,10 @@ auto tConnectionRefused = test("WebSocket/aRefusedConnectionErrorsThenCloses") =
         return;
 
     auto record = WebSocketRecord();
-    auto connection = webSocketConnect("ws://127.0.0.1:9/nobody-listening", record);
+    auto connection = webSocketConnect(webSocketUrl(9, "/nobody-listening"), record);
 
     check(webSocketPumpUntil([&] { return record.closes > 0; }));
-    webSocketPumpFor(webSocketQuietPeriod);
+    pumpIgnoringStops(webSocketQuietPeriod);
 
     check(record.errors == 1);
     check(record.closes == 1);
@@ -563,7 +473,7 @@ auto tRejectedHandshake = test("WebSocket/aRejectedHandshakeErrorsThenCloses") =
     auto connection = webSocketConnect(server.url(), record);
 
     check(webSocketPumpUntil([&] { return record.closes > 0; }));
-    webSocketPumpFor(webSocketQuietPeriod);
+    pumpIgnoringStops(webSocketQuietPeriod);
 
     check(!server.sawHandshake());
     check(record.opens == 0);
@@ -587,7 +497,7 @@ auto tDestroyWhileOpen = test("WebSocket/destroyingAnOpenConnectionGoesQuiet") =
     connection.reset();
 
     check(webSocketPumpUntil([&] { return server.sawDisconnect(); }));
-    webSocketPumpFor(webSocketQuietPeriod);
+    pumpIgnoringStops(webSocketQuietPeriod);
 
     check(record.order.size() == before);
     check(record.closes == 0);
@@ -607,7 +517,7 @@ auto tDestroyWhileConnecting =
     auto record = WebSocketRecord();
 
     auto connection = webSocketConnect(server.url(), record);
-    webSocketPumpFor(MS {50});
+    pumpIgnoringStops(MS {50});
 
     check(record.order.empty());
 
@@ -615,7 +525,7 @@ auto tDestroyWhileConnecting =
     connection.reset();
     check(!promptly.expired());
 
-    webSocketPumpFor(webSocketQuietPeriod);
+    pumpIgnoringStops(webSocketQuietPeriod);
     check(record.order.empty());
 };
 
@@ -632,14 +542,14 @@ auto tCloseWhileConnecting =
     auto record = WebSocketRecord();
 
     auto connection = webSocketConnect(server.url(), record);
-    webSocketPumpFor(MS {50});
+    pumpIgnoringStops(MS {50});
 
     check(connection->state() == State::connecting);
     connection->close();
     check(connection->state() == State::closing);
 
     check(webSocketPumpUntil([&] { return record.closes > 0; }));
-    webSocketPumpFor(webSocketQuietPeriod);
+    pumpIgnoringStops(webSocketQuietPeriod);
 
     check(record.opens == 0);
     check(record.errors == 0);

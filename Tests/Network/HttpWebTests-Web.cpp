@@ -197,16 +197,16 @@ auto tCancel = test("WebHttp/cancelEndsAStalledRequest") = []
     auto req = Request {url("/stall?after=1000&ms=0")};
     req.progress = &progress;
 
-    auto cancelledAt = Clock::time_point {};
+    auto sinceCancel = Stopwatch {};
     eacp::Threads::callAfter(eacp::Time::MS {300},
                              [&]
                              {
-                                 cancelledAt = Clock::now();
+                                 sinceCancel.restart();
                                  progress.cancel = true;
                              });
 
     auto response = req.perform();
-    check(Clock::now() - cancelledAt < std::chrono::milliseconds(1000));
+    check(sinceCancel.elapsedMilliseconds() < 1000);
     check(response.statusCode == 0);
     check(response.error == "Download cancelled");
 };
@@ -233,7 +233,7 @@ auto tOverlap = test("WebHttp/asyncRequestsOverlap") = []
     constexpr auto count = 6;
     auto finished = 0;
     auto succeeded = 0;
-    auto start = Clock::now();
+    auto stopwatch = Stopwatch {};
 
     for (auto i = 0; i < count; ++i)
         eacp::HTTP::asyncRequest(
@@ -246,7 +246,7 @@ auto tOverlap = test("WebHttp/asyncRequestsOverlap") = []
 
     check(runEventLoopUntil([&] { return finished == count; }, fetchTimeout));
     check(succeeded == count);
-    check(millisecondsSince(start) < 2500);
+    check(stopwatch.elapsedMilliseconds() < 2500);
 };
 
 auto tCancelAll = test("WebHttp/cancelAllStopsTheCallbacks") = []
@@ -281,10 +281,10 @@ auto tTotal = test("WebHttpTimeout/totalTimeoutEndsTheRequest") = []
 {
     auto req = Request {url("/slow-headers?ms=3000")};
     req.timeout = eacp::Time::MS {400};
-    auto start = Clock::now();
+    auto stopwatch = Stopwatch {};
     auto response = req.perform();
     check(response.error == eacp::HTTP::timedOutError());
-    check(millisecondsSince(start) < 2000);
+    check(stopwatch.elapsedMilliseconds() < 2000);
 };
 
 auto tConnect = test("WebHttpTimeout/connectTimeoutCoversTheWaitForHeaders") = []

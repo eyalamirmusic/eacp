@@ -1,13 +1,12 @@
-#include <eacp/Core/Core.h>
-#include <eacp/Core/Utils/WinInclude.h>
+#include "ProcessThreads-Windows.h"
 
-#include <algorithm>
+#include <eacp/Core/Core.h>
+
+#include <cstdio>
 #include <cstring>
 #include <process.h>
 #include <string>
 #include <vector>
-
-#include <tlhelp32.h>
 
 // eacp's loop in a process of its own, for EventLoopTests-Windows.cpp, which
 // reads what each mode prints. Only the first pass of the loop in a process
@@ -36,31 +35,6 @@ constexpr auto threadQuerySetWin32StartAddress = 9;
 constexpr auto quitExitCode = 7;
 constexpr auto loopRunningLine = "loop running";
 
-std::vector<DWORD> threadsOfThisProcess()
-{
-    auto threads = std::vector<DWORD> {};
-    auto snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-
-    if (snapshot == INVALID_HANDLE_VALUE)
-        return threads;
-
-    auto entry = THREADENTRY32 {};
-    entry.dwSize = sizeof(entry);
-    auto self = GetCurrentProcessId();
-
-    if (Thread32First(snapshot, &entry))
-    {
-        do
-        {
-            if (entry.th32OwnerProcessID == self)
-                threads.push_back(entry.th32ThreadID);
-        } while (Thread32Next(snapshot, &entry));
-    }
-
-    CloseHandle(snapshot);
-    return threads;
-}
-
 HMODULE moduleAt(const void* address)
 {
     auto module = HMODULE {};
@@ -77,32 +51,27 @@ HMODULE startModuleOf(DWORD threadId)
 {
     auto query = reinterpret_cast<NtQueryInformationThreadFunc>(
         GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationThread"));
-    auto thread = OpenThread(THREAD_QUERY_INFORMATION, FALSE, threadId);
+    auto thread = eacp::Windows::UniqueHandle {
+        OpenThread(THREAD_QUERY_INFORMATION, FALSE, threadId)};
     void* start = nullptr;
 
-    if (thread != nullptr && query != nullptr)
-        query(
-            thread, threadQuerySetWin32StartAddress, &start, sizeof(start), nullptr);
-
-    if (thread != nullptr)
-        CloseHandle(thread);
+    if (thread && query != nullptr)
+        query(thread.get(),
+              threadQuerySetWin32StartAddress,
+              &start,
+              sizeof(start),
+              nullptr);
 
     return start != nullptr ? moduleAt(start) : nullptr;
 }
 
-int countNewRuntimeThreads(const std::vector<DWORD>& before)
+int countNewRuntimeThreads(const eacp::Vector<DWORD>& before)
 {
     auto runtime = moduleAt(reinterpret_cast<const void*>(&_beginthreadex));
-    auto after = threadsOfThisProcess();
 
-    return (int) std::count_if(after.begin(),
-                               after.end(),
-                               [&](DWORD id)
-                               {
-                                   return std::find(before.begin(), before.end(), id)
-                                              == before.end()
-                                          && startModuleOf(id) == runtime;
-                               });
+    return threadsOfThisProcess().countIf(
+        [&](DWORD id)
+        { return !before.contains(id) && startModuleOf(id) == runtime; });
 }
 
 int reportRuntimeThreadsLeft(bool throughRunFor, int argc, char* argv[])
@@ -162,13 +131,14 @@ void waitForInputToClose()
 int startAChildThenExit()
 {
     auto security = SECURITY_ATTRIBUTES {sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
-    HANDLE readEnd = nullptr;
-    HANDLE writeEnd = nullptr;
+    auto readEnd = eacp::Windows::UniqueHandle {};
+    auto writeEnd = eacp::Windows::UniqueHandle {};
 
-    if (!CreatePipe(&readEnd, &writeEnd, &security, 0))
+    if (!CreatePipe(readEnd.put(), writeEnd.put(), &security, 0))
         return 1;
 
-    SetHandleInformation(readEnd, HANDLE_FLAG_INHERIT, 0);
+    SetHandleInformation(readEnd.get(), HANDLE_FLAG_INHERIT, 0);
+    auto inherited = writeEnd.get();
 
     // Only the pipe is inherited. The test's own pipes to this process are
     // inheritable too, and a child holding one would keep the test reading
@@ -182,8 +152,8 @@ int startAChildThenExit()
         || !UpdateProcThreadAttribute(list,
                                       0,
                                       PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-                                      &writeEnd,
-                                      sizeof(writeEnd),
+                                      &inherited,
+                                      sizeof(inherited),
                                       nullptr,
                                       nullptr))
         return 1;
@@ -191,8 +161,8 @@ int startAChildThenExit()
     auto startup = STARTUPINFOEXW {};
     startup.StartupInfo.cb = sizeof(startup);
     startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-    startup.StartupInfo.hStdOutput = writeEnd;
-    startup.StartupInfo.hStdError = writeEnd;
+    startup.StartupInfo.hStdOutput = inherited;
+    startup.StartupInfo.hStdError = inherited;
     startup.lpAttributeList = list;
 
     auto info = PROCESS_INFORMATION {};
@@ -213,11 +183,11 @@ int startAChildThenExit()
     if (!started)
         return 1;
 
-    CloseHandle(writeEnd);
     CloseHandle(info.hThread);
     CloseHandle(info.hProcess);
+    writeEnd.reset();
 
-    if (!readUntilLoopRuns(readEnd))
+    if (!readUntilLoopRuns(readEnd.get()))
         return 1;
 
     eacp::Console::print(eacp::Strings::concat("child ", info.dwProcessId));

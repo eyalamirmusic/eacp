@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Common.h"
+
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Strings.h>
@@ -76,10 +78,7 @@ public:
     WebSocketTestServer(const WebSocketTestServer&) = delete;
     WebSocketTestServer& operator=(const WebSocketTestServer&) = delete;
 
-    std::string url() const
-    {
-        return eacp::Strings::format("ws://127.0.0.1:{}", boundPort);
-    }
+    std::string url() const { return webSocketUrl(boundPort); }
 
     // Header names are matched case-insensitively, as HTTP spells them.
     std::string requestHeader(const std::string& name) const

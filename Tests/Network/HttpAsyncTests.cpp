@@ -17,13 +17,10 @@ constexpr auto asyncPumpTimeout = MS {5000};
 
 Response respondWith(const std::string& content)
 {
-    auto res = Response();
-    res.statusCode = 200;
-    res.content = content;
-    return res;
+    return eacp::HTTP::makePlainTextResponse(200, content);
 }
 
-Response stallThenRespond(StallGate& gate, const std::string& content)
+Response stallThenRespond(Gate& gate, const std::string& content)
 {
     gate.wait();
     return respondWith(content);
@@ -32,12 +29,6 @@ Response stallThenRespond(StallGate& gate, const std::string& content)
 bool pumpUntil(const std::function<bool()>& ready)
 {
     return runEventLoopUntil(ready, asyncPumpTimeout);
-}
-
-void pumpFor(MS duration)
-{
-    auto never = [] { return false; };
-    runEventLoopUntil(never, duration);
 }
 } // namespace
 
@@ -72,11 +63,11 @@ auto tDelivers = test("HttpAsync/deliversOnTheMessageThreadExactlyOnce") = []
         ++calls;
     };
 
-    asyncRequest(Request(baseUrl(server.boundPort()) + "/ping"), onResponse);
+    asyncRequest(Request(urlOf(server, "/ping")), onResponse);
 
     auto arrived = [&] { return calls > 0; };
     check(pumpUntil(arrived));
-    pumpFor(MS {50});
+    pumpIgnoringStops(MS {50});
 
     check(calls == 1);
     check(onMessageThread);
@@ -90,7 +81,7 @@ auto tDelivers = test("HttpAsync/deliversOnTheMessageThreadExactlyOnce") = []
 auto tReturnsBeforeTheReply = test("HttpAsync/returnsBeforeTheServerReplies") = []
 {
     auto server = Server(threadPoolOptions());
-    auto stalled = StallGate();
+    auto stalled = Gate();
 
     auto handler = [&](const Request&) { return stallThenRespond(stalled, "slow"); };
     check(server.listen(0, handler));
@@ -99,12 +90,12 @@ auto tReturnsBeforeTheReply = test("HttpAsync/returnsBeforeTheServerReplies") = 
     auto onResponse = [&](const Response&) { ++calls; };
 
     auto beforeTheReply = eacp::Time::Deadline {withoutWaitingForTheServer};
-    asyncRequest(Request(baseUrl(server.boundPort()) + "/slow"), onResponse);
+    asyncRequest(Request(urlOf(server, "/slow")), onResponse);
 
     check(!beforeTheReply.expired());
     check(calls == 0);
 
-    stalled.release();
+    stalled.open();
 
     auto arrived = [&] { return calls > 0; };
     check(pumpUntil(arrived));
@@ -136,12 +127,12 @@ auto tFailureArrives = test("HttpAsync/failureArrivesInTheResponse") = []
 auto tHonoursTimeout = test("HttpAsync/honoursTheRequestTimeout") = []
 {
     auto server = Server(threadPoolOptions());
-    auto stalled = StallGate();
+    auto stalled = Gate();
 
     auto handler = [&](const Request&) { return stallThenRespond(stalled, "late"); };
     check(server.listen(0, handler));
 
-    auto req = Request(baseUrl(server.boundPort()) + "/slow");
+    auto req = Request(urlOf(server, "/slow"));
     req.timeout = MS {50};
 
     auto received = Response();
@@ -162,14 +153,14 @@ auto tHonoursTimeout = test("HttpAsync/honoursTheRequestTimeout") = []
     check(!beforeTheServerReplies.expired());
     check(!received.error.empty());
 
-    stalled.release();
+    stalled.open();
     server.stop();
 };
 
 auto tCancelAllStops = test("HttpAsync/cancelAllStopsTheCallback") = []
 {
     auto server = Server(threadPoolOptions());
-    auto stalled = StallGate();
+    auto stalled = Gate();
 
     auto handler = [&](const Request&) { return stallThenRespond(stalled, "late"); };
     check(server.listen(0, handler));
@@ -177,16 +168,16 @@ auto tCancelAllStops = test("HttpAsync/cancelAllStopsTheCallback") = []
     auto calls = 0;
     auto onResponse = [&](const Response&) { ++calls; };
 
-    asyncRequest(Request(baseUrl(server.boundPort()) + "/slow"), onResponse);
+    asyncRequest(Request(urlOf(server, "/slow")), onResponse);
     cancelAllAsyncRequests();
 
     // Let the reply the cancel raced actually land, behind a request sent after
     // it: the callback still must not fire.
-    stalled.release();
+    stalled.open();
 
     auto barrierCalls = 0;
     auto onBarrier = [&](const Response&) { ++barrierCalls; };
-    asyncRequest(Request(baseUrl(server.boundPort()) + "/after"), onBarrier);
+    asyncRequest(Request(urlOf(server, "/after")), onBarrier);
     check(pumpUntil([&] { return barrierCalls > 0; }));
 
     check(calls == 0);
@@ -203,7 +194,7 @@ auto tDownloadWritesTheFile = test("HttpAsync/downloadWritesTheFile") = []
 
     const auto temporary = eacp::TemporaryFile {"-async-download"};
     const auto destination = temporary.path().str();
-    auto req = DownloadRequest(baseUrl(server.boundPort()) + "/file", destination);
+    auto req = DownloadRequest(urlOf(server, "/file"), destination);
 
     auto received = Response();
     auto calls = 0;

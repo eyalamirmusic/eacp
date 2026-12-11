@@ -4,6 +4,7 @@
 #include <eacp/Network/HTTP/HttpProtocol.h>
 
 using namespace nano;
+using eacp::Vector;
 using eacp::HTTP::DownloadProgress;
 using eacp::HTTP::Request;
 using eacp::HTTP::Response;
@@ -13,18 +14,14 @@ namespace
 {
 std::string makeBody()
 {
-    auto body = std::string();
-
-    for (auto i = 0; i < 1000; ++i)
-        body.push_back((char) ('a' + i % 26));
-
-    return body;
+    return pattern(0, 1000);
 }
 
-std::int64_t rangeStart(const std::string& range)
+std::int64_t rangeStart(std::string_view range)
 {
-    auto dash = range.find('-');
-    return std::stoll(range.substr(6, dash - 6));
+    constexpr auto prefix = std::string_view {"bytes="};
+    auto first = range.substr(prefix.size(), range.find('-') - prefix.size());
+    return eacp::HTTP::parseByteCount(first).value_or(0);
 }
 
 // /range honours a Range header as a server should, /ignores answers every
@@ -84,11 +81,7 @@ struct RangeServer
     {
         auto size = (std::int64_t) entity.size();
         auto end = length < 0 ? size : std::min(size, start + length);
-        auto res =
-            status(206, entity.substr((size_t) start, (size_t) (end - start)));
-        res.headers["Content-Range"] =
-            eacp::Strings::format("bytes {}-{}/{}", start, end - 1, size);
-        return res;
+        return partialContent(entity, start, end - 1);
     }
 
     // A server that compresses when asked, and whose ranges - as RFC 9110 has
@@ -126,10 +119,7 @@ struct RangeServer
 
     static Response status(int code, const std::string& content)
     {
-        auto res = Response();
-        res.statusCode = code;
-        res.content = content;
-        return res;
+        return eacp::HTTP::makePlainTextResponse(code, content);
     }
 
     void record(const std::string& method,
@@ -142,29 +132,26 @@ struct RangeServer
         lastAcceptEncoding = acceptEncoding;
     }
 
-    std::vector<std::string> rangesSeen()
+    Vector<std::string> rangesSeen()
     {
         auto lock = eacp::Threads::ScopedLock(mutex);
         return ranges;
     }
 
-    std::vector<std::string> methodsSeen()
+    Vector<std::string> methodsSeen()
     {
         auto lock = eacp::Threads::ScopedLock(mutex);
         return methods;
     }
 
-    std::string url(const std::string& path) const
-    {
-        return baseUrl(server.boundPort()) + path;
-    }
+    std::string url(const std::string& path) const { return urlOf(server, path); }
 
     const std::string body = makeBody();
     Server server;
     bool listening = false;
     eacp::Threads::Mutex mutex;
-    std::vector<std::string> methods;
-    std::vector<std::string> ranges;
+    Vector<std::string> methods;
+    Vector<std::string> ranges;
     std::string lastAcceptEncoding;
 };
 
@@ -215,7 +202,7 @@ auto tAppendsPartialContent =
     check(res.error.empty());
     check(res.statusCode == 200);
     check(readFile(run.path) == run.host.body);
-    check(run.host.rangesSeen() == std::vector<std::string> {"bytes=400-"});
+    check(run.host.rangesSeen() == Vector<std::string> {"bytes=400-"});
     check(run.progress.bytesReceived.load() == 1000);
     check(run.progress.totalBytes.load() == 1000);
     check(run.progress.done.load());
@@ -230,7 +217,7 @@ auto tReplacesOnFullResponse = test("HttpResume/replacesTheFileOnA200") = []
     check(res.error.empty());
     check(res.statusCode == 200);
     check(readFile(run.path) == run.host.body);
-    check(run.host.rangesSeen() == std::vector<std::string> {"bytes=400-"});
+    check(run.host.rangesSeen() == Vector<std::string> {"bytes=400-"});
     check(run.progress.bytesReceived.load() == 1000);
 };
 
@@ -258,7 +245,7 @@ auto tRestartsWhenTooLong =
     check(res.error.empty());
     check(res.statusCode == 200);
     check(readFile(run.path) == run.host.body);
-    check(run.host.rangesSeen() == std::vector<std::string> {"bytes=1005-", ""});
+    check(run.host.rangesSeen() == Vector<std::string> {"bytes=1005-", ""});
 };
 
 auto tRestartsOnMisplacedRange =
@@ -271,7 +258,7 @@ auto tRestartsOnMisplacedRange =
     check(res.error.empty());
     check(res.statusCode == 200);
     check(readFile(run.path) == run.host.body);
-    check(run.host.rangesSeen() == std::vector<std::string> {"bytes=400-", ""});
+    check(run.host.rangesSeen() == Vector<std::string> {"bytes=400-", ""});
     check(run.progress.bytesReceived.load() == 1000);
 };
 
@@ -295,7 +282,7 @@ auto tNoFileDownloadsWhole = test("HttpResume/noFileMeansAPlainDownload") = []
 
     check(res.statusCode == 200);
     check(readFile(run.path) == run.host.body);
-    check(run.host.rangesSeen() == std::vector<std::string> {""});
+    check(run.host.rangesSeen() == Vector<std::string> {""});
 };
 
 auto tWithoutResumeReplaces = test("HttpResume/withoutItTheFileIsReplaced") = []
@@ -306,7 +293,7 @@ auto tWithoutResumeReplaces = test("HttpResume/withoutItTheFileIsReplaced") = []
 
     check(res.statusCode == 200);
     check(readFile(run.path) == run.host.body);
-    check(run.host.rangesSeen() == std::vector<std::string> {""});
+    check(run.host.rangesSeen() == Vector<std::string> {""});
 };
 
 auto tResumeIsNotSplit = test("HttpResume/aResumedDownloadIsNotSplit") = []
@@ -321,7 +308,7 @@ auto tResumeIsNotSplit = test("HttpResume/aResumedDownloadIsNotSplit") = []
 
     check(res.statusCode == 200);
     check(readFile(run.path) == run.host.body);
-    check(run.host.methodsSeen() == std::vector<std::string> {"GET"});
+    check(run.host.methodsSeen() == Vector<std::string> {"GET"});
 };
 
 auto tShortRemainderIsAnError =
@@ -346,7 +333,7 @@ auto tResumeAsksForIdentity =
     check(res.error.empty());
     check(res.statusCode == 200);
     check(readFile(run.path) == run.host.body);
-    check(run.host.rangesSeen() == std::vector<std::string> {"bytes=10-"});
+    check(run.host.rangesSeen() == Vector<std::string> {"bytes=10-"});
     check(run.host.acceptEncodingOfLastRequest() == "identity");
 };
 

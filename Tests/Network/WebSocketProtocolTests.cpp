@@ -24,16 +24,6 @@ namespace ProtocolNames = eacp::WebSocket::Protocol;
 
 namespace
 {
-std::string protocolPayloadOf(int size)
-{
-    auto payload = std::string((std::size_t) size, '\0');
-
-    for (auto i = 0; i < size; ++i)
-        payload[(std::size_t) i] = (char) (i % 251);
-
-    return payload;
-}
-
 Vector<int> protocolPayloadSizes()
 {
     return {0, 1, 125, 126, 127, 65535, 65536, 200000};
@@ -180,7 +170,7 @@ auto tRoundTripSizes = test("WebSocketProtocol/roundTripsEverySizeAndOpcode") = 
             if (protocolIsControl(opcode) && size > 125)
                 continue;
 
-            auto frame = Frame {opcode, true, protocolPayloadOf(size)};
+            auto frame = Frame {opcode, true, pattern(0, size)};
 
             ok = ok && protocolRoundTrips(frame, false);
             ok = ok && protocolRoundTrips(frame, true);
@@ -228,8 +218,7 @@ auto tTruncatedNeverThrows =
     {
         for (auto masked: {false, true})
         {
-            auto wire =
-                encode({Opcode::binary, true, protocolPayloadOf(size)}, masked);
+            auto wire = encode({Opcode::binary, true, pattern(0, size)}, masked);
 
             for (auto prefix = 0; prefix < (int) wire.size(); ++prefix)
             {

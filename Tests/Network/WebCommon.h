@@ -4,7 +4,6 @@
 
 #include <eacp/Network/HTTP/HttpProtocol.h>
 
-#include <chrono>
 #include <map>
 #include <optional>
 
@@ -16,7 +15,7 @@
 // way, in runEventLoopUntil.
 namespace WebTests
 {
-using Clock = std::chrono::steady_clock;
+using eacp::Time::Stopwatch;
 
 struct ServerState
 {
@@ -73,23 +72,6 @@ inline Echo echoOf(const eacp::HTTP::Response& response)
     auto echo = Echo {};
     Miro::fromJSONString(echo, response.content);
     return echo;
-}
-
-inline std::string pattern(int offset, int size)
-{
-    auto bytes = std::string((std::size_t) size, '\0');
-
-    for (auto i = 0; i < size; ++i)
-        bytes[(std::size_t) i] = (char) ((offset + i) % 251);
-
-    return bytes;
-}
-
-inline long long millisecondsSince(Clock::time_point start)
-{
-    return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()
-                                                                 - start)
-        .count();
 }
 
 // Runs the callbacks the runtime runs as it exits, without exiting it

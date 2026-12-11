@@ -1,5 +1,5 @@
 #include "Common.h"
-#include "Gate.h"
+#include "../Gate.h"
 
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/Utils/TemporaryFile.h>

@@ -1,7 +1,5 @@
 #include "Common.h"
 
-#include <algorithm>
-
 // The registry every OnlineResource reports into. These share the process
 // with every other suite's fetches, so each case names its own directory and
 // looks its entries up by path rather than counting what is listed.
@@ -28,9 +26,8 @@ struct TaggedFileServer
         check(server.listen(0,
                             [this](const Request&)
                             {
-                                auto response = Response();
-                                response.statusCode = 200;
-                                response.content = body;
+                                auto response =
+                                    eacp::HTTP::makePlainTextResponse(200, body);
                                 response.setHeader("ETag", "\"v1\"");
                                 return response;
                             }));
@@ -40,7 +37,7 @@ struct TaggedFileServer
 
     std::string url(const std::string& file) const
     {
-        return baseUrl(server.boundPort()) + "/" + file;
+        return urlOf(server, "/" + file);
     }
 
     Server server;
@@ -66,14 +63,6 @@ OnlineResources::Entry entryAt(const FilePath& path)
 void pump()
 {
     eacp::Threads::runEventLoopFor(eacp::Time::MS {50});
-}
-
-void waitUntilNotFetching(const FilePath& path)
-{
-    auto deadline = eacp::Time::Deadline {fetchTimeout};
-
-    while (entryAt(path).isFetching() && !deadline.expired())
-        eacp::Threads::runEventLoopFor(eacp::Time::MS {20});
 }
 
 // Points the registry at one case's folder and puts the previous one back,
@@ -192,10 +181,8 @@ auto tRegistryAppOwned =
     // still fetched.
     check(resource.start().waitFor(fetchTimeout).ok);
     auto listed = registry.entries();
-    check(std::count_if(listed.begin(),
-                        listed.end(),
-                        [&](const OnlineResources::Entry& listedEntry)
-                        { return listedEntry.directory == directory; })
+    check(listed.countIf([&](const OnlineResources::Entry& listedEntry)
+                         { return listedEntry.directory == directory; })
           == 1);
     check(entryAt(resource.path()).status == Status::fetched);
 };
@@ -203,7 +190,7 @@ auto tRegistryAppOwned =
 auto tDestroyedStillReports =
     test("OnlineResources/anObjectDestroyedMidFetchStillReportsTheOutcome") = []
 {
-    auto gate = StallGate {};
+    auto gate = Gate {};
     auto options = ServerOptions {};
     options.threading = ServerThreadingMode::ThreadPool;
 
@@ -212,23 +199,21 @@ auto tDestroyedStillReports =
                         [&](const Request&)
                         {
                             gate.wait();
-                            auto response = Response();
-                            response.statusCode = 200;
-                            response.content = "late";
-                            return response;
+                            return eacp::HTTP::makePlainTextResponse(200, "late");
                         }));
 
     auto directory = scratchDirectory("registry-destroyed");
     auto resource = eacp::makeOwned<OnlineResource>(
-        infoFor("Late", baseUrl(server.boundPort()) + "/late.txt"), directory);
+        infoFor("Late", urlOf(server, "/late.txt")), directory);
     auto path = resource->path();
 
     resource->start();
     check(entryAt(path).isFetching());
 
     resource.reset();
-    gate.release();
-    waitUntilNotFetching(path);
+    gate.open();
+    check(eacp::Threads::runEventLoopUntil(
+        [&] { return !entryAt(path).isFetching(); }, fetchTimeout));
 
     // Destroying the object cancels the transfer, and the registry learns
     // that rather than being left showing a fetch that never ends.
@@ -254,8 +239,7 @@ auto tRegistryFailure = test("OnlineResources/aFailedFetchKeepsItsError") = []
     auto& registry = OnlineResources::get();
     auto scope = ScopedDirectory {directory};
 
-    registry.declare(
-        infoFor("Missing", baseUrl(server.boundPort()) + "/missing.bin"));
+    registry.declare(infoFor("Missing", urlOf(server, "/missing.bin")));
     auto path = directory / "missing.bin";
 
     auto result = registry.fetch(path).waitFor(fetchTimeout);
@@ -322,7 +306,7 @@ auto tRegistryRemove =
 auto tRegistryClear =
     test("OnlineResources/clearDeletesTheFolderButNotUnderATransfer") = []
 {
-    auto gate = StallGate {};
+    auto gate = Gate {};
     auto options = ServerOptions {};
     options.threading = ServerThreadingMode::ThreadPool;
 
@@ -333,23 +317,20 @@ auto tRegistryClear =
                             if (eacp::Strings::contains(request.url, "slow"))
                                 gate.wait();
 
-                            auto response = Response();
-                            response.statusCode = 200;
-                            response.content = "body";
-                            return response;
+                            return eacp::HTTP::makePlainTextResponse(200, "body");
                         }));
 
     auto directory = scratchDirectory("registry-clear");
     auto elsewhere = scratchDirectory("registry-clear-elsewhere");
     auto& registry = OnlineResources::get();
     auto scope = ScopedDirectory {directory};
-    auto url = baseUrl(server.boundPort());
 
-    registry.declare(infoFor("Quick", url + "/quick.txt"));
-    registry.declare(infoFor("Slow", url + "/slow.txt"));
+    registry.declare(infoFor("Quick", urlOf(server, "/quick.txt")));
+    registry.declare(infoFor("Slow", urlOf(server, "/slow.txt")));
 
     // Told its own folder, so listed but not under the one clear() empties.
-    auto other = OnlineResource {infoFor("Other", url + "/other.txt"), elsewhere};
+    auto other =
+        OnlineResource {infoFor("Other", urlOf(server, "/other.txt")), elsewhere};
 
     check(registry.fetch(directory / "quick.txt").waitFor(fetchTimeout).ok);
     check(other.start().waitFor(fetchTimeout).ok);
@@ -359,7 +340,7 @@ auto tRegistryClear =
     check(!registry.clear());
     check(exists(directory / "quick.txt"));
 
-    gate.release();
+    gate.open();
     check(slow.waitFor(fetchTimeout).ok);
     check(!registry.isAnythingFetching());
 
