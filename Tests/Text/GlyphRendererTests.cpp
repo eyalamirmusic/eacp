@@ -89,7 +89,7 @@ struct GlyphView final : GPU::GPUView
 // full coverage.
 Graphics::Color brightest(const Graphics::Image& image)
 {
-    auto best = Graphics::Color {0.f, 0.f, 0.f, 1.f};
+    auto best = Graphics::Color::black();
     auto bestSum = 0.f;
 
     for (auto y = 0; y < image.height(); ++y)

@@ -168,19 +168,7 @@ float polygonArea(const Path& path)
     auto total = 0.f;
 
     for (const auto& sub: path.getSubPaths())
-    {
-        auto sum = 0.f;
-        auto count = sub.points.size();
-
-        for (auto i = 0; i < count; ++i)
-        {
-            const auto& a = sub.points[i];
-            const auto& b = sub.points[(i + 1) % count];
-            sum += a.x * b.y - b.x * a.y;
-        }
-
-        total += std::abs(sum) * 0.5f;
-    }
+        total += shapes::polygonArea(sub.points);
 
     return total;
 }

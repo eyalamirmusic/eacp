@@ -145,16 +145,10 @@ struct ShownPage
         content.addSubview(webView);
         webView.setBounds({0.f, 0.f, (float) width, (float) height});
 
-        webView.addScriptMessageHandler(
-            "ready", [this](const std::string&) { ready = true; });
-        webView.loadHTML(html);
-
         window.setContentView(content);
         window.setVisible(true);
 
-        check(Threads::runEventLoopUntil([this] { return ready; },
-                                         firstNavigationTimeout),
-              "the page never loaded");
+        loadUntilReady(webView, html);
     }
 
     detail::WebViewSurface& surface()
@@ -207,7 +201,6 @@ struct ShownPage
     View content;
     WebView webView;
     Window window;
-    bool ready = false;
 };
 } // namespace WebViewPresentTests
 
