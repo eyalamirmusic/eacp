@@ -60,14 +60,6 @@ struct Stages
     std::string fragment;
 };
 
-void checkAll(const std::string& source,
-              std::initializer_list<const char*> expected,
-              const std::source_location& location = std::source_location::current())
-{
-    for (const auto* text: expected)
-        check(contains(source, text), std::string(text) + "\n" + source, location);
-}
-
 template <int Width>
 FloatVectorOf<Width> columnOf(const InputBuffer& values, unsigned first)
 {
@@ -452,8 +444,8 @@ auto tStageArrays = test("TypesCodegen/eachStageDeclaresItsOwnPrivateArray") = [
         auto stages = Stages {*source};
         checkAll(stages.vertex, {"v0[3];\n", "v0[0] = -1.0;\n", "v0[2] = 1.0;\n"});
         checkAll(stages.fragment, {"v1[4];\n", "v1[fill1] = 0.0;\n"});
-        check(!contains(stages.fragment, "v0["), stages.fragment);
-        check(!contains(stages.vertex, "v1["), stages.vertex);
+        checkNone(stages.fragment, {"v0["});
+        checkNone(stages.vertex, {"v1["});
     }
 
     expectGlslCompiles(sources.glsl);

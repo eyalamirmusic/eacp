@@ -851,48 +851,38 @@ auto tCodegenTranscendentalNames = test("GPU/codegenTranscendentalNames") = []
 
     auto metal = emitMetal(builder.graph());
 
-    for (const auto* name:
-         {"atan2(",   "tan(",     "asin(",        "acos(",   "exp(",
-          "exp2(",    "log(",     "log2(",        "rsqrt(",  "sign(",
-          "ceil(",    "trunc(",   "round(",       "fwidth(", "distance(",
-          "reflect(", "refract(", "faceforward(", "dfdx(",   "dfdy("})
-        check(contains(metal, name));
+    checkAll(metal, {"atan2(",   "tan(",     "asin(",        "acos(",   "exp(",
+                     "exp2(",    "log(",     "log2(",        "rsqrt(",  "sign(",
+                     "ceil(",    "trunc(",   "round(",       "fwidth(", "distance(",
+                     "reflect(", "refract(", "faceforward(", "dfdx(",   "dfdy("});
 
     auto hlsl = emitHlsl(builder.graph());
-    check(contains(hlsl, "ddx("));
-    check(contains(hlsl, "ddy("));
-    check(!contains(hlsl, "dfdx("));
-    check(!contains(hlsl, "dfdy("));
+    checkAll(hlsl, {"ddx(", "ddy("});
+    checkNone(hlsl, {"dfdx(", "dfdy("});
 
     // GLSL spells the two-argument arctangent atan, rsqrt inversesqrt, and the
     // two derivatives with a capital F.
     auto glsl = emitGlsl(builder.graph());
-    check(contains(glsl, "dFdx("));
-    check(contains(glsl, "dFdy("));
-    check(contains(glsl, "inversesqrt("));
-    check(!contains(glsl, "dfdx("));
-    check(!contains(glsl, "dfdy("));
-    check(!contains(glsl, "rsqrt("));
-    check(!contains(glsl, "atan2("));
-
-    for (const auto* name: {"tan(",
-                            "asin(",
-                            "acos(",
-                            "atan(",
-                            "exp(",
-                            "exp2(",
-                            "log(",
-                            "log2(",
-                            "sign(",
-                            "ceil(",
-                            "trunc(",
-                            "round(",
-                            "fwidth(",
-                            "distance(",
-                            "reflect(",
-                            "refract(",
-                            "faceforward("})
-        check(contains(glsl, name));
+    checkAll(glsl, {"dFdx(", "dFdy(", "inversesqrt("});
+    checkNone(glsl, {"dfdx(", "dfdy(", "rsqrt(", "atan2("});
+    checkAll(glsl,
+             {"tan(",
+              "asin(",
+              "acos(",
+              "atan(",
+              "exp(",
+              "exp2(",
+              "log(",
+              "log2(",
+              "sign(",
+              "ceil(",
+              "trunc(",
+              "round(",
+              "fwidth(",
+              "distance(",
+              "reflect(",
+              "refract(",
+              "faceforward("});
 
     expectGlslCompiles(builder.graph());
 };
