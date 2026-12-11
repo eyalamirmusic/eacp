@@ -447,32 +447,23 @@ auto tOcclusionTextureTarget = test("Occlusion/aTextureTargetPassCounts") = []
 
     auto queries = OcclusionQueries {Device::shared(), 2};
 
-    struct Runner final : GPUView
-    {
-        void render(Frame& frame) override { draw(frame); }
-        std::function<void(Frame&)> draw = [](Frame&) {};
-    };
+    runBareFrame(
+        [&](Frame& frame)
+        {
+            auto passDescriptor = RenderPassDescriptor {};
+            passDescriptor.occlusionQueries = &queries;
 
-    auto runner = Runner {};
-    runner.setSampleCount(1);
-    runner.draw = [&](Frame& frame)
-    {
-        auto passDescriptor = RenderPassDescriptor {};
-        passDescriptor.occlusionQueries = &queries;
+            auto pass = frame.beginPass(target, passDescriptor);
+            pass.beginOcclusionQuery(0);
+            pass.draw(probe);
+            pass.endOcclusionQuery();
 
-        auto pass = frame.beginPass(target, passDescriptor);
-        pass.beginOcclusionQuery(0);
-        pass.draw(probe);
-        pass.endOcclusionQuery();
+            pass.draw(occluder);
 
-        pass.draw(occluder);
-
-        pass.beginOcclusionQuery(1);
-        pass.draw(probe);
-        pass.endOcclusionQuery();
-    };
-    runner.setBounds({0.f, 0.f, 4.f, 4.f});
-    runner.renderToImage(1.f);
+            pass.beginOcclusionQuery(1);
+            pass.draw(probe);
+            pass.endOcclusionQuery();
+        });
 
     check(counted(queries.result(0), leftHalfPixels));
     check(queries.result(1) == 0);

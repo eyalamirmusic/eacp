@@ -9,6 +9,7 @@
 
 #include <ShaderWarningsAsErrors.h>
 
+#include <functional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -161,4 +162,46 @@ inline eacp::GPU::ShaderSource nativeVertexOnlySource(
     const std::source_location& location = std::source_location::current())
 {
     return nativeVertexOnlySource(shaderTwins(name, location), location);
+}
+
+using FrameDraw = std::function<void(eacp::GPU::Frame&)>;
+
+// A view whose one frame, rendered off-screen, runs `draw`. Unless the frame
+// is bare, the drawable gets a black pass of its own after it, since a frame
+// with nothing to present has nothing for the snapshot to hand back.
+struct FrameRunner final : eacp::GPU::GPUView
+{
+    explicit FrameRunner(int samples = 1, bool bare = false)
+        : bare(bare)
+    {
+        setSampleCount(samples);
+    }
+
+    void render(eacp::GPU::Frame& frame) override
+    {
+        draw(frame);
+
+        if (!bare)
+            frame.beginPass({eacp::Graphics::Color::black()});
+    }
+
+    FrameDraw draw = [](eacp::GPU::Frame&) {};
+    bool bare;
+};
+
+inline eacp::Graphics::Image
+    runFrame(FrameDraw draw, float size = 4.f, int samples = 1, bool bare = false)
+{
+    auto view = FrameRunner {samples, bare};
+    view.draw = std::move(draw);
+    view.setBounds({0.f, 0.f, size, size});
+    return view.renderToImage(1.f);
+}
+
+// A frame without the closing pass: `draw` fills the drawable itself, or
+// leaves it alone.
+inline eacp::Graphics::Image
+    runBareFrame(FrameDraw draw, float size = 4.f, int samples = 1)
+{
+    return runFrame(std::move(draw), size, samples, true);
 }

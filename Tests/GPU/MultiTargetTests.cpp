@@ -329,30 +329,6 @@ Buffer makeFullQuad(const float (&color)[4], float z = 0.5f)
     return makeQuad(-1.f, 1.f, z, color);
 }
 
-// One frame, rendered off-screen, whose passes are whatever `draw` records.
-// The drawable gets a pass of its own after them, since a frame with nothing
-// to present has nothing for the snapshot to hand back.
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void runFrame(std::function<void(Frame&)> draw)
-{
-    auto view = FrameRunner {};
-    view.draw = std::move(draw);
-    view.setBounds({0.f, 0.f, (float) targetSize, (float) targetSize});
-    view.renderToImage(1.f);
-}
-
 using Rgba8 = Array<unsigned char, 4>;
 
 Vector<Rgba8> readRgba8(const Texture& texture)

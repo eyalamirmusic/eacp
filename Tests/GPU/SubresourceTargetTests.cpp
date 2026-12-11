@@ -86,27 +86,6 @@ Buffer makeQuad(std::uint32_t rgba, float z = 0.5f)
     return Device::shared().makeBuffer(vertices, sizeof(vertices));
 }
 
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void runFrame(std::function<void(Frame&)> draw)
-{
-    auto view = FrameRunner {};
-    view.draw = std::move(draw);
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-    view.renderToImage(1.f);
-}
-
 // A distinct opaque RGBA8 colour per image, as the bytes read back hold it.
 std::uint32_t imageColor(int image)
 {

@@ -17,28 +17,9 @@ namespace DrawableCopyTests
 {
 namespace
 {
-constexpr auto viewSize = 4.f;
-
 bool canTest()
 {
     return Device::shared().isValid();
-}
-
-struct FrameRunner final : GPUView
-{
-    explicit FrameRunner(int samples = 1) { setSampleCount(samples); }
-
-    void render(Frame& frame) override { draw(frame); }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-Graphics::Image runFrame(std::function<void(Frame&)> draw, int samples = 1)
-{
-    auto view = FrameRunner {samples};
-    view.draw = std::move(draw);
-    view.setBounds({0.f, 0.f, viewSize, viewSize});
-    return view.renderToImage(1.f);
 }
 
 Texture makeTexture(TextureFormat format,
@@ -128,7 +109,7 @@ auto tDrawableCopy = test("DrawableCopy/theFramesPictureIsCopiedOut") = []
 
         // The copy holds the picture as it was when it was recorded; the pass
         // after it is what the frame presents.
-        const auto image = runFrame(
+        const auto image = runBareFrame(
             [&](Frame& frame)
             {
                 check(frame.drawableFormat() == TextureFormat::BGRA8Unorm);
@@ -138,6 +119,7 @@ auto tDrawableCopy = test("DrawableCopy/theFramesPictureIsCopiedOut") = []
                 copied = frame.copyDrawable(copy);
                 clear(frame, red);
             },
+            4.f,
             samples);
 
         check(copied);
@@ -152,7 +134,7 @@ auto tDrawableCopyRefusals =
     if (!canTest())
         return;
 
-    runFrame(
+    runBareFrame(
         [&](Frame& frame)
         {
             const auto size = frame.pixelSize();

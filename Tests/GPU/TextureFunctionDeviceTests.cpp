@@ -184,27 +184,6 @@ Vector<float> runKernel(Kernel& kernel, int records)
     return values;
 }
 
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void runFrame(const std::function<void(Frame&)>& draw)
-{
-    auto view = FrameRunner {};
-    view.draw = draw;
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-    check(view.renderToImage(1.f).isValid());
-}
-
 // Twenty-three numbers: sizes at a level, level and layer counts.
 struct QueryKernel final : ComputeProgram
 {
@@ -524,7 +503,7 @@ Vector<float> runKernelInFrame(Kernel& kernel,
         output.read(values.data(), (std::int64_t) records * 16);
     };
 
-    runFrame(draw);
+    check(runFrame(draw).isValid());
     return values;
 }
 
@@ -926,7 +905,7 @@ auto tBias = test("TextureFunctionDevice/sampleBiasMovesTheDerivedLevel") = []
             target.read(pixels.data());
         };
 
-        runFrame(draw);
+        check(runFrame(draw).isValid());
 
         const auto expected = Expected {unorm(levelRed(bias)),
                                         unorm(levelRed(bias)),
@@ -1042,7 +1021,7 @@ auto tCube = test("TextureFunctionDevice/aDepthCubeReadsEachFace") = []
         copy.read(pixels.data());
     };
 
-    runFrame(drawAndRead);
+    check(runFrame(drawAndRead).isValid());
     check(matches(pixels.data(), {faceDepth(2), 1.f, 0.f, 1.f}));
 };
 

@@ -31,23 +31,6 @@ bool canTest()
     return Device::shared().isValid();
 }
 
-struct FrameRunner final : GPUView
-{
-    explicit FrameRunner(int samples = 1) { setSampleCount(samples); }
-
-    void render(Frame& frame) override { draw(frame); }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-Graphics::Image runFrame(std::function<void(Frame&)> draw, int samples = 1)
-{
-    auto view = FrameRunner {samples};
-    view.draw = std::move(draw);
-    view.setBounds({0.f, 0.f, viewSize, viewSize});
-    return view.renderToImage(1.f);
-}
-
 // A bare view, laid out by hand: it is in no window, so nothing else would
 // size its drawable.
 struct ExtraView
@@ -165,7 +148,7 @@ auto tMultiViewOneExtra =
     auto outerIndex = std::uint64_t {0};
     auto openInside = false;
 
-    const auto image = runFrame(
+    const auto image = runBareFrame(
         [&](Frame& frame)
         {
             outerIndex = Device::shared().frameIndex();
@@ -226,7 +209,7 @@ auto tMultiViewTwoExtras = test("MultiView/oneFrameDrawsIntoTwoMoreViews") = []
     auto renderedFirst = false;
     auto renderedSecond = false;
 
-    const auto image = runFrame(
+    const auto image = runBareFrame(
         [&](Frame& frame)
         {
             clear(frame, slate);

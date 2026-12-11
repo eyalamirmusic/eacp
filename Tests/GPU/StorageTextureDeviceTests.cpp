@@ -358,27 +358,6 @@ struct ShowIds final : ShaderProgram
     EACP_SHADER(ids)
 };
 
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void runFrame(const std::function<void(Frame&)>& draw)
-{
-    auto view = FrameRunner {};
-    view.draw = draw;
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-    check(view.renderToImage(1.f).isValid());
-}
-
 bool near(float value, float expected, float tolerance = 1.5e-3f)
 {
     return Maths::nearlyEqual(value, expected, tolerance);
@@ -784,7 +763,7 @@ auto tFragmentRead =
         target.read(bytes.data());
     };
 
-    runFrame(draw);
+    check(runFrame(draw).isValid());
 
     for (auto i = 0; i < texelsPerImage; ++i)
         check(bytes[i * 4] == ids[i], std::to_string(i));

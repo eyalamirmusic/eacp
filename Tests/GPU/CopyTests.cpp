@@ -147,27 +147,6 @@ Buffer makeZeroBuffer(int words)
     return makeBuffer(zeros);
 }
 
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void runFrame(std::function<void(Frame&)> draw)
-{
-    auto view = FrameRunner {};
-    view.draw = std::move(draw);
-    view.setBounds({0.f, 0.f, (float) size, (float) size});
-    view.renderToImage(1.f);
-}
-
 // Reads one level (or face) of a texture through a texture-to-buffer copy on a
 // command buffer of its own, since Texture::read reaches level 0 alone.
 Vector<std::uint32_t> readLevel(const Texture& texture, int level, int slice = 0)

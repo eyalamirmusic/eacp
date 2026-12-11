@@ -23,22 +23,6 @@ bool canTest()
     return Device::shared().isValid();
 }
 
-struct FrameRunner final : GPUView
-{
-    void render(Frame& frame) override { draw(frame); }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-Graphics::Image runFrame(const std::function<void(Frame&)>& draw)
-{
-    auto view = FrameRunner {};
-    view.setSampleCount(1);
-    view.draw = draw;
-    view.setBounds({0.f, 0.f, viewSize, viewSize});
-    return view.renderToImage(1.f);
-}
-
 Texture makeTarget(int width, int height, int samples = 1, bool renderTarget = true)
 {
     auto descriptor = TextureDescriptor {};
@@ -105,7 +89,7 @@ auto tAnswersForTarget = test("FrameRedirect/theFrameAnswersForTheTarget") = []
 
     auto target = makeTarget(6, 2);
 
-    runFrame(
+    runBareFrame(
         [&](Frame& frame)
         {
             check(!frame.isRedirected());
@@ -128,7 +112,7 @@ auto tAnswersForTarget = test("FrameRedirect/theFrameAnswersForTheTarget") = []
 
     auto notATarget = makeTarget(2, 2, 1, false);
 
-    runFrame(
+    runBareFrame(
         [&](Frame& frame)
         {
             auto redirect = Frame::Redirect {frame, notATarget, 1.f};
@@ -143,7 +127,7 @@ auto tDefaultPass = test("FrameRedirect/theDefaultPassRendersIntoTheTarget") = [
 
     auto target = makeTarget(3, 3);
 
-    const auto image = runFrame(
+    const auto image = runBareFrame(
         [&](Frame& frame)
         {
             clear(frame, red);
@@ -164,7 +148,7 @@ auto tNesting = test("FrameRedirect/redirectsNestAndRestore") = []
     auto outer = makeTarget(2, 2);
     auto inner = makeTarget(5, 5);
 
-    runFrame(
+    runBareFrame(
         [&](Frame& frame)
         {
             auto first = Frame::Redirect {frame, outer, 1.f};
@@ -197,7 +181,7 @@ auto tCopyDrawable = test("FrameRedirect/copyDrawableCopiesTheTarget") = []
     auto copied = false;
     auto refused = true;
 
-    runFrame(
+    runBareFrame(
         [&](Frame& frame)
         {
             auto redirect = Frame::Redirect {frame, target, 1.f};
@@ -222,7 +206,7 @@ auto tMultisampled = test("FrameRedirect/aMultisampledTargetIsResolved") = []
     auto target = makeTarget(4, 4, 4);
     auto copy = makeTarget(4, 4, 1, false);
 
-    runFrame(
+    runBareFrame(
         [&](Frame& frame)
         {
             auto redirect = Frame::Redirect {frame, target, 1.f};
@@ -321,7 +305,7 @@ auto tComputeFirst =
 
     auto target = makeTarget(3, 3);
 
-    runFrame(
+    runBareFrame(
         [&](Frame& frame)
         {
             auto redirect = Frame::Redirect {frame, target, 1.f};
@@ -346,7 +330,7 @@ auto tDrawableUntouched =
 
     auto target = makeTarget(2, 2);
 
-    const auto image = runFrame(
+    const auto image = runBareFrame(
         [&](Frame& frame)
         {
             {
@@ -389,8 +373,8 @@ auto tTimingLabel = test("FrameRedirect/aTimingLabelTimesThePassesUnderIt") = []
         clear(frame, slate);
     };
 
-    runFrame(draw);
-    runFrame(draw);
+    runBareFrame(draw);
+    runBareFrame(draw);
 
     if (!Device::shared().supportsPassTimings())
         return;
