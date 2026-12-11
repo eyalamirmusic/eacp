@@ -1,10 +1,4 @@
-#include <eacp/Core/Maths/Maths.h>
-#include <eacp/SVG/SVG.h>
-
-#include <NanoTest/NanoTest.h>
-
-#include <cmath>
-#include <string>
+#include "Common.h"
 
 // What a clip-path resolves to, with no renderer involved.
 //
@@ -27,26 +21,6 @@ using namespace eacp;
 
 namespace
 {
-constexpr auto clipTolerance = 0.001f;
-
-bool isNearClip(float a, float b)
-{
-    return Maths::nearlyEqual(a, b, clipTolerance);
-}
-
-bool isNearClipRect(const Graphics::Rect& rect, float x, float y, float w, float h)
-{
-    return isNearClip(rect.x, x) && isNearClip(rect.y, y) && isNearClip(rect.w, w)
-           && isNearClip(rect.h, h);
-}
-
-SVG::SVGElement clipDocumentFrom(const std::string& markup)
-{
-    auto root = SVG::parseXML(markup);
-
-    return root.has_value() ? *root : SVG::SVGElement {};
-}
-
 // The flatness a document's own units are built at here. Nothing in these tests
 // depends on the segment count, only on where the points are.
 constexpr auto clipFlatness = 0.05f;
@@ -57,23 +31,11 @@ const auto anyBox = Graphics::Rect {0.f, 0.f, 10.f, 10.f};
 // of them writes one, so it makes no difference what it is; the documents are
 // this size.
 const auto anyViewport = SVG::Viewport {100.f, 100.f};
-
-OwningPointer<SVG::SVGComponent> clippedComponent(const std::string& markup,
-                                                  float width = 100.f,
-                                                  float height = 100.f)
-{
-    auto component = makeOwned<SVG::SVGComponent>();
-
-    component->setBounds({0.f, 0.f, width, height});
-    component->setDocument(clipDocumentFrom(markup));
-
-    return component;
-}
 } // namespace
 
 auto tClipReference = test("SVGClip/aClipPathNamesARegionOrIsNotThere") = []
 {
-    auto document = clipDocumentFrom(
+    auto document = documentFrom(
         R"SVG(<svg><defs><clipPath id="c"><rect x="10" y="20" width="30" height="40"/></clipPath></defs></svg>)SVG");
 
     auto byId = SVG::ElementsById {};
@@ -83,7 +45,7 @@ auto tClipReference = test("SVGClip/aClipPathNamesARegionOrIsNotThere") = []
 
     check(region.resolved);
     check(!region.isEmpty());
-    check(isNearClipRect(region.path.getBounds(), 10.f, 20.f, 30.f, 40.f));
+    check(isNear(region.path.getBounds(), 10.f, 20.f, 30.f, 40.f));
 
     // An id that names nothing is ignored and the element draws unclipped, which
     // is not the same answer as a region of nothing -- so the two have to be
@@ -100,7 +62,7 @@ auto tClipReference = test("SVGClip/aClipPathNamesARegionOrIsNotThere") = []
 // empty path.
 auto tEmptyClipPath = test("SVGClip/aClipPathHoldingNothingIsStillAClipPath") = []
 {
-    auto document = clipDocumentFrom(
+    auto document = documentFrom(
         R"SVG(<svg><defs><clipPath id="c"></clipPath></defs></svg>)SVG");
 
     auto byId = SVG::ElementsById {};
@@ -116,7 +78,7 @@ auto tEmptyClipPath = test("SVGClip/aClipPathHoldingNothingIsStillAClipPath") = 
 // says and what the non-zero rule computes for contours wound the same way.
 auto tClipUnion = test("SVGClip/severalShapesInAClipPathAreTheirUnion") = []
 {
-    auto document = clipDocumentFrom(
+    auto document = documentFrom(
         R"SVG(<svg><defs><clipPath id="c">
              <rect x="0" y="0" width="20" height="20"/>
              <rect x="40" y="30" width="20" height="20"/>
@@ -128,7 +90,7 @@ auto tClipUnion = test("SVGClip/severalShapesInAClipPathAreTheirUnion") = []
     auto region = SVG::resolveClipPath("c", byId, anyBox, anyViewport, clipFlatness);
 
     check(region.path.getSubPaths().size() == 2, "both shapes are in the region");
-    check(isNearClipRect(region.path.getBounds(), 0.f, 0.f, 60.f, 50.f),
+    check(isNear(region.path.getBounds(), 0.f, 0.f, 60.f, 50.f),
           "which spans both of them");
 
     // Two children disagreeing about clip-rule cannot both be honoured by one
@@ -142,7 +104,7 @@ auto tClipUnion = test("SVGClip/severalShapesInAClipPathAreTheirUnion") = []
 auto tClipChildTransform =
     test("SVGClip/aChildOfAClipPathCarriesItsOwnTransform") = []
 {
-    auto document = clipDocumentFrom(
+    auto document = documentFrom(
         R"SVG(<svg><defs><clipPath id="c">
              <rect x="0" y="0" width="10" height="10" transform="translate(30 40)"/>
            </clipPath></defs></svg>)SVG");
@@ -152,12 +114,12 @@ auto tClipChildTransform =
 
     auto region = SVG::resolveClipPath("c", byId, anyBox, anyViewport, clipFlatness);
 
-    check(isNearClipRect(region.path.getBounds(), 30.f, 40.f, 10.f, 10.f));
+    check(isNear(region.path.getBounds(), 30.f, 40.f, 10.f, 10.f));
 };
 
 auto tClipUse = test("SVGClip/aUseInsideAClipPathIsTheShapeItNames") = []
 {
-    auto document = clipDocumentFrom(
+    auto document = documentFrom(
         R"SVG(<svg><defs>
              <rect id="tile" x="0" y="0" width="10" height="10"/>
              <clipPath id="c"><use href="#tile" x="5" y="7"/></clipPath>
@@ -169,7 +131,7 @@ auto tClipUse = test("SVGClip/aUseInsideAClipPathIsTheShapeItNames") = []
     auto region = SVG::resolveClipPath("c", byId, anyBox, anyViewport, clipFlatness);
 
     check(!region.isEmpty());
-    check(isNearClipRect(region.path.getBounds(), 5.f, 7.f, 10.f, 10.f),
+    check(isNear(region.path.getBounds(), 5.f, 7.f, 10.f, 10.f),
           "x and y translate what the use names");
 };
 
@@ -178,7 +140,7 @@ auto tClipUse = test("SVGClip/aUseInsideAClipPathIsTheShapeItNames") = []
 // region for every element that names it.
 auto tClipUnits = test("SVGClip/objectBoundingBoxIsFractionsOfTheClippedShape") = []
 {
-    auto document = clipDocumentFrom(
+    auto document = documentFrom(
         R"SVG(<svg><defs>
              <clipPath id="half" clipPathUnits="objectBoundingBox">
                <rect x="0" y="0" width="0.5" height="1"/>
@@ -195,21 +157,21 @@ auto tClipUnits = test("SVGClip/objectBoundingBoxIsFractionsOfTheClippedShape") 
     auto box = Graphics::Rect {100.f, 200.f, 40.f, 60.f};
     auto region = SVG::resolveClipPath("half", byId, box, anyViewport, clipFlatness);
 
-    check(isNearClipRect(region.path.getBounds(), 100.f, 200.f, 20.f, 60.f),
+    check(isNear(region.path.getBounds(), 100.f, 200.f, 20.f, 60.f),
           "half the box, placed on the box");
 
     // The same numbers in user space are the numbers themselves, and the box is
     // not read at all.
     auto plain = SVG::resolveClipPath("user", byId, box, anyViewport, clipFlatness);
 
-    check(isNearClipRect(plain.path.getBounds(), 0.f, 0.f, 0.5f, 1.f));
+    check(isNear(plain.path.getBounds(), 0.f, 0.f, 0.5f, 1.f));
 };
 
 // One child, so its own rule stands: the inner rectangle is a hole in the region
 // rather than a second piece of it.
 auto tClipRule = test("SVGClip/clipRuleIsTheRegionsFillRule") = []
 {
-    auto document = clipDocumentFrom(
+    auto document = documentFrom(
         R"SVG(<svg><defs>
              <clipPath id="frame">
                <path d="M 0 0 h 100 v 80 h -100 z M 20 20 h 60 v 40 h -60 z" clip-rule="evenodd"/>
@@ -250,7 +212,7 @@ auto tRectangleClip = test("SVGClip/aRectangularRegionIsRecognisedAsOne") = []
     auto found = SVG::asAxisAlignedRect(rectangle);
 
     check(found.has_value());
-    check(isNearClipRect(*found, 10.f, 20.f, 30.f, 40.f));
+    check(isNear(*found, 10.f, 20.f, 30.f, 40.f));
 
     // A rectangle a document wrote as a path, closing it by repeating the first
     // point rather than by saying so.
@@ -295,7 +257,7 @@ auto tRectangleClip = test("SVGClip/aRectangularRegionIsRecognisedAsOne") = []
 // cost the whole thing exists to keep small.
 auto tSharedClip = test("SVGComponent/oneClipRegionServesAWholeClippedGroup") = []
 {
-    auto component = clippedComponent(
+    auto component = componentFor(
         R"SVG(<svg width="100" height="100">
              <defs><clipPath id="c"><circle cx="50" cy="50" r="30"/></clipPath></defs>
              <g clip-path="url(#c)">
@@ -313,7 +275,7 @@ auto tSharedClip = test("SVGComponent/oneClipRegionServesAWholeClippedGroup") = 
 // And a rectangular one is not a mask at all.
 auto tRectangleCostsNoMask = test("SVGComponent/aRectangularClipTakesNoMask") = []
 {
-    auto component = clippedComponent(
+    auto component = componentFor(
         R"SVG(<svg width="100" height="100">
              <defs><clipPath id="c"><rect x="10" y="10" width="50" height="50"/></clipPath></defs>
              <circle cx="50" cy="50" r="40" clip-path="url(#c)"/>
@@ -328,7 +290,7 @@ auto tRectangleCostsNoMask = test("SVGComponent/aRectangularClipTakesNoMask") = 
 auto tPerElementUnits =
     test("SVGComponent/aBoundingBoxClipIsPlacedAgainstEachElement") = []
 {
-    auto component = clippedComponent(
+    auto component = componentFor(
         R"SVG(<svg width="100" height="100">
              <defs><clipPath id="c" clipPathUnits="objectBoundingBox">
                <circle cx="0.5" cy="0.5" r="0.4"/>
@@ -345,7 +307,7 @@ auto tPerElementUnits =
 auto tEmptyClipDrawsNothing =
     test("SVGComponent/anEmptyClipRegionRemovesTheShape") = []
 {
-    auto clipped = clippedComponent(
+    auto clipped = componentFor(
         R"SVG(<svg width="100" height="100">
              <defs><clipPath id="c"></clipPath></defs>
              <rect x="10" y="10" width="50" height="50" clip-path="url(#c)"/>
@@ -355,7 +317,7 @@ auto tEmptyClipDrawsNothing =
 
     // Where the reference names nothing at all, the property is ignored instead
     // and the element draws unclipped.
-    auto unclipped = clippedComponent(
+    auto unclipped = componentFor(
         R"SVG(<svg width="100" height="100">
              <rect x="10" y="10" width="50" height="50" clip-path="url(#missing)"/>
            </svg>)SVG");
@@ -370,7 +332,7 @@ auto tEmptyClipDrawsNothing =
 // always is.
 auto tNestedClips = test("SVGComponent/aClipInsideAClipKeepsBoth") = []
 {
-    auto component = clippedComponent(
+    auto component = componentFor(
         R"SVG(<svg width="100" height="100">
              <defs>
                <clipPath id="band"><rect x="0" y="0" width="100" height="50"/></clipPath>

@@ -102,14 +102,14 @@ auto tToString = test("Format/other types go through Strings::toString") = []
 auto tMalformed = test("Format/a malformed pattern returns an error string") = []
 {
     auto text = Strings::format("{} {", 1);
-    check(text.find("{} {") != std::string::npos);
-    check(text.find("format error") != std::string::npos);
+    check(Strings::contains(text, "{} {"));
+    check(Strings::contains(text, "format error"));
 
     text = Strings::format("{} {}", 1);
-    check(text.find("format error") != std::string::npos);
+    check(Strings::contains(text, "format error"));
 
     text = Strings::format("{:d}", "not a number");
-    check(text.find("format error") != std::string::npos);
+    check(Strings::contains(text, "format error"));
 };
 
 auto tShortestRoundTrip =

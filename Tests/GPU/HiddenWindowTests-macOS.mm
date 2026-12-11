@@ -1,6 +1,7 @@
 #import <Cocoa/Cocoa.h>
 
 #include "Common.h"
+#include "../Graphics/CommonApple.h"
 
 #include <eacp/Core/App/AppEnvironment.h>
 #include <eacp/Core/Threads/EventLoop.h>
@@ -238,11 +239,6 @@ void checkRendersContinuously(CountingView& view)
           "rendering a view that was never on screen stalled the main thread");
 }
 
-NSView* nativeViewOf(GPUView& view)
-{
-    return (__bridge NSView*) view.getHandle();
-}
-
 NSWindow* makeWindowNeverOrderedIn()
 {
     auto* window = [[NSWindow alloc]
@@ -317,14 +313,14 @@ auto tNeverOrderedIn =
 
     auto view = CountingView {};
     auto* window = makeWindowNeverOrderedIn();
-    [window.contentView addSubview:nativeViewOf(view)];
+    [window.contentView addSubview:nsViewOf(view)];
     view.setBounds({0.f, 0.f, (float) windowWidth, (float) windowHeight});
     view.setContinuous(true);
 
     checkRendersContinuously(view);
 
     view.setContinuous(false);
-    [nativeViewOf(view) removeFromSuperview];
+    [nsViewOf(view) removeFromSuperview];
     [window release];
 };
 

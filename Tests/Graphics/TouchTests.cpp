@@ -42,12 +42,6 @@ TouchEvent touch(int id, TouchPhase phase, Point position)
     event.pos = position;
     return event;
 }
-
-bool same(const Insets& a, const Insets& b)
-{
-    return a.top == b.top && a.left == b.left && a.bottom == b.bottom
-           && a.right == b.right;
-}
 } // namespace
 
 auto tTouchLocal = test("Touch/eachFingerReachesItsViewInLocalCoordinates") = []
@@ -185,7 +179,7 @@ auto tSafeAreaZero = test("SafeArea/zeroUntilThePlatformSaysOtherwise") = []
 {
     auto root = View {};
 
-    check(same(root.getSafeAreaInsets(), {}));
+    check(root.getSafeAreaInsets() == Insets {});
 };
 
 auto tSafeAreaChild = test("SafeArea/childSeesTheOverlapWithItsBounds") = []
@@ -201,11 +195,11 @@ auto tSafeAreaChild = test("SafeArea/childSeesTheOverlapWithItsBounds") = []
 
     root.setSafeAreaInsets({.top = 59.f, .left = 0.f, .bottom = 34.f, .right = 0.f});
 
-    check(same(full.getSafeAreaInsets(), {.top = 59.f, .bottom = 34.f}));
-    check(same(middle.getSafeAreaInsets(), {}));
+    check(full.getSafeAreaInsets() == Insets {.top = 59.f, .bottom = 34.f});
+    check(middle.getSafeAreaInsets() == Insets {});
 
     middle.setBounds({10.f, 40.f, 380.f, 740.f});
-    check(same(middle.getSafeAreaInsets(), {.top = 19.f, .bottom = 14.f}));
+    check(middle.getSafeAreaInsets() == Insets {.top = 19.f, .bottom = 14.f});
 };
 
 auto tSafeAreaNotify = test("SafeArea/everyViewHearsAChangeOnce") = []

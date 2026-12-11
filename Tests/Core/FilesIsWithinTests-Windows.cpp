@@ -1,8 +1,8 @@
 #include "Common.h"
 
+#include <eacp/Core/Utils/FilesPlatform.h>
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/Core/Utils/TemporaryFile.h>
-
-#include <algorithm>
 
 using namespace nano;
 
@@ -37,50 +37,32 @@ void checkNotWithin(const FilePath& path, const FilePath& directory)
               path.str() + " should not be within " + directory.str());
 }
 
-std::string withSlashes(std::string text, char from, char to)
-{
-    std::replace(text.begin(), text.end(), from, to);
-    return text;
-}
-
 FilePath forwardSlashed(const FilePath& path)
 {
-    return FilePath {withSlashes(path.str(), '\\', '/')};
+    return FilePath {eacp::Detail::replaceSeparators(path.str(), '\\', '/')};
 }
 
 FilePath backslashed(const FilePath& path)
 {
-    return FilePath {withSlashes(path.str(), '/', '\\')};
-}
-
-std::string asciiCased(std::string text, bool upper)
-{
-    for (auto& c: text)
-    {
-        if (upper && c >= 'a' && c <= 'z')
-            c = static_cast<char>(c - 'a' + 'A');
-        else if (!upper && c >= 'A' && c <= 'Z')
-            c = static_cast<char>(c - 'A' + 'a');
-    }
-
-    return text;
+    return FilePath {eacp::Detail::replaceSeparators(path.str(), '/', '\\')};
 }
 
 FilePath upperCased(const FilePath& path)
 {
-    return FilePath {asciiCased(path.str(), true)};
+    return FilePath {eacp::Strings::toUpper(path.str())};
 }
 
 FilePath lowerCased(const FilePath& path)
 {
-    return FilePath {asciiCased(path.str(), false)};
+    return FilePath {eacp::Strings::toLower(path.str())};
 }
 
 FilePath withDriveLetterFlipped(const FilePath& path)
 {
     auto text = path.str();
     auto& letter = text.front();
-    letter = asciiCased(std::string(1, letter), letter >= 'a').front();
+    letter = letter >= 'a' ? eacp::Strings::toUpperAscii(letter)
+                           : eacp::Strings::toLowerAscii(letter);
     return FilePath {text};
 }
 

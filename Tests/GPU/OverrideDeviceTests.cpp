@@ -190,25 +190,6 @@ struct GpuRun
     Vector<std::uint32_t> uints;
 };
 
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
-struct QuadVertex
-{
-    float position[2];
-};
-
-constexpr QuadVertex quad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 // The vertex stage scales the quad by one override; the fragment stage colours
 // it from three more.
 struct OverrideShader final : ShaderProgram
@@ -216,7 +197,7 @@ struct OverrideShader final : ShaderProgram
     OverrideShader()
     {
         compile();
-        setVertices(quad);
+        setVertices(fullQuad);
     }
 
     void define() override
@@ -235,19 +216,6 @@ struct OverrideShader final : ShaderProgram
     EACP_SHADER()
 };
 
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
 using FloatPixels = Array<float, pixelCount * 4>;
 
 FloatPixels drawFloat(ShaderProgram& program)
@@ -260,25 +228,9 @@ FloatPixels drawFloat(ShaderProgram& program)
 
     auto target = Device::shared().makeTexture(descriptor);
     auto pixels = FloatPixels {};
-    auto view = FrameRunner {};
 
-    auto drawFrame = [&](Frame& frame)
-    {
-        {
-            auto passDescriptor = RenderPassDescriptor {};
-            passDescriptor.clearColor = Graphics::Color::black();
-
-            auto pass = frame.beginPass(target, passDescriptor);
-            pass.draw(program);
-        }
-
-        frame.flush();
-        target.read(pixels.data());
-    };
-
-    view.draw = drawFrame;
-    view.setBounds({0.f, 0.f, (float) targetSize, (float) targetSize});
-    check(view.renderToImage(1.f).isValid());
+    auto draw = [&](RenderPass& pass) { pass.draw(program); };
+    drawAndReadTarget(target, pixels.data(), draw);
     return pixels;
 }
 
@@ -339,7 +291,7 @@ auto tDefaults = test("OverrideDevice/defaultsApplyWhereNoValueIsGiven") = []
 
 auto tPerSet = test("OverrideDevice/oneLibraryKeepsAPipelinePerValueSet") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto kernel = OverrideKernel {};
@@ -374,7 +326,7 @@ auto tPerSet = test("OverrideDevice/oneLibraryKeepsAPipelinePerValueSet") = []
 
 auto tRefused = test("OverrideDevice/refusedValuesBuildNothingUntilGoodOnes") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto kernel = OverrideKernel {};
@@ -399,7 +351,7 @@ auto tRefused = test("OverrideDevice/refusedValuesBuildNothingUntilGoodOnes") = 
 
 auto tRender = test("OverrideDevice/aRenderProgramTakesItsValuesInBothStages") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto shader = OverrideShader {};
@@ -475,7 +427,7 @@ auto tHalf = test("OverrideDevice/aHalfOverrideReachesTheDevice") = []
 
 auto tPrecompiled = test("OverrideDevice/aPrecompiledKernelSpecialisesAtLoad") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto kernel = OverrideKernel {};

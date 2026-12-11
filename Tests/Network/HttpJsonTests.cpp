@@ -38,8 +38,8 @@ auto tJsonSetJsonSetsContentTypeAndBody =
     auto value = GreetResponse {.greeting = "hi"};
     Json::setJson(res, value);
     check(res.headers["Content-Type"] == "application/json");
-    check(res.content.find("\"greeting\"") != std::string::npos);
-    check(res.content.find("\"hi\"") != std::string::npos);
+    check(eacp::Strings::contains(res.content, "\"greeting\""));
+    check(eacp::Strings::contains(res.content, "\"hi\""));
 };
 
 auto tJsonThrowErrorBuildsJsonResponse =
@@ -56,10 +56,10 @@ auto tJsonThrowErrorBuildsJsonResponse =
         check(e.statusCode == 403);
         check(e.response.statusCode == 403);
         check(e.response.headers.at("Content-Type") == "application/json");
-        check(e.response.content.find("\"error\"") != std::string::npos);
-        check(e.response.content.find("\"not allowed\"") != std::string::npos);
-        check(e.response.content.find("\"status\"") != std::string::npos);
-        check(e.response.content.find("403") != std::string::npos);
+        check(eacp::Strings::contains(e.response.content, "\"error\""));
+        check(eacp::Strings::contains(e.response.content, "\"not allowed\""));
+        check(eacp::Strings::contains(e.response.content, "\"status\""));
+        check(eacp::Strings::contains(e.response.content, "403"));
     }
     check(caught);
 };
@@ -89,8 +89,8 @@ auto tJsonMakeHandlerDeserializesAndSerializes =
     auto res = handler(req);
     check(res.statusCode == 200);
     check(res.headers["Content-Type"] == "application/json");
-    check(res.content.find("\"greeting\"") != std::string::npos);
-    check(res.content.find("Hello, World!") != std::string::npos);
+    check(eacp::Strings::contains(res.content, "\"greeting\""));
+    check(eacp::Strings::contains(res.content, "Hello, World!"));
 };
 
 auto tJsonMakeHandlerInvalidBodyThrows =
@@ -149,7 +149,7 @@ auto tJsonServerTypedPostHappyPath = test("HttpJson/serverTypedPostHappyPath") =
 
     check(ex.completed);
     check(ex.clientResponse.statusCode == 200);
-    check(ex.clientResponse.content.find("Hello, Eyal!") != std::string::npos);
+    check(eacp::Strings::contains(ex.clientResponse.content, "Hello, Eyal!"));
     check(ex.clientResponse.headers["Content-Type"] == "application/json");
 };
 
@@ -169,9 +169,9 @@ auto tJsonServerTypedPostInvalidJsonReturns400 =
 
     check(ex.completed);
     check(ex.clientResponse.statusCode == 400);
-    check(ex.clientResponse.content.find("\"error\"") != std::string::npos);
-    check(ex.clientResponse.content.find("Invalid request body")
-          != std::string::npos);
+    check(eacp::Strings::contains(ex.clientResponse.content, "\"error\""));
+    check(
+        eacp::Strings::contains(ex.clientResponse.content, "Invalid request body"));
 };
 
 auto tJsonServerTypedPostHandlerThrownError =
@@ -190,8 +190,8 @@ auto tJsonServerTypedPostHandlerThrownError =
 
     check(ex.completed);
     check(ex.clientResponse.statusCode == 400);
-    check(ex.clientResponse.content.find("name must not be empty")
-          != std::string::npos);
+    check(eacp::Strings::contains(ex.clientResponse.content,
+                                  "name must not be empty"));
 };
 
 auto tJsonServerEmptyRequestHandler =
@@ -209,8 +209,8 @@ auto tJsonServerEmptyRequestHandler =
 
     check(ex.completed);
     check(ex.clientResponse.statusCode == 200);
-    check(ex.clientResponse.content.find("\"n\"") != std::string::npos);
-    check(ex.clientResponse.content.find("7") != std::string::npos);
+    check(eacp::Strings::contains(ex.clientResponse.content, "\"n\""));
+    check(eacp::Strings::contains(ex.clientResponse.content, "7"));
 };
 
 auto tJsonServerInheritsRawPostOverload =

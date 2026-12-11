@@ -183,15 +183,11 @@ struct ServerWindow
 {
     explicit ServerWindow(int width = 640, int height = 400)
     {
-        auto options = WindowOptions {};
-        options.width = width;
-        options.height = height;
-        options.title = "eacp X11 tests";
-
         // A close here must not take the test runner down with it.
-        options.isPrimary = false;
-
-        window.emplace(options);
+        window.emplace(WindowOptions {.title = "eacp X11 tests",
+                                      .width = width,
+                                      .height = height,
+                                      .isPrimary = false});
 
         window->events.onMoved = [this](Point position)
         {
@@ -320,14 +316,12 @@ struct InputWindow
 {
     InputWindow(int width = 400, int height = 300)
     {
-        auto options = WindowOptions {};
-        options.width = width;
-        options.height = height;
-        options.title = "eacp X11 input tests";
-        options.isPrimary = false;
-        options.initialPosition = inputWindowOrigin(width, height);
-
-        window.emplace(options);
+        window.emplace(
+            WindowOptions {.title = "eacp X11 input tests",
+                           .width = width,
+                           .height = height,
+                           .isPrimary = false,
+                           .initialPosition = inputWindowOrigin(width, height)});
 
         window->events.onActivationChanged = [this](bool nowActive)
         {
@@ -620,14 +614,18 @@ Point pointerPosition(xcb_connection_t* probe, xcb_window_t root)
 // Set by Scripts/with-xvfb, and by nothing a real desktop session runs.
 std::optional<Point> xvfbOutputSize()
 {
-    const auto value = getEnvValue("EACP_XVFB_OUTPUT");
-    const auto separator = value.find('x');
+    const auto parts = Strings::split(getEnvValue("EACP_XVFB_OUTPUT"), 'x');
 
-    if (separator == std::string::npos)
+    if (parts.size() != 2)
         return {};
 
-    return Point {std::stof(value.substr(0, separator)),
-                  std::stof(value.substr(separator + 1))};
+    const auto width = Strings::tryParseFloat(parts[0]);
+    const auto height = Strings::tryParseFloat(parts[1]);
+
+    if (!width || !height)
+        return {};
+
+    return Point {*width, *height};
 }
 
 // A geometry the server reports is in pixels and everything a case asks a
@@ -766,17 +764,11 @@ Point cursorImageSize(xcb_connection_t* probe)
 // whatever the database says.
 bool aCursorThemeIsInstalled()
 {
-    auto roots = std::vector<std::string> {};
+    auto roots = Vector<std::string> {};
 
     if (const auto path = getEnvValue("XCURSOR_PATH"); !path.empty())
     {
-        for (auto rest = std::string_view {path}; !rest.empty();)
-        {
-            const auto end = rest.find(':');
-            roots.emplace_back(rest.substr(0, end));
-            rest = end == std::string_view::npos ? std::string_view {}
-                                                 : rest.substr(end + 1);
-        }
+        roots = Strings::split(path, ':');
     }
     else
     {
@@ -1089,14 +1081,11 @@ auto tOutsideResizeReachesTheContentView =
     auto resizes = 0;
     auto content = View {};
 
-    auto options = WindowOptions {};
-    options.width = 640;
-    options.height = 400;
-    options.isPrimary = false;
-    options.onResize = [&resizes](int, int) { ++resizes; };
-
     auto window = std::optional<Window> {};
-    window.emplace(options);
+    window.emplace(WindowOptions {.width = 640,
+                                  .height = 400,
+                                  .isPrimary = false,
+                                  .onResize = [&resizes](int, int) { ++resizes; }});
     window->setContentView(content);
 
     Threads::runEventLoopUntil([&] { return window->isVisible(); }, x11TestTimeout);
@@ -1129,12 +1118,8 @@ auto tDeleteWindowHidesAHidesOnCloseWindow =
 
     auto content = View {};
 
-    auto options = WindowOptions {};
-    options.isPrimary = false;
-    options.hidesOnClose = true;
-
     auto window = std::optional<Window> {};
-    window.emplace(options);
+    window.emplace(WindowOptions {.isPrimary = false, .hidesOnClose = true});
 
     auto hidden = 0;
     window->events.onHidden = [&hidden] { ++hidden; };
@@ -2395,14 +2380,11 @@ auto tClosingFromOnActivationChangedIsSafe =
 
     auto content = View {};
 
-    auto options = WindowOptions {};
-    options.width = 320;
-    options.height = 240;
-    options.isPrimary = false;
-    options.initialPosition = inputWindowOrigin(320, 240);
-
     auto window = std::optional<Window> {};
-    window.emplace(options);
+    window.emplace(WindowOptions {.width = 320,
+                                  .height = 240,
+                                  .isPrimary = false,
+                                  .initialPosition = inputWindowOrigin(320, 240)});
 
     window->events.onActivationChanged = [&window](bool nowActive)
     {
@@ -2914,10 +2896,7 @@ auto tLosingTheConnectionTearsTheWindowsDown =
 
     // The process carries on, and what it makes now is what a headless build
     // makes: a window with no surface behind it.
-    auto options = WindowOptions {};
-    options.isPrimary = false;
-
-    auto afterwards = Window {options};
+    auto afterwards = Window {{.isPrimary = false}};
 
     check(afterwards.getHandle() == nullptr,
           "a window built after the loss still reached the server");

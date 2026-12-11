@@ -22,7 +22,7 @@ bool waitForOutput(Proc::Process& harness, const std::string& text)
 
     while (!deadline.expired())
     {
-        if (harness.output().find(text) != std::string::npos)
+        if (eacp::Strings::contains(harness.output(), text))
             return true;
 
         eacp::Time::sleep(eacp::Time::MS {10});

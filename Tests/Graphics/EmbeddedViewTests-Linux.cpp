@@ -1028,7 +1028,7 @@ auto tHostDestroyingItsWindowIsClean =
     // window it names is answered with an error whatever we do, and that race
     // is the host's timing. Asking for a window the server has already reaped
     // to be destroyed is ours, and there must be none of it.
-    check(log.read().find("from request 4.") == std::string::npos,
+    check(!Strings::contains(log.read(), "from request 4."),
           "a window the server had already destroyed was destroyed again");
 };
 

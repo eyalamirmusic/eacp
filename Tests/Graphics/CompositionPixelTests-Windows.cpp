@@ -235,10 +235,7 @@ auto tLaterSiblingWinsPixels = test("Composition/laterSiblingWinsPixels") = []
     environment.headless = false;
 
     {
-        auto options = WindowOptions {};
-        options.isPrimary = false;
-
-        auto window = Window {options};
+        auto window = Window {{.isPrimary = false}};
         auto content = StackedViews {};
         window.setContentView(content);
 
@@ -278,10 +275,7 @@ auto tHiddenViewStaysHidden =
     }
 
     auto onScreen = OnScreen {};
-    auto options = WindowOptions {};
-    options.isPrimary = false;
-
-    auto window = Window {options};
+    auto window = Window {{.isPrimary = false}};
     auto content = HiddenViewOnTop {};
     window.setContentView(content);
 
@@ -327,10 +321,7 @@ auto tRemovedHiddenViewStaysOut =
     }
 
     auto onScreen = OnScreen {};
-    auto options = WindowOptions {};
-    options.isPrimary = false;
-
-    auto window = Window {options};
+    auto window = Window {{.isPrimary = false}};
     auto content = GreenOnRed {};
     window.setContentView(content);
 
@@ -371,10 +362,7 @@ auto tHiddenViewShowsInItsNewParent =
     }
 
     auto onScreen = OnScreen {};
-    auto options = WindowOptions {};
-    options.isPrimary = false;
-
-    auto window = Window {options};
+    auto window = Window {{.isPrimary = false}};
     auto content = HiddenViewMoved {};
     window.setContentView(content);
 

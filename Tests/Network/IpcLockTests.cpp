@@ -36,7 +36,7 @@ bool waitUntilHeld(Proc::Process& harness)
 
     while (!deadline.expired())
     {
-        if (harness.output().find("locked") != std::string::npos)
+        if (eacp::Strings::contains(harness.output(), "locked"))
             return true;
 
         eacp::Time::sleep(eacp::Time::MS {10});

@@ -106,7 +106,7 @@ auto tHelpExits0 = test("Console/help prints to stdout and exits 0") = []
 
     check(result.exitCode == 0);
     check(output.starts_with("Usage: ConsoleHarness [options]\n"));
-    check(output.find("--say <value>") != std::string::npos);
+    check(eacp::Strings::contains(output, "--say <value>"));
     check(result.errorOutput.empty());
 };
 

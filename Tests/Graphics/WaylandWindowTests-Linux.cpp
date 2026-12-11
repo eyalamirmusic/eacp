@@ -54,15 +54,11 @@ struct CompositorWindow
 {
     explicit CompositorWindow(int width = 640, int height = 400)
     {
-        auto options = WindowOptions {};
-        options.width = width;
-        options.height = height;
-        options.title = "eacp Wayland tests";
-
         // A close here must not take the test runner down with it.
-        options.isPrimary = false;
-
-        window.emplace(options);
+        window.emplace(WindowOptions {.title = "eacp Wayland tests",
+                                      .width = width,
+                                      .height = height,
+                                      .isPrimary = false});
         window->setContentView(content);
 
         Threads::runEventLoopUntil([this] { return window->isVisible(); },
@@ -83,13 +79,10 @@ struct FocusedWindow
 {
     FocusedWindow()
     {
-        auto options = WindowOptions {};
-        options.width = 400;
-        options.height = 200;
-        options.title = "eacp clipboard tests";
-        options.isPrimary = false;
-
-        window.emplace(options);
+        window.emplace(WindowOptions {.title = "eacp clipboard tests",
+                                      .width = 400,
+                                      .height = 200,
+                                      .isPrimary = false});
 
         // Before the content view, which is what maps the window: the focus
         // that follows the map must not arrive before there is a handler.
@@ -366,14 +359,18 @@ WaylandTestOutput waylandReadFirstOutput()
 // Set by Scripts/with-weston, and by nothing a real desktop session runs.
 std::optional<Point> waylandWestonOutputSize()
 {
-    const auto value = getEnvValue("EACP_WESTON_OUTPUT");
-    const auto separator = value.find('x');
+    const auto parts = Strings::split(getEnvValue("EACP_WESTON_OUTPUT"), 'x');
 
-    if (separator == std::string::npos)
+    if (parts.size() != 2)
         return {};
 
-    return Point {std::stof(value.substr(0, separator)),
-                  std::stof(value.substr(separator + 1))};
+    const auto width = Strings::tryParseFloat(parts[0]);
+    const auto height = Strings::tryParseFloat(parts[1]);
+
+    if (!width || !height)
+        return {};
+
+    return Point {*width, *height};
 }
 
 struct TestShmBuffer
@@ -711,11 +708,8 @@ auto tFullScreenAskedBeforeTheMapIsKept =
     if (!waylandCompositorReachable())
         return;
 
-    auto options = WindowOptions {};
-    options.isPrimary = false;
-
     auto content = View {};
-    auto window = Window {options};
+    auto window = Window {{.isPrimary = false}};
 
     window.setFullScreen(true);
     window.setContentView(content);
@@ -853,10 +847,7 @@ namespace
 // window is built with no surface.
 bool waylandConnectionAlive()
 {
-    auto options = WindowOptions {};
-    options.isPrimary = false;
-
-    auto probe = Window {options};
+    auto probe = Window {{.isPrimary = false}};
 
     return probe.getHandle() != nullptr;
 }
@@ -874,19 +865,18 @@ auto tAWindowHiddenFromAConfigureShowsAgain =
     auto hideOnResize = false;
     Window* target = nullptr;
 
-    auto options = WindowOptions {};
-    options.width = 400;
-    options.height = 300;
-    options.title = "eacp Wayland tests";
-    options.isPrimary = false;
-    options.onResize = [&](int, int)
-    {
-        if (!hideOnResize)
-            return;
+    auto options = WindowOptions {.title = "eacp Wayland tests",
+                                  .width = 400,
+                                  .height = 300,
+                                  .isPrimary = false,
+                                  .onResize = [&](int, int)
+                                  {
+                                      if (!hideOnResize)
+                                          return;
 
-        hideOnResize = false;
-        target->setVisible(false);
-    };
+                                      hideOnResize = false;
+                                      target->setVisible(false);
+                                  }};
 
     auto content = View {};
     auto window = Window {options};
@@ -1021,10 +1011,7 @@ auto tLosingTheConnectionUnmapsEverything =
 
     // The process carries on, and what it makes now is what a headless build
     // makes: a window with no surface behind it.
-    auto options = WindowOptions {};
-    options.isPrimary = false;
-
-    auto afterwards = Window {options};
+    auto afterwards = Window {{.isPrimary = false}};
 
     check(afterwards.getHandle() == nullptr,
           "a window built after the loss still reached the compositor");

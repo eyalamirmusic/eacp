@@ -135,7 +135,7 @@ struct LogCapture
 
     bool saw(std::string_view text) const
     {
-        return Files::readFile(file.path()).find(text) != std::string::npos;
+        return contains(Files::readFile(file.path()), text);
     }
 
     TemporaryFile file {".log"};

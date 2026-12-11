@@ -38,16 +38,11 @@ struct CallFixture
     WebView webView {};
     Window window {};
     WebViewBridge transport {webView};
-    bool ready = false;
 
     CallFixture()
     {
         window.setContentView(webView);
-        webView.addScriptMessageHandler(
-            "ready", [this](const std::string&) { ready = true; });
-        webView.loadHTML(callPageHtml);
-        check(Threads::runEventLoopUntil([this] { return ready; },
-                                         firstNavigationTimeout));
+        loadUntilReady(webView, callPageHtml);
     }
 };
 } // namespace
@@ -98,7 +93,7 @@ auto tCallThrowingFunctionRejects =
     catch (const Threads::AsyncError& e)
     {
         threw = true;
-        check(std::string {e.what()}.find("kaboom") != std::string::npos);
+        check(Strings::contains(e.what(), "kaboom"));
     }
 
     check(threw);
@@ -117,8 +112,7 @@ auto tCallMissingFunctionRejects =
     catch (const Threads::AsyncError& e)
     {
         threw = true;
-        check(std::string {e.what()}.find("no exposed function")
-              != std::string::npos);
+        check(Strings::contains(e.what(), "no exposed function"));
     }
 
     check(threw);

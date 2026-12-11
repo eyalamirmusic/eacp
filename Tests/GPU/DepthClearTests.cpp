@@ -143,12 +143,7 @@ bool isBlack(const Graphics::Color& c)
 
 Graphics::Color centreOf(GPUView& view)
 {
-    view.setBounds({0.f, 0.f, (float) viewWidth, (float) viewHeight});
-
-    auto image = view.renderToImage(1.f);
-    check(image.isValid());
-
-    return image.at(viewWidth / 2, viewHeight / 2);
+    return snapshotPixel(view, viewWidth, viewHeight, viewWidth / 2, viewHeight / 2);
 }
 
 // One green quad at `quadDepth` into the drawable.

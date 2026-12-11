@@ -364,8 +364,8 @@ auto tLabelWithoutShortcutIsBare =
     check(menuItemLabel(MenuItem::withAction("Revert File")) == "Revert File");
 
     // And no trailing tab, which would open an empty accelerator column.
-    check(menuItemLabel(MenuItem::withAction("Revert File")).find('\t')
-          == std::string::npos);
+    check(!eacp::Strings::contains(
+        menuItemLabel(MenuItem::withAction("Revert File")), "\t"));
 };
 
 // A submenu header is a label with no accelerator of its own.

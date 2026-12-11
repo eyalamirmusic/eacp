@@ -681,7 +681,7 @@ auto tSlowClientNotDroppedByRecvTimeout =
 
     check(stopped);
     check(response.rfind("HTTP/1.1 200", 0) == 0);
-    check(response.find("slow-ok") != std::string::npos);
+    check(eacp::Strings::contains(response, "slow-ok"));
     server.stop();
 };
 
@@ -1044,12 +1044,12 @@ auto tHandlerReceivesInMemoryFilePart =
     check(contentType.find("multipart/form-data; boundary=") == 0);
 
     const auto& body = ex.received.body;
-    check(body.find("name=\"payload_json\"") != std::string::npos);
-    check(body.find("{\"content\":\"hi\"}") != std::string::npos);
-    check(body.find("name=\"files[0]\"; filename=\"chart.png\"")
-          != std::string::npos);
-    check(body.find("Content-Type: image/png") != std::string::npos);
-    check(body.find("\x89PNG rendered bytes") != std::string::npos);
+    check(eacp::Strings::contains(body, "name=\"payload_json\""));
+    check(eacp::Strings::contains(body, "{\"content\":\"hi\"}"));
+    check(
+        eacp::Strings::contains(body, "name=\"files[0]\"; filename=\"chart.png\""));
+    check(eacp::Strings::contains(body, "Content-Type: image/png"));
+    check(eacp::Strings::contains(body, "\x89PNG rendered bytes"));
 };
 
 // A file part that names a path still reads it at send time, so the two kinds
@@ -1082,8 +1082,8 @@ auto tHandlerReceivesFilePartFromDisk =
     check(ex.handlerCalled);
 
     const auto& body = ex.received.body;
-    check(body.find("filename=\"eacp-multipart-part.txt\"") != std::string::npos);
-    check(body.find("bytes off disk") != std::string::npos);
-    check(body.find("filename=\"memo.txt\"") != std::string::npos);
-    check(body.find("bytes from memory") != std::string::npos);
+    check(eacp::Strings::contains(body, "filename=\"eacp-multipart-part.txt\""));
+    check(eacp::Strings::contains(body, "bytes off disk"));
+    check(eacp::Strings::contains(body, "filename=\"memo.txt\""));
+    check(eacp::Strings::contains(body, "bytes from memory"));
 };

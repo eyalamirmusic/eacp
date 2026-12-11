@@ -85,7 +85,7 @@ std::string agentSeenDownloading(const Request& req)
 void checkIsThePlatformDefault(const std::string& agent)
 {
 #if defined(__APPLE__)
-    check(agent.find("CFNetwork") != std::string::npos);
+    check(eacp::Strings::contains(agent, "CFNetwork"));
     check(!agent.starts_with("eacp/"));
 #elif defined(__ANDROID__)
     check(!agent.empty());
@@ -114,7 +114,7 @@ auto tEacpNamesItsVersion = test("HttpUserAgent/eacpAgentNamesItsVersion") = []
 {
     auto agent = eacp::HTTP::eacpUserAgent();
     check(agent.starts_with("eacp"));
-    check(agent.find(' ') == std::string::npos);
+    check(!eacp::Strings::contains(agent, " "));
 };
 
 auto tDefaultIsThePlatformOne = test("HttpUserAgent/defaultIsThePlatformOne") = []

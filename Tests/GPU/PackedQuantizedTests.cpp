@@ -697,18 +697,6 @@ void checkWidensEveryPattern(const Vector<std::uint32_t>& words,
                             readback.name());
               });
 }
-
-int countOccurrences(const std::string& text, const char* needle)
-{
-    const auto length = std::string_view(needle).size();
-    auto count = 0;
-
-    for (auto found = text.find(needle); found != std::string::npos;
-         found = text.find(needle, found + length))
-        ++count;
-
-    return count;
-}
 } // namespace
 
 // What the encoding is, pinned against values rather than against the shift
@@ -970,7 +958,7 @@ auto tWideReadCostsOneRecordRead =
     auto nibbles = ReadInt4x16Kernel {};
 
     auto accesses = [](const ComputeProgram& kernel)
-    { return countOccurrences(kernel.source().source, "buffer0"); };
+    { return occurrences(kernel.source().source, "buffer0"); };
 
     check(accesses(quad) == accesses(fourFloats));
     check(accesses(pair) == accesses(twoFloats));
@@ -981,8 +969,8 @@ auto tWideReadCostsOneRecordRead =
 
     // One definition and four calls each: every word of the record widened
     // once, off the one value the load landed in.
-    check(countOccurrences(quad.source().source, "eacpUnpackInt8x4(") == 5);
-    check(countOccurrences(nibbles.source().source, "eacpUnpackInt4x4(") == 5);
+    check(occurrences(quad.source().source, "eacpUnpackInt8x4(") == 5);
+    check(occurrences(nibbles.source().source, "eacpUnpackInt4x4(") == 5);
 };
 
 // Widening and packing back is exact for every byte there is: the integer in

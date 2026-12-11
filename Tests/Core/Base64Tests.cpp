@@ -40,8 +40,8 @@ auto tRoundTripsBinary = test("Base64/roundTripsBinaryBytes") = []
 
     auto encoded = encode(bytes);
 
-    check(encoded.find('+') != std::string::npos);
-    check(encoded.find('/') != std::string::npos);
+    check(eacp::Strings::contains(encoded, "+"));
+    check(eacp::Strings::contains(encoded, "/"));
     check(decode(encoded) == bytes);
 };
 

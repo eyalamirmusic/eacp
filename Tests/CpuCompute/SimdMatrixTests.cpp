@@ -805,8 +805,8 @@ auto tSimdMatrixPartialGroup =
         const auto& reason = executor.reason();
 
         check(!executor.isValid(), Strings::toString(threads));
-        check(reason.find("whole SIMD groups") != std::string::npos, reason);
-        check(reason.find(Strings::toString(threads)) != std::string::npos, reason);
+        check(Strings::contains(reason, "whole SIMD groups"), reason);
+        check(Strings::contains(reason, Strings::toString(threads)), reason);
     }
 
     auto whole = ShaderBuilder {};

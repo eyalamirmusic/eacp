@@ -55,28 +55,6 @@ constexpr auto samples = 4;
 // the resolved plane has to give back.
 constexpr auto quadDepth = 0.25f;
 
-struct QuadVertex
-{
-    float position[2];
-};
-
-// The same thing with texture coordinates, for the pass that reads the depth
-// buffer of the pass before it.
-struct UvVertex
-{
-    float position[2];
-    float uv[2];
-};
-} // namespace
-} // namespace MultisampledTargetTests
-
-EACP_SHADER_VALUE(MultisampledTargetTests::QuadVertex, Float2)
-EACP_SHADER_VALUE(MultisampledTargetTests::UvVertex, Float2)
-
-namespace MultisampledTargetTests
-{
-namespace
-{
 // A right triangle whose hypotenuse runs corner to corner, offset by a quarter
 // of the frame so the edge misses every pixel centre: a diagonal passing exactly
 // through them makes the single-sampled control depend on a rasterizer's
@@ -85,16 +63,6 @@ constexpr QuadVertex diagonal[] = {
     {{-1.f, -1.f}},
     {{0.75f, -1.f}},
     {{-1.f, 0.75f}},
-};
-
-// Counter-clockwise in clip space - the space setPosition writes, with y up.
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
 };
 
 constexpr QuadVertex leftHalf[] = {
@@ -123,18 +91,9 @@ struct FlatShader final : ShaderProgram
     EACP_SHADER(color)
 };
 
-constexpr UvVertex fullUvQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
 // The left half only, so the right half of the depth buffer keeps its clear and
 // a read can tell "the sample worked" from "everything reads the same".
-constexpr UvVertex leftUvHalf[] = {
+constexpr TexturedQuadVertex leftUvHalf[] = {
     {{-1.f, -1.f}, {0.f, 1.f}},
     {{0.f, -1.f}, {0.5f, 1.f}},
     {{-1.f, 1.f}, {0.f, 0.f}},
@@ -150,7 +109,7 @@ struct DepthQuadShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&UvVertex::position);
+        auto position = vertexInput(&TexturedQuadVertex::position);
 
         setPosition(float4(position, quadDepth, 1.f));
         setFragment(float4(color, 1.f));
@@ -169,8 +128,8 @@ struct DepthCopyShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&UvVertex::position);
-        auto uv = vertexInput(&UvVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
 
@@ -370,7 +329,7 @@ struct DepthSampleView final : GPUView
         copyPipeline.sampleCount = 1;
         copyPipeline.colorFormat = pixelFormatFor(TextureFormat::R32Float);
 
-        reader.setVertices(fullUvQuad);
+        reader.setVertices(fullTexturedQuad);
         reader.sceneDepth = scene;
         reader.prepare(copyPipeline);
     }

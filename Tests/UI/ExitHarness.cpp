@@ -40,10 +40,8 @@ struct Editor
     {
         host.setRootComponent(root);
 
-        auto options = Graphics::WindowOptions {};
-        options.width = 240;
-        options.height = 160;
-        options.title = "ExitHarness";
+        auto options = Graphics::WindowOptions {
+            .title = "ExitHarness", .width = 240, .height = 160};
 
         window = std::make_unique<Graphics::Window>(host, options);
         window->setVisible(true);

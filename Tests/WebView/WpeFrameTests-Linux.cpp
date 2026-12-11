@@ -35,17 +35,12 @@ struct RedPage
 {
     WebView webView {};
     Window window {};
-    bool ready = false;
 
     RedPage()
     {
         window.setContentView(webView);
         webView.setBounds({0.f, 0.f, 64.f, 48.f});
-        webView.addScriptMessageHandler(
-            "ready", [this](const std::string&) { ready = true; });
-        webView.loadHTML(redPageHtml);
-        check(Threads::runEventLoopUntil([this] { return ready; },
-                                         firstNavigationTimeout));
+        loadUntilReady(webView, redPageHtml);
     }
 
     Image snapshot()

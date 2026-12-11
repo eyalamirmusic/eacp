@@ -1,10 +1,6 @@
-#include <eacp/Core/Maths/Maths.h>
-#include <eacp/SVG/SVG.h>
-
-#include <NanoTest/NanoTest.h>
+#include "Common.h"
 
 #include <cmath>
-#include <string>
 
 // The parse layer and the geometry it builds, with no renderer involved.
 //
@@ -21,42 +17,6 @@
 
 using namespace nano;
 using namespace eacp;
-
-namespace
-{
-constexpr auto tolerance = 0.001f;
-
-bool isNear(float a, float b)
-{
-    return Maths::nearlyEqual(a, b, tolerance);
-}
-
-bool isNear(const Graphics::Point& point, float x, float y)
-{
-    return isNear(point.x, x) && isNear(point.y, y);
-}
-
-SVG::SVGElement documentFrom(const std::string& markup)
-{
-    auto root = SVG::parseXML(markup);
-
-    return root.has_value() ? *root : SVG::SVGElement {};
-}
-
-// Laid out before anything is asked of it: geometry is built against the
-// component's size, so one that was never sized has nothing in it.
-OwningPointer<SVG::SVGComponent> componentFor(const std::string& markup,
-                                              float width = 100.f,
-                                              float height = 100.f)
-{
-    auto component = makeOwned<SVG::SVGComponent>();
-
-    component->setBounds({0.f, 0.f, width, height});
-    component->setDocument(documentFrom(markup));
-
-    return component;
-}
-} // namespace
 
 // The claim the template makes is not that the two path types agree point for
 // point - a native CGPath or Direct2D geometry cannot be read back - but that
@@ -698,7 +658,7 @@ auto tDashedStrokeIsOneMask = test("SVGComponent/aDashedStrokeIsStillOneMask") =
         R"(<svg width="100" height="100"><path d="M 10 50 L 90 50" fill="none" stroke="red" stroke-width="4"/></svg>)");
 
     check(component->getTotalMaskArea() > 0.f);
-    check(component->getTotalMaskArea() <= solid->getTotalMaskArea() + tolerance,
+    check(component->getTotalMaskArea() <= solid->getTotalMaskArea() + svgTolerance,
           "cutting a line up cannot make the region it covers any bigger");
 };
 
@@ -745,21 +705,6 @@ auto tFontsSurviveARebuild =
 
 namespace
 {
-bool isNearRect(const Graphics::Rect& rect, float x, float y, float w, float h)
-{
-    return isNear(rect.x, x) && isNear(rect.y, y) && isNear(rect.w, w)
-           && isNear(rect.h, h);
-}
-
-// Which is how a curve is compared, rather than against numbers: an ellipse is
-// flattened to a polygon pushed half a sagitta outside the real curve, so its
-// bounds are the radius and a little, and the little cancels only between two
-// shapes built the same way.
-bool isNearRect(const Graphics::Rect& rect, const Graphics::Rect& other)
-{
-    return isNearRect(rect, other.x, other.y, other.w, other.h);
-}
-
 // One shape's own geometry, against whatever viewport the test names rather than
 // against one an enclosing <svg> would have established.
 GPUWidgets::Path geometryOf(const std::string& markup, const SVG::Viewport& viewport)
@@ -774,7 +719,7 @@ auto tPercentageTakesItsOwnAxis =
     auto rect = geometryOf(R"(<rect x="25%" y="10%" width="50%" height="80%"/>)",
                            {160.f, 100.f});
 
-    check(isNearRect(rect.getBounds(), 40.f, 10.f, 80.f, 80.f),
+    check(isNear(rect.getBounds(), 40.f, 10.f, 80.f, 80.f),
           "each length against the extent the axis it belongs to has");
 };
 
@@ -782,7 +727,7 @@ auto tFullSizeRect = test("SVGGeometry/aHundredPercentRectIsTheWholeViewport") =
 {
     auto rect = geometryOf(R"(<rect width="100%" height="100%"/>)", {160.f, 160.f});
 
-    check(isNearRect(rect.getBounds(), 0.f, 0.f, 160.f, 160.f),
+    check(isNear(rect.getBounds(), 0.f, 0.f, 160.f, 160.f),
           "160 of it, and not the hundred the number read as");
 };
 
@@ -801,12 +746,12 @@ auto tRadiusTakesTheDiagonal =
     auto asNumber = geometryOf(
         Strings::format(R"(<circle cx="80" cy="60" r="{}"/>)", radius), viewport);
 
-    check(isNearRect(asPercentage.getBounds(), asNumber.getBounds()),
+    check(isNear(asPercentage.getBounds(), asNumber.getBounds()),
           "a radius belongs to neither axis, so it takes the diagonal");
 
     auto acrossOnly = geometryOf(R"(<circle cx="80" cy="60" r="80"/>)", viewport);
 
-    check(!isNearRect(asPercentage.getBounds(), acrossOnly.getBounds()),
+    check(!isNear(asPercentage.getBounds(), acrossOnly.getBounds()),
           "and not the width's half");
 };
 
@@ -823,7 +768,7 @@ auto tEllipseRadiiTakeTheirAxes =
     auto asNumbers =
         geometryOf(R"(<ellipse cx="100" cy="50" rx="50" ry="25"/>)", viewport);
 
-    check(isNearRect(asPercentages.getBounds(), asNumbers.getBounds()),
+    check(isNear(asPercentages.getBounds(), asNumbers.getBounds()),
           "one fraction written twice is two lengths");
 };
 
@@ -832,7 +777,7 @@ auto tLinePercentages = test("SVGGeometry/aLinesEndsAreLengthsToo") = []
     auto line =
         geometryOf(R"(<line x1="10%" y1="10%" x2="90%" y2="50%"/>)", {200.f, 100.f});
 
-    check(isNearRect(line.getBounds(), 20.f, 10.f, 160.f, 40.f));
+    check(isNear(line.getBounds(), 20.f, 10.f, 160.f, 40.f));
 };
 
 auto tPlainNumbersAreUntouched =
@@ -840,21 +785,20 @@ auto tPlainNumbersAreUntouched =
 {
     auto markup = std::string {R"(<rect x="10" y="20" width="30" height="40"/>)"};
 
-    check(isNearRect(
+    check(isNear(
         geometryOf(markup, {160.f, 160.f}).getBounds(), 10.f, 20.f, 30.f, 40.f));
 
-    check(isNearRect(
-        geometryOf(markup, {1.f, 1.f}).getBounds(), 10.f, 20.f, 30.f, 40.f));
+    check(
+        isNear(geometryOf(markup, {1.f, 1.f}).getBounds(), 10.f, 20.f, 30.f, 40.f));
 
     // And a unit is still passed over rather than refused, which is what reading
     // these as bare numbers has always done with one.
-    check(isNearRect(
-        geometryOf(R"(<rect width="30px" height="40px"/>)", {160.f, 160.f})
-            .getBounds(),
-        0.f,
-        0.f,
-        30.f,
-        40.f));
+    check(isNear(geometryOf(R"(<rect width="30px" height="40px"/>)", {160.f, 160.f})
+                     .getBounds(),
+                 0.f,
+                 0.f,
+                 30.f,
+                 40.f));
 };
 
 // ------------------------------------------ the viewport down the tree

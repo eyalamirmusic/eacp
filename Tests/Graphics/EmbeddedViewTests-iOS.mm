@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 
 #include "Common.h"
+#include "CommonApple.h"
 
 #include <eacp/Core/ObjC/ObjC.h>
 
@@ -31,16 +32,6 @@ eacp::ObjC::Ptr<UIView> makeHost()
     return {[[UIView alloc] initWithFrame:frame]};
 }
 
-UIView* surfaceOf(EmbeddedView& embedded)
-{
-    return (__bridge UIView*) embedded.getHandle();
-}
-
-UIView* nativeViewOf(View& view)
-{
-    return (__bridge UIView*) view.getHandle();
-}
-
 constexpr auto followsHost =
     UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 
@@ -61,7 +52,7 @@ auto tPlacesFromTheTopOfTheHost = test("EmbeddedView/placesFromTheTopOfTheHost")
 
     embedded.setBounds({20.f, 40.f, 100.f, 60.f});
 
-    auto frame = surfaceOf(embedded).frame;
+    auto frame = uiViewOf(embedded).frame;
 
     check(same(frame.origin.x, 20.));
     check(same(frame.origin.y, 40.));
@@ -75,7 +66,7 @@ auto tIsTheHostsSubview = test("EmbeddedView/isTheHostsSubview") = []
     auto host = makeHost();
     auto embedded = EmbeddedView {host.get()};
 
-    check(surfaceOf(embedded).superview == host.get());
+    check(uiViewOf(embedded).superview == host.get());
 };
 
 // A surface nobody places fills its host and follows it; placing one takes it
@@ -86,11 +77,11 @@ auto tPlacingTakesTheSurfaceOffAutomaticSizing =
     auto host = makeHost();
     auto embedded = EmbeddedView {host.get()};
 
-    check(surfaceOf(embedded).autoresizingMask == followsHost);
+    check(uiViewOf(embedded).autoresizingMask == followsHost);
 
     embedded.setBounds({0.f, 0.f, 100.f, 60.f});
 
-    check(surfaceOf(embedded).autoresizingMask == UIViewAutoresizingNone);
+    check(uiViewOf(embedded).autoresizingMask == UIViewAutoresizingNone);
 };
 
 auto tResizingLeavesAutomaticSizingAlone =
@@ -101,9 +92,9 @@ auto tResizingLeavesAutomaticSizingAlone =
 
     embedded.setSize(320, 200);
 
-    check(surfaceOf(embedded).autoresizingMask == followsHost);
-    check(same(surfaceOf(embedded).frame.origin.y, 0.));
-    check(same(surfaceOf(embedded).frame.size.width, 320.));
+    check(uiViewOf(embedded).autoresizingMask == followsHost);
+    check(same(uiViewOf(embedded).frame.origin.y, 0.));
+    check(same(uiViewOf(embedded).frame.size.width, 320.));
     check(same(embedded.getBounds().h, 200.));
 };
 
@@ -118,14 +109,14 @@ auto tContentFollowsTheHostsSize = test("EmbeddedView/contentFollowsTheHostsSize
 
     embedded.setContentView(content);
 
-    check(nativeViewOf(content).superview == surfaceOf(embedded));
+    check(uiViewOf(content).superview == uiViewOf(embedded));
     check(same(content.getBounds().w, hostWidth));
     check(same(content.getBounds().h, hostHeight));
 
     host.get().frame = CGRectMake(0, 0, 500, 360);
     [host.get() layoutIfNeeded];
 
-    check(same(surfaceOf(embedded).frame.size.width, 500.));
+    check(same(uiViewOf(embedded).frame.size.width, 500.));
     check(same(content.getBounds().w, 500.));
     check(same(content.getBounds().h, 360.));
 };
@@ -144,7 +135,7 @@ auto tTouchesOverTheSurfaceReachTheContent =
     embedded.setBounds({50.f, 50.f, 100.f, 100.f});
 
     check([host.get() hitTest:CGPointMake(100, 100) withEvent:nil]
-          == nativeViewOf(content));
+          == uiViewOf(content));
     check([host.get() hitTest:CGPointMake(10, 10) withEvent:nil] == host.get());
 };
 
@@ -153,16 +144,16 @@ auto tVisibilityReachesUIKit = test("EmbeddedView/visibilityReachesUIKit") = []
     auto host = makeHost();
     auto embedded = EmbeddedView {host.get()};
 
-    check(!surfaceOf(embedded).hidden);
+    check(!uiViewOf(embedded).hidden);
 
     embedded.setVisible(false);
 
     check(!embedded.isVisible());
-    check(surfaceOf(embedded).hidden);
+    check(uiViewOf(embedded).hidden);
 
     embedded.setVisible(true);
 
-    check(!surfaceOf(embedded).hidden);
+    check(!uiViewOf(embedded).hidden);
 };
 
 // The content takes the scale of the screen it lands on when it lands, not the
@@ -179,7 +170,7 @@ auto tContentTakesTheScaleOfTheScreenItLandsOn =
     auto content = ScaleCountingView {};
 
     embedded.setContentView(content);
-    nativeViewOf(content).contentScaleFactor = 1.0;
+    uiViewOf(content).contentScaleFactor = 1.0;
 
     [window.get() addSubview:host.get()];
 
@@ -190,8 +181,8 @@ auto tContentTakesTheScaleOfTheScreenItLandsOn =
     // devices are all 2x or 3x.
     if (screenScale != 1.0)
     {
-        check(same(nativeViewOf(content).contentScaleFactor, screenScale));
-        check(same(nativeViewOf(content).layer.contentsScale, screenScale));
+        check(same(uiViewOf(content).contentScaleFactor, screenScale));
+        check(same(uiViewOf(content).layer.contentsScale, screenScale));
         check(content.changes == 1);
     }
 

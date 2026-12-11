@@ -84,9 +84,9 @@ auto tMultipart = test("WebHttp/multipartCarriesFieldsAndFiles") = []
         auto echo = echoOf(response);
         check(echo.method == "POST");
         check(echo.header("content-type").starts_with("multipart/form-data"));
-        check(echo.body.find("value-1") != std::string::npos);
-        check(echo.body.find("bytes-in-memory") != std::string::npos);
-        check(echo.body.find("file-on-disk") != std::string::npos);
+        check(eacp::Strings::contains(echo.body, "value-1"));
+        check(eacp::Strings::contains(echo.body, "bytes-in-memory"));
+        check(eacp::Strings::contains(echo.body, "file-on-disk"));
     }
 };
 

@@ -429,8 +429,8 @@ auto tTextIdentifiers = test("MLGraph/Text/namesAreMILIdentifiers") = []
     buildChecked(renamed);
 
     auto text = renamed.toText();
-    check(text.find("blocks_0_attn_ln_weight = const()") != std::string::npos);
-    check(text.find("_0bias = const()") != std::string::npos);
+    check(Strings::contains(text, "blocks_0_attn_ln_weight = const()"));
+    check(Strings::contains(text, "_0bias = const()"));
 
     auto zero = zeroHalves(1);
     check(!renamed.constant("blocks_0_attn_ln_weight", {1}, DType::float16, zero)
@@ -448,7 +448,7 @@ auto tTextNames = test("MLGraph/Text/generatedNamesAvoidTheCallersNames") = []
     buildChecked(graph);
 
     auto text = graph.toText();
-    check(text.find("tensor<fp16, [3]> softmax_1_1 = softmax(x = softmax_1, axis = "
-                    "softmax_1_1_axis);")
-          != std::string::npos);
+    check(Strings::contains(text,
+                            "tensor<fp16, [3]> softmax_1_1 = softmax(x = softmax_1, "
+                            "axis = softmax_1_1_axis);"));
 };

@@ -40,30 +40,6 @@ constexpr auto textureSize = 64;
 // level rather than magnifying level 0.
 constexpr auto viewSize = 8;
 
-struct QuadVertex
-{
-    float position[2];
-    float uv[2];
-};
-} // namespace
-} // namespace MipmapTests
-
-EACP_SHADER_VALUE(MipmapTests::QuadVertex, Float2)
-
-namespace MipmapTests
-{
-namespace
-{
-// The whole texture across the whole viewport.
-constexpr QuadVertex unitQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
 struct MipShader final : ShaderProgram
 {
     MipShader()
@@ -80,8 +56,8 @@ struct MipShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = vertexInput(&QuadVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
         setFragment(sample(image, varying(uv)));
@@ -98,7 +74,7 @@ struct MipView final : GPUView
     {
         setSampleCount(1);
 
-        shader.setVertices(unitQuad, 6);
+        shader.setVertices(fullTexturedQuad, 6);
         shader.image = textureToShow;
         shader.prepare(sampleCount());
     }

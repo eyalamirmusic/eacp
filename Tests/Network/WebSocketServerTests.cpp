@@ -349,11 +349,6 @@ std::string webSocketServerReservedBitFrame()
     return std::string("\xC1\x80\x00\x00\x00\x00", 6);
 }
 
-bool webSocketServerHeadHas(const std::string& head, const std::string& line)
-{
-    return head.find(line) != std::string::npos;
-}
-
 std::unique_ptr<Server> webSocketServerListening(WebSocketServerRecord& record,
                                                  ServerOptions options = {})
 {
@@ -419,12 +414,12 @@ auto tServerHandshakeResponse =
 
     auto head = peer.readHead();
 
-    check(webSocketServerHeadHas(head, "HTTP/1.1 101 Switching Protocols\r\n"));
-    check(webSocketServerHeadHas(head, "Upgrade: websocket\r\n"));
-    check(webSocketServerHeadHas(head, "Connection: Upgrade\r\n"));
-    check(webSocketServerHeadHas(
+    check(eacp::Strings::contains(head, "HTTP/1.1 101 Switching Protocols\r\n"));
+    check(eacp::Strings::contains(head, "Upgrade: websocket\r\n"));
+    check(eacp::Strings::contains(head, "Connection: Upgrade\r\n"));
+    check(eacp::Strings::contains(
         head, std::string("Sec-WebSocket-Accept: ") + webSocketServerExampleAccept));
-    check(head.find("Sec-WebSocket-Protocol") == std::string::npos);
+    check(!eacp::Strings::contains(head, "Sec-WebSocket-Protocol"));
 
     check(webSocketServerPumpUntil([&] { return record.connects == 1; }));
     check(record.handshakes[record.connected[0]].path == "/raw?x=1");
@@ -448,7 +443,7 @@ auto tServerRejectsNonUpgrade =
     peer.writeRaw("GET /plain HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
 
     auto head = peer.readHead();
-    check(webSocketServerHeadHas(head, "HTTP/1.1 400 Bad Request\r\n"));
+    check(eacp::Strings::contains(head, "HTTP/1.1 400 Bad Request\r\n"));
     check(peer.waitForEnd());
 
     // A handshake that never happened owes neither callback, and the slot it
@@ -637,7 +632,7 @@ auto tServerConnectionTokenList =
     peer.sendUpgradeWithConnection("/tokens", "keep-alive, Upgrade");
 
     auto head = peer.readHead();
-    check(webSocketServerHeadHas(head, "HTTP/1.1 101 Switching Protocols\r\n"));
+    check(eacp::Strings::contains(head, "HTTP/1.1 101 Switching Protocols\r\n"));
     check(webSocketServerPumpUntil([&] { return record.connects == 1; }));
 };
 
@@ -653,7 +648,7 @@ auto tServerConnectionSubstring =
         peer.sendUpgradeWithConnection("/substring", value);
 
         auto head = peer.readHead();
-        check(webSocketServerHeadHas(head, "HTTP/1.1 400 Bad Request\r\n"));
+        check(eacp::Strings::contains(head, "HTTP/1.1 400 Bad Request\r\n"));
         check(peer.waitForEnd());
     }
 
@@ -704,14 +699,14 @@ auto tServerChoosesTheProtocol =
 
     auto matching = WebSocketServerPeer(server->boundPort());
     matching.sendUpgrade("/a", "Sec-WebSocket-Protocol: log, chat\r\n");
-    check(webSocketServerHeadHas(matching.readHead(),
-                                 "Sec-WebSocket-Protocol: log\r\n"));
+    check(eacp::Strings::contains(matching.readHead(),
+                                  "Sec-WebSocket-Protocol: log\r\n"));
 
     auto unknown = WebSocketServerPeer(server->boundPort());
     unknown.sendUpgrade("/b", "Sec-WebSocket-Protocol: x\r\n");
     auto head = unknown.readHead();
-    check(webSocketServerHeadHas(head, "101 Switching Protocols"));
-    check(head.find("Sec-WebSocket-Protocol") == std::string::npos);
+    check(eacp::Strings::contains(head, "101 Switching Protocols"));
+    check(!eacp::Strings::contains(head, "Sec-WebSocket-Protocol"));
 
     check(webSocketServerPumpUntil([&] { return record.connects == 2; }));
     check(record.handshakes[record.connected[0]].protocol == "log");
@@ -728,8 +723,8 @@ auto tServerAgreesToNothing =
     peer.sendUpgrade("/none", "Sec-WebSocket-Protocol: chat\r\n");
 
     auto head = peer.readHead();
-    check(webSocketServerHeadHas(head, "101 Switching Protocols"));
-    check(head.find("Sec-WebSocket-Protocol") == std::string::npos);
+    check(eacp::Strings::contains(head, "101 Switching Protocols"));
+    check(!eacp::Strings::contains(head, "Sec-WebSocket-Protocol"));
 
     check(webSocketServerPumpUntil([&] { return record.connects == 1; }));
     check(record.handshakes[record.connected[0]].protocol.empty());

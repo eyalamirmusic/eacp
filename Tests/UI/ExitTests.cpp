@@ -58,8 +58,8 @@ void checkClosesCleanly(const std::string& mode)
 
     check(run.exitedInTime);
     check(run.exitCode == 0);
-    check(run.output.find("ExitHarness: open") != std::string::npos);
-    check(run.output.find("ExitHarness: closed") != std::string::npos);
+    check(eacp::Strings::contains(run.output, "ExitHarness: open"));
+    check(eacp::Strings::contains(run.output, "ExitHarness: closed"));
 }
 } // namespace
 

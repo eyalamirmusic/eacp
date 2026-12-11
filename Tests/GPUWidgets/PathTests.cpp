@@ -1,5 +1,6 @@
+#include "PathShapes.h"
+
 #include <eacp/Core/Maths/Maths.h>
-#include <eacp/GPUWidgets/GPUWidgets.h>
 
 #include <NanoTest/NanoTest.h>
 
@@ -27,21 +28,6 @@ float meshArea(const Vector<Point>& mesh)
         area += triangleArea(mesh[i], mesh[i + 1], mesh[i + 2]);
 
     return area;
-}
-
-float polygonArea(const Vector<Point>& polygon)
-{
-    auto sum = 0.0f;
-    auto count = polygon.size();
-
-    for (auto i = 0; i < count; ++i)
-    {
-        const auto& a = polygon[i];
-        const auto& b = polygon[(i + 1) % count];
-        sum += a.x * b.y - b.x * a.y;
-    }
-
-    return std::abs(sum) * 0.5f;
 }
 
 // A concave (simple, non-self-intersecting) 5-point star, the same shape the
@@ -154,7 +140,7 @@ auto tTessellateStar = test("GPUWidgets/tessellateConcaveStar") = []
 
     // 10 vertices -> 8 triangles -> 24 points.
     check(mesh.size() == 24);
-    check(Maths::nearlyEqual(meshArea(mesh), polygonArea(points), 1.0f));
+    check(Maths::nearlyEqual(meshArea(mesh), shapes::polygonArea(points), 1.0f));
 };
 
 // An empty path tessellates to nothing rather than misbehaving.
@@ -199,11 +185,10 @@ auto tStrokeZero = test("GPUWidgets/strokeZeroWidth") = []
 // clamps outside the axis, and ignores the off-axis component.
 auto tGradient = test("GPUWidgets/linearGradient") = []
 {
-    auto gradient =
-        Graphics::LinearGradient {{0.0f, 0.0f},
-                                  {100.0f, 0.0f},
-                                  {{Graphics::Color {1.0f, 0.0f, 0.0f}, 0.0f},
-                                   {Graphics::Color {0.0f, 0.0f, 1.0f}, 1.0f}}};
+    auto gradient = Graphics::LinearGradient {
+        {0.0f, 0.0f},
+        {100.0f, 0.0f},
+        {{Graphics::Color::red(), 0.0f}, {Graphics::Color::blue(), 1.0f}}};
 
     auto start = colorAt(gradient, {0.0f, 0.0f});
     check(Maths::nearlyEqual(start.r, 1.0f, 1e-4f)
@@ -231,12 +216,11 @@ auto tGradient = test("GPUWidgets/linearGradient") = []
 // The middle stop of a three-stop gradient shows at the right place.
 auto tGradientThreeStops = test("GPUWidgets/linearGradientThreeStops") = []
 {
-    auto gradient =
-        Graphics::LinearGradient {{0.0f, 0.0f},
-                                  {100.0f, 0.0f},
-                                  {{Graphics::Color {1.0f, 0.0f, 0.0f}, 0.0f},
-                                   {Graphics::Color {0.0f, 1.0f, 0.0f}, 0.5f},
-                                   {Graphics::Color {0.0f, 0.0f, 1.0f}, 1.0f}}};
+    auto gradient = Graphics::LinearGradient {{0.0f, 0.0f},
+                                              {100.0f, 0.0f},
+                                              {{Graphics::Color::red(), 0.0f},
+                                               {Graphics::Color::green(), 0.5f},
+                                               {Graphics::Color::blue(), 1.0f}}};
 
     auto middle = colorAt(gradient, {50.0f, 0.0f});
     check(Maths::nearlyEqual(middle.g, 1.0f, 1e-3f));
@@ -459,22 +443,8 @@ auto tPieFullRing = test("GPUWidgets/aFullTurnPieSegmentIsARing") = []
     check(path.getSubPaths().size() == 2);
     check(path.getSubPaths()[0].closed && path.getSubPaths()[1].closed);
 
-    auto signedArea = [](const Vector<Point>& polygon)
-    {
-        auto sum = 0.0f;
-
-        for (auto i = 0; i < polygon.size(); ++i)
-        {
-            const auto& a = polygon[i];
-            const auto& b = polygon[(i + 1) % polygon.size()];
-            sum += a.x * b.y - b.x * a.y;
-        }
-
-        return sum * 0.5f;
-    };
-
-    auto outer = signedArea(path.getSubPaths()[0].points);
-    auto inner = signedArea(path.getSubPaths()[1].points);
+    auto outer = shapes::signedArea(path.getSubPaths()[0].points);
+    auto inner = shapes::signedArea(path.getSubPaths()[1].points);
 
     check(outer * inner < 0.0f, "the hole winds the other way");
     check(Maths::nearlyEqual(

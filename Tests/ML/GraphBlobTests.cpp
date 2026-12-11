@@ -107,10 +107,10 @@ auto tBlobConstantOffsets = test("MLGraph/Blob/programPointsAtTheRecord") = []
     auto package = buildChecked(graph);
     auto text = graph.toText();
 
-    check(text.find("tensor<fp16, [2, 2]> w = const()[val = blob(64)];")
-          != std::string::npos);
-    check(text.find("tensor<fp16, [2]> b = const()[val = blob(192)];")
-          != std::string::npos);
+    check(Strings::contains(text,
+                            "tensor<fp16, [2, 2]> w = const()[val = blob(64)];"));
+    check(
+        Strings::contains(text, "tensor<fp16, [2]> b = const()[val = blob(192)];"));
     check(package.weights.size() == 260);
     check(readUInt64(package.weights, 64 + 16) == 128);
     check(readUInt64(package.weights, 192 + 16) == 256);
@@ -160,7 +160,7 @@ auto tBlobLinearWithoutBias =
     unused.output(unused.gelu(input), "y");
 
     check(buildChecked(unused).weights.empty());
-    check(unused.toText().find("const_") == std::string::npos);
+    check(!Strings::contains(unused.toText(), "const_"));
 
     auto wide = Graph {};
     auto single = wide.input("x", {1, 2}, DType::float32);

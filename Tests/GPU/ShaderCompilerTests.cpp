@@ -142,15 +142,8 @@ ShaderCompiler::Options optionsFor(const TemporaryFile& directory)
 Vector<std::string> linesOf(const std::string& text)
 {
     auto lines = Vector<std::string> {};
-    auto start = std::size_t {0};
-
-    for (auto end = text.find('\n'); end != std::string::npos;
-         start = end + 1, end = text.find('\n', start))
-        lines.add(text.substr(start, end - start));
-
-    if (start < text.size())
-        lines.add(text.substr(start));
-
+    Strings::forEachLine(
+        text, [&](std::string_view line) { lines.add(std::string {line}); });
     return lines;
 }
 

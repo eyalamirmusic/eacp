@@ -95,9 +95,8 @@ struct RangeServer
     // them - count bytes of the compressed representation it would send.
     Response encodedAnswer(const Request& req, const std::string& range) const
     {
-        auto acceptsDeflate =
-            eacp::Strings::toLower(req.getHeader("Accept-Encoding")).find("deflate")
-            != std::string::npos;
+        auto acceptsDeflate = eacp::Strings::contains(
+            eacp::Strings::toLower(req.getHeader("Accept-Encoding")), "deflate");
 
         if (!acceptsDeflate)
             return range.empty() ? status(200, body) : partial(rangeStart(range));

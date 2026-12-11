@@ -1,6 +1,7 @@
 #include "Common.h"
 
-#include <cmath>
+#include <eacp/GPU/Codegen/PackedScalars.h>
+
 #include <cstring>
 #include <functional>
 
@@ -326,30 +327,6 @@ Buffer makeFullQuad(const float (&color)[4], float z = 0.5f)
     return makeQuad(-1.f, 1.f, z, color);
 }
 
-// One frame, rendered off-screen, whose passes are whatever `draw` records.
-// The drawable gets a pass of its own after them, since a frame with nothing
-// to present has nothing for the snapshot to hand back.
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void runFrame(std::function<void(Frame&)> draw)
-{
-    auto view = FrameRunner {};
-    view.draw = std::move(draw);
-    view.setBounds({0.f, 0.f, (float) targetSize, (float) targetSize});
-    view.renderToImage(1.f);
-}
-
 using Rgba8 = Array<unsigned char, 4>;
 
 Vector<Rgba8> readRgba8(const Texture& texture)
@@ -376,18 +353,6 @@ bool matches(const Rgba8& pixel, int r, int g, int b, int a = 255)
 
     return close(pixel[0], r) && close(pixel[1], g) && close(pixel[2], b)
            && close(pixel[3], a);
-}
-
-float halfToFloat(std::uint16_t half)
-{
-    const auto sign = (half & 0x8000) != 0 ? -1.f : 1.f;
-    const auto exponent = (half >> 10) & 0x1f;
-    const auto mantissa = half & 0x3ff;
-
-    if (exponent == 0)
-        return sign * std::ldexp((float) mantissa, -24);
-
-    return sign * std::ldexp((float) (mantissa | 0x400), exponent - 25);
 }
 
 Array<float, 4> readRgba16FloatAt(const Texture& texture, int x, int y)
@@ -451,17 +416,12 @@ void clearSlices(Frame& frame, const Texture& texture)
         frame.beginMultiTargetPass(std::span<const ColorTarget> {&target, 1});
     }
 }
-
-bool canDraw()
-{
-    return Device::shared().isValid();
-}
 } // namespace
 
 // The minimal case: one draw, two textures, a different value in each.
 auto tTwoTargets = test("MultiTarget/twoTargetsTakeTheirOwnOutputs") = []
 {
-    if (!canDraw())
+    if (!hasDevice())
         return;
 
     auto first = makeTarget(TextureFormat::RGBA8Unorm);
@@ -499,7 +459,7 @@ auto tTwoTargets = test("MultiTarget/twoTargetsTakeTheirOwnOutputs") = []
 // asks to load keeps what an earlier pass left.
 auto tPerTargetClears = test("MultiTarget/eachTargetClearsOrLoadsOnItsOwn") = []
 {
-    if (!canDraw())
+    if (!hasDevice())
         return;
 
     auto first = makeTarget(TextureFormat::RGBA8Unorm);
@@ -529,7 +489,7 @@ auto tPerTargetClears = test("MultiTarget/eachTargetClearsOrLoadsOnItsOwn") = []
 // which is bgfx's one clear colour per framebuffer.
 auto tTextureListClearsAlike = test("MultiTarget/aTextureListClearsAlike") = []
 {
-    if (!canDraw())
+    if (!hasDevice())
         return;
 
     auto first = makeTarget(TextureFormat::RGBA8Unorm);
@@ -550,7 +510,7 @@ auto tTextureListClearsAlike = test("MultiTarget/aTextureListClearsAlike") = []
 // blend is the attachment's, not the pipeline's.
 auto tIndependentBlend = test("MultiTarget/eachTargetBlendsOnItsOwn") = []
 {
-    if (!canDraw())
+    if (!hasDevice())
         return;
 
     auto first = makeTarget(TextureFormat::RGBA8Unorm);
@@ -596,7 +556,7 @@ auto tIndependentBlend = test("MultiTarget/eachTargetBlendsOnItsOwn") = []
 // every channel but red.
 auto tIndependentWriteMask = test("MultiTarget/eachTargetMasksOnItsOwn") = []
 {
-    if (!canDraw())
+    if (!hasDevice())
         return;
 
     auto first = makeTarget(TextureFormat::RGBA8Unorm);
@@ -635,7 +595,7 @@ auto tIndependentWriteMask = test("MultiTarget/eachTargetMasksOnItsOwn") = []
 // float channel holds a value no colour format would.
 auto tMixedFormats = test("MultiTarget/threeTargetsInThreeFormats") = []
 {
-    if (!canDraw())
+    if (!hasDevice())
         return;
 
     auto bytes = makeTarget(TextureFormat::RGBA8Unorm);
@@ -679,7 +639,7 @@ auto tMixedFormats = test("MultiTarget/threeTargetsInThreeFormats") = []
 // after it, in both textures.
 auto tDepthOnAMultiTargetPass = test("MultiTarget/depthTestsEveryTarget") = []
 {
-    if (!canDraw())
+    if (!hasDevice())
         return;
 
     auto first = makeTarget(TextureFormat::RGBA8Unorm, targetSize, true);
@@ -725,7 +685,7 @@ auto tDepthOnAMultiTargetPass = test("MultiTarget/depthTestsEveryTarget") = []
 // them resolves into itself as the pass ends.
 auto tMultisampledTargets = test("MultiTarget/multisampledTargetsAllResolve") = []
 {
-    if (!canDraw() || !Device::shared().supportsSampleCount(4))
+    if (!hasDevice() || !Device::shared().supportsSampleCount(4))
         return;
 
     auto first = makeTarget(TextureFormat::RGBA8Unorm, targetSize, false, 4);
@@ -763,7 +723,7 @@ auto tMultisampledTargets = test("MultiTarget/multisampledTargetsAllResolve") = 
 // earlier pass left.
 auto tMismatchRefused = test("MultiTarget/mismatchedTargetsAreRefused") = []
 {
-    if (!canDraw())
+    if (!hasDevice())
         return;
 
     auto first = makeTarget(TextureFormat::RGBA8Unorm);
@@ -820,7 +780,7 @@ auto tMismatchRefused = test("MultiTarget/mismatchedTargetsAreRefused") = []
 auto tSampleCountMismatchRefused =
     test("MultiTarget/mismatchedSampleCountsAreRefused") = []
 {
-    if (!canDraw() || !Device::shared().supportsSampleCount(4))
+    if (!hasDevice() || !Device::shared().supportsSampleCount(4))
         return;
 
     auto single = makeTarget(TextureFormat::RGBA8Unorm);
@@ -842,7 +802,7 @@ auto tSampleCountMismatchRefused =
 auto tTooManyPipelineTargets =
     test("MultiTarget/aPipelineBeyondTheLimitIsInvalid") = []
 {
-    if (!canDraw())
+    if (!hasDevice())
         return;
 
     auto library = makeLibrary(2);
@@ -859,7 +819,7 @@ auto tTooManyPipelineTargets =
 // layer twice, or two runs that share one, is still refused.
 auto tLayersOfOneArray = test("MultiTarget/twoLayersOfOneArrayAreTwoTargets") = []
 {
-    if (!canDraw())
+    if (!hasDevice())
         return;
 
     auto array = makeLayeredTarget(TextureType::TwoDArray, 3);
@@ -923,7 +883,7 @@ auto tLayersOfOneArray = test("MultiTarget/twoLayersOfOneArrayAreTwoTargets") = 
 // far quad's, so both attachments were tested against the one plane.
 auto tFacesOfOneCube = test("MultiTarget/twoFacesOfOneCubeAreTwoTargets") = []
 {
-    if (!canDraw())
+    if (!hasDevice())
         return;
 
     auto cube = makeLayeredTarget(TextureType::Cube, 1, true);
