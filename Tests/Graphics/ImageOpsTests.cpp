@@ -156,3 +156,23 @@ auto tPackRgba8FromColor = test("ImageOps/packRgba8RoundsAColor") = []
     check(eacp::Graphics::packRgba8(Color {0.f, 0.f, 1.f, 0.f}) == 0x00ff0000u);
     check(eacp::Graphics::packRgba8(Color {0.5f, 2.f, -1.f}) == 0xff00ff80u);
 };
+
+static_assert(eacp::Graphics::unpackRgba8(0xff0000ffu).r == 1.f);
+static_assert(eacp::Graphics::unpackRgba8(0xff0000ffu).g == 0.f);
+
+auto tUnpackRgba8ReadsRgbaBytes = test("ImageOps/unpackRgba8ReadsRgbaBytes") = []
+{
+    auto color = eacp::Graphics::unpackRgba8(0x80ff3300u);
+
+    check(color.r == 0.f);
+    check(color.g == eacp::Graphics::byteToUnit(0x33));
+    check(color.b == 1.f);
+    check(color.a == eacp::Graphics::byteToUnit(0x80));
+};
+
+auto tUnpackRgba8InvertsPack = test("ImageOps/unpackRgba8InvertsPackRgba8") = []
+{
+    for (auto texel: {0u, 0xffffffffu, 0x44332211u, 0x80ff3300u, 0x01fe7f80u})
+        check(eacp::Graphics::packRgba8(eacp::Graphics::unpackRgba8(texel))
+              == texel);
+};

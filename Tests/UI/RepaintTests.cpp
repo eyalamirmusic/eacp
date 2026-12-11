@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "../Pixels.h"
 
 #include <NanoTest/NanoTest.h>
 
@@ -463,8 +464,7 @@ struct PaintTimeTree
 
 bool isRed(const eacp::Graphics::Image& image, int x, int y)
 {
-    auto pixel = image.at(x, y);
-    return pixel.r > 0.9f && pixel.g < 0.1f && pixel.b < 0.1f;
+    return isNearColor(image.at(x, y), Color::red(), 0.1f);
 }
 } // namespace
 

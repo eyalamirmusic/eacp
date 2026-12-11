@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 // The stencil buffer: the attachment, the per-face state on the pipeline, and
@@ -219,21 +220,6 @@ Halves render(const StencilScene& scene)
     return renderHalves(view);
 }
 
-bool isGreen(const Graphics::Color& color)
-{
-    return color.g > 0.5f && color.r < 0.5f && color.b < 0.5f;
-}
-
-bool isBlue(const Graphics::Color& color)
-{
-    return color.b > 0.5f && color.g < 0.5f;
-}
-
-bool isCleared(const Graphics::Color& color)
-{
-    return color.r < 0.5f && color.g < 0.5f && color.b < 0.5f;
-}
-
 // The writer that simply stamps the reference value wherever it draws.
 StencilFace replacing()
 {
@@ -327,7 +313,7 @@ auto tStencilConfinesTheSecondDraw =
     auto halves = render(scene);
 
     check(isGreen(halves.left));
-    check(isCleared(halves.right));
+    check(isBlack(halves.right));
 };
 
 // The control, and what makes the case above evidence: the same two draws with
@@ -366,7 +352,7 @@ auto tReferenceIsPassState = test("Stencil/theReferenceIsWhatTheComparisonUses")
     auto halves = render(scene);
 
     check(isBlue(halves.left));
-    check(isCleared(halves.right));
+    check(isBlack(halves.right));
 };
 
 // The plane starts each pass at the value the descriptor names rather than at
@@ -391,8 +377,8 @@ auto tClearValueIsWhatTheTestSeesFirst =
 
     auto failing = render(cleared);
 
-    check(isCleared(failing.left));
-    check(isCleared(failing.right));
+    check(isBlack(failing.left));
+    check(isBlack(failing.right));
 };
 
 // **The cross-backend convention.** One draw hands the rasterizer a
@@ -614,7 +600,7 @@ auto tDepthFailIsItsOwnOutcome = test("Stencil/depthFailIsItsOwnOutcome") = []
     auto marked = renderHalves(onDepthFail);
 
     check(isGreen(marked.left));
-    check(isCleared(marked.right));
+    check(isBlack(marked.right));
 
     auto onPass = DepthFailView {false};
     auto passed = renderHalves(onPass);

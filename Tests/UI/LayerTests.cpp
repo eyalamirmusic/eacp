@@ -3,6 +3,8 @@
 
 #include <NanoTest/NanoTest.h>
 
+#include "../Pixels.h"
+
 #include <cmath>
 #include <memory>
 
@@ -140,12 +142,12 @@ eacp::Graphics::Image renderSquare(const Rect& bounds,
 bool isRed(const eacp::Graphics::Image& image, int x, int y)
 {
     auto pixel = image.at(x, y);
-    return pixel.a > 0.9f && pixel.r > 0.9f;
+    return isOpaque(pixel) && pixel.r > 0.9f;
 }
 
 bool isEmpty(const eacp::Graphics::Image& image, int x, int y)
 {
-    return image.at(x, y).a < 0.1f;
+    return isClear(image.at(x, y));
 }
 } // namespace
 
@@ -347,25 +349,8 @@ eacp::Graphics::Image renderFresh(const Rect& bounds, float scale)
 
 bool samePixels(const eacp::Graphics::Image& a, const eacp::Graphics::Image& b)
 {
-    if (a.width() != b.width() || a.height() != b.height())
-        return false;
-
-    for (auto y = 0; y < a.height(); ++y)
-    {
-        for (auto x = 0; x < a.width(); ++x)
-        {
-            auto p = a.at(x, y);
-            auto q = b.at(x, y);
-
-            if (!Maths::nearlyEqual(p.r, q.r, 0.02f)
-                || !Maths::nearlyEqual(p.g, q.g, 0.02f)
-                || !Maths::nearlyEqual(p.b, q.b, 0.02f)
-                || !Maths::nearlyEqual(p.a, q.a, 0.02f))
-                return false;
-        }
-    }
-
-    return true;
+    return a.width() == b.width() && a.height() == b.height()
+           && largestDifference(a, b) <= 5;
 }
 } // namespace
 
@@ -483,11 +468,7 @@ struct CapturingHost
 
 bool isColour(const eacp::Graphics::Image& image, int x, int y, const Color& c)
 {
-    auto pixel = image.at(x, y);
-
-    return pixel.a > 0.9f && Maths::nearlyEqual(pixel.r, c.r, 0.1f)
-           && Maths::nearlyEqual(pixel.g, c.g, 0.1f)
-           && Maths::nearlyEqual(pixel.b, c.b, 0.1f);
+    return isOpaqueNear(image.at(x, y), c, 0.1f);
 }
 } // namespace
 

@@ -230,6 +230,15 @@ auto tUnitToByte = test("PixelConversion/unitToByteRoundsAndClamps") = []
     }
 };
 
+auto tByteToUnit = test("PixelConversion/byteToUnitInvertsUnitToByte") = []
+{
+    check(byteToUnit(0) == 0.f);
+    check(byteToUnit(255) == 1.f);
+
+    for (auto byte = 0; byte < 256; ++byte)
+        check(unitToByte(byteToUnit((std::uint8_t) byte)) == byte);
+};
+
 auto tWindowsToByteDiffers =
     test("PixelConversion/windowsGlyphToByteDifferedOnlyByDoubleRounding") = []
 {

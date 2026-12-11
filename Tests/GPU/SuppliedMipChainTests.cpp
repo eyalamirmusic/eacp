@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <cstdint>
@@ -117,13 +118,14 @@ Graphics::Image drawAt(Texture& texture, int size)
     return view.renderToImage(1.f);
 }
 
-bool isRed(const Graphics::Color& c)
+bool isDeepRed(const Graphics::Color& c)
 {
-    return c.r > 0.75f && c.g < 0.25f;
+    return isNearColor(c, Graphics::Color::red(), 0.25f);
 }
-bool isGreen(const Graphics::Color& c)
+
+bool isDeepGreen(const Graphics::Color& c)
 {
-    return c.g > 0.75f && c.r < 0.25f;
+    return isNearColor(c, Graphics::Color::green(), 0.25f);
 }
 
 // The block TextureDescriptor::mipLevels describes: every level tightly packed,
@@ -250,11 +252,11 @@ auto tMinifiedDrawReadsASuppliedLevel =
     for (auto y = 0; y < minified.height(); ++y)
         for (auto x = 0; x < minified.width(); ++x)
         {
-            check(isGreen(minified.at(x, y)));
-            check(isRed(control.at(x, y)));
+            check(isDeepGreen(minified.at(x, y)));
+            check(isDeepRed(control.at(x, y)));
         }
 
-    check(isRed(full.at(textureSize / 2, textureSize / 2)));
+    check(isDeepRed(full.at(textureSize / 2, textureSize / 2)));
 };
 
 // update() on such a texture takes the same block the constructor took - all N
@@ -300,11 +302,11 @@ auto tUpdateReplacesTheWholeChain =
     if (!minified.isValid() || !full.isValid())
         return;
 
-    check(isGreen(full.at(textureSize / 2, textureSize / 2)));
+    check(isDeepGreen(full.at(textureSize / 2, textureSize / 2)));
 
     for (auto y = 0; y < minified.height(); ++y)
         for (auto x = 0; x < minified.width(); ++x)
-            check(isRed(minified.at(x, y)));
+            check(isDeepRed(minified.at(x, y)));
 };
 
 // A supplied chain is tightly packed by definition, so a row stride is a number
@@ -342,7 +344,7 @@ auto tStrideIsRefused = test("SuppliedMipChain/aStrideIsRefused") = []
     if (!full.isValid())
         return;
 
-    check(isRed(full.at(textureSize / 2, textureSize / 2)));
+    check(isDeepRed(full.at(textureSize / 2, textureSize / 2)));
 };
 
 // The refusals, each of which is a texture that does not exist rather than one
@@ -442,6 +444,6 @@ auto tPartialChain = test("SuppliedMipChain/aPartialChainIsTakenAsItIs") = []
 
     for (auto y = 0; y < minified.height(); ++y)
         for (auto x = 0; x < minified.width(); ++x)
-            check(isGreen(minified.at(x, y)));
+            check(isDeepGreen(minified.at(x, y)));
 };
 } // namespace SuppliedMipChainTests

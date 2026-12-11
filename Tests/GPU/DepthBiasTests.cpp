@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <array>
@@ -147,16 +148,6 @@ struct BiasView final : GPUView
     FlatShader lender;
     FlatShader probe;
 };
-
-bool isRed(const Graphics::Color& c)
-{
-    return c.r > 0.5f && c.g < 0.5f && c.b < 0.5f;
-}
-
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f && c.b < 0.5f;
-}
 
 Graphics::Color centreOf(const Scene& scene)
 {

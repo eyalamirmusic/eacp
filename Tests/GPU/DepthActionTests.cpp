@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 // RenderPassDescriptor::depthAction: whether the depth and stencil planes
@@ -244,16 +245,6 @@ Graphics::Color leftPixel(GPUView& view)
     check(image.isValid());
 
     return image.at(viewWidth / 4, viewHeight / 2);
-}
-
-bool isBlue(const Graphics::Color& color)
-{
-    return color.b > 0.5f && color.g < 0.5f;
-}
-
-bool isGreen(const Graphics::Color& color)
-{
-    return color.g > 0.5f && color.b < 0.5f;
 }
 
 Graphics::Color depthResult(const Suspension& suspension)

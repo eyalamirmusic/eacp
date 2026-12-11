@@ -7,6 +7,8 @@
 
 #include <NanoTest/NanoTest.h>
 
+#include "../Pixels.h"
+
 #include <cmath>
 #include <memory>
 
@@ -29,16 +31,12 @@ bool hasDevice()
 
 bool isColour(const eacp::Graphics::Image& image, int x, int y, const Color& c)
 {
-    auto pixel = image.at(x, y);
-
-    return pixel.a > 0.9f && Maths::nearlyEqual(pixel.r, c.r, 0.1f)
-           && Maths::nearlyEqual(pixel.g, c.g, 0.1f)
-           && Maths::nearlyEqual(pixel.b, c.b, 0.1f);
+    return isOpaqueNear(image.at(x, y), c, 0.1f);
 }
 
 bool isEmpty(const eacp::Graphics::Image& image, int x, int y)
 {
-    return image.at(x, y).a < 0.1f;
+    return isClear(image.at(x, y));
 }
 
 eacp::Graphics::MouseEvent mouseAt(Point position)

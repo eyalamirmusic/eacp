@@ -1,4 +1,5 @@
 #include "ImagePatterns.h"
+#include "../Pixels.h"
 
 #include <eacp/Core/Utils/TemporaryFile.h>
 
@@ -40,9 +41,7 @@ auto tSetAndAtRoundTrip = test("Image/setAndAtRoundTripChannels") = []
     image.set(1, 0, color);
 
     auto read = image.at(1, 0);
-    check(eacp::Maths::nearlyEqual(read.r, 0.2f, 0.01f));
-    check(eacp::Maths::nearlyEqual(read.g, 0.4f, 0.01f));
-    check(eacp::Maths::nearlyEqual(read.b, 0.6f, 0.01f));
+    check(isNearColor(read, color, 0.01f));
     check(eacp::Maths::nearlyEqual(read.a, 1.f, 0.01f));
     // Untouched neighbour stays transparent.
     check(image.at(0, 0).a == 0.f);

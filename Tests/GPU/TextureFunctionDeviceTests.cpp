@@ -62,6 +62,7 @@ bool near(float value, float expected)
     return Maths::nearlyEqual(value, expected, 0.003f);
 }
 
+using eacp::Graphics::byteToUnit;
 using eacp::Graphics::packRgba8;
 
 int levelRed(int level)
@@ -77,11 +78,6 @@ int sliceGreen(int slice)
 std::uint32_t levelColour(int slice, int level)
 {
     return packRgba8(levelRed(level), sliceGreen(slice), 0);
-}
-
-float unorm(int value)
-{
-    return (float) value / 255.f;
 }
 
 int extent(int size, int level)
@@ -150,7 +146,10 @@ struct Expected
 
 Expected colourOf(int slice, int level)
 {
-    return {unorm(levelRed(level)), unorm(sliceGreen(slice)), 0.f, 1.f};
+    return {byteToUnit((std::uint8_t) levelRed(level)),
+            byteToUnit((std::uint8_t) sliceGreen(slice)),
+            0.f,
+            1.f};
 }
 
 bool matches(const float* record, const Expected& expected)
@@ -834,11 +833,14 @@ auto tGather =
 
     const auto values = runKernel(kernel, 4);
 
-    check(matches(values.data(), {unorm(30), unorm(40), unorm(20), unorm(10)}));
-    check(matches(values.data() + 4,
-                  {unorm(130), unorm(140), unorm(120), unorm(110)}));
-    check(matches(values.data() + 8, {unorm(80), unorm(90), unorm(70), unorm(60)}));
-    check(allNear(values.data() + 12, unorm(sliceGreen(6))));
+    check(matches(values.data(),
+                  {byteToUnit(30), byteToUnit(40), byteToUnit(20), byteToUnit(10)}));
+    check(matches(
+        values.data() + 4,
+        {byteToUnit(130), byteToUnit(140), byteToUnit(120), byteToUnit(110)}));
+    check(matches(values.data() + 8,
+                  {byteToUnit(80), byteToUnit(90), byteToUnit(70), byteToUnit(60)}));
+    check(allNear(values.data() + 12, byteToUnit((std::uint8_t) sliceGreen(6))));
 };
 
 auto tLoads = test("TextureFunctionDevice/loadReadsLevelsLayersAndImages") = []
@@ -869,7 +871,7 @@ auto tLoads = test("TextureFunctionDevice/loadReadsLevelsLayersAndImages") = []
 
     const auto values = runKernel(kernel, 6);
 
-    check(matches(values.data(), {unorm(35), unorm(15), 0.f, 1.f}));
+    check(matches(values.data(), {byteToUnit(35), byteToUnit(15), 0.f, 1.f}));
     check(matches(values.data() + 4, colourOf(0, 1)));
     check(matches(values.data() + 8, colourOf(0, 2)));
     check(matches(values.data() + 12, colourOf(2, 1)));
@@ -928,10 +930,10 @@ auto tBias = test("TextureFunctionDevice/sampleBiasMovesTheDerivedLevel") = []
 
         runFrame(draw);
 
-        const auto expected = Expected {unorm(levelRed(bias)),
-                                        unorm(levelRed(bias)),
-                                        unorm(sliceGreen(4)),
-                                        unorm(sliceGreen(8))};
+        const auto expected = Expected {byteToUnit((std::uint8_t) levelRed(bias)),
+                                        byteToUnit((std::uint8_t) levelRed(bias)),
+                                        byteToUnit((std::uint8_t) sliceGreen(4)),
+                                        byteToUnit((std::uint8_t) sliceGreen(8))};
 
         auto everyPixel = true;
 

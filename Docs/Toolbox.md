@@ -354,8 +354,11 @@ Built wherever `eacp-graphics` is (Linux and Android included, no
 
 - `unitToByte(value)` — a 0..1 float as a byte, rounded to nearest, clamped,
   NaN 0
+- `byteToUnit(byte)` — a byte as a 0..1 float, the inverse of `unitToByte`
 - `packRgba8(r, g, b, a = 255)` / `packRgba8(Color)` — one `RGBA8Unorm` texel
   as the `uint32` a texture upload takes (red in the low byte), constexpr
+- `unpackRgba8(texel)` — the inverse: an `RGBA8Unorm` texel as a `Color`,
+  constexpr
 - `unpremultiplyChannel(channel, alpha)` — one premultiplied channel to
   straight, rounded to nearest, saturating at 255, 0 for alpha 0
 - `unpremultiplyRgba8(rgba, pixelCount)` — premultiplied RGBA8 to straight in

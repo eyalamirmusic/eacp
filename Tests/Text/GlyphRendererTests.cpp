@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "../Pixels.h"
 
 #include <eacp/Sprites/Sprites.h>
 
@@ -112,14 +113,8 @@ Graphics::Color brightest(const Graphics::Image& image)
 
 int glyphInkPixels(const Graphics::Image& image)
 {
-    auto total = 0;
-
-    for (auto y = 0; y < image.height(); ++y)
-        for (auto x = 0; x < image.width(); ++x)
-            if (image.at(x, y).r + image.at(x, y).g + image.at(x, y).b > 0.3f)
-                ++total;
-
-    return total;
+    return countPixels(
+        image, [](const Graphics::Color& c) { return c.r + c.g + c.b > 0.3f; });
 }
 } // namespace
 
@@ -211,18 +206,10 @@ auto tEdgesBlend = test("GlyphRenderer/antialiasedEdgesBlend") = []
 
     // Partly covered pixels: neither background nor full coverage. Their
     // existence is what proves the alpha ramp survived to the target.
-    auto partial = 0;
+    auto isPartlyCovered = [](const Graphics::Color& c)
+    { return c.r > 0.15f && c.r < 0.85f; };
 
-    for (auto y = 0; y < image.height(); ++y)
-        for (auto x = 0; x < image.width(); ++x)
-        {
-            const auto value = image.at(x, y).r;
-
-            if (value > 0.15f && value < 0.85f)
-                ++partial;
-        }
-
-    check(partial > 5);
+    check(countPixels(image, isPartlyCovered) > 5);
 };
 
 auto tEmptyBatchDrawsNothing = test("GlyphRenderer/nothingQueuedDrawsNothing") = []

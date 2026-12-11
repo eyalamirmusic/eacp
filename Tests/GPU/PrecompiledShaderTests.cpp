@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 #include "PrecompiledTestBlobs.h"
 
@@ -70,11 +71,6 @@ GeneratedShader makeGreenShader()
     builder.fragment(float4(builder.constant(0.0f), 1.0f, 0.0f, 1.0f));
 
     return builder.build();
-}
-
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f;
 }
 
 // One full-viewport triangle over a red clear, so the frame is green exactly

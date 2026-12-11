@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <cstdint>
@@ -25,16 +26,6 @@ enum class Halves
     Right,
     Both
 };
-
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f;
-}
-
-bool isRed(const Graphics::Color& c)
-{
-    return c.r > 0.5f && c.g < 0.5f;
-}
 
 struct StripView final : GPUView
 {

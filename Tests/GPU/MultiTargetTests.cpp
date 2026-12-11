@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <cmath>
@@ -374,11 +375,10 @@ Vector<Rgba8> readRgba8(const Texture& texture)
 
 bool matches(const Rgba8& pixel, int r, int g, int b, int a = 255)
 {
-    const auto close = [](int value, int expected)
-    { return value >= expected - 2 && value <= expected + 2; };
+    using Graphics::packRgba8;
 
-    return close(pixel[0], r) && close(pixel[1], g) && close(pixel[2], b)
-           && close(pixel[3], a);
+    return texelsNear(
+        packRgba8(pixel[0], pixel[1], pixel[2], pixel[3]), packRgba8(r, g, b, a), 2);
 }
 
 float halfToFloat(std::uint16_t half)

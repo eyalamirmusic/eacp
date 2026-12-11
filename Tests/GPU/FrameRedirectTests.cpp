@@ -1,6 +1,6 @@
 #include "Common.h"
+#include "TexturePixels.h"
 
-#include <cstdint>
 #include <functional>
 
 // Frame::Redirect: a frame's own target pointed at an app-owned texture for the
@@ -48,43 +48,6 @@ Texture makeTarget(int width, int height, int samples = 1, bool renderTarget = t
     descriptor.renderTarget = renderTarget;
     descriptor.sampleCount = samples;
     return Device::shared().makeTexture(descriptor);
-}
-
-bool holds(const Texture& texture, const Graphics::Color& color)
-{
-    if (!texture.isValid())
-        return false;
-
-    auto bytes = Vector<std::uint8_t> {};
-    bytes.resize((std::size_t) (texture.width() * texture.height() * 4));
-    texture.read(bytes.data());
-
-    const float wanted[] = {color.b, color.g, color.r, color.a};
-
-    for (auto texel = 0; texel < texture.width() * texture.height(); ++texel)
-        for (auto channel = 0; channel < 4; ++channel)
-        {
-            const auto got = (int) bytes[(std::size_t) (texel * 4 + channel)];
-            const auto expected = (int) (wanted[channel] * 255.f + 0.5f);
-
-            if (got < expected - 1 || got > expected + 1)
-                return false;
-        }
-
-    return true;
-}
-
-bool imageHolds(const Graphics::Image& image, const Graphics::Color& color)
-{
-    if (!image.isValid())
-        return false;
-
-    const auto pixel = image.at(1, 1);
-    const auto near = [](float a, float b)
-    { return Maths::nearlyEqual(a, b, 0.01f); };
-
-    return near(pixel.r, color.r) && near(pixel.g, color.g)
-           && near(pixel.b, color.b);
 }
 
 void clear(Frame& frame, const Graphics::Color& color)
@@ -152,7 +115,7 @@ auto tDefaultPass = test("FrameRedirect/theDefaultPassRendersIntoTheTarget") = [
             clear(frame, slate);
         });
 
-    check(holds(target, slate));
+    check(textureHolds(target, slate));
     check(imageHolds(image, red), "and the drawable keeps what it had");
 };
 
@@ -182,8 +145,8 @@ auto tNesting = test("FrameRedirect/redirectsNestAndRestore") = []
             clear(frame, slate);
         });
 
-    check(holds(outer, slate));
-    check(holds(inner, green));
+    check(textureHolds(outer, slate));
+    check(textureHolds(inner, green));
 };
 
 auto tCopyDrawable = test("FrameRedirect/copyDrawableCopiesTheTarget") = []
@@ -210,8 +173,8 @@ auto tCopyDrawable = test("FrameRedirect/copyDrawableCopiesTheTarget") = []
 
     check(copied);
     check(refused, "a texture not the target's size is refused");
-    check(holds(copy, slate), "the picture as it was when copied");
-    check(holds(target, red));
+    check(textureHolds(copy, slate), "the picture as it was when copied");
+    check(textureHolds(target, red));
 };
 
 auto tMultisampled = test("FrameRedirect/aMultisampledTargetIsResolved") = []
@@ -232,8 +195,8 @@ auto tMultisampled = test("FrameRedirect/aMultisampledTargetIsResolved") = []
         });
 
     check(target.sampleCount() == 4);
-    check(holds(target, slate));
-    check(holds(copy, slate), "the resolved picture is what is copied");
+    check(textureHolds(target, slate));
+    check(textureHolds(copy, slate), "the resolved picture is what is copied");
 };
 
 namespace
@@ -335,7 +298,7 @@ auto tComputeFirst =
             pass.drawInstanced(draw, 1);
         });
 
-    check(holds(target, slate), "the kernel's colour, drawn from its buffer");
+    check(textureHolds(target, slate), "the kernel's colour, drawn from its buffer");
 };
 
 auto tDrawableUntouched =
@@ -357,7 +320,7 @@ auto tDrawableUntouched =
             clear(frame, slate);
         });
 
-    check(holds(target, green));
+    check(textureHolds(target, green));
     check(imageHolds(image, slate), "the pass after the scope is the drawable's");
 };
 

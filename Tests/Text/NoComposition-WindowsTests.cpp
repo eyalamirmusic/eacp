@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "../Pixels.h"
 
 #include <eacp/Core/Threads/CallAfter.h>
 #include <eacp/Core/Threads/EventLoop.h>
@@ -88,14 +89,7 @@ struct TextSwatch final : Graphics::View
 
 int inkPixels(const Graphics::Image& image)
 {
-    auto count = 0;
-
-    for (auto y = 0; y < image.height(); ++y)
-        for (auto x = 0; x < image.width(); ++x)
-            if (image.at(x, y).r > 0.5f)
-                ++count;
-
-    return count;
+    return countPixels(image, [](const Graphics::Color& c) { return c.r > 0.5f; });
 }
 
 FilePath logPath()

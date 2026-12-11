@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <functional>
@@ -67,14 +68,10 @@ RenderPipeline makeLayeredPipeline(bool depth = false)
 // A full-screen quad at depth z, every vertex the one colour.
 Buffer makeQuad(std::uint32_t rgba, float z = 0.5f)
 {
-    const auto channel = [&](int shift)
-    { return (float) ((rgba >> shift) & 0xffu) / 255.f; };
+    const auto color = Graphics::unpackRgba8(rgba);
 
     const auto corner = [&](float x, float y)
-    {
-        return ColorVertex {{x, y, z},
-                            {channel(0), channel(8), channel(16), channel(24)}};
-    };
+    { return ColorVertex {{x, y, z}, {color.r, color.g, color.b, color.a}}; };
 
     const ColorVertex vertices[] = {corner(-1.f, -1.f),
                                     corner(1.f, -1.f),
@@ -114,14 +111,6 @@ std::uint32_t imageColor(int image)
            | ((std::uint32_t) ((image * 53 + 7) & 0xff) << 8);
 }
 
-Graphics::Color asColor(std::uint32_t rgba)
-{
-    const auto channel = [&](int shift)
-    { return (float) ((rgba >> shift) & 0xffu) / 255.f; };
-
-    return {channel(0), channel(8), channel(16), channel(24)};
-}
-
 int extent(int size, int level)
 {
     return std::max(1, size >> level);
@@ -153,7 +142,7 @@ void clearEveryImage(Frame& frame, const Texture& texture)
         {
             auto target = ColorTarget {&texture};
             target.clearColor =
-                asColor(imageColor(imageIndex(texture, level, slice)));
+                Graphics::unpackRgba8(imageColor(imageIndex(texture, level, slice)));
             target.level = level;
             target.slice = slice;
 
@@ -182,25 +171,11 @@ Vector<std::uint32_t> readImage(const Texture& texture, int level, int slice)
 
 bool isFilledWith(const Vector<std::uint32_t>& values, std::uint32_t expected)
 {
-    const auto close = [](std::uint32_t a, std::uint32_t b)
-    {
-        for (auto shift = 0; shift < 32; shift += 8)
-        {
-            const auto x = (int) ((a >> shift) & 0xffu);
-            const auto y = (int) ((b >> shift) & 0xffu);
-
-            if (x < y - 2 || x > y + 2)
-                return false;
-        }
-
-        return true;
-    };
-
     if (values.empty())
         return false;
 
     for (auto value: values)
-        if (!close(value, expected))
+        if (!texelsNear(value, expected, 2))
             return false;
 
     return true;

@@ -1,6 +1,5 @@
+#include "../Pixels.h"
 #include "Common.h"
-
-#include <cmath>
 
 // Drives View::renderToImage over a GPUView: the off-screen Frame renders the
 // view's GPU content into an app-owned texture, GPUView reads it back, and the
@@ -17,14 +16,6 @@ using namespace eacp::GPU;
 
 namespace
 {
-bool isNear(const Graphics::Color& c, int r, int g, int b, int tolerance = 2)
-{
-    auto within = [&](float channel, int target)
-    { return std::abs((int) std::lround(channel * 255.f) - target) <= tolerance; };
-
-    return within(c.r, r) && within(c.g, g) && within(c.b, b);
-}
-
 // Clears the whole view to a fixed colour and counts render() calls, so a test
 // can prove a snapshot renders it exactly once (off-screen) rather than also
 // presenting a live frame through paint().
@@ -115,8 +106,8 @@ auto tCapturesClearColor = test("GPUSnapshot/capturesClearColor") = []
     check(image.isValid());
     check(image.width() == 64);
     check(image.height() == 48);
-    check(isNear(image.at(32, 24), 0, 0, 255)); // blue, everywhere
-    check(isNear(image.at(1, 1), 0, 0, 255));
+    check(isNearRgb8(image.at(32, 24), 0, 0, 255, 2)); // blue, everywhere
+    check(isNearRgb8(image.at(1, 1), 0, 0, 255, 2));
 };
 
 // An actual pipeline draw runs through the off-screen frame: a full-viewport
@@ -134,8 +125,9 @@ auto tCapturesDrawnGeometry = test("GPUSnapshot/capturesDrawnGeometry") = []
     auto image = view.renderToImage(1.f);
 
     check(image.isValid());
-    check(isNear(image.at(20, 20), 0, 255, 0)); // green fill, not the red clear
-    check(isNear(image.at(3, 3), 0, 255, 0));
+    // green fill, not the red clear
+    check(isNearRgb8(image.at(20, 20), 0, 255, 0, 2));
+    check(isNearRgb8(image.at(3, 3), 0, 255, 0, 2));
 };
 
 // Translucent GPU content is composited premultiplied; the read-back
@@ -157,8 +149,8 @@ auto tUnpremultipliesTranslucent =
     check(image.isValid());
 
     auto c = image.at(20, 20);
-    check(isNear(c, 128, 0, 0, 6));
-    check(std::abs((int) std::lround(c.a * 255.f) - 128) <= 6);
+    check(isNearRgb8(c, 128, 0, 0, 6));
+    check(byteDistance(c.a, 128) <= 6);
 };
 
 // A snapshot draws the GPU view once, off-screen: paint() must not also present

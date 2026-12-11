@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <array>
@@ -126,21 +127,6 @@ void prepareQuad(ClipShader& shader,
     shader.prepare(descriptor);
 }
 
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f && c.b < 0.5f;
-}
-
-bool isRed(const Graphics::Color& c)
-{
-    return c.r > 0.5f && c.g < 0.5f && c.b < 0.5f;
-}
-
-bool isBlack(const Graphics::Color& c)
-{
-    return c.r < 0.5f && c.g < 0.5f && c.b < 0.5f;
-}
-
 Graphics::Color centreOf(GPUView& view)
 {
     view.setBounds({0.f, 0.f, (float) viewWidth, (float) viewHeight});
@@ -242,8 +228,7 @@ struct TargetView final : GPUView
 
         const auto* texel =
             &pixels[((viewHeight / 2) * viewWidth + viewWidth / 2) * 4];
-        return Graphics::Color {
-            texel[0] / 255.f, texel[1] / 255.f, texel[2] / 255.f, texel[3] / 255.f};
+        return Graphics::Color::fromRGBA8(texel[0], texel[1], texel[2], texel[3]);
     }
 
     Clear clear;

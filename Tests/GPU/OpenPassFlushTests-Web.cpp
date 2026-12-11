@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 // Frame::flush with a pass open is refused, as beginCompute and
@@ -14,11 +15,6 @@ namespace OpenPassFlushTestsWeb
 namespace
 {
 constexpr auto targetSize = 16;
-
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f;
-}
 
 struct FlushMidPassView final : GPUView
 {
@@ -64,18 +60,6 @@ struct FlushMidPassView final : GPUView
     Buffer vertexBuffer;
     RenderPipeline pipeline;
 };
-
-int countGreen(const Graphics::Image& image)
-{
-    auto total = 0;
-
-    for (auto y = 0; y < image.height(); ++y)
-        for (auto x = 0; x < image.width(); ++x)
-            if (isGreen(image.at(x, y)))
-                ++total;
-
-    return total;
-}
 } // namespace
 
 auto tFlushWithAPassOpenIsRefused =
@@ -95,6 +79,6 @@ auto tFlushWithAPassOpenIsRefused =
     auto image = view.renderToImage(1.f);
 
     check(image.isValid() && image.width() == targetSize);
-    check(countGreen(image) == targetSize * targetSize);
+    check(countPixels(image, isGreen) == targetSize * targetSize);
 };
 } // namespace OpenPassFlushTestsWeb

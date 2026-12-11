@@ -60,12 +60,8 @@ bool near(float value, float expected)
     return Maths::nearlyEqual(value, expected, 0.003f);
 }
 
+using eacp::Graphics::byteToUnit;
 using eacp::Graphics::packRgba8;
-
-float unorm(int value)
-{
-    return (float) value / 255.f;
-}
 
 struct Expected
 {
@@ -393,7 +389,7 @@ int levelRed(int level)
 
 Expected levelColour(int level)
 {
-    return {unorm(levelRed(level)), 0.f, 0.f, 1.f};
+    return {byteToUnit((std::uint8_t) levelRed(level)), 0.f, 0.f, 1.f};
 }
 
 // Every level one solid colour whose red names the level.
@@ -728,8 +724,10 @@ auto tGather = test("SamplerBindingDevice/aKernelsGatherWrapsAsItsSamplerSays") 
         samplerWith(SamplerFilter::Nearest, SamplerAddressMode::ClampToEdge));
     const auto clamped = runKernel(kernel, 1);
 
-    check(matches(repeated.data(), {unorm(20), unorm(10), unorm(30), unorm(40)}));
-    check(matches(clamped.data(), {unorm(10), unorm(10), unorm(10), unorm(10)}));
+    check(matches(repeated.data(),
+                  {byteToUnit(20), byteToUnit(10), byteToUnit(30), byteToUnit(40)}));
+    check(matches(clamped.data(),
+                  {byteToUnit(10), byteToUnit(10), byteToUnit(10), byteToUnit(10)}));
 };
 
 auto tKernelCompare =

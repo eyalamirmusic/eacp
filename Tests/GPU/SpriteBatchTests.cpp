@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "TexturePixels.h"
 
 #include <eacp/Sprites/Sprites.h>
 
@@ -29,33 +30,9 @@ namespace
 constexpr auto viewW = 64.f;
 constexpr auto viewH = 32.f;
 
-// One texel each, so a draw is entirely about where the quad lands and never
-// about how the texture is sampled.
-Texture solidTexture(unsigned char r, unsigned char g, unsigned char b)
+bool isDark(const Graphics::Color& c)
 {
-    const unsigned char pixel[] = {r, g, b, 255};
-
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 1;
-    descriptor.height = 1;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-
-    return Device::shared().makeTexture(descriptor, pixel);
-}
-
-bool isRed(const Graphics::Color& c)
-{
-    return c.r > 0.5f && c.g < 0.5f && c.b < 0.5f;
-}
-
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f && c.b < 0.5f;
-}
-
-bool isBlack(const Graphics::Color& c)
-{
-    return c.r < 0.2f && c.g < 0.2f && c.b < 0.2f;
+    return isNearColor(c, Graphics::Color::black(), 0.2f);
 }
 
 // Runs one lambda's worth of drawing through a real pass at the view's size.
@@ -105,7 +82,7 @@ bool leftHalfIsGreen(const Graphics::Image& image)
     const auto row = image.height() / 2;
 
     return isGreen(image.at(image.width() / 4, row))
-           && isBlack(image.at(image.width() * 3 / 4, row));
+           && isDark(image.at(image.width() * 3 / 4, row));
 }
 
 Graphics::Image renderDrawing(std::function<void(Sprites::SpriteRenderer&)> draw)
@@ -277,7 +254,7 @@ auto tEveryQuadInARunIsDrawn = test("SpriteBatch/everyQuadInARunIsDrawn") = []
         if (i % 2 == 0)
             check(isGreen(pixel));
         else
-            check(isBlack(pixel));
+            check(isDark(pixel));
     }
 };
 
@@ -332,7 +309,7 @@ auto tLogicalSizeRemapsTheSpace = test("SpriteBatch/logicalSizeRemapsTheSpace") 
     const auto row = image.height() / 2;
 
     check(isGreen(image.at(image.width() / 4, row)));
-    check(isBlack(image.at(image.width() * 3 / 4, row)));
+    check(isDark(image.at(image.width() * 3 / 4, row)));
 };
 
 auto tLogicalSizeChangeKeepsEarlierQuads =

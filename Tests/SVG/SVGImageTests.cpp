@@ -3,6 +3,8 @@
 
 #include <NanoTest/NanoTest.h>
 
+#include "../Pixels.h"
+
 #include <string_view>
 
 // The one part of the module that needs a device: a detached ComponentHost
@@ -21,16 +23,6 @@ constexpr auto redSquare = std::string_view {
 constexpr auto wideBar = std::string_view {
     R"(<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10">)"
     R"(<rect width="20" height="10" fill="#0000ff"/></svg>)"};
-
-bool isOpaque(const Graphics::Color& pixel)
-{
-    return pixel.a > 0.9f;
-}
-
-bool isClear(const Graphics::Color& pixel)
-{
-    return pixel.a < 0.1f;
-}
 } // namespace
 
 auto tFillsRequestedSize = test("SVGImage/fillsTheRequestedPixelSize") = []

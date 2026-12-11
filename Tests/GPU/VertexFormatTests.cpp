@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <eacp/Core/Utils/Logging.h>
@@ -41,29 +42,6 @@ constexpr auto viewSize = 32.f;
 // and interpolating one the hardware just widened, narrow enough that a wrong
 // format - which misreads the bytes entirely - cannot slip through.
 constexpr auto tolerance = 3.0f / 255.0f;
-
-bool matches(const Graphics::Image& a, const Graphics::Image& b)
-{
-    if (!a.isValid() || !b.isValid() || a.width() != b.width()
-        || a.height() != b.height())
-        return false;
-
-    for (auto y = 0; y < a.height(); ++y)
-    {
-        for (auto x = 0; x < a.width(); ++x)
-        {
-            const auto first = a.at(x, y);
-            const auto second = b.at(x, y);
-
-            if (!Maths::nearlyEqual(first.r, second.r, tolerance)
-                || !Maths::nearlyEqual(first.g, second.g, tolerance)
-                || !Maths::nearlyEqual(first.b, second.b, tolerance))
-                return false;
-        }
-    }
-
-    return true;
-}
 
 // Not every pair of images that matches proves anything: two black frames match
 // too. Every case below checks this first, so a comparison that passed because
@@ -255,7 +233,7 @@ auto tUNorm8MatchesFloat4 = test("VertexFormat/uNorm8x4MatchesFloat4") = []
     const auto packed = packedView.renderToImage(1.f);
 
     check(hasColour(expected));
-    check(matches(expected, packed));
+    check(imagesNear(expected, packed, tolerance));
 };
 
 // The vertex shrinks, which is the entire reason for any of this. Stated as a
@@ -311,7 +289,7 @@ auto tSNorm16MatchesFloat4 = test("VertexFormat/sNorm16x4MatchesFloat4") = []
     const auto packed = shortView.renderToImage(1.f);
 
     check(hasColour(expected));
-    check(matches(expected, packed));
+    check(imagesNear(expected, packed, tolerance));
 };
 
 // Half UVs against float UVs, sampling a texture whose four texels are far
@@ -355,7 +333,7 @@ auto tHalfUVsMatchFloatUVs = test("VertexFormat/half2UVsMatchFloat2") = []
     const auto packed = halfView.renderToImage(1.f);
 
     check(hasColour(expected));
-    check(matches(expected, packed));
+    check(imagesNear(expected, packed, tolerance));
 };
 
 // The half conversion itself, away from any GPU. It is the one piece of this

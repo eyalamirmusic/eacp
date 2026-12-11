@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <functional>
@@ -58,14 +59,6 @@ int imagesAt(const Texture& texture, int level)
                : texture.slices();
 }
 
-Graphics::Color asColor(std::uint32_t rgba)
-{
-    const auto channel = [&](int shift)
-    { return (float) ((rgba >> shift) & 0xffu) / 255.f; };
-
-    return {channel(0), channel(8), channel(16), channel(24)};
-}
-
 // What a level 0 slice is drawn in, and what every lower level starts as.
 std::uint32_t sliceColor(int slice)
 {
@@ -79,7 +72,7 @@ void clearImage(
     Frame& frame, const Texture& texture, int level, int slice, std::uint32_t color)
 {
     auto target = ColorTarget {&texture};
-    target.clearColor = asColor(color);
+    target.clearColor = Graphics::unpackRgba8(color);
     target.level = level;
     target.slice = slice;
 
@@ -122,25 +115,11 @@ Vector<std::uint32_t> readImage(const Texture& texture, int level, int slice)
 
 bool isFilledWith(const Vector<std::uint32_t>& values, std::uint32_t expected)
 {
-    const auto close = [](std::uint32_t a, std::uint32_t b)
-    {
-        for (auto shift = 0; shift < 32; shift += 8)
-        {
-            const auto x = (int) ((a >> shift) & 0xffu);
-            const auto y = (int) ((b >> shift) & 0xffu);
-
-            if (x < y - 2 || x > y + 2)
-                return false;
-        }
-
-        return true;
-    };
-
     if (values.empty())
         return false;
 
     for (auto value: values)
-        if (!close(value, expected))
+        if (!texelsNear(value, expected, 2))
             return false;
 
     return true;

@@ -1,8 +1,8 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <eacp/GPU/Codegen/PackedScalars.h>
 
-#include <cmath>
 #include <cstring>
 #include <functional>
 
@@ -312,7 +312,7 @@ Vector<std::uint8_t> seedTexels(TextureFormat format)
             if (format == TextureFormat::R8Unorm
                 || format == TextureFormat::RGBA8Unorm)
             {
-                texel[0] = (std::uint8_t) std::lround(seed * 255.f);
+                texel[0] = Graphics::unitToByte(seed);
             }
             else if (format == TextureFormat::R16Float
                      || format == TextureFormat::RGBA16Float)
@@ -443,31 +443,6 @@ std::uint32_t faceColor(int face)
     return 0xff000000u | ((std::uint32_t) 64 << 16)
            | ((std::uint32_t) (200 - 30 * face) << 8)
            | (std::uint32_t) (40 * face + 20);
-}
-
-bool isNear(std::uint32_t a, std::uint32_t b)
-{
-    for (auto shift = 0; shift < 32; shift += 8)
-    {
-        const auto x = (int) ((a >> shift) & 0xffu);
-        const auto y = (int) ((b >> shift) & 0xffu);
-
-        if (x < y - 2 || x > y + 2)
-            return false;
-    }
-
-    return true;
-}
-
-std::uint32_t packColor(const float* rgba)
-{
-    auto packed = std::uint32_t {0};
-
-    for (auto channel = 0; channel < 4; ++channel)
-        packed |= (std::uint32_t) std::lround(rgba[channel] * 255.f)
-                  << (8 * channel);
-
-    return packed;
 }
 } // namespace
 
@@ -775,12 +750,16 @@ auto tKernelImageCubeAsArray =
         cube.readSubresource(TextureRegion::wholeLevel(0, face), pixels.data());
 
         for (auto pixel: pixels)
-            check(isNear(pixel, faceColor(face)));
+            check(texelsNear(pixel, faceColor(face), 2));
 
-        check(isNear(sampled[(std::size_t) face], faceColor(face)));
+        check(texelsNear(sampled[(std::size_t) face], faceColor(face), 2));
 
         if ((int) read.size() == 6 * 4)
-            check(isNear(packColor(read.data() + face * 4), faceColor(face)));
+        {
+            const auto* rgba = read.data() + face * 4;
+            const auto color = Graphics::Color {rgba[0], rgba[1], rgba[2], rgba[3]};
+            check(texelsNear(Graphics::packRgba8(color), faceColor(face), 2));
+        }
     }
 };
 

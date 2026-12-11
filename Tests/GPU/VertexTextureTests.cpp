@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 // RenderPass::setVertexTexture and setVertexDepthTexture, and the texture slot
@@ -162,8 +163,8 @@ int countColumnMismatches(const Graphics::Image& image, RowsFor rowsFor)
             const auto rowFromBottom = image.height() - 1 - y;
             const auto lit = rowFromBottom < rowsFor(x);
             const auto colour = image.at(x, y);
-            const auto bright = colour.r > 0.9f && colour.g > 0.9f;
-            const auto dark = colour.r < 0.1f && colour.g < 0.1f;
+            const auto bright = isNearColor(colour, Graphics::Color::white(), 0.1f);
+            const auto dark = isNearColor(colour, Graphics::Color::black(), 0.1f);
 
             if (lit ? !bright : !dark)
                 ++mismatches;

@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 // RenderPass::setViewport / clearViewport, checked by drawing through them and
@@ -22,22 +23,6 @@ namespace ViewportTests
 {
 namespace
 {
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f && c.b < 0.5f;
-}
-
-bool isRed(const Graphics::Color& c)
-{
-    return c.r > 0.5f && c.g < 0.5f && c.b < 0.5f;
-}
-
-// The clear colour, and so "nothing was drawn here".
-bool isBlue(const Graphics::Color& c)
-{
-    return c.b > 0.5f && c.r < 0.5f && c.g < 0.5f;
-}
-
 ShaderSource shaderSource()
 {
     return nativeShaderSource("Viewport/color");
