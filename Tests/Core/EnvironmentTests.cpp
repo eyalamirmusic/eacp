@@ -51,8 +51,8 @@ auto tEnvironmentScopedPutsBackTheOldValue =
     const auto outer = ScopedEnv {scopedVariableName, "outer"};
 
     {
-        const auto inner = ScopedEnv {scopedVariableName, ""};
-        check(getEnv(scopedVariableName) == "");
+        const auto inner = ScopedEnv {scopedVariableName, "inner"};
+        check(getEnv(scopedVariableName) == "inner");
     }
 
     check(getEnv(scopedVariableName) == "outer");
