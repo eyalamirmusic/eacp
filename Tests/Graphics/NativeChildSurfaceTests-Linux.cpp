@@ -1,3 +1,4 @@
+#include "../LogCapture.h"
 #include "Common.h"
 
 #include <eacp/Core/App/AppEnvironment.h>
@@ -579,31 +580,16 @@ struct Scene
 
 // The protocol errors the backend logs go through LOG, so a case that must not
 // provoke one reads them back out of a log file of its own.
-struct LogCapture
+bool sawProtocolError(const LogCapture& log)
 {
-    LogCapture() { setLogFile(file.path().str()); }
+    return log.saw("X11: protocol error");
+}
 
-    ~LogCapture() { setLogFile({}); }
-
-    LogCapture(const LogCapture&) = delete;
-    LogCapture& operator=(const LogCapture&) = delete;
-
-    std::string read() const { return Files::readFile(file.path()); }
-
-    bool sawProtocolError() const
-    {
-        return Strings::contains(read(), "X11: protocol error");
-    }
-
-    // By request: CreateWindow is 1, DestroyWindow 4, ReparentWindow 7.
-    bool sawErrorFromRequest(int major) const
-    {
-        return Strings::contains(read(),
-                                 "from request " + std::to_string(major) + ".");
-    }
-
-    TemporaryFile file {".log"};
-};
+// By request: CreateWindow is 1, DestroyWindow 4, ReparentWindow 7.
+bool sawErrorFromRequest(const LogCapture& log, int major)
+{
+    return log.saw("from request " + std::to_string(major) + ".");
+}
 
 auto tAServerIsPresentWhenRequired =
     test("NativeChildSurface/aServerIsPresentWhenRequired") = []
@@ -1253,7 +1239,7 @@ auto tDestroyingItLetsTheClientGo =
 
     check(client.errors == 0);
     check(client.destroyCleanly(), "the plugin's own window was destroyed for it");
-    check(!log.sawProtocolError());
+    check(!sawProtocolError(log));
 };
 
 // The host closes the window the editor was in, with the plugin attached: the
@@ -1294,7 +1280,7 @@ auto tTheWindowGoingAwayLetsTheClientGo =
 
     client.readEvents();
     check(client.errors == 0);
-    check(!log.sawProtocolError());
+    check(!sawProtocolError(log));
 };
 
 // The host's own window goes, which takes every inferior with it - ours and
@@ -1332,9 +1318,9 @@ auto tTheHostDestroyingItsWindowIsClean =
     // Not any error at all: a request already on its way when another client
     // destroyed the window is the host's timing. Making, moving or destroying
     // a window inside one the server already reaped is ours.
-    check(!log.sawErrorFromRequest(1), "a container was made in a dead window");
-    check(!log.sawErrorFromRequest(4), "a dead container was destroyed again");
-    check(!log.sawErrorFromRequest(7), "a dead container was reparented");
+    check(!sawErrorFromRequest(log, 1), "a container was made in a dead window");
+    check(!sawErrorFromRequest(log, 4), "a dead container was destroyed again");
+    check(!sawErrorFromRequest(log, 7), "a dead container was reparented");
 
     client.window = XCB_NONE;
 };

@@ -75,6 +75,24 @@ inline void writeAtomically(const std::filesystem::path& path,
     eacp::Files::writeFileAtomically(eacp::FilePath {path}, contents);
 }
 
+inline std::string relativeName(const std::filesystem::path& root,
+                                const eacp::FilePath& path)
+{
+    return eacp::toStdPath(path).lexically_relative(root).generic_string();
+}
+
+inline std::vector<std::string>
+    relativeNames(const std::filesystem::path& root,
+                  const eacp::Vector<eacp::FilePath>& paths)
+{
+    auto names = std::vector<std::string> {};
+
+    for (const auto& path: paths)
+        names.push_back(relativeName(root, path));
+
+    return names;
+}
+
 inline std::vector<std::string>
     relativeNames(const std::filesystem::path& root,
                   const eacp::Vector<eacp::Files::DirectoryEntry>& entries)
@@ -82,8 +100,36 @@ inline std::vector<std::string>
     auto names = std::vector<std::string> {};
 
     for (const auto& entry: entries)
-        names.push_back(
-            eacp::toStdPath(entry.path).lexically_relative(root).generic_string());
+        names.push_back(relativeName(root, entry.path));
 
     return names;
 }
+
+// Pumps the event loop for the whole of `duration`: unlike runEventLoopFor, a
+// stray stop left queued by an earlier case does not cut it short.
+inline void pumpFor(eacp::Time::MS duration)
+{
+    eacp::Threads::runEventLoopUntil([] { return false; }, duration);
+}
+
+// The working directory for one scope, restored even when a check fails.
+class ScopedCurrentPath
+{
+public:
+    explicit ScopedCurrentPath(const std::filesystem::path& path)
+    {
+        std::filesystem::current_path(path);
+    }
+
+    ~ScopedCurrentPath()
+    {
+        auto ec = std::error_code {};
+        std::filesystem::current_path(previous, ec);
+    }
+
+    ScopedCurrentPath(const ScopedCurrentPath&) = delete;
+    ScopedCurrentPath& operator=(const ScopedCurrentPath&) = delete;
+
+private:
+    std::filesystem::path previous = std::filesystem::current_path();
+};

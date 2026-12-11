@@ -52,9 +52,7 @@ public:
 
     HarnessScript& then(const HarnessScript& other)
     {
-        for (const auto& argument: other.arguments)
-            arguments.add(argument);
-
+        arguments.addFrom(other.arguments);
         return *this;
     }
 

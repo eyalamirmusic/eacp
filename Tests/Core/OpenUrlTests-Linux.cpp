@@ -20,27 +20,7 @@ using namespace nano;
 
 namespace OpenUrlLinuxTests
 {
-struct ScopedPath
-{
-    explicit ScopedPath(const std::string& value)
-        : previous(eacp::getEnv("PATH"))
-    {
-        eacp::setEnv("PATH", value);
-    }
-
-    ~ScopedPath()
-    {
-        if (previous.has_value())
-            eacp::setEnv("PATH", *previous);
-        else
-            eacp::unsetEnv("PATH");
-    }
-
-    ScopedPath(const ScopedPath&) = delete;
-    ScopedPath& operator=(const ScopedPath&) = delete;
-
-    std::optional<std::string> previous;
-};
+using eacp::ScopedEnv;
 
 std::filesystem::path writeStubXdgOpen(const std::filesystem::path& dir)
 {
@@ -134,7 +114,7 @@ auto tOpenUrlLeavesNoZombies =
     constexpr auto calls = 3;
 
     {
-        auto path = ScopedPath {dir.string()};
+        auto path = ScopedEnv {"PATH", dir.string()};
 
         for (auto index = 0; index < calls; ++index)
             eacp::Apps::openExternalURL(url);
@@ -159,7 +139,7 @@ auto tOpenFileLeavesNoZombies =
     auto log = writeStubXdgOpen(dir);
 
     {
-        auto path = ScopedPath {dir.string()};
+        auto path = ScopedEnv {"PATH", dir.string()};
         check(eacp::Files::openWithSystem(eacp::FilePath {dir}));
     }
 
@@ -177,12 +157,12 @@ auto tOpenUrlHelperLaunches =
     auto log = writeStubXdgOpen(dir);
 
     {
-        auto path = ScopedPath {empty.string()};
+        auto path = ScopedEnv {"PATH", empty.string()};
         check(!eacp::Detail::openUrlWithSystem("https://example.com"));
     }
 
     {
-        auto path = ScopedPath {dir.string()};
+        auto path = ScopedEnv {"PATH", dir.string()};
         check(!eacp::Detail::openUrlWithSystem(""));
         check(eacp::Detail::openUrlWithSystem("https://example.com"));
     }

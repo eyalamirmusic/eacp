@@ -7,11 +7,7 @@ namespace FileWriterTests
 namespace fs = std::filesystem;
 using eacp::FilePath;
 using eacp::FileWriter;
-
-eacp::Span<const std::uint8_t> bytesOf(std::string_view text)
-{
-    return {reinterpret_cast<const std::uint8_t*>(text.data()), (int) text.size()};
-}
+using eacp::Strings::asBytes;
 
 auto tStreams = test("FileWriter/streamsAndCreatesParents") = []
 {
@@ -23,7 +19,7 @@ auto tStreams = test("FileWriter/streamsAndCreatesParents") = []
         check(writer.isOpen());
         check(writer.position() == 0);
         check(writer.write("head"));
-        check(writer.write(bytesOf({"\0\1\xFF", 3})));
+        check(writer.write(asBytes({"\0\1\xFF", 3})));
         check(writer.position() == 7);
     }
 

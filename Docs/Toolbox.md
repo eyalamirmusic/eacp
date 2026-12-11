@@ -23,6 +23,8 @@ through unchanged, and number parsing never reads `LC_NUMERIC`.
 - `equalsCaseInsensitive(a, b)` — ASCII case-insensitive compare, allocation-free
 - `startsWithCaseInsensitive(text, prefix)` / `endsWithCaseInsensitive(text, suffix)`
 - `contains(text, part)` — substring test (`std::string_view::contains` is C++23)
+- `countOccurrences(text, part)` — non-overlapping matches, zero for an empty part
+- `asBytes(text)` — a string's bytes as `Span<const std::uint8_t>`, viewing it
 - `isAsciiDigit(c)` / `isAsciiLetter(c)` / `isAsciiAlphanumeric(c)` /
   `isAsciiSpace(c)` — ASCII character tests (space is ` \t\n\v\f\r`)
 - `split(text, delimiter, maximumParts)` / `join(parts, separator)` — empty pieces kept
@@ -208,6 +210,8 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `getEnvFlag(name)` / `getEnvBool(name)` (`Environment.h`) — an environment
   switch through `Strings::tryParseBool` of the trimmed value; every `EACP_*`
   flag is read this way, never compared with `"1"` by hand
+- `ScopedEnv(name, value)` (`Environment.h`) — set a variable, or remove it with
+  `std::nullopt`, for a scope; what was there, unset included, comes back after
 - `Containers.h` — `Vector`, `OwnedVector`, `Array`, `Span`, `OwningPointer`
 - `Broadcaster.h` — `Broadcaster`, `Listener`
 - `Maths/` — `Vec`, `Mat4`, `Constants.h`; include `Maths/Maths.h` directly,
