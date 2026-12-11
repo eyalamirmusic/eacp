@@ -1,7 +1,7 @@
+#include "../LogCapture.h"
 #include "Common.h"
 
 #include <eacp/Core/Utils/Files.h>
-#include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/Utils/TemporaryFile.h>
 #include <eacp/GPU/Shader/DxcCompiler-Windows.h>
 #include <eacp/GPU/Shader/PrecompiledD3D12.h>
@@ -122,23 +122,6 @@ struct InjectedShaders
 
     InjectedShaders(const InjectedShaders&) = delete;
     InjectedShaders& operator=(const InjectedShaders&) = delete;
-};
-
-struct LogCapture
-{
-    LogCapture() { setLogFile(file.path().str()); }
-
-    ~LogCapture() { setLogFile({}); }
-
-    LogCapture(const LogCapture&) = delete;
-    LogCapture& operator=(const LogCapture&) = delete;
-
-    bool saw(std::string_view text) const
-    {
-        return contains(Files::readFile(file.path()), text);
-    }
-
-    TemporaryFile file {".log"};
 };
 
 struct RestoreDxcOptions

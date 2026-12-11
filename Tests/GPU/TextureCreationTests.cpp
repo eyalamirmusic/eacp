@@ -22,14 +22,13 @@ auto tTargetReportsWhatItWasAskedFor =
     // is refused outright, and the rest is checked on a target without it.
     const auto sampleable = device.supportsMultisampledSampleableDepth();
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 32;
-    descriptor.height = 16;
-    descriptor.renderTarget = true;
-    descriptor.depth = true;
-    descriptor.stencil = true;
-    descriptor.sampleableDepth = true;
-    descriptor.sampleCount = samples;
+    auto descriptor = TextureDescriptor {.width = 32,
+                                         .height = 16,
+                                         .renderTarget = true,
+                                         .depth = true,
+                                         .sampleableDepth = true,
+                                         .stencil = true,
+                                         .sampleCount = samples};
 
     if (!sampleable)
     {
@@ -61,11 +60,8 @@ auto tSingleSampledDepthIsSampleable =
     if (!device.isValid())
         return;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 8;
-    descriptor.height = 8;
-    descriptor.renderTarget = true;
-    descriptor.sampleableDepth = true;
+    auto descriptor = TextureDescriptor {
+        .width = 8, .height = 8, .renderTarget = true, .sampleableDepth = true};
 
     auto target = device.makeTexture(descriptor);
 
@@ -88,9 +84,7 @@ auto tPlainTextureIsNoneOfThose =
 
     const std::uint32_t pixels[] = {0xff0000ff, 0xff00ff00, 0xffff0000, 0xffffffff};
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 2;
+    auto descriptor = TextureDescriptor {.width = 2, .height = 2};
 
     // Ignored rather than refused on a texture that is not a render target.
     descriptor.depth = true;
@@ -116,9 +110,7 @@ auto tASizeOfNothingIsRefused = test("TextureCreation/aSizeOfNothingIsRefused") 
 
     const auto refused = [&](int width, int height)
     {
-        auto descriptor = TextureDescriptor {};
-        descriptor.width = width;
-        descriptor.height = height;
+        auto descriptor = TextureDescriptor {.width = width, .height = height};
 
         return !device.makeTexture(descriptor).isValid();
     };
@@ -143,9 +135,7 @@ auto tAnUnwrittenTextureCanBeRead =
 
     constexpr auto size = 4;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = size;
-    descriptor.height = size;
+    auto descriptor = TextureDescriptor {.width = size, .height = size};
 
     auto texture = device.makeTexture(descriptor);
 
@@ -180,9 +170,7 @@ auto tANegativeStrideIsRefused =
     auto pixels = Array<unsigned char, size * size * 4> {};
     pixels.fill(0x7f);
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = size;
-    descriptor.height = size;
+    auto descriptor = TextureDescriptor {.width = size, .height = size};
 
     auto texture = device.makeTexture(descriptor, pixels.data());
 

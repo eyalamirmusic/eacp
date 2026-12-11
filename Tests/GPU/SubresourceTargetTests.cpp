@@ -32,10 +32,10 @@ RenderPipeline makePipeline(const ShaderSource& source, bool depth = false)
 {
     auto library = Device::shared().makeShaderLibrary(source);
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.depth = depth;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
+    auto descriptor = RenderPipelineDescriptor {
+        .library = &library,
+        .colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm),
+        .depth = depth};
     descriptor.vertexLayout.attribute(VertexFormat::Float3, 0);
     descriptor.vertexLayout.attribute(VertexFormat::Float4, 12);
     descriptor.vertexLayout.stride = sizeof(ColorVertex);
@@ -153,15 +153,13 @@ bool othersUntouched(const Texture& texture, int drawnLevel, int drawnSlice)
 TextureDescriptor describeTarget(
     TextureType kind, int size, int levels = 1, int layers = 1, int depth = 1)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = size;
-    descriptor.height = size;
-    descriptor.kind = kind;
-    descriptor.arrayLength = layers;
-    descriptor.volumeDepth = depth;
-    descriptor.mipLevels = levels;
-    descriptor.renderTarget = true;
-    return descriptor;
+    return {.width = size,
+            .height = size,
+            .renderTarget = true,
+            .mipLevels = levels,
+            .kind = kind,
+            .arrayLength = layers,
+            .volumeDepth = depth};
 }
 
 constexpr auto drawnColor = 0xff2040c0u;
@@ -447,11 +445,8 @@ auto tSubresourceComputeLevels =
     if (!hasDevice())
         return;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 4;
-    descriptor.height = 4;
-    descriptor.computeWrite = true;
-    descriptor.mipLevels = 3;
+    auto descriptor = TextureDescriptor {
+        .width = 4, .height = 4, .computeWrite = true, .mipLevels = 3};
 
     auto texture = Device::shared().makeTexture(descriptor);
 
@@ -526,11 +521,10 @@ auto tSubresourceVolumeCopy = test("Subresource/aCopyMovesABoxOfImages") = []
 
     constexpr auto size = 4;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = size;
-    descriptor.height = size;
-    descriptor.kind = TextureType::ThreeD;
-    descriptor.volumeDepth = size;
+    auto descriptor = TextureDescriptor {.width = size,
+                                         .height = size,
+                                         .kind = TextureType::ThreeD,
+                                         .volumeDepth = size};
 
     auto pixels = Vector<std::uint32_t> {};
 
@@ -591,11 +585,10 @@ auto tSubresourceSliceRangeCopy = test("Subresource/aCopyMovesARunOfLayers") = [
 
     constexpr auto layers = 4;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 2;
-    descriptor.kind = TextureType::TwoDArray;
-    descriptor.arrayLength = layers;
+    auto descriptor = TextureDescriptor {.width = 2,
+                                         .height = 2,
+                                         .kind = TextureType::TwoDArray,
+                                         .arrayLength = layers};
 
     auto pixels = Vector<std::uint32_t> {};
 

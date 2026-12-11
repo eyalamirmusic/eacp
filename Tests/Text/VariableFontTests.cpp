@@ -119,12 +119,7 @@ constexpr auto variableTestPointSize = 100.f;
 
 FontRequest variableRequestFor(const std::string& name)
 {
-    auto request = FontRequest {};
-    request.family = name;
-    request.pointSize = variableTestPointSize;
-    request.scale = 1.f;
-
-    return request;
+    return {.family = name, .pointSize = variableTestPointSize, .scale = 1.f};
 }
 
 bool advanceIs(float advance, float expected)

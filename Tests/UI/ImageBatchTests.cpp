@@ -547,11 +547,11 @@ eacp::Graphics::Image pattern(int size)
 
 ImageRef uploadedOnTheCpu(const eacp::Graphics::Image& image)
 {
-    auto descriptor = GPU::TextureDescriptor {};
-    descriptor.width = image.width();
-    descriptor.height = image.height();
-    descriptor.format = GPU::TextureFormat::RGBA8Unorm;
-    descriptor.mipmapped = true;
+    auto descriptor =
+        GPU::TextureDescriptor {.width = image.width(),
+                                .height = image.height(),
+                                .format = GPU::TextureFormat::RGBA8Unorm,
+                                .mipmapped = true};
 
     return std::make_shared<ImageTexture>(descriptor, image.pixels().data(), 0);
 }

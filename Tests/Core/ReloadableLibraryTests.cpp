@@ -1,7 +1,6 @@
 #include "Common.h"
-#include <eacp/Core/Plugins/ReloadableLibrary.h>
+#include "HotReloadSandbox.h"
 #include <eacp/Core/Threads/EventLoop.h>
-#include <eacp/Core/Utils/TemporaryFile.h>
 
 #include <optional>
 
@@ -19,21 +18,8 @@ using NameFunction = const char* (*)();
 const auto fixtureA = FilePath {EACP_RELOAD_FIXTURE_A};
 const auto fixtureB = FilePath {EACP_RELOAD_FIXTURE_B};
 
-struct Sandbox
+struct Sandbox : HotReloadSandbox
 {
-    FilePath builtPath() const
-    {
-        return root.path() / ("Module" + fixtureA.extension());
-    }
-
-    FilePath stagingDirectory() const { return root.path() / "Staging"; }
-
-    void build(const FilePath& fixture) const
-    {
-        Files::removeFile(builtPath());
-        check(Files::copyFile(fixture, builtPath()));
-    }
-
     int stagedFileCount() const
     {
         auto options = Files::DirectoryOptions {};
@@ -45,15 +31,7 @@ struct Sandbox
     {
         return Files::listDirectory(stagingDirectory()).size();
     }
-
-    eacp::TemporaryFile root {""};
 };
-
-int answerOf(const ReloadableLibrary& library)
-{
-    auto answer = library.findFunction<AnswerFunction>("eacpReloadFixtureAnswer");
-    return answer != nullptr ? answer() : 0;
-}
 
 std::string nameOf(const ReloadableLibrary& library)
 {
@@ -65,31 +43,31 @@ auto tClosedBeforeReload = test("ReloadableLibrary/closedBeforeFirstReload") = [
 {
     auto sandbox = Sandbox {};
     auto library =
-        ReloadableLibrary {sandbox.builtPath(), sandbox.stagingDirectory()};
+        ReloadableLibrary {sandbox.modulePath(), sandbox.stagingDirectory()};
 
     check(!library.isOpen());
     check(library.getGeneration() == 0);
     check(library.getLoadedPath().empty());
-    check(library.getBuiltPath() == sandbox.builtPath());
-    check(library.findFunction<AnswerFunction>("eacpReloadFixtureAnswer")
+    check(library.getBuiltPath() == sandbox.modulePath());
+    check(library.findFunction<AnswerFunction>(reloadFixtureAnswerSymbol)
           == nullptr);
 };
 
 auto tFirstReload = test("ReloadableLibrary/firstReloadOpensAStagedCopy") = []
 {
     auto sandbox = Sandbox {};
-    sandbox.build(fixtureA);
+    sandbox.install(fixtureA);
 
     auto library =
-        ReloadableLibrary {sandbox.builtPath(), sandbox.stagingDirectory()};
+        ReloadableLibrary {sandbox.modulePath(), sandbox.stagingDirectory()};
 
     check(library.reload());
     check(library.isOpen());
     check(library.getGeneration() == 1);
     check(answerOf(library) == 1);
     check(nameOf(library) == "A");
-    check(library.getLoadedPath() != sandbox.builtPath());
-    check(library.getLoadedPath().fileName() == sandbox.builtPath().fileName());
+    check(library.getLoadedPath() != sandbox.modulePath());
+    check(library.getLoadedPath().fileName() == sandbox.modulePath().fileName());
     check(library.getLoadedPath().parentDirectory().parentDirectory()
           == sandbox.stagingDirectory());
     check(library.getLoadedPath().parentDirectory().fileName().starts_with(
@@ -101,13 +79,13 @@ auto tSecondReload = test("ReloadableLibrary/reloadPicksUpARebuild") = []
 {
     auto sandbox = Sandbox {};
     auto library =
-        ReloadableLibrary {sandbox.builtPath(), sandbox.stagingDirectory()};
+        ReloadableLibrary {sandbox.modulePath(), sandbox.stagingDirectory()};
 
-    sandbox.build(fixtureA);
+    sandbox.install(fixtureA);
     check(library.reload());
     auto firstCopy = library.getLoadedPath();
 
-    sandbox.build(fixtureB);
+    sandbox.install(fixtureB);
     check(library.reload());
     check(library.getGeneration() == 2);
     check(answerOf(library) == 2);
@@ -126,15 +104,15 @@ auto tMissingBuild = test("ReloadableLibrary/missingBuildKeepsTheImage") = []
 {
     auto sandbox = Sandbox {};
     auto library =
-        ReloadableLibrary {sandbox.builtPath(), sandbox.stagingDirectory()};
+        ReloadableLibrary {sandbox.modulePath(), sandbox.stagingDirectory()};
 
     check(!library.reload());
     check(library.getGeneration() == 0);
 
-    sandbox.build(fixtureA);
+    sandbox.install(fixtureA);
     check(library.reload());
 
-    Files::removeFile(sandbox.builtPath());
+    Files::removeFile(sandbox.modulePath());
     check(!library.reload());
     check(library.getGeneration() == 1);
     check(answerOf(library) == 1);
@@ -144,13 +122,13 @@ auto tGarbageBuild = test("ReloadableLibrary/unloadableBuildKeepsTheImage") = []
 {
     auto sandbox = Sandbox {};
     auto library =
-        ReloadableLibrary {sandbox.builtPath(), sandbox.stagingDirectory()};
+        ReloadableLibrary {sandbox.modulePath(), sandbox.stagingDirectory()};
 
-    sandbox.build(fixtureA);
+    sandbox.install(fixtureA);
     check(library.reload());
     auto loaded = library.getLoadedPath();
 
-    Files::writeFile(sandbox.builtPath(), "not a library");
+    Files::writeFile(sandbox.modulePath(), "not a library");
 
     check(!library.reload());
     check(library.isOpen());
@@ -164,12 +142,12 @@ auto tReloadWhileLooping = test("ReloadableLibrary/reloadDefersTheOldUnmap") = [
 {
     auto sandbox = Sandbox {};
     auto library =
-        ReloadableLibrary {sandbox.builtPath(), sandbox.stagingDirectory()};
+        ReloadableLibrary {sandbox.modulePath(), sandbox.stagingDirectory()};
 
-    sandbox.build(fixtureA);
+    sandbox.install(fixtureA);
     check(library.reload());
 
-    auto oldAnswer = library.findFunction<AnswerFunction>("eacpReloadFixtureAnswer");
+    auto oldAnswer = library.findFunction<AnswerFunction>(reloadFixtureAnswerSymbol);
     check(oldAnswer != nullptr);
 
     auto reloaded = false;
@@ -179,7 +157,7 @@ auto tReloadWhileLooping = test("ReloadableLibrary/reloadDefersTheOldUnmap") = [
     {
         check(eacp::Threads::isEventLoopRunning());
 
-        sandbox.build(fixtureB);
+        sandbox.install(fixtureB);
         reloaded = library.reload();
 
         oldStillMapped = oldAnswer() == 1;
@@ -198,7 +176,7 @@ auto tValidatorRefuses =
 {
     auto sandbox = Sandbox {};
     auto library =
-        ReloadableLibrary {sandbox.builtPath(), sandbox.stagingDirectory()};
+        ReloadableLibrary {sandbox.modulePath(), sandbox.stagingDirectory()};
 
     auto refuseB = [](const eacp::Plugins::DynamicLibrary& image)
     {
@@ -209,11 +187,11 @@ auto tValidatorRefuses =
 
     library.validate = refuseB;
 
-    sandbox.build(fixtureA);
+    sandbox.install(fixtureA);
     check(library.reload());
     check(library.lastError().empty());
 
-    sandbox.build(fixtureB);
+    sandbox.install(fixtureB);
     check(!library.reload());
     check(library.lastError() == "B is refused");
     check(library.getGeneration() == 1);
@@ -225,13 +203,13 @@ auto tDestructorCleans = test("ReloadableLibrary/destructorEmptiesStaging") = []
 {
     auto sandbox = Sandbox {};
     auto library = std::optional<ReloadableLibrary> {};
-    library.emplace(sandbox.builtPath(), sandbox.stagingDirectory());
+    library.emplace(sandbox.modulePath(), sandbox.stagingDirectory());
 
-    sandbox.build(fixtureA);
+    sandbox.install(fixtureA);
     check(library->reload());
-    sandbox.build(fixtureB);
+    sandbox.install(fixtureB);
     check(library->reload());
-    sandbox.build(fixtureA);
+    sandbox.install(fixtureA);
     check(library->reload());
     check(sandbox.stagedFileCount() >= 1);
 
@@ -272,15 +250,15 @@ auto tSymbolsStaged = test("ReloadableLibrary/symbolsAreStagedBesideTheImage") =
 {
     auto sandbox = Sandbox {};
     auto library =
-        ReloadableLibrary {sandbox.builtPath(), sandbox.stagingDirectory()};
+        ReloadableLibrary {sandbox.modulePath(), sandbox.stagingDirectory()};
 
-    sandbox.build(fixtureA);
+    sandbox.install(fixtureA);
     check(library.reload());
     check(!Files::exists(library.getLoadedPath().withExtension(".pdb")));
 
-    auto symbols = sandbox.builtPath().withExtension(".pdb");
+    auto symbols = sandbox.modulePath().withExtension(".pdb");
     Files::writeFileAtomically(symbols, std::string_view {"symbols B"});
-    sandbox.build(fixtureB);
+    sandbox.install(fixtureB);
     check(library.reload());
 
     auto staged = library.getLoadedPath().withExtension(".pdb");
@@ -293,12 +271,12 @@ auto tSymbolsElsewhere =
 {
     auto sandbox = Sandbox {};
     auto library =
-        ReloadableLibrary {sandbox.builtPath(), sandbox.stagingDirectory()};
+        ReloadableLibrary {sandbox.modulePath(), sandbox.stagingDirectory()};
     library.symbolsPath = sandbox.root.path() / "Symbols" / "Named.pdb";
 
     check(Files::createDirectories(library.symbolsPath.parentDirectory()));
     Files::writeFileAtomically(library.symbolsPath, std::string_view {"named"});
-    sandbox.build(fixtureA);
+    sandbox.install(fixtureA);
     check(library.reload());
 
     auto staged = library.getLoadedPath().parentDirectory() / "Named.pdb";
@@ -315,7 +293,7 @@ auto tSweep = test("ReloadableLibrary/copiesLeftByEarlierRunsGoOnWindows") = []
 {
     auto sandbox = Sandbox {};
     auto staging = sandbox.stagingDirectory();
-    auto image = sandbox.builtPath().fileName();
+    auto image = sandbox.modulePath().fileName();
     // No process has id 1 on Windows (ids are multiples of 4, and 4 is System,
     // which is always running and never ours).
     auto leftover = staging / "Module-3-1-1" / image;
@@ -332,7 +310,7 @@ auto tSweep = test("ReloadableLibrary/copiesLeftByEarlierRunsGoOnWindows") = []
     for (const auto& file: kept)
         writeLeftover(file);
 
-    auto library = ReloadableLibrary {sandbox.builtPath(), staging};
+    auto library = ReloadableLibrary {sandbox.modulePath(), staging};
 
     check(Files::exists(leftover.parentDirectory()) != eacp::Platform::isWindows());
 
@@ -344,13 +322,14 @@ auto tSweepSparesLoaded =
     test("ReloadableLibrary/theSweepSparesACopyAnotherLibraryHasLoaded") = []
 {
     auto sandbox = Sandbox {};
-    auto first = ReloadableLibrary {sandbox.builtPath(), sandbox.stagingDirectory()};
+    auto first =
+        ReloadableLibrary {sandbox.modulePath(), sandbox.stagingDirectory()};
 
-    sandbox.build(fixtureA);
+    sandbox.install(fixtureA);
     check(first.reload());
 
     auto second =
-        ReloadableLibrary {sandbox.builtPath(), sandbox.stagingDirectory()};
+        ReloadableLibrary {sandbox.modulePath(), sandbox.stagingDirectory()};
 
     check(Files::exists(first.getLoadedPath()));
     check(answerOf(first) == 1);

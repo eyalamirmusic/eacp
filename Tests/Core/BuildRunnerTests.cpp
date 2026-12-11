@@ -6,6 +6,7 @@ using namespace nano;
 namespace BuildRunnerTests
 {
 namespace Proc = eacp::Processes;
+using eacp::Threads::runEventLoopFor;
 using eacp::Threads::runEventLoopUntil;
 
 Proc::ProcessOptions sleepCommand(int milliseconds)
@@ -69,7 +70,7 @@ auto tSucceeds = test("BuildRunner/succeedingCommandStreamsOutput") = []
     check(recorder.finishedOnMainThread);
     check(!runner.isRunning());
 
-    runEventLoopUntil([] { return false; }, eacp::Time::MS {100});
+    runEventLoopFor(eacp::Time::MS {100});
     check(recorder.results.size() == 1);
 };
 
@@ -116,7 +117,7 @@ auto tCoalesces = test("BuildRunner/runsDuringARunCoalesceIntoOne") = []
     check(!runner.isRerunPending());
 
     check(recorder.waitForFinishes(2));
-    runEventLoopUntil([] { return false; }, eacp::Time::MS {500});
+    runEventLoopFor(eacp::Time::MS {500});
 
     check(recorder.results.size() == 2);
     check(!runner.isRunning());
@@ -129,18 +130,18 @@ auto tCancel = test("BuildRunner/cancelFinishesPromptlyWithoutRerun") = []
 
     runner.run();
     runner.run();
-    runEventLoopUntil([] { return false; }, eacp::Time::MS {100});
+    runEventLoopFor(eacp::Time::MS {100});
 
-    auto started = std::chrono::steady_clock::now();
+    auto stopwatch = eacp::Time::Stopwatch {};
     runner.cancel();
     check(!runner.isRerunPending());
     check(recorder.waitForFinishes(1, 3000));
-    check(std::chrono::steady_clock::now() - started < std::chrono::seconds {2});
+    check(stopwatch.elapsedMilliseconds() < 2000);
 
     check(recorder.results[0].launched);
     check(!recorder.results[0].exited);
 
-    runEventLoopUntil([] { return false; }, eacp::Time::MS {300});
+    runEventLoopFor(eacp::Time::MS {300});
     check(recorder.results.size() == 1);
     check(!runner.isRunning());
 };
@@ -149,7 +150,7 @@ void checkDestroyingDuringARunReturnsPromptly(const HarnessScript& script)
 {
     auto calls = 0;
 
-    auto started = std::chrono::steady_clock::now();
+    auto stopwatch = eacp::Time::Stopwatch {};
     {
         auto runner = Proc::BuildRunner {script.options()};
         runner.onOutput = [&calls](std::string_view) { ++calls; };
@@ -159,9 +160,9 @@ void checkDestroyingDuringARunReturnsPromptly(const HarnessScript& script)
         runner.run();
         eacp::Time::sleep(eacp::Time::MS {300});
     }
-    check(std::chrono::steady_clock::now() - started < std::chrono::seconds {2});
+    check(stopwatch.elapsedMilliseconds() < 2000);
 
-    runEventLoopUntil([] { return false; }, eacp::Time::MS {300});
+    runEventLoopFor(eacp::Time::MS {300});
     check(calls == 0);
 }
 
@@ -187,12 +188,12 @@ auto tCancelTree = test("BuildRunner/cancelEndsWhatTheCommandStarted") = []
     auto recorder = Recorder {runner};
 
     runner.run();
-    runEventLoopUntil([] { return false; }, eacp::Time::MS {200});
+    runEventLoopFor(eacp::Time::MS {200});
 
-    auto started = std::chrono::steady_clock::now();
+    auto stopwatch = eacp::Time::Stopwatch {};
     runner.cancel();
     check(recorder.waitForFinishes(1, 3000));
-    check(std::chrono::steady_clock::now() - started < std::chrono::seconds {2});
+    check(stopwatch.elapsedMilliseconds() < 2000);
     check(recorder.results.size() == 1 && !recorder.results[0].exited);
 };
 } // namespace BuildRunnerTests

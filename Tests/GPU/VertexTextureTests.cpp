@@ -81,9 +81,8 @@ Vector<ColumnVertex> makeColumnGrid()
 RenderPipelineDescriptor describeColumns(const ShaderLibrary& library,
                                          int sampleCount)
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.sampleCount = sampleCount;
+    auto descriptor =
+        RenderPipelineDescriptor {.library = &library, .sampleCount = sampleCount};
     descriptor.vertexLayout.attribute(VertexFormat::Float3, 0);
     descriptor.vertexLayout.stride = sizeof(ColumnVertex);
     return descriptor;
@@ -97,30 +96,22 @@ ShaderLibrary makeLibrary(ShaderSource source)
 
 TextureDescriptor describeHeightMap()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = columns;
-    descriptor.height = 1;
-    descriptor.format = TextureFormat::R32Float;
-    return descriptor;
+    return {.width = columns, .height = 1, .format = TextureFormat::R32Float};
 }
 
 TextureDescriptor describeDepthScene()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = columns;
-    descriptor.height = depthSceneHeight;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.renderTarget = true;
-    descriptor.sampleableDepth = true;
-    return descriptor;
+    return {.width = columns,
+            .height = depthSceneHeight,
+            .format = TextureFormat::RGBA8Unorm,
+            .renderTarget = true,
+            .sampleableDepth = true};
 }
 
 Texture makeOnePixel(std::uint32_t rgba)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 1;
-    descriptor.height = 1;
-    descriptor.format = TextureFormat::RGBA8Unorm;
+    auto descriptor = TextureDescriptor {
+        .width = 1, .height = 1, .format = TextureFormat::RGBA8Unorm};
     return Device::shared().makeTexture(descriptor, &rgba);
 }
 
@@ -232,10 +223,10 @@ struct DepthCompareView final : GPUView
 
     RenderPipeline makeWriter()
     {
-        auto descriptor = RenderPipelineDescriptor {};
-        descriptor.library = &writerLibrary;
-        descriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
-        descriptor.depth = true;
+        auto descriptor = RenderPipelineDescriptor {
+            .library = &writerLibrary,
+            .colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm),
+            .depth = true};
         descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
         descriptor.vertexLayout.stride = sizeof(QuadVertex);
         return Device::shared().makeRenderPipeline(descriptor);
@@ -305,8 +296,7 @@ struct TwoStagesView final : GPUView
     {
         setSampleCount(1);
 
-        auto descriptor = RenderPipelineDescriptor {};
-        descriptor.library = &library;
+        auto descriptor = RenderPipelineDescriptor {.library = &library};
         descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
         descriptor.vertexLayout.stride = sizeof(QuadVertex);
         return Device::shared().makeRenderPipeline(descriptor);

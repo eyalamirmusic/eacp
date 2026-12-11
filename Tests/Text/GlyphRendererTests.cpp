@@ -34,10 +34,8 @@ struct GlyphView final : GPU::GPUView
 
     bool build()
     {
-        auto request = FontRequest {};
-        request.family = defaultMonospaceFamily();
-        request.pointSize = 48.f;
-        request.scale = 1.f;
+        auto request = FontRequest {
+            .family = defaultMonospaceFamily(), .pointSize = 48.f, .scale = 1.f};
 
         // Built once to find out whether this machine can resolve the family at
         // all; the atlas makes its own, per face.

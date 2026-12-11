@@ -282,20 +282,17 @@ struct StackScene
 {
     StackScene()
     {
-        host.setBackgroundColour(Color::white());
-        host.setRootComponent(stack);
         host.setBounds({0.f, 0.f, 100.f, 40.f});
         host.resized();
     }
 
     eacp::Graphics::Image render()
     {
-        stack.repaint();
+        host.root.repaint();
         return host.renderToImage(host.backingScale());
     }
 
-    ComponentHost host;
-    Stack stack;
+    HostFor<Stack> host {HostOptions {.background = Color::white()}};
 };
 } // namespace
 
@@ -305,7 +302,7 @@ auto tFillOverTextHidesIt = test("DrawPlayer/aFillIssuedAfterTextHidesIt") = []
         return;
 
     auto scene = StackScene {};
-    scene.stack.fillOverText = true;
+    scene.host.root.fillOverText = true;
 
     auto image = scene.render();
 
@@ -325,7 +322,7 @@ auto tTextOverFillShows = test("DrawPlayer/textIssuedAfterAFillStillDrawsOnTop")
         return;
 
     auto scene = StackScene {};
-    scene.stack.fillUnderText = true;
+    scene.host.root.fillUnderText = true;
 
     auto image = scene.render();
 
@@ -341,9 +338,9 @@ auto tTextBesideFillIsFree = test("DrawPlayer/textBesideAFillAddsNoBatchBreak") 
         return;
 
     auto scene = StackScene {};
-    scene.stack.textArea = {50.f, 0.f, 50.f, 40.f};
-    scene.stack.fillArea = {0.f, 0.f, 10.f, 10.f};
-    scene.stack.fillOverText = true;
+    scene.host.root.textArea = {50.f, 0.f, 50.f, 40.f};
+    scene.host.root.fillArea = {0.f, 0.f, 10.f, 10.f};
+    scene.host.root.fillOverText = true;
 
     auto image = scene.render();
 

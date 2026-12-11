@@ -111,3 +111,31 @@ auto tMillisecondsPerRunAverages = test("Time/millisecondsPerRunAverages") = []
         eacp::Time::millisecondsPerRun(0, 2, [] { eacp::Time::sleep(MS {10}); });
     check(perRun >= 10.0);
 };
+
+auto tWaitUntilReturnsOnceTheConditionHolds =
+    test("Time/waitUntilReturnsOnceTheConditionHolds") = []
+{
+    auto checks = 0;
+    auto stopwatch = eacp::Time::Stopwatch {};
+
+    check(eacp::Time::waitUntil([&] { return ++checks == 3; }, MS {10000}, MS {1}));
+    check(checks == 3);
+    check(stopwatch.elapsedMilliseconds() < 5000.0);
+};
+
+auto tWaitUntilChecksOnceWhenAlreadyTrue =
+    test("Time/waitUntilChecksOnceWhenAlreadyTrue") = []
+{
+    auto checks = 0;
+
+    check(eacp::Time::waitUntil([&] { return ++checks > 0; }, MS {0}));
+    check(checks == 1);
+};
+
+auto tWaitUntilGivesUpAtTheTimeout = test("Time/waitUntilGivesUpAtTheTimeout") = []
+{
+    auto stopwatch = eacp::Time::Stopwatch {};
+
+    check(!eacp::Time::waitUntil([] { return false; }, MS {30}, MS {5}));
+    check(stopwatch.elapsedMilliseconds() >= 30.0);
+};

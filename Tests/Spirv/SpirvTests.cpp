@@ -3,9 +3,9 @@
 #include <NanoTest/NanoTest.h>
 #include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Strings.h>
+#include <eacp/Core/Utils/Time.h>
 #include <eacp/GPU/Spirv/SpirvCompiler.h>
 
-#include <chrono>
 #include <iostream>
 
 using namespace nano;
@@ -47,13 +47,13 @@ void checkIsSpirvModule(const CompileResult& result)
 
 double millisecondsToCompile(Stage stage, const std::string& source)
 {
-    const auto start = std::chrono::steady_clock::now();
+    const auto stopwatch = eacp::Time::Stopwatch {};
     const auto result = compileGlsl(stage, source);
-    const auto elapsed = std::chrono::steady_clock::now() - start;
+    const auto elapsed = stopwatch.elapsedMilliseconds();
 
     check(result.succeeded());
 
-    return std::chrono::duration<double, std::milli> {elapsed}.count();
+    return elapsed;
 }
 } // namespace
 
@@ -158,12 +158,11 @@ auto tCompileTimings = test("Spirv/compileTimings") = []
     const auto source = texturedQuadSource();
     const auto first = millisecondsToCompile(Stage::Vertex, source);
 
-    auto steady = 0.0;
-    constexpr auto steadyRuns = 20;
+    auto steady = eacp::Time::Samples {};
 
-    for (auto run = 0; run < steadyRuns; ++run)
-        steady += millisecondsToCompile(Stage::Fragment, source);
+    for (auto run = 0; run < 20; ++run)
+        steady.add(millisecondsToCompile(Stage::Fragment, source));
 
     std::cout << "Spirv: first compile in this process " << first
-              << " ms, steady state " << steady / steadyRuns << " ms per stage\n";
+              << " ms, steady state per stage " << steady.describe() << "\n";
 };

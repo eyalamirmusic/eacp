@@ -18,9 +18,7 @@ auto tTextureUpdates = test("GPU/textureUpdates") = []
 
     const std::uint32_t initial[] = {0xff0000ff, 0xff00ff00, 0xffff0000, 0xffffffff};
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 2;
+    auto descriptor = TextureDescriptor {.width = 2, .height = 2};
 
     auto texture = device.makeTexture(descriptor, initial);
     check(texture.isValid());

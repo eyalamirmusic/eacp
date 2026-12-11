@@ -126,9 +126,8 @@ struct StateView final : GPUView
 
         for (const auto& step: steps)
         {
-            auto descriptor = RenderPipelineDescriptor {};
-            descriptor.library = &library;
-            descriptor.sampleCount = sampleCount();
+            auto descriptor = RenderPipelineDescriptor {
+                .library = &library, .sampleCount = sampleCount()};
             descriptor.vertexLayout.attribute(VertexFormat::Float3, 0)
                 .attribute(VertexFormat::Float4, sizeof(float) * 3);
             descriptor.vertexLayout.stride = sizeof(Vertex);

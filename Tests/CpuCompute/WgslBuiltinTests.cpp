@@ -1,10 +1,8 @@
+#include "Common.h"
 #include "CountingHeap.h"
 
 #include <NanoTest/NanoTest.h>
 
-#include <eacp/GPU/CpuCompute/CpuCompute.h>
-
-#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <initializer_list>
@@ -14,6 +12,7 @@ using namespace nano;
 using namespace eacp;
 using namespace eacp::GPU;
 using namespace eacp::GPU::CpuCompute;
+using namespace CpuComputeTests;
 
 namespace WgslBuiltinTests
 {
@@ -177,26 +176,6 @@ Vector<std::uint32_t> fieldArguments()
 
     return values;
 }
-
-std::uint32_t bitsOf(float value)
-{
-    return std::bit_cast<std::uint32_t>(value);
-}
-
-bool sameBits(float a, float b)
-{
-    return bitsOf(a) == bitsOf(b);
-}
-
-std::int32_t asSigned(std::uint32_t value)
-{
-    return std::bit_cast<std::int32_t>(value);
-}
-
-std::uint32_t asWord(std::int32_t value)
-{
-    return std::bit_cast<std::uint32_t>(value);
-}
 } // namespace
 
 auto tCounts = test("WgslHelpers/countsMatchTheBitByBitReference") = []
@@ -229,7 +208,7 @@ auto tFirstBits = test("WgslHelpers/firstBitsMatchTheBitByBitReference") = []
     {
         auto sign = word >> 31u;
         failures += firstLeadingBit(word) != referenceLeadingBit(word, 0u);
-        failures += asWord(firstLeadingBit(asSigned(word)))
+        failures += bitsOf(firstLeadingBit(signedOf(word)))
                     != referenceLeadingBit(word, sign);
         failures += firstTrailingBit(word) != referenceTrailingBit(word);
     }
@@ -268,7 +247,7 @@ auto tExtract = test("WgslHelpers/extractBitsClampsAndSignExtends") = []
                 auto field = referenceField(offset, count);
                 failures += extractBits(word, offset, count)
                             != referenceExtract(word, field, false);
-                failures += asWord(extractBits(asSigned(word), offset, count))
+                failures += bitsOf(extractBits(signedOf(word), offset, count))
                             != referenceExtract(word, field, true);
             }
         }
@@ -407,20 +386,6 @@ namespace
 constexpr auto floatSentinel = -5.f;
 constexpr auto wordSentinel = 0xdeadbeefu;
 
-Vector<float> floatsOf(int count, float value)
-{
-    auto values = Vector<float> {};
-    values.resize(count, value);
-    return values;
-}
-
-Vector<std::uint32_t> wordsOf(int count, std::uint32_t value)
-{
-    auto values = Vector<std::uint32_t> {};
-    values.resize(count, value);
-    return values;
-}
-
 // Eight results a lane, the vector forms over the first three or four lanes'
 // worth of input so every width is exercised.
 struct FloatBuiltinKernel final : ComputeKernel
@@ -549,10 +514,6 @@ Vector<float> builtinInputs()
     return values;
 }
 
-bool refusedNaming(const Executor& executor, const char* name)
-{
-    return !executor.isValid() && Strings::contains(executor.reason(), name);
-}
 } // namespace
 
 auto tFloatLanes = test("WgslHelpers/theFloatBuiltinsRunOnEveryLane") = []
@@ -564,8 +525,8 @@ auto tFloatLanes = test("WgslHelpers/theFloatBuiltinsRunOnEveryLane") = []
     auto executor = Executor {kernel};
     check(executor.isValid(), executor.reason());
 
-    auto output = floatsOf(records * 8 + 3, floatSentinel);
-    auto vectors = floatsOf(records * 12, floatSentinel);
+    auto output = makeFloats(records * 8 + 3, floatSentinel);
+    auto vectors = makeFloats(records * 12, floatSentinel);
 
     auto bindings = Bindings {};
     bindings.set(kernel.input, input);
@@ -625,9 +586,9 @@ auto tBitLanes = test("WgslHelpers/theBitBuiltinsRunOnEveryLane") = []
     auto executor = Executor {kernel};
     check(executor.isValid(), executor.reason());
 
-    auto output = wordsOf(count * 12 + 1, wordSentinel);
-    auto vectors = wordsOf(count * 8, wordSentinel);
-    auto signedVectors = wordsOf(count * 3, wordSentinel);
+    auto output = makeUInts(count * 12 + 1, wordSentinel);
+    auto vectors = makeUInts(count * 8, wordSentinel);
+    auto signedVectors = makeUInts(count * 3, wordSentinel);
 
     auto bindings = Bindings {};
     bindings.set(kernel.words, words);
@@ -644,7 +605,7 @@ auto tBitLanes = test("WgslHelpers/theBitBuiltinsRunOnEveryLane") = []
         auto word = words[i];
         auto offset = fields[i * 2];
         auto fieldCount = fields[i * 2 + 1];
-        auto signedWord = asSigned(word);
+        auto signedWord = signedOf(word);
         const auto* lane = output.data() + i * 12;
 
         failures += lane[0] != countOneBits(word);
@@ -655,8 +616,8 @@ auto tBitLanes = test("WgslHelpers/theBitBuiltinsRunOnEveryLane") = []
         failures += lane[5] != firstTrailingBit(word);
         failures += lane[6] != extractBits(word, offset, fieldCount);
         failures += lane[7] != insertBits(word, ~word, offset, fieldCount);
-        failures += lane[8] != asWord(firstLeadingBit(signedWord));
-        failures += lane[9] != asWord(extractBits(signedWord, offset, fieldCount));
+        failures += lane[8] != bitsOf(firstLeadingBit(signedWord));
+        failures += lane[9] != bitsOf(extractBits(signedWord, offset, fieldCount));
         failures += lane[10] != insertBits(word, 0u - word, offset, 7u);
         failures += lane[11] != countOneBits(word);
 
@@ -677,8 +638,8 @@ auto tBitLanes = test("WgslHelpers/theBitBuiltinsRunOnEveryLane") = []
         {
             auto component = words[base + c];
             auto expected =
-                asWord(firstLeadingBit(asSigned(component)))
-                + asWord(extractBits(asSigned(component), 3u, fieldCount))
+                bitsOf(firstLeadingBit(signedOf(component)))
+                + bitsOf(extractBits(signedOf(component), 3u, fieldCount))
                 + insertBits(component, component, offset, 5u);
             failures += signedVectors[i * 3 + c] != expected;
         }
@@ -705,8 +666,8 @@ auto tPackLanes = test("WgslHelpers/theNormalizedPacksRunOnEveryLane") = []
     auto executor = Executor {kernel};
     check(executor.isValid(), executor.reason());
 
-    auto packs = wordsOf(count * 4, wordSentinel);
-    auto unpacks = floatsOf(count * 12, floatSentinel);
+    auto packs = makeUInts(count * 4, wordSentinel);
+    auto unpacks = makeFloats(count * 12, floatSentinel);
 
     auto bindings = Bindings {};
     bindings.set(kernel.floats, floats);
@@ -787,15 +748,15 @@ auto tNoAllocation = test("WgslHelpers/aDispatchAfterTheFirstAllocatesNothing") 
         words.add(0u);
 
     auto count = words.size();
-    auto fields = wordsOf(count * 2, 5u);
+    auto fields = makeUInts(count * 2, 5u);
 
     auto kernel = BitBuiltinKernel {};
     auto executor = Executor {kernel};
     check(executor.isValid(), executor.reason());
 
-    auto output = wordsOf(count * 12, 0u);
-    auto vectors = wordsOf(count * 8, 0u);
-    auto signedVectors = wordsOf(count * 3, 0u);
+    auto output = makeUInts(count * 12, 0u);
+    auto vectors = makeUInts(count * 8, 0u);
+    auto signedVectors = makeUInts(count * 3, 0u);
 
     auto bindings = Bindings {};
     bindings.set(kernel.words, words);

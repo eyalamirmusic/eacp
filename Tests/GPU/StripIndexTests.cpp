@@ -45,10 +45,10 @@ struct StripView final : GPUView
     {
         setSampleCount(1);
 
-        auto descriptor = RenderPipelineDescriptor {};
-        descriptor.library = &library;
-        descriptor.sampleCount = sampleCount();
-        descriptor.topology = PrimitiveTopology::TriangleStrip;
+        auto descriptor =
+            RenderPipelineDescriptor {.library = &library,
+                                      .topology = PrimitiveTopology::TriangleStrip,
+                                      .sampleCount = sampleCount()};
         descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
         descriptor.vertexLayout.stride = sizeof(float) * 2;
 

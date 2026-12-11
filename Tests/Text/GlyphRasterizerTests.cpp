@@ -24,12 +24,8 @@ namespace
 // one platform's family here would make the other skip every test below.
 FontRequest monospaceRequest(float pointSize = 16.f, float scale = 1.f)
 {
-    auto request = FontRequest {};
-    request.family = defaultMonospaceFamily();
-    request.pointSize = pointSize;
-    request.scale = scale;
-
-    return request;
+    return {
+        .family = defaultMonospaceFamily(), .pointSize = pointSize, .scale = scale};
 }
 
 int maxCoverage(const GlyphBitmap& bitmap)
@@ -407,9 +403,7 @@ auto tRealAtlasTakesASecondFamily =
 
     auto atlas = GlyphAtlas {rasterizerFaceFactory(), monospaceRequest(), 256, 1024};
 
-    auto proportional = FontRequest {};
-    proportional.family = "Helvetica";
-    proportional.pointSize = 16.f;
+    auto proportional = FontRequest {.family = "Helvetica", .pointSize = 16.f};
 
     if (!GlyphRasterizer {proportional}.isValid())
         return;

@@ -14,6 +14,16 @@ using namespace eacp::Graphics;
 
 namespace
 {
+struct StreamingFetchResult
+{
+    int status = 0;
+    std::string contentRange;
+    std::string acceptRanges;
+    std::string body;
+
+    MIRO_REFLECT(status, contentRange, acceptRanges, body)
+};
+
 // 26 bytes; a closed range pulls out a known slice.
 const std::string streamData = "abcdefghijklmnopqrstuvwxyz";
 
@@ -108,8 +118,9 @@ auto tStreamingRangeFetch = test("StreamingPump/rangeFetchReturns206Slice") = []
         Threads::runEventLoopUntil([&] { return done; }, webViewResultTimeout);
     check(fetchDone, "stage 2: ranged fetch round trip");
 
-    check(Strings::contains(message, R"("status":206)"));
-    check(Strings::contains(message, R"("body":"cdef")"));
-    check(Strings::contains(message, "bytes 2-5/26"));
-    check(Strings::contains(message, R"("acceptRanges":"bytes")"));
+    auto result = Miro::createFromJSONString<StreamingFetchResult>(message);
+    check(result.status == 206);
+    check(result.body == "cdef");
+    check(result.contentRange == "bytes 2-5/26");
+    check(result.acceptRanges == "bytes");
 };

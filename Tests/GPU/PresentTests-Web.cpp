@@ -1,8 +1,8 @@
 #include "Common.h"
 
 #include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Utils/Time.h>
 
-#include <chrono>
 #include <cstdint>
 #include <optional>
 
@@ -25,7 +25,7 @@ constexpr auto presentTimeout = Time::MS {5000};
 
 // Longer than two of the page's frames, so that a frame which suspended to
 // build its pipelines would cross a rendering update every time.
-constexpr auto buildingTime = std::chrono::milliseconds {40};
+constexpr auto buildingTime = Time::MS {40};
 
 constexpr auto maxBuildsPerFrame = 2000;
 
@@ -60,10 +60,9 @@ struct LazyPipelineView final : GPUView
         pass.end();
 
         const auto size = frame.pixelSize();
-        auto descriptor = TextureDescriptor {};
-        descriptor.width = static_cast<int>(size.x);
-        descriptor.height = static_cast<int>(size.y);
-        descriptor.format = frame.drawableFormat();
+        auto descriptor = TextureDescriptor {.width = static_cast<int>(size.x),
+                                             .height = static_cast<int>(size.y),
+                                             .format = frame.drawableFormat()};
         copy = Device::shared().makeTexture(descriptor);
         copied = frame.copyDrawable(*copy);
 
@@ -72,22 +71,20 @@ struct LazyPipelineView final : GPUView
 
     void buildPipelines()
     {
-        const auto start = std::chrono::steady_clock::now();
+        const auto deadline = Time::Deadline {buildingTime};
         auto builds = 0;
 
         do
         {
             pipeline.emplace(makePipeline());
             ++builds;
-        } while (std::chrono::steady_clock::now() - start < buildingTime
-                 && builds < maxBuildsPerFrame);
+        } while (!deadline.expired() && builds < maxBuildsPerFrame);
     }
 
     RenderPipeline makePipeline()
     {
-        auto descriptor = RenderPipelineDescriptor {};
-        descriptor.library = &library;
-        descriptor.sampleCount = sampleCount();
+        auto descriptor = RenderPipelineDescriptor {.library = &library,
+                                                    .sampleCount = sampleCount()};
         descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
         descriptor.vertexLayout.stride = sizeof(float) * 2;
 

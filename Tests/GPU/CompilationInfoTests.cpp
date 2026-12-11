@@ -514,16 +514,9 @@ auto tReset = test("ShaderCompilation/anEmptyHandlerPutsBackTheDefault") = []
 auto tEnvironment =
     test("ShaderCompilation/theEnvironmentTurnsWarningsIntoErrors") = []
 {
-    constexpr auto name = "EACP_SHADER_WARNINGS_AS_ERRORS";
-    const auto before = getEnv(name);
-
-    auto readsAs = [&](std::optional<std::string_view> value)
+    auto readsAs = [](std::optional<std::string_view> value)
     {
-        if (value)
-            setEnv(name, *value);
-        else
-            unsetEnv(name);
-
+        const auto scoped = ScopedEnv {"EACP_SHADER_WARNINGS_AS_ERRORS", value};
         return GPU::Detail::readShaderWarningsAsErrorsFromEnvironment();
     };
 
@@ -534,11 +527,6 @@ auto tEnvironment =
     check(!readsAs("no"));
     check(!readsAs(""));
     check(!readsAs(std::nullopt));
-
-    if (before)
-        setEnv(name, *before);
-    else
-        unsetEnv(name);
 };
 } // namespace
 } // namespace CompilationInfoTests

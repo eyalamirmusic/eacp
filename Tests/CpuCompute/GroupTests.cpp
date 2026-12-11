@@ -1,6 +1,6 @@
-#include <NanoTest/NanoTest.h>
+#include "Common.h"
 
-#include <eacp/GPU/CpuCompute/CpuCompute.h>
+#include <NanoTest/NanoTest.h>
 
 #include <algorithm>
 #include <array>
@@ -12,6 +12,7 @@ using namespace nano;
 using namespace eacp;
 using namespace eacp::GPU;
 using namespace eacp::GPU::CpuCompute;
+using namespace CpuComputeTests;
 
 namespace GroupTests
 {
@@ -25,26 +26,6 @@ namespace
 {
 constexpr auto sentinel = -1.f;
 constexpr auto sentinelBits = 0xdeadbeefu;
-
-Vector<float> makeFloats(int count, float value)
-{
-    auto values = Vector<float> {};
-    values.resize(count, value);
-    return values;
-}
-
-Vector<std::uint32_t> makeUInts(int count, std::uint32_t value)
-{
-    auto values = Vector<std::uint32_t> {};
-    values.resize(count, value);
-    return values;
-}
-
-template <typename T>
-T elementOr(const Vector<T>& values, int index, T fallback)
-{
-    return index >= 0 && index < values.size() ? values[index] : fallback;
-}
 
 // The fallback's tree over lanes [first, end) of a block `width` wide: at each
 // halving step, lane w of the block takes fold(itself, lane w + step).
@@ -1454,14 +1435,6 @@ auto tIndirectShape =
 
 // ---------------------------------------------------------------------------
 // Refusals of what the typed builder cannot record, each with its reason.
-
-namespace
-{
-bool refusedNaming(const Executor& executor, const char* name)
-{
-    return !executor.isValid() && Strings::contains(executor.reason(), name);
-}
-} // namespace
 
 auto tGroupRefusals = test("Group/malformedGroupStatementsAreRefusedByName") = []
 {

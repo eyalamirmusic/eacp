@@ -175,7 +175,7 @@ auto tBufferSeamStrided =
         check(destination.toFloats() == values,
               "strided back into " + toString(type));
 
-        auto zeros = TestPrograms::zeros(rows * columns);
+        auto zeros = Vector<float>(rows * columns);
         auto untouched = arrayOf(zeros, {rows, columns}, type);
         untouched.copyFrom(buffer, offset, columns * sizeof(float) - 4);
         untouched.copyFrom(buffer, offset + (int) stride, stride);
@@ -232,7 +232,7 @@ auto tFreshArraysAreZero = test("MLMultiArray/aFreshArrayOfEveryTypeIsZero") = [
             {
                 auto array = MultiArray::create(shape, type);
                 auto count = (int) shape.count();
-                check(array.toFloats() == TestPrograms::zeros(count),
+                check(array.toFloats() == Vector<float>(count),
                       toString(type) + " " + shape.toString());
 
                 auto noise = TestPrograms::seededValues(count, 29u, 1.0f);
@@ -254,7 +254,7 @@ auto tCopyRowsBetweenSurfaces =
 
     destination.copyRows(source, 1, 5, 2);
 
-    auto expected = TestPrograms::zeros(8 * paddedColumns);
+    auto expected = Vector<float>(8 * paddedColumns);
 
     for (auto column = 0; column < 2 * paddedColumns; ++column)
         expected[5 * paddedColumns + column] = values[paddedColumns + column];
@@ -283,7 +283,7 @@ auto tCopyRowsIntoACache =
     for (auto layer = 0; layer < 4; ++layer)
         cache.copyRows(rows, layer, layer * positions + position, 1);
 
-    auto expected = TestPrograms::zeros(4 * positions * width);
+    auto expected = Vector<float>(4 * positions * width);
 
     for (auto layer = 0; layer < 4; ++layer)
         for (auto column = 0; column < width; ++column)
@@ -304,7 +304,7 @@ auto tCopyRowsConverts = test("MLMultiArray/copyRowsConvertsBetweenTypes") = []
 
     floats.copyRows(halves, 0, 2, 3);
 
-    auto expected = TestPrograms::zeros(6 * paddedColumns);
+    auto expected = Vector<float>(6 * paddedColumns);
 
     for (auto index = 0; index < 3 * paddedColumns; ++index)
         expected[2 * paddedColumns + index] = values[index];

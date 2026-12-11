@@ -35,11 +35,10 @@ struct Tree
 {
     Tree()
     {
-        host.setRootComponent(root);
-        root.setBounds({0.f, 0.f, 200.f, 100.f});
+        host.root.setBounds({0.f, 0.f, 200.f, 100.f});
 
-        root.addAndMakeVisible(first);
-        root.addAndMakeVisible(second);
+        host.root.addAndMakeVisible(first);
+        host.root.addAndMakeVisible(second);
 
         first.setBounds({0.f, 0.f, 50.f, 50.f});
         second.setBounds({50.f, 0.f, 50.f, 50.f});
@@ -47,8 +46,7 @@ struct Tree
         host.paintDirtyComponents();
     }
 
-    ComponentHost host;
-    Counter root;
+    HostFor<Counter> host;
     Counter first;
     Counter second;
 };
@@ -69,11 +67,11 @@ auto tSettledTreePaintsNothing = test("Repaint/aSettledTreePaintsNothing") = []
 
     auto tree = Tree {};
 
-    check(tree.root.paints == 1, "everything was painted once on the way in");
+    check(tree.host.root.paints == 1, "everything was painted once on the way in");
     check(tree.first.paints == 1);
 
     check(tree.host.paintDirtyComponents() == 0, "and nothing after that");
-    check(tree.root.paints == 1);
+    check(tree.host.root.paints == 1);
 };
 
 auto tOnlyTheOneThatAsked = test("Repaint/onlyTheComponentThatAskedIsPainted") = []
@@ -89,7 +87,7 @@ auto tOnlyTheOneThatAsked = test("Repaint/onlyTheComponentThatAskedIsPainted") =
 
     check(tree.first.paints == 2);
     check(tree.second.paints == 1, "its sibling is not asked");
-    check(tree.root.paints == 1, "and neither is the parent holding it");
+    check(tree.host.root.paints == 1, "and neither is the parent holding it");
 };
 
 auto tAncestorsAreMarked = test("Repaint/aRepaintDeepInATreeIsReachedByTheWalk") = []
@@ -183,7 +181,7 @@ auto tHiddenBeforeItEverPainted =
 
     auto late = Counter {};
     late.setVisible(false);
-    tree.root.addChildComponent(late);
+    tree.host.root.addChildComponent(late);
     late.setBounds({0.f, 0.f, 10.f, 10.f});
 
     check(tree.host.paintDirtyComponents() == 0,
@@ -398,7 +396,7 @@ auto tChildRepaintDuringPaint =
     auto tree = Tree {};
     auto restless = Restless {};
 
-    tree.root.addAndMakeVisible(restless);
+    tree.host.root.addAndMakeVisible(restless);
     restless.setBounds({100.f, 0.f, 50.f, 50.f});
 
     check(tree.host.paintDirtyComponents() == 1);
@@ -447,18 +445,14 @@ struct PaintTimeTree
 {
     PaintTimeTree()
     {
-        host.setBackgroundColour(Color::white());
         host.setBounds({0.f, 0.f, 64.f, 64.f});
         host.resized();
-        host.setRootComponent(root);
-        root.setBounds({0.f, 0.f, 64.f, 64.f});
 
-        root.addAndMakeVisible(shaped);
+        host.root.addAndMakeVisible(shaped);
         shaped.setBounds({10.f, 10.f, 40.f, 20.f});
     }
 
-    ComponentHost host;
-    Counter root;
+    HostFor<Counter> host {HostOptions {.background = Color::white()}};
     PaintTimeShape shaped;
 };
 
@@ -517,7 +511,7 @@ auto tPathSetInPaintSettles =
     (void) tree.host.renderToImage(1.f);
 
     check(!tree.shaped.needsRepaint());
-    check(!tree.root.needsRepaint());
+    check(!tree.host.root.needsRepaint());
 
     auto paints = tree.shaped.paints;
     (void) tree.host.renderToImage(1.f);
@@ -635,22 +629,22 @@ struct CrossTree
 {
     explicit CrossTree(bool drawnFirst)
     {
-        settle(host, root, 64.f);
+        host.setBounds({0.f, 0.f, 64.f, 64.f});
+        host.resized();
 
         if (drawnFirst)
-            root.addAndMakeVisible(drawn);
+            host.root.addAndMakeVisible(drawn);
 
-        root.addAndMakeVisible(setter);
+        host.root.addAndMakeVisible(setter);
 
         if (!drawnFirst)
-            root.addAndMakeVisible(drawn);
+            host.root.addAndMakeVisible(drawn);
 
         drawn.setBounds({10.f, 10.f, 40.f, 20.f});
         setter.setBounds({10.f, 40.f, 40.f, 20.f});
     }
 
-    ComponentHost host;
-    Counter root;
+    HostFor<Counter> host {HostOptions {.background = Color::white()}};
     Drawn drawn;
     Setter setter {drawn};
 };
@@ -671,7 +665,7 @@ void checkCrossComponent(bool drawnFirst)
     check(isRed(changed, 35, 15), "and changed on the frame it was changed");
     check(!tree.drawn.needsRepaint());
     check(!tree.setter.needsRepaint());
-    check(!tree.root.needsRepaint(), "with nothing left owing");
+    check(!tree.host.root.needsRepaint(), "with nothing left owing");
 
     auto paints = tree.drawn.paints;
     auto settled = tree.host.renderToImage(1.f);

@@ -3,6 +3,7 @@
 #include <eacp/Core/App/App.h>
 #include <eacp/Core/Maths/Maths.h>
 #include <eacp/Video/Decode/Player.h>
+#include <eacp/Video/SyntheticClip.h>
 #include <NanoTest/NanoTest.h>
 
 #include <algorithm>
@@ -104,4 +105,12 @@ struct FakeStream
 };
 
 constexpr auto waitTimeout = Time::MS {2000};
+
+// Small and short: the round-trip and demuxer tests are about the platform
+// decoder agreeing with the platform encoder, not about throughput. 16 frames,
+// two full turns of the colour cycle.
+inline Video::SyntheticClipOptions smallTestClip()
+{
+    return {.width = 320, .height = 240, .fps = 10, .duration = 1.6};
+}
 } // namespace VideoTests

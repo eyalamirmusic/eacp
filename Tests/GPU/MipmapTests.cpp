@@ -113,12 +113,11 @@ Texture makeCheckerboard(bool mipmapped, bool onDevice = false)
 {
     static auto pixels = checkerboard();
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = textureSize;
-    descriptor.height = textureSize;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.mipmapped = mipmapped;
-    descriptor.mipmapsOnDevice = onDevice;
+    auto descriptor = TextureDescriptor {.width = textureSize,
+                                         .height = textureSize,
+                                         .format = TextureFormat::RGBA8Unorm,
+                                         .mipmapped = mipmapped,
+                                         .mipmapsOnDevice = onDevice};
 
     return Device::shared().makeTexture(descriptor, pixels.data());
 }
@@ -209,12 +208,11 @@ auto tNoPixelsMeansNoChain = test("Mipmap/noPixelsMeansNoChain") = []
     if (!Device::shared().isValid())
         return;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 64;
-    descriptor.height = 64;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.renderTarget = true;
-    descriptor.mipmapped = true;
+    auto descriptor = TextureDescriptor {.width = 64,
+                                         .height = 64,
+                                         .format = TextureFormat::RGBA8Unorm,
+                                         .renderTarget = true,
+                                         .mipmapped = true};
 
     auto target = Device::shared().makeTexture(descriptor, nullptr);
 

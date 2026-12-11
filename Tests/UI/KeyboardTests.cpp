@@ -66,35 +66,23 @@ KeyEvent tabKey(bool shift = false)
     return event;
 }
 
-eacp::Graphics::MouseEvent clickAt(Point position)
-{
-    auto event = eacp::Graphics::MouseEvent {};
-
-    event.pos = position;
-    event.downPos = position;
-
-    return event;
-}
-
 // A host with a root and two focusable children, sized so a click can be aimed
 // at either of them.
 struct KeyboardHarness
 {
     KeyboardHarness()
     {
-        root.addAndMakeVisible(first);
-        root.addAndMakeVisible(second);
+        host.root.addAndMakeVisible(first);
+        host.root.addAndMakeVisible(second);
 
         host.setBounds({0.f, 0.f, 200.f, 100.f});
-        host.setRootComponent(root);
 
-        root.setBounds({0.f, 0.f, 200.f, 100.f});
+        host.root.setBounds({0.f, 0.f, 200.f, 100.f});
         first.setBounds({0.f, 0.f, 100.f, 100.f});
         second.setBounds({100.f, 0.f, 100.f, 100.f});
     }
 
-    ComponentHost host;
-    FocusRecorder root {"root"};
+    HostFor<FocusRecorder> host {HostOptions {}, "root"};
     FocusRecorder first {"first"};
     FocusRecorder second {"second"};
 };
@@ -109,7 +97,7 @@ auto tNothingFocusedGoesToTheRoot =
 
     harness.host.keyDown(keyOf(0, "a"));
 
-    check(harness.root.keysSeen == "a", "so a shortcut works before any click");
+    check(harness.host.root.keysSeen == "a", "so a shortcut works before any click");
     check(harness.first.keysSeen.empty());
 };
 
@@ -134,7 +122,7 @@ auto tUnconsumedKeysBubble = test("Keyboard/anUnconsumedKeyCarriesOnUpTheTree") 
     harness.host.keyDown(keyOf(0, "a"));
 
     check(harness.first.keysSeen == "a");
-    check(harness.root.keysSeen == "a", "the parent heard it too");
+    check(harness.host.root.keysSeen == "a", "the parent heard it too");
 };
 
 auto tConsumedKeysStop = test("Keyboard/aConsumedKeyStopsWhereItWasTaken") = []
@@ -146,7 +134,7 @@ auto tConsumedKeysStop = test("Keyboard/aConsumedKeyStopsWhereItWasTaken") = []
     harness.host.keyDown(keyOf(0, "a"));
 
     check(harness.first.keysSeen == "a");
-    check(harness.root.keysSeen.empty(), "and the root never saw it");
+    check(harness.host.root.keysSeen.empty(), "and the root never saw it");
 };
 
 auto tFocusCallbacks = test("Keyboard/focusIsHandedOverWithBothSidesTold") = []
@@ -190,7 +178,7 @@ auto tGivingAwayFocus = test("Keyboard/focusCanBeGivenBackToNothing") = []
 
     harness.host.keyDown(keyOf(0, "a"));
 
-    check(harness.root.keysSeen == "a");
+    check(harness.host.root.keysSeen == "a");
     check(harness.first.keysSeen.empty());
 };
 
@@ -226,7 +214,7 @@ auto tPressMovesFocus = test("Keyboard/pressingSomethingFocusableFocusesIt") = [
 {
     auto harness = KeyboardHarness {};
 
-    harness.host.mouseDown(clickAt({150.f, 50.f}));
+    harness.host.mouseDown(mouseAt({150.f, 50.f}));
 
     check(harness.host.getFocusedComponent() == &harness.second);
 };
@@ -246,9 +234,9 @@ auto tPressOnUnfocusableKeepsFocus =
 
     harness.first.grabKeyboardFocus();
     harness.second.setWantsKeyboardFocus(false);
-    harness.root.setWantsKeyboardFocus(false);
+    harness.host.root.setWantsKeyboardFocus(false);
 
-    harness.host.mouseDown(clickAt({150.f, 50.f}));
+    harness.host.mouseDown(mouseAt({150.f, 50.f}));
 
     check(harness.host.getFocusedComponent() == &harness.first);
 };
@@ -266,7 +254,7 @@ auto tPressFocusesTheNearestAncestor =
     child.setBounds({0.f, 0.f, 50.f, 50.f});
     harness.second.addAndMakeVisible(child);
 
-    harness.host.mouseDown(clickAt({120.f, 20.f}));
+    harness.host.mouseDown(mouseAt({120.f, 20.f}));
 
     check(harness.host.getFocusedComponent() == &harness.second);
 };
@@ -275,7 +263,7 @@ auto tTabMovesFocus = test("Keyboard/tabMovesThroughTheTreeInAddOrder") = []
 {
     auto harness = KeyboardHarness {};
 
-    harness.root.grabKeyboardFocus();
+    harness.host.root.grabKeyboardFocus();
 
     harness.host.keyDown(tabKey());
     check(harness.host.getFocusedComponent() == &harness.first);
@@ -285,7 +273,7 @@ auto tTabMovesFocus = test("Keyboard/tabMovesThroughTheTreeInAddOrder") = []
 
     // Wrapping, rather than trapping the keyboard at the end of the tree.
     harness.host.keyDown(tabKey());
-    check(harness.host.getFocusedComponent() == &harness.root);
+    check(harness.host.getFocusedComponent() == &harness.host.root);
 };
 
 auto tShiftTabGoesBack = test("Keyboard/shiftTabMovesTheOtherWay") = []
@@ -335,7 +323,7 @@ auto tDeletedComponentLosesFocus =
 
     {
         auto temporary = FocusRecorder {"temporary"};
-        harness.root.addAndMakeVisible(temporary);
+        harness.host.root.addAndMakeVisible(temporary);
         temporary.grabKeyboardFocus();
 
         check(harness.host.getFocusedComponent() == &temporary);
@@ -346,7 +334,7 @@ auto tDeletedComponentLosesFocus =
     // And the tree still works afterwards rather than writing through it.
     harness.host.keyDown(keyOf(0, "a"));
 
-    check(harness.root.keysSeen == "a");
+    check(harness.host.root.keysSeen == "a");
 };
 
 // An invisible component is not a tab stop: focus landing on something that
@@ -356,7 +344,7 @@ auto tHiddenComponentsAreSkipped = test("Keyboard/tabSkipsWhatIsNotVisible") = [
     auto harness = KeyboardHarness {};
 
     harness.first.setVisible(false);
-    harness.root.grabKeyboardFocus();
+    harness.host.root.grabKeyboardFocus();
 
     harness.host.keyDown(tabKey());
 

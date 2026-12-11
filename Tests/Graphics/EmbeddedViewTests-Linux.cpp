@@ -1,3 +1,4 @@
+#include "../LogCapture.h"
 #include "Common.h"
 
 #include <eacp/Core/App/AppEnvironment.h>
@@ -443,23 +444,6 @@ struct EmbeddedHost
     HostWindow host;
     FakeHost pump;
     std::optional<EmbeddedView> view;
-};
-
-// The protocol errors the backend logs go through LOG like everything else, so
-// a case that must not provoke one reads them back out of a log file of its
-// own. Nothing else in this process writes there.
-struct LogCapture
-{
-    LogCapture() { setLogFile(file.path().str()); }
-
-    ~LogCapture() { setLogFile({}); }
-
-    LogCapture(const LogCapture&) = delete;
-    LogCapture& operator=(const LogCapture&) = delete;
-
-    std::string read() const { return Files::readFile(file.path()); }
-
-    TemporaryFile file {".log"};
 };
 
 // Every thread this process has, which is how a pacing timer that outlived the
@@ -1028,7 +1012,7 @@ auto tHostDestroyingItsWindowIsClean =
     // window it names is answered with an error whatever we do, and that race
     // is the host's timing. Asking for a window the server has already reaped
     // to be destroyed is ours, and there must be none of it.
-    check(!Strings::contains(log.read(), "from request 4."),
+    check(!log.saw("from request 4."),
           "a window the server had already destroyed was destroyed again");
 };
 

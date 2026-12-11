@@ -399,10 +399,7 @@ KeyEvent shortcutPress(std::string key, ModifierKeys modifiers)
 
 ModifierKeys ctrlHeld()
 {
-    auto modifiers = ModifierKeys {};
-    modifiers.control = true;
-
-    return modifiers;
+    return {.control = true};
 }
 } // namespace
 
@@ -423,8 +420,7 @@ auto tCommandMatchesAsCtrl = test("MenuCommands/commandMatchesAsCtrl") = []
 // held beside Ctrl it makes a different chord.
 auto tSuperIsNotCtrl = test("MenuCommands/superIsNotCtrl") = []
 {
-    auto super = ModifierKeys {};
-    super.command = true;
+    auto super = ModifierKeys {.command = true};
     check(!matchesShortcut(commandKey("s"), shortcutPress("s", super)));
 
     auto both = ctrlHeld();

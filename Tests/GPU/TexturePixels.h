@@ -43,9 +43,7 @@ inline eacp::GPU::Texture
 {
     const std::uint8_t pixel[] = {r, g, b, 255};
 
-    auto descriptor = eacp::GPU::TextureDescriptor {};
-    descriptor.width = 1;
-    descriptor.height = 1;
+    auto descriptor = eacp::GPU::TextureDescriptor {.width = 1, .height = 1};
 
     return eacp::GPU::Device::shared().makeTexture(descriptor, pixel);
 }

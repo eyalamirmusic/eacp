@@ -20,19 +20,50 @@ std::string getRaceVariableName(int index)
     return variableNamePrefix + std::to_string(index);
 }
 
+constexpr auto scopedVariableName = "EACP_ENVIRONMENT_SCOPED_UNDER_TEST";
+
 std::optional<bool> readFlagAs(std::optional<std::string_view> value)
 {
-    if (value)
-        setEnv(flagVariableName, *value);
-    else
-        unsetEnv(flagVariableName);
+    const auto scoped = ScopedEnv {flagVariableName, value};
 
     auto result = getEnvBool(flagVariableName);
     check(getEnvFlag(flagVariableName) == result.value_or(false));
-    unsetEnv(flagVariableName);
     return result;
 }
 } // namespace
+
+auto tEnvironmentScopedSetsAndPutsBackUnset =
+    test("Environment/ScopedEnv sets a variable and unsets it again") = []
+{
+    unsetEnv(scopedVariableName);
+
+    {
+        const auto scoped = ScopedEnv {scopedVariableName, "inside"};
+        check(getEnv(scopedVariableName) == "inside");
+    }
+
+    check(getEnv(scopedVariableName) == std::nullopt);
+};
+
+auto tEnvironmentScopedPutsBackTheOldValue =
+    test("Environment/ScopedEnv puts back the value it replaced") = []
+{
+    const auto outer = ScopedEnv {scopedVariableName, "outer"};
+
+    {
+        const auto inner = ScopedEnv {scopedVariableName, "inner"};
+        check(getEnv(scopedVariableName) == "inner");
+    }
+
+    check(getEnv(scopedVariableName) == "outer");
+
+    {
+        const auto removed = ScopedEnv {scopedVariableName, std::nullopt};
+        check(getEnv(scopedVariableName) == std::nullopt);
+    }
+
+    check(getEnv(scopedVariableName) == "outer");
+};
 
 auto tEnvironmentFlagUnsetOrEmptyIsNone =
     test("Environment/a flag that is unset or empty reads as none") = []

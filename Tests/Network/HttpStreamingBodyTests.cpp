@@ -13,6 +13,7 @@ using namespace nano;
 
 namespace HttpStreamingBodyTests
 {
+using eacp::HTTP::makePlainTextResponse;
 using eacp::HTTP::Request;
 using eacp::HTTP::RequestBodyReader;
 using eacp::HTTP::Response;
@@ -62,16 +63,7 @@ constexpr auto patternPeriod = std::int64_t {251};
 // CPU, which a loaded machine stretches.
 const std::string& getPatternRun()
 {
-    static const auto run = []
-    {
-        auto bytes = std::string((std::size_t) (mebibyte + patternPeriod), '\0');
-
-        for (auto i = std::size_t {0}; i < bytes.size(); ++i)
-            bytes[i] = (char) ((std::int64_t) i % patternPeriod);
-
-        return bytes;
-    }();
-
+    static const auto run = pattern(0, (int) (mebibyte + patternPeriod));
     return run;
 }
 
@@ -114,14 +106,6 @@ void tallyWholeBody(RequestBodyReader& body, BodyTally& tally)
         tally.byteCount += (std::int64_t) piece.size();
         tally.largestPiece = std::max(tally.largestPiece, piece.size());
     }
-}
-
-Response makeTextResponse(int statusCode, const std::string& text)
-{
-    auto response = Response();
-    response.statusCode = statusCode;
-    response.setContent(text, "text/plain");
-    return response;
 }
 
 // The server reads headers on the event loop on Apple, so the client has to
@@ -204,7 +188,7 @@ auto tLargeBodyStreamsFlat =
                              [&](const Request&, RequestBodyReader& body)
                              {
                                  tallyWholeBody(body, tally);
-                                 return makeTextResponse(statusOk, "stored");
+                                 return makePlainTextResponse(statusOk, "stored");
                              });
     check(server.listen(0));
 
@@ -214,7 +198,7 @@ auto tLargeBodyStreamsFlat =
 
     auto upload = [&](const std::string& path)
     {
-        auto request = Request(baseUrl(server.boundPort()) + "/upload");
+        auto request = Request(urlOf(server, "/upload"));
         request.type = "PUT";
         request.bodyFilePath = path;
         return request.perform();
@@ -255,7 +239,7 @@ auto tChunkedBody = test("HttpStreamingBody/chunkedBodyIsDecoded") = []
                              {
                                  declaredLength = body.getDeclaredLength();
                                  received = echoWholeBody(body);
-                                 return makeTextResponse(statusOk, "ok");
+                                 return makePlainTextResponse(statusOk, "ok");
                              });
     check(server.listen(0));
 
@@ -279,7 +263,7 @@ auto tMalformedChunk = test("HttpStreamingBody/malformedChunkIsRejected") = []
                              [](const Request&, RequestBodyReader& body)
                              {
                                  echoWholeBody(body);
-                                 return makeTextResponse(statusOk, "ok");
+                                 return makePlainTextResponse(statusOk, "ok");
                              });
     check(server.listen(0));
 
@@ -301,7 +285,7 @@ auto tInvalidContentLength =
                              [&](const Request&, RequestBodyReader&)
                              {
                                  handlerCalled = true;
-                                 return makeTextResponse(statusOk, "ok");
+                                 return makePlainTextResponse(statusOk, "ok");
                              });
     check(server.listen(0));
 
@@ -322,10 +306,10 @@ auto tRejectsEarly = test("HttpStreamingBody/rejectsBeforeReadingTheBody") = []
                              [](const Request&, RequestBodyReader& body)
                              {
                                  if (body.getDeclaredLength() > largestAcceptedBody)
-                                     return makeTextResponse(statusPayloadTooLarge,
-                                                             "too large");
+                                     return makePlainTextResponse(
+                                         statusPayloadTooLarge, "too large");
 
-                                 return makeTextResponse(statusOk, "ok");
+                                 return makePlainTextResponse(statusOk, "ok");
                              });
     check(server.listen(0));
 
@@ -347,7 +331,7 @@ auto tExpectContinue = test("HttpStreamingBody/sendsContinueOnFirstRead") = []
                              [&](const Request&, RequestBodyReader& body)
                              {
                                  received = echoWholeBody(body);
-                                 return makeTextResponse(statusOk, "ok");
+                                 return makePlainTextResponse(statusOk, "ok");
                              });
     check(server.listen(0));
 
@@ -380,16 +364,18 @@ auto tWildcardRoutes =
     server.get("/objects/*",
                [](const Request& request)
                {
-                   return makeTextResponse(statusOk,
-                                           "under " + request.pathWithoutQuery());
+                   return makePlainTextResponse(
+                       statusOk, "under " + request.pathWithoutQuery());
                });
     server.get("/objects/a/*",
-               [](const Request&) { return makeTextResponse(statusOk, "longer"); });
+               [](const Request&)
+               { return makePlainTextResponse(statusOk, "longer"); });
     server.get("/objects/exact",
-               [](const Request&) { return makeTextResponse(statusOk, "exact"); });
+               [](const Request&)
+               { return makePlainTextResponse(statusOk, "exact"); });
     check(server.listen(0));
 
-    auto base = baseUrl(server.boundPort());
+    auto base = baseUrl(server);
     auto nested = Response();
     auto longer = Response();
     auto exact = Response();
@@ -417,15 +403,15 @@ auto tBufferedRoutesBeside =
     auto server = Server();
     server.post("/echo",
                 [](const Request& request)
-                { return makeTextResponse(statusOk, request.body); });
+                { return makePlainTextResponse(statusOk, request.body); });
     server.addStreamingRoute(
         "PUT",
         "/echo",
         [](const Request&, RequestBodyReader& body)
-        { return makeTextResponse(statusOk, echoWholeBody(body)); });
+        { return makePlainTextResponse(statusOk, echoWholeBody(body)); });
     check(server.listen(0));
 
-    auto base = baseUrl(server.boundPort());
+    auto base = baseUrl(server);
     auto buffered = Response();
     auto streamed = Response();
 
@@ -463,9 +449,7 @@ auto tFileResponse = test("HttpStreamingBody/responseBodyIsSentFromAFile") = []
 
     auto response = Response();
     runClientWhileServing(
-        server,
-        [&]
-        { response = Request(baseUrl(server.boundPort()) + "/file").perform(); });
+        server, [&] { response = Request(urlOf(server, "/file")).perform(); });
 
     check(response.statusCode == statusOk);
     check(response.content == readFile(filePath));

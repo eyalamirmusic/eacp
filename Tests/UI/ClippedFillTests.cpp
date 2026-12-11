@@ -73,13 +73,13 @@ struct OverhangParent final : Component
 
 auto tClippedFills = test("ClippedFill/aFillUnderAClipAwayFromTheOriginDraws") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto host = ComponentHost {};
     auto fills = ClippedFills {};
 
-    host.setBackgroundColour({0.f, 0.f, 0.f, 0.f});
+    host.setBackgroundColour(Color::transparent());
     host.setBounds({0.f, 0.f, 300.f, 150.f});
     host.resized();
     host.setRootComponent(fills);
@@ -100,13 +100,13 @@ auto tClippedFills = test("ClippedFill/aFillUnderAClipAwayFromTheOriginDraws") =
 
 auto tUnclipped = test("ClippedFill/anUnclippedComponentPaintsPastItsBounds") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto host = ComponentHost {};
     auto parent = OverhangParent {};
 
-    host.setBackgroundColour({0.f, 0.f, 0.f, 0.f});
+    host.setBackgroundColour(Color::transparent());
     host.setBounds({0.f, 0.f, 300.f, 150.f});
     host.resized();
     host.setRootComponent(parent);
@@ -169,14 +169,7 @@ eacp::Graphics::Image
     auto scene = ClipScene {};
     scene.draw = std::move(draw);
 
-    auto host = ComponentHost {};
-
-    host.setBackgroundColour({0.f, 0.f, 0.f, 0.f});
-    host.setBounds({0.f, 0.f, (float) sceneWidth, (float) sceneHeight});
-    host.resized();
-    host.setRootComponent(scene);
-
-    return host.renderToImage(1.f);
+    return renderAlone(scene, (float) sceneWidth, (float) sceneHeight);
 }
 
 // Rows of capitals across the whole scene, so that wherever a clip is there is
@@ -277,23 +270,6 @@ void expectCutTo(const Comparison& comparison)
     check(comparison.inkInside > 100, "and inside it");
     check(comparison.leakedOutside == 0, "none of it survives outside");
     check(comparison.changedInside == 0, "and inside it is untouched");
-}
-
-bool identical(const eacp::Graphics::Image& a, const eacp::Graphics::Image& b)
-{
-    for (auto y = 0; y < sceneHeight; ++y)
-    {
-        for (auto x = 0; x < sceneWidth; ++x)
-        {
-            auto p = a.at(x, y);
-            auto q = b.at(x, y);
-
-            if (p.r != q.r || p.g != q.g || p.b != q.b || p.a != q.a)
-                return false;
-        }
-    }
-
-    return true;
 }
 
 auto tTextUnderShape = test("ShapedClip/textOutsideAShapeClipIsCut") = []
@@ -492,7 +468,7 @@ auto tUnclippedText = test("ShapedClip/unclippedTextIsDrawnExactlyAsBefore") = [
             drawInk(g);
         });
 
-    check(identical(plain, after), "text after a clip is restored is unchanged");
-    check(identical(plain, uncut), "and a clip that cuts nothing changes nothing");
+    check(plain == after, "text after a clip is restored is unchanged");
+    check(plain == uncut, "and a clip that cuts nothing changes nothing");
 };
 } // namespace ShapedClipTests

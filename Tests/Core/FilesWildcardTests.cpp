@@ -59,13 +59,7 @@ auto tLists = test("FilesWildcard/separatedListsAreTrimmed") = []
 std::vector<std::string> listedNames(const fs::path& root,
                                      const eacp::Files::DirectoryOptions& options)
 {
-    auto names = std::vector<std::string> {};
-
-    for (const auto& file: eacp::Files::listFiles(FilePath {root}, options))
-        names.push_back(
-            eacp::toStdPath(file).lexically_relative(root).generic_string());
-
-    return names;
+    return relativeNames(root, eacp::Files::listFiles(FilePath {root}, options));
 }
 
 auto tListingFiltersFiles = test("FilesWildcard/listingFiltersFilesOnly") = []

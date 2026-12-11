@@ -1,8 +1,7 @@
+#include "Common.h"
 #include "CountingHeap.h"
 
 #include <NanoTest/NanoTest.h>
-
-#include <eacp/GPU/CpuCompute/CpuCompute.h>
 
 #include <algorithm>
 #include <array>
@@ -26,6 +25,7 @@ using namespace nano;
 using namespace eacp;
 using namespace eacp::GPU;
 using namespace eacp::GPU::CpuCompute;
+using namespace CpuComputeTests;
 
 namespace ExecutorTests
 {
@@ -34,20 +34,6 @@ namespace
 {
 constexpr auto sentinel = -1.f;
 constexpr auto sentinelBits = 0xdeadbeefu;
-
-Vector<float> makeFloats(int count, float value)
-{
-    auto values = Vector<float> {};
-    values.resize(count, value);
-    return values;
-}
-
-Vector<std::uint32_t> makeUInts(int count, std::uint32_t value)
-{
-    auto values = Vector<std::uint32_t> {};
-    values.resize(count, value);
-    return values;
-}
 
 struct GainKernel final : ComputeKernel
 {
@@ -565,16 +551,6 @@ namespace
 constexpr auto intMin = std::numeric_limits<std::int32_t>::min();
 constexpr auto intMax = std::numeric_limits<std::int32_t>::max();
 constexpr auto uintMax = std::numeric_limits<std::uint32_t>::max();
-
-std::uint32_t bitsOf(std::int32_t value)
-{
-    return std::bit_cast<std::uint32_t>(value);
-}
-
-std::int32_t signedOf(std::uint32_t bits)
-{
-    return std::bit_cast<std::int32_t>(bits);
-}
 
 Vector<std::uint32_t> intBits(std::initializer_list<std::int32_t> values)
 {
@@ -1932,11 +1908,6 @@ Vector<float> ramp(int count)
 
     return values;
 }
-
-float elementOr(const Vector<float>& values, std::uint32_t index)
-{
-    return index < (std::uint32_t) values.size() ? values[(int) index] : 0.f;
-}
 } // namespace
 
 auto tReadOutOfBounds = test("Executor/aBufferReadOutOfBoundsIsZero") = []
@@ -2442,10 +2413,6 @@ struct ImageKernel final : ComputeKernel
     EACP_SHADER(output, image)
 };
 
-bool refusedNaming(const Executor& executor, const char* name)
-{
-    return !executor.isValid() && Strings::contains(executor.reason(), name);
-}
 } // namespace
 
 auto tUnboundWrite = test("Executor/anUnboundWriteSlotRefusesTheDispatch") = []
@@ -2914,8 +2881,7 @@ int countBufferReads(const Plan& plan, bool ramp)
     {
         const auto& node = plan.node(id);
 
-        if (!isBufferRead(node)
-            || std::find(seen.begin(), seen.end(), id) != seen.end())
+        if (!isBufferRead(node) || seen.contains(id))
             continue;
 
         seen.add(id);
@@ -2966,9 +2932,8 @@ int countInvariantDivisions(const Plan& plan)
     {
         const auto& node = plan.node(id);
 
-        if (node.invariantDivisor
-            && std::find(seen.begin(), seen.end(), id) == seen.end())
-            seen.add(id);
+        if (node.invariantDivisor)
+            seen.addIfNotThere(id);
     }
 
     return seen.size();

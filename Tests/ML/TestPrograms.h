@@ -31,19 +31,7 @@ inline Vector<float> seededValues(int count, unsigned seed, float spread)
 
 inline Vector<std::uint16_t> toHalves(const Vector<float>& values)
 {
-    auto halves = Vector<std::uint16_t> {};
-
-    for (auto value: values)
-        halves.add(floatToHalf(value));
-
-    return halves;
-}
-
-inline Vector<float> zeros(int count)
-{
-    auto values = Vector<float> {};
-    values.resize(count, 0.0f);
-    return values;
+    return EA::Vectors::transform(values, floatToHalf);
 }
 
 inline Package elementwiseChain(int rows, int columns, DType type = DType::float16)
@@ -103,7 +91,7 @@ inline Package linearSoftmax(const LinearSoftmax& net)
 {
     auto graph = Graph {};
     auto x = graph.input("x", {net.rows, net.width}, DType::float16);
-    auto noBias = zeros(net.width);
+    auto noBias = Vector<float>(net.width);
     auto weight = graph.halfConstant("weight", {net.width, net.width}, net.weights);
     auto bias = graph.halfConstant("bias", {net.width}, noBias);
 
@@ -137,7 +125,7 @@ inline void softmaxRows(Vector<float>& values, int rows, int columns)
 inline Vector<float> linearSoftmaxReference(const LinearSoftmax& net,
                                             const Vector<float>& x)
 {
-    auto y = zeros(net.rows * net.width);
+    auto y = Vector<float>(net.rows * net.width);
 
     for (auto row = 0; row < net.rows; ++row)
         for (auto o = 0; o < net.width; ++o)
@@ -187,7 +175,7 @@ inline Package layerNorm(const LayerNorm& net)
 
 inline Vector<float> layerNormReference(const LayerNorm& net, const Vector<float>& x)
 {
-    auto y = zeros(net.rows * net.width);
+    auto y = Vector<float>(net.rows * net.width);
 
     for (auto row = 0; row < net.rows; ++row)
     {
@@ -222,7 +210,7 @@ inline Package linearLayerNorm(const LinearSoftmax& projection,
 {
     auto graph = Graph {};
     auto x = graph.input("x", {norm.rows, norm.width}, DType::float16);
-    auto noBias = zeros(norm.width);
+    auto noBias = Vector<float>(norm.width);
     auto weight = graph.halfConstant(
         "weight", {projection.width, projection.width}, projection.weights);
     auto bias = graph.halfConstant("bias", {projection.width}, noBias);
@@ -238,7 +226,7 @@ inline Vector<float> linearLayerNormReference(const LinearSoftmax& projection,
                                               const LayerNorm& norm,
                                               const Vector<float>& x)
 {
-    auto projected = zeros(norm.rows * norm.width);
+    auto projected = Vector<float>(norm.rows * norm.width);
 
     for (auto row = 0; row < norm.rows; ++row)
         for (auto o = 0; o < norm.width; ++o)
@@ -274,7 +262,7 @@ inline Vector<float> attentionReference(const Vector<float>& q,
                                         int depth,
                                         bool causal)
 {
-    auto scores = zeros(length * length);
+    auto scores = Vector<float>(length * length);
     auto scale = 1.0 / std::sqrt((double) depth);
 
     for (auto i = 0; i < length; ++i)
@@ -291,7 +279,7 @@ inline Vector<float> attentionReference(const Vector<float>& q,
 
     softmaxRows(scores, length, length);
 
-    auto y = zeros(length * depth);
+    auto y = Vector<float>(length * depth);
 
     for (auto i = 0; i < length; ++i)
         for (auto d = 0; d < depth; ++d)
@@ -357,7 +345,7 @@ inline Package projectedArgmax(const ProjectedArgmax& net)
     auto graph = Graph {};
     auto x = graph.input("x", {1, net.width}, DType::float16);
     auto suppress = graph.input("suppress", {1, net.vocabulary}, DType::float16);
-    auto noBias = zeros(net.vocabulary);
+    auto noBias = Vector<float>(net.vocabulary);
     auto weight =
         graph.halfConstant("weight", {net.vocabulary, net.width}, net.weights);
     auto bias = graph.halfConstant("bias", {net.vocabulary}, noBias);
@@ -373,7 +361,7 @@ inline Package projectedArgmax(const ProjectedArgmax& net)
 inline Vector<float> projectedLogits(const ProjectedArgmax& net,
                                      const Vector<float>& x)
 {
-    auto logits = zeros(net.vocabulary);
+    auto logits = Vector<float>(net.vocabulary);
 
     for (auto token = 0; token < net.vocabulary; ++token)
     {
@@ -458,7 +446,7 @@ inline Vector<float> timesTransposed(const Vector<float>& weights,
                                      const Vector<float>& x)
 {
     auto width = (int) x.size();
-    auto y = zeros(width);
+    auto y = Vector<float>(width);
 
     for (auto o = 0; o < width; ++o)
     {
@@ -475,7 +463,7 @@ inline Vector<float> timesTransposed(const Vector<float>& weights,
 
 inline Vector<float> prefixMask(int keys, int prefix)
 {
-    auto allowed = zeros(keys);
+    auto allowed = Vector<float>(keys);
 
     for (auto j = 0; j < prefix; ++j)
         allowed[j] = 1.0f;
@@ -490,7 +478,7 @@ inline Vector<float> prefixAttentionReference(const MaskedAttention& net,
                                               int prefix)
 {
     auto q = net.isProjected() ? timesTransposed(net.queryWeights, input) : input;
-    auto y = zeros(net.heads * net.depth);
+    auto y = Vector<float>(net.heads * net.depth);
     auto scale = 1.0 / std::sqrt((double) net.depth);
 
     for (auto head = 0; head < net.heads; ++head)
@@ -498,7 +486,7 @@ inline Vector<float> prefixAttentionReference(const MaskedAttention& net,
         auto query = q.data() + head * net.depth;
         auto keys = k.data() + head * net.keys * net.depth;
         auto values = v.data() + head * net.keys * net.depth;
-        auto scores = zeros(prefix);
+        auto scores = Vector<float>(prefix);
 
         for (auto j = 0; j < prefix; ++j)
         {

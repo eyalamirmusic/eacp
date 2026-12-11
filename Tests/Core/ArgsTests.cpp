@@ -256,11 +256,13 @@ auto tRequiredFromEnv = test("Args/an environment value satisfies required") = [
     auto cli = Parser {"Tool"};
     cli.option("--folder", folder, "a folder").required().fromEnv(testVariable);
 
-    eacp::setEnv(testVariable, "from-env");
-    check(cli.parse({}).ok);
-    check(folder == "from-env");
+    {
+        const auto fromEnv = eacp::ScopedEnv {testVariable, "from-env"};
+        check(cli.parse({}).ok);
+        check(folder == "from-env");
+    }
 
-    eacp::unsetEnv(testVariable);
+    const auto unset = eacp::ScopedEnv {testVariable, std::nullopt};
     check(failedWith(cli.parse({}), "--folder is required (try --help)"));
 };
 
@@ -306,7 +308,7 @@ auto tOptionalTargets = test("Args/an optional target is set only when given") =
     cli.option("--port", port, "the port").atLeast(1);
     cli.option("--name", name, "a name").fromEnv(testVariable);
 
-    eacp::unsetEnv(testVariable);
+    const auto unset = eacp::ScopedEnv {testVariable, std::nullopt};
     check(cli.parse({}).ok);
     check(!port.has_value());
     check(!name.has_value());
@@ -318,13 +320,14 @@ auto tOptionalTargets = test("Args/an optional target is set only when given") =
     check(failedWith(cli.parse({"--port", "0"}),
                      "--port must be at least 1, not '0'"));
 
-    eacp::setEnv(testVariable, "env-name");
-    auto envName = std::optional<std::string> {};
-    auto envCli = Parser {"Tool"};
-    envCli.option("--name", envName, "a name").fromEnv(testVariable);
-    check(envCli.parse({}).ok);
-    check(envName == std::string {"env-name"});
-    eacp::unsetEnv(testVariable);
+    {
+        const auto fromEnv = eacp::ScopedEnv {testVariable, "env-name"};
+        auto envName = std::optional<std::string> {};
+        auto envCli = Parser {"Tool"};
+        envCli.option("--name", envName, "a name").fromEnv(testVariable);
+        check(envCli.parse({}).ok);
+        check(envName == std::string {"env-name"});
+    }
 
     auto text = cli.helpText();
     check(contains(text, "--port <n>"));
@@ -598,22 +601,24 @@ auto tFromEnv = test("Args/fromEnv sets a default the command line overrides") =
     auto cli = Parser {"Tool"};
     cli.option("--folder", folder, "a folder").fromEnv(testVariable);
 
-    eacp::unsetEnv(testVariable);
-    check(cli.parse({}).ok);
-    check(folder == "built-in");
+    {
+        const auto unset = eacp::ScopedEnv {testVariable, std::nullopt};
+        check(cli.parse({}).ok);
+        check(folder == "built-in");
+    }
 
-    eacp::setEnv(testVariable, "");
-    check(cli.parse({}).ok);
-    check(folder == "built-in");
+    {
+        const auto empty = eacp::ScopedEnv {testVariable, ""};
+        check(cli.parse({}).ok);
+        check(folder == "built-in");
+    }
 
-    eacp::setEnv(testVariable, "from-env");
+    const auto fromEnv = eacp::ScopedEnv {testVariable, "from-env"};
     check(cli.parse({}).ok);
     check(folder == "from-env");
 
     check(cli.parse({"--folder", "from-argv"}).ok);
     check(folder == "from-argv");
-
-    eacp::unsetEnv(testVariable);
 };
 
 auto tFromEnvChecked = test("Args/fromEnv values are parsed and checked") = []
@@ -623,12 +628,14 @@ auto tFromEnvChecked = test("Args/fromEnv values are parsed and checked") = []
     auto cli = Parser {"Tool"};
     cli.option("--jobs", jobs, "workers").atLeast(1).fromEnv(testVariable);
 
-    eacp::setEnv(testVariable, "0");
-    check(failedWith(
-        cli.parse({}),
-        "EACP_ARGS_TEST_FOLDER (for --jobs) must be at least 1, not '0'"));
+    {
+        const auto zero = eacp::ScopedEnv {testVariable, "0"};
+        check(failedWith(
+            cli.parse({}),
+            "EACP_ARGS_TEST_FOLDER (for --jobs) must be at least 1, not '0'"));
+    }
 
-    eacp::setEnv(testVariable, "3");
+    const auto three = eacp::ScopedEnv {testVariable, "3"};
     check(cli.parse({}).ok);
     check(jobs == 3);
 
@@ -637,8 +644,6 @@ auto tFromEnvChecked = test("Args/fromEnv values are parsed and checked") = []
 
     check(vectorCli.parse({"--folder", "a", "--folder", "b"}).ok);
     check(folders == Vector<std::string> {"a", "b"});
-
-    eacp::unsetEnv(testVariable);
 };
 
 auto tHelp = test("Args/-h and --help ask for help") = []

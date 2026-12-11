@@ -96,23 +96,6 @@ struct CountingView final : GPUView
     Threads::FrameTime lastTime;
 };
 
-bool pumpUntil(Time::MS limit, const std::function<bool()>& done)
-{
-    constexpr auto slice = Time::MS {8};
-
-    auto deadline = Time::Deadline {limit};
-
-    while (!deadline.expired())
-    {
-        if (done())
-            return true;
-
-        Threads::runEventLoopFor(slice);
-    }
-
-    return done();
-}
-
 // Dozens of chances at 60 Hz, but seconds when nothing is ever presented.
 constexpr auto presentTimeout = Time::MS {3000};
 
@@ -153,7 +136,8 @@ auto tWindowPresentsAFrame = test("Present/aShownWindowPresentsAFrame") = []
     auto window = Graphics::Window {windowSized(320, 240)};
     showWith(window, view);
 
-    const auto drew = pumpUntil(presentTimeout, [&] { return view.renders > 0; });
+    const auto drew =
+        Threads::runEventLoopUntil([&] { return view.renders > 0; }, presentTimeout);
 
     check(drew, "no frame was presented within the timeout");
     check(view.everyFrameWasValid, "a drawable Frame reported itself invalid");
@@ -172,7 +156,8 @@ auto tContinuousKeepsGoing = test("Present/continuousModeKeepsPresenting") = []
 
     view.setContinuous(true);
 
-    const auto ran = pumpUntil(presentTimeout, [&] { return view.renders >= 3; });
+    const auto ran = Threads::runEventLoopUntil([&] { return view.renders >= 3; },
+                                                presentTimeout);
 
     check(ran, "continuous mode stopped after fewer than three frames");
 
@@ -182,7 +167,7 @@ auto tContinuousKeepsGoing = test("Present/continuousModeKeepsPresenting") = []
     view.setContinuous(false);
 
     const auto after = view.renders;
-    pumpUntil(Time::MS {200}, [] { return false; });
+    Threads::runEventLoopFor(Time::MS {200});
 
     check(view.renders == after, "frames kept coming after setContinuous(false)");
 };
@@ -202,12 +187,13 @@ auto tMaxFpsPacesContinuousMode = test("Present/maxFpsPacesContinuousMode") = []
     view.setMaxFps(10);
     view.setContinuous(true);
 
-    check(pumpUntil(presentTimeout, [&] { return view.renders > 0; }),
-          "a capped continuous view never presented");
+    check(
+        Threads::runEventLoopUntil([&] { return view.renders > 0; }, presentTimeout),
+        "a capped continuous view never presented");
 
     const auto before = view.renders;
 
-    pumpUntil(Time::MS {1500}, [] { return false; });
+    Threads::runEventLoopFor(Time::MS {1500});
 
     const auto drawn = view.renders - before;
 
@@ -229,8 +215,9 @@ auto tOnDemandFrames = test("Present/renderNowAndRepaintEachPresentOneFrame") = 
     auto window = Graphics::Window {windowSized(320, 240)};
     showWith(window, view);
 
-    check(pumpUntil(presentTimeout, [&] { return view.renders > 0; }),
-          "no frame was presented within the timeout");
+    check(
+        Threads::runEventLoopUntil([&] { return view.renders > 0; }, presentTimeout),
+        "no frame was presented within the timeout");
 
     const auto afterFirst = view.renders;
 
@@ -240,7 +227,8 @@ auto tOnDemandFrames = test("Present/renderNowAndRepaintEachPresentOneFrame") = 
     const auto afterRenderNow = view.renders;
 
     view.repaint();
-    check(pumpUntil(presentTimeout, [&] { return view.renders > afterRenderNow; }),
+    check(Threads::runEventLoopUntil([&] { return view.renders > afterRenderNow; },
+                                     presentTimeout),
           "repaint() never reached the view");
 
     check(view.renders == afterRenderNow + 1,
@@ -261,8 +249,9 @@ auto tResizeFollowsTheView = test("Present/resizeReachesTheSwapchain") = []
     auto window = Graphics::Window {windowSized(320, 240)};
     showWith(window, content);
 
-    check(pumpUntil(presentTimeout, [&] { return view.renders > 0; }),
-          "no frame was presented within the timeout");
+    check(
+        Threads::runEventLoopUntil([&] { return view.renders > 0; }, presentTimeout),
+        "no frame was presented within the timeout");
 
     const auto scale = view.backingScale();
 
@@ -274,13 +263,14 @@ auto tResizeFollowsTheView = test("Present/resizeReachesTheSwapchain") = []
 
     view.setBounds({0.f, 0.f, 200.f, 100.f});
 
-    check(pumpUntil(presentTimeout,
-                    [&]
-                    {
-                        return view.renders > before
-                               && matchesPixels(
-                                   view.lastWidth, 200.f, view.backingScale());
-                    }),
+    check(Threads::runEventLoopUntil(
+              [&]
+              {
+                  return view.renders > before
+                         && matchesPixels(
+                             view.lastWidth, 200.f, view.backingScale());
+              },
+              presentTimeout),
           "the swapchain never followed the view's new size");
 
     check(matchesPixels(view.lastHeight, 100.f, view.backingScale()));
@@ -298,22 +288,24 @@ auto tVisibilityStopsAndResumes =
 
     view.setContinuous(true);
 
-    check(pumpUntil(presentTimeout, [&] { return view.renders >= 2; }),
+    check(Threads::runEventLoopUntil([&] { return view.renders >= 2; },
+                                     presentTimeout),
           "continuous mode never got going");
 
     view.setVisible(false);
 
     // A frame may still be in flight, so the count is sampled a turn later.
-    pumpUntil(Time::MS {200}, [] { return false; });
+    Threads::runEventLoopFor(Time::MS {200});
 
     const auto whileHidden = view.renders;
-    pumpUntil(Time::MS {300}, [] { return false; });
+    Threads::runEventLoopFor(Time::MS {300});
 
     check(view.renders == whileHidden, "a hidden view went on presenting");
 
     view.setVisible(true);
 
-    check(pumpUntil(presentTimeout, [&] { return view.renders > whileHidden; }),
+    check(Threads::runEventLoopUntil([&] { return view.renders > whileHidden; },
+                                     presentTimeout),
           "a view that was shown again never presented");
 };
 
@@ -327,8 +319,9 @@ auto tSnapshotWorksWithASwapchain =
     auto window = Graphics::Window {windowSized(320, 240)};
     showWith(window, view);
 
-    check(pumpUntil(presentTimeout, [&] { return view.renders > 0; }),
-          "no frame was presented within the timeout");
+    check(
+        Threads::runEventLoopUntil([&] { return view.renders > 0; }, presentTimeout),
+        "no frame was presented within the timeout");
 
     auto image = view.renderToImage(1.f);
 
@@ -354,18 +347,20 @@ auto tTeardownAndRebuild = test("Present/aWindowCanBeReplaced") = []
         auto window = Graphics::Window {windowSized(320, 240)};
         showWith(window, first);
 
-        check(pumpUntil(presentTimeout, [&] { return first.renders > 0; }),
+        check(Threads::runEventLoopUntil([&] { return first.renders > 0; },
+                                         presentTimeout),
               "the first window never presented");
     }
 
     // Let the loop turn so anything the teardown deferred has run.
-    pumpUntil(Time::MS {100}, [] { return false; });
+    Threads::runEventLoopFor(Time::MS {100});
 
     auto second = CountingView {};
     auto window = Graphics::Window {windowSized(256, 192)};
     showWith(window, second);
 
-    check(pumpUntil(presentTimeout, [&] { return second.renders > 0; }),
+    check(Threads::runEventLoopUntil([&] { return second.renders > 0; },
+                                     presentTimeout),
           "a window built after one was destroyed never presented");
     check(second.everyFrameWasValid);
 };
@@ -384,15 +379,17 @@ auto tEmbeddedViewPresents = test("Present/anEmbeddedViewPresentsIntoItsHost") =
     auto host = Graphics::Window {windowSized(320, 240)};
     host.setVisible(true);
 
-    check(pumpUntil(presentTimeout, [&] { return host.isVisible(); }),
-          "the host window never came up");
+    check(
+        Threads::runEventLoopUntil([&] { return host.isVisible(); }, presentTimeout),
+        "the host window never came up");
 
     auto view = CountingView {};
     auto embedded = Graphics::EmbeddedView {host.getHandle()};
     embedded.setContentView(view);
 
-    check(pumpUntil(presentTimeout, [&] { return view.renders > 0; }),
-          "no frame was presented into the embedded surface");
+    check(
+        Threads::runEventLoopUntil([&] { return view.renders > 0; }, presentTimeout),
+        "no frame was presented into the embedded surface");
 
     check(view.everyFrameWasValid, "a drawable Frame reported itself invalid");
     check(view.lastWidth > 0);
@@ -421,12 +418,12 @@ auto tNoSurfaceStillSnapshots = test("Present/aViewWithNoSurfaceStillSnapshots")
     // Neither path may block when there is nowhere to present.
     view.renderNow();
     view.repaint();
-    pumpUntil(Time::MS {100}, [] { return false; });
+    Threads::runEventLoopFor(Time::MS {100});
 
     check(view.renders == 0, "a view with no surface rendered a live frame");
 
     view.setContinuous(true);
-    pumpUntil(Time::MS {200}, [] { return false; });
+    Threads::runEventLoopFor(Time::MS {200});
 
     check(view.renders == 0, "a view with no surface animated");
     view.setContinuous(false);

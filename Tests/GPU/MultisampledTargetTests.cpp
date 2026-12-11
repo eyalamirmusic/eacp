@@ -145,14 +145,12 @@ struct DepthCopyShader final : ShaderProgram
 
 TextureDescriptor describeTarget(int sampleCount, bool withStencil = false)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.renderTarget = true;
-    descriptor.sampleCount = sampleCount;
-    descriptor.stencil = withStencil;
-    return descriptor;
+    return {.width = targetSize,
+            .height = targetSize,
+            .format = TextureFormat::RGBA8Unorm,
+            .renderTarget = true,
+            .stencil = withStencil,
+            .sampleCount = sampleCount};
 }
 
 TextureDescriptor describeSampleableTarget(int sampleCount)
@@ -164,12 +162,10 @@ TextureDescriptor describeSampleableTarget(int sampleCount)
 
 TextureDescriptor describeFloatTarget()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::R32Float;
-    descriptor.renderTarget = true;
-    return descriptor;
+    return {.width = targetSize,
+            .height = targetSize,
+            .format = TextureFormat::R32Float,
+            .renderTarget = true};
 }
 
 constexpr auto pixelBytes = targetSize * targetSize * 4;
@@ -193,9 +189,9 @@ struct EdgeView final : GPUView
     {
         setSampleCount(1);
 
-        auto descriptor = RenderPipelineDescriptor {};
-        descriptor.sampleCount = sampleCount;
-        descriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
+        auto descriptor = RenderPipelineDescriptor {
+            .colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm),
+            .sampleCount = sampleCount};
 
         triangle.color = Array {1.f, 1.f, 1.f, 1.f};
         triangle.setVertices(diagonal);
@@ -231,10 +227,10 @@ struct SuspendedView final : GPUView
     {
         setSampleCount(1);
 
-        auto basePipeline = RenderPipelineDescriptor {};
-        basePipeline.sampleCount = samples;
-        basePipeline.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
-        basePipeline.stencil = true;
+        auto basePipeline = RenderPipelineDescriptor {
+            .colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm),
+            .sampleCount = samples,
+            .stencil = true};
 
         // Blue over the whole frame, and no stencil of its own: what stamps the
         // plane is the left-half draw below, so that the two halves differ in
@@ -316,18 +312,18 @@ struct DepthSampleView final : GPUView
     {
         setSampleCount(1);
 
-        auto scenePipeline = RenderPipelineDescriptor {};
-        scenePipeline.sampleCount = sampleCount;
-        scenePipeline.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
-        scenePipeline.depth = true;
+        auto scenePipeline = RenderPipelineDescriptor {
+            .colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm),
+            .sampleCount = sampleCount,
+            .depth = true};
 
         quad.color = Array {1.f, 0.f, 0.f};
         quad.setVertices(leftUvHalf);
         quad.prepare(scenePipeline);
 
-        auto copyPipeline = RenderPipelineDescriptor {};
-        copyPipeline.sampleCount = 1;
-        copyPipeline.colorFormat = pixelFormatFor(TextureFormat::R32Float);
+        auto copyPipeline = RenderPipelineDescriptor {
+            .colorFormat = pixelFormatFor(TextureFormat::R32Float),
+            .sampleCount = 1};
 
         reader.setVertices(fullTexturedQuad);
         reader.sceneDepth = scene;

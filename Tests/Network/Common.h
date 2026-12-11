@@ -1,5 +1,8 @@
 #pragma once
 
+#include "../Gate.h"
+
+#include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Files.h>
@@ -11,6 +14,7 @@
 #include <NanoTest/NanoTest.h>
 
 #include <atomic>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -30,6 +34,31 @@ constexpr auto fetchTimeout = eacp::Time::MS {30000};
 inline std::string baseUrl(int port)
 {
     return "http://127.0.0.1:" + std::to_string(port);
+}
+
+inline std::string webSocketUrl(int port, std::string_view path = {})
+{
+    return "ws://127.0.0.1:" + std::to_string(port) + std::string {path};
+}
+
+// Bytes that differ from their neighbours and repeat only every 251, so a
+// slice taken from the wrong offset never compares equal. The web suite's node
+// server (Web/TestServer.mjs) sends the same ones.
+inline std::string pattern(int offset, int size)
+{
+    auto bytes = std::string((std::size_t) size, '\0');
+
+    for (auto i = 0; i < size; ++i)
+        bytes[(std::size_t) i] = (char) ((offset + i) % 251);
+
+    return bytes;
+}
+
+// Spins the loop for the whole span, where runEventLoopFor would return at the
+// first stop: a case of a group can still have one in flight from the last.
+inline void pumpIgnoringStops(eacp::Time::MS duration)
+{
+    eacp::Threads::runEventLoopUntil([] { return false; }, duration);
 }
 
 // A directory name under the temp directory, unique to this run and not yet
@@ -65,6 +94,30 @@ using eacp::Files::readFile;
 // The servers, and the threads their blocking clients run on, exist only where
 // the suite can open sockets of its own.
 #if EACP_HAS_SOCKETS
+inline std::string baseUrl(const eacp::HTTP::Server& server)
+{
+    return baseUrl(server.boundPort());
+}
+
+inline std::string urlOf(const eacp::HTTP::Server& server, std::string_view path)
+{
+    return baseUrl(server) + std::string {path};
+}
+
+// The 206 a server honouring "Range: bytes=first-last" sends for entity.
+inline eacp::HTTP::Response
+    partialContent(const std::string& entity, std::int64_t first, std::int64_t last)
+{
+    auto res = eacp::HTTP::Response();
+    res.statusCode = 206;
+    res.content =
+        entity.substr((std::size_t) first, (std::size_t) (last - first + 1));
+    res.headers["Content-Range"] = "bytes " + std::to_string(first) + "-"
+                                   + std::to_string(last) + "/"
+                                   + std::to_string(entity.size());
+    return res;
+}
+
 // A handler that blocks has to run off the event loop, which is the same
 // loop the reply has to travel back through.
 inline eacp::HTTP::ServerOptions threadPoolOptions()
@@ -174,34 +227,6 @@ struct GreetResponse
 constexpr auto withoutWaitingForTheServer = eacp::Time::MS {3000};
 
 // A server handler that has to still be in flight when the client gives up
-// blocks here instead of sleeping for a fixed span. The test releases it once
-// it has asserted, so teardown never waits out the tail of a sleep that has
-// already served its purpose - which is where these suites used to spend most
-// of their time. The bound on wait() is a backstop against a test that fails
-// before releasing, not a timing the tests rely on.
-#if EACP_HAS_SOCKETS
-struct StallGate
-{
-    ~StallGate() { release(); }
-
-    void wait()
-    {
-        auto lock = eacp::Threads::ScopedLock(mutex);
-        opened.waitFor(lock, eacp::Time::MS {10000}, [this] { return isOpen; });
-    }
-
-    void release()
-    {
-        {
-            auto lock = eacp::Threads::ScopedLock(mutex);
-            isOpen = true;
-        }
-
-        opened.notifyAll();
-    }
-
-    eacp::Threads::Mutex mutex;
-    eacp::Threads::ConditionVariable opened;
-    bool isOpen = false;
-};
-#endif
+// blocks on a Gate (Tests/Gate.h) instead of sleeping for a fixed span. The
+// test opens it once it has asserted, so teardown never waits out the tail of
+// a sleep that has already served its purpose.

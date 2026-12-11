@@ -25,8 +25,7 @@ namespace RetainedShapeTests
 {
 using AffineTransform = GPUWidgets::AffineTransform;
 
-const auto black = Color {0.f, 0.f, 0.f, 1.f};
-const auto green = Color {0.f, 1.f, 0.f, 1.f};
+const auto black = Color::black();
 
 // A view that draws whatever `draw` asks through one ShapeBatch kept across
 // renders, so every renderToImage is one frame of a retained scene.
@@ -66,27 +65,6 @@ struct Scene final : GPU::GPUView
     GradientRamps ramps;
     std::optional<ShapeBatch> shapes;
 };
-
-bool sameImage(const eacp::Graphics::Image& a, const eacp::Graphics::Image& b)
-{
-    if (a.width() != b.width() || a.height() != b.height())
-        return false;
-
-    for (auto y = 0; y < a.height(); ++y)
-    {
-        for (auto x = 0; x < a.width(); ++x)
-        {
-            auto first = a.at(x, y);
-            auto second = b.at(x, y);
-
-            if (first.r != second.r || first.g != second.g || first.b != second.b
-                || first.a != second.a)
-                return false;
-        }
-    }
-
-    return true;
-}
 
 // Every primitive the batch has, with fractional edges, round corners and an
 // angled line, so a difference in any part of the shader shows.
@@ -133,7 +111,7 @@ auto tRecordsOnce = test("RetainedShapes/recordsOnceAndNotAgainWhenUnchanged") =
     check(scene.stats.instancesChanged == 0);
     check(scene.stats.retainedDraws == 1, "but it is still on the screen");
     check(isNearColor(second.at(20, 20), red));
-    check(sameImage(first, second));
+    check(first == second);
 };
 
 auto tVersionBump = test("RetainedShapes/recordsAgainWhenTheVersionChanges") = []
@@ -404,7 +382,7 @@ auto tAtlasGrowth = test("RetainedShapes/aRectSurvivesTheAtlasGrowing") = []
     auto after = scene.frame();
 
     check(runs == 1, "a block with no mask has nothing the atlas can move");
-    check(sameImage(before, after));
+    check(before == after);
 };
 
 auto tMatchesImmediate =
@@ -425,8 +403,8 @@ auto tMatchesImmediate =
 
     auto expected = immediate.frame();
 
-    check(sameImage(expected, retainedScene.frame()), "when recorded");
-    check(sameImage(expected, retainedScene.frame()), "and when drawn again");
+    check(expected == retainedScene.frame(), "when recorded");
+    check(expected == retainedScene.frame(), "and when drawn again");
 };
 
 auto tTranslatedMatchesImmediate =
@@ -453,7 +431,7 @@ auto tTranslatedMatchesImmediate =
         }
     };
 
-    check(sameImage(immediate.frame(), retainedScene.frame()));
+    check(immediate.frame() == retainedScene.frame());
 };
 
 auto tZoomKeepsEdges = test("RetainedShapes/aZoomedViewKeepsAOnePixelEdge") = []
@@ -593,7 +571,7 @@ auto tMinimumSize = test("RetainedShapes/aMinimumSizeKeepsATinyShapeOnScreen") =
         drawEverything(batch);
     };
 
-    check(sameImage(plain.frame(), floored.frame()));
+    check(plain.frame() == floored.frame());
 };
 
 // The retained path inside a GPUComponent: rendered into the component's own

@@ -73,13 +73,12 @@ Texture makeLevelled(TextureType kind,
                      int layers = 1,
                      int depth = 1)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = width;
-    descriptor.height = height;
-    descriptor.kind = kind;
-    descriptor.arrayLength = layers;
-    descriptor.volumeDepth = depth;
-    descriptor.mipLevels = levels;
+    auto descriptor = TextureDescriptor {.width = width,
+                                         .height = height,
+                                         .mipLevels = levels,
+                                         .kind = kind,
+                                         .arrayLength = layers,
+                                         .volumeDepth = depth};
 
     auto pixels = Vector<std::uint32_t> {};
     auto addLevel = [&](int slice, int level)
@@ -390,14 +389,12 @@ constexpr auto nearestCompare = TextureSampling {
 
 TextureDescriptor describeDepthTarget(TextureType kind, int layers = 1)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 4;
-    descriptor.height = 4;
-    descriptor.kind = kind;
-    descriptor.arrayLength = layers;
-    descriptor.renderTarget = true;
-    descriptor.sampleableDepth = true;
-    return descriptor;
+    return {.width = 4,
+            .height = 4,
+            .renderTarget = true,
+            .sampleableDepth = true,
+            .kind = kind,
+            .arrayLength = layers};
 }
 
 void prepareWriter(DepthWriter& writer)
@@ -748,9 +745,7 @@ auto tGather =
     if (!canTestCubeArrays())
         return;
 
-    auto quadDescriptor = TextureDescriptor {};
-    quadDescriptor.width = 2;
-    quadDescriptor.height = 2;
+    auto quadDescriptor = TextureDescriptor {.width = 2, .height = 2};
 
     const std::uint32_t quadTexels[] = {packRgba8(10, 110, 0),
                                         packRgba8(20, 120, 0),
@@ -795,9 +790,7 @@ auto tLoads = test("TextureFunctionDevice/loadReadsLevelsLayersAndImages") = []
     if (!hasDevice())
         return;
 
-    auto gridDescriptor = TextureDescriptor {};
-    gridDescriptor.width = 4;
-    gridDescriptor.height = 4;
+    auto gridDescriptor = TextureDescriptor {.width = 4, .height = 4};
 
     auto gridTexels = Vector<std::uint32_t> {};
 
@@ -850,11 +843,10 @@ auto tBias = test("TextureFunctionDevice/sampleBiasMovesTheDerivedLevel") = []
                    BlendMode::None,
                    pixelFormatFor(TextureFormat::RGBA32Float));
 
-    auto targetDescriptor = TextureDescriptor {};
-    targetDescriptor.width = biasSize;
-    targetDescriptor.height = biasSize;
-    targetDescriptor.format = TextureFormat::RGBA32Float;
-    targetDescriptor.renderTarget = true;
+    auto targetDescriptor = TextureDescriptor {.width = biasSize,
+                                               .height = biasSize,
+                                               .format = TextureFormat::RGBA32Float,
+                                               .renderTarget = true};
     auto target = Device::shared().makeTexture(targetDescriptor);
 
     for (auto bias = 0; bias < 3; ++bias)
@@ -968,11 +960,10 @@ auto tCube = test("TextureFunctionDevice/aDepthCubeReadsEachFace") = []
                    BlendMode::None,
                    pixelFormatFor(TextureFormat::RGBA32Float));
 
-    auto copyDescriptor = TextureDescriptor {};
-    copyDescriptor.width = 4;
-    copyDescriptor.height = 4;
-    copyDescriptor.format = TextureFormat::RGBA32Float;
-    copyDescriptor.renderTarget = true;
+    auto copyDescriptor = TextureDescriptor {.width = 4,
+                                             .height = 4,
+                                             .format = TextureFormat::RGBA32Float,
+                                             .renderTarget = true};
     auto copy = Device::shared().makeTexture(copyDescriptor);
 
     auto pixels = Vector<float> {};

@@ -28,22 +28,18 @@ inline Vector<Export> exportsOf(std::initializer_list<FilePath> files,
 
 inline const Export* findExport(const Vector<Export>& exports, std::string_view name)
 {
-    for (const auto& entry: exports)
-        if (entry.name == name)
-            return &entry;
-
-    return nullptr;
+    return EA::Vectors::findIf(
+        exports, [name](const Export& entry) { return entry.name == name; });
 }
 
 inline const Export* findExportMatching(const Vector<Export>& exports,
                                         std::string_view prefix,
                                         std::string_view suffix = {})
 {
-    for (const auto& entry: exports)
-        if (entry.name.starts_with(prefix) && entry.name.ends_with(suffix))
-            return &entry;
+    auto matches = [prefix, suffix](const Export& entry)
+    { return entry.name.starts_with(prefix) && entry.name.ends_with(suffix); };
 
-    return nullptr;
+    return EA::Vectors::findIf(exports, matches);
 }
 
 inline bool anyExportStartsWith(const Vector<Export>& exports,
@@ -78,11 +74,6 @@ inline bool mentionsAll(std::string_view text,
             return false;
 
     return true;
-}
-
-inline Bytes bytesOf(const std::string& text)
-{
-    return Bytes {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()};
 }
 
 // A COFF header for machine with no sections and no symbols: an empty object.

@@ -23,10 +23,9 @@ struct TabsHarness
     TabsHarness()
     {
         host.setBounds({0.f, 0.f, 300.f, 200.f});
-        host.setRootComponent(root);
 
-        root.setBounds({0.f, 0.f, 300.f, 200.f});
-        root.addAndMakeVisible(tabs);
+        host.root.setBounds({0.f, 0.f, 300.f, 200.f});
+        host.root.addAndMakeVisible(tabs);
 
         tabs.setBounds({0.f, 0.f, 300.f, 200.f});
 
@@ -41,14 +40,7 @@ struct TabsHarness
         };
     }
 
-    void click(Point position)
-    {
-        host.mouseDown(mouseAt(position));
-        host.mouseUp(mouseAt(position));
-    }
-
-    ComponentHost host;
-    Component root;
+    HostFor<Component> host;
 
     TabbedComponent tabs;
     Component first;
@@ -119,14 +111,14 @@ auto tTabsClickingATabSelectsIt =
 
     // Three tabs across three hundred points, so the middle one is the middle
     // hundred.
-    harness.click({150.f, 10.f});
+    click(harness.host, {150.f, 10.f});
 
     check(harness.tabs.getCurrentTabIndex() == 1);
     check(harness.changes == 1 && harness.lastChange == 1);
     check(harness.second.isVisible() && !harness.first.isVisible());
 
     // The one already showing is not a change.
-    harness.click({150.f, 10.f});
+    click(harness.host, {150.f, 10.f});
 
     check(harness.changes == 1);
 };

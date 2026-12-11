@@ -37,10 +37,8 @@ void report(const std::string& what, bool value)
 
 bool waitFor(const Flag& flag)
 {
-    for (auto waited = 0; waited < 5000 && !flag; ++waited)
-        eacp::Time::sleepMS(1);
-
-    return flag;
+    return eacp::Time::waitUntil(
+        [&] { return flag.load(); }, eacp::Time::MS {5000}, eacp::Time::MS {1});
 }
 
 void sleepThenSet(Flag& flag)

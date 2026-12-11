@@ -31,10 +31,7 @@ int entriesIn(const FilePath& directory)
 
 Response okResponse(const std::string& body)
 {
-    auto response = Response();
-    response.statusCode = 200;
-    response.content = body;
-    return response;
+    return eacp::HTTP::makePlainTextResponse(200, body);
 }
 
 // A server that hands out one body under one ETag and answers 304 to a
@@ -76,7 +73,7 @@ struct StaticFileServer
 
     std::string url(const std::string& file) const
     {
-        return baseUrl(server.boundPort()) + "/" + file;
+        return urlOf(server, "/" + file);
     }
 
     Server server;
@@ -296,16 +293,11 @@ auto tHttpError = test("OnlineResource/anHttpErrorLeavesNothingBehind") = []
     auto server = Server();
     check(server.listen(0,
                         [](const Request&)
-                        {
-                            auto response = Response();
-                            response.statusCode = 404;
-                            response.content = "nope";
-                            return response;
-                        }));
+                        { return eacp::HTTP::makePlainTextResponse(404, "nope"); }));
 
     auto directory = scratchDirectory("resource-404");
-    auto resource = OnlineResource {
-        {"Data", baseUrl(server.boundPort()) + "/missing.bin"}, directory};
+    auto resource =
+        OnlineResource {{"Data", urlOf(server, "/missing.bin")}, directory};
 
     auto result = fetchNow(resource);
     check(!result.ok);
@@ -357,7 +349,7 @@ auto tSecondFetchRefused =
 
 auto tDestroyedMidFetch = test("OnlineResource/destroyingMidFetchNeverResolves") = []
 {
-    auto gate = StallGate {};
+    auto gate = Gate {};
     auto options = ServerOptions {};
     options.threading = ServerThreadingMode::ThreadPool;
 
@@ -371,18 +363,16 @@ auto tDestroyedMidFetch = test("OnlineResource/destroyingMidFetchNeverResolves")
 
     auto directory = scratchDirectory("resource-destroyed");
     auto resource = std::make_unique<OnlineResource>(
-        OnlineResource::Info {"Data", baseUrl(server.boundPort()) + "/late.txt"},
-        directory);
+        OnlineResource::Info {"Data", urlOf(server, "/late.txt")}, directory);
 
     auto resolved = false;
     resource->start().then([&](OnlineResource::Result) { resolved = true; });
     resource.reset();
-    gate.release();
+    gate.open();
 
     auto barrierArrived = false;
     auto onBarrier = [&](const eacp::HTTP::Response&) { barrierArrived = true; };
-    eacp::HTTP::asyncRequest(Request(baseUrl(server.boundPort()) + "/after"),
-                             onBarrier);
+    eacp::HTTP::asyncRequest(Request(urlOf(server, "/after")), onBarrier);
 
     auto arrived = [&] { return barrierArrived; };
     check(eacp::Threads::runEventLoopUntil(arrived, eacp::Time::MS {5000}));
@@ -454,7 +444,7 @@ auto tFetchBlocking = test("OnlineResource/fetchBlocksUntilTheResourceIsOnDisk")
 
 auto tFetchTimesOut = test("OnlineResource/fetchThrowsAfterItsTimeout") = []
 {
-    auto gate = StallGate {};
+    auto gate = Gate {};
     auto serverOptions = ServerOptions {};
     serverOptions.threading = ServerThreadingMode::ThreadPool;
 
@@ -468,7 +458,7 @@ auto tFetchTimesOut = test("OnlineResource/fetchThrowsAfterItsTimeout") = []
 
     auto options = OnlineResource::Options {};
     options.info.name = "Late";
-    options.info.url = baseUrl(server.boundPort()) + "/late.txt";
+    options.info.url = urlOf(server, "/late.txt");
     const auto directory = scratchDirectory("resource-timeout");
     options.directory = directory;
     options.info.timeout = eacp::Time::MS {100};
@@ -498,7 +488,7 @@ auto tFetchTimesOut = test("OnlineResource/fetchThrowsAfterItsTimeout") = []
     check(!finished->error.empty());
     check(!exists(options.directory / "late.txt.part"));
 
-    gate.release();
+    gate.open();
     server.stop();
 };
 
@@ -515,7 +505,7 @@ auto tFetchThrowsOnFailure =
                         }));
 
     auto options = OnlineResource::Options {};
-    options.info.url = baseUrl(server.boundPort()) + "/missing.bin";
+    options.info.url = urlOf(server, "/missing.bin");
     const auto directory = scratchDirectory("resource-throws");
     options.directory = directory;
 

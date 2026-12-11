@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "Gate.h"
 
 using namespace nano;
 
@@ -341,13 +342,13 @@ auto tPoolTaskLaunchingDuringTheStopIsJoined =
         return;
 
     startEmpty();
-    auto started = std::atomic<bool> {false};
+    auto started = Gate {};
     auto launchedRan = std::atomic<bool> {false};
 
     ThreadPool::shared().submit(
         [&]
         {
-            started = true;
+            started.open();
             eacp::Time::sleepMS(50);
             eacp::Threads::launch(
                 [&]
@@ -357,8 +358,7 @@ auto tPoolTaskLaunchingDuringTheStopIsJoined =
                 });
         });
 
-    while (!started)
-        eacp::Time::sleepMS(1);
+    check(started.wait());
 
     runShutdownCallbacks();
 

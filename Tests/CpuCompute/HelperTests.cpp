@@ -1,6 +1,6 @@
-#include <NanoTest/NanoTest.h>
+#include "Common.h"
 
-#include <eacp/GPU/CpuCompute/CpuCompute.h>
+#include <NanoTest/NanoTest.h>
 
 #include <bit>
 #include <cmath>
@@ -11,6 +11,7 @@ using namespace nano;
 using namespace eacp;
 using namespace eacp::GPU;
 using namespace eacp::GPU::CpuCompute;
+using namespace CpuComputeTests;
 
 namespace HelperTests
 {
@@ -24,19 +25,9 @@ namespace
 {
 constexpr auto infinity = std::numeric_limits<double>::infinity();
 
-std::uint32_t bitsOf(float value)
-{
-    return std::bit_cast<std::uint32_t>(value);
-}
-
 float floatOf(std::uint32_t bits)
 {
     return std::bit_cast<float>(bits);
-}
-
-bool sameBits(float a, float b)
-{
-    return bitsOf(a) == bitsOf(b);
 }
 
 // A binary16 pattern's value from its fields. With `unbounded`, the all-ones
@@ -729,11 +720,6 @@ Vector<std::uint32_t> packingIntegers(int quads)
         values.add(k % 3u == 0u ? k * 2654435761u : (k & 0x1ffu) - 256u);
 
     return values;
-}
-
-bool refusedNaming(const Executor& executor, const char* name)
-{
-    return !executor.isValid() && Strings::contains(executor.reason(), name);
 }
 } // namespace
 

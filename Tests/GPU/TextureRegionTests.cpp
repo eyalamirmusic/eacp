@@ -77,10 +77,9 @@ Texture makeBlackTexture()
     for (auto& pixel: pixels)
         pixel = black;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = textureSize;
-    descriptor.height = textureSize;
-    descriptor.format = TextureFormat::RGBA8Unorm;
+    auto descriptor = TextureDescriptor {.width = textureSize,
+                                         .height = textureSize,
+                                         .format = TextureFormat::RGBA8Unorm};
 
     return Device::shared().makeTexture(descriptor, pixels);
 }

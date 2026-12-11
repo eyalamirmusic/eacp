@@ -135,11 +135,10 @@ Texture makeSupplied(int levels)
 {
     static auto pixels = redOverGreen(mipLevelCount(textureSize, textureSize));
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = textureSize;
-    descriptor.height = textureSize;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.mipLevels = levels;
+    auto descriptor = TextureDescriptor {.width = textureSize,
+                                         .height = textureSize,
+                                         .format = TextureFormat::RGBA8Unorm,
+                                         .mipLevels = levels};
 
     return Device::shared().makeTexture(descriptor, pixels.data());
 }
@@ -337,11 +336,11 @@ auto tRefusals = test("SuppliedMipChain/refusesWhatItCannotMean") = []
 
     static auto pixels = redOverGreen(mipLevelCount(textureSize, textureSize));
 
-    auto base = TextureDescriptor {};
-    base.width = textureSize;
-    base.height = textureSize;
-    base.format = TextureFormat::RGBA8Unorm;
-    base.mipLevels = mipLevelCount(textureSize, textureSize);
+    auto base =
+        TextureDescriptor {.width = textureSize,
+                           .height = textureSize,
+                           .format = TextureFormat::RGBA8Unorm,
+                           .mipLevels = mipLevelCount(textureSize, textureSize)};
 
     {
         auto both = base;

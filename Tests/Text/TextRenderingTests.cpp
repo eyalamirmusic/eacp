@@ -37,10 +37,8 @@ struct TextView final : GPU::GPUView
 
     bool build()
     {
-        auto request = FontRequest {};
-        request.family = defaultMonospaceFamily();
-        request.pointSize = 24.f;
-        request.scale = 1.f;
+        auto request = FontRequest {
+            .family = defaultMonospaceFamily(), .pointSize = 24.f, .scale = 1.f};
 
         if (!GlyphRasterizer {request}.isValid())
             return false;

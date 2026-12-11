@@ -1,8 +1,7 @@
+#include "Common.h"
 #include "CountingHeap.h"
 
 #include <NanoTest/NanoTest.h>
-
-#include <eacp/GPU/CpuCompute/CpuCompute.h>
 
 #include <array>
 #include <climits>
@@ -23,6 +22,7 @@ using namespace nano;
 using namespace eacp;
 using namespace eacp::GPU;
 using namespace eacp::GPU::CpuCompute;
+using namespace CpuComputeTests;
 
 namespace ControlFlowTests
 {
@@ -30,13 +30,6 @@ namespace
 {
 constexpr auto sentinel = 0xdeadbeefu;
 constexpr auto threadCount = 300;
-
-Vector<std::uint32_t> wordsOf(int count, std::uint32_t value)
-{
-    auto values = Vector<std::uint32_t> {};
-    values.resize(count, value);
-    return values;
-}
 
 // Seven clauses' worth of lanes: 0 alone, 1 and 4 together, 2 with a branch
 // of its own, and the default for the rest.
@@ -342,8 +335,8 @@ auto tSwitch = test("ControlFlow/eachLaneTakesItsOwnClauseOrTheDefault") = []
         auto executor = Executor {kernel, options};
         check(executor.isValid(), executor.reason());
 
-        auto output = wordsOf(threadCount, sentinel);
-        auto signedOutput = wordsOf(threadCount, sentinel);
+        auto output = makeUInts(threadCount, sentinel);
+        auto signedOutput = makeUInts(threadCount, sentinel);
 
         auto bindings = Bindings {};
         bindings.set(kernel.output, output);
@@ -371,10 +364,10 @@ auto tEarlyReturn =
         auto executor = Executor {kernel, options};
         check(executor.isValid(), executor.reason());
 
-        auto first = wordsOf(threadCount, sentinel);
-        auto second = wordsOf(threadCount, sentinel);
-        auto third = wordsOf(threadCount, sentinel);
-        auto fourth = wordsOf(threadCount, sentinel);
+        auto first = makeUInts(threadCount, sentinel);
+        auto second = makeUInts(threadCount, sentinel);
+        auto third = makeUInts(threadCount, sentinel);
+        auto fourth = makeUInts(threadCount, sentinel);
 
         auto bindings = Bindings {};
         bindings.set(kernel.first, first);
@@ -410,8 +403,8 @@ auto tBreakIf = test("ControlFlow/breakIfEndsEachLaneAfterItsContinuing") = []
         auto executor = Executor {kernel, options};
         check(executor.isValid(), executor.reason());
 
-        auto totals = wordsOf(threadCount, sentinel);
-        auto counters = wordsOf(threadCount, sentinel);
+        auto totals = makeUInts(threadCount, sentinel);
+        auto counters = makeUInts(threadCount, sentinel);
 
         auto bindings = Bindings {};
         bindings.set(kernel.totals, totals);
@@ -437,7 +430,7 @@ auto tForLoop = test("ControlFlow/aContinueInAForLoopStillRunsTheUpdate") = []
     auto executor = Executor {kernel};
     check(executor.isValid(), executor.reason());
 
-    auto output = wordsOf(threadCount, sentinel);
+    auto output = makeUInts(threadCount, sentinel);
     auto bindings = Bindings {};
     bindings.set(kernel.output, output);
     check(executor.dispatch(bindings, threadCount));
@@ -459,8 +452,8 @@ auto tNestedSwitch =
         auto executor = Executor {kernel, options};
         check(executor.isValid(), executor.reason());
 
-        auto totals = wordsOf(threadCount, sentinel);
-        auto counters = wordsOf(threadCount, sentinel);
+        auto totals = makeUInts(threadCount, sentinel);
+        auto counters = makeUInts(threadCount, sentinel);
 
         auto bindings = Bindings {};
         bindings.set(kernel.totals, totals);
@@ -505,7 +498,7 @@ auto tNoAllocation = test("ControlFlow/aDispatchAfterTheFirstAllocatesNothing") 
     auto words = Array<Vector<std::uint32_t>, 8> {};
 
     for (auto& array: words)
-        array = wordsOf(threadCount, 0u);
+        array = makeUInts(threadCount, 0u);
 
     auto nestedBindings = Bindings {};
     nestedBindings.set(nested.totals, words[0]);
