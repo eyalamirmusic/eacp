@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 
 #include "Common.h"
+#include "KeyForwarding.h"
 
 #include <eacp/Core/ObjC/ObjC.h>
 
@@ -9,35 +10,17 @@
 using namespace nano;
 using namespace eacp;
 using namespace eacp::Graphics;
+using KeyForwarding::isSpace;
+using KeyForwarding::pluginWindowOptions;
 
 namespace
 {
-struct KeyLog
+using KeyLog = KeyForwarding::KeyLog<uint16_t>;
+
+void recordKey(KeyLog* log, NSEvent* event)
 {
-    struct Entry
-    {
-        bool isDown = false;
-        uint16_t keyCode = 0;
-    };
-
-    void add(NSEvent* event)
-    {
-        entries.add({event.type == NSEventTypeKeyDown, event.keyCode});
-    }
-
-    int count(bool isDown, uint16_t keyCode) const
-    {
-        return entries.countIf([&](const Entry& entry)
-                               { return entry.isDown == isDown && entry.keyCode == keyCode; });
-    }
-
-    bool receivedOnePress(uint16_t keyCode) const
-    {
-        return count(true, keyCode) == 1 && count(false, keyCode) == 1;
-    }
-
-    Vector<Entry> entries;
-};
+    log->add(event.type == NSEventTypeKeyDown, event.keyCode);
+}
 
 NSEvent* reencoded(NSEvent* event)
 {
@@ -72,7 +55,7 @@ NSEvent* reencoded(NSEvent* event)
 
 - (void) receive:(NSEvent*) event
 {
-    self.log->add(event);
+    recordKey(self.log, event);
 
     if (self.bouncesLeft <= 0)
         return;
@@ -95,7 +78,7 @@ NSEvent* reencoded(NSEvent* event)
 
 - (void) keyDown:(NSEvent*) event
 {
-    self.log->add(event);
+    recordKey(self.log, event);
 
     if (self.passesUp)
         [super keyDown:event];
@@ -103,7 +86,7 @@ NSEvent* reencoded(NSEvent* event)
 
 - (void) keyUp:(NSEvent*) event
 {
-    self.log->add(event);
+    recordKey(self.log, event);
 
     if (self.passesUp)
         [super keyUp:event];
@@ -117,13 +100,13 @@ NSEvent* reencoded(NSEvent* event)
 @implementation RecordingTextView
 - (void) keyDown:(NSEvent*) event
 {
-    self.log->add(event);
+    recordKey(self.log, event);
     [super keyDown:event];
 }
 
 - (void) keyUp:(NSEvent*) event
 {
-    self.log->add(event);
+    recordKey(self.log, event);
     [super keyUp:event];
 }
 @end
@@ -146,7 +129,7 @@ NSEvent* reencoded(NSEvent* event)
     if (event.windowNumber != self.windowNumber)
         self.misaddressed = self.misaddressed + 1;
 
-    self.log->add(event);
+    recordKey(self.log, event);
 }
 
 - (void) makeKeyWindow
@@ -195,16 +178,6 @@ double nextTimestamp()
     static auto timestamp = [NSProcessInfo processInfo].systemUptime;
     timestamp += 1.0;
     return timestamp;
-}
-
-bool isSpace(const KeyEvent& key)
-{
-    return key.keyCode == KeyCode::Space;
-}
-
-WindowOptions pluginWindowOptions()
-{
-    return {.width = 300, .height = 200, .showInactive = true};
 }
 
 void showWithoutActivating(Window& window)

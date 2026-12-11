@@ -1,10 +1,4 @@
-#include <eacp/Core/Maths/Maths.h>
-#include <eacp/SVG/SVG.h>
-
-#include <NanoTest/NanoTest.h>
-
-#include <cmath>
-#include <string>
+#include "Common.h"
 
 // A gradient's colours are the easy half of it. The hard half is where it is
 // put, and there are two coordinate systems to get wrong.
@@ -29,25 +23,6 @@ namespace SVGGradientTests
 {
 namespace
 {
-constexpr auto tolerance = 0.001f;
-
-bool isNear(float a, float b)
-{
-    return Maths::nearlyEqual(a, b, tolerance);
-}
-
-bool isNear(const Graphics::Point& point, float x, float y)
-{
-    return isNear(point.x, x) && isNear(point.y, y);
-}
-
-SVG::SVGElement documentFrom(const std::string& markup)
-{
-    auto root = SVG::parseXML(markup);
-
-    return root.has_value() ? *root : SVG::SVGElement {};
-}
-
 // Where the gradient's own two ends land once everything has been composed,
 // which is the whole of what the placement has to get right.
 Graphics::Point endOf(const UI::Gradient& gradient, bool second)

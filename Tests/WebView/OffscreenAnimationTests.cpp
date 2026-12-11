@@ -69,7 +69,6 @@ struct AnimationFixture
 {
     WebView webView;
     Window window {};
-    bool ready = false;
     bool painted = false;
 
     explicit AnimationFixture(bool driveOffscreen)
@@ -78,12 +77,8 @@ struct AnimationFixture
         window.setContentView(webView);
         webView.setBounds({0.f, 0.f, 60.f, 40.f});
         webView.addScriptMessageHandler(
-            "ready", [this](const std::string&) { ready = true; });
-        webView.addScriptMessageHandler(
             "painted", [this](const std::string&) { painted = true; });
-        webView.loadHTML(animationPageHtml);
-        check(Threads::runEventLoopUntil([this] { return ready; },
-                                         firstNavigationTimeout));
+        loadUntilReady(webView, animationPageHtml);
     }
 
     // Waits for the rAF loop to land all three frames. Only for the cases that
@@ -104,13 +99,8 @@ struct AnimationFixture
         return options;
     }
 
-    std::string read(const std::string& script)
-    {
-        return webView.callJS(script).waitFor(webViewResultTimeout);
-    }
-
-    std::string centre() { return read("window.__centre()"); }
-    std::string frameCount() { return read("String(window.__frames)"); }
+    std::string centre() { return evaluate(webView, "window.__centre()"); }
+    std::string frameCount() { return evaluate(webView, "String(window.__frames)"); }
 };
 } // namespace
 
