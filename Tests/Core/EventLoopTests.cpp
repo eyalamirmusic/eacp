@@ -213,16 +213,12 @@ void keepFlooding(const std::shared_ptr<MessageFlood>& flood)
 auto tRunForReturnsWhileMessagesKeepArriving =
     test("EventLoop/runFor/returnsOnTimeWhileMessagesKeepArriving") = []
 {
-    using Clock = std::chrono::steady_clock;
-
     auto flood = std::make_shared<MessageFlood>();
     callAsync([flood] { keepFlooding(flood); });
 
-    auto start = Clock::now();
+    auto stopwatch = eacp::Time::Stopwatch {};
     eacp::Threads::getEventLoop().runFor(eacp::Time::MS {100});
-    auto elapsed =
-        std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start)
-            .count();
+    auto elapsed = stopwatch.elapsedMilliseconds();
 
     flood->stop = true;
     check(runEventLoopUntil([&] { return flood->finished; }, eacp::Time::MS {5000}));

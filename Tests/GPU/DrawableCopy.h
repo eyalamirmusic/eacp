@@ -12,12 +12,11 @@ inline eacp::GPU::Texture makeTexture(eacp::GPU::TextureFormat format,
                                       bool renderTarget = false,
                                       int samples = 1)
 {
-    auto descriptor = eacp::GPU::TextureDescriptor {};
-    descriptor.width = width;
-    descriptor.height = height;
-    descriptor.format = format;
-    descriptor.renderTarget = renderTarget;
-    descriptor.sampleCount = samples;
+    auto descriptor = eacp::GPU::TextureDescriptor {.width = width,
+                                                    .height = height,
+                                                    .format = format,
+                                                    .renderTarget = renderTarget,
+                                                    .sampleCount = samples};
     return eacp::GPU::Device::shared().makeTexture(descriptor);
 }
 

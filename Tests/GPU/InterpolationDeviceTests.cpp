@@ -240,41 +240,35 @@ using BytePixels = Array<unsigned char, msaaPixelCount * 4>;
 
 Texture makeFloatTarget()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::RGBA32Float;
-    descriptor.renderTarget = true;
+    auto descriptor = TextureDescriptor {.width = targetSize,
+                                         .height = targetSize,
+                                         .format = TextureFormat::RGBA32Float,
+                                         .renderTarget = true};
     return Device::shared().makeTexture(descriptor);
 }
 
 Texture makeMultisampledTarget()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = msaaSize;
-    descriptor.height = msaaSize;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.renderTarget = true;
-    descriptor.sampleCount = samples;
+    auto descriptor = TextureDescriptor {.width = msaaSize,
+                                         .height = msaaSize,
+                                         .format = TextureFormat::RGBA8Unorm,
+                                         .renderTarget = true,
+                                         .sampleCount = samples};
     return Device::shared().makeTexture(descriptor);
 }
 
 RenderPipelineDescriptor
     describeFloatPipeline(PrimitiveTopology topology = PrimitiveTopology::Triangles)
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.sampleCount = 1;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA32Float);
-    descriptor.topology = topology;
-    return descriptor;
+    return {.colorFormat = pixelFormatFor(TextureFormat::RGBA32Float),
+            .topology = topology,
+            .sampleCount = 1};
 }
 
 RenderPipelineDescriptor describeMultisampledPipeline()
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.sampleCount = samples;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
-    return descriptor;
+    return {.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm),
+            .sampleCount = samples};
 }
 
 template <typename Program>

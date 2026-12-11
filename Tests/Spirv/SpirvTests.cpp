@@ -4,9 +4,8 @@
 #include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/Utils/Strings.h>
+#include <eacp/Core/Utils/Time.h>
 #include <eacp/GPU/Spirv/SpirvCompiler.h>
-
-#include <chrono>
 
 using namespace nano;
 using namespace eacp::GPU::Spirv;
@@ -47,13 +46,13 @@ void checkIsSpirvModule(const CompileResult& result)
 
 double millisecondsToCompile(Stage stage, const std::string& source)
 {
-    const auto start = std::chrono::steady_clock::now();
+    const auto stopwatch = eacp::Time::Stopwatch {};
     const auto result = compileGlsl(stage, source);
-    const auto elapsed = std::chrono::steady_clock::now() - start;
+    const auto elapsed = stopwatch.elapsedMilliseconds();
 
     check(result.succeeded());
 
-    return std::chrono::duration<double, std::milli> {elapsed}.count();
+    return elapsed;
 }
 } // namespace
 
@@ -158,14 +157,13 @@ auto tCompileTimings = test("Spirv/compileTimings") = []
     const auto source = texturedQuadSource();
     const auto first = millisecondsToCompile(Stage::Vertex, source);
 
-    auto steady = 0.0;
-    constexpr auto steadyRuns = 20;
+    auto steady = eacp::Time::Samples {};
 
-    for (auto run = 0; run < steadyRuns; ++run)
-        steady += millisecondsToCompile(Stage::Fragment, source);
+    for (auto run = 0; run < 20; ++run)
+        steady.add(millisecondsToCompile(Stage::Fragment, source));
 
-    eacp::LOGF("Spirv: first compile in this process {:.3f} ms, steady state "
-               "{:.3f} ms per stage",
+    eacp::LOGF("Spirv: first compile in this process {:.3f} ms, steady state per "
+               "stage {}",
                first,
-               steady / steadyRuns);
+               steady.describe());
 };

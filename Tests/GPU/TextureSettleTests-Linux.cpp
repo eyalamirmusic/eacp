@@ -10,10 +10,7 @@ namespace
 {
 TextureDescriptor unwritten(int size)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = size;
-    descriptor.height = size;
-    return descriptor;
+    return {.width = size, .height = size};
 }
 } // namespace
 

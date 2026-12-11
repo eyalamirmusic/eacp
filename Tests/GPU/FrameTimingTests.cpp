@@ -314,11 +314,10 @@ struct LoopShader final : ShaderProgram
 
 Texture makeWorkTarget()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 256;
-    descriptor.height = 256;
-    descriptor.format = TextureFormat::BGRA8Unorm;
-    descriptor.renderTarget = true;
+    auto descriptor = TextureDescriptor {.width = 256,
+                                         .height = 256,
+                                         .format = TextureFormat::BGRA8Unorm,
+                                         .renderTarget = true};
     return Device::shared().makeTexture(descriptor);
 }
 

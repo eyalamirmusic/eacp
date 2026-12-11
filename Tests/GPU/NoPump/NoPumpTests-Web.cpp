@@ -231,19 +231,18 @@ auto pRefusedObjects = NoPump::prelude(
         state.acceptedKernel.emplace(
             device.makeComputePipeline(*state.workingKernelLibrary));
 
-        auto drawing = RenderPipelineDescriptor {};
-        drawing.library = &*state.brokenDrawingLibrary;
+        auto drawing =
+            RenderPipelineDescriptor {.library = &*state.brokenDrawingLibrary};
         state.refusedDrawing.emplace(device.makeRenderPipeline(drawing));
 
-        auto oversized = TextureDescriptor {};
-        oversized.width =
-            static_cast<int>(webgpuContext().getLimits().maxTextureDimension2D) + 1;
-        oversized.height = 1;
+        auto oversized = TextureDescriptor {
+            .width =
+                static_cast<int>(webgpuContext().getLimits().maxTextureDimension2D)
+                + 1,
+            .height = 1};
         state.oversizedTexture.emplace(device.makeTexture(oversized));
 
-        auto ordinary = TextureDescriptor {};
-        ordinary.width = 4;
-        ordinary.height = 4;
+        auto ordinary = TextureDescriptor {.width = 4, .height = 4};
         state.ordinaryTexture.emplace(device.makeTexture(ordinary));
 
         state.acceptedAtFirst = state.brokenKernelLibrary->isValid()
@@ -306,20 +305,17 @@ auto tLackedFeatures =
                        TextureFormat::RG16Unorm,
                        TextureFormat::RGBA16Unorm})
     {
-        auto descriptor = TextureDescriptor {};
-        descriptor.width = 4;
-        descriptor.height = 4;
-        descriptor.format = format;
+        auto descriptor =
+            TextureDescriptor {.width = 4, .height = 4, .format = format};
 
         check(!Device::shared().makeTexture(descriptor).isValid(),
               "a 16-bit unorm texture is valid without texture-formats-tier1");
     }
 
-    auto target = TextureDescriptor {};
-    target.width = 4;
-    target.height = 4;
-    target.format = TextureFormat::RG11B10Float;
-    target.renderTarget = true;
+    auto target = TextureDescriptor {.width = 4,
+                                     .height = 4,
+                                     .format = TextureFormat::RG11B10Float,
+                                     .renderTarget = true};
 
     check(!Device::shared().makeTexture(target).isValid(),
           "an RG11B10 render target is valid without rg11b10ufloat-renderable");
@@ -370,9 +366,7 @@ auto tReadbackRefused = test("NoPump/theDeviceSaysItCannotReadBack") = []
     for (auto byte: into)
         check(byte == 0xEE, "a refused Buffer::read wrote into dst");
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 2;
+    auto descriptor = TextureDescriptor {.width = 2, .height = 2};
     auto texture = device.makeTexture(descriptor);
     auto pixels = std::array<std::uint8_t, 16> {};
     pixels.fill(0xEE);

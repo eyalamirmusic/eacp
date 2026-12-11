@@ -5,7 +5,6 @@
 #include <emscripten/em_js.h>
 #include <emscripten/emscripten.h>
 
-#include <chrono>
 #include <functional>
 
 using namespace nano;
@@ -52,12 +51,6 @@ void runFromBrowser(std::function<void()> body)
     eacpTestEnterFromBrowser();
 }
 
-double millisecondsSince(std::chrono::steady_clock::time_point start)
-{
-    auto elapsed = std::chrono::steady_clock::now() - start;
-    return std::chrono::duration<double, std::milli>(elapsed).count();
-}
-
 auto tRunForIsRefused = test("BrowserCallback/runForReturnsAtOnce") = []
 {
     auto returned = false;
@@ -67,9 +60,9 @@ auto tRunForIsRefused = test("BrowserCallback/runForReturnsAtOnce") = []
     runFromBrowser(
         [&]
         {
-            auto start = std::chrono::steady_clock::now();
+            auto stopwatch = Time::Stopwatch {};
             stopped = runEventLoopFor(Time::MS {200});
-            waited = millisecondsSince(start);
+            waited = stopwatch.elapsedMilliseconds();
             returned = true;
         });
 
@@ -115,9 +108,9 @@ auto tUntilIsRefused = test("BrowserCallback/runEventLoopUntilGivesUp") = []
     runFromBrowser(
         [&]
         {
-            auto start = std::chrono::steady_clock::now();
+            auto stopwatch = Time::Stopwatch {};
             met = runEventLoopUntil([] { return false; }, Time::MS {200});
-            waited = millisecondsSince(start);
+            waited = stopwatch.elapsedMilliseconds();
             returned = true;
         });
 
@@ -162,8 +155,8 @@ auto tPumpBeneathStillWaits = test("BrowserCallback/thePumpBeneathStillWaits") =
 
     check(runEventLoopUntil([&] { return returned; }, bound));
 
-    auto start = std::chrono::steady_clock::now();
+    auto stopwatch = Time::Stopwatch {};
     check(!runEventLoopFor(Time::MS {60}));
-    check(millisecondsSince(start) >= 50.0);
+    check(stopwatch.elapsedMilliseconds() >= 50.0);
 };
 } // namespace BrowserCallbackTests

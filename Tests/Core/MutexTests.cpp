@@ -18,12 +18,6 @@ using namespace eacp::Threads;
 constexpr auto contendingThreads = 4;
 constexpr auto incrementsPerThread = 20000;
 
-long long elapsedMillisecondsSince(std::chrono::steady_clock::time_point start)
-{
-    auto elapsed = std::chrono::steady_clock::now() - start;
-    return std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
-}
-
 template <typename Work>
 void runOnThreads(int count, Work work)
 {
@@ -248,15 +242,15 @@ auto tWaitForTimesOut = test("ConditionVariable/waitForTimesOut") = []
     auto mutex = Mutex {};
     auto condition = ConditionVariable {};
     auto lock = ScopedLock(mutex);
-    auto start = std::chrono::steady_clock::now();
+    auto stopwatch = Time::Stopwatch {};
 
     auto timedOut = false;
 
-    while (!timedOut && elapsedMillisecondsSince(start) < 1000)
+    while (!timedOut && stopwatch.elapsedMilliseconds() < 1000)
         timedOut = !condition.waitFor(lock, Time::MS {20});
 
     check(timedOut);
-    check(elapsedMillisecondsSince(start) >= 20);
+    check(stopwatch.elapsedMilliseconds() >= 20);
     check(lock.ownsLock());
 };
 
@@ -291,11 +285,11 @@ auto tPredicateTimesOut = test("ConditionVariable/waitForPredicateTimesOut") = [
     auto mutex = Mutex {};
     auto condition = ConditionVariable {};
     auto lock = ScopedLock(mutex);
-    auto start = std::chrono::steady_clock::now();
+    auto stopwatch = Time::Stopwatch {};
 
     check(!condition.waitFor(lock, Time::MS {30}, [] { return false; }));
 
-    auto elapsed = elapsedMillisecondsSince(start);
+    auto elapsed = stopwatch.elapsedMilliseconds();
     check(elapsed >= 30);
     check(elapsed < 5000);
 };
@@ -318,14 +312,14 @@ auto tPredicateDeadline =
                               }
                           }};
 
-    auto start = std::chrono::steady_clock::now();
+    auto stopwatch = Time::Stopwatch {};
 
     {
         auto lock = ScopedLock(mutex);
         check(!condition.waitFor(lock, Time::MS {100}, [] { return false; }));
     }
 
-    auto elapsed = elapsedMillisecondsSince(start);
+    auto elapsed = stopwatch.elapsedMilliseconds();
     stop = true;
     nudger.join();
 

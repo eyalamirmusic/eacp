@@ -29,9 +29,8 @@ constexpr auto snapViewHeight = 64.f;
 
 bool fontAvailable()
 {
-    auto request = FontRequest {};
-    request.family = defaultMonospaceFamily();
-    request.pointSize = 24.f;
+    auto request =
+        FontRequest {.family = defaultMonospaceFamily(), .pointSize = 24.f};
 
     return GlyphRasterizer {request}.isValid();
 }
@@ -323,9 +322,7 @@ constexpr const char* proportionalMeasuringFamily()
 
 bool familyResolves(const char* family)
 {
-    auto request = FontRequest {};
-    request.family = family;
-    request.pointSize = 15.f;
+    auto request = FontRequest {.family = family, .pointSize = 15.f};
 
     return GlyphRasterizer {request}.isValid();
 }

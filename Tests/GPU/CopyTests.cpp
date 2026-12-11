@@ -65,10 +65,8 @@ Vector<std::uint32_t> texels(int count, int level = 0, int face = 0)
 
 Texture makeTexture(const void* pixels, int width = size, bool renderTarget = false)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = width;
-    descriptor.height = width;
-    descriptor.renderTarget = renderTarget;
+    auto descriptor = TextureDescriptor {
+        .width = width, .height = width, .renderTarget = renderTarget};
 
     return Device::shared().makeTexture(descriptor, pixels);
 }
@@ -218,11 +216,8 @@ auto tCopyMipLevel = test("Copy/levelOneToLevelOne") = []
 
     auto describe = [&]
     {
-        auto descriptor = TextureDescriptor {};
-        descriptor.width = width;
-        descriptor.height = width;
-        descriptor.mipLevels = levels;
-        return descriptor;
+        return TextureDescriptor {
+            .width = width, .height = width, .mipLevels = levels};
     };
 
     auto source = Device::shared().makeTexture(describe(), chain.data());
@@ -257,13 +252,7 @@ auto tCopyCubeFace = test("Copy/aCubeFaceToAnotherFace") = []
     }
 
     auto describe = []
-    {
-        auto descriptor = TextureDescriptor {};
-        descriptor.width = size;
-        descriptor.height = size;
-        descriptor.cube = true;
-        return descriptor;
-    };
+    { return TextureDescriptor {.width = size, .height = size, .cube = true}; };
 
     auto source = Device::shared().makeTexture(describe(), faces.data());
     auto destination = Device::shared().makeTexture(describe(), zeros.data());
@@ -504,10 +493,8 @@ auto tCopyRefusals = test("Copy/badCopiesAreRefused") = []
     auto destination = makeZeroTexture();
     auto larger = makeZeroTexture(size * 2);
 
-    auto floatDescriptor = TextureDescriptor {};
-    floatDescriptor.width = size;
-    floatDescriptor.height = size;
-    floatDescriptor.format = TextureFormat::R32Float;
+    auto floatDescriptor = TextureDescriptor {
+        .width = size, .height = size, .format = TextureFormat::R32Float};
     auto floats = Device::shared().makeTexture(floatDescriptor);
 
     auto buffer = makeBuffer(texels(8));

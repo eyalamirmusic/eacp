@@ -48,10 +48,7 @@ struct ParentRecorder final : View
 
 MouseEvent pointerEvent(MouseEventType type, Point position)
 {
-    auto event = MouseEvent {};
-    event.type = type;
-    event.pos = position;
-    return event;
+    return {.pos = position, .type = type};
 }
 } // namespace
 

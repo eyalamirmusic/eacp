@@ -103,12 +103,10 @@ struct TwoPassView final : GPUView
 
     static TextureDescriptor describe(TextureFormat format)
     {
-        auto descriptor = TextureDescriptor {};
-        descriptor.width = targetSize;
-        descriptor.height = targetSize;
-        descriptor.format = format;
-        descriptor.renderTarget = true;
-        return descriptor;
+        return {.width = targetSize,
+                .height = targetSize,
+                .format = format,
+                .renderTarget = true};
     }
 
     void render(Frame& frame) override
@@ -147,9 +145,7 @@ auto tPlainTextureIsNotATarget = test("RenderTarget/aPlainTextureIsNotOne") = []
     if (!Device::shared().isValid())
         return;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
+    auto descriptor = TextureDescriptor {.width = targetSize, .height = targetSize};
 
     auto plain = Device::shared().makeTexture(descriptor);
 
