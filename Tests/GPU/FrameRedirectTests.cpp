@@ -41,12 +41,11 @@ Graphics::Image runFrame(const std::function<void(Frame&)>& draw)
 
 Texture makeTarget(int width, int height, int samples = 1, bool renderTarget = true)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = width;
-    descriptor.height = height;
-    descriptor.format = TextureFormat::BGRA8Unorm;
-    descriptor.renderTarget = renderTarget;
-    descriptor.sampleCount = samples;
+    auto descriptor = TextureDescriptor {.width = width,
+                                         .height = height,
+                                         .format = TextureFormat::BGRA8Unorm,
+                                         .renderTarget = renderTarget,
+                                         .sampleCount = samples};
     return Device::shared().makeTexture(descriptor);
 }
 

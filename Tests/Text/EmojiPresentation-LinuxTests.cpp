@@ -26,12 +26,7 @@ constexpr const char* presentationFamily()
 
 FontRequest presentationRequest()
 {
-    auto request = FontRequest {};
-    request.family = presentationFamily();
-    request.pointSize = 32.f;
-    request.scale = 1.f;
-
-    return request;
+    return {.family = presentationFamily(), .pointSize = 32.f, .scale = 1.f};
 }
 
 bool hasPresentationFamily(const GlyphRasterizer& rasterizer)

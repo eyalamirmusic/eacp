@@ -10,23 +10,11 @@ using namespace VideoTests;
 
 namespace
 {
-// Small and short: these tests are about the platform decoder agreeing with the
-// platform encoder, not about throughput.
-Video::SyntheticClipOptions testClipOptions()
-{
-    auto options = Video::SyntheticClipOptions {};
-    options.width = 320;
-    options.height = 240;
-    options.fps = 10;
-    options.duration = 1.6; // 16 frames, two full turns of the colour cycle
-    return options;
-}
-
 // Encodes the clip once for the whole file rather than per test — it is the
 // slow part, and every test here wants the same one.
 const FilePath& testClip()
 {
-    static const auto path = Video::cachedSyntheticClip(testClipOptions());
+    static const auto path = Video::cachedSyntheticClip(smallTestClip());
     return path;
 }
 
@@ -91,7 +79,7 @@ auto tDecodesEveryFrame = test("Decoder/decodesEveryFrameInOrder") = []
         ++count;
     }
 
-    check(count == Video::syntheticFrameCount(testClipOptions()));
+    check(count == Video::syntheticFrameCount(smallTestClip()));
 };
 
 // The decoded pixels are the ones that were encoded: frame N carries the colour
@@ -151,7 +139,7 @@ auto tMissingFile = test("Decoder/missingFileFailsToOpen") = []
 // The container is the only witness that does not need an audio decoder.
 auto tWritesAudioTrack = test("Encoder/writesAudioTrackBesideVideo") = []
 {
-    auto options = testClipOptions();
+    auto options = smallTestClip();
     options.audio = Video::AudioSpec {};
 
     auto path = Video::cachedSyntheticClip(options);

@@ -54,20 +54,17 @@ using eacp::Graphics::packRgba8;
 
 Texture makeTarget()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::RGBA32Float;
-    descriptor.renderTarget = true;
+    auto descriptor = TextureDescriptor {.width = targetSize,
+                                         .height = targetSize,
+                                         .format = TextureFormat::RGBA32Float,
+                                         .renderTarget = true};
     return Device::shared().makeTexture(descriptor);
 }
 
 // Texel 0 lifts the vertices on the left edge, texel 1 those on the right.
 Texture makeHeights(int left, int right)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 1;
+    auto descriptor = TextureDescriptor {.width = 2, .height = 1};
 
     const std::uint32_t texels[] = {packRgba8(left, 0, 0), packRgba8(right, 0, 0)};
     return Device::shared().makeTexture(descriptor, texels);

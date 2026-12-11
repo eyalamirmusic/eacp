@@ -119,17 +119,15 @@ auto tFormatTargetDraws = test("FormatTarget/aPassDrawsIntoEachFormat") = []
             && !Device::shared().supportsRenderTarget(target.format))
             continue;
 
-        auto descriptor = TextureDescriptor {};
-        descriptor.width = targetSize;
-        descriptor.height = targetSize;
-        descriptor.format = target.format;
-        descriptor.renderTarget = true;
+        auto descriptor = TextureDescriptor {.width = targetSize,
+                                             .height = targetSize,
+                                             .format = target.format,
+                                             .renderTarget = true};
 
         auto texture = Device::shared().makeTexture(descriptor);
 
-        auto pipelineDescriptor = RenderPipelineDescriptor {};
-        pipelineDescriptor.library = &library;
-        pipelineDescriptor.colorFormat = pixelFormatFor(target.format);
+        auto pipelineDescriptor = RenderPipelineDescriptor {
+            .library = &library, .colorFormat = pixelFormatFor(target.format)};
         pipelineDescriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
         pipelineDescriptor.vertexLayout.stride = sizeof(PositionVertex);
 

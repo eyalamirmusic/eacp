@@ -159,23 +159,19 @@ struct ValueShader final : ShaderProgram
 
 TextureDescriptor describeScene()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.renderTarget = true;
-    descriptor.sampleableDepth = true;
-    return descriptor;
+    return {.width = targetSize,
+            .height = targetSize,
+            .format = TextureFormat::RGBA8Unorm,
+            .renderTarget = true,
+            .sampleableDepth = true};
 }
 
 TextureDescriptor describeFloatTarget()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::R32Float;
-    descriptor.renderTarget = true;
-    return descriptor;
+    return {.width = targetSize,
+            .height = targetSize,
+            .format = TextureFormat::R32Float,
+            .renderTarget = true};
 }
 
 constexpr auto pixelCount = targetSize * targetSize;
@@ -311,10 +307,8 @@ auto tTargetReportsSampleableDepth =
     if (!Device::shared().isValid())
         return;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.renderTarget = true;
+    auto descriptor = TextureDescriptor {
+        .width = targetSize, .height = targetSize, .renderTarget = true};
 
     auto plain = Device::shared().makeTexture(descriptor);
 
@@ -346,10 +340,8 @@ auto tSampleableDepthNeedsARenderTarget =
     if (!Device::shared().isValid())
         return;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.sampleableDepth = true;
+    auto descriptor = TextureDescriptor {
+        .width = targetSize, .height = targetSize, .sampleableDepth = true};
 
     auto plain = Device::shared().makeTexture(descriptor);
 

@@ -300,9 +300,7 @@ auto tPrepareHits = test("ShaderWarmUp/aPrepareAfterwardsFindsTheLibrary") = []
 
 RenderPipelineDescriptor tintPipeline()
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.sampleCount = 1;
-    return descriptor;
+    return {.sampleCount = 1};
 }
 
 auto tBuildsPipelinesOnMetal =

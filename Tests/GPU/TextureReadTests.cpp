@@ -84,12 +84,10 @@ struct FlatShader final : ShaderProgram
 
 TextureDescriptor describeTarget()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.renderTarget = true;
-    return descriptor;
+    return {.width = targetSize,
+            .height = targetSize,
+            .format = TextureFormat::RGBA8Unorm,
+            .renderTarget = true};
 }
 
 // Draws into a target, flushes, and reads the target back - all inside one
@@ -176,9 +174,7 @@ auto tReadReturnsWhatWasUploaded = test("TextureRead/returnsWhatWasUploaded") = 
         pixels[i * 4 + 3] = 255;
     }
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
+    auto descriptor = TextureDescriptor {.width = targetSize, .height = targetSize};
 
     auto texture = Device::shared().makeTexture(descriptor, pixels.data());
 
@@ -205,9 +201,7 @@ auto tReadHonoursRegionAndStride = test("TextureRead/honoursRegionAndStride") = 
         pixels[i * 4 + 3] = 255;
     }
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
+    auto descriptor = TextureDescriptor {.width = targetSize, .height = targetSize};
 
     auto texture = Device::shared().makeTexture(descriptor, pixels.data());
 
@@ -239,9 +233,7 @@ auto tReadRefusesAnOutOfBoundsRegion =
     if (!Device::shared().isValid())
         return;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
+    auto descriptor = TextureDescriptor {.width = targetSize, .height = targetSize};
 
     auto texture = Device::shared().makeTexture(descriptor);
 

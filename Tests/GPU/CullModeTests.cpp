@@ -103,9 +103,8 @@ struct CullView final : GPUView
     {
         setSampleCount(1);
 
-        auto descriptor = RenderPipelineDescriptor {};
-        descriptor.sampleCount = sampleCount();
-        descriptor.cullMode = modeToUse;
+        auto descriptor = RenderPipelineDescriptor {.sampleCount = sampleCount(),
+                                                    .cullMode = modeToUse};
 
         front.color = Array {1.f, 0.f, 0.f, 1.f};
         front.setVertices(frontQuad);
@@ -219,9 +218,8 @@ auto tCullDoesNotLeakBetweenPipelines =
         {
             setSampleCount(1);
 
-            auto culling = RenderPipelineDescriptor {};
-            culling.sampleCount = sampleCount();
-            culling.cullMode = CullMode::Back;
+            auto culling = RenderPipelineDescriptor {.sampleCount = sampleCount(),
+                                                     .cullMode = CullMode::Back};
 
             // Culled away entirely: a back face under back culling. It is here
             // to leave a cull mode behind, not to be seen.
@@ -229,8 +227,7 @@ auto tCullDoesNotLeakBetweenPipelines =
             culled.setVertices(backQuad);
             culled.prepare(culling);
 
-            auto plain = RenderPipelineDescriptor {};
-            plain.sampleCount = sampleCount();
+            auto plain = RenderPipelineDescriptor {.sampleCount = sampleCount()};
 
             // The same back-facing geometry with no culling. It must appear.
             kept.color = Array {0.f, 1.f, 0.f, 1.f};

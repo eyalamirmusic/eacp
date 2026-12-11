@@ -176,10 +176,8 @@ Texture quadrantTexture()
     const unsigned char pixels[] = {
         255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255};
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 2;
-    descriptor.format = TextureFormat::RGBA8Unorm;
+    auto descriptor = TextureDescriptor {
+        .width = 2, .height = 2, .format = TextureFormat::RGBA8Unorm};
 
     return Device::shared().makeTexture(descriptor, pixels);
 }
@@ -686,17 +684,11 @@ std::array<float, 4> drawAttribute(const ShaderLibrary& library,
 
     auto quad = Device::shared().makeBuffer(vertices.data(), sizeof(vertices));
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = attributeTargetSize;
-    descriptor.height = attributeTargetSize;
-    descriptor.format = TextureFormat::RGBA32Float;
-    descriptor.renderTarget = true;
+    auto descriptor = TextureDescriptor {.width = attributeTargetSize, .height = attributeTargetSize, .format = TextureFormat::RGBA32Float, .renderTarget = true};
 
     auto texture = Device::shared().makeTexture(descriptor);
 
-    auto pipelineDescriptor = RenderPipelineDescriptor {};
-    pipelineDescriptor.library = &library;
-    pipelineDescriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA32Float);
+    auto pipelineDescriptor = RenderPipelineDescriptor {.library = &library, .colorFormat = pixelFormatFor(TextureFormat::RGBA32Float)};
     pipelineDescriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
     pipelineDescriptor.vertexLayout.attribute(
         entry.format, (int) offsetof(AttributeVertex, value));

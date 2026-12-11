@@ -119,10 +119,8 @@ Texture makeTwoTexelTexture()
 {
     static std::uint32_t pixels[] = {red, green};
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 1;
-    descriptor.format = TextureFormat::RGBA8Unorm;
+    auto descriptor = TextureDescriptor {
+        .width = 2, .height = 1, .format = TextureFormat::RGBA8Unorm};
 
     return Device::shared().makeTexture(descriptor, pixels);
 }

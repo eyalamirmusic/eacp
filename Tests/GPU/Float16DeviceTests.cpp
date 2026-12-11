@@ -445,20 +445,16 @@ struct SumKernel final : ComputeProgram
 
 TextureDescriptor describeFloatTarget()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::R32Float;
-    descriptor.renderTarget = true;
-    return descriptor;
+    return {.width = targetSize,
+            .height = targetSize,
+            .format = TextureFormat::R32Float,
+            .renderTarget = true};
 }
 
 RenderPipelineDescriptor describeFloatPipeline()
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.sampleCount = 1;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::R32Float);
-    return descriptor;
+    return {.colorFormat = pixelFormatFor(TextureFormat::R32Float),
+            .sampleCount = 1};
 }
 
 struct FrameRunner final : GPUView

@@ -52,12 +52,7 @@ void runTests()
 
 Text::FontRequest uiFontRequest()
 {
-    auto request = Text::FontRequest {};
-    request.family = "Segoe UI";
-    request.pointSize = 16.f;
-    request.scale = 1.f;
-
-    return request;
+    return {.family = "Segoe UI", .pointSize = 16.f, .scale = 1.f};
 }
 
 Graphics::Font uiFont()

@@ -98,12 +98,7 @@ constexpr const char* weightedFamily()
 
 FontRequest requestFor(const char* family, float pointSize = 32.f)
 {
-    auto request = FontRequest {};
-    request.family = family;
-    request.pointSize = pointSize;
-    request.scale = 1.f;
-
-    return request;
+    return {.family = family, .pointSize = pointSize, .scale = 1.f};
 }
 
 // The platform has the family itself, not a substitute for it.

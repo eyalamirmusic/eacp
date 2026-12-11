@@ -15,19 +15,9 @@ namespace
 // The same small clip RoundTripTests uses: what the Media Foundation /
 // AVFoundation encoder actually writes, as opposed to the hand-built
 // structures below, which pin down every byte.
-Video::SyntheticClipOptions demuxClipOptions()
-{
-    auto options = Video::SyntheticClipOptions {};
-    options.width = 320;
-    options.height = 240;
-    options.fps = 10;
-    options.duration = 1.6;
-    return options;
-}
-
 const FilePath& demuxTestClip()
 {
-    static const auto path = Video::cachedSyntheticClip(demuxClipOptions());
+    static const auto path = Video::cachedSyntheticClip(VideoTests::smallTestClip());
     return path;
 }
 
@@ -501,7 +491,7 @@ auto tSampleCount = test("Mp4Demuxer/sampleCountMatchesEncoder") = []
     auto demuxer = Video::Mp4Demuxer {};
     check(demuxer.open(demuxTestClip()));
     check(demuxer.samples().size()
-          == Video::syntheticFrameCount(demuxClipOptions()));
+          == Video::syntheticFrameCount(VideoTests::smallTestClip()));
 };
 
 // Decode times rise monotonically and the durations add up to the clip

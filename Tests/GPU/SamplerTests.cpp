@@ -64,9 +64,8 @@ constexpr QuadVertex fullQuad[] = {
 
 RenderPipeline makeQuadPipeline(const ShaderLibrary& library, int sampleCount)
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.sampleCount = sampleCount;
+    auto descriptor =
+        RenderPipelineDescriptor {.library = &library, .sampleCount = sampleCount};
     descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
     descriptor.vertexLayout.attribute(VertexFormat::Float2, 8);
     descriptor.vertexLayout.stride = sizeof(QuadVertex);
@@ -85,10 +84,8 @@ Texture makeTwoByTwoTexture()
 {
     static std::uint32_t pixels[] = {red, green, blue, white};
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 2;
-    descriptor.format = TextureFormat::RGBA8Unorm;
+    auto descriptor = TextureDescriptor {
+        .width = 2, .height = 2, .format = TextureFormat::RGBA8Unorm};
 
     return Device::shared().makeTexture(descriptor, pixels);
 }
@@ -540,13 +537,11 @@ struct DepthWriter final : ShaderProgram
 
 TextureDescriptor describeDepthScene()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = depthTargetSize;
-    descriptor.height = depthTargetSize;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.renderTarget = true;
-    descriptor.sampleableDepth = true;
-    return descriptor;
+    return {.width = depthTargetSize,
+            .height = depthTargetSize,
+            .format = TextureFormat::RGBA8Unorm,
+            .renderTarget = true,
+            .sampleableDepth = true};
 }
 
 // Writes depth 0.25 over the left half of a target, then compares the reference

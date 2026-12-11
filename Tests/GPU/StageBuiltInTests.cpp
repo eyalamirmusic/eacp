@@ -145,12 +145,10 @@ struct InstanceIdShader final : ShaderProgram
 
 TextureDescriptor describeFloatTarget()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::R32Float;
-    descriptor.renderTarget = true;
-    return descriptor;
+    return {.width = targetSize,
+            .height = targetSize,
+            .format = TextureFormat::R32Float,
+            .renderTarget = true};
 }
 
 template <typename Program>

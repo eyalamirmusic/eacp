@@ -435,23 +435,19 @@ bool canTest()
 
 TextureDescriptor describeFloatTarget(bool depth)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::R32Float;
-    descriptor.renderTarget = true;
-    descriptor.depth = depth;
-    return descriptor;
+    return {.width = targetSize,
+            .height = targetSize,
+            .format = TextureFormat::R32Float,
+            .renderTarget = true,
+            .depth = depth};
 }
 
 RenderPipelineDescriptor describeFloatPipeline(bool depth)
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.sampleCount = 1;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::R32Float);
-    descriptor.depth = depth;
-    descriptor.depthCompare = DepthCompare::Less;
-    return descriptor;
+    return {.colorFormat = pixelFormatFor(TextureFormat::R32Float),
+            .sampleCount = 1,
+            .depth = depth,
+            .depthCompare = DepthCompare::Less};
 }
 
 struct FrameRunner final : GPUView

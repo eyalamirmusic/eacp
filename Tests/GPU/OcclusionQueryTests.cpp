@@ -105,11 +105,11 @@ struct QueryView final : GPUView
         setSampleCount(samples);
         setDepth(true);
 
-        auto descriptor = RenderPipelineDescriptor {};
-        descriptor.sampleCount = sampleCount();
-        descriptor.depth = true;
-        descriptor.depthCompare = CompareFunction::Less;
-        descriptor.depthWrite = true;
+        auto descriptor =
+            RenderPipelineDescriptor {.sampleCount = sampleCount(),
+                                      .depth = true,
+                                      .depthCompare = CompareFunction::Less,
+                                      .depthWrite = true};
 
         occluder.depth = nearDepth;
         occluder.setVertices(fullQuad);
@@ -361,10 +361,10 @@ auto tOcclusionTwoPasses = test("Occlusion/twoPassesOfOneFrameShareASet") = []
             setSampleCount(1);
             setDepth(true);
 
-            auto descriptor = RenderPipelineDescriptor {};
-            descriptor.sampleCount = 1;
-            descriptor.depth = true;
-            descriptor.depthCompare = CompareFunction::Less;
+            auto descriptor =
+                RenderPipelineDescriptor {.sampleCount = 1,
+                                          .depth = true,
+                                          .depthCompare = CompareFunction::Less};
 
             occluder.depth = nearDepth;
             occluder.setVertices(fullQuad);
@@ -420,20 +420,19 @@ auto tOcclusionTextureTarget = test("Occlusion/aTextureTargetPassCounts") = []
     if (!canQuery())
         return;
 
-    auto textureDescriptor = TextureDescriptor {};
-    textureDescriptor.width = viewSize;
-    textureDescriptor.height = viewSize;
-    textureDescriptor.format = TextureFormat::RGBA8Unorm;
-    textureDescriptor.renderTarget = true;
-    textureDescriptor.depth = true;
+    auto textureDescriptor = TextureDescriptor {.width = viewSize,
+                                                .height = viewSize,
+                                                .format = TextureFormat::RGBA8Unorm,
+                                                .renderTarget = true,
+                                                .depth = true};
 
     auto target = Device::shared().makeTexture(textureDescriptor);
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.sampleCount = 1;
-    descriptor.depth = true;
-    descriptor.depthCompare = CompareFunction::Less;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
+    auto descriptor = RenderPipelineDescriptor {
+        .colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm),
+        .sampleCount = 1,
+        .depth = true,
+        .depthCompare = CompareFunction::Less};
 
     auto occluder = DepthQuad {};
     occluder.depth = nearDepth;

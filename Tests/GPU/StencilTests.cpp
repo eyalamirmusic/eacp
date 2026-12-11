@@ -141,12 +141,12 @@ struct StencilView final : GPUView
         setSampleCount(1);
         setStencil(true);
 
-        auto writerPipeline = RenderPipelineDescriptor {};
-        writerPipeline.sampleCount = sampleCount();
-        writerPipeline.stencil = true;
-        writerPipeline.stencilFront = scene.writerFront;
-        writerPipeline.stencilBack = scene.writerBack;
-        writerPipeline.stencilWriteMask = scene.writeMask;
+        auto writerPipeline =
+            RenderPipelineDescriptor {.sampleCount = sampleCount(),
+                                      .stencil = true,
+                                      .stencilFront = scene.writerFront,
+                                      .stencilBack = scene.writerBack,
+                                      .stencilWriteMask = scene.writeMask};
 
         writer.depth = 0.5f;
         writer.color = Array {0.f, 0.f, 1.f, 1.f};
@@ -155,9 +155,8 @@ struct StencilView final : GPUView
 
         // The tester reads and never writes, which is the pass-through the
         // StencilFace defaults already are - only the comparison is set.
-        auto testerPipeline = RenderPipelineDescriptor {};
-        testerPipeline.sampleCount = sampleCount();
-        testerPipeline.stencil = true;
+        auto testerPipeline =
+            RenderPipelineDescriptor {.sampleCount = sampleCount(), .stencil = true};
         testerPipeline.stencilFront.compare = scene.testCompare;
         testerPipeline.stencilBack.compare = scene.testCompare;
         testerPipeline.stencilReadMask = scene.readMask;
@@ -282,11 +281,8 @@ auto tTargetReportsItsStencil = test("Stencil/aTargetSaysWhetherItHasOne") = []
     if (!Device::shared().isValid())
         return;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 4;
-    descriptor.height = 4;
-    descriptor.renderTarget = true;
-    descriptor.depth = true;
+    auto descriptor = TextureDescriptor {
+        .width = 4, .height = 4, .renderTarget = true, .depth = true};
 
     auto depthOnly = Device::shared().makeTexture(descriptor);
 
@@ -550,10 +546,8 @@ auto tDepthFailIsItsOwnOutcome = test("Stencil/depthFailIsItsOwnOutcome") = []
             setSampleCount(1);
             setStencil(true);
 
-            auto occluderPipeline = RenderPipelineDescriptor {};
-            occluderPipeline.sampleCount = sampleCount();
-            occluderPipeline.stencil = true;
-            occluderPipeline.depth = true;
+            auto occluderPipeline = RenderPipelineDescriptor {
+                .sampleCount = sampleCount(), .depth = true, .stencil = true};
 
             occluder.depth = 0.25f;
             occluder.color = Array {0.f, 0.f, 1.f, 1.f};
@@ -562,12 +556,12 @@ auto tDepthFailIsItsOwnOutcome = test("Stencil/depthFailIsItsOwnOutcome") = []
 
             // Reads the depth it was handed and writes none of its own, so the
             // only thing it changes is the stencil plane.
-            auto volumePipeline = RenderPipelineDescriptor {};
-            volumePipeline.sampleCount = sampleCount();
-            volumePipeline.stencil = true;
-            volumePipeline.depth = true;
-            volumePipeline.depthCompare = CompareFunction::Less;
-            volumePipeline.depthWrite = false;
+            auto volumePipeline =
+                RenderPipelineDescriptor {.sampleCount = sampleCount(),
+                                          .depth = true,
+                                          .depthCompare = CompareFunction::Less,
+                                          .depthWrite = false,
+                                          .stencil = true};
 
             auto marking = StencilOp::Replace;
 
@@ -583,9 +577,8 @@ auto tDepthFailIsItsOwnOutcome = test("Stencil/depthFailIsItsOwnOutcome") = []
             volume.setVertices(fullQuad);
             volume.prepare(volumePipeline);
 
-            auto testerPipeline = RenderPipelineDescriptor {};
-            testerPipeline.sampleCount = sampleCount();
-            testerPipeline.stencil = true;
+            auto testerPipeline = RenderPipelineDescriptor {
+                .sampleCount = sampleCount(), .stencil = true};
             testerPipeline.stencilFront.compare = CompareFunction::Equal;
             testerPipeline.stencilBack.compare = CompareFunction::Equal;
 
@@ -647,12 +640,12 @@ auto tReferenceDoesNotSurviveAPass =
             setStencil(true);
 
             // Into the texture, with a reference of 1 to leave behind.
-            auto intoTarget = RenderPipelineDescriptor {};
-            intoTarget.sampleCount = 1;
-            intoTarget.stencil = true;
-            intoTarget.stencilFront = replacing();
-            intoTarget.stencilBack = replacing();
-            intoTarget.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
+            auto intoTarget = RenderPipelineDescriptor {
+                .colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm),
+                .sampleCount = 1,
+                .stencil = true,
+                .stencilFront = replacing(),
+                .stencilBack = replacing()};
 
             offscreen.depth = 0.5f;
             offscreen.color = Array {0.f, 0.f, 1.f, 1.f};
@@ -661,9 +654,8 @@ auto tReferenceDoesNotSurviveAPass =
 
             // On the drawable, comparing against whatever reference the pass
             // starts with.
-            auto onDrawable = RenderPipelineDescriptor {};
-            onDrawable.sampleCount = sampleCount();
-            onDrawable.stencil = true;
+            auto onDrawable = RenderPipelineDescriptor {.sampleCount = sampleCount(),
+                                                        .stencil = true};
             onDrawable.stencilFront.compare = CompareFunction::Equal;
             onDrawable.stencilBack.compare = CompareFunction::Equal;
 
@@ -675,13 +667,11 @@ auto tReferenceDoesNotSurviveAPass =
 
         static TextureDescriptor describe()
         {
-            auto descriptor = TextureDescriptor {};
-            descriptor.width = 4;
-            descriptor.height = 4;
-            descriptor.format = TextureFormat::RGBA8Unorm;
-            descriptor.renderTarget = true;
-            descriptor.stencil = true;
-            return descriptor;
+            return {.width = 4,
+                    .height = 4,
+                    .format = TextureFormat::RGBA8Unorm,
+                    .renderTarget = true,
+                    .stencil = true};
         }
 
         void render(Frame& frame) override

@@ -119,12 +119,10 @@ struct BiasView final : GPUView
 
     RenderPipelineDescriptor describe(const DepthBias& bias) const
     {
-        auto descriptor = RenderPipelineDescriptor {};
-        descriptor.sampleCount = 1;
-        descriptor.depth = true;
-        descriptor.depthCompare = scene.compare;
-        descriptor.depthBias = bias;
-        return descriptor;
+        return {.sampleCount = 1,
+                .depth = true,
+                .depthCompare = scene.compare,
+                .depthBias = bias};
     }
 
     void render(Frame& frame) override
@@ -300,8 +298,7 @@ auto tClamp = test("DepthBias/aClampCapsTheBias") = []
 // built with none.
 auto tIgnoredWithoutDepth = test("DepthBias/isIgnoredWithoutDepth") = []
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.depthBias = {8.f, 2.f, 0.5f};
+    auto descriptor = RenderPipelineDescriptor {.depthBias = {8.f, 2.f, 0.5f}};
 
     check(appliedDepthBias(descriptor).isNone());
 

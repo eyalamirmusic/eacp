@@ -47,12 +47,11 @@ Texture makeTexture(TextureFormat format,
                     bool renderTarget = false,
                     int samples = 1)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = width;
-    descriptor.height = height;
-    descriptor.format = format;
-    descriptor.renderTarget = renderTarget;
-    descriptor.sampleCount = samples;
+    auto descriptor = TextureDescriptor {.width = width,
+                                         .height = height,
+                                         .format = format,
+                                         .renderTarget = renderTarget,
+                                         .sampleCount = samples};
     return Device::shared().makeTexture(descriptor);
 }
 

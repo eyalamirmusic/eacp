@@ -269,10 +269,8 @@ void runFrame(std::function<void(Frame&)> draw)
 
 Texture makeTarget(int width, int height = 1)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = width;
-    descriptor.height = height;
-    descriptor.renderTarget = true;
+    auto descriptor =
+        TextureDescriptor {.width = width, .height = height, .renderTarget = true};
     return Device::shared().makeTexture(descriptor);
 }
 
@@ -290,9 +288,9 @@ Vector<std::uint32_t>
 {
     auto library = makeColumnsLibrary(dialects);
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
+    auto descriptor = RenderPipelineDescriptor {
+        .library = &library,
+        .colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm)};
     descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
     descriptor.vertexLayout.stride = sizeof(PositionVertex);
 
@@ -397,13 +395,11 @@ Vector<std::uint32_t> packedChains(int slices, int size, int levels)
 
 TextureDescriptor describe(TextureType kind, int size, int layers = 1, int depth = 1)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = size;
-    descriptor.height = size;
-    descriptor.kind = kind;
-    descriptor.arrayLength = layers;
-    descriptor.volumeDepth = depth;
-    return descriptor;
+    return {.width = size,
+            .height = size,
+            .kind = kind,
+            .arrayLength = layers,
+            .volumeDepth = depth};
 }
 
 bool canTest()
@@ -534,10 +530,7 @@ auto tLegacyCubeFlag = test("TextureArray/theCubeFlagIsTheCubeType") = []
 
     static const auto pixels = solidSlices(6, 1);
 
-    auto flag = TextureDescriptor {};
-    flag.width = 1;
-    flag.height = 1;
-    flag.cube = true;
+    auto flag = TextureDescriptor {.width = 1, .height = 1, .cube = true};
 
     auto cube = Device::shared().makeTexture(flag, pixels.data());
 

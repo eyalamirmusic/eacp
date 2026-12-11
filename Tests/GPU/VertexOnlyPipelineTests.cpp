@@ -63,9 +63,9 @@ ShaderSource solidSource()
 
 RenderPipelineDescriptor describePositionOnly(const ShaderLibrary& library)
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
+    auto descriptor = RenderPipelineDescriptor {
+        .library = &library,
+        .colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm)};
     descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
     descriptor.vertexLayout.stride = sizeof(QuadVertex);
     return descriptor;
@@ -99,14 +99,12 @@ RenderPipeline makeStencilTested(const ShaderLibrary& library)
 
 TextureDescriptor describeScene(bool stencil)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetWidth;
-    descriptor.height = targetHeight;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.renderTarget = true;
-    descriptor.sampleableDepth = !stencil;
-    descriptor.stencil = stencil;
-    return descriptor;
+    return {.width = targetWidth,
+            .height = targetHeight,
+            .format = TextureFormat::RGBA8Unorm,
+            .renderTarget = true,
+            .sampleableDepth = !stencil,
+            .stencil = stencil};
 }
 
 Vector<std::uint32_t> readPixels(const Texture& texture)
@@ -158,8 +156,7 @@ struct DepthOnlyView final : GPUView
     {
         setSampleCount(1);
 
-        auto descriptor = RenderPipelineDescriptor {};
-        descriptor.library = &showDepth;
+        auto descriptor = RenderPipelineDescriptor {.library = &showDepth};
         descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
         descriptor.vertexLayout.attribute(VertexFormat::Float2, 8);
         descriptor.vertexLayout.stride = sizeof(QuadVertex);

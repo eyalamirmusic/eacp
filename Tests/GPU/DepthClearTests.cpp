@@ -99,12 +99,10 @@ struct Clear
 
 RenderPipelineDescriptor describe(DepthCompare compare, PixelFormat format)
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.sampleCount = 1;
-    descriptor.depth = true;
-    descriptor.depthCompare = compare;
-    descriptor.colorFormat = format;
-    return descriptor;
+    return {.colorFormat = format,
+            .sampleCount = 1,
+            .depth = true,
+            .depthCompare = compare};
 }
 
 RenderPassDescriptor passFor(const Clear& clear)
@@ -180,13 +178,11 @@ struct DrawableView final : GPUView
 
 TextureDescriptor targetDescriptor(bool withDepth)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = viewWidth;
-    descriptor.height = viewHeight;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.renderTarget = true;
-    descriptor.depth = withDepth;
-    return descriptor;
+    return {.width = viewWidth,
+            .height = viewHeight,
+            .format = TextureFormat::RGBA8Unorm,
+            .renderTarget = true,
+            .depth = withDepth};
 }
 
 // The same quad into a texture target, read back once the pass has been

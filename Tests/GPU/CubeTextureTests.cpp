@@ -151,12 +151,11 @@ Texture makeSixColorCube(bool mipmapped = false)
 {
     static std::uint32_t faces[] = {red, green, blue, yellow, cyan, magenta};
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 1;
-    descriptor.height = 1;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.cube = true;
-    descriptor.mipmapped = mipmapped;
+    auto descriptor = TextureDescriptor {.width = 1,
+                                         .height = 1,
+                                         .format = TextureFormat::RGBA8Unorm,
+                                         .mipmapped = mipmapped,
+                                         .cube = true};
 
     return Device::shared().makeTexture(descriptor, faces);
 }
@@ -177,11 +176,8 @@ Texture makeOrientedCube()
         white, white, white, white, // -Z
     };
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 2;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.cube = true;
+    auto descriptor = TextureDescriptor {
+        .width = 2, .height = 2, .format = TextureFormat::RGBA8Unorm, .cube = true};
 
     return Device::shared().makeTexture(descriptor, faces);
 }
@@ -203,9 +199,7 @@ auto tCubeSaysItIsOne = test("CubeTexture/aCubeKnowsItIsACube") = []
 
     static std::uint32_t pixels[] = {red};
 
-    auto flat = TextureDescriptor {};
-    flat.width = 1;
-    flat.height = 1;
+    auto flat = TextureDescriptor {.width = 1, .height = 1};
 
     auto plain = Device::shared().makeTexture(flat, pixels);
 
@@ -223,18 +217,12 @@ auto tCubeRefusesWhatItCannotBe = test("CubeTexture/aCubeRefusesWhatItCannotBe")
 
     static std::uint32_t pixels[24] = {};
 
-    auto oblong = TextureDescriptor {};
-    oblong.width = 2;
-    oblong.height = 1;
-    oblong.cube = true;
+    auto oblong = TextureDescriptor {.width = 2, .height = 1, .cube = true};
 
     check(!Device::shared().makeTexture(oblong, pixels).isValid());
 
-    auto target = TextureDescriptor {};
-    target.width = 2;
-    target.height = 2;
-    target.cube = true;
-    target.renderTarget = true;
+    auto target = TextureDescriptor {
+        .width = 2, .height = 2, .renderTarget = true, .cube = true};
 
     check(Device::shared().makeTexture(target, nullptr).isValid());
 
@@ -336,12 +324,11 @@ auto tMipmappedCube = test("CubeTexture/aMipmappedCubeKeepsItsFaces") = []
         for (auto i = 0; i < texels; ++i)
             faces[face * texels + i] = colors[face];
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = size;
-    descriptor.height = size;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.cube = true;
-    descriptor.mipmapped = true;
+    auto descriptor = TextureDescriptor {.width = size,
+                                         .height = size,
+                                         .format = TextureFormat::RGBA8Unorm,
+                                         .mipmapped = true,
+                                         .cube = true};
 
     auto cube = Device::shared().makeTexture(descriptor, faces);
 

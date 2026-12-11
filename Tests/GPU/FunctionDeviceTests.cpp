@@ -385,10 +385,8 @@ bool canTest()
 
 RenderPipelineDescriptor describeFloatPipeline()
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.sampleCount = 1;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::R32Float);
-    return descriptor;
+    return {.colorFormat = pixelFormatFor(TextureFormat::R32Float),
+            .sampleCount = 1};
 }
 
 struct FrameRunner final : GPUView
@@ -409,11 +407,10 @@ using FloatPixels = Array<float, pixelCount>;
 // One pass into a fresh R32Float target cleared to -1, read back.
 FloatPixels drawAndRead(const std::function<void(RenderPass&)>& draw)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::R32Float;
-    descriptor.renderTarget = true;
+    auto descriptor = TextureDescriptor {.width = targetSize,
+                                         .height = targetSize,
+                                         .format = TextureFormat::R32Float,
+                                         .renderTarget = true};
 
     auto target = Device::shared().makeTexture(descriptor);
     auto pixels = FloatPixels {};
