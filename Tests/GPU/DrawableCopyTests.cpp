@@ -1,4 +1,4 @@
-#include "Common.h"
+#include "DrawableCopy.h"
 
 #include <cstdint>
 #include <functional>
@@ -15,35 +15,10 @@ using namespace eacp::GPU;
 
 namespace DrawableCopyTests
 {
+using namespace DrawableCopy;
+
 namespace
 {
-Texture makeTexture(TextureFormat format,
-                    int width,
-                    int height,
-                    bool renderTarget = false,
-                    int samples = 1)
-{
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = width;
-    descriptor.height = height;
-    descriptor.format = format;
-    descriptor.renderTarget = renderTarget;
-    descriptor.sampleCount = samples;
-    return Device::shared().makeTexture(descriptor);
-}
-
-Texture makeCopyTarget(const Frame& frame)
-{
-    const auto size = frame.pixelSize();
-    return makeTexture(frame.drawableFormat(), (int) size.x, (int) size.y);
-}
-
-void clear(Frame& frame, const Graphics::Color& color)
-{
-    auto pass = frame.beginPass({color});
-    pass.end();
-}
-
 // Whether every texel of a BGRA8 (or RGBA8) texture is `color`, within a step.
 bool holds(const Texture& texture, const Graphics::Color& color)
 {
