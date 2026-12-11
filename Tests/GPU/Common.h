@@ -205,3 +205,54 @@ inline eacp::Graphics::Image
 {
     return runFrame(std::move(draw), size, samples, true);
 }
+
+using PassDraw = std::function<void(eacp::GPU::RenderPass&)>;
+
+// One pass into `target`, cleared to `clear`, read back into `pixels` before
+// the frame ends.
+inline void drawAndReadTarget(
+    const eacp::GPU::Texture& target,
+    void* pixels,
+    const PassDraw& draw,
+    const eacp::Graphics::Color& clear = eacp::Graphics::Color::black(),
+    const std::source_location& location = std::source_location::current())
+{
+    auto drawFrame = [&](eacp::GPU::Frame& frame)
+    {
+        {
+            auto descriptor = eacp::GPU::RenderPassDescriptor {};
+            descriptor.clearColor = clear;
+
+            auto pass = frame.beginPass(target, descriptor);
+            draw(pass);
+        }
+
+        frame.flush();
+        target.read(pixels);
+    };
+
+    nano::check(runFrame(drawFrame, (float) target.width()).isValid(), location);
+}
+
+// One pass into a fresh size-by-size R32Float target (with a depth plane when
+// asked) cleared to -1, read back.
+inline eacp::Vector<float> drawIntoFloatTarget(
+    int size,
+    const PassDraw& draw,
+    bool depth = false,
+    const std::source_location& location = std::source_location::current())
+{
+    auto descriptor = eacp::GPU::TextureDescriptor {};
+    descriptor.width = size;
+    descriptor.height = size;
+    descriptor.format = eacp::GPU::TextureFormat::R32Float;
+    descriptor.renderTarget = true;
+    descriptor.depth = depth;
+
+    auto target = eacp::GPU::Device::shared().makeTexture(descriptor);
+    auto pixels = eacp::Vector<float> {};
+    pixels.resize((std::size_t) (size * size));
+
+    drawAndReadTarget(target, pixels.data(), draw, {-1.f, 0.f, 0.f, 1.f}, location);
+    return pixels;
+}

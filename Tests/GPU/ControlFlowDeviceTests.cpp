@@ -433,17 +433,6 @@ bool canTest()
     return Device::shared().isValid();
 }
 
-TextureDescriptor describeFloatTarget(bool depth)
-{
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::R32Float;
-    descriptor.renderTarget = true;
-    descriptor.depth = depth;
-    return descriptor;
-}
-
 RenderPipelineDescriptor describeFloatPipeline(bool depth)
 {
     auto descriptor = RenderPipelineDescriptor {};
@@ -454,47 +443,7 @@ RenderPipelineDescriptor describeFloatPipeline(bool depth)
     return descriptor;
 }
 
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-using FloatPixels = Array<float, pixelCount>;
-
-// One pass into a fresh R32Float target cleared to -1, read back.
-FloatPixels drawAndRead(bool depth, const std::function<void(RenderPass&)>& draw)
-{
-    auto target = Device::shared().makeTexture(describeFloatTarget(depth));
-    auto pixels = FloatPixels {};
-    auto view = FrameRunner {};
-
-    auto drawFrame = [&](Frame& frame)
-    {
-        {
-            auto descriptor = RenderPassDescriptor {};
-            descriptor.clearColor = {-1.f, 0.f, 0.f, 1.f};
-
-            auto pass = frame.beginPass(target, descriptor);
-            draw(pass);
-        }
-
-        frame.flush();
-        target.read(pixels.data());
-    };
-
-    view.draw = drawFrame;
-    view.setBounds({0.f, 0.f, (float) targetSize, (float) targetSize});
-    check(view.renderToImage(1.f).isValid());
-    return pixels;
-}
+using FloatPixels = Vector<float>;
 
 bool near(float value, float expected)
 {
@@ -898,7 +847,7 @@ auto tDiscard = test("ControlFlowDevice/discardedColumnsAreNotWritten") = []
     prepare(program, false);
 
     auto draw = [&](RenderPass& pass) { pass.draw(program); };
-    auto pixels = drawAndRead(false, draw);
+    auto pixels = drawIntoFloatTarget(targetSize, draw);
 
     for (auto i = 0; i < pixelCount; ++i)
     {
@@ -925,7 +874,7 @@ auto tDiscardDepth = test("ControlFlowDevice/aDiscardedFragmentWritesNoDepth") =
         pass.draw(farther);
     };
 
-    auto pixels = drawAndRead(true, draw);
+    auto pixels = drawIntoFloatTarget(targetSize, draw, true);
 
     for (auto i = 0; i < pixelCount; ++i)
     {
@@ -945,7 +894,7 @@ auto tFragmentReturn =
     prepare(program, false);
 
     auto draw = [&](RenderPass& pass) { pass.draw(program); };
-    check(isSplitAt(drawAndRead(false, draw), targetSize / 2, 0.75f, 0.5f));
+    check(isSplitAt(drawIntoFloatTarget(targetSize, draw), targetSize / 2, 0.75f, 0.5f));
 };
 
 auto tVertexSwitch = test("ControlFlowDevice/aVertexSwitchPlacesTheQuad") = []
@@ -957,7 +906,7 @@ auto tVertexSwitch = test("ControlFlowDevice/aVertexSwitchPlacesTheQuad") = []
     prepare(program, false);
 
     auto draw = [&](RenderPass& pass) { pass.draw(program); };
-    check(isSplitAt(drawAndRead(false, draw), targetSize / 2, 1.f, -1.f));
+    check(isSplitAt(drawIntoFloatTarget(targetSize, draw), targetSize / 2, 1.f, -1.f));
 };
 
 auto tVertexReturn =
@@ -971,6 +920,6 @@ auto tVertexReturn =
     program.prepare(describeFloatPipeline(false));
 
     auto draw = [&](RenderPass& pass) { pass.draw(program); };
-    check(isSplitAt(drawAndRead(false, draw), targetSize / 2, 1.f, 1.f));
+    check(isSplitAt(drawIntoFloatTarget(targetSize, draw), targetSize / 2, 1.f, 1.f));
 };
 } // namespace ControlFlowDeviceTests

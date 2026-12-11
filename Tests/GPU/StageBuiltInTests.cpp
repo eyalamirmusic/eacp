@@ -143,16 +143,6 @@ struct InstanceIdShader final : ShaderProgram
     EACP_SHADER()
 };
 
-TextureDescriptor describeFloatTarget()
-{
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::R32Float;
-    descriptor.renderTarget = true;
-    return descriptor;
-}
-
 template <typename Program>
 void prepareInto(Program& program, const CornerVertex* vertices, int count)
 {
@@ -162,45 +152,6 @@ void prepareInto(Program& program, const CornerVertex* vertices, int count)
                     PrimitiveTopology::Triangles,
                     BlendMode::None,
                     pixelFormatFor(TextureFormat::R32Float));
-}
-
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-// One pass into a float target cleared to -1, read back before the frame ends.
-Array<float, pixelCount> drawAndRead(std::function<void(RenderPass&)> draw)
-{
-    auto target = Device::shared().makeTexture(describeFloatTarget());
-    auto values = Array<float, pixelCount> {};
-
-    auto view = FrameRunner {};
-    view.draw = [&](Frame& frame)
-    {
-        {
-            auto descriptor = RenderPassDescriptor {};
-            descriptor.clearColor = {-1.f, 0.f, 0.f, 1.f};
-
-            auto pass = frame.beginPass(target, descriptor);
-            draw(pass);
-        }
-
-        frame.flush();
-        target.read(values.data());
-    };
-
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-    check(view.renderToImage(1.f).isValid());
-    return values;
 }
 
 bool near(float value, float expected)
@@ -223,7 +174,7 @@ auto tFragmentCoordinateIsTopLeftPixels =
     auto program = PixelPositionShader {};
     prepareInto(program, fullQuad, 6);
 
-    const auto values = drawAndRead([&](RenderPass& pass) { pass.draw(program); });
+    const auto values = drawIntoFloatTarget(targetSize,[&](RenderPass& pass) { pass.draw(program); });
 
     for (auto y = 0; y < targetSize; ++y)
         for (auto x = 0; x < targetSize; ++x)
@@ -239,7 +190,7 @@ auto tFragmentCoordinateCarriesDepthAndW =
     auto program = DepthAndWShader {};
     prepareInto(program, fullQuad, 6);
 
-    const auto values = drawAndRead([&](RenderPass& pass) { pass.draw(program); });
+    const auto values = drawIntoFloatTarget(targetSize,[&](RenderPass& pass) { pass.draw(program); });
 
     for (auto value: values)
         check(near(value, quadDepth + 10.f * 0.5f));
@@ -254,7 +205,7 @@ auto tVertexIdCountsTheDrawsVertices =
     auto program = VertexIdShader {};
     prepareInto(program, twoHalves, 12);
 
-    const auto values = drawAndRead([&](RenderPass& pass) { pass.draw(program); });
+    const auto values = drawIntoFloatTarget(targetSize,[&](RenderPass& pass) { pass.draw(program); });
 
     for (auto i = 0; i < pixelCount; ++i)
         check(near(values[i], i % targetSize < targetSize / 2 ? 0.f : 1.f));
@@ -270,7 +221,7 @@ auto tInstanceIdCountsTheInstances =
     prepareInto(program, firstColumn, 6);
 
     const auto values =
-        drawAndRead([&](RenderPass& pass) { pass.drawInstanced(program, 4); });
+        drawIntoFloatTarget(targetSize,[&](RenderPass& pass) { pass.drawInstanced(program, 4); });
 
     for (auto i = 0; i < pixelCount; ++i)
         check(near(values[i], (float) (i % targetSize)));

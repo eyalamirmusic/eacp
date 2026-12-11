@@ -235,19 +235,6 @@ struct OverrideShader final : ShaderProgram
     EACP_SHADER()
 };
 
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
 using FloatPixels = Array<float, pixelCount * 4>;
 
 FloatPixels drawFloat(ShaderProgram& program)
@@ -260,25 +247,9 @@ FloatPixels drawFloat(ShaderProgram& program)
 
     auto target = Device::shared().makeTexture(descriptor);
     auto pixels = FloatPixels {};
-    auto view = FrameRunner {};
 
-    auto drawFrame = [&](Frame& frame)
-    {
-        {
-            auto passDescriptor = RenderPassDescriptor {};
-            passDescriptor.clearColor = Graphics::Color::black();
-
-            auto pass = frame.beginPass(target, passDescriptor);
-            pass.draw(program);
-        }
-
-        frame.flush();
-        target.read(pixels.data());
-    };
-
-    view.draw = drawFrame;
-    view.setBounds({0.f, 0.f, (float) targetSize, (float) targetSize});
-    check(view.renderToImage(1.f).isValid());
+    auto draw = [&](RenderPass& pass) { pass.draw(program); };
+    drawAndReadTarget(target, pixels.data(), draw);
     return pixels;
 }
 

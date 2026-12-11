@@ -235,44 +235,6 @@ struct PixelOffsetShader final : ShaderProgram
     EACP_SHADER()
 };
 
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void drawAndRead(Texture& target,
-                 void* pixels,
-                 const std::function<void(RenderPass&)>& draw)
-{
-    auto view = FrameRunner {};
-
-    auto drawFrame = [&](Frame& frame)
-    {
-        {
-            auto descriptor = RenderPassDescriptor {};
-            descriptor.clearColor = Graphics::Color::black();
-
-            auto pass = frame.beginPass(target, descriptor);
-            draw(pass);
-        }
-
-        frame.flush();
-        target.read(pixels);
-    };
-
-    view.draw = drawFrame;
-    view.setBounds({0.f, 0.f, (float) targetSize, (float) targetSize});
-    check(view.renderToImage(1.f).isValid());
-}
-
 using FloatPixels = Array<float, pixelCount * 4>;
 using BytePixels = Array<unsigned char, msaaPixelCount * 4>;
 
@@ -322,7 +284,7 @@ FloatPixels drawFloat(Program& program)
     auto pixels = FloatPixels {};
 
     auto draw = [&](RenderPass& pass) { pass.draw(program); };
-    drawAndRead(target, pixels.data(), draw);
+    drawAndReadTarget(target, pixels.data(), draw);
     return pixels;
 }
 
@@ -335,7 +297,7 @@ BytePixels drawMultisampled(Program& program)
     auto pixels = BytePixels {};
 
     auto draw = [&](RenderPass& pass) { pass.draw(program); };
-    drawAndRead(target, pixels.data(), draw);
+    drawAndReadTarget(target, pixels.data(), draw);
     return pixels;
 }
 

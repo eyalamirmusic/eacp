@@ -84,19 +84,6 @@ void prepareShader(Shader& shader)
                    pixelFormatFor(TextureFormat::RGBA32Float));
 }
 
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
 struct Pixels
 {
     const float* at(int x, int y) const
@@ -120,21 +107,8 @@ Pixels drawAndRead(Shader& shader)
     auto pixels = Pixels {};
     pixels.values.resize(targetSize * targetSize * 4);
 
-    auto draw = [&](Frame& frame)
-    {
-        {
-            auto pass = frame.beginPass(target);
-            pass.draw(shader);
-        }
-
-        frame.flush();
-        target.read(pixels.values.data());
-    };
-
-    auto view = FrameRunner {};
-    view.draw = draw;
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-    check(view.renderToImage(1.f).isValid());
+    auto draw = [&](RenderPass& pass) { pass.draw(shader); };
+    drawAndReadTarget(target, pixels.values.data(), draw);
     return pixels;
 }
 
