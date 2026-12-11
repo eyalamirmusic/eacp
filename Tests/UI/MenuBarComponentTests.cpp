@@ -1,4 +1,4 @@
-#include <eacp/UI/UI.h>
+#include "Common.h"
 
 #include <NanoTest/NanoTest.h>
 
@@ -18,24 +18,6 @@ namespace MenuBarComponentTests
 namespace
 {
 namespace Menus = eacp::Graphics;
-
-eacp::Graphics::MouseEvent mouseAt(Point position)
-{
-    auto event = eacp::Graphics::MouseEvent {};
-
-    event.pos = position;
-    event.downPos = position;
-
-    return event;
-}
-
-KeyEvent keyOf(std::uint16_t code)
-{
-    auto event = KeyEvent {};
-    event.keyCode = code;
-
-    return event;
-}
 
 struct Harness
 {
@@ -69,21 +51,14 @@ struct Harness
 
         host.setAnimationClockEnabled(false);
         host.setBounds({0.f, 0.f, 600.f, 400.f});
-        host.setRootComponent(root);
 
-        root.setBounds({0.f, 0.f, 600.f, 400.f});
-        root.addAndMakeVisible(bar);
+        host.root.setBounds({0.f, 0.f, 600.f, 400.f});
+        host.root.addAndMakeVisible(bar);
 
         bar.setBounds({0.f, 0.f, 600.f, 28.f});
     }
 
     Point titleCentre(int index) const { return bar.getTitleBounds(index).center(); }
-
-    void click(Point position)
-    {
-        host.mouseDown(mouseAt(position));
-        host.mouseUp(mouseAt(position));
-    }
 
     void move(Point position) { host.mouseMoved(mouseAt(position)); }
 
@@ -91,8 +66,7 @@ struct Harness
 
     const PopupMenu& open() const { return bar.getOpenMenu(); }
 
-    ComponentHost host;
-    Component root;
+    HostFor<Component> host;
     MenuBarComponent bar;
 
     bool gridShown = false;
@@ -123,7 +97,7 @@ auto tStateIsReadAtOpen = test("MenuBarComponent/stateIsReadWhenTheMenuOpens") =
 {
     auto harness = Harness {};
 
-    harness.click(harness.titleCentre(1));
+    click(harness.host, harness.titleCentre(1));
     check(harness.bar.getOpenMenuIndex() == 1);
     check(!harness.open().getItem(0).ticked);
     check(harness.open().getItem(1).enabled);
@@ -132,7 +106,7 @@ auto tStateIsReadAtOpen = test("MenuBarComponent/stateIsReadWhenTheMenuOpens") =
     harness.gridShown = true;
     harness.canZoom = false;
 
-    harness.click(harness.titleCentre(1));
+    click(harness.host, harness.titleCentre(1));
     check(harness.open().getItem(0).ticked);
     check(!harness.open().getItem(1).enabled);
 };
@@ -169,7 +143,7 @@ auto tClickOpensAndCloses =
 {
     auto harness = Harness {};
 
-    harness.click(harness.titleCentre(0));
+    click(harness.host, harness.titleCentre(0));
 
     check(harness.bar.getOpenMenuIndex() == 0);
     check(harness.open().isShowing());
@@ -180,7 +154,7 @@ auto tClickOpensAndCloses =
 
     // The open menu covers the tree, so the second click on the title is a
     // click outside the panel, which closes it.
-    harness.click(harness.titleCentre(0));
+    click(harness.host, harness.titleCentre(0));
 
     check(harness.bar.getOpenMenuIndex() == -1);
     check(!harness.open().isShowing());
@@ -192,8 +166,8 @@ auto tChoosingRuns = test("MenuBarComponent/choosingAnItemRunsItAndCloses") = []
 {
     auto harness = Harness {};
 
-    harness.click(harness.titleCentre(0));
-    harness.click(harness.open().getItemBounds(0, 0).center());
+    click(harness.host, harness.titleCentre(0));
+    click(harness.host, harness.open().getItemBounds(0, 0).center());
 
     check(harness.opened == 1);
     check(harness.bar.getOpenMenuIndex() == -1);
@@ -206,7 +180,7 @@ auto tHoverSwitches = test("MenuBarComponent/crossingATitleSwitchesMenus") = []
 {
     auto harness = Harness {};
 
-    harness.click(harness.titleCentre(0));
+    click(harness.host, harness.titleCentre(0));
     harness.move(harness.titleCentre(1));
 
     check(harness.bar.getOpenMenuIndex() == 1);
@@ -227,7 +201,7 @@ auto tArrowsStep = test("MenuBarComponent/leftAndRightStepAcrossMenus") = []
 {
     auto harness = Harness {};
 
-    harness.click(harness.titleCentre(1));
+    click(harness.host, harness.titleCentre(1));
 
     // Past the empty menu to Help, then round to File.
     harness.key(KeyCode::RightArrow);
@@ -267,8 +241,8 @@ auto tActionMayReplaceTheBar =
     menus.add(std::move(menu));
     harness.bar.setMenuBar(std::move(menus));
 
-    harness.click(harness.titleCentre(0));
-    harness.click(harness.open().getItemBounds(0, 0).center());
+    click(harness.host, harness.titleCentre(0));
+    click(harness.host, harness.open().getItemBounds(0, 0).center());
 
     check(harness.bar.getNumMenus() == 1);
     check(harness.bar.getOpenMenuIndex() == -1);

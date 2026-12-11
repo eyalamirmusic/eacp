@@ -1,5 +1,4 @@
-#include <eacp/Core/Maths/Maths.h>
-#include <eacp/UI/UI.h>
+#include "Common.h"
 
 #include <NanoTest/NanoTest.h>
 
@@ -23,24 +22,6 @@ namespace PopupMenuTests
 {
 namespace
 {
-eacp::Graphics::MouseEvent mouseAt(Point position)
-{
-    auto event = eacp::Graphics::MouseEvent {};
-
-    event.pos = position;
-    event.downPos = position;
-
-    return event;
-}
-
-KeyEvent keyOf(std::uint16_t code)
-{
-    auto event = KeyEvent {};
-    event.keyCode = code;
-
-    return event;
-}
-
 PopupMenu::Options optionsOfWidth(float width)
 {
     auto options = PopupMenu::Options {};
@@ -55,10 +36,9 @@ struct Harness
     {
         host.setAnimationClockEnabled(false);
         host.setBounds({0.f, 0.f, 400.f, 300.f});
-        host.setRootComponent(root);
 
-        root.setBounds({0.f, 0.f, 400.f, 300.f});
-        root.addAndMakeVisible(button);
+        host.root.setBounds({0.f, 0.f, 400.f, 300.f});
+        host.root.addAndMakeVisible(button);
 
         button.setBounds({20.f, 20.f, 100.f, 24.f});
 
@@ -79,12 +59,6 @@ struct Harness
         return menu.showAt(button, button.getLocalBounds(), options);
     }
 
-    void click(Point position)
-    {
-        host.mouseDown(mouseAt(position));
-        host.mouseUp(mouseAt(position));
-    }
-
     void move(Point position) { host.mouseMoved(mouseAt(position)); }
 
     void key(std::uint16_t code) { host.keyDown(keyOf(code)); }
@@ -94,8 +68,7 @@ struct Harness
         return menu.getItemBounds(depth, index).center();
     }
 
-    ComponentHost host;
-    Component root;
+    HostFor<Component> host;
     Button button {"menu"};
     PopupMenu menu;
 
@@ -110,8 +83,8 @@ auto tPopupOpensBelow = test("PopupMenu/opensUnderItsAnchorAboveTheTree") = []
 
     check(harness.open());
     check(harness.menu.isShowing());
-    check(harness.root.getChildren().size() == 2, "one component, on the root");
-    check(harness.root.getChildren().back() != &harness.button,
+    check(harness.host.root.getChildren().size() == 2, "one component, on the root");
+    check(harness.host.root.getChildren().back() != &harness.button,
           "and last, so it is drawn and hit first");
 
     auto panel = harness.menu.getPanelBounds();
@@ -202,14 +175,14 @@ auto tPopupClickChooses = test("PopupMenu/clickingAnItemAnswersWithItsId") = []
     harness.menu.addItem("action", [&] { ran = true; });
 
     harness.open();
-    harness.click(harness.centreOf(0, 3));
+    click(harness.host, harness.centreOf(0, 3));
 
     check(!harness.menu.isShowing());
-    check(harness.root.getChildren().size() == 1);
+    check(harness.host.root.getChildren().size() == 1);
     check(harness.results == 1 && harness.lastResult == 3);
 
     harness.open();
-    harness.click(harness.centreOf(0, 4));
+    click(harness.host, harness.centreOf(0, 4));
 
     check(ran, "an action item runs its action");
     check(harness.results == 2 && harness.lastResult == 0);
@@ -221,8 +194,8 @@ auto tPopupDisabledIgnored =
     auto harness = Harness {};
 
     harness.open();
-    harness.click(harness.centreOf(0, 2));
-    harness.click(harness.centreOf(0, 1));
+    click(harness.host, harness.centreOf(0, 2));
+    click(harness.host, harness.centreOf(0, 1));
 
     check(harness.menu.isShowing());
     check(harness.results == 0);
@@ -236,13 +209,13 @@ auto tPopupOutsideDismisses = test("PopupMenu/aClickOutsideClosesItWithZero") = 
     harness.button.onClick = [&] { ++clicked; };
 
     harness.open();
-    harness.click({380.f, 280.f});
+    click(harness.host, {380.f, 280.f});
 
     check(!harness.menu.isShowing());
     check(harness.results == 1 && harness.lastResult == 0);
 
     harness.open();
-    harness.click(harness.button.getBounds().center());
+    click(harness.host, harness.button.getBounds().center());
 
     check(!harness.menu.isShowing());
     check(clicked == 0, "the click that closes it is not passed on");
@@ -286,7 +259,7 @@ auto tPopupEscape = test("PopupMenu/escapeClosesItAndGivesFocusBack") = []
     auto harness = Harness {};
     auto editor = TextEditor {};
 
-    harness.root.addAndMakeVisible(editor);
+    harness.host.root.addAndMakeVisible(editor);
     editor.setBounds({200.f, 20.f, 100.f, 24.f});
     editor.grabKeyboardFocus();
 
@@ -339,7 +312,7 @@ auto tPopupSubMenuByClick = test("PopupMenu/aSubMenuOpensBesideItsItem") = []
     auto harness = SubMenuHarness {};
 
     harness.open();
-    harness.click(harness.centreOf(0, 4));
+    click(harness.host, harness.centreOf(0, 4));
 
     check(harness.menu.isShowing(), "opening a submenu chooses nothing");
     check(harness.menu.getNumOpenPanels() == 2);
@@ -353,7 +326,7 @@ auto tPopupSubMenuByClick = test("PopupMenu/aSubMenuOpensBesideItsItem") = []
                              0.5f),
           "its first row level with the row that opened it");
 
-    harness.click(harness.centreOf(1, 2));
+    click(harness.host, harness.centreOf(1, 2));
 
     check(!harness.menu.isShowing());
     check(harness.lastResult == 11, "answered through the menu that was shown");
@@ -428,7 +401,7 @@ auto tPopupSubMenuOpensLeft =
 
     harness.button.setBounds({250.f, 20.f, 100.f, 24.f});
     harness.open();
-    harness.click(harness.centreOf(0, 4));
+    click(harness.host, harness.centreOf(0, 4));
 
     auto parent = harness.menu.getPanelBounds(0);
     auto child = harness.menu.getPanelBounds(1);
@@ -473,7 +446,7 @@ auto tPopupScrolls = test("PopupMenu/aMenuTallerThanTheTreeScrolls") = []
     auto last = harness.menu.getItemBounds(0, 39);
     check(last.bottom() <= panel.bottom(), "the keyboard scrolls to what it lights");
 
-    harness.click(last.center());
+    click(harness.host, last.center());
     check(harness.lastResult == 40);
 };
 
@@ -543,13 +516,13 @@ auto tPopupDestroyedWhileOpen =
         menu.onResult = [&](int) { ++results; };
         menu.showAt(harness.button, harness.button.getLocalBounds());
 
-        check(harness.root.getChildren().size() == 2);
+        check(harness.host.root.getChildren().size() == 2);
     }
 
-    check(harness.root.getChildren().size() == 1);
+    check(harness.host.root.getChildren().size() == 1);
     check(results == 0, "without a result");
 
-    harness.click({40.f, 30.f});
+    click(harness.host, {40.f, 30.f});
     harness.move({40.f, 30.f});
 };
 
@@ -565,7 +538,7 @@ auto tPopupResultMayReopen = test("PopupMenu/theResultMayShowTheMenuAgain") = []
     };
 
     harness.open();
-    harness.click(harness.centreOf(0, 0));
+    click(harness.host, harness.centreOf(0, 0));
 
     check(harness.menu.isShowing());
     check(shown == 1);
