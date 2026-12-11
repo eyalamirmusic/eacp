@@ -113,13 +113,11 @@ struct DepthTargetView final : GPUView
 
     static TextureDescriptor describe(bool wantDepth)
     {
-        auto descriptor = TextureDescriptor {};
-        descriptor.width = targetSize;
-        descriptor.height = targetSize;
-        descriptor.format = TextureFormat::RGBA8Unorm;
-        descriptor.renderTarget = true;
-        descriptor.depth = wantDepth;
-        return descriptor;
+        return {.width = targetSize,
+                .height = targetSize,
+                .format = TextureFormat::RGBA8Unorm,
+                .renderTarget = true,
+                .depth = wantDepth};
     }
 
     void render(Frame& frame) override
@@ -164,10 +162,8 @@ auto tTargetReportsItsDepth =
     if (!Device::shared().isValid())
         return;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.renderTarget = true;
+    auto descriptor = TextureDescriptor {
+        .width = targetSize, .height = targetSize, .renderTarget = true};
 
     auto plain = Device::shared().makeTexture(descriptor);
 
@@ -189,10 +185,8 @@ auto tDepthNeedsARenderTarget =
     if (!Device::shared().isValid())
         return;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.depth = true;
+    auto descriptor =
+        TextureDescriptor {.width = targetSize, .height = targetSize, .depth = true};
 
     auto plain = Device::shared().makeTexture(descriptor);
 

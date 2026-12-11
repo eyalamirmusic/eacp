@@ -21,9 +21,8 @@ auto tVertexColorCompiles = test("GPUWidgets/vertexColorShaderCompiles") = []
     auto library = device.makeShaderLibrary(shader.source());
     check(library.isValid());
 
-    auto descriptor = GPU::RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.vertexLayout = shader.vertexLayout();
+    auto descriptor = GPU::RenderPipelineDescriptor {
+        .library = &library, .vertexLayout = shader.vertexLayout()};
 
     auto pipeline = device.makeRenderPipeline(descriptor);
     check(pipeline.isValid());
@@ -76,9 +75,8 @@ auto tFillCompiles = test("GPUWidgets/fillShaderCompiles") = []
     auto library = device.makeShaderLibrary(shader.source());
     check(library.isValid());
 
-    auto descriptor = GPU::RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.vertexLayout = shader.vertexLayout();
+    auto descriptor = GPU::RenderPipelineDescriptor {
+        .library = &library, .vertexLayout = shader.vertexLayout()};
 
     auto pipeline = device.makeRenderPipeline(descriptor);
     check(pipeline.isValid());

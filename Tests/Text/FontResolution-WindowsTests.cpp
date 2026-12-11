@@ -34,9 +34,7 @@ auto tPostScriptNameResolves =
 auto tRasterizerAcceptsAPostScriptName =
     test("FontResolution/rasterizerResolvesAPostScriptName") = []
 {
-    auto byFamily = Text::FontRequest {};
-    byFamily.family = "Arial";
-    byFamily.pointSize = 16.f;
+    auto byFamily = Text::FontRequest {.family = "Arial", .pointSize = 16.f};
 
     auto byPostScript = byFamily;
     byPostScript.family = "ArialMT";

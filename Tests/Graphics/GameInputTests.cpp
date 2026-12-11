@@ -25,10 +25,7 @@ KeyEvent keyEvent(uint16_t keyCode, KeyEventType type, bool isRepeat = false)
 
 MouseEvent mouseEvent(MouseEventType type, Point rawDelta = {})
 {
-    auto event = MouseEvent {};
-    event.type = type;
-    event.rawDelta = rawDelta;
-    return event;
+    return {.rawDelta = rawDelta, .type = type};
 }
 } // namespace
 

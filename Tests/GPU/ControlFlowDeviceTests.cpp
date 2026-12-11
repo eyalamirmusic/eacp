@@ -408,12 +408,10 @@ struct VertexReturnShader final : ShaderProgram
 
 RenderPipelineDescriptor describeFloatPipeline(bool depth)
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.sampleCount = 1;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::R32Float);
-    descriptor.depth = depth;
-    descriptor.depthCompare = DepthCompare::Less;
-    return descriptor;
+    return {.colorFormat = pixelFormatFor(TextureFormat::R32Float),
+            .sampleCount = 1,
+            .depth = depth,
+            .depthCompare = DepthCompare::Less};
 }
 
 using FloatPixels = Vector<float>;

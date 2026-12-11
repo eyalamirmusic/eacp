@@ -263,10 +263,8 @@ Texture makeCompressed(TextureFormat format,
                        int height,
                        const std::uint8_t* blocks)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = width;
-    descriptor.height = height;
-    descriptor.format = format;
+    auto descriptor =
+        TextureDescriptor {.width = width, .height = height, .format = format};
 
     return Device::shared().makeTexture(descriptor, blocks);
 }
@@ -668,19 +666,17 @@ auto tCompressedRefusals = test("Compressed/refusesWhatItCannotBe") = []
     if (!available())
         return;
 
-    auto target = TextureDescriptor {};
-    target.width = 4;
-    target.height = 4;
-    target.format = TextureFormat::BC1RGBA;
-    target.renderTarget = true;
+    auto target = TextureDescriptor {.width = 4,
+                                     .height = 4,
+                                     .format = TextureFormat::BC1RGBA,
+                                     .renderTarget = true};
 
     check(!Device::shared().makeTexture(target, nullptr).isValid());
 
-    auto kernelOutput = TextureDescriptor {};
-    kernelOutput.width = 4;
-    kernelOutput.height = 4;
-    kernelOutput.format = TextureFormat::BC1RGBA;
-    kernelOutput.computeWrite = true;
+    auto kernelOutput = TextureDescriptor {.width = 4,
+                                           .height = 4,
+                                           .format = TextureFormat::BC1RGBA,
+                                           .computeWrite = true};
 
     check(!Device::shared().makeTexture(kernelOutput, nullptr).isValid());
 
@@ -704,11 +700,10 @@ auto tCompressedMipmappedIsOneLevel = test("Compressed/mipmappedGivesOneLevel") 
     for (auto block = 0; block < 16; ++block)
         writeBC1(blocks + block * 8, red565, blue565, allIndices(0));
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 16;
-    descriptor.height = 16;
-    descriptor.format = TextureFormat::BC1RGBA;
-    descriptor.mipmapped = true;
+    auto descriptor = TextureDescriptor {.width = 16,
+                                         .height = 16,
+                                         .format = TextureFormat::BC1RGBA,
+                                         .mipmapped = true};
 
     auto texture = Device::shared().makeTexture(descriptor, blocks);
 
@@ -764,11 +759,10 @@ auto tCompressedSuppliedChain = test("Compressed/aSuppliedChainMinifies") = []
         at += levelSize;
     }
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = size;
-    descriptor.height = size;
-    descriptor.format = TextureFormat::BC1RGBA;
-    descriptor.mipLevels = levels;
+    auto descriptor = TextureDescriptor {.width = size,
+                                         .height = size,
+                                         .format = TextureFormat::BC1RGBA,
+                                         .mipLevels = levels};
 
     auto texture = Device::shared().makeTexture(descriptor, bytes.data());
 
@@ -813,11 +807,8 @@ auto tCompressedCube = test("Compressed/aCubeOfBlocks") = []
     for (auto face = 0; face < 6; ++face)
         writeBC1(faces + face * 8, faceColors[face], blue565, allIndices(0));
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 4;
-    descriptor.height = 4;
-    descriptor.format = TextureFormat::BC1RGBA;
-    descriptor.cube = true;
+    auto descriptor = TextureDescriptor {
+        .width = 4, .height = 4, .format = TextureFormat::BC1RGBA, .cube = true};
 
     auto cube = Device::shared().makeTexture(descriptor, faces);
 

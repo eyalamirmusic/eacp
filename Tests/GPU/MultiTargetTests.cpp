@@ -274,10 +274,8 @@ RenderPipeline makePipeline(const ShaderLibrary& library,
                             bool depth = false,
                             int sampleCount = 1)
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.depth = depth;
-    descriptor.sampleCount = sampleCount;
+    auto descriptor = RenderPipelineDescriptor {
+        .library = &library, .sampleCount = sampleCount, .depth = depth};
     descriptor.vertexLayout.attribute(VertexFormat::Float3, 0);
     descriptor.vertexLayout.attribute(VertexFormat::Float4, 12);
     descriptor.vertexLayout.stride = sizeof(ColorVertex);
@@ -298,13 +296,12 @@ Texture makeTarget(TextureFormat format,
                    bool depth = false,
                    int sampleCount = 1)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = size;
-    descriptor.height = size;
-    descriptor.format = format;
-    descriptor.renderTarget = true;
-    descriptor.depth = depth;
-    descriptor.sampleCount = sampleCount;
+    auto descriptor = TextureDescriptor {.width = size,
+                                         .height = size,
+                                         .format = format,
+                                         .renderTarget = true,
+                                         .depth = depth,
+                                         .sampleCount = sampleCount};
 
     return Device::shared().makeTexture(descriptor);
 }
@@ -383,13 +380,12 @@ float readR32FloatAt(const Texture& texture, int x, int y)
 
 Texture makeLayeredTarget(TextureType kind, int layers, bool depth = false)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.kind = kind;
-    descriptor.arrayLength = layers;
-    descriptor.renderTarget = true;
-    descriptor.depth = depth;
+    auto descriptor = TextureDescriptor {.width = targetSize,
+                                         .height = targetSize,
+                                         .renderTarget = true,
+                                         .depth = depth,
+                                         .kind = kind,
+                                         .arrayLength = layers};
 
     return Device::shared().makeTexture(descriptor);
 }
@@ -732,9 +728,8 @@ auto tMismatchRefused = test("MultiTarget/mismatchedTargetsAreRefused") = []
     auto first = makeTarget(TextureFormat::RGBA8Unorm);
     auto larger = makeTarget(TextureFormat::RGBA8Unorm, targetSize * 2);
 
-    auto plainDescriptor = TextureDescriptor {};
-    plainDescriptor.width = targetSize;
-    plainDescriptor.height = targetSize;
+    auto plainDescriptor =
+        TextureDescriptor {.width = targetSize, .height = targetSize};
     auto plain = Device::shared().makeTexture(plainDescriptor);
 
     auto refusals = Vector<int> {};

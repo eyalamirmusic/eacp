@@ -60,10 +60,9 @@ struct LazyPipelineView final : GPUView
         pass.end();
 
         const auto size = frame.pixelSize();
-        auto descriptor = TextureDescriptor {};
-        descriptor.width = static_cast<int>(size.x);
-        descriptor.height = static_cast<int>(size.y);
-        descriptor.format = frame.drawableFormat();
+        auto descriptor = TextureDescriptor {.width = static_cast<int>(size.x),
+                                             .height = static_cast<int>(size.y),
+                                             .format = frame.drawableFormat()};
         copy = Device::shared().makeTexture(descriptor);
         copied = frame.copyDrawable(*copy);
 
@@ -84,9 +83,8 @@ struct LazyPipelineView final : GPUView
 
     RenderPipeline makePipeline()
     {
-        auto descriptor = RenderPipelineDescriptor {};
-        descriptor.library = &library;
-        descriptor.sampleCount = sampleCount();
+        auto descriptor = RenderPipelineDescriptor {.library = &library,
+                                                    .sampleCount = sampleCount()};
         descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
         descriptor.vertexLayout.stride = sizeof(float) * 2;
 

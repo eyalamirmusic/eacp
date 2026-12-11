@@ -89,12 +89,7 @@ bool approx(float a, float b, float tolerance = 1.f)
 
 FontRequest requestFor(const std::string& name)
 {
-    auto request = FontRequest {};
-    request.family = name;
-    request.pointSize = 100.f;
-    request.scale = 1.f;
-
-    return request;
+    return {.family = name, .pointSize = 100.f, .scale = 1.f};
 }
 } // namespace
 

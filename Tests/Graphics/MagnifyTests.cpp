@@ -28,12 +28,10 @@ struct MagnifyRecorder final : View
 
 MouseEvent magnifyEvent(Point position, float scale)
 {
-    auto event = MouseEvent {};
-    event.type = MouseEventType::Magnify;
-    event.pos = position;
-    event.downPos = position;
-    event.magnifyScale = scale;
-    return event;
+    return {.pos = position,
+            .downPos = position,
+            .type = MouseEventType::Magnify,
+            .magnifyScale = scale};
 }
 } // namespace
 

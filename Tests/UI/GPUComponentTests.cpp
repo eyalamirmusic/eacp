@@ -1334,10 +1334,10 @@ auto tCopyDrawableCopiesTheComponent =
     {
         void render(GPU::Frame& frame) override
         {
-            auto descriptor = GPU::TextureDescriptor {};
-            descriptor.width = (int) frame.pixelSize().x;
-            descriptor.height = (int) frame.pixelSize().y;
-            descriptor.format = frame.drawableFormat();
+            auto descriptor =
+                GPU::TextureDescriptor {.width = (int) frame.pixelSize().x,
+                                        .height = (int) frame.pixelSize().y,
+                                        .format = frame.drawableFormat()};
 
             copy.emplace(GPU::Device::shared(), descriptor, nullptr);
 

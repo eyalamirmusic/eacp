@@ -90,9 +90,7 @@ Sampler makeSampler(const SamplerDescriptor& descriptor)
 // Red at texel 0, green at texel 1.
 Texture makeRedGreen()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 1;
+    auto descriptor = TextureDescriptor {.width = 2, .height = 1};
 
     const std::uint32_t texels[] = {packRgba8(255, 0, 0), packRgba8(0, 255, 0)};
     return Device::shared().makeTexture(descriptor, texels);
@@ -100,11 +98,10 @@ Texture makeRedGreen()
 
 Texture makeFloatTarget(int width, int height)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = width;
-    descriptor.height = height;
-    descriptor.format = TextureFormat::RGBA32Float;
-    descriptor.renderTarget = true;
+    auto descriptor = TextureDescriptor {.width = width,
+                                         .height = height,
+                                         .format = TextureFormat::RGBA32Float,
+                                         .renderTarget = true};
     return Device::shared().makeTexture(descriptor);
 }
 
@@ -246,11 +243,8 @@ struct DepthWriter final : ShaderProgram
 
 Texture makeDepthTarget()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 4;
-    descriptor.height = 4;
-    descriptor.renderTarget = true;
-    descriptor.sampleableDepth = true;
+    auto descriptor = TextureDescriptor {
+        .width = 4, .height = 4, .renderTarget = true, .sampleableDepth = true};
     return Device::shared().makeTexture(descriptor);
 }
 
@@ -356,10 +350,8 @@ Expected levelColour(int level)
 // Every level one solid colour whose red names the level.
 Texture makeLevelled()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = levelledSize;
-    descriptor.height = levelledSize;
-    descriptor.mipLevels = levelledLevels;
+    auto descriptor = TextureDescriptor {
+        .width = levelledSize, .height = levelledSize, .mipLevels = levelledLevels};
 
     auto pixels = Vector<std::uint32_t> {};
 
@@ -664,9 +656,7 @@ auto tGather = test("SamplerBindingDevice/aKernelsGatherWrapsAsItsSamplerSays") 
     if (!canTest())
         return;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 2;
+    auto descriptor = TextureDescriptor {.width = 2, .height = 2};
 
     const std::uint32_t texels[] = {packRgba8(10, 0, 0),
                                     packRgba8(20, 0, 0),
