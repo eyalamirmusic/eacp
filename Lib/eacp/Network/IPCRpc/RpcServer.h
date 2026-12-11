@@ -48,6 +48,7 @@ private:
         Rpc::CommandExecution::MainThreadDeferred;
     Vector<Messenger*> clients;
     Listener emitListener;
+    std::shared_ptr<bool> alive = std::make_shared<bool>(true);
 
     // Last member on purpose: destroying the MessageServer first is what
     // retires the sessions - and with them every handler capturing this.
