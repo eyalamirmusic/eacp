@@ -18,11 +18,6 @@ namespace
 {
 constexpr auto viewSize = 4.f;
 
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
 Texture makeTarget(int width, int height, int samples = 1, bool renderTarget = true)
 {
     auto descriptor = TextureDescriptor {};
@@ -84,7 +79,7 @@ const auto green = Graphics::Color {0.f, 1.f, 0.f, 1.f};
 
 auto tAnswersForTarget = test("FrameRedirect/theFrameAnswersForTheTarget") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto target = makeTarget(6, 2);
@@ -122,7 +117,7 @@ auto tAnswersForTarget = test("FrameRedirect/theFrameAnswersForTheTarget") = []
 
 auto tDefaultPass = test("FrameRedirect/theDefaultPassRendersIntoTheTarget") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto target = makeTarget(3, 3);
@@ -142,7 +137,7 @@ auto tDefaultPass = test("FrameRedirect/theDefaultPassRendersIntoTheTarget") = [
 
 auto tNesting = test("FrameRedirect/redirectsNestAndRestore") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto outer = makeTarget(2, 2);
@@ -172,7 +167,7 @@ auto tNesting = test("FrameRedirect/redirectsNestAndRestore") = []
 
 auto tCopyDrawable = test("FrameRedirect/copyDrawableCopiesTheTarget") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto target = makeTarget(4, 2);
@@ -200,7 +195,7 @@ auto tCopyDrawable = test("FrameRedirect/copyDrawableCopiesTheTarget") = []
 
 auto tMultisampled = test("FrameRedirect/aMultisampledTargetIsResolved") = []
 {
-    if (!canTest() || !Device::shared().supportsSampleCount(4))
+    if (!hasDevice() || !Device::shared().supportsSampleCount(4))
         return;
 
     auto target = makeTarget(4, 4, 4);
@@ -286,7 +281,7 @@ struct ColorFromBuffer final : ShaderProgram
 auto tComputeFirst =
     test("FrameRedirect/aComputePassFeedsTheRedirectedPassOnOneFrame") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto colors =
@@ -325,7 +320,7 @@ auto tComputeFirst =
 auto tDrawableUntouched =
     test("FrameRedirect/theDrawableIsUntouchedOutsideTheScope") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto target = makeTarget(2, 2);
@@ -347,7 +342,7 @@ auto tDrawableUntouched =
 
 auto tTimingLabel = test("FrameRedirect/aTimingLabelTimesThePassesUnderIt") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto target = makeTarget(2, 2);

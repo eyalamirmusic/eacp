@@ -428,11 +428,6 @@ struct VertexReturnShader final : ShaderProgram
     EACP_SHADER()
 };
 
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
 RenderPipelineDescriptor describeFloatPipeline(bool depth)
 {
     auto descriptor = RenderPipelineDescriptor {};
@@ -840,7 +835,7 @@ auto tNestedSwitch =
 
 auto tDiscard = test("ControlFlowDevice/discardedColumnsAreNotWritten") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = ColumnDiscardShader {};
@@ -859,7 +854,7 @@ auto tDiscard = test("ControlFlowDevice/discardedColumnsAreNotWritten") = []
 
 auto tDiscardDepth = test("ControlFlowDevice/aDiscardedFragmentWritesNoDepth") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto nearer = ColumnDiscardShader {};
@@ -887,7 +882,7 @@ auto tDiscardDepth = test("ControlFlowDevice/aDiscardedFragmentWritesNoDepth") =
 auto tFragmentReturn =
     test("ControlFlowDevice/anEarlyFragmentReturnWritesItsChosenColour") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = EarlyFragmentShader {};
@@ -899,7 +894,7 @@ auto tFragmentReturn =
 
 auto tVertexSwitch = test("ControlFlowDevice/aVertexSwitchPlacesTheQuad") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = VertexSwitchShader {};
@@ -912,7 +907,7 @@ auto tVertexSwitch = test("ControlFlowDevice/aVertexSwitchPlacesTheQuad") = []
 auto tVertexReturn =
     test("ControlFlowDevice/anEarlyVertexReturnSkipsWhatFollows") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = VertexReturnShader {};

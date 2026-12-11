@@ -49,14 +49,9 @@ constexpr QuadVertex fullQuad[] = {
     {{-1.f, 1.f}},
 };
 
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
 bool canReadWrite(TextureFormat format)
 {
-    return canTest() && Device::shared().supportsComputeReadWrite(format);
+    return hasDevice() && Device::shared().supportsComputeReadWrite(format);
 }
 
 struct Shape
@@ -462,7 +457,7 @@ auto tReadModifyWriteIntegers =
 auto tWriteIntegers = test(
     "StorageTextureDevice/aKernelWritesEightBitUnsignedAndSixteenBitSigned") = []
 {
-    if (!canTest()
+    if (!hasDevice()
         || !Device::shared().supportsComputeWrite(TextureFormat::RGBA8Uint)
         || !Device::shared().supportsComputeWrite(TextureFormat::RG16Sint))
         return;
@@ -569,7 +564,7 @@ auto tVolume =
 auto tCubeFaces =
     test("StorageTextureDevice/aCubeIsWrittenAsTheArrayOfItsFaces") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto cube = makeTexture(TextureFormat::RGBA8Unorm, {TextureType::Cube});
@@ -593,7 +588,7 @@ auto tCubeFaces =
 auto tReadOnly =
     test("StorageTextureDevice/readOnlyStorageLoadsNeedNoComputeWrite") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto ids = Vector<std::uint32_t> {};
@@ -680,7 +675,7 @@ auto tQueries = test("StorageTextureDevice/dimensionsAndLayersOfEveryShape") = [
 auto tRefused =
     test("StorageTextureDevice/aFormatTheDeviceCannotReadAndWriteIsRefused") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto& device = Device::shared();
@@ -699,7 +694,7 @@ auto tRefused =
 auto tMemberFits =
     test("StorageTextureDevice/aMemberBindsOnlyItsFormatAndShape") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     constexpr auto plane = StorageTextureLayout {
@@ -724,7 +719,7 @@ auto tMemberFits =
 auto tFragmentRead =
     test("StorageTextureDevice/aFragmentShaderLoadsAReadStorageTexture") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto ids = Vector<std::uint32_t> {};

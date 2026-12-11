@@ -238,14 +238,9 @@ bool everyPixelNear(const BytePixels& pixels, float expected)
     return true;
 }
 
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
 bool canMultisample()
 {
-    return canTest() && Device::shared().supportsSampleCount(samples);
+    return hasDevice() && Device::shared().supportsSampleCount(samples);
 }
 
 template <typename Program>
@@ -265,7 +260,7 @@ BytePixels drawMultisampled(Program& program)
 
 auto tFrontFacing = test("FragmentBuiltIn/frontFacingTellsTheTwoWindingsApart") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = FrontFacingShader {};
@@ -282,7 +277,7 @@ auto tFrontFacing = test("FragmentBuiltIn/frontFacingTellsTheTwoWindingsApart") 
 auto tFragmentDepth =
     test("FragmentBuiltIn/fragmentDepthIsWhatTheDepthTestSees") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto writer = DepthWritingShader {};

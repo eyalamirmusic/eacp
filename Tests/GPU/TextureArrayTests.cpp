@@ -384,11 +384,6 @@ TextureDescriptor describe(TextureType kind, int size, int layers = 1, int depth
     descriptor.volumeDepth = depth;
     return descriptor;
 }
-
-bool canTest()
-{
-    return Device::shared().isValid();
-}
 } // namespace
 
 auto tArrayLimits = test("TextureArray/theDeviceReportsItsLimits") = []
@@ -411,7 +406,7 @@ auto tArrayLimits = test("TextureArray/theDeviceReportsItsLimits") = []
 
 auto tArrayLayers = test("TextureArray/eachLayerSamplesItsOwnPixels") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     constexpr auto layers = 4;
@@ -435,7 +430,7 @@ auto tArrayLayers = test("TextureArray/eachLayerSamplesItsOwnPixels") = []
 
 auto tVolumeSamples = test("TextureArray/aVolumeSamplesAlongZ") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     constexpr auto depth = 4;
@@ -458,7 +453,7 @@ auto tVolumeSamples = test("TextureArray/aVolumeSamplesAlongZ") = []
 
 auto tCubeArray = test("TextureArray/aCubeArraySamplesEachCubeAndFace") = []
 {
-    if (!canTest() || !Device::shared().supportsCubeArrays())
+    if (!hasDevice() || !Device::shared().supportsCubeArrays())
         return;
 
     constexpr auto cubes = 2;
@@ -480,7 +475,7 @@ auto tCubeArray = test("TextureArray/aCubeArraySamplesEachCubeAndFace") = []
 
 auto tCubeChain = test("TextureArray/aCubeTakesTheCallersChain") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     constexpr auto size = 4;
@@ -508,7 +503,7 @@ auto tCubeChain = test("TextureArray/aCubeTakesTheCallersChain") = []
 
 auto tLegacyCubeFlag = test("TextureArray/theCubeFlagIsTheCubeType") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     static const auto pixels = solidSlices(6, 1);
@@ -530,7 +525,7 @@ auto tLegacyCubeFlag = test("TextureArray/theCubeFlagIsTheCubeType") = []
 
 auto tSubresources = test("TextureArray/subresourcesFillEveryLevelOfEveryLayer") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     constexpr auto size = 8;
@@ -574,7 +569,7 @@ auto tSubresources = test("TextureArray/subresourcesFillEveryLevelOfEveryLayer")
 auto tBuiltChains =
     test("TextureArray/mipmappedSubresourcesBuildEachLayersChain") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     constexpr auto layers = 2;
@@ -602,7 +597,7 @@ auto tBuiltChains =
 
 auto tUpdateOneLevel = test("TextureArray/updateReachesLevelTwoOfLayerThree") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     constexpr auto size = 8;
@@ -658,7 +653,7 @@ auto tUpdateOneLevel = test("TextureArray/updateReachesLevelTwoOfLayerThree") = 
 
 auto tVolumeBox = test("TextureArray/aVolumeUpdatesAndReadsABoxOfImages") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     constexpr auto size = 4;
@@ -705,7 +700,7 @@ auto tVolumeBox = test("TextureArray/aVolumeUpdatesAndReadsABoxOfImages") = []
 
 auto tTargetUpload = test("TextureArray/aRenderTargetArrayTakesAnUpload") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto descriptor = describe(TextureType::TwoDArray, 2, 2);
@@ -727,7 +722,7 @@ auto tTargetUpload = test("TextureArray/aRenderTargetArrayTakesAnUpload") = []
 
 auto tArrayRefusals = test("TextureArray/refusesWhatItCannotMean") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     static const auto pixels = solidSlices(64, 16);

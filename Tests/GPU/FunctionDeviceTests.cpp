@@ -378,11 +378,6 @@ struct VertexCallShader final : ShaderProgram
     EACP_SHADER()
 };
 
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
 RenderPipelineDescriptor describeFloatPipeline()
 {
     auto descriptor = RenderPipelineDescriptor {};
@@ -553,7 +548,7 @@ auto tHalf = test("FunctionDevice/halvesPassByValue") = []
 
 auto tBothStages = test("FunctionDevice/bothRenderStagesCallOneFunction") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = BothStagesShader {};
@@ -572,7 +567,7 @@ auto tBothStages = test("FunctionDevice/bothRenderStagesCallOneFunction") = []
 
 auto tVertexCall = test("FunctionDevice/aVertexStageCallAndAFragmentDiscard") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = VertexCallShader {};

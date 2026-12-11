@@ -27,11 +27,6 @@ struct ColorVertex
 
 static_assert(webgpuTextureBinding(1) == 18);
 
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
 RenderPipeline makePipeline(const ShaderSource& source, bool depth = false)
 {
     auto library = Device::shared().makeShaderLibrary(source);
@@ -275,7 +270,7 @@ auto tSubresourceComputeBindings = test("Subresource/computeTextureBindings") = 
 
 auto tSubresourceRenderLevel = test("Subresource/aPassRendersIntoOneLevel") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto texture =
@@ -295,7 +290,7 @@ auto tSubresourceRenderLevel = test("Subresource/aPassRendersIntoOneLevel") = []
 auto tSubresourceRenderLevelDepth =
     test("Subresource/theDepthPlaneFollowsTheLevel") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto descriptor = describeTarget(TextureType::TwoD, 8, 2);
@@ -316,7 +311,7 @@ auto tSubresourceRenderLevelDepth =
 
 auto tSubresourceRenderLayer = test("Subresource/aPassRendersIntoOneLayer") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto texture = Device::shared().makeTexture(
@@ -338,7 +333,7 @@ auto tSubresourceRenderLayer = test("Subresource/aPassRendersIntoOneLayer") = []
 auto tSubresourceRenderCubeFace =
     test("Subresource/aPassRendersIntoACubeFaceAtALevel") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto descriptor = describeTarget(TextureType::Cube, 8, 2);
@@ -360,7 +355,7 @@ auto tSubresourceRenderCubeFace =
 auto tSubresourceRenderVolume =
     test("Subresource/aPassRendersIntoOneImageOfAVolume") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto texture = Device::shared().makeTexture(
@@ -384,7 +379,7 @@ auto tSubresourceRenderVolume =
 
 auto tSubresourceLayered = test("Subresource/theVertexShaderPicksTheLayer") = []
 {
-    if (!canTest() || !Device::shared().supportsLayeredRendering())
+    if (!hasDevice() || !Device::shared().supportsLayeredRendering())
         return;
 
     constexpr auto layers = 4;
@@ -441,7 +436,7 @@ auto tSubresourceLayered = test("Subresource/theVertexShaderPicksTheLayer") = []
 auto tSubresourceRefusals =
     test("Subresource/aPassRefusesImagesTheTextureLacks") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto array = Device::shared().makeTexture(
@@ -497,7 +492,7 @@ auto tSubresourceRefusals =
 auto tSubresourceComputeLevels =
     test("Subresource/aKernelReadsOneLevelAndWritesTheNext") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto descriptor = TextureDescriptor {};
@@ -574,7 +569,7 @@ auto tSubresourceComputeLevels =
 // the whole-texture copy reaching every image of every level.
 auto tSubresourceVolumeCopy = test("Subresource/aCopyMovesABoxOfImages") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     constexpr auto size = 4;
@@ -639,7 +634,7 @@ auto tSubresourceVolumeCopy = test("Subresource/aCopyMovesABoxOfImages") = []
 
 auto tSubresourceSliceRangeCopy = test("Subresource/aCopyMovesARunOfLayers") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     constexpr auto layers = 4;

@@ -47,14 +47,9 @@ constexpr QuadVertex fullQuad[] = {
     {{-1.f, 1.f}},
 };
 
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
 bool canTestCubeArrays()
 {
-    return canTest() && Device::shared().supportsCubeArrays();
+    return hasDevice() && Device::shared().supportsCubeArrays();
 }
 
 bool near(float value, float expected)
@@ -747,7 +742,7 @@ auto tLevels = test("TextureFunctionDevice/sampleLevelReadsTheLevelNamed") = []
 
 auto tGrad = test("TextureFunctionDevice/sampleGradPicksTheLevelOfItsGradients") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto kernel = GradKernel {};
@@ -822,7 +817,7 @@ auto tGather =
 
 auto tLoads = test("TextureFunctionDevice/loadReadsLevelsLayersAndImages") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto gridDescriptor = TextureDescriptor {};
@@ -923,7 +918,7 @@ auto tBias = test("TextureFunctionDevice/sampleBiasMovesTheDerivedLevel") = []
 
 auto tPlane = test("TextureFunctionDevice/aDepthPlaneLoadsComparesAndGathers") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto target =
@@ -960,7 +955,7 @@ auto tPlane = test("TextureFunctionDevice/aDepthPlaneLoadsComparesAndGathers") =
 
 auto tCube = test("TextureFunctionDevice/aDepthCubeReadsEachFace") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto target =

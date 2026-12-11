@@ -14,6 +14,11 @@
 #include <string_view>
 #include <utility>
 
+inline bool hasDevice()
+{
+    return eacp::GPU::Device::shared().isValid();
+}
+
 // WARP's ARM64 JIT access-violates running the three largest kernels in the
 // suite - TypesDevice's 4x4 matrix kernel, Float16Device's builtins and its
 // four-column matrices - from FXC's DXBC and DXC's DXIL alike, at a PC in no

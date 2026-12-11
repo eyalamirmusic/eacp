@@ -301,14 +301,9 @@ BytePixels drawMultisampled(Program& program)
     return pixels;
 }
 
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
 bool canMultisample()
 {
-    return canTest() && Device::shared().supportsSampleCount(samples);
+    return hasDevice() && Device::shared().supportsSampleCount(samples);
 }
 
 bool near(float value, float expected, float tolerance = 0.002f)
@@ -374,7 +369,7 @@ struct FlatValues
 
 auto tLinear = test("InterpolationDevice/linearSkipsThePerspectiveDivide") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = RecedingShader {};
@@ -399,7 +394,7 @@ auto tLinear = test("InterpolationDevice/linearSkipsThePerspectiveDivide") = []
 
 auto tFlat = test("InterpolationDevice/flatTakesEachTrianglesFirstVertex") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = FlatShader {};
@@ -421,7 +416,7 @@ auto tFlat = test("InterpolationDevice/flatTakesEachTrianglesFirstVertex") = []
 // the other way round, whose first vertex is still vertex 1.
 auto tStrip = test("InterpolationDevice/aStripsTriangleTakesItsFirstVertex") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = FlatShader {};

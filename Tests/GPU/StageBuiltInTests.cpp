@@ -158,17 +158,12 @@ bool near(float value, float expected)
 {
     return Maths::nearlyEqual(value, expected, 0.002f);
 }
-
-bool canTest()
-{
-    return Device::shared().isValid();
-}
 } // namespace
 
 auto tFragmentCoordinateIsTopLeftPixels =
     test("StageBuiltIn/fragmentCoordinateCountsPixelsFromTheTopLeft") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = PixelPositionShader {};
@@ -184,7 +179,7 @@ auto tFragmentCoordinateIsTopLeftPixels =
 auto tFragmentCoordinateCarriesDepthAndW =
     test("StageBuiltIn/fragmentCoordinateCarriesDepthAndOneOverW") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = DepthAndWShader {};
@@ -199,7 +194,7 @@ auto tFragmentCoordinateCarriesDepthAndW =
 auto tVertexIdCountsTheDrawsVertices =
     test("StageBuiltIn/vertexIdCountsTheVerticesOfTheDraw") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = VertexIdShader {};
@@ -214,7 +209,7 @@ auto tVertexIdCountsTheDrawsVertices =
 auto tInstanceIdCountsTheInstances =
     test("StageBuiltIn/instanceIdCountsTheInstancesOfTheDraw") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = InstanceIdShader {};

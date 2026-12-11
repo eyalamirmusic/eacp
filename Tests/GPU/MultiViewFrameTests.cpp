@@ -26,11 +26,6 @@ namespace
 {
 constexpr auto viewSize = 4.f;
 
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
 // A bare view, laid out by hand: it is in no window, so nothing else would
 // size its drawable.
 struct ExtraView
@@ -131,7 +126,7 @@ const auto amber = Graphics::Color {1.f, 0.75f, 0.f, 1.f};
 auto tMultiViewOneExtra =
     test("MultiView/aFrameRendersIntoAnotherViewsDrawable") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto extra = ExtraView {};
@@ -198,7 +193,7 @@ auto tMultiViewOneExtra =
 
 auto tMultiViewTwoExtras = test("MultiView/oneFrameDrawsIntoTwoMoreViews") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto first = ExtraView {};
@@ -249,7 +244,7 @@ auto tMultiViewTwoExtras = test("MultiView/oneFrameDrawsIntoTwoMoreViews") = []
 
 auto tMultiViewOwnFrame = test("MultiView/aViewDoesNotNestInItsOwnFrame") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto extra = ExtraView {};
@@ -276,7 +271,7 @@ auto tMultiViewOwnFrame = test("MultiView/aViewDoesNotNestInItsOwnFrame") = []
 auto tMultiViewThrowingDraw =
     test("MultiView/aViewRendersAgainAfterADrawThatThrew") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto extra = ExtraView {};
@@ -317,7 +312,7 @@ auto tMultiViewThrowingDraw =
 
 auto tMultiViewUnreadable = test("MultiView/anUnreadableDrawableIsNotCopied") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto extra = ExtraView {false};

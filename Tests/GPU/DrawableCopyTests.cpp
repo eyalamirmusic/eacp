@@ -17,11 +17,6 @@ namespace DrawableCopyTests
 {
 namespace
 {
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
 Texture makeTexture(TextureFormat format,
                     int width,
                     int height,
@@ -96,7 +91,7 @@ const auto red = Graphics::Color {1.f, 0.f, 0.f, 1.f};
 
 auto tDrawableCopy = test("DrawableCopy/theFramesPictureIsCopiedOut") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     for (const auto samples: {1, 4})
@@ -131,7 +126,7 @@ auto tDrawableCopy = test("DrawableCopy/theFramesPictureIsCopiedOut") = []
 auto tDrawableCopyRefusals =
     test("DrawableCopy/aTextureThatDoesNotFitIsRefused") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     runBareFrame(

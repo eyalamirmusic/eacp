@@ -164,16 +164,11 @@ Vector<std::uint32_t> readLevel(const Texture& texture, int level, int slice = 0
 
     return readBuffer(buffer);
 }
-
-bool canCopy()
-{
-    return Device::shared().isValid();
-}
 } // namespace
 
 auto tCopyWholeTexture = test("Copy/aWholeTextureArrivesWhole") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     const auto values = texels(size * size);
@@ -187,7 +182,7 @@ auto tCopyWholeTexture = test("Copy/aWholeTextureArrivesWhole") = []
 
 auto tCopySubRegion = test("Copy/aRegionLandsAtItsOrigin") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     const auto values = texels(size * size);
@@ -218,7 +213,7 @@ auto tCopySubRegion = test("Copy/aRegionLandsAtItsOrigin") = []
 // A region whose size is left at zero runs to the edge of the source level.
 auto tCopyDefaultSizeRunsToTheEdge = test("Copy/aZeroSizeRunsToTheEdge") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     const auto values = texels(size * size);
@@ -242,7 +237,7 @@ auto tCopyDefaultSizeRunsToTheEdge = test("Copy/aZeroSizeRunsToTheEdge") = []
 // level 0 untouched.
 auto tCopyMipLevel = test("Copy/levelOneToLevelOne") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     constexpr auto width = 8;
@@ -287,7 +282,7 @@ auto tCopyMipLevel = test("Copy/levelOneToLevelOne") = []
 // Face 3 of one cube into face 1 of another: the slice on each side is the face.
 auto tCopyCubeFace = test("Copy/aCubeFaceToAnotherFace") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     auto faces = Vector<std::uint32_t> {};
@@ -328,7 +323,7 @@ auto tCopyCubeFace = test("Copy/aCubeFaceToAnotherFace") = []
 
 auto tCopyBufferToBuffer = test("Copy/bufferToBufferAtOffsets") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     auto source = makeBuffer(texels(16));
@@ -348,7 +343,7 @@ auto tCopyBufferToBuffer = test("Copy/bufferToBufferAtOffsets") = []
 
 auto tCopyWholeBuffer = test("Copy/aWholeBufferToTheStartOfAnother") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     auto source = makeBuffer(texels(4));
@@ -366,7 +361,7 @@ auto tCopyWholeBuffer = test("Copy/aWholeBufferToTheStartOfAnother") = []
 // frame samples.
 auto tCopyBufferToTextureSampled = test("Copy/bufferToTextureIsSampledAfter") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     const auto values = texels(size * size);
@@ -413,7 +408,7 @@ auto tCopyBufferToTextureSampled = test("Copy/bufferToTextureIsSampledAfter") = 
 // A region of a render target read back into a buffer with padded rows.
 auto tCopyTextureToBuffer = test("Copy/textureToBufferWithAPitch") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     const auto values = texels(size * size);
@@ -444,7 +439,7 @@ auto tCopyTextureToBuffer = test("Copy/textureToBufferWithAPitch") = []
 // pass sampling the copy sees red too.
 auto tCopyOrderedWithPasses = test("Copy/aCopyBetweenPassesIsInOrder") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     auto drawn = makeTarget();
@@ -482,7 +477,7 @@ auto tCopyOrderedWithPasses = test("Copy/aCopyBetweenPassesIsInOrder") = []
 auto tCopiesOrderedAtEverySize =
     test("Copy/copiesBetweenPassesAreInOrderAtEverySize") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     for (const auto width: {4, 16, 64, 256, 1024})
@@ -522,7 +517,7 @@ auto tCopiesOrderedAtEverySize =
 // The same copies on an off-screen command buffer.
 auto tCopyOnACommandBuffer = test("Copy/onACommandBuffer") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     const auto values = texels(size * size);
@@ -542,7 +537,7 @@ auto tCopyOnACommandBuffer = test("Copy/onACommandBuffer") = []
 // Every refusal leaves the destination as it was.
 auto tCopyRefusals = test("Copy/badCopiesAreRefused") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     const auto values = texels(size * size);

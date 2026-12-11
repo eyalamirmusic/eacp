@@ -30,11 +30,6 @@ namespace
 constexpr auto imageSize = 4;
 constexpr auto texelCount = imageSize * imageSize;
 
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
 ComputePipeline makeKernel(
     ShaderTwins twins,
     const std::source_location& location = std::source_location::current())
@@ -453,7 +448,7 @@ std::uint32_t packColor(const float* rgba)
 auto tKernelImageDeviceAnswers =
     test("KernelImage/theDeviceSaysWhichFormatsAKernelWrites") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto& device = Device::shared();
@@ -496,7 +491,7 @@ auto tKernelImageDeviceAnswers =
 auto tKernelImageWritesEachFormat =
     test("KernelImage/aKernelWritesEveryFormatTheDeviceTakes") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     for (const auto& written: floatFormats)
@@ -525,7 +520,7 @@ auto tKernelImageWritesEachFormat =
 auto tKernelImageWritesIntegers =
     test("KernelImage/aKernelWritesAnIntegerImage") = []
 {
-    if (!canTest() || !Device::shared().supportsComputeWrite(TextureFormat::R32Uint))
+    if (!hasDevice() || !Device::shared().supportsComputeWrite(TextureFormat::R32Uint))
         return;
 
     auto texture = makeImage(TextureFormat::R32Uint);
@@ -546,7 +541,7 @@ auto tKernelImageWritesIntegers =
 auto tKernelImageReadWrite =
     test("KernelImage/aKernelReadsAndWritesATexelThroughOneBind") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     for (const auto& written: readWriteFormats)
@@ -603,7 +598,7 @@ auto tKernelImageReadWrite =
 
 auto tKernelImageReadsDepth = test("KernelImage/aKernelReadsATargetsDepth") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto scene =
@@ -636,7 +631,7 @@ auto tKernelImageReadsDepth = test("KernelImage/aKernelReadsATargetsDepth") = []
 auto tKernelImageReadsDepthLayer =
     test("KernelImage/aKernelReadsOneLayerOfAnArraysDepth") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto scene =
@@ -677,7 +672,7 @@ auto tKernelImageReadsDepthLayer =
 auto tKernelImageCubeAsArray =
     test("KernelImage/aKernelWritesACubeAsAnArrayAndADrawSamplesIt") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto descriptor = TextureDescriptor {};
@@ -831,7 +826,7 @@ bool eachSliceReadsAs2D(TextureType kind, int layers, int nearSlice)
 auto tKernelImageDepthSliceOfArray =
     test("KernelImage/aKernelReadsOneLayerOfAnArraysDepthAs2D") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     check(eachSliceReadsAs2D(TextureType::TwoDArray, 3, 1));
@@ -840,7 +835,7 @@ auto tKernelImageDepthSliceOfArray =
 auto tKernelImageDepthSliceOfCube =
     test("KernelImage/aKernelReadsOneFaceOfACubesDepthAs2D") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     check(eachSliceReadsAs2D(TextureType::Cube, 1, 4));
@@ -851,7 +846,7 @@ auto tKernelImageDepthSliceOfCube =
 auto tKernelImageFragmentDepthSlice =
     test("KernelImage/aFragmentShaderReadsOneLayerOfAnArraysDepthAs2D") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto scene =
@@ -994,7 +989,7 @@ bool holdsRedLeftHalf(const Vector<std::uint32_t>& values)
 auto tKernelImageSeparateDepthTarget =
     test("KernelImage/aPassTakesItsDepthFromAnother2DTarget") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto array =
@@ -1052,7 +1047,7 @@ auto tKernelImageSeparateDepthTarget =
 auto tKernelImageDepthAtAnotherSlice =
     test("KernelImage/aPassTakesItsDepthAtAnotherSlice") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto scene =

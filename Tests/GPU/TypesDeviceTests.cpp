@@ -593,11 +593,6 @@ void fillUniforms(UniformKernel& kernel)
     kernel.s3 = next++;
 }
 
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
 RenderPipelineDescriptor describeFloatPipeline()
 {
     auto descriptor = RenderPipelineDescriptor {};
@@ -836,7 +831,7 @@ auto tUniforms = test("TypesDevice/everyMatrixShapeCrossesAsAUniform") = []
 auto tFragmentArray =
     test("TypesDevice/aFragmentPicksItsShadeOutOfAPrivateArray") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = FragmentArrayShader {};
@@ -853,7 +848,7 @@ auto tFragmentArray =
 
 auto tVertexArray = test("TypesDevice/aVertexPlacesTheQuadOutOfAPrivateArray") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = VertexArrayShader {};
@@ -870,7 +865,7 @@ auto tVertexArray = test("TypesDevice/aVertexPlacesTheQuadOutOfAPrivateArray") =
 
 auto tUniformRender = test("TypesDevice/aFragmentReadsUniformMatrices") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = UniformMatrixShader {};

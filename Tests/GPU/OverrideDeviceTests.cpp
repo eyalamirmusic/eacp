@@ -190,11 +190,6 @@ struct GpuRun
     Vector<std::uint32_t> uints;
 };
 
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
 struct QuadVertex
 {
     float position[2];
@@ -310,7 +305,7 @@ auto tDefaults = test("OverrideDevice/defaultsApplyWhereNoValueIsGiven") = []
 
 auto tPerSet = test("OverrideDevice/oneLibraryKeepsAPipelinePerValueSet") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto kernel = OverrideKernel {};
@@ -345,7 +340,7 @@ auto tPerSet = test("OverrideDevice/oneLibraryKeepsAPipelinePerValueSet") = []
 
 auto tRefused = test("OverrideDevice/refusedValuesBuildNothingUntilGoodOnes") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto kernel = OverrideKernel {};
@@ -370,7 +365,7 @@ auto tRefused = test("OverrideDevice/refusedValuesBuildNothingUntilGoodOnes") = 
 
 auto tRender = test("OverrideDevice/aRenderProgramTakesItsValuesInBothStages") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto shader = OverrideShader {};
@@ -446,7 +441,7 @@ auto tHalf = test("OverrideDevice/aHalfOverrideReachesTheDevice") = []
 
 auto tPrecompiled = test("OverrideDevice/aPrecompiledKernelSpecialisesAtLoad") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto kernel = OverrideKernel {};

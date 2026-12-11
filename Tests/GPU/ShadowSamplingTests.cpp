@@ -303,17 +303,12 @@ bool holdsHalves(const Array<float, pixelCount>& values, float left, float right
 
     return true;
 }
-
-bool canTest()
-{
-    return Device::shared().isValid();
-}
 } // namespace
 
 auto tEachLayerReadsAsWritten =
     test("ShadowSampling/aDepthArrayReadsEachLayerItWasDrawnInto") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto scene = Scene {};
@@ -339,7 +334,7 @@ auto tEachLayerReadsAsWritten =
 auto tCompareAgainstALayer =
     test("ShadowSampling/aComparisonIsOneInFrontOfTheStoredDepthAndZeroBehind") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto scene = Scene {};
@@ -372,7 +367,7 @@ auto tCompareAgainstALayer =
 auto tLinearCompareFilters =
     test("ShadowSampling/aLinearComparisonAcrossAnEdgeGivesAFraction") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto scene = Scene {};
@@ -398,7 +393,7 @@ auto tLinearCompareFilters =
 auto tCompareAgainstAPlane =
     test("ShadowSampling/aDepth2DComparesThroughTheSameSampling") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto scene = Scene {};

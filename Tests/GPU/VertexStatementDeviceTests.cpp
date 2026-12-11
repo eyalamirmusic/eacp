@@ -45,11 +45,6 @@ constexpr QuadVertex fullQuad[] = {
 constexpr auto targetSize = 8;
 constexpr auto halfSize = targetSize / 2;
 
-bool hasDevice()
-{
-    return Device::shared().isValid();
-}
-
 using eacp::Graphics::packRgba8;
 
 Texture makeTarget()
