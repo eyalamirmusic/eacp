@@ -70,11 +70,8 @@ GPU::Texture makeTarget(int width,
                         int height,
                         GPU::TextureFormat format = GPU::TextureFormat::RGBA8Unorm)
 {
-    auto descriptor = GPU::TextureDescriptor {};
-    descriptor.width = width;
-    descriptor.height = height;
-    descriptor.format = format;
-    descriptor.computeWrite = true;
+    auto descriptor = GPU::TextureDescriptor {
+        .width = width, .height = height, .format = format, .computeWrite = true};
     return {GPU::Device::shared(), descriptor, nullptr};
 }
 

@@ -98,9 +98,7 @@ struct TexturedShader final : ShaderProgram
 
 Texture solidTexture(std::uint8_t r, std::uint8_t g, std::uint8_t b)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 1;
-    descriptor.height = 1;
+    auto descriptor = TextureDescriptor {.width = 1, .height = 1};
 
     const std::uint8_t pixel[] = {r, g, b, 255};
 

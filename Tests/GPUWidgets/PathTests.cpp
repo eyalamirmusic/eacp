@@ -267,8 +267,8 @@ auto tTransformedBounds = test("GPUWidgets/aTurnedRectIsBoundedByItsCorners") = 
 
     auto moved = AffineTransform::translation(5.f, -5.f).apply(square);
 
-    check(moved.x == 15.f && moved.y == 5.f);
-    check(moved.w == 20.f && moved.h == 20.f, "a translation moves the bounds");
+    check(moved == Graphics::Rect {15.f, 5.f, 20.f, 20.f},
+          "a translation moves the bounds");
 
     auto turned =
         AffineTransform::rotationAbout(pi / 4.f, {20.f, 20.f}).apply(square);

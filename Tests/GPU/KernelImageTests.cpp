@@ -127,11 +127,10 @@ fn computeMain(@builtin(global_invocation_id) gid: vec3u)
 
 Texture makeImage(TextureFormat format)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = imageSize;
-    descriptor.height = imageSize;
-    descriptor.format = format;
-    descriptor.computeWrite = true;
+    auto descriptor = TextureDescriptor {.width = imageSize,
+                                         .height = imageSize,
+                                         .format = format,
+                                         .computeWrite = true};
     return Device::shared().makeTexture(descriptor);
 }
 
@@ -284,10 +283,10 @@ RenderPipeline makeDepthPipeline()
     auto library = Device::shared().makeShaderLibrary(
         source.withVertex("vertexMain").withFragment("fragmentMain"));
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.depth = true;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
+    auto descriptor = RenderPipelineDescriptor {
+        .library = &library,
+        .colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm),
+        .depth = true};
     descriptor.vertexLayout.attribute(VertexFormat::Float3, 0);
     descriptor.vertexLayout.stride = sizeof(DepthVertex);
 
@@ -309,14 +308,12 @@ Buffer makeDepthQuad(float right, float z)
 
 TextureDescriptor describeDepthScene(TextureType kind, int layers)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = imageSize;
-    descriptor.height = imageSize;
-    descriptor.kind = kind;
-    descriptor.arrayLength = layers;
-    descriptor.renderTarget = true;
-    descriptor.sampleableDepth = true;
-    return descriptor;
+    return {.width = imageSize,
+            .height = imageSize,
+            .renderTarget = true,
+            .sampleableDepth = true,
+            .kind = kind,
+            .arrayLength = layers};
 }
 
 // Depth into one slice of the scene, kept for the kernel.
@@ -621,18 +618,15 @@ auto tKernelImageCubeAsArray =
     if (!hasDevice())
         return;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = imageSize;
-    descriptor.height = imageSize;
-    descriptor.kind = TextureType::Cube;
-    descriptor.computeWrite = true;
+    auto descriptor = TextureDescriptor {.width = imageSize,
+                                         .height = imageSize,
+                                         .computeWrite = true,
+                                         .kind = TextureType::Cube};
 
     auto cube = Device::shared().makeTexture(descriptor);
 
-    auto targetDescriptor = TextureDescriptor {};
-    targetDescriptor.width = 6;
-    targetDescriptor.height = 1;
-    targetDescriptor.renderTarget = true;
+    auto targetDescriptor =
+        TextureDescriptor {.width = 6, .height = 1, .renderTarget = true};
 
     auto columns = Device::shared().makeTexture(targetDescriptor);
 
@@ -646,9 +640,9 @@ auto tKernelImageCubeAsArray =
     auto library = Device::shared().makeShaderLibrary(
         source.withVertex("vertexMain").withFragment("fragmentMain"));
 
-    auto pipelineDescriptor = RenderPipelineDescriptor {};
-    pipelineDescriptor.library = &library;
-    pipelineDescriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
+    auto pipelineDescriptor = RenderPipelineDescriptor {
+        .library = &library,
+        .colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm)};
     pipelineDescriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
     pipelineDescriptor.vertexLayout.stride = sizeof(QuadVertex);
 
@@ -797,11 +791,10 @@ auto tKernelImageFragmentDepthSlice =
     auto nearQuad = makeDepthQuad(0.f, 0.25f);
     auto farQuad = makeDepthQuad(0.f, 0.75f);
 
-    auto targetDescriptor = TextureDescriptor {};
-    targetDescriptor.width = imageSize;
-    targetDescriptor.height = imageSize;
-    targetDescriptor.format = TextureFormat::R32Float;
-    targetDescriptor.renderTarget = true;
+    auto targetDescriptor = TextureDescriptor {.width = imageSize,
+                                               .height = imageSize,
+                                               .format = TextureFormat::R32Float,
+                                               .renderTarget = true};
 
     auto copy = Device::shared().makeTexture(targetDescriptor);
 
@@ -810,9 +803,8 @@ auto tKernelImageFragmentDepthSlice =
     auto library = Device::shared().makeShaderLibrary(
         source.withVertex("vertexMain").withFragment("fragmentMain"));
 
-    auto pipelineDescriptor = RenderPipelineDescriptor {};
-    pipelineDescriptor.library = &library;
-    pipelineDescriptor.colorFormat = pixelFormatFor(TextureFormat::R32Float);
+    auto pipelineDescriptor = RenderPipelineDescriptor {
+        .library = &library, .colorFormat = pixelFormatFor(TextureFormat::R32Float)};
     pipelineDescriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
     pipelineDescriptor.vertexLayout.stride = sizeof(QuadVertex);
 
@@ -849,14 +841,12 @@ namespace
 {
 TextureDescriptor describeColorOnly(TextureType kind, int layers, int depth = 1)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = imageSize;
-    descriptor.height = imageSize;
-    descriptor.kind = kind;
-    descriptor.arrayLength = layers;
-    descriptor.volumeDepth = depth;
-    descriptor.renderTarget = true;
-    return descriptor;
+    return {.width = imageSize,
+            .height = imageSize,
+            .renderTarget = true,
+            .kind = kind,
+            .arrayLength = layers,
+            .volumeDepth = depth};
 }
 
 // One image of `colour` with its depth plane from `depth` at `depthSlice`,

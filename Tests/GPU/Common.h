@@ -398,12 +398,12 @@ inline eacp::Vector<float> drawIntoFloatTarget(
     bool depth = false,
     const std::source_location& location = std::source_location::current())
 {
-    auto descriptor = eacp::GPU::TextureDescriptor {};
-    descriptor.width = size;
-    descriptor.height = size;
-    descriptor.format = eacp::GPU::TextureFormat::R32Float;
-    descriptor.renderTarget = true;
-    descriptor.depth = depth;
+    auto descriptor =
+        eacp::GPU::TextureDescriptor {.width = size,
+                                      .height = size,
+                                      .format = eacp::GPU::TextureFormat::R32Float,
+                                      .renderTarget = true,
+                                      .depth = depth};
 
     auto target = eacp::GPU::Device::shared().makeTexture(descriptor);
     auto pixels = eacp::Vector<float> {};

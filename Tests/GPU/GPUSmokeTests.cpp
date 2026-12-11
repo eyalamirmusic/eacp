@@ -99,8 +99,7 @@ auto tDeviceBuildsResources = test("GPU/deviceBuildsResources") = []
     auto library = device.makeShaderLibrary(smokeShaderSource());
     check(library.isValid());
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
+    auto descriptor = RenderPipelineDescriptor {.library = &library};
     descriptor.vertexLayout.attribute(VertexFormat::Float4, 0);
     descriptor.vertexLayout.stride = sizeof(float) * 4;
 
@@ -126,8 +125,7 @@ auto tDeviceBuildsIndexBuffer = test("GPU/deviceBuildsIndexBuffer") = []
 
     auto library = device.makeShaderLibrary(smokeShaderSource());
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
+    auto descriptor = RenderPipelineDescriptor {.library = &library};
     descriptor.vertexLayout.attribute(VertexFormat::Float4, 0);
     descriptor.vertexLayout.stride = sizeof(float) * 4;
     descriptor.topology = PrimitiveTopology::TriangleStrip;
@@ -184,9 +182,8 @@ auto tShaderBuilderEmitsInstancedLayout =
     auto library = device.makeShaderLibrary(shader.source);
     check(library.isValid());
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.vertexLayout = shader.vertexLayout;
+    auto descriptor = RenderPipelineDescriptor {.library = &library,
+                                                .vertexLayout = shader.vertexLayout};
 
     auto pipeline = device.makeRenderPipeline(descriptor);
     check(pipeline.isValid());
@@ -240,9 +237,8 @@ auto tDeviceBuildsIndexedInstancedResources =
     auto library = device.makeShaderLibrary(shader.source);
     check(library.isValid());
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.vertexLayout = shader.vertexLayout;
+    auto descriptor = RenderPipelineDescriptor {.library = &library,
+                                                .vertexLayout = shader.vertexLayout};
 
     auto pipeline = device.makeRenderPipeline(descriptor);
     check(pipeline.isValid());
@@ -263,8 +259,7 @@ auto tDeviceBuildsPipelineForEachBlendMode =
 
     for (auto mode: {BlendMode::None, BlendMode::AlphaBlend, BlendMode::Additive})
     {
-        auto descriptor = RenderPipelineDescriptor {};
-        descriptor.library = &library;
+        auto descriptor = RenderPipelineDescriptor {.library = &library};
         descriptor.vertexLayout.attribute(VertexFormat::Float4, 0);
         descriptor.vertexLayout.stride = sizeof(float) * 4;
         descriptor.blendMode = mode;
@@ -285,9 +280,7 @@ auto tDeviceBuildsTexture = test("GPU/deviceBuildsTexture") = []
 
     const std::uint32_t pixels[] = {0xff0000ff, 0xff00ff00, 0xffff0000, 0xffffffff};
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 2;
+    auto descriptor = TextureDescriptor {.width = 2, .height = 2};
 
     auto texture = device.makeTexture(descriptor, pixels);
     check(texture.isValid());

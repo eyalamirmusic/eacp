@@ -1,6 +1,7 @@
+#include "Common.h"
+
 #include <eacp/Core/App/Args.h>
-#include <eacp/Core/Threads/Thread.h>
-#include <eacp/GPU/CpuCompute/CpuCompute.h>
+#include <eacp/Core/Utils/Time.h>
 
 #if EACP_BENCH_PATHS
 #include <eacp/GPUWidgets/GPUWidgets.h>
@@ -11,7 +12,6 @@
 #include <array>
 #include <atomic>
 #include <bit>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -19,7 +19,6 @@
 #include <limits>
 #include <numbers>
 #include <string>
-#include <vector>
 
 // The CPU executor against the loop a person would have written instead: the
 // same arithmetic in the same order, compiled with the same flags (-O3, no
@@ -33,6 +32,7 @@
 using namespace eacp;
 using namespace eacp::GPU;
 using namespace eacp::GPU::CpuCompute;
+using namespace CpuComputeTests;
 
 namespace
 {
@@ -40,7 +40,6 @@ constexpr auto twoPi = 2.0f * std::numbers::pi_v<float>;
 constexpr auto streamCount = 1 << 20;
 constexpr auto budgetMs = 300.0;
 
-using Clock = std::chrono::steady_clock;
 using Floats = Vector<float>;
 using UInts = Vector<std::uint32_t>;
 
@@ -54,11 +53,6 @@ struct Timing
     int runs = 0;
 };
 
-double millisecondsOf(Clock::duration elapsed)
-{
-    return std::chrono::duration<double, std::milli>(elapsed).count();
-}
-
 // Every run timed on its own, with whatever the run needs reset beforehand kept
 // out of the clock: a binning pass accumulates into its arrays, so each one has
 // to start from zeroes it did not pay for. As many runs as fit the budget,
@@ -70,23 +64,22 @@ Timing timeRuns(Prepare&& prepare, Run&& run)
     run();
 
     prepare();
-    auto start = Clock::now();
+    auto stopwatch = Time::Stopwatch {};
     run();
-    auto estimate = std::max(millisecondsOf(Clock::now() - start), 1e-4);
+    auto estimate = std::max(stopwatch.elapsedMilliseconds(), 1e-4);
     auto runs = std::clamp((int) (budgetMs / estimate), 5, 2000);
 
-    auto samples = Vector<double> {};
+    auto samples = Time::Samples {};
 
     for (auto i = 0; i < runs; ++i)
     {
         prepare();
-        auto begin = Clock::now();
+        stopwatch.restart();
         run();
-        samples.add(millisecondsOf(Clock::now() - begin));
+        samples.add(stopwatch.elapsedMilliseconds());
     }
 
-    std::sort(samples.begin(), samples.end());
-    return {samples.front(), samples[samples.size() / 2], runs};
+    return {samples.minimum(), samples.median(), runs};
 }
 
 void noPreparation() {}
@@ -139,19 +132,6 @@ bool reportIfDifferent(const char* name, int index, std::uint32_t a, std::uint32
     return false;
 }
 
-bool sameBits(const char* name, const Floats& interpreted, const Floats& handWritten)
-{
-    for (auto i = 0; i < interpreted.size(); ++i)
-        if (std::bit_cast<std::uint32_t>(interpreted[i])
-            != std::bit_cast<std::uint32_t>(handWritten[i]))
-            return reportIfDifferent(name,
-                                     i,
-                                     std::bit_cast<std::uint32_t>(interpreted[i]),
-                                     std::bit_cast<std::uint32_t>(handWritten[i]));
-
-    return true;
-}
-
 bool sameWords(const char* name, const UInts& interpreted, const UInts& handWritten)
 {
     for (auto i = 0; i < interpreted.size(); ++i)
@@ -161,18 +141,9 @@ bool sameWords(const char* name, const UInts& interpreted, const UInts& handWrit
     return true;
 }
 
-Floats floatsOf(int count)
+bool sameBits(const char* name, const Floats& interpreted, const Floats& handWritten)
 {
-    auto values = Floats {};
-    values.resize(count, 0.f);
-    return values;
-}
-
-UInts uintsOf(int count)
-{
-    auto values = UInts {};
-    values.resize(count, 0u);
-    return values;
+    return sameWords(name, bitsOf(interpreted), bitsOf(handWritten));
 }
 
 // ------------------------------------------------------------- stream kernels
@@ -311,10 +282,10 @@ public:
         workspaces.reserve((std::size_t) threads);
 
         for (auto k = 0; k < threads; ++k)
-            workspaces.emplace_back(executor.plan());
+            workspaces.create(executor.plan());
 
         for (auto k = 1; k < threads; ++k)
-            workers.emplace_back([this, k] { work(k); });
+            workers.create([this, k] { work(k); });
     }
 
     ~Crew()
@@ -330,7 +301,7 @@ public:
     void run(const PreparedDispatch& prepared)
     {
         current = &prepared;
-        remaining.store((int) workers.size(), std::memory_order_relaxed);
+        remaining.store(workers.size(), std::memory_order_relaxed);
         generation.fetch_add(1, std::memory_order_release);
         generation.notify_all();
 
@@ -343,7 +314,7 @@ public:
 
     std::size_t footprintBytes() const
     {
-        return executor.plan().footprintBytes() * workspaces.size();
+        return executor.plan().footprintBytes() * workspaces.getSize();
     }
 
 private:
@@ -370,13 +341,12 @@ private:
     {
         auto threads = (std::int64_t) workspaces.size();
         auto each = (current->groupCount() + threads - 1) / threads;
-        executor.dispatchGroups(
-            *current, share * each, each, workspaces[(std::size_t) share]);
+        executor.dispatchGroups(*current, share * each, each, workspaces[share]);
     }
 
     const Executor& executor;
-    std::vector<Workspace> workspaces;
-    std::vector<eacp::Threads::Thread> workers;
+    Vector<Workspace> workspaces;
+    Vector<eacp::Threads::Thread> workers;
     const PreparedDispatch* current = nullptr;
     std::atomic<std::uint64_t> generation {0};
     std::atomic<int> remaining {0};
@@ -398,7 +368,7 @@ void benchStreamOnThreads(const std::string& name,
                           const Floats& handWritten)
 {
     auto threads = crewSize();
-    auto interpreted = floatsOf(streamCount);
+    auto interpreted = Floats(streamCount);
     auto bindings = Bindings {};
     bind(bindings, interpreted);
 
@@ -433,8 +403,8 @@ void benchStream(
         return;
     }
 
-    auto interpreted = floatsOf(streamCount);
-    auto handWritten = floatsOf(streamCount);
+    auto interpreted = Floats(streamCount);
+    auto handWritten = Floats(streamCount);
 
     auto bindings = Bindings {};
     bind(bindings, interpreted);
@@ -474,8 +444,8 @@ void benchStreams(PlanOptions options)
     constexpr auto frequencyB = 660.f;
     constexpr auto sampleRate = 48000.f;
 
-    auto toneA = floatsOf(streamCount);
-    auto toneB = floatsOf(streamCount);
+    auto toneA = Floats(streamCount);
+    auto toneB = Floats(streamCount);
     handTone(toneA.data(), streamCount, frequencyA, sampleRate);
     handTone(toneB.data(), streamCount, frequencyB, sampleRate);
 
@@ -510,7 +480,7 @@ void benchStreams(PlanOptions options)
                 toneA.data(), toneB.data(), output.data(), streamCount, 0.3f, 0.8f);
         });
 
-    auto blended = floatsOf(streamCount);
+    auto blended = Floats(streamCount);
     handCrossfade(
         toneA.data(), toneB.data(), blended.data(), streamCount, 0.3f, 0.8f);
 
@@ -749,10 +719,10 @@ void finish(Scene& scene)
 struct BinArrays
 {
     explicit BinArrays(const Scene& scene)
-        : cells(uintsOf(scene.cells))
-        , counts(uintsOf(scene.tileSlots()))
-        , offsets(uintsOf(scene.tileSlots()))
-        , entries(floatsOf(4 * std::max(1, scene.entries)))
+        : cells(UInts(scene.cells))
+        , counts(UInts(scene.tileSlots()))
+        , offsets(UInts(scene.tileSlots()))
+        , entries(Floats(4 * std::max(1, scene.entries)))
     {
     }
 

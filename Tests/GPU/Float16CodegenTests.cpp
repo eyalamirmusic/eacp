@@ -36,23 +36,6 @@ struct Sources
     std::string glsl;
 };
 
-void checkAll(const std::string& source,
-              std::initializer_list<const char*> expected,
-              const std::source_location& location = std::source_location::current())
-{
-    for (const auto* text: expected)
-        check(contains(source, text), std::string(text) + "\n" + source, location);
-}
-
-void checkNone(
-    const std::string& source,
-    std::initializer_list<const char*> refused,
-    const std::source_location& location = std::source_location::current())
-{
-    for (const auto* text: refused)
-        check(!contains(source, text), std::string(text) + "\n" + source, location);
-}
-
 // The smallest kernel with every kind of f16 node: a buffer read, a literal,
 // an operator, a built-in, a conversion each way and a buffer write.
 struct SmallGraph

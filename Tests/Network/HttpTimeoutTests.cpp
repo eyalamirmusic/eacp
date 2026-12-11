@@ -1,6 +1,4 @@
 #include "Common.h"
-#include <chrono>
-#include <vector>
 
 #if !defined(_WIN32)
 #include <arpa/inet.h>
@@ -15,18 +13,13 @@ using eacp::HTTP::DownloadProgress;
 using eacp::HTTP::Request;
 using eacp::HTTP::Response;
 using eacp::HTTP::Server;
-using eacp::Threads::callAsync;
-using eacp::Threads::stopEventLoop;
 using eacp::Time::MS;
 
 namespace
 {
 Response okResponse()
 {
-    auto res = Response();
-    res.statusCode = 200;
-    res.content = "ok";
-    return res;
+    return eacp::HTTP::makePlainTextResponse(200, "ok");
 }
 
 Response sleepThenRespond(MS duration)
@@ -35,7 +28,7 @@ Response sleepThenRespond(MS duration)
     return okResponse();
 }
 
-Response stallThenRespond(StallGate& gate)
+Response stallThenRespond(Gate& gate)
 {
     gate.wait();
     return okResponse();
@@ -72,7 +65,7 @@ struct TricklingServer
 
     ~TricklingServer()
     {
-        stalled.release();
+        stalled.open();
         worker.join();
     }
 
@@ -117,29 +110,14 @@ struct TricklingServer
     int pieces;
     MS gap;
     bool stalls;
-    StallGate stalled;
+    Gate stalled;
     eacp::Threads::Thread worker;
 };
 
 Response responseOffTheLoop(const std::function<Response()>& perform)
 {
     auto result = Response();
-    auto worker = eacp::Threads::Thread();
-
-    auto startWorker = [&]
-    {
-        auto runRequest = [&]
-        {
-            result = perform();
-            callAsync([] { stopEventLoop(); });
-        };
-
-        worker.start(runRequest);
-    };
-
-    eacp::Threads::runEventLoopFor(MS {10000}, startWorker);
-    worker.join();
-
+    runOffTheLoop([&] { result = perform(); }, MS {10000});
     return result;
 }
 
@@ -159,7 +137,7 @@ TimedOutcome performAgainstStall(TricklingServer& server,
         auto beforeTheServerReplies = eacp::Time::Deadline {withinTheIdleLimit};
         auto res = perform();
         outcome.gaveUpEarly = !beforeTheServerReplies.expired();
-        server.stalled.release();
+        server.stalled.open();
         return res;
     };
 
@@ -169,27 +147,8 @@ TimedOutcome performAgainstStall(TricklingServer& server,
 
 Response runOnWorkerThread(Server& server, const std::function<Response()>& perform)
 {
-    auto result = Response();
-    auto worker = eacp::Threads::Thread();
-
-    auto startWorker = [&]
-    {
-        auto runRequest = [&]
-        {
-            result = perform();
-
-            auto quit = [] { stopEventLoop(); };
-            callAsync(quit);
-        };
-
-        worker.start(runRequest);
-    };
-
-    eacp::Threads::runEventLoopFor(MS {10000}, startWorker);
-
-    worker.join();
+    auto result = responseOffTheLoop(perform);
     server.stop();
-
     return result;
 }
 } // namespace
@@ -204,12 +163,12 @@ auto tDefaultIsNoLimit = test("HttpTimeout/defaultsToNoLimit") = []
 auto tSlowResponseTimesOut = test("HttpTimeout/slowResponseFailsBeforeTheReply") = []
 {
     auto server = Server(threadPoolOptions());
-    auto stalled = StallGate();
+    auto stalled = Gate();
 
     auto handler = [&](const Request&) { return stallThenRespond(stalled); };
     check(server.listen(0, handler));
 
-    auto req = Request(baseUrl(server.boundPort()) + "/slow");
+    auto req = Request(urlOf(server, "/slow"));
     req.timeout = MS {50};
 
     auto gaveUpEarly = false;
@@ -220,7 +179,7 @@ auto tSlowResponseTimesOut = test("HttpTimeout/slowResponseFailsBeforeTheReply")
             eacp::Time::Deadline {withoutWaitingForTheServer};
         auto res = eacp::HTTP::httpRequest(req);
         gaveUpEarly = !beforeTheServerReplies.expired();
-        stalled.release();
+        stalled.open();
         return res;
     };
 
@@ -240,7 +199,7 @@ auto tGenerousTimeoutCompletes =
     auto handler = [](const Request&) { return sleepThenRespond(MS {50}); };
     check(server.listen(0, handler));
 
-    auto req = Request(baseUrl(server.boundPort()) + "/fast");
+    auto req = Request(urlOf(server, "/fast"));
     req.timeout = MS {5000};
 
     auto perform = [&] { return eacp::HTTP::httpRequest(req); };
@@ -254,14 +213,14 @@ auto tGenerousTimeoutCompletes =
 auto tDownloadTimesOut = test("HttpTimeout/downloadFailsWhenTheServerStalls") = []
 {
     auto server = Server(threadPoolOptions());
-    auto stalled = StallGate();
+    auto stalled = Gate();
 
     auto handler = [&](const Request&) { return stallThenRespond(stalled); };
     check(server.listen(0, handler));
 
     auto progress = DownloadProgress();
 
-    auto req = Request(baseUrl(server.boundPort()) + "/slow");
+    auto req = Request(urlOf(server, "/slow"));
     req.timeout = MS {50};
     req.progress = &progress;
 
@@ -275,7 +234,7 @@ auto tDownloadTimesOut = test("HttpTimeout/downloadFailsWhenTheServerStalls") = 
             eacp::Time::Deadline {withoutWaitingForTheServer};
         auto res = req.downloadTo(destination);
         gaveUpEarly = !beforeTheServerReplies.expired();
-        stalled.release();
+        stalled.open();
         return res;
     };
 
@@ -311,12 +270,12 @@ auto tIdleFiresBeforeHeaders =
     test("HttpTimeout/idleTimeoutFiresWhenNoResponseArrives") = []
 {
     auto server = Server(threadPoolOptions());
-    auto stalled = StallGate();
+    auto stalled = Gate();
 
     auto handler = [&](const Request&) { return stallThenRespond(stalled); };
     check(server.listen(0, handler));
 
-    auto req = Request(baseUrl(server.boundPort()) + "/silent");
+    auto req = Request(urlOf(server, "/silent"));
     req.idleTimeout = MS {300};
 
     auto gaveUpEarly = false;
@@ -326,7 +285,7 @@ auto tIdleFiresBeforeHeaders =
         auto beforeTheServerReplies = eacp::Time::Deadline {withinTheIdleLimit};
         auto res = req.perform();
         gaveUpEarly = !beforeTheServerReplies.expired();
-        stalled.release();
+        stalled.open();
         return res;
     };
 
@@ -439,8 +398,8 @@ auto tIdleUploadArrivesWhole =
     };
     check(server.listen(0, handler));
 
-    auto req = Request::post(baseUrl(server.boundPort()) + "/upload",
-                             std::string(3 * 1024 * 1024, 'u'));
+    auto req =
+        Request::post(urlOf(server, "/upload"), std::string(3 * 1024 * 1024, 'u'));
     req.idleTimeout = MS {2000};
 
     auto res = runOnWorkerThread(server, [&] { return req.perform(); });
@@ -457,12 +416,12 @@ constexpr auto anIdleLimitTheCancelMustBeat = MS {30000};
 
 // Each backend looks at the cancel flag every few tens of milliseconds while
 // a transfer is stalled; the bound leaves room for a loaded runner's stalls.
-constexpr auto promptlyAfterTheCancel = std::chrono::milliseconds(1500);
+constexpr auto promptlyAfterTheCancelMs = 1500.0;
 
 struct CancelledOutcome
 {
     Response response;
-    std::chrono::milliseconds afterTheCancel {0};
+    double afterTheCancelMs = 0.0;
 };
 
 // Cancels from another thread once the transfer has stalled, and measures how
@@ -471,15 +430,14 @@ CancelledOutcome cancelDuringStall(TricklingServer& server,
                                    DownloadProgress& progress,
                                    const std::function<Response()>& perform)
 {
-    using Clock = std::chrono::steady_clock;
-
     auto outcome = CancelledOutcome();
-    auto cancelledAt = Clock::time_point();
+    auto sinceStart = eacp::Time::Stopwatch();
+    auto cancelledAtMs = 0.0;
 
     auto cancelLater = [&]
     {
         eacp::Time::sleep(MS {200});
-        cancelledAt = Clock::now();
+        cancelledAtMs = sinceStart.elapsedMilliseconds();
         progress.cancel.store(true);
     };
 
@@ -487,14 +445,12 @@ CancelledOutcome cancelDuringStall(TricklingServer& server,
     {
         auto canceller = eacp::Threads::Thread(cancelLater);
         auto res = perform();
-        auto returnedAt = Clock::now();
+        auto returnedAtMs = sinceStart.elapsedMilliseconds();
 
         canceller.join();
-        server.stalled.release();
+        server.stalled.open();
 
-        auto elapsed = returnedAt - cancelledAt;
-        outcome.afterTheCancel =
-            std::chrono::duration_cast<std::chrono::milliseconds>(elapsed);
+        outcome.afterTheCancelMs = returnedAtMs - cancelledAtMs;
         return res;
     };
 
@@ -516,8 +472,8 @@ auto tCancelEndsStalledRequest =
     auto perform = [&] { return req.perform(); };
     auto outcome = cancelDuringStall(server, progress, perform);
 
-    check(outcome.afterTheCancel.count() >= 0);
-    check(outcome.afterTheCancel < promptlyAfterTheCancel);
+    check(outcome.afterTheCancelMs >= 0);
+    check(outcome.afterTheCancelMs < promptlyAfterTheCancelMs);
     check(!outcome.response.error.empty());
     check(outcome.response.statusCode == 0);
 };
@@ -537,8 +493,8 @@ auto tCancelEndsStalledDownload =
     auto outcome = cancelDuringStall(
         server, progress, [&] { return req.downloadTo(destination); });
 
-    check(outcome.afterTheCancel.count() >= 0);
-    check(outcome.afterTheCancel < promptlyAfterTheCancel);
+    check(outcome.afterTheCancelMs >= 0);
+    check(outcome.afterTheCancelMs < promptlyAfterTheCancelMs);
     check(!outcome.response.error.empty());
     check(outcome.response.statusCode == 0);
     check(progress.done.load());
@@ -604,7 +560,7 @@ private:
 
     int listening = -1;
     int port = 0;
-    std::vector<int> fillers;
+    eacp::Vector<int> fillers;
 };
 } // namespace
 

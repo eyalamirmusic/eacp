@@ -15,7 +15,7 @@ using namespace eacp::UI;
 
 namespace
 {
-const auto black = Color {0.f, 0.f, 0.f, 1.f};
+const auto black = Color::black();
 const auto card = Rect {50.f, 50.f, 100.f, 100.f};
 
 struct Shadow final : Component
@@ -40,29 +40,17 @@ struct RoundedFill final : Component
     Rect rect;
     CornerRadii radii;
 };
-
-eacp::Graphics::Image renderOne(Component& content)
-{
-    auto host = ComponentHost {};
-
-    host.setBackgroundColour({0.f, 0.f, 0.f, 0.f});
-    host.setBounds({0.f, 0.f, 200.f, 200.f});
-    host.resized();
-    host.setRootComponent(content);
-
-    return host.renderToImage(1.f);
-}
 } // namespace
 
 auto tShadowFades = test("Shadow/aBlurredBoxFadesOverTwiceItsBlur") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto content = Shadow {};
     content.shadow = {card, 0.f, {}, 20.f};
 
-    auto image = renderOne(content);
+    auto image = renderAlone(content, 200.f, 200.f);
     auto alphaAt = [&](int x, int y) { return image.at(x, y).a; };
 
     // Nothing a blur outside the box, which is what the quad was grown by,
@@ -82,13 +70,13 @@ auto tShadowFades = test("Shadow/aBlurredBoxFadesOverTwiceItsBlur") = []
 auto tShadowSpreadsFromItsCorners =
     test("Shadow/aBlurredBoxIsFainterPastACornerThanPastAnEdge") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto content = Shadow {};
     content.shadow = {card, 0.f, {}, 20.f};
 
-    auto image = renderOne(content);
+    auto image = renderAlone(content, 200.f, 200.f);
 
     // The same distance from the box, but diagonally out of a corner: less of
     // the box is near it, so less of the shadow reaches.
@@ -101,7 +89,7 @@ auto tShadowSpreadsFromItsCorners =
 
 auto tSharpShadowIsAFill = test("Shadow/aShadowWithNoBlurIsTheFillItSpreadsTo") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto content = Shadow {};
@@ -111,8 +99,8 @@ auto tSharpShadowIsAFill = test("Shadow/aShadowWithNoBlurIsTheFillItSpreadsTo") 
     fill.rect = {30.f, 30.f, 140.f, 140.f};
     fill.radii = CornerRadii::all(28.f);
 
-    auto shadowImage = renderOne(content);
-    auto fillImage = renderOne(fill);
+    auto shadowImage = renderAlone(content, 200.f, 200.f);
+    auto fillImage = renderAlone(fill, 200.f, 200.f);
 
     for (auto y = 20; y < 180; y += 3)
     {
@@ -134,13 +122,13 @@ auto tSharpShadowIsAFill = test("Shadow/aShadowWithNoBlurIsTheFillItSpreadsTo") 
 auto tShadowFallsWhereItIsThrown =
     test("Shadow/anOffsetShadowLeavesTheBoxBehind") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto content = Shadow {};
     content.shadow = {card, 0.f, {0.f, 20.f}, 8.f};
 
-    auto image = renderOne(content);
+    auto image = renderAlone(content, 200.f, 200.f);
 
     check(image.at(100, 160).a > 0.8f, "below the box, where it fell");
     check(image.at(100, 40).a < 0.02f, "and nothing above it");
@@ -148,13 +136,13 @@ auto tShadowFallsWhereItIsThrown =
 
 auto tInsetShadow = test("Shadow/anInsetShadowIsDrawnInsideTheBoxAlone") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto content = Shadow {};
     content.shadow = {card, 0.f, {}, 10.f, 0.f, true};
 
-    auto image = renderOne(content);
+    auto image = renderAlone(content, 200.f, 200.f);
 
     check(image.at(100, 45).a < 0.02f, "nothing outside the box");
     check(image.at(100, 51).a > 0.35f, "dark just inside its edge");
@@ -181,7 +169,7 @@ auto tShadowRadiiRecorded = test("Shadow/oneRadiusIsFourEqualOnes") = []
 auto tSharpShadowPerCorner =
     test("Shadow/aShadowWithNoBlurKeepsEachCornersRadius") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto content = Shadow {};
@@ -191,8 +179,8 @@ auto tSharpShadowPerCorner =
     fill.rect = {40.f, 40.f, 120.f, 120.f};
     fill.radii = {40.f, 0.f, 20.f, 0.f};
 
-    auto shadowImage = renderOne(content);
-    auto fillImage = renderOne(fill);
+    auto shadowImage = renderAlone(content, 200.f, 200.f);
+    auto fillImage = renderAlone(fill, 200.f, 200.f);
 
     check(shadowImage.at(42, 42).a < 0.02f, "the top-left's 40 cuts its corner");
     check(shadowImage.at(157, 42).a > 0.98f, "the top-right is square");
@@ -217,13 +205,13 @@ auto tSharpShadowPerCorner =
 auto tBlurredShadowPerCorner =
     test("Shadow/aBlurredBoxIsFainterPastItsRoundedCorner") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto content = Shadow {};
     content.shadow = {card, CornerRadii {40.f, 0.f, 0.f, 0.f}, {}, 20.f};
 
-    auto image = renderOne(content);
+    auto image = renderAlone(content, 200.f, 200.f);
 
     auto pastRound = image.at(43, 43).a;
     auto pastSquare = image.at(156, 43).a;

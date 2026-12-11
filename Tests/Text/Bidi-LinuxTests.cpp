@@ -29,12 +29,7 @@ constexpr const char* bidiFamily()
 
 FontRequest bidiRequest()
 {
-    auto request = FontRequest {};
-    request.family = bidiFamily();
-    request.pointSize = 24.f;
-    request.scale = 1.f;
-
-    return request;
+    return {.family = bidiFamily(), .pointSize = 24.f, .scale = 1.f};
 }
 
 // Where the glyph that came from `byte` sits along the line. A cluster is a

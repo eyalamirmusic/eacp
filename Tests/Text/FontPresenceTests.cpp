@@ -42,12 +42,7 @@ bool fontsAreRequired()
 
 FontRequest presenceRequest(const char* family)
 {
-    auto request = FontRequest {};
-    request.family = family;
-    request.pointSize = 24.f;
-    request.scale = 1.f;
-
-    return request;
+    return {.family = family, .pointSize = 24.f, .scale = 1.f};
 }
 
 // Empty when nothing resolved; a substitute counts as resolved, and is named.

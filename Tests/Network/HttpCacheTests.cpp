@@ -35,10 +35,7 @@ struct CacheableServer
         return res;
     }
 
-    std::string url(const std::string& path) const
-    {
-        return baseUrl(server.boundPort()) + path;
-    }
+    std::string url(const std::string& path) const { return urlOf(server, path); }
 
     Server server;
     bool listening = false;

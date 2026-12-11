@@ -361,9 +361,8 @@ auto tHidesDotfiles = test("Files/hidesDotEntriesUnlessAsked") = []
     auto visible =
         relativeNames(dir, eacp::Files::listDirectory(FilePath {dir}, recursive()));
 
-    check(std::find(visible.begin(), visible.end(), ".config/z.txt")
-          == visible.end());
-    check(std::find(visible.begin(), visible.end(), ".hidden") == visible.end());
+    check(!EA::Vectors::contains(visible, ".config/z.txt"));
+    check(!EA::Vectors::contains(visible, ".hidden"));
 };
 
 auto tSkipChildren = test("Files/skipChildrenPrunesASubtree") = []
@@ -376,8 +375,7 @@ auto tSkipChildren = test("Files/skipChildrenPrunesASubtree") = []
         recursive(),
         [&](const DirectoryEntry& entry)
         {
-            auto name =
-                eacp::toStdPath(entry.path).lexically_relative(dir).generic_string();
+            auto name = relativeName(dir, entry.path);
             seen.push_back(name);
 
             return name == "b" ? Visit::skipChildren : Visit::next;
@@ -408,14 +406,9 @@ auto tListFiles = test("Files/listFilesIsRegularFilesOnly") = []
     auto dir = listingTree("list-files");
 
     auto files = eacp::Files::listFiles(FilePath {dir}, recursive());
-    auto names = std::vector<std::string> {};
-
-    for (const auto& file: files)
-        names.push_back(
-            eacp::toStdPath(file).lexically_relative(dir).generic_string());
 
     check(
-        names
+        relativeNames(dir, files)
         == std::vector<std::string> {"a.txt", "b/inner/y.txt", "b/x.txt", "c.txt"});
 };
 

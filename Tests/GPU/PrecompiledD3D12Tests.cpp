@@ -1,9 +1,7 @@
+#include "../LogCapture.h"
 #include "CodegenCommon.h"
 
 #include <eacp/Core/Utils/Environment.h>
-#include <eacp/Core/Utils/Files.h>
-#include <eacp/Core/Utils/Logging.h>
-#include <eacp/Core/Utils/TemporaryFile.h>
 #include <eacp/GPU/Shader/PrecompiledD3D12.h>
 
 #include <cstring>
@@ -144,28 +142,13 @@ auto tPreferringDxbc =
 struct ScopedFormatOverride
 {
     explicit ScopedFormatOverride(std::optional<std::string_view> value)
-        : previous(getEnv(Precompiled::formatEnvironmentVariable))
+        : environment(Precompiled::formatEnvironmentVariable, value)
     {
-        if (value)
-            setEnv(Precompiled::formatEnvironmentVariable, *value);
-        else
-            unsetEnv(Precompiled::formatEnvironmentVariable);
     }
 
-    ~ScopedFormatOverride()
-    {
-        Precompiled::setPreferredFormat(D3D12Format::dxil);
+    ~ScopedFormatOverride() { Precompiled::setPreferredFormat(D3D12Format::dxil); }
 
-        if (previous)
-            setEnv(Precompiled::formatEnvironmentVariable, *previous);
-        else
-            unsetEnv(Precompiled::formatEnvironmentVariable);
-    }
-
-    ScopedFormatOverride(const ScopedFormatOverride&) = delete;
-    ScopedFormatOverride& operator=(const ScopedFormatOverride&) = delete;
-
-    std::optional<std::string> previous;
+    ScopedEnv environment;
 };
 
 auto tThePreference = test("PrecompiledD3D12/thePreferenceIsDxilUntilChanged") = []
@@ -197,14 +180,11 @@ auto tAnUnreadablePreference =
     test("PrecompiledD3D12/anUnreadablePreferenceIsLoggedAndIgnored") = []
 {
     const auto scope = ScopedFormatOverride {"spirv"};
-    const auto log = TemporaryFile {".log"};
-    setLogFile(log.path().str());
+    const auto log = LogCapture {};
 
     Precompiled::setPreferredFormat(D3D12Format::dxbc);
     const auto preferred = Precompiled::getPreferredFormat();
-
-    setLogFile({});
-    const auto text = Files::readFile(log.path());
+    const auto text = log.read();
 
     check(preferred == D3D12Format::dxbc);
     check(contains(text, "EACP_D3D12_SHADER_FORMAT='spirv'"), text);

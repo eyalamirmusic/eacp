@@ -4,7 +4,6 @@
 #include <emscripten/em_js.h>
 #include <emscripten/emscripten.h>
 
-#include <chrono>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -28,12 +27,6 @@ int& failureCount()
 {
     static auto count = 0;
     return count;
-}
-
-double millisecondsSince(std::chrono::steady_clock::time_point start)
-{
-    auto elapsed = std::chrono::steady_clock::now() - start;
-    return std::chrono::duration<double, std::milli>(elapsed).count();
 }
 
 void check(const std::string& where,
@@ -89,11 +82,11 @@ bool waitForTakesAValueQueuedBeforeIt()
 
 bool untilGivesUpAtOnce()
 {
-    auto start = std::chrono::steady_clock::now();
+    auto stopwatch = Time::Stopwatch {};
     auto never = [] { return false; };
     auto met = runEventLoopUntil(never, refusedWait);
 
-    return !met && millisecondsSince(start) < 150.0;
+    return !met && stopwatch.elapsedMilliseconds() < 150.0;
 }
 
 bool untilSeesACallbackQueuedBeforeIt()

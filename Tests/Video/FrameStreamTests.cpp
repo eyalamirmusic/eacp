@@ -1,7 +1,5 @@
 #include "Common.h"
 
-#include <chrono>
-
 using namespace nano;
 using namespace eacp;
 using namespace VideoTests;
@@ -97,10 +95,9 @@ auto tQueueDepthBounds = test("FrameStream/queueDepthBoundsDecodeAhead") = []
     auto fake = FakeStream {1000, 10.0, 3};
 
     auto queueFilled = [&] { return fake.decoder->framesDecoded.load() >= 3; };
-    auto giveUpAt =
-        std::chrono::steady_clock::now() + std::chrono::milliseconds(2000);
+    auto giveUpAt = Time::Deadline {waitTimeout};
 
-    while (!queueFilled() && std::chrono::steady_clock::now() < giveUpAt)
+    while (!queueFilled() && !giveUpAt.expired())
         Time::sleepMS(1);
 
     check(queueFilled(), "the decode thread filled the queue");

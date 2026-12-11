@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "WebSocketClient.h"
 
 #include <eacp/Network/WebSocket/Protocol.h>
 
@@ -45,11 +46,6 @@ constexpr auto webSocketServerExampleAccept = "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=";
 bool webSocketServerPumpUntil(const std::function<bool()>& ready)
 {
     return runEventLoopUntil(ready, webSocketServerPumpTimeout);
-}
-
-void webSocketServerPumpFor(MS duration)
-{
-    runEventLoopUntil([] { return false; }, duration);
 }
 
 // Everything a Server said, in the order it said it, plus the three things
@@ -145,66 +141,6 @@ struct WebSocketServerRecord
     Vector<std::pair<ClientId, CloseStatus>> closes;
     Vector<std::string> order;
 };
-
-// What a WebSocket::Connection said, kept apart from the server's own record
-// so a test can tell the two ends of the same socket apart.
-struct WebSocketServerClientRecord
-{
-    eacp::WebSocket::Callbacks callbacks()
-    {
-        auto result = eacp::WebSocket::Callbacks();
-
-        result.onOpen = [this](const std::string& selected)
-        {
-            ++opens;
-            protocol = selected;
-        };
-
-        result.onMessage = [this](const Message& message)
-        { messages.push_back(message); };
-
-        result.onClose = [this](const CloseStatus& status)
-        {
-            ++closes;
-            close = status;
-        };
-
-        result.onError = [this](const std::string&) { ++errors; };
-
-        return result;
-    }
-
-    int opens = 0;
-    int closes = 0;
-    int errors = 0;
-    std::string protocol;
-    CloseStatus close;
-    Vector<Message> messages;
-};
-
-std::string webSocketServerUrl(const Server& server, const std::string& path = {})
-{
-    return "ws://127.0.0.1:" + std::to_string(server.boundPort()) + path;
-}
-
-bool webSocketServerClientSkipped()
-{
-    return !Connection::isSupported();
-}
-
-std::unique_ptr<Connection>
-    webSocketServerConnect(const std::string& url,
-                           WebSocketServerClientRecord& record,
-                           const Options& options = {})
-{
-    return std::make_unique<Connection>(url, record.callbacks(), options);
-}
-
-bool webSocketServerClientOpened(WebSocketServerClientRecord& record)
-{
-    auto settled = [&] { return record.opens > 0 || record.closes > 0; };
-    return webSocketServerPumpUntil(settled) && record.opens == 1;
-}
 
 // A peer of our own making, speaking the protocol off Protocol.h over a raw
 // TCP::Connection. It is what proves the server where WebSocket::Connection is
@@ -316,7 +252,7 @@ public:
 private:
     bool pumpAndRead()
     {
-        webSocketServerPumpFor(MS {10});
+        pumpIgnoringStops(MS {10});
 
         try
         {
@@ -448,7 +384,7 @@ auto tServerRejectsNonUpgrade =
 
     // A handshake that never happened owes neither callback, and the slot it
     // held has to go all the same.
-    webSocketServerPumpFor(webSocketServerQuietPeriod);
+    pumpIgnoringStops(webSocketServerQuietPeriod);
     check(record.connects == 0);
     check(record.disconnects == 0);
     check(server->clientCount() == 0);
@@ -652,7 +588,7 @@ auto tServerConnectionSubstring =
         check(peer.waitForEnd());
     }
 
-    webSocketServerPumpFor(webSocketServerQuietPeriod);
+    pumpIgnoringStops(webSocketServerQuietPeriod);
     check(record.connects == 0);
 };
 
@@ -780,7 +716,7 @@ auto tServerStopsWithRawPeers =
     }
 
     // Nothing the teardown provoked reaches a Server that has stopped.
-    webSocketServerPumpFor(webSocketServerQuietPeriod);
+    pumpIgnoringStops(webSocketServerQuietPeriod);
     check(record.order.size() == before);
     check(record.disconnects == 0);
 
@@ -843,7 +779,7 @@ auto tServerDestroyedPromptly =
     server.reset();
     check(!promptly.expired());
 
-    webSocketServerPumpFor(webSocketServerQuietPeriod);
+    pumpIgnoringStops(webSocketServerQuietPeriod);
     check(record.order.size() == before);
 
     check(first.waitForEnd());
@@ -973,7 +909,7 @@ auto tServerDropsSendsAfterAClose =
     check(webSocketServerPumpUntil([&] { return record.disconnects == 1; }));
 
     server->send(id, "after the disconnect");
-    webSocketServerPumpFor(webSocketServerQuietPeriod);
+    pumpIgnoringStops(webSocketServerQuietPeriod);
     check(record.disconnects == 1);
 };
 
@@ -1026,20 +962,20 @@ auto tServerHearsAPeerGoing =
 auto tServerMeetsTheClient =
     test("WebSocketServer/meetsAWebSocketConnectionAndReportsIt") = []
 {
-    if (webSocketServerClientSkipped())
+    if (webSocketSkipped())
         return;
 
     auto record = WebSocketServerRecord();
     auto server = webSocketServerListening(record);
-    auto client = WebSocketServerClientRecord();
+    auto client = WebSocketRecord();
 
     auto options = Options();
     options.headers["Origin"] = "https://eacp.test";
 
-    auto connection = webSocketServerConnect(
-        webSocketServerUrl(*server, "/chat?x=1"), client, options);
+    auto connection = webSocketConnect(
+        webSocketUrl(server->boundPort(), "/chat?x=1"), client, options);
 
-    check(webSocketServerClientOpened(client));
+    check(webSocketOpened(client));
     check(webSocketServerPumpUntil([&] { return record.connects == 1; }));
 
     auto id = record.connected[0];
@@ -1051,10 +987,10 @@ auto tServerMeetsTheClient =
     check(!record.offMessageThread);
     check(!record.reentered);
 
-    auto secondClient = WebSocketServerClientRecord();
-    auto second = webSocketServerConnect(webSocketServerUrl(*server), secondClient);
+    auto secondClient = WebSocketRecord();
+    auto second = webSocketConnect(webSocketUrl(server->boundPort()), secondClient);
 
-    check(webSocketServerClientOpened(secondClient));
+    check(webSocketOpened(secondClient));
     check(webSocketServerPumpUntil([&] { return record.connects == 2; }));
     check(record.connected[0] < record.connected[1]);
     check(server->clientCount() == 2);
@@ -1063,7 +999,7 @@ auto tServerMeetsTheClient =
 auto tServerPicksTheClientsProtocol =
     test("WebSocketServer/picksASubprotocolAWebSocketConnectionOffered") = []
 {
-    if (webSocketServerClientSkipped())
+    if (webSocketSkipped())
         return;
 
     auto record = WebSocketServerRecord();
@@ -1073,16 +1009,16 @@ auto tServerPicksTheClientsProtocol =
     serverOptions.protocols.add("log");
 
     auto server = webSocketServerListening(record, serverOptions);
-    auto client = WebSocketServerClientRecord();
+    auto client = WebSocketRecord();
 
     auto options = Options();
     options.protocols.add("log");
     options.protocols.add("chat");
 
     auto connection =
-        webSocketServerConnect(webSocketServerUrl(*server), client, options);
+        webSocketConnect(webSocketUrl(server->boundPort()), client, options);
 
-    check(webSocketServerClientOpened(client));
+    check(webSocketOpened(client));
     check(client.protocol == "log");
     check(connection->protocol() == "log");
 
@@ -1093,7 +1029,7 @@ auto tServerPicksTheClientsProtocol =
 auto tServerEchoesForTheClient =
     test("WebSocketServer/echoesTextAndBinaryToAWebSocketConnection") = []
 {
-    if (webSocketServerClientSkipped())
+    if (webSocketSkipped())
         return;
 
     auto record = WebSocketServerRecord();
@@ -1115,9 +1051,9 @@ auto tServerEchoesForTheClient =
     server = std::make_unique<Server>(std::move(callbacks));
     check(server->listen(0));
 
-    auto client = WebSocketServerClientRecord();
-    auto connection = webSocketServerConnect(webSocketServerUrl(*server), client);
-    check(webSocketServerClientOpened(client));
+    auto client = WebSocketRecord();
+    auto connection = webSocketConnect(webSocketUrl(server->boundPort()), client);
+    check(webSocketOpened(client));
 
     connection->send("hello");
     check(webSocketServerPumpUntil([&] { return client.messages.size() == 1; }));
@@ -1156,7 +1092,7 @@ auto tServerEchoesForTheClient =
 auto tServerCarriesThreeMegabytes =
     test("WebSocketServer/carriesThreeMegabytesBothWays") = []
 {
-    if (webSocketServerClientSkipped())
+    if (webSocketSkipped())
         return;
 
     auto payload = std::string(3 * 1024 * 1024, 'z');
@@ -1176,9 +1112,9 @@ auto tServerCarriesThreeMegabytes =
     server = std::make_unique<Server>(std::move(callbacks));
     check(server->listen(0));
 
-    auto client = WebSocketServerClientRecord();
-    auto connection = webSocketServerConnect(webSocketServerUrl(*server), client);
-    check(webSocketServerClientOpened(client));
+    auto client = WebSocketRecord();
+    auto connection = webSocketConnect(webSocketUrl(server->boundPort()), client);
+    check(webSocketOpened(client));
 
     connection->sendBinary(payload);
 
@@ -1194,21 +1130,21 @@ auto tServerCarriesThreeMegabytes =
 auto tServerBroadcastsToClients =
     test("WebSocketServer/broadcastReachesTwoWebSocketConnections") = []
 {
-    if (webSocketServerClientSkipped())
+    if (webSocketSkipped())
         return;
 
     auto record = WebSocketServerRecord();
     auto server = webSocketServerListening(record);
 
-    auto first = WebSocketServerClientRecord();
+    auto first = WebSocketRecord();
     auto firstConnection =
-        webSocketServerConnect(webSocketServerUrl(*server), first);
-    check(webSocketServerClientOpened(first));
+        webSocketConnect(webSocketUrl(server->boundPort()), first);
+    check(webSocketOpened(first));
 
-    auto second = WebSocketServerClientRecord();
+    auto second = WebSocketRecord();
     auto secondConnection =
-        webSocketServerConnect(webSocketServerUrl(*server), second);
-    check(webSocketServerClientOpened(second));
+        webSocketConnect(webSocketUrl(server->boundPort()), second);
+    check(webSocketOpened(second));
 
     check(webSocketServerPumpUntil([&] { return record.connects == 2; }));
 
@@ -1225,15 +1161,15 @@ auto tServerBroadcastsToClients =
 auto tServerClosesAClient =
     test("WebSocketServer/closingAWebSocketConnectionCarriesTheCode") = []
 {
-    if (webSocketServerClientSkipped())
+    if (webSocketSkipped())
         return;
 
     auto record = WebSocketServerRecord();
     auto server = webSocketServerListening(record);
 
-    auto client = WebSocketServerClientRecord();
-    auto connection = webSocketServerConnect(webSocketServerUrl(*server), client);
-    check(webSocketServerClientOpened(client));
+    auto client = WebSocketRecord();
+    auto connection = webSocketConnect(webSocketUrl(server->boundPort()), client);
+    check(webSocketOpened(client));
     check(webSocketServerPumpUntil([&] { return record.connects == 1; }));
 
     auto id = record.connected[0];
@@ -1252,15 +1188,15 @@ auto tServerClosesAClient =
 auto tClientClosesTheServer =
     test("WebSocketServer/aWebSocketConnectionClosingIsReportedWithItsCode") = []
 {
-    if (webSocketServerClientSkipped())
+    if (webSocketSkipped())
         return;
 
     auto record = WebSocketServerRecord();
     auto server = webSocketServerListening(record);
 
-    auto client = WebSocketServerClientRecord();
-    auto connection = webSocketServerConnect(webSocketServerUrl(*server), client);
-    check(webSocketServerClientOpened(client));
+    auto client = WebSocketRecord();
+    auto connection = webSocketConnect(webSocketUrl(server->boundPort()), client);
+    check(webSocketOpened(client));
     check(webSocketServerPumpUntil([&] { return record.connects == 1; }));
 
     auto id = record.connected[0];
@@ -1279,21 +1215,21 @@ auto tClientClosesTheServer =
 auto tServerHearsAClientGoing =
     test("WebSocketServer/aWebSocketConnectionDestroyedEndsExactlyOnce") = []
 {
-    if (webSocketServerClientSkipped())
+    if (webSocketSkipped())
         return;
 
     auto record = WebSocketServerRecord();
     auto server = webSocketServerListening(record);
 
-    auto client = WebSocketServerClientRecord();
-    auto connection = webSocketServerConnect(webSocketServerUrl(*server), client);
-    check(webSocketServerClientOpened(client));
+    auto client = WebSocketRecord();
+    auto connection = webSocketConnect(webSocketUrl(server->boundPort()), client);
+    check(webSocketOpened(client));
     check(webSocketServerPumpUntil([&] { return record.connects == 1; }));
 
     connection.reset();
 
     check(webSocketServerPumpUntil([&] { return record.disconnects == 1; }));
-    webSocketServerPumpFor(webSocketServerQuietPeriod);
+    pumpIgnoringStops(webSocketServerQuietPeriod);
 
     // macOS's invalidateAndCancel puts a close frame with no payload on the
     // wire, which §7.4.1 reads back as 1005 - so what the server reports is a
@@ -1309,7 +1245,7 @@ auto tServerHearsAClientGoing =
 auto tServerLimitsAClientMessage =
     test("WebSocketServer/aWebSocketConnectionOverTheLimitIsClosed") = []
 {
-    if (webSocketServerClientSkipped())
+    if (webSocketSkipped())
         return;
 
     auto record = WebSocketServerRecord();
@@ -1319,9 +1255,9 @@ auto tServerLimitsAClientMessage =
 
     auto server = webSocketServerListening(record, options);
 
-    auto client = WebSocketServerClientRecord();
-    auto connection = webSocketServerConnect(webSocketServerUrl(*server), client);
-    check(webSocketServerClientOpened(client));
+    auto client = WebSocketRecord();
+    auto connection = webSocketConnect(webSocketUrl(server->boundPort()), client);
+    check(webSocketOpened(client));
 
     connection->send(std::string(4096, 'x'));
 
@@ -1336,21 +1272,21 @@ auto tServerLimitsAClientMessage =
 auto tServerStopsWithClients =
     test("WebSocketServer/stoppingClosesEveryWebSocketConnectionWith1001") = []
 {
-    if (webSocketServerClientSkipped())
+    if (webSocketSkipped())
         return;
 
     auto record = WebSocketServerRecord();
     auto server = webSocketServerListening(record);
 
-    auto first = WebSocketServerClientRecord();
+    auto first = WebSocketRecord();
     auto firstConnection =
-        webSocketServerConnect(webSocketServerUrl(*server), first);
-    check(webSocketServerClientOpened(first));
+        webSocketConnect(webSocketUrl(server->boundPort()), first);
+    check(webSocketOpened(first));
 
-    auto second = WebSocketServerClientRecord();
+    auto second = WebSocketRecord();
     auto secondConnection =
-        webSocketServerConnect(webSocketServerUrl(*server), second);
-    check(webSocketServerClientOpened(second));
+        webSocketConnect(webSocketUrl(server->boundPort()), second);
+    check(webSocketOpened(second));
 
     check(webSocketServerPumpUntil([&] { return record.connects == 2; }));
 

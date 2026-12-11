@@ -153,14 +153,14 @@ auto tConnectTimeout = test("WebWebSocket/aHandshakeNobodyAnswersTimesOut") = []
     auto recorder = Recorder {};
     auto options = quickOptions();
     options.connectTimeout = eacp::Time::MS {300};
-    auto start = Clock::now();
+    auto stopwatch = Stopwatch {};
     auto connection =
         Connection {webSocketUrl("/ws-hang"), recorder.callbacks(), options};
 
     check(recorder.waitForClose());
     check(recorder.error == "connection timed out");
     check(recorder.closed->code == 1006);
-    check(millisecondsSince(start) < 3000);
+    check(stopwatch.elapsedMilliseconds() < 3000);
 };
 
 auto tTooBig = test("WebWebSocket/aMessageOverTheLimitFails") = []
@@ -195,12 +195,12 @@ auto tCloseTimeout = test("WebWebSocket/aCloseNobodyAnswersStillEnds") = []
     connection.send("ping");
     check(recorder.waitForMessages(1));
 
-    auto start = Clock::now();
+    auto stopwatch = Stopwatch {};
     connection.close();
     check(recorder.waitForClose());
     check(recorder.closed->code == 1006);
     check(recorder.error.empty());
-    check(millisecondsSince(start) < 3000);
+    check(stopwatch.elapsedMilliseconds() < 3000);
 };
 
 auto tCloseBeforeOpen = test("WebWebSocket/closingBeforeOpenAbandonsTheAttempt") = []

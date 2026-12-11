@@ -93,10 +93,10 @@ struct PrecompiledView final : GPUView
     {
         setSampleCount(1);
 
-        auto descriptor = RenderPipelineDescriptor {};
-        descriptor.library = &library;
-        descriptor.sampleCount = sampleCount();
-        descriptor.vertexLayout = shader.vertexLayout;
+        auto descriptor =
+            RenderPipelineDescriptor {.library = &library,
+                                      .vertexLayout = shader.vertexLayout,
+                                      .sampleCount = sampleCount()};
 
         return Device::shared().makeRenderPipeline(descriptor);
     }

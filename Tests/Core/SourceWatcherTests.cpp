@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "WatcherChangeLog.h"
 
 using namespace nano;
 
@@ -6,30 +7,9 @@ namespace SourceWatcherTests
 {
 using eacp::FilePath;
 using eacp::TemporaryFile;
-using eacp::Vector;
-using eacp::Files::FileWatcher;
 using eacp::Files::SourceWatcher;
 using eacp::Files::writeFile;
-using eacp::Threads::runEventLoopUntil;
 using eacp::Time::MS;
-
-struct ChangeLog
-{
-    Vector<Vector<FilePath>> calls;
-
-    FileWatcher::ChangedFunc recorder()
-    {
-        auto record = [this](const Vector<FilePath>& changed)
-        { calls.add(changed); };
-        return record;
-    }
-
-    bool waitForCalls(int count)
-    {
-        auto reached = [this, count] { return calls.size() >= count; };
-        return runEventLoopUntil(reached, MS {5000});
-    }
-};
 
 SourceWatcher::Options fastOptions(const FilePath& directory)
 {
@@ -40,21 +20,6 @@ SourceWatcher::Options fastOptions(const FilePath& directory)
     return options;
 }
 
-void pumpFor(MS duration)
-{
-    auto never = [] { return false; };
-    runEventLoopUntil(never, duration);
-}
-
-bool contains(const Vector<FilePath>& paths, const FilePath& path)
-{
-    for (const auto& candidate: paths)
-        if (candidate == path)
-            return true;
-
-    return false;
-}
-
 auto tNestedSources = test("SourceWatcher/reportsSourcesInNestedFolders") = []
 {
     auto dir = TemporaryFile {};
@@ -63,7 +28,7 @@ auto tNestedSources = test("SourceWatcher/reportsSourcesInNestedFolders") = []
     writeFile(source, "a");
     writeFile(header, "a");
 
-    auto log = ChangeLog {};
+    auto log = WatcherChangeLog {};
     auto watcher = SourceWatcher {fastOptions(dir.path()), log.recorder()};
 
     check(watcher.getDirectory() == dir.path());
@@ -76,8 +41,8 @@ auto tNestedSources = test("SourceWatcher/reportsSourcesInNestedFolders") = []
 
     check(log.calls.size() == 1);
     check(log.calls[0].size() == 2);
-    check(contains(log.calls[0], source));
-    check(contains(log.calls[0], header));
+    check(log.calls[0].contains(source));
+    check(log.calls[0].contains(header));
 };
 
 auto tIgnoresOtherFiles = test("SourceWatcher/ignoresFilesThatAreNotSource") = []
@@ -86,7 +51,7 @@ auto tIgnoresOtherFiles = test("SourceWatcher/ignoresFilesThatAreNotSource") = [
     auto notes = dir.path() / "nested/notes.txt";
     auto source = dir.path() / "nested/main.cpp";
 
-    auto log = ChangeLog {};
+    auto log = WatcherChangeLog {};
     auto watcher = SourceWatcher {fastOptions(dir.path()), log.recorder()};
 
     writeFile(notes, "ignored");
@@ -109,7 +74,7 @@ auto tCustomPattern = test("SourceWatcher/honoursACustomPattern") = []
     auto options = fastOptions(dir.path());
     options.pattern = "*.glsl";
 
-    auto log = ChangeLog {};
+    auto log = WatcherChangeLog {};
     auto watcher = SourceWatcher {options, log.recorder()};
 
     writeFile(source, "ignored");
@@ -133,7 +98,7 @@ auto tExcluded = test("SourceWatcher/ignoresExcludedDirectories") = []
     auto options = fastOptions(dir.path());
     options.watcher.excludedDirectories = {excluded};
 
-    auto log = ChangeLog {};
+    auto log = WatcherChangeLog {};
     auto watcher = SourceWatcher {options, log.recorder()};
 
     writeFile(generated, "ignored");
@@ -154,7 +119,7 @@ auto tLateDirectory = test("SourceWatcher/watchesADirectoryCreatedLater") = []
     auto dir = parent.path() / "later";
     auto source = dir / "Late.h";
 
-    auto log = ChangeLog {};
+    auto log = WatcherChangeLog {};
     auto watcher = SourceWatcher {dir, log.recorder()};
 
     pumpFor(MS {100});
@@ -176,7 +141,7 @@ auto tListedFiles = test("SourceWatcher/watchesOnlyTheListedFiles") = []
     auto options = fastOptions(dir.path());
     options.files = {listed};
 
-    auto log = ChangeLog {};
+    auto log = WatcherChangeLog {};
     auto watcher = SourceWatcher {options, log.recorder()};
 
     check(watcher.getDirectory() == dir.path());

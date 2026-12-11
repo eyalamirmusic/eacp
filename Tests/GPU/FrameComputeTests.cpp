@@ -175,12 +175,10 @@ struct DrawImage final : ShaderProgram
 
 TextureDescriptor computeTarget()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = viewWidth;
-    descriptor.height = viewHeight;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.computeWrite = true;
-    return descriptor;
+    return {.width = viewWidth,
+            .height = viewHeight,
+            .format = TextureFormat::RGBA8Unorm,
+            .computeWrite = true};
 }
 
 // A kernel's image drawn by the next pass on the same frame - the whole point

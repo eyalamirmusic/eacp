@@ -144,24 +144,20 @@ struct PlaneCompareReader final : ShaderProgram
 
 TextureDescriptor describeScene(TextureType kind, int layers)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.kind = kind;
-    descriptor.arrayLength = layers;
-    descriptor.renderTarget = true;
-    descriptor.sampleableDepth = true;
-    return descriptor;
+    return {.width = targetSize,
+            .height = targetSize,
+            .renderTarget = true,
+            .sampleableDepth = true,
+            .kind = kind,
+            .arrayLength = layers};
 }
 
 TextureDescriptor describeFloatTarget()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::R32Float;
-    descriptor.renderTarget = true;
-    return descriptor;
+    return {.width = targetSize,
+            .height = targetSize,
+            .format = TextureFormat::R32Float,
+            .renderTarget = true};
 }
 
 template <typename Program>

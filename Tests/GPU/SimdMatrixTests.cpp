@@ -229,34 +229,6 @@ Vector<float> roundTripped(const Vector<float>& values, SimdMatrixElement elemen
     return widened;
 }
 
-// Sets an environment variable for the length of a scope and puts back what was
-// there, so a test that takes a device capability away cannot leave it away for
-// whatever runs next. A variable that was unset is unset again rather than left
-// empty, which is a different state to anything asking whether it is there.
-struct ScopedEnv
-{
-    ScopedEnv(std::string_view nameToUse, std::string_view value)
-        : name(nameToUse)
-        , previous(getEnv(nameToUse))
-    {
-        setEnv(name, value);
-    }
-
-    ~ScopedEnv()
-    {
-        if (previous.has_value())
-            setEnv(name, *previous);
-        else
-            unsetEnv(name);
-    }
-
-    ScopedEnv(const ScopedEnv&) = delete;
-    ScopedEnv& operator=(const ScopedEnv&) = delete;
-
-    std::string name;
-    std::optional<std::string> previous;
-};
-
 // The blocked product: a 64 x 64 tile of C per threadgroup of eight SIMD
 // groups, each owning 32 x 16 of it as eight accumulator fragments, over a
 // 32-deep slab of the inner dimension staged in threadgroup memory.

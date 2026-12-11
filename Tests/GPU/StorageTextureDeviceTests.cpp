@@ -44,14 +44,13 @@ Texture makeTexture(TextureFormat format,
                     const void* pixels = nullptr,
                     bool computeWrite = true)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = side;
-    descriptor.height = side;
-    descriptor.format = format;
-    descriptor.kind = shape.kind;
-    descriptor.arrayLength = shape.layers;
-    descriptor.volumeDepth = shape.depth;
-    descriptor.computeWrite = computeWrite;
+    auto descriptor = TextureDescriptor {.width = side,
+                                         .height = side,
+                                         .format = format,
+                                         .computeWrite = computeWrite,
+                                         .kind = shape.kind,
+                                         .arrayLength = shape.layers,
+                                         .volumeDepth = shape.depth};
     return Device::shared().makeTexture(descriptor, pixels);
 }
 
@@ -714,10 +713,8 @@ auto tFragmentRead =
                    BlendMode::None,
                    pixelFormatFor(TextureFormat::RGBA8Unorm));
 
-    auto targetDescriptor = TextureDescriptor {};
-    targetDescriptor.width = side;
-    targetDescriptor.height = side;
-    targetDescriptor.renderTarget = true;
+    auto targetDescriptor =
+        TextureDescriptor {.width = side, .height = side, .renderTarget = true};
     auto target = Device::shared().makeTexture(targetDescriptor);
 
     auto bytes = Vector<std::uint8_t> {};

@@ -1,8 +1,7 @@
 #include <eacp/Core/App/Args.h>
+#include <eacp/Core/Utils/Time.h>
 #include <eacp/Video/Decode/Decoder.h>
 
-#include <algorithm>
-#include <chrono>
 #include <cstdio>
 
 // What PlayingHeavyContent cannot measure. That sample runs a real playback
@@ -18,13 +17,6 @@ using namespace eacp;
 
 namespace
 {
-using Clock = std::chrono::steady_clock;
-
-double millisSince(Clock::time_point start)
-{
-    return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
-}
-
 // Everything open() does: parsing the container, creating a D3D11 device,
 // instantiating the decoder and negotiating media types. Run twice, because the
 // first one in a process also pays to load the graphics driver, and an app that
@@ -32,11 +24,11 @@ double millisSince(Clock::time_point start)
 OwningPointer<Video::Decoder> benchDecoderOpen(const FilePath& path,
                                                const char* label)
 {
-    auto start = Clock::now();
+    auto stopwatch = Time::Stopwatch {};
 
     auto decoder = Video::makeDecoder();
     auto opened = decoder->open(path);
-    auto elapsed = millisSince(start);
+    auto elapsed = stopwatch.elapsedMilliseconds();
 
     if (!opened)
     {
@@ -63,12 +55,12 @@ void benchThroughput(Video::Decoder& decoder, int frames)
     auto frame = Video::VideoFrame {};
     auto decoded = 0;
 
-    auto start = Clock::now();
+    auto stopwatch = Time::Stopwatch {};
 
     while (decoded < frames && decoder.nextFrame(frame))
         ++decoded;
 
-    auto elapsed = millisSince(start);
+    auto elapsed = stopwatch.elapsedMilliseconds();
 
     if (decoded == 0 || elapsed <= 0.0)
     {
@@ -97,27 +89,20 @@ void benchSeek(Video::Decoder& decoder, Video::SeekMode mode, const char* label)
 
     constexpr auto seeks = 8;
     auto frame = Video::VideoFrame {};
-    auto total = 0.0;
-    auto worst = 0.0;
+    auto samples = Time::Samples {};
 
     for (auto i = 0; i < seeks; ++i)
     {
         // Spread across the file, avoiding both ends.
         auto target = duration * (0.1 + 0.8 * (double) i / (seeks - 1));
 
-        auto start = Clock::now();
+        auto stopwatch = Time::Stopwatch {};
         decoder.seek(target, mode);
         decoder.nextFrame(frame);
-        auto elapsed = millisSince(start);
-
-        total += elapsed;
-        worst = std::max(worst, elapsed);
+        samples.add(stopwatch.elapsedMilliseconds());
     }
 
-    std::printf("  seek %-9s     %8.1f ms mean   %.1f ms worst\n",
-                label,
-                total / seeks,
-                worst);
+    std::printf("  seek %-9s     %s\n", label, samples.describe().c_str());
 }
 } // namespace
 

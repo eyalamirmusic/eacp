@@ -28,10 +28,9 @@ struct SliderHarness
     SliderHarness()
     {
         host.setBounds({0.f, 0.f, 200.f, 100.f});
-        host.setRootComponent(root);
 
-        root.setBounds({0.f, 0.f, 200.f, 100.f});
-        root.addAndMakeVisible(control);
+        host.root.setBounds({0.f, 0.f, 200.f, 100.f});
+        host.root.addAndMakeVisible(control);
         control.setBounds({0.f, 0.f, 200.f, 100.f});
 
         control.onValueChange = [this](float value)
@@ -52,8 +51,7 @@ struct SliderHarness
     void drag(Point position) { host.mouseDragged(mouseAt(position)); }
     void release(Point position) { host.mouseUp(mouseAt(position)); }
 
-    ComponentHost host;
-    Component root;
+    HostFor<Component> host;
     Control control;
 
     float lastValue = 0.f;

@@ -56,6 +56,26 @@ private:
     std::int64_t end = 0;
 };
 
+// Checks `condition` every `poll` until it holds or `timeout` passes, and
+// returns whether it held. Sleeps the calling thread between checks and never
+// pumps the event loop: for worker threads, child processes and waits on
+// another process; Threads::runEventLoopUntil is the on-loop form.
+template <typename Condition>
+bool waitUntil(Condition&& condition, MS timeout, MS poll = MS {10})
+{
+    auto deadline = Deadline {timeout};
+
+    while (!condition())
+    {
+        if (deadline.expired())
+            return false;
+
+        sleep(poll);
+    }
+
+    return true;
+}
+
 // Steady-clock time since construction or the last restart(), in fractional
 // milliseconds, for benchmarks and profiling logs.
 class Stopwatch

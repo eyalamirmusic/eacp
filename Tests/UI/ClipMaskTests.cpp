@@ -85,7 +85,7 @@ auto tClipMapsItsOwnBox = test("ClipMask/aRegionMapsItsBoxOntoItsAtlasRect") = [
 
     auto middle = placeOf(region, {125.f, 210.f});
 
-    check(middle.x == 0.5f && middle.y == 0.5f);
+    check(middle == Point {0.5f, 0.5f});
 
     // And the place is what indexes the atlas rect, so the middle of the region
     // reads the middle of the mask.

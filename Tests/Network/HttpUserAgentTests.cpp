@@ -25,10 +25,7 @@ struct AgentRecordingServer
             agents.push_back(req.getHeader("User-Agent"));
         }
 
-        auto res = Response();
-        res.statusCode = 200;
-        res.content = "ok";
-        return res;
+        return eacp::HTTP::makePlainTextResponse(200, "ok");
     }
 
     std::string lastAgent()
@@ -37,12 +34,12 @@ struct AgentRecordingServer
         return agents.empty() ? std::string() : agents.back();
     }
 
-    std::string url() const { return baseUrl(server.boundPort()) + "/agent"; }
+    std::string url() const { return urlOf(server, "/agent"); }
 
     Server server;
     bool listening = false;
     eacp::Threads::Mutex mutex;
-    std::vector<std::string> agents;
+    eacp::Vector<std::string> agents;
 };
 
 std::string agentSeenFor(const Request& req)
