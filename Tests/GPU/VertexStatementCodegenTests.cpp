@@ -259,14 +259,6 @@ bool precedes(const std::string& source,
            && firstAt < thenAt;
 }
 
-void checkAll(const std::string& source,
-              std::initializer_list<const char*> expected,
-              const std::source_location& location = std::source_location::current())
-{
-    for (const auto* text: expected)
-        check(contains(source, text), text, location);
-}
-
 Float4 white(ShaderBuilder& builder)
 {
     return float4(builder.constant(1.f), 1.f, 1.f, 1.f);

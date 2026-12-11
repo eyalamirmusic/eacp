@@ -32,23 +32,6 @@ struct Sources
     std::string glsl;
 };
 
-void checkAll(const std::string& source,
-              std::initializer_list<const char*> expected,
-              const std::source_location& location = std::source_location::current())
-{
-    for (const auto* text: expected)
-        check(contains(source, text), text, location);
-}
-
-void checkNone(
-    const std::string& source,
-    std::initializer_list<const char*> unexpected,
-    const std::source_location& location = std::source_location::current())
-{
-    for (const auto* text: unexpected)
-        check(!contains(source, text), text, location);
-}
-
 using Heights = StorageTexture2D<TextureFormat::R32Float, StorageAccess::ReadWrite>;
 using Ids = StorageTexture2D<TextureFormat::R32Uint, StorageAccess::Read>;
 using Offsets = StorageTexture2D<TextureFormat::RG16Sint>;
