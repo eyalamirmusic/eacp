@@ -6,7 +6,7 @@
 #include "Common.h"
 #include <eacp/Core/Utils/FilesPlatform.h>
 #include <eacp/Core/Utils/StdPath.h>
-#include <eacp/Core/Utils/WinInclude.h>
+#include <eacp/Core/Utils/UniqueHandle-Windows.h>
 
 #include <filesystem>
 #include <stdexcept>
@@ -38,34 +38,26 @@ struct OpenHandle
     {
     }
 
-    ~OpenHandle()
-    {
-        if (isOpen())
-            CloseHandle(handle);
-    }
-
-    OpenHandle(const OpenHandle&) = delete;
-    OpenHandle& operator=(const OpenHandle&) = delete;
-
-    bool isOpen() const { return handle != INVALID_HANDLE_VALUE; }
+    bool isOpen() const { return handle.isValid(); }
 
     // Everything the handle reads from the start, whichever file it is on now.
     std::string readAll() const
     {
         auto start = LARGE_INTEGER {};
-        SetFilePointerEx(handle, start, nullptr, FILE_BEGIN);
+        SetFilePointerEx(handle.get(), start, nullptr, FILE_BEGIN);
 
         auto text = std::string {};
         char buffer[256];
         auto got = DWORD {0};
 
-        while (ReadFile(handle, buffer, sizeof(buffer), &got, nullptr) && got > 0)
+        while (ReadFile(handle.get(), buffer, sizeof(buffer), &got, nullptr)
+               && got > 0)
             text.append(buffer, got);
 
         return text;
     }
 
-    HANDLE handle;
+    eacp::Windows::UniqueHandle handle;
 };
 
 constexpr auto shareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
