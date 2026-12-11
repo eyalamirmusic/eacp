@@ -96,11 +96,7 @@ auto tAdoptingASecondViewReleasesTheFirst =
 auto tWindowAdoptsViewOnConstruction = test("Window/adoptsViewOnConstruction") = []
 {
     auto view = View {};
-    auto options = WindowOptions {};
-    options.width = 500;
-    options.height = 320;
-
-    auto window = Window {view, options};
+    auto window = Window {view, {.width = 500, .height = 320}};
     auto size = window.getSize();
 
     check(view.getWindow() == &window);
@@ -127,10 +123,7 @@ struct NumberedView final : View
 auto tViewWindowBuildsViewFromArgsThenWindow =
     test("ViewWindow/buildsViewFromArgsThenWindow") = []
 {
-    auto options = WindowOptions {};
-    options.width = 500;
-    options.height = 320;
-
+    auto options = WindowOptions {.width = 500, .height = 320};
     auto shown = ViewWindow<NumberedView> {options, 7};
     auto size = shown.window.getSize();
 

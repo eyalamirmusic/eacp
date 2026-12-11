@@ -62,6 +62,14 @@ bool x11ServerReachable()
     return !getEnvValue("DISPLAY").empty();
 }
 
+WindowOptions childSurfaceWindowOptions()
+{
+    return {.title = "eacp native child surface tests",
+            .width = 400,
+            .height = 300,
+            .isPrimary = false};
+}
+
 struct Pump
 {
     template <typename Predicate>
@@ -868,11 +876,10 @@ auto tAToplevelsDpiIsReported =
     surface.setBounds({10.f, 20.f, 100.f, 50.f});
     content.addSubview(surface);
 
-    auto options = WindowOptions {};
-    options.width = 300;
-    options.height = 200;
-    options.title = "eacp native child surface scale";
-    options.isPrimary = false;
+    auto options = WindowOptions {.title = "eacp native child surface scale",
+                                  .width = 300,
+                                  .height = 200,
+                                  .isPrimary = false};
 
     const auto original = resourceDatabaseOf(connection);
 
@@ -1368,16 +1375,10 @@ auto tAToplevelWindowHoldsTheSurface =
     surface.setBounds({16.f, 24.f, 240.f, 120.f});
     content.addSubview(surface);
 
-    auto options = WindowOptions {};
-    options.width = 400;
-    options.height = 300;
-    options.title = "eacp native child surface tests";
-    options.isPrimary = false;
-
     auto client = ForeignClient {};
 
     {
-        auto window = Window {options};
+        auto window = Window {childSurfaceWindowOptions()};
         window.setContentView(content);
 
         check(pump.until([&] { return window.isVisible(); }));
@@ -1479,13 +1480,7 @@ auto tAMenuBarStaysAboveTheSurface =
 
         surface.setBounds({16.f, 24.f, 240.f, 120.f});
 
-        auto options = WindowOptions {};
-        options.width = 400;
-        options.height = 300;
-        options.title = "eacp native child surface tests";
-        options.isPrimary = false;
-
-        auto window = Window {options};
+        auto window = Window {childSurfaceWindowOptions()};
         window.setContentView(content);
 
         auto file = Menu {"File"};

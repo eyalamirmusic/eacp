@@ -147,9 +147,8 @@ auto tSameProposalSameAnswer =
 // reach the NSWindow.
 auto tRatioLockDeniesFullScreen = test("Window/ratioLockSetsFullScreenNone") = []
 {
-    auto options = WindowOptions {};
-    options.isPrimary = false;
-    options.aspectRatio = eacp::Graphics::Point {16.f, 9.f};
+    auto options = WindowOptions {
+        .isPrimary = false, .aspectRatio = eacp::Graphics::Point {16.f, 9.f}};
 
     auto window = Window {options};
     auto behavior = nativeWindow(window).collectionBehavior;
@@ -165,10 +164,10 @@ auto tRatioLockDeniesFullScreen = test("Window/ratioLockSetsFullScreenNone") = [
 auto tExplicitOptInWinsOverTheRatio =
     test("Window/allowsFullScreenOverridesTheRatio") = []
 {
-    auto options = WindowOptions {};
-    options.isPrimary = false;
-    options.aspectRatio = eacp::Graphics::Point {16.f, 9.f};
-    options.allowsFullScreen = true;
+    auto options =
+        WindowOptions {.isPrimary = false,
+                       .aspectRatio = eacp::Graphics::Point {16.f, 9.f},
+                       .allowsFullScreen = true};
 
     auto window = Window {options};
 
@@ -190,10 +189,7 @@ auto tConstrainedWindowKeepsFullScreen =
 
 auto tPlainWindowKeepsFullScreen = test("Window/plainWindowKeepsFullScreen") = []
 {
-    auto options = WindowOptions {};
-    options.isPrimary = false;
-
-    auto window = Window {options};
+    auto window = Window {{.isPrimary = false}};
 
     check((nativeWindow(window).collectionBehavior
            & NSWindowCollectionBehaviorFullScreenNone)
@@ -206,10 +202,10 @@ auto tPlainWindowKeepsFullScreen = test("Window/plainWindowKeepsFullScreen") = [
 auto tAllWorkspacesKeepsItsSpacesBehaviour =
     test("Window/allWorkspacesSurvivesTheRatioLock") = []
 {
-    auto options = WindowOptions {};
-    options.isPrimary = false;
-    options.aspectRatio = eacp::Graphics::Point {16.f, 9.f};
-    options.visibleOnAllWorkspaces = true;
+    auto options =
+        WindowOptions {.isPrimary = false,
+                       .aspectRatio = eacp::Graphics::Point {16.f, 9.f},
+                       .visibleOnAllWorkspaces = true};
 
     auto window = Window {options};
     auto behavior = nativeWindow(window).collectionBehavior;

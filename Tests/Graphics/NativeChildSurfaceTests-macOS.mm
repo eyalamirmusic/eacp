@@ -69,11 +69,7 @@ auto tCoversTheBoundsItWasGiven =
     auto surface = NativeChildSurface {};
     content.addSubview(surface);
 
-    auto options = WindowOptions {};
-    options.width = 400;
-    options.height = 300;
-
-    auto window = Window {content, options};
+    auto window = Window {content, {.width = 400, .height = 300}};
 
     surface.setBounds({20.f, 40.f, 100.f, 60.f});
 
