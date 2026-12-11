@@ -257,7 +257,7 @@ auto tCodepointRasterizesThroughShaping =
 
     check(walked.valid && !walked.isEmpty());
     check(shaped.glyphs.size() == 1);
-    check(std::abs(walked.advance - shaped.advance) < 0.01f);
+    check(Maths::nearlyEqual(walked.advance, shaped.advance, 0.01f));
 };
 
 // The renderer measures what the shaper places, so a kerned pair is narrower
@@ -332,5 +332,5 @@ auto tOpticalSizeFollowsThePointSize =
     const auto atTwo = measured(2.f);
 
     check(atOne > 0.f);
-    check(atTwo > atOne - 0.01f && atTwo < atOne + 0.01f);
+    check(Maths::nearlyEqual(atTwo, atOne, 0.01f));
 };

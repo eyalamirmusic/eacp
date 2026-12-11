@@ -1,5 +1,6 @@
 #pragma once
 
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/UI/UI.h>
 
 #include <cmath>
@@ -13,7 +14,7 @@ inline bool hasDevice()
 
 inline bool isNear(float a, float b, float tolerance = 0.01f)
 {
-    return std::abs(a - b) <= tolerance;
+    return eacp::Maths::nearlyEqual(a, b, tolerance);
 }
 
 // A host with nothing painted yet, white, for a tree to be put in.

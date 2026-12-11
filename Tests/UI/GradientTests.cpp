@@ -1,3 +1,4 @@
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/UI/UI.h>
 
 #include <NanoTest/NanoTest.h>
@@ -51,7 +52,7 @@ auto tRadial = test("Gradient/radialReachesTheEdgeColourAtTheEdgePoint") = []
 
     check(gradient.kind == Gradient::Kind::Radial);
     check(same(gradient.start, {10.f, 10.f}));
-    check(std::abs(gradient.radius - 5.f) < 0.0001f);
+    check(Maths::nearlyEqual(gradient.radius, 5.f, 0.0001f));
     check(hasTwoStops(gradient, red, blue));
 };
 

@@ -375,9 +375,9 @@ auto tDeviceChainMinifiesLikeCpu =
             const auto b = fromDevice.at(x, y);
 
             check(isBlended(b));
-            check(std::abs(a.r - b.r) <= 1.f / 255.f
-                      && std::abs(a.g - b.g) <= 1.f / 255.f
-                      && std::abs(a.b - b.b) <= 1.f / 255.f,
+            check(Maths::nearlyEqual(a.r, b.r, 1.f / 255.f)
+                      && Maths::nearlyEqual(a.g, b.g, 1.f / 255.f)
+                      && Maths::nearlyEqual(a.b, b.b, 1.f / 255.f),
                   "texel " + std::to_string(x) + ", " + std::to_string(y));
         }
 };

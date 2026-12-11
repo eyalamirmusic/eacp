@@ -180,8 +180,8 @@ auto tRoundedClipRecorded =
 
     // Fitted as a fill's are: two corners of 100 along a side of 100 shrink to
     // half of it each.
-    check(std::abs(rounded.topLeft - 50.f) < 0.001f);
-    check(std::abs(rounded.topRight - 50.f) < 0.001f);
+    check(isNear(rounded.topLeft, 50.f, 0.001f));
+    check(isNear(rounded.topRight, 50.f, 0.001f));
     check(rounded.bottomRight == 0.f);
 };
 

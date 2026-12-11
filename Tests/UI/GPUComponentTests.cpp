@@ -1,5 +1,6 @@
 #include <eacp/UI/UI.h>
 
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/Graphics/Window/Window.h>
@@ -30,8 +31,9 @@ bool isColour(const eacp::Graphics::Image& image, int x, int y, const Color& c)
 {
     auto pixel = image.at(x, y);
 
-    return pixel.a > 0.9f && std::abs(pixel.r - c.r) < 0.1f
-           && std::abs(pixel.g - c.g) < 0.1f && std::abs(pixel.b - c.b) < 0.1f;
+    return pixel.a > 0.9f && Maths::nearlyEqual(pixel.r, c.r, 0.1f)
+           && Maths::nearlyEqual(pixel.g, c.g, 0.1f)
+           && Maths::nearlyEqual(pixel.b, c.b, 0.1f);
 }
 
 bool isEmpty(const eacp::Graphics::Image& image, int x, int y)
@@ -246,7 +248,7 @@ auto tOpaqueAndTransparent =
 
     check(!gpu.isTransparent());
     check(solid.a > 0.9f, "a solid rectangle whatever the alpha says");
-    check(std::abs(solid.r - 0.5f) < 0.1f, "with the colour as it stands");
+    check(Maths::nearlyEqual(solid.r, 0.5f, 0.1f), "with the colour as it stands");
 
     gpu.setTransparent(true);
     auto transparent = fixture.host.renderToImage(1.f);
@@ -1192,9 +1194,9 @@ auto tMaxFps = test("GPUComponent/maxFpsPacesUpdates") = []
         fixture.host.advanceAnimations(1.0 / 120.0);
 
     check(gpu.updates == 60, "120 ticks at 120Hz, 60 updates");
-    check(std::abs(gpu.lastTime.delta - 1.0 / 60.0) < 1e-9,
+    check(Maths::nearlyEqual(gpu.lastTime.delta, 1.0 / 60.0, 1e-9),
           "the delta spans the skipped tick");
-    check(std::abs(gpu.lastTime.time - (119.0 / 120.0)) < 1e-9);
+    check(Maths::nearlyEqual(gpu.lastTime.time, 119.0 / 120.0, 1e-9));
 
     fixture.host.setAnimationMaxFps(30);
     check(fixture.host.getAnimationMaxFps() == 30);

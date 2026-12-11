@@ -298,7 +298,7 @@ float valueAt(const Array<float, pixelCount>& values, int x, int y)
 
 bool near(float value, float expected)
 {
-    return std::abs(value - expected) < 0.002f;
+    return Maths::nearlyEqual(value, expected, 0.002f);
 }
 } // namespace
 

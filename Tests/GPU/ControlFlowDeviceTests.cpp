@@ -498,7 +498,7 @@ FloatPixels drawAndRead(bool depth, const std::function<void(RenderPass&)>& draw
 
 bool near(float value, float expected)
 {
-    return std::abs(value - expected) < 0.002f;
+    return Maths::nearlyEqual(value, expected, 0.002f);
 }
 
 // Whether every pixel is `left` in the columns below `split` and `right` in the

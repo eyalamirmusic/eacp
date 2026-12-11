@@ -284,7 +284,7 @@ auto tSecondFrameMatchesFirst =
 
     for (auto y = 0; y < first.height(); ++y)
         for (auto x = 0; x < first.width(); ++x)
-            if (std::abs(first.at(x, y).r - second.at(x, y).r) > 0.01f)
+            if (!Maths::nearlyEqual(first.at(x, y).r, second.at(x, y).r, 0.01f))
                 ++differing;
 
     check(differing == 0);

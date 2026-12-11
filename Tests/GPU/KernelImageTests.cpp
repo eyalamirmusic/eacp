@@ -75,7 +75,7 @@ ComputePipeline makeKernel(
 
 bool near(float value, float expected, float tolerance)
 {
-    return std::fabs(value - expected) <= tolerance;
+    return Maths::nearlyEqual(value, expected, tolerance);
 }
 
 // One format a kernel writes, and how a test reads a channel of it back.

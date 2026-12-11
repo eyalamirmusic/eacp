@@ -415,7 +415,7 @@ auto tComputeProgramIndexArithmetic = test("GPU/computeProgramIndexArithmetic") 
                      auto expected = (input[(i + count - 1) % count] + input[i]
                                       + input[(i + 1) % count])
                                      / 3.f;
-                     check(std::abs(result[i] - expected) < 1e-5f, readback.name());
+                     check(Maths::nearlyEqual(result[i], expected), readback.name());
                  }
              });
 };

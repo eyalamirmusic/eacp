@@ -7,18 +7,13 @@ using eacp::SeededNormal;
 
 namespace SeededNormalTests
 {
-bool isNear(float value, float expected)
-{
-    return std::abs(value - expected) < 1e-5f;
-}
-
 auto tKnownSequence = test("SeededNormal/knownSequence") = []
 {
     auto normal = SeededNormal {1u};
 
     for (auto expected:
          {-0.0342673212f, -1.2926085f, -2.50006747f, 0.911466599f, 0.0877224654f})
-        check(isNear(normal.next(), expected));
+        check(eacp::Maths::nearlyEqual(normal.next(), expected));
 };
 
 auto tSameSeedRepeats = test("SeededNormal/sameSeedRepeats") = []
@@ -53,7 +48,7 @@ auto tStandardMoments = test("SeededNormal/standardMoments") = []
 
     auto mean = sum / count;
     auto variance = sumOfSquares / count - mean * mean;
-    check(std::abs(mean) < 0.02);
-    check(std::abs(variance - 1.0) < 0.02);
+    check(eacp::Maths::nearlyEqual(mean, 0.0, 0.02));
+    check(eacp::Maths::nearlyEqual(variance, 1.0, 0.02));
 };
 } // namespace SeededNormalTests

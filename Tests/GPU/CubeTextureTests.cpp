@@ -138,7 +138,7 @@ bool isColor(const Graphics::Color& c, std::uint32_t packed)
     // A tenth of the range, which separates six primaries comfortably and still
     // allows for whatever the drawable's own format does on the way back.
     const auto near = [](float a, float bb)
-    { return a > bb - 0.1f && a < bb + 0.1f; };
+    { return Maths::nearlyEqual(a, bb, 0.1f); };
 
     return near(c.r, r) && near(c.g, g) && near(c.b, b);
 }

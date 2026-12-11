@@ -186,7 +186,7 @@ struct PlainIntrinsicKernel final : ComputeProgram
 
 bool near(float gpu, double reference, double tolerance)
 {
-    return std::fabs((double) gpu - reference) <= tolerance;
+    return Maths::nearlyEqual((double) gpu, reference, tolerance);
 }
 } // namespace
 

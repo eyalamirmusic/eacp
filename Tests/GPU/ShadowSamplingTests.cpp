@@ -306,7 +306,7 @@ Array<float, pixelCount> readThrough(Scene& scene, Program& reader)
 
 bool near(float value, float expected, float tolerance = 0.002f)
 {
-    return std::abs(value - expected) < tolerance;
+    return Maths::nearlyEqual(value, expected, tolerance);
 }
 
 bool isLeft(int index)

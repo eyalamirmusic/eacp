@@ -265,17 +265,17 @@ auto tNormalise = test("GameInput/evdevAxesNormaliseOverTheirRange") = []
 {
     check(same(evdevStickValue(-32768, stick16), -1.0));
     check(same(evdevStickValue(32767, stick16), 1.0));
-    check(std::abs(evdevStickValue(0, stick16)) < 0.001f);
+    check(eacp::Maths::nearlyEqual(evdevStickValue(0, stick16), 0.f, 0.001f));
     check(same(evdevStickValue(0, byteRange), -1.0));
     check(same(evdevStickValue(255, byteRange), 1.0));
-    check(std::abs(evdevStickValue(128, byteRange)) < 0.01f);
+    check(eacp::Maths::nearlyEqual(evdevStickValue(128, byteRange), 0.f, 0.01f));
     check(same(evdevStickValue(400, byteRange), 1.0));
     check(same(evdevStickValue(-5, byteRange), -1.0));
     check(evdevStickValue(7, {0, 0}) == 0.0f);
 
     check(evdevTriggerValue(0, {0, 1023}) == 0.0f);
     check(same(evdevTriggerValue(1023, {0, 1023}), 1.0));
-    check(std::abs(evdevTriggerValue(512, {0, 1023}) - 0.5f) < 0.001f);
+    check(eacp::Maths::nearlyEqual(evdevTriggerValue(512, {0, 1023}), 0.5f, 0.001f));
     check(evdevTriggerValue(-10, byteRange) == 0.0f);
     check(same(evdevTriggerValue(300, byteRange), 1.0));
     check(evdevTriggerValue(7, {5, 5}) == 0.0f);
@@ -362,7 +362,8 @@ auto tAnalogTriggers = test("GameInput/analogTriggersWinOverTheirButtons") = []
 
     const auto& pulled = harness.send({{EV_ABS, ABS_Z, 255}, {EV_ABS, ABS_RZ, 128}});
     check(same(pulled.axis(GamepadAxis::LeftTrigger), 1.0));
-    check(std::abs(pulled.axis(GamepadAxis::RightTrigger) - 0.5f) < 0.01f);
+    check(eacp::Maths::nearlyEqual(
+        pulled.axis(GamepadAxis::RightTrigger), 0.5f, 0.01f));
 
     auto xbox = PadHarness {xpadInfo()};
     const auto& full = xbox.send({{EV_ABS, ABS_RZ, 1023}});

@@ -142,10 +142,10 @@ auto tUVMatchesSlot = test("CoverageAtlas/uvAddressesTheSlotItDescribes") = []
 
         auto extent = (float) atlas.getWidth();
 
-        check(std::abs(slot.uv.x * extent - (float) slot.x) < 0.01f);
-        check(std::abs(slot.uv.y * extent - (float) slot.y) < 0.01f);
-        check(std::abs(slot.uv.w * extent - (float) slot.width) < 0.01f);
-        check(std::abs(slot.uv.h * extent - (float) slot.height) < 0.01f);
+        check(isNear(slot.uv.x * extent, (float) slot.x));
+        check(isNear(slot.uv.y * extent, (float) slot.y));
+        check(isNear(slot.uv.w * extent, (float) slot.width));
+        check(isNear(slot.uv.h * extent, (float) slot.height));
     }
 };
 
@@ -333,11 +333,11 @@ auto tFillFraction = test("CoverageAtlas/fillFractionCountsTheRoomReserved") = [
 
     auto expected = empty + (float) (slot.width * slot.height) / (extent * extent);
 
-    check(std::abs(atlas.getFillFraction() - expected) < 0.001f);
+    check(isNear(atlas.getFillFraction(), expected, 0.001f));
 
     atlas.forgetAllocations();
 
-    check(std::abs(atlas.getFillFraction() - empty) < 0.001f);
+    check(isNear(atlas.getFillFraction(), empty, 0.001f));
 };
 
 // One channel where the device can store to one, which is a quarter of the

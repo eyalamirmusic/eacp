@@ -35,11 +35,6 @@ MouseEvent magnifyEvent(Point position, float scale)
     event.magnifyScale = scale;
     return event;
 }
-
-bool near(float a, float b)
-{
-    return std::abs(a - b) < 1e-5f;
-}
 } // namespace
 
 auto tMagnifyDefaults = test("Magnify/eventDefaultsToNoZoom") = []
@@ -53,8 +48,8 @@ auto tFromMagnification = test("Magnify/magnificationBecomesAScaleFactor") = []
 {
     check(magnifyScaleFromMagnification(0.0) == 1.f);
 
-    check(near(magnifyScaleFromMagnification(0.25), 1.25f));
-    check(near(magnifyScaleFromMagnification(-0.2), 0.8f));
+    check(eacp::Maths::nearlyEqual(magnifyScaleFromMagnification(0.25), 1.25f));
+    check(eacp::Maths::nearlyEqual(magnifyScaleFromMagnification(-0.2), 0.8f));
     check(magnifyScaleFromMagnification(-1.0) == minimumMagnifyScale);
     check(magnifyScaleFromMagnification(-3.0) == minimumMagnifyScale,
           "never zero or negative");
@@ -64,8 +59,10 @@ auto tBetweenDistances = test("Magnify/theRatioOfTwoPinchDistancesIsTheScale") =
 {
     check(magnifyScaleBetweenDistances(100.0, 100.0) == 1.f);
 
-    check(near(magnifyScaleBetweenDistances(100.0, 125.0), 1.25f));
-    check(near(magnifyScaleBetweenDistances(200.0, 150.0), 0.75f));
+    check(
+        eacp::Maths::nearlyEqual(magnifyScaleBetweenDistances(100.0, 125.0), 1.25f));
+    check(
+        eacp::Maths::nearlyEqual(magnifyScaleBetweenDistances(200.0, 150.0), 0.75f));
     check(magnifyScaleBetweenDistances(0.0, 150.0) == 1.f, "no previous step");
     check(magnifyScaleBetweenDistances(150.0, 0.0) == 1.f);
 };

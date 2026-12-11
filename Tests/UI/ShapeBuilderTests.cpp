@@ -27,11 +27,6 @@ bool equal(const float (&actual)[4], float x, float y, float z, float w)
     return actual[0] == x && actual[1] == y && actual[2] == z && actual[3] == w;
 }
 
-bool near(float a, float b)
-{
-    return std::abs(a - b) < 1e-5f;
-}
-
 bool isUnmasked(const ShapeInstance& instance)
 {
     auto sentinel = ShapeBuilder::unmaskedUV();
@@ -112,7 +107,7 @@ auto tFillShadow = test("ShapeBuilder/fillShadowReachesAsFarAsItsBlur") = []
     check(equal(shape.edgeY, 0.f, 72.f));
     check(equal(shape.halfSize, 50.f, 25.f));
     check(equal(shape.halfExtent, 61.f, 36.f));
-    check(near(shape.flags[0], 0.05f));
+    check(Maths::nearlyEqual(shape.flags[0], 0.05f));
     check(shape.flags[1] == 1.f);
     check(shape.caster[1] == -4.f && shape.caster[3] == 0.f);
     check(isUnmasked(shape));

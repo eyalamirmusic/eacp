@@ -1,3 +1,4 @@
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/GPUWidgets/GPUWidgets.h>
 
 #include <NanoTest/NanoTest.h>
@@ -73,10 +74,10 @@ auto tPathRect = test("GPUWidgets/pathRectangle") = []
     check(path.getSubPaths()[0].closed);
 
     auto bounds = path.getBounds();
-    check(std::abs(bounds.x - 10.0f) < 1e-4f);
-    check(std::abs(bounds.y - 20.0f) < 1e-4f);
-    check(std::abs(bounds.w - 100.0f) < 1e-4f);
-    check(std::abs(bounds.h - 40.0f) < 1e-4f);
+    check(Maths::nearlyEqual(bounds.x, 10.0f, 1e-4f));
+    check(Maths::nearlyEqual(bounds.y, 20.0f, 1e-4f));
+    check(Maths::nearlyEqual(bounds.w, 100.0f, 1e-4f));
+    check(Maths::nearlyEqual(bounds.h, 40.0f, 1e-4f));
 };
 
 // Curves flatten to several line segments, so a cubic produces many more points
@@ -132,7 +133,7 @@ auto tTessellateRect = test("GPUWidgets/tessellateRectangle") = []
     auto mesh = tessellateFill(path);
 
     check(mesh.size() == 6);
-    check(std::abs(meshArea(mesh) - 80.0f * 60.0f) < 1e-2f);
+    check(Maths::nearlyEqual(meshArea(mesh), 80.0f * 60.0f, 1e-2f));
 };
 
 // The ear clipper handles reflex corners: a concave star triangulates into n - 2
@@ -153,7 +154,7 @@ auto tTessellateStar = test("GPUWidgets/tessellateConcaveStar") = []
 
     // 10 vertices -> 8 triangles -> 24 points.
     check(mesh.size() == 24);
-    check(std::abs(meshArea(mesh) - polygonArea(points)) < 1.0f);
+    check(Maths::nearlyEqual(meshArea(mesh), polygonArea(points), 1.0f));
 };
 
 // An empty path tessellates to nothing rather than misbehaving.
@@ -205,23 +206,26 @@ auto tGradient = test("GPUWidgets/linearGradient") = []
                                    {Graphics::Color {0.0f, 0.0f, 1.0f}, 1.0f}}};
 
     auto start = colorAt(gradient, {0.0f, 0.0f});
-    check(std::abs(start.r - 1.0f) < 1e-4f && std::abs(start.b - 0.0f) < 1e-4f);
+    check(Maths::nearlyEqual(start.r, 1.0f, 1e-4f)
+          && Maths::nearlyEqual(start.b, 0.0f, 1e-4f));
 
     auto end = colorAt(gradient, {100.0f, 0.0f});
-    check(std::abs(end.r - 0.0f) < 1e-4f && std::abs(end.b - 1.0f) < 1e-4f);
+    check(Maths::nearlyEqual(end.r, 0.0f, 1e-4f)
+          && Maths::nearlyEqual(end.b, 1.0f, 1e-4f));
 
     auto mid = colorAt(gradient, {50.0f, 0.0f});
-    check(std::abs(mid.r - 0.5f) < 1e-3f && std::abs(mid.b - 0.5f) < 1e-3f);
+    check(Maths::nearlyEqual(mid.r, 0.5f, 1e-3f)
+          && Maths::nearlyEqual(mid.b, 0.5f, 1e-3f));
 
     auto before = colorAt(gradient, {-50.0f, 0.0f});
-    check(std::abs(before.r - 1.0f) < 1e-4f);
+    check(Maths::nearlyEqual(before.r, 1.0f, 1e-4f));
 
     auto after = colorAt(gradient, {200.0f, 0.0f});
-    check(std::abs(after.b - 1.0f) < 1e-4f);
+    check(Maths::nearlyEqual(after.b, 1.0f, 1e-4f));
 
     // Off-axis points project onto the axis: y is ignored for a horizontal axis.
     auto offAxis = colorAt(gradient, {50.0f, 999.0f});
-    check(std::abs(offAxis.r - 0.5f) < 1e-3f);
+    check(Maths::nearlyEqual(offAxis.r, 0.5f, 1e-3f));
 };
 
 // The middle stop of a three-stop gradient shows at the right place.
@@ -235,9 +239,9 @@ auto tGradientThreeStops = test("GPUWidgets/linearGradientThreeStops") = []
                                    {Graphics::Color {0.0f, 0.0f, 1.0f}, 1.0f}}};
 
     auto middle = colorAt(gradient, {50.0f, 0.0f});
-    check(std::abs(middle.g - 1.0f) < 1e-3f);
-    check(std::abs(middle.r - 0.0f) < 1e-3f);
-    check(std::abs(middle.b - 0.0f) < 1e-3f);
+    check(Maths::nearlyEqual(middle.g, 1.0f, 1e-3f));
+    check(Maths::nearlyEqual(middle.r, 0.0f, 1e-3f));
+    check(Maths::nearlyEqual(middle.b, 0.0f, 1e-3f));
 };
 
 // The vertex-colour shader's layout is position (float2) + colour (float4), derived
@@ -287,8 +291,8 @@ auto tTransformedBounds = test("GPUWidgets/aTurnedRectIsBoundedByItsCorners") = 
 
     auto halfDiagonal = std::sqrt(200.f);
 
-    check(std::abs(turned.w - halfDiagonal * 2.f) < 0.01f);
-    check(std::abs(turned.x - (20.f - halfDiagonal)) < 0.01f,
+    check(Maths::nearlyEqual(turned.w, halfDiagonal * 2.f, 0.01f));
+    check(Maths::nearlyEqual(turned.x, 20.f - halfDiagonal, 0.01f),
           "and a quarter of a turn grows them to the diagonal");
 };
 
@@ -296,7 +300,8 @@ namespace
 {
 bool near(const Point& a, const Point& b, float tolerance = 1e-3f)
 {
-    return std::abs(a.x - b.x) < tolerance && std::abs(a.y - b.y) < tolerance;
+    return Maths::nearlyEqual(a.x, b.x, tolerance)
+           && Maths::nearlyEqual(a.y, b.y, tolerance);
 }
 
 float ellipseRadius(const Point& point, const Point& centre, float rx, float ry)
@@ -338,8 +343,8 @@ auto tArcOnEllipse = test("GPUWidgets/aQuarterArcStaysOnItsEllipse") = []
     check(near(points.back(), {110.0f, 120.0f}), "and ends at 6 o'clock");
 
     for (const auto& point: points)
-        check(std::abs(ellipseRadius(point, {110.0f, 70.0f}, 100.0f, 50.0f) - 1.0f)
-              < 1e-3f);
+        check(Maths::nearlyEqual(
+            ellipseRadius(point, {110.0f, 70.0f}, 100.0f, 50.0f), 1.0f, 1e-3f));
 };
 
 // A reversed pair of angles sweeps the other way round rather than wrapping.
@@ -367,7 +372,8 @@ auto tArcFullTurn = test("GPUWidgets/aFullTurnArcClosesOnItsStart") = []
     auto bounds = path.getBounds();
 
     check(near(points.front(), points.back()), "ends where it started");
-    check(std::abs(bounds.w - 100.0f) < 0.05f && std::abs(bounds.h - 100.0f) < 0.05f,
+    check(Maths::nearlyEqual(bounds.w, 100.0f, 0.05f)
+              && Maths::nearlyEqual(bounds.h, 100.0f, 0.05f),
           "and goes all the way round");
 };
 
@@ -423,7 +429,8 @@ auto tPieRing = test("GPUWidgets/aPieSegmentWithAHoleLiesBetweenItsRadii") = []
     }
 
     auto expected = (100.0f * 100.0f - 50.0f * 50.0f) * pi * 0.25f;
-    check(std::abs(meshArea(tessellateFill(path)) - expected) < expected * 0.01f);
+    check(Maths::nearlyEqual(
+        meshArea(tessellateFill(path)), expected, expected * 0.01f));
 };
 
 // With no hole it is a wedge back to the centre.
@@ -439,7 +446,8 @@ auto tPieWedge = test("GPUWidgets/aPieSegmentWithoutAHoleIsAWedge") = []
     check(near(sub.points.back(), {100.0f, 100.0f}), "closes through the centre");
 
     auto expected = 100.0f * 100.0f * pi * 0.25f;
-    check(std::abs(meshArea(tessellateFill(path)) - expected) < expected * 0.01f);
+    check(Maths::nearlyEqual(
+        meshArea(tessellateFill(path)), expected, expected * 0.01f));
 };
 
 // A full ring is two closed sub-paths, the hole wound against the outline.
@@ -469,8 +477,8 @@ auto tPieFullRing = test("GPUWidgets/aFullTurnPieSegmentIsARing") = []
     auto inner = signedArea(path.getSubPaths()[1].points);
 
     check(outer * inner < 0.0f, "the hole winds the other way");
-    check(std::abs(std::abs(inner) - 50.0f * 50.0f * pi)
-          < 50.0f * 50.0f * pi * 0.01f);
+    check(Maths::nearlyEqual(
+        std::abs(inner), 50.0f * 50.0f * pi, 50.0f * 50.0f * pi * 0.01f));
 };
 
 // applyTransform is transformed in place.

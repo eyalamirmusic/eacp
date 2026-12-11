@@ -65,9 +65,9 @@ auto tInPlaceGeluRewritesItsOwnBuffer =
                  const auto& result = readback.floats(kernel.output);
 
                  for (auto i = 0; i < geluElementCount; ++i)
-                     check(std::fabs((double) result[i]
-                                     - geluReference((double) values[i]))
-                               <= 1.0e-5,
+                     check(Maths::nearlyEqual((double) result[i],
+                                              geluReference((double) values[i]),
+                                              1.0e-5),
                            readback.name());
              });
 };

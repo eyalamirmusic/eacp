@@ -1,3 +1,4 @@
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/VideoView/VideoView.h>
 #include <NanoTest/NanoTest.h>
 
@@ -11,7 +12,8 @@ namespace
 {
 bool pointEquals(const Graphics::Point& point, float x, float y)
 {
-    return std::abs(point.x - x) < 0.001f && std::abs(point.y - y) < 0.001f;
+    return Maths::nearlyEqual(point.x, x, 0.001f)
+           && Maths::nearlyEqual(point.y, y, 0.001f);
 }
 
 // Where the texture's four corners land on screen under a placement, which is

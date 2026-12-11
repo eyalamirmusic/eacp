@@ -155,11 +155,10 @@ auto tFormatTargetDraws = test("FormatTarget/aPassDrawsIntoEachFormat") = []
 
         for (auto texel = 0; texel < targetSize * targetSize; ++texel)
             for (auto channel = 0; channel < target.channels; ++channel)
-                check(std::fabs(channelOf(target.format,
-                                          bytes.data() + texel * stride,
-                                          channel)
-                                - expected[channel])
-                      <= 2.5e-3f);
+                check(Maths::nearlyEqual(
+                    channelOf(target.format, bytes.data() + texel * stride, channel),
+                    expected[channel],
+                    2.5e-3f));
     }
 };
 } // namespace FormatTargetTests

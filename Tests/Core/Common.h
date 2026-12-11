@@ -1,6 +1,7 @@
 #pragma once
 
 #include <eacp/Core/Core.h>
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/StdPath.h>
 #include <eacp/Core/Utils/Time.h>

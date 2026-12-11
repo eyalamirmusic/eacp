@@ -70,7 +70,7 @@ inline void expectAgreement(
     auto agreeing = 0;
 
     for (auto i = 0; i < cpu.size() && i < gpu.size(); ++i)
-        if (cpu[i] == gpu[i] || std::abs(cpu[i] - gpu[i]) <= tolerance)
+        if (cpu[i] == gpu[i] || Maths::nearlyEqual(cpu[i], gpu[i], tolerance))
             ++agreeing;
 
     nano::check(agreeing == cpu.size(), "gpu vs cpu: every element", where);
@@ -185,8 +185,8 @@ inline bool structComponentsAgree(ValueType type,
             continue;
 
         if (!isFloat
-            || std::abs(std::bit_cast<float>(a) - std::bit_cast<float>(b))
-                   > tolerance)
+            || !Maths::nearlyEqual(
+                std::bit_cast<float>(a), std::bit_cast<float>(b), tolerance))
             return false;
     }
 

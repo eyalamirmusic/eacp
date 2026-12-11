@@ -1,5 +1,6 @@
 #pragma once
 
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/Core/Platform/Platform.h>
 #include <eacp/Text/Text.h>
 #include <eacp/Text/Utf8.h>

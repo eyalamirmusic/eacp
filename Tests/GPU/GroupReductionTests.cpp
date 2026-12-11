@@ -388,8 +388,8 @@ auto tGroupFoldsAreRight = test("GroupReduction/sumMaxAndMinOverTheGroup") = []
                  auto agreeing = 0;
 
                  for (auto i = 0; i < reductionThreadCount; ++i)
-                     if (std::abs(summed[i] - total) < 1.0e-3f && peaks[i] == 137.25f
-                         && least[i] == -91.5f)
+                     if (Maths::nearlyEqual(summed[i], total, 1.0e-3f)
+                         && peaks[i] == 137.25f && least[i] == -91.5f)
                          ++agreeing;
 
                  // Every slot, so a fold that reached only the first lane of
@@ -442,8 +442,9 @@ auto tTwoFoldsInOneKernel = test("GroupReduction/aMeanThenAVariance") = []
                  auto agreeing = 0;
 
                  for (auto i = 0; i < reductionThreadCount; ++i)
-                     if (std::abs(meansBack[i] - expectedMean) < 1.0e-3f
-                         && std::abs(variancesBack[i] - expectedVariance) < 1.0e-1f)
+                     if (Maths::nearlyEqual(meansBack[i], expectedMean, 1.0e-3f)
+                         && Maths::nearlyEqual(
+                             variancesBack[i], expectedVariance, 1.0e-1f))
                          ++agreeing;
 
                  check(agreeing == reductionThreadCount, readback.name());
@@ -475,8 +476,8 @@ auto tFoldInsideALoop = test("GroupReduction/aFoldPerLoopIteration") = []
                  auto correct = 0;
 
                  for (auto row = 0; row < rows; ++row)
-                     if (std::abs(back[row] - (float) (row + 1) * groupTotal())
-                         < 1.0e-2f)
+                     if (Maths::nearlyEqual(
+                             back[row], (float) (row + 1) * groupTotal(), 1.0e-2f))
                          ++correct;
 
                  check(correct == rows, readback.name());
@@ -520,7 +521,8 @@ auto tTwoDimensionalFold = test("GroupReduction/aTwoDGroupFoldsAllOfIt") = []
                                  expected += values[((y / tile) * tile + row) * width
                                                     + (x / tile) * tile + column];
 
-                         if (std::abs(back[y * width + x] - expected) < 1.0e-2f)
+                         if (Maths::nearlyEqual(
+                                 back[y * width + x], expected, 1.0e-2f))
                              ++correct;
                      }
                  }
@@ -608,7 +610,9 @@ auto tSimdFoldsAreRight = test("GroupReduction/sumMaxAndMinOverOneSimdGroup") = 
                          expectedMin = std::min(expectedMin, value);
                      }
 
-                     if (std::abs(summed[i] - simdBlockTotal(block)) < 1.0e-2f
+                     auto total = simdBlockTotal(block);
+
+                     if (Maths::nearlyEqual(summed[i], total, 1.0e-2f)
                          && peaks[i] == expectedMax && least[i] == expectedMin)
                          ++agreeing;
                  }
@@ -655,9 +659,9 @@ auto tScopesAgree = test("GroupReduction/theWideFoldIsTheNarrowOnesAddedUp") = [
                      for (auto block = 0; block < simdGroupsPerGroup; ++block)
                          expectedWide += simdBlockTotal(firstBlock + block);
 
-                     if (std::abs(wide[i] - expectedWide) < 1.0e-1f
-                         && std::abs(narrow[i] - simdBlockTotal(i / simdWidth))
-                                < 1.0e-2f)
+                     if (Maths::nearlyEqual(wide[i], expectedWide, 1.0e-1f)
+                         && Maths::nearlyEqual(
+                             narrow[i], simdBlockTotal(i / simdWidth), 1.0e-2f))
                          ++agreeing;
                  }
 
@@ -754,8 +758,8 @@ auto tNarrowGroupFoldsBothWays =
                              expectedMax,
                              simdLaneValue(block * narrowGroupThreads + lane));
 
-                     if (std::abs(wide[i] - expected) < 1.0e-2f
-                         && std::abs(narrow[i] - expected) < 1.0e-2f
+                     if (Maths::nearlyEqual(wide[i], expected, 1.0e-2f)
+                         && Maths::nearlyEqual(narrow[i], expected, 1.0e-2f)
                          && peaks[i] == expectedMax)
                          ++agreeing;
                  }

@@ -147,7 +147,7 @@ Outcome render(const RenderPipelineDescriptor& pipeline)
 // looks like after a round trip through the attachment.
 bool isNear(float value, float target, float tolerance = 0.01f)
 {
-    return std::abs(value - target) <= tolerance;
+    return Maths::nearlyEqual(value, target, tolerance);
 }
 
 RenderPipelineDescriptor withBlend(const BlendState& blend)

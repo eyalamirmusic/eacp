@@ -131,7 +131,7 @@ bool sameShiftedDown(const Graphics::Image& a,
         {
             const auto expected = y - rows >= 0 ? a.at(x, y - rows).r : 0.f;
 
-            if (std::abs(expected - b.at(x, y).r) > 0.02f)
+            if (!Maths::nearlyEqual(expected, b.at(x, y).r, 0.02f))
                 return false;
         }
 
@@ -263,7 +263,7 @@ auto tQuarterPixelsAreGlyphsOfTheirOwn =
         return;
 
     check(!sameShiftedDown(*a, *b));
-    check(std::abs(ink(*a) - ink(*b)) < ink(*a) * 0.15f);
+    check(Maths::nearlyEqual(ink(*a), ink(*b), ink(*a) * 0.15f));
 };
 
 // At 2x the snap is to device rows: 40.2 points is row 80.4, which is row 80
@@ -359,7 +359,7 @@ auto tMeasureIsScaleIndependent =
         {
             const auto width = measuredAt(scale, family);
 
-            check(std::abs(width - reference) <= reference * 0.002f,
+            check(Maths::nearlyEqual(width, reference, reference * 0.002f),
                   std::string {family} + " measured " + std::to_string(width)
                       + " points at scale " + std::to_string(scale) + " against "
                       + std::to_string(reference) + " at 1");
@@ -382,7 +382,7 @@ Font spacedFont(float spacing)
 
 bool isNear(float a, float b, float tolerance = 0.01f)
 {
-    return std::abs(a - b) <= tolerance;
+    return Maths::nearlyEqual(a, b, tolerance);
 }
 
 // Draws one string in whatever font the test sets, the pen at a fixed place.
@@ -579,7 +579,7 @@ auto tSpacedInkMatchesTheMeasure =
 
     check(plainLeft >= 0 && spacedLeft >= 0);
     check(spacedLeft == plainLeft, "the first glyph does not move");
-    check(std::abs((float) (spacedRight - plainRight) - measured) <= 1.f,
+    check(isNear((float) (spacedRight - plainRight), measured, 1.f),
           "ink widened by " + std::to_string(spacedRight - plainRight)
               + " pixels against " + std::to_string(measured) + " measured");
 };

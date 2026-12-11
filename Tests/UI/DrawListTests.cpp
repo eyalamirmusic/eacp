@@ -196,8 +196,8 @@ auto tGradientIsLocal = test("DrawList/aGradientIsResolvedIntoTheListsOwnSpace")
     auto atPlain = first.gradient.toGradientSpace.apply({10.f, 0.f});
     auto atShifted = second.gradient.toGradientSpace.apply({40.f, 0.f});
 
-    check(std::abs(atPlain.x - 0.5f) < 1e-5f, "halfway along the ramp");
-    check(std::abs(atShifted.x - atPlain.x) < 1e-5f, "and so is the shifted one");
+    check(Maths::nearlyEqual(atPlain.x, 0.5f), "halfway along the ramp");
+    check(Maths::nearlyEqual(atShifted.x, atPlain.x), "and so is the shifted one");
 };
 
 auto tClearKeepsStorage = test("DrawList/rerecordingAllocatesNothing") = []

@@ -524,7 +524,7 @@ auto tDecodeTimesRise = test("Mp4Demuxer/decodeTimesRise") = []
         totalDuration += sample.duration;
     }
 
-    check(std::abs(demuxer.toSeconds(totalDuration) - 1.6) < 0.15);
+    check(Maths::nearlyEqual(demuxer.toSeconds(totalDuration), 1.6, 0.15));
 };
 
 // The stream must start on a sync sample; whether later frames are
@@ -601,7 +601,7 @@ auto tParsesHandBuiltFile = test("Mp4Demuxer/parsesHandBuiltFile") = []
     check(samples[0].keyframe);
     check(!samples[1].keyframe);
     check(sampleContentMatches(demuxer));
-    check(std::abs(demuxer.toSeconds(500) - 0.5) < 1e-9);
+    check(Maths::nearlyEqual(demuxer.toSeconds(500), 0.5, 1e-9));
 };
 
 // ctts offsets shift presentation times off decode times: v0 unsigned, v1

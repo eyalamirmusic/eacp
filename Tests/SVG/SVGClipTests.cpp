@@ -1,3 +1,4 @@
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/SVG/SVG.h>
 
 #include <NanoTest/NanoTest.h>
@@ -30,7 +31,7 @@ constexpr auto clipTolerance = 0.001f;
 
 bool isNearClip(float a, float b)
 {
-    return std::abs(a - b) < clipTolerance;
+    return Maths::nearlyEqual(a, b, clipTolerance);
 }
 
 bool isNearClipRect(const Graphics::Rect& rect, float x, float y, float w, float h)

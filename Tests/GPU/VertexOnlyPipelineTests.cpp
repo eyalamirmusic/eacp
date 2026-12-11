@@ -326,7 +326,7 @@ auto tDepthOnly = test("VertexOnlyPipeline/writesDepthAndLeavesTheColour") = []
         {
             const auto expected = x < image.width() / 2 ? writtenDepth : 1.f;
 
-            if (std::abs(image.at(x, y).r - expected) > 0.02f)
+            if (!Maths::nearlyEqual(image.at(x, y).r, expected, 0.02f))
                 ++mismatches;
         }
 

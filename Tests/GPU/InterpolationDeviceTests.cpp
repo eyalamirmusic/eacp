@@ -351,7 +351,7 @@ bool canMultisample()
 
 bool near(float value, float expected, float tolerance = 0.002f)
 {
-    return std::abs(value - expected) < tolerance;
+    return Maths::nearlyEqual(value, expected, tolerance);
 }
 
 float perspectiveAt(float t)

@@ -40,10 +40,10 @@ auto tSetAndAtRoundTrip = test("Image/setAndAtRoundTripChannels") = []
     image.set(1, 0, color);
 
     auto read = image.at(1, 0);
-    check(std::abs(read.r - 0.2f) < 0.01f);
-    check(std::abs(read.g - 0.4f) < 0.01f);
-    check(std::abs(read.b - 0.6f) < 0.01f);
-    check(std::abs(read.a - 1.f) < 0.01f);
+    check(eacp::Maths::nearlyEqual(read.r, 0.2f, 0.01f));
+    check(eacp::Maths::nearlyEqual(read.g, 0.4f, 0.01f));
+    check(eacp::Maths::nearlyEqual(read.b, 0.6f, 0.01f));
+    check(eacp::Maths::nearlyEqual(read.a, 1.f, 0.01f));
     // Untouched neighbour stays transparent.
     check(image.at(0, 0).a == 0.f);
 };
@@ -178,7 +178,7 @@ auto tSetOnCopyDetaches = test("Image/setOnCopyLeavesOriginalUnchanged") = []
 
     check(copy.pixels().data() != original.pixels().data());
     check(original.at(0, 0).r == before.r);
-    check(std::abs(copy.at(0, 0).r - 0.9f) < 0.01f);
+    check(eacp::Maths::nearlyEqual(copy.at(0, 0).r, 0.9f, 0.01f));
     check(copy != original);
 };
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/Graphics/Graphics.h>
 #include <NanoTest/NanoTest.h>
 
@@ -7,7 +8,7 @@
 
 inline bool same(double a, double b)
 {
-    return std::abs(a - b) < 0.0001;
+    return eacp::Maths::nearlyEqual(a, b, 0.0001);
 }
 
 inline bool same(eacp::Graphics::Point point, eacp::Graphics::Point expected)

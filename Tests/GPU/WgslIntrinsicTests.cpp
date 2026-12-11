@@ -174,7 +174,7 @@ struct NormalizedPackKernel final : ComputeProgram
 
 bool near(float value, double reference, double tolerance)
 {
-    return std::fabs((double) value - reference) <= tolerance;
+    return Maths::nearlyEqual((double) value, reference, tolerance);
 }
 
 double relativeTolerance(double reference)

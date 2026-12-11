@@ -217,7 +217,7 @@ Graphics::Image draw(Texture& texture, int viewWidth, int viewHeight)
 
 bool isNear(float value, float target, float tolerance = 0.02f)
 {
-    return value > target - tolerance && value < target + tolerance;
+    return Maths::nearlyEqual(value, target, tolerance);
 }
 
 bool isColor(const Graphics::Color& c, float r, float g, float b)

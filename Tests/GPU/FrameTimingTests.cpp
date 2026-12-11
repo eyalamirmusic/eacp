@@ -424,7 +424,7 @@ SharedPassTimes sharePassTimesOf(const PassActivity* activity, int passCount)
 
 bool isNear(double actual, double expected)
 {
-    return std::abs(actual - expected) < exactTolerance;
+    return Maths::nearlyEqual(actual, expected, exactTolerance);
 }
 } // namespace
 
