@@ -1,7 +1,5 @@
-#include "../Common.h"
-#include "ProcessChildModes.h"
+#include "ProcessStopping.h"
 
-#include <chrono>
 #include <future>
 #include <memory>
 
@@ -12,7 +10,7 @@ namespace
 {
 constexpr auto concurrentChildCount = 8;
 constexpr auto startRounds = 10;
-constexpr auto exitDeadline = std::chrono::seconds {5};
+constexpr auto concurrentExitDeadline = eacp::Time::MS {5000};
 
 using ProcessList = std::vector<std::unique_ptr<Proc::Process>>;
 
@@ -64,7 +62,7 @@ auto tConcurrentChildrenOwnTheirPipes =
             auto finished =
                 std::async(std::launch::async, [&child] { child->wait(); });
             const auto inTime =
-                finished.wait_for(exitDeadline) == std::future_status::ready;
+                ProcessStopping::arrivesWithin(finished, concurrentExitDeadline);
             check(inTime);
 
             if (!inTime)

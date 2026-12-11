@@ -12,7 +12,7 @@ namespace Proc = eacp::Processes;
 
 namespace
 {
-constexpr auto unansweredWait = std::chrono::milliseconds {500};
+constexpr auto unansweredWait = eacp::Time::MS {500};
 
 bool stillRunsUnsignalled(Proc::Process& process,
                           const std::filesystem::path& marker)
