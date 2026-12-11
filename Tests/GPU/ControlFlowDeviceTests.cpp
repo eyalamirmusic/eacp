@@ -611,15 +611,20 @@ void checkReturnShape(
                 continue;
 
             if (wrong++ == 0)
-                firstWrong = "lane " + std::to_string(id) + ": before "
-                             + std::to_string(before[at]) + ", after "
-                             + std::to_string(after[at]) + ", expected after "
-                             + std::to_string(expected);
+                firstWrong = Strings::format(
+                    "lane {}: before {}, after {}, expected after {}",
+                    id,
+                    before[at],
+                    after[at],
+                    expected);
         }
 
         check(wrong == 0,
-              std::string(readback.name()) + ": " + std::to_string(wrong) + " of "
-                  + std::to_string(threadCount) + " lanes wrong; " + firstWrong,
+              Strings::format("{}: {} of {} lanes wrong; {}",
+                              readback.name(),
+                              wrong,
+                              threadCount,
+                              firstWrong),
               location);
     };
 

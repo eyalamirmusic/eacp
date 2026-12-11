@@ -124,8 +124,7 @@ auto tCoreMLCausal = test("MLGraph/CoreML/causalAttentionMasksInHalfPrecision") 
         auto expected = static_cast<float>(row) / 2.f;
         auto error = std::abs(results[row * depth] - expected);
         check(error <= 0.01f + 0.005f * expected,
-              "row " + std::to_string(row) + " is "
-                  + std::to_string(results[row * depth]));
+              Strings::format("row {} is {}", row, results[row * depth]));
     }
 };
 #endif

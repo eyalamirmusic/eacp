@@ -113,13 +113,13 @@ auto tPacksWithoutOverlap = test("CoverageAtlas/packsSlotsWithoutOverlapping") =
         if (atlas.takeMovedFlag())
             placed.clear();
 
-        check(slot.width == width, "asked for " + std::to_string(width));
+        check(slot.width == width, Strings::concat("asked for ", width));
         check(slot.height == height);
         check(insideAtlas(atlas, slot));
         check(!coversOpaqueCorner(atlas, slot));
 
         for (const auto& other: placed)
-            check(!overlaps(slot, other), "slot " + std::to_string(i) + " overlaps");
+            check(!overlaps(slot, other), Strings::format("slot {} overlaps", i));
 
         placed.add(slot);
     }
@@ -533,7 +533,7 @@ auto tSlotReadsLikeSolo = test("CoverageAtlas/aPathReadsTheSameThroughTheAtlas")
         return;
 
     for (auto i = 0; i < through.size(); ++i)
-        check(through[i] == alone[i], "texel " + std::to_string(i));
+        check(through[i] == alone[i], Strings::concat("texel ", i));
 };
 
 namespace
@@ -649,8 +649,8 @@ auto tChurnDoesNotCycle = test("CoverageAtlas/aChurningSlotDoesNotCycleTheSize")
     }
 
     check(shrinks == 0,
-          std::to_string(shrinks) + " shrinks, each one grown straight out of");
-    check(grows <= 5, std::to_string(grows) + " grows, one a doubling at most");
+          Strings::concat(shrinks, " shrinks, each one grown straight out of"));
+    check(grows <= 5, Strings::concat(grows, " grows, one a doubling at most"));
 };
 
 // And a shrink that is outgrown inside its window makes the next one wait
@@ -1150,8 +1150,9 @@ auto tResizedTreeCompacts =
     (void) host.renderToImage(2.f);
 
     check(host.getAtlasSize() == 2048,
-          "grown to " + std::to_string(host.getAtlasSize()) + " at "
-              + std::to_string(host.getAtlasFillFraction()) + " full");
+          Strings::format("grown to {} at {} full",
+                          host.getAtlasSize(),
+                          host.getAtlasFillFraction()));
     check(host.getLastDroppedPathCount() == 0);
 };
 
@@ -1168,7 +1169,7 @@ auto tSeveralGrowsInOneWalk =
     (void) host.renderToImage(2.f);
 
     check(host.getLastDroppedPathCount() == 0,
-          std::to_string(host.getLastDroppedPathCount()) + " dropped");
+          Strings::concat(host.getLastDroppedPathCount(), " dropped"));
 };
 
 auto tCompactionKeepsUVs =

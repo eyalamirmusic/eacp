@@ -379,7 +379,7 @@ auto tUniformUpload = test("TypesCodegen/theUploadWalkSpreadsEachColumn") = []
     check(kernel.uniformByteSize() == 144);
 
     auto expect = [&](int offset, float value)
-    { check(floatAt(bytes, offset) == value, std::to_string(offset)); };
+    { check(floatAt(bytes, offset) == value, Strings::toString(offset)); };
 
     expect(0, 1.f);
     expect(8, 3.f);

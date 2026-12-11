@@ -349,7 +349,7 @@ auto tSimdMatrixRuns = test("SimdMatrix/eachBackendSpellsItsOwnWay/runs") = []
         for (auto at = 0; at < 64; ++at)
             matching += output[offset + at] == expected[at] ? 1 : 0;
 
-        check(matching == 64, std::to_string(simd));
+        check(matching == 64, Strings::toString(simd));
     }
 
     for (auto i = written; i < written + 8; ++i)
@@ -399,7 +399,7 @@ auto tSimdMatrixHasNoGuardRuns =
     for (auto i = 0; i < room + 8; ++i)
     {
         auto expected = i < count ? a[i] : i < room ? 0.f : -1.f;
-        check(output[i] == expected, std::to_string(i));
+        check(output[i] == expected, Strings::toString(i));
     }
 };
 
@@ -556,7 +556,7 @@ void checkPackedRuns(SimdMatrixElement element)
         for (auto at = 0; at < 64; ++at)
             matching += output[simd * 64 + at] == expected[at] ? 1 : 0;
 
-        check(matching == 64, std::to_string(simd));
+        check(matching == 64, Strings::toString(simd));
     }
 
     for (auto i = 2 * 64; i < 2 * 64 + 8; ++i)

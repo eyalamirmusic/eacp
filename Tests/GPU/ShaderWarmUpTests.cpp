@@ -650,7 +650,7 @@ auto tFailure = test("ShaderWarmUp/aFailingShaderIsReportedAndTheRestCompile") =
 
     const auto compilations = expectedDiagnostics.getCompilations();
     const auto threads = expectedDiagnostics.getHandlerThreads();
-    check(compilations.size() == 4, std::to_string(compilations.size()));
+    check(compilations.size() == 4, Strings::toString(compilations.size()));
 
     if (compilations.size() != 4)
         return;

@@ -115,7 +115,7 @@ auto tStatuses = test("WebHttp/errorStatusesAreResponses") = []
     for (auto code: {404, 500})
     {
         auto response =
-            Request {url("/status?code=" + std::to_string(code))}.perform();
+            Request {url(eacp::Strings::concat("/status?code=", code))}.perform();
         check(response.statusCode == code);
         check(response.error.empty());
     }
@@ -237,7 +237,7 @@ auto tOverlap = test("WebHttp/asyncRequestsOverlap") = []
 
     for (auto i = 0; i < count; ++i)
         eacp::HTTP::asyncRequest(
-            Request {url("/slow-headers?ms=500&n=" + std::to_string(i))},
+            Request {url(eacp::Strings::concat("/slow-headers?ms=500&n=", i))},
             [&](const Response& reply)
             {
                 succeeded += reply.content == "finally" ? 1 : 0;
@@ -379,7 +379,7 @@ auto tCross = test("WebHttpRedirect/crossingOriginsDropsCredentials") = []
     auto response = req.perform();
     check(response.statusCode == 200);
     auto echo = echoOf(response);
-    check(server().otherBaseUrl.ends_with(std::to_string(echo.port)));
+    check(server().otherBaseUrl.ends_with(eacp::Strings::toString(echo.port)));
     check(echo.header("authorization").empty());
 };
 

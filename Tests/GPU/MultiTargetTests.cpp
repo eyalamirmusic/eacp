@@ -49,9 +49,8 @@ std::string mslSource(int count)
 
     for (auto index = 0; index < count; ++index)
     {
-        const auto name = "c" + std::to_string(index);
-        outputs +=
-            "    float4 " + name + " [[color(" + std::to_string(index) + ")]];\n";
+        const auto name = Strings::concat("c", index);
+        outputs += Strings::format("    float4 {} [[color({})]];\n", name, index);
         writes += "    out." + name + " = " + mslOutput(index) + ";\n";
     }
 
@@ -99,9 +98,8 @@ std::string hlslSource(int count)
 
     for (auto index = 0; index < count; ++index)
     {
-        const auto name = "c" + std::to_string(index);
-        outputs +=
-            "    float4 " + name + " : SV_Target" + std::to_string(index) + ";\n";
+        const auto name = Strings::concat("c", index);
+        outputs += Strings::format("    float4 {} : SV_Target{};\n", name, index);
 
         auto value = mslOutput(index);
         auto at = value.find("in.");
@@ -156,9 +154,9 @@ std::string glslSource(int count)
 
     for (auto index = 0; index < count; ++index)
     {
-        const auto name = "c" + std::to_string(index);
-        outputs += "layout(location = " + std::to_string(index) + ") out vec4 "
-                   + name + ";\n";
+        const auto name = Strings::concat("c", index);
+        outputs +=
+            Strings::format("layout(location = {}) out vec4 {};\n", index, name);
 
         auto value = mslOutput(index);
         auto at = value.find("in.color");
@@ -209,9 +207,8 @@ std::string wgslSource(int count)
 
     for (auto index = 0; index < count; ++index)
     {
-        const auto name = "c" + std::to_string(index);
-        outputs +=
-            "    @location(" + std::to_string(index) + ") " + name + ": vec4f,\n";
+        const auto name = Strings::concat("c", index);
+        outputs += Strings::format("    @location({}) {}: vec4f,\n", index, name);
 
         auto value = mslOutput(index);
         auto at = value.find("float4");

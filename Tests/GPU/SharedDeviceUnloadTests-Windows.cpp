@@ -48,7 +48,7 @@ struct HostRun
 HostRun runHost(const std::string& mode, int cycles, bool paths)
 {
     auto arguments = eacp::Vector<std::string> {
-        EACP_SHARED_DEVICE_UNLOAD_FIXTURE, mode, std::to_string(cycles)};
+        EACP_SHARED_DEVICE_UNLOAD_FIXTURE, mode, eacp::Strings::toString(cycles)};
 
     if (paths)
         arguments.add("paths");
@@ -80,10 +80,11 @@ void checkHostUnloads(const std::string& mode, int cycles, bool paths = false)
         return;
 
     check(run.exitedInTime,
-          "the host was still running after " + std::to_string(unloadBudget.count)
-              + " ms, so it was killed: unloading the module deadlocked. Its "
-                "output:\n"
-              + run.output);
+          eacp::Strings::format("the host was still running after {} ms, so it was "
+                                "killed: unloading the module deadlocked. Its "
+                                "output:\n{}",
+                                unloadBudget.count,
+                                run.output));
 
     check(!run.exitedInTime || run.exitCode == 0, run.output);
 }

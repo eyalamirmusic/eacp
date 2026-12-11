@@ -1,8 +1,8 @@
 #include <eacp/Core/App/AppEnvironment.h>
+#include <eacp/Core/Utils/Console.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/UI/UI.h>
 
-#include <cstdio>
 #include <cstdlib>
 #include <string>
 
@@ -56,8 +56,7 @@ Editor* editor = nullptr;
 
 void say(const char* text)
 {
-    std::printf("ExitHarness: %s\n", text);
-    std::fflush(stdout);
+    Console::print(Strings::concat("ExitHarness: ", text));
 }
 
 void closeEditor()

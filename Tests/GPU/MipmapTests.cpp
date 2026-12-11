@@ -352,7 +352,7 @@ auto tDeviceChainMinifiesLikeCpu =
             check(Maths::nearlyEqual(a.r, b.r, 1.f / 255.f)
                       && Maths::nearlyEqual(a.g, b.g, 1.f / 255.f)
                       && Maths::nearlyEqual(a.b, b.b, 1.f / 255.f),
-                  "texel " + std::to_string(x) + ", " + std::to_string(y));
+                  Strings::format("texel {}, {}", x, y));
         }
 };
 

@@ -66,7 +66,7 @@ struct ChainServer
 
         if (remaining > 0)
         {
-            res.setRedirect("/hop/" + std::to_string(remaining - 1));
+            res.setRedirect(eacp::Strings::concat("/hop/", remaining - 1));
             return res;
         }
 
@@ -78,7 +78,7 @@ struct ChainServer
 
     std::string urlWithHops(int hops) const
     {
-        return urlOf(server, "/hop/" + std::to_string(hops));
+        return urlOf(server, eacp::Strings::format("/hop/{}", hops));
     }
 
     Server server;

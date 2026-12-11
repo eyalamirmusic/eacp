@@ -469,11 +469,14 @@ bool isSameParticle(const HostParticle& a, const HostParticle& b)
 
 std::string describeParticle(const HostParticle& p)
 {
-    return "(" + std::to_string(p.position[0]) + ", " + std::to_string(p.position[1])
-           + ", " + std::to_string(p.position[2]) + ") mass "
-           + std::to_string(p.mass) + " velocity (" + std::to_string(p.velocity[0])
-           + ", " + std::to_string(p.velocity[1]) + ") flags "
-           + std::to_string(p.flags);
+    return Strings::format("({}, {}, {}) mass {} velocity ({}, {}) flags {}",
+                           p.position[0],
+                           p.position[1],
+                           p.position[2],
+                           p.mass,
+                           p.velocity[0],
+                           p.velocity[1],
+                           p.flags);
 }
 
 // Every element against the particle it should hold, the first wrong one
@@ -507,14 +510,18 @@ void checkParticles(
                 continue;
 
             if (wrong++ == 0)
-                firstWrong = "element " + std::to_string(i) + ": "
-                             + describeParticle(got) + ", expected "
-                             + describeParticle(expected);
+                firstWrong = Strings::format("element {}: {}, expected {}",
+                                             i,
+                                             describeParticle(got),
+                                             describeParticle(expected));
         }
 
         check(wrong == 0,
-              std::string(readback.name()) + ": " + std::to_string(wrong) + " of "
-                  + std::to_string(threadCount) + " elements wrong; " + firstWrong,
+              Strings::format("{}: {} of {} elements wrong; {}",
+                              readback.name(),
+                              wrong,
+                              threadCount,
+                              firstWrong),
               location);
     };
 
@@ -738,7 +745,7 @@ auto tFragment = test("StructDevice/aFragmentReadsABufferOfStructs") = []
     {
         auto column = (float) (i % targetSize);
         auto expected = column * 0.5f + (1.f + column * 0.25f);
-        check(pixels[i] == expected, std::to_string(pixels[i]));
+        check(pixels[i] == expected, Strings::format("{}", pixels[i]));
     }
 };
 } // namespace StructDeviceTests

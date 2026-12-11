@@ -3,6 +3,7 @@
 // Device-free: GPUCodegenTests links eacp-gpu-codegen, and eacp-cpu-compute to
 // run the graphs it emits.
 #include <eacp/Core/Platform/Platform.h>
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/GPU/Codegen/ShaderBindings.h>
 #include <eacp/GPU/Codegen/ShaderBuilder.h>

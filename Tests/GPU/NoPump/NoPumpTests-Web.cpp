@@ -1,5 +1,6 @@
 #include "Prelude-Web.h"
 
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/GPU/WebGPU/WebGPUContext.h>
 
@@ -281,9 +282,10 @@ auto tUnalignedUpdate = test("NoPump/anUnalignedUpdateKeepsTheBytesAroundIt") = 
 
     for (auto i = 0; i < updateBufferBytes; ++i)
         check(state.read[(std::size_t) i] == state.expected[(std::size_t) i],
-              "byte " + std::to_string(i) + " is "
-                  + std::to_string(state.read[(std::size_t) i]) + ", expected "
-                  + std::to_string(state.expected[(std::size_t) i]));
+              Strings::format("byte {} is {}, expected {}",
+                              i,
+                              state.read[(std::size_t) i],
+                              state.expected[(std::size_t) i]));
 };
 
 auto tLackedFeatures =

@@ -17,10 +17,13 @@ public:
 
     HarnessScript& sleep(int milliseconds)
     {
-        return add("sleep", std::to_string(milliseconds));
+        return add("sleep", eacp::Strings::toString(milliseconds));
     }
 
-    HarnessScript& exit(int code) { return add("exit", std::to_string(code)); }
+    HarnessScript& exit(int code)
+    {
+        return add("exit", eacp::Strings::toString(code));
+    }
 
     HarnessScript& copy(const eacp::FilePath& from, const eacp::FilePath& to)
     {
@@ -47,7 +50,7 @@ public:
     // open, and goes on without waiting for it.
     HarnessScript& spawnSleeping(int milliseconds)
     {
-        return add("spawnSleeping", std::to_string(milliseconds));
+        return add("spawnSleeping", eacp::Strings::toString(milliseconds));
     }
 
     HarnessScript& then(const HarnessScript& other)

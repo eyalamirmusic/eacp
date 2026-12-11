@@ -366,7 +366,7 @@ auto tFortyLabelledPassesAreTimed =
 
     for (auto pass = 0; pass < labelledPasses; ++pass)
     {
-        auto timed = commands.beginCompute("pass" + std::to_string(pass));
+        auto timed = commands.beginCompute(Strings::concat("pass", pass));
         timed.dispatch(kernel, elementCount);
     }
 
@@ -380,7 +380,7 @@ auto tFortyLabelledPassesAreTimed =
     check(timings.passes.size() == labelledPasses);
     check(timings.passes[0].label == "pass0");
     check(timings.passes[labelledPasses - 1].label
-          == "pass" + std::to_string(labelledPasses - 1));
+          == Strings::concat("pass", labelledPasses - 1));
 
     for (const auto& pass: timings.passes)
         check(pass.milliseconds > 0.0);

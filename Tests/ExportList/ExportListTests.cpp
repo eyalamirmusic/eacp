@@ -363,7 +363,8 @@ auto tHighSectionNumbers =
         collector.addBytes(Strings::asBytes(object), FilePath {"many-sections.obj"});
         auto exports = collector.exports(Filter::HotReload);
 
-        check(findExport(exports, "highSect") != nullptr, std::to_string(sections));
+        check(findExport(exports, "highSect") != nullptr,
+              Strings::toString(sections));
         check(findExport(exports, "absolute") == nullptr);
     }
 };

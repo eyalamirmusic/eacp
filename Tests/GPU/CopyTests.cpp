@@ -431,7 +431,7 @@ auto tCopiesOrderedAtEverySize =
     for (const auto width: {4, 16, 64, 256, 1024})
     {
         const auto count = width * width;
-        const auto atWidth = "width " + std::to_string(width);
+        const auto atWidth = Strings::concat("width ", width);
         auto drawn = makeTexture(nullptr, width, true);
         auto copy = makeZeroTexture(width);
         auto readBack = makeZeroBuffer(count);

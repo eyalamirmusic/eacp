@@ -116,7 +116,7 @@ int constructions = 0;
 struct RestartingApp
 {
     RestartingApp()
-        : instance(std::to_string(++constructions))
+        : instance(eacp::Strings::toString(++constructions))
     {
         print("app " + instance + " created");
         createAppScoped<Recorder>("scoped " + instance);

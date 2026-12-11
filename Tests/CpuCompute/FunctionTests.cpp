@@ -373,7 +373,7 @@ auto tBlend = test("Function/aCallRunsItsBodyAndReturnsEarly") = []
 
         for (auto index = 0; index < threadCount; ++index)
             check(output[(std::size_t) index] == expectedBlend(index),
-                  "thread " + std::to_string(index));
+                  Strings::concat("thread ", index));
     }
 };
 
@@ -396,8 +396,8 @@ auto tSearch = test("Function/returnsLeaveLoopsAndSwitchesAndCallsRunAfresh") = 
         for (auto id = 0u; id < (unsigned) threadCount; ++id)
         {
             check(found[id] == firstSquareAbove(id % 5u, id * 3u),
-                  "found " + std::to_string(id));
-            check(counts[id] == expectedCounts(id), "counts " + std::to_string(id));
+                  Strings::concat("found ", id));
+            check(counts[id] == expectedCounts(id), Strings::concat("counts ", id));
         }
     }
 };
@@ -418,7 +418,7 @@ auto tContinuing = test("Function/callsRunInAContinuingBlockAndItsBreakIf") = []
 
         for (auto id = 0u; id < (unsigned) threadCount; ++id)
             check(output[id] == expectedContinuing(id),
-                  "thread " + std::to_string(id));
+                  Strings::concat("thread ", id));
     }
 };
 
@@ -449,7 +449,7 @@ auto tSquares = test("Function/twoCallsInOneExpressionKeepTwoValues") = []
 
         for (auto index = 0; index < threadCount; ++index)
             check(output[(std::size_t) index] == expectedSquares(index),
-                  "thread " + std::to_string(index));
+                  Strings::concat("thread ", index));
     }
 };
 
@@ -482,10 +482,10 @@ auto tRecord = test("Function/voidFunctionsStoreAndCount") = []
             auto at = (std::size_t) index;
             auto x = inputAt(index);
 
-            check(first[at] == x, "first " + std::to_string(index));
+            check(first[at] == x, Strings::concat("first ", index));
             check(second[at] == (x > 0.5f ? sentinel : x * 2.f),
-                  "second " + std::to_string(index));
-            check(third[at] == x + 1.f, "third " + std::to_string(index));
+                  Strings::concat("second ", index));
+            check(third[at] == x + 1.f, Strings::concat("third ", index));
         }
     }
 };
@@ -533,12 +533,12 @@ auto tValues = test("Function/structsHalvesAndMatricesPassByValue") = []
 
             check(position[0] == f * f && position[1] == -f * f
                       && position[2] == 0.5f * f,
-                  "position " + std::to_string(i));
+                  Strings::concat("position ", i));
             check(bodies.get<&Body::mass>(i) == 2.f + f + f,
-                  "mass " + std::to_string(i));
+                  Strings::concat("mass ", i));
             check(halfOutput[at] == narrowToHalf(product + k),
-                  "half " + std::to_string(i));
-            check(turns[at] == -1.f * 10.f + f, "turn " + std::to_string(i));
+                  Strings::concat("half ", i));
+            check(turns[at] == -1.f * 10.f + f, Strings::concat("turn ", i));
         }
     }
 };

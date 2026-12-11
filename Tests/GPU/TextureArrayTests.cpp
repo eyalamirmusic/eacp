@@ -193,8 +193,8 @@ Dialects arrayDialects()
 
 Dialects volumeDialects(int depth)
 {
-    const auto w = "(float(column) + 0.5) / " + std::to_string(depth) + ".0";
-    const auto wgslW = "(f32(column) + 0.5) / " + std::to_string(depth) + ".0";
+    const auto w = Strings::format("(float(column) + 0.5) / {}.0", depth);
+    const auto wgslW = Strings::format("(f32(column) + 0.5) / {}.0", depth);
 
     return {"texture3d<float>",
             "image.sample(imageSampler, float3(0.5, 0.5, " + w + "))",

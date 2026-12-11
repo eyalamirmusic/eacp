@@ -6,7 +6,6 @@
 #include <eacp/Graphics/DComp-Windows.h>
 
 #include <functional>
-#include <iostream>
 
 using namespace nano;
 using namespace eacp;
@@ -128,8 +127,7 @@ bool composedWithin(const std::function<bool()>& composed,
 
 void report(const char* where, const Rgb& pixel)
 {
-    std::cout << where << " pixel: r=" << pixel.r << " g=" << pixel.g
-              << " b=" << pixel.b << "\n";
+    LOGF("{} pixel: r={} g={} b={}", where, pixel.r, pixel.g, pixel.b);
 }
 
 // A real window for the length of a case, in a suite that runs headless.

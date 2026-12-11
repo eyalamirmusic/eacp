@@ -1073,7 +1073,7 @@ auto tServerEchoesForTheClient =
     constexpr auto burst = 50;
 
     for (auto i = 0; i < burst; ++i)
-        connection->send("m" + std::to_string(i));
+        connection->send(eacp::Strings::concat("m", i));
 
     auto allBack = [&] { return client.messages.size() == burst + 2; };
     check(webSocketServerPumpUntil(allBack));
@@ -1081,7 +1081,8 @@ auto tServerEchoesForTheClient =
     auto inOrder = true;
 
     for (auto i = 0; i < burst; ++i)
-        inOrder = inOrder && client.messages[i + 2].data == "m" + std::to_string(i);
+        inOrder =
+            inOrder && client.messages[i + 2].data == eacp::Strings::concat("m", i);
 
     check(inOrder);
     check(client.errors == 0);

@@ -655,7 +655,7 @@ auto tComputeWriteFollowsTheDevice =
             auto actual = (float) texels[y * viewWidth + x];
 
             check(Maths::nearlyEqual(actual, expected, 1.f),
-                  "texel " + std::to_string(x) + ", " + std::to_string(y));
+                  Strings::format("texel {}, {}", x, y));
         }
     }
 };

@@ -318,7 +318,7 @@ auto tSharesSumToTheBuffer = test("CommandBufferTiming/sharesSumToTheBuffer") = 
 
         for (auto index = 0; index < passCount; ++index)
         {
-            auto pass = commands.beginCompute("pass" + std::to_string(index));
+            auto pass = commands.beginCompute(Strings::concat("pass", index));
 
             if (index == heavyPass)
                 pass.dispatch(heavy, elementCount);

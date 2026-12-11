@@ -50,9 +50,9 @@ auto tAtomicSourceIsRight = test("Atomic/bothBackendsDeclareAndAddAtomically") =
     check(has(hlsl, "InterlockedAdd(buffer0[0u], 1u,"));
 
     check(has(glsl,
-              "layout(std430, set = 0, binding = "
-                  + std::to_string(vulkanComputeBufferBinding(0))
-                  + ") buffer Buffer0\n{\n    uint buffer0[];\n};"));
+              Strings::concat("layout(std430, set = 0, binding = ",
+                              vulkanComputeBufferBinding(0),
+                              ") buffer Buffer0\n{\n    uint buffer0[];\n};")));
     check(has(glsl, "uint v0 = atomicAdd(buffer0[0u], 1u);"));
 
     check(has(metal, "device float* buffer1"));

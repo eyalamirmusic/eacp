@@ -30,14 +30,14 @@ struct Recorder : Component
 
     void mouseDown(const UI::MouseEvent& event) override
     {
-        events.push_back("down" + std::to_string(event.clickCount));
+        events.push_back(Strings::concat("down", event.clickCount));
     }
 
     void mouseUp(const UI::MouseEvent&) override { events.push_back("up"); }
 
     void mouseDoubleClick(const UI::MouseEvent& event) override
     {
-        events.push_back("double" + std::to_string(event.clickCount));
+        events.push_back(Strings::concat("double", event.clickCount));
     }
 
     Vector<std::string> events;

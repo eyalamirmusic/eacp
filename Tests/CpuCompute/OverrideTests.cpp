@@ -138,10 +138,10 @@ void expectRun(const Run& run,
             scaled < (std::uint32_t) threadCount ? inputAt((int) scaled) : 0.f;
 
         check(run.output[at] == (expected.flip ? -value : value),
-              "output " + std::to_string(index),
+              Strings::concat("output ", index),
               where);
-        check(run.indices[at] == scaled, "index " + std::to_string(index), where);
-        check(run.strided[at] == read, "strided " + std::to_string(index), where);
+        check(run.indices[at] == scaled, Strings::concat("index ", index), where);
+        check(run.strided[at] == read, Strings::concat("strided ", index), where);
     }
 }
 

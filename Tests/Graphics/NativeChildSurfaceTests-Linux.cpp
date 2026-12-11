@@ -336,7 +336,7 @@ bool sawProtocolError(const LogCapture& log)
 // By request: CreateWindow is 1, DestroyWindow 4, ReparentWindow 7.
 bool sawErrorFromRequest(const LogCapture& log, int major)
 {
-    return log.saw("from request " + std::to_string(major) + ".");
+    return log.saw(Strings::format("from request {}.", major));
 }
 
 auto tAServerIsPresentWhenRequired =

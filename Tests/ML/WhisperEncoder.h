@@ -224,7 +224,7 @@ private:
 
     Tensor layer(Tensor stream, const Layer& weights, int index)
     {
-        auto prefix = "blocks." + std::to_string(index) + ".";
+        auto prefix = eacp::Strings::format("blocks.{}.", index);
         auto normed = norm(prefix + "attn_ln", stream, weights.attentionNorm);
         auto q = project(prefix + "attn.query", normed, weights.query, width, width);
         auto k = project(prefix + "attn.key", normed, weights.key, width, width);
