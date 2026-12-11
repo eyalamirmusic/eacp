@@ -177,10 +177,8 @@ void withHostedWindow(Body&& body)
     environment.headless = false;
 
     {
-        auto options = WindowOptions {};
-        options.isPrimary = false;
-        options.width = windowSize;
-        options.height = windowSize;
+        auto options = WindowOptions {
+            .width = windowSize, .height = windowSize, .isPrimary = false};
 
         auto content = HostedContent {};
         auto window = Window {content, options};

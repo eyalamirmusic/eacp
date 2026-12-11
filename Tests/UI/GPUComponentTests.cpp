@@ -1251,13 +1251,10 @@ auto tContinuousHostInAWindow =
     host.setRootComponent(root);
     host.setContinuous(true);
 
-    auto options = eacp::Graphics::WindowOptions {};
-    options.width = 100;
-    options.height = 100;
-
     // A continuous view stops while its window is fully covered, and the test
     // processes ctest runs beside this one centre their windows over it.
-    options.alwaysOnTop = true;
+    auto options = eacp::Graphics::WindowOptions {
+        .width = 100, .height = 100, .alwaysOnTop = true};
 
     auto window = eacp::Graphics::Window {options};
     window.setContentView(host);

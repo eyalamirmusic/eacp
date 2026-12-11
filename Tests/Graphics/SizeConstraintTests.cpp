@@ -95,8 +95,7 @@ auto tDegenerateRatioLocksNothing =
 auto tAspectRatioFieldIsTheLock =
     test("SizeConstraint/aspectRatioFieldIsTheLock") = []
 {
-    auto options = WindowOptions {};
-    options.aspectRatio = sixteenNine;
+    auto options = WindowOptions {.aspectRatio = sixteenNine};
 
     check(
         same(options.effectiveSizeConstraint()({{800.f, 100.f}, ResizeAxis::Width}),
@@ -124,11 +123,11 @@ auto tDegenerateAspectRatioFieldLocksNothing =
 auto tWillResizeRunsFirstAndTheLockLast =
     test("SizeConstraint/willResizeRunsFirstAndTheLockLast") = []
 {
-    auto options = WindowOptions {};
-    options.onWillResize = [](int& width, int&) { width = std::min(width, 640); };
-    options.sizeConstraint = [](const ResizeRequest& request)
-    { return Point {request.size.x, request.size.y + 1000.f}; };
-    options.aspectRatio = sixteenNine;
+    auto options = WindowOptions {
+        .onWillResize = [](int& width, int&) { width = std::min(width, 640); },
+        .sizeConstraint = [](const ResizeRequest& request)
+        { return Point {request.size.x, request.size.y + 1000.f}; },
+        .aspectRatio = sixteenNine};
 
     // 800 clamps to 640, and the custom rule's height is overruled by the lock.
     check(
@@ -139,10 +138,9 @@ auto tWillResizeRunsFirstAndTheLockLast =
 auto tInitialSizeIsSnapped =
     test("SizeConstraint/initialSizeIsSnappedWidthFirst") = []
 {
-    auto options = WindowOptions {};
-    options.width = 960;
-    options.height = 400;
-    options.sizeConstraint = AspectRatioLock {sixteenNine};
+    auto options = WindowOptions {.width = 960,
+                                  .height = 400,
+                                  .sizeConstraint = AspectRatioLock {sixteenNine}};
 
     check(same(options.effectiveInitialSize(), {960.f, 540.f}));
 };
