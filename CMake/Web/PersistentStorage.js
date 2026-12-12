@@ -46,8 +46,33 @@ Module['preRun'] = [].concat(Module['preRun'] || [], [function()
     // again, and the page's end closes it.
     var syncing = 0;
     var quitRequested = false;
-    var syncfs = IDBFS.syncfs;
     var quit = IDBFS.quit;
+
+    // IDBFS's own syncfs lists the files in memory, then waits for the
+    // database's list. The program runs meanwhile, so a file it renames or
+    // removes in between - a partial download put in place - is then missing,
+    // and the error raised for it calls into the program, which may have
+    // exited by then (an abort in a Debug build). Here the database is read
+    // first and the files in memory listed and written out in the same turn,
+    // with nothing running in between.
+    var syncfs = function(syncedMount, populate, callback)
+    {
+        IDBFS.getRemoteSet(syncedMount, function(error, remote)
+        {
+            if (error)
+                return callback(error);
+
+            IDBFS.getLocalSet(syncedMount, function(error, local)
+            {
+                if (error)
+                    return callback(error);
+
+                IDBFS.reconcile(populate ? remote : local,
+                                populate ? local : remote,
+                                callback);
+            });
+        });
+    };
 
     IDBFS.syncfs = function(syncedMount, populate, callback)
     {

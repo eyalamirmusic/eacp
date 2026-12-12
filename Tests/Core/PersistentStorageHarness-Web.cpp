@@ -70,6 +70,42 @@ EM_JS(void, storageCheckStored, (const char* database, const char* first,
 EM_JS(int, storageStored, (), {
     return Module['eacpStored'];
 });
+
+// Module.eacpWritingBack follows IDBFS's autoPersist: 1 from the moment a
+// write-back starts.
+EM_JS(void, storageWatchWriteBack, (), {
+    Module['eacpWritingBack'] = 0;
+    IDBFS.onAutoPersistStateChanged = active => {
+        if (active) Module['eacpWritingBack'] = 1;
+    };
+});
+
+EM_JS(int, storageWritingBack, (), {
+    return Module['eacpWritingBack'];
+});
+
+// Keeps a read-write transaction on the database busy for `ms`, so a
+// write-back that starts meanwhile waits for it; Module.eacpHolding is 1 once
+// it holds the database.
+EM_JS(void, storageHoldDatabase, (const char* database, int ms), {
+    Module['eacpHolding'] = 0;
+    const request = indexedDB.open(UTF8ToString(database));
+    request.onsuccess = () => {
+        const db = request.result;
+        const store = db.transaction(['FILE_DATA'], 'readwrite').objectStore('FILE_DATA');
+        const until = performance.now() + ms;
+        const spin = () => {
+            if (performance.now() < until) store.get('hold').onsuccess = spin;
+            else db.close();
+        };
+        spin();
+        Module['eacpHolding'] = 1;
+    };
+});
+
+EM_JS(int, storageHolding, (), {
+    return Module['eacpHolding'];
+});
 // clang-format on
 
 constexpr auto storageText = "kept across a reload";
@@ -147,6 +183,40 @@ struct PersistentStorageHarness
         check(Files::readFile(atomic) == storageAtomicText,
               "a file written through a rename is there after a reload");
 
+        storageHoldDatabase(dataRoot.str().c_str(), 500);
+        writeWhileHeld(0);
+    }
+
+    // A file gone while a write-back that saw it is still waiting for the
+    // database, and the program ended before the write-back goes on, as
+    // OnlineResource renames its partial download and a console app quits:
+    // the write-back must not call into the exited runtime.
+    void writeWhileHeld(int attempts)
+    {
+        if (storageHolding() == 0 && attempts < 200)
+        {
+            Threads::callAfter(Time::MS {1},
+                               [this, attempts] { writeWhileHeld(attempts + 1); });
+            return;
+        }
+
+        check(attempts < 200, "a test transaction holds the database");
+        storageWatchWriteBack();
+        Files::writeFile(vanishing, storageText);
+        quitWhileWritingBack(0);
+    }
+
+    void quitWhileWritingBack(int attempts)
+    {
+        if (storageWritingBack() == 0 && attempts < 200)
+        {
+            Threads::callAfter(Time::MS {1},
+                               [this, attempts]
+                               { quitWhileWritingBack(attempts + 1); });
+            return;
+        }
+
+        check(attempts < 200, "a write-back starts after a write");
         Files::removeAll(folder);
         finish(nullptr);
     }
@@ -177,6 +247,7 @@ struct PersistentStorageHarness
     FilePath folder = FilePath::appSupportDirectory();
     FilePath plain = folder / "saved.txt";
     FilePath atomic = folder / "atomic.txt";
+    FilePath vanishing = folder / "vanishing.txt";
 
     int failures = 0;
     bool finished = false;

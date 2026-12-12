@@ -873,7 +873,13 @@ land, and is covered. The page being hidden (`visibilitychange`) or left
 (`pagehide`) writes everything back at once as well. IDBFS's own exit hook
 closes its database even under a write still in flight, which failed a file
 saved just before `Apps::quit()`; the pre-js defers that close until the last
-write has finished. Nothing is written in place: a write goes to memory first,
+write has finished. IDBFS's write-back also listed the files in memory before
+waiting for the database's list, so a file renamed or removed in between (a
+download's partial file put in place) was missing when written out, and the
+error raised for it called into a program that might have exited, an abort
+in a Debug build (`OnlineResourceDemoHeadless` on CI); the pre-js reads the
+database first and lists and writes the files in one turn. Nothing is
+written in place: a write goes to memory first,
 so a page killed within a turn of it can lose that write. The database is the
 origin's and is named after the directory, so every app on one origin shares
 it, as apps share one home folder: two tabs writing at once each write back
@@ -1027,7 +1033,10 @@ is tested on a machine without Chrome. `Tests/CMakeLists.txt` registers these ni
   mounted on IndexedDB, writes one file into `appSupportDirectory()` in place
   and one through `writeFileAtomically`, waits until both are in the
   database, and reloads its own page (a `sessionStorage` flag marks the
-  second run), which must read both back as written. Under node, with no
+  second run), which must read both back as written. It then holds the
+  database with a transaction of its own, writes a file, and once a
+  write-back has started removes it and quits, so the write-back goes on
+  after the exit and must not call into the program. Under node, with no
   IndexedDB, nothing may be mounted.
 - `QuitWithFetchHarness` (`Tests/Network/QuitWithFetchHarness-Web.cpp`)
   starts an `asyncRequest` the server answers only after 10 s and opens a
