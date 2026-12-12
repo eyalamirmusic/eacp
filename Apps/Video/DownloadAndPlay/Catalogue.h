@@ -5,7 +5,7 @@
 
 #include <Miro/Reflect.h>
 
-namespace VideoDemo
+namespace DownloadAndPlayDemo
 {
 // One clip on offer. The fields line up with the objects in Clips.json, which
 // is what MIRO_REFLECT is for: the mapping is declared once here rather than
@@ -35,4 +35,4 @@ struct Catalogue
 // Empty if the resource is missing or malformed — the app still runs, it just
 // has nothing to offer.
 const Catalogue& catalogue();
-} // namespace VideoDemo
+} // namespace DownloadAndPlayDemo

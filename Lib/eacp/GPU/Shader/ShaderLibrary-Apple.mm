@@ -71,7 +71,7 @@ struct ShaderLibrary::Native
         auto name =
             Precompiled::resourceName(Precompiled::keyFor(source), metalLibrarySuffix());
 
-        if (!loadPrecompiledOrNeedSource(metalDevice, name, messages))
+        if (loadPrecompiled(metalDevice, source, name))
             return;
 
         auto code = Strings::toNSString(source.source);
@@ -97,17 +97,19 @@ struct ShaderLibrary::Native
                          "the Metal compiler built no library and said nothing");
     }
 
-    // Loads the precompiled library when there is one, and says whether the
-    // source still has to be compiled: not once the binary has loaded, and not
-    // under the require flag, which leaves the library invalid instead.
-    bool loadPrecompiledOrNeedSource(id<MTLDevice> metalDevice,
-                                     const std::string& name,
-                                     CompilationInfo& messages)
+    // Loads the precompiled library when there is one, and says whether it
+    // did; when not, the source is compiled instead.
+    bool loadPrecompiled(id<MTLDevice> metalDevice,
+                         const ShaderSource& source,
+                         const std::string& name)
     {
         auto blob = Precompiled::find(name);
 
         if (!blob)
-            return Precompiled::fallBackAfterMiss(name, messages);
+        {
+            Precompiled::reportMissIfDeclared(source, name);
+            return false;
+        }
 
         // No copy: embedded bytes are static, and injected ones live as long.
         auto data = dispatch_data_create(blob.data(),
@@ -122,11 +124,11 @@ struct ShaderLibrary::Native
         if (library)
         {
             precompiled = true;
-            return false;
+            return true;
         }
 
-        return Precompiled::fallBackAfterLoadFailure(
-            name, loadFailureOf(error), messages);
+        Precompiled::reportMiss(name, loadFailureOf(error));
+        return false;
     }
 
     ObjC::Ptr<NSObject<MTLLibrary>> library;

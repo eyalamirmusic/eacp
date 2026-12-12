@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 // The TextureSampling a shader declares must actually reach the GPU. The two
@@ -33,34 +34,10 @@ constexpr auto viewHeight = 4;
 constexpr std::uint32_t red = 0xff0000ff; // RGBA8, little-endian: A B G R
 constexpr std::uint32_t green = 0xff00ff00;
 
-struct QuadVertex
-{
-    float position[2];
-    float uv[2];
-};
-} // namespace
-} // namespace TextureSamplingTests
-
-EACP_SHADER_VALUE(TextureSamplingTests::QuadVertex, Float2)
-
-namespace TextureSamplingTests
-{
-namespace
-{
-// A full-viewport quad whose u runs 0..1: each texel covers half the width.
-constexpr QuadVertex unitQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
 // The same quad with u running 1..2 — entirely outside the texture. Clamp holds
 // the last texel across the whole width; Repeat wraps and draws the texture
 // again. Nothing else distinguishes the two.
-constexpr QuadVertex wrappedQuad[] = {
+constexpr TexturedQuadVertex wrappedQuad[] = {
     {{-1.f, -1.f}, {1.f, 1.f}},
     {{1.f, -1.f}, {2.f, 1.f}},
     {{-1.f, 1.f}, {1.f, 0.f}},
@@ -79,8 +56,8 @@ struct SamplingShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = vertexInput(&QuadVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
         setFragment(sample(image, varying(uv)));
@@ -95,7 +72,7 @@ struct SamplingView final : GPUView
 {
     SamplingView(Texture& textureToShow,
                  TextureSampling sampling,
-                 const QuadVertex* quad)
+                 const TexturedQuadVertex* quad)
         : shader(sampling)
     {
         setSampleCount(1);
@@ -119,16 +96,14 @@ Texture makeTwoTexelTexture()
 {
     static std::uint32_t pixels[] = {red, green};
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 1;
-    descriptor.format = TextureFormat::RGBA8Unorm;
+    auto descriptor = TextureDescriptor {
+        .width = 2, .height = 1, .format = TextureFormat::RGBA8Unorm};
 
     return Device::shared().makeTexture(descriptor, pixels);
 }
 
 Graphics::Image
-    readBack(Texture& texture, TextureSampling sampling, const QuadVertex* quad)
+    readBack(Texture& texture, TextureSampling sampling, const TexturedQuadVertex* quad)
 {
     auto view = SamplingView {texture, sampling, quad};
     view.setBounds({0.f, 0.f, (float) viewWidth, (float) viewHeight});
@@ -136,32 +111,11 @@ Graphics::Image
     return view.renderToImage(1.f);
 }
 
-bool isRed(const Graphics::Color& c)
-{
-    return c.r > 0.5f && c.g < 0.5f;
-}
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f;
-}
-
 // Neither source colour: only interpolation between the two texels makes one,
 // so this is what separates Linear from Nearest.
 bool isBlended(const Graphics::Color& c)
 {
     return c.r > 0.2f && c.r < 0.8f && c.g > 0.2f && c.g < 0.8f;
-}
-
-int count(const Graphics::Image& image, bool (*predicate)(const Graphics::Color&))
-{
-    auto total = 0;
-
-    for (auto y = 0; y < image.height(); ++y)
-        for (auto x = 0; x < image.width(); ++x)
-            if (predicate(image.at(x, y)))
-                ++total;
-
-    return total;
 }
 } // namespace
 
@@ -179,11 +133,11 @@ auto tBothTexelsDrawn = test("TextureSampling/bothTexelsAreDrawn") = []
         return;
 
     auto image = readBack(
-        texture, {TextureFilter::Nearest, TextureAddressMode::Clamp}, unitQuad);
+        texture, {TextureFilter::Nearest, TextureAddressMode::Clamp}, fullTexturedQuad);
 
     check(image.isValid());
-    check(count(image, isRed) > 0);
-    check(count(image, isGreen) > 0);
+    check(countPixels(image, isRed) > 0);
+    check(countPixels(image, isGreen) > 0);
 };
 
 // Clamp, sampled entirely past the right edge: every pixel is the last texel.
@@ -203,8 +157,8 @@ auto tClampHoldsTheEdge = test("TextureSampling/clampHoldsTheLastTexel") = []
         texture, {TextureFilter::Nearest, TextureAddressMode::Clamp}, wrappedQuad);
 
     check(image.isValid());
-    check(count(image, isGreen) == viewWidth * viewHeight);
-    check(count(image, isRed) == 0);
+    check(countPixels(image, isGreen) == viewWidth * viewHeight);
+    check(countPixels(image, isRed) == 0);
 };
 
 // Repeat over the same out-of-range UVs draws the texture again, so the red
@@ -225,8 +179,8 @@ auto tRepeatWrapsAround = test("TextureSampling/repeatWrapsBackToTheFirstTexel")
         texture, {TextureFilter::Nearest, TextureAddressMode::Repeat}, wrappedQuad);
 
     check(image.isValid());
-    check(count(image, isRed) > 0);
-    check(count(image, isGreen) > 0);
+    check(countPixels(image, isRed) > 0);
+    check(countPixels(image, isGreen) > 0);
 };
 
 // Nearest snaps to one texel or the other, so the boundary is hard: no pixel
@@ -242,10 +196,10 @@ auto tNearestDoesNotBlend = test("TextureSampling/nearestKeepsTexelsDistinct") =
         return;
 
     auto image = readBack(
-        texture, {TextureFilter::Nearest, TextureAddressMode::Clamp}, unitQuad);
+        texture, {TextureFilter::Nearest, TextureAddressMode::Clamp}, fullTexturedQuad);
 
     check(image.isValid());
-    check(count(image, isBlended) == 0);
+    check(countPixels(image, isBlended) == 0);
 };
 
 // Linear interpolates between the texel centres, so the pixels between them are
@@ -262,9 +216,9 @@ auto tLinearBlends = test("TextureSampling/linearBlendsBetweenTexels") = []
         return;
 
     auto image = readBack(
-        texture, {TextureFilter::Linear, TextureAddressMode::Clamp}, unitQuad);
+        texture, {TextureFilter::Linear, TextureAddressMode::Clamp}, fullTexturedQuad);
 
     check(image.isValid());
-    check(count(image, isBlended) > 0);
+    check(countPixels(image, isBlended) > 0);
 };
 } // namespace TextureSamplingTests

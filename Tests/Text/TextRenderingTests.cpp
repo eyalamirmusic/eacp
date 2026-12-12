@@ -1,9 +1,9 @@
 #include "Common.h"
+#include "../Pixels.h"
 
 #include <eacp/Sprites/Sprites.h>
 
 #include <cmath>
-#include <optional>
 #include <string>
 
 // The whole path, end to end: rasterize -> pack -> upload -> sample -> pixels.
@@ -37,10 +37,8 @@ struct TextView final : GPU::GPUView
 
     bool build()
     {
-        auto request = FontRequest {};
-        request.family = defaultMonospaceFamily();
-        request.pointSize = 24.f;
-        request.scale = 1.f;
+        auto request = FontRequest {
+            .family = defaultMonospaceFamily(), .pointSize = 24.f, .scale = 1.f};
 
         if (!GlyphRasterizer {request}.isValid())
             return false;
@@ -52,8 +50,7 @@ struct TextView final : GPU::GPUView
 
     void render(GPU::Frame& frame) override
     {
-        if (!sprites)
-            sprites.emplace(Graphics::Point {viewWidth, viewHeight}, sampleCount());
+        sprites.ensure({viewWidth, viewHeight}, sampleCount());
 
         auto pass = frame.beginPass({{0.f, 0.f, 0.f, 1.f}});
 
@@ -66,7 +63,7 @@ struct TextView final : GPU::GPUView
             atlas->glyph((char32_t) character, FontStyle::Regular);
 
         atlas->commit();
-        sprites->begin(pass);
+        sprites.begin(pass);
 
         const auto metrics = atlas->metrics();
         auto pen = penX;
@@ -80,7 +77,7 @@ struct TextView final : GPU::GPUView
                 continue;
 
             if (!glyph.empty)
-                sprites->drawTexture(glyph.format == GlyphFormat::Color
+                sprites.drawTexture(glyph.format == GlyphFormat::Color
                                          ? atlas->colorTexture()
                                          : atlas->maskTexture(),
                                      glyph.src,
@@ -104,19 +101,12 @@ struct TextView final : GPU::GPUView
     // Must outlive render(): a renderer built as a local there releases its
     // vertex buffer and pipeline while the command list recording the draws is
     // still waiting to be submitted, and on D3D12 the frame then draws nothing.
-    std::optional<Sprites::SpriteRenderer> sprites;
+    Sprites::SpriteRenderer sprites;
 };
 
 int inkPixels(const Graphics::Image& image)
 {
-    auto total = 0;
-
-    for (auto y = 0; y < image.height(); ++y)
-        for (auto x = 0; x < image.width(); ++x)
-            if (image.at(x, y).r > 0.35f)
-                ++total;
-
-    return total;
+    return countPixels(image, [](const Graphics::Color& c) { return c.r > 0.35f; });
 }
 
 // Rightmost column carrying ink — how far the text actually reached.
@@ -278,16 +268,7 @@ auto tSecondFrameMatchesFirst =
     auto second = view.renderToImage(1.f);
 
     check(first.isValid() && second.isValid());
-    check(first.width() == second.width());
-
-    auto differing = 0;
-
-    for (auto y = 0; y < first.height(); ++y)
-        for (auto x = 0; x < first.width(); ++x)
-            if (std::abs(first.at(x, y).r - second.at(x, y).r) > 0.01f)
-                ++differing;
-
-    check(differing == 0);
+    check(imagesNear(first, second, 0.01f));
 };
 
 // A glyph rasterized *after* the atlas has already uploaded once must still

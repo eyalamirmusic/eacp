@@ -5,6 +5,35 @@ find_package(NanoTest REQUIRED)
 set(NANO_TEST_GROUP_BY PREFIX)
 set(CMAKE_UNITY_BUILD ${EACP_UNITY_BUILD_TESTS})
 
+# The hand-written shaders a suite carries, one file per dialect, embedded and
+# keyed by their path under DIRECTORY (default: the suite's Shaders/), which
+# TestShaders.h reads back. FILES embeds those paths alone, for a suite that
+# shares a few of another's.
+function(eacp_embed_test_shaders target)
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "DIRECTORY" "FILES")
+
+    if (NOT ARG_DIRECTORY)
+        set(ARG_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/Shaders")
+    endif ()
+
+    if (ARG_FILES)
+        list(TRANSFORM ARG_FILES PREPEND "${ARG_DIRECTORY}/" OUTPUT_VARIABLE shaders)
+    else ()
+        file(GLOB_RECURSE shaders CONFIGURE_DEPENDS
+                "${ARG_DIRECTORY}/*.metal"
+                "${ARG_DIRECTORY}/*.hlsl"
+                "${ARG_DIRECTORY}/*.glsl"
+                "${ARG_DIRECTORY}/*.wgsl")
+    endif ()
+
+    res_embed_add(${target}
+            FILES ${shaders}
+            BASE_DIRECTORY "${ARG_DIRECTORY}"
+            NAMESPACE TestShaders
+            CATEGORY TestShaders
+            TU_COUNT 8)
+endfunction()
+
 add_subdirectory(Core)
 
 if (APPLE)
@@ -16,7 +45,11 @@ if (CMAKE_HOST_APPLE)
     add_subdirectory(AppleSetup)
 endif ()
 
-add_subdirectory(PrecompiledShaders)
+# A host project configured with this build's compiler, which the web's em++
+# cannot stand in for; nor does the web precompile.
+if (NOT EMSCRIPTEN)
+    add_subdirectory(PrecompiledShaders)
+endif ()
 
 add_subdirectory(Network)
 
@@ -83,6 +116,158 @@ endif ()
 # Always added: ScriptHostTests needs no web runtime and no graphics. The
 # directory returns after it unless EACP_HAS_WEBVIEW.
 add_subdirectory(WebView)
+
+# One ctest entry per case group, through node, for every suite the web builds,
+# in place of the one whole-suite entry each, which ctest is told to ignore.
+# The suites wait in nested pumps (runEventLoopUntil and what is built on it),
+# so they link the JSPI half of the loop, and run on node's file system.
+if (EMSCRIPTEN)
+    eacp_web_link_options(node_link_options NODE_FILESYSTEM)
+    set(web_suites "")
+
+    foreach (suite CoreTests NetworkTests GPUCodegenTests CpuComputeTests
+            MLGraphTests ScriptHostTests GraphicsTests GPUWidgetsTests UITests
+            SVGTests)
+        if (TARGET ${suite})
+            target_link_options(${suite} PRIVATE ${node_link_options})
+            target_link_libraries(${suite} PRIVATE eacp-core-nested-pump)
+            eacp_web_discover_tests(${suite})
+            list(APPEND web_suites ${suite})
+        endif ()
+    endforeach ()
+
+    # Discovered by their own directories, into headless Chrome rather than node.
+    foreach (suite GPUTests GPUNoPumpTests TextTests SVGImageTests)
+        if (TARGET ${suite})
+            list(APPEND web_suites ${suite})
+        endif ()
+    endforeach ()
+
+    file(WRITE "${CMAKE_BINARY_DIR}/CTestCustom.cmake"
+            "set(CTEST_CUSTOM_TESTS_IGNORE ${web_suites})\n")
+
+    if (TARGET CpuComputeBench)
+        target_link_options(CpuComputeBench PRIVATE ${node_link_options})
+    endif ()
+
+    # One example's entries, named after it: the gallery that runs it with it
+    # picked when it is a demo (eacp_demo_launch, Apps/Gallery/Gallery.cmake),
+    # else its own executable, or nothing when neither was built. Apps is
+    # configured before Tests, so every demo is known here. ARGUMENTS follow
+    # the ones that pick the demo.
+    function(eacp_web_add_example_tests example)
+        cmake_parse_arguments(PARSE_ARGV 1 EXAMPLE "" "COMPANION;RUN_FOR"
+                "ARGUMENTS")
+        set(target "")
+        set(arguments "")
+
+        if (COMMAND eacp_demo_launch)
+            eacp_demo_launch(target arguments ${example})
+        endif ()
+
+        if (NOT target AND TARGET ${example})
+            set(target ${example})
+        endif ()
+
+        if (NOT target)
+            return()
+        endif ()
+
+        set(options NAME ${example})
+        list(APPEND arguments ${EXAMPLE_ARGUMENTS})
+
+        if (arguments)
+            list(APPEND options ARGUMENTS ${arguments})
+        endif ()
+
+        if (EXAMPLE_COMPANION)
+            list(APPEND options COMPANION "${EXAMPLE_COMPANION}")
+        endif ()
+
+        if (EXAMPLE_RUN_FOR)
+            list(APPEND options RUN_FOR ${EXAMPLE_RUN_FOR})
+        endif ()
+
+        eacp_web_add_app_tests(${target} ${options})
+    endfunction()
+
+    # The example apps and the quit harnesses, built without JSPI as an app
+    # is. HelloNetwork in a browser shows the browser's own rules - CORS,
+    # forbidden headers, opaque redirects - that the node-run cases cannot; a
+    # harness checks that a real exit with work in flight stays clean, and
+    # NoPumpWaitHarness that a refused wait keeps its contract. Console and
+    # ZipDemo are examples of every platform, run unchanged (in ConsoleGallery,
+    # which links JSPI for its nested-pump demos).
+    # The GPU examples that compute and exit: under node, the path a page with
+    # no WebGPU takes (no device, said once); in headless Chrome, the kernels
+    # on the real device, failing on any validation error it reports.
+    # CpuCompute's threaded row stands down without threads. PathBench, a
+    # benchmark taking half a minute on an M4 Max, is left out.
+    foreach (example HelloLoop QuitWithTimerHarness QuitWithFetchHarness
+            NoPumpWaitHarness Console ZipDemo WebWindowHarness Compute
+            AsyncCompute CpuCompute)
+        eacp_web_add_example_tests(${example})
+    endforeach ()
+
+    # Every windowed demo of the web's Gallery, in headless Chrome alone: run
+    # for three seconds, it must report no error and present a frame of more
+    # than one colour (eacp_web_add_app_tests RUN_FOR). A demo added to the
+    # gallery is tested here with no line of its own. ShaderWarmUp compiles
+    # and raymarches four shapes a scene rather than 24: on the runner's
+    # SwiftShader the default took 35 s to over a minute.
+    get_property(windowed_demos GLOBAL PROPERTY EACP_GALLERY_Gallery_DEMOS)
+
+    foreach (demo IN LISTS windowed_demos)
+        set(demo_arguments "")
+
+        if (demo STREQUAL "ShaderWarmUp")
+            set(demo_arguments ARGUMENTS --complexity 4)
+        endif ()
+
+        eacp_web_add_example_tests(${demo} RUN_FOR 3 ${demo_arguments})
+    endforeach ()
+
+    # The network examples: HelloNetwork, and the others, which block in main()
+    # through the nested pump. Their <app>-run talks to the public hosts they
+    # default to; their ctest entries get the test server as a companion, whose
+    # URL they take as their last argument, so the entries run offline.
+    foreach (example HelloNetwork OnlineResourceDemo Http BasicHttp)
+        eacp_web_add_example_tests(${example} COMPANION
+                "${PROJECT_SOURCE_DIR}/Tests/Network/Web/TestServer.mjs")
+    endforeach ()
+
+    # A C++ exception out of a main() suspended in a nested pump must abort at
+    # once with its message, under node and in a page, rather than leave the
+    # runtime alive.
+    if (TARGET ThrowFromMainHarness)
+        set(names ThrowFromMainHarness)
+        set(modes node)
+
+        if (EACP_WEB_CHROME)
+            list(APPEND names ThrowFromMainHarnessHeadless)
+            list(APPEND modes headless)
+        endif ()
+
+        foreach (name mode IN ZIP_LISTS names modes)
+            eacp_web_launch_command(command ThrowFromMainHarness ${mode})
+            add_test(NAME ${name}
+                    COMMAND ${command}
+                    WORKING_DIRECTORY "$<TARGET_FILE_DIR:ThrowFromMainHarness>")
+            set_tests_properties(${name} PROPERTIES
+                    PASS_REGULAR_EXPRESSION
+                    "Aborted\\(uncaught exception: std::runtime_error: ThrowFromMainHarness threw on purpose\\)"
+                    TIMEOUT 20)
+        endforeach ()
+    endif ()
+endif ()
+
+# The example gallery's launcher, headless: the demos grouped by module, and a
+# child of the gallery's own executable captured into a console view, its
+# output in order and its exit code (Apps/Gallery/Launcher/Launcher.h).
+if (TARGET Gallery AND EACP_HAS_TEXT AND NOT EMSCRIPTEN)
+    add_test(NAME GallerySelfTest COMMAND Gallery --self-test)
+    set_tests_properties(GallerySelfTest PROPERTIES TIMEOUT 120)
+endif ()
 
 # Every test binary that can compile a shader treats a compiler warning as an
 # error, which fails the case that compiled it (Lib/eacp/GPU/Test).

@@ -142,6 +142,18 @@ void SpriteRenderer::detach()
     pass = nullptr;
 }
 
+void SpriteRenderer::ensure(Point logicalSizeToUse, int sampleCountToUse)
+{
+    setLogicalSize(logicalSizeToUse);
+
+    if (sampleCountToUse == sampleCount)
+        return;
+
+    flush();
+    sampleCount = sampleCountToUse;
+    programs = Pimpl<Programs> {};
+}
+
 Point SpriteRenderer::getLogicalSize() const
 {
     return logicalSize;

@@ -118,10 +118,8 @@ struct Harness
 {
     explicit Harness(int initialSize = 128, int maxSize = 512)
     {
-        auto request = FontRequest {};
-        request.family = "stub";
-        request.pointSize = 13.f;
-        request.scale = 1.f;
+        auto request =
+            FontRequest {.family = "stub", .pointSize = 13.f, .scale = 1.f};
 
         atlas = makeOwned<GlyphAtlas>([this](const FontRequest& faceRequest)
                                       { return make(faceRequest); },

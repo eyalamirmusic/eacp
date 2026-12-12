@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "ImagePatterns.h"
 
 #include <algorithm>
 #include <array>
@@ -33,19 +34,9 @@ std::uint8_t windowsGlyphToByte(float value)
 }
 } // namespace Before
 
-Image premultipliedRow(std::initializer_list<std::uint8_t> bgra, int width)
-{
-    auto bytes = ImageData {};
-
-    for (auto b: bgra)
-        bytes.add(b);
-
-    return Image(width, 1, std::move(bytes));
-}
-
 Image fromBgra(std::initializer_list<std::uint8_t> bgra, int width)
 {
-    auto source = premultipliedRow(bgra, width);
+    auto source = ImagePatterns::imageFromBytes(width, 1, bgra);
     return imageFromPremultipliedBgra(
         source.pixels().data(), width, 1, static_cast<std::size_t>(width) * 4);
 }
@@ -228,6 +219,15 @@ auto tUnitToByte = test("PixelConversion/unitToByteRoundsAndClamps") = []
         auto value = step / 100000.f;
         check(unitToByte(value) == std::lround(value * 255.f));
     }
+};
+
+auto tByteToUnit = test("PixelConversion/byteToUnitInvertsUnitToByte") = []
+{
+    check(byteToUnit(0) == 0.f);
+    check(byteToUnit(255) == 1.f);
+
+    for (auto byte = 0; byte < 256; ++byte)
+        check(unitToByte(byteToUnit((std::uint8_t) byte)) == byte);
 };
 
 auto tWindowsToByteDiffers =

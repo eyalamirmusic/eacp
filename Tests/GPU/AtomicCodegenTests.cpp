@@ -39,9 +39,6 @@ auto tAtomicSourceIsRight = test("Atomic/bothBackendsDeclareAndAddAtomically") =
     auto hlsl = emitHlsl(graph);
     auto glsl = emitGlsl(graph);
 
-    auto has = [](const std::string& source, std::string_view text)
-    { return source.find(text) != std::string::npos; };
-
     check(has(metal, "device atomic_uint* buffer0"));
     check(has(metal,
               "atomic_fetch_add_explicit(&buffer0[0u], 1u, memory_order_relaxed)"));
@@ -53,9 +50,9 @@ auto tAtomicSourceIsRight = test("Atomic/bothBackendsDeclareAndAddAtomically") =
     check(has(hlsl, "InterlockedAdd(buffer0[0u], 1u,"));
 
     check(has(glsl,
-              "layout(std430, set = 0, binding = "
-                  + std::to_string(vulkanComputeBufferBinding(0))
-                  + ") buffer Buffer0\n{\n    uint buffer0[];\n};"));
+              Strings::concat("layout(std430, set = 0, binding = ",
+                              vulkanComputeBufferBinding(0),
+                              ") buffer Buffer0\n{\n    uint buffer0[];\n};")));
     check(has(glsl, "uint v0 = atomicAdd(buffer0[0u], 1u);"));
 
     check(has(metal, "device float* buffer1"));
@@ -67,9 +64,9 @@ auto tAtomicSourceIsRight = test("Atomic/bothBackendsDeclareAndAddAtomically") =
 
 // A count nothing reads back: the old value is not bound to a variable, which
 // Metal would warn of as unused.
-struct CountingKernel
+struct UnreadCountKernel
 {
-    CountingKernel()
+    UnreadCountKernel()
     {
         counter = builder.atomicBuffer();
         builder.atomicAdd(counter, 0u, 1u);
@@ -83,7 +80,7 @@ struct CountingKernel
 
 auto tUnreadAtomic = test("Atomic/anUnreadResultIsNotDeclared") = []
 {
-    auto kernel = CountingKernel {};
+    auto kernel = UnreadCountKernel {};
     const auto& graph = kernel.graph();
     auto metal = emitMetal(graph);
     auto hlsl = emitHlsl(graph);
@@ -116,8 +113,8 @@ auto tAtomicRuns = test("Atomic/bothBackendsDeclareAndAddAtomically/runs") = []
     auto executor = CpuCompute::Executor {kernel.graph()};
     expectPlans(executor);
 
-    auto counter = filledWith(1, start);
-    auto output = filledWith(count, -1.f);
+    auto counter = filled(1, start);
+    auto output = filled(count, -1.f);
 
     auto bindings = CpuCompute::Bindings {};
     bindings.set(kernel.counter, counter);

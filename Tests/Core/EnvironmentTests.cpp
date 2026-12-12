@@ -17,22 +17,53 @@ constexpr auto flagVariableName = "EACP_ENVIRONMENT_FLAG_UNDER_TEST";
 
 std::string getRaceVariableName(int index)
 {
-    return variableNamePrefix + std::to_string(index);
+    return Strings::concat(variableNamePrefix, index);
 }
+
+constexpr auto scopedVariableName = "EACP_ENVIRONMENT_SCOPED_UNDER_TEST";
 
 std::optional<bool> readFlagAs(std::optional<std::string_view> value)
 {
-    if (value)
-        setEnv(flagVariableName, *value);
-    else
-        unsetEnv(flagVariableName);
+    const auto scoped = ScopedEnv {flagVariableName, value};
 
     auto result = getEnvBool(flagVariableName);
     check(getEnvFlag(flagVariableName) == result.value_or(false));
-    unsetEnv(flagVariableName);
     return result;
 }
 } // namespace
+
+auto tEnvironmentScopedSetsAndPutsBackUnset =
+    test("Environment/ScopedEnv sets a variable and unsets it again") = []
+{
+    unsetEnv(scopedVariableName);
+
+    {
+        const auto scoped = ScopedEnv {scopedVariableName, "inside"};
+        check(getEnv(scopedVariableName) == "inside");
+    }
+
+    check(getEnv(scopedVariableName) == std::nullopt);
+};
+
+auto tEnvironmentScopedPutsBackTheOldValue =
+    test("Environment/ScopedEnv puts back the value it replaced") = []
+{
+    const auto outer = ScopedEnv {scopedVariableName, "outer"};
+
+    {
+        const auto inner = ScopedEnv {scopedVariableName, "inner"};
+        check(getEnv(scopedVariableName) == "inner");
+    }
+
+    check(getEnv(scopedVariableName) == "outer");
+
+    {
+        const auto removed = ScopedEnv {scopedVariableName, std::nullopt};
+        check(getEnv(scopedVariableName) == std::nullopt);
+    }
+
+    check(getEnv(scopedVariableName) == "outer");
+};
 
 auto tEnvironmentFlagUnsetOrEmptyIsNone =
     test("Environment/a flag that is unset or empty reads as none") = []
@@ -78,6 +109,9 @@ auto tEnvironmentFlagRejectsGarbage =
 auto tEnvironmentReadsWhileAnotherThreadWrites =
     test("Environment/readsWhileAnotherThreadWrites") = []
 {
+    if constexpr (!Platform::hasThreads())
+        return;
+
     auto writerFinished = std::atomic {false};
     auto reads = 0;
     auto missingReads = 0;
@@ -111,7 +145,9 @@ auto tEnvironmentReadsWhileAnotherThreadWrites =
 
 // The parent hands the child a non-ASCII value through the process environment;
 // the child reads it with getEnvValue (EACP_CONSOLE_HARNESS_ARGV0 becomes its
-// program name) and prints it back in its error line.
+// program name) and prints it back in its error line. The web has no harness,
+// since it starts no children.
+#if defined(EACP_CONSOLE_HARNESS)
 auto tEnvironmentNonAsciiReachesAChild =
     test("Environment/a non-ASCII value reaches getEnv in a child as UTF-8") = []
 {
@@ -131,3 +167,4 @@ auto tEnvironmentNonAsciiReachesAChild =
     check(result.exitCode == 1);
     check(errorOutput == name + ": boom\n");
 };
+#endif

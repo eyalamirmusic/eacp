@@ -2,6 +2,8 @@
 #include <eacp/SVG/SVG.h>
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <cmath>
 #include <string>
 
@@ -37,6 +39,8 @@
 // document is letterboxed into a component of the wrong aspect rather than
 // stretched, which is what preserveAspectRatio's own default says.
 
+namespace SVGDocumentDemo
+{
 using namespace eacp;
 
 namespace
@@ -377,13 +381,14 @@ std::string makeTilesDocument(int columns, int rows)
     auto width = columns * cell;
     auto height = rows * cell;
 
-    auto markup = std::string {R"(<svg xmlns="http://www.w3.org/2000/svg" width=")"}
-                  + std::to_string(width) + R"(" height=")" + std::to_string(height)
-                  + R"(" viewBox="0 0 )" + std::to_string(width) + " "
-                  + std::to_string(height) + R"(">)";
+    auto markup = Strings::format(
+        R"(<svg xmlns="http://www.w3.org/2000/svg" width="{0}" height="{1}" )"
+        R"(viewBox="0 0 {0} {1}">)",
+        width,
+        height);
 
     auto corner = [cell](int column, int row)
-    { return std::to_string(column * cell) + "," + std::to_string(row * cell); };
+    { return Strings::format("{},{}", column * cell, row * cell); };
 
     for (auto row = 0; row < rows; ++row)
     {
@@ -415,13 +420,11 @@ std::string makeStackedDocument(int shapeCount)
 {
     auto size = 1000;
 
-    auto markup = std::string {R"(<svg xmlns="http://www.w3.org/2000/svg" width=")"}
-                  + std::to_string(size) + R"(" height=")" + std::to_string(size)
-                  + R"(" viewBox="0 0 )" + std::to_string(size) + " "
-                  + std::to_string(size) + R"(">)";
-
-    markup += R"(<rect x="0" y="0" width=")" + std::to_string(size) + R"(" height=")"
-              + std::to_string(size) + R"(" fill="#F7F4EF"/>)";
+    auto markup = Strings::format(
+        R"(<svg xmlns="http://www.w3.org/2000/svg" width="{0}" height="{0}" )"
+        R"(viewBox="0 0 {0} {0}">)"
+        R"(<rect x="0" y="0" width="{0}" height="{0}" fill="#F7F4EF"/>)",
+        size);
 
     for (auto index = 0; index < shapeCount; ++index)
     {
@@ -436,10 +439,12 @@ std::string makeStackedDocument(int shapeCount)
         auto colours = {
             "#4A90D9", "#3B7A57", "#D96A4A", "#7A4FA3", "#F5A623", "#2C5F8A"};
 
-        markup += R"(<circle cx=")" + std::to_string(centreX) + R"(" cy=")"
-                  + std::to_string(centreY) + R"(" r=")" + std::to_string(radius)
-                  + R"(" fill=")" + std::string(*(colours.begin() + shade))
-                  + R"(" opacity="0.55"/>)";
+        markup += Strings::format(
+            R"(<circle cx="{}" cy="{}" r="{}" fill="{}" opacity="0.55"/>)",
+            centreX,
+            centreY,
+            radius,
+            *(colours.begin() + shade));
     }
 
     return markup + "</svg>";
@@ -500,31 +505,31 @@ struct StatsBar final : UI::Component
 
     static std::string millions(float texels)
     {
-        auto tenths = (int) std::round(texels / 100000.f);
-        return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10);
+        return Strings::format("{:.1f}", texels / 1000000.f);
     }
 
-    Vector<std::string> describe() const
+    Vector<std::string> describe(UI::ComponentHost* owner) const
     {
         // What the document asks the atlas for, against what the atlas holds.
         // The demand is in device pixels, so it is the mask area times the
         // square of the backing scale; the supply is the atlas squared.
-        auto scale = host->backingScale();
+        auto scale = owner->backingScale();
         auto asked = document->getAtlasMaskArea() * scale * scale;
         auto unmeshed = document->getTotalMaskArea() * scale * scale;
-        auto held = (float) host->getAtlasSize() * (float) host->getAtlasSize();
+        auto held = (float) owner->getAtlasSize() * (float) owner->getAtlasSize();
 
         auto groups = Vector<std::string> {};
 
-        groups.add(std::to_string(document->getShapeCount()) + " shapes · "
-                   + std::to_string(document->getMeshedShapeCount()) + " meshed · "
-                   + std::to_string(document->getClipCount()) + " clips ("
-                   + std::to_string(document->getClipMaskCount()) + " masked)");
+        groups.add(Strings::format("{} shapes · {} meshed · {} clips ({} masked)",
+                                   document->getShapeCount(),
+                                   document->getMeshedShapeCount(),
+                                   document->getClipCount(),
+                                   document->getClipMaskCount()));
 
-        groups.add(std::to_string(document->getOpacityGroupCount()) + " groups ("
-                   + std::to_string(host->getLastRenderedLayerCount())
-                   + " rendered) · " + std::to_string(document->getFontCount())
-                   + " fonts");
+        groups.add(Strings::format("{} groups ({} rendered) · {} fonts",
+                                   document->getOpacityGroupCount(),
+                                   owner->getLastRenderedLayerCount(),
+                                   document->getFontCount()));
 
         groups.add("asks " + millions(asked) + "M texels of a " + millions(held)
                    + "M atlas (" + millions(unmeshed) + "M unmeshed)");
@@ -532,28 +537,30 @@ struct StatsBar final : UI::Component
         // The host's figure rather than the document's, because a clip region
         // is a mask like any other and one the atlas refused is as missing from
         // the picture as a shape would be.
-        groups.add(std::to_string((int) (host->getAtlasFillFraction() * 100.f))
-                   + "% reserved · "
-                   + std::to_string(host->getLastDroppedPathCount()) + " dropped · "
-                   + std::to_string(host->getLastClipChangeCount()) + " breaks · "
-                   + std::to_string(host->getLastRendererSwitchCount())
-                   + " switches");
+        groups.add(
+            Strings::format("{}% reserved · {} dropped · {} breaks · {} switches",
+                            (int) (owner->getAtlasFillFraction() * 100.f),
+                            owner->getLastDroppedPathCount(),
+                            owner->getLastClipChangeCount(),
+                            owner->getLastRendererSwitchCount()));
 
         return groups;
     }
 
     void paint(UI::Graphics& g) override
     {
-        if (host == nullptr || document == nullptr)
+        auto* owner = getHost();
+
+        if (owner == nullptr || document == nullptr)
             return;
 
-        auto groups = describe();
+        auto groups = describe(owner);
         auto lines = linesFor(getWidth());
         auto perLine = groupCount / lines;
         auto area = getLocalBounds();
         auto summary = std::string {};
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
 
         for (auto line = 0; line < lines; ++line)
         {
@@ -582,7 +589,6 @@ struct StatsBar final : UI::Component
         }
     }
 
-    UI::ComponentHost* host = nullptr;
     SVG::SVGComponent* document = nullptr;
     std::string lastPainted;
 };
@@ -608,8 +614,8 @@ struct Gallery final : UI::Component
 
         auto& toShow = documents[current];
         title.setText(toShow.name);
-        hint.setText(std::to_string(current + 1) + " of " + std::to_string(count)
-                     + " · click or tap for the next");
+        hint.setText(Strings::format(
+            "{} of {} · click or tap for the next", current + 1, count));
 
         auto parsed = SVG::parseXML(toShow.markup);
 
@@ -647,35 +653,19 @@ struct Gallery final : UI::Component
     StatsBar stats;
 };
 
-struct GalleryHost final : UI::ComponentHost
-{
-    explicit GalleryHost(int startingDocument)
-        : gallery(startingDocument)
-    {
-        setBackgroundColour(Graphics::Color::white());
-        setFontPointSize(12.f);
-        gallery.stats.host = this;
-        setRootComponent(gallery);
-    }
-
-    Gallery gallery;
-};
-
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 760;
-    options.height = 680;
-    options.title = "eacp SVG — component tier (click to cycle)";
-    options.minWidth = 360;
-    options.minHeight = 400;
-
-    return options;
+    return {.title = "eacp SVG — component tier (click to cycle)",
+            .width = 760,
+            .height = 680,
+            .minWidth = 360,
+            .minHeight = 400};
 }
 
 } // namespace
+} // namespace SVGDocumentDemo
 
-int main(int argc, char* argv[])
+EACP_DEMO(SVGDocument)
 {
     Apps::setCommandLineArgs(argc, argv);
 
@@ -694,5 +684,9 @@ int main(int argc, char* argv[])
     if (auto code = cli.exitCodeFor(cli.parse()))
         return *code;
 
-    return Graphics::runWindowedApp<GalleryHost>(makeOptions(), startingDocument);
+    auto hostOptions = UI::HostOptions {.background = Graphics::Color::white(),
+                                        .fontPointSize = 12.f};
+
+    return Graphics::runWindowedApp<UI::HostFor<Gallery>>(
+        makeOptions(), hostOptions, startingDocument);
 }

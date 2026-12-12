@@ -24,16 +24,6 @@ namespace ProtocolNames = eacp::WebSocket::Protocol;
 
 namespace
 {
-std::string protocolPayloadOf(int size)
-{
-    auto payload = std::string((std::size_t) size, '\0');
-
-    for (auto i = 0; i < size; ++i)
-        payload[(std::size_t) i] = (char) (i % 251);
-
-    return payload;
-}
-
 Vector<int> protocolPayloadSizes()
 {
     return {0, 1, 125, 126, 127, 65535, 65536, 200000};
@@ -94,11 +84,6 @@ std::string protocolValidAnswer(const std::string& extraHeaders = {})
     return protocolUpgradeAnswer("HTTP/1.1 101 Switching Protocols",
                                  acceptKeyFor(protocolSampleKey),
                                  extraHeaders);
-}
-
-bool protocolContains(const std::string& text, const std::string& part)
-{
-    return text.find(part) != std::string::npos;
 }
 
 using ProtocolInbound = ProtocolNames::Inbound;
@@ -185,7 +170,7 @@ auto tRoundTripSizes = test("WebSocketProtocol/roundTripsEverySizeAndOpcode") = 
             if (protocolIsControl(opcode) && size > 125)
                 continue;
 
-            auto frame = Frame {opcode, true, protocolPayloadOf(size)};
+            auto frame = Frame {opcode, true, pattern(0, size)};
 
             ok = ok && protocolRoundTrips(frame, false);
             ok = ok && protocolRoundTrips(frame, true);
@@ -233,8 +218,7 @@ auto tTruncatedNeverThrows =
     {
         for (auto masked: {false, true})
         {
-            auto wire =
-                encode({Opcode::binary, true, protocolPayloadOf(size)}, masked);
+            auto wire = encode({Opcode::binary, true, pattern(0, size)}, masked);
 
             for (auto prefix = 0; prefix < (int) wire.size(); ++prefix)
             {
@@ -430,18 +414,18 @@ auto tRequestShape =
 
     check(request.starts_with("GET /chat?a=b HTTP/1.1\r\n"));
     check(request.ends_with("\r\n\r\n"));
-    check(protocolContains(request, "\r\nHost: example.com:8080\r\n"));
-    check(protocolContains(request, "\r\nUpgrade: websocket\r\n"));
-    check(protocolContains(request, "\r\nConnection: Upgrade\r\n"));
-    check(protocolContains(request, "\r\nSec-WebSocket-Version: 13\r\n"));
-    check(protocolContains(request,
-                           std::string("\r\nSec-WebSocket-Key: ") + protocolSampleKey
-                               + "\r\n"));
-    check(protocolContains(request,
-                           "\r\nSec-WebSocket-Protocol: chat, superchat\r\n"));
-    check(protocolContains(request, "\r\nOrigin: https://eacp.test\r\n"));
-    check(!protocolContains(request, "forged"));
-    check(!protocolContains(request, "Evil"));
+    check(eacp::Strings::contains(request, "\r\nHost: example.com:8080\r\n"));
+    check(eacp::Strings::contains(request, "\r\nUpgrade: websocket\r\n"));
+    check(eacp::Strings::contains(request, "\r\nConnection: Upgrade\r\n"));
+    check(eacp::Strings::contains(request, "\r\nSec-WebSocket-Version: 13\r\n"));
+    check(eacp::Strings::contains(request,
+                                  std::string("\r\nSec-WebSocket-Key: ")
+                                      + protocolSampleKey + "\r\n"));
+    check(eacp::Strings::contains(
+        request, "\r\nSec-WebSocket-Protocol: chat, superchat\r\n"));
+    check(eacp::Strings::contains(request, "\r\nOrigin: https://eacp.test\r\n"));
+    check(!eacp::Strings::contains(request, "forged"));
+    check(!eacp::Strings::contains(request, "Evil"));
 };
 
 auto tRequestHostPort =
@@ -452,13 +436,18 @@ auto tRequestHostPort =
     auto hostOf = [&options](std::string_view url)
     { return clientHandshakeRequest(*parseUrl(url), "k", options); };
 
-    check(protocolContains(hostOf("ws://a.test/"), "\r\nHost: a.test\r\n"));
-    check(protocolContains(hostOf("ws://a.test:80/"), "\r\nHost: a.test\r\n"));
-    check(protocolContains(hostOf("wss://a.test:443/"), "\r\nHost: a.test\r\n"));
-    check(protocolContains(hostOf("wss://a.test:80/"), "\r\nHost: a.test:80\r\n"));
-    check(protocolContains(hostOf("ws://a.test:443/"), "\r\nHost: a.test:443\r\n"));
-    check(protocolContains(hostOf("ws://[::1]:9/"), "\r\nHost: [::1]:9\r\n"));
-    check(!protocolContains(hostOf("ws://a.test/"), "Sec-WebSocket-Protocol"));
+    check(eacp::Strings::contains(hostOf("ws://a.test/"), "\r\nHost: a.test\r\n"));
+    check(
+        eacp::Strings::contains(hostOf("ws://a.test:80/"), "\r\nHost: a.test\r\n"));
+    check(eacp::Strings::contains(hostOf("wss://a.test:443/"),
+                                  "\r\nHost: a.test\r\n"));
+    check(eacp::Strings::contains(hostOf("wss://a.test:80/"),
+                                  "\r\nHost: a.test:80\r\n"));
+    check(eacp::Strings::contains(hostOf("ws://a.test:443/"),
+                                  "\r\nHost: a.test:443\r\n"));
+    check(eacp::Strings::contains(hostOf("ws://[::1]:9/"), "\r\nHost: [::1]:9\r\n"));
+    check(
+        !eacp::Strings::contains(hostOf("ws://a.test/"), "Sec-WebSocket-Protocol"));
 };
 
 auto tValidAnswer = test("WebSocketProtocol/aValidUpgradeAnswerIsAccepted") = []
@@ -500,7 +489,7 @@ auto tWrongAccept = test("WebSocketProtocol/aWrongAcceptKeyIsRefused") = []
     auto result = validateHandshakeResponse(answer, protocolSampleKey, {});
 
     check(!result.ok);
-    check(protocolContains(result.error, "Accept"));
+    check(eacp::Strings::contains(result.error, "Accept"));
 };
 
 auto tWrongStatus = test("WebSocketProtocol/anAnswerThatIsNot101IsRefused") = []
@@ -510,7 +499,7 @@ auto tWrongStatus = test("WebSocketProtocol/anAnswerThatIsNot101IsRefused") = []
     auto result = validateHandshakeResponse(notFound, protocolSampleKey, {});
 
     check(!result.ok);
-    check(protocolContains(result.error, "404"));
+    check(eacp::Strings::contains(result.error, "404"));
     check(!validateHandshakeResponse("garbage\r\n\r\n", protocolSampleKey, {}).ok);
     check(!validateHandshakeResponse("", protocolSampleKey, {}).ok);
 };
@@ -541,7 +530,7 @@ auto tUnrequestedProtocol =
     auto offeredNone = validateHandshakeResponse(answer, protocolSampleKey, {});
 
     check(!offeredOthers.ok);
-    check(protocolContains(offeredOthers.error, "mqtt"));
+    check(eacp::Strings::contains(offeredOthers.error, "mqtt"));
     check(!offeredNone.ok);
 };
 

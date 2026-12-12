@@ -7,6 +7,8 @@
 
 #include <optional>
 
+namespace WebViewToggleDemo
+{
 using namespace eacp;
 
 // A push button drawn by the framework itself, so the window's chrome stays
@@ -188,13 +190,13 @@ struct ToggleRoot final : Graphics::View
         if (panel)
         {
             auto clicks = panel->api.getState().pageClicks;
-            return "WebView open — pings from page: " + std::to_string(clicks);
+            return Strings::format("WebView open — pings from page: {}", clicks);
         }
 
         if (openCount > 0)
         {
-            return "WebView destroyed (opened " + std::to_string(openCount)
-                   + "x this run)";
+            return Strings::format("WebView destroyed (opened {}x this run)",
+                                   openCount);
         }
 
         return "Click the button to create a WebView + bridge dynamically";
@@ -206,15 +208,6 @@ struct ToggleRoot final : Graphics::View
     Graphics::Font statusFont {
         Graphics::FontOptions().withName("Helvetica").withSize(12.0f)};
 };
-
-inline Graphics::WindowOptions toggleWindowOptions()
-{
-    auto options = Graphics::WindowOptions {};
-    options.width = 960;
-    options.height = 660;
-    options.title = "WebView Toggle";
-    return options;
-}
 
 struct MyApp
 {
@@ -261,9 +254,11 @@ struct MyApp
     }
 
     ToggleRoot root;
-    Graphics::Window window {root, toggleWindowOptions()};
+    Graphics::Window window {
+        root, {.title = "WebView Toggle", .width = 960, .height = 660}};
     std::optional<Threads::Timer> autoToggle;
     std::optional<Threads::Timer> autoQuit;
     int toggleTicks = 0;
     int elapsedSeconds = 0;
 };
+} // namespace WebViewToggleDemo

@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "Common.h"
 
 #include <cmath>
@@ -33,34 +34,12 @@ constexpr auto channelBase = 0.25f;
 constexpr auto channelStep = 0.25f;
 constexpr auto channelCount = 3;
 
-struct QuadVertex
-{
-    float position[2];
-};
-
 // One instance, whose colour is the three floats the kernel wrote. The same
 // bytes the kernel indexes as a flat float array are read here at this struct's
 // stride, which is the whole compute-feeds-graphics contract in one type.
 struct InstanceColor
 {
     float color[3];
-};
-} // namespace
-} // namespace FrameComputeTests
-
-EACP_SHADER_VALUE(FrameComputeTests::QuadVertex, Float2)
-
-namespace FrameComputeTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
 };
 
 // Writes channelBase + index * channelStep. Deliberately a function of the
@@ -196,12 +175,10 @@ struct DrawImage final : ShaderProgram
 
 TextureDescriptor computeTarget()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = viewWidth;
-    descriptor.height = viewHeight;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.computeWrite = true;
-    return descriptor;
+    return {.width = viewWidth,
+            .height = viewHeight,
+            .format = TextureFormat::RGBA8Unorm,
+            .computeWrite = true};
 }
 
 // A kernel's image drawn by the next pass on the same frame - the whole point
@@ -462,8 +439,8 @@ auto tKernelOutputFeedsDraw = test("FrameCompute/kernelOutputFeedsTheDraw") = []
 
     // And close to the values themselves, within what the read-back's transfer
     // through the compositor leaves.
-    check(std::abs(pixel.r - channelBase) < 0.1f);
-    check(std::abs(pixel.b - (channelBase + 2.f * channelStep)) < 0.1f);
+    check(Maths::nearlyEqual(pixel.r, channelBase, 0.1f));
+    check(Maths::nearlyEqual(pixel.b, channelBase + 2.f * channelStep, 0.1f));
 };
 
 // The compute-to-fragment path: a kernel writes a texture and the next pass on
@@ -493,8 +470,8 @@ auto tKernelImageFeedsTheDraw = test("FrameCompute/kernelImageFeedsTheDraw") = [
     // width-2 samples texel width-2, within what the read-back's transfer
     // through the compositor leaves.
     constexpr auto lastColumn = (float) (viewWidth - 1);
-    check(std::abs(left.r - 1.f / lastColumn) < 0.15f);
-    check(std::abs(right.r - (lastColumn - 1.f) / lastColumn) < 0.15f);
+    check(Maths::nearlyEqual(left.r, 1.f / lastColumn, 0.15f));
+    check(Maths::nearlyEqual(right.r, (lastColumn - 1.f) / lastColumn, 0.15f));
 
     // And down the height. Whichever way up the sampled image lands on screen,
     // two rows apart must differ, which they cannot if the y coordinate never
@@ -525,9 +502,9 @@ auto tIndexedBufferReadFeedsTheDraw =
     // The record the shader was pointed at, not the one before it.
     constexpr auto first = paletteRecord * channelCount;
 
-    check(std::abs(pixel.r - paletteValueAt(first)) < 0.1f);
-    check(std::abs(pixel.g - paletteValueAt(first + 1)) < 0.1f);
-    check(std::abs(pixel.b - paletteValueAt(first + 2)) < 0.1f);
+    check(Maths::nearlyEqual(pixel.r, paletteValueAt(first), 0.1f));
+    check(Maths::nearlyEqual(pixel.g, paletteValueAt(first + 1), 0.1f));
+    check(Maths::nearlyEqual(pixel.b, paletteValueAt(first + 2), 0.1f));
 
     // And distinguishable from record 0, so the checks above could have failed.
     check(std::abs(paletteValueAt(first) - paletteValueAt(0)) > 0.2f);
@@ -554,16 +531,7 @@ auto tVectorElementsRoundTrip = test("FrameCompute/vectorElementsRoundTrip") = [
     kernel.output = output;
     kernel.prepare();
 
-    {
-        auto commands = device.makeCommandBuffer();
-
-        {
-            auto pass = commands.beginCompute();
-            pass.dispatch(kernel, records);
-        }
-
-        commands.commit();
-    }
+    dispatchAndWait(kernel, records);
 
     float result[kernelCount] = {};
     output.read(result, sizeof(result));
@@ -655,16 +623,7 @@ auto tComputeWriteFollowsTheDevice =
     kernel.target = target;
     kernel.prepare();
 
-    {
-        auto commands = device.makeCommandBuffer();
-
-        {
-            auto pass = commands.beginCompute();
-            pass.dispatch(kernel, viewWidth, viewHeight);
-        }
-
-        commands.commit();
-    }
+    dispatchAndWait(kernel, viewWidth, viewHeight);
 
     std::uint8_t texels[viewWidth * viewHeight] = {};
     target.read(texels);
@@ -678,8 +637,8 @@ auto tComputeWriteFollowsTheDevice =
             auto expected = (float) x / (float) (viewWidth - 1) * 255.f;
             auto actual = (float) texels[y * viewWidth + x];
 
-            check(std::abs(actual - expected) <= 1.f,
-                  "texel " + std::to_string(x) + ", " + std::to_string(y));
+            check(Maths::nearlyEqual(actual, expected, 1.f),
+                  Strings::format("texel {}, {}", x, y));
         }
     }
 };
@@ -780,16 +739,7 @@ auto tGridDispatchCoversTheGrid = test("FrameCompute/gridDispatchCoversTheGrid")
     kernel.stride = (std::uint32_t) gridWidth;
     kernel.prepare();
 
-    {
-        auto commands = device.makeCommandBuffer();
-
-        {
-            auto pass = commands.beginCompute();
-            pass.dispatch(kernel, gridWidth, gridHeight);
-        }
-
-        commands.commit();
-    }
+    dispatchAndWait(kernel, gridWidth, gridHeight);
 
     float result[cells] = {};
     output.read(result, sizeof(result));
@@ -932,16 +882,7 @@ auto tSharedMemoryGroupSums = test("FrameCompute/sharedMemoryGroupSums") = []
     kernel.output = sums;
     kernel.prepare();
 
-    {
-        auto commands = device.makeCommandBuffer();
-
-        {
-            auto pass = commands.beginCompute();
-            pass.dispatch(kernel, count);
-        }
-
-        commands.commit();
-    }
+    dispatchAndWait(kernel, count);
 
     float result[groups] = {};
     sums.read(result, sizeof(result));

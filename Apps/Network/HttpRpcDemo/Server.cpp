@@ -1,15 +1,22 @@
 #include "Schema.h"
 
+#include <Gallery/Demo.h>
+#include <eacp/Core/App/Args.h>
 #include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Utils/Console.h>
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/Network/HTTPRpc/RpcServer.h>
 
-#include <iostream>
-
-int main(int argc, char** argv)
+EACP_DEMO(HttpRpcServer)
 {
-    auto port = 8088;
-    if (argc > 1)
-        port = std::atoi(argv[1]);
+    auto port = std::uint16_t {8088};
+
+    auto cli = eacp::Args::Parser {"HttpRpcServer",
+                                   "Serves the ping API over HTTP at /rpc."};
+    cli.positional(port, "PORT", "the port to listen on").atLeast(1).atMost(65535);
+
+    if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
+        return *code;
 
     // Lifetime contract: api declared first → destructed last (after
     // the bridge's listeners and handlers have torn down).
@@ -22,12 +29,13 @@ int main(int argc, char** argv)
 
     if (!httpServer.listen(port))
     {
-        std::cerr << "Failed to bind RPC server on port " << port << "\n";
+        eacp::Console::printError(
+            eacp::Strings::format("Failed to bind RPC server on port {}", port));
         return 1;
     }
 
-    std::cout << "RPC listening on http://localhost:" << port
-              << "/rpc (Ctrl-C to quit)\n";
+    eacp::Console::print(eacp::Strings::format(
+        "RPC listening on http://localhost:{}/rpc (Ctrl-C to quit)", port));
 
     eacp::Threads::runEventLoop();
     return 0;

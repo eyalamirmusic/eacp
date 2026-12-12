@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 // The stencil buffer: the attachment, the per-face state on the pipeline, and
@@ -41,30 +42,6 @@ namespace
 {
 constexpr auto viewWidth = 8;
 constexpr auto viewHeight = 4;
-
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace StencilTests
-
-EACP_SHADER_VALUE(StencilTests::QuadVertex, Float2)
-
-namespace StencilTests
-{
-namespace
-{
-// Counter-clockwise in clip space - the space setPosition writes, with y up -
-// so these are front faces under eacp's convention. See CullMode's note.
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
 
 constexpr QuadVertex leftQuad[] = {
     {{-1.f, -1.f}},
@@ -141,12 +118,12 @@ struct StencilView final : GPUView
         setSampleCount(1);
         setStencil(true);
 
-        auto writerPipeline = RenderPipelineDescriptor {};
-        writerPipeline.sampleCount = sampleCount();
-        writerPipeline.stencil = true;
-        writerPipeline.stencilFront = scene.writerFront;
-        writerPipeline.stencilBack = scene.writerBack;
-        writerPipeline.stencilWriteMask = scene.writeMask;
+        auto writerPipeline =
+            RenderPipelineDescriptor {.sampleCount = sampleCount(),
+                                      .stencil = true,
+                                      .stencilFront = scene.writerFront,
+                                      .stencilBack = scene.writerBack,
+                                      .stencilWriteMask = scene.writeMask};
 
         writer.depth = 0.5f;
         writer.color = Array {0.f, 0.f, 1.f, 1.f};
@@ -155,9 +132,8 @@ struct StencilView final : GPUView
 
         // The tester reads and never writes, which is the pass-through the
         // StencilFace defaults already are - only the comparison is set.
-        auto testerPipeline = RenderPipelineDescriptor {};
-        testerPipeline.sampleCount = sampleCount();
-        testerPipeline.stencil = true;
+        auto testerPipeline =
+            RenderPipelineDescriptor {.sampleCount = sampleCount(), .stencil = true};
         testerPipeline.stencilFront.compare = scene.testCompare;
         testerPipeline.stencilBack.compare = scene.testCompare;
         testerPipeline.stencilReadMask = scene.readMask;
@@ -219,21 +195,6 @@ Halves render(const StencilScene& scene)
     return renderHalves(view);
 }
 
-bool isGreen(const Graphics::Color& color)
-{
-    return color.g > 0.5f && color.r < 0.5f && color.b < 0.5f;
-}
-
-bool isBlue(const Graphics::Color& color)
-{
-    return color.b > 0.5f && color.g < 0.5f;
-}
-
-bool isCleared(const Graphics::Color& color)
-{
-    return color.r < 0.5f && color.g < 0.5f && color.b < 0.5f;
-}
-
 // The writer that simply stamps the reference value wherever it draws.
 StencilFace replacing()
 {
@@ -282,11 +243,8 @@ auto tTargetReportsItsStencil = test("Stencil/aTargetSaysWhetherItHasOne") = []
     if (!Device::shared().isValid())
         return;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 4;
-    descriptor.height = 4;
-    descriptor.renderTarget = true;
-    descriptor.depth = true;
+    auto descriptor = TextureDescriptor {
+        .width = 4, .height = 4, .renderTarget = true, .depth = true};
 
     auto depthOnly = Device::shared().makeTexture(descriptor);
 
@@ -327,7 +285,7 @@ auto tStencilConfinesTheSecondDraw =
     auto halves = render(scene);
 
     check(isGreen(halves.left));
-    check(isCleared(halves.right));
+    check(isBlack(halves.right));
 };
 
 // The control, and what makes the case above evidence: the same two draws with
@@ -366,7 +324,7 @@ auto tReferenceIsPassState = test("Stencil/theReferenceIsWhatTheComparisonUses")
     auto halves = render(scene);
 
     check(isBlue(halves.left));
-    check(isCleared(halves.right));
+    check(isBlack(halves.right));
 };
 
 // The plane starts each pass at the value the descriptor names rather than at
@@ -391,8 +349,8 @@ auto tClearValueIsWhatTheTestSeesFirst =
 
     auto failing = render(cleared);
 
-    check(isCleared(failing.left));
-    check(isCleared(failing.right));
+    check(isBlack(failing.left));
+    check(isBlack(failing.right));
 };
 
 // **The cross-backend convention.** One draw hands the rasterizer a
@@ -550,10 +508,8 @@ auto tDepthFailIsItsOwnOutcome = test("Stencil/depthFailIsItsOwnOutcome") = []
             setSampleCount(1);
             setStencil(true);
 
-            auto occluderPipeline = RenderPipelineDescriptor {};
-            occluderPipeline.sampleCount = sampleCount();
-            occluderPipeline.stencil = true;
-            occluderPipeline.depth = true;
+            auto occluderPipeline = RenderPipelineDescriptor {
+                .sampleCount = sampleCount(), .depth = true, .stencil = true};
 
             occluder.depth = 0.25f;
             occluder.color = Array {0.f, 0.f, 1.f, 1.f};
@@ -562,12 +518,12 @@ auto tDepthFailIsItsOwnOutcome = test("Stencil/depthFailIsItsOwnOutcome") = []
 
             // Reads the depth it was handed and writes none of its own, so the
             // only thing it changes is the stencil plane.
-            auto volumePipeline = RenderPipelineDescriptor {};
-            volumePipeline.sampleCount = sampleCount();
-            volumePipeline.stencil = true;
-            volumePipeline.depth = true;
-            volumePipeline.depthCompare = CompareFunction::Less;
-            volumePipeline.depthWrite = false;
+            auto volumePipeline =
+                RenderPipelineDescriptor {.sampleCount = sampleCount(),
+                                          .depth = true,
+                                          .depthCompare = CompareFunction::Less,
+                                          .depthWrite = false,
+                                          .stencil = true};
 
             auto marking = StencilOp::Replace;
 
@@ -583,9 +539,8 @@ auto tDepthFailIsItsOwnOutcome = test("Stencil/depthFailIsItsOwnOutcome") = []
             volume.setVertices(fullQuad);
             volume.prepare(volumePipeline);
 
-            auto testerPipeline = RenderPipelineDescriptor {};
-            testerPipeline.sampleCount = sampleCount();
-            testerPipeline.stencil = true;
+            auto testerPipeline = RenderPipelineDescriptor {
+                .sampleCount = sampleCount(), .stencil = true};
             testerPipeline.stencilFront.compare = CompareFunction::Equal;
             testerPipeline.stencilBack.compare = CompareFunction::Equal;
 
@@ -614,7 +569,7 @@ auto tDepthFailIsItsOwnOutcome = test("Stencil/depthFailIsItsOwnOutcome") = []
     auto marked = renderHalves(onDepthFail);
 
     check(isGreen(marked.left));
-    check(isCleared(marked.right));
+    check(isBlack(marked.right));
 
     auto onPass = DepthFailView {false};
     auto passed = renderHalves(onPass);
@@ -647,12 +602,12 @@ auto tReferenceDoesNotSurviveAPass =
             setStencil(true);
 
             // Into the texture, with a reference of 1 to leave behind.
-            auto intoTarget = RenderPipelineDescriptor {};
-            intoTarget.sampleCount = 1;
-            intoTarget.stencil = true;
-            intoTarget.stencilFront = replacing();
-            intoTarget.stencilBack = replacing();
-            intoTarget.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
+            auto intoTarget = RenderPipelineDescriptor {
+                .colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm),
+                .sampleCount = 1,
+                .stencil = true,
+                .stencilFront = replacing(),
+                .stencilBack = replacing()};
 
             offscreen.depth = 0.5f;
             offscreen.color = Array {0.f, 0.f, 1.f, 1.f};
@@ -661,9 +616,8 @@ auto tReferenceDoesNotSurviveAPass =
 
             // On the drawable, comparing against whatever reference the pass
             // starts with.
-            auto onDrawable = RenderPipelineDescriptor {};
-            onDrawable.sampleCount = sampleCount();
-            onDrawable.stencil = true;
+            auto onDrawable = RenderPipelineDescriptor {.sampleCount = sampleCount(),
+                                                        .stencil = true};
             onDrawable.stencilFront.compare = CompareFunction::Equal;
             onDrawable.stencilBack.compare = CompareFunction::Equal;
 
@@ -675,13 +629,11 @@ auto tReferenceDoesNotSurviveAPass =
 
         static TextureDescriptor describe()
         {
-            auto descriptor = TextureDescriptor {};
-            descriptor.width = 4;
-            descriptor.height = 4;
-            descriptor.format = TextureFormat::RGBA8Unorm;
-            descriptor.renderTarget = true;
-            descriptor.stencil = true;
-            return descriptor;
+            return {.width = 4,
+                    .height = 4,
+                    .format = TextureFormat::RGBA8Unorm,
+                    .renderTarget = true,
+                    .stencil = true};
         }
 
         void render(Frame& frame) override

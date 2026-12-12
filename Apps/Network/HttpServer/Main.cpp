@@ -1,28 +1,27 @@
+#include <Gallery/Demo.h>
 #include <eacp/Network/Network.h>
 
-#include <iostream>
-
+namespace HttpServerDemo
+{
 eacp::HTTP::Response handle(const eacp::HTTP::Request& req)
 {
-    auto res = eacp::HTTP::Response();
-    res.statusCode = 200;
-    res.headers["Content-Type"] = "text/plain";
-    res.content = req.type + " " + req.url + "\nbody: " + req.body + "\n";
-    return res;
+    return eacp::HTTP::makePlainTextResponse(
+        200, req.type + " " + req.url + "\nbody: " + req.body + "\n");
 }
+} // namespace HttpServerDemo
 
-int main()
+EACP_DEMO(HttpServer)
 {
     auto server = eacp::HTTP::Server();
     auto ok = server.listen(8080, handle);
 
     if (!ok)
     {
-        std::cerr << "Failed to listen on port 8080\n";
+        eacp::Console::printError("Failed to listen on port 8080");
         return 1;
     }
 
-    std::cout << "Listening on http://localhost:8080\n";
+    eacp::Console::print("Listening on http://localhost:8080");
     eacp::Threads::runEventLoop();
     return 0;
 }

@@ -1,8 +1,5 @@
 #include "Common.h"
 
-#include <eacp/Core/Utils/Environment.h>
-#include <eacp/Core/Utils/Strings.h>
-
 #include <initializer_list>
 #include <string>
 
@@ -32,25 +29,7 @@ constexpr const char* bidiFamily()
 
 FontRequest bidiRequest()
 {
-    auto request = FontRequest {};
-    request.family = bidiFamily();
-    request.pointSize = 24.f;
-    request.scale = 1.f;
-
-    return request;
-}
-
-bool hasBidiFamily(const GlyphRasterizer& rasterizer)
-{
-    const auto resolved =
-        rasterizer.isValid()
-        && Strings::equalsCaseInsensitive(rasterizer.resolvedFamily(), bidiFamily());
-
-    check(resolved || !getEnvFlag("EACP_REQUIRE_FONTS"),
-          "EACP_REQUIRE_FONTS=1 but the family this test needs did not resolve, "
-          "so the bidi reordering was never exercised");
-
-    return resolved;
+    return {.family = bidiFamily(), .pointSize = 24.f, .scale = 1.f};
 }
 
 // Where the glyph that came from `byte` sits along the line. A cluster is a
@@ -70,7 +49,7 @@ auto tBidiOrdersHebrewRightToLeft = test("Text/bidiShapesInVisualOrder") = []
 {
     const auto rasterizer = GlyphRasterizer {bidiRequest()};
 
-    if (!hasBidiFamily(rasterizer))
+    if (!resolvesFamily(rasterizer, bidiFamily(), "bidi reordering"))
         return;
 
     // Three Hebrew letters on their own: the first one typed is drawn
@@ -89,7 +68,7 @@ auto tBidiOrdersMixedText = test("Text/bidiShapesMixedDirectionInVisualOrder") =
 {
     const auto rasterizer = GlyphRasterizer {bidiRequest()};
 
-    if (!hasBidiFamily(rasterizer))
+    if (!resolvesFamily(rasterizer, bidiFamily(), "bidi reordering"))
         return;
 
     // "ab" then a space then two Hebrew letters: a left-to-right paragraph,
@@ -112,7 +91,7 @@ auto tBidiKeepsDigitsLeftToRight = test("Text/bidiKeepsDigitsLeftToRight") = []
 {
     const auto rasterizer = GlyphRasterizer {bidiRequest()};
 
-    if (!hasBidiFamily(rasterizer))
+    if (!resolvesFamily(rasterizer, bidiFamily(), "bidi reordering"))
         return;
 
     // Two Arabic letters, a space and "12". The paragraph is right-to-left,
@@ -135,7 +114,7 @@ auto tBidiOrdersThreeScripts = test("Text/bidiShapesThreeScriptsInVisualOrder") 
 {
     const auto rasterizer = GlyphRasterizer {bidiRequest()};
 
-    if (!hasBidiFamily(rasterizer))
+    if (!resolvesFamily(rasterizer, bidiFamily(), "bidi reordering"))
         return;
 
     // Hebrew, then Latin, then Arabic, in a right-to-left paragraph: the
@@ -161,7 +140,7 @@ auto tBidiLeavesLatinAlone = test("Text/bidiLeavesLatinAlone") = []
 {
     const auto rasterizer = GlyphRasterizer {bidiRequest()};
 
-    if (!hasBidiFamily(rasterizer))
+    if (!resolvesFamily(rasterizer, bidiFamily(), "bidi reordering"))
         return;
 
     // The fast path: nothing right-to-left, so the run is what it always was.

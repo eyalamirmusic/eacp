@@ -1,8 +1,7 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <eacp/Sprites/Sprites.h>
-
-#include <optional>
 
 // The contract between Graphics::Rect and the things that draw it: a rect taken
 // from the top of an area must appear at the top of the image.
@@ -48,11 +47,10 @@ struct ChromeView final : GPUView
 
     void render(Frame& frame) override
     {
-        if (!sprites)
-            sprites.emplace(Graphics::Point {viewW, viewH}, sampleCount());
+        sprites.ensure({viewW, viewH}, sampleCount());
 
         auto pass = frame.beginPass({Graphics::Color::black()});
-        sprites->begin(pass);
+        sprites.begin(pass);
 
         auto area = Graphics::Rect {0.f, 0.f, viewW, viewH};
 
@@ -60,37 +58,17 @@ struct ChromeView final : GPUView
         const auto bottom = area.removeFromBottom(16.f);
         const auto left = area.removeFromLeft(24.f);
 
-        sprites->fillRect(top, topColor);
-        sprites->fillRect(bottom, bottomColor);
-        sprites->fillRect(left, leftColor);
+        sprites.fillRect(top, topColor);
+        sprites.fillRect(bottom, bottomColor);
+        sprites.fillRect(left, leftColor);
     }
 
     // Outlives render(), like every app that draws with one. A renderer built as
     // a local here would release its vertex buffer and pipeline at the end of
     // render(), while the command list recording those draws is still waiting to
     // be submitted -- on D3D12 the frame then draws nothing at all.
-    std::optional<Sprites::SpriteRenderer> sprites;
+    Sprites::SpriteRenderer sprites;
 };
-
-bool isRed(const Graphics::Color& c)
-{
-    return c.r > 0.5f && c.g < 0.5f && c.b < 0.5f;
-}
-
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f && c.b < 0.5f;
-}
-
-bool isBlue(const Graphics::Color& c)
-{
-    return c.b > 0.5f && c.r < 0.5f && c.g < 0.5f;
-}
-
-bool isBlack(const Graphics::Color& c)
-{
-    return c.r < 0.2f && c.g < 0.2f && c.b < 0.2f;
-}
 } // namespace
 
 auto tRemoveFromTopDrawsAtTheTop =
@@ -124,7 +102,8 @@ auto tSlicesTileTheImage = test("CoordinateSpace/slicesTileWithoutOverlap") = []
     // vertical splitters ran the wrong way these bands would be transposed and
     // the black gap would sit against an edge instead of in the middle.
     check(isBlue(image.at(4, image.height() / 2)));
-    check(isBlack(image.at(middle, image.height() / 2)));
+    check(isNearColor(
+        image.at(middle, image.height() / 2), Graphics::Color::black(), 0.2f));
 
     // The bars span the full width, including over the left column's x range.
     check(isRed(image.at(4, 2)));
@@ -146,23 +125,22 @@ auto tScissorSharesTheConvention =
 
         void render(Frame& frame) override
         {
-            if (!sprites)
-                sprites.emplace(Graphics::Point {viewW, viewH}, sampleCount());
+            sprites.ensure({viewW, viewH}, sampleCount());
 
             auto pass = frame.beginPass({Graphics::Color::black()});
-            sprites->begin(pass);
+            sprites.begin(pass);
 
             auto area = Graphics::Rect {0.f, 0.f, viewW, viewH};
             const auto top = area.removeFromTop(16.f);
 
             // Clip to the top slice, then fill the whole view. Only the top
             // slice should survive.
-            sprites->setScissorRect({top.x, top.y, top.w, top.h});
-            sprites->fillRect({0.f, 0.f, viewW, viewH}, topColor);
-            sprites->clearScissorRect();
+            sprites.setScissorRect({top.x, top.y, top.w, top.h});
+            sprites.fillRect({0.f, 0.f, viewW, viewH}, topColor);
+            sprites.clearScissorRect();
         }
 
-        std::optional<Sprites::SpriteRenderer> sprites;
+        Sprites::SpriteRenderer sprites;
     };
 
     auto view = ClippedView {};
@@ -174,7 +152,9 @@ auto tScissorSharesTheConvention =
     const auto middle = image.width() / 2;
 
     check(isRed(image.at(middle, 2)));
-    check(isBlack(image.at(middle, image.height() / 2)));
-    check(isBlack(image.at(middle, image.height() - 3)));
+    check(isNearColor(
+        image.at(middle, image.height() / 2), Graphics::Color::black(), 0.2f));
+    check(isNearColor(
+        image.at(middle, image.height() - 3), Graphics::Color::black(), 0.2f));
 };
 } // namespace CoordinateSpaceTests

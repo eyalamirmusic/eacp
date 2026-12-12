@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 // RenderPipelineDescriptor::cullMode, and the winding convention that gives it
@@ -42,19 +43,6 @@ namespace
 constexpr auto viewWidth = 8;
 constexpr auto viewHeight = 4;
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace CullModeTests
-
-EACP_SHADER_VALUE(CullModeTests::QuadVertex, Float2)
-
-namespace CullModeTests
-{
-namespace
-{
 // The left half of the frame, wound counter-clockwise in clip space - the space
 // setPosition writes, with y up - so it is the front face: bottom left, bottom
 // right, top left. CullMode::Back keeps it and CullMode::Front does not.
@@ -103,9 +91,8 @@ struct CullView final : GPUView
     {
         setSampleCount(1);
 
-        auto descriptor = RenderPipelineDescriptor {};
-        descriptor.sampleCount = sampleCount();
-        descriptor.cullMode = modeToUse;
+        auto descriptor = RenderPipelineDescriptor {.sampleCount = sampleCount(),
+                                                    .cullMode = modeToUse};
 
         front.color = Array {1.f, 0.f, 0.f, 1.f};
         front.setVertices(frontQuad);
@@ -144,21 +131,6 @@ Halves render(CullMode mode)
     return {image.at(viewWidth / 4, viewHeight / 2),
             image.at(viewWidth * 3 / 4, viewHeight / 2)};
 }
-
-bool isRed(const Graphics::Color& color)
-{
-    return color.r > 0.5f && color.g < 0.5f;
-}
-
-bool isGreen(const Graphics::Color& color)
-{
-    return color.g > 0.5f && color.r < 0.5f;
-}
-
-bool isCleared(const Graphics::Color& color)
-{
-    return color.r < 0.5f && color.g < 0.5f;
-}
 } // namespace
 
 // The control, and the one that makes the others mean anything: with no culling
@@ -186,7 +158,7 @@ auto tCullBackKeepsTheFrontFace = test("CullMode/backKeepsTheFrontFace") = []
     auto halves = render(CullMode::Back);
 
     check(isRed(halves.left));
-    check(isCleared(halves.right));
+    check(isBlack(halves.right));
 };
 
 // And the mirror image, which is what pins the convention rather than merely
@@ -199,7 +171,7 @@ auto tCullFrontKeepsTheBackFace = test("CullMode/frontKeepsTheBackFace") = []
 
     auto halves = render(CullMode::Front);
 
-    check(isCleared(halves.left));
+    check(isBlack(halves.left));
     check(isGreen(halves.right));
 };
 
@@ -219,9 +191,8 @@ auto tCullDoesNotLeakBetweenPipelines =
         {
             setSampleCount(1);
 
-            auto culling = RenderPipelineDescriptor {};
-            culling.sampleCount = sampleCount();
-            culling.cullMode = CullMode::Back;
+            auto culling = RenderPipelineDescriptor {.sampleCount = sampleCount(),
+                                                     .cullMode = CullMode::Back};
 
             // Culled away entirely: a back face under back culling. It is here
             // to leave a cull mode behind, not to be seen.
@@ -229,8 +200,7 @@ auto tCullDoesNotLeakBetweenPipelines =
             culled.setVertices(backQuad);
             culled.prepare(culling);
 
-            auto plain = RenderPipelineDescriptor {};
-            plain.sampleCount = sampleCount();
+            auto plain = RenderPipelineDescriptor {.sampleCount = sampleCount()};
 
             // The same back-facing geometry with no culling. It must appear.
             kept.color = Array {0.f, 1.f, 0.f, 1.f};

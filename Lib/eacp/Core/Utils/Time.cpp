@@ -2,7 +2,9 @@
 
 #include "Format.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <thread>
 
 namespace eacp::Time
@@ -13,6 +15,13 @@ std::int64_t nowMs()
 {
     using namespace std::chrono;
     return duration_cast<milliseconds>(steady_clock::now().time_since_epoch())
+        .count();
+}
+
+std::int64_t nowNanoseconds()
+{
+    using namespace std::chrono;
+    return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch())
         .count();
 }
 } // namespace
@@ -68,5 +77,83 @@ MS Deadline::remaining() const
 {
     auto left = end - nowMs();
     return MS {left > 0 ? left : 0};
+}
+
+Stopwatch::Stopwatch()
+    : startNanoseconds(nowNanoseconds())
+{
+}
+
+double Stopwatch::elapsedMilliseconds() const
+{
+    return (double) (nowNanoseconds() - startNanoseconds) / 1e6;
+}
+
+void Stopwatch::restart()
+{
+    startNanoseconds = nowNanoseconds();
+}
+
+void Samples::add(double milliseconds)
+{
+    values.add(milliseconds);
+}
+
+int Samples::size() const
+{
+    return values.size();
+}
+
+bool Samples::isEmpty() const
+{
+    return values.empty();
+}
+
+double Samples::median() const
+{
+    return percentile(0.5);
+}
+
+double Samples::percentile(double fraction) const
+{
+    if (isEmpty())
+        return 0.0;
+
+    auto ordered = sorted();
+    auto rank = std::clamp(fraction, 0.0, 1.0) * (double) (ordered.size() - 1);
+    auto below = (int) rank;
+    auto above = std::min(below + 1, ordered.size() - 1);
+
+    return std::lerp(ordered[below], ordered[above], rank - (double) below);
+}
+
+double Samples::minimum() const
+{
+    return percentile(0.0);
+}
+
+double Samples::maximum() const
+{
+    return percentile(1.0);
+}
+
+std::string Samples::describe() const
+{
+    if (isEmpty())
+        return "none";
+
+    return Strings::format("{} samples, median {:.1f} ms, p95 {:.1f} ms, "
+                           "max {:.1f} ms",
+                           size(),
+                           median(),
+                           percentile(0.95),
+                           maximum());
+}
+
+Vector<double> Samples::sorted() const
+{
+    auto copy = values;
+    copy.sort();
+    return copy;
 }
 } // namespace eacp::Time

@@ -1,4 +1,4 @@
-#include <eacp/UI/UI.h>
+#include "Common.h"
 
 #include <NanoTest/NanoTest.h>
 
@@ -19,26 +19,9 @@ namespace
 {
 constexpr auto frame = 1.0 / 60.0;
 
-eacp::Graphics::MouseEvent pointerAt(Point position, double time, bool fromTouch)
-{
-    auto event = eacp::Graphics::MouseEvent {};
-
-    event.pos = position;
-    event.downPos = position;
-    event.timestamp = time;
-    event.fromTouch = fromTouch;
-
-    return event;
-}
-
 eacp::Graphics::MouseEvent mouseAt(Point position, double time = 0.0)
 {
     return pointerAt(position, time, false);
-}
-
-eacp::Graphics::MouseEvent touchAt(Point position, double time)
-{
-    return pointerAt(position, time, true);
 }
 
 eacp::Graphics::MouseEvent wheel(Point delta, bool precise)
@@ -49,16 +32,6 @@ eacp::Graphics::MouseEvent wheel(Point delta, bool precise)
     event.preciseScrolling = precise;
 
     return event;
-}
-
-bool near(float a, float b)
-{
-    return std::abs(a - b) < 0.01f;
-}
-
-bool samePoint(Point a, Point b)
-{
-    return a.x == b.x && a.y == b.y;
 }
 
 struct Content final : Component
@@ -78,9 +51,9 @@ struct Harness
     {
         host.setAnimationClockEnabled(false);
         host.setBounds({0.f, 0.f, 200.f, 100.f});
-        host.setRootComponent(root);
+        host.root.setBounds({0.f, 0.f, 200.f, 100.f});
 
-        root.addAndMakeVisible(viewport);
+        host.root.addAndMakeVisible(viewport);
         viewport.setBounds({0.f, 0.f, 200.f, 100.f});
 
         content.setBounds(contentBounds);
@@ -121,8 +94,7 @@ struct Harness
         return frames;
     }
 
-    ComponentHost host;
-    Component root;
+    HostFor<Component> host;
     Viewport viewport;
     Content content;
 
@@ -137,22 +109,22 @@ auto tWheelVertical = test("Viewport/theWheelScrollsDownAndIsClamped") = []
     auto harness = Harness {};
     auto& viewport = harness.viewport;
 
-    check(samePoint(viewport.getMaximumViewPosition(), {408.f, 308.f}));
+    check(viewport.getMaximumViewPosition() == Point {408.f, 308.f});
     check(sameRect(viewport.getViewArea(), {0.f, 0.f, 192.f, 92.f}),
           "both bars take their strip");
 
     harness.host.mouseWheel(wheel({0.f, -50.f}, true));
-    check(samePoint(viewport.getViewPosition(), {0.f, 50.f}), "points as they come");
+    check(viewport.getViewPosition() == Point {0.f, 50.f}, "points as they come");
 
     harness.host.mouseWheel(wheel({0.f, -2.f}, false));
-    check(samePoint(viewport.getViewPosition(), {0.f, 130.f}), "two lines of forty");
+    check(viewport.getViewPosition() == Point {0.f, 130.f}, "two lines of forty");
 
     harness.host.mouseWheel(wheel({0.f, -10000.f}, true));
-    check(samePoint(viewport.getViewPosition(), {0.f, 308.f}), "stopped at the end");
+    check(viewport.getViewPosition() == Point {0.f, 308.f}, "stopped at the end");
     check(harness.content.getBounds().y == -308.f, "the content moved with it");
 
     harness.host.mouseWheel(wheel({0.f, 10000.f}, true));
-    check(samePoint(viewport.getViewPosition(), {0.f, 0.f}), "and at the start");
+    check(viewport.getViewPosition() == Point {0.f, 0.f}, "and at the start");
 };
 
 auto tWheelHorizontal = test("Viewport/theWheelScrollsAcrossAndIsClamped") = []
@@ -161,19 +133,19 @@ auto tWheelHorizontal = test("Viewport/theWheelScrollsAcrossAndIsClamped") = []
     auto& viewport = harness.viewport;
 
     harness.host.mouseWheel(wheel({-30.f, 0.f}, true));
-    check(samePoint(viewport.getViewPosition(), {30.f, 0.f}));
+    check(viewport.getViewPosition() == Point {30.f, 0.f});
 
     harness.host.mouseWheel(wheel({-1.f, 0.f}, false));
-    check(samePoint(viewport.getViewPosition(), {70.f, 0.f}));
+    check(viewport.getViewPosition() == Point {70.f, 0.f});
 
     harness.host.mouseWheel(wheel({-10000.f, -10000.f}, true));
-    check(samePoint(viewport.getViewPosition(), {408.f, 308.f}), "both at once");
+    check(viewport.getViewPosition() == Point {408.f, 308.f}, "both at once");
     check(harness.content.getBounds().x == -408.f);
 
     auto shifted = wheel({0.f, 100.f}, true);
     shifted.modifiers.shift = true;
     harness.host.mouseWheel(shifted);
-    check(samePoint(viewport.getViewPosition(), {308.f, 308.f}),
+    check(viewport.getViewPosition() == Point {308.f, 308.f},
           "shift turns a vertical wheel across");
 };
 
@@ -185,7 +157,7 @@ auto tWheelAcrossOnly = test("Viewport/aWheelOverWideContentScrollsAcross") = []
     check(viewport.getMaximumViewPosition().y == 0.f);
 
     harness.host.mouseWheel(wheel({0.f, -40.f}, true));
-    check(samePoint(viewport.getViewPosition(), {40.f, 0.f}),
+    check(viewport.getViewPosition() == Point {40.f, 0.f},
           "across is the only way to go, so the wheel goes that way");
 };
 
@@ -196,15 +168,15 @@ auto tCallback = test("Viewport/aMoveIsReportedOnceAndClamped") = []
 
     viewport.setViewPosition({10.f, 20.f});
     check(harness.changes == 1);
-    check(samePoint(harness.lastReported, {10.f, 20.f}));
+    check(harness.lastReported == Point {10.f, 20.f});
 
     viewport.setViewPosition({10.f, 20.f});
     check(harness.changes == 1, "a position that did not move is not a change");
 
     viewport.setViewPosition({1000.f, -50.f});
     check(harness.changes == 2);
-    check(samePoint(harness.lastReported, {408.f, 0.f}), "reported clamped");
-    check(samePoint(viewport.getViewPosition(), {408.f, 0.f}));
+    check(harness.lastReported == Point {408.f, 0.f}, "reported clamped");
+    check(viewport.getViewPosition() == Point {408.f, 0.f});
 };
 
 auto tFits = test("Viewport/contentThatFitsDoesNotScrollAndLeavesTheWheel") = []
@@ -234,7 +206,7 @@ auto tFits = test("Viewport/contentThatFitsDoesNotScrollAndLeavesTheWheel") = []
     content.setBounds({0.f, 0.f, 150.f, 60.f});
     viewport.setContent(content);
 
-    check(samePoint(viewport.getMaximumViewPosition(), {0.f, 0.f}));
+    check(viewport.getMaximumViewPosition() == Point {0.f, 0.f});
     check(viewport.getHorizontalTrackBounds().isEmpty());
     check(viewport.getVerticalTrackBounds().isEmpty(), "no bars");
     check(sameRect(content.getBounds(), {0.f, 0.f, 150.f, 60.f}),
@@ -244,7 +216,7 @@ auto tFits = test("Viewport/contentThatFitsDoesNotScrollAndLeavesTheWheel") = []
     check(parent.wheels == 1, "the wheel went on to the parent");
 
     viewport.setViewPosition({20.f, 20.f});
-    check(samePoint(viewport.getViewPosition(), {0.f, 0.f}));
+    check(viewport.getViewPosition() == Point {0.f, 0.f});
 };
 
 auto tResize = test("Viewport/aResizeClampsTheViewPosition") = []
@@ -257,14 +229,14 @@ auto tResize = test("Viewport/aResizeClampsTheViewPosition") = []
 
     viewport.setBounds({0.f, 0.f, 400.f, 300.f});
 
-    check(samePoint(viewport.getMaximumViewPosition(), {208.f, 108.f}));
-    check(samePoint(viewport.getViewPosition(), {208.f, 108.f}));
-    check(harness.changes == 1 && samePoint(harness.lastReported, {208.f, 108.f}));
+    check(viewport.getMaximumViewPosition() == Point {208.f, 108.f});
+    check(viewport.getViewPosition() == Point {208.f, 108.f});
+    check(harness.changes == 1 && harness.lastReported == Point {208.f, 108.f});
     check(sameRect(harness.content.getBounds(), {-208.f, -108.f, 600.f, 400.f}));
 
     viewport.setBounds({0.f, 0.f, 700.f, 500.f});
 
-    check(samePoint(viewport.getViewPosition(), {0.f, 0.f}), "grown past it");
+    check(viewport.getViewPosition() == Point {0.f, 0.f}, "grown past it");
     check(viewport.getHorizontalTrackBounds().isEmpty());
 };
 
@@ -277,7 +249,8 @@ auto tThumbGeometry = test("Viewport/theThumbsMeasureTheViewAndItsPosition") = [
     check(sameRect(viewport.getVerticalTrackBounds(), {192.f, 0.f, 8.f, 92.f}));
 
     auto across = viewport.getHorizontalThumbBounds();
-    check(across.x == 0.f && near(across.w, 192.f * 192.f / 600.f),
+    check(across.x == 0.f
+              && Maths::nearlyEqual(across.w, 192.f * 192.f / 600.f, 0.01f),
           "the part of the content in view");
 
     auto upAndDown = viewport.getVerticalThumbBounds();
@@ -286,7 +259,7 @@ auto tThumbGeometry = test("Viewport/theThumbsMeasureTheViewAndItsPosition") = [
     viewport.setViewPosition({204.f, 308.f});
 
     across = viewport.getHorizontalThumbBounds();
-    check(near(across.x, (192.f - across.w) * 0.5f), "halfway");
+    check(Maths::nearlyEqual(across.x, (192.f - across.w) * 0.5f, 0.01f), "halfway");
     check(viewport.getVerticalThumbBounds().y == 92.f - 24.f, "at the end");
 
     viewport.setScrollbarsShown(false, true);
@@ -294,7 +267,7 @@ auto tThumbGeometry = test("Viewport/theThumbsMeasureTheViewAndItsPosition") = [
     check(viewport.getHorizontalTrackBounds().isEmpty());
     check(sameRect(viewport.getViewArea(), {0.f, 0.f, 192.f, 100.f}));
     check(sameRect(viewport.getVerticalTrackBounds(), {192.f, 0.f, 8.f, 100.f}));
-    check(samePoint(viewport.getMaximumViewPosition(), {408.f, 300.f}),
+    check(viewport.getMaximumViewPosition() == Point {408.f, 300.f},
           "a hidden bar still scrolls, it just takes no room");
 };
 
@@ -311,7 +284,7 @@ auto tThumbDrag = test("Viewport/draggingAThumbScrollsAndATrackClickPages") = []
     host.mouseDown(mouseAt(grab, 1.0));
     host.mouseDragged(mouseAt({grab.x + travel * 0.5f, grab.y}, 1.1));
 
-    check(near(viewport.getViewPosition().x, 204.f),
+    check(Maths::nearlyEqual(viewport.getViewPosition().x, 204.f, 0.01f),
           "half the travel, half the way");
     check(viewport.getViewPosition().y == 0.f);
 
@@ -326,13 +299,13 @@ auto tThumbDrag = test("Viewport/draggingAThumbScrollsAndATrackClickPages") = []
     host.mouseDown(mouseAt({196.f, 80.f}, 2.0));
     host.mouseUp(mouseAt({196.f, 80.f}, 2.1));
 
-    check(samePoint(viewport.getViewPosition(), {0.f, 92.f}),
+    check(viewport.getViewPosition() == Point {0.f, 92.f},
           "a click below the thumb pages down by the view's height");
 
     host.mouseDown(mouseAt({196.f, 2.f}, 3.0));
     host.mouseUp(mouseAt({196.f, 2.f}, 3.1));
 
-    check(samePoint(viewport.getViewPosition(), {0.f, 0.f}), "and above it, up");
+    check(viewport.getViewPosition() == Point {0.f, 0.f}, "and above it, up");
 
     host.mouseDown(mouseAt({100.f, 50.f}, 4.0));
     host.mouseUp(mouseAt({100.f, 50.f}, 4.1));
@@ -394,7 +367,7 @@ auto tTouchAlongFittingAxis =
 
     harness.swipe({150.f, 50.f}, {20.f, 52.f}, 5, 0.05);
 
-    check(samePoint(viewport.getViewPosition(), {0.f, 0.f}));
+    check(viewport.getViewPosition() == Point {0.f, 0.f});
     check(!viewport.isFlinging());
 };
 
@@ -414,11 +387,11 @@ auto tReplaceContent =
     check(viewport.getContent() == &other);
     check(harness.content.getParentComponent() == nullptr, "the old one is let go");
     check(other.getParentComponent() == &viewport);
-    check(samePoint(viewport.getViewPosition(), {0.f, 0.f}));
+    check(viewport.getViewPosition() == Point {0.f, 0.f});
     check(harness.changes == 1);
     check(sameRect(other.getBounds(), {0.f, 0.f, 300.f, 1000.f}),
           "and keeps its size");
-    check(samePoint(viewport.getMaximumViewPosition(), {108.f, 908.f}));
+    check(viewport.getMaximumViewPosition() == Point {108.f, 908.f});
 
     viewport.setViewPosition({50.f, 500.f});
     viewport.setContentSize(300.f, 400.f);

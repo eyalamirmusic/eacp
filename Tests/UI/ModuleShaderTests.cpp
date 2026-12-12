@@ -42,7 +42,8 @@ auto tUIShaders = test("ModuleShaders/uiCompilesAsGlsl") = []
     UI::LayerRenderer::forEachShaderGraph(compileOne);
 
     // A renderer that stopped handing its graph over would pass on nothing.
-    check(seen == 4);
+    // The shape batch hands over two: its immediate form and its retained one.
+    check(seen == 5);
 };
 
 auto tTextShaders = test("ModuleShaders/textCompilesAsGlsl") = []

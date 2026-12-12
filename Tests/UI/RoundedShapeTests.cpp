@@ -1,4 +1,4 @@
-#include <eacp/UI/UI.h>
+#include "Common.h"
 
 #include <NanoTest/NanoTest.h>
 
@@ -15,7 +15,7 @@ using namespace eacp::UI;
 
 namespace RoundedShapeTests
 {
-const auto ink = Color {0.f, 0.f, 0.f, 1.f};
+const auto ink = Color::black();
 const auto box = Rect {20.f, 20.f, 160.f, 160.f};
 
 struct Painted final : Component
@@ -34,21 +34,14 @@ eacp::Graphics::Image renderPainted(std::function<void(UI::Graphics&)> draw)
     auto content = Painted {};
     content.draw = std::move(draw);
 
-    auto host = ComponentHost {};
-
-    host.setBackgroundColour({0.f, 0.f, 0.f, 0.f});
-    host.setBounds({0.f, 0.f, 200.f, 200.f});
-    host.resized();
-    host.setRootComponent(content);
-
-    return host.renderToImage(1.f);
+    return renderAlone(content, 200.f, 200.f);
 }
 
 bool sameAlpha(const eacp::Graphics::Image& a, const eacp::Graphics::Image& b)
 {
     for (auto y = 0; y < 200; ++y)
         for (auto x = 0; x < 200; ++x)
-            if (std::abs(a.at(x, y).a - b.at(x, y).a) > 0.004f)
+            if (!Maths::nearlyEqual(a.at(x, y).a, b.at(x, y).a, 0.004f))
                 return false;
 
     return true;
@@ -56,7 +49,7 @@ bool sameAlpha(const eacp::Graphics::Image& a, const eacp::Graphics::Image& b)
 
 auto tEachCornerItsOwn = test("RoundedShape/eachCornerIsRoundedByItsOwnRadius") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto image = renderPainted([](UI::Graphics& g)
@@ -80,7 +73,7 @@ auto tEachCornerItsOwn = test("RoundedShape/eachCornerIsRoundedByItsOwnRadius") 
 
 auto tRadiiFit = test("RoundedShape/radiiTooLargeForTheBoxShrinkTogether") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     // Asking for 200 on a 160-point side would fold the field through
@@ -96,7 +89,7 @@ auto tRadiiFit = test("RoundedShape/radiiTooLargeForTheBoxShrinkTogether") = []
 
 auto tEachSideItsOwn = test("RoundedShape/eachSideOfABorderIsItsOwnWidth") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto image =
@@ -118,7 +111,7 @@ auto tEachSideItsOwn = test("RoundedShape/eachSideOfABorderIsItsOwnWidth") = []
 auto tBorderCornersFollow =
     test("RoundedShape/aBorderIsCutByEachCornerAndInsetFromEachSide") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto image = renderPainted(
@@ -142,7 +135,7 @@ auto tBorderCornersFollow =
 auto tUniformUnchanged =
     test("RoundedShape/oneRadiusAndOneThicknessAreFourEqualOnes") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto uniform =
@@ -179,7 +172,7 @@ auto tUniformUnchanged =
 auto tSwallowedBorderFills =
     test("RoundedShape/widthsThatMeetAcrossTheBoxFillIt") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto image = renderPainted(
@@ -198,7 +191,7 @@ auto tSwallowedBorderFills =
 auto tEvenCornerConcentric =
     test("RoundedShape/aCornerWhoseSidesAgreeIsConcentric") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto image = renderPainted(
@@ -224,7 +217,7 @@ auto tEvenCornerConcentric =
 auto tUnevenCornerElliptical =
     test("RoundedShape/aCornerWhoseSidesDifferIsAnEllipseInside") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto image = renderPainted(

@@ -13,23 +13,26 @@
 //
 // EACP_CAPTURE=screen switches tiers.
 
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Environment.h>
+#include <eacp/Core/Utils/Time.h>
 #include <eacp/UI/UI.h>
 #include <eacp/Video/VideoRecorder.h>
 
 #include <atomic>
-#include <chrono>
 #include <cmath>
 #include <string>
 
+#include <Gallery/Demo.h>
+
+namespace RecordWithAudioDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
 namespace
 {
-constexpr auto twoPi = 6.283185307179586;
-
 // The box crosses the window and comes back every two seconds, so it is against
 // a wall on every whole second -- which is where the blip below lands. Picture
 // and sound each read the time and work out their own state from it, never from
@@ -43,14 +46,10 @@ constexpr auto bouncePeriod = 2.0;
 class Clock
 {
 public:
-    double elapsed() const
-    {
-        auto since = std::chrono::steady_clock::now() - start;
-        return std::chrono::duration<double>(since).count();
-    }
+    double elapsed() const { return stopwatch.elapsedMilliseconds() / 1000.0; }
 
 private:
-    std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+    Time::Stopwatch stopwatch;
 };
 
 double bouncePhase(double seconds)
@@ -64,7 +63,7 @@ float blipSample(double seconds)
     auto sinceBlip = std::fmod(seconds, bouncePeriod / 2.0);
     auto envelope = std::exp(-sinceBlip * 25.0);
 
-    return (float) (0.3 * envelope * std::sin(twoPi * 880.0 * sinceBlip));
+    return (float) (0.3 * envelope * std::sin(Maths::twoPi * 880.0 * sinceBlip));
 }
 
 bool wantsScreenTier()
@@ -245,8 +244,7 @@ struct App
             return;
         }
 
-        LOG(std::string(screen ? "screen" : "snapshot") + " capture + audio -> "
-            + path);
+        LOG(screen ? "screen" : "snapshot", " capture + audio -> ", path);
     }
 
     void stopRecording()
@@ -256,9 +254,9 @@ struct App
         recorder.stop().then(
             [this]
             {
-                LOG("recording finished: " + path + " (dropped "
-                    + std::to_string(recorder.droppedAudioFrames())
-                    + " audio frames)");
+                LOGF("recording finished: {} (dropped {} audio frames)",
+                     path,
+                     recorder.droppedAudioFrames());
                 Apps::quit();
             });
     }
@@ -269,14 +267,7 @@ struct App
     Video::VideoRecorder recorder;
     ToneDevice device {recorder, audio, clock};
 
-    WindowOptions options = []
-    {
-        auto o = WindowOptions();
-        o.width = 320;
-        o.height = 200;
-        return o;
-    }();
-    Window window {host, options};
+    Window window {host, {.width = 320, .height = 200}};
 
     bool started = false;
     bool stopping = false;
@@ -285,8 +276,9 @@ struct App
 
     Threads::DisplayLink link {[this] { tick(); }};
 };
+} // namespace RecordWithAudioDemo
 
-int main()
+EACP_DEMO(RecordWithAudio)
 {
     return eacp::Apps::run<App>();
 }

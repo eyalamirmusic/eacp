@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "../Pixels.h"
 
 #include <NanoTest/NanoTest.h>
 
@@ -196,8 +197,8 @@ auto tGradientIsLocal = test("DrawList/aGradientIsResolvedIntoTheListsOwnSpace")
     auto atPlain = first.gradient.toGradientSpace.apply({10.f, 0.f});
     auto atShifted = second.gradient.toGradientSpace.apply({40.f, 0.f});
 
-    check(std::abs(atPlain.x - 0.5f) < 1e-5f, "halfway along the ramp");
-    check(std::abs(atShifted.x - atPlain.x) < 1e-5f, "and so is the shifted one");
+    check(Maths::nearlyEqual(atPlain.x, 0.5f), "halfway along the ramp");
+    check(Maths::nearlyEqual(atShifted.x, atPlain.x), "and so is the shifted one");
 };
 
 auto tClearKeepsStorage = test("DrawList/rerecordingAllocatesNothing") = []
@@ -281,38 +282,18 @@ struct StackScene
 {
     StackScene()
     {
-        host.setBackgroundColour(Color::white());
-        host.setRootComponent(stack);
         host.setBounds({0.f, 0.f, 100.f, 40.f});
         host.resized();
     }
 
     eacp::Graphics::Image render()
     {
-        stack.repaint();
+        host.root.repaint();
         return host.renderToImage(host.backingScale());
     }
 
-    ComponentHost host;
-    Stack stack;
+    HostFor<Stack> host {HostOptions {.background = Color::white()}};
 };
-
-bool isRed(const Color& colour)
-{
-    return colour.r > 0.9f && colour.g < 0.1f && colour.b < 0.1f;
-}
-
-int countPixels(const eacp::Graphics::Image& image, bool (*matches)(const Color&))
-{
-    auto count = 0;
-
-    for (auto y = 0; y < image.height(); ++y)
-        for (auto x = 0; x < image.width(); ++x)
-            if (matches(image.at(x, y)))
-                ++count;
-
-    return count;
-}
 } // namespace
 
 auto tFillOverTextHidesIt = test("DrawPlayer/aFillIssuedAfterTextHidesIt") = []
@@ -321,12 +302,15 @@ auto tFillOverTextHidesIt = test("DrawPlayer/aFillIssuedAfterTextHidesIt") = []
         return;
 
     auto scene = StackScene {};
-    scene.stack.fillOverText = true;
+    scene.host.root.fillOverText = true;
 
     auto image = scene.render();
 
     check(image.isValid());
-    check(countPixels(image, [](const Color& c) { return !isRed(c); }) == 0,
+    auto isNotRed = [](const Color& c)
+    { return !isNearColor(c, Color::red(), 0.1f); };
+
+    check(countPixels(image, isNotRed) == 0,
           "the fill covers every glyph it was drawn over");
     check(scene.host.getLastRendererSwitchCount() == 1,
           "and the glyphs going out first is one break");
@@ -338,7 +322,7 @@ auto tTextOverFillShows = test("DrawPlayer/textIssuedAfterAFillStillDrawsOnTop")
         return;
 
     auto scene = StackScene {};
-    scene.stack.fillUnderText = true;
+    scene.host.root.fillUnderText = true;
 
     auto image = scene.render();
 
@@ -354,9 +338,9 @@ auto tTextBesideFillIsFree = test("DrawPlayer/textBesideAFillAddsNoBatchBreak") 
         return;
 
     auto scene = StackScene {};
-    scene.stack.textArea = {50.f, 0.f, 50.f, 40.f};
-    scene.stack.fillArea = {0.f, 0.f, 10.f, 10.f};
-    scene.stack.fillOverText = true;
+    scene.host.root.textArea = {50.f, 0.f, 50.f, 40.f};
+    scene.host.root.fillArea = {0.f, 0.f, 10.f, 10.f};
+    scene.host.root.fillOverText = true;
 
     auto image = scene.render();
 

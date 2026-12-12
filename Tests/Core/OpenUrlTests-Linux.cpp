@@ -8,9 +8,8 @@
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/FilesPlatform.h>
 
-#include <chrono>
+#include <fstream>
 #include <optional>
-#include <thread>
 
 #include <sys/stat.h>
 #include <unistd.h>
@@ -19,27 +18,7 @@ using namespace nano;
 
 namespace OpenUrlLinuxTests
 {
-struct ScopedPath
-{
-    explicit ScopedPath(const std::string& value)
-        : previous(eacp::getEnv("PATH"))
-    {
-        eacp::setEnv("PATH", value);
-    }
-
-    ~ScopedPath()
-    {
-        if (previous.has_value())
-            eacp::setEnv("PATH", *previous);
-        else
-            eacp::unsetEnv("PATH");
-    }
-
-    ScopedPath(const ScopedPath&) = delete;
-    ScopedPath& operator=(const ScopedPath&) = delete;
-
-    std::optional<std::string> previous;
-};
+using eacp::ScopedEnv;
 
 std::filesystem::path writeStubXdgOpen(const std::filesystem::path& dir)
 {
@@ -56,10 +35,9 @@ std::filesystem::path writeStubXdgOpen(const std::filesystem::path& dir)
 std::vector<std::string> recordedCalls(const std::filesystem::path& log)
 {
     auto lines = std::vector<std::string> {};
-    auto in = std::ifstream {log};
 
-    for (auto line = std::string {}; std::getline(in, line);)
-        lines.push_back(line);
+    eacp::Strings::forEachLine(
+        readTestFile(log), [&](std::string_view line) { lines.emplace_back(line); });
 
     return lines;
 }
@@ -112,17 +90,7 @@ ChildState xdgOpenChildren()
 template <typename Condition>
 bool waitFor(Condition condition)
 {
-    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds {5};
-
-    while (!condition())
-    {
-        if (std::chrono::steady_clock::now() > deadline)
-            return false;
-
-        std::this_thread::sleep_for(std::chrono::milliseconds {10});
-    }
-
-    return true;
+    return eacp::Time::waitUntil(condition, eacp::Time::MS {5000});
 }
 
 auto tOpenUrlLeavesNoZombies =
@@ -134,7 +102,7 @@ auto tOpenUrlLeavesNoZombies =
     constexpr auto calls = 3;
 
     {
-        auto path = ScopedPath {dir.string()};
+        auto path = ScopedEnv {"PATH", dir.string()};
 
         for (auto index = 0; index < calls; ++index)
             eacp::Apps::openExternalURL(url);
@@ -150,8 +118,6 @@ auto tOpenUrlLeavesNoZombies =
     auto children = xdgOpenChildren();
     check(children.zombies == 0);
     check(children.count == 0);
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tOpenFileLeavesNoZombies =
@@ -161,15 +127,13 @@ auto tOpenFileLeavesNoZombies =
     auto log = writeStubXdgOpen(dir);
 
     {
-        auto path = ScopedPath {dir.string()};
+        auto path = ScopedEnv {"PATH", dir.string()};
         check(eacp::Files::openWithSystem(eacp::FilePath {dir}));
     }
 
     check(waitFor([&] { return recordedCalls(log).size() == 1; }));
     waitFor([] { return xdgOpenChildren().count == 0; });
     check(xdgOpenChildren().count == 0);
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tOpenUrlHelperLaunches =
@@ -181,12 +145,12 @@ auto tOpenUrlHelperLaunches =
     auto log = writeStubXdgOpen(dir);
 
     {
-        auto path = ScopedPath {empty.string()};
+        auto path = ScopedEnv {"PATH", empty.string()};
         check(!eacp::Detail::openUrlWithSystem("https://example.com"));
     }
 
     {
-        auto path = ScopedPath {dir.string()};
+        auto path = ScopedEnv {"PATH", dir.string()};
         check(!eacp::Detail::openUrlWithSystem(""));
         check(eacp::Detail::openUrlWithSystem("https://example.com"));
     }
@@ -196,7 +160,5 @@ auto tOpenUrlHelperLaunches =
 
     waitFor([] { return xdgOpenChildren().count == 0; });
     check(xdgOpenChildren().count == 0);
-
-    std::filesystem::remove_all(dir);
 };
 } // namespace OpenUrlLinuxTests

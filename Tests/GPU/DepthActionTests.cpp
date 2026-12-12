@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 // RenderPassDescriptor::depthAction: whether the depth and stencil planes
@@ -54,30 +55,6 @@ constexpr auto viewHeight = 4;
 constexpr auto nearDepth = 0.25f;
 constexpr auto farDepth = 0.75f;
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace DepthActionTests
-
-EACP_SHADER_VALUE(DepthActionTests::QuadVertex, Float2)
-
-namespace DepthActionTests
-{
-namespace
-{
-// Counter-clockwise in clip space - the space setPosition writes, with y up -
-// so these are front faces under eacp's convention.
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 constexpr QuadVertex leftQuad[] = {
     {{-1.f, -1.f}},
     {{0.f, -1.f}},
@@ -125,11 +102,11 @@ struct DepthView final : GPUView
         setSampleCount(1);
         setDepth(true);
 
-        auto descriptor = RenderPipelineDescriptor {};
-        descriptor.sampleCount = sampleCount();
-        descriptor.depth = true;
-        descriptor.depthCompare = CompareFunction::Less;
-        descriptor.depthWrite = true;
+        auto descriptor =
+            RenderPipelineDescriptor {.sampleCount = sampleCount(),
+                                      .depth = true,
+                                      .depthCompare = CompareFunction::Less,
+                                      .depthWrite = true};
 
         nearQuad.depth = nearDepth;
         nearQuad.color = Array {0.f, 0.f, 1.f, 1.f};
@@ -177,9 +154,8 @@ struct StencilView final : GPUView
         setSampleCount(1);
         setStencil(true);
 
-        auto writerPipeline = RenderPipelineDescriptor {};
-        writerPipeline.sampleCount = sampleCount();
-        writerPipeline.stencil = true;
+        auto writerPipeline =
+            RenderPipelineDescriptor {.sampleCount = sampleCount(), .stencil = true};
         writerPipeline.stencilFront.pass = StencilOp::Replace;
         writerPipeline.stencilBack.pass = StencilOp::Replace;
 
@@ -188,9 +164,8 @@ struct StencilView final : GPUView
         writer.setVertices(leftQuad);
         writer.prepare(writerPipeline);
 
-        auto testerPipeline = RenderPipelineDescriptor {};
-        testerPipeline.sampleCount = sampleCount();
-        testerPipeline.stencil = true;
+        auto testerPipeline =
+            RenderPipelineDescriptor {.sampleCount = sampleCount(), .stencil = true};
         testerPipeline.stencilFront.compare = CompareFunction::Equal;
         testerPipeline.stencilBack.compare = CompareFunction::Equal;
 
@@ -228,32 +203,12 @@ struct StencilView final : GPUView
 
 Graphics::Color centrePixel(GPUView& view)
 {
-    view.setBounds({0.f, 0.f, (float) viewWidth, (float) viewHeight});
-
-    auto image = view.renderToImage(1.f);
-    check(image.isValid());
-
-    return image.at(viewWidth / 2, viewHeight / 2);
+    return snapshotPixel(view, viewWidth, viewHeight, viewWidth / 2, viewHeight / 2);
 }
 
 Graphics::Color leftPixel(GPUView& view)
 {
-    view.setBounds({0.f, 0.f, (float) viewWidth, (float) viewHeight});
-
-    auto image = view.renderToImage(1.f);
-    check(image.isValid());
-
-    return image.at(viewWidth / 4, viewHeight / 2);
-}
-
-bool isBlue(const Graphics::Color& color)
-{
-    return color.b > 0.5f && color.g < 0.5f;
-}
-
-bool isGreen(const Graphics::Color& color)
-{
-    return color.g > 0.5f && color.b < 0.5f;
+    return snapshotPixel(view, viewWidth, viewHeight, viewWidth / 4, viewHeight / 2);
 }
 
 Graphics::Color depthResult(const Suspension& suspension)

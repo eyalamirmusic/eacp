@@ -1,4 +1,7 @@
+#include "../Pixels.h"
 #include "Common.h"
+
+#include <algorithm>
 
 // The render side's ranged binds: a storage buffer read from part-way into its
 // resource, and the ranges no backend can take - a range naming no buffer, one
@@ -60,29 +63,35 @@ constexpr Vertex rightHalf[] = {
 
 constexpr std::uint32_t triangle[] = {0, 1, 2};
 
-// Records of four floats, so the offset is a multiple of the widest thing
-// either backend aligns a root descriptor to. Record zero is red and record one
-// is green: a bind that ignored the range's offset paints red where green was
+// Records of four floats, each starting on the device's storage-offset grid
+// (packed on Metal and D3D12, up to 256 bytes apart on Vulkan and WebGPU), so
+// the second one is a range every backend binds. Record zero is red and record one is
+// green: a bind that ignored the range's offset paints red where green was
 // asked for.
-constexpr float paletteValues[] = {0.9f, 0.1f, 0.1f, 0.f, 0.1f, 0.9f, 0.1f, 0.f};
+constexpr float redRecord[] = {0.9f, 0.1f, 0.1f, 0.f};
+constexpr float greenRecordValues[] = {0.1f, 0.9f, 0.1f, 0.f};
 constexpr auto recordBytes = 4 * (int) sizeof(float);
 
+int recordStride()
+{
+    return std::max(recordBytes, Device::shared().storageBufferOffsetAlignment());
+}
+
+Vector<float> paletteValues()
+{
+    const auto floatsPerRecord = recordStride() / (int) sizeof(float);
+    auto values = Vector<float>(2 * floatsPerRecord);
+
+    for (auto channel = 0; channel < 4; ++channel)
+    {
+        values[channel] = redRecord[channel];
+        values[floatsPerRecord + channel] = greenRecordValues[channel];
+    }
+
+    return values;
+}
+
 constexpr auto clearBlue = Graphics::Color {0.f, 0.f, 1.f, 1.f};
-
-bool isRed(const Graphics::Color& c)
-{
-    return c.r > 0.5f && c.g < 0.5f && c.b < 0.5f;
-}
-
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f && c.b < 0.5f;
-}
-
-bool isClear(const Graphics::Color& c)
-{
-    return c.b > 0.5f && c.r < 0.5f && c.g < 0.5f;
-}
 
 // Reads its colour out of record zero of whatever range it was bound over.
 struct PaletteShader final : ShaderProgram
@@ -119,9 +128,10 @@ struct FlatShader final : ShaderProgram
 struct PaletteView : GPUView
 {
     PaletteView()
-        : colors(Device::shared(),
-                 paletteValues,
-                 (int) sizeof(paletteValues),
+        : values(paletteValues())
+        , colors(Device::shared(),
+                 values.data(),
+                 (int) (sizeof(float) * values.size()),
                  BufferUsage::Storage)
     {
         setSampleCount(1);
@@ -129,8 +139,12 @@ struct PaletteView : GPUView
         shader.prepare(sampleCount());
     }
 
-    BufferRange greenRecord() const { return {&colors, recordBytes, recordBytes}; }
+    BufferRange greenRecord() const
+    {
+        return {&colors, recordStride(), recordBytes};
+    }
 
+    Vector<float> values;
     Buffer colors;
     PaletteShader shader;
 };
@@ -310,7 +324,7 @@ auto tVertexGuardsLeaveTheBind =
 
     check(image.isValid());
     check(isRed(image.at(8, 16)), "the triangle bound first is the one drawn");
-    check(isClear(image.at(24, 16)), "and nothing else was");
+    check(isBlue(image.at(24, 16)), "and nothing else was");
 };
 
 auto tIndexGuardsDrawNothing =
@@ -324,7 +338,7 @@ auto tIndexGuardsDrawNothing =
     auto image = view.renderToImage(1.f);
 
     check(image.isValid());
-    check(isClear(image.at(24, 16)), "no draw took an unbindable index range");
+    check(isBlue(image.at(24, 16)), "no draw took an unbindable index range");
     check(isGreen(image.at(8, 16)), "and the draw after them still happened");
 };
 } // namespace RenderBufferRangeTests

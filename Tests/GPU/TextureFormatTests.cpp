@@ -35,83 +35,22 @@ namespace
 constexpr auto targetSize = 4;
 constexpr auto texelCount = targetSize * targetSize;
 
-bool canTest()
+// A format the device refuses is skipped on the web, whose 16-bit unorm ones
+// need a feature not every adapter has. Every native backend must take them.
+bool canSample(TextureFormat format)
 {
-    return Device::shared().isValid();
+    return !Platform::isWeb() || Device::shared().supportsTextureFormat(format);
 }
 
-struct QuadVertex
+bool canRenderInto(TextureFormat format)
 {
-    float position[2];
-    float uv[2];
-};
-
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void runFrame(std::function<void(Frame&)> draw)
-{
-    auto view = FrameRunner {};
-    view.draw = std::move(draw);
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-    view.renderToImage(1.f);
+    return !Platform::isWeb() || Device::shared().supportsRenderTarget(format);
 }
 
 // ---------------------------------------------------------------------------
 // Shaders. The quad's uv runs 0..1 across the target; the integer readers
 // address texels by the fragment's own position instead.
 // ---------------------------------------------------------------------------
-
-constexpr auto mslSample = R"(
-#include <metal_stdlib>
-using namespace metal;
-
-struct VertexIn
-{
-    float2 position [[attribute(0)]];
-    float2 uv [[attribute(1)]];
-};
-
-struct VertexOut
-{
-    float4 position [[position]];
-    float2 uv;
-};
-
-vertex VertexOut vertexMain(VertexIn in [[stage_in]])
-{
-    VertexOut out;
-    out.position = float4(in.position, 0.0, 1.0);
-    out.uv = in.uv;
-    return out;
-}
-
-fragment float4 fragmentMain(VertexOut in [[stage_in]],
-                             texture2d<float> image [[texture(0)]],
-                             sampler imageSampler [[sampler(0)]])
-{
-    return image.sample(imageSampler, in.uv);
-}
-)";
 
 // The static sampler a TextureSampling picks is s<samplingIndex>: 0 for
 // Nearest and Clamp, 2 for Linear and Clamp.
@@ -120,7 +59,7 @@ std::string hlslSample(int samplerRegister)
     return R"(
 Texture2D image : register(t0);
 SamplerState imageSampler : register(s)"
-           + std::to_string(samplerRegister) + R"();
+           + Strings::toString(samplerRegister) + R"();
 
 struct VertexIn
 {
@@ -149,31 +88,12 @@ float4 fragmentMain(VertexOut input) : SV_Target
 )";
 }
 
-constexpr auto glslSample = R"(#version 450
-
-#ifdef EACP_VERTEX
-layout(location = 0) in vec2 attr0;
-layout(location = 1) in vec2 attr1;
-layout(location = 0) out vec2 uv;
-
-void main()
+ShaderTwins sampleTwins(int samplerRegister)
 {
-    gl_Position = vec4(attr0, 0.0, 1.0);
-    uv = attr1;
+    auto twins = shaderTwins("TextureFormat/sample");
+    twins.hlsl = hlslSample(samplerRegister);
+    return twins;
 }
-#endif
-
-#ifdef EACP_FRAGMENT
-layout(location = 0) in vec2 uv;
-layout(set = 0, binding = 8) uniform sampler2D image;
-layout(location = 0) out vec4 fragColor;
-
-void main()
-{
-    fragColor = texture(image, uv);
-}
-#endif
-)";
 
 // The integer readers: texel (x, y) of the source into pixel (x, y) of an
 // RGBA32Uint or RGBA32Sint target, every channel, missing ones included.
@@ -346,28 +266,75 @@ constexpr float flatColor[] = {0.25f, 0.5f, 0.75f, 1.f};
 constexpr std::int64_t flatUints[] = {7, 100, 200, 250};
 constexpr std::int64_t flatInts[] = {-7, 100, -100, 120};
 
+std::string wgslReadIntegers(const char* scalar)
+{
+    const auto type = std::string {scalar};
+
+    return R"(
+@group(0) @binding(17) var image: texture_2d<)"
+           + type + R"(>;
+
+@vertex fn vertexMain(@location(0) position: vec2f, @location(1) uv: vec2f)
+    -> @builtin(position) vec4f
+{
+    return vec4f(position, 0.0, 1.0);
+}
+
+@fragment fn fragmentMain(@builtin(position) position: vec4f)
+    -> @location(0) vec4<)"
+           + type + R"(>
+{
+    return textureLoad(image, vec2u(position.xy), 0);
+}
+)";
+}
+
+std::string wgslFlat(const char* type, const char* value)
+{
+    return std::string {R"(
+@vertex fn vertexMain(@location(0) position: vec2f, @location(1) uv: vec2f)
+    -> @builtin(position) vec4f
+{
+    return vec4f(position, 0.0, 1.0);
+}
+
+@fragment fn fragmentMain() -> @location(0) )"}
+           + type + R"(
+{
+    return )"
+           + value + R"(;
+}
+)";
+}
+
+ShaderLibrary makeLibrary(
+    ShaderTwins twins,
+    const std::source_location& location = std::source_location::current())
+{
+    auto source = nativeShaderSource(std::move(twins), location);
+    return Device::shared().makeShaderLibrary(
+        source.withVertex("vertexMain").withFragment("fragmentMain"));
+}
+
 ShaderLibrary makeLibrary(
     const std::string& msl,
     const std::string& hlsl,
     const std::string& glsl,
+    const std::string& wgsl,
     const std::source_location& location = std::source_location::current())
 {
-    auto source = nativeShaderSource(msl, hlsl, glsl, location);
-    return Device::shared().makeShaderLibrary(
-        source.withVertex("vertexMain").withFragment("fragmentMain"));
+    return makeLibrary(ShaderTwins {msl, hlsl, glsl, wgsl}, location);
 }
 
 RenderPipeline makePipeline(const ShaderLibrary& library,
                             PixelFormat format,
                             BlendMode blend = BlendMode::None)
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.colorFormat = format;
-    descriptor.blendMode = blend;
+    auto descriptor = RenderPipelineDescriptor {
+        .library = &library, .colorFormat = format, .blendMode = blend};
     descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
     descriptor.vertexLayout.attribute(VertexFormat::Float2, 8);
-    descriptor.vertexLayout.stride = sizeof(QuadVertex);
+    descriptor.vertexLayout.stride = sizeof(TexturedQuadVertex);
 
     return Device::shared().makeRenderPipeline(descriptor);
 }
@@ -378,11 +345,10 @@ Texture makeTexture(TextureFormat format,
                     const void* pixels,
                     bool renderTarget = false)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = width;
-    descriptor.height = height;
-    descriptor.format = format;
-    descriptor.renderTarget = renderTarget;
+    auto descriptor = TextureDescriptor {.width = width,
+                                         .height = height,
+                                         .format = format,
+                                         .renderTarget = renderTarget};
 
     return Device::shared().makeTexture(descriptor, pixels);
 }
@@ -398,7 +364,7 @@ Vector<std::uint8_t> drawInto(const RenderPipeline& pipeline,
                               int draws = 1)
 {
     auto target = makeTexture(targetFormat, width, height, nullptr, true);
-    auto quad = Device::shared().makeBuffer(fullQuad, sizeof(fullQuad));
+    auto quad = Device::shared().makeBuffer(fullTexturedQuad, sizeof(fullTexturedQuad));
 
     auto bytes = Vector<std::uint8_t> {};
 
@@ -433,7 +399,7 @@ float floatAt(const Vector<std::uint8_t>& bytes, int texel, int channel)
 
 bool near(double value, double expected, double tolerance)
 {
-    return std::fabs(value - expected) <= tolerance;
+    return Maths::nearlyEqual(value, expected, tolerance);
 }
 
 double srgbToLinear(double encoded)
@@ -709,11 +675,14 @@ auto tFormatTraits = test("Formats/everyFormatDescribesItself") = []
 
 auto tFormatRoundTrip = test("Formats/everyNewFormatUploadsAndReadsBack") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     for (const auto format: newUncompressed)
     {
+        if (!canSample(format))
+            continue;
+
         const auto stride = bytesPerPixel(format);
         auto bytes = Vector<std::uint8_t> {};
 
@@ -732,6 +701,9 @@ auto tFormatRoundTrip = test("Formats/everyNewFormatUploadsAndReadsBack") = []
 
         for (const auto renderTarget: {false, true})
         {
+            if (renderTarget && !canRenderInto(format))
+                continue;
+
             auto texture = makeTexture(format,
                                        targetSize,
                                        targetSize,
@@ -758,10 +730,10 @@ auto tFormatRoundTrip = test("Formats/everyNewFormatUploadsAndReadsBack") = []
 
 auto tFormatSrgbSample = test("Formats/srgbIsDecodedWhenSampled") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
-    auto library = makeLibrary(mslSample, hlslSample(0), glslSample);
+    auto library = makeLibrary(sampleTwins(0));
     auto pipeline = makePipeline(library, PixelFormat::RGBA32Float);
 
     constexpr std::uint8_t texel[] = {0, 128, 255, 64};
@@ -800,13 +772,13 @@ auto tFormatSrgbSample = test("Formats/srgbIsDecodedWhenSampled") = []
 
 auto tFormatSrgbFilter = test("Formats/srgbIsDecodedBeforeTheFilter") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     // Halfway between a black texel and a white one: 0.5 when the sampler
     // decodes each texel and then filters, which is the rule, and 0.214 when
     // it filters the code values and decodes the mean.
-    auto library = makeLibrary(mslSample, hlslSample(2), glslSample);
+    auto library = makeLibrary(sampleTwins(2));
     auto pipeline = makePipeline(library, PixelFormat::RGBA32Float);
 
     constexpr std::uint8_t pixels[] = {0, 0, 0, 255, 255, 255, 255, 255};
@@ -828,10 +800,10 @@ auto tFormatSrgbFilter = test("Formats/srgbIsDecodedBeforeTheFilter") = []
 
 auto tFormatPackedSample = test("Formats/sixteenBitAndPackedFormatsSample") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
-    auto library = makeLibrary(mslSample, hlslSample(0), glslSample);
+    auto library = makeLibrary(sampleTwins(0));
     auto pipeline = makePipeline(library, PixelFormat::RGBA32Float);
 
     struct Case
@@ -868,6 +840,9 @@ auto tFormatPackedSample = test("Formats/sixteenBitAndPackedFormatsSample") = []
 
     for (const auto& item: cases)
     {
+        if (!canSample(item.format))
+            continue;
+
         const auto stride = bytesPerPixel(item.format);
         auto pixels = Vector<std::uint8_t> {};
 
@@ -895,13 +870,17 @@ auto tFormatPackedSample = test("Formats/sixteenBitAndPackedFormatsSample") = []
 
 auto tFormatIntegerRead = test("Formats/integerFormatsReadAsIntegers") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
-    auto uintLibrary = makeLibrary(
-        mslReadIntegers("uint"), hlslReadIntegers("uint"), glslReadIntegers("u"));
-    auto intLibrary = makeLibrary(
-        mslReadIntegers("int"), hlslReadIntegers("int"), glslReadIntegers("i"));
+    auto uintLibrary = makeLibrary(mslReadIntegers("uint"),
+                                   hlslReadIntegers("uint"),
+                                   glslReadIntegers("u"),
+                                   wgslReadIntegers("u32"));
+    auto intLibrary = makeLibrary(mslReadIntegers("int"),
+                                  hlslReadIntegers("int"),
+                                  glslReadIntegers("i"),
+                                  wgslReadIntegers("i32"));
 
     auto uintPipeline = makePipeline(uintLibrary, PixelFormat::RGBA32Uint);
     auto intPipeline = makePipeline(intLibrary, PixelFormat::RGBA32Sint);
@@ -959,15 +938,19 @@ auto tFormatIntegerRead = test("Formats/integerFormatsReadAsIntegers") = []
 
 auto tFormatFloatTargets = test("Formats/aPassDrawsIntoEachNewFloatFormat") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto library = makeLibrary(mslFlat("float4", "float4(0.25, 0.5, 0.75, 1.0)"),
                                hlslFlat("float4", "float4(0.25, 0.5, 0.75, 1.0)"),
-                               glslFlat("vec4", "vec4(0.25, 0.5, 0.75, 1.0)"));
+                               glslFlat("vec4", "vec4(0.25, 0.5, 0.75, 1.0)"),
+                               wgslFlat("vec4f", "vec4f(0.25, 0.5, 0.75, 1.0)"));
 
     for (const auto format: floatTargets)
     {
+        if (!canRenderInto(format))
+            continue;
+
         auto pipeline = makePipeline(library, pixelFormatFor(format));
         check(pipeline.isValid());
 
@@ -998,7 +981,7 @@ auto tFormatFloatTargets = test("Formats/aPassDrawsIntoEachNewFloatFormat") = []
 
 auto tFormatSrgbBlend = test("Formats/srgbTargetsBlendInLinearLight") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     // Two additive draws of 0.25 over a clear of 0: 0.5 in light, stored as
@@ -1006,7 +989,8 @@ auto tFormatSrgbBlend = test("Formats/srgbTargetsBlendInLinearLight") = []
     // it 137 + 137.
     auto library = makeLibrary(mslFlat("float4", "float4(0.25, 0.25, 0.25, 1.0)"),
                                hlslFlat("float4", "float4(0.25, 0.25, 0.25, 1.0)"),
-                               glslFlat("vec4", "vec4(0.25, 0.25, 0.25, 1.0)"));
+                               glslFlat("vec4", "vec4(0.25, 0.25, 0.25, 1.0)"),
+                               wgslFlat("vec4f", "vec4f(0.25, 0.25, 0.25, 1.0)"));
 
     auto pipeline =
         makePipeline(library, PixelFormat::RGBA8UnormSrgb, BlendMode::Additive);
@@ -1030,15 +1014,17 @@ auto tFormatSrgbBlend = test("Formats/srgbTargetsBlendInLinearLight") = []
 
 auto tFormatIntegerTargets = test("Formats/aPassWritesEachIntegerFormat") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto uintLibrary = makeLibrary(mslFlat("uint4", "uint4(7, 100, 200, 250)"),
                                    hlslFlat("uint4", "uint4(7, 100, 200, 250)"),
-                                   glslFlat("uvec4", "uvec4(7u, 100u, 200u, 250u)"));
+                                   glslFlat("uvec4", "uvec4(7u, 100u, 200u, 250u)"),
+                                   wgslFlat("vec4u", "vec4u(7u, 100u, 200u, 250u)"));
     auto intLibrary = makeLibrary(mslFlat("int4", "int4(-7, 100, -100, 120)"),
                                   hlslFlat("int4", "int4(-7, 100, -100, 120)"),
-                                  glslFlat("ivec4", "ivec4(-7, 100, -100, 120)"));
+                                  glslFlat("ivec4", "ivec4(-7, 100, -100, 120)"),
+                                  wgslFlat("vec4i", "vec4i(-7, 100, -100, 120)"));
 
     for (const auto format: integerFormats)
     {
@@ -1068,32 +1054,6 @@ auto tFormatIntegerTargets = test("Formats/aPassWritesEachIntegerFormat") = []
 
 namespace
 {
-constexpr auto mslKernelFloats = R"(
-#include <metal_stdlib>
-using namespace metal;
-
-kernel void computeMain(texture2d<float, access::write> target [[texture(0)]],
-                        uint2 gid [[thread_position_in_grid]])
-{
-    if (gid.x < target.get_width() && gid.y < target.get_height())
-        target.write(float4(0.25, 0.5, 0.75, 1.0), gid);
-}
-)";
-
-constexpr auto hlslKernelFloats = R"(
-RWTexture2D<float4> target : register(u8);
-
-[numthreads(8, 8, 1)]
-void computeMain(uint3 gid : SV_DispatchThreadID)
-{
-    uint width, height;
-    target.GetDimensions(width, height);
-
-    if (gid.x < width && gid.y < height)
-        target[gid.xy] = float4(0.25, 0.5, 0.75, 1.0);
-}
-)";
-
 std::string mslKernelIntegers(const char* type, const char* value)
 {
     return std::string {R"(
@@ -1149,59 +1109,87 @@ void main()
 )";
 }
 
+std::string wgslKernel(const char* format, const char* value)
+{
+    return std::string {R"(
+@group(0) @binding(17) var image: texture_storage_2d<)"}
+           + format + R"(, write>;
+
+@compute @workgroup_size(8, 8)
+fn computeMain(@builtin(global_invocation_id) gid: vec3u)
+{
+    let size = textureDimensions(image);
+
+    if (gid.x < size.x && gid.y < size.y)
+    {
+        textureStore(image, gid.xy, )"
+           + value + R"();
+    }
+}
+)";
+}
+
 struct KernelFormat
 {
     TextureFormat format;
     const char* qualifier;
+    const char* wgslFormat;
 };
 
 constexpr KernelFormat kernelFloatFormats[] = {
-    {TextureFormat::RG16Unorm, "rg16"},
-    {TextureFormat::RGBA16Unorm, "rgba16"},
-    {TextureFormat::RGB10A2Unorm, "rgb10_a2"},
-    {TextureFormat::RG11B10Float, "r11f_g11f_b10f"},
+    {TextureFormat::RG16Unorm, "rg16", "rg16unorm"},
+    {TextureFormat::RGBA16Unorm, "rgba16", "rgba16unorm"},
+    {TextureFormat::RGB10A2Unorm, "rgb10_a2", "rgb10a2unorm"},
+    {TextureFormat::RG11B10Float, "r11f_g11f_b10f", "rg11b10ufloat"},
 };
 
 constexpr KernelFormat kernelIntegerFormats[] = {
-    {TextureFormat::R8Uint, "r8ui"},
-    {TextureFormat::RG8Uint, "rg8ui"},
-    {TextureFormat::RGBA8Uint, "rgba8ui"},
-    {TextureFormat::R16Uint, "r16ui"},
-    {TextureFormat::RG16Uint, "rg16ui"},
-    {TextureFormat::RGBA16Uint, "rgba16ui"},
-    {TextureFormat::RG32Uint, "rg32ui"},
-    {TextureFormat::RGBA32Uint, "rgba32ui"},
-    {TextureFormat::R8Sint, "r8i"},
-    {TextureFormat::RG8Sint, "rg8i"},
-    {TextureFormat::RGBA8Sint, "rgba8i"},
-    {TextureFormat::R16Sint, "r16i"},
-    {TextureFormat::RG16Sint, "rg16i"},
-    {TextureFormat::RGBA16Sint, "rgba16i"},
-    {TextureFormat::R32Sint, "r32i"},
-    {TextureFormat::RG32Sint, "rg32i"},
-    {TextureFormat::RGBA32Sint, "rgba32i"},
+    {TextureFormat::R8Uint, "r8ui", "r8uint"},
+    {TextureFormat::RG8Uint, "rg8ui", "rg8uint"},
+    {TextureFormat::RGBA8Uint, "rgba8ui", "rgba8uint"},
+    {TextureFormat::R16Uint, "r16ui", "r16uint"},
+    {TextureFormat::RG16Uint, "rg16ui", "rg16uint"},
+    {TextureFormat::RGBA16Uint, "rgba16ui", "rgba16uint"},
+    {TextureFormat::RG32Uint, "rg32ui", "rg32uint"},
+    {TextureFormat::RGBA32Uint, "rgba32ui", "rgba32uint"},
+    {TextureFormat::R8Sint, "r8i", "r8sint"},
+    {TextureFormat::RG8Sint, "rg8i", "rg8sint"},
+    {TextureFormat::RGBA8Sint, "rgba8i", "rgba8sint"},
+    {TextureFormat::R16Sint, "r16i", "r16sint"},
+    {TextureFormat::RG16Sint, "rg16i", "rg16sint"},
+    {TextureFormat::RGBA16Sint, "rgba16i", "rgba16sint"},
+    {TextureFormat::R32Sint, "r32i", "r32sint"},
+    {TextureFormat::RG32Sint, "rg32i", "rg32sint"},
+    {TextureFormat::RGBA32Sint, "rgba32i", "rgba32sint"},
 };
 
 ComputePipeline makeKernel(
-    const std::string& msl,
-    const std::string& hlsl,
-    const std::string& glsl,
+    ShaderTwins twins,
     const std::source_location& location = std::source_location::current())
 {
-    auto source = nativeComputeShaderSource(msl, hlsl, glsl, location)
+    auto source = nativeComputeShaderSource(std::move(twins), location)
                       .withCompute("computeMain");
     auto library = Device::shared().makeShaderLibrary(source);
     return Device::shared().makeComputePipeline(library);
 }
 
+ComputePipeline makeKernel(
+    const std::string& msl,
+    const std::string& hlsl,
+    const std::string& glsl,
+    const std::string& wgsl,
+    const std::source_location& location = std::source_location::current())
+{
+    return makeKernel(ShaderTwins {msl, hlsl, glsl, wgsl}, location);
+}
+
 Vector<std::uint8_t> writeWithKernel(const ComputePipeline& pipeline,
                                      TextureFormat format)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = format;
-    descriptor.computeWrite = true;
+    auto descriptor = TextureDescriptor {.width = targetSize,
+                                         .height = targetSize,
+                                         .format = format,
+                                         .computeWrite = true};
 
     auto texture = Device::shared().makeTexture(descriptor);
     auto bytes = Vector<std::uint8_t> {};
@@ -1227,7 +1215,7 @@ Vector<std::uint8_t> writeWithKernel(const ComputePipeline& pipeline,
 auto tFormatKernelAnswers =
     test("Formats/theDeviceSaysWhichNewFormatsAKernelWrites") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto& device = Device::shared();
@@ -1270,9 +1258,56 @@ auto tFormatKernelAnswers =
     }
 };
 
+auto tFormatDeviceAnswers = test("Formats/theDeviceSaysWhichFormatsItTakes") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto& device = Device::shared();
+
+    for (auto value = 0; value <= (int) lastFormat; ++value)
+    {
+        const auto format = (TextureFormat) value;
+
+        if (device.supportsRenderTarget(format))
+        {
+            check(isRenderableFormat(format));
+            check(device.supportsTextureFormat(format));
+        }
+
+        if (device.supportsComputeWrite(format))
+            check(device.supportsTextureFormat(format));
+
+        if (isCompressedFormat(format) && !device.supportsBlockCompression())
+            check(!device.supportsTextureFormat(format));
+
+        if constexpr (Platform::isApple())
+        {
+            if (!isCompressedFormat(format))
+                check(device.supportsTextureFormat(format));
+
+            if (isRenderableFormat(format))
+                check(device.supportsRenderTarget(format));
+        }
+    }
+
+    for (const auto format: {TextureFormat::RGBA8Unorm,
+                             TextureFormat::BGRA8Unorm,
+                             TextureFormat::RGBA16Float,
+                             TextureFormat::RGB10A2Unorm})
+    {
+        check(device.supportsTextureFormat(format));
+        check(device.supportsRenderTarget(format));
+    }
+
+    check(device.supportsTextureFormat(TextureFormat::RG11B10Float));
+    check(device.supportsTextureFormat(TextureFormat::RGB9E5Float));
+    check(!device.supportsRenderTarget(TextureFormat::RGB9E5Float));
+};
+
 auto tFormatKernelWrites = test("Formats/aKernelWritesTheNewFormats") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     for (const auto& written: kernelFloatFormats)
@@ -1280,10 +1315,10 @@ auto tFormatKernelWrites = test("Formats/aKernelWritesTheNewFormats") = []
         if (!Device::shared().supportsComputeWrite(written.format))
             continue;
 
-        auto pipeline = makeKernel(
-            mslKernelFloats,
-            hlslKernelFloats,
-            glslKernel(written.qualifier, "", "vec4(0.25, 0.5, 0.75, 1.0)"));
+        auto twins = shaderTwins("TextureFormat/kernelFloats");
+        twins.glsl = glslKernel(written.qualifier, "", "vec4(0.25, 0.5, 0.75, 1.0)");
+        twins.wgsl = wgslKernel(written.wgslFormat, "vec4f(0.25, 0.5, 0.75, 1.0)");
+        auto pipeline = makeKernel(twins);
 
         const auto out = writeWithKernel(pipeline, written.format);
         const auto stride = bytesPerPixel(written.format);
@@ -1311,16 +1346,18 @@ auto tFormatKernelWrites = test("Formats/aKernelWritesTheNewFormats") = []
 
         auto pipeline =
             signedFormat
-                ? makeKernel(mslKernelIntegers("int", "int4(-7, 100, -100, 120)"),
-                             hlslKernelIntegers("int", "int4(-7, 100, -100, 120)"),
-                             glslKernel(written.qualifier,
-                                        "i",
-                                        "ivec4(-7, 100, -100, 120)"))
-                : makeKernel(mslKernelIntegers("uint", "uint4(7, 100, 200, 250)"),
-                             hlslKernelIntegers("uint", "uint4(7, 100, 200, 250)"),
-                             glslKernel(written.qualifier,
-                                        "u",
-                                        "uvec4(7u, 100u, 200u, 250u)"));
+                ? makeKernel(
+                      mslKernelIntegers("int", "int4(-7, 100, -100, 120)"),
+                      hlslKernelIntegers("int", "int4(-7, 100, -100, 120)"),
+                      glslKernel(
+                          written.qualifier, "i", "ivec4(-7, 100, -100, 120)"),
+                      wgslKernel(written.wgslFormat, "vec4i(-7, 100, -100, 120)"))
+                : makeKernel(
+                      mslKernelIntegers("uint", "uint4(7, 100, 200, 250)"),
+                      hlslKernelIntegers("uint", "uint4(7, 100, 200, 250)"),
+                      glslKernel(
+                          written.qualifier, "u", "uvec4(7u, 100u, 200u, 250u)"),
+                      wgslKernel(written.wgslFormat, "vec4u(7u, 100u, 200u, 250u)"));
 
         const auto out = writeWithKernel(pipeline, written.format);
         const auto stride = bytesPerPixel(written.format);
@@ -1428,10 +1465,10 @@ void writeBC7(std::uint8_t* block)
 
 auto tFormatBlocks = test("Formats/theNewBlockFormatsDecode") = []
 {
-    if (!canTest() || !Device::shared().supportsBlockCompression())
+    if (!hasDevice() || !Device::shared().supportsBlockCompression())
         return;
 
-    auto library = makeLibrary(mslSample, hlslSample(0), glslSample);
+    auto library = makeLibrary(sampleTwins(0));
     auto pipeline = makePipeline(library, PixelFormat::RGBA32Float);
 
     // BC4 unsigned: 200 on the first row, 100 below it.
@@ -1682,7 +1719,7 @@ auto tFormatCpuChains = test("Formats/theCpuChainAveragesTheNewFormats") = []
 auto tFormatGpuSrgbChain =
     test("Formats/theGpuChainOfAnSrgbTextureAveragesLight") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     // Through `mipmapped` (the CPU chain) and through generateMipmaps (the
@@ -1698,11 +1735,10 @@ auto tFormatGpuSrgbChain =
 
     const auto expected = (int) std::lround(linearToSrgb(0.5) * 255.0);
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 2;
-    descriptor.format = TextureFormat::RGBA8UnormSrgb;
-    descriptor.mipmapped = true;
+    auto descriptor = TextureDescriptor {.width = 2,
+                                         .height = 2,
+                                         .format = TextureFormat::RGBA8UnormSrgb,
+                                         .mipmapped = true};
 
     auto cpu = Device::shared().makeTexture(descriptor, pixels.data());
     check(cpu.isValid() && cpu.mipLevels() == 2);
@@ -1800,7 +1836,7 @@ const std::uint32_t rgb9e5Texels[] = {
 auto tFormatSharedExponentRoundTrip =
     test("Formats/rgb9e5UploadsReadsBackAndIsNoTarget") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto bytes = Vector<std::uint8_t> {};
@@ -1840,11 +1876,10 @@ auto tFormatSharedExponentRoundTrip =
                TextureFormat::RGB9E5Float, targetSize, targetSize, nullptr, true)
                .isValid());
 
-    auto written = TextureDescriptor {};
-    written.width = targetSize;
-    written.height = targetSize;
-    written.format = TextureFormat::RGB9E5Float;
-    written.computeWrite = true;
+    auto written = TextureDescriptor {.width = targetSize,
+                                      .height = targetSize,
+                                      .format = TextureFormat::RGB9E5Float,
+                                      .computeWrite = true};
     check(!Device::shared().makeTexture(written).isValid());
 
     check(!Device::shared().supportsComputeWrite(TextureFormat::RGB9E5Float));
@@ -1853,10 +1888,10 @@ auto tFormatSharedExponentRoundTrip =
 
 auto tFormatSharedExponentSample = test("Formats/rgb9e5SamplesAsItsDecode") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
-    auto library = makeLibrary(mslSample, hlslSample(0), glslSample);
+    auto library = makeLibrary(sampleTwins(0));
     auto pipeline = makePipeline(library, PixelFormat::RGBA32Float);
 
     auto pixels = Vector<std::uint8_t> {};
@@ -1933,7 +1968,7 @@ auto tFormatSharedExponentChain =
         }
     }
 
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     // Through `mipmapped`: a 2x2 of the first two texels twice over keeps the
@@ -1941,11 +1976,10 @@ auto tFormatSharedExponentChain =
     const std::uint32_t pixels[] = {
         rgb9e5Texels[0], rgb9e5Texels[1], rgb9e5Texels[1], rgb9e5Texels[0]};
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 2;
-    descriptor.format = TextureFormat::RGB9E5Float;
-    descriptor.mipmapped = true;
+    auto descriptor = TextureDescriptor {.width = 2,
+                                         .height = 2,
+                                         .format = TextureFormat::RGB9E5Float,
+                                         .mipmapped = true};
 
     auto texture = Device::shared().makeTexture(descriptor, pixels);
     check(texture.isValid() && texture.mipLevels() == 2);

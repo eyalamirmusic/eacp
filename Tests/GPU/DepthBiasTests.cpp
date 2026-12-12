@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <array>
@@ -28,20 +29,20 @@ namespace
 constexpr auto viewWidth = 8;
 constexpr auto viewHeight = 4;
 
-struct QuadVertex
+struct DepthQuadVertex
 {
     float position[3];
 };
 } // namespace
 } // namespace DepthBiasTests
 
-EACP_SHADER_VALUE(DepthBiasTests::QuadVertex, Float3)
+EACP_SHADER_VALUE(DepthBiasTests::DepthQuadVertex, Float3)
 
 namespace DepthBiasTests
 {
 namespace
 {
-using Quad = std::array<QuadVertex, 6>;
+using Quad = std::array<DepthQuadVertex, 6>;
 
 // Counter-clockwise in clip space, z running linearly from left to right.
 constexpr Quad quadFrom(float leftDepth, float rightDepth)
@@ -71,7 +72,7 @@ struct FlatShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
+        auto position = vertexInput(&DepthQuadVertex::position);
 
         setPosition(float4(position, 1.f));
         setFragment(color);
@@ -119,12 +120,10 @@ struct BiasView final : GPUView
 
     RenderPipelineDescriptor describe(const DepthBias& bias) const
     {
-        auto descriptor = RenderPipelineDescriptor {};
-        descriptor.sampleCount = 1;
-        descriptor.depth = true;
-        descriptor.depthCompare = scene.compare;
-        descriptor.depthBias = bias;
-        return descriptor;
+        return {.sampleCount = 1,
+                .depth = true,
+                .depthCompare = scene.compare,
+                .depthBias = bias};
     }
 
     void render(Frame& frame) override
@@ -148,27 +147,12 @@ struct BiasView final : GPUView
     FlatShader probe;
 };
 
-bool isRed(const Graphics::Color& c)
-{
-    return c.r > 0.5f && c.g < 0.5f && c.b < 0.5f;
-}
-
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f && c.b < 0.5f;
-}
-
 Graphics::Color centreOf(const Scene& scene)
 {
     auto view = BiasView {scene};
     check(view.hasDepth());
 
-    view.setBounds({0.f, 0.f, (float) viewWidth, (float) viewHeight});
-
-    auto image = view.renderToImage(1.f);
-    check(image.isValid());
-
-    return image.at(viewWidth / 2, viewHeight / 2);
+    return snapshotPixel(view, viewWidth, viewHeight, viewWidth / 2, viewHeight / 2);
 }
 
 bool probeWins(const Scene& scene)
@@ -300,8 +284,7 @@ auto tClamp = test("DepthBias/aClampCapsTheBias") = []
 // built with none.
 auto tIgnoredWithoutDepth = test("DepthBias/isIgnoredWithoutDepth") = []
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.depthBias = {8.f, 2.f, 0.5f};
+    auto descriptor = RenderPipelineDescriptor {.depthBias = {8.f, 2.f, 0.5f}};
 
     check(appliedDepthBias(descriptor).isNone());
 

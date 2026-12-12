@@ -115,9 +115,11 @@ void checkWithin(const std::string& what,
         placement);
 
     check(errors.maxAbs <= tolerance.maxAbs,
-          what + " under " + nameOf(tolerance.units) + ": max abs error "
-              + std::to_string(errors.maxAbs) + " exceeds "
-              + std::to_string(tolerance.maxAbs));
+          eacp::Strings::format("{} under {}: max abs error {} exceeds {}",
+                                what,
+                                nameOf(tolerance.units),
+                                errors.maxAbs,
+                                tolerance.maxAbs));
 }
 
 void checkAttention(bool causal)
@@ -213,7 +215,7 @@ ArgmaxCase logitsCase(const std::string& name,
 
 Vector<float> suppressing(int vocabulary, const Vector<int>& tokens)
 {
-    auto suppress = TestPrograms::zeros(vocabulary);
+    auto suppress = Vector<float>(vocabulary);
 
     for (auto token: tokens)
         suppress[token] = -INFINITY;
@@ -244,10 +246,10 @@ int lastTied(int vocabulary)
 Vector<ArgmaxCase> logitsCases(int vocabulary)
 {
     auto cases = Vector<ArgmaxCase> {};
-    auto none = TestPrograms::zeros(vocabulary);
+    auto none = Vector<float>(vocabulary);
 
     for (auto seed: {71u, 72u, 73u, 74u})
-        cases.add(logitsCase("seed " + std::to_string(seed),
+        cases.add(logitsCase(eacp::Strings::concat("seed ", seed),
                              TestPrograms::seededValues(vocabulary, seed, 4.0f),
                              none));
 
@@ -312,7 +314,7 @@ ArgmaxCase projectedCase(const std::string& name,
                          int column,
                          const Vector<float>& suppress)
 {
-    auto x = TestPrograms::zeros(net.width);
+    auto x = Vector<float>(net.width);
     x[column] = 1.0f;
 
     auto inputs = Inputs {};
@@ -327,11 +329,11 @@ Vector<ArgmaxCase> projectedCases(const TestPrograms::ProjectedArgmax& net)
 {
     auto cases = Vector<ArgmaxCase> {};
     auto vocabulary = net.vocabulary;
-    auto none = TestPrograms::zeros(vocabulary);
+    auto none = Vector<float>(vocabulary);
 
     for (auto column: {0, 5, 200, net.width - 1})
-        cases.add(
-            projectedCase("column " + std::to_string(column), net, column, none));
+        cases.add(projectedCase(
+            eacp::Strings::concat("column ", column), net, column, none));
 
     auto top = projectedCase("", net, 7, none).expected;
     cases.add(projectedCase(
@@ -380,9 +382,13 @@ void checkArgmax(const std::string& what,
 
             auto token = (int) outputs["token"].toFloats()[0];
             check(token == entry.expected,
-                  what + ", " + entry.name + ", under " + nameOf(units) + ": token "
-                      + std::to_string(token) + " where the reference is "
-                      + std::to_string(entry.expected));
+                  eacp::Strings::format(
+                      "{}, {}, under {}: token {} where the reference is {}",
+                      what,
+                      entry.name,
+                      nameOf(units),
+                      token,
+                      entry.expected));
         }
 
         LOG(what, " [", nameOf(units), "] placed ", placementOf(model));
@@ -446,8 +452,7 @@ void checkMaskedAttention(int keys, bool projected, const Tolerances& tolerances
         auto allowed = TestPrograms::prefixMask(keys, prefix);
 
         auto entry = PrefixCase {};
-        entry.what = label + " over " + std::to_string(prefix) + " of "
-                     + std::to_string(keys);
+        entry.what = eacp::Strings::format("{} over {} of {}", label, prefix, keys);
         entry.prefix = prefix;
         entry.inputs["q"] = arrayOf(q, net.queryShape(), DType::float16);
         entry.inputs["k"] = arrayOf(maskedK, net.cacheShape(), DType::float16);
@@ -632,7 +637,7 @@ auto tArgmaxMatchesReference =
         return;
 
     for (auto vocabulary: {64, 51864})
-        checkArgmax("argmax over " + std::to_string(vocabulary),
+        checkArgmax(eacp::Strings::concat("argmax over ", vocabulary),
                     TestPrograms::suppressedArgmax(vocabulary),
                     logitsCases(vocabulary),
                     cpuAndAll);
@@ -779,7 +784,7 @@ auto tEnumeratedOnTheCpu =
     check(cpuOnly.isLoaded() == enumeratedShapesRunOnTheCpu());
 
     if (!refused.ok)
-        check(refused.error.find("enumerated") != std::string::npos, refused.error);
+        check(eacp::Strings::contains(refused.error, "enumerated"), refused.error);
 
     auto withGpu = Model {};
     auto allowed = withGpu.load(package, optionsFor(ComputeUnits::cpuAndGPU, cache));
@@ -811,7 +816,7 @@ auto tMissingInputFails = test("MLPrograms/aMissingInputFailsWithAMessage") = []
     auto outputs = Outputs {};
     auto result = model.predict({}, outputs);
     check(!result.ok);
-    check(result.error.find("input x") != std::string::npos, result.error);
+    check(eacp::Strings::contains(result.error, "input x"), result.error);
 };
 
 auto tUnloadedModelFails = test("MLPrograms/anUnloadedModelRefusesToPredict") = []

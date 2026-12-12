@@ -62,7 +62,7 @@ auto tCanonicalResolvesDots = test("Files/canonical resolves . and .. segments")
 
     check(result.isAbsolute());
     check(result == tree.stdCanonical(tree.file()));
-    check(result.str().find("..") == std::string::npos);
+    check(!eacp::Strings::contains(result.str(), ".."));
     check(eacp::Files::canonical(tree.dir() / "sub" / "..")
           == tree.stdCanonical(tree.dir()));
 };

@@ -5,6 +5,8 @@
 #include <eacp/UI/Render/GradientRamps.h>
 #include <eacp/UI/Render/ShapeBatch.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -16,6 +18,8 @@
 // touchEnded. The corner line counts them and prints the safe-area insets, and
 // keeps clear of them. On a desktop the mouse is one finger.
 
+namespace TouchDemoDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -107,11 +111,8 @@ struct TouchView final : GPU::GPUView
 
     Finger* find(int id)
     {
-        for (auto& finger: fingers)
-            if (finger.id == id)
-                return &finger;
-
-        return nullptr;
+        return fingers.findIf([id](const Finger& finger)
+                              { return finger.id == id; });
     }
 
     void lift(int id)
@@ -219,18 +220,15 @@ struct TouchView final : GPU::GPUView
 
 WindowOptions windowOptions()
 {
-    auto options = WindowOptions {};
-
-    options.width = 900;
-    options.height = 600;
-    options.title = "Touch Demo";
-    options.backgroundColor = background;
-
-    return options;
+    return {.title = "Touch Demo",
+            .width = 900,
+            .height = 600,
+            .backgroundColor = background};
 }
 } // namespace
+} // namespace TouchDemoDemo
 
-int main()
+EACP_DEMO(TouchDemo)
 {
     return runWindowedApp<TouchView>(windowOptions());
 }

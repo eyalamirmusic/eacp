@@ -12,7 +12,8 @@
 // whole target, or its left half (16 x 32 = 512 pixels). A count is exact where
 // Device::supportsOcclusionSampleCounts() says so, and only non-zero elsewhere.
 //
-// Self-skips without a device.
+// Self-skips without a device, and where Device::supportsOcclusionQueries()
+// says no (the web, whose occlusion query sets are not wired up yet).
 
 using namespace nano;
 using namespace eacp;
@@ -27,28 +28,6 @@ constexpr auto leftHalfPixels = std::uint64_t {viewSize / 2 * viewSize};
 
 constexpr auto nearDepth = 0.25f;
 constexpr auto farDepth = 0.75f;
-
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace OcclusionQueryTests
-
-EACP_SHADER_VALUE(OcclusionQueryTests::QuadVertex, Float2)
-
-namespace OcclusionQueryTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
 
 constexpr QuadVertex leftQuad[] = {
     {{-1.f, -1.f}},
@@ -76,6 +55,11 @@ struct DepthQuad final : ShaderProgram
     EACP_SHADER(depth)
 };
 
+bool canQuery()
+{
+    return Device::shared().isValid() && Device::shared().supportsOcclusionQueries();
+}
+
 bool exactCounts()
 {
     return Device::shared().supportsOcclusionSampleCounts();
@@ -99,11 +83,11 @@ struct QueryView final : GPUView
         setSampleCount(samples);
         setDepth(true);
 
-        auto descriptor = RenderPipelineDescriptor {};
-        descriptor.sampleCount = sampleCount();
-        descriptor.depth = true;
-        descriptor.depthCompare = CompareFunction::Less;
-        descriptor.depthWrite = true;
+        auto descriptor =
+            RenderPipelineDescriptor {.sampleCount = sampleCount(),
+                                      .depth = true,
+                                      .depthCompare = CompareFunction::Less,
+                                      .depthWrite = true};
 
         occluder.depth = nearDepth;
         occluder.setVertices(fullQuad);
@@ -149,7 +133,16 @@ auto tOcclusionDeviceAnswers = test("Occlusion/theDeviceAnswers") = []
     if (!device.isValid())
         return;
 
-    check(device.supportsOcclusionQueries());
+    // Every native backend has them; the web's are not wired up yet, and there
+    // a set is never valid.
+    if constexpr (!Platform::isWeb())
+        check(device.supportsOcclusionQueries());
+
+    if (!device.supportsOcclusionQueries())
+    {
+        check(!OcclusionQueries(device, 8).isValid());
+        return;
+    }
 
     auto none = OcclusionQueries {device, 0};
     check(!none.isValid());
@@ -174,7 +167,7 @@ auto tOcclusionDeviceAnswers = test("Occlusion/theDeviceAnswers") = []
 
 auto tOcclusionVisibleCounts = test("Occlusion/aVisibleDrawCountsItsSamples") = []
 {
-    if (!Device::shared().isValid())
+    if (!canQuery())
         return;
 
     auto queries = OcclusionQueries {Device::shared(), 4};
@@ -197,7 +190,7 @@ auto tOcclusionVisibleCounts = test("Occlusion/aVisibleDrawCountsItsSamples") = 
 // And in the same pass a second query around the front probe, which does.
 auto tOcclusionHiddenCountsZero = test("Occlusion/anOccludedDrawCountsZero") = []
 {
-    if (!Device::shared().isValid())
+    if (!canQuery())
         return;
 
     auto queries = OcclusionQueries {Device::shared(), 4};
@@ -231,7 +224,7 @@ auto tOcclusionHiddenCountsZero = test("Occlusion/anOccludedDrawCountsZero") = [
 
 auto tOcclusionAnySamples = test("Occlusion/anySamplesSaysWhetherAnyPassed") = []
 {
-    if (!Device::shared().isValid())
+    if (!canQuery())
         return;
 
     auto queries = OcclusionQueries {Device::shared(), 2};
@@ -259,7 +252,7 @@ auto tOcclusionAnySamples = test("Occlusion/anySamplesSaysWhetherAnyPassed") = [
 // Samples, not pixels: four of them a pixel at 4x.
 auto tOcclusionMultisampled = test("Occlusion/aMultisampledTargetCountsSamples") = []
 {
-    if (!Device::shared().isValid())
+    if (!canQuery())
         return;
 
     auto queries = OcclusionQueries {Device::shared(), 1};
@@ -281,7 +274,7 @@ auto tOcclusionMultisampled = test("Occlusion/aMultisampledTargetCountsSamples")
 // still there after frame two, which never named it.
 auto tOcclusionAcrossFrames = test("Occlusion/resultsSurviveTheNextFrame") = []
 {
-    if (!Device::shared().isValid())
+    if (!canQuery())
         return;
 
     auto queries = OcclusionQueries {Device::shared(), 3};
@@ -335,7 +328,7 @@ auto tOcclusionAcrossFrames = test("Occlusion/resultsSurviveTheNextFrame") = []
 // its own index and the second leaves the first's alone.
 auto tOcclusionTwoPasses = test("Occlusion/twoPassesOfOneFrameShareASet") = []
 {
-    if (!Device::shared().isValid())
+    if (!canQuery())
         return;
 
     struct TwoPassView final : GPUView
@@ -346,10 +339,10 @@ auto tOcclusionTwoPasses = test("Occlusion/twoPassesOfOneFrameShareASet") = []
             setSampleCount(1);
             setDepth(true);
 
-            auto descriptor = RenderPipelineDescriptor {};
-            descriptor.sampleCount = 1;
-            descriptor.depth = true;
-            descriptor.depthCompare = CompareFunction::Less;
+            auto descriptor =
+                RenderPipelineDescriptor {.sampleCount = 1,
+                                          .depth = true,
+                                          .depthCompare = CompareFunction::Less};
 
             occluder.depth = nearDepth;
             occluder.setVertices(fullQuad);
@@ -402,23 +395,22 @@ auto tOcclusionTwoPasses = test("Occlusion/twoPassesOfOneFrameShareASet") = []
 // A pass into a texture target counts like the drawable's.
 auto tOcclusionTextureTarget = test("Occlusion/aTextureTargetPassCounts") = []
 {
-    if (!Device::shared().isValid())
+    if (!canQuery())
         return;
 
-    auto textureDescriptor = TextureDescriptor {};
-    textureDescriptor.width = viewSize;
-    textureDescriptor.height = viewSize;
-    textureDescriptor.format = TextureFormat::RGBA8Unorm;
-    textureDescriptor.renderTarget = true;
-    textureDescriptor.depth = true;
+    auto textureDescriptor = TextureDescriptor {.width = viewSize,
+                                                .height = viewSize,
+                                                .format = TextureFormat::RGBA8Unorm,
+                                                .renderTarget = true,
+                                                .depth = true};
 
     auto target = Device::shared().makeTexture(textureDescriptor);
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.sampleCount = 1;
-    descriptor.depth = true;
-    descriptor.depthCompare = CompareFunction::Less;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
+    auto descriptor = RenderPipelineDescriptor {
+        .colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm),
+        .sampleCount = 1,
+        .depth = true,
+        .depthCompare = CompareFunction::Less};
 
     auto occluder = DepthQuad {};
     occluder.depth = nearDepth;
@@ -432,32 +424,23 @@ auto tOcclusionTextureTarget = test("Occlusion/aTextureTargetPassCounts") = []
 
     auto queries = OcclusionQueries {Device::shared(), 2};
 
-    struct Runner final : GPUView
-    {
-        void render(Frame& frame) override { draw(frame); }
-        std::function<void(Frame&)> draw = [](Frame&) {};
-    };
+    runBareFrame(
+        [&](Frame& frame)
+        {
+            auto passDescriptor = RenderPassDescriptor {};
+            passDescriptor.occlusionQueries = &queries;
 
-    auto runner = Runner {};
-    runner.setSampleCount(1);
-    runner.draw = [&](Frame& frame)
-    {
-        auto passDescriptor = RenderPassDescriptor {};
-        passDescriptor.occlusionQueries = &queries;
+            auto pass = frame.beginPass(target, passDescriptor);
+            pass.beginOcclusionQuery(0);
+            pass.draw(probe);
+            pass.endOcclusionQuery();
 
-        auto pass = frame.beginPass(target, passDescriptor);
-        pass.beginOcclusionQuery(0);
-        pass.draw(probe);
-        pass.endOcclusionQuery();
+            pass.draw(occluder);
 
-        pass.draw(occluder);
-
-        pass.beginOcclusionQuery(1);
-        pass.draw(probe);
-        pass.endOcclusionQuery();
-    };
-    runner.setBounds({0.f, 0.f, 4.f, 4.f});
-    runner.renderToImage(1.f);
+            pass.beginOcclusionQuery(1);
+            pass.draw(probe);
+            pass.endOcclusionQuery();
+        });
 
     check(counted(queries.result(0), leftHalfPixels));
     check(queries.result(1) == 0);
@@ -468,7 +451,7 @@ auto tOcclusionTextureTarget = test("Occlusion/aTextureTargetPassCounts") = []
 // pass that named no set. A query left open is closed by the pass's end.
 auto tOcclusionRefusals = test("Occlusion/refusedQueriesCountNothing") = []
 {
-    if (!Device::shared().isValid())
+    if (!canQuery())
         return;
 
     auto queries = OcclusionQueries {Device::shared(), 3};

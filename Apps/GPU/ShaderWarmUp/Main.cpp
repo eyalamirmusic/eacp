@@ -1,9 +1,13 @@
 #include <eacp/Core/App/Args.h>
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/Core/Utils/Environment.h>
+#include <eacp/Core/Utils/Random.h>
+#include <eacp/Core/Utils/Time.h>
 #include <eacp/GPU/Dxc/DxcResource.h>
 #include <eacp/UI/UI.h>
 
-#include <chrono>
+#include <Gallery/Demo.h>
+
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -36,10 +40,10 @@
 // exits, with no window. --measure-responsiveness resizes the window on a timer
 // and logs how late the main thread ran, during the warm-up and after it.
 
-using namespace eacp;
-
 namespace ShaderWarmUpDemo
 {
+using namespace eacp;
+
 constexpr auto tileColumns = 4;
 constexpr auto tileRows = 3;
 constexpr auto sceneCount = tileColumns * tileRows;
@@ -48,13 +52,6 @@ constexpr auto marchSteps = 80;
 constexpr auto shadowSteps = 24;
 constexpr auto farPlane = 18.f;
 constexpr auto floorHeight = -1.3f;
-
-using Clock = std::chrono::steady_clock;
-
-double millisecondsSince(Clock::time_point started)
-{
-    return std::chrono::duration<double, std::milli>(Clock::now() - started).count();
-}
 
 // FXC's compile time climbs far faster than linearly with the shape count:
 // about 0.3 s a scene at 4 shapes, 3-4 s at 6 and minutes at 24, where Metal
@@ -103,42 +100,29 @@ struct Shape
     float colour[3] {};
 };
 
-struct Random
-{
-    float next()
-    {
-        state = state * 1664525u + 1013904223u;
-        return (float) (state >> 8) / 16777216.f;
-    }
-
-    float between(float low, float high) { return low + (high - low) * next(); }
-
-    std::uint32_t state;
-};
-
 void paletteColour(int scene, float position, float* rgb)
 {
-    constexpr auto twoPi = 6.2831853f;
     const auto offset = (float) scene / (float) sceneCount;
     const float spread[3] = {0.f, 0.33f, 0.67f};
 
     for (auto channel = 0; channel < 3; ++channel)
         rgb[channel] =
             0.55f
-            + 0.45f * std::cos(twoPi * (position * 0.8f + offset + spread[channel]));
+            + 0.45f
+                  * std::cos(Maths::twoPi
+                             * (position * 0.8f + offset + spread[channel]));
 }
 
 void placeShape(int scene, int index, int count, Random& random, float* centre)
 {
-    constexpr auto twoPi = 6.2831853f;
     const auto along = (float) index / (float) count;
 
     switch (scene % 4)
     {
         case 0:
-            centre[0] = 1.4f * std::cos(along * twoPi);
-            centre[1] = random.between(-0.5f, 0.6f);
-            centre[2] = 1.4f * std::sin(along * twoPi);
+            centre[0] = 1.4f * std::cos(along * Maths::twoPi);
+            centre[1] = random.get(-0.5f, 0.6f);
+            centre[2] = 1.4f * std::sin(along * Maths::twoPi);
             break;
         case 1:
             centre[0] = std::cos((float) index * 0.9f) * 0.9f;
@@ -146,21 +130,21 @@ void placeShape(int scene, int index, int count, Random& random, float* centre)
             centre[2] = std::sin((float) index * 0.9f) * 0.9f;
             break;
         case 2:
-            centre[0] = random.between(-1.2f, 1.2f);
-            centre[1] = random.between(-0.8f, 0.9f);
-            centre[2] = random.between(-1.2f, 1.2f);
+            centre[0] = random.get(-1.2f, 1.2f);
+            centre[1] = random.get(-0.8f, 0.9f);
+            centre[2] = random.get(-1.2f, 1.2f);
             break;
         default:
             centre[0] = -1.7f + 3.4f * along;
-            centre[1] = 0.5f * std::sin(along * twoPi * 2.f);
-            centre[2] = random.between(-0.6f, 0.6f);
+            centre[1] = 0.5f * std::sin(along * Maths::twoPi * 2.f);
+            centre[2] = random.get(-0.6f, 0.6f);
             break;
     }
 }
 
 Vector<Shape> shapesFor(int scene, int count)
 {
-    auto random = Random {0x9e3779b9u * (std::uint32_t) (scene + 1)};
+    auto random = Random {0x9e3779b9u * (unsigned) (scene + 1)};
     auto shapes = Vector<Shape> {};
     const auto scale = std::sqrt(24.f / (float) count);
 
@@ -169,10 +153,10 @@ Vector<Shape> shapesFor(int scene, int count)
         auto shape = Shape {};
         shape.kind = (ShapeKind) ((index + scene) % 4);
         placeShape(scene, index, count, random, shape.centre);
-        shape.size = random.between(0.16f, 0.3f) * std::min(scale, 1.4f);
-        shape.orbit = random.between(0.05f, 0.25f);
-        shape.speed = random.between(0.4f, 1.3f);
-        shape.phase = random.between(0.f, 6.28f);
+        shape.size = random.get(0.16f, 0.3f) * std::min(scale, 1.4f);
+        shape.orbit = random.get(0.05f, 0.25f);
+        shape.speed = random.get(0.4f, 1.3f);
+        shape.phase = random.get(0.f, Maths::twoPi);
         paletteColour(scene, (float) index / (float) count, shape.colour);
         shapes.add(shape);
     }
@@ -197,9 +181,9 @@ struct SceneShader final : GPU::ShaderProgram
         , settings(settingsToUse)
         , shapes(shapesFor(sceneToUse, settingsToUse.complexity))
     {
-        const auto started = Clock::now();
+        const auto stopwatch = Time::Stopwatch {};
         compile();
-        const auto total = millisecondsSince(started);
+        const auto total = stopwatch.elapsedMilliseconds();
 
         LOG("ShaderWarmUp: ",
             nameFor(scene, settings),
@@ -214,7 +198,7 @@ struct SceneShader final : GPU::ShaderProgram
 
     void define() override
     {
-        const auto started = Clock::now();
+        const auto stopwatch = Time::Stopwatch {};
 
         auto corner = vertexInput(&Corner::position);
         auto placed =
@@ -250,7 +234,7 @@ struct SceneShader final : GPU::ShaderProgram
 
         setFragment(float4(salted(colour.get()), 1.f));
 
-        recordMilliseconds = millisecondsSince(started);
+        recordMilliseconds = stopwatch.elapsedMilliseconds();
     }
 
     void march(const GPU::Float3& eye,
@@ -512,29 +496,30 @@ struct ScenesView final : GPU::GPUView
         auto& cache = GPU::ShaderLibraryCache::of(device);
         const auto before = cache.stats();
         const auto statesBefore = GPU::RenderPipelineCache::stats(device);
-        const auto started = Clock::now();
+        const auto total = Time::Stopwatch {};
+        auto step = Time::Stopwatch {};
         const auto pipeline = scenePipeline();
         setSampleCount(pipeline.sampleCount);
 
         for (auto scene = 0; scene < sceneCount; ++scene)
             shaders.createNew(scene, settings).setVertices(unitQuad);
 
-        const auto created = millisecondsSince(started);
-        const auto acquireStarted = Clock::now();
+        const auto created = step.elapsedMilliseconds();
+        step.restart();
 
         for (auto index = 0; index < shaders.size(); ++index)
             cache.acquire(device, shaders[index]->source());
 
-        const auto acquired = millisecondsSince(acquireStarted);
-        const auto prepareStarted = Clock::now();
+        const auto acquired = step.elapsedMilliseconds();
+        step.restart();
 
         for (auto index = 0; index < shaders.size(); ++index)
             shaders[index]->prepare(pipeline);
 
-        const auto prepared = millisecondsSince(prepareStarted);
+        const auto prepared = step.elapsedMilliseconds();
 
         LOG("ShaderWarmUp: the view's programs prepared in ",
-            Strings::format("{:.1f}", millisecondsSince(started)),
+            Strings::format("{:.1f}", total.elapsedMilliseconds()),
             " ms (",
             Strings::format("{:.1f}", created),
             " ms creating them, ",
@@ -600,7 +585,7 @@ struct ProgressBar final : UI::Component
         auto track = getLocalBounds();
         auto radius = track.h * 0.5f;
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::panel));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::panel));
         g.fillRoundedRect(track, radius);
 
         auto filled = track;
@@ -609,7 +594,7 @@ struct ProgressBar final : UI::Component
         if (filled.w <= 0.f)
             return;
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::accent));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::accent));
         g.fillRoundedRect(filled, radius);
     }
 
@@ -673,11 +658,6 @@ struct ProgressPanel final : UI::Component
         detail.setText(detailFor(progress));
     }
 
-    void paint(UI::Graphics& g) override
-    {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::background));
-    }
-
     void resized() override
     {
         constexpr auto columnWidth = 420.f;
@@ -697,37 +677,11 @@ struct ProgressPanel final : UI::Component
     UI::Label detail;
 };
 
-struct Durations
-{
-    void add(double milliseconds) { samples.add(milliseconds); }
-
-    std::string describe() const
-    {
-        if (samples.size() == 0)
-            return "none";
-
-        auto sorted = samples;
-        sorted.sort();
-
-        auto at = [&sorted](double fraction)
-        { return sorted[(int) (fraction * (double) (sorted.size() - 1))]; };
-
-        return Strings::format("{} samples, median {:.1f} ms, p95 {:.1f} ms, "
-                               "max {:.1f} ms",
-                               sorted.size(),
-                               at(0.5),
-                               at(0.95),
-                               sorted[sorted.size() - 1]);
-    }
-
-    Vector<double> samples;
-};
-
 struct PhaseDurations
 {
-    Durations pingLateness;
-    Durations setSize;
-    Durations render;
+    Time::Samples pingLateness;
+    Time::Samples setSize;
+    Time::Samples render;
 };
 
 struct ProgressHost final : UI::ComponentHost
@@ -744,9 +698,9 @@ struct ProgressHost final : UI::ComponentHost
 
     void render(GPU::Frame& frame) override
     {
-        const auto started = Clock::now();
+        const auto stopwatch = Time::Stopwatch {};
         UI::ComponentHost::render(frame);
-        onRendered(millisecondsSince(started));
+        onRendered(stopwatch.elapsedMilliseconds());
     }
 
     const GPU::ShaderWarmUp& warmUp;
@@ -779,10 +733,8 @@ struct ResponsivenessProbe
 
     void ping()
     {
-        const auto now = Clock::now();
-        const auto interval =
-            std::chrono::duration<double, std::milli>(now - lastPing).count();
-        lastPing = now;
+        const auto interval = sinceLastPing.elapsedMilliseconds();
+        sinceLastPing.restart();
         phase().pingLateness.add(std::max(0.0, interval - 1000.0 / pingHz));
     }
 
@@ -791,9 +743,9 @@ struct ResponsivenessProbe
         const auto wide = (resizes++ % 2) == 0;
         const auto size =
             wide ? Graphics::Point {1100.f, 640.f} : Graphics::Point {900.f, 520.f};
-        const auto started = Clock::now();
+        const auto stopwatch = Time::Stopwatch {};
         window.setSize(size);
-        phase().setSize.add(millisecondsSince(started));
+        phase().setSize.add(stopwatch.elapsedMilliseconds());
     }
 
     static void log(const std::string& name, const PhaseDurations& durations)
@@ -819,7 +771,7 @@ struct ResponsivenessProbe
     const GPU::ShaderWarmUp& warmUp;
     PhaseDurations compiling;
     PhaseDurations afterwards;
-    Clock::time_point lastPing = Clock::now();
+    Time::Stopwatch sinceLastPing;
     int resizes = 0;
     Threads::Timer pinger {[this] { ping(); }, pingHz};
     Threads::Timer resizer {[this] { resize(); }, resizeHz};
@@ -868,13 +820,11 @@ GPU::ShaderWarmUp::Options makeWarmUpOptions(int delayMs)
 
 Graphics::WindowOptions makeWindowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 960;
-    options.height = 540;
-    options.title = "eacp GPU - shaders warmed up on a worker";
-    options.minWidth = 480;
-    options.minHeight = 270;
-    return options;
+    return {.title = "eacp GPU - shaders warmed up on a worker",
+            .width = 960,
+            .height = 540,
+            .minWidth = 480,
+            .minHeight = 270};
 }
 
 struct DemoApp
@@ -936,7 +886,7 @@ void logFrameCost(GPU::GPUView& view, float scale)
 {
     constexpr auto frames = 10;
     view.renderToImage(scale);
-    const auto started = Clock::now();
+    const auto stopwatch = Time::Stopwatch {};
 
     for (auto frame = 0; frame < frames; ++frame)
         view.renderToImage(scale);
@@ -946,7 +896,7 @@ void logFrameCost(GPU::GPUView& view, float scale)
         "x",
         (int) (540.f * scale),
         " frame of the grid takes ",
-        millisecondsSince(started) / frames,
+        stopwatch.elapsedMilliseconds() / frames,
         " ms, read back included; the GPU took ",
         GPU::Device::shared().lastFrameTimings().milliseconds,
         " ms for the last one timed");
@@ -993,7 +943,7 @@ int snapshot(const FilePath& path, const Settings& settings, int delayMs)
 
 float launchSalt()
 {
-    const auto now = Clock::now().time_since_epoch().count();
+    const auto now = Time::sinceEpoch().count;
     return (float) (1 + (std::uint64_t) now % 999983u);
 }
 
@@ -1010,10 +960,8 @@ void enableDxc()
 }
 } // namespace ShaderWarmUpDemo
 
-int main(int argc, char** argv)
+EACP_DEMO(ShaderWarmUp)
 {
-    using namespace ShaderWarmUpDemo;
-
     auto snapshotPath = FilePath {};
     auto delayMs =
         Strings::parseIntOr(getEnvValue("EACP_SHADER_WARMUP_DELAY_MS"), 0);

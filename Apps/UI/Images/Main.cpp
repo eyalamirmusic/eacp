@@ -1,5 +1,8 @@
-#include <eacp/Core/App/Args.h>
 #include <eacp/UI/UI.h>
+
+#include <Gallery/Demo.h>
+#include <Gallery/DemoPage.h>
+#include <Gallery/HostSnapshot.h>
 
 #include <algorithm>
 #include <cmath>
@@ -19,6 +22,8 @@
 // rather than a scatter of texels -- the checker in it would otherwise alias
 // into moire at 64 and vanish into noise below that.
 
+namespace ImagesDemo
+{
 using namespace eacp;
 
 namespace
@@ -106,7 +111,7 @@ struct Gallery final : UI::Component
 
     void paint(UI::Graphics& g) override
     {
-        const auto& theme = UI::defaultTheme();
+        const auto& theme = getHostTheme();
 
         // Kept, rather than asked for on every paint: the cache finds an image
         // by hashing its pixels, and half a megapixel is worth hashing once.
@@ -165,134 +170,45 @@ struct Gallery final : UI::Component
     UI::PathShape corners {*this};
 };
 
-// Reads the host's figures at paint time, for the reason ComponentTree's does:
-// a repaint asked for from inside the frame that produced them is cleared on the
-// way out, so anything derived from a frame has to be read during the next one.
-struct StatsBar final : UI::Component
+std::string describeFrame(const UI::ComponentHost& host)
 {
-    void paint(UI::Graphics& g) override
-    {
-        if (host == nullptr)
-            return;
+    return Strings::format("{} components   {} clip changes   {} renderer "
+                           "switches   {} image draws   {} textures",
+                           host.getLastComponentCount(),
+                           host.getLastClipChangeCount(),
+                           host.getLastRendererSwitchCount(),
+                           host.getLastImageDrawCount(),
+                           host.getCachedImageCount());
+}
 
-        auto text =
-            std::to_string(host->getLastComponentCount()) + " components   "
-            + std::to_string(host->getLastClipChangeCount()) + " clip changes   "
-            + std::to_string(host->getLastRendererSwitchCount())
-            + " renderer switches   " + std::to_string(host->getLastImageDrawCount())
-            + " image draws   " + std::to_string(host->getCachedImageCount())
-            + " textures";
-
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
-        g.drawText(text, getLocalBounds(), UI::Justification::Right);
-
-        if (text != lastPainted)
-        {
-            lastPainted = text;
-            Threads::callAsync([this] { repaint(); });
-        }
-    }
-
-    UI::ComponentHost* host = nullptr;
-    std::string lastPainted;
-};
-
-struct DemoRoot final : UI::Component
+struct DemoRoot final : eacp::Gallery::DemoPage<Gallery>
 {
     DemoRoot()
+        : DemoPage("eacp UI — images, batched by texture")
     {
-        title.setThemeColour(UI::ThemeKeys::text);
-        addChildren({title, gallery, stats});
+        padding = ImagesDemo::padding;
+        stats.describe = describeFrame;
     }
-
-    void paint(UI::Graphics& g) override
-    {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::background));
-    }
-
-    void resized() override
-    {
-        auto area = getLocalBounds().inset(padding);
-
-        title.setBounds(area.removeFromTop(28.f));
-        area.removeFromTop(padding);
-
-        stats.setBounds(area.removeFromBottom(22.f));
-        area.removeFromBottom(6.f);
-
-        gallery.setBounds(area);
-    }
-
-    UI::Label title {"eacp UI — images, batched by texture"};
-    Gallery gallery;
-    StatsBar stats;
-};
-
-struct DemoHost final : UI::ComponentHost
-{
-    DemoHost()
-    {
-        setFontPointSize(13.f);
-        root.stats.host = this;
-        setRootComponent(root);
-    }
-
-    DemoRoot root;
 };
 
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 1100;
-    options.height = 820;
-    options.title = "eacp UI — images";
-    options.minWidth = 480;
-    options.minHeight = 320;
-
-    return options;
-}
-
-// The same tree rendered to a file with no window, which is how the picture is
-// looked at on a machine with nobody at the screen. Sized and told resized() by
-// hand, since a view in no window is never told and that is where the host
-// builds its renderers.
-int snapshot(const FilePath& path)
-{
-    auto host = DemoHost {};
-    host.setBounds({0.f, 0.f, 1100.f, 820.f});
-    host.resized();
-
-    // Twice: the footer reads the last frame's figures, and with no event loop
-    // to answer its own repaint it has to be asked by hand.
-    host.renderToImage(host.backingScale());
-    host.root.stats.repaint();
-
-    auto image = host.renderToImage(host.backingScale());
-
-    if (!image.isValid())
-        return 1;
-
-    image.save(path);
-
-    return 0;
+    return {.title = "eacp UI — images",
+            .width = 1100,
+            .height = 820,
+            .minWidth = 480,
+            .minHeight = 320};
 }
 } // namespace
+} // namespace ImagesDemo
 
-int main(int argc, char** argv)
+EACP_DEMO(Images)
 {
-    auto snapshotPath = FilePath {};
-
-    auto cli =
-        Args::Parser {"Images", "Pictures in the component tier, and their cost."};
-    cli.positional(snapshotPath,
-                   "snapshot",
-                   "render one frame to this PNG and exit, with no window");
-
-    if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
-        return *code;
-
-    if (!snapshotPath.empty())
-        return snapshot(snapshotPath);
-
-    return Graphics::runWindowedApp<DemoHost>(makeOptions());
+    return eacp::Gallery::runOrSnapshot<UI::HostFor<DemoRoot>>(
+        argc,
+        argv,
+        "Images",
+        "Pictures in the component tier, and their cost.",
+        makeOptions(),
+        UI::HostOptions {.fontPointSize = 13.f});
 }

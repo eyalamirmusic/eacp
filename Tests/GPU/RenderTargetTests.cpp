@@ -43,29 +43,6 @@ constexpr auto targetSize = 4;
 // the frame shows is the target's range rather than a second clamp.
 constexpr auto readerScale = 0.2f;
 
-struct QuadVertex
-{
-    float position[2];
-    float uv[2];
-};
-} // namespace
-} // namespace RenderTargetTests
-
-EACP_SHADER_VALUE(RenderTargetTests::QuadVertex, Float2)
-
-namespace RenderTargetTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
 // What goes into the target: a colour no 8-bit format can hold.
 struct WriterShader final : ShaderProgram
 {
@@ -73,7 +50,7 @@ struct WriterShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
+        auto position = vertexInput(&TexturedQuadVertex::position);
 
         setPosition(float4(position, 0.f, 1.f));
         setFragment(float4(constant(4.f), 2.f, 0.f, 1.f));
@@ -90,8 +67,8 @@ struct ReaderShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = vertexInput(&QuadVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
         setFragment(float4(sample(image, varying(uv)).xyz() * readerScale, 1.f));
@@ -112,26 +89,24 @@ struct TwoPassView final : GPUView
     {
         setSampleCount(1);
 
-        writer.setVertices(fullQuad, 6);
+        writer.setVertices(fullTexturedQuad, 6);
         writer.prepare(1,
                        false,
                        PrimitiveTopology::Triangles,
                        BlendMode::None,
                        pixelFormatFor(format));
 
-        reader.setVertices(fullQuad, 6);
+        reader.setVertices(fullTexturedQuad, 6);
         reader.image = target;
         reader.prepare(sampleCount());
     }
 
     static TextureDescriptor describe(TextureFormat format)
     {
-        auto descriptor = TextureDescriptor {};
-        descriptor.width = targetSize;
-        descriptor.height = targetSize;
-        descriptor.format = format;
-        descriptor.renderTarget = true;
-        return descriptor;
+        return {.width = targetSize,
+                .height = targetSize,
+                .format = format,
+                .renderTarget = true};
     }
 
     void render(Frame& frame) override
@@ -170,9 +145,7 @@ auto tPlainTextureIsNotATarget = test("RenderTarget/aPlainTextureIsNotOne") = []
     if (!Device::shared().isValid())
         return;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
+    auto descriptor = TextureDescriptor {.width = targetSize, .height = targetSize};
 
     auto plain = Device::shared().makeTexture(descriptor);
 
@@ -235,7 +208,7 @@ auto tUnormTargetClamps = test("RenderTarget/eightBitTargetLosesTheRange") = []
 
     check(pixel.b < 0.25f);
     check(pixel.r > 0.1f);
-    check(std::abs(pixel.r - pixel.g) < 0.1f);
+    check(Maths::nearlyEqual(pixel.r, pixel.g, 0.1f));
 };
 
 // Nothing drawn into the target is the target's clear colour, not the last

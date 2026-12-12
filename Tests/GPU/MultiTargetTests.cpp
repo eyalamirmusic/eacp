@@ -1,6 +1,8 @@
+#include "../Pixels.h"
 #include "Common.h"
 
-#include <cmath>
+#include <eacp/GPU/Codegen/PackedScalars.h>
+
 #include <cstring>
 #include <functional>
 
@@ -48,9 +50,8 @@ std::string mslSource(int count)
 
     for (auto index = 0; index < count; ++index)
     {
-        const auto name = "c" + std::to_string(index);
-        outputs +=
-            "    float4 " + name + " [[color(" + std::to_string(index) + ")]];\n";
+        const auto name = Strings::concat("c", index);
+        outputs += Strings::format("    float4 {} [[color({})]];\n", name, index);
         writes += "    out." + name + " = " + mslOutput(index) + ";\n";
     }
 
@@ -98,9 +99,8 @@ std::string hlslSource(int count)
 
     for (auto index = 0; index < count; ++index)
     {
-        const auto name = "c" + std::to_string(index);
-        outputs +=
-            "    float4 " + name + " : SV_Target" + std::to_string(index) + ";\n";
+        const auto name = Strings::concat("c", index);
+        outputs += Strings::format("    float4 {} : SV_Target{};\n", name, index);
 
         auto value = mslOutput(index);
         auto at = value.find("in.");
@@ -155,9 +155,9 @@ std::string glslSource(int count)
 
     for (auto index = 0; index < count; ++index)
     {
-        const auto name = "c" + std::to_string(index);
-        outputs += "layout(location = " + std::to_string(index) + ") out vec4 "
-                   + name + ";\n";
+        const auto name = Strings::concat("c", index);
+        outputs +=
+            Strings::format("layout(location = {}) out vec4 {};\n", index, name);
 
         auto value = mslOutput(index);
         auto at = value.find("in.color");
@@ -201,10 +201,60 @@ void main()
 )";
 }
 
+std::string wgslSource(int count)
+{
+    auto outputs = std::string {};
+    auto writes = std::string {};
+
+    for (auto index = 0; index < count; ++index)
+    {
+        const auto name = Strings::concat("c", index);
+        outputs += Strings::format("    @location({}) {}: vec4f,\n", index, name);
+
+        auto value = mslOutput(index);
+        auto at = value.find("float4");
+
+        if (at != std::string::npos)
+            value.replace(at, 6, "vec4f");
+
+        writes += "    out." + name + " = " + value + ";\n";
+    }
+
+    return R"(
+struct VertexOut
+{
+    @builtin(position) position: vec4f,
+    @location(0) color: vec4f,
+}
+
+struct FragmentOut
+{
+)" + outputs
+           + R"(}
+
+@vertex fn vertexMain(@location(0) position: vec3f, @location(1) color: vec4f)
+    -> VertexOut
+{
+    var out: VertexOut;
+    out.position = vec4f(position, 1.0);
+    out.color = color;
+    return out;
+}
+
+@fragment fn fragmentMain(in: VertexOut) -> FragmentOut
+{
+    var out: FragmentOut;
+)" + writes + R"(    return out;
+}
+)";
+}
+
 ShaderLibrary makeLibrary(int outputs)
 {
-    auto source = nativeShaderSource(
-        mslSource(outputs), hlslSource(outputs), glslSource(outputs));
+    auto source = nativeShaderSource(mslSource(outputs),
+                                     hlslSource(outputs),
+                                     glslSource(outputs),
+                                     wgslSource(outputs));
 
     return Device::shared().makeShaderLibrary(
         source.withVertex("vertexMain").withFragment("fragmentMain"));
@@ -222,10 +272,8 @@ RenderPipeline makePipeline(const ShaderLibrary& library,
                             bool depth = false,
                             int sampleCount = 1)
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.depth = depth;
-    descriptor.sampleCount = sampleCount;
+    auto descriptor = RenderPipelineDescriptor {
+        .library = &library, .sampleCount = sampleCount, .depth = depth};
     descriptor.vertexLayout.attribute(VertexFormat::Float3, 0);
     descriptor.vertexLayout.attribute(VertexFormat::Float4, 12);
     descriptor.vertexLayout.stride = sizeof(ColorVertex);
@@ -246,13 +294,12 @@ Texture makeTarget(TextureFormat format,
                    bool depth = false,
                    int sampleCount = 1)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = size;
-    descriptor.height = size;
-    descriptor.format = format;
-    descriptor.renderTarget = true;
-    descriptor.depth = depth;
-    descriptor.sampleCount = sampleCount;
+    auto descriptor = TextureDescriptor {.width = size,
+                                         .height = size,
+                                         .format = format,
+                                         .renderTarget = true,
+                                         .depth = depth,
+                                         .sampleCount = sampleCount};
 
     return Device::shared().makeTexture(descriptor);
 }
@@ -278,30 +325,6 @@ Buffer makeFullQuad(const float (&color)[4], float z = 0.5f)
     return makeQuad(-1.f, 1.f, z, color);
 }
 
-// One frame, rendered off-screen, whose passes are whatever `draw` records.
-// The drawable gets a pass of its own after them, since a frame with nothing
-// to present has nothing for the snapshot to hand back.
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void runFrame(std::function<void(Frame&)> draw)
-{
-    auto view = FrameRunner {};
-    view.draw = std::move(draw);
-    view.setBounds({0.f, 0.f, (float) targetSize, (float) targetSize});
-    view.renderToImage(1.f);
-}
-
 using Rgba8 = Array<unsigned char, 4>;
 
 Vector<Rgba8> readRgba8(const Texture& texture)
@@ -323,23 +346,10 @@ Vector<Rgba8> readRgba8(const Texture& texture)
 
 bool matches(const Rgba8& pixel, int r, int g, int b, int a = 255)
 {
-    const auto close = [](int value, int expected)
-    { return value >= expected - 2 && value <= expected + 2; };
+    using Graphics::packRgba8;
 
-    return close(pixel[0], r) && close(pixel[1], g) && close(pixel[2], b)
-           && close(pixel[3], a);
-}
-
-float halfToFloat(std::uint16_t half)
-{
-    const auto sign = (half & 0x8000) != 0 ? -1.f : 1.f;
-    const auto exponent = (half >> 10) & 0x1f;
-    const auto mantissa = half & 0x3ff;
-
-    if (exponent == 0)
-        return sign * std::ldexp((float) mantissa, -24);
-
-    return sign * std::ldexp((float) (mantissa | 0x400), exponent - 25);
+    return texelsNear(
+        packRgba8(pixel[0], pixel[1], pixel[2], pixel[3]), packRgba8(r, g, b, a), 2);
 }
 
 Array<float, 4> readRgba16FloatAt(const Texture& texture, int x, int y)
@@ -367,13 +377,12 @@ float readR32FloatAt(const Texture& texture, int x, int y)
 
 Texture makeLayeredTarget(TextureType kind, int layers, bool depth = false)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.kind = kind;
-    descriptor.arrayLength = layers;
-    descriptor.renderTarget = true;
-    descriptor.depth = depth;
+    auto descriptor = TextureDescriptor {.width = targetSize,
+                                         .height = targetSize,
+                                         .renderTarget = true,
+                                         .depth = depth,
+                                         .kind = kind,
+                                         .arrayLength = layers};
 
     return Device::shared().makeTexture(descriptor);
 }
@@ -403,17 +412,12 @@ void clearSlices(Frame& frame, const Texture& texture)
         frame.beginMultiTargetPass(std::span<const ColorTarget> {&target, 1});
     }
 }
-
-bool canDraw()
-{
-    return Device::shared().isValid();
-}
 } // namespace
 
 // The minimal case: one draw, two textures, a different value in each.
 auto tTwoTargets = test("MultiTarget/twoTargetsTakeTheirOwnOutputs") = []
 {
-    if (!canDraw())
+    if (!hasDevice())
         return;
 
     auto first = makeTarget(TextureFormat::RGBA8Unorm);
@@ -451,7 +455,7 @@ auto tTwoTargets = test("MultiTarget/twoTargetsTakeTheirOwnOutputs") = []
 // asks to load keeps what an earlier pass left.
 auto tPerTargetClears = test("MultiTarget/eachTargetClearsOrLoadsOnItsOwn") = []
 {
-    if (!canDraw())
+    if (!hasDevice())
         return;
 
     auto first = makeTarget(TextureFormat::RGBA8Unorm);
@@ -481,7 +485,7 @@ auto tPerTargetClears = test("MultiTarget/eachTargetClearsOrLoadsOnItsOwn") = []
 // which is bgfx's one clear colour per framebuffer.
 auto tTextureListClearsAlike = test("MultiTarget/aTextureListClearsAlike") = []
 {
-    if (!canDraw())
+    if (!hasDevice())
         return;
 
     auto first = makeTarget(TextureFormat::RGBA8Unorm);
@@ -502,7 +506,7 @@ auto tTextureListClearsAlike = test("MultiTarget/aTextureListClearsAlike") = []
 // blend is the attachment's, not the pipeline's.
 auto tIndependentBlend = test("MultiTarget/eachTargetBlendsOnItsOwn") = []
 {
-    if (!canDraw())
+    if (!hasDevice())
         return;
 
     auto first = makeTarget(TextureFormat::RGBA8Unorm);
@@ -548,7 +552,7 @@ auto tIndependentBlend = test("MultiTarget/eachTargetBlendsOnItsOwn") = []
 // every channel but red.
 auto tIndependentWriteMask = test("MultiTarget/eachTargetMasksOnItsOwn") = []
 {
-    if (!canDraw())
+    if (!hasDevice())
         return;
 
     auto first = makeTarget(TextureFormat::RGBA8Unorm);
@@ -587,7 +591,7 @@ auto tIndependentWriteMask = test("MultiTarget/eachTargetMasksOnItsOwn") = []
 // float channel holds a value no colour format would.
 auto tMixedFormats = test("MultiTarget/threeTargetsInThreeFormats") = []
 {
-    if (!canDraw())
+    if (!hasDevice())
         return;
 
     auto bytes = makeTarget(TextureFormat::RGBA8Unorm);
@@ -619,11 +623,11 @@ auto tMixedFormats = test("MultiTarget/threeTargetsInThreeFormats") = []
 
     const auto half = readRgba16FloatAt(halves, 1, 1);
 
-    check(std::abs(half[0] - 0.25f) < 0.01f);
-    check(std::abs(half[1] - 0.5f) < 0.01f);
-    check(std::abs(half[2] - 2.5f) < 0.01f);
+    check(Maths::nearlyEqual(half[0], 0.25f, 0.01f));
+    check(Maths::nearlyEqual(half[1], 0.5f, 0.01f));
+    check(Maths::nearlyEqual(half[2], 2.5f, 0.01f));
 
-    check(std::abs(readR32FloatAt(single, 2, 2) - 3.5f) < 0.001f);
+    check(Maths::nearlyEqual(readR32FloatAt(single, 2, 2), 3.5f, 0.001f));
 };
 
 // Depth comes from the first target and tests every attachment's fragments
@@ -631,7 +635,7 @@ auto tMixedFormats = test("MultiTarget/threeTargetsInThreeFormats") = []
 // after it, in both textures.
 auto tDepthOnAMultiTargetPass = test("MultiTarget/depthTestsEveryTarget") = []
 {
-    if (!canDraw())
+    if (!hasDevice())
         return;
 
     auto first = makeTarget(TextureFormat::RGBA8Unorm, targetSize, true);
@@ -677,7 +681,7 @@ auto tDepthOnAMultiTargetPass = test("MultiTarget/depthTestsEveryTarget") = []
 // them resolves into itself as the pass ends.
 auto tMultisampledTargets = test("MultiTarget/multisampledTargetsAllResolve") = []
 {
-    if (!canDraw() || !Device::shared().supportsSampleCount(4))
+    if (!hasDevice() || !Device::shared().supportsSampleCount(4))
         return;
 
     auto first = makeTarget(TextureFormat::RGBA8Unorm, targetSize, false, 4);
@@ -715,15 +719,14 @@ auto tMultisampledTargets = test("MultiTarget/multisampledTargetsAllResolve") = 
 // earlier pass left.
 auto tMismatchRefused = test("MultiTarget/mismatchedTargetsAreRefused") = []
 {
-    if (!canDraw())
+    if (!hasDevice())
         return;
 
     auto first = makeTarget(TextureFormat::RGBA8Unorm);
     auto larger = makeTarget(TextureFormat::RGBA8Unorm, targetSize * 2);
 
-    auto plainDescriptor = TextureDescriptor {};
-    plainDescriptor.width = targetSize;
-    plainDescriptor.height = targetSize;
+    auto plainDescriptor =
+        TextureDescriptor {.width = targetSize, .height = targetSize};
     auto plain = Device::shared().makeTexture(plainDescriptor);
 
     auto refusals = Vector<int> {};
@@ -772,7 +775,7 @@ auto tMismatchRefused = test("MultiTarget/mismatchedTargetsAreRefused") = []
 auto tSampleCountMismatchRefused =
     test("MultiTarget/mismatchedSampleCountsAreRefused") = []
 {
-    if (!canDraw() || !Device::shared().supportsSampleCount(4))
+    if (!hasDevice() || !Device::shared().supportsSampleCount(4))
         return;
 
     auto single = makeTarget(TextureFormat::RGBA8Unorm);
@@ -794,7 +797,7 @@ auto tSampleCountMismatchRefused =
 auto tTooManyPipelineTargets =
     test("MultiTarget/aPipelineBeyondTheLimitIsInvalid") = []
 {
-    if (!canDraw())
+    if (!hasDevice())
         return;
 
     auto library = makeLibrary(2);
@@ -811,7 +814,7 @@ auto tTooManyPipelineTargets =
 // layer twice, or two runs that share one, is still refused.
 auto tLayersOfOneArray = test("MultiTarget/twoLayersOfOneArrayAreTwoTargets") = []
 {
-    if (!canDraw())
+    if (!hasDevice())
         return;
 
     auto array = makeLayeredTarget(TextureType::TwoDArray, 3);
@@ -875,7 +878,7 @@ auto tLayersOfOneArray = test("MultiTarget/twoLayersOfOneArrayAreTwoTargets") = 
 // far quad's, so both attachments were tested against the one plane.
 auto tFacesOfOneCube = test("MultiTarget/twoFacesOfOneCubeAreTwoTargets") = []
 {
-    if (!canDraw())
+    if (!hasDevice())
         return;
 
     auto cube = makeLayeredTarget(TextureType::Cube, 1, true);

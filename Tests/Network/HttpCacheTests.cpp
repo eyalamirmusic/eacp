@@ -1,7 +1,5 @@
 #include "Common.h"
 #include <atomic>
-#include <filesystem>
-#include <system_error>
 
 using namespace nano;
 using eacp::HTTP::CachePolicy;
@@ -37,10 +35,7 @@ struct CacheableServer
         return res;
     }
 
-    std::string url(const std::string& path) const
-    {
-        return baseUrl(server.boundPort()) + path;
-    }
+    std::string url(const std::string& path) const { return urlOf(server, path); }
 
     Server server;
     bool listening = false;
@@ -86,7 +81,8 @@ auto tRepeatedDownloadReachesServer =
     auto host = CacheableServer();
     check(host.listening);
 
-    auto path = tempPath("cache-download.bin");
+    const auto temporary = eacp::TemporaryFile {"-cache-download.bin"};
+    const auto path = temporary.path().str();
     auto last = Response();
 
     auto twice = [&]
@@ -102,9 +98,6 @@ auto tRepeatedDownloadReachesServer =
     check(last.statusCode == 200);
     check(host.hits.load() == 2);
     check(host.conditionalHits.load() == 0);
-
-    auto ec = std::error_code();
-    std::filesystem::remove(path, ec);
 };
 
 // Whether a second request is answered locally is the platform cache's call,

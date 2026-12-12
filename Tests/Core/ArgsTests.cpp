@@ -3,8 +3,7 @@
 #include <eacp/Core/App/AppEnvironment.h>
 #include <eacp/Core/App/Args.h>
 #include <eacp/Core/Utils/Environment.h>
-
-#include <sstream>
+#include <eacp/Core/Utils/Strings.h>
 
 using namespace nano;
 
@@ -14,6 +13,7 @@ using eacp::FilePath;
 using eacp::Vector;
 using eacp::Args::Parser;
 using eacp::Args::Result;
+using eacp::Strings::contains;
 
 enum class Format
 {
@@ -29,11 +29,6 @@ enum class Mode
 };
 
 constexpr auto testVariable = "EACP_ARGS_TEST_FOLDER";
-
-bool containsText(const std::string& text, std::string_view part)
-{
-    return text.find(part) != std::string::npos;
-}
 
 bool failedWith(const Result& result, std::string_view error)
 {
@@ -129,8 +124,8 @@ auto tNegatedFlag = test("Args/a negated flag sets its bool to false") = []
                      "--no-default-folders takes no value"));
 
     auto text = cli.helpText();
-    check(containsText(text, "scan only the given folders\n"));
-    check(!containsText(text, "[default:"));
+    check(contains(text, "scan only the given folders\n"));
+    check(!contains(text, "[default:"));
 };
 
 auto tBoolOption = test("Args/a bool option takes a value") = []
@@ -251,8 +246,8 @@ auto tRequired = test("Args/a required option or positional must be given") = []
     auto text = cli.helpText();
     check(text.starts_with(
         "Usage: eacp-icon-tool --format <value> --in <file> [options] output\n"));
-    check(containsText(text, "the icon format (required)"));
-    check(containsText(text, "where to write (required)"));
+    check(contains(text, "the icon format (required)"));
+    check(contains(text, "where to write (required)"));
 };
 
 auto tRequiredFromEnv = test("Args/an environment value satisfies required") = []
@@ -261,11 +256,13 @@ auto tRequiredFromEnv = test("Args/an environment value satisfies required") = [
     auto cli = Parser {"Tool"};
     cli.option("--folder", folder, "a folder").required().fromEnv(testVariable);
 
-    eacp::setEnv(testVariable, "from-env");
-    check(cli.parse({}).ok);
-    check(folder == "from-env");
+    {
+        const auto fromEnv = eacp::ScopedEnv {testVariable, "from-env"};
+        check(cli.parse({}).ok);
+        check(folder == "from-env");
+    }
 
-    eacp::unsetEnv(testVariable);
+    const auto unset = eacp::ScopedEnv {testVariable, std::nullopt};
     check(failedWith(cli.parse({}), "--folder is required (try --help)"));
 };
 
@@ -311,7 +308,7 @@ auto tOptionalTargets = test("Args/an optional target is set only when given") =
     cli.option("--port", port, "the port").atLeast(1);
     cli.option("--name", name, "a name").fromEnv(testVariable);
 
-    eacp::unsetEnv(testVariable);
+    const auto unset = eacp::ScopedEnv {testVariable, std::nullopt};
     check(cli.parse({}).ok);
     check(!port.has_value());
     check(!name.has_value());
@@ -323,18 +320,19 @@ auto tOptionalTargets = test("Args/an optional target is set only when given") =
     check(failedWith(cli.parse({"--port", "0"}),
                      "--port must be at least 1, not '0'"));
 
-    eacp::setEnv(testVariable, "env-name");
-    auto envName = std::optional<std::string> {};
-    auto envCli = Parser {"Tool"};
-    envCli.option("--name", envName, "a name").fromEnv(testVariable);
-    check(envCli.parse({}).ok);
-    check(envName == std::string {"env-name"});
-    eacp::unsetEnv(testVariable);
+    {
+        const auto fromEnv = eacp::ScopedEnv {testVariable, "env-name"};
+        auto envName = std::optional<std::string> {};
+        auto envCli = Parser {"Tool"};
+        envCli.option("--name", envName, "a name").fromEnv(testVariable);
+        check(envCli.parse({}).ok);
+        check(envName == std::string {"env-name"});
+    }
 
     auto text = cli.helpText();
-    check(containsText(text, "--port <n>"));
-    check(containsText(text, "the port\n"));
-    check(!containsText(text, "[default:"));
+    check(contains(text, "--port <n>"));
+    check(contains(text, "the port\n"));
+    check(!contains(text, "[default:"));
 };
 
 auto tOptionalPositional =
@@ -349,7 +347,7 @@ auto tOptionalPositional =
     check(cli.parse({"3"}).ok);
     check(count == 3);
     check(failedWith(cli.parse({"11"}), "count must be at most 10, not '11'"));
-    check(containsText(cli.helpText(), "how many [default: all]"));
+    check(contains(cli.helpText(), "how many [default: all]"));
 };
 
 auto tPositionalBuilders =
@@ -368,9 +366,9 @@ auto tPositionalBuilders =
                      "mode must be one of fast, thorough, not 'slow'"));
 
     auto text = cli.helpText();
-    check(containsText(text,
-                       "how hard to look (one of fast, thorough) [default: fast]"));
-    check(containsText(text, "files to read (repeatable) [default: a.txt]"));
+    check(
+        contains(text, "how hard to look (one of fast, thorough) [default: fast]"));
+    check(contains(text, "files to read (repeatable) [default: a.txt]"));
 };
 
 auto tFail = test("Args/fail returns badArguments for a post-parse problem") = []
@@ -394,8 +392,8 @@ auto tEnumChoices = test("Args/choices restricts an enum to a subset") = []
                      "--format must be one of vst3, au, not 'aax'"));
 
     auto text = cli.helpText();
-    check(containsText(text, "(repeatable; one of vst3, au)"));
-    check(!containsText(text, "clap"));
+    check(contains(text, "(repeatable; one of vst3, au)"));
+    check(!contains(text, "clap"));
 };
 
 auto tStringChoices = test("Args/choices restricts a string, in any case") = []
@@ -409,9 +407,8 @@ auto tStringChoices = test("Args/choices restricts a string, in any case") = []
     check(level == "debug");
     check(failedWith(cli.parse({"--log", "loud"}),
                      "--log must be one of quiet, info, debug, not 'loud'"));
-    check(
-        containsText(cli.helpText(),
-                     "how much to say (one of quiet, info, debug) [default: info]"));
+    check(contains(cli.helpText(),
+                   "how much to say (one of quiet, info, debug) [default: info]"));
 };
 
 auto tHintAndDefaultText =
@@ -426,10 +423,10 @@ auto tHintAndDefaultText =
     cli.option("--timeout", timeout, "per-plugin timeout").hint("<ms>");
 
     auto text = cli.helpText();
-    check(containsText(text, "--jobs <count>"));
-    check(containsText(text, "parallel workers [default: the core count]"));
-    check(containsText(text, "--timeout <ms>"));
-    check(containsText(text, "per-plugin timeout\n"));
+    check(contains(text, "--jobs <count>"));
+    check(contains(text, "parallel workers [default: the core count]"));
+    check(contains(text, "--timeout <ms>"));
+    check(contains(text, "per-plugin timeout\n"));
 };
 
 auto tPositionals = test("Args/positionals collect the non-option arguments") = []
@@ -560,7 +557,7 @@ auto tCustomCheck = test("Args/check runs a rule of the caller's") = []
         .check(
             [](const std::string& value) -> std::optional<std::string>
             {
-                if (value.find('/') != std::string::npos)
+                if (contains(value, "/"))
                     return "must not contain '/'";
 
                 return std::nullopt;
@@ -604,22 +601,24 @@ auto tFromEnv = test("Args/fromEnv sets a default the command line overrides") =
     auto cli = Parser {"Tool"};
     cli.option("--folder", folder, "a folder").fromEnv(testVariable);
 
-    eacp::unsetEnv(testVariable);
-    check(cli.parse({}).ok);
-    check(folder == "built-in");
+    {
+        const auto unset = eacp::ScopedEnv {testVariable, std::nullopt};
+        check(cli.parse({}).ok);
+        check(folder == "built-in");
+    }
 
-    eacp::setEnv(testVariable, "");
-    check(cli.parse({}).ok);
-    check(folder == "built-in");
+    {
+        const auto empty = eacp::ScopedEnv {testVariable, ""};
+        check(cli.parse({}).ok);
+        check(folder == "built-in");
+    }
 
-    eacp::setEnv(testVariable, "from-env");
+    const auto fromEnv = eacp::ScopedEnv {testVariable, "from-env"};
     check(cli.parse({}).ok);
     check(folder == "from-env");
 
     check(cli.parse({"--folder", "from-argv"}).ok);
     check(folder == "from-argv");
-
-    eacp::unsetEnv(testVariable);
 };
 
 auto tFromEnvChecked = test("Args/fromEnv values are parsed and checked") = []
@@ -629,12 +628,14 @@ auto tFromEnvChecked = test("Args/fromEnv values are parsed and checked") = []
     auto cli = Parser {"Tool"};
     cli.option("--jobs", jobs, "workers").atLeast(1).fromEnv(testVariable);
 
-    eacp::setEnv(testVariable, "0");
-    check(failedWith(
-        cli.parse({}),
-        "EACP_ARGS_TEST_FOLDER (for --jobs) must be at least 1, not '0'"));
+    {
+        const auto zero = eacp::ScopedEnv {testVariable, "0"};
+        check(failedWith(
+            cli.parse({}),
+            "EACP_ARGS_TEST_FOLDER (for --jobs) must be at least 1, not '0'"));
+    }
 
-    eacp::setEnv(testVariable, "3");
+    const auto three = eacp::ScopedEnv {testVariable, "3"};
     check(cli.parse({}).ok);
     check(jobs == 3);
 
@@ -643,8 +644,6 @@ auto tFromEnvChecked = test("Args/fromEnv values are parsed and checked") = []
 
     check(vectorCli.parse({"--folder", "a", "--folder", "b"}).ok);
     check(folders == Vector<std::string> {"a", "b"});
-
-    eacp::unsetEnv(testVariable);
 };
 
 auto tHelp = test("Args/-h and --help ask for help") = []
@@ -687,34 +686,31 @@ auto tHelpText = test("Args/help text lists every option and its default") = []
     auto text = cli.helpText();
 
     check(text.starts_with("Usage: PluginScanner [options] [bundle...]"));
-    check(containsText(text, "Describes every plugin into a database."));
-    check(containsText(text, "-o, --output <value>"));
-    check(containsText(text, "the database to write [default: cache.db]"));
-    check(containsText(text, "--folder <value>"));
-    check(containsText(text, "a folder to scan (repeatable) [env: SCAN_FOLDER]"));
-    check(containsText(text, "--format <name>"));
+    check(contains(text, "Describes every plugin into a database."));
+    check(contains(text, "-o, --output <value>"));
+    check(contains(text, "the database to write [default: cache.db]"));
+    check(contains(text, "--folder <value>"));
+    check(contains(text, "a folder to scan (repeatable) [env: SCAN_FOLDER]"));
+    check(contains(text, "--format <name>"));
     // Too long for the 56 columns left beside the names, so it wraps under
     // the description column.
-    check(containsText(text,
-                       "plugin formats (repeatable; one of vst3, au, clap)\n"
-                           + std::string(24, ' ') + "[default: vst3, au]"));
-    check(containsText(text, "--force "));
-    check(!containsText(text, "--force <"));
-    check(containsText(text, "parallel workers [default: 4]"));
-    check(!containsText(text, "[default: 9]"));
-    check(containsText(text, "per-plugin timeout in ms\n"));
-    check(containsText(text, "-h, --help"));
+    check(contains(text,
+                   "plugin formats (repeatable; one of vst3, au, clap)\n"
+                       + std::string(24, ' ') + "[default: vst3, au]"));
+    check(contains(text, "--force "));
+    check(!contains(text, "--force <"));
+    check(contains(text, "parallel workers [default: 4]"));
+    check(!contains(text, "[default: 9]"));
+    check(contains(text, "per-plugin timeout in ms\n"));
+    check(contains(text, "-h, --help"));
     check(text.ends_with("Exit codes:\n  0  success"));
 };
 
 Vector<std::string> linesOf(const std::string& text)
 {
     auto lines = Vector<std::string> {};
-    auto stream = std::istringstream {text};
-
-    for (auto line = std::string {}; std::getline(stream, line);)
-        lines.add(line);
-
+    eacp::Strings::forEachLine(
+        text, [&](std::string_view line) { lines.add(std::string {line}); });
     return lines;
 }
 
@@ -747,19 +743,18 @@ auto tHelpWraps = test("Args/help text wraps at 80 columns") = []
     for (const auto& line: linesOf(text))
         check(line.size() <= 80 || line == column + longWord);
 
-    check(containsText(text,
-                       "A top description that is long enough to need wrapping "
-                       "because it runs well past\nthe eighty columns a terminal "
-                       "shows.\n"));
-    check(containsText(text,
-                       "      --jobs <n>     the number of parallel workers to "
-                       "run, each one a separate\n"
-                           + column
-                           + "process that describes one plugin at a time and "
-                             "reports\n"
-                           + column + "back over a pipe\n"));
-    check(
-        containsText(text, "      --url <value>  see\n" + column + longWord + "\n"));
+    check(contains(text,
+                   "A top description that is long enough to need wrapping "
+                   "because it runs well past\nthe eighty columns a terminal "
+                   "shows.\n"));
+    check(contains(text,
+                   "      --jobs <n>     the number of parallel workers to "
+                   "run, each one a separate\n"
+                       + column
+                       + "process that describes one plugin at a time and "
+                         "reports\n"
+                       + column + "back over a pipe\n"));
+    check(contains(text, "      --url <value>  see\n" + column + longWord + "\n"));
     check(text.ends_with("Exit codes:\n"
                          "  0  success\n"
                          "  5  a plugin crashed while it was being described, and "
@@ -778,11 +773,11 @@ auto tAllBuilders = test("Args/choices, hint and defaultText together") = []
         .hint("<format>")
         .defaultText("every format the platform has");
 
-    check(containsText(cli.helpText(),
-                       "      --format <format>  plugin formats to scan "
-                       "(repeatable; one of vst3, au)\n"
-                       "                         [default: every format the "
-                       "platform has]\n"));
+    check(contains(cli.helpText(),
+                   "      --format <format>  plugin formats to scan "
+                   "(repeatable; one of vst3, au)\n"
+                   "                         [default: every format the "
+                   "platform has]\n"));
 };
 
 auto tHelpColumns = test("Args/help descriptions line up in one column") = []

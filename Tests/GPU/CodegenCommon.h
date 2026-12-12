@@ -3,6 +3,8 @@
 // Device-free: GPUCodegenTests links eacp-gpu-codegen, and eacp-cpu-compute to
 // run the graphs it emits.
 #include <eacp/Core/Platform/Platform.h>
+#include <eacp/Core/Utils/Format.h>
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/GPU/Codegen/ShaderBindings.h>
 #include <eacp/GPU/Codegen/ShaderBuilder.h>
 #include <eacp/GPU/Codegen/ShaderEmitter.h>
@@ -17,14 +19,12 @@
 #include <eacp/GPU/Spirv/SpirvCompiler.h>
 #endif
 
+#include <initializer_list>
 #include <source_location>
 #include <string>
 #include <string_view>
 
-inline bool contains(std::string_view haystack, std::string_view needle)
-{
-    return haystack.find(needle) != std::string_view::npos;
-}
+using eacp::Strings::contains;
 
 inline bool has(std::string_view source, std::string_view text)
 {
@@ -40,6 +40,28 @@ inline int occurrences(std::string_view haystack, std::string_view needle)
         ++found;
 
     return found;
+}
+
+// Every fragment in the source; each one missing fails with the source.
+inline void checkAll(const std::string& source,
+                     std::initializer_list<std::string_view> fragments,
+                     std::source_location where = std::source_location::current())
+{
+    for (auto fragment: fragments)
+        nano::check(has(source, fragment),
+                    std::string(fragment) + "\n---\n" + source,
+                    where);
+}
+
+// No fragment in the source; each one present fails with the source.
+inline void checkNone(const std::string& source,
+                      std::initializer_list<std::string_view> fragments,
+                      std::source_location where = std::source_location::current())
+{
+    for (auto fragment: fragments)
+        nano::check(!has(source, fragment),
+                    std::string(fragment) + "\n---\n" + source,
+                    where);
 }
 
 // Where eacp-spirv is built (Linux by default) the emitted GLSL is compiled.
@@ -92,10 +114,23 @@ inline void expectGlslCompiles(
 // The `.../runs` cases dispatch the same graph on the CPU executor.
 
 template <typename T>
-eacp::Vector<T> filledWith(int count, T value)
+eacp::Vector<T> filled(int count, T value)
 {
     auto values = eacp::Vector<T> {};
     values.resize(count, value);
+    return values;
+}
+
+// first, first + step, first + 2 * step, ...: distinct in every element, so a
+// value read from the wrong offset fails rather than matching anyway.
+template <typename T = float>
+eacp::Vector<T> ramp(int count, T first = T {0}, T step = T {1})
+{
+    auto values = eacp::Vector<T> {};
+
+    for (auto i = 0; i < count; ++i)
+        values.add(first + step * (T) i);
+
     return values;
 }
 

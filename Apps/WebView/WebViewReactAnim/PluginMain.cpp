@@ -12,25 +12,21 @@ using namespace Graphics;
 
 struct PluginApp
 {
-    PluginApp()
-    {
-        transport.getBridge().use(clock);
-        window.setTitle("WebViewReactAnim (plugin)");
-    }
+    PluginApp() { window.setTitle("WebViewReactAnim (plugin)"); }
 
-    Api::Clock clock;
+    WebViewReactAnimDemo::Api::Clock clock;
     WebView webView {embeddedOptions("ReactAnimApp")};
-    WebViewBridge transport {webView};
+    WebViewBridge transport {webView, clock};
     Window window {webView};
     Threads::Timer timer {[&] { clock.update(); }, 120};
 };
 
-std::unique_ptr<PluginApp> app;
+OwningPointer<PluginApp> app;
 } // namespace
 
 EACP_PLUGIN_EXPORT void reactanim_open_window()
 {
-    app = std::make_unique<PluginApp>();
+    app.create();
 }
 
 EACP_PLUGIN_EXPORT void reactanim_close_window()

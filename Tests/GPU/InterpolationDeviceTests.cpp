@@ -235,84 +235,40 @@ struct PixelOffsetShader final : ShaderProgram
     EACP_SHADER()
 };
 
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void drawAndRead(Texture& target,
-                 void* pixels,
-                 const std::function<void(RenderPass&)>& draw)
-{
-    auto view = FrameRunner {};
-
-    auto drawFrame = [&](Frame& frame)
-    {
-        {
-            auto descriptor = RenderPassDescriptor {};
-            descriptor.clearColor = Graphics::Color::black();
-
-            auto pass = frame.beginPass(target, descriptor);
-            draw(pass);
-        }
-
-        frame.flush();
-        target.read(pixels);
-    };
-
-    view.draw = drawFrame;
-    view.setBounds({0.f, 0.f, (float) targetSize, (float) targetSize});
-    check(view.renderToImage(1.f).isValid());
-}
-
 using FloatPixels = Array<float, pixelCount * 4>;
 using BytePixels = Array<unsigned char, msaaPixelCount * 4>;
 
 Texture makeFloatTarget()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::RGBA32Float;
-    descriptor.renderTarget = true;
+    auto descriptor = TextureDescriptor {.width = targetSize,
+                                         .height = targetSize,
+                                         .format = TextureFormat::RGBA32Float,
+                                         .renderTarget = true};
     return Device::shared().makeTexture(descriptor);
 }
 
 Texture makeMultisampledTarget()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = msaaSize;
-    descriptor.height = msaaSize;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.renderTarget = true;
-    descriptor.sampleCount = samples;
+    auto descriptor = TextureDescriptor {.width = msaaSize,
+                                         .height = msaaSize,
+                                         .format = TextureFormat::RGBA8Unorm,
+                                         .renderTarget = true,
+                                         .sampleCount = samples};
     return Device::shared().makeTexture(descriptor);
 }
 
 RenderPipelineDescriptor
     describeFloatPipeline(PrimitiveTopology topology = PrimitiveTopology::Triangles)
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.sampleCount = 1;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA32Float);
-    descriptor.topology = topology;
-    return descriptor;
+    return {.colorFormat = pixelFormatFor(TextureFormat::RGBA32Float),
+            .topology = topology,
+            .sampleCount = 1};
 }
 
 RenderPipelineDescriptor describeMultisampledPipeline()
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.sampleCount = samples;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
-    return descriptor;
+    return {.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm),
+            .sampleCount = samples};
 }
 
 template <typename Program>
@@ -322,7 +278,7 @@ FloatPixels drawFloat(Program& program)
     auto pixels = FloatPixels {};
 
     auto draw = [&](RenderPass& pass) { pass.draw(program); };
-    drawAndRead(target, pixels.data(), draw);
+    drawAndReadTarget(target, pixels.data(), draw);
     return pixels;
 }
 
@@ -335,23 +291,18 @@ BytePixels drawMultisampled(Program& program)
     auto pixels = BytePixels {};
 
     auto draw = [&](RenderPass& pass) { pass.draw(program); };
-    drawAndRead(target, pixels.data(), draw);
+    drawAndReadTarget(target, pixels.data(), draw);
     return pixels;
-}
-
-bool canTest()
-{
-    return Device::shared().isValid();
 }
 
 bool canMultisample()
 {
-    return canTest() && Device::shared().supportsSampleCount(samples);
+    return hasDevice() && Device::shared().supportsSampleCount(samples);
 }
 
 bool near(float value, float expected, float tolerance = 0.002f)
 {
-    return std::abs(value - expected) < tolerance;
+    return Maths::nearlyEqual(value, expected, tolerance);
 }
 
 float perspectiveAt(float t)
@@ -412,7 +363,7 @@ struct FlatValues
 
 auto tLinear = test("InterpolationDevice/linearSkipsThePerspectiveDivide") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = RecedingShader {};
@@ -428,16 +379,16 @@ auto tLinear = test("InterpolationDevice/linearSkipsThePerspectiveDivide") = []
             const auto* pixel = pixels.data() + (y * targetSize + x) * 4;
             const auto t = ((float) x + 0.5f) / (float) targetSize;
 
-            check(near(pixel[0], perspectiveAt(t)), std::to_string(pixel[0]));
-            check(near(pixel[1], perspectiveAt(t)), std::to_string(pixel[1]));
-            check(near(pixel[2], t), std::to_string(pixel[2]));
+            check(near(pixel[0], perspectiveAt(t)), Strings::format("{}", pixel[0]));
+            check(near(pixel[1], perspectiveAt(t)), Strings::format("{}", pixel[1]));
+            check(near(pixel[2], t), Strings::format("{}", pixel[2]));
         }
     }
 };
 
 auto tFlat = test("InterpolationDevice/flatTakesEachTrianglesFirstVertex") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = FlatShader {};
@@ -449,17 +400,18 @@ auto tFlat = test("InterpolationDevice/flatTakesEachTrianglesFirstVertex") = []
     check(values.allWhole);
 
     for (auto value = 0; value < (int) values.seen.size(); ++value)
-        check(values.seen[value] == (value % 10 == 0), std::to_string(value));
+        check(values.seen[value] == (value % 10 == 0), Strings::toString(value));
 
     for (auto id: values.vertexIds)
-        check(id == 0.f || id == 3.f || id == 6.f || id == 9.f, std::to_string(id));
+        check(id == 0.f || id == 3.f || id == 6.f || id == 9.f,
+              Strings::format("{}", id));
 };
 
 // Triangle 0 of the strip is vertices 0, 1, 2 and triangle 1 is 1, 2, 3, wound
 // the other way round, whose first vertex is still vertex 1.
 auto tStrip = test("InterpolationDevice/aStripsTriangleTakesItsFirstVertex") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = FlatShader {};
@@ -475,7 +427,7 @@ auto tStrip = test("InterpolationDevice/aStripsTriangleTakesItsFirstVertex") = [
     check(!values.seen[4]);
 
     for (auto id: values.vertexIds)
-        check(id == 0.f || id == 1.f, std::to_string(id));
+        check(id == 0.f || id == 1.f, Strings::format("{}", id));
 };
 
 auto tCentroid = test("InterpolationDevice/centroidStaysInsideThePrimitive") = []
@@ -488,9 +440,9 @@ auto tCentroid = test("InterpolationDevice/centroidStaysInsideThePrimitive") = [
 
     const auto pixels = drawMultisampled(program);
 
-    check(largest(pixels, 0) >= 60, std::to_string(largest(pixels, 0)));
-    check(largest(pixels, 1) <= 2, std::to_string(largest(pixels, 1)));
-    check(largest(pixels, 2) <= 2, std::to_string(largest(pixels, 2)));
+    check(largest(pixels, 0) >= 60, Strings::toString(largest(pixels, 0)));
+    check(largest(pixels, 1) <= 2, Strings::toString(largest(pixels, 1)));
+    check(largest(pixels, 2) <= 2, Strings::toString(largest(pixels, 2)));
 };
 
 auto tSampleRateQuery =
@@ -536,8 +488,8 @@ auto tSample = test("InterpolationDevice/sampleInterpolatesAtEachSample") = []
     centroid.setVertices(fullQuad);
     const auto atCentroid = drawMultisampled(centroid);
 
-    check(largest(atCentre, 0) <= 2, std::to_string(largest(atCentre, 0)));
-    check(smallest(atSamples, 0) >= 20, std::to_string(smallest(atSamples, 0)));
+    check(largest(atCentre, 0) <= 2, Strings::toString(largest(atCentre, 0)));
+    check(smallest(atSamples, 0) >= 20, Strings::toString(smallest(atSamples, 0)));
 
     // A pixel the quad covers whole has its centroid at its centre; only the
     // two along the shared diagonal are covered in part by each triangle.
@@ -549,7 +501,7 @@ auto tSample = test("InterpolationDevice/sampleInterpolatesAtEachSample") = []
                 && atCentroid[(y * msaaSize + x) * 4] > 2)
                 ++awayFromTheDiagonal;
 
-    check(awayFromTheDiagonal == 0, std::to_string(awayFromTheDiagonal));
+    check(awayFromTheDiagonal == 0, Strings::toString(awayFromTheDiagonal));
 
     auto corners = SampledCornerShader {};
     corners.setVertices(corneredTriangle);

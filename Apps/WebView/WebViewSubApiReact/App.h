@@ -3,6 +3,8 @@
 #include "Types.h"
 #include <eacp/WebView/WebView.h>
 
+namespace WebViewSubApiReactDemo
+{
 using namespace eacp;
 
 struct MyApp
@@ -18,3 +20,4 @@ struct MyApp
     Graphics::WebViewBridge transport {webView, root};
     Graphics::Window window {webView};
 };
+} // namespace WebViewSubApiReactDemo

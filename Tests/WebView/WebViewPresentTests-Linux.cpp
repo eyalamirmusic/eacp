@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "../Pixels.h"
 
 #include <eacp/Core/App/AppEnvironment.h>
 #include <eacp/Core/Threads/EventLoop.h>
@@ -96,16 +97,7 @@ const std::string animatedPage = R"HTML(<!doctype html><html><head><style>
 
 WindowOptions windowSized(int width, int height)
 {
-    auto options = WindowOptions {};
-    options.title = "eacp WebView present tests";
-    options.width = width;
-    options.height = height;
-    return options;
-}
-
-bool near(int value, int target, int tolerance = 6)
-{
-    return std::abs(value - target) <= tolerance;
+    return {.title = "eacp WebView present tests", .width = width, .height = height};
 }
 
 bool matchesPixels(int reported, float points, float scale)
@@ -118,9 +110,9 @@ bool matchesPixels(int reported, float points, float scale)
 bool centreIs(const detail::PresentedPixels& pixels, int b, int g, int r, int a)
 {
     const auto& centre = pixels.centre;
+    auto read = Graphics::packRgba8(centre[0], centre[1], centre[2], centre[3]);
 
-    return near(centre[0], b) && near(centre[1], g) && near(centre[2], r)
-           && near(centre[3], a);
+    return texelsNear(read, Graphics::packRgba8(b, g, r, a), 6);
 }
 
 std::string describe(const std::string& what,
@@ -131,10 +123,14 @@ std::string describe(const std::string& what,
 
     const auto& centre = pixels->centre;
 
-    return what + " (read " + std::to_string(pixels->width) + "x"
-           + std::to_string(pixels->height) + ", BGRA " + std::to_string(centre[0])
-           + "," + std::to_string(centre[1]) + "," + std::to_string(centre[2]) + ","
-           + std::to_string(centre[3]) + ")";
+    return Strings::format("{} (read {}x{}, BGRA {},{},{},{})",
+                           what,
+                           pixels->width,
+                           pixels->height,
+                           centre[0],
+                           centre[1],
+                           centre[2],
+                           centre[3]);
 }
 
 struct ShownPage
@@ -326,6 +322,15 @@ auto tStaticPageGoesIdle =
     auto page = ShownPage {solidPage("rgb(40,40,40)")};
 
     check(page.waitForPresents(1), "no frame of the page was presented");
+
+    // WebKit's first frame can still be the blank one from before the page
+    // painted, with the page itself a frame behind: idle is measured from the
+    // page on screen, not from that.
+    auto pixels = page.readBackUntil([](const auto& read)
+                                     { return centreIs(read, 40, 40, 40, 255); });
+
+    check(pixels.has_value() && centreIs(*pixels, 40, 40, 40, 255),
+          describe("the page never reached the swapchain", pixels));
 
     check(Threads::runEventLoopUntil([&] { return !page.surface().isContinuous(); },
                                      presentTimeout),

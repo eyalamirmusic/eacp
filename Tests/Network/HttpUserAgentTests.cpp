@@ -1,7 +1,5 @@
 #include "Common.h"
 #include <eacp/Core/Threads/Mutex.h>
-#include <filesystem>
-#include <system_error>
 
 using namespace nano;
 using eacp::HTTP::Request;
@@ -27,10 +25,7 @@ struct AgentRecordingServer
             agents.push_back(req.getHeader("User-Agent"));
         }
 
-        auto res = Response();
-        res.statusCode = 200;
-        res.content = "ok";
-        return res;
+        return eacp::HTTP::makePlainTextResponse(200, "ok");
     }
 
     std::string lastAgent()
@@ -39,12 +34,12 @@ struct AgentRecordingServer
         return agents.empty() ? std::string() : agents.back();
     }
 
-    std::string url() const { return baseUrl(server.boundPort()) + "/agent"; }
+    std::string url() const { return urlOf(server, "/agent"); }
 
     Server server;
     bool listening = false;
     eacp::Threads::Mutex mutex;
-    std::vector<std::string> agents;
+    eacp::Vector<std::string> agents;
 };
 
 std::string agentSeenFor(const Request& req)
@@ -71,15 +66,13 @@ std::string agentSeenDownloading(const Request& req)
     auto sent = req;
     sent.url = host.url();
 
-    auto path = tempPath("agent-download.bin");
+    const auto temporary = eacp::TemporaryFile {"-agent-download.bin"};
+    const auto path = temporary.path().str();
     auto res = Response();
 
     check(runOffTheLoop([&] { res = sent.downloadTo(path); }, agentBudget));
     host.server.stop();
     check(res.statusCode == 200);
-
-    auto ec = std::error_code();
-    std::filesystem::remove(path, ec);
 
     return host.lastAgent();
 }
@@ -89,7 +82,7 @@ std::string agentSeenDownloading(const Request& req)
 void checkIsThePlatformDefault(const std::string& agent)
 {
 #if defined(__APPLE__)
-    check(agent.find("CFNetwork") != std::string::npos);
+    check(eacp::Strings::contains(agent, "CFNetwork"));
     check(!agent.starts_with("eacp/"));
 #elif defined(__ANDROID__)
     check(!agent.empty());
@@ -118,7 +111,7 @@ auto tEacpNamesItsVersion = test("HttpUserAgent/eacpAgentNamesItsVersion") = []
 {
     auto agent = eacp::HTTP::eacpUserAgent();
     check(agent.starts_with("eacp"));
-    check(agent.find(' ') == std::string::npos);
+    check(!eacp::Strings::contains(agent, " "));
 };
 
 auto tDefaultIsThePlatformOne = test("HttpUserAgent/defaultIsThePlatformOne") = []

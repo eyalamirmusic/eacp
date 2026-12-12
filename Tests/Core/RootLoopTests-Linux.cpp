@@ -8,7 +8,6 @@
 #include <poll.h>
 
 #include <atomic>
-#include <chrono>
 
 using namespace nano;
 using namespace eacp;
@@ -187,7 +186,7 @@ auto tMarkerIsClearedWhenTheRootLoopExits =
                              });
 
     check(markerInsideLoop == "1");
-    check(bridgeInsideLoop.find(':') != std::string::npos);
+    check(Strings::contains(bridgeInsideLoop, ":"));
 
     check(getEnvValue("EACP_ROOT_LOOP") == "0");
     check(getEnv("EACP_ROOT_LOOP_BRIDGE") == std::nullopt);
@@ -343,7 +342,7 @@ void unloadWithPoolWork(bool detachFirst)
                                          Time::MS {2000}));
 
         auto shutdown = plugin.shutdown;
-        auto begin = std::chrono::steady_clock::now();
+        auto stopwatch = Time::Stopwatch {};
 
         Threads::runEventLoopFor(Time::MS {50},
                                  [&]
@@ -355,10 +354,10 @@ void unloadWithPoolWork(bool detachFirst)
                                      plugin.library.close();
                                  });
 
-        auto tookMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-                          std::chrono::steady_clock::now() - begin)
-                          .count();
-        LOG("unload with pool work (detach ", detachFirst, ") took ms: ", tookMs);
+        LOG("unload with pool work (detach ",
+            detachFirst,
+            ") took ms: ",
+            stopwatch.elapsedMilliseconds());
         check(rootLoopPluginLoadCount() == 1);
 
         auto afterUnload = 0;

@@ -40,9 +40,7 @@ inline Bytes halves(std::initializer_list<float> values)
 
 inline Bytes zeroHalves(int count)
 {
-    auto bytes = Bytes {};
-    bytes.resize(count * 2, 0);
-    return bytes;
+    return Bytes(count * 2);
 }
 
 inline eacp::ML::Tensor zeroConstant(eacp::ML::Graph& graph,
@@ -111,7 +109,7 @@ inline eacp::ML::Package buildChecked(
 inline bool failedWith(const eacp::ML::Graph& graph, std::string_view fragment)
 {
     for (auto& error: graph.errors())
-        if (error.find(fragment) != std::string::npos)
+        if (eacp::Strings::contains(error, fragment))
             return true;
 
     return false;

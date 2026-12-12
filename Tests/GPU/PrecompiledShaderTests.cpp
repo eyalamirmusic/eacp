@@ -1,3 +1,5 @@
+#include "../Pixels.h"
+#include "Buffers.h"
 #include "Common.h"
 #include "PrecompiledTestBlobs.h"
 
@@ -22,6 +24,7 @@ namespace PrecompiledShaderTests
 namespace
 {
 using PrecompiledTestBlobs::compileAheadOfTime;
+using PrecompiledTestBlobs::declarationOf;
 using PrecompiledTestBlobs::resourceNamesFor;
 using PrecompiledResources = PrecompiledTestBlobs::Resources;
 
@@ -41,14 +44,12 @@ PrecompiledResources corruptResourcesFor(const ShaderSource& source)
     return resources;
 }
 
-// What a build would have embedded, for the length of one case, with the
-// require flag set either way so the environment cannot decide the case.
+// What a build would have embedded, for the length of one case.
 struct InjectedShaders
 {
-    InjectedShaders(const PrecompiledResources& resources, bool required)
+    explicit InjectedShaders(const PrecompiledResources& resources)
     {
         Precompiled::clearForTesting();
-        Precompiled::setRequiredForTesting(required);
 
         for (const auto& resource: resources)
             Precompiled::setForTesting(resource.name, resource.bytes);
@@ -63,6 +64,7 @@ struct InjectedShaders
 GeneratedShader makeGreenShader()
 {
     auto builder = ShaderBuilder {};
+    builder.setShaderName("PrecompiledShaderTests::GreenShader");
 
     auto position = builder.vertexInput<Float2>();
 
@@ -70,11 +72,6 @@ GeneratedShader makeGreenShader()
     builder.fragment(float4(builder.constant(0.0f), 1.0f, 0.0f, 1.0f));
 
     return builder.build();
-}
-
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f;
 }
 
 // One full-viewport triangle over a red clear, so the frame is green exactly
@@ -92,10 +89,10 @@ struct PrecompiledView final : GPUView
     {
         setSampleCount(1);
 
-        auto descriptor = RenderPipelineDescriptor {};
-        descriptor.library = &library;
-        descriptor.sampleCount = sampleCount();
-        descriptor.vertexLayout = shader.vertexLayout;
+        auto descriptor =
+            RenderPipelineDescriptor {.library = &library,
+                                      .vertexLayout = shader.vertexLayout,
+                                      .sampleCount = sampleCount()};
 
         return Device::shared().makeRenderPipeline(descriptor);
     }
@@ -141,8 +138,7 @@ struct TripleKernel final : ComputeProgram
 };
 } // namespace
 
-// The binary is used, under the require flag so a silent fall back to the
-// source would leave the library invalid rather than pass, and it draws.
+// The binary is used, not the source, and it draws.
 auto tPrecompiledRenderLibraryDraws =
     test("Precompiled/aRenderLibraryLoadsItsBinaryAndDraws") = []
 {
@@ -155,7 +151,7 @@ auto tPrecompiledRenderLibraryDraws =
     if (resources.empty())
         return;
 
-    const auto injected = InjectedShaders {resources, true};
+    const auto injected = InjectedShaders {resources};
 
     auto view = PrecompiledView {shader};
 
@@ -174,8 +170,7 @@ auto tPrecompiledCorruptFallsBack =
         return;
 
     const auto shader = makeGreenShader();
-    const auto injected =
-        InjectedShaders {corruptResourcesFor(shader.source), false};
+    const auto injected = InjectedShaders {corruptResourcesFor(shader.source)};
 
     auto view = PrecompiledView {shader};
 
@@ -185,53 +180,60 @@ auto tPrecompiledCorruptFallsBack =
     check(drawsGreen(view));
 };
 
-auto tPrecompiledCorruptRequiredIsInvalid =
-    test("Precompiled/aCorruptBinaryUnderTheRequireFlagIsInvalid") = []
+// The build declared the shader but embedded no blob for this text - stale, or
+// a variant no set visited - so the source is compiled, with a log line.
+auto tPrecompiledDeclaredMissCompilesSource =
+    test("Precompiled/aDeclaredMissCompilesTheSource") = []
 {
     if (!Device::shared().isValid())
         return;
 
     const auto shader = makeGreenShader();
-    const auto injected = InjectedShaders {corruptResourcesFor(shader.source), true};
+    const auto injected = InjectedShaders {{declarationOf(shader.source)}};
 
     auto library = Device::shared().makeShaderLibrary(shader.source);
 
-    check(!library.isValid());
+    check(library.isValid(), library.compilationInfo().describe());
     check(!library.isPrecompiled());
 };
 
-auto tPrecompiledMissRequiredIsInvalid =
-    test("Precompiled/aMissUnderTheRequireFlagIsInvalid") = []
+// A shader the build never declared compiles at run time, even beside other
+// shaders' declarations: an app may precompile only some.
+auto tPrecompiledUndeclaredMissCompilesSource =
+    test("Precompiled/anUndeclaredShaderCompilesBesideDeclaredOnes") = []
 {
     if (!Device::shared().isValid())
         return;
 
     const auto shader = makeGreenShader();
-    const auto injected = InjectedShaders {{}, true};
+    auto kernel = TripleKernel {};
+    const auto injected = InjectedShaders {{declarationOf(kernel.source())}};
 
     auto library = Device::shared().makeShaderLibrary(shader.source);
 
-    check(!library.isValid());
+    check(library.isValid(), library.compilationInfo().describe());
     check(!library.isPrecompiled());
 };
 
-// Without the flag a miss is the source compile, exactly as before.
-auto tPrecompiledMissCompilesSource = test("Precompiled/aMissCompilesTheSource") = []
+auto tPrecompiledDeclarations = test("Precompiled/aDeclarationNamesItsShader") = []
 {
-    if (!Device::shared().isValid())
-        return;
+    const auto injected = InjectedShaders {{}};
 
-    const auto shader = makeGreenShader();
-    const auto injected = InjectedShaders {{}, false};
+    auto named = ShaderSource::msl("kernel void k() {}");
+    named.name = "PrecompiledShaderTests::Named";
+    const auto unnamed = ShaderSource::msl("kernel void k() {}");
 
-    auto library = Device::shared().makeShaderLibrary(shader.source);
+    check(!Precompiled::isDeclared(named));
 
-    check(library.isValid());
-    check(!library.isPrecompiled());
+    Precompiled::setForTesting(Precompiled::declarationName(named.name), {1});
+
+    check(Precompiled::isDeclared(named));
+    check(!Precompiled::isDeclared(unnamed));
+    check(Precompiled::declarationName(named.name)
+          == Precompiled::keyFor(std::string_view {named.name}) + ".shader");
 };
 
-// A kernel's binary loads through the same lookup, prepared under the require
-// flag so only the binary can have built it, and computes.
+// A kernel's binary loads through the same lookup and computes.
 auto tPrecompiledKernelRuns = test("Precompiled/aKernelLoadsItsBinaryAndRuns") = []
 {
     auto& device = Device::shared();
@@ -245,35 +247,26 @@ auto tPrecompiledKernelRuns = test("Precompiled/aKernelLoadsItsBinaryAndRuns") =
     if (resources.empty())
         return;
 
-    const auto injected = InjectedShaders {resources, true};
+    const auto injected = InjectedShaders {resources};
 
     const auto values = Vector<float> {1.f, 2.f, 3.f, 4.f};
-    const auto bytes =
-        (std::int64_t) values.getSize() * (std::int64_t) sizeof(float);
 
-    auto input = device.makeBuffer(values.data(), bytes, BufferUsage::Storage);
-    auto output = device.makeBuffer(bytes, BufferUsage::Storage);
+    auto input = storageBufferOf(values);
+    auto output = outputBuffer<float>(values.size());
 
     kernel.input = input;
     kernel.output = output;
     kernel.prepare();
 
     check(kernel.isValid());
+    check(kernel.isPrecompiled());
 
     if (!kernel.isValid())
         return;
 
-    auto commands = device.makeCommandBuffer();
+    dispatchAndWait(kernel, values.size());
 
-    {
-        auto pass = commands.beginCompute();
-        pass.dispatch(kernel, values.size());
-    }
-
-    commands.commit();
-
-    auto result = Vector<float>(values.size());
-    output.read(result.data(), bytes);
+    auto result = readBack<float>(output, values.size());
 
     for (auto i = 0; i < values.size(); ++i)
         check(result[i] == values[i] * 3.f);

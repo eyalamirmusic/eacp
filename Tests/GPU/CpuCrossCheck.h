@@ -34,14 +34,6 @@ enum class Backend
     Gpu
 };
 
-template <typename T>
-Vector<T> filled(int elements, T value)
-{
-    auto values = Vector<T> {};
-    values.assign(elements, value);
-    return values;
-}
-
 inline Vector<float> asFloats(const Vector<std::uint32_t>& words)
 {
     auto floats = Vector<float> {};
@@ -70,7 +62,7 @@ inline void expectAgreement(
     auto agreeing = 0;
 
     for (auto i = 0; i < cpu.size() && i < gpu.size(); ++i)
-        if (cpu[i] == gpu[i] || std::abs(cpu[i] - gpu[i]) <= tolerance)
+        if (cpu[i] == gpu[i] || Maths::nearlyEqual(cpu[i], gpu[i], tolerance))
             ++agreeing;
 
     nano::check(agreeing == cpu.size(), "gpu vs cpu: every element", where);
@@ -185,8 +177,8 @@ inline bool structComponentsAgree(ValueType type,
             continue;
 
         if (!isFloat
-            || std::abs(std::bit_cast<float>(a) - std::bit_cast<float>(b))
-                   > tolerance)
+            || !Maths::nearlyEqual(
+                std::bit_cast<float>(a), std::bit_cast<float>(b), tolerance))
             return false;
     }
 

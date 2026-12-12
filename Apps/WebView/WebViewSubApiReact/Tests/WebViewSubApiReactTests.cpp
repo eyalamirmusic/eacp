@@ -1,4 +1,4 @@
-#include "App.h"
+#include "WebViewSubApiReact/App.h"
 
 #include <eacp/WebView/Test/TestApp.h>
 
@@ -35,6 +35,7 @@
 // — which is the thing under test here.
 
 using namespace eacp::WebView::Test;
+using namespace WebViewSubApiReactDemo;
 
 using nano::check;
 
@@ -44,8 +45,8 @@ constexpr auto readySelector = R"([data-testid="ready"])";
 
 std::string showing(const std::string& testId, int value)
 {
-    return R"([data-testid=")" + testId + R"("][data-value=")"
-           + std::to_string(value) + R"("])";
+    return eacp::Strings::format(
+        R"([data-testid="{}"][data-value="{}"])", testId, value);
 }
 
 std::string counterShowing(int value)

@@ -1,7 +1,9 @@
 #pragma once
 
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/UI/UI.h>
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 
@@ -10,8 +12,25 @@ inline bool hasDevice()
     return eacp::GPU::Device::shared().isValid();
 }
 
-inline const auto red = eacp::Graphics::Color {1.f, 0.f, 0.f, 1.f};
-inline const auto blue = eacp::Graphics::Color {0.f, 0.f, 1.f, 1.f};
+inline bool isNear(float a, float b, float tolerance = 0.01f)
+{
+    return eacp::Maths::nearlyEqual(a, b, tolerance);
+}
+
+// A host with nothing painted yet, white, for a tree to be put in.
+inline void
+    settle(eacp::UI::ComponentHost& host, eacp::UI::Component& root, float size)
+{
+    host.setBackgroundColour(eacp::Graphics::Color::white());
+    host.setBounds({0.f, 0.f, size, size});
+    host.resized();
+    host.setRootComponent(root);
+    root.setBounds({0.f, 0.f, size, size});
+}
+
+inline const auto red = eacp::Graphics::Color::red();
+inline const auto green = eacp::Graphics::Color::green();
+inline const auto blue = eacp::Graphics::Color::blue();
 
 inline eacp::Graphics::MouseEvent mouseAt(eacp::Graphics::Point position,
                                           int clickCount = 1)
@@ -23,6 +42,47 @@ inline eacp::Graphics::MouseEvent mouseAt(eacp::Graphics::Point position,
     event.clickCount = clickCount;
 
     return event;
+}
+
+inline eacp::Graphics::MouseEvent
+    pointerAt(eacp::Graphics::Point position, double time, bool fromTouch)
+{
+    return {.pos = position,
+            .downPos = position,
+            .timestamp = time,
+            .fromTouch = fromTouch};
+}
+
+inline eacp::Graphics::MouseEvent touchAt(eacp::Graphics::Point position,
+                                          double time)
+{
+    return pointerAt(position, time, true);
+}
+
+inline void click(eacp::UI::ComponentHost& host,
+                  eacp::Graphics::Point position,
+                  int clickCount = 1)
+{
+    host.mouseDown(mouseAt(position, clickCount));
+    host.mouseUp(mouseAt(position, clickCount));
+}
+
+// One frame of `content` as the whole of a host of its own, outside any window.
+inline eacp::Graphics::Image renderAlone(
+    eacp::UI::Component& content,
+    float width,
+    float height,
+    eacp::Graphics::Color background = eacp::Graphics::Color::transparent(),
+    float scale = 1.f)
+{
+    auto host = eacp::UI::ComponentHost {};
+
+    host.setBackgroundColour(background);
+    host.setBounds({0.f, 0.f, width, height});
+    host.resized();
+    host.setRootComponent(content);
+
+    return host.renderToImage(scale);
 }
 
 inline eacp::Graphics::KeyEvent keyOf(std::uint16_t code,

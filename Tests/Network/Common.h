@@ -1,19 +1,27 @@
 #pragma once
 
+#include "../Gate.h"
+
+#include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/Thread.h>
+#include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/StdPath.h>
+#include <eacp/Core/Utils/TemporaryFile.h>
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/Network/Network.h>
 #include <Miro/Reflect.h>
 #include <NanoTest/NanoTest.h>
 
+#include <atomic>
+#include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <functional>
-#include <iterator>
+#include <memory>
 #include <string>
+#include <string_view>
 #include <system_error>
+#include <utility>
 
 // Only a guard against a wedged fetch, never a speed bound: a stalled CI
 // runner has stretched a loopback fetch that takes milliseconds past 5 s.
@@ -25,35 +33,88 @@ constexpr auto fetchTimeout = eacp::Time::MS {30000};
 // and SO_REUSEADDR lets them all bind it and steal each other's connections.
 inline std::string baseUrl(int port)
 {
-    return "http://127.0.0.1:" + std::to_string(port);
+    return eacp::Strings::format("http://127.0.0.1:{}", port);
 }
 
-inline std::string tempPath(const std::string& name)
+inline std::string webSocketUrl(int port, std::string_view path = {})
 {
-    auto path = std::filesystem::temp_directory_path() / ("eacp-" + name);
-    auto ec = std::error_code();
-    std::filesystem::remove(path, ec);
-    return path.string();
+    return eacp::Strings::format("ws://127.0.0.1:{}{}", port, path);
 }
 
-inline eacp::FilePath scratchDirectory(const std::string& name)
+// Bytes that differ from their neighbours and repeat only every 251, so a
+// slice taken from the wrong offset never compares equal. The web suite's node
+// server (Web/TestServer.mjs) sends the same ones.
+inline std::string pattern(int offset, int size)
 {
-    auto path = std::filesystem::temp_directory_path() / ("eacp-" + name);
-    auto ignored = std::error_code {};
-    std::filesystem::remove_all(path, ignored);
-    return eacp::FilePath {path};
+    auto bytes = std::string((std::size_t) size, '\0');
+
+    for (auto i = 0; i < size; ++i)
+        bytes[(std::size_t) i] = (char) ((offset + i) % 251);
+
+    return bytes;
 }
 
-inline std::string readFile(const std::string& path)
+// Spins the loop for the whole span, where runEventLoopFor would return at the
+// first stop: a case of a group can still have one in flight from the last.
+inline void pumpIgnoringStops(eacp::Time::MS duration)
 {
-    auto file = std::ifstream(path, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(file),
-                       std::istreambuf_iterator<char>());
+    eacp::Threads::runEventLoopUntil([] { return false; }, duration);
 }
 
-inline bool exists(const eacp::FilePath& path)
+// A directory name under the temp directory, unique to this run and not yet
+// created, removed with everything in it when this goes out of scope, so a
+// check that fails part-way still cleans up. It is the directory's path, so
+// `directory / name` works on it directly.
+class ScratchDirectory : public eacp::FilePath
 {
-    return std::filesystem::exists(eacp::toStdPath(path));
+public:
+    explicit ScratchDirectory(std::string_view name)
+        : ScratchDirectory(eacp::TemporaryFile {"-" + std::string {name}})
+    {
+    }
+
+private:
+    explicit ScratchDirectory(eacp::TemporaryFile directory)
+        : FilePath(directory.path())
+        , owner(std::move(directory))
+    {
+    }
+
+    eacp::TemporaryFile owner;
+};
+
+inline ScratchDirectory scratchDirectory(std::string_view name)
+{
+    return ScratchDirectory {name};
+}
+
+using eacp::Files::exists;
+using eacp::Files::readFile;
+
+// The servers, and the threads their blocking clients run on, exist only where
+// the suite can open sockets of its own.
+#if EACP_HAS_SOCKETS
+inline std::string baseUrl(const eacp::HTTP::Server& server)
+{
+    return baseUrl(server.boundPort());
+}
+
+inline std::string urlOf(const eacp::HTTP::Server& server, std::string_view path)
+{
+    return baseUrl(server) + std::string {path};
+}
+
+// The 206 a server honouring "Range: bytes=first-last" sends for entity.
+inline eacp::HTTP::Response
+    partialContent(const std::string& entity, std::int64_t first, std::int64_t last)
+{
+    auto res = eacp::HTTP::Response();
+    res.statusCode = 206;
+    res.content =
+        entity.substr((std::size_t) first, (std::size_t) (last - first + 1));
+    res.headers["Content-Range"] =
+        eacp::Strings::format("bytes {}-{}/{}", first, last, entity.size());
+    return res;
 }
 
 // A handler that blocks has to run off the event loop, which is the same
@@ -66,27 +127,53 @@ inline eacp::HTTP::ServerOptions threadPoolOptions()
     return options;
 }
 
+// Runs work(0) to work(count - 1) on threads of their own while the loop
+// spins, until the last returns or the budget runs out. Every case of a group
+// shares one process, so a stop the last worker posts after the budget ran
+// out must not end the next case's loop: it is dropped once this one returns.
+inline bool runWorkersOffTheLoop(int count,
+                                 const std::function<void(int)>& work,
+                                 eacp::Time::MS budget = fetchTimeout)
+{
+    auto loopHasReturned = std::make_shared<bool>(false);
+    auto remaining = std::make_shared<std::atomic<int>>(count);
+    auto workers = eacp::Vector<eacp::Threads::Thread>();
+    workers.reserve(count);
+
+    auto stopThisLoop = [loopHasReturned]
+    {
+        if (!*loopHasReturned)
+            eacp::Threads::stopEventLoop();
+    };
+
+    auto startWorkers = [&]
+    {
+        for (auto i = 0; i < count; ++i)
+        {
+            workers.emplace_back(
+                [&, i]
+                {
+                    work(i);
+
+                    if (remaining->fetch_sub(1) == 1)
+                        eacp::Threads::callAsync(stopThisLoop);
+                });
+        }
+    };
+
+    auto stopped = eacp::Threads::runEventLoopFor(budget, startWorkers);
+    *loopHasReturned = true;
+
+    for (auto& worker: workers)
+        worker.join();
+
+    return stopped;
+}
+
 inline bool runOffTheLoop(const std::function<void()>& work,
                           eacp::Time::MS budget = fetchTimeout)
 {
-    auto worker = eacp::Threads::Thread();
-
-    auto startWorker = [&]
-    {
-        auto runAndStop = [&]
-        {
-            work();
-            eacp::Threads::callAsync([] { eacp::Threads::stopEventLoop(); });
-        };
-
-        worker.start(runAndStop);
-    };
-
-    auto stopped = eacp::Threads::runEventLoopFor(budget, startWorker);
-
-    worker.join();
-
-    return stopped;
+    return runWorkersOffTheLoop(1, [&](int) { work(); }, budget);
 }
 
 inline eacp::HTTP::Response performOffTheLoop(eacp::HTTP::Server& server,
@@ -109,24 +196,11 @@ inline void performExchange(eacp::HTTP::Server& server,
                             const eacp::HTTP::Request& clientRequest,
                             Exchange& out)
 {
-    auto worker = eacp::Threads::Thread();
-
-    auto stopped = eacp::Threads::runEventLoopFor(
-        eacp::Time::MS {5000},
-        [&]
-        {
-            worker.start(
-                [&]
-                {
-                    out.clientResponse = eacp::HTTP::httpRequest(clientRequest);
-                    eacp::Threads::callAsync([] { eacp::Threads::stopEventLoop(); });
-                });
-        });
-
-    worker.join();
-    out.completed = stopped;
+    out.completed = runOffTheLoop(
+        [&] { out.clientResponse = eacp::HTTP::httpRequest(clientRequest); });
     server.stop();
 }
+#endif
 
 struct GreetRequest
 {
@@ -152,32 +226,6 @@ struct GreetResponse
 constexpr auto withoutWaitingForTheServer = eacp::Time::MS {3000};
 
 // A server handler that has to still be in flight when the client gives up
-// blocks here instead of sleeping for a fixed span. The test releases it once
-// it has asserted, so teardown never waits out the tail of a sleep that has
-// already served its purpose - which is where these suites used to spend most
-// of their time. The bound on wait() is a backstop against a test that fails
-// before releasing, not a timing the tests rely on.
-struct StallGate
-{
-    ~StallGate() { release(); }
-
-    void wait()
-    {
-        auto lock = eacp::Threads::ScopedLock(mutex);
-        opened.waitFor(lock, eacp::Time::MS {10000}, [this] { return isOpen; });
-    }
-
-    void release()
-    {
-        {
-            auto lock = eacp::Threads::ScopedLock(mutex);
-            isOpen = true;
-        }
-
-        opened.notifyAll();
-    }
-
-    eacp::Threads::Mutex mutex;
-    eacp::Threads::ConditionVariable opened;
-    bool isOpen = false;
-};
+// blocks on a Gate (Tests/Gate.h) instead of sleeping for a fixed span. The
+// test opens it once it has asserted, so teardown never waits out the tail of
+// a sleep that has already served its purpose.

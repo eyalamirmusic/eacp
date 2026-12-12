@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <cstdint>
@@ -44,28 +45,6 @@ constexpr std::uint32_t blue = 0xffff0000;
 constexpr std::uint32_t yellow = 0xff00ffff;
 constexpr std::uint32_t cyan = 0xffffff00;
 constexpr std::uint32_t magenta = 0xffff00ff;
-
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace CubeTextureTests
-
-EACP_SHADER_VALUE(CubeTextureTests::QuadVertex, Float2)
-
-namespace CubeTextureTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
 
 // One direction for the whole quad, so every fragment reads the same texel and
 // the read-back is one colour rather than a picture to interpret. The direction
@@ -119,28 +98,14 @@ struct CubeView final : GPUView
 Graphics::Color sampleAlong(Texture& cube, float x, float y, float z)
 {
     auto view = CubeView {cube, x, y, z};
-    view.setBounds({0.f, 0.f, (float) viewWidth, (float) viewHeight});
-
-    auto image = view.renderToImage(1.f);
-
-    if (!image.isValid())
-        return {};
-
-    return image.at(viewWidth / 2, viewHeight / 2);
+    return snapshotPixel(view, viewWidth, viewHeight, viewWidth / 2, viewHeight / 2);
 }
 
 bool isColor(const Graphics::Color& c, std::uint32_t packed)
 {
-    const auto r = (float) (packed & 0xff) / 255.f;
-    const auto g = (float) ((packed >> 8) & 0xff) / 255.f;
-    const auto b = (float) ((packed >> 16) & 0xff) / 255.f;
-
     // A tenth of the range, which separates six primaries comfortably and still
     // allows for whatever the drawable's own format does on the way back.
-    const auto near = [](float a, float bb)
-    { return a > bb - 0.1f && a < bb + 0.1f; };
-
-    return near(c.r, r) && near(c.g, g) && near(c.b, b);
+    return isNearColor(c, Graphics::unpackRgba8(packed), 0.1f);
 }
 
 // Six single-texel faces, one colour each, in the +X, -X, +Y, -Y, +Z, -Z order
@@ -151,12 +116,11 @@ Texture makeSixColorCube(bool mipmapped = false)
 {
     static std::uint32_t faces[] = {red, green, blue, yellow, cyan, magenta};
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 1;
-    descriptor.height = 1;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.cube = true;
-    descriptor.mipmapped = mipmapped;
+    auto descriptor = TextureDescriptor {.width = 1,
+                                         .height = 1,
+                                         .format = TextureFormat::RGBA8Unorm,
+                                         .mipmapped = mipmapped,
+                                         .cube = true};
 
     return Device::shared().makeTexture(descriptor, faces);
 }
@@ -177,11 +141,8 @@ Texture makeOrientedCube()
         white, white, white, white, // -Z
     };
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 2;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.cube = true;
+    auto descriptor = TextureDescriptor {
+        .width = 2, .height = 2, .format = TextureFormat::RGBA8Unorm, .cube = true};
 
     return Device::shared().makeTexture(descriptor, faces);
 }
@@ -203,9 +164,7 @@ auto tCubeSaysItIsOne = test("CubeTexture/aCubeKnowsItIsACube") = []
 
     static std::uint32_t pixels[] = {red};
 
-    auto flat = TextureDescriptor {};
-    flat.width = 1;
-    flat.height = 1;
+    auto flat = TextureDescriptor {.width = 1, .height = 1};
 
     auto plain = Device::shared().makeTexture(flat, pixels);
 
@@ -223,18 +182,12 @@ auto tCubeRefusesWhatItCannotBe = test("CubeTexture/aCubeRefusesWhatItCannotBe")
 
     static std::uint32_t pixels[24] = {};
 
-    auto oblong = TextureDescriptor {};
-    oblong.width = 2;
-    oblong.height = 1;
-    oblong.cube = true;
+    auto oblong = TextureDescriptor {.width = 2, .height = 1, .cube = true};
 
     check(!Device::shared().makeTexture(oblong, pixels).isValid());
 
-    auto target = TextureDescriptor {};
-    target.width = 2;
-    target.height = 2;
-    target.cube = true;
-    target.renderTarget = true;
+    auto target = TextureDescriptor {
+        .width = 2, .height = 2, .renderTarget = true, .cube = true};
 
     check(Device::shared().makeTexture(target, nullptr).isValid());
 
@@ -336,12 +289,11 @@ auto tMipmappedCube = test("CubeTexture/aMipmappedCubeKeepsItsFaces") = []
         for (auto i = 0; i < texels; ++i)
             faces[face * texels + i] = colors[face];
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = size;
-    descriptor.height = size;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.cube = true;
-    descriptor.mipmapped = true;
+    auto descriptor = TextureDescriptor {.width = size,
+                                         .height = size,
+                                         .format = TextureFormat::RGBA8Unorm,
+                                         .mipmapped = true,
+                                         .cube = true};
 
     auto cube = Device::shared().makeTexture(descriptor, faces);
 

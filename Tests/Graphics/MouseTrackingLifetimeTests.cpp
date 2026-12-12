@@ -30,10 +30,7 @@ struct EventRecorder final : View
 
 MouseEvent trackedMouseEvent(MouseEventType type, Point position)
 {
-    auto event = MouseEvent {};
-    event.type = type;
-    event.pos = position;
-    return event;
+    return {.pos = position, .type = type};
 }
 
 // root -> holder -> leaf, with the pointer hovering the leaf. The leaf is a

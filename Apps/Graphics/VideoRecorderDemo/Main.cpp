@@ -2,9 +2,13 @@
 #include <eacp/UI/UI.h>
 #include <eacp/Video/VideoRecorder.h>
 
+#include <Gallery/Demo.h>
+
 #include <cmath>
 #include <string>
 
+namespace VideoRecorderDemoDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -78,7 +82,7 @@ struct App
             started = recorder.start(host, path, recordingOptions);
             startTime = time.time;
 
-            LOG(std::string(screen ? "screen" : "snapshot") + " capture -> " + path);
+            LOG(screen ? "screen" : "snapshot", " capture -> ", path);
             if (!started)
                 LOG("recording start FAILED");
         }
@@ -98,14 +102,7 @@ struct App
     Host host;
     Video::VideoRecorder recorder;
 
-    WindowOptions options = []
-    {
-        auto o = WindowOptions();
-        o.width = 240;
-        o.height = 160;
-        return o;
-    }();
-    Window window {host, options};
+    Window window {host, {.width = 240, .height = 160}};
 
     bool started = false;
     bool stopping = false;
@@ -114,8 +111,9 @@ struct App
 
     Threads::DisplayLink link {[this](Threads::FrameTime time) { tick(time); }};
 };
+} // namespace VideoRecorderDemoDemo
 
-int main()
+EACP_DEMO(VideoRecorderDemo)
 {
     return eacp::Apps::run<App>();
 }

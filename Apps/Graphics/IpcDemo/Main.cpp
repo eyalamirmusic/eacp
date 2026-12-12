@@ -2,6 +2,8 @@
 #include <eacp/Network/IPCRpc/RpcServer.h>
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <optional>
 
 // Two windows, two processes, one typed RPC bridge. The first instance
@@ -11,6 +13,8 @@
 // command and hears back how many dots the server holds; the server
 // pushes its own clicks to the client as "dot" events. Both directions
 // are Miro-serialized structs - no strings are parsed anywhere.
+namespace IpcDemoDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -120,6 +124,7 @@ private:
 
         auto options = Processes::ProcessOptions {};
         options.executable = arguments[0];
+        options.arguments = Gallery::relaunchArguments();
         options.captureOutput = false;
         child.emplace(std::move(options));
     }
@@ -213,20 +218,6 @@ struct DemoContent final : UI::Component
     UI::Label status;
 };
 
-struct DemoHost final : UI::ComponentHost
-{
-    DemoHost(const std::string& roleName,
-             const UI::Color& roleColour,
-             const UI::Color& dotColour)
-        : content(roleName, roleColour, dotColour)
-    {
-        setBackgroundColour({0.12f, 0.12f, 0.14f, 1.f});
-        setRootComponent(content);
-    }
-
-    DemoContent content;
-};
-
 namespace
 {
 const auto serverColor = Color {0.35f, 0.65f, 1.f};
@@ -234,58 +225,59 @@ const auto clientColor = Color {1.f, 0.6f, 0.25f};
 
 WindowOptions windowOptionsFor(bool isServer)
 {
-    auto options = WindowOptions {};
-    options.title = isServer ? "IPC Demo - Server" : "IPC Demo - Client";
-    options.initialPosition = isServer ? Point {120.f, 140.f} : Point {800.f, 140.f};
-    return options;
+    return {.title = isServer ? "IPC Demo - Server" : "IPC Demo - Client",
+            .initialPosition =
+                isServer ? Point {120.f, 140.f} : Point {800.f, 140.f}};
 }
 } // namespace
 
 struct IpcDemoApp
 {
     IpcDemoApp()
-        : host(peer.isServer() ? "Server" : "Client",
+        : host({.background = Color {0.12f, 0.12f, 0.14f, 1.f}},
+               peer.isServer() ? "Server" : "Client",
                peer.isServer() ? serverColor : clientColor,
                peer.isServer() ? clientColor : serverColor)
         , window(host, windowOptionsFor(peer.isServer()))
     {
-        auto& content = host.content;
+        auto& content = host.root;
 
         content.setStatus(peer.isServer() ? "Waiting for the second instance..."
                                           : "Connecting...");
         content.field.onClick = [this](Point relative) { peer.sendDot(relative); };
 
         peer.onConnected = [this]
-        { host.content.setStatus("Connected - click anywhere to send"); };
+        { host.root.setStatus("Connected - click anywhere to send"); };
 
         peer.onDot = [this](Point relative)
         {
             ++received;
-            host.content.field.addDot(relative);
-            host.content.setStatus("Received " + std::to_string(received)
-                                   + (received == 1 ? " click" : " clicks"));
+            host.root.field.addDot(relative);
+            host.root.setStatus(Strings::format(
+                "Received {} {}", received, received == 1 ? "click" : "clicks"));
         };
 
         peer.onTotal = [this](int total)
         {
-            host.content.setStatus("Server now holds " + std::to_string(total)
-                                   + (total == 1 ? " dot" : " dots"));
+            host.root.setStatus(Strings::format(
+                "Server now holds {} {}", total, total == 1 ? "dot" : "dots"));
         };
 
         peer.onPeerLeft = [this]
         {
-            host.content.setStatus(
-                peer.isServer() ? "Peer left - waiting for a new one" : "Peer left");
+            host.root.setStatus(peer.isServer() ? "Peer left - waiting for a new one"
+                                                : "Peer left");
         };
     }
 
     Peer peer;
-    DemoHost host;
+    UI::HostFor<DemoContent> host;
     Window window;
     int received = 0;
 };
+} // namespace IpcDemoDemo
 
-int main(int argc, char* argv[])
+EACP_DEMO(IpcDemo)
 {
-    return Apps::run<IpcDemoApp>(argc, argv);
+    return eacp::Apps::run<IpcDemoApp>(argc, argv);
 }

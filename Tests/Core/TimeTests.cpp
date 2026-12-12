@@ -22,3 +22,120 @@ auto tFormatsIso8601 = test("Time/formatIso8601") = []
 
 auto tSinceEpochIsWallClock = test("Time/sinceEpochIsWallClock") = []
 { check(eacp::Time::sinceEpoch() > selfDestructCrash); };
+
+auto tStopwatchMeasuresASleep = test("Time/stopwatchMeasuresASleep") = []
+{
+    auto stopwatch = eacp::Time::Stopwatch {};
+    eacp::Time::sleep(MS {20});
+    check(stopwatch.elapsedMilliseconds() >= 20.0);
+};
+
+auto tStopwatchRestartsFromNow = test("Time/stopwatchRestartsFromNow") = []
+{
+    auto stopwatch = eacp::Time::Stopwatch {};
+    eacp::Time::sleep(MS {20});
+    const auto beforeRestart = stopwatch.elapsedMilliseconds();
+    stopwatch.restart();
+    check(stopwatch.elapsedMilliseconds() < beforeRestart);
+};
+
+namespace
+{
+eacp::Time::Samples samplesOf(std::initializer_list<double> values)
+{
+    auto samples = eacp::Time::Samples {};
+
+    for (auto value: values)
+        samples.add(value);
+
+    return samples;
+}
+} // namespace
+
+auto tSamplesEmptyReportZero = test("Time/samplesEmptyReportZero") = []
+{
+    auto samples = eacp::Time::Samples {};
+    check(samples.isEmpty());
+    check(samples.size() == 0);
+    check(samples.median() == 0.0);
+    check(samples.percentile(0.95) == 0.0);
+    check(samples.minimum() == 0.0);
+    check(samples.maximum() == 0.0);
+    check(samples.describe() == "none");
+};
+
+auto tSamplesOrderStatistics = test("Time/samplesOrderStatistics") = []
+{
+    auto samples = samplesOf({5.0, 1.0, 4.0, 2.0, 3.0});
+    check(samples.size() == 5);
+    check(samples.median() == 3.0);
+    check(samples.minimum() == 1.0);
+    check(samples.maximum() == 5.0);
+    check(samples.percentile(0.25) == 2.0);
+    check(samples.percentile(-1.0) == 1.0);
+    check(samples.percentile(2.0) == 5.0);
+};
+
+auto tSamplesInterpolate = test("Time/samplesInterpolate") = []
+{
+    auto samples = samplesOf({4.0, 1.0, 3.0, 2.0});
+    check(samples.median() == 2.5);
+    check(samplesOf({1.0, 2.0, 3.0, 4.0, 5.0}).percentile(0.125) == 1.5);
+    check(samplesOf({7.0}).percentile(0.95) == 7.0);
+};
+
+auto tSamplesDescribe = test("Time/samplesDescribe") = []
+{
+    auto samples = eacp::Time::Samples {};
+
+    for (auto i = 0; i <= 100; ++i)
+        samples.add((double) i);
+
+    check(samples.describe()
+          == "101 samples, median 50.0 ms, p95 95.0 ms, max 100.0 ms");
+};
+
+auto tMillisecondsPerRunCountsRuns = test("Time/millisecondsPerRunCountsRuns") = []
+{
+    auto calls = 0;
+    auto perRun = eacp::Time::millisecondsPerRun(2, 3, [&] { ++calls; });
+    check(calls == 5);
+    check(perRun >= 0.0);
+    check(eacp::Time::millisecondsPerRun(1, 0, [&] { ++calls; }) == 0.0);
+    check(calls == 6);
+};
+
+auto tMillisecondsPerRunAverages = test("Time/millisecondsPerRunAverages") = []
+{
+    auto perRun =
+        eacp::Time::millisecondsPerRun(0, 2, [] { eacp::Time::sleep(MS {10}); });
+    check(perRun >= 10.0);
+};
+
+auto tWaitUntilReturnsOnceTheConditionHolds =
+    test("Time/waitUntilReturnsOnceTheConditionHolds") = []
+{
+    auto checks = 0;
+    auto stopwatch = eacp::Time::Stopwatch {};
+
+    check(eacp::Time::waitUntil([&] { return ++checks == 3; }, MS {10000}, MS {1}));
+    check(checks == 3);
+    check(stopwatch.elapsedMilliseconds() < 5000.0);
+};
+
+auto tWaitUntilChecksOnceWhenAlreadyTrue =
+    test("Time/waitUntilChecksOnceWhenAlreadyTrue") = []
+{
+    auto checks = 0;
+
+    check(eacp::Time::waitUntil([&] { return ++checks > 0; }, MS {0}));
+    check(checks == 1);
+};
+
+auto tWaitUntilGivesUpAtTheTimeout = test("Time/waitUntilGivesUpAtTheTimeout") = []
+{
+    auto stopwatch = eacp::Time::Stopwatch {};
+
+    check(!eacp::Time::waitUntil([] { return false; }, MS {30}, MS {5}));
+    check(stopwatch.elapsedMilliseconds() >= 30.0);
+};

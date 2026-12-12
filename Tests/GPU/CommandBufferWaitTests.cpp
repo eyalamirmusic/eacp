@@ -1,4 +1,5 @@
-#include "Common.h"
+#include "Buffers.h"
+#include "CommandBufferCommon.h"
 
 #include <optional>
 #include <string>
@@ -33,21 +34,6 @@ constexpr auto stepCount = 8;
 // and no larger than it has to be for that.
 constexpr auto slowElements = 1 << 20;
 constexpr auto slowIterations = 512;
-
-struct RampKernel final : ComputeProgram
-{
-    RampKernel() { compile(); }
-
-    void define() override
-    {
-        auto i = threadId();
-        write(output, i, toFloat(i) * 0.5f);
-    }
-
-    Uniform<OutputBuffer> output;
-
-    EACP_SHADER(output)
-};
 
 // Step k adds one to what step k-1 left, so the chain is a dependency across
 // command buffers and a slot read from the wrong submission is off by a whole
@@ -93,20 +79,6 @@ struct SlowKernel final : ComputeProgram
     EACP_SHADER(output)
 };
 
-Buffer makeOutput(int elements)
-{
-    return Device::shared().makeBuffer(floatBytes * elements, BufferUsage::Storage);
-}
-
-Buffer makeZeroed(int elements)
-{
-    auto zeros = Vector<float> {};
-    zeros.assign(elements, 0.f);
-
-    return Buffer {
-        Device::shared(), zeros.data(), floatBytes * elements, BufferUsage::Storage};
-}
-
 // The other half of every case here: work handed to the same queue and left
 // running, so a wait that is not scoped to one command buffer waits for this.
 void dispatchSlowWork(CommandBuffer& commands, SlowKernel& kernel)
@@ -130,9 +102,9 @@ auto tCommittedBufferIsComplete =
     never.wait();
     check(!never.isComplete());
 
-    auto output = makeOutput(elementCount);
+    auto output = outputBuffer<float>(elementCount);
 
-    auto kernel = RampKernel {};
+    auto kernel = HalfRampKernel {};
     kernel.output = output;
     kernel.prepare();
 
@@ -164,10 +136,10 @@ auto tScopedReadSeesTheKernelsWrite =
     if (!device.isValid())
         return;
 
-    auto output = makeOutput(elementCount);
-    auto slowOutput = makeOutput(slowElements);
+    auto output = outputBuffer<float>(elementCount);
+    auto slowOutput = outputBuffer<float>(slowElements);
 
-    auto kernel = RampKernel {};
+    auto kernel = HalfRampKernel {};
     kernel.output = output;
     kernel.prepare();
 
@@ -215,9 +187,9 @@ auto tAsyncCommitCanBeWaitedOn =
     if (!device.isValid())
         return;
 
-    auto output = makeOutput(elementCount);
+    auto output = outputBuffer<float>(elementCount);
 
-    auto kernel = RampKernel {};
+    auto kernel = HalfRampKernel {};
     kernel.output = output;
     kernel.prepare();
 
@@ -256,7 +228,7 @@ auto tPipelinedStepsReadEverySlot =
     if (!device.isValid())
         return;
 
-    auto chain = makeZeroed(stepCount);
+    auto chain = storageBufferOf(filled(stepCount, 0.f));
 
     auto kernel = ChainKernel {};
     kernel.slots = chain;
@@ -308,10 +280,10 @@ auto tFirstIsReadableWhileSecondRuns =
     if (!device.isValid())
         return;
 
-    auto output = makeOutput(elementCount);
-    auto slowOutput = makeOutput(slowElements);
+    auto output = outputBuffer<float>(elementCount);
+    auto slowOutput = outputBuffer<float>(slowElements);
 
-    auto kernel = RampKernel {};
+    auto kernel = HalfRampKernel {};
     kernel.output = output;
     kernel.prepare();
 
@@ -356,9 +328,9 @@ auto tFortyLabelledPassesAreTimed =
 
     constexpr auto labelledPasses = 40;
 
-    auto output = makeOutput(elementCount);
+    auto output = outputBuffer<float>(elementCount);
 
-    auto kernel = RampKernel {};
+    auto kernel = HalfRampKernel {};
     kernel.output = output;
     kernel.prepare();
 
@@ -366,7 +338,7 @@ auto tFortyLabelledPassesAreTimed =
 
     for (auto pass = 0; pass < labelledPasses; ++pass)
     {
-        auto timed = commands.beginCompute("pass" + std::to_string(pass));
+        auto timed = commands.beginCompute(Strings::concat("pass", pass));
         timed.dispatch(kernel, elementCount);
     }
 
@@ -380,7 +352,7 @@ auto tFortyLabelledPassesAreTimed =
     check(timings.passes.size() == labelledPasses);
     check(timings.passes[0].label == "pass0");
     check(timings.passes[labelledPasses - 1].label
-          == "pass" + std::to_string(labelledPasses - 1));
+          == Strings::concat("pass", labelledPasses - 1));
 
     for (const auto& pass: timings.passes)
         check(pass.milliseconds > 0.0);
@@ -405,7 +377,7 @@ auto tHostUpdateWinsOverAnInFlightKernel =
     constexpr auto markerCount = 1 << 10;
     constexpr auto marker = 4242.0f;
 
-    auto output = makeOutput(slowElements);
+    auto output = outputBuffer<float>(slowElements);
 
     auto slow = SlowKernel {};
     slow.output = output;
@@ -416,8 +388,7 @@ auto tHostUpdateWinsOverAnInFlightKernel =
     dispatchSlowWork(commands, slow);
     commands.submit();
 
-    auto markers = Vector<float> {};
-    markers.assign(markerCount, marker);
+    auto markers = filled(markerCount, marker);
 
     output.update(markers.data(), (std::int64_t) floatBytes * markerCount);
 
@@ -455,10 +426,12 @@ auto tScopedUpdateWaitsForOneBufferOnly =
     constexpr auto markerCount = 1 << 10;
     constexpr auto marker = 777.0f;
     constexpr auto trailingPasses = 4;
-    constexpr auto maxAttempts = 8;
+    constexpr auto maxAttempts = 16;
+    constexpr auto routineOverlaps = 6;
+    constexpr auto attemptsToSeeAnyOverlap = 4;
 
-    auto output = makeOutput(slowElements);
-    auto trailingOutput = makeOutput(slowElements);
+    auto output = outputBuffer<float>(slowElements);
+    auto trailingOutput = outputBuffer<float>(slowElements);
 
     auto slow = SlowKernel {};
     slow.output = output;
@@ -468,8 +441,7 @@ auto tScopedUpdateWaitsForOneBufferOnly =
     trailingSlow.output = trailingOutput;
     trailingSlow.prepare();
 
-    auto markers = Vector<float> {};
-    markers.assign(markerCount, marker);
+    auto markers = filled(markerCount, marker);
 
     const auto updateFoundTrailingStillRunning = [&]
     {
@@ -503,11 +475,6 @@ auto tScopedUpdateWaitsForOneBufferOnly =
         return trailingWasRunning;
     };
 
-    auto overlapped = false;
-
-    for (auto attempt = 0; attempt < maxAttempts && !overlapped; ++attempt)
-        overlapped = updateFoundTrailingStillRunning();
-
     // The same pair with a plain wait(), which needs nothing of update(): a
     // device that never reports the first done while the second still runs
     // (Honeykrisp signals them together) leaves nothing here to tell apart.
@@ -531,20 +498,44 @@ auto tScopedUpdateWaitsForOneBufferOnly =
         return trailingWasRunning;
     };
 
-    if (!overlapped)
+    // Interleaved, so both probes sample the same moments. A device that
+    // signals them together only now and then (Honeykrisp with other processes
+    // on the GPU) gives the plain wait an odd overlap the update never got, by
+    // chance alone; only a wait that overlaps routinely makes an update that
+    // never did a failure.
+    auto overlapped = false;
+    auto waitOverlaps = 0;
+    auto attempt = 0;
+
+    const auto deviceNeverOverlaps = [&]
+    { return attempt >= attemptsToSeeAnyOverlap && waitOverlaps == 0; };
+
+    const auto routineOverlapsStillReachable = [&]
+    { return waitOverlaps + (maxAttempts - attempt) >= routineOverlaps; };
+
+    const auto worthAnotherAttempt = [&]
     {
-        auto deviceCanTell = false;
+        return !overlapped && attempt < maxAttempts && !deviceNeverOverlaps()
+               && routineOverlapsStillReachable();
+    };
 
-        for (auto attempt = 0; attempt < maxAttempts && !deviceCanTell; ++attempt)
-            deviceCanTell = waitFoundTrailingStillRunning();
+    for (; worthAnotherAttempt(); ++attempt)
+    {
+        overlapped = updateFoundTrailingStillRunning();
 
-        if (!deviceCanTell)
-        {
-            LOG("CommandBufferWait/aScopedUpdateWaitsForOneBufferOnly: ",
-                device.name(),
-                " never reports a submission done while a later one runs");
-            return;
-        }
+        if (!overlapped && waitFoundTrailingStillRunning())
+            ++waitOverlaps;
+    }
+
+    if (!overlapped && waitOverlaps < routineOverlaps)
+    {
+        LOG("CommandBufferWait/aScopedUpdateWaitsForOneBufferOnly: ",
+            device.name(),
+            " reported a submission done while a later one ran ",
+            waitOverlaps,
+            " times in ",
+            attempt);
+        return;
     }
 
     check(overlapped);

@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 // GPU::StreamingBuffers, drawn: that a slice bound at its offset draws the
@@ -89,16 +90,6 @@ struct FlatShader final : ShaderProgram
 };
 
 constexpr auto clearBlue = Graphics::Color {0.f, 0.f, 1.f, 1.f};
-
-bool isRed(const Graphics::Color& c)
-{
-    return c.r > 0.5f && c.g < 0.5f && c.b < 0.5f;
-}
-
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f && c.b < 0.5f;
-}
 
 // A view whose geometry is streamed every render rather than kept: two
 // streams, one per usage, exactly the shape a per-draw renderer has.

@@ -1,5 +1,9 @@
 #include <eacp/Graphics/Graphics.h>
 
+#include <Gallery/Demo.h>
+
+namespace WindowPositionDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -103,8 +107,7 @@ struct PositionRoot final : View
         g.fillRect(getLocalBounds());
 
         g.setColor(Color::white(0.94f));
-        g.drawText(std::to_string((int) position.x) + ", "
-                       + std::to_string((int) position.y),
+        g.drawText(Strings::format("{}, {}", (int) position.x, (int) position.y),
                    {26.f, 92.f},
                    positionFont);
 
@@ -158,23 +161,16 @@ struct WindowPositionApp
         root.setReportedPosition(window.getPosition());
     }
 
-    static WindowOptions getOptions()
-    {
-        auto options = WindowOptions();
-
-        options.title = "Window Position";
-        options.width = 560;
-        options.height = 240;
-        options.backgroundColor = Color {0.11f, 0.12f, 0.15f, 1.f};
-
-        return options;
-    }
-
     PositionRoot root;
-    Window window {root, getOptions()};
+    Window window {root,
+                   {.title = "Window Position",
+                    .width = 560,
+                    .height = 240,
+                    .backgroundColor = Color {0.11f, 0.12f, 0.15f, 1.f}}};
 };
+} // namespace WindowPositionDemo
 
-int main()
+EACP_DEMO(WindowPosition)
 {
     return eacp::Apps::run<WindowPositionApp>();
 }

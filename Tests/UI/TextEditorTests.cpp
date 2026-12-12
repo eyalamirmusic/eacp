@@ -390,7 +390,7 @@ auto tPasswordMask =
     check(harness.editor.getCaretPosition() == 1 + (int) accented.size() - 2,
           "and the caret still moves by the text's own characters");
 
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto list = DrawList {};
@@ -420,7 +420,7 @@ auto tPasswordMask =
 
 auto tFrameless = test("TextEditor/anEditorWithoutAFrameDrawsOnlyItsText") = []
 {
-    if (!GPU::Device::shared().isValid())
+    if (!hasDevice())
         return;
 
     auto harness = TextEditorHarness {};

@@ -1,7 +1,11 @@
+#include <eacp/Core/Utils/Console.h>
 #include <eacp/GPU/GPU.h>
 
+#include <Gallery/Demo.h>
 #include <ResEmbed/ResEmbed.h>
 
+namespace TriangleDemo
+{
 using namespace eacp;
 using namespace GPU;
 
@@ -19,37 +23,23 @@ const Vertex triangleVertices[] = {
     {{0.8f, -0.8f}, {0.2f, 0.2f, 1.0f}},
 };
 
-const char* triangleShaderFile()
+std::string embeddedShader(const char* fileName)
 {
-    if constexpr (Platform::isWindows())
-        return "Triangle.hlsl";
-    else if constexpr (Platform::isLinuxFamily())
-        return "Triangle.glsl";
-    else
-        return "Triangle.metal";
+    auto shader = ResEmbed::get(fileName, "TriangleShaders");
+    return shader ? shader.toString() : std::string {};
 }
 
-ShaderSource shaderSourceFrom(std::string text)
+ShaderSource nativeTriangleShader()
 {
-    if constexpr (Platform::isWindows())
-        return ShaderSource::hlsl(std::move(text));
-    else if constexpr (Platform::isLinuxFamily())
-        return ShaderSource::glsl(std::move(text));
-    else
-        return ShaderSource::msl(std::move(text));
+    return ShaderSource::native({embeddedShader("Triangle.metal"),
+                                 embeddedShader("Triangle.hlsl"),
+                                 embeddedShader("Triangle.glsl"),
+                                 embeddedShader("Triangle.wgsl")});
 }
 
 ShaderSource loadTriangleShader()
 {
-    auto fileName = triangleShaderFile();
-
-    auto shader = ResEmbed::get(fileName, "TriangleShaders");
-
-    if (!shader)
-        throw std::runtime_error(std::string("Triangle: embedded ") + fileName
-                                 + " not found");
-
-    return shaderSourceFrom(shader.toString())
+    return nativeTriangleShader()
         .withVertex("vertexMain")
         .withFragment("fragmentMain");
 }
@@ -89,7 +79,15 @@ struct TriangleView final : GPUView
     RenderPipeline pipeline;
 };
 
-int main()
+} // namespace TriangleDemo
+
+EACP_DEMO(Triangle)
 {
+    if (nativeTriangleShader().source.empty())
+    {
+        Console::print("Triangle: no embedded shader for this backend; skipping.");
+        return 0;
+    }
+
     return Graphics::runWindowedApp<TriangleView>();
 }

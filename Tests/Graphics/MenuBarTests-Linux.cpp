@@ -105,11 +105,7 @@ struct StandInFactory
 
 WindowOptions sized(int width, int height)
 {
-    auto options = WindowOptions {};
-    options.width = width;
-    options.height = height;
-
-    return options;
+    return {.width = width, .height = height};
 }
 
 MenuBar fileMenuBar(int& saves, bool& canSave)
@@ -129,12 +125,7 @@ MenuBar fileMenuBar(int& saves, bool& canSave)
 
 MouseEvent pointer(MouseEventType type, Point position)
 {
-    auto event = MouseEvent {};
-    event.type = type;
-    event.pos = position;
-    event.downPos = position;
-
-    return event;
+    return {.pos = position, .downPos = position, .type = type};
 }
 
 KeyEvent ctrlPress(std::string key)

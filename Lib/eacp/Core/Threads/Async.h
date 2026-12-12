@@ -266,6 +266,22 @@ private:
         if (state->status != detail::AsyncState<T>::Status::Pending)
             return;
 
+        // On the web, a handler the browser calls directly, or an executable
+        // without eacp-core-nested-pump: a positive timeout would be refused
+        // (by a throw, without the pump), so this runs only what is queued.
+        if (!canWaitForEventLoop())
+        {
+            runEventLoopFor(Time::MS {0});
+
+            if (state->status == detail::AsyncState<T>::Status::Pending)
+                throw AsyncError {"Async::waitFor cannot wait here: on the web "
+                                  "only main()'s stack can suspend, and only in "
+                                  "an executable that links "
+                                  "eacp-core-nested-pump"};
+
+            return;
+        }
+
         state->continuations.push_back([] { stopEventLoop(); });
 
         // Other code (e.g. a Window's onQuit-via-callAsync) may call

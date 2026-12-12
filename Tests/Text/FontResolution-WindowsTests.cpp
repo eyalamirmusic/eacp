@@ -1,11 +1,9 @@
 #include "Common.h"
 
+#include <eacp/Core/Utils/Files.h>
 #include <eacp/Graphics/D2D-Windows.h>
 #include <eacp/Graphics/Primitives/Font.h>
 #include <eacp/Graphics/Primitives/TextMetrics.h>
-
-#include <fstream>
-#include <iterator>
 
 // The shared font registry (Graphics/Primitives/FontRegistry-Windows.cpp) —
 // the Windows stand-in for CoreText's process-wide font registry.
@@ -23,20 +21,6 @@ using namespace nano;
 using namespace eacp;
 using namespace eacp::Graphics;
 
-namespace
-{
-EA::Vector<unsigned char> readFile(const wchar_t* path)
-{
-    auto stream = std::ifstream(path, std::ios::binary);
-    auto bytes = EA::Vector<unsigned char> {};
-
-    bytes.assign(std::istreambuf_iterator<char> {stream},
-                 std::istreambuf_iterator<char> {});
-
-    return bytes;
-}
-} // namespace
-
 auto tPostScriptNameResolves =
     test("FontResolution/postScriptNameResolvesToItsFamily") = []
 {
@@ -50,9 +34,7 @@ auto tPostScriptNameResolves =
 auto tRasterizerAcceptsAPostScriptName =
     test("FontResolution/rasterizerResolvesAPostScriptName") = []
 {
-    auto byFamily = Text::FontRequest {};
-    byFamily.family = "Arial";
-    byFamily.pointSize = 16.f;
+    auto byFamily = Text::FontRequest {.family = "Arial", .pointSize = 16.f};
 
     auto byPostScript = byFamily;
     byPostScript.family = "ArialMT";
@@ -111,8 +93,8 @@ auto tMemoryFontRegistrationKeepsTheCollectionWhole =
     wchar_t windows[MAX_PATH] = {};
     GetWindowsDirectoryW(windows, MAX_PATH);
 
-    const auto bytes =
-        readFile((std::wstring {windows} + L"\\Fonts\\arial.ttf").c_str());
+    const auto bytes = Files::readFile(
+        FilePath::fromWide(std::wstring {windows} + L"\\Fonts\\arial.ttf"));
 
     if (bytes.empty())
         return;

@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <cmath>
@@ -40,30 +41,6 @@ constexpr auto textureSize = 64;
 // level rather than magnifying level 0.
 constexpr auto viewSize = 8;
 
-struct QuadVertex
-{
-    float position[2];
-    float uv[2];
-};
-} // namespace
-} // namespace MipmapTests
-
-EACP_SHADER_VALUE(MipmapTests::QuadVertex, Float2)
-
-namespace MipmapTests
-{
-namespace
-{
-// The whole texture across the whole viewport.
-constexpr QuadVertex unitQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
 struct MipShader final : ShaderProgram
 {
     MipShader()
@@ -80,8 +57,8 @@ struct MipShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = vertexInput(&QuadVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
         setFragment(sample(image, varying(uv)));
@@ -98,7 +75,7 @@ struct MipView final : GPUView
     {
         setSampleCount(1);
 
-        shader.setVertices(unitQuad, 6);
+        shader.setVertices(fullTexturedQuad, 6);
         shader.image = textureToShow;
         shader.prepare(sampleCount());
     }
@@ -136,12 +113,11 @@ Texture makeCheckerboard(bool mipmapped, bool onDevice = false)
 {
     static auto pixels = checkerboard();
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = textureSize;
-    descriptor.height = textureSize;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.mipmapped = mipmapped;
-    descriptor.mipmapsOnDevice = onDevice;
+    auto descriptor = TextureDescriptor {.width = textureSize,
+                                         .height = textureSize,
+                                         .format = TextureFormat::RGBA8Unorm,
+                                         .mipmapped = mipmapped,
+                                         .mipmapsOnDevice = onDevice};
 
     return Device::shared().makeTexture(descriptor, pixels.data());
 }
@@ -232,12 +208,11 @@ auto tNoPixelsMeansNoChain = test("Mipmap/noPixelsMeansNoChain") = []
     if (!Device::shared().isValid())
         return;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 64;
-    descriptor.height = 64;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.renderTarget = true;
-    descriptor.mipmapped = true;
+    auto descriptor = TextureDescriptor {.width = 64,
+                                         .height = 64,
+                                         .format = TextureFormat::RGBA8Unorm,
+                                         .renderTarget = true,
+                                         .mipmapped = true};
 
     auto target = Device::shared().makeTexture(descriptor, nullptr);
 
@@ -375,10 +350,8 @@ auto tDeviceChainMinifiesLikeCpu =
             const auto b = fromDevice.at(x, y);
 
             check(isBlended(b));
-            check(std::abs(a.r - b.r) <= 1.f / 255.f
-                      && std::abs(a.g - b.g) <= 1.f / 255.f
-                      && std::abs(a.b - b.b) <= 1.f / 255.f,
-                  "texel " + std::to_string(x) + ", " + std::to_string(y));
+            check(isNearColor(a, b, 1.f / 255.f),
+                  Strings::format("texel {}, {}", x, y));
         }
 };
 

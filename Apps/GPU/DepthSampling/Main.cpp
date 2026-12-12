@@ -1,11 +1,14 @@
-#include <eacp/Core/App/Args.h>
+#include <eacp/Core/Utils/Console.h>
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Graphics.h>
 
+#include <Gallery/Demo.h>
+#include <Gallery/HeadlessCheck.h>
+#include <Gallery/PanelLabels.h>
+
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
-#include <cstring>
 #include <optional>
 #include <string>
 
@@ -71,13 +74,15 @@
 // confirmed to differ from the hard one without anyone having to look at a
 // window. It exits non-zero if it does not.
 
+namespace DepthSamplingDemo
+{
 using namespace eacp;
 using namespace GPU;
+using namespace Maths;
 
 namespace
 {
 constexpr auto panelCount = 4;
-constexpr auto pi = 3.14159265358979f;
 
 // The projection every panel and the off-screen target share. They have to
 // share it: the fade reads the depth buffer at the fragment's own clip
@@ -96,11 +101,6 @@ constexpr auto fadeDistance = 0.4f;
 
 constexpr auto backgroundColor = Graphics::Color {0.05f, 0.06f, 0.08f};
 
-float radians(float degrees)
-{
-    return degrees * (pi / 180.f);
-}
-
 // Window-space depth back to the distance from the camera it stands for. The
 // buffer holds almost none of its range where the geometry is - half of it is
 // spent inside the first metre - so anything measured in world units has to come
@@ -110,121 +110,9 @@ float linearDistance(float depth)
     return (nearPlane * farPlane) / (farPlane - depth * (farPlane - nearPlane));
 }
 
-struct Vec2
-{
-    float x = 0.f;
-    float y = 0.f;
-
-    using ShaderValue = Float2;
-};
-
-struct Vec3
-{
-    float x = 0.f;
-    float y = 0.f;
-    float z = 0.f;
-
-    using ShaderValue = Float3;
-};
-
-Vec3 operator+(Vec3 a, Vec3 b)
-{
-    return {a.x + b.x, a.y + b.y, a.z + b.z};
-}
-
-Vec3 operator-(Vec3 a, Vec3 b)
-{
-    return {a.x - b.x, a.y - b.y, a.z - b.z};
-}
-
-Vec3 operator*(Vec3 a, float s)
-{
-    return {a.x * s, a.y * s, a.z * s};
-}
-
-float dot(Vec3 a, Vec3 b)
-{
-    return a.x * b.x + a.y * b.y + a.z * b.z;
-}
-
-Vec3 cross(Vec3 a, Vec3 b)
-{
-    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
-}
-
-Vec3 normalize(Vec3 v)
-{
-    auto length = std::sqrt(dot(v, v));
-    return length > 1.0e-6f ? v * (1.f / length) : Vec3 {0.f, 0.f, 1.f};
-}
-
-// Column-major, matching the shader EDSL's own transform builders and the
-// Float4x4 both languages agree on the layout of.
-using Mat4 = Array<float, 16>;
-
-Mat4 multiply(const Mat4& a, const Mat4& b)
-{
-    auto out = Mat4 {};
-
-    for (auto column = 0; column < 4; ++column)
-        for (auto row = 0; row < 4; ++row)
-        {
-            auto sum = 0.f;
-
-            for (auto k = 0; k < 4; ++k)
-                sum += a[k * 4 + row] * b[column * 4 + k];
-
-            out[column * 4 + row] = sum;
-        }
-
-    return out;
-}
-
-// The same right-handed [0, 1]-depth projection ShaderProgram::perspective
-// builds in the shader, and the one linearDistance above inverts.
-Mat4 perspective(float aspect, float fovY, float nearZ, float farZ)
-{
-    auto f = 1.f / std::tan(fovY * 0.5f);
-    auto out = Mat4 {};
-    out.fill(0.f);
-
-    out[0] = f / aspect;
-    out[5] = f;
-    out[10] = farZ / (nearZ - farZ);
-    out[11] = -1.f;
-    out[14] = (farZ * nearZ) / (nearZ - farZ);
-
-    return out;
-}
-
-Mat4 lookAt(Vec3 eye, Vec3 target, Vec3 up)
-{
-    auto forward = normalize(eye - target);
-    auto right = normalize(cross(up, forward));
-    auto trueUp = cross(forward, right);
-
-    auto out = Mat4 {};
-
-    out[0] = right.x;
-    out[1] = trueUp.x;
-    out[2] = forward.x;
-    out[3] = 0.f;
-    out[4] = right.y;
-    out[5] = trueUp.y;
-    out[6] = forward.y;
-    out[7] = 0.f;
-    out[8] = right.z;
-    out[9] = trueUp.z;
-    out[10] = forward.z;
-    out[11] = 0.f;
-    out[12] = -dot(right, eye);
-    out[13] = -dot(trueUp, eye);
-    out[14] = -dot(forward, eye);
-    out[15] = 1.f;
-
-    return out;
-}
-
+// The camera is one finished Mat4 sent up as a uniform. Mat4::perspective is the
+// same right-handed [0, 1]-depth projection ShaderProgram::perspective builds in
+// the shader, and the one linearDistance above inverts.
 struct Camera
 {
     Mat4 viewProjection {};
@@ -619,13 +507,11 @@ TextureDescriptor describeDepthCopy(int width, int height)
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 1280;
-    options.height = 420;
-    options.minWidth = 720;
-    options.minHeight = 260;
-    options.title = "eacp GPU - Depth Sampling";
-    return options;
+    return {.title = "eacp GPU - Depth Sampling",
+            .width = 1280,
+            .height = 420,
+            .minWidth = 720,
+            .minHeight = 260};
 }
 } // namespace
 
@@ -745,9 +631,9 @@ struct DepthSamplingView final : GPUView
         auto right = normalize(cross(forward, worldUp));
 
         auto projection =
-            perspective(aspect, radians(fieldOfView), nearPlane, farPlane);
+            Mat4::perspective(aspect, radians(fieldOfView), nearPlane, farPlane);
 
-        return {multiply(projection, lookAt(eye, target, worldUp)),
+        return {projection * Mat4::lookAt(eye, target, worldUp),
                 right,
                 cross(right, forward)};
     }
@@ -954,51 +840,6 @@ struct DepthSamplingView final : GPUView
     float spin = radians(38.f);
 };
 
-// Drawn over the GPU output through the platform 2D pipeline, the same way the
-// Blending example labels its panels.
-struct LabelStripView final : Graphics::View
-{
-    void paint(Graphics::Context& g) override
-    {
-        const char* names[panelCount] = {
-            "colour", "depth", "hard particles", "soft particles"};
-
-        const char* notes[panelCount] = {"the target's colour plane",
-                                         "sampled with depthTexture()",
-                                         "depth test only",
-                                         "depth test + depth read"};
-
-        constexpr auto nameHalfCharWidth = 4.5f;
-        constexpr auto noteHalfCharWidth = 3.3f;
-        constexpr auto topBaselineY = 24.f;
-
-        auto bounds = getLocalBounds();
-        auto panelWidth = bounds.w / (float) panelCount;
-        auto bottomBaselineY = bounds.h - 18.f;
-
-        g.setColor(Graphics::Color::white());
-
-        for (auto i = 0; i < panelCount; ++i)
-        {
-            auto centreX = panelWidth * ((float) i + 0.5f);
-            auto nameWidth = (float) std::strlen(names[i]) * nameHalfCharWidth * 2.f;
-            auto noteWidth = (float) std::strlen(notes[i]) * noteHalfCharWidth * 2.f;
-
-            g.drawText(std::string {names[i]},
-                       {centreX - nameWidth * 0.5f, topBaselineY},
-                       nameFont);
-            g.drawText(std::string {notes[i]},
-                       {centreX - noteWidth * 0.5f, bottomBaselineY},
-                       noteFont);
-        }
-    }
-
-    Graphics::Font nameFont {
-        Graphics::FontOptions().withName("Menlo").withSize(15.f)};
-    Graphics::Font noteFont {
-        Graphics::FontOptions().withName("Menlo").withSize(11.f)};
-};
-
 struct RootView final : Graphics::View
 {
     void resized() override
@@ -1018,7 +859,13 @@ struct DepthSamplingApp
 
     RootView root;
     DepthSamplingView scene;
-    LabelStripView labels;
+
+    // Drawn over the GPU output through the platform 2D pipeline.
+    Gallery::PanelLabels labels {
+        {{"colour", "the target's colour plane"},
+         {"depth", "sampled with depthTexture()"},
+         {"hard particles", "depth test only"},
+         {"soft particles", "depth test + depth read"}}};
     Graphics::Window window {root, windowOptions()};
 };
 
@@ -1028,14 +875,9 @@ constexpr auto checkPanelSize = 200;
 constexpr auto gridWidth = 38;
 constexpr auto gridHeight = 19;
 
-float luminanceOf(const Graphics::Color& color)
-{
-    return 0.2126f * color.r + 0.7152f * color.g + 0.0722f * color.b;
-}
-
 float luminanceAt(const Graphics::Image& image, int panel, int x, int y)
 {
-    return luminanceOf(image.at(panel * checkPanelSize + x, y));
+    return image.at(panel * checkPanelSize + x, y).luminance();
 }
 
 // A whole cell of the grid rather than one pixel out of it, so a puff's edge
@@ -1056,15 +898,16 @@ float cellLuminance(const Graphics::Image& image, int panel, int column, int row
     return total / (float) ((right - left) * (bottom - top));
 }
 
+// The exponent frexp would give: value = m * 2^exponent with m in [0.5, 1).
+int binaryExponent(float value)
+{
+    return value == 0.f ? 0 : std::ilogb(value) + 1;
+}
+
 // What the same value would have come back as out of an eight-bit texture.
 float quantiseToByte(float value)
 {
     return std::round(std::clamp(value, 0.f, 1.f) * 255.f) / 255.f;
-}
-
-int binaryExponent(float value)
-{
-    return value == 0.f ? 0 : std::ilogb(value) + 1;
 }
 
 // And out of a half float: ten stored mantissa bits below the leading one, so
@@ -1100,10 +943,12 @@ void printPanels(const Graphics::Image& image,
 {
     const char* ramp = " .:-=+*#%@";
 
-    std::printf("\n%-*s   %s\n", gridWidth, leftName, rightName);
+    Console::print(Strings::format("\n{:<{}}   {}", leftName, gridWidth, rightName));
 
     for (auto row = 0; row < gridHeight; ++row)
     {
+        auto line = std::string {};
+
         for (auto panel: {leftPanel, rightPanel})
         {
             for (auto column = 0; column < gridWidth; ++column)
@@ -1111,14 +956,14 @@ void printPanels(const Graphics::Image& image,
                 auto level = cellLuminance(image, panel, column, row);
                 auto step = (int) (level * 9.999f);
 
-                std::printf("%c", ramp[std::clamp(step, 0, 9)]);
+                line += ramp[std::clamp(step, 0, 9)];
             }
 
             if (panel == leftPanel)
-                std::printf("   ");
+                line += "   ";
         }
 
-        std::printf("\n");
+        Console::print(line);
     }
 }
 
@@ -1143,16 +988,17 @@ int runCheck()
 
     if (!image.isValid())
     {
-        std::printf("no GPU device\n");
+        Console::print("no GPU device");
         return 1;
     }
 
-    std::printf("target %d x %d   hasSampleableDepth %s   near %.2f  far %.2f\n",
-                view.targetWidth,
-                view.targetHeight,
-                view.sceneTarget->hasSampleableDepth() ? "yes" : "no",
-                (double) nearPlane,
-                (double) farPlane);
+    Console::print(Strings::format(
+        "target {} x {}   hasSampleableDepth {}   near {:.2f}  far {:.2f}",
+        view.targetWidth,
+        view.targetHeight,
+        view.sceneTarget->hasSampleableDepth() ? "yes" : "no",
+        (double) nearPlane,
+        (double) farPlane));
 
     if (!view.sceneTarget->hasSampleableDepth())
         return 1;
@@ -1203,28 +1049,34 @@ int runCheck()
     auto asByte = quantiseToByte(probe);
     auto asHalf = quantiseToHalf(probe);
 
-    std::printf("\nR32Float depth copy   %d x %d texels, read with Texture::read\n",
-                view.targetWidth,
-                view.targetHeight);
-    std::printf("  min %.6f  (%.3f units, the nearest geometry)\n",
-                (double) minDepth,
-                (double) linearDistance(minDepth));
-    std::printf("  max %.6f  (%.3f units, the far plane where nothing drew)\n",
-                (double) maxDepth,
-                (double) linearDistance(maxDepth));
+    Console::print(Strings::format(
+        "\nR32Float depth copy   {} x {} texels, read with Texture::read",
+        view.targetWidth,
+        view.targetHeight));
+    Console::print(
+        Strings::format("  min {:.6f}  ({:.3f} units, the nearest geometry)",
+                        (double) minDepth,
+                        (double) linearDistance(minDepth)));
+    Console::print(Strings::format(
+        "  max {:.6f}  ({:.3f} units, the far plane where nothing drew)",
+        (double) maxDepth,
+        (double) linearDistance(maxDepth)));
 
-    std::printf("\nthe scene behind the puff at (%d, %d)\n", worstX, worstY);
-    std::printf("  as read   R32Float  %.6f  ->  %8.4f units\n",
-                (double) probe,
-                (double) linearDistance(probe));
-    std::printf("  as 8 bits           %.6f  ->  %8.4f units  (%.4f off)\n",
-                (double) asByte,
-                (double) linearDistance(asByte),
-                (double) std::abs(linearDistance(asByte) - linearDistance(probe)));
-    std::printf("  as a half float     %.6f  ->  %8.4f units  (%.4f off)\n",
-                (double) asHalf,
-                (double) linearDistance(asHalf),
-                (double) std::abs(linearDistance(asHalf) - linearDistance(probe)));
+    Console::print(
+        Strings::format("\nthe scene behind the puff at ({}, {})", worstX, worstY));
+    Console::print(Strings::format("  as read   R32Float  {:.6f}  ->  {:8.4f} units",
+                                   (double) probe,
+                                   (double) linearDistance(probe)));
+    Console::print(Strings::format(
+        "  as 8 bits           {:.6f}  ->  {:8.4f} units  ({:.4f} off)",
+        (double) asByte,
+        (double) linearDistance(asByte),
+        (double) std::abs(linearDistance(asByte) - linearDistance(probe))));
+    Console::print(Strings::format(
+        "  as a half float     {:.6f}  ->  {:8.4f} units  ({:.4f} off)",
+        (double) asHalf,
+        (double) linearDistance(asHalf),
+        (double) std::abs(linearDistance(asHalf) - linearDistance(probe))));
 
     auto exponent = binaryExponent(probe);
 
@@ -1232,49 +1084,48 @@ int runCheck()
     auto halfStep = stepInUnits(probe, std::ldexp(1.f, exponent - 11));
     auto byteStep = stepInUnits(probe, 1.f / 255.f);
 
-    std::printf("  one step of the format here, in world units\n");
-    std::printf("    R32Float %.6f   half float %.4f   8 bits %.4f\n",
-                (double) floatStep,
-                (double) halfStep,
-                (double) byteStep);
-    std::printf("  steps across the %.2f-unit fade\n", (double) fadeDistance);
-    std::printf("    R32Float %d   half float %d   8 bits %d\n",
-                (int) (fadeDistance / floatStep),
-                (int) (fadeDistance / halfStep),
-                (int) (fadeDistance / byteStep));
+    Console::print("  one step of the format here, in world units");
+    Console::print(
+        Strings::format("    R32Float {:.6f}   half float {:.4f}   8 bits {:.4f}",
+                        (double) floatStep,
+                        (double) halfStep,
+                        (double) byteStep));
+    Console::print(Strings::format("  steps across the {:.2f}-unit fade",
+                                   (double) fadeDistance));
+    Console::print(Strings::format("    R32Float {}   half float {}   8 bits {}",
+                                   (int) (fadeDistance / floatStep),
+                                   (int) (fadeDistance / halfStep),
+                                   (int) (fadeDistance / byteStep)));
 
-    std::printf("\nhard vs soft\n");
-    std::printf("  luminance at (%d, %d)   hard %.4f   soft %.4f   drop %.4f\n",
-                worstX,
-                worstY,
-                (double) luminanceAt(image, 2, worstX, worstY),
-                (double) luminanceAt(image, 3, worstX, worstY),
-                (double) worstDrop);
-    std::printf("  %.1f%% of the panel the fade dissolved\n",
-                100.f * (float) dissolved
-                    / (float) (checkPanelSize * checkPanelSize));
+    Console::print("\nhard vs soft");
+    Console::print(Strings::format(
+        "  luminance at ({}, {})   hard {:.4f}   soft {:.4f}   drop {:.4f}",
+        worstX,
+        worstY,
+        (double) luminanceAt(image, 2, worstX, worstY),
+        (double) luminanceAt(image, 3, worstX, worstY),
+        (double) worstDrop));
+    Console::print(Strings::format("  {:.1f}% of the panel the fade dissolved",
+                                   100.f * (float) dissolved
+                                       / (float) (checkPanelSize * checkPanelSize)));
 
     if (worstDrop <= 0.02f)
     {
-        std::printf("\nthe soft panel does not differ from the hard one\n");
+        Console::print("\nthe soft panel does not differ from the hard one");
         return 1;
     }
 
     return 0;
 }
 } // namespace
+} // namespace DepthSamplingDemo
 
-int main(int argc, char** argv)
+EACP_DEMO(DepthSampling)
 {
-    auto check = false;
-    auto cli = Args::Parser {"DepthSampling", "Soft particles over sampled depth."};
-    cli.flag("--check", check, "render headlessly and print the checks, no window");
-
-    if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
-        return *code;
-
-    if (check)
-        return runCheck();
-
-    return eacp::Apps::run<DepthSamplingApp>();
+    return Gallery::runOrCheck(argc,
+                               argv,
+                               "DepthSampling",
+                               "Soft particles over sampled depth.",
+                               runCheck,
+                               [] { return Apps::run<DepthSamplingApp>(); });
 }

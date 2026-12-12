@@ -24,28 +24,6 @@ namespace SamplerBindingDeviceTests
 {
 namespace
 {
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace SamplerBindingDeviceTests
-
-EACP_SHADER_VALUE(SamplerBindingDeviceTests::QuadVertex, Float2)
-
-namespace SamplerBindingDeviceTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 constexpr auto stripWidth = 16;
 constexpr auto stripHeight = 4;
 
@@ -57,19 +35,11 @@ bool canTest()
 
 bool near(float value, float expected)
 {
-    return std::abs(value - expected) < 0.003f;
+    return Maths::nearlyEqual(value, expected, 0.003f);
 }
 
-std::uint32_t rgba(int red, int green, int blue)
-{
-    return 0xff000000u | ((std::uint32_t) blue << 16) | ((std::uint32_t) green << 8)
-           | (std::uint32_t) red;
-}
-
-float unorm(int value)
-{
-    return (float) value / 255.f;
-}
+using eacp::Graphics::byteToUnit;
+using eacp::Graphics::packRgba8;
 
 struct Expected
 {
@@ -116,21 +86,18 @@ Sampler makeSampler(const SamplerDescriptor& descriptor)
 // Red at texel 0, green at texel 1.
 Texture makeRedGreen()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 1;
+    auto descriptor = TextureDescriptor {.width = 2, .height = 1};
 
-    const std::uint32_t texels[] = {rgba(255, 0, 0), rgba(0, 255, 0)};
+    const std::uint32_t texels[] = {packRgba8(255, 0, 0), packRgba8(0, 255, 0)};
     return Device::shared().makeTexture(descriptor, texels);
 }
 
 Texture makeFloatTarget(int width, int height)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = width;
-    descriptor.height = height;
-    descriptor.format = TextureFormat::RGBA32Float;
-    descriptor.renderTarget = true;
+    auto descriptor = TextureDescriptor {.width = width,
+                                         .height = height,
+                                         .format = TextureFormat::RGBA32Float,
+                                         .renderTarget = true};
     return Device::shared().makeTexture(descriptor);
 }
 
@@ -143,27 +110,6 @@ void prepareShader(Shader& shader)
                    PrimitiveTopology::Triangles,
                    BlendMode::None,
                    pixelFormatFor(TextureFormat::RGBA32Float));
-}
-
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void runFrame(const std::function<void(Frame&)>& draw)
-{
-    auto view = FrameRunner {};
-    view.draw = draw;
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-    check(view.renderToImage(1.f).isValid());
 }
 
 // One draw of `shader` into `target`, read back as floats.
@@ -189,7 +135,7 @@ Vector<float> drawAndRead(
         target.read(pixels.data());
     };
 
-    runFrame(draw);
+    check(runFrame(draw).isValid());
     return pixels;
 }
 
@@ -293,11 +239,8 @@ struct DepthWriter final : ShaderProgram
 
 Texture makeDepthTarget()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 4;
-    descriptor.height = 4;
-    descriptor.renderTarget = true;
-    descriptor.sampleableDepth = true;
+    auto descriptor = TextureDescriptor {
+        .width = 4, .height = 4, .renderTarget = true, .sampleableDepth = true};
     return Device::shared().makeTexture(descriptor);
 }
 
@@ -354,39 +297,6 @@ struct CompareShader final : ShaderProgram
     EACP_SHADER(depth, shadow, plain)
 };
 
-template <typename Kernel>
-Vector<float> runKernel(
-    Kernel& kernel,
-    int records,
-    const std::function<void(Frame&)>& before = [](Frame&) {})
-{
-    auto& device = Device::shared();
-    auto output =
-        device.makeBuffer((std::int64_t) records * 16, BufferUsage::Storage);
-    kernel.output = output;
-    kernel.prepare(device);
-    check(kernel.pipeline().isValid());
-
-    auto values = Vector<float> {};
-    values.resize(records * 4);
-
-    auto draw = [&](Frame& frame)
-    {
-        before(frame);
-
-        {
-            auto pass = frame.beginCompute();
-            pass.dispatch(kernel, 1);
-        }
-
-        frame.flush();
-        output.read(values.data(), (std::int64_t) records * 16);
-    };
-
-    runFrame(draw);
-    return values;
-}
-
 constexpr auto levelledSize = 8;
 constexpr auto levelledLevels = 4;
 
@@ -397,16 +307,14 @@ int levelRed(int level)
 
 Expected levelColour(int level)
 {
-    return {unorm(levelRed(level)), 0.f, 0.f, 1.f};
+    return {byteToUnit((std::uint8_t) levelRed(level)), 0.f, 0.f, 1.f};
 }
 
 // Every level one solid colour whose red names the level.
 Texture makeLevelled()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = levelledSize;
-    descriptor.height = levelledSize;
-    descriptor.mipLevels = levelledLevels;
+    auto descriptor = TextureDescriptor {
+        .width = levelledSize, .height = levelledSize, .mipLevels = levelledLevels};
 
     auto pixels = Vector<std::uint32_t> {};
 
@@ -415,7 +323,7 @@ Texture makeLevelled()
         const auto side = std::max(1, levelledSize >> level);
 
         for (auto i = 0; i < side * side; ++i)
-            pixels.add(rgba(levelRed(level), 0, 0));
+            pixels.add(packRgba8(levelRed(level), 0, 0));
     }
 
     return Device::shared().makeTexture(descriptor, pixels.data());
@@ -588,8 +496,12 @@ auto tAddress =
     check(matches(pixelAt(repeated, right), greenTexel));
     check(matches(pixelAt(mirrored, left), greenTexel));
     check(matches(pixelAt(mirrored, right), redTexel));
-    check(matches(pixelAt(bordered, left), whiteTexel));
-    check(matches(pixelAt(bordered, right), whiteTexel));
+
+    if (Device::shared().supportsClampToBorder())
+    {
+        check(matches(pixelAt(bordered, left), whiteTexel));
+        check(matches(pixelAt(bordered, right), whiteTexel));
+    }
 };
 
 auto tTwoWays = test("SamplerBindingDevice/twoSamplersReadOneTextureInOneDraw") = []
@@ -668,7 +580,7 @@ auto tLevels = test("SamplerBindingDevice/aKernelsSamplerClampsTheLevelItReads")
     auto readThrough = [&](const SamplerDescriptor& descriptor)
     {
         kernel.through = makeSampler(descriptor);
-        return runKernel(kernel, 3);
+        return runKernelInFrame(kernel, 3);
     };
 
     const auto unclamped = readThrough(mipmapped());
@@ -707,12 +619,12 @@ auto tGather = test("SamplerBindingDevice/aKernelsGatherWrapsAsItsSamplerSays") 
     if (!canTest())
         return;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 2;
+    auto descriptor = TextureDescriptor {.width = 2, .height = 2};
 
-    const std::uint32_t texels[] = {
-        rgba(10, 0, 0), rgba(20, 0, 0), rgba(30, 0, 0), rgba(40, 0, 0)};
+    const std::uint32_t texels[] = {packRgba8(10, 0, 0),
+                                    packRgba8(20, 0, 0),
+                                    packRgba8(30, 0, 0),
+                                    packRgba8(40, 0, 0)};
     auto image = Device::shared().makeTexture(descriptor, texels);
 
     auto kernel = CornerKernel {};
@@ -720,14 +632,16 @@ auto tGather = test("SamplerBindingDevice/aKernelsGatherWrapsAsItsSamplerSays") 
 
     kernel.through =
         makeSampler(samplerWith(SamplerFilter::Nearest, SamplerAddressMode::Repeat));
-    const auto repeated = runKernel(kernel, 1);
+    const auto repeated = runKernelInFrame(kernel, 1);
 
     kernel.through = makeSampler(
         samplerWith(SamplerFilter::Nearest, SamplerAddressMode::ClampToEdge));
-    const auto clamped = runKernel(kernel, 1);
+    const auto clamped = runKernelInFrame(kernel, 1);
 
-    check(matches(repeated.data(), {unorm(20), unorm(10), unorm(30), unorm(40)}));
-    check(matches(clamped.data(), {unorm(10), unorm(10), unorm(10), unorm(10)}));
+    check(matches(repeated.data(),
+                  {byteToUnit(20), byteToUnit(10), byteToUnit(30), byteToUnit(40)}));
+    check(matches(clamped.data(),
+                  {byteToUnit(10), byteToUnit(10), byteToUnit(10), byteToUnit(10)}));
 };
 
 auto tKernelCompare =
@@ -745,10 +659,10 @@ auto tKernelCompare =
     auto drawPlane = [&](Frame& frame) { plane.draw(frame); };
 
     kernel.shadow = makeSampler(comparing(CompareFunction::Less));
-    const auto less = runKernel(kernel, 2, drawPlane);
+    const auto less = runKernelInFrame(kernel, 2, drawPlane);
 
     kernel.shadow = makeSampler(comparing(CompareFunction::Greater));
-    const auto greater = runKernel(kernel, 2, drawPlane);
+    const auto greater = runKernelInFrame(kernel, 2, drawPlane);
 
     check(matches(less.data(), {0.f, 1.f, 0.25f, 1.f}));
     check(matches(less.data() + 4, {0.f, 1.f, 1.f, 0.f}));

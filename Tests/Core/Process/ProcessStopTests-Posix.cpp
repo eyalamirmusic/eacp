@@ -57,8 +57,6 @@ auto tRequestStopWithoutAGroup =
     check(ProcessStopping::exitCodeOnceStopped(process)
           == ProcessChildModes::stoppedExitCode);
     check(ProcessStopping::stoppedGracefully(marker));
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tRequestStopWithoutHandler =

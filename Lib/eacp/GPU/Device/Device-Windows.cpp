@@ -181,6 +181,11 @@ bool Device::isValid() const
     return impl->context.isValid();
 }
 
+bool Device::supportsReadback() const
+{
+    return isValid();
+}
+
 std::uint64_t Device::backendGeneration() const
 {
     return getD3D12Shared().getGeneration();
@@ -308,21 +313,29 @@ namespace
 {
 // What the driver reports for a format, past the guarantees: zero where it
 // cannot be asked.
-UINT formatSupport2(TextureFormat format)
+D3D12_FEATURE_DATA_FORMAT_SUPPORT formatSupport(TextureFormat format)
 {
-    auto* device = getD3D12Shared().getDevice();
-
-    if (device == nullptr)
-        return 0;
-
     D3D12_FEATURE_DATA_FORMAT_SUPPORT support = {};
     support.Format = d3d12TextureFormat(format);
 
-    if (FAILED(device->CheckFeatureSupport(
-            D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support))))
-        return 0;
+    auto* device = getD3D12Shared().getDevice();
 
-    return static_cast<UINT>(support.Support2);
+    if (device == nullptr
+        || FAILED(device->CheckFeatureSupport(
+            D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support))))
+        return {};
+
+    return support;
+}
+
+UINT formatSupport1(TextureFormat format)
+{
+    return static_cast<UINT>(formatSupport(format).Support1);
+}
+
+UINT formatSupport2(TextureFormat format)
+{
+    return static_cast<UINT>(formatSupport(format).Support2);
 }
 
 // An sRGB format has no UAV at all on D3D12, nor has R9G9B9E5_SHAREDEXP; the
@@ -347,6 +360,18 @@ bool Device::supportsComputeReadWrite(TextureFormat format) const
 {
     return supportsComputeWrite(format)
            && (formatSupport2(format) & D3D12_FORMAT_SUPPORT2_UAV_TYPED_LOAD) != 0;
+}
+
+bool Device::supportsTextureFormat(TextureFormat format) const
+{
+    return isValid()
+           && (formatSupport1(format) & D3D12_FORMAT_SUPPORT1_TEXTURE2D) != 0;
+}
+
+bool Device::supportsRenderTarget(TextureFormat format) const
+{
+    return isValid() && isRenderableFormat(format)
+           && (formatSupport1(format) & D3D12_FORMAT_SUPPORT1_RENDER_TARGET) != 0;
 }
 
 // The emitted HLSL holds f16 in float and rounds it with integer arithmetic and
@@ -472,6 +497,16 @@ void* Device::createNativeSampler(const SamplerDescriptor& descriptor)
 bool Device::supportsPerBindSamplers() const
 {
     return isValid() && hasSamplerTables();
+}
+
+bool Device::supportsClampToBorder() const
+{
+    return isValid();
+}
+
+bool Device::supportsMultisampledSampleableDepth() const
+{
+    return isValid();
 }
 
 void Device::trackSubmittedWork(void*)

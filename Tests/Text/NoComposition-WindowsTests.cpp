@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "../Pixels.h"
 
 #include <eacp/Core/Threads/CallAfter.h>
 #include <eacp/Core/Threads/EventLoop.h>
@@ -13,7 +14,6 @@
 #include <d3d11.h>
 #include <dxgi.h>
 
-#include <chrono>
 #include <optional>
 
 // Everything that should still work when DirectComposition does not.
@@ -52,12 +52,7 @@ void runTests()
 
 Text::FontRequest uiFontRequest()
 {
-    auto request = Text::FontRequest {};
-    request.family = "Segoe UI";
-    request.pointSize = 16.f;
-    request.scale = 1.f;
-
-    return request;
+    return {.family = "Segoe UI", .pointSize = 16.f, .scale = 1.f};
 }
 
 Graphics::Font uiFont()
@@ -88,14 +83,7 @@ struct TextSwatch final : Graphics::View
 
 int inkPixels(const Graphics::Image& image)
 {
-    auto count = 0;
-
-    for (auto y = 0; y < image.height(); ++y)
-        for (auto x = 0; x < image.width(); ++x)
-            if (image.at(x, y).r > 0.5f)
-                ++count;
-
-    return count;
+    return countPixels(image, [](const Graphics::Color& c) { return c.r > 0.5f; });
 }
 
 FilePath logPath()
@@ -105,19 +93,13 @@ FilePath logPath()
 
 bool logContains(std::string_view text)
 {
-    return Files::readFile(logPath()).find(text) != std::string::npos;
+    return Strings::contains(Files::readFile(logPath()), text);
 }
 
 template <typename Predicate>
 bool waitFor(Predicate ready)
 {
     return Threads::runEventLoopUntil(ready, Time::MS {10000});
-}
-
-// Waits without pumping the event loop, as a process that never runs one does.
-void sleepFor(int milliseconds)
-{
-    eacp::Time::sleep(eacp::Time::MS {milliseconds});
 }
 
 void clearFault(DeviceFault point)
@@ -134,14 +116,6 @@ int takeRemainingFaults(DeviceFault point)
         ++remaining;
 
     return remaining;
-}
-
-using Clock = std::chrono::steady_clock;
-
-std::chrono::milliseconds millisecondsSince(Clock::time_point start)
-{
-    return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()
-                                                                 - start);
 }
 
 void restoreRenderingDevice()
@@ -361,15 +335,15 @@ auto tCompositionRetryKeepsTheDevice =
 
     const auto generation = Graphics::getCompositionGeneration();
     const auto device = Graphics::ComPtr<ID3D11Device> {Graphics::getD3DDevice()};
-    const auto start = std::chrono::steady_clock::now();
+    const auto stopwatch = Time::Stopwatch {};
 
     check(waitFor([] { return Graphics::isCompositorInitialized(); }));
 
-    const auto elapsed = std::chrono::steady_clock::now() - start;
+    const auto elapsed = stopwatch.elapsedMilliseconds();
 
     check(Graphics::getD3DDevice() == device.Get());
     check(Graphics::getCompositionGeneration() == generation + 1);
-    check(elapsed >= std::chrono::milliseconds {3000});
+    check(elapsed >= 3000);
 };
 
 // A process that never pumps the event loop still gets its device back: a
@@ -385,11 +359,11 @@ auto tSnapshotRetriesWithoutTheLoop =
     check(!Graphics::handleDeviceLossIfNeeded(DXGI_ERROR_DEVICE_REMOVED));
     check(!view.renderToImage(1.f).isValid());
 
-    sleepFor(700);
+    Time::sleepMS(700);
     check(!view.renderToImage(1.f).isValid());
     check(!view.renderToImage(1.f).isValid());
 
-    sleepFor(1200);
+    Time::sleepMS(1200);
     check(inkPixels(view.renderToImage(1.f)) > 0);
 
     restoreRenderingDevice();
@@ -409,7 +383,7 @@ auto tDroppedRetryIsRescheduled =
     check(!Graphics::handleDeviceLossIfNeeded(DXGI_ERROR_DEVICE_REMOVED));
     Threads::stopCallAfterScheduler();
 
-    sleepFor(700);
+    Time::sleepMS(700);
     check(!view.renderToImage(1.f).isValid());
 
     check(waitFor([] { return Graphics::getD2DDevice() != nullptr; }));
@@ -450,7 +424,7 @@ auto tRetryDroppedOnceDueResumedByAHost =
     Graphics::Detail::injectDeviceFault(
         DeviceFault::CreateRenderingDevice, E_FAIL, 2);
     check(!Graphics::handleDeviceLossIfNeeded(DXGI_ERROR_DEVICE_REMOVED));
-    sleepFor(700);
+    Time::sleepMS(700);
 
     Threads::detachCurrentThreadAsMain();
     Threads::attachCurrentThreadAsMain();
@@ -534,7 +508,7 @@ auto tDueCompositorRetryRunByANewHost =
 
     Threads::detachCurrentThreadAsMain();
     Threads::attachCurrentThreadAsMain();
-    sleepFor(700);
+    Time::sleepMS(700);
 
     auto opened = BareHost {};
     check(Graphics::isCompositorInitialized());
@@ -560,7 +534,7 @@ auto tLateRetryStartsNoSecondChain =
         DeviceFault::CreateRenderingDevice, E_FAIL, faults);
 
     check(!Graphics::handleDeviceLossIfNeeded(DXGI_ERROR_DEVICE_REMOVED));
-    sleepFor(700);
+    Time::sleepMS(700);
     check(!view.renderToImage(1.f).isValid());
 
     // One chain: the loss, the snapshot's attempt, one a second later, and the
@@ -597,11 +571,11 @@ auto tNewLossRetriedFromTheFirstDelay =
     check(Graphics::handleDeviceLossIfNeeded(DXGI_ERROR_DEVICE_REMOVED));
 
     Graphics::Detail::injectDeviceFault(DeviceFault::CreateRenderingDevice, E_FAIL);
-    const auto start = Clock::now();
+    const auto stopwatch = Time::Stopwatch {};
 
     check(!Graphics::handleDeviceLossIfNeeded(DXGI_ERROR_DEVICE_REMOVED));
     check(waitFor([] { return Graphics::getD2DDevice() != nullptr; }));
-    check(millisecondsSince(start) < std::chrono::milliseconds {3000});
+    check(stopwatch.elapsedMilliseconds() < 3000);
 
     restoreRenderingDevice();
 };

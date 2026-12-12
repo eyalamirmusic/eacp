@@ -27,12 +27,10 @@ struct WheelRecorder final : View
 
 MouseEvent wheelEvent(Point position, Point delta)
 {
-    auto event = MouseEvent {};
-    event.type = MouseEventType::Wheel;
-    event.pos = position;
-    event.delta = delta;
-    event.rawDelta = delta;
-    return event;
+    return {.pos = position,
+            .delta = delta,
+            .rawDelta = delta,
+            .type = MouseEventType::Wheel};
 }
 } // namespace
 
@@ -139,9 +137,7 @@ auto tWheelIgnoresMouseCapture = test("ScrollWheel/ignoresMouseDownCapture") = [
     root.addSubview(first);
     root.addSubview(second);
 
-    auto down = MouseEvent {};
-    down.type = MouseEventType::Down;
-    down.pos = {50.f, 100.f};
+    auto down = MouseEvent {.pos = {50.f, 100.f}, .type = MouseEventType::Down};
     root.dispatchMouseEvent(down);
 
     root.dispatchMouseEvent(wheelEvent({150.f, 100.f}, {0.f, -4.f}));

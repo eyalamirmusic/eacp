@@ -2,24 +2,24 @@
 // The mirror image of TcpClient - together they exercise both halves of the
 // library with no external server. Ctrl-C to stop.
 
+#include <Gallery/Demo.h>
 #include <eacp/Network/Network.h>
 
-#include <iostream>
-
-int main()
+EACP_DEMO(TcpServer)
 {
     try
     {
         // Zero timeouts == block forever: wait for a client, and wait on its
         // input. That is what a long-lived server wants.
         auto listener = eacp::TCP::Listener::bind(5050, {{0}, {0}});
-        std::cout << "listening on port " << listener.port()
-                  << " (ctrl-c to stop)\n";
+        eacp::Console::print(eacp::Strings::format(
+            "listening on port {} (ctrl-c to stop)", listener.port()));
 
         while (true)
         {
             auto client = listener.accept();
-            std::cout << "client connected from " << client.address().host << "\n";
+            eacp::Console::print(eacp::Strings::format("client connected from {}",
+                                                       client.address().host));
 
             try
             {
@@ -28,13 +28,13 @@ int main()
             }
             catch (const eacp::TCP::Error&)
             {
-                std::cout << "client disconnected\n";
+                eacp::Console::print("client disconnected");
             }
         }
     }
     catch (const std::exception& e)
     {
-        std::cerr << "TcpServer: " << e.what() << "\n";
+        eacp::Console::printError(eacp::Strings::format("TcpServer: {}", e.what()));
         return 1;
     }
 }

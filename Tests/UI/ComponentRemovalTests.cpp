@@ -1,4 +1,4 @@
-#include <eacp/UI/UI.h>
+#include "Common.h"
 
 #include <NanoTest/NanoTest.h>
 
@@ -23,16 +23,6 @@ namespace ComponentRemovalTests
 namespace
 {
 using Files = Vector<std::string>;
-
-eacp::Graphics::MouseEvent mouseAt(Point position)
-{
-    auto event = eacp::Graphics::MouseEvent {};
-
-    event.pos = position;
-    event.downPos = position;
-
-    return event;
-}
 
 struct Probe final
     : Component
@@ -81,10 +71,9 @@ struct Harness
     Harness()
     {
         host.setBounds({0.f, 0.f, 200.f, 200.f});
-        host.setRootComponent(root);
-        root.setBounds({0.f, 0.f, 200.f, 200.f});
+        host.root.setBounds({0.f, 0.f, 200.f, 200.f});
 
-        root.addAndMakeVisible(*panel);
+        host.root.addAndMakeVisible(*panel);
         panel->setBounds({0.f, 0.f, 50.f, 50.f});
 
         panel->addAndMakeVisible(*probe);
@@ -119,8 +108,7 @@ struct Harness
         host.keyUp(KeyEvent {});
     }
 
-    ComponentHost host;
-    Component root;
+    HostFor<Component> host;
     std::optional<Component> panel {std::in_place};
     std::optional<Probe> probe {std::in_place};
 };
@@ -202,7 +190,7 @@ auto tRemovedAncestor =
     harness.pressProbe();
     check(harness.host.fileDragEnter(files, inside));
 
-    harness.root.removeChildComponent(*harness.panel);
+    harness.host.root.removeChildComponent(*harness.panel);
 
     check(harness.host.getFocusedComponent() == nullptr);
     check(!harness.probe->isMouseOver());
@@ -269,7 +257,7 @@ auto tMovedWithinTheHost =
     auto harness = Harness {};
     auto other = Component {};
 
-    harness.root.addAndMakeVisible(other);
+    harness.host.root.addAndMakeVisible(other);
     other.setBounds({0.f, 0.f, 50.f, 50.f});
 
     harness.pressProbe();

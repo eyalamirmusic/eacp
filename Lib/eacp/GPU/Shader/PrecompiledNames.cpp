@@ -41,6 +41,11 @@ std::string resourceName(std::string_view key, std::string_view suffix)
     return name;
 }
 
+std::string declarationName(std::string_view shaderName)
+{
+    return resourceName(keyFor(shaderName), declarationSuffix);
+}
+
 std::string_view spirvStageSuffix(Spirv::Stage stage)
 {
     switch (stage)

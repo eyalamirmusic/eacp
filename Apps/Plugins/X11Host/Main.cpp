@@ -2,17 +2,19 @@
 
 #include <eacp/Core/App/Args.h>
 #include <eacp/Core/Threads/EventLoop-Linux.h>
+#include <eacp/Core/Utils/Environment.h>
 #include <eacp/Graphics/Graphics.h>
 
-#include <cstdlib>
+#include <Gallery/Demo.h>
+
 #include <poll.h>
 #include <string>
 #include <string_view>
 
+namespace X11HostDemo
+{
 using namespace eacp;
 
-namespace
-{
 // What a DAW does with a plugin's GUI: hand over a window id, register the
 // descriptor the plugin asks for, pump it whenever it is readable, and on the
 // way out take the descriptor back before letting the image go.
@@ -123,10 +125,7 @@ std::optional<int> readArguments(int argc, char** argv)
 
 Graphics::WindowOptions hostWindowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.title = "X11Host (host eacp)";
-
-    return options;
+    return {.title = "X11Host (host eacp)"};
 }
 
 struct HostApp
@@ -170,14 +169,14 @@ struct HostApp
     Graphics::Window window {hostWindowOptions()};
     HostedPlugin plugin {pluginPath};
 };
-} // namespace
+} // namespace X11HostDemo
 
 // The preference is read once per copy the first time a window is made, so the
 // override has to be in place before anything opens one - in this process both
 // copies then take X11, which is the only thing a plugin API can name.
-int main(int argc, char** argv)
+EACP_DEMO(X11Host)
 {
-    setenv("EACP_WINDOW_SYSTEM", "x11", 1);
+    setEnv("EACP_WINDOW_SYSTEM", "x11");
 
     if (auto code = readArguments(argc, argv))
         return *code;

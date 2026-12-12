@@ -1,7 +1,6 @@
 #include "Common.h"
 #include "HarnessScript.h"
 
-#include <chrono>
 #include <optional>
 
 using namespace nano;
@@ -9,21 +8,13 @@ using namespace nano;
 namespace ProcessDescendantsTests
 {
 namespace Proc = eacp::Processes;
-using Clock = std::chrono::steady_clock;
+
+constexpr auto exitWait = eacp::Time::MS {5000};
+constexpr auto descendantsEndWithinMilliseconds = 2000.0;
 
 bool waitUntilExited(const Proc::Process& process)
 {
-    auto deadline = Clock::now() + std::chrono::seconds {5};
-
-    while (process.isRunning())
-    {
-        if (Clock::now() > deadline)
-            return false;
-
-        eacp::Time::sleep(eacp::Time::MS {10});
-    }
-
-    return true;
+    return eacp::Time::waitUntil([&] { return !process.isRunning(); }, exitWait);
 }
 
 // The child starts a sleeper that shares its stdout and exits at once, so only
@@ -39,9 +30,9 @@ auto tDestroyAfterExit =
     check(process->launched());
     check(waitUntilExited(*process));
 
-    auto started = Clock::now();
+    auto stopwatch = eacp::Time::Stopwatch {};
     process.reset();
-    check(Clock::now() - started < std::chrono::seconds {2});
+    check(stopwatch.elapsedMilliseconds() < descendantsEndWithinMilliseconds);
 };
 
 auto tKillAfterExit =
@@ -53,9 +44,9 @@ auto tKillAfterExit =
     auto process = Proc::Process {options};
     check(waitUntilExited(process));
 
-    auto started = Clock::now();
+    auto stopwatch = eacp::Time::Stopwatch {};
     process.kill();
     process.wait();
-    check(Clock::now() - started < std::chrono::seconds {2});
+    check(stopwatch.elapsedMilliseconds() < descendantsEndWithinMilliseconds);
 };
 } // namespace ProcessDescendantsTests

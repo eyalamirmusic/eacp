@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <cstdint>
@@ -24,68 +25,9 @@ using namespace eacp::GPU;
 
 namespace
 {
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f;
-}
-
-bool isRed(const Graphics::Color& c)
-{
-    return c.r > 0.5f && c.g < 0.5f;
-}
-
-const char* mslShader = R"(
-#include <metal_stdlib>
-using namespace metal;
-
-struct VertexIn { float2 position [[attribute(0)]]; };
-
-vertex float4 vertexMain(VertexIn in [[stage_in]])
-{
-    return float4(in.position, 0.0, 1.0);
-}
-
-fragment float4 fragmentMain() { return float4(0.0, 1.0, 0.0, 1.0); }
-)";
-
-const char* hlslShader = R"(
-struct VertexIn { float2 position : TEXCOORD0; };
-struct VertexOut { float4 position : SV_Position; };
-
-VertexOut vertexMain(VertexIn input)
-{
-    VertexOut o;
-    o.position = float4(input.position, 0.0, 1.0);
-    return o;
-}
-
-float4 fragmentMain(VertexOut input) : SV_Target { return float4(0.0, 1.0, 0.0, 1.0); }
-)";
-
-const char* glslShader = R"(#version 450
-
-#ifdef EACP_VERTEX
-layout(location = 0) in vec2 attr0;
-
-void main()
-{
-    gl_Position = vec4(attr0, 0.0, 1.0);
-}
-#endif
-
-#ifdef EACP_FRAGMENT
-layout(location = 0) out vec4 fragColor;
-
-void main()
-{
-    fragColor = vec4(0.0, 1.0, 0.0, 1.0);
-}
-#endif
-)";
-
 ShaderSource shaderSource()
 {
-    return nativeShaderSource(mslShader, hlslShader, glslShader);
+    return nativeShaderSource("BaseVertex/green");
 }
 
 struct BaseVertexView final : GPUView
@@ -108,9 +50,8 @@ struct BaseVertexView final : GPUView
         // multisampled while the target is not.
         setSampleCount(1);
 
-        auto descriptor = RenderPipelineDescriptor {};
-        descriptor.library = &library;
-        descriptor.sampleCount = sampleCount();
+        auto descriptor = RenderPipelineDescriptor {.library = &library,
+                                                    .sampleCount = sampleCount()};
         descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
         descriptor.vertexLayout.stride = sizeof(float) * 2;
 
@@ -155,18 +96,6 @@ struct BaseVertexView final : GPUView
     Buffer indexBuffer;
     RenderPipeline pipeline;
 };
-
-int countGreen(const Graphics::Image& image)
-{
-    auto total = 0;
-
-    for (auto y = 0; y < image.height(); ++y)
-        for (auto x = 0; x < image.width(); ++x)
-            if (isGreen(image.at(x, y)))
-                ++total;
-
-    return total;
-}
 } // namespace
 
 // The baseline the rest of the file leans on: at zero, the parameter is not
@@ -193,7 +122,7 @@ auto tZeroDrawsTheFirstTriangle = test("BaseVertex/zeroDrawsTheFirstTriangle") =
     check(isRed(image.at(20, 20))); // first column of the right half
     check(isRed(image.at(38, 20)));
 
-    check(countGreen(image) == 20 * 40);
+    check(countPixels(image, isGreen) == 20 * 40);
 };
 
 // The whole point of the parameter. Same buffer, same indices, same everything
@@ -225,7 +154,7 @@ auto tOffsetSelectsLaterVertices = test("BaseVertex/offsetSelectsLaterVertices")
     check(isGreen(image.at(20, 20))); // and the right half is drawn
     check(isGreen(image.at(38, 20)));
 
-    check(countGreen(image) == 20 * 40);
+    check(countPixels(image, isGreen) == 20 * 40);
 };
 
 // The instanced path takes the offset in a different argument position on both
@@ -252,7 +181,7 @@ auto tInstancedTakesTheSameOffset =
     check(image.isValid());
     check(isRed(image.at(2, 20)));
     check(isGreen(image.at(38, 20)));
-    check(countGreen(image) == 20 * 40);
+    check(countPixels(image, isGreen) == 20 * 40);
 };
 
 // The instanced path with no offset still draws what it did before the
@@ -277,5 +206,5 @@ auto tInstancedZeroIsUnchanged = test("BaseVertex/instancedZeroDrawsTheFirst") =
     check(image.isValid());
     check(isGreen(image.at(2, 20)));
     check(isRed(image.at(38, 20)));
-    check(countGreen(image) == 20 * 40);
+    check(countPixels(image, isGreen) == 20 * 40);
 };

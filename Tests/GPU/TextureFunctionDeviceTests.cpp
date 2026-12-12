@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "Common.h"
 
 #include <bit>
@@ -25,48 +26,18 @@ namespace TextureFunctionDeviceTests
 {
 namespace
 {
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace TextureFunctionDeviceTests
-
-EACP_SHADER_VALUE(TextureFunctionDeviceTests::QuadVertex, Float2)
-
-namespace TextureFunctionDeviceTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
 bool canTestCubeArrays()
 {
-    return canTest() && Device::shared().supportsCubeArrays();
+    return hasDevice() && Device::shared().supportsCubeArrays();
 }
 
 bool near(float value, float expected)
 {
-    return std::abs(value - expected) < 0.003f;
+    return Maths::nearlyEqual(value, expected, 0.003f);
 }
 
-std::uint32_t rgba(int red, int green, int blue)
-{
-    return 0xff000000u | ((std::uint32_t) blue << 16) | ((std::uint32_t) green << 8)
-           | (std::uint32_t) red;
-}
+using eacp::Graphics::byteToUnit;
+using eacp::Graphics::packRgba8;
 
 int levelRed(int level)
 {
@@ -80,17 +51,7 @@ int sliceGreen(int slice)
 
 std::uint32_t levelColour(int slice, int level)
 {
-    return rgba(levelRed(level), sliceGreen(slice), 0);
-}
-
-float unorm(int value)
-{
-    return (float) value / 255.f;
-}
-
-int extent(int size, int level)
-{
-    return std::max(1, size >> level);
+    return packRgba8(levelRed(level), sliceGreen(slice), 0);
 }
 
 int slicesOf(TextureType kind, int layers)
@@ -113,25 +74,24 @@ Texture makeLevelled(TextureType kind,
                      int layers = 1,
                      int depth = 1)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = width;
-    descriptor.height = height;
-    descriptor.kind = kind;
-    descriptor.arrayLength = layers;
-    descriptor.volumeDepth = depth;
-    descriptor.mipLevels = levels;
+    auto descriptor = TextureDescriptor {.width = width,
+                                         .height = height,
+                                         .mipLevels = levels,
+                                         .kind = kind,
+                                         .arrayLength = layers,
+                                         .volumeDepth = depth};
 
     auto pixels = Vector<std::uint32_t> {};
     auto addLevel = [&](int slice, int level)
     {
-        for (auto i = 0; i < extent(width, level) * extent(height, level); ++i)
+        for (auto i = 0; i < mipExtent(width, level) * mipExtent(height, level); ++i)
             pixels.add(levelColour(slice, level));
     };
 
     if (kind == TextureType::ThreeD)
     {
         for (auto level = 0; level < levels; ++level)
-            for (auto image = 0; image < extent(depth, level); ++image)
+            for (auto image = 0; image < mipExtent(depth, level); ++image)
                 addLevel(image, level);
     }
     else
@@ -154,7 +114,10 @@ struct Expected
 
 Expected colourOf(int slice, int level)
 {
-    return {unorm(levelRed(level)), unorm(sliceGreen(slice)), 0.f, 1.f};
+    return {byteToUnit((std::uint8_t) levelRed(level)),
+            byteToUnit((std::uint8_t) sliceGreen(slice)),
+            0.f,
+            1.f};
 }
 
 bool matches(const float* record, const Expected& expected)
@@ -166,47 +129,14 @@ bool matches(const float* record, const Expected& expected)
 template <typename Kernel>
 Vector<float> runKernel(Kernel& kernel, int records)
 {
-    auto& device = Device::shared();
-    auto output =
-        device.makeBuffer((std::int64_t) records * 16, BufferUsage::Storage);
+    auto output = outputBuffer<float>(records * 4);
     kernel.output = output;
-    kernel.prepare(device);
+    kernel.prepare(Device::shared());
     check(kernel.pipeline().isValid());
 
-    auto commands = device.makeCommandBuffer();
+    dispatchAndWait(kernel, 1);
 
-    {
-        auto pass = commands.beginCompute();
-        pass.dispatch(kernel, 1);
-    }
-
-    commands.commit();
-
-    auto values = Vector<float> {};
-    values.resize(records * 4);
-    output.read(values.data(), (std::int64_t) records * 16);
-    return values;
-}
-
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void runFrame(const std::function<void(Frame&)>& draw)
-{
-    auto view = FrameRunner {};
-    view.draw = draw;
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-    check(view.renderToImage(1.f).isValid());
+    return readBack<float>(output, records * 4);
 }
 
 // Twenty-three numbers: sizes at a level, level and layer counts.
@@ -448,14 +378,12 @@ constexpr auto nearestCompare = TextureSampling {
 
 TextureDescriptor describeDepthTarget(TextureType kind, int layers = 1)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 4;
-    descriptor.height = 4;
-    descriptor.kind = kind;
-    descriptor.arrayLength = layers;
-    descriptor.renderTarget = true;
-    descriptor.sampleableDepth = true;
-    return descriptor;
+    return {.width = 4,
+            .height = 4,
+            .renderTarget = true,
+            .sampleableDepth = true,
+            .kind = kind,
+            .arrayLength = layers};
 }
 
 void prepareWriter(DepthWriter& writer)
@@ -498,38 +426,6 @@ void drawDepth(
 
     auto draw = [&](RenderPass& pass) { pass.draw(writer); };
     drawIntoSlice(frame, target, slice, draw);
-}
-
-template <typename Kernel>
-Vector<float> runKernelInFrame(Kernel& kernel,
-                               int records,
-                               const std::function<void(Frame&)>& before)
-{
-    auto& device = Device::shared();
-    auto output =
-        device.makeBuffer((std::int64_t) records * 16, BufferUsage::Storage);
-    kernel.output = output;
-    kernel.prepare(device);
-    check(kernel.pipeline().isValid());
-
-    auto values = Vector<float> {};
-    values.resize(records * 4);
-
-    auto draw = [&](Frame& frame)
-    {
-        before(frame);
-
-        {
-            auto pass = frame.beginCompute();
-            pass.dispatch(kernel, 1);
-        }
-
-        frame.flush();
-        output.read(values.data(), (std::int64_t) records * 16);
-    };
-
-    runFrame(draw);
-    return values;
 }
 
 // A 4x4 plane: 0.25 on its left half, 0.75 on its right.
@@ -735,7 +631,7 @@ auto tQueries = test("TextureFunctionDevice/queriesReportSizesLevelsAndLayers") 
 
     for (auto i = 0; i < (int) std::size(expected); ++i)
         check(std::bit_cast<std::uint32_t>(words[i]) == expected[i],
-              "query " + std::to_string(i));
+              Strings::concat("query ", i));
 };
 
 auto tLevels = test("TextureFunctionDevice/sampleLevelReadsTheLevelNamed") = []
@@ -772,7 +668,7 @@ auto tLevels = test("TextureFunctionDevice/sampleLevelReadsTheLevelNamed") = []
 
 auto tGrad = test("TextureFunctionDevice/sampleGradPicksTheLevelOfItsGradients") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto kernel = GradKernel {};
@@ -806,26 +702,26 @@ auto tGather =
     if (!canTestCubeArrays())
         return;
 
-    auto quadDescriptor = TextureDescriptor {};
-    quadDescriptor.width = 2;
-    quadDescriptor.height = 2;
+    auto quadDescriptor = TextureDescriptor {.width = 2, .height = 2};
 
-    const std::uint32_t quadTexels[] = {
-        rgba(10, 110, 0), rgba(20, 120, 0), rgba(30, 130, 0), rgba(40, 140, 0)};
+    const std::uint32_t quadTexels[] = {packRgba8(10, 110, 0),
+                                        packRgba8(20, 120, 0),
+                                        packRgba8(30, 130, 0),
+                                        packRgba8(40, 140, 0)};
     auto quad = Device::shared().makeTexture(quadDescriptor, quadTexels);
 
     auto layersDescriptor = quadDescriptor;
     layersDescriptor.kind = TextureType::TwoDArray;
     layersDescriptor.arrayLength = 2;
 
-    const std::uint32_t layerTexels[] = {rgba(0, 0, 1),
-                                         rgba(0, 0, 2),
-                                         rgba(0, 0, 3),
-                                         rgba(0, 0, 4),
-                                         rgba(0, 0, 60),
-                                         rgba(0, 0, 70),
-                                         rgba(0, 0, 80),
-                                         rgba(0, 0, 90)};
+    const std::uint32_t layerTexels[] = {packRgba8(0, 0, 1),
+                                         packRgba8(0, 0, 2),
+                                         packRgba8(0, 0, 3),
+                                         packRgba8(0, 0, 4),
+                                         packRgba8(0, 0, 60),
+                                         packRgba8(0, 0, 70),
+                                         packRgba8(0, 0, 80),
+                                         packRgba8(0, 0, 90)};
     auto quadLayers = Device::shared().makeTexture(layersDescriptor, layerTexels);
     auto cubes = makeLevelled(TextureType::CubeArray, 4, 4, 1, 2);
 
@@ -836,27 +732,28 @@ auto tGather =
 
     const auto values = runKernel(kernel, 4);
 
-    check(matches(values.data(), {unorm(30), unorm(40), unorm(20), unorm(10)}));
-    check(matches(values.data() + 4,
-                  {unorm(130), unorm(140), unorm(120), unorm(110)}));
-    check(matches(values.data() + 8, {unorm(80), unorm(90), unorm(70), unorm(60)}));
-    check(allNear(values.data() + 12, unorm(sliceGreen(6))));
+    check(matches(values.data(),
+                  {byteToUnit(30), byteToUnit(40), byteToUnit(20), byteToUnit(10)}));
+    check(matches(
+        values.data() + 4,
+        {byteToUnit(130), byteToUnit(140), byteToUnit(120), byteToUnit(110)}));
+    check(matches(values.data() + 8,
+                  {byteToUnit(80), byteToUnit(90), byteToUnit(70), byteToUnit(60)}));
+    check(allNear(values.data() + 12, byteToUnit((std::uint8_t) sliceGreen(6))));
 };
 
 auto tLoads = test("TextureFunctionDevice/loadReadsLevelsLayersAndImages") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
-    auto gridDescriptor = TextureDescriptor {};
-    gridDescriptor.width = 4;
-    gridDescriptor.height = 4;
+    auto gridDescriptor = TextureDescriptor {.width = 4, .height = 4};
 
     auto gridTexels = Vector<std::uint32_t> {};
 
     for (auto y = 0; y < 4; ++y)
         for (auto x = 0; x < 4; ++x)
-            gridTexels.add(rgba(10 * x + 5, 10 * y + 5, 0));
+            gridTexels.add(packRgba8(10 * x + 5, 10 * y + 5, 0));
 
     auto grid = Device::shared().makeTexture(gridDescriptor, gridTexels.data());
 
@@ -871,7 +768,7 @@ auto tLoads = test("TextureFunctionDevice/loadReadsLevelsLayersAndImages") = []
 
     const auto values = runKernel(kernel, 6);
 
-    check(matches(values.data(), {unorm(35), unorm(15), 0.f, 1.f}));
+    check(matches(values.data(), {byteToUnit(35), byteToUnit(15), 0.f, 1.f}));
     check(matches(values.data() + 4, colourOf(0, 1)));
     check(matches(values.data() + 8, colourOf(0, 2)));
     check(matches(values.data() + 12, colourOf(2, 1)));
@@ -903,11 +800,10 @@ auto tBias = test("TextureFunctionDevice/sampleBiasMovesTheDerivedLevel") = []
                    BlendMode::None,
                    pixelFormatFor(TextureFormat::RGBA32Float));
 
-    auto targetDescriptor = TextureDescriptor {};
-    targetDescriptor.width = biasSize;
-    targetDescriptor.height = biasSize;
-    targetDescriptor.format = TextureFormat::RGBA32Float;
-    targetDescriptor.renderTarget = true;
+    auto targetDescriptor = TextureDescriptor {.width = biasSize,
+                                               .height = biasSize,
+                                               .format = TextureFormat::RGBA32Float,
+                                               .renderTarget = true};
     auto target = Device::shared().makeTexture(targetDescriptor);
 
     for (auto bias = 0; bias < 3; ++bias)
@@ -928,25 +824,25 @@ auto tBias = test("TextureFunctionDevice/sampleBiasMovesTheDerivedLevel") = []
             target.read(pixels.data());
         };
 
-        runFrame(draw);
+        check(runFrame(draw).isValid());
 
-        const auto expected = Expected {unorm(levelRed(bias)),
-                                        unorm(levelRed(bias)),
-                                        unorm(sliceGreen(4)),
-                                        unorm(sliceGreen(8))};
+        const auto expected = Expected {byteToUnit((std::uint8_t) levelRed(bias)),
+                                        byteToUnit((std::uint8_t) levelRed(bias)),
+                                        byteToUnit((std::uint8_t) sliceGreen(4)),
+                                        byteToUnit((std::uint8_t) sliceGreen(8))};
 
         auto everyPixel = true;
 
         for (auto i = 0; i < biasSize * biasSize; ++i)
             everyPixel = everyPixel && matches(pixels.data() + i * 4, expected);
 
-        check(everyPixel, "bias " + std::to_string(bias));
+        check(everyPixel, Strings::concat("bias ", bias));
     }
 };
 
 auto tPlane = test("TextureFunctionDevice/aDepthPlaneLoadsComparesAndGathers") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto target =
@@ -983,7 +879,7 @@ auto tPlane = test("TextureFunctionDevice/aDepthPlaneLoadsComparesAndGathers") =
 
 auto tCube = test("TextureFunctionDevice/aDepthCubeReadsEachFace") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto target =
@@ -1021,11 +917,10 @@ auto tCube = test("TextureFunctionDevice/aDepthCubeReadsEachFace") = []
                    BlendMode::None,
                    pixelFormatFor(TextureFormat::RGBA32Float));
 
-    auto copyDescriptor = TextureDescriptor {};
-    copyDescriptor.width = 4;
-    copyDescriptor.height = 4;
-    copyDescriptor.format = TextureFormat::RGBA32Float;
-    copyDescriptor.renderTarget = true;
+    auto copyDescriptor = TextureDescriptor {.width = 4,
+                                             .height = 4,
+                                             .format = TextureFormat::RGBA32Float,
+                                             .renderTarget = true};
     auto copy = Device::shared().makeTexture(copyDescriptor);
 
     auto pixels = Vector<float> {};
@@ -1044,7 +939,7 @@ auto tCube = test("TextureFunctionDevice/aDepthCubeReadsEachFace") = []
         copy.read(pixels.data());
     };
 
-    runFrame(drawAndRead);
+    check(runFrame(drawAndRead).isValid());
     check(matches(pixels.data(), {faceDepth(2), 1.f, 0.f, 1.f}));
 };
 

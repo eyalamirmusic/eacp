@@ -16,17 +16,6 @@ using namespace eacp::GPU;
 
 namespace
 {
-int count(const std::string& source, std::string_view text)
-{
-    auto found = 0;
-
-    for (auto at = source.find(text); at != std::string::npos;
-         at = source.find(text, at + text.size()))
-        ++found;
-
-    return found;
-}
-
 // The whole vocabulary in one kernel: a fragment filled, one loaded out of a
 // threadgroup tile and one out of a buffer, the product of the two accumulated
 // into the first, and the result written back both ways.
@@ -264,8 +253,8 @@ auto tSimdMatrixSource = test("SimdMatrix/eachBackendSpellsItsOwnWay") = []
     check(has(glsl, "vec2 sgm1 = vec2(s0["));
 
     // The kernel's own barrier and the two around the product's exchange.
-    check(count(hlsl, "GroupMemoryBarrierWithGroupSync();") == 3);
-    check(count(glsl, "barrier();") == 3);
+    check(occurrences(hlsl, "GroupMemoryBarrierWithGroupSync();") == 3);
+    check(occurrences(glsl, "barrier();") == 3);
 
     // The lane within the SIMD group, and the SIMD group's index, which Metal
     // has a builtin for and the other two divide the flat local index for.
@@ -342,7 +331,7 @@ auto tSimdMatrixRuns = test("SimdMatrix/eachBackendSpellsItsOwnWay/runs") = []
     for (auto i = 0; i < written; ++i)
         a.add(scattered(i));
 
-    auto output = filledWith(written + 8, -1.f);
+    auto output = filled(written + 8, -1.f);
 
     auto bindings = CpuCompute::Bindings {};
     bindings.set(kernel.a, a);
@@ -360,7 +349,7 @@ auto tSimdMatrixRuns = test("SimdMatrix/eachBackendSpellsItsOwnWay/runs") = []
         for (auto at = 0; at < 64; ++at)
             matching += output[offset + at] == expected[at] ? 1 : 0;
 
-        check(matching == 64, std::to_string(simd));
+        check(matching == 64, Strings::toString(simd));
     }
 
     for (auto i = written; i < written + 8; ++i)
@@ -400,7 +389,7 @@ auto tSimdMatrixHasNoGuardRuns =
     for (auto i = 0; i < count; ++i)
         a.add(scattered(i));
 
-    auto output = filledWith(room + 8, -1.f);
+    auto output = filled(room + 8, -1.f);
 
     auto bindings = CpuCompute::Bindings {};
     bindings.set(kernel.a, a);
@@ -410,7 +399,7 @@ auto tSimdMatrixHasNoGuardRuns =
     for (auto i = 0; i < room + 8; ++i)
     {
         auto expected = i < count ? a[i] : i < room ? 0.f : -1.f;
-        check(output[i] == expected, std::to_string(i));
+        check(output[i] == expected, Strings::toString(i));
     }
 };
 
@@ -546,7 +535,7 @@ void checkPackedRuns(SimdMatrixElement element)
         weights.add(std::bit_cast<float>(bits));
     }
 
-    auto output = filledWith(2 * 64 + 8, -1.f);
+    auto output = filled(2 * 64 + 8, -1.f);
 
     auto bindings = CpuCompute::Bindings {};
     bindings.set(kernel.weights, weights);
@@ -567,7 +556,7 @@ void checkPackedRuns(SimdMatrixElement element)
         for (auto at = 0; at < 64; ++at)
             matching += output[simd * 64 + at] == expected[at] ? 1 : 0;
 
-        check(matching == 64, std::to_string(simd));
+        check(matching == 64, Strings::toString(simd));
     }
 
     for (auto i = 2 * 64; i < 2 * 64 + 8; ++i)

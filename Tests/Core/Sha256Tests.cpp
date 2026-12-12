@@ -57,8 +57,6 @@ auto tSha256File = test("Sha256/file digest matches text digest") = []
     auto empty = dir / "empty.txt";
     writeTestFile(empty, "");
     check(eacp::computeFileSha256Hex(empty) == eacp::computeSha256Hex(""));
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tSha256MissingFile = test("Sha256/missing file has no digest") = []
@@ -67,6 +65,4 @@ auto tSha256MissingFile = test("Sha256/missing file has no digest") = []
 
     check(!eacp::computeFileSha256(dir / "nothing.bin").has_value());
     check(eacp::computeFileSha256Hex(dir / "nothing.bin").empty());
-
-    std::filesystem::remove_all(dir);
 };

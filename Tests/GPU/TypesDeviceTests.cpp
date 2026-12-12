@@ -35,28 +35,6 @@ constexpr auto sentinel = -1234.5f;
 constexpr auto targetSize = 4;
 constexpr auto pixelCount = targetSize * targetSize;
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace TypesDeviceTests
-
-EACP_SHADER_VALUE(TypesDeviceTests::QuadVertex, Float2)
-
-namespace TypesDeviceTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 template <int Width>
 FloatVectorOf<Width> readVector(const InputBuffer& values, const UInt& first)
 {
@@ -335,7 +313,7 @@ void checkShape(bool cpuOnly = false)
     auto kernel = Kernel {};
     auto values = shapeInputs(Kernel::inputStride);
     auto expected = expectedShape<Columns, Rows>(values);
-    auto name = std::to_string(Columns) + "x" + std::to_string(Rows);
+    auto name = Strings::format("{}x{}", Columns, Rows);
 
     auto verify = [&](const Readback& readback)
     {
@@ -593,74 +571,15 @@ void fillUniforms(UniformKernel& kernel)
     kernel.s3 = next++;
 }
 
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
-TextureDescriptor describeFloatTarget()
-{
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::R32Float;
-    descriptor.renderTarget = true;
-    return descriptor;
-}
-
 RenderPipelineDescriptor describeFloatPipeline()
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.sampleCount = 1;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::R32Float);
-    return descriptor;
-}
-
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-using FloatPixels = Array<float, pixelCount>;
-
-// One pass into a fresh R32Float target cleared to -1, read back.
-FloatPixels drawAndRead(const std::function<void(RenderPass&)>& draw)
-{
-    auto target = Device::shared().makeTexture(describeFloatTarget());
-    auto pixels = FloatPixels {};
-    auto view = FrameRunner {};
-
-    auto drawFrame = [&](Frame& frame)
-    {
-        {
-            auto descriptor = RenderPassDescriptor {};
-            descriptor.clearColor = {-1.f, 0.f, 0.f, 1.f};
-
-            auto pass = frame.beginPass(target, descriptor);
-            draw(pass);
-        }
-
-        frame.flush();
-        target.read(pixels.data());
-    };
-
-    view.draw = drawFrame;
-    view.setBounds({0.f, 0.f, (float) targetSize, (float) targetSize});
-    check(view.renderToImage(1.f).isValid());
-    return pixels;
+    return {.colorFormat = pixelFormatFor(TextureFormat::R32Float),
+            .sampleCount = 1};
 }
 
 bool near(float value, float expected)
 {
-    return std::abs(value - expected) < 0.002f;
+    return Maths::nearlyEqual(value, expected, 0.002f);
 }
 
 // Each column's shade out of a private array, after a write one element to
@@ -888,7 +807,7 @@ auto tUniforms = test("TypesDevice/everyMatrixShapeCrossesAsAUniform") = []
 auto tFragmentArray =
     test("TypesDevice/aFragmentPicksItsShadeOutOfAPrivateArray") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = FragmentArrayShader {};
@@ -896,16 +815,17 @@ auto tFragmentArray =
     program.prepare(describeFloatPipeline());
 
     auto draw = [&](RenderPass& pass) { pass.draw(program); };
-    auto pixels = drawAndRead(draw);
+    auto pixels = drawIntoFloatTarget(targetSize, draw);
     constexpr auto shades = Array<float, targetSize> {0.1f, 0.2f, 0.3f, 0.9f};
 
     for (auto i = 0; i < pixelCount; ++i)
-        check(near(pixels[i], shades[i % targetSize]), std::to_string(pixels[i]));
+        check(near(pixels[i], shades[i % targetSize]),
+              Strings::format("{}", pixels[i]));
 };
 
 auto tVertexArray = test("TypesDevice/aVertexPlacesTheQuadOutOfAPrivateArray") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = VertexArrayShader {};
@@ -913,16 +833,16 @@ auto tVertexArray = test("TypesDevice/aVertexPlacesTheQuadOutOfAPrivateArray") =
     program.prepare(describeFloatPipeline());
 
     auto draw = [&](RenderPass& pass) { pass.draw(program); };
-    auto pixels = drawAndRead(draw);
+    auto pixels = drawIntoFloatTarget(targetSize, draw);
 
     for (auto i = 0; i < pixelCount; ++i)
         check(near(pixels[i], i % targetSize < targetSize / 2 ? 1.f : -1.f),
-              std::to_string(pixels[i]));
+              Strings::format("{}", pixels[i]));
 };
 
 auto tUniformRender = test("TypesDevice/aFragmentReadsUniformMatrices") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = UniformMatrixShader {};
@@ -933,10 +853,10 @@ auto tUniformRender = test("TypesDevice/aFragmentReadsUniformMatrices") = []
     program.prepare(describeFloatPipeline());
 
     auto draw = [&](RenderPass& pass) { pass.draw(program); };
-    auto pixels = drawAndRead(draw);
+    auto pixels = drawIntoFloatTarget(targetSize, draw);
     auto expected = (2.f + 4.f + 6.f) + 9.f + 16.f;
 
     for (auto i = 0; i < pixelCount; ++i)
-        check(near(pixels[i], expected), std::to_string(pixels[i]));
+        check(near(pixels[i], expected), Strings::format("{}", pixels[i]));
 };
 } // namespace TypesDeviceTests

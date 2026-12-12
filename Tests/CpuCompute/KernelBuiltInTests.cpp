@@ -1,8 +1,7 @@
+#include "Common.h"
 #include "CountingHeap.h"
 
 #include <NanoTest/NanoTest.h>
-
-#include <eacp/GPU/CpuCompute/CpuCompute.h>
 
 #include <array>
 #include <cstdint>
@@ -19,6 +18,7 @@ using namespace nano;
 using namespace eacp;
 using namespace eacp::GPU;
 using namespace eacp::GPU::CpuCompute;
+using namespace CpuComputeTests;
 
 namespace KernelBuiltInTests
 {
@@ -108,13 +108,6 @@ struct VolumeKernel final : ComputeKernel
     EACP_SHADER(output)
 };
 
-Vector<std::uint32_t> wordsOf(int count, std::uint32_t value)
-{
-    auto values = Vector<std::uint32_t> {};
-    values.resize(count, value);
-    return values;
-}
-
 int groupsFor(int extent, int size)
 {
     return (extent + size - 1) / size;
@@ -173,7 +166,7 @@ void checkFlat(ThreadGroupShape shape, int count, Plan::Options options = {})
     check(executor.isValid(), executor.reason());
 
     auto extents = Extents {count, 1, 1};
-    auto output = wordsOf(count * wordsPerThread + 1, sentinel);
+    auto output = makeUInts(count * wordsPerThread + 1, sentinel);
 
     auto bindings = Bindings {};
     bindings.set(kernel.output, output);
@@ -212,7 +205,7 @@ auto tGrid = test("KernelBuiltIns/gridsInRectangularGroups") = []
         auto executor = Executor {kernel};
         check(executor.isValid(), executor.reason());
 
-        auto output = wordsOf(threadsIn(extents) * wordsPerThread, sentinel);
+        auto output = makeUInts(threadsIn(extents) * wordsPerThread, sentinel);
 
         auto bindings = Bindings {};
         bindings.set(kernel.output, output);
@@ -233,7 +226,7 @@ auto tVolume = test("KernelBuiltIns/volumesInBoxGroups") = []
         auto executor = Executor {kernel};
         check(executor.isValid(), executor.reason());
 
-        auto output = wordsOf(threadsIn(extents) * wordsPerThread, sentinel);
+        auto output = makeUInts(threadsIn(extents) * wordsPerThread, sentinel);
 
         auto bindings = Bindings {};
         bindings.set(kernel.output, output);
@@ -257,7 +250,7 @@ auto tIndirect = test("KernelBuiltIns/anIndirectDispatchCountsItsArguments") = [
         auto executor = Executor {kernel};
         check(executor.isValid(), executor.reason());
 
-        auto output = wordsOf(capacity * wordsPerThread, sentinel);
+        auto output = makeUInts(capacity * wordsPerThread, sentinel);
         auto words = Vector<std::uint32_t> {(std::uint32_t) arguments[0],
                                             (std::uint32_t) arguments[1],
                                             (std::uint32_t) arguments[2]};
@@ -283,7 +276,7 @@ auto tGroupRanges = test("KernelBuiltIns/aRangeOfGroupsSeesTheWholeDispatch") = 
     auto executor = Executor {kernel};
     check(executor.isValid(), executor.reason());
 
-    auto output = wordsOf(threadsIn(extents) * wordsPerThread, sentinel);
+    auto output = makeUInts(threadsIn(extents) * wordsPerThread, sentinel);
 
     auto bindings = Bindings {};
     bindings.set(kernel.output, output);
@@ -305,7 +298,7 @@ auto tNoAllocation =
     auto executor = Executor {kernel};
     check(executor.isValid(), executor.reason());
 
-    auto output = wordsOf(500 * wordsPerThread, 0u);
+    auto output = makeUInts(500 * wordsPerThread, 0u);
 
     auto bindings = Bindings {};
     bindings.set(kernel.output, output);

@@ -2,13 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 
 namespace GPUComponentsDemo
 {
 namespace
 {
-constexpr auto pi = 3.14159265f;
 constexpr int particleCount = 6000;
 constexpr auto particleBytes = (int) sizeof(Particle) * particleCount;
 constexpr int maxRings = 12;
@@ -31,11 +29,11 @@ TorusMesh buildTorus(float major, float minor, int rings, int sides)
 
     for (auto ring = 0; ring <= rings; ++ring)
     {
-        auto u = (float) ring / (float) rings * 2.f * pi;
+        auto u = (float) ring / (float) rings * Maths::twoPi;
 
         for (auto side = 0; side <= sides; ++side)
         {
-            auto v = (float) side / (float) sides * 2.f * pi;
+            auto v = (float) side / (float) sides * Maths::twoPi;
             auto normal = Maths::Vec3 {
                 std::cos(u) * std::cos(v), std::sin(v), std::sin(u) * std::cos(v)};
             auto centre =
@@ -105,17 +103,10 @@ bool canMultisample()
            && GPU::Device::shared().supportsSampleCount(4);
 }
 
-std::string formatMilliseconds(double ms)
-{
-    char text[32];
-    std::snprintf(text, sizeof(text), "%.2f ms", ms);
-    return text;
-}
-
 OwningPointer<DemoTile> makeTile(TileKind kind)
 {
     static auto serial = 0;
-    auto name = std::string {kindName(kind)} + " " + std::to_string(++serial);
+    auto name = Strings::format("{} {}", kindName(kind), ++serial);
     auto tile = OwningPointer<DemoTile> {};
 
     switch (kind)
@@ -142,8 +133,6 @@ OwningPointer<DemoTile> makeTile(TileKind kind)
 
     return tile;
 }
-
-constexpr int fpsChoices[] = {0, 15, 30, 60};
 } // namespace
 
 TileCounters& tileCounters()
@@ -496,7 +485,7 @@ void MsaaTile::rebuildLines()
 
     for (auto i = 0; i < spokes; ++i)
     {
-        auto a = angle + (float) i / (float) spokes * 2.f * pi;
+        auto a = angle + (float) i / (float) spokes * Maths::twoPi;
         auto inner = 0.12f;
         auto outer = 0.95f;
         auto c = std::cos(a);
@@ -510,7 +499,7 @@ void MsaaTile::rebuildLines()
 
     auto corner = [&](int index)
     {
-        auto a = -angle * 2.f + (float) index / (float) starPoints * 2.f * pi;
+        auto a = -angle * 2.f + (float) index / (float) starPoints * Maths::twoPi;
         return UI::Point {std::cos(a) * 0.7f * xScale, std::sin(a) * 0.7f};
     };
 
@@ -644,7 +633,7 @@ void FeedbackTile::moveEmitters()
 
     for (auto i = 0; i < emitters; ++i)
     {
-        auto phase = (float) i / (float) emitters * 2.f * pi;
+        auto phase = (float) i / (float) emitters * Maths::twoPi;
         auto x = 0.65f * std::sin(t * (0.6f + 0.13f * (float) i) + phase);
         auto y = 0.6f * std::cos(t * (0.45f + 0.07f * (float) i) + phase * 1.7f);
         auto colour = hue(phase + t * 0.3f);
@@ -878,7 +867,7 @@ TileFrame::TileFrame(TileKind kindToUse)
     frames().add(this);
 
     for (auto choice: fpsChoices)
-        fps.addItem(choice == 0 ? "no cap" : std::to_string(choice) + " fps");
+        fps.addItem(choice == 0 ? "no cap" : Strings::format("{} fps", choice));
 
     title.setText(tile->getName());
     title.setFontSize(11.f);
@@ -955,10 +944,10 @@ void TileFrame::syncControls()
 
 std::string TileFrame::statsText()
 {
-    auto text = std::to_string(tile->getRenderCount()) + " renders";
+    auto text = Strings::format("{} renders", tile->getRenderCount());
 
     if (tile->sampleCount() > 1)
-        text += "  x" + std::to_string(tile->sampleCount());
+        text += Strings::format("  x{}", tile->sampleCount());
 
     if (tile->wasHiddenLastFrame())
         text += "  hidden";
@@ -966,7 +955,7 @@ std::string TileFrame::statsText()
         text += "  culled";
 
     if (tile->isGpuTiming())
-        text += "  " + formatMilliseconds(tile->lastGpuMilliseconds());
+        text += Strings::format("  {:.2f} ms", tile->lastGpuMilliseconds());
 
     return text;
 }
@@ -1005,7 +994,7 @@ void TileFrame::resized()
 
 void TileFrame::paint(UI::Graphics& g)
 {
-    g.setColour(UI::defaultTheme().get(UI::ThemeKeys::panel));
+    g.setColour(getHostTheme().get(UI::ThemeKeys::panel));
     g.fillRect(getLocalBounds());
 }
 
@@ -1013,8 +1002,8 @@ void TileFrame::paintOverChildren(UI::Graphics& g)
 {
     auto focused = tile->hasKeyboardFocus();
 
-    g.setColour(UI::defaultTheme().get(focused ? UI::ThemeKeys::accent
-                                               : UI::ThemeKeys::outline));
+    g.setColour(getHostTheme().get(focused ? UI::ThemeKeys::accent
+                                           : UI::ThemeKeys::outline));
     g.drawRect(getLocalBounds(), focused ? 2.f : 1.f);
 }
 
@@ -1056,7 +1045,7 @@ void TileFrame::showMenu(const UI::MouseEvent& event)
             syncControls();
         };
 
-        rates.addItem(choice == 0 ? "No cap" : std::to_string(choice) + " fps",
+        rates.addItem(choice == 0 ? "No cap" : Strings::format("{} fps", choice),
                       cap,
                       true,
                       tile->maxFps() == choice);

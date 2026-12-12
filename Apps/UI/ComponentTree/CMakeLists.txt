@@ -1,6 +1,0 @@
-eacp_add_app(ComponentTree Main.cpp ORIENTATION portrait)
-target_link_libraries(ComponentTree PRIVATE eacp-ui)
-set_target_properties(ComponentTree PROPERTIES MACOSX_BUNDLE TRUE)
-
-eacp_set_gui_subsystem(ComponentTree)
-set_default_target_setting(ComponentTree)

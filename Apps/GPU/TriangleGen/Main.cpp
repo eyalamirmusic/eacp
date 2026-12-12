@@ -1,5 +1,9 @@
 #include <eacp/GPU/GPU.h>
 
+#include <Gallery/Demo.h>
+
+namespace TriangleGenDemo
+{
 using namespace eacp;
 using namespace GPU;
 
@@ -69,7 +73,9 @@ struct TriangleView final : GPUView
     RenderPipeline pipeline;
 };
 
-int main()
+} // namespace TriangleGenDemo
+
+EACP_DEMO(TriangleGen)
 {
     return Graphics::runWindowedApp<TriangleView>();
 }

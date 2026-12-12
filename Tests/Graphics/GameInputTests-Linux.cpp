@@ -1,6 +1,7 @@
 #include "Common.h"
 
 #include <eacp/Core/Utils/Logging.h>
+#include <eacp/Core/Utils/UniqueFd.h>
 #include <eacp/Graphics/Input/EvdevGamepad-Linux.h>
 
 #include <linux/input.h>
@@ -10,7 +11,6 @@
 #include <unistd.h>
 
 #include <cstring>
-#include <filesystem>
 #include <optional>
 #include <set>
 #include <string>
@@ -265,17 +265,17 @@ auto tNormalise = test("GameInput/evdevAxesNormaliseOverTheirRange") = []
 {
     check(same(evdevStickValue(-32768, stick16), -1.0));
     check(same(evdevStickValue(32767, stick16), 1.0));
-    check(std::abs(evdevStickValue(0, stick16)) < 0.001f);
+    check(eacp::Maths::nearlyEqual(evdevStickValue(0, stick16), 0.f, 0.001f));
     check(same(evdevStickValue(0, byteRange), -1.0));
     check(same(evdevStickValue(255, byteRange), 1.0));
-    check(std::abs(evdevStickValue(128, byteRange)) < 0.01f);
+    check(eacp::Maths::nearlyEqual(evdevStickValue(128, byteRange), 0.f, 0.01f));
     check(same(evdevStickValue(400, byteRange), 1.0));
     check(same(evdevStickValue(-5, byteRange), -1.0));
     check(evdevStickValue(7, {0, 0}) == 0.0f);
 
     check(evdevTriggerValue(0, {0, 1023}) == 0.0f);
     check(same(evdevTriggerValue(1023, {0, 1023}), 1.0));
-    check(std::abs(evdevTriggerValue(512, {0, 1023}) - 0.5f) < 0.001f);
+    check(eacp::Maths::nearlyEqual(evdevTriggerValue(512, {0, 1023}), 0.5f, 0.001f));
     check(evdevTriggerValue(-10, byteRange) == 0.0f);
     check(same(evdevTriggerValue(300, byteRange), 1.0));
     check(evdevTriggerValue(7, {5, 5}) == 0.0f);
@@ -362,7 +362,8 @@ auto tAnalogTriggers = test("GameInput/analogTriggersWinOverTheirButtons") = []
 
     const auto& pulled = harness.send({{EV_ABS, ABS_Z, 255}, {EV_ABS, ABS_RZ, 128}});
     check(same(pulled.axis(GamepadAxis::LeftTrigger), 1.0));
-    check(std::abs(pulled.axis(GamepadAxis::RightTrigger) - 0.5f) < 0.01f);
+    check(eacp::Maths::nearlyEqual(
+        pulled.axis(GamepadAxis::RightTrigger), 0.5f, 0.01f));
 
     auto xbox = PadHarness {xpadInfo()};
     const auto& full = xbox.send({{EV_ABS, ABS_RZ, 1023}});
@@ -458,8 +459,8 @@ public:
     VirtualGamepad()
         : fd(::open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC))
     {
-        if (fd >= 0 && !create())
-            destroy();
+        if (fd.isValid() && !create())
+            fd.reset();
     }
 
     VirtualGamepad(const VirtualGamepad&) = delete;
@@ -467,7 +468,7 @@ public:
 
     ~VirtualGamepad() { destroy(); }
 
-    bool isValid() const { return fd >= 0; }
+    bool isValid() const { return fd.isValid(); }
 
     void emit(uint16_t type, uint16_t code, int value) const
     {
@@ -475,7 +476,7 @@ public:
         event.type = type;
         event.code = code;
         event.value = value;
-        const auto written = ::write(fd, &event, sizeof(event));
+        const auto written = ::write(fd.get(), &event, sizeof(event));
         (void) written;
     }
 
@@ -486,32 +487,26 @@ public:
     {
         char sysname[64] {};
 
-        if (::ioctl(fd, UI_GET_SYSNAME(sizeof(sysname)), sysname) < 0)
+        if (::ioctl(fd.get(), UI_GET_SYSNAME(sizeof(sysname)), sysname) < 0)
             return {};
 
-        auto error = std::error_code {};
-        const auto directory =
-            std::filesystem::path {"/sys/devices/virtual/input"} / sysname;
+        const auto entries = eacp::Files::listDirectory(
+            eacp::FilePath {"/sys/devices/virtual/input"} / sysname);
 
-        for (auto& entry: std::filesystem::directory_iterator {directory, error})
-        {
-            auto name = entry.path().filename().string();
+        const auto* event =
+            entries.findIf([](const eacp::Files::DirectoryEntry& entry)
+                           { return entry.path.fileName().starts_with("event"); });
 
-            if (name.starts_with("event"))
-                return name;
-        }
-
-        return {};
+        return event != nullptr ? event->path.fileName() : std::string {};
     }
 
     void destroy()
     {
-        if (fd < 0)
+        if (!fd.isValid())
             return;
 
-        ::ioctl(fd, UI_DEV_DESTROY);
-        ::close(fd);
-        fd = -1;
+        ::ioctl(fd.get(), UI_DEV_DESTROY);
+        fd.reset();
     }
 
 private:
@@ -538,12 +533,12 @@ private:
                                  {ABS_HAT0X, hatRange},
                                  {ABS_HAT0Y, hatRange}};
 
-        if (::ioctl(fd, UI_SET_EVBIT, EV_KEY) < 0
-            || ::ioctl(fd, UI_SET_EVBIT, EV_ABS) < 0)
+        if (::ioctl(fd.get(), UI_SET_EVBIT, EV_KEY) < 0
+            || ::ioctl(fd.get(), UI_SET_EVBIT, EV_ABS) < 0)
             return false;
 
         for (auto key: keys)
-            if (::ioctl(fd, UI_SET_KEYBIT, key) < 0)
+            if (::ioctl(fd.get(), UI_SET_KEYBIT, key) < 0)
                 return false;
 
         for (auto& axis: axes)
@@ -553,8 +548,8 @@ private:
             setup.absinfo.minimum = axis.range.minimum;
             setup.absinfo.maximum = axis.range.maximum;
 
-            if (::ioctl(fd, UI_SET_ABSBIT, axis.code) < 0
-                || ::ioctl(fd, UI_ABS_SETUP, &setup) < 0)
+            if (::ioctl(fd.get(), UI_SET_ABSBIT, axis.code) < 0
+                || ::ioctl(fd.get(), UI_ABS_SETUP, &setup) < 0)
                 return false;
         }
 
@@ -564,43 +559,31 @@ private:
         setup.id.product = 0x0ce6;
         std::strncpy(setup.name, "eacp virtual gamepad", UINPUT_MAX_NAME_SIZE - 1);
 
-        return ::ioctl(fd, UI_DEV_SETUP, &setup) >= 0
-               && ::ioctl(fd, UI_DEV_CREATE) >= 0;
+        return ::ioctl(fd.get(), UI_DEV_SETUP, &setup) >= 0
+               && ::ioctl(fd.get(), UI_DEV_CREATE) >= 0;
     }
 
-    int fd = -1;
+    eacp::Posix::UniqueFd fd;
 };
 
 const GamepadState* findPad(const GameInputFrame& frame, int id)
 {
-    for (auto& pad: frame.gamepads())
-        if (pad.id() == id)
-            return &pad;
-
-    return nullptr;
+    return frame.gamepads().findIf([id](const GamepadState& pad)
+                                   { return pad.id() == id; });
 }
 
-// Snapshots until `done` says so or `seconds` pass.
+// Snapshots until `done` says so or `timeout` passes.
 template <typename Done>
-bool waitFor(GameInput& input, double seconds, Done&& done)
+bool waitFor(GameInput& input, eacp::Time::MS timeout, Done&& done)
 {
-    const auto deadline = GameInput::now() + seconds;
-
-    while (!done(input.snapshot()))
-    {
-        if (GameInput::now() > deadline)
-            return false;
-
-        eacp::Threads::runEventLoopFor(eacp::Time::MS {5});
-    }
-
-    return true;
+    return eacp::Threads::runEventLoopUntil(
+        [&] { return done(input.snapshot()); }, timeout, eacp::Time::MS {5});
 }
 
 std::set<int> padIds(GameInput& input)
 {
     auto ids = std::set<int> {};
-    waitFor(input, 0.05, [](const GameInputFrame&) { return false; });
+    eacp::Threads::runEventLoopFor(eacp::Time::MS {50});
 
     for (auto& pad: input.snapshot().gamepads())
         ids.insert(pad.id());
@@ -611,11 +594,11 @@ std::set<int> padIds(GameInput& input)
 // The first pad in the frame that is not one of `known`, or -1.
 int newPadId(const GameInputFrame& frame, const std::set<int>& known)
 {
-    for (auto& pad: frame.gamepads())
-        if (!known.contains(pad.id()))
-            return pad.id();
+    const auto* pad =
+        frame.gamepads().findIf([&](const GamepadState& candidate)
+                                { return !known.contains(candidate.id()); });
 
-    return -1;
+    return pad != nullptr ? pad->id() : -1;
 }
 
 bool sawGamepadEvent(const GameInputFrame& frame,
@@ -623,12 +606,13 @@ bool sawGamepadEvent(const GameInputFrame& frame,
                      InputEventType type,
                      GamepadButton button)
 {
-    for (auto& event: frame.events())
-        if (event.gamepad == id && event.type == type
-            && event.code == (uint16_t) button)
-            return true;
-
-    return false;
+    return frame.events().findIf(
+               [&](const InputEvent& event)
+               {
+                   return event.gamepad == id && event.type == type
+                          && event.code == (uint16_t) button;
+               })
+           != nullptr;
 }
 
 auto tVirtualPad = test("GameInput/aVirtualEvdevGamepadIsReported") = []
@@ -652,7 +636,7 @@ auto tVirtualPad = test("GameInput/aVirtualEvdevGamepadIsReported") = []
     // a moment later.
     auto id = -1;
     waitFor(*input,
-            3.0,
+            eacp::Time::MS {3000},
             [&](const GameInputFrame& frame)
             { return (id = newPadId(frame, known)) >= 0; });
 
@@ -680,7 +664,7 @@ auto tVirtualPad = test("GameInput/aVirtualEvdevGamepadIsReported") = []
     auto sawPress = false;
     const auto pressed =
         waitFor(*input,
-                2.0,
+                eacp::Time::MS {2000},
                 [&](const GameInputFrame& frame)
                 {
                     sawPress = sawPress
@@ -712,7 +696,7 @@ auto tVirtualPad = test("GameInput/aVirtualEvdevGamepadIsReported") = []
 
     auto sawRelease = false;
     check(waitFor(*input,
-                  2.0,
+                  eacp::Time::MS {2000},
                   [&](const GameInputFrame& frame)
                   {
                       sawRelease = sawRelease
@@ -731,7 +715,7 @@ auto tVirtualPad = test("GameInput/aVirtualEvdevGamepadIsReported") = []
 
     window.events.input.activationChanged(true);
     check(waitFor(*input,
-                  2.0,
+                  eacp::Time::MS {2000},
                   [&](const GameInputFrame& frame)
                   {
                       const auto* resumed = findPad(frame, id);
@@ -750,7 +734,7 @@ auto tVirtualPad = test("GameInput/aVirtualEvdevGamepadIsReported") = []
     // Unplugging it disconnects it.
     device.reset();
     check(waitFor(*input,
-                  2.0,
+                  eacp::Time::MS {2000},
                   [&](const GameInputFrame& frame)
                   { return frame.gamepads().size() == known.size(); }));
 };

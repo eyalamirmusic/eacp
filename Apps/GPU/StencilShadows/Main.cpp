@@ -1,11 +1,13 @@
-#include <eacp/Core/App/Args.h>
+#include <eacp/Core/Utils/Console.h>
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Graphics.h>
 
-#include <algorithm>
+#include <Gallery/Demo.h>
+#include <Gallery/HeadlessCheck.h>
+#include <Gallery/PanelLabels.h>
+
 #include <cmath>
-#include <cstdio>
-#include <cstring>
 #include <string>
 
 // Stencil shadow volumes: the algorithm the stencil buffer exists for, and the
@@ -46,6 +48,8 @@
 // which is how the shadow is confirmed to fall where it should without anyone
 // having to look at a window.
 
+namespace StencilShadowsDemo
+{
 using namespace eacp;
 using namespace GPU;
 using namespace Maths;
@@ -124,13 +128,11 @@ Vector<CubeEdge> buildCubeEdges()
             auto start = cubeFaces[face][corner];
             auto end = cubeFaces[face][(corner + 1) % 4];
 
-            auto existing =
-                std::find_if(edges.begin(),
-                             edges.end(),
-                             [&](const CubeEdge& edge)
+            auto* existing =
+                edges.findIf([&](const CubeEdge& edge)
                              { return edge.startA == end && edge.endA == start; });
 
-            if (existing != edges.end())
+            if (existing != nullptr)
             {
                 existing->faceB = face;
                 existing->startB = start;
@@ -180,13 +182,11 @@ constexpr auto maxVolumeVertices = 6 * 6 + 6 * 6 + 12 * 6;
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 1080;
-    options.height = 400;
-    options.minWidth = 600;
-    options.minHeight = 240;
-    options.title = "eacp GPU - Stencil Shadows";
-    return options;
+    return {.title = "eacp GPU - Stencil Shadows",
+            .width = 1080,
+            .height = 400,
+            .minWidth = 600,
+            .minHeight = 240};
 }
 
 // Lit by a point light in the fragment stage, so a ground plane of two
@@ -358,26 +358,11 @@ struct StencilShadowsView final : GPUView
     // cube is drawn from or its silhouette would belong to another pose.
     void updateCubeCorners()
     {
-        auto cosSpin = std::cos(spin);
-        auto sinSpin = std::sin(spin);
-        auto tilt = radians(24.f);
-        auto cosTilt = std::cos(tilt);
-        auto sinTilt = std::sin(tilt);
+        auto model = Mat4::translation(cubeCentre) * Mat4::rotationX(radians(24.f))
+                     * Mat4::rotationY(spin) * Mat4::scale(cubeHalfSize);
 
         for (auto i = 0; i < 8; ++i)
-        {
-            auto local = cubeCorners[i] * cubeHalfSize;
-
-            auto spun = Vec3 {local.x * cosSpin + local.z * sinSpin,
-                              local.y,
-                              -local.x * sinSpin + local.z * cosSpin};
-
-            auto tilted = Vec3 {spun.x,
-                                spun.y * cosTilt - spun.z * sinTilt,
-                                spun.y * sinTilt + spun.z * cosTilt};
-
-            corners[i] = tilted + cubeCentre;
-        }
+            corners[i] = transformPoint(model, cubeCorners[i]);
 
         for (auto face = 0; face < 6; ++face)
         {
@@ -634,49 +619,6 @@ struct StencilShadowsView final : GPUView
     float spin = 0.f;
 };
 
-// Drawn over the GPU output through the platform 2D pipeline, the same way the
-// Blending example labels its panels.
-struct LabelStripView final : Graphics::View
-{
-    void paint(Graphics::Context& g) override
-    {
-        const char* names[panelCount] = {
-            "no stencil", "shadow volumes", "stencil shadows"};
-
-        const char* notes[panelCount] = {
-            "lit everywhere", "what is being counted", "count == 0 is lit"};
-
-        constexpr auto nameHalfCharWidth = 4.5f;
-        constexpr auto noteHalfCharWidth = 3.3f;
-        constexpr auto topBaselineY = 24.f;
-
-        auto bounds = getLocalBounds();
-        auto panelWidth = bounds.w / (float) panelCount;
-        auto bottomBaselineY = bounds.h - 18.f;
-
-        g.setColor(Graphics::Color::white());
-
-        for (auto i = 0; i < panelCount; ++i)
-        {
-            auto centreX = panelWidth * ((float) i + 0.5f);
-            auto nameWidth = (float) std::strlen(names[i]) * nameHalfCharWidth * 2.f;
-            auto noteWidth = (float) std::strlen(notes[i]) * noteHalfCharWidth * 2.f;
-
-            g.drawText(std::string {names[i]},
-                       {centreX - nameWidth * 0.5f, topBaselineY},
-                       nameFont);
-            g.drawText(std::string {notes[i]},
-                       {centreX - noteWidth * 0.5f, bottomBaselineY},
-                       noteFont);
-        }
-    }
-
-    Graphics::Font nameFont {
-        Graphics::FontOptions().withName("Menlo").withSize(15.f)};
-    Graphics::Font noteFont {
-        Graphics::FontOptions().withName("Menlo").withSize(11.f)};
-};
-
 struct RootView final : Graphics::View
 {
     void resized() override
@@ -696,17 +638,16 @@ struct StencilShadowsApp
 
     RootView root;
     StencilShadowsView shadows;
-    LabelStripView labels;
+
+    // Drawn over the GPU output through the platform 2D pipeline.
+    Gallery::PanelLabels labels {{{"no stencil", "lit everywhere"},
+                                  {"shadow volumes", "what is being counted"},
+                                  {"stencil shadows", "count == 0 is lit"}}};
     Graphics::Window window {root, windowOptions()};
 };
 
 namespace
 {
-float luminanceOf(const Graphics::Color& color)
-{
-    return 0.2126f * color.r + 0.7152f * color.g + 0.0722f * color.b;
-}
-
 // One frame, rendered with no window, printed as three luminance grids and
 // measured. A shadow is a dark region in a lit one, which a terminal can show
 // and an arithmetic mean can pin: the panels that count the volume come back
@@ -729,7 +670,7 @@ int printLuminanceGrid()
 
     if (!image.isValid())
     {
-        std::printf("no GPU device\n");
+        Console::print("no GPU device");
         return 1;
     }
 
@@ -742,20 +683,22 @@ int printLuminanceGrid()
 
     for (auto panel = 0; panel < panelCount; ++panel)
     {
-        std::printf("\n%s\n", names[panel]);
+        Console::print(Strings::format("\n{}", names[panel]));
 
         for (auto y = 0; y < panelHeight; ++y)
         {
+            auto row = std::string {};
+
             for (auto x = 0; x < panelWidth; ++x)
             {
-                auto luminance = luminanceOf(image.at(panel * panelWidth + x, y));
+                auto luminance = image.at(panel * panelWidth + x, y).luminance();
                 auto step = (int) (luminance * 9.999f);
 
                 means[panel] += luminance;
-                std::printf("%c", ramp[step < 0 ? 0 : (step > 9 ? 9 : step)]);
+                row += ramp[step < 0 ? 0 : (step > 9 ? 9 : step)];
             }
 
-            std::printf("\n");
+            Console::print(row);
         }
 
         means[panel] /= (float) (panelWidth * panelHeight);
@@ -768,36 +711,34 @@ int printLuminanceGrid()
     for (auto y = 0; y < panelHeight; ++y)
         for (auto x = 0; x < panelWidth; ++x)
         {
-            auto unshadowed = luminanceOf(image.at(x, y));
-            auto shadowed = luminanceOf(image.at(2 * panelWidth + x, y));
+            auto unshadowed = image.at(x, y).luminance();
+            auto shadowed = image.at(2 * panelWidth + x, y).luminance();
 
             if (unshadowed - shadowed > 0.05f)
                 ++darkened;
         }
 
-    std::printf("\nmean luminance   ");
+    auto meanLine = std::string {"\nmean luminance   "};
 
     for (auto panel = 0; panel < panelCount; ++panel)
-        std::printf("%-16s %.3f   ", names[panel], means[panel]);
+        meanLine += Strings::format("{:<16} {:.3f}   ", names[panel], means[panel]);
 
-    std::printf("\nshadowed pixels  %.1f%% of the frame\n",
-                100.f * (float) darkened / (float) (panelWidth * panelHeight));
+    Console::print(meanLine);
+    Console::print(Strings::format("shadowed pixels  {:.1f}% of the frame",
+                                   100.f * (float) darkened
+                                       / (float) (panelWidth * panelHeight)));
 
     return 0;
 }
 } // namespace
+} // namespace StencilShadowsDemo
 
-int main(int argc, char** argv)
+EACP_DEMO(StencilShadows)
 {
-    auto check = false;
-    auto cli = Args::Parser {"StencilShadows", "Stencil shadow volumes."};
-    cli.flag("--check", check, "render headlessly and print the checks, no window");
-
-    if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
-        return *code;
-
-    if (check)
-        return printLuminanceGrid();
-
-    return eacp::Apps::run<StencilShadowsApp>();
+    return Gallery::runOrCheck(argc,
+                               argv,
+                               "StencilShadows",
+                               "Stencil shadow volumes.",
+                               printLuminanceGrid,
+                               [] { return Apps::run<StencilShadowsApp>(); });
 }
