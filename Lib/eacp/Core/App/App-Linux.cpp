@@ -31,22 +31,4 @@ void openExternalURL(const std::string& url)
 {
     eacp::Detail::openUrlWithSystem(url);
 }
-
-// TODO: wire to a portal (xdg-desktop-portal FileChooser) or GTK dialog.
-std::optional<std::string> chooseFile(const FilePickerOptions&)
-{
-    return std::nullopt;
-}
-
-// TODO: wire to a portal (xdg-desktop-portal FileChooser) or GTK dialog.
-std::optional<std::string> chooseSaveFile(const FileSaveOptions&)
-{
-    return std::nullopt;
-}
-
-// TODO: wire to a portal (xdg-desktop-portal FileChooser) or GTK dialog.
-std::optional<std::string> chooseDirectory()
-{
-    return std::nullopt;
-}
 } // namespace eacp::Apps

@@ -180,7 +180,6 @@ elseif (UNIX AND NOT APPLE)
     target_sources(eacp-core PRIVATE
             App/Alert-Default.cpp
             App/CommandLine-Default.cpp
-            App/FilePickerAsync-Default.cpp
             App/LoginItem-Linux.cpp
             Platform/ScopedAutoReleasePool-Default.cpp
             Plugins/DynamicLibrary-Linux.cpp
@@ -204,6 +203,7 @@ elseif (UNIX AND NOT APPLE)
                 Android/Permissions-Android.cpp
                 App/App-Android.cpp
                 App/Clipboard-Android.cpp
+                App/FilePickerAsync-Default.cpp
                 Threads/EventLoop-Android.cpp
                 Utils/FilePath-Android.cpp
                 Utils/Files-Android.cpp
@@ -214,6 +214,7 @@ elseif (UNIX AND NOT APPLE)
         target_sources(eacp-core PRIVATE
                 App/App-Linux.cpp
                 App/Clipboard-Linux.cpp
+                App/FilePicker-Linux.cpp
                 Threads/EventLoopWait-Linux.cpp
                 Utils/FilePath-Linux.cpp
                 Utils/Files-Linux.cpp

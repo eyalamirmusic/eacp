@@ -155,9 +155,12 @@ if (LINUX)
     list(APPEND core_test_sources FileLocationsTests-Linux.cpp)
 endif ()
 
-# xdg-open is replaced by a stub on PATH, which only a POSIX shell runs.
+# xdg-open is replaced by a stub on PATH, which only a POSIX shell runs, and so
+# are zenity and kdialog behind the file pickers (FilePicker-Linux.h).
 if (LINUX)
-    list(APPEND core_test_sources OpenUrlTests-Linux.cpp)
+    list(APPEND core_test_sources
+            FilePickerTests-Linux.cpp
+            OpenUrlTests-Linux.cpp)
 endif ()
 
 if (NOT IOS AND NOT ANDROID AND NOT EMSCRIPTEN)
