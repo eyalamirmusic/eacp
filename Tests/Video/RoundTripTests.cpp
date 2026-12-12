@@ -1,7 +1,5 @@
 #include "Common.h"
-#include "../Pixels.h"
 
-#include <eacp/Video/Decode/FrameImage.h>
 #include <eacp/Video/Demux/Mp4Demuxer.h>
 #include <eacp/Video/SyntheticClip.h>
 
@@ -19,25 +17,11 @@ const FilePath& testClip()
     return path;
 }
 
-// A decoded frame's colour, read from the top-left corner. The sweeping bar is
-// confined to the middle band, so the corner is always the flat frame colour —
-// and being flat, it survives H.264 well enough to compare against.
-//
-// Goes through Video::toImage rather than frame.pixels(), because on the
-// zero-copy backends a decoded frame carries a platform buffer and no CPU
-// pixels at all; that is the whole reason toImage exists.
+// The sweeping bar is confined to the middle band, so the top-left corner is
+// always the flat frame colour.
 Graphics::Color cornerColor(const Video::VideoFrame& frame)
 {
-    auto image = Video::toImage(frame);
-    return image.isValid() ? image.at(0, 0) : Graphics::Color {};
-}
-
-bool colorsMatch(const Graphics::Color& a, const Graphics::Color& b)
-{
-    // H.264 at this bitrate moves a flat field by a few levels at most; the
-    // palette is far enough apart that a generous tolerance still identifies
-    // the frame uniquely.
-    return isNearColor(a, b, 0.15f);
+    return colorAt(frame, 0, 0);
 }
 } // namespace
 
