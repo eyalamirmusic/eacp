@@ -549,8 +549,8 @@ split out of `LinuxInput-Linux` for both to share (`KeyRepeat` and the xkb
 keymap stay Linux's: the browser repeats keys itself and names their text).
 `Path` is the recorded geometry Android and Linux have, and the PNG/JPEG codec
 is desktop Linux's over stb (`Image/Image-Linux.cpp`). Menus, the tray, global
-hot keys and layers are the Linux stubs, `GameInput` has no feed of its own
-(`GameInput-Default.cpp`), and `EmbeddedView` and `NativeChildSurface` are not
+hot keys and layers are the Linux stubs, `GameInput`'s gamepads are the
+browser's (below), and `EmbeddedView` and `NativeChildSurface` are not
 built, as on Android: a page has no foreign native view to embed in.
 
 What is the web's own is in `-Web` files, with the DOM half in one JS library,
@@ -611,6 +611,26 @@ What is the web's own is in `-Web` files, with the DOM half in one JS library,
   falling back to the US letter or digit. The polled `Keyboard` state is what
   the key events left behind, and `Window::isKeyPressed`'s native unit is the
   `KeyCode` itself, as on Android. Meta is `command`.
+- **Gamepads** (`Input/GameInput-Web.cpp`, the mapping in
+  `Input/WebGamepad-Web.{h,cpp}`). The Gamepad API through Emscripten's
+  `html5.h`, which is poll-only: a `GameInput`'s backend samples
+  `navigator.getGamepads()` on every animation frame, on the one thread, and
+  pushes each pad's whole state while the window is key, the queue keeping
+  only the changes; regaining focus polls at once. Keys and mouse stay the
+  window's, so `backendName()` says "Window events". A browser lists a pad
+  only once it has been pressed since the page loaded, so that press is when
+  it connects; a pad gone from its index, or a different `Gamepad.id` there,
+  disconnects it, and a new id is never reused. The W3C standard layout maps
+  by position: buttons 0-3 the faces, 4/5 the shoulders, 6/7 the triggers
+  (their analog `value`, 1 when only `pressed`), 8 `Back`, 9 `Start`, 10/11
+  the stick clicks, 12-15 the d-pad, 16 `Home`; axes 0-3 the sticks, y
+  flipped up, raw with no deadzone; a DualSense's touchpad click (17) and
+  anything past it are dropped. A pad whose `mapping` is not `"standard"` is
+  ignored, as if absent, as Linux ignores joystick-class devices: its raw
+  order says nothing about which control is which. The family comes from the vendor
+  id in `Gamepad.id` (Chrome's `Vendor: 054c`, Firefox's `54c-ce6-` prefix),
+  else from its name; the player index is -1. Where there is no
+  `navigator.getGamepads` — under node — there is no backend. No rumble.
 - **Display** (`Window/Display-Web.cpp`). The frame is the screen's size, the
   work area the viewport (`innerWidth` × `innerHeight`), which is what a canvas
   can cover, and the backing scale `devicePixelRatio`; all read live. A change
@@ -903,7 +923,9 @@ writes. `GraphicsTests` runs headless, as its `TestMain` asks on every
 platform, so under node it is the suite desktop Linux's first CI lane runs:
 the portable cases, the image codec over stb, the shared pointer trackers
 (`PointerTrackerTests.cpp`, Linux's too) and the web's key table, key text and
-polled key state (`KeyCodeTests-Web.cpp`); its three cases that start a
+polled key state (`KeyCodeTests-Web.cpp`), and the Gamepad API mapping and
+feed (`GameInputTests-Web.cpp`, through a stand-in `navigator.getGamepads()`
+the test installs, node having none); its three cases that start a
 thread return early. The canvas itself is `WebWindowHarness`'s, below.
 
 NanoTest registers a cross-compiled suite as one entry, since it cannot run it
@@ -1133,7 +1155,7 @@ yet been seen green on SwiftShader, so it stays out until it is.
   build, and `AlertDemo` does not build. No colour emoji or CJK face is
   bundled, and the in-window menu bar is not drawn. No
   `TouchEvent`s (a finger is the left button), no `Magnify` from a pinch, no
-  gamepads, and image cursors are the arrow. A view canvas is not clipped to
+  gamepad rumble or player lights, and image cursors are the arrow. A view canvas is not clipped to
   its parent's bounds or the window canvas's, as a subsurface is not either,
   and a CSS transform on the window canvas is not followed. A canvas size the page or full
   screen imposes skips the window's size constraint. Desktop-sized layouts
@@ -1147,8 +1169,7 @@ yet been seen green on SwiftShader, so it stays out until it is.
   grid, or worker-thread `Device`s; every `Device` shares the page's one
   device and queue. A canvas's `copyDrawable` works only with `setReadableDrawable`,
   and there is no `Buffer::readAsync` for an app without the nested pump.
-- **Roadmap.** In rough order: touch through pointer events, the Gamepad API
-  for `GameInput`, CSS cursors, the clipboard through the paste event and
+- **Roadmap.** In rough order: touch through pointer events, CSS cursors, the clipboard through the paste event and
   `navigator.clipboard`, alerts as an in-page dialog, file pickers through
   `<input type=file>` and downloads, a menu bar; `WebView` as an `<iframe>`
   with a `postMessage` bridge for `ScriptHost`; a Canvas2D `Context`

@@ -180,8 +180,8 @@ browser `<canvas>` with WebGPU.
 Where there is no 2D tier, everything drawn through the GPU — the component
 tier, its text and images, and SVG — works in full, and Android, Linux and the
 web keep the image codecs. Gamepads come from GameController on Apple
-platforms, XInput on Windows and evdev on Linux; on Android and the web game
-input is the window's own keys and mouse.
+platforms, XInput on Windows, evdev on Linux and the browser's Gamepad API on
+the web; on Android game input is the window's own keys and mouse.
 
 Android is a NativeActivity app on Vulkan 1.1 with touch and soft-keyboard
 input, the camera behind a runtime permission prompt, and networking over the
@@ -207,8 +207,8 @@ HTTP request work only in an app built with the nested pump, so the
 asynchronous calls are the way in. Networking is the browser's `fetch()` and
 `WebSocket`, with their rules (CORS, no custom WebSocket headers) and no
 servers or sockets of its own. Files live in an in-memory file system that
-does not survive a reload, and there are no gamepads, touch events, clipboard
-or native alerts yet, nor a few GPU features WebGPU lacks (occlusion queries,
+does not survive a reload, a gamepad shows up once it has been pressed on the
+page, and there are no touch events, clipboard or native alerts yet, nor a few GPU features WebGPU lacks (occlusion queries,
 timestamps, GPU mipmap generation); [`Docs/Web.md`](Docs/Web.md) is the full
 account, with what is still to come.
 

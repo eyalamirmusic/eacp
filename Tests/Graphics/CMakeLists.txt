@@ -77,10 +77,12 @@ if (LINUX OR EMSCRIPTEN)
     list(APPEND graphics_test_sources PointerTrackerTests.cpp)
 endif ()
 
-# The web's key table and the text and polled state its key events make; the
-# canvas itself is WebWindowHarness's, which runs in a page.
+# The web's key table and the text and polled state its key events make, and
+# the Gamepad API mapping and feed through a stand-in navigator.getGamepads();
+# the canvas itself is WebWindowHarness's, which runs in a page.
 if (EMSCRIPTEN)
     list(APPEND graphics_test_sources AnimationFrameTests-Web.cpp
+            GameInputTests-Web.cpp
             KeyCodeTests-Web.cpp)
 endif ()
 
