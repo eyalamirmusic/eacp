@@ -83,9 +83,9 @@ if (EACP_HAS_TEXT AND EACP_HAS_SOCKETS AND NOT IOS)
             DESCRIPTION "Two processes, two windows, clicks sent over a typed IPC RPC bridge.")
 endif ()
 
-# Snapshot capture is portable (macOS + Windows); the Screen mode falls back
+# Snapshot capture is portable (macOS, iOS, Windows); the Screen mode falls back
 # gracefully where it is not yet available.
-if (EACP_HAS_TEXT AND EACP_HAS_CAPTURE AND NOT IOS)
+if (EACP_HAS_TEXT AND EACP_HAS_CAPTURE)
     eacp_add_demo(VideoRecorderDemo
             SOURCES VideoRecorderDemo/Main.cpp
             LINKS eacp-ui eacp-video
