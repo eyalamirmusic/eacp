@@ -8,7 +8,7 @@
 #include <eacp/Core/ObjC/ObjC.h>
 #include <eacp/Core/Threads/Mutex.h>
 
-// Apple-only header (ObjC++), shared by Encoder-Apple.mm and ScreenCapture-Apple.
+// Apple-only header (ObjC++), shared by Encoder-Apple.mm and ScreenCapture-macOS.
 // The Screen tier appends IOSurface-backed CVPixelBuffers straight from
 // ScreenCaptureKit, so it needs the concrete AppleEncoder's pool()/append(), not
 // just the portable Encoder interface.

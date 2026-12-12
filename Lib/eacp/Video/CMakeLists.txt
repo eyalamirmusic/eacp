@@ -21,17 +21,24 @@ target_sources(eacp-video PRIVATE
 if (APPLE)
     target_sources(eacp-video PRIVATE
             Decode/Decoder-Apple.mm
-            Encoder-Apple.mm
-            ScreenCapture-Apple.mm)
+            Encoder-Apple.mm)
 
     target_link_libraries(eacp-video PRIVATE
             "-framework AVFoundation"
-            "-framework AppKit"
             "-framework CoreGraphics"
             "-framework CoreMedia"
             "-framework CoreVideo"
-            "-framework Foundation"
-            "-framework ScreenCaptureKit")
+            "-framework Foundation")
+
+    if (IOS)
+        target_sources(eacp-video PRIVATE ScreenCapture-iOS.mm)
+    else ()
+        target_sources(eacp-video PRIVATE ScreenCapture-macOS.mm)
+
+        target_link_libraries(eacp-video PRIVATE
+                "-framework AppKit"
+                "-framework ScreenCaptureKit")
+    endif ()
 elseif (WIN32)
     target_sources(eacp-video PRIVATE
             Decode/Decoder-Windows.cpp
