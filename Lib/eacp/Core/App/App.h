@@ -160,7 +160,8 @@ void observeSystemPowerOff();
 bool isDistributionSigned();
 
 // `title` and `initialDirectory` are honoured on macOS (the panel's message
-// and starting folder); the Windows dialog ignores them for now.
+// and starting folder) and Linux (the dialog's title and starting folder, the
+// home folder when empty); the Windows dialog ignores them for now.
 struct FilePickerOptions
 {
     Vector<std::string> allowedExtensions;
@@ -170,8 +171,10 @@ struct FilePickerOptions
 
 // Shows the OS's native file chooser, blocking until the user picks a file
 // or cancels. Returns the chosen absolute path, or std::nullopt on cancel.
-// Must be called on the UI thread. Implemented on macOS and Windows; Linux
-// returns std::nullopt for now.
+// Must be called on the UI thread. Implemented on macOS, Windows and Linux.
+//
+// Linux runs zenity, or kdialog when there is no zenity, as a child process,
+// and returns std::nullopt (logged once) when neither is on PATH.
 std::optional<std::string> chooseFile(const FilePickerOptions& options = {});
 
 // The save panel's options: the same extension filter, plus the file name the
@@ -188,14 +191,13 @@ struct FileSaveOptions
 // cancels. Returns the chosen absolute path — which need NOT exist yet, and
 // whose overwrite the panel has already confirmed with the user — or
 // std::nullopt on cancel. Writing the file is the caller's job. Must be called
-// on the UI thread. Implemented on macOS and Windows; Linux returns
-// std::nullopt for now.
+// on the UI thread. Implemented on macOS, Windows and Linux (as chooseFile).
 std::optional<std::string> chooseSaveFile(const FileSaveOptions& options = {});
 
 // Shows the OS's native folder chooser, blocking until the user picks a
 // directory or cancels. Returns the chosen absolute path, or std::nullopt
-// on cancel. Must be called on the UI thread. Implemented on macOS and
-// Windows; Linux returns std::nullopt for now.
+// on cancel. Must be called on the UI thread. Implemented on macOS, Windows
+// and Linux (as chooseFile).
 std::optional<std::string> chooseDirectory();
 
 // The path picked, or std::nullopt on cancel.
@@ -206,10 +208,12 @@ using FileChosenCallback = std::function<void(const std::optional<std::string>&)
 // modal loop inside a host's UI thread is the host's to run, not ours.
 //
 // On macOS the panel runs modelessly (beginWithCompletionHandler), so the app
-// and its host keep running while it is up. Elsewhere the blocking chooser is
-// run from the event loop through Threads::callAsync -- still modal on
-// Windows, and answering std::nullopt wherever the blocking one does (Linux,
-// iOS, Android). Must be called on the UI thread.
+// and its host keep running while it is up. On Linux the dialog process is
+// waited for on a thread of its own, so the event loop keeps running too.
+// Elsewhere the blocking chooser is run from the event loop through
+// Threads::callAsync -- still modal on Windows, and answering std::nullopt
+// wherever the blocking one does (iOS, Android). Must be called on the UI
+// thread.
 void chooseFileAsync(const FilePickerOptions& options, FileChosenCallback onChosen);
 void chooseSaveFileAsync(const FileSaveOptions& options,
                          FileChosenCallback onChosen);
