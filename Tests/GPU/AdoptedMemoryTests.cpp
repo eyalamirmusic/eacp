@@ -4,7 +4,9 @@
 #include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/MemoryMappedFile.h>
 #include <eacp/Core/Utils/TemporaryFile.h>
+#include <eacp/Core/Utils/Time.h>
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <new>
@@ -134,11 +136,13 @@ auto tBufferOverPagesReadsThem =
     auto* pages = allocatePages(bytes);
     std::memcpy(pages, source.data(), (std::size_t) bytes);
 
-    auto released = false;
+    // Shared, because a Metal thread may still call the release after a failed
+    // wait has returned from this test.
+    auto released = std::make_shared<std::atomic<bool>>(false);
 
     {
         auto buffer = device.makeBufferOverMemory(
-            {pages, bytes, [&] { released = true; }}, BufferUsage::Storage);
+            {pages, bytes, [released] { *released = true; }}, BufferUsage::Storage);
 
         check(buffer.isValid());
         check(buffer.size() == bytes);
@@ -151,14 +155,18 @@ auto tBufferOverPagesReadsThem =
             check(doubled[i] == source[i] * 2.0f);
     }
 
-    // The callback is the caller's signal that the pages are its own again, and
-    // it has to have fired by the time the Buffer that held them has gone.
-    check(released);
+    // The callback is the caller's signal that the pages are its own again. On
+    // Metal it fires when the last command buffer to use them lets go, which a
+    // Metal thread does just after waitUntilCompleted returns, not before.
+    const auto wasReleased =
+        Time::waitUntil([released] { return released->load(); }, Time::MS {2000});
+
+    check(wasReleased);
 
     // Freed on that signal rather than merely after checking for it: a backend
     // that had not let go would be holding these pages, and freeing them anyway
     // would turn a failed check into a use-after-free somewhere else.
-    if (released)
+    if (wasReleased)
         freePages(pages);
 };
 
