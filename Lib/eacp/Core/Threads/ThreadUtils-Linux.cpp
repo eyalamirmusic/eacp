@@ -2,6 +2,7 @@
 #include "ThreadRealtime.h"
 #include "../Utils/Common.h"
 
+#include <atomic>
 #include <pthread.h>
 #include <sched.h>
 
@@ -18,20 +19,21 @@ namespace eacp::Threads
 // pump the event loop and therefore never call initMainThread().
 static const pthread_t initialMainThreadId = pthread_self();
 
-static pthread_t mainThreadId {};
-static bool mainThreadInitialized = false;
+static std::atomic<pthread_t> mainThreadId {};
+static std::atomic<bool> mainThreadInitialized {false};
 
 void initMainThread()
 {
-    mainThreadId = pthread_self();
-    mainThreadInitialized = true;
+    mainThreadId.store(pthread_self(), std::memory_order_relaxed);
+    mainThreadInitialized.store(true, std::memory_order_release);
 }
 
 bool isMainThread()
 {
     auto self = pthread_self();
-    if (mainThreadInitialized)
-        return pthread_equal(self, mainThreadId) != 0;
+    if (mainThreadInitialized.load(std::memory_order_acquire))
+        return pthread_equal(self, mainThreadId.load(std::memory_order_relaxed))
+               != 0;
     return pthread_equal(self, initialMainThreadId) != 0;
 }
 
