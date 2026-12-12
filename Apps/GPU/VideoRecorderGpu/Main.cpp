@@ -3,6 +3,7 @@
 #include <eacp/Video/VideoRecorder.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/Recordings.h>
 
 #include <cmath>
 #include <string>
@@ -16,11 +17,7 @@ namespace
 {
 FilePath outputPath()
 {
-    auto dir = FilePath::downloadsDirectory();
-    if (dir.empty())
-        dir = FilePath::tempDirectory();
-
-    return dir / "eacp-recording.mp4";
+    return Gallery::recordingsDirectory() / "eacp-recording.mp4";
 }
 
 const char* triangleShader = R"(

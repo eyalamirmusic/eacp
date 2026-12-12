@@ -12,6 +12,8 @@ target_sources(eacp-gallery PRIVATE
         HeadlessCheck.cpp
         HeadlessCheck.h
         ParentConsole.h
+        Recordings.cpp
+        Recordings.h
         WindowSystem.h)
 
 if (WIN32)
