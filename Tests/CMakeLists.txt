@@ -97,13 +97,13 @@ endif ()
 
 if (EACP_HAS_CAPTURE AND NOT IOS)
     add_subdirectory(Camera)
+endif ()
 
-    # The video playback stack above the Decoder interface — frame queueing,
-    # playhead-to-frame selection, the clock — is portable C++, so these run
-    # against a synthetic decoder with no media file and no codec involved.
-    if (NOT ANDROID)
-        add_subdirectory(Video)
-    endif ()
+# The video playback stack above the Decoder interface — frame queueing,
+# playhead-to-frame selection, the clock — is portable C++, so these run
+# against a synthetic decoder with no media file and no codec involved.
+if (EACP_HAS_CAPTURE AND NOT ANDROID)
+    add_subdirectory(Video)
 endif ()
 
 # Codegen tests exercise eacp's WebView events/hooks format registrations,
