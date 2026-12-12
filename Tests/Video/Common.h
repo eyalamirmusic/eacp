@@ -1,7 +1,10 @@
 #pragma once
 
+#include "../Pixels.h"
+
 #include <eacp/Core/App/App.h>
 #include <eacp/Core/Maths/Maths.h>
+#include <eacp/Video/Decode/FrameImage.h>
 #include <eacp/Video/Decode/Player.h>
 #include <eacp/Video/SyntheticClip.h>
 #include <NanoTest/NanoTest.h>
@@ -112,5 +115,51 @@ constexpr auto waitTimeout = Time::MS {2000};
 inline Video::SyntheticClipOptions smallTestClip()
 {
     return {.width = 320, .height = 240, .fps = 10, .duration = 1.6};
+}
+
+// Goes through Video::toImage rather than frame.pixels(), because on the
+// zero-copy backends a decoded frame carries a platform buffer and no CPU
+// pixels at all; that is the whole reason toImage exists.
+inline Graphics::Color colorAt(const Video::VideoFrame& frame, int x, int y)
+{
+    auto image = Video::toImage(frame);
+    return image.isValid() ? image.at(x, y) : Graphics::Color {};
+}
+
+// A flat field survives H.264 well enough to compare against: it moves by a few
+// levels at most, so a generous tolerance still tells test colours apart.
+inline bool colorsMatch(const Graphics::Color& a, const Graphics::Color& b)
+{
+    return isNearColor(a, b, 0.15f);
+}
+
+// Every frame of a file, in presentation order, read back as images.
+struct DecodedClip
+{
+    bool opened = false;
+    Video::VideoInfo info;
+    Vector<Graphics::Image> frames;
+    Vector<double> times;
+};
+
+inline DecodedClip decodeClip(const FilePath& path)
+{
+    auto clip = DecodedClip {};
+    auto decoder = Video::makeDecoder();
+
+    clip.opened = decoder->open(path);
+    if (!clip.opened)
+        return clip;
+
+    clip.info = decoder->info();
+
+    auto frame = Video::VideoFrame {};
+    while (decoder->nextFrame(frame))
+    {
+        clip.times.push_back(frame.seconds());
+        clip.frames.push_back(Video::toImage(frame));
+    }
+
+    return clip;
 }
 } // namespace VideoTests
