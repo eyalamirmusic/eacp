@@ -256,9 +256,10 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   false (the web) `start()` prints once and runs nothing. Like `std::jthread`,
   a body that takes a `StopToken` gets one by value, sharing a `StopState`
   with its `Thread` that a move carries; `start()` gives each body a fresh
-  one, and the destructor, move assignment and `start()` request a stop
-  before joining. The token's check is one atomic load; its wait takes the
-  state's mutex
+  one, `detach()` cuts the detached body off from later requests, and the
+  destructor, move assignment and `start()` request a stop before joining.
+  `requestStop()` is safe from any thread. The token's check is one atomic
+  load; its wait takes the state's mutex
 - `launch(body, ThreadOptions)` (`Threads/Thread.h`): the one fire-and-forget
   thread. It sits in an immortal process-wide registry until its body returns
   (a throw is logged, as in `ThreadPool`), and finished ones are joined

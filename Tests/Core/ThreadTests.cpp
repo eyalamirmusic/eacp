@@ -893,4 +893,57 @@ auto tStopSkipsDetached = test("Thread/stop/detachedBodyIsNotAsked") = []
     check(done->wait());
     check(!*sawRequest);
 };
+
+auto tRequestSkipsDetached =
+    test("Thread/stop/requestAfterDetachDoesNotReachTheBody") = []
+{
+    auto release = std::make_shared<Gate>();
+    auto done = std::make_shared<Gate>();
+    auto sawRequest = std::make_shared<std::atomic<bool>>(true);
+
+    auto thread = Thread {[release, done, sawRequest](StopToken token)
+                          {
+                              release->wait();
+                              *sawRequest = token.isStopRequested();
+                              done->open();
+                          }};
+    thread.detach();
+    thread.requestStop();
+
+    release->open();
+    check(done->wait());
+    check(!*sawRequest);
+};
+
+auto tRequestRacesRestart =
+    test("Thread/stop/requestFromAnotherThreadDuringRestarts") = []
+{
+    auto target = Thread {};
+    auto running = std::atomic<bool> {true};
+    auto requests = std::atomic<int> {0};
+    auto requesting = Gate {};
+
+    auto requester = Thread {[&]
+                             {
+                                 while (running)
+                                 {
+                                     target.requestStop();
+                                     ++requests;
+                                     requesting.open();
+                                 }
+                             }};
+
+    check(requesting.wait());
+
+    for (auto i = 0; i < 200; ++i)
+    {
+        target.start([](StopToken token)
+                     { token.waitForStopRequest(shortStopWait); });
+        target = Thread {};
+    }
+
+    running = false;
+    requester.join();
+    check(requests > 0);
+};
 } // namespace ThreadTests

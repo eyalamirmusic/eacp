@@ -93,16 +93,41 @@ struct Thread::Native
     {
         thread.swap(other.thread);
         id.swap(other.id);
-        stopState.swap(other.stopState);
+        other.exchangeStopState(exchangeStopState(other.currentStopState()));
         std::swap(options, other.options);
         realtime = other.realtime.exchange(realtime.load());
     }
 
+    std::shared_ptr<StopState> currentStopState()
+    {
+        auto lock = ScopedLock(stopStateMutex);
+        return stopState;
+    }
+
+    std::shared_ptr<StopState> exchangeStopState(std::shared_ptr<StopState> next)
+    {
+        auto lock = ScopedLock(stopStateMutex);
+        stopState.swap(next);
+        return next;
+    }
+
+    std::shared_ptr<StopState> replaceStopState()
+    {
+        auto next = std::make_shared<StopState>();
+        exchangeStopState(next);
+        return next;
+    }
+
     std::thread thread;
     std::shared_ptr<AtomicId> id = std::make_shared<AtomicId>();
-    std::shared_ptr<StopState> stopState = std::make_shared<StopState>();
     ThreadOptions options;
     std::atomic<bool> realtime {false};
+
+private:
+    // Guards only the pointer, so requestStop() from another thread cannot
+    // race start(), detach() or a move replacing it.
+    Mutex stopStateMutex;
+    std::shared_ptr<StopState> stopState = std::make_shared<StopState>();
 };
 
 Thread::Thread(const ThreadOptions& optionsToUse)
@@ -152,9 +177,7 @@ void Thread::start(const StoppableCallback& body)
 {
     stop();
 
-    impl->stopState = std::make_shared<StopState>();
-
-    auto token = StopToken {impl->stopState};
+    auto token = StopToken {impl->replaceStopState()};
 
     if constexpr (!Platform::hasThreads())
     {
@@ -196,7 +219,7 @@ void Thread::join()
 
 void Thread::requestStop()
 {
-    impl->stopState->request();
+    impl->currentStopState()->request();
 }
 
 void Thread::stop()
@@ -210,7 +233,10 @@ void Thread::stop()
 void Thread::detach()
 {
     if (isJoinable())
+    {
         impl->thread.detach();
+        impl->replaceStopState();
+    }
 
     impl->realtime = false;
 }

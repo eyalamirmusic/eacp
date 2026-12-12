@@ -29,6 +29,24 @@ auto tThreadDoesNotRun = test("Threadless/aThreadDoesNotRunItsBody") = []
     check(!ran);
 };
 
+auto tStoppableThreadDoesNotRun =
+    test("Threadless/aStoppableThreadDoesNotRunAndStopsSafely") = []
+{
+    auto ran = false;
+    auto thread = Thread {[&ran](StopToken) { ran = true; }};
+
+    thread.requestStop();
+    thread.stop();
+    thread.start([&ran](StopToken) { ran = true; });
+    thread.requestStop();
+    thread.detach();
+    thread.requestStop();
+    thread.stop();
+
+    check(!ran);
+    check(!thread.isJoinable());
+};
+
 auto tPoolHasNoThreads = test("Threadless/aPoolHasNoThreads") = []
 {
     auto pool = ThreadPool {{.threadCount = 4}};

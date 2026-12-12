@@ -64,11 +64,13 @@ public:
     void join();
 
     // The body sees the request only through its StopToken. stop() requests,
-    // then joins; a detached body is not asked.
+    // then joins; a detached body is not asked. requestStop() may be called
+    // from any thread.
     void requestStop();
     void stop();
 
-    // Lets the running thread go on alone; this object then holds no thread.
+    // Lets the running thread go on alone; this object then holds no thread,
+    // and a later requestStop() does not reach the detached body.
     void detach();
 
     // Takes effect at the next start().
