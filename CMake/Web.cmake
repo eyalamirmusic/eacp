@@ -224,6 +224,12 @@ function(eacp_web_launch_command out_var target mode)
         list(APPEND command --webgpu)
     endif ()
 
+    get_target_property(threads ${target} EACP_WEB_THREADS)
+
+    if (NOT mode STREQUAL "node" AND threads)
+        list(APPEND command --isolated)
+    endif ()
+
     if (LAUNCH_RUN_FOR)
         list(APPEND command --run-for ${LAUNCH_RUN_FOR})
     endif ()
@@ -405,7 +411,9 @@ endfunction()
 # THREADS links eacp-web-threads, and with it -pthread: Thread and ThreadPool
 # get real threads, and a worker's callAsync reaches the main thread. Such an
 # executable needs SharedArrayBuffer (a page served cross-origin isolated), so
-# its wasm is never embedded in its .js.
+# its wasm is never embedded in its .js, its <app>-run serves it with the
+# COOP/COEP headers (Launch.mjs --isolated), and web-gallery, a folder for any
+# static host, leaves it out.
 function(eacp_web_executable target)
     cmake_parse_arguments(WEB
             "NODE_FILESYSTEM;NESTED_PUMP;CONSOLE;NO_GALLERY;THREADS"
@@ -471,7 +479,7 @@ function(eacp_web_executable target)
     cmake_language(EVAL CODE "cmake_language(DEFER ${defer_directory} \
 CALL eacp_web_finish_app [==[${target}]==])")
 
-    if (NOT WEB_NO_GALLERY)
+    if (NOT WEB_NO_GALLERY AND NOT WEB_THREADS)
         set_property(GLOBAL APPEND PROPERTY EACP_WEB_GALLERY_APPS ${target})
     endif ()
 endfunction()
@@ -479,8 +487,9 @@ endfunction()
 function(eacp_web_finish_app target)
     eacp_web_write_page(${target})
     get_target_property(companion ${target} EACP_WEB_COMPANION)
+    get_target_property(threads ${target} EACP_WEB_THREADS)
 
-    if (EACP_WEB_SINGLE_FILE AND NOT companion)
+    if (EACP_WEB_SINGLE_FILE AND NOT companion AND NOT threads)
         eacp_web_open_command(command
                 "$<TARGET_FILE_DIR:${target}>/$<TARGET_FILE_BASE_NAME:${target}>.html")
     else ()
@@ -543,11 +552,11 @@ function(eacp_web_json_bool out_var value)
 endfunction()
 
 # The app's settings as one JSON object, {name, page, script, description,
-# webgpu, jspi, console, singleFile, companion, arguments, demos}, with page and
-# script after <prefix>: what its page is written with and what apps.json and
-# the gallery's index.html list. demos maps each demo of a gallery executable
-# (Apps/Gallery/Gallery.cmake) to its description, which the page shows when
-# its arguments pick one. With DEMO <name> the object is that demo's entry in
+# webgpu, jspi, console, threads, singleFile, companion, arguments, demos}, with
+# page and script after <prefix>: what its page is written with and what
+# apps.json and the gallery's index.html list. demos maps each demo of a gallery
+# executable (Apps/Gallery/Gallery.cmake) to its description, which the page
+# shows when its arguments pick one. With DEMO <name> the object is that demo's entry in
 # the list instead: its name and description, and the gallery's page with
 # ?arg=--demo&arg=<name>.
 function(eacp_web_app_json out_var app prefix)
@@ -557,6 +566,7 @@ function(eacp_web_app_json out_var app prefix)
     get_target_property(arguments ${app} EACP_WEB_LAUNCH_ARGUMENTS)
     get_target_property(nested_pump ${app} EACP_WEB_NESTED_PUMP)
     get_target_property(console ${app} EACP_WEB_CONSOLE)
+    get_target_property(threads ${app} EACP_WEB_THREADS)
     eacp_web_links_target(webgpu ${app} eacp-gpu)
 
     if (NOT console)
@@ -623,12 +633,19 @@ function(eacp_web_app_json out_var app prefix)
     eacp_web_json_bool(webgpu "${webgpu}")
     eacp_web_json_bool(jspi "${nested_pump}")
     eacp_web_json_bool(console "${console}")
-    eacp_web_json_bool(single_file "${EACP_WEB_SINGLE_FILE}")
+    eacp_web_json_bool(threads "${threads}")
+    set(single_file OFF)
+
+    if (EACP_WEB_SINGLE_FILE AND NOT threads)
+        set(single_file ON)
+    endif ()
+
+    eacp_web_json_bool(single_file "${single_file}")
 
     set(${out_var} "{\"name\": ${name}, \"page\": ${page}, \"script\": ${script},
      \"description\": ${description},
      \"webgpu\": ${webgpu}, \"jspi\": ${jspi}, \"console\": ${console},
-     \"singleFile\": ${single_file},
+     \"threads\": ${threads}, \"singleFile\": ${single_file},
      \"companion\": ${companion}, \"arguments\": [${json_arguments}],
      \"demos\": {${json_demos}}}"
             PARENT_SCOPE)

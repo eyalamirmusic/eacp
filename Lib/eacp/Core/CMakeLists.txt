@@ -186,6 +186,11 @@ elseif (EMSCRIPTEN)
     target_link_libraries(eacp-web-threads PUBLIC eacp-core)
     target_link_options(eacp-web-threads INTERFACE -pthread
             -sPTHREAD_POOL_SIZE=${EACP_WEB_PTHREAD_POOL_SIZE})
+
+    # The workers started with the page, for an app sizing a pool to what can
+    # start without the main thread yielding to the browser first.
+    target_compile_definitions(eacp-web-threads INTERFACE
+            EACP_WEB_PTHREAD_POOL_SIZE=${EACP_WEB_PTHREAD_POOL_SIZE})
     set_default_target_setting(eacp-web-threads)
 
     # What a consumer's own objects need to link with these: wasm's exceptions
