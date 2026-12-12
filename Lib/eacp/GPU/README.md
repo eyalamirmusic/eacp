@@ -37,7 +37,7 @@ with it, before the backend device. It is safe to ask for from any thread.
 | `Frame` | One frame's command buffer. Presents and commits on destruction; `Frame::Redirect` points it at a texture |
 | `RenderPass` | Records draws. Ends its encoder on destruction |
 | `Buffer` | Vertex, index and storage buffers |
-| `Texture` | 2D textures: uploaded, wrapped zero-copy from a camera buffer, or rendered into |
+| `Texture` | 2D textures: uploaded, wrapped zero-copy from a camera or video buffer ("A texture over a pixel buffer"), or rendered into |
 | `RenderPipeline` | A compiled pipeline state |
 | `CommandBuffer` / `ComputePass` | The compute path — off-screen, blocking or not; `Frame::beginCompute` puts one on a frame |
 | `Codegen/` | The shader EDSL and the MSL / HLSL / GLSL emitters, plus `ComputeKernel`, the device-free half of a `ComputeProgram` |
@@ -2229,6 +2229,17 @@ viewport keeps drawing and silently squashes the picture into a rectangle nobody
 chose, which looks like a bug in the caller's own maths. Neither backend forces
 this: Metal accepts an out-of-target viewport happily. It is eacp's choice, and
 `ViewportTests` is what holds every backend to it.
+
+## A texture over a pixel buffer
+
+`Device::wrapPixelBuffer` turns a camera or video frame's `CVPixelBuffer` into
+a sampleable `Texture` without copying it, on macOS and iOS; every other
+backend returns an invalid texture, and `Texture::update` uploads the pixels
+instead. The texture takes its own reference to the buffer's surface, so the
+caller may release the buffer as soon as the wrap returns. The texture itself
+must outlive the work that samples it: keep it until the passes drawing it have
+been flushed or submitted, as `CameraView` and `VideoView` do by flushing their
+renderer before the wrapped texture goes out of scope.
 
 ## Rendering into a texture
 
