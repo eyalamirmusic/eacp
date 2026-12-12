@@ -25,6 +25,7 @@
 #include <string>
 
 #include <Gallery/Demo.h>
+#include <Gallery/Recordings.h>
 
 namespace RecordWithAudioDemo
 {
@@ -73,11 +74,7 @@ bool wantsScreenTier()
 
 FilePath outputPath()
 {
-    auto dir = FilePath::downloadsDirectory();
-    if (dir.empty())
-        dir = FilePath::tempDirectory();
-
-    return dir / "eacp-recording-with-audio.mp4";
+    return Gallery::recordingsDirectory() / "eacp-recording-with-audio.mp4";
 }
 
 // Stands in for an audio device: a thread producing exactly as many frames as

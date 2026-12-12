@@ -708,11 +708,10 @@ public:
             const TextureDescriptor& descriptor,
             std::span<const TextureSubresource> subresources);
 
-    // Wraps an existing platform pixel buffer (a CVPixelBuffer on macOS) as a
-    // sampleable texture without copying its pixels — the zero-copy path for
-    // camera and video frames. The buffer must outlive the texture. Yields an
-    // invalid texture on backends without zero-copy support (Windows for now),
-    // where update() is the per-frame upload path instead.
+    // Wraps an existing platform pixel buffer (a CVPixelBuffer on Apple
+    // platforms) as a sampleable texture without copying its pixels; see
+    // Device::wrapPixelBuffer for its lifetime. Yields an invalid texture
+    // elsewhere, where update() is the per-frame upload path instead.
     Texture(Device& device, void* nativePixelBuffer);
 
     int width() const;
