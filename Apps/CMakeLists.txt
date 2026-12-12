@@ -52,7 +52,7 @@ if (EACP_HAS_TEXT)
     add_subdirectory(SVG)
 
     # Video decode + playback through the GPU display stack. No WebView needed.
-    if (EACP_HAS_CAPTURE AND NOT IOS)
+    if (EACP_HAS_CAPTURE)
         add_subdirectory(Video)
     endif ()
 

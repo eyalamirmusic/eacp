@@ -215,7 +215,7 @@ if (EACP_HAS_TEXT)
             DESCRIPTION "Shaders compiled on a worker behind a progress screen, then drawn.")
 endif ()
 
-if (APPLE AND NOT IOS)
+if (APPLE)
     eacp_add_demo(VideoRecorderGpu
             SOURCES VideoRecorderGpu/Main.cpp
             LINKS eacp-gpu eacp-video

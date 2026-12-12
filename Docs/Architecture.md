@@ -150,7 +150,11 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   `EVIOCGABS` min/max with no deadzone (`flat` is not applied, the axes being
   raw everywhere), y flipped up; the family by driver (`xpad`, `playstation`,
   `sony`, `nintendo`) then vendor id. Joystick-class pads that report
-  `BTN_TRIGGER` rather than `BTN_GAMEPAD` are not taken; Android has no feed yet.
+  `BTN_TRIGGER` rather than `BTN_GAMEPAD` are not taken. On the web
+  (`GameInput-Web.cpp`) gamepads come from the browser's Gamepad API, polled
+  every animation frame on the one thread and mapped from the W3C standard
+  layout; a pad without the standard mapping is not taken (`Docs/Web.md`,
+  "Windows, views and input"). Android has no feed yet.
   Axes are state, buttons follow the key rules, and disconnecting or
   `releaseAll` releases the buttons and zeroes the axes. Both feeds report
   changes only, so when a `GameInput` starts accepting again - the window
@@ -165,6 +169,10 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   the whole backend - hotplug, buttons, axes, resume, a reader started with the
   pad present, unplug - skipping where `/dev/uinput` or the node it makes is
   not the user's (`Docs/Linux.md`, "Gamepads").
+  `Tests/Graphics/GameInputTests-Web.cpp` (8 cases) checks the standard
+  mapping, that no other mapping is taken, and the family from `Gamepad.id`
+  as Chrome, Firefox and Safari write it, and drives a stand-in
+  `navigator.getGamepads()` through the whole web backend under node.
   `Apps/UI/GamepadDemo` is the controller tester: a disc the sticks move and aim, each of the fifteen buttons doing a
   visible thing and announcing its press and release in a log, and a panel of
   every button and axis named as the pad's `GamepadFamily` prints them

@@ -80,7 +80,7 @@ endif ()
 #   EACP_HAS_GPU     a GPU backend: GPU, GPUWidgets, Sprites.
 #   EACP_HAS_TEXT    a glyph rasterizer: Text, UI, the portable half of SVG.
 #   EACP_HAS_CONTEXT the platform's own 2D tier: Context, Font, the codecs.
-#   EACP_HAS_CAPTURE Camera, CameraView; Video, VideoView but not on iOS or Android.
+#   EACP_HAS_CAPTURE Camera, CameraView; Video, VideoView but not on Android.
 #   EACP_HAS_WEBVIEW a native web runtime (WKWebView, WebView2, and on Linux
 #                    WebKitGTK 4.1 or WPE WebKit where pkg-config finds one;
 #                    EACP_LINUX_WEBVIEW says which).

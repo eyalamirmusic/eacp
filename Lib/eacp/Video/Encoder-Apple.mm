@@ -1,4 +1,6 @@
-#import <AppKit/AppKit.h>
+#import <AVFoundation/AVFoundation.h>
+#import <CoreVideo/CoreVideo.h>
+#import <Foundation/Foundation.h>
 
 #include "Encoder-Apple.h"
 

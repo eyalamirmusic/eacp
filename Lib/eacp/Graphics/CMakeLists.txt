@@ -164,7 +164,8 @@ elseif (EMSCRIPTEN)
             Helpers/SystemAppearance-Web.cpp
             HotKey/GlobalHotKey-Linux.cpp
             Image/Image-Linux.cpp
-            Input/GameInput-Default.cpp
+            Input/GameInput-Web.cpp
+            Input/WebGamepad-Web.cpp
             Layers/Layer-Linux.cpp
             Menu/Menu-Linux.cpp
             Primitives/Path-Linux.cpp
