@@ -25,8 +25,6 @@ auto tRequestStopIsGraceful =
     check(ProcessStopping::exitCodeOnceStopped(process)
           == ProcessChildModes::stoppedExitCode);
     check(ProcessStopping::stoppedGracefully(marker));
-
-    std::filesystem::remove_all(dir);
 };
 
 auto tRequestStopAfterExit =
@@ -80,7 +78,7 @@ auto tRequestStopWhileWaiting =
     auto sent =
         std::async(std::launch::async, [&] { return process.requestStop(); });
     const auto answered =
-        ProcessStopping::arrivesWithin(sent, std::chrono::seconds {3});
+        ProcessStopping::arrivesWithin(sent, eacp::Time::MS {3000});
     check(answered);
 
     if (!answered
@@ -90,8 +88,6 @@ auto tRequestStopWhileWaiting =
     check(sent.get());
     check(exitCode.get() == ProcessChildModes::stoppedExitCode);
     check(ProcessStopping::stoppedGracefully(marker));
-
-    std::filesystem::remove_all(dir);
 };
 
 // The request goes to the whole group: a grandchild the child started, which
@@ -115,8 +111,6 @@ auto tRequestStopReachesTheGroup =
     check(ProcessStopping::stoppedGracefully(marker));
     check(ProcessStopping::stoppedGracefully(
         ProcessStopping::withSuffix(marker, ProcessChildModes::grandchildSuffix)));
-
-    std::filesystem::remove_all(dir);
 };
 
 // A child already reaped is never waited on again: a second wait(), or one after
@@ -129,7 +123,7 @@ auto tWaitTwice = test("Process/wait/aSecondWaitReturnsTheSameCode") = []
     check(process.wait() == 7);
 
     auto again = std::async(std::launch::async, [&] { return process.wait(); });
-    check(ProcessStopping::arrivesWithin(again, std::chrono::seconds {5}));
+    check(ProcessStopping::arrivesWithin(again, eacp::Time::MS {5000}));
     check(again.get() == 7);
 };
 
@@ -140,6 +134,6 @@ auto tWaitAfterIsRunning = test("Process/wait/afterIsRunningSawTheExit") = []
     check(ProcessStopping::exitsWithin(process, ProcessStopping::exitDeadline));
 
     auto code = std::async(std::launch::async, [&] { return process.wait(); });
-    check(ProcessStopping::arrivesWithin(code, std::chrono::seconds {5}));
+    check(ProcessStopping::arrivesWithin(code, eacp::Time::MS {5000}));
     check(code.get() == 7);
 };

@@ -1,14 +1,11 @@
 #include "Common.h"
-#include <filesystem>
-#include <system_error>
 
 using namespace nano;
 using eacp::HTTP::DownloadProgress;
+using eacp::HTTP::makePlainTextResponse;
 using eacp::HTTP::Request;
 using eacp::HTTP::Response;
 using eacp::HTTP::Server;
-using eacp::Threads::callAsync;
-using eacp::Threads::stopEventLoop;
 
 namespace
 {
@@ -21,25 +18,10 @@ struct DownloadOutcome
 void performDownload(Server& server,
                      const Request& clientRequest,
                      const std::string& destPath,
-                     DownloadOutcome& out,
-                     eacp::Time::MS timeout = eacp::Time::MS {5000})
+                     DownloadOutcome& out)
 {
-    auto worker = eacp::Threads::Thread();
-    auto stopped = eacp::Threads::runEventLoopFor(
-        timeout,
-        [&]
-        {
-            worker.start(
-                [&]
-                {
-                    out.response = clientRequest.downloadTo(destPath);
-                    callAsync([] { stopEventLoop(); });
-                });
-        });
-
-    worker.join();
-
-    out.eventLoopFinished = stopped;
+    out.eventLoopFinished =
+        runOffTheLoop([&] { out.response = clientRequest.downloadTo(destPath); });
     server.stop();
 }
 } // namespace
@@ -59,22 +41,16 @@ auto tUpdatesOnSuccess =
     auto server = Server();
     auto body = std::string(4096, 'x');
 
-    check(server.listen(0,
-                        [&](const Request&)
-                        {
-                            auto res = Response();
-                            res.statusCode = 200;
-                            res.content = body;
-                            return res;
-                        }));
-    auto port = server.boundPort();
+    check(server.listen(
+        0, [&](const Request&) { return makePlainTextResponse(200, body); }));
 
     auto progress = DownloadProgress();
-    auto req = Request(baseUrl(port) + "/data");
+    auto req = Request(urlOf(server, "/data"));
     req.progress = &progress;
 
     auto out = DownloadOutcome();
-    performDownload(server, req, tempPath("progress-success.bin"), out);
+    const auto temporary = eacp::TemporaryFile {"-progress-success.bin"};
+    performDownload(server, req, temporary.path().str(), out);
 
     check(out.eventLoopFinished);
     check(out.response.statusCode == 200);
@@ -88,22 +64,16 @@ auto tReportsContentLength =
     auto server = Server();
     auto body = std::string(2048, 'y');
 
-    check(server.listen(0,
-                        [&](const Request&)
-                        {
-                            auto res = Response();
-                            res.statusCode = 200;
-                            res.content = body;
-                            return res;
-                        }));
-    auto port = server.boundPort();
+    check(server.listen(
+        0, [&](const Request&) { return makePlainTextResponse(200, body); }));
 
     auto progress = DownloadProgress();
-    auto req = Request(baseUrl(port) + "/data");
+    auto req = Request(urlOf(server, "/data"));
     req.progress = &progress;
 
     auto out = DownloadOutcome();
-    performDownload(server, req, tempPath("progress-content-length.bin"), out);
+    const auto temporary = eacp::TemporaryFile {"-progress-content-length.bin"};
+    performDownload(server, req, temporary.path().str(), out);
 
     check(out.eventLoopFinished);
     check(progress.totalBytes.load() == (std::int64_t) body.size());
@@ -115,20 +85,14 @@ auto tDoneEvenWithoutProgressArg =
     auto server = Server();
     auto body = std::string(1024, 'z');
 
-    check(server.listen(0,
-                        [&](const Request&)
-                        {
-                            auto res = Response();
-                            res.statusCode = 200;
-                            res.content = body;
-                            return res;
-                        }));
-    auto port = server.boundPort();
+    check(server.listen(
+        0, [&](const Request&) { return makePlainTextResponse(200, body); }));
 
-    auto req = Request(baseUrl(port) + "/data");
+    auto req = Request(urlOf(server, "/data"));
 
     auto out = DownloadOutcome();
-    performDownload(server, req, tempPath("progress-no-progress.bin"), out);
+    const auto temporary = eacp::TemporaryFile {"-progress-no-progress.bin"};
+    performDownload(server, req, temporary.path().str(), out);
 
     check(out.eventLoopFinished);
     check(out.response.statusCode == 200);
@@ -140,7 +104,8 @@ auto tDoneOnError = test("HttpDownloadProgress/setsDoneEvenOnError") = []
     auto req = Request("http://127.0.0.1:1/never");
     req.progress = &progress;
 
-    auto res = req.downloadTo(tempPath("progress-err.bin"));
+    const auto temporary = eacp::TemporaryFile {"-progress-err.bin"};
+    auto res = req.downloadTo(temporary.path().str());
 
     check(!res.error.empty());
     check(progress.done.load());
@@ -156,25 +121,18 @@ auto tCancelHaltsTransfer = test("HttpDownloadProgress/cancelHaltsTransfer") = [
     auto server = Server();
     auto body = std::string(4096, 'q');
 
-    check(server.listen(0,
-                        [&](const Request&)
-                        {
-                            auto res = Response();
-                            res.statusCode = 200;
-                            res.content = body;
-                            return res;
-                        }));
-    auto port = server.boundPort();
+    check(server.listen(
+        0, [&](const Request&) { return makePlainTextResponse(200, body); }));
 
     auto progress = DownloadProgress();
     progress.cancel.store(true);
 
-    auto req = Request(baseUrl(port) + "/big");
+    auto req = Request(urlOf(server, "/big"));
     req.progress = &progress;
 
     auto out = DownloadOutcome();
-    performDownload(
-        server, req, tempPath("progress-cancel.bin"), out, eacp::Time::MS {5000});
+    const auto temporary = eacp::TemporaryFile {"-progress-cancel.bin"};
+    performDownload(server, req, temporary.path().str(), out);
 
     check(progress.done.load());
     check(progress.cancel.load());

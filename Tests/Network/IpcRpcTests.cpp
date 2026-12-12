@@ -39,6 +39,25 @@ public:
         return {request.a + request.b};
     }
 };
+
+class ServerClosingApi
+{
+public:
+    void reflect(Miro::ApiReflector& r)
+    {
+        r.command(&ServerClosingApi::close, "close");
+    }
+
+    AddResult close(const AddRequest&)
+    {
+        ++calls;
+        server->reset();
+        return {};
+    }
+
+    std::optional<RpcServer>* server = nullptr;
+    int calls = 0;
+};
 } // namespace
 
 // The call is issued while the dial is still in the air, so this also
@@ -129,4 +148,26 @@ auto tClientLeavingIsBookkept = test("Ipc/Rpc/clientLeavingIsBookkept") = []
 
     check(runEventLoopUntil([&] { return left; }, ipcRpcPumpTimeout));
     check(server.connectedClients() == 0);
+};
+
+// Both calls leave in one flush, so the second is already queued on the
+// main thread when the first one's handler tears the server down.
+auto tCommandQueuedPastItsServer =
+    test("Ipc/Rpc/aCommandQueuedPastItsServerNeverRuns") = []
+{
+    auto api = ServerClosingApi {};
+    auto bridge = Miro::Bridge {};
+    bridge.use(api);
+
+    auto server = std::optional<RpcServer> {};
+    server.emplace("eacp.tests.rpc.closing", bridge);
+    api.server = &server;
+
+    auto client = RpcClient {"eacp.tests.rpc.closing"};
+    static_cast<void>(client.call<AddResult>("close", AddRequest {}));
+    static_cast<void>(client.call<AddResult>("close", AddRequest {}));
+
+    check(runEventLoopUntil([&] { return !server; }, ipcRpcPumpTimeout));
+    eacp::Threads::runEventLoopFor(eacp::Time::MS {100});
+    check(api.calls == 1);
 };

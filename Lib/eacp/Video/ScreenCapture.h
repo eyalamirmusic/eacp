@@ -37,7 +37,8 @@ struct ScreenCapture
     virtual Threads::Async<void> stop() = 0;
 };
 
-// Builds the platform screen-capture backend (ScreenCaptureKit / WGC).
+// Builds the platform screen-capture backend (ScreenCaptureKit / WGC). On iOS
+// it is a stub whose start() always fails.
 OwningPointer<ScreenCapture> makeScreenCapture();
 
 } // namespace eacp::Video

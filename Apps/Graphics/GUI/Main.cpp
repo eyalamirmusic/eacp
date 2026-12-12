@@ -1,6 +1,8 @@
 #include <eacp/Core/Platform/Platform.h>
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <string>
 
@@ -18,6 +20,8 @@
 // state and paint() reads it, so a hover is a repaint and the colour is decided
 // in one place.
 
+namespace GUIDemo
+{
 using namespace eacp;
 
 namespace
@@ -193,27 +197,15 @@ struct DemoRoot final : UI::Component
     TextPanel text;
 };
 
-struct Host final : UI::ComponentHost
-{
-    Host()
-    {
-        setBackgroundColour({0.1f, 0.1f, 0.1f, 1.f});
-        setRootComponent(root);
-    }
-
-    DemoRoot root;
-};
-
-struct MyApp
-{
-    MyApp() { LOG(Platform::getAppName(), " v", Platform::getAppVersion()); }
-
-    Host host;
-    eacp::Graphics::Window window {host};
-};
 } // namespace
+} // namespace GUIDemo
 
-int main()
+EACP_DEMO(GUI)
 {
-    return eacp::Apps::run<MyApp>();
+    LOG(Platform::getAppName(), " v", Platform::getAppVersion());
+
+    auto hostOptions =
+        UI::HostOptions {.background = UI::Color {0.1f, 0.1f, 0.1f, 1.f}};
+
+    return Graphics::runWindowedApp<UI::HostFor<DemoRoot>>({}, hostOptions);
 }

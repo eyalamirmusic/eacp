@@ -149,23 +149,6 @@ struct Sources
     std::string glsl;
 };
 
-void checkAll(const std::string& source,
-              std::initializer_list<const char*> expected,
-              const std::source_location& location = std::source_location::current())
-{
-    for (const auto* text: expected)
-        check(contains(source, text), std::string(text) + "\n" + source, location);
-}
-
-void checkNone(
-    const std::string& source,
-    std::initializer_list<const char*> refused,
-    const std::source_location& location = std::source_location::current())
-{
-    for (const auto* text: refused)
-        check(!contains(source, text), std::string(text) + "\n" + source, location);
-}
-
 // A whole element written from the one read, then one member of it.
 struct SmallGraph
 {

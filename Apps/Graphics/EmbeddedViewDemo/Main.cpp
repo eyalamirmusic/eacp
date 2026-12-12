@@ -1,5 +1,7 @@
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 // A component tree inside a host-provided native view.
 //
 // The point of the demo is the boundary: `EmbeddedView` attaches to an NSView or
@@ -22,6 +24,8 @@
 // strip is at the top of the window on both platforms, and if the conversion
 // were missing it would be at the bottom on one of them.
 
+namespace EmbeddedViewDemoDemo
+{
 using namespace eacp;
 
 namespace
@@ -53,13 +57,6 @@ struct PluginContent final : UI::Component
     UI::Label label {"Embedded into host-provided NSView"};
 };
 
-struct Host final : UI::ComponentHost
-{
-    Host() { setRootComponent(content); }
-
-    PluginContent content;
-};
-
 struct FakeHostApp
 {
     static constexpr auto initialWidth = 640;
@@ -86,28 +83,24 @@ struct FakeHostApp
 
     Graphics::WindowOptions makeOptions()
     {
-        auto options = Graphics::WindowOptions {};
-
-        options.title = "Fake Plugin Host";
-        options.width = initialWidth;
-        options.height = initialHeight;
-
         // The host lays the surface out again itself, because placing it once
         // took it off the automatic sizing that would have done so.
-        options.onResize = [this](int width, int height)
-        { placeSurface(width, height); };
-
-        return options;
+        return {.title = "Fake Plugin Host",
+                .width = initialWidth,
+                .height = initialHeight,
+                .onResize = [this](int width, int height)
+                { placeSurface(width, height); }};
     }
 
-    Host host;
+    UI::HostFor<PluginContent> host;
     Graphics::Window window {makeOptions()};
     Graphics::EmbeddedView embedded {window.getContentViewHandle(),
                                      {initialWidth, initialHeight}};
 };
 } // namespace
+} // namespace EmbeddedViewDemoDemo
 
-int main()
+EACP_DEMO(EmbeddedViewDemo)
 {
     return eacp::Apps::run<FakeHostApp>();
 }

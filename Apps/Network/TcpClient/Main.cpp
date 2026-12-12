@@ -2,14 +2,15 @@
 // print what comes back. Defaults to tcpbin.com:4242 (a public echo server);
 // point it at the local TcpServer with:
 //
-//   TcpClient --host 127.0.0.1 --port 5050
+//   Gallery --demo TcpClient --host 127.0.0.1 --port 5050
+//
+// (TcpClient --host ... where it is built as an executable of its own.)
 
+#include <Gallery/Demo.h>
 #include <eacp/Core/App/Args.h>
 #include <eacp/Network/Network.h>
 
-#include <iostream>
-
-int main(int argc, char** argv)
+EACP_DEMO(TcpClient)
 {
     auto host = std::string {"tcpbin.com"};
     auto port = std::uint16_t {4242};
@@ -30,12 +31,13 @@ int main(int argc, char** argv)
     {
         auto connection = eacp::TCP::Connection::connect({host, port});
         connection.send("hello world\n");
-        std::cout << "got back: " << connection.receiveLine() << "\n";
+        eacp::Console::print(
+            eacp::Strings::format("got back: {}", connection.receiveLine()));
         return 0;
     }
     catch (const eacp::TCP::Error& e)
     {
-        std::cerr << "TcpClient: " << e.what() << "\n";
+        eacp::Console::printError(eacp::Strings::format("TcpClient: {}", e.what()));
         return 1;
     }
 }

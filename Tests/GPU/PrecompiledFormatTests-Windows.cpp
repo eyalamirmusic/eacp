@@ -1,7 +1,9 @@
+#include "../LogCapture.h"
+#include "Buffers.h"
 #include "Common.h"
+#include "DxcCommon.h"
 
 #include <eacp/Core/Utils/Files.h>
-#include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/Utils/TemporaryFile.h>
 #include <eacp/GPU/Shader/DxcCompiler-Windows.h>
 #include <eacp/GPU/Shader/PrecompiledD3D12.h>
@@ -59,15 +61,6 @@ struct Blob
     Vector<std::uint8_t> bytes;
 };
 
-std::optional<FilePath> testDxcDirectory()
-{
-#ifdef EACP_TEST_DXC_DIRECTORY
-    return FilePath {EACP_TEST_DXC_DIRECTORY};
-#else
-    return std::nullopt;
-#endif
-}
-
 bool deviceSupportsShaderModel6()
 {
     return Dxc::Detail::supportsShaderModel6(
@@ -110,10 +103,9 @@ std::string
 
 struct InjectedShaders
 {
-    InjectedShaders(const Vector<Blob>& blobs, bool required)
+    explicit InjectedShaders(const Vector<Blob>& blobs)
     {
         Precompiled::clearForTesting();
-        Precompiled::setRequiredForTesting(required);
 
         for (const auto& blob: blobs)
             Precompiled::setForTesting(blob.name, blob.bytes);
@@ -125,44 +117,12 @@ struct InjectedShaders
     InjectedShaders& operator=(const InjectedShaders&) = delete;
 };
 
-struct LogCapture
-{
-    LogCapture() { setLogFile(file.path().str()); }
-
-    ~LogCapture() { setLogFile({}); }
-
-    LogCapture(const LogCapture&) = delete;
-    LogCapture& operator=(const LogCapture&) = delete;
-
-    bool saw(std::string_view text) const
-    {
-        return Files::readFile(file.path()).find(text) != std::string::npos;
-    }
-
-    TemporaryFile file {".log"};
-};
-
-struct RestoreDxcOptions
-{
-    RestoreDxcOptions()
-        : saved(Dxc::getOptions())
-    {
-    }
-
-    ~RestoreDxcOptions() { Dxc::setOptions(saved); }
-
-    Dxc::Options saved;
-};
-
 bool scales(ScaleKernel& kernel)
 {
-    auto& device = Device::shared();
     const auto values = Vector<float> {1.f, 2.f, 3.f, 4.f};
-    const auto bytes =
-        (std::int64_t) values.getSize() * (std::int64_t) sizeof(float);
 
-    auto input = device.makeBuffer(values.data(), bytes, BufferUsage::Storage);
-    auto output = device.makeBuffer(bytes, BufferUsage::Storage);
+    auto input = storageBufferOf(values);
+    auto output = outputBuffer<float>(values.size());
 
     kernel.input = input;
     kernel.output = output;
@@ -171,17 +131,9 @@ bool scales(ScaleKernel& kernel)
     if (!kernel.isValid())
         return false;
 
-    auto commands = device.makeCommandBuffer();
+    dispatchAndWait(kernel, values.size());
 
-    {
-        auto pass = commands.beginCompute();
-        pass.dispatch(kernel, values.size());
-    }
-
-    commands.commit();
-
-    auto result = Vector<float>(values.size());
-    output.read(result.data(), bytes);
+    auto result = readBack<float>(output, values.size());
 
     for (auto i = 0; i < values.size(); ++i)
         if (result[i] != values[i] * kernel.factor)
@@ -191,8 +143,7 @@ bool scales(ScaleKernel& kernel)
 }
 } // namespace
 
-// Under the require flag only a blob can build the library, so a kernel that
-// runs here ran from whichever format the device took.
+// A kernel that runs precompiled here ran from whichever format the device took.
 auto tBothFormatsLoad =
     test("PrecompiledFormat/aBuildWithBothFormatsLoadsAndRuns") = []
 {
@@ -200,7 +151,7 @@ auto tBothFormatsLoad =
         return;
 
     auto kernel = ScaleKernel {2.f};
-    const auto injected = InjectedShaders {precompile(kernel, true, true), true};
+    const auto injected = InjectedShaders {precompile(kernel, true, true)};
 
     check(scales(kernel));
     check(kernel.isPrecompiled());
@@ -215,7 +166,7 @@ auto tDxilAloneNeedsShaderModel6 =
     auto kernel = ScaleKernel {3.f};
     const auto blobs = precompile(kernel, false, true);
     const auto log = LogCapture {};
-    const auto injected = InjectedShaders {blobs, false};
+    const auto injected = InjectedShaders {blobs};
 
     check(scales(kernel));
 
@@ -238,7 +189,7 @@ auto tTheOtherFormatIsRejected =
     const auto blobs = precompile(kernel, false, true);
     const auto name = renamed(blobs.front().name, ".cs.dxil", ".cs.dxbc");
     const auto log = LogCapture {};
-    const auto injected = InjectedShaders {{{name, blobs.front().bytes}}, false};
+    const auto injected = InjectedShaders {{{name, blobs.front().bytes}}};
 
     check(scales(kernel));
     check(!kernel.isPrecompiled());
@@ -257,7 +208,7 @@ auto tADamagedDxilFallsBackToDxbc =
     blobs.add({dxilName, Vector<std::uint8_t>(64)});
 
     const auto log = LogCapture {};
-    const auto injected = InjectedShaders {blobs, true};
+    const auto injected = InjectedShaders {blobs};
 
     check(scales(kernel));
     check(kernel.isPrecompiled());
@@ -281,7 +232,7 @@ auto tPreferringDxbcSkipsTheDxil =
     blobs.add({dxilName, Vector<std::uint8_t>(64)});
 
     const auto log = LogCapture {};
-    const auto injected = InjectedShaders {blobs, true};
+    const auto injected = InjectedShaders {blobs};
     const auto ran = scales(kernel);
 
     Precompiled::setPreferredFormat(D3D12Format::dxil);
@@ -311,7 +262,7 @@ auto tPrecompiledNeverLoadsDxc =
 
     auto kernel = ScaleKernel {11.f};
     const auto blobs = precompile(kernel, true, testDxcDirectory().has_value());
-    const auto injected = InjectedShaders {blobs, true};
+    const auto injected = InjectedShaders {blobs};
 
     check(scales(kernel));
     check(kernel.isPrecompiled());

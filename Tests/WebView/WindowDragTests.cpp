@@ -39,23 +39,18 @@ struct WindowDragFixture
 {
     WebView webView {};
     Window window {};
-    bool ready = false;
 
     WindowDragFixture()
     {
         window.setContentView(webView);
-        webView.addScriptMessageHandler(
-            "ready", [this](const std::string&) { ready = true; });
-        webView.loadHTML(windowDragPageHtml);
-        check(Threads::runEventLoopUntil([this] { return ready; },
-                                         firstNavigationTimeout));
+        loadUntilReady(webView, windowDragPageHtml);
     }
 
     std::string regionOf(const std::string& selector)
     {
-        auto script = "window.__eacpResolveAppRegion(document.querySelector('"
-                      + selector + "'))";
-        return webView.callJS(script).waitFor(webViewResultTimeout);
+        return evaluate(webView,
+                        "window.__eacpResolveAppRegion(document.querySelector('"
+                            + selector + "'))");
     }
 };
 } // namespace
@@ -131,30 +126,25 @@ struct MarkerProbe
 {
     WebView webView {};
     Window window {};
-    bool ready = false;
 
     MarkerProbe()
     {
         window.setContentView(webView);
-        webView.addScriptMessageHandler(
-            "ready", [this](const std::string&) { ready = true; });
-        webView.loadHTML(
+        loadUntilReady(
+            webView,
             "<!doctype html><html><head><style>"
             "#m { -webkit-app-region: drag; --eacp-app-region: drag; }"
             "</style></head><body><div id=\"m\">x</div>"
             "<script>window.webkit.messageHandlers.ready.postMessage('r');</script>"
             "</body></html>");
-        check(Threads::runEventLoopUntil([this] { return ready; },
-                                         firstNavigationTimeout));
     }
 
     std::string computed(const std::string& prop)
     {
-        return webView
-            .callJS("getComputedStyle(document.getElementById('m'))"
-                    ".getPropertyValue('"
-                    + prop + "').trim()")
-            .waitFor(webViewResultTimeout);
+        return evaluate(webView,
+                        "getComputedStyle(document.getElementById('m'))"
+                        ".getPropertyValue('"
+                            + prop + "').trim()");
     }
 };
 

@@ -1,5 +1,9 @@
 #include <eacp/WebView/WebView.h>
 
+#include <Gallery/Demo.h>
+
+namespace UserAgentDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -248,23 +252,20 @@ struct UserAgentApp
 
     static WindowOptions getOptions()
     {
-        auto options = WindowOptions();
-
-        options.title = "WebView User Agent";
-        options.width = 900;
-        options.height = 680;
-        options.minWidth = 720;
-        options.minHeight = 420;
-        options.backgroundColor = Color {0.10f, 0.11f, 0.14f, 1.f};
-
-        return options;
+        return {.title = "WebView User Agent",
+                .width = 900,
+                .height = 680,
+                .minWidth = 720,
+                .minHeight = 420,
+                .backgroundColor = Color {0.10f, 0.11f, 0.14f, 1.f}};
     }
 
     DemoRoot root;
     Window window {root, getOptions()};
 };
+} // namespace UserAgentDemo
 
-int main()
+EACP_DEMO(UserAgent)
 {
     return eacp::Apps::run<UserAgentApp>();
 }

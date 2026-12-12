@@ -94,6 +94,10 @@ struct YuvTransform
 // the change would otherwise be drawn under it rather than under the state they
 // were issued in. That is what flush() is for, and why the scissor wrappers
 // below are worth preferring: they do it themselves.
+//
+// A queued quad refers to its texture without retaining it: keep the texture
+// until the pass ends, or flush() before it goes (a wrapped camera or video
+// frame, say). Temporaries are refused at compile time.
 class SpriteRenderer : public GPU::RenderPass::Participant
 {
 public:
@@ -102,11 +106,25 @@ public:
     // attachment the pass writes: the default suits a view's drawable, and a
     // renderer drawing into a texture (Frame::beginPass(texture)) passes
     // GPU::pixelFormatFor(that texture's format) instead.
-    SpriteRenderer(Point logicalSizeToUse,
-                   int sampleCountToUse,
-                   GPU::PixelFormat colorFormatToUse = GPU::PixelFormat::BGRA8Unorm);
+    //
+    // A view holds one by value and calls ensure() each frame, so the size and
+    // sample count it is built with only matter to a caller that never does.
+    explicit SpriteRenderer(
+        Point logicalSizeToUse = {1.0f, 1.0f},
+        int sampleCountToUse = 1,
+        GPU::PixelFormat colorFormatToUse = GPU::PixelFormat::BGRA8Unorm);
 
     ~SpriteRenderer() override;
+
+    // Matches the renderer to the target it is about to draw into: sets the
+    // logical size, and when the sample count differs from the one the
+    // pipelines were compiled for, drops them to be rebuilt on next use. Cheap
+    // when nothing changed, so a view calls it at the top of every render():
+    //
+    //     sprites.ensure(frame.logicalSize(), sampleCount());
+    //     auto pass = frame.beginPass({background});
+    //     sprites.begin(pass);
+    void ensure(Point logicalSizeToUse, int sampleCountToUse);
 
     // Call once per frame with the pass, before any draw call. Joins the pass,
     // which draws anything still queued when it ends.
@@ -173,6 +191,25 @@ public:
                          const Color& tint = Color::white(),
                          GPU::TextureSampling sampling = {});
 
+    // A temporary would be gone before the queued quad is drawn.
+    void drawTexture(const GPU::Texture&&,
+                     const Rect&,
+                     bool = false,
+                     bool = false,
+                     const Color& = Color::white(),
+                     GPU::TextureSampling = {}) = delete;
+    void drawTexture(const GPU::Texture&&,
+                     const Rect&,
+                     const Rect&,
+                     const Color& = Color::white(),
+                     GPU::TextureSampling = {}) = delete;
+    void drawTextureQuad(const GPU::Texture&&,
+                         Point,
+                         Point,
+                         Point,
+                         const Color& = Color::white(),
+                         GPU::TextureSampling = {}) = delete;
+
     // As drawTextureQuad, but the image comes from a video frame's two NV12
     // planes and is converted to RGB in the shader. `luma` is the full-size
     // single-channel plane and `chroma` the half-size Cb/Cr one.
@@ -228,8 +265,8 @@ private:
     Pimpl<Programs> programs;
 
     // The open run: the quads queued so far, and what all of them share. The
-    // texture is referred to and not retained, so it has to outlive the flush -
-    // which it does, a run never outliving the pass it was queued in.
+    // texture is referred to and not retained, so it has to outlive the flush
+    // (see the class comment).
     Vector<SpriteInstance> instances;
     const GPU::Texture* batchTexture = nullptr;
     GPU::TextureSampling batchSampling {};

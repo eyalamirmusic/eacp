@@ -1,6 +1,7 @@
+#include "Common.h"
+
 #include <eacp/Core/App/Args.h>
-#include <eacp/Core/Threads/Thread.h>
-#include <eacp/GPU/CpuCompute/CpuCompute.h>
+#include <eacp/Core/Utils/Time.h>
 
 #if EACP_BENCH_PATHS
 #include <eacp/GPUWidgets/GPUWidgets.h>
@@ -11,15 +12,12 @@
 #include <array>
 #include <atomic>
 #include <bit>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 #include <limits>
 #include <numbers>
 #include <string>
-#include <vector>
 
 // The CPU executor against the loop a person would have written instead: the
 // same arithmetic in the same order, compiled with the same flags (-O3, no
@@ -33,6 +31,7 @@
 using namespace eacp;
 using namespace eacp::GPU;
 using namespace eacp::GPU::CpuCompute;
+using namespace CpuComputeTests;
 
 namespace
 {
@@ -40,7 +39,6 @@ constexpr auto twoPi = 2.0f * std::numbers::pi_v<float>;
 constexpr auto streamCount = 1 << 20;
 constexpr auto budgetMs = 300.0;
 
-using Clock = std::chrono::steady_clock;
 using Floats = Vector<float>;
 using UInts = Vector<std::uint32_t>;
 
@@ -54,11 +52,6 @@ struct Timing
     int runs = 0;
 };
 
-double millisecondsOf(Clock::duration elapsed)
-{
-    return std::chrono::duration<double, std::milli>(elapsed).count();
-}
-
 // Every run timed on its own, with whatever the run needs reset beforehand kept
 // out of the clock: a binning pass accumulates into its arrays, so each one has
 // to start from zeroes it did not pay for. As many runs as fit the budget,
@@ -70,38 +63,38 @@ Timing timeRuns(Prepare&& prepare, Run&& run)
     run();
 
     prepare();
-    auto start = Clock::now();
+    auto stopwatch = Time::Stopwatch {};
     run();
-    auto estimate = std::max(millisecondsOf(Clock::now() - start), 1e-4);
+    auto estimate = std::max(stopwatch.elapsedMilliseconds(), 1e-4);
     auto runs = std::clamp((int) (budgetMs / estimate), 5, 2000);
 
-    auto samples = Vector<double> {};
+    auto samples = Time::Samples {};
 
     for (auto i = 0; i < runs; ++i)
     {
         prepare();
-        auto begin = Clock::now();
+        stopwatch.restart();
         run();
-        samples.add(millisecondsOf(Clock::now() - begin));
+        samples.add(stopwatch.elapsedMilliseconds());
     }
 
-    std::sort(samples.begin(), samples.end());
-    return {samples.front(), samples[samples.size() / 2], runs};
+    return {samples.minimum(), samples.median(), runs};
 }
 
 void noPreparation() {}
 
 void printHeader(const char* what, const char* unit)
 {
-    std::printf("  %-34s %9s | %11s %11s %8s | %9s %9s | %9s\n",
-                what,
-                unit,
-                "interp ms",
-                "hand ms",
-                "ratio",
-                "interp ns",
-                "hand ns",
-                "footprint");
+    Console::print(
+        Strings::format("  {:<34} {:>9} | {:>11} {:>11} {:>8} | {:>9} {:>9} | {:>9}",
+                        what,
+                        unit,
+                        "interp ms",
+                        "hand ms",
+                        "ratio",
+                        "interp ns",
+                        "hand ns",
+                        "footprint"));
 }
 
 void printRow(const char* name,
@@ -113,16 +106,17 @@ void printRow(const char* name,
 {
     auto perItem = [&](double ms) { return ms * 1e6 / (double) items; };
 
-    std::printf("  %-34s %9lld | %11.3f %11.3f %7.2fx | %9.2f %9.2f | %8.1fK%s\n",
-                name,
-                items,
-                interpreted.median,
-                handWritten.median,
-                interpreted.median / handWritten.median,
-                perItem(interpreted.median),
-                perItem(handWritten.median),
-                (double) footprint / 1024.0,
-                same ? "" : "   <-- MISMATCH");
+    Console::print(Strings::format(
+        "  {:<34} {:9} | {:11.3f} {:11.3f} {:7.2f}x | {:9.2f} {:9.2f} | {:8.1f}K{}",
+        name,
+        items,
+        interpreted.median,
+        handWritten.median,
+        interpreted.median / handWritten.median,
+        perItem(interpreted.median),
+        perItem(handWritten.median),
+        (double) footprint / 1024.0,
+        same ? "" : "   <-- MISMATCH"));
 
     if (!same)
         ++gMismatches;
@@ -130,26 +124,13 @@ void printRow(const char* name,
 
 bool reportIfDifferent(const char* name, int index, std::uint32_t a, std::uint32_t b)
 {
-    std::printf("  !! %s: first difference at %d (interpreter 0x%08x, hand-written "
-                "0x%08x)\n",
-                name,
-                index,
-                a,
-                b);
+    Console::print(Strings::format(
+        "  !! {}: first difference at {} (interpreter 0x{:08x}, hand-written 0x{:08x})",
+        name,
+        index,
+        a,
+        b));
     return false;
-}
-
-bool sameBits(const char* name, const Floats& interpreted, const Floats& handWritten)
-{
-    for (auto i = 0; i < interpreted.size(); ++i)
-        if (std::bit_cast<std::uint32_t>(interpreted[i])
-            != std::bit_cast<std::uint32_t>(handWritten[i]))
-            return reportIfDifferent(name,
-                                     i,
-                                     std::bit_cast<std::uint32_t>(interpreted[i]),
-                                     std::bit_cast<std::uint32_t>(handWritten[i]));
-
-    return true;
 }
 
 bool sameWords(const char* name, const UInts& interpreted, const UInts& handWritten)
@@ -161,18 +142,9 @@ bool sameWords(const char* name, const UInts& interpreted, const UInts& handWrit
     return true;
 }
 
-Floats floatsOf(int count)
+bool sameBits(const char* name, const Floats& interpreted, const Floats& handWritten)
 {
-    auto values = Floats {};
-    values.resize(count, 0.f);
-    return values;
-}
-
-UInts uintsOf(int count)
-{
-    auto values = UInts {};
-    values.resize(count, 0u);
-    return values;
+    return sameWords(name, bitsOf(interpreted), bitsOf(handWritten));
 }
 
 // ------------------------------------------------------------- stream kernels
@@ -311,10 +283,10 @@ public:
         workspaces.reserve((std::size_t) threads);
 
         for (auto k = 0; k < threads; ++k)
-            workspaces.emplace_back(executor.plan());
+            workspaces.create(executor.plan());
 
         for (auto k = 1; k < threads; ++k)
-            workers.emplace_back([this, k] { work(k); });
+            workers.create([this, k] { work(k); });
     }
 
     ~Crew()
@@ -330,7 +302,7 @@ public:
     void run(const PreparedDispatch& prepared)
     {
         current = &prepared;
-        remaining.store((int) workers.size(), std::memory_order_relaxed);
+        remaining.store(workers.size(), std::memory_order_relaxed);
         generation.fetch_add(1, std::memory_order_release);
         generation.notify_all();
 
@@ -343,7 +315,7 @@ public:
 
     std::size_t footprintBytes() const
     {
-        return executor.plan().footprintBytes() * workspaces.size();
+        return executor.plan().footprintBytes() * workspaces.getSize();
     }
 
 private:
@@ -370,13 +342,12 @@ private:
     {
         auto threads = (std::int64_t) workspaces.size();
         auto each = (current->groupCount() + threads - 1) / threads;
-        executor.dispatchGroups(
-            *current, share * each, each, workspaces[(std::size_t) share]);
+        executor.dispatchGroups(*current, share * each, each, workspaces[share]);
     }
 
     const Executor& executor;
-    std::vector<Workspace> workspaces;
-    std::vector<eacp::Threads::Thread> workers;
+    Vector<Workspace> workspaces;
+    Vector<eacp::Threads::Thread> workers;
     const PreparedDispatch* current = nullptr;
     std::atomic<std::uint64_t> generation {0};
     std::atomic<int> remaining {0};
@@ -398,7 +369,7 @@ void benchStreamOnThreads(const std::string& name,
                           const Floats& handWritten)
 {
     auto threads = crewSize();
-    auto interpreted = floatsOf(streamCount);
+    auto interpreted = Floats(streamCount);
     auto bindings = Bindings {};
     bind(bindings, interpreted);
 
@@ -409,7 +380,7 @@ void benchStreamOnThreads(const std::string& name,
 
     gSink += std::bit_cast<std::uint32_t>(interpreted[streamCount / 3]);
 
-    auto label = name + " x" + std::to_string(threads);
+    auto label = Strings::format("{} x{}", name, threads);
     printRow(label.c_str(),
              streamCount,
              crewTime,
@@ -428,13 +399,14 @@ void benchStream(
 
     if (!executor.isValid())
     {
-        std::printf("  %-34s invalid plan: %s\n", name, executor.reason().c_str());
+        Console::print(
+            Strings::format("  {:<34} invalid plan: {}", name, executor.reason()));
         ++gMismatches;
         return;
     }
 
-    auto interpreted = floatsOf(streamCount);
-    auto handWritten = floatsOf(streamCount);
+    auto interpreted = Floats(streamCount);
+    auto handWritten = Floats(streamCount);
 
     auto bindings = Bindings {};
     bind(bindings, interpreted);
@@ -459,14 +431,16 @@ void benchStream(
 
 void benchStreams(PlanOptions options)
 {
-    std::printf("stream kernels, %d elements, batches of up to %d lanes:\n",
-                streamCount,
-                options.targetBatchLanes);
+    Console::print(
+        Strings::format("stream kernels, {} elements, batches of up to {} lanes:",
+                        streamCount,
+                        options.targetBatchLanes));
 
     if (crewSize() > 1)
-        std::printf("(a row ending xN splits the groups over N threads through "
-                    "dispatchGroups, the threads made outside the timed runs; its "
-                    "ratio is against the single-threaded loop)\n");
+        Console::print(
+            "(a row ending xN splits the groups over N threads through "
+            "dispatchGroups, the threads made outside the timed runs; its "
+            "ratio is against the single-threaded loop)");
 
     printHeader("kernel", "elements");
 
@@ -474,8 +448,8 @@ void benchStreams(PlanOptions options)
     constexpr auto frequencyB = 660.f;
     constexpr auto sampleRate = 48000.f;
 
-    auto toneA = floatsOf(streamCount);
-    auto toneB = floatsOf(streamCount);
+    auto toneA = Floats(streamCount);
+    auto toneB = Floats(streamCount);
     handTone(toneA.data(), streamCount, frequencyA, sampleRate);
     handTone(toneB.data(), streamCount, frequencyB, sampleRate);
 
@@ -510,7 +484,7 @@ void benchStreams(PlanOptions options)
                 toneA.data(), toneB.data(), output.data(), streamCount, 0.3f, 0.8f);
         });
 
-    auto blended = floatsOf(streamCount);
+    auto blended = Floats(streamCount);
     handCrossfade(
         toneA.data(), toneB.data(), blended.data(), streamCount, 0.3f, 0.8f);
 
@@ -749,10 +723,10 @@ void finish(Scene& scene)
 struct BinArrays
 {
     explicit BinArrays(const Scene& scene)
-        : cells(uintsOf(scene.cells))
-        , counts(uintsOf(scene.tileSlots()))
-        , offsets(uintsOf(scene.tileSlots()))
-        , entries(floatsOf(4 * std::max(1, scene.entries)))
+        : cells(UInts(scene.cells))
+        , counts(UInts(scene.tileSlots()))
+        , offsets(UInts(scene.tileSlots()))
+        , entries(Floats(4 * std::max(1, scene.entries)))
     {
     }
 
@@ -937,7 +911,8 @@ bool sameRuns(const char* name, const BinArrays& interpreted, const BinArrays& h
     {
         if (!(runOf(interpreted, tile) == runOf(hand, tile)))
         {
-            std::printf("  !! %s: tile %d holds different segments\n", name, tile);
+            Console::print(Strings::format(
+                "  !! {}: tile {} holds different segments", name, tile));
             return false;
         }
     }
@@ -955,7 +930,8 @@ void benchScene(const char* name, const Scene& scene)
 
     if (!executor.isValid())
     {
-        std::printf("  %-34s invalid plan: %s\n", name, executor.reason().c_str());
+        Console::print(
+            Strings::format("  {:<34} invalid plan: {}", name, executor.reason()));
         ++gMismatches;
         return;
     }
@@ -1010,8 +986,10 @@ void benchScene(const char* name, const Scene& scene)
 
 void benchBinning()
 {
-    std::printf("\nBinKernel over the PathBench scene (scale %.0f), per segment:\n",
-                (double) pathScale);
+    Console::print(
+        Strings::format("\nBinKernel over the PathBench scene (scale {:.0f}), per "
+                        "segment:",
+                        (double) pathScale));
     printHeader("path / pass", "segments");
 
     auto cases = pathBenchCases();
@@ -1039,7 +1017,7 @@ void sweepBatchWidths()
 {
     for (auto lanes: {64, 256, 512, 1024, 2048, 4096})
     {
-        std::printf("\n");
+        Console::print("");
         benchStreams(PlanOptions {lanes, std::numeric_limits<std::size_t>::max()});
     }
 }
@@ -1057,12 +1035,12 @@ int main(int argc, char** argv)
         return *code;
 
 #if !defined(NDEBUG)
-    std::printf("Note: a Debug build -- the executor is always optimised, but "
-                "build Release for representative numbers.\n\n");
+    Console::print("Note: a Debug build -- the executor is always optimised, but "
+                   "build Release for representative numbers.\n");
 #endif
 
-    std::printf("eacp-cpu-compute benchmark | interpreter vs hand-written C++, "
-                "median of runs\n\n");
+    Console::print("eacp-cpu-compute benchmark | interpreter vs hand-written C++, "
+                   "median of runs\n");
 
     benchStreams(PlanOptions {});
 
@@ -1072,17 +1050,18 @@ int main(int argc, char** argv)
 #if EACP_BENCH_PATHS
     benchBinning();
 #else
-    std::printf("\nBinKernel skipped: this build has no eacp-gpuwidgets.\n");
+    Console::print("\nBinKernel skipped: this build has no eacp-gpuwidgets.");
 #endif
 
-    std::printf("\nchecksum %llu\n", static_cast<unsigned long long>(gSink));
+    Console::print(
+        Strings::format("\nchecksum {}", static_cast<std::uint64_t>(gSink)));
 
     if (gMismatches > 0)
     {
-        std::printf("\n%d MISMATCH%s between the interpreter and the hand-written "
-                    "loops\n",
-                    gMismatches,
-                    gMismatches == 1 ? "" : "ES");
+        Console::print(Strings::format(
+            "\n{} MISMATCH{} between the interpreter and the hand-written loops",
+            gMismatches,
+            gMismatches == 1 ? "" : "ES"));
         return 1;
     }
 

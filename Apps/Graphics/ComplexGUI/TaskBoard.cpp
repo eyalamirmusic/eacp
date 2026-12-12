@@ -1,5 +1,7 @@
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <cmath>
 #include <string>
 
@@ -19,6 +21,8 @@
 // destroys the card and builds another one in the column that took it — which is
 // also why a drag carries an id rather than a pointer.
 
+namespace TaskBoardDemo
+{
 using namespace eacp;
 
 namespace
@@ -203,15 +207,7 @@ struct Column final : UI::Component
     void removeCard(TaskCard& card)
     {
         removeChildComponent(card);
-
-        for (auto i = 0; i < cards.size(); ++i)
-        {
-            if (cards[i].get() != &card)
-                continue;
-
-            cards.removeAt(i);
-            break;
-        }
+        cards.removeItem(card);
 
         resized();
         repaint();
@@ -219,11 +215,9 @@ struct Column final : UI::Component
 
     TaskCard* findCard(int id) const
     {
-        for (auto& card: cards)
-            if (card->data.id == id)
-                return card.get();
-
-        return nullptr;
+        auto* found =
+            cards.findIf([id](const auto& card) { return card->data.id == id; });
+        return found != nullptr ? found->get() : nullptr;
     }
 
     void paint(UI::Graphics& g) override
@@ -246,7 +240,7 @@ struct Column final : UI::Component
         g.setFontStyle(UI::FontStyle::Regular);
         g.setFontSize(11.f);
         g.setColour(UI::Color::gray(0.6f));
-        g.drawText(std::to_string(cards.size()) + " tasks", header);
+        g.drawText(Strings::format("{} tasks", cards.size()), header);
     }
 
     void resized() override
@@ -347,7 +341,7 @@ struct Board final : UI::Component
     void addCardTo(Column& column)
     {
         auto data =
-            makeCard("New task " + std::to_string(nextId), "Click to select");
+            makeCard(Strings::format("New task {}", nextId), "Click to select");
 
         selectCard(&column.addCard(data));
     }
@@ -365,11 +359,10 @@ struct Board final : UI::Component
 
     Column* columnHolding(int id)
     {
-        for (auto* column: columns())
-            if (column->findCard(id) != nullptr)
-                return column;
-
-        return nullptr;
+        auto all = columns();
+        auto* found = all.findIf([id](Column* column)
+                                 { return column->findCard(id) != nullptr; });
+        return found != nullptr ? *found : nullptr;
     }
 
     // The card is rebuilt rather than reparented, which is why the drag carries
@@ -526,44 +519,27 @@ struct Board final : UI::Component
     UI::DragAndDropContainer dragging {*this};
 };
 
-struct Host final : UI::ComponentHost
-{
-    Host()
-    {
-        setBackgroundColour(UI::Color::gray(0.1f));
-        setRootComponent(board);
-    }
-
-    Board board;
-};
-
 eacp::Graphics::WindowOptions windowOptions()
 {
-    auto options = eacp::Graphics::WindowOptions {};
-
-    options.width = 1000;
-    options.height = 640;
-    options.title = "Task Board";
-    options.minWidth = 640;
-    options.minHeight = 420;
-
-    return options;
+    return {.title = "Task Board",
+            .width = 1000,
+            .height = 640,
+            .minWidth = 640,
+            .minHeight = 420};
 }
 
 struct TaskBoardApp
 {
-    TaskBoardApp()
-    {
-        host.focus();
-        host.board.grabKeyboardFocus();
-    }
+    TaskBoardApp() { host.focus(); }
 
-    Host host;
+    UI::HostFor<Board> host {
+        {.background = UI::Color::gray(0.1f), .focusRoot = true}};
     eacp::Graphics::Window window {host, windowOptions()};
 };
 } // namespace
+} // namespace TaskBoardDemo
 
-int main(int argc, char* argv[])
+EACP_DEMO(TaskBoard)
 {
-    return Apps::run<TaskBoardApp>(argc, argv);
+    return eacp::Apps::run<TaskBoardApp>(argc, argv);
 }

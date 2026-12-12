@@ -219,7 +219,7 @@ Vector<float>
     auto executor = CpuCompute::Executor {kernel.graph()};
     expectPlans(executor, location);
 
-    auto output = filledWith(outputCount, -1.f);
+    auto output = filled(outputCount, -1.f);
 
     auto bindings = CpuCompute::Bindings {};
     bindings.set(kernel.input, input);
@@ -275,7 +275,7 @@ auto tGroupReductionSource = test("GroupReduction/eachBackendFoldsItsOwnWay") = 
     auto hlsl = emitHlsl(graph);
     auto glsl = emitGlsl(graph);
 
-    auto width = std::to_string(groupSize);
+    auto width = Strings::toString(groupSize);
 
     // Metal reduces within each SIMD group and combines the partials, so it
     // needs the lane, the SIMD group's index and how many there are.
@@ -332,8 +332,6 @@ auto tSimdReductionSource =
     auto hlsl = emitHlsl(graph);
     auto glsl = emitGlsl(graph);
 
-    auto width = std::to_string(simdGroupWidth);
-
     // The whole of it on Metal - no scratch array, no barrier, and none of the
     // three SIMD-group builtins the wide fold's combine walks.
     check(has(metal, "float v0 = simd_sum("));
@@ -348,26 +346,29 @@ auto tSimdReductionSource =
     // rather than over the whole group, and read back from that block's first
     // slot rather than from slot zero.
     check(has(hlsl,
-              "groupshared float groupScratch[" + std::to_string(groupSize) + "];"));
+              Strings::format("groupshared float groupScratch[{}];", groupSize)));
     check(has(hlsl, "for (uint gr0 = 16u; gr0 > 0u; gr0 >>= 1u)"));
     check(has(hlsl,
-              "if ((groupLane % " + width + "u) < gr0 && (groupLane % " + width
-                  + "u) + gr0 < " + width + "u && groupLane + gr0 < "
-                  + std::to_string(groupSize) + "u)"));
+              Strings::format("if ((groupLane % {0}u) < gr0 && (groupLane % {0}u) "
+                              "+ gr0 < {0}u && groupLane + gr0 < {1}u)",
+                              simdGroupWidth,
+                              groupSize)));
     check(has(hlsl,
-              "float v0 = groupScratch[(groupLane / " + width + "u) * " + width
-                  + "u];"));
+              Strings::format("float v0 = groupScratch[(groupLane / {0}u) * {0}u];",
+                              simdGroupWidth)));
     check(!has(hlsl, "WaveActiveSum"));
 
     check(has(glsl, "for (uint gr0 = 16u; gr0 > 0u; gr0 >>= 1u)"));
     check(has(glsl,
-              "if ((gl_LocalInvocationIndex % " + width
-                  + "u) < gr0 && (gl_LocalInvocationIndex % " + width + "u) + gr0 < "
-                  + width + "u && gl_LocalInvocationIndex + gr0 < "
-                  + std::to_string(groupSize) + "u)"));
+              Strings::format("if ((gl_LocalInvocationIndex % {0}u) < gr0 && "
+                              "(gl_LocalInvocationIndex % {0}u) + gr0 < {0}u && "
+                              "gl_LocalInvocationIndex + gr0 < {1}u)",
+                              simdGroupWidth,
+                              groupSize)));
     check(has(glsl,
-              "float v0 = groupScratch[(gl_LocalInvocationIndex / " + width + "u) * "
-                  + width + "u];"));
+              Strings::format("float v0 = groupScratch[(gl_LocalInvocationIndex / "
+                              "{0}u) * {0}u];",
+                              simdGroupWidth)));
 
     // No subgroup extension: a GLSL subgroup is whatever width the device says
     // it is, where simdWidth is thirty-two by construction everywhere else in
@@ -429,21 +430,22 @@ auto tNarrowTreeStaysInsideTheScratch =
     auto kernel = SumKernel {ReductionScope::Simd};
 
     const auto& graph = kernel.graph();
-    auto width = std::to_string(simdGroupWidth);
-    auto threads = std::to_string(groupSize);
 
     check(has(emitHlsl(graph),
-              "if ((groupLane % " + width + "u) < gr0 && (groupLane % " + width
-                  + "u) + gr0 < " + width + "u && groupLane + gr0 < " + threads
-                  + "u)"));
-    check(has(emitGlsl(graph), "gl_LocalInvocationIndex + gr0 < " + threads + "u)"));
+              Strings::format("if ((groupLane % {0}u) < gr0 && (groupLane % {0}u) "
+                              "+ gr0 < {0}u && groupLane + gr0 < {1}u)",
+                              simdGroupWidth,
+                              groupSize)));
+    check(has(emitGlsl(graph),
+              Strings::format("gl_LocalInvocationIndex + gr0 < {}u)", groupSize)));
 
     // The wide fold indexes and counts with the same lane, so it needs no such
     // conjunct and keeps the two it always had.
     auto wide = SumKernel {ReductionScope::Group};
 
     check(has(emitHlsl(wide.graph()),
-              "if (groupLane < gr0 && groupLane + gr0 < " + threads + "u)"));
+              Strings::format("if (groupLane < gr0 && groupLane + gr0 < {}u)",
+                              groupSize)));
 
     expectGlslCompiles(graph);
     expectGlslCompiles(wide.graph());
@@ -471,7 +473,7 @@ auto tBothScopesInOneKernel =
     const auto& graph = kernel.graph();
     auto metal = emitMetal(graph);
 
-    auto width = std::to_string(groupSize);
+    auto width = Strings::toString(groupSize);
 
     check(has(metal, "threadgroup float groupScratch[" + width + "];"));
     check(has(metal, "float v0 = simd_sum("));
@@ -590,7 +592,7 @@ auto tUIntReductionHasItsOwnScratch =
     auto hlsl = emitHlsl(graph);
     auto glsl = emitGlsl(graph);
 
-    auto width = std::to_string(groupSize);
+    auto width = Strings::toString(groupSize);
 
     check(has(metal, "threadgroup uint groupScratchU[" + width + "];"));
     check(has(metal, "threadgroup float groupScratch[" + width + "];"));
@@ -638,8 +640,8 @@ auto tTwoDimensionalGroupFolds = test("GroupReduction/aTwoDGroupFoldsWhole") = [
     auto kernel = TileSumKernel {};
 
     const auto& graph = kernel.graph();
-    auto threads = std::to_string(ComputePass::threadGroupSize2D
-                                  * ComputePass::threadGroupSize2D);
+    auto threads = Strings::toString(ComputePass::threadGroupSize2D
+                                     * ComputePass::threadGroupSize2D);
 
     check(has(emitMetal(graph), "threadgroup float groupScratch[" + threads + "];"));
     check(has(emitHlsl(graph), "groupshared float groupScratch[" + threads + "];"));
@@ -663,7 +665,7 @@ auto tTwoDimensionalGroupRuns = test("GroupReduction/aTwoDGroupFoldsWhole/runs")
     auto executor = CpuCompute::Executor {kernel.graph()};
     expectPlans(executor);
 
-    auto output = filledWith(width * height, -1.f);
+    auto output = filled(width * height, -1.f);
 
     auto bindings = CpuCompute::Bindings {};
     bindings.set(kernel.input, input);

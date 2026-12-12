@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 
 #include "Common.h"
+#include "CommonApple.h"
 
 // The platform half of View::setVisible. ViewVisibilityTests.cpp covers the
 // bookkeeping; what cannot be reached from there is whether AppKit was told.
@@ -15,25 +16,17 @@
 using namespace nano;
 using namespace eacp::Graphics;
 
-namespace
-{
-NSView* handleViewOf(View& view)
-{
-    return (__bridge NSView*) view.getHandle();
-}
-} // namespace
-
 auto tSetVisibleReachesAppKit = test("ViewVisibility/setVisibleReachesAppKit") = []
 {
     auto view = View {};
 
-    check(!handleViewOf(view).hidden);
+    check(!nsViewOf(view).hidden);
 
     view.setVisible(false);
-    check(handleViewOf(view).hidden);
+    check(nsViewOf(view).hidden);
 
     view.setVisible(true);
-    check(!handleViewOf(view).hidden);
+    check(!nsViewOf(view).hidden);
 };
 
 // A hidden ancestor hides the native view nested under it, without that view's
@@ -46,15 +39,15 @@ auto tHiddenAncestorHidesNestedNativeView =
 
     parent.addSubview(child);
 
-    check(!handleViewOf(child).isHiddenOrHasHiddenAncestor);
+    check(!nsViewOf(child).isHiddenOrHasHiddenAncestor);
 
     parent.setVisible(false);
 
-    check(handleViewOf(child).isHiddenOrHasHiddenAncestor);
+    check(nsViewOf(child).isHiddenOrHasHiddenAncestor);
 
     // The child was never hidden in its own right — only by where it sits.
-    check(!handleViewOf(child).hidden);
+    check(!nsViewOf(child).hidden);
 
     parent.setVisible(true);
-    check(!handleViewOf(child).isHiddenOrHasHiddenAncestor);
+    check(!nsViewOf(child).isHiddenOrHasHiddenAncestor);
 };

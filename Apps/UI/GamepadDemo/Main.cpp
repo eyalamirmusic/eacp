@@ -1,3 +1,4 @@
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/Text/TextRenderer.h>
@@ -5,10 +6,11 @@
 #include <eacp/UI/Render/GradientRamps.h>
 #include <eacp/UI/Render/ShapeBatch.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdio>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -23,6 +25,8 @@
 // panel shows all fifteen buttons and six axes as the frame sees them, named
 // as the controller's family prints them.
 
+namespace GamepadDemoDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -283,11 +287,9 @@ struct GamepadView final : GPU::GPUView
 
     static GamepadFamily familyOf(const GameInputFrame& frame, int id)
     {
-        for (const auto& pad: frame.gamepads())
-            if (pad.id() == id)
-                return pad.family();
-
-        return GamepadFamily::Generic;
+        const auto* pad = frame.gamepads().findIf([id](const GamepadState& candidate)
+                                                  { return candidate.id() == id; });
+        return pad != nullptr ? pad->family() : GamepadFamily::Generic;
     }
 
     void announce(std::string message)
@@ -438,11 +440,7 @@ struct GamepadView final : GPU::GPUView
                 std::max(bounds.h - margin * 2.f, 1.f)};
     }
 
-    Point arenaCentre() const
-    {
-        auto arena = arenaRect();
-        return {arena.x + arena.w * 0.5f, arena.y + arena.h * 0.5f};
-    }
+    Point arenaCentre() const { return arenaRect().center(); }
 
     void resized() override
     {
@@ -695,9 +693,9 @@ struct GamepadView final : GPU::GPUView
                                  1.f);
             }
 
-            auto label = std::array<char, 16> {};
-            std::snprintf(label.data(), label.size(), "%+.2f", value);
-            text.draw(label.data(), {barLeft + barWidth + 8.f, top}, labelColor);
+            text.draw(Strings::format("{:+.2f}", value),
+                      {barLeft + barWidth + 8.f, top},
+                      labelColor);
 
             top += text.lineHeight() + 8.f;
         }
@@ -759,23 +757,18 @@ struct GamepadApp final
         view.focus();
     }
 
-    static WindowOptions options()
-    {
-        auto result = WindowOptions {};
-        result.width = 1180;
-        result.height = 720;
-        result.title = "Gamepad Demo";
-        result.backgroundColor = background;
-        return result;
-    }
-
     GamepadView view;
-    Window window {view, options()};
+    Window window {view,
+                   {.title = "Gamepad Demo",
+                    .width = 1180,
+                    .height = 720,
+                    .backgroundColor = background}};
     GameInput input {window};
 };
 } // namespace
+} // namespace GamepadDemoDemo
 
-int main()
+EACP_DEMO(GamepadDemo)
 {
     return Apps::run<GamepadApp>();
 }

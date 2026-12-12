@@ -1,5 +1,9 @@
 #include <eacp/WebView/WebView.h>
 
+#include <Gallery/Demo.h>
+
+namespace SimpleViewDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -22,10 +26,7 @@ struct PopupWindow final
 private:
     WindowOptions makeWindowOptions()
     {
-        auto opts = WindowOptions {};
-        opts.isPrimary = false;
-        opts.onQuit = [this]() { requestClose(); };
-        return opts;
+        return {.isPrimary = false, .onQuit = [this]() { requestClose(); }};
     }
 
     void requestClose()
@@ -67,8 +68,9 @@ struct ParentView final : View
     WebView webView;
     EA::OwnedVector<PopupWindow> popups;
 };
+} // namespace SimpleViewDemo
 
-int main()
+EACP_DEMO(SimpleView)
 {
     return Graphics::runWindowedApp<ParentView>();
 }

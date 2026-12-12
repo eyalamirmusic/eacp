@@ -102,7 +102,7 @@ struct ShaderLibrary::Native
 
         context = &getVulkanContext(device);
 
-        if (!loadPrecompiledOrNeedSource(source, messages))
+        if (loadPrecompiled(source))
             return;
 
         if (source.isCompute())
@@ -182,11 +182,9 @@ struct ShaderLibrary::Native
     }
 
     // Loads every stage's precompiled SPIR-V, for the target this device was
-    // given, when all of them are there, and says whether the source still has
-    // to be compiled: not once they have loaded, and not under the require
-    // flag, which leaves the library invalid instead.
-    bool loadPrecompiledOrNeedSource(const ShaderSource& source,
-                                     CompilationInfo& messages)
+    // given, when all of them are there, and says whether they loaded; when
+    // not, the source is compiled instead.
+    bool loadPrecompiled(const ShaderSource& source)
     {
         const auto key = Precompiled::keyFor(source);
         const auto target = getVulkanShared().getSpirvTarget();
@@ -201,11 +199,16 @@ struct ShaderLibrary::Native
             const auto bytes = Precompiled::find(name);
 
             if (!bytes)
-                return Precompiled::fallBackAfterMiss(name, messages);
+            {
+                Precompiled::reportMissIfDeclared(source, name);
+                return false;
+            }
 
             if (!isSpirvModule(bytes))
-                return Precompiled::fallBackAfterLoadFailure(
-                    name, "it is not a SPIR-V module", messages);
+            {
+                Precompiled::reportMiss(name, "it is not a SPIR-V module");
+                return false;
+            }
 
             modules.add(spirvWordsFrom(bytes));
         }
@@ -220,14 +223,14 @@ struct ShaderLibrary::Native
 
             destroyUnusedModules();
 
-            return Precompiled::fallBackAfterLoadFailure(
+            Precompiled::reportMiss(
                 Precompiled::spirvResourceName(key, target, stage.stage),
-                "vkCreateShaderModule refused it",
-                messages);
+                "vkCreateShaderModule refused it");
+            return false;
         }
 
         precompiled = true;
-        return false;
+        return true;
     }
 
     void compileStage(Spirv::Stage stage,

@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "CpuCrossCheck.h"
 #include "PrecompiledTestBlobs.h"
 
@@ -136,32 +137,18 @@ void crossCheck(OverrideKernel& kernel,
 struct GpuRun
 {
     explicit GpuRun(OverrideKernel& kernel)
-        : input(Device::shared().makeBuffer(
-              inputs().data(), threadCount * 4, BufferUsage::Storage))
-        , output(Device::shared().makeBuffer(threadCount * 4, BufferUsage::Storage))
-        , indices(Device::shared().makeBuffer(threadCount * 4, BufferUsage::Storage))
+        : input(storageBufferOf(inputs()))
+        , output(storageBufferOf(filled(threadCount, sentinel)))
+        , indices(outputBuffer<std::uint32_t>(threadCount))
     {
-        auto fill = Vector<float> {};
-        fill.resize(threadCount, sentinel);
-        output.update(fill.data(), threadCount * 4);
-
         kernel.input = input;
         kernel.output = output;
         kernel.indices = indices;
 
-        auto commands = Device::shared().makeCommandBuffer();
+        dispatchAndWait(kernel, threadCount);
 
-        {
-            auto pass = commands.beginCompute();
-            pass.dispatch(kernel, threadCount);
-        }
-
-        commands.commit();
-
-        floats.resize(threadCount);
-        uints.resize(threadCount);
-        output.read(floats.data(), threadCount * 4);
-        indices.read(uints.data(), threadCount * 4);
+        floats = readBack<float>(output, threadCount);
+        uints = readBack<std::uint32_t>(indices, threadCount);
     }
 
     bool matches(const Expected& expected) const
@@ -190,25 +177,6 @@ struct GpuRun
     Vector<std::uint32_t> uints;
 };
 
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
-struct QuadVertex
-{
-    float position[2];
-};
-
-constexpr QuadVertex quad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 // The vertex stage scales the quad by one override; the fragment stage colours
 // it from three more.
 struct OverrideShader final : ShaderProgram
@@ -216,7 +184,7 @@ struct OverrideShader final : ShaderProgram
     OverrideShader()
     {
         compile();
-        setVertices(quad);
+        setVertices(fullQuad);
     }
 
     void define() override
@@ -235,59 +203,27 @@ struct OverrideShader final : ShaderProgram
     EACP_SHADER()
 };
 
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
 using FloatPixels = Array<float, pixelCount * 4>;
 
 FloatPixels drawFloat(ShaderProgram& program)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::RGBA32Float;
-    descriptor.renderTarget = true;
+    auto descriptor = TextureDescriptor {.width = targetSize,
+                                         .height = targetSize,
+                                         .format = TextureFormat::RGBA32Float,
+                                         .renderTarget = true};
 
     auto target = Device::shared().makeTexture(descriptor);
     auto pixels = FloatPixels {};
-    auto view = FrameRunner {};
 
-    auto drawFrame = [&](Frame& frame)
-    {
-        {
-            auto passDescriptor = RenderPassDescriptor {};
-            passDescriptor.clearColor = Graphics::Color::black();
-
-            auto pass = frame.beginPass(target, passDescriptor);
-            pass.draw(program);
-        }
-
-        frame.flush();
-        target.read(pixels.data());
-    };
-
-    view.draw = drawFrame;
-    view.setBounds({0.f, 0.f, (float) targetSize, (float) targetSize});
-    check(view.renderToImage(1.f).isValid());
+    auto draw = [&](RenderPass& pass) { pass.draw(program); };
+    drawAndReadTarget(target, pixels.data(), draw);
     return pixels;
 }
 
 RenderPipelineDescriptor describeFloatPipeline()
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.sampleCount = 1;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA32Float);
-    return descriptor;
+    return {.colorFormat = pixelFormatFor(TextureFormat::RGBA32Float),
+            .sampleCount = 1};
 }
 
 bool pixelIs(const FloatPixels& pixels, int x, int y, float r, float g, float b)
@@ -297,13 +233,12 @@ bool pixelIs(const FloatPixels& pixels, int x, int y, float r, float g, float b)
            && pixels[at + 3] == 1.f;
 }
 
-// What a build would have embedded, for one case, under the require flag.
+// What a build would have embedded, for one case.
 struct InjectedShaders
 {
     explicit InjectedShaders(const PrecompiledTestBlobs::Resources& resources)
     {
         Precompiled::clearForTesting();
-        Precompiled::setRequiredForTesting(true);
 
         for (const auto& resource: resources)
             Precompiled::setForTesting(resource.name, resource.bytes);
@@ -340,7 +275,7 @@ auto tDefaults = test("OverrideDevice/defaultsApplyWhereNoValueIsGiven") = []
 
 auto tPerSet = test("OverrideDevice/oneLibraryKeepsAPipelinePerValueSet") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto kernel = OverrideKernel {};
@@ -375,7 +310,7 @@ auto tPerSet = test("OverrideDevice/oneLibraryKeepsAPipelinePerValueSet") = []
 
 auto tRefused = test("OverrideDevice/refusedValuesBuildNothingUntilGoodOnes") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto kernel = OverrideKernel {};
@@ -400,7 +335,7 @@ auto tRefused = test("OverrideDevice/refusedValuesBuildNothingUntilGoodOnes") = 
 
 auto tRender = test("OverrideDevice/aRenderProgramTakesItsValuesInBothStages") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto shader = OverrideShader {};
@@ -476,7 +411,7 @@ auto tHalf = test("OverrideDevice/aHalfOverrideReachesTheDevice") = []
 
 auto tPrecompiled = test("OverrideDevice/aPrecompiledKernelSpecialisesAtLoad") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto kernel = OverrideKernel {};

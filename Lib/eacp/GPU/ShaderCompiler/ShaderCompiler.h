@@ -31,6 +31,7 @@
 //           with .dxil
 //   Vulkan  <key>.<target>.vert.spv and .frag.spv, or .comp.spv, for each of
 //           vk11spv13, vk11spv14 and vk13spv16
+// and <keyFor(class name)>.shader for each named shader class with a blob.
 namespace eacp::GPU::ShaderCompiler
 {
 // One set of shaders: shows the visitor every graph in it. The overloads that
@@ -92,7 +93,8 @@ struct Options
 };
 
 // What compile() did. A success deletes every blob-named file in the output
-// directory that `blobs` does not list, so the directory mirrors the manifest.
+// directory that `blobs` and `declarations` do not list, so the directory
+// mirrors the manifest.
 // A compile with an error is a failure, and so is one with a warning under
 // Options::warningsAsErrors: it leaves `error` naming the shader, the target
 // and the compiler's log, removes the manifest and deletes nothing. Every
@@ -103,6 +105,10 @@ struct Report
     bool succeeded() const;
 
     Vector<FilePath> blobs;
+
+    // One <key>.shader per named shader class that produced a blob
+    // (Precompiled::declarationName), listed in the manifest after the blobs.
+    Vector<FilePath> declarations;
     Vector<FilePath> compiled;
     Vector<FilePath> removed;
     std::string error;

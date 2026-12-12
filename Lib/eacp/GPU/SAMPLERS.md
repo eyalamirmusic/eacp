@@ -135,6 +135,11 @@ the same reason a change of texture does. Issuing draws grouped by sampling is
 worth it where it is easy, since alternating between two of them turns a single
 instanced draw into one draw per quad.
 
+A queued quad refers to its texture without retaining it, so the texture has
+to outlive the run: keep it until the pass ends, or `flush()` before it goes
+(a wrapped camera or video frame, say). `drawTexture` and `drawTextureQuad`
+refuse a temporary texture at compile time (`SpriteRenderer.h`).
+
 ## Samplers chosen per bind
 
 Everything above is about shaders built with the codegen layer, and it still

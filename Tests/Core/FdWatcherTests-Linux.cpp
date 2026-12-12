@@ -1,11 +1,11 @@
 #include "Common.h"
+#include "SelfPipe.h"
 
 #include <eacp/Core/Threads/EventLoop-Linux.h>
 
 #include <optional>
 #include <poll.h>
 #include <sys/eventfd.h>
-#include <unistd.h>
 
 using namespace nano;
 
@@ -19,58 +19,10 @@ constexpr auto watchTimeout = eacp::Time::MS {2000};
 // Long enough for a pump that was going to call back to have done so.
 constexpr auto quietPeriod = eacp::Time::MS {100};
 
-// What a plugin's display connection is to a host's IRunLoop.
-struct WatchedPipe
-{
-    WatchedPipe()
-    {
-        auto created = ::pipe(fds);
-        (void) created;
-    }
-
-    ~WatchedPipe()
-    {
-        closeReadEnd();
-        closeWriteEnd();
-    }
-
-    void poke() const
-    {
-        char byte = 1;
-        auto written = ::write(fds[1], &byte, 1);
-        (void) written;
-    }
-
-    void drain() const
-    {
-        char buffer[16];
-        auto got = ::read(fds[0], buffer, sizeof(buffer));
-        (void) got;
-    }
-
-    void closeReadEnd()
-    {
-        if (fds[0] >= 0)
-            ::close(fds[0]);
-        fds[0] = -1;
-    }
-
-    void closeWriteEnd()
-    {
-        if (fds[1] >= 0)
-            ::close(fds[1]);
-        fds[1] = -1;
-    }
-
-    int readFd() const { return fds[0]; }
-
-    int fds[2] {-1, -1};
-};
-
 auto tReadableCallsBackOnTheLoopThread =
     test("FdWatcher/readableCallsBackOnTheLoopThread") = []
 {
-    auto pipe = WatchedPipe {};
+    auto pipe = SelfPipe {};
     auto calls = 0;
     auto onLoopThread = false;
 
@@ -101,7 +53,7 @@ auto tReadableCallsBackOnTheLoopThread =
 auto tNothingReadableCallsNothing =
     test("FdWatcher/nothingReadableCallsNothing") = []
 {
-    auto pipe = WatchedPipe {};
+    auto pipe = SelfPipe {};
     auto calls = 0;
 
     auto watcher = FdWatcher {pipe.readFd(), [&] { ++calls; }};
@@ -114,7 +66,7 @@ auto tNothingReadableCallsNothing =
 auto tDestroyedWatcherStopsFiring =
     test("FdWatcher/destroyedWatcherStopsFiring") = []
 {
-    auto pipe = WatchedPipe {};
+    auto pipe = SelfPipe {};
     auto calls = 0;
 
     auto watcher = std::optional<FdWatcher> {};
@@ -142,7 +94,7 @@ auto tDestroyedWatcherStopsFiring =
 auto tWatchersOnOneFdAreIndependent =
     test("FdWatcher/watchersOnOneFdAreIndependent") = []
 {
-    auto pipe = WatchedPipe {};
+    auto pipe = SelfPipe {};
     auto first = 0;
     auto second = 0;
 
@@ -176,7 +128,7 @@ auto tWatchersOnOneFdAreIndependent =
 auto tLoopSourceAndWatcherShareAnFd =
     test("FdWatcher/loopSourceAndWatcherShareAnFd") = []
 {
-    auto pipe = WatchedPipe {};
+    auto pipe = SelfPipe {};
     auto sourceCalls = 0;
     auto watcherCalls = 0;
 
@@ -219,7 +171,7 @@ auto tLoopSourceAndWatcherShareAnFd =
 auto tACallbackCanDestroyItsOwnWatcher =
     test("FdWatcher/aCallbackCanDestroyItsOwnWatcher") = []
 {
-    auto pipe = WatchedPipe {};
+    auto pipe = SelfPipe {};
     auto calls = 0;
 
     auto watcher = std::optional<FdWatcher> {};
@@ -245,7 +197,7 @@ auto tACallbackCanDestroyItsOwnWatcher =
 auto tAWatcherDestroyedEarlierInThePumpIsNotCalled =
     test("FdWatcher/aWatcherDestroyedEarlierInThePumpIsNotCalled") = []
 {
-    auto pipe = WatchedPipe {};
+    auto pipe = SelfPipe {};
     auto calls = 0;
 
     auto first = std::optional<FdWatcher> {};
@@ -277,25 +229,21 @@ auto tAWatcherDestroyedEarlierInThePumpIsNotCalled =
 
 auto tAnEventFdIsWatchedToo = test("FdWatcher/anEventFdIsWatchedToo") = []
 {
-    auto fd = ::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-    check(fd >= 0);
+    auto fd = eacp::Posix::UniqueFd {::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC)};
+    check(fd.isValid());
 
     auto calls = 0;
 
-    {
-        auto watcher = FdWatcher {fd,
-                                  [&]
-                                  {
-                                      ++calls;
-                                      auto value = eventfd_t {};
-                                      ::eventfd_read(fd, &value);
-                                  }};
+    auto watcher = FdWatcher {fd.get(),
+                              [&]
+                              {
+                                  ++calls;
+                                  auto value = eventfd_t {};
+                                  ::eventfd_read(fd.get(), &value);
+                              }};
 
-        ::eventfd_write(fd, 1);
-        runEventLoopUntil([&] { return calls > 0; }, watchTimeout);
-    }
-
-    ::close(fd);
+    ::eventfd_write(fd.get(), 1);
+    runEventLoopUntil([&] { return calls > 0; }, watchTimeout);
 
     check(calls == 1);
 };
@@ -304,7 +252,7 @@ auto tAnEventFdIsWatchedToo = test("FdWatcher/anEventFdIsWatchedToo") = []
 // handler is what has to notice.
 auto tAHangUpCallsBack = test("FdWatcher/aHangUpCallsBack") = []
 {
-    auto pipe = WatchedPipe {};
+    auto pipe = SelfPipe {};
     auto calls = 0;
 
     auto watcher = std::optional<FdWatcher> {};

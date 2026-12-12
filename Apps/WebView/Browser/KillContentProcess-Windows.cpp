@@ -1,10 +1,11 @@
 #include "KillContentProcess.h"
 
+#include <eacp/Core/Utils/UniqueHandle-Windows.h>
 #include <eacp/WebView/WebView/WebViewPlatform-Windows.h>
 
 #include <wrl.h>
 
-namespace KillContentProcessWindows
+namespace BrowserDemo::KillContentProcessWindows
 {
 using Microsoft::WRL::ComPtr;
 
@@ -58,13 +59,11 @@ void terminateProcess(ICoreWebView2ProcessExtendedInfo* process)
     info->get_ProcessId(&processId);
 
     auto windowsProcessId = static_cast<DWORD>(processId);
-    auto handle = OpenProcess(PROCESS_TERMINATE, FALSE, windowsProcessId);
+    auto handle = eacp::Windows::UniqueHandle {
+        OpenProcess(PROCESS_TERMINATE, FALSE, windowsProcessId)};
 
-    if (handle == nullptr)
-        return;
-
-    TerminateProcess(handle, killedProcessExitCode);
-    CloseHandle(handle);
+    if (handle)
+        TerminateProcess(handle.get(), killedProcessExitCode);
 }
 
 void terminateRendererOfFrame(ICoreWebView2ProcessExtendedInfoCollection* processes,
@@ -109,11 +108,11 @@ ComPtr<ICoreWebView2Environment13> getEnvironment(ICoreWebView2* webView)
 
     return environmentWithProcesses;
 }
-} // namespace KillContentProcessWindows
+} // namespace BrowserDemo::KillContentProcessWindows
 
 // Finds the renderer through WebView2's own process list: the one running the
 // view's main frame. Asynchronous, so the kill lands on a later loop turn.
-void killContentProcess(eacp::Graphics::WebView& webView)
+void BrowserDemo::killContentProcess(eacp::Graphics::WebView& webView)
 {
     using namespace KillContentProcessWindows;
 

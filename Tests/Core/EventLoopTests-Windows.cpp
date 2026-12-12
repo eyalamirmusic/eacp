@@ -11,12 +11,10 @@
 // control run LoopExitHarness as a child.
 
 #include "Common.h"
+#include "ProcessThreads-Windows.h"
 
-#include <eacp/Core/Utils/WinInclude.h>
-
+#include <chrono>
 #include <cstdio>
-
-#include <tlhelp32.h>
 
 using namespace nano;
 
@@ -32,30 +30,6 @@ constexpr auto otherCopyClassName = L"EACPEventLoopTestOtherCopyWindow";
 auto runPendingReceived = 0;
 
 constexpr auto repeatedRunForPasses = 20;
-
-int countThreadsInThisProcess()
-{
-    auto snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-    if (snapshot == INVALID_HANDLE_VALUE)
-        return -1;
-
-    auto entry = THREADENTRY32 {};
-    entry.dwSize = sizeof(entry);
-    auto self = GetCurrentProcessId();
-    auto threadCount = 0;
-
-    if (Thread32First(snapshot, &entry))
-    {
-        do
-        {
-            if (entry.th32OwnerProcessID == self)
-                ++threadCount;
-        } while (Thread32Next(snapshot, &entry));
-    }
-
-    CloseHandle(snapshot);
-    return threadCount;
-}
 
 // Each watchdog install opens the parent's process handle, so a second one
 // shows here even though a thread-pool wait starts no thread.
@@ -147,13 +121,13 @@ auto tRepeatedRunForInstallsOneParentDeathWatchdog =
     test("EventLoop/Windows/repeatedRunForInstallsOneParentWatch") = []
 {
     eacp::Threads::getEventLoop().runFor(eacp::Time::MS {0});
-    auto threadsAfterFirstPass = countThreadsInThisProcess();
+    auto threadsAfterFirstPass = threadsOfThisProcess().size();
     auto handlesAfterFirstPass = countHandlesInThisProcess();
 
     for (auto pass = 0; pass < repeatedRunForPasses; ++pass)
         eacp::Threads::getEventLoop().runFor(eacp::Time::MS {0});
 
-    check(countThreadsInThisProcess() == threadsAfterFirstPass);
+    check(threadsOfThisProcess().size() == threadsAfterFirstPass);
     check(countHandlesInThisProcess() == handlesAfterFirstPass);
 };
 
@@ -162,13 +136,13 @@ namespace
 int runtimeThreadsLeftByLoopExitHarness(const std::string& mode)
 {
     auto result = eacp::Processes::run(EACP_LOOP_EXIT_HARNESS, {mode});
-    auto prefix = std::string {"runtime threads left: "};
-    auto at = result.output.find(prefix);
+    auto prefix = std::string_view {"runtime threads left: "};
+    auto line = eacp::Strings::lineContaining(result.output, prefix);
 
-    if (!result.exited || result.exitCode != 0 || at == std::string::npos)
+    if (!result.exited || result.exitCode != 0 || !line.starts_with(prefix))
         return -1;
 
-    return std::stoi(result.output.substr(at + prefix.size()));
+    return eacp::Strings::parseIntOr(line.substr(prefix.size()), -1);
 }
 } // namespace
 
@@ -189,14 +163,15 @@ constexpr auto parentDeathQuitBudget = eacp::Time::MS {2000};
 
 DWORD childIdIn(const std::string& output)
 {
-    auto prefix = std::string {"child "};
-    auto at = output.find(prefix);
-    auto end = output.find('\n', at);
+    // Whole lines only: one the harness is still writing has no '\n' yet.
+    auto wholeLines = std::string_view {output}.substr(0, output.rfind('\n') + 1);
+    auto words = eacp::Strings::split(
+        eacp::Strings::lineContaining(wholeLines, "child "), ' ');
 
-    if (at == std::string::npos || end == std::string::npos)
+    if (words.size() != 2)
         return 0;
 
-    return (DWORD) std::stoul(output.substr(at + prefix.size()));
+    return eacp::Strings::parseOr<DWORD>(words[1], 0);
 }
 
 DWORD waitForChildId(eacp::Processes::Process& parent)
@@ -224,15 +199,15 @@ struct HandleCounts
 HandleCounts handlesAcrossDetachInLoopExitHarness()
 {
     auto result = eacp::Processes::run(EACP_LOOP_EXIT_HARNESS, {"detach"});
-    auto counts = HandleCounts {};
+    auto line = eacp::Strings::lineContaining(result.output, "handles watching ");
+    auto words = eacp::Strings::split(line, ' ');
 
-    sscanf_s(result.output.c_str(),
-             "handles watching %d detached %d again %d",
-             &counts.watching,
-             &counts.detached,
-             &counts.again);
+    if (words.size() != 7)
+        return {};
 
-    return counts;
+    return {eacp::Strings::parseOr(words[2], 0),
+            eacp::Strings::parseOr(words[4], 0),
+            eacp::Strings::parseOr(words[6], 0)};
 }
 } // namespace
 
@@ -247,27 +222,26 @@ auto tLoopQuitsWhenItsParentExits =
     auto childId = waitForChildId(parent);
     check(childId != 0, parent.output());
 
-    auto child = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
-                                 | PROCESS_TERMINATE,
-                             FALSE,
-                             childId);
-    check(child != nullptr);
+    auto child = eacp::Windows::UniqueHandle {OpenProcess(
+        SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
+        FALSE,
+        childId)};
+    check(child.isValid());
 
     parent.closeInput();
     check(parent.wait() == 0);
 
-    if (child == nullptr)
+    if (!child)
         return;
 
-    auto quit = WaitForSingleObject(child, (DWORD) parentDeathQuitBudget.count)
+    auto quit = WaitForSingleObject(child.get(), (DWORD) parentDeathQuitBudget.count)
                 == WAIT_OBJECT_0;
 
     if (!quit)
-        TerminateProcess(child, 1);
+        TerminateProcess(child.get(), 1);
 
     auto exitCode = DWORD {};
-    GetExitCodeProcess(child, &exitCode);
-    CloseHandle(child);
+    GetExitCodeProcess(child.get(), &exitCode);
 
     check(quit);
     check(exitCode == harnessQuitExitCode);

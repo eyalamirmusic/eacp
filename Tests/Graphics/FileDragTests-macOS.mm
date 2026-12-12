@@ -2,6 +2,7 @@
 #import <objc/runtime.h>
 
 #include "Common.h"
+#include "CommonApple.h"
 
 #include <eacp/Graphics/View/FileDragOut-macOS.h>
 
@@ -12,14 +13,9 @@ namespace FileDragTests
 {
 namespace
 {
-NSView* nativeViewOf(View& view)
-{
-    return (__bridge NSView*) view.getHandle();
-}
-
 id<NSDraggingSource> sourceOf(View& view)
 {
-    return (id<NSDraggingSource>) nativeViewOf(view);
+    return (id<NSDraggingSource>) nsViewOf(view);
 }
 
 NSDraggingSession* noSession()
@@ -31,7 +27,7 @@ NSDraggingSession* noSession()
 auto tNativeViewIsADraggingSource = test("FileDrag/theNativeViewIsADraggingSource") = []
 {
     auto view = View {};
-    auto* native = nativeViewOf(view);
+    auto* native = nsViewOf(view);
 
     check([native conformsToProtocol:@protocol(NSDraggingSource)]);
     check([native respondsToSelector:@selector(draggingSession:
@@ -65,7 +61,7 @@ auto tItemsCarryTheFiles = test("FileDrag/itemsAreFileURLsFannedOutFromTheAnchor
     view.setBounds({0.f, 0.f, 200.f, 200.f});
 
     auto items = makeFileDraggingItems(
-        nativeViewOf(view), NSMakePoint(100, 100), {"/tmp/a.mid", "/tmp/b.mid"});
+        nsViewOf(view), NSMakePoint(100, 100), {"/tmp/a.mid", "/tmp/b.mid"});
 
     check(items.count == 2);
 
@@ -90,7 +86,7 @@ auto tCustomImage = test("FileDrag/aDragImageIsSizedInPoints") = []
     view.setBounds({0.f, 0.f, 200.f, 200.f});
 
     auto items = makeFileDraggingItems(
-        nativeViewOf(view), NSMakePoint(50, 60), {"/tmp/a.mid"}, Image {40, 20}, 2.f);
+        nsViewOf(view), NSMakePoint(50, 60), {"/tmp/a.mid"}, Image {40, 20}, 2.f);
 
     check(items.count == 1);
 

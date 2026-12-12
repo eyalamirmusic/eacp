@@ -19,20 +19,6 @@ namespace TextureArrayTests
 {
 namespace
 {
-struct PositionVertex
-{
-    float position[2];
-};
-
-constexpr PositionVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 struct Dialects
 {
     std::string mslDeclaration;
@@ -41,6 +27,8 @@ struct Dialects
     std::string hlslSample;
     std::string glslDeclaration;
     std::string glslSample;
+    std::string wgslDeclaration;
+    std::string wgslSample;
     bool samplesCubeDirections = false;
 };
 
@@ -163,6 +151,34 @@ void main()
 )";
 }
 
+std::string wgslColumns(const Dialects& dialects)
+{
+    return R"(
+@group(0) @binding(17) var image: )"
+           + dialects.wgslDeclaration + R"(;
+@group(0) @binding(33) var imageSampler: sampler;
+)"
+           + declareDirectionsWhereSampled(
+               dialects,
+               "var<private> directions: array<vec3f, 6> = array<vec3f, 6>(\n"
+               "    vec3f(1.0, 0.0, 0.0), vec3f(-1.0, 0.0, 0.0),\n"
+               "    vec3f(0.0, 1.0, 0.0), vec3f(0.0, -1.0, 0.0),\n"
+               "    vec3f(0.0, 0.0, 1.0), vec3f(0.0, 0.0, -1.0));\n")
+           + R"(
+@vertex fn vertexMain(@location(0) position: vec2f) -> @builtin(position) vec4f
+{
+    return vec4f(position, 0.0, 1.0);
+}
+
+@fragment fn fragmentMain(@builtin(position) position: vec4f) -> @location(0) vec4f
+{
+    let column = u32(position.x);
+    return )"
+           + dialects.wgslSample + R"(;
+}
+)";
+}
+
 Dialects arrayDialects()
 {
     return {"texture2d_array<float>",
@@ -170,19 +186,24 @@ Dialects arrayDialects()
             "Texture2DArray<float4>",
             "image.Sample(imageSampler, float3(0.5, 0.5, column))",
             "sampler2DArray",
-            "texture(image, vec3(0.5, 0.5, float(column)))"};
+            "texture(image, vec3(0.5, 0.5, float(column)))",
+            "texture_2d_array<f32>",
+            "textureSample(image, imageSampler, vec2f(0.5), column)"};
 }
 
 Dialects volumeDialects(int depth)
 {
-    const auto w = "(float(column) + 0.5) / " + std::to_string(depth) + ".0";
+    const auto w = Strings::format("(float(column) + 0.5) / {}.0", depth);
+    const auto wgslW = Strings::format("(f32(column) + 0.5) / {}.0", depth);
 
     return {"texture3d<float>",
             "image.sample(imageSampler, float3(0.5, 0.5, " + w + "))",
             "Texture3D<float4>",
             "image.Sample(imageSampler, float3(0.5, 0.5, " + w + "))",
             "sampler3D",
-            "texture(image, vec3(0.5, 0.5, " + w + "))"};
+            "texture(image, vec3(0.5, 0.5, " + w + "))",
+            "texture_3d<f32>",
+            "textureSample(image, imageSampler, vec3f(0.5, 0.5, " + wgslW + "))"};
 }
 
 Dialects cubeArrayDialects()
@@ -194,45 +215,27 @@ Dialects cubeArrayDialects()
             "uint(column) / 6u))",
             "samplerCubeArray",
             "texture(image, vec4(directions[column % 6u], float(column / 6u)))",
+            "texture_cube_array<f32>",
+            "textureSample(image, imageSampler, directions[column % 6u], "
+            "column / 6u)",
             true};
 }
 
 ShaderLibrary makeColumnsLibrary(const Dialects& dialects)
 {
-    auto source = nativeShaderSource(
-        mslColumns(dialects), hlslColumns(dialects), glslColumns(dialects));
+    auto source = nativeShaderSource(mslColumns(dialects),
+                                     hlslColumns(dialects),
+                                     glslColumns(dialects),
+                                     wgslColumns(dialects));
 
     return Device::shared().makeShaderLibrary(
         source.withVertex("vertexMain").withFragment("fragmentMain"));
 }
 
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void runFrame(std::function<void(Frame&)> draw)
-{
-    auto view = FrameRunner {};
-    view.draw = std::move(draw);
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-    view.renderToImage(1.f);
-}
-
 Texture makeTarget(int width, int height = 1)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = width;
-    descriptor.height = height;
-    descriptor.renderTarget = true;
+    auto descriptor =
+        TextureDescriptor {.width = width, .height = height, .renderTarget = true};
     return Device::shared().makeTexture(descriptor);
 }
 
@@ -250,11 +253,11 @@ Vector<std::uint32_t>
 {
     auto library = makeColumnsLibrary(dialects);
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
+    auto descriptor = RenderPipelineDescriptor {
+        .library = &library,
+        .colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm)};
     descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
-    descriptor.vertexLayout.stride = sizeof(PositionVertex);
+    descriptor.vertexLayout.stride = sizeof(QuadVertex);
 
     auto pipeline = Device::shared().makeRenderPipeline(descriptor);
     auto vertices = Device::shared().makeBuffer(fullQuad);
@@ -288,16 +291,6 @@ std::uint32_t sliceColor(int slice)
     return texelValue(slice, 0, 0);
 }
 
-Vector<std::uint32_t> filled(int count, std::uint32_t value)
-{
-    auto values = Vector<std::uint32_t> {};
-
-    for (auto index = 0; index < count; ++index)
-        values.add(value);
-
-    return values;
-}
-
 Vector<std::uint32_t> levelTexels(int slice, int level, int count)
 {
     auto values = Vector<std::uint32_t> {};
@@ -308,16 +301,11 @@ Vector<std::uint32_t> levelTexels(int slice, int level, int count)
     return values;
 }
 
-int extent(int size, int level)
-{
-    return std::max(1, size >> level);
-}
-
 Vector<std::uint32_t> readLevel(const Texture& texture, int level, int slice)
 {
-    const auto width = extent(texture.width(), level);
-    const auto height = extent(texture.height(), level);
-    const auto depth = extent(texture.volumeDepth(), level);
+    const auto width = mipExtent(texture.width(), level);
+    const auto height = mipExtent(texture.height(), level);
+    const auto depth = mipExtent(texture.volumeDepth(), level);
 
     auto values = Vector<std::uint32_t> {};
     values.resize((std::size_t) (width * height * depth));
@@ -346,7 +334,7 @@ Vector<std::uint32_t> packedChains(int slices, int size, int levels)
     for (auto slice = 0; slice < slices; ++slice)
         for (auto level = 0; level < levels; ++level)
         {
-            const auto count = extent(size, level) * extent(size, level);
+            const auto count = mipExtent(size, level) * mipExtent(size, level);
 
             for (const auto value: levelTexels(slice, level, count))
                 values.add(value);
@@ -357,18 +345,11 @@ Vector<std::uint32_t> packedChains(int slices, int size, int levels)
 
 TextureDescriptor describe(TextureType kind, int size, int layers = 1, int depth = 1)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = size;
-    descriptor.height = size;
-    descriptor.kind = kind;
-    descriptor.arrayLength = layers;
-    descriptor.volumeDepth = depth;
-    return descriptor;
-}
-
-bool canTest()
-{
-    return Device::shared().isValid();
+    return {.width = size,
+            .height = size,
+            .kind = kind,
+            .arrayLength = layers,
+            .volumeDepth = depth};
 }
 } // namespace
 
@@ -392,7 +373,7 @@ auto tArrayLimits = test("TextureArray/theDeviceReportsItsLimits") = []
 
 auto tArrayLayers = test("TextureArray/eachLayerSamplesItsOwnPixels") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     constexpr auto layers = 4;
@@ -416,7 +397,7 @@ auto tArrayLayers = test("TextureArray/eachLayerSamplesItsOwnPixels") = []
 
 auto tVolumeSamples = test("TextureArray/aVolumeSamplesAlongZ") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     constexpr auto depth = 4;
@@ -439,7 +420,7 @@ auto tVolumeSamples = test("TextureArray/aVolumeSamplesAlongZ") = []
 
 auto tCubeArray = test("TextureArray/aCubeArraySamplesEachCubeAndFace") = []
 {
-    if (!canTest() || !Device::shared().supportsCubeArrays())
+    if (!hasDevice() || !Device::shared().supportsCubeArrays())
         return;
 
     constexpr auto cubes = 2;
@@ -461,7 +442,7 @@ auto tCubeArray = test("TextureArray/aCubeArraySamplesEachCubeAndFace") = []
 
 auto tCubeChain = test("TextureArray/aCubeTakesTheCallersChain") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     constexpr auto size = 4;
@@ -482,22 +463,19 @@ auto tCubeChain = test("TextureArray/aCubeTakesTheCallersChain") = []
     for (auto face = 0; face < 6; ++face)
         for (auto level = 0; level < levels; ++level)
         {
-            const auto count = extent(size, level) * extent(size, level);
+            const auto count = mipExtent(size, level) * mipExtent(size, level);
             check(readLevel(cube, level, face) == levelTexels(face, level, count));
         }
 };
 
 auto tLegacyCubeFlag = test("TextureArray/theCubeFlagIsTheCubeType") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     static const auto pixels = solidSlices(6, 1);
 
-    auto flag = TextureDescriptor {};
-    flag.width = 1;
-    flag.height = 1;
-    flag.cube = true;
+    auto flag = TextureDescriptor {.width = 1, .height = 1, .cube = true};
 
     auto cube = Device::shared().makeTexture(flag, pixels.data());
 
@@ -511,7 +489,7 @@ auto tLegacyCubeFlag = test("TextureArray/theCubeFlagIsTheCubeType") = []
 
 auto tSubresources = test("TextureArray/subresourcesFillEveryLevelOfEveryLayer") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     constexpr auto size = 8;
@@ -527,7 +505,7 @@ auto tSubresources = test("TextureArray/subresourcesFillEveryLevelOfEveryLayer")
     for (auto layer = 0; layer < layers; ++layer)
         for (auto level = 0; level < levels; ++level)
             storage.add(levelTexels(
-                layer, level, extent(size, level) * extent(size, level)));
+                layer, level, mipExtent(size, level) * mipExtent(size, level)));
 
     for (auto layer = 0; layer < layers; ++layer)
         for (auto level = 0; level < levels; ++level)
@@ -555,7 +533,7 @@ auto tSubresources = test("TextureArray/subresourcesFillEveryLevelOfEveryLayer")
 auto tBuiltChains =
     test("TextureArray/mipmappedSubresourcesBuildEachLayersChain") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     constexpr auto layers = 2;
@@ -583,7 +561,7 @@ auto tBuiltChains =
 
 auto tUpdateOneLevel = test("TextureArray/updateReachesLevelTwoOfLayerThree") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     constexpr auto size = 8;
@@ -639,7 +617,7 @@ auto tUpdateOneLevel = test("TextureArray/updateReachesLevelTwoOfLayerThree") = 
 
 auto tVolumeBox = test("TextureArray/aVolumeUpdatesAndReadsABoxOfImages") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     constexpr auto size = 4;
@@ -686,7 +664,7 @@ auto tVolumeBox = test("TextureArray/aVolumeUpdatesAndReadsABoxOfImages") = []
 
 auto tTargetUpload = test("TextureArray/aRenderTargetArrayTakesAnUpload") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto descriptor = describe(TextureType::TwoDArray, 2, 2);
@@ -708,7 +686,7 @@ auto tTargetUpload = test("TextureArray/aRenderTargetArrayTakesAnUpload") = []
 
 auto tArrayRefusals = test("TextureArray/refusesWhatItCannotMean") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     static const auto pixels = solidSlices(64, 16);

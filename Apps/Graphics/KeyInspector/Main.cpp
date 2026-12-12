@@ -1,5 +1,8 @@
 #include <eacp/Core/App/Clipboard.h>
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/UI/UI.h>
+
+#include <Gallery/Demo.h>
 
 #include <string>
 
@@ -14,6 +17,8 @@
 // Cmd+C copies the log, Cmd+V pastes the clipboard into it, so the round trip
 // is exercised by hand as well as by the tests.
 
+namespace KeyInspectorDemo
+{
 using namespace eacp;
 
 namespace
@@ -66,7 +71,7 @@ std::string nameFor(std::uint16_t code)
         if (named.code == code)
             return named.name;
 
-    return "code " + std::to_string(code);
+    return Strings::format("code {}", code);
 }
 
 std::string modifiersOf(const Graphics::ModifierKeys& modifiers)
@@ -103,7 +108,7 @@ std::string printable(const std::string& text)
     for (const auto character: text)
     {
         if (static_cast<unsigned char>(character) < 0x20)
-            result += "\\x" + std::to_string(static_cast<int>(character));
+            result += "\\x" + Strings::formatHex(character);
         else
             result += character;
     }
@@ -132,12 +137,8 @@ struct InspectorContent final : UI::Component
     {
         if (event.modifiers.command && event.charactersIgnoringModifiers == "c")
         {
-            auto joined = std::string {};
-
-            for (const auto& row: rows)
-                joined += row + "\n";
-
-            const auto copied = Clipboard::copyText(joined);
+            const auto copied =
+                Clipboard::copyText(Strings::join(rows, "\n") + "\n");
             add(copied ? "-- copied the log to the clipboard" : "-- copy failed");
 
             return true;
@@ -154,8 +155,9 @@ struct InspectorContent final : UI::Component
             }
 
             const auto text = Clipboard::getText();
-            add("-- pasted " + std::to_string(text.size()) + " bytes: \""
-                + printable(text.substr(0, 40)) + "\"");
+            add(Strings::format("-- pasted {} bytes: \"{}\"",
+                                text.size(),
+                                printable(text.substr(0, 40))));
 
             return true;
         }
@@ -204,33 +206,23 @@ struct InspectorContent final : UI::Component
     Vector<std::string> rows;
 };
 
-struct InspectorHost final : UI::ComponentHost
+struct InspectorHost final : UI::HostFor<InspectorContent>
 {
     InspectorHost()
+        : HostFor({.background = backgroundColour, .focusRoot = true})
     {
-        setBackgroundColour(backgroundColour);
-
         // Tab is a key to report like any other here, not a way out of the one
         // component in the tree.
         setTabMovesFocus(false);
-
-        setRootComponent(content);
-        content.grabKeyboardFocus();
     }
-
-    InspectorContent content;
 };
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-
-    options.width = 720;
-    options.height = 460;
-    options.title = "Key Inspector";
-    options.backgroundColor = backgroundColour;
-
-    return options;
+    return {.title = "Key Inspector",
+            .width = 720,
+            .height = 460,
+            .backgroundColor = backgroundColour};
 }
 
 struct KeyInspectorApp
@@ -247,8 +239,9 @@ struct KeyInspectorApp
     Graphics::Window window {host, windowOptions()};
 };
 } // namespace
+} // namespace KeyInspectorDemo
 
-int main()
+EACP_DEMO(KeyInspector)
 {
     return eacp::Apps::run<KeyInspectorApp>();
 }

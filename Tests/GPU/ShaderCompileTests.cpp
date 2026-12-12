@@ -196,9 +196,8 @@ auto tCodegenCompiles = test("GPU/codegenCompiles") = []
     auto library = device.makeShaderLibrary(shader.source);
     check(library.isValid());
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.vertexLayout = shader.vertexLayout;
+    auto descriptor = RenderPipelineDescriptor {.library = &library,
+                                                .vertexLayout = shader.vertexLayout};
 
     auto pipeline = device.makeRenderPipeline(descriptor);
     check(pipeline.isValid());
@@ -262,9 +261,8 @@ auto tCodegenMixedConstructors = test("GPU/codegenMixedConstructors") = []
     auto library = device.makeShaderLibrary(shader.source);
     check(library.isValid());
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.vertexLayout = shader.vertexLayout;
+    auto descriptor = RenderPipelineDescriptor {.library = &library,
+                                                .vertexLayout = shader.vertexLayout};
 
     auto pipeline = device.makeRenderPipeline(descriptor);
     check(pipeline.isValid());
@@ -305,9 +303,8 @@ auto tCodegenMatrixTransposeCompiles =
     auto library = device.makeShaderLibrary(shader.source);
     check(library.isValid());
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.vertexLayout = shader.vertexLayout;
+    auto descriptor = RenderPipelineDescriptor {.library = &library,
+                                                .vertexLayout = shader.vertexLayout};
 
     check(device.makeRenderPipeline(descriptor).isValid());
 };
@@ -345,9 +342,8 @@ auto tCodegenLiteralArgumentsCompile =
     auto library = device.makeShaderLibrary(shader.source);
     check(library.isValid());
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.vertexLayout = shader.vertexLayout;
+    auto descriptor = RenderPipelineDescriptor {.library = &library,
+                                                .vertexLayout = shader.vertexLayout};
 
     check(device.makeRenderPipeline(descriptor).isValid());
 };
@@ -403,9 +399,8 @@ auto tCodegenControlFlowCompiles = test("GPU/codegenControlFlowCompiles") = []
     auto library = device.makeShaderLibrary(shader.source);
     check(library.isValid());
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.vertexLayout = shader.vertexLayout;
+    auto descriptor = RenderPipelineDescriptor {.library = &library,
+                                                .vertexLayout = shader.vertexLayout};
 
     auto pipeline = device.makeRenderPipeline(descriptor);
     check(pipeline.isValid());
@@ -446,9 +441,8 @@ auto tCodegenIntrinsicsCompile = test("GPU/codegenIntrinsicsCompile") = []
     auto library = device.makeShaderLibrary(shader.source);
     check(library.isValid());
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.vertexLayout = shader.vertexLayout;
+    auto descriptor = RenderPipelineDescriptor {.library = &library,
+                                                .vertexLayout = shader.vertexLayout};
 
     auto pipeline = device.makeRenderPipeline(descriptor);
     check(pipeline.isValid());
@@ -490,9 +484,8 @@ auto tCodegenTranscendentalsCompile = test("GPU/codegenTranscendentalsCompile") 
     auto library = device.makeShaderLibrary(shader.source);
     check(library.isValid());
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.vertexLayout = shader.vertexLayout;
+    auto descriptor = RenderPipelineDescriptor {.library = &library,
+                                                .vertexLayout = shader.vertexLayout};
 
     auto pipeline = device.makeRenderPipeline(descriptor);
     check(pipeline.isValid());
@@ -519,9 +512,8 @@ auto tCodegenFragmentUniformCompiles =
     auto library = device.makeShaderLibrary(shader.source);
     check(library.isValid());
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.vertexLayout = shader.vertexLayout;
+    auto descriptor = RenderPipelineDescriptor {.library = &library,
+                                                .vertexLayout = shader.vertexLayout};
 
     auto pipeline = device.makeRenderPipeline(descriptor);
     check(pipeline.isValid());
@@ -539,9 +531,8 @@ auto tCodegenTextureCompiles = test("GPU/codegenTextureCompiles") = []
     auto library = device.makeShaderLibrary(shader.source);
     check(library.isValid());
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.vertexLayout = shader.vertexLayout;
+    auto descriptor = RenderPipelineDescriptor {.library = &library,
+                                                .vertexLayout = shader.vertexLayout};
 
     auto pipeline = device.makeRenderPipeline(descriptor);
     check(pipeline.isValid());
@@ -663,9 +654,8 @@ auto tCodegenIntegersCompile = test("GPU/codegenIntegersCompile") = []
     auto library = device.makeShaderLibrary(shader.source);
     check(library.isValid());
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.vertexLayout = shader.vertexLayout;
+    auto descriptor = RenderPipelineDescriptor {.library = &library,
+                                                .vertexLayout = shader.vertexLayout};
 
     auto pipeline = device.makeRenderPipeline(descriptor);
     check(pipeline.isValid());
@@ -706,9 +696,8 @@ auto tCodegenVectorTypesCompile = test("GPU/codegenVectorTypesCompile") = []
     auto library = device.makeShaderLibrary(shader.source);
     check(library.isValid());
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.vertexLayout = shader.vertexLayout;
+    auto descriptor = RenderPipelineDescriptor {.library = &library,
+                                                .vertexLayout = shader.vertexLayout};
 
     auto pipeline = device.makeRenderPipeline(descriptor);
     check(pipeline.isValid());
@@ -726,9 +715,8 @@ auto tCodegenUniformCompiles = test("GPU/codegenUniformCompiles") = []
     auto library = device.makeShaderLibrary(shader.source);
     check(library.isValid());
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.vertexLayout = shader.vertexLayout;
+    auto descriptor = RenderPipelineDescriptor {.library = &library,
+                                                .vertexLayout = shader.vertexLayout};
 
     auto pipeline = device.makeRenderPipeline(descriptor);
     check(pipeline.isValid());

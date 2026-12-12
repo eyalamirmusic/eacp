@@ -1,5 +1,7 @@
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <string>
 
 // One Graphics::MenuBar handed to setApplicationMenuBar, and the state its
@@ -12,6 +14,8 @@
 // Show Grid ticks as the grid comes and goes. Each shortcut (Ctrl+I, Ctrl+G,
 // Ctrl+Q on Linux and Windows; Cmd on macOS) does what its item does.
 
+namespace MenuBarDemoDemo
+{
 using namespace eacp;
 
 namespace
@@ -36,8 +40,8 @@ struct Content final : UI::Component
 
     void refresh()
     {
-        counter.setText("Counter: " + std::to_string(state.counter) + "  (step "
-                        + std::to_string(state.step) + ")");
+        counter.setText(
+            Strings::format("Counter: {}  (step {})", state.counter, state.step));
         command.setText("Last command: " + state.lastCommand);
         repaint();
     }
@@ -77,37 +81,23 @@ struct Content final : UI::Component
     UI::Label hint {"Ctrl+I counts, Ctrl+G toggles the grid"};
 };
 
-struct DemoHost final : UI::ComponentHost
-{
-    DemoHost()
-    {
-        setFontPointSize(13.f);
-        setRootComponent(content);
-        content.refresh();
-    }
-
-    DemoState state;
-    Content content {state};
-};
-
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 640;
-    options.height = 400;
-    options.title = "eacp UI - menu bar";
-
-    return options;
+    return {.title = "eacp UI - menu bar", .width = 640, .height = 400};
 }
 
 struct App
 {
-    App() { installMenuBar(); }
+    App()
+    {
+        host.root.refresh();
+        installMenuBar();
+    }
 
     void did(std::string command)
     {
-        host.state.lastCommand = std::move(command);
-        host.content.refresh();
+        demoState.lastCommand = std::move(command);
+        host.root.refresh();
     }
 
     void installMenuBar()
@@ -115,17 +105,17 @@ struct App
         using Graphics::commandKey;
         using Graphics::MenuItem;
 
-        auto& state = host.state;
+        auto& state = demoState;
 
         auto steps = Graphics::Menu {"Step"};
 
         for (auto step: {1, 5, 10})
             steps.add(MenuItem::withCheckableAction(
-                "By " + std::to_string(step),
+                Strings::format("By {}", step),
                 [this, &state, step]
                 {
                     state.step = step;
-                    did("Step by " + std::to_string(step));
+                    did(Strings::format("Step by {}", step));
                 },
                 [&state, step] { return state.step == step; }));
 
@@ -173,12 +163,14 @@ struct App
         Graphics::setApplicationMenuBar(bar, window);
     }
 
-    DemoHost host;
+    DemoState demoState;
+    UI::HostFor<Content> host {{.fontPointSize = 13.f}, demoState};
     Graphics::Window window {host, makeOptions()};
 };
 } // namespace
+} // namespace MenuBarDemoDemo
 
-int main()
+EACP_DEMO(MenuBarDemo)
 {
     return eacp::Apps::run<App>();
 }

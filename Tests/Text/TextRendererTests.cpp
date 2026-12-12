@@ -29,9 +29,8 @@ constexpr auto snapViewHeight = 64.f;
 
 bool fontAvailable()
 {
-    auto request = FontRequest {};
-    request.family = defaultMonospaceFamily();
-    request.pointSize = 24.f;
+    auto request =
+        FontRequest {.family = defaultMonospaceFamily(), .pointSize = 24.f};
 
     return GlyphRasterizer {request}.isValid();
 }
@@ -53,24 +52,43 @@ struct SnapView final : GPU::GPUView
 
         text.setViewport({snapViewWidth, snapViewHeight}, backingScale());
         text.begin();
-        text.draw("H", pen, colour);
+
+        if (replayOffset)
+            replayShifted(*replayOffset);
+        else
+            text.draw("H", pen, colour);
+
         text.flush(pass);
     }
 
+    void replayShifted(Graphics::Point offset)
+    {
+        auto glyphs = Vector<PlacedGlyph> {};
+        text.layoutInto(glyphs, "H", pen, text.getFont());
+
+        for (auto& glyph: glyphs)
+            text.drawGlyph(glyph, colour, offset);
+    }
+
     TextRenderer text {24.f, defaultMonospaceFamily()};
+    std::optional<Graphics::Point> replayOffset;
     Graphics::Point pen {8.f, 40.f};
     Graphics::Color background = Graphics::Color::black();
     Graphics::Color colour = Graphics::Color::white();
 };
 
 std::optional<Graphics::Image>
-    render(Graphics::Point pen, float scale = 1.f, bool darkOnLight = false)
+    render(Graphics::Point pen,
+           float scale = 1.f,
+           bool darkOnLight = false,
+           std::optional<Graphics::Point> replayOffset = std::nullopt)
 {
     if (!GPU::Device::shared().isValid() || !fontAvailable())
         return std::nullopt;
 
     auto view = SnapView {};
     view.pen = pen;
+    view.replayOffset = replayOffset;
 
     if (darkOnLight)
     {
@@ -112,7 +130,7 @@ bool sameShiftedDown(const Graphics::Image& a,
         {
             const auto expected = y - rows >= 0 ? a.at(x, y - rows).r : 0.f;
 
-            if (std::abs(expected - b.at(x, y).r) > 0.02f)
+            if (!Maths::nearlyEqual(expected, b.at(x, y).r, 0.02f))
                 return false;
         }
 
@@ -185,6 +203,24 @@ auto tRecordedGlyphNamesItsPen =
     check(glyphs[0].destination.bottom() > glyphs[0].destination.y);
 };
 
+// A cached layout replayed with an offset is snapped where it lands: the same
+// pixels as the string laid out there, a fraction of a pixel included.
+auto tReplayOffsetSnapsWhereItLands =
+    test("TextRenderer/aReplayedGlyphMovedByAnOffsetDrawsAsLaidOutThere") = []
+{
+    const auto direct = render({8.25f, 40.5f});
+    const auto replayed =
+        render({5.f, 30.f}, 1.f, false, Graphics::Point {3.25f, 10.5f});
+    const auto unshifted = render({5.f, 30.f}, 1.f, false, Graphics::Point {});
+
+    if (!direct || !replayed || !unshifted)
+        return;
+
+    check(ink(*direct) > 1.f);
+    check(sameShiftedDown(*direct, *replayed));
+    check(!sameShiftedDown(*direct, *unshifted));
+};
+
 auto tPensThatSnapAlikeDrawAlike =
     test("TextRenderer/pensThatSnapAlikeDrawAlike") = []
 {
@@ -226,7 +262,7 @@ auto tQuarterPixelsAreGlyphsOfTheirOwn =
         return;
 
     check(!sameShiftedDown(*a, *b));
-    check(std::abs(ink(*a) - ink(*b)) < ink(*a) * 0.15f);
+    check(Maths::nearlyEqual(ink(*a), ink(*b), ink(*a) * 0.15f));
 };
 
 // At 2x the snap is to device rows: 40.2 points is row 80.4, which is row 80
@@ -275,7 +311,7 @@ constexpr const char* proportionalMeasuringFamily()
     if constexpr (Platform::isWindows())
         return "Segoe UI";
 
-    if constexpr (Platform::isLinux())
+    if constexpr (Platform::isLinux() || Platform::isWeb())
         return "DejaVu Sans";
 
     if constexpr (Platform::isAndroid())
@@ -286,9 +322,7 @@ constexpr const char* proportionalMeasuringFamily()
 
 bool familyResolves(const char* family)
 {
-    auto request = FontRequest {};
-    request.family = family;
-    request.pointSize = 15.f;
+    auto request = FontRequest {.family = family, .pointSize = 15.f};
 
     return GlyphRasterizer {request}.isValid();
 }
@@ -322,10 +356,13 @@ auto tMeasureIsScaleIndependent =
         {
             const auto width = measuredAt(scale, family);
 
-            check(std::abs(width - reference) <= reference * 0.002f,
-                  std::string {family} + " measured " + std::to_string(width)
-                      + " points at scale " + std::to_string(scale) + " against "
-                      + std::to_string(reference) + " at 1");
+            check(
+                Maths::nearlyEqual(width, reference, reference * 0.002f),
+                Strings::format("{} measured {} points at scale {} against {} at 1",
+                                family,
+                                width,
+                                scale,
+                                reference));
         }
     }
 };
@@ -345,7 +382,7 @@ Font spacedFont(float spacing)
 
 bool isNear(float a, float b, float tolerance = 0.01f)
 {
-    return std::abs(a - b) <= tolerance;
+    return Maths::nearlyEqual(a, b, tolerance);
 }
 
 // Draws one string in whatever font the test sets, the pen at a fixed place.
@@ -414,9 +451,11 @@ auto tLetterSpacingGrowsTheAdvance =
             const auto spaced = text.measure(string, spacedFont(spacing));
 
             check(isNear(spaced, plain + spacing * (count - 1.f)),
-                  std::string {string} + " measured " + std::to_string(spaced)
-                      + " at spacing " + std::to_string(spacing) + " against "
-                      + std::to_string(plain) + " unspaced");
+                  Strings::format("{} measured {} at spacing {} against {} unspaced",
+                                  string,
+                                  spaced,
+                                  spacing,
+                                  plain));
         }
     }
 
@@ -442,7 +481,7 @@ auto tLetterSpacingKeepsMarksOnTheirBase =
     const auto spaced = text.measure(string, spacedFont(4.f));
 
     check(isNear(spaced, plain + 4.f),
-          "grew by " + std::to_string(spaced - plain) + ", not one spacing");
+          Strings::format("grew by {}, not one spacing", spaced - plain));
 };
 
 // Measuring, laying out and drawing are one walk, so the spacing reaches all
@@ -542,9 +581,10 @@ auto tSpacedInkMatchesTheMeasure =
 
     check(plainLeft >= 0 && spacedLeft >= 0);
     check(spacedLeft == plainLeft, "the first glyph does not move");
-    check(std::abs((float) (spacedRight - plainRight) - measured) <= 1.f,
-          "ink widened by " + std::to_string(spacedRight - plainRight)
-              + " pixels against " + std::to_string(measured) + " measured");
+    check(isNear((float) (spacedRight - plainRight), measured, 1.f),
+          Strings::format("ink widened by {} pixels against {} measured",
+                          spacedRight - plainRight,
+                          measured));
 };
 
 // Descent is the face's own, below the baseline and positive, and the three

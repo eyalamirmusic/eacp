@@ -17,8 +17,7 @@ namespace ThemeTests
 {
 namespace
 {
-const auto green = Color {0.f, 1.f, 0.f, 1.f};
-const auto grey = Color {0.5f, 0.5f, 0.5f, 1.f};
+const auto grey = Color::gray(0.5f);
 
 // A key eacp has never heard of, as an app would declare one.
 constexpr auto stripe = ColourKey {"themeTests.stripe"};
@@ -329,7 +328,7 @@ auto tTickedCheckbox = test("Theme/aTickedCheckboxDrawsInTheThemesFillAndTick") 
 
     // An outlined box with a tick inside: a clear fill, a tick in another
     // colour.
-    auto clear = Color {0.f, 0.f, 0.f, 0.f};
+    auto clear = Color::transparent();
     auto outlined = colours;
     outlined.set(ThemeKeys::checkboxTickedFill, clear);
     outlined.set(ThemeKeys::checkboxTick, red);

@@ -1,13 +1,12 @@
 #include "ProcessChildModes.h"
 #include "StopRequest.h"
 
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/Core/Utils/Time.h>
 
-#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
-#include <functional>
 #include <string>
 
 namespace ProcessChildModes
@@ -19,7 +18,7 @@ constexpr auto firstModeParameterIndex = 3;
 constexpr auto unknownModeExitCode = 2;
 constexpr auto inputChunkSize = 4096;
 constexpr auto stopRequestTimeoutExitCode = 3;
-constexpr auto stopRequestDeadline = std::chrono::seconds {30};
+constexpr auto stopRequestDeadline = eacp::Time::MS {30000};
 
 void writeAndFlush(std::FILE* stream, const std::string& text)
 {
@@ -75,15 +74,15 @@ void writeReadyLine()
     writeAndFlush(stdout, std::string {readyLine} + '\n');
 }
 
+template <typename Condition>
+bool waitFor(Condition condition)
+{
+    return eacp::Time::waitUntil(condition, stopRequestDeadline);
+}
+
 bool waitForStopRequest()
 {
-    const auto deadline = std::chrono::steady_clock::now() + stopRequestDeadline;
-
-    while (!StopRequest::wasRequested()
-           && std::chrono::steady_clock::now() < deadline)
-        eacp::Time::sleep(eacp::Time::MS {10});
-
-    return StopRequest::wasRequested();
+    return waitFor(StopRequest::wasRequested);
 }
 
 void announceReady(const std::string& markerFile)
@@ -104,16 +103,6 @@ int writeMarkerOnStopRequest(const std::string& markerFile)
     return stoppedExitCode;
 }
 
-bool waitFor(const std::function<bool()>& condition)
-{
-    const auto deadline = std::chrono::steady_clock::now() + stopRequestDeadline;
-
-    while (!condition() && std::chrono::steady_clock::now() < deadline)
-        eacp::Time::sleep(eacp::Time::MS {10});
-
-    return condition();
-}
-
 // The grandchild is started with no options of its own, so it stays in this
 // child's process group: only a request sent to the whole group reaches it.
 int writeMarkersOnStopRequestWithGrandchild(const std::string& markerFile)
@@ -124,8 +113,7 @@ int writeMarkersOnStopRequestWithGrandchild(const std::string& markerFile)
         createChildOptions(awaitStopRequest, {markerFile + grandchildSuffix})};
 
     if (!waitFor(
-            [&]
-            { return grandchild.output().find(readyLine) != std::string::npos; }))
+            [&] { return eacp::Strings::contains(grandchild.output(), readyLine); }))
         return stopRequestTimeoutExitCode;
 
     announceReady(markerFile);

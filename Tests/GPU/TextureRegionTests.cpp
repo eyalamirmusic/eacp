@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 // Texture::update(region, ...) — the sub-rectangle upload path a glyph atlas
@@ -29,38 +30,14 @@ constexpr std::uint32_t black = 0xff000000;
 constexpr std::uint32_t red = 0xff0000ff; // RGBA8, little-endian: A B G R
 constexpr std::uint32_t green = 0xff00ff00;
 
-struct QuadVertex
-{
-    float position[2];
-    float uv[2];
-};
-} // namespace
-} // namespace TextureRegionTests
-
-EACP_SHADER_VALUE(TextureRegionTests::QuadVertex, Float2)
-
-namespace TextureRegionTests
-{
-namespace
-{
-// Two triangles covering clip space, with uv running 0..1 across them.
-constexpr QuadVertex fullScreenQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
 struct SampleShader final : ShaderProgram
 {
     SampleShader() { compile(); }
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = vertexInput(&QuadVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
         setFragment(sample(image, varying(uv)));
@@ -79,7 +56,7 @@ struct TextureView final : GPUView
     {
         setSampleCount(1);
 
-        shader.setVertices(fullScreenQuad);
+        shader.setVertices(fullTexturedQuad);
         shader.image = textureToShow;
         shader.prepare(sampleCount());
     }
@@ -100,37 +77,11 @@ Texture makeBlackTexture()
     for (auto& pixel: pixels)
         pixel = black;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = textureSize;
-    descriptor.height = textureSize;
-    descriptor.format = TextureFormat::RGBA8Unorm;
+    auto descriptor = TextureDescriptor {.width = textureSize,
+                                         .height = textureSize,
+                                         .format = TextureFormat::RGBA8Unorm};
 
     return Device::shared().makeTexture(descriptor, pixels);
-}
-
-bool isRed(const Graphics::Color& c)
-{
-    return c.r > 0.5f && c.g < 0.5f && c.b < 0.5f;
-}
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f;
-}
-bool isBlack(const Graphics::Color& c)
-{
-    return c.r < 0.5f && c.g < 0.5f && c.b < 0.5f;
-}
-
-int count(const Graphics::Image& image, bool (*predicate)(const Graphics::Color&))
-{
-    auto total = 0;
-
-    for (auto y = 0; y < image.height(); ++y)
-        for (auto x = 0; x < image.width(); ++x)
-            if (predicate(image.at(x, y)))
-                ++total;
-
-    return total;
 }
 
 // Renders the texture 1:1 so one image pixel is one texel.
@@ -160,7 +111,7 @@ auto tReadBackBaseline = test("TextureRegion/readBackShowsInitialContents") = []
 
     check(image.isValid());
     check(image.width() == textureSize);
-    check(count(image, isBlack) == textureSize * textureSize);
+    check(countPixels(image, isBlack) == textureSize * textureSize);
 };
 
 // A region covering the two left columns lands on exactly those columns.
@@ -192,7 +143,7 @@ auto tRegionLandsAtOrigin = test("TextureRegion/uploadsAtTheGivenOrigin") = []
         check(isBlack(image.at(textureSize - 1, y)));
     }
 
-    check(count(image, isRed) == 2 * textureSize);
+    check(countPixels(image, isRed) == 2 * textureSize);
 };
 
 // The whole point of the API: a second upload elsewhere must leave the first
@@ -223,9 +174,9 @@ auto tRegionLeavesRestUntouched =
     auto image = readBack(texture);
     check(image.isValid());
 
-    check(count(image, isRed) == 2 * textureSize);
-    check(count(image, isGreen) == 2 * textureSize);
-    check(count(image, isBlack) == 4 * textureSize);
+    check(countPixels(image, isRed) == 2 * textureSize);
+    check(countPixels(image, isGreen) == 2 * textureSize);
+    check(countPixels(image, isBlack) == 4 * textureSize);
 
     for (auto y = 0; y < textureSize; ++y)
     {
@@ -256,7 +207,7 @@ auto tRegionHeightIsHonoured = test("TextureRegion/uploadsOnlyTheRegionHeight") 
 
     auto image = readBack(texture);
     check(image.isValid());
-    check(count(image, isRed) == textureSize * 2);
+    check(countPixels(image, isRed) == textureSize * 2);
 };
 
 // Source rows may be a slice of a wider buffer, which is exactly how a glyph
@@ -290,8 +241,8 @@ auto tRegionRespectsSourceStride = test("TextureRegion/respectsSourceStride") = 
     check(image.isValid());
 
     // The greens sat outside the region's width and must not have been taken.
-    check(count(image, isRed) == 4);
-    check(count(image, isGreen) == 0);
+    check(countPixels(image, isRed) == 4);
+    check(countPixels(image, isGreen) == 0);
 };
 
 // Out-of-bounds regions are dropped whole rather than clamped: a clamped region
@@ -320,8 +271,8 @@ auto tRegionRejectsOutOfBounds = test("TextureRegion/rejectsOutOfBoundsRegions")
 
     auto image = readBack(texture);
     check(image.isValid());
-    check(count(image, isRed) == 0);
-    check(count(image, isBlack) == textureSize * textureSize);
+    check(countPixels(image, isRed) == 0);
+    check(countPixels(image, isBlack) == textureSize * textureSize);
 };
 
 // Degenerate regions and a null source are safe no-ops, so a caller need not
@@ -349,7 +300,7 @@ auto tRegionIgnoresEmptyAndNull =
 
     auto image = readBack(texture);
     check(image.isValid());
-    check(count(image, isRed) == 0);
+    check(countPixels(image, isRed) == 0);
     check(texture.isValid());
 };
 
@@ -375,6 +326,6 @@ auto tFullRegionMatchesWholeUpdate =
 
     auto image = readBack(texture);
     check(image.isValid());
-    check(count(image, isGreen) == textureSize * textureSize);
+    check(countPixels(image, isGreen) == textureSize * textureSize);
 };
 } // namespace TextureRegionTests

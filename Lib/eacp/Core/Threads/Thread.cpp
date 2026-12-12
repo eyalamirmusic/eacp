@@ -1,6 +1,9 @@
 #include "Thread.h"
+#include "EventLoop.h"
 #include "Mutex.h"
 #include "../App/Shutdown.h"
+#include "../Platform/Platform.h"
+#include "../Utils/Console.h"
 #include "../Utils/Logging.h"
 #include "../Utils/Singleton.h"
 
@@ -29,6 +32,17 @@ bool threadApplyOptions(const ThreadOptions& options)
 
     setCurrentThreadPriority(options.priority);
     return false;
+}
+
+[[maybe_unused]] void threadReportNoThreads()
+{
+    static constinit auto reported = Logging::OnceFlag {};
+
+    if (!reported.claim())
+        return;
+
+    Console::printError("Thread::start: this platform has no threads "
+                        "(Platform::hasThreads()), so the body does not run");
 }
 } // namespace
 
@@ -137,9 +151,17 @@ void Thread::start(const Callback& body)
 void Thread::start(const StoppableCallback& body)
 {
     stop();
+
     impl->stopState = std::make_shared<StopState>();
 
     auto token = StopToken {impl->stopState};
+
+    if constexpr (!Platform::hasThreads())
+    {
+        threadReportNoThreads();
+        return;
+    }
+
     auto id = std::make_shared<AtomicId>();
     auto settled = std::make_shared<std::promise<bool>>();
     auto outcome = settled->get_future();
@@ -313,6 +335,14 @@ void registerLaunchJoin()
 
 void launch(const Callback& body, const ThreadOptions& options)
 {
+    // With no threads the body runs on the main loop instead, as every
+    // fire-and-forget job did before launch() existed (Platform::hasThreads).
+    if constexpr (!Platform::hasThreads())
+    {
+        callAsync([body] { launchRunBody(body); });
+        return;
+    }
+
     auto& registry = launchRegistry();
     auto entry = std::make_unique<LaunchedThread>();
     auto* finished = &entry->finished;

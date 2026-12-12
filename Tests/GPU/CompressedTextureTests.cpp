@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <cstdint>
@@ -42,30 +43,6 @@ namespace CompressedTextureTests
 {
 namespace
 {
-struct QuadVertex
-{
-    float position[2];
-    float uv[2];
-};
-} // namespace
-} // namespace CompressedTextureTests
-
-EACP_SHADER_VALUE(CompressedTextureTests::QuadVertex, Float2)
-
-namespace CompressedTextureTests
-{
-namespace
-{
-// The whole texture across the whole viewport, uv running 0..1 left to right.
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
 // Nearest on both, so a texel drawn 1:1 comes back as itself: these cases are
 // equalities against a decode written down in advance, not ranges around a
 // filtered neighbourhood.
@@ -86,8 +63,8 @@ struct ColorShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = vertexInput(&QuadVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
 
@@ -112,8 +89,8 @@ struct AlphaShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = vertexInput(&QuadVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
 
@@ -139,7 +116,7 @@ struct CubeShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
+        auto position = vertexInput(&TexturedQuadVertex::position);
 
         setPosition(float4(position, 0.f, 1.f));
         setFragment(sample(image, direction));
@@ -157,7 +134,7 @@ struct CubeView final : GPUView
     {
         setSampleCount(1);
 
-        shader.setVertices(fullQuad, 6);
+        shader.setVertices(fullTexturedQuad, 6);
         shader.image = cube;
         shader.direction = {x, y, z};
         shader.prepare(sampleCount());
@@ -175,14 +152,7 @@ struct CubeView final : GPUView
 Graphics::Color sampleAlong(Texture& cube, float x, float y, float z)
 {
     auto view = CubeView {cube, x, y, z};
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-
-    auto image = view.renderToImage(1.f);
-
-    if (!image.isValid())
-        return {};
-
-    return image.at(2, 2);
+    return snapshotPixel(view, 4, 4, 2, 2);
 }
 
 template <typename Shader>
@@ -192,7 +162,7 @@ struct TextureView final : GPUView
     {
         setSampleCount(1);
 
-        shader.setVertices(fullQuad, 6);
+        shader.setVertices(fullTexturedQuad, 6);
         shader.image = textureToShow;
         shader.prepare(sampleCount());
     }
@@ -217,28 +187,15 @@ Graphics::Image draw(Texture& texture, int viewWidth, int viewHeight)
 
 bool isNear(float value, float target, float tolerance = 0.02f)
 {
-    return value > target - tolerance && value < target + tolerance;
+    return Maths::nearlyEqual(value, target, tolerance);
 }
 
-bool isColor(const Graphics::Color& c, float r, float g, float b)
+bool decodesAs(const Graphics::Color& c, const Graphics::Color& expected)
 {
     // A tenth of the range: enough to separate the primaries these cases use
     // and to absorb whatever the drawable's own format does on the way back,
     // and far tighter than any decoder disagreement below.
-    return isNear(c.r, r, 0.1f) && isNear(c.g, g, 0.1f) && isNear(c.b, b, 0.1f);
-}
-
-bool isRed(const Graphics::Color& c)
-{
-    return isColor(c, 1.f, 0.f, 0.f);
-}
-bool isBlue(const Graphics::Color& c)
-{
-    return isColor(c, 0.f, 0.f, 1.f);
-}
-bool isGreen(const Graphics::Color& c)
-{
-    return isColor(c, 0.f, 1.f, 0.f);
+    return isNearColor(c, expected, 0.1f);
 }
 
 bool available()
@@ -294,10 +251,8 @@ Texture makeCompressed(TextureFormat format,
                        int height,
                        const std::uint8_t* blocks)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = width;
-    descriptor.height = height;
-    descriptor.format = format;
+    auto descriptor =
+        TextureDescriptor {.width = width, .height = height, .format = format};
 
     return Device::shared().makeTexture(descriptor, blocks);
 }
@@ -395,9 +350,9 @@ auto tBC1Endpoints = test("Compressed/bc1DecodesItsEndpoints") = []
         const auto pixel = image.at(2, 2);
 
         if (i == 0)
-            check(isRed(pixel));
+            check(decodesAs(pixel, Graphics::Color::red()));
         else if (i == 1)
-            check(isBlue(pixel));
+            check(decodesAs(pixel, Graphics::Color::blue()));
         else
         {
             // (2 * color0 + color1) / 3, and a tolerance wide enough for a
@@ -440,10 +395,10 @@ auto tBC1BlockAddressing = test("Compressed/bc1AddressesEachBlock") = []
     for (auto y = 0; y < image.height(); ++y)
     {
         for (auto x = 0; x < 4; ++x)
-            check(isRed(image.at(x, y)));
+            check(decodesAs(image.at(x, y), Graphics::Color::red()));
 
         for (auto x = 4; x < 8; ++x)
-            check(isBlue(image.at(x, y)));
+            check(decodesAs(image.at(x, y), Graphics::Color::blue()));
     }
 };
 
@@ -487,7 +442,7 @@ auto tBC1PunchThroughAlpha = test("Compressed/bc1PunchThroughAlpha") = []
         for (auto x = 0; x < 4; ++x)
         {
             check(isNear(alpha.at(x, y).r, 1.f, 0.05f));
-            check(isRed(color.at(x, y)));
+            check(decodesAs(color.at(x, y), Graphics::Color::red()));
         }
 
         for (auto x = 4; x < 8; ++x)
@@ -495,7 +450,7 @@ auto tBC1PunchThroughAlpha = test("Compressed/bc1PunchThroughAlpha") = []
             check(isNear(alpha.at(x, y).r, 0.f, 0.05f));
 
             // Transparent *black*: the colour goes with the alpha.
-            check(isColor(color.at(x, y), 0.f, 0.f, 0.f));
+            check(decodesAs(color.at(x, y), Graphics::Color::black()));
         }
     }
 };
@@ -552,7 +507,7 @@ auto tBC2ExplicitAlpha = test("Compressed/bc2ExplicitAlpha") = []
         // The colour block is the same red across the whole 4x4, which is what
         // says the alpha above is alpha and not a colour that happened to vary.
         for (auto x = 0; x < 4; ++x)
-            check(isRed(color.at(x, y)));
+            check(decodesAs(color.at(x, y), Graphics::Color::red()));
     }
 };
 
@@ -623,7 +578,7 @@ auto tBC3InterpolatedAlpha = test("Compressed/bc3InterpolatedAlpha") = []
         // Both blocks carry the same colour, so what differs across the texture
         // is alpha alone.
         for (auto x = 0; x < 8; ++x)
-            check(isRed(color.at(x, y)));
+            check(decodesAs(color.at(x, y), Graphics::Color::red()));
     }
 };
 
@@ -678,10 +633,10 @@ auto tBC7SolidBlocks = test("Compressed/bc7ModeSixSolidBlocks") = []
     for (auto y = 0; y < color.height(); ++y)
     {
         for (auto x = 0; x < 4; ++x)
-            check(isRed(color.at(x, y)));
+            check(decodesAs(color.at(x, y), Graphics::Color::red()));
 
         for (auto x = 4; x < 8; ++x)
-            check(isBlue(color.at(x, y)));
+            check(decodesAs(color.at(x, y), Graphics::Color::blue()));
 
         // A0 = A1 = 127 with p = 1 is 255 everywhere, which says the alpha
         // channel of a mode-6 block was decoded rather than defaulted.
@@ -699,19 +654,17 @@ auto tCompressedRefusals = test("Compressed/refusesWhatItCannotBe") = []
     if (!available())
         return;
 
-    auto target = TextureDescriptor {};
-    target.width = 4;
-    target.height = 4;
-    target.format = TextureFormat::BC1RGBA;
-    target.renderTarget = true;
+    auto target = TextureDescriptor {.width = 4,
+                                     .height = 4,
+                                     .format = TextureFormat::BC1RGBA,
+                                     .renderTarget = true};
 
     check(!Device::shared().makeTexture(target, nullptr).isValid());
 
-    auto kernelOutput = TextureDescriptor {};
-    kernelOutput.width = 4;
-    kernelOutput.height = 4;
-    kernelOutput.format = TextureFormat::BC1RGBA;
-    kernelOutput.computeWrite = true;
+    auto kernelOutput = TextureDescriptor {.width = 4,
+                                           .height = 4,
+                                           .format = TextureFormat::BC1RGBA,
+                                           .computeWrite = true};
 
     check(!Device::shared().makeTexture(kernelOutput, nullptr).isValid());
 
@@ -735,11 +688,10 @@ auto tCompressedMipmappedIsOneLevel = test("Compressed/mipmappedGivesOneLevel") 
     for (auto block = 0; block < 16; ++block)
         writeBC1(blocks + block * 8, red565, blue565, allIndices(0));
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 16;
-    descriptor.height = 16;
-    descriptor.format = TextureFormat::BC1RGBA;
-    descriptor.mipmapped = true;
+    auto descriptor = TextureDescriptor {.width = 16,
+                                         .height = 16,
+                                         .format = TextureFormat::BC1RGBA,
+                                         .mipmapped = true};
 
     auto texture = Device::shared().makeTexture(descriptor, blocks);
 
@@ -752,7 +704,7 @@ auto tCompressedMipmappedIsOneLevel = test("Compressed/mipmappedGivesOneLevel") 
     if (!image.isValid())
         return;
 
-    check(isRed(image.at(8, 8)));
+    check(decodesAs(image.at(8, 8), Graphics::Color::red()));
 };
 
 // **A chain the compressor built**, which is the only chain a compressed texture
@@ -795,11 +747,10 @@ auto tCompressedSuppliedChain = test("Compressed/aSuppliedChainMinifies") = []
         at += levelSize;
     }
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = size;
-    descriptor.height = size;
-    descriptor.format = TextureFormat::BC1RGBA;
-    descriptor.mipLevels = levels;
+    auto descriptor = TextureDescriptor {.width = size,
+                                         .height = size,
+                                         .format = TextureFormat::BC1RGBA,
+                                         .mipLevels = levels};
 
     auto texture = Device::shared().makeTexture(descriptor, bytes.data());
 
@@ -815,11 +766,11 @@ auto tCompressedSuppliedChain = test("Compressed/aSuppliedChainMinifies") = []
     if (!full.isValid() || !minified.isValid())
         return;
 
-    check(isRed(full.at(size / 2, size / 2)));
+    check(decodesAs(full.at(size / 2, size / 2), Graphics::Color::red()));
 
     for (auto y = 0; y < minified.height(); ++y)
         for (auto x = 0; x < minified.width(); ++x)
-            check(isGreen(minified.at(x, y)));
+            check(decodesAs(minified.at(x, y), Graphics::Color::green()));
 };
 
 // Six faces of blocks, each face levelBytes on from the last - the same layout
@@ -844,11 +795,8 @@ auto tCompressedCube = test("Compressed/aCubeOfBlocks") = []
     for (auto face = 0; face < 6; ++face)
         writeBC1(faces + face * 8, faceColors[face], blue565, allIndices(0));
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 4;
-    descriptor.height = 4;
-    descriptor.format = TextureFormat::BC1RGBA;
-    descriptor.cube = true;
+    auto descriptor = TextureDescriptor {
+        .width = 4, .height = 4, .format = TextureFormat::BC1RGBA, .cube = true};
 
     auto cube = Device::shared().makeTexture(descriptor, faces);
 
@@ -857,12 +805,15 @@ auto tCompressedCube = test("Compressed/aCubeOfBlocks") = []
 
     if (cube.isValid())
     {
-        check(isColor(sampleAlong(cube, 1.f, 0.f, 0.f), 1.f, 0.f, 0.f));
-        check(isColor(sampleAlong(cube, -1.f, 0.f, 0.f), 0.f, 1.f, 0.f));
-        check(isColor(sampleAlong(cube, 0.f, 1.f, 0.f), 0.f, 0.f, 1.f));
-        check(isColor(sampleAlong(cube, 0.f, -1.f, 0.f), 1.f, 1.f, 0.f));
-        check(isColor(sampleAlong(cube, 0.f, 0.f, 1.f), 0.f, 1.f, 1.f));
-        check(isColor(sampleAlong(cube, 0.f, 0.f, -1.f), 1.f, 0.f, 1.f));
+        check(decodesAs(sampleAlong(cube, 1.f, 0.f, 0.f), Graphics::Color::red()));
+        check(
+            decodesAs(sampleAlong(cube, -1.f, 0.f, 0.f), Graphics::Color::green()));
+        check(decodesAs(sampleAlong(cube, 0.f, 1.f, 0.f), Graphics::Color::blue()));
+        check(
+            decodesAs(sampleAlong(cube, 0.f, -1.f, 0.f), Graphics::Color::yellow()));
+        check(decodesAs(sampleAlong(cube, 0.f, 0.f, 1.f), Graphics::Color::cyan()));
+        check(decodesAs(sampleAlong(cube, 0.f, 0.f, -1.f),
+                        Graphics::Color::magenta()));
     }
 
     // A cube takes a supplied chain like any other kind (G31), so the refusal
@@ -910,8 +861,8 @@ auto tCompressedUpdate = test("Compressed/updateReplacesTheBlocks") = []
         if (!image.isValid())
             return;
 
-        check(isBlue(image.at(1, 1)));
-        check(isBlue(image.at(6, 1)));
+        check(decodesAs(image.at(1, 1), Graphics::Color::blue()));
+        check(decodesAs(image.at(6, 1), Graphics::Color::blue()));
     }
 
     // A stride the layout cannot have: dropped, not used.
@@ -927,7 +878,7 @@ auto tCompressedUpdate = test("Compressed/updateReplacesTheBlocks") = []
         if (!image.isValid())
             return;
 
-        check(isBlue(image.at(1, 1)));
+        check(decodesAs(image.at(1, 1), Graphics::Color::blue()));
     }
 };
 
@@ -963,7 +914,7 @@ auto tCompressedRegionAndRead = test("Compressed/regionAndReadAreNoOps") = []
     if (!image.isValid())
         return;
 
-    check(isRed(image.at(1, 1)));
+    check(decodesAs(image.at(1, 1), Graphics::Color::red()));
 
     // read() leaves the destination exactly as it found it.
     std::uint8_t destination[16];

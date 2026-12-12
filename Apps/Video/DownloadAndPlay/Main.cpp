@@ -1,17 +1,19 @@
 #include "Catalogue.h"
 
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/Graphics/Graphics.h>
+#include <eacp/Network/OnlineResource/OnlineResources.h>
 #include <eacp/Text/TextRenderer.h>
 #include <eacp/Video/Decode/Player.h>
 #include <eacp/VideoView/VideoView.h>
 
 #include <algorithm>
-#include <cstdarg>
-#include <cstdio>
-#include <cstdlib>
 
+#include <Gallery/Demo.h>
+
+namespace DownloadAndPlayDemo
+{
 using namespace eacp;
-using namespace VideoDemo;
 
 namespace
 {
@@ -25,30 +27,9 @@ constexpr auto margin = 24.0f;
 constexpr auto rowHeight = 62.0f;
 constexpr auto rowGap = 8.0f;
 
-std::string formatted(const char* format, ...)
-{
-    char buffer[512] = {};
-
-    va_list args;
-    va_start(args, format);
-    std::vsnprintf(buffer, sizeof(buffer), format, args);
-    va_end(args);
-
-    return buffer;
-}
-
 std::string megabytes(std::int64_t bytes)
 {
-    return formatted("%.1f MB", (double) bytes / (1024.0 * 1024.0));
-}
-
-Graphics::WindowOptions windowOptions()
-{
-    auto options = Graphics::WindowOptions {};
-    options.width = windowWidth;
-    options.height = windowHeight;
-    options.title = "eacp Video — download and play";
-    return options;
+    return Strings::format("{:.1f} MB", (double) bytes / (1024.0 * 1024.0));
 }
 } // namespace
 
@@ -126,7 +107,7 @@ struct BrowserView final : Video::VideoView
         message = "Fetching " + info.name;
         setContinuous(true); // keep the progress bar moving
 
-        resource = std::make_unique<OnlineResource>(std::move(info));
+        resource.create(std::move(info));
 
         // Destroying `resource` abandons this, so a view going away
         // mid-transfer is never called back.
@@ -249,11 +230,11 @@ struct BrowserView final : Video::VideoView
         // A server that declares no length gives no percentage to show, only
         // how much has arrived.
         auto status = fraction >= 0.0f
-                          ? formatted("%s of %s  (%.0f%%)",
-                                      megabytes(received).c_str(),
-                                      megabytes(total).c_str(),
-                                      fraction * 100.0f)
-                          : formatted("%s so far", megabytes(received).c_str());
+                          ? Strings::format("{} of {}  ({:.0f}%)",
+                                            megabytes(received),
+                                            megabytes(total),
+                                            fraction * 100.0f)
+                          : Strings::format("{} so far", megabytes(received));
 
         text.draw(status, {margin, bar.y + bar.h + 22.0f}, {0.6f, 0.68f, 0.78f});
         text.draw("Click anywhere to cancel",
@@ -282,18 +263,19 @@ struct BrowserView final : Video::VideoView
         sprites.drawRect(back, {1.0f, 1.0f, 1.0f, 0.25f}, 1.0f);
         text.draw("< back", {back.x + 14.0f, back.y + 19.0f}, {0.9f, 0.94f, 1.0f});
 
-        auto hud = formatted("%s   %dx%d %.0ffps   render %.0f fps   "
-                             "decoded %llu  skipped %llu   queue %d/%d   %s",
-                             title.c_str(),
-                             info.width,
-                             info.height,
-                             info.frameRate,
-                             smoothedFps,
-                             (unsigned long long) stats.decoded,
-                             (unsigned long long) stats.skipped,
-                             stats.queued,
-                             stats.depth,
-                             lastFrameWasZeroCopy() ? "zero-copy" : "cpu copy");
+        auto hud =
+            Strings::format("{}   {}x{} {:.0f}fps   render {:.0f} fps   "
+                            "decoded {}  skipped {}   queue {}/{}   {}",
+                            title,
+                            info.width,
+                            info.height,
+                            info.frameRate,
+                            smoothedFps,
+                            stats.decoded,
+                            stats.skipped,
+                            stats.queued,
+                            stats.depth,
+                            lastFrameWasZeroCopy() ? "zero-copy" : "cpu copy");
 
         auto panel = Graphics::Rect {
             back.x + back.w + 10.0f, back.y, text.measure(hud) + 24.0f, back.h};
@@ -402,7 +384,7 @@ struct BrowserView final : Video::VideoView
     Video::FrameStream stream;
     Video::Player player {stream};
     Text::TextRenderer text {13.0f};
-    std::unique_ptr<OnlineResource> resource;
+    OwningPointer<OnlineResource> resource;
 
     Mode mode = Mode::Browsing;
     std::string message;
@@ -429,7 +411,7 @@ struct DownloadApp
 
         if (argument.find("://") == std::string::npos)
         {
-            view.start((int) std::strtol(argument.c_str(), nullptr, 10));
+            view.start(Strings::parseIntOr(argument));
             return;
         }
 
@@ -437,10 +419,22 @@ struct DownloadApp
     }
 
     BrowserView view;
-    Graphics::Window window {view, windowOptions()};
+    Graphics::Window window {view,
+                             {.title = "eacp Video — download and play",
+                              .width = windowWidth,
+                              .height = windowHeight}};
 };
 
-int main(int argc, char* argv[])
+// Named here rather than taken from the app's own AppInfo, so the clips are
+// cached in one place whether the demo runs alone or inside the gallery.
+FilePath resourceDirectory()
 {
+    return FilePath::appSupportDirectory("eacp", "Download and Play") / "Resources";
+}
+} // namespace DownloadAndPlayDemo
+
+EACP_DEMO(DownloadAndPlay)
+{
+    eacp::OnlineResources::get().setDirectory(resourceDirectory());
     return eacp::Apps::run<DownloadApp>(argc, argv);
 }

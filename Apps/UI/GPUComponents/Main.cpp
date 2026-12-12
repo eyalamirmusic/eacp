@@ -1,9 +1,10 @@
 #include "Panels.h"
 
 #include <eacp/Core/App/Args.h>
+#include <eacp/Core/Utils/Time.h>
 
-#include <chrono>
-#include <cstdio>
+#include <Gallery/Demo.h>
+#include <Gallery/HostSnapshot.h>
 
 // GPU components under stress: custom GPU rendering -- a lit mesh, compute
 // particles, multisampled lines, a transparent plasma, a feedback loop over
@@ -17,20 +18,12 @@
 // The footer reads the host's own figures; its second line is the proof that a
 // culled continuous tile keeps updating while it stops rendering.
 
-using namespace eacp;
-using namespace GPUComponentsDemo;
-
+namespace GPUComponentsDemo
+{
 namespace
 {
 constexpr auto snapshotWidth = 1280.f;
 constexpr auto snapshotHeight = 820.f;
-
-std::string format(const char* pattern, double value)
-{
-    char text[48];
-    std::snprintf(text, sizeof(text), pattern, value);
-    return text;
-}
 
 struct DemoRoot final : UI::Component
 {
@@ -53,11 +46,6 @@ struct DemoRoot final : UI::Component
         tabs.setBounds(area);
     }
 
-    void paint(UI::Graphics& g) override
-    {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::background));
-    }
-
     Toolbar toolbar;
     GridPanel grid;
     OverlapPanel overlap;
@@ -66,15 +54,11 @@ struct DemoRoot final : UI::Component
     StatsFooter footer;
 };
 
-struct DemoHost final : UI::ComponentHost
+struct DemoHost final : UI::HostFor<DemoRoot>
 {
-    using Clock = std::chrono::steady_clock;
-
     explicit DemoHost(bool live)
+        : HostFor({.fontPointSize = 13.f})
     {
-        setFontPointSize(13.f);
-        setRootComponent(root);
-
         auto onHostMaxFps = [this](int fps) { setAnimationMaxFps(fps); };
         auto onSnapshot = [this] { saveSnapshot(); };
 
@@ -92,18 +76,17 @@ struct DemoHost final : UI::ComponentHost
 
     void render(GPU::Frame& frame) override
     {
-        auto start = Clock::now();
+        auto stopwatch = Time::Stopwatch {};
         UI::ComponentHost::render(frame);
 
-        cpuSeconds += std::chrono::duration<double>(Clock::now() - start).count();
+        cpuSeconds += stopwatch.elapsedMilliseconds() / 1000.0;
         ++framesRendered;
     }
 
     void refreshStats()
     {
-        auto now = Clock::now();
-        auto seconds =
-            std::max(1e-3, std::chrono::duration<double>(now - lastStats).count());
+        auto seconds = std::max(1e-3, sinceLastStats.elapsedMilliseconds() / 1000.0);
+        sinceLastStats.restart();
         auto& counters = tileCounters();
 
         auto fps = (double) framesRendered / seconds;
@@ -111,31 +94,38 @@ struct DemoHost final : UI::ComponentHost
         auto gpu = GPU::Device::shared().lastFrameTimings().milliseconds;
 
         auto rate = [&](std::int64_t current, std::int64_t previous)
-        { return format("%.0f/s", (double) (current - previous) / seconds); };
+        {
+            return Strings::format("{:.0f}/s",
+                                   (double) (current - previous) / seconds);
+        };
 
-        auto first =
-            format("%.1f fps", fps) + "   CPU " + format("%.2f ms", cpu) + "   GPU "
-            + format("%.2f ms", gpu) + "   GPU components "
-            + std::to_string(getLastRenderedGPUComponentCount()) + " rendered / "
-            + std::to_string(getLastCulledGPUComponentCount()) + " culled / "
-            + std::to_string(getLastHiddenGPUComponentCount()) + " hidden   layers "
-            + std::to_string(getLastRenderedLayerCount()) + "   painted "
-            + std::to_string(getLastPaintedComponentCount());
+        auto first = Strings::format(
+            "{:.1f} fps   CPU {:.2f} ms   GPU {:.2f} ms   GPU components {} "
+            "rendered / {} culled / {} hidden   layers {}   painted {}",
+            fps,
+            cpu,
+            gpu,
+            getLastRenderedGPUComponentCount(),
+            getLastCulledGPUComponentCount(),
+            getLastHiddenGPUComponentCount(),
+            getLastRenderedLayerCount(),
+            getLastPaintedComponentCount());
 
-        auto second =
-            "tile updates " + rate(counters.updates, lastCounters.updates) + ", "
-            + rate(counters.offScreenUpdates, lastCounters.offScreenUpdates)
-            + " off screen and still ticking   CPU work skipped "
-            + rate(counters.skippedCpuWork, lastCounters.skippedCpuWork)
-            + "   total updates " + std::to_string(counters.updates) + "   "
-            + std::to_string(liveTileFrames().size()) + " tiles   " + status;
+        auto second = Strings::format(
+            "tile updates {}, {} off screen and still ticking   CPU work skipped "
+            "{}   total updates {}   {} tiles   {}",
+            rate(counters.updates, lastCounters.updates),
+            rate(counters.offScreenUpdates, lastCounters.offScreenUpdates),
+            rate(counters.skippedCpuWork, lastCounters.skippedCpuWork),
+            counters.updates,
+            liveTileFrames().size(),
+            status);
 
         root.footer.setLines(first, second);
 
         for (auto* frame: liveTileFrames())
             frame->refreshStats();
 
-        lastStats = now;
         lastCounters = counters;
         framesRendered = 0;
         cpuSeconds = 0.0;
@@ -156,9 +146,8 @@ struct DemoHost final : UI::ComponentHost
         status = "saved " + path.str();
     }
 
-    DemoRoot root;
     OwningPointer<Threads::Timer> statsTimer;
-    Clock::time_point lastStats = Clock::now();
+    Time::Stopwatch sinceLastStats;
     TileCounters lastCounters;
     std::string status;
     double cpuSeconds = 0.0;
@@ -167,38 +156,25 @@ struct DemoHost final : UI::ComponentHost
 
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = (int) snapshotWidth;
-    options.height = (int) snapshotHeight;
-    options.title = "eacp UI — GPU components";
-    options.minWidth = 640;
-    options.minHeight = 420;
-
-    return options;
+    return {.title = "eacp UI — GPU components",
+            .width = (int) snapshotWidth,
+            .height = (int) snapshotHeight,
+            .minWidth = 640,
+            .minHeight = 420};
 }
 
 int snapshot(const FilePath& path, int tab)
 {
     auto host = DemoHost {false};
-    host.setBounds({0.f, 0.f, snapshotWidth, snapshotHeight});
-    host.resized();
     host.root.tabs.setCurrentTabIndex(tab);
 
-    host.renderToImage(host.backingScale());
-    host.refreshStats();
-
-    auto image = host.renderToImage(host.backingScale());
-
-    if (!image.isValid())
-        return 1;
-
-    image.save(path);
-
-    return 0;
+    return Gallery::saveSnapshot(
+        host, snapshotWidth, snapshotHeight, path, [&host] { host.refreshStats(); });
 }
 } // namespace
+} // namespace GPUComponentsDemo
 
-int main(int argc, char** argv)
+EACP_DEMO(GPUComponents)
 {
     auto snapshotPath = FilePath {};
     auto tab = 0;

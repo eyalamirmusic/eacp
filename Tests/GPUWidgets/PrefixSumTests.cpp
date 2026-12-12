@@ -1,4 +1,5 @@
 #include "CpuPathKernels.h"
+#include "PrefixSumCounts.h"
 
 #include <eacp/GPUWidgets/GPUWidgets.h>
 #include <eacp/GPUWidgets/Path/PrefixSumKernels.h>
@@ -31,18 +32,6 @@ using namespace eacp::GPUWidgets;
 namespace
 {
 constexpr auto perGroup = ScanBlockKernel::perGroup;
-
-// Something with a shape to it, so a scan that lost an element is a different
-// number rather than the same one.
-Vector<std::uint32_t> countsOfLength(int count)
-{
-    auto values = Vector<std::uint32_t> {};
-
-    for (auto i = 0; i < count; ++i)
-        values.add((std::uint32_t) ((i * 7 + (i % 13)) % 31));
-
-    return values;
-}
 
 struct Result
 {
@@ -109,15 +98,15 @@ void expectScans(int count)
         running += counts[i];
     }
 
-    auto where = std::to_string(wrong) + " of " + std::to_string(count)
-                 + " wrong, first at " + std::to_string(firstWrong);
+    auto where =
+        Strings::format("{} of {} wrong, first at {}", wrong, count, firstWrong);
 
     check(wrong == 0, where);
 
     // The counting sort that follows hands its slots out through this very
     // array, so a scan that read its input without clearing it would have every
     // tile's cursor start at that tile's own count.
-    check(leftBehind == 0, std::to_string(leftBehind) + " elements not left zeroed");
+    check(leftBehind == 0, Strings::concat(leftBehind, " elements not left zeroed"));
 }
 } // namespace
 
@@ -266,7 +255,7 @@ auto tScanBlockOnCpu = test("PrefixSum/scanBlockOnTheCpuMatchesTheGpu") = []
     {
         auto counts = countsOfLength(count);
         auto onCpu = scanBlockOnCpu(counts);
-        auto size = " at " + std::to_string(count);
+        auto size = Strings::concat(" at ", count);
 
         check(onCpu.counts == cpu::uintsOf(count, 0u), "cpu counts zeroed" + size);
 
@@ -294,7 +283,7 @@ auto tScanAddOnCpu = test("PrefixSum/scanAddOnTheCpuMatchesTheGpu") = []
             value *= 1000u;
 
         auto onCpu = scanAddOnCpu(offsets, groupOffsets);
-        auto size = " at " + std::to_string(count);
+        auto size = Strings::concat(" at ", count);
 
         for (auto i = 0; i < count; ++i)
             offsets[i] += groupOffsets[i / perGroup];
@@ -318,7 +307,7 @@ auto tWholeSumOnCpu = test("PrefixSum/theWholeSumOnTheCpuMatchesTheGpu") = []
         auto counts = countsOfLength(count);
         auto source = counts;
         auto offsets = cpu::uintsOf(count, cpu::untouched);
-        auto size = " at " + std::to_string(count);
+        auto size = Strings::concat(" at ", count);
 
         check(cpu::prefixSum(source, offsets, count), "cpu sum ran" + size);
 

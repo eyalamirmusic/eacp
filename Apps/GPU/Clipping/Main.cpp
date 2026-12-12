@@ -2,8 +2,9 @@
 #include <eacp/Graphics/Graphics.h>
 #include <eacp/Sprites/Sprites.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
-#include <optional>
 
 // Scrolling, clipped panes: SpriteRenderer::setScissorRect, wheel events, and
 // GPUView::backingScale working together, which is the combination every
@@ -20,6 +21,8 @@
 // a line is worth. The right edge of each pane carries a scrollbar so the
 // position is visible while dragging.
 
+namespace ClippingDemo
+{
 using namespace eacp;
 
 namespace
@@ -60,21 +63,6 @@ struct ClippingView final : GPU::GPUView
         repaint();
     }
 
-    // A resize only moves the logical space; the pipelines the renderer compiled
-    // are unaffected, so it is set rather than rebuilt - and set from the frame,
-    // whose size is the one being drawn into whatever the layout pass has
-    // reached.
-    void ensureRenderer(Graphics::Point size)
-    {
-        if (size.x <= 0.f || size.y <= 0.f)
-            return;
-
-        if (sprites)
-            sprites->setLogicalSize(size);
-        else
-            sprites.emplace(size, sampleCount());
-    }
-
     void layOutPanes()
     {
         auto area = getLocalBounds().inset(padding);
@@ -112,7 +100,7 @@ struct ClippingView final : GPU::GPUView
 
     void drawPane(const Pane& pane)
     {
-        sprites->fillRect(pane.bounds, paneColor);
+        sprites.fillRect(pane.bounds, paneColor);
 
         // Everything from here to clearScissorRect is confined to the pane, so
         // the rows below can be laid out as if the pane were unbounded.
@@ -121,7 +109,7 @@ struct ClippingView final : GPU::GPUView
         // so the pane background queued just above has to reach the pass before
         // the clip that must not catch it. The wrapper does that; setting the
         // scissor on the pass by hand would clip the background too.
-        sprites->setScissorRect(toPixels(pane.bounds));
+        sprites.setScissorRect(toPixels(pane.bounds));
 
         for (auto row = 0; row < pane.rowCount; ++row)
         {
@@ -137,12 +125,12 @@ struct ClippingView final : GPU::GPUView
             const auto color =
                 row % 2 == 0 ? pane.rowColor : pane.rowColor.darker(0.12f);
 
-            sprites->fillRect(rowRect, color);
+            sprites.fillRect(rowRect, color);
         }
 
         drawScrollbar(pane);
 
-        sprites->clearScissorRect();
+        sprites.clearScissorRect();
     }
 
     void drawScrollbar(const Pane& pane)
@@ -158,23 +146,19 @@ struct ClippingView final : GPU::GPUView
         const auto scrolled = -pane.scroll / (content - pane.bounds.h);
         const auto travel = pane.bounds.h - thumbHeight;
 
-        sprites->fillRect({pane.bounds.x + pane.bounds.w - scrollbarWidth - 2.f,
-                           pane.bounds.y + scrolled * travel,
-                           scrollbarWidth,
-                           thumbHeight},
-                          scrollbarColor);
+        sprites.fillRect({pane.bounds.x + pane.bounds.w - scrollbarWidth - 2.f,
+                          pane.bounds.y + scrolled * travel,
+                          scrollbarWidth,
+                          thumbHeight},
+                         scrollbarColor);
     }
 
     void render(GPU::Frame& frame) override
     {
-        ensureRenderer(frame.logicalSize());
+        sprites.ensure(frame.logicalSize(), sampleCount());
 
         auto pass = frame.beginPass({background});
-
-        if (!sprites)
-            return;
-
-        sprites->begin(pass);
+        sprites.begin(pass);
 
         for (const auto& pane: panes)
             drawPane(pane);
@@ -200,27 +184,25 @@ struct ClippingView final : GPU::GPUView
         }
     }
 
-    std::optional<Sprites::SpriteRenderer> sprites;
+    Sprites::SpriteRenderer sprites;
     Pane panes[2];
 };
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-
-    options.width = 720;
-    options.height = 520;
-    options.minWidth = 360;
-    options.minHeight = 240;
-    options.title = "Clipping";
-    options.backgroundColor = background;
-
-    return options;
+    return {.title = "Clipping",
+            .width = 720,
+            .height = 520,
+            .minWidth = 360,
+            .minHeight = 240,
+            .backgroundColor = background};
 }
 
 } // namespace
 
-int main()
+} // namespace ClippingDemo
+
+EACP_DEMO(Clipping)
 {
     return Graphics::runWindowedApp<ClippingView>(windowOptions());
 }

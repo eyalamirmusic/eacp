@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "../Pixels.h"
 
 #include <eacp/Video/Decode/FrameImage.h>
 #include <eacp/Video/Demux/Mp4Demuxer.h>
@@ -10,23 +11,11 @@ using namespace VideoTests;
 
 namespace
 {
-// Small and short: these tests are about the platform decoder agreeing with the
-// platform encoder, not about throughput.
-Video::SyntheticClipOptions testClipOptions()
-{
-    auto options = Video::SyntheticClipOptions {};
-    options.width = 320;
-    options.height = 240;
-    options.fps = 10;
-    options.duration = 1.6; // 16 frames, two full turns of the colour cycle
-    return options;
-}
-
 // Encodes the clip once for the whole file rather than per test — it is the
 // slow part, and every test here wants the same one.
 const FilePath& testClip()
 {
-    static const auto path = Video::cachedSyntheticClip(testClipOptions());
+    static const auto path = Video::cachedSyntheticClip(smallTestClip());
     return path;
 }
 
@@ -48,10 +37,7 @@ bool colorsMatch(const Graphics::Color& a, const Graphics::Color& b)
     // H.264 at this bitrate moves a flat field by a few levels at most; the
     // palette is far enough apart that a generous tolerance still identifies
     // the frame uniquely.
-    constexpr auto tolerance = 0.15f;
-
-    return std::abs(a.r - b.r) < tolerance && std::abs(a.g - b.g) < tolerance
-           && std::abs(a.b - b.b) < tolerance;
+    return isNearColor(a, b, 0.15f);
 }
 } // namespace
 
@@ -67,7 +53,7 @@ auto tOpensEncodedFile = test("Decoder/opensEncodedFile") = []
     auto info = decoder->info();
     check(info.width == 320);
     check(info.height == 240);
-    check(std::abs(info.duration - 1.6) < 0.15);
+    check(Maths::nearlyEqual(info.duration, 1.6, 0.15));
 };
 
 // Every frame comes out, in presentation order, with rising timestamps.
@@ -90,7 +76,7 @@ auto tDecodesEveryFrame = test("Decoder/decodesEveryFrameInOrder") = []
         ++count;
     }
 
-    check(count == Video::syntheticFrameCount(testClipOptions()));
+    check(count == Video::syntheticFrameCount(smallTestClip()));
 };
 
 // The decoded pixels are the ones that were encoded: frame N carries the colour
@@ -150,7 +136,7 @@ auto tMissingFile = test("Decoder/missingFileFailsToOpen") = []
 // The container is the only witness that does not need an audio decoder.
 auto tWritesAudioTrack = test("Encoder/writesAudioTrackBesideVideo") = []
 {
-    auto options = testClipOptions();
+    auto options = smallTestClip();
     options.audio = Video::AudioSpec {};
 
     auto path = Video::cachedSyntheticClip(options);
@@ -163,7 +149,7 @@ auto tWritesAudioTrack = test("Encoder/writesAudioTrackBesideVideo") = []
     check(audio.present);
     check(audio.numChannels == options.audio->numChannels);
     check(audio.sampleRate == options.audio->sampleRate);
-    check(std::abs(audio.seconds() - options.duration) < 0.1);
+    check(Maths::nearlyEqual(audio.seconds(), options.duration, 0.1));
 };
 
 // The video-only clip the other tests use must stay video-only: a track that

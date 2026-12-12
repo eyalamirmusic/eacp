@@ -1,9 +1,10 @@
 #include "Common.h"
 
+#include <eacp/Core/Utils/Strings.h>
+
 #include <fcntl.h>
 #include <filesystem>
 #include <spawn.h>
-#include <sstream>
 #include <string>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -26,13 +27,11 @@ struct ModuleInfoReport
 
 ModuleInfoReport parseModuleInfoReport(const std::string& output)
 {
-    auto report = ModuleInfoReport {};
-    auto lines = std::istringstream {output};
+    auto rest = std::string_view {output};
+    auto role = std::string {eacp::Strings::nextLine(rest)};
+    auto application = std::string {eacp::Strings::nextLine(rest)};
 
-    std::getline(lines, report.role);
-    std::getline(lines, report.application);
-
-    return report;
+    return {role, application};
 }
 
 ModuleInfoReport runModuleInfoHarness(Proc::ProcessOptions options)
@@ -61,9 +60,8 @@ ModuleInfoReport runModuleInfoHarnessAs(const std::string& executable,
 // Processes::run always passes the executable as argv[0].
 ModuleInfoReport runModuleInfoHarnessWithArgv0(std::string argv0)
 {
-    const auto output =
-        scratchDirectory("module-info-argv0-" + std::to_string((long) ::getpid()))
-        / "output.txt";
+    const auto dir = scratchDirectory("module-info-argv0");
+    const auto output = dir / "output.txt";
 
     auto actions = posix_spawn_file_actions_t {};
     posix_spawn_file_actions_init(&actions);
@@ -116,19 +114,13 @@ auto tSymlink = test("ModuleInfo/standaloneWhenLaunchedThroughSymlink") = []
 {
     auto ec = std::error_code {};
 
-    // Named per process: NanoTest gives every case its own, and ctest runs them
-    // in parallel.
-    const auto link =
-        fs::temp_directory_path()
-        / ("eacp-module-info-harness-" + std::to_string((long) ::getpid()));
+    const auto temporary = eacp::TemporaryFile {"-module-info-harness"};
+    const auto link = eacp::toStdPath(temporary.path());
 
-    fs::remove(link, ec);
     fs::create_symlink(harness, link, ec);
     check(!ec);
 
     checkModuleInfoStandalone(runModuleInfoHarnessAs(link.string()));
-
-    fs::remove(link, ec);
 };
 
 auto tBareName = test("ModuleInfo/standaloneWhenLaunchedByBareNameFromPath") = []

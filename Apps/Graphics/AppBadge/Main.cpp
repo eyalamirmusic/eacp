@@ -1,7 +1,11 @@
 #include <eacp/Graphics/Graphics.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 
+namespace AppBadgeDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -106,10 +110,9 @@ struct BadgeRoot final : View
                    countFont);
 
         g.setColor(Color::white(0.45f));
-        g.drawText(std::to_string(unread)
-                       + " unread — look at the Dock tile "
-                         "(macOS) or the taskbar button "
-                         "(Windows)",
+        g.drawText(Strings::format("{} unread — look at the Dock tile (macOS) "
+                                   "or the taskbar button (Windows)",
+                                   unread),
                    {32.f, 168.f},
                    labelFont);
     }
@@ -129,7 +132,7 @@ private:
         if (unread <= 0)
             return {};
 
-        return unread > 99 ? std::string {"99+"} : std::to_string(unread);
+        return unread > 99 ? std::string {"99+"} : Strings::toString(unread);
     }
 
     void applyBadge() { Apps::setAppBadge(badgeText()); }
@@ -166,23 +169,16 @@ struct AppBadgeApp
     // lied to the Dock, which keeps drawing it until the tile is rebuilt.
     ~AppBadgeApp() { Apps::setAppBadge(""); }
 
-    static WindowOptions getOptions()
-    {
-        auto options = WindowOptions();
-
-        options.title = "App Badge";
-        options.width = 740;
-        options.height = 300;
-        options.backgroundColor = Color {0.11f, 0.12f, 0.15f, 1.f};
-
-        return options;
-    }
-
     BadgeRoot root;
-    Window window {root, getOptions()};
+    Window window {root,
+                   {.title = "App Badge",
+                    .width = 740,
+                    .height = 300,
+                    .backgroundColor = Color {0.11f, 0.12f, 0.15f, 1.f}}};
 };
+} // namespace AppBadgeDemo
 
-int main()
+EACP_DEMO(AppBadge)
 {
     return eacp::Apps::run<AppBadgeApp>();
 }

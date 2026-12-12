@@ -40,8 +40,8 @@ bool revealInFileManager(const FilePath& target);
 
 // The platform half of Apps::openExternalURL on the desktop, beside the file
 // opener it shares its launch with: false for an empty URL, one the system
-// cannot parse, or a launch that did not start. iOS and Android open URLs
-// through their own App files, and answer false here.
+// cannot parse, or a launch that did not start. iOS, Android and the web open
+// URLs through their own App files, and answer false here.
 bool openUrlWithSystem(const std::string& url);
 
 // writeFileAtomically's last step: the file at from takes the place of the one

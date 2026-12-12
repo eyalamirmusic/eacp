@@ -68,7 +68,7 @@ std::vector<pid_t> helperProcesses()
         if (pid <= 0)
             continue;
 
-        auto stat = std::ifstream {"/proc/" + std::to_string(pid) + "/stat"};
+        auto stat = std::ifstream {Strings::format("/proc/{}/stat", pid)};
         auto line = std::string {};
         std::getline(stat, line);
 
@@ -246,11 +246,7 @@ struct Probe
 
 WindowOptions windowSized(int width, int height)
 {
-    auto options = WindowOptions {};
-    options.title = windowTitle;
-    options.width = width;
-    options.height = height;
-    return options;
+    return {.title = windowTitle, .width = width, .height = height};
 }
 
 const std::string readyPage = R"HTML(<!doctype html><html><head><style>
@@ -317,7 +313,7 @@ struct ShownPage
 
     std::string expectedSize() const
     {
-        return std::to_string(width) + "x" + std::to_string(height);
+        return Strings::format("{}x{}", width, height);
     }
 
     int width = 0;

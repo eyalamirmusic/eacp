@@ -1,8 +1,7 @@
 #include "Common.h"
+#include "TexturePixels.h"
 
 #include <eacp/Sprites/Sprites.h>
-
-#include <optional>
 
 // What batching is allowed to change, and what it is not.
 //
@@ -31,33 +30,9 @@ namespace
 constexpr auto viewW = 64.f;
 constexpr auto viewH = 32.f;
 
-// One texel each, so a draw is entirely about where the quad lands and never
-// about how the texture is sampled.
-Texture solidTexture(unsigned char r, unsigned char g, unsigned char b)
+bool isDark(const Graphics::Color& c)
 {
-    const unsigned char pixel[] = {r, g, b, 255};
-
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 1;
-    descriptor.height = 1;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-
-    return Device::shared().makeTexture(descriptor, pixel);
-}
-
-bool isRed(const Graphics::Color& c)
-{
-    return c.r > 0.5f && c.g < 0.5f && c.b < 0.5f;
-}
-
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f && c.b < 0.5f;
-}
-
-bool isBlack(const Graphics::Color& c)
-{
-    return c.r < 0.2f && c.g < 0.2f && c.b < 0.2f;
+    return isNearColor(c, Graphics::Color::black(), 0.2f);
 }
 
 // Runs one lambda's worth of drawing through a real pass at the view's size.
@@ -73,30 +48,93 @@ struct DrawingView final : GPUView
 
     void render(Frame& frame) override
     {
-        // Outlives the pass deliberately - see CoordinateSpaceTests, where a
-        // renderer built as a local released its pipeline while the command list
-        // recording its draws was still waiting to be submitted.
-        if (!sprites)
-            sprites.emplace(Graphics::Point {viewW, viewH}, sampleCount());
+        sprites.ensure(frame.logicalSize(), sampleCount());
 
         auto pass = frame.beginPass({Graphics::Color::black()});
 
         // No end() anywhere: the pass drains the renderer as it closes. That is
         // the contract, so the tests below are all drawn through it.
-        sprites->begin(pass);
-        draw(*sprites);
+        sprites.begin(pass);
+        draw(sprites);
     }
 
     std::function<void(Sprites::SpriteRenderer&)> draw;
-    std::optional<Sprites::SpriteRenderer> sprites;
+
+    // Outlives the pass deliberately - see CoordinateSpaceTests, where a
+    // renderer built as a local released its pipeline while the command list
+    // recording its draws was still waiting to be submitted.
+    Sprites::SpriteRenderer sprites;
 };
+
+// The left half of a view `width` logical units wide, stated in those units
+// rather than read back from the renderer, so a renderer sized wrongly misses.
+std::function<void(Sprites::SpriteRenderer&)> fillLeftHalfGreen(float width)
+{
+    return [width](Sprites::SpriteRenderer& sprites)
+    {
+        sprites.fillRect({0.f, 0.f, width / 2.f, viewH},
+                         Graphics::Color {0.f, 1.f, 0.f});
+    };
+}
+
+bool leftHalfIsGreen(const Graphics::Image& image)
+{
+    const auto row = image.height() / 2;
+
+    return isGreen(image.at(image.width() / 4, row))
+           && isDark(image.at(image.width() * 3 / 4, row));
+}
 
 Graphics::Image renderDrawing(std::function<void(Sprites::SpriteRenderer&)> draw)
 {
     auto view = DrawingView {std::move(draw)};
     return view.renderToImage(1.f);
 }
+
+template <typename TextureArg>
+concept drawableTexture =
+    requires(Sprites::SpriteRenderer& sprites, TextureArg&& texture) {
+        sprites.drawTexture(std::forward<TextureArg>(texture), Graphics::Rect {});
+        sprites.drawTexture(
+            std::forward<TextureArg>(texture), Graphics::Rect {}, Graphics::Rect {});
+        sprites.drawTextureQuad(std::forward<TextureArg>(texture),
+                                Graphics::Point {},
+                                Graphics::Point {},
+                                Graphics::Point {});
+    };
 } // namespace
+
+// A queued quad refers to its texture, so a temporary would be freed before the
+// run it joined is drawn.
+static_assert(drawableTexture<Texture&>);
+static_assert(drawableTexture<const Texture&>);
+static_assert(!drawableTexture<Texture>);
+
+auto tFlushedTextureMayDieBeforePassEnd =
+    test("SpriteBatch/flushedTextureMayDieBeforePassEnd") = []
+{
+    // CameraView's and VideoView's wrapped frames die with the call drawing
+    // them; without the flush the fill below would bind the freed texture.
+    auto image = renderDrawing(
+        [](auto& sprites)
+        {
+            {
+                auto green = solidTexture(0, 255, 0);
+                sprites.drawTexture(green, {0.f, 0.f, viewW, viewH});
+                sprites.flush();
+            }
+
+            sprites.fillRect({0.f, 0.f, viewW / 4.f, viewH}, Graphics::Color::red());
+        });
+
+    if (image.width() == 0)
+        return;
+
+    const auto row = image.height() / 2;
+
+    check(isRed(image.at(image.width() / 8, row)));
+    check(isGreen(image.at(image.width() * 3 / 4, row)));
+};
 
 auto tPassEndDrawsWithoutExplicitEnd =
     test("SpriteBatch/passEndDrawsWithoutExplicitEnd") = []
@@ -216,7 +254,7 @@ auto tEveryQuadInARunIsDrawn = test("SpriteBatch/everyQuadInARunIsDrawn") = []
         if (i % 2 == 0)
             check(isGreen(pixel));
         else
-            check(isBlack(pixel));
+            check(isDark(pixel));
     }
 };
 
@@ -271,7 +309,7 @@ auto tLogicalSizeRemapsTheSpace = test("SpriteBatch/logicalSizeRemapsTheSpace") 
     const auto row = image.height() / 2;
 
     check(isGreen(image.at(image.width() / 4, row)));
-    check(isBlack(image.at(image.width() * 3 / 4, row)));
+    check(isDark(image.at(image.width() * 3 / 4, row)));
 };
 
 auto tLogicalSizeChangeKeepsEarlierQuads =
@@ -304,6 +342,40 @@ auto tLogicalSizeChangeKeepsEarlierQuads =
     // The green one under the halved mapping: its logical x of viewW/4 is half
     // way across, and it runs to the right edge.
     check(isGreen(image.at(image.width() * 3 / 4, row)));
+};
+
+auto tEnsureFollowsTheFrameSize = test("SpriteBatch/ensureFollowsTheFrameSize") = []
+{
+    // A renderer held across frames is told nothing when the view resizes but
+    // what ensure() reads off the next frame. Left at the old width, half of it
+    // would cover the whole of the wider target.
+    auto view = DrawingView {fillLeftHalfGreen(viewW)};
+    const auto first = view.renderToImage(1.f);
+
+    if (first.width() == 0)
+        return;
+
+    check(leftHalfIsGreen(first));
+
+    view.setBounds({0.f, 0.f, viewW * 2.f, viewH});
+    view.draw = fillLeftHalfGreen(viewW * 2.f);
+
+    check(leftHalfIsGreen(view.renderToImage(1.f)));
+};
+
+auto tEnsureRebuildsForANewSampleCount =
+    test("SpriteBatch/ensureRebuildsForANewSampleCount") = []
+{
+    // The pipelines are compiled for one sample count, and a pass at another
+    // rejects their draws. ensure() has to drop them when the view's changes.
+    if (!Device::shared().isValid() || !Device::shared().supportsSampleCount(4))
+        return;
+
+    auto view = DrawingView {fillLeftHalfGreen(viewW)};
+    check(leftHalfIsGreen(view.renderToImage(1.f)));
+
+    view.setSampleCount(4);
+    check(leftHalfIsGreen(view.renderToImage(1.f)));
 };
 
 // The regression gate for the per-flush allocation SpriteRenderer used to do.

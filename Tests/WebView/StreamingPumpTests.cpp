@@ -14,6 +14,16 @@ using namespace eacp::Graphics;
 
 namespace
 {
+struct StreamingFetchResult
+{
+    int status = 0;
+    std::string contentRange;
+    std::string acceptRanges;
+    std::string body;
+
+    MIRO_REFLECT(status, contentRange, acceptRanges, body)
+};
+
 // 26 bytes; a closed range pulls out a known slice.
 const std::string streamData = "abcdefghijklmnopqrstuvwxyz";
 
@@ -42,7 +52,7 @@ StreamingProvider testProvider()
 {
     return [](std::string_view url) -> std::optional<StreamingResource>
     {
-        auto isData = url.find("/data") != std::string_view::npos;
+        auto isData = Strings::contains(url, "/data");
         const auto* payload = isData ? &streamData : &streamingPageHtml;
 
         auto resource = StreamingResource {};
@@ -108,8 +118,9 @@ auto tStreamingRangeFetch = test("StreamingPump/rangeFetchReturns206Slice") = []
         Threads::runEventLoopUntil([&] { return done; }, webViewResultTimeout);
     check(fetchDone, "stage 2: ranged fetch round trip");
 
-    check(message.find(R"("status":206)") != std::string::npos);
-    check(message.find(R"("body":"cdef")") != std::string::npos);
-    check(message.find("bytes 2-5/26") != std::string::npos);
-    check(message.find(R"("acceptRanges":"bytes")") != std::string::npos);
+    auto result = Miro::createFromJSONString<StreamingFetchResult>(message);
+    check(result.status == 206);
+    check(result.body == "cdef");
+    check(result.contentRange == "bytes 2-5/26");
+    check(result.acceptRanges == "bytes");
 };

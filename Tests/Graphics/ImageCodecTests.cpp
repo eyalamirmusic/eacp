@@ -1,20 +1,13 @@
 #include "ImagePatterns.h"
 
-#include <filesystem>
+#include <eacp/Core/Utils/Files.h>
+#include <eacp/Core/Utils/TemporaryFile.h>
 
 using namespace nano;
 using eacp::Graphics::Image;
 using eacp::Graphics::ImageFormat;
 using ImagePatterns::makeOpaquePattern;
 using ImagePatterns::makeTranslucentPattern;
-
-namespace
-{
-std::filesystem::path tempPath(const char* name)
-{
-    return std::filesystem::temp_directory_path() / name;
-}
-} // namespace
 
 auto tPngRoundTripLossless = test("Image/pngRoundTripIsLossless") = []
 {
@@ -72,29 +65,27 @@ auto tJpegPreservesDimensions = test("Image/jpegRoundTripPreservesDimensions") =
 auto tSaveLoadPngRoundTrips = test("Image/saveAndLoadPngRoundTrips") = []
 {
     auto original = makeOpaquePattern(10, 4);
-    auto path = tempPath("eacp-image-test-roundtrip.png");
+    const auto temporary = eacp::TemporaryFile {".png"};
+    const auto& path = temporary.path();
 
     original.save(path);
-    check(std::filesystem::exists(path));
+    check(eacp::Files::exists(path));
 
     auto loaded = Image::load(path);
     check(static_cast<bool>(loaded));
     check(loaded == original);
-
-    std::filesystem::remove(path);
 };
 
 auto tSaveInfersJpegFromExtension = test("Image/saveInfersJpegFromExtension") = []
 {
     auto original = makeOpaquePattern(12, 8);
-    auto path = tempPath("eacp-image-test.jpg");
+    const auto temporary = eacp::TemporaryFile {".jpg"};
+    const auto& path = temporary.path();
 
     original.save(path);
-    check(std::filesystem::exists(path));
+    check(eacp::Files::exists(path));
 
     auto loaded = Image::load(path);
     check(static_cast<bool>(loaded));
     check(loaded.width() == 12 && loaded.height() == 8);
-
-    std::filesystem::remove(path);
 };

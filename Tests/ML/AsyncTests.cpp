@@ -1,6 +1,7 @@
 #include "ModelTestCommon.h"
 
-#include <chrono>
+#include <eacp/Core/Utils/Time.h>
+
 #include <memory>
 
 using namespace nano;
@@ -34,17 +35,8 @@ bool hasCompiledModel(const FilePath& cache)
 
 bool waitForCompiledModel(const FilePath& cache)
 {
-    auto deadline = eacp::Time::Deadline {timeout};
-
-    while (!hasCompiledModel(cache))
-    {
-        if (deadline.expired())
-            return false;
-
-        eacp::Threads::runEventLoopFor(pollInterval);
-    }
-
-    return true;
+    return eacp::Threads::runEventLoopUntil(
+        [&] { return hasCompiledModel(cache); }, timeout, pollInterval);
 }
 } // namespace
 
@@ -122,8 +114,6 @@ auto tPredictionTimesItselfOnTheQueue =
     if (!isSupported())
         return;
 
-    using Clock = std::chrono::steady_clock;
-
     auto model = Model {};
     auto loaded =
         model.load(TestPrograms::elementwiseChain(rows, columns),
@@ -131,21 +121,21 @@ auto tPredictionTimesItselfOnTheQueue =
     check(loaded.ok, loaded.error);
 
     auto x = TestPrograms::seededValues(rows * columns, 17u, 1.0f);
-    auto called = Clock::now();
-    auto resolved = called;
-    auto noteResolve = [&resolved](const Prediction&) { resolved = Clock::now(); };
+    auto sinceCalled = eacp::Time::Stopwatch {};
+    auto wallSeconds = 0.0;
+    auto noteResolve = [&](const Prediction&)
+    { wallSeconds = sinceCalled.elapsedMilliseconds() / 1000.0; };
 
     auto first = model.predictAsync(inputsFor(x));
     first.then(noteResolve);
     auto second = model.predictAsync(inputsFor(x));
-    auto secondCalled = Clock::now();
+    auto betweenCalls = sinceCalled.elapsedMilliseconds() / 1000.0;
 
     auto firstPrediction = first.waitFor(timeout);
     auto secondPrediction = second.waitFor(timeout);
     check(firstPrediction.ok, firstPrediction.error);
     check(secondPrediction.ok, secondPrediction.error);
 
-    auto wallSeconds = std::chrono::duration<double>(resolved - called).count();
     check(firstPrediction.predictSeconds > 0.0);
     check(firstPrediction.predictSeconds <= wallSeconds);
     check(firstPrediction.queueWaitSeconds >= 0.0);
@@ -156,7 +146,6 @@ auto tPredictionTimesItselfOnTheQueue =
     // The first can start, even finish part of its run, before the second is
     // queued, so the second's wait is only bounded by what the first spent on
     // the queue less the time between the two calls.
-    auto betweenCalls = std::chrono::duration<double>(secondCalled - called).count();
     check(secondPrediction.queueWaitSeconds + betweenCalls
               >= firstPrediction.queueWaitSeconds + firstPrediction.predictSeconds,
           "the second waited behind the first");

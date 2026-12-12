@@ -1,12 +1,11 @@
 #include "Common.h"
-#include "Gate.h"
+#include "../Gate.h"
 #include "ThreadNames.h"
 
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Threads/ThreadPool.h>
 
-#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <functional>
@@ -687,7 +686,7 @@ std::vector<std::string> threadNamesOf(ThreadPool& pool, int tasks)
     for (const auto& sample: sampleEachThread(pool, tasks))
         names.push_back(sample.name);
 
-    std::sort(names.begin(), names.end());
+    EA::Vectors::sort(names);
     return names;
 }
 
@@ -795,10 +794,10 @@ auto tRealtimePool =
     check(pool.startedThreadCount() == 2);
 
     auto granted = pool.realtimeThreadCount();
-    auto scheduled = std::count_if(samples.begin(),
-                                   samples.end(),
-                                   [](const PoolThreadSample& sample)
-                                   { return sample.realtime.scheduledRealtime; });
+    auto scheduled =
+        EA::Vectors::countIf(samples,
+                             [](const PoolThreadSample& sample)
+                             { return sample.realtime.scheduledRealtime; });
 
     LOG("ThreadPool realtime threads granted: ", granted);
 

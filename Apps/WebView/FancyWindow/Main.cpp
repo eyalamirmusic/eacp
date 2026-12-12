@@ -1,5 +1,9 @@
 #include <eacp/WebView/WebView.h>
 
+#include <Gallery/Demo.h>
+
+namespace FancyWindowDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -164,12 +168,8 @@ struct MyApp
     // invisible frame's edge band live, so the window still resizes.
     static WindowOptions getOptions()
     {
-        auto options = WindowOptions();
-
-        options.width = 800;
-        options.height = 540;
-        options.minWidth = 640;
-        options.minHeight = 420;
+        auto options = WindowOptions {
+            .width = 800, .height = 540, .minWidth = 640, .minHeight = 420};
 
         if (Platform::isWindows())
         {
@@ -194,8 +194,9 @@ struct MyApp
     RootView rootView;
     Window window {rootView, getOptions()};
 };
+} // namespace FancyWindowDemo
 
-int main()
+EACP_DEMO(FancyWindow)
 {
     return eacp::Apps::run<MyApp>();
 }

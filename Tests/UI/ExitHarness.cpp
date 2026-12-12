@@ -1,8 +1,8 @@
 #include <eacp/Core/App/AppEnvironment.h>
+#include <eacp/Core/Utils/Console.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/UI/UI.h>
 
-#include <cstdio>
 #include <cstdlib>
 #include <string>
 
@@ -29,7 +29,7 @@ struct Painted final : UI::Component
         g.setColour(UI::Color {0.2f, 0.4f, 0.8f, 1.f});
         g.fillRoundedRect(getLocalBounds(), 6.f);
 
-        g.setColour(UI::Color {1.f, 1.f, 1.f, 1.f});
+        g.setColour(UI::Color::white());
         g.drawText("exit", getLocalBounds(), UI::Justification::Centred);
     }
 };
@@ -38,31 +38,25 @@ struct Editor
 {
     Editor()
     {
-        host.setRootComponent(root);
+        auto options = Graphics::WindowOptions {
+            .title = "ExitHarness", .width = 240, .height = 160};
 
-        auto options = Graphics::WindowOptions {};
-        options.width = 240;
-        options.height = 160;
-        options.title = "ExitHarness";
-
-        window = std::make_unique<Graphics::Window>(host, options);
+        window = makeOwned<Graphics::Window>(host, options);
         window->setVisible(true);
 
         // A frame through the shared device, so its process-wide half is up.
         host.renderToImage(1.f);
     }
 
-    Painted root;
-    UI::ComponentHost host;
-    std::unique_ptr<Graphics::Window> window;
+    UI::HostFor<Painted> host;
+    OwningPointer<Graphics::Window> window;
 };
 
 Editor* editor = nullptr;
 
 void say(const char* text)
 {
-    std::printf("ExitHarness: %s\n", text);
-    std::fflush(stdout);
+    Console::print(Strings::concat("ExitHarness: ", text));
 }
 
 void closeEditor()

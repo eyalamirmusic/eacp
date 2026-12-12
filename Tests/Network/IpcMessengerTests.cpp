@@ -188,7 +188,7 @@ auto tServesClientsInTurn = test("Ipc/Messenger/servesClientsInTurn") = []
 
         auto client = std::optional<Messenger> {};
         client.emplace("eacp.tests.msgr.turns");
-        client->onConnected = [&] { client->send(std::to_string(round)); };
+        client->onConnected = [&] { client->send(eacp::Strings::toString(round)); };
         client->onMessage = [&](const std::string& message)
         {
             reply = message;
@@ -197,7 +197,7 @@ auto tServesClientsInTurn = test("Ipc/Messenger/servesClientsInTurn") = []
 
         check(
             runEventLoopUntil([&] { return !reply.empty(); }, messengerPumpTimeout));
-        check(reply == "hello " + std::to_string(round));
+        check(reply == eacp::Strings::concat("hello ", round));
     }
 
     check(greeted == 2);

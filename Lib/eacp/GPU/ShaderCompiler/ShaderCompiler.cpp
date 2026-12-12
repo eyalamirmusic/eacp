@@ -121,7 +121,8 @@ bool isBlobKey(std::string_view text)
     return value && Strings::formatHex(*value) == text;
 }
 
-// <key>.<anything>.metallib, .dxbc, .dxil or .spv: a name this compiler writes.
+// <key>.<anything>.metallib, .dxbc, .dxil or .spv, or <key>.shader: a name
+// this compiler writes.
 bool isBlobName(std::string_view name)
 {
     constexpr auto keyLength = std::size_t {16};
@@ -131,7 +132,8 @@ bool isBlobName(std::string_view name)
         return false;
 
     return name.ends_with(".metallib") || name.ends_with(".dxbc")
-           || name.ends_with(".dxil") || name.ends_with(".spv");
+           || name.ends_with(".dxil") || name.ends_with(".spv")
+           || name.ends_with(Precompiled::declarationSuffix);
 }
 
 using CompilerSettings = std::map<std::string, std::string, std::less<>>;
@@ -181,12 +183,15 @@ std::string dxcSettingsOf(const std::string& version,
     return text;
 }
 
-std::string manifestTextOf(const Vector<FilePath>& blobs)
+std::string manifestTextOf(const Report& report)
 {
     auto text = std::string {};
 
-    for (const auto& blob: blobs)
+    for (const auto& blob: report.blobs)
         text += blob.str() + "\n";
+
+    for (const auto& declaration: report.declarations)
+        text += declaration.str() + "\n";
 
     return text;
 }
@@ -247,6 +252,8 @@ public:
         if (currentShaderName.empty())
             currentShaderName = current;
 
+        currentHasBlobs = false;
+
         if (options.metal)
             compileMetal(shader);
 
@@ -255,6 +262,9 @@ public:
 
         if (options.spirv && !failed())
             compileSpirv(shader);
+
+        if (currentHasBlobs && !failed())
+            declare(shader.shaderName());
     }
 
     // Deletes every blob in the output directory this run did not list, so the
@@ -266,6 +276,9 @@ public:
 
         for (const auto& blob: report.blobs)
             listed.add(blob.fileName());
+
+        for (const auto& declaration: report.declarations)
+            listed.add(declaration.fileName());
 
         for (const auto& file: Files::listFiles(outputDirectory))
         {
@@ -494,6 +507,8 @@ private:
         if (failed())
             return;
 
+        currentHasBlobs = true;
+
         auto path = outputDirectory / fileName;
 
         if (report.blobs.contains(path))
@@ -524,6 +539,33 @@ private:
         report.blobs.add(path);
         report.compiled.add(path);
         note("compiled " + path.str());
+    }
+
+    void declare(const std::string& shaderName)
+    {
+        if (shaderName.empty())
+            return;
+
+        auto path = outputDirectory / Precompiled::declarationName(shaderName);
+
+        if (report.declarations.contains(path))
+            return;
+
+        if (Files::readFile(path) != shaderName)
+        {
+            try
+            {
+                Files::writeFileAtomically(path, std::string_view {shaderName});
+            }
+            catch (const std::exception& error)
+            {
+                fail(Strings::concat(
+                    "cannot write ", path.str(), ": ", error.what()));
+                return;
+            }
+        }
+
+        report.declarations.add(path);
     }
 
     // Hands the compile to the shader compilation handler, and fails the run on
@@ -575,6 +617,7 @@ private:
     CompilerSettings recorded;
     std::string current;
     std::string currentShaderName;
+    bool currentHasBlobs = false;
 };
 
 void writeManifest(const Options& options, Report& report)
@@ -587,7 +630,7 @@ void writeManifest(const Options& options, Report& report)
     try
     {
         Files::createDirectories(manifest.parentDirectory());
-        Files::writeFile(manifest, std::string_view {manifestTextOf(report.blobs)});
+        Files::writeFile(manifest, std::string_view {manifestTextOf(report)});
     }
     catch (const std::exception& error)
     {

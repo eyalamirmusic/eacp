@@ -1,6 +1,8 @@
 #include "Common.h"
+#include <eacp/Core/Utils/Files.h>
+#include <eacp/Core/Utils/StdPath.h>
+#include <eacp/Core/Utils/TemporaryFile.h>
 #include <filesystem>
-#include <fstream>
 
 using namespace nano;
 using namespace eacp::Graphics;
@@ -11,10 +13,8 @@ std::filesystem::path writeTempFile(const std::filesystem::path& dir,
                                     const std::string& name,
                                     const std::string& contents)
 {
-    std::filesystem::create_directories(dir);
     auto path = dir / name;
-    auto out = std::ofstream {path, std::ios::binary};
-    out.write(contents.data(), static_cast<std::streamsize>(contents.size()));
+    eacp::Files::writeFile(eacp::FilePath {path}, contents);
     return path;
 }
 
@@ -67,7 +67,8 @@ auto tMimeCaseInsensitive = test("FileProvider/mimeForPathCaseInsensitive") = []
 
 auto tServesWithinRoot = test("FileProvider/servesFileWithinRoot") = []
 {
-    auto dir = std::filesystem::temp_directory_path() / "eacp-fsp";
+    const auto root = eacp::TemporaryFile {};
+    const auto dir = eacp::toStdPath(root.path());
     auto path = writeTempFile(dir, "clip.wav", "0123456789");
 
     auto provider = fileStreamProvider({dir.string()});
@@ -80,31 +81,26 @@ auto tServesWithinRoot = test("FileProvider/servesFileWithinRoot") = []
     auto buffer = eacp::Array<std::uint8_t, 4> {};
     check(resource->read(2, buffer) == 4);
     check(buffer[0] == '2' && buffer[3] == '5');
-
-    // Drop the resource (and the open file handle it holds) before remove:
-    // Windows refuses to delete a file that still has an open handle.
-    resource.reset();
-    std::filesystem::remove(path);
 };
 
 auto tRejectsOutsideRoot = test("FileProvider/rejectsFileOutsideRoot") = []
 {
-    auto allowed = std::filesystem::temp_directory_path() / "eacp-fsp-allowed";
-    std::filesystem::create_directories(allowed);
+    const auto root = eacp::TemporaryFile {};
+    const auto allowed = eacp::toStdPath(root.path() / "allowed");
+    eacp::Files::createDirectories(eacp::FilePath {allowed});
 
-    auto outside = writeTempFile(
-        std::filesystem::temp_directory_path(), "eacp-fsp-outside.wav", "x");
+    auto outside =
+        writeTempFile(eacp::toStdPath(root.path()), "eacp-fsp-outside.wav", "x");
 
     auto provider = fileStreamProvider({allowed.string()});
     check(!provider(fileURL(outside)).has_value());
-
-    std::filesystem::remove(outside);
 };
 
 auto tMissingFileIsNotServed = test("FileProvider/missingFile") = []
 {
-    auto dir = std::filesystem::temp_directory_path() / "eacp-fsp";
-    std::filesystem::create_directories(dir);
+    const auto root = eacp::TemporaryFile {};
+    const auto dir = eacp::toStdPath(root.path());
+    eacp::Files::createDirectories(root.path());
 
     auto provider = fileStreamProvider({dir.string()});
     check(!provider(fileURL(dir / "does-not-exist.wav")).has_value());

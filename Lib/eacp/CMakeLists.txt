@@ -49,7 +49,7 @@ if (EACP_HAS_CAPTURE)
     add_subdirectory(Camera)
     add_subdirectory(CameraView)
 
-    if (NOT IOS AND NOT ANDROID)
+    if (NOT ANDROID)
         add_subdirectory(Video)
         add_subdirectory(VideoView)
     endif ()

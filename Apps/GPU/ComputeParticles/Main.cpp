@@ -2,9 +2,13 @@
 
 #include <eacp/Core/Utils/Containers.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <cmath>
 
+namespace ComputeParticlesDemo
+{
 using namespace eacp;
 using namespace GPU;
 
@@ -189,13 +193,11 @@ struct DrawParticles final : ShaderProgram
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 900;
-    options.height = 700;
-    options.title = "eacp - Compute Particles";
-    options.minWidth = 320;
-    options.minHeight = 240;
-    return options;
+    return {.title = "eacp - Compute Particles",
+            .width = 900,
+            .height = 700,
+            .minWidth = 320,
+            .minHeight = 240};
 }
 } // namespace
 
@@ -294,7 +296,9 @@ struct ParticleView final : GPUView
     bool front = true;
 };
 
-int main()
+} // namespace ComputeParticlesDemo
+
+EACP_DEMO(ComputeParticles)
 {
     return Graphics::runWindowedApp<ParticleView>(windowOptions());
 }

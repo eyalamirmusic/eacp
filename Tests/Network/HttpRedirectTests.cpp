@@ -1,8 +1,6 @@
 #include "Common.h"
 #include <eacp/Network/HTTP/HttpProtocol.h>
 #include <atomic>
-#include <filesystem>
-#include <system_error>
 
 using namespace nano;
 using eacp::HTTP::asyncRequest;
@@ -43,7 +41,7 @@ struct RedirectingServer
         return res;
     }
 
-    std::string startUrl() const { return baseUrl(server.boundPort()) + "/start"; }
+    std::string startUrl() const { return urlOf(server, "/start"); }
 
     Server server;
     bool listening = false;
@@ -64,11 +62,11 @@ struct ChainServer
     Response answer(const Request& req)
     {
         auto res = Response();
-        auto remaining = std::stoi(req.pathWithoutQuery().substr(5));
+        auto remaining = eacp::Strings::parseIntOr(req.pathWithoutQuery().substr(5));
 
         if (remaining > 0)
         {
-            res.setRedirect("/hop/" + std::to_string(remaining - 1));
+            res.setRedirect(eacp::Strings::concat("/hop/", remaining - 1));
             return res;
         }
 
@@ -80,7 +78,7 @@ struct ChainServer
 
     std::string urlWithHops(int hops) const
     {
-        return baseUrl(server.boundPort()) + "/hop/" + std::to_string(hops);
+        return urlOf(server, eacp::Strings::format("/hop/{}", hops));
     }
 
     Server server;
@@ -144,7 +142,8 @@ auto tDownloadToHonours = test("HttpRedirect/downloadToHonoursIt") = []
     auto req = Request(host.startUrl());
     req.followRedirects = false;
 
-    auto path = tempPath("redirect-download.bin");
+    const auto temporary = eacp::TemporaryFile {"-redirect-download.bin"};
+    const auto path = temporary.path().str();
     auto res = Response();
     auto download = [&] { res = req.downloadTo(path); };
     check(runOffTheLoop(download));
@@ -268,7 +267,8 @@ auto tDownloadHonoursLimit = test("HttpRedirect/downloadHonoursTheLimit") = []
     auto past = Request(host.urlWithHops(2));
     past.maxRedirects = 1;
 
-    auto path = tempPath("redirect-limited.bin");
+    const auto temporary = eacp::TemporaryFile {"-redirect-limited.bin"};
+    const auto path = temporary.path().str();
     auto landed = Response();
     auto refused = Response();
 
@@ -285,7 +285,4 @@ auto tDownloadHonoursLimit = test("HttpRedirect/downloadHonoursTheLimit") = []
     check(landed.statusCode == 200);
     check(!refused.error.empty());
     check(host.landingHits.load() == 1);
-
-    auto ec = std::error_code();
-    std::filesystem::remove(path, ec);
 };

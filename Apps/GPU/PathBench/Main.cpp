@@ -1,10 +1,16 @@
 ﻿#include <eacp/GPUWidgets/GPUWidgets.h>
 
-#include <algorithm>
-#include <chrono>
-#include <cmath>
-#include <cstdio>
+#include <eacp/Core/Utils/Console.h>
+#include <eacp/Core/Utils/Format.h>
+#include <eacp/Core/Utils/Time.h>
 
+#include <Gallery/Demo.h>
+
+#include <algorithm>
+#include <cmath>
+
+namespace PathBenchDemo
+{
 using namespace eacp;
 using Graphics::Point;
 using Graphics::Rect;
@@ -32,14 +38,6 @@ namespace
 {
 constexpr auto repetitions = 200;
 constexpr auto warmups = 20;
-
-using Clock = std::chrono::steady_clock;
-
-double millisecondsSince(Clock::time_point start)
-{
-    auto elapsed = Clock::now() - start;
-    return std::chrono::duration<double, std::milli>(elapsed).count();
-}
 
 // ------------------------------------------------------------------ the paths
 
@@ -155,8 +153,7 @@ GPUWidgets::Path denseArtwork(float extent, int rings, int sides)
 
         for (auto i = 1; i < sides; ++i)
         {
-            constexpr auto tau = 6.2831853f;
-            auto angle = tau * (float) i / (float) sides;
+            auto angle = Maths::twoPi * (float) i / (float) sides;
 
             // A wobble on the radius, so no two rings are the same polygon and
             // no segment is exactly horizontal.
@@ -193,65 +190,61 @@ struct Case
 double cpuMilliseconds(GPUWidgets::PathRasterizer& rasterizer,
                        const GPUWidgets::Path& path)
 {
-    for (auto i = 0; i < warmups; ++i)
-        rasterizer.setPath(path);
-
-    auto start = Clock::now();
-
-    for (auto i = 0; i < repetitions; ++i)
-        rasterizer.setPath(path);
-
-    return millisecondsSince(start) / (double) repetitions;
+    return Time::millisecondsPerRun(
+        warmups, repetitions, [&] { rasterizer.setPath(path); });
 }
 
-// Blocks until everything submitted so far has run.
-//
-// It has to be spelled out, because commit() does not do it on every backend:
-// Metal's waits for completion, D3D12's returns as soon as the list is on the
-// queue. Left alone, every GPU figure here would be submission time on Windows -
-// which reads as a rasterization of thirty-seven million segment tests costing
-// nothing at all, and is the sort of number a document gets built on.
-//
-// A read is what both backends do wait for. The bytes are irrelevant; the queue
-// is in order, so waiting for a read submitted after the work waits for the work.
-void waitForGpu()
+// The least a dispatch can be: one thread group, each thread writing its index.
+struct FloorKernel final : GPU::ComputeProgram
 {
-    static auto fence = GPU::Buffer {
-        GPU::Device::shared(), nullptr, sizeof(float), GPU::BufferUsage::Storage};
+    GPU::Uniform<GPU::OutputBuffer> output;
+    EACP_SHADER(output)
 
-    auto value = 0.f;
-    fence.read(&value, sizeof(value));
-}
+    FloorKernel()
+    {
+        compile();
+        prepare();
+    }
 
-// One command buffer submitted and waited on with nothing in it. Every GPU
-// figure below rides on top of this, and at UI scale it is most of what a naive
-// reading would call the GPU's time - so it is measured and subtracted rather
-// than left to flatter the comparison.
+    void define() override
+    {
+        auto at = threadId();
+        write(output, at, toFloat(at));
+    }
+};
+
+// One command buffer submitted and waited on, holding one trivial dispatch.
+// Every GPU figure below rides on top of this, and at UI scale it is most of
+// what a naive reading would call the GPU's time - so it is measured and
+// subtracted rather than left to flatter the comparison.
+//
+// Not an empty buffer: every backend submits and waits on one, but a driver may
+// signal its completion without the GPU ever running anything. An empty floor
+// was 2-20 us depending on the driver, a tenth or less of a real round trip.
 double submitFloor()
 {
-    auto once = []
+    constexpr auto threads = GPU::ComputePass::threadGroupWidth;
+
+    auto kernel = FloorKernel {};
+    auto target = GPU::Buffer {GPU::Device::shared(),
+                               nullptr,
+                               threads * (std::int64_t) sizeof(float),
+                               GPU::BufferUsage::Storage};
+    kernel.output = target;
+
+    auto once = [&]
     {
         auto commands = GPU::Device::shared().makeCommandBuffer();
 
         {
             auto pass = commands.beginCompute();
-            (void) pass;
+            pass.dispatch(kernel, threads);
         }
 
         commands.commit();
-        waitForGpu();
     };
 
-    for (auto i = 0; i < 8; ++i)
-        once();
-
-    constexpr auto passes = 40;
-    auto start = Clock::now();
-
-    for (auto i = 0; i < passes; ++i)
-        once();
-
-    return millisecondsSince(start) / (double) passes;
+    return Time::millisecondsPerRun(8, 40, once);
 }
 
 // Many dispatches on one command buffer, committed once. Submitting each one on
@@ -274,19 +267,9 @@ double gpuMilliseconds(GPUWidgets::PathRasterizer& rasterizer, double floor)
         }
 
         commands.commit();
-        waitForGpu();
     };
 
-    for (auto i = 0; i < 2; ++i)
-        batch();
-
-    constexpr auto rounds = 5;
-    auto start = Clock::now();
-
-    for (auto i = 0; i < rounds; ++i)
-        batch();
-
-    auto perBatch = millisecondsSince(start) / (double) rounds;
+    auto perBatch = Time::millisecondsPerRun(2, 5, batch);
     return std::max(0.0, (perBatch - floor) / (double) passes);
 }
 
@@ -298,22 +281,23 @@ void report(Case& item, double floor)
 
     if (rasterizer.isEmpty())
     {
-        std::printf("%-26s  (empty)\n", item.name);
+        Console::print(Strings::format("{:<26}  (empty)", item.name));
         return;
     }
 
     auto cpu = cpuMilliseconds(rasterizer, item.path);
     auto gpu = gpuMilliseconds(rasterizer, floor);
 
-    std::printf("%-26s %5d x %-5d %8d %12lld %9.3f %9.3f %8.0f%%\n",
-                item.name,
-                rasterizer.getCoverageWidth(),
-                rasterizer.getCoverageHeight(),
-                rasterizer.getSegmentCount(),
-                rasterizer.getSegmentTests(),
-                cpu,
-                gpu,
-                100.0 * cpu / (cpu + gpu));
+    Console::print(
+        Strings::format("{:<26} {:5} x {:<5} {:8} {:12} {:9.3f} {:9.3f} {:8.0f}%",
+                        item.name,
+                        rasterizer.getCoverageWidth(),
+                        rasterizer.getCoverageHeight(),
+                        rasterizer.getSegmentCount(),
+                        rasterizer.getSegmentTests(),
+                        cpu,
+                        gpu,
+                        100.0 * cpu / (cpu + gpu)));
 }
 
 // The workload rung 3 is actually for: a canvas of paths, all of them moving, so
@@ -429,7 +413,6 @@ void reportCanvas(const char* name,
         }
 
         commands.commit();
-        waitForGpu();
     };
 
     auto unbatchedOnce = [&]
@@ -444,7 +427,6 @@ void reportCanvas(const char* name,
         }
 
         commands.commit();
-        waitForGpu();
     };
 
     for (auto i = 0; i < 4; ++i)
@@ -457,56 +439,50 @@ void reportCanvas(const char* name,
 
     constexpr auto rounds = 20;
 
-    auto cpuStart = Clock::now();
-
-    for (auto i = 0; i < rounds; ++i)
-        cpuOnce();
-
-    auto cpu = millisecondsSince(cpuStart) / (double) rounds;
+    auto cpu = Time::millisecondsPerRun(0, rounds, cpuOnce);
 
     // A whole frame each way, binning included, because the bytes go up when the
     // work is recorded now: timing the two dispatches alone would give the
     // unbatched side buffers that were already filled and the batched side a
     // gather it does every time. Re-binning before each is what makes both send
     // what a canvas whose paths all move sends.
-    auto unbatchedStart = Clock::now();
+    auto unbatched = Time::millisecondsPerRun(0,
+                                              rounds,
+                                              [&]
+                                              {
+                                                  cpuOnce();
+                                                  unbatchedOnce();
+                                              });
 
-    for (auto i = 0; i < rounds; ++i)
-    {
-        cpuOnce();
-        unbatchedOnce();
-    }
+    auto batched = Time::millisecondsPerRun(0,
+                                            rounds,
+                                            [&]
+                                            {
+                                                cpuOnce();
+                                                batchedOnce();
+                                            });
 
-    auto unbatched = millisecondsSince(unbatchedStart) / (double) rounds;
-
-    auto batchedStart = Clock::now();
-
-    for (auto i = 0; i < rounds; ++i)
-    {
-        cpuOnce();
-        batchedOnce();
-    }
-
-    auto batched = millisecondsSince(batchedStart) / (double) rounds;
-
-    std::printf("%-26s %7d %9d %9.3f %9.3f %9.3f %6d %7d\n",
-                name,
-                count,
-                rasterizers[0].getSegmentCount() * count,
-                cpu,
-                unbatched,
-                batched,
-                batch.getDispatchCount(),
-                batch.getBufferUpdateCount());
+    Console::print(
+        Strings::format("{:<26} {:7} {:9} {:9.3f} {:9.3f} {:9.3f} {:6} {:7}",
+                        name,
+                        count,
+                        rasterizers[0].getSegmentCount() * count,
+                        cpu,
+                        unbatched,
+                        batched,
+                        batch.getDispatchCount(),
+                        batch.getBufferUpdateCount()));
 }
 } // namespace
 
-int main()
+} // namespace PathBenchDemo
+
+EACP_DEMO(PathBench)
 {
     if (!GPU::Device::shared().isValid())
     {
-        std::printf("no GPU device\n");
-        return 1;
+        Console::print("PathBench: no GPU device available; skipping.");
+        return 0;
     }
 
     auto floor = submitFloor();
@@ -521,29 +497,30 @@ int main()
     cases.add({"artwork, 20k segments", denseArtwork(900.f, 100, 200), 2.f});
     cases.add({"artwork, 100k segments", denseArtwork(900.f, 200, 500), 2.f});
 
-    std::printf("submit floor: %.3f ms\n\n", floor);
+    Console::print(Strings::format("submit floor: {:.3f} ms\n", floor));
 
-    std::printf("%-26s %13s %8s %12s %9s %9s %9s\n",
-                "path",
-                "coverage px",
-                "segments",
-                "seg. tests",
-                "CPU ms",
-                "GPU ms",
-                "CPU share");
+    Console::print(Strings::format("{:<26} {:>13} {:>8} {:>12} {:>9} {:>9} {:>9}",
+                                   "path",
+                                   "coverage px",
+                                   "segments",
+                                   "seg. tests",
+                                   "CPU ms",
+                                   "GPU ms",
+                                   "CPU share"));
 
     for (auto& item: cases)
         report(item, floor);
 
-    std::printf("\n%-26s %7s %9s %9s %9s %9s %6s %7s\n",
-                "canvas, all moving",
-                "paths",
-                "segments",
-                "bin ms",
-                "one each",
-                "batched",
-                "disp.",
-                "uploads");
+    Console::print(
+        Strings::format("\n{:<26} {:>7} {:>9} {:>9} {:>9} {:>9} {:>6} {:>7}",
+                        "canvas, all moving",
+                        "paths",
+                        "segments",
+                        "bin ms",
+                        "one each",
+                        "batched",
+                        "disp.",
+                        "uploads"));
 
     auto lane = automationCurve(1200.f, 192.f, 40);
     reportCanvas("automation lanes x 32", 32, lane, 2.f);

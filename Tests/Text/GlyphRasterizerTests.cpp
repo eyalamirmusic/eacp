@@ -24,12 +24,8 @@ namespace
 // one platform's family here would make the other skip every test below.
 FontRequest monospaceRequest(float pointSize = 16.f, float scale = 1.f)
 {
-    auto request = FontRequest {};
-    request.family = defaultMonospaceFamily();
-    request.pointSize = pointSize;
-    request.scale = scale;
-
-    return request;
+    return {
+        .family = defaultMonospaceFamily(), .pointSize = pointSize, .scale = scale};
 }
 
 int maxCoverage(const GlyphBitmap& bitmap)
@@ -140,7 +136,7 @@ auto tMonospaceAdvancesMatch =
     {
         const auto advance =
             rasterizer.rasterize(codepoint, FontStyle::Regular).advance;
-        check(std::abs(advance - reference) < 0.5f);
+        check(Maths::nearlyEqual(advance, reference, 0.5f));
     }
 };
 
@@ -407,9 +403,7 @@ auto tRealAtlasTakesASecondFamily =
 
     auto atlas = GlyphAtlas {rasterizerFaceFactory(), monospaceRequest(), 256, 1024};
 
-    auto proportional = FontRequest {};
-    proportional.family = "Helvetica";
-    proportional.pointSize = 16.f;
+    auto proportional = FontRequest {.family = "Helvetica", .pointSize = 16.f};
 
     if (!GlyphRasterizer {proportional}.isValid())
         return;
@@ -541,8 +535,8 @@ auto tSubpixelOffsetMovesTheInk =
     const auto before = inkOf(whole);
     const auto after = inkOf(half);
 
-    check(std::abs(after.centre - before.centre - 0.5) < 0.15);
-    check(std::abs(after.mass - before.mass) < before.mass * 0.05);
+    check(Maths::nearlyEqual(after.centre - before.centre, 0.5, 0.15));
+    check(Maths::nearlyEqual(after.mass, before.mass, before.mass * 0.05));
 };
 
 // The platform thickens light text more than dark - CoreGraphics by a sixth

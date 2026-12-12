@@ -1,6 +1,10 @@
 #include <eacp/Core/Threads/Thread.h>
 #include <eacp/Graphics/Graphics.h>
 
+#include <Gallery/Demo.h>
+
+namespace AlertDemoDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -187,8 +191,8 @@ private:
             auto& names = demo.options.buttons;
             auto name = button < names.size() ? names[button] : std::string {"OK"};
 
-            lastAnswer = demo.label + ": pressed " + std::to_string(button) + " ("
-                         + name + ")";
+            lastAnswer =
+                Strings::format("{}: pressed {} ({})", demo.label, button, name);
             repaint();
         };
 
@@ -211,25 +215,16 @@ private:
     Font answerFont {FontOptions().withName("Helvetica").withSize(14.f)};
 };
 
-struct AlertDemoApp
+WindowOptions windowOptions()
 {
-    static WindowOptions getOptions()
-    {
-        auto options = WindowOptions();
+    return {.title = "Alert Demo",
+            .width = 760,
+            .height = 420,
+            .backgroundColor = Color {0.11f, 0.12f, 0.15f, 1.f}};
+}
+} // namespace AlertDemoDemo
 
-        options.title = "Alert Demo";
-        options.width = 760;
-        options.height = 420;
-        options.backgroundColor = Color {0.11f, 0.12f, 0.15f, 1.f};
-
-        return options;
-    }
-
-    AlertRoot root;
-    Window window {root, getOptions()};
-};
-
-int main()
+EACP_DEMO(AlertDemo)
 {
-    return eacp::Apps::run<AlertDemoApp>();
+    return Graphics::runWindowedApp<AlertRoot>(windowOptions());
 }

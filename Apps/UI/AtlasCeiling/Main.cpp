@@ -1,4 +1,8 @@
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/UI/UI.h>
+
+#include <Gallery/Demo.h>
+#include <Gallery/DemoPage.h>
 
 #include <algorithm>
 #include <cmath>
@@ -34,13 +38,14 @@
 // tabs and stacked shapes that reach the ceiling, which is why this demo is a
 // list forty rows long rather than a full window of vector art.
 
+namespace AtlasCeilingDemo
+{
 using namespace eacp;
 
 namespace
 {
 constexpr auto tileCount = 240;
 constexpr auto tileSize = 170.f;
-constexpr auto padding = 12.f;
 
 // Points a second, which walks the forty rows in about half a minute - long
 // enough to watch the atlas fill and reach its ceiling on the way down.
@@ -53,20 +58,19 @@ constexpr auto scrollPerSecond = 240.f;
 GPUWidgets::Path polygon(const Graphics::Rect& area, int index)
 {
     auto sides = 3 + index % 9;
-    auto turn = 6.28318531f / (float) sides;
+    auto turn = Maths::twoPi / (float) sides;
     auto phase = 0.37f * (float) index;
 
     auto radius = 0.5f * std::min(area.w, area.h);
-    auto centreX = area.x + 0.5f * area.w;
-    auto centreY = area.y + 0.5f * area.h;
+    auto centre = area.center();
 
     auto path = GPUWidgets::Path {};
 
     for (auto corner = 0; corner < sides; ++corner)
     {
         auto angle = phase + turn * (float) corner;
-        auto point = Graphics::Point {centreX + radius * std::cos(angle),
-                                      centreY + radius * std::sin(angle)};
+        auto point = Graphics::Point {centre.x + radius * std::cos(angle),
+                                      centre.y + radius * std::sin(angle)};
 
         if (corner == 0)
             path.moveTo(point);
@@ -98,7 +102,7 @@ struct Tile final : UI::Component
 
     void paint(UI::Graphics& g) override
     {
-        const auto& theme = UI::defaultTheme();
+        const auto& theme = getHostTheme();
 
         g.setColour(theme.get(UI::ThemeKeys::panel));
         g.fillRoundedRect(getLocalBounds().inset(3.f), 6.f);
@@ -112,7 +116,7 @@ struct Tile final : UI::Component
         g.fillPath(shape);
 
         g.setColour(theme.get(UI::ThemeKeys::dimText));
-        g.drawText(std::to_string(index),
+        g.drawText(Strings::toString(index),
                    getLocalBounds().inset(8.f, 4.f),
                    UI::Justification::Left);
     }
@@ -153,85 +157,45 @@ struct TileGrid final : UI::Component
     OwnedVector<Tile> tiles;
 };
 
-// Reads the host's figures at paint time, for the reason ComponentTree's does:
-// a repaint asked for from inside the frame that produced them is cleared on the
-// way out, so anything derived from a frame has to be read during the next one.
-struct StatsBar final : UI::Component
+std::string describeAtlas(const UI::ComponentHost& host)
 {
-    void paint(UI::Graphics& g) override
-    {
-        if (host == nullptr)
-            return;
+    auto percent = (int) (100.f * host.getAtlasFillFraction() + 0.5f);
 
-        auto dropped = host->getLastDroppedPathCount();
-        auto percent = (int) (100.f * host->getAtlasFillFraction() + 0.5f);
+    return Strings::format("{} shapes   atlas {}²  {}% full   {} dropped",
+                           tileCount,
+                           host.getAtlasSize(),
+                           percent,
+                           host.getLastDroppedPathCount());
+}
 
-        auto text = std::to_string(tileCount) + " shapes   atlas "
-                    + std::to_string(host->getAtlasSize()) + "²  "
-                    + std::to_string(percent) + "% full   " + std::to_string(dropped)
-                    + " dropped";
+bool droppedAny(const UI::ComponentHost& host)
+{
+    return host.getLastDroppedPathCount() > 0;
+}
 
-        g.setColour(UI::defaultTheme().get(dropped > 0 ? UI::ThemeKeys::text
-                                                       : UI::ThemeKeys::dimText));
-        g.drawText(text, getLocalBounds(), UI::Justification::Right);
-
-        if (text != lastPainted)
-        {
-            lastPainted = text;
-            Threads::callAsync([this] { repaint(); });
-        }
-    }
-
-    UI::ComponentHost* host = nullptr;
-    std::string lastPainted;
-};
-
-struct DemoRoot final : UI::Component
+// The list of tiles, scrolling, between the title and the footer.
+struct DemoRoot final : Gallery::DemoPage<UI::ScrollPanel>
 {
     DemoRoot()
+        : DemoPage("eacp UI — more vector shapes than the coverage atlas holds")
     {
-        title.setThemeColour(UI::ThemeKeys::text);
+        content.setContent(grid);
 
-        list.setContent(grid);
-
-        addChildren({title, list, stats});
+        stats.describe = describeAtlas;
+        stats.highlight = droppedAny;
     }
 
-    void paint(UI::Graphics& g) override
-    {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::background));
-    }
-
-    void resized() override
-    {
-        auto area = getLocalBounds().inset(padding);
-
-        title.setBounds(area.removeFromTop(28.f));
-        area.removeFromTop(padding);
-
-        stats.setBounds(area.removeFromBottom(22.f));
-        area.removeFromBottom(6.f);
-
-        list.setBounds(area);
-    }
-
-    UI::Label title {"eacp UI — more vector shapes than the coverage atlas holds"};
-    UI::ScrollPanel list;
     TileGrid grid;
-    StatsBar stats;
 };
 
 // Walks the list to the bottom once, so the tail - which is where the shapes
 // the atlas had no room for are - is on screen without anybody touching the
 // wheel. It stops there, and the wheel still works.
-struct DemoHost final : UI::ComponentHost
+struct DemoHost final : UI::HostFor<DemoRoot>
 {
     DemoHost()
+        : HostFor({.fontPointSize = 13.f})
     {
-        setFontPointSize(13.f);
-        root.stats.host = this;
-        setRootComponent(root);
-
         onPathsDropped = [](int count)
         { LOG("coverage atlas: ", count, " shapes with no room in it"); };
 
@@ -264,35 +228,33 @@ struct DemoHost final : UI::ComponentHost
         if (step <= 0.f)
             return;
 
-        auto before = root.list.getScrollPosition();
-        root.list.setScrollPosition(before + step);
+        auto& list = root.content;
+        auto before = list.getScrollPosition();
+        list.setScrollPosition(before + step);
 
-        if (root.list.getScrollPosition() == before && !stopping)
+        if (list.getScrollPosition() == before && !stopping)
         {
             stopping = true;
             Threads::callAsync([this] { setContinuous(false); });
         }
     }
 
-    DemoRoot root;
     bool stopping = false;
 };
 
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 1100;
-    options.height = 720;
-    options.title = "eacp UI — the coverage atlas ceiling";
-    options.minWidth = 480;
-    options.minHeight = 320;
-
-    return options;
+    return {.title = "eacp UI — the coverage atlas ceiling",
+            .width = 1100,
+            .height = 720,
+            .minWidth = 480,
+            .minHeight = 320};
 }
 
 } // namespace
+} // namespace AtlasCeilingDemo
 
-int main()
+EACP_DEMO(AtlasCeiling)
 {
     return Graphics::runWindowedApp<DemoHost>(makeOptions());
 }

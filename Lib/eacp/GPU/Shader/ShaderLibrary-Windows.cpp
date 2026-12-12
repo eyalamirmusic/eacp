@@ -331,7 +331,7 @@ struct ShaderLibrary::Native
         if (source.hasPipelineConstants)
             specializable = source;
 
-        if (!loadPrecompiledOrNeedSource(source, messages))
+        if (loadPrecompiled(source))
             return;
 
         const auto dxc = Dxc::Detail::compilerFor(d3dDevice.get());
@@ -411,12 +411,10 @@ struct ShaderLibrary::Native
 
     // Loads the precompiled format the device takes (Precompiled::chooseFormat)
     // when every stage of it is embedded, trying the other when one will not
-    // load, and says whether the source still has to be compiled: not once a
-    // format has loaded, and not under the require flag, which leaves the
-    // library invalid instead. Asks the device, never DXC, so a library that
-    // loads a blob never makes the DXC locator run.
-    bool loadPrecompiledOrNeedSource(const ShaderSource& source,
-                                     CompilationInfo& messages)
+    // load, and says whether one did; when not, the source is compiled instead.
+    // Asks the device, never DXC, so a library that loads a blob never makes
+    // the DXC locator run.
+    bool loadPrecompiled(const ShaderSource& source)
     {
         const auto key = Precompiled::keyFor(source);
         const auto shaderModel6 = Dxc::Detail::supportsShaderModel6(d3dDevice.get());
@@ -434,9 +432,7 @@ struct ShaderLibrary::Native
             Precompiled::reportNotUsed(dxil.stages.front().name,
                                        "DXIL needs Shader Model 6.0, which the "
                                        "D3D12 device does not support",
-                                       Precompiled::isRequired()
-                                           ? "and no DXBC is embedded beside it"
-                                           : "compiling from source");
+                                       "compiling from source");
 
         auto rejection = std::optional<Rejection> {};
 
@@ -451,7 +447,7 @@ struct ShaderLibrary::Native
                 reportLoadedFormat(*format, shaderModel6, preferred);
                 program = std::move(loaded);
                 precompiled = true;
-                return false;
+                return true;
             }
 
             candidate.discarded = true;
@@ -462,10 +458,11 @@ struct ShaderLibrary::Native
         }
 
         if (rejection)
-            return Precompiled::fallBackAfterLoadFailure(
-                rejection->name, rejection->reason, messages);
+            Precompiled::reportMiss(rejection->name, rejection->reason);
+        else
+            Precompiled::reportMissIfDeclared(source, dxbc.firstMissing());
 
-        return Precompiled::fallBackAfterMiss(dxbc.firstMissing(), messages);
+        return false;
     }
 
     winrt::com_ptr<ID3D12Device> d3dDevice;

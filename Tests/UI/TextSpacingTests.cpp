@@ -23,11 +23,6 @@ namespace
 constexpr auto sample = "Letters";
 constexpr auto sampleGaps = 6.f;
 
-bool isNear(float a, float b, float tolerance = 0.01f)
-{
-    return std::abs(a - b) <= tolerance;
-}
-
 Font uiFont(float spacing = 0.f)
 {
     auto font = Font {defaultUIFontFamily(), 18.f};
@@ -184,17 +179,10 @@ auto tSpacedInk = test("TextSpacing/drawnInkWidensByTheMeasuredSpacing") = []
 
     auto renderWith = [](float spacing)
     {
-        auto host = ComponentHost {};
         auto caption = SpacedCaption {};
-
         caption.spacing = spacing;
-        host.setBackgroundColour({0.f, 0.f, 0.f, 0.f});
-        host.setBounds({0.f, 0.f, 256.f, 64.f});
-        host.resized();
-        host.setRootComponent(caption);
-        caption.setBounds({0.f, 0.f, 256.f, 64.f});
 
-        return host.renderToImage(1.f);
+        return renderAlone(caption, 256.f, 64.f);
     };
 
     const auto plain = renderWith(0.f);
@@ -208,7 +196,8 @@ auto tSpacedInk = test("TextSpacing/drawnInkWidensByTheMeasuredSpacing") = []
 
     check(plainLeft >= 0 && spacedLeft >= 0);
     check(spacedLeft == plainLeft, "the first glyph does not move");
-    check(std::abs((float) (spacedRight - plainRight) - 15.f) <= 1.f,
-          "ink widened by " + std::to_string(spacedRight - plainRight)
-              + " pixels, three gaps of 5 points expected");
+    check(
+        isNear((float) (spacedRight - plainRight), 15.f, 1.f),
+        Strings::format("ink widened by {} pixels, three gaps of 5 points expected",
+                        spacedRight - plainRight));
 };

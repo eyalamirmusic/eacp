@@ -197,9 +197,7 @@ namespace
 // between those two steps leaves either side within a few percent of it.
 bool isLightText(const Graphics::Color& colour)
 {
-    const auto luma = 0.2126f * colour.r + 0.7152f * colour.g + 0.0722f * colour.b;
-
-    return luma >= 0.7f;
+    return colour.luminance() >= 0.7f;
 }
 } // namespace
 
@@ -276,12 +274,15 @@ float TextRenderer::layoutInto(Vector<PlacedGlyph>& into,
     return layout(text, baselineLeft, Graphics::Color::white(), font, true, &into);
 }
 
-void TextRenderer::drawGlyph(const PlacedGlyph& glyph, const Graphics::Color& color)
+void TextRenderer::drawGlyph(const PlacedGlyph& glyph,
+                             const Graphics::Color& color,
+                             Graphics::Point offset)
 {
     if (!glyphs.has_value())
         begin();
 
-    queueGlyph(glyph.pen, glyph.key, glyph.variant, glyph.face, color);
+    auto pen = Graphics::Point {glyph.pen.x + offset.x, glyph.pen.y + offset.y};
+    queueGlyph(pen, glyph.key, glyph.variant, glyph.face, color);
 }
 
 std::uint32_t TextRenderer::generation() const

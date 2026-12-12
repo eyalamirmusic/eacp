@@ -40,13 +40,11 @@ struct DemoRoot final : Graphics::View
 
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 960;
-    options.height = 600;
-    options.title = "eacp GPU — hot-reloaded view";
-    options.minWidth = 320;
-    options.minHeight = 240;
-    return options;
+    return {.title = "eacp GPU — hot-reloaded view",
+            .width = 960,
+            .height = 600,
+            .minWidth = 320,
+            .minHeight = 240};
 }
 
 struct DemoApp

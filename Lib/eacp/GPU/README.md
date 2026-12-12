@@ -1,7 +1,7 @@
 # GPU
 
-Metal on Apple platforms, D3D12 on Windows and Vulkan on Linux, behind one
-API — and a shader EDSL that makes a shader a C++ struct rather than a string
+Metal on Apple platforms, D3D12 on Windows, Vulkan on Linux and Android and WebGPU on the
+web, behind one API — and a shader EDSL that makes a shader a C++ struct rather than a string
 literal per backend. The same kernel the EDSL records also runs with no device
 at all: `CpuCompute/` interprets it on the calling thread ("Running a kernel on
 the CPU" below), and `Lib/eacp/ML` lifts tensor-level compute written against
@@ -1161,8 +1161,8 @@ builds the pipeline, and the bytecode of each variant held beside the library;
 nothing per draw or dispatch. A hidden constant buffer would have cost nothing
 to build, but a root-signature slot, a bind per draw and a value the compiler
 cannot fold. A precompiled DXBC covers the defaults only - the empty set -
-and every other set compiles at run time even under
-`EACP_REQUIRE_PRECOMPILED_SHADERS=1`. None of the HLSL has been compiled yet.
+and every other set compiles at run time. None of the HLSL has been compiled
+yet.
 
 **Not offered.** WGSL also lets an override size a workgroup or a private
 array. Both are C++ constants of the graph here - the `ThreadGroupShape` a
@@ -1363,8 +1363,7 @@ if (!library.isValid())
 
 An invalid library always holds an error: the compiler's, or one the library
 says of itself - no device, an empty source (a build that declined, which said
-why already), a precompiled binary required by `EACP_REQUIRE_PRECOMPILED_SHADERS`
-and missing, a module the driver refused. A valid one may hold warnings; a
+why already), a module the driver refused. A valid one may hold warnings; a
 library loaded precompiled holds nothing. The compiler's text is still logged
 as before. `compilationInfo(constants)` is the compile behind one value set: on
 D3D, where a set is a compile of its own (see "Overrides"), that variant's
@@ -1382,7 +1381,10 @@ The parsers are portable and tested on every lane against captured output
 diagnostics - source excerpts, carets, glslang's error count - and a log none
 of whose lines parses is one message of the whole text, an error beside a
 failure and a warning beside a success. `CompilationInfoDevice/` in `GPUTests`
-breaks a kernel and a fragment stage on purpose on the current backend.
+breaks a kernel and a fragment stage on purpose on the current backend, from
+the four twins under `Tests/GPU/Shaders/CompilationInfo/`, the files every
+hand-written test shader lives in (`Docs/Build.md`, "The pieces that build everywhere"); the line
+numbers checked are those files' own.
 **Metal drops the warnings of a library it builds** (checked on macOS 27: a
 `#warning` comes back only beside an error), so there a clean-but-warned
 source reports nothing; the build-time compiler (below) sees them.
@@ -1400,8 +1402,8 @@ eacp::GPU::setShaderCompilationHandler([](const eacp::GPU::ShaderCompilation& co
 
 `ShaderCompilation` (`Shader/ShaderCompilation.h`) holds the shader's name -
 the C++ class of an EDSL shader, `shader <key>` for a hand-written source -
-its `CompilationInfo`, the compiler that ran (`Metal`, `FXC`, `DXC` or
-`glslang`, empty where none did) and whether it was loaded precompiled. The
+its `CompilationInfo`, the compiler that ran (`Metal`, `FXC`, `DXC`,
+`glslang` or, on the web, `Tint`, empty where none did) and whether it was loaded precompiled. The
 handler is called for every library, clean ones included, on the thread that
 made it: the caller of `prepare()`, or a `ShaderWarmUp`'s worker for the shaders
 it warms; the build-time compiler calls it once per blob. The default,
@@ -1438,7 +1440,10 @@ too. The text the emitter produces depends only on the graph, so the compile can
 move to the build: `eacp-shader-compiler` (`ShaderCompiler/ShaderCompiler.h`,
 device-free and built wherever `eacp-gpu-codegen` is) emits each graph an app
 lists, compiles it for every target it will meet, and writes one blob per
-target for ResEmbed to embed under the category `EacpShaders`.
+target for ResEmbed to embed under the category `EacpShaders`, with one
+declaration per shader class, `<keyFor(class name)>.shader` holding the name
+(`Precompiled::declarationName`), which says the class was meant to come
+precompiled ("Precompiled shaders" below).
 
 An app lists its shaders in its shader translation units with
 `EACP_SHADER_SET()` (`Codegen/ShaderSets.h`), as many as it likes, unnamed:
@@ -1496,7 +1501,8 @@ and `Shaders.cpp` include, so the set constructs exactly the programs the app
 draws with; one whose constructor takes arguments is visited once per variant
 the app uses, `visit<Shader>(args...)` for each. `Apps/GPU/RotatingTriangle` and `Apps/GPU/Compute` are the
 examples, each logging at startup whether its shaders came precompiled and how
-many blobs it embeds.
+many blobs it embeds; both are in the gallery, which embeds their blobs as one
+set, and whose other demos compile their shaders at run time as before.
 
 The backends are decided at configure time, and by default an app gets only
 the one its platform reads: `metal` on Apple, `dxbc` and `dxil` on Windows,
@@ -1635,20 +1641,24 @@ the one SPIR-V target the device was given (`spirvResourceName`, spelled by
 `newLibraryWithData:` over the embedded bytes uncopied, D3D12 copied into an
 `ID3DBlob`, Vulkan copied into words (an embedded array is not 4-byte aligned)
 and through the same `vkCreateShaderModule` and texture-binding reflection the
-source compile ends in. `isPrecompiled()` says which happened. A miss, or a
-blob that will not load — Metal refusing it, no DXBC header or a size that
-disagrees with it, no SPIR-V magic — falls back to the source compile exactly
-as before, logged once per blob name when anything is embedded at all (an app
-that embeds nothing misses silently, every time). With
-`EACP_REQUIRE_PRECOMPILED_SHADERS=1` it does not: the library is invalid and
-the log says which blob was missing or bad, which is how a CI lane proves its
-build embedded every shader it draws with. `setForTesting`,
-`setRequiredForTesting` and `clearForTesting` inject blobs and the flag without
-touching the environment; `Tests/GPU/PrecompiledShaderTests.cpp` compiles its
-blobs in process through `PrecompiledTestBlobs.h`, one file per platform
-beside it (`xcrun metal`, FXC, glslang — the Metal cases self-skip on a Mac
-without the Metal Toolchain) and covers a hit that draws or dispatches, the
-fall back from a corrupt blob, and both refusals under the flag.
+source compile ends in. `isPrecompiled()` says which happened. A blob's name
+is its text's hash, so a stale blob and a shader no set lists miss alike; the
+build's declarations tell them apart (`Precompiled::isDeclared`, by
+`ShaderSource::name`, the class the EDSL built it from). A miss of a shader
+whose class is not declared — every shader of an app that embeds nothing, a
+hand-written source, a demo beside precompiled ones in the gallery — compiles
+from source silently, every time. A miss of a declared class — its source
+edited since the blobs were built, or a variant (`visit<Shader>(args...)`) no
+set visits — or a blob that will not load — Metal refusing it, no DXBC header
+or a size that disagrees with it, no SPIR-V magic — falls back to the source
+compile exactly as before, logged once per blob name. `setForTesting` and
+`clearForTesting` inject blobs and declarations without touching the build;
+`Tests/GPU/PrecompiledShaderTests.cpp` compiles its blobs in process through
+`PrecompiledTestBlobs.h`, one file per platform beside it (`xcrun metal`, FXC,
+glslang — the Metal cases self-skip on a Mac without the Metal Toolchain) and
+covers a hit that draws or dispatches, the fall back from a corrupt blob, a
+declared miss compiling from source, and an undeclared shader compiling beside
+another's declaration.
 
 On D3D12 the library picks between the two formats by the device
 (`Shader/PrecompiledD3D12.h`, `Precompiled::chooseFormat`), asking it for
@@ -1704,7 +1714,7 @@ to the DXBC, and a precompiled kernel with DXC enabled never calls the locator.
 A shader with overrides ("Overrides") precompiles as any other: the metallib
 and the SPIR-V hold the unspecialised functions, and each pipeline specialises
 them at load - `OverrideDevice/aPrecompiledKernelSpecialisesAtLoad` loads one
-under the require flag and runs it with two value sets. The DXBC and the DXIL
+and runs it with two value sets. The DXBC and the DXIL
 are the source with its defaults, so on D3D12 only the default set is
 precompiled.
 
@@ -1750,9 +1760,8 @@ An entry's key is a SHA-256 (`Core/Utils/Sha256.h`) over, length-prefixed,
 everything that decides what the compile produces: the backend, the vertex,
 fragment and compute entry points, the thread group, whether the source
 declares pipeline constants, `Precompiled::configurationGeneration()` (bumped
-by every `setForTesting`, `clearForTesting` and `setRequiredForTesting`, so a
-library loaded from an injected blob is never handed out once the blob is
-gone), on D3D12 the DXC configuration (enabled, its state, version and
+by every `setForTesting` and `clearForTesting`, so a library loaded from an
+injected blob is never handed out once the blob is gone), on D3D12 the DXC configuration (enabled, its state, version and
 arguments; `acquire` runs `Dxc::load()` first on the owning thread, which is
 what its first compile would have done), and the source text. A hash rather
 than the text itself so the cache does not keep a second copy of every source;
@@ -5540,3 +5549,117 @@ docker run --rm -e EACP_VK_SOFTWARE=1 -e EACP_REQUIRE_GPU=1 \
     with-xvfb ctest --test-dir build-ci-linux --output-on-failure \
     -R '^(X11|EmbeddedView|Present)(/|$)'
 ```
+
+## The web
+
+The web target (`Docs/Web.md`) draws through WebGPU: `GPU/WebGPU/` and the
+`-Web.cpp` files beside every backend's, over Emscripten's `emdawnwebgpu`
+port (`--use-port=emdawnwebgpu`, compiled into `eacp-gpu` and put on every
+link that takes it). Shaders are WGSL, which `eacp-gpu-codegen` emits itself:
+`ShaderBackend::WebGPU`, `emitWgsl` beside `emitMetal`/`emitHlsl`/`emitGlsl`,
+and `ShaderBuilder::build()` picks it on Emscripten. A hand-written source is
+`ShaderSource::wgsl`; the backend refuses every other dialect, since nothing in
+a page compiles MSL, HLSL or GLSL.
+
+Why a WGSL emitter rather than GLSL through glslang and Tint: the browser takes
+WGSL only, Tint is a large part of Dawn to build for a host or into the wasm,
+and its SPIR-V reader refuses what the GLSL emitter leans on (combined image
+samplers, format-less storage images). The EDSL was modelled on WGSL's
+built-ins from the start, so the dialect is closest to MSL's meaning and GLSL's
+structure; it is device-free like the others, so `GPUCodegenTests` checks its
+text on every platform (`WgslCodegenTests.cpp`).
+
+- **The device comes before `main()`.** `CMake/Web/WebGPU.js`, a `--pre-js` on
+  every executable linking `eacp-gpu`, holds the program back with a run
+  dependency while it asks for the adapter (high performance) and a device
+  with every feature the adapter offers (Chrome's experimental ones aside) and
+  its highest limits, and leaves it as `Module.preinitializedWebGPUDevice`.
+  Every `Device` takes that one (`emscripten_webgpu_get_device`), so two
+  `Device`s share a queue here. A page or a node with no `navigator.gpu` has
+  none, and every `Device` is invalid, which is what every GPU test and example
+  already stands down on. Validation errors nothing caught and a lost device
+  are printed as `WebGPU: ...` on the program's stderr.
+- **Waiting suspends, where it can.** `Buffer::read`, `Texture::read`,
+  `CommandBuffer::wait`, a shader's compilation messages and a pipeline's
+  validation (an error scope) are asynchronous in WebGPU. In an executable
+  linked with `eacp-core-nested-pump` each waits through JSPI, suspending until
+  the callback wakes it, on `main()`'s stack and outside a canvas frame
+  (`Docs/Web.md`, "The nested pump" and "A `GPUView` is a canvas"); in an
+  animation frame, a DOM handler, a `GPUView`'s render and in an executable
+  without the pump, `Device::supportsReadback()` is false, the reads leave their
+  destination as it was (with a message saying so once),
+  `GPUView::renderNativeContent` returns an empty image, and `wait` returns at
+  once. A texture or pipeline is created inside an error scope either way;
+  where it cannot wait it counts as valid until the scope answers on a later turn,
+  and an error then makes its `isValid()` false and is logged as a `WebGPU: `
+  line (a library's compile errors are not seen there at all, so the pipeline
+  built from it is the check). That scope is popped through the page's
+  `GPUDevice` rather than `wgpu::Device::PopErrorScope`, whose runtime
+  keepalive would abort an app that quits before the answer comes. A texture
+  format WebGPU only creates with a feature - the 16-bit unorm ones need
+  `texture-formats-tier1`, an RG11B10 render target
+  `rg11b10ufloat-renderable` - is refused up front on a device without it,
+  as is a render pipeline with such a colour target, since WebGPU would throw
+  rather than hand back an invalid object. `Device::supportsTextureFormat` and
+  `supportsRenderTarget` say so beforehand. Ordering needs no wait: the queue runs submissions in order and
+  `queue.writeBuffer`/`writeTexture` (what `update` is) land ahead of
+  everything submitted after them. `writeBuffer` takes whole words, so a
+  `Buffer::update` off that grid writes the words it covers whole and edits
+  the one or two it covers in part with a one-invocation kernel
+  (`WebGPUContext::writeWordBytes`), which keeps the bytes beside the range
+  without reading them back.
+- **Bindings are one group.** `@group(0)`: the uniform block at 0, storage
+  slot `n` at `1 + n`, texture slot `n` at `17 + n`, its sampler at `33 + n`
+  (`Codegen/ShaderBindings.h`). The backend builds each pipeline's layout by
+  reading the WGSL's `@group(0) @binding(n) var` declarations, so a hand-written
+  source declares each on one line in that form; a declared binding nothing was
+  bound to takes an empty resource of its kind. A sampler a depth or integer
+  texture is sampled through is made non-filtering, and one a comparison samples
+  through a comparison sampler.
+- **Unfilterable float textures.** A `texture_2d<f32>` is laid out as a
+  filterable float binding, but WebGPU only binds the 16-bit unorm formats
+  (`texture-formats-tier1`, which makes them filterable nowhere) and, without
+  `float32-filterable`, the 32-bit float ones as unfilterable-float. A draw or
+  dispatch that binds one switches to a variant of the pipeline whose layout
+  declares that binding unfilterable-float and its sampler non-filtering, made
+  once per set of such bindings; a filtering sampler bound there gives way to a
+  nearest one, as beside a depth or integer texture.
+- **Storage texture formats.** WGSL fixes a storage texture's format in its
+  declaration, so a kernel bound to a texture of another format is rebuilt
+  with that format substituted, once per set of formats.
+- **Render pipelines per depth format.** WebGPU fixes a pass's depth format in
+  the pipeline, so a `RenderPipeline` builds one variant per depth format a
+  pass attaches. A vertex-only library gets an empty fragment stage that writes
+  nothing, so the pipeline still names the pass's colour formats.
+- **1D dispatches fold into rows** past 65535 groups (WebGPU's per-dimension
+  cap); the emitted kernel reads its index linearly across them.
+- **Indirect arguments a dispatch also writes.** A dispatch's indirect buffer
+  is in its usage scope beside its bindings, and WebGPU refuses a buffer that
+  is both indirect and read-write storage there. When `dispatchIndirect` reads
+  from a buffer the kernel binds read-write (an `AtomicBuffer` holding the
+  count it guards against), the compute pass ends, the arguments are copied to
+  a scratch buffer, and a new pass dispatches from that; the queue's order
+  makes the copy see every earlier dispatch's writes.
+- **No precompiled shaders.** WebGPU takes no binary, so every library is a
+  miss, compiled from its WGSL. A web build embeds no declarations either, so
+  no miss is logged.
+- **A `GPUView` is a canvas.** `GPUView-Web.cpp` configures a WebGPU canvas
+  context on the selector of the view's own canvas, placed over the window's
+  at the view's bounds (`Docs/Web.md`, "The surface a
+  presenter gets") in `bgra8unorm`, renders each frame into its current
+  texture, and lets the page show it when the turn returns; frames are paced by
+  the window's `requestAnimationFrame`. Multisampling and depth are companions
+  kept at the canvas's size.
+
+What it does not do yet: occlusion queries and GPU timestamps
+(`supportsOcclusionQueries`, `supportsPassTimings` false), mip generation on
+the GPU (`supportsMipGeneration` false; a `mipmapped` texture's chain is the
+CPU's), layered rendering, indirect draws with a count, multisampled
+sampleable depth (WebGPU resolves no depth; `supportsMultisampledSampleableDepth`
+false), border colours (WebGPU has no clamp-to-border address mode, so such a
+sampler clamps to the edge; `supportsClampToBorder` false), storage binds off
+the 256-byte offset grid (`storageBufferOffsetAlignment`), and worker-thread
+`Device`s (the web has no threads). Occlusion queries are WebGPU's own and
+only not wired up yet; the rest are WebGPU's limits. `GPUTests` runs in headless Chrome (`Docs/Web.md`,
+"Testing"), and so do `TextTests` and `SVGImageTests`, whose glyph atlas,
+text renderers and SVG images draw on this backend.

@@ -31,10 +31,9 @@ struct ComboBoxHarness
     ComboBoxHarness()
     {
         host.setBounds({0.f, 0.f, 300.f, 200.f});
-        host.setRootComponent(root);
 
-        root.setBounds({0.f, 0.f, 300.f, 200.f});
-        root.addAndMakeVisible(box);
+        host.root.setBounds({0.f, 0.f, 300.f, 200.f});
+        host.root.addAndMakeVisible(box);
 
         box.setBounds({20.f, 20.f, 120.f, boxHeight});
         box.addItems({"one", "two", "three", "four"});
@@ -46,12 +45,6 @@ struct ComboBoxHarness
         };
     }
 
-    void click(Point position)
-    {
-        host.mouseDown(mouseAt(position));
-        host.mouseUp(mouseAt(position));
-    }
-
     // The middle of a row of the open list, in the root's coordinates.
     Point rowCentre(int row) const
     {
@@ -61,8 +54,7 @@ struct ComboBoxHarness
                 list.y + listPadding + boxHeight * ((float) row + 0.5f)};
     }
 
-    ComponentHost host;
-    Component root;
+    HostFor<Component> host;
     ComboBox box {"nothing"};
 
     int lastChange = -2;
@@ -98,12 +90,12 @@ auto tComboClickOpens = test("ComboBox/clickingTheBoxOpensTheList") = []
     auto harness = ComboBoxHarness {};
 
     check(!harness.box.isPopupOpen());
-    check(harness.root.getChildren().size() == 1);
+    check(harness.host.root.getChildren().size() == 1);
 
-    harness.click({40.f, 30.f});
+    click(harness.host, {40.f, 30.f});
 
     check(harness.box.isPopupOpen());
-    check(harness.root.getChildren().size() == 2,
+    check(harness.host.root.getChildren().size() == 2,
           "the list is a child of the root, not of the box");
     check(!harness.box.getPopupBounds().isEmpty());
 };
@@ -113,13 +105,13 @@ auto tComboClickingARowSelectsIt =
 {
     auto harness = ComboBoxHarness {};
 
-    harness.click({40.f, 30.f});
-    harness.click(harness.rowCentre(2));
+    click(harness.host, {40.f, 30.f});
+    click(harness.host, harness.rowCentre(2));
 
     check(harness.box.getSelectedIndex() == 2);
     check(harness.changes == 1 && harness.lastChange == 2, "and said so, once");
     check(!harness.box.isPopupOpen());
-    check(harness.root.getChildren().size() == 1);
+    check(harness.host.root.getChildren().size() == 1);
 };
 
 auto tComboClickingOutsideDismisses =
@@ -128,10 +120,10 @@ auto tComboClickingOutsideDismisses =
     auto harness = ComboBoxHarness {};
 
     harness.box.setSelectedIndex(1);
-    harness.click({40.f, 30.f});
+    click(harness.host, {40.f, 30.f});
 
     // Well clear of the list, which is 120 points wide under the box.
-    harness.click({280.f, 190.f});
+    click(harness.host, {280.f, 190.f});
 
     check(!harness.box.isPopupOpen());
     check(harness.box.getSelectedIndex() == 1, "and changed nothing");
@@ -144,7 +136,7 @@ auto tComboEscapeDismisses =
     auto harness = ComboBoxHarness {};
 
     harness.box.setSelectedIndex(0);
-    harness.click({40.f, 30.f});
+    click(harness.host, {40.f, 30.f});
 
     check(harness.host.getFocusedComponent() == &harness.box,
           "opening takes the keyboard, or the keys below go elsewhere");
@@ -162,7 +154,7 @@ auto tComboBackDismisses =
     auto harness = ComboBoxHarness {};
 
     harness.box.setSelectedIndex(0);
-    harness.click({40.f, 30.f});
+    click(harness.host, {40.f, 30.f});
 
     check(harness.box.isPopupOpen());
     check(harness.host.dispatchKeyEvent(keyOf(KeyCode::Back)),
@@ -181,7 +173,7 @@ auto tComboArrowsAndReturn =
     auto harness = ComboBoxHarness {};
 
     harness.box.setSelectedIndex(1);
-    harness.click({40.f, 30.f});
+    click(harness.host, {40.f, 30.f});
 
     // From the selection rather than from the top of the list.
     harness.host.keyDown(keyOf(KeyCode::DownArrow));
@@ -228,15 +220,15 @@ auto tComboOpensUpward = test("ComboBox/aBoxNearTheBottomOpensUpward") = []
 {
     auto harness = ComboBoxHarness {};
 
-    harness.click({40.f, 30.f});
+    click(harness.host, {40.f, 30.f});
 
     check(harness.box.getPopupBounds().y >= harness.box.getBounds().bottom(),
           "with room below, the list is under the box");
 
-    harness.click({280.f, 190.f});
+    click(harness.host, {280.f, 190.f});
 
     harness.box.setBounds({20.f, 170.f, 120.f, boxHeight});
-    harness.click({40.f, 180.f});
+    click(harness.host, {40.f, 180.f});
 
     auto list = harness.box.getPopupBounds();
 

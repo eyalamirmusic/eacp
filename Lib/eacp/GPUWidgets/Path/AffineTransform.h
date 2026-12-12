@@ -32,6 +32,9 @@ struct AffineTransform
     // This transform first, then `next`.
     AffineTransform then(const AffineTransform& next) const;
 
+    // This transform with `centre` as its fixed point instead of the origin.
+    AffineTransform about(const Graphics::Point& centre) const;
+
     Graphics::Point apply(const Graphics::Point& point) const;
 
     // The upright rectangle round the four corners of `rect` once they have

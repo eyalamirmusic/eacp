@@ -85,7 +85,7 @@ auto tClipMapsItsOwnBox = test("ClipMask/aRegionMapsItsBoxOntoItsAtlasRect") = [
 
     auto middle = placeOf(region, {125.f, 210.f});
 
-    check(middle.x == 0.5f && middle.y == 0.5f);
+    check(middle == Point {0.5f, 0.5f});
 
     // And the place is what indexes the atlas rect, so the middle of the region
     // reads the middle of the mask.
@@ -180,8 +180,8 @@ auto tRoundedClipRecorded =
 
     // Fitted as a fill's are: two corners of 100 along a side of 100 shrink to
     // half of it each.
-    check(std::abs(rounded.topLeft - 50.f) < 0.001f);
-    check(std::abs(rounded.topRight - 50.f) < 0.001f);
+    check(isNear(rounded.topLeft, 50.f, 0.001f));
+    check(isNear(rounded.topRight, 50.f, 0.001f));
     check(rounded.bottomRight == 0.f);
 };
 

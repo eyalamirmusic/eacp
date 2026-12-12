@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 
 #include "Common.h"
+#include "CommonApple.h"
 
 #include <eacp/Core/ObjC/ObjC.h>
 
@@ -19,11 +20,6 @@ using namespace eacp::Graphics;
 
 namespace
 {
-NSView* drawingViewOf(View& view)
-{
-    return (__bridge NSView*) view.getHandle();
-}
-
 // The handle a plugin would be given: what its own view becomes a subview of.
 NSView* foreignParentOf(NativeChildSurface& surface)
 {
@@ -42,8 +38,8 @@ auto tOffersAStockViewInsideItsOwn =
     auto* foreignParent = foreignParentOf(surface);
 
     check(foreignParent != nil);
-    check(foreignParent != drawingViewOf(surface));
-    check(foreignParent.superview == drawingViewOf(surface));
+    check(foreignParent != nsViewOf(surface));
+    check(foreignParent.superview == nsViewOf(surface));
     check(!foreignParent.isFlipped);
 };
 
@@ -69,11 +65,7 @@ auto tCoversTheBoundsItWasGiven =
     auto surface = NativeChildSurface {};
     content.addSubview(surface);
 
-    auto options = WindowOptions {};
-    options.width = 400;
-    options.height = 300;
-
-    auto window = Window {content, options};
+    auto window = Window {content, {.width = 400, .height = 300}};
 
     surface.setBounds({20.f, 40.f, 100.f, 60.f});
 
@@ -98,7 +90,7 @@ auto tCoversTheBoundsItWasGiven =
     // from its top-left — the rect is the one the layout asked for, which is
     // the whole claim the class makes.
     auto placed = [foreignParent convertRect:foreignParent.bounds
-                                      toView:drawingViewOf(content)];
+                                      toView:nsViewOf(content)];
 
     check(same(placed.origin.x, 20.));
     check(same(placed.origin.y, 40.));

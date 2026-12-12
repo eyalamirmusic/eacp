@@ -1,14 +1,16 @@
 #pragma once
 
+#include <eacp/Core/Utils/Time.h>
+
 #include <Miro/Bridge.h>
 #include <Miro/Reflect.h>
 
-#include <chrono>
 #include <cmath>
 
-// Tick stays at file scope (not in an Api:: namespace) so its
-// qualifiedName matches the baseline TS output exactly — switching the
-// codegen path mustn't change the wire format.
+namespace WebViewReactAnimDemo
+{
+// Tick stays outside Api::. The generated TS names it by its short
+// name, so neither namespace reaches the wire format.
 struct Tick
 {
     double angle = 0.0;
@@ -18,7 +20,6 @@ struct Tick
 
 namespace Api
 {
-using namespace std::chrono;
 // The whole WebViewReactAnim API. The `reflect` method is the single
 // source of truth for codegen (DescribeReflector walks it) and runtime
 // (BindReflector walks the same body to install handlers + subscribe
@@ -37,7 +38,7 @@ public:
 
     Tick getCurrentTick() const
     {
-        auto seconds = duration<double>(steady_clock::now() - startTime).count();
+        auto seconds = stopwatch.elapsedMilliseconds() / 1000.0;
         return {.angle = std::fmod(seconds * 90.0, 360.0)};
     }
 
@@ -49,7 +50,8 @@ public:
     Miro::Event<Tick> tick;
 
 private:
-    steady_clock::time_point startTime = steady_clock::now();
+    eacp::Time::Stopwatch stopwatch;
 };
 
 } // namespace Api
+} // namespace WebViewReactAnimDemo

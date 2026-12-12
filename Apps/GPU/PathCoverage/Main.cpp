@@ -1,8 +1,12 @@
 #include <eacp/GPUWidgets/GPUWidgets.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <cmath>
 
+namespace PathCoverageDemo
+{
 using namespace eacp;
 using namespace GPU;
 
@@ -52,13 +56,11 @@ GPUWidgets::Path makeStar(const Graphics::Point& centre, float radius)
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 900;
-    options.height = 500;
-    options.title = "eacp - Path Coverage";
-    options.minWidth = 320;
-    options.minHeight = 240;
-    return options;
+    return {.title = "eacp - Path Coverage",
+            .width = 900,
+            .height = 500,
+            .minWidth = 320,
+            .minHeight = 240};
 }
 } // namespace
 
@@ -142,7 +144,9 @@ struct PathCoverageView final : GPUView
     float builtScale = 0.f;
 };
 
-int main()
+} // namespace PathCoverageDemo
+
+EACP_DEMO(PathCoverage)
 {
     return Graphics::runWindowedApp<PathCoverageView>(windowOptions());
 }

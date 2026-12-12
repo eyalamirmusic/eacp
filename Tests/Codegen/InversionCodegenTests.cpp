@@ -58,15 +58,9 @@ namespace
 const EmittedFile* findFile(const EA::Vector<EmittedFile>& files,
                             std::string_view suffix)
 {
-    for (auto& f: files)
-    {
-        if (f.filename.size() >= suffix.size()
-            && std::string_view {f.filename}.substr(f.filename.size()
-                                                    - suffix.size())
-                   == suffix)
-            return &f;
-    }
-    return nullptr;
+    return EA::Vectors::findIf(files,
+                               [suffix](const EmittedFile& file)
+                               { return file.filename.ends_with(suffix); });
 }
 
 bool contains(const std::string& haystack, std::string_view needle)

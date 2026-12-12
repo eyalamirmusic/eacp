@@ -1,15 +1,20 @@
 #include <eacp/Core/App/Args.h>
+#include <eacp/Core/Platform/Platform.h>
 #include <eacp/Core/Threads/Thread.h>
+#include <eacp/Core/Utils/Console.h>
+#include <eacp/Core/Utils/Containers.h>
+#include <eacp/Core/Utils/Format.h>
+#include <eacp/Core/Utils/Time.h>
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
 #include <eacp/GPU/GPU.h>
 
-#include <algorithm>
-#include <chrono>
-#include <cmath>
-#include <cstdio>
-#include <functional>
-#include <vector>
+#include <Gallery/Demo.h>
 
+#include <algorithm>
+#include <cmath>
+
+namespace CpuComputeDemo
+{
 using namespace eacp;
 using namespace GPU;
 
@@ -22,6 +27,7 @@ namespace
 {
 constexpr auto elementCount = 1 << 20;
 constexpr auto elementBytes = (std::int64_t) sizeof(float) * elementCount;
+constexpr auto warmups = 1;
 constexpr auto repetitions = 20;
 constexpr auto tolerance = 1e-5f;
 
@@ -47,28 +53,14 @@ struct CrossfadeKernel final : ComputeProgram
     EACP_SHADER(left, right, output, blend, gain)
 };
 
-using Clock = std::chrono::steady_clock;
-using Floats = std::vector<float>;
-
-double millisPerRun(const std::function<void()>& run)
-{
-    run();
-
-    auto start = Clock::now();
-
-    for (auto rep = 0; rep < repetitions; ++rep)
-        run();
-
-    auto total = std::chrono::duration<double, std::milli>(Clock::now() - start);
-    return total.count() / repetitions;
-}
+using Floats = Vector<float>;
 
 Floats makeSignal(float frequency)
 {
-    auto values = Floats((std::size_t) elementCount);
+    auto values = Floats(elementCount);
 
     for (auto i = 0; i < elementCount; ++i)
-        values[(std::size_t) i] = 1.5f * std::sin((float) i * frequency);
+        values[i] = 1.5f * std::sin((float) i * frequency);
 
     return values;
 }
@@ -90,18 +82,19 @@ double runOnGpu(CrossfadeKernel& kernel,
     kernel.output = outputBuffer;
     kernel.prepare(device);
 
-    auto millis = millisPerRun(
-        [&]
+    auto dispatchOnce = [&]
+    {
+        auto commands = device.makeCommandBuffer();
+
         {
-            auto commands = device.makeCommandBuffer();
+            auto pass = commands.beginCompute();
+            pass.dispatch(kernel, elementCount);
+        }
 
-            {
-                auto pass = commands.beginCompute();
-                pass.dispatch(kernel, elementCount);
-            }
+        commands.commit();
+    };
 
-            commands.commit();
-        });
+    auto millis = Time::millisecondsPerRun(warmups, repetitions, dispatchOnce);
 
     outputBuffer.read(result.data(), elementBytes);
     return millis;
@@ -114,24 +107,26 @@ double runOnCpuThreads(CpuCompute::Executor& executor,
                        const CpuCompute::Bindings& bindings,
                        int threadCount)
 {
-    auto workspaces = std::vector<CpuCompute::Workspace> {};
+    auto workspaces = Vector<CpuCompute::Workspace> {};
 
     for (auto k = 0; k < threadCount; ++k)
-        workspaces.emplace_back(executor.plan());
+        workspaces.create(executor.plan());
 
-    return millisPerRun(
+    return Time::millisecondsPerRun(
+        warmups,
+        repetitions,
         [&]
         {
             auto prepared = executor.prepareDispatch(bindings, elementCount);
             auto each = (prepared.groupCount() + threadCount - 1) / threadCount;
-            auto workers = std::vector<Threads::Thread> {};
+            auto workers = Vector<Threads::Thread> {};
 
             for (auto k = 0; k < threadCount; ++k)
-                workers.emplace_back(
+                workers.create(
                     [&, k]
                     {
                         executor.dispatchGroups(
-                            prepared, k * each, each, workspaces[(std::size_t) k]);
+                            prepared, k * each, each, workspaces[k]);
                     });
 
             for (auto& worker: workers)
@@ -144,8 +139,7 @@ float maxDifference(const Floats& a, const Floats& b)
     auto largest = 0.f;
 
     for (auto i = 0; i < elementCount; ++i)
-        largest =
-            std::max(largest, std::abs(a[(std::size_t) i] - b[(std::size_t) i]));
+        largest = std::max(largest, std::abs(a[i] - b[i]));
 
     return largest;
 }
@@ -155,14 +149,21 @@ void reportAgreement(const char* label, const Floats& a, const Floats& b)
     auto difference = maxDifference(a, b);
     auto agrees = difference <= tolerance;
 
-    std::printf("  %-26s max |difference| %.3g, %s (tolerance %.0e)\n",
-                label,
-                (double) difference,
-                agrees ? "agree" : "DISAGREE",
-                (double) tolerance);
+    Console::print(
+        Strings::format("  {:<26} max |difference| {:.3g}, {} (tolerance {:.0e})",
+                        label,
+                        (double) difference,
+                        agrees ? "agree" : "DISAGREE",
+                        (double) tolerance));
 
     if (!agrees)
         Apps::setReturnValue(1);
+}
+
+void reportThreadsAgreement(const Floats& onThreads, const Floats& onCpu)
+{
+    if (Platform::hasThreads())
+        reportAgreement("cpu threads vs cpu:", onThreads, onCpu);
 }
 
 void runCpuCompute(bool forceCpuOnly)
@@ -178,62 +179,77 @@ void runCpuCompute(bool forceCpuOnly)
 
     if (!executor.isValid())
     {
-        std::printf("CpuCompute: the kernel cannot run on the CPU: %s\n",
-                    executor.reason().c_str());
+        Console::print(Strings::format(
+            "CpuCompute: the kernel cannot run on the CPU: {}", executor.reason()));
         Apps::setReturnValue(1);
         return;
     }
 
     const auto& plan = executor.plan();
-    std::printf("CpuCompute: %d elements, %d timed runs per path\n",
-                elementCount,
-                repetitions);
-    std::printf("  plan: %d lanes per group, %d groups per batch, "
-                "footprint %zu bytes\n\n",
-                plan.lanes(),
-                plan.groupsPerBatch(),
-                plan.footprintBytes());
+    Console::print(Strings::format("CpuCompute: {} elements, {} timed runs per path",
+                                   elementCount,
+                                   repetitions));
+    Console::print(
+        Strings::format("  plan: {} lanes per group, {} groups per batch, "
+                        "footprint {} bytes\n",
+                        plan.lanes(),
+                        plan.groupsPerBatch(),
+                        plan.footprintBytes()));
 
-    auto onCpu = Floats((std::size_t) elementCount);
-    auto onThreads = Floats((std::size_t) elementCount);
+    auto onCpu = Floats(elementCount);
+    auto onThreads = Floats(elementCount);
     auto bindings = CpuCompute::Bindings {};
     bindings.set(kernel.left, left);
     bindings.set(kernel.right, right);
     bindings.set(kernel.output, onCpu);
 
-    auto cpuMillis =
-        millisPerRun([&] { executor.dispatch(bindings, elementCount); });
-    std::printf("  cpu, one thread            %8.3f ms per dispatch\n", cpuMillis);
+    auto cpuMillis = Time::millisecondsPerRun(
+        warmups, repetitions, [&] { executor.dispatch(bindings, elementCount); });
+    Console::print(Strings::format(
+        "  cpu, one thread            {:8.3f} ms per dispatch", cpuMillis));
 
-    auto threadCount = std::max(1, Threads::hardwareConcurrency());
-    auto threaded = bindings;
-    threaded.set(kernel.output, onThreads);
-    auto threadsMillis = runOnCpuThreads(executor, threaded, threadCount);
-    std::printf("  cpu, %2d threads            %8.3f ms per dispatch "
-                "(thread start included)\n",
-                threadCount,
-                threadsMillis);
+    if (Platform::hasThreads())
+    {
+        auto threadCount = std::max(1, Threads::hardwareConcurrency());
+        auto threaded = bindings;
+        threaded.set(kernel.output, onThreads);
+        auto threadsMillis = runOnCpuThreads(executor, threaded, threadCount);
+        Console::print(
+            Strings::format("  cpu, {:2} threads            {:8.3f} ms per dispatch "
+                            "(thread start included)",
+                            threadCount,
+                            threadsMillis));
+    }
+    else
+    {
+        Console::print("  cpu, threads               skipped: this platform has "
+                       "no threads");
+    }
 
     auto deviceValid = !forceCpuOnly && Device::shared().isValid();
 
     if (!deviceValid)
     {
-        std::printf("  gpu: %s; the CPU path ran alone\n\n",
-                    forceCpuOnly ? "skipped (--cpu-only)" : "no device came up");
-        reportAgreement("cpu threads vs cpu:", onThreads, onCpu);
+        Console::print(Strings::format("  gpu: {}; the CPU path ran alone\n",
+                                       forceCpuOnly ? "skipped (--cpu-only)"
+                                                    : "no device came up"));
+        reportThreadsAgreement(onThreads, onCpu);
         return;
     }
 
-    auto onGpu = Floats((std::size_t) elementCount);
+    auto onGpu = Floats(elementCount);
     auto gpuMillis = runOnGpu(kernel, left, right, onGpu);
-    std::printf("  gpu, commit and wait       %8.3f ms per dispatch\n\n", gpuMillis);
+    Console::print(Strings::format(
+        "  gpu, commit and wait       {:8.3f} ms per dispatch\n", gpuMillis));
 
     reportAgreement("gpu vs cpu:", onGpu, onCpu);
-    reportAgreement("cpu threads vs cpu:", onThreads, onCpu);
+    reportThreadsAgreement(onThreads, onCpu);
 }
 } // namespace
 
-int main(int argc, char* argv[])
+} // namespace CpuComputeDemo
+
+EACP_DEMO(CpuCompute)
 {
     auto forceCpuOnly = false;
     auto cli = Args::Parser {"CpuCompute",

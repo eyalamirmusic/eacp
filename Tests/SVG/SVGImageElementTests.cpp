@@ -1,10 +1,10 @@
+#include "Common.h"
+
 #include <eacp/Core/Utils/Base64.h>
 #include <eacp/GPU/Device/Device.h>
-#include <eacp/SVG/SVG.h>
 
-#include <NanoTest/NanoTest.h>
+#include "../Pixels.h"
 
-#include <cmath>
 #include <string>
 
 using namespace nano;
@@ -49,35 +49,29 @@ std::string image(const std::string& attributes, const std::string& href = quadr
     return R"(<image href=")" + href + R"(" )" + attributes + "/>";
 }
 
-bool isClear(const Graphics::Color& pixel)
+bool isSolid(const Graphics::Color& pixel, const Graphics::Color& colour)
 {
-    return pixel.a < 0.1f;
+    return isOpaqueNear(pixel, colour, 0.15f);
 }
 
-bool near(const Graphics::Color& pixel, float r, float g, float b)
+bool isSolidRed(const Graphics::Color& pixel)
 {
-    return pixel.a > 0.9f && std::abs(pixel.r - r) < 0.15f
-           && std::abs(pixel.g - g) < 0.15f && std::abs(pixel.b - b) < 0.15f;
+    return isSolid(pixel, Graphics::Color::red());
 }
 
-bool isRed(const Graphics::Color& pixel)
+bool isSolidGreen(const Graphics::Color& pixel)
 {
-    return near(pixel, 1.f, 0.f, 0.f);
+    return isSolid(pixel, Graphics::Color::green());
 }
 
-bool isGreen(const Graphics::Color& pixel)
+bool isSolidBlue(const Graphics::Color& pixel)
 {
-    return near(pixel, 0.f, 1.f, 0.f);
+    return isSolid(pixel, Graphics::Color::blue());
 }
 
-bool isBlue(const Graphics::Color& pixel)
+bool isSolidWhite(const Graphics::Color& pixel)
 {
-    return near(pixel, 0.f, 0.f, 1.f);
-}
-
-bool isWhite(const Graphics::Color& pixel)
-{
-    return near(pixel, 1.f, 1.f, 1.f);
+    return isSolid(pixel, Graphics::Color::white());
 }
 
 std::string patternOfQuadrants()
@@ -90,15 +84,7 @@ std::string patternOfQuadrants()
 
 int imageCount(const std::string& body)
 {
-    auto root = SVG::parseXML(document(body));
-    auto component = SVG::SVGComponent {};
-
-    component.setBounds({0.f, 0.f, 40.f, 40.f});
-
-    if (root.has_value())
-        component.setDocument(*root);
-
-    return component.getImageCount();
+    return componentFor(document(body), 40.f, 40.f)->getImageCount();
 }
 } // namespace
 
@@ -111,10 +97,10 @@ auto tDrawsDecodedPixels =
     auto picture = render(image(R"(x="10" y="10" width="20" height="20")"));
     check(picture.isValid());
 
-    check(isRed(picture.at(12, 12)));
-    check(isGreen(picture.at(27, 12)));
-    check(isBlue(picture.at(12, 27)));
-    check(isWhite(picture.at(27, 27)));
+    check(isSolidRed(picture.at(12, 12)));
+    check(isSolidGreen(picture.at(27, 12)));
+    check(isSolidBlue(picture.at(12, 27)));
+    check(isSolidWhite(picture.at(27, 27)));
 
     check(isClear(picture.at(5, 5)));
     check(isClear(picture.at(35, 20)));
@@ -129,8 +115,8 @@ auto tIntrinsicSize = test("SVGImageElement/takesItsOwnSizeWhenGivenNone") = []
     auto picture = render(image(R"(x="4" y="4")"));
     check(picture.isValid());
 
-    check(isRed(picture.at(4, 4)));
-    check(isWhite(picture.at(5, 5)));
+    check(isSolidRed(picture.at(4, 4)));
+    check(isSolidWhite(picture.at(5, 5)));
     check(isClear(picture.at(8, 8)));
 };
 
@@ -145,8 +131,8 @@ auto tLetterboxesByDefault =
 
     check(isClear(picture.at(5, 10)));
     check(isClear(picture.at(35, 10)));
-    check(isRed(picture.at(12, 2)));
-    check(isWhite(picture.at(27, 17)));
+    check(isSolidRed(picture.at(12, 2)));
+    check(isSolidWhite(picture.at(27, 17)));
     check(isClear(picture.at(20, 30)));
 };
 
@@ -160,10 +146,10 @@ auto tAspectRatioNoneStretches =
         render(image(R"(width="40" height="20" preserveAspectRatio="none")"));
     check(picture.isValid());
 
-    check(isRed(picture.at(2, 2)));
-    check(isGreen(picture.at(37, 2)));
-    check(isBlue(picture.at(2, 17)));
-    check(isWhite(picture.at(37, 17)));
+    check(isSolidRed(picture.at(2, 2)));
+    check(isSolidGreen(picture.at(37, 2)));
+    check(isSolidBlue(picture.at(2, 17)));
+    check(isSolidWhite(picture.at(37, 17)));
     check(isClear(picture.at(20, 30)));
 };
 
@@ -176,8 +162,8 @@ auto tSliceCovers = test("SVGImageElement/sliceCoversAndIsCutToItsBox") = []
         image(R"(width="40" height="20" preserveAspectRatio="xMidYMid slice")"));
     check(picture.isValid());
 
-    check(isRed(picture.at(2, 1)));
-    check(isGreen(picture.at(37, 1)));
+    check(isSolidRed(picture.at(2, 1)));
+    check(isSolidGreen(picture.at(37, 1)));
     check(isClear(picture.at(20, 30)));
 };
 
@@ -192,8 +178,8 @@ auto tInheritsTransform = test("SVGImageElement/isPlacedByTheTransformsAboveIt")
     check(picture.isValid());
 
     check(isClear(picture.at(5, 5)));
-    check(isRed(picture.at(22, 2)));
-    check(isWhite(picture.at(37, 17)));
+    check(isSolidRed(picture.at(22, 2)));
+    check(isSolidWhite(picture.at(37, 17)));
     check(isClear(picture.at(30, 30)));
 };
 
@@ -206,8 +192,8 @@ auto tXlinkHref = test("SVGImageElement/readsTheXlinkSpellingOfHref") = []
                           + R"(" width="40" height="40"/>)");
     check(picture.isValid());
 
-    check(isRed(picture.at(5, 5)));
-    check(isWhite(picture.at(35, 35)));
+    check(isSolidRed(picture.at(5, 5)));
+    check(isSolidWhite(picture.at(35, 35)));
 };
 
 auto tJpegPayload = test("SVGImageElement/decodesAJpegPayload") = []
@@ -219,7 +205,7 @@ auto tJpegPayload = test("SVGImageElement/decodesAJpegPayload") = []
 
     for (auto y = 0; y < 8; ++y)
         for (auto x = 0; x < 8; ++x)
-            source.set(x, y, {0.f, 0.f, 1.f, 1.f});
+            source.set(x, y, Graphics::Color::blue());
 
     auto bytes = source.toJpeg(1.f);
     auto encoded = Base64::encode({reinterpret_cast<const char*>(bytes.data()),
@@ -229,7 +215,7 @@ auto tJpegPayload = test("SVGImageElement/decodesAJpegPayload") = []
         image(R"(width="40" height="40")", "data:image/jpeg;base64," + encoded));
     check(picture.isValid());
 
-    check(isBlue(picture.at(20, 20)));
+    check(isSolidBlue(picture.at(20, 20)));
 };
 
 auto tUnusableHrefDrawsNothing =
@@ -250,14 +236,15 @@ auto tUnusableHrefDrawsNothing =
         check(picture.isValid());
 
         check(isClear(picture.at(10, 10)), href);
-        check(isGreen(picture.at(35, 35)), "the rest of the document still draws");
+        check(isSolidGreen(picture.at(35, 35)),
+              "the rest of the document still draws");
         check(imageCount(image(R"(width="20" height="20")", href)) == 0);
     }
 
     auto unlinked = render(R"(<image width="20" height="20"/>)" + rect);
 
     check(isClear(unlinked.at(10, 10)));
-    check(isGreen(unlinked.at(35, 35)));
+    check(isSolidGreen(unlinked.at(35, 35)));
 };
 
 auto tOpacityFades = test("SVGImageElement/opacityFadesTheImage") = []
@@ -300,7 +287,7 @@ auto tHiddenDrawsNothing =
     auto shown =
         render(R"(<g visibility="hidden">)"
                + image(R"(width="40" height="40" visibility="visible")") + "</g>");
-    check(isRed(shown.at(5, 5)));
+    check(isSolidRed(shown.at(5, 5)));
 };
 
 auto tClipPathCuts = test("SVGImageElement/isCutByAClipPath") = []
@@ -313,7 +300,7 @@ auto tClipPathCuts = test("SVGImageElement/isCutByAClipPath") = []
                + image(R"svg(width="40" height="40" clip-path="url(#c)")svg"));
     check(picture.isValid());
 
-    check(isRed(picture.at(5, 5)));
+    check(isSolidRed(picture.at(5, 5)));
     check(isClear(picture.at(35, 5)));
 };
 
@@ -328,10 +315,10 @@ auto tPatternFill =
                + patternOfQuadrants());
     check(picture.isValid());
 
-    check(isRed(picture.at(12, 12)));
-    check(isGreen(picture.at(27, 12)));
-    check(isBlue(picture.at(12, 27)));
-    check(isWhite(picture.at(27, 27)));
+    check(isSolidRed(picture.at(12, 12)));
+    check(isSolidGreen(picture.at(27, 12)));
+    check(isSolidBlue(picture.at(12, 27)));
+    check(isSolidWhite(picture.at(27, 27)));
     check(isClear(picture.at(5, 5)), "the image in <defs> draws nowhere itself");
     check(isClear(picture.at(35, 35)));
 };
@@ -367,10 +354,10 @@ auto tPatternRepeats =
         + image(R"(width="20" height="20")") + "</pattern></defs>");
     check(picture.isValid());
 
-    check(isRed(picture.at(2, 2)));
-    check(isRed(picture.at(22, 2)));
-    check(isRed(picture.at(2, 22)));
-    check(isWhite(picture.at(17, 17)));
-    check(isWhite(picture.at(37, 37)));
+    check(isSolidRed(picture.at(2, 2)));
+    check(isSolidRed(picture.at(22, 2)));
+    check(isSolidRed(picture.at(2, 22)));
+    check(isSolidWhite(picture.at(17, 17)));
+    check(isSolidWhite(picture.at(37, 37)));
 };
 } // namespace SVGImageElementTests

@@ -31,6 +31,12 @@ double Random::getNext(double min, double max)
     return dist(impl->engine);
 }
 
+std::int64_t Random::getNextInteger(std::int64_t min, std::int64_t max)
+{
+    auto dist = std::uniform_int_distribution(min, max);
+    return dist(impl->engine);
+}
+
 Random& getGlobalRandom()
 {
     return Singleton::get<Random>();

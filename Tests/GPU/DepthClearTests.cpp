@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <array>
@@ -99,12 +100,10 @@ struct Clear
 
 RenderPipelineDescriptor describe(DepthCompare compare, PixelFormat format)
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.sampleCount = 1;
-    descriptor.depth = true;
-    descriptor.depthCompare = compare;
-    descriptor.colorFormat = format;
-    return descriptor;
+    return {.colorFormat = format,
+            .sampleCount = 1,
+            .depth = true,
+            .depthCompare = compare};
 }
 
 RenderPassDescriptor passFor(const Clear& clear)
@@ -126,29 +125,9 @@ void prepareQuad(ClipShader& shader,
     shader.prepare(descriptor);
 }
 
-bool isGreen(const Graphics::Color& c)
-{
-    return c.g > 0.5f && c.r < 0.5f && c.b < 0.5f;
-}
-
-bool isRed(const Graphics::Color& c)
-{
-    return c.r > 0.5f && c.g < 0.5f && c.b < 0.5f;
-}
-
-bool isBlack(const Graphics::Color& c)
-{
-    return c.r < 0.5f && c.g < 0.5f && c.b < 0.5f;
-}
-
 Graphics::Color centreOf(GPUView& view)
 {
-    view.setBounds({0.f, 0.f, (float) viewWidth, (float) viewHeight});
-
-    auto image = view.renderToImage(1.f);
-    check(image.isValid());
-
-    return image.at(viewWidth / 2, viewHeight / 2);
+    return snapshotPixel(view, viewWidth, viewHeight, viewWidth / 2, viewHeight / 2);
 }
 
 // One green quad at `quadDepth` into the drawable.
@@ -180,13 +159,11 @@ struct DrawableView final : GPUView
 
 TextureDescriptor targetDescriptor(bool withDepth)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = viewWidth;
-    descriptor.height = viewHeight;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.renderTarget = true;
-    descriptor.depth = withDepth;
-    return descriptor;
+    return {.width = viewWidth,
+            .height = viewHeight,
+            .format = TextureFormat::RGBA8Unorm,
+            .renderTarget = true,
+            .depth = withDepth};
 }
 
 // The same quad into a texture target, read back once the pass has been
@@ -242,8 +219,7 @@ struct TargetView final : GPUView
 
         const auto* texel =
             &pixels[((viewHeight / 2) * viewWidth + viewWidth / 2) * 4];
-        return Graphics::Color {
-            texel[0] / 255.f, texel[1] / 255.f, texel[2] / 255.f, texel[3] / 255.f};
+        return Graphics::Color::fromRGBA8(texel[0], texel[1], texel[2], texel[3]);
     }
 
     Clear clear;

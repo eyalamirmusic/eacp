@@ -19,6 +19,17 @@ double platformBackingScale(GPUView& view)
     return scale > 0.0 ? scale : 1.0;
 }
 
+double platformMaximumFramesPerSecond(GPUView& view)
+{
+    auto* nativeView = (__bridge UIView*) view.getHandle();
+    UIScreen* screen = nativeView.window.windowScene.screen;
+
+    if (screen == nil)
+        screen = UIScreen.mainScreen;
+
+    return (double) screen.maximumFramesPerSecond;
+}
+
 ViewVisibility platformViewVisibility(GPUView& view)
 {
     auto* nativeView = (__bridge UIView*) view.getHandle();

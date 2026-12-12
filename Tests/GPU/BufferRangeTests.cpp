@@ -63,6 +63,35 @@ auto tBufferRangedTransfers = test("GPU/bufferRangedTransfers") = []
     check(untouched[1] == -1.0f);
 };
 
+// A buffer made from typed elements holds a copy of them, sizeof(T) bytes
+// each, whether they come as a Vector or as a span.
+auto tBufferFromElements = test("GPU/bufferFromElementsHoldsThem") = []
+{
+    auto& device = Device::shared();
+
+    if (!device.isValid())
+        return;
+
+    const auto words = Vector<std::uint32_t> {1u, 2u, 3u, 0xdeadbeefu};
+    auto fromVector = device.makeBuffer(words, BufferUsage::Storage);
+    check(fromVector.size() == (std::int64_t) sizeof(std::uint32_t) * words.size());
+
+    auto wordsBack = Vector<std::uint32_t>(words.size());
+    fromVector.read(wordsBack.data(), fromVector.size());
+    check(wordsBack == words);
+
+    const float values[] = {0.5f, -1.0f, 2.25f};
+    auto fromSpan =
+        device.makeBuffer(std::span<const float> {values}, BufferUsage::Storage);
+    check(fromSpan.size() == (std::int64_t) sizeof(values));
+
+    float valuesBack[3] = {};
+    fromSpan.read(valuesBack, sizeof(valuesBack));
+
+    for (auto i = 0; i < 3; ++i)
+        check(valuesBack[i] == values[i]);
+};
+
 // The grid a ranged storage bind's offset has to sit on is a device property
 // rather than a constant - four on Metal and D3D12, the descriptor's own limit
 // on Vulkan. Whatever it answers is a positive multiple of four, so the

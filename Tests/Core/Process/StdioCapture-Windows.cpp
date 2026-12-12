@@ -45,6 +45,6 @@ eacp::Processes::ProcessOptions echoCommand(const std::string& text)
 eacp::Processes::ProcessOptions echoThenLinger(const std::string& text)
 {
     return {EACP_STDIO_LINGER_HARNESS,
-            {text, std::to_string(GetCurrentProcessId())}};
+            {text, eacp::Strings::toString(GetCurrentProcessId())}};
 }
 } // namespace StdioCapture
