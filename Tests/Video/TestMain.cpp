@@ -4,11 +4,10 @@ namespace
 {
 int argCount = 0;
 char** argValues = nullptr;
-int exitCode = 0;
 
 void runTests()
 {
-    exitCode = nano::run(argCount, argValues);
+    eacp::Apps::setReturnValue(nano::run(argCount, argValues));
 }
 } // namespace
 
@@ -19,6 +18,5 @@ int main(int argc, char* argv[])
 
     eacp::Apps::getAppEnvironment().headless = true;
 
-    eacp::Apps::run(runTests);
-    return exitCode;
+    return eacp::Apps::run(runTests);
 }

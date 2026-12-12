@@ -1,7 +1,10 @@
 #include "EventLoop.h"
 #include "../App/App.h"
+#include "../App/AppEnvironment.h"
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
+
+#include <cstdlib>
 
 namespace eacp::Threads
 {
@@ -13,6 +16,22 @@ namespace
 Callback pendingLaunch;
 bool launched = false;
 bool appInitialized = false;
+int nestedPumps = 0;
+
+struct NestedPump
+{
+    NestedPump() { ++nestedPumps; }
+    ~NestedPump() { --nestedPumps; }
+
+    NestedPump(const NestedPump&) = delete;
+    NestedPump& operator=(const NestedPump&) = delete;
+};
+
+bool quitEndsHeadlessApp()
+{
+    return appInitialized && nestedPumps == 0
+           && Apps::getAppEnvironment().headless;
+}
 } // namespace
 
 void runPendingLaunch()
@@ -98,12 +117,14 @@ void EventLoop::run()
     }
     else
     {
+        auto pump = NestedPump {};
         CFRunLoopRun();
     }
 }
 
 bool EventLoop::runFor(Time::MS timeout)
 {
+    auto pump = NestedPump {};
     auto seconds = (CFTimeInterval) timeout.count / 1000.0;
     auto result = CFRunLoopRunInMode(kCFRunLoopDefaultMode, seconds, false);
     return result == kCFRunLoopRunStopped;
@@ -111,11 +132,21 @@ bool EventLoop::runFor(Time::MS timeout)
 
 void EventLoop::quit()
 {
+    // UIApplicationMain never returns, so a headless app (a test runner) ends
+    // here, as main() would have after run(): an app with a UI never exits.
+    if (quitEndsHeadlessApp())
+        std::exit(Apps::Detail::finishRootLoop());
+
     // Mirror the CFRunLoop semantics of the macOS backend: stop only the
-    // innermost pump, so stopEventLoop() unwinds a nested runFor (Async::waitFor,
-    // runEventLoopUntil) without terminating the app. Never call exit() on iOS —
-    // the system and the debugger report it as a crash, and iOS apps are not
-    // meant to terminate themselves.
+    // innermost pump. An app with a UI never calls exit(): the system and the
+    // debugger report it as a crash.
+    CFRunLoopStop(CFRunLoopGetCurrent());
+}
+
+// Unwinds a nested runFor (Async::waitFor, runEventLoopUntil), and never ends
+// the app, headless or not.
+void stopEventLoop()
+{
     CFRunLoopStop(CFRunLoopGetCurrent());
 }
 

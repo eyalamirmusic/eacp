@@ -163,23 +163,29 @@ void quit(int returnValue)
     quit();
 }
 
-namespace
+int Detail::finishRootLoop()
 {
-int runRootLoop(const Callback& onFirstTick, const Callback& afterLoop)
-{
-    setReturnValue(0);
-    // On the web, unless the executable links eacp-core-nested-pump,
-    // runEventLoop does not return: it unwinds this stack to the browser as an
-    // exception would, running the destructors of every caller's locals before
-    // the app is constructed, and quit() does the steps below itself
-    // (EventLoop-Web.cpp).
-    Threads::runEventLoop(onFirstTick);
-    afterLoop();
+    destroyApp();
     Detail::runShutdownCallbacks();
     // A callAfter the app left would land in the next loop, after the app it
     // may refer to is gone. After the pass, so no thread starts it again.
     Threads::stopCallAfterScheduler();
     return getReturnValue();
+}
+
+namespace
+{
+int runRootLoop(const Callback& onFirstTick)
+{
+    setReturnValue(0);
+    // On the web, unless the executable links eacp-core-nested-pump,
+    // runEventLoop does not return: it unwinds this stack to the browser as an
+    // exception would, running the destructors of every caller's locals before
+    // the app is constructed, and quit() calls finishRootLoop itself
+    // (EventLoop-Web.cpp). So does a headless app's quit on iOS, where
+    // UIApplicationMain never returns (EventLoop-iOS.mm).
+    Threads::runEventLoop(onFirstTick);
+    return Detail::finishRootLoop();
 }
 } // namespace
 
@@ -202,7 +208,7 @@ int Detail::runAppFactory(const AppFactory& createFunc)
     // tick and destroyed here on the main thread once the loop has fully
     // exited, so no native event delivery or nested pump can still be
     // referencing the views. Apps::quit() only stops the loop.
-    return runRootLoop(createFunc, destroyApp);
+    return runRootLoop(createFunc);
 }
 
 int run(const Callback& func)
@@ -214,8 +220,7 @@ int run(const Callback& func)
         {
             func();
             quit();
-        },
-        [] {});
+        });
 }
 
 namespace

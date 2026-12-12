@@ -244,6 +244,12 @@ void EventLoop::quit()
     [getApp() postEvent:makeWakeEvent() atStart:YES];
 }
 
+// quit() already ends only the innermost pump, a nested runFor before the root.
+void stopEventLoop()
+{
+    getEventLoop().quit();
+}
+
 bool Detail::isRootQuitPending()
 {
     return s_quitRequested && s_nestedDepth == 0 && s_inRootRunLoop;

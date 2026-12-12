@@ -185,10 +185,7 @@ bool pumpUntilStoppedOrDue(WebLoop& loop, Time::MS timeout)
 // run<T>()'s teardown after its loop, which run() never returned to.
 void finishRootLoop(void*)
 {
-    Apps::destroyApp();
-    Apps::Detail::runShutdownCallbacks();
-    stopCallAfterScheduler();
-    emscripten_force_exit(Apps::getReturnValue());
+    emscripten_force_exit(Apps::Detail::finishRootLoop());
 }
 
 [[noreturn]] void refuseNestedPump()
