@@ -297,7 +297,18 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   included, by a `ShutdownOrder::last` callback the first thread it starts
   after the previous pass adds (`stopSharedThreadPool`, a no-op when nothing
   created it).
-  `Tests/Core/ThreadPoolTests.cpp` (32 `ThreadPool/` cases). Without threads
+  `parallelFor(pool, itemCount, processRange, {.grainSize})` blocks the
+  caller until `[0, itemCount)` has run in contiguous ranges (by default about
+  four per pool thread), each claimed from one atomic counter by whichever is
+  free next: the caller itself, which always takes part, or one of at most
+  `threadCount()` helper tasks submitted through a `TaskGroup`. Once the
+  caller finds no range left it cancels the helpers that never started, so a
+  call from a pool thread, or into a pool that is saturated or stopping,
+  degrades to running every range on the caller instead of waiting on a queue;
+  on the web the pool has no threads and every range runs on the caller. A
+  throwing range stops new ranges being claimed, and the first exception is
+  rethrown once every started range has returned.
+  `Tests/Core/ThreadPoolTests.cpp` (39 `ThreadPool/` cases). Without threads
   (the web) every pool has zero threads: its queue runs on the main thread one
   task per loop turn, the first submit after a pass adding the same stop, and
   the waits run it inline (`Tests/Core/ThreadlessTests-Web.cpp`)

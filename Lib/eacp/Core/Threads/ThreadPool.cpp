@@ -749,7 +749,7 @@ int parallelForResolvedGrainSize(int itemCount, int requested, int threadCount)
     if (requested > 0)
         return requested;
 
-    auto targetRangeCount = threadCount * parallelForRangesPerThread;
+    auto targetRangeCount = std::max(threadCount, 1) * parallelForRangesPerThread;
     return parallelForDivideRoundingUp(itemCount, targetRangeCount);
 }
 
