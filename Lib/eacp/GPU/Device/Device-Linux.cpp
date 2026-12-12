@@ -144,6 +144,11 @@ bool Device::isValid() const
     return impl->context.isValid();
 }
 
+bool Device::supportsReadback() const
+{
+    return isValid();
+}
+
 std::uint64_t Device::backendGeneration() const
 {
     return 0;
@@ -272,6 +277,31 @@ bool Device::supportsComputeWrite(TextureFormat format) const
 
     return (properties.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)
            != 0;
+}
+
+namespace
+{
+bool hasOptimalTilingFeature(TextureFormat format, VkFormatFeatureFlags feature)
+{
+    VkFormatProperties properties = {};
+    vkGetPhysicalDeviceFormatProperties(
+        getVulkanShared().getPhysicalDevice(), toVkFormat(format), &properties);
+
+    return (properties.optimalTilingFeatures & feature) == feature;
+}
+} // namespace
+
+bool Device::supportsTextureFormat(TextureFormat format) const
+{
+    return isValid()
+           && hasOptimalTilingFeature(format, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
+}
+
+bool Device::supportsRenderTarget(TextureFormat format) const
+{
+    return isValid() && isRenderableFormat(format)
+           && hasOptimalTilingFeature(format,
+                                      VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT);
 }
 
 namespace
@@ -409,6 +439,16 @@ void* Device::createNativeSampler(const SamplerDescriptor& descriptor)
 }
 
 bool Device::supportsPerBindSamplers() const
+{
+    return isValid();
+}
+
+bool Device::supportsClampToBorder() const
+{
+    return isValid();
+}
+
+bool Device::supportsMultisampledSampleableDepth() const
 {
     return isValid();
 }

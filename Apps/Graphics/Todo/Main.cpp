@@ -1,5 +1,7 @@
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <string>
 
 // Rows that check off, and edit in place on a double click.
@@ -16,6 +18,8 @@
 // keyboard reaches it by the ordinary route: the row takes focus, the key is
 // offered to the editor first and to its parents after.
 
+namespace TodoDemo
+{
 using namespace eacp;
 
 namespace
@@ -104,7 +108,7 @@ struct TodoRow final : UI::Component
         if (!isMouseOver() && !editing)
             return;
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::hover));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::hover));
         g.fillRoundedRect(getLocalBounds(), 6.f);
     }
 
@@ -130,7 +134,7 @@ struct TodoRow final : UI::Component
         auto captionLeft = padding + 26.f;
         auto width = measureText(itemText, getHostFont());
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
         g.drawLine({captionLeft, getHeight() * 0.5f},
                    {captionLeft + width, getHeight() * 0.5f},
                    1.f);
@@ -192,27 +196,17 @@ struct TodoList final : UI::Component
     OwnedVector<TodoRow> rows;
 };
 
-struct Host final : UI::ComponentHost
-{
-    Host()
-    {
-        setBackgroundColour({0.08f, 0.08f, 0.1f, 1.f});
-        setRootComponent(list);
-    }
-
-    TodoList list;
-};
-
 struct TodoApp
 {
     TodoApp() { host.focus(); }
 
-    Host host;
+    UI::HostFor<TodoList> host {{.background = UI::Color {0.08f, 0.08f, 0.1f, 1.f}}};
     eacp::Graphics::Window window {host};
 };
 } // namespace
+} // namespace TodoDemo
 
-int main()
+EACP_DEMO(Todo)
 {
     return eacp::Apps::run<TodoApp>();
 }

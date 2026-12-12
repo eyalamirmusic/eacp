@@ -1,6 +1,10 @@
 #include <eacp/WebView/WebView.h>
-#include <WebResources.h>
+#include <EmbeddedPopupsResources.h>
 
+#include <Gallery/Demo.h>
+
+namespace EmbeddedPopupsDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -23,13 +27,11 @@ struct PopupWindow final
 private:
     WindowOptions makeWindowOptions()
     {
-        auto opts = WindowOptions {};
-        opts.title = "Child window";
-        opts.width = 420;
-        opts.height = 320;
-        opts.isPrimary = false;
-        opts.onQuit = [this]() { requestClose(); };
-        return opts;
+        return {.title = "Child window",
+                .width = 420,
+                .height = 320,
+                .isPrimary = false,
+                .onQuit = [this]() { requestClose(); }};
     }
 
     void requestClose()
@@ -69,8 +71,9 @@ struct ParentView final : View
     WebView webView {embeddedOptions("EmbeddedPopupsApp")};
     EA::OwnedVector<PopupWindow> popups;
 };
+} // namespace EmbeddedPopupsDemo
 
-int main()
+EACP_DEMO(EmbeddedPopups)
 {
     return Graphics::runWindowedApp<ParentView>();
 }

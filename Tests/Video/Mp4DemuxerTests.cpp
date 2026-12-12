@@ -15,19 +15,9 @@ namespace
 // The same small clip RoundTripTests uses: what the Media Foundation /
 // AVFoundation encoder actually writes, as opposed to the hand-built
 // structures below, which pin down every byte.
-Video::SyntheticClipOptions demuxClipOptions()
-{
-    auto options = Video::SyntheticClipOptions {};
-    options.width = 320;
-    options.height = 240;
-    options.fps = 10;
-    options.duration = 1.6;
-    return options;
-}
-
 const FilePath& demuxTestClip()
 {
-    static const auto path = Video::cachedSyntheticClip(demuxClipOptions());
+    static const auto path = Video::cachedSyntheticClip(VideoTests::smallTestClip());
     return path;
 }
 
@@ -501,7 +491,7 @@ auto tSampleCount = test("Mp4Demuxer/sampleCountMatchesEncoder") = []
     auto demuxer = Video::Mp4Demuxer {};
     check(demuxer.open(demuxTestClip()));
     check(demuxer.samples().size()
-          == Video::syntheticFrameCount(demuxClipOptions()));
+          == Video::syntheticFrameCount(VideoTests::smallTestClip()));
 };
 
 // Decode times rise monotonically and the durations add up to the clip
@@ -524,7 +514,7 @@ auto tDecodeTimesRise = test("Mp4Demuxer/decodeTimesRise") = []
         totalDuration += sample.duration;
     }
 
-    check(std::abs(demuxer.toSeconds(totalDuration) - 1.6) < 0.15);
+    check(Maths::nearlyEqual(demuxer.toSeconds(totalDuration), 1.6, 0.15));
 };
 
 // The stream must start on a sync sample; whether later frames are
@@ -601,7 +591,7 @@ auto tParsesHandBuiltFile = test("Mp4Demuxer/parsesHandBuiltFile") = []
     check(samples[0].keyframe);
     check(!samples[1].keyframe);
     check(sampleContentMatches(demuxer));
-    check(std::abs(demuxer.toSeconds(500) - 0.5) < 1e-9);
+    check(Maths::nearlyEqual(demuxer.toSeconds(500), 0.5, 1e-9));
 };
 
 // ctts offsets shift presentation times off decode times: v0 unsigned, v1

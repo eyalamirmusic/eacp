@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <eacp/Core/Utils/Logging.h>
@@ -41,29 +42,6 @@ constexpr auto viewSize = 32.f;
 // and interpolating one the hardware just widened, narrow enough that a wrong
 // format - which misreads the bytes entirely - cannot slip through.
 constexpr auto tolerance = 3.0f / 255.0f;
-
-bool matches(const Graphics::Image& a, const Graphics::Image& b)
-{
-    if (!a.isValid() || !b.isValid() || a.width() != b.width()
-        || a.height() != b.height())
-        return false;
-
-    for (auto y = 0; y < a.height(); ++y)
-    {
-        for (auto x = 0; x < a.width(); ++x)
-        {
-            const auto first = a.at(x, y);
-            const auto second = b.at(x, y);
-
-            if (std::abs(first.r - second.r) > tolerance
-                || std::abs(first.g - second.g) > tolerance
-                || std::abs(first.b - second.b) > tolerance)
-                return false;
-        }
-    }
-
-    return true;
-}
 
 // Not every pair of images that matches proves anything: two black frames match
 // too. Every case below checks this first, so a comparison that passed because
@@ -176,10 +154,8 @@ Texture quadrantTexture()
     const unsigned char pixels[] = {
         255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255};
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 2;
-    descriptor.format = TextureFormat::RGBA8Unorm;
+    auto descriptor = TextureDescriptor {
+        .width = 2, .height = 2, .format = TextureFormat::RGBA8Unorm};
 
     return Device::shared().makeTexture(descriptor, pixels);
 }
@@ -255,7 +231,7 @@ auto tUNorm8MatchesFloat4 = test("VertexFormat/uNorm8x4MatchesFloat4") = []
     const auto packed = packedView.renderToImage(1.f);
 
     check(hasColour(expected));
-    check(matches(expected, packed));
+    check(imagesNear(expected, packed, tolerance));
 };
 
 // The vertex shrinks, which is the entire reason for any of this. Stated as a
@@ -311,7 +287,7 @@ auto tSNorm16MatchesFloat4 = test("VertexFormat/sNorm16x4MatchesFloat4") = []
     const auto packed = shortView.renderToImage(1.f);
 
     check(hasColour(expected));
-    check(matches(expected, packed));
+    check(imagesNear(expected, packed, tolerance));
 };
 
 // Half UVs against float UVs, sampling a texture whose four texels are far
@@ -355,7 +331,7 @@ auto tHalfUVsMatchFloatUVs = test("VertexFormat/half2UVsMatchFloat2") = []
     const auto packed = halfView.renderToImage(1.f);
 
     check(hasColour(expected));
-    check(matches(expected, packed));
+    check(imagesNear(expected, packed, tolerance));
 };
 
 // The half conversion itself, away from any GPU. It is the one piece of this
@@ -374,8 +350,8 @@ auto tHalfRoundTrips = test("VertexFormat/halfRoundTripsExactValues") = []
     const float approximate[] = {0.1f, 0.333f, 12.345f, -678.9f};
 
     for (auto value: approximate)
-        check(std::abs(halfToFloat(halfFromFloat(value)) - value)
-              <= std::abs(value) * 0.001f);
+        check(Maths::nearlyEqual(
+            halfToFloat(halfFromFloat(value)), value, std::abs(value) * 0.001f));
 };
 
 // The edges, where a naive conversion goes wrong quietly: too large should
@@ -513,18 +489,35 @@ void main()
 )";
 }
 
-struct AttributeRunner final : GPUView
+std::string attributeWgsl(InputKind kind)
 {
-    AttributeRunner() { setSampleCount(1); }
+    const auto* type = kind == InputKind::Float  ? "vec4f"
+                       : kind == InputKind::UInt ? "vec4u"
+                                                 : "vec4i";
 
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
+    return std::string(R"(
+struct VertexOut
+{
+    @builtin(position) position: vec4f,
+    @location(0) @interpolate(flat) colour: vec4f,
+}
 
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
+@vertex fn vertexMain(@location(0) position: vec2f, @location(1) value: )")
+           + type + R"()
+    -> VertexOut
+{
+    var out: VertexOut;
+    out.position = vec4f(position, 0.0, 1.0);
+    out.colour = vec4f(value);
+    return out;
+}
+
+@fragment fn fragmentMain(in: VertexOut) -> @location(0) vec4f
+{
+    return in.colour;
+}
+)";
+}
 
 // A position and then 16 bytes of attribute, of which the format reads its
 // own size from the start.
@@ -656,17 +649,11 @@ std::array<float, 4> drawAttribute(const ShaderLibrary& library,
 
     auto quad = Device::shared().makeBuffer(vertices.data(), sizeof(vertices));
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = attributeTargetSize;
-    descriptor.height = attributeTargetSize;
-    descriptor.format = TextureFormat::RGBA32Float;
-    descriptor.renderTarget = true;
+    auto descriptor = TextureDescriptor {.width = attributeTargetSize, .height = attributeTargetSize, .format = TextureFormat::RGBA32Float, .renderTarget = true};
 
     auto texture = Device::shared().makeTexture(descriptor);
 
-    auto pipelineDescriptor = RenderPipelineDescriptor {};
-    pipelineDescriptor.library = &library;
-    pipelineDescriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA32Float);
+    auto pipelineDescriptor = RenderPipelineDescriptor {.library = &library, .colorFormat = pixelFormatFor(TextureFormat::RGBA32Float)};
     pipelineDescriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
     pipelineDescriptor.vertexLayout.attribute(
         entry.format, (int) offsetof(AttributeVertex, value));
@@ -677,16 +664,14 @@ std::array<float, 4> drawAttribute(const ShaderLibrary& library,
     if (!texture.isValid() || !pipeline.isValid())
         return result;
 
-    auto view = AttributeRunner {};
-    view.draw = [&](Frame& frame)
-    {
-        auto pass = frame.beginPass(texture, {Graphics::Color::black()});
-        pass.setPipeline(pipeline);
-        pass.setVertexBuffer(quad);
-        pass.draw(6);
-    };
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-    view.renderToImage(1.f);
+    runFrame(
+        [&](Frame& frame)
+        {
+            auto pass = frame.beginPass(texture, {Graphics::Color::black()});
+            pass.setPipeline(pipeline);
+            pass.setVertexBuffer(quad);
+            pass.draw(6);
+        });
 
     float texels[attributeTargetSize * attributeTargetSize * 4] = {};
     texture.read(texels);
@@ -706,7 +691,7 @@ bool readAsExpected(const std::array<float, 4>& read, const AttributeCase& entry
         const auto want = entry.expected[i];
         const auto slack = std::max(1e-3f, std::abs(want) * 1e-6f);
 
-        if (!(std::abs(read[(std::size_t) i] - want) <= slack))
+        if (!Maths::nearlyEqual(read[(std::size_t) i], want, slack))
         {
             LOG("VertexFormat ",
                 entry.name,
@@ -745,8 +730,10 @@ auto tEveryFormatReadsItsValue = test("VertexFormat/everyFormatReadsItsValue") =
     auto makeLibrary = [](InputKind kind)
     {
         return Device::shared().makeShaderLibrary(
-            nativeShaderSource(
-                attributeMsl(kind), attributeHlsl(kind), attributeGlsl(kind))
+            nativeShaderSource(attributeMsl(kind),
+                               attributeHlsl(kind),
+                               attributeGlsl(kind),
+                               attributeWgsl(kind))
                 .withVertex("vertexMain")
                 .withFragment("fragmentMain"));
     };

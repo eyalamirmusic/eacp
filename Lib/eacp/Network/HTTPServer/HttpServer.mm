@@ -114,7 +114,7 @@ in_addr_t bindAddress(BindInterface bindTo)
 struct Server::Impl
 {
     explicit Impl(ServerOptions opts)
-        : options(opts), dispatcher(makeDispatcher(opts))
+        : options(opts)
     {
     }
 
@@ -207,6 +207,7 @@ bool Server::Impl::start(int port, RequestHandler h, StreamingRouteFinder finder
 
     handler = std::move(h);
     findStreamingRoute = std::move(finder);
+    dispatcher = makeDispatcher(options);
 
     auto context = CFSocketContext{0, this, nullptr, nullptr, nullptr};
     listenSocket.reset(CFSocketCreate(kCFAllocatorDefault,

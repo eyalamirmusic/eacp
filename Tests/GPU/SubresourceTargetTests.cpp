@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <functional>
@@ -25,256 +26,16 @@ struct ColorVertex
     float color[4];
 };
 
-constexpr auto mslSource = R"(
-#include <metal_stdlib>
-using namespace metal;
-
-struct VertexIn
-{
-    float3 position [[attribute(0)]];
-    float4 color [[attribute(1)]];
-};
-
-struct VertexOut
-{
-    float4 position [[position]];
-    float4 color;
-};
-
-vertex VertexOut vertexMain(VertexIn in [[stage_in]])
-{
-    VertexOut out;
-    out.position = float4(in.position, 1.0);
-    out.color = in.color;
-    return out;
-}
-
-fragment float4 fragmentMain(VertexOut in [[stage_in]])
-{
-    return in.color;
-}
-)";
-
-constexpr auto hlslSource = R"(
-struct VertexIn
-{
-    float3 position : TEXCOORD0;
-    float4 color : TEXCOORD1;
-};
-
-struct VertexOut
-{
-    float4 position : SV_Position;
-    float4 color : TEXCOORD0;
-};
-
-VertexOut vertexMain(VertexIn input)
-{
-    VertexOut o;
-    o.position = float4(input.position, 1.0);
-    o.color = input.color;
-    return o;
-}
-
-float4 fragmentMain(VertexOut input) : SV_Target
-{
-    return input.color;
-}
-)";
-
-constexpr auto glslSource = R"(#version 450
-
-#ifdef EACP_VERTEX
-layout(location = 0) in vec3 attr0;
-layout(location = 1) in vec4 attr1;
-layout(location = 0) out vec4 color;
-
-void main()
-{
-    gl_Position = vec4(attr0, 1.0);
-    color = attr1;
-}
-#endif
-
-#ifdef EACP_FRAGMENT
-layout(location = 0) in vec4 color;
-layout(location = 0) out vec4 fragColor;
-
-void main()
-{
-    fragColor = color;
-}
-#endif
-)";
-
-// The layer is the instance: instance n lands in layer n of the pass's run,
-// coloured red n + 1 fifths of the way up.
-constexpr auto mslLayered = R"(
-#include <metal_stdlib>
-using namespace metal;
-
-struct VertexIn
-{
-    float3 position [[attribute(0)]];
-    float4 color [[attribute(1)]];
-};
-
-struct VertexOut
-{
-    float4 position [[position]];
-    float4 color;
-    uint layer [[render_target_array_index]];
-};
-
-vertex VertexOut vertexMain(VertexIn in [[stage_in]],
-                            uint instance [[instance_id]])
-{
-    VertexOut out;
-    out.position = float4(in.position, 1.0);
-    out.color = float4(float(instance + 1) * 0.2, 0.0, 0.0, 1.0);
-    out.layer = instance;
-    return out;
-}
-
-fragment float4 fragmentMain(VertexOut in [[stage_in]])
-{
-    return in.color;
-}
-)";
-
-constexpr auto hlslLayered = R"(
-struct VertexIn
-{
-    float3 position : TEXCOORD0;
-    float4 color : TEXCOORD1;
-    uint instance : SV_InstanceID;
-};
-
-struct VertexOut
-{
-    float4 position : SV_Position;
-    float4 color : TEXCOORD0;
-    uint layer : SV_RenderTargetArrayIndex;
-};
-
-VertexOut vertexMain(VertexIn input)
-{
-    VertexOut o;
-    o.position = float4(input.position, 1.0);
-    o.color = float4(float(input.instance + 1) * 0.2, 0.0, 0.0, 1.0);
-    o.layer = input.instance;
-    return o;
-}
-
-float4 fragmentMain(VertexOut input) : SV_Target
-{
-    return input.color;
-}
-)";
-
-constexpr auto glslLayered = R"(#version 450
-#extension GL_ARB_shader_viewport_layer_array : require
-
-#ifdef EACP_VERTEX
-layout(location = 0) in vec3 attr0;
-layout(location = 1) in vec4 attr1;
-layout(location = 0) out vec4 color;
-
-void main()
-{
-    gl_Position = vec4(attr0, 1.0);
-    color = vec4(float(gl_InstanceIndex + 1) * 0.2, 0.0, 0.0, 1.0);
-    gl_Layer = gl_InstanceIndex;
-}
-#endif
-
-#ifdef EACP_FRAGMENT
-layout(location = 0) in vec4 color;
-layout(location = 0) out vec4 fragColor;
-
-void main()
-{
-    fragColor = color;
-}
-#endif
-)";
-
-// A 2x2 box filter from one level into the next: texel (x, y) of the output
-// is the mean of the four input texels under it.
-constexpr auto mslDownscale = R"(
-#include <metal_stdlib>
-using namespace metal;
-
-kernel void computeMain(texture2d<float, access::read> source [[texture(0)]],
-                        texture2d<float, access::write> target [[texture(1)]],
-                        uint2 gid [[thread_position_in_grid]])
-{
-    if (gid.x >= target.get_width() || gid.y >= target.get_height())
-        return;
-
-    uint2 at = gid * 2;
-    float4 sum = source.read(at) + source.read(at + uint2(1, 0))
-                 + source.read(at + uint2(0, 1)) + source.read(at + uint2(1, 1));
-    target.write(sum * 0.25, gid);
-}
-)";
-
-constexpr auto hlslDownscale = R"(
-RWTexture2D<float4> source : register(u8);
-RWTexture2D<float4> target : register(u9);
-
-[numthreads(8, 8, 1)]
-void computeMain(uint3 gid : SV_DispatchThreadID)
-{
-    uint width, height;
-    target.GetDimensions(width, height);
-
-    if (gid.x >= width || gid.y >= height)
-        return;
-
-    uint2 at = gid.xy * 2;
-    float4 sum = source[at] + source[at + uint2(1, 0)] + source[at + uint2(0, 1)]
-                 + source[at + uint2(1, 1)];
-    target[gid.xy] = sum * 0.25;
-}
-)";
-
-constexpr auto glslDownscale = R"(#version 450
-
-layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
-
-layout(set = 0, binding = 8) uniform sampler2D source;
-layout(set = 0, binding = 9, rgba8) uniform writeonly image2D target;
-
-void main()
-{
-    ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
-    ivec2 size = imageSize(target);
-
-    if (gid.x >= size.x || gid.y >= size.y)
-        return;
-
-    ivec2 at = gid * 2;
-    vec4 sum = texelFetch(source, at, 0) + texelFetch(source, at + ivec2(1, 0), 0)
-               + texelFetch(source, at + ivec2(0, 1), 0)
-               + texelFetch(source, at + ivec2(1, 1), 0);
-    imageStore(target, gid, sum * 0.25);
-}
-)";
-
-bool canTest()
-{
-    return Device::shared().isValid();
-}
+static_assert(webgpuTextureBinding(1) == 18);
 
 RenderPipeline makePipeline(const ShaderSource& source, bool depth = false)
 {
     auto library = Device::shared().makeShaderLibrary(source);
 
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.depth = depth;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
+    auto descriptor = RenderPipelineDescriptor {
+        .library = &library,
+        .colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm),
+        .depth = depth};
     descriptor.vertexLayout.attribute(VertexFormat::Float3, 0);
     descriptor.vertexLayout.attribute(VertexFormat::Float4, 12);
     descriptor.vertexLayout.stride = sizeof(ColorVertex);
@@ -284,14 +45,17 @@ RenderPipeline makePipeline(const ShaderSource& source, bool depth = false)
 
 RenderPipeline makeColorPipeline(bool depth = false)
 {
-    auto source = nativeShaderSource(mslSource, hlslSource, glslSource);
+    auto source = nativeShaderSource("SubresourceTarget/color");
     source.withVertex("vertexMain").withFragment("fragmentMain");
     return makePipeline(source, depth);
 }
 
+// The layer is the instance: instance n lands in layer n of the pass's run,
+// coloured red n + 1 fifths of the way up. WGSL has no layer output, and a
+// WebGPU device reports no layered rendering, so it has no twin there.
 RenderPipeline makeLayeredPipeline(bool depth = false)
 {
-    auto source = nativeShaderSource(mslLayered, hlslLayered, glslLayered);
+    auto source = nativeShaderSource("SubresourceTarget/layered");
     source.withVertex("vertexMain").withFragment("fragmentMain");
     return makePipeline(source, depth);
 }
@@ -299,14 +63,10 @@ RenderPipeline makeLayeredPipeline(bool depth = false)
 // A full-screen quad at depth z, every vertex the one colour.
 Buffer makeQuad(std::uint32_t rgba, float z = 0.5f)
 {
-    const auto channel = [&](int shift)
-    { return (float) ((rgba >> shift) & 0xffu) / 255.f; };
+    const auto color = Graphics::unpackRgba8(rgba);
 
     const auto corner = [&](float x, float y)
-    {
-        return ColorVertex {{x, y, z},
-                            {channel(0), channel(8), channel(16), channel(24)}};
-    };
+    { return ColorVertex {{x, y, z}, {color.r, color.g, color.b, color.a}}; };
 
     const ColorVertex vertices[] = {corner(-1.f, -1.f),
                                     corner(1.f, -1.f),
@@ -318,27 +78,6 @@ Buffer makeQuad(std::uint32_t rgba, float z = 0.5f)
     return Device::shared().makeBuffer(vertices, sizeof(vertices));
 }
 
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void runFrame(std::function<void(Frame&)> draw)
-{
-    auto view = FrameRunner {};
-    view.draw = std::move(draw);
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-    view.renderToImage(1.f);
-}
-
 // A distinct opaque RGBA8 colour per image, as the bytes read back hold it.
 std::uint32_t imageColor(int image)
 {
@@ -346,23 +85,10 @@ std::uint32_t imageColor(int image)
            | ((std::uint32_t) ((image * 53 + 7) & 0xff) << 8);
 }
 
-Graphics::Color asColor(std::uint32_t rgba)
-{
-    const auto channel = [&](int shift)
-    { return (float) ((rgba >> shift) & 0xffu) / 255.f; };
-
-    return {channel(0), channel(8), channel(16), channel(24)};
-}
-
-int extent(int size, int level)
-{
-    return std::max(1, size >> level);
-}
-
 int imagesAt(const Texture& texture, int level)
 {
     return texture.kind() == TextureType::ThreeD
-               ? extent(texture.volumeDepth(), level)
+               ? mipExtent(texture.volumeDepth(), level)
                : texture.slices();
 }
 
@@ -385,7 +111,7 @@ void clearEveryImage(Frame& frame, const Texture& texture)
         {
             auto target = ColorTarget {&texture};
             target.clearColor =
-                asColor(imageColor(imageIndex(texture, level, slice)));
+                Graphics::unpackRgba8(imageColor(imageIndex(texture, level, slice)));
             target.level = level;
             target.slice = slice;
 
@@ -393,46 +119,14 @@ void clearEveryImage(Frame& frame, const Texture& texture)
         }
 }
 
-Vector<std::uint32_t> readImage(const Texture& texture, int level, int slice)
-{
-    const auto volume = texture.kind() == TextureType::ThreeD;
-
-    auto region = TextureRegion::wholeLevel(level, volume ? 0 : slice);
-
-    if (volume)
-    {
-        region.origin.z = slice;
-        region.size.depth = 1;
-    }
-
-    auto values = Vector<std::uint32_t> {};
-    values.resize((std::size_t) (extent(texture.width(), level)
-                                 * extent(texture.height(), level)));
-    texture.readSubresource(region, values.data());
-    return values;
-}
 
 bool isFilledWith(const Vector<std::uint32_t>& values, std::uint32_t expected)
 {
-    const auto close = [](std::uint32_t a, std::uint32_t b)
-    {
-        for (auto shift = 0; shift < 32; shift += 8)
-        {
-            const auto x = (int) ((a >> shift) & 0xffu);
-            const auto y = (int) ((b >> shift) & 0xffu);
-
-            if (x < y - 2 || x > y + 2)
-                return false;
-        }
-
-        return true;
-    };
-
     if (values.empty())
         return false;
 
     for (auto value: values)
-        if (!close(value, expected))
+        if (!texelsNear(value, expected, 2))
             return false;
 
     return true;
@@ -449,7 +143,7 @@ bool othersUntouched(const Texture& texture, int drawnLevel, int drawnSlice)
 
             const auto expected = imageColor(imageIndex(texture, level, slice));
 
-            if (!isFilledWith(readImage(texture, level, slice), expected))
+            if (!isFilledWith(readLevel(texture, level, slice), expected))
                 return false;
         }
 
@@ -459,15 +153,13 @@ bool othersUntouched(const Texture& texture, int drawnLevel, int drawnSlice)
 TextureDescriptor describeTarget(
     TextureType kind, int size, int levels = 1, int layers = 1, int depth = 1)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = size;
-    descriptor.height = size;
-    descriptor.kind = kind;
-    descriptor.arrayLength = layers;
-    descriptor.volumeDepth = depth;
-    descriptor.mipLevels = levels;
-    descriptor.renderTarget = true;
-    return descriptor;
+    return {.width = size,
+            .height = size,
+            .renderTarget = true,
+            .mipLevels = levels,
+            .kind = kind,
+            .arrayLength = layers,
+            .volumeDepth = depth};
 }
 
 constexpr auto drawnColor = 0xff2040c0u;
@@ -516,7 +208,7 @@ void drawInto(const Texture& texture, int level, int slice, bool depth = false)
             }
         });
 
-    check(passWidth == extent(texture.width(), level));
+    check(passWidth == mipExtent(texture.width(), level));
 }
 } // namespace
 
@@ -528,7 +220,7 @@ auto tSubresourceComputeBindings = test("Subresource/computeTextureBindings") = 
 
 auto tSubresourceRenderLevel = test("Subresource/aPassRendersIntoOneLevel") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto texture =
@@ -541,14 +233,14 @@ auto tSubresourceRenderLevel = test("Subresource/aPassRendersIntoOneLevel") = []
 
     drawInto(texture, 1, 0);
 
-    check(isFilledWith(readImage(texture, 1, 0), drawnColor));
+    check(isFilledWith(readLevel(texture, 1, 0), drawnColor));
     check(othersUntouched(texture, 1, 0));
 };
 
 auto tSubresourceRenderLevelDepth =
     test("Subresource/theDepthPlaneFollowsTheLevel") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto descriptor = describeTarget(TextureType::TwoD, 8, 2);
@@ -563,13 +255,13 @@ auto tSubresourceRenderLevelDepth =
 
     drawInto(texture, 1, 0, true);
 
-    check(isFilledWith(readImage(texture, 1, 0), nearColor));
+    check(isFilledWith(readLevel(texture, 1, 0), nearColor));
     check(othersUntouched(texture, 1, 0));
 };
 
 auto tSubresourceRenderLayer = test("Subresource/aPassRendersIntoOneLayer") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto texture = Device::shared().makeTexture(
@@ -582,7 +274,7 @@ auto tSubresourceRenderLayer = test("Subresource/aPassRendersIntoOneLayer") = []
 
     drawInto(texture, 0, 2);
 
-    check(isFilledWith(readImage(texture, 0, 2), drawnColor));
+    check(isFilledWith(readLevel(texture, 0, 2), drawnColor));
     check(othersUntouched(texture, 0, 2));
 };
 
@@ -591,7 +283,7 @@ auto tSubresourceRenderLayer = test("Subresource/aPassRendersIntoOneLayer") = []
 auto tSubresourceRenderCubeFace =
     test("Subresource/aPassRendersIntoACubeFaceAtALevel") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto descriptor = describeTarget(TextureType::Cube, 8, 2);
@@ -606,14 +298,14 @@ auto tSubresourceRenderCubeFace =
 
     drawInto(texture, 1, 4, true);
 
-    check(isFilledWith(readImage(texture, 1, 4), nearColor));
+    check(isFilledWith(readLevel(texture, 1, 4), nearColor));
     check(othersUntouched(texture, 1, 4));
 };
 
 auto tSubresourceRenderVolume =
     test("Subresource/aPassRendersIntoOneImageOfAVolume") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto texture = Device::shared().makeTexture(
@@ -626,7 +318,7 @@ auto tSubresourceRenderVolume =
 
     drawInto(texture, 1, 1);
 
-    check(isFilledWith(readImage(texture, 1, 1), drawnColor));
+    check(isFilledWith(readLevel(texture, 1, 1), drawnColor));
     check(othersUntouched(texture, 1, 1));
 
     auto withDepth = describeTarget(TextureType::ThreeD, 4, 1, 1, 4);
@@ -637,7 +329,7 @@ auto tSubresourceRenderVolume =
 
 auto tSubresourceLayered = test("Subresource/theVertexShaderPicksTheLayer") = []
 {
-    if (!canTest() || !Device::shared().supportsLayeredRendering())
+    if (!hasDevice() || !Device::shared().supportsLayeredRendering())
         return;
 
     constexpr auto layers = 4;
@@ -685,16 +377,16 @@ auto tSubresourceLayered = test("Subresource/theVertexShaderPicksTheLayer") = []
     const auto red = [](int fifths)
     { return 0xff000000u | (std::uint32_t) (fifths * 51); };
 
-    check(isFilledWith(readImage(texture, 0, 0), red(1)));
-    check(isFilledWith(readImage(texture, 0, 1), red(1)));
-    check(isFilledWith(readImage(texture, 0, 2), red(3)));
-    check(isFilledWith(readImage(texture, 0, 3), red(4)));
+    check(isFilledWith(readLevel(texture, 0, 0), red(1)));
+    check(isFilledWith(readLevel(texture, 0, 1), red(1)));
+    check(isFilledWith(readLevel(texture, 0, 2), red(3)));
+    check(isFilledWith(readLevel(texture, 0, 3), red(4)));
 };
 
 auto tSubresourceRefusals =
     test("Subresource/aPassRefusesImagesTheTextureLacks") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto array = Device::shared().makeTexture(
@@ -750,14 +442,11 @@ auto tSubresourceRefusals =
 auto tSubresourceComputeLevels =
     test("Subresource/aKernelReadsOneLevelAndWritesTheNext") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 4;
-    descriptor.height = 4;
-    descriptor.computeWrite = true;
-    descriptor.mipLevels = 3;
+    auto descriptor = TextureDescriptor {
+        .width = 4, .height = 4, .computeWrite = true, .mipLevels = 3};
 
     auto texture = Device::shared().makeTexture(descriptor);
 
@@ -781,9 +470,10 @@ auto tSubresourceComputeLevels =
 
     texture.updateSubresource(TextureRegion::wholeLevel(0), levelZero.data());
 
-    auto source =
-        nativeComputeShaderSource(mslDownscale, hlslDownscale, glslDownscale)
-            .withCompute("computeMain");
+    // A 2x2 box filter from one level into the next: texel (x, y) of the output
+    // is the mean of the four input texels under it.
+    auto source = nativeComputeShaderSource("SubresourceTarget/downscale")
+                      .withCompute("computeMain");
     auto library = Device::shared().makeShaderLibrary(source);
     auto pipeline = Device::shared().makeComputePipeline(library);
 
@@ -804,11 +494,11 @@ auto tSubresourceComputeLevels =
                     pass.setInputTextureLevel(texture, 0, level - 1);
 
                 pass.setOutputTextureLevel(texture, 1, level);
-                pass.dispatch(extent(4, level), extent(4, level));
+                pass.dispatch(mipExtent(4, level), mipExtent(4, level));
             }
         });
 
-    const auto levelOne = readImage(texture, 1, 0);
+    const auto levelOne = readLevel(texture, 1, 0);
     const std::uint32_t expectedOne[] = {
         0xff000000u | 40, 0xff000000u | 80, 0xff000000u | 120, 0xff000000u | 160};
 
@@ -818,24 +508,23 @@ auto tSubresourceComputeLevels =
         check(isFilledWith(Vector<std::uint32_t> {levelOne[(std::size_t) index]},
                            expectedOne[index]));
 
-    check(isFilledWith(readImage(texture, 2, 0), 0xff000000u | 100));
-    check(readImage(texture, 0, 0) == levelZero);
+    check(isFilledWith(readLevel(texture, 2, 0), 0xff000000u | 100));
+    check(readLevel(texture, 0, 0) == levelZero);
 };
 
 // A box of one volume's images into another's, z offsets on both sides, and
 // the whole-texture copy reaching every image of every level.
 auto tSubresourceVolumeCopy = test("Subresource/aCopyMovesABoxOfImages") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     constexpr auto size = 4;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = size;
-    descriptor.height = size;
-    descriptor.kind = TextureType::ThreeD;
-    descriptor.volumeDepth = size;
+    auto descriptor = TextureDescriptor {.width = size,
+                                         .height = size,
+                                         .kind = TextureType::ThreeD,
+                                         .volumeDepth = size};
 
     auto pixels = Vector<std::uint32_t> {};
 
@@ -891,16 +580,15 @@ auto tSubresourceVolumeCopy = test("Subresource/aCopyMovesABoxOfImages") = []
 
 auto tSubresourceSliceRangeCopy = test("Subresource/aCopyMovesARunOfLayers") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     constexpr auto layers = 4;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 2;
-    descriptor.kind = TextureType::TwoDArray;
-    descriptor.arrayLength = layers;
+    auto descriptor = TextureDescriptor {.width = 2,
+                                         .height = 2,
+                                         .kind = TextureType::TwoDArray,
+                                         .arrayLength = layers};
 
     auto pixels = Vector<std::uint32_t> {};
 

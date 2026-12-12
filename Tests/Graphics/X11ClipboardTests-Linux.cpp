@@ -1,21 +1,17 @@
-#include "Common.h"
+#include "X11TestSupport-Linux.h"
 
 #include <eacp/Core/App/Clipboard.h>
 #include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Threads/TaskSemaphore.h>
 #include <eacp/Core/Threads/Thread.h>
-#include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/Graphics/Window/LinuxWindowSystem-Linux.h>
 
-#include <xcb/xcb.h>
-
 #include <algorithm>
 #include <atomic>
-#include <cstdlib>
 #include <cstring>
 #include <poll.h>
 #include <string>
-#include <vector>
 
 // The CLIPBOARD selection of the X11 backend, against a real server and
 // against a real second client. Every case self-skips without a display, as
@@ -46,19 +42,7 @@ constexpr size_t x11ClipboardIncrChunk = 64u * 1024u;
 // toplevel nor keyboard focus. Asking the seat a question is what opens it.
 bool x11ClipboardReachable()
 {
-    static const auto reachable = []
-    {
-        if (Apps::getAppEnvironment().headless)
-            return false;
-
-        if (getEnvValue("EACP_WINDOW_SYSTEM") != "x11")
-            return false;
-
-        if (getEnvValue("DISPLAY").empty())
-            return false;
-
-        return linuxSeat() != nullptr;
-    }();
+    static const auto reachable = x11DisplaySelected() && linuxSeat() != nullptr;
 
     return reachable;
 }
@@ -81,36 +65,14 @@ struct X11ClipboardGuard
     std::string previous;
 };
 
-xcb_atom_t x11TestAtom(xcb_connection_t* connection, const char* name)
-{
-    auto* reply = xcb_intern_atom_reply(
-        connection,
-        xcb_intern_atom(connection, 0, (uint16_t) std::strlen(name), name),
-        nullptr);
-
-    if (reply == nullptr)
-        return XCB_ATOM_NONE;
-
-    const auto atom = reply->atom;
-    std::free(reply);
-
-    return atom;
-}
-
 // One never-mapped window and the atoms both halves of a selection need.
-struct X11TestClient
+struct X11TestClient : TestConnection
 {
     X11TestClient()
-        : connection(xcb_connect(nullptr, nullptr))
     {
-        if (xcb_connection_has_error(connection) != 0)
-        {
-            xcb_disconnect(connection);
-            connection = nullptr;
+        if (!isValid())
             return;
-        }
 
-        auto* screen = xcb_setup_roots_iterator(xcb_get_setup(connection)).data;
         const uint32_t values[] = {XCB_EVENT_MASK_PROPERTY_CHANGE};
 
         window = xcb_generate_id(connection);
@@ -118,7 +80,7 @@ struct X11TestClient
         xcb_create_window(connection,
                           XCB_COPY_FROM_PARENT,
                           window,
-                          screen->root,
+                          root(),
                           -1,
                           -1,
                           1,
@@ -129,44 +91,26 @@ struct X11TestClient
                           XCB_CW_EVENT_MASK,
                           values);
 
-        clipboard = x11TestAtom(connection, "CLIPBOARD");
-        targets = x11TestAtom(connection, "TARGETS");
-        utf8 = x11TestAtom(connection, "UTF8_STRING");
-        plainUtf8 = x11TestAtom(connection, "text/plain;charset=utf-8");
-        uriList = x11TestAtom(connection, "text/uri-list");
-        incr = x11TestAtom(connection, "INCR");
-        transfer = x11TestAtom(connection, "EACP_TEST_SELECTION");
-        nonsense = x11TestAtom(connection, "EACP_TEST_NOT_A_TARGET");
+        clipboard = intern("CLIPBOARD");
+        targets = intern("TARGETS");
+        utf8 = intern("UTF8_STRING");
+        plainUtf8 = intern("text/plain;charset=utf-8");
+        uriList = intern("text/uri-list");
+        incr = intern("INCR");
+        transfer = intern("EACP_TEST_SELECTION");
+        nonsense = intern("EACP_TEST_NOT_A_TARGET");
 
         xcb_flush(connection);
     }
 
-    ~X11TestClient()
-    {
-        if (connection != nullptr)
-            xcb_disconnect(connection);
-    }
-
-    X11TestClient(const X11TestClient&) = delete;
-    X11TestClient& operator=(const X11TestClient&) = delete;
-
-    bool isValid() const { return connection != nullptr; }
-
     xcb_window_t selectionOwner() const
     {
-        auto* reply = xcb_get_selection_owner_reply(
-            connection, xcb_get_selection_owner(connection, clipboard), nullptr);
+        const auto reply = x11Reply(xcb_get_selection_owner_reply(
+            connection, xcb_get_selection_owner(connection, clipboard), nullptr));
 
-        if (reply == nullptr)
-            return XCB_NONE;
-
-        const auto owner = reply->owner;
-        std::free(reply);
-
-        return owner;
+        return reply ? reply->owner : (xcb_window_t) XCB_NONE;
     }
 
-    xcb_connection_t* connection = nullptr;
     xcb_window_t window = XCB_NONE;
 
     xcb_atom_t clipboard = XCB_ATOM_NONE;
@@ -215,7 +159,7 @@ struct X11ForeignReader : X11TestClient
         if (!answered || conversion.refused)
             return conversion;
 
-        auto* reply =
+        const auto reply = x11Reply(
             xcb_get_property_reply(connection,
                                    xcb_get_property(connection,
                                                     1,
@@ -224,16 +168,14 @@ struct X11ForeignReader : X11TestClient
                                                     XCB_GET_PROPERTY_TYPE_ANY,
                                                     0,
                                                     1u << 20),
-                                   nullptr);
+                                   nullptr));
 
-        if (reply == nullptr)
+        if (!reply)
             return conversion;
 
         conversion.type = reply->type;
-        conversion.data.append((const char*) xcb_get_property_value(reply),
-                               (size_t) xcb_get_property_value_length(reply));
-
-        std::free(reply);
+        conversion.data.append((const char*) xcb_get_property_value(reply.get()),
+                               (size_t) xcb_get_property_value_length(reply.get()));
 
         return conversion;
     }
@@ -260,19 +202,17 @@ struct X11ForeignReader : X11TestClient
 private:
     bool pollForNotify(X11TestConversion& conversion, xcb_atom_t& property)
     {
-        while (auto* event = xcb_poll_for_event(connection))
+        while (const auto event = x11Reply(xcb_poll_for_event(connection)))
         {
             if ((event->response_type & ~0x80) == XCB_SELECTION_NOTIFY)
             {
                 const auto& notify =
-                    *reinterpret_cast<xcb_selection_notify_event_t*>(event);
+                    x11EventAs<xcb_selection_notify_event_t>(*event);
 
                 conversion.answered = true;
                 conversion.refused = notify.property == XCB_ATOM_NONE;
                 property = notify.property;
             }
-
-            std::free(event);
         }
 
         return conversion.answered;
@@ -296,11 +236,7 @@ public:
         , mode(modeToUse)
     {
         worker.start([this] { serveUntilStopped(); });
-
-        auto deadline = Time::Deadline {x11ClipboardTestTimeout};
-
-        while (!owning && !failed && !deadline.expired())
-            Time::sleep(Time::MS {2});
+        settled.tryAcquireFor(x11ClipboardTestTimeout);
     }
 
     ~X11SelectionServer() { stop(); }
@@ -326,23 +262,11 @@ private:
     {
         auto client = X11TestClient {};
 
-        if (!client.isValid())
-        {
-            failed = true;
+        owning = client.isValid() && takeTheSelection(client);
+        settled.release();
+
+        if (!owning)
             return;
-        }
-
-        xcb_set_selection_owner(
-            client.connection, client.window, client.clipboard, XCB_CURRENT_TIME);
-        xcb_flush(client.connection);
-
-        if (client.selectionOwner() != client.window)
-        {
-            failed = true;
-            return;
-        }
-
-        owning = true;
 
         while (!stopping)
         {
@@ -351,14 +275,21 @@ private:
 
             ::poll(&watched, 1, 10);
 
-            while (auto* event = xcb_poll_for_event(client.connection))
-            {
+            while (const auto event =
+                       x11Reply(xcb_poll_for_event(client.connection)))
                 handleEvent(client, *event);
-                std::free(event);
-            }
         }
 
         owning = false;
+    }
+
+    static bool takeTheSelection(X11TestClient& client)
+    {
+        xcb_set_selection_owner(
+            client.connection, client.window, client.clipboard, XCB_CURRENT_TIME);
+        xcb_flush(client.connection);
+
+        return client.selectionOwner() == client.window;
     }
 
     void handleEvent(X11TestClient& client, const xcb_generic_event_t& event)
@@ -366,15 +297,13 @@ private:
         switch (event.response_type & ~0x80)
         {
             case XCB_SELECTION_REQUEST:
-                serveRequest(
-                    client,
-                    *reinterpret_cast<const xcb_selection_request_event_t*>(&event));
+                serveRequest(client,
+                             x11EventAs<xcb_selection_request_event_t>(event));
                 break;
 
             case XCB_PROPERTY_NOTIFY:
-                continueTransfer(
-                    client,
-                    *reinterpret_cast<const xcb_property_notify_event_t*>(&event));
+                continueTransfer(client,
+                                 x11EventAs<xcb_property_notify_event_t>(event));
                 break;
 
             default:
@@ -461,11 +390,10 @@ private:
                             1,
                             &total);
 
-        std::erase_if(transfers,
-                      [&](const Transfer& transfer)
-                      { return transfer.window == request.requestor; });
+        transfers.eraseIf([&](const Transfer& transfer)
+                          { return transfer.window == request.requestor; });
 
-        transfers.push_back({request.requestor, property, request.target});
+        transfers.add({request.requestor, property, request.target});
 
         answer(client, request, property);
     }
@@ -476,20 +404,20 @@ private:
         if (event.state != XCB_PROPERTY_DELETE)
             return;
 
-        auto transfer = std::find_if(transfers.begin(),
-                                     transfers.end(),
-                                     [&](const Transfer& candidate)
-                                     {
-                                         return candidate.window == event.window
-                                                && candidate.property == event.atom;
-                                     });
+        const auto isThisTransfer = [&](const Transfer& candidate)
+        {
+            return candidate.window == event.window
+                   && candidate.property == event.atom;
+        };
 
-        if (transfer == transfers.end())
+        auto* transfer = transfers.findIf(isThisTransfer);
+
+        if (transfer == nullptr)
             return;
 
         if (transfer->finished)
         {
-            transfers.erase(transfer);
+            transfers.eraseIf(isThisTransfer);
             return;
         }
 
@@ -541,7 +469,7 @@ private:
     Threads::Thread worker;
     std::atomic<bool> stopping {false};
     std::atomic<bool> owning {false};
-    std::atomic<bool> failed {false};
+    Threads::BinarySemaphore settled;
 
     struct Transfer
     {
@@ -552,7 +480,7 @@ private:
         bool finished = false;
     };
 
-    std::vector<Transfer> transfers;
+    Vector<Transfer> transfers;
 };
 
 std::string x11LongClipboardText()

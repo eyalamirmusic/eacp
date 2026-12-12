@@ -2,29 +2,33 @@
 #import <CoreVideo/CoreVideo.h>
 #include <Accelerate/Accelerate.h>
 
-#include "MILWriter.h"
 #include <eacp/Core/App/Args.h>
-#include <eacp/Core/Utils/FilePath.h>
+#include <eacp/Core/Apple/CFRef.h>
+#include <eacp/Core/ObjC/Strings.h>
+#include <eacp/Core/Utils/Console.h>
+#include <eacp/Core/Utils/Files.h>
+#include <eacp/Core/Utils/Format.h>
+#include <eacp/Core/Utils/SeededNormal.h>
+#include <eacp/Core/Utils/Time.h>
+#include <eacp/ML/Graph/Graph.h>
+#include <eacp/ML/MIL/Blob.h>
+#include <eacp/ML/MIL/Half.h>
+#include <eacp/ML/Model/ComputePlan.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
-#include <cstdio>
 #include <cstdlib>
-#include <filesystem>
-#include <fstream>
-#include <random>
 #include <string>
 #include <vector>
 
 // Phase 0 runtime spike: write a [1500, 384] x [384, 384] linear (or matmul) +
-// softmax package through MILWriter, compile it at run time, load it per compute
+// softmax package through ML::Graph, compile it at run time, load it per compute
 // unit setting, read the compute plan, predict from plain and IOSurface-backed
 // fp16 arrays, and compare against an fp32 reference. Given a package path it
 // measures that package instead. MLSpike --help lists the options.
 namespace
 {
-using Clock = std::chrono::steady_clock;
+using namespace eacp;
 using Half = _Float16;
 
 constexpr auto columns = 384;
@@ -34,8 +38,8 @@ struct Options
     std::string package;
     std::string weights;
     std::string op = "linear";
-    eacp::Vector<std::string> variants {"blob", "inline", "enum"};
-    eacp::Vector<int> rows;
+    Vector<std::string> variants {"blob", "inline", "enum"};
+    Vector<int> rows;
     int runs = 20;
     bool planOnly = false;
     bool keepCompiled = false;
@@ -54,35 +58,36 @@ const Setting settings[] = {
     {"CPUOnly", MLComputeUnitsCPUOnly},
 };
 
-struct Stats
-{
-    double median = 0.0;
-    double min = 0.0;
-};
-
 struct Errors
 {
     double maxAbs = 0.0;
     double maxRel = 0.0;
 };
 
-double msSince(Clock::time_point start)
+[[noreturn]] void fail(const std::string& what, const std::string& reason)
 {
-    return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+    Console::printError(Strings::format("{} failed: {}", what, reason));
+    std::exit(1);
 }
 
 [[noreturn]] void fail(const char* what, NSError* error)
 {
-    std::fprintf(stderr,
-                 "%s failed: %s\n",
-                 what,
-                 error ? error.localizedDescription.UTF8String : "(no error)");
-    std::exit(1);
+    fail(what, error ? Strings::toStdString(error) : "(no error)");
+}
+
+NSURL* toURL(const FilePath& path)
+{
+    return [NSURL fileURLWithPath:Strings::toNSString(path.str())];
+}
+
+FilePath toPath(NSURL* url)
+{
+    return Strings::toStdString(url.path);
 }
 
 std::optional<int> parseOptions(int argc, const char* argv[], Options& options)
 {
-    auto cli = eacp::Args::Parser {
+    auto cli = Args::Parser {
         "MLSpike",
         "Writes linear (or matmul) + softmax packages, compiles and loads them "
         "per compute unit setting, reads the compute plan and times "
@@ -113,48 +118,46 @@ std::optional<int> parseOptions(int argc, const char* argv[], Options& options)
     return cli.exitCodeFor(cli.parse(argc, argv));
 }
 
-std::vector<char> readFile(const std::string& path)
-{
-    auto file = std::ifstream(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(file), {}};
-}
-
 // A single-weight package keeps its fp16 tensor at the end of weight.bin.
 std::vector<float> loadWeights(const Options& options)
 {
-    auto path = options.weights.empty()
-                    ? options.package + "/Data/com.apple.CoreML/weights/weight.bin"
-                    : options.weights;
-    auto bytes = readFile(path);
+    auto path = options.weights.empty() ? FilePath {options.package} / "Data"
+                                              / "com.apple.CoreML" / "weights"
+                                              / "weight.bin"
+                                        : FilePath {options.weights};
+    auto bytes = Files::readFile(path);
     auto count = columns * columns;
-    auto byteCount = count * (int) sizeof(Half);
+    auto byteCount = count * (int) sizeof(std::uint16_t);
 
     if ((int) bytes.size() < byteCount)
-    {
-        std::fprintf(stderr, "weights file %s too small\n", path.c_str());
-        std::exit(1);
-    }
+        fail("loading weights", path.str() + " is too small");
 
-    auto halves = reinterpret_cast<const Half*>(bytes.data() + bytes.size()
-                                                 - (size_t) byteCount);
-    return {halves, halves + count};
+    auto halves = reinterpret_cast<const std::uint16_t*>(
+        bytes.data() + bytes.size() - (size_t) byteCount);
+    auto weights = std::vector<float>((size_t) count);
+
+    for (auto index = 0; index < count; ++index)
+        weights[(size_t) index] = ML::halfToFloat(halves[index]);
+
+    return weights;
 }
 
-std::vector<Half> generateWeights()
+// Rounded through fp16, so the fp32 reference sees the weights the package
+// stores.
+std::vector<float> generateWeights()
 {
-    auto engine = std::mt19937 {1234u};
-    auto normal = std::normal_distribution<float> {0.0f, 0.05f};
-    auto values = std::vector<Half>((size_t) (columns * columns));
+    auto normal = SeededNormal {1234u};
+    auto values = std::vector<float>((size_t) (columns * columns));
 
     for (auto& value: values)
-        value = (Half) normal(engine);
+        value = ML::halfToFloat(ML::floatToHalf(normal.next() * 0.05f));
 
     return values;
 }
 
-std::vector<Half> transposed(const std::vector<Half>& weights)
+std::vector<float> transposed(const std::vector<float>& weights)
 {
-    auto result = std::vector<Half>(weights.size());
+    auto result = std::vector<float>(weights.size());
 
     for (auto in = 0; in < columns; ++in)
         for (auto out = 0; out < columns; ++out)
@@ -167,93 +170,132 @@ std::vector<Half> transposed(const std::vector<Half>& weights)
 struct Variant
 {
     std::string name;
-    MILWriter::ConstStorage storage;
-    std::vector<MILWriter::Specification::Shape> shapes;
+    bool inlineConstants = false;
+    Vector<ML::Shape> shapes;
     std::vector<int> rows;
 };
 
 Variant makeVariant(const std::string& name)
 {
-    using MILWriter::ConstStorage;
-
     if (name == "inline")
-        return {name, ConstStorage::Inline, {{1500, columns}}, {1500}};
+        return {name, true, {{1500, columns}}, {1500}};
 
     if (name == "enum")
         return {name,
-                ConstStorage::Blob,
+                false,
                 {{1500, columns}, {448, columns}, {512, columns}, {1024, columns}},
                 {1500, 448}};
 
-    return {name, ConstStorage::Blob, {{1500, columns}}, {1500}};
+    return {name, false, {{1500, columns}}, {1500}};
 }
 
-MILWriter::Graph buildGraph(const std::string& op,
-                            const Variant& variant,
-                            const std::vector<Half>& weights)
+ML::Graph buildGraph(const std::string& op,
+                     const Variant& variant,
+                     const std::vector<float>& weights)
 {
-    using namespace MILWriter;
-
-    auto graph = Graph {};
-    auto x = graph.input("x", MIL::DataType::Float16, variant.shapes);
-    auto square = MIL::TensorType {MIL::DataType::Float16, {{columns}, {columns}}};
+    auto graph = ML::Graph {};
+    auto x = graph.input("x", variant.shapes[0], variant.shapes, ML::DType::float16);
+    auto square = ML::Shape {columns, columns};
 
     if (op == "matmul")
     {
-        auto y = graph.constant(
-            "mm_y_0", square, asBytes(std::span<const Half> {weights}), variant.storage);
-        graph.output(graph.softmax("y", graph.matmul("mm", x, y), -1));
+        auto y = graph.halfConstant("mm_y", square, weights);
+        graph.output(graph.softmax(graph.matmul(x, y), -1), "y");
         return graph;
     }
 
     auto weightOutIn = transposed(weights);
-    auto weight = graph.constant("mm_weight_0",
-                                 square,
-                                 asBytes(std::span<const Half> {weightOutIn}),
-                                 variant.storage);
-    auto zeros = std::vector<Half>((size_t) columns, (Half) 0);
-    auto bias = graph.constant("mm_bias_0",
-                               {MIL::DataType::Float16, {{columns}}},
-                               asBytes(std::span<const Half> {zeros}),
-                               variant.storage);
-    graph.output(graph.softmax("y", graph.linear("mm", x, weight, bias), -1));
+    auto weight = graph.halfConstant("mm_weight", square, weightOutIn);
+    graph.output(graph.softmax(graph.linear(x, weight), -1), "y");
     return graph;
 }
 
-uintmax_t fileSize(const std::filesystem::path& path)
+ML::MIL::RawBytes blobEntry(const ML::Bytes& blob,
+                            const ML::MIL::TensorType& type,
+                            std::uint64_t offset)
 {
-    auto error = std::error_code {};
-    auto size = std::filesystem::file_size(path, error);
-    return error ? 0 : size;
+    auto count = std::int64_t {1};
+
+    for (auto dimension: type.dimensions)
+        count *= dimension;
+
+    auto& bytes = blob.getVector();
+    auto first = bytes.begin() + (std::ptrdiff_t) (offset + ML::Blob::metadataSize);
+    auto raw = ML::MIL::RawBytes {};
+    raw.values.getVector().assign(first,
+                                  first + count * ML::MIL::sizeOf(type.dataType));
+    return raw;
 }
 
-void writePackageTimed(const std::filesystem::path& path,
+// ML::Graph keeps every tensor constant in the weight blob. The inline variant
+// moves each into the program as raw little-endian elements instead, to
+// measure what that costs against the blob.
+void moveConstantsInline(ML::Package& package, ML::MIL::Specification specification)
+{
+    for (auto& operation: specification.program.main.block.operations)
+    {
+        for (auto& attribute: operation.attributes)
+        {
+            auto& value = attribute.value;
+
+            if (auto* blob = std::get_if<ML::MIL::BlobFileValue>(&value.value))
+            {
+                auto raw = blobEntry(package.weights, value.type, blob->offset);
+                value.value = ML::MIL::ImmediateValue {raw};
+            }
+        }
+    }
+
+    package.model = ML::MIL::serialize(specification);
+    package.weights = {};
+}
+
+ML::Package buildPackage(const std::string& op,
+                         const Variant& variant,
+                         const std::vector<float>& weights)
+{
+    auto graph = buildGraph(op, variant, weights);
+
+    if (!graph.isValid())
+        fail("building the graph", graph.errors()[0]);
+
+    auto package = graph.build();
+
+    if (variant.inlineConstants)
+        moveConstantsInline(package, graph.specification());
+
+    return package;
+}
+
+void writePackageTimed(const FilePath& path,
                        const std::string& op,
                        const Variant& variant,
-                       const std::vector<Half>& weights,
+                       const std::vector<float>& weights,
                        int attempt)
 {
-    auto start = Clock::now();
-    MILWriter::Package::write(path, buildGraph(op, variant, weights));
-    auto elapsed = msSince(start);
+    auto stopwatch = Time::Stopwatch {};
+
+    if (!buildPackage(op, variant, weights).write(path))
+        fail("writing the package", path.str());
+
+    auto elapsed = stopwatch.elapsedMilliseconds();
 
     auto data = path / "Data" / "com.apple.CoreML";
-    std::printf("write #%d: %.2f ms (model.mlmodel %ju bytes, weight.bin %ju "
-                "bytes)\n",
-                attempt,
-                elapsed,
-                fileSize(data / "model.mlmodel"),
-                fileSize(data / "weights" / "weight.bin"));
+    Console::print(Strings::format(
+        "write #{}: {:.2f} ms (model.mlmodel {} bytes, weight.bin {} bytes)",
+        attempt,
+        elapsed,
+        File {data / "model.mlmodel"}.size(),
+        File {data / "weights" / "weight.bin"}.size()));
 }
 
 std::vector<float> randomInput(int rows, unsigned seed)
 {
-    auto engine = std::mt19937 {seed};
-    auto normal = std::normal_distribution<float> {0.0f, 1.0f};
+    auto normal = SeededNormal {seed};
     auto values = std::vector<float>((size_t) (rows * columns));
 
     for (auto& value: values)
-        value = (float) (Half) normal(engine);
+        value = (float) (Half) normal.next();
 
     return values;
 }
@@ -339,23 +381,19 @@ MLMultiArray* surfaceArray(int rows)
         (id) kCVPixelBufferMetalCompatibilityKey: @YES,
     };
 
-    CVPixelBufferRef buffer = nullptr;
+    CVPixelBufferRef created = nullptr;
     auto status = CVPixelBufferCreate(kCFAllocatorDefault,
                                       columns,
                                       (size_t) rows,
                                       kCVPixelFormatType_OneComponent16Half,
                                       (__bridge CFDictionaryRef) attributes,
-                                      &buffer);
+                                      &created);
     if (status != kCVReturnSuccess)
-    {
-        std::fprintf(stderr, "CVPixelBufferCreate failed: %d\n", status);
-        std::exit(1);
-    }
+        fail("CVPixelBufferCreate", Strings::toString(status));
 
-    auto array = [[MLMultiArray alloc] initWithPixelBuffer:buffer
-                                                     shape:@[@(rows), @(columns)]];
-    CVPixelBufferRelease(buffer);
-    return array;
+    auto buffer = CFRef<CVPixelBufferRef> {created};
+    return [[MLMultiArray alloc] initWithPixelBuffer:buffer
+                                               shape:@[@(rows), @(columns)]];
 }
 
 void fill(MLMultiArray* array, const std::vector<float>& values)
@@ -395,80 +433,83 @@ std::vector<float> read(MLMultiArray* array)
 NSURL* compileTimed(NSURL* package, int attempt)
 {
     NSError* error = nil;
-    auto start = Clock::now();
+    auto stopwatch = Time::Stopwatch {};
     auto compiled = [MLModel compileModelAtURL:package error:&error];
-    auto elapsed = msSince(start);
+    auto elapsed = stopwatch.elapsedMilliseconds();
 
     if (!compiled)
         fail("compileModelAtURL", error);
 
-    std::printf("compile #%d: %.1f ms -> %s\n", attempt, elapsed, compiled.path.UTF8String);
+    Console::print(Strings::format(
+        "compile #{}: {:.1f} ms -> {}", attempt, elapsed, compiled.path.UTF8String));
     return compiled;
 }
 #pragma clang diagnostic pop
 
-NSURL* compileToStablePath(NSURL* package, NSURL* directory, bool keepCompiled)
+NSURL* compileToStablePath(NSURL* package,
+                           const FilePath& directory,
+                           bool keepCompiled)
 {
-    auto first = compileTimed(package, 1);
-    auto second = compileTimed(package, 2);
-    [NSFileManager.defaultManager removeItemAtURL:second error:nil];
+    auto first = toPath(compileTimed(package, 1));
+    Files::removeAll(toPath(compileTimed(package, 2)));
+    Files::createDirectories(directory);
 
-    [NSFileManager.defaultManager createDirectoryAtURL:directory
-                           withIntermediateDirectories:YES
-                                            attributes:nil
-                                                 error:nil];
+    auto name =
+        Strings::toStdString(package.lastPathComponent.stringByDeletingPathExtension);
+    auto stable = directory / (name + ".mlmodelc");
 
-    auto name = [package.lastPathComponent.stringByDeletingPathExtension
-        stringByAppendingPathExtension:@"mlmodelc"];
-    auto stable = [directory URLByAppendingPathComponent:name];
-
-    if (keepCompiled && [stable checkResourceIsReachableAndReturnError:nil])
+    if (keepCompiled && Files::exists(stable))
     {
-        [NSFileManager.defaultManager removeItemAtURL:first error:nil];
-        std::printf("reusing compiled model at %s\n", stable.path.UTF8String);
-        return stable;
+        Files::removeAll(first);
+        Console::print(
+            Strings::format("reusing compiled model at {}", stable.str()));
+        return toURL(stable);
     }
 
-    [NSFileManager.defaultManager removeItemAtURL:stable error:nil];
+    Files::removeAll(stable);
 
-    NSError* error = nil;
-    if (![NSFileManager.defaultManager moveItemAtURL:first toURL:stable error:&error])
-        fail("move compiled model", error);
+    if (!Files::moveFile(first, stable))
+        fail("move compiled model", first.str() + " -> " + stable.str());
 
-    std::printf("compiled model at %s\n", stable.path.UTF8String);
-    return stable;
+    Console::print(Strings::format("compiled model at {}", stable.str()));
+    return toURL(stable);
 }
 
 MLModel* loadTimed(NSURL* compiled, const Setting& setting, int attempt)
 {
     NSError* error = nil;
-    auto start = Clock::now();
+    auto stopwatch = Time::Stopwatch {};
     auto model = [MLModel modelWithContentsOfURL:compiled
                                    configuration:makeConfiguration(setting.units)
                                            error:&error];
-    auto elapsed = msSince(start);
+    auto elapsed = stopwatch.elapsedMilliseconds();
 
     if (!model)
         fail("modelWithContentsOfURL", error);
 
-    std::printf("  load #%d: %.1f ms\n", attempt, elapsed);
+    Console::print(Strings::format("  load #{}: {:.1f} ms", attempt, elapsed));
     return model;
 }
 
-const char* deviceName(id<MLComputeDeviceProtocol> device)
+ML::ComputePlan::Device toDevice(id<MLComputeDeviceProtocol> device)
 {
     auto object = (NSObject*) device;
 
     if ([object isKindOfClass:MLNeuralEngineComputeDevice.class])
-        return "NeuralEngine";
+        return ML::ComputePlan::Device::neuralEngine;
 
     if ([object isKindOfClass:MLGPUComputeDevice.class])
-        return "GPU";
+        return ML::ComputePlan::Device::gpu;
 
     if ([object isKindOfClass:MLCPUComputeDevice.class])
-        return "CPU";
+        return ML::ComputePlan::Device::cpu;
 
-    return "?";
+    return ML::ComputePlan::Device::unknown;
+}
+
+std::string deviceName(id<MLComputeDeviceProtocol> device)
+{
+    return ML::toString(toDevice(device));
 }
 
 std::string supportedNames(MLComputePlanDeviceUsage* usage)
@@ -510,9 +551,10 @@ MLComputePlan* loadPlan(NSURL* compiled, MLComputeUnits units)
 
 void printPlan(NSURL* compiled, const Setting& setting)
 {
-    auto start = Clock::now();
+    auto stopwatch = Time::Stopwatch {};
     auto plan = loadPlan(compiled, setting.units);
-    std::printf("  plan (%.1f ms):\n", msSince(start));
+    Console::print(
+        Strings::format("  plan ({:.1f} ms):", stopwatch.elapsedMilliseconds()));
 
     auto function = plan.modelStructure.program.functions[@"main"];
 
@@ -522,26 +564,20 @@ void printPlan(NSURL* compiled, const Setting& setting)
         auto cost = [plan estimatedCostOfMLProgramOperation:operation];
         auto output = operation.outputs.firstObject.name;
 
-        std::printf("    %-8s %-18s preferred %-12s supported %-22s cost %s\n",
-                    operation.operatorName.UTF8String,
-                    output ? output.UTF8String : "-",
-                    usage ? deviceName(usage.preferredComputeDevice) : "-",
-                    usage ? supportedNames(usage).c_str() : "-",
-                    cost ? [NSString stringWithFormat:@"%.4f", cost.weight].UTF8String
-                         : "-");
+        Console::print(Strings::format(
+            "    {:<8} {:<18} preferred {:<12} supported {:<22} cost {}",
+            operation.operatorName.UTF8String,
+            output ? output.UTF8String : "-",
+            usage ? deviceName(usage.preferredComputeDevice) : "-",
+            usage ? supportedNames(usage) : "-",
+            cost ? Strings::format("{:.4f}", cost.weight) : "-"));
     }
-}
-
-Stats summarize(std::vector<double> times)
-{
-    std::sort(times.begin(), times.end());
-    return {times[times.size() / 2], times.front()};
 }
 
 struct Prediction
 {
     std::vector<float> values;
-    Stats stats;
+    Time::Samples times;
 };
 
 Prediction predict(MLModel* model,
@@ -579,21 +615,21 @@ Prediction predict(MLModel* model,
     for (auto i = 0; i < 3; ++i)
         runOnce();
 
-    auto times = std::vector<double> {};
+    auto times = Time::Samples {};
 
     for (auto i = 0; i < runs; ++i)
     {
-        auto start = Clock::now();
+        auto stopwatch = Time::Stopwatch {};
         runOnce();
-        times.push_back(msSince(start));
+        times.add(stopwatch.elapsedMilliseconds());
     }
 
     auto output = [result featureValueForName:outputName].multiArrayValue;
 
     if (outputBacking && output != outputBacking)
-        std::printf("    (output did not come back in the backing array)\n");
+        Console::print("    (output did not come back in the backing array)");
 
-    return {read(output), summarize(times)};
+    return {read(output), times};
 }
 
 void runShape(MLModel* model,
@@ -627,14 +663,15 @@ void runShape(MLModel* model,
         auto prediction = predict(model, form.input, form.output, runs);
         auto errors = compare(prediction.values, expected);
 
-        std::printf("    rows %-5d %-15s median %7.3f ms  min %7.3f ms  "
-                    "maxAbs %.3g  maxRel %.3g\n",
-                    rows,
-                    form.name,
-                    prediction.stats.median,
-                    prediction.stats.min,
-                    errors.maxAbs,
-                    errors.maxRel);
+        Console::print(Strings::format(
+            "    rows {:<5} {:<15} median {:7.3f} ms  min {:7.3f} ms  "
+            "maxAbs {:.3g}  maxRel {:.3g}",
+            rows,
+            form.name,
+            prediction.times.median(),
+            prediction.times.minimum(),
+            errors.maxAbs,
+            errors.maxRel));
     }
 }
 
@@ -648,21 +685,24 @@ void describeInput(MLModel* model)
 {
     auto input = model.modelDescription.inputDescriptionsByName.allValues.firstObject;
     auto constraint = input.multiArrayConstraint;
-    std::printf("input %s shape %s", input.name.UTF8String,
-                [constraint.shape componentsJoinedByString:@"x"].UTF8String);
+    auto line =
+        Strings::format("input {} shape {}",
+                        input.name.UTF8String,
+                        [constraint.shape componentsJoinedByString:@"x"].UTF8String);
 
     for (NSArray<NSNumber*>* shape in constraint.shapeConstraint.enumeratedShapes)
-        std::printf(" | %s", [shape componentsJoinedByString:@"x"].UTF8String);
+        line += Strings::concat(" | ",
+                                [shape componentsJoinedByString:@"x"].UTF8String);
 
-    std::printf("\n");
+    Console::print(line);
 }
 void measure(NSURL* package,
-             NSURL* compiledDirectory,
+             const FilePath& compiledDirectory,
              const std::vector<float>& weights,
              const std::vector<int>& variantRows,
              const Options& options)
 {
-    std::printf("package %s\n", package.path.UTF8String);
+    Console::print(Strings::format("package {}", package.path.UTF8String));
     auto isCompiled = [package.pathExtension isEqualToString:@"mlmodelc"];
     auto compiled =
         isCompiled ? package
@@ -671,7 +711,8 @@ void measure(NSURL* package,
 
     for (const auto& setting: settings)
     {
-        std::printf("\n[%s]\n", setting.name);
+        Console::print("");
+        Console::print(Strings::format("[{}]", setting.name));
         loadTimed(compiled, setting, 1);
         auto model = loadTimed(compiled, setting, 2);
 
@@ -692,34 +733,22 @@ void measure(NSURL* package,
     }
 }
 
-NSURL* directoryURL(const std::filesystem::path& path)
-{
-    std::filesystem::create_directories(path);
-    return [NSURL fileURLWithPath:@(path.c_str()) isDirectory:YES];
-}
-
 void measureGenerated(const Options& options)
 {
-    auto halves = generateWeights();
-    auto weights = std::vector<float>(halves.begin(), halves.end());
-    auto root = std::filesystem::path {
-        (eacp::FilePath::appCacheDirectory() / "Spike").str()};
-    auto compiledDirectory = directoryURL(root / "Compiled");
+    auto weights = generateWeights();
+    auto root = FilePath::appCacheDirectory() / "Spike";
 
     for (const auto& name: options.variants)
     {
         auto variant = makeVariant(name);
         auto path = root / (options.op + "_softmax_" + name + ".mlpackage");
 
-        std::printf("\n==== %s %s ====\n", options.op.c_str(), name.c_str());
-        writePackageTimed(path, options.op, variant, halves, 1);
-        writePackageTimed(path, options.op, variant, halves, 2);
+        Console::print("");
+        Console::print(Strings::format("==== {} {} ====", options.op, name));
+        writePackageTimed(path, options.op, variant, weights, 1);
+        writePackageTimed(path, options.op, variant, weights, 2);
 
-        measure([NSURL fileURLWithPath:@(path.c_str())],
-                compiledDirectory,
-                weights,
-                variant.rows,
-                options);
+        measure(toURL(path), root / "Compiled", weights, variant.rows, options);
     }
 }
 } // namespace
@@ -739,10 +768,8 @@ int main(int argc, const char* argv[])
             return 0;
         }
 
-        auto temporary =
-            std::filesystem::path {NSTemporaryDirectory().UTF8String};
-        measure([NSURL fileURLWithPath:@(options.package.c_str())],
-                directoryURL(temporary / "eacp-ml-spike"),
+        measure(toURL(options.package),
+                FilePath::tempDirectory() / "eacp-ml-spike",
                 loadWeights(options),
                 {},
                 options);

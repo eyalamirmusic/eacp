@@ -60,14 +60,6 @@ struct Stages
     std::string fragment;
 };
 
-void checkAll(const std::string& source,
-              std::initializer_list<const char*> expected,
-              const std::source_location& location = std::source_location::current())
-{
-    for (const auto* text: expected)
-        check(contains(source, text), source, location);
-}
-
 Float4 opaque(ShaderBuilder& builder, float red, float green, float blue)
 {
     return float4(builder.constant(red), green, blue, 1.f);

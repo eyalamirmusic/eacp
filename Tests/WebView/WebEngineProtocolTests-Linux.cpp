@@ -177,7 +177,7 @@ auto tBodyTravelsRaw = test("WebEngineProtocol/bodyTravelsRawBesideTheJson") = [
     auto frame = onlyFrameOf(Engine::encodeFrame(command));
 
     check(frame.body == everyByte());
-    check(frame.json.find("body") == std::string::npos);
+    check(!eacp::Strings::contains(frame.json, "body"));
 
     auto decoded = Engine::decodeCommand(frame);
     check(decoded.has_value());

@@ -1,3 +1,4 @@
+#include "../Pixels.h"
 #include "Common.h"
 
 #include <algorithm>
@@ -30,15 +31,9 @@ constexpr std::uint32_t green = 0xff00ff00;
 constexpr std::uint32_t blue = 0xffff0000;
 constexpr std::uint32_t white = 0xffffffff;
 
-struct QuadVertex
-{
-    float position[2];
-    float uv[2];
-};
-
 // Covers x in [left, right] of the target, u running u0..u1 across it, and v
 // held on the centre of the texture's top row so only u is ever addressed.
-Array<QuadVertex, 6> quadOver(float left, float right, float u0, float u1)
+Array<TexturedQuadVertex, 6> quadOver(float left, float right, float u0, float u1)
 {
     constexpr auto v = 0.25f;
 
@@ -52,203 +47,13 @@ Array<QuadVertex, 6> quadOver(float left, float right, float u0, float u1)
     }};
 }
 
-// The whole target, sampling the whole texture.
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
-const char* mslSampling = R"(
-#include <metal_stdlib>
-using namespace metal;
-
-struct VertexIn
-{
-    float2 position [[attribute(0)]];
-    float2 uv [[attribute(1)]];
-};
-
-struct VertexOut
-{
-    float4 position [[position]];
-    float2 uv;
-};
-
-vertex VertexOut vertexMain(VertexIn in [[stage_in]])
-{
-    VertexOut out;
-    out.position = float4(in.position, 0.0, 1.0);
-    out.uv = in.uv;
-    return out;
-}
-
-fragment float4 fragmentMain(VertexOut in [[stage_in]],
-                             texture2d<float> image [[texture(0)]],
-                             sampler imageSampler [[sampler(0)]])
-{
-    return image.sample(imageSampler, in.uv);
-}
-)";
-
-const char* hlslSampling = R"(
-Texture2D image : register(t0);
-SamplerState imageSampler : register(s8);
-
-struct VertexIn
-{
-    float2 position : TEXCOORD0;
-    float2 uv : TEXCOORD1;
-};
-
-struct VertexOut
-{
-    float4 position : SV_Position;
-    float2 uv : TEXCOORD0;
-};
-
-VertexOut vertexMain(VertexIn input)
-{
-    VertexOut o;
-    o.position = float4(input.position, 0.0, 1.0);
-    o.uv = input.uv;
-    return o;
-}
-
-float4 fragmentMain(VertexOut input) : SV_Target
-{
-    return image.Sample(imageSampler, input.uv);
-}
-)";
-
-const char* glslSampling = R"(#version 450
-
-#ifdef EACP_VERTEX
-layout(location = 0) in vec2 attr0;
-layout(location = 1) in vec2 attr1;
-layout(location = 0) out vec2 uv;
-
-void main()
-{
-    gl_Position = vec4(attr0, 0.0, 1.0);
-    uv = attr1;
-}
-#endif
-
-#ifdef EACP_FRAGMENT
-layout(location = 0) in vec2 uv;
-layout(set = 0, binding = 8) uniform sampler2D image;
-layout(location = 0) out vec4 fragColor;
-
-void main()
-{
-    fragColor = texture(image, uv);
-}
-#endif
-)";
-
-const char* mslCompare = R"(
-#include <metal_stdlib>
-using namespace metal;
-
-struct VertexIn
-{
-    float2 position [[attribute(0)]];
-    float2 uv [[attribute(1)]];
-};
-
-struct VertexOut
-{
-    float4 position [[position]];
-    float2 uv;
-};
-
-vertex VertexOut vertexMain(VertexIn in [[stage_in]])
-{
-    VertexOut out;
-    out.position = float4(in.position, 0.0, 1.0);
-    out.uv = in.uv;
-    return out;
-}
-
-fragment float4 fragmentMain(VertexOut in [[stage_in]],
-                             depth2d<float> depthImage [[texture(0)]],
-                             sampler depthSampler [[sampler(0)]])
-{
-    float passed = depthImage.sample_compare(depthSampler, in.uv, 0.5);
-    return float4(passed, 0.0, 0.0, 1.0);
-}
-)";
-
-const char* hlslCompare = R"(
-Texture2D<float> depthImage : register(t0);
-SamplerComparisonState depthSampler : register(s8);
-
-struct VertexIn
-{
-    float2 position : TEXCOORD0;
-    float2 uv : TEXCOORD1;
-};
-
-struct VertexOut
-{
-    float4 position : SV_Position;
-    float2 uv : TEXCOORD0;
-};
-
-VertexOut vertexMain(VertexIn input)
-{
-    VertexOut o;
-    o.position = float4(input.position, 0.0, 1.0);
-    o.uv = input.uv;
-    return o;
-}
-
-float4 fragmentMain(VertexOut input) : SV_Target
-{
-    float passed = depthImage.SampleCmpLevelZero(depthSampler, input.uv, 0.5);
-    return float4(passed, 0.0, 0.0, 1.0);
-}
-)";
-
-const char* glslCompare = R"(#version 450
-
-#ifdef EACP_VERTEX
-layout(location = 0) in vec2 attr0;
-layout(location = 1) in vec2 attr1;
-layout(location = 0) out vec2 uv;
-
-void main()
-{
-    gl_Position = vec4(attr0, 0.0, 1.0);
-    uv = attr1;
-}
-#endif
-
-#ifdef EACP_FRAGMENT
-layout(location = 0) in vec2 uv;
-layout(set = 0, binding = 8) uniform sampler2DShadow depthImage;
-layout(location = 0) out vec4 fragColor;
-
-void main()
-{
-    float passed = texture(depthImage, vec3(uv, 0.5));
-    fragColor = vec4(passed, 0.0, 0.0, 1.0);
-}
-#endif
-)";
-
 RenderPipeline makeQuadPipeline(const ShaderLibrary& library, int sampleCount)
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.library = &library;
-    descriptor.sampleCount = sampleCount;
+    auto descriptor =
+        RenderPipelineDescriptor {.library = &library, .sampleCount = sampleCount};
     descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
     descriptor.vertexLayout.attribute(VertexFormat::Float2, 8);
-    descriptor.vertexLayout.stride = sizeof(QuadVertex);
+    descriptor.vertexLayout.stride = sizeof(TexturedQuadVertex);
 
     return Device::shared().makeRenderPipeline(descriptor);
 }
@@ -264,10 +69,8 @@ Texture makeTwoByTwoTexture()
 {
     static std::uint32_t pixels[] = {red, green, blue, white};
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 2;
-    descriptor.format = TextureFormat::RGBA8Unorm;
+    auto descriptor = TextureDescriptor {
+        .width = 2, .height = 2, .format = TextureFormat::RGBA8Unorm};
 
     return Device::shared().makeTexture(descriptor, pixels);
 }
@@ -278,8 +81,7 @@ struct SamplerView final : GPUView
 {
     explicit SamplerView(Texture& textureToSample)
         : texture(textureToSample)
-        , library(makeLibrary(
-              nativeShaderSource(mslSampling, hlslSampling, glslSampling)))
+        , library(makeLibrary(nativeShaderSource("Sampler/sampling")))
         , pipeline(makePipeline())
     {
     }
@@ -290,7 +92,7 @@ struct SamplerView final : GPUView
         return makeQuadPipeline(library, sampleCount());
     }
 
-    void addDraw(const Array<QuadVertex, 6>& quad, const Sampler& sampler)
+    void addDraw(const Array<TexturedQuadVertex, 6>& quad, const Sampler& sampler)
     {
         draws.add({Device::shared().makeBuffer(quad.data(), sizeof(quad)), sampler});
     }
@@ -378,18 +180,6 @@ std::uint32_t expectedNearest(SamplerAddressMode mode, float u)
     return 0;
 }
 
-bool matches(const Graphics::Color& c, std::uint32_t rgba)
-{
-    const auto channel = [rgba](int shift)
-    { return (float) ((rgba >> shift) & 0xff) / 255.f; };
-
-    constexpr auto tolerance = 0.05f;
-
-    return std::abs(c.r - channel(0)) < tolerance
-           && std::abs(c.g - channel(8)) < tolerance
-           && std::abs(c.b - channel(16)) < tolerance;
-}
-
 // Every pixel of columns [first, first + pixels) against the nearest sampler's
 // answer for u0..u1 across them.
 int countMismatches(const Graphics::Image& image,
@@ -406,7 +196,8 @@ int countMismatches(const Graphics::Image& image,
         {
             const auto expected = expectedNearest(mode, centreU(x, u0, u1, pixels));
 
-            if (!matches(image.at(first + x, y), expected))
+            if (!isNearColor(
+                    image.at(first + x, y), Graphics::unpackRgba8(expected), 0.05f))
                 ++mismatches;
         }
 
@@ -555,7 +346,7 @@ auto tMirrorPerBind = test("Sampler/mirrorReflectsEveryOtherTile") = []
 
 auto tBorderPerBind = test("Sampler/clampToBorderReadsTheBorderColour") = []
 {
-    if (!canDrawPerBind())
+    if (!canDrawPerBind() || !Device::shared().supportsClampToBorder())
         return;
 
     auto descriptor = nearestWith(SamplerAddressMode::ClampToBorder);
@@ -666,8 +457,8 @@ auto tLinearPerBind = test("Sampler/linearWeighsTheTexelCentres") = []
             const auto weight = std::clamp(u * 2.f - 0.5f, 0.f, 1.f);
             const auto colour = image.at(x, y);
 
-            if (std::abs(colour.g - weight) > 0.03f
-                || std::abs(colour.r - (1.f - weight)) > 0.03f)
+            if (!Maths::nearlyEqual(colour.g, weight, 0.03f)
+                || !Maths::nearlyEqual(colour.r, 1.f - weight, 0.03f))
                 ++mismatches;
 
             if (weight > 0.1f && weight < 0.9f)
@@ -684,7 +475,7 @@ constexpr auto depthTargetSize = 4;
 constexpr auto writtenDepth = 0.25f;
 
 // The left half only, so the right half of the depth buffer keeps its clear.
-constexpr QuadVertex leftHalf[] = {
+constexpr TexturedQuadVertex leftHalf[] = {
     {{-1.f, -1.f}, {0.f, 1.f}},
     {{0.f, -1.f}, {0.5f, 1.f}},
     {{-1.f, 1.f}, {0.f, 0.f}},
@@ -692,22 +483,14 @@ constexpr QuadVertex leftHalf[] = {
     {{0.f, 1.f}, {0.5f, 0.f}},
     {{-1.f, 1.f}, {0.f, 0.f}},
 };
-} // namespace
-} // namespace SamplerTests
 
-EACP_SHADER_VALUE(SamplerTests::QuadVertex, Float2)
-
-namespace SamplerTests
-{
-namespace
-{
 struct DepthWriter final : ShaderProgram
 {
     DepthWriter() { compile(); }
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
+        auto position = vertexInput(&TexturedQuadVertex::position);
 
         setPosition(float4(position, writtenDepth, 1.f));
         setFragment(float4(color, 1.f));
@@ -720,13 +503,11 @@ struct DepthWriter final : ShaderProgram
 
 TextureDescriptor describeDepthScene()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = depthTargetSize;
-    descriptor.height = depthTargetSize;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.renderTarget = true;
-    descriptor.sampleableDepth = true;
-    return descriptor;
+    return {.width = depthTargetSize,
+            .height = depthTargetSize,
+            .format = TextureFormat::RGBA8Unorm,
+            .renderTarget = true,
+            .sampleableDepth = true};
 }
 
 // Writes depth 0.25 over the left half of a target, then compares the reference
@@ -735,10 +516,9 @@ struct CompareView final : GPUView
 {
     explicit CompareView(CompareFunction function)
         : scene(Device::shared().makeTexture(describeDepthScene()))
-        , library(
-              makeLibrary(nativeShaderSource(mslCompare, hlslCompare, glslCompare)))
+        , library(makeLibrary(nativeShaderSource("Sampler/compare")))
         , pipeline(makePipeline())
-        , vertices(Device::shared().makeBuffer(fullQuad))
+        , vertices(Device::shared().makeBuffer(fullTexturedQuad))
         , sampler(Device::shared().makeSampler(describeCompare(function)))
     {
         writer.setVertices(leftHalf, 6);

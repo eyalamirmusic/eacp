@@ -38,28 +38,6 @@ constexpr auto tolerance = 1e-5f;
 constexpr auto targetSize = 4;
 constexpr auto pixelCount = targetSize * targetSize;
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace FunctionDeviceTests
-
-EACP_SHADER_VALUE(FunctionDeviceTests::QuadVertex, Float2)
-
-namespace FunctionDeviceTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 float inputAt(int index)
 {
     return 0.125f * (float) index - 3.f;
@@ -73,11 +51,6 @@ Vector<float> inputs()
         values.add(inputAt(index));
 
     return values;
-}
-
-bool isNear(float value, float expected)
-{
-    return std::abs(value - expected) <= tolerance;
 }
 
 struct BlendKernel final : ComputeProgram
@@ -383,70 +356,15 @@ struct VertexCallShader final : ShaderProgram
     EACP_SHADER()
 };
 
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
 RenderPipelineDescriptor describeFloatPipeline()
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.sampleCount = 1;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::R32Float);
-    return descriptor;
-}
-
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-using FloatPixels = Array<float, pixelCount>;
-
-// One pass into a fresh R32Float target cleared to -1, read back.
-FloatPixels drawAndRead(const std::function<void(RenderPass&)>& draw)
-{
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::R32Float;
-    descriptor.renderTarget = true;
-
-    auto target = Device::shared().makeTexture(descriptor);
-    auto pixels = FloatPixels {};
-    auto view = FrameRunner {};
-
-    auto drawFrame = [&](Frame& frame)
-    {
-        {
-            auto pass = RenderPassDescriptor {};
-            pass.clearColor = {-1.f, 0.f, 0.f, 1.f};
-
-            auto encoder = frame.beginPass(target, pass);
-            draw(encoder);
-        }
-
-        frame.flush();
-        target.read(pixels.data());
-    };
-
-    view.draw = drawFrame;
-    view.setBounds({0.f, 0.f, (float) targetSize, (float) targetSize});
-    check(view.renderToImage(1.f).isValid());
-    return pixels;
+    return {.colorFormat = pixelFormatFor(TextureFormat::R32Float),
+            .sampleCount = 1};
 }
 
 bool near(float value, float expected)
 {
-    return std::abs(value - expected) < 0.002f;
+    return Maths::nearlyEqual(value, expected, 0.002f);
 }
 } // namespace
 
@@ -459,7 +377,10 @@ auto tBlend = test("FunctionDevice/nestedCallsReturnEarlyLikeTheCpu") = []
         auto mismatches = 0;
 
         for (auto index = 0; index < threadCount; ++index)
-            mismatches += isNear(output[index], expectedBlend(index)) ? 0 : 1;
+            mismatches +=
+                Maths::nearlyEqual(output[index], expectedBlend(index), tolerance)
+                    ? 0
+                    : 1;
 
         check(mismatches == 0, readback.name());
     };
@@ -603,7 +524,7 @@ auto tHalf = test("FunctionDevice/halvesPassByValue") = []
 
 auto tBothStages = test("FunctionDevice/bothRenderStagesCallOneFunction") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = BothStagesShader {};
@@ -612,17 +533,17 @@ auto tBothStages = test("FunctionDevice/bothRenderStagesCallOneFunction") = []
     program.prepare(describeFloatPipeline());
 
     auto draw = [&](RenderPass& pass) { pass.draw(program); };
-    auto pixels = drawAndRead(draw);
+    auto pixels = drawIntoFloatTarget(targetSize, draw);
     const float columns[] = {0.25f, 1.75f, -1.f, -1.f};
 
     for (auto i = 0; i < pixelCount; ++i)
         check(near(pixels[i], columns[i % targetSize]),
-              std::to_string(i) + ": " + std::to_string(pixels[i]));
+              Strings::format("{}: {}", i, pixels[i]));
 };
 
 auto tVertexCall = test("FunctionDevice/aVertexStageCallAndAFragmentDiscard") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = VertexCallShader {};
@@ -630,13 +551,13 @@ auto tVertexCall = test("FunctionDevice/aVertexStageCallAndAFragmentDiscard") = 
     program.prepare(describeFloatPipeline());
 
     auto draw = [&](RenderPass& pass) { pass.draw(program); };
-    auto pixels = drawAndRead(draw);
+    auto pixels = drawIntoFloatTarget(targetSize, draw);
 
     for (auto i = 0; i < pixelCount; ++i)
     {
         auto drawn = i % targetSize >= targetSize / 2 && i / targetSize > 0;
         check(near(pixels[i], drawn ? 1.f : -1.f),
-              std::to_string(i) + ": " + std::to_string(pixels[i]));
+              Strings::format("{}: {}", i, pixels[i]));
     }
 };
 } // namespace FunctionDeviceTests

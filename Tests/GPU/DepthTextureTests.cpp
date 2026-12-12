@@ -63,32 +63,9 @@ constexpr auto farPlane = 1.f;
 // written.
 constexpr auto nearlyFar = 0.9994f;
 
-struct QuadVertex
-{
-    float position[2];
-    float uv[2];
-};
-} // namespace
-} // namespace DepthTextureTests
-
-EACP_SHADER_VALUE(DepthTextureTests::QuadVertex, Float2)
-
-namespace DepthTextureTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
 // The left half only, so the right half of the depth buffer keeps its clear and
 // the read can tell "the sample worked" from "everything reads the same".
-constexpr QuadVertex leftHalf[] = {
+constexpr TexturedQuadVertex leftHalf[] = {
     {{-1.f, -1.f}, {0.f, 1.f}},
     {{0.f, -1.f}, {0.5f, 1.f}},
     {{-1.f, 1.f}, {0.f, 0.f}},
@@ -104,7 +81,7 @@ struct DepthQuadShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
+        auto position = vertexInput(&TexturedQuadVertex::position);
 
         setPosition(float4(position, quadDepth, 1.f));
         setFragment(float4(color, 1.f));
@@ -124,8 +101,8 @@ struct DepthCopyShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = vertexInput(&QuadVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
 
@@ -146,7 +123,7 @@ struct ValueShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
+        auto position = vertexInput(&TexturedQuadVertex::position);
 
         setPosition(float4(position, 0.f, 1.f));
         setFragment(float4(value, value, value, 1.f));
@@ -159,23 +136,19 @@ struct ValueShader final : ShaderProgram
 
 TextureDescriptor describeScene()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.renderTarget = true;
-    descriptor.sampleableDepth = true;
-    return descriptor;
+    return {.width = targetSize,
+            .height = targetSize,
+            .format = TextureFormat::RGBA8Unorm,
+            .renderTarget = true,
+            .sampleableDepth = true};
 }
 
 TextureDescriptor describeFloatTarget()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::R32Float;
-    descriptor.renderTarget = true;
-    return descriptor;
+    return {.width = targetSize,
+            .height = targetSize,
+            .format = TextureFormat::R32Float,
+            .renderTarget = true};
 }
 
 constexpr auto pixelCount = targetSize * targetSize;
@@ -199,7 +172,7 @@ struct DepthCopyView final : GPUView
                      BlendMode::None,
                      pixelFormatFor(TextureFormat::RGBA8Unorm));
 
-        reader.setVertices(fullQuad, 6);
+        reader.setVertices(fullTexturedQuad, 6);
         reader.sceneDepth = scene;
         reader.prepare(1,
                        false,
@@ -251,7 +224,7 @@ struct FloatTargetView final : GPUView
     {
         setSampleCount(1);
 
-        quad.setVertices(fullQuad, 6);
+        quad.setVertices(fullTexturedQuad, 6);
         quad.value = nearlyFar;
         quad.prepare(1,
                      false,
@@ -298,7 +271,7 @@ float valueAt(const Array<float, pixelCount>& values, int x, int y)
 
 bool near(float value, float expected)
 {
-    return std::abs(value - expected) < 0.002f;
+    return Maths::nearlyEqual(value, expected, 0.002f);
 }
 } // namespace
 
@@ -311,10 +284,8 @@ auto tTargetReportsSampleableDepth =
     if (!Device::shared().isValid())
         return;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.renderTarget = true;
+    auto descriptor = TextureDescriptor {
+        .width = targetSize, .height = targetSize, .renderTarget = true};
 
     auto plain = Device::shared().makeTexture(descriptor);
 
@@ -346,10 +317,8 @@ auto tSampleableDepthNeedsARenderTarget =
     if (!Device::shared().isValid())
         return;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.sampleableDepth = true;
+    auto descriptor = TextureDescriptor {
+        .width = targetSize, .height = targetSize, .sampleableDepth = true};
 
     auto plain = Device::shared().makeTexture(descriptor);
 

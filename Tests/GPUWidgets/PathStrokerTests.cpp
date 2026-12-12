@@ -1,6 +1,7 @@
 #include "CoverageProbe.h"
 #include "PathShapes.h"
 
+#include <eacp/Core/Maths/Maths.h>
 #include <NanoTest/NanoTest.h>
 
 #include <algorithm>
@@ -38,21 +39,6 @@ using Graphics::Point;
 constexpr auto margin = 1.5f;
 
 // ------------------------------------------------------------------ geometry
-
-float signedArea(const Vector<Point>& contour)
-{
-    auto sum = 0.f;
-    auto count = contour.size();
-
-    for (auto i = 0; i < count; ++i)
-    {
-        const auto& a = contour[i];
-        const auto& b = contour[(i + 1) % count];
-        sum += a.x * b.y - b.x * a.y;
-    }
-
-    return sum * 0.5f;
-}
 
 float distanceToPath(const Point& p, const Path& path)
 {
@@ -219,7 +205,7 @@ auto tWinding = test("PathStroker/everyContourWindsTheSameWay") = []
 
             for (const auto& sub: outline.getSubPaths())
             {
-                auto area = signedArea(sub.points);
+                auto area = shapes::signedArea(sub.points);
 
                 if (area > 0.f)
                     ++positive;
@@ -228,8 +214,8 @@ auto tWinding = test("PathStroker/everyContourWindsTheSameWay") = []
             }
 
             check(positive == 0 || negative == 0,
-                  std::to_string(positive) + " contours one way, "
-                      + std::to_string(negative) + " the other");
+                  Strings::format(
+                      "{} contours one way, {} the other", positive, negative));
         }
     }
 };
@@ -269,12 +255,14 @@ auto tCoversTheRibbon = test("PathStroker/roundStrokeIsTheDistanceField") = []
             return;
 
         check(verdict.missing == 0,
-              std::to_string(verdict.missing) + " pixels inside the stroke left "
-                  + "unfilled, first at (" + std::to_string(verdict.worstMissing.x)
-                  + ", " + std::to_string(verdict.worstMissing.y) + ")");
+              Strings::format(
+                  "{} pixels inside the stroke left unfilled, first at ({}, {})",
+                  verdict.missing,
+                  verdict.worstMissing.x,
+                  verdict.worstMissing.y));
 
         check(verdict.extra == 0,
-              std::to_string(verdict.extra) + " pixels filled outside the stroke");
+              Strings::concat(verdict.extra, " pixels filled outside the stroke"));
     }
 };
 
@@ -298,16 +286,16 @@ auto tCapsReach = test("PathStroker/capsReachAsFarAsTheyShould") = []
     auto square = reachOf(LineCap::Square);
     auto round = reachOf(LineCap::Round);
 
-    check(std::abs(butt.x - 40.f) < 0.01f);
-    check(std::abs(butt.w - 80.f) < 0.01f);
+    check(Maths::nearlyEqual(butt.x, 40.f, 0.01f));
+    check(Maths::nearlyEqual(butt.w, 80.f, 0.01f));
 
-    check(std::abs(square.x - 35.f) < 0.01f);
-    check(std::abs(square.w - 90.f) < 0.01f);
+    check(Maths::nearlyEqual(square.x, 35.f, 0.01f));
+    check(Maths::nearlyEqual(square.w, 90.f, 0.01f));
 
     // A round cap is a polygon, so it reaches half a width past the end only to
     // within the flattening tolerance - which is the same promise every other
     // curve in a Path makes.
-    check(std::abs(round.x - 35.f) < line.getFlatness());
+    check(Maths::nearlyEqual(round.x, 35.f, line.getFlatness()));
 };
 
 // A closed sub-path has no ends, so no cap style may change it.
@@ -319,9 +307,9 @@ auto tClosedHasNoCaps = test("PathStroker/aClosedPathIgnoresTheCap") = []
     style.cap = LineCap::Square;
     auto square = strokeToFill(closedSquare(), style).getBounds();
 
-    check(std::abs(butt.x - square.x) < 0.01f);
-    check(std::abs(butt.w - square.w) < 0.01f);
-    check(std::abs(butt.h - square.h) < 0.01f);
+    check(Maths::nearlyEqual(butt.x, square.x, 0.01f));
+    check(Maths::nearlyEqual(butt.w, square.w, 0.01f));
+    check(Maths::nearlyEqual(butt.h, square.h, 0.01f));
 };
 
 // The miter limit is the whole reason miter is safe to default to: without it a
@@ -365,8 +353,9 @@ auto tSmoothCurveBevels = test("PathStroker/aFlattenedCurveGetsCheapJoins") = []
 
     // A quad and a join for every segment, and the join is the three-point one.
     check(outline.getSubPaths().size() == sourceSegments * 2,
-          std::to_string(outline.getSubPaths().size()) + " contours for "
-              + std::to_string(sourceSegments) + " segments");
+          Strings::format("{} contours for {} segments",
+                          outline.getSubPaths().size(),
+                          sourceSegments));
 
     auto triangles = 0;
 
@@ -375,8 +364,7 @@ auto tSmoothCurveBevels = test("PathStroker/aFlattenedCurveGetsCheapJoins") = []
             ++triangles;
 
     check(triangles == sourceSegments,
-          std::to_string(triangles) + " beveled corners of "
-              + std::to_string(sourceSegments));
+          Strings::format("{} beveled corners of {}", triangles, sourceSegments));
 
     // A real corner still gets the join it asked for, which is a whole disc.
     auto square = strokeToFill(closedSquare(), style);
@@ -386,7 +374,7 @@ auto tSmoothCurveBevels = test("PathStroker/aFlattenedCurveGetsCheapJoins") = []
         if (sub.points.size() > 4)
             ++discs;
 
-    check(discs == 4, std::to_string(discs) + " round joins on a square");
+    check(discs == 4, Strings::concat(discs, " round joins on a square"));
 };
 
 // A zero-length sub-path is the "dot" a moveTo and a lineTo to the same place
@@ -402,8 +390,8 @@ auto tDot = test("PathStroker/aZeroLengthPathIsADot") = []
     check(!strokeToFill(dot, StrokeStyle {8.f, LineCap::Square}).isEmpty());
 
     auto bounds = strokeToFill(dot, StrokeStyle {8.f, LineCap::Square}).getBounds();
-    check(std::abs(bounds.w - 8.f) < 0.01f);
-    check(std::abs(bounds.h - 8.f) < 0.01f);
+    check(Maths::nearlyEqual(bounds.w, 8.f, 0.01f));
+    check(Maths::nearlyEqual(bounds.h, 8.f, 0.01f));
 };
 
 auto tDegenerate = test("PathStroker/nothingToStrokeIsNoPath") = []
@@ -452,10 +440,11 @@ auto tDashCutsIntoOnLengths = test("PathStroker/aDashPatternCutsThePolylineUp") 
     auto dashes = dashPath(straightLine(10.f), {{2.f, 2.f}, 0.f});
 
     check(dashes.getSubPaths().size() == 3,
-          std::to_string(dashes.getSubPaths().size()) + " dashes");
-    check(std::abs(lengthOf(dashes) - 6.f) < 0.01f, "three on-lengths of two");
+          Strings::concat(dashes.getSubPaths().size(), " dashes"));
+    check(Maths::nearlyEqual(lengthOf(dashes), 6.f, 0.01f),
+          "three on-lengths of two");
 
-    check(std::abs(dashes.getSubPaths()[1].points[0].x - 4.f) < 0.01f,
+    check(Maths::nearlyEqual(dashes.getSubPaths()[1].points[0].x, 4.f, 0.01f),
           "the second starts where the first off-length ends");
 };
 
@@ -467,7 +456,7 @@ auto tOddPatternIsDoubled = test("PathStroker/anOddDashListIsWrittenOutTwice") =
     auto dashes = dashPath(straightLine(12.f), {{3.f}, 0.f});
 
     check(dashes.getSubPaths().size() == 2);
-    check(std::abs(lengthOf(dashes) - 6.f) < 0.01f);
+    check(Maths::nearlyEqual(lengthOf(dashes), 6.f, 0.01f));
 };
 
 auto tDashOffset = test("PathStroker/theOffsetStartsPartWayIntoThePattern") = []
@@ -476,8 +465,9 @@ auto tDashOffset = test("PathStroker/theOffsetStartsPartWayIntoThePattern") = []
     // begins in a gap.
     auto dashes = dashPath(straightLine(10.f), {{2.f, 2.f}, 2.f});
 
-    check(std::abs(dashes.getSubPaths()[0].points[0].x - 2.f) < 0.01f);
-    check(std::abs(lengthOf(dashes) - 4.f) < 0.01f, "two on-lengths, not three");
+    check(Maths::nearlyEqual(dashes.getSubPaths()[0].points[0].x, 2.f, 0.01f));
+    check(Maths::nearlyEqual(lengthOf(dashes), 4.f, 0.01f),
+          "two on-lengths, not three");
 
     // A negative offset is the same walk from the other end of the cycle, and
     // has to land somewhere in it rather than off it.
@@ -496,8 +486,8 @@ auto tClosedPathDashesRound =
 
     // Forty units of perimeter under "20 on 20 off" is one dash of twenty, and
     // it can only be twenty if the closing edge was walked.
-    check(std::abs(lengthOf(dashes) - 20.f) < 0.01f,
-          std::to_string(lengthOf(dashes)) + " of a 40-unit perimeter");
+    check(Maths::nearlyEqual(lengthOf(dashes), 20.f, 0.01f),
+          Strings::format("{} of a 40-unit perimeter", lengthOf(dashes)));
 
     check(dashes.getSubPaths().size() == 1);
     check(!dashes.getSubPaths()[0].closed,
@@ -509,13 +499,16 @@ auto tNothingToDashBy =
 {
     auto line = straightLine(10.f);
 
-    check(std::abs(lengthOf(dashPath(line, {})) - 10.f) < 0.01f, "no lengths");
-    check(std::abs(lengthOf(dashPath(line, {{0.f, 0.f}, 0.f})) - 10.f) < 0.01f,
-          "lengths adding to nothing");
+    check(Maths::nearlyEqual(lengthOf(dashPath(line, {})), 10.f, 0.01f),
+          "no lengths");
+    check(
+        Maths::nearlyEqual(lengthOf(dashPath(line, {{0.f, 0.f}, 0.f})), 10.f, 0.01f),
+        "lengths adding to nothing");
 
     // A negative entry invalidates the whole list rather than being clamped
     // away, because a document that wrote one did not mean any of it.
-    check(std::abs(lengthOf(dashPath(line, {{4.f, -2.f}, 0.f})) - 10.f) < 0.01f);
+    check(Maths::nearlyEqual(
+        lengthOf(dashPath(line, {{4.f, -2.f}, 0.f})), 10.f, 0.01f));
 };
 
 // The whole reason it is a path operation and not a stroke option: what comes
@@ -529,6 +522,7 @@ auto tDashesStroke = test("PathStroker/dashesAreStrokedLikeAnyOtherPath") = []
     check(!region.isEmpty());
 
     auto bounds = region.getBounds();
-    check(std::abs(bounds.h - 2.f) < 0.01f, "the stroke's own width, across");
-    check(std::abs(bounds.w - 10.f) < 0.01f, "and the line's length, along");
+    check(Maths::nearlyEqual(bounds.h, 2.f, 0.01f),
+          "the stroke's own width, across");
+    check(Maths::nearlyEqual(bounds.w, 10.f, 0.01f), "and the line's length, along");
 };

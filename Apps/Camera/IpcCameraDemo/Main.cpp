@@ -2,12 +2,15 @@
 #include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Menu/Menu.h>
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Utils/Console.h>
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Network/Network.h>
 
-#include <cstdio>
 #include <optional>
 #include <string>
+
+#include <Gallery/Demo.h>
 
 // One camera, two processes. The first instance claims the channel name,
 // opens the camera and shows it locally through CameraView's zero-copy
@@ -21,6 +24,8 @@
 // Frames ride the raw Messenger, not the RPC bridge: megabytes of pixels
 // are exactly what the length-prefixed binary framing is for, and exactly
 // what JSON is not.
+namespace IpcCameraDemoDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -71,12 +76,11 @@ std::string encodeFrame(const Cameras::CameraFrame& frame)
 
 WindowOptions windowOptionsFor(bool isCamera)
 {
-    auto options = WindowOptions {};
-    options.width = 960;
-    options.height = 540;
-    options.title = isCamera ? "IPC Camera - capturing" : "IPC Camera - Viewer";
-    options.initialPosition = isCamera ? Point {80.f, 120.f} : Point {1060.f, 120.f};
-    return options;
+    return {.title = isCamera ? "IPC Camera - capturing" : "IPC Camera - Viewer",
+            .width = 960,
+            .height = 540,
+            .initialPosition =
+                isCamera ? Point {80.f, 120.f} : Point {1060.f, 120.f}};
 }
 } // namespace
 
@@ -100,21 +104,14 @@ struct RemoteFrameView final : GPU::GPUView
         fresh = true;
 
         if (++framesShown % 30 == 0)
-            std::printf(
-                "viewer showed %d frames (%dx%d)\n", framesShown, width, height);
+            Console::print(Strings::format(
+                "viewer showed {} frames ({}x{})", framesShown, width, height));
     }
 
     void render(GPU::Frame& frame) override
     {
         auto bounds = getLocalBounds();
-        auto size = Point {bounds.w, bounds.h};
-
-        // A resize is a new logical size and nothing more: the pipelines the
-        // renderer compiled are unaffected by it.
-        if (!renderer.has_value())
-            renderer.emplace(size, sampleCount());
-        else
-            renderer->setLogicalSize(size);
+        renderer.ensure({bounds.w, bounds.h}, sampleCount());
 
         if (fresh)
         {
@@ -139,13 +136,13 @@ struct RemoteFrameView final : GPU::GPUView
         if (!texture.has_value() || !texture->isValid() || width <= 0)
             return;
 
-        renderer->begin(pass);
+        renderer.begin(pass);
 
-        auto imageArea = Cameras::CameraView::computeImageArea(
-            bounds.w, bounds.h, width, height, Cameras::CameraView::Fit::Contain);
+        auto imageArea = Sprites::fitRect(
+            bounds.w, bounds.h, width, height, Sprites::Fit::Contain);
         // Linear: the frame is fitted to the window by an arbitrary factor, so
         // the default Nearest would alias it.
-        renderer->drawTexture(
+        renderer.drawTexture(
             *texture,
             imageArea,
             false,
@@ -153,7 +150,7 @@ struct RemoteFrameView final : GPU::GPUView
             Graphics::Color::white(),
             {GPU::TextureFilter::Linear, GPU::TextureAddressMode::Clamp});
 
-        renderer->end();
+        renderer.end();
     }
 
     int width = 0;
@@ -165,7 +162,7 @@ struct RemoteFrameView final : GPU::GPUView
     bool fresh = false;
     int framesShown = 0;
 
-    std::optional<Sprites::SpriteRenderer> renderer;
+    Sprites::SpriteRenderer renderer;
     std::optional<GPU::Texture> texture;
 };
 
@@ -211,8 +208,7 @@ struct IpcCameraApp
             {
                 {
                     auto guard = Threads::ScopedLock {viewersMutex};
-                    viewers.eraseIf([leaving](IPC::Messenger* candidate)
-                                    { return candidate == leaving; });
+                    viewers.removeAllMatches(leaving);
                 }
 
                 updateCameraTitle();
@@ -272,8 +268,9 @@ struct IpcCameraApp
             return;
 
         selectedDeviceId = std::move(deviceId);
-        std::printf("switching camera to %s\n",
-                    selectedDeviceId ? selectedDeviceId->c_str() : "system default");
+        Console::print(Strings::format("switching camera to {}",
+                                       selectedDeviceId ? *selectedDeviceId
+                                                        : "system default"));
 
         if (camera->isRunning())
         {
@@ -323,10 +320,10 @@ struct IpcCameraApp
             viewer->send(message);
 
         if (++framesSent % 30 == 0)
-            std::printf("camera shipped %d frames (%dx%d)\n",
-                        framesSent,
-                        frame.width(),
-                        frame.height());
+            Console::print(Strings::format("camera shipped {} frames ({}x{})",
+                                           framesSent,
+                                           frame.width(),
+                                           frame.height()));
     }
 
     void showFrame(std::string message)
@@ -365,7 +362,7 @@ struct IpcCameraApp
                         });
                 break;
             default:
-                std::printf("Camera access not granted; nothing to ship.\n");
+                Console::print("Camera access not granted; nothing to ship.");
                 break;
         }
     }
@@ -382,8 +379,9 @@ struct IpcCameraApp
     void updateCameraTitle()
     {
         auto count = viewers.size();
-        window->setTitle("IPC Camera - capturing (" + std::to_string(count)
-                         + (count == 1 ? " viewer)" : " viewers)"));
+        window->setTitle(Strings::format("IPC Camera - capturing ({} {})",
+                                         count,
+                                         count == 1 ? "viewer" : "viewers"));
     }
 
     void launchSecondInstance()
@@ -395,6 +393,7 @@ struct IpcCameraApp
 
         auto options = Processes::ProcessOptions {};
         options.executable = arguments[0];
+        options.arguments = Gallery::relaunchArguments();
         options.captureOutput = false;
         child.emplace(std::move(options));
     }
@@ -407,14 +406,8 @@ struct IpcCameraApp
         if (seconds <= 0.0)
             return;
 
-        quitDeadline.emplace(Time::MS {(std::int64_t) (seconds * 1000.0)});
-        quitTimer.emplace(
-            [this]
-            {
-                if (quitDeadline->expired())
-                    Apps::quit();
-            },
-            4);
+        Threads::callAfter(Time::MS {(std::int64_t) (seconds * 1000.0)},
+                           [] { Apps::quit(); });
     }
 
     std::optional<IPC::MessageServer> server;
@@ -431,11 +424,10 @@ struct IpcCameraApp
 
     std::optional<Window> window;
     std::optional<Processes::Process> child;
-    std::optional<Threads::Timer> quitTimer;
-    std::optional<Time::Deadline> quitDeadline;
 };
+} // namespace IpcCameraDemoDemo
 
-int main(int argc, char* argv[])
+EACP_DEMO(IpcCameraDemo)
 {
     return Apps::run<IpcCameraApp>(argc, argv);
 }

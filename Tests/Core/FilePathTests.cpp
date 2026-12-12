@@ -34,8 +34,8 @@ auto tAppDirectories = test("FilePath/appDirectories") = []
 
     // No company: the level is left out rather than left blank.
     check(FilePath::appSupportDirectory("", "My App") == root / "My App");
-    check(FilePath::appSupportDirectory("", "My App").str().find("//")
-          == std::string::npos);
+    check(!eacp::Strings::contains(FilePath::appSupportDirectory("", "My App").str(),
+                                   "//"));
 
     // This binary embeds no AppInfo, so the app level comes from somewhere
     // else - but it is never empty, and never the bare root.
@@ -57,7 +57,37 @@ auto tJoinFromDirectory = test("FilePath/joinFromDirectory") = []
 {
     auto joined = FilePath::homeDirectory() / "eacp-test.txt";
     check(joined.extension() == ".txt");
-    check(joined.str().find("//") == std::string::npos);
+    check(!eacp::Strings::contains(joined.str(), "//"));
+};
+
+auto tJoinTakesEveryRightHandSide =
+    test("FilePath/operator/ takes literals, strings and another FilePath") = []
+{
+    const auto base = FilePath {"dir"};
+    const auto expected = FilePath {"dir/name"};
+    const auto text = std::string {"name"};
+    const auto view = std::string_view {"name"};
+    const char* pointer = "name";
+
+    check(base / "name" == expected);
+    check(base / text == expected);
+    check(base / view == expected);
+    check(base / pointer == expected);
+    check(base / FilePath {"name"} == expected);
+    check(FilePath {"dir/"} / FilePath {"name"} == expected);
+    check(FilePath {} / FilePath {"name"} == FilePath {"name"});
+    check(base / FilePath {"a"} / "b" / std::string {"c"} / std::string_view {"d"}
+          == FilePath {"dir/a/b/c/d"});
+};
+
+auto tJoinAppendsAnAbsoluteRightHandSide =
+    test("FilePath/operator/ appends an absolute right-hand side") = []
+{
+    const auto base = FilePath {"dir"};
+
+    check(base / "/abs" == FilePath {"dir//abs"});
+    check(base / FilePath {"/abs"} == FilePath {"dir//abs"});
+    check(base / std::string {"/abs"} == FilePath {"dir//abs"});
 };
 
 auto tParentDirectory = test("FilePath/parentDirectory") = []

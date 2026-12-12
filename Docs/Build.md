@@ -48,7 +48,14 @@ links `libvulkan`: `volkInitialize()` opens it by name at runtime, so a
 machine with no driver builds the same binary and reports `Device::isValid()`
 false. The package names are in [Linux.md](Linux.md). An Android build
 fetches nothing more and needs no libcurl: its HTTP and WebSocket clients are
-Java's own, reached through JNI.
+Java's own, reached through JNI. A web build fetches nothing more either and
+links nothing of the system's: its HTTP and WebSocket clients are the
+runtime's `fetch()` and `WebSocket`, reached through two JS libraries
+`eacp-network` adds to every link, and its WebGPU, FreeType and HarfBuzz are
+Emscripten's own ports (`emdawnwebgpu`, `freetype`, `harfbuzz`, and the
+`zlib` FreeType pulls in), which Emscripten downloads into its cache on first
+use. It needs Emscripten and
+node on the machine (see [Web.md](Web.md)).
 
 Two dependencies are carried in the tree instead. One is `ThirdParty/miniz`,
 the amalgamated miniz 3.1.2 pair beside its MIT license, built as its own C
@@ -67,6 +74,13 @@ requires `/utf-8` on MSVC of every translation unit that includes it, so the
 fmt target sets the flag PRIVATE on its own `format.cc` and `eacp-core` sets it
 on `Format.cpp` alone. To update it, replace those files and the version in
 its README.
+
+One more is data rather than code: `ThirdParty/DejaVu`, DejaVu Sans and DejaVu
+Sans Mono 2.37 (regular and bold, unmodified, beside their license), which the
+web build embeds into `eacp-text` as its default fonts while
+`EACP_WEB_DEFAULT_FONTS` is on ([Web.md](Web.md), "Text"). No other platform
+builds them in. To update them, replace the four files and the license and
+change the version in its README.
 
 ## Options
 
@@ -102,6 +116,10 @@ its README.
         -DEACP_UNITY_BUILD_TESTS=ON -DCMAKE_UNITY_BUILD_BATCH_SIZE=0
   ```
 
+  The example gallery (below, "Example gallery") follows
+  `EACP_UNITY_BUILD`, not this, and its demos keep the same rule: each demo
+  source's body is in a namespace of its own, `<Demo>Demo`.
+
 - `EACP_BUILD_GRAPHICS` (default `ON`) — builds the whole drawing half. Turn it
   off to build only the portable modules, on any platform. It is the only
   switch that leaves the Linux backend out; there is no Linux-specific one.
@@ -131,12 +149,16 @@ its README.
   `Dockerfile.webview` is a Debian image with WPE WebKit, the place to build
   and test the WPE backend (Ubuntu ships no WPE WebKit 2.0).
 
-- The Vite example apps under `Apps/WebView` (`WebViewEmbed`,
+- The Vite demos under `Apps/WebView` (`WebViewEmbed`,
   `WebViewReactAnim`, `WebViewTodo`, `WebViewSubApi`, `WebViewSubApiReact`,
   `WebViewToggle`) build their pages with node, and are added only where
   `node` is on the `PATH`; without it configure skips them with a `STATUS`
   line. `WebViewToggle` also needs `EACP_HAS_CONTEXT`, since its toolbar is
-  drawn through a `Context`, so Linux leaves it out.
+  drawn through a `Context`, so Linux leaves it out. Each is two calls:
+  `eacp_add_webview_app(<Demo> LIBRARY_ONLY APP_HEADER ...)` builds
+  `<Demo>_app` (schema codegen, Vite build, embedded page) and no executable,
+  and `eacp_add_demo(<Demo> ... LINKS <Demo>_app)` puts it in the gallery
+  (below, "Example gallery"); the app's tests link `<Demo>_app` too.
 
 - `EACP_CI_BUILD` (default `OFF`) — the single switch that reproduces CI's
   exact configuration locally. It forces `EACP_UNITY_BUILD`,
@@ -198,7 +220,7 @@ its README.
   `<library>`, configured afterwards like any target: a static library linked
   into the app in static mode, a module the app loads in dev mode. An app's
   `HOT_RELOAD` wins over the option either way, and both in-tree examples
-  pass `ON`. iOS and Android are always static. Windows dev mode needs a
+  pass `ON`. iOS, Android and the web are always static. Windows dev mode needs a
   Ninja generator, `cl` or clang-cl, x64 or ARM64 and the DLL C runtime
   (`/MD`); any other Windows build directory is static, and the configure
   line says why. It links the app with an export list of its own objects and
@@ -226,9 +248,12 @@ its README.
   of compiling its source: an `<app>-shaders` host tool is built from the
   call's sources, each listing shaders in a self-registering
   `EACP_SHADER_SET() { visit<MyShader>(); }`, and run at build time into
-  `<app>-PrecompiledShaders/`, embedded under `EacpShaders`; a successful run
-  deletes the blobs its manifest no longer lists. `Apps/GPU/RotatingTriangle`
-  and `Apps/GPU/Compute` use it. `OFF` leaves those apps compiling at run time, as
+  `<app>-PrecompiledShaders/`, embedded under `EacpShaders` with a
+  declaration naming each shader class; a successful run deletes the blobs
+  its manifest no longer lists. `Apps/GPU/RotatingTriangle`
+  and `Apps/GPU/Compute` use it, through `eacp_add_demo`'s `SHADERS`, which
+  precompiles them into the gallery's `Gallery-GPU` library as one set.
+  `OFF` leaves those apps compiling at run time, as
   does a cross-compile (iOS, Android) for now and a host that can compile none
   of the requested backends. An app gets its platform's own backend — `metal`
   on Apple, `dxbc` on Windows, `spirv` on Linux — unless its call names
@@ -348,7 +373,9 @@ configure too, so Studio started from the Dock, with no shell `PATH`, builds.
 
 Of the examples, an Android build takes `Apps/Android`, `Apps/GPU`, `Apps/UI`
 (`SVGDocument` included), `Apps/SVG` and `CameraViewDemo` from `Apps/Camera` —
-each an `eacp_add_app`, so each is a module of the project — and leaves out
+each an `eacp_add_app` or a gallery demo, which Android always builds as an
+app of its own ("Example gallery", below) since an app has no command
+line to pick a demo with, so each is a module of the project — and leaves out
 the rest, which are console tools, plugin hosts or need a capability Android
 lacks; the capability gates below still apply inside the five, so the GPU
 examples that paint a 2D overlay stay out.
@@ -383,6 +410,57 @@ pixels crossing with jnigraphics (`eacp-graphics` links it PRIVATE), so
 from any thread. `isSystemDarkMode()` reads the night bit of the activity's
 current configuration (`SystemAppearance-Android.cpp`). There is no
 change notification behind it on any platform; a caller asks again.
+
+## Web
+
+`-DCMAKE_TOOLCHAIN_FILE=<emscripten>/cmake/Modules/Platform/Emscripten.cmake`,
+or `emcmake cmake ...`, configures the web target: wasm32, single-threaded,
+`Core`, `Network`, the device-free pieces below, and `Graphics`, `GPU`,
+`Text`, `UI` and `SVG` on a canvas, WebGPU and the FreeType rasterizer.
+`CMake/Web.cmake` is included before any target, so every object, dependencies
+included, is compiled with `-fwasm-exceptions`, and the top-level 64-bit check
+lets wasm32 through. The examples are what the capability variables let
+through, plus `Apps/Web`. An app is an
+`eacp_add_app`, which there calls `eacp_web_executable(<app>)` itself (with
+the `NESTED_PUMP`, `CONSOLE` and `COMPANION` it was given; a plain
+`add_executable` calls it directly), which links it with a growable memory, a 1 MB stack and `-sEXIT_RUNTIME=1` and gives it an
+`<app>-run` target, not part of `all`, that opens it in the default browser;
+`eacp_web_add_app_tests(<app>)` makes
+its node and headless Chrome runs ctest entries. `eacp_add_plugin` is a
+configure `FATAL_ERROR` there, since the web loads no dynamic libraries. These
+cache variables are the target's own:
+
+- `CMAKE_CROSSCOMPILING_EMULATOR` — the node that runs the launchers and the
+  app entries. The Emscripten toolchain supplies it — `emcmake` names it, the
+  toolchain file alone takes the `node` on `PATH` — and where it has none it
+  is the test node.
+- `EACP_WEB_TEST_NODE` — the node, and its flags, for the test suites, which
+  link JSPI: the first of the emulator, `/opt/homebrew/bin/node` and
+  `/usr/local/bin/node` that has `WebAssembly.Suspending` (node 25 or later;
+  node 22 cannot). A node 24 has it only behind a flag, which configure does
+  not try: `-DEACP_WEB_TEST_NODE="<node>;--experimental-wasm-jspi"`.
+- `EACP_WEB_CHROME` — the Chrome, found once at configure, that the
+  `<app>Headless` ctest entries run in; those entries exist only when one is
+  found, and a `STATUS` line says when none was.
+- `EACP_WEB_TEST_CASE_GROUPS` (default empty) — test groups of the web suites
+  registered as one ctest entry per case (`<group>/<case>`, run with
+  `--test`) rather than one per group, so that `ctest -E` can leave out a
+  single case. The web CI lane names `PackedHalf` and `Intrinsics`.
+- `EACP_WEB_SINGLE_FILE` (default `ON`) — links every executable that can run
+  in a browser `-sSINGLE_FILE=1`, its wasm embedded in its `.js`, so its page,
+  `<app>-run` and the `web-gallery` folder open from `file://` with no server.
+  `OFF` keeps `<app>.wasm` beside the `.js`, which a page fetches only over
+  http, and `<app>-run` then serves the page as it does for an app with a
+  companion.
+- `EACP_WEB_DEFAULT_FONTS` (default `ON`) — embeds DejaVu Sans and DejaVu
+  Sans Mono (`ThirdParty/DejaVu`) into `eacp-text`, so every app that links
+  it has the default families: 2,135,464 bytes of wasm (0.75 MB brotli). `OFF`
+  is for an app that registers fonts of its own with
+  `Text::registerMemoryFont`; with nothing registered no family resolves.
+
+[Web.md](Web.md) is the account: the loop and `run()`/`quit()`, the nested
+pump, threads, the network's browser differences, text and its fonts, the
+file system and the tests.
 
 ## A local Miro source
 
@@ -448,6 +526,144 @@ sets it: on the command line, or as a normal variable or a cache entry, before
 or after eacp's setup runs, and an empty team included.
 `Tests/AppleSetup` checks each of those against the generated Xcode project.
 
+## Example gallery
+
+eacp's own examples are demos, which every module under `Apps` compiles into
+one executable, `Gallery` (`Apps/Gallery`), since a link per example was most
+of what building them cost. A few stay `eacp_add_app` targets
+(`CMake/TargetSetup.cmake`): the `Apps/Web` and `Apps/Android` hello apps,
+the two `HotReload` apps (the library each reloads belongs to one
+executable) and `Apps/ML/Spike` (its deployment target and ARC flags would
+apply to the whole gallery); the plugin modules under `Apps/Plugins` and
+`WebViewReactAnimPlugin` are libraries a host loads. Every demo is in a
+gallery, except on Android and iOS (below). The
+functions are in `Apps/Gallery/Gallery.cmake`, for eacp's examples only, and
+the code the demos share is `eacp-gallery` (`Apps/Gallery`), which nothing in
+`Lib` or `Tests` links:
+
+- `eacp_add_demo(<demo> SOURCES ... [CONSOLE] [NESTED_PUMP] [X11]
+  [MODULE ...] [LINKS ...] [SHADERS ...] [DESCRIPTION ...] [ICON ...]
+  [DISPLAY_NAME ...] [BUNDLE_ID ...] [ORIENTATION ...] [PERMISSIONS ...]
+  [PLIST <key> <value>...])` — adds a demo, called in the module's own directory and
+  gated there on the capability variables. `MODULE`, the directory's name
+  unless given, is what the launcher groups it under. `CONSOLE` says it prints
+  rather than opens a window, and `NESTED_PUMP` that it blocks in its body
+  (`eacp_add_app`'s flags; the second matters on the web only). Its sources go
+  in `Gallery-<Module>`, an `OBJECT` library in the module's directory linked
+  into `Gallery`: in that directory so that a `res_embed_add` or other custom
+  command attaches to it, and objects rather than an archive so that a
+  self-registering source is linked whether or not anything names it.
+  `SHADERS` are its `eacp_add_precompiled_shaders` sources: every `SHADERS`
+  of one module goes into one call on its `Gallery-<Module>` library, made
+  once the module's directory is done (`RotatingTriangle` and `Compute`).
+  Every other demo's shaders, declared by no set, compile at run time without
+  a word; only a declared shader's missing blob is logged
+  ([GPU README](../Lib/eacp/GPU/README.md), "Precompiled shaders"). `X11`
+  says the demo
+  keeps the X11 preference the GTK `WebView` asks for on Linux
+  ([Linux.md](Linux.md), "The window system"); every other gallery process,
+  the launcher included, withdraws it, so it stays on Wayland. Every
+  `Apps/WebView` and `Apps/Mixed` demo passes it; elsewhere it means nothing.
+  `ICON`, `DISPLAY_NAME`, `BUNDLE_ID`, `ORIENTATION` and `PERMISSIONS` are the
+  app's on Android and iOS (`eacp_add_app`'s), where every demo is an app of
+  its own; a gallery ignores them. `PLIST` pairs are Info.plist entries
+  (`eacp_add_plist_entries`): the demo's own app's on iOS, or else its
+  gallery's, gathered from all its demos, where two demos may give one key
+  only with the same value (a different one is a configure error).
+- `eacp_demo_target(<out_var> <demo>)` — the target a demo's sources are
+  compiled in, its module's library or its own app on Android and iOS, for
+  what it adds beyond those arguments (`res_embed_add`).
+- `eacp_demo_launch(<target_var> <arguments_var> <demo>)` — the executable and
+  arguments that run one demo, for a test, both empty when the demo was not
+  added. The web lane in `Tests/CMakeLists.txt` runs each example it tests
+  this way when it is a demo and as its own target otherwise, passing any
+  companion through `eacp_web_add_app_tests(... COMPANION <script>)`, and
+  every windowed demo of the web's `Gallery` in headless Chrome for a few
+  seconds (`RUN_FOR`, [Web.md](Web.md), "Testing"), so a new windowed demo is
+  run there with no test of its own.
+
+A demo that starts its own executable again (a child process of itself) passes
+`Gallery::relaunchArguments()` first (`Apps/Gallery/Demo.h`): `--demo <name>`
+in a gallery, so the child runs the demo rather than the launcher, and nothing
+in an app of its own; `Gallery::isInGallery()` says which.
+
+Wherever there is text (`EACP_HAS_TEXT`), `eacp-gallery` links `eacp-ui` and
+holds what the component-tier demos share: `Gallery::HostStatsBar` (a footer
+line of the host's last-frame figures, `describe`d by the demo, that repaints
+itself until they settle), `Gallery::DemoPage<Content>` (a title, the content
+and that footer), `Gallery::LabelledControl<Control>` (a knob or fader with
+its name over it and its value under it), and `Gallery::runOrSnapshot<Host>`
+(`HostSnapshot.h`: a host in a window, or with a PNG path on the command line
+rendered headlessly at the window's size and saved, footers repainted between
+the two frames it takes; `saveSnapshot` is the headless part alone).
+
+A gallery running `--demo <name>` calls `Platform::overrideAppName(<name>)`
+first, so the demo is the app it was as a standalone executable:
+`getAppName()`, `FilePath::appSupportDirectory()` and `appCacheDirectory()`,
+the OnlineResources default folder, the Core ML default cache (company-wide
+when a company is set, else e.g. `~/Library/Caches/MLProjection/CoreML`) and
+the Windows WebView2 data folder (`%LOCALAPPDATA%\<demo>\WebView2`) are all
+named after the demo. Folders a demo names explicitly are unchanged.
+
+An example moved into the gallery follows these conventions:
+
+- The demo is named as its old target was, so tests, docs and habits that
+  name it still find it.
+- Every `res_embed_add` `NAMESPACE`, and every vite or WebView resource
+  namespace, is unique across the whole gallery: prefix it with the demo's
+  name.
+- The `EACP_DEMO` body ends with an explicit `return`.
+- Gating on capability variables lives in the module's `CMakeLists.txt`,
+  around the `eacp_add_demo` call.
+- Everything the demo defines — types, helpers, `using` declarations — is
+  inside `namespace <demo>Demo`, with no file-local name that could collide
+  with another demo's in a unity batch.
+- `Console` stays the first module `Apps/CMakeLists.txt` adds: the
+  launcher's `--live` self-test launches the first console demo.
+
+A demo source defines `EACP_DEMO(<demo>) { ... }` (`Apps/Gallery/Demo.h`) where
+it had `main()`, with the same body, `argc` and `argv` included, and keeps the
+rest in `namespace <demo>Demo`, so the demos of one executable stay apart. The
+gallery's `main()` and its table of demos — name, description, module and
+kind, the modules in the order `Apps` adds them — are generated once `Apps` is
+done. `--demo <name> [args...]` runs one with the arguments after its name and
+`--list` prints the names and descriptions.
+
+With no argument the desktop gallery opens its launcher (`Apps/Gallery/Launcher`,
+drawn by the component tier): the demos under a heading per module, the
+selected one's name, kind and description, and Launch, which a double-click
+does too. Each launch is a child process of the gallery's own executable
+(`Files::executablePath()`) with `--demo <name>`, so a demo has its own event
+loop and windows, and one that quits or crashes takes nothing else down. A
+windowed demo opens its window and prints wherever the gallery does; a
+`CONSOLE` one gets a window of the launcher's showing its stdout and stderr,
+merged, as they arrive (the child's stdout is unbuffered for it), followed to
+the end unless scrolled back, with a Stop button and, once it ends, its exit
+code. Closing a console window ends its demo, and quitting the launcher ends
+every demo still running, windowed ones included. On Windows the gallery is a
+GUI-subsystem app; started from a terminal with an argument it attaches to
+the terminal's console for whichever of stdout and stderr is not already
+redirected, so `--list` and a console demo print there (the prompt comes back
+at once, as for any GUI app), while the launcher's children write into its
+pipes. `Gallery --self-test` (ctest's `GallerySelfTest`) checks the grouping,
+the launcher's selection and Launch, and a child's output and exit code
+captured into a console view; `--live` adds the launcher window launching a
+console and a windowed demo, `--run <demo> [args...]` a real console demo
+through the same capture, and `--snapshot <dir>` PNGs of the launcher and a
+console window.
+
+On the web there are no child processes: the page takes the same arguments,
+`Gallery.html?arg=--demo&arg=<name>`, and with none prints the list and runs
+the first demo; the `web-gallery` list is the launcher there, showing each
+demo as an entry of its own linking to its page. The demos are split in two
+executables on the web by what the page needs: `Gallery` the windowed ones,
+and `ConsoleGallery` every `CONSOLE` one, `NESTED_PUMP` or not, linked with
+the nested pump and so needing JSPI, so that no windowed demo asks the
+browser for it; a windowed `NESTED_PUMP` demo has no gallery there and is a
+configure error. Android and iOS build every demo as an app of its own, an
+app started from the home screen having no command line to pick one with,
+with a generated `main()` that calls the demo's body.
+
 ## Who owns the process
 
 Every statically linked eacp copy in a process (the executable's, and one per
@@ -464,7 +680,8 @@ library that links eacp) answers three questions about itself
   eacp host's root loop and prefers X11.
 - **Product image**: the image that is the application to the user and the
   OS: what `Files::applicationPath()` names, where the Windows icon is loaded
-  from, what the WebView2 data folder is named after (`getProductModulePath`,
+  from, what the WebView2 data folder is named after unless
+  `Platform::overrideAppName` gave the app a name (`getProductModulePath`,
   `getProductModuleHandle`).
 
 A copy in the executable is the application and its product is the
@@ -476,6 +693,8 @@ segments from `dl_iterate_phdr` on Linux), never from paths, so a bare name on
 nothing. On Linux the executable's path is `/proc/self/exe`, so under an
 explicitly invoked loader (`ld.so ./app`) `applicationPath()` names the loader.
 Android's app is a library NativeActivity loads, and `isDLL()` is false there.
+A web program is one wasm module with no dynamic linking, so its copy is always
+the application and the only image.
 
 A thin launcher whose application, eacp included, lives in a library it links
 claims that library's copy, which then is the application with the launcher as
@@ -516,9 +735,13 @@ to fool the Linux check.
 
 ## Capability variables
 
-The top-level `CMakeLists.txt` decides this once, in seven capability variables
+The top-level `CMakeLists.txt` decides this once, in nine capability variables
 that `Lib`, `Apps` and `Tests` all read rather than restating the platform test.
-The three drawing ones are on together on every platform that draws — they
+Seven decide what draws (and, last of them, Core ML); of them
+`EACP_HAS_DRAW`, `EACP_HAS_GPU` and `EACP_HAS_TEXT` are on for the web, a
+window being a `<canvas>`, the GPU WebGPU and text the FreeType rasterizer
+over fonts the build embeds ([Web.md](Web.md)). The three drawing ones are on
+together on every platform that draws — they
 stay three nested variables because each gates a different set of modules, and
 a new port reaches them one at a time; the next three hang off
 `EACP_HAS_DRAW` and are Apple/Windows-only, capture excepted, which Android
@@ -527,25 +750,34 @@ WPE WebKit 2.0 is installed, and `EACP_HAS_COREML` hangs off
 `EACP_HAS_GPU` and is Apple-only. `Core` and `Network` need none of them:
 `Core` builds on every platform, and `Network` is unconditional too, over
 NSURLSession and Network.framework on Apple, WinHTTP on Windows, libcurl on
-Linux and Java's `HttpURLConnection` and sockets through JNI on Android, and
-the WebView page bridge over its RPC, `eacp-ui-network` and their tests build
-with it:
+Linux, Java's `HttpURLConnection` and sockets through JNI on Android and the
+runtime's `fetch()` and `WebSocket` on the web, and the WebView page bridge
+over its RPC, `eacp-ui-network` and their tests build with it. The other two,
+`EACP_HAS_THREADS` and `EACP_HAS_SOCKETS`, decide what the host can run rather
+than what it draws; both are on everywhere but the web:
 
 | Variable | On when | Gates |
 | --- | --- | --- |
-| `EACP_HAS_DRAW` | `EACP_BUILD_GRAPHICS`, and Apple, Windows, Linux or Android | `Graphics` — `EmbeddedView` with it, embedding being a windowing feature rather than a drawing one — and `Tests/Graphics` |
-| `EACP_HAS_GPU` | `EACP_HAS_DRAW`, and Apple, Windows, Linux or Android | `GPU`, `GPUWidgets`, `Sprites`, their tests, `Apps/GPU` and `Apps/Plugins` |
-| `EACP_HAS_TEXT` | `EACP_HAS_GPU`, and Apple, Windows, Linux or Android | `Text`, `UI`, `SVG` (`SVGComponent`, its only renderer), their tests, `Apps/UI` (`SVGDocument` included), `Apps/SVG` and the GPU examples that draw glyphs |
-| `EACP_HAS_CONTEXT` | `EACP_HAS_DRAW`, and Apple or Windows | the platform's own 2D tier: `Graphics::Context`, `Font`, `TextMetrics`, `TextInput`, the retained layers and layer views, the image codecs (Android and Linux have those without the rest) — and so `Apps/Graphics` and the examples that paint a 2D overlay |
-| `EACP_HAS_CAPTURE` | `EACP_HAS_DRAW`, and Apple, Windows or Android | `Camera`, `CameraView`, their tests and `Apps/Camera`; `Video`, `VideoView` and theirs too but on iOS and Android, which have no decoder or encoder behind them |
+| `EACP_HAS_DRAW` | `EACP_BUILD_GRAPHICS`, and Apple, Windows, Linux, Android or the web | `Graphics` — `EmbeddedView` with it, embedding being a windowing feature rather than a drawing one, though Android and the web have none — and `Tests/Graphics` |
+| `EACP_HAS_GPU` | `EACP_HAS_DRAW`, and Apple, Windows, Linux, Android or the web | `GPU`, `GPUWidgets`, `Sprites`, their tests, `Apps/GPU` and `Apps/Plugins` (not on Android or the web, which load no dynamic library) |
+| `EACP_HAS_TEXT` | `EACP_HAS_GPU`, and Apple, Windows, Linux, Android or the web | `Text`, `UI`, `SVG` (`SVGComponent`, its only renderer), their tests, `Apps/UI` (`SVGDocument` included), `Apps/SVG` and the GPU examples that draw glyphs |
+| `EACP_HAS_CONTEXT` | `EACP_HAS_DRAW`, and Apple or Windows | the platform's own 2D tier: `Graphics::Context`, `Font`, `TextMetrics`, `TextInput`, the retained layers and layer views, the image codecs (Android and Linux have those without the rest) — and so the examples that paint a 2D overlay, and `Apps/Graphics`'s 2D apps (the directory itself is added with `EACP_HAS_CONTEXT`, or with `EACP_HAS_TEXT` off Linux for its component apps, so on the web too) |
+| `EACP_HAS_CAPTURE` | `EACP_HAS_DRAW`, and Apple, Windows or Android | `Camera`, `CameraView`, their tests and `Apps/Camera`; `Video`, `VideoView` and theirs too but on Android, which has no decoder or encoder behind them (on iOS the Screen capture tier is unavailable, and like Camera's their tests are not built there) |
 | `EACP_HAS_WEBVIEW` | `EACP_HAS_DRAW` and `EACP_BUILD_WEBVIEW`, and Apple or Windows; or `EACP_HAS_GPU` and `EACP_BUILD_WEBVIEW` on desktop Linux where the WebKit `EACP_LINUX_WEBVIEW_BACKEND` asks for is found | the native `WebView`: WKWebView, WebView2, and on Linux WebKitGTK 4.1 in a helper process embedded over XEmbed (`gtk`) or WPE WebKit presented through a `GPUView` child, with no input yet (`wpe`) |
 | `EACP_HAS_COREML` | `EACP_HAS_GPU`, and Apple | `eacp-ml`, the Core ML runner, `MLTests` and `Apps/ML` |
+| `EACP_HAS_THREADS` | not Emscripten | threads a body can run on: `MutexTests`, `ThreadTests` and `ThreadPoolTests` (`ThreadlessTests-Web.cpp` without), and in `Network` the worker-thread async calls, parallel chunk downloads and `OnlineResource`'s threaded fetch (the web's own asynchronous ones without) |
+| `EACP_HAS_SOCKETS` | not Emscripten | sockets of eacp's own: `HTTPServer`, `TCP`, `IPC`, `WebSocket::Server`, `eacp-network-json`, the HTTP and IPC RPC transports, and the `NetworkTests` cases that start a server |
+
 `EACP_HAS_CONTEXT` is also a compile definition on `eacp-graphics`, so the
 `Graphics.h` umbrella leaves the 2D-tier headers out where it is off and a
 caller reaching one fails to compile rather than to link. `EACP_HAS_COREML` is
-one on `eacp-ml` in the same way.
+one on `eacp-ml` in the same way, and `EACP_HAS_SOCKETS` on `eacp-network`,
+read by the `Network.h` umbrella. `EACP_HAS_THREADS` is not a compile
+definition: code asks `Platform::hasThreads()`, its compile-time twin, so a
+`Thread` refuses to start and a `ThreadPool` runs its work on the main thread
+where it is false.
 
-All seven are also published as `INTERNAL` cache entries, so a project that
+All nine are also published as `INTERNAL` cache entries, so a project that
 takes eacp with `add_subdirectory` or CPM — where eacp's own normal variables
 stay in its child scope — reads them like any other variable once the call has
 returned, and gates its own targets on them rather than probing for a target:
@@ -564,9 +796,9 @@ before that it holds the previous run's answer, or nothing on a first one.
 
 ## The pieces that build everywhere
 
-Four pieces of the gated modules are portable and so sit outside all seven:
-they are built and tested on every platform, Linux included, because none
-touches a device. `eacp-gpu-codegen` is the shader EDSL and the MSL, HLSL and GLSL
+Four pieces of the gated modules are portable and so sit outside all seven
+drawing variables: they are built and tested on every platform, Linux and the
+web included, because none touches a device. `eacp-gpu-codegen` is the shader EDSL and the MSL, HLSL and GLSL
 emitters — string generation with no GPU under it, checked by
 `GPUCodegenTests`. `eacp-cpu-compute` runs the kernels that EDSL records on the
 CPU, checked by `CpuComputeTests` and timed by `CpuComputeBench`; it is also
@@ -585,7 +817,15 @@ one that ships it, and the two Linux lanes without a Vulkan device build it
 too, so the GLSL dialect is compiled for real there before any device is
 involved — every GLSL source `GPUCodegenTests` emits, every hand-written GLSL
 twin in `GPUTests` and every module shader `UITests` reaches is compiled by
-glslang as part of the test. macOS and Windows skip the fetch; passing
+glslang as part of the test. The hand-written shaders a suite carries are files
+rather than string literals: one per dialect (`.metal`, `.hlsl`, `.glsl`,
+`.wgsl`) under the suite's `Shaders/` directory — `Tests/GPU/Shaders/<suite>/`,
+`Tests/Spirv/Shaders/` — embedded by `eacp_embed_test_shaders`
+(`Tests/CMakeLists.txt`) through ResEmbed, keyed by their path there, and read
+back with `testShaderFile` (`Tests/TestShaders.h`) or, for the four twins at
+once, `Tests/GPU/Common.h`'s `nativeShaderSource("<suite>/<name>")`, which
+hands each backend its own dialect. A shader a test composes per format or
+type stays in the code. macOS and Windows skip the fetch; passing
 `-DEACP_BUILD_SPIRV=ON` there builds it and turns those checks on. Passing
 `OFF` on Linux is only meaningful together with `-DEACP_BUILD_GRAPHICS=OFF`:
 the Vulkan backend has no shader compiler in the OS, so a Linux graphics build
@@ -603,8 +843,17 @@ and Android: an Ubuntu lane installs a pinned NDK with `sdkmanager`, configures
 against it with `-DCMAKE_SYSTEM_NAME=Android` and builds `HelloGPU` and
 `HelloNetwork` for `arm64-v8a`, which is every module an Android app links,
 the network backend included, then configures once
-more with no NDK named, which exercises the newest-installed path. The two
-Windows ARM64 lanes pass `-DEACP_BUILD_WEBVIEW=OFF`: the WebView example apps
+more with no NDK named, which exercises the newest-installed path. A web lane
+on Ubuntu builds the Emscripten target ([Web.md](Web.md)) with emsdk at a
+pinned release and runs its suite under node 26, for JSPI, and in the image's
+headless Chrome, whose WebGPU there is its own SwiftShader adapter, every
+windowed gallery demo included; a step
+before the tests fails the lane when the page got no device, since the GPU
+cases would otherwise self-skip, and the three `GPUTests` groups that fail on
+SwiftShader alone (`Formats`, `PackedHalf`, `Intrinsics`) are excluded by
+name. It is the one lane built `Debug`: the app entries fail on what
+Emscripten's `ASSERTIONS` print, which an optimised web build leaves out. The
+two Windows ARM64 lanes pass `-DEACP_BUILD_WEBVIEW=OFF`: the WebView example apps
 run their npm installs inside configure, several times slower on the ARM
 runners, and the x64 lanes cover the WebView2 backend. The clang-cl lanes
 compile with the clang-cl inside Visual Studio (`VC\Tools\Llvm`, handed to
@@ -620,17 +869,23 @@ configures with `EACP_CI_BUILD=ON` and `CMAKE_COMPILE_WARNING_AS_ERROR=ON`, so
 a warning in any compiled target fails the lane — and the workflow sets
 `EACP_SHADER_WARNINGS_AS_ERRORS=1` for every step, so a shader compiler's
 warning fails it too, in the build-time shader tool and at run time alike
-(`Lib/eacp/GPU/README.md`, "Compile messages") — and builds `RelWithDebInfo`:
+(`Lib/eacp/GPU/README.md`, "Compile messages") — and all but the web one
+build `RelWithDebInfo`:
 the tests run optimized code, as a shipped build does, while the link-time
 optimization eacp's targets take under `Release` stays off — it roughly
 tripled the macOS and MSVC build steps for a few seconds of test time. The
 `NDEBUG`-only paths — the D3D12 debug layer, `Device::assertOwningThread`, the
 Android JNI local-reference check — are exercised by a local Debug build, not by CI.
 
-Every lane of the build matrix compiles through [ccache](https://ccache.dev)
-(`hendrikmuhs/ccache-action`, which installs it and keeps its directory in the
-Actions cache under one key per compiler and architecture; the two Linux Clang
-lanes compile identical objects and share one). A translation unit whose
+`.github/workflows/pages.yml` builds `web-gallery` `Release` with the web
+lane's emsdk on a push to `main` or a manual run, and deploys `<build>/web/`
+to GitHub Pages from `main` only.
+
+Every lane of the build matrix, and the web lane, compiles through
+[ccache](https://ccache.dev) (`hendrikmuhs/ccache-action`, which installs it
+and keeps its directory in the Actions cache under one key per compiler and
+architecture; the two Linux Clang lanes compile identical objects and share
+one, and the web lane's sees `em++` as its compiler). A translation unit whose
 preprocessed text, compiler and flags match an earlier run is restored rather
 than compiled, which is every third-party object on every run — glslang, Miro,
 NanoTest's generated registrations — and most of eacp's own on a change that
@@ -640,7 +895,10 @@ include files the compiler's own dependency output names rather than running
 the preprocessor a second time, so a miss costs the compile and nothing more.
 Each lane's cache is capped at 1 GB and trimmed after
 the build to what that build touched, so the nine stay inside the repository's
-10 GB. Two configure flags go with it: the Windows lanes pass
+10 GB. The web lane also caches what a build adds to Emscripten's own cache,
+the `emdawnwebgpu` port's sources and its library, about 3 MB keyed on the
+release; the rest of that cache is the sysroot the release ships prebuilt.
+Two configure flags go with ccache: the Windows lanes pass
 `-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded` (`/Z7`), because the default
 `/Zi` writes one PDB per target that every translation unit appends to, which
 no per-object cache can restore, and `EACP_PCH` stays off (see above). CPM's

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Buffer/RetainedInstances.h"
 #include "Buffer/StreamingBuffers.h"
 #include "Codegen/Codegen.h"
 #include "Codegen/ShaderWarmUp.h"

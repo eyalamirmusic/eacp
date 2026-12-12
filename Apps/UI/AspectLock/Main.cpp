@@ -1,5 +1,7 @@
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <string>
 
 // A ratio-locked canvas under a header and beside an inspector, neither of
@@ -26,6 +28,8 @@
 // the 16:9 window nearest to it, width winning as on a corner drag. The app
 // cannot put the window into a shape it would refuse the user.
 
+namespace AspectLockDemo
+{
 using namespace eacp;
 
 namespace
@@ -39,14 +43,13 @@ const auto lock = Graphics::AspectRatioLock {
 
 std::string sizeText(float width, float height)
 {
-    return std::to_string((int) width) + " x " + std::to_string((int) height);
+    return Strings::format("{} x {}", (int) width, (int) height);
 }
 
 std::string ratioText(float width, float height)
 {
     auto ratio = height > 0.f ? width / height : 0.f;
-    auto text = std::to_string(ratio);
-    return text.substr(0, text.find('.') + 4);
+    return Strings::format("{:.3f}", ratio);
 }
 
 struct Header final : UI::Component
@@ -61,8 +64,8 @@ struct Header final : UI::Component
 
     void paint(UI::Graphics& g) override
     {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::panel));
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::outline));
+        g.fillAll(getHostTheme().get(UI::ThemeKeys::panel));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::outline));
         g.fillRect(getLocalBounds().fromBottom(1.f));
     }
 
@@ -102,15 +105,15 @@ struct Canvas final : UI::Component
             g.drawLine({0.f, y}, {area.w, y});
         }
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::accentDim));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::accentDim));
         g.drawLine({0.f, 0.f}, {area.w, area.h});
         g.drawLine({area.w, 0.f}, {0.f, area.h});
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::accent));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::accent));
         g.drawRect(area, 2.f);
 
         g.setFontSize(28.f);
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::text));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::text));
         g.drawText("16 : 9", area, UI::Justification::Centred);
     }
 
@@ -153,8 +156,8 @@ struct Inspector final : UI::Component
 
     void paint(UI::Graphics& g) override
     {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::panel));
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::outline));
+        g.fillAll(getHostTheme().get(UI::ThemeKeys::panel));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::outline));
         g.fillRect(getLocalBounds().fromLeft(1.f));
     }
 
@@ -217,11 +220,6 @@ struct DemoRoot final : UI::Component
         addChildren({header, inspector, canvas});
     }
 
-    void paint(UI::Graphics& g) override
-    {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::background));
-    }
-
     void resized() override
     {
         auto area = getLocalBounds();
@@ -235,29 +233,15 @@ struct DemoRoot final : UI::Component
     Canvas canvas;
 };
 
-struct DemoHost final : UI::ComponentHost
-{
-    DemoHost()
-    {
-        setFontPointSize(13.f);
-        setRootComponent(root);
-    }
-
-    DemoRoot root;
-};
-
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 960 + (int) inspectorWidth;
-    options.height = 540 + (int) headerHeight;
-    options.minWidth = 480 + (int) inspectorWidth;
-    options.minHeight = 270 + (int) headerHeight;
-    options.title = "eacp UI - aspect lock under a header";
-    options.sizeConstraint = lock;
-    options.allowsFullScreen = false;
-
-    return options;
+    return {.title = "eacp UI - aspect lock under a header",
+            .width = 960 + (int) inspectorWidth,
+            .height = 540 + (int) headerHeight,
+            .minWidth = 480 + (int) inspectorWidth,
+            .minHeight = 270 + (int) headerHeight,
+            .sizeConstraint = lock,
+            .allowsFullScreen = false};
 }
 
 struct App
@@ -268,12 +252,13 @@ struct App
         { window.setSize(size); };
     }
 
-    DemoHost host;
+    UI::HostFor<DemoRoot> host {{.fontPointSize = 13.f}};
     Graphics::Window window {host, makeOptions()};
 };
 } // namespace
+} // namespace AspectLockDemo
 
-int main()
+EACP_DEMO(AspectLock)
 {
     return eacp::Apps::run<App>();
 }

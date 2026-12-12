@@ -33,28 +33,6 @@ constexpr auto threadCount = 300;
 constexpr auto targetSize = 4;
 constexpr auto pixelCount = targetSize * targetSize;
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace ControlFlowDeviceTests
-
-EACP_SHADER_VALUE(ControlFlowDeviceTests::QuadVertex, Float2)
-
-namespace ControlFlowDeviceTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 constexpr QuadVertex twoQuads[] = {
     {{-1.f, -1.f}},
     {{1.f, -1.f}},
@@ -428,77 +406,19 @@ struct VertexReturnShader final : ShaderProgram
     EACP_SHADER()
 };
 
-bool canTest()
-{
-    return Device::shared().isValid();
-}
-
-TextureDescriptor describeFloatTarget(bool depth)
-{
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::R32Float;
-    descriptor.renderTarget = true;
-    descriptor.depth = depth;
-    return descriptor;
-}
-
 RenderPipelineDescriptor describeFloatPipeline(bool depth)
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.sampleCount = 1;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::R32Float);
-    descriptor.depth = depth;
-    descriptor.depthCompare = DepthCompare::Less;
-    return descriptor;
+    return {.colorFormat = pixelFormatFor(TextureFormat::R32Float),
+            .sampleCount = 1,
+            .depth = depth,
+            .depthCompare = DepthCompare::Less};
 }
 
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-using FloatPixels = Array<float, pixelCount>;
-
-// One pass into a fresh R32Float target cleared to -1, read back.
-FloatPixels drawAndRead(bool depth, const std::function<void(RenderPass&)>& draw)
-{
-    auto target = Device::shared().makeTexture(describeFloatTarget(depth));
-    auto pixels = FloatPixels {};
-    auto view = FrameRunner {};
-
-    auto drawFrame = [&](Frame& frame)
-    {
-        {
-            auto descriptor = RenderPassDescriptor {};
-            descriptor.clearColor = {-1.f, 0.f, 0.f, 1.f};
-
-            auto pass = frame.beginPass(target, descriptor);
-            draw(pass);
-        }
-
-        frame.flush();
-        target.read(pixels.data());
-    };
-
-    view.draw = drawFrame;
-    view.setBounds({0.f, 0.f, (float) targetSize, (float) targetSize});
-    check(view.renderToImage(1.f).isValid());
-    return pixels;
-}
+using FloatPixels = Vector<float>;
 
 bool near(float value, float expected)
 {
-    return std::abs(value - expected) < 0.002f;
+    return Maths::nearlyEqual(value, expected, 0.002f);
 }
 
 // Whether every pixel is `left` in the columns below `split` and `right` in the
@@ -691,15 +611,20 @@ void checkReturnShape(
                 continue;
 
             if (wrong++ == 0)
-                firstWrong = "lane " + std::to_string(id) + ": before "
-                             + std::to_string(before[at]) + ", after "
-                             + std::to_string(after[at]) + ", expected after "
-                             + std::to_string(expected);
+                firstWrong = Strings::format(
+                    "lane {}: before {}, after {}, expected after {}",
+                    id,
+                    before[at],
+                    after[at],
+                    expected);
         }
 
         check(wrong == 0,
-              std::string(readback.name()) + ": " + std::to_string(wrong) + " of "
-                  + std::to_string(threadCount) + " lanes wrong; " + firstWrong,
+              Strings::format("{}: {} of {} lanes wrong; {}",
+                              readback.name(),
+                              wrong,
+                              threadCount,
+                              firstWrong),
               location);
     };
 
@@ -891,14 +816,14 @@ auto tNestedSwitch =
 
 auto tDiscard = test("ControlFlowDevice/discardedColumnsAreNotWritten") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = ColumnDiscardShader {};
     prepare(program, false);
 
     auto draw = [&](RenderPass& pass) { pass.draw(program); };
-    auto pixels = drawAndRead(false, draw);
+    auto pixels = drawIntoFloatTarget(targetSize, draw);
 
     for (auto i = 0; i < pixelCount; ++i)
     {
@@ -910,7 +835,7 @@ auto tDiscard = test("ControlFlowDevice/discardedColumnsAreNotWritten") = []
 
 auto tDiscardDepth = test("ControlFlowDevice/aDiscardedFragmentWritesNoDepth") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto nearer = ColumnDiscardShader {};
@@ -925,7 +850,7 @@ auto tDiscardDepth = test("ControlFlowDevice/aDiscardedFragmentWritesNoDepth") =
         pass.draw(farther);
     };
 
-    auto pixels = drawAndRead(true, draw);
+    auto pixels = drawIntoFloatTarget(targetSize, draw, true);
 
     for (auto i = 0; i < pixelCount; ++i)
     {
@@ -938,32 +863,32 @@ auto tDiscardDepth = test("ControlFlowDevice/aDiscardedFragmentWritesNoDepth") =
 auto tFragmentReturn =
     test("ControlFlowDevice/anEarlyFragmentReturnWritesItsChosenColour") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = EarlyFragmentShader {};
     prepare(program, false);
 
     auto draw = [&](RenderPass& pass) { pass.draw(program); };
-    check(isSplitAt(drawAndRead(false, draw), targetSize / 2, 0.75f, 0.5f));
+    check(isSplitAt(drawIntoFloatTarget(targetSize, draw), targetSize / 2, 0.75f, 0.5f));
 };
 
 auto tVertexSwitch = test("ControlFlowDevice/aVertexSwitchPlacesTheQuad") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = VertexSwitchShader {};
     prepare(program, false);
 
     auto draw = [&](RenderPass& pass) { pass.draw(program); };
-    check(isSplitAt(drawAndRead(false, draw), targetSize / 2, 1.f, -1.f));
+    check(isSplitAt(drawIntoFloatTarget(targetSize, draw), targetSize / 2, 1.f, -1.f));
 };
 
 auto tVertexReturn =
     test("ControlFlowDevice/anEarlyVertexReturnSkipsWhatFollows") = []
 {
-    if (!canTest())
+    if (!hasDevice())
         return;
 
     auto program = VertexReturnShader {};
@@ -971,6 +896,6 @@ auto tVertexReturn =
     program.prepare(describeFloatPipeline(false));
 
     auto draw = [&](RenderPass& pass) { pass.draw(program); };
-    check(isSplitAt(drawAndRead(false, draw), targetSize / 2, 1.f, 1.f));
+    check(isSplitAt(drawIntoFloatTarget(targetSize, draw), targetSize / 2, 1.f, 1.f));
 };
 } // namespace ControlFlowDeviceTests

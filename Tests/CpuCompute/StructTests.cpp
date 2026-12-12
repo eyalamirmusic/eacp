@@ -377,8 +377,7 @@ auto tVars = test("Struct/variablesAndPrivateArraysHoldStructs") = []
             auto expected = i < 3 ? chosenMass + (mass + 1.f) : chosenY + flags;
 
             check(output[i] == expected,
-                  "lane " + std::to_string(i) + ": " + std::to_string(output[i])
-                      + " against " + std::to_string(expected));
+                  Strings::format("lane {}: {} against {}", i, output[i], expected));
         }
     }
 };

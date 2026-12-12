@@ -55,28 +55,6 @@ constexpr auto samples = 4;
 // the resolved plane has to give back.
 constexpr auto quadDepth = 0.25f;
 
-struct QuadVertex
-{
-    float position[2];
-};
-
-// The same thing with texture coordinates, for the pass that reads the depth
-// buffer of the pass before it.
-struct UvVertex
-{
-    float position[2];
-    float uv[2];
-};
-} // namespace
-} // namespace MultisampledTargetTests
-
-EACP_SHADER_VALUE(MultisampledTargetTests::QuadVertex, Float2)
-EACP_SHADER_VALUE(MultisampledTargetTests::UvVertex, Float2)
-
-namespace MultisampledTargetTests
-{
-namespace
-{
 // A right triangle whose hypotenuse runs corner to corner, offset by a quarter
 // of the frame so the edge misses every pixel centre: a diagonal passing exactly
 // through them makes the single-sampled control depend on a rasterizer's
@@ -85,16 +63,6 @@ constexpr QuadVertex diagonal[] = {
     {{-1.f, -1.f}},
     {{0.75f, -1.f}},
     {{-1.f, 0.75f}},
-};
-
-// Counter-clockwise in clip space - the space setPosition writes, with y up.
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
 };
 
 constexpr QuadVertex leftHalf[] = {
@@ -123,18 +91,9 @@ struct FlatShader final : ShaderProgram
     EACP_SHADER(color)
 };
 
-constexpr UvVertex fullUvQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
 // The left half only, so the right half of the depth buffer keeps its clear and
 // a read can tell "the sample worked" from "everything reads the same".
-constexpr UvVertex leftUvHalf[] = {
+constexpr TexturedQuadVertex leftUvHalf[] = {
     {{-1.f, -1.f}, {0.f, 1.f}},
     {{0.f, -1.f}, {0.5f, 1.f}},
     {{-1.f, 1.f}, {0.f, 0.f}},
@@ -150,7 +109,7 @@ struct DepthQuadShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&UvVertex::position);
+        auto position = vertexInput(&TexturedQuadVertex::position);
 
         setPosition(float4(position, quadDepth, 1.f));
         setFragment(float4(color, 1.f));
@@ -169,8 +128,8 @@ struct DepthCopyShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&UvVertex::position);
-        auto uv = vertexInput(&UvVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
 
@@ -186,14 +145,12 @@ struct DepthCopyShader final : ShaderProgram
 
 TextureDescriptor describeTarget(int sampleCount, bool withStencil = false)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::RGBA8Unorm;
-    descriptor.renderTarget = true;
-    descriptor.sampleCount = sampleCount;
-    descriptor.stencil = withStencil;
-    return descriptor;
+    return {.width = targetSize,
+            .height = targetSize,
+            .format = TextureFormat::RGBA8Unorm,
+            .renderTarget = true,
+            .stencil = withStencil,
+            .sampleCount = sampleCount};
 }
 
 TextureDescriptor describeSampleableTarget(int sampleCount)
@@ -205,12 +162,10 @@ TextureDescriptor describeSampleableTarget(int sampleCount)
 
 TextureDescriptor describeFloatTarget()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::R32Float;
-    descriptor.renderTarget = true;
-    return descriptor;
+    return {.width = targetSize,
+            .height = targetSize,
+            .format = TextureFormat::R32Float,
+            .renderTarget = true};
 }
 
 constexpr auto pixelBytes = targetSize * targetSize * 4;
@@ -234,9 +189,9 @@ struct EdgeView final : GPUView
     {
         setSampleCount(1);
 
-        auto descriptor = RenderPipelineDescriptor {};
-        descriptor.sampleCount = sampleCount;
-        descriptor.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
+        auto descriptor = RenderPipelineDescriptor {
+            .colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm),
+            .sampleCount = sampleCount};
 
         triangle.color = Array {1.f, 1.f, 1.f, 1.f};
         triangle.setVertices(diagonal);
@@ -272,10 +227,10 @@ struct SuspendedView final : GPUView
     {
         setSampleCount(1);
 
-        auto basePipeline = RenderPipelineDescriptor {};
-        basePipeline.sampleCount = samples;
-        basePipeline.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
-        basePipeline.stencil = true;
+        auto basePipeline = RenderPipelineDescriptor {
+            .colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm),
+            .sampleCount = samples,
+            .stencil = true};
 
         // Blue over the whole frame, and no stencil of its own: what stamps the
         // plane is the left-half draw below, so that the two halves differ in
@@ -357,20 +312,20 @@ struct DepthSampleView final : GPUView
     {
         setSampleCount(1);
 
-        auto scenePipeline = RenderPipelineDescriptor {};
-        scenePipeline.sampleCount = sampleCount;
-        scenePipeline.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm);
-        scenePipeline.depth = true;
+        auto scenePipeline = RenderPipelineDescriptor {
+            .colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm),
+            .sampleCount = sampleCount,
+            .depth = true};
 
         quad.color = Array {1.f, 0.f, 0.f};
         quad.setVertices(leftUvHalf);
         quad.prepare(scenePipeline);
 
-        auto copyPipeline = RenderPipelineDescriptor {};
-        copyPipeline.sampleCount = 1;
-        copyPipeline.colorFormat = pixelFormatFor(TextureFormat::R32Float);
+        auto copyPipeline = RenderPipelineDescriptor {
+            .colorFormat = pixelFormatFor(TextureFormat::R32Float),
+            .sampleCount = 1};
 
-        reader.setVertices(fullUvQuad);
+        reader.setVertices(fullTexturedQuad);
         reader.sceneDepth = scene;
         reader.prepare(copyPipeline);
     }
@@ -601,7 +556,8 @@ auto tSuspensionKeepsColourAndStencil =
 auto tDepthResolvesForSampling =
     test("MultisampledTarget/theDepthPlaneResolvesForSampling") = []
 {
-    if (!supportsMultisampling())
+    if (!supportsMultisampling()
+        || !Device::shared().supportsMultisampledSampleableDepth())
         return;
 
     auto view = DepthSampleView {samples};
@@ -615,8 +571,8 @@ auto tDepthResolvesForSampling =
     const auto covered = view.depths[(targetSize / 2) * targetSize + 1];
     const auto empty = view.depths[(targetSize / 2) * targetSize + targetSize - 2];
 
-    check(std::abs(covered - quadDepth) < 0.01f);
-    check(std::abs(empty - 1.f) < 0.01f);
+    check(Maths::nearlyEqual(covered, quadDepth, 0.01f));
+    check(Maths::nearlyEqual(empty, 1.f, 0.01f));
 };
 
 // The control that says the number above is the multisampled path's rather than
@@ -639,7 +595,7 @@ auto tSingleSampledDepthReadsTheSame =
     const auto covered = view.depths[(targetSize / 2) * targetSize + 1];
     const auto empty = view.depths[(targetSize / 2) * targetSize + targetSize - 2];
 
-    check(std::abs(covered - quadDepth) < 0.01f);
-    check(std::abs(empty - 1.f) < 0.01f);
+    check(Maths::nearlyEqual(covered, quadDepth, 0.01f));
+    check(Maths::nearlyEqual(empty, 1.f, 0.01f));
 };
 } // namespace MultisampledTargetTests

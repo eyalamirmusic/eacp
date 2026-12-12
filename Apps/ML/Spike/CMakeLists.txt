@@ -1,5 +1,5 @@
 add_executable(MLSpike Spike.mm)
-target_link_libraries(MLSpike PRIVATE eacp-core
+target_link_libraries(MLSpike PRIVATE eacp-ml
         "-framework CoreML" "-framework CoreVideo" "-framework IOSurface"
         "-framework Accelerate")
 

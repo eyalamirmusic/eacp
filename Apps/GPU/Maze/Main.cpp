@@ -1,9 +1,12 @@
 #include <eacp/GPU/GPU.h>
-#include <algorithm>
-#include <array>
-#include <cmath>
-#include <cstdio>
 
+#include <Gallery/Demo.h>
+
+#include <algorithm>
+#include <cmath>
+
+namespace MazeDemo
+{
 using namespace eacp;
 using namespace GPU;
 using namespace Maths;
@@ -76,12 +79,6 @@ int wallTile(char cell)
     }
 }
 
-std::uint32_t rgb(int r, int g, int b)
-{
-    return 0xff000000u | (std::uint32_t) b << 16 | (std::uint32_t) g << 8
-           | (std::uint32_t) r;
-}
-
 // Deterministic per-cell variation so bricks and planks don't look flat.
 std::uint32_t hash2(int x, int y)
 {
@@ -104,10 +101,10 @@ std::uint32_t brickPixel(int x, int y)
     auto shifted = (x + (row % 2) * brickWidth / 2) % tileSize;
 
     if (y % brickHeight < 2 || shifted % brickWidth < 2)
-        return rgb(110, 104, 100);
+        return Graphics::packRgba8(110, 104, 100);
 
     auto tone = vary(0, shifted / brickWidth, row, 14);
-    return rgb(165 + tone, 58 + tone / 2, 45 + tone / 2);
+    return Graphics::packRgba8(165 + tone, 58 + tone / 2, 45 + tone / 2);
 }
 
 std::uint32_t stonePixel(int x, int y)
@@ -115,10 +112,10 @@ std::uint32_t stonePixel(int x, int y)
     constexpr auto blockSize = 16;
 
     if (x % blockSize == 0 || y % blockSize == 0)
-        return rgb(58, 60, 64);
+        return Graphics::packRgba8(58, 60, 64);
 
     auto tone = vary(0, x / blockSize, y / blockSize, 16);
-    return rgb(128 + tone, 130 + tone, 134 + tone);
+    return Graphics::packRgba8(128 + tone, 130 + tone, 134 + tone);
 }
 
 std::uint32_t plankPixel(int x, int y)
@@ -126,11 +123,11 @@ std::uint32_t plankPixel(int x, int y)
     constexpr auto plankWidth = 16;
 
     if (x % plankWidth == 0)
-        return rgb(62, 40, 24);
+        return Graphics::packRgba8(62, 40, 24);
 
     auto plank = x / plankWidth;
     auto tone = vary(0, plank, 0, 12) + vary(0, plank, y / 3, 6);
-    return rgb(140 + tone, 92 + tone / 2, 52 + tone / 3);
+    return Graphics::packRgba8(140 + tone, 92 + tone / 2, 52 + tone / 3);
 }
 
 std::uint32_t tilePixel(int tile, int x, int y)
@@ -144,9 +141,9 @@ std::uint32_t tilePixel(int tile, int x, int y)
         case plankTile:
             return plankPixel(x, y);
         case floorTile:
-            return rgb(96, 92, 86);
+            return Graphics::packRgba8(96, 92, 86);
         default:
-            return rgb(56, 58, 64);
+            return Graphics::packRgba8(56, 58, 64);
     }
 }
 
@@ -203,8 +200,7 @@ void addQuad(MazeMesh& mesh,
     mesh.vertices.add(c);
     mesh.vertices.add(d);
 
-    mesh.indices.getVector().insert(
-        mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+    mesh.indices.add({base, base + 1, base + 2, base, base + 2, base + 3});
 }
 
 // One unit-square wall face per solid cell edge that borders a walkable cell.
@@ -419,16 +415,10 @@ struct MazeView final : GPUView
 
         lastTitleTime = time.time;
 
-        auto title = std::array<char, 160> {};
-        auto name = input->backendName();
-        std::snprintf(title.data(),
-                      title.size(),
-                      "Maze - input: %.*s - last key to frame: %.2f ms",
-                      (int) name.size(),
-                      name.data(),
-                      lastKeyAge * 1000.0);
-
-        window->setTitle(title.data());
+        window->setTitle(
+            Strings::format("Maze - input: {} - last key to frame: {:.2f} ms",
+                            input->backendName(),
+                            lastKeyAge * 1000.0));
     }
 
     // Axes resolve separately so a blocked diagonal slides along the wall
@@ -503,18 +493,13 @@ struct MyApp
     }
 
     MazeView maze;
-    Graphics::Window window {maze, options()};
+    Graphics::Window window {maze, {.title = "Maze"}};
     Graphics::GameInput input {window};
-
-    static Graphics::WindowOptions options()
-    {
-        auto result = Graphics::WindowOptions {};
-        result.title = "Maze";
-        return result;
-    }
 };
 
-int main()
+} // namespace MazeDemo
+
+EACP_DEMO(Maze)
 {
     return eacp::Apps::run<MyApp>();
 }

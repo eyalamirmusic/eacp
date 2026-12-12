@@ -1,5 +1,8 @@
-#include <eacp/Core/App/Args.h>
 #include <eacp/UI/UI.h>
+
+#include <Gallery/Demo.h>
+#include <Gallery/HostSnapshot.h>
+#include <Gallery/HostStatsBar.h>
 
 #include <string>
 
@@ -21,6 +24,8 @@
 // Nowhere is a shadow drawn under the card that casts it, which is what lets a
 // translucent one show the page rather than its own shadow.
 
+namespace ShadowsDemo
+{
 using namespace eacp;
 
 namespace
@@ -57,10 +62,10 @@ struct Card final : UI::Component
             g.drawShadow({box, radius, offset, blur, spread});
         }
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::panel));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::panel));
         g.fillRoundedRect(box, radius);
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
         g.drawText(caption, box, UI::Justification::Centred);
     }
 
@@ -87,10 +92,10 @@ struct StackedCard final : UI::Component
             g.drawShadow({box, 10.f, {0.f, depth * depth}, depth * depth * 1.5f});
         }
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::panel));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::panel));
         g.fillRoundedRect(box, 10.f);
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
         g.drawText("stacked", box, UI::Justification::Centred);
     }
 };
@@ -103,45 +108,23 @@ struct InsetCard final : UI::Component
     {
         auto box = cardBox();
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::panel));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::panel));
         g.fillRoundedRect(box, 10.f);
 
         g.setColour(shadowColour);
         g.drawShadow({box, 10.f, {0.f, 3.f}, 10.f, 0.f, true});
 
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
         g.drawText("inset", box, UI::Justification::Centred);
     }
 };
 
-struct Label final : UI::Component
+std::string describeFrame(const UI::ComponentHost& host)
 {
-    void paint(UI::Graphics& g) override
-    {
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
-        g.drawText(text, getLocalBounds(), UI::Justification::Left);
-    }
-
-    std::string text;
-};
-
-struct Stats final : UI::Component
-{
-    void paint(UI::Graphics& g) override
-    {
-        if (host == nullptr)
-            return;
-
-        auto text = std::to_string(host->getLastComponentCount()) + " components   "
-                    + std::to_string(host->getLastClipChangeCount())
-                    + " clip changes";
-
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
-        g.drawText(text, getLocalBounds(), UI::Justification::Left);
-    }
-
-    UI::ComponentHost* host = nullptr;
-};
+    return Strings::format("{} components   {} clip changes",
+                           host.getLastComponentCount(),
+                           host.getLastClipChangeCount());
+}
 
 struct DemoRoot final : UI::Component
 {
@@ -149,11 +132,9 @@ struct DemoRoot final : UI::Component
     {
         auto row = [&](const char* text, auto& cards)
         {
-            auto label = OwningPointer<Label> {};
-            label.create();
-            label->text = text;
-            addAndMakeVisible(*label);
-            labels.add(std::move(label));
+            auto& label = labels.createNew(text);
+            label.setThemeColour(UI::ThemeKeys::dimText);
+            addAndMakeVisible(label);
 
             for (auto& card: cards)
                 addAndMakeVisible(*card);
@@ -164,7 +145,7 @@ struct DemoRoot final : UI::Component
             auto card = OwningPointer<Card> {};
             card.create();
             card->blur = blur;
-            card->caption = "blur " + std::to_string((int) blur);
+            card->caption = Strings::format("blur {}", (int) blur);
             blurs.add(std::move(card));
         }
 
@@ -174,7 +155,7 @@ struct DemoRoot final : UI::Component
             card.create();
             card->blur = 12.f;
             card->spread = spread;
-            card->caption = "spread " + std::to_string((int) spread);
+            card->caption = Strings::format("spread {}", (int) spread);
             spreads.add(std::move(card));
         }
 
@@ -184,13 +165,16 @@ struct DemoRoot final : UI::Component
             card.create();
             card->blur = 16.f;
             card->radius = radius;
-            card->caption = "radius " + std::to_string((int) radius);
+            card->caption = Strings::format("radius {}", (int) radius);
             radii.add(std::move(card));
         }
 
         row("A blur is a ramp as wide as itself", blurs);
         row("A spread is a bigger box", spreads);
         row("Rounded, at any radius", radii);
+
+        stats.describe = describeFrame;
+        stats.justification = UI::Justification::Left;
 
         addAndMakeVisible(stacked);
         addAndMakeVisible(inset);
@@ -229,82 +213,33 @@ struct DemoRoot final : UI::Component
         stats.setBounds({margin + spill, getHeight() - 26.f, 400.f, 18.f});
     }
 
-    void paint(UI::Graphics& g) override
-    {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::background));
-    }
-
-    Vector<OwningPointer<Label>> labels;
+    OwnedVector<UI::Label> labels;
     Vector<OwningPointer<Card>> blurs;
     Vector<OwningPointer<Card>> spreads;
     Vector<OwningPointer<Card>> radii;
     StackedCard stacked;
     InsetCard inset;
-    Stats stats;
-};
-
-struct DemoHost final : UI::ComponentHost
-{
-    DemoHost()
-    {
-        setFontPointSize(13.f);
-        root.stats.host = this;
-        setRootComponent(root);
-    }
-
-    DemoRoot root;
+    Gallery::HostStatsBar stats;
 };
 
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 1250;
-    options.height = 880;
-    options.title = "eacp UI — shadows";
-    options.minWidth = 480;
-    options.minHeight = 320;
-
-    return options;
-}
-
-// The same tree rendered to a file with no window, which is how the picture is
-// looked at on a machine with nobody at the screen.
-int snapshot(const FilePath& path)
-{
-    auto host = DemoHost {};
-    host.setBounds({0.f, 0.f, 1250.f, 880.f});
-    host.resized();
-
-    // Twice: the footer reads the last frame's figures, and with no event loop
-    // to answer its own repaint it has to be asked by hand.
-    host.renderToImage(host.backingScale());
-    host.root.stats.repaint();
-
-    auto image = host.renderToImage(host.backingScale());
-
-    if (!image.isValid())
-        return 1;
-
-    image.save(path);
-
-    return 0;
+    return {.title = "eacp UI — shadows",
+            .width = 1250,
+            .height = 880,
+            .minWidth = 480,
+            .minHeight = 320};
 }
 } // namespace
+} // namespace ShadowsDemo
 
-int main(int argc, char** argv)
+EACP_DEMO(Shadows)
 {
-    auto snapshotPath = FilePath {};
-
-    auto cli = Args::Parser {"Shadows", "Shadows in the component tier."};
-    cli.positional(snapshotPath,
-                   "snapshot",
-                   "render one frame to this PNG and exit, with no window");
-
-    if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
-        return *code;
-
-    if (!snapshotPath.empty())
-        return snapshot(snapshotPath);
-
-    return Graphics::runWindowedApp<DemoHost>(makeOptions());
+    return Gallery::runOrSnapshot<UI::HostFor<DemoRoot>>(
+        argc,
+        argv,
+        "Shadows",
+        "Shadows in the component tier.",
+        makeOptions(),
+        UI::HostOptions {.fontPointSize = 13.f});
 }

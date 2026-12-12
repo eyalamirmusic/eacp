@@ -8,7 +8,7 @@ const char* defaultMonospaceFamily()
 {
     if constexpr (Platform::isWindows())
         return "Consolas";
-    else if constexpr (Platform::isLinux())
+    else if constexpr (Platform::isLinux() || Platform::isWeb())
         return "DejaVu Sans Mono";
     else if constexpr (Platform::isAndroid())
         return "monospace";

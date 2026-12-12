@@ -80,8 +80,8 @@ auto tMultipleLines = test("Tcp/streamsManyLinesOverOneConnection") = []
     auto ok = true;
     for (auto i = 0; i < lines; ++i)
     {
-        client.send("line" + std::to_string(i) + "\n");
-        ok = ok && client.receiveLine() == "line" + std::to_string(i) + "!";
+        client.send(eacp::Strings::format("line{}\n", i));
+        ok = ok && client.receiveLine() == eacp::Strings::format("line{}!", i);
     }
 
     server.join();
@@ -311,12 +311,13 @@ auto tManyConnections = test("Tcp/listenerServesManyConnections") = []
     for (auto i = 0; i < clients; ++i)
     {
         connections.add(dial(listener));
-        connections.back().send("c" + std::to_string(i) + "\n");
+        connections.back().send(eacp::Strings::format("c{}\n", i));
     }
 
     auto ok = true;
     for (auto i = 0; i < clients; ++i)
-        ok = ok && connections[i].receiveLine() == "c" + std::to_string(i) + "-ack";
+        ok = ok
+             && connections[i].receiveLine() == eacp::Strings::format("c{}-ack", i);
 
     server.join();
     check(ok);
@@ -601,7 +602,7 @@ auto tTcpInterruptWakesAccept = test("Tcp/interruptWakesABlockedAccept") = []
 auto tTcpInterruptWakesReceive = test("Tcp/interruptWakesABlockedReceive") = []
 {
     auto listener = Listener::bind(0, testTimeouts());
-    auto stalled = StallGate();
+    auto stalled = Gate();
 
     auto holdSilently = [&]
     {
@@ -646,7 +647,7 @@ auto tTcpInterruptWakesReceive = test("Tcp/interruptWakesABlockedReceive") = []
     check(ended.load());
     check(!timedOut.load());
 
-    stalled.release();
+    stalled.open();
     server.join();
 };
 
@@ -654,7 +655,7 @@ auto tIdleReceiveTimesOut =
     test("Tcp/receiveTimesOutWithTimeoutErrorWhenPeerIsIdle") = []
 {
     auto listener = Listener::bind(0, testTimeouts());
-    auto stalled = StallGate();
+    auto stalled = Gate();
 
     // Server holds the connection open but sends nothing, until the client has
     // had its timeout.
@@ -679,7 +680,7 @@ auto tIdleReceiveTimesOut =
         timedOut = true;
     }
 
-    stalled.release();
+    stalled.open();
     server.join();
     check(timedOut);
 };

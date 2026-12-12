@@ -19,19 +19,6 @@ namespace ShaderBlendTests
 {
 namespace
 {
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace ShaderBlendTests
-
-EACP_SHADER_VALUE(ShaderBlendTests::QuadVertex, Float2)
-
-namespace ShaderBlendTests
-{
-namespace
-{
 constexpr QuadVertex fullScreenTriangle[] = {
     {{-1.f, -1.f}}, {{3.f, -1.f}}, {{-1.f, 3.f}}};
 
@@ -81,7 +68,7 @@ struct BlendView final : GPUView
 
 bool isNear(float value, float target, float tolerance = 0.06f)
 {
-    return std::abs(value - target) <= tolerance;
+    return Maths::nearlyEqual(value, target, tolerance);
 }
 } // namespace
 

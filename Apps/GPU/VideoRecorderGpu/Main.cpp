@@ -2,9 +2,13 @@
 #include <eacp/GPU/GPU.h>
 #include <eacp/Video/VideoRecorder.h>
 
+#include <Gallery/Demo.h>
+
 #include <cmath>
 #include <string>
 
+namespace VideoRecorderGpuDemo
+{
 using namespace eacp;
 using namespace GPU;
 
@@ -112,14 +116,7 @@ struct App
     SpinView view;
     Video::VideoRecorder recorder;
 
-    Graphics::WindowOptions options = []
-    {
-        auto o = Graphics::WindowOptions();
-        o.width = 240;
-        o.height = 160;
-        return o;
-    }();
-    Graphics::Window window {view, options};
+    Graphics::Window window {view, {.width = 240, .height = 160}};
 
     bool started = false;
     bool stopping = false;
@@ -129,7 +126,9 @@ struct App
     Threads::DisplayLink link {[this](Threads::FrameTime time) { tick(time); }};
 };
 
-int main()
+} // namespace VideoRecorderGpuDemo
+
+EACP_DEMO(VideoRecorderGpu)
 {
     return eacp::Apps::run<App>();
 }

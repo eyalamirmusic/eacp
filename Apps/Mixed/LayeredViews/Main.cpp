@@ -3,6 +3,10 @@
 
 #include <cmath>
 
+#include <Gallery/Demo.h>
+
+namespace LayeredViewsDemo
+{
 using namespace eacp;
 using namespace eacp::Graphics;
 
@@ -22,9 +26,12 @@ struct GpuVertex
     Maths::Vec2 position;
     GpuRGB color;
 };
+} // namespace LayeredViewsDemo
 
-EACP_SHADER_VALUE(GpuRGB, Float3)
+EACP_SHADER_VALUE(LayeredViewsDemo::GpuRGB, Float3)
 
+namespace LayeredViewsDemo
+{
 namespace
 {
 using namespace eacp::GPU;
@@ -115,17 +122,11 @@ struct PrimitiveSurface final : View
         auto delta = static_cast<float>(time.delta);
         phase += waveSpeed * delta;
 
-        auto living = Vector<Ripple> {};
-
         for (auto& ripple: ripples)
-        {
             ripple.radius += rippleSpeed * delta;
 
-            if (ripple.radius < maxRippleRadius)
-                living.add(ripple);
-        }
-
-        ripples = living;
+        ripples.eraseIf([](const Ripple& ripple)
+                        { return ripple.radius >= maxRippleRadius; });
         repaint();
     }
 
@@ -302,11 +303,7 @@ struct Panel : View
             bounds.withPosition(mouse.x - dragOffset.x, mouse.y - dragOffset.y));
     }
 
-    void mouseUp(const MouseEvent&) override
-    {
-        if (onRaise)
-            onRaise();
-    }
+    void mouseUp(const MouseEvent&) override { onRaise(); }
 
     void resized() override
     {
@@ -333,7 +330,7 @@ struct Panel : View
         layoutOverlay(content);
     }
 
-    std::function<void()> onRaise;
+    std::function<void()> onRaise = [] {};
 
 protected:
     static constexpr float titleHeight = 28.0f;
@@ -533,17 +530,16 @@ struct LayeredRoot final : View
 
 WindowOptions windowOptions()
 {
-    auto opts = WindowOptions {};
-    opts.width = 1100;
-    opts.height = 760;
-    opts.minWidth = 720;
-    opts.minHeight = 520;
-    opts.title = "Layered Views — Primitives · GPU · WebView";
-    opts.backgroundColor = Color {0.04f, 0.045f, 0.06f};
-    return opts;
+    return {.title = "Layered Views — Primitives · GPU · WebView",
+            .width = 1100,
+            .height = 760,
+            .minWidth = 720,
+            .minHeight = 520,
+            .backgroundColor = Color {0.04f, 0.045f, 0.06f}};
 }
+} // namespace LayeredViewsDemo
 
-int main()
+EACP_DEMO(LayeredViews)
 {
     return Graphics::runWindowedApp<LayeredRoot>(windowOptions());
 }

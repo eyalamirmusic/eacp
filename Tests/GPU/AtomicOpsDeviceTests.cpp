@@ -501,13 +501,8 @@ struct HistogramKernel final : ComputeProgram
 
 bool isPermutationFrom(Vector<std::uint32_t> values, std::uint32_t first)
 {
-    std::sort(values.begin(), values.end());
-
-    for (auto i = 0; i < values.size(); ++i)
-        if (values[i] != first + (std::uint32_t) i)
-            return false;
-
-    return true;
+    EA::Vectors::sort(values);
+    return values == ramp(values.size(), first, 1u);
 }
 } // namespace
 

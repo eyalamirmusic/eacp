@@ -2,6 +2,7 @@
 
 #include <NanoTest/NanoTest.h>
 
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/GPU/Codegen/PackedScalars.h>
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
 
@@ -137,10 +138,10 @@ void expectRun(const Run& run,
             scaled < (std::uint32_t) threadCount ? inputAt((int) scaled) : 0.f;
 
         check(run.output[at] == (expected.flip ? -value : value),
-              "output " + std::to_string(index),
+              Strings::concat("output ", index),
               where);
-        check(run.indices[at] == scaled, "index " + std::to_string(index), where);
-        check(run.strided[at] == read, "strided " + std::to_string(index), where);
+        check(run.indices[at] == scaled, Strings::concat("index ", index), where);
+        check(run.strided[at] == read, Strings::concat("strided ", index), where);
     }
 }
 
@@ -153,11 +154,6 @@ std::string refusalOf(OverrideKernel& kernel, const OverrideValues& values)
     check(!executor.dispatch(run.bindings, threadCount), "nothing runs");
     check(run.output[0] == sentinel);
     return executor.reason();
-}
-
-bool contains(const std::string& text, std::string_view part)
-{
-    return text.find(part) != std::string::npos;
 }
 
 auto tDefaults = test("Override/defaultsApplyWhereNoValueIsGiven") = []
@@ -224,19 +220,21 @@ auto tRefused = test("Override/valuesTheKernelRefusesLeaveNoPlan") = []
     auto kernel = OverrideKernel {};
     const auto withStride = [] { return OverrideValues {}.set("stride", 1u); };
 
-    check(contains(refusalOf(kernel, OverrideValues {}), "\"stride\" (UInt)"));
-    check(contains(refusalOf(kernel, withStride().set("gian", 1.f)),
-                   "no override named \"gian\""));
-    check(contains(refusalOf(kernel, withStride().set("gain", 1)),
-                   "\"gain\" (Float)"));
-    check(contains(refusalOf(kernel, withStride().set("flip", 1.f)),
-                   "\"flip\" (Bool)"));
-    check(contains(refusalOf(kernel, withStride().set("bias", true)),
-                   "\"bias\" (Int)"));
-    check(contains(refusalOf(kernel, OverrideValues {}.set("stride", -2)),
-                   "negative"));
-    check(contains(refusalOf(kernel, withStride().set("step", 1e6f)), "f16 range"));
-    check(contains(
+    check(Strings::contains(refusalOf(kernel, OverrideValues {}),
+                            "\"stride\" (UInt)"));
+    check(Strings::contains(refusalOf(kernel, withStride().set("gian", 1.f)),
+                            "no override named \"gian\""));
+    check(Strings::contains(refusalOf(kernel, withStride().set("gain", 1)),
+                            "\"gain\" (Float)"));
+    check(Strings::contains(refusalOf(kernel, withStride().set("flip", 1.f)),
+                            "\"flip\" (Bool)"));
+    check(Strings::contains(refusalOf(kernel, withStride().set("bias", true)),
+                            "\"bias\" (Int)"));
+    check(Strings::contains(refusalOf(kernel, OverrideValues {}.set("stride", -2)),
+                            "negative"));
+    check(Strings::contains(refusalOf(kernel, withStride().set("step", 1e6f)),
+                            "f16 range"));
+    check(Strings::contains(
         refusalOf(kernel,
                   withStride().set("gain", std::numeric_limits<float>::infinity())),
         "not finite"));
@@ -244,7 +242,8 @@ auto tRefused = test("Override/valuesTheKernelRefusesLeaveNoPlan") = []
     auto plain = PlainKernel {};
     auto executor =
         Executor {plain, withValues(OverrideValues {}.set("anything", 1.f))};
-    check(!executor.isValid() && contains(executor.reason(), "\"anything\""),
+    check(!executor.isValid()
+              && Strings::contains(executor.reason(), "\"anything\""),
           executor.reason());
 };
 

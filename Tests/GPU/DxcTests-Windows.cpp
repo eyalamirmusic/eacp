@@ -1,4 +1,7 @@
+#include "../Pixels.h"
+#include "Buffers.h"
 #include "Common.h"
+#include "DxcCommon.h"
 
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Files.h>
@@ -16,16 +19,6 @@
 using namespace nano;
 using namespace eacp;
 using namespace eacp::GPU;
-
-namespace DxcTests
-{
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace DxcTests
-
-EACP_SHADER_VALUE(DxcTests::QuadVertex, Float2)
 
 namespace DxcTests
 {
@@ -123,18 +116,6 @@ struct FlatView final : GPUView
     FlatShader shader;
 };
 
-struct RestoreOptions
-{
-    RestoreOptions()
-        : saved(Dxc::getOptions())
-    {
-    }
-
-    ~RestoreOptions() { Dxc::setOptions(saved); }
-
-    Dxc::Options saved;
-};
-
 bool wantsTheRelease()
 {
     return getEnvFlag("EACP_TEST_DXC");
@@ -142,15 +123,9 @@ bool wantsTheRelease()
 
 bool kernelComputesSquares()
 {
-    auto values = Vector<float> {};
-
-    for (auto i = 0; i < elementCount; ++i)
-        values.add(static_cast<float>(i) * 0.5f);
-
-    constexpr auto byteCount = static_cast<int>(sizeof(float)) * elementCount;
-    auto& device = Device::shared();
-    auto input = Buffer {device, values.data(), byteCount, BufferUsage::Storage};
-    auto output = device.makeBuffer(byteCount);
+    auto values = ramp(elementCount, 0.f, 0.5f);
+    auto input = storageBufferOf(values);
+    auto output = outputBuffer<float>(elementCount);
 
     auto kernel = SquareKernel {};
     kernel.input = input;
@@ -160,29 +135,15 @@ bool kernelComputesSquares()
     if (!kernel.isValid())
         return false;
 
-    auto commands = device.makeCommandBuffer();
+    dispatchAndWait(kernel, elementCount);
 
-    {
-        auto pass = commands.beginCompute();
-        pass.dispatch(kernel, elementCount);
-    }
-
-    commands.commit();
-
-    auto results = Vector<float> {};
-    results.resize(elementCount);
-    output.read(results.data(), byteCount);
+    auto results = readBack<float>(output, elementCount);
 
     for (auto i = 0; i < elementCount; ++i)
         if (results[i] != values[i] * values[i] + 1.0f)
             return false;
 
     return true;
-}
-
-bool isNear(float value, float target)
-{
-    return std::abs(value - target) <= 0.01f;
 }
 
 bool renderDrawsTheColour()
@@ -198,8 +159,8 @@ bool renderDrawsTheColour()
     if (!image.isValid())
         return false;
 
-    const auto pixel = image.at(8, 8);
-    return isNear(pixel.r, 0.25f) && isNear(pixel.g, 0.5f) && isNear(pixel.b, 0.75f);
+    return isNearColor(
+        image.at(8, 8), Graphics::Color {0.25f, 0.5f, 0.75f, 1.f}, 0.01f);
 }
 
 void enableWithLocator(std::function<FilePath()> locate)
@@ -227,7 +188,7 @@ bool enableTheRelease(Vector<std::string> arguments = Dxc::Options {}.arguments)
 
 auto tDefaultIsOff = test("Dxc/defaultOptionsLeaveItDisabled") = []
 {
-    auto restore = RestoreOptions {};
+    auto restore = RestoreDxcOptions {};
     Dxc::setOptions({});
 
     check(!Dxc::isEnabled());
@@ -240,7 +201,7 @@ auto tNothingToLoad = test("Dxc/anEmptyLocationFallsBackToFxc") = []
     if (!Device::shared().isValid())
         return;
 
-    auto restore = RestoreOptions {};
+    auto restore = RestoreDxcOptions {};
     auto calls = 0;
     enableWithLocator(
         [&calls]
@@ -270,24 +231,24 @@ auto tNothingToLoad = test("Dxc/anEmptyLocationFallsBackToFxc") = []
 
 auto tNoCompilerThere = test("Dxc/aFolderWithoutTheCompilerSaysWhichDll") = []
 {
-    auto restore = RestoreOptions {};
+    auto restore = RestoreDxcOptions {};
     enableWithLocator([] { return FilePath::tempDirectory(); });
 
     const auto status = Dxc::load();
     check(status.state == Dxc::State::failed);
     check(status.directory == FilePath::tempDirectory());
-    check(status.error.find("dxcompiler.dll") != std::string::npos);
+    check(contains(status.error, "dxcompiler.dll"));
     check(status.version.empty());
 };
 
 auto tThrowingLocator = test("Dxc/aLocatorThatThrowsKeepsItsMessage") = []
 {
-    auto restore = RestoreOptions {};
+    auto restore = RestoreDxcOptions {};
     enableWithLocator([]() -> FilePath { throw std::runtime_error {"no network"}; });
 
     const auto status = Dxc::load();
     check(status.state == Dxc::State::failed);
-    check(status.error.find("no network") != std::string::npos);
+    check(contains(status.error, "no network"));
 
     if (Device::shared().isValid())
         check(kernelComputesSquares());
@@ -295,7 +256,7 @@ auto tThrowingLocator = test("Dxc/aLocatorThatThrowsKeepsItsMessage") = []
 
 auto tNewOptionsLocateAgain = test("Dxc/settingOptionsAgainLocatesAgain") = []
 {
-    auto restore = RestoreOptions {};
+    auto restore = RestoreDxcOptions {};
     auto calls = 0;
     auto locate = [&calls]
     {
@@ -319,7 +280,7 @@ auto tRelease = test("Dxc/theReleaseCompilesKernelsAndPipelines") = []
     if (!wantsTheRelease() || !Device::shared().isValid())
         return;
 
-    auto restore = RestoreOptions {};
+    auto restore = RestoreDxcOptions {};
 
     if (!enableTheRelease())
         return;
@@ -343,7 +304,7 @@ auto tBrokenShader = test("Dxc/aShaderDxcRejectsLeavesTheLibraryInvalid") = []
     if (!wantsTheRelease() || !Device::shared().isValid())
         return;
 
-    auto restore = RestoreOptions {};
+    auto restore = RestoreDxcOptions {};
 
     if (!enableTheRelease())
         return;
@@ -366,7 +327,7 @@ auto tEqualityBranches = test("Dxc/anEqualityConditionCompilesWithoutAWarning") 
     if (!wantsTheRelease() || !Device::shared().isValid())
         return;
 
-    auto restore = RestoreOptions {};
+    auto restore = RestoreDxcOptions {};
 
     if (!enableTheRelease())
         return;
@@ -388,17 +349,8 @@ auto tArguments = test("Dxc/argumentsReachTheCompiler") = []
     if (!wantsTheRelease() || !Device::shared().isValid())
         return;
 
-    auto restore = RestoreOptions {};
-    auto source =
-        ShaderSource::hlsl("RWStructuredBuffer<uint> output : register(u0);\n"
-                           "[numthreads(64, 1, 1)]\n"
-                           "void computeMain(uint3 id : SV_DispatchThreadID)\n"
-                           "{\n"
-                           "#ifdef EACP_DXC_BREAK\n"
-                           "    undeclared[id.x] = 1;\n"
-                           "#endif\n"
-                           "    output[id.x] = id.x;\n"
-                           "}\n");
+    auto restore = RestoreDxcOptions {};
+    auto source = ShaderSource::hlsl(testShaderFile("Dxc/arguments.hlsl"));
     source.withCompute("computeMain");
 
     if (!enableTheRelease({"-O1"}))

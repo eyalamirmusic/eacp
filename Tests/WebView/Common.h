@@ -1,7 +1,10 @@
 #pragma once
 
+#include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/WebView/WebView.h>
 #include <NanoTest/NanoTest.h>
+
+#include <memory>
 #include <string>
 
 struct Message
@@ -26,3 +29,26 @@ constexpr auto firstNavigationTimeout = eacp::Time::MS {90000};
 
 // A round trip through an already-live page.
 constexpr auto webViewResultTimeout = eacp::Time::MS {10000};
+
+// Loads a page that posts a `ready` message once it is up, and waits for it.
+// The message comes after document-start injection, so a test can query the
+// page as soon as this returns.
+inline void loadUntilReady(eacp::Graphics::WebView& webView, const std::string& html)
+{
+    auto ready = std::make_shared<bool>(false);
+
+    webView.addScriptMessageHandler("ready",
+                                    [ready](const std::string&) { *ready = true; });
+    webView.loadHTML(html);
+
+    nano::check(eacp::Threads::runEventLoopUntil([ready] { return *ready; },
+                                                 firstNavigationTimeout),
+                "the page never posted ready");
+}
+
+// Runs a script in the live page and waits for its result, as a string.
+inline std::string evaluate(eacp::Graphics::WebView& webView,
+                            const std::string& script)
+{
+    return webView.callJS(script).waitFor(webViewResultTimeout);
+}

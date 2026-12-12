@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "CpuCrossCheck.h"
 
 #include <eacp/GPU/Codegen/ShaderEmitter.h>
@@ -88,25 +89,6 @@ struct CountReadKernel final : ComputeProgram
 
     EACP_SHADER(counts, output)
 };
-
-Buffer makeZeroed(int elements)
-{
-    auto zeros = Vector<std::uint32_t> {};
-    zeros.assign(elements, 0u);
-
-    return Buffer {Device::shared(),
-                   zeros.data(),
-                   (int) sizeof(std::uint32_t) * elements,
-                   BufferUsage::Storage};
-}
-
-Vector<float> readFloats(const Buffer& buffer, int elements)
-{
-    auto values = Vector<float> {};
-    values.resize(elements);
-    buffer.read(values.data(), (int) sizeof(float) * elements);
-    return values;
-}
 } // namespace
 
 // The property a lost update cannot fake. If two threads ever read the same
@@ -126,8 +108,7 @@ auto tTicketsArePermutation = test("Atomic/everyThreadGetsADistinctTicket") = []
              [&](const Readback& readback)
              {
                  const auto& values = readback.floats(kernel.tickets);
-                 auto seen = Vector<char> {};
-                 seen.assign(threadCount, 0);
+                 auto seen = filled(threadCount, char {0});
 
                  auto inRange = true;
 
@@ -207,11 +188,8 @@ auto tHistogramTotalsAreExact = test("Atomic/bucketCountsAreExact") = []
     if (!Device::shared().isValid())
         return;
 
-    auto counts = makeZeroed(bucketCount);
-    auto output = Buffer {Device::shared(),
-                          nullptr,
-                          sizeof(float) * bucketCount,
-                          BufferUsage::Storage};
+    auto counts = storageBufferOf(filled(bucketCount, 0u));
+    auto output = Device::shared().makeBuffer(sizeof(float) * bucketCount);
 
     auto histogram = HistogramKernel {};
     histogram.counts = counts;
@@ -239,7 +217,7 @@ auto tHistogramTotalsAreExact = test("Atomic/bucketCountsAreExact") = []
 
     commands.commit();
 
-    auto onGpu = readFloats(output, bucketCount);
+    auto onGpu = readBack<float>(output, bucketCount);
 
     expectHeights(onGpu, "gpu");
     expectAgreement(onCpu, onGpu);

@@ -22,6 +22,9 @@ through unchanged, and number parsing never reads `LC_NUMERIC`.
 - `capitalize(s)` / `uncapitalize(s)` — change the first character's case
 - `equalsCaseInsensitive(a, b)` — ASCII case-insensitive compare, allocation-free
 - `startsWithCaseInsensitive(text, prefix)` / `endsWithCaseInsensitive(text, suffix)`
+- `contains(text, part)` — substring test (`std::string_view::contains` is C++23)
+- `countOccurrences(text, part)` — non-overlapping matches, zero for an empty part
+- `asBytes(text)` — a string's bytes as `Span<const std::uint8_t>`, viewing it
 - `isAsciiDigit(c)` / `isAsciiLetter(c)` / `isAsciiAlphanumeric(c)` /
   `isAsciiSpace(c)` — ASCII character tests (space is ` \t\n\v\f\r`)
 - `split(text, delimiter, maximumParts)` / `join(parts, separator)` — empty pieces kept
@@ -38,7 +41,7 @@ through unchanged, and number parsing never reads `LC_NUMERIC`.
 - `tryParseInt` / `tryParseFloat` / `parseIntOr` / `parseFloatOr` — fixed-type
   forms of `tryParse`, as strict: no whitespace, sign `+` or trailing text
 - `tryParseWholeNumber(text, base)` — digits only, no sign, to a non-negative `int64_t`
-- Not here: `startsWith`/`endsWith`/`contains` — use `std::string_view`'s own
+- Not here: `startsWith`/`endsWith` — use `std::string_view`'s `starts_with`/`ends_with`
 
 UTF-8, all strict (overlongs, surrogates, past U+10FFFF and truncated sequences
 become U+FFFD, one per maximal subpart) and none failing:
@@ -88,7 +91,7 @@ become U+FFFD, one per maximal subpart) and none failing:
 ## Files — `Core/Utils/Files.h` (`eacp::Files`)
 
 - `readFile(path)` — whole file as a string
-- `writeFile(path, bytes)` — replace a file with bytes (text overload in #177)
+- `writeFile(path, bytes | text)` — replace a file
 - `writeFileAtomically(path, bytes | text)` — write to a sibling, then rename over
 - `appendFile(path, bytes | text)` — append to the end
 - `writeFileAt(path, offset, bytes)` — positional write, never truncates
@@ -156,7 +159,23 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `MS` — a millisecond count, the unit every eacp API takes; `MS + MS`, `MS * int64`
 - `sleep(MS)` / `sleepMS(int)` — block the calling thread
 - `Deadline(timeout)` — `expired()`, `remaining()`
-- In #177, pending: `sinceEpoch()`, `formatIso8601(MS)`
+- `waitUntil(condition, timeout, poll = 10 ms)` — sleep-poll `condition` off
+  the event loop until it holds or `timeout` passes; true if it held. For
+  worker threads, child processes and waits on another process (a child's
+  output, its exit, a file appearing); on the main thread with a loop to pump,
+  use `runEventLoopUntil`
+- `Stopwatch` — steady-clock `elapsedMilliseconds()` (fractional) since
+  construction or `restart()`, for benchmarks and timing logs
+- `millisecondsPerRun(warmups, runs, fn)` — mean milliseconds per call of `fn`
+  after untimed warm-up calls
+- `Samples` — repeated timings in milliseconds: `add`, `median`,
+  `percentile(fraction)` (interpolated), `minimum`, `maximum`, and `describe()`
+  ("40 samples, median 1.2 ms, p95 3.4 ms, max 5.6 ms"); a benchmark's
+  hand-rolled sort-and-index belongs here
+- `sinceEpoch()` — wall-clock `MS` since the Unix epoch, for timestamps that
+  leave the process
+- `formatIso8601(MS)` — UTC as ISO 8601 with milliseconds,
+  `2026-10-27T18:48:02.569Z`
 
 ## Encoding and archives — `Core/Utils/Base64.h`, `Core/Utils/Hash.h`, `Core/Utils/Zip.h`
 
@@ -181,7 +200,11 @@ become U+FFFD, one per maximal subpart) and none failing:
   hand; on X11, `X11Reply<T>` / `x11Reply(reply)` own an xcb reply, error or
   polled event and `x11EventAs<T>(event)` casts an event
   (`Graphics/Window/X11Connection-Linux.h`)
-- `Random` — `getNext(min, max)`, `get<T>(min, max)`, optional seed
+- `Random` — `getNext(min, max)`, `get<T>(min, max)` (integral `T`: max
+  inclusive), optional seed
+- `SeededNormal` (`SeededNormal.h`) — `next()`, standard normal floats from a
+  seed, the same sequence on every platform; never `std::normal_distribution`
+  where results must match across standard libraries
 - `Range<T>` — `start`/`length`, `end`, `contains`, `empty`
 - `FixedSizeAny<Size, Alignment>` (`FixedSizeAny.h`) — `std::any` with inline
   storage and no heap: `emplace<T>(args...)`, `get<T>()`, `holds<T>()`,
@@ -192,10 +215,18 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `getEnvFlag(name)` / `getEnvBool(name)` (`Environment.h`) — an environment
   switch through `Strings::tryParseBool` of the trimmed value; every `EACP_*`
   flag is read this way, never compared with `"1"` by hand
+- `ScopedEnv(name, value)` (`Environment.h`) — set a variable, or remove it with
+  `std::nullopt`, for a scope; what was there, unset included, comes back after
 - `Containers.h` — `Vector`, `OwnedVector`, `Array`, `Span`, `OwningPointer`
 - `Broadcaster.h` — `Broadcaster`, `Listener`
 - `Maths/` — `Vec`, `Mat4`, `Constants.h`; include `Maths/Maths.h` directly,
   `Core.h` does not
+- `Maths::nearlyEqual(a, b, allowed)` (`Maths/Constants.h`) — float or double
+  equality with slack, `|a - b| <= allowed` (default `Maths::tolerance`, 1e-5),
+  never true for a NaN; overloads take two `Vec`s or two `Mat4`s. Tests compare
+  floats through it, passing their own tolerance, never a local `isNear`/`approx`
+  or an inline `std::abs(a - b) < eps`. Both values and the tolerance share one
+  type: cast a float to double (or the reverse) when they are mixed
 
 ## App — `Core/App/`
 
@@ -215,8 +246,10 @@ become U+FFFD, one per maximal subpart) and none failing:
 ## Platform — `Core/Platform/Platform.h`
 
 - `isMac`, `isIOS`, `isApple`, `isWindows`, `isAndroid`, `isLinux`,
-  `isLinuxFamily`, `isPosix`, `name()` — compile-time OS checks
-- `architectureName()` — `"arm64"` or `"x64"`
+  `isLinuxFamily`, `isWeb`, `isPosix`, `name()` — compile-time OS checks
+- `hasThreads()` — whether a `Thread` can run a body (false on the web); ask
+  it, not `isWeb()`, before starting a thread
+- `architectureName()` — `"arm64"`, `"x64"` or `"wasm32"`
 - `isStandalone()` / `isDLL()` — app or plugin copy
 - `getAppName()`, `getCompanyName()`, `getAppVersion()` — from AppInfo
 - Not here: `isDebuggerAttached`
@@ -249,7 +282,8 @@ become U+FFFD, one per maximal subpart) and none failing:
   calling thread, true if it took
 - `ThreadPool` / `ThreadPool::shared()` (`ThreadPool.h`) — worker threads,
   `submit(work | PoolTask)`, `cancelPending`, `waitUntilIdle`, `stop`;
-  `ThreadPoolOptions::thread` is each thread's `ThreadOptions`, realtime included
+  `ThreadPoolOptions::thread` is each thread's `ThreadOptions`, realtime included;
+  without threads it runs its work on the main thread, one task per loop turn
 - `TaskGroup` (`ThreadPool.h`) — a pool's tasks waited on and cancelled together
 - `parallelFor(pool, itemCount, processRange(Range<int>), {.grainSize})`
   (`ThreadPool.h`) — contiguous ranges taken by whichever pool thread, or the
@@ -286,7 +320,8 @@ become U+FFFD, one per maximal subpart) and none failing:
 
 ## HTTP — `Network/HTTP/`, `Network/HTTPServer/` (`eacp::HTTP`)
 
-- `httpRequest(req)` / `Request::perform()` — blocking request
+- `httpRequest(req)` / `Request::perform()` — blocking request (on the web only
+  in an executable linking `eacp-core-nested-pump`; apps use the async calls)
 - `downloadFile(req, path)` — stream a response to a file, resumable
 - `asyncRequest` / `asyncDownload` (`HttpAsync.h`) — callback on the main thread
 - `Request::post`, `addFormField`, `addFileField`, `addFileBytes` — multipart body
@@ -307,12 +342,22 @@ become U+FFFD, one per maximal subpart) and none failing:
 
 ## Other networking — `Network/`
 
+The servers, `TCP` and `IPC` (here and under HTTP above) need
+`EACP_HAS_SOCKETS`, which the web lacks.
+
 - `WebSocket::Connection` — `send`, `sendBinary`, `close`, `Callbacks`
 - `WebSocket::Server` — `listen`, `send`, `broadcast`, `close`, `clientCount`
 - `TCP::Connection` / `TCP::Listener` — `connect`, `send`, `receiveLine`, `accept`
 - `IPC::Messenger` / `MessageServer` — named local message channel
 - `IPC::Lock` / `ScopedLock` — named cross-process lock
 - `OnlineResource` / `OnlineResources` — fetch-once files, registry
+
+## Colour — `Graphics/Primitives/Primitives.h` (`eacp::Graphics::Color`)
+
+- `fromRGBA8`, `fromARGB` / `toARGB`, `fromRGB` — 8-bit and packed hex forms
+- `fromHSV(hueDegrees, saturation, value, alpha)` — HSV, any hue angle
+- `luminance()` — Rec. 709 relative luminance, constexpr
+- `interpolatedWith`, `brighter`, `darker`, `withAlpha`
 
 ## Pixels — `Graphics/Image/ImageOps.h` (`eacp::Graphics`)
 
@@ -321,6 +366,11 @@ Built wherever `eacp-graphics` is (Linux and Android included, no
 
 - `unitToByte(value)` — a 0..1 float as a byte, rounded to nearest, clamped,
   NaN 0
+- `byteToUnit(byte)` — a byte as a 0..1 float, the inverse of `unitToByte`
+- `packRgba8(r, g, b, a = 255)` / `packRgba8(Color)` — one `RGBA8Unorm` texel
+  as the `uint32` a texture upload takes (red in the low byte), constexpr
+- `unpackRgba8(texel)` — the inverse: an `RGBA8Unorm` texel as a `Color`,
+  constexpr
 - `unpremultiplyChannel(channel, alpha)` — one premultiplied channel to
   straight, rounded to nearest, saturating at 255, 0 for alpha 0
 - `unpremultiplyRgba8(rgba, pixelCount)` — premultiplied RGBA8 to straight in

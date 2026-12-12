@@ -420,6 +420,50 @@ bool setExecutable(const FilePath& path)
     }
 }
 
+FilePath absolute(const FilePath& path)
+{
+    if (path.empty())
+        return {};
+
+    auto ec = std::error_code {};
+    auto result = std::filesystem::absolute(toStdPath(path), ec);
+
+    if (ec)
+        return {};
+
+    return FilePath {result};
+}
+
+FilePath canonical(const FilePath& path)
+{
+    if (path.empty())
+        return {};
+
+    auto ec = std::error_code {};
+    auto result = std::filesystem::canonical(toStdPath(path), ec);
+
+    if (ec)
+        return {};
+
+    return FilePath {result};
+}
+
+FilePath weaklyCanonical(const FilePath& path)
+{
+    auto absolutePath = absolute(path);
+
+    if (absolutePath.empty())
+        return {};
+
+    auto ec = std::error_code {};
+    auto result = std::filesystem::weakly_canonical(toStdPath(absolutePath), ec);
+
+    if (ec)
+        return {};
+
+    return FilePath {result};
+}
+
 FilePath readSymlink(const FilePath& path)
 {
     auto ec = std::error_code {};

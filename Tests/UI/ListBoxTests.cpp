@@ -59,24 +59,16 @@ struct ListBoxHarness
     ListBoxHarness()
     {
         host.setBounds({0.f, 0.f, 200.f, 100.f});
-        host.setRootComponent(root);
 
-        root.setBounds({0.f, 0.f, 200.f, 100.f});
-        root.addAndMakeVisible(list);
+        host.root.setBounds({0.f, 0.f, 200.f, 100.f});
+        host.root.addAndMakeVisible(list);
 
         list.setBounds({0.f, 0.f, 200.f, 100.f});
         list.setRowHeight(rowHeight);
         list.setModel(&model);
     }
 
-    void click(Point position, int clickCount = 1)
-    {
-        host.mouseDown(mouseAt(position, clickCount));
-        host.mouseUp(mouseAt(position, clickCount));
-    }
-
-    ComponentHost host;
-    Component root;
+    HostFor<Component> host;
     Model model;
     ListBox list;
 };
@@ -90,7 +82,7 @@ auto tListClickSelects = test("ListBox/clickingARowSelectsIt") = []
           "the count is read when the model is set");
     check(harness.list.getSelectedRow() == -1);
 
-    harness.click({50.f, 50.f});
+    click(harness.host, {50.f, 50.f});
 
     check(harness.list.getSelectedRow() == 2);
     check(harness.model.lastSelected == 2 && harness.model.selections == 1);
@@ -98,7 +90,7 @@ auto tListClickSelects = test("ListBox/clickingARowSelectsIt") = []
     // Past the last row of a short list is not a row.
     harness.model.rows = 2;
     harness.list.updateContent();
-    harness.click({50.f, 90.f});
+    click(harness.host, {50.f, 90.f});
 
     check(harness.list.getSelectedRow() == 1, "which is where the clamp left it");
     check(harness.model.selections == 1, "and the click selected nothing");
@@ -128,8 +120,8 @@ auto tListDoubleClick = test("ListBox/aSecondClickOnARowIsADoubleClick") = []
 {
     auto harness = ListBoxHarness {};
 
-    harness.click({50.f, 50.f});
-    harness.click({50.f, 50.f}, 2);
+    click(harness.host, {50.f, 50.f});
+    click(harness.host, {50.f, 50.f}, 2);
 
     check(harness.model.lastDoubleClicked == 2);
     check(harness.model.clicks == 2, "each press is a click as well");
@@ -141,13 +133,13 @@ auto tListRowClicked = test("ListBox/everyClickOnARowIsReported") = []
 {
     auto harness = ListBoxHarness {};
 
-    harness.click({50.f, 50.f});
+    click(harness.host, {50.f, 50.f});
 
     check(harness.model.clicks == 1 && harness.model.lastClicked == 2);
     check(harness.model.selectedWhenClicked == 2, "after the selection moved");
     check(harness.model.lastClickPosition == Point {50.f, 50.f});
 
-    harness.click({30.f, 55.f});
+    click(harness.host, {30.f, 55.f});
 
     check(harness.model.clicks == 2 && harness.model.lastClicked == 2,
           "the selected row is clicked again");
@@ -155,7 +147,7 @@ auto tListRowClicked = test("ListBox/everyClickOnARowIsReported") = []
 
     harness.model.rows = 2;
     harness.list.updateContent();
-    harness.click({50.f, 90.f});
+    click(harness.host, {50.f, 90.f});
 
     check(harness.model.clicks == 2, "a click under the last row is not reported");
 };
@@ -165,7 +157,7 @@ auto tListRowClickedHeader = test("ListBox/aClickOnTheHeaderIsNotARowClick") = [
     auto harness = ListBoxHarness {};
 
     harness.list.setColumns({{"name", 200.f}});
-    harness.click({50.f, 10.f});
+    click(harness.host, {50.f, 10.f});
 
     check(harness.model.clicks == 0);
 };
@@ -238,7 +230,7 @@ auto tListScrolledRowsAreHit =
     auto harness = ListBoxHarness {};
 
     harness.list.setScrollPosition(50.f);
-    harness.click({50.f, 10.f});
+    click(harness.host, {50.f, 10.f});
 
     check(harness.list.getSelectedRow() == 3, "the offset counts once, not twice");
     check(harness.list.getRowBounds(3).y == 10.f);
@@ -285,11 +277,11 @@ auto tListColumns = test("ListBox/columnsSplitARowAndLeaveRoomForTheHeader") = [
     check(harness.list.getColumnBounds(3, row).isEmpty());
 
     // And the click that lands on that row has to agree with where it is drawn.
-    harness.click({50.f, 50.f});
+    click(harness.host, {50.f, 50.f});
 
     check(harness.list.getSelectedRow() == 1);
 
-    harness.click({50.f, 10.f});
+    click(harness.host, {50.f, 10.f});
 
     check(harness.list.getSelectedRow() == 1,
           "and a click on the header is not one");

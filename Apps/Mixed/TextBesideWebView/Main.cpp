@@ -5,6 +5,8 @@
 #include <iterator>
 #include <string>
 
+#include <Gallery/Demo.h>
+
 // The same lines of text twice: on the left the system web view -- the
 // browser engine drawing through the platform's own text stack, which is the
 // text the rest of the system is judged against -- and on the right the
@@ -31,6 +33,8 @@
 // it is for, and why this page is dark on light: the common case, and the one
 // the tier used to draw a sixth too heavy.
 
+namespace TextBesideWebViewDemo
+{
 using namespace eacp;
 
 namespace
@@ -98,17 +102,7 @@ float rowTop(int index)
 
 std::string pixels(float value)
 {
-    auto text = std::to_string(value);
-
-    // to_string writes six decimals; the fraction matters, the trailing zeros
-    // do not.
-    while (text.size() > 1 && text.back() == '0')
-        text.pop_back();
-
-    if (text.back() == '.')
-        text.pop_back();
-
-    return text + "px";
+    return Strings::shortestRoundTrip(value) + "px";
 }
 
 // What the row says it is, ahead of its text: "16px bold", "Georgia 16px".
@@ -154,8 +148,8 @@ std::string escaped(std::string_view text)
 
 std::string cssFont(const char* family, float size, int weight, bool italic)
 {
-    return std::string {italic ? "italic " : ""} + std::to_string(weight) + " "
-           + pixels(size) + " '" + family + "'";
+    return Strings::format(
+        "{}{} {} '{}'", italic ? "italic " : "", weight, pixels(size), family);
 }
 
 std::string placed(const std::string& classes,
@@ -244,17 +238,6 @@ struct Specimen final : UI::Component
     }
 };
 
-struct SpecimenHost final : UI::ComponentHost
-{
-    SpecimenHost()
-    {
-        setBackgroundColour(UI::Color::white());
-        setRootComponent(specimen);
-    }
-
-    Specimen specimen;
-};
-
 Graphics::WebView::Options webViewOptions()
 {
     auto options = Graphics::WebView::Options {};
@@ -282,24 +265,22 @@ struct SplitView final : Graphics::View
     }
 
     Graphics::WebView webView {webViewOptions()};
-    SpecimenHost host;
+    UI::HostFor<Specimen> host {{.background = UI::Color::white()}};
 };
 
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.title = "eacp Mixed — system web view | TextRenderer";
-    options.width = 1360;
-    options.height = 640;
-    options.minWidth = 800;
-    options.minHeight = 400;
-
-    return options;
+    return {.title = "eacp Mixed — system web view | TextRenderer",
+            .width = 1360,
+            .height = 640,
+            .minWidth = 800,
+            .minHeight = 400};
 }
 
 } // namespace
+} // namespace TextBesideWebViewDemo
 
-int main()
+EACP_DEMO(TextBesideWebView)
 {
     return Graphics::runWindowedApp<SplitView>(makeOptions());
 }

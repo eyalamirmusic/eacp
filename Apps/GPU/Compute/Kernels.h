@@ -2,8 +2,6 @@
 
 #include <eacp/GPU/GPU.h>
 
-#include <numbers>
-
 // The example's three kernels, in a header of their own so Shaders.cpp can hand
 // their graphs to the build-time compiler while Main.cpp dispatches them.
 
@@ -11,8 +9,6 @@ namespace ComputeExample
 {
 using namespace eacp;
 using namespace GPU;
-
-inline constexpr auto twoPi = 2.0f * std::numbers::pi_v<float>;
 
 // A small additive synth: three harmonics with 1/n amplitudes, evaluated per
 // sample index. A generator kernel - no input buffer, the sample clock is
@@ -25,7 +21,7 @@ struct ToneKernel final : ComputeProgram
     void define() override
     {
         auto i = threadId();
-        auto phase = toFloat(i) / sampleRate * frequency * twoPi;
+        auto phase = toFloat(i) / sampleRate * frequency * Maths::twoPi;
         auto wave = sin(phase) + sin(phase * 2.0f) / 2.0f + sin(phase * 3.0f) / 3.0f;
         write(output, i, wave);
     }

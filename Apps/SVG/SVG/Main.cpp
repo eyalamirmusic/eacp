@@ -1,8 +1,11 @@
 #include <eacp/SVG/SVG.h>
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
 #include <ResEmbed/ResEmbed.h>
 
+namespace SVGDemo
+{
 using namespace eacp;
 
 namespace
@@ -18,7 +21,7 @@ struct DocumentView final : UI::ComponentHost
 
     void loadDocument()
     {
-        auto file = ResEmbed::get("example.svg", "SVGAssets");
+        auto file = ResEmbed::get("example.svg", "SVGDemoAssets");
 
         if (!file)
         {
@@ -39,19 +42,11 @@ struct DocumentView final : UI::ComponentHost
 
     SVG::SVGComponent document;
 };
-
-Graphics::WindowOptions makeOptions()
-{
-    auto options = Graphics::WindowOptions {};
-    options.width = 400;
-    options.height = 400;
-    options.title = "eacp SVG";
-
-    return options;
-}
 } // namespace
+} // namespace SVGDemo
 
-int main()
+EACP_DEMO(SVG)
 {
-    return Graphics::runWindowedApp<DocumentView>(makeOptions());
+    return Graphics::runWindowedApp<DocumentView>(
+        {.title = "eacp SVG", .width = 400, .height = 400});
 }

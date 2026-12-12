@@ -1,8 +1,12 @@
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <algorithm>
 #include <cmath>
 
+namespace TrayAppDemo
+{
 using namespace eacp;
 using namespace Graphics;
 
@@ -65,16 +69,8 @@ struct PanelContent final : UI::Component
     UI::Label subtitle {"Toggled from the tray, never recreated"};
 };
 
-struct PanelHost final : UI::ComponentHost
-{
-    PanelHost()
-    {
-        setBackgroundColour({0.11f, 0.11f, 0.13f, 1.f});
-        setRootComponent(content);
-    }
-
-    PanelContent content;
-};
+const auto hostOptions =
+    UI::HostOptions {.background = UI::Color {0.11f, 0.11f, 0.13f, 1.f}};
 
 // The main window's content: a written-out description of the three ways to
 // put this app away, because the whole point of the window is that two of
@@ -109,17 +105,6 @@ struct MainContent final : UI::Component
     UI::Label closeLine {"Red button: Dock icon goes, tray icon stays"};
     UI::Label quitLine {"Cmd+Q / Dock ▸ Quit: the same, not an exit"};
     UI::Label trayLine {"Tray ▸ Quit: the only way out"};
-};
-
-struct MainHost final : UI::ComponentHost
-{
-    MainHost()
-    {
-        setBackgroundColour({0.11f, 0.11f, 0.13f, 1.f});
-        setRootComponent(content);
-    }
-
-    MainContent content;
 };
 
 struct TrayApp
@@ -170,9 +155,8 @@ struct TrayApp
         // this never fires there — use the menu item instead.
         tray.setOnClick([this] { togglePanel(); });
 
-        // The bundle is LSUIElement, so the app launched with no Dock icon
-        // and the main window is already on screen — promote it to a regular
-        // Dock app to match, with no icon flash on the way.
+        // The main window is on screen from launch, so the app starts as a
+        // regular Dock app; closing the window steps it down to the tray.
         showMainWindow(true);
     }
 
@@ -181,14 +165,8 @@ struct TrayApp
     // intact instead of being destroyed, and the app keeps running.
     static WindowOptions getMainWindowOptions()
     {
-        auto options = WindowOptions();
-
-        options.width = 460;
-        options.height = 220;
-        options.title = "Tray App";
-        options.hidesOnClose = true;
-
-        return options;
+        return {
+            .title = "Tray App", .width = 460, .height = 220, .hidesOnClose = true};
     }
 
     // A small tray companion: borderless and rounded (cornerRadius defines
@@ -197,20 +175,14 @@ struct TrayApp
     // from whatever they're working in.
     static WindowOptions getPanelOptions()
     {
-        auto options = WindowOptions();
-
-        options.width = 320;
-        options.height = 180;
-        options.isPrimary = false;
-
-        options.flags = {WindowFlags::Borderless};
-        options.cornerRadius = 14.f;
-
-        options.alwaysOnTop = true;
-        options.visibleOnAllWorkspaces = true;
-        options.showInactive = true;
-
-        return options;
+        return {.width = 320,
+                .height = 180,
+                .isPrimary = false,
+                .flags = {WindowFlags::Borderless},
+                .cornerRadius = 14.f,
+                .alwaysOnTop = true,
+                .visibleOnAllWorkspaces = true,
+                .showInactive = true};
     }
 
     Menu createTrayMenu()
@@ -245,14 +217,15 @@ struct TrayApp
 
     void togglePanel() { window.setVisible(!window.isVisible()); }
 
-    PanelHost panelHost;
-    MainHost mainHost;
+    UI::HostFor<PanelContent> panelHost {hostOptions};
+    UI::HostFor<MainContent> mainHost {hostOptions};
     Window window {panelHost, getPanelOptions()};
     Window mainWindow {mainHost, getMainWindowOptions()};
     TrayIcon tray;
 };
+} // namespace TrayAppDemo
 
-int main()
+EACP_DEMO(TrayApp)
 {
     return eacp::Apps::run<TrayApp>();
 }

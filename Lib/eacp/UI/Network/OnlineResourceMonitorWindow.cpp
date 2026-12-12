@@ -10,13 +10,11 @@ OnlineResourceMonitorHost::OnlineResourceMonitorHost()
 
 eacp::Graphics::WindowOptions OnlineResourceMonitorWindow::defaultOptions()
 {
-    auto options = eacp::Graphics::WindowOptions {};
-    options.width = 820;
-    options.height = 560;
-    options.minWidth = 520;
-    options.minHeight = 320;
-    options.title = "Online resources";
-    return options;
+    return {.title = "Online resources",
+            .width = 820,
+            .height = 560,
+            .minWidth = 520,
+            .minHeight = 320};
 }
 
 OnlineResourceMonitorWindow::OnlineResourceMonitorWindow(

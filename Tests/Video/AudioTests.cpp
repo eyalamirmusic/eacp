@@ -229,8 +229,8 @@ auto tAudioTimeAdvancesBySampleCount =
     spec.sampleRate = 48'000;
 
     check(Video::audioTimeFor(0, 1.5, spec) == 1.5);
-    check(std::abs(Video::audioTimeFor(48'000, 1.5, spec) - 2.5) < 1e-9);
-    check(std::abs(Video::audioTimeFor(24'000, 0.0, spec) - 0.5) < 1e-9);
+    check(Maths::nearlyEqual(Video::audioTimeFor(48'000, 1.5, spec), 2.5, 1e-9));
+    check(Maths::nearlyEqual(Video::audioTimeFor(24'000, 0.0, spec), 0.5, 1e-9));
 };
 
 // The output latency is the gap between what the app pushed and what the
@@ -241,8 +241,8 @@ auto tAudioTimeDelaysByLatency = test("AudioTimeline/delaysByOutputLatency") = [
     spec.sampleRate = 48'000;
     spec.latencyFrames = 480;
 
-    check(std::abs(Video::audioTimeFor(0, 0.0, spec) - 0.01) < 1e-9);
-    check(std::abs(Video::audioTimeFor(48'000, 0.0, spec) - 1.01) < 1e-9);
+    check(Maths::nearlyEqual(Video::audioTimeFor(0, 0.0, spec), 0.01, 1e-9));
+    check(Maths::nearlyEqual(Video::audioTimeFor(48'000, 0.0, spec), 1.01, 1e-9));
 };
 
 // The encoder OUTLIVES a recording -- a second start() reuses it -- so what

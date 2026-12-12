@@ -1,9 +1,10 @@
 #include "CpuCrossCheck.h"
 
+#include <eacp/Core/Utils/Strings.h>
+
 #include <bit>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <limits>
 
 // asUInt, asFloat, unpackHalf2, packHalf2 and InputBuffer::readHalf: reading
@@ -312,8 +313,7 @@ std::uint16_t narrowed(float value, Rounding rounding)
     if (rounding == Rounding::NearestEven)
         return CpuCompute::narrowToHalf(value);
 
-    auto bits = std::uint32_t {};
-    std::memcpy(&bits, &value, sizeof(bits));
+    auto bits = wordOf(value);
 
     auto sign = (std::uint16_t) ((bits >> 16) & 0x8000u);
     auto exponent = (int) ((bits >> 23) & 0xffu);
@@ -470,18 +470,21 @@ auto tUnpackHalf2 = test("PackedHalf/unpacksEveryFloat16Class") = []
 // ordinary arithmetic carries no definition for one.
 auto tHelperIsNotAlwaysEmitted = test("PackedHalf/emitsTheHelperOnlyWhenUsed") = []
 {
-    auto contains = [](const std::string& text, const char* needle)
-    { return text.find(needle) != std::string::npos; };
+    using Strings::contains;
 
     auto plain = PlainKernel {};
     auto unpacking = UnpackKernel {};
 
-    check(!contains(plain.source().source, "eacpUnpackHalf2"));
-    check(contains(unpacking.source().source, "eacpUnpackHalf2"));
+    // WGSL has the unpack as a built-in of its own, with no definition.
+    const auto wgsl = unpacking.source().backend == ShaderBackend::WebGPU;
+    const auto* name = wgsl ? "unpack2x16float" : "eacpUnpackHalf2";
+
+    check(!contains(plain.source().source, name));
+    check(contains(unpacking.source().source, name));
 
     // And the definition arrives before the body that calls it.
     const auto& source = unpacking.source().source;
-    check(source.find("eacpUnpackHalf2") < source.rfind("eacpUnpackHalf2"));
+    check(wgsl || source.find(name) < source.rfind(name));
 };
 
 auto tReadHalf = test("PackedHalf/readsEachHalfElementByIndex") = []
@@ -748,9 +751,6 @@ auto tHalfSourceIsRight = test("PackedHalf/bothBackendsSpellTheHalfHelpers") = [
     auto metal = emitMetal(builder.graph());
     auto hlsl = emitHlsl(builder.graph());
 
-    auto has = [](const std::string& source, const char* text)
-    { return source.find(text) != std::string::npos; };
-
     check(has(metal, "eacpReadHalf"));
     check(has(metal, "as_type<half2>"));
     check(has(metal, "as_type<uint>(half2("));
@@ -784,9 +784,6 @@ auto tHalf4SourceIsRight = test("PackedHalf/theFourWideReadIsOneRecordRead") = [
     auto hlsl = emitHlsl(graph);
     auto glsl = emitGlsl(graph);
 
-    auto has = [](const std::string& source, const std::string& text)
-    { return source.find(text) != std::string::npos; };
-
     // The index counts records of four halves, which is two words.
     for (const auto& source: {metal, hlsl, glsl})
         check(has(source, "uint t1 = (gid * 2u);"));
@@ -817,20 +814,30 @@ auto tHalf4SourceIsRight = test("PackedHalf/theFourWideReadIsOneRecordRead") = [
 auto tHalfHelpersAreNotAlwaysEmitted =
     test("PackedHalf/emitsEachHalfHelperOnlyWhenUsed") = []
 {
-    auto contains = [](const std::string& text, const char* needle)
-    { return text.find(needle) != std::string::npos; };
+    using Strings::contains;
 
     auto plain = PlainKernel {};
     auto reading = ReadHalfKernel {};
     auto packing = RoundTripKernel {};
 
+    // WGSL packs with its own pack2x16float, never inside unpack2x16float.
+    const auto wgsl = packing.source().backend == ShaderBackend::WebGPU;
+    auto packs = [&](const std::string& text)
+    {
+        if (!wgsl)
+            return contains(text, "eacpPackHalf2");
+
+        return occurrences(text, "pack2x16float(")
+               > occurrences(text, "unpack2x16float(");
+    };
+
     check(!contains(plain.source().source, "eacpReadHalf"));
-    check(!contains(plain.source().source, "eacpPackHalf2"));
+    check(!packs(plain.source().source));
 
     check(contains(reading.source().source, "eacpReadHalf"));
-    check(!contains(reading.source().source, "eacpPackHalf2"));
+    check(!packs(reading.source().source));
 
-    check(contains(packing.source().source, "eacpPackHalf2"));
+    check(packs(packing.source().source));
     check(!contains(packing.source().source, "eacpReadHalf"));
 };
 } // namespace PackedHalfTests

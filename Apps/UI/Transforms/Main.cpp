@@ -1,5 +1,9 @@
-#include <eacp/Core/App/Args.h>
+#include <eacp/Core/Maths/Maths.h>
 #include <eacp/UI/UI.h>
+
+#include <Gallery/Demo.h>
+#include <Gallery/HostSnapshot.h>
+#include <Gallery/HostStatsBar.h>
 
 #include <cmath>
 #include <string>
@@ -22,6 +26,8 @@
 // the box happens to sit -- and a layer inside another one composites the same
 // wherever the outer one put it, which is the bottom-right pair.
 
+namespace TransformsDemo
+{
 using namespace eacp;
 
 namespace
@@ -38,14 +44,6 @@ constexpr auto margin = 30.f;
 // point is as wide as its diagonal, and a layer is composited within the
 // component that draws it.
 constexpr auto room = 60.f;
-
-GPUWidgets::AffineTransform about(const GPUWidgets::AffineTransform& transform,
-                                  Point centre)
-{
-    return GPUWidgets::AffineTransform::translation(-centre.x, -centre.y)
-        .then(transform)
-        .then(GPUWidgets::AffineTransform::translation(centre.x, centre.y));
-}
 
 // A card with a stripe down it, so a turn is legible and an overlap is
 // visible: the whole point of a layer is that the group is composited as one
@@ -76,16 +74,13 @@ struct Turned final : UI::Component
 
     Rect cardBox() const { return {room, room, cardWidth, cardHeight}; }
 
-    Point middle() const
-    {
-        return {room + cardWidth * 0.5f, room + cardHeight * 0.5f};
-    }
+    Point middle() const { return cardBox().center(); }
 
     void resized() override { layer.setBounds(getLocalBounds()); }
 
     void setPlacement(const GPUWidgets::AffineTransform& transform)
     {
-        layer.setTransform(about(transform, middle()));
+        layer.setTransform(transform.about(middle()));
     }
 
     void paint(UI::Graphics& g) override { g.drawLayer(layer); }
@@ -130,12 +125,10 @@ struct Nested final : UI::Component
         inner.setBounds(getLocalBounds());
 
         outer.setTransform(
-            about(GPUWidgets::AffineTransform::rotation(-0.35f),
-                  {room + cardWidth * 0.5f, room + cardHeight * 0.5f}));
+            GPUWidgets::AffineTransform::rotationAbout(-0.35f, outerBox().center()));
 
-        inner.setTransform(about(GPUWidgets::AffineTransform::rotation(0.7f),
-                                 {innerBox().x + innerBox().w * 0.5f,
-                                  innerBox().y + innerBox().h * 0.5f}));
+        inner.setTransform(
+            GPUWidgets::AffineTransform::rotationAbout(0.7f, innerBox().center()));
     }
 
     void paint(UI::Graphics& g) override { g.drawLayer(outer); }
@@ -144,36 +137,14 @@ struct Nested final : UI::Component
     UI::Layer outer;
 };
 
-struct Label final : UI::Component
+std::string describeFrame(const UI::ComponentHost& host)
 {
-    void paint(UI::Graphics& g) override
-    {
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
-        g.drawText(text, getLocalBounds(), UI::Justification::Left);
-    }
-
-    std::string text;
-};
-
-struct Stats final : UI::Component
-{
-    void paint(UI::Graphics& g) override
-    {
-        if (host == nullptr)
-            return;
-
-        auto text =
-            std::to_string(host->getLastRenderedLayerCount())
-            + " layers rendered last frame   "
-            + std::to_string(host->getLastComponentCount()) + " components   "
-            + std::to_string(host->getLastClipChangeCount()) + " clip changes";
-
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
-        g.drawText(text, getLocalBounds(), UI::Justification::Left);
-    }
-
-    UI::ComponentHost* host = nullptr;
-};
+    return Strings::format(
+        "{} layers rendered last frame   {} components   {} clip changes",
+        host.getLastRenderedLayerCount(),
+        host.getLastComponentCount(),
+        host.getLastClipChangeCount());
+}
 
 struct DemoRoot final : UI::Component
 {
@@ -189,7 +160,7 @@ struct DemoRoot final : UI::Component
         };
 
         for (auto degrees: {0, 15, 30, 45, 90})
-            add(std::to_string(degrees) + "°");
+            add(Strings::format("{}°", degrees));
 
         for (auto caption: {"0.6x", "1.4x", "skew x", "skew y", "flipped"})
             add(caption);
@@ -198,12 +169,13 @@ struct DemoRoot final : UI::Component
                           "A scale magnifies what was drawn; a skew leans it",
                           "A layer inside a layer, each turned in its own space"})
         {
-            auto label = OwningPointer<Label> {};
-            label.create();
-            label->text = text;
-            addAndMakeVisible(*label);
-            labels.add(std::move(label));
+            auto& label = labels.createNew(text);
+            label.setThemeColour(UI::ThemeKeys::dimText);
+            addAndMakeVisible(label);
         }
+
+        stats.describe = describeFrame;
+        stats.justification = UI::Justification::Left;
 
         addAndMakeVisible(nested);
         addAndMakeVisible(spinner);
@@ -220,7 +192,7 @@ struct DemoRoot final : UI::Component
 
         for (auto turn: {0.f, 15.f, 30.f, 45.f, 90.f})
             cards[degrees++]->setPlacement(
-                Transform::rotation(turn * 3.14159265f / 180.f));
+                Transform::rotation(Maths::radians(turn)));
 
         cards[5]->setPlacement(Transform::scaling(0.6f, 0.6f));
         cards[6]->setPlacement(Transform::scaling(1.4f, 1.4f));
@@ -260,28 +232,21 @@ struct DemoRoot final : UI::Component
         place();
     }
 
-    void paint(UI::Graphics& g) override
-    {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::background));
-    }
-
-    Vector<OwningPointer<Label>> labels;
+    OwnedVector<UI::Label> labels;
     Vector<OwningPointer<Turned>> cards;
     Nested nested;
     Turned spinner;
-    Stats stats;
+    Gallery::HostStatsBar stats;
 };
 
 // The spin is the demonstration: the layer's texture is rendered once and the
 // matrix is read where it is composited, so a frame of it costs a quad and the
 // count in the footer stays at nothing.
-struct DemoHost final : UI::ComponentHost
+struct DemoHost final : UI::HostFor<DemoRoot>
 {
     DemoHost()
+        : HostFor({.fontPointSize = 13.f})
     {
-        setFontPointSize(13.f);
-        root.stats.host = this;
-        setRootComponent(root);
         setContinuous(true);
     }
 
@@ -293,62 +258,26 @@ struct DemoHost final : UI::ComponentHost
         root.stats.repaint();
     }
 
-    DemoRoot root;
     float angle = 0.f;
 };
 
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 1250;
-    options.height = 780;
-    options.title = "eacp UI — transforms";
-    options.minWidth = 480;
-    options.minHeight = 320;
-
-    return options;
-}
-
-// The same tree rendered to a file with no window, which is how the picture is
-// looked at on a machine with nobody at the screen.
-int snapshot(const FilePath& path)
-{
-    auto host = DemoHost {};
-    host.setBounds({0.f, 0.f, 1250.f, 780.f});
-    host.resized();
-
-    // Twice: the footer reads the last frame's figures, and the layers are
-    // rendered by the first of them.
-    host.renderToImage(host.backingScale());
-    host.root.stats.repaint();
-
-    auto image = host.renderToImage(host.backingScale());
-
-    if (!image.isValid())
-        return 1;
-
-    image.save(path);
-
-    return 0;
+    return {.title = "eacp UI — transforms",
+            .width = 1250,
+            .height = 780,
+            .minWidth = 480,
+            .minHeight = 320};
 }
 } // namespace
+} // namespace TransformsDemo
 
-int main(int argc, char** argv)
+EACP_DEMO(Transforms)
 {
-    auto snapshotPath = FilePath {};
-
-    auto cli = Args::Parser {"Transforms",
-                             "Transforms on a layer's composite, in the component "
-                             "tier."};
-    cli.positional(snapshotPath,
-                   "snapshot",
-                   "render one frame to this PNG and exit, with no window");
-
-    if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
-        return *code;
-
-    if (!snapshotPath.empty())
-        return snapshot(snapshotPath);
-
-    return Graphics::runWindowedApp<DemoHost>(makeOptions());
+    return Gallery::runOrSnapshot<DemoHost>(
+        argc,
+        argv,
+        "Transforms",
+        "Transforms on a layer's composite, in the component tier.",
+        makeOptions());
 }

@@ -36,12 +36,11 @@ public:
     // What compiling the library said: the compiler's errors and warnings, each
     // stage's where a backend compiles them apart, positioned in the source it
     // was given, and anything the library reports of itself - no device, an
-    // empty source, a precompiled binary required and missing. An invalid
-    // library always holds an error; a valid one may hold warnings. Empty for a
-    // library loaded precompiled, and for a clean compile. The same goes to the
-    // shader compilation handler (ShaderCompilation.h) once the library is made.
-    // Metal drops warnings from a library it builds, so there they come only
-    // beside an error.
+    // empty source. An invalid library always holds an error; a valid one may
+    // hold warnings. Empty for a library loaded precompiled, and for a clean
+    // compile. The same goes to the shader compilation handler
+    // (ShaderCompilation.h) once the library is made. Metal drops warnings from
+    // a library it builds, so there they come only beside an error.
     const CompilationInfo& compilationInfo() const;
 
     // The same for the variant `constants` builds: on D3D, where each set of

@@ -18,14 +18,10 @@ namespace
 {
 using Verb = PathCommand::Verb;
 
-bool isClose(float a, float b)
-{
-    return std::abs(a - b) < 0.001f;
-}
-
 bool isAt(const Point& point, float x, float y)
 {
-    return isClose(point.x, x) && isClose(point.y, y);
+    return eacp::Maths::nearlyEqual(point.x, x, 0.001f)
+           && eacp::Maths::nearlyEqual(point.y, y, 0.001f);
 }
 
 bool isWithin(const Point& point, const Rect& rect)

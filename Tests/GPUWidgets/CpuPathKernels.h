@@ -136,10 +136,11 @@ inline void
                const std::string& what,
                const std::source_location& where = std::source_location::current())
 {
-    nano::check(cpu.size() == gpu.size(),
-                what + ": " + std::to_string(cpu.size()) + " cpu elements against "
-                    + std::to_string(gpu.size()) + " gpu",
-                where);
+    nano::check(
+        cpu.size() == gpu.size(),
+        Strings::format(
+            "{}: {} cpu elements against {} gpu", what, cpu.size(), gpu.size()),
+        where);
 
     auto count = std::min(cpu.size(), gpu.size());
     auto differing = 0;
@@ -156,13 +157,11 @@ inline void
         }
     }
 
-    auto message = what + ": " + std::to_string(differing) + " of "
-                   + std::to_string(count) + " differ";
+    auto message = Strings::format("{}: {} of {} differ", what, differing, count);
 
     if (first >= 0)
-        message += ", first at " + std::to_string(first) + " (cpu "
-                   + std::to_string(cpu[first]) + ", gpu "
-                   + std::to_string(gpu[first]) + ")";
+        message += Strings::format(
+            ", first at {} (cpu {}, gpu {})", first, cpu[first], gpu[first]);
 
     nano::check(differing == 0, message, where);
 }

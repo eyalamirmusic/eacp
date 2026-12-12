@@ -47,29 +47,6 @@ constexpr auto targetSize = 4;
 constexpr auto nearDepth = 0.25f;
 constexpr auto farDepth = 0.75f;
 
-struct QuadVertex
-{
-    float position[2];
-    float uv[2];
-};
-} // namespace
-} // namespace RenderTargetDepthTests
-
-EACP_SHADER_VALUE(RenderTargetDepthTests::QuadVertex, Float2)
-
-namespace RenderTargetDepthTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
 // One quad, at the depth and in the colour its uniforms give it. The same
 // program draws both, rebound between them, so nothing but z and colour
 // separates the two draws.
@@ -79,7 +56,7 @@ struct DepthQuadShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
+        auto position = vertexInput(&TexturedQuadVertex::position);
 
         setPosition(float4(position, depth, 1.f));
         setFragment(float4(color, 1.f));
@@ -97,8 +74,8 @@ struct ReaderShader final : ShaderProgram
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = vertexInput(&QuadVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
         setFragment(float4(sample(image, varying(uv)).xyz(), 1.f));
@@ -117,7 +94,7 @@ struct DepthTargetView final : GPUView
     {
         setSampleCount(1);
 
-        quads.setVertices(fullQuad, 6);
+        quads.setVertices(fullTexturedQuad, 6);
 
         // A texture pass never multisamples, so a pipeline drawing into one is
         // single-sampled whatever the view is. The depth flag has to match the
@@ -129,20 +106,18 @@ struct DepthTargetView final : GPUView
                       BlendMode::None,
                       pixelFormatFor(TextureFormat::RGBA8Unorm));
 
-        reader.setVertices(fullQuad, 6);
+        reader.setVertices(fullTexturedQuad, 6);
         reader.image = target;
         reader.prepare(sampleCount());
     }
 
     static TextureDescriptor describe(bool wantDepth)
     {
-        auto descriptor = TextureDescriptor {};
-        descriptor.width = targetSize;
-        descriptor.height = targetSize;
-        descriptor.format = TextureFormat::RGBA8Unorm;
-        descriptor.renderTarget = true;
-        descriptor.depth = wantDepth;
-        return descriptor;
+        return {.width = targetSize,
+                .height = targetSize,
+                .format = TextureFormat::RGBA8Unorm,
+                .renderTarget = true,
+                .depth = wantDepth};
     }
 
     void render(Frame& frame) override
@@ -187,10 +162,8 @@ auto tTargetReportsItsDepth =
     if (!Device::shared().isValid())
         return;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.renderTarget = true;
+    auto descriptor = TextureDescriptor {
+        .width = targetSize, .height = targetSize, .renderTarget = true};
 
     auto plain = Device::shared().makeTexture(descriptor);
 
@@ -212,10 +185,8 @@ auto tDepthNeedsARenderTarget =
     if (!Device::shared().isValid())
         return;
 
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.depth = true;
+    auto descriptor =
+        TextureDescriptor {.width = targetSize, .height = targetSize, .depth = true};
 
     auto plain = Device::shared().makeTexture(descriptor);
 

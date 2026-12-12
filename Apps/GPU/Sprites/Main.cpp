@@ -1,8 +1,12 @@
 #include <eacp/GPU/GPU.h>
 #include <eacp/Sprites/Sprites.h>
 
+#include <Gallery/Demo.h>
+
 #include <cstdlib>
 
+namespace SpritesDemo
+{
 using namespace eacp;
 
 namespace
@@ -34,14 +38,12 @@ Graphics::Image makeSpriteImage()
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = viewWidth;
-    options.height = viewHeight;
-    options.title = "eacp Sprites";
-    options.flags = {Graphics::WindowFlags::Titled,
-                     Graphics::WindowFlags::Closable,
-                     Graphics::WindowFlags::Miniaturizable};
-    return options;
+    return {.title = "eacp Sprites",
+            .width = viewWidth,
+            .height = viewHeight,
+            .flags = {Graphics::WindowFlags::Titled,
+                      Graphics::WindowFlags::Closable,
+                      Graphics::WindowFlags::Miniaturizable}};
 }
 } // namespace
 
@@ -100,7 +102,9 @@ struct SpritesView final : GPU::GPUView
     GPU::Texture sprite = GPU::Device::shared().makeTexture(makeSpriteImage());
 };
 
-int main()
+} // namespace SpritesDemo
+
+EACP_DEMO(Sprites)
 {
     return Graphics::runWindowedApp<SpritesView>(windowOptions());
 }

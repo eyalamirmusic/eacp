@@ -3,7 +3,6 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <limits>
 
 // unpackBFloat16x2, packBFloat16x2 and InputBuffer::readBFloat16: the bf16
@@ -41,20 +40,6 @@ namespace
 std::uint32_t packed(std::uint16_t low, std::uint16_t high)
 {
     return (std::uint32_t) low | ((std::uint32_t) high << 16);
-}
-
-float assembled(std::uint32_t word)
-{
-    auto value = 0.0f;
-    std::memcpy(&value, &word, sizeof(value));
-    return value;
-}
-
-std::uint32_t bitsOf(float value)
-{
-    auto word = std::uint32_t {};
-    std::memcpy(&word, &value, sizeof(word));
-    return word;
 }
 
 // The reference: the shader helper's C++ twin rather than bfloat16ToFloat,
@@ -371,7 +356,7 @@ void checkRoundTrip(const Vector<float>& result,
 {
     for (auto i = 0; i < words.size(); ++i)
     {
-        auto word = bitsOf(result[i]);
+        auto word = wordOf(result[i]);
 
         check(bfloat16Matches((std::uint16_t) (word & 0xffffu),
                               (std::uint16_t) (words[i] & 0xffffu)),
@@ -381,17 +366,6 @@ void checkRoundTrip(const Vector<float>& result,
                               (std::uint16_t) (words[i] >> 16)),
               name);
     }
-}
-
-int countOccurrences(const std::string& haystack, const std::string& needle)
-{
-    auto count = 0;
-
-    for (auto found = haystack.find(needle); found != std::string::npos;
-         found = haystack.find(needle, found + needle.size()))
-        ++count;
-
-    return count;
 }
 } // namespace
 
@@ -430,7 +404,7 @@ auto tHostHelpers = test("PackedBFloat16/hostHelpersAreTheSameEncoding") = []
 
     // A signalling NaN is quieted rather than turned into an infinity, which is
     // what rounding one would do.
-    check(isBFloat16NaN(bfloat16FromFloat(assembled(0x7f800001u))));
+    check(isBFloat16NaN(bfloat16FromFloat(std::bit_cast<float>(0x7f800001u))));
 };
 
 auto tUnpack = test("PackedBFloat16/unpacksEveryBFloat16Class") = []
@@ -645,7 +619,7 @@ auto tBFloat16Narrowing = test("PackedBFloat16/narrowsToNearestEvenEverywhere") 
     auto ties = 0;
 
     for (auto value: narrowingValues)
-        if ((bitsOf(value) & 0xffffu) == 0x8000u)
+        if ((wordOf(value) & 0xffffu) == 0x8000u)
             ++ties;
 
     check(ties > 0);
@@ -669,7 +643,7 @@ auto tBFloat16Narrowing = test("PackedBFloat16/narrowsToNearestEvenEverywhere") 
 
                  for (auto i = 0; i < count; ++i)
                  {
-                     auto word = bitsOf(result[i]);
+                     auto word = wordOf(result[i]);
 
                      check(bfloat16Matches((std::uint16_t) (word & 0xffffu),
                                            narrowed(values[i * 2])),
@@ -689,8 +663,8 @@ auto tRangeFloat16Lacks = test("PackedBFloat16/holdsWhatFloat16Cannot") = []
     auto small = bfloat16ToFloat(bfloat16FromFloat(1.0e-6f));
     auto large = bfloat16ToFloat(bfloat16FromFloat(1.0e30f));
 
-    check(std::abs(small - 1.0e-6f) < 1.0e-8f);
-    check(std::abs(large - 1.0e30f) < 1.0e28f);
+    check(Maths::nearlyEqual(small, 1.0e-6f, 1.0e-8f));
+    check(Maths::nearlyEqual(large, 1.0e30f, 1.0e28f));
 
     // What the same two values become through fp16, which is why a bf16
     // checkpoint may not be routed through readHalf: one loses most of its
@@ -771,7 +745,7 @@ auto tQuadSourceIsRight = test("PackedBFloat16/theFourWideReadIsOneRecordRead") 
 
         // Three spellings of the name: the one definition and the two calls,
         // one per word, which is what says nothing unpacks twice over.
-        check(countOccurrences(source, "eacpUnpackBFloat16x2(") == 3);
+        check(occurrences(source, "eacpUnpackBFloat16x2(") == 3);
     }
 
     // One eight-byte load on Metal, and the two words taken out of it in

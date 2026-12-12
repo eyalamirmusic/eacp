@@ -125,28 +125,6 @@ static_assert(StructLayout<AllTypes>::size == 464);
 static_assert(StructLayout<AllTypes>::offsetOf<&AllTypes::m43>() == 192);
 static_assert(StructLayout<AllTypes>::offsetOf<&AllTypes::m42>() == 432);
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace StructDeviceTests
-
-EACP_SHADER_VALUE(StructDeviceTests::QuadVertex, Float2)
-
-namespace StructDeviceTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 float rounded(float value)
 {
     return CpuCompute::quantizeToF16(value);
@@ -458,63 +436,10 @@ StructBufferData<AllTypes> allTypes(int count)
     return data;
 }
 
-TextureDescriptor describeFloatTarget()
-{
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::R32Float;
-    descriptor.renderTarget = true;
-    return descriptor;
-}
-
 RenderPipelineDescriptor describeFloatPipeline()
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.sampleCount = 1;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::R32Float);
-    return descriptor;
-}
-
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-using FloatPixels = Array<float, pixelCount>;
-
-FloatPixels drawAndRead(const std::function<void(RenderPass&)>& draw)
-{
-    auto target = Device::shared().makeTexture(describeFloatTarget());
-    auto pixels = FloatPixels {};
-    auto view = FrameRunner {};
-
-    auto drawFrame = [&](Frame& frame)
-    {
-        {
-            auto descriptor = RenderPassDescriptor {};
-            descriptor.clearColor = {-1.f, 0.f, 0.f, 1.f};
-
-            auto pass = frame.beginPass(target, descriptor);
-            draw(pass);
-        }
-
-        frame.flush();
-        target.read(pixels.data());
-    };
-
-    view.draw = drawFrame;
-    view.setBounds({0.f, 0.f, (float) targetSize, (float) targetSize});
-    check(view.renderToImage(1.f).isValid());
-    return pixels;
+    return {.colorFormat = pixelFormatFor(TextureFormat::R32Float),
+            .sampleCount = 1};
 }
 
 struct HostParticle
@@ -523,6 +448,8 @@ struct HostParticle
     float mass = 0.f;
     float velocity[2] {};
     std::uint32_t flags = 0u;
+
+    bool operator==(const HostParticle&) const = default;
 };
 
 HostParticle movedParticle(int i, float massAdded)
@@ -534,21 +461,16 @@ HostParticle movedParticle(int i, float massAdded)
             (std::uint32_t) i * 2u | 1u};
 }
 
-bool isSameParticle(const HostParticle& a, const HostParticle& b)
-{
-    return a.position[0] == b.position[0] && a.position[1] == b.position[1]
-           && a.position[2] == b.position[2] && a.mass == b.mass
-           && a.velocity[0] == b.velocity[0] && a.velocity[1] == b.velocity[1]
-           && a.flags == b.flags;
-}
-
 std::string describeParticle(const HostParticle& p)
 {
-    return "(" + std::to_string(p.position[0]) + ", " + std::to_string(p.position[1])
-           + ", " + std::to_string(p.position[2]) + ") mass "
-           + std::to_string(p.mass) + " velocity (" + std::to_string(p.velocity[0])
-           + ", " + std::to_string(p.velocity[1]) + ") flags "
-           + std::to_string(p.flags);
+    return Strings::format("({}, {}, {}) mass {} velocity ({}, {}) flags {}",
+                           p.position[0],
+                           p.position[1],
+                           p.position[2],
+                           p.mass,
+                           p.velocity[0],
+                           p.velocity[1],
+                           p.flags);
 }
 
 // Every element against the particle it should hold, the first wrong one
@@ -578,18 +500,22 @@ void checkParticles(
                                      written.template get<&Particle::flags>(i)};
             auto expected = expectedAt(i);
 
-            if (isSameParticle(got, expected))
+            if (got == expected)
                 continue;
 
             if (wrong++ == 0)
-                firstWrong = "element " + std::to_string(i) + ": "
-                             + describeParticle(got) + ", expected "
-                             + describeParticle(expected);
+                firstWrong = Strings::format("element {}: {}, expected {}",
+                                             i,
+                                             describeParticle(got),
+                                             describeParticle(expected));
         }
 
         check(wrong == 0,
-              std::string(readback.name()) + ": " + std::to_string(wrong) + " of "
-                  + std::to_string(threadCount) + " elements wrong; " + firstWrong,
+              Strings::format("{}: {} of {} elements wrong; {}",
+                              readback.name(),
+                              wrong,
+                              threadCount,
+                              firstWrong),
               location);
     };
 
@@ -807,13 +733,13 @@ auto tFragment = test("StructDevice/aFragmentReadsABufferOfStructs") = []
     check(program.pipeline().isValid());
 
     auto draw = [&](RenderPass& pass) { pass.draw(program); };
-    auto pixels = drawAndRead(draw);
+    auto pixels = drawIntoFloatTarget(targetSize, draw);
 
     for (auto i = 0; i < pixelCount; ++i)
     {
         auto column = (float) (i % targetSize);
         auto expected = column * 0.5f + (1.f + column * 0.25f);
-        check(pixels[i] == expected, std::to_string(pixels[i]));
+        check(pixels[i] == expected, Strings::format("{}", pixels[i]));
     }
 };
 } // namespace StructDeviceTests

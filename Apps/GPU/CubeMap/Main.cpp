@@ -1,11 +1,14 @@
-#include <eacp/Core/App/Args.h>
+#include <eacp/Core/Utils/Console.h>
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/GPU/GPU.h>
 #include <eacp/Graphics/Graphics.h>
+
+#include <Gallery/Demo.h>
+#include <Gallery/HeadlessCheck.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <string>
 
 // Cube textures: a sky and a mirror ball, which are the two things six square
@@ -47,6 +50,8 @@
 // on each of the six axes in turn, whether the face ahead, the face in the
 // sphere and the direction the gradient runs are the ones the convention says.
 
+namespace CubeMapDemo
+{
 using namespace eacp;
 using namespace GPU;
 using namespace Maths;
@@ -126,17 +131,10 @@ float faceBrightness(int x, int y)
     return onGridLine ? shade * 0.35f : shade;
 }
 
-// RGBA8 is little-endian here: A B G R from the top.
 std::uint32_t packColor(Vec3 color, float brightness)
 {
-    auto channel = [brightness](float value)
-    {
-        auto scaled = (int) std::lround(value * brightness * 255.f);
-        return (std::uint32_t) std::clamp(scaled, 0, 255);
-    };
-
-    return channel(color.x) | (channel(color.y) << 8) | (channel(color.z) << 16)
-           | 0xff000000u;
+    return Graphics::packRgba8(Graphics::Color {
+        color.x * brightness, color.y * brightness, color.z * brightness});
 }
 
 // All six faces as one block, which is what the upload takes: face after face
@@ -342,13 +340,11 @@ struct MirrorShader final : ShaderProgram
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 900;
-    options.height = 600;
-    options.minWidth = 480;
-    options.minHeight = 320;
-    options.title = "eacp GPU - Cube Map";
-    return options;
+    return {.title = "eacp GPU - Cube Map",
+            .width = 900,
+            .height = 600,
+            .minWidth = 480,
+            .minHeight = 320};
 }
 } // namespace
 
@@ -566,11 +562,6 @@ int faceOf(const Graphics::Color& color)
     return best;
 }
 
-float luminance(float r, float g, float b)
-{
-    return 0.2126f * r + 0.7152f * g + 0.0722f * b;
-}
-
 char faceLetter(const Graphics::Color& color)
 {
     auto face = faceOf(color);
@@ -592,7 +583,7 @@ float brightnessOf(const Graphics::Color& color)
 
     const auto& hue = skyFaces[face].color;
     auto scale =
-        luminance(color.r, color.g, color.b) / luminance(hue.x, hue.y, hue.z);
+        color.luminance() / Graphics::Color {hue.x, hue.y, hue.z}.luminance();
 
     return std::clamp(scale, 0.f, 1.f);
 }
@@ -636,35 +627,40 @@ void printFaceMap(CubeMapView& view)
     if (!image.isValid())
         return;
 
-    std::printf("\nfaces, from above and to the right of the ball\n\n");
+    Console::print("\nfaces, from above and to the right of the ball\n");
 
     for (auto y = 0; y < height; ++y)
     {
-        for (auto x = 0; x < width; ++x)
-            std::printf("%c", faceLetter(image.at(x, y)));
+        auto row = std::string {};
 
-        std::printf("\n");
+        for (auto x = 0; x < width; ++x)
+            row += faceLetter(image.at(x, y));
+
+        Console::print(row);
     }
 
-    std::printf("\n ");
+    auto legend = std::string {"\n "};
 
     for (const auto& face: skyFaces)
-        std::printf("  %c %s", face.letter, face.name);
+        legend += Strings::format("  {} {}", face.letter, face.name);
 
-    std::printf("   . nothing\n\nthe pattern in the same frame, hue divided out"
-                " - bright toward u = 1 and v = 0\n\n");
+    legend += "   . nothing\n\nthe pattern in the same frame, hue divided out"
+              " - bright toward u = 1 and v = 0\n";
+    Console::print(legend);
 
     const char* ramp = " .:-=+*#%@";
 
     for (auto y = 0; y < height; ++y)
     {
+        auto row = std::string {};
+
         for (auto x = 0; x < width; ++x)
         {
             auto step = (int) (brightnessOf(image.at(x, y)) * 9.999f);
-            std::printf("%c", ramp[std::clamp(step, 0, 9)]);
+            row += ramp[std::clamp(step, 0, 9)];
         }
 
-        std::printf("\n");
+        Console::print(row);
     }
 }
 
@@ -712,8 +708,8 @@ int printAxisChecks(CubeMapView& view)
         {0.f, 1.f, 0.f},
     };
 
-    std::printf(
-        "\ncamera  sky ahead         ball centre       v down  u leftward\n");
+    Console::print(
+        "\ncamera  sky ahead         ball centre       v down  u leftward");
 
     auto failures = 0;
 
@@ -749,19 +745,20 @@ int printAxisChecks(CubeMapView& view)
 
         auto nameOf = [](int face) { return face < 0 ? "--" : skyFaces[face].name; };
 
-        std::printf("%-7s %-2s want %-2s %-5s %-2s want %-2s %-5s %-7s %s\n",
-                    skyFaces[axis].name,
-                    nameOf(skyFace),
-                    skyFaces[ahead].name,
-                    skyOk ? "ok" : "FAIL",
-                    nameOf(ballFace),
-                    skyFaces[axis].name,
-                    ballOk ? "ok" : "FAIL",
-                    verticalOk ? "ok" : "FAIL",
-                    horizontalOk ? "ok" : "FAIL");
+        Console::print(Strings::format(
+            "{:<7} {:<2} want {:<2} {:<5} {:<2} want {:<2} {:<5} {:<7} {}",
+            skyFaces[axis].name,
+            nameOf(skyFace),
+            skyFaces[ahead].name,
+            skyOk ? "ok" : "FAIL",
+            nameOf(ballFace),
+            skyFaces[axis].name,
+            ballOk ? "ok" : "FAIL",
+            verticalOk ? "ok" : "FAIL",
+            horizontalOk ? "ok" : "FAIL"));
     }
 
-    std::printf("\n%d of 24 checks failed\n", failures);
+    Console::print(Strings::format("\n{} of 24 checks failed", failures));
 
     return failures == 0 ? 0 : 1;
 }
@@ -777,7 +774,7 @@ int runCheck()
 
     if (!view.renderToImage(1.f).isValid())
     {
-        std::printf("no GPU device\n");
+        Console::print("no GPU device");
         return 1;
     }
 
@@ -786,18 +783,14 @@ int runCheck()
     return printAxisChecks(view);
 }
 } // namespace
+} // namespace CubeMapDemo
 
-int main(int argc, char** argv)
+EACP_DEMO(CubeMap)
 {
-    auto check = false;
-    auto cli = Args::Parser {"CubeMap", "Cube textures: a sky and a mirror ball."};
-    cli.flag("--check", check, "render headlessly and print the checks, no window");
-
-    if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
-        return *code;
-
-    if (check)
-        return runCheck();
-
-    return eacp::Apps::run<CubeMapApp>();
+    return Gallery::runOrCheck(argc,
+                               argv,
+                               "CubeMap",
+                               "Cube textures: a sky and a mirror ball.",
+                               runCheck,
+                               [] { return Apps::run<CubeMapApp>(); });
 }

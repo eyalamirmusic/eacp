@@ -1,11 +1,9 @@
+#include "Common.h"
+
 #include <NanoTest/NanoTest.h>
 
-#include <eacp/GPU/CpuCompute/CpuCompute.h>
-
 #include <array>
-#include <bit>
 #include <cstdint>
-#include <cstdio>
 #include <limits>
 #include <span>
 #include <utility>
@@ -18,6 +16,7 @@ using namespace nano;
 using namespace eacp;
 using namespace eacp::GPU;
 using namespace eacp::GPU::CpuCompute;
+using namespace CpuComputeTests;
 
 namespace BatchTests
 {
@@ -27,22 +26,6 @@ namespace
 constexpr auto sentinel = -1.f;
 constexpr auto sentinelBits = 0xdeadbeefu;
 constexpr auto batchWidths = std::array {1, 4, 16};
-
-using Words = Vector<std::uint32_t>;
-
-Vector<float> makeFloats(int count, float value)
-{
-    auto values = Vector<float> {};
-    values.resize(count, value);
-    return values;
-}
-
-Words makeUInts(int count, std::uint32_t value)
-{
-    auto values = Words {};
-    values.resize(count, value);
-    return values;
-}
 
 Vector<float> wobble(int count)
 {
@@ -54,28 +37,10 @@ Vector<float> wobble(int count)
     return values;
 }
 
-float elementOr(const Vector<float>& values, std::uint32_t index)
-{
-    return index < (std::uint32_t) values.size() ? values[(int) index] : 0.f;
-}
-
-Words bitsOf(const Vector<float>& values)
-{
-    auto bits = Words {};
-
-    for (auto value: values)
-        bits.add(std::bit_cast<std::uint32_t>(value));
-
-    return bits;
-}
-
 Words joined(const Words& a, const Words& b)
 {
     auto all = a;
-
-    for (auto word: b)
-        all.add(word);
-
+    all.addFrom(b);
     return all;
 }
 
@@ -94,23 +59,8 @@ PlanOptions batchesOf(const ComputeKernel& kernel, int groups)
 
 bool sameWords(const Words& a, const Words& b, int groups)
 {
-    if (a.size() != b.size())
-        return false;
-
-    for (auto i = 0; i < a.size(); ++i)
-    {
-        if (a[i] != b[i])
-        {
-            std::printf("    %d groups per batch: word %d is 0x%08x, not 0x%08x\n",
-                        groups,
-                        i,
-                        a[i],
-                        b[i]);
-            return false;
-        }
-    }
-
-    return true;
+    return CpuComputeTests::sameWords(
+        a, b, Strings::format("{} groups per batch: ", groups));
 }
 
 // Runs the kernel at every batch width through `run`, which dispatches and
@@ -822,11 +772,12 @@ auto tBatchDefaultWidth = test("Batch/theDefaultBatchAndItsFootprint") = []
     check(plan.laneStride() == plan.batchLanes());
 
     auto narrow = Executor {kernel, batchesOf(kernel, 1)};
-    std::printf("    StreamKernel footprint: %zu bytes at %d lanes, %zu at %d\n",
-                plan.footprintBytes(),
-                plan.batchLanes(),
-                narrow.plan().footprintBytes(),
-                narrow.plan().batchLanes());
+    Console::print(
+        Strings::format("    StreamKernel footprint: {} bytes at {} lanes, {} at {}",
+                        plan.footprintBytes(),
+                        plan.batchLanes(),
+                        narrow.plan().footprintBytes(),
+                        narrow.plan().batchLanes()));
 
     check(plan.footprintBytes() <= PlanOptions::defaultBatchBytes);
 };
@@ -903,11 +854,12 @@ auto tBatchBigTable =
     check(plan.footprintBytes() == oneGroup.plan().footprintBytes());
     check(plan.footprintBytes() < unbounded.plan().footprintBytes());
 
-    std::printf("    256-entry float4 table: %zu bytes at %d lanes, %zu at %d\n",
-                plan.footprintBytes(),
-                plan.batchLanes(),
-                unbounded.plan().footprintBytes(),
-                unbounded.plan().batchLanes());
+    Console::print(
+        Strings::format("    256-entry float4 table: {} bytes at {} lanes, {} at {}",
+                        plan.footprintBytes(),
+                        plan.batchLanes(),
+                        unbounded.plan().footprintBytes(),
+                        unbounded.plan().batchLanes()));
 
     auto words = graph.run(executor);
     check(sameWords(words, graph.twin(), 1));
@@ -937,9 +889,10 @@ auto tBatchHalved = test("Batch/aBatchOverTheBudgetIsHalvedUntilItFits") = []
         PlanOptions {PlanOptions::defaultBatchLanes, plan.footprintBytes() - 1}};
     check(tight.plan().groupsPerBatch() == groups / 2);
 
-    std::printf("    16-entry float4 table: %d groups per batch, %zu bytes\n",
-                groups,
-                plan.footprintBytes());
+    Console::print(
+        Strings::format("    16-entry float4 table: {} groups per batch, {} bytes",
+                        groups,
+                        plan.footprintBytes()));
 
     check(sameWords(graph.run(executor), graph.twin(), groups));
 };

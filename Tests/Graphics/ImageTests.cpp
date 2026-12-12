@@ -1,7 +1,9 @@
 #include "ImagePatterns.h"
+#include "../Pixels.h"
+
+#include <eacp/Core/Utils/TemporaryFile.h>
 
 #include <cstring>
-#include <filesystem>
 
 using namespace nano;
 using eacp::Graphics::Image;
@@ -39,10 +41,8 @@ auto tSetAndAtRoundTrip = test("Image/setAndAtRoundTripChannels") = []
     image.set(1, 0, color);
 
     auto read = image.at(1, 0);
-    check(std::abs(read.r - 0.2f) < 0.01f);
-    check(std::abs(read.g - 0.4f) < 0.01f);
-    check(std::abs(read.b - 0.6f) < 0.01f);
-    check(std::abs(read.a - 1.f) < 0.01f);
+    check(isNearColor(read, color, 0.01f));
+    check(eacp::Maths::nearlyEqual(read.a, 1.f, 0.01f));
     // Untouched neighbour stays transparent.
     check(image.at(0, 0).a == 0.f);
 };
@@ -117,10 +117,11 @@ auto tEqualitySemantics = test("Image/equalitySemantics") = []
 auto tSaveUnknownExtensionThrows = test("Image/saveUnknownExtensionThrows") = []
 {
     auto image = makeOpaquePattern(2, 2);
+    const auto bmp = eacp::TemporaryFile {".bmp"};
     auto threw = false;
     try
     {
-        image.save(std::filesystem::temp_directory_path() / "eacp-image-test.bmp");
+        image.save(bmp.path());
     }
     catch (const std::runtime_error&)
     {
@@ -150,10 +151,9 @@ auto tDecodeEmptyReturnsInvalid = test("Image/decodeEmptyReturnsInvalid") = []
 auto tLoadMissingFileReturnsInvalid =
     test("Image/loadMissingFileReturnsInvalid") = []
 {
+    const auto missing = eacp::TemporaryFile {".png"};
     auto error = std::string {};
-    auto loaded = Image::load(std::filesystem::temp_directory_path()
-                                  / "eacp-image-does-not-exist.png",
-                              &error);
+    auto loaded = Image::load(missing.path(), &error);
     check(!loaded);
     check(!error.empty());
 };
@@ -177,7 +177,7 @@ auto tSetOnCopyDetaches = test("Image/setOnCopyLeavesOriginalUnchanged") = []
 
     check(copy.pixels().data() != original.pixels().data());
     check(original.at(0, 0).r == before.r);
-    check(std::abs(copy.at(0, 0).r - 0.9f) < 0.01f);
+    check(eacp::Maths::nearlyEqual(copy.at(0, 0).r, 0.9f, 0.01f));
     check(copy != original);
 };
 

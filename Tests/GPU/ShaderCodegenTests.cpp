@@ -28,18 +28,7 @@ GeneratedShader makeTriangleShader()
 // expectation - one source of truth, no drift.
 std::string uniformDecl(int base)
 {
-    return "constant Uniforms& uniforms [[buffer(" + std::to_string(base) + ")]]";
-}
-
-int countOccurrences(const std::string& haystack, const std::string& needle)
-{
-    auto count = 0;
-
-    for (auto found = haystack.find(needle); found != std::string::npos;
-         found = haystack.find(needle, found + needle.size()))
-        ++count;
-
-    return count;
+    return Strings::format("constant Uniforms& uniforms [[buffer({})]]", base);
 }
 
 struct Dialect
@@ -54,12 +43,12 @@ struct Dialect
 
     std::string varying(int index) const
     {
-        return (glsl ? "vary" : "input.v") + std::to_string(index);
+        return Strings::concat(glsl ? "vary" : "input.v", index);
     }
 
     std::string attribute(int index) const
     {
-        return (glsl ? "attr" : "input.a") + std::to_string(index);
+        return Strings::concat(glsl ? "attr" : "input.a", index);
     }
 
     std::string fragmentStage() const
@@ -112,7 +101,12 @@ auto tCodegenNativeSourceBackend = test("GPU/codegenNativeSourceBackend") = []
     auto shader = builder.build();
     const auto& graph = builder.graph();
 
-    if constexpr (Platform::isLinuxFamily())
+    if constexpr (Platform::isWeb())
+    {
+        check(shader.source.backend == ShaderBackend::WebGPU);
+        check(shader.source.source == emitWgsl(graph));
+    }
+    else if constexpr (Platform::isLinuxFamily())
     {
         check(shader.source.backend == ShaderBackend::Vulkan);
         check(shader.source.source == emitGlsl(graph));
@@ -160,8 +154,8 @@ auto tCodegenEmitsBothBackends = test("GPU/codegenEmitsBothBackends") = []
     check(glsl.rfind("#version 450\n", 0) == 0);
     check(contains(glsl, "#ifdef EACP_VERTEX\n"));
     check(contains(glsl, "#ifdef EACP_FRAGMENT\n"));
-    check(countOccurrences(glsl, "void main()") == 2);
-    check(countOccurrences(glsl, "#endif") == 2);
+    check(occurrences(glsl, "void main()") == 2);
+    check(occurrences(glsl, "#endif") == 2);
     check(contains(glsl, "layout(location = 0) in vec2 attr0;"));
     check(contains(glsl, "layout(location = 1) in vec3 attr1;"));
     check(contains(glsl, "layout(location = 0) out vec3 vary0;"));
@@ -213,8 +207,8 @@ auto tCodegenGlslStagePartition = test("GPU/codegenGlslStagePartition") = []
     check(fragmentAt < glsl.find("in vec2 vary0;"));
     check(fragmentAt < glsl.find("out vec4 fragColor;"));
 
-    check(countOccurrences(glsl, "layout(location = 0) out vec2 vary0;") == 1);
-    check(countOccurrences(glsl, "layout(location = 0) in vec2 vary0;") == 1);
+    check(occurrences(glsl, "layout(location = 0) out vec2 vary0;") == 1);
+    check(occurrences(glsl, "layout(location = 0) in vec2 vary0;") == 1);
 
     expectGlslCompiles(builder.graph());
 };
@@ -344,11 +338,11 @@ auto tCodegenGlslComputeHasNoStageMacro =
     check(glsl.rfind("#version 450\n", 0) == 0);
     check(!contains(glsl, "#ifdef"));
     check(!contains(glsl, "#endif"));
-    check(countOccurrences(glsl, "void main()") == 1);
+    check(occurrences(glsl, "void main()") == 1);
     check(contains(glsl,
-                   "layout(local_size_x = "
-                       + std::to_string(ComputePass::threadGroupWidth)
-                       + ", local_size_y = 1, local_size_z = 1) in;"));
+                   Strings::format("layout(local_size_x = {}, local_size_y = 1, "
+                                   "local_size_z = 1) in;",
+                                   ComputePass::threadGroupWidth)));
     check(contains(glsl, "    uint gid = gl_GlobalInvocationID.x;"));
 
     auto grid = ShaderBuilder {};
@@ -356,11 +350,11 @@ auto tCodegenGlslComputeHasNoStageMacro =
     auto p = grid.threadPosition();
     grid.write(gridOutput, p.y * 16u + p.x, toFloat(p.x));
 
-    auto square = std::to_string(ComputePass::threadGroupSize2D);
     auto twoD = emitGlsl(grid.graph());
     check(contains(twoD,
-                   "layout(local_size_x = " + square + ", local_size_y = " + square
-                       + ", local_size_z = 1) in;"));
+                   Strings::format("layout(local_size_x = {0}, local_size_y = {0}, "
+                                   "local_size_z = 1) in;",
+                                   ComputePass::threadGroupSize2D)));
     check(contains(twoD, "    uvec2 gid = gl_GlobalInvocationID.xy;"));
 
     expectGlslCompiles(builder.graph());
@@ -387,20 +381,21 @@ auto tCodegenGlslBindings = test("GPU/codegenGlslBindings") = []
     auto glsl = emitGlsl(render.graph());
 
     check(contains(glsl,
-                   "layout(std140, set = 0, binding = "
-                       + std::to_string(vulkanUniformBinding)
-                       + ") uniform Uniforms"));
+                   Strings::format("layout(std140, set = 0, binding = {}) uniform "
+                                   "Uniforms",
+                                   vulkanUniformBinding)));
 
     for (auto slot = 0; slot < 2; ++slot)
-        check(contains(
-            glsl,
-            "layout(set = 0, binding = " + std::to_string(vulkanTextureBinding(slot))
-                + ") uniform sampler2D texture" + std::to_string(slot) + ";"));
+        check(contains(glsl,
+                       Strings::format("layout(set = 0, binding = {}) uniform "
+                                       "sampler2D texture{};",
+                                       vulkanTextureBinding(slot),
+                                       slot)));
 
     check(contains(glsl,
-                   "layout(std430, set = 0, binding = "
-                       + std::to_string(vulkanBufferBinding(0))
-                       + ") readonly buffer"));
+                   Strings::format("layout(std430, set = 0, binding = {}) readonly "
+                                   "buffer",
+                                   vulkanBufferBinding(0))));
 
     check(!contains(glsl, "samplerConfig"));
 
@@ -422,25 +417,25 @@ auto tCodegenGlslBindings = test("GPU/codegenGlslBindings") = []
     auto kernel = emitGlsl(compute.graph());
 
     check(contains(kernel,
-                   "layout(std140, set = 0, binding = "
-                       + std::to_string(vulkanComputeUniformBinding)
-                       + ") uniform Uniforms"));
+                   Strings::format("layout(std140, set = 0, binding = {}) uniform "
+                                   "Uniforms",
+                                   vulkanComputeUniformBinding)));
     check(contains(kernel,
-                   "layout(std430, set = 0, binding = "
-                       + std::to_string(vulkanComputeBufferBinding(0))
-                       + ") readonly buffer Buffer0"));
+                   Strings::format("layout(std430, set = 0, binding = {}) readonly "
+                                   "buffer Buffer0",
+                                   vulkanComputeBufferBinding(0))));
     check(contains(kernel,
-                   "layout(std430, set = 0, binding = "
-                       + std::to_string(vulkanComputeBufferBinding(1))
-                       + ") buffer Buffer1"));
+                   Strings::format("layout(std430, set = 0, binding = {}) buffer "
+                                   "Buffer1",
+                                   vulkanComputeBufferBinding(1))));
     check(contains(kernel,
-                   "layout(set = 0, binding = "
-                       + std::to_string(vulkanComputeTextureBinding(0))
-                       + ") uniform sampler2D texture0;"));
+                   Strings::format("layout(set = 0, binding = {}) uniform "
+                                   "sampler2D texture0;",
+                                   vulkanComputeTextureBinding(0))));
     check(contains(kernel,
-                   "layout(set = 0, binding = "
-                       + std::to_string(vulkanComputeTextureBinding(1))
-                       + ") uniform writeonly image2D texture1;"));
+                   Strings::format("layout(set = 0, binding = {}) uniform "
+                                   "writeonly image2D texture1;",
+                                   vulkanComputeTextureBinding(1))));
 
     check(vulkanTextureBinding(maxTextureSlots - 1) < vulkanBufferBinding(0));
 
@@ -481,9 +476,10 @@ auto tCodegenUniformEmits = test("GPU/codegenUniformEmits") = []
     // The GLSL block's instance name keeps "uniforms.u0" the one spelling.
     auto glsl = emitGlsl(builder.graph());
     check(contains(glsl,
-                   "layout(std140, set = 0, binding = "
-                       + std::to_string(vulkanUniformBinding)
-                       + ") uniform Uniforms\n{\n    float u0;\n} uniforms;"));
+                   Strings::concat("layout(std140, set = 0, binding = ",
+                                   vulkanUniformBinding,
+                                   ") uniform Uniforms\n{\n    float u0;\n} "
+                                   "uniforms;")));
     check(contains(glsl, "cos(uniforms.u0)"));
     check(contains(glsl, "sin(uniforms.u0)"));
 
@@ -711,17 +707,17 @@ auto tCodegenSharedSubexpressions = test("GPU/codegenSharedSubexpressions") = []
     auto metal = emitMetal(builder.graph());
     check(contains(metal, "    float t0 = cos(uniforms.u0);\n"));
     check(contains(metal, "    float t1 = sin(uniforms.u0);\n"));
-    check(countOccurrences(metal, "cos(") == 1);
-    check(countOccurrences(metal, "sin(") == 1);
+    check(occurrences(metal, "cos(") == 1);
+    check(occurrences(metal, "sin(") == 1);
 
     check(contains(metal, "    float3 t0 = normalize(input.v0);\n"));
-    check(countOccurrences(metal, "normalize(") == 1);
+    check(occurrences(metal, "normalize(") == 1);
     check(contains(metal, "length(t0)"));
 
     auto hlsl = emitHlsl(builder.graph());
-    check(countOccurrences(hlsl, "cos(") == 1);
-    check(countOccurrences(hlsl, "sin(") == 1);
-    check(countOccurrences(hlsl, "normalize(") == 1);
+    check(occurrences(hlsl, "cos(") == 1);
+    check(occurrences(hlsl, "sin(") == 1);
+    check(occurrences(hlsl, "normalize(") == 1);
 
     expectGlslCompiles(builder.graph());
 };
@@ -857,48 +853,38 @@ auto tCodegenTranscendentalNames = test("GPU/codegenTranscendentalNames") = []
 
     auto metal = emitMetal(builder.graph());
 
-    for (const auto* name:
-         {"atan2(",   "tan(",     "asin(",        "acos(",   "exp(",
-          "exp2(",    "log(",     "log2(",        "rsqrt(",  "sign(",
-          "ceil(",    "trunc(",   "round(",       "fwidth(", "distance(",
-          "reflect(", "refract(", "faceforward(", "dfdx(",   "dfdy("})
-        check(contains(metal, name));
+    checkAll(metal, {"atan2(",   "tan(",     "asin(",        "acos(",   "exp(",
+                     "exp2(",    "log(",     "log2(",        "rsqrt(",  "sign(",
+                     "ceil(",    "trunc(",   "round(",       "fwidth(", "distance(",
+                     "reflect(", "refract(", "faceforward(", "dfdx(",   "dfdy("});
 
     auto hlsl = emitHlsl(builder.graph());
-    check(contains(hlsl, "ddx("));
-    check(contains(hlsl, "ddy("));
-    check(!contains(hlsl, "dfdx("));
-    check(!contains(hlsl, "dfdy("));
+    checkAll(hlsl, {"ddx(", "ddy("});
+    checkNone(hlsl, {"dfdx(", "dfdy("});
 
     // GLSL spells the two-argument arctangent atan, rsqrt inversesqrt, and the
     // two derivatives with a capital F.
     auto glsl = emitGlsl(builder.graph());
-    check(contains(glsl, "dFdx("));
-    check(contains(glsl, "dFdy("));
-    check(contains(glsl, "inversesqrt("));
-    check(!contains(glsl, "dfdx("));
-    check(!contains(glsl, "dfdy("));
-    check(!contains(glsl, "rsqrt("));
-    check(!contains(glsl, "atan2("));
-
-    for (const auto* name: {"tan(",
-                            "asin(",
-                            "acos(",
-                            "atan(",
-                            "exp(",
-                            "exp2(",
-                            "log(",
-                            "log2(",
-                            "sign(",
-                            "ceil(",
-                            "trunc(",
-                            "round(",
-                            "fwidth(",
-                            "distance(",
-                            "reflect(",
-                            "refract(",
-                            "faceforward("})
-        check(contains(glsl, name));
+    checkAll(glsl, {"dFdx(", "dFdy(", "inversesqrt("});
+    checkNone(glsl, {"dfdx(", "dfdy(", "rsqrt(", "atan2("});
+    checkAll(glsl,
+             {"tan(",
+              "asin(",
+              "acos(",
+              "atan(",
+              "exp(",
+              "exp2(",
+              "log(",
+              "log2(",
+              "sign(",
+              "ceil(",
+              "trunc(",
+              "round(",
+              "fwidth(",
+              "distance(",
+              "reflect(",
+              "refract(",
+              "faceforward("});
 
     expectGlslCompiles(builder.graph());
 };
@@ -974,7 +960,7 @@ auto tCodegenSwizzleOrderings = test("GPU/codegenSwizzleOrderings") = []
 
     // A four-component swizzle is one node: the source is read once, not
     // rebuilt from four extracted components.
-    check(countOccurrences(metal, "input.v0") == 4);
+    check(occurrences(metal, "input.v0") == 4);
 
     auto hlsl = emitHlsl(builder.graph());
     check(contains(hlsl, ").zyx"));
@@ -1258,7 +1244,7 @@ auto tCodegenLoopLocalsStayInside = test("GPU/codegenLoopLocalsStayInside") = []
 
     check(localAt != std::string::npos);
     check(loopAt < localAt);
-    check(countOccurrences(metal, "sin(") == 1);
+    check(occurrences(metal, "sin(") == 1);
 
     expectGlslCompiles(builder.graph());
 };
@@ -1291,7 +1277,7 @@ auto tCodegenSharedAcrossStatements = test("GPU/codegenSharedAcrossStatements") 
     builder.fragment(float4(travelled, travelled, travelled, 1.0f));
 
     auto metal = emitMetal(builder.graph());
-    check(countOccurrences(metal, "length(") == 1);
+    check(occurrences(metal, "length(") == 1);
     check(contains(metal, "if (t0 < 0.001)"));
     check(contains(metal, "v0 = (v0 + t0);"));
 
@@ -1325,7 +1311,7 @@ auto tCodegenStaleLocalsAreDropped = test("GPU/codegenStaleLocalsAreDropped") = 
 
     // Two names for the one expression: what stands for sin(v0) before v0 moves
     // cannot stand for it afterwards.
-    check(countOccurrences(metal, "sin(v0)") == 2);
+    check(occurrences(metal, "sin(v0)") == 2);
     check(contains(metal, "float t0 = sin(v0);"));
     check(contains(metal, "float t1 = sin(v0);"));
     check(metal.find("v0 = (v0 + 1.0);") < metal.find("float t1 = sin(v0);"));
@@ -1576,9 +1562,9 @@ auto tCodegenTextureEmits = test("GPU/codegenTextureEmits") = []
     // GLSL's combined image sampler makes the sample name only the texture.
     auto glsl = emitGlsl(builder.graph());
     check(contains(glsl,
-                   "layout(set = 0, binding = "
-                       + std::to_string(vulkanTextureBinding(0))
-                       + ") uniform sampler2D texture0;"));
+                   Strings::format("layout(set = 0, binding = {}) uniform "
+                                   "sampler2D texture0;",
+                                   vulkanTextureBinding(0))));
     check(contains(glsl, "texture(texture0, vary0)"));
     check(!contains(glsl, "sampler0"));
     check(!contains(glsl, "samplerConfig"));
@@ -1636,13 +1622,13 @@ auto tCodegenCubeTextureEmits = test("GPU/codegenCubeTextureEmits") = []
 
     auto glsl = emitGlsl(builder.graph());
     check(contains(glsl,
-                   "layout(set = 0, binding = "
-                       + std::to_string(vulkanTextureBinding(0))
-                       + ") uniform sampler2D texture0;"));
+                   Strings::format("layout(set = 0, binding = {}) uniform "
+                                   "sampler2D texture0;",
+                                   vulkanTextureBinding(0))));
     check(contains(glsl,
-                   "layout(set = 0, binding = "
-                       + std::to_string(vulkanTextureBinding(1))
-                       + ") uniform samplerCube texture1;"));
+                   Strings::format("layout(set = 0, binding = {}) uniform "
+                                   "samplerCube texture1;",
+                                   vulkanTextureBinding(1))));
     check(contains(glsl, "texture(texture1, vary1)"));
     check(!contains(glsl, "sampler2DArray"));
 
@@ -1774,13 +1760,15 @@ auto tCodegenComputeEmits = test("GPU/codegenComputeEmits") = []
 
     auto glsl = emitGlsl(builder.graph());
     check(contains(glsl,
-                   "layout(std430, set = 0, binding = "
-                       + std::to_string(vulkanComputeBufferBinding(0))
-                       + ") readonly buffer Buffer0\n{\n    float buffer0[];\n};"));
-    check(contains(glsl,
-                   "layout(std430, set = 0, binding = "
-                       + std::to_string(vulkanComputeBufferBinding(1))
-                       + ") buffer Buffer1\n{\n    float buffer1[];\n};"));
+                   Strings::concat("layout(std430, set = 0, binding = ",
+                                   vulkanComputeBufferBinding(0),
+                                   ") readonly buffer Buffer0\n{\n    float "
+                                   "buffer0[];\n};")));
+    check(
+        contains(glsl,
+                 Strings::concat("layout(std430, set = 0, binding = ",
+                                 vulkanComputeBufferBinding(1),
+                                 ") buffer Buffer1\n{\n    float buffer1[];\n};")));
     check(contains(glsl, "uint count;"));
     check(contains(glsl, "    uint gid = gl_GlobalInvocationID.x;"));
     check(contains(glsl, "if (gid >= uniforms.count)"));
@@ -1809,7 +1797,7 @@ auto tCodegenComputeSharedRead = test("GPU/codegenComputeSharedRead") = []
     check(contains(metal, "uint count;"));
     check(contains(metal, "    float t0 = buffer0[gid];\n"));
     check(contains(metal, "buffer1[gid] = (t0 * t0);"));
-    check(countOccurrences(metal, "buffer0[gid]") == 1);
+    check(occurrences(metal, "buffer0[gid]") == 1);
 
     auto shader = builder.build();
     check(shader.source.isCompute());
@@ -1956,11 +1944,10 @@ auto tCodegenCompute2D = test("GPU/codegenCompute2D") = []
     check(contains(hlsl, "buffer0[((gid.y * 16u) + gid.x)] = float(gid.x);"));
 
     auto glsl = emitGlsl(builder.graph());
-    check(contains(
-        glsl,
-        "layout(local_size_x = " + std::to_string(ComputePass::threadGroupSize2D)
-            + ", local_size_y = " + std::to_string(ComputePass::threadGroupSize2D)
-            + ", local_size_z = 1) in;"));
+    check(contains(glsl,
+                   Strings::format("layout(local_size_x = {0}, local_size_y = {0}, "
+                                   "local_size_z = 1) in;",
+                                   ComputePass::threadGroupSize2D)));
     check(contains(glsl, "    uvec2 gid = gl_GlobalInvocationID.xy;"));
     check(
         contains(glsl, "if (gid.x >= uniforms.width || gid.y >= uniforms.height)"));
@@ -2056,7 +2043,7 @@ auto tCodegenComputeTextureWrite = test("GPU/codegenComputeTextureWrite") = []
     // moves with it, and a test naming a number would only say where it used to
     // be.
     auto textureRegister = [](int slot)
-    { return std::to_string(ComputePass::textureRegisterBase + slot); };
+    { return Strings::toString(ComputePass::textureRegisterBase + slot); };
 
     auto hlsl = emitHlsl(builder.graph());
     check(contains(hlsl,
@@ -2073,13 +2060,13 @@ auto tCodegenComputeTextureWrite = test("GPU/codegenComputeTextureWrite") = []
     // keeps the declaration agnostic of the texture's format.
     auto glsl = emitGlsl(builder.graph());
     check(contains(glsl,
-                   "layout(set = 0, binding = "
-                       + std::to_string(vulkanComputeTextureBinding(0))
-                       + ") uniform sampler2D texture0;"));
+                   Strings::format("layout(set = 0, binding = {}) uniform "
+                                   "sampler2D texture0;",
+                                   vulkanComputeTextureBinding(0))));
     check(contains(glsl,
-                   "layout(set = 0, binding = "
-                       + std::to_string(vulkanComputeTextureBinding(1))
-                       + ") uniform writeonly image2D texture1;"));
+                   Strings::format("layout(set = 0, binding = {}) uniform "
+                                   "writeonly image2D texture1;",
+                                   vulkanComputeTextureBinding(1))));
     check(contains(glsl,
                    "imageStore(texture1, ivec2(gid.x, gid.y), texture(texture0, "
                    "vec2(float(gid.x), float(gid.y))));"));
@@ -2118,8 +2105,8 @@ auto tCodegenSamplerPerConfiguration =
 
     auto hlsl = emitHlsl(builder.graph());
 
-    const auto crispIndex = std::to_string(samplingIndex(nearestClamp));
-    const auto smoothIndex = std::to_string(samplingIndex(linearRepeat));
+    const auto crispIndex = Strings::toString(samplingIndex(nearestClamp));
+    const auto smoothIndex = Strings::toString(samplingIndex(linearRepeat));
 
     check(crispIndex != smoothIndex);
 
@@ -2217,7 +2204,7 @@ auto tCodegenComputeVectorElements = test("GPU/codegenComputeVectorElements") = 
         // the write build it through separate calls, but the product is the
         // same pure expression, so the graph hands both the one node.
         check(contains(text, "uint t0 = (gid * 4u);"));
-        check(countOccurrences(text, "(gid * 4u)") == 1);
+        check(occurrences(text, "(gid * 4u)") == 1);
 
         // One store per component, at the record's own offsets.
         check(contains(text, "buffer1[t0] = (t1).x;"));
@@ -2317,7 +2304,7 @@ auto tCodegenWideStore = test("GPU/codegenWideStore") = []
     for (const auto& dialect: everyDialect(builder.graph()))
     {
         check(contains(dialect.source, "uint t0 = (gid * 4u);"));
-        check(countOccurrences(dialect.source, "(gid * 4u)") == 1);
+        check(occurrences(dialect.source, "(gid * 4u)") == 1);
     }
 
     auto metal = emitMetal(builder.graph());
@@ -2399,7 +2386,7 @@ auto tCodegenWideStoreHoldsItsIndex = test("GPU/codegenWideStoreHoldsItsIndex") 
     // The element the address is computed from is read once on every dialect,
     // which is the whole of the claim.
     for (const auto& dialect: everyDialect(builder.graph()))
-        check(countOccurrences(dialect.source, "buffer0[gid]") == 1);
+        check(occurrences(dialect.source, "buffer0[gid]") == 1);
 
     for (const auto& dialect: {Dialect {emitHlsl(builder.graph()), false},
                                Dialect {emitGlsl(builder.graph()), true}})
@@ -2431,7 +2418,7 @@ auto tCodegenWideStoreNamesItsBase = test("GPU/codegenWideStoreNamesItsBase") = 
                                Dialect {emitGlsl(builder.graph()), true}})
     {
         check(contains(dialect.source, "uint t0 = (gid * 4u);"));
-        check(countOccurrences(dialect.source, "(gid * 4u)") == 1);
+        check(occurrences(dialect.source, "(gid * 4u)") == 1);
     }
 
     // Metal prints the address once anyway, so it takes no name it has no use
@@ -2497,7 +2484,7 @@ auto tCodegenWidePackedStores = test("GPU/codegenWidePackedStores") = []
     auto hlsl = emitHlsl(halves.graph());
 
     check(contains(hlsl, "asfloat(eacpPackHalf2("));
-    check(countOccurrences(hlsl, "buffer1[t0") == 2);
+    check(occurrences(hlsl, "buffer1[t0") == 2);
 
     auto bytes = ShaderBuilder {};
     auto quantized = bytes.inputBuffer();
@@ -2515,7 +2502,7 @@ auto tCodegenWidePackedStores = test("GPU/codegenWidePackedStores") = []
     check(contains(emitMetal(bytes.graph()),
                    "*((device packed_float4*) (buffer1 + t0)) = t"));
     check(!contains(emitMetal(bytes.graph()), "buffer1[t0"));
-    check(countOccurrences(emitGlsl(bytes.graph()), "buffer1[t0") == 4);
+    check(occurrences(emitGlsl(bytes.graph()), "buffer1[t0") == 4);
 
     expectGlslCompiles(halves.graph());
     expectGlslCompiles(bytes.graph());
@@ -2543,9 +2530,9 @@ auto tCodegenFragmentBufferRead = test("GPU/codegenFragmentBufferRead") = []
     // only builds a position, so a buffer parameter there would be dead weight
     // the caller still has to bind.
     check(contains(metal,
-                   "device const float* buffer0 [[buffer("
-                       + std::to_string(RenderPass::bufferBase) + ")]]"));
-    check(countOccurrences(metal, "device const float* buffer0") == 1);
+                   Strings::format("device const float* buffer0 [[buffer({})]]",
+                                   RenderPass::bufferBase)));
+    check(occurrences(metal, "device const float* buffer0") == 1);
     check(metal.find("fragmentMain") < metal.find("device const float* buffer0"));
 
     // Read-only in a render stage, whatever a kernel would have got: there is
@@ -2556,17 +2543,19 @@ auto tCodegenFragmentBufferRead = test("GPU/codegenFragmentBufferRead") = []
     // outside either - above every texture register, which is what the render
     // root signature's buffer SRVs are declared at.
     auto hlsl = emitHlsl(builder.graph());
-    check(contains(hlsl,
-                   "StructuredBuffer<float> buffer0 : register(t"
-                       + std::to_string(RenderPass::bufferRegisterBase) + ");"));
+    check(
+        contains(hlsl,
+                 Strings::format("StructuredBuffer<float> buffer0 : register(t{});",
+                                 RenderPass::bufferRegisterBase)));
     check(!contains(hlsl, "RWStructuredBuffer"));
 
     // A GLSL storage block takes no instance name, so its elements are a global.
     auto glsl = emitGlsl(builder.graph());
     check(contains(glsl,
-                   "layout(std430, set = 0, binding = "
-                       + std::to_string(vulkanBufferBinding(0))
-                       + ") readonly buffer Buffer0\n{\n    float buffer0[];\n};"));
+                   Strings::concat("layout(std430, set = 0, binding = ",
+                                   vulkanBufferBinding(0),
+                                   ") readonly buffer Buffer0\n{\n    float "
+                                   "buffer0[];\n};")));
     check(!contains(glsl, "} buffer0;"));
 
     for (const auto& dialect: {Dialect {hlsl, false}, Dialect {glsl, true}})
@@ -2602,9 +2591,9 @@ auto tCodegenVertexBufferRead = test("GPU/codegenVertexBufferRead") = []
     auto metal = emitMetal(builder.graph());
 
     check(contains(metal,
-                   "device const float* buffer0 [[buffer("
-                       + std::to_string(RenderPass::bufferBase) + ")]]"));
-    check(countOccurrences(metal, "device const float* buffer0") == 1);
+                   Strings::format("device const float* buffer0 [[buffer({})]]",
+                                   RenderPass::bufferBase)));
+    check(occurrences(metal, "device const float* buffer0") == 1);
     check(metal.find("device const float* buffer0") < metal.find("fragmentMain"));
 
     expectGlslCompiles(builder.graph());
@@ -2624,10 +2613,10 @@ auto tCodegenBothStagesReadBuffer = test("GPU/codegenBothStagesReadBuffer") = []
     builder.fragment(float4(data[record + 1u], 0.0f, 0.0f, 1.0f));
 
     auto metal = emitMetal(builder.graph());
-    check(countOccurrences(metal, "device const float* buffer0") == 2);
+    check(occurrences(metal, "device const float* buffer0") == 2);
 
     auto hlsl = emitHlsl(builder.graph());
-    check(countOccurrences(hlsl, "StructuredBuffer<float> buffer0") == 1);
+    check(occurrences(hlsl, "StructuredBuffer<float> buffer0") == 1);
 
     expectGlslCompiles(builder.graph());
 };
@@ -2762,13 +2751,13 @@ auto tCodegenConstantArray = test("GPU/codegenConstantArray") = []
         auto read = vec3 + " t0 = (a0[(int(((" + dialect.varying(0)
                     + ").x * 4.0)) & 3)] * 0.5);";
 
-        check(countOccurrences(source, declaration) == 1);
+        check(occurrences(source, declaration) == 1);
 
         // The subscript and the scale above it are one pure expression written
         // twice, so they collapse to a single name: the array is indexed once
         // and the multiply runs once, whatever the shader spelled.
-        check(countOccurrences(source, read) == 1);
-        check(countOccurrences(source, "t0") == 3);
+        check(occurrences(source, read) == 1);
+        check(occurrences(source, "t0") == 3);
 
         // The literal subscript, and the declaration before either read.
         check(contains(source, "a0[0]"));
@@ -2981,8 +2970,7 @@ auto tCodegenComputeSharedReduction = test("GPU/codegenComputeSharedReduction") 
     check(contains(glsl, "shared float s0[64];"));
     check(contains(glsl, "    uint lid = gl_LocalInvocationID.x;"));
     check(contains(glsl, "    uint tgid = gl_WorkGroupID.x;"));
-    check(countOccurrences(glsl, "    memoryBarrierShared();\n    barrier();\n")
-          == 2);
+    check(occurrences(glsl, "    memoryBarrierShared();\n    barrier();\n") == 2);
     check(!contains(glsl, "return;"));
     check(contains(glsl, "s0[lid] = (s0[lid] + s0[(lid + 32u)]);"));
     check(contains(glsl, "buffer1[tgid] = s0[0u];"));
@@ -3021,7 +3009,7 @@ auto tCodegenComputeSharedNamesRetire =
     builder.write(output, gid + 1u, sum * sum);
 
     auto metal = emitMetal(builder.graph());
-    check(countOccurrences(metal, "s0[lid] + 1.0") == 2);
+    check(occurrences(metal, "s0[lid] + 1.0") == 2);
     check(contains(metal, "float t0 = (s0[lid] + 1.0);"));
     check(contains(metal, "float t1 = (s0[lid] + 1.0);"));
     check(contains(metal, "buffer0[gid] = (t0 * t0);"));
@@ -3092,9 +3080,9 @@ auto tCodegenGlslAtomics = test("GPU/codegenGlslAtomics") = []
     auto glsl = emitGlsl(builder.graph());
 
     check(contains(glsl,
-                   "layout(std430, set = 0, binding = "
-                       + std::to_string(vulkanComputeBufferBinding(0))
-                       + ") buffer Buffer0\n{\n    uint buffer0[];\n};"));
+                   Strings::concat("layout(std430, set = 0, binding = ",
+                                   vulkanComputeBufferBinding(0),
+                                   ") buffer Buffer0\n{\n    uint buffer0[];\n};")));
     check(contains(glsl, "    uint v0 = atomicAdd(buffer0[0u], 1u);\n"));
     check(contains(glsl, "float(buffer0[0u])"));
 
@@ -3255,8 +3243,8 @@ auto tCodegenInt8Helpers = test("GPU/codegenInt8ReadHelpers") = []
     {
         check(contains(source, "float t0 = buffer0[(gid / 4u)];"));
         check(contains(source, "uint t1 = (gid % 4u);"));
-        check(countOccurrences(source, "buffer0[(gid / 4u)]") == 1);
-        check(countOccurrences(source, "buffer0[gid]") == 1);
+        check(occurrences(source, "buffer0[(gid / 4u)]") == 1);
+        check(occurrences(source, "buffer0[gid]") == 1);
 
         check(contains(source, "float eacpReadInt8(uint bits, uint byteIndex)"));
         check(contains(source, "uint value = (bits >> (8u * byteIndex)) & 0xffu;"));
@@ -3327,8 +3315,8 @@ auto tCodegenInt4Helpers = test("GPU/codegenInt4ReadHelpers") = []
     {
         // One definition and two calls for each of the two, which is what says
         // the high half reuses the low half's helper.
-        check(countOccurrences(source, "eacpUnpackInt4x4(") == 3);
-        check(countOccurrences(source, "eacpUnpackUInt4x4(") == 3);
+        check(occurrences(source, "eacpUnpackInt4x4(") == 3);
+        check(occurrences(source, "eacpUnpackUInt4x4(") == 3);
 
         // Two's complement over [-8, 7], written as the same exclusive-or and
         // subtraction the byte reads use.
@@ -3344,7 +3332,7 @@ auto tCodegenInt4Helpers = test("GPU/codegenInt4ReadHelpers") = []
         // Once for all eight, in fact: the signed read and the unsigned one
         // name the same element of the same read-only buffer, so the graph
         // hands them one load and each bitcasts what it brought back.
-        check(countOccurrences(source, "buffer0[gid]") == 1);
+        check(occurrences(source, "buffer0[gid]") == 1);
     }
 
     check(contains(metal, "float4 eacpUnpackInt4x4(uint bits)"));
@@ -3400,7 +3388,7 @@ auto tCodegenWideInt8Reads = test("GPU/codegenWideInt8Reads") = []
     check(contains(
         metal,
         "float4 t2 = float4(*((device const packed_float4*) (buffer0 + t0)));"));
-    check(countOccurrences(metal, "buffer0 + t0") == 1);
+    check(occurrences(metal, "buffer0 + t0") == 1);
     check(!contains(metal, "buffer0["));
 
     // And the four words are swizzles of that one local rather than four
@@ -3411,7 +3399,7 @@ auto tCodegenWideInt8Reads = test("GPU/codegenWideInt8Reads") = []
     check(contains(metal, "eacpUnpackInt8x4(as_type<uint>((t2).w))"));
 
     // One definition and four calls.
-    check(countOccurrences(metal, "eacpUnpackInt8x4(") == 5);
+    check(occurrences(metal, "eacpUnpackInt8x4(") == 5);
 
     // The other two spell the record as the componentwise construct read4
     // already emits there, for the reason ExprKind::BufferVectorRead gives: a
@@ -3421,15 +3409,15 @@ auto tCodegenWideInt8Reads = test("GPU/codegenWideInt8Reads") = []
     check(contains(hlsl,
                    "float4 t2 = float4(buffer0[t0], buffer0[t0 + 1u], "
                    "buffer0[t0 + 2u], buffer0[t0 + 3u]);"));
-    check(countOccurrences(hlsl, "buffer0[t0") == 4);
+    check(occurrences(hlsl, "buffer0[t0") == 4);
     check(contains(hlsl, "eacpUnpackInt8x4(asuint((t2).x))"));
     check(contains(hlsl, "eacpUnpackInt8x4(asuint((t2).w))"));
-    check(countOccurrences(hlsl, "eacpUnpackInt8x4(") == 5);
+    check(occurrences(hlsl, "eacpUnpackInt8x4(") == 5);
 
     check(contains(glsl,
                    "vec4 t2 = vec4(buffer0[t0], buffer0[t0 + 1u], "
                    "buffer0[t0 + 2u], buffer0[t0 + 3u]);"));
-    check(countOccurrences(glsl, "buffer0[t0") == 4);
+    check(occurrences(glsl, "buffer0[t0") == 4);
     check(contains(glsl, "eacpUnpackInt8x4(floatBitsToUint((t2).x))"));
     check(contains(glsl, "eacpUnpackInt8x4(floatBitsToUint((t2).w))"));
     check(!contains(glsl, "float4"));
@@ -3460,19 +3448,19 @@ auto tCodegenWideInt8PairReads = test("GPU/codegenWideInt8PairReads") = []
     check(contains(
         metal,
         "float2 t2 = float2(*((device const packed_float2*) (buffer0 + t0)));"));
-    check(countOccurrences(metal, "buffer0 + t0") == 1);
+    check(occurrences(metal, "buffer0 + t0") == 1);
     check(!contains(metal, "buffer0["));
 
     check(contains(metal, "eacpUnpackUInt8x4(as_type<uint>((t2).x))"));
     check(contains(metal, "eacpUnpackUInt8x4(as_type<uint>((t2).y))"));
-    check(countOccurrences(metal, "eacpUnpackUInt8x4(") == 3);
+    check(occurrences(metal, "eacpUnpackUInt8x4(") == 3);
 
     check(contains(hlsl, "float2 t2 = float2(buffer0[t0], buffer0[t0 + 1u]);"));
-    check(countOccurrences(hlsl, "buffer0[t0") == 2);
+    check(occurrences(hlsl, "buffer0[t0") == 2);
     check(contains(hlsl, "eacpUnpackUInt8x4(asuint((t2).y))"));
 
     check(contains(glsl, "vec2 t2 = vec2(buffer0[t0], buffer0[t0 + 1u]);"));
-    check(countOccurrences(glsl, "buffer0[t0") == 2);
+    check(occurrences(glsl, "buffer0[t0") == 2);
     check(contains(glsl, "eacpUnpackUInt8x4(floatBitsToUint((t2).y))"));
     check(!contains(glsl, "float4"));
 
@@ -3505,7 +3493,7 @@ auto tCodegenWideInt4Reads = test("GPU/codegenWideInt4Reads") = []
     check(contains(
         metal,
         "float2 t3 = float2(*((device const packed_float2*) (buffer0 + t2)));"));
-    check(countOccurrences(metal, "buffer0 + t2") == 1);
+    check(occurrences(metal, "buffer0 + t2") == 1);
     check(!contains(metal, "buffer0["));
 
     check(contains(metal, "uint t4 = as_type<uint>((t3).x);"));
@@ -3513,11 +3501,11 @@ auto tCodegenWideInt4Reads = test("GPU/codegenWideInt4Reads") = []
 
     check(contains(hlsl, "float2 t3 = float2(buffer0[t2], buffer0[t2 + 1u]);"));
     check(contains(hlsl, "uint t4 = asuint((t3).x);"));
-    check(countOccurrences(hlsl, "buffer0[t2") == 2);
+    check(occurrences(hlsl, "buffer0[t2") == 2);
 
     check(contains(glsl, "vec2 t3 = vec2(buffer0[t2], buffer0[t2 + 1u]);"));
     check(contains(glsl, "uint t4 = floatBitsToUint((t3).x);"));
-    check(countOccurrences(glsl, "buffer0[t2") == 2);
+    check(occurrences(glsl, "buffer0[t2") == 2);
     check(!contains(glsl, "float4"));
 
     // Both halves of each word from the one helper, the high half over the
@@ -3526,7 +3514,7 @@ auto tCodegenWideInt4Reads = test("GPU/codegenWideInt4Reads") = []
     // recomputed.
     for (const auto& source: {metal, hlsl, glsl})
     {
-        check(countOccurrences(source, "eacpUnpackInt4x4(") == 5);
+        check(occurrences(source, "eacpUnpackInt4x4(") == 5);
         check(contains(source, "eacpUnpackInt4x4(t4)"));
         check(contains(source, "eacpUnpackInt4x4((t4 >> 16u))"));
         check(contains(source, "eacpUnpackInt4x4(t9)"));
@@ -3564,13 +3552,13 @@ auto tCodegenGlslDepthSample = test("GPU/codegenGlslDepthSample") = []
 
     auto glsl = emitGlsl(builder.graph());
     check(contains(glsl,
-                   "layout(set = 0, binding = "
-                       + std::to_string(vulkanTextureBinding(1))
-                       + ") uniform sampler2D texture1;"));
+                   Strings::format("layout(set = 0, binding = {}) uniform "
+                                   "sampler2D texture1;",
+                                   vulkanTextureBinding(1))));
     check(contains(glsl, "texture(texture1, vary0).r"));
     check(contains(glsl, "texture(texture0, vary0)"));
     check(!contains(glsl, "texture(texture0, vary0).r"));
-    check(countOccurrences(glsl, ").r") == 1);
+    check(occurrences(glsl, ").r") == 1);
 
     expectGlslCompiles(builder.graph());
 };
@@ -3613,8 +3601,9 @@ auto tCodegenDepthArraySample = test("GPU/codegenDepthArraySample") = []
 
     auto glsl = emitGlsl(builder.graph());
     check(has(glsl,
-              "layout(set = 0, binding = " + std::to_string(vulkanTextureBinding(0))
-                  + ") uniform sampler2DArray texture0;"));
+              Strings::format("layout(set = 0, binding = {}) uniform "
+                              "sampler2DArray texture0;",
+                              vulkanTextureBinding(0))));
     check(has(glsl, "texture(texture0, vec3(vary0, uniforms.u0)).r"));
     check(has(glsl, "texture(texture0, vec3(vary0, float(uniforms.u1))).r"));
 
@@ -3664,7 +3653,7 @@ auto tCodegenCompareSample = test("GPU/codegenCompareSample") = []
 
     const auto shadowSampling = TextureSampling {
         TextureFilter::Linear, TextureAddressMode::Clamp, TextureCompare::LessEqual};
-    const auto shadowIndex = std::to_string(samplingIndex(shadowSampling));
+    const auto shadowIndex = Strings::toString(samplingIndex(shadowSampling));
 
     auto position = builder.vertexInput<Float2>();
     auto uv = builder.vertexInput<Float2>();
@@ -3795,7 +3784,7 @@ auto tCodegenGlslKeepsClipPosition = test("GPU/codegenGlslKeepsClipPosition") = 
 
     check(
         contains(glsl, "    gl_Position = vec4((attr0 * uniforms.u0), 0.25, 1.0);"));
-    check(countOccurrences(glsl, "gl_Position") == 1);
+    check(occurrences(glsl, "gl_Position") == 1);
     check(!contains(glsl, "gl_Position.y"));
 
     check(contains(emitMetal(builder.graph()),

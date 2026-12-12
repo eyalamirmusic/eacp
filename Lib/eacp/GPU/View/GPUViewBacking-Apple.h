@@ -23,4 +23,8 @@ void platformStopObservingWindowVisibility(void* token);
 // window/screen on macOS (NSWindow/NSScreen), from the UIView on iOS. Defined in
 // GPUView-macOS.mm / GPUView-iOS.mm.
 double platformBackingScale(GPUView& view);
+
+// The highest refresh rate, in frames per second, of the screen the view is on
+// (the main screen while it has none), or 0 where the platform cannot tell.
+double platformMaximumFramesPerSecond(GPUView& view);
 } // namespace eacp::GPU

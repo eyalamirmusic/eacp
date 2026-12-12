@@ -1,6 +1,5 @@
+#include "../Pixels.h"
 #include "Common.h"
-
-#include <cmath>
 
 // Drives View::renderToImage over a GPUView: the off-screen Frame renders the
 // view's GPU content into an app-owned texture, GPUView reads it back, and the
@@ -17,14 +16,6 @@ using namespace eacp::GPU;
 
 namespace
 {
-bool isNear(const Graphics::Color& c, int r, int g, int b, int tolerance = 2)
-{
-    auto within = [&](float channel, int target)
-    { return std::abs((int) std::lround(channel * 255.f) - target) <= tolerance; };
-
-    return within(c.r, r) && within(c.g, g) && within(c.b, b);
-}
-
 // Clears the whole view to a fixed colour and counts render() calls, so a test
 // can prove a snapshot renders it exactly once (off-screen) rather than also
 // presenting a live frame through paint().
@@ -45,116 +36,18 @@ struct ClearView final : GPUView
     int renders = 0;
 };
 
-const char* mslFillShader = R"(
-#include <metal_stdlib>
-using namespace metal;
-
-struct VertexIn { float2 position [[attribute(0)]]; };
-
-vertex float4 vertexMain(VertexIn in [[stage_in]])
+ShaderSource fillShaderSource()
 {
-    return float4(in.position, 0.0, 1.0);
+    return nativeShaderSource("GPUSnapshot/fill");
 }
-
-fragment float4 fragmentMain() { return float4(0.0, 1.0, 0.0, 1.0); }
-)";
-
-const char* hlslFillShader = R"(
-struct VertexIn { float2 position : TEXCOORD0; };
-struct VertexOut { float4 position : SV_Position; };
-
-VertexOut vertexMain(VertexIn input)
-{
-    VertexOut o;
-    o.position = float4(input.position, 0.0, 1.0);
-    return o;
-}
-
-float4 fragmentMain(VertexOut input) : SV_Target { return float4(0.0, 1.0, 0.0, 1.0); }
-)";
-
-const char* glslFillShader = R"(#version 450
-
-#ifdef EACP_VERTEX
-layout(location = 0) in vec2 attr0;
-
-void main()
-{
-    gl_Position = vec4(attr0, 0.0, 1.0);
-}
-#endif
-
-#ifdef EACP_FRAGMENT
-layout(location = 0) out vec4 fragColor;
-
-void main()
-{
-    fragColor = vec4(0.0, 1.0, 0.0, 1.0);
-}
-#endif
-)";
 
 // A premultiplied translucent red (rgb already scaled by alpha 0.5): the shape a
 // normally alpha-blended fragment leaves in the target. Written verbatim under
 // the default (no-blend) pipeline, so the read-back must un-premultiply it back
 // to straight (0.5, 0, 0, 0.5) rather than leave it dark.
-const char* mslPremulShader = R"(
-#include <metal_stdlib>
-using namespace metal;
-
-struct VertexIn { float2 position [[attribute(0)]]; };
-
-vertex float4 vertexMain(VertexIn in [[stage_in]])
-{
-    return float4(in.position, 0.0, 1.0);
-}
-
-fragment float4 fragmentMain() { return float4(0.25, 0.0, 0.0, 0.5); }
-)";
-
-const char* hlslPremulShader = R"(
-struct VertexIn { float2 position : TEXCOORD0; };
-struct VertexOut { float4 position : SV_Position; };
-
-VertexOut vertexMain(VertexIn input)
-{
-    VertexOut o;
-    o.position = float4(input.position, 0.0, 1.0);
-    return o;
-}
-
-float4 fragmentMain(VertexOut input) : SV_Target { return float4(0.25, 0.0, 0.0, 0.5); }
-)";
-
-const char* glslPremulShader = R"(#version 450
-
-#ifdef EACP_VERTEX
-layout(location = 0) in vec2 attr0;
-
-void main()
-{
-    gl_Position = vec4(attr0, 0.0, 1.0);
-}
-#endif
-
-#ifdef EACP_FRAGMENT
-layout(location = 0) out vec4 fragColor;
-
-void main()
-{
-    fragColor = vec4(0.25, 0.0, 0.0, 0.5);
-}
-#endif
-)";
-
-ShaderSource fillShaderSource()
-{
-    return nativeShaderSource(mslFillShader, hlslFillShader, glslFillShader);
-}
-
 ShaderSource premulShaderSource()
 {
-    return nativeShaderSource(mslPremulShader, hlslPremulShader, glslPremulShader);
+    return nativeShaderSource("GPUSnapshot/premul");
 }
 
 // Draws a single oversized triangle covering the whole viewport with the given
@@ -172,9 +65,8 @@ struct TriangleView final : GPUView
 
     RenderPipeline makePipeline()
     {
-        auto descriptor = RenderPipelineDescriptor {};
-        descriptor.library = &library;
-        descriptor.sampleCount = sampleCount();
+        auto descriptor = RenderPipelineDescriptor {.library = &library,
+                                                    .sampleCount = sampleCount()};
         descriptor.vertexLayout.attribute(VertexFormat::Float2, 0);
         descriptor.vertexLayout.stride = sizeof(float) * 2;
 
@@ -213,8 +105,8 @@ auto tCapturesClearColor = test("GPUSnapshot/capturesClearColor") = []
     check(image.isValid());
     check(image.width() == 64);
     check(image.height() == 48);
-    check(isNear(image.at(32, 24), 0, 0, 255)); // blue, everywhere
-    check(isNear(image.at(1, 1), 0, 0, 255));
+    check(isNearRgb8(image.at(32, 24), 0, 0, 255, 2)); // blue, everywhere
+    check(isNearRgb8(image.at(1, 1), 0, 0, 255, 2));
 };
 
 // An actual pipeline draw runs through the off-screen frame: a full-viewport
@@ -232,8 +124,9 @@ auto tCapturesDrawnGeometry = test("GPUSnapshot/capturesDrawnGeometry") = []
     auto image = view.renderToImage(1.f);
 
     check(image.isValid());
-    check(isNear(image.at(20, 20), 0, 255, 0)); // green fill, not the red clear
-    check(isNear(image.at(3, 3), 0, 255, 0));
+    // green fill, not the red clear
+    check(isNearRgb8(image.at(20, 20), 0, 255, 0, 2));
+    check(isNearRgb8(image.at(3, 3), 0, 255, 0, 2));
 };
 
 // Translucent GPU content is composited premultiplied; the read-back
@@ -255,8 +148,8 @@ auto tUnpremultipliesTranslucent =
     check(image.isValid());
 
     auto c = image.at(20, 20);
-    check(isNear(c, 128, 0, 0, 6));
-    check(std::abs((int) std::lround(c.a * 255.f) - 128) <= 6);
+    check(isNearRgb8(c, 128, 0, 0, 6));
+    check(byteDistance(c.a, 128) <= 6);
 };
 
 // A snapshot draws the GPU view once, off-screen: paint() must not also present

@@ -64,6 +64,25 @@ bool isSameFile(const FilePath& a, const FilePath& b);
 // either is empty or cannot be resolved, so a sandbox check fails closed.
 bool isWithin(const FilePath& path, const FilePath& directory);
 
+// path made absolute against the working directory, as
+// std::filesystem::absolute does: path need not exist and symlinks are not
+// followed. Windows also removes "." and ".." on the way (GetFullPathNameW),
+// POSIX keeps them; lexicallyNormal() afterwards gives one form. Empty when
+// path is empty or the working directory cannot be read.
+FilePath absolute(const FilePath& path);
+
+// The one absolute name of what is at path, as std::filesystem::canonical
+// gives it: symlinks followed, "." and ".." removed. Two spellings of the same
+// entry, a symlink among them, canonicalise equal. Empty when path is empty or
+// nothing is there.
+FilePath canonical(const FilePath& path);
+
+// canonical() for as much of path as exists, with the missing rest appended
+// lexically normal, as std::filesystem::weakly_canonical does, but made
+// absolute first so the result is absolute even when nothing of path exists.
+// Empty when path is empty or cannot be resolved.
+FilePath weaklyCanonical(const FilePath& path);
+
 // Adds execute permission for owner, group and others, as chmod +x does.
 // True on Windows, which has no execute bit.
 bool setExecutable(const FilePath& path);

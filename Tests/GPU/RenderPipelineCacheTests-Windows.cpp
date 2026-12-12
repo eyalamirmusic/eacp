@@ -47,9 +47,7 @@ struct FlatShader final : ShaderProgram
 
 RenderPipelineDescriptor flatPipeline()
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.sampleCount = 1;
-    return descriptor;
+    return {.sampleCount = 1};
 }
 
 ID3D12PipelineState* stateOf(const ShaderProgram& program)

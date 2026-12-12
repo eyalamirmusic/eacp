@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "../Pixels.h"
 
 #include <NanoTest/NanoTest.h>
 
@@ -33,7 +34,7 @@ eacp::Graphics::Image solid(int size, const Color& colour)
 
 bool isNearlyEqual(float a, float b, float tolerance = 1e-4f)
 {
-    return std::abs(a - b) <= tolerance;
+    return Maths::nearlyEqual(a, b, tolerance);
 }
 
 // A host rendered at its own scale, which is the scale its clips and glyphs
@@ -54,14 +55,6 @@ struct Rendered
     float scale;
     eacp::Graphics::Image image;
 };
-
-// Within what eight bits and a linear filter allow.
-bool isImageColour(const Color& actual, const Color& expected)
-{
-    return isNearlyEqual(actual.r, expected.r, 0.02f)
-           && isNearlyEqual(actual.g, expected.g, 0.02f)
-           && isNearlyEqual(actual.b, expected.b, 0.02f);
-}
 
 // The left half red, the right half blue at half strength, out of two images
 // the component never keeps: what it draws is what the recording holds.
@@ -367,9 +360,9 @@ auto tFrameDrawsImages = test("ImageBatch/aFrameDrawsWhatTheTreeRecorded") = []
 
     // The x axis carries the assertion: neither backend mirrors horizontally,
     // so nothing here assumes which way up the read-back arrives.
-    check(isImageColour(rendered.at(10.f, 20.f), red),
+    check(isNearColor(rendered.at(10.f, 20.f), red),
           "the left half is the red image");
-    check(isImageColour(rendered.at(30.f, 20.f), {0.5f, 0.5f, 1.f, 1.f}),
+    check(isNearColor(rendered.at(30.f, 20.f), {0.5f, 0.5f, 1.f, 1.f}),
           "the right half is half blue over the white background");
 
     check(scene.host.getCachedImageCount() == 2);
@@ -447,8 +440,8 @@ auto tImageIsCutByClip = test("ImageBatch/anImageIsCutByTheClip") = []
 
     auto rendered = Rendered {host};
 
-    check(isImageColour(rendered.at(10.f, 20.f), red));
-    check(isImageColour(rendered.at(30.f, 20.f), Color::white()), "cut by the clip");
+    check(isNearColor(rendered.at(10.f, 20.f), red));
+    check(isNearColor(rendered.at(30.f, 20.f), Color::white()), "cut by the clip");
 };
 
 auto tRadiiFitTheRect = test("RoundedRect/radiiPastTheRectShrinkTogether") = []
@@ -485,10 +478,8 @@ auto tImageIsCutByCorners = test("ImageBatch/anImageIsCutByItsCorners") = []
             auto source = Rect {0.f, 0.f, 2.f, 2.f};
 
             for (auto i = 0; i < 4; ++i)
-                g.drawImage(image,
-                            source,
-                            {(float) i * 10.f, 0.f, 10.f, bounds.h},
-                            box);
+                g.drawImage(
+                    image, source, {(float) i * 10.f, 0.f, 10.f, bounds.h}, box);
         }
     };
 
@@ -502,16 +493,17 @@ auto tImageIsCutByCorners = test("ImageBatch/anImageIsCutByItsCorners") = []
 
     auto rendered = Rendered {host};
 
-    check(isImageColour(rendered.at(20.f, 20.f), red));
-    check(isImageColour(rendered.at(1.f, 1.f), Color::white()),
+    check(isNearColor(rendered.at(20.f, 20.f), red));
+    check(isNearColor(rendered.at(1.f, 1.f), Color::white()),
           "the top-left corner is cut by the box, not by its tile");
-    check(isImageColour(rendered.at(38.5f, 1.f), Color::white()));
-    check(isImageColour(rendered.at(38.5f, 38.5f), Color::white()));
-    check(isImageColour(rendered.at(1.f, 38.5f), red), "a square corner stays");
-    check(isImageColour(rendered.at(5.f, 20.f), red), "the edge between corners");
+    check(isNearColor(rendered.at(38.5f, 1.f), Color::white()));
+    check(isNearColor(rendered.at(38.5f, 38.5f), Color::white()));
+    check(isNearColor(rendered.at(1.f, 38.5f), red), "a square corner stays");
+    check(isNearColor(rendered.at(5.f, 20.f), red), "the edge between corners");
     check(host.getLastImageDrawCount() == 1, "four tiles, one box, one draw");
 
-    auto edge = rendered.at(16.f - 16.f / std::sqrt(2.f), 16.f - 16.f / std::sqrt(2.f));
+    auto edge =
+        rendered.at(16.f - 16.f / std::sqrt(2.f), 16.f - 16.f / std::sqrt(2.f));
 
     check(edge.g > 0.05f && edge.g < 0.95f, "anti-aliased on the curve");
 };
@@ -555,11 +547,11 @@ eacp::Graphics::Image pattern(int size)
 
 ImageRef uploadedOnTheCpu(const eacp::Graphics::Image& image)
 {
-    auto descriptor = GPU::TextureDescriptor {};
-    descriptor.width = image.width();
-    descriptor.height = image.height();
-    descriptor.format = GPU::TextureFormat::RGBA8Unorm;
-    descriptor.mipmapped = true;
+    auto descriptor =
+        GPU::TextureDescriptor {.width = image.width(),
+                                .height = image.height(),
+                                .format = GPU::TextureFormat::RGBA8Unorm,
+                                .mipmapped = true};
 
     return std::make_shared<ImageTexture>(descriptor, image.pixels().data(), 0);
 }
@@ -583,26 +575,6 @@ eacp::Graphics::Image drawThrough(ComponentHost& host,
     shown.repaint();
 
     return host.renderToImage(scale);
-}
-
-int largestDifference(const eacp::Graphics::Image& a, const eacp::Graphics::Image& b)
-{
-    auto largest = 0;
-
-    for (auto y = 0; y < a.height(); ++y)
-    {
-        for (auto x = 0; x < a.width(); ++x)
-        {
-            auto p = a.at(x, y);
-            auto q = b.at(x, y);
-
-            for (auto difference: {p.r - q.r, p.g - q.g, p.b - q.b, p.a - q.a})
-                largest = std::max(largest,
-                                   (int) std::lround(std::abs(difference) * 255.f));
-        }
-    }
-
-    return largest;
 }
 } // namespace
 
@@ -628,7 +600,7 @@ auto tDeviceChainDrawsLikeCpu =
 
     for (auto scale: {1.f, 2.f})
     {
-        auto label = " at " + std::to_string((int) scale) + "x";
+        auto label = Strings::format(" at {}x", (int) scale);
 
         auto full = drawThrough(host, shown, reference, 64.f, scale);
         auto fullCached = drawThrough(host, shown, cached, 64.f, scale);
@@ -639,8 +611,9 @@ auto tDeviceChainDrawsLikeCpu =
         auto smallCached = drawThrough(host, shown, cached, 13.f, scale);
 
         check(largestDifference(small, smallCached) <= 1,
-              "minified, " + std::to_string(largestDifference(small, smallCached))
-                  + " apart" + label);
+              Strings::format("minified, {} apart{}",
+                              largestDifference(small, smallCached),
+                              label));
     }
 };
 
@@ -659,10 +632,8 @@ struct Cut final : Component
     RoundedRect corners;
 };
 
-eacp::Graphics::Image drawCut(ComponentHost& host,
-                              Cut& cut,
-                              const RoundedRect& corners,
-                              float scale)
+eacp::Graphics::Image
+    drawCut(ComponentHost& host, Cut& cut, const RoundedRect& corners, float scale)
 {
     cut.corners = corners;
     cut.repaint();
@@ -701,8 +672,8 @@ auto tUncutEdgesKeepTheirAlpha =
         auto reference = drawCut(host, cut, far, scale);
 
         check(largestDifference(uncut, reference) == 0,
-              "at " + std::to_string(scale) + "x, "
-                  + std::to_string(largestDifference(uncut, reference)) + " apart");
+              Strings::format(
+                  "at {}x, {} apart", scale, largestDifference(uncut, reference)));
     }
 };
 
@@ -723,7 +694,8 @@ auto tZeroRadiiAreNoCut = test("ImageBatch/aRectWithNoRadiusDoesNotCut") = []
     auto image = cache.get(solid(2, red));
     auto recorder = Recorder {};
 
-    recorder.g.drawImage(image, {0.f, 0.f, 2.f, 2.f}, {0.f, 0.f, 40.f, 40.f}, square);
+    recorder.g.drawImage(
+        image, {0.f, 0.f, 2.f, 2.f}, {0.f, 0.f, 40.f, 40.f}, square);
 
     check(recorder.list.getImages()[0].corners.isEmpty(), "recorded uncut");
 
@@ -740,8 +712,8 @@ auto tZeroRadiiAreNoCut = test("ImageBatch/aRectWithNoRadiusDoesNotCut") = []
 
     auto rendered = Rendered {host};
 
-    check(isImageColour(rendered.at(20.f, 20.f), red));
-    check(isImageColour(rendered.at(5.f, 5.f), red), "drawn past the square");
+    check(isNearColor(rendered.at(20.f, 20.f), red));
+    check(isNearColor(rendered.at(5.f, 5.f), red), "drawn past the square");
 };
 
 // Tint and mix: the picture multiplied by one colour and pulled towards
@@ -803,7 +775,7 @@ const auto teal = Color {0.2f, 0.6f, 0.8f, 1.f};
 
 bool isNearlyColour(const Color& actual, const Color& expected)
 {
-    return isImageColour(actual, expected)
+    return isNearColor(actual, expected)
            && isNearlyEqual(actual.a, expected.a, 0.02f);
 }
 } // namespace
@@ -844,7 +816,7 @@ auto tWhiteTintIsNothing = test("ImageBatch/aWhiteTintDrawsThePictureAsItIs") = 
     auto tinted = renderStyled(picture, {.tint = Color::white()});
 
     check(largestDifference(plain, tinted) == 0,
-          std::to_string(largestDifference(plain, tinted)) + " apart");
+          Strings::concat(largestDifference(plain, tinted), " apart"));
 };
 
 auto tRedTint = test("ImageBatch/aRedTintKeepsTheRedChannelAlone") = []

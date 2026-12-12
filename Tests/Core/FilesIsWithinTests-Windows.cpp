@@ -1,110 +1,47 @@
-#include "Common.h"
+#include "FilesIsWithin.h"
 
-#include <eacp/Core/Utils/TemporaryFile.h>
-
-#include <algorithm>
+#include <eacp/Core/Utils/FilesPlatform.h>
+#include <eacp/Core/Utils/Strings.h>
 
 using namespace nano;
 
 namespace FilesIsWithinWindowsTests
 {
-using eacp::File;
 using eacp::FilePath;
-
-bool fileIsUnder(const FilePath& path, const FilePath& directory)
-{
-    return File {path}.isUnder(directory);
-}
-
-bool filesIsWithin(const FilePath& path, const FilePath& directory)
-{
-    return eacp::Files::isWithin(path, directory);
-}
-
-const auto containments = {filesIsWithin, fileIsUnder};
-
-void checkWithin(const FilePath& path, const FilePath& directory)
-{
-    for (auto isWithin: containments)
-        check(isWithin(path, directory),
-              path.str() + " should be within " + directory.str());
-}
-
-void checkNotWithin(const FilePath& path, const FilePath& directory)
-{
-    for (auto isWithin: containments)
-        check(!isWithin(path, directory),
-              path.str() + " should not be within " + directory.str());
-}
-
-std::string withSlashes(std::string text, char from, char to)
-{
-    std::replace(text.begin(), text.end(), from, to);
-    return text;
-}
 
 FilePath forwardSlashed(const FilePath& path)
 {
-    return FilePath {withSlashes(path.str(), '\\', '/')};
+    return FilePath {eacp::Detail::replaceSeparators(path.str(), '\\', '/')};
 }
 
 FilePath backslashed(const FilePath& path)
 {
-    return FilePath {withSlashes(path.str(), '/', '\\')};
-}
-
-std::string asciiCased(std::string text, bool upper)
-{
-    for (auto& c: text)
-    {
-        if (upper && c >= 'a' && c <= 'z')
-            c = static_cast<char>(c - 'a' + 'A');
-        else if (!upper && c >= 'A' && c <= 'Z')
-            c = static_cast<char>(c - 'A' + 'a');
-    }
-
-    return text;
+    return FilePath {eacp::Detail::replaceSeparators(path.str(), '/', '\\')};
 }
 
 FilePath upperCased(const FilePath& path)
 {
-    return FilePath {asciiCased(path.str(), true)};
+    return FilePath {eacp::Strings::toUpper(path.str())};
 }
 
 FilePath lowerCased(const FilePath& path)
 {
-    return FilePath {asciiCased(path.str(), false)};
+    return FilePath {eacp::Strings::toLower(path.str())};
 }
 
 FilePath withDriveLetterFlipped(const FilePath& path)
 {
     auto text = path.str();
     auto& letter = text.front();
-    letter = asciiCased(std::string(1, letter), letter >= 'a').front();
+    letter = letter >= 'a' ? eacp::Strings::toUpperAscii(letter)
+                           : eacp::Strings::toLowerAscii(letter);
     return FilePath {text};
 }
-
-// root\Dir holds a file and a folder, root\Dirs is the sibling whose name
-// starts with Dir's.
-struct WindowsSandbox
-{
-    WindowsSandbox()
-    {
-        writeTestFile(rootPath / "Dir" / "Sub" / "file.txt", "x");
-        writeTestFile(rootPath / "Dirs" / "other.txt", "x");
-    }
-
-    FilePath dir() const { return FilePath {rootPath / "Dir"}; }
-    FilePath sibling() const { return FilePath {rootPath / "Dirs"}; }
-
-    eacp::TemporaryFile root;
-    std::filesystem::path rootPath = eacp::toStdPath(root.path());
-};
 
 auto tSeparators =
     test("Files/isWithin treats forward slashes and backslashes alike") = []
 {
-    auto sandbox = WindowsSandbox {};
+    auto sandbox = IsWithinSandbox {};
     const auto file = FilePath {sandbox.rootPath / "Dir" / "Sub" / "file.txt"};
     const auto missing = FilePath {sandbox.rootPath / "Dir" / "New" / "x.txt"};
 
@@ -118,7 +55,7 @@ auto tSeparators =
 
 auto tCase = test("Files/isWithin ignores the case of names on Windows") = []
 {
-    auto sandbox = WindowsSandbox {};
+    auto sandbox = IsWithinSandbox {};
     const auto file = FilePath {sandbox.rootPath / "Dir" / "Sub" / "file.txt"};
 
     checkWithin(upperCased(file), sandbox.dir());
@@ -134,7 +71,7 @@ auto tCase = test("Files/isWithin ignores the case of names on Windows") = []
 
 auto tDriveLetter = test("Files/isWithin ignores the case of the drive letter") = []
 {
-    auto sandbox = WindowsSandbox {};
+    auto sandbox = IsWithinSandbox {};
     const auto file = FilePath {sandbox.rootPath / "Dir" / "Sub" / "file.txt"};
 
     checkWithin(withDriveLetterFlipped(file), sandbox.dir());
@@ -160,7 +97,7 @@ FilePath adminShareOf(const std::filesystem::path& path)
 
 auto tUnc = test("Files/isWithin compares UNC paths by server, share and names") = []
 {
-    auto sandbox = WindowsSandbox {};
+    auto sandbox = IsWithinSandbox {};
     auto share = adminShareOf(sandbox.rootPath);
 
     if (share.empty())

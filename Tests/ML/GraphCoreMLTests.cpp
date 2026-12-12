@@ -1,5 +1,7 @@
 #include "GraphCommon.h"
 
+#include <eacp/Core/Maths/Maths.h>
+
 // Where Core ML is here, a few lowerings are run as well as compiled: the ones
 // whose meaning a successful compile does not pin down. MLTests measures the
 // device tolerances; these run on the CPU, where the answer is exact enough to
@@ -69,7 +71,7 @@ auto tCoreMLApply = test("MLGraph/CoreML/applyComputesTheLoweredExpression") = [
         auto value = values[index];
         auto expected =
             value > 0.f ? std::clamp(value * 2.f, 0.f, 3.f) : std::exp(value) - 1.f;
-        check(std::abs(results[index] - expected) < 1e-5f);
+        check(Maths::nearlyEqual(results[index], expected));
     }
 };
 
@@ -122,8 +124,7 @@ auto tCoreMLCausal = test("MLGraph/CoreML/causalAttentionMasksInHalfPrecision") 
         auto expected = static_cast<float>(row) / 2.f;
         auto error = std::abs(results[row * depth] - expected);
         check(error <= 0.01f + 0.005f * expected,
-              "row " + std::to_string(row) + " is "
-                  + std::to_string(results[row * depth]));
+              Strings::format("row {} is {}", row, results[row * depth]));
     }
 };
 #endif

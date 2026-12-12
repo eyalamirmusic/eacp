@@ -320,8 +320,8 @@ auto tMessageBoxCancelStandsForCancel =
     check(Apps::Detail::answerForMessageBox(options, plan, Ids::ok) == 1);
 
     auto text = Apps::Detail::messageBoxText(options, plan);
-    check(text.find("OK = Delete") != std::string::npos);
-    check(text.find("Cancel = Cancel") != std::string::npos);
+    check(Strings::contains(text, "OK = Delete"));
+    check(Strings::contains(text, "Cancel = Cancel"));
 };
 
 auto tMessageBoxYesNo = test("Alert/messageBoxTwoButtonsWithoutCancelAreYesNo") = []
@@ -371,8 +371,8 @@ auto tMessageBoxThreeNoCancel =
     check(Apps::Detail::answerForMessageBox(options, plan, Ids::cancel) == 0);
 
     auto text = Apps::Detail::messageBoxText(options, plan);
-    check(text.find("Abort = Save") != std::string::npos);
-    check(text.find("Ignore = Delete all") != std::string::npos);
+    check(Strings::contains(text, "Abort = Save"));
+    check(Strings::contains(text, "Ignore = Delete all"));
 };
 
 auto tMessageBoxTooMany = test("Alert/messageBoxCannotOfferFiveButtons") = []
@@ -385,7 +385,7 @@ auto tMessageBoxTooMany = test("Alert/messageBoxCannotOfferFiveButtons") = []
     check(Apps::Detail::answerForMessageBox(options, plan, Ids::ok) == 4);
 
     auto text = Apps::Detail::messageBoxText(options, plan);
-    check(text.find("Five") != std::string::npos);
+    check(Strings::contains(text, "Five"));
 };
 
 auto tMessageBoxUnknownId =
@@ -472,6 +472,9 @@ auto tNeverBeforeReturn = test("Alert/showAlertReturnsBeforeAnythingIsShown") = 
 auto tPresenterOnMainThread =
     test("Alert/aWorkerThreadsAlertIsShownOnTheMainThread") = []
 {
+    if constexpr (!Platform::hasThreads())
+        return;
+
     auto presentedOnMain = std::atomic<int> {-1};
     auto answeredOnMain = std::atomic<int> {-1};
     auto worker = Threads::Thread();
@@ -505,6 +508,9 @@ auto tPresenterOnMainThread =
 auto tWorkerAnswerReachesMain =
     test("Alert/aPresenterAnsweringFromAWorkerIsHeardOnTheMainThread") = []
 {
+    if constexpr (!Platform::hasThreads())
+        return;
+
     auto answeredOnMain = std::atomic<int> {-1};
     auto answer = std::atomic<int> {-1};
     auto answerer = Threads::Thread();
@@ -669,6 +675,9 @@ auto tHeadlessOutOfRange = test("Alert/headlessOutOfRangeDefaultIsTheFirst") = [
 
 auto tHeadlessOnMainThread = test("Alert/headlessAnswerIsOnTheMainThread") = []
 {
+    if constexpr (!Platform::hasThreads())
+        return;
+
     auto answeredOnMain = std::atomic<int> {-1};
     auto worker = Threads::Thread();
     auto isolation = AlertIsolation {};
@@ -777,6 +786,9 @@ auto tNoLoop = test("Alert/withNoEventLoopRunningItIsAnsweredAtOnce") = []
 auto tWorkerNoLoop =
     test("Alert/aWorkersAlertWithNoLoopRunningIsAnsweredOnTheWorker") = []
 {
+    if constexpr (!Platform::hasThreads())
+        return;
+
     if (Threads::isEventLoopRunning())
         return;
 
@@ -893,6 +905,9 @@ auto tDroppedAnswer =
 auto tGeneration =
     test("Alert/replacingThePresenterSparesTheAlertTheNewOneHolds") = []
 {
+    if constexpr (!Platform::hasThreads())
+        return;
+
     auto first = Shown {};
     auto second = Shown {};
     auto answers = Vector<std::string> {};

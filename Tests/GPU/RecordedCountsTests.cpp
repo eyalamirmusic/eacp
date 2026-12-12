@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "Common.h"
 
 // What a ComputePass says it recorded: pipeline binds, dispatches, indirect
@@ -15,7 +16,6 @@ namespace RecordedCountsTests
 {
 namespace
 {
-constexpr auto floatBytes = (int) sizeof(float);
 constexpr auto lineCount = 100;
 constexpr auto gridColumns = 16;
 constexpr auto gridRows = 8;
@@ -57,27 +57,13 @@ struct GridKernel final : ComputeProgram
 
 Buffer makeBlank(int elements)
 {
-    auto values = Vector<float> {};
-    values.assign(elements, untouched);
-
-    return Buffer {Device::shared(),
-                   values.data(),
-                   floatBytes * elements,
-                   BufferUsage::Storage};
+    return storageBufferOf(filled(elements, untouched));
 }
 
 Buffer makeArguments()
 {
     std::uint32_t groups[] = {indirectGroups, 1u, 1u};
     return Buffer {Device::shared(), groups, sizeof(groups), BufferUsage::Storage};
-}
-
-Vector<float> readFloats(const Buffer& buffer, int elements)
-{
-    auto values = Vector<float> {};
-    values.resize(elements);
-    buffer.read(values.data(), floatBytes * elements);
-    return values;
 }
 
 struct Stages
@@ -102,18 +88,18 @@ struct Stages
 
     void checkOutputs() const
     {
-        auto lineValues = readFloats(line, lineCount);
+        auto lineValues = readBack<float>(line, lineCount);
 
         for (auto i = 0; i < lineCount; ++i)
             check(lineValues[i] == 10.f + (float) i);
 
-        auto gridValues = readFloats(grid, gridColumns * gridRows);
+        auto gridValues = readBack<float>(grid, gridColumns * gridRows);
 
         for (auto i = 0; i < gridColumns * gridRows; ++i)
             check(gridValues[i] == (float) i);
 
         auto ran = (int) indirectGroups * ComputePass::threadGroupWidth;
-        auto indirectValues = readFloats(indirect, indirectCapacity);
+        auto indirectValues = readBack<float>(indirect, indirectCapacity);
 
         for (auto i = 0; i < indirectCapacity; ++i)
             check(indirectValues[i] == (i < ran ? 1000.f + (float) i : untouched));
@@ -237,7 +223,7 @@ auto tRawCallsCount = test("RecordedCounts/rawCallsCountAsAskedFor") = []
 
     commands.commit();
 
-    auto gridValues = readFloats(stages.grid, gridColumns * gridRows);
+    auto gridValues = readBack<float>(stages.grid, gridColumns * gridRows);
 
     for (auto i = 0; i < gridColumns * gridRows; ++i)
         check(gridValues[i] == (float) i);

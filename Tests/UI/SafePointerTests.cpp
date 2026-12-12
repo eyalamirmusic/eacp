@@ -50,7 +50,7 @@ auto tSafePointerFollowsTheComponent =
 auto tSafePointerGoesNull =
     test("SafePointer/goesNullWhenTheComponentIsDestroyed") = []
 {
-    auto panel = std::make_unique<Panel>();
+    auto panel = makeOwned<Panel>();
     auto safe = SafePointer<Panel> {panel.get()};
     auto copy = safe;
     auto asBase = SafePointer<Component> {panel.get()};
@@ -74,7 +74,7 @@ auto tSafePointerDefaultsToNull = test("SafePointer/defaultAndNullAreNull") = []
 
 auto tSafePointerReassigns = test("SafePointer/canBeReassigned") = []
 {
-    auto first = std::make_unique<Panel>();
+    auto first = makeOwned<Panel>();
     auto second = Panel {};
 
     auto safe = SafePointer<Panel> {first.get()};

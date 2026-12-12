@@ -43,13 +43,26 @@ auto tHeadlessFullScreenChangesNothing =
     check(window.getSize().y == size.y);
 };
 
+static_assert(std::is_aggregate_v<WindowOptions>);
+
+auto tDesignatedOptionsKeepDefaults =
+    test("WindowOptions/designatedInitializersKeepDefaults") = []
+{
+    auto options = WindowOptions {.title = "Designated", .width = 320};
+
+    check(options.title == "Designated");
+    check(options.width == 320);
+    check(options.height == 400);
+    check(options.isPrimary);
+    check(options.flags.size() == 4);
+    check(options.flags.contains(WindowFlags::Titled));
+    check(options.flags.contains(WindowFlags::Resizable));
+};
+
 auto tSecondaryWindowDefaultQuitIsNoOp =
     test("WindowOptions/secondaryDefaultQuitIsNoOp") = []
 {
-    auto options = WindowOptions {};
-    options.isPrimary = false;
-
-    auto callback = options.effectiveOnQuit();
+    auto callback = WindowOptions {.isPrimary = false}.effectiveOnQuit();
     check(static_cast<bool>(callback));
     callback();
 };
@@ -154,11 +167,8 @@ auto tIconProvidersDefaultToInvalidImage =
 auto tApplicationIconConstructsUnderHeadless =
     test("WindowOptions/applicationIconConstructsUnderHeadless") = []
 {
-    auto options = WindowOptions {};
-    options.isPrimary = false;
-    options.applicationIcon = [] { return Image {8, 8}; };
-
-    auto window = Window {options};
+    auto window = Window {
+        {.isPrimary = false, .applicationIcon = [] { return Image {8, 8}; }}};
     check(true);
 };
 
@@ -215,10 +225,7 @@ auto tMovedDefaultsToNoOp = test("WindowEvents/movedDefaultsToNoOp") = []
 
 auto tInitialPositionIsReadBack = test("Window/initialPositionIsReadBack") = []
 {
-    auto options = WindowOptions {};
-    options.initialPosition = Point {120.f, 90.f};
-
-    auto window = Window {options};
+    auto window = Window {{.initialPosition = Point {120.f, 90.f}}};
     auto position = window.getPosition();
 
     check(position.x == 120.f);
@@ -245,10 +252,7 @@ auto tPositionRoundTrips = test("Window/positionRoundTrips") = []
     auto first = Window {};
     first.setPosition({260.f, 200.f});
 
-    auto options = WindowOptions {};
-    options.initialPosition = first.getPosition();
-
-    auto second = Window {options};
+    auto second = Window {{.initialPosition = first.getPosition()}};
 
     check(second.getPosition().x == first.getPosition().x);
     check(second.getPosition().y == first.getPosition().y);
@@ -280,11 +284,7 @@ auto tSetPositionFiresOnMoved = test("Window/setPositionFiresOnMoved") = []
 
 auto tInitialSizeIsReadBack = test("Window/initialSizeIsReadBack") = []
 {
-    auto options = WindowOptions {};
-    options.width = 500;
-    options.height = 320;
-
-    auto window = Window {options};
+    auto window = Window {{.width = 500, .height = 320}};
     auto size = window.getSize();
 
     check(size.x == 500.f);
@@ -310,10 +310,7 @@ auto tSetSizeResizesTheWindow = test("Window/setSizeResizesTheWindow") = []
 auto tSetSizeGoesThroughTheConstraint =
     test("Window/setSizeGoesThroughTheConstraint") = []
 {
-    auto options = WindowOptions {};
-    options.aspectRatio = Point {16.f, 9.f};
-
-    auto window = Window {options};
+    auto window = Window {{.aspectRatio = Point {16.f, 9.f}}};
 
     window.setSize({800.f, 800.f});
 
@@ -325,11 +322,7 @@ auto tSetSizeGoesThroughTheConstraint =
 
 auto tSetSizeIsFlooredAtTheMinimum = test("Window/setSizeIsFlooredAtTheMinimum") = []
 {
-    auto options = WindowOptions {};
-    options.minWidth = 400;
-    options.minHeight = 300;
-
-    auto window = Window {options};
+    auto window = Window {{.minWidth = 400, .minHeight = 300}};
 
     window.setSize({100.f, 100.f});
 
@@ -359,14 +352,13 @@ auto tSetSizeFiresOnResize = test("Window/setSizeFiresOnResize") = []
     auto reported = Point {};
     auto calls = 0;
 
-    auto options = WindowOptions {};
-    options.onResize = [&](int width, int height)
+    auto onResize = [&](int width, int height)
     {
         ++calls;
         reported = {(float) width, (float) height};
     };
 
-    auto window = Window {options};
+    auto window = Window {{.onResize = onResize}};
     calls = 0;
 
     window.setSize({560.f, 340.f});

@@ -52,13 +52,15 @@ X11 while a standalone app takes Wayland when a compositor answers and X11 when
 none does. That embedded surface, together with an event loop that is one `epoll`
 descriptor with a pump (`getEventLoopFd`, `pumpEventLoop`) a plugin host's own
 loop can drive, is what audio-plugin hosting on Linux needs —
-`Apps/Plugins/X11Host` and `X11Plugin` run the whole path in-tree, a window id
+`X11Host` and `X11Plugin` (`Apps/Plugins`, `Gallery --demo X11Host`) run the
+whole path in-tree, a window id
 and four C functions apart. When the host is itself an eacp app even those
 four are not needed: the copy running the root loop advertises a bridge in the
 process environment, a copy loaded from a dynamic library attaches its
 descriptor to it on the first thing it defers, and its windows, timers and
 `callAsync`s then run off the host's loop with no code on either side —
-`Apps/Plugins/PluginHost` and `DemoPlugin`, now a `GPUView` pair, show it. A Vulkan backend under it: everything from `Device`
+`PluginHost` and `DemoPlugin` (`Gallery --demo PluginHost`), now a `GPUView`
+pair, show it. A Vulkan backend under it: everything from `Device`
 to `RenderPass` is real, the drawable `Frame` renders
 into a swapchain image and presents it, and `GPUView` owns that swapchain —
 mailbox or FIFO, frames in flight, rebuilt on resize and `OUT_OF_DATE`, with
@@ -258,6 +260,20 @@ the display server what `EACP_REQUIRE_GPU=1` does for the device, and
 `EACP_REQUIRE_FONTS=1` does it for the fonts, which is the third way a suite can
 report green by skipping everything.
 
+A hardware Vulkan driver presents only through DRI3 on X11 and
+`zwp_linux_dmabuf_v1` on Wayland. Xvfb has no DRI3, and headless Weston's
+default renderer uses no GPU and offers no dmabuf, so on a machine with a GPU
+both harnesses would leave every `GPUView` dark (Mesa reports no surface
+support on X11, and fails the Wayland surface with
+`VK_ERROR_SURFACE_LOST_KHR`). `with-weston` therefore starts Weston with its GL
+renderer wherever a DRM render node exists, so the driver presents through
+dmabuf as it does to a desktop, and falls back to the no-op renderer when that
+one cannot start (`EACP_WESTON_RENDERER=gl|noop` forces one); `with-xvfb` always sets
+`MESA_VK_WSI_DEBUG=sw`, Mesa's software presentation, which copies each image
+through shared memory. Lavapipe presents that way regardless, so CI is
+unchanged. Outside the harnesses a `GPUView` on such a server logs once per
+window that it cannot present, and renders off-screen only.
+
 The HTTP client is libcurl on Linux, so a build needs its development headers
 too (`libcurl4-openssl-dev` on Debian/Ubuntu).
 
@@ -361,6 +377,11 @@ off screen and logs once, naming `EACP_WINDOW_SYSTEM=x11`.
 `WebView::isRuntimeAvailable()` is true where the helper is found, `DISPLAY` is
 set and the preferred window system is not Wayland. What a user's machine
 needs is therefore WebKitGTK 4.1 installed and an X server or XWayland.
+`linuxPreferX11(false)` withdraws the preference before the first window:
+the `Gallery` links `eacp-webview`, and its launcher and every demo but the
+`Apps/WebView` and `Apps/Mixed` ones (`eacp_add_demo`'s `X11`) withdraw it, so
+they stay on Wayland while those demos, each in a child process of its own,
+take X11.
 
 ### The WPE backend
 
@@ -475,7 +496,8 @@ knows only how to apply geometry and request a frame; `ViewSurface` in
 `View-Linux.h` carries a tagged `NativeSurfaceHandle` (`Kind::None|Wayland|X11`,
 connection, surface, window id) instead of Wayland pointers.
 `Window/LinuxInput-Linux.{h,cpp}` holds the input state machines that are not
-protocol — xkbcommon keymap/state and the UTF-8 for a key, key repeat, click
+protocol — xkbcommon keymap/state and the UTF-8 for a key, key repeat, and,
+through the portable `Window/PointerTrackers.{h,cpp}` the web shares, click
 counting and double-click slop, held button and drag origin, wheel
 accumulation, cursor shape — `Window/LinuxSeat-Linux.h` the seat interface both
 `WaylandInput` and `X11Input` implement (polled key state, modifiers, keyboard
@@ -693,7 +715,7 @@ parent window and eacp driven only through `getEventLoopFd()`/`pumpEventLoop()`,
 half.
 
 `Apps/Plugins/X11Host` and `Apps/Plugins/X11Plugin` are the in-tree DAW
-stand-in: a host app whose window id crosses a four-function C ABI
+stand-in (`Gallery --demo X11Host [--exit-after-ms N]`): a host demo whose window id crosses a four-function C ABI
 (`Apps/Plugins/X11PluginABI.h` — `open`, `loop_fd`, `pump`, `close`, mirroring
 CLAP's gui and posix-fd extensions) to a `dlopen`ed plugin copy that animates a
 `GPUView` from a 60 Hz `Timer` and reaches the host's loop only through that
@@ -722,7 +744,8 @@ another revision. Under a foreign host nothing advertises and the path is
 inert. `Tests/Core/RootLoopTests-Linux.cpp` (12 `RootLoop/` cases over the
 `RootLoopTestPlugin` fixture) covers it, and `Apps/Plugins/PluginHost` with
 `DemoPlugin` — both now a `GPUView` (`Apps/Plugins/SpinningTriangle.h`), so
-the pair builds wherever `EACP_HAS_GPU` does — is the demo: the plugin's
+the pair builds wherever `EACP_HAS_GPU` does, the host run as
+`Gallery --demo PluginHost` — is the demo: the plugin's
 toplevel, its timer and its `callAsync` all run off the host's loop. `X11Host`
 now takes both paths at once, since it is an eacp app as well: the plugin
 attaches through the bridge and the host registers the same fd through the C
@@ -823,8 +846,10 @@ rebuild; `onDeviceRestored` never fires).
 The text half is `Text/GlyphRasterizer-Linux.cpp` on FreeType, HarfBuzz and
 fontconfig, found by pkg-config through `CMake/FindLinuxText.cmake` into one
 `eacp-linux-text` target that `eacp-text` links PRIVATE, so nothing above the
-module sees a FreeType header. Above it sits the one piece of `eacp-text` that
-is portable but only Linux calls: `Text/Bidi.{h,cpp}` and `Text/UnicodeBidi.h`,
+module sees a FreeType header; fontconfig is reached only through
+`Text/FontDiscovery-Linux.cpp`, the discovery half the web replaces with its
+bundled-font registry. Above it sits the one piece of `eacp-text` that
+is portable but only the FreeType rasterizer calls: `Text/Bidi.{h,cpp}` and `Text/UnicodeBidi.h`,
 the Unicode Bidirectional Algorithm (UAX #9) over tables generated from the
 Unicode 16.0 database, run as a paragraph pass before itemization so a mixed
 Hebrew/Arabic/Latin line shapes in visual order. It is built on all three
@@ -878,7 +903,10 @@ connection as another client, on a thread of its own where it has to own the
 selection while eacp blocks reading it), `EmbeddedViewTests` (17, the
 same default), `NativeChildSurfaceTests` (22, the same default) and the same `Present` cases run over `VK_KHR_xcb_surface`. Only
 the X11 suites are filtered in and out; everything else already ran under
-Weston. `EACP_REQUIRE_DISPLAY=1` makes those tests fail rather than self-skip
+Weston. `with-xvfb` sets `MESA_VK_WSI_DEBUG=sw`, since Xvfb has no DRI3 and a
+hardware Vulkan driver presents to an X server only through it; lavapipe
+presents through shared memory either way (see "Dependencies" above).
+`EACP_REQUIRE_DISPLAY=1` makes those tests fail rather than self-skip
 without a display server, as
 `EACP_REQUIRE_FONTS=1` does for the font tests. Weston's headless backend has
 no seat, so Xvfb is the first place input is exercised on any lane: 19 of the

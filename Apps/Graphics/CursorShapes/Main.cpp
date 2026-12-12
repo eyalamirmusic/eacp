@@ -1,5 +1,7 @@
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+
 #include <string>
 
 // The pointer changing shape per *region* of one view.
@@ -18,6 +20,8 @@
 //
 // Move across the bands and watch the pointer.
 
+namespace CursorShapesDemo
+{
 using namespace eacp;
 
 namespace
@@ -88,28 +92,19 @@ struct Bands final : UI::Component
     }();
 };
 
-struct Host final : UI::ComponentHost
-{
-    Host() { setRootComponent(bands); }
-
-    Bands bands;
-};
-
 eacp::Graphics::WindowOptions windowOptions()
 {
-    auto options = eacp::Graphics::WindowOptions {};
-
-    options.width = 760;
-    options.height = 200;
-    options.title = "Cursor Shapes — move across the bands";
-    options.backgroundColor = eacp::Graphics::Color {0.16f, 0.17f, 0.21f};
-
-    return options;
+    return {.title = "Cursor Shapes — move across the bands",
+            .width = 760,
+            .height = 200,
+            .backgroundColor = eacp::Graphics::Color {0.16f, 0.17f, 0.21f}};
 }
 
 } // namespace
+} // namespace CursorShapesDemo
 
-int main(int argc, char* argv[])
+EACP_DEMO(CursorShapes)
 {
-    return eacp::Graphics::runWindowedApp<Host>(argc, argv, windowOptions());
+    return eacp::Graphics::runWindowedApp<UI::HostFor<Bands>>(
+        argc, argv, windowOptions());
 }

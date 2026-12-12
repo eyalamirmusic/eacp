@@ -42,16 +42,6 @@ using namespace eacp::GPU;
 
 namespace
 {
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-
-EACP_SHADER_VALUE(QuadVertex, Float2)
-
-namespace
-{
 constexpr QuadVertex fullScreenTriangle[] = {
     {{-1.f, -1.f}}, {{3.f, -1.f}}, {{-1.f, 3.f}}};
 
@@ -147,14 +137,12 @@ Outcome render(const RenderPipelineDescriptor& pipeline)
 // looks like after a round trip through the attachment.
 bool isNear(float value, float target, float tolerance = 0.01f)
 {
-    return std::abs(value - target) <= tolerance;
+    return Maths::nearlyEqual(value, target, tolerance);
 }
 
 RenderPipelineDescriptor withBlend(const BlendState& blend)
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.blend = blend;
-    return descriptor;
+    return {.blend = blend};
 }
 
 // A blend whose colour half is the caller's and whose alpha half keeps the
@@ -216,8 +204,7 @@ auto tUnweightedAdd = test("BlendState/oneOneSumsWithoutWeightingByAlpha") = []
 auto tAdditivePresetWeights =
     test("BlendState/additivePresetWeightsBySourceAlpha") = []
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.blendMode = BlendMode::Additive;
+    auto descriptor = RenderPipelineDescriptor {.blendMode = BlendMode::Additive};
 
     auto out = render(descriptor);
 
@@ -341,13 +328,11 @@ auto tSubtract = test("BlendState/subtractTakesDestinationFromSource") = []
 // preset does, it is not what BlendMode::None does.
 auto tPresetsRoundTrip = test("BlendState/writingOutAPresetMatchesTheMode") = []
 {
-    auto byMode = RenderPipelineDescriptor {};
-    byMode.blendMode = BlendMode::AlphaBlend;
+    auto byMode = RenderPipelineDescriptor {.blendMode = BlendMode::AlphaBlend};
 
     auto byState = withBlend(blendStateFor(BlendMode::AlphaBlend));
 
-    auto unblended = RenderPipelineDescriptor {};
-    unblended.blendMode = BlendMode::None;
+    auto unblended = RenderPipelineDescriptor {.blendMode = BlendMode::None};
 
     auto a = render(byMode);
     auto b = render(byState);
@@ -409,8 +394,8 @@ auto tWriteMaskKeepsChannels = test("BlendState/colorWriteMaskSpares_a_channel")
 // for, and its mirror is every case above, all of which changed the pixel.
 auto tWriteMaskNone = test("BlendState/colorWriteMaskNoneWritesNothing") = []
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.colorWriteMask = ColorWriteMask::none();
+    auto descriptor =
+        RenderPipelineDescriptor {.colorWriteMask = ColorWriteMask::none()};
 
     auto out = render(descriptor);
 

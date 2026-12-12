@@ -3,14 +3,12 @@
 #include "ShaderSource.h"
 
 #include <eacp/Core/Threads/Mutex.h>
-#include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/Utils/Strings.h>
 
 #include <algorithm>
 #include <map>
 #include <memory>
-#include <optional>
 #include <set>
 #include <vector>
 
@@ -25,7 +23,6 @@ struct PrecompiledState
     Threads::Mutex mutex;
     std::map<std::string, std::unique_ptr<PrecompiledBytes>, std::less<>> injected;
     std::vector<std::unique_ptr<PrecompiledBytes>> retired;
-    std::optional<bool> requiredOverride;
     std::set<std::string, std::less<>> reported;
     std::uint64_t generation = 0;
 };
@@ -34,33 +31,6 @@ PrecompiledState& precompiledState()
 {
     static auto instance = PrecompiledState {};
     return instance;
-}
-
-bool requiredByEnvironment()
-{
-    static const auto required = getEnvFlag("EACP_REQUIRE_PRECOMPILED_SHADERS");
-    return required;
-}
-
-bool anyInjected()
-{
-    auto& s = precompiledState();
-    auto lock = Threads::ScopedLock(s.mutex);
-    return !s.injected.empty();
-}
-
-void reportRequiredMiss(std::string_view resourceName,
-                        std::string_view reason,
-                        CompilationInfo& messages)
-{
-    auto text = Strings::concat(
-        "EACP_REQUIRE_PRECOMPILED_SHADERS=1 and the precompiled shader ",
-        resourceName,
-        " ",
-        reason,
-        ", so the shader library is invalid");
-
-    messages.add(CompilationMessageType::Error, text);
 }
 } // namespace
 
@@ -100,7 +70,6 @@ void clearForTesting()
         s.retired.push_back(std::move(bytes));
 
     s.injected.clear();
-    s.requiredOverride.reset();
     ++s.generation;
 }
 
@@ -111,30 +80,9 @@ std::uint64_t configurationGeneration()
     return s.generation;
 }
 
-bool isRequired()
+bool isDeclared(const ShaderSource& source)
 {
-    {
-        auto& s = precompiledState();
-        auto lock = Threads::ScopedLock(s.mutex);
-
-        if (s.requiredOverride.has_value())
-            return *s.requiredOverride;
-    }
-
-    return requiredByEnvironment();
-}
-
-void setRequiredForTesting(bool required)
-{
-    auto& s = precompiledState();
-    auto lock = Threads::ScopedLock(s.mutex);
-    s.requiredOverride = required;
-    ++s.generation;
-}
-
-bool isAvailable()
-{
-    return anyInjected() || embeddedCount() > 0;
+    return !source.name.empty() && !find(declarationName(source.name)).empty();
 }
 
 // ResEmbed::get leaves an empty entry behind for every name it missed, so the
@@ -145,7 +93,7 @@ int embeddedCount()
 
     for (const auto& [name, view]:
          ResEmbed::getCategory(std::string(resourceCategory)))
-        if (!view.empty())
+        if (!view.empty() && !name.ends_with(declarationSuffix))
             ++count;
 
     return count;
@@ -203,32 +151,15 @@ void reportMiss(std::string_view resourceName, std::string_view reason)
     reportNotUsed(resourceName, reason, "compiling from source");
 }
 
-bool fallBackAfterMiss(std::string_view resourceName, CompilationInfo& messages)
+void reportMissIfDeclared(const ShaderSource& source, std::string_view resourceName)
 {
-    if (isRequired())
-    {
-        reportRequiredMiss(resourceName, "is not embedded", messages);
-        return false;
-    }
+    if (!isDeclared(source))
+        return;
 
-    if (isAvailable())
-        reportMiss(resourceName, "not embedded");
-
-    return true;
-}
-
-bool fallBackAfterLoadFailure(std::string_view resourceName,
-                              std::string_view reason,
-                              CompilationInfo& messages)
-{
-    if (isRequired())
-    {
-        reportRequiredMiss(
-            resourceName, Strings::concat("did not load: ", reason), messages);
-        return false;
-    }
-
-    reportMiss(resourceName, reason);
-    return true;
+    reportMiss(resourceName,
+               Strings::concat("not embedded, though ",
+                               source.name,
+                               " is precompiled: a stale build, or a variant no "
+                               "shader set visits"));
 }
 } // namespace eacp::GPU::Precompiled

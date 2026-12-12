@@ -1,5 +1,6 @@
 #include "../GPUWidgets/CoverageProbe.h"
 #include "Common.h"
+#include "../Pixels.h"
 
 #include <eacp/GPUWidgets/Path/CoverageKernel.h>
 #include <eacp/UI/UI.h>
@@ -113,13 +114,13 @@ auto tPacksWithoutOverlap = test("CoverageAtlas/packsSlotsWithoutOverlapping") =
         if (atlas.takeMovedFlag())
             placed.clear();
 
-        check(slot.width == width, "asked for " + std::to_string(width));
+        check(slot.width == width, Strings::concat("asked for ", width));
         check(slot.height == height);
         check(insideAtlas(atlas, slot));
         check(!coversOpaqueCorner(atlas, slot));
 
         for (const auto& other: placed)
-            check(!overlaps(slot, other), "slot " + std::to_string(i) + " overlaps");
+            check(!overlaps(slot, other), Strings::format("slot {} overlaps", i));
 
         placed.add(slot);
     }
@@ -142,10 +143,10 @@ auto tUVMatchesSlot = test("CoverageAtlas/uvAddressesTheSlotItDescribes") = []
 
         auto extent = (float) atlas.getWidth();
 
-        check(std::abs(slot.uv.x * extent - (float) slot.x) < 0.01f);
-        check(std::abs(slot.uv.y * extent - (float) slot.y) < 0.01f);
-        check(std::abs(slot.uv.w * extent - (float) slot.width) < 0.01f);
-        check(std::abs(slot.uv.h * extent - (float) slot.height) < 0.01f);
+        check(isNear(slot.uv.x * extent, (float) slot.x));
+        check(isNear(slot.uv.y * extent, (float) slot.y));
+        check(isNear(slot.uv.w * extent, (float) slot.width));
+        check(isNear(slot.uv.h * extent, (float) slot.height));
     }
 };
 
@@ -333,11 +334,11 @@ auto tFillFraction = test("CoverageAtlas/fillFractionCountsTheRoomReserved") = [
 
     auto expected = empty + (float) (slot.width * slot.height) / (extent * extent);
 
-    check(std::abs(atlas.getFillFraction() - expected) < 0.001f);
+    check(isNear(atlas.getFillFraction(), expected, 0.001f));
 
     atlas.forgetAllocations();
 
-    check(std::abs(atlas.getFillFraction() - empty) < 0.001f);
+    check(isNear(atlas.getFillFraction(), empty, 0.001f));
 };
 
 // One channel where the device can store to one, which is a quarter of the
@@ -533,7 +534,7 @@ auto tSlotReadsLikeSolo = test("CoverageAtlas/aPathReadsTheSameThroughTheAtlas")
         return;
 
     for (auto i = 0; i < through.size(); ++i)
-        check(through[i] == alone[i], "texel " + std::to_string(i));
+        check(through[i] == alone[i], Strings::concat("texel ", i));
 };
 
 namespace
@@ -649,8 +650,8 @@ auto tChurnDoesNotCycle = test("CoverageAtlas/aChurningSlotDoesNotCycleTheSize")
     }
 
     check(shrinks == 0,
-          std::to_string(shrinks) + " shrinks, each one grown straight out of");
-    check(grows <= 5, std::to_string(grows) + " grows, one a doubling at most");
+          Strings::concat(shrinks, " shrinks, each one grown straight out of"));
+    check(grows <= 5, Strings::concat(grows, " grows, one a doubling at most"));
 };
 
 // And a shrink that is outgrown inside its window makes the next one wait
@@ -718,7 +719,7 @@ struct Filled final : Component
 
     void paint(UI::Graphics& g) override
     {
-        g.setColour(Color {1.f, 0.f, 0.f, 1.f});
+        g.setColour(Color::red());
         g.fillPath(shape);
     }
 
@@ -800,7 +801,7 @@ struct Layered final : Component
         layer.setBounds({0.f, 0.f, 20.f, 20.f});
         layer.onPaint = [this](UI::Graphics& g)
         {
-            g.setColour(Color {1.f, 0.f, 0.f, 1.f});
+            g.setColour(Color::red());
             g.fillPath(shape);
         };
     }
@@ -813,17 +814,7 @@ struct Layered final : Component
 
 bool isRedAt(const eacp::Graphics::Image& image, int x, int y)
 {
-    auto pixel = image.at(x, y);
-    return pixel.r > 0.9f && pixel.g < 0.1f && pixel.b < 0.1f;
-}
-
-void settle(ComponentHost& host, Component& root, float size)
-{
-    host.setBackgroundColour(Color::white());
-    host.setBounds({0.f, 0.f, size, size});
-    host.resized();
-    host.setRootComponent(root);
-    root.setBounds({0.f, 0.f, size, size});
+    return isNearColor(image.at(x, y), Color::red(), 0.1f);
 }
 } // namespace
 
@@ -1159,8 +1150,9 @@ auto tResizedTreeCompacts =
     (void) host.renderToImage(2.f);
 
     check(host.getAtlasSize() == 2048,
-          "grown to " + std::to_string(host.getAtlasSize()) + " at "
-              + std::to_string(host.getAtlasFillFraction()) + " full");
+          Strings::format("grown to {} at {} full",
+                          host.getAtlasSize(),
+                          host.getAtlasFillFraction()));
     check(host.getLastDroppedPathCount() == 0);
 };
 
@@ -1177,7 +1169,7 @@ auto tSeveralGrowsInOneWalk =
     (void) host.renderToImage(2.f);
 
     check(host.getLastDroppedPathCount() == 0,
-          std::to_string(host.getLastDroppedPathCount()) + " dropped");
+          Strings::concat(host.getLastDroppedPathCount(), " dropped"));
 };
 
 auto tCompactionKeepsUVs =

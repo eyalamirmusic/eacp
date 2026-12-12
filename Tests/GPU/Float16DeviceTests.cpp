@@ -38,28 +38,6 @@ constexpr auto halfSentinel = std::uint16_t {0xcafeu};
 constexpr auto targetSize = 4;
 constexpr auto pixelCount = targetSize * targetSize;
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace Float16DeviceTests
-
-EACP_SHADER_VALUE(Float16DeviceTests::QuadVertex, Float2)
-
-namespace Float16DeviceTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 std::uint16_t halfBits(float value)
 {
     return CpuCompute::narrowToHalf(value);
@@ -443,63 +421,10 @@ struct SumKernel final : ComputeProgram
     EACP_SHADER(input, output)
 };
 
-TextureDescriptor describeFloatTarget()
-{
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::R32Float;
-    descriptor.renderTarget = true;
-    return descriptor;
-}
-
 RenderPipelineDescriptor describeFloatPipeline()
 {
-    auto descriptor = RenderPipelineDescriptor {};
-    descriptor.sampleCount = 1;
-    descriptor.colorFormat = pixelFormatFor(TextureFormat::R32Float);
-    return descriptor;
-}
-
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-using FloatPixels = Array<float, pixelCount>;
-
-FloatPixels drawAndRead(const std::function<void(RenderPass&)>& draw)
-{
-    auto target = Device::shared().makeTexture(describeFloatTarget());
-    auto pixels = FloatPixels {};
-    auto view = FrameRunner {};
-
-    auto drawFrame = [&](Frame& frame)
-    {
-        {
-            auto descriptor = RenderPassDescriptor {};
-            descriptor.clearColor = {-1.f, 0.f, 0.f, 1.f};
-
-            auto pass = frame.beginPass(target, descriptor);
-            draw(pass);
-        }
-
-        frame.flush();
-        target.read(pixels.data());
-    };
-
-    view.draw = drawFrame;
-    view.setBounds({0.f, 0.f, (float) targetSize, (float) targetSize});
-    check(view.renderToImage(1.f).isValid());
-    return pixels;
+    return {.colorFormat = pixelFormatFor(TextureFormat::R32Float),
+            .sampleCount = 1};
 }
 
 // Each column's shade in f16: its x through a half matrix and an f16 buffer.
@@ -641,8 +566,9 @@ auto tBuiltins = test("Float16Device/everyBuiltinAgreesToAFewUlps") = []
         }
 
         check(agreeing == cpu.size(),
-              "worst disagreement " + std::to_string(worstUlps)
-                  + " f16 ulps, in record " + std::to_string(worstRecord));
+              Strings::format("worst disagreement {} f16 ulps, in record {}",
+                              worstUlps,
+                              worstRecord));
     };
 
     CrossCheck {kernel}
@@ -905,12 +831,12 @@ auto tFragment = test("Float16Device/aFragmentComputesInHalves") = []
     check(program.pipeline().isValid());
 
     auto draw = [&](RenderPass& pass) { pass.draw(program); };
-    auto pixels = drawAndRead(draw);
+    auto pixels = drawIntoFloatTarget(targetSize, draw);
 
     for (auto i = 0; i < pixelCount; ++i)
     {
         auto expected = (float) (i % targetSize) * 0.25f + 0.125f;
-        check(pixels[i] == expected, std::to_string(pixels[i]));
+        check(pixels[i] == expected, Strings::format("{}", pixels[i]));
     }
 };
 } // namespace Float16DeviceTests

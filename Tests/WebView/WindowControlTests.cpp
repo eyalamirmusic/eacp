@@ -41,23 +41,18 @@ struct WindowControlFixture
 {
     WebView webView {};
     Window window {};
-    bool ready = false;
 
     WindowControlFixture()
     {
         window.setContentView(webView);
-        webView.addScriptMessageHandler(
-            "ready", [this](const std::string&) { ready = true; });
-        webView.loadHTML(windowControlPageHtml);
-        check(Threads::runEventLoopUntil([this] { return ready; },
-                                         firstNavigationTimeout));
+        loadUntilReady(webView, windowControlPageHtml);
     }
 
     std::string buttonOf(const std::string& selector)
     {
-        auto script = "window.__eacpResolveWindowButton(document.querySelector('"
-                      + selector + "'))";
-        return webView.callJS(script).waitFor(webViewResultTimeout);
+        return evaluate(webView,
+                        "window.__eacpResolveWindowButton(document.querySelector('"
+                            + selector + "'))");
     }
 };
 } // namespace
@@ -86,10 +81,8 @@ auto tUnmarkedIsEmpty = test("WindowControl/unmarkedElementIsEmpty") = []
 auto tPlatformAttribute = test("WindowControl/platformAttributeMirrorsNative") = []
 {
     auto fix = WindowControlFixture {};
-    auto attribute =
-        fix.webView
-            .callJS("document.documentElement.getAttribute('data-eacp-platform')")
-            .waitFor(webViewResultTimeout);
+    auto attribute = evaluate(
+        fix.webView, "document.documentElement.getAttribute('data-eacp-platform')");
     check(attribute
           == (Platform::isWindows() ? "windows"
               : Platform::isLinux() ? "linux"
@@ -104,19 +97,17 @@ auto tMaximizedAttribute = test("WindowControl/maximizedAttributeTracksNative") 
 
     auto hasAttribute = [&fix]
     {
-        return fix.webView
-            .callJS("document.documentElement.hasAttribute('data-eacp-maximized')"
-                    " ? 'yes' : 'no'")
-            .waitFor(webViewResultTimeout);
+        return evaluate(
+            fix.webView,
+            "document.documentElement.hasAttribute('data-eacp-maximized')"
+            " ? 'yes' : 'no'");
     };
 
     check(hasAttribute() == "no");
 
-    fix.webView.callJS("window.__eacpSetMaximized(true)")
-        .waitFor(webViewResultTimeout);
+    evaluate(fix.webView, "window.__eacpSetMaximized(true)");
     check(hasAttribute() == "yes");
 
-    fix.webView.callJS("window.__eacpSetMaximized(false)")
-        .waitFor(webViewResultTimeout);
+    evaluate(fix.webView, "window.__eacpSetMaximized(false)");
     check(hasAttribute() == "no");
 };

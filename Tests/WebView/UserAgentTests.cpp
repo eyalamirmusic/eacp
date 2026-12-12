@@ -64,10 +64,7 @@ struct UserAgentFixture
         watching = true;
     }
 
-    std::string readMarker()
-    {
-        return webView.callJS("String(window.marker)").waitFor(webViewResultTimeout);
-    }
+    std::string readMarker() { return evaluate(webView, "String(window.marker)"); }
 
     WebView webView;
     Window window {};

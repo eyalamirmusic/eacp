@@ -119,7 +119,8 @@ public:
         std::string userAgent;
 
         // Windows only: a suffix that isolates this WebView's WebView2
-        // user-data-folder (%LOCALAPPDATA%\<exe>\WebView2[-<suffix>]). WebView2
+        // user-data-folder (%LOCALAPPDATA%\<exe>\WebView2[-<suffix>], <exe>
+        // being Platform::overrideAppName's name when there is one). WebView2
         // requires every environment sharing a user-data-folder to register the
         // SAME custom URL schemes; two WebViews in one executable that declare
         // different `schemes`/`streamingSchemes` (e.g. an updater UI and the

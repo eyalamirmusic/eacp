@@ -3,8 +3,6 @@
 #include <eacp/Core/Plugins/PluginExport.h>
 #include <eacp/Graphics/Graphics.h>
 
-#include <memory>
-
 namespace
 {
 struct PluginWindow
@@ -27,7 +25,7 @@ struct PluginWindow
     eacp::Threads::Timer timer {[&] { tick(); }, 10};
 };
 
-std::unique_ptr<PluginWindow> pluginWindow;
+eacp::OwningPointer<PluginWindow> pluginWindow;
 } // namespace
 
 EACP_PLUGIN_EXPORT const char* demo_get_name()
@@ -37,7 +35,7 @@ EACP_PLUGIN_EXPORT const char* demo_get_name()
 
 EACP_PLUGIN_EXPORT void demo_open_window()
 {
-    pluginWindow = std::make_unique<PluginWindow>();
+    pluginWindow.create();
     eacp::LOG("DemoPlugin: window created by the plugin's own eacp copy");
 
     eacp::Threads::callAsync(

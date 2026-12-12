@@ -1,5 +1,6 @@
 #pragma once
 
+#include <concepts>
 #include <string>
 #include <string_view>
 
@@ -164,7 +165,21 @@ public:
     // Rooted at '/', or on Windows at a drive letter ("C:") or a UNC share.
     bool isAbsolute() const;
 
+    // This path, a '/' unless it already ends in one, and part, as plain text:
+    // an absolute right-hand side is appended, never substituted as
+    // std::filesystem::path's operator/ would, so "a" / "/b" is "a//b".
+    // Literals, std::string and std::string_view all take this overload.
     FilePath operator/(std::string_view part) const;
+
+    // The same join with another FilePath on the right. Constrained to exactly
+    // FilePath so a literal or a std::string still takes the string_view
+    // overload above rather than being ambiguous between the two through
+    // FilePath's converting constructors.
+    template <std::same_as<FilePath> Other>
+    FilePath operator/(const Other& part) const
+    {
+        return *this / std::string_view {part.str()};
+    }
 
     bool operator==(const FilePath& other) const = default;
 

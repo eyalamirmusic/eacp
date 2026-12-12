@@ -7,15 +7,13 @@ namespace GPUComponentsDemo
 {
 namespace
 {
-constexpr auto pi = 3.14159265f;
 constexpr int gridCounts[] = {16, 32, 64};
-constexpr int fpsChoices[] = {0, 15, 30, 60};
 constexpr int maxChurnTiles = 12;
 
 void addFpsItems(UI::ComboBox& box)
 {
     for (auto choice: fpsChoices)
-        box.addItem(choice == 0 ? "no cap" : std::to_string(choice) + " fps");
+        box.addItem(choice == 0 ? "no cap" : Strings::format("{} fps", choice));
 
     box.setSelectedIndex(0);
 }
@@ -32,14 +30,6 @@ void paintPage(UI::Graphics& g, const UI::Rect& area)
 {
     g.setColour(UI::defaultTheme().get(UI::ThemeKeys::background));
     g.fillRect(area);
-}
-
-GPUWidgets::AffineTransform about(const GPUWidgets::AffineTransform& transform,
-                                  UI::Point centre)
-{
-    return GPUWidgets::AffineTransform::translation(-centre.x, -centre.y)
-        .then(transform)
-        .then(GPUWidgets::AffineTransform::translation(centre.x, centre.y));
 }
 } // namespace
 
@@ -107,11 +97,8 @@ void TileShelf::wire(TileFrame& frame)
 
 int TileShelf::indexOf(const TileFrame* frame) const
 {
-    for (auto i = 0; i < tiles.size(); ++i)
-        if (tiles[i].get() == frame)
-            return i;
-
-    return -1;
+    return tiles.getIndexIf([frame](const auto& tile)
+                            { return tile.get() == frame; });
 }
 
 bool TileShelf::holds(const TileFrame* frame) const
@@ -130,7 +117,7 @@ void TileShelf::moveTile(TileFrame& frame, TileShelf& destination)
 
     auto& slot = destination.tiles.create();
     slot.reset(tiles[index].release());
-    tiles.erase(tiles.begin() + index);
+    tiles.removeAt(index);
 
     destination.wire(frame);
     destination.addAndMakeVisible(frame);
@@ -149,7 +136,7 @@ void TileShelf::remove(TileFrame& frame)
         return;
 
     removeChildComponent(frame);
-    tiles.erase(tiles.begin() + index);
+    tiles.removeAt(index);
 
     resized();
     onTilesChanged();
@@ -200,7 +187,7 @@ void TileShelf::paint(UI::Graphics& g)
 GridPanel::GridPanel()
 {
     for (auto value: gridCounts)
-        count.addItem(std::to_string(value) + " tiles");
+        count.addItem(Strings::format("{} tiles", value));
 
     auto onCount = [this](int index)
     {
@@ -318,7 +305,7 @@ OverlayCard::OverlayCard()
     auto onClicked = [this]
     {
         ++clickCount;
-        clicks.setText(std::to_string(clickCount) + " clicks");
+        clicks.setText(Strings::format("{} clicks", clickCount));
     };
 
     button.onClick = onClicked;
@@ -343,9 +330,9 @@ void OverlayCard::resized()
 
 void OverlayCard::paint(UI::Graphics& g)
 {
-    g.setColour(UI::defaultTheme().get(UI::ThemeKeys::panel).withAlpha(0.88f));
+    g.setColour(getHostTheme().get(UI::ThemeKeys::panel).withAlpha(0.88f));
     g.fillRoundedRect(getLocalBounds(), 8.f);
-    g.setColour(UI::defaultTheme().get(UI::ThemeKeys::outline));
+    g.setColour(getHostTheme().get(UI::ThemeKeys::outline));
     g.drawRoundedRect(getLocalBounds(), 8.f);
 }
 
@@ -372,7 +359,7 @@ OverlapPanel::OverlapPanel()
     fade.onValueChange = onFade;
 
     for (auto i = 1; i <= 30; ++i)
-        longList.addItem("Option " + std::to_string(i));
+        longList.addItem(Strings::format("Option {}", i));
 
     menuHint.setThemeColour(UI::ThemeKeys::dimText);
     comboCaption.setThemeColour(UI::ThemeKeys::dimText);
@@ -389,13 +376,12 @@ OverlapPanel::OverlapPanel()
 void OverlapPanel::placeTransform()
 {
     auto& tile = mesh.getTile();
-    auto angle = (rotation.getValue() - 0.5f) * 2.f * pi;
+    auto angle = (rotation.getValue() - 0.5f) * Maths::twoPi;
     auto factor = 0.5f + scale.getValue();
     auto turn = GPUWidgets::AffineTransform::rotation(angle).then(
         GPUWidgets::AffineTransform::scaling(factor, factor));
 
-    tile.setTransform(
-        about(turn, {tile.getWidth() * 0.5f, tile.getHeight() * 0.5f}));
+    tile.setTransform(turn.about(tile.getLocalBounds().center()));
 }
 
 void OverlapPanel::resized()
@@ -485,7 +471,7 @@ int ChurnPanel::totalTiles() const
 
 TileShelf& ChurnPanel::randomShelf()
 {
-    return random() % 2 == 0 ? left : right;
+    return random.get(0, 1) == 0 ? left : right;
 }
 
 TileShelf& ChurnPanel::shelfHolding(TileFrame& frame)
@@ -499,7 +485,7 @@ void ChurnPanel::addTile()
         return;
 
     auto& shelf = left.getNumTiles() <= right.getNumTiles() ? left : right;
-    shelf.add(static_cast<TileKind>(random() % tileKindCount));
+    shelf.add(static_cast<TileKind>(random.get(0, tileKindCount - 1)));
 
     ++added;
     updateCounts();
@@ -512,7 +498,7 @@ void ChurnPanel::removeTile()
     if (shelf.getNumTiles() == 0)
         return;
 
-    auto pick = (int) (random() % (unsigned) shelf.getNumTiles());
+    auto pick = random.get(0, shelf.getNumTiles() - 1);
 
     for (auto i = 0; i < shelf.getNumTiles(); ++i)
     {
@@ -539,7 +525,7 @@ void ChurnPanel::reparentTile()
     if (source.getNumTiles() == 0)
         return;
 
-    auto pick = (int) (random() % (unsigned) source.getNumTiles());
+    auto pick = random.get(0, source.getNumTiles() - 1);
     moveToOtherShelf(source.getTileFrame(pick));
 }
 
@@ -556,7 +542,7 @@ void ChurnPanel::moveToOtherShelf(TileFrame& frame)
 
 void ChurnPanel::churnOnce()
 {
-    auto roll = random() % 10;
+    auto roll = random.get(0, 9);
 
     if (roll < 4)
         addTile();
@@ -580,9 +566,12 @@ void ChurnPanel::setChurning(bool shouldChurn)
 
 void ChurnPanel::updateCounts()
 {
-    counts.setText(std::to_string(totalTiles()) + " alive   " + std::to_string(added)
-                   + " added   " + std::to_string(removed) + " removed   "
-                   + std::to_string(moved) + " reparented");
+    counts.setText(
+        Strings::format("{} alive   {} added   {} removed   {} reparented",
+                        totalTiles(),
+                        added,
+                        removed,
+                        moved));
 }
 
 void ChurnPanel::resized()
@@ -702,7 +691,7 @@ void Toolbar::resized()
 
 void Toolbar::paint(UI::Graphics& g)
 {
-    g.setColour(UI::defaultTheme().get(UI::ThemeKeys::panel));
+    g.setColour(getHostTheme().get(UI::ThemeKeys::panel));
     g.fillRect(getLocalBounds());
 }
 
@@ -718,15 +707,15 @@ void StatsFooter::setLines(const std::string& first, const std::string& second)
 
 void StatsFooter::paint(UI::Graphics& g)
 {
-    g.setColour(UI::defaultTheme().get(UI::ThemeKeys::panel));
+    g.setColour(getHostTheme().get(UI::ThemeKeys::panel));
     g.fillRect(getLocalBounds());
 
     auto area = getLocalBounds().inset(10.f, 3.f);
     auto line = area.h * 0.5f;
 
-    g.setColour(UI::defaultTheme().get(UI::ThemeKeys::text));
+    g.setColour(getHostTheme().get(UI::ThemeKeys::text));
     g.drawText(top, area.removeFromTop(line));
-    g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
+    g.setColour(getHostTheme().get(UI::ThemeKeys::dimText));
     g.drawText(bottom, area);
 }
 } // namespace GPUComponentsDemo

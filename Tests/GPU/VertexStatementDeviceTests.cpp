@@ -20,60 +20,26 @@ namespace VertexStatementDeviceTests
 {
 namespace
 {
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-} // namespace VertexStatementDeviceTests
-
-EACP_SHADER_VALUE(VertexStatementDeviceTests::QuadVertex, Float2)
-
-namespace VertexStatementDeviceTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 constexpr auto targetSize = 8;
 constexpr auto halfSize = targetSize / 2;
 
-bool hasDevice()
-{
-    return Device::shared().isValid();
-}
-
-std::uint32_t rgba(int red, int green, int blue)
-{
-    return 0xff000000u | ((std::uint32_t) blue << 16) | ((std::uint32_t) green << 8)
-           | (std::uint32_t) red;
-}
+using eacp::Graphics::packRgba8;
 
 Texture makeTarget()
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = targetSize;
-    descriptor.height = targetSize;
-    descriptor.format = TextureFormat::RGBA32Float;
-    descriptor.renderTarget = true;
+    auto descriptor = TextureDescriptor {.width = targetSize,
+                                         .height = targetSize,
+                                         .format = TextureFormat::RGBA32Float,
+                                         .renderTarget = true};
     return Device::shared().makeTexture(descriptor);
 }
 
 // Texel 0 lifts the vertices on the left edge, texel 1 those on the right.
 Texture makeHeights(int left, int right)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = 2;
-    descriptor.height = 1;
+    auto descriptor = TextureDescriptor {.width = 2, .height = 1};
 
-    const std::uint32_t texels[] = {rgba(left, 0, 0), rgba(right, 0, 0)};
+    const std::uint32_t texels[] = {packRgba8(left, 0, 0), packRgba8(right, 0, 0)};
     return Device::shared().makeTexture(descriptor, texels);
 }
 
@@ -87,19 +53,6 @@ void prepareShader(Shader& shader)
                    BlendMode::None,
                    pixelFormatFor(TextureFormat::RGBA32Float));
 }
-
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
 
 struct Pixels
 {
@@ -124,21 +77,8 @@ Pixels drawAndRead(Shader& shader)
     auto pixels = Pixels {};
     pixels.values.resize(targetSize * targetSize * 4);
 
-    auto draw = [&](Frame& frame)
-    {
-        {
-            auto pass = frame.beginPass(target);
-            pass.draw(shader);
-        }
-
-        frame.flush();
-        target.read(pixels.values.data());
-    };
-
-    auto view = FrameRunner {};
-    view.draw = draw;
-    view.setBounds({0.f, 0.f, 4.f, 4.f});
-    check(view.renderToImage(1.f).isValid());
+    auto draw = [&](RenderPass& pass) { pass.draw(shader); };
+    drawAndReadTarget(target, pixels.values.data(), draw);
     return pixels;
 }
 

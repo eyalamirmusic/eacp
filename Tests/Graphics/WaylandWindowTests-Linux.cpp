@@ -1,9 +1,7 @@
-#include "Common.h"
+#include "LinuxTestSupport-Linux.h"
 
 #include <eacp/Core/App/Clipboard.h>
 #include <eacp/Core/Threads/EventLoop.h>
-#include <eacp/Core/Utils/Environment.h>
-#include <eacp/Graphics/View/View-Linux.h>
 #include <eacp/Graphics/Window/NativeChildSurface.h>
 
 #include <wayland-client.h>
@@ -54,15 +52,11 @@ struct CompositorWindow
 {
     explicit CompositorWindow(int width = 640, int height = 400)
     {
-        auto options = WindowOptions {};
-        options.width = width;
-        options.height = height;
-        options.title = "eacp Wayland tests";
-
         // A close here must not take the test runner down with it.
-        options.isPrimary = false;
-
-        window.emplace(options);
+        window.emplace(WindowOptions {.title = "eacp Wayland tests",
+                                      .width = width,
+                                      .height = height,
+                                      .isPrimary = false});
         window->setContentView(content);
 
         Threads::runEventLoopUntil([this] { return window->isVisible(); },
@@ -83,13 +77,10 @@ struct FocusedWindow
 {
     FocusedWindow()
     {
-        auto options = WindowOptions {};
-        options.width = 400;
-        options.height = 200;
-        options.title = "eacp clipboard tests";
-        options.isPrimary = false;
-
-        window.emplace(options);
+        window.emplace(WindowOptions {.title = "eacp clipboard tests",
+                                      .width = 400,
+                                      .height = 200,
+                                      .isPrimary = false});
 
         // Before the content view, which is what maps the window: the focus
         // that follows the map must not arrive before there is a handler.
@@ -126,28 +117,8 @@ struct ClipboardGuard
     std::string previous;
 };
 
-struct PresentingView : View
+struct PresentingView : PresentingViewOf<>
 {
-    PresentingView()
-        : record(requestViewSurface(*this))
-    {
-        record.onAvailable = [this] { ++available; };
-        record.onLost = [this] { ++lost; };
-        record.onResized = [this] { ++resized; };
-        record.onFrameDone = [this] { ++frames; };
-    }
-
-    ~PresentingView() override
-    {
-        // ~View fires onLost when this object's own members are already gone.
-        record.onAvailable = [] {};
-        record.onLost = [] {};
-        record.onResized = [] {};
-        record.onFrameDone = [] {};
-    }
-
-    bool hasSurface() const { return record.handle.isValid(); }
-
     wl_display* getDisplay() const
     {
         return static_cast<wl_display*>(record.handle.connection);
@@ -157,12 +128,6 @@ struct PresentingView : View
     {
         return static_cast<wl_surface*>(record.handle.surface);
     }
-
-    ViewSurface& record;
-    int available = 0;
-    int lost = 0;
-    int resized = 0;
-    int frames = 0;
 };
 
 // A frame callback only arrives once the surface is committed with a buffer.
@@ -366,14 +331,7 @@ WaylandTestOutput waylandReadFirstOutput()
 // Set by Scripts/with-weston, and by nothing a real desktop session runs.
 std::optional<Point> waylandWestonOutputSize()
 {
-    const auto value = getEnvValue("EACP_WESTON_OUTPUT");
-    const auto separator = value.find('x');
-
-    if (separator == std::string::npos)
-        return {};
-
-    return Point {std::stof(value.substr(0, separator)),
-                  std::stof(value.substr(separator + 1))};
+    return outputSizeFrom("EACP_WESTON_OUTPUT");
 }
 
 struct TestShmBuffer
@@ -434,17 +392,8 @@ struct TestShmBuffer
 auto tCompositorIsPresentWhenRequired =
     test("Wayland/aCompositorIsPresentWhenRequired") = []
 {
-    const auto reachable = waylandCompositorReachable();
-
-    LOG("Wayland compositor: ",
-        reachable ? getEnvValue("WAYLAND_DISPLAY") : std::string {"none reached"});
-
-    if (!getEnvFlag("EACP_REQUIRE_DISPLAY"))
-        return;
-
-    check(reachable,
-          "EACP_REQUIRE_DISPLAY=1 but no Wayland compositor was reached - every "
-          "other case in this binary would have skipped and reported a pass");
+    checkDisplayPresentWhenRequired(
+        waylandCompositorReachable(), "Wayland compositor", "WAYLAND_DISPLAY");
 };
 
 auto tWindowComesUpAtItsSize = test("Wayland/windowComesUpAtItsConfiguredSize") = []
@@ -711,11 +660,8 @@ auto tFullScreenAskedBeforeTheMapIsKept =
     if (!waylandCompositorReachable())
         return;
 
-    auto options = WindowOptions {};
-    options.isPrimary = false;
-
     auto content = View {};
-    auto window = Window {options};
+    auto window = Window {{.isPrimary = false}};
 
     window.setFullScreen(true);
     window.setContentView(content);
@@ -853,10 +799,7 @@ namespace
 // window is built with no surface.
 bool waylandConnectionAlive()
 {
-    auto options = WindowOptions {};
-    options.isPrimary = false;
-
-    auto probe = Window {options};
+    auto probe = Window {{.isPrimary = false}};
 
     return probe.getHandle() != nullptr;
 }
@@ -874,19 +817,18 @@ auto tAWindowHiddenFromAConfigureShowsAgain =
     auto hideOnResize = false;
     Window* target = nullptr;
 
-    auto options = WindowOptions {};
-    options.width = 400;
-    options.height = 300;
-    options.title = "eacp Wayland tests";
-    options.isPrimary = false;
-    options.onResize = [&](int, int)
-    {
-        if (!hideOnResize)
-            return;
+    auto options = WindowOptions {.title = "eacp Wayland tests",
+                                  .width = 400,
+                                  .height = 300,
+                                  .isPrimary = false,
+                                  .onResize = [&](int, int)
+                                  {
+                                      if (!hideOnResize)
+                                          return;
 
-        hideOnResize = false;
-        target->setVisible(false);
-    };
+                                      hideOnResize = false;
+                                      target->setVisible(false);
+                                  }};
 
     auto content = View {};
     auto window = Window {options};
@@ -918,13 +860,10 @@ namespace
 {
 WindowOptions constrainedWindowOptions()
 {
-    auto options = WindowOptions {};
-    options.width = 640;
-    options.height = 480;
-    options.title = "eacp Wayland tests";
-    options.isPrimary = false;
-
-    return options;
+    return {.title = "eacp Wayland tests",
+            .width = 640,
+            .height = 480,
+            .isPrimary = false};
 }
 
 void maximiseAndSettle(Window& window)
@@ -1024,10 +963,7 @@ auto tLosingTheConnectionUnmapsEverything =
 
     // The process carries on, and what it makes now is what a headless build
     // makes: a window with no surface behind it.
-    auto options = WindowOptions {};
-    options.isPrimary = false;
-
-    auto afterwards = Window {options};
+    auto afterwards = Window {{.isPrimary = false}};
 
     check(afterwards.getHandle() == nullptr,
           "a window built after the loss still reached the compositor");

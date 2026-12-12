@@ -1,4 +1,4 @@
-#include <eacp/UI/UI.h>
+#include "Common.h"
 
 #include <NanoTest/NanoTest.h>
 
@@ -14,23 +14,6 @@ using namespace eacp::UI;
 namespace
 {
 constexpr auto frame = 1.0 / 60.0;
-
-eacp::Graphics::MouseEvent pointerAt(Point position, double time, bool fromTouch)
-{
-    auto event = eacp::Graphics::MouseEvent {};
-
-    event.pos = position;
-    event.downPos = position;
-    event.timestamp = time;
-    event.fromTouch = fromTouch;
-
-    return event;
-}
-
-eacp::Graphics::MouseEvent touchAt(Point position, double time)
-{
-    return pointerAt(position, time, true);
-}
 
 struct Content final : Component
 {
@@ -58,9 +41,9 @@ struct PanelHarness
     {
         host.setAnimationClockEnabled(false);
         host.setBounds({0.f, 0.f, 200.f, 300.f});
-        host.setRootComponent(root);
+        host.root.setBounds({0.f, 0.f, 200.f, 300.f});
 
-        root.addAndMakeVisible(panel);
+        host.root.addAndMakeVisible(panel);
         panel.setBounds({0.f, 0.f, 200.f, 300.f});
 
         content.setBounds({0.f, 0.f, 200.f, 2000.f});
@@ -107,8 +90,7 @@ struct PanelHarness
         return frames;
     }
 
-    ComponentHost host;
-    Component root;
+    HostFor<Component> host;
     ScrollPanel panel;
     Content content;
 
@@ -139,16 +121,15 @@ struct ListHarness
     {
         host.setAnimationClockEnabled(false);
         host.setBounds({0.f, 0.f, 200.f, 200.f});
-        host.setRootComponent(root);
+        host.root.setBounds({0.f, 0.f, 200.f, 200.f});
 
-        root.addAndMakeVisible(list);
+        host.root.addAndMakeVisible(list);
         list.setBounds({0.f, 0.f, 200.f, 200.f});
         list.setRowHeight(20.f);
         list.setModel(&model);
     }
 
-    ComponentHost host;
-    Component root;
+    HostFor<Component> host;
     RowModel model;
     ListBox list;
 };
@@ -547,7 +528,7 @@ auto tTapStoppingFlingKeepsFocus =
     auto harness = PanelHarness {};
     auto editor = TextEditor {"text"};
 
-    harness.root.setWantsKeyboardFocus(true);
+    harness.host.root.setWantsKeyboardFocus(true);
     harness.content.addAndMakeVisible(editor);
     editor.setBounds({0.f, 1900.f, 200.f, 30.f});
     editor.grabKeyboardFocus();

@@ -1,9 +1,12 @@
+#include <Gallery/Demo.h>
 #include <eacp/Core/Core.h>
-
-using namespace eacp;
 
 // Builds an archive in memory, writes it beside the temp directory, reads it
 // back through the file path and unpacks it: every road in and out of Zip.
+namespace ZipDemoDemo
+{
+using namespace eacp;
+
 namespace
 {
 void listEntries(const Zip::Reader& reader)
@@ -20,7 +23,7 @@ Zip::Bytes buildArchive()
     auto noise = std::string {};
 
     for (auto i = 0; i < 1000; ++i)
-        noise += "line " + std::to_string(i) + "\n";
+        noise += Strings::format("line {}\n", i);
 
     writer.add("data/lines.txt", noise);
     writer.add("data/stored.txt", "kept as-is", Zip::Level::none);
@@ -28,8 +31,9 @@ Zip::Bytes buildArchive()
     return writer.finish();
 }
 } // namespace
+} // namespace ZipDemoDemo
 
-int main()
+EACP_DEMO(ZipDemo)
 {
     const auto bytes = buildArchive();
     LOG("archive of ", bytes.getSize(), " bytes");

@@ -364,8 +364,8 @@ auto tLabelWithoutShortcutIsBare =
     check(menuItemLabel(MenuItem::withAction("Revert File")) == "Revert File");
 
     // And no trailing tab, which would open an empty accelerator column.
-    check(menuItemLabel(MenuItem::withAction("Revert File")).find('\t')
-          == std::string::npos);
+    check(!eacp::Strings::contains(
+        menuItemLabel(MenuItem::withAction("Revert File")), "\t"));
 };
 
 // A submenu header is a label with no accelerator of its own.
@@ -399,10 +399,7 @@ KeyEvent shortcutPress(std::string key, ModifierKeys modifiers)
 
 ModifierKeys ctrlHeld()
 {
-    auto modifiers = ModifierKeys {};
-    modifiers.control = true;
-
-    return modifiers;
+    return {.control = true};
 }
 } // namespace
 
@@ -423,8 +420,7 @@ auto tCommandMatchesAsCtrl = test("MenuCommands/commandMatchesAsCtrl") = []
 // held beside Ctrl it makes a different chord.
 auto tSuperIsNotCtrl = test("MenuCommands/superIsNotCtrl") = []
 {
-    auto super = ModifierKeys {};
-    super.command = true;
+    auto super = ModifierKeys {.command = true};
     check(!matchesShortcut(commandKey("s"), shortcutPress("s", super)));
 
     auto both = ctrlHeld();

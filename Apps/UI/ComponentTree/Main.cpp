@@ -1,5 +1,8 @@
 #include <eacp/UI/UI.h>
 
+#include <Gallery/Demo.h>
+#include <Gallery/HostStatsBar.h>
+
 #include <string>
 
 // A lightweight component tree in a single GPUView.
@@ -23,6 +26,8 @@
 // panel doing anything about it, since paint() is handed a Graphics already
 // clipped to the component's own bounds.
 
+namespace ComponentTreeDemo
+{
 using namespace eacp;
 
 namespace
@@ -35,7 +40,7 @@ struct ChannelStrip final : UI::Component
 {
     explicit ChannelStrip(int indexToUse)
         : index(indexToUse)
-        , name("Channel " + std::to_string(indexToUse + 1))
+        , name(Strings::format("Channel {}", indexToUse + 1))
     {
         name.setThemeColour(UI::ThemeKeys::dimText);
 
@@ -58,13 +63,12 @@ struct ChannelStrip final : UI::Component
     void levelChanged(float value)
     {
         auto decibels = static_cast<int>(value * 100.f);
-        name.setText("Channel " + std::to_string(index + 1) + "  ("
-                     + std::to_string(decibels) + ")");
+        name.setText(Strings::format("Channel {}  ({})", index + 1, decibels));
     }
 
     void paint(UI::Graphics& g) override
     {
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::panel));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::panel));
         g.fillRoundedRect(getLocalBounds().inset(0.f, 2.f), 6.f);
     }
 
@@ -125,50 +129,19 @@ struct StripList final : UI::Component
     OwnedVector<ChannelStrip> strips;
 };
 
-// Reads the host's figures at paint time rather than being told them.
-//
-// A component told the numbers would have to repaint to show a change, and the
-// figures are only complete once the walk that produced them is over -- so the
-// label paints the last frame's and asks for one more to catch up.
-//
-// The count worth watching is the third. It is how many components the frame
-// painted, against how many it drew: it settles at zero on a tree that is
-// sitting still, and reports one while a strip's meter is moving, whatever the
-// two hundred components around it are doing.
-struct StatsBar final : UI::Component
+// The footer's line. The count worth watching is the third. It is how many
+// components the frame painted, against how many it drew: it settles at zero on
+// a tree that is sitting still, and reports one while a strip's meter is moving,
+// whatever the two hundred components around it are doing.
+std::string describeFrame(const UI::ComponentHost& host)
 {
-    void paint(UI::Graphics& g) override
-    {
-        if (host == nullptr)
-            return;
-
-        auto text =
-            std::to_string(host->getLastComponentCount()) + " components   "
-            + std::to_string(host->getLastClipChangeCount()) + " batch breaks   "
-            + std::to_string(host->getLastPaintedComponentCount()) + " painted   "
-            + std::to_string(host->getLastSharedMaskCount()) + " masks shared";
-
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::dimText));
-        g.drawText(text, getLocalBounds(), UI::Justification::Right);
-
-        // The request itself would survive -- the recording walk clears a
-        // component's flag before painting it, so a repaint from inside a paint
-        // marks it for the next frame rather than being cleared on the way out.
-        // What does not survive is the *frame*: asking the native view for one
-        // from inside its own draw cycle is coalesced into the cycle already
-        // running. So the ask is posted to the loop, which puts it after the
-        // frame. Self-limiting -- once the figure stops changing, so does this.
-        if (text != lastPainted)
-        {
-            lastPainted = text;
-            LOG(text);
-            Threads::callAsync([this] { repaint(); });
-        }
-    }
-
-    UI::ComponentHost* host = nullptr;
-    std::string lastPainted;
-};
+    return Strings::format(
+        "{} components   {} batch breaks   {} painted   {} masks shared",
+        host.getLastComponentCount(),
+        host.getLastClipChangeCount(),
+        host.getLastPaintedComponentCount(),
+        host.getLastSharedMaskCount());
+}
 
 struct DemoRoot final : UI::Component
 {
@@ -181,6 +154,9 @@ struct DemoRoot final : UI::Component
 
         list.setContent(strips);
 
+        stats.describe = describeFrame;
+        stats.logChanges = true;
+
         addChildren({title, selectAll, clearAll, list, stats});
     }
 
@@ -191,11 +167,6 @@ struct DemoRoot final : UI::Component
             strip->mute.setToggleState(shouldBeOn);
             strip->solo.setToggleState(shouldBeOn);
         }
-    }
-
-    void paint(UI::Graphics& g) override
-    {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::background));
     }
 
     void resized() override
@@ -222,36 +193,23 @@ struct DemoRoot final : UI::Component
     UI::Button clearAll {"All off"};
     UI::ScrollPanel list;
     StripList strips;
-    StatsBar stats;
-};
-
-struct DemoHost final : UI::ComponentHost
-{
-    DemoHost()
-    {
-        setFontPointSize(13.f);
-        root.stats.host = this;
-        setRootComponent(root);
-    }
-
-    DemoRoot root;
+    Gallery::HostStatsBar stats;
 };
 
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 900;
-    options.height = 640;
-    options.title = "eacp UI — component tree";
-    options.minWidth = 480;
-    options.minHeight = 320;
-
-    return options;
+    return {.title = "eacp UI — component tree",
+            .width = 900,
+            .height = 640,
+            .minWidth = 480,
+            .minHeight = 320};
 }
 
 } // namespace
+} // namespace ComponentTreeDemo
 
-int main()
+EACP_DEMO(ComponentTree)
 {
-    return Graphics::runWindowedApp<DemoHost>(makeOptions());
+    return Graphics::runWindowedApp<UI::HostFor<DemoRoot>>(
+        makeOptions(), UI::HostOptions {.fontPointSize = 13.f});
 }

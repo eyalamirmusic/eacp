@@ -1,3 +1,4 @@
+#include "Buffers.h"
 #include "Common.h"
 
 #include <functional>
@@ -23,41 +24,18 @@ constexpr auto size = 4;
 constexpr std::uint32_t red = 0xff0000ff;
 constexpr std::uint32_t green = 0xff00ff00;
 
-struct QuadVertex
-{
-    float position[2];
-    float uv[2];
-};
-} // namespace
-} // namespace CopyTests
-
-EACP_SHADER_VALUE(CopyTests::QuadVertex, Float2)
-
-namespace CopyTests
-{
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}, {0.f, 1.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-    {{1.f, -1.f}, {1.f, 1.f}},
-    {{1.f, 1.f}, {1.f, 0.f}},
-    {{-1.f, 1.f}, {0.f, 0.f}},
-};
-
 struct SamplingShader final : ShaderProgram
 {
     SamplingShader()
     {
         compile();
-        setVertices(fullQuad, 6);
+        setVertices(fullTexturedQuad, 6);
     }
 
     void define() override
     {
-        auto position = vertexInput(&QuadVertex::position);
-        auto uv = vertexInput(&QuadVertex::uv);
+        auto position = vertexInput(&TexturedQuadVertex::position);
+        auto uv = vertexInput(&TexturedQuadVertex::uv);
 
         setPosition(float4(position, 0.f, 1.f));
         setFragment(sample(image, varying(uv)));
@@ -88,10 +66,8 @@ Vector<std::uint32_t> texels(int count, int level = 0, int face = 0)
 
 Texture makeTexture(const void* pixels, int width = size, bool renderTarget = false)
 {
-    auto descriptor = TextureDescriptor {};
-    descriptor.width = width;
-    descriptor.height = width;
-    descriptor.renderTarget = renderTarget;
+    auto descriptor = TextureDescriptor {
+        .width = width, .height = width, .renderTarget = renderTarget};
 
     return Device::shared().makeTexture(descriptor, pixels);
 }
@@ -118,83 +94,18 @@ Vector<std::uint32_t> readTexture(const Texture& texture)
 
 Vector<std::uint32_t> readBuffer(const Buffer& buffer)
 {
-    auto values = Vector<std::uint32_t> {};
-    values.resize((std::size_t) (buffer.size() / 4));
-    buffer.read(values.data(), buffer.size());
-    return values;
-}
-
-Vector<std::uint32_t> filled(int count, std::uint32_t value)
-{
-    auto values = Vector<std::uint32_t> {};
-
-    for (auto index = 0; index < count; ++index)
-        values.add(value);
-
-    return values;
-}
-
-Buffer makeBuffer(const Vector<std::uint32_t>& values)
-{
-    return Device::shared().makeBuffer(
-        values.data(), (std::int64_t) values.size() * 4, BufferUsage::Storage);
+    return readBack<std::uint32_t>(buffer, (int) (buffer.size() / 4));
 }
 
 Buffer makeZeroBuffer(int words)
 {
-    auto zeros = Vector<std::uint32_t> {};
-    zeros.resize((std::size_t) words);
-    return makeBuffer(zeros);
-}
-
-struct FrameRunner final : GPUView
-{
-    FrameRunner() { setSampleCount(1); }
-
-    void render(Frame& frame) override
-    {
-        draw(frame);
-        frame.beginPass({Graphics::Color::black()});
-    }
-
-    std::function<void(Frame&)> draw = [](Frame&) {};
-};
-
-void runFrame(std::function<void(Frame&)> draw)
-{
-    auto view = FrameRunner {};
-    view.draw = std::move(draw);
-    view.setBounds({0.f, 0.f, (float) size, (float) size});
-    view.renderToImage(1.f);
-}
-
-// Reads one level (or face) of a texture through a texture-to-buffer copy on a
-// command buffer of its own, since Texture::read reaches level 0 alone.
-Vector<std::uint32_t> readLevel(const Texture& texture, int level, int slice = 0)
-{
-    const auto width = std::max(1, texture.width() >> level);
-    auto buffer = makeZeroBuffer(width * width);
-    auto commands = Device::shared().makeCommandBuffer();
-
-    auto layout = BufferTextureCopy {};
-    layout.level = level;
-    layout.slice = slice;
-
-    commands.copy(texture, buffer, layout);
-    commands.commit();
-
-    return readBuffer(buffer);
-}
-
-bool canCopy()
-{
-    return Device::shared().isValid();
+    return storageBufferOf(filled(words, 0u));
 }
 } // namespace
 
 auto tCopyWholeTexture = test("Copy/aWholeTextureArrivesWhole") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     const auto values = texels(size * size);
@@ -208,7 +119,7 @@ auto tCopyWholeTexture = test("Copy/aWholeTextureArrivesWhole") = []
 
 auto tCopySubRegion = test("Copy/aRegionLandsAtItsOrigin") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     const auto values = texels(size * size);
@@ -239,7 +150,7 @@ auto tCopySubRegion = test("Copy/aRegionLandsAtItsOrigin") = []
 // A region whose size is left at zero runs to the edge of the source level.
 auto tCopyDefaultSizeRunsToTheEdge = test("Copy/aZeroSizeRunsToTheEdge") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     const auto values = texels(size * size);
@@ -263,7 +174,7 @@ auto tCopyDefaultSizeRunsToTheEdge = test("Copy/aZeroSizeRunsToTheEdge") = []
 // level 0 untouched.
 auto tCopyMipLevel = test("Copy/levelOneToLevelOne") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     constexpr auto width = 8;
@@ -285,11 +196,8 @@ auto tCopyMipLevel = test("Copy/levelOneToLevelOne") = []
 
     auto describe = [&]
     {
-        auto descriptor = TextureDescriptor {};
-        descriptor.width = width;
-        descriptor.height = width;
-        descriptor.mipLevels = levels;
-        return descriptor;
+        return TextureDescriptor {
+            .width = width, .height = width, .mipLevels = levels};
     };
 
     auto source = Device::shared().makeTexture(describe(), chain.data());
@@ -308,7 +216,7 @@ auto tCopyMipLevel = test("Copy/levelOneToLevelOne") = []
 // Face 3 of one cube into face 1 of another: the slice on each side is the face.
 auto tCopyCubeFace = test("Copy/aCubeFaceToAnotherFace") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     auto faces = Vector<std::uint32_t> {};
@@ -324,13 +232,7 @@ auto tCopyCubeFace = test("Copy/aCubeFaceToAnotherFace") = []
     }
 
     auto describe = []
-    {
-        auto descriptor = TextureDescriptor {};
-        descriptor.width = size;
-        descriptor.height = size;
-        descriptor.cube = true;
-        return descriptor;
-    };
+    { return TextureDescriptor {.width = size, .height = size, .cube = true}; };
 
     auto source = Device::shared().makeTexture(describe(), faces.data());
     auto destination = Device::shared().makeTexture(describe(), zeros.data());
@@ -349,10 +251,10 @@ auto tCopyCubeFace = test("Copy/aCubeFaceToAnotherFace") = []
 
 auto tCopyBufferToBuffer = test("Copy/bufferToBufferAtOffsets") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
-    auto source = makeBuffer(texels(16));
+    auto source = storageBufferOf(texels(16));
     auto destination = makeZeroBuffer(16);
 
     runFrame([&](Frame& frame) { frame.copy(source, destination, 8, 20, 24); });
@@ -369,10 +271,10 @@ auto tCopyBufferToBuffer = test("Copy/bufferToBufferAtOffsets") = []
 
 auto tCopyWholeBuffer = test("Copy/aWholeBufferToTheStartOfAnother") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
-    auto source = makeBuffer(texels(4));
+    auto source = storageBufferOf(texels(4));
     auto destination = makeZeroBuffer(8);
 
     runFrame([&](Frame& frame) { frame.copy(source, destination); });
@@ -387,7 +289,7 @@ auto tCopyWholeBuffer = test("Copy/aWholeBufferToTheStartOfAnother") = []
 // frame samples.
 auto tCopyBufferToTextureSampled = test("Copy/bufferToTextureIsSampledAfter") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     const auto values = texels(size * size);
@@ -403,7 +305,7 @@ auto tCopyBufferToTextureSampled = test("Copy/bufferToTextureIsSampledAfter") = 
         padded.add(0xdeadbeef);
     }
 
-    auto source = makeBuffer(padded);
+    auto source = storageBufferOf(padded);
     auto uploaded = makeZeroTexture();
     auto target = makeTarget();
 
@@ -434,7 +336,7 @@ auto tCopyBufferToTextureSampled = test("Copy/bufferToTextureIsSampledAfter") = 
 // A region of a render target read back into a buffer with padded rows.
 auto tCopyTextureToBuffer = test("Copy/textureToBufferWithAPitch") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     const auto values = texels(size * size);
@@ -465,7 +367,7 @@ auto tCopyTextureToBuffer = test("Copy/textureToBufferWithAPitch") = []
 // pass sampling the copy sees red too.
 auto tCopyOrderedWithPasses = test("Copy/aCopyBetweenPassesIsInOrder") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     auto drawn = makeTarget();
@@ -503,13 +405,13 @@ auto tCopyOrderedWithPasses = test("Copy/aCopyBetweenPassesIsInOrder") = []
 auto tCopiesOrderedAtEverySize =
     test("Copy/copiesBetweenPassesAreInOrderAtEverySize") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     for (const auto width: {4, 16, 64, 256, 1024})
     {
         const auto count = width * width;
-        const auto atWidth = "width " + std::to_string(width);
+        const auto atWidth = Strings::concat("width ", width);
         auto drawn = makeTexture(nullptr, width, true);
         auto copy = makeZeroTexture(width);
         auto readBack = makeZeroBuffer(count);
@@ -543,7 +445,7 @@ auto tCopiesOrderedAtEverySize =
 // The same copies on an off-screen command buffer.
 auto tCopyOnACommandBuffer = test("Copy/onACommandBuffer") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     const auto values = texels(size * size);
@@ -563,7 +465,7 @@ auto tCopyOnACommandBuffer = test("Copy/onACommandBuffer") = []
 // Every refusal leaves the destination as it was.
 auto tCopyRefusals = test("Copy/badCopiesAreRefused") = []
 {
-    if (!canCopy())
+    if (!hasDevice())
         return;
 
     const auto values = texels(size * size);
@@ -571,13 +473,11 @@ auto tCopyRefusals = test("Copy/badCopiesAreRefused") = []
     auto destination = makeZeroTexture();
     auto larger = makeZeroTexture(size * 2);
 
-    auto floatDescriptor = TextureDescriptor {};
-    floatDescriptor.width = size;
-    floatDescriptor.height = size;
-    floatDescriptor.format = TextureFormat::R32Float;
+    auto floatDescriptor = TextureDescriptor {
+        .width = size, .height = size, .format = TextureFormat::R32Float};
     auto floats = Device::shared().makeTexture(floatDescriptor);
 
-    auto buffer = makeBuffer(texels(8));
+    auto buffer = storageBufferOf(texels(8));
     auto bufferDestination = makeZeroBuffer(8);
 
     runFrame(

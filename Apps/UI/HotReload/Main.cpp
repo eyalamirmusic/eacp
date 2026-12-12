@@ -22,7 +22,7 @@ struct Sidebar final : UI::Component
 
     void paint(UI::Graphics& g) override
     {
-        g.setColour(UI::defaultTheme().get(UI::ThemeKeys::panel));
+        g.setColour(getHostTheme().get(UI::ThemeKeys::panel));
         g.fillRoundedRect(getLocalBounds(), 8.f);
     }
 
@@ -70,11 +70,6 @@ struct DemoRoot final : UI::Component
         return options;
     }
 
-    void paint(UI::Graphics& g) override
-    {
-        g.fillAll(UI::defaultTheme().get(UI::ThemeKeys::background));
-    }
-
     void resized() override
     {
         placeStatus();
@@ -106,30 +101,18 @@ struct DemoRoot final : UI::Component
     Plugins::Reloadable reloadable {reloadOptions()};
 };
 
-struct DemoHost final : UI::ComponentHost
-{
-    DemoHost()
-    {
-        setFontPointSize(13.f);
-        setRootComponent(root);
-    }
-
-    DemoRoot root;
-};
-
 Graphics::WindowOptions makeOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 860;
-    options.height = 560;
-    options.title = "eacp UI — hot-reloaded layout";
-    options.minWidth = 480;
-    options.minHeight = 320;
-    return options;
+    return {.title = "eacp UI — hot-reloaded layout",
+            .width = 860,
+            .height = 560,
+            .minWidth = 480,
+            .minHeight = 320};
 }
 } // namespace
 
 int main()
 {
-    return Graphics::runWindowedApp<DemoHost>(makeOptions());
+    return Graphics::runWindowedApp<UI::HostFor<DemoRoot>>(
+        makeOptions(), UI::HostOptions {.fontPointSize = 13.f});
 }

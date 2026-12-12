@@ -5,6 +5,7 @@
 
 #include "../Frame/ComputePass.h"
 #include "../Frame/RenderPass.h"
+#include "../Pipeline/MetalFunctions-Apple.h"
 
 #include <eacp/Core/ObjC/CFRef.h>
 #include <eacp/Core/ObjC/ObjC.h>
@@ -71,31 +72,6 @@ MTLSamplerBorderColor toMetalBorderColor(SamplerBorderColor color)
     return MTLSamplerBorderColorTransparentBlack;
 }
 
-MTLCompareFunction toMetalCompareFunction(CompareFunction compare)
-{
-    switch (compare)
-    {
-        case CompareFunction::Never:
-            return MTLCompareFunctionNever;
-        case CompareFunction::Less:
-            return MTLCompareFunctionLess;
-        case CompareFunction::LessEqual:
-            return MTLCompareFunctionLessEqual;
-        case CompareFunction::Equal:
-            return MTLCompareFunctionEqual;
-        case CompareFunction::NotEqual:
-            return MTLCompareFunctionNotEqual;
-        case CompareFunction::GreaterEqual:
-            return MTLCompareFunctionGreaterEqual;
-        case CompareFunction::Greater:
-            return MTLCompareFunctionGreater;
-        case CompareFunction::Always:
-            return MTLCompareFunctionAlways;
-    }
-
-    return MTLCompareFunctionNever;
-}
-
 // The four TextureSampling configurations come through here too, as
 // SamplerDescriptor::from(sampling): mip filtering follows the min/mag filter
 // rather than Metal's NotMipmapped default, which is what D3D12's static
@@ -121,7 +97,7 @@ ObjC::Ptr<NSObject<MTLSamplerState>>
             (NSUInteger) std::clamp(descriptor.maxAnisotropy, 1, 16);
 
     if (descriptor.compare)
-        metal.compareFunction = toMetalCompareFunction(*descriptor.compare);
+        metal.compareFunction = Detail::toMetalCompareFunction(*descriptor.compare);
 
     return [metalDevice newSamplerStateWithDescriptor:metal];
 }
@@ -203,6 +179,11 @@ bool Device::isValid() const
     return impl->device.get() != nil;
 }
 
+bool Device::supportsReadback() const
+{
+    return isValid();
+}
+
 std::uint64_t Device::backendGeneration() const
 {
     return 0;
@@ -248,6 +229,22 @@ bool Device::supportsBlockCompression() const
         return [impl->device.get() supportsBCTextureCompression] == YES;
 
     return false;
+}
+
+// Every uncompressed format eacp names is one every Metal GPU it runs on
+// creates, samples and, where isRenderableFormat says so, renders into; the
+// block formats are the one family that varies.
+bool Device::supportsTextureFormat(TextureFormat format) const
+{
+    if (isCompressedFormat(format))
+        return supportsBlockCompression();
+
+    return isValid();
+}
+
+bool Device::supportsRenderTarget(TextureFormat format) const
+{
+    return isRenderableFormat(format) && supportsTextureFormat(format);
 }
 
 // Nothing to ask the device. Metal aligns a setBuffer offset to four bytes on
@@ -514,6 +511,16 @@ void* Device::createNativeSampler(const SamplerDescriptor& descriptor)
 }
 
 bool Device::supportsPerBindSamplers() const
+{
+    return isValid();
+}
+
+bool Device::supportsClampToBorder() const
+{
+    return isValid();
+}
+
+bool Device::supportsMultisampledSampleableDepth() const
 {
     return isValid();
 }

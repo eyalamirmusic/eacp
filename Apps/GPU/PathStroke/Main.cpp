@@ -1,5 +1,9 @@
 #include <eacp/GPUWidgets/GPUWidgets.h>
 
+#include <Gallery/Demo.h>
+
+namespace PathStrokeDemo
+{
 using namespace eacp;
 
 // Stroking through the coverage kernel, next to the platform's own stroker.
@@ -63,13 +67,11 @@ PathType comparedShapes(const Graphics::Rect& panel)
 
 Graphics::WindowOptions windowOptions()
 {
-    auto options = Graphics::WindowOptions {};
-    options.width = 1122;
-    options.height = 620;
-    options.title = "eacp - Path Stroke";
-    options.minWidth = 780;
-    options.minHeight = 440;
-    return options;
+    return {.title = "eacp - Path Stroke",
+            .width = 1122,
+            .height = 620,
+            .minWidth = 780,
+            .minHeight = 440};
 }
 } // namespace
 
@@ -261,7 +263,9 @@ struct PathStrokeRoot final : Graphics::View
     Graphics::Font font {Graphics::FontOptions {}.withSize(13.f)};
 };
 
-int main()
+} // namespace PathStrokeDemo
+
+EACP_DEMO(PathStroke)
 {
     return Graphics::runWindowedApp<PathStrokeRoot>(windowOptions());
 }
