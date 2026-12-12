@@ -1,6 +1,10 @@
 #include "Common.h"
 
 #include <eacp/Core/Threads/ThreadPool.h>
+#include <eacp/Core/Threads/ThreadUtils.h>
+
+#include <algorithm>
+#include <vector>
 
 using namespace nano;
 
@@ -196,6 +200,32 @@ auto tGroupWaitInsideATask =
     pool.waitUntilIdle();
     check(innerAtWait == 1);
     check(group.isIdle());
+};
+
+auto tParallelForOnCaller =
+    test("Threadless/parallelForVisitsEveryIndexOnceOnTheCaller") = []
+{
+    constexpr auto itemCount = 1000;
+
+    auto pool = ThreadPool {};
+    auto visits = std::vector<int>(itemCount, 0);
+    auto callerThread = currentThreadId();
+    auto everyRangeOnCaller = true;
+
+    parallelFor(pool,
+                itemCount,
+                [&](Range<int> range)
+                {
+                    everyRangeOnCaller &= currentThreadId() == callerThread;
+
+                    for (auto index = range.start; index < range.end(); ++index)
+                        ++visits[static_cast<size_t>(index)];
+                });
+
+    check(everyRangeOnCaller);
+    check(std::ranges::all_of(visits, [](int count) { return count == 1; }));
+    check(pool.startedThreadCount() == 0);
+    check(pool.isIdle());
 };
 
 auto tRunAsyncResolves = test("Threadless/runAsyncResolvesWithoutAThread") = []
