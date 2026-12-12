@@ -376,6 +376,12 @@ if (EMSCRIPTEN)
     target_link_libraries(NoPumpWaitHarness PRIVATE eacp-core)
     eacp_web_executable(NoPumpWaitHarness NO_GALLERY)
 
+    # Writes into appSupportDirectory(), reloads its page and finds the files
+    # again, kept in IndexedDB (CMake/Web/PersistentStorage.js).
+    add_executable(PersistentStorageHarness PersistentStorageHarness-Web.cpp)
+    target_link_libraries(PersistentStorageHarness PRIVATE eacp-core)
+    eacp_web_executable(PersistentStorageHarness NO_GALLERY)
+
     # Throws out of a main() suspended in a nested pump, which must end the run
     # at once with the message and a non-zero code (Tests/CMakeLists.txt).
     add_executable(ThrowFromMainHarness ThrowFromMainHarness-Web.cpp)

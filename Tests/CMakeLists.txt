@@ -210,6 +210,9 @@ if (EMSCRIPTEN)
         eacp_web_add_example_tests(${example})
     endforeach ()
 
+    # The app data directory, kept in IndexedDB across a reload of the page.
+    eacp_web_add_example_tests(PersistentStorageHarness)
+
     # Every windowed demo of the web's Gallery, in headless Chrome alone: run
     # for three seconds, it must report no error and present a frame of more
     # than one colour (eacp_web_add_app_tests RUN_FOR). A demo added to the
