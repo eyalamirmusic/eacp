@@ -25,10 +25,10 @@ enum class PickerKind
 struct PickerRequest
 {
     PickerKind kind = PickerKind::directory;
-    std::string title;
-    std::string initialDirectory;
-    std::string suggestedName;
-    Vector<std::string> allowedExtensions;
+    std::string title {};
+    std::string initialDirectory {};
+    std::string suggestedName {};
+    Vector<std::string> allowedExtensions {};
 };
 
 PickerRequest openFileRequest(const FilePickerOptions& options);
