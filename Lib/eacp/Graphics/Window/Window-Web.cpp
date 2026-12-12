@@ -8,6 +8,7 @@
 #include "../View/WebViewSurface-Web.h"
 
 #include <eacp/Core/App/AppEnvironment.h>
+#include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/Singleton.h>
 
 #include <emscripten/emscripten.h>
@@ -42,6 +43,8 @@ enum class WebPointerEvent
 constexpr float webLinesPerPage = 10.f;
 
 class WebWindowNative;
+
+WebWindowNative* findWebWindow(int id);
 
 // One pointer and one keyboard per page, as a Linux seat has. The keyboard's
 // window is the focused canvas, the only one key events come from.
@@ -160,6 +163,18 @@ public:
     }
 
     LinuxWindowState& getState() override { return state; }
+
+    // Laid out again a turn later, once the app has built the tree under it,
+    // as AppKit lays a window out before its first display: a page canvas that
+    // already had its layout gave the window its size inside the constructor,
+    // so no resize would come to lay out children added after this.
+    void setContentView(View* view) override
+    {
+        LinuxWindowNative::setContentView(view);
+
+        if (view != nullptr)
+            layOutOnNextTurn();
+    }
 
     void* getHandle() override
     {
@@ -334,6 +349,22 @@ private:
     {
         if (contentView != nullptr)
             linuxWindowSurfaceStateChanged(*contentView);
+    }
+
+    void layOutOnNextTurn() const
+    {
+        Threads::callAsync(
+            [id = windowId]
+            {
+                if (auto* window = findWebWindow(id))
+                    window->layOut();
+            });
+    }
+
+    void layOut()
+    {
+        layoutViews();
+        surfacesChanged();
     }
 
     LinuxWindowState state;

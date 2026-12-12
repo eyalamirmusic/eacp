@@ -570,7 +570,12 @@ What is the web's own is in `-Web` files, with the DOM half in one JS library,
   under it — the page's CSS on a page canvas, full screen — is read back
   through a `ResizeObserver` and applied as a resize with no constraint, the
   page's layout being the authority; a page canvas that already has a layout
-  when the window takes it keeps that size. `setSize` writes the CSS size.
+  when the window takes it keeps that size, taken while the window is built,
+  so no resize follows. The content view is therefore laid out again a turn
+  after it is set, as AppKit lays a window out before its first display, so a
+  tree an app finishes building after its window (children laid out in the
+  content's `resized()`) is laid out on either kind of canvas.
+  `setSize` writes the CSS size.
   `setVisible` is `display`, `setTitle` the document's title and the canvas's
   `aria-label`, `setFullScreen` `requestFullscreen()` on what holds the canvas
   — an owned canvas's `<div>`, a page canvas's parent — so its view canvases
@@ -976,7 +981,7 @@ is aborted or something calls into it after it exited (`Aborted`, `aborted:`,
 from Emscripten's `ASSERTIONS`, which a Debug build has; a Release web build
 prints none of them, so there the entries check little beyond the exit code
 and the timeout. The node entries are the point: the path real apps take
-is tested on a machine without Chrome. `Tests/CMakeLists.txt` registers these eight first:
+is tested on a machine without Chrome. `Tests/CMakeLists.txt` registers these nine first:
 
 - `HelloLoop` runs `callAsync`, `callAfter` and a `Timer` on the page's loop
   in order and quits.
@@ -1024,6 +1029,12 @@ is tested on a machine without Chrome. `Tests/CMakeLists.txt` registers these ei
   `DisplayLink` ticks, and that the window's canvases go with it.
   Under node the same window must come up headless: no canvas, never shown,
   sized and resized, and the `DisplayLink` ticking on its timeout.
+- `WebPageCanvasHarness` (`Tests/Graphics/WebPageCanvasHarness-Web.cpp`)
+  sets `Module.canvas` to a page canvas already laid out at 480 by 360 CSS
+  pixels, opens a window on it, and only then adds a presenting view to the
+  content, which lays it out in `resized()`. In a page the window must keep the
+  canvas's size, and the view must be laid out at it and get a canvas of its
+  own; under node it exits at once.
 
 Each must exit 0, and none of them links `eacp-core-nested-pump`, bar
 `Console` and `ZipDemo`, which run in `ConsoleGallery` (linked with it for

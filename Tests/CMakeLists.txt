@@ -204,7 +204,8 @@ if (EMSCRIPTEN)
     # CpuCompute's threaded row stands down without threads. PathBench, a
     # benchmark taking half a minute on an M4 Max, is left out.
     foreach (example HelloLoop QuitWithTimerHarness QuitWithFetchHarness
-            NoPumpWaitHarness Console ZipDemo WebWindowHarness Compute
+            NoPumpWaitHarness Console ZipDemo WebWindowHarness WebPageCanvasHarness
+            Compute
             AsyncCompute CpuCompute)
         eacp_web_add_example_tests(${example})
     endforeach ()
