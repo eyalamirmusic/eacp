@@ -201,8 +201,10 @@ The web is wasm32 through Emscripten, in a browser page (or under node, with
 no window): a window is a `<canvas>`, the GPU is WebGPU with shaders emitted
 as WGSL, and text is FreeType and HarfBuzz over bundled DejaVu fonts, with
 your own fonts registered for CJK or colour emoji. A program is a guest on
-the browser's event loop with one thread: `Thread` runs nothing, a thread
-pool runs its tasks on the main loop, and blocking calls such as a blocking
+the browser's event loop, by default with one thread: `Thread` runs nothing
+and a thread pool runs its tasks on the main loop, unless the app is built
+with threads, whose page must then be served cross-origin isolated. Blocking
+calls such as a blocking
 HTTP request work only in an app built with the nested pump, so the
 asynchronous calls are the way in. Networking is the browser's `fetch()` and
 `WebSocket`, with their rules (CORS, no custom WebSocket headers) and no
