@@ -58,20 +58,26 @@ std::string formatIso8601(MS sinceUnixEpoch)
                            clock.subseconds().count());
 }
 
+// Kept in nanoseconds: a whole-millisecond start would let the deadline pass up
+// to a millisecond before the full timeout has.
 Deadline::Deadline(MS timeout)
-    : end(nowNanoseconds() + timeout.count * nanosecondsPerMs)
+    : endNanoseconds(nowNanoseconds() + timeout.count * nanosecondsPerMs)
 {
 }
 
 bool Deadline::expired() const
 {
-    return nowNanoseconds() >= end;
+    return nowNanoseconds() >= endNanoseconds;
 }
 
 MS Deadline::remaining() const
 {
-    auto left = end - nowNanoseconds();
-    return MS {left > 0 ? (left + nanosecondsPerMs - 1) / nanosecondsPerMs : 0};
+    const auto left = endNanoseconds - nowNanoseconds();
+
+    if (left <= 0)
+        return MS {0};
+
+    return MS {(left + nanosecondsPerMs - 1) / nanosecondsPerMs};
 }
 
 Stopwatch::Stopwatch()

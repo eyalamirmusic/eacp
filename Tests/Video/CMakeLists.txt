@@ -6,9 +6,10 @@ nano_add_executable(VideoTests
             Mp4DemuxerTests.cpp
             PlacementTests.cpp
             PlayerTests.cpp
+            RecorderTests.cpp
             RoundTripTests.cpp
             TestMain.cpp
-        TARGETS eacp-video-view)
+        TARGETS eacp-video-view eacp-ui)
 
 # An app the simulator installs and launches: xcrun simctl launch
 # --console-pty com.eacp.videotests prints the run and ends with its exit code.
