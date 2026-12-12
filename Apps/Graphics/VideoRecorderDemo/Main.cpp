@@ -3,6 +3,7 @@
 #include <eacp/Video/VideoRecorder.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/Recordings.h>
 
 #include <cmath>
 #include <string>
@@ -14,15 +15,11 @@ using namespace Graphics;
 
 namespace
 {
-// A stable path in the user's Downloads folder so the clip is easy to find; the
-// recorder deletes any existing file there first, so only one ever accumulates.
+// A stable path so the clip is easy to find; the recorder deletes any existing
+// file there first, so only one ever accumulates.
 FilePath outputPath()
 {
-    auto dir = FilePath::downloadsDirectory();
-    if (dir.empty())
-        dir = FilePath::tempDirectory();
-
-    return dir / "eacp-recording.mp4";
+    return Gallery::recordingsDirectory() / "eacp-recording.mp4";
 }
 } // namespace
 
