@@ -21,7 +21,10 @@ constexpr auto unknownFailureMessage =
     "Threads::launchAsync: work threw an unknown exception";
 constexpr auto cancelledMessage =
     "Threads::launchAsync: cancelled before it started";
+constexpr auto refusedMessage =
+    "Threads::launchAsync: refused by a stopping pool or a closing group";
 constexpr auto pumpAfterDroppingTheGroup = Time::MS {50};
+constexpr auto refusalAttempts = 5000;
 
 struct WorkThread
 {
@@ -39,6 +42,29 @@ template <typename T>
 bool settles(const Async<T>& async)
 {
     return runEventLoopUntil([&] { return async.isReady(); }, threadTestBound);
+}
+
+template <typename Target>
+bool waitUntilSubmitIsRefused(Target& target)
+{
+    for (auto attempt = 0; attempt < refusalAttempts; ++attempt)
+    {
+        if (!target.submit([] {}))
+            return true;
+
+        Time::sleep(Time::MS {1});
+    }
+
+    return false;
+}
+
+template <typename T>
+std::string rejectionOf(const Async<T>& async)
+{
+    auto error = std::string {};
+    async.then([](auto&&...) {},
+               [&](const std::string& message) { error = message; });
+    return error;
 }
 
 auto tValue = test("LaunchAsync/deducedValueArrivesOnTheMainThread") = []
@@ -219,5 +245,65 @@ auto tGroupGone = test("LaunchAsync/aDestroyedTaskGroupDropsTheResult") = []
 
     check(!async.isReady());
     check(!continuationRan);
+};
+
+auto tStoppingPool = test("LaunchAsync/aStoppingPoolRefusesAndRejects") = []
+{
+    auto pool = ThreadPool {{.threadCount = 1}};
+    auto started = Gate {};
+    auto sawRefusal = std::atomic<bool> {false};
+    auto refusedRan = std::atomic<bool> {false};
+    auto async = Async<int> {};
+
+    pool.submit(
+        [&]
+        {
+            started.open();
+            sawRefusal = waitUntilSubmitIsRefused(pool);
+            async = launchAsync(
+                [&]
+                {
+                    refusedRan = true;
+                    return 1;
+                },
+                pool);
+        });
+
+    check(started.wait());
+    pool.stop();
+
+    check(sawRefusal);
+    check(settles(async));
+    check(async.isRejected());
+    check(rejectionOf(async) == refusedMessage);
+    check(!refusedRan);
+};
+
+auto tClosingGroup = test("LaunchAsync/aClosingGroupRefusesAndRejects") = []
+{
+    auto pool = ThreadPool {{.threadCount = 1}};
+    auto started = Gate {};
+    auto sawRefusal = std::atomic<bool> {false};
+    auto refusedRan = std::atomic<bool> {false};
+    auto async = Async<void> {};
+
+    {
+        auto group = TaskGroup {pool};
+        group.submit(
+            [&]
+            {
+                started.open();
+                sawRefusal = waitUntilSubmitIsRefused(group);
+                async = launchAsync([&] { refusedRan = true; }, group);
+            });
+
+        check(started.wait());
+    }
+
+    check(sawRefusal);
+    check(settles(async));
+    check(async.isRejected());
+    check(rejectionOf(async) == refusedMessage);
+    check(!refusedRan);
 };
 } // namespace LaunchAsyncTests

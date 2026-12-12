@@ -2,24 +2,18 @@
 
 namespace eacp::Threads::detail
 {
-std::string describeCurrentException()
+std::string getNotStandardExceptionMessage()
 {
-    try
-    {
-        throw;
-    }
-    catch (const std::exception& e)
-    {
-        return e.what();
-    }
-    catch (...)
-    {
-        return "Threads::launchAsync: work threw an unknown exception";
-    }
+    return "Threads::launchAsync: work threw an unknown exception";
 }
 
 std::string getCancelledBeforeStartingMessage()
 {
     return "Threads::launchAsync: cancelled before it started";
+}
+
+std::string getRefusedMessage()
+{
+    return "Threads::launchAsync: refused by a stopping pool or a closing group";
 }
 } // namespace eacp::Threads::detail

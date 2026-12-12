@@ -22,9 +22,9 @@ concept LaunchableWork =
     std::move_constructible<std::decay_t<Work>> && std::invocable<std::decay_t<Work>>
     && !std::is_reference_v<LaunchAsyncResult<Work>>;
 
-// Only from inside a catch block.
-std::string describeCurrentException();
+std::string getNotStandardExceptionMessage();
 std::string getCancelledBeforeStartingMessage();
+std::string getRefusedMessage();
 
 template <typename Work>
 class LaunchedWork
@@ -43,11 +43,11 @@ public:
     {
         try
         {
-            runAndKeepResult();
+            runDestroyingTheWorkOnThisThread();
         }
         catch (...)
         {
-            failure = describeCurrentException();
+            failure = describeCaughtException(getNotStandardExceptionMessage());
         }
     }
 
@@ -66,9 +66,16 @@ public:
         promise.reject(getCancelledBeforeStartingMessage());
     }
 
+    void rejectAsRefused() const
+    {
+        if (isMainThread())
+            promise.reject(getRefusedMessage());
+        else
+            callAsync([refused = promise] { refused.reject(getRefusedMessage()); });
+    }
+
 private:
-    // Moved out first so the work's captures are destroyed on its own thread.
-    void runAndKeepResult()
+    void runDestroyingTheWorkOnThisThread()
     {
         auto workToRun = std::move(work);
 
@@ -96,10 +103,13 @@ Async<LaunchAsyncResult<Work>> submitLaunchedWork(Target& target, Work&& work)
 {
     auto job = makeLaunchedWork(std::forward<Work>(work));
 
-    target.submit(
+    auto submitted = target.submit(
         PoolTask {.work = [job] { job->run(); },
                   .onMainThread = [job] { job->settle(); },
                   .onCancelled = [job] { job->rejectAsCancelledBeforeStarting(); }});
+
+    if (!submitted)
+        job->rejectAsRefused();
 
     return job->getAsync();
 }
@@ -129,7 +139,8 @@ Async<detail::LaunchAsyncResult<Work>> launchAsync(Work&& work,
 }
 
 // The same on one of pool's threads. cancelPending() before it starts rejects
-// the Async; a pool that stops before settling it leaves it pending.
+// the Async, and so does a pool already stopping, which refuses the work; a
+// pool that stops before settling it leaves it pending.
 template <typename Work>
     requires detail::LaunchableWork<Work>
 Async<detail::LaunchAsyncResult<Work>> launchAsync(Work&& work, ThreadPool& pool)
@@ -139,6 +150,7 @@ Async<detail::LaunchAsyncResult<Work>> launchAsync(Work&& work, ThreadPool& pool
 
 // The same in group. Destroying the group waits for work that is running and
 // leaves the Async pending, so no continuation runs after the group is gone.
+// A group already being destroyed refuses the work and rejects the Async.
 template <typename Work>
     requires detail::LaunchableWork<Work>
 Async<detail::LaunchAsyncResult<Work>> launchAsync(Work&& work, TaskGroup& group)

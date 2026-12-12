@@ -312,8 +312,11 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   becomes the rejection's message, so the pool never sees it. Whatever drops
   the pool's main-thread callback (a destroyed `TaskGroup`, `stop()`) leaves
   the `Async` pending, which is how an owner keeps continuations that capture
-  it from running after it is gone. `Processes::runAsync` is built on it.
-  `Tests/Core/LaunchAsyncTests.cpp` (8 `LaunchAsync/` cases)
+  it from running after it is gone. A pool or group that refuses the submit
+  (stopping, or being destroyed) rejects it instead, at once on the main
+  thread and through `callAsync` from any other. On the web the work runs on
+  the main loop, as `launch` and a zero-thread pool do. `Processes::runAsync`
+  is built on it. `Tests/Core/LaunchAsyncTests.cpp` (10 `LaunchAsync/` cases)
 - `DisplayLink`: CADisplayLink-backed V-sync synchronized callbacks
 - `FramePacer` (`Graphics/Helpers/FramePacer.h`): the frame-rate divider
   behind `DisplayLink::setMaxFps`, `ComponentHost::setAnimationMaxFps` and
