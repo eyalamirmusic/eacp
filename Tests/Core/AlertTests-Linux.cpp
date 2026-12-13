@@ -47,7 +47,8 @@ AlertOptions unsavedChanges()
     options.title = "Unsaved changes";
     options.message = "Save the document before closing?";
     options.icon = eacp::Apps::AlertIcon::warning;
-    options.buttons = {"Save", "Don't Save", "Cancel"};
+    // No quote in a label: the stub prints its answer inside single quotes.
+    options.buttons = {"Save", "Discard", "Cancel"};
     options.cancelButton = 2;
     return eacp::Apps::Detail::resolveAlertOptions(options);
 }
@@ -68,7 +69,7 @@ int answerOfNativeAlert(const AlertOptions& options)
 auto tZenityButton = test("AlertLinux/zenityExtraButtonIsAnswered") = []
 {
     auto dir = scratchDirectory("alert-zenity");
-    auto log = writeStubAlert(dir, "zenity", "Don't Save", 1);
+    auto log = writeStubAlert(dir, "zenity", "Discard", 1);
     auto kdialogLog = writeStubAlert(dir, "kdialog", "", 0);
     auto path = ScopedEnv {"PATH", dir.string()};
 
