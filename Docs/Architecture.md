@@ -482,6 +482,35 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   `Apps/Network/WebSocketDemo` runs both ends in one process. The library is
   one translation unit under a unity build, so every file-scope name in
   `WebSocket/` is prefixed `webSocket`/`WebSocket`.
+- `UDP::Socket` (`Network/UDP/Socket.h`, `EACP_HAS_SOCKETS` only): a bound
+  datagram socket shaped like `TCP::Connection` - move-only, `bind(port)` (0
+  for an ephemeral port, read back from `port()`) either yields an open
+  socket or throws `UDP::Error`, a receive past `Options::receiveTimeout`
+  throws `UDP::TimeoutError` (zero waits forever). `sendTo(address, bytes)`
+  sends one whole datagram (up to `maxDatagramSize`, 65507 bytes) and
+  `receive()` returns a `Datagram`: the bytes and the sender's `Address`,
+  which a reply passes straight back to `sendTo`. `connect(peer)` sets the
+  default destination for `send()` and filters what `receive()` hears;
+  `Options` also picks loopback or any interface (`BindInterface`, loopback
+  by default as for TCP), IPv4 or IPv6 (an IPv6 socket is dual-stack, an IPv4
+  sender reported by its plain IPv4 address) and `SO_BROADCAST`. The backend
+  seam is `SocketInternal.h`, implemented by `Socket-Posix.cpp` and
+  `Socket-Windows.cpp` (Winsock started once per process, as TCP's is). A
+  receive waits on the socket and on TCP's accept waker together (`poll` on
+  POSIX, `select` on Windows), which is how `interrupt()` wakes a blocked
+  receive on every platform and fails every later one. Both backends raise
+  the send and receive buffers to 256 KiB (macOS starts the send buffer at
+  9 KiB, below one large datagram) and skip a port-unreachable report left
+  by an earlier datagram (`ECONNREFUSED`; on Windows `SIO_UDP_CONNRESET` is
+  turned off, else `WSAECONNRESET` fails an unconnected socket's next
+  receive). `UDP::AsyncSocket` (`AsyncSocket.h`) is to a `Socket` what
+  `IPC::Messenger` is to a `Channel`: it owns a reader thread and delivers
+  each datagram to `onDatagram` on the main thread through `callAsync`
+  (`onError` once if the socket breaks), sends from any thread, and its
+  destructor interrupts, joins and drops deliveries not yet run.
+  `Apps/Network/UdpDemo` plays ping-pong between two sockets in one process,
+  and its `--listen` and `--send` talk between two copies. Multicast
+  (group membership, `SO_REUSEADDR` sharing a port) is not there yet.
 
 ### Process/ - Child process launch and control (`eacp::Processes`)
 

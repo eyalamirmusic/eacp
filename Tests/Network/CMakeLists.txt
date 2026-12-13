@@ -25,6 +25,7 @@ if (EACP_HAS_SOCKETS)
             OnlineResourceTests.cpp
             OnlineResourcesTests.cpp
             TcpConnectionTests.cpp
+            UdpSocketTests.cpp
             WebSocketServerTests.cpp
             WebSocketTests.cpp)
 endif ()

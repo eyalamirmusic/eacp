@@ -342,12 +342,14 @@ become U+FFFD, one per maximal subpart) and none failing:
 
 ## Other networking — `Network/`
 
-The servers, `TCP` and `IPC` (here and under HTTP above) need
+The servers, `TCP`, `UDP` and `IPC` (here and under HTTP above) need
 `EACP_HAS_SOCKETS`, which the web lacks.
 
 - `WebSocket::Connection` — `send`, `sendBinary`, `close`, `Callbacks`
 - `WebSocket::Server` — `listen`, `send`, `broadcast`, `close`, `clientCount`
 - `TCP::Connection` / `TCP::Listener` — `connect`, `send`, `receiveLine`, `accept`
+- `UDP::Socket` — `bind`, `sendTo`, `receive` (bytes and sender), `connect`,
+  `interrupt`; `UDP::AsyncSocket` — the same with `onDatagram` on the main thread
 - `IPC::Messenger` / `MessageServer` — named local message channel
 - `IPC::Lock` / `ScopedLock` — named cross-process lock
 - `OnlineResource` / `OnlineResources` — fetch-once files, registry

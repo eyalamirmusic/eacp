@@ -16,7 +16,7 @@ eacp_add_demo(BasicHttp CONSOLE NESTED_PUMP
         DISPLAY_NAME "Basic Http Request App"
         DESCRIPTION "A reflected struct POSTed as JSON ten times to httpbingo.org, echoed back.")
 
-# Servers, raw TCP and the RPC transports over them need sockets of our own.
+# Servers, raw TCP and UDP, and the RPC transports over them need sockets of our own.
 if (EACP_HAS_SOCKETS)
     eacp_add_demo(HttpServer CONSOLE
             SOURCES HttpServer/Main.cpp
@@ -45,6 +45,13 @@ if (EACP_HAS_SOCKETS)
             BUNDLE_ID com.eacp.websocketdemo
             DISPLAY_NAME "WebSocket Demo App"
             DESCRIPTION "A WebSocket server and client in one process holding a short conversation.")
+
+    eacp_add_demo(UdpDemo CONSOLE
+            SOURCES UdpDemo/Main.cpp
+            LINKS eacp-network
+            BUNDLE_ID com.eacp.udpdemo
+            DISPLAY_NAME "UDP Demo App"
+            DESCRIPTION "Two UDP sockets playing ping-pong over loopback, or --listen and --send between two copies.")
 
     if (NOT IOS)
         miro_export(HttpRpcDemoSchema
