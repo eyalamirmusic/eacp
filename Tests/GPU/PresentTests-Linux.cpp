@@ -298,8 +298,9 @@ auto tRenderScaleReachesTheSwapchain =
     auto window = Graphics::Window {windowSized(320, 240)};
     showWith(window, content);
 
-    check(pumpUntil(presentTimeout, [&] { return view.renders > 0; }),
-          "no frame was presented within the timeout");
+    check(
+        Threads::runEventLoopUntil([&] { return view.renders > 0; }, presentTimeout),
+        "no frame was presented within the timeout");
 
     const auto full = view.backingScale();
     const auto stretches = !embeddingIsPossible();
@@ -308,12 +309,13 @@ auto tRenderScaleReachesTheSwapchain =
     view.setRenderScale(0.5f);
     check(view.renderScale() == 0.5f);
 
-    check(pumpUntil(presentTimeout,
-                    [&]
-                    {
-                        return matchesPixels(view.lastWidth, 160.f, expected)
-                               && matchesPixels(view.lastHeight, 120.f, expected);
-                    }),
+    check(Threads::runEventLoopUntil(
+              [&]
+              {
+                  return matchesPixels(view.lastWidth, 160.f, expected)
+                         && matchesPixels(view.lastHeight, 120.f, expected);
+              },
+              presentTimeout),
           "the swapchain did not follow the render scale");
 
     check(view.backingScale() == expected);
@@ -322,8 +324,9 @@ auto tRenderScaleReachesTheSwapchain =
 
     view.setRenderScale(1.f);
 
-    check(pumpUntil(presentTimeout,
-                    [&] { return matchesPixels(view.lastWidth, 160.f, full); }),
+    check(Threads::runEventLoopUntil(
+              [&] { return matchesPixels(view.lastWidth, 160.f, full); },
+              presentTimeout),
           "the swapchain did not return to the full size");
 
     check(matchesPixels(view.lastHeight, 120.f, full));
