@@ -15,6 +15,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -501,6 +502,8 @@ private:
     void releaseAll();
     void purgeRetired();
     void pollCompletions();
+    void stopCompletionPollAtShutdown();
+    void stopCompletionPoll();
     void reportFailedRecording() const;
 
     void assertOwningThread() const;
@@ -554,6 +557,12 @@ private:
 
     Vector<PendingCompletion> pendingCompletions;
     std::optional<Threads::Timer> completionPoll;
+
+    // The poll's thread would outlive the event loop in a context never
+    // destroyed, as the shared Device's is, so the shutdown pass stops it.
+    std::shared_ptr<VulkanContext*> lifetime =
+        std::make_shared<VulkanContext*>(this);
+    bool completionPollStopRegistered = false;
 };
 
 // A resource does not cross Devices.
