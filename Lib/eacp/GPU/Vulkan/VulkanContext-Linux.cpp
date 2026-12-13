@@ -64,7 +64,7 @@ bool forcesRenderPasses()
 // path a device without the extension takes.
 bool forcesLegacySync()
 {
-    return vulkanEnvironmentFlag("EACP_VK_LEGACY_SYNC");
+    return getEnvFlag("EACP_VK_LEGACY_SYNC");
 }
 
 // EACP_VK_VALIDATION=1 turns on the validation layer and a logging messenger.

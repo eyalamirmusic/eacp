@@ -39,25 +39,6 @@ constexpr auto constantGreen = 0.5f;
 // What a kernel writes beside its unbound reads and writes, to show it ran.
 constexpr auto ranMarker = 7.f;
 
-struct QuadVertex
-{
-    float position[2];
-};
-} // namespace
-
-EACP_SHADER_VALUE(QuadVertex, Float2)
-
-namespace
-{
-constexpr QuadVertex fullQuad[] = {
-    {{-1.f, -1.f}},
-    {{1.f, -1.f}},
-    {{-1.f, 1.f}},
-    {{1.f, -1.f}},
-    {{1.f, 1.f}},
-    {{-1.f, 1.f}},
-};
-
 constexpr auto fullQuadVertexCount = static_cast<int>(std::size(fullQuad));
 
 struct UnboundCopyKernel final : ComputeProgram

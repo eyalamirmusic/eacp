@@ -1,5 +1,6 @@
 #pragma once
 
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Containers.h>
 
 #include <volk.h>
@@ -7,7 +8,6 @@
 #include <vk_mem_alloc.h>
 
 #include <cstdint>
-#include <mutex>
 #include <optional>
 
 namespace eacp::GPU
@@ -46,7 +46,7 @@ class VulkanPlaceholders
 {
 public:
     // Every submission that clears a placeholder takes this lock.
-    explicit VulkanPlaceholders(std::mutex& queueMutexToUse)
+    explicit VulkanPlaceholders(Threads::Mutex& queueMutexToUse)
         : queueMutex(queueMutexToUse)
     {
     }
@@ -115,11 +115,11 @@ private:
     template <typename Record>
     bool submitAndWait(const Record& record);
 
-    std::mutex& queueMutex;
+    Threads::Mutex& queueMutex;
     Target target;
     bool canMakeCubeArrays = false;
 
-    std::mutex imagesMutex;
+    Threads::Mutex imagesMutex;
     Vector<Image> images;
 
     Buffer storage;

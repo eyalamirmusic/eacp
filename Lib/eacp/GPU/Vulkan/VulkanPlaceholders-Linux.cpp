@@ -262,7 +262,7 @@ void VulkanPlaceholders::fill(VulkanTextureBindings& bindings,
                               VkSampler sampler,
                               VkSampler compareSampler)
 {
-    auto guard = std::lock_guard {imagesMutex};
+    auto guard = Threads::ScopedLock {imagesMutex};
 
     for (auto slot = 0; slot < maxTextureSlots; ++slot)
     {
@@ -496,7 +496,7 @@ bool VulkanPlaceholders::submitAndWait(const Record& record)
         submit.commandBufferCount = 1;
         submit.pCommandBuffers = &commands;
 
-        auto guard = std::lock_guard {queueMutex};
+        auto guard = Threads::ScopedLock {queueMutex};
         submitted =
             vkQueueSubmit(target.queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS
             && vkQueueWaitIdle(target.queue) == VK_SUCCESS;
