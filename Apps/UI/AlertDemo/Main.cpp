@@ -130,7 +130,8 @@ struct Content final : UI::Component
     void resized() override
     {
         auto area = getLocalBounds().inset(24.f);
-        auto column = area.removeFromLeft(240.f);
+        auto isNarrow = area.w < 560.f;
+        auto column = isNarrow ? area : area.removeFromLeft(240.f);
 
         for (auto& button: buttons)
         {
@@ -138,7 +139,11 @@ struct Content final : UI::Component
             column.removeFromTop(10.f);
         }
 
-        area.removeFromLeft(24.f);
+        if (isNarrow)
+            area = column;
+        else
+            area.removeFromLeft(24.f);
+
         answer.setBounds(area.removeFromTop(36.f));
     }
 
