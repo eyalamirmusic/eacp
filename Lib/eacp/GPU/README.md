@@ -5020,6 +5020,7 @@ Where it is honoured:
 | D3D12 | The composition swapchain is that size and its visual's transform stretches it back. |
 | Vulkan on Android | The swapchain is built at the scaled extent; Android's WSI sets the window's buffer size to it with scale-to-window, and SurfaceFlinger stretches it to the display. |
 | Vulkan on Wayland | The same, where the compositor has `wp_viewporter`: the subsurface's viewport destination is in points, so any buffer is stretched over it. |
+| WebGPU | The canvas context is configured at the scaled size, which is the canvas's backing store, and the browser stretches it over the canvas's CSS size in points. The window backend writes the backing size only when the size it asks for changes, so a move leaves the smaller one alone. |
 | Vulkan on X11, Wayland without a viewporter | Not honoured. A child window takes its own size and nothing else, and a buffer scale is a whole number. The drawable stays full size and `backingScale()` says so; `renderScale()` still reports what was asked for. |
 
 On Android this is the mechanism `ANativeWindow_setBuffersGeometry` drives, not
