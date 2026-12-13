@@ -213,6 +213,8 @@ bool AppleEncoder::begin(const FilePath& path, const EncoderSpec& spec)
     // the new writer has a session of its own to open.
     auto lock = Threads::ScopedLock {sessionMutex};
     sessionStarted = false;
+    sessionEnd = kCMTimeInvalid;
+    frameDuration = CMTimeMake(1, std::max(spec.video.fps, 1));
 
     return true;
 }
@@ -233,12 +235,31 @@ void AppleEncoder::startSessionIfNeeded(CMTime pts)
     sessionStarted = true;
 }
 
+void AppleEncoder::extendSessionEnd(CMTime end)
+{
+    auto lock = Threads::ScopedLock {sessionMutex};
+
+    if (!CMTIME_IS_VALID(sessionEnd) || CMTimeCompare(end, sessionEnd) > 0)
+        sessionEnd = end;
+}
+
+void AppleEncoder::endSession()
+{
+    auto lock = Threads::ScopedLock {sessionMutex};
+
+    if (sessionStarted && CMTIME_IS_VALID(sessionEnd))
+        [writer.get() endSessionAtSourceTime:sessionEnd];
+}
+
 void AppleEncoder::append(CVPixelBufferRef buffer, CMTime pts)
 {
     startSessionIfNeeded(pts);
 
-    if ([input.get() isReadyForMoreMediaData])
-        [adaptor.get() appendPixelBuffer:buffer withPresentationTime:pts];
+    if (![input.get() isReadyForMoreMediaData])
+        return;
+
+    if ([adaptor.get() appendPixelBuffer:buffer withPresentationTime:pts])
+        extendSessionEnd(CMTimeAdd(pts, frameDuration));
 }
 
 void AppleEncoder::waitUntilReady(Time::MS timeout)
@@ -335,8 +356,11 @@ void AppleEncoder::appendAudio(const AudioBuffer& buffer, double ptsSeconds)
     // this waits for the input instead of discarding it.
     waitForInput(audioInput.get(), Time::MS {200});
 
-    if ([audioInput.get() isReadyForMoreMediaData])
-        [audioInput.get() appendSampleBuffer:sample.get()];
+    if (![audioInput.get() isReadyForMoreMediaData])
+        return;
+
+    if ([audioInput.get() appendSampleBuffer:sample.get()])
+        extendSessionEnd(CMTimeAdd(pts, CMTimeMake(frames, audioSpec.sampleRate)));
 }
 
 bool AppleEncoder::canCaptureNativeContent(Graphics::View& view,
@@ -393,6 +417,8 @@ Threads::Async<void> AppleEncoder::finish()
         audioInput.release();
         audioFormat.release();
     }
+
+    endSession();
 
     [writer.get() finishWritingWithCompletionHandler:^{
         Threads::callAsync([promise] { promise.resolve(); });

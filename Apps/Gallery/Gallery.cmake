@@ -244,8 +244,9 @@ function(eacp_precompile_gallery_shaders library)
 endfunction()
 
 # eacp_add_demo(<demo> SOURCES <files>... [CONSOLE] [NESTED_PUMP] [X11]
-#               [MODULE <module>] [LINKS <targets>...] [SHADERS <shader TUs>...]
-#               [DESCRIPTION <text>] [ICON <png>] [DISPLAY_NAME <name>]
+#               [WEB_THREADS] [MODULE <module>] [LINKS <targets>...]
+#               [SHADERS <shader TUs>...] [DESCRIPTION <text>] [ICON <png>]
+#               [DISPLAY_NAME <name>]
 #               [BUNDLE_ID <id>] [ORIENTATION portrait|landscape]
 #               [PERMISSIONS <name>...] [PLIST <key> <value>...])
 #
@@ -271,11 +272,14 @@ endfunction()
 # running anything else, the launcher included, withdraws that preference so
 # it stays on Wayland. It means nothing elsewhere.
 #
+# WEB_THREADS also builds, on the web only, <demo>Threads: the same sources as
+# an app of its own linked THREADS, since the web Gallery has no threads.
+#
 # PLIST pairs are Info.plist entries (eacp_add_plist_entries): the demo's own
 # app's on iOS, else its gallery's, gathered from every demo in it, where two
 # demos may give the same key only with the same value.
 function(eacp_add_demo demo)
-    cmake_parse_arguments(DEMO "CONSOLE;NESTED_PUMP;X11"
+    cmake_parse_arguments(DEMO "CONSOLE;NESTED_PUMP;X11;WEB_THREADS"
             "MODULE;DESCRIPTION;ICON;DISPLAY_NAME;BUNDLE_ID;ORIENTATION"
             "SOURCES;LINKS;SHADERS;PLIST;PERMISSIONS" ${ARGN})
 
@@ -372,6 +376,34 @@ function(eacp_add_demo demo)
 
     # Read by the web gallery's list, which shows each demo as an entry.
     set_property(TARGET ${gallery} APPEND PROPERTY EACP_GALLERY_DEMOS ${demo})
+
+    if (DEMO_WEB_THREADS AND EMSCRIPTEN)
+        eacp_add_threaded_web_demo(${demo} "${flags}")
+    endif ()
+endfunction()
+
+# A WEB_THREADS demo's THREADS twin on the web; reads eacp_add_demo's DEMO_
+# variables.
+function(eacp_add_threaded_web_demo demo flags)
+    set(app ${demo}Threads)
+    set(main "${CMAKE_CURRENT_BINARY_DIR}/${app}-Demo/Main.cpp")
+    eacp_write_demo_main("${main}" ${demo})
+
+    set(description "${DEMO_DESCRIPTION}")
+
+    if (description)
+        set(description DESCRIPTION "${description} With threads.")
+    endif ()
+
+    eacp_add_app(${app} ${DEMO_SOURCES} "${main}" THREADS ${flags} ${description})
+    target_link_libraries(${app} PRIVATE eacp-gallery ${DEMO_LINKS})
+    eacp_demo_app_settings(${app} "${DEMO_CONSOLE}")
+
+    if (DEMO_SHADERS)
+        eacp_add_precompiled_shaders(${app} SOURCES ${DEMO_SHADERS})
+    endif ()
+
+    set_property(GLOBAL PROPERTY EACP_DEMO_${demo}_WEB_THREADS_TARGET ${app})
 endfunction()
 
 # eacp_demo_target(<out_var> <demo>)

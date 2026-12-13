@@ -466,7 +466,7 @@ Threads::Async<ShaderWarmUp::Result> ShaderWarmUp::start()
     auto run =
         Run {job, recipes, &target, options.simulatedCompileTime, buildsPipelines()};
 
-    if constexpr (Platform::hasThreads())
+    if (Platform::hasThreads())
         worker.start(run);
     else
         Threads::callAsync(run);

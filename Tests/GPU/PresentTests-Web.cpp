@@ -3,6 +3,7 @@
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/Time.h>
 
+#include <cmath>
 #include <cstdint>
 #include <optional>
 
@@ -174,5 +175,53 @@ auto tFrameFromTheBrowser =
     check(view.copied);
     check(view.copy.has_value() && isGreen(*view.copy),
           "a frame from the browser did not draw");
+};
+
+// The canvas is configured smaller and the browser stretches it; a resize
+// rebuilds it at the new size times the scale, not at the full one.
+auto tRenderScale = test("WebPresent/renderScaleConfiguresASmallerCanvas") = []
+{
+    if (!canTest())
+        return;
+
+    auto view = LazyPipelineView {};
+    auto window = Graphics::Window {windowOptions()};
+    window.setContentView(view);
+    window.setVisible(true);
+
+    check(Threads::runEventLoopUntil([&] { return view.renders > 0; },
+                                     presentTimeout));
+
+    const auto fullScale = view.backingScale();
+
+    const auto firstWidth = view.getBounds().w;
+
+    // A resize reaches the view's canvas a turn or more later, so each step
+    // repaints until a frame of the view's width times the scale arrives.
+    auto rendersAtWidth = [&](float scale, bool resized)
+    {
+        return Threads::runEventLoopUntil(
+            [&]
+            {
+                const auto points = view.getBounds().w;
+                const auto expected = static_cast<int>(std::lround(points * scale));
+                view.repaint();
+
+                return (!resized || points != firstWidth) && view.copy.has_value()
+                       && view.copy->width() == expected;
+            },
+            presentTimeout);
+    };
+
+    view.setRenderScale(0.5f);
+    check(rendersAtWidth(fullScale * 0.5f, false), "0.5 did not halve the canvas");
+    check(view.backingScale() == fullScale * 0.5f);
+    check(isGreen(*view.copy));
+
+    window.setSize({firstWidth + 16.f, firstWidth + 16.f});
+    check(rendersAtWidth(fullScale * 0.5f, true), "a resize lost the render scale");
+
+    view.setRenderScale(1.f);
+    check(rendersAtWidth(fullScale, true), "1 did not restore the full canvas");
 };
 } // namespace PresentTestsWeb

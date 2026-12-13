@@ -109,7 +109,7 @@ auto tEnvironmentFlagRejectsGarbage =
 auto tEnvironmentReadsWhileAnotherThreadWrites =
     test("Environment/readsWhileAnotherThreadWrites") = []
 {
-    if constexpr (!Platform::hasThreads())
+    if (!Platform::hasThreads())
         return;
 
     auto writerFinished = std::atomic {false};

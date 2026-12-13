@@ -67,6 +67,7 @@
   }
   .badge.webgpu { color: var(--accent); border-color: currentColor; }
   .badge.jspi { color: var(--ok); border-color: currentColor; }
+  .badge.threads { color: var(--ok); border-color: currentColor; }
   .badge.companion { color: var(--warn); border-color: currentColor; }
   #status {
     padding: 4px 12px;
@@ -162,6 +163,7 @@
 
     const badges = [[config.webgpu, 'webgpu', 'WebGPU'], [config.jspi, 'jspi', 'JSPI'],
                     [config.console, 'console', 'console'],
+                    [config.threads, 'threads', 'threads'],
                     [config.companion, 'companion', 'needs ' + config.companion]];
 
     for (const [shown, kind, label] of badges)
@@ -289,6 +291,16 @@
         return block(`${name} keeps its .wasm in a file of its own, which a page opened `
                      + 'from file:// cannot fetch: serve this folder over http, run it '
                      + `with ${name}-run, or build with EACP_WEB_SINGLE_FILE on.`, false);
+
+    // Workers share the program's memory as a SharedArrayBuffer, which a
+    // browser hands only to a page served with COOP and COEP.
+    if (config.threads && !globalThis.crossOriginIsolated)
+        return block(`${name} runs on threads, which need a page served cross-origin `
+                     + 'isolated (Cross-Origin-Opener-Policy: same-origin and '
+                     + 'Cross-Origin-Embedder-Policy: require-corp) for '
+                     + `SharedArrayBuffer, and this one is not: run it with ${name}-run, `
+                     + 'which serves it so, or from a server sending those headers.',
+                     false);
 
     if (config.companion && params.get('force') !== '1')
         return block(`${name} talks to a server that ${config.companion} starts beside `

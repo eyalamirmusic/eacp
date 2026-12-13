@@ -35,4 +35,9 @@ Display primaryDisplay()
 
     return {frame, workArea, webDevicePixelRatio()};
 }
+
+bool primaryPointerIsTouch()
+{
+    return eacp_web_primary_pointer_is_coarse() != 0;
+}
 } // namespace eacp::Graphics

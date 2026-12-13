@@ -247,8 +247,11 @@ become U+FFFD, one per maximal subpart) and none failing:
 
 - `isMac`, `isIOS`, `isApple`, `isWindows`, `isAndroid`, `isLinux`,
   `isLinuxFamily`, `isWeb`, `isPosix`, `name()` — compile-time OS checks
-- `hasThreads()` — whether a `Thread` can run a body (false on the web); ask
-  it, not `isWeb()`, before starting a thread
+- `hasThreads()` — whether a `Thread` can run a body, at run time (false on
+  the web unless the executable is linked `THREADS`); ask it, not `isWeb()`,
+  before starting a thread. A `THREADS` web app caps its pool at the
+  `EACP_WEB_PTHREAD_POOL_SIZE` compile definition (the prestarted workers)
+  and never blocks the browser's main thread on a worker
 - `architectureName()` — `"arm64"`, `"x64"` or `"wasm32"`
 - `isStandalone()` / `isDLL()` — app or plugin copy
 - `getAppName()`, `getCompanyName()`, `getAppVersion()` — from AppInfo

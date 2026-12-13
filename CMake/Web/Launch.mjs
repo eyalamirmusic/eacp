@@ -27,6 +27,9 @@
 //                              being compiled, if with --webgpu
 //                              it presented a frame and a canvas showed more
 //                              than one colour; its exit, if it exits, decides
+//   --isolated                 serve every response cross-origin isolated
+//                              (COOP same-origin, COEP require-corp), which a
+//                              THREADS app needs for SharedArrayBuffer
 
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
@@ -124,13 +127,14 @@ function parseCommandLine(argv)
     const appArguments = separator < 0 ? [] : argv.slice(separator + 1);
     const [mode, app, ...rest] = own;
     const options = {mode, app, appArguments, companion: '', chrome: '',
-                     webgpu: false, timeout: headlessTimeoutSeconds, runFor: 0};
+                     webgpu: false, isolated: false, timeout: headlessTimeoutSeconds,
+                     runFor: 0};
 
     for (let i = 0; i < rest.length; i += 2)
     {
-        if (rest[i] === '--webgpu')
+        if (rest[i] === '--webgpu' || rest[i] === '--isolated')
         {
-            options.webgpu = true;
+            options[rest[i].slice(2)] = true;
             --i;
             continue;
         }
@@ -157,7 +161,7 @@ function parseCommandLine(argv)
 
     if (!['node', 'browser', 'headless', 'open'].includes(mode) || !app)
         throw new Error('usage: Launch.mjs <node|browser|headless> <app.js> '
-                        + '[--companion <script>] [--chrome <path>] '
+                        + '[--companion <script>] [--chrome <path>] [--isolated] '
                         + '[-- <app arguments>...], or Launch.mjs open <file>');
 
     options.app = path.resolve(app);
@@ -484,9 +488,13 @@ async function readBody(req)
     return Buffer.concat(chunks).toString('utf8');
 }
 
+const crossOriginIsolation = {'Cross-Origin-Opener-Policy': 'same-origin',
+                              'Cross-Origin-Embedder-Policy': 'require-corp'};
+
 function serveApp(options, args, onEvent)
 {
     const site = siteFor(options, args);
+    const headers = options.isolated ? {...noCache, ...crossOriginIsolation} : noCache;
 
     const server = http.createServer(async (req, res) =>
     {
@@ -495,7 +503,7 @@ function serveApp(options, args, onEvent)
         if (req.method === 'POST' && url.pathname === '/events')
         {
             const body = await readBody(req);
-            res.writeHead(204, noCache);
+            res.writeHead(204, headers);
             res.end();
 
             try { JSON.parse(body).forEach(onEvent); }
@@ -508,13 +516,13 @@ function serveApp(options, args, onEvent)
 
         if (page)
         {
-            res.writeHead(200, {...noCache, 'Content-Type': page[0]});
+            res.writeHead(200, {...headers, 'Content-Type': page[0]});
             return res.end(page[1]);
         }
 
         if (url.pathname === '/' && site.redirect)
         {
-            res.writeHead(302, {...noCache, Location: site.redirect});
+            res.writeHead(302, {...headers, Location: site.redirect});
             return res.end();
         }
 
@@ -522,7 +530,7 @@ function serveApp(options, args, onEvent)
 
         if (!file)
         {
-            res.writeHead(404, noCache);
+            res.writeHead(404, headers);
             return res.end();
         }
 
@@ -530,12 +538,12 @@ function serveApp(options, args, onEvent)
         {
             if (error)
             {
-                res.writeHead(404, noCache);
+                res.writeHead(404, headers);
                 return res.end();
             }
 
             const type = contentTypes[path.extname(file)] ?? 'application/octet-stream';
-            res.writeHead(200, {...noCache, 'Content-Type': type});
+            res.writeHead(200, {...headers, 'Content-Type': type});
             res.end(data);
         });
     });

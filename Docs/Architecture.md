@@ -257,7 +257,8 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   starts is born realtime), nothing on Android. A refusal leaves the thread
   `High` (`TIME_CRITICAL` on Windows) and the body still runs; `isRealtime()`
   says which, settled when `start()` returns. Where `Platform::hasThreads()` is
-  false (the web) `start()` prints once and runs nothing
+  false (a web executable not linked `THREADS`) `start()` prints once and
+  runs nothing
 - `launch(body, ThreadOptions)` (`Threads/Thread.h`): the one fire-and-forget
   thread. It sits in an immortal process-wide registry until its body returns
   (a throw is logged, as in `ThreadPool`), and finished ones are joined
@@ -275,7 +276,7 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   `launchedThreadCount()`, for tests, counts the entries not yet joined,
   running or finished, unjoined ones included. `Thread::detach()` remains for
   a member thread that is joined on one path and let go on another
-  (`HttpAsync`'s worker). Where `Platform::hasThreads()` is false (the web)
+  (`HttpAsync`'s worker). Where `Platform::hasThreads()` is false
   `launch()` runs the body on a later turn of the main loop through
   `callAsync` instead, so its callers need no branch of their own
 - `ThreadPool` (`Threads/ThreadPool.h`): one mutex, one FIFO, `Thread`s started

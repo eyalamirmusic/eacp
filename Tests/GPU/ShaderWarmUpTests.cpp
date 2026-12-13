@@ -663,7 +663,7 @@ auto tFailure = test("ShaderWarmUp/aFailingShaderIsReportedAndTheRestCompile") =
     check(compilations[3].info.hasErrors(), compilations[3].info.describe());
 
     // Without threads the warm-up compiles on the main thread too.
-    if constexpr (Platform::hasThreads())
+    if (Platform::hasThreads())
         for (auto index = 0; index < 3; ++index)
             check(threads[index] != Threads::currentThreadId(),
                   "the warm-up's compiles reach the handler on its worker");

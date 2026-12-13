@@ -38,4 +38,9 @@ Display primaryDisplay()
             toScreenPoints(screen.visibleFrame),
             (float) screen.backingScaleFactor};
 }
+
+bool primaryPointerIsTouch()
+{
+    return false;
+}
 } // namespace eacp::Graphics

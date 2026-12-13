@@ -39,6 +39,22 @@ private:
     Point lastClickPosition;
 };
 
+// A tap's count, by the click count's rule, so a double tap counts as a double
+// click does: the first finger down earns one, carried through to its release
+// so the mouse events made from it report the same one. Later fingers count 1.
+class TapCounter
+{
+public:
+    int began(int id, Point position, double timeSeconds);
+    constexpr int countFor(int id) const { return id == countedId ? count : 1; }
+
+private:
+    int count = 0;
+    int countedId = 0;
+    double lastTime = -1.0;
+    Point lastPosition;
+};
+
 // One frame's worth of scroll, however the server spelled it out.
 class WheelTracker
 {

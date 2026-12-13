@@ -8,6 +8,8 @@
 #include <eacp/Video/Demux/Mp4Demuxer.h>
 #include <eacp/Video/VideoRecorder.h>
 
+#include <algorithm>
+
 using namespace nano;
 using namespace eacp;
 using namespace VideoTests;
@@ -20,6 +22,11 @@ constexpr auto hostWidth = 128;
 constexpr auto hostHeight = 96;
 constexpr auto recordFps = 20;
 constexpr auto recordSeconds = 0.6;
+
+// The most one turn of the event loop adds to a take. A loaded CI VM can hold
+// the main thread for over a second, during which nothing is captured and no
+// audio is pushed, so a stall extends the take instead of using it up.
+constexpr auto longestTurnSeconds = 0.05;
 
 // Sampled away from every edge, where 4:2:0 chroma would blend two colours.
 struct Sample
@@ -134,8 +141,9 @@ struct Take
     double audioSeconds = 0.0;
 };
 
-// Records the host for recordSeconds of real time, driven by the recorder's own
-// display link while the event loop runs, then waits for the file to close.
+// Records the host for recordSeconds of event-loop turns, driven by the
+// recorder's own display link while the event loop runs, then waits for the
+// file to close.
 Take record(UI::ComponentHost& host,
             const FilePath& path,
             const Video::RecordingOptions& options)
@@ -150,13 +158,19 @@ Take record(UI::ComponentHost& host,
     auto audio = SilentAudio {options.audio.value_or(Video::AudioSpec {})};
     auto clock = Time::Stopwatch {};
     auto elapsed = [&] { return clock.elapsedMilliseconds() / 1000.0; };
+    auto recorded = 0.0;
+    auto turnStart = 0.0;
 
-    while (elapsed() < recordSeconds)
+    while (recorded < recordSeconds)
     {
         Threads::runEventLoopFor(Time::MS {5});
 
+        auto now = elapsed();
+        recorded += std::min(now - turnStart, longestTurnSeconds);
+        turnStart = now;
+
         if (options.audio)
-            audio.pushUpTo(recorder, elapsed());
+            audio.pushUpTo(recorder, recorded);
     }
 
     take.seconds = elapsed();

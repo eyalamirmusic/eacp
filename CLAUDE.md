@@ -104,19 +104,24 @@ are checked before `UNIX`, which both also set.
   invoke them directly without null checks.
 - An app is a struct passed to `Apps::run<T>()` (or
   `Graphics::runWindowedApp<MyView>()` for one view). Every new example is a
-  demo, `eacp_add_demo(<Demo> SOURCES … [CONSOLE] [NESTED_PUMP])` in its
-  module's CMakeLists, which puts it in the one `Gallery` executable, under
-  that module in its launcher (`eacp_add_app` only for the few that cannot
-  share a process, e.g. hot reload or `Apps/Web`); its
+  demo, `eacp_add_demo(<Demo> SOURCES … [CONSOLE] [NESTED_PUMP]
+  [WEB_THREADS])` in its module's CMakeLists, which puts it in the one
+  `Gallery` executable, under that module in its launcher (`eacp_add_app`
+  only for the few that cannot share a process, e.g. hot reload or
+  `Apps/Web`; `WEB_THREADS` adds a `THREADS` `<Demo>Threads` app on the web,
+  whose Gallery is one-thread); its
   source defines `EACP_DEMO(<Demo>)` in place of `main()` with everything else
   in `namespace <Demo>Demo` (`Docs/Build.md`, "Example gallery"); code two or
   more demos repeat goes in `eacp-gallery` (`Apps/Gallery`), which only demo
   targets link.
 - Linux: code that means the Vulkan backend and its GLSL asks
   `Platform::isLinuxFamily()`, not `isLinux()` (desktop Linux alone).
-- Web: code that needs a thread asks `Platform::hasThreads()` (`Thread`
-  refuses to start without one, `launch` and `ThreadPool` fall back to the
-  main loop); blocking waits (`runEventLoopFor`, blocking HTTP,
+- Web: code that needs a thread asks `Platform::hasThreads()`, a run-time
+  check: true only in executables linked `THREADS` (`eacp_add_app`/
+  `eacp_web_executable`), else `Thread` refuses to start and `launch` and
+  `ThreadPool` fall back to the main loop. A `THREADS` app sizes its pool to
+  `EACP_WEB_PTHREAD_POOL_SIZE` and never blocks the browser's main thread;
+  blocking waits (`runEventLoopFor`, blocking HTTP,
   `OnlineResource::fetch`) exist only in executables linking
   `eacp-core-nested-pump` (`NESTED_PUMP` on `eacp_add_demo`/`eacp_add_app`).
 - `NativeChildSurface` and `Plugins/Reloadable.h` are included directly, never

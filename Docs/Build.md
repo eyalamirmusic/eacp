@@ -414,15 +414,15 @@ change notification behind it on any platform; a caller asks again.
 ## Web
 
 `-DCMAKE_TOOLCHAIN_FILE=<emscripten>/cmake/Modules/Platform/Emscripten.cmake`,
-or `emcmake cmake ...`, configures the web target: wasm32, single-threaded,
+or `emcmake cmake ...`, configures the web target: wasm32, one-threaded unless an app says `THREADS`,
 `Core`, `Network`, the device-free pieces below, and `Graphics`, `GPU`,
 `Text`, `UI` and `SVG` on a canvas, WebGPU and the FreeType rasterizer.
 `CMake/Web.cmake` is included before any target, so every object, dependencies
-included, is compiled with `-fwasm-exceptions`, and the top-level 64-bit check
+included, is compiled with `-fwasm-exceptions` (and atomics, below), and the top-level 64-bit check
 lets wasm32 through. The examples are what the capability variables let
 through, plus `Apps/Web`. An app is an
 `eacp_add_app`, which there calls `eacp_web_executable(<app>)` itself (with
-the `NESTED_PUMP`, `CONSOLE` and `COMPANION` it was given; a plain
+the `NESTED_PUMP`, `CONSOLE`, `THREADS` and `COMPANION` it was given; a plain
 `add_executable` calls it directly), which links it with a growable memory, a 1 MB stack and `-sEXIT_RUNTIME=1` and gives it an
 `<app>-run` target, not part of `all`, that opens it in the default browser;
 `eacp_web_add_app_tests(<app>)` makes
@@ -457,6 +457,17 @@ cache variables are the target's own:
   it has the default families: 2,135,464 bytes of wasm (0.75 MB brotli). `OFF`
   is for an app that registers fonts of its own with
   `Text::registerMemoryFont`; with nothing registered no family resolves.
+- `EACP_WEB_ATOMICS` (default `ON`) — compiles every web object with
+  `-matomics -mbulk-memory`, so the one build of `eacp-core` links into both
+  one-thread executables and `THREADS` ones (`-pthread`), the thread mode
+  being chosen at link time. `OFF` makes `THREADS` a configure error.
+- `EACP_WEB_PTHREAD_POOL_SIZE` (default `4`) — the workers a `THREADS`
+  executable starts with (`-sPTHREAD_POOL_SIZE`). A browser cannot start
+  another without its main thread yielding, so size it to the threads the
+  app starts before that. `eacp-web-threads` passes it to its consumers as a
+  compile definition of the same name, for sizing a pool to it. A `THREADS`
+  app's `<app>-run` and ctest entries serve its page cross-origin isolated
+  (`Launch.mjs --isolated`), and `web-gallery` leaves it out.
 
 [Web.md](Web.md) is the account: the loop and `run()`/`quit()`, the nested
 pump, threads, the network's browser differences, text and its fonts, the
@@ -542,13 +553,18 @@ the code the demos share is `eacp-gallery` (`Apps/Gallery`), which nothing in
 `Lib` or `Tests` links:
 
 - `eacp_add_demo(<demo> SOURCES ... [CONSOLE] [NESTED_PUMP] [X11]
-  [MODULE ...] [LINKS ...] [SHADERS ...] [DESCRIPTION ...] [ICON ...]
+  [WEB_THREADS] [MODULE ...] [LINKS ...] [SHADERS ...] [DESCRIPTION ...] [ICON ...]
   [DISPLAY_NAME ...] [BUNDLE_ID ...] [ORIENTATION ...] [PERMISSIONS ...]
   [PLIST <key> <value>...])` — adds a demo, called in the module's own directory and
   gated there on the capability variables. `MODULE`, the directory's name
   unless given, is what the launcher groups it under. `CONSOLE` says it prints
   rather than opens a window, and `NESTED_PUMP` that it blocks in its body
-  (`eacp_add_app`'s flags; the second matters on the web only). Its sources go
+  (`eacp_add_app`'s flags; the second matters on the web only). `WEB_THREADS`
+  also builds, on the web only, `<demo>Threads`: the same sources, `LINKS`
+  and `SHADERS` as an app of its own linked `THREADS`, with its own
+  `<demo>Threads-run` and no `web-gallery` entry, since the web Gallery is
+  one-thread (`ParallelFractal`); what `eacp_demo_target` or a
+  `res_embed_add` adds to the demo does not reach it. Its sources go
   in `Gallery-<Module>`, an `OBJECT` library in the module's directory linked
   into `Gallery`: in that directory so that a `res_embed_add` or other custom
   command attaches to it, and objects rather than an archive so that a
@@ -773,9 +789,12 @@ than what it draws; both are on everywhere but the web:
 caller reaching one fails to compile rather than to link. `EACP_HAS_COREML` is
 one on `eacp-ml` in the same way, and `EACP_HAS_SOCKETS` on `eacp-network`,
 read by the `Network.h` umbrella. `EACP_HAS_THREADS` is not a compile
-definition: code asks `Platform::hasThreads()`, its compile-time twin, so a
+definition: code asks `Platform::hasThreads()`, a run-time answer, so a
 `Thread` refuses to start and a `ThreadPool` runs its work on the main thread
-where it is false.
+where it is false. On the web that is decided per executable at link time, not
+by `EACP_HAS_THREADS`: a `THREADS` one has threads, though the code
+`EACP_HAS_THREADS` gates is still left out of its build ([Web.md](Web.md),
+"Threads").
 
 All nine are also published as `INTERNAL` cache entries, so a project that
 takes eacp with `add_subdirectory` or CPM — where eacp's own normal variables

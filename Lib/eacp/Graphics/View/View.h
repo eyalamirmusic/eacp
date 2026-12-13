@@ -486,18 +486,20 @@ private:
     void dispatchExitEvent(const MouseEvent& event);
     void dispatchMouseDown(View* target, const MouseEvent& event);
 
-    // view is null when the finger drives the mouse events.
+    // view is null when the finger drives the mouse events; lastPos is where
+    // it was last seen, which a drag's delta is measured from.
     struct ActiveTouch
     {
         int id = 0;
         View* view = nullptr;
         Point downPos;
+        Point lastPos;
     };
 
     View* touchTarget(const Point& point);
     void beginTouch(const TouchEvent& event);
     void sendTouch(View& target, const TouchEvent& event);
-    void sendTouchAsMouse(const TouchEvent& event);
+    void sendTouchAsMouse(const TouchEvent& event, Point previousPos);
     void forgetTouchesIn(View& removed);
     void notifySafeAreaInsetsChanged();
 

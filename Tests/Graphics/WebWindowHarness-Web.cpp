@@ -212,6 +212,28 @@ struct RecordingView : View
     Vector<KeyEvent> keys;
 };
 
+struct TouchRecordingView : View
+{
+    TouchRecordingView() { setHandlesTouchEvents(true); }
+
+    void touchBegan(const TouchEvent& event) override { touches.add(event); }
+    void touchMoved(const TouchEvent& event) override { touches.add(event); }
+    void touchEnded(const TouchEvent& event) override { touches.add(event); }
+
+    int count(TouchPhase phase) const
+    {
+        auto counted = 0;
+
+        for (auto& each: touches)
+            if (each.phase == phase)
+                ++counted;
+
+        return counted;
+    }
+
+    Vector<TouchEvent> touches;
+};
+
 WindowOptions harnessOptions()
 {
     return {.title = "WebWindowHarness", .width = 400, .height = 300};
@@ -289,6 +311,7 @@ struct WebWindowHarness
         checkDragIn();
         checkReleaseTheCanvasNeverSees();
         checkSecondFinger();
+        checkFingersReachATouchView();
         checkScaleChangeClosingAWindow();
         checkWheel();
         checkKeys();
@@ -393,8 +416,8 @@ struct WebWindowHarness
         harnessPointer(selector, "pointerleave", 60, 65, 0, 0);
     }
 
-    // Two fingers: the first, the primary contact, is the pointer; the second
-    // neither presses, moves nor releases it.
+    // Two fingers over a view that takes no touches: the first down is its
+    // mouse; the second neither presses, moves nor releases it.
     void checkSecondFinger()
     {
         auto first = (int) view.mice.size();
@@ -429,6 +452,41 @@ struct WebWindowHarness
 
         check(drags == 2 && dragsAreTheFirstFinger,
               "only the first finger drags, by its own deltas");
+    }
+
+    // Two fingers over a view that takes touches: each is a touch of its own,
+    // in the view's coordinates, and neither is the mouse.
+    void checkFingersReachATouchView()
+    {
+        auto touchView = TouchRecordingView {};
+        touchView.setBounds({320.f, 200.f, 80.f, 100.f});
+        view.addSubview(touchView);
+
+        auto firstMouse = (int) view.mice.size();
+
+        harnessTouch(selector, "pointerdown", 340, 220, 20, true, true);
+        harnessTouch(selector, "pointerdown", 360, 250, 21, false, true);
+        harnessTouch(selector, "pointermove", 365, 255, 21, false, true);
+        harnessTouch(selector, "pointerup", 340, 220, 20, true, false);
+        harnessTouch(selector, "pointerup", 365, 255, 21, false, false);
+
+        const auto& touches = touchView.touches;
+
+        check(touchView.count(TouchPhase::Began) == 2
+                  && touchView.count(TouchPhase::Ended) == 2,
+              "each finger begins and ends a touch of its own");
+        check(touches.size() == 5 && touches[0].id != touches[1].id,
+              "two fingers down are two touch ids");
+
+        auto moved = touches.size() == 5 ? touches[2] : TouchEvent {};
+
+        check(moved.phase == TouchPhase::Moved && moved.id == touches[1].id
+                  && moved.pos.x == 45.f && moved.pos.y == 55.f,
+              "a finger moves in the touch view's coordinates");
+        check(view.countSince(firstMouse, MouseEventType::Down) == 0,
+              "a touch a view takes is not the mouse");
+
+        view.removeSubview(touchView);
     }
 
     // A backingScaleChanged that closes another window: that window is not
