@@ -37,4 +37,9 @@ Display primaryDisplay()
 
     return {frame, frame, scale};
 }
+
+bool primaryPointerIsTouch()
+{
+    return true;
+}
 } // namespace eacp::Graphics

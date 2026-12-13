@@ -45,4 +45,9 @@ Display primaryDisplay()
             toScreenPoints(info.rcWork, scale),
             scale};
 }
+
+bool primaryPointerIsTouch()
+{
+    return false;
+}
 } // namespace eacp::Graphics

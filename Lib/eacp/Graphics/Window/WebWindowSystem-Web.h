@@ -44,6 +44,15 @@ extern "C"
 
     int eacp_web_prefers_dark_scheme();
 
+    // Whether the browser's primary pointer is coarse - a finger, as on a phone
+    // or a tablet; 0 with no DOM.
+    int eacp_web_primary_pointer_is_coarse();
+
+    // The canvas's safe-area insets, in CSS pixels, written top, left, bottom,
+    // right: how far into it the page's env(safe-area-inset-*) reach (a notch,
+    // a home indicator) where it covers them. Zeroes with no canvas.
+    void eacp_web_window_safe_area(int id, double* insets);
+
     // A requestAnimationFrame, or a 60 Hz timeout where there is none, that
     // calls eacp_web_frame(id) once. A second request while one is pending
     // does nothing.

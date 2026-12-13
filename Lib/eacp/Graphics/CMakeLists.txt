@@ -207,6 +207,7 @@ elseif (ANDROID)
             Window/AndroidMain-Android.c
             Window/Display-Android.cpp
             Window/LinuxWindowSurface-Linux.cpp
+            Window/PointerTrackers.cpp
             Window/Window-Android.cpp)
 
     # The glue is the NDK's own source, not clean under eacp's warning set.

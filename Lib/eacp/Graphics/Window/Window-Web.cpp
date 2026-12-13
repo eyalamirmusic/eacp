@@ -14,6 +14,7 @@
 #include <emscripten/emscripten.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <unordered_map>
@@ -171,6 +172,7 @@ public:
     void setContentView(View* view) override
     {
         LinuxWindowNative::setContentView(view);
+        refreshSafeArea();
 
         if (view != nullptr)
             layOutOnNextTurn();
@@ -296,12 +298,35 @@ public:
         contentView->dispatchMouseEvent(event);
     }
 
+    void dispatchTouch(const TouchEvent& event) const
+    {
+        if (contentView != nullptr)
+            contentView->dispatchTouchEvent(event);
+    }
+
     bool dispatchKey(const KeyEvent& event) const
     {
         return contentView != nullptr && contentView->dispatchKeyEvent(event);
     }
 
+    TapCounter taps;
+
 private:
+    // Read again on every resize, which a turn of the device is.
+    void refreshSafeArea() const
+    {
+        if (contentView == nullptr)
+            return;
+
+        auto insets = std::array<double, 4> {};
+        eacp_web_window_safe_area(windowId, insets.data());
+
+        contentView->setSafeAreaInsets({.top = (float) insets[0],
+                                        .left = (float) insets[1],
+                                        .bottom = (float) insets[2],
+                                        .right = (float) insets[3]});
+    }
+
     void releaseKeyboard()
     {
         auto& seat = webSeat();
@@ -343,6 +368,7 @@ private:
         updateBackingSize(newSize);
         state.resizeTo(newSize);
         surfacesChanged();
+        refreshSafeArea();
     }
 
     void surfacesChanged()
@@ -423,8 +449,7 @@ void webPointerMoved(WebWindowNative& window,
                      Point movement,
                      bool locked,
                      int modifierMask,
-                     double timeMs,
-                     bool fromTouch)
+                     double timeMs)
 {
     auto& seat = webSeat();
     auto previous = seat.pointer.getPosition();
@@ -445,7 +470,6 @@ void webPointerMoved(WebWindowNative& window,
     auto event = webMouseEvent(type, modifierMask, timeMs);
     event.delta = delta;
     event.rawDelta = movement;
-    event.fromTouch = fromTouch;
 
     window.dispatchMouse(event);
     webRefreshCursor(false);
@@ -456,8 +480,7 @@ void webPointerButton(WebWindowNative& window,
                       int button,
                       bool pressed,
                       int modifierMask,
-                      double timeMs,
-                      bool fromTouch)
+                      double timeMs)
 {
     auto& seat = webSeat();
     seat.pointerWindow = &window;
@@ -473,9 +496,33 @@ void webPointerButton(WebWindowNative& window,
     auto event = webMouseEvent(
         pressed ? MouseEventType::Down : MouseEventType::Up, modifierMask, timeMs);
     event.button = mouseButton;
-    event.fromTouch = fromTouch;
 
     window.dispatchMouse(event);
+}
+
+// A finger, never the seat's: each is a touch of its own, ids the DOM's
+// pointerId plus one so a finger is never 0, as on iOS and Android.
+void webTouch(WebWindowNative& window,
+              TouchPhase phase,
+              int pointerId,
+              Point position,
+              float pressure,
+              float radius,
+              double timeMs,
+              bool isFirstFingerDown)
+{
+    auto touch = TouchEvent {};
+    touch.id = pointerId + 1;
+    touch.phase = phase;
+    touch.pos = position;
+    touch.pressure = pressure;
+    touch.radius = radius;
+    touch.timestamp = timeMs / 1000.0;
+    touch.tapCount = isFirstFingerDown
+                         ? window.taps.began(touch.id, touch.pos, touch.timestamp)
+                         : window.taps.countFor(touch.id);
+
+    window.dispatchTouch(touch);
 }
 
 void webPointerEntered(WebWindowNative& window, Point position)
@@ -709,8 +756,7 @@ extern "C"
                                                       double timeMs,
                                                       double movementX,
                                                       double movementY,
-                                                      int locked,
-                                                      int touch)
+                                                      int locked)
     {
         using namespace eacp::Graphics;
         auto* window = findWebWindow(id);
@@ -732,13 +778,8 @@ extern "C"
                 break;
 
             case WebPointerEvent::Moved:
-                webPointerMoved(*window,
-                                position,
-                                movement,
-                                locked != 0,
-                                modifiers,
-                                timeMs,
-                                touch != 0);
+                webPointerMoved(
+                    *window, position, movement, locked != 0, modifiers, timeMs);
                 break;
 
             case WebPointerEvent::Pressed:
@@ -748,10 +789,33 @@ extern "C"
                                  button,
                                  type == (int) WebPointerEvent::Pressed,
                                  modifiers,
-                                 timeMs,
-                                 touch != 0);
+                                 timeMs);
                 break;
         }
+    }
+
+    // phase in TouchPhase's order.
+    EMSCRIPTEN_KEEPALIVE void eacp_web_window_touch(int id,
+                                                    int phase,
+                                                    int pointerId,
+                                                    double x,
+                                                    double y,
+                                                    double pressure,
+                                                    double radius,
+                                                    double timeMs,
+                                                    int firstFingerDown)
+    {
+        using namespace eacp::Graphics;
+
+        if (auto* window = findWebWindow(id))
+            webTouch(*window,
+                     (TouchPhase) phase,
+                     pointerId,
+                     {(float) x, (float) y},
+                     (float) pressure,
+                     (float) radius,
+                     timeMs,
+                     firstFingerDown != 0);
     }
 
     EMSCRIPTEN_KEEPALIVE void eacp_web_window_wheel(int id,

@@ -38,4 +38,12 @@ struct Display
 // the platform reports nothing, it comes back as a plausible 1280x800 at scale
 // 1 rather than zeroes, so an app dividing by it does not have to guard.
 Display primaryDisplay();
+
+// Whether a finger on the screen is how this device is mainly worked, so an
+// app should put its controls on screen and make them big enough to tap: true
+// on iOS and Android, false on a desktop, a touch-screen laptop included. On
+// the web it is the browser's answer, read each time it is asked: whether its
+// primary pointer is coarse (`(pointer: coarse)`), as a phone's or a tablet's
+// is and a desktop's, touch screen or not, is not.
+bool primaryPointerIsTouch();
 } // namespace eacp::Graphics

@@ -577,10 +577,13 @@ void View::dispatchTouchEvent(const TouchEvent& event)
     auto withDown = event;
     withDown.downPos = touch->downPos;
 
+    auto previousPos = touch->lastPos;
+    touch->lastPos = event.pos;
+
     if (touch->view != nullptr)
         sendTouch(*touch->view, withDown);
     else
-        sendTouchAsMouse(withDown);
+        sendTouchAsMouse(withDown, previousPos);
 
     if (event.phase == TouchPhase::Ended || event.phase == TouchPhase::Cancelled)
         touches.removeIndexesMatching([&](const ActiveTouch& t)
@@ -599,7 +602,7 @@ void View::beginTouch(const TouchEvent& event)
 
     if (target != nullptr && target->properties.handlesTouchEvents)
     {
-        touches.add({event.id, target, event.pos});
+        touches.add({event.id, target, event.pos, event.pos});
         sendTouch(*target, withDown);
         return;
     }
@@ -611,8 +614,8 @@ void View::beginTouch(const TouchEvent& event)
     if (mouseIsTaken)
         return;
 
-    touches.add({event.id, nullptr, event.pos});
-    sendTouchAsMouse(withDown);
+    touches.add({event.id, nullptr, event.pos, event.pos});
+    sendTouchAsMouse(withDown, event.pos);
 }
 
 void View::sendTouch(View& target, const TouchEvent& event)
@@ -636,11 +639,12 @@ void View::sendTouch(View& target, const TouchEvent& event)
     }
 }
 
-void View::sendTouchAsMouse(const TouchEvent& event)
+void View::sendTouchAsMouse(const TouchEvent& event, Point previousPos)
 {
     auto mouse = MouseEvent {};
     mouse.pos = event.pos;
     mouse.downPos = event.downPos;
+    mouse.delta = {event.pos.x - previousPos.x, event.pos.y - previousPos.y};
     mouse.button = MouseButton::Left;
     mouse.timestamp = event.timestamp;
     mouse.fromTouch = true;

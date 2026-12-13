@@ -603,10 +603,23 @@ What is the web's own is in `-Web` files, with the DOM half in one JS library,
   and the CSS cursor follows the shape of the view under the pointer. A wheel
   event in pixels (`deltaMode` 0, what Chrome reports even for a notched
   wheel) is a precise delta in points; lines and pages are notches, a page
-  counting ten; the sign is flipped into `MouseEvent::delta`'s. Touch arrives
-  as the same pointer events, so a finger is the left button with `fromTouch`
-  set; there are no `TouchEvent`s yet. Focus and blur are the window's
-  activation, and a blur forgets the keys held.
+  counting ten; the sign is flipped into `MouseEvent::delta`'s. The seat is
+  the mouse's and a pen's: a finger (`pointerType` `touch`) is a `TouchEvent`
+  of its own, as on iOS and Android, through `View::dispatchTouchEvent`, its id
+  the `pointerId` plus one, its radius from the contact's `width` and
+  `height`, its tap count by the click counter's rule (`TapCounter`, shared
+  with Android); a view that takes no touches gets the first finger down as
+  the left button with `fromTouch` set, a drag carrying its delta. A finger
+  is followed from `pointerdown` to `pointerup` or `pointercancel`; one whose
+  capture is taken away, or still down when the page loses focus or is
+  hidden, is cancelled. The canvas selects nothing and shows no callout under
+  a held finger. `primaryPointerIsTouch()` (`Window/Display.h`) is
+  `matchMedia('(pointer: coarse)')`: a phone's or tablet's browser, not a
+  desktop's, touch screen or not. The safe area is the page's
+  `env(safe-area-inset-*)` (non-zero under `viewport-fit=cover` on a phone
+  with a notch or a home indicator), read through a hidden probe on every
+  resize and clipped to where the canvas meets those edges. Focus and blur are
+  the window's activation, and a blur forgets the keys held.
 - **Keys** (`Graphics/Keyboard-Web.{h,cpp}`). `KeyboardEvent.code`, the
   physical key named for its place on a US layout, maps to `KeyCode` through
   one table both ways; `KeyboardEvent.key` is the text when it is one
@@ -1206,8 +1219,8 @@ yet been seen green on SwiftShader, so it stays out until it is.
 - **Graphics.** Windows, views, input, the GPU, text, UI and SVG are there,
   but no 2D `Context`, so of `Apps/GPU` only the examples with no 2D overlay
   build, and `AlertDemo` does not build. No colour emoji or CJK face is
-  bundled, and the in-window menu bar is not drawn. No
-  `TouchEvent`s (a finger is the left button), no `Magnify` from a pinch, no
+  bundled, and the in-window menu bar is not drawn. No `Magnify` from a
+  pinch (a view takes both fingers as touches and works it out), no
   gamepad rumble or player lights, and image cursors are the arrow. A view canvas is not clipped to
   its parent's bounds or the window canvas's, as a subsurface is not either,
   and a CSS transform on the window canvas is not followed. A canvas size the page or full
@@ -1222,7 +1235,7 @@ yet been seen green on SwiftShader, so it stays out until it is.
   grid, or worker-thread `Device`s; every `Device` shares the page's one
   device and queue. A canvas's `copyDrawable` works only with `setReadableDrawable`,
   and there is no `Buffer::readAsync` for an app without the nested pump.
-- **Roadmap.** In rough order: touch through pointer events, CSS cursors, the clipboard through the paste event and
+- **Roadmap.** In rough order: CSS cursors, the clipboard through the paste event and
   `navigator.clipboard`, alerts as an in-page dialog, file pickers through
   `<input type=file>` and downloads, a menu bar; `WebView` as an `<iframe>`
   with a `postMessage` bridge for `ScriptHost`; a Canvas2D `Context`
