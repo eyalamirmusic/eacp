@@ -53,7 +53,7 @@ public:
     MS remaining() const;
 
 private:
-    std::int64_t end = 0;
+    std::int64_t endNanoseconds = 0;
 };
 
 // Checks `condition` every `poll` until it holds or `timeout` passes, and

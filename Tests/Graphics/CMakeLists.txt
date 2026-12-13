@@ -148,6 +148,11 @@ if (EMSCRIPTEN)
     target_link_libraries(WebWindowHarness PRIVATE eacp-graphics)
     set_default_target_setting(WebWindowHarness)
     eacp_web_executable(WebWindowHarness NO_GALLERY)
+
+    add_executable(WebPageCanvasHarness WebPageCanvasHarness-Web.cpp)
+    target_link_libraries(WebPageCanvasHarness PRIVATE eacp-graphics)
+    set_default_target_setting(WebPageCanvasHarness)
+    eacp_web_executable(WebPageCanvasHarness NO_GALLERY)
 endif ()
 
 if (APPLE AND NOT IOS)

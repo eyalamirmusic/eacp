@@ -130,10 +130,12 @@ public:
     // empty image yields an invalid texture. Defined in Device.cpp.
     Texture makeTexture(const Graphics::Image& image);
 
-    // Wraps an existing platform pixel buffer (a CVPixelBuffer on macOS) as a
-    // sampleable texture without copying its pixels — the zero-copy path for
-    // camera and video frames. Returns an invalid texture on backends without
-    // zero-copy support (Windows for now), where Texture::update is the path.
+    // Wraps an existing platform pixel buffer (a CVPixelBuffer on Apple
+    // platforms) as a sampleable texture without copying its pixels — the
+    // zero-copy path for camera and video frames. The texture holds its own
+    // reference, so the buffer may be released at once; keep the texture alive
+    // until the passes sampling it are flushed or submitted. Returns an invalid
+    // texture elsewhere, where Texture::update is the path.
     Texture wrapPixelBuffer(void* nativePixelBuffer);
 
     // The sampler a descriptor describes, made once per distinct descriptor and

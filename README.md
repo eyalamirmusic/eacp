@@ -174,14 +174,16 @@ browser `<canvas>` with WebGPU.
 | Text, sprites, UI components, SVG | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | WebView | ✅ | ✅ | ✅ | — | ✅ | — |
 | Camera | ✅ | ✅ | ✅ | ✅ | — | — |
-| Video | ✅ | ✅ | — | — | — | — |
+| Video | ✅ | ✅ | ✅ | — | — | — |
 | ML through Core ML | ✅ | — | ✅ | — | — | — |
 
 Where there is no 2D tier, everything drawn through the GPU — the component
 tier, its text and images, and SVG — works in full, and Android, Linux and the
 web keep the image codecs. Gamepads come from GameController on Apple
 platforms, XInput on Windows, evdev on Linux and the browser's Gamepad API on
-the web; on Android game input is the window's own keys and mouse.
+the web; on Android game input is the window's own keys and mouse. iOS has
+video encoding, decoding and playback but no screen capture, so a recording
+there is taken from the view's own rendering.
 
 Android is a NativeActivity app on Vulkan 1.1 with touch and soft-keyboard
 input, the camera behind a runtime permission prompt, and networking over the

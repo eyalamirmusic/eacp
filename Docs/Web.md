@@ -114,7 +114,8 @@ web executable shares (`eacp_web_link_options`): `-sALLOW_MEMORY_GROWTH=1`, a
 with the code `Apps::quit` or `main()` gives it, and `CMake/Web/UncaughtException.js`
 as a `--post-js` (below, "Uncaught exceptions"). `NODE_FILESYSTEM` adds
 `-sNODERAWFS=1`, node's own file system under the program, which makes the
-executable node-only; the test suites link that way, an app does not. Every
+executable node-only; the test suites link that way, an app does not, and
+gets `CMake/Web/PersistentStorage.js` as a `--pre-js` instead (see "Files"). Every
 other executable but a `THREADS` one, harnesses included, is linked `-sSINGLE_FILE=1` while
 `EACP_WEB_SINGLE_FILE` is on (the default): the wasm is embedded in the `.js`
 as UTF-8 text (Emscripten's binary encoding: Teapot's debug `.js` is 13%
@@ -643,7 +644,12 @@ What is the web's own is in `-Web` files, with the DOM half in one JS library,
   under it — the page's CSS on a page canvas, full screen — is read back
   through a `ResizeObserver` and applied as a resize with no constraint, the
   page's layout being the authority; a page canvas that already has a layout
-  when the window takes it keeps that size. `setSize` writes the CSS size.
+  when the window takes it keeps that size, taken while the window is built,
+  so no resize follows. The content view is therefore laid out again a turn
+  after it is set, as AppKit lays a window out before its first display, so a
+  tree an app finishes building after its window (children laid out in the
+  content's `resized()`) is laid out on either kind of canvas.
+  `setSize` writes the CSS size.
   `setVisible` is `display`, `setTitle` the document's title and the canvas's
   `aria-label`, `setFullScreen` `requestFullscreen()` on what holds the canvas
   — an owned canvas's `<div>`, a page canvas's parent — so its view canvases
@@ -918,16 +924,47 @@ on the web yet: `eacp-ui`'s presenter is Linux's alone.
 
 ## Files
 
-An app's file system is Emscripten's in-memory one: in a page it starts empty
-and nothing written to it survives a reload, and an app run under node through
-`Launch.mjs node` gets the same in-memory file system, not the host's. Nothing
-persists yet. `FilePath`'s roots come from `FilePath-Linux.cpp`, reused, over
-Emscripten's default environment (`HOME` is `/home/web_user`), so
-`appSupportDirectory()`, `appCacheDirectory()` and `tempDirectory()` resolve
-to paths inside that file system; `tempDirectory()` drops a trailing separator
-from `TMPDIR`, which a build under node inherits from macOS. The test suites,
-linked with `-sNODERAWFS=1`, see node's real file system and the host's
-environment instead.
+An app's file system is Emscripten's in-memory one, and an app run under node
+through `Launch.mjs node` gets the same in-memory file system, not the host's.
+`FilePath`'s roots come from `FilePath-Linux.cpp`, reused, over Emscripten's
+default environment (`HOME` is `/home/web_user`), so `appSupportDirectory()`,
+`appCacheDirectory()` and `tempDirectory()` resolve to paths inside that file
+system; `tempDirectory()` drops a trailing separator from `TMPDIR`, which a
+build under node inherits from macOS. The test suites, linked with
+`-sNODERAWFS=1`, see node's real file system and the host's environment
+instead.
+
+In a page the app data directory, `appDataDirectory()` (`$XDG_DATA_HOME`, else
+`$HOME/.local/share`), and so every `appSupportDirectory()` under it, survives
+a reload: `CMake/Web/PersistentStorage.js`, a `--pre-js` that
+`eacp_web_link_options` gives every executable not linked `NODE_FILESYSTEM`
+(with `-lidbfs.js` and `-sFORCE_FILESYSTEM=1`), mounts Emscripten's IDBFS
+there in a `preRun`, after the page's own, so a page that sets `HOME` or
+`XDG_DATA_HOME` in `ENV` from its `preRun` moves the mount with it. It then
+holds `main()` back with a run dependency, as `WebGPU.js` does for the device,
+until what the origin's IndexedDB holds for the directory has been read in, so
+the app reads its saved files from its first line as on any other platform.
+From then on IDBFS's `autoPersist` writes back a file once it is closed, and a
+rename, an unlink and a directory made or removed as they happen, a turn
+later, batched; a rename is how `Files::writeFileAtomically` and Miro's saves
+land, and is covered. The page being hidden (`visibilitychange`) or left
+(`pagehide`) writes everything back at once as well. IDBFS's own exit hook
+closes its database even under a write still in flight, which failed a file
+saved just before `Apps::quit()`; the pre-js defers that close until the last
+write has finished. IDBFS's write-back also listed the files in memory before
+waiting for the database's list, so a file renamed or removed in between (a
+download's partial file put in place) was missing when written out, and the
+error raised for it called into a program that might have exited, an abort
+in a Debug build (`OnlineResourceDemoHeadless` on CI); the pre-js reads the
+database first and lists and writes the files in one turn. Nothing is
+written in place: a write goes to memory first,
+so a page killed within a turn of it can lose that write. The database is the
+origin's and is named after the directory, so every app on one origin shares
+it, as apps share one home folder: two tabs writing at once each write back
+their own view of it, and the last one wins. The cache and temporary
+directories stay in memory. Under node, which has no IndexedDB, nothing is
+mounted, nor where a page sets `Module.eacpPersistentStorage = false`.
+`PersistentStorageHarness` (below) is the case.
 
 `Files::executablePath()` is the program's `.js` (`Utils/Files-Web.cpp`):
 node's absolute path for it, or in a page the path of its URL, the nearest a
@@ -1049,7 +1086,7 @@ is aborted or something calls into it after it exited (`Aborted`, `aborted:`,
 from Emscripten's `ASSERTIONS`, which a Debug build has; a Release web build
 prints none of them, so there the entries check little beyond the exit code
 and the timeout. The node entries are the point: the path real apps take
-is tested on a machine without Chrome. `Tests/CMakeLists.txt` registers these eight first:
+is tested on a machine without Chrome. `Tests/CMakeLists.txt` registers these nine first:
 
 - `HelloLoop` runs `callAsync`, `callAfter` and a `Timer` on the page's loop
   in order and quits.
@@ -1069,6 +1106,16 @@ is tested on a machine without Chrome. `Tests/CMakeLists.txt` registers these ei
   `runEventLoopUntil` returns false at once without throwing (and true when a
   queued callback satisfies it), and a direct `runEventLoopFor` with a
   positive timeout throws `std::logic_error`.
+- `PersistentStorageHarness` (`Tests/Core/PersistentStorageHarness-Web.cpp`)
+  checks "Files" across a reload. In a page it finds the app data directory
+  mounted on IndexedDB, writes one file into `appSupportDirectory()` in place
+  and one through `writeFileAtomically`, waits until both are in the
+  database, and reloads its own page (a `sessionStorage` flag marks the
+  second run), which must read both back as written. It then holds the
+  database with a transaction of its own, writes a file, and once a
+  write-back has started removes it and quits, so the write-back goes on
+  after the exit and must not call into the program. Under node, with no
+  IndexedDB, nothing may be mounted.
 - `QuitWithFetchHarness` (`Tests/Network/QuitWithFetchHarness-Web.cpp`)
   starts an `asyncRequest` the server answers only after 10 s and opens a
   `WebSocket::Connection`; once the socket opens it sends a message, releases
@@ -1097,6 +1144,12 @@ is tested on a machine without Chrome. `Tests/CMakeLists.txt` registers these ei
   `DisplayLink` ticks, and that the window's canvases go with it.
   Under node the same window must come up headless: no canvas, never shown,
   sized and resized, and the `DisplayLink` ticking on its timeout.
+- `WebPageCanvasHarness` (`Tests/Graphics/WebPageCanvasHarness-Web.cpp`)
+  sets `Module.canvas` to a page canvas already laid out at 480 by 360 CSS
+  pixels, opens a window on it, and only then adds a presenting view to the
+  content, which lays it out in `resized()`. In a page the window must keep the
+  canvas's size, and the view must be laid out at it and get a canvas of its
+  own; under node it exits at once.
 
 Each must exit 0, and none of them links `eacp-core-nested-pump`, bar
 `Console` and `ZipDemo`, which run in `ConsoleGallery` (linked with it for
@@ -1257,7 +1310,7 @@ yet been seen green on SwiftShader, so it stays out until it is.
   with a `postMessage` bridge for `ScriptHost`; a Canvas2D `Context`
   (`EACP_HAS_CONTEXT`), for `AlertDemo` and the `Apps/GPU` overlays; the camera
   through `getUserMedia` (`EACP_HAS_CAPTURE`) and video through WebCodecs;
-  persistence, and threads beyond what `THREADS` gives (below). Servers, sockets, IPC, plugins and
+  threads beyond what `THREADS` gives (below). Servers, sockets, IPC, plugins and
   Core ML stay out for good.
 - **Known and left alone.** `TaskGroup::wait()` from a task can still return
   early when the group's remaining task is further up the same stack. The
@@ -1265,8 +1318,13 @@ yet been seen green on SwiftShader, so it stays out until it is.
   CORS-friendly; their ctest entries do not. `ThreadPool::stop()` resetting
   `mainThreadRunPending`, and a pending `callAfter` no longer keeping node
   alive after `main()` returns, have no test.
-- **Persistence.** The in-memory file system is all there is; nothing written
-  in a page survives it.
+- **Persistence.** Only the app data directory survives a reload (see
+  "Files"); the cache and temporary directories, and the rest of the file
+  system, do not. Two tabs of one origin writing it at once are not
+  reconciled, the last write-back wins. Persistence has run in Chrome alone,
+  and in a `THREADS` executable not at all: a threaded build runs `preRun` on
+  the main thread only, and a worker's file calls are proxied to it, where the
+  mount is, but that is untried.
 - **Threads.** `THREADS` executables exist (see "Threads"), but
   `EACP_HAS_THREADS` is still off for the web, so the thread, pool and mutex
   suites and the network's threaded paths are not built there. `web-gallery`

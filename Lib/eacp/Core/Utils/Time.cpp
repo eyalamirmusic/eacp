@@ -11,12 +11,7 @@ namespace eacp::Time
 {
 namespace
 {
-std::int64_t nowMs()
-{
-    using namespace std::chrono;
-    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch())
-        .count();
-}
+constexpr std::int64_t nanosecondsPerMs = 1'000'000;
 
 std::int64_t nowNanoseconds()
 {
@@ -63,20 +58,26 @@ std::string formatIso8601(MS sinceUnixEpoch)
                            clock.subseconds().count());
 }
 
+// Kept in nanoseconds: a whole-millisecond start would let the deadline pass up
+// to a millisecond before the full timeout has.
 Deadline::Deadline(MS timeout)
-    : end(nowMs() + timeout.count)
+    : endNanoseconds(nowNanoseconds() + timeout.count * nanosecondsPerMs)
 {
 }
 
 bool Deadline::expired() const
 {
-    return nowMs() >= end;
+    return nowNanoseconds() >= endNanoseconds;
 }
 
 MS Deadline::remaining() const
 {
-    auto left = end - nowMs();
-    return MS {left > 0 ? left : 0};
+    const auto left = endNanoseconds - nowNanoseconds();
+
+    if (left <= 0)
+        return MS {0};
+
+    return MS {(left + nanosecondsPerMs - 1) / nanosecondsPerMs};
 }
 
 Stopwatch::Stopwatch()

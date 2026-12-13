@@ -6,6 +6,7 @@ nano_add_executable(VideoTests
             Mp4DemuxerTests.cpp
             PlacementTests.cpp
             PlayerTests.cpp
+            RecorderTests.cpp
             RoundTripTests.cpp
             TestMain.cpp
-        TARGETS eacp-video-view)
+        TARGETS eacp-video-view eacp-ui)

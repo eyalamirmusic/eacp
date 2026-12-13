@@ -204,10 +204,14 @@ if (EMSCRIPTEN)
     # CpuCompute's threaded row stands down without threads. PathBench, a
     # benchmark taking half a minute on an M4 Max, is left out.
     foreach (example HelloLoop QuitWithTimerHarness QuitWithFetchHarness
-            NoPumpWaitHarness Console ZipDemo WebWindowHarness Compute
+            NoPumpWaitHarness Console ZipDemo WebWindowHarness WebPageCanvasHarness
+            Compute
             AsyncCompute CpuCompute)
         eacp_web_add_example_tests(${example})
     endforeach ()
+
+    # The app data directory, kept in IndexedDB across a reload of the page.
+    eacp_web_add_example_tests(PersistentStorageHarness)
 
     # The thread modes from one eacp-core. A THREADS page is served
     # cross-origin isolated (Launch.mjs --isolated), for SharedArrayBuffer.

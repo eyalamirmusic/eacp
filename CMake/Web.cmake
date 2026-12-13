@@ -85,6 +85,9 @@ set(EACP_WEB_TEST_CASE_GROUPS "" CACHE STRING
 set(EACP_WEB_UNCAUGHT_EXCEPTION "${CMAKE_CURRENT_LIST_DIR}/Web/UncaughtException.js"
         CACHE INTERNAL "eacp web uncaught exception handling")
 
+set(EACP_WEB_PERSISTENT_STORAGE "${CMAKE_CURRENT_LIST_DIR}/Web/PersistentStorage.js"
+        CACHE INTERNAL "eacp web app data kept in IndexedDB")
+
 # eacp_web_link_options(<out_var> [NODE_FILESYSTEM])
 #
 # The link settings every web executable shares: a growable memory, a 1 MB
@@ -92,7 +95,9 @@ set(EACP_WEB_UNCAUGHT_EXCEPTION "${CMAKE_CURRENT_LIST_DIR}/Web/UncaughtException
 # one that aborts with the message of a C++ exception nothing caught
 # (Web/UncaughtException.js), as std::terminate would.
 # NODE_FILESYSTEM puts node's own file system under the program, which is
-# what the tests read and write; it makes the executable node-only.
+# what the tests read and write; it makes the executable node-only. Without
+# it the app data directory is kept in the page's IndexedDB across reloads
+# (Web/PersistentStorage.js, over IDBFS).
 function(eacp_web_link_options out_var)
     cmake_parse_arguments(WEB "NODE_FILESYSTEM" "" "" ${ARGN})
 
@@ -102,6 +107,9 @@ function(eacp_web_link_options out_var)
 
     if (WEB_NODE_FILESYSTEM)
         list(APPEND options -sNODERAWFS=1)
+    else ()
+        list(APPEND options -lidbfs.js -sFORCE_FILESYSTEM=1
+                "SHELL:--pre-js \"${EACP_WEB_PERSISTENT_STORAGE}\"")
     endif ()
 
     set(${out_var} ${options} PARENT_SCOPE)
@@ -448,6 +456,9 @@ function(eacp_web_executable target)
     if (WEB_NODE_FILESYSTEM)
         return()
     endif ()
+
+    set_property(TARGET ${target} APPEND PROPERTY
+            LINK_DEPENDS "${EACP_WEB_PERSISTENT_STORAGE}")
 
     if (EACP_WEB_SINGLE_FILE AND NOT WEB_THREADS)
         target_link_options(${target} PRIVATE -sSINGLE_FILE=1)

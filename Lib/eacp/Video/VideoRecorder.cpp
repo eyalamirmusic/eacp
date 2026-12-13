@@ -49,8 +49,9 @@ int drainBlockFrames(const AudioSpec& spec)
 
 struct VideoRecorder::Native
 {
-    // Every tier timestamps against the moment start() ran, so the audio the
-    // app pushes and the frames the platform hands back share one origin.
+    // Every tier timestamps against the moment start() got capture going, so
+    // the audio the app pushes and the frames the platform hands back share one
+    // origin.
     double elapsed() const { return nowSeconds() - startSeconds; }
 
     // Holds the target frame rate against a faster display: returns true only
@@ -125,6 +126,7 @@ struct VideoRecorder::Native
     {
         frameInterval = options.fps > 0 ? 1.0 / options.fps : 0.0;
         nextCapture = 0.0;
+        startSeconds = nowSeconds();
         recording = true;
         link = makeOwned<Threads::DisplayLink>(capture);
     }
