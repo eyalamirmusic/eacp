@@ -702,7 +702,8 @@ What is the web's own is in `-Web` files, with the DOM half in one JS library,
   key last typed with nothing held — the only way a page learns its layout —
   falling back to the US letter or digit. The polled `Keyboard` state is what
   the key events left behind, and `Window::isKeyPressed`'s native unit is the
-  `KeyCode` itself, as on Android. Meta is `command`.
+  `KeyCode` itself, as on Android. Meta is `command`. Ctrl/Cmd+V alone is
+  held back for its paste event (see "Clipboard").
 - **Gamepads** (`Input/GameInput-Web.cpp`, the mapping in
   `Input/WebGamepad-Web.{h,cpp}`). The Gamepad API through Emscripten's
   `html5.h`, which is poll-only: a `GameInput`'s backend samples
@@ -1005,6 +1006,51 @@ page comes to an executable's path. `resourcesDirectory()` is its directory.
 `MemoryMappedFile` is the POSIX one, and Emscripten maps by copying into
 memory, so a view larger than wasm32's address space cannot exist.
 
+## Clipboard
+
+A page reaches the system clipboard only asynchronously
+(`navigator.clipboard`, behind a permission and a focused page) or inside the
+user's own copy, cut and paste events, while `Clipboard` is synchronous. So
+`App/Clipboard-Web.cpp` keeps a mirror of the clipboard's text that reads
+answer from, and `App/Clipboard-Web.js`, a JS library `eacp-core` adds to
+every link, keeps it current on the browser's main thread:
+
+- **`copyText`** sets the mirror and returns true, then writes the system
+  clipboard: through a `copy` event of its own (`execCommand('copy')`, its
+  data set in a capturing listener), which works synchronously on any origin
+  inside a user gesture, as a copy made from a key or a click is, and
+  otherwise through `navigator.clipboard.writeText`, fire and forget, its
+  refusal ignored. A copy from a worker of a `THREADS` app writes the mirror
+  at once and the page a turn later, through `callAsync`.
+- **`getText` and `hasText`** read the mirror, so they answer at once and
+  never prompt. Unlike the other platforms' reads, they do not see a copy
+  made in another application until the page hears of it.
+- **The mirror follows the page**: every `paste` event on the document sets
+  it to the event's plain text (empty when it carries none, an image say), a
+  `copy` or `cut` elsewhere on the page to what was copied, and the page
+  coming back into focus or view to `navigator.clipboard.readText()`, only
+  where `navigator.permissions` already says `clipboard-read` is granted
+  (Chrome, once the user allowed it): asking would prompt on every focus, and
+  Firefox and Safari pop up a paste button for each read. A read started
+  before a later `copyText` is dropped.
+- **Pasting into a view.** Ctrl/Cmd+V on a window's canvas (`Window-Web.js`)
+  is not delivered on its `keydown`, nor its default prevented: the browser's
+  default for it is the `paste` event, which fires on the document within
+  the same task, fills the mirror, has its default prevented, and only then
+  hands the key on, so a `TextEditor`'s paste finds the text the user
+  pasted. A browser that fires no paste event gets the key a task later
+  (`setTimeout`), with the mirror as it was. The polled key state of that
+  key lags with it.
+- **`copyFiles`** returns false: a page's clipboard holds no file paths.
+- Under node, and on a worker, there is no document: the mirror is the whole
+  clipboard, so `CoreTests`' clipboard cases run against it there.
+
+Only text: images and other kinds of a paste are not read, and
+`navigator.clipboard.read()` is not used. Only Chrome has run it, headless
+(`WebWindowHarness`), through synthetic events, which carry no user
+activation: a real copy to the system clipboard and a trusted paste are
+untried in any browser.
+
 ## What is stubbed
 
 Each of these answers the way the other platforms without the feature do, so
@@ -1022,8 +1068,6 @@ callers need no special case:
 - **Role**: one wasm module with no dynamic linking, so the copy is always the
   application and the only image (`ModuleInfo-Web.cpp`); `EACP_CLAIM_COPY`
   finds nothing to claim.
-- **Clipboard**: the Linux clipboard with no backend installed: text reads
-  empty and copies fail.
 - **File pickers** return `nullopt`, and `openWithSystem` and
   `revealInFileManager` return false.
 - **`openExternalURL`** opens a new tab in a page and does nothing under node.
@@ -1163,8 +1207,10 @@ is tested on a machine without Chrome. `Tests/CMakeLists.txt` registers these ni
   the canvas (shown, its CSS and backing sizes at `devicePixelRatio`), then
   dispatches DOM events on it — a move, two quick presses counting 2, a drag
   and its delta, a right press, a pixel and a line wheel, a key kept (its
-  default prevented, the polled state holding it) and released (passed on) —
-  checks the CSS cursor follows the view's, `setSize`, the presenting views'
+  default prevented, the polled state holding it) and released (passed on),
+  Ctrl+V held back until a paste event fills the clipboard and then let in
+  with the pasted text readable, and one with no paste event let in a turn
+  later — checks the CSS cursor follows the view's, `setSize`, the presenting views'
   `Kind::Web` surfaces — a canvas each, distinct from the window's and from
   each other, at the view's origin and size, its pixels the bounds times
   `devicePixelRatio`, letting the pointer through to the window's canvas;
@@ -1335,8 +1381,7 @@ yet been seen green on SwiftShader, so it stays out until it is.
   grid, or worker-thread `Device`s; every `Device` shares the page's one
   device and queue. A canvas's `copyDrawable` works only with `setReadableDrawable`,
   and there is no `Buffer::readAsync` for an app without the nested pump.
-- **Roadmap.** In rough order: CSS cursors, the clipboard through the paste event and
-  `navigator.clipboard`, file pickers through
+- **Roadmap.** In rough order: CSS cursors, file pickers through
   `<input type=file>` and downloads, a menu bar; `WebView` as an `<iframe>`
   with a `postMessage` bridge for `ScriptHost`; a Canvas2D `Context`
   (`EACP_HAS_CONTEXT`), for the `Apps/GPU` overlays; the camera
@@ -1366,8 +1411,9 @@ yet been seen green on SwiftShader, so it stays out until it is.
   browser's main thread busy-wait rather than being kept off it; each app
   avoids both itself. A `WEB_THREADS` demo's twin does not get what
   `eacp_demo_target` or `res_embed_add` adds to the demo.
-- **Native surfaces of a page.** Clipboard, file pickers and opening
-  files are the stubs above.
+- **Native surfaces of a page.** File pickers and opening files are the stubs
+  above; the clipboard is text only (see "Clipboard"), and alerts are an
+  in-page dialog (see "Alerts").
 - **Browsers.** Headless Chrome, through the `<app>Headless` entries, is the
   only browser anything has run in, beside node; Firefox and Safari are
   untried. The nested pump has run in Chrome (`GPUTests`, the `NESTED_PUMP`

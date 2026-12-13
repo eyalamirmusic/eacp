@@ -150,7 +150,7 @@ elseif (EMSCRIPTEN)
     target_sources(eacp-core PRIVATE
             App/Alert-Web.cpp
             App/App-Web.cpp
-            App/Clipboard-Linux.cpp
+            App/Clipboard-Web.cpp
             App/CommandLine-Default.cpp
             App/FilePickerAsync-Default.cpp
             App/LoginItem-Linux.cpp
@@ -168,6 +168,12 @@ elseif (EMSCRIPTEN)
             Utils/FilesOpen-Default.cpp
             Utils/Logging-Posix.cpp
             Utils/MemoryMappedFile-Posix.cpp)
+
+    set(eacp_core_web_library "${CMAKE_CURRENT_SOURCE_DIR}/App/Clipboard-Web.js")
+    target_link_options(eacp-core INTERFACE
+            "SHELL:--js-library \"${eacp_core_web_library}\"")
+    set_property(TARGET eacp-core APPEND PROPERTY
+            INTERFACE_LINK_DEPENDS "${eacp_core_web_library}")
 
     # Nested pumps (runEventLoopFor and what waits on it) for the executables
     # that need them, the test suites: linking this links them with JSPI and

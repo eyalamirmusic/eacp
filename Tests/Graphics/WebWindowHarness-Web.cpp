@@ -1,3 +1,4 @@
+#include <eacp/Core/App/Clipboard.h>
 #include <eacp/Core/Maths/Maths.h>
 #include <eacp/Graphics/Graphics.h>
 #include <eacp/Graphics/View/View-Linux.h>
@@ -133,6 +134,25 @@ EM_JS(int, harnessKey, (const char* selector, const char* type, const char* code
     canvas.dispatchEvent(event);
     return event.defaultPrevented ? 1 : 0;
 });
+
+EM_JS(int, harnessPasteKey, (const char* selector, const char* type), {
+    const canvas = document.querySelector(UTF8ToString(selector));
+    const event = new KeyboardEvent(UTF8ToString(type), {
+        bubbles: true, cancelable: true, code: 'KeyV', key: 'v', ctrlKey: true});
+    canvas.dispatchEvent(event);
+    return event.defaultPrevented ? 1 : 0;
+});
+
+// The paste event a browser fires as Ctrl+V's default, carrying text.
+EM_JS(int, harnessPaste, (const char* selector, const char* text), {
+    const canvas = document.querySelector(UTF8ToString(selector));
+    const data = new DataTransfer();
+    data.setData('text/plain', UTF8ToString(text));
+    const event = new ClipboardEvent('paste', {
+        bubbles: true, cancelable: true, clipboardData: data});
+    canvas.dispatchEvent(event);
+    return event.defaultPrevented ? 1 : 0;
+});
 // clang-format on
 
 // The mouse: pointer 1, and primary, as a browser's mouse always is.
@@ -180,7 +200,16 @@ struct RecordingView : View
     void mouseMoved(const MouseEvent& event) override { mice.add(event); }
     void mouseWheel(const MouseEvent& event) override { mice.add(event); }
 
-    void keyDown(const KeyEvent& event) override { keys.add(event); }
+    void keyDown(const KeyEvent& event) override
+    {
+        keys.add(event);
+
+        if (event.keyCode == KeyCode::V)
+        {
+            ++pasteKeys;
+            clipboardAtPasteKey = Clipboard::getText();
+        }
+    }
 
     void keyUp(const KeyEvent& event) override
     {
@@ -210,6 +239,8 @@ struct RecordingView : View
 
     Vector<MouseEvent> mice;
     Vector<KeyEvent> keys;
+    int pasteKeys = 0;
+    std::string clipboardAtPasteKey;
 };
 
 struct TouchRecordingView : View
@@ -315,6 +346,7 @@ struct WebWindowHarness
         checkScaleChangeClosingAWindow();
         checkWheel();
         checkKeys();
+        checkPaste();
         checkClosingWindowReleasesPress();
         checkClosingWindowReleasesKeys();
         checkCursor();
@@ -541,6 +573,42 @@ struct WebWindowHarness
         check(kept == 0, "a key the view passed on is left to the page");
         check(!Keyboard::isKeyPressed(KeyCode::A),
               "the polled state lets go on release");
+    }
+
+    // Ctrl+V waits for the paste event, which fills the clipboard before the
+    // key reaches the view; one with no paste event after it comes a turn
+    // later, which finishTicking checks.
+    void checkPaste()
+    {
+        Clipboard::copyText("copied in the app");
+        check(Clipboard::getText() == "copied in the app" && Clipboard::hasText(),
+              "a copy reads back at once");
+
+        auto kept = harnessPasteKey(selector, "keydown");
+        check(view.pasteKeys == 0 && kept == 0,
+              "Ctrl+V waits for its paste event, its default left to the page");
+
+        auto taken = harnessPaste(selector, "pasted from the page");
+        check(view.pasteKeys == 1, "the paste event lets the key in");
+        check(view.clipboardAtPasteKey == "pasted from the page",
+              "the key finds the pasted text on the clipboard");
+        check(taken == 1, "the window takes the paste");
+        harnessPasteKey(selector, "keyup");
+
+        harnessPaste(selector, "pasted with no key");
+        check(Clipboard::getText() == "pasted with no key" && view.pasteKeys == 1,
+              "a paste with no key waiting fills the clipboard alone");
+
+        harnessPasteKey(selector, "keydown");
+        check(view.pasteKeys == 1, "a Ctrl+V with no paste event waits a turn");
+    }
+
+    void checkLatePasteKey()
+    {
+        check(view.pasteKeys == 2
+                  && view.clipboardAtPasteKey == "pasted with no key",
+              "a Ctrl+V with no paste event arrives a turn later");
+        harnessPasteKey(selector, "keyup");
     }
 
     // A window closed with the mouse held over it: its canvas's listeners go
@@ -779,6 +847,7 @@ struct WebWindowHarness
 
         if (selector != nullptr)
         {
+            checkLatePasteKey();
             check(surfaceFrames == 1, "a frame request is answered once");
 
             auto copy = std::string(selector);
