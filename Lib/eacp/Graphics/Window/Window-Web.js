@@ -467,7 +467,10 @@ addToLibrary({
 
   // x and y in points from the window canvas's top-left, the CSS size in
   // points, and the backing size in pixels, which is written only when it
-  // changes, since writing it clears the canvas.
+  // changes, since writing it clears the canvas. The change is against the
+  // size last asked for here, not the canvas's own: a GPUView with a render
+  // scale below one configures its context, and so the canvas, smaller, and
+  // the browser stretches it over the CSS size; a move must not undo that.
   eacp_web_view_canvas_set_geometry__deps: ['$EacpWebWindow'],
   eacp_web_view_canvas_set_geometry: (id, selector, x, y, width, height,
                                       pixelWidth, pixelHeight) => {
@@ -476,8 +479,9 @@ addToLibrary({
     const canvas = view.canvas;
     canvas.style.width = width + 'px';
     canvas.style.height = height + 'px';
-    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
-    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+    if (view.pixelWidth !== pixelWidth) canvas.width = view.pixelWidth = pixelWidth;
+    if (view.pixelHeight !== pixelHeight)
+      canvas.height = view.pixelHeight = pixelHeight;
 
     view.x = x;
     view.y = y;

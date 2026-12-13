@@ -134,12 +134,21 @@ struct GPUView::Native
         return Graphics::linuxDefaultBackingScale;
     }
 
+    float effectiveScale() const { return surfaceScale() * renderScale; }
+
+    int scaledSide(int side) const
+    {
+        return std::max(
+            1,
+            static_cast<int>(std::lround(static_cast<float>(side) * renderScale)));
+    }
+
     void notifyScaleChange()
     {
         if (!record.handle.isValid())
             return;
 
-        const auto scale = surfaceScale();
+        const auto scale = effectiveScale();
         const auto changed = backingScale > 0.f && scale != backingScale;
         backingScale = scale;
 
@@ -264,15 +273,19 @@ struct GPUView::Native
         if (readableDrawable)
             configuration.usage |= wgpu::TextureUsage::CopySrc;
 
-        configuration.width = static_cast<std::uint32_t>(record.pixelWidth);
-        configuration.height = static_cast<std::uint32_t>(record.pixelHeight);
+        // Configuring sizes the canvas's backing store, and the browser
+        // stretches that over the canvas's CSS size, so a render scale below
+        // one is a smaller configuration and nothing else.
+        width = scaledSide(record.pixelWidth);
+        height = scaledSide(record.pixelHeight);
+
+        configuration.width = static_cast<std::uint32_t>(width);
+        configuration.height = static_cast<std::uint32_t>(height);
         configuration.alphaMode = transparent
                                       ? wgpu::CompositeAlphaMode::Premultiplied
                                       : wgpu::CompositeAlphaMode::Opaque;
         surface.Configure(&configuration);
 
-        width = record.pixelWidth;
-        height = record.pixelHeight;
         configured = true;
         companionsStale = true;
         notifyScaleChange();
@@ -369,8 +382,8 @@ struct GPUView::Native
         record.requestFrameCallback();
 
         {
-            auto frame =
-                Frame(Device::shared(), &drawable, nullptr, nullptr, surfaceScale());
+            auto frame = Frame(
+                Device::shared(), &drawable, nullptr, nullptr, effectiveScale());
             draw(frame);
         }
 
@@ -388,6 +401,7 @@ struct GPUView::Native
     bool stencilEnabled = false;
     bool continuous = false;
     bool transparent = false;
+    float renderScale = 1.f;
 
     wgpu::Instance instance;
     wgpu::Surface surface;
@@ -533,10 +547,28 @@ void GPUView::resizeFinished() {}
 
 float GPUView::backingScale() const
 {
-    if (renderScale > 0.f)
-        return renderScale;
+    if (snapshotScale > 0.f)
+        return snapshotScale;
 
-    return impl->surfaceScale();
+    return impl->effectiveScale();
+}
+
+// The canvas is reconfigured at its new size before the next frame.
+void GPUView::setRenderScale(float scale)
+{
+    const auto clamped = clampRenderScale(scale);
+
+    if (clamped == impl->renderScale)
+        return;
+
+    impl->renderScale = clamped;
+    impl->configured = false;
+    repaint();
+}
+
+float GPUView::renderScale() const
+{
+    return impl->renderScale;
 }
 
 void GPUView::paint(Graphics::Context&) {}
@@ -594,9 +626,9 @@ Graphics::Image GPUView::renderNativeContent(float scale)
 
         auto frame = Frame(device, target, scale);
 
-        renderScale = scale;
+        snapshotScale = scale;
         render(frame);
-        renderScale = 0.f;
+        snapshotScale = 0.f;
     }
 
     const auto pixelCount =
