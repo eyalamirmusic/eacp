@@ -96,6 +96,8 @@ struct AlertJava
                         "setView",
                         "(Landroid/view/View;)Landroid/app/AlertDialog$Builder;");
         create = java.method(builder, "create", "()Landroid/app/AlertDialog;");
+        builderContext =
+            java.method(builder, "getContext", "()Landroid/content/Context;");
 
         setButton = java.method(alertDialog,
                                 "setButton",
@@ -169,6 +171,7 @@ struct AlertJava
     jmethodID setCancelable = nullptr;
     jmethodID setView = nullptr;
     jmethodID create = nullptr;
+    jmethodID builderContext = nullptr;
     jmethodID setButton = nullptr;
     jmethodID getButton = nullptr;
     jmethodID setCanceledOnTouchOutside = nullptr;
@@ -281,7 +284,7 @@ jobject newBuilder(JNIEnv* env,
 // The buttons as a single-choice list, the default one checked.
 jobject newButtonList(JNIEnv* env,
                       const AlertJava& java,
-                      jobject activity,
+                      jobject context,
                       const AlertOptions& options)
 {
     auto* labels = env->NewObjectArray(options.buttons.size(), java.string, nullptr);
@@ -297,10 +300,10 @@ jobject newButtonList(JNIEnv* env,
 
     auto* adapter = env->NewObject(java.arrayAdapter,
                                    java.newArrayAdapter,
-                                   activity,
+                                   context,
                                    java.singleChoiceItem,
                                    labels);
-    auto* list = env->NewObject(java.listView, java.newListView, activity);
+    auto* list = env->NewObject(java.listView, java.newListView, context);
 
     if (Jni::failed(env) || adapter == nullptr || list == nullptr)
         return nullptr;
@@ -447,7 +450,11 @@ bool showDialog(JNIEnv* env,
 
     if (shown.plan.usesList)
     {
-        auto* list = newButtonList(env, java, activity, shown.options);
+        // The dialog's themed context, so the rows look like the dialog's own.
+        auto* themed = env->CallObjectMethod(builder, java.builderContext);
+        auto* list = !Jni::failed(env) && themed != nullptr
+                         ? newButtonList(env, java, themed, shown.options)
+                         : nullptr;
 
         if (list == nullptr)
             return false;
