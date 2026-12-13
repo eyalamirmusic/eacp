@@ -243,10 +243,12 @@ jobs:
 
       # The webview-x11 groups are the GTK WebView's, whose helper needs an X
       # server; they run in the Vulkan lane's Xvfb step. No other platform
-      # has the label, so the filter leaves their suites whole.
+      # has the label, so the filter leaves their suites whole. Every ctest
+      # step gives a test without a TIMEOUT of its own 300 s, so a hung suite
+      # fails the lane in minutes rather than holding it for the job's limit.
       - name: Test
         if: ${{ !matrix.vulkan }}
-        run: ctest --test-dir build --output-on-failure -j 4 -LE webview-x11
+        run: ctest --test-dir build --output-on-failure -j 4 --timeout 300 -LE webview-x11
 
       # A test binary that crashes on macOS logs only its signal; the stack is
       # in the report ReportCrash writes, so a failed lane keeps those.
@@ -274,7 +276,7 @@ jobs:
           EACP_HEADLESS: '0'
           EACP_REQUIRE_DISPLAY: '1'
         run: >
-          Scripts/with-weston ctest --test-dir build --output-on-failure -j 4
+          Scripts/with-weston ctest --test-dir build --output-on-failure -j 4 --timeout 300
           -E '^(X11|EmbeddedView|NativeChildSurface)(/|$)' -LE webview-x11
 
       # The same windows on the other window system: an Xvfb with no window
@@ -287,7 +289,7 @@ jobs:
           EACP_HEADLESS: '0'
           EACP_REQUIRE_DISPLAY: '1'
         run: >
-          Scripts/with-xvfb ctest --test-dir build --output-on-failure -j 4
+          Scripts/with-xvfb ctest --test-dir build --output-on-failure -j 4 --timeout 300
           -R '^(X11|EmbeddedView|NativeChildSurface|Present)(/|$)'
 
       # The WebView on WebKitGTK: every WebViewTests group and the helper's own
@@ -303,7 +305,7 @@ jobs:
           EACP_REQUIRE_DISPLAY: '1'
           WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: '1'
         run: >
-          Scripts/with-xvfb ctest --test-dir build --output-on-failure -j 4
+          Scripts/with-xvfb ctest --test-dir build --output-on-failure -j 4 --timeout 300
           -L webview-x11 --no-tests=error
 
       # The Vulkan 1.0 barrier, timestamp and submit calls a device without
@@ -414,7 +416,7 @@ jobs:
         run: cmake --build build
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure -j 4
+        run: ctest --test-dir build --output-on-failure -j 4 --timeout 300
 
       # The Linux Clang Vulkan lane's two display steps, with the same
       # filters: everything but the X11 suites under Weston, then the suites
@@ -424,7 +426,7 @@ jobs:
           EACP_HEADLESS: '0'
           EACP_REQUIRE_DISPLAY: '1'
         run: >
-          Scripts/with-weston ctest --test-dir build --output-on-failure -j 4
+          Scripts/with-weston ctest --test-dir build --output-on-failure -j 4 --timeout 300
           -E '^(X11|EmbeddedView|NativeChildSurface)(/|$)'
 
       - name: Test under Xvfb
@@ -432,7 +434,7 @@ jobs:
           EACP_HEADLESS: '0'
           EACP_REQUIRE_DISPLAY: '1'
         run: >
-          Scripts/with-xvfb ctest --test-dir build --output-on-failure -j 4
+          Scripts/with-xvfb ctest --test-dir build --output-on-failure -j 4 --timeout 300
           -R '^(X11|EmbeddedView|NativeChildSurface|Present|WebViewPresent)(/|$)'
 
   build-ios:
@@ -604,5 +606,5 @@ jobs:
       # not yet been seen green on SwiftShader, so it stays out until it is.
       - name: Test
         run: >
-          ctest --test-dir build --output-on-failure -j 4
+          ctest --test-dir build --output-on-failure -j 4 --timeout 300
           -E '^(Formats|PackedHalf/(packHalf2RoundTripsEveryPattern|writeHalf2IsThePackedStore|writeHalf4IsTheWidePackedStore|packHalf2NarrowsAsItsBackendRounds)|Intrinsics/errorFunctionIsOddAboutZero)$'
