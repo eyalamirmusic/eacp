@@ -361,6 +361,157 @@ int Detail::answerForMessageBox(const AlertOptions& options,
     return plan.answers[position];
 }
 
+namespace
+{
+std::string dialogText(const AlertOptions& options)
+{
+    return options.message.empty() ? options.title : options.message;
+}
+
+const char* zenityKind(AlertIcon icon)
+{
+    switch (icon)
+    {
+        case AlertIcon::warning:
+            return "--warning";
+        case AlertIcon::error:
+            return "--error";
+        case AlertIcon::info:
+            break;
+    }
+
+    return "--info";
+}
+
+std::string_view withoutTrailingLineBreaks(std::string_view text)
+{
+    while (text.ends_with('\n') || text.ends_with('\r'))
+        text.remove_suffix(1);
+
+    return text;
+}
+
+const char* kdialogKind(AlertIcon icon, int buttonCount)
+{
+    auto warns = icon != AlertIcon::info;
+
+    if (buttonCount == 2)
+        return warns ? "--warningyesno" : "--yesno";
+
+    if (buttonCount == 3)
+        return warns ? "--warningyesnocancel" : "--yesnocancel";
+
+    switch (icon)
+    {
+        case AlertIcon::warning:
+            return "--sorry";
+        case AlertIcon::error:
+            return "--error";
+        case AlertIcon::info:
+            break;
+    }
+
+    return "--msgbox";
+}
+} // namespace
+
+Vector<std::string> Detail::zenityAlertArguments(const AlertOptions& options)
+{
+    auto arguments = Vector<std::string> {zenityKind(options.icon),
+                                          "--title=" + options.title,
+                                          "--text=" + dialogText(options),
+                                          "--no-markup",
+                                          "--ok-label=" + options.buttons[0]};
+
+    for (auto index = 1; index < options.buttons.size(); ++index)
+        arguments.add("--extra-button=" + options.buttons[index]);
+
+    return arguments;
+}
+
+int Detail::answerForZenity(const AlertOptions& options,
+                            int exitCode,
+                            const std::string& output)
+{
+    if (exitCode == 0)
+        return 0;
+
+    auto label = withoutTrailingLineBreaks(output);
+
+    if (exitCode == 1 && !label.empty())
+        for (auto index = 1; index < options.buttons.size(); ++index)
+            if (options.buttons[index] == label)
+                return index;
+
+    return unansweredButton(options);
+}
+
+std::optional<Vector<std::string>>
+    Detail::kdialogAlertArguments(const AlertOptions& options)
+{
+    auto plan = planMessageBox(options);
+
+    if (plan.answers.empty())
+        return std::nullopt;
+
+    auto arguments =
+        Vector<std::string> {kdialogKind(options.icon, (int) plan.answers.size()),
+                             dialogText(options),
+                             "--title",
+                             options.title};
+
+    auto labelOptions =
+        plan.answers.size() == 1
+            ? Vector<std::string> {"--ok-label"}
+            : Vector<std::string> {"--yes-label", "--no-label", "--cancel-label"};
+
+    for (auto position = 0; position < plan.answers.size(); ++position)
+    {
+        arguments.add(labelOptions[position]);
+        arguments.add(options.buttons[plan.answers[position]]);
+    }
+
+    return arguments;
+}
+
+int Detail::answerForKdialog(const AlertOptions& options, int exitCode)
+{
+    auto plan = planMessageBox(options);
+
+    if (exitCode < 0 || exitCode >= plan.answers.size())
+        return unansweredButton(options);
+
+    return plan.answers[exitCode];
+}
+
+Detail::AndroidDialogPlan Detail::planAndroidDialog(const AlertOptions& options)
+{
+    auto plan = AndroidDialogPlan {};
+
+    if (options.buttons.size() > 3)
+    {
+        plan.usesList = true;
+        return plan;
+    }
+
+    plan.positive = 0;
+    auto rest = buttonsOtherThan(options, 0);
+
+    if (options.cancelButton && *options.cancelButton != 0)
+    {
+        rest.removeAllMatches(*options.cancelButton);
+        rest.insert(0, *options.cancelButton);
+    }
+
+    if (!rest.empty())
+        plan.negative = rest[0];
+
+    if (rest.size() > 1)
+        plan.neutral = rest[1];
+
+    return plan;
+}
+
 void Detail::answerUnshownAlert(const AlertOptions& options,
                                 const AlertCallback& onDismissed)
 {

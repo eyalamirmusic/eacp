@@ -95,17 +95,6 @@ if (EACP_HAS_TEXT AND EACP_HAS_CAPTURE)
 endif ()
 
 # These paint through the platform's own 2D Context and its fonts.
-if (EACP_HAS_CONTEXT)
-    # Apps::showAlert: each icon, a cancel button, five buttons and one raised
-    # from a worker thread, with the answer written beside them.
-    eacp_add_demo(AlertDemo
-            SOURCES AlertDemo/Main.cpp
-            LINKS eacp-graphics
-            DISPLAY_NAME "Alert Demo"
-            BUNDLE_ID "com.eacp.alertdemo"
-            DESCRIPTION "Every kind of alert, its buttons, and one raised from a worker thread.")
-endif ()
-
 if (EACP_HAS_CONTEXT AND NOT IOS)
     # Apps::setAppBadge, which needs a Dock tile or a taskbar button to draw on
     # and has neither on iOS.

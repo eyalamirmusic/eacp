@@ -8,7 +8,7 @@
 // Apps::showAlert without a dialog: the options as a presenter is handed them,
 // the answer it gives, the queue that shows one alert at a time, the
 // unanswered rule, and the platforms' id-to-button mappings. The native dialogs
-// are checked by hand with Apps/Graphics/AlertDemo.
+// are checked by hand with Apps/UI/AlertDemo.
 //
 // Every case runs inside an AlertIsolation: headless for its whole length, and
 // on the way out it clears the presenter and pumps until every alert it raised
@@ -396,6 +396,162 @@ auto tMessageBoxUnknownId =
 
     check(Apps::Detail::answerForMessageBox(options, plan, 0) == 0);
     check(Apps::Detail::answerForMessageBox(options, plan, Ids::yes) == 0);
+};
+
+// Linux: zenity and kdialog
+
+auto tZenityArguments = test("Alert/zenityGetsTheKindTextAndButtons") = []
+{
+    auto options = Apps::Detail::resolveAlertOptions(saveChanges());
+    auto arguments = Apps::Detail::zenityAlertArguments(options);
+
+    check(arguments.size() == 7);
+    check(arguments[0] == "--warning");
+    check(arguments[1] == "--title=Unsaved changes");
+    check(arguments[2] == "--text=Save the document before closing?");
+    check(arguments.contains(std::string {"--no-markup"}));
+    check(arguments[4] == "--ok-label=Save");
+    check(arguments[5] == "--extra-button=Don't Save");
+    check(arguments[6] == "--extra-button=Cancel");
+};
+
+auto tZenityKinds = test("Alert/zenityKindFollowsTheIcon") = []
+{
+    auto options = withButtons({});
+    check(Apps::Detail::zenityAlertArguments(options)[0] == "--info");
+
+    options.icon = AlertIcon::error;
+    check(Apps::Detail::zenityAlertArguments(options)[0] == "--error");
+};
+
+auto tZenityTextIsTitleWithoutMessage =
+    test("Alert/zenityTextIsTheTitleWhenThereIsNoMessage") = []
+{
+    auto options = withButtons({});
+    options.title = "Done";
+
+    check(Apps::Detail::zenityAlertArguments(options)[2] == "--text=Done");
+};
+
+auto tZenityAnswers = test("Alert/zenityAnswersOkExtraButtonsAndEscape") = []
+{
+    auto options = Apps::Detail::resolveAlertOptions(saveChanges());
+
+    check(Apps::Detail::answerForZenity(options, 0, "") == 0);
+    check(Apps::Detail::answerForZenity(options, 1, "Don't Save\n") == 1);
+    check(Apps::Detail::answerForZenity(options, 1, "Cancel\n") == 2);
+    check(Apps::Detail::answerForZenity(options, 1, "") == 2);
+    check(Apps::Detail::answerForZenity(options, 5, "") == 2);
+    check(Apps::Detail::answerForZenity(options, 1, "Something else\n") == 2);
+};
+
+auto tZenityEscapeWithoutCancel =
+    test("Alert/zenityEscapeWithoutCancelIsTheDefault") = []
+{
+    auto options = withButtons({"Delete", "Keep"}, 1);
+
+    check(Apps::Detail::answerForZenity(options, 1, "") == 1);
+    check(Apps::Detail::answerForZenity(options, -1, "") == 1);
+    check(Apps::Detail::answerForZenity(options, 1, "Keep\n") == 1);
+};
+
+auto tZenityDuplicateLabels = test("Alert/zenityDuplicateLabelIsTheFirstExtra") = []
+{
+    auto options = withButtons({"Same", "Same", "Same"});
+
+    check(Apps::Detail::answerForZenity(options, 0, "") == 0);
+    check(Apps::Detail::answerForZenity(options, 1, "Same\n") == 1);
+};
+
+auto tKdialogOne = test("Alert/kdialogOneButtonIsAMessageBox") = []
+{
+    auto options = withButtons({"Fine"});
+    auto arguments = Apps::Detail::kdialogAlertArguments(options);
+
+    check(arguments.has_value());
+    check((*arguments)[0] == "--msgbox");
+    check(arguments->contains(std::string {"--ok-label"}));
+    check(arguments->back() == "Fine");
+    check(Apps::Detail::answerForKdialog(options, 0) == 0);
+};
+
+auto tKdialogThree = test("Alert/kdialogThreeButtonsPutTheCancelButtonLast") = []
+{
+    auto options = withButtons({"Cancel", "Save", "Don't Save"}, 1, 0);
+    options.icon = AlertIcon::warning;
+    auto arguments = *Apps::Detail::kdialogAlertArguments(options);
+
+    check(arguments[0] == "--warningyesnocancel");
+    check(arguments[arguments.size() - 5] == "Save");
+    check(arguments[arguments.size() - 3] == "Don't Save");
+    check(arguments.back() == "Cancel");
+
+    check(Apps::Detail::answerForKdialog(options, 0) == 1);
+    check(Apps::Detail::answerForKdialog(options, 1) == 2);
+    check(Apps::Detail::answerForKdialog(options, 2) == 0);
+    check(Apps::Detail::answerForKdialog(options, 255) == 0);
+};
+
+auto tKdialogTwo = test("Alert/kdialogTwoButtonsAreYesNo") = []
+{
+    auto options = withButtons({"Delete", "Keep"}, 1);
+    auto arguments = *Apps::Detail::kdialogAlertArguments(options);
+
+    check(arguments[0] == "--yesno");
+    check(arguments.contains(std::string {"--yes-label"}));
+    check(arguments.contains(std::string {"--no-label"}));
+    check(!arguments.contains(std::string {"--cancel-label"}));
+    check(Apps::Detail::answerForKdialog(options, 1) == 1);
+    check(Apps::Detail::answerForKdialog(options, -1) == 1);
+};
+
+auto tKdialogTooMany = test("Alert/kdialogCannotOfferFourButtons") = []
+{
+    auto options = withButtons({"One", "Two", "Three", "Four"});
+    check(!Apps::Detail::kdialogAlertArguments(options).has_value());
+};
+
+// Android: AlertDialog's three slots
+
+auto tAndroidOne = test("Alert/androidOneButtonIsPositive") = []
+{
+    auto plan = Apps::Detail::planAndroidDialog(withButtons({}));
+
+    check(!plan.usesList);
+    check(plan.positive == 0 && plan.negative == -1 && plan.neutral == -1);
+};
+
+auto tAndroidCancelIsNegative = test("Alert/androidCancelButtonIsNegative") = []
+{
+    auto plan = Apps::Detail::planAndroidDialog(
+        Apps::Detail::resolveAlertOptions(saveChanges()));
+
+    check(plan.positive == 0 && plan.negative == 2 && plan.neutral == 1);
+};
+
+auto tAndroidWithoutCancel = test("Alert/androidWithoutCancelFillsInOrder") = []
+{
+    auto plan = Apps::Detail::planAndroidDialog(withButtons({"A", "B", "C"}));
+    check(plan.positive == 0 && plan.negative == 1 && plan.neutral == 2);
+
+    auto two = Apps::Detail::planAndroidDialog(withButtons({"A", "B"}, 1));
+    check(two.positive == 0 && two.negative == 1 && two.neutral == -1);
+};
+
+auto tAndroidFirstIsCancel =
+    test("Alert/androidFirstButtonAsCancelStaysPositive") = []
+{
+    auto plan = Apps::Detail::planAndroidDialog(withButtons({"Cancel", "Go"}, 1, 0));
+    check(plan.positive == 0 && plan.negative == 1 && plan.neutral == -1);
+};
+
+auto tAndroidList = test("Alert/androidMoreThanThreeButtonsAreAList") = []
+{
+    auto plan = Apps::Detail::planAndroidDialog(
+        withButtons({"One", "Two", "Three", "Four"}, 2, 3));
+
+    check(plan.usesList);
+    check(plan.positive == -1 && plan.negative == -1 && plan.neutral == -1);
 };
 
 // Answers

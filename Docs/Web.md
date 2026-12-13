@@ -935,6 +935,26 @@ eighth larger.
 The menu bar `setApplicationMenuBar` draws in the window on Linux is not drawn
 on the web yet: `eacp-ui`'s presenter is Linux's alone.
 
+## Alerts
+
+`Apps::showAlert` is a `<dialog>` element the page shows with `showModal()`
+(`Core/App/Alert-Web.cpp`), not `window.alert` or `window.confirm`: those
+block the browser's main thread, which is the loop's one thread, so nothing
+draws or answers while they are up, and they offer one or two fixed buttons.
+The dialog keeps the API's shape instead — asynchronous, any number of
+labelled buttons, the answer on the main thread — and the browser makes the
+rest of the page inert and moves the keys off the canvas while it is up. The
+title, message, an icon badge per `AlertIcon` and the buttons (the first on
+the right) are styled inline from one `<style>` the first alert adds, in the
+page's light or dark scheme. The default button has the focus, so Return
+presses it; Escape answers the cancel button and does nothing without one.
+Chrome lets a page refuse Escape only once without a click in between, so a
+second Escape closes the dialog anyway, and a dialog closed without a button
+answers unanswered (the cancel button, else the default). Open dialogs are
+removed when the app shuts down. Under node there is no document, so an alert
+is logged and answered unanswered, as headless is; `Apps/UI/AlertDemo` is the
+hand check in a page.
+
 ## Files
 
 An app's file system is Emscripten's in-memory one, and an app run under node
@@ -1004,8 +1024,6 @@ callers need no special case:
   finds nothing to claim.
 - **Clipboard**: the Linux clipboard with no backend installed: text reads
   empty and copies fail.
-- **Alerts**: the headless path; an alert is answered with its cancel button,
-  else its default one.
 - **File pickers** return `nullopt`, and `openWithSystem` and
   `revealInFileManager` return false.
 - **`openExternalURL`** opens a new tab in a page and does nothing under node.
@@ -1300,7 +1318,7 @@ yet been seen green on SwiftShader, so it stays out until it is.
 
 - **Graphics.** Windows, views, input, the GPU, text, UI and SVG are there,
   but no 2D `Context`, so of `Apps/GPU` only the examples with no 2D overlay
-  build, and `AlertDemo` does not build. No colour emoji or CJK face is
+  build. No colour emoji or CJK face is
   bundled, and the in-window menu bar is not drawn. No `Magnify` from a
   pinch (a view takes both fingers as touches and works it out), no
   gamepad rumble or player lights, and image cursors are the arrow. A view canvas is not clipped to
@@ -1318,10 +1336,10 @@ yet been seen green on SwiftShader, so it stays out until it is.
   device and queue. A canvas's `copyDrawable` works only with `setReadableDrawable`,
   and there is no `Buffer::readAsync` for an app without the nested pump.
 - **Roadmap.** In rough order: CSS cursors, the clipboard through the paste event and
-  `navigator.clipboard`, alerts as an in-page dialog, file pickers through
+  `navigator.clipboard`, file pickers through
   `<input type=file>` and downloads, a menu bar; `WebView` as an `<iframe>`
   with a `postMessage` bridge for `ScriptHost`; a Canvas2D `Context`
-  (`EACP_HAS_CONTEXT`), for `AlertDemo` and the `Apps/GPU` overlays; the camera
+  (`EACP_HAS_CONTEXT`), for the `Apps/GPU` overlays; the camera
   through `getUserMedia` (`EACP_HAS_CAPTURE`) and video through WebCodecs;
   threads beyond what `THREADS` gives (below). Servers, sockets, IPC, plugins and
   Core ML stay out for good.
@@ -1348,7 +1366,7 @@ yet been seen green on SwiftShader, so it stays out until it is.
   browser's main thread busy-wait rather than being kept off it; each app
   avoids both itself. A `WEB_THREADS` demo's twin does not get what
   `eacp_demo_target` or `res_embed_add` adds to the demo.
-- **Native surfaces of a page.** Clipboard, alerts, file pickers and opening
+- **Native surfaces of a page.** Clipboard, file pickers and opening
   files are the stubs above.
 - **Browsers.** Headless Chrome, through the `<app>Headless` entries, is the
   only browser anything has run in, beside node; Firefox and Safari are
