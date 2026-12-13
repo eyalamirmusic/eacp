@@ -56,8 +56,15 @@ private:
     // them may open the session.
     void startSessionIfNeeded(CMTime pts);
 
+    // The writer otherwise ends the file at a last frame's guessed duration,
+    // which an irregular capture rate stretches well past the recording.
+    void extendSessionEnd(CMTime end);
+    void endSession();
+
     Threads::Mutex sessionMutex;
     bool sessionStarted = false;
+    CMTime sessionEnd = kCMTimeInvalid;
+    CMTime frameDuration = kCMTimeInvalid;
 
     // The audio track's handles, which the encoder OUTLIVES: begin() publishes
     // them from the screen tier's capture callback and finish() drops them,
