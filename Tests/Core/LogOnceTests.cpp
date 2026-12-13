@@ -20,7 +20,7 @@ constexpr auto racingThreads = 16;
 template <typename Body>
 void raceOnThreads(int count, Body body)
 {
-    if constexpr (!eacp::Platform::hasThreads())
+    if (!eacp::Platform::hasThreads())
     {
         for (auto i = 0; i < count; ++i)
             body(i);

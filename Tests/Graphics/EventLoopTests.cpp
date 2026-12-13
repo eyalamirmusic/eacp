@@ -40,7 +40,7 @@ double measureWaitForLagAfterResolveMs()
 auto tWaitForReturnsOnResolve =
     test("EventLoop/waitFor/returnsOnResolveNotAFrameLater") = []
 {
-    if constexpr (!eacp::Platform::hasThreads())
+    if (!eacp::Platform::hasThreads())
         return;
 
     constexpr auto attempts = 11;

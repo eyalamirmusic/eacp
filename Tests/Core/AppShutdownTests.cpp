@@ -16,7 +16,7 @@ using Log = std::vector<std::string>;
 
 // The cases that start threads or the ShutdownHarness child, neither of which
 // the web has.
-constexpr bool hasThreadsAndProcesses()
+bool hasThreadsAndProcesses()
 {
     return eacp::Platform::hasThreads();
 }
@@ -164,7 +164,7 @@ auto tAppScopedDestroyedBeforeTheNextCallback =
 auto tRegistrationIsThreadSafe =
     test("AppShutdown/callbacksAddedFromManyThreadsAllRunOnce") = []
 {
-    if constexpr (!hasThreadsAndProcesses())
+    if (!hasThreadsAndProcesses())
         return;
 
     startEmpty();
@@ -196,7 +196,7 @@ auto tRegistrationIsThreadSafe =
 auto tRegistrationWhileRunningIsSafe =
     test("AppShutdown/callbacksAddedFromAThreadWhileTheyRunAreKept") = []
 {
-    if constexpr (!hasThreadsAndProcesses())
+    if (!hasThreadsAndProcesses())
         return;
 
     startEmpty();
@@ -284,7 +284,7 @@ auto tSharedPoolRegistersItsStop =
 auto tLaunchRegistersItsJoin =
     test("AppShutdown/launchRegistersItsJoinAgainAfterEachPass") = []
 {
-    if constexpr (!hasThreadsAndProcesses())
+    if (!hasThreadsAndProcesses())
         return;
 
     startEmpty();
@@ -308,7 +308,7 @@ auto tLaunchRegistersItsJoin =
 auto tNormalCallbacksCanUseThePool =
     test("AppShutdown/normalCallbacksCanStillUseThePoolAndLaunch") = []
 {
-    if constexpr (!hasThreadsAndProcesses())
+    if (!hasThreadsAndProcesses())
         return;
 
     startEmpty();
@@ -338,7 +338,7 @@ auto tNormalCallbacksCanUseThePool =
 auto tPoolTaskLaunchingDuringTheStopIsJoined =
     test("AppShutdown/aThreadAPoolTaskLaunchesWhileThePoolStopsIsJoined") = []
 {
-    if constexpr (!hasThreadsAndProcesses())
+    if (!hasThreadsAndProcesses())
         return;
 
     startEmpty();
@@ -381,7 +381,7 @@ std::string harnessOutput(const std::string& mode)
 auto tRunShutsDownInOrder =
     test("AppShutdown/runDestroysTheAppThenRunsCallbacksThenJoinsThreads") = []
 {
-    if constexpr (!hasThreadsAndProcesses())
+    if (!hasThreadsAndProcesses())
         return;
 
     check(harnessOutput("order")
@@ -400,7 +400,7 @@ auto tRunShutsDownInOrder =
 auto tRestartStopsThePoolAndJoinsThreads =
     test("AppShutdown/restartStopsThePoolAndJoinsLaunchedThreads") = []
 {
-    if constexpr (!hasThreadsAndProcesses())
+    if (!hasThreadsAndProcesses())
         return;
 
     check(harnessOutput("threadedRestart")
@@ -416,7 +416,7 @@ auto tRestartStopsThePoolAndJoinsThreads =
 auto tRestartRunsTheCallbacks =
     test("AppShutdown/restartRunsTheFirstAppsCallbacksBeforeTheSecondStarts") = []
 {
-    if constexpr (!hasThreadsAndProcesses())
+    if (!hasThreadsAndProcesses())
         return;
 
     check(harnessOutput("restart")
@@ -431,7 +431,7 @@ auto tRestartRunsTheCallbacks =
 
 auto tSecondRunStartsFresh = test("AppShutdown/eachRunRunsOnlyItsOwnCallbacks") = []
 {
-    if constexpr (!hasThreadsAndProcesses())
+    if (!hasThreadsAndProcesses())
         return;
 
     check(harnessOutput("twice")
@@ -448,7 +448,7 @@ auto tSecondRunStartsFresh = test("AppShutdown/eachRunRunsOnlyItsOwnCallbacks") 
 auto tDetachRunsTheCallbacks =
     test("AppShutdown/detachCurrentThreadAsMainRunsTheCallbacks") = []
 {
-    if constexpr (!hasThreadsAndProcesses())
+    if (!hasThreadsAndProcesses())
         return;
 
     check(harnessOutput("detach")
@@ -511,7 +511,7 @@ bool appLeavesACallAfterThatFires()
 auto tRunDropsPendingCallAfters =
     test("AppShutdown/runDropsTheCallAftersItLeft") = []
 {
-    if constexpr (hasThreadsAndProcesses())
+    if (hasThreadsAndProcesses())
         check(harnessOutput("callAfter") == "callAfter fired: no\n");
     else
         check(!runLeavesACallAfterThatFires());
@@ -520,7 +520,7 @@ auto tRunDropsPendingCallAfters =
 auto tRunTDropsPendingCallAfters =
     test("AppShutdown/runOfAnAppDropsTheCallAftersItLeft") = []
 {
-    if constexpr (hasThreadsAndProcesses())
+    if (hasThreadsAndProcesses())
         check(harnessOutput("appCallAfter") == "callAfter fired: no\n");
     else
         check(!appLeavesACallAfterThatFires());

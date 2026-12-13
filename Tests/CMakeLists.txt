@@ -213,6 +213,35 @@ if (EMSCRIPTEN)
     # The app data directory, kept in IndexedDB across a reload of the page.
     eacp_web_add_example_tests(PersistentStorageHarness)
 
+    # The thread modes from one eacp-core. A THREADS page is served
+    # cross-origin isolated (Launch.mjs --isolated), for SharedArrayBuffer.
+    eacp_web_add_example_tests(WebNoThreadsHarness)
+
+    if (TARGET WebThreadsHarness)
+        set(names WebThreadsHarness)
+        set(modes node)
+
+        if (EACP_WEB_CHROME)
+            list(APPEND names WebThreadsHarnessHeadless)
+            list(APPEND modes headless)
+        endif ()
+
+        foreach (name mode IN ZIP_LISTS names modes)
+            eacp_web_launch_command(command WebThreadsHarness ${mode})
+            add_test(NAME ${name}
+                    COMMAND ${command}
+                    WORKING_DIRECTORY "$<TARGET_FILE_DIR:WebThreadsHarness>")
+            set_tests_properties(${name} PROPERTIES
+                    FAIL_REGULAR_EXPRESSION "Aborted;aborted:;Assertion failed;FAIL"
+                    TIMEOUT 60)
+        endforeach ()
+    endif ()
+
+    # A WEB_THREADS demo's threaded twin, run as its Gallery copy is below.
+    if (TARGET ParallelFractalThreads)
+        eacp_web_add_app_tests(ParallelFractalThreads RUN_FOR 3)
+    endif ()
+
     # Every windowed demo of the web's Gallery, in headless Chrome alone: run
     # for three seconds, it must report no error and present a frame of more
     # than one colour (eacp_web_add_app_tests RUN_FOR). A demo added to the

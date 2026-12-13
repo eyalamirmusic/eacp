@@ -472,7 +472,7 @@ auto tNeverBeforeReturn = test("Alert/showAlertReturnsBeforeAnythingIsShown") = 
 auto tPresenterOnMainThread =
     test("Alert/aWorkerThreadsAlertIsShownOnTheMainThread") = []
 {
-    if constexpr (!Platform::hasThreads())
+    if (!Platform::hasThreads())
         return;
 
     auto presentedOnMain = std::atomic<int> {-1};
@@ -508,7 +508,7 @@ auto tPresenterOnMainThread =
 auto tWorkerAnswerReachesMain =
     test("Alert/aPresenterAnsweringFromAWorkerIsHeardOnTheMainThread") = []
 {
-    if constexpr (!Platform::hasThreads())
+    if (!Platform::hasThreads())
         return;
 
     auto answeredOnMain = std::atomic<int> {-1};
@@ -675,7 +675,7 @@ auto tHeadlessOutOfRange = test("Alert/headlessOutOfRangeDefaultIsTheFirst") = [
 
 auto tHeadlessOnMainThread = test("Alert/headlessAnswerIsOnTheMainThread") = []
 {
-    if constexpr (!Platform::hasThreads())
+    if (!Platform::hasThreads())
         return;
 
     auto answeredOnMain = std::atomic<int> {-1};
@@ -786,7 +786,7 @@ auto tNoLoop = test("Alert/withNoEventLoopRunningItIsAnsweredAtOnce") = []
 auto tWorkerNoLoop =
     test("Alert/aWorkersAlertWithNoLoopRunningIsAnsweredOnTheWorker") = []
 {
-    if constexpr (!Platform::hasThreads())
+    if (!Platform::hasThreads())
         return;
 
     if (Threads::isEventLoopRunning())
@@ -905,7 +905,7 @@ auto tDroppedAnswer =
 auto tGeneration =
     test("Alert/replacingThePresenterSparesTheAlertTheNewOneHolds") = []
 {
-    if constexpr (!Platform::hasThreads())
+    if (!Platform::hasThreads())
         return;
 
     auto first = Shown {};

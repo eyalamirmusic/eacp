@@ -601,7 +601,7 @@ ThreadPool& ThreadPool::shared()
 
 int ThreadPool::defaultThreadCount()
 {
-    if constexpr (!Platform::hasThreads())
+    if (!Platform::hasThreads())
         return 0;
 
     auto cores = hardwareConcurrency();

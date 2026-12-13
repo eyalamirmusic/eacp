@@ -8,6 +8,20 @@
 add_compile_options(-fwasm-exceptions)
 add_link_options(-fwasm-exceptions)
 
+# Atomics and bulk memory in every object, which is what -pthread turns on at
+# compile time, so one build of the libraries links into both one-thread and
+# -pthread executables (THREADS on eacp_web_executable): wasm-ld refuses a
+# shared-memory link with any object compiled without them, while a one-thread
+# link takes them, atomics on unshared memory being valid wasm.
+option(EACP_WEB_ATOMICS "Compile the web build with atomics, for THREADS apps" ON)
+
+if (EACP_WEB_ATOMICS)
+    add_compile_options(-matomics -mbulk-memory)
+endif ()
+
+set(EACP_WEB_PTHREAD_POOL_SIZE 4 CACHE STRING
+        "Workers a THREADS web executable starts with (-sPTHREAD_POOL_SIZE)")
+
 # A browser-capable executable's wasm embedded in its .js (-sSINGLE_FILE=1), so
 # its page, and the gallery, run from a file:// URL with no server. OFF keeps
 # the .wasm beside the .js, which a page can fetch only over http.
@@ -218,6 +232,12 @@ function(eacp_web_launch_command out_var target mode)
         list(APPEND command --webgpu)
     endif ()
 
+    get_target_property(threads ${target} EACP_WEB_THREADS)
+
+    if (NOT mode STREQUAL "node" AND threads)
+        list(APPEND command --isolated)
+    endif ()
+
     if (LAUNCH_RUN_FOR)
         list(APPEND command --run-for ${LAUNCH_RUN_FOR})
     endif ()
@@ -395,9 +415,27 @@ endfunction()
 # NESTED_PUMP links eacp-core-nested-pump, and with it JSPI, so blocking code
 # written for the other platforms - httpRequest, OnlineResource::fetch, a
 # runEventLoopFor in main() - runs unchanged, on an engine that has JSPI only.
+#
+# THREADS links eacp-web-threads, and with it -pthread: Thread and ThreadPool
+# get real threads, and a worker's callAsync reaches the main thread. Such an
+# executable needs SharedArrayBuffer (a page served cross-origin isolated), so
+# its wasm is never embedded in its .js, its <app>-run serves it with the
+# COOP/COEP headers (Launch.mjs --isolated), and web-gallery, a folder for any
+# static host, leaves it out.
 function(eacp_web_executable target)
-    cmake_parse_arguments(WEB "NODE_FILESYSTEM;NESTED_PUMP;CONSOLE;NO_GALLERY"
+    cmake_parse_arguments(WEB
+            "NODE_FILESYSTEM;NESTED_PUMP;CONSOLE;NO_GALLERY;THREADS"
             "COMPANION;DESCRIPTION" "ARGUMENTS" ${ARGN})
+
+    if (WEB_THREADS)
+        if (NOT EACP_WEB_ATOMICS)
+            message(FATAL_ERROR "eacp: ${target} is THREADS, which needs "
+                    "EACP_WEB_ATOMICS on")
+        endif ()
+
+        target_link_libraries(${target} PRIVATE eacp-web-threads)
+        set_target_properties(${target} PROPERTIES EACP_WEB_THREADS TRUE)
+    endif ()
 
     if (WEB_NESTED_PUMP)
         target_link_libraries(${target} PRIVATE eacp-core-nested-pump)
@@ -422,7 +460,7 @@ function(eacp_web_executable target)
     set_property(TARGET ${target} APPEND PROPERTY
             LINK_DEPENDS "${EACP_WEB_PERSISTENT_STORAGE}")
 
-    if (EACP_WEB_SINGLE_FILE)
+    if (EACP_WEB_SINGLE_FILE AND NOT WEB_THREADS)
         target_link_options(${target} PRIVATE -sSINGLE_FILE=1)
     endif ()
 
@@ -452,7 +490,7 @@ function(eacp_web_executable target)
     cmake_language(EVAL CODE "cmake_language(DEFER ${defer_directory} \
 CALL eacp_web_finish_app [==[${target}]==])")
 
-    if (NOT WEB_NO_GALLERY)
+    if (NOT WEB_NO_GALLERY AND NOT WEB_THREADS)
         set_property(GLOBAL APPEND PROPERTY EACP_WEB_GALLERY_APPS ${target})
     endif ()
 endfunction()
@@ -460,8 +498,9 @@ endfunction()
 function(eacp_web_finish_app target)
     eacp_web_write_page(${target})
     get_target_property(companion ${target} EACP_WEB_COMPANION)
+    get_target_property(threads ${target} EACP_WEB_THREADS)
 
-    if (EACP_WEB_SINGLE_FILE AND NOT companion)
+    if (EACP_WEB_SINGLE_FILE AND NOT companion AND NOT threads)
         eacp_web_open_command(command
                 "$<TARGET_FILE_DIR:${target}>/$<TARGET_FILE_BASE_NAME:${target}>.html")
     else ()
@@ -524,11 +563,11 @@ function(eacp_web_json_bool out_var value)
 endfunction()
 
 # The app's settings as one JSON object, {name, page, script, description,
-# webgpu, jspi, console, singleFile, companion, arguments, demos}, with page and
-# script after <prefix>: what its page is written with and what apps.json and
-# the gallery's index.html list. demos maps each demo of a gallery executable
-# (Apps/Gallery/Gallery.cmake) to its description, which the page shows when
-# its arguments pick one. With DEMO <name> the object is that demo's entry in
+# webgpu, jspi, console, threads, singleFile, companion, arguments, demos}, with
+# page and script after <prefix>: what its page is written with and what
+# apps.json and the gallery's index.html list. demos maps each demo of a gallery
+# executable (Apps/Gallery/Gallery.cmake) to its description, which the page
+# shows when its arguments pick one. With DEMO <name> the object is that demo's entry in
 # the list instead: its name and description, and the gallery's page with
 # ?arg=--demo&arg=<name>.
 function(eacp_web_app_json out_var app prefix)
@@ -538,6 +577,7 @@ function(eacp_web_app_json out_var app prefix)
     get_target_property(arguments ${app} EACP_WEB_LAUNCH_ARGUMENTS)
     get_target_property(nested_pump ${app} EACP_WEB_NESTED_PUMP)
     get_target_property(console ${app} EACP_WEB_CONSOLE)
+    get_target_property(threads ${app} EACP_WEB_THREADS)
     eacp_web_links_target(webgpu ${app} eacp-gpu)
 
     if (NOT console)
@@ -604,12 +644,19 @@ function(eacp_web_app_json out_var app prefix)
     eacp_web_json_bool(webgpu "${webgpu}")
     eacp_web_json_bool(jspi "${nested_pump}")
     eacp_web_json_bool(console "${console}")
-    eacp_web_json_bool(single_file "${EACP_WEB_SINGLE_FILE}")
+    eacp_web_json_bool(threads "${threads}")
+    set(single_file OFF)
+
+    if (EACP_WEB_SINGLE_FILE AND NOT threads)
+        set(single_file ON)
+    endif ()
+
+    eacp_web_json_bool(single_file "${single_file}")
 
     set(${out_var} "{\"name\": ${name}, \"page\": ${page}, \"script\": ${script},
      \"description\": ${description},
      \"webgpu\": ${webgpu}, \"jspi\": ${jspi}, \"console\": ${console},
-     \"singleFile\": ${single_file},
+     \"threads\": ${threads}, \"singleFile\": ${single_file},
      \"companion\": ${companion}, \"arguments\": [${json_arguments}],
      \"demos\": {${json_demos}}}"
             PARENT_SCOPE)

@@ -131,6 +131,15 @@ eacp_add_demo(GPUComponents
         LINKS eacp-ui
         DESCRIPTION "Up to 64 GPUComponents animating, stacked, added and reparented.")
 
+# A ThreadPool fractal beside a spinner that stutters without threads; on the
+# web the Gallery's copy has none and ParallelFractalThreads (WEB_THREADS) has.
+eacp_add_demo(ParallelFractal
+        SOURCES ParallelFractal/Main.cpp
+        LINKS eacp-ui
+        WEB_THREADS
+        DISPLAY_NAME "Parallel Fractal"
+        DESCRIPTION "A fractal split across a thread pool, beside a spinner.")
+
 # A layout function rebuilt and reloaded on save under EACP_HOT_RELOAD, and
 # compiled into the app as it stands otherwise. It stays an app of its own: the
 # library it reloads belongs to one executable.

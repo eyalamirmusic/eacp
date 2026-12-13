@@ -16,13 +16,14 @@ platforms; `CLAUDE.md` indexes it.
 ## The stance
 
 The target is browser-first, and every decision follows from that. A program
-is a guest on the browser's own event loop rather than the owner of one: there
-is one thread, the page's, and eacp's loop is the browser's loop. Nothing is
-compiled with `-pthread`, which is what keeps the output deployable as plain
-static files. Threads on the web are workers sharing a `SharedArrayBuffer`,
-which a browser hands out only to a cross-origin isolated page, one served with
-the `Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy` headers;
-a build without threads needs no such headers and runs from any static host.
+is a guest on the browser's own event loop rather than the owner of one: by
+default there is one thread, the page's, and eacp's loop is the browser's
+loop. Threads are opt-in per executable (`THREADS`, see "Threads"), since
+threads on the web are workers sharing a `SharedArrayBuffer`, which a browser
+hands out only to a cross-origin isolated page, one served with the
+`Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy` headers; an
+executable without threads needs no such headers and runs from any static
+host. Either way the loop stays the main thread's.
 Networking is asynchronous first, on the runtime's own `fetch()` and
 `WebSocket`, because that is the only kind the platform has: the blocking
 calls exist, but only where an executable has been linked to suspend (below).
@@ -80,7 +81,14 @@ and every `CONSOLE` one into `ConsoleGallery`, which links the nested pump
 and so needs JSPI even for `Console` and `ZipDemo`, which do not block; each
 is run as `<gallery>.html?arg=--demo&arg=<demo>` ([Build.md](Build.md),
 "Example gallery"); a windowed `NESTED_PUMP` demo has no gallery on the web
-and is a configure error. An app joins the web
+and is a configure error. The Gallery is one-thread, so a `WEB_THREADS` demo
+is also built as `<demo>Threads`, an app of its own linked `THREADS` and left
+out of `web-gallery`: `ParallelFractal` (`Apps/UI`), a fractal split across a
+`ThreadPool` beside a spinner and a frame-time strip, whose panel says which
+mode it is in and how to run the other —
+`cmake --build build-web --target web-gallery-run` (pick ParallelFractal) for
+one thread, `cmake --build build-web --target ParallelFractalThreads-run` for
+threads. An app joins the web
 by being an `eacp_add_app`, the same call that makes it everywhere else, and
 on the web produces `<app>.js`, with the wasm inside it (or beside it as
 `<app>.wasm`, see `EACP_WEB_SINGLE_FILE` below); its CMake has no web branch:
@@ -92,14 +100,14 @@ target_link_libraries(HelloLoop PRIVATE eacp-core)
 ```
 
 Under Emscripten `eacp_add_app` calls `eacp_web_executable` itself, handing
-it the three keywords only that branch reads — `NESTED_PUMP`, `CONSOLE` and
-`COMPANION <script.mjs>` — while `DESCRIPTION` is a general one, kept on every
+it the four keywords only that branch reads — `NESTED_PUMP`, `CONSOLE`,
+`THREADS` and `COMPANION <script.mjs>` — while `DESCRIPTION` is a general one, kept on every
 platform as the target's `EACP_APP_DESCRIPTION` property, whose readers so far
 are the app's page and the gallery. A plain `add_executable`, which the test harnesses are, calls
 it directly.
 
 `eacp_web_executable(<target> [NODE_FILESYSTEM] [NESTED_PUMP] [CONSOLE]
-[NO_GALLERY] [DESCRIPTION <text>] [COMPANION <script.mjs>]
+[THREADS] [NO_GALLERY] [DESCRIPTION <text>] [COMPANION <script.mjs>]
 [ARGUMENTS <arg>...])` gives it the link options every
 web executable shares (`eacp_web_link_options`): `-sALLOW_MEMORY_GROWTH=1`, a
 1 MB stack (`-sSTACK_SIZE=1MB`) and `-sEXIT_RUNTIME=1`, so the runtime exits
@@ -108,7 +116,7 @@ as a `--post-js` (below, "Uncaught exceptions"). `NODE_FILESYSTEM` adds
 `-sNODERAWFS=1`, node's own file system under the program, which makes the
 executable node-only; the test suites link that way, an app does not, and
 gets `CMake/Web/PersistentStorage.js` as a `--pre-js` instead (see "Files"). Every
-other executable, harnesses included, is linked `-sSINGLE_FILE=1` while
+other executable but a `THREADS` one, harnesses included, is linked `-sSINGLE_FILE=1` while
 `EACP_WEB_SINGLE_FILE` is on (the default): the wasm is embedded in the `.js`
 as UTF-8 text (Emscripten's binary encoding: Teapot's debug `.js` is 13%
 larger than its `.js` and `.wasm` were, where base64 would add a third), so
@@ -121,7 +129,9 @@ the `.js`, which a page can fetch only over http. The node-only suites and
 keep their `.wasm` either way.
 `NESTED_PUMP` links `eacp-core-nested-pump` (see "The nested pump"), which is
 how an example that blocks in `main()` — `OnlineResourceDemo`, `Http`,
-`BasicHttp` — runs unchanged, at the price of needing JSPI.
+`BasicHttp` — runs unchanged, at the price of needing JSPI. `THREADS` links
+`eacp-web-threads` and `-pthread` (see "Threads"); it is a configure error
+with `EACP_WEB_ATOMICS` off.
 
 What else an app is follows from what it links, read once its links are all
 made (`eacp_web_links_target`, which walks `LINK_LIBRARIES` and
@@ -144,21 +154,25 @@ An executable that can run in a browser also gets one launcher target,
 in the default browser. It is `CMake/Web/Launch.mjs`, plain node with no
 packages. A single-file app with no `COMPANION` is opened as a `file://` URL
 (`open` mode) and the target returns at once: no server, and the output and
-exit code stay in the page. One with a companion, or any app with
-`EACP_WEB_SINGLE_FILE` off, goes through `browser` mode, which serves the
+exit code stay in the page. One with a companion, a `THREADS` one, or any
+app with `EACP_WEB_SINGLE_FILE` off, goes through `browser` mode, which serves the
 app's directory on a loopback port, opens the page from there and relays the
 page back to the terminal (below). The same script has a `node`
 mode, which runs the app under node, and a `headless` mode, which does what
 `browser` does in the headless Chrome named by `--chrome` (the ctest entries
 pass `EACP_WEB_CHROME`), failing with 124 if the app has not exited within
 120 s, and at once with no Chrome; `--run-for <seconds>` is for a windowed
-app that never exits instead (see "Testing"). No target runs those two; the app's ctest
+app that never exits instead (see "Testing"). `--isolated` adds
+`Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: require-corp` to every response, which a
+`THREADS` app needs; `eacp_web_launch_command` passes it to the browser modes
+of a target with `EACP_WEB_THREADS` set. No target runs those two; the app's ctest
 entries do (see "Testing"), and by hand, from the app's build directory, they
 are
 
 ```bash
 node CMake/Web/Launch.mjs node <app>.js [--companion <script.mjs>] [-- <args>...]
-node CMake/Web/Launch.mjs headless <app>.js --chrome <chrome> [-- <args>...]
+node CMake/Web/Launch.mjs headless <app>.js --chrome <chrome> [--isolated] [-- <args>...]
 node CMake/Web/Launch.mjs open <file.html>
 ```
 
@@ -201,8 +215,8 @@ HTML-escaped) and `@EACP_WEB_PAGE_CONFIG@` placeholders with
 `string(CONFIGURE ... @ONLY)`, which leaves JS's `${...}` alone, and writes
 the result with `file(GENERATE)` to `$<TARGET_FILE_DIR>`, so a multi-config
 generator gets one per configuration. The config is the JSON object `{name,
-page, script, description, webgpu, jspi, console, singleFile, companion,
-arguments}`,
+page, script, description, webgpu, jspi, console, threads, singleFile,
+companion, arguments, demos}` (`singleFile` false for a `threads` app),
 its strings escaping `<`, `>`, `&` and `$` as `\u` escapes so nothing filled
 in can close the `<script>` or read as a generator expression; `script` and
 `page` are generator expressions added after the escaping. The template is a
@@ -211,9 +225,10 @@ CSS inline, no bundler and no package; light and dark follow
 `prefers-color-scheme`.
 
 The page shows the app's name, description and badges (WebGPU, JSPI,
-console, a companion), checks what the app needs before loading it — WebGPU
-(`navigator.gpu`) for a `webgpu` app, JSPI (`WebAssembly.Suspending`) for a
-`jspi` one — and says so instead of loading when the browser lacks it, as it
+console, threads, a companion), checks what the app needs before loading it —
+WebGPU (`navigator.gpu`) for a `webgpu` app, JSPI (`WebAssembly.Suspending`)
+for a `jspi` one, `crossOriginIsolated` for a `threads` one, naming the two
+headers and `<app>-run` — and says so instead of loading when the browser lacks it, as it
 does when opened from `file://` with its `.wasm` in a file of its own
 (`singleFile` false), which it could not fetch. It then
 sets `Module` (`arguments`; `canvas`, a canvas filling the page under the
@@ -248,7 +263,8 @@ state on the one global `Module`, and `-sEXIT_RUNTIME=1` with `quit()` ends
 that runtime for good. A page is a fresh global and a restart is a reload.
 
 `eacp_web_executable` records every app it is given in the global property
-`EACP_WEB_GALLERY_APPS` (unless `NO_GALLERY`), and a call deferred to the end
+`EACP_WEB_GALLERY_APPS` (unless `NO_GALLERY`, or `THREADS`, since the folder
+is for any static host and those send no isolation headers), and a call deferred to the end
 of the top-level configure (`cmake_language(DEFER)` in `Web.cmake`) writes
 the manifest and the list page and adds two targets, neither part of `all`:
 
@@ -296,8 +312,12 @@ scheduler thread (`Threads/CallAfter.cpp` is not built there); a `Timer` is the
 page's `setInterval` with each tick queued the same way, one at a time: a tick
 already queued absorbs the intervals that pass before it runs, and one queued
 when the timer is destroyed does nothing (`Threads/Timer-Web.cpp`).
-`isMainThread()` is always true, and naming a thread, setting its priority and
-asking for realtime do nothing (`Threads/ThreadUtils-Web.cpp`).
+`isMainThread()` is always true in a one-thread executable and asks
+Emscripten for the main runtime thread in a `THREADS` one, and
+`assertMainThread()` asserts it; naming a thread, setting its priority and
+asking for realtime do nothing (`Threads/ThreadUtils-Web.cpp`). A worker's
+`callAsync`, `callAfter`, `quit()` and `stopEventLoop()` are handed to the
+main thread (see "Threads"), whose state the loop is.
 
 The interval and the timeout are the plain JS `setInterval` and `setTimeout`,
 not `emscripten_set_interval` and `emscripten_set_timeout`, because those hold
@@ -376,8 +396,8 @@ suspend. Every other way in — a DOM event, an animation frame (and so a
 timeout, a promise callback — runs on a stack of its own, where suspending
 throws a `SuspendError` that aborts the program. `eacpWebCanSuspend()` answers
 for the code running rather than for the executable: true from the start,
-false while `main()` is suspended (which is exactly when anything else can run,
-the page having one thread) and once it has returned (a `postRun` clears it).
+false while `main()` is suspended (which is exactly when anything else can run
+on the main thread) and once it has returned (a `postRun` clears it).
 `Threads::canWaitForEventLoop()` reports it. In a handler, a blocking call is
 refused and the handler carries on: `runFor` with a positive timeout prints
 once that the wait is skipped, drains what is queued and returns false;
@@ -426,9 +446,62 @@ Release build prints `uncaught exception` alone. `ThrowFromMainHarness`
 
 ## Threads
 
-`EACP_HAS_THREADS` is off on Emscripten and `Platform::hasThreads()` is its
-compile-time twin. Code that would start a thread asks it rather than
-`isWeb()`, so an opt-in threaded web build would change one answer:
+A web executable has one of two thread modes, picked at link time the way the
+nested pump is, from one `eacp-core`. `EACP_WEB_ATOMICS` (on by default)
+compiles every web object, dependencies included, with `-matomics
+-mbulk-memory`, and `eacp-core` carries the flags (and `-fwasm-exceptions`)
+as interface options for a consumer's own objects: `wasm-ld` refuses a
+shared-memory link with any object built without them, while a one-thread
+link takes them, atomics on unshared memory being valid wasm. `eacp-core`
+then defines the one-thread answers weakly
+(`Threads/WebThreadMode-NoThreads-Web.cpp`, behind
+`Threads/WebThreadMode-Web.h`), and `eacp-web-threads`
+(`Threads/WebThreadMode-Threads-Web.cpp`), an object library, replaces them
+and links `-pthread -sPTHREAD_POOL_SIZE=<EACP_WEB_PTHREAD_POOL_SIZE>`
+(default 4). An app opts in with `THREADS` on `eacp_add_app` or
+`eacp_web_executable`, which links it, sets the target's `EACP_WEB_THREADS`
+property, and is a configure error with `EACP_WEB_ATOMICS` off.
+
+`Platform::hasThreads()` is therefore not `constexpr`: on the web it returns
+`Platform::webHasThreads()`, which the link decides, and `Thread::start`,
+`launch`, `ThreadPool`, `BuildRunner` and `GPU::ShaderWarmUp` ask it at run
+time. Code that would start a thread asks it rather than `isWeb()`.
+
+A `THREADS` executable has real `Thread`s and pool threads, each an
+Emscripten pthread on a worker. The loop stays the main thread's: a worker's
+`callAsync`, `callAfter`, `quit()` and `stopEventLoop()` are handed to the
+main runtime thread through `emscripten_proxy_async` and run on a later turn
+of its loop. Under node, where workers do not keep the process alive, `run()`
+holds the main thread open with a referenced interval until the runtime
+exits. Its `SharedArrayBuffer` needs a cross-origin isolated page, so such an
+executable is never `-sSINGLE_FILE` (no `file://` page is isolated) and
+must be served over http with `Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: require-corp` (`<app>-run` and the ctest
+entries do, through `Launch.mjs --isolated`; the host page refuses to load
+it otherwise). Its limits, and what a `THREADS` app does about them:
+
+- Only `EACP_WEB_PTHREAD_POOL_SIZE` workers are started with the runtime, and
+  a browser's main thread cannot start another without yielding to its loop.
+  `ThreadPool::defaultThreadCount()` still follows `hardwareConcurrency()`,
+  so a pool, or `Thread`s, wanting more than the pool size can stall until
+  the main thread yields, or hang if it waits for them first. An app sizes
+  its pool to the prestarted workers instead: `eacp-web-threads` gives its
+  consumers the compile definition `EACP_WEB_PTHREAD_POOL_SIZE`, which
+  `ParallelFractal` takes as its pool's ceiling.
+- Blocking waits on the browser's main thread — `ThreadPool::waitUntilIdle`,
+  `Thread::join`, a mutex or condition variable another thread holds — are
+  allowed (Emscripten's `ALLOW_BLOCKING_ON_MAIN_THREAD` defaults to on and
+  eacp leaves it), but a browser's main thread cannot `Atomics.wait`, so they
+  busy-wait, with a one-time "Blocking on the main thread is very dangerous"
+  console warning in a build with assertions. While it spins the main thread
+  runs no proxied work and starts no worker, so a wait on either deadlocks. An
+  app never blocks the main thread: it waits through the loop
+  (`onMainThread`, `callAsync`) instead.
+- `EACP_HAS_THREADS` stays off for the whole web build, so `MutexTests`,
+  `ThreadTests`, `ThreadPoolTests` and the network's threaded paths are not
+  built for it, `THREADS` executables included.
+
+A one-thread executable, the default:
 
 - `Thread::start` prints once that the platform has no threads and runs
   nothing; the thread is never joinable and never realtime.
@@ -1120,7 +1193,14 @@ server needs, is not a dependency of the native tests.
 Last, `ThrowFromMainHarness` and `ThrowFromMainHarnessHeadless` run a
 `NESTED_PUMP` harness that throws out of `main()` from inside a nested pump,
 and pass on the `Aborted(uncaught exception: ...)` line within 20 s (see
-"Uncaught exceptions").
+"Uncaught exceptions"). `WebNoThreadsHarness` and `WebThreadsHarness` are one
+source (`Tests/Core/WebThreadModeHarness-Web.cpp`) linked against the same
+`eacp-core` in each thread mode, the second `THREADS`: the first checks that
+`Thread::start` refuses and `launch` falls back to the main loop, the second
+that a worker is not the main thread and that its `callAsync` and `callAfter`
+run on the main one. The threaded one (built only with `EACP_WEB_ATOMICS`
+on) is a node entry and `WebThreadsHarnessHeadless`, a page served
+`--isolated`.
 
 The GPU runs in the browser alone. `Compute`, `AsyncCompute` and
 `CpuCompute` are
@@ -1151,7 +1231,9 @@ that long). It still fails on an exit with a non-zero code and on the usual
 patterns, and on `page error: ` and `unhandled rejection: ` too. A run takes
 about 3.5 s; the 37 run in about 40 s at `-j 4` on an M4 Max. They prove that
 each demo starts, raises nothing and draws, not that it draws the right thing
-or that its input works.
+or that its input works. A `WEB_THREADS` demo's `THREADS` twin is run the
+same way, served `--isolated`: `ParallelFractalThreadsHeadless`, beside the
+Gallery's one-thread `ParallelFractalHeadless`.
 (the nested pump, no node file system) and registered by
 `eacp_web_discover_tests(GPUTests HEADLESS)`: its cases are listed through
 node as every suite's are, and each group is an entry running
@@ -1241,7 +1323,7 @@ yet been seen green on SwiftShader, so it stays out until it is.
   with a `postMessage` bridge for `ScriptHost`; a Canvas2D `Context`
   (`EACP_HAS_CONTEXT`), for `AlertDemo` and the `Apps/GPU` overlays; the camera
   through `getUserMedia` (`EACP_HAS_CAPTURE`) and video through WebCodecs;
-  opt-in threads (below). Servers, sockets, IPC, plugins and
+  threads beyond what `THREADS` gives (below). Servers, sockets, IPC, plugins and
   Core ML stay out for good.
 - **Known and left alone.** `TaskGroup::wait()` from a task can still return
   early when the group's remaining task is further up the same stack. The
@@ -1253,11 +1335,19 @@ yet been seen green on SwiftShader, so it stays out until it is.
   "Files"); the cache and temporary directories, and the rest of the file
   system, do not. Two tabs of one origin writing it at once are not
   reconciled, the last write-back wins. Persistence has run in Chrome alone,
-  and with threads not at all: a threaded build runs `preRun` on the main
-  thread only, and a worker's file calls are proxied to it, where the mount
-  is, but that is untried.
-- **Threads, opt-in.** A cross-origin isolated page could have them; the
-  target has no `-pthread` mode, and `EACP_HAS_THREADS` is simply off.
+  and in a `THREADS` executable not at all: a threaded build runs `preRun` on
+  the main thread only, and a worker's file calls are proxied to it, where the
+  mount is, but that is untried.
+- **Threads.** `THREADS` executables exist (see "Threads"), but
+  `EACP_HAS_THREADS` is still off for the web, so the thread, pool and mutex
+  suites and the network's threaded paths are not built there. `web-gallery`
+  is for static hosts, which cannot be made to send the isolation headers,
+  so it lists no `THREADS` app and its Gallery copy of a `WEB_THREADS` demo
+  is one-thread. `defaultThreadCount()` can ask for more threads than
+  `EACP_WEB_PTHREAD_POOL_SIZE` prestarts, and blocking waits on the
+  browser's main thread busy-wait rather than being kept off it; each app
+  avoids both itself. A `WEB_THREADS` demo's twin does not get what
+  `eacp_demo_target` or `res_embed_add` adds to the demo.
 - **Native surfaces of a page.** Clipboard, alerts, file pickers and opening
   files are the stubs above.
 - **Browsers.** Headless Chrome, through the `<app>Headless` entries, is the
