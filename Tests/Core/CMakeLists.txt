@@ -159,6 +159,7 @@ endif ()
 # are zenity and kdialog behind the file pickers (FilePicker-Linux.h).
 if (LINUX)
     list(APPEND core_test_sources
+            AlertTests-Linux.cpp
             FilePickerTests-Linux.cpp
             OpenUrlTests-Linux.cpp)
 endif ()
