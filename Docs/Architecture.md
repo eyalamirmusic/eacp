@@ -30,7 +30,11 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   normal callback destroys. One pass is the whole of eacp's shutdown: in
   `Apps::run` once the app is destroyed (also after `run(func)` and
   `runConsole`), in `restart()` between destroying the app and making the
-  next, and first in `detachCurrentThreadAsMain`. It runs on the main thread,
+  next, and first in `detachCurrentThreadAsMain`. Where the root loop never
+  returns (the web, and a headless app on iOS, whose `UIApplicationMain` holds
+  the process) the root loop's `quit()` runs the same steps,
+  `Detail::finishRootLoop()`, and exits with the return value; `stopEventLoop`
+  there still ends only a nested pump. The pass runs on the main thread,
   each callback once and the list then empty for the next app: every
   `ShutdownOrder::normal` callback, last-registered first, then the `last` ones
   the same way, a normal one added meanwhile — by a callback, a `last` one

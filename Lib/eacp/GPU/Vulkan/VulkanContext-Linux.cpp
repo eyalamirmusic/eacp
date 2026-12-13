@@ -8,6 +8,7 @@
 #include "../Codegen/UniformLayout.h"
 #include "../Spirv/SpirvCompiler.h"
 
+#include <eacp/Core/App/Shutdown.h>
 #include <eacp/Core/Platform/Platform.h>
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/ThreadUtils.h>
@@ -1685,7 +1686,33 @@ void VulkanContext::notifyWhenCompleted(std::uint64_t value, Callback done)
     pendingCompletions.add({value, std::move(done)});
 
     if (!completionPoll.has_value())
+    {
         completionPoll.emplace([this] { pollCompletions(); }, completionPollHz);
+        stopCompletionPollAtShutdown();
+    }
+}
+
+void VulkanContext::stopCompletionPollAtShutdown()
+{
+    if (completionPollStopRegistered)
+        return;
+
+    completionPollStopRegistered = true;
+
+    Apps::addShutdownCallback(
+        [weak = std::weak_ptr {lifetime}]
+        {
+            if (auto context = weak.lock())
+                (*context)->stopCompletionPoll();
+        });
+}
+
+// The app that waited on these is gone, so they are dropped unresolved.
+void VulkanContext::stopCompletionPoll()
+{
+    completionPollStopRegistered = false;
+    completionPoll.reset();
+    pendingCompletions.clear();
 }
 
 void VulkanContext::pollCompletions()

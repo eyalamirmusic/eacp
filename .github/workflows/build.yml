@@ -444,6 +444,15 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      # A fresh simulator takes minutes to boot on the runner; it boots
+      # alongside the build.
+      - name: Boot a simulator
+        run: |
+          udid=$(xcrun simctl list devices available --json | jq -r \
+            '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+
       - name: Configure
         run: >
           cmake -G Xcode -B build
@@ -456,6 +465,18 @@ jobs:
 
       - name: Build
         run: cmake --build build --config RelWithDebInfo -- -sdk iphonesimulator
+
+      # simctl launch does not relay the app's exit code, so the step reads
+      # NanoTest's summary line; a run that never exits hits the timeout.
+      - name: Test Video in the simulator
+        timeout-minutes: 20
+        run: |
+          xcrun simctl bootstatus "$SIMULATOR_UDID" -b
+          xcrun simctl install "$SIMULATOR_UDID" \
+            build/Tests/Video/RelWithDebInfo-iphonesimulator/VideoTests.app
+          xcrun simctl launch --console-pty "$SIMULATOR_UDID" com.eacp.videotests \
+            | tee video-tests.log
+          grep -Eq '^[0-9]+ passed, 0 failed' video-tests.log
 
   # The one Android build anything is checked against: the NDK it installs, the
   # toolchain file -DCMAKE_SYSTEM_NAME=Android alone selects, and HelloGPU,

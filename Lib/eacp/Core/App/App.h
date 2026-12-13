@@ -258,6 +258,10 @@ AppFactory makeAppFactory(Args&&... args)
 // it to the host's loop (in a dynamic library) or runs the loop with it and
 // tears the app down after.
 int runAppFactory(const AppFactory& createFunc);
+
+// What follows the root loop: the app destroyed, the shutdown pass, the
+// callAfter scheduler stopped. Returns the app's return value.
+int finishRootLoop();
 } // namespace Detail
 
 template <typename T, typename... Args>

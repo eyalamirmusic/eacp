@@ -778,7 +778,7 @@ than what it draws; both are on everywhere but the web:
 | `EACP_HAS_GPU` | `EACP_HAS_DRAW`, and Apple, Windows, Linux, Android or the web | `GPU`, `GPUWidgets`, `Sprites`, their tests, `Apps/GPU` and `Apps/Plugins` (not on Android or the web, which load no dynamic library) |
 | `EACP_HAS_TEXT` | `EACP_HAS_GPU`, and Apple, Windows, Linux, Android or the web | `Text`, `UI`, `SVG` (`SVGComponent`, its only renderer), their tests, `Apps/UI` (`SVGDocument` included), `Apps/SVG` and the GPU examples that draw glyphs |
 | `EACP_HAS_CONTEXT` | `EACP_HAS_DRAW`, and Apple or Windows | the platform's own 2D tier: `Graphics::Context`, `Font`, `TextMetrics`, `TextInput`, the retained layers and layer views, the image codecs (Android and Linux have those without the rest) — and so the examples that paint a 2D overlay, and `Apps/Graphics`'s 2D apps (the directory itself is added with `EACP_HAS_CONTEXT`, or with `EACP_HAS_TEXT` off Linux for its component apps, so on the web too) |
-| `EACP_HAS_CAPTURE` | `EACP_HAS_DRAW`, and Apple, Windows or Android | `Camera`, `CameraView`, their tests and `Apps/Camera`; `Video`, `VideoView` and theirs too but on Android, which has no decoder or encoder behind them (on iOS the Screen capture tier is unavailable, and like Camera's their tests are not built there) |
+| `EACP_HAS_CAPTURE` | `EACP_HAS_DRAW`, and Apple, Windows or Android | `Camera`, `CameraView`, their tests and `Apps/Camera`; `Video`, `VideoView` and theirs too but on Android, which has no decoder or encoder behind them (on iOS the Screen capture tier is unavailable, and Camera's tests are not built there; `VideoTests` is, as an app the simulator runs) |
 | `EACP_HAS_WEBVIEW` | `EACP_HAS_DRAW` and `EACP_BUILD_WEBVIEW`, and Apple or Windows; or `EACP_HAS_GPU` and `EACP_BUILD_WEBVIEW` on desktop Linux where the WebKit `EACP_LINUX_WEBVIEW_BACKEND` asks for is found | the native `WebView`: WKWebView, WebView2, and on Linux WebKitGTK 4.1 in a helper process embedded over XEmbed (`gtk`) or WPE WebKit presented through a `GPUView` child, with no input yet (`wpe`) |
 | `EACP_HAS_COREML` | `EACP_HAS_GPU`, and Apple | `eacp-ml`, the Core ML runner, `MLTests` and `Apps/ML` |
 | `EACP_HAS_THREADS` | not Emscripten | threads a body can run on: `MutexTests`, `ThreadTests` and `ThreadPoolTests` (`ThreadlessTests-Web.cpp` without), and in `Network` the worker-thread async calls, parallel chunk downloads and `OnlineResource`'s threaded fetch (the web's own asynchronous ones without) |
@@ -857,8 +857,10 @@ without it stops at configure time and says so.
 and a Clang lane that runs the graphics backend on lavapipe under a headless
 Weston and then under an Xvfb — all three build it and the WebKitGTK
 WebView, one has a device, a compositor and an X server to run them on — plus
-a fourth Linux lane for the WPE WebView, below), and builds iOS for the simulator
-and Android: an Ubuntu lane installs a pinned NDK with `sdkmanager`, configures
+a fourth Linux lane for the WPE WebView, below), builds iOS for the simulator
+and runs `VideoTests` in one (`xcrun simctl launch --console-pty`, which does
+not relay the exit code, so the step reads the summary line), and builds
+Android: an Ubuntu lane installs a pinned NDK with `sdkmanager`, configures
 against it with `-DCMAKE_SYSTEM_NAME=Android` and builds `HelloGPU` and
 `HelloNetwork` for `arm64-v8a`, which is every module an Android app links,
 the network backend included, then configures once
