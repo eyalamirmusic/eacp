@@ -26,4 +26,9 @@ Display primaryDisplay()
     // The output's integer scale; a surface may be told something finer.
     return {output->frame, output->frame, output->scale};
 }
+
+bool primaryPointerIsTouch()
+{
+    return false;
+}
 } // namespace eacp::Graphics

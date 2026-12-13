@@ -4,6 +4,7 @@
 
 #include "../Graphics/Keyboard-Android.h"
 #include "LinuxWindowSystem-Linux.h"
+#include "PointerTrackers.h"
 #include "../View/AndroidViewSurface-Android.h"
 
 #include <eacp/Core/Android/Jni.h>
@@ -29,40 +30,8 @@ namespace
 constexpr auto nanosecondsPerSecond = 1e9;
 constexpr auto insetsRefreshHz = 4;
 
-// The Linux backends' double-click rule, so a double tap counts the same.
-constexpr auto doubleTapIntervalSeconds = 0.4;
-constexpr auto doubleTapSlopPoints = 5.f;
-
 // Before the native window arrives.
 const auto androidInitialContentSize = Point {640.f, 400.f};
-
-// The count the first finger down earns, carried through to its release so the
-// mouse events made from it report the same one. Later fingers count 1.
-class TapCounter
-{
-public:
-    int began(int id, Point position, double time)
-    {
-        auto near = std::abs(position.x - lastPosition.x) <= doubleTapSlopPoints
-                    && std::abs(position.y - lastPosition.y) <= doubleTapSlopPoints;
-        auto soon = time - lastTime <= doubleTapIntervalSeconds;
-
-        count = (near && soon) ? count + 1 : 1;
-        lastTime = time;
-        lastPosition = position;
-        countedId = id;
-
-        return count;
-    }
-
-    int countFor(int id) const { return id == countedId ? count : 1; }
-
-private:
-    int count = 0;
-    int countedId = 0;
-    double lastTime = -doubleTapIntervalSeconds * 2.0;
-    Point lastPosition;
-};
 
 // The activity as the glue reports it, outliving any one Window: the native
 // window can arrive before the app has built one.

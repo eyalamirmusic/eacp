@@ -32,6 +32,22 @@ int PointerTracker::pressed(MouseButton button, uint32_t timeMilliseconds)
     return clickCount;
 }
 
+int TapCounter::began(int id, Point position, double timeSeconds)
+{
+    auto near =
+        std::abs(position.x - lastPosition.x) <= pointerDoubleClickSlopPoints
+        && std::abs(position.y - lastPosition.y) <= pointerDoubleClickSlopPoints;
+    auto soon = lastTime >= 0.0
+                && (timeSeconds - lastTime) * 1000.0 <= pointerDoubleClickIntervalMs;
+
+    count = (near && soon) ? count + 1 : 1;
+    lastTime = timeSeconds;
+    lastPosition = position;
+    countedId = id;
+
+    return count;
+}
+
 void WheelTracker::addDelta(Point delta)
 {
     this->delta.x += delta.x;

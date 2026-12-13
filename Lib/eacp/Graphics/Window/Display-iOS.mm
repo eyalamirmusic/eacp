@@ -21,4 +21,9 @@ Display primaryDisplay()
     // to the display, and are reported where a view can act on them.
     return {bounds, bounds, (float) screen.scale};
 }
+
+bool primaryPointerIsTouch()
+{
+    return true;
+}
 } // namespace eacp::Graphics

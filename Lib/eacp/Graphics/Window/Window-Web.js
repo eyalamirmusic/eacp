@@ -9,16 +9,18 @@
 addToLibrary({
   $EacpWebWindow__deps: ['$addOnExit', '$callUserCallback', '$withStackSave',
                          '$stringToUTF8OnStack', '$UTF8ToString',
-                         'eacp_web_window_pointer', 'eacp_web_window_wheel',
+                         'eacp_web_window_pointer', 'eacp_web_window_touch',
+                         'eacp_web_window_wheel',
                          'eacp_web_window_key', 'eacp_web_window_focus',
                          'eacp_web_window_resized', 'eacp_web_window_full_screen',
                          'eacp_web_window_scale_changed', 'eacp_web_frame'],
   $EacpWebWindow__postset: 'addOnExit(EacpWebWindow.releaseAll);',
   $EacpWebWindow: {
-    // id -> {canvas, owned, wrapper, display, buttons, pointer, last, views,
-    // nextView, origin, follow, stretched, release: [() => void]}, pointer being
-    // the pointerId holding the buttons, null while none is, and last what the
-    // seat's latest pointer event said: where, and which modifiers. wrapper is
+    // id -> {canvas, owned, wrapper, display, buttons, pointer, last, touches,
+    // views, nextView, origin, follow, stretched, release: [() => void]},
+    // pointer being the pointerId holding the buttons, null while none is, last
+    // what the seat's latest pointer event said: where, and which modifiers,
+    // and touches the fingers down (pointerId -> their latest event). wrapper is
     // the positioned <div> an owned canvas sits in, views the presenting views'
     // canvases (selector -> {canvas, x, y}, x and y in points from the window
     // canvas's top-left), origin where that top-left was when they were last
@@ -30,8 +32,15 @@ addToLibrary({
 
     scaleWatch: null,
 
+    // A fixed, invisible <div> padded by env(safe-area-inset-*), which is
+    // how a script reads those; made the first time they are asked for.
+    safeAreaProbe: null,
+
     // Pointer event kinds, in WebPointerEvent's order.
     ENTERED: 0, LEFT: 1, MOVED: 2, PRESSED: 3, RELEASED: 4,
+
+    // Touch phases, in TouchPhase's order.
+    TOUCH_BEGAN: 0, TOUCH_MOVED: 1, TOUCH_ENDED: 2, TOUCH_CANCELLED: 3,
 
     // DOM button index -> its bit in MouseEvent.buttons.
     buttonBits: [1, 4, 2, 8, 16],
@@ -67,13 +76,51 @@ addToLibrary({
       entry.last = {clientX: event.clientX, clientY: event.clientY,
                     shiftKey: event.shiftKey, ctrlKey: event.ctrlKey,
                     altKey: event.altKey, metaKey: event.metaKey,
-                    pointerId: event.pointerId, pointerType: event.pointerType};
+                    pointerId: event.pointerId};
       const [x, y] = EacpWebWindow.position(entry.canvas, event);
       const locked = document.pointerLockElement === entry.canvas ? 1 : 0;
       EacpWebWindow.call(() => _eacp_web_window_pointer(
           id, kind, x, y, button, EacpWebWindow.modifiers(event), event.timeStamp,
-          event.movementX || 0, event.movementY || 0, locked,
-          event.pointerType === 'touch' ? 1 : 0));
+          event.movementX || 0, event.movementY || 0, locked));
+    },
+
+    // A finger's contact is an ellipse whose width and height the DOM gives
+    // as diameters; its radius is their mean halved.
+    touch(id, entry, event, phase, firstFingerDown) {
+      const [x, y] = EacpWebWindow.position(entry.canvas, event);
+      const radius = ((event.width || 0) + (event.height || 0)) / 4;
+      EacpWebWindow.call(() => _eacp_web_window_touch(
+          id, phase, event.pointerId, x, y, event.pressure || 0, radius,
+          event.timeStamp, firstFingerDown ? 1 : 0));
+    },
+
+    // Every finger still down is cancelled where it was last, as a release
+    // the canvas will never see is for the seat.
+    cancelTouches(id, entry) {
+      const now = typeof performance !== 'undefined' ? performance.now() : 0;
+      for (const [pointerId, last] of [...entry.touches]) {
+        entry.touches.delete(pointerId);
+        EacpWebWindow.touch(id, entry, {...last, timeStamp: now},
+                            EacpWebWindow.TOUCH_CANCELLED, false);
+      }
+    },
+
+    // The page's safe-area insets (top, left, bottom, right), in CSS pixels.
+    viewportSafeArea() {
+      let probe = EacpWebWindow.safeAreaProbe;
+      if (!probe) {
+        probe = document.createElement('div');
+        probe.style.cssText =
+            'position: fixed; left: 0; top: 0; width: 0; height: 0;' +
+            'visibility: hidden; pointer-events: none;' +
+            'padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)' +
+            ' env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);';
+        (document.body || document.documentElement).appendChild(probe);
+        EacpWebWindow.safeAreaProbe = probe;
+      }
+      const style = getComputedStyle(probe);
+      return [style.paddingTop, style.paddingLeft, style.paddingBottom,
+              style.paddingRight].map(value => parseFloat(value) || 0);
     },
 
     // A pointer event carries every button held; only the first press and
@@ -107,11 +154,11 @@ addToLibrary({
           {...entry.last, timeStamp: now, movementX: 0, movementY: 0}, 0);
     },
 
-    // One pointer is the seat's, as on every other platform: the primary one
-    // (the mouse, the first finger down, a pen), and while it holds a press,
-    // that pointer alone. Other fingers press, move and release nothing.
+    // One pointer is the seat's, as on every other platform: the primary mouse
+    // or pen, and while it holds a press, that pointer alone. Fingers are
+    // touches of their own, as on iOS and Android, never the seat's.
     drivesSeat(entry, event) {
-      return event.isPrimary &&
+      return event.pointerType !== 'touch' && event.isPrimary &&
              (entry.pointer === null || entry.pointer === event.pointerId);
     },
 
@@ -164,10 +211,44 @@ addToLibrary({
           EacpWebWindow.syncButtons(id, entry, event, event.buttons & ~bit(event)));
       onPointer('pointercancel', event =>
           EacpWebWindow.syncButtons(id, entry, event, 0));
+
+      // Each finger down on the canvas is a touch until it lifts, captured
+      // (as a touch implicitly is) so it is followed off the canvas too.
+      const onTouch = (type, handler) => on(canvas, type, event => {
+        if (event.pointerType === 'touch') handler(event);
+      });
+      const remember = event => entry.touches.set(event.pointerId, {
+          clientX: event.clientX, clientY: event.clientY, pointerId: event.pointerId,
+          pressure: 0, width: event.width, height: event.height});
+      const endTouch = (event, phase) => {
+        if (!entry.touches.delete(event.pointerId)) return;
+        EacpWebWindow.touch(id, entry, event, phase, false);
+      };
+      const cancelTouches = () => EacpWebWindow.cancelTouches(id, entry);
+
+      onTouch('pointerdown', event => {
+        canvas.focus({preventScroll: true});
+        try { canvas.setPointerCapture(event.pointerId); } catch {}
+        const firstFingerDown = entry.touches.size === 0;
+        remember(event);
+        EacpWebWindow.touch(id, entry, event, EacpWebWindow.TOUCH_BEGAN,
+                            firstFingerDown);
+      });
+      onTouch('pointermove', event => {
+        if (!entry.touches.has(event.pointerId)) return;
+        remember(event);
+        EacpWebWindow.touch(id, entry, event, EacpWebWindow.TOUCH_MOVED, false);
+      });
+      onTouch('pointerup', event => endTouch(event, EacpWebWindow.TOUCH_ENDED));
+      onTouch('pointercancel', event =>
+          endTouch(event, EacpWebWindow.TOUCH_CANCELLED));
       // After a pointerup the buttons are already let go; before one, the
       // capture was taken away and the up will land elsewhere.
       on(canvas, 'lostpointercapture', event => {
         if (event.pointerId === entry.pointer) releaseHeld();
+        const last = entry.touches.get(event.pointerId);
+        if (last) endTouch({...last, timeStamp: event.timeStamp},
+                           EacpWebWindow.TOUCH_CANCELLED);
       });
       on(canvas, 'contextmenu', event => event.preventDefault());
       on(canvas, 'wheel', event => {
@@ -185,9 +266,14 @@ addToLibrary({
         releaseHeld();
         EacpWebWindow.call(() => _eacp_web_window_focus(id, 0));
       });
-      on(window, 'blur', releaseHeld);
+      on(window, 'blur', () => {
+        releaseHeld();
+        cancelTouches();
+      });
       on(document, 'visibilitychange', () => {
-        if (document.visibilityState === 'hidden') releaseHeld();
+        if (document.visibilityState !== 'hidden') return;
+        releaseHeld();
+        cancelTouches();
       });
       on(document, 'fullscreenchange', () => {
         const fullScreen =
@@ -306,6 +392,8 @@ addToLibrary({
       EacpWebWindow.windows.clear();
       for (const id of [...EacpWebWindow.frames.keys()]) EacpWebWindow.cancelFrame(id);
       EacpWebWindow.unwatchScale();
+      EacpWebWindow.safeAreaProbe?.remove();
+      EacpWebWindow.safeAreaProbe = null;
     },
 
     cancelFrame(id) {
@@ -349,9 +437,14 @@ addToLibrary({
     if (!canvas.id) canvas.id = 'eacp-canvas-' + id;
     if (!canvas.hasAttribute('tabindex')) canvas.tabIndex = 0;
     canvas.style.touchAction = 'none';
+    // A finger held still selects nothing and brings up no callout.
+    canvas.style.userSelect = 'none';
+    canvas.style.webkitUserSelect = 'none';
+    canvas.style.webkitTouchCallout = 'none';
 
     const entry = {canvas, owned, wrapper, display: canvas.style.display, buttons: 0,
-                   pointer: null, last: null, views: new Map(), nextView: 0,
+                   pointer: null, last: null, touches: new Map(), views: new Map(),
+                   nextView: 0,
                    origin: null, follow: null, stretched: null, release: []};
     EacpWebWindow.windows.set(id, entry);
     EacpWebWindow.listen(id, entry);
@@ -523,6 +616,29 @@ addToLibrary({
     const values = EacpWebWindow.hasDom() && typeof screen !== 'undefined'
         ? [screen.width, screen.height, innerWidth, innerHeight] : [0, 0, 0, 0];
     HEAPF64.set(values, metrics >> 3);
+  },
+
+  eacp_web_primary_pointer_is_coarse__deps: ['$EacpWebWindow'],
+  eacp_web_primary_pointer_is_coarse: () =>
+      EacpWebWindow.hasDom() && typeof matchMedia === 'function' &&
+      matchMedia('(pointer: coarse)').matches ? 1 : 0,
+
+  // Where the page's unsafe edges overlap the canvas: a canvas inset from the
+  // edge already clears some or all of them.
+  eacp_web_window_safe_area__deps: ['$EacpWebWindow'],
+  eacp_web_window_safe_area: (id, insets) => {
+    const canvas = EacpWebWindow.windows.get(id)?.canvas;
+    let values = [0, 0, 0, 0];
+    if (canvas && canvas.isConnected) {
+      const [top, left, bottom, right] = EacpWebWindow.viewportSafeArea();
+      const rect = canvas.getBoundingClientRect();
+      const viewport = document.documentElement;
+      values = [top - rect.top, left - rect.left,
+                rect.bottom - (viewport.clientHeight - bottom),
+                rect.right - (viewport.clientWidth - right)]
+          .map(value => Math.max(0, value));
+    }
+    HEAPF64.set(values, insets >> 3);
   },
 
   eacp_web_prefers_dark_scheme: () =>
