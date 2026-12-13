@@ -136,8 +136,8 @@ explains how a frame is built.
   function or object rebuilt on save and swapped into the running app
   ([`Docs/HotReload.md`](Docs/HotReload.md)).
 - **Networking** — an HTTP client with redirects, timeouts and resumable
-  downloads, an HTTP server, WebSocket client and server, TCP, IPC and RPC,
-  and a resource fetched once and revalidated on later runs.
+  downloads, an HTTP server, WebSocket client and server, TCP, UDP, IPC and
+  RPC, and a resource fetched once and revalidated on later runs.
 - **WebView** — the system web view with a typed page bridge generated from a
   schema.
 - **ML** — tensor graphs written out as a Core ML package and run on the CPU,
@@ -165,7 +165,7 @@ browser `<canvas>` with WebGPU.
 | Child processes | ✅ | ✅ | — | ✅ | ✅ | — |
 | Threads and thread pools | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | HTTP and WebSocket clients | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Servers, TCP, IPC, RPC | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Servers, TCP, UDP, IPC, RPC | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | Windows, views, input | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | 2D drawing, fonts, menus, tray | ✅ | ✅ | ✅ | — | — | — |
 | Game input | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -468,7 +468,7 @@ own — take `Network` without pulling in `GPU`.
 ```
 Lib/eacp/
   Core/       App lifecycle, threading, processes, plugins, files, maths
-  Network/    HTTP client and server, WebSocket, TCP, IPC, RPC
+  Network/    HTTP client and server, WebSocket, TCP, UDP, IPC, RPC
   Graphics/   Windows, views, input, menus, tray, 2D drawing
   GPU/        Metal / D3D12 / Vulkan / WebGPU, the shader EDSL and its CPU interpreter
   GPUWidgets/ GPU path rasterization and gradients

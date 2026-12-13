@@ -19,7 +19,7 @@ if (EACP_HAS_THREADS)
             OnlineResource/OnlineResource-Threaded.cpp)
 endif ()
 
-# Everything that opens a socket of its own: the servers, TCP and IPC.
+# Everything that opens a socket of its own: the servers, TCP, UDP and IPC.
 if (EACP_HAS_SOCKETS)
     target_sources(eacp-network PRIVATE
             HTTPServer/HttpServer.cpp
@@ -32,6 +32,8 @@ if (EACP_HAS_SOCKETS)
             IPC/Names.cpp
             TCP/Connection.cpp
             TCP/Listener.cpp
+            UDP/AsyncSocket.cpp
+            UDP/Socket.cpp
             WebSocket/Server.cpp)
 endif ()
 
@@ -56,6 +58,7 @@ if (APPLE)
             IPC/Channel-Posix.cpp
             IPC/Lock-Posix.cpp
             TCP/Connection-Posix.cpp
+            UDP/Socket-Posix.cpp
             WebSocket/WebSocket.mm)
     target_link_libraries(eacp-network PRIVATE
             "-framework Foundation"
@@ -68,6 +71,7 @@ elseif (WIN32)
             IPC/Channel-Windows.cpp
             IPC/Lock-Windows.cpp
             TCP/Connection-Windows.cpp
+            UDP/Socket-Windows.cpp
             WebSocket/WebSocket-Windows.cpp)
     target_link_libraries(eacp-network PRIVATE winhttp ws2_32 advapi32)
 elseif (ANDROID)
@@ -78,6 +82,7 @@ elseif (ANDROID)
             IPC/Channel-Posix.cpp
             IPC/Lock-Posix.cpp
             TCP/Connection-Posix.cpp
+            UDP/Socket-Posix.cpp
             WebSocket/WebSocket-Android.cpp)
 elseif (EMSCRIPTEN)
     # Ahead of UNIX, which Emscripten also sets. The HTTP client is the
@@ -104,6 +109,7 @@ elseif (UNIX AND NOT APPLE)
             IPC/Channel-Posix.cpp
             IPC/Lock-Posix.cpp
             TCP/Connection-Posix.cpp
+            UDP/Socket-Posix.cpp
             WebSocket/WebSocket-Linux.cpp)
     find_package(CURL ${EACP_FIND_QUIET} REQUIRED)
     target_link_libraries(eacp-network PRIVATE CURL::libcurl)
