@@ -93,6 +93,30 @@ since assets live in the APK; `FilePath`'s data and cache roots are
 `getFilesDir()` and `getCacheDir()`. The application `Context` they need is
 `Jni::applicationContext()` (see [Build.md](Build.md)).
 
+## Alerts
+
+`Apps::showAlert` is an `AlertDialog` (`Core/App/Alert-Android.cpp`) in the
+`Theme.DeviceDefault.Dialog.Alert` theme over `Jni::activity`, its icon
+`ic_dialog_info` or, for a warning or an error, `ic_dialog_alert`. A
+NativeActivity has no Java code, so nothing can be posted to the UI thread
+and no listener implemented; the dialog is built and shown instead on a
+thread of eacp's own that prepares a `Looper` and runs it, as a Toast can be.
+Each button's `Message` (`AlertDialog.setButton`) and the dismissal's
+(`Dialog.setDismissMessage`) carry a `FutureTask` as their callback, so a
+second thread polls which ran: a click's message is handled before the
+dismissal it goes on to post, both on that `Looper`. That thread then quits
+the `Looper` and answers. The first button is positive, the cancel button,
+unless it is the first, negative, and the rest fill negative, then neutral
+(`Detail::planAndroidDialog`), so they read neutral, negative, positive from
+the left; more than three are a single-choice list under the dialog's
+message, the default one checked, with the platform's OK (the checked one)
+and, with a cancel button, Cancel. Back (and Escape on a keyboard) cancels
+only an alert with a cancel button, a touch outside never does, and the
+default button takes the focus for a keyboard's Return. A shutdown dismisses
+the dialog; an activity that goes while it is up (a recreate) leaves it
+unanswered, the window leaked with the activity. With no activity an alert
+is logged and answered unanswered.
+
 ## Apps, configuring and the Android Studio project
 
 `eacp_add_app` builds an example as an

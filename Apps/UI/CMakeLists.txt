@@ -67,6 +67,16 @@ eacp_add_demo(MenuBarDemo
         LINKS eacp-ui
         DESCRIPTION "An application menu bar whose items grey out and tick from state.")
 
+# Apps::showAlert: each icon, a cancel button, five buttons and one raised from
+# a worker thread, with the answer written beside them; the hand check of every
+# platform's dialog.
+eacp_add_demo(AlertDemo
+        SOURCES AlertDemo/Main.cpp
+        LINKS eacp-ui
+        DISPLAY_NAME "Alert Demo"
+        BUNDLE_ID "com.eacp.alertdemo"
+        DESCRIPTION "Every kind of alert, its buttons, and one raised from a worker thread.")
+
 # The OnlineResources registry as a list: DownloadAndPlay's clips, each with
 # whether it is on disk, a progress bar while one is fetched, and one button
 # that empties the folder both apps share (named in the source, so the demo's

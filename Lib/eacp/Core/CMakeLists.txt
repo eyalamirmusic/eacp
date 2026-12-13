@@ -148,7 +148,7 @@ elseif (WIN32)
 elseif (EMSCRIPTEN)
     # Ahead of UNIX, which Emscripten also sets.
     target_sources(eacp-core PRIVATE
-            App/Alert-Default.cpp
+            App/Alert-Web.cpp
             App/App-Web.cpp
             App/Clipboard-Web.cpp
             App/CommandLine-Default.cpp
@@ -209,7 +209,6 @@ elseif (EMSCRIPTEN)
     endif ()
 elseif (UNIX AND NOT APPLE)
     target_sources(eacp-core PRIVATE
-            App/Alert-Default.cpp
             App/CommandLine-Default.cpp
             App/LoginItem-Linux.cpp
             Platform/ScopedAutoReleasePool-Default.cpp
@@ -232,6 +231,7 @@ elseif (UNIX AND NOT APPLE)
         target_sources(eacp-core PRIVATE
                 Android/Jni-Android.cpp
                 Android/Permissions-Android.cpp
+                App/Alert-Android.cpp
                 App/App-Android.cpp
                 App/Clipboard-Android.cpp
                 App/FilePickerAsync-Default.cpp
@@ -243,6 +243,7 @@ elseif (UNIX AND NOT APPLE)
         target_link_libraries(eacp-core PUBLIC android log)
     else ()
         target_sources(eacp-core PRIVATE
+                App/Alert-Linux.cpp
                 App/App-Linux.cpp
                 App/Clipboard-Linux.cpp
                 App/FilePicker-Linux.cpp

@@ -1,67 +1,24 @@
 #include <eacp/Core/Threads/Thread.h>
-#include <eacp/Graphics/Graphics.h>
+#include <eacp/UI/UI.h>
 
 #include <Gallery/Demo.h>
 
-namespace AlertDemoDemo
-{
-using namespace eacp;
-using namespace Graphics;
+#include <optional>
+#include <string>
 
 // Apps::showAlert, one button per kind of alert: each icon, a choice with a
 // cancel button, more buttons than a message box has, one raised from a worker
 // thread, and two raised at once. The button pressed is written beside them,
 // so Return, Escape and the mouse can each be checked against what the options
-// asked for.
+// asked for, on every platform's dialog: NSAlert, a task dialog,
+// UIAlertController, zenity or kdialog, an AlertDialog and the page's <dialog>.
 
-struct Button final : View
+namespace AlertDemoDemo
 {
-    Button()
-    {
-        setHandlesMouseEvents(true);
-        setMouseCursor(MouseCursor::PointingHand);
-    }
+using namespace eacp;
 
-    void setText(std::string newText)
-    {
-        text = std::move(newText);
-        repaint();
-    }
-
-    void paint(Context& g) override
-    {
-        g.setColor(hovered ? Color::white(0.18f) : Color::white(0.11f));
-        g.fillRoundedRect(getLocalBounds(), 8.f);
-
-        g.setColor(Color::white(0.85f));
-        g.drawText(text, {14.f, getLocalBounds().h * 0.5f + 5.f}, font);
-    }
-
-    void mouseEntered(const MouseEvent&) override
-    {
-        hovered = true;
-        repaint();
-    }
-
-    void mouseExited(const MouseEvent&) override
-    {
-        hovered = false;
-        repaint();
-    }
-
-    void mouseUp(const MouseEvent& event) override
-    {
-        if (getLocalBounds().contains(event.pos))
-            onClick();
-    }
-
-    std::function<void()> onClick = [] {};
-
-    std::string text;
-    Font font {FontOptions().withName("Helvetica-Bold").withSize(13.f)};
-    bool hovered = false;
-};
-
+namespace
+{
 struct Demo
 {
     std::string label;
@@ -139,8 +96,8 @@ Vector<Demo> demos()
         {"Two in a row",
          alertOptions("One of two",
                       "Two alerts raised at once come up one after the other. Quit "
-                      "(Cmd+Q) while this one is up: both are answered with the "
-                      "cancel button, 0, and the app quits.",
+                      "while this one is up: both are answered with the cancel "
+                      "button, 0, and the app quits.",
                       AlertIcon::warning,
                       {"Keep", "Delete"},
                       1,
@@ -150,37 +107,44 @@ Vector<Demo> demos()
     };
 }
 
-struct AlertRoot final : View
+struct Content final : UI::Component
 {
-    AlertRoot()
+    Content()
     {
         for (auto& demo: all)
         {
-            auto& button = buttons.createNew();
-            button.setText(demo.label);
+            auto& button = buttons.createNew(demo.label);
             button.onClick = [this, &demo] { show(demo); };
-            addSubview(button);
+            addAndMakeVisible(button);
         }
+
+        answer.setFontSize(15.f);
+        addAndMakeVisible(answer);
+    }
+
+    void paint(UI::Graphics& g) override
+    {
+        g.fillAll(getHostTheme().get(UI::ThemeKeys::background));
     }
 
     void resized() override
     {
-        auto y = 24.f;
+        auto area = getLocalBounds().inset(24.f);
+        auto isNarrow = area.w < 560.f;
+        auto column = isNarrow ? area : area.removeFromLeft(240.f);
 
         for (auto& button: buttons)
         {
-            button->setBounds({28.f, y, 240.f, 36.f});
-            y += 46.f;
+            button->setBounds(column.removeFromTop(36.f));
+            column.removeFromTop(10.f);
         }
-    }
 
-    void paint(Context& g) override
-    {
-        g.setColor(Color {0.11f, 0.12f, 0.15f, 1.f});
-        g.fillRect(getLocalBounds());
+        if (isNarrow)
+            area = column;
+        else
+            area.removeFromLeft(24.f);
 
-        g.setColor(Color::white(0.92f));
-        g.drawText(lastAnswer, {300.f, 52.f}, answerFont);
+        answer.setBounds(area.removeFromTop(36.f));
     }
 
 private:
@@ -191,12 +155,11 @@ private:
             auto& names = demo.options.buttons;
             auto name = button < names.size() ? names[button] : std::string {"OK"};
 
-            lastAnswer =
-                Strings::format("{}: pressed {} ({})", demo.label, button, name);
-            repaint();
+            answer.setText(
+                Strings::format("{}: pressed {} ({})", demo.label, button, name));
         };
 
-        if (!demo.fromWorkerThread)
+        if (!demo.fromWorkerThread || !Platform::hasThreads())
         {
             for (auto shown = 0; shown < demo.count; ++shown)
                 Apps::showAlert(demo.options, onDismissed);
@@ -210,21 +173,24 @@ private:
     }
 
     Vector<Demo> all = demos();
-    OwnedVector<Button> buttons;
-    std::string lastAnswer = "Nothing pressed yet";
-    Font answerFont {FontOptions().withName("Helvetica").withSize(14.f)};
+    OwnedVector<UI::Button> buttons;
+    UI::Label answer {"Nothing pressed yet"};
 };
 
-WindowOptions windowOptions()
+Graphics::WindowOptions makeOptions()
 {
-    return {.title = "Alert Demo",
-            .width = 760,
-            .height = 420,
-            .backgroundColor = Color {0.11f, 0.12f, 0.15f, 1.f}};
+    return {.title = "Alert Demo", .width = 760, .height = 440};
 }
+
+struct App
+{
+    UI::HostFor<Content> host {{.fontPointSize = 13.f}};
+    Graphics::Window window {host, makeOptions()};
+};
+} // namespace
 } // namespace AlertDemoDemo
 
 EACP_DEMO(AlertDemo)
 {
-    return Graphics::runWindowedApp<AlertRoot>(windowOptions());
+    return eacp::Apps::run<App>();
 }

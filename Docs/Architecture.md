@@ -77,10 +77,30 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   (comctl32 v6 through shell32's manifest as an activation context,
   `MessageBoxW` only when the function cannot be found; the thread's other
   top-level windows are disabled while it is up), `UIAlertController` on iOS
-  (retried on later turns while nothing can present it). Nobody choosing — a
+  (retried on later turns while nothing can present it). Desktop Linux runs
+  the file pickers' tools as a child process waited for on a thread of its
+  own (`Alert-Linux.cpp`): zenity's `--info`/`--warning`/`--error` with the
+  first button as OK and the rest as extra buttons, else kdialog's
+  message/yes-no/yes-no-cancel boxes for up to three (laid out as
+  `planMessageBox` lays out `MessageBoxW`), each stopped at shutdown; neither
+  lets the default button be chosen. Android (`Alert-Android.cpp`) builds an
+  `AlertDialog` over `Jni::activity` on a thread of its own running a
+  `Looper`, since a NativeActivity has no Java code to run on the UI thread or
+  to implement a listener: each button and the dismissal get a `Message`
+  whose callback is a `FutureTask`, which a second thread polls, quitting the
+  `Looper` once the dialog is dismissed; positive, negative and neutral are
+  the first button, the cancel button and the rest
+  (`Detail::planAndroidDialog`), more than three a single-choice list under
+  the platform's OK and Cancel; the dialog is dismissed at shutdown and given
+  up unanswered when its activity goes. The web (`Alert-Web.cpp`) puts a
+  `<dialog>` in the page with `showModal()` rather than `window.confirm`,
+  which would block the loop's one thread and offers two fixed buttons: the
+  default button has the focus, Escape is the cancel button or nothing, and
+  the dialogs are removed at shutdown. Nobody choosing — a
   quit, a failed or dismissed dialog, an answer dropped unanswered (the last
-  copy of the answer going answers it), headless, Linux, Android and the web
-  (which never show one), a standalone app with no loop running (answered at once on
+  copy of the answer going answers it), headless, nothing to show it with
+  (Linux without zenity or kdialog, Android without an activity, the web under
+  node), a standalone app with no loop running (answered at once on
   the calling thread; `isEventLoopRunning` answers for the whole process) —
   answers `Detail::unansweredButton`: the cancel button, else the default.
   The platforms' id-to-button mappings are `Detail::` functions in
@@ -88,7 +108,8 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   dialog (and the headless answer) at each alert's turn, which is how
   `Tests/Core/AlertTests.cpp` and an app's own tests see and answer alerts;
   replacing it answers the alert the old one held as unanswered.
-  `Apps/Graphics/AlertDemo` is the hand check of the native dialogs.
+  `Apps/UI/AlertDemo` (component tier, so every platform builds it) is the
+  hand check of the native dialogs.
 
 ### Graphics/ - Rendering and UI
 

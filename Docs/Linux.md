@@ -81,7 +81,18 @@ codecs are there all the same: `Image/Image-Linux.cpp` decodes and encodes PNG
 and JPEG through stb_image and stb_image_write (`CMake/FindStb.cmake`, fetched
 by CPM), so `Image::decode`, `load`, `encode` and `save` behave as on the other
 platforms. `SVG` loses nothing to that: its one renderer on every platform is
-`SVGComponent`, and the recorded `Path` is what its path parser builds. Under `EACP_HEADLESS=1`, or with neither display server to
+`SVGComponent`, and the recorded `Path` is what its path parser builds.
+`Apps::showAlert` and the file pickers have no toolkit to draw a dialog with,
+so both run zenity (GTK) or, when it is not on `PATH`, kdialog (KDE) as a
+child process, waited for on a thread of their own so the loop keeps turning
+(`Core/App/Alert-Linux.cpp`, `FilePicker-Linux.cpp`). An alert is zenity's
+`--info`, `--warning` or `--error` by its icon, the first button as OK and the
+rest as `--extra-button`s (whose label zenity prints, the first button with it
+being the answer), or kdialog's message, yes/no or yes/no/cancel box with the
+alert's labels, so kdialog shows at most three buttons; neither tool lets the
+default button be chosen, Escape or the close box answers unanswered under
+zenity, and the child is stopped (SIGTERM) when the app shuts down. With
+neither tool an alert is logged and answered unanswered. Under `EACP_HEADLESS=1`, or with neither display server to
 reach, every window is built and never shown and every GPU test still runs on
 Mesa's lavapipe with no display server at all; the window and present tests run
 for real under a headless Weston, and again under an Xvfb for X11, which is
