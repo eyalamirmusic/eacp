@@ -8,6 +8,7 @@
 
 addToLibrary({
   $EacpWebWindow__deps: ['$addOnExit', '$callUserCallback', '$withStackSave',
+                         '$EacpWebClipboard',
                          '$stringToUTF8OnStack', '$UTF8ToString',
                          'eacp_web_window_pointer', 'eacp_web_window_touch',
                          'eacp_web_window_wheel',
@@ -17,7 +18,9 @@ addToLibrary({
   $EacpWebWindow__postset: 'addOnExit(EacpWebWindow.releaseAll);',
   $EacpWebWindow: {
     // id -> {canvas, owned, wrapper, display, buttons, pointer, last, touches,
-    // views, nextView, origin, follow, stretched, release: [() => void]},
+    // views, nextView, paste, origin, follow, stretched, release: [() => void]},
+    // paste being the Ctrl/Cmd+V keydown waiting for its paste event ({event,
+    // timer}), else null,
     // pointer being the pointerId holding the buttons, null while none is, last
     // what the seat's latest pointer event said: where, and which modifiers,
     // and touches the fingers down (pointerId -> their latest event). wrapper is
@@ -170,6 +173,42 @@ addToLibrary({
       if (kept) event.preventDefault();
     },
 
+    isPasteShortcut(event) {
+      return (event.key || '').toLowerCase() === 'v' && !event.altKey &&
+             (event.ctrlKey || event.metaKey);
+    },
+
+    // The clipboard reaches a page only in the paste event the browser fires
+    // as the default of Ctrl/Cmd+V, so that key waits for it, the page's
+    // default left alone: the paste fills the clipboard mirror, then the key
+    // goes in and finds it there. A browser that fires none gets the key a
+    // turn later, and the mirror as it was.
+    keyDown(id, entry, event) {
+      if (!EacpWebWindow.isPasteShortcut(event))
+        return EacpWebWindow.key(id, event, 1);
+      EacpWebWindow.sendPaste(id, entry);
+      entry.paste = {event, timer: setTimeout(() => EacpWebWindow.sendPaste(id, entry), 0)};
+    },
+
+    sendPaste(id, entry) {
+      const pending = EacpWebWindow.dropPaste(entry);
+      if (pending) EacpWebWindow.key(id, pending.event, 1);
+    },
+
+    dropPaste(entry) {
+      const pending = entry.paste;
+      entry.paste = null;
+      if (pending) clearTimeout(pending.timer);
+      return pending;
+    },
+
+    pasted(id, entry, event) {
+      if (!entry.paste) return;
+      event.preventDefault();
+      EacpWebClipboard.pasted(event);
+      EacpWebWindow.sendPaste(id, entry);
+    },
+
     listen(id, entry) {
       const canvas = entry.canvas;
       const on = (target, type, handler, options) => {
@@ -258,8 +297,10 @@ addToLibrary({
             id, x, y, event.deltaX, event.deltaY, event.deltaMode,
             EacpWebWindow.modifiers(event), event.timeStamp));
       }, {passive: false});
-      on(canvas, 'keydown', event => EacpWebWindow.key(id, event, 1));
+      on(canvas, 'keydown', event => EacpWebWindow.keyDown(id, entry, event));
       on(canvas, 'keyup', event => EacpWebWindow.key(id, event, 0));
+      on(document, 'paste', event => EacpWebWindow.pasted(id, entry, event));
+      entry.release.push(() => EacpWebWindow.dropPaste(entry));
       on(canvas, 'focus', () =>
           EacpWebWindow.call(() => _eacp_web_window_focus(id, 1)));
       on(canvas, 'blur', () => {
@@ -444,7 +485,7 @@ addToLibrary({
 
     const entry = {canvas, owned, wrapper, display: canvas.style.display, buttons: 0,
                    pointer: null, last: null, touches: new Map(), views: new Map(),
-                   nextView: 0,
+                   nextView: 0, paste: null,
                    origin: null, follow: null, stretched: null, release: []};
     EacpWebWindow.windows.set(id, entry);
     EacpWebWindow.listen(id, entry);

@@ -212,7 +212,8 @@ asynchronous calls are the way in. Networking is the browser's `fetch()` and
 `WebSocket`, with their rules (CORS, no custom WebSocket headers) and no
 servers or sockets of its own. Files live in an in-memory file system that
 does not survive a reload, a gamepad shows up once it has been pressed on the
-page, and there are no touch events, clipboard or native alerts yet, nor a few GPU features WebGPU lacks (occlusion queries,
+page, the clipboard is text only and reads what the page last saw copied or
+pasted, and there are no touch events or native alerts yet, nor a few GPU features WebGPU lacks (occlusion queries,
 timestamps, GPU mipmap generation); [`Docs/Web.md`](Docs/Web.md) is the full
 account, with what is still to come.
 
