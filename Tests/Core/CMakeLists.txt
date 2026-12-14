@@ -35,6 +35,9 @@ set(core_test_sources
         FixedSizeAnyTests.cpp
         FormatTests.cpp
         GeometryTests.cpp
+        # A Player stands in for the platform; the last case plays real taps,
+        # which only a Force Touch trackpad or an iPhone would feel.
+        HapticsTests.cpp
         HashTests.cpp
         LogOnceTests.cpp
         MathsTests.cpp

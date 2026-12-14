@@ -243,6 +243,9 @@ become U+FFFD, one per maximal subpart) and none failing:
   `Async`) — pickers; `chooseMediaAsync` — photos and videos (the photo
   library on iOS, a filtered file chooser elsewhere)
 - `Clipboard::copyText`, `copyFiles`, `getText`, `hasText` (`Clipboard.h`)
+- `Haptics::impact`, `selection`, `notify`, `transient`, `prepare`,
+  `isAvailable` (`Haptics.h`) — taps on an iPhone or a Force Touch trackpad,
+  a no-op elsewhere
 - `LoginItem.h` — launch at login
 
 ## Platform — `Core/Platform/Platform.h`
@@ -388,6 +391,18 @@ Built wherever `eacp-graphics` is (Linux and Android included, no
   `Image`
 - `isValidImageSize(width, height)` — both positive and `w * h * 4` fits an int
 - `resizeBilinear`, `warpAffineInverse`, `mirroredCrop` — OpenCV-exact resampling
+
+And in `Graphics/Image/ImageOrientation.h` (included by `Image.h`), the parts
+`Image::decode` uses to turn a photo upright, for pixels that came another way:
+
+- `ImageOrientation` — the EXIF Orientation values 1-8, named for the transform
+  that makes the stored pixels upright; `imageOrientationFromExif(value)`
+- `readJpegOrientation(data, size)` — a JPEG's EXIF Orientation tag, read in
+  portable C++ without decoding (`Image::readOrientation` asks the platform
+  codec, which on Apple also sees HEIC)
+- `applyOrientation(image, orientation)` — the upright image, an exact pixel
+  permutation; `swapsDimensions(orientation)` for the four that swap width and
+  height
 
 ## ea_data_structures (`EA::`, re-exported into `eacp`)
 

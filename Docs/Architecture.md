@@ -127,7 +127,7 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   readable with no security scope held; the save and folder choosers answer
   `nullopt`. Android and the web answer `nullopt`/nothing. Pickers on iOS are
   presented from `Detail::presentingController()` (`Presenting-iOS.h`, which
-  alerts use too) and answered through `EACPPickerAnswer`, the delegate that
+  alerts and the share sheet use too) and answered through `EACPPickerAnswer`, the delegate that
   also answers a sheet swiped away. `chooseMediaAsync(MediaPickerOptions)`
   picks images and/or videos: on iOS a `PHPickerViewController` (no
   photo-library permission), each item's file representation (the library's
@@ -136,6 +136,26 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   pick order once all are copied (`MediaPicker-iOS.mm`); everywhere else
   `chooseFilesAsync` filtered to `Detail::mediaFileOptions`' extensions
   (`MediaPicker-Default.cpp`). `Apps/UI/FilePickerDemo` is the hand check.
+- Haptics: `Haptics::impact`/`selection`/`notify`/`transient`/`play`
+  (`App/Haptics.h`) return at once from any thread and play on the main
+  thread, before returning when called there, with nothing to wait for;
+  `prepare()` warms the hardware ahead of a tap and `isAvailable()` answers at
+  run time. iOS (`Haptics-iOS.mm`) keeps one `UIImpactFeedbackGenerator` per
+  style, a `UISelectionFeedbackGenerator` and a
+  `UINotificationFeedbackGenerator`, made on the first tap, and plays a
+  transient through a `CHHapticEngine` (auto shutdown, restarted after a stop
+  or a server reset), falling back to the nearest impact
+  (`Detail::impactForTransient`) where it cannot; `isAvailable` is Core
+  Haptics' `supportsHaptics`, false on an iPad and in the simulator. No
+  Info.plist key or entitlement is needed. macOS (`Haptics-macOS.mm`) plays
+  each tap as one of `NSHapticFeedbackManager`'s three patterns
+  (`Detail::macPatternFor`), felt only through a Force Touch trackpad with a
+  finger on it; AppKit cannot say whether one is there, so `isAvailable` is
+  true. Windows, Linux, Android and the web compile `Haptics-Default.cpp`,
+  which is unavailable and plays nothing. `setPlayer` stands in for the
+  platform, which is how `Tests/Core/HapticsTests.cpp` sees each tap; the
+  mappings are `Detail::` functions in `Haptics.cpp` so every lane tests them.
+  `Apps/UI/HapticsDemo` is the hand check on a device.
 
 ### Graphics/ - Rendering and UI
 
@@ -866,6 +886,43 @@ case runs in about half a second or less.
 `Apps/ML/Projection` is the worked example, and the design record, decisions
 and measurements are under "Design record" in `Lib/eacp/ML/README.md`.
 
+## Share (`Lib/eacp/Share`)
+
+`eacp-share` (`EACP_HAS_DRAW`; links `eacp-graphics` for the anchor view) is
+`Share::shareAsync`, the system share sheet for files, a text and a URL, and
+`Share::saveToPhotosAsync`, an image or a video added to the user's photo
+library. A library of its own so only an app that shares links the Photos
+framework. Both are callable from any thread and answer on the main thread,
+once, on a later turn (`ShareResult`: `shared`, `cancelled`, `failed`,
+`unsupported`; `SaveToPhotosResult`: `saved`, `denied`, `failed`,
+`unsupported`), and `canShare()`/`canSaveToPhotos()` say beforehand what the
+platform can do. `Share.cpp` checks the arguments on every platform (nothing
+to share, a missing file, a photo file whose extension is neither an image's
+nor a video's: `failed`) and answers `failed` while headless, before any
+platform code is reached.
+
+- iOS: `UIActivityViewController` presented over the topmost view controller
+  of the foreground scene (`Core/App/Presenting-iOS.h`, shared with
+  `showAlert`), retried for up to five seconds while there is none. On iPad
+  the popover points at `ShareOptions::anchorView`/`anchorBounds`, or sits in
+  the middle of the window with no arrow when there is no anchor.
+- macOS: `NSSharingServicePicker` shown by the anchor (else the key window's
+  content view); `shared` comes from the chosen service's delegate, which
+  some services never call.
+- Both: Photos with `PHAccessLevelAddOnly`, asked on the first save, then a
+  `PHAssetCreationRequest` with the file as its photo or video resource.
+  The app's Info.plist must carry `NSPhotoLibraryAddUsageDescription`
+  (`eacp_add_plist_entries`, or `PLIST` on a demo): the system ends an app
+  that asks without one, so `canSaveToPhotos()` is false without it and the
+  save answers `unsupported`. A sandboxed macOS app also needs the
+  `com.apple.security.personal-information.photos-library` entitlement.
+- Windows, Linux, Android and the web: `Share-Default.cpp`, `canShare()` and
+  `canSaveToPhotos()` false, every call `unsupported`.
+
+`Tests/Share` (headless) covers the argument checks, the photo kinds and the
+async contract on every lane; `Apps/Video/ShareDemo` is the hand check of the
+sheet, the popover anchor and the photo library.
+
 ## Key Design Patterns
 
 - **Pimpl**: Platform-specific implementations hidden behind abstract interfaces
@@ -876,7 +933,8 @@ and measurements are under "Design record" in `Lib/eacp/ML/README.md`.
 ## Framework Dependencies
 
 macOS: Foundation, Cocoa, CoreVideo, CoreGraphics, CoreText, Metal,
-GameController, and for `eacp-ml` Core ML and Accelerate.
+GameController, for `eacp-ml` Core ML and Accelerate, and for `eacp-share`
+Photos (iOS too).
 iOS: the same with UIKit in place of Cocoa, plus PhotosUI and
 UniformTypeIdentifiers for the photo-library and document pickers.
 Windows: Direct2D, DirectWrite, D3D11/D3D12, DXGI, DirectComposition, WinHTTP.
