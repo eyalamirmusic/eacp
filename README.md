@@ -144,6 +144,8 @@ explains how a frame is built.
   GPU or Neural Engine ([`Lib/eacp/ML/README.md`](Lib/eacp/ML/README.md)).
 - **Camera and video** — capture devices and frames, screen capture, video
   encoding, and MP4 decoding behind a player the caller clocks.
+- **Sharing** — the system share sheet for files, text and links, and saving
+  an image or a video to the user's photo library, answered asynchronously.
 - **SIMD and maths** — image hot loops through
   [ESIMD](https://github.com/eyalamirmusic/ESIMD), and vector and matrix
   types packed exactly as the shader types they cross to the GPU as.
@@ -175,6 +177,7 @@ browser `<canvas>` with WebGPU.
 | WebView | ✅ | ✅ | ✅ | — | ✅ | — |
 | Camera | ✅ | ✅ | ✅ | ✅ | — | — |
 | Video | ✅ | ✅ | ✅ | — | — | — |
+| Share sheet, save to Photos | ✅ | — | ✅ | — | — | — |
 | ML through Core ML | ✅ | — | ✅ | — | — | — |
 
 Where there is no 2D tier, everything drawn through the GPU — the component
@@ -482,6 +485,7 @@ Lib/eacp/
   WebView/    System web view embedding
   Camera/     Capture devices and frames, plus a view to show them
   Video/      Screen capture, encoding and decoding, plus a view for playback
+  Share/      The system share sheet and saving to the photo library
 Apps/         Example applications, run from the Gallery
 Tests/        Unit tests
 Docs/         The build system and the Linux and web backends

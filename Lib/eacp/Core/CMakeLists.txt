@@ -102,6 +102,7 @@ if (APPLE)
                 App/Clipboard-iOS.mm
                 App/FilePickerAsync-Default.cpp
                 App/LoginItem-iOS.cpp
+                App/Presenting-iOS.mm
                 Process/Process-Default.cpp
                 Threads/EventLoop-iOS.mm
                 Utils/FilesOpen-Default.cpp)
