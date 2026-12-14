@@ -43,6 +43,13 @@ Apps::FilePickerOptions audioFile()
     return options;
 }
 
+Apps::FileSaveOptions untitledText()
+{
+    auto options = Apps::FileSaveOptions {};
+    options.suggestedName = "Untitled.txt";
+    return options;
+}
+
 // The single-path choosers' answer as a list, so every button reports alike.
 Apps::FileChosenCallback asList(Answer answer)
 {
@@ -83,10 +90,7 @@ Vector<Demo> demos()
          { Apps::chooseDirectoryAsync({}, asList(std::move(answer))); }},
         {"Save as",
          [](Answer answer)
-         {
-             Apps::chooseSaveFileAsync({.suggestedName = "Untitled.txt"},
-                                       asList(std::move(answer)));
-         }},
+         { Apps::chooseSaveFileAsync(untitledText(), asList(std::move(answer))); }},
     };
 }
 
