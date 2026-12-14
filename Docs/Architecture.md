@@ -840,6 +840,48 @@ case runs in about half a second or less.
 `Apps/ML/Projection` is the worked example, and the design record, decisions
 and measurements are under "Design record" in `Lib/eacp/ML/README.md`.
 
+## Vision (`Lib/eacp/Vision`)
+
+`eacp-vision` (every platform with `EACP_HAS_DRAW`; links `eacp-graphics`, and
+`eacp-camera` where capture exists) is hand pose, `Vision/HandPose.h`,
+namespace `eacp::Vision`. `detectHands(Image, HandPoseOptions)` blocks for one
+detection on any thread; `HandPoseDetector` takes a `Cameras::CameraFrame`
+(from inside the camera's frame callback: on Apple its `CVPixelBuffer` is
+retained, not copied) or a `Graphics::Image` (shared, not copied), runs the
+detection as a `PoolTask` on `ThreadPool::shared()`, and delivers
+`onResult` on the main thread. One detection is in flight at a time: a frame
+offered before the last result was delivered is dropped and `process`
+returns false, so a camera faster than the detector costs only the skipped
+frames. The detector is built and destroyed on the main thread; a result still
+in flight when it goes is dropped.
+
+A `HandPoseResult` holds each `Hand`'s `Chirality`, overall confidence and 21
+`HandJointPoint`s (position and confidence, 0 for a joint the backend did not
+place, whose position is then (0, 0)), plus the upright image size and the
+frame's timestamp. Positions are normalized 0..1 with the origin at the
+top-left and y down, in the frame turned upright by its `rotationDegrees`
+(`toUpright`, the clockwise turn `CameraView` draws) and never mirrored: a
+mirrored preview draws `Hand::mirrored()`, which flips x and keeps the
+chirality. `HandJoint` is in MediaPipe Hands' landmark order, so its value is
+the MediaPipe index, `getMediaPipeName` gives the `HandLandmark` name and
+`getHandConnections()` is `HAND_CONNECTIONS` in its order. Vision's names
+differ in two ways: the thumb's MCP is `ThumbMP`, and the pinky is `Little`.
+Chirality is the backend's call on the image as given; MediaPipe labels its
+input as if it were a selfie, so on an unmirrored image its "Left" is a
+`Chirality::right`.
+
+Apple (`HandPose-Apple.mm`): `VNDetectHumanHandPoseRequest` with
+`maximumHandCount` from `HandPoseOptions::maxHands`, through a
+`VNImageRequestHandler` over the pixel buffer or a `CGImage` wrapping the
+Image's own pixels, orientation up; chirality needs macOS 12 or iOS 15 and is
+`unknown` before. Everywhere else (`HandPose-Default.cpp`)
+`isHandPoseAvailable()` is false and every detection answers, through the
+same path, with an empty result whose `isSupported` is false. `VisionTests`
+checks the joint order and bones against MediaPipe's, the conversions, the
+frame dropping and the destroyed-detector drop, and on Apple runs Vision over
+generated grey images and a `CVPixelBuffer` camera frame, none with a hand.
+`HandPoseDemo` (`Apps/Camera`) draws the hands over the live camera.
+
 ## Key Design Patterns
 
 - **Pimpl**: Platform-specific implementations hidden behind abstract interfaces
@@ -850,7 +892,8 @@ and measurements are under "Design record" in `Lib/eacp/ML/README.md`.
 ## Framework Dependencies
 
 macOS: Foundation, Cocoa, CoreVideo, CoreGraphics, CoreText, Metal,
-GameController, and for `eacp-ml` Core ML and Accelerate.
+GameController, for `eacp-ml` Core ML and Accelerate, and for `eacp-vision`
+Vision.
 Windows: Direct2D, DirectWrite, D3D11/D3D12, DXGI, DirectComposition, WinHTTP.
 Linux: pthreads, libcurl, wayland-client, wayland-cursor, xkbcommon, libdecor,
 xcb with xcb-xkb, xkbcommon-x11, xcb-randr, xcb-xfixes, xcb-cursor,

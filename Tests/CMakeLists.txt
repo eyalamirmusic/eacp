@@ -106,6 +106,11 @@ if (EACP_HAS_CAPTURE AND NOT ANDROID)
     add_subdirectory(Video)
 endif ()
 
+# Hand pose: Vision on Apple, the unsupported fallback everywhere else.
+if (EACP_HAS_DRAW AND NOT IOS AND NOT EMSCRIPTEN)
+    add_subdirectory(Vision)
+endif ()
+
 # Codegen tests exercise eacp's WebView events/hooks format registrations,
 # so they only run on the platforms where the WebView library (and its
 # eacp-webview-codegen object lib) are built.

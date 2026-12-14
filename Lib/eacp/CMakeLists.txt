@@ -54,3 +54,9 @@ if (EACP_HAS_CAPTURE)
         add_subdirectory(VideoView)
     endif ()
 endif ()
+
+if (EACP_HAS_DRAW)
+    # After Camera, which it links where capture exists. Vision on Apple, an
+    # empty fallback everywhere else.
+    add_subdirectory(Vision)
+endif ()

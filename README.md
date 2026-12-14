@@ -144,6 +144,9 @@ explains how a frame is built.
   GPU or Neural Engine ([`Lib/eacp/ML/README.md`](Lib/eacp/ML/README.md)).
 - **Camera and video** — capture devices and frames, screen capture, video
   encoding, and MP4 decoding behind a player the caller clocks.
+- **Hand pose** — hands and their 21 joints found in camera frames or
+  images, in MediaPipe Hands' landmark order, off the main thread with the
+  results on it.
 - **SIMD and maths** — image hot loops through
   [ESIMD](https://github.com/eyalamirmusic/ESIMD), and vector and matrix
   types packed exactly as the shader types they cross to the GPU as.
@@ -176,6 +179,7 @@ browser `<canvas>` with WebGPU.
 | Camera | ✅ | ✅ | ✅ | ✅ | — | — |
 | Video | ✅ | ✅ | ✅ | — | — | — |
 | ML through Core ML | ✅ | — | ✅ | — | — | — |
+| Hand pose | ✅ | — | ✅ | — | — | — |
 
 Where there is no 2D tier, everything drawn through the GPU — the component
 tier, its text and images, and SVG — works in full, and Android, Linux and the
@@ -482,6 +486,7 @@ Lib/eacp/
   WebView/    System web view embedding
   Camera/     Capture devices and frames, plus a view to show them
   Video/      Screen capture, encoding and decoding, plus a view for playback
+  Vision/     Hand pose in camera frames and images
 Apps/         Example applications, run from the Gallery
 Tests/        Unit tests
 Docs/         The build system and the Linux and web backends
