@@ -12,6 +12,7 @@ target_sources(eacp-graphics PRIVATE
         Layers/Layer.cpp
         Menu/Menu.cpp
         Menu/MenuCommands.cpp
+        View/FileDropNames.cpp
         View/Magnify.cpp
         View/MouseCursor.cpp
         Primitives/FontOptions.cpp
@@ -77,12 +78,14 @@ if (APPLE)
                 HotKey/GlobalHotKey-iOS.mm
                 Menu/Menu-iOS.mm
                 Tray/TrayIcon-iOS.mm
+                View/FileDrop-iOS.mm
                 View/View-iOS.mm
                 Window/Display-iOS.mm
                 Window/EmbeddedView-iOS.mm
                 Window/Window-iOS.mm)
         target_link_libraries(eacp-graphics PRIVATE
                 "-framework UIKit"
+                "-framework UniformTypeIdentifiers"
                 )
     else ()
         target_sources(eacp-graphics PRIVATE
