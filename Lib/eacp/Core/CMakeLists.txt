@@ -24,6 +24,7 @@ target_sources(eacp-core PRIVATE
         App/Alert.cpp
         App/App.cpp
         App/Args.cpp
+        App/Haptics.cpp
         App/Shutdown.cpp
         Geometry/Geometry.cpp
         Maths/Mat4.cpp
@@ -102,12 +103,15 @@ if (APPLE)
                 App/App-iOS.mm
                 App/Clipboard-iOS.mm
                 App/FilePickerAsync-Default.cpp
+                App/Haptics-iOS.mm
                 App/LoginItem-iOS.cpp
+                App/Presenting-iOS.mm
                 Process/Process-Default.cpp
                 Sensors/Motion-iOS.mm
                 Threads/EventLoop-iOS.mm
                 Utils/FilesOpen-Default.cpp)
         target_link_libraries(eacp-core PRIVATE
+                "-framework CoreHaptics"
                 "-framework CoreMotion"
                 "-framework UIKit")
     else ()
@@ -115,6 +119,7 @@ if (APPLE)
                 App/Alert-macOS.mm
                 App/App-macOS.mm
                 App/Clipboard-macOS.mm
+                App/Haptics-macOS.mm
                 App/LoginItem-macOS.mm
                 Process/Process-Posix.cpp
                 Process/SpawnDirectory-macOS.cpp
@@ -134,6 +139,7 @@ elseif (WIN32)
             App/Clipboard-Windows.cpp
             App/CommandLine-Windows.cpp
             App/FilePickerAsync-Default.cpp
+            App/Haptics-Default.cpp
             App/LoginItem-Windows.cpp
             Platform/ScopedAutoReleasePool-Default.cpp
             Plugins/DynamicLibrary-Windows.cpp
@@ -159,6 +165,7 @@ elseif (EMSCRIPTEN)
             App/Clipboard-Web.cpp
             App/CommandLine-Default.cpp
             App/FilePickerAsync-Default.cpp
+            App/Haptics-Default.cpp
             App/LoginItem-Linux.cpp
             Platform/ScopedAutoReleasePool-Default.cpp
             Plugins/DynamicLibrary-Web.cpp
@@ -217,6 +224,7 @@ elseif (EMSCRIPTEN)
 elseif (UNIX AND NOT APPLE)
     target_sources(eacp-core PRIVATE
             App/CommandLine-Default.cpp
+            App/Haptics-Default.cpp
             App/LoginItem-Linux.cpp
             Platform/ScopedAutoReleasePool-Default.cpp
             Plugins/DynamicLibrary-Linux.cpp

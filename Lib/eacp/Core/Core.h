@@ -3,6 +3,7 @@
 #include "App/Alert.h"
 #include "App/App.h"
 #include "App/Clipboard.h"
+#include "App/Haptics.h"
 #include "App/LoginItem.h"
 #include "Geometry/Geometry.h"
 #include "Plugins/DynamicLibrary.h"
