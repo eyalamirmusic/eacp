@@ -324,6 +324,12 @@ Image decodeImageBytes(const std::uint8_t* data, int size, std::string& error)
     return image;
 }
 
+// BitmapFactory decodes the pixels as stored and ignores EXIF.
+ImageOrientation encodedImageOrientation(const std::uint8_t* data, int size)
+{
+    return readJpegOrientation(data, size);
+}
+
 ImageData encodeImageBytes(const std::uint8_t* rgba,
                            int width,
                            int height,

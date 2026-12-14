@@ -113,6 +113,16 @@ eacp_add_demo(Gestures
         LINKS eacp-ui
         DESCRIPTION "Pan, pinch, rotate, double tap and long press a card on a board.")
 
+# Haptics: a button for every tap the API offers, and a pad playing a
+# transient on each press, harder towards the top and sharper towards the
+# right; the hand check of UIKit's and Core Haptics' taps on an iPhone and
+# NSHapticFeedbackManager's on a Force Touch trackpad.
+eacp_add_demo(HapticsDemo
+        SOURCES HapticsDemo/Main.cpp
+        LINKS eacp-ui
+        DISPLAY_NAME "Haptics Demo"
+        DESCRIPTION "Every haptic tap on a button, and a pad that taps on each press.")
+
 # Every control of a game controller doing something visible, through
 # GameInput's gamepads: a disc the sticks move and aim, triggers that fire and
 # shield, buttons that each do a thing and announce it, and a panel of all
