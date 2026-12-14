@@ -102,20 +102,63 @@ Image::Image(int widthToUse, int heightToUse, ImageData pixelsToUse)
 
 Image Image::decode(const std::uint8_t* data, int size, std::string* error)
 {
-    auto err = std::string {};
-    auto image = detail::decodeImageBytes(data, size, err);
-    if (!image && error != nullptr)
-        *error = err;
-
-    return image;
+    return decode(data, size, ImageDecodeOptions {}, error);
 }
 
 Image Image::decode(const ImageData& bytes, std::string* error)
 {
-    return decode(bytes.data(), bytes.size(), error);
+    return decode(bytes.data(), bytes.size(), ImageDecodeOptions {}, error);
+}
+
+Image Image::decode(const std::uint8_t* data,
+                    int size,
+                    const ImageDecodeOptions& options,
+                    std::string* error)
+{
+    auto err = std::string {};
+    auto image = detail::decodeImageBytes(data, size, err);
+    if (!image)
+    {
+        if (error != nullptr)
+            *error = err;
+
+        return image;
+    }
+
+    if (!options.applyOrientation)
+        return image;
+
+    return applyOrientation(image, readOrientation(data, size));
+}
+
+Image Image::decode(const ImageData& bytes,
+                    const ImageDecodeOptions& options,
+                    std::string* error)
+{
+    return decode(bytes.data(), bytes.size(), options, error);
+}
+
+ImageOrientation Image::readOrientation(const std::uint8_t* data, int size)
+{
+    if (data == nullptr || size <= 0)
+        return ImageOrientation::normal;
+
+    return detail::encodedImageOrientation(data, size);
+}
+
+ImageOrientation Image::readOrientation(const ImageData& bytes)
+{
+    return readOrientation(bytes.data(), bytes.size());
 }
 
 Image Image::load(const FilePath& path, std::string* error)
+{
+    return load(path, ImageDecodeOptions {}, error);
+}
+
+Image Image::load(const FilePath& path,
+                  const ImageDecodeOptions& options,
+                  std::string* error)
 {
     auto err = std::string {};
     auto bytes = readFileBytes(path, err);
@@ -126,7 +169,7 @@ Image Image::load(const FilePath& path, std::string* error)
         return {};
     }
 
-    return decode(bytes, error);
+    return decode(bytes, options, error);
 }
 
 bool Image::isValid() const
