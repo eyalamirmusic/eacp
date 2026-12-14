@@ -130,6 +130,26 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   counts holders on every lane; `ScreenAwakeTests-macOS.cpp` reads the
   assertion back from the power manager. `Apps/UI/ScreenAwakeDemo` is the hand
   check.
+- Haptics: `Haptics::impact`/`selection`/`notify`/`transient`/`play`
+  (`App/Haptics.h`) return at once from any thread and play on the main
+  thread, before returning when called there, with nothing to wait for;
+  `prepare()` warms the hardware ahead of a tap and `isAvailable()` answers at
+  run time. iOS (`Haptics-iOS.mm`) keeps one `UIImpactFeedbackGenerator` per
+  style, a `UISelectionFeedbackGenerator` and a
+  `UINotificationFeedbackGenerator`, made on the first tap, and plays a
+  transient through a `CHHapticEngine` (auto shutdown, restarted after a stop
+  or a server reset), falling back to the nearest impact
+  (`Detail::impactForTransient`) where it cannot; `isAvailable` is Core
+  Haptics' `supportsHaptics`, false on an iPad and in the simulator. No
+  Info.plist key or entitlement is needed. macOS (`Haptics-macOS.mm`) plays
+  each tap as one of `NSHapticFeedbackManager`'s three patterns
+  (`Detail::macPatternFor`), felt only through a Force Touch trackpad with a
+  finger on it; AppKit cannot say whether one is there, so `isAvailable` is
+  true. Windows, Linux, Android and the web compile `Haptics-Default.cpp`,
+  which is unavailable and plays nothing. `setPlayer` stands in for the
+  platform, which is how `Tests/Core/HapticsTests.cpp` sees each tap; the
+  mappings are `Detail::` functions in `Haptics.cpp` so every lane tests them.
+  `Apps/UI/HapticsDemo` is the hand check on a device.
 
 ### Graphics/ - Rendering and UI
 
