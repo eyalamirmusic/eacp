@@ -715,9 +715,15 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   (never through a shell) and reaps it on a detached thread rather than as a
   detached `Process`, which would leave a zombie per call, and reveals by
   opening `Files::revealFallbackDirectory` (the parent, a pure string
-  function) since selection has no portable form; iOS, Android and the web
-  (`FilesOpen-Default.cpp`) answer `false`. `true` means launched, which on
-  Linux is only that `xdg-open` started. Tests cover the refusals and the
+  function) since selection has no portable form; iOS (`FilesOpen-iOS.mm`)
+  shows a file in a `UIDocumentInteractionController` over the topmost view
+  controller (`Core/App/Presenting-iOS.h`, as alerts and the share sheet;
+  a Quick Look preview, else the "Open in..." menu), refuses a
+  directory, answers `false` to a reveal, and opens URLs with `UIApplication`
+  `openURL:options:completionHandler:`, which `openExternalURL` now goes
+  through there too; Android and the web (`FilesOpen-Default.cpp`) answer
+  `false`. `true` means launched, which on Linux is only that `xdg-open`
+  started and on iOS that the preview or menu came up. Tests cover the refusals and the
   computed targets only; nothing in CI opens a file manager
 - `TemporaryFile` (`Utils/TemporaryFile.h`): reserves
   `eacp-temp-<64-bit hex><suffix>` in the temp directory (or a given one),
