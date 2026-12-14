@@ -3,6 +3,7 @@
 #include "../Common.h"
 
 #include "../Primitives/Primitives.h"
+#include "ImageOrientation.h"
 
 #include <eacp/Core/Utils/FilePath.h>
 
@@ -18,6 +19,13 @@ enum class ImageFormat
 {
     png,
     jpeg
+};
+
+struct ImageDecodeOptions
+{
+    // Turn the pixels upright by the orientation the file declares (see
+    // ImageOrientation.h). false keeps them as stored, in sensor orientation.
+    bool applyOrientation = true;
 };
 
 // A decoded raster image held as tightly packed 8-bit RGBA: exactly
@@ -54,13 +62,34 @@ public:
     // Decode PNG or JPEG; the format is detected from the byte signature
     // by the platform codec. On malformed or unsupported input returns an
     // invalid image (see operator bool), setting *error when provided.
+    //
+    // The pixels come out upright: a photo whose EXIF Orientation tag says
+    // it was stored turned or mirrored (an iPhone portrait photo is stored
+    // sideways, tagged rotate90) is turned back, so width() and height() are
+    // those of the photo as seen. Pass options with applyOrientation = false
+    // for the pixels as stored.
     static Image
         decode(const std::uint8_t* data, int size, std::string* error = nullptr);
     static Image decode(const ImageData& bytes, std::string* error = nullptr);
+    static Image decode(const std::uint8_t* data,
+                        int size,
+                        const ImageDecodeOptions& options,
+                        std::string* error = nullptr);
+    static Image decode(const ImageData& bytes,
+                        const ImageDecodeOptions& options,
+                        std::string* error = nullptr);
 
-    // Read a file and decode it. Returns an invalid image if the file
-    // cannot be read or its contents do not decode.
+    // Read a file and decode it, upright as decode() is. Returns an invalid
+    // image if the file cannot be read or its contents do not decode.
     static Image load(const FilePath& path, std::string* error = nullptr);
+    static Image load(const FilePath& path,
+                      const ImageDecodeOptions& options,
+                      std::string* error = nullptr);
+
+    // The orientation encoded bytes declare, without decoding the pixels:
+    // what decode() applies. normal when they declare none.
+    static ImageOrientation readOrientation(const std::uint8_t* data, int size);
+    static ImageOrientation readOrientation(const ImageData& bytes);
 
     bool isValid() const;
     bool isEmpty() const;

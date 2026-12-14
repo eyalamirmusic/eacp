@@ -14,6 +14,12 @@ namespace eacp::Graphics::detail
 // Image::operator bool) and sets error.
 Image decodeImageBytes(const std::uint8_t* data, int size, std::string& error);
 
+// The orientation the encoded bytes declare, which decodeImageBytes leaves
+// unapplied: Image::decode turns the pixels upright by it. A codec that reads
+// metadata itself asks it (ImageIO also sees HEIC and TIFF); the others read
+// a JPEG's EXIF block through readJpegOrientation.
+ImageOrientation encodedImageOrientation(const std::uint8_t* data, int size);
+
 // Encode tightly packed straight-alpha 8-bit RGBA to PNG/JPEG bytes.
 // Returns an empty buffer and sets error on failure.
 ImageData encodeImageBytes(const std::uint8_t* rgba,

@@ -26,7 +26,9 @@ window on the desk.
   layers, and the platform's own text field.
 - **Images** — PNG and JPEG decoded and encoded, resized, cropped and warped
   through SIMD kernels; the source of every texture, cursor, tray icon and
-  drag image.
+  drag image. Photos come out upright: a camera's EXIF orientation (a phone's
+  sideways-stored portrait shot, a front camera's mirror) is applied on every
+  platform, unless asked to keep the pixels as stored.
 - **Input** — keys travel from the focused view up through its parents; the
   wheel and a trackpad pinch reach the view under the pointer; a touch screen
   delivers every finger separately, or the first finger as the mouse so

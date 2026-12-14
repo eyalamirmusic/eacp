@@ -111,6 +111,36 @@ Image decodeImageBytes(const std::uint8_t* data, int size, std::string& error)
     return imageFromCGImage(image.get(), error);
 }
 
+ImageOrientation encodedImageOrientation(const std::uint8_t* data, int size)
+{
+    // Only the properties are read, within this call: no copy of the bytes.
+    auto cfData = CFRef<CFDataRef>(CFDataCreateWithBytesNoCopy(
+        nullptr, data, static_cast<CFIndex>(size), kCFAllocatorNull));
+    if (!cfData)
+        return ImageOrientation::normal;
+
+    auto source = CFRef<CGImageSourceRef>(
+        CGImageSourceCreateWithData(cfData, nullptr));
+    if (!source)
+        return ImageOrientation::normal;
+
+    // ImageIO reads the tag from whichever container holds it: a JPEG's EXIF,
+    // a HEIC's irot/imir, a TIFF's IFD.
+    auto properties = CFRef<CFDictionaryRef>(
+        CGImageSourceCopyPropertiesAtIndex(source, 0, nullptr));
+    if (!properties)
+        return ImageOrientation::normal;
+
+    auto* number = static_cast<CFNumberRef>(
+        CFDictionaryGetValue(properties, kCGImagePropertyOrientation));
+    auto value = 0;
+    if (number == nullptr || CFGetTypeID(number) != CFNumberGetTypeID()
+        || !CFNumberGetValue(number, kCFNumberIntType, &value))
+        return ImageOrientation::normal;
+
+    return imageOrientationFromExif(value);
+}
+
 Image imageFromCGImage(CGImageRef image, std::string& error)
 {
     auto width = static_cast<int>(CGImageGetWidth(image));
