@@ -43,6 +43,7 @@ set(graphics_test_sources
         RoundedRectTests.cpp
         ScrollWheelTests.cpp
         SizeConstraintTests.cpp
+        SystemChromeTests.cpp
         TestMain.cpp
         TouchTests.cpp
         ViewLifetimeTests.cpp
@@ -125,10 +126,13 @@ endif ()
 #
 # FileDropTests-iOS is the UIKit twin of FileDropTests-macOS: the drop
 # interaction a view that accepts files carries, driven by a stand-in session.
+# SystemChromeTests-iOS is the UIKit half of SystemChromeTests: the masks, the
+# Info.plist's orientations and what the window's view controller answers.
 if (IOS)
     list(APPEND graphics_test_sources
             EmbeddedViewTests-iOS.mm
-            FileDropTests-iOS.mm)
+            FileDropTests-iOS.mm
+            SystemChromeTests-iOS.mm)
 endif ()
 
 if (WIN32)

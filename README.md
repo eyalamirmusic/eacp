@@ -19,7 +19,8 @@ window on the desk.
   click-through, size and aspect-ratio constraints, fullscreen, rounded
   corners, a drawn application icon, an initial position, and mouse lock for
   a first-person camera. The primary display's frame and work area are a call
-  away.
+  away. On iOS a window hides or shows the status bar, lets the home indicator
+  fade and locks its orientation while it runs.
 - **Views and 2D drawing** — native views with paint and event callbacks. On
   Apple platforms and Windows there is a 2D drawing context over Core Graphics
   and Direct2D, with paths, fonts and text layout, retained shape and text

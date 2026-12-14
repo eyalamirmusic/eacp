@@ -77,6 +77,56 @@ Window::Window(View& view, const WindowOptions& optionsToUse)
     setContentView(view);
 }
 
+void Window::setStatusBar(SystemStatusBar statusBar)
+{
+    options.statusBar = statusBar;
+    systemChromeChanged(false);
+}
+
+SystemStatusBar Window::getStatusBar() const
+{
+    return options.statusBar;
+}
+
+void Window::setHomeIndicatorAutoHidden(bool autoHidden)
+{
+    options.homeIndicatorAutoHidden = autoHidden;
+    systemChromeChanged(false);
+}
+
+bool Window::isHomeIndicatorAutoHidden() const
+{
+    return options.homeIndicatorAutoHidden;
+}
+
+void Window::setSystemGestureDeferredEdges(ScreenEdges edges)
+{
+    options.deferredSystemGestureEdges = edges;
+    systemChromeChanged(false);
+}
+
+ScreenEdges Window::getSystemGestureDeferredEdges() const
+{
+    return options.deferredSystemGestureEdges;
+}
+
+void Window::setSupportedOrientations(InterfaceOrientations orientations)
+{
+    options.supportedOrientations = orientations;
+    systemChromeChanged(true);
+}
+
+InterfaceOrientations Window::getSupportedOrientations() const
+{
+    return options.supportedOrientations;
+}
+
+void Window::lockOrientationToCurrent()
+{
+    if (auto current = getInterfaceOrientation())
+        setSupportedOrientations({*current});
+}
+
 void WindowInputListener::windowKeyEvent(const KeyEvent&) {}
 void WindowInputListener::windowMouseEvent(const MouseEvent&) {}
 void WindowInputListener::windowActivationChanged(bool) {}

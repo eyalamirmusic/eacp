@@ -50,6 +50,16 @@ eacp_add_demo(AspectLock
         LINKS eacp-ui
         DESCRIPTION "A 16:9 canvas the window keeps in ratio through an AspectRatioLock.")
 
+# The system chrome around a full-screen window, changed while it is up: the
+# status bar, the home indicator, a deferred edge gesture and the orientations,
+# locked to the current one at a tap. iOS acts on them; elsewhere it says not.
+eacp_add_demo(SystemChromeDemo
+        SOURCES SystemChromeDemo/Main.cpp
+        LINKS eacp-ui
+        DISPLAY_NAME "System Chrome Demo"
+        BUNDLE_ID "com.eacp.systemchromedemo"
+        DESCRIPTION "Status bar, home indicator and orientation lock, changed at run time.")
+
 # The stock widgets under one tab bar: every callback of every control written
 # into a log beside them, so a gesture is one start and one end around the
 # values it produced -- and a list of ten thousand rows that is one component,
