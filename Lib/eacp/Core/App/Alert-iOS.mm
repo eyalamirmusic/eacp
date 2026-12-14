@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 
 #include "Alert.h"
+#include "Presenting-iOS.h"
 #include "../ObjC/Strings.h"
 #include "../Threads/EventLoop.h"
 
@@ -10,60 +11,6 @@ namespace eacp::Apps
 // connecting at launch, a view controller mid-transition.
 constexpr auto presentRetries = 50;
 constexpr auto presentRetryDelay = Time::MS {100};
-
-static UIViewController* topmostOf(UIViewController* controller)
-{
-    while (controller.presentedViewController != nil)
-        controller = controller.presentedViewController;
-
-    return controller;
-}
-
-static UIWindow* keyWindowOf(UIWindowScene* scene)
-{
-    for (UIWindow* window in scene.windows)
-    {
-        if (window.isKeyWindow)
-            return window;
-    }
-
-    return scene.windows.firstObject;
-}
-
-// The key window of the foreground scene, else of any scene, so an alert
-// raised while the app is coming back still finds somewhere to go.
-static UIViewController* presentingController()
-{
-    auto* fallback = (UIViewController*) nil;
-
-    for (UIScene* scene in [UIApplication sharedApplication].connectedScenes)
-    {
-        if (! [scene isKindOfClass:[UIWindowScene class]])
-            continue;
-
-        auto* root = keyWindowOf((UIWindowScene*) scene).rootViewController;
-
-        if (root == nil)
-            continue;
-
-        if (scene.activationState == UISceneActivationStateForegroundActive)
-            return topmostOf(root);
-
-        if (fallback == nil)
-            fallback = root;
-    }
-
-    return fallback != nil ? topmostOf(fallback) : nil;
-}
-
-// UIKit refuses, with only a console warning, to present from a controller
-// that is itself being presented or dismissed, as an alert raised from another
-// alert's handler finds the first one.
-static bool canPresentFrom(UIViewController* controller)
-{
-    return controller != nil && ! controller.isBeingPresented
-           && ! controller.isBeingDismissed;
-}
 
 static NSString* alertText(const std::string& text)
 {
@@ -123,9 +70,9 @@ static void presentAlert(const AlertOptions& options,
                            { presentAlert(options, onDismissed, retriesLeft - 1); });
     };
 
-    auto* presenter = presentingController();
+    auto* presenter = Detail::presentingController();
 
-    if (! canPresentFrom(presenter))
+    if (! Detail::canPresentFrom(presenter))
     {
         retry();
         return;

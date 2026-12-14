@@ -26,6 +26,7 @@ set(graphics_test_sources
         FramePacerTests.cpp
         GameInputTests.cpp
         ImageOpsTests.cpp
+        ImageOrientationTests.cpp
         ImageTests.cpp
         KeyCodeTests.cpp
         KeyboardWindowTests.cpp

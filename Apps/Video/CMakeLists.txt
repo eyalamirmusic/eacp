@@ -23,6 +23,19 @@ res_embed_add(${download_and_play_target}
         NAMESPACE DownloadAndPlayClips
         CATEGORY  DownloadAndPlayClips)
 
+# Share::shareAsync and saveToPhotosAsync on a generated clip and image, and a
+# text with a link: the share sheet (UIActivityViewController, or the macOS
+# sharing picker) anchored to the button pressed, and the photo library, which
+# asks for add-only access with the usage description below the first time.
+eacp_add_demo(ShareDemo
+        SOURCES ShareDemo/Main.cpp
+        LINKS eacp-ui eacp-video eacp-share
+        DISPLAY_NAME "Share Demo"
+        BUNDLE_ID "com.eacp.sharedemo"
+        PLIST NSPhotoLibraryAddUsageDescription
+              "Demos save generated clips and images to your photo library."
+        DESCRIPTION "Shares a clip, an image or a link through the system sheet, or saves them to Photos.")
+
 # Recording a view and an audio track into one file: the app owns the sound, so
 # it pushes blocks in from its own thread while the recorder captures frames.
 eacp_add_demo(RecordWithAudio

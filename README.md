@@ -26,7 +26,9 @@ window on the desk.
   layers, and the platform's own text field.
 - **Images** — PNG and JPEG decoded and encoded, resized, cropped and warped
   through SIMD kernels; the source of every texture, cursor, tray icon and
-  drag image.
+  drag image. Photos come out upright: a camera's EXIF orientation (a phone's
+  sideways-stored portrait shot, a front camera's mirror) is applied on every
+  platform, unless asked to keep the pixels as stored.
 - **Input** — keys travel from the focused view up through its parents; the
   wheel and a trackpad pinch reach the view under the pointer; a touch screen
   delivers every finger separately, or the first finger as the mouse so
@@ -121,8 +123,9 @@ explains how a frame is built.
 
 - **Application lifecycle** — a struct is the app; one view in one window
   needs no struct at all. Native alerts with your own buttons, answered
-  asynchronously, and objects and callbacks scoped to the app's lifetime,
-  torn down in reverse order when it shuts down.
+  asynchronously, haptic taps on an iPhone or a Force Touch trackpad, and
+  objects and callbacks scoped to the app's lifetime, torn down in reverse
+  order when it shuts down.
 - **Command-line tools** — a console runner, an argument parser that binds
   options to your variables and writes the help, and plain stdout lines.
 - **Event loop and threads** — the loop, timers, deferred and delayed calls,
@@ -144,6 +147,8 @@ explains how a frame is built.
   GPU or Neural Engine ([`Lib/eacp/ML/README.md`](Lib/eacp/ML/README.md)).
 - **Camera and video** — capture devices and frames, screen capture, video
   encoding, and MP4 decoding behind a player the caller clocks.
+- **Sharing** — the system share sheet for files, text and links, and saving
+  an image or a video to the user's photo library, answered asynchronously.
 - **SIMD and maths** — image hot loops through
   [ESIMD](https://github.com/eyalamirmusic/ESIMD), and vector and matrix
   types packed exactly as the shader types they cross to the GPU as.
@@ -175,6 +180,7 @@ browser `<canvas>` with WebGPU.
 | WebView | ✅ | ✅ | ✅ | — | ✅ | — |
 | Camera | ✅ | ✅ | ✅ | ✅ | — | — |
 | Video | ✅ | ✅ | ✅ | — | — | — |
+| Share sheet, save to Photos | ✅ | — | ✅ | — | — | — |
 | ML through Core ML | ✅ | — | ✅ | — | — | — |
 
 Where there is no 2D tier, everything drawn through the GPU — the component
@@ -482,6 +488,7 @@ Lib/eacp/
   WebView/    System web view embedding
   Camera/     Capture devices and frames, plus a view to show them
   Video/      Screen capture, encoding and decoding, plus a view for playback
+  Share/      The system share sheet and saving to the photo library
 Apps/         Example applications, run from the Gallery
 Tests/        Unit tests
 Docs/         The build system and the Linux and web backends
