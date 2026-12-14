@@ -267,8 +267,8 @@ Point PanGesture::velocityAt(double time) const
     if (elapsed <= 0.0 || last.time < time - gestureVelocityWindow)
         return {};
 
-    auto moved = last.translation - first.translation;
-    return {(float) (moved.x / elapsed), (float) (moved.y / elapsed)};
+    auto travelled = last.translation - first.translation;
+    return {(float) (travelled.x / elapsed), (float) (travelled.y / elapsed)};
 }
 
 void PanGesture::report(GesturePhase phase, Point delta, double time)
@@ -304,14 +304,14 @@ void PinchGesture::reset()
 
 float PinchGesture::currentDistance() const
 {
-    auto& pointers = getPointers();
-    return pointers[0].position.distanceTo(pointers[1].position);
+    auto& fingers = getPointers();
+    return fingers[0].position.distanceTo(fingers[1].position);
 }
 
 Point PinchGesture::currentCentre() const
 {
-    auto& pointers = getPointers();
-    auto sum = pointers[0].position + pointers[1].position;
+    auto& fingers = getPointers();
+    auto sum = fingers[0].position + fingers[1].position;
     return {sum.x * 0.5f, sum.y * 0.5f};
 }
 
@@ -327,10 +327,10 @@ void PinchGesture::pressed(const Tracked&)
 
 void PinchGesture::moved(const Tracked& pointer)
 {
-    auto& pointers = getPointers();
+    auto& fingers = getPointers();
 
-    if (pointers.size() < 2
-        || (pointer.id != pointers[0].id && pointer.id != pointers[1].id))
+    if (fingers.size() < 2
+        || (pointer.id != fingers[0].id && pointer.id != fingers[1].id))
         return;
 
     auto distance = currentDistance();
@@ -357,10 +357,10 @@ void PinchGesture::moved(const Tracked& pointer)
 
 void PinchGesture::released(const Tracked& pointer)
 {
-    auto& pointers = getPointers();
+    auto& fingers = getPointers();
 
-    if (!isActive() || pointers.size() < 2
-        || (pointer.id != pointers[0].id && pointer.id != pointers[1].id))
+    if (!isActive() || fingers.size() < 2
+        || (pointer.id != fingers[0].id && pointer.id != fingers[1].id))
         return;
 
     auto centre = currentCentre();
@@ -370,8 +370,8 @@ void PinchGesture::released(const Tracked& pointer)
 
 void PinchGesture::cancelled()
 {
-    auto& pointers = getPointers();
-    auto centre = pointers.size() >= 2 ? currentCentre() : Point {};
+    auto& fingers = getPointers();
+    auto centre = fingers.size() >= 2 ? currentCentre() : Point {};
 
     report(GesturePhase::cancelled, 1.f, centre);
 }
@@ -437,15 +437,15 @@ void RotationGesture::reset()
 
 float RotationGesture::currentDirection() const
 {
-    auto& pointers = getPointers();
-    auto line = pointers[1].position - pointers[0].position;
+    auto& fingers = getPointers();
+    auto line = fingers[1].position - fingers[0].position;
     return std::atan2(line.y, line.x);
 }
 
 Point RotationGesture::currentCentre() const
 {
-    auto& pointers = getPointers();
-    auto sum = pointers[0].position + pointers[1].position;
+    auto& fingers = getPointers();
+    auto sum = fingers[0].position + fingers[1].position;
     return {sum.x * 0.5f, sum.y * 0.5f};
 }
 
@@ -460,10 +460,10 @@ void RotationGesture::pressed(const Tracked&)
 
 void RotationGesture::moved(const Tracked& pointer)
 {
-    auto& pointers = getPointers();
+    auto& fingers = getPointers();
 
-    if (pointers.size() < 2
-        || (pointer.id != pointers[0].id && pointer.id != pointers[1].id))
+    if (fingers.size() < 2
+        || (pointer.id != fingers[0].id && pointer.id != fingers[1].id))
         return;
 
     auto direction = currentDirection();
@@ -484,10 +484,10 @@ void RotationGesture::moved(const Tracked& pointer)
 
 void RotationGesture::released(const Tracked& pointer)
 {
-    auto& pointers = getPointers();
+    auto& fingers = getPointers();
 
-    if (!isActive() || pointers.size() < 2
-        || (pointer.id != pointers[0].id && pointer.id != pointers[1].id))
+    if (!isActive() || fingers.size() < 2
+        || (pointer.id != fingers[0].id && pointer.id != fingers[1].id))
         return;
 
     finish();
@@ -501,8 +501,8 @@ void RotationGesture::cancelled()
 
 void RotationGesture::report(GesturePhase phase, float step)
 {
-    auto& pointers = getPointers();
-    auto centre = pointers.size() >= 2 ? currentCentre() : Point {};
+    auto& fingers = getPointers();
+    auto centre = fingers.size() >= 2 ? currentCentre() : Point {};
 
     onRotate({phase, angle, step, centre});
 }
