@@ -98,7 +98,7 @@ struct Options
     // NetworkInterfaces::list(): a numeric address or a host name, of the
     // socket's family (an ipv6 socket takes an IPv4 one too). Overrides bindTo
     // when not empty; one this machine does not have fails the bind.
-    std::string bindAddress;
+    std::string bindAddress {};
 
     // An ipv6 socket bound to any also hears IPv4 senders, reported by their
     // plain IPv4 address.
