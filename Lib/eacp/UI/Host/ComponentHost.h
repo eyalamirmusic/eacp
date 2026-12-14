@@ -2,6 +2,7 @@
 
 #include "../Component/Component.h"
 #include "../DragAndDrop/FileDropTarget.h"
+#include "../Gestures/Gestures.h"
 #include "../Render/DrawPlayer.h"
 #include "../Render/ImageCache.h"
 #include "../Render/MaskCache.h"
@@ -240,6 +241,16 @@ public:
     void mouseWheel(const eacp::Graphics::MouseEvent& event) override;
     void mouseMagnify(const eacp::Graphics::MouseEvent& event) override;
 
+    // Every finger, so the gestures in the tree see a second one. The host
+    // takes touches itself only once its tree holds a Gesture; until then a
+    // finger reaches it as the mouse, the way it reaches any view, and only the
+    // first finger does. Either way the first finger down is the tree's mouse,
+    // pressing, dragging and releasing exactly as it would have; the others
+    // reach gestures alone. See the UI README, "Gestures".
+    void touchBegan(const eacp::Graphics::TouchEvent& event) override;
+    void touchMoved(const eacp::Graphics::TouchEvent& event) override;
+    void touchEnded(const eacp::Graphics::TouchEvent& event) override;
+
     // Files dragged in from the OS, handed to the FileDropTarget components in
     // the tree. The host accepts file drops from construction; turn it off with
     // setAcceptsFileDrops(false) for a tree that should let them pass.
@@ -291,6 +302,9 @@ private:
     void startAnimationClock();
     void retireAnimationClockWhenIdle();
 
+    // Something animates, or a gesture is waiting on time.
+    bool needsAnimationClock() const;
+
     // The event as the root sees it: the root sits inside the safe area, and
     // everything below the host measures from the root's corner.
     eacp::Graphics::MouseEvent
@@ -312,6 +326,41 @@ private:
 
     // A finger lifting where it went down, from a press nothing took away.
     bool wasTouchTap(const eacp::Graphics::MouseEvent& event) const;
+
+    // A Gesture was made in, or left, a component of this tree. The first one
+    // is what makes the host take touches itself.
+    void gestureAdded();
+    void gestureRemoved(Gesture& gesture);
+    static bool hasGestures(const Component& subtree);
+
+    // The gestures of `pressed` and every ancestor of it, nearest first.
+    static Vector<Gesture*> gesturesFrom(Component* pressed);
+
+    // A finger as the mouse, the way View hands one to a view that does not
+    // take touches; `previous` is where the drag's delta is measured from.
+    static eacp::Graphics::MouseEvent
+        touchAsMouse(const eacp::Graphics::TouchEvent& finger, Point previous);
+
+    GesturePointer
+        gesturePointer(int id, Point rootPosition, double time, int tapCount);
+    void pressGestures(int id,
+                       const eacp::Graphics::MouseEvent& event,
+                       Component* hit);
+    void moveGestures(int id, const eacp::Graphics::MouseEvent& event);
+    void releaseGestures(int id, const eacp::Graphics::MouseEvent& event);
+
+    // The arena's two questions. An ancestor of the pressed component is not
+    // recognised while the pressed one claims the drag; one that is
+    // recognised takes the press from it, which is sent mouseCancel.
+    bool allowsGesture(Gesture& gesture);
+    void gestureRecognised(Gesture& gesture);
+
+    // Ticks the animation clock while a gesture waits on time with nothing
+    // moving -- a long press.
+    void tickGesturesIfWaiting();
+
+    bool offerMagnifyToGestures(Component& component,
+                                const eacp::Graphics::MouseEvent& event);
 
     // Paints every component in the tree whose drawing is stale, into a list of
     // its own, and steps over every subtree that has nothing to record. Returns
@@ -564,6 +613,25 @@ private:
     };
 
     TouchGesture touch;
+
+    // The gestures a press is being offered to, and the clock they read: the
+    // latest event's time, run on by the animation clock while one waits.
+    GestureArena gestures;
+    double gestureTime = 0.0;
+
+    // The mouse's pointer id in the arena, and the press's latest event, for
+    // asking the pressed component whether it claims the drag.
+    static constexpr int mousePointerId = -1;
+    eacp::Graphics::MouseEvent lastPressEvent;
+
+    // The trackpad pinch a PinchGesture took, until it ends.
+    PinchGesture* magnifyingGesture = nullptr;
+
+    // Fingers down while the host takes touches itself, and which of them is
+    // the mouse.
+    Vector<int> fingersDown;
+    std::optional<int> mouseFinger;
+    Point mouseFingerPosition;
 
     // Null entries are components that stopped while the list was being
     // walked, swept once the walk is over.

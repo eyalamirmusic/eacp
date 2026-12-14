@@ -105,6 +105,14 @@ eacp_add_demo(TouchDemo
         DISPLAY_NAME "Touch Demo"
         DESCRIPTION "Every finger as a labelled disc, with the mouse as one finger.")
 
+# A card on a board, panned, pinched, rotated, double-tapped and long-pressed
+# through UI gestures attached to the board, beside a slider that keeps its own
+# drags: one recogniser layer fed the same pointers on every platform.
+eacp_add_demo(Gestures
+        SOURCES Gestures/Main.cpp
+        LINKS eacp-ui
+        DESCRIPTION "Pan, pinch, rotate, double tap and long press a card on a board.")
+
 # Every control of a game controller doing something visible, through
 # GameInput's gamepads: a disc the sticks move and aim, triggers that fire and
 # shield, buttons that each do a thing and announce it, and a panel of all

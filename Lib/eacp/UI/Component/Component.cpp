@@ -154,6 +154,27 @@ void Component::removeLayer(Layer& layer)
     layers.removeAllMatches(&layer);
 }
 
+void Component::addGesture(Gesture& gesture)
+{
+    gestures.add(&gesture);
+
+    if (auto* found = findHost())
+        found->gestureAdded();
+}
+
+void Component::removeGesture(Gesture& gesture)
+{
+    gestures.removeAllMatches(&gesture);
+
+    if (auto* found = findHost())
+        found->gestureRemoved(gesture);
+}
+
+const Vector<Gesture*>& Component::getGestures() const
+{
+    return gestures;
+}
+
 void Component::setVisible(bool shouldBeVisible)
 {
     if (visible == shouldBeVisible)
