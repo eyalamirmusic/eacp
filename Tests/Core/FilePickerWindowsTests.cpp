@@ -5,6 +5,7 @@ using namespace nano;
 using eacp::Apps::FilePickerOptions;
 using eacp::Apps::FileSaveOptions;
 using eacp::Apps::detail::buildFilterPattern;
+using eacp::Apps::detail::chooseFilesWithDialog;
 using eacp::Apps::detail::chooseSaveWithDialog;
 using eacp::Apps::detail::chooseWithDialog;
 using eacp::Apps::detail::shellResultToPath;
@@ -120,4 +121,45 @@ auto tSaveForwardsOptions =
                          });
 
     check(sawName == std::string("Set.gestures"));
+};
+
+auto tFilesReturnsEveryPick =
+    test("FilePicker/Windows/filesReturnsEveryPickInOrder") = []
+{
+    const auto picked = chooseFilesWithDialog(
+        {},
+        [](const FilePickerOptions&) -> eacp::Vector<std::wstring>
+        { return {L"C:\\a.png", L"", L"C:\\M\u00fcsic\\b.mov"}; });
+
+    check(picked
+          == eacp::Vector<std::string> {"C:\\a.png",
+                                        "C:\\M\xC3\xBC"
+                                        "sic\\b.mov"});
+};
+
+auto tFilesCancelIsEmpty = test("FilePicker/Windows/filesCancelReturnsNothing") = []
+{
+    const auto picked = chooseFilesWithDialog(
+        {},
+        [](const FilePickerOptions&) -> eacp::Vector<std::wstring> { return {}; });
+
+    check(picked.empty());
+};
+
+auto tFilesForwardsAllowMultiple =
+    test("FilePicker/Windows/filesForwardsAllowMultipleToDialog") = []
+{
+    auto sawAllowMultiple = false;
+    auto options = FilePickerOptions {};
+    options.allowMultiple = true;
+
+    chooseFilesWithDialog(
+        options,
+        [&](const FilePickerOptions& given) -> eacp::Vector<std::wstring>
+        {
+            sawAllowMultiple = given.allowMultiple;
+            return {};
+        });
+
+    check(sawAllowMultiple);
 };

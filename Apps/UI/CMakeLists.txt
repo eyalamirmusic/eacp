@@ -77,6 +77,16 @@ eacp_add_demo(AlertDemo
         BUNDLE_ID "com.eacp.alertdemo"
         DESCRIPTION "Every kind of alert, its buttons, and one raised from a worker thread.")
 
+# The async file, folder, save and photo-library choosers, one button each,
+# with every picked path and its size listed beside them; the hand check of
+# every platform's chooser, multiple selection included.
+eacp_add_demo(FilePickerDemo
+        SOURCES FilePickerDemo/Main.cpp
+        LINKS eacp-ui
+        DISPLAY_NAME "File Picker Demo"
+        BUNDLE_ID "com.eacp.filepickerdemo"
+        DESCRIPTION "Files, several files, photos and videos, a folder and a save panel.")
+
 # Apps::KeepScreenAwake: two holders behind two checkboxes, with whether the
 # platform can keep the screen awake and whether it is being asked to.
 eacp_add_demo(ScreenAwakeDemo

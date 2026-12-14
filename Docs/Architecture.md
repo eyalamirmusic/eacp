@@ -110,6 +110,33 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   replacing it answers the alert the old one held as unanswered.
   `Apps/UI/AlertDemo` (component tier, so every platform builds it) is the
   hand check of the native dialogs.
+- File choosers (`App/App.h`): `chooseFile`/`chooseFiles`, `chooseSaveFile`
+  and `chooseDirectory`, blocking, and each with an `Async` form answering on
+  the main thread exactly once. Each platform implements only the multi-file
+  `chooseFiles`/`chooseFilesAsync`; `chooseFile` and `chooseFileAsync` are
+  them with `allowMultiple` off, taking the first path (`App/FilePicker.cpp`).
+  macOS is `NSOpenPanel`/`NSSavePanel` (`allowsMultipleSelection`), the async
+  forms modeless; Windows `IFileOpenDialog` (`FOS_ALLOWMULTISELECT`,
+  `GetResults`) and `IFileSaveDialog` behind the `App-Windows-FilePicker.h`
+  seams, the async forms the blocking ones run from the loop; desktop Linux
+  zenity (`--multiple --separator=<newline>`) or kdialog (`--multiple
+  --separate-output`) as above. iOS has no blocking chooser: `chooseFilesAsync`
+  is a `UIDocumentPickerViewController` opened `asCopy` for the content types
+  the extensions name (`FilePicker-Apple.h`, shared with macOS; `public.item`
+  when there are none), so the paths are copies in the app's temporary folder,
+  readable with no security scope held; the save and folder choosers answer
+  `nullopt`. Android and the web answer `nullopt`/nothing. Pickers on iOS are
+  presented from `Detail::presentingController()` (`Presenting-iOS.h`, which
+  alerts, the share sheet and `Files::openWithSystem` use too) and answered
+  through `EACPPickerAnswer`, the delegate that also answers a sheet swiped
+  away. `chooseMediaAsync(MediaPickerOptions)`
+  picks images and/or videos: on iOS a `PHPickerViewController` (no
+  photo-library permission), each item's file representation (the library's
+  own format, `PHPickerConfigurationAssetRepresentationModeCurrent`) copied
+  into a folder of its own under the temporary folder and the answer given in
+  pick order once all are copied (`MediaPicker-iOS.mm`); everywhere else
+  `chooseFilesAsync` filtered to `Detail::mediaFileOptions`' extensions
+  (`MediaPicker-Default.cpp`). `Apps/UI/FilePickerDemo` is the hand check.
 - Keeping the screen awake: `KeepScreenAwake` (`App/ScreenAwake.h`), a
   movable RAII holder made and dropped from any thread. `ScreenAwake.cpp`
   counts the holders of this eacp copy under a mutex and, on the main thread
@@ -935,6 +962,8 @@ sheet, the popover anchor and the photo library.
 macOS: Foundation, Cocoa, IOKit, CoreVideo, CoreGraphics, CoreText, Metal,
 GameController, for `eacp-ml` Core ML and Accelerate, and for `eacp-share`
 Photos (iOS too).
+iOS: the same with UIKit in place of Cocoa, plus PhotosUI and
+UniformTypeIdentifiers for the photo-library and document pickers.
 Windows: Direct2D, DirectWrite, D3D11/D3D12, DXGI, DirectComposition, WinHTTP.
 Linux: pthreads, libcurl, wayland-client, wayland-cursor, xkbcommon, libdecor,
 xcb with xcb-xkb, xkbcommon-x11, xcb-randr, xcb-xfixes, xcb-cursor,

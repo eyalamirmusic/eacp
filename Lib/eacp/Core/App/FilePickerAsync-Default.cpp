@@ -1,14 +1,15 @@
 #include "App.h"
 
 // The async choosers where the platform has no modeless panel of its own: the
-// blocking chooser, run from the event loop. macOS has its own in App-macOS.mm.
+// blocking chooser, run from the event loop. macOS has its own in App-macOS.mm,
+// and iOS in FilePicker-iOS.mm.
 
 namespace eacp::Apps
 {
-void chooseFileAsync(const FilePickerOptions& options, FileChosenCallback onChosen)
+void chooseFilesAsync(const FilePickerOptions& options, FilesChosenCallback onChosen)
 {
-    Detail::runChooserLater([options] { return chooseFile(options); },
-                            std::move(onChosen));
+    Detail::runFilesChooserLater([options] { return chooseFiles(options); },
+                                 std::move(onChosen));
 }
 
 void chooseSaveFileAsync(const FileSaveOptions& options, FileChosenCallback onChosen)

@@ -29,6 +29,7 @@ struct PickerRequest
     std::string initialDirectory {};
     std::string suggestedName {};
     Vector<std::string> allowedExtensions {};
+    bool allowMultiple = false;
 };
 
 PickerRequest openFileRequest(const FilePickerOptions& options);
@@ -51,7 +52,16 @@ Vector<std::string> dialogArguments(LinuxDialogTool tool,
 std::optional<std::string> parseDialogOutput(int exitCode,
                                              const std::string& output);
 
+// parseDialogOutput for a multiple-selection open dialog, which both tools are
+// told to answer with one path a line: each non-empty line, less a trailing
+// carriage return. Nothing on a non-zero exit code.
+Vector<std::string> parseDialogPaths(int exitCode, const std::string& output);
+
 // Runs the first tool in linuxDialogTools() found on PATH and blocks until it
 // exits. std::nullopt on cancel, or when neither is installed (logged once).
 std::optional<std::string> runLinuxDialog(const PickerRequest& request);
+
+// runLinuxDialog for an open-file request: every path picked, several only when
+// `request.allowMultiple`, none on cancel or when neither tool is installed.
+Vector<std::string> runLinuxFilesDialog(const PickerRequest& request);
 } // namespace eacp::Apps::Detail

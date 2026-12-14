@@ -4,6 +4,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #include "App.h"
+#include "FilePicker-Apple.h"
 #include "../ObjC/CFRef.h"
 #include "../ObjC/ObjC.h"
 #include "../ObjC/Strings.h"
@@ -119,24 +120,6 @@ void openExternalURL(const std::string& url)
     eacp::Detail::openUrlWithSystem(url);
 }
 
-// Extensions ("wav", "gestures") as the content types both panels filter by.
-// An extension the system knows no type for is skipped rather than dropping
-// the whole filter.
-static NSArray<UTType*>* contentTypesFor(const Vector<std::string>& extensions)
-{
-    auto* types = [NSMutableArray<UTType*> array];
-
-    for (const auto& extension : extensions)
-    {
-        auto* type =
-            [UTType typeWithFilenameExtension:Strings::toNSString(extension)];
-        if (type != nil)
-            [types addObject:type];
-    }
-
-    return types;
-}
-
 static void applyTitleAndDirectory(NSSavePanel* panel,
                                    const std::string& title,
                                    const std::string& initialDirectory)
@@ -155,11 +138,13 @@ static NSOpenPanel* makeOpenPanel(const FilePickerOptions& options, bool pickFol
     auto* panel = [NSOpenPanel openPanel];
     panel.canChooseFiles = pickFolders ? NO : YES;
     panel.canChooseDirectories = pickFolders ? YES : NO;
-    panel.allowsMultipleSelection = NO;
+    panel.allowsMultipleSelection =
+        ! pickFolders && options.allowMultiple ? YES : NO;
     panel.resolvesAliases = YES;
 
     if (! pickFolders && ! options.allowedExtensions.empty())
-        panel.allowedContentTypes = contentTypesFor(options.allowedExtensions);
+        panel.allowedContentTypes =
+            Detail::contentTypesFor(options.allowedExtensions);
 
     applyTitleAndDirectory(panel, options.title, options.initialDirectory);
 
@@ -175,7 +160,8 @@ static NSSavePanel* makeSavePanel(const FileSaveOptions& options)
     panel.extensionHidden = NO;
 
     if (! options.allowedExtensions.empty())
-        panel.allowedContentTypes = contentTypesFor(options.allowedExtensions);
+        panel.allowedContentTypes =
+            Detail::contentTypesFor(options.allowedExtensions);
 
     if (! options.suggestedName.empty())
         panel.nameFieldStringValue = Strings::toNSString(options.suggestedName);
@@ -211,10 +197,18 @@ static std::optional<std::string> chosenPath(NSSavePanel* panel,
     return pathFrom(panel.URL);
 }
 
-std::optional<std::string> chooseFile(const FilePickerOptions& options)
+static Vector<std::string> chosenPaths(NSOpenPanel* panel, NSModalResponse response)
+{
+    if (response != NSModalResponseOK)
+        return {};
+
+    return Detail::pathsFrom(panel.URLs);
+}
+
+Vector<std::string> chooseFiles(const FilePickerOptions& options)
 {
     auto* panel = makeOpenPanel(options, false);
-    return chosenPath(panel, [panel runModal]);
+    return chosenPaths(panel, [panel runModal]);
 }
 
 std::optional<std::string> chooseSaveFile(const FileSaveOptions& options)
@@ -239,9 +233,14 @@ static void beginOpenPanel(NSOpenPanel* panel, FileChosenCallback onChosen)
     }];
 }
 
-void chooseFileAsync(const FilePickerOptions& options, FileChosenCallback onChosen)
+void chooseFilesAsync(const FilePickerOptions& options,
+                      FilesChosenCallback onChosen)
 {
-    beginOpenPanel(makeOpenPanel(options, false), std::move(onChosen));
+    auto* panel = makeOpenPanel(options, false);
+
+    [panel beginWithCompletionHandler:^(NSModalResponse response) {
+      onChosen(chosenPaths(panel, response));
+    }];
 }
 
 void chooseDirectoryAsync(const FilePickerOptions& options,

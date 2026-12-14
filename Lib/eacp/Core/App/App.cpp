@@ -290,4 +290,12 @@ void Detail::runChooserLater(std::function<std::optional<std::string>()> chooser
         [chooseFile = std::move(chooser), notifyChosen = std::move(onChosen)]
         { notifyChosen(chooseFile()); });
 }
+
+void Detail::runFilesChooserLater(std::function<Vector<std::string>()> chooser,
+                                  FilesChosenCallback onChosen)
+{
+    Threads::callAsync(
+        [chooseFiles = std::move(chooser), notifyChosen = std::move(onChosen)]
+        { notifyChosen(chooseFiles()); });
+}
 } // namespace eacp::Apps
