@@ -717,7 +717,8 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   opening `Files::revealFallbackDirectory` (the parent, a pure string
   function) since selection has no portable form; iOS (`FilesOpen-iOS.mm`)
   shows a file in a `UIDocumentInteractionController` over the topmost view
-  controller (a Quick Look preview, else the "Open in..." menu), refuses a
+  controller (`Core/App/Presenting-iOS.h`, as alerts and the share sheet;
+  a Quick Look preview, else the "Open in..." menu), refuses a
   directory, answers `false` to a reveal, and opens URLs with `UIApplication`
   `openURL:options:completionHandler:`, which `openExternalURL` now goes
   through there too; Android and the web (`FilesOpen-Default.cpp`) answer

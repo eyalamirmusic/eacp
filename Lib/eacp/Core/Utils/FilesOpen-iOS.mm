@@ -2,6 +2,7 @@
 
 #include "FilesPlatform.h"
 
+#include "../App/Presenting-iOS.h"
 #include "../ObjC/Strings.h"
 
 // iOS and iPadOS: a URL goes to its handler through UIApplication, as on macOS
@@ -52,50 +53,6 @@ OpenWithSystemSession& openSession()
     return session;
 }
 
-UIViewController* openTopmostOf(UIViewController* controller)
-{
-    while (controller.presentedViewController != nil
-           && !controller.presentedViewController.isBeingDismissed)
-        controller = controller.presentedViewController;
-
-    return controller;
-}
-
-UIWindow* openKeyWindowOf(UIWindowScene* scene)
-{
-    for (UIWindow* window in scene.windows)
-        if (window.isKeyWindow)
-            return window;
-
-    return scene.windows.firstObject;
-}
-
-// The topmost controller of the foreground scene's key window, else of any
-// scene's. Private until a shared presenter helper lands in Core/App.
-UIViewController* openPresentingController()
-{
-    auto* fallback = (UIViewController*) nil;
-
-    for (UIScene* scene in [UIApplication sharedApplication].connectedScenes)
-    {
-        if (![scene isKindOfClass:[UIWindowScene class]])
-            continue;
-
-        auto* root = openKeyWindowOf((UIWindowScene*) scene).rootViewController;
-
-        if (root == nil)
-            continue;
-
-        if (scene.activationState == UISceneActivationStateForegroundActive)
-            return openTopmostOf(root);
-
-        if (fallback == nil)
-            fallback = root;
-    }
-
-    return fallback != nil ? openTopmostOf(fallback) : nil;
-}
-
 bool openTargetIsDirectory(NSString* path)
 {
     auto directory = BOOL {NO};
@@ -106,9 +63,9 @@ bool openTargetIsDirectory(NSString* path)
 
 bool presentDocument(NSURL* url)
 {
-    auto* presenter = openPresentingController();
+    auto* presenter = Apps::Detail::presentingController();
 
-    if (presenter == nil || presenter.view == nil)
+    if (!Apps::Detail::canPresentFrom(presenter) || presenter.view == nil)
         return false;
 
     auto& session = openSession();
