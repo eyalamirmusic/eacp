@@ -92,9 +92,9 @@ struct Pad final : UI::Component
 
     void mouseDown(const UI::MouseEvent& event) override
     {
-        auto bounds = getLocalBounds();
-        auto intensity = 1.f - event.position.y / std::max(bounds.h, 1.f);
-        auto sharpness = event.position.x / std::max(bounds.w, 1.f);
+        auto area = getLocalBounds();
+        auto intensity = 1.f - event.position.y / std::max(area.h, 1.f);
+        auto sharpness = event.position.x / std::max(area.w, 1.f);
 
         Haptics::transient(intensity, sharpness);
         onTap(Strings::format("Pad: transient, intensity {:.2f}, sharpness {:.2f}",
