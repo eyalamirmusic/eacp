@@ -83,6 +83,122 @@ Everything before step 4 is passes and dispatches on one command buffer, ordered
 by the queue, so nothing needs a fence. A tree that changed nothing records
 nothing: a frame with no stale component and no stale layer is step 5 alone.
 
+## Gestures
+
+`Gestures/Gesture.h` and `Gestures/Gestures.h`: `TapGesture` (with the tap
+count, or only a given count), `LongPressGesture`, `PanGesture` (translation,
+delta, velocity, a pointer range), `PinchGesture` (scale, step, centre) and
+`RotationGesture` (angle, step, centre). Each is a member of the component it
+watches, registered in its constructor as a `PathShape` is, and reports through
+one callback whose event carries a `GesturePhase`: `began`, `changed`, then
+`ended` or `cancelled`. A tap is over when it is recognised and reports nothing
+but the tap.
+
+```cpp
+struct Canvas : UI::Component
+{
+    Canvas()
+    {
+        pan.onPan = [this](const UI::PanEvent& e) { offset = offset + e.delta; };
+        pinch.onPinch = [this](const UI::PinchEvent& e) { zoom *= e.scaleStep; };
+        doubleTap.setTapsRequired(2);
+        doubleTap.onTap = [this](const UI::TapEvent&) { zoom = 1.f; };
+    }
+
+    UI::PanGesture pan {*this};
+    UI::PinchGesture pinch {*this};
+    UI::TapGesture doubleTap {*this};
+};
+```
+
+### One recogniser layer, fed from the tree's input
+
+The recognisers are plain C++ over `GesturePointer`s — an id, a position, a
+time and the platform's tap count — with no clock and nothing per platform:
+the same code decides a pinch on an iPad, on Android, in a browser and under a
+test. A `GestureArena`, one per `ComponentHost`, settles which of them a press
+belongs to. The host feeds it from the events it already has: the mouse (and
+the first finger, which is the tree's mouse) from `mouseDown`/`mouseDragged`/
+`mouseUp`, every other finger from `touchBegan`/`touchMoved`/`touchEnded`,
+time from the events' own timestamps and, while a long press waits with
+nothing moving, from the host's animation clock — so a test steps it with
+`advanceAnimations` as it steps an animation.
+
+UIKit's recognisers were the alternative on iOS. They were left alone because
+they would decide gestures there differently from everywhere else, would see
+UIKit's touches rather than the component tree's, and could not be tested
+headless; the platforms' own pinch and rotation are not the ones the system
+draws anything with, so nothing is lost by measuring them here.
+
+### Fingers
+
+A host takes touches itself (`setHandlesTouchEvents`) once its tree holds a
+gesture — when one is made in a component already in it, or a subtree holding
+one joins it. Until then nothing changes: a finger reaches the host as the
+mouse, as it reaches any view, and only the first finger does. Once it takes
+them, the first finger down is still the tree's mouse, converted exactly as
+`View` converts it (`fromTouch`, the tap count as the click count, the window's
+focus on the press), and every other finger reaches the gestures alone.
+Components have no multi-touch callbacks of their own; a component that wants
+raw fingers is still a native `View` with `handlesTouchEvents`.
+
+Touch reaches eacp on iOS, Android and the web; on a desktop a gesture sees
+the mouse, so a one-pointer gesture works everywhere and pinch and rotation
+need a touch screen there — except that a trackpad's pinch (macOS, and
+Windows' precision touchpads), which arrives as `mouseMagnify`, is offered to
+a `PinchGesture` on the component under the pointer or an ancestor of it once
+that component's own `mouseMagnify` has turned it down, and stays with that
+gesture until it ends. A trackpad's rotation reaches no eacp view yet.
+
+### Sharing a press
+
+- A pointer is offered to the gestures of the component it lands on and of
+  every ancestor of it, nearest first.
+- The first to be recognised wins the press. Every gesture that cannot run
+  alongside it is cancelled for the rest of the press, and none is recognised
+  while it runs. A pan, a pinch and a rotation on one component run together
+  (`Gesture::runsAlongside`); gestures on different components never do. So a
+  long press takes the press from a tap, and a pan on a card from a pan on the
+  board under it.
+- The pressed component's own handlers get everything until a gesture is
+  recognised. If that happens while the press is down — a pan past the slop, a
+  long press's time — the component is sent `mouseCancel` and nothing more. A
+  tap is recognised on the release, after the component's `mouseUp`, and takes
+  nothing: a button with a double-tap gesture above it still clicks.
+- A gesture on an ancestor of the pressed component is not recognised while
+  the pressed component claims the drag (`Component::claimsTouchDrag`), asked
+  for the mouse as well as for fingers: a slider in a panned board keeps drags
+  along it, and dragged across, the board pans and the slider is put back.
+- Gestures are offered a move before the host decides on a scroll, so a pan
+  inside a `ScrollPanel` takes the finger from it; one that should only take
+  horizontal drags says so in `shouldBegin`. When the panel scrolls first, the
+  gestures of everything inside it are cancelled.
+- `shouldBegin` is asked at the moment of recognition with the gesture's own
+  getters current; `setEnabled(false)` cancels a running gesture and ignores
+  presses until it is enabled again.
+
+### Times and thresholds
+
+The slop is `touchSlop` (8 points) for a tap, the start of a pan
+(`setMinimumDistance`), a long press's wander and a pinch's change of
+distance; a rotation begins past 0.1 radians (`setMinimumAngle`) and a long
+press after 0.5 s (`setMinimumDuration`). A pan's velocity is measured over
+the last tenth of a second, so a finger that stopped before lifting flings
+nothing. Time is the events' own: a platform that stamps its mouse events with
+none — Windows today — gets no pan velocity from the mouse, and its long
+presses run on the host's clock alone.
+
+### Tests and the example
+
+`Tests/UI/GestureTests.cpp` drives each recogniser by hand (`Gestures/`), the
+arena with several at once (`GestureArena/`), and a host with mouse and touch
+events (`GestureHost/`): taps and double taps, long-press timing, pan slop,
+velocity and fingers coming and going, two-finger pinch and rotation, the
+trackpad pinch, cancellation, components leaving mid-gesture, and the sharing
+rules above against real widgets. `Apps/UI/Gestures` (`Gallery --demo
+Gestures`) is a card on a board to pan, pinch, rotate, double-tap and
+long-press, beside a slider that keeps its own drags.
+
 ## GPUComponent
 
 `UI::GPUComponent` (`Component/GPUComponent.{h,cpp}`) is custom GPU rendering

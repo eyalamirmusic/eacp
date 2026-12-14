@@ -114,6 +114,14 @@ eacp_add_demo(TouchDemo
         DISPLAY_NAME "Touch Demo"
         DESCRIPTION "Every finger as a labelled disc, with the mouse as one finger.")
 
+# A card on a board, panned, pinched, rotated, double-tapped and long-pressed
+# through UI gestures attached to the board, beside a slider that keeps its own
+# drags: one recogniser layer fed the same pointers on every platform.
+eacp_add_demo(Gestures
+        SOURCES Gestures/Main.cpp
+        LINKS eacp-ui
+        DESCRIPTION "Pan, pinch, rotate, double tap and long press a card on a board.")
+
 # Haptics: a button for every tap the API offers, and a pad playing a
 # transient on each press, harder towards the top and sharper towards the
 # right; the hand check of UIKit's and Core Haptics' taps on an iPhone and
