@@ -41,6 +41,12 @@ if (NOT WIN32)
     target_sources(eacp-graphics PRIVATE Graphics/SharedDevices-Default.cpp)
 endif ()
 
+# Only iOS has a status bar, home indicator and orientation lock to act on;
+# Window-iOS.mm has its half of the system chrome.
+if (NOT IOS)
+    target_sources(eacp-graphics PRIVATE Window/SystemChrome-Default.cpp)
+endif ()
+
 # PUBLIC so the capability is a compile-time fact for every consumer, not just
 # a CMake variable: Graphics.h leaves the 2D-tier headers out where there is no
 # 2D tier, and a caller that reaches for one gets a compile error rather than a

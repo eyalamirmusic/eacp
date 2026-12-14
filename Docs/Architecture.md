@@ -127,6 +127,36 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   `dispatchKeyEvent` reads, dropped when the focused view leaves the tree
 - `Window`: the platform window (Cocoa, Win32, UIKit, Wayland or X11, Android's
   `ANativeWindow`, or a `<canvas>` on the web) with configurable flags
+- System chrome (`Window/SystemChrome.h`): `Window::setStatusBar`,
+  `setHomeIndicatorAutoHidden`, `setSystemGestureDeferredEdges`,
+  `setSupportedOrientations` and `lockOrientationToCurrent`, each starting from
+  its `WindowOptions` field. `Window.cpp` keeps the value on every platform and
+  hands it to `systemChromeChanged`. On iOS (`Window-iOS.mm`) the root
+  `WindowViewController` answers `prefersStatusBarHidden`,
+  `preferredStatusBarStyle`, `prefersHomeIndicatorAutoHidden`,
+  `preferredScreenEdgesDeferringSystemGestures` and
+  `supportedInterfaceOrientations` from it, and each change calls the matching
+  `setNeeds…Update`. An orientation change also calls
+  `setNeedsUpdateOfSupportedInterfaceOrientations` and
+  `requestGeometryUpdateWithPreferences:` on iOS 16 and later, and
+  `attemptRotationToDeviceOrientation` on iOS 15. The mask asked for is the
+  overlap with the Info.plist's `UISupportedInterfaceOrientations` (`~ipad` on
+  an iPad), or the plist's own set where there is none, since UIKit raises an
+  exception on a mask with no overlap (`InterfaceOrientations::within`;
+  UIKit's names are in `SystemChrome-iOS.h`). The bundle template sets no
+  `UIViewControllerBasedStatusBarAppearance`, so it defaults to YES, which
+  per-controller status bars need. An app that sets it to NO loses the status
+  bar calls. An iPad app that can share the screen is rotated by the user
+  whatever it asks, so `getSystemChromeSupport().orientationLock` is false
+  there unless the plist has `UIRequiresFullScreen`
+  (`eacp_add_plist_entries(<app> UIRequiresFullScreen TRUE)`). Every other
+  platform builds `SystemChrome-Default.cpp`: the values are kept, nothing
+  changes on screen, `getSystemChromeSupport()` is all false and
+  `getInterfaceOrientation()` is empty. Android's immersive mode and
+  `setRequestedOrientation` are not wired yet. `Tests/Graphics/SystemChromeTests`
+  covers the values on every lane, `SystemChromeTests-iOS.mm` covers the UIKit
+  masks and the view controller's answers, and `Apps/UI/SystemChromeDemo` is
+  the hand check.
 - `Path`: Vector path drawing (rect, ellipse, curves)
 - `Font`: CoreText / DirectWrite typography, `EACP_HAS_CONTEXT` only
 - `Primitives.h`: Basic types (`Point`, `Rect`, `Color`)

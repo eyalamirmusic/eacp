@@ -39,6 +39,7 @@ set(graphics_test_sources
         RoundedRectTests.cpp
         ScrollWheelTests.cpp
         SizeConstraintTests.cpp
+        SystemChromeTests.cpp
         TestMain.cpp
         TouchTests.cpp
         ViewLifetimeTests.cpp
@@ -117,9 +118,13 @@ endif ()
 
 # The iOS twin of EmbeddedViewTests-macOS: the surface inside a host's UIView,
 # which is what an AUv3's view controller hands an editor. CI builds it with
-# the rest of the simulator build; nothing in CI runs it.
+# the rest of the simulator build; nothing in CI runs it. SystemChromeTests-iOS
+# is the UIKit half of SystemChromeTests: the masks, the Info.plist's
+# orientations and what the window's view controller answers.
 if (IOS)
-    list(APPEND graphics_test_sources EmbeddedViewTests-iOS.mm)
+    list(APPEND graphics_test_sources
+            EmbeddedViewTests-iOS.mm
+            SystemChromeTests-iOS.mm)
 endif ()
 
 if (WIN32)
