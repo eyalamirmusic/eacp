@@ -17,4 +17,11 @@ enum class BindInterface
     any,
 };
 
+// Which IP version an address or socket speaks.
+enum class IPFamily
+{
+    ipv4,
+    ipv6,
+};
+
 } // namespace eacp

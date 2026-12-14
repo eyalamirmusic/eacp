@@ -14,6 +14,8 @@ using eacp::UDP::Datagram;
 using eacp::UDP::Error;
 using eacp::UDP::Family;
 using eacp::UDP::Options;
+using eacp::UDP::ReceivedDatagram;
+using eacp::UDP::ResolvedAddress;
 using eacp::UDP::Socket;
 using eacp::UDP::TimeoutError;
 
@@ -79,6 +81,39 @@ void waitUntilAboutToBlock(const std::atomic<bool>& started)
 }
 
 constexpr auto asyncPumpTimeout = eacp::Time::MS {10000};
+
+// Loopback has queued a datagram by the time sendTo returns everywhere we have
+// looked, but nothing promises it, so a poll for one is bounded instead.
+std::optional<Datagram> pollUntilQueued(Socket& socket)
+{
+    auto deadline = eacp::Time::Deadline {receiveBound};
+
+    while (!deadline.expired())
+    {
+        if (auto datagram = socket.tryReceive())
+            return datagram;
+
+        eacp::Time::sleepMS(1);
+    }
+
+    return std::nullopt;
+}
+
+std::optional<ReceivedDatagram> pollIntoUntilQueued(Socket& socket,
+                                                    eacp::Span<char> buffer)
+{
+    auto deadline = eacp::Time::Deadline {receiveBound};
+
+    while (!deadline.expired())
+    {
+        if (auto received = socket.tryReceive(buffer))
+            return received;
+
+        eacp::Time::sleepMS(1);
+    }
+
+    return std::nullopt;
+}
 } // namespace
 
 auto tUdpEphemeralPort = test("Udp/bindZeroAssignsAnEphemeralPort") = []
@@ -474,6 +509,207 @@ auto tUdpIpv6 = test("Udp/roundTripsOverIpv6Loopback") = []
     check(datagram.bytes == "over six");
     check(datagram.sender.host == "::1");
     check(datagram.sender.port == sender.port());
+};
+
+auto tUdpTryReceiveEmpty =
+    test("Udp/tryReceiveReturnsNothingAtOnceWhenNoDatagramIsQueued") = []
+{
+    // A long receive timeout, which tryReceive must not wait out.
+    auto socket = Socket::bind(0, {.receiveTimeout = blockedReceiveTimeout});
+    auto buffer = std::array<char, 64> {};
+    auto promptly = eacp::Time::Deadline {wakeWindow};
+
+    for (auto i = 0; i < 100; ++i)
+    {
+        check(!socket.tryReceive().has_value());
+        check(!socket.tryReceive(buffer).has_value());
+    }
+
+    check(!promptly.expired());
+};
+
+auto tUdpTryReceiveQueued =
+    test("Udp/tryReceiveReadsAQueuedDatagramAndItsSender") = []
+{
+    auto receiver = bindBounded();
+    auto sender = bindBounded();
+
+    sender.sendTo(loopback(receiver), "polled");
+    auto datagram = pollUntilQueued(receiver);
+
+    check(datagram.has_value());
+
+    if (!datagram)
+        return;
+
+    check(datagram->bytes == "polled");
+    check(datagram->sender == loopback(sender));
+    check(!receiver.tryReceive().has_value());
+};
+
+auto tUdpTryReceiveDrains = test("Udp/tryReceiveDrainsEveryQueuedDatagram") = []
+{
+    constexpr auto count = 5;
+    auto receiver = bindBounded();
+    auto sender = bindBounded();
+    auto sent = Vector<std::string> {};
+
+    for (auto i = 0; i < count; ++i)
+    {
+        sent.add(eacp::Strings::format("queued-{}", i));
+        sender.sendTo(loopback(receiver), sent.back());
+    }
+
+    auto received = Vector<std::string> {};
+
+    for (auto i = 0; i < count; ++i)
+        if (auto datagram = pollUntilQueued(receiver))
+            received.add(datagram->bytes);
+
+    check(sorted(received) == sorted(sent));
+    check(!receiver.tryReceive().has_value());
+};
+
+auto tUdpTryReceiveEmptyDatagram =
+    test("Udp/tryReceiveTellsAnEmptyDatagramFromNone") = []
+{
+    auto receiver = bindBounded();
+    auto sender = bindBounded();
+
+    sender.sendTo(loopback(receiver), {});
+    auto datagram = pollUntilQueued(receiver);
+
+    check(datagram.has_value());
+    check(datagram && datagram->bytes.empty());
+};
+
+auto tUdpTryReceiveBuffer =
+    test("Udp/tryReceiveIntoABufferReportsTheSizeAndSender") = []
+{
+    auto receiver = bindBounded();
+    auto sender = bindBounded();
+    auto buffer = std::array<char, 64> {};
+
+    sender.sendTo(loopback(receiver), "into a buffer");
+    auto received = pollIntoUntilQueued(receiver, buffer);
+
+    check(received.has_value());
+
+    if (!received)
+        return;
+
+    check(std::string_view(buffer.data(), received->size) == "into a buffer");
+    check(!received->truncated);
+    check(received->sender.toAddress() == loopback(sender));
+    check(received->sender == eacp::UDP::resolve(loopback(sender)).front());
+};
+
+auto tUdpTryReceiveTruncates =
+    test("Udp/tryReceiveIntoASmallBufferTruncatesAndSaysSo") = []
+{
+    auto receiver = bindBounded();
+    auto sender = bindBounded();
+    auto buffer = std::array<char, 4> {};
+
+    sender.sendTo(loopback(receiver), "truncated");
+    auto received = pollIntoUntilQueued(receiver, buffer);
+
+    check(received.has_value());
+
+    if (!received)
+        return;
+
+    check(received->truncated);
+    check(std::string_view(buffer.data(), received->size) == "trun");
+    check(!receiver.tryReceive().has_value());
+};
+
+auto tUdpTryReceiveClosed = test("Udp/tryReceiveOnAClosedSocketThrows") = []
+{
+    auto socket = Socket::bind();
+    socket.close();
+    check(throwsError([&] { (void) socket.tryReceive(); }));
+};
+
+auto tUdpLocalAddress = test("Udp/localAddressReportsTheBoundAddressAndPort") = []
+{
+    auto socket = Socket::bind();
+    check(socket.localAddress() == loopback(socket));
+};
+
+auto tUdpBindAddress = test("Udp/bindsToAnExplicitLocalAddress") = []
+{
+    auto options = boundedOptions();
+    options.bindAddress = "127.0.0.1";
+    auto receiver = Socket::bind(0, options);
+
+    check(receiver.localAddress() == loopback(receiver));
+
+    bindBounded().sendTo(loopback(receiver), "explicit");
+    check(receiver.receive().bytes == "explicit");
+};
+
+auto tUdpBindMissingAddress =
+    test("Udp/bindingAnAddressThisMachineDoesNotHaveThrows") = []
+{
+    // 192.0.2.0/24 (TEST-NET-1) is reserved for documentation: no host has it.
+    check(throwsError([] { Socket::bind(0, {.bindAddress = "192.0.2.1"}); }));
+    check(throwsError(
+        [] { Socket::bind(0, {.bindAddress = "eacp-udp-test.invalid"}); }));
+};
+
+auto tUdpResolveNumeric = test("Udp/resolveTurnsANumericHostIntoItsBytes") = []
+{
+    auto found = eacp::UDP::resolve({"127.0.0.1", 9});
+
+    check(found.size() == 1);
+    check(found.front().family == Family::ipv4);
+    check(found.front().bytes[0] == 127);
+    check(found.front().bytes[1] == 0);
+    check(found.front().bytes[3] == 1);
+    check(found.front().port == 9);
+    check(found.front().toAddress() == Address {"127.0.0.1", 9});
+};
+
+auto tUdpResolveName = test("Udp/resolveLooksUpAHostName") = []
+{
+    auto found = eacp::UDP::resolve({"localhost", 9});
+
+    check(!found.empty());
+
+    for (const auto& address: found)
+    {
+        check(address.family == Family::ipv4);
+        check(address.port == 9);
+    }
+};
+
+auto tUdpResolveFails = test("Udp/resolvingAnUnknownHostThrows") = []
+{ check(throwsError([] { eacp::UDP::resolve({"eacp-udp-test.invalid", 9}); })); };
+
+auto tUdpSendResolved = test("Udp/sendToAResolvedAddressArrives") = []
+{
+    auto receiver = bindBounded();
+    auto sender = bindBounded();
+    auto destination = eacp::UDP::resolve(loopback(receiver)).front();
+
+    sender.sendTo(destination, "first");
+    sender.sendTo(destination, "second");
+
+    auto received = Vector<std::string> {};
+    received.add(receiver.receive().bytes);
+    received.add(receiver.receive().bytes);
+
+    check(sorted(received) == sorted({"first", "second"}));
+};
+
+auto tUdpResolvedFamily = test("Udp/anIpv4SocketRefusesAnIpv6ResolvedAddress") = []
+{
+    auto socket = Socket::bind();
+    auto ipv6Loopback = ResolvedAddress {.family = Family::ipv6, .port = 9};
+    ipv6Loopback.bytes[15] = 1;
+
+    check(throwsError([&] { socket.sendTo(ipv6Loopback, "x"); }));
 };
 
 auto tUdpAsyncDelivery = test("Udp/Async/deliversADatagramOnTheMainThread") = []

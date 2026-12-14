@@ -63,6 +63,11 @@ void AsyncSocket::sendTo(const Address& destination, std::string_view bytes)
     impl->socket.sendTo(destination, bytes);
 }
 
+void AsyncSocket::sendTo(const ResolvedAddress& destination, std::string_view bytes)
+{
+    impl->socket.sendTo(destination, bytes);
+}
+
 void AsyncSocket::send(std::string_view bytes)
 {
     impl->socket.send(bytes);

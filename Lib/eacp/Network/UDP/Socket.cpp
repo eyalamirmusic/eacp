@@ -39,7 +39,7 @@ struct Socket::Impl
     detail::NativeSocket socket = detail::invalidSocket;
     TCP::detail::AcceptWaker waker;
     Options options;
-    std::uint16_t port = 0;
+    Address local;
     bool connected = false;
     std::string buffer;
 };
@@ -51,14 +51,14 @@ Socket& Socket::operator=(Socket&&) noexcept = default;
 
 Socket Socket::bind(std::uint16_t port, Options options)
 {
-    auto boundPort = port;
-    auto socket = detail::socketBind(port, options, boundPort);
+    auto local = Address {"", port};
+    auto socket = detail::socketBind(port, options, local);
 
     auto bound = Socket {};
     bound.impl.create();
     bound.impl->socket = socket;
-    bound.impl->options = options;
-    bound.impl->port = boundPort;
+    bound.impl->options = std::move(options);
+    bound.impl->local = std::move(local);
     bound.impl->waker = createWaker();
     return bound;
 }
@@ -79,7 +79,12 @@ void Socket::close()
 
 std::uint16_t Socket::port() const
 {
-    return impl ? impl->port : 0;
+    return impl ? impl->local.port : 0;
+}
+
+Address Socket::localAddress() const
+{
+    return impl ? impl->local : Address {"", 0};
 }
 
 Family Socket::family() const
@@ -97,6 +102,14 @@ void Socket::connect(const Address& peer)
 }
 
 void Socket::sendTo(const Address& destination, std::string_view bytes)
+{
+    if (!isOpen())
+        throw Error("sendTo() on a closed UDP socket");
+
+    detail::socketSendTo(impl->socket, impl->options.family, destination, bytes);
+}
+
+void Socket::sendTo(const ResolvedAddress& destination, std::string_view bytes)
 {
     if (!isOpen())
         throw Error("sendTo() on a closed UDP socket");
@@ -132,6 +145,33 @@ Datagram Socket::receive()
 
     datagram.bytes.assign(impl->buffer.data(), (std::size_t) size);
     return datagram;
+}
+
+std::optional<Datagram> Socket::tryReceive()
+{
+    if (!isOpen())
+        throw Error("tryReceive() on a closed UDP socket");
+
+    impl->buffer.resize((std::size_t) receiveBufferSize);
+
+    auto received = detail::socketTryReceive(
+        impl->socket, impl->buffer.data(), impl->buffer.size());
+
+    if (!received)
+        return std::nullopt;
+
+    auto datagram = Datagram {};
+    datagram.bytes.assign(impl->buffer.data(), received->size);
+    datagram.sender = received->sender.toAddress();
+    return datagram;
+}
+
+std::optional<ReceivedDatagram> Socket::tryReceive(Span<char> buffer)
+{
+    if (!isOpen())
+        throw Error("tryReceive() on a closed UDP socket");
+
+    return detail::socketTryReceive(impl->socket, buffer.data(), buffer.getSize());
 }
 
 void Socket::setReceiveTimeout(Time::MS timeout)

@@ -529,9 +529,31 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   each datagram to `onDatagram` on the main thread through `callAsync`
   (`onError` once if the socket breaks), sends from any thread, and its
   destructor interrupts, joins and drops deliveries not yet run.
+  For a loop that polls every frame, as a game's network code does,
+  `tryReceive()` returns the next queued datagram or `nullopt` at once, never
+  blocking and never throwing for an empty queue (POSIX: `recvmsg` with
+  `MSG_DONTWAIT`; Windows, which has no such flag: a zero-timeout `select`,
+  so the socket stays blocking for concurrent sends). Its
+  `tryReceive(Span<char>)` form reads into the caller's buffer and reports
+  the size, the sender and whether the datagram was truncated, allocating
+  nothing. `UDP::resolve(address, family)` looks a host up once into
+  `ResolvedAddress`es - plain bytes, family and port, comparable and cheap to
+  copy - which `sendTo` takes without asking the resolver again; received
+  senders come back in the same form. `Options::bindAddress` binds one local
+  address (a name or numeric) in place of loopback or any, and
+  `localAddress()` reports what was bound. The sockaddr conversions both
+  backends share live in `AddressInternal.h`.
   `Apps/Network/UdpDemo` plays ping-pong between two sockets in one process,
   and its `--listen` and `--send` talk between two copies. Multicast
   (group membership, `SO_REUSEADDR` sharing a port) is not there yet.
+- `NetworkInterfaces` (`Network/Interfaces/NetworkInterfaces.h`,
+  `EACP_HAS_SOCKETS` only): `list()` names this machine's interfaces with
+  their IPv4 and IPv6 addresses, netmasks and prefix lengths, and up and
+  loopback flags (`getifaddrs` on POSIX, `GetAdaptersAddresses` on Windows,
+  whose adapters go by their friendly name). `isOnLocalSubnet(host)` says
+  whether a numeric address shares a subnet with an interface that is up -
+  how a game tells a LAN peer from one across the internet; the form taking
+  a list checks against one the caller already holds.
 
 ### Process/ - Child process launch and control (`eacp::Processes`)
 
