@@ -6,7 +6,11 @@
 #include <ws2tcpip.h>
 #include <mstcpip.h>
 
+#include <algorithm>
+#include <climits>
 #include <cstring>
+
+#include "AddressInternal.h"
 
 #ifndef SIO_UDP_CONNRESET
 #define SIO_UDP_CONNRESET _WSAIOW(IOC_VENDOR, 12)
@@ -18,12 +22,6 @@ namespace
 {
 // Raised to at least this, so a burst of large datagrams waits to be read.
 constexpr auto minimumBufferSize = 256 * 1024;
-
-struct SocketAddress
-{
-    sockaddr_storage storage {};
-    int length = 0;
-};
 
 // Winsock must stay initialised for the whole life of any socket, so this is
 // a process-lifetime singleton, as in TCP's backend.
@@ -84,8 +82,17 @@ void ignorePortUnreachable(SOCKET socket)
                nullptr);
 }
 
+SocketAddress resolveFor(const Address& address, Family family)
+{
+    return toSocketAddress(preferredFor(UDP::resolve(address, family), family),
+                           family);
+}
+
 SocketAddress bindAddress(std::uint16_t port, const Options& options)
 {
+    if (!options.bindAddress.empty())
+        return resolveFor({options.bindAddress, port}, options.family);
+
     auto address = SocketAddress {};
     auto any = options.bindTo == BindInterface::any;
 
@@ -104,94 +111,6 @@ SocketAddress bindAddress(std::uint16_t port, const Options& options)
     v4.sin_addr.s_addr = htonl(any ? INADDR_ANY : INADDR_LOOPBACK);
     v4.sin_port = htons(port);
     address.length = sizeof(sockaddr_in);
-    return address;
-}
-
-// An IPv4 destination for an IPv6 socket, as the ::ffff:a.b.c.d address the
-// socket's dual stack carries it under.
-SocketAddress mappedToIpv6(const sockaddr_in& v4)
-{
-    auto address = SocketAddress {};
-    auto& v6 = (sockaddr_in6&) address.storage;
-    v6.sin6_family = AF_INET6;
-    v6.sin6_port = v4.sin_port;
-    v6.sin6_addr.s6_addr[10] = 0xff;
-    v6.sin6_addr.s6_addr[11] = 0xff;
-    std::memcpy(&v6.sin6_addr.s6_addr[12], &v4.sin_addr, 4);
-    address.length = sizeof(sockaddr_in6);
-    return address;
-}
-
-SocketAddress resolve(const Address& address, Family family)
-{
-    auto hints = addrinfo {};
-    hints.ai_family = family == Family::ipv4 ? AF_INET : AF_UNSPEC;
-    hints.ai_socktype = SOCK_DGRAM;
-    hints.ai_flags = AI_NUMERICSERV;
-
-    auto port = std::to_string(address.port);
-    auto* host = address.host.empty() ? nullptr : address.host.c_str();
-    addrinfo* resolved = nullptr;
-
-    if (::getaddrinfo(host, port.c_str(), &hints, &resolved) != 0)
-        throw Error("Couldn't resolve " + address.host + ": Winsock error "
-                    + std::to_string(WSAGetLastError()));
-
-    const addrinfo* chosen = resolved;
-
-    for (auto* candidate = resolved; candidate != nullptr;
-         candidate = candidate->ai_next)
-    {
-        if (family == Family::ipv6 && candidate->ai_family == AF_INET6)
-        {
-            chosen = candidate;
-            break;
-        }
-    }
-
-    auto result = SocketAddress {};
-
-    if (family == Family::ipv6 && chosen->ai_family == AF_INET)
-        result = mappedToIpv6(*(const sockaddr_in*) chosen->ai_addr);
-    else
-    {
-        std::memcpy(&result.storage, chosen->ai_addr, chosen->ai_addrlen);
-        result.length = (int) chosen->ai_addrlen;
-    }
-
-    ::freeaddrinfo(resolved);
-    return result;
-}
-
-// An IPv4 sender heard on a dual-stack socket reads as its plain IPv4 address,
-// which sendTo maps back.
-Address toAddress(const sockaddr_storage& from)
-{
-    auto address = Address {};
-    char host[INET6_ADDRSTRLEN] = {};
-
-    if (from.ss_family == AF_INET6)
-    {
-        const auto& v6 = (const sockaddr_in6&) from;
-        address.port = ntohs(v6.sin6_port);
-
-        if (IN6_IS_ADDR_V4MAPPED(&v6.sin6_addr))
-        {
-            auto v4 = in_addr {};
-            std::memcpy(&v4, &v6.sin6_addr.s6_addr[12], 4);
-            ::inet_ntop(AF_INET, &v4, host, sizeof(host));
-        }
-        else
-            ::inet_ntop(AF_INET6, &v6.sin6_addr, host, sizeof(host));
-    }
-    else
-    {
-        const auto& v4 = (const sockaddr_in&) from;
-        address.port = ntohs(v4.sin_port);
-        ::inet_ntop(AF_INET, &v4.sin_addr, host, sizeof(host));
-    }
-
-    address.host = host;
     return address;
 }
 
@@ -218,6 +137,21 @@ void sendDatagram(Send&& sendOnce, std::size_t size)
         throw Error("send: the datagram went out truncated");
 }
 
+void sendDatagramTo(SOCKET sock, const SocketAddress& target, std::string_view bytes)
+{
+    sendDatagram(
+        [&]
+        {
+            return ::sendto(sock,
+                            bytes.data(),
+                            (int) bytes.size(),
+                            0,
+                            (const sockaddr*) &target.storage,
+                            target.length);
+        },
+        bytes.size());
+}
+
 timeval toTimeval(const Time::Deadline& deadline)
 {
     auto remaining = deadline.remaining().count;
@@ -226,10 +160,25 @@ timeval toTimeval(const Time::Deadline& deadline)
     tv.tv_usec = (long) ((remaining % 1000) * 1000);
     return tv;
 }
+
+bool isReadableNow(SOCKET sock)
+{
+    auto readable = fd_set {};
+    FD_ZERO(&readable);
+    FD_SET(sock, &readable);
+
+    auto immediately = timeval {};
+    auto ready = ::select(0, &readable, nullptr, nullptr, &immediately);
+
+    if (ready == SOCKET_ERROR)
+        throwLastError("receive");
+
+    return ready > 0;
+}
 } // namespace
 
 NativeSocket
-    socketBind(std::uint16_t port, const Options& options, std::uint16_t& boundPort)
+    socketBind(std::uint16_t port, const Options& options, Address& boundAddress)
 {
     ensureWinsockInitialized();
 
@@ -271,7 +220,7 @@ NativeSocket
     auto length = (int) sizeof(bound);
 
     if (::getsockname(sock, (sockaddr*) &bound, &length) == 0)
-        boundPort = toAddress(bound).port;
+        boundAddress = formatAddress(toResolved(bound));
 
     return (NativeSocket) sock;
 }
@@ -284,7 +233,7 @@ void socketClose(NativeSocket socket) noexcept
 
 void socketConnect(NativeSocket socket, Family family, const Address& peer)
 {
-    auto target = resolve(peer, family);
+    auto target = resolveFor(peer, family);
 
     if (::connect((SOCKET) socket, (sockaddr*) &target.storage, target.length)
         == SOCKET_ERROR)
@@ -296,19 +245,15 @@ void socketSendTo(NativeSocket socket,
                   const Address& destination,
                   std::string_view bytes)
 {
-    auto target = resolve(destination, family);
+    sendDatagramTo((SOCKET) socket, resolveFor(destination, family), bytes);
+}
 
-    sendDatagram(
-        [&]
-        {
-            return ::sendto((SOCKET) socket,
-                            bytes.data(),
-                            (int) bytes.size(),
-                            0,
-                            (const sockaddr*) &target.storage,
-                            target.length);
-        },
-        bytes.size());
+void socketSendTo(NativeSocket socket,
+                  Family family,
+                  const ResolvedAddress& destination,
+                  std::string_view bytes)
+{
+    sendDatagramTo((SOCKET) socket, toSocketAddress(destination, family), bytes);
 }
 
 void socketSend(NativeSocket socket, std::string_view bytes)
@@ -359,7 +304,7 @@ int socketReceive(NativeSocket socket,
 
         if (received != SOCKET_ERROR)
         {
-            sender = toAddress(from);
+            sender = formatAddress(toResolved(from));
             return received;
         }
 
@@ -372,4 +317,88 @@ int socketReceive(NativeSocket socket,
     }
 }
 
+// Winsock has no MSG_DONTWAIT, and making the socket non-blocking would change
+// what a concurrent send does, so a zero-timeout select asks first.
+std::optional<ReceivedDatagram>
+    socketTryReceive(NativeSocket socket, char* buffer, std::size_t length)
+{
+    const auto sock = (SOCKET) socket;
+    const auto capacity = (int) std::min(length, (std::size_t) INT_MAX);
+
+    while (isReadableNow(sock))
+    {
+        auto from = sockaddr_storage {};
+        auto fromLength = (int) sizeof(from);
+        auto received =
+            ::recvfrom(sock, buffer, capacity, 0, (sockaddr*) &from, &fromLength);
+
+        if (received != SOCKET_ERROR)
+            return ReceivedDatagram {
+                .size = (std::size_t) received,
+                .sender = toResolved(from),
+            };
+
+        auto error = WSAGetLastError();
+
+        if (error == WSAEMSGSIZE)
+            return ReceivedDatagram {
+                .size = (std::size_t) capacity,
+                .sender = toResolved(from),
+                .truncated = true,
+            };
+
+        if (error == WSAEWOULDBLOCK)
+            return std::nullopt;
+
+        if (error != WSAEINTR && !isStalePeerRefusal(error))
+            throwLastError("receive");
+    }
+
+    return std::nullopt;
+}
+
 } // namespace eacp::UDP::detail
+
+namespace eacp::UDP
+{
+
+Vector<ResolvedAddress> resolve(const Address& address, Family family)
+{
+    detail::ensureWinsockInitialized();
+
+    auto hints = addrinfo {};
+    hints.ai_family = family == Family::ipv4 ? AF_INET : AF_UNSPEC;
+    hints.ai_socktype = SOCK_DGRAM;
+    hints.ai_flags = AI_NUMERICSERV;
+
+    auto port = std::to_string(address.port);
+    auto* host = address.host.empty() ? nullptr : address.host.c_str();
+    addrinfo* resolved = nullptr;
+
+    if (::getaddrinfo(host, port.c_str(), &hints, &resolved) != 0)
+        throw Error("Couldn't resolve " + address.host + ": Winsock error "
+                    + std::to_string(WSAGetLastError()));
+
+    auto found = Vector<ResolvedAddress> {};
+
+    for (auto* candidate = resolved; candidate != nullptr;
+         candidate = candidate->ai_next)
+    {
+        if (candidate->ai_family == AF_INET || candidate->ai_family == AF_INET6)
+            found.addIfNotThere(detail::toResolved(candidate->ai_addr));
+    }
+
+    ::freeaddrinfo(resolved);
+
+    if (found.empty())
+        throw Error("Couldn't resolve " + address.host + ": no IP address");
+
+    return found;
+}
+
+Address ResolvedAddress::toAddress() const
+{
+    return detail::formatAddress(*this);
+}
+
+} // namespace eacp::UDP

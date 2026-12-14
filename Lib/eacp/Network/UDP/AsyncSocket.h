@@ -48,6 +48,7 @@ public:
     void connect(const Address& peer);
 
     void sendTo(const Address& destination, std::string_view bytes);
+    void sendTo(const ResolvedAddress& destination, std::string_view bytes);
     void send(std::string_view bytes);
 
     // A datagram arrived, handed over by value so a receiver can move the

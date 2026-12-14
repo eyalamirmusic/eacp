@@ -13,6 +13,7 @@
 #if EACP_HAS_SOCKETS
 #include "HTTPServer/HttpServerDispatcher.h"
 #include "HTTPServer/ResponseBuilders.h"
+#include "Interfaces/NetworkInterfaces.h"
 #include "IPC/Channel.h"
 #include "IPC/Lock.h"
 #include "IPC/Messenger.h"

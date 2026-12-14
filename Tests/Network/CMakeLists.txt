@@ -22,6 +22,7 @@ if (EACP_HAS_SOCKETS)
             HttpStreamingBodyTests.cpp
             HttpTimeoutTests.cpp
             HttpUserAgentTests.cpp
+            NetworkInterfacesTests.cpp
             OnlineResourceTests.cpp
             OnlineResourcesTests.cpp
             TcpConnectionTests.cpp

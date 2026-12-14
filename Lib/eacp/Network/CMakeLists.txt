@@ -19,13 +19,15 @@ if (EACP_HAS_THREADS)
             OnlineResource/OnlineResource-Threaded.cpp)
 endif ()
 
-# Everything that opens a socket of its own: the servers, TCP, UDP and IPC.
+# Everything that opens a socket of its own: the servers, TCP, UDP and IPC,
+# and the interface list a socket picks its local address from.
 if (EACP_HAS_SOCKETS)
     target_sources(eacp-network PRIVATE
             HTTPServer/HttpServer.cpp
             HTTPServer/HttpServerDispatcher.cpp
             HTTPServer/ResponseBuilders.cpp
             HTTPServer/StreamingBody.cpp
+            Interfaces/NetworkInterfaces.cpp
             IPC/Channel.cpp
             IPC/Lock.cpp
             IPC/Messenger.cpp
@@ -54,6 +56,7 @@ if (APPLE)
     target_sources(eacp-network PRIVATE
             HTTP/Http.mm
             HTTPServer/HttpServer.mm
+            Interfaces/NetworkInterfaces-Posix.cpp
             IPC/Channel-Apple.cpp
             IPC/Channel-Posix.cpp
             IPC/Lock-Posix.cpp
@@ -68,16 +71,19 @@ elseif (WIN32)
     target_sources(eacp-network PRIVATE
             HTTP/Http-Windows.cpp
             HTTPServer/HttpServer-Threaded.cpp
+            Interfaces/NetworkInterfaces-Windows.cpp
             IPC/Channel-Windows.cpp
             IPC/Lock-Windows.cpp
             TCP/Connection-Windows.cpp
             UDP/Socket-Windows.cpp
             WebSocket/WebSocket-Windows.cpp)
-    target_link_libraries(eacp-network PRIVATE winhttp ws2_32 advapi32)
+    target_link_libraries(eacp-network PRIVATE
+            winhttp ws2_32 iphlpapi advapi32)
 elseif (ANDROID)
     target_sources(eacp-network PRIVATE
             HTTP/Http-Android.cpp
             HTTPServer/HttpServer-Threaded.cpp
+            Interfaces/NetworkInterfaces-Posix.cpp
             IPC/Channel-Linux.cpp
             IPC/Channel-Posix.cpp
             IPC/Lock-Posix.cpp
@@ -105,6 +111,7 @@ elseif (UNIX AND NOT APPLE)
     target_sources(eacp-network PRIVATE
             HTTP/Http-Linux.cpp
             HTTPServer/HttpServer-Threaded.cpp
+            Interfaces/NetworkInterfaces-Posix.cpp
             IPC/Channel-Linux.cpp
             IPC/Channel-Posix.cpp
             IPC/Lock-Posix.cpp
