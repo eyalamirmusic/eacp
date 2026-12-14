@@ -104,7 +104,7 @@ if (APPLE)
                 App/LoginItem-iOS.cpp
                 Process/Process-Default.cpp
                 Threads/EventLoop-iOS.mm
-                Utils/FilesOpen-Default.cpp)
+                Utils/FilesOpen-iOS.mm)
         target_link_libraries(eacp-core PRIVATE "-framework UIKit")
     else ()
         target_sources(eacp-core PRIVATE
