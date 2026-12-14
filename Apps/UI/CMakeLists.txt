@@ -50,6 +50,16 @@ eacp_add_demo(AspectLock
         LINKS eacp-ui
         DESCRIPTION "A 16:9 canvas the window keeps in ratio through an AspectRatioLock.")
 
+# The system chrome around a full-screen window, changed while it is up: the
+# status bar, the home indicator, a deferred edge gesture and the orientations,
+# locked to the current one at a tap. iOS acts on them; elsewhere it says not.
+eacp_add_demo(SystemChromeDemo
+        SOURCES SystemChromeDemo/Main.cpp
+        LINKS eacp-ui
+        DISPLAY_NAME "System Chrome Demo"
+        BUNDLE_ID "com.eacp.systemchromedemo"
+        DESCRIPTION "Status bar, home indicator and orientation lock, changed at run time.")
+
 # The stock widgets under one tab bar: every callback of every control written
 # into a log beside them, so a gesture is one start and one end around the
 # values it produced -- and a list of ten thousand rows that is one component,
@@ -76,6 +86,16 @@ eacp_add_demo(AlertDemo
         DISPLAY_NAME "Alert Demo"
         BUNDLE_ID "com.eacp.alertdemo"
         DESCRIPTION "Every kind of alert, its buttons, and one raised from a worker thread.")
+
+# The async file, folder, save and photo-library choosers, one button each,
+# with every picked path and its size listed beside them; the hand check of
+# every platform's chooser, multiple selection included.
+eacp_add_demo(FilePickerDemo
+        SOURCES FilePickerDemo/Main.cpp
+        LINKS eacp-ui
+        DISPLAY_NAME "File Picker Demo"
+        BUNDLE_ID "com.eacp.filepickerdemo"
+        DESCRIPTION "Files, several files, photos and videos, a folder and a save panel.")
 
 # Apps::KeepScreenAwake: two holders behind two checkboxes, with whether the
 # platform can keep the screen awake and whether it is being asked to.

@@ -20,6 +20,7 @@ target_sources(eacp-graphics PRIVATE
         Primitives/Primitives.cpp
         View/View.cpp
         Window/SizeConstraint.cpp
+        Window/SystemChrome.cpp
         Window/Window.cpp)
 
 # Portable C++ that nonetheless stands on the 2D drawing stack, which is the
@@ -41,6 +42,12 @@ target_link_libraries(eacp-graphics PUBLIC eacp-core ESIMD)
 # Only Windows has shared devices whose release at unload hangs the host.
 if (NOT WIN32)
     target_sources(eacp-graphics PRIVATE Graphics/SharedDevices-Default.cpp)
+endif ()
+
+# Only iOS has a status bar, home indicator and orientation lock to act on;
+# Window-iOS.mm has its half of the system chrome.
+if (NOT IOS)
+    target_sources(eacp-graphics PRIVATE Window/SystemChrome-Default.cpp)
 endif ()
 
 # PUBLIC so the capability is a compile-time fact for every consumer, not just

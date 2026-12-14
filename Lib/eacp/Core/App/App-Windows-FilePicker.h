@@ -22,6 +22,16 @@ std::optional<std::string> chooseWithDialog(bool pickFolders,
                                             const FilePickerOptions& options,
                                             const ShellOpenDialog& dialog);
 
+// The file-open modal's seam for chooseFiles(): every path picked (one unless
+// `options.allowMultiple`), none on cancel.
+using ShellOpenFilesDialog =
+    std::function<Vector<std::wstring>(const FilePickerOptions& options)>;
+
+// Shared core of chooseFiles(): run dialog, convert each result, dropping any
+// that does not convert.
+Vector<std::string> chooseFilesWithDialog(const FilePickerOptions& options,
+                                          const ShellOpenFilesDialog& dialog);
+
 // The save modal's seam, same idea as ShellOpenDialog above.
 using ShellSaveDialog =
     std::function<std::optional<std::wstring>(const FileSaveOptions& options)>;

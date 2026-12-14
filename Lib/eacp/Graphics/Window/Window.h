@@ -4,6 +4,7 @@
 #include "../Primitives/Primitives.h"
 #include "../View/View.h"
 #include "SizeConstraint.h"
+#include "SystemChrome.h"
 #include "WindowInput.h"
 
 namespace eacp::Graphics
@@ -192,8 +193,22 @@ struct WindowOptions
     std::optional<float> cornerRadius {};
 
     // iOS only; see SystemStatusBar. Hidden by default, as a game or a
-    // full-screen canvas wants.
+    // full-screen canvas wants. Window::setStatusBar changes it later.
     SystemStatusBar statusBar = SystemStatusBar::Hidden;
+
+    // iOS: the home indicator fades out until the screen is next touched.
+    // Window::setHomeIndicatorAutoHidden changes it later.
+    bool homeIndicatorAutoHidden = false;
+
+    // iOS: the edges whose system gestures (the home indicator's swipe up,
+    // Control Center's swipe down) take a second swipe, so a first one there
+    // reaches the app. Window::setSystemGestureDeferredEdges changes it later.
+    ScreenEdges deferredSystemGestureEdges {};
+
+    // iOS: the orientations the window may be turned to, within the ones the
+    // app's Info.plist declares (eacp_add_app's ORIENTATION).
+    // Window::setSupportedOrientations changes it later.
+    InterfaceOrientations supportedOrientations = InterfaceOrientations::all();
 
     // Called after the window has been resized. Sizes are in points and refer
     // to the content view, not the outer frame.
@@ -423,6 +438,44 @@ public:
     void setFullScreen(bool shouldBeFullScreen);
     bool isFullScreen() const;
 
+    // The system's chrome around a full-screen window, changed while it is
+    // up: for a performance or a video that hides the status bar and lets the
+    // home indicator fade while it plays, and locks the screen the way up it
+    // started in. Each starts as WindowOptions has it, and each getter reads
+    // back the last value set. Main thread.
+    //
+    // iOS acts on them all: the window's view controller answers UIKit's
+    // prefersStatusBarHidden, preferredStatusBarStyle,
+    // prefersHomeIndicatorAutoHidden,
+    // preferredScreenEdgesDeferringSystemGestures and
+    // supportedInterfaceOrientations from them, and asks UIKit to read them
+    // again on every change. Other platforms keep the values and change
+    // nothing on screen; getSystemChromeSupport says which calls a platform
+    // acts on.
+    void setStatusBar(SystemStatusBar statusBar);
+    SystemStatusBar getStatusBar() const;
+
+    void setHomeIndicatorAutoHidden(bool autoHidden);
+    bool isHomeIndicatorAutoHidden() const;
+
+    void setSystemGestureDeferredEdges(ScreenEdges edges);
+    ScreenEdges getSystemGestureDeferredEdges() const;
+
+    // The orientations the window may be turned to. When the one it is in is
+    // no longer among them, iOS 16 and later turn it to one that is; iOS 15
+    // waits for the device to be turned. Only those the app's Info.plist
+    // declares are asked for (see InterfaceOrientations::within).
+    void setSupportedOrientations(InterfaceOrientations orientations);
+    InterfaceOrientations getSupportedOrientations() const;
+
+    // The way up the window is now; empty where the platform has no such
+    // thing (every platform but iOS) or the system does not know yet.
+    std::optional<InterfaceOrientation> getInterfaceOrientation() const;
+
+    // Locks the window to the way up it is now: setSupportedOrientations with
+    // getInterfaceOrientation alone. Changes nothing where that is empty.
+    void lockOrientationToCurrent();
+
     // Mouse lock for relative-motion input (FPS-style mouse look). While
     // locked the cursor is hidden and pinned in place, and mouse movement
     // keeps streaming to the content view as mouseMoved events whose
@@ -444,6 +497,10 @@ public:
     WindowEvents events;
 
 private:
+    // Hands the system-chrome fields of options to the platform after a
+    // setter changed them; a no-op where getSystemChromeSupport is all false.
+    void systemChromeChanged(bool orientationsChanged);
+
     WindowOptions options;
 
     // The back-pointer View::getWindow() reads, owned as a member so it is

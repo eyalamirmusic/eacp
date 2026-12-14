@@ -8,6 +8,7 @@
 #include <eacp/Core/Threads/ThreadUtils.h>
 #include <eacp/Core/Utils/Environment.h>
 
+#include <algorithm>
 #include <optional>
 
 #include <sys/stat.h>
@@ -20,6 +21,7 @@ using eacp::ScopedEnv;
 using eacp::Apps::Detail::dialogArguments;
 using eacp::Apps::Detail::LinuxDialogTool;
 using eacp::Apps::Detail::parseDialogOutput;
+using eacp::Apps::Detail::parseDialogPaths;
 using eacp::Apps::Detail::PickerKind;
 using eacp::Apps::Detail::PickerRequest;
 
@@ -135,6 +137,52 @@ auto tKdialogSave = test("FilePickerLinux/kdialogSaveArguments") = []
           == Arguments {"--getsavefilename", "/data/a.txt"});
 };
 
+auto tZenityMultiple = test("FilePickerLinux/zenityMultipleIsOnePathALine") = []
+{
+    auto request = PickerRequest {.kind = PickerKind::openFile,
+                                  .allowedExtensions = {"png"},
+                                  .allowMultiple = true};
+
+    check(argumentsFor(LinuxDialogTool::zenity, request)
+          == Arguments {"--file-selection",
+                        "--multiple",
+                        "--separator=\n",
+                        "--file-filter=*.png"});
+};
+
+auto tKdialogMultiple = test("FilePickerLinux/kdialogMultipleSeparatesOutput") = []
+{
+    auto request = PickerRequest {.kind = PickerKind::openFile,
+                                  .allowedExtensions = {"png"},
+                                  .allowMultiple = true};
+
+    check(argumentsFor(LinuxDialogTool::kdialog, request)
+          == Arguments {
+              "--getopenfilename", ".", "*.png", "--multiple", "--separate-output"});
+};
+
+auto tMultipleOnlyOpens = test("FilePickerLinux/multipleIsOnlyForOpeningFiles") = []
+{
+    auto request =
+        PickerRequest {.kind = PickerKind::directory, .allowMultiple = true};
+
+    check(argumentsFor(LinuxDialogTool::zenity, request)
+          == Arguments {"--file-selection", "--directory"});
+    check(argumentsFor(LinuxDialogTool::kdialog, request)
+          == Arguments {"--getexistingdirectory", "."});
+};
+
+auto tParsePaths = test("FilePickerLinux/parsePathsIsEachNonEmptyLine") = []
+{
+    using Paths = eacp::Vector<std::string>;
+
+    check(parseDialogPaths(0, "/a b.png\n/c.mov \r\n\n/d\n")
+          == Paths {"/a b.png", "/c.mov ", "/d"});
+    check(parseDialogPaths(0, "/only") == Paths {"/only"});
+    check(parseDialogPaths(0, "").empty());
+    check(parseDialogPaths(1, "/a\n/b\n").empty());
+};
+
 auto tParse = test("FilePickerLinux/parseTrimsOnlyTheLineBreak") = []
 {
     check(parseDialogOutput(0, "/home/me/Doom 3\n")
@@ -185,6 +233,41 @@ auto tFallsBack = test("FilePickerLinux/kdialogWhenThereIsNoZenity") = []
           == std::optional<std::string> {"/home/me/\"quoted\" name"});
     check(recordedArguments(log)
           == Arguments {"--getopenfilename", "/srv/", "*.txt", "--title", "Open"});
+};
+
+auto tRunsMultiple = test("FilePickerLinux/chooseFilesReturnsEveryPath") = []
+{
+    auto dir = scratchDirectory("file-picker-multiple");
+    auto log = writeStubDialog(dir, "zenity", "/home/me/a.png\n/home/me/b c.png");
+    auto home = ScopedEnv {"HOME", "/home/me"};
+    auto path = ScopedEnv {"PATH", dir.string()};
+
+    auto options = eacp::Apps::FilePickerOptions {};
+    options.allowMultiple = true;
+
+    check(eacp::Apps::chooseFiles(options)
+          == eacp::Vector<std::string> {"/home/me/a.png", "/home/me/b c.png"});
+
+    auto arguments = recordedArguments(log);
+    check(std::find(arguments.begin(), arguments.end(), "--multiple")
+          != arguments.end());
+};
+
+auto tSingleOfSeveral = test("FilePickerLinux/chooseFileNeverAsksForSeveral") = []
+{
+    auto dir = scratchDirectory("file-picker-single");
+    auto log = writeStubDialog(dir, "zenity", "/home/me/a.png");
+    auto path = ScopedEnv {"PATH", dir.string()};
+
+    auto options = eacp::Apps::FilePickerOptions {};
+    options.allowMultiple = true;
+
+    check(eacp::Apps::chooseFile(options)
+          == std::optional<std::string> {"/home/me/a.png"});
+
+    auto arguments = recordedArguments(log);
+    check(std::find(arguments.begin(), arguments.end(), "--multiple")
+          == arguments.end());
 };
 
 auto tCancel = test("FilePickerLinux/cancelIsNullopt") = []

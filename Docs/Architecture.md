@@ -110,6 +110,33 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   replacing it answers the alert the old one held as unanswered.
   `Apps/UI/AlertDemo` (component tier, so every platform builds it) is the
   hand check of the native dialogs.
+- File choosers (`App/App.h`): `chooseFile`/`chooseFiles`, `chooseSaveFile`
+  and `chooseDirectory`, blocking, and each with an `Async` form answering on
+  the main thread exactly once. Each platform implements only the multi-file
+  `chooseFiles`/`chooseFilesAsync`; `chooseFile` and `chooseFileAsync` are
+  them with `allowMultiple` off, taking the first path (`App/FilePicker.cpp`).
+  macOS is `NSOpenPanel`/`NSSavePanel` (`allowsMultipleSelection`), the async
+  forms modeless; Windows `IFileOpenDialog` (`FOS_ALLOWMULTISELECT`,
+  `GetResults`) and `IFileSaveDialog` behind the `App-Windows-FilePicker.h`
+  seams, the async forms the blocking ones run from the loop; desktop Linux
+  zenity (`--multiple --separator=<newline>`) or kdialog (`--multiple
+  --separate-output`) as above. iOS has no blocking chooser: `chooseFilesAsync`
+  is a `UIDocumentPickerViewController` opened `asCopy` for the content types
+  the extensions name (`FilePicker-Apple.h`, shared with macOS; `public.item`
+  when there are none), so the paths are copies in the app's temporary folder,
+  readable with no security scope held; the save and folder choosers answer
+  `nullopt`. Android and the web answer `nullopt`/nothing. Pickers on iOS are
+  presented from `Detail::presentingController()` (`Presenting-iOS.h`, which
+  alerts, the share sheet and `Files::openWithSystem` use too) and answered
+  through `EACPPickerAnswer`, the delegate that also answers a sheet swiped
+  away. `chooseMediaAsync(MediaPickerOptions)`
+  picks images and/or videos: on iOS a `PHPickerViewController` (no
+  photo-library permission), each item's file representation (the library's
+  own format, `PHPickerConfigurationAssetRepresentationModeCurrent`) copied
+  into a folder of its own under the temporary folder and the answer given in
+  pick order once all are copied (`MediaPicker-iOS.mm`); everywhere else
+  `chooseFilesAsync` filtered to `Detail::mediaFileOptions`' extensions
+  (`MediaPicker-Default.cpp`). `Apps/UI/FilePickerDemo` is the hand check.
 - Keeping the screen awake: `KeepScreenAwake` (`App/ScreenAwake.h`), a
   movable RAII holder made and dropped from any thread. `ScreenAwake.cpp`
   counts the holders of this eacp copy under a mutex and, on the main thread
@@ -167,6 +194,36 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   `dispatchKeyEvent` reads, dropped when the focused view leaves the tree
 - `Window`: the platform window (Cocoa, Win32, UIKit, Wayland or X11, Android's
   `ANativeWindow`, or a `<canvas>` on the web) with configurable flags
+- System chrome (`Window/SystemChrome.h`): `Window::setStatusBar`,
+  `setHomeIndicatorAutoHidden`, `setSystemGestureDeferredEdges`,
+  `setSupportedOrientations` and `lockOrientationToCurrent`, each starting from
+  its `WindowOptions` field. `Window.cpp` keeps the value on every platform and
+  hands it to `systemChromeChanged`. On iOS (`Window-iOS.mm`) the root
+  `WindowViewController` answers `prefersStatusBarHidden`,
+  `preferredStatusBarStyle`, `prefersHomeIndicatorAutoHidden`,
+  `preferredScreenEdgesDeferringSystemGestures` and
+  `supportedInterfaceOrientations` from it, and each change calls the matching
+  `setNeeds…Update`. An orientation change also calls
+  `setNeedsUpdateOfSupportedInterfaceOrientations` and
+  `requestGeometryUpdateWithPreferences:` on iOS 16 and later, and
+  `attemptRotationToDeviceOrientation` on iOS 15. The mask asked for is the
+  overlap with the Info.plist's `UISupportedInterfaceOrientations` (`~ipad` on
+  an iPad), or the plist's own set where there is none, since UIKit raises an
+  exception on a mask with no overlap (`InterfaceOrientations::within`;
+  UIKit's names are in `SystemChrome-iOS.h`). The bundle template sets no
+  `UIViewControllerBasedStatusBarAppearance`, so it defaults to YES, which
+  per-controller status bars need. An app that sets it to NO loses the status
+  bar calls. An iPad app that can share the screen is rotated by the user
+  whatever it asks, so `getSystemChromeSupport().orientationLock` is false
+  there unless the plist has `UIRequiresFullScreen`
+  (`eacp_add_plist_entries(<app> UIRequiresFullScreen TRUE)`). Every other
+  platform builds `SystemChrome-Default.cpp`: the values are kept, nothing
+  changes on screen, `getSystemChromeSupport()` is all false and
+  `getInterfaceOrientation()` is empty. Android's immersive mode and
+  `setRequestedOrientation` are not wired yet. `Tests/Graphics/SystemChromeTests`
+  covers the values on every lane, `SystemChromeTests-iOS.mm` covers the UIKit
+  masks and the view controller's answers, and `Apps/UI/SystemChromeDemo` is
+  the hand check.
 - `Path`: Vector path drawing (rect, ellipse, curves)
 - `Font`: CoreText / DirectWrite typography, `EACP_HAS_CONTEXT` only
 - `Primitives.h`: Basic types (`Point`, `Rect`, `Color`)
@@ -977,6 +1034,8 @@ sheet, the popover anchor and the photo library.
 macOS: Foundation, Cocoa, IOKit, CoreVideo, CoreGraphics, CoreText, Metal,
 GameController, for `eacp-ml` Core ML and Accelerate, for `eacp-share`
 Photos (iOS too), and for `eacp-vision` Vision.
+iOS: the same with UIKit in place of Cocoa, plus PhotosUI and
+UniformTypeIdentifiers for the photo-library and document pickers.
 Windows: Direct2D, DirectWrite, D3D11/D3D12, DXGI, DirectComposition, WinHTTP.
 Linux: pthreads, libcurl, wayland-client, wayland-cursor, xkbcommon, libdecor,
 xcb with xcb-xkb, xkbcommon-x11, xcb-randr, xcb-xfixes, xcb-cursor,
