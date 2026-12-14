@@ -80,6 +80,12 @@ Image decodeImageBytes(const std::uint8_t* data, int size, std::string& error)
     return Image(width, height, std::move(rgba));
 }
 
+// stb_image reads no metadata.
+ImageOrientation encodedImageOrientation(const std::uint8_t* data, int size)
+{
+    return readJpegOrientation(data, size);
+}
+
 ImageData encodeImageBytes(const std::uint8_t* rgba,
                            int width,
                            int height,
