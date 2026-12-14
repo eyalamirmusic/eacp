@@ -105,6 +105,7 @@ if (APPLE)
                 App/FilePickerAsync-Default.cpp
                 App/Haptics-iOS.mm
                 App/LoginItem-iOS.cpp
+                App/Presenting-iOS.mm
                 App/ScreenAwake-iOS.mm
                 Process/Process-Default.cpp
                 Threads/EventLoop-iOS.mm

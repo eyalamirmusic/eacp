@@ -880,6 +880,43 @@ case runs in about half a second or less.
 `Apps/ML/Projection` is the worked example, and the design record, decisions
 and measurements are under "Design record" in `Lib/eacp/ML/README.md`.
 
+## Share (`Lib/eacp/Share`)
+
+`eacp-share` (`EACP_HAS_DRAW`; links `eacp-graphics` for the anchor view) is
+`Share::shareAsync`, the system share sheet for files, a text and a URL, and
+`Share::saveToPhotosAsync`, an image or a video added to the user's photo
+library. A library of its own so only an app that shares links the Photos
+framework. Both are callable from any thread and answer on the main thread,
+once, on a later turn (`ShareResult`: `shared`, `cancelled`, `failed`,
+`unsupported`; `SaveToPhotosResult`: `saved`, `denied`, `failed`,
+`unsupported`), and `canShare()`/`canSaveToPhotos()` say beforehand what the
+platform can do. `Share.cpp` checks the arguments on every platform (nothing
+to share, a missing file, a photo file whose extension is neither an image's
+nor a video's: `failed`) and answers `failed` while headless, before any
+platform code is reached.
+
+- iOS: `UIActivityViewController` presented over the topmost view controller
+  of the foreground scene (`Core/App/Presenting-iOS.h`, shared with
+  `showAlert`), retried for up to five seconds while there is none. On iPad
+  the popover points at `ShareOptions::anchorView`/`anchorBounds`, or sits in
+  the middle of the window with no arrow when there is no anchor.
+- macOS: `NSSharingServicePicker` shown by the anchor (else the key window's
+  content view); `shared` comes from the chosen service's delegate, which
+  some services never call.
+- Both: Photos with `PHAccessLevelAddOnly`, asked on the first save, then a
+  `PHAssetCreationRequest` with the file as its photo or video resource.
+  The app's Info.plist must carry `NSPhotoLibraryAddUsageDescription`
+  (`eacp_add_plist_entries`, or `PLIST` on a demo): the system ends an app
+  that asks without one, so `canSaveToPhotos()` is false without it and the
+  save answers `unsupported`. A sandboxed macOS app also needs the
+  `com.apple.security.personal-information.photos-library` entitlement.
+- Windows, Linux, Android and the web: `Share-Default.cpp`, `canShare()` and
+  `canSaveToPhotos()` false, every call `unsupported`.
+
+`Tests/Share` (headless) covers the argument checks, the photo kinds and the
+async contract on every lane; `Apps/Video/ShareDemo` is the hand check of the
+sheet, the popover anchor and the photo library.
+
 ## Key Design Patterns
 
 - **Pimpl**: Platform-specific implementations hidden behind abstract interfaces
@@ -890,7 +927,8 @@ and measurements are under "Design record" in `Lib/eacp/ML/README.md`.
 ## Framework Dependencies
 
 macOS: Foundation, Cocoa, IOKit, CoreVideo, CoreGraphics, CoreText, Metal,
-GameController, and for `eacp-ml` Core ML and Accelerate.
+GameController, for `eacp-ml` Core ML and Accelerate, and for `eacp-share`
+Photos (iOS too).
 Windows: Direct2D, DirectWrite, D3D11/D3D12, DXGI, DirectComposition, WinHTTP.
 Linux: pthreads, libcurl, wayland-client, wayland-cursor, xkbcommon, libdecor,
 xcb with xcb-xkb, xkbcommon-x11, xcb-randr, xcb-xfixes, xcb-cursor,
