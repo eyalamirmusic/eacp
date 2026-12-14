@@ -34,4 +34,25 @@ bool copyFiles(const Vector<std::string>&)
 {
     return false;
 }
+
+// Another app's file URL names a path inside its own sandbox, which this one
+// cannot open, so only the URLs an app of ours or the Files app put there are
+// of any use; they are still returned as found and left to the caller to open.
+Vector<std::string> getFiles()
+{
+    auto paths = Vector<std::string> {};
+
+    for (NSURL* url in [UIPasteboard generalPasteboard].URLs)
+        if (url.isFileURL && url.path != nil)
+            paths.add(Strings::toStdString(url.path));
+
+    return paths;
+}
+
+bool hasFiles()
+{
+    // A type check, like hasStrings, so asking shows no paste banner.
+    return [[UIPasteboard generalPasteboard]
+        containsPasteboardTypes:@[@"public.file-url"]];
+}
 } // namespace eacp::Clipboard

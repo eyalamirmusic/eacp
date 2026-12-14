@@ -220,4 +220,34 @@ std::string linuxUriList(const Vector<std::string>& paths)
 
     return list;
 }
+
+Vector<std::string> linuxPathsFromUriList(std::string_view list)
+{
+    constexpr auto scheme = std::string_view {"file://"};
+
+    auto paths = Vector<std::string> {};
+
+    for (const auto& line: Strings::split(list, '\n'))
+    {
+        const auto uri = Strings::trimmedView(line);
+
+        if (uri.empty() || uri.front() == '#' || !uri.starts_with(scheme))
+            continue;
+
+        const auto rest = uri.substr(scheme.size());
+        const auto slash = rest.find('/');
+
+        if (slash == std::string_view::npos)
+            continue;
+
+        const auto host = rest.substr(0, slash);
+
+        if (!host.empty() && host != "localhost")
+            continue;
+
+        paths.add(Strings::percentDecode(rest.substr(slash)));
+    }
+
+    return paths;
+}
 } // namespace eacp::Graphics

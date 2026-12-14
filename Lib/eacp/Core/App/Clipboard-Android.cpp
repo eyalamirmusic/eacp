@@ -192,4 +192,14 @@ bool copyFiles(const Vector<std::string>&)
         "files as content:// URIs rather than paths");
     return false;
 }
+
+Vector<std::string> getFiles()
+{
+    return {};
+}
+
+bool hasFiles()
+{
+    return false;
+}
 } // namespace eacp::Clipboard
