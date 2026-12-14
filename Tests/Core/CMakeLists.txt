@@ -42,6 +42,9 @@ set(core_test_sources
         LogOnceTests.cpp
         MathsTests.cpp
         MemoryMappedFileTests.cpp
+        # The tilt maths, and the sensor where there is no device motion: every
+        # platform the suite runs on, the iOS simulator included.
+        MotionTests.cpp
         PlatformTests.cpp
         PluginObjectTests.cpp
         RandomTests.cpp
