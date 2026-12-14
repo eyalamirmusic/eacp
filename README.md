@@ -121,8 +121,9 @@ explains how a frame is built.
 
 - **Application lifecycle** — a struct is the app; one view in one window
   needs no struct at all. Native alerts with your own buttons, answered
-  asynchronously, and objects and callbacks scoped to the app's lifetime,
-  torn down in reverse order when it shuts down.
+  asynchronously, objects and callbacks scoped to the app's lifetime, torn
+  down in reverse order when it shuts down, and the screen kept from sleeping
+  for as long as you hold on to it.
 - **Command-line tools** — a console runner, an argument parser that binds
   options to your variables and writes the help, and plain stdout lines.
 - **Event loop and threads** — the loop, timers, deferred and delayed calls,

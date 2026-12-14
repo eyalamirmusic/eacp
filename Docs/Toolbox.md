@@ -242,6 +242,8 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `chooseFile` / `chooseSaveFile` / `chooseDirectory` (+ `Async`) — pickers
 - `Clipboard::copyText`, `copyFiles`, `getText`, `hasText` (`Clipboard.h`)
 - `LoginItem.h` — launch at login
+- `Apps::KeepScreenAwake` (`ScreenAwake.h`) — RAII holder keeping the display
+  awake while any lives; `canKeepScreenAwake()`, `isScreenKeptAwake()`
 
 ## Platform — `Core/Platform/Platform.h`
 

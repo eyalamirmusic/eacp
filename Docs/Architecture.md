@@ -110,6 +110,26 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   replacing it answers the alert the old one held as unanswered.
   `Apps/UI/AlertDemo` (component tier, so every platform builds it) is the
   hand check of the native dialogs.
+- Keeping the screen awake: `KeepScreenAwake` (`App/ScreenAwake.h`), a
+  movable RAII holder made and dropped from any thread. `ScreenAwake.cpp`
+  counts the holders of this eacp copy under a mutex and, on the main thread
+  (at once there, else through `callAsync`), tells the platform only when
+  "any holder alive" changes: `Detail::setPlatformScreenAwake`. macOS takes an
+  IOKit `PreventUserIdleDisplaySleep` assertion (`ScreenAwake-macOS.cpp`, so
+  `eacp-core` links IOKit), iOS sets `idleTimerDisabled`, Windows calls
+  `SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED |
+  ES_SYSTEM_REQUIRED)`, a state that belongs to the main thread, Android puts
+  `AWINDOW_FLAG_KEEP_SCREEN_ON` on the activity through
+  `ANativeActivity_setWindowFlags`, which hands it to the UI thread
+  (`Window-Android.cpp` sets the activity with `setScreenAwakeActivity`, so a
+  recreated activity gets it again), and the web holds a Screen Wake Lock
+  (`ScreenAwake-Web.js`, proxied to the browser's main thread), asked for again
+  on every `visibilitychange` to visible while it is wanted, since the browser
+  drops it with the page hidden. Desktop Linux is `ScreenAwake-Default.cpp`:
+  nothing held, `canKeepScreenAwake()` false. `Tests/Core/ScreenAwakeTests.cpp`
+  counts holders on every lane; `ScreenAwakeTests-macOS.cpp` reads the
+  assertion back from the power manager. `Apps/UI/ScreenAwakeDemo` is the hand
+  check.
 
 ### Graphics/ - Rendering and UI
 
@@ -849,7 +869,7 @@ and measurements are under "Design record" in `Lib/eacp/ML/README.md`.
 
 ## Framework Dependencies
 
-macOS: Foundation, Cocoa, CoreVideo, CoreGraphics, CoreText, Metal,
+macOS: Foundation, Cocoa, IOKit, CoreVideo, CoreGraphics, CoreText, Metal,
 GameController, and for `eacp-ml` Core ML and Accelerate.
 Windows: Direct2D, DirectWrite, D3D11/D3D12, DXGI, DirectComposition, WinHTTP.
 Linux: pthreads, libcurl, wayland-client, wayland-cursor, xkbcommon, libdecor,

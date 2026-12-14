@@ -24,6 +24,7 @@ target_sources(eacp-core PRIVATE
         App/Alert.cpp
         App/App.cpp
         App/Args.cpp
+        App/ScreenAwake.cpp
         App/Shutdown.cpp
         Geometry/Geometry.cpp
         Maths/Mat4.cpp
@@ -102,6 +103,7 @@ if (APPLE)
                 App/Clipboard-iOS.mm
                 App/FilePickerAsync-Default.cpp
                 App/LoginItem-iOS.cpp
+                App/ScreenAwake-iOS.mm
                 Process/Process-Default.cpp
                 Threads/EventLoop-iOS.mm
                 Utils/FilesOpen-Default.cpp)
@@ -112,12 +114,14 @@ if (APPLE)
                 App/App-macOS.mm
                 App/Clipboard-macOS.mm
                 App/LoginItem-macOS.mm
+                App/ScreenAwake-macOS.cpp
                 Process/Process-Posix.cpp
                 Process/SpawnDirectory-macOS.cpp
                 Threads/EventLoop-macOS.mm
                 Utils/FilesOpen-macOS.mm)
         target_link_libraries(eacp-core PRIVATE
                 "-framework Cocoa"
+                "-framework IOKit"
                 "-framework Security"
                 "-framework ServiceManagement"
                 "-framework UniformTypeIdentifiers")
@@ -130,6 +134,7 @@ elseif (WIN32)
             App/CommandLine-Windows.cpp
             App/FilePickerAsync-Default.cpp
             App/LoginItem-Windows.cpp
+            App/ScreenAwake-Windows.cpp
             Platform/ScopedAutoReleasePool-Default.cpp
             Plugins/DynamicLibrary-Windows.cpp
             Plugins/ModuleInfo-Windows.cpp
@@ -154,6 +159,7 @@ elseif (EMSCRIPTEN)
             App/CommandLine-Default.cpp
             App/FilePickerAsync-Default.cpp
             App/LoginItem-Linux.cpp
+            App/ScreenAwake-Web.cpp
             Platform/ScopedAutoReleasePool-Default.cpp
             Plugins/DynamicLibrary-Web.cpp
             Plugins/ModuleInfo-Web.cpp
@@ -169,11 +175,14 @@ elseif (EMSCRIPTEN)
             Utils/Logging-Posix.cpp
             Utils/MemoryMappedFile-Posix.cpp)
 
-    set(eacp_core_web_library "${CMAKE_CURRENT_SOURCE_DIR}/App/Clipboard-Web.js")
-    target_link_options(eacp-core INTERFACE
-            "SHELL:--js-library \"${eacp_core_web_library}\"")
-    set_property(TARGET eacp-core APPEND PROPERTY
-            INTERFACE_LINK_DEPENDS "${eacp_core_web_library}")
+    foreach (eacp_core_web_library IN ITEMS
+            "${CMAKE_CURRENT_SOURCE_DIR}/App/Clipboard-Web.js"
+            "${CMAKE_CURRENT_SOURCE_DIR}/App/ScreenAwake-Web.js")
+        target_link_options(eacp-core INTERFACE
+                "SHELL:--js-library \"${eacp_core_web_library}\"")
+        set_property(TARGET eacp-core APPEND PROPERTY
+                INTERFACE_LINK_DEPENDS "${eacp_core_web_library}")
+    endforeach ()
 
     # Nested pumps (runEventLoopFor and what waits on it) for the executables
     # that need them, the test suites: linking this links them with JSPI and
@@ -235,6 +244,7 @@ elseif (UNIX AND NOT APPLE)
                 App/App-Android.cpp
                 App/Clipboard-Android.cpp
                 App/FilePickerAsync-Default.cpp
+                App/ScreenAwake-Android.cpp
                 Threads/EventLoop-Android.cpp
                 Utils/FilePath-Android.cpp
                 Utils/Files-Android.cpp
@@ -247,6 +257,7 @@ elseif (UNIX AND NOT APPLE)
                 App/App-Linux.cpp
                 App/Clipboard-Linux.cpp
                 App/FilePicker-Linux.cpp
+                App/ScreenAwake-Default.cpp
                 Threads/EventLoopWait-Linux.cpp
                 Utils/FilePath-Linux.cpp
                 Utils/Files-Linux.cpp
