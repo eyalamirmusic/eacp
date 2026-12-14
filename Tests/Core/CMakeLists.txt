@@ -17,6 +17,8 @@ set(core_test_sources
         FileLocationsTests.cpp
         FilePathNamesTests.cpp
         FilePathTests.cpp
+        # The options and results the choosers share; never shows a chooser.
+        FilePickerTests.cpp
         FileTests.cpp
         FileWatcherTests.cpp
         FileWriterTests.cpp
@@ -132,10 +134,12 @@ if (APPLE AND NOT IOS)
 endif ()
 
 # The Foundation string bridges in ObjC/Strings.h, and the plain C++ Core
-# Foundation ones and CFRef in Apple/.
+# Foundation ones and CFRef in Apple/. The content types and paths the macOS
+# panels and the iOS document picker share (FilePicker-Apple.h).
 if (APPLE)
     list(APPEND core_test_sources
             CFStringsTests-Apple.cpp
+            FilePickerTests-Apple.mm
             StringsTests-Apple.mm)
 endif ()
 

@@ -24,6 +24,7 @@ target_sources(eacp-core PRIVATE
         App/Alert.cpp
         App/App.cpp
         App/Args.cpp
+        App/FilePicker.cpp
         App/Shutdown.cpp
         Geometry/Geometry.cpp
         Maths/Mat4.cpp
@@ -73,6 +74,7 @@ endif ()
 if (APPLE)
     target_sources(eacp-core PRIVATE
             App/CommandLine-Default.cpp
+            App/FilePicker-Apple.mm
             Apple/CFStrings.cpp
             ObjC/AutoReleasePool.mm
             ObjC/Strings.mm
@@ -100,18 +102,24 @@ if (APPLE)
                 App/Alert-iOS.mm
                 App/App-iOS.mm
                 App/Clipboard-iOS.mm
-                App/FilePickerAsync-Default.cpp
+                App/FilePicker-iOS.mm
                 App/LoginItem-iOS.cpp
+                App/MediaPicker-iOS.mm
+                App/Presenting-iOS.mm
                 Process/Process-Default.cpp
                 Threads/EventLoop-iOS.mm
                 Utils/FilesOpen-Default.cpp)
-        target_link_libraries(eacp-core PRIVATE "-framework UIKit")
+        target_link_libraries(eacp-core PRIVATE
+                "-framework PhotosUI"
+                "-framework UIKit"
+                "-framework UniformTypeIdentifiers")
     else ()
         target_sources(eacp-core PRIVATE
                 App/Alert-macOS.mm
                 App/App-macOS.mm
                 App/Clipboard-macOS.mm
                 App/LoginItem-macOS.mm
+                App/MediaPicker-Default.cpp
                 Process/Process-Posix.cpp
                 Process/SpawnDirectory-macOS.cpp
                 Threads/EventLoop-macOS.mm
@@ -130,6 +138,7 @@ elseif (WIN32)
             App/CommandLine-Windows.cpp
             App/FilePickerAsync-Default.cpp
             App/LoginItem-Windows.cpp
+            App/MediaPicker-Default.cpp
             Platform/ScopedAutoReleasePool-Default.cpp
             Plugins/DynamicLibrary-Windows.cpp
             Plugins/ModuleInfo-Windows.cpp
@@ -154,6 +163,7 @@ elseif (EMSCRIPTEN)
             App/CommandLine-Default.cpp
             App/FilePickerAsync-Default.cpp
             App/LoginItem-Linux.cpp
+            App/MediaPicker-Default.cpp
             Platform/ScopedAutoReleasePool-Default.cpp
             Plugins/DynamicLibrary-Web.cpp
             Plugins/ModuleInfo-Web.cpp
@@ -211,6 +221,7 @@ elseif (UNIX AND NOT APPLE)
     target_sources(eacp-core PRIVATE
             App/CommandLine-Default.cpp
             App/LoginItem-Linux.cpp
+            App/MediaPicker-Default.cpp
             Platform/ScopedAutoReleasePool-Default.cpp
             Plugins/DynamicLibrary-Linux.cpp
             Plugins/DynamicLibrary-Posix.cpp

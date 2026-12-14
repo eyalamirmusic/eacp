@@ -38,9 +38,9 @@ void openExternalURL(const std::string& url)
     eacpWebOpenUrl(url.c_str());
 }
 
-std::optional<std::string> chooseFile(const FilePickerOptions&)
+Vector<std::string> chooseFiles(const FilePickerOptions&)
 {
-    return std::nullopt;
+    return {};
 }
 
 std::optional<std::string> chooseSaveFile(const FileSaveOptions&)

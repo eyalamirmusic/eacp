@@ -45,13 +45,6 @@ void openExternalURL(const std::string& url)
                              completionHandler:nil];
 }
 
-// iOS has no synchronous file picker (UIDocumentPickerViewController is
-// async + delegate-based); not supported under this blocking API.
-std::optional<std::string> chooseFile(const FilePickerOptions&)
-{
-    return std::nullopt;
-}
-
 // iOS has no synchronous save panel (UIDocumentPickerViewController is
 // async + delegate-based); not supported under this blocking API.
 std::optional<std::string> chooseSaveFile(const FileSaveOptions&)

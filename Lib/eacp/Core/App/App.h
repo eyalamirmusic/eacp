@@ -161,21 +161,34 @@ bool isDistributionSigned();
 
 // `title` and `initialDirectory` are honoured on macOS (the panel's message
 // and starting folder) and Linux (the dialog's title and starting folder, the
-// home folder when empty); the Windows dialog ignores them for now.
+// home folder when empty); the Windows dialog ignores them for now, and on iOS
+// only `initialDirectory` means anything (the document browser's starting
+// folder, when the app can see it).
+//
+// `allowMultiple` lets the chooseFiles family below return more than one path;
+// chooseFile and chooseFileAsync always pick one and ignore it.
 struct FilePickerOptions
 {
     Vector<std::string> allowedExtensions;
     std::string title;
     std::string initialDirectory;
+    bool allowMultiple = false;
 };
 
 // Shows the OS's native file chooser, blocking until the user picks a file
 // or cancels. Returns the chosen absolute path, or std::nullopt on cancel.
-// Must be called on the UI thread. Implemented on macOS, Windows and Linux.
+// Must be called on the UI thread. Implemented on macOS, Windows and Linux;
+// iOS has no blocking chooser, and answers std::nullopt: chooseFileAsync is
+// the iOS path.
 //
 // Linux runs zenity, or kdialog when there is no zenity, as a child process,
 // and returns std::nullopt (logged once) when neither is on PATH.
 std::optional<std::string> chooseFile(const FilePickerOptions& options = {});
+
+// chooseFile for one or, with `options.allowMultiple`, several files: every
+// path picked, in the order the chooser gave them, or none on cancel. Where
+// chooseFile answers std::nullopt, this answers an empty list.
+Vector<std::string> chooseFiles(const FilePickerOptions& options = {});
 
 // The save panel's options: the same extension filter, plus the file name the
 // panel opens with (the user is free to change it).
@@ -203,18 +216,27 @@ std::optional<std::string> chooseDirectory();
 // The path picked, or std::nullopt on cancel.
 using FileChosenCallback = std::function<void(const std::optional<std::string>&)>;
 
+// Every path picked, or none on cancel.
+using FilesChosenCallback = std::function<void(const Vector<std::string>&)>;
+
 // The choosers above without the block: each returns at once, and `onChosen`
 // is called later on the UI thread, exactly once. What a plugin wants, since a
 // modal loop inside a host's UI thread is the host's to run, not ours.
 //
 // On macOS the panel runs modelessly (beginWithCompletionHandler), so the app
 // and its host keep running while it is up. On Linux the dialog process is
-// waited for on a thread of its own, so the event loop keeps running too.
-// Elsewhere the blocking chooser is run from the event loop through
-// Threads::callAsync -- still modal on Windows, and answering std::nullopt
-// wherever the blocking one does (iOS, Android). Must be called on the UI
-// thread.
+// waited for on a thread of its own, so the event loop keeps running too. On
+// iOS chooseFileAsync and chooseFilesAsync present a
+// UIDocumentPickerViewController, which hands back copies of the picked files
+// in the app's temporary folder (asCopy), readable with no security scope to
+// hold: move or copy one to keep it, since the system may clear that folder.
+// iOS's save and folder choosers answer std::nullopt. Elsewhere the blocking
+// chooser is run from the event loop through Threads::callAsync -- still modal
+// on Windows, and answering std::nullopt wherever the blocking one does
+// (Android, the web). Must be called on the UI thread.
 void chooseFileAsync(const FilePickerOptions& options, FileChosenCallback onChosen);
+void chooseFilesAsync(const FilePickerOptions& options,
+                      FilesChosenCallback onChosen);
 void chooseSaveFileAsync(const FileSaveOptions& options,
                          FileChosenCallback onChosen);
 
@@ -222,12 +244,53 @@ void chooseSaveFileAsync(const FileSaveOptions& options,
 void chooseDirectoryAsync(const FilePickerOptions& options,
                           FileChosenCallback onChosen);
 
+enum class MediaKind
+{
+    images,
+    videos,
+    imagesAndVideos
+};
+
+struct MediaPickerOptions
+{
+    MediaKind kind = MediaKind::imagesAndVideos;
+    bool allowMultiple = false;
+};
+
+// Picks photos and/or videos from the user's library and answers on the UI
+// thread, exactly once, with a path for each, in the order picked, or none on
+// cancel. Must be called on the UI thread.
+//
+// iOS shows the photo library (PHPickerViewController), which needs no
+// photo-library permission and no Info.plist entry; each item is copied, in
+// its original format where the library has it, into a folder of its own in
+// the app's temporary folder, so move or copy it to keep it. Everywhere else,
+// which has no photo library, it is chooseFilesAsync filtered to the
+// extensions mediaFileOptions() lists, answering what that answers.
+void chooseMediaAsync(const MediaPickerOptions& options,
+                      FilesChosenCallback onChosen);
+
 namespace Detail
 {
 // The async choosers on a platform with no modeless panel: posts `chooser` to
 // the event loop and hands its answer to `onChosen` there.
 void runChooserLater(std::function<std::optional<std::string>()> chooser,
                      FileChosenCallback onChosen);
+void runFilesChooserLater(std::function<Vector<std::string>()> chooser,
+                          FilesChosenCallback onChosen);
+
+// The common image and video file extensions, lower case.
+Vector<std::string> imageFileExtensions();
+Vector<std::string> videoFileExtensions();
+
+// The file chooser that stands in for the photo library where there is none.
+FilePickerOptions mediaFileOptions(const MediaPickerOptions& options);
+
+// What chooseFile asks chooseFiles for: `options`, one file only.
+FilePickerOptions singleFileOptions(FilePickerOptions options);
+
+// The first of `paths`, or std::nullopt when there are none.
+std::optional<std::string> firstPath(const Vector<std::string>& paths);
 } // namespace Detail
 
 // True when this copy's app was started by run<T>() from inside a dynamic
