@@ -123,6 +123,10 @@ explains how a frame is built.
   needs no struct at all. Native alerts with your own buttons, answered
   asynchronously, and objects and callbacks scoped to the app's lifetime,
   torn down in reverse order when it shuts down.
+- **Motion sensors** — the device's attitude, rotation rate, gravity and
+  user acceleration on iPhone and iPad, with the web's DeviceOrientationEvent
+  alpha, beta and gamma derived for you; elsewhere it reports itself
+  unavailable.
 - **Command-line tools** — a console runner, an argument parser that binds
   options to your variables and writes the help, and plain stdout lines.
 - **Event loop and threads** — the loop, timers, deferred and delayed calls,
@@ -176,6 +180,7 @@ browser `<canvas>` with WebGPU.
 | Camera | ✅ | ✅ | ✅ | ✅ | — | — |
 | Video | ✅ | ✅ | ✅ | — | — | — |
 | ML through Core ML | ✅ | — | ✅ | — | — | — |
+| Motion sensors | — | — | ✅ | — | — | — |
 
 Where there is no 2D tier, everything drawn through the GPU — the component
 tier, its text and images, and SVG — works in full, and Android, Linux and the

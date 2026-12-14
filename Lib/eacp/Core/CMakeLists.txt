@@ -37,6 +37,7 @@ target_sources(eacp-core PRIVATE
         Plugins/ReloadableLibrary.cpp
         Process/BuildRunner.cpp
         Process/Process.cpp
+        Sensors/Motion.cpp
         Threads/Async.cpp
         Threads/EventLoop.cpp
         Threads/Mutex.cpp
@@ -103,9 +104,12 @@ if (APPLE)
                 App/FilePickerAsync-Default.cpp
                 App/LoginItem-iOS.cpp
                 Process/Process-Default.cpp
+                Sensors/Motion-iOS.mm
                 Threads/EventLoop-iOS.mm
                 Utils/FilesOpen-Default.cpp)
-        target_link_libraries(eacp-core PRIVATE "-framework UIKit")
+        target_link_libraries(eacp-core PRIVATE
+                "-framework CoreMotion"
+                "-framework UIKit")
     else ()
         target_sources(eacp-core PRIVATE
                 App/Alert-macOS.mm
@@ -114,6 +118,7 @@ if (APPLE)
                 App/LoginItem-macOS.mm
                 Process/Process-Posix.cpp
                 Process/SpawnDirectory-macOS.cpp
+                Sensors/Motion-Default.cpp
                 Threads/EventLoop-macOS.mm
                 Utils/FilesOpen-macOS.mm)
         target_link_libraries(eacp-core PRIVATE
@@ -134,6 +139,7 @@ elseif (WIN32)
             Plugins/DynamicLibrary-Windows.cpp
             Plugins/ModuleInfo-Windows.cpp
             Process/Process-Windows.cpp
+            Sensors/Motion-Default.cpp
             Threads/EventLoop-Windows.cpp
             Threads/ThreadUtils-Windows.cpp
             Threads/Timer-Windows.cpp
@@ -158,6 +164,7 @@ elseif (EMSCRIPTEN)
             Plugins/DynamicLibrary-Web.cpp
             Plugins/ModuleInfo-Web.cpp
             Process/Process-Default.cpp
+            Sensors/Motion-Default.cpp
             Threads/EventLoop-Web.cpp
             Threads/ThreadUtils-Web.cpp
             Threads/Timer-Web.cpp
@@ -218,6 +225,7 @@ elseif (UNIX AND NOT APPLE)
             Plugins/ModuleInfo-Posix.cpp
             Process/Process-Posix.cpp
             Process/SpawnDirectory-Linux.cpp
+            Sensors/Motion-Default.cpp
             Threads/EventLoop-Linux.cpp
             Threads/ThreadUtils-Linux.cpp
             Threads/Timer-Linux.cpp
