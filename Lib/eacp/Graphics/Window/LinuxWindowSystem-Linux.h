@@ -78,4 +78,8 @@ void linuxClearClipboard(LinuxWindowSystem system);
 // What a copyFiles puts on the clipboard, whichever backend holds it: one
 // RFC 8089 file:// URI per path, CRLF separated as text/uri-list is specified.
 std::string linuxUriList(const Vector<std::string>& paths);
+
+// The reverse, for a getFiles: the local paths of a text/uri-list, comments,
+// blank lines and URIs on another host or scheme skipped.
+Vector<std::string> linuxPathsFromUriList(std::string_view list);
 } // namespace eacp::Graphics

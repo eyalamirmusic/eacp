@@ -1,6 +1,7 @@
 
 #import <UIKit/UIKit.h>
 #include "View.h"
+#include "FileDrop-iOS.h"
 #include "../Graphics/GraphicsContextImpl.h"
 #include "../Graphics/Keyboard-iOS.h"
 #include "../Image/Image.h"
@@ -424,7 +425,16 @@ struct View::Native
 
     bool hasFocus() const { return [nativeView.get() isFirstResponder]; }
 
+    void setAcceptsFileDrops(View& view, bool value)
+    {
+        if (value)
+            fileDrops.getOrCreate(view, nativeView.get());
+        else
+            fileDrops.reset();
+    }
+
     ObjC::Ptr<NativeView> nativeView;
+    OwningPointer<IOSFileDropReceiver> fileDrops;
 };
 
 View::View()
@@ -500,6 +510,7 @@ void View::setMouseCursor(const MouseCursor& cursor)
 View& View::setAcceptsFileDrops(bool value)
 {
     properties.acceptsFileDrops = value;
+    impl->setAcceptsFileDrops(*this, value);
     return *this;
 }
 

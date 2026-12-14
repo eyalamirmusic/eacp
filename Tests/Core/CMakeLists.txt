@@ -33,6 +33,9 @@ set(core_test_sources
         FixedSizeAnyTests.cpp
         FormatTests.cpp
         GeometryTests.cpp
+        # A Player stands in for the platform; the last case plays real taps,
+        # which only a Force Touch trackpad or an iPhone would feel.
+        HapticsTests.cpp
         HashTests.cpp
         LogOnceTests.cpp
         MathsTests.cpp
@@ -41,6 +44,8 @@ set(core_test_sources
         PluginObjectTests.cpp
         RandomTests.cpp
         RangeTests.cpp
+        # Keeps the screen awake for the moment each case's holders live.
+        ScreenAwakeTests.cpp
         SeededNormalTests.cpp
         Sha256Tests.cpp
         SourceWatcherTests.cpp
@@ -131,6 +136,11 @@ if (APPLE AND NOT IOS)
     list(APPEND core_test_sources AppTerminationTests.cpp)
 endif ()
 
+# The display-sleep assertion, read back from IOKit's power manager.
+if (APPLE AND NOT IOS)
+    list(APPEND core_test_sources ScreenAwakeTests-macOS.cpp)
+endif ()
+
 # The Foundation string bridges in ObjC/Strings.h, and the plain C++ Core
 # Foundation ones and CFRef in Apple/.
 if (APPLE)
@@ -173,6 +183,8 @@ nano_add_executable(CoreTests
         TARGETS eacp-core)
 
 if (APPLE AND NOT IOS)
+    target_link_libraries(CoreTests PRIVATE "-framework IOKit")
+
     add_executable(AppTerminationHarness AppTerminationHarness.mm)
     target_link_libraries(AppTerminationHarness PRIVATE eacp-core)
 

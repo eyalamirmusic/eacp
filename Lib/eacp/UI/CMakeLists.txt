@@ -11,6 +11,8 @@ target_sources(eacp-ui PRIVATE
         Component/Component.cpp
         Component/GPUComponent.cpp
         DragAndDrop/DragAndDrop.cpp
+        Gestures/Gesture.cpp
+        Gestures/Gestures.cpp
         Graphics/Graphics.cpp
         Host/ComponentHost.cpp
         Host/ComponentHostShaders.cpp

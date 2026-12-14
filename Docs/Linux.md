@@ -680,9 +680,10 @@ property on that window followed by `X11Connection::dispatchUntil`, the loop
 source's own drain-poll-dispatch run by hand for a bounded 2s, so a window whose
 `ConfigureNotify` lands beside the answer still gets it; our own selection is
 answered from the store with no round trip, since the conversion would be served
-by the thread waiting for it. `TARGETS` is asked first and decides both
-`hasText` and which target to convert, an owner that will not answer it holds
-nothing, and an `INCR` reply is read chunk by chunk off the `PropertyNotify`s.
+by the thread waiting for it. `TARGETS` is asked first and decides
+`hasText`, `hasFiles` and which target to convert, an owner that will not answer
+it holds nothing, `getFiles` reads `text/uri-list` back through
+`linuxPathsFromUriList` (local `file://` URIs only, the Wayland backend's too), and an `INCR` reply is read chunk by chunk off the `PropertyNotify`s.
 Sending `INCR` is not implemented: a selection larger than one request to the
 server is refused rather than truncated.
 

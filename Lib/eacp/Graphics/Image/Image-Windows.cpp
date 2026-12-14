@@ -152,6 +152,13 @@ Image decodeImageBytes(const std::uint8_t* data, int size, std::string& error)
     return Image(w, h, std::move(rgba));
 }
 
+// WIC decodes the frame as stored; its metadata reader would find the same
+// tag the portable reader does.
+ImageOrientation encodedImageOrientation(const std::uint8_t* data, int size)
+{
+    return readJpegOrientation(data, size);
+}
+
 ImageData encodeImageBytes(const std::uint8_t* rgba,
                            int width,
                            int height,

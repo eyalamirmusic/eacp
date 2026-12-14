@@ -240,8 +240,15 @@ become U+FFFD, one per maximal subpart) and none failing:
   last-registered first; `ShutdownOrder::last` runs after every normal one,
   and is where the shared pool's stop and the launched threads' join live
 - `chooseFile` / `chooseSaveFile` / `chooseDirectory` (+ `Async`) — pickers
-- `Clipboard::copyText`, `copyFiles`, `getText`, `hasText` (`Clipboard.h`)
+- `Clipboard::copyText`, `copyFiles`, `getText`, `hasText`, `getFiles`,
+  `hasFiles` (`Clipboard.h`); `copyImage`, `getImage`, `hasImage` are
+  Graphics' (`Graphics/Image/ClipboardImage.h`)
+- `Haptics::impact`, `selection`, `notify`, `transient`, `prepare`,
+  `isAvailable` (`Haptics.h`) — taps on an iPhone or a Force Touch trackpad,
+  a no-op elsewhere
 - `LoginItem.h` — launch at login
+- `Apps::KeepScreenAwake` (`ScreenAwake.h`) — RAII holder keeping the display
+  awake while any lives; `canKeepScreenAwake()`, `isScreenKeptAwake()`
 
 ## Platform — `Core/Platform/Platform.h`
 
@@ -386,6 +393,21 @@ Built wherever `eacp-graphics` is (Linux and Android included, no
   `Image`
 - `isValidImageSize(width, height)` — both positive and `w * h * 4` fits an int
 - `resizeBilinear`, `warpAffineInverse`, `mirroredCrop` — OpenCV-exact resampling
+- `Clipboard::copyImage`, `getImage`, `hasImage`
+  (`Graphics/Image/ClipboardImage.h`) — an `Image` on the system clipboard
+  (macOS, iOS, Windows; false and empty elsewhere)
+
+And in `Graphics/Image/ImageOrientation.h` (included by `Image.h`), the parts
+`Image::decode` uses to turn a photo upright, for pixels that came another way:
+
+- `ImageOrientation` — the EXIF Orientation values 1-8, named for the transform
+  that makes the stored pixels upright; `imageOrientationFromExif(value)`
+- `readJpegOrientation(data, size)` — a JPEG's EXIF Orientation tag, read in
+  portable C++ without decoding (`Image::readOrientation` asks the platform
+  codec, which on Apple also sees HEIC)
+- `applyOrientation(image, orientation)` — the upright image, an exact pixel
+  permutation; `swapsDimensions(orientation)` for the four that swap width and
+  height
 
 ## ea_data_structures (`EA::`, re-exported into `eacp`)
 

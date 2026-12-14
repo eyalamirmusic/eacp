@@ -110,6 +110,46 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   replacing it answers the alert the old one held as unanswered.
   `Apps/UI/AlertDemo` (component tier, so every platform builds it) is the
   hand check of the native dialogs.
+- Keeping the screen awake: `KeepScreenAwake` (`App/ScreenAwake.h`), a
+  movable RAII holder made and dropped from any thread. `ScreenAwake.cpp`
+  counts the holders of this eacp copy under a mutex and, on the main thread
+  (at once there, else through `callAsync`), tells the platform only when
+  "any holder alive" changes: `Detail::setPlatformScreenAwake`. macOS takes an
+  IOKit `PreventUserIdleDisplaySleep` assertion (`ScreenAwake-macOS.cpp`, so
+  `eacp-core` links IOKit), iOS sets `idleTimerDisabled`, Windows calls
+  `SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED |
+  ES_SYSTEM_REQUIRED)`, a state that belongs to the main thread, Android puts
+  `AWINDOW_FLAG_KEEP_SCREEN_ON` on the activity through
+  `ANativeActivity_setWindowFlags`, which hands it to the UI thread
+  (`Window-Android.cpp` sets the activity with `setScreenAwakeActivity`, so a
+  recreated activity gets it again), and the web holds a Screen Wake Lock
+  (`ScreenAwake-Web.js`, proxied to the browser's main thread), asked for again
+  on every `visibilitychange` to visible while it is wanted, since the browser
+  drops it with the page hidden. Desktop Linux is `ScreenAwake-Default.cpp`:
+  nothing held, `canKeepScreenAwake()` false. `Tests/Core/ScreenAwakeTests.cpp`
+  counts holders on every lane; `ScreenAwakeTests-macOS.cpp` reads the
+  assertion back from the power manager. `Apps/UI/ScreenAwakeDemo` is the hand
+  check.
+- Haptics: `Haptics::impact`/`selection`/`notify`/`transient`/`play`
+  (`App/Haptics.h`) return at once from any thread and play on the main
+  thread, before returning when called there, with nothing to wait for;
+  `prepare()` warms the hardware ahead of a tap and `isAvailable()` answers at
+  run time. iOS (`Haptics-iOS.mm`) keeps one `UIImpactFeedbackGenerator` per
+  style, a `UISelectionFeedbackGenerator` and a
+  `UINotificationFeedbackGenerator`, made on the first tap, and plays a
+  transient through a `CHHapticEngine` (auto shutdown, restarted after a stop
+  or a server reset), falling back to the nearest impact
+  (`Detail::impactForTransient`) where it cannot; `isAvailable` is Core
+  Haptics' `supportsHaptics`, false on an iPad and in the simulator. No
+  Info.plist key or entitlement is needed. macOS (`Haptics-macOS.mm`) plays
+  each tap as one of `NSHapticFeedbackManager`'s three patterns
+  (`Detail::macPatternFor`), felt only through a Force Touch trackpad with a
+  finger on it; AppKit cannot say whether one is there, so `isAvailable` is
+  true. Windows, Linux, Android and the web compile `Haptics-Default.cpp`,
+  which is unavailable and plays nothing. `setPlayer` stands in for the
+  platform, which is how `Tests/Core/HapticsTests.cpp` sees each tap; the
+  mappings are `Detail::` functions in `Haptics.cpp` so every lane tests them.
+  `Apps/UI/HapticsDemo` is the hand check on a device.
 
 ### Graphics/ - Rendering and UI
 
@@ -725,9 +765,15 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   (never through a shell) and reaps it on a detached thread rather than as a
   detached `Process`, which would leave a zombie per call, and reveals by
   opening `Files::revealFallbackDirectory` (the parent, a pure string
-  function) since selection has no portable form; iOS, Android and the web
-  (`FilesOpen-Default.cpp`) answer `false`. `true` means launched, which on
-  Linux is only that `xdg-open` started. Tests cover the refusals and the
+  function) since selection has no portable form; iOS (`FilesOpen-iOS.mm`)
+  shows a file in a `UIDocumentInteractionController` over the topmost view
+  controller (`Core/App/Presenting-iOS.h`, as alerts and the share sheet;
+  a Quick Look preview, else the "Open in..." menu), refuses a
+  directory, answers `false` to a reveal, and opens URLs with `UIApplication`
+  `openURL:options:completionHandler:`, which `openExternalURL` now goes
+  through there too; Android and the web (`FilesOpen-Default.cpp`) answer
+  `false`. `true` means launched, which on Linux is only that `xdg-open`
+  started and on iOS that the preview or menu came up. Tests cover the refusals and the
   computed targets only; nothing in CI opens a file manager
 - `TemporaryFile` (`Utils/TemporaryFile.h`): reserves
   `eacp-temp-<64-bit hex><suffix>` in the temp directory (or a given one),
@@ -870,6 +916,43 @@ case runs in about half a second or less.
 `Apps/ML/Projection` is the worked example, and the design record, decisions
 and measurements are under "Design record" in `Lib/eacp/ML/README.md`.
 
+## Share (`Lib/eacp/Share`)
+
+`eacp-share` (`EACP_HAS_DRAW`; links `eacp-graphics` for the anchor view) is
+`Share::shareAsync`, the system share sheet for files, a text and a URL, and
+`Share::saveToPhotosAsync`, an image or a video added to the user's photo
+library. A library of its own so only an app that shares links the Photos
+framework. Both are callable from any thread and answer on the main thread,
+once, on a later turn (`ShareResult`: `shared`, `cancelled`, `failed`,
+`unsupported`; `SaveToPhotosResult`: `saved`, `denied`, `failed`,
+`unsupported`), and `canShare()`/`canSaveToPhotos()` say beforehand what the
+platform can do. `Share.cpp` checks the arguments on every platform (nothing
+to share, a missing file, a photo file whose extension is neither an image's
+nor a video's: `failed`) and answers `failed` while headless, before any
+platform code is reached.
+
+- iOS: `UIActivityViewController` presented over the topmost view controller
+  of the foreground scene (`Core/App/Presenting-iOS.h`, shared with
+  `showAlert`), retried for up to five seconds while there is none. On iPad
+  the popover points at `ShareOptions::anchorView`/`anchorBounds`, or sits in
+  the middle of the window with no arrow when there is no anchor.
+- macOS: `NSSharingServicePicker` shown by the anchor (else the key window's
+  content view); `shared` comes from the chosen service's delegate, which
+  some services never call.
+- Both: Photos with `PHAccessLevelAddOnly`, asked on the first save, then a
+  `PHAssetCreationRequest` with the file as its photo or video resource.
+  The app's Info.plist must carry `NSPhotoLibraryAddUsageDescription`
+  (`eacp_add_plist_entries`, or `PLIST` on a demo): the system ends an app
+  that asks without one, so `canSaveToPhotos()` is false without it and the
+  save answers `unsupported`. A sandboxed macOS app also needs the
+  `com.apple.security.personal-information.photos-library` entitlement.
+- Windows, Linux, Android and the web: `Share-Default.cpp`, `canShare()` and
+  `canSaveToPhotos()` false, every call `unsupported`.
+
+`Tests/Share` (headless) covers the argument checks, the photo kinds and the
+async contract on every lane; `Apps/Video/ShareDemo` is the hand check of the
+sheet, the popover anchor and the photo library.
+
 ## Key Design Patterns
 
 - **Pimpl**: Platform-specific implementations hidden behind abstract interfaces
@@ -879,8 +962,9 @@ and measurements are under "Design record" in `Lib/eacp/ML/README.md`.
 
 ## Framework Dependencies
 
-macOS: Foundation, Cocoa, CoreVideo, CoreGraphics, CoreText, Metal,
-GameController, and for `eacp-ml` Core ML and Accelerate.
+macOS: Foundation, Cocoa, IOKit, CoreVideo, CoreGraphics, CoreText, Metal,
+GameController, for `eacp-ml` Core ML and Accelerate, and for `eacp-share`
+Photos (iOS too).
 Windows: Direct2D, DirectWrite, D3D11/D3D12, DXGI, DirectComposition, WinHTTP.
 Linux: pthreads, libcurl, wayland-client, wayland-cursor, xkbcommon, libdecor,
 xcb with xcb-xkb, xkbcommon-x11, xcb-randr, xcb-xfixes, xcb-cursor,

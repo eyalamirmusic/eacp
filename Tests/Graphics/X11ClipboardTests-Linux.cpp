@@ -690,6 +690,9 @@ auto tX11ClipboardFiles = test("X11/clipboardFilesOfferNoText") = []
 
     check(list.answered && !list.refused);
     check(list.data == "file:///tmp/eacp%20clipboard.txt\r\n");
+
+    check(Clipboard::hasFiles());
+    check(Clipboard::getFiles() == Vector<std::string> {"/tmp/eacp clipboard.txt"});
 };
 
 // The way every toolkit sends anything large: the property holds INCR and a

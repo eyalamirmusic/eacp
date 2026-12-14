@@ -389,7 +389,7 @@ NativeActivity never hands native code the dialog's result, a request is
 answered on the main thread when the activity resumes after the pause the
 dialog caused, and every caller waiting on that permission with it. `Clipboard` is
 `ClipboardManager` (`App/Clipboard-Android.cpp`): text only, `copyFiles`
-returns false, and a read is empty while the app lacks focus.
+returns false, `getFiles` and `getImage` are empty, and a read is empty while the app lacks focus.
 `Apps::showAlert` is an `AlertDialog` over the activity
 (`App/Alert-Android.cpp`; `Docs/Android.md`, "Alerts").
 `Apps::openExternalURL` is an `ACTION_VIEW` intent; the file pickers return
@@ -776,7 +776,7 @@ than what it draws; both are on everywhere but the web:
 
 | Variable | On when | Gates |
 | --- | --- | --- |
-| `EACP_HAS_DRAW` | `EACP_BUILD_GRAPHICS`, and Apple, Windows, Linux, Android or the web | `Graphics` — `EmbeddedView` with it, embedding being a windowing feature rather than a drawing one, though Android and the web have none — and `Tests/Graphics` |
+| `EACP_HAS_DRAW` | `EACP_BUILD_GRAPHICS`, and Apple, Windows, Linux, Android or the web | `Graphics` — `EmbeddedView` with it, embedding being a windowing feature rather than a drawing one, though Android and the web have none — `Share` (the share sheet and the photo library, `unsupported` but on Apple), `Tests/Graphics` and `Tests/Share` |
 | `EACP_HAS_GPU` | `EACP_HAS_DRAW`, and Apple, Windows, Linux, Android or the web | `GPU`, `GPUWidgets`, `Sprites`, their tests, `Apps/GPU` and `Apps/Plugins` (not on Android or the web, which load no dynamic library) |
 | `EACP_HAS_TEXT` | `EACP_HAS_GPU`, and Apple, Windows, Linux, Android or the web | `Text`, `UI`, `SVG` (`SVGComponent`, its only renderer), their tests, `Apps/UI` (`SVGDocument` included), `Apps/SVG` and the GPU examples that draw glyphs |
 | `EACP_HAS_CONTEXT` | `EACP_HAS_DRAW`, and Apple or Windows | the platform's own 2D tier: `Graphics::Context`, `Font`, `TextMetrics`, `TextInput`, the retained layers and layer views, the image codecs (Android and Linux have those without the rest) — and so the examples that paint a 2D overlay, and `Apps/Graphics`'s 2D apps (the directory itself is added with `EACP_HAS_CONTEXT`, or with `EACP_HAS_TEXT` off Linux for its component apps, so on the web too) |
