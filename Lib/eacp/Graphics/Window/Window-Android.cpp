@@ -10,6 +10,7 @@
 #include <eacp/Core/Android/Jni.h>
 #include <eacp/Core/Android/Permissions-Android.h>
 #include <eacp/Core/App/App.h>
+#include <eacp/Core/App/ScreenAwake-Android.h>
 #include <eacp/Core/Threads/EventLoop-Android.h>
 #include <eacp/Core/Threads/Timer.h>
 #include <eacp/Core/Utils/FilePath-Android.h>
@@ -717,6 +718,7 @@ extern "C" void eacpAndroidStart(android_app* app)
     eacp::Jni::setActivity(eacp::Jni::currentEnv(), app->activity->clazz);
 
     importAndroidEnvironment(app->activity);
+    eacp::Apps::setScreenAwakeActivity(app->activity);
 
     app->onAppCmd = androidHandleCommand;
     app->onInputEvent = androidHandleInput;
@@ -731,6 +733,8 @@ extern "C" int eacpAndroidFinish(android_app* app)
 {
     auto& activity = eacp::Graphics::androidActivity();
     const auto destroyed = activity.destroyed;
+
+    eacp::Apps::setScreenAwakeActivity(nullptr);
 
     if (destroyed)
         eacp::LOG(

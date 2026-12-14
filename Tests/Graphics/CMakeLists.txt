@@ -18,11 +18,14 @@
 # shell around this, and the ordering agreement between the two walks is where
 # the real risk is.
 set(graphics_test_sources
+        # Touches the real system clipboard, and restores the text that was there.
+        ClipboardImageTests.cpp
         ColorTests.cpp
         CursorTests.cpp
         DisplayTests.cpp
         EventLoopTests.cpp
         FileDragTests.cpp
+        FileDropNamesTests.cpp
         FramePacerTests.cpp
         GameInputTests.cpp
         ImageOpsTests.cpp
@@ -119,8 +122,13 @@ endif ()
 # The iOS twin of EmbeddedViewTests-macOS: the surface inside a host's UIView,
 # which is what an AUv3's view controller hands an editor. CI builds it with
 # the rest of the simulator build; nothing in CI runs it.
+#
+# FileDropTests-iOS is the UIKit twin of FileDropTests-macOS: the drop
+# interaction a view that accepts files carries, driven by a stand-in session.
 if (IOS)
-    list(APPEND graphics_test_sources EmbeddedViewTests-iOS.mm)
+    list(APPEND graphics_test_sources
+            EmbeddedViewTests-iOS.mm
+            FileDropTests-iOS.mm)
 endif ()
 
 if (WIN32)
@@ -234,6 +242,20 @@ if (LINUX)
             SOURCES
                 DisplayLinkTests-Linux.cpp
             TARGETS eacp-graphics)
+endif ()
+
+# GraphicsTests' own clipboard group, under the lock Tests/Core's Clipboard
+# group takes, for the reason below.
+if (NOT CMAKE_CROSSCOMPILING)
+    set(clipboard_image_lock_file
+            "${CMAKE_CURRENT_BINARY_DIR}/ClipboardImageSerialisation.cmake")
+
+    file(WRITE "${clipboard_image_lock_file}"
+            "set_tests_properties(ClipboardImage PROPERTIES\n"
+            "        RESOURCE_LOCK eacp-system-clipboard)\n")
+
+    set_property(DIRECTORY APPEND PROPERTY
+            TEST_INCLUDE_FILES "${clipboard_image_lock_file}")
 endif ()
 
 # The system clipboard is one object shared with the whole machine, so every

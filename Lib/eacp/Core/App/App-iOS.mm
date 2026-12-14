@@ -3,6 +3,7 @@
 
 #include "App.h"
 #include "../ObjC/Strings.h"
+#include "../Utils/FilesPlatform.h"
 
 namespace eacp::Apps
 {
@@ -35,14 +36,7 @@ bool isDistributionSigned()
 
 void openExternalURL(const std::string& url)
 {
-    auto* nsUrl = [NSURL URLWithString:Strings::toNSString(url)];
-
-    if (nsUrl == nil)
-        return;
-
-    [[UIApplication sharedApplication] openURL:nsUrl
-                                       options:@{}
-                             completionHandler:nil];
+    eacp::Detail::openUrlWithSystem(url);
 }
 
 // iOS has no synchronous save panel (UIDocumentPickerViewController is

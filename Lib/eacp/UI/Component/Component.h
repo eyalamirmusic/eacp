@@ -19,6 +19,7 @@ class ComponentHost;
 class Theme;
 class DragAndDropTarget;
 class DragAndDropContainer;
+class Gesture;
 
 // A lightweight UI element: bounds, children, paint, and mouse events.
 //
@@ -348,6 +349,10 @@ public:
     // constructed after it.
     const Vector<Layer*>& getLayers() const;
 
+    // The gestures watching this component, in the order they were made. A
+    // Gesture member adds itself in its constructor. See Gestures.h.
+    const Vector<Gesture*>& getGestures() const;
+
 private:
     template <typename>
     friend class SafePointer;
@@ -358,6 +363,7 @@ private:
     friend class GPUComponent;
     friend class DragAndDropTarget;
     friend class DragAndDropContainer;
+    friend class Gesture;
 
     void setDropTarget(DragAndDropTarget* target);
     void setDragContainer(DragAndDropContainer* container);
@@ -367,6 +373,9 @@ private:
 
     void addLayer(Layer& layer);
     void removeLayer(Layer& layer);
+
+    void addGesture(Gesture& gesture);
+    void removeGesture(Gesture& gesture);
 
     ComponentHost* findHost() const;
 
@@ -423,6 +432,7 @@ private:
     Vector<Component*> children;
     Vector<PathShape*> pathShapes;
     Vector<Layer*> layers;
+    Vector<Gesture*> gestures;
     Component* parent = nullptr;
 
     DragAndDropTarget* dropTarget = nullptr;

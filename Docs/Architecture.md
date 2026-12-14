@@ -127,8 +127,9 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   readable with no security scope held; the save and folder choosers answer
   `nullopt`. Android and the web answer `nullopt`/nothing. Pickers on iOS are
   presented from `Detail::presentingController()` (`Presenting-iOS.h`, which
-  alerts and the share sheet use too) and answered through `EACPPickerAnswer`, the delegate that
-  also answers a sheet swiped away. `chooseMediaAsync(MediaPickerOptions)`
+  alerts, the share sheet and `Files::openWithSystem` use too) and answered
+  through `EACPPickerAnswer`, the delegate that also answers a sheet swiped
+  away. `chooseMediaAsync(MediaPickerOptions)`
   picks images and/or videos: on iOS a `PHPickerViewController` (no
   photo-library permission), each item's file representation (the library's
   own format, `PHPickerConfigurationAssetRepresentationModeCurrent`) copied
@@ -136,6 +137,26 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   pick order once all are copied (`MediaPicker-iOS.mm`); everywhere else
   `chooseFilesAsync` filtered to `Detail::mediaFileOptions`' extensions
   (`MediaPicker-Default.cpp`). `Apps/UI/FilePickerDemo` is the hand check.
+- Keeping the screen awake: `KeepScreenAwake` (`App/ScreenAwake.h`), a
+  movable RAII holder made and dropped from any thread. `ScreenAwake.cpp`
+  counts the holders of this eacp copy under a mutex and, on the main thread
+  (at once there, else through `callAsync`), tells the platform only when
+  "any holder alive" changes: `Detail::setPlatformScreenAwake`. macOS takes an
+  IOKit `PreventUserIdleDisplaySleep` assertion (`ScreenAwake-macOS.cpp`, so
+  `eacp-core` links IOKit), iOS sets `idleTimerDisabled`, Windows calls
+  `SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED |
+  ES_SYSTEM_REQUIRED)`, a state that belongs to the main thread, Android puts
+  `AWINDOW_FLAG_KEEP_SCREEN_ON` on the activity through
+  `ANativeActivity_setWindowFlags`, which hands it to the UI thread
+  (`Window-Android.cpp` sets the activity with `setScreenAwakeActivity`, so a
+  recreated activity gets it again), and the web holds a Screen Wake Lock
+  (`ScreenAwake-Web.js`, proxied to the browser's main thread), asked for again
+  on every `visibilitychange` to visible while it is wanted, since the browser
+  drops it with the page hidden. Desktop Linux is `ScreenAwake-Default.cpp`:
+  nothing held, `canKeepScreenAwake()` false. `Tests/Core/ScreenAwakeTests.cpp`
+  counts holders on every lane; `ScreenAwakeTests-macOS.cpp` reads the
+  assertion back from the power manager. `Apps/UI/ScreenAwakeDemo` is the hand
+  check.
 - Haptics: `Haptics::impact`/`selection`/`notify`/`transient`/`play`
   (`App/Haptics.h`) return at once from any thread and play on the main
   thread, before returning when called there, with nothing to wait for;
@@ -741,9 +762,15 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   (never through a shell) and reaps it on a detached thread rather than as a
   detached `Process`, which would leave a zombie per call, and reveals by
   opening `Files::revealFallbackDirectory` (the parent, a pure string
-  function) since selection has no portable form; iOS, Android and the web
-  (`FilesOpen-Default.cpp`) answer `false`. `true` means launched, which on
-  Linux is only that `xdg-open` started. Tests cover the refusals and the
+  function) since selection has no portable form; iOS (`FilesOpen-iOS.mm`)
+  shows a file in a `UIDocumentInteractionController` over the topmost view
+  controller (`Core/App/Presenting-iOS.h`, as alerts and the share sheet;
+  a Quick Look preview, else the "Open in..." menu), refuses a
+  directory, answers `false` to a reveal, and opens URLs with `UIApplication`
+  `openURL:options:completionHandler:`, which `openExternalURL` now goes
+  through there too; Android and the web (`FilesOpen-Default.cpp`) answer
+  `false`. `true` means launched, which on Linux is only that `xdg-open`
+  started and on iOS that the preview or menu came up. Tests cover the refusals and the
   computed targets only; nothing in CI opens a file manager
 - `TemporaryFile` (`Utils/TemporaryFile.h`): reserves
   `eacp-temp-<64-bit hex><suffix>` in the temp directory (or a given one),
@@ -932,7 +959,7 @@ sheet, the popover anchor and the photo library.
 
 ## Framework Dependencies
 
-macOS: Foundation, Cocoa, CoreVideo, CoreGraphics, CoreText, Metal,
+macOS: Foundation, Cocoa, IOKit, CoreVideo, CoreGraphics, CoreText, Metal,
 GameController, for `eacp-ml` Core ML and Accelerate, and for `eacp-share`
 Photos (iOS too).
 iOS: the same with UIKit in place of Cocoa, plus PhotosUI and

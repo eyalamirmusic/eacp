@@ -23,6 +23,10 @@ namespace eacp::UI
 // Paths are UTF-8 and positions are in the component's own space. Enter and
 // exit are matched while the drag moves between targets; a drag that is
 // dropped is not exited first, so filesDropped is the last call a target gets.
+//
+// On iOS and iPadOS the files arrive as data: while the drag hovers, the paths
+// are where each item will be saved in the app's temporary directory, and they
+// exist once filesDropped is called (Graphics/View/FileDrop-iOS.h).
 class FileDropTarget
 {
 public:
