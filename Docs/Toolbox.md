@@ -245,6 +245,8 @@ become U+FFFD, one per maximal subpart) and none failing:
   `isAvailable` (`Haptics.h`) — taps on an iPhone or a Force Touch trackpad,
   a no-op elsewhere
 - `LoginItem.h` — launch at login
+- `Apps::KeepScreenAwake` (`ScreenAwake.h`) — RAII holder keeping the display
+  awake while any lives; `canKeepScreenAwake()`, `isScreenKeptAwake()`
 
 ## Platform — `Core/Platform/Platform.h`
 

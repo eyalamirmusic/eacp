@@ -77,6 +77,15 @@ eacp_add_demo(AlertDemo
         BUNDLE_ID "com.eacp.alertdemo"
         DESCRIPTION "Every kind of alert, its buttons, and one raised from a worker thread.")
 
+# Apps::KeepScreenAwake: two holders behind two checkboxes, with whether the
+# platform can keep the screen awake and whether it is being asked to.
+eacp_add_demo(ScreenAwakeDemo
+        SOURCES ScreenAwakeDemo/Main.cpp
+        LINKS eacp-ui
+        DISPLAY_NAME "Screen Awake Demo"
+        BUNDLE_ID "com.eacp.screenawakedemo"
+        DESCRIPTION "Keeps the display from sleeping while either of two holders is on.")
+
 # The OnlineResources registry as a list: DownloadAndPlay's clips, each with
 # whether it is on disk, a progress bar while one is fetched, and one button
 # that empties the folder both apps share (named in the source, so the demo's
