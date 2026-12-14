@@ -241,6 +241,9 @@ become U+FFFD, one per maximal subpart) and none failing:
   and is where the shared pool's stop and the launched threads' join live
 - `chooseFile` / `chooseSaveFile` / `chooseDirectory` (+ `Async`) — pickers
 - `Clipboard::copyText`, `copyFiles`, `getText`, `hasText` (`Clipboard.h`)
+- `Haptics::impact`, `selection`, `notify`, `transient`, `prepare`,
+  `isAvailable` (`Haptics.h`) — taps on an iPhone or a Force Touch trackpad,
+  a no-op elsewhere
 - `LoginItem.h` — launch at login
 
 ## Platform — `Core/Platform/Platform.h`
