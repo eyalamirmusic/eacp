@@ -39,12 +39,12 @@ bool containsExactly(InterfaceOrientations set,
 }
 } // namespace
 
-static_assert(InterfaceOrientations {}.isEmpty());
-static_assert(!InterfaceOrientations::all().isEmpty());
-static_assert(InterfaceOrientations::portrait() == InterfaceOrientations {Portrait});
-
 auto tNamedSets = test("SystemChrome/namedOrientationSets") = []
 {
+    check(InterfaceOrientations {}.isEmpty());
+    check(!InterfaceOrientations::all().isEmpty());
+    check(InterfaceOrientations::portrait() == InterfaceOrientations {Portrait});
+
     check(containsExactly(
         InterfaceOrientations::all(),
         {Portrait, PortraitUpsideDown, LandscapeLeft, LandscapeRight}));

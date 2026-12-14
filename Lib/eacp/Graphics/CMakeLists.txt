@@ -18,6 +18,7 @@ target_sources(eacp-graphics PRIVATE
         Primitives/Primitives.cpp
         View/View.cpp
         Window/SizeConstraint.cpp
+        Window/SystemChrome.cpp
         Window/Window.cpp)
 
 # Portable C++ that nonetheless stands on the 2D drawing stack, which is the

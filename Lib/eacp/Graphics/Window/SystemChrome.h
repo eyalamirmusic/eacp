@@ -28,80 +28,30 @@ enum class InterfaceOrientation
 // `InterfaceOrientations::landscape()` to either landscape.
 struct InterfaceOrientations
 {
-    constexpr InterfaceOrientations() = default;
+    InterfaceOrientations() = default;
+    InterfaceOrientations(std::initializer_list<InterfaceOrientation> list);
 
-    constexpr InterfaceOrientations(std::initializer_list<InterfaceOrientation> list)
-    {
-        for (auto orientation: list)
-            bits |= bitFor(orientation);
-    }
+    static InterfaceOrientations all();
+    static InterfaceOrientations allButUpsideDown();
+    static InterfaceOrientations portrait();
+    static InterfaceOrientations landscape();
 
-    static constexpr InterfaceOrientations all()
-    {
-        return {InterfaceOrientation::Portrait,
-                InterfaceOrientation::PortraitUpsideDown,
-                InterfaceOrientation::LandscapeLeft,
-                InterfaceOrientation::LandscapeRight};
-    }
+    bool contains(InterfaceOrientation orientation) const;
+    bool isEmpty() const;
 
-    static constexpr InterfaceOrientations allButUpsideDown()
-    {
-        return {InterfaceOrientation::Portrait,
-                InterfaceOrientation::LandscapeLeft,
-                InterfaceOrientation::LandscapeRight};
-    }
-
-    static constexpr InterfaceOrientations portrait()
-    {
-        return {InterfaceOrientation::Portrait};
-    }
-
-    static constexpr InterfaceOrientations landscape()
-    {
-        return {InterfaceOrientation::LandscapeLeft,
-                InterfaceOrientation::LandscapeRight};
-    }
-
-    constexpr bool contains(InterfaceOrientation orientation) const
-    {
-        return (bits & bitFor(orientation)) != 0;
-    }
-
-    constexpr bool isEmpty() const { return bits == 0; }
-
-    constexpr InterfaceOrientations with(InterfaceOrientation orientation) const
-    {
-        auto result = *this;
-        result.bits |= bitFor(orientation);
-        return result;
-    }
-
-    constexpr InterfaceOrientations intersection(InterfaceOrientations other) const
-    {
-        auto result = InterfaceOrientations {};
-        result.bits = bits & other.bits;
-        return result;
-    }
+    InterfaceOrientations with(InterfaceOrientation orientation) const;
+    InterfaceOrientations intersection(InterfaceOrientations other) const;
 
     // The orientations the system can be asked for, given the ones the app
     // declares (on iOS, its Info.plist's UISupportedInterfaceOrientations):
     // the overlap of the two. Where there is none, or this set is empty, the
     // app's own, since a window must allow at least one orientation the app
     // does and UIKit raises an exception otherwise.
-    constexpr InterfaceOrientations within(InterfaceOrientations allowedByApp) const
-    {
-        auto overlap = intersection(allowedByApp);
-        return overlap.isEmpty() ? allowedByApp : overlap;
-    }
+    InterfaceOrientations within(InterfaceOrientations allowedByApp) const;
 
-    constexpr bool operator==(const InterfaceOrientations&) const = default;
+    bool operator==(const InterfaceOrientations& other) const;
 
 private:
-    static constexpr std::uint8_t bitFor(InterfaceOrientation orientation)
-    {
-        return (std::uint8_t) (1u << (unsigned) orientation);
-    }
-
     std::uint8_t bits = 0;
 };
 
@@ -109,11 +59,11 @@ private:
 // (Window::setSystemGestureDeferredEdges).
 struct ScreenEdges
 {
-    static constexpr ScreenEdges all() { return {true, true, true, true}; }
+    static ScreenEdges all();
 
-    constexpr bool any() const { return top || left || bottom || right; }
+    bool any() const;
 
-    constexpr bool operator==(const ScreenEdges&) const = default;
+    bool operator==(const ScreenEdges& other) const;
 
     bool top = false;
     bool left = false;
