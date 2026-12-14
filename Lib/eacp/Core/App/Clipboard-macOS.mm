@@ -62,4 +62,43 @@ bool copyFiles(const Vector<std::string>& paths)
 
     return [pasteboard writeObjects:urls];
 }
+
+namespace
+{
+NSDictionary* fileURLsOnly()
+{
+    return @{NSPasteboardURLReadingFileURLsOnlyKey: @YES};
+}
+} // namespace
+
+Vector<std::string> getFiles()
+{
+    auto* pasteboard = [NSPasteboard generalPasteboard];
+    auto* urls = [pasteboard readObjectsForClasses:@[[NSURL class]]
+                                           options:fileURLsOnly()];
+
+    auto paths = Vector<std::string> {};
+
+    for (NSURL* url in urls)
+    {
+        // A Finder copy can carry a file reference URL (file:///.file/id=...),
+        // whose path is the file's real one only once resolved. A file URL
+        // holds its path decomposed (NFD); handed back composed, it is the
+        // string copyFiles was given, and the one other platforms produce.
+        auto* path = url.filePathURL.path.precomposedStringWithCanonicalMapping;
+
+        if (path != nil)
+            paths.add(Strings::toStdString(path));
+    }
+
+    return paths;
+}
+
+bool hasFiles()
+{
+    auto* pasteboard = [NSPasteboard generalPasteboard];
+
+    return [pasteboard canReadObjectForClasses:@[[NSURL class]]
+                                       options:fileURLsOnly()];
+}
 } // namespace eacp::Clipboard

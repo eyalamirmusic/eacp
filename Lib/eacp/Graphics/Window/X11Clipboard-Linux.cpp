@@ -56,6 +56,8 @@ X11Clipboard::X11Clipboard(X11Connection& connectionToUse)
     { return copyFiles(paths); };
     backend.getText = [this] { return getText(); };
     backend.hasText = [this] { return hasText(); };
+    backend.getFiles = [this] { return getFiles(); };
+    backend.hasFiles = [this] { return hasFiles(); };
 
     linuxInstallClipboard(LinuxWindowSystem::X11, std::move(backend));
 }
@@ -223,6 +225,46 @@ bool X11Clipboard::hasText()
         return ownedContent == Content::Text;
 
     return pickTextTarget() != XCB_ATOM_NONE;
+}
+
+Vector<std::string> X11Clipboard::getFiles()
+{
+    const auto call = Call {*this};
+
+    if (!ensureWindow())
+        return {};
+
+    const auto owner = selectionOwner();
+
+    if (owner == XCB_NONE)
+        return {};
+
+    if (owner == window)
+        return ownedContent == Content::Files ? linuxPathsFromUriList(ownedData)
+                                              : Vector<std::string> {};
+
+    if (!availableTargets().contains(atoms().textUriList))
+        return {};
+
+    return linuxPathsFromUriList(convertSelection(atoms().textUriList));
+}
+
+bool X11Clipboard::hasFiles()
+{
+    const auto call = Call {*this};
+
+    if (!ensureWindow())
+        return false;
+
+    const auto owner = selectionOwner();
+
+    if (owner == XCB_NONE)
+        return false;
+
+    if (owner == window)
+        return ownedContent == Content::Files;
+
+    return availableTargets().contains(atoms().textUriList);
 }
 
 bool X11Clipboard::handleEvent(const xcb_generic_event_t& event)

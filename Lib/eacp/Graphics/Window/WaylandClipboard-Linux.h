@@ -32,6 +32,8 @@ public:
     bool copyFiles(const Vector<std::string>& paths);
     std::string getText();
     bool hasText();
+    Vector<std::string> getFiles();
+    bool hasFiles();
 
 private:
     friend struct WaylandClipboardDispatch;

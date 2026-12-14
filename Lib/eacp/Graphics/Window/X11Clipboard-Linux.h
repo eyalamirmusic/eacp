@@ -40,6 +40,8 @@ public:
     bool copyFiles(const Vector<std::string>& paths);
     std::string getText();
     bool hasText();
+    Vector<std::string> getFiles();
+    bool hasFiles();
 
     // True when the event was this object's: a request for the selection we
     // own, the answer to one we asked for, or the loss of ownership. All of

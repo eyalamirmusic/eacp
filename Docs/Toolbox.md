@@ -240,7 +240,9 @@ become U+FFFD, one per maximal subpart) and none failing:
   last-registered first; `ShutdownOrder::last` runs after every normal one,
   and is where the shared pool's stop and the launched threads' join live
 - `chooseFile` / `chooseSaveFile` / `chooseDirectory` (+ `Async`) — pickers
-- `Clipboard::copyText`, `copyFiles`, `getText`, `hasText` (`Clipboard.h`)
+- `Clipboard::copyText`, `copyFiles`, `getText`, `hasText`, `getFiles`,
+  `hasFiles` (`Clipboard.h`); `copyImage`, `getImage`, `hasImage` are
+  Graphics' (`Graphics/Image/ClipboardImage.h`)
 - `LoginItem.h` — launch at login
 
 ## Platform — `Core/Platform/Platform.h`
@@ -386,6 +388,9 @@ Built wherever `eacp-graphics` is (Linux and Android included, no
   `Image`
 - `isValidImageSize(width, height)` — both positive and `w * h * 4` fits an int
 - `resizeBilinear`, `warpAffineInverse`, `mirroredCrop` — OpenCV-exact resampling
+- `Clipboard::copyImage`, `getImage`, `hasImage`
+  (`Graphics/Image/ClipboardImage.h`) — an `Image` on the system clipboard
+  (macOS, iOS, Windows; false and empty elsewhere)
 
 ## ea_data_structures (`EA::`, re-exported into `eacp`)
 

@@ -389,7 +389,7 @@ NativeActivity never hands native code the dialog's result, a request is
 answered on the main thread when the activity resumes after the pause the
 dialog caused, and every caller waiting on that permission with it. `Clipboard` is
 `ClipboardManager` (`App/Clipboard-Android.cpp`): text only, `copyFiles`
-returns false, and a read is empty while the app lacks focus.
+returns false, `getFiles` and `getImage` are empty, and a read is empty while the app lacks focus.
 `Apps::showAlert` is an `AlertDialog` over the activity
 (`App/Alert-Android.cpp`; `Docs/Android.md`, "Alerts").
 `Apps::openExternalURL` is an `ACTION_VIEW` intent; the file pickers return
