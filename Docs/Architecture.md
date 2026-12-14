@@ -715,6 +715,31 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   `requiredSymbol` and `validate` refusals) and `BuildFailure` are the layers
   under it. `Docs/HotReload.md` documents all of them
 
+### Sensors/ - Device motion (`eacp::Motion`)
+
+- `Motion::Sensor` (`Sensors/Motion.h`): `start(Options)` with an
+  `updateInterval` in seconds, `stop()`, `isRunning()`, `latest()`, and
+  `onSample`, called on the main thread with a `Sample`: the attitude (roll,
+  pitch, yaw and a quaternion), the bias-corrected rotation rate in rad/s,
+  gravity and user acceleration in g, and a timestamp. `isAvailable()` answers
+  whether the device has device motion at all.
+- iOS (`Motion-iOS.mm`) is CoreMotion's device motion, on the main operation
+  queue, with `CMAttitudeReferenceFrameXArbitraryZVertical`: the yaw is
+  relative to the heading when updates began (the first running `Sensor`),
+  not north. Every `Sensor` shares
+  one `CMMotionManager`, as Apple asks, at the shortest interval any running
+  one wants. No Info.plist key or prompt: `NSMotionUsageDescription` is only
+  for `CMMotionActivityManager`/`CMPedometer`, which this does not use. The
+  simulator has no device motion. Everywhere else (`Motion-Default.cpp`:
+  macOS, Windows, Linux, Android, the web) `isAvailable()` is false and
+  `start()` returns false.
+- Values are in the device's own portrait frame (x right, y up the screen, z
+  out of it), whatever the interface orientation.
+  `Sample::deviceOrientation()`/`toDeviceOrientation(Quaternion)` give the web
+  `DeviceOrientationEvent`'s alpha, beta and gamma in degrees, by the W3C
+  spec's own conversion (`Tests/Core/MotionTests.cpp`).
+  `Apps/UI/MotionDemo` is the hand check on a device.
+
 ### ObjC/ - Memory management bridge
 
 - `Ptr<T>`: RAII smart pointer for Objective-C objects (handles retain/release)
@@ -1035,7 +1060,8 @@ macOS: Foundation, Cocoa, IOKit, CoreVideo, CoreGraphics, CoreText, Metal,
 GameController, for `eacp-ml` Core ML and Accelerate, for `eacp-share`
 Photos (iOS too), and for `eacp-vision` Vision.
 iOS: the same with UIKit in place of Cocoa, plus PhotosUI and
-UniformTypeIdentifiers for the photo-library and document pickers.
+UniformTypeIdentifiers for the photo-library and document pickers, and
+CoreMotion for `Motion`.
 Windows: Direct2D, DirectWrite, D3D11/D3D12, DXGI, DirectComposition, WinHTTP.
 Linux: pthreads, libcurl, wayland-client, wayland-cursor, xkbcommon, libdecor,
 xcb with xcb-xkb, xkbcommon-x11, xcb-randr, xcb-xfixes, xcb-cursor,

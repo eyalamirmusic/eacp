@@ -134,6 +134,10 @@ explains how a frame is built.
   iPhone or a Force Touch trackpad; objects and callbacks scoped to the app's
   lifetime, torn down in reverse order when it shuts down; and the screen kept
   from sleeping for as long as you hold on to it.
+- **Motion sensors** — the device's attitude, rotation rate, gravity and
+  user acceleration on iPhone and iPad, with the web's DeviceOrientationEvent
+  alpha, beta and gamma derived for you; elsewhere it reports itself
+  unavailable.
 - **Command-line tools** — a console runner, an argument parser that binds
   options to your variables and writes the help, and plain stdout lines.
 - **Event loop and threads** — the loop, timers, deferred and delayed calls,
@@ -194,6 +198,7 @@ browser `<canvas>` with WebGPU.
 | Share sheet, save to Photos | ✅ | — | ✅ | — | — | — |
 | ML through Core ML | ✅ | — | ✅ | — | — | — |
 | Hand pose | ✅ | — | ✅ | — | — | — |
+| Motion sensors | — | — | ✅ | — | — | — |
 
 Where there is no 2D tier, everything drawn through the GPU — the component
 tier, its text and images, and SVG — works in full, and Android, Linux and the

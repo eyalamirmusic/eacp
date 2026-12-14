@@ -162,6 +162,16 @@ eacp_add_demo(GamepadDemo
         DISPLAY_NAME "Gamepad Demo"
         DESCRIPTION "Every button and axis of a game controller moving something on screen.")
 
+# Motion::Sensor: the DeviceOrientationEvent angles, attitude, rotation rate,
+# gravity and user acceleration written out, and a bubble level gravity moves.
+# Only an iPhone or iPad has device motion; elsewhere it says so.
+eacp_add_demo(MotionDemo
+        SOURCES MotionDemo/Main.cpp
+        LINKS eacp-ui
+        DISPLAY_NAME "Motion Demo"
+        BUNDLE_ID "com.eacp.motiondemo"
+        DESCRIPTION "Device tilt, rotation rate and gravity from the motion sensors.")
+
 # ShapeBatch's retained blocks in a plain GPUView: thousands of static tiles
 # recorded once, spinners that change only their transform, immediate overlays
 # on top, and per-frame counts of what was recorded, uploaded and drawn.

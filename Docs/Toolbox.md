@@ -277,6 +277,14 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `tokeniseCommandLine(line)` — split a command line JUCE's way
 - `BuildRunner` (`BuildRunner.h`) — one command rerun on demand
 
+## Motion — `Core/Sensors/Motion.h` (`eacp::Motion`)
+
+- `isAvailable()` — device motion here (iOS devices only)
+- `Sensor` — `start(Options)`, `stop()`, `latest()`, `onSample` on the main
+  thread with attitude, rotation rate, gravity and user acceleration
+- `toDeviceOrientation(Quaternion)` / `Sample::deviceOrientation()` — the web
+  `DeviceOrientationEvent`'s alpha, beta, gamma in degrees
+
 ## Threads — `Core/Threads/`
 
 - `callAsync(func)` — run on the main thread
