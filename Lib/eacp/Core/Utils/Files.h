@@ -237,9 +237,18 @@ Vector<FilePath> listFiles(const FilePath& directory,
 // ShellExecuteW with the default verb on Windows, a spawned xdg-open on
 // Linux. On Linux that only means xdg-open started; a desktop with no handler
 // for the type is xdg-open's to report. False when path is empty or nothing
-// is there, when the launch failed, and always on iOS and Android, where an
-// app has no file manager to hand its own files to. A relative path is
+// is there, when the launch failed, and always on Android and the web, where
+// an app has no file manager to hand its own files to. A relative path is
 // resolved against the working directory first.
+//
+// iOS and iPadOS have no file manager or default application either, so a
+// file is shown in a UIDocumentInteractionController over the app's topmost
+// view controller: a Quick Look preview, whose share button reaches the other
+// apps, where the system can preview the type, and else the "Open in..." menu
+// of the apps that take it. True when one of the two came up; false for a
+// directory, a file nothing can preview or open, or an app with no view
+// controller on screen. Called off the main thread, the presentation is
+// handed to it and the answer is true.
 //
 // Returns once the launch is handed off, never waiting for the application
 // it starts, and never throws, so it is safe from the message thread.
@@ -251,8 +260,8 @@ bool openWithSystem(const FilePath& path);
 // through SHOpenFolderAndSelectItems on Windows (falling back to
 // "explorer /select," when that fails). Linux has no portable way to select
 // an item, so it opens revealFallbackDirectory(path) with xdg-open instead.
-// The result, the threading and the iOS and Android answer are
-// openWithSystem's.
+// The result, the threading and the Android answer are openWithSystem's. iOS
+// has no file manager to select an item in, and always answers false.
 bool revealInFileManager(const FilePath& path);
 
 // The folder a file manager that cannot select an item opens to show it: the

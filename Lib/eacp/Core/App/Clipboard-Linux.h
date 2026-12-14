@@ -21,6 +21,10 @@ struct Backend
 
     std::function<std::string()> getText = [] { return std::string {}; };
     std::function<bool()> hasText = [] { return false; };
+
+    std::function<Vector<std::string>()> getFiles = []
+    { return Vector<std::string> {}; };
+    std::function<bool()> hasFiles = [] { return false; };
 };
 
 // Installed when the compositor connection and its seat come up, and cleared

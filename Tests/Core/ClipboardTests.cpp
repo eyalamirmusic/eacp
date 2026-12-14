@@ -1,6 +1,8 @@
 #include "Common.h"
 
 #include <eacp/Core/App/Clipboard.h>
+#include <eacp/Core/Utils/Files.h>
+#include <eacp/Core/Utils/TemporaryFile.h>
 
 // Clipboard read-back.
 //
@@ -162,4 +164,48 @@ auto tReadIsAlwaysSafe = test("Clipboard/readIsSafeOnAnyPlatform") = []
         check(true); // content may still be non-text on some platforms
     else
         check(text.empty());
+};
+
+// Real files, since a file manager's copy only ever names ones that exist, in
+// a name with a space and a non-ASCII letter that a URI has to escape.
+auto tRoundTripsFiles = test("Clipboard/filesSurviveARoundTrip") = []
+{
+    const auto guard = ClipboardGuard {};
+    const auto directory = TemporaryFile {};
+
+    auto paths = Vector<std::string> {};
+
+    for (auto name: {"first take.wav", "zweite-läufe.txt"})
+    {
+        const auto path = directory.path() / name;
+        Files::writeFile(path, std::string_view {"x"});
+        paths.add(path.str());
+    }
+
+    // False where files cannot be copied at all: iOS, Android, the web, and
+    // Linux with no windowing connection.
+    const auto copied = Clipboard::copyFiles(paths);
+
+    // A Windows service session may have no clipboard at all; a Mac always has.
+    if (Platform::isMac())
+        check(copied);
+
+    if (!copied)
+        return;
+
+    check(Clipboard::hasFiles());
+    check(Clipboard::getFiles() == paths);
+};
+
+auto tTextIsNotFiles = test("Clipboard/textIsNotReadAsFiles") = []
+{
+    const auto guard = ClipboardGuard {};
+
+    if (!clipboardWorks())
+        return;
+
+    Clipboard::copyText("/not/a/file/even/though/it/looks/like/one");
+
+    check(!Clipboard::hasFiles());
+    check(Clipboard::getFiles().empty());
 };
