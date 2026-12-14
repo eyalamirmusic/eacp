@@ -239,7 +239,9 @@ become U+FFFD, one per maximal subpart) and none failing:
   (`Shutdown.h`) — run or destroy at app shutdown (and `restart()`),
   last-registered first; `ShutdownOrder::last` runs after every normal one,
   and is where the shared pool's stop and the launched threads' join live
-- `chooseFile` / `chooseSaveFile` / `chooseDirectory` (+ `Async`) — pickers
+- `chooseFile` / `chooseFiles` / `chooseSaveFile` / `chooseDirectory` (+
+  `Async`) — pickers; `chooseMediaAsync` — photos and videos (the photo
+  library on iOS, a filtered file chooser elsewhere)
 - `Clipboard::copyText`, `copyFiles`, `getText`, `hasText`, `getFiles`,
   `hasFiles` (`Clipboard.h`); `copyImage`, `getImage`, `hasImage` are
   Graphics' (`Graphics/Image/ClipboardImage.h`)

@@ -279,6 +279,18 @@ std::optional<std::string> chooseWithDialog(bool pickFolders,
     return shellResultToPath(picked->c_str());
 }
 
+Vector<std::string> chooseFilesWithDialog(const FilePickerOptions& options,
+                                          const ShellOpenFilesDialog& dialog)
+{
+    auto paths = Vector<std::string> {};
+
+    for (const auto& picked: dialog(options))
+        if (auto path = shellResultToPath(picked.c_str()))
+            paths.add(std::move(*path));
+
+    return paths;
+}
+
 std::optional<std::string> chooseSaveWithDialog(const FileSaveOptions& options,
                                                 const ShellSaveDialog& dialog)
 {
@@ -292,31 +304,47 @@ std::optional<std::string> chooseSaveWithDialog(const FileSaveOptions& options,
 
 namespace
 {
-// Real IFileOpenDialog behind the detail:: seam; tests substitute a fake.
-std::optional<std::wstring> showShellOpenDialog(bool pickFolders,
-                                                const FilePickerOptions& options)
+// The path of one picked item, or std::nullopt when it has none.
+std::optional<std::wstring> fileSystemPathOf(IShellItem* item)
+{
+    PWSTR rawPath = nullptr;
+    if (item == nullptr || FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &rawPath))
+        || rawPath == nullptr)
+        return std::nullopt;
+
+    auto path = std::wstring {rawPath};
+    CoTaskMemFree(rawPath);
+    return path;
+}
+
+// The real IFileOpenDialog: every path picked, which is several only when
+// picking files with `options.allowMultiple` (FOS_ALLOWMULTISELECT).
+Vector<std::wstring> runShellOpenDialog(bool pickFolders,
+                                        const FilePickerOptions& options)
 {
     const auto coInit =
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     const bool shouldUninitialize = SUCCEEDED(coInit);
+    const bool allowMultiple = !pickFolders && options.allowMultiple;
 
     // COM objects must release before CoUninitialize, so the dialog lives in
     // this lambda — its com_ptrs unwind before the uninit below.
-    const auto result = [&]() -> std::optional<std::wstring>
+    const auto result = [&]() -> Vector<std::wstring>
     {
         auto dialog = winrt::com_ptr<IFileOpenDialog> {};
         if (FAILED(CoCreateInstance(CLSID_FileOpenDialog,
                                     nullptr,
                                     CLSCTX_INPROC_SERVER,
                                     IID_PPV_ARGS(dialog.put()))))
-            return std::nullopt;
+            return {};
 
         auto flags = FILEOPENDIALOGOPTIONS {};
         if (SUCCEEDED(dialog->GetOptions(&flags)))
         {
             flags = static_cast<FILEOPENDIALOGOPTIONS>(
                 flags | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST
-                | (pickFolders ? FOS_PICKFOLDERS : 0));
+                | (pickFolders ? FOS_PICKFOLDERS : 0)
+                | (allowMultiple ? FOS_ALLOWMULTISELECT : 0));
             dialog->SetOptions(flags);
         }
 
@@ -333,20 +361,29 @@ std::optional<std::wstring> showShellOpenDialog(bool pickFolders,
         }
 
         if (FAILED(dialog->Show(nullptr)))
-            return std::nullopt;
+            return {};
 
-        auto item = winrt::com_ptr<IShellItem> {};
-        if (FAILED(dialog->GetResult(item.put())) || !item)
-            return std::nullopt;
+        auto items = winrt::com_ptr<IShellItemArray> {};
+        if (FAILED(dialog->GetResults(items.put())) || !items)
+            return {};
 
-        PWSTR rawPath = nullptr;
-        if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &rawPath))
-            || rawPath == nullptr)
-            return std::nullopt;
+        auto count = DWORD {};
+        if (FAILED(items->GetCount(&count)))
+            return {};
 
-        auto path = std::wstring {rawPath};
-        CoTaskMemFree(rawPath);
-        return path;
+        auto paths = Vector<std::wstring> {};
+
+        for (auto index = DWORD {}; index < count; ++index)
+        {
+            auto item = winrt::com_ptr<IShellItem> {};
+            if (FAILED(items->GetItemAt(index, item.put())))
+                continue;
+
+            if (auto path = fileSystemPathOf(item.get()))
+                paths.add(std::move(*path));
+        }
+
+        return paths;
     }();
 
     if (shouldUninitialize)
@@ -354,6 +391,24 @@ std::optional<std::wstring> showShellOpenDialog(bool pickFolders,
 
     return result;
 }
+
+// Real IFileOpenDialog behind the detail:: seams; tests substitute fakes.
+std::optional<std::wstring> showShellOpenDialog(bool pickFolders,
+                                                const FilePickerOptions& options)
+{
+    auto paths = runShellOpenDialog(pickFolders, options);
+
+    if (paths.empty())
+        return std::nullopt;
+
+    return paths[0];
+}
+
+Vector<std::wstring> showShellOpenFilesDialog(const FilePickerOptions& options)
+{
+    return runShellOpenDialog(false, options);
+}
+
 // Real IFileSaveDialog behind the detail:: seam; tests substitute a fake.
 // FOS_OVERWRITEPROMPT is the dialog's own confirmation — the caller writes the
 // returned path unconditionally.
@@ -413,14 +468,7 @@ std::optional<std::wstring> showShellSaveDialog(const FileSaveOptions& options)
         if (FAILED(dialog->GetResult(item.put())) || !item)
             return std::nullopt;
 
-        PWSTR rawPath = nullptr;
-        if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &rawPath))
-            || rawPath == nullptr)
-            return std::nullopt;
-
-        auto path = std::wstring {rawPath};
-        CoTaskMemFree(rawPath);
-        return path;
+        return fileSystemPathOf(item.get());
     }();
 
     if (shouldUninitialize)
@@ -430,9 +478,9 @@ std::optional<std::wstring> showShellSaveDialog(const FileSaveOptions& options)
 }
 } // namespace
 
-std::optional<std::string> chooseFile(const FilePickerOptions& options)
+Vector<std::string> chooseFiles(const FilePickerOptions& options)
 {
-    return detail::chooseWithDialog(false, options, showShellOpenDialog);
+    return detail::chooseFilesWithDialog(options, showShellOpenFilesDialog);
 }
 
 std::optional<std::string> chooseSaveFile(const FileSaveOptions& options)

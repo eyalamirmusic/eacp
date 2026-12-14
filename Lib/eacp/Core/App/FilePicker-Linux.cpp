@@ -49,6 +49,11 @@ bool hasFilter(const PickerRequest& request)
            && !request.allowedExtensions.empty();
 }
 
+bool picksSeveral(const PickerRequest& request)
+{
+    return request.kind == PickerKind::openFile && request.allowMultiple;
+}
+
 Vector<std::string> zenityArguments(const PickerRequest& request)
 {
     auto arguments = Vector<std::string> {"--file-selection"};
@@ -60,6 +65,14 @@ Vector<std::string> zenityArguments(const PickerRequest& request)
     {
         arguments.add("--save");
         arguments.add("--confirm-overwrite");
+    }
+
+    // One path a line, as kdialog's --separate-output prints them, rather than
+    // zenity's default "|", which a file name may contain.
+    if (picksSeveral(request))
+    {
+        arguments.add("--multiple");
+        arguments.add("--separator=\n");
     }
 
     if (!request.title.empty())
@@ -107,6 +120,12 @@ Vector<std::string> kdialogArguments(const PickerRequest& request)
         arguments.add(request.title);
     }
 
+    if (picksSeveral(request))
+    {
+        arguments.add("--multiple");
+        arguments.add("--separate-output");
+    }
+
     return arguments;
 }
 
@@ -120,9 +139,15 @@ PickerRequest withStartingDirectory(PickerRequest request)
     return request;
 }
 
+struct DialogAnswer
+{
+    int exitCode = -1;
+    std::string output;
+};
+
 // std::nullopt when the tool is not on PATH, else what it answered.
-std::optional<std::optional<std::string>> tryDialog(LinuxDialogTool tool,
-                                                    const PickerRequest& request)
+std::optional<DialogAnswer> tryDialog(LinuxDialogTool tool,
+                                      const PickerRequest& request)
 {
     auto options = Processes::ProcessOptions {};
     options.executable = executableName(tool);
@@ -137,7 +162,21 @@ std::optional<std::optional<std::string>> tryDialog(LinuxDialogTool tool,
     dialog.closeInput();
     auto exitCode = dialog.wait();
 
-    return parseDialogOutput(exitCode, dialog.output());
+    return DialogAnswer {exitCode, dialog.output()};
+}
+
+// What the first tool found on PATH answered, or std::nullopt when there is
+// neither.
+std::optional<DialogAnswer> runFirstDialog(const PickerRequest& request)
+{
+    auto startingHere = withStartingDirectory(request);
+
+    for (auto tool: linuxDialogTools())
+        if (auto answer = tryDialog(tool, startingHere))
+            return answer;
+
+    LOG_ONCE("eacp: no file chooser, since neither zenity nor kdialog is on PATH");
+    return std::nullopt;
 }
 } // namespace
 
@@ -146,7 +185,8 @@ PickerRequest openFileRequest(const FilePickerOptions& options)
     return {.kind = PickerKind::openFile,
             .title = options.title,
             .initialDirectory = options.initialDirectory,
-            .allowedExtensions = options.allowedExtensions};
+            .allowedExtensions = options.allowedExtensions,
+            .allowMultiple = options.allowMultiple};
 }
 
 PickerRequest saveFileRequest(const FileSaveOptions& options)
@@ -200,16 +240,47 @@ std::optional<std::string> parseDialogOutput(int exitCode, const std::string& ou
     return std::string {path};
 }
 
+Vector<std::string> parseDialogPaths(int exitCode, const std::string& output)
+{
+    auto paths = Vector<std::string> {};
+
+    if (exitCode != 0)
+        return paths;
+
+    Strings::forEachLine(output,
+                         [&](std::string_view line)
+                         {
+                             if (!line.empty())
+                                 paths.add(std::string {line});
+                         });
+
+    return paths;
+}
+
 std::optional<std::string> runLinuxDialog(const PickerRequest& request)
 {
-    auto startingHere = withStartingDirectory(request);
+    auto answer = runFirstDialog(request);
 
-    for (auto tool: linuxDialogTools())
-        if (auto answer = tryDialog(tool, startingHere))
-            return *answer;
+    if (!answer)
+        return std::nullopt;
 
-    LOG_ONCE("eacp: no file chooser, since neither zenity nor kdialog is on PATH");
-    return std::nullopt;
+    return parseDialogOutput(answer->exitCode, answer->output);
+}
+
+Vector<std::string> runLinuxFilesDialog(const PickerRequest& request)
+{
+    if (!picksSeveral(request))
+    {
+        auto path = runLinuxDialog(request);
+        return path ? Vector<std::string> {*path} : Vector<std::string> {};
+    }
+
+    auto answer = runFirstDialog(request);
+
+    if (!answer)
+        return {};
+
+    return parseDialogPaths(answer->exitCode, answer->output);
 }
 } // namespace Detail
 
@@ -218,22 +289,30 @@ namespace
 // The dialog is a child process, so the UI thread needn't wait for it: a
 // thread of its own does, and hands the answer back through the event loop.
 // Not joined at shutdown, since the user may leave the dialog up for ever.
-void runDialogInBackground(Detail::PickerRequest request,
-                           FileChosenCallback onChosen)
+template <typename Dialog, typename OnChosen>
+void runInBackground(Dialog runDialog, OnChosen onChosen)
 {
     Threads::launch(
-        [request = std::move(request), notifyChosen = std::move(onChosen)]
+        [runDialog = std::move(runDialog), notifyChosen = std::move(onChosen)]
         {
-            auto chosen = Detail::runLinuxDialog(request);
+            auto chosen = runDialog();
             Threads::callAsync([notifyChosen, chosen] { notifyChosen(chosen); });
         },
         {.name = "File Chooser", .joinAtShutdown = false});
 }
+
+void runDialogInBackground(Detail::PickerRequest request,
+                           FileChosenCallback onChosen)
+{
+    runInBackground([request = std::move(request)]
+                    { return Detail::runLinuxDialog(request); },
+                    std::move(onChosen));
+}
 } // namespace
 
-std::optional<std::string> chooseFile(const FilePickerOptions& options)
+Vector<std::string> chooseFiles(const FilePickerOptions& options)
 {
-    return Detail::runLinuxDialog(Detail::openFileRequest(options));
+    return Detail::runLinuxFilesDialog(Detail::openFileRequest(options));
 }
 
 std::optional<std::string> chooseSaveFile(const FileSaveOptions& options)
@@ -246,9 +325,11 @@ std::optional<std::string> chooseDirectory()
     return Detail::runLinuxDialog(Detail::directoryRequest({}));
 }
 
-void chooseFileAsync(const FilePickerOptions& options, FileChosenCallback onChosen)
+void chooseFilesAsync(const FilePickerOptions& options, FilesChosenCallback onChosen)
 {
-    runDialogInBackground(Detail::openFileRequest(options), std::move(onChosen));
+    runInBackground([request = Detail::openFileRequest(options)]
+                    { return Detail::runLinuxFilesDialog(request); },
+                    std::move(onChosen));
 }
 
 void chooseSaveFileAsync(const FileSaveOptions& options, FileChosenCallback onChosen)

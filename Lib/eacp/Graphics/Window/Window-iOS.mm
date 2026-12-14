@@ -1,16 +1,48 @@
 #include "Window.h"
+#include "SystemChrome-iOS.h"
 #include "../Graphics/Keyboard.h"
 #include "../Primitives/GraphicUtils.h"
 #import <UIKit/UIKit.h>
 
+// What UIKit asks the root view controller about the system chrome, answered
+// from the window's options; Window::Native::applySystemChrome keeps them in
+// step and tells UIKit to ask again.
 @interface WindowViewController : UIViewController
 {
 @public
     eacp::Graphics::SystemStatusBar statusBar;
+    BOOL homeIndicatorAutoHidden;
+    UIRectEdge deferredSystemGestureEdges;
+    UIInterfaceOrientationMask orientationMask;
 }
 @end
 
 @implementation WindowViewController
+
+- (instancetype)init
+{
+    self = [super init];
+
+    if (self)
+    {
+        statusBar = eacp::Graphics::SystemStatusBar::Hidden;
+        homeIndicatorAutoHidden = NO;
+        deferredSystemGestureEdges = UIRectEdgeNone;
+        orientationMask = UIInterfaceOrientationMaskAll;
+    }
+
+    return self;
+}
+
+- (BOOL)prefersHomeIndicatorAutoHidden
+{
+    return homeIndicatorAutoHidden;
+}
+
+- (UIRectEdge)preferredScreenEdgesDeferringSystemGestures
+{
+    return deferredSystemGestureEdges;
+}
 
 - (BOOL)prefersStatusBarHidden
 {
@@ -37,7 +69,7 @@
 
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations
 {
-    return UIInterfaceOrientationMaskAll;
+    return orientationMask;
 }
 
 @end
@@ -72,6 +104,56 @@ SoftwareKeyboardChange softwareKeyboardChangeFrom(UIWindow* window,
         [info[UIKeyboardAnimationDurationUserInfoKey] doubleValue];
     return change;
 }
+
+bool isPad()
+{
+    return [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad;
+}
+
+NSDictionary* infoPlist()
+{
+    return [NSBundle mainBundle].infoDictionary;
+}
+
+InterfaceOrientations orientationsTheAppDeclares()
+{
+    return orientationsDeclaredIn(infoPlist(), isPad());
+}
+
+// An iPad app that can share the screen is turned however the device is held,
+// whatever its view controller says.
+bool canLockOrientation()
+{
+    return !isPad() || [infoPlist()[@"UIRequiresFullScreen"] boolValue];
+}
+
+// iOS 16 rotates to an allowed orientation when asked; iOS 15 can only be
+// asked to try the device's, which it does when that one is allowed.
+void requestOrientationUpdate(UIWindow* window,
+                              WindowViewController* viewController,
+                              UIInterfaceOrientationMask mask)
+{
+    if (@available(iOS 16.0, *))
+    {
+        [viewController setNeedsUpdateOfSupportedInterfaceOrientations];
+
+        auto* scene = window.windowScene;
+
+        if (scene == nil)
+            return;
+
+        auto preferences = ObjC::Ptr<UIWindowSceneGeometryPreferencesIOS>(
+            [[UIWindowSceneGeometryPreferencesIOS alloc]
+                initWithInterfaceOrientations:mask]);
+        [scene requestGeometryUpdateWithPreferences:preferences.get()
+                                       errorHandler:^(NSError*) {
+                                       }];
+    }
+    else
+    {
+        [UIViewController attemptRotationToDeviceOrientation];
+    }
+}
 } // namespace
 
 struct Window::Native
@@ -98,13 +180,49 @@ struct Window::Native
         }
 
         viewController = [[WindowViewController alloc] init];
-        viewController.get()->statusBar = options.statusBar;
+        copySystemChrome(options);
         window.get().rootViewController = viewController.get();
         window.get().backgroundColor = [UIColor blackColor];
 
         [window.get() makeKeyAndVisible];
 
         observeSoftwareKeyboard(events);
+    }
+
+    void copySystemChrome(const WindowOptions& options)
+    {
+        auto* controller = viewController.get();
+        auto orientations =
+            options.supportedOrientations.within(orientationsTheAppDeclares());
+
+        controller->statusBar = options.statusBar;
+        controller->homeIndicatorAutoHidden = options.homeIndicatorAutoHidden;
+        controller->deferredSystemGestureEdges =
+            uiRectEdgeFrom(options.deferredSystemGestureEdges);
+        controller->orientationMask = uiOrientationMaskFrom(orientations);
+    }
+
+    void applySystemChrome(const WindowOptions& options, bool orientationsChanged)
+    {
+        copySystemChrome(options);
+
+        auto* controller = viewController.get();
+        [controller setNeedsStatusBarAppearanceUpdate];
+        [controller setNeedsUpdateOfHomeIndicatorAutoHidden];
+        [controller setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
+
+        if (orientationsChanged)
+            requestOrientationUpdate(window.get(), controller, controller->orientationMask);
+    }
+
+    std::optional<InterfaceOrientation> getInterfaceOrientation() const
+    {
+        auto* scene = getWindow().windowScene;
+
+        if (scene == nil)
+            return {};
+
+        return interfaceOrientationFrom(scene.interfaceOrientation);
     }
 
     // UIKeyboardWillChangeFrame covers coming up, changing height and going
@@ -227,6 +345,24 @@ void Window::setFullScreen(bool)
 bool Window::isFullScreen() const
 {
     return true;
+}
+
+SystemChromeSupport getSystemChromeSupport()
+{
+    return {.statusBar = true,
+            .homeIndicator = true,
+            .systemGestureEdges = true,
+            .orientationLock = canLockOrientation()};
+}
+
+void Window::systemChromeChanged(bool orientationsChanged)
+{
+    impl->applySystemChrome(options, orientationsChanged);
+}
+
+std::optional<InterfaceOrientation> Window::getInterfaceOrientation() const
+{
+    return impl->getInterfaceOrientation();
 }
 
 void* Window::getHandle()

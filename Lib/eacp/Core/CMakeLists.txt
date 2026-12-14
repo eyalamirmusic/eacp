@@ -24,6 +24,7 @@ target_sources(eacp-core PRIVATE
         App/Alert.cpp
         App/App.cpp
         App/Args.cpp
+        App/FilePicker.cpp
         App/Haptics.cpp
         App/ScreenAwake.cpp
         App/Shutdown.cpp
@@ -76,6 +77,7 @@ endif ()
 if (APPLE)
     target_sources(eacp-core PRIVATE
             App/CommandLine-Default.cpp
+            App/FilePicker-Apple.mm
             Apple/CFStrings.cpp
             ObjC/AutoReleasePool.mm
             ObjC/Strings.mm
@@ -103,9 +105,10 @@ if (APPLE)
                 App/Alert-iOS.mm
                 App/App-iOS.mm
                 App/Clipboard-iOS.mm
-                App/FilePickerAsync-Default.cpp
+                App/FilePicker-iOS.mm
                 App/Haptics-iOS.mm
                 App/LoginItem-iOS.cpp
+                App/MediaPicker-iOS.mm
                 App/Presenting-iOS.mm
                 App/ScreenAwake-iOS.mm
                 Process/Process-Default.cpp
@@ -115,7 +118,9 @@ if (APPLE)
         target_link_libraries(eacp-core PRIVATE
                 "-framework CoreHaptics"
                 "-framework CoreMotion"
-                "-framework UIKit")
+                "-framework PhotosUI"
+                "-framework UIKit"
+                "-framework UniformTypeIdentifiers")
     else ()
         target_sources(eacp-core PRIVATE
                 App/Alert-macOS.mm
@@ -123,6 +128,7 @@ if (APPLE)
                 App/Clipboard-macOS.mm
                 App/Haptics-macOS.mm
                 App/LoginItem-macOS.mm
+                App/MediaPicker-Default.cpp
                 App/ScreenAwake-macOS.cpp
                 Process/Process-Posix.cpp
                 Process/SpawnDirectory-macOS.cpp
@@ -145,6 +151,7 @@ elseif (WIN32)
             App/FilePickerAsync-Default.cpp
             App/Haptics-Default.cpp
             App/LoginItem-Windows.cpp
+            App/MediaPicker-Default.cpp
             App/ScreenAwake-Windows.cpp
             Platform/ScopedAutoReleasePool-Default.cpp
             Plugins/DynamicLibrary-Windows.cpp
@@ -172,6 +179,7 @@ elseif (EMSCRIPTEN)
             App/FilePickerAsync-Default.cpp
             App/Haptics-Default.cpp
             App/LoginItem-Linux.cpp
+            App/MediaPicker-Default.cpp
             App/ScreenAwake-Web.cpp
             Platform/ScopedAutoReleasePool-Default.cpp
             Plugins/DynamicLibrary-Web.cpp
@@ -235,6 +243,7 @@ elseif (UNIX AND NOT APPLE)
             App/CommandLine-Default.cpp
             App/Haptics-Default.cpp
             App/LoginItem-Linux.cpp
+            App/MediaPicker-Default.cpp
             Platform/ScopedAutoReleasePool-Default.cpp
             Plugins/DynamicLibrary-Linux.cpp
             Plugins/DynamicLibrary-Posix.cpp

@@ -113,9 +113,10 @@ void openExternalURL(const std::string& url)
     viewURL(env, url);
 }
 
-std::optional<std::string> chooseFile(const FilePickerOptions&)
+Vector<std::string> chooseFiles(const FilePickerOptions&)
 {
-    return unsupportedPicker("chooseFile");
+    unsupportedPicker("chooseFiles");
+    return {};
 }
 
 std::optional<std::string> chooseSaveFile(const FileSaveOptions&)
