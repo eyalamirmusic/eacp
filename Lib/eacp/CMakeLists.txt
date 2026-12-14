@@ -22,6 +22,10 @@ add_subdirectory(ML)
 
 if (EACP_HAS_DRAW)
     add_subdirectory(Graphics)
+
+    # The share sheet and the photo library: Apple's, and an `unsupported`
+    # answer everywhere else.
+    add_subdirectory(Share)
 endif ()
 
 if (EACP_HAS_GPU)

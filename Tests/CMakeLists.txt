@@ -67,6 +67,7 @@ add_subdirectory(Spirv)
 
 if (EACP_HAS_DRAW)
     add_subdirectory(Graphics)
+    add_subdirectory(Share)
 endif ()
 
 # Always added: the shader codegen tests are pure string generation, and the
@@ -131,8 +132,8 @@ if (EMSCRIPTEN)
     set(web_suites "")
 
     foreach (suite CoreTests NetworkTests GPUCodegenTests CpuComputeTests
-            MLGraphTests ScriptHostTests GraphicsTests GPUWidgetsTests UITests
-            SVGTests)
+            MLGraphTests ScriptHostTests GraphicsTests ShareTests GPUWidgetsTests
+            UITests SVGTests)
         if (TARGET ${suite})
             target_link_options(${suite} PRIVATE ${node_link_options})
             target_link_libraries(${suite} PRIVATE eacp-core-nested-pump)
