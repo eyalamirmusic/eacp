@@ -20,6 +20,10 @@ add_subdirectory(WebView)
 # bytes in and bytes out, and returns before eacp-ml when there is no Core ML.
 add_subdirectory(ML)
 
+# Speech to text: Apple's Speech framework, and an `unsupported` answer
+# everywhere else, so on every platform.
+add_subdirectory(Speech)
+
 if (EACP_HAS_DRAW)
     add_subdirectory(Graphics)
 endif ()

@@ -770,7 +770,9 @@ WPE WebKit 2.0 is installed, and `EACP_HAS_COREML` hangs off
 NSURLSession and Network.framework on Apple, WinHTTP on Windows, libcurl on
 Linux, Java's `HttpURLConnection` and sockets through JNI on Android and the
 runtime's `fetch()` and `WebSocket` on the web, and the WebView page bridge
-over its RPC, `eacp-ui-network` and their tests build with it. The other two,
+over its RPC, `eacp-ui-network` and their tests build with it. `Speech`
+(`eacp-speech`, `SpeechTests`) needs none either: Apple's Speech framework on
+iOS and macOS, and an `unsupported` answer everywhere else. The other two,
 `EACP_HAS_THREADS` and `EACP_HAS_SOCKETS`, decide what the host can run rather
 than what it draws; both are on everywhere but the web:
 

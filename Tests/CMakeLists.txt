@@ -53,6 +53,9 @@ endif ()
 
 add_subdirectory(Network)
 
+# Always added: Speech is on every platform, answering `unsupported` off Apple.
+add_subdirectory(Speech)
+
 if (TARGET eacp-export-list)
     add_subdirectory(ExportList)
 endif ()
@@ -127,7 +130,7 @@ if (EMSCRIPTEN)
 
     foreach (suite CoreTests NetworkTests GPUCodegenTests CpuComputeTests
             MLGraphTests ScriptHostTests GraphicsTests GPUWidgetsTests UITests
-            SVGTests)
+            SVGTests SpeechTests)
         if (TARGET ${suite})
             target_link_options(${suite} PRIVATE ${node_link_options})
             target_link_libraries(${suite} PRIVATE eacp-core-nested-pump)

@@ -798,6 +798,66 @@ of `GPUTests` under DXC. "Compiling with DXC at run time" in
 `Lib/eacp/GPU/README.md` is the account, including the three WARP failures
 (DXIL `Htan`/`Hsin`/`Hcos`) and why `-O1`.
 
+## Speech (`Lib/eacp/Speech`)
+
+`eacp-speech` (every platform; links `eacp-core` alone) is speech to text. A
+library of its own so only an app that recognizes speech links the Speech
+framework and needs its usage descriptions.
+
+- `Speech::Recognizer` runs one session at a time from the main thread:
+  `start(RecognitionOptions)` (locale as a BCP 47 tag, `requireOnDevice`,
+  `reportPartialResults`, `addPunctuation`, `AudioInput::microphone` or
+  `appProvided`, `AudioSessionPolicy`), `stop()`, `cancel()`, and
+  `appendAudio` from any thread for app-provided audio (mixed to mono, copied).
+  Its callbacks run on the main thread on a later turn: `onTranscript`
+  (`Transcript`: the whole text so far, `isFinal`, optional `confidence`),
+  at most one `onError` (`Error`: `ErrorCode` and a message), then exactly one
+  `onEnded`. `cancel()` and destruction end a session with nothing more
+  called. `start()` is refused while a session runs.
+- `Speech.cpp` keeps those rules for every backend: a backend
+  (`Detail::Session`, made by a `Detail::SessionFactory`) reports from any
+  thread through `SessionEvents` (`transcript`, then one `finished`), and the
+  Recognizer moves each report to the main thread and drops any from a session
+  that was cancelled, has finished, or whose Recognizer is gone. A Recognizer
+  takes a factory of its own, which is how `Tests/Speech` scripts sessions.
+- `authorizationStatus(input)` is speech recognition's status combined with
+  the microphone's (the more restrictive), `requestAuthorization` asks for
+  what is undecided and answers on the main thread, and never asks while
+  headless; `isSupported(input)`, `isAvailable(locale, onDevice)` and
+  `supportedLocales()` ask nobody anything. A session does not ask for
+  authorization; without it, it ends with `notAuthorized`.
+- iOS and macOS (`Speech-Apple.mm`): `SFSpeechRecognizer` for the locale,
+  results on the main queue, fed through an
+  `SFSpeechAudioBufferRecognitionRequest` from an `AVAudioEngine` input tap or
+  from `appendAudio`. Final transcripts carry the mean segment confidence.
+  Authorization is `SFSpeechRecognizer`'s and `AVCaptureDevice`'s for audio.
+  The Info.plist must carry `NSSpeechRecognitionUsageDescription`, and
+  `NSMicrophoneUsageDescription` for the microphone: the system ends an app
+  that asks without them, so without them `isSupported` is false, the status
+  is `unsupported`, nothing is asked, and a session ends with
+  `missingUsageDescription`. A sandboxed macOS app also needs the
+  `com.apple.security.device.audio-input` entitlement.
+- iOS's audio session (`Speech-iOS.mm`) is the app's, and an app playing
+  through its own engine (miniaudio, AVAudioEngine) already owns it. Under
+  `AudioSessionPolicy::configureIfNeeded` (the default) a session whose
+  category already records (PlayAndRecord, Record) is left as it is;
+  otherwise it becomes PlayAndRecord with its mode and options kept plus
+  DefaultToSpeaker, is activated, and gets its previous category, mode and
+  options back when the recognition session ends. It is never deactivated, but
+  a category change is a route change the app's engine sees, so an app that
+  records anyway is better off setting PlayAndRecord itself up front. Under
+  `leaveAlone` nothing is touched and a category that cannot record ends the
+  session with `audioSession`. `AudioInput::appProvided` never touches the
+  session or the microphone: the app feeds what it already records.
+- Windows, Linux, Android and the web: `Speech-Default.cpp`, `isSupported`
+  false, the status `unsupported`, and every session ending with
+  `ErrorCode::unsupported` through the same callbacks.
+
+`Tests/Speech` (headless) covers the callback rules over scripted sessions
+and the platform's answers without usage descriptions on every lane;
+`Apps/Speech/SpeechDemo` is the hand check of the microphone, the prompts and
+the transcripts.
+
 ## ML (`Lib/eacp/ML`)
 
 Two targets. `eacp-ml-graph` (every platform; links `eacp-core` and
@@ -864,3 +924,4 @@ Web: no system library; Emscripten's ports instead (`emdawnwebgpu` for WebGPU,
 `freetype` and `harfbuzz` for text), and the runtime's `fetch()` and
 `WebSocket` through `Http-Web.js` and `WebSocket-Web.js`, JS libraries
 `eacp-network` adds to the link.
+`eacp-speech` on iOS and macOS: Speech and AVFoundation.

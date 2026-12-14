@@ -142,6 +142,9 @@ explains how a frame is built.
   schema.
 - **ML** — tensor graphs written out as a Core ML package and run on the CPU,
   GPU or Neural Engine ([`Lib/eacp/ML/README.md`](Lib/eacp/ML/README.md)).
+- **Speech to text** — partial and final transcripts of the microphone, or of
+  audio the app supplies, in a chosen locale and optionally on the device
+  alone, with authorization and availability queries.
 - **Camera and video** — capture devices and frames, screen capture, video
   encoding, and MP4 decoding behind a player the caller clocks.
 - **SIMD and maths** — image hot loops through
@@ -173,6 +176,7 @@ browser `<canvas>` with WebGPU.
 | Compute kernels on the CPU | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Text, sprites, UI components, SVG | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | WebView | ✅ | ✅ | ✅ | — | ✅ | — |
+| Speech to text | ✅ | — | ✅ | — | — | — |
 | Camera | ✅ | ✅ | ✅ | ✅ | — | — |
 | Video | ✅ | ✅ | ✅ | — | — | — |
 | ML through Core ML | ✅ | — | ✅ | — | — | — |
@@ -479,6 +483,7 @@ Lib/eacp/
   UI/         The component tier: a whole widget tree in one GPU view
   SVG/        SVG parsing and rendering
   ML/         Tensor graphs compiled and run through Core ML
+  Speech/     Speech to text from the microphone or app-supplied audio
   WebView/    System web view embedding
   Camera/     Capture devices and frames, plus a view to show them
   Video/      Screen capture, encoding and decoding, plus a view for playback

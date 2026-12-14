@@ -51,6 +51,9 @@ if (EACP_HAS_TEXT)
     add_subdirectory(UI)
     add_subdirectory(SVG)
 
+    # Speech to text into a text field; `unsupported` off Apple.
+    add_subdirectory(Speech)
+
     # Video decode + playback through the GPU display stack. No WebView needed.
     if (EACP_HAS_CAPTURE)
         add_subdirectory(Video)
