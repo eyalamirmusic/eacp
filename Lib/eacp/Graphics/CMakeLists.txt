@@ -6,6 +6,7 @@ target_sources(eacp-graphics PRIVATE
         Helpers/FramePacer.cpp
         Image/Image.cpp
         Image/ImageOps.cpp
+        Image/ImageOrientation.cpp
         Input/GameInput.cpp
         Input/GameInputQueue.cpp
         Input/HidKeyCodes.cpp
