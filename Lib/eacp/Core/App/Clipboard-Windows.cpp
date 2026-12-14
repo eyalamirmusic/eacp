@@ -159,4 +159,43 @@ bool copyFiles(const Vector<std::string>& paths)
 
     return ok;
 }
+
+Vector<std::string> getFiles()
+{
+    if (!IsClipboardFormatAvailable(CF_HDROP))
+        return {};
+
+    if (!openClipboardWithRetry(nullptr))
+        return {};
+
+    auto paths = Vector<std::string> {};
+
+    // Owned by the clipboard like the text handle, so never DragFinish'd.
+    if (auto* drop = static_cast<HDROP>(GetClipboardData(CF_HDROP)))
+    {
+        const auto count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
+
+        for (auto index = UINT {0}; index < count; ++index)
+        {
+            const auto length = DragQueryFileW(drop, index, nullptr, 0);
+
+            if (length == 0)
+                continue;
+
+            auto wide = std::wstring(length + 1, L'\0');
+            DragQueryFileW(drop, index, wide.data(), length + 1);
+            wide.resize(length);
+
+            paths.add(Strings::narrow(wide));
+        }
+    }
+
+    CloseClipboard();
+    return paths;
+}
+
+bool hasFiles()
+{
+    return IsClipboardFormatAvailable(CF_HDROP) != 0;
+}
 } // namespace eacp::Clipboard

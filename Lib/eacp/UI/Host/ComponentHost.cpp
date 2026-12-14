@@ -81,6 +81,10 @@ ComponentHost::ComponentHost()
     setGrabsFocusOnMouseDown(true);
 
     setAcceptsFileDrops(true);
+
+    gestures.allowsRecognition = [this](Gesture& gesture)
+    { return allowsGesture(gesture); };
+    gestures.recognised = [this](Gesture& gesture) { gestureRecognised(gesture); };
 }
 
 ComponentHost::~ComponentHost()
@@ -135,6 +139,12 @@ void ComponentHost::subtreeDetached(Component& subtree)
         focusedComponent = nullptr;
 
     forgetAnimationsIn(subtree);
+
+    gestures.forgetWithin(subtree);
+
+    if (magnifyingGesture != nullptr
+        && isWithin(&magnifyingGesture->getComponent(), subtree))
+        magnifyingGesture = nullptr;
 }
 
 void ComponentHost::setRootComponent(Component& newRoot)
@@ -247,6 +257,9 @@ void ComponentHost::forgetAnimationsIn(Component& subtree)
 
 void ComponentHost::subtreeAttached(Component& subtree)
 {
+    if (!subtree.getGestures().empty())
+        gestureAdded();
+
     for (auto* layer: subtree.getLayers())
         if (layer->frameComponent != nullptr)
             layer->frameComponent->resumeIfContinuous();
@@ -257,6 +270,12 @@ void ComponentHost::subtreeAttached(Component& subtree)
 
 void ComponentHost::advanceAnimations(double seconds)
 {
+    if (gestures.isWaitingForTime())
+    {
+        gestureTime += seconds;
+        gestures.advanceTime(gestureTime);
+    }
+
     advancingAnimations = true;
 
     // By index, since a component may start another as it advances.
@@ -285,8 +304,13 @@ void ComponentHost::setAnimationClockEnabled(bool shouldRun)
 
     if (!shouldRun)
         animationClock.reset();
-    else if (!animating.empty())
+    else if (needsAnimationClock())
         startAnimationClock();
+}
+
+bool ComponentHost::needsAnimationClock() const
+{
+    return !animating.empty() || gestures.isWaitingForTime();
 }
 
 void ComponentHost::setAnimationMaxFps(int fps)
@@ -316,7 +340,7 @@ void ComponentHost::startAnimationClock()
 // and a link cannot be destroyed from there.
 void ComponentHost::retireAnimationClockWhenIdle()
 {
-    if (!animating.empty() || animationClock == nullptr || animationClockRetiring)
+    if (needsAnimationClock() || animationClock == nullptr || animationClockRetiring)
         return;
 
     animationClockRetiring = true;
@@ -329,7 +353,7 @@ void ComponentHost::retireAnimationClockWhenIdle()
 
         animationClockRetiring = false;
 
-        if (animating.empty())
+        if (!needsAnimationClock())
             animationClock.reset();
     };
 
@@ -1655,6 +1679,10 @@ void ComponentHost::handTouchTo(Component& interceptor,
     touch.handedOff = true;
     mouseDownTarget = &interceptor;
 
+    // A list that scrolls under the finger takes it from whatever it holds,
+    // gestures included.
+    gestures.cancelInside(interceptor);
+
     // The gesture is the finger's, not the pressed component's, so nothing
     // under it should go on looking hovered.
     setHoveredComponent(nullptr, event);
@@ -1701,8 +1729,11 @@ void ComponentHost::mouseDown(const eacp::Graphics::MouseEvent& hostEvent)
     pressClickCount = event.clickCount;
 
     touch = {event.fromTouch, false, event.timestamp};
+    lastPressEvent = event;
 
     mouseDownTarget = root->getComponentAt(event.pos);
+
+    auto* gesturesFromHere = mouseDownTarget;
 
     // A finger landing on a list that is still coasting stops it, and is not a
     // tap on whatever the list happens to be carrying past -- nor on the list,
@@ -1715,8 +1746,12 @@ void ComponentHost::mouseDown(const eacp::Graphics::MouseEvent& hostEvent)
             touch.settled = true;
             touch.handedOff = true;
             mouseDownTarget = interceptor;
+            gesturesFromHere = interceptor;
         }
     }
+
+    if (event.button == eacp::Graphics::MouseButton::Left)
+        pressGestures(mousePointerId, event, gesturesFromHere);
 
     if (mouseDownTarget != nullptr)
     {
@@ -1741,6 +1776,12 @@ void ComponentHost::mouseDragged(const eacp::Graphics::MouseEvent& hostEvent)
     auto event = inRootSpace(hostEvent);
 
     lastMousePosition = event.pos;
+    lastPressEvent = event;
+
+    // Gestures first: one recognised on this move takes the press, and the
+    // pressed component hears mouseCancel rather than the drag. Which is also
+    // what lets a pan inside a scrolling list win the finger from the list.
+    moveGestures(mousePointerId, event);
 
     settleTouchDrag(event);
 
@@ -1774,6 +1815,10 @@ void ComponentHost::mouseUp(const eacp::Graphics::MouseEvent& hostEvent)
     mouseDownTarget = nullptr;
     pressClickCount = 1;
     touch = {};
+
+    // After the pressed component's own release: a tap is recognised here and
+    // takes nothing from the button it was made on.
+    releaseGestures(mousePointerId, event);
 
     // The pointer may have left the pressed component during the drag, so the
     // hover has to be recomputed from where it actually ended up.
@@ -1824,15 +1869,285 @@ void ComponentHost::mouseMagnify(const eacp::Graphics::MouseEvent& hostEvent)
         return;
 
     auto event = inRootSpace(hostEvent);
+
+    using Phase = eacp::Graphics::ScrollPhase;
+
+    // A pinch a gesture took stays with it to the end, wherever the pointer
+    // drifts meanwhile.
+    if (magnifyingGesture != nullptr && event.scrollPhase != Phase::Began)
+    {
+        auto* gesture = magnifyingGesture;
+
+        if (event.scrollPhase != Phase::Changed)
+            magnifyingGesture = nullptr;
+
+        gesture->trackpadMagnify(
+            event.scrollPhase,
+            event.magnifyScale,
+            gesture->getComponent().rootPointToLocal(event.pos));
+        return;
+    }
+
+    magnifyingGesture = nullptr;
+
     auto* target = root->getComponentAt(event.pos);
 
+    // Each component before its own gestures, so a component that already
+    // zooms on mouseMagnify keeps doing so.
     while (target != nullptr)
     {
         if (target->mouseMagnify(makeEvent(*target, event)))
             return;
 
+        if (offerMagnifyToGestures(*target, event))
+            return;
+
         target = target->getParentComponent();
     }
+}
+
+bool ComponentHost::offerMagnifyToGestures(Component& component,
+                                           const eacp::Graphics::MouseEvent& event)
+{
+    if (event.scrollPhase != eacp::Graphics::ScrollPhase::Began)
+        return false;
+
+    auto local = component.rootPointToLocal(event.pos);
+
+    for (auto* gesture: component.getGestures())
+    {
+        auto* pinch = dynamic_cast<PinchGesture*>(gesture);
+
+        if (pinch != nullptr
+            && pinch->trackpadMagnify(event.scrollPhase, event.magnifyScale, local))
+        {
+            magnifyingGesture = pinch;
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void ComponentHost::gestureAdded()
+{
+    setHandlesTouchEvents(true);
+}
+
+void ComponentHost::gestureRemoved(Gesture& gesture)
+{
+    gestures.forget(gesture);
+
+    if (magnifyingGesture == &gesture)
+        magnifyingGesture = nullptr;
+}
+
+Vector<Gesture*> ComponentHost::gesturesFrom(Component* pressed)
+{
+    auto found = Vector<Gesture*> {};
+
+    for (auto* current = pressed; current != nullptr;
+         current = current->getParentComponent())
+        found.addFrom(current->getGestures());
+
+    return found;
+}
+
+GesturePointer ComponentHost::gesturePointer(int id,
+                                             Point rootPosition,
+                                             double time,
+                                             int tapCount)
+{
+    // Never backwards: a platform that stamps no time on its events (0 on
+    // every one) leaves the clock to the ticks a waiting gesture asks for.
+    gestureTime = std::max(gestureTime, time);
+
+    return {.id = id,
+            .position = rootPosition,
+            .time = gestureTime,
+            .tapCount = tapCount};
+}
+
+void ComponentHost::pressGestures(int id,
+                                  const eacp::Graphics::MouseEvent& event,
+                                  Component* hit)
+{
+    auto candidates = gesturesFrom(hit);
+
+    if (candidates.empty() && !gestures.hasPointers())
+        return;
+
+    gestures.pointerDown(
+        gesturePointer(id, event.pos, event.timestamp, event.clickCount),
+        candidates);
+
+    tickGesturesIfWaiting();
+}
+
+void ComponentHost::moveGestures(int id, const eacp::Graphics::MouseEvent& event)
+{
+    if (!gestures.hasPointer(id))
+        return;
+
+    gestures.pointerMoved(gesturePointer(id, event.pos, event.timestamp, 1));
+}
+
+void ComponentHost::releaseGestures(int id, const eacp::Graphics::MouseEvent& event)
+{
+    if (!gestures.hasPointer(id))
+        return;
+
+    gestures.pointerUp(gesturePointer(id, event.pos, event.timestamp, 1));
+}
+
+void ComponentHost::tickGesturesIfWaiting()
+{
+    if (gestures.isWaitingForTime())
+        startAnimationClock();
+}
+
+bool ComponentHost::allowsGesture(Gesture& gesture)
+{
+    if (!gesture.isFollowing(mousePointerId) || mouseDownTarget == nullptr)
+        return true;
+
+    auto& watched = gesture.getComponent();
+
+    if (&watched == mouseDownTarget || !isWithin(mouseDownTarget, watched))
+        return true;
+
+    // An ancestor's gesture, then. A component that has already said the drag
+    // is its own keeps it, and so does one that says so now: a slider in a
+    // pannable panel still slides.
+    if (touch.settled && !touch.handedOff)
+        return false;
+
+    if (mouseDownTarget->claimsTouchDrag(
+            makeEvent(*mouseDownTarget, lastPressEvent)))
+    {
+        touch.settled = true;
+        return false;
+    }
+
+    return true;
+}
+
+void ComponentHost::gestureRecognised(Gesture& gesture)
+{
+    if (!gesture.isFollowing(mousePointerId) || mouseDownTarget == nullptr)
+        return;
+
+    auto* pressed = mouseDownTarget;
+
+    mouseDownTarget = nullptr;
+    pressClickCount = 1;
+    touch.settled = true;
+    touch.handedOff = true;
+
+    setHoveredComponent(nullptr, lastPressEvent);
+    pressed->mouseCancel(makeEvent(*pressed, lastPressEvent));
+}
+
+eacp::Graphics::MouseEvent
+    ComponentHost::touchAsMouse(const eacp::Graphics::TouchEvent& finger,
+                                Point previous)
+{
+    using Phase = eacp::Graphics::TouchPhase;
+    using Type = eacp::Graphics::MouseEventType;
+
+    auto mouse = eacp::Graphics::MouseEvent {};
+
+    mouse.pos = finger.pos;
+    mouse.downPos = finger.downPos;
+    mouse.delta = finger.pos - previous;
+    mouse.rawDelta = mouse.delta;
+    mouse.button = eacp::Graphics::MouseButton::Left;
+    mouse.timestamp = finger.timestamp;
+    mouse.fromTouch = true;
+
+    switch (finger.phase)
+    {
+        case Phase::Began:
+            mouse.type = Type::Down;
+            break;
+        case Phase::Moved:
+            mouse.type = Type::Dragged;
+            break;
+        case Phase::Ended:
+        case Phase::Cancelled:
+            mouse.type = Type::Up;
+            break;
+    }
+
+    if (mouse.type != Type::Dragged)
+    {
+        mouse.pressure = finger.pressure;
+        mouse.clickCount = finger.tapCount;
+    }
+
+    return mouse;
+}
+
+void ComponentHost::touchBegan(const eacp::Graphics::TouchEvent& event)
+{
+    auto isFirst = fingersDown.empty();
+    fingersDown.addIfNotThere(event.id);
+
+    if (isFirst)
+    {
+        // The first finger is the tree's mouse, pressed the way a view hands
+        // any finger it does not take as a touch: the window's focus first.
+        mouseFinger = event.id;
+        mouseFingerPosition = event.pos;
+
+        if (getProperties().grabsFocusOnMouseDown)
+            focus();
+
+        mouseDown(touchAsMouse(event, event.pos));
+        return;
+    }
+
+    if (root == nullptr)
+        return;
+
+    auto inRoot = inRootSpace(touchAsMouse(event, event.pos));
+    pressGestures(event.id, inRoot, root->getComponentAt(inRoot.pos));
+}
+
+void ComponentHost::touchMoved(const eacp::Graphics::TouchEvent& event)
+{
+    if (mouseFinger == event.id)
+    {
+        auto previous = mouseFingerPosition;
+        mouseFingerPosition = event.pos;
+        mouseDragged(touchAsMouse(event, previous));
+        return;
+    }
+
+    moveGestures(event.id, inRootSpace(touchAsMouse(event, event.pos)));
+}
+
+void ComponentHost::touchEnded(const eacp::Graphics::TouchEvent& event)
+{
+    fingersDown.removeAllMatches(event.id);
+
+    auto cancelled = event.phase == eacp::Graphics::TouchPhase::Cancelled;
+
+    if (mouseFinger == event.id)
+    {
+        mouseFinger.reset();
+
+        if (cancelled)
+            gestures.pointerCancelled(mousePointerId);
+
+        mouseUp(touchAsMouse(event, mouseFingerPosition));
+        return;
+    }
+
+    if (cancelled)
+        gestures.pointerCancelled(event.id);
+    else
+        releaseGestures(event.id, inRootSpace(touchAsMouse(event, event.pos)));
 }
 
 Point ComponentHost::toRootSpace(Point position) const

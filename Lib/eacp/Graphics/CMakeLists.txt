@@ -13,6 +13,7 @@ target_sources(eacp-graphics PRIVATE
         Layers/Layer.cpp
         Menu/Menu.cpp
         Menu/MenuCommands.cpp
+        View/FileDropNames.cpp
         View/Magnify.cpp
         View/MouseCursor.cpp
         Primitives/FontOptions.cpp
@@ -76,14 +77,17 @@ if (APPLE)
                 Graphics/Keyboard-iOS.mm
                 Helpers/DisplayLink-iOS.mm
                 HotKey/GlobalHotKey-iOS.mm
+                Image/ClipboardImage-iOS.mm
                 Menu/Menu-iOS.mm
                 Tray/TrayIcon-iOS.mm
+                View/FileDrop-iOS.mm
                 View/View-iOS.mm
                 Window/Display-iOS.mm
                 Window/EmbeddedView-iOS.mm
                 Window/Window-iOS.mm)
         target_link_libraries(eacp-graphics PRIVATE
                 "-framework UIKit"
+                "-framework UniformTypeIdentifiers"
                 )
     else ()
         target_sources(eacp-graphics PRIVATE
@@ -91,6 +95,7 @@ if (APPLE)
                 Helpers/DisplayLink-macOS.mm
                 Helpers/ImageConversion-macOS.mm
                 HotKey/GlobalHotKey-macOS.mm
+                Image/ClipboardImage-macOS.mm
                 Menu/AppKitMenu.mm
                 Menu/Menu-macOS.mm
                 Tray/TrayIcon-macOS.mm
@@ -116,6 +121,7 @@ elseif (WIN32)
             Helpers/DisplayLink-Windows.cpp
             Helpers/ImageConversion-Windows.cpp
             HotKey/GlobalHotKey-Windows.cpp
+            Image/ClipboardImage-Windows.cpp
             Image/Image-Windows.cpp
             Input/GameInput-Windows.cpp
             Layers/Layer-Windows.cpp
@@ -164,6 +170,7 @@ elseif (EMSCRIPTEN)
             Helpers/DisplayLink-Web.cpp
             Helpers/SystemAppearance-Web.cpp
             HotKey/GlobalHotKey-Linux.cpp
+            Image/ClipboardImage-Default.cpp
             Image/Image-Linux.cpp
             Input/GameInput-Web.cpp
             Input/WebGamepad-Web.cpp
@@ -196,6 +203,7 @@ elseif (ANDROID)
             Helpers/DisplayLink-Android.cpp
             Helpers/SystemAppearance-Android.cpp
             HotKey/GlobalHotKey-Linux.cpp
+            Image/ClipboardImage-Default.cpp
             Image/Image-Android.cpp
             Input/GameInput-Default.cpp
             Layers/Layer-Linux.cpp
@@ -234,6 +242,7 @@ elseif (UNIX)
             Helpers/DisplayLink-Linux.cpp
             Helpers/SystemAppearance-Linux.cpp
             HotKey/GlobalHotKey-Linux.cpp
+            Image/ClipboardImage-Default.cpp
             Image/Image-Linux.cpp
             Input/EvdevGamepad-Linux.cpp
             Input/GameInput-Linux.cpp

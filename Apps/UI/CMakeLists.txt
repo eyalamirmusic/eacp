@@ -77,6 +77,15 @@ eacp_add_demo(AlertDemo
         BUNDLE_ID "com.eacp.alertdemo"
         DESCRIPTION "Every kind of alert, its buttons, and one raised from a worker thread.")
 
+# Apps::KeepScreenAwake: two holders behind two checkboxes, with whether the
+# platform can keep the screen awake and whether it is being asked to.
+eacp_add_demo(ScreenAwakeDemo
+        SOURCES ScreenAwakeDemo/Main.cpp
+        LINKS eacp-ui
+        DISPLAY_NAME "Screen Awake Demo"
+        BUNDLE_ID "com.eacp.screenawakedemo"
+        DESCRIPTION "Keeps the display from sleeping while either of two holders is on.")
+
 # The OnlineResources registry as a list: DownloadAndPlay's clips, each with
 # whether it is on disk, a progress bar while one is fetched, and one button
 # that empties the folder both apps share (named in the source, so the demo's
@@ -104,6 +113,14 @@ eacp_add_demo(TouchDemo
         LINKS eacp-ui
         DISPLAY_NAME "Touch Demo"
         DESCRIPTION "Every finger as a labelled disc, with the mouse as one finger.")
+
+# A card on a board, panned, pinched, rotated, double-tapped and long-pressed
+# through UI gestures attached to the board, beside a slider that keeps its own
+# drags: one recogniser layer fed the same pointers on every platform.
+eacp_add_demo(Gestures
+        SOURCES Gestures/Main.cpp
+        LINKS eacp-ui
+        DESCRIPTION "Pan, pinch, rotate, double tap and long press a card on a board.")
 
 # Haptics: a button for every tap the API offers, and a pad playing a
 # transient on each press, harder towards the top and sharper towards the

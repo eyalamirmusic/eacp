@@ -90,7 +90,10 @@ variables from the launch intent's string extras and from
 pickers, and `Files-Android.cpp` takes the program from the app's own `.so`
 rather than `/proc/self/exe` (`app_process64`), with no resources directory
 since assets live in the APK; `FilePath`'s data and cache roots are
-`getFilesDir()` and `getCacheDir()`. The application `Context` they need is
+`getFilesDir()` and `getCacheDir()`. `ScreenAwake-Android.cpp` keeps the
+screen on with `ANativeActivity_setWindowFlags(FLAG_KEEP_SCREEN_ON)`, which
+runs on the UI thread for it, on the activity `Window-Android.cpp` hands it
+(again for a recreated one). The application `Context` they need is
 `Jni::applicationContext()` (see [Build.md](Build.md)).
 
 ## Alerts

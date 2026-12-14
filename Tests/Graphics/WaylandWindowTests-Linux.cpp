@@ -791,6 +791,9 @@ auto tClipboardFilesAreNotText = test("Wayland/clipboardFilesOfferNoText") = []
     check(Clipboard::copyFiles({"/tmp/eacp clipboard.txt"}));
     check(!Clipboard::hasText());
     check(Clipboard::getText().empty());
+
+    check(Clipboard::hasFiles());
+    check(Clipboard::getFiles() == Vector<std::string> {"/tmp/eacp clipboard.txt"});
 };
 
 namespace

@@ -5,6 +5,7 @@
 #include "App/Clipboard.h"
 #include "App/Haptics.h"
 #include "App/LoginItem.h"
+#include "App/ScreenAwake.h"
 #include "Geometry/Geometry.h"
 #include "Plugins/DynamicLibrary.h"
 #include "Plugins/HotReloadLoop.h"

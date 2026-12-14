@@ -204,6 +204,8 @@ WaylandClipboard::WaylandClipboard(WaylandDisplay& displayToUse)
     { return copyFiles(paths); };
     backend.getText = [this] { return getText(); };
     backend.hasText = [this] { return hasText(); };
+    backend.getFiles = [this] { return getFiles(); };
+    backend.hasFiles = [this] { return hasFiles(); };
 
     linuxInstallClipboard(LinuxWindowSystem::Wayland, std::move(backend));
 
@@ -429,6 +431,21 @@ bool WaylandClipboard::hasText()
     display.roundtrip();
 
     return pickMime(waylandTextMimes) != nullptr;
+}
+
+Vector<std::string> WaylandClipboard::getFiles()
+{
+    return linuxPathsFromUriList(receiveSelection(waylandUriListMimes));
+}
+
+bool WaylandClipboard::hasFiles()
+{
+    if (!ensureDevice())
+        return false;
+
+    display.roundtrip();
+
+    return pickMime(waylandUriListMimes) != nullptr;
 }
 
 // Blocks the message thread while the connection is pumped by hand: the source

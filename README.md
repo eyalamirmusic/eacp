@@ -101,6 +101,11 @@ explains how a frame is built.
   bar, a theme,
   keyboard focus with tab order, drag and drop within the tree and file drops
   from outside it, and finger scrolling that coasts when flung.
+- **Gestures** — tap (with its count), long press, pan with velocity, pinch
+  and rotation attached to any component, recognised the same way on every
+  platform from the tree's mouse and touch input (every finger on a touch
+  screen, and the trackpad's pinch on macOS and Windows), alongside the
+  components' own mouse handlers.
 - **Layers and animation** — a subtree captured into a texture is clipped,
   faded, transformed and composited as one; animations run on the host's
   clock under their own frame-rate cap.
@@ -123,9 +128,10 @@ explains how a frame is built.
 
 - **Application lifecycle** — a struct is the app; one view in one window
   needs no struct at all. Native alerts with your own buttons, answered
-  asynchronously, haptic taps on an iPhone or a Force Touch trackpad, and
-  objects and callbacks scoped to the app's lifetime, torn down in reverse
-  order when it shuts down.
+  asynchronously, haptic taps on an iPhone or a Force Touch trackpad, objects
+  and callbacks scoped to the app's lifetime, torn down in reverse order when
+  it shuts down, and the screen kept from sleeping for as long as you hold on
+  to it.
 - **Motion sensors** — the device's attitude, rotation rate, gravity and
   user acceleration on iPhone and iPad, with the web's DeviceOrientationEvent
   alpha, beta and gamma derived for you; elsewhere it reports itself

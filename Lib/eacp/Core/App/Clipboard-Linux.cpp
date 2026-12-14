@@ -45,4 +45,14 @@ bool copyFiles(const Vector<std::string>& paths)
 {
     return clipboardBackend().copyFiles(paths);
 }
+
+Vector<std::string> getFiles()
+{
+    return clipboardBackend().getFiles();
+}
+
+bool hasFiles()
+{
+    return clipboardBackend().hasFiles();
+}
 } // namespace eacp::Clipboard

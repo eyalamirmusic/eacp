@@ -83,6 +83,16 @@ bool copyFiles(const Vector<std::string>&)
         "holds no file paths");
     return false;
 }
+
+Vector<std::string> getFiles()
+{
+    return {};
+}
+
+bool hasFiles()
+{
+    return false;
+}
 } // namespace eacp::Clipboard
 
 extern "C" EMSCRIPTEN_KEEPALIVE void eacp_web_clipboard_received(const char* text,

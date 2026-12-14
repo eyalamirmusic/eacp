@@ -10,6 +10,7 @@ nano_add_executable(UITests
             DragAndDropTests.cpp
             FileDragTests.cpp
             FileDropTests.cpp
+            GestureTests.cpp
             GPUComponentTests.cpp
             GradientRampsTests.cpp
             GradientTests.cpp
