@@ -694,7 +694,7 @@ struct Window::Native
     // macOS has no per-window icons; the icon is the app's Dock tile,
     // shared by every window. An invalid image leaves the bundle's .icns
     // showing — the same icon Finder uses at rest — so this only fires for
-    // dynamic runtime icons. When neither exists, say so: a silently
+    // dynamic runtime icons. When neither exists, say so once: a silently
     // generic Dock tile otherwise looks like a rendering bug.
     static void applyApplicationIcon(const Image& image)
     {
@@ -711,7 +711,7 @@ struct Window::Native
             objectForInfoDictionaryKey:@"CFBundleIconFile"];
 
         if (iconFile.length == 0)
-            LOG("This app has no icon: set one with eacp_set_app_icon in "
+            LOG_ONCE("This app has no icon: set one with eacp_set_app_icon in "
                 "CMake, or provide WindowOptions::applicationIcon for a "
                 "dynamic one. The Dock and Finder show the generic icon.");
     }
