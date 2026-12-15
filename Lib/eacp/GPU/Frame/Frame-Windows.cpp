@@ -170,7 +170,7 @@ struct Frame::Native
         if (!hasSamplerTables() || nullSampler.ptr == 0)
             return;
 
-        for (auto slot = 0; slot < maxTextureSlots; ++slot)
+        for (auto slot = 0; slot < samplerTableSlots; ++slot)
             list->SetGraphicsRootDescriptorTable(renderSamplerParam(slot),
                                                  nullSampler);
     }

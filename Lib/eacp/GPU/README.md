@@ -595,7 +595,7 @@ is one no texture's baked sampler holds:
 | | declares | binds through |
 | --- | --- | --- |
 | Metal | `sampler sampler<n> [[sampler(n)]]` | `setFragmentSamplerState` / compute `setSamplerState` at `n` |
-| D3D12 | `SamplerState` / `SamplerComparisonState sampler<n> : register(s<8 + n>)` | the slot's sampler table, render and compute (`RenderPass::samplerRegisterBase`) |
+| D3D12 | `SamplerState` / `SamplerComparisonState sampler<n> : register(s<8 + n>)` | the slot's sampler table, render and compute (`RenderPass::samplerRegisterBase`); slots 0 to 7 only, shader model 5.0 ending at `s15` (`Device::maxSamplerSlots()`) |
 | Vulkan | `uniform sampler` / `samplerShadow sampler<n>` at the slot's texture binding; a texture read through one also declares `texture2D textureImage<m>` (and so on per kind) at its own binding, and the call is `texture(sampler2D(textureImage<m>, sampler<n>), ...)` | render: the sampler half of the combined image sampler at `8 + n`, its image half lent by a texture bound elsewhere in the pass (never read); compute: a `VK_DESCRIPTOR_TYPE_SAMPLER` descriptor, the layout reflected from the SPIR-V |
 
 The separate image aliases the combined image sampler at the texture's own
@@ -5016,12 +5016,18 @@ slot the vertex function reads.
 | | texture slot `n` | its per-bind sampler | slots per stage | stages share a slot |
 | --- | --- | --- | --- | --- |
 | Metal | `texture(n)` in each stage | `sampler(n)` in each stage | 16 (16 sampler indices; 31 texture ones) | no |
-| D3D12 | `t<n>` | `s<8 + n>` | 8 (buffers start at `t8`) | yes |
+| D3D12 | `t<n>` | `s<8 + n>`, slots 0 to 7 | 16 (buffers start at `t16`) | yes |
 | Vulkan | binding `8 + n`, a combined image sampler | the same binding | 16 (bindings 8 to 23) | yes |
+| WebGPU | binding `17 + n` | binding `33 + n` | 16 (the default per-stage limits) | yes |
 
 `Device::maxTextureSlots()` is the device's own count and a bind past it is
-dropped; `RenderPass::maxStageTextureSlots` (16) is the most any backend has, and
-the codegen layer and compute keep to eight everywhere. On D3D12 and Vulkan a
+dropped; `RenderPass::maxStageTextureSlots` (16) is what every backend has, the
+codegen layer's `maxTextureSlots` included, and compute keeps to
+`maxComputeTextureSlots` (8) everywhere. D3D12 gives only slots 0 to 7 a
+per-bind sampler (`Device::maxSamplerSlots()`): shader model 5.0 has sixteen
+sampler registers and the eight static ones hold `s0..s7`, so a sampler bound
+past them is dropped and the texture samples through its declared
+`TextureSampling`. On D3D12 and Vulkan a
 slot is one binding both stages see: the D3D12 texture and sampler tables are
 visible to every stage, which costs no root-signature space where a table per
 stage would need sixteen DWORDs it does not have, and Vulkan declares each

@@ -25,6 +25,7 @@ nano_add_executable(GPUCodegenTests
             StorageTextureCodegenTests.cpp
             StructCodegenTests.cpp
             TextureFunctionCodegenTests.cpp
+            TextureSlotCodegenTests.cpp
             TypesCodegenTests.cpp
             VertexStatementCodegenTests.cpp
             WgslBuiltinCodegenTests.cpp
@@ -180,6 +181,7 @@ set(gpu_test_sources
         TextureRegionTests.cpp
         TextureArrayTests.cpp
         TextureSamplingTests.cpp
+        TextureSlotTests.cpp
         TextureUpdateTests.cpp
         ThreadGroupSizeTests.cpp
         ThreadIndexVectorTests.cpp

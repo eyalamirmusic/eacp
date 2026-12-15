@@ -48,12 +48,11 @@ no sampler state at all, and `TextureDescriptor` has no `filter` or
 
 On **D3D12**, samplers never go near a descriptor heap:
 
-- The render root signature declares a **static sampler for every (texture slot,
-  sampling configuration) pair** — `maxTextureSlots * samplingConfigurations` of
-  them, currently 16. `D3D12Context::createRootSignatures` builds them.
+- The render root signature declares a **static sampler for every sampling
+  configuration** — `samplingConfigurations` of them, eight, at `s0..s7`, shared
+  by every texture slot. `D3D12Context::createRootSignatures` builds them.
 - `ShaderEmitter` emits each texture's `SamplerState` at register
-  `s(slot * samplingConfigurations + samplingIndex(sampling))`. Choosing the
-  register chooses the sampler.
+  `s(samplingIndex(sampling))`. Choosing the register chooses the sampler.
 - `RenderPass::setFragmentTexture` binds only the SRV table and ignores the
   sampling it is passed — the shader already committed to it at compile time.
 - `Frame::beginPass` seeds only the SRV tables. There are no sampler tables left
@@ -177,9 +176,13 @@ Where the shader finds it, per backend:
 On D3D12 the per-bind registers start at `s8`, above the eight static samplers
 at `s0..s7`, so codegen shaders and per-bind shaders share one root signature
 without either moving. It is the same shape the storage buffers already have
-(`t<8 + slot>`, `RenderPass::bufferRegisterBase`), and it keeps shader model 5.0:
-register spaces would have been the tidier separation, but they need 5.1 and
-bgfx's DXBC is 5.0. A codegen texture's baked sampling never reads `s8..`, so
+(`t<16 + slot>`, `RenderPass::bufferRegisterBase`), and it keeps shader model
+5.0: register spaces would have been the tidier separation, but they need 5.1
+and bgfx's DXBC is 5.0. The price is shader model 5.0's sixteen sampler
+registers: `s8..s15` hold the per-bind samplers of slots 0 to 7 alone
+(`Device::maxSamplerSlots()`), FXC refusing `s16` and up, so a sampler bound at
+slot 8 or above is dropped there and the texture samples through its static
+sampler. A codegen texture's baked sampling never reads `s8..`, so
 on D3D12 it samples the way it declared whatever `Sampler` is bound; on Metal
 and Vulkan it shares the slot with the per-bind sampler, so a `Sampler` bound
 after `ShaderProgram::bindTextures` would override the declaration there.
@@ -207,11 +210,12 @@ Metal has sixteen sampler indices per stage against thirty-one texture ones,
 so sixteen is its texture slot count too (`Device::maxTextureSlots()`), with
 the vertex and fragment stages each holding their own sixteen. Vulkan matches
 it: the combined image samplers run from binding 8 to 23, under the storage
-buffers at 24, and are declared for both stages. D3D12 stays at eight: the
-texture registers stop at `t8`, where the storage buffers start, and the render
-root signature spends 56 of its 64 DWORDs - four root CBVs, sixteen root SRVs,
-eight SRV tables and eight sampler tables. A vertex table and a vertex sampler
-table per slot would be sixteen more, so instead the existing tables, the eight
+buffers at 24, and are declared for both stages. D3D12 matches it too: the
+texture registers run `t0..t15`, under the storage buffers at `t16`, and the
+render root signature spends all 64 of its DWORDs - four root CBVs, sixteen
+root SRVs, sixteen SRV tables and eight sampler tables (slots 0 to 7, the
+sampler registers running out at `s15`). A vertex table and a vertex sampler
+table per slot would not fit, so instead the existing tables, the eight
 static samplers and the fallback statics are all visible to every stage: a
 vertex shader reads `t<n>` and `s<8 + n>` exactly as a pixel shader does, the
 two stages share each slot, and `Device::stagesShareTextureSlots()` is true

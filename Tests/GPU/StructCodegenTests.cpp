@@ -601,7 +601,7 @@ auto tFragment = test("StructCodegen/aFragmentReadsABufferOfStructs") = []
              {"device const Particle* buffer0 [[buffer(24)]]",
               "float4(float3(buffer0[0u].position), buffer0[0u].mass)"});
     checkAll(sources.hlsl,
-             {"ByteAddressBuffer buffer0 : register(t8);",
+             {"ByteAddressBuffer buffer0 : register(t16);",
               "asfloat(buffer0.Load3((0u) * 32u))"});
     checkAll(
         sources.glsl,

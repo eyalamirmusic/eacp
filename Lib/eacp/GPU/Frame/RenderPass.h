@@ -171,7 +171,8 @@ public:
     // argument, an HLSL `SamplerState : register(s<samplerRegisterBase + slot>)`,
     // or on Vulkan the combined `sampler2D` at the texture's own binding. A
     // shader built with the codegen layer samples the way it declared on D3D12
-    // whatever is bound here. An invalid sampler binds nothing.
+    // whatever is bound here. An invalid sampler binds nothing, as does a slot
+    // at or past Device::maxSamplerSlots(), where the texture alone is bound.
     void
         setFragmentTexture(const Texture& texture, int slot, const Sampler& sampler);
 
@@ -265,8 +266,9 @@ public:
     // the combined image sampler at 8 + slot (its image half taken from a
     // texture bound elsewhere in the pass, which the shader never reads). On
     // a slot that also holds a texture this replaces only its sampler. An
-    // invalid sampler binds nothing, as does D3D12's static-sampler fallback
-    // (Device::supportsPerBindSamplers).
+    // invalid sampler binds nothing, as do D3D12's static-sampler fallback
+    // (Device::supportsPerBindSamplers) and a slot at or past
+    // Device::maxSamplerSlots().
     void setFragmentSampler(const Sampler& sampler, int slot);
     void setVertexSampler(const Sampler& sampler, int slot);
 
@@ -609,18 +611,21 @@ public:
     // registers and its textures start above them. D3D12Types.h holds the
     // emitter and the root signature to this number, and static_asserts that it
     // is not below maxTextureSlots.
-    static constexpr int bufferRegisterBase = 8;
+    static constexpr int bufferRegisterBase = 16;
 
-    // The most texture slots a stage has on any backend: Metal's sixteen
-    // sampler indices, and the sixteen combined image samplers Vulkan places at
-    // bindings 8 to 23 under the storage buffers. D3D12 has eight
-    // (maxTextureSlots in Codegen/ShaderBindings.h, which the codegen layer and
-    // compute also keep to). Device::maxTextureSlots() is the device's own.
+    // The texture slots a stage has on every backend: Metal's sixteen sampler
+    // indices, the sixteen combined image samplers Vulkan places at bindings 8
+    // to 23 under the storage buffers, D3D12's t0..t15 and WebGPU's default
+    // sixteen sampled textures and samplers per stage. maxTextureSlots in
+    // Codegen/ShaderBindings.h is this; compute keeps to eight
+    // (maxComputeTextureSlots). Device::maxTextureSlots() is the device's own.
     static constexpr int maxStageTextureSlots = 16;
 
     // The D3D12 sampler register a per-bind sampler for texture slot n sits at:
     // s<samplerRegisterBase + n>. Above the static samplers the codegen layer's
-    // TextureSampling declarations use, which hold s0..s7.
+    // TextureSampling declarations use, which hold s0..s7. Shader model 5.0 has
+    // sixteen sampler registers, so the per-bind ones end at s15 and only slots
+    // 0 to 7 take a per-bind sampler there (Device::maxSamplerSlots()).
     static constexpr int samplerRegisterBase = 8;
 
 private:

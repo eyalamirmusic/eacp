@@ -220,6 +220,11 @@ int Device::maxTextureSlots() const
     return isValid() ? vulkanTextureSlots() : 0;
 }
 
+int Device::maxSamplerSlots() const
+{
+    return maxTextureSlots();
+}
+
 bool Device::supportsVertexTextures() const
 {
     return isValid();

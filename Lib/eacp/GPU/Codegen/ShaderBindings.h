@@ -5,10 +5,16 @@
 
 namespace eacp::GPU
 {
-// A shader model limit, not a hardware one: each D3D12 slot costs a root DWORD.
-// The codegen layer, compute and D3D12 keep to it; a hand-written render shader
-// on Metal or Vulkan may go to RenderPass::maxStageTextureSlots.
-constexpr int maxTextureSlots = 8;
+// The texture slots a render stage has on every backend, the codegen layer's
+// included: t0..t15 on D3D12, under the storage buffers at
+// RenderPass::bufferRegisterBase.
+constexpr int maxTextureSlots = RenderPass::maxStageTextureSlots;
+
+// A kernel's texture slots, on every backend. The D3D12 compute root signature
+// spends a table per slot on reads, another on writes and a third on the
+// per-bind sampler, and Vulkan's compute uniform block sits at the binding
+// above the last, so compute stays at eight.
+constexpr int maxComputeTextureSlots = 8;
 
 // Bound as a UNIFORM_BUFFER_DYNAMIC, its offset supplied per draw.
 constexpr int vulkanUniformBinding = 0;
