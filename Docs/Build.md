@@ -142,8 +142,9 @@ change the version in its README.
   where `webkit2gtk-4.1` is found and `wpe` otherwise. The choice is the
   `EACP_LINUX_WEBVIEW` variable and a `STATUS` line. Wherever WebKitGTK is
   installed the helper and the GTK engine are built, whichever backend
-  `eacp-webview` uses; the engine protocol (`eacp-webkit-protocol`) is built
-  on every Linux build. [Linux.md](Linux.md), "WebView", is the account.
+  `eacp-webview` uses, unless `EACP_BUILD_WEBVIEW` is off; the engine
+  protocol (`eacp-webkit-protocol`) is built on every Linux build.
+  [Linux.md](Linux.md), "WebView", is the account.
 
 - `EACP_REQUIRE_WEBVIEW` (default `OFF`) — makes a missing web runtime fatal
   instead, for a build that must have the WebView. Only Linux can miss one.

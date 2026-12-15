@@ -57,11 +57,13 @@ if (LINUX)
     # against WebKitGTK 4.1, and eacp-webkit-helper, the process it runs in
     # for the GTK backend: GTK and WebKitGTK are linked by the helper and by
     # nothing else, so no eacp library or app brings GTK into its process.
-    # Built wherever webkit2gtk-4.1 is installed, whichever backend
-    # eacp-webview uses.
-    include(FindWebKitGTK)
+    # Built wherever webkit2gtk-4.1 is installed and EACP_BUILD_WEBVIEW is on,
+    # whichever backend eacp-webview uses.
+    if (EACP_BUILD_WEBVIEW)
+        include(FindWebKitGTK)
+    endif ()
 
-    if (EACP_WEBKITGTK_FOUND)
+    if (EACP_BUILD_WEBVIEW AND EACP_WEBKITGTK_FOUND)
         add_library(eacp-webkit-engine-gtk STATIC
                 WebView/Engine/WebKitEngine-Linux.cpp)
 
