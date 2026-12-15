@@ -161,6 +161,9 @@ explains how a frame is built.
   encoding, and MP4 decoding behind a player the caller clocks.
 - **Sharing** — the system share sheet for files, text and links, and saving
   an image or a video to the user's photo library, answered asynchronously.
+- **Hand pose** — hands and their 21 joints found in camera frames or
+  images, in MediaPipe Hands' landmark order, off the main thread with the
+  results on it.
 - **SIMD and maths** — image hot loops through
   [ESIMD](https://github.com/eyalamirmusic/ESIMD), and vector and matrix
   types packed exactly as the shader types they cross to the GPU as.
@@ -194,6 +197,7 @@ browser `<canvas>` with WebGPU.
 | Video | ✅ | ✅ | ✅ | — | — | — |
 | Share sheet, save to Photos | ✅ | — | ✅ | — | — | — |
 | ML through Core ML | ✅ | — | ✅ | — | — | — |
+| Hand pose | ✅ | — | ✅ | — | — | — |
 | Motion sensors | — | — | ✅ | — | — | — |
 
 Where there is no 2D tier, everything drawn through the GPU — the component
@@ -502,6 +506,7 @@ Lib/eacp/
   Camera/     Capture devices and frames, plus a view to show them
   Video/      Screen capture, encoding and decoding, plus a view for playback
   Share/      The system share sheet and saving to the photo library
+  Vision/     Hand pose in camera frames and images
 Apps/         Example applications, run from the Gallery
 Tests/        Unit tests
 Docs/         The build system and the Linux and web backends

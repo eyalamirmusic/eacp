@@ -13,6 +13,15 @@ eacp_add_demo(CameraViewDemo
         PLIST ${camera_usage}
         DESCRIPTION "The live camera in a GPU view with an animated overlay and a device menu.")
 
+eacp_add_demo(HandPoseDemo
+        SOURCES HandPoseDemo/Main.cpp
+        LINKS eacp-camera-view eacp-vision
+        BUNDLE_ID "com.eacp.handposedemo"
+        DISPLAY_NAME "Hand Pose Demo"
+        PERMISSIONS CAMERA
+        PLIST ${camera_usage}
+        DESCRIPTION "Hands and their 21 joints found in the live camera (Vision on Apple), drawn over it.")
+
 # A console probe, which an Android app cannot be.
 if (NOT ANDROID)
     eacp_add_demo(CameraProbe CONSOLE NESTED_PUMP
