@@ -30,6 +30,7 @@ target_sources(eacp-core PRIVATE
         App/Shutdown.cpp
         Geometry/Geometry.cpp
         Maths/Mat4.cpp
+        Maths/Quat.cpp
         Maths/Vec.cpp
         Platform/AppInfo.cpp
         Platform/Platform.cpp

@@ -219,14 +219,20 @@ become U+FFFD, one per maximal subpart) and none failing:
   `std::nullopt`, for a scope; what was there, unset included, comes back after
 - `Containers.h` — `Vector`, `OwnedVector`, `Array`, `Span`, `OwningPointer`
 - `Broadcaster.h` — `Broadcaster`, `Listener`
-- `Maths/` — `Vec`, `Mat4`, `Constants.h`; include `Maths/Maths.h` directly,
-  `Core.h` does not
+- `Maths/` — `Vec`, `Mat4`, `Quat`, `Constants.h`; include `Maths/Maths.h`
+  directly, `Core.h` does not
+- `Maths::Quat` (`Maths/Quat.h`) — a rotation, `x y z w` in glTF's order:
+  `fromAxisAngle`, `fromEuler` (x, then y, then z about the world axes, Blender's
+  XYZ), `fromMat4`, `toMat4`, `q * p`, `q * vec3`, `inverse`, `normalize`,
+  `slerp`; a `Float4` shader value. `Mat4::fromTRS(t, r, s)` and
+  `Mat4::decompose()` (a `TRS`) go between a matrix and glTF's node transform
 - `Maths::nearlyEqual(a, b, allowed)` (`Maths/Constants.h`) — float or double
   equality with slack, `|a - b| <= allowed` (default `Maths::tolerance`, 1e-5),
-  never true for a NaN; overloads take two `Vec`s or two `Mat4`s. Tests compare
-  floats through it, passing their own tolerance, never a local `isNear`/`approx`
-  or an inline `std::abs(a - b) < eps`. Both values and the tolerance share one
-  type: cast a float to double (or the reverse) when they are mixed
+  never true for a NaN; overloads take two `Vec`s, `Mat4`s or `Quat`s. Tests
+  compare floats through it, passing their own tolerance, never a local
+  `isNear`/`approx` or an inline `std::abs(a - b) < eps`. Both values and the
+  tolerance share one type: cast a float to double (or the reverse) when they
+  are mixed
 
 ## App — `Core/App/`
 

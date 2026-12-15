@@ -218,6 +218,29 @@ Mat4 Mat4::rotationZ(float radians)
     return result;
 }
 
+Mat4 Mat4::fromTRS(const Vec3& offset, const Quat& rotation, const Vec3& factors)
+{
+    auto result = rotation.toMat4();
+
+    for (auto axis = 0; axis < 3; ++axis)
+        result.setColumn(axis, result.column(axis) * factors[axis]);
+
+    result.setColumn(3, {offset.x, offset.y, offset.z, 1.f});
+
+    return result;
+}
+
+TRS Mat4::decompose() const
+{
+    auto factors = Vec3 {
+        length(column(0).xyz()), length(column(1).xyz()), length(column(2).xyz())};
+
+    if (linearDeterminant() < 0.f)
+        factors.x = -factors.x;
+
+    return {column(3).xyz(), Quat::fromMat4(*this), factors};
+}
+
 Mat4 Mat4::perspective(float aspect, float fovY, float nearZ, float farZ)
 {
     auto focal = 1.f / std::tan(fovY * 0.5f);

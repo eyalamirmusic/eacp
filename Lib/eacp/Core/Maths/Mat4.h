@@ -1,12 +1,22 @@
 #pragma once
 
 #include "../Utils/Containers.h"
+#include "Quat.h"
 #include "Vec.h"
 
 #include <limits>
 
 namespace eacp::Maths
 {
+// A transform as a glTF node or a Blender object holds one: scale, then rotate,
+// then translate.
+struct TRS
+{
+    Vec3 translation;
+    Quat rotation;
+    Vec3 scale {1.f, 1.f, 1.f};
+};
+
 // A 4x4 transform, stored column-major — values[column * 4 + row] — which is the
 // layout Metal and HLSL both give a float4x4, so one of these uploads into a
 // GPU::Uniform<Float4x4> byte for byte with nothing to transpose.
@@ -27,6 +37,11 @@ struct Mat4
     static Mat4 rotationX(float radians);
     static Mat4 rotationY(float radians);
     static Mat4 rotationZ(float radians);
+
+    // translation(offset) * rotation.toMat4() * scale(factors), assembled
+    // directly.
+    static Mat4
+        fromTRS(const Vec3& offset, const Quat& rotation, const Vec3& factors);
 
     static Mat4 perspective(float aspect, float fovY, float nearZ, float farZ);
 
@@ -74,6 +89,12 @@ struct Mat4
     // translation and projection left out. Negative for a mirroring transform,
     // which is what flips a triangle's winding and so the face to cull.
     float linearDeterminant() const;
+
+    // The inverse of fromTRS() for an affine matrix with no shear. The scales
+    // come back positive except for a mirror (a negative linearDeterminant()),
+    // whose flip is put on x alone, with the rotation that leaves; fromTRS()
+    // of the result rebuilds the same matrix either way.
+    TRS decompose() const;
 
     constexpr const float* data() const { return values.data(); }
 

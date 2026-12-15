@@ -607,5 +607,15 @@ auto tSameSource = test("Reflection/reflectingChangesNoSource") = []
     expectGlslCompiles(graph);
     expectGlslCompiles(emitGlsl(kernel.graph()), true);
 };
+
+auto tMathsValues = test("Reflection/coreMathsTypesAreShaderValues") = []
+{
+    static_assert(ShaderValueIs<Maths::Vec2, Float2>);
+    static_assert(ShaderValueIs<Maths::Vec3, Float3>);
+    static_assert(ShaderValueIs<Maths::Vec4, Float4>);
+    static_assert(ShaderValueIs<Maths::Mat4, Float4x4>);
+    static_assert(ShaderValueIs<Maths::Quat, Float4>);
+    static_assert(sizeof(Maths::Quat) == 4 * sizeof(float));
+};
 } // namespace
 } // namespace ReflectionCodegenTests
