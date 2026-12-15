@@ -363,7 +363,7 @@ struct Window::Native
     // big slot when present, otherwise applicationIcon serves both. Both
     // are runtime overrides for dynamic icons (badges, theme changes);
     // when unset, the class icon — the executable's embedded icon — serves
-    // every slot. When neither exists, say so: a silently generic taskbar
+    // every slot. When neither exists, say so once: a silently generic taskbar
     // icon otherwise looks like a rendering bug.
     void applyApplicationIcons(const WindowOptions& options)
     {
@@ -384,9 +384,9 @@ struct Window::Native
             || eacp::Apps::getAppEnvironment().headless)
             return;
 
-        LOG("This app has no icon: set one with eacp_set_app_icon in "
-            "CMake, or provide WindowOptions::applicationIcon for a "
-            "dynamic one. The taskbar and Explorer show the generic icon.");
+        LOG_ONCE("This app has no icon: set one with eacp_set_app_icon in "
+                 "CMake, or provide WindowOptions::applicationIcon for a "
+                 "dynamic one. The taskbar and Explorer show the generic icon.");
     }
 
     // Windows 11+: ask DWM to round the window at the system radius (the
