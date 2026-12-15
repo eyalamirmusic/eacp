@@ -137,6 +137,9 @@ are checked before `UNIX`, which both also set.
   update them, Linux pkg-config groups), capability-variable table, app target
   CMake functions, who owns the process (`isDLL`, `EACP_CLAIM_COPY`), CI lanes
   and the Linux Docker recipe → `Docs/Build.md`
+- Using eacp from another project (the CPM fetch as `NAME eacp`, options,
+  `eacp_default_setup()`, app and NanoTest templates, a Gallery demo turned
+  into an app) → `Docs/Consuming.md`
 - Core module APIs: app lifecycle, shutdown order, alerts, `View` key routing,
   `GameInput`/gamepads, `EmbeddedView`/`NativeChildSurface`, event loop,
   `callAsync`/`callAfter`/`Timer`, `Thread`/`launch`/`ThreadPool`, Linux loop

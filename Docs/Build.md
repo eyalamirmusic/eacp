@@ -853,6 +853,8 @@ endif ()
 The cache entry is forced to what this configure decided every time, so it is
 never stale after a reconfigure; read it only after eacp has been added, since
 before that it holds the previous run's answer, or nothing on a first one.
+[Consuming.md](Consuming.md) is the whole setup for such a project: the fetch
+under the name `eacp`, the options worth setting, an app and a test target.
 
 ## The pieces that build everywhere
 
