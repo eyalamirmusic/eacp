@@ -1,6 +1,6 @@
 #include "X11TestSupport-Linux.h"
 #include "../HostedLoopPump-Linux.h"
-#include "../LogCapture.h"
+#include <eacp/TestSupport/LogCapture.h>
 
 #include <eacp/Graphics/Graphics/Keyboard.h>
 #include <eacp/Graphics/Window/EmbeddedView.h>
@@ -8,6 +8,8 @@
 #include <linux/input-event-codes.h>
 #include <optional>
 #include <string>
+
+using namespace eacp::Testing;
 
 // The Linux EmbeddedView against a real server, with the test playing host:
 // its own xcb connection creates the parent window, and eacp is driven only by

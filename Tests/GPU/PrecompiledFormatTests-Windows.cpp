@@ -1,4 +1,4 @@
-#include "../LogCapture.h"
+#include <eacp/TestSupport/LogCapture.h>
 #include "Buffers.h"
 #include "Common.h"
 #include "DxcCommon.h"

@@ -1,4 +1,4 @@
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 #include "Common.h"
 
 // Frame::flush with a pass open is refused, as beginCompute and

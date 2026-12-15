@@ -14,6 +14,8 @@
 // channel on above one half and off below it, which a primary keeps through
 // filtering, blending and 8-bit rounding.
 
+namespace eacp::Testing
+{
 inline bool isRed(const eacp::Graphics::Color& c)
 {
     return c.r > 0.5f && c.g < 0.5f && c.b < 0.5f;
@@ -111,7 +113,7 @@ inline int countPixels(const eacp::Graphics::Image& image,
                        bool (*matches)(const eacp::Graphics::Color&))
 {
     return countPixels<bool (*)(const eacp::Graphics::Color&)>(image,
-                                                                std::move(matches));
+                                                               std::move(matches));
 }
 
 // The largest difference between two images of one size over all four
@@ -153,3 +155,4 @@ inline bool imagesNear(const eacp::Graphics::Image& a,
 
     return true;
 }
+} // namespace eacp::Testing

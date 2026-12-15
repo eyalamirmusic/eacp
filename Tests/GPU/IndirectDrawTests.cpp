@@ -1,4 +1,4 @@
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 #include "Buffers.h"
 #include "Common.h"
 

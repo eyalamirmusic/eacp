@@ -64,3 +64,6 @@ if (EACP_HAS_DRAW)
     # empty fallback everywhere else.
     add_subdirectory(Vision)
 endif ()
+
+# Last: its parts link eacp-graphics and eacp-gpu where those were built.
+add_subdirectory(TestSupport)

@@ -1,4 +1,4 @@
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 #include "Common.h"
 
 // RenderPipelineDescriptor::cullMode, and the winding convention that gives it

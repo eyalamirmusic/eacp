@@ -1,7 +1,8 @@
 #include "Common.h"
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 
 using namespace nano;
+using namespace eacp::Testing;
 using namespace eacp::Graphics;
 
 namespace

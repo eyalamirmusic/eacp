@@ -122,7 +122,8 @@ which the app and the test below call.
 `set_default_target_setting` gives the target eacp's warning level and LTO in
 Release (and on Apple, for an app, eacp's `Info.plist` template); the
 library targets are named `eacp-<module>`: `eacp-core`, `eacp-network`,
-`eacp-graphics`, `eacp-gpu`, `eacp-text`, `eacp-ui` and so on.
+`eacp-graphics`, `eacp-gpu`, `eacp-text`, `eacp-ui` and so on, plus
+`eacp-test-support` for test executables (below).
 
 ## An app
 
@@ -223,6 +224,40 @@ using namespace nano;
 auto tGreeting = test("Greeting/namesWhoItGreets") = []
 {
     check(MyApp::greeting("eacp") == "Hello, eacp");
+};
+```
+
+### eacp's test helpers
+
+The checks eacp's own suites share are the `eacp-test-support` target,
+header-only under `<eacp/TestSupport/...>` in namespace `eacp::Testing`
+(the list: [Toolbox.md](Toolbox.md), "Test checks"). It is defined whenever
+eacp is added, builds nothing until a target links it, and depends on no test
+framework, so it pulls in no NanoTest. `Gate.h` and `LogCapture.h` work
+everywhere; `Pixels.h` needs `EACP_HAS_DRAW`, and `GPUReadback.h` and
+`GPUBuffers.h` need `EACP_HAS_GPU`, the parts the target links where they
+exist:
+
+```cmake
+nano_add_executable(MyAppTests
+        SOURCES RenderTests.cpp
+        TARGETS my-app-core eacp-test-support)
+```
+
+```cpp
+#include <eacp/TestSupport/GPUReadback.h>
+
+#include <NanoTest/NanoTest.h>
+
+using namespace nano;
+using namespace eacp::Testing;
+
+auto tClear = test("Render/clearsToRed") = []
+{
+    auto image = runBareFrame([](eacp::GPU::Frame& frame)
+                              { frame.beginPass({eacp::Graphics::Color::red()}); });
+
+    check(countPixels(image, isRed) == image.width() * image.height());
 };
 ```
 

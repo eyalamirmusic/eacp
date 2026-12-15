@@ -1,4 +1,4 @@
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 #include "Common.h"
 
 // RenderPass::setVertexTexture and setVertexDepthTexture, and the texture slot

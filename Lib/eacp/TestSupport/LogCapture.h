@@ -8,6 +8,8 @@
 #include <string>
 #include <string_view>
 
+namespace eacp::Testing
+{
 // Every line logged while it lives also lands in a file of its own, read back
 // through read(), saw() and count(); the log file in force before is put back.
 class LogCapture
@@ -36,3 +38,4 @@ private:
     std::string previous = eacp::getLogFile();
     eacp::TemporaryFile file {".log"};
 };
+} // namespace eacp::Testing

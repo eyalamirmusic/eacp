@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../Gate.h"
+#include <eacp/TestSupport/Gate.h>
 
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/Mutex.h>
@@ -22,6 +22,8 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
+
+using namespace eacp::Testing;
 
 // Only a guard against a wedged fetch, never a speed bound: a stalled CI
 // runner has stretched a loopback fetch that takes milliseconds past 5 s.
@@ -226,6 +228,6 @@ struct GreetResponse
 constexpr auto withoutWaitingForTheServer = eacp::Time::MS {3000};
 
 // A server handler that has to still be in flight when the client gives up
-// blocks on a Gate (Tests/Gate.h) instead of sleeping for a fixed span. The
-// test opens it once it has asserted, so teardown never waits out the tail of
-// a sleep that has already served its purpose.
+// blocks on a Gate (eacp/TestSupport/Gate.h) instead of sleeping for a fixed
+// span. The test opens it once it has asserted, so teardown never waits out the
+// tail of a sleep that has already served its purpose.

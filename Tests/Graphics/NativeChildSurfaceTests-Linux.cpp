@@ -1,6 +1,6 @@
 #include "X11TestSupport-Linux.h"
 #include "../HostedLoopPump-Linux.h"
-#include "../LogCapture.h"
+#include <eacp/TestSupport/LogCapture.h>
 
 #include <eacp/Graphics/Menu/LinuxMenuBar-Linux.h>
 #include <eacp/Graphics/Window/EmbeddedView.h>
@@ -9,6 +9,8 @@
 #include <optional>
 #include <string>
 #include <utility>
+
+using namespace eacp::Testing;
 
 // The Linux NativeChildSurface against a real server, with the test playing
 // both sides of a plugin host: its own connection owns the host's window, an

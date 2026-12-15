@@ -1,4 +1,4 @@
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 #include "Common.h"
 
 // The stencil buffer: the attachment, the per-face state on the pipeline, and

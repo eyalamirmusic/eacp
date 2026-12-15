@@ -1,5 +1,5 @@
 #include "Common.h"
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 
 #include <eacp/Core/Threads/CallAfter.h>
 #include <eacp/Core/Threads/EventLoop.h>
@@ -15,6 +15,8 @@
 #include <dxgi.h>
 
 #include <optional>
+
+using namespace eacp::Testing;
 
 // Everything that should still work when DirectComposition does not.
 //

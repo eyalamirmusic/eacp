@@ -2,9 +2,11 @@
 
 #include <NanoTest/NanoTest.h>
 
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 
 #include <cmath>
+
+using namespace eacp::Testing;
 
 // A layer's contract with the component that owns it and the host that renders
 // it, which is the part nothing on screen would report.

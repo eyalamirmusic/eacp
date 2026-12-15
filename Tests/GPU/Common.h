@@ -7,6 +7,7 @@
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/GPU/Codegen/PackedScalars.h>
 #include <eacp/GPU/GPU.h>
+#include <eacp/TestSupport/GPUReadback.h>
 
 #include <ShaderWarningsAsErrors.h>
 
@@ -16,6 +17,8 @@
 #include <string>
 #include <string_view>
 #include <utility>
+
+using namespace eacp::Testing;
 
 inline bool hasDevice()
 {
@@ -207,48 +210,6 @@ inline eacp::GPU::ShaderSource nativeVertexOnlySource(
     return nativeVertexOnlySource(shaderTwins(name, location), location);
 }
 
-using FrameDraw = std::function<void(eacp::GPU::Frame&)>;
-
-// A view whose one frame, rendered off-screen, runs `draw`. Unless the frame
-// is bare, the drawable gets a black pass of its own after it, since a frame
-// with nothing to present has nothing for the snapshot to hand back.
-struct FrameRunner final : eacp::GPU::GPUView
-{
-    explicit FrameRunner(int samples = 1, bool bare = false)
-        : bare(bare)
-    {
-        setSampleCount(samples);
-    }
-
-    void render(eacp::GPU::Frame& frame) override
-    {
-        draw(frame);
-
-        if (!bare)
-            frame.beginPass({eacp::Graphics::Color::black()});
-    }
-
-    FrameDraw draw = [](eacp::GPU::Frame&) {};
-    bool bare;
-};
-
-inline eacp::Graphics::Image
-    runFrame(FrameDraw draw, float size = 4.f, int samples = 1, bool bare = false)
-{
-    auto view = FrameRunner {samples, bare};
-    view.draw = std::move(draw);
-    view.setBounds({0.f, 0.f, size, size});
-    return view.renderToImage(1.f);
-}
-
-// A frame without the closing pass: `draw` fills the drawable itself, or
-// leaves it alone.
-inline eacp::Graphics::Image
-    runBareFrame(FrameDraw draw, float size = 4.f, int samples = 1)
-{
-    return runFrame(std::move(draw), size, samples, true);
-}
-
 // One 1-thread dispatch of `kernel` inside a frame, after `before`, read back
 // as `records` float4s from its storage `output`.
 template <typename Kernel>
@@ -305,29 +266,6 @@ inline eacp::Graphics::Color snapshotPixel(
         return {};
 
     return image.at(x, y);
-}
-
-// One image of an RGBA8 texture at `level`: `slice` is the array layer, the
-// cube face or, in a volume, the z.
-inline eacp::Vector<std::uint32_t>
-    readLevel(const eacp::GPU::Texture& texture, int level, int slice = 0)
-{
-    using namespace eacp::GPU;
-
-    const auto volume = texture.kind() == TextureType::ThreeD;
-    auto region = TextureRegion::wholeLevel(level, volume ? 0 : slice);
-
-    if (volume)
-    {
-        region.origin.z = slice;
-        region.size.depth = 1;
-    }
-
-    auto values = eacp::Vector<std::uint32_t> {};
-    values.resize((std::size_t) (mipExtent(texture.width(), level)
-                                 * mipExtent(texture.height(), level)));
-    texture.readSubresource(region, values.data());
-    return values;
 }
 
 // One channel of a texel of an unorm, half or float format, as a float.

@@ -1,4 +1,4 @@
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 #include "Common.h"
 
 // GPU::StreamingBuffers, drawn: that a slice bound at its offset draws the

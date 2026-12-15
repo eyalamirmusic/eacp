@@ -1,7 +1,9 @@
 #include "Common.h"
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 
 #include <NanoTest/NanoTest.h>
+
+using namespace eacp::Testing;
 
 // Which components a change actually repaints.
 //

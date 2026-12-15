@@ -1,5 +1,5 @@
 #include "Common.h"
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 
 #include <eacp/GPU/GPU.h>
 
@@ -8,6 +8,8 @@
 #include <cmath>
 #include <functional>
 #include <optional>
+
+using namespace eacp::Testing;
 
 // ShapeBatch's retained blocks: drawn once and kept on the GPU, drawn again
 // without their draw code while their key and version hold, moved by a

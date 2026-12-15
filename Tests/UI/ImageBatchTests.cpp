@@ -1,9 +1,11 @@
 #include "Common.h"
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 
 #include <NanoTest/NanoTest.h>
 
 #include <cmath>
+
+using namespace eacp::Testing;
 
 // Pictures in the component tier: how a decoded image becomes a texture, what a
 // paint() records for one, who keeps the texture alive, and what a frame draws.

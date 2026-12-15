@@ -3,11 +3,12 @@
 #include <eacp/Core/Utils/Base64.h>
 #include <eacp/GPU/Device/Device.h>
 
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 
 #include <string>
 
 using namespace nano;
+using namespace eacp::Testing;
 using namespace eacp;
 
 namespace SVGImageElementTests

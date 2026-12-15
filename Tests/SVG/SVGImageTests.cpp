@@ -3,9 +3,11 @@
 
 #include <NanoTest/NanoTest.h>
 
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 
 #include <string_view>
+
+using namespace eacp::Testing;
 
 // The one part of the module that needs a device: a detached ComponentHost
 // rendered off-screen and read back. Its own executable so SVGTests stays the

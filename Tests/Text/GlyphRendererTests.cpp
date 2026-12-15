@@ -1,9 +1,11 @@
 #include "Common.h"
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 
 #include <eacp/Sprites/Sprites.h>
 
 #include <set>
+
+using namespace eacp::Testing;
 
 // GlyphRenderer: the piece that makes a GlyphAtlas drawable.
 //

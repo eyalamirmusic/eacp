@@ -1,5 +1,5 @@
 #include "Common.h"
-#include "../Gate.h"
+#include <eacp/TestSupport/Gate.h>
 #include "ThreadNames.h"
 
 #include <eacp/Core/Threads/Mutex.h>
@@ -15,6 +15,7 @@
 #include <vector>
 
 using namespace nano;
+using namespace eacp::Testing;
 
 namespace ThreadPoolTests
 {

@@ -425,6 +425,23 @@ And in `Graphics/Image/ImageOrientation.h` (included by `Image.h`), the parts
   permutation; `swapsDimensions(orientation)` for the four that swap width and
   height
 
+## Test checks — `TestSupport/` (`eacp::Testing`, target `eacp-test-support`)
+
+For test code only: header-only, linked by the test executable, with no test
+framework of its own ([Consuming.md](Consuming.md), "Tests").
+
+- `Gate` (`Gate.h`) — a one-shot latch that opens as it is destroyed;
+  `threadTestBound` caps every wait so a bug fails rather than hangs
+- `LogCapture` (`LogCapture.h`) — every line logged while it lives, `saw`/`count`
+- `Pixels.h` (`EACP_HAS_DRAW`) — `isRed`/`isGreen`/`isBlue`/`isBlack`,
+  `isOpaque`/`isClear`, `isNearColor`, `isOpaqueNear`, `isNearRgb8`,
+  `texelsNear`, `countPixels`, `largestDifference`, `imagesNear`
+- `GPUReadback.h` (`EACP_HAS_GPU`) — `runFrame`/`runBareFrame` (one off-screen
+  frame of a `GPUView` read back as an `Image`), `FrameRunner`, `readLevel`,
+  `textureHolds`, `solidTexture`
+- `GPUBuffers.h` (`EACP_HAS_GPU`) — `storageBufferOf`, `outputBuffer`,
+  `readBack`, `dispatchAndWait`
+
 ## ea_data_structures (`EA::`, re-exported into `eacp`)
 
 - `Vector<T>` — `add`, `create`, `insert`, `contains`, `addIfNotThere`,
