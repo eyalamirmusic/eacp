@@ -26,6 +26,14 @@ struct ImageDecodeOptions
     // Turn the pixels upright by the orientation the file declares (see
     // ImageOrientation.h). false keeps them as stored, in sensor orientation.
     bool applyOrientation = true;
+
+    // Decode the stored values as data rather than colour, for textures such
+    // as normal or metallic-roughness maps: no colour management (embedded
+    // profiles, gAMA, cHRM and sRGB chunks are ignored) and no premultiplied
+    // round trip, so straight alpha and the colour under alpha 0 survive.
+    // Every platform decodes through the same bundled decoder (stb), so the
+    // bytes are identical everywhere. 16-bit PNG channels keep their high byte.
+    bool rawData = false;
 };
 
 // A decoded raster image held as tightly packed 8-bit RGBA: exactly
