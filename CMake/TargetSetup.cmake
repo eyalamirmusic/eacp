@@ -46,15 +46,26 @@ endif ()
 
 # eacp_add_app(<target> <sources>... [BUNDLE_ID <id>] [DISPLAY_NAME <name>]
 #              [VERSION <x.y.z>] [VERSION_CODE <n>] [ICON <png>]
-#              [ORIENTATION portrait|landscape] [PERMISSIONS <name>...])
+#              [ORIENTATION <orientation>...]
+#              [IPAD_ORIENTATION <orientation>...]
+#              [DEVICE_FAMILY iphone|ipad...] [PERMISSIONS <name>...])
 #
 # One app with one identity everywhere: com.eacp.<target>, named <target>, at the
 # project's version, build 1, unless told otherwise. An executable whose bundle
 # properties and at-rest icon these set, or on Android the shared library
 # NativeActivity loads, with a module in the Android Studio project
-# (eacp_add_android_app, which reads the rest). ORIENTATION locks a phone app
-# to one orientation on iOS (UISupportedInterfaceOrientations) and Android
-# (screenOrientation); landscape is either way up. Unset, the device rotates it.
+# (eacp_add_android_app, which reads the rest).
+#
+# ORIENTATION limits a phone app to the orientations named, on iOS
+# (UISupportedInterfaceOrientations) and Android (screenOrientation): portrait,
+# portrait-upside-down, landscape (either way up) or all four. Unset, the device
+# rotates it. "portrait landscape" is every orientation but upside down.
+# IPAD_ORIENTATION is the same for an iPad (UISupportedInterfaceOrientations~ipad),
+# which otherwise takes ORIENTATION's; an iPad app that allows multitasking
+# must list all four. DEVICE_FAMILY is the iOS devices the app runs on as its
+# own (UIDeviceFamily, and Xcode's TARGETED_DEVICE_FAMILY); unset, iPhone
+# only, which an iPad runs in a phone-sized window.
+#
 # PERMISSIONS are Android's, CAMERA being android.permission.CAMERA and a name
 # with a dot taken as it is, and land in the manifest beside INTERNET; the
 # dangerous ones still have to be asked for at run time.
@@ -65,13 +76,15 @@ endif ()
 # and COMPANION, which only that branch reads (CMake/Web.cmake).
 function(eacp_add_app target)
     cmake_parse_arguments(APP "NESTED_PUMP;CONSOLE;THREADS"
-            "BUNDLE_ID;DISPLAY_NAME;VERSION;VERSION_CODE;ICON;ORIENTATION;DESCRIPTION;COMPANION"
-            "PERMISSIONS" ${ARGN})
+            "BUNDLE_ID;DISPLAY_NAME;VERSION;VERSION_CODE;ICON;DESCRIPTION;COMPANION"
+            "PERMISSIONS;ORIENTATION;IPAD_ORIENTATION;DEVICE_FAMILY" ${ARGN})
 
-    if (APP_ORIENTATION AND NOT APP_ORIENTATION MATCHES "^(portrait|landscape)$")
-        message(FATAL_ERROR "eacp_add_app(${target}): ORIENTATION is portrait or "
-                "landscape, not '${APP_ORIENTATION}'")
-    endif ()
+    eacp_interface_orientations(orientations
+            "eacp_add_app(${target}): ORIENTATION" ${APP_ORIENTATION})
+    eacp_interface_orientations(ipad_orientations
+            "eacp_add_app(${target}): IPAD_ORIENTATION" ${APP_IPAD_ORIENTATION})
+    eacp_device_families(families
+            "eacp_add_app(${target}): DEVICE_FAMILY" ${APP_DEVICE_FAMILY})
 
     string(TOLOWER "com.eacp.${target}" default_BUNDLE_ID)
     set(default_DISPLAY_NAME "${target}")
@@ -126,19 +139,78 @@ function(eacp_add_app target)
         eacp_set_app_icon(${target} IMAGE "${APP_ICON}")
     endif ()
 
-    set(orientations "")
-
-    if (IOS AND APP_ORIENTATION STREQUAL "portrait")
-        eacp_plist_array(orientations UIInterfaceOrientationPortrait)
-    elseif (IOS AND APP_ORIENTATION STREQUAL "landscape")
-        eacp_plist_array(orientations UIInterfaceOrientationLandscapeLeft
-                UIInterfaceOrientationLandscapeRight)
+    if (NOT IOS)
+        return()
     endif ()
 
     if (orientations)
-        eacp_append_plist_xml(${target}
-                "\t<key>UISupportedInterfaceOrientations</key>\n\t${orientations}\n")
+        eacp_add_plist_entries(${target}
+                UISupportedInterfaceOrientations ARRAY "${orientations}")
     endif ()
+
+    if (ipad_orientations)
+        eacp_add_plist_entries(${target}
+                UISupportedInterfaceOrientations~ipad ARRAY "${ipad_orientations}")
+    endif ()
+
+    if (families)
+        eacp_add_plist_entries(${target} UIDeviceFamily ARRAY INTEGER "${families}")
+        string(REPLACE ";" "," targeted "${families}")
+        set_target_properties(${target} PROPERTIES
+                XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "${targeted}")
+    endif ()
+endfunction()
+
+# The UIInterfaceOrientation names of eacp_add_app's ORIENTATION words, in
+# UIKit's order and each once, into <out_var>; a word that is not one is an
+# error headed <caller>.
+function(eacp_interface_orientations out_var caller)
+    set(portrait UIInterfaceOrientationPortrait)
+    set(portrait-upside-down UIInterfaceOrientationPortraitUpsideDown)
+    set(landscape UIInterfaceOrientationLandscapeLeft
+            UIInterfaceOrientationLandscapeRight)
+    set(named "")
+
+    foreach (word IN LISTS ARGN)
+        if (word STREQUAL "all")
+            list(APPEND named ${portrait} ${portrait-upside-down} ${landscape})
+        elseif (word MATCHES "^(portrait|portrait-upside-down|landscape)$")
+            list(APPEND named ${${word}})
+        else ()
+            message(FATAL_ERROR "${caller} is portrait, portrait-upside-down, "
+                    "landscape or all, not '${word}'")
+        endif ()
+    endforeach ()
+
+    set(orientations "")
+
+    foreach (name ${portrait} ${portrait-upside-down} ${landscape})
+        if (name IN_LIST named)
+            list(APPEND orientations ${name})
+        endif ()
+    endforeach ()
+
+    set(${out_var} "${orientations}" PARENT_SCOPE)
+endfunction()
+
+# The UIDeviceFamily numbers of eacp_add_app's DEVICE_FAMILY words (iphone 1,
+# ipad 2), each once, into <out_var>; another word is an error headed <caller>.
+function(eacp_device_families out_var caller)
+    set(families "")
+
+    foreach (word IN LISTS ARGN)
+        if (word STREQUAL "iphone")
+            list(APPEND families 1)
+        elseif (word STREQUAL "ipad")
+            list(APPEND families 2)
+        else ()
+            message(FATAL_ERROR "${caller} is iphone or ipad, not '${word}'")
+        endif ()
+    endforeach ()
+
+    list(REMOVE_DUPLICATES families)
+    list(SORT families)
+    set(${out_var} "${families}" PARENT_SCOPE)
 endfunction()
 
 function(set_default_warnings_level target)
@@ -211,62 +283,157 @@ function(eacp_plist_array out_var)
     set(${out_var} "${array}\t</array>" PARENT_SCOPE)
 endfunction()
 
+function(eacp_plist_integer_array out_var)
+    set(array "<array>\n")
+
+    foreach (item IN LISTS ARGN)
+        string(APPEND array "\t\t<integer>${item}</integer>\n")
+    endforeach ()
+
+    set(${out_var} "${array}\t</array>" PARENT_SCOPE)
+endfunction()
+
+# eacp_plist_element(<value> <out_var> [ARRAY] [INTEGER])
+#
+# Without either: TRUE and FALSE are booleans, a list of more than one item an
+# array of strings, anything else a string. ARRAY makes it an array whatever
+# the count, and INTEGER makes the item or items integers.
 function(eacp_plist_element value out_var)
+    cmake_parse_arguments(ARG "ARRAY;INTEGER" "" "" ${ARGN})
     list(LENGTH value count)
 
-    if (value STREQUAL "TRUE")
-        set(${out_var} "<true/>" PARENT_SCOPE)
+    if (ARG_INTEGER AND (ARG_ARRAY OR count GREATER 1))
+        eacp_plist_integer_array(element ${value})
+    elseif (ARG_INTEGER)
+        set(element "<integer>${value}</integer>")
+    elseif (ARG_ARRAY OR count GREATER 1)
+        eacp_plist_array(element ${value})
+    elseif (value STREQUAL "TRUE")
+        set(element "<true/>")
     elseif (value STREQUAL "FALSE")
-        set(${out_var} "<false/>" PARENT_SCOPE)
-    elseif (count GREATER 1)
-        eacp_plist_array(array ${value})
-        set(${out_var} "${array}" PARENT_SCOPE)
+        set(element "<false/>")
     else ()
         eacp_plist_string("${value}" element)
-        set(${out_var} "${element}" PARENT_SCOPE)
     endif ()
+
+    set(${out_var} "${element}" PARENT_SCOPE)
+endfunction()
+
+# eacp_plist_parse_entries(<prefix> <caller> <list_var>)
+#
+# Reads eacp_add_plist_entries' entries, <key> [ARRAY] [INTEGER] <value>
+# repeated, from the list <list_var> names, into <prefix>_COUNT, and for each
+# n below it <prefix>_KEY_<n> and <prefix>_XML_<n>, the value's element, in
+# the calling scope. A malformed entry is an error headed <caller>. The list
+# goes by name because an empty value (ARRAY "") would not survive being
+# passed as arguments.
+function(eacp_plist_parse_entries prefix caller list_var)
+    set(words "${${list_var}}")
+    list(LENGTH words count)
+
+    if (count EQUAL 0)
+        message(FATAL_ERROR "${caller}: expects key value pairs")
+    endif ()
+
+    set(i 0)
+    set(n 0)
+
+    while (i LESS count)
+        list(GET words ${i} key)
+        math(EXPR i "${i} + 1")
+        set(types "")
+
+        while (i LESS count)
+            list(GET words ${i} word)
+
+            if (NOT word MATCHES "^(ARRAY|INTEGER)$" OR word IN_LIST types)
+                break()
+            endif ()
+
+            list(APPEND types ${word})
+            math(EXPR i "${i} + 1")
+        endwhile ()
+
+        if (NOT i LESS count)
+            message(FATAL_ERROR "${caller}: ${key} has no value")
+        endif ()
+
+        list(GET words ${i} value)
+        math(EXPR i "${i} + 1")
+
+        if ("INTEGER" IN_LIST types)
+            foreach (item IN LISTS value)
+                if (NOT item MATCHES "^-?[0-9]+$")
+                    message(FATAL_ERROR "${caller}: ${key} is INTEGER, and "
+                            "'${item}' is not an integer")
+                endif ()
+            endforeach ()
+        endif ()
+
+        eacp_plist_element("${value}" element ${types})
+        set(${prefix}_KEY_${n} "${key}" PARENT_SCOPE)
+        set(${prefix}_XML_${n} "${element}" PARENT_SCOPE)
+        math(EXPR n "${n} + 1")
+    endwhile ()
+
+    set(${prefix}_COUNT ${n} PARENT_SCOPE)
 endfunction()
 
 # Adds keys to an app's Info.plist on top of eacp's template for the platform,
 # so an app that needs a usage description or LSUIElement does not carry a
-# copy of the whole file. TRUE and FALSE become booleans, a list of more than
-# one item an array of strings, anything else a string. Calls accumulate, and
-# may come before or after set_default_target_setting. A no-op off Apple.
+# copy of the whole file. Each entry is a key and a value, with ARRAY, INTEGER
+# or both between them when the value needs them:
+#
+# - TRUE and FALSE become booleans, a list of more than one item an array of
+#   strings, anything else a string.
+# - ARRAY makes the value an array however many items it has, one or none
+#   included (UIBackgroundModes ARRAY audio).
+# - INTEGER makes the value an integer, or with a list or ARRAY an array of
+#   integers (UIDeviceFamily INTEGER "1;2"); an item that is not a whole
+#   number is an error.
+#
+# So a string value that is the word ARRAY or INTEGER cannot be given here.
+# Calls accumulate, and may come before or after set_default_target_setting.
+# A no-op off Apple.
 #
 #   eacp_add_plist_entries(MyApp
 #           NSCameraUsageDescription "Shows the camera in a GPU view."
-#           LSUIElement TRUE)
+#           LSUIElement TRUE
+#           UIBackgroundModes ARRAY audio
+#           UIDeviceFamily ARRAY INTEGER "1;2")
 function(eacp_add_plist_entries target)
     if (NOT APPLE)
         return()
     endif ()
 
     cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "")
-    list(LENGTH ARG_UNPARSED_ARGUMENTS count)
-    math(EXPR remainder "${count} % 2")
-
-    if (count EQUAL 0 OR remainder)
-        message(FATAL_ERROR
-                "eacp_add_plist_entries(${target}): expects key value pairs")
-    endif ()
-
-    set(entries "")
-    math(EXPR last "${count} - 1")
-
-    foreach (i RANGE 0 ${last} 2)
-        math(EXPR j "${i} + 1")
-        list(GET ARG_UNPARSED_ARGUMENTS ${i} key)
-        list(GET ARG_UNPARSED_ARGUMENTS ${j} value)
-        eacp_plist_element("${value}" element)
-        string(APPEND entries "\t<key>${key}</key>\n\t${element}\n")
-    endforeach ()
-
+    eacp_plist_parse_entries(plist "eacp_add_plist_entries(${target})"
+            ARG_UNPARSED_ARGUMENTS)
+    eacp_plist_entries_xml(entries plist)
     eacp_append_plist_xml(${target} "${entries}")
 endfunction()
 
+# The <key>/value XML of the entries eacp_plist_parse_entries read into
+# <prefix>, into <out_var>.
+function(eacp_plist_entries_xml out_var prefix)
+    set(entries "")
+
+    if (${prefix}_COUNT GREATER 0)
+        math(EXPR last "${${prefix}_COUNT} - 1")
+
+        foreach (n RANGE ${last})
+            string(APPEND entries
+                    "\t<key>${${prefix}_KEY_${n}}</key>\n\t${${prefix}_XML_${n}}\n")
+        endforeach ()
+    endif ()
+
+    set(${out_var} "${entries}" PARENT_SCOPE)
+endfunction()
+
 # Appends raw <key>/value XML to the target's plist entries and rewrites its
-# Info.plist template: eacp_add_plist_entries, and eacp_add_app for the
-# orientations, which are an array even with one item.
+# Info.plist template: what eacp_add_plist_entries and eacp_add_app's
+# ORIENTATION, IPAD_ORIENTATION and DEVICE_FAMILY add go through it, and an
+# app may call it for a value they cannot express (a dictionary, a date).
 function(eacp_append_plist_xml target xml)
     get_target_property(entries ${target} EACP_PLIST_ENTRIES)
 
