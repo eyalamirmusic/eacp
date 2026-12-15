@@ -10,6 +10,7 @@
 #include "../Frame/RenderPass.h"
 #include "Forward.h"
 #include "GeneratedShader.h"
+#include "PackedVertex.h"
 #include "ShaderAuthoring.h"
 #include "ShaderBuilder.h"
 #include "ShaderMembers.h"
@@ -72,21 +73,6 @@ bool fitsSamplerMember(const char* name, const Sampler& sampler, bool comparison
 
 bool isCubeType(TextureType type);
 } // namespace detail
-
-constexpr VertexFormat toVertexFormat(ValueType type)
-{
-    switch (type)
-    {
-        case ValueType::Float:
-            return VertexFormat::Float;
-        case ValueType::Float2:
-            return VertexFormat::Float2;
-        case ValueType::Float3:
-            return VertexFormat::Float3;
-        default:
-            return VertexFormat::Float4; // matrix/integer/bool are never attributes
-    }
-}
 
 // A CPU vertex field's wire format.
 //

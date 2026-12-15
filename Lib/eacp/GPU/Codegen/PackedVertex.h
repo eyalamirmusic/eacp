@@ -33,9 +33,48 @@
 // keep the graphics-API spelling (UByte4Norm, Half2) that anyone reading a
 // Metal or D3D12 table will recognise. The scalar conversions they are built
 // on (halfFromFloat and friends) are in PackedScalars.h.
+//
+// The integer ones at the end are read as integers rather than widened to
+// float: a UInt4 in define(), whatever width each component has in the
+// buffer. They are what a skinned mesh's joint indices are stored in.
 
 namespace eacp::GPU
 {
+// The unpacked wire format of a vertex attribute of this shader type: four
+// bytes a component, read as the type itself - so an integer attribute is an
+// integer format, which is what D3D12 and Vulkan require of an integer input.
+// Matrices, booleans and halves are never attributes.
+constexpr VertexFormat toVertexFormat(ValueType type)
+{
+    switch (type)
+    {
+        case ValueType::Float:
+            return VertexFormat::Float;
+        case ValueType::Float2:
+            return VertexFormat::Float2;
+        case ValueType::Float3:
+            return VertexFormat::Float3;
+        case ValueType::UInt:
+            return VertexFormat::UInt;
+        case ValueType::UInt2:
+            return VertexFormat::UInt2;
+        case ValueType::UInt3:
+            return VertexFormat::UInt3;
+        case ValueType::UInt4:
+            return VertexFormat::UInt4;
+        case ValueType::Int:
+            return VertexFormat::Int;
+        case ValueType::Int2:
+            return VertexFormat::Int2;
+        case ValueType::Int3:
+            return VertexFormat::Int3;
+        case ValueType::Int4:
+            return VertexFormat::Int4;
+        default:
+            return VertexFormat::Float4;
+    }
+}
+
 // Four bytes, read as 0..1 in the shader. What a vertex colour should be: this
 // is the storage ImDrawVert and every mesh format already use, and expanding it
 // to four floats costs twelve bytes a vertex to say nothing new.
@@ -94,7 +133,38 @@ struct SNorm16x4
     std::int16_t values[4] {};
 };
 
+// Four unsigned integers of a byte, two bytes or four bytes each, read whole as
+// a UInt4: joint indices, material ids, anything that indexes. A byte holds a
+// skeleton of up to 256 joints, which is glTF's UNSIGNED_BYTE JOINTS_0; past
+// that, two bytes, glTF's UNSIGNED_SHORT.
+struct UInt8x4
+{
+    using ShaderValue = UInt4;
+    static constexpr auto vertexFormat = VertexFormat::UByte4;
+
+    std::uint8_t values[4] {};
+};
+
+struct UInt16x4
+{
+    using ShaderValue = UInt4;
+    static constexpr auto vertexFormat = VertexFormat::UShort4;
+
+    std::uint16_t values[4] {};
+};
+
+struct UInt32x4
+{
+    using ShaderValue = UInt4;
+    static constexpr auto vertexFormat = VertexFormat::UInt4;
+
+    std::uint32_t values[4] {};
+};
+
 static_assert(sizeof(UNorm8x4) == bytesPerAttribute(VertexFormat::UByte4Norm));
+static_assert(sizeof(UInt8x4) == bytesPerAttribute(VertexFormat::UByte4));
+static_assert(sizeof(UInt16x4) == bytesPerAttribute(VertexFormat::UShort4));
+static_assert(sizeof(UInt32x4) == bytesPerAttribute(VertexFormat::UInt4));
 static_assert(sizeof(Float16x2) == bytesPerAttribute(VertexFormat::Half2));
 static_assert(sizeof(Float16x4) == bytesPerAttribute(VertexFormat::Half4));
 static_assert(sizeof(SNorm16x2) == bytesPerAttribute(VertexFormat::Short2Norm));

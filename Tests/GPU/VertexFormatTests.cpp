@@ -753,3 +753,125 @@ auto tEveryFormatReadsItsValue = test("VertexFormat/everyFormatReadsItsValue") =
         check(readAsExpected(drawAttribute(library, entry), entry));
     }
 };
+
+// The EDSL's integer fields, which a ShaderProgram declares the way it declares
+// a packed float one and reads as a UInt4 in define(): each width drawn into an
+// RGBA32F target through toFloat and read back exactly, components past 255 and
+// past 65535 included, so a field read as normalised or truncated shows.
+namespace
+{
+struct ByteJointVertex
+{
+    float position[2];
+    UInt8x4 joints;
+};
+
+struct ShortJointVertex
+{
+    float position[2];
+    UInt16x4 joints;
+};
+
+struct WordJointVertex
+{
+    float position[2];
+    UInt32x4 joints;
+};
+
+static_assert(VertexFormatOf<UInt8x4>::value == VertexFormat::UByte4);
+static_assert(VertexFormatOf<UInt16x4>::value == VertexFormat::UShort4);
+static_assert(VertexFormatOf<UInt32x4>::value == VertexFormat::UInt4);
+static_assert(sizeof(ByteJointVertex) == 12);
+static_assert(sizeof(ShortJointVertex) == 16);
+
+template <typename Vertex>
+struct JointProgram final : ShaderProgram
+{
+    JointProgram() { compile(); }
+
+    void define() override
+    {
+        auto position = vertexInput(&Vertex::position);
+        auto joints = vertexInput(&Vertex::joints);
+
+        setPosition(float4(position.x(), position.y(), 0.0f, 1.0f));
+        setFragment(toFloat(joints));
+    }
+
+    EACP_SHADER()
+};
+
+template <typename Vertex, typename Joints>
+std::array<float, 4> drawJoints(const Joints& joints)
+{
+    auto none = std::numeric_limits<float>::quiet_NaN();
+    auto result = std::array<float, 4> {none, none, none, none};
+
+    Vertex vertices[6] {};
+
+    for (auto i = 0; i < 6; ++i)
+        vertices[i] = {{quadCorners[i][0], quadCorners[i][1]}, joints};
+
+    auto program = JointProgram<Vertex> {};
+    program.setVertices(vertices);
+    program.prepare(RenderPipelineDescriptor {
+        .colorFormat = pixelFormatFor(TextureFormat::RGBA32Float),
+        .sampleCount = 1});
+
+    auto descriptor = TextureDescriptor {.width = attributeTargetSize,
+                                         .height = attributeTargetSize,
+                                         .format = TextureFormat::RGBA32Float,
+                                         .renderTarget = true};
+    auto target = Device::shared().makeTexture(descriptor);
+
+    if (!target.isValid() || !program.pipeline().isValid())
+        return result;
+
+    float texels[attributeTargetSize * attributeTargetSize * 4] = {};
+    drawAndReadTarget(target, texels, [&](RenderPass& pass) { pass.draw(program); });
+
+    const auto centre = (attributeTargetSize + 1) * (attributeTargetSize / 2) * 4;
+
+    for (auto i = 0; i < 4; ++i)
+        result[(std::size_t) i] = texels[centre + i];
+
+    return result;
+}
+
+template <typename T>
+bool jointsReadExactly(const std::array<float, 4>& read, const T (&values)[4])
+{
+    for (auto i = 0; i < 4; ++i)
+    {
+        const auto expected = (double) values[i];
+
+        if ((double) read[(std::size_t) i] != expected)
+        {
+            LOG("Integer field component ",
+                i,
+                " read ",
+                read[(std::size_t) i],
+                ", expected ",
+                expected);
+            return false;
+        }
+    }
+
+    return true;
+}
+} // namespace
+
+auto tIntegerFieldsReadWhole =
+    test("VertexFormat/integerFieldsReadWholeInDefine") = []
+{
+    if (!Device::shared().isValid())
+        return;
+
+    const auto bytes = UInt8x4 {{7, 200, 0, 255}};
+    const auto shorts = UInt16x4 {{60000, 3, 0, 65535}};
+    const auto words = UInt32x4 {{123456u, 7u, 0u, 4000000000u}};
+
+    check(jointsReadExactly(drawJoints<ByteJointVertex>(bytes), bytes.values));
+    check(jointsReadExactly(drawJoints<ShortJointVertex>(shorts), shorts.values));
+    check(jointsReadExactly(drawJoints<WordJointVertex>(words), words.values));
+};
