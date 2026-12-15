@@ -451,3 +451,224 @@ auto tAngleConversionsKeepTheirPrecision =
     check(nearlyEqual(radians(90.0), exactHalfPi, 1.e-15));
     check(nearlyEqual(degrees(radians(37.5)), 37.5, 1.e-13));
 };
+
+namespace
+{
+constexpr auto xAxis = Vec3 {1.f, 0.f, 0.f};
+constexpr auto yAxis = Vec3 {0.f, 1.f, 0.f};
+constexpr auto zAxis = Vec3 {0.f, 0.f, 1.f};
+
+bool sameRotation(const Quat& a, const Quat& b)
+{
+    return nearlyEqual(magnitude(dot(a, b)), 1.f);
+}
+} // namespace
+
+auto tQuatDefaultsToIdentity = test("Maths/quatDefaultsToIdentity") = []
+{
+    static_assert(Quat {} == Quat {0.f, 0.f, 0.f, 1.f});
+    static_assert(Quat::identity() == Quat {});
+    static_assert(Quat {} * Vec3 {1.f, 2.f, 3.f} == Vec3 {1.f, 2.f, 3.f});
+    static_assert(sizeof(Quat) == 4 * sizeof(float));
+    static_assert(std::is_trivially_copyable_v<Quat>);
+
+    check(Quat {}.toMat4() == Mat4 {});
+};
+
+auto tQuatAxisAngleMatchesMat4Rotations =
+    test("Maths/quatAxisAngleMatchesMat4Rotations") = []
+{
+    for (auto angle: {0.7f, -1.9f, pi})
+    {
+        check(nearlyEqual(Quat::fromAxisAngle(xAxis, angle).toMat4(),
+                          Mat4::rotationX(angle)));
+        check(nearlyEqual(Quat::fromAxisAngle(yAxis, angle).toMat4(),
+                          Mat4::rotationY(angle)));
+        check(nearlyEqual(Quat::fromAxisAngle(zAxis * 3.f, angle).toMat4(),
+                          Mat4::rotationZ(angle)));
+    }
+
+    check(Quat::fromAxisAngle({}, 1.f) == Quat {});
+};
+
+auto tQuatRotatesVectors = test("Maths/quatRotatesVectors") = []
+{
+    auto quarter = Quat::fromAxisAngle(zAxis, halfPi);
+    check(nearlyEqual(quarter * xAxis, yAxis));
+
+    auto turn = Quat::fromAxisAngle({1.f, -2.f, 0.5f}, 2.3f);
+    auto v = Vec3 {0.3f, 4.f, -2.f};
+    check(nearlyEqual(turn * v, transformDirection(turn.toMat4(), v)));
+};
+
+auto tQuatProductOrder = test("Maths/quatProductComposesLikeMatrices") = []
+{
+    auto a = Quat::fromAxisAngle({1.f, 1.f, 0.f}, 0.8f);
+    auto b = Quat::fromAxisAngle({0.f, -1.f, 2.f}, -1.4f);
+    auto v = Vec3 {1.f, 2.f, 3.f};
+
+    check(nearlyEqual((a * b).toMat4(), a.toMat4() * b.toMat4()));
+    check(nearlyEqual((a * b) * v, a * (b * v)));
+
+    auto product = a;
+    product *= b;
+    check(product == a * b);
+};
+
+auto tQuatFromEuler = test("Maths/quatFromEulerTurnsXThenYThenZ") = []
+{
+    auto angles = Vec3 {0.3f, -0.8f, 1.1f};
+    auto expected = Mat4::rotationZ(angles.z) * Mat4::rotationY(angles.y)
+                    * Mat4::rotationX(angles.x);
+
+    check(nearlyEqual(Quat::fromEuler(angles).toMat4(), expected));
+    check(nearlyEqual(Quat::fromEuler({0.f, 0.f, 0.9f}),
+                      Quat::fromAxisAngle(zAxis, 0.9f)));
+};
+
+// Half-turns about each axis reach every branch of the conversion: the trace
+// is -1 for all three, and a different diagonal entry is the largest each time.
+auto tQuatMat4RoundTrip = test("Maths/quatMat4RoundTrip") = []
+{
+    auto rotations = {Quat::fromAxisAngle({1.f, 2.f, 3.f}, 0.6f),
+                      Quat::fromAxisAngle({-1.f, 0.2f, 0.4f}, 2.9f),
+                      Quat::fromAxisAngle(xAxis, pi),
+                      Quat::fromAxisAngle(yAxis, pi),
+                      Quat::fromAxisAngle(zAxis, pi),
+                      Quat::fromAxisAngle({1.f, 1.f, 1.f}, 3.1f)};
+
+    for (auto rotation: rotations)
+    {
+        auto recovered = Quat::fromMat4(rotation.toMat4());
+        check(sameRotation(recovered, rotation));
+        check(nearlyEqual(dot(recovered, recovered), 1.f));
+    }
+};
+
+auto tQuatFromMat4IgnoresTranslationAndScale =
+    test("Maths/quatFromMat4IgnoresTranslationAndScale") = []
+{
+    auto rotation = Quat::fromAxisAngle({0.f, 1.f, 1.f}, 1.3f);
+    auto transform = Mat4::translation({5.f, -2.f, 1.f}) * rotation.toMat4()
+                     * Mat4::scale({2.f, 0.5f, 7.f});
+
+    check(sameRotation(Quat::fromMat4(transform), rotation));
+};
+
+auto tQuatInverse = test("Maths/quatInverseUndoesTheRotation") = []
+{
+    auto rotation = Quat::fromAxisAngle({2.f, -1.f, 0.f}, 1.1f);
+    auto v = Vec3 {3.f, 1.f, -4.f};
+
+    check(nearlyEqual(rotation * rotation.inverse(), Quat {}));
+    check(nearlyEqual(rotation.inverse() * (rotation * v), v));
+    check(nearlyEqual(rotation.inverse(), rotation.conjugate()));
+
+    auto doubled = Quat {0.f, 0.f, 2.f, 0.f};
+    check(nearlyEqual(doubled * doubled.inverse(), Quat {}));
+
+    check(Quat {0.f, 0.f, 0.f, 0.f}.inverse() == Quat {});
+};
+
+auto tQuatNormalize = test("Maths/quatNormalize") = []
+{
+    auto unit = normalize(Quat {1.f, 2.f, 3.f, 4.f});
+    check(nearlyEqual(dot(unit, unit), 1.f));
+    check(nearlyEqual(unit.x * 4.f, unit.w));
+
+    check(normalize(Quat {0.f, 0.f, 0.f, 0.f}) == Quat {});
+};
+
+auto tSlerpEndpoints = test("Maths/slerpEndpointsAndMidpoint") = []
+{
+    auto from = Quat::fromAxisAngle(zAxis, 0.2f);
+    auto to = Quat::fromAxisAngle(zAxis, 1.4f);
+
+    check(nearlyEqual(slerp(from, to, 0.f), from));
+    check(nearlyEqual(slerp(from, to, 1.f), to));
+    check(nearlyEqual(slerp(from, to, 0.5f), Quat::fromAxisAngle(zAxis, 0.8f)));
+    check(nearlyEqual(slerp(from, to, 0.25f), Quat::fromAxisAngle(zAxis, 0.5f)));
+
+    auto tilted = Quat::fromAxisAngle({1.f, 1.f, 0.f}, 2.f);
+    auto midway = slerp(Quat {}, tilted, 0.5f);
+    check(nearlyEqual(midway * midway, tilted));
+};
+
+// -q is the same rotation as q, so blending towards it must not go the long
+// way round: the midpoint is still the half-turn of the short arc.
+auto tSlerpShortestPath = test("Maths/slerpTakesTheShortestPath") = []
+{
+    auto to = Quat::fromAxisAngle(zAxis, 1.2f);
+    auto negated = Quat {-to.x, -to.y, -to.z, -to.w};
+
+    check(sameRotation(slerp(Quat {}, negated, 0.5f),
+                       Quat::fromAxisAngle(zAxis, 0.6f)));
+    check(sameRotation(slerp(Quat {}, negated, 1.f), to));
+};
+
+auto tSlerpNearlyParallel = test("Maths/slerpOfNearlyParallelQuaternions") = []
+{
+    auto from = Quat::fromAxisAngle(yAxis, 0.5f);
+    auto to = Quat::fromAxisAngle(yAxis, 0.5001f);
+    auto between = slerp(from, to, 0.5f);
+
+    check(!std::isnan(between.w));
+    check(nearlyEqual(dot(between, between), 1.f));
+    check(nearlyEqual(between, Quat::fromAxisAngle(yAxis, 0.50005f)));
+    check(nearlyEqual(slerp(from, from, 0.3f), from));
+};
+
+auto tFromTRS = test("Maths/fromTRSMatchesComposedMatrices") = []
+{
+    auto offset = Vec3 {1.f, -2.f, 3.f};
+    auto rotation = Quat::fromAxisAngle({1.f, 2.f, -1.f}, 0.9f);
+    auto factors = Vec3 {2.f, 0.5f, 3.f};
+
+    auto expected =
+        Mat4::translation(offset) * rotation.toMat4() * Mat4::scale(factors);
+
+    check(nearlyEqual(Mat4::fromTRS(offset, rotation, factors), expected));
+    check(Mat4::fromTRS({}, {}, {1.f, 1.f, 1.f}) == Mat4 {});
+};
+
+auto tDecomposeRoundTrip = test("Maths/decomposeRoundTrips") = []
+{
+    auto offset = Vec3 {4.f, 5.f, -6.f};
+    auto rotation = Quat::fromAxisAngle({-1.f, 3.f, 2.f}, 2.2f);
+    auto factors = Vec3 {1.5f, 2.f, 0.25f};
+
+    auto parts = Mat4::fromTRS(offset, rotation, factors).decompose();
+
+    check(nearlyEqual(parts.translation, offset));
+    check(nearlyEqual(parts.scale, factors));
+    check(sameRotation(parts.rotation, rotation));
+
+    auto defaults = Mat4 {}.decompose();
+    check(defaults.translation == Vec3 {});
+    check(defaults.rotation == Quat {});
+    check(defaults.scale == Vec3 {1.f, 1.f, 1.f});
+};
+
+// A mirror has no rotation alone: the flip goes on the x scale. Two flips make
+// a half-turn, so they come back as positive scales and a turned rotation.
+auto tDecomposeMirror = test("Maths/decomposeOfAMirror") = []
+{
+    auto offset = Vec3 {1.f, 2.f, 3.f};
+    auto rotation = Quat::fromAxisAngle({0.f, 1.f, 1.f}, 0.7f);
+
+    auto mirrored = Mat4::fromTRS(offset, rotation, {-2.f, 3.f, 4.f});
+    auto parts = mirrored.decompose();
+
+    check(nearlyEqual(parts.scale, {-2.f, 3.f, 4.f}));
+    check(sameRotation(parts.rotation, rotation));
+    check(nearlyEqual(Mat4::fromTRS(parts.translation, parts.rotation, parts.scale),
+                      mirrored));
+
+    auto twiceFlipped = Mat4::fromTRS(offset, rotation, {-1.f, -1.f, 2.f});
+    auto turned = twiceFlipped.decompose();
+
+    check(nearlyEqual(turned.scale, {1.f, 1.f, 2.f}));
+    check(
+        nearlyEqual(Mat4::fromTRS(turned.translation, turned.rotation, turned.scale),
+                    twiceFlipped));
+};
