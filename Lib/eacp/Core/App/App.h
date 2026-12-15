@@ -230,10 +230,14 @@ using FilesChosenCallback = std::function<void(const Vector<std::string>&)>;
 // UIDocumentPickerViewController, which hands back copies of the picked files
 // in the app's temporary folder (asCopy), readable with no security scope to
 // hold: move or copy one to keep it, since the system may clear that folder.
-// iOS's save and folder choosers answer std::nullopt. Elsewhere the blocking
-// chooser is run from the event loop through Threads::callAsync -- still modal
-// on Windows, and answering std::nullopt wherever the blocking one does
-// (Android, the web). Must be called on the UI thread.
+// iOS's save and folder choosers answer std::nullopt. On the web
+// chooseFileAsync and chooseFilesAsync open the browser's chooser (an
+// <input type=file>), which a page may do only from inside a user gesture,
+// and hand back copies of the picked files in the in-memory file system
+// (Docs/Web.md, "Files"). Elsewhere the blocking chooser is run from the event
+// loop through Threads::callAsync -- still modal on Windows, and answering
+// std::nullopt wherever the blocking one does (Android, the web's save and
+// folder choosers). Must be called on the UI thread.
 void chooseFileAsync(const FilePickerOptions& options, FileChosenCallback onChosen);
 void chooseFilesAsync(const FilePickerOptions& options,
                       FilesChosenCallback onChosen);
