@@ -1,8 +1,9 @@
 #include "Common.h"
-#include "../Gate.h"
+#include <eacp/TestSupport/Gate.h>
 #include "LeftCallAfter.h"
 
 using namespace nano;
+using namespace eacp::Testing;
 
 namespace AppShutdownTests
 {

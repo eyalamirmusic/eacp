@@ -1,6 +1,6 @@
-#include "../LogCapture.h"
+#include <eacp/TestSupport/LogCapture.h>
 #include "Common.h"
-#include "../Gate.h"
+#include <eacp/TestSupport/Gate.h>
 
 #include <atomic>
 #include <string>
@@ -8,6 +8,7 @@
 #include <vector>
 
 using namespace nano;
+using namespace eacp::Testing;
 
 namespace LogOnceTests
 {

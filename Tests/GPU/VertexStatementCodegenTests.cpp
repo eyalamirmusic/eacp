@@ -138,7 +138,7 @@ cbuffer UniformsCB : register(b0)
 Texture2D texture0 : register(t0);
 SamplerState samplerConfig0 : register(s0);
 
-StructuredBuffer<float> buffer0 : register(t8);
+StructuredBuffer<float> buffer0 : register(t16);
 
 VertexOut vertexMain(VertexIn input, uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID)
 {

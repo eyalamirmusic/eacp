@@ -1,11 +1,12 @@
 #include "ImagePatterns.h"
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 
 #include <eacp/Core/Utils/TemporaryFile.h>
 
 #include <cstring>
 
 using namespace nano;
+using namespace eacp::Testing;
 using eacp::Graphics::Image;
 using eacp::Graphics::ImageData;
 using ImagePatterns::makeOpaquePattern;

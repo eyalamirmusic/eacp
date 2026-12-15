@@ -21,7 +21,10 @@
 //
 // A sampler takes its slot from the texture counter: MSL sampler(slot), HLSL
 // register(s<RenderPass::samplerRegisterBase + slot>), and on Vulkan the
-// sampler at binding 8 + slot (the compute range for a kernel). It is bound
+// sampler at binding 8 + slot (the compute range for a kernel). Shader model
+// 5.0 ends at s15, so on D3D12 a sampler slot must be below 8
+// (Device::maxSamplerSlots()): declare samplers before textures past the
+// eighth. It is bound
 // with RenderPass::setFragmentSampler or ComputePass::setSampler, which a
 // Uniform member's bind does. See "Samplers as bindings" in
 // Lib/eacp/GPU/README.md.

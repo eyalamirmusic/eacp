@@ -1,4 +1,4 @@
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 #include "Common.h"
 
 // The TextureSampling a shader declares must actually reach the GPU. The two

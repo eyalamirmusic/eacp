@@ -65,7 +65,8 @@ Every option in full: `Docs/Build.md`, "Options". The ones Claude acts on:
   translation unit, so every file-local name in a test source (anonymous
   namespace helpers, `using` aliases, `t…` registrations) must be unique within
   its target. Shared helpers go in the directory's `Common.h` (or a header
-  beside it); a file whose helpers would collide wraps its body in a namespace
+  beside it), or in `Lib/eacp/TestSupport` (`eacp-test-support`) when more
+  than one suite, or a consumer's tests, would use them; a file whose helpers would collide wraps its body in a namespace
   named after it (`namespace MipmapTests`, with an `EACP_SHADER_VALUE` outside
   it naming the type qualified). This holds for platform-only sources
   (`-Linux`, `-Windows`, `-Android`, `-iOS`) too, unity-built only on their own
@@ -138,8 +139,8 @@ are checked before `UNIX`, which both also set.
   CMake functions, who owns the process (`isDLL`, `EACP_CLAIM_COPY`), CI lanes
   and the Linux Docker recipe → `Docs/Build.md`
 - Using eacp from another project (the CPM fetch as `NAME eacp`, options,
-  `eacp_default_setup()`, app and NanoTest templates, a Gallery demo turned
-  into an app) → `Docs/Consuming.md`
+  `eacp_default_setup()`, app and NanoTest templates, the `eacp-test-support`
+  helpers, a Gallery demo turned into an app) → `Docs/Consuming.md`
 - Core module APIs: app lifecycle, shutdown order, alerts, `View` key routing,
   `GameInput`/gamepads, `EmbeddedView`/`NativeChildSurface`, event loop,
   `callAsync`/`callAfter`/`Timer`, `Thread`/`launch`/`ThreadPool`, Linux loop

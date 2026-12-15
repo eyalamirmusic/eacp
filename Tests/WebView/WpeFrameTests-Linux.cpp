@@ -1,11 +1,13 @@
 #include "Common.h"
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 
 #include <eacp/WebView/WebView/GLibPump-Linux.h>
 #include <eacp/Graphics/Image/ImageOps.h>
 #include <eacp/WebView/WebView/WpeFrame-Linux.h>
 
 #include <glib.h>
+
+using namespace eacp::Testing;
 
 // The Linux backend's own pieces: the frames WPE hands over becoming an
 // image, end to end through takeSnapshot and on their own, and GLib's main

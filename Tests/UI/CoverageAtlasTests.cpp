@@ -1,6 +1,6 @@
 #include "../GPUWidgets/CoverageProbe.h"
 #include "Common.h"
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 
 #include <eacp/GPUWidgets/Path/CoverageKernel.h>
 #include <eacp/UI/UI.h>
@@ -9,6 +9,8 @@
 #include <cmath>
 #include <optional>
 #include <string>
+
+using namespace eacp::Testing;
 
 // What the shelf hands out, and what it does when it cannot.
 //

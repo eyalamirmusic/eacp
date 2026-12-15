@@ -302,7 +302,7 @@ void bindStageDepthSlice(D3D12Encoder* encoder,
 
 void bindPerBindSampler(D3D12Encoder* encoder, int slot, const Sampler& sampler)
 {
-    if (encoder == nullptr || slot < 0 || slot >= maxTextureSlots)
+    if (encoder == nullptr || slot < 0 || slot >= samplerTableSlots)
         return;
 
     const auto descriptor = perBindSamplerDescriptor(sampler);

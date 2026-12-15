@@ -1,10 +1,12 @@
 #include "Common.h"
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 
 #include <eacp/Sprites/Sprites.h>
 
 #include <cmath>
 #include <string>
+
+using namespace eacp::Testing;
 
 // The whole path, end to end: rasterize -> pack -> upload -> sample -> pixels.
 //

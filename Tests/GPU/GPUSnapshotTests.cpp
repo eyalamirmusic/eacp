@@ -1,4 +1,4 @@
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 #include "Common.h"
 
 // Drives View::renderToImage over a GPUView: the off-screen Frame renders the

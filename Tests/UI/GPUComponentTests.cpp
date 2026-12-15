@@ -7,11 +7,12 @@
 
 #include <NanoTest/NanoTest.h>
 
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 
 #include <cmath>
 
 using namespace nano;
+using namespace eacp::Testing;
 using namespace eacp;
 using namespace eacp::UI;
 

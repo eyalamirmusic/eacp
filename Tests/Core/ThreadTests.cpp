@@ -1,5 +1,5 @@
 #include "Common.h"
-#include "../Gate.h"
+#include <eacp/TestSupport/Gate.h>
 #include "ThreadNames.h"
 
 #include <atomic>
@@ -10,6 +10,7 @@
 #include <thread>
 
 using namespace nano;
+using namespace eacp::Testing;
 
 namespace ThreadTests
 {

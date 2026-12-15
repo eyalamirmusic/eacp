@@ -1,4 +1,4 @@
-#include "../LogCapture.h"
+#include <eacp/TestSupport/LogCapture.h>
 #include "CodegenCommon.h"
 
 #include <eacp/Core/Utils/Environment.h>
@@ -7,6 +7,8 @@
 
 #include <array>
 #include <optional>
+
+using namespace eacp::Testing;
 
 // The run-time FXC level: its names, the app's choice, the environment's
 // override and the line an unreadable override logs. Portable, since an app

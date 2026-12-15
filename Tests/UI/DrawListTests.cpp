@@ -1,9 +1,11 @@
 #include "Common.h"
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 
 #include <NanoTest/NanoTest.h>
 
 #include <cmath>
+
+using namespace eacp::Testing;
 
 // What a paint() leaves behind, and the rule that makes keeping it worthwhile.
 //

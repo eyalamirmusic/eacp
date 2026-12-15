@@ -1,4 +1,4 @@
-#include "../LogCapture.h"
+#include <eacp/TestSupport/LogCapture.h>
 #include "CodegenCommon.h"
 
 #include <eacp/Core/Utils/Environment.h>
@@ -7,6 +7,8 @@
 #include <cstring>
 #include <initializer_list>
 #include <optional>
+
+using namespace eacp::Testing;
 
 // Which D3D12 format a container holds and which one a device loads, over
 // hand-built containers, and the preference that picks between them:

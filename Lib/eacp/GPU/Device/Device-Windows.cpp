@@ -279,6 +279,11 @@ int Device::maxTextureSlots() const
     return isValid() ? GPU::maxTextureSlots : 0;
 }
 
+int Device::maxSamplerSlots() const
+{
+    return isValid() ? samplerTableSlots : 0;
+}
+
 bool Device::supportsVertexTextures() const
 {
     return isValid();

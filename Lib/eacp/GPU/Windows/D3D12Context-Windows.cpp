@@ -673,7 +673,7 @@ void D3D12Shared::createRootSignatures()
     const auto samplerTables = !quirks.samplerTablesIgnoreOffset;
 
     D3D12_DESCRIPTOR_RANGE srvRanges[maxTextureSlots] = {};
-    D3D12_DESCRIPTOR_RANGE samplerRanges[maxTextureSlots] = {};
+    D3D12_DESCRIPTOR_RANGE samplerRanges[samplerTableSlots] = {};
     D3D12_ROOT_PARAMETER renderParams[renderParamCount] = {};
 
     for (auto slot = 0; slot < maxUniformSlots; ++slot)
@@ -685,9 +685,9 @@ void D3D12Shared::createRootSignatures()
     }
 
     // Visible to every stage, so a vertex shader samples through the same tables
-    // and a slot is one binding the two stages share. The signature spends 56 of
-    // its 64 DWORDs - four root CBVs, sixteen root SRVs and sixteen tables - so a
-    // vertex table and sampler table per slot, sixteen more, do not fit.
+    // and a slot is one binding the two stages share. The signature spends all
+    // 64 of its DWORDs - four root CBVs, sixteen root SRVs, sixteen SRV tables
+    // and eight sampler tables - so a table per stage does not fit.
     for (auto slot = 0; slot < maxTextureSlots; ++slot)
     {
         srvRanges[slot].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
@@ -725,7 +725,7 @@ void D3D12Shared::createRootSignatures()
     // through whichever sampler happens to be first. Static samplers never reach
     // a heap and are unaffected. See TextureSampling.
     D3D12_STATIC_SAMPLER_DESC
-    staticSamplers[samplingConfigurations + maxTextureSlots] = {};
+    staticSamplers[samplingConfigurations + samplerTableSlots] = {};
 
     for (auto configuration = 0; configuration < samplingConfigurations;
          ++configuration)
@@ -761,11 +761,12 @@ void D3D12Shared::createRootSignatures()
     }
 
     // The per-bind samplers, at s<samplerRegisterBase + slot>: a one-descriptor
-    // sampler table per texture slot that RenderPass::setFragmentTexture points
-    // at a Sampler's descriptor - or, where the driver mishandles sampler
-    // tables, a fixed static sampler at the same register, so a shader declaring
-    // one still compiles against this signature and samples something sane.
-    for (auto slot = 0; slot < maxTextureSlots; ++slot)
+    // sampler table per slot below samplerTableSlots that
+    // RenderPass::setFragmentTexture points at a Sampler's descriptor - or,
+    // where the driver mishandles sampler tables, a fixed static sampler at the
+    // same register, so a shader declaring one still compiles against this
+    // signature and samples something sane.
+    for (auto slot = 0; slot < samplerTableSlots; ++slot)
     {
         if (samplerTables)
         {
@@ -783,12 +784,12 @@ void D3D12Shared::createRootSignatures()
         }
     }
 
-    const auto perBindParams = samplerTables ? maxTextureSlots : 0;
-    const auto perBindStatics = samplerTables ? 0 : maxTextureSlots;
+    const auto perBindParams = samplerTables ? samplerTableSlots : 0;
+    const auto perBindStatics = samplerTables ? 0 : samplerTableSlots;
 
     D3D12_ROOT_SIGNATURE_DESC renderDesc = {};
     renderDesc.NumParameters =
-        static_cast<UINT>(renderParamCount - maxTextureSlots + perBindParams);
+        static_cast<UINT>(renderParamCount - samplerTableSlots + perBindParams);
     renderDesc.pParameters = renderParams;
     renderDesc.NumStaticSamplers =
         static_cast<UINT>(samplingConfigurations + perBindStatics);
@@ -802,8 +803,8 @@ void D3D12Shared::createRootSignatures()
         renderRootSignature = renderSignature;
     }
 
-    D3D12_DESCRIPTOR_RANGE computeSrvRanges[maxTextureSlots] = {};
-    D3D12_DESCRIPTOR_RANGE computeUavRanges[maxTextureSlots] = {};
+    D3D12_DESCRIPTOR_RANGE computeSrvRanges[maxComputeTextureSlots] = {};
+    D3D12_DESCRIPTOR_RANGE computeUavRanges[maxComputeTextureSlots] = {};
     D3D12_ROOT_PARAMETER computeParams[computeParamCount] = {};
 
     for (auto slot = 0; slot < maxUniformSlots; ++slot)
@@ -822,7 +823,7 @@ void D3D12Shared::createRootSignatures()
     // split: root descriptors are buffer views, so both go through
     // single-descriptor tables. Their registers start above the buffers' â€” the
     // two slot spaces share t and u. See computeTextureRegister.
-    for (auto slot = 0; slot < maxTextureSlots; ++slot)
+    for (auto slot = 0; slot < maxComputeTextureSlots; ++slot)
     {
         computeSrvRanges[slot].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
         computeSrvRanges[slot].NumDescriptors = 1;
@@ -844,7 +845,7 @@ void D3D12Shared::createRootSignatures()
     // the reason rootTable takes one: a compute root signature accepts nothing
     // but ALL.
     D3D12_STATIC_SAMPLER_DESC
-    computeSamplers[samplingConfigurations + maxTextureSlots] = {};
+    computeSamplers[samplingConfigurations + samplerTableSlots] = {};
 
     for (auto i = 0; i < samplingConfigurations + perBindStatics; ++i)
     {
@@ -852,14 +853,15 @@ void D3D12Shared::createRootSignatures()
         computeSamplers[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
     }
 
-    if (samplerTables)
-        for (auto slot = 0; slot < maxTextureSlots; ++slot)
-            computeParams[computeSamplerParam(slot)] =
-                rootTable(&samplerRanges[slot], D3D12_SHADER_VISIBILITY_ALL);
+    const auto computeSamplerParams = samplerTables ? maxComputeTextureSlots : 0;
+
+    for (auto slot = 0; slot < computeSamplerParams; ++slot)
+        computeParams[computeSamplerParam(slot)] =
+            rootTable(&samplerRanges[slot], D3D12_SHADER_VISIBILITY_ALL);
 
     D3D12_ROOT_SIGNATURE_DESC computeDesc = {};
-    computeDesc.NumParameters =
-        static_cast<UINT>(computeParamCount - maxTextureSlots + perBindParams);
+    computeDesc.NumParameters = static_cast<UINT>(
+        computeParamCount - maxComputeTextureSlots + computeSamplerParams);
     computeDesc.pParameters = computeParams;
     computeDesc.NumStaticSamplers =
         static_cast<UINT>(samplingConfigurations + perBindStatics);

@@ -143,7 +143,7 @@ void ComputePass::setOutputBuffer(const BufferRange& range, int slot)
 
 void ComputePass::setInputTexture(const Texture& texture, int slot, TextureSampling)
 {
-    if (!impl->encoder || slot < 0 || slot >= maxTextureSlots)
+    if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots)
         return;
 
     auto* data = static_cast<D3D12TextureData*>(texture.nativeTexture());
@@ -168,7 +168,7 @@ void ComputePass::setInputTexture(const Texture& texture,
 {
     setInputTexture(texture, slot, TextureSampling {});
 
-    if (!impl->encoder || slot < 0 || slot >= maxTextureSlots)
+    if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots)
         return;
 
     const auto descriptor = perBindSamplerDescriptor(sampler);
@@ -182,7 +182,7 @@ void ComputePass::setInputTexture(const Texture& texture,
 
 void ComputePass::setSampler(const Sampler& sampler, int slot)
 {
-    if (!impl->encoder || slot < 0 || slot >= maxTextureSlots)
+    if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots)
         return;
 
     const auto descriptor = perBindSamplerDescriptor(sampler);
@@ -196,7 +196,7 @@ void ComputePass::setSampler(const Sampler& sampler, int slot)
 
 void ComputePass::setOutputTexture(const Texture& texture, int slot)
 {
-    if (!impl->encoder || slot < 0 || slot >= maxTextureSlots)
+    if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots)
         return;
 
     auto* data = static_cast<D3D12TextureData*>(texture.nativeTexture());
@@ -236,7 +236,7 @@ void ComputePass::setInputTextureLevel(const Texture& texture,
                                        int level,
                                        TextureSampling)
 {
-    if (!impl->encoder || slot < 0 || slot >= maxTextureSlots)
+    if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots)
         return;
 
     auto* data = static_cast<D3D12TextureData*>(texture.nativeTexture());
@@ -258,7 +258,7 @@ void ComputePass::setInputTextureLevel(const Texture& texture,
 
 void ComputePass::setOutputTextureLevel(const Texture& texture, int slot, int level)
 {
-    if (!impl->encoder || slot < 0 || slot >= maxTextureSlots)
+    if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots)
         return;
 
     auto* data = static_cast<D3D12TextureData*>(texture.nativeTexture());
@@ -298,7 +298,7 @@ void ComputePass::setInputTextureAsArray(const Texture& texture,
         return;
     }
 
-    if (!impl->encoder || slot < 0 || slot >= maxTextureSlots
+    if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots
         || !isCubeKind(texture.kind()))
         return;
 
@@ -331,7 +331,7 @@ void ComputePass::setInputDepthTexture(const Texture& renderTarget,
                                        int slot,
                                        TextureSampling)
 {
-    if (!impl->encoder || slot < 0 || slot >= maxTextureSlots)
+    if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots)
         return;
 
     auto* data = static_cast<D3D12TextureData*>(renderTarget.nativeTexture());
@@ -354,7 +354,7 @@ void ComputePass::setInputDepthTexture(const Texture& renderTarget,
 {
     setInputDepthTexture(renderTarget, slot, TextureSampling {});
 
-    if (!impl->encoder || slot < 0 || slot >= maxTextureSlots)
+    if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots)
         return;
 
     const auto descriptor = perBindSamplerDescriptor(sampler);
@@ -371,7 +371,7 @@ void ComputePass::setInputDepthTextureSlice(const Texture& renderTarget,
                                             int slot,
                                             TextureSampling)
 {
-    if (!impl->encoder || slot < 0 || slot >= maxTextureSlots)
+    if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots)
         return;
 
     auto* data = static_cast<D3D12TextureData*>(renderTarget.nativeTexture());
@@ -398,7 +398,7 @@ void ComputePass::setInputDepthTextureSlice(const Texture& renderTarget,
 {
     setInputDepthTextureSlice(renderTarget, slice, slot, TextureSampling {});
 
-    if (!impl->encoder || slot < 0 || slot >= maxTextureSlots)
+    if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots)
         return;
 
     const auto descriptor = perBindSamplerDescriptor(sampler);

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 
 #include <eacp/Core/App/App.h>
 #include <eacp/Core/Maths/Maths.h>
@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+
+using namespace eacp::Testing;
 
 namespace VideoTests
 {

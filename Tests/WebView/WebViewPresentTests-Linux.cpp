@@ -1,5 +1,5 @@
 #include "Common.h"
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 
 #include <eacp/Core/App/AppEnvironment.h>
 #include <eacp/Core/Threads/EventLoop.h>
@@ -12,6 +12,8 @@
 #include <cstdlib>
 #include <functional>
 #include <string>
+
+using namespace eacp::Testing;
 
 // The WPE page on screen: a WebView in a shown window presents through its
 // WebViewSurface child, and what reached the swapchain is read back out of the

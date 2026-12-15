@@ -30,7 +30,7 @@ struct ComputePass::Native
                           int level = -1,
                           bool asArray = false)
     {
-        if (!encoder || slot < 0 || slot >= maxTextureSlots
+        if (!encoder || slot < 0 || slot >= maxComputeTextureSlots
             || sampler == VK_NULL_HANDLE)
             return;
 
@@ -63,7 +63,7 @@ struct ComputePass::Native
                           VkSampler sampler,
                           int slice = -1)
     {
-        if (!encoder || slot < 0 || slot >= maxTextureSlots
+        if (!encoder || slot < 0 || slot >= maxComputeTextureSlots
             || sampler == VK_NULL_HANDLE)
             return;
 
@@ -87,7 +87,7 @@ struct ComputePass::Native
     // lone `sampler` there; the image the slot may also hold is untouched.
     void bindSampler(int slot, VkSampler sampler)
     {
-        if (!encoder || slot < 0 || slot >= maxTextureSlots
+        if (!encoder || slot < 0 || slot >= maxComputeTextureSlots
             || sampler == VK_NULL_HANDLE)
             return;
 
@@ -142,8 +142,8 @@ struct ComputePass::Native
         // bind was refused - takes a placeholder.
         const auto& placeholders = getVulkanShared().getPlaceholders();
 
-        VkWriteDescriptorSet writes[maxComputeBufferSlots + maxTextureSlots + 1] =
-            {};
+        VkWriteDescriptorSet
+            writes[maxComputeBufferSlots + maxComputeTextureSlots + 1] = {};
         const auto placeholderBuffer = placeholders.storageBuffer();
         const auto bufferSlots = vulkanComputeBufferSlots();
         auto writeCount = std::uint32_t {0};
@@ -161,7 +161,7 @@ struct ComputePass::Native
 
         // The type the kernel declared is the only type a write to that binding
         // may name, so a bind made the other way is replaced.
-        for (auto slot = 0; slot < maxTextureSlots; ++slot)
+        for (auto slot = 0; slot < maxComputeTextureSlots; ++slot)
         {
             if (!pipeline->textures.has(slot))
                 continue;
@@ -217,7 +217,7 @@ struct ComputePass::Native
     VkDescriptorBufferInfo buffers[maxComputeBufferSlots] = {};
     std::uint32_t boundBuffers = 0;
 
-    VkDescriptorImageInfo textures[maxTextureSlots] = {};
+    VkDescriptorImageInfo textures[maxComputeTextureSlots] = {};
     std::uint32_t sampledTextures = 0;
     std::uint32_t storageTextures = 0;
     std::uint32_t samplers = 0;
@@ -321,7 +321,7 @@ void ComputePass::setSampler(const Sampler& sampler, int slot)
 
 void ComputePass::setOutputTexture(const Texture& texture, int slot)
 {
-    if (!impl->encoder || slot < 0 || slot >= maxTextureSlots)
+    if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots)
         return;
 
     auto* data = static_cast<VulkanTextureData*>(texture.nativeTexture());
@@ -350,7 +350,7 @@ void ComputePass::setInputTextureLevel(const Texture& texture,
 
 void ComputePass::setOutputTextureLevel(const Texture& texture, int slot, int level)
 {
-    if (!impl->encoder || slot < 0 || slot >= maxTextureSlots)
+    if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots)
         return;
 
     auto* data = static_cast<VulkanTextureData*>(texture.nativeTexture());

@@ -1,5 +1,7 @@
 #include "Common.h"
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
+
+using namespace eacp::Testing;
 
 // Drives View::renderToImageAsync end to end on a real WebView: the page paints
 // a known colour, the async snapshot is awaited with waitFor (the pattern a unit

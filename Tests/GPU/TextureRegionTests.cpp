@@ -1,4 +1,4 @@
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 #include "Common.h"
 
 // Texture::update(region, ...) — the sub-rectangle upload path a glyph atlas

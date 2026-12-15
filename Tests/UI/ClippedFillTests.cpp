@@ -1,11 +1,13 @@
 #include "Common.h"
-#include "../Pixels.h"
+#include <eacp/TestSupport/Pixels.h>
 
 #include <NanoTest/NanoTest.h>
 
 #include <algorithm>
 #include <cmath>
 #include <functional>
+
+using namespace eacp::Testing;
 
 // A fill under a clip rectangle that does not start at the origin: the case a
 // letterboxed SVG hits, where every clip in the document is moved down by the
