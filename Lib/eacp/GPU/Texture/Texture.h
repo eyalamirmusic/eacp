@@ -436,6 +436,22 @@ struct TextureDescriptor
     // format isRenderableFormat() takes may ask for it.
     bool renderTarget = false;
 
+    // The colour a pass rendering into this target is expected to clear to -
+    // what D3D12 calls the optimised clear value, fixed when the resource is
+    // created, for the single-sampled texture and its multisampled companion
+    // alike. Opaque black by default, the same as
+    // RenderPassDescriptor::clearColor and ColorTarget::clearColor, so a
+    // target cleared to the default needs to say nothing.
+    //
+    // It is a hint, not a constraint: a pass may still clear to any colour,
+    // and gets that colour. On D3D12 a clear that differs is off the fast path
+    // and the debug layer warns about it (CLEARRENDERTARGETVIEW_
+    // MISMATCHINGCLEARVALUE); a target always cleared to something else - a
+    // G-buffer's normals, a sky - avoids both by naming it here. Metal, Vulkan
+    // and WebGPU take the clear colour per pass and ignore this. Ignored
+    // without renderTarget.
+    Graphics::Color clearColor = Graphics::Color::black();
+
     // Whether a compute kernel can write into this texture - the other way its
     // pixels come from the GPU, and the one that lets a kernel produce
     // something a later pass samples. Off by default for the same reason
@@ -576,6 +592,15 @@ struct TextureDescriptor
     // pipeline is free to leave untested. Ignored without renderTarget, as
     // depth is.
     bool stencil = false;
+
+    // The depth and stencil values a pass is expected to clear that buffer to,
+    // as clearColor is for the colour: D3D12's optimised clear value, a hint
+    // that leaves RenderPassDescriptor::clearDepth and clearStencil free to say
+    // otherwise at the cost of the fast clear and a debug-layer warning. The
+    // defaults are the pass's own; a reversed-Z target clears depth to 0 and
+    // says so here. Ignored without a depth buffer, and everywhere but D3D12.
+    float clearDepth = 1.f;
+    unsigned char clearStencil = 0;
 
     // How many samples a pass rendering into this target takes per pixel. 1 -
     // the default - is no multisampling, and is what every texture target was
