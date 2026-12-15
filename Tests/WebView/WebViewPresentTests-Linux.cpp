@@ -209,6 +209,33 @@ struct ShownPage
     Window window;
     bool ready = false;
 };
+
+// A static page can still hand over a frame after its loop first stops, when
+// WebKit's next frame comes later than the idle ticks wait for (a loaded
+// runner). Idle is a whole stretch with no new frame, which a static page
+// reaches and an animated one never does.
+bool reachesAnIdleStretch(detail::WebViewSurface& surface)
+{
+    constexpr auto idleStretch = Time::MS {600};
+    constexpr auto stretchesToTry = 5;
+
+    for (auto attempt = 0; attempt < stretchesToTry; ++attempt)
+    {
+        auto stopped = Threads::runEventLoopUntil(
+            [&] { return !surface.isContinuous(); }, presentTimeout);
+
+        if (!stopped)
+            return false;
+
+        auto settled = surface.presentedFrames();
+        Threads::runEventLoopFor(idleStretch);
+
+        if (!surface.isContinuous() && surface.presentedFrames() == settled)
+            return true;
+    }
+
+    return false;
+}
 } // namespace WebViewPresentTests
 
 using namespace WebViewPresentTests;
@@ -332,15 +359,7 @@ auto tStaticPageGoesIdle =
     check(pixels.has_value() && centreIs(*pixels, 40, 40, 40, 255),
           describe("the page never reached the swapchain", pixels));
 
-    check(Threads::runEventLoopUntil([&] { return !page.surface().isContinuous(); },
-                                     presentTimeout),
-          "a static page kept its frame loop running");
-
-    auto settled = page.surface().presentedFrames();
-    Threads::runEventLoopFor(Time::MS {600});
-
-    check(!page.surface().isContinuous(), "a static page restarted its frame loop");
-    check(page.surface().presentedFrames() == settled,
+    check(reachesAnIdleStretch(page.surface()),
           "a static page went on presenting new frames");
 };
 

@@ -1,6 +1,8 @@
 #include "Common.h"
 #include <algorithm>
+#include <atomic>
 #include <cstring>
+#include <memory>
 // Drives the macOS streaming scheme handler end-to-end on a real WKWebView:
 // a page loaded from a custom streaming scheme issues a ranged fetch() against
 // a sibling URL on the same scheme, and posts the status / headers / body back
@@ -48,18 +50,36 @@ window.runFetch = async function () {
 window.webkit.messageHandlers.ready.postMessage('ready');
 </script></body></html>)HTML";
 
-StreamingProvider testProvider()
+// What the provider saw of the ranged fetch, so a round trip that times out
+// says whether the request ever reached it and how much of the body was read.
+struct StreamingFetchProbe
 {
-    return [](std::string_view url) -> std::optional<StreamingResource>
+    std::atomic<int> dataRequests {0};
+    std::atomic<int> bytesRead {0};
+
+    std::string describe() const
+    {
+        return "data requests: " + std::to_string(dataRequests.load())
+               + ", body bytes read: " + std::to_string(bytesRead.load());
+    }
+};
+
+StreamingProvider testProvider(const std::shared_ptr<StreamingFetchProbe>& probe)
+{
+    return [probe](std::string_view url) -> std::optional<StreamingResource>
     {
         auto isData = Strings::contains(url, "/data");
         const auto* payload = isData ? &streamData : &streamingPageHtml;
+
+        if (isData)
+            ++probe->dataRequests;
 
         auto resource = StreamingResource {};
         resource.mimeType =
             isData ? "application/octet-stream" : "text/html; charset=utf-8";
         resource.size = payload->size();
-        resource.read = [payload](RangeSize offset, ByteSpan out) -> int
+        resource.read = [payload, probe, isData](RangeSize offset,
+                                                 ByteSpan out) -> int
         {
             if (offset >= payload->size())
                 return 0;
@@ -67,6 +87,10 @@ StreamingProvider testProvider()
             auto available = payload->size() - static_cast<std::size_t>(offset);
             auto count = std::min(static_cast<std::size_t>(out.size()), available);
             std::memcpy(out.data(), payload->data() + offset, count);
+
+            if (isData)
+                probe->bytesRead += (int) count;
+
             return (int) count;
         };
         return resource;
@@ -76,8 +100,9 @@ StreamingProvider testProvider()
 
 auto tStreamingRangeFetch = test("StreamingPump/rangeFetchReturns206Slice") = []
 {
+    auto probe = std::make_shared<StreamingFetchProbe>();
     auto options = WebView::Options {};
-    options.streamingSchemes["teststream"] = testProvider();
+    options.streamingSchemes["teststream"] = testProvider(probe);
 
     // This is the only suite in the binary that registers a custom scheme, and
     // WebView2 fails any later environment that shares a user-data folder with
@@ -116,7 +141,10 @@ auto tStreamingRangeFetch = test("StreamingPump/rangeFetchReturns206Slice") = []
 
     auto fetchDone =
         Threads::runEventLoopUntil([&] { return done; }, webViewResultTimeout);
-    check(fetchDone, "stage 2: ranged fetch round trip");
+    check(fetchDone, "stage 2: ranged fetch round trip (" + probe->describe() + ")");
+
+    if (!fetchDone)
+        return;
 
     auto result = Miro::createFromJSONString<StreamingFetchResult>(message);
     check(result.status == 206);

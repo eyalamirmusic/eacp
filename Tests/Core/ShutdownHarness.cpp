@@ -1,3 +1,5 @@
+#include "LeftCallAfter.h"
+
 #include <eacp/Core/Core.h>
 
 #include <atomic>
@@ -251,31 +253,20 @@ struct AppLeavingACallAfter
 {
     AppLeavingACallAfter()
     {
-        eacp::Threads::callAfter(eacp::Time::MS {50}, [] { fired = true; });
+        callAfter.schedule();
         eacp::Apps::quit();
     }
 
-    static inline auto fired = false;
+    static inline auto callAfter = LeftCallAfter {};
 };
-
-void runALaterLoop()
-{
-    eacp::Threads::runEventLoopFor(eacp::Time::MS {200});
-}
 
 int runLeavingACallAfter()
 {
-    auto fired = std::make_shared<bool>(false);
+    auto callAfter = LeftCallAfter {};
 
-    eacp::Apps::run(
-        [fired]
-        {
-            eacp::Threads::callAfter(eacp::Time::MS {50},
-                                     [fired] { *fired = true; });
-        });
+    eacp::Apps::run([&callAfter] { callAfter.schedule(); });
 
-    runALaterLoop();
-    report("callAfter fired", *fired);
+    report("callAfter fired after run", callAfter.firesInALaterLoop());
     return 0;
 }
 
@@ -283,8 +274,8 @@ int runAppLeavingACallAfter()
 {
     eacp::Apps::run<AppLeavingACallAfter>();
 
-    runALaterLoop();
-    report("callAfter fired", AppLeavingACallAfter::fired);
+    report("callAfter fired after run",
+           AppLeavingACallAfter::callAfter.firesInALaterLoop());
     return 0;
 }
 

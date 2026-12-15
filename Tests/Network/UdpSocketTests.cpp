@@ -114,6 +114,25 @@ std::optional<ReceivedDatagram> pollIntoUntilQueued(Socket& socket,
 
     return std::nullopt;
 }
+
+// A datagram sent before a port was bound can still be in flight when it is,
+// and land there: macOS hands loopback packets to an input thread, so sendTo
+// returns before delivery. Those earlier ones are skipped, not failed on.
+bool receivesEventually(Socket& socket, const std::string& expected)
+{
+    try
+    {
+        while (socket.receive().bytes != expected)
+        {
+        }
+    }
+    catch (const TimeoutError&)
+    {
+        return false;
+    }
+
+    return true;
+}
 } // namespace
 
 auto tUdpEphemeralPort = test("Udp/bindZeroAssignsAnEphemeralPort") = []
@@ -442,7 +461,7 @@ auto tUdpConnectedDeadPeer = test("Udp/aConnectedSocketSurvivesItsPeerLeaving") 
 
     auto later = Socket::bind(port, boundedOptions());
     socket.send("you came back");
-    check(later.receive().bytes == "you came back");
+    check(receivesEventually(later, "you came back"));
 };
 
 auto tUdpClose = test("Udp/closeMakesTheSocketNotOpenAndCallsThrow") = []

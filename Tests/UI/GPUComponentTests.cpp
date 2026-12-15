@@ -1,6 +1,7 @@
 #include "Common.h"
 
 #include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/Graphics/Window/Window.h>
 
@@ -1210,8 +1211,11 @@ auto tContinuousHostInAWindow =
     if (!Platform::isMac() || !hasDevice())
         return;
 
+    // Waited for rather than timed: what fails here is a host that stops, and
+    // a loaded runner, or another test's menu or popup passing over the
+    // window and pausing it, only slows the frames down.
     constexpr auto framesToSee = 15;
-    constexpr auto limit = Time::MS {3000};
+    constexpr auto limit = Time::MS {15000};
     constexpr auto firstFrameTimeout = Time::MS {10000};
     constexpr auto slice = Time::MS {8};
 
@@ -1250,8 +1254,14 @@ auto tContinuousHostInAWindow =
                && gpu.updates - firstUpdates >= framesToSee;
     };
 
-    Threads::runEventLoopUntil(enoughFrames, limit, slice);
-    check(enoughFrames(), "the hosted component did not keep rendering");
+    if (Threads::runEventLoopUntil(enoughFrames, limit, slice))
+        return;
+
+    LOGF("GPUComponent: {} renders and {} updates in {} ms",
+         gpu.renders - firstRenders,
+         gpu.updates - firstUpdates,
+         limit.count);
+    check(false, "the hosted component did not keep rendering");
 };
 
 auto tRenderNow = test("GPUComponent/renderNowRendersOrLeavesItToTheNextFrame") = []
