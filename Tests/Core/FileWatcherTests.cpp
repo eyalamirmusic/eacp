@@ -44,7 +44,18 @@ auto tModifiedFileFiresOnce =
     check(log.calls[0][0] == file);
 };
 
-auto tWritesCoalesce = test("FileWatcher/writesInsideTheSettleWindowCoalesce") = []
+struct CoalesceAttempt
+{
+    bool secondWriteInsideTheWindow = false;
+    bool coalesced = false;
+};
+
+// The watcher measures its quiet time from a scan made after the first write
+// returned, and scans only while the pump runs, so a second write started less
+// than the settle time after that is inside the window. A loaded runner can
+// stall the pump between the writes for hundreds of milliseconds; an attempt
+// stalled past the settle time tests nothing, and is made again.
+CoalesceAttempt writeTwiceInsideTheSettleWindow()
 {
     auto dir = TemporaryFile {};
     auto first = dir.path() / "first.cpp";
@@ -53,22 +64,46 @@ auto tWritesCoalesce = test("FileWatcher/writesInsideTheSettleWindowCoalesce") =
     writeFile(second, "a");
 
     auto options = fastOptions();
-    options.settle = MS {300};
+    options.settle = MS {1000};
 
     auto log = WatcherChangeLog {};
     auto watcher = FileWatcher {{dir.path()}, log.recorder(), options};
 
     writeFile(first, "abc");
+    auto sinceFirstWrite = eacp::Time::Stopwatch {};
     pumpFor(MS {60});
+
+    auto attempt = CoalesceAttempt {};
+    attempt.secondWriteInsideTheWindow =
+        sinceFirstWrite.elapsedMilliseconds() < (double) options.settle.count;
+
     writeFile(second, "abcdef");
 
-    check(log.waitForCalls(1));
+    if (!log.waitForCalls(1))
+        return attempt;
+
     pumpFor(MS {500});
 
-    check(log.calls.size() == 1);
-    check(log.calls[0].size() == 2);
-    check(log.calls[0].contains(first));
-    check(log.calls[0].contains(second));
+    attempt.coalesced = log.calls.size() == 1 && log.calls[0].size() == 2
+                        && log.calls[0].contains(first)
+                        && log.calls[0].contains(second);
+    return attempt;
+}
+
+auto tWritesCoalesce = test("FileWatcher/writesInsideTheSettleWindowCoalesce") = []
+{
+    for (auto attempts = 0; attempts < 5; ++attempts)
+    {
+        auto attempt = writeTwiceInsideTheSettleWindow();
+
+        if (attempt.secondWriteInsideTheWindow)
+        {
+            check(attempt.coalesced);
+            return;
+        }
+    }
+
+    check(false);
 };
 
 auto tPatternFilters = test("FileWatcher/filesNotMatchingThePatternAreIgnored") = []

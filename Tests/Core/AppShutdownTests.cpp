@@ -1,5 +1,6 @@
 #include "Common.h"
 #include "../Gate.h"
+#include "LeftCallAfter.h"
 
 using namespace nano;
 
@@ -459,35 +460,24 @@ auto tDetachRunsTheCallbacks =
 
 // The web has no child to run these in, so its suite, which links the nested
 // pump, runs the app itself; each group is a process of its own there.
-void runALaterLoop()
-{
-    eacp::Threads::runEventLoopFor(eacp::Time::MS {200});
-}
-
 bool runLeavesACallAfterThatFires()
 {
-    auto fired = std::make_shared<bool>(false);
+    auto callAfter = LeftCallAfter {};
 
-    eacp::Apps::run(
-        [fired]
-        {
-            eacp::Threads::callAfter(eacp::Time::MS {50},
-                                     [fired] { *fired = true; });
-        });
+    eacp::Apps::run([&callAfter] { callAfter.schedule(); });
 
-    runALaterLoop();
-    return *fired;
+    return callAfter.firesInALaterLoop();
 }
 
 struct AppLeavingACallAfter
 {
     AppLeavingACallAfter()
     {
-        eacp::Threads::callAfter(eacp::Time::MS {50}, [] { fired = true; });
+        callAfter.schedule();
         eacp::Apps::quit();
     }
 
-    static inline auto fired = false;
+    static inline auto callAfter = LeftCallAfter {};
 };
 
 void forgetTheApp()
@@ -499,20 +489,20 @@ void forgetTheApp()
 bool appLeavesACallAfterThatFires()
 {
     forgetTheApp();
-    AppLeavingACallAfter::fired = false;
+    AppLeavingACallAfter::callAfter = LeftCallAfter {};
 
     eacp::Apps::run<AppLeavingACallAfter>();
 
-    runALaterLoop();
+    auto fired = AppLeavingACallAfter::callAfter.firesInALaterLoop();
     forgetTheApp();
-    return AppLeavingACallAfter::fired;
+    return fired;
 }
 
 auto tRunDropsPendingCallAfters =
     test("AppShutdown/runDropsTheCallAftersItLeft") = []
 {
     if (hasThreadsAndProcesses())
-        check(harnessOutput("callAfter") == "callAfter fired: no\n");
+        check(harnessOutput("callAfter") == "callAfter fired after run: no\n");
     else
         check(!runLeavesACallAfterThatFires());
 };
@@ -521,7 +511,7 @@ auto tRunTDropsPendingCallAfters =
     test("AppShutdown/runOfAnAppDropsTheCallAftersItLeft") = []
 {
     if (hasThreadsAndProcesses())
-        check(harnessOutput("appCallAfter") == "callAfter fired: no\n");
+        check(harnessOutput("appCallAfter") == "callAfter fired after run: no\n");
     else
         check(!appLeavesACallAfterThatFires());
 };
