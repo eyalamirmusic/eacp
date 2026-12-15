@@ -220,8 +220,16 @@ endif ()
 
 option(EACP_ENABLE_TESTS "Enable Tests for EACP" ${PROJECT_IS_TOP_LEVEL})
 
+# Nothing in eacp uses C++20 modules. Set here, not only in
+# eacp_default_setup(), so eacp's targets skip the scan when eacp is added as
+# a dependency too; a normal variable in eacp's directory never reaches the
+# project that adds it.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
 if (PROJECT_IS_TOP_LEVEL)
     eacp_default_setup()
+else ()
+    eacp_apply_apple_deployment_floor()
 endif ()
 
 set(CMAKE_CXX_STANDARD 20)

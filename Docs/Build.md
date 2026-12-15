@@ -562,7 +562,12 @@ included, so a project that fetches eacp reads them without running
 The deployment floors are macOS 11.0 and iOS 15.0, Xcode 27's simulator
 floor. `CMake/AppleSetup.cmake` claims `CMAKE_OSX_DEPLOYMENT_TARGET` only
 when nothing has filled it, so `-DCMAKE_OSX_DEPLOYMENT_TARGET=...` on the
-command line wins on both.
+command line wins on both. A project that adds eacp as a dependency and does
+not run `eacp_default_setup()` still gets the floor for eacp's own targets,
+from the first configure on: eacp sets it as a normal variable in its own
+directory, only when the project has named no target before adding eacp, and
+leaves the project's cache and its own targets alone. eacp's directory also
+turns `CMAKE_CXX_SCAN_FOR_MODULES` off for its own targets either way.
 
 iOS signing works the same way. `eacp_default_setup()` signs with
 `EACP_APPLE_DEVELOPMENT_TEAM` (a cache variable, eacp's own team by default,

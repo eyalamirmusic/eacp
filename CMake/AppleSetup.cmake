@@ -50,3 +50,19 @@ macro(eacp_setup_apple)
         endif ()
     endif ()
 endmacro()
+
+# eacp's floor for its own directory when it is added as a dependency, where
+# eacp_default_setup() does not run: a normal variable, so eacp's targets and
+# its configure-time reads see it from the first configure on, while the
+# project that adds eacp keeps its cache and its own targets' floor. A target
+# the project has already named, on the command line or before adding eacp,
+# is left as it is.
+macro(eacp_apply_apple_deployment_floor)
+    if (APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+        if (IOS)
+            set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0")
+        else ()
+            set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0")
+        endif ()
+    endif ()
+endmacro()
