@@ -40,6 +40,12 @@ constexpr auto defaultHeight = 600;
 constexpr auto readChunkSize = 64 * 1024;
 constexpr auto referenceDpi = 96.0;
 
+// An X server resets when its last client leaves (Xvfb or Xorg without
+// -noreset) and drops whoever connects meanwhile, which is what a helper that
+// is the only client meets right after the previous WebView's helper ended.
+constexpr auto displayOpenAttempts = 20;
+constexpr auto displayRetryMicroseconds = 100 * 1000;
+
 class Helper
 {
 public:
@@ -364,6 +370,20 @@ void writeFailure(int socket, const std::string& error)
     [[maybe_unused]] auto written =
         ::send(socket, frame.data(), frame.size(), MSG_NOSIGNAL);
 }
+
+bool openDisplay(int& argc, char**& argv)
+{
+    for (auto attempt = 0; attempt < displayOpenAttempts; ++attempt)
+    {
+        if (attempt > 0)
+            g_usleep(displayRetryMicroseconds);
+
+        if (gtk_init_check(&argc, &argv) != 0)
+            return true;
+    }
+
+    return false;
+}
 } // namespace
 } // namespace eacp::Graphics::WebEngine
 
@@ -391,7 +411,7 @@ int main(int argc, char** argv)
     // XEmbed is X11: the helper is an X client whatever the session is.
     gdk_set_allowed_backends("x11");
 
-    if (gtk_init_check(&argc, &argv) == 0)
+    if (!openDisplay(argc, argv))
     {
         writeFailure(socket, "the WebKit helper could not open an X11 display");
         return 1;
