@@ -2274,6 +2274,25 @@ The pipeline has to agree with what it draws into: `prepare(...)` takes a
 `pixelFormatFor(itsFormat)`. Neither backend takes a draw whose pipeline
 disagrees with its attachment.
 
+A pass clears to whatever colour it names, but D3D12 also wants to be told at
+creation what a render target will be cleared to (its optimised clear value),
+and reports every clear to anything else through the debug layer
+(`CLEARRENDERTARGETVIEW_MISMATCHINGCLEARVALUE`). That is
+`TextureDescriptor::clearColor`, opaque black by default like the pass's own
+`clearColor`, so a target cleared to black needs nothing; one always cleared
+to something else names it:
+
+```cpp
+auto texture = TextureDescriptor {};
+texture.renderTarget = true;
+texture.clearColor = sky;               // what its passes clear to
+```
+
+A clear to another colour still clears to it, off D3D12's fast path and with
+the warning. `clearDepth` and `clearStencil` say the same for the depth buffer.
+Metal, Vulkan and WebGPU have no such value and ignore all three.
+`ClearValueTests` checks it against the debug layer.
+
 ### Depth
 
 A target drawing a 3D scene needs a depth buffer, and asks for one on the same
@@ -2314,10 +2333,12 @@ auto pass = frame.beginPass(target, descriptor);
 
 `clearDepth` is read wherever a pass clears — `DepthAction::Clear` and `Keep`,
 the drawable, a texture target and a `depthTarget` alike — and ignored by
-`Resume`, as `clearStencil` is; it is a value in [0, 1]. D3D12 creates every
-depth buffer with 1 as its optimised clear, so a clear to 0 there is correct
-but off the fast-clear path, and the debug layer says so. `DepthClearTests`
-covers each kind of pass and the projection end to end.
+`Resume`, as `clearStencil` is; it is a value in [0, 1]. D3D12 creates a
+texture target's depth buffer with `TextureDescriptor::clearDepth` (1 unless
+it says otherwise) as its optimised clear, so a reversed-Z target sets it to 0
+too; a clear to another value is correct but off the fast-clear path, and the
+debug layer says so. The drawable's depth buffer is always created with 1.
+`DepthClearTests` covers each kind of pass and the projection end to end.
 
 One thing a reversed or infinite projection is not for is plane extraction:
 Gribb/Hartmann on it hands back a degenerate far plane, so a frustum cull keeps

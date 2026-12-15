@@ -149,6 +149,30 @@ bool isLevelZeroOfSliceZero(int level, int slice, int count)
     return level == 0 && slice == 0 && count == 1;
 }
 
+// TextureDescriptor::clearColor, clearDepth and clearStencil as the optimised
+// clear value a render target's resources are created with. Without one every
+// ClearRenderTargetView is reported as a mismatch by the debug layer.
+D3D12_CLEAR_VALUE colorClearValue(DXGI_FORMAT format, const Graphics::Color& color)
+{
+    D3D12_CLEAR_VALUE value = {};
+    value.Format = format;
+    value.Color[0] = color.r;
+    value.Color[1] = color.g;
+    value.Color[2] = color.b;
+    value.Color[3] = color.a;
+    return value;
+}
+
+D3D12_CLEAR_VALUE
+depthClearValue(DXGI_FORMAT format, float depth, unsigned char stencil)
+{
+    D3D12_CLEAR_VALUE value = {};
+    value.Format = format;
+    value.DepthStencil.Depth = depth;
+    value.DepthStencil.Stencil = stencil;
+    return value;
+}
+
 D3D12_CPU_DESCRIPTOR_HANDLE makeTargetView(
     D3D12TextureData& texture, bool depth, int level, int slice, int count)
 {
@@ -250,6 +274,8 @@ struct Texture::Native
         , width(descriptor.width)
         , height(descriptor.height)
         , format(descriptor.format)
+        , clearDepth(descriptor.clearDepth)
+        , clearStencil(descriptor.clearStencil)
     {
         if (!context.isValid())
             return;
@@ -333,12 +359,15 @@ struct Texture::Native
 
         data.state = initialState;
 
+        // Only a resource that can be an attachment may have one.
+        const auto clearValue = colorClearValue(desc.Format, descriptor.clearColor);
+
         if (FAILED(context.getDevice()->CreateCommittedResource(
                 &heap,
                 D3D12_HEAP_FLAG_NONE,
                 &desc,
                 initialState,
-                nullptr,
+                descriptor.renderTarget ? &clearValue : nullptr,
                 __uuidof(ID3D12Resource),
                 data.resource.put_void())))
             return;
@@ -779,10 +808,9 @@ struct Texture::Native
     //
     // It rests in RENDER_TARGET, as the drawable's MSAA target does, and the
     // resolve at the end of each pass steps it out to RESOLVE_SOURCE and back.
-    // The optimised clear value has to be there and has to agree with what
-    // beginPass clears to, which is nothing in particular - the pass names its
-    // own colour - so this takes black and accepts the mismatch warning a clear
-    // to another colour costs, exactly as the drawable's target does.
+    // The optimised clear value has to be there, and is the descriptor's
+    // clearColor like the single-sampled resource's: a pass clearing to another
+    // colour still clears to it, at the cost of a debug-layer warning.
     void createMultisampleTarget(const TextureDescriptor& descriptor)
     {
         D3D12_HEAP_PROPERTIES heap = {};
@@ -798,8 +826,7 @@ struct Texture::Native
         desc.SampleDesc.Count = static_cast<UINT>(data.sampleCount);
         desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
 
-        D3D12_CLEAR_VALUE clearValue = {};
-        clearValue.Format = desc.Format;
+        const auto clearValue = colorClearValue(desc.Format, descriptor.clearColor);
 
         if (FAILED(context.getDevice()->CreateCommittedResource(
                 &heap,
@@ -843,10 +870,10 @@ struct Texture::Native
     // and the one case where the state moves.
     //
     // The optimised clear value is not optional. D3D12 wants a resource that
-    // will be cleared to say so at creation, and 1.0 is the default
-    // RenderPassDescriptor::clearDepth; a pass clearing to another (0, for
-    // reversed Z) is still correct, off the fast clear and warned about by the
-    // debug layer, since a target does not know which it will get. It names the
+    // will be cleared to say so at creation, and TextureDescriptor::clearDepth
+    // and clearStencil say what to - by default 1.0 and 0, the defaults of
+    // RenderPassDescriptor; a pass clearing to another is still correct, off
+    // the fast clear and warned about by the debug layer. It names the
     // *attachment* format even where the resource is typeless, which is the
     // format the clear is actually performed in.
     void createDepthBuffer(bool withStencil, bool sampleable)
@@ -885,9 +912,8 @@ struct Texture::Native
         // DENY_SHADER_RESOURCE is not set either way, so this flag says nothing
         // by its absence; what makes the buffer readable is the typeless format
         // above and the SRV below.
-        D3D12_CLEAR_VALUE clearValue = {};
-        clearValue.Format = attachmentFormat;
-        clearValue.DepthStencil.Depth = 1.f;
+        const auto clearValue =
+            depthClearValue(attachmentFormat, clearDepth, clearStencil);
 
         if (FAILED(context.getDevice()->CreateCommittedResource(
                 &heap,
@@ -1012,9 +1038,8 @@ struct Texture::Native
         desc.SampleDesc.Count = 1;
         desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
 
-        D3D12_CLEAR_VALUE clearValue = {};
-        clearValue.Format = depthAttachmentFormat(withStencil);
-        clearValue.DepthStencil.Depth = 1.f;
+        const auto clearValue = depthClearValue(
+            depthAttachmentFormat(withStencil), clearDepth, clearStencil);
 
         return SUCCEEDED(context.getDevice()->CreateCommittedResource(
             &heap,
@@ -1336,6 +1361,10 @@ struct Texture::Native
     // leaves this at RGBA8Unorm, which is the four bytes those buffers always
     // carry.
     TextureFormat format = TextureFormat::RGBA8Unorm;
+
+    // The depth buffer's optimised clear value; see createDepthBuffer.
+    float clearDepth = 1.f;
+    unsigned char clearStencil = 0;
 
     TextureShape shape;
 
