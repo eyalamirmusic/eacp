@@ -11,6 +11,7 @@ nano_add_executable(GPUCodegenTests
             FunctionCodegenTests.cpp
             FxcOptionTests.cpp
             GroupReductionCodegenTests.cpp
+            IntegerVertexInputCodegenTests.cpp
             InterpolationCodegenTests.cpp
             OverrideCodegenTests.cpp
             PrecompiledD3D12Tests.cpp

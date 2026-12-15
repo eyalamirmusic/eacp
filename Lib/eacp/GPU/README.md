@@ -171,6 +171,35 @@ top two, all normalised; Metal has no integer form of it, so neither does eacp.
 `VertexFormatTests` draws every format into an RGBA32F target and reads each
 value back exactly.
 
+### Integer vertex attributes
+
+An integer field is a vertex input like any other, and reads as an integer in
+`define()`. `UInt8x4`, `UInt16x4` and `UInt32x4` (`Codegen/PackedVertex.h`)
+hold four unsigned components of one, two or four bytes, as `UByte4`, `UShort4`
+and `UInt4`, and each is a `UInt4` in the shader — what a skinned mesh's joint
+indices are stored in, glTF's `JOINTS_0` as `UNSIGNED_BYTE` or
+`UNSIGNED_SHORT`:
+
+```cpp
+struct SkinnedVertex
+{
+    float position[3];
+    GPU::UInt8x4 joints;      // 4 bytes, UInt4 in define()
+    GPU::UNorm8x4 weights;    // 4 bytes, Float4 in define()
+};
+
+// in define():
+auto joints = vertexInput(&SkinnedVertex::joints);
+auto firstJoint = joints.x();   // a UInt, ready to index with
+```
+
+The input is declared `uint4` in MSL and HLSL, `uvec4` in GLSL and
+`vec4<u32>` in WGSL, so the format and the declaration agree on every backend.
+Any field whose `ShaderValue` is an integer type without a `vertexFormat` of its
+own — a `UInt`, an `Int3`, a `UInt4` — is laid out as the 32-bit integer
+format of that shape. An integer attribute the fragment stage reads directly is
+carried across flat, as an integer varying always is.
+
 ### Naming the pipeline's state
 
 `prepare` also takes a `RenderPipelineDescriptor`, which is the form to reach for
@@ -276,7 +305,8 @@ other. `Tests/GPU/CullModeTests.cpp` is what fails if either drifts.
 - `UInt2/3/4` — the unsigned vectors, carrying that same set componentwise
   wherever the signed ones carry theirs, arithmetic wrapping at 2^32 rather than
   overflowing a sign, plus the crossings `toUInt` / `toInt` / `toFloat` and the
-  bitcasts `asUInt` / `asFloat`
+  bitcasts `asUInt` / `asFloat`. The integer types are vertex attributes too,
+  read whole rather than widened to float (see "Integer vertex attributes")
 - Every swizzle of up to four components, on all four families, as one node
 - The intrinsic set, spelled the way the languages underneath spell it —
   `rsqrt`, `atan2`, `mix` — rather than the way GLSL does, and taking a float

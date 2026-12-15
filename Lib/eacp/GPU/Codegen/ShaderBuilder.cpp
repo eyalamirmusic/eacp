@@ -1,27 +1,13 @@
 #include "ShaderBuilder.h"
 
 #include "../Pipeline/VertexLayout.h"
+#include "PackedVertex.h"
 #include "ShaderEmitter.h"
 
 namespace eacp::GPU
 {
 namespace
 {
-VertexFormat toVertexFormat(ValueType type)
-{
-    switch (type)
-    {
-        case ValueType::Float:
-            return VertexFormat::Float;
-        case ValueType::Float2:
-            return VertexFormat::Float2;
-        case ValueType::Float3:
-            return VertexFormat::Float3;
-        default:
-            return VertexFormat::Float4; // matrix/integer/bool are never attributes
-    }
-}
-
 VertexLayout buildVertexLayout(const ShaderGraph& graph)
 {
     auto layout = VertexLayout {};
