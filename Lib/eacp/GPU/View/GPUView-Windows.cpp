@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <unordered_set>
+#include <utility>
 
 // A GPUView is a UI view: it lives on the main thread, its swapchain is created
 // from Device::shared()'s command queue, and its frames render on that Device.
@@ -177,8 +178,18 @@ struct GPUView::Native : DeviceResourceHolder
 
     float drawableScale() const { return dpiScale() * renderScale; }
 
+    // A resize asked for while a frame is open (a window resized from inside
+    // render(), whose WM_SIZE arrives synchronously) waits for that frame to
+    // end: ResizeBuffers would replace the back buffer the open frame was
+    // given, and rewrite the render target view its passes bind.
     void updateSize()
     {
+        if (rendering)
+        {
+            sizePending = true;
+            return;
+        }
+
         if (!compositionDevice || device == nullptr)
             return;
 
@@ -562,6 +573,12 @@ struct GPUView::Native : DeviceResourceHolder
             draw(frame);
         }
 
+        if (std::exchange(sizePending, false))
+        {
+            updateSize();
+            view.repaint();
+        }
+
         checkDeviceRemoved();
         return true;
     }
@@ -632,6 +649,7 @@ struct GPUView::Native : DeviceResourceHolder
     // is, so nothing on this backend changes with it.
     bool readableDrawable = false;
     bool rendering = false;
+    bool sizePending = false;
     bool transparent = false;
     bool depthEnabled = false;
     bool stencilEnabled = false;
