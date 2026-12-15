@@ -11,6 +11,13 @@ on:
 env:
   EACP_SHADER_WARNINGS_AS_ERRORS: '1'
 
+# A new push to a pull request cancels the run it supersedes. A push to develop
+# or main gets a group of its own, so none of those is ever cancelled or left
+# pending behind another.
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     strategy:
@@ -66,6 +73,11 @@ jobs:
 
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+
+    # actions: write lets a develop push delete its lane's older caches.
+    permissions:
+      contents: read
+      actions: write
 
     # An expression that yields an empty string reads as unset everywhere these
     # are checked, so each of these is on exactly for the lanes named in it.
@@ -129,6 +141,28 @@ jobs:
           evict-old-files: job
           install: ${{ runner.os == 'Windows' && 'binary' || 'detect' }}
           save: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+
+      # Each develop push saves a new entry per lane and nothing removes the
+      # old ones, so the repository went past its 10 GB and the Actions cache
+      # started evicting. The cache is restored by now and the job's post step
+      # saves this run's, so keeping the newest one leaves two per lane. The
+      # pattern pins the lane's own prefix: linux-gcc never matches
+      # linux-webview-gcc. A failed prune never fails the lane.
+      - name: Prune this lane's older compiler caches
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_PREFIX: ccache-${{ matrix.cache-key }}-
+        run: |
+          gh cache list --repo "$GITHUB_REPOSITORY" --key "$CACHE_PREFIX" \
+            --ref refs/heads/develop --sort created_at --order desc --limit 100 \
+            --json id,key \
+            --jq '.[] | select(.key | test("^" + env.CACHE_PREFIX + "[0-9]{4}-")) | .id' \
+            | tail -n +2 | while read -r id; do
+              gh cache delete --repo "$GITHUB_REPOSITORY" "$id"
+            done
 
       # Everything a Linux build links or generates code with, on every Linux
       # lane: libwayland-client, xkbcommon and libdecor are linked and
@@ -349,6 +383,10 @@ jobs:
     runs-on: ubuntu-latest
     container: debian:sid
 
+    permissions:
+      contents: read
+      actions: write
+
     env:
       CCACHE_DEPEND: '1'
       EACP_HEADLESS: '1'
@@ -394,6 +432,26 @@ jobs:
           evict-old-files: job
           install: detect
           save: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+
+      # The build matrix's prune, with gh installed first: the container has
+      # none.
+      - name: Prune this lane's older compiler caches
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_PREFIX: ccache-linux-webview-gcc-
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get install -y --no-install-recommends gh
+          gh cache list --repo "$GITHUB_REPOSITORY" --key "$CACHE_PREFIX" \
+            --ref refs/heads/develop --sort created_at --order desc --limit 100 \
+            --json id,key \
+            --jq '.[] | select(.key | test("^" + env.CACHE_PREFIX + "[0-9]{4}-")) | .id' \
+            | tail -n +2 | while read -r id; do
+              gh cache delete --repo "$GITHUB_REPOSITORY" "$id"
+            done
 
       - name: Show WPE WebKit, the Vulkan device and the fonts
         run: |
@@ -444,15 +502,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      # A fresh simulator takes minutes to boot on the runner; it boots
-      # alongside the build.
-      - name: Boot a simulator
-        run: |
-          udid=$(xcrun simctl list devices available --json | jq -r \
-            '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
-          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
-          xcrun simctl boot "$udid"
-
       - name: Configure
         run: >
           cmake -G Xcode -B build
@@ -466,11 +515,17 @@ jobs:
       - name: Build
         run: cmake --build build --config RelWithDebInfo -- -sdk iphonesimulator
 
+      # The simulator boots here, after the build: booting it alongside the
+      # build stalled the Xcode generator's compiler checks behind
+      # CoreSimulator, and Configure went from under 2 minutes to 7-9.
       # simctl launch does not relay the app's exit code, so the step reads
       # NanoTest's summary line; a run that never exits hits the timeout.
       - name: Test Video in the simulator
         timeout-minutes: 20
         run: |
+          SIMULATOR_UDID=$(xcrun simctl list devices available --json | jq -r \
+            '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl boot "$SIMULATOR_UDID"
           xcrun simctl bootstatus "$SIMULATOR_UDID" -b
           xcrun simctl install "$SIMULATOR_UDID" \
             build/Tests/Video/RelWithDebInfo-iphonesimulator/VideoTests.app
@@ -528,6 +583,9 @@ jobs:
   build-web:
     name: Web Emscripten
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
     env:
       CCACHE_DEPEND: '1'
       CCACHE_COMPILERCHECK: string:emscripten-7.0.0
@@ -548,6 +606,23 @@ jobs:
           max-size: 1G
           evict-old-files: job
           save: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+
+      # The build matrix's prune.
+      - name: Prune this lane's older compiler caches
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_PREFIX: ccache-web-emscripten-
+        run: |
+          gh cache list --repo "$GITHUB_REPOSITORY" --key "$CACHE_PREFIX" \
+            --ref refs/heads/develop --sort created_at --order desc --limit 100 \
+            --json id,key \
+            --jq '.[] | select(.key | test("^" + env.CACHE_PREFIX + "[0-9]{4}-")) | .id' \
+            | tail -n +2 | while read -r id; do
+              gh cache delete --repo "$GITHUB_REPOSITORY" "$id"
+            done
 
       # The suites link JSPI for their nested pump, which node has unflagged
       # from 25; emsdk's own node is 24 and the image's older still, so the
