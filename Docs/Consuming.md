@@ -117,6 +117,8 @@ target_link_libraries(my-app-core PUBLIC eacp-core)
 set_default_target_setting(my-app-core)
 ```
 
+Its `Greeting.h` declares `std::string MyApp::greeting(std::string_view name)`,
+which the app and the test below call.
 `set_default_target_setting` gives the target eacp's warning level and LTO in
 Release (and on Apple, for an app, eacp's `Info.plist` template); the
 library targets are named `eacp-<module>`: `eacp-core`, `eacp-network`,
