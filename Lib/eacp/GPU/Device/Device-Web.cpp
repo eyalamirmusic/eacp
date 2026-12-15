@@ -149,6 +149,11 @@ int Device::maxTextureSlots() const
     return std::min(RenderPass::maxStageTextureSlots, static_cast<int>(perStage));
 }
 
+int Device::maxSamplerSlots() const
+{
+    return maxTextureSlots();
+}
+
 bool Device::supportsVertexTextures() const
 {
     return isValid();

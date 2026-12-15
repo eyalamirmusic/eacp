@@ -675,7 +675,7 @@ auto tFragment = test("Float16Codegen/aFragmentComputesInHalves") = []
     checkAll(sources.hlsl,
              {"float2 eacpRoundHalf(float2 x)",
               "eacpRoundHalf(float2(input.v0))",
-              "StructuredBuffer<uint> buffer0 : register(t8);"});
+              "StructuredBuffer<uint> buffer0 : register(t16);"});
     checkAll(
         sources.glsl,
         {"layout(location = 0) out vec2 vary0;", "f16vec2(vary0) * buffer0[0u]"});

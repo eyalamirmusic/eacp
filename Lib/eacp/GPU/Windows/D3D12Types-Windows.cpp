@@ -220,16 +220,16 @@ void bindComputeRootState(D3D12Context& context, ID3D12GraphicsCommandList* list
     // Resource Binding Tier 1 hardware requires every descriptor table the root
     // signature declares to be populated before a dispatch, even the ones the
     // kernel never touches - an unset table drops the dispatch rather than
-    // failing loudly. The signature is shared and declares maxTextureSlots of
-    // each; setInputTexture / setOutputTexture overwrite the slots that carry a
-    // real texture. Same rule, and the same fix, as the render path's.
+    // failing loudly. The signature is shared and declares maxComputeTextureSlots
+    // of each; setInputTexture / setOutputTexture overwrite the slots that carry
+    // a real texture. Same rule, and the same fix, as the render path's.
     const auto nullSrv = context.getNullTextureDescriptor();
     const auto nullUav = context.getNullTextureUAVDescriptor();
 
     if (nullSrv.ptr == 0 || nullUav.ptr == 0)
         return;
 
-    for (auto slot = 0; slot < maxTextureSlots; ++slot)
+    for (auto slot = 0; slot < maxComputeTextureSlots; ++slot)
     {
         list->SetComputeRootDescriptorTable(computeTextureSRVParam(slot), nullSrv);
         list->SetComputeRootDescriptorTable(computeTextureUAVParam(slot), nullUav);
@@ -240,7 +240,7 @@ void bindComputeRootState(D3D12Context& context, ID3D12GraphicsCommandList* list
     if (!hasSamplerTables() || nullSampler.ptr == 0)
         return;
 
-    for (auto slot = 0; slot < maxTextureSlots; ++slot)
+    for (auto slot = 0; slot < maxComputeTextureSlots; ++slot)
         list->SetComputeRootDescriptorTable(computeSamplerParam(slot), nullSampler);
 }
 

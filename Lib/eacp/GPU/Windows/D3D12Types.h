@@ -31,11 +31,24 @@ constexpr int maxBufferSlots = ComputePass::portableBufferSlots;
 // maxTextureSlots is in Codegen/ShaderBindings.h: the shader emitter needs the
 // same ceiling, and it has no business including a D3D12 header to read it.
 
+// The slots with a per-bind sampler table. Shader model 5.0 has sixteen sampler
+// registers per stage, s0..s15; the static TextureSampling samplers hold the
+// low ones and the per-bind samplers the rest, so a slot past these has no
+// register for its sampler and binds through its static one alone.
+constexpr int shaderModelSamplerRegisters = 16;
+constexpr int samplerTableSlots =
+    shaderModelSamplerRegisters - RenderPass::samplerRegisterBase;
+
+static_assert(samplerTableSlots <= maxTextureSlots
+                  && maxComputeTextureSlots <= samplerTableSlots,
+              "a kernel's every texture slot must have a per-bind sampler");
+
 // Render root signature parameter layout: root CBVs per stage, then one
-// single-descriptor table per texture slot (SRV, then sampler — tables cannot
-// mix heap types), then per-stage root SRVs for the storage buffers a shader
-// subscripts. Single-descriptor tables let each texture bind its persistent
-// heap slot directly, with no per-frame descriptor copying.
+// single-descriptor SRV table per texture slot, then per-stage root SRVs for
+// the storage buffers a shader subscripts, then a single-descriptor sampler
+// table per slot below samplerTableSlots (tables cannot mix heap types).
+// Single-descriptor tables let each texture bind its persistent heap slot
+// directly, with no per-frame descriptor copying.
 inline UINT renderVertexCBVParam(int slot)
 {
     return static_cast<UINT>(slot);
@@ -75,9 +88,9 @@ inline UINT renderBufferRegister(int slot)
     return static_cast<UINT>(RenderPass::bufferRegisterBase + slot);
 }
 
-// The per-bind sampler tables come last, one per texture slot, so that a root
-// signature built without them - the static-sampler fallback, see
-// DriverQuirks::samplerTablesIgnoreOffset - keeps every other index. The
+// The per-bind sampler tables come last, one per slot below samplerTableSlots,
+// so that a root signature built without them - the static-sampler fallback,
+// see DriverQuirks::samplerTablesIgnoreOffset - keeps every other index. The
 // TextureSampling samplers are static samplers at s0.., never a table; see
 // TextureSampling.
 inline UINT renderSamplerParam(int slot)
@@ -87,7 +100,18 @@ inline UINT renderSamplerParam(int slot)
 }
 
 constexpr int renderParamCount =
-    2 * maxUniformSlots + maxTextureSlots + 2 * maxBufferSlots + maxTextureSlots;
+    2 * maxUniformSlots + maxTextureSlots + 2 * maxBufferSlots + samplerTableSlots;
+
+// A root signature holds 64 DWORDs: a root descriptor costs two and a table
+// one. Four root CBVs, sixteen root SRVs, sixteen SRV tables and eight sampler
+// tables fill it exactly.
+constexpr int rootSignatureDwords = 64;
+constexpr int rootDescriptorDwords = 2;
+
+static_assert(rootDescriptorDwords * (2 * maxUniformSlots + 2 * maxBufferSlots)
+                      + maxTextureSlots + samplerTableSlots
+                  <= rootSignatureDwords,
+              "the render root signature must fit in 64 DWORDs");
 
 static_assert(samplingConfigurations <= RenderPass::samplerRegisterBase,
               "per-bind sampler registers must start above the static samplers");
@@ -123,18 +147,23 @@ inline UINT computeTextureSRVParam(int slot)
 }
 inline UINT computeTextureUAVParam(int slot)
 {
-    return static_cast<UINT>(maxUniformSlots + 2 * maxBufferSlots + maxTextureSlots
-                             + slot);
+    return static_cast<UINT>(maxUniformSlots + 2 * maxBufferSlots
+                             + maxComputeTextureSlots + slot);
 }
 
 inline UINT computeSamplerParam(int slot)
 {
     return static_cast<UINT>(maxUniformSlots + 2 * maxBufferSlots
-                             + 2 * maxTextureSlots + slot);
+                             + 2 * maxComputeTextureSlots + slot);
 }
 
 constexpr int computeParamCount =
-    maxUniformSlots + 2 * maxBufferSlots + 3 * maxTextureSlots;
+    maxUniformSlots + 2 * maxBufferSlots + 3 * maxComputeTextureSlots;
+
+static_assert(rootDescriptorDwords * (maxUniformSlots + 2 * maxBufferSlots)
+                      + 3 * maxComputeTextureSlots
+                  <= rootSignatureDwords,
+              "the compute root signature must fit in 64 DWORDs");
 
 // Whether the root signatures carry the per-bind sampler tables above.
 bool hasSamplerTables();

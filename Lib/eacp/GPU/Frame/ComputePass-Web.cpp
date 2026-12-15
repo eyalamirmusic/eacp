@@ -55,7 +55,7 @@ struct ComputePass::Native
                      bool filtering,
                      bool filterable = true)
     {
-        if (!isSlot(slot, maxTextureSlots) || view == nullptr)
+        if (!isSlot(slot, maxComputeTextureSlots) || view == nullptr)
             return;
 
         bindings.bindView(webgpuTextureBinding(slot), view, filterable);
@@ -279,7 +279,7 @@ void ComputePass::setInputTexture(const Texture& texture,
 
 void ComputePass::setSampler(const Sampler& sampler, int slot)
 {
-    if (!impl->isSlot(slot, maxTextureSlots) || !sampler.isValid())
+    if (!impl->isSlot(slot, maxComputeTextureSlots) || !sampler.isValid())
         return;
 
     auto native = wgpu::Sampler {static_cast<WGPUSampler>(sampler.nativeSampler())};
@@ -314,7 +314,7 @@ void ComputePass::setOutputTextureLevel(const Texture& texture, int slot, int le
 {
     auto* data = textureDataOf(texture);
 
-    if (!impl->isSlot(slot, maxTextureSlots) || data == nullptr
+    if (!impl->isSlot(slot, maxComputeTextureSlots) || data == nullptr
         || !data->computeWrite || level < 0 || level >= data->mipLevels)
         return;
 

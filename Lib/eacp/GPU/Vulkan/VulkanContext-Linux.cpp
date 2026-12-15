@@ -1190,7 +1190,7 @@ PipelineLayouts makeComputeLayouts(VkDevice device,
         addBinding(vulkanComputeBufferBinding(slot),
                    VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
 
-    for (auto slot = 0; slot < maxTextureSlots; ++slot)
+    for (auto slot = 0; slot < maxComputeTextureSlots; ++slot)
         if (textures.has(slot))
             addBinding(vulkanComputeTextureBinding(slot), textures.typeAt(slot));
 
@@ -2032,11 +2032,14 @@ VkDescriptorSet VulkanContext::allocateDescriptorSet(CommandContext& commands,
          vulkanSetsPerDescriptorPool
              * static_cast<std::uint32_t>(RenderPass::maxStageTextureSlots)},
         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-         vulkanSetsPerDescriptorPool * static_cast<std::uint32_t>(maxTextureSlots)},
+         vulkanSetsPerDescriptorPool
+             * static_cast<std::uint32_t>(maxComputeTextureSlots)},
         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
-         vulkanSetsPerDescriptorPool * static_cast<std::uint32_t>(maxTextureSlots)},
+         vulkanSetsPerDescriptorPool
+             * static_cast<std::uint32_t>(maxComputeTextureSlots)},
         {VK_DESCRIPTOR_TYPE_SAMPLER,
-         vulkanSetsPerDescriptorPool * static_cast<std::uint32_t>(maxTextureSlots)},
+         vulkanSetsPerDescriptorPool
+             * static_cast<std::uint32_t>(maxComputeTextureSlots)},
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, vulkanSetsPerDescriptorPool}};
 
     VkDescriptorPoolCreateInfo info = {};

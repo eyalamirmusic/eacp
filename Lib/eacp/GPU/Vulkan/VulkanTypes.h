@@ -16,7 +16,6 @@ namespace eacp::GPU
 {
 class Sampler;
 
-
 // One: the GLSL emitter writes exactly one uniform block.
 constexpr int maxUniformSlots = 1;
 
@@ -38,7 +37,7 @@ int vulkanTextureSlots(const VkPhysicalDeviceLimits& limits);
 int vulkanTextureSlots();
 
 static_assert(vulkanComputeUniformBinding
-                  == ComputePass::textureRegisterBase + maxTextureSlots,
+                  == ComputePass::textureRegisterBase + maxComputeTextureSlots,
               "the compute uniform block must sit above every texture binding");
 
 struct VulkanBufferData

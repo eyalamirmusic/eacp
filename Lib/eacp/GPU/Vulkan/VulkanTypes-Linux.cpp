@@ -103,7 +103,7 @@ int vulkanTextureSlots(const VkPhysicalDeviceLimits& limits)
                   limits.maxPerStageDescriptorSampledImages,
                   static_cast<std::uint32_t>(RenderPass::maxStageTextureSlots)});
 
-    return std::max(static_cast<int>(limit), maxTextureSlots);
+    return static_cast<int>(limit);
 }
 
 int vulkanTextureSlots()

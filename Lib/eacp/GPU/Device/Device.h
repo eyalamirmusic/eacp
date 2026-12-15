@@ -302,16 +302,22 @@ public:
     // answers whether anything passed.
     bool supportsOcclusionSampleCounts() const;
 
-    // How many texture slots a render stage may bind on this device, each with
-    // its per-bind sampler: RenderPass::maxStageTextureSlots (16) on Metal,
-    // whose sixteen sampler indices are the ceiling though it has 31 texture
-    // ones; the same on Vulkan, clamped to the device's per-stage sampler and
-    // sampled-image limits (which the spec puts at 16 or more); and eight on
-    // D3D12, whose texture registers stop under the storage buffers at t8 and
-    // whose root signature has no room for more tables. A bind at a slot at or
-    // past it is dropped. The codegen layer and compute keep to eight
+    // How many texture slots a render stage may bind on this device:
+    // RenderPass::maxStageTextureSlots (16) on every backend - Metal's sixteen
+    // sampler indices, Vulkan's sixteen combined image samplers (the spec's
+    // floor for both per-stage limits), D3D12's t0..t15 and WebGPU's default
+    // per-stage limits, which a device reporting less clamps. A bind at a slot
+    // at or past it is dropped. Compute keeps to maxComputeTextureSlots (8)
     // everywhere. An invalid Device answers zero.
     int maxTextureSlots() const;
+
+    // How many of those slots also take a per-bind Sampler: all of them but on
+    // D3D12, where shader model 5.0's sixteen sampler registers hold the eight
+    // static TextureSampling samplers at s0..s7 and the per-bind samplers of
+    // slots 0 to 7 at s8..s15. A sampler bound at a slot at or past it is
+    // dropped and the texture there samples through its declared
+    // TextureSampling. An invalid Device answers zero.
+    int maxSamplerSlots() const;
 
     // Whether RenderPass::setVertexTexture and setVertexDepthTexture reach a
     // vertex shader. True on every backend with a device.
