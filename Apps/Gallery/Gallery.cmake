@@ -171,19 +171,28 @@ function(eacp_gallery_module_library out_var gallery module)
     set(${out_var} ${library} PARENT_SCOPE)
 endfunction()
 
-# A gallery demo's PLIST pairs, kept for eacp_finish_galleries to give the
+# A gallery demo's PLIST entries, kept for eacp_finish_galleries to give the
 # gallery: each key once, whichever demo gave it, and a second demo giving it
-# another value is an error, since the one executable can have only one.
-function(eacp_gallery_add_plist_entries gallery demo)
-    set(pairs "${ARGN}")
+# another value is an error, since the one executable can have only one. What
+# is kept is each value's plist element, so ARRAY and INTEGER count in the
+# comparison. The entries come as the name of the list holding them, as
+# eacp_plist_parse_entries takes them.
+function(eacp_gallery_add_plist_entries gallery demo list_var)
+    if ("${${list_var}}" STREQUAL "")
+        return()
+    endif ()
 
-    while (NOT "${pairs}" STREQUAL "")
-        list(POP_FRONT pairs key value)
+    eacp_plist_parse_entries(plist "eacp_add_demo(${demo}): PLIST" ${list_var})
+    math(EXPR last "${plist_COUNT} - 1")
+
+    foreach (n RANGE ${last})
+        set(key "${plist_KEY_${n}}")
+        set(element "${plist_XML_${n}}")
         set(property EACP_GALLERY_${gallery}_PLIST_${key})
         get_property(known GLOBAL PROPERTY ${property} SET)
 
         if (NOT known)
-            set_property(GLOBAL PROPERTY ${property} "${value}")
+            set_property(GLOBAL PROPERTY ${property} "${element}")
             set_property(GLOBAL PROPERTY ${property}_DEMO ${demo})
             set_property(GLOBAL APPEND PROPERTY EACP_GALLERY_${gallery}_PLIST_KEYS
                     ${key})
@@ -192,30 +201,32 @@ function(eacp_gallery_add_plist_entries gallery demo)
 
         get_property(existing GLOBAL PROPERTY ${property})
 
-        if (NOT existing STREQUAL value)
+        if (NOT existing STREQUAL element)
             get_property(owner GLOBAL PROPERTY ${property}_DEMO)
+            string(REGEX REPLACE "[\n\t]" "" element "${element}")
+            string(REGEX REPLACE "[\n\t]" "" existing "${existing}")
             message(FATAL_ERROR "eacp_add_demo(${demo}): PLIST ${key} is "
-                    "'${value}', but ${owner} gave ${gallery} '${existing}'")
+                    "${element}, but ${owner} gave ${gallery} ${existing}")
         endif ()
-    endwhile ()
+    endforeach ()
 endfunction()
 
-# The PLIST pairs every demo of <gallery> gave, on its executable.
+# The PLIST entries every demo of <gallery> gave, on its executable.
 function(eacp_apply_gallery_plist gallery)
     get_property(keys GLOBAL PROPERTY EACP_GALLERY_${gallery}_PLIST_KEYS)
 
-    if (NOT keys)
+    if (NOT keys OR NOT APPLE)
         return()
     endif ()
 
-    set(pairs "")
+    set(entries "")
 
     foreach (key IN LISTS keys)
-        get_property(value GLOBAL PROPERTY EACP_GALLERY_${gallery}_PLIST_${key})
-        list(APPEND pairs ${key} "${value}")
+        get_property(element GLOBAL PROPERTY EACP_GALLERY_${gallery}_PLIST_${key})
+        string(APPEND entries "\t<key>${key}</key>\n\t${element}\n")
     endforeach ()
 
-    eacp_add_plist_entries(${gallery} ${pairs})
+    eacp_append_plist_xml(${gallery} "${entries}")
 endfunction()
 
 # A gallery demo's SHADERS, kept for one eacp_add_precompiled_shaders call on
@@ -247,8 +258,9 @@ endfunction()
 #               [WEB_THREADS] [MODULE <module>] [LINKS <targets>...]
 #               [SHADERS <shader TUs>...] [DESCRIPTION <text>] [ICON <png>]
 #               [DISPLAY_NAME <name>]
-#               [BUNDLE_ID <id>] [ORIENTATION portrait|landscape]
-#               [PERMISSIONS <name>...] [PLIST <key> <value>...])
+#               [BUNDLE_ID <id>] [ORIENTATION <orientation>...]
+#               [PERMISSIONS <name>...]
+#               [PLIST <key> [ARRAY] [INTEGER] <value>...])
 #
 # Adds <demo>, whose sources define EACP_DEMO(<demo>), to the gallery, under
 # MODULE: the calling directory's name unless given, which is what the launcher
@@ -279,9 +291,10 @@ endfunction()
 # app's on iOS, else its gallery's, gathered from every demo in it, where two
 # demos may give the same key only with the same value.
 function(eacp_add_demo demo)
-    cmake_parse_arguments(DEMO "CONSOLE;NESTED_PUMP;X11;WEB_THREADS"
-            "MODULE;DESCRIPTION;ICON;DISPLAY_NAME;BUNDLE_ID;ORIENTATION"
-            "SOURCES;LINKS;SHADERS;PLIST;PERMISSIONS" ${ARGN})
+    # PARSE_ARGV keeps a quoted list in PLIST one value, as an array.
+    cmake_parse_arguments(PARSE_ARGV 1 DEMO "CONSOLE;NESTED_PUMP;X11;WEB_THREADS"
+            "MODULE;DESCRIPTION;ICON;DISPLAY_NAME;BUNDLE_ID"
+            "SOURCES;LINKS;SHADERS;PLIST;PERMISSIONS;ORIENTATION")
 
     if (NOT DEMO_SOURCES)
         message(FATAL_ERROR "eacp_add_demo(${demo}): SOURCES is required")
@@ -290,13 +303,6 @@ function(eacp_add_demo demo)
     if (DEMO_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "eacp_add_demo(${demo}): unknown arguments "
                 "${DEMO_UNPARSED_ARGUMENTS}")
-    endif ()
-
-    list(LENGTH DEMO_PLIST plist_count)
-    math(EXPR plist_remainder "${plist_count} % 2")
-
-    if (plist_remainder)
-        message(FATAL_ERROR "eacp_add_demo(${demo}): PLIST expects key value pairs")
     endif ()
 
     get_property(taken GLOBAL PROPERTY EACP_DEMO_${demo}_MODULE SET)
@@ -336,15 +342,17 @@ function(eacp_add_demo demo)
 
         set(identity "")
 
-        foreach (key DESCRIPTION ICON DISPLAY_NAME BUNDLE_ID ORIENTATION)
+        foreach (key DESCRIPTION ICON DISPLAY_NAME BUNDLE_ID)
             if (DEMO_${key})
                 list(APPEND identity ${key} "${DEMO_${key}}")
             endif ()
         endforeach ()
 
-        if (DEMO_PERMISSIONS)
-            list(APPEND identity PERMISSIONS ${DEMO_PERMISSIONS})
-        endif ()
+        foreach (key ORIENTATION PERMISSIONS)
+            if (DEMO_${key})
+                list(APPEND identity ${key} ${DEMO_${key}})
+            endif ()
+        endforeach ()
 
         eacp_add_app(${demo} ${DEMO_SOURCES} "${main}" ${flags} ${identity})
         target_link_libraries(${demo} PRIVATE eacp-gallery ${DEMO_LINKS})
@@ -361,7 +369,7 @@ function(eacp_add_demo demo)
         return()
     endif ()
 
-    eacp_gallery_add_plist_entries(${gallery} ${demo} ${DEMO_PLIST})
+    eacp_gallery_add_plist_entries(${gallery} ${demo} DEMO_PLIST)
     eacp_gallery_module_library(library ${gallery} "${DEMO_MODULE}")
     target_sources(${library} PRIVATE ${DEMO_SOURCES})
     target_link_libraries(${library} PUBLIC ${DEMO_LINKS})

@@ -504,22 +504,57 @@ a project that fetches eacp has as well:
 - `eacp_set_gui_subsystem(target)` — a windowed app on Windows, and the app's
   name and version stamped into the binary.
 - `eacp_set_app_icon(target IMAGE ...)` — the at-rest icon.
-- `eacp_add_plist_entries(target key value ...)` — keys added to the
-  template's plist, for the usage description macOS wants before it grants
-  the camera or the microphone, or `LSUIElement` for a menu-bar app. `TRUE`
-  and `FALSE` become booleans, anything else a string. Calls accumulate, and
-  may come before or after `set_default_target_setting`.
+- `eacp_add_plist_entries(target key [ARRAY] [INTEGER] value ...)` — keys
+  added to the template's plist, for the usage description macOS wants before
+  it grants the camera or the microphone, or `LSUIElement` for a menu-bar app.
+  `TRUE` and `FALSE` become booleans, a list of more than one item an array of
+  strings, anything else a string. `ARRAY` between the key and the value makes
+  it an array however many items it has, so one item stays an array
+  (`UIBackgroundModes ARRAY audio`); `INTEGER` makes it an integer, or with a
+  list or `ARRAY` an array of integers, and an item that is not a whole number
+  is a configure error. A string that is the word `ARRAY` or `INTEGER` cannot
+  be given. Calls accumulate, and may come before or after
+  `set_default_target_setting`.
 
 ```cmake
 eacp_add_plist_entries(MyApp
         NSMicrophoneUsageDescription "MyApp listens to transcribe what it hears."
-        LSUIElement TRUE)
+        LSUIElement TRUE
+        UIBackgroundModes ARRAY audio  # <array><string>audio</string></array>
+        UIDeviceFamily INTEGER "1;2"   # <array><integer>1</integer>...
+        MyBuildNumber INTEGER 42)      # <integer>42</integer>
+```
+
+`eacp_add_app`'s `ORIENTATION`, `IPAD_ORIENTATION` and `DEVICE_FAMILY` write
+the iOS keys that come up in every app (`CMake/TargetSetup.cmake`):
+
+- `ORIENTATION <orientation>...` — `UISupportedInterfaceOrientations`, and
+  Android's `screenOrientation`: any of `portrait`, `portrait-upside-down`,
+  `landscape` (either way up) and `all`. `ORIENTATION portrait landscape` is
+  every orientation but upside down. Unset, the device rotates the app.
+- `IPAD_ORIENTATION <orientation>...` — the same words, for
+  `UISupportedInterfaceOrientations~ipad`. An iPad takes `ORIENTATION`'s
+  without it, and an iPad app that allows multitasking has to list all four
+  (`IPAD_ORIENTATION all`). iOS only.
+- `DEVICE_FAMILY iphone|ipad...` — `UIDeviceFamily` (iPhone 1, iPad 2, as
+  integers), which a Ninja build has no other way to set, and Xcode's
+  `TARGETED_DEVICE_FAMILY` to match. Unset, iPhone only. iOS only.
+
+```cmake
+eacp_add_app(MyApp Main.cpp
+        ORIENTATION portrait landscape
+        IPAD_ORIENTATION all
+        DEVICE_FAMILY iphone ipad)
 ```
 
 The generated template lands in the target's binary directory as
-`<target>-Info.plist.in`. An app that needs more than key-value entries sets
+`<target>-Info.plist.in`. `eacp_append_plist_xml(target xml)` appends raw
+`<key>`/value XML to it, for a value neither function can express (a
+dictionary or a date). An app that needs more than that sets
 `MACOSX_BUNDLE_INFO_PLIST` to a template of its own, which
-`set_default_target_setting` leaves alone. The template paths are
+`set_default_target_setting` leaves alone. `Tests/AppleSetup` reads every
+kind of entry back from a fixture app's template on macOS and on iOS. The
+template paths are
 `EACP_MACOS_PLIST` and `EACP_IOS_PLIST`, published when `TargetSetup` is
 included, so a project that fetches eacp reads them without running
 `eacp_default_setup()`.
@@ -557,7 +592,7 @@ the code the demos share is `eacp-gallery` (`Apps/Gallery`), which nothing in
 - `eacp_add_demo(<demo> SOURCES ... [CONSOLE] [NESTED_PUMP] [X11]
   [WEB_THREADS] [MODULE ...] [LINKS ...] [SHADERS ...] [DESCRIPTION ...] [ICON ...]
   [DISPLAY_NAME ...] [BUNDLE_ID ...] [ORIENTATION ...] [PERMISSIONS ...]
-  [PLIST <key> <value>...])` — adds a demo, called in the module's own directory and
+  [PLIST <key> [ARRAY] [INTEGER] <value>...])` — adds a demo, called in the module's own directory and
   gated there on the capability variables. `MODULE`, the directory's name
   unless given, is what the launcher groups it under. `CONSOLE` says it prints
   rather than opens a window, and `NESTED_PUMP` that it blocks in its body
@@ -584,10 +619,11 @@ the code the demos share is `eacp-gallery` (`Apps/Gallery`), which nothing in
   `Apps/WebView` and `Apps/Mixed` demo passes it; elsewhere it means nothing.
   `ICON`, `DISPLAY_NAME`, `BUNDLE_ID`, `ORIENTATION` and `PERMISSIONS` are the
   app's on Android and iOS (`eacp_add_app`'s), where every demo is an app of
-  its own; a gallery ignores them. `PLIST` pairs are Info.plist entries
-  (`eacp_add_plist_entries`): the demo's own app's on iOS, or else its
-  gallery's, gathered from all its demos, where two demos may give one key
-  only with the same value (a different one is a configure error).
+  its own; a gallery ignores them. `PLIST` entries are Info.plist entries
+  (`eacp_add_plist_entries`, `ARRAY` and `INTEGER` included): the demo's own
+  app's on iOS, or else its gallery's, gathered from all its demos, where two
+  demos may give one key only with the same value and type (a different one
+  is a configure error).
 - `eacp_demo_target(<out_var> <demo>)` — the target a demo's sources are
   compiled in, its module's library or its own app on Android and iOS, for
   what it adds beyond those arguments (`res_embed_add`).

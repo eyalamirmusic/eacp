@@ -125,7 +125,10 @@ is logged and answered unanswered.
 `eacp_add_app` builds an example as an
 executable, or on Android as the shared library NativeActivity loads, with
 `BUNDLE_ID`, `DISPLAY_NAME`, `VERSION`, `VERSION_CODE`, `ICON`,
-`ORIENTATION` (`portrait` or `landscape`, applied on iOS and Android),
+`ORIENTATION` (any of `portrait`, `portrait-upside-down`, `landscape` and
+`all`, applied on iOS and Android: `portrait` alone is `portrait`, with
+`portrait-upside-down` `sensorPortrait`, `landscape` alone `sensorLandscape`,
+`all` `fullSensor`, and any other mix `unspecified`),
 `PERMISSIONS` (Android's manifest permissions) and `DESCRIPTION` (one line,
 the target's `EACP_APP_DESCRIPTION`, which the web page and gallery show); on the web
 it is also the app's `eacp_web_executable`, given `NESTED_PUMP`, `CONSOLE`
