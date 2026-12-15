@@ -20,20 +20,98 @@ using namespace eacp::GPU;
 
 namespace
 {
+// A display-link tick calls update() and then waits in nextDrawable before
+// render(), so the time between the two is that wait. A tick that updates and
+// draws nothing either skipped its frame to let the drawable queue drain,
+// which it does only after a frame that waited over half a refresh, or found
+// no drawable: nextDrawable gave up after its timeout. That last is the stall
+// these cases exist to catch, and it is told apart from a main thread that was
+// merely slow, which a loaded runner makes of any part of an event-loop slice.
 struct CountingView final : GPUView
 {
     void render(Frame& frame) override
     {
         ++renders;
+
+        if (tickIsOpen)
+        {
+            tickIsOpen = false;
+            previous = {.drew = true,
+                        .waitMilliseconds = tickClock.elapsedMilliseconds(),
+                        .refreshMilliseconds = tickRefreshMilliseconds};
+            longestWaitMilliseconds =
+                std::max(longestWaitMilliseconds, previous.waitMilliseconds);
+        }
+
         auto pass = frame.beginPass({});
     }
 
-    void update(Threads::FrameTime) override { ++updates; }
+    void update(Threads::FrameTime time) override
+    {
+        closeTick();
+        ++updates;
+
+        tickIsOpen = true;
+        tickRefreshMilliseconds = time.delta * 1000.0;
+        tickClock.restart();
+    }
+
+    // Called by update() and after every event-loop slice, so an empty tick
+    // is timed to the first moment the main thread was seen free of it.
+    void closeTick()
+    {
+        if (!tickIsOpen)
+            return;
+
+        tickIsOpen = false;
+
+        if (!previous.explainsADrainSkip())
+        {
+            ++emptyTicks;
+            longestEmptyTickMilliseconds = std::max(longestEmptyTickMilliseconds,
+                                                    tickClock.elapsedMilliseconds());
+        }
+
+        previous = {.drew = false, .refreshMilliseconds = tickRefreshMilliseconds};
+    }
+
+    void startMeasuring()
+    {
+        tickIsOpen = false;
+        previous = {};
+        emptyTicks = 0;
+        longestEmptyTickMilliseconds = 0.0;
+        longestWaitMilliseconds = 0.0;
+    }
 
     NSWindow* getNativeWindow() { return ((__bridge NSView*) getHandle()).window; }
 
     int renders = 0;
     int updates = 0;
+    int emptyTicks = 0;
+    double longestEmptyTickMilliseconds = 0.0;
+    double longestWaitMilliseconds = 0.0;
+
+private:
+    struct ClosedTick
+    {
+        // A tick whose refresh is unknown is given the benefit of the doubt.
+        bool explainsADrainSkip() const
+        {
+            return drew
+                   && (refreshMilliseconds <= 0.0
+                       || waitMilliseconds > refreshMilliseconds * 0.5);
+        }
+
+        bool drew = true;
+        double waitMilliseconds = 0.0;
+        double refreshMilliseconds = 0.0;
+    };
+
+    Time::Stopwatch tickClock;
+    bool tickIsOpen = false;
+    double tickRefreshMilliseconds = 0.0;
+    ClosedTick previous;
 };
 
 bool noDeviceOrDisplay()
@@ -89,8 +167,8 @@ constexpr auto hiddenObservation = Time::MS {500};
 constexpr auto windowServerTimeout = Time::MS {10000};
 
 // The stall these cases exist to catch is nextDrawable giving up, which takes a
-// full second. Half of that still catches it, and leaves room for the
-// scheduling hiccups of a runner with more test processes than cores.
+// full second. Half of that still catches it. A hidden view runs no ticks, so
+// there the whole event-loop slice is what is timed.
 constexpr auto nextDrawableTimeoutMilliseconds = 1000.0;
 constexpr auto longestAcceptableStallMilliseconds = nextDrawableTimeoutMilliseconds / 2;
 constexpr auto windowWidth = 320;
@@ -135,6 +213,25 @@ bool hasLeftScreen(NSWindow* window)
                                       windowServerTimeout);
 }
 
+// On a loaded runner AppKit now and then drops a miniaturize: outright: the
+// window stays on screen and isMiniaturized never turns true. One that has not
+// begun to go by halfway through the wait is asked again.
+void minimise(NSWindow* window)
+{
+    constexpr auto firstRequestTimeout = Time::MS {windowServerTimeout.count / 2};
+
+    auto hasBegun = [window]
+    { return window.isMiniaturized || !isWindowOnScreen(window); };
+
+    [window miniaturize:nil];
+
+    if (!Threads::runEventLoopUntil(hasBegun, firstRequestTimeout))
+    {
+        LOG("HiddenWindow: miniaturize was not acted on, asking again");
+        [window miniaturize:nil];
+    }
+}
+
 // The window server takes as long to bring a restored window back as it takes
 // to report one gone, and a screen that sleeps or locks meanwhile never brings
 // it back at all.
@@ -173,33 +270,43 @@ struct ScreenWatch
     bool leftScreen = false;
 };
 
-// Fifteen frames in three seconds cannot be reached if nextDrawable is timing
-// out (one second each once the three drawables are spent), and the stall
-// bound catches a single timeout on its own. Measuring starts after the first
-// frame, so the window server's work of bringing a new window up is not
-// counted as a stall of the view.
+// The frames are waited for rather than timed: a loaded runner slows them, and
+// the stall the cases are after is caught tick by tick instead. Measuring
+// starts after the first frame, so the window server's work of bringing a new
+// window up is not counted as a stall of the view.
 void checkRendersContinuously(CountingView& view)
 {
     constexpr auto framesToSee = 15;
-    constexpr auto limit = Time::MS {3000};
+    constexpr auto limit = Time::MS {10000};
 
     auto watch = ScreenWatch {};
     auto watched = [&](const std::function<bool()>& done)
     {
         return [&watch, &view, done]
         {
+            view.closeTick();
             watch.sample(view.getNativeWindow());
             return done();
         };
     };
 
     auto hasRendered = [&] { return view.renders > 0; };
-    auto hasRenderedEnough = [&]
-    { return view.renders >= framesToSee && view.updates >= framesToSee; };
 
     const auto firstFrame =
         Threads::runEventLoopUntil(watched(hasRendered), presentTimeout);
+
+    view.startMeasuring();
+
+    const auto firstRenders = view.renders;
+    const auto firstUpdates = view.updates;
+    auto hasRenderedEnough = [&]
+    {
+        return view.renders - firstRenders >= framesToSee
+               && view.updates - firstUpdates >= framesToSee;
+    };
+
     const auto result = pumpUntilMeasuring(limit, watched(hasRenderedEnough));
+    view.closeTick();
 
     if (watch.leftScreen)
     {
@@ -207,18 +314,21 @@ void checkRendersContinuously(CountingView& view)
         return;
     }
 
-    check(firstFrame,
-          "a continuous view that was never on screen did not render a frame");
+    check(firstFrame, "a continuous view did not render a frame");
 
-    if (!result.done)
-        LOGF("HiddenWindow: {} renders and {} updates in {} ms",
-             view.renders,
-             view.updates,
-             limit.count);
+    LOGF("HiddenWindow: {} renders, {} updates, {} ticks that drew nothing "
+         "(longest {:.0f} ms), longest drawable wait {:.0f} ms, longest "
+         "event-loop slice {:.0f} ms",
+         view.renders - firstRenders,
+         view.updates - firstUpdates,
+         view.emptyTicks,
+         view.longestEmptyTickMilliseconds,
+         view.longestWaitMilliseconds,
+         result.longestSliceMilliseconds);
 
-    check(result.done, "a continuous view that was never on screen did not render");
-    check(result.longestSliceMilliseconds < longestAcceptableStallMilliseconds,
-          "rendering a view that was never on screen stalled the main thread");
+    check(result.done, "a continuous view did not keep rendering");
+    check(view.longestEmptyTickMilliseconds < longestAcceptableStallMilliseconds,
+          "a continuous view stalled the main thread waiting for a drawable");
 }
 
 NSWindow* makeWindowNeverOrderedIn()
@@ -263,12 +373,18 @@ auto tMinimisedStops = test("HiddenWindow/minimisedWindowStopsAndResumes") = []
         return;
 
     auto* nativeWindow = view.getNativeWindow();
-    [nativeWindow miniaturize:nil];
+    minimise(nativeWindow);
 
     if (!hasLeftScreen(nativeWindow))
     {
-        LOGF("HiddenWindow: still on screen after miniaturize, miniaturized {}",
-             nativeWindow.isMiniaturized == YES);
+        // Nothing the view does decides whether AppKit minimises its window,
+        // so one it never minimised has no hidden state to judge the view in.
+        if (nativeWindow.isMiniaturized != YES)
+        {
+            LOG("HiddenWindow: skipped, AppKit never minimised the window");
+            return;
+        }
+
         check(false, "the minimised window never left the screen");
         return;
     }

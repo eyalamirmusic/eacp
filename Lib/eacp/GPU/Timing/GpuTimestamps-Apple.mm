@@ -27,6 +27,26 @@ id<MTLCounterSet> findTimestampSet(id<MTLDevice> device)
     return nil;
 }
 
+// The first simultaneous CPU/GPU reading of the process, which every timer
+// measures the clock rate from. Per process rather than per timer, because a
+// CommandBuffer builds a timer of its own and reads it milliseconds later.
+struct ClockBaseline
+{
+    explicit ClockBaseline(id<MTLDevice> metal)
+    {
+        [metal sampleTimestamps:&cpu gpuTimestamp:&gpu];
+    }
+
+    MTLTimestamp cpu = 0;
+    MTLTimestamp gpu = 0;
+};
+
+const ClockBaseline& clockBaseline(id<MTLDevice> metal)
+{
+    static const auto baseline = ClockBaseline {metal};
+    return baseline;
+}
+
 } // namespace
 
 struct GpuTimestamps::Native
@@ -86,7 +106,7 @@ struct GpuTimestamps::Native
             slot.samples.set((NSObject<MTLCounterSampleBuffer>*) buffer);
         }
 
-        [metal sampleTimestamps:&firstCpu gpuTimestamp:&firstGpu];
+        clockBaseline(metal);
 
         supported = true;
     }
@@ -97,9 +117,8 @@ struct GpuTimestamps::Native
     // sides of it are nanoseconds - not mach_absolute_time ticks, which on
     // Apple silicon are 41.667ns each and would put every duration out by that
     // factor. The pair is what says what a GPU tick is worth: one pair gives an
-    // offset, two give the rate, so this keeps the first from startup and takes
-    // another now. By the time anything reads a timing the baseline is seconds
-    // long.
+    // offset, two give the rate, so this keeps the process's first and takes
+    // another now.
     //
     // On Apple silicon the two are the same clock and the ratio comes out at 1.
     // Deriving it anyway costs one call and is what makes this right on a
@@ -111,16 +130,23 @@ struct GpuTimestamps::Native
         if (metal == nil)
             return 0.0;
 
+        const auto& first = clockBaseline(metal);
+
         MTLTimestamp cpu = 0;
         MTLTimestamp gpu = 0;
         [metal sampleTimestamps:&cpu gpuTimestamp:&gpu];
 
-        const auto cpuElapsed = (double) (cpu - firstCpu);
-        const auto gpuElapsed = (double) (gpu - firstGpu);
+        const auto cpuElapsed = (double) (cpu - first.cpu);
+        const auto gpuElapsed = (double) (gpu - first.gpu);
 
-        // Under a millisecond of baseline the ratio is mostly the cost of the
-        // two calls, so take the clocks as one until there is enough of it.
-        const auto scale = gpuElapsed > 0.0 && cpuElapsed > 1e6
+        // The two readings of a pair are not quite simultaneous, and in a
+        // virtual machine the gap between them can reach a fraction of a
+        // millisecond. Over a baseline of a few milliseconds that is a rate out
+        // by several percent, so the clocks are taken as one until the
+        // baseline is a second long and the gap no longer counts.
+        constexpr auto shortestBaselineNanoseconds = 1e9;
+
+        const auto scale = gpuElapsed > 0.0 && cpuElapsed > shortestBaselineNanoseconds
                                ? cpuElapsed / gpuElapsed
                                : 1.0;
 
@@ -180,9 +206,6 @@ struct GpuTimestamps::Native
     }
 
     Array<Slot, slotCount> slots;
-
-    MTLTimestamp firstCpu = 0;
-    MTLTimestamp firstGpu = 0;
 
     bool supported = false;
     bool tried = false;
