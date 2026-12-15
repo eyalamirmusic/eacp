@@ -518,6 +518,8 @@ CMake/        Build helpers
 
 - [`Docs/Build.md`](Docs/Build.md) — build options, dependencies, the
   capability variables and the CI matrix.
+- [`Docs/Consuming.md`](Docs/Consuming.md) — using eacp from a project of
+  your own: the CPM fetch, an app and a test target.
 - [`Docs/Linux.md`](Docs/Linux.md) — the Linux backend: Wayland, X11, Vulkan
   and FreeType.
 - [`Docs/Web.md`](Docs/Web.md) — the web target: the browser loop, `<canvas>`
