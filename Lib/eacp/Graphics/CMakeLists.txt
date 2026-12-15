@@ -39,6 +39,16 @@ endif ()
 # per-source -O2 also broke the Xcode generator, which the iOS build uses.)
 target_link_libraries(eacp-graphics PUBLIC eacp-core ESIMD)
 
+# The stb PNG/JPEG codec, on every platform: the codec itself on desktop Linux
+# and the web, and everywhere the raw-data decode (ImageDecodeOptions::rawData).
+# stb's implementations are compiled in ImageStb.cpp alone, so it stays out of
+# the unity batches.
+include(FindStb)
+target_sources(eacp-graphics PRIVATE Image/ImageStb.cpp)
+target_link_libraries(eacp-graphics PRIVATE eacp-stb)
+set_source_files_properties(Image/ImageStb.cpp
+        PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+
 # Only Windows has shared devices whose release at unload hangs the host.
 if (NOT WIN32)
     target_sources(eacp-graphics PRIVATE Graphics/SharedDevices-Default.cpp)
@@ -199,11 +209,6 @@ elseif (EMSCRIPTEN)
             "SHELL:--js-library \"${eacp_graphics_web_library}\"")
     set_property(TARGET eacp-graphics APPEND PROPERTY
             INTERFACE_LINK_DEPENDS "${eacp_graphics_web_library}")
-
-    include(FindStb)
-    target_link_libraries(eacp-graphics PRIVATE eacp-stb)
-    set_source_files_properties(Image/Image-Linux.cpp
-            PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 elseif (ANDROID)
     target_sources(eacp-graphics PRIVATE
             Graphics/Keyboard-Android.cpp
@@ -286,13 +291,6 @@ elseif (UNIX)
     include(FindWayland)
     include(FindX11Backend)
     target_link_libraries(eacp-graphics PRIVATE eacp-wayland eacp-x11)
-
-    # The PNG/JPEG codec: stb's implementations are compiled in Image-Linux.cpp
-    # alone, so it stays out of the unity batches.
-    include(FindStb)
-    target_link_libraries(eacp-graphics PRIVATE eacp-stb)
-    set_source_files_properties(Image/Image-Linux.cpp
-            PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 endif ()
 
 set_default_target_setting(eacp-graphics)

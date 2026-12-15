@@ -5,7 +5,7 @@
 // Internal seam between the cross-platform Image logic (Image.cpp) and
 // the per-platform codecs (Image-Apple.mm, Image-Windows.cpp,
 // Image-Android.cpp, and Image-Linux.cpp over stb). Not part of the public
-// Graphics surface.
+// Graphics surface. stb's own implementation is compiled in ImageStb.cpp alone.
 namespace eacp::Graphics::detail
 {
 
@@ -28,5 +28,20 @@ ImageData encodeImageBytes(const std::uint8_t* rgba,
                            ImageFormat format,
                            float quality,
                            std::string& error);
+
+// The shared stb codec (ImageStb.cpp), built on every platform: desktop Linux
+// and the web use it as their codec, and every platform decodes through it
+// when asked for raw data (ImageDecodeOptions::rawData), so those bytes are
+// the same everywhere.
+Image decodeImageBytesWithStb(const std::uint8_t* data,
+                              int size,
+                              std::string& error);
+
+ImageData encodeImageBytesWithStb(const std::uint8_t* rgba,
+                                  int width,
+                                  int height,
+                                  ImageFormat format,
+                                  float quality,
+                                  std::string& error);
 
 } // namespace eacp::Graphics::detail

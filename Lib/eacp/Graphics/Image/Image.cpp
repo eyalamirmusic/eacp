@@ -116,7 +116,8 @@ Image Image::decode(const std::uint8_t* data,
                     std::string* error)
 {
     auto err = std::string {};
-    auto image = detail::decodeImageBytes(data, size, err);
+    auto image = options.rawData ? detail::decodeImageBytesWithStb(data, size, err)
+                                 : detail::decodeImageBytes(data, size, err);
     if (!image)
     {
         if (error != nullptr)

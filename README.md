@@ -29,7 +29,9 @@ window on the desk.
   through SIMD kernels; the source of every texture, cursor, tray icon and
   drag image. Photos come out upright: a camera's EXIF orientation (a phone's
   sideways-stored portrait shot, a front camera's mirror) is applied on every
-  platform, unless asked to keep the pixels as stored.
+  platform, unless asked to keep the pixels as stored. Textures that hold data
+  rather than colour, such as normal maps, decode raw: the stored 8-bit values
+  with no colour management or premultiplication, identical on every platform.
 - **Input** — keys travel from the focused view up through its parents; the
   wheel and a trackpad pinch reach the view under the pointer; a touch screen
   delivers every finger separately, or the first finger as the mouse so

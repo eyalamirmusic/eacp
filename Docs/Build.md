@@ -20,12 +20,14 @@ configure time — `ea_data_structures`, `Miro`, `ResEmbed`,
 `esimd`, `<ESIMD/ESIMD.h>`, a library of its own so other projects can take it
 without eacp — it was `Lib/eacp/SIMD` until it became a repo of its own, and
 its tests live there; `CMake/FindESIMD.cmake`, the
-`ESIMD` target, `-DCPM_ESIMD_SOURCE=$HOME/Code/ESIMD` for a local checkout) and,
+`ESIMD` target, `-DCPM_ESIMD_SOURCE=$HOME/Code/ESIMD` for a local checkout),
+`stb` (`CMake/FindStb.cmake`, the header-only `eacp-stb` target: the PNG/JPEG
+codec on Linux and the web, and the raw-data decode everywhere, compiled once
+in `Image/ImageStb.cpp` with its symbols kept internal) and,
 behind `EACP_BUILD_SPIRV` and so on Linux only by default, `glslang`. A Linux build
 adds `Vulkan-Headers`, `volk` and `VulkanMemoryAllocator`
 (`CMake/FindVulkanBackend.cmake`, one `eacp-vulkan` target, fetched on no
-other platform), `stb` for the PNG/JPEG codec (`CMake/FindStb.cmake`, the
-header-only `eacp-stb` target behind the Linux image codec), libcurl for the
+other platform), libcurl for the
 HTTP client, and three pkg-config groups, none of them optional on Linux,
 found against the machine's own libraries: the Wayland client library,
 `wayland-protocols` with `wayland-scanner`, xkbcommon and libdecor

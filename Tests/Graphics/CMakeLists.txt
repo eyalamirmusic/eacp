@@ -55,7 +55,7 @@ set(graphics_test_sources
 # left to self-skip: a suite that skips every case still reports as a pass.
 # Android and desktop Linux have a codec without a Context.
 if (EACP_HAS_CONTEXT OR ANDROID OR LINUX OR EMSCRIPTEN)
-    list(APPEND graphics_test_sources ImageCodecTests.cpp)
+    list(APPEND graphics_test_sources ImageCodecTests.cpp ImageRawDataTests.cpp)
 endif ()
 
 if (EACP_HAS_CONTEXT)
