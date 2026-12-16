@@ -413,6 +413,38 @@ int ShaderGraph::nodeCount() const
     return nodes.size();
 }
 
+void ShaderGraph::setFragmentOutput(int target, int node, ValueType type)
+{
+    assert(target >= 0 && target < maxColorAttachments
+           && "eacp: a fragment output names a colour target from 0 to "
+              "maxColorAttachments - 1");
+    assert(isFragmentOutputType(type)
+           && "eacp: a fragment output is one to four components of float, "
+              "int or uint");
+
+    while (fragmentOutputList.size() <= target)
+        fragmentOutputList.add(FragmentOutput {});
+
+    fragmentOutputList[target] = {node, type};
+}
+
+FragmentOutput ShaderGraph::fragmentOutput(int target) const
+{
+    if (target < 0 || target >= fragmentOutputList.size())
+        return {};
+
+    return fragmentOutputList[target];
+}
+
+bool ShaderGraph::writesFragmentOutput() const
+{
+    for (const auto& output: fragmentOutputList)
+        if (output.node >= 0)
+            return true;
+
+    return false;
+}
+
 int ShaderGraph::textureCount() const
 {
     return textureSamplings.size();

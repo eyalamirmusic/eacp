@@ -11,6 +11,7 @@
 // blend and clear. The shaders are hand-written, the way bgfx's are, with one
 // output per attachment: target n is written from the vertex colour c as
 // output(c, n) below says, so every pixel read back has an expected value.
+// The last case writes three targets from the shader EDSL instead.
 //
 // Self-skips without a device.
 
@@ -924,5 +925,86 @@ auto tFacesOfOneCube = test("MultiTarget/twoFacesOfOneCubeAreTwoTargets") = []
 
     for (auto face: {0, 2, 3, 5})
         check(matches(readSlice(cube, face)[0], 128, 128, 128));
+};
+
+namespace
+{
+// The shader EDSL's way to the same pass: a colour, a single float and an
+// integer id, written by one fragment through setFragment(target, value).
+struct GBufferProgram final : ShaderProgram
+{
+    Uniform<UInt> objectId;
+    EACP_SHADER(objectId)
+
+    GBufferProgram() { compile(); }
+
+    void define() override
+    {
+        auto position = vertexInput(&ColorVertex::position);
+        auto color = varying(vertexInput(&ColorVertex::color));
+
+        setPosition(float4(position, 1.0f));
+        setFragment(color);
+        setFragment(1, color.x() + 2.0f * color.y());
+        setFragment(2, objectId);
+    }
+};
+
+Vector<std::uint32_t> readR32Uint(const Texture& texture)
+{
+    auto values = Vector<std::uint32_t> {};
+    values.resize((std::size_t) (texture.width() * texture.height()));
+    texture.read(values.data());
+    return values;
+}
+} // namespace
+
+auto tEdslTargets = test("MultiTarget/anEdslShaderWritesEveryTarget") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto colour = makeTarget(TextureFormat::RGBA8Unorm);
+    auto weight = makeTarget(TextureFormat::R32Float);
+    auto ids = makeTarget(TextureFormat::R32Uint);
+
+    const auto corner = [](float x, float y)
+    { return ColorVertex {{x, y, 0.5f}, {1.f, 0.5f, 0.f, 1.f}}; };
+
+    const ColorVertex vertices[] = {corner(-1.f, -1.f),
+                                    corner(1.f, -1.f),
+                                    corner(-1.f, 1.f),
+                                    corner(1.f, -1.f),
+                                    corner(1.f, 1.f),
+                                    corner(-1.f, 1.f)};
+
+    auto program = GBufferProgram {};
+    program.objectId = 42u;
+    program.setVertices(vertices);
+
+    auto descriptor = RenderPipelineDescriptor {
+        .colorFormat = PixelFormat::RGBA8Unorm, .sampleCount = 1};
+    descriptor.extraColorTargets.add(opaque(PixelFormat::R32Float));
+    descriptor.extraColorTargets.add(opaque(PixelFormat::R32Uint));
+    program.prepare(descriptor);
+
+    check(program.pipeline().isValid());
+
+    runFrame(
+        [&](Frame& frame)
+        {
+            const ColorTarget targets[] = {{&colour}, {&weight}, {&ids}};
+
+            auto pass = frame.beginMultiTargetPass(targets);
+            pass.draw(program);
+        });
+
+    for (const auto& pixel: readRgba8(colour))
+        check(matches(pixel, 255, 128, 0));
+
+    check(Maths::nearlyEqual(readR32FloatAt(weight, 2, 2), 2.f, 0.001f));
+
+    for (auto id: readR32Uint(ids))
+        check(id == 42u);
 };
 } // namespace MultiTargetTests

@@ -336,10 +336,12 @@ void markIfVariableRead(const ShaderGraph& graph, int node, Vector<char>& read)
 Vector<int> collectStageOutputs(const ShaderGraph& graph)
 {
     auto outputs = Vector<int> {graph.position(),
-                                graph.fragment(),
                                 graph.fragmentDepth(),
                                 graph.sampleMask(),
                                 graph.discard()};
+
+    for (auto target = 0; target < graph.fragmentOutputCount(); ++target)
+        outputs.add(graph.fragmentOutput(target).node);
 
     for (const auto& varying: graph.varyings())
         outputs.add(varying.sourceNode);

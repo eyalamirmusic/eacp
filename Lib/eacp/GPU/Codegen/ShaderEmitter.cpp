@@ -62,11 +62,51 @@ Vector<int> getVertexStatementRoots(const ShaderGraph& graph)
     return roots;
 }
 
-// The colour, the alpha test and the two optional outputs: what the fragment
+// The colour targets the fragment writes, in target order; the first alone
+// when it writes none, so a graph with no colour emits as it always has.
+Vector<int> getWrittenTargets(const ShaderGraph& graph)
+{
+    auto targets = Vector<int> {};
+
+    for (auto target = 0; target < graph.fragmentOutputCount(); ++target)
+        if (graph.fragmentOutput(target).node >= 0)
+            targets.add(target);
+
+    if (targets.empty())
+        targets.add(0);
+
+    return targets;
+}
+
+// One Float4 to the first target is returned bare; anything else, or a depth
+// or a mask beside it, goes out through a struct.
+bool writesOnlyOneColour(const ShaderGraph& graph)
+{
+    auto targets = getWrittenTargets(graph);
+
+    return targets.size() == 1 && targets[0] == 0
+           && graph.fragmentOutput(0).type == ValueType::Float4;
+}
+
+std::string getFragmentOutputMember(int target)
+{
+    return target == 0 ? std::string {"color"} : Strings::format("color{}", target);
+}
+
+std::string getGlslFragmentOutputName(int target)
+{
+    return target == 0 ? std::string {"fragColor"}
+                       : Strings::format("fragColor{}", target);
+}
+
+// The colours, the alpha test and the two optional outputs: what the fragment
 // body plans its locals for after the statements have run.
 Vector<int> getFragmentOutputRoots(const ShaderGraph& graph)
 {
-    auto roots = Vector<int> {graph.fragment()};
+    auto roots = Vector<int> {};
+
+    for (auto target: getWrittenTargets(graph))
+        roots.add(graph.fragmentOutput(target).node);
 
     for (auto optional: {graph.discard(), graph.fragmentDepth(), graph.sampleMask()})
         if (optional >= 0)
@@ -487,7 +527,14 @@ private:
         if (!hasFragmentOutStruct())
             return source;
 
-        source += "struct FragmentOut\n{\n    @location(0) color: vec4<f32>,\n";
+        source += "struct FragmentOut\n{\n";
+
+        for (auto target: getWrittenTargets(graph))
+            source +=
+                Strings::format("    @location({}) {}: {},\n",
+                                target,
+                                getFragmentOutputMember(target),
+                                wgslTypeName(graph.fragmentOutput(target).type));
 
         if (graph.fragmentDepth() >= 0)
             source += "    @builtin(frag_depth) depth: f32,\n";
@@ -654,7 +701,8 @@ private:
 
     bool hasFragmentOutStruct() const
     {
-        return graph.fragmentDepth() >= 0 || graph.sampleMask() >= 0;
+        return graph.fragmentDepth() >= 0 || graph.sampleMask() >= 0
+               || !writesOnlyOneColour(graph);
     }
 
     std::string printFragmentOutStruct() const
@@ -664,8 +712,20 @@ private:
 
         auto isMetal = backend == Backend::Metal;
         auto source = std::string {"struct FragmentOut\n{\n"};
-        source += isMetal ? "    float4 color [[color(0)]];\n"
-                          : "    float4 color : SV_Target;\n";
+
+        for (auto target: getWrittenTargets(graph))
+        {
+            auto semantic = isMetal ? Strings::format(" [[color({})]]", target)
+                            : target == 0
+                                ? std::string {" : SV_Target"}
+                                : Strings::format(" : SV_Target{}", target);
+
+            source += Strings::format(
+                "    {} {}{};\n",
+                getDialectTypeName(backend, graph.fragmentOutput(target).type),
+                getFragmentOutputMember(target),
+                semantic);
+        }
 
         if (graph.fragmentDepth() >= 0)
             source += isMetal ? "    float depth [[depth(any)]];\n"
@@ -1020,7 +1080,13 @@ private:
     {
         auto source = std::string {"#ifdef EACP_FRAGMENT\n"};
         source += printGlslVaryings("in");
-        source += getLocationLayout(0) + "out vec4 fragColor;\n";
+        for (auto target: getWrittenTargets(graph))
+            source += Strings::format(
+                "{}out {} {};\n",
+                getLocationLayout(target),
+                getDialectTypeName(backend, graph.fragmentOutput(target).type),
+                getGlslFragmentOutputName(target));
+
         return source + "\n" + printFunctions(fragmentStatementRoots)
                + "void main()\n{\n";
     }
@@ -1056,16 +1122,16 @@ private:
         source += stage.defineLocalsFor(getFragmentOutputRoots(graph), stageIndent);
         source += printAlphaTest(stage, stageIndent);
 
-        auto colour = stage.printer.printReference(graph.fragment());
-
         if (isGlsl())
-            return source + printGlslFragmentOutputs(stage, colour, stageIndent)
+            return source + printGlslFragmentOutputs(stage, stageIndent)
                    + "}\n#endif\n";
 
         if (!hasFragmentOutStruct())
-            return source + Strings::format("    return {};\n}}\n", colour);
+            return source
+                   + Strings::format("    return {};\n}}\n",
+                                     stage.printer.printReference(graph.fragment()));
 
-        return source + printFragmentOutAssignments(stage, colour, stageIndent)
+        return source + printFragmentOutAssignments(stage, stageIndent)
                + "    return output;\n}\n";
     }
 
@@ -1075,31 +1141,36 @@ private:
                                     const std::string& indent) const
     {
         auto source = printAlphaTest(stage, indent);
-        auto colour = stage.printer.printReference(graph.fragment());
 
         if (isGlsl())
-            return source + printGlslFragmentOutputs(stage, colour, indent) + indent
+            return source + printGlslFragmentOutputs(stage, indent) + indent
                    + "return;\n";
 
         if (!hasFragmentOutStruct())
-            return source + Strings::format("{}return {};\n", indent, colour);
+            return source
+                   + Strings::format("{}return {};\n",
+                                     indent,
+                                     stage.printer.printReference(graph.fragment()));
 
         auto inner = indent + std::string(stageIndent);
-        return source + indent + "{\n"
-               + printFragmentOutAssignments(stage, colour, inner) + inner
-               + "return output;\n" + indent + "}\n";
+        return source + indent + "{\n" + printFragmentOutAssignments(stage, inner)
+               + inner + "return output;\n" + indent + "}\n";
     }
 
     std::string printFragmentOutAssignments(const StageEmitter& stage,
-                                            const std::string& colour,
                                             std::string_view indent) const
     {
         auto source =
-            Strings::format("{}{};\n{}output.color = {};\n",
+            Strings::format("{}{};\n",
                             indent,
-                            stage.printDeclaration("var", "FragmentOut", "output"),
-                            indent,
-                            colour);
+                            stage.printDeclaration("var", "FragmentOut", "output"));
+
+        for (auto target: getWrittenTargets(graph))
+            source += Strings::format(
+                "{}output.{} = {};\n",
+                indent,
+                getFragmentOutputMember(target),
+                stage.printer.printReference(graph.fragmentOutput(target).node));
 
         if (graph.fragmentDepth() >= 0)
             source +=
@@ -1117,10 +1188,16 @@ private:
     }
 
     std::string printGlslFragmentOutputs(const StageEmitter& stage,
-                                         const std::string& colour,
                                          std::string_view indent) const
     {
-        auto source = Strings::format("{}fragColor = {};\n", indent, colour);
+        auto source = std::string {};
+
+        for (auto target: getWrittenTargets(graph))
+            source += Strings::format(
+                "{}{} = {};\n",
+                indent,
+                getGlslFragmentOutputName(target),
+                stage.printer.printReference(graph.fragmentOutput(target).node));
 
         if (graph.fragmentDepth() >= 0)
             source +=

@@ -86,6 +86,12 @@ struct OverrideDefault<Bool>
 template <typename T>
 concept OverridableHandle = requires { typename detail::OverrideDefault<T>::type; };
 
+// What a fragment writes to a colour target: a Float to Float4, an Int to Int4
+// or a UInt to UInt4, or a Uniform<> of one.
+template <typename T>
+concept FragmentOutputValue =
+    ShaderHandleLike<T> && isFragmentOutputType(ValueTypeOf<ShaderHandle<T>>::value);
+
 // What ShaderBuilder::build() returns for a graph, in the dialect `backend`
 // compiles rather than the platform's own: build() is this with
 // detail::nativeShaderBackend(), so an offline compiler that hashes this text
@@ -1390,7 +1396,29 @@ public:
     }
 
     void position(const Float4& clipPosition);
+
+    // The colour written to the pass's first target; fragment(0, color).
     void fragment(const Float4& color);
+
+    // The value written to colour target `target` (0 to maxColorAttachments -
+    // 1) of a pass with several - beginMultiTargetPass's attachment of that
+    // index - so one fragment fills a G-buffer's albedo, normal and id at once.
+    // A Float to Float4 goes to a float or normalized attachment, an Int or
+    // UInt vector to an integer one of that signedness. A target left
+    // unwritten keeps what the pass loaded or cleared.
+    template <FragmentOutputValue T>
+    void fragment(int target, const T& value)
+    {
+        const auto& handle = static_cast<const detail::ValueHandle&>(value);
+        graphData.setFragmentOutput(
+            target, handle.node, ValueTypeOf<ShaderHandle<T>>::value);
+    }
+
+    template <FragmentOutputValue T>
+    void fragment(int target, const Var<T>& value)
+    {
+        fragment(target, value.get());
+    }
 
     void discardBelow(const Float& value, float threshold);
 
