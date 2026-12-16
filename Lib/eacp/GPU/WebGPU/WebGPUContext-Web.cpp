@@ -11,6 +11,7 @@
 #include <emscripten/emscripten.h>
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <cstdlib>
 #include <cstring>
@@ -381,13 +382,34 @@ bool isUnfilterable(const WebGPUBinding& binding)
            && binding.sampleType != wgpu::TextureSampleType::Float;
 }
 
+bool isIdentifierCharacter(char c)
+{
+    return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+}
+
+// Whether `text` occurs in the source not followed by more of an identifier,
+// so sampler1 does not match inside sampler12.
+bool containsWhole(std::string_view source, std::string_view text)
+{
+    for (auto at = source.find(text); at != std::string_view::npos;
+         at = source.find(text, at + 1))
+    {
+        const auto end = at + text.size();
+
+        if (end == source.size() || !isIdentifierCharacter(source[end]))
+            return true;
+    }
+
+    return false;
+}
+
 // Whether the source samples `texture` through `sampler` anywhere: a texture
 // builtin takes the two as its first arguments, side by side.
 bool isSampledThrough(std::string_view source,
                       const WebGPUBinding& texture,
                       const WebGPUBinding& sampler)
 {
-    return source.find(texture.name + ", " + sampler.name) != std::string_view::npos;
+    return containsWhole(source, texture.name + ", " + sampler.name);
 }
 
 // A sampler-only slot is declared as a plain sampler, but one a comparison
@@ -401,7 +423,7 @@ bool isComparedThrough(std::string_view source,
     for (auto call: {"textureSampleCompare(",
                      "textureSampleCompareLevel(",
                      "textureGatherCompare("})
-        if (source.find(call + pair) != std::string_view::npos)
+        if (containsWhole(source, call + pair))
             return true;
 
     return false;
