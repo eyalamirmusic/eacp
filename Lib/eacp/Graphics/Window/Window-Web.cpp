@@ -5,11 +5,13 @@
 #include "PointerTrackers.h"
 #include "WebWindowSystem-Web.h"
 #include "../Graphics/Keyboard-Web.h"
+#include "../View/FileDropNames.h"
 #include "../View/WebViewSurface-Web.h"
 
 #include <eacp/Core/App/AppEnvironment.h>
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/Singleton.h>
+#include <eacp/Core/Utils/Strings.h>
 
 #include <emscripten/emscripten.h>
 
@@ -17,15 +19,16 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <ranges>
 #include <unordered_map>
 
 // A window is a <canvas>: the page's own (Module.canvas) for the first one, a
 // canvas of its own for every other, made, sized and shown by the window. The
-// DOM half is Window-Web.js, which forwards the canvas's pointer, wheel, key
-// and focus events to the eacp_web_window_* functions at the bottom; what
-// they mean is decided here, through the Linux-neutral state machines. With
-// no document - node - or a headless app environment, a window is the Linux
-// headless native: laid out, never shown.
+// DOM half is Window-Web.js, which forwards the canvas's pointer, wheel, key,
+// focus and file drag events to the eacp_web_window_* functions at the
+// bottom; what they mean is decided here, through the Linux-neutral state
+// machines. With no document - node - or a headless app environment, a
+// window is the Linux headless native: laid out, never shown.
 
 namespace eacp::Graphics
 {
@@ -125,6 +128,84 @@ MouseButton webButtonFromDom(int button)
         default:
             return MouseButton::Other;
     }
+}
+
+// What the canvas answers a file drag with, in Window-Web.js's order.
+enum class WebFileDragAnswer
+{
+    NoTarget,
+    Refused,
+    Accepted
+};
+
+struct WebFileDropTarget
+{
+    View* view = nullptr;
+    Point position;
+};
+
+// The deepest visible view under `position` that takes file drops, front-most
+// sibling first, and the position in it.
+WebFileDropTarget webFileDropTarget(View& view, Point position)
+{
+    if (!view.isVisible() || !view.getLocalBounds().contains(position))
+        return {};
+
+    for (auto* child: std::ranges::reverse_view(view.getSubviews()))
+    {
+        auto bounds = child->getBounds();
+        auto found = webFileDropTarget(
+            *child, {position.x - bounds.x, position.y - bounds.y});
+
+        if (found.view != nullptr)
+            return found;
+    }
+
+    if (view.getProperties().acceptsFileDrops)
+        return {&view, position};
+
+    return {};
+}
+
+bool webIsInViewTree(const View* root, const View* view)
+{
+    if (root == nullptr)
+        return false;
+
+    if (root == view)
+        return true;
+
+    return std::ranges::any_of(root->getSubviews(),
+                               [view](const View* subview)
+                               { return webIsInViewTree(subview, view); });
+}
+
+// While a drag hovers, a browser names neither its files nor how many there
+// are beyond its items' MIME types, so each item stands in as "Dropped File"
+// with the extension its type has (none when the page does not know it), in
+// the folder the drop will be stored in. `extensions` is one per line.
+Vector<std::string> webFileDragPaths(const std::string& folder,
+                                     const std::string& extensions)
+{
+    auto names = Vector<std::string> {};
+    auto paths = Vector<std::string> {};
+
+    for (auto& extension: Strings::split(extensions, '\n'))
+    {
+        auto name = fileDropFileName({}, extension, names);
+        paths.add(folder + "/" + name);
+        names.add(std::move(name));
+    }
+
+    return paths;
+}
+
+// The paths of the drop being delivered, which eacp_web_window_file_dropped
+// collects one at a time just before eacp_web_window_files_dropped.
+Vector<std::string>& webDroppedPaths()
+{
+    static auto paths = Vector<std::string> {};
+    return paths;
 }
 
 class WebWindowNative final
@@ -309,9 +390,63 @@ public:
         return contentView != nullptr && contentView->dispatchKeyEvent(event);
     }
 
+    WebFileDragAnswer fileDragOver(const Vector<std::string>& files, Point position)
+    {
+        auto target = fileDropTargetAt(position);
+
+        if (target.view == nullptr)
+        {
+            fileDragLeave();
+            return WebFileDragAnswer::NoTarget;
+        }
+
+        auto accepted = false;
+
+        if (target.view != fileDragView)
+        {
+            fileDragLeave();
+            fileDragView = target.view;
+            accepted = target.view->fileDragEnter(files, target.position);
+        }
+        else
+        {
+            accepted = target.view->fileDragMove(files, target.position);
+        }
+
+        return accepted ? WebFileDragAnswer::Accepted : WebFileDragAnswer::Refused;
+    }
+
+    void fileDragLeave()
+    {
+        if (fileDragView != nullptr && webIsInViewTree(contentView, fileDragView))
+            fileDragView->fileDragExit();
+
+        fileDragView = nullptr;
+    }
+
+    // A drop none of whose files could be stored is the drag leaving.
+    void filesDropped(const Vector<std::string>& files, Point position)
+    {
+        auto target = fileDropTargetAt(position);
+
+        if (files.empty() || target.view != fileDragView)
+            fileDragLeave();
+
+        fileDragView = nullptr;
+
+        if (!files.empty() && target.view != nullptr)
+            target.view->filesDropped(files, target.position);
+    }
+
     TapCounter taps;
 
 private:
+    WebFileDropTarget fileDropTargetAt(Point position) const
+    {
+        return contentView != nullptr ? webFileDropTarget(*contentView, position)
+                                      : WebFileDropTarget {};
+    }
+
     // Read again on every resize, which a turn of the device is.
     void refreshSafeArea() const
     {
@@ -394,6 +529,7 @@ private:
     }
 
     LinuxWindowState state;
+    View* fileDragView = nullptr;
 };
 
 std::unique_ptr<LinuxWindowNative> makeWindowNative(const WindowOptions& options,
@@ -861,6 +997,45 @@ extern "C"
 
         window->takeKeyboard();
         return window->dispatchKey(event) ? 1 : 0;
+    }
+
+    // A file drag entering or moving over the canvas, answered as a
+    // WebFileDragAnswer. `folder` is where the drop will be stored, and
+    // `extensions` one line per item.
+    EMSCRIPTEN_KEEPALIVE int eacp_web_window_file_drag(
+        int id, double x, double y, const char* folder, const char* extensions)
+    {
+        using namespace eacp::Graphics;
+        auto* window = findWebWindow(id);
+
+        if (window == nullptr)
+            return (int) WebFileDragAnswer::NoTarget;
+
+        return (int) window->fileDragOver(webFileDragPaths(folder, extensions),
+                                          {(float) x, (float) y});
+    }
+
+    EMSCRIPTEN_KEEPALIVE void eacp_web_window_file_drag_exit(int id)
+    {
+        if (auto* window = eacp::Graphics::findWebWindow(id))
+            window->fileDragLeave();
+    }
+
+    EMSCRIPTEN_KEEPALIVE void eacp_web_window_file_dropped(const char* path)
+    {
+        eacp::Graphics::webDroppedPaths().add(path);
+    }
+
+    // The drop's files are stored: the paths sent ahead of this, possibly none.
+    EMSCRIPTEN_KEEPALIVE void
+        eacp_web_window_files_dropped(int id, double x, double y)
+    {
+        using namespace eacp::Graphics;
+        auto paths = std::move(webDroppedPaths());
+        webDroppedPaths().clear();
+
+        if (auto* window = findWebWindow(id))
+            window->filesDropped(paths, {(float) x, (float) y});
     }
 
     EMSCRIPTEN_KEEPALIVE void eacp_web_window_focus(int id, int focused)

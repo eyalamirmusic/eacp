@@ -724,6 +724,11 @@ What is the web's own is in `-Web` files, with the DOM half in one JS library,
   id in `Gamepad.id` (Chrome's `Vendor: 054c`, Firefox's `54c-ce6-` prefix),
   else from its name; the player index is -1. Where there is no
   `navigator.getGamepads` — under node — there is no backend. No rumble.
+- **File drops.** The canvas's `dragenter`, `dragover`, `dragleave` and
+  `drop` for a drag carrying files go to the view under the pointer that
+  takes file drops, as stand-in names while it hovers and as the dropped
+  files' copies in the in-memory file system once dropped (see "Files the
+  page hands over").
 - **Display** (`Window/Display-Web.cpp`). The frame is the screen's size, the
   work area the viewport (`innerWidth` × `innerHeight`), which is what a canvas
   can cover, and the backing scale `devicePixelRatio`; all read live. A change
@@ -1006,6 +1011,59 @@ page comes to an executable's path. `resourcesDirectory()` is its directory.
 `MemoryMappedFile` is the POSIX one, and Emscripten maps by copying into
 memory, so a view larger than wasm32's address space cannot exist.
 
+### Files the page hands over
+
+A browser gives a page the user's files as `File` objects, data with a name
+and no path. So picked and dropped files are read (`File.arrayBuffer()`) and
+written into the file system before the app hears of them, and it gets
+paths, as on every other platform: `App/FilePicker-Web.{cpp,js}` (the
+`EacpWebFiles` store, which `Window/Window-Web.js` shares for drops).
+
+- **Where they land.** Each pick or drop gets a fresh folder,
+  `tempDirectory()/eacp-picked-files/<n>` or
+  `tempDirectory()/eacp-file-drops/<n>` (`/tmp/...` in a page), and each file
+  keeps its own name there, with " 2", " 3"... before the extension when two
+  in one drop share a name. A file the browser cannot read (a folder dragged
+  in) is left out.
+- **Their lifetime.** The temporary directory is in memory, not IndexedDB, so
+  the copies last until the page is closed or reloaded, or the app removes
+  them; each costs its size in the page's memory meanwhile, so an app that
+  keeps a file moves it into `appSupportDirectory()` (which persists, above)
+  and one that is done with it deletes it. A file is read whole before it is
+  written: a very large one can run the page out of memory.
+- **Picking** (`chooseFileAsync`, `chooseFilesAsync`, and so
+  `chooseMediaAsync`) is a hidden `<input type=file>`: `allowedExtensions` are
+  its `accept` list, `allowMultiple` its `multiple`, and since `accept` is
+  only a hint some choosers let the user override, a picked file with none of
+  the extensions is left out too. The input is opened with `showPicker()`
+  (`click()` where there is none), which a browser allows only inside a user
+  gesture: called from a click or a key handler, as eacp's events are
+  delivered from inside the browser's own, it opens; called otherwise it is
+  refused, a console warning says so, and `onChosen` gets nothing. The answer
+  comes on the main thread, exactly once, after the files are stored; a
+  cancelled chooser answers nothing through the input's `cancel` event, which
+  a browser older than Chrome 113, Firefox 91 or Safari 16.4 does not fire,
+  so there a cancel is never answered. `title` and `initialDirectory` mean
+  nothing to a browser. The blocking choosers, and the save and folder
+  choosers, answer `nullopt` or nothing (see "What is stubbed").
+- **Dropping** onto a window's canvas reaches the deepest visible view under
+  the pointer that called `setAcceptsFileDrops()`, as on Windows, so a
+  `ComponentHost` and its `FileDropTarget`s work unchanged. While a drag
+  hovers a browser names none of its files, only each item's MIME type, so
+  `fileDragEnter` and `fileDragMove` get stand-ins, one per item: "Dropped
+  File" with the extension the type stands for (`image/png` is `.png`,
+  `model/gltf-binary` `.glb`; none for a type the page does not know, or an
+  empty one), in the folder the drop will be stored in. The view's answer
+  sets the drag's `dropEffect`, `copy` or `none`, except that a refusal is
+  not trusted when an item's type said nothing (a `.gltf` or `.glb` usually
+  has none), and the drop goes ahead for the real names to decide. On the
+  drop `filesDropped` gets the stored files, a turn or more later, at the
+  point dropped, the view under it found again then; the drag is not exited
+  first, and a drop none of whose files could be stored is an exit instead.
+  The default of every file drag over the canvas is prevented, so a file let
+  go over it never makes the browser open the file in place of the app.
+  `startFileDrag` still returns false: no drag out of a page.
+
 ## Clipboard
 
 A page reaches the system clipboard only asynchronously
@@ -1068,8 +1126,10 @@ callers need no special case:
 - **Role**: one wasm module with no dynamic linking, so the copy is always the
   application and the only image (`ModuleInfo-Web.cpp`); `EACP_CLAIM_COPY`
   finds nothing to claim.
-- **File pickers** return `nullopt`, and `openWithSystem` and
-  `revealInFileManager` return false.
+- **File pickers**: the blocking ones, which a page cannot be, return
+  `nullopt` or nothing, and so do the save and folder choosers, async or not
+  (the async file choosers pick, see "Files the page hands over");
+  `openWithSystem` and `revealInFileManager` return false.
 - **`openExternalURL`** opens a new tab in a page and does nothing under node.
 - **Launch at login, the Dock, badges, power-off notice, signing** do nothing
   or answer false.
@@ -1161,7 +1221,7 @@ is aborted or something calls into it after it exited (`Aborted`, `aborted:`,
 from Emscripten's `ASSERTIONS`, which a Debug build has; a Release web build
 prints none of them, so there the entries check little beyond the exit code
 and the timeout. The node entries are the point: the path real apps take
-is tested on a machine without Chrome. `Tests/CMakeLists.txt` registers these nine first:
+is tested on a machine without Chrome. `Tests/CMakeLists.txt` registers these first:
 
 - `HelloLoop` runs `callAsync`, `callAfter` and a `Timer` on the page's loop
   in order and quits.
@@ -1227,6 +1287,17 @@ is tested on a machine without Chrome. `Tests/CMakeLists.txt` registers these ni
   content, which lays it out in `resized()`. In a page the window must keep the
   canvas's size, and the view must be laid out at it and get a canvas of its
   own; under node it exits at once.
+- `WebFilesHarness` (`Tests/Graphics/WebFilesHarness-Web.cpp`) checks "Files
+  the page hands over". In a page it dispatches drag events carrying a
+  `DataTransfer` of `File`s on a window whose content and one child take
+  file drops: the stand-in names and their folder, enter, move and exit as
+  the drag crosses views, `dropEffect` for a view's acceptance, its refusal
+  and a refusal of an unknown type, the drop delivered late to the view under
+  it with unique names and the files' contents, and a fresh folder for a drop
+  with no drag before it. It then replaces `showPicker()` to stand in for
+  the user: a pick filtered by extension, read back; a cancel; and a chooser
+  refused for want of a user gesture, answering nothing once, later. Under
+  node a chooser answers nothing, a turn later.
 
 Each must exit 0, and none of them links `eacp-core-nested-pump`, bar
 `Console` and `ZipDemo`, which run in `ConsoleGallery` (linked with it for
@@ -1381,8 +1452,8 @@ yet been seen green on SwiftShader, so it stays out until it is.
   grid, or worker-thread `Device`s; every `Device` shares the page's one
   device and queue. A canvas's `copyDrawable` works only with `setReadableDrawable`,
   and there is no `Buffer::readAsync` for an app without the nested pump.
-- **Roadmap.** In rough order: CSS cursors, file pickers through
-  `<input type=file>` and downloads, a menu bar; `WebView` as an `<iframe>`
+- **Roadmap.** In rough order: CSS cursors, downloads (the save chooser),
+  a folder chooser (`webkitdirectory`), a menu bar; `WebView` as an `<iframe>`
   with a `postMessage` bridge for `ScriptHost`; a Canvas2D `Context`
   (`EACP_HAS_CONTEXT`), for the `Apps/GPU` overlays; the camera
   through `getUserMedia` (`EACP_HAS_CAPTURE`) and video through WebCodecs;
@@ -1411,9 +1482,11 @@ yet been seen green on SwiftShader, so it stays out until it is.
   browser's main thread busy-wait rather than being kept off it; each app
   avoids both itself. A `WEB_THREADS` demo's twin does not get what
   `eacp_demo_target` or `res_embed_add` adds to the demo.
-- **Native surfaces of a page.** File pickers and opening files are the stubs
-  above; the clipboard is text only (see "Clipboard"), and alerts are an
-  in-page dialog (see "Alerts").
+- **Native surfaces of a page.** Files are picked and dropped as copies,
+  never in place, and a drag names its files only once dropped (see "Files
+  the page hands over"); no folders, no save chooser and no drag out of the
+  page. Opening files is the stub above; the clipboard is text only (see
+  "Clipboard"), and alerts are an in-page dialog (see "Alerts").
 - **Browsers.** Headless Chrome, through the `<app>Headless` entries, is the
   only browser anything has run in, beside node; Firefox and Safari are
   untried. The nested pump has run in Chrome (`GPUTests`, the `NESTED_PUMP`
@@ -1424,7 +1497,9 @@ yet been seen green on SwiftShader, so it stays out until it is.
   in a visible browser, full screen and pointer lock (which need a user
   gesture): only synthesised events in headless Chrome, and none at all in
   the windowed gallery demos, whose entries only start them and watch them
-  draw. A `GPUView` resize,
+  draw. A real file chooser and a real drag from the desktop: the chooser
+  and the drops ran only through `WebFilesHarness`'s stand-ins, in headless
+  Chrome. A `GPUView` resize,
   scale change, transparency and MSAA on a real page; `HotReloadGPU` beyond a
   static check. Release web builds of the GPU suite, and the after-exit test
   patterns there (they print nothing in Release). In a browser, only the

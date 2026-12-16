@@ -10,8 +10,8 @@
 // photo library's images and videos one at a time and several at once, a
 // folder and a save panel. Each picked path is listed with its size, so a pick
 // can be checked readable on every platform: NSOpenPanel, IFileOpenDialog,
-// zenity or kdialog, and on iOS UIDocumentPickerViewController and
-// PHPickerViewController.
+// zenity or kdialog, on iOS UIDocumentPickerViewController and
+// PHPickerViewController, and on the web the browser's <input type=file>.
 
 namespace FilePickerDemoDemo
 {

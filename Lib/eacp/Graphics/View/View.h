@@ -288,10 +288,13 @@ public:
     // this view's points. Enter and move answer whether the view would take
     // the files there, which is what decides the copy or the refusal cursor.
     // A drag that is dropped is not exited first; one that leaves is.
-    // macOS, Windows and iOS; nothing calls them on Linux. On iOS a drag
-    // carries data rather than paths, so enter and move are given the paths
-    // the items will be saved under in the app's temporary directory, and
-    // filesDropped comes once they have been (View/FileDrop-iOS.h).
+    // macOS, Windows, iOS and the web; nothing calls them on Linux. On iOS a
+    // drag carries data rather than paths, so enter and move are given the
+    // paths the items will be saved under in the app's temporary directory,
+    // and filesDropped comes once they have been (View/FileDrop-iOS.h). On the
+    // web enter and move are given stand-in names, from each item's type, and
+    // filesDropped the files' copies in the in-memory file system
+    // (Docs/Web.md, "Files").
     virtual bool fileDragEnter(const Vector<std::string>& files, Point position);
     virtual bool fileDragMove(const Vector<std::string>& files, Point position);
     virtual void fileDragExit();

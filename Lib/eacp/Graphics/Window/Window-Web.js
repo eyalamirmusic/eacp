@@ -1,6 +1,7 @@
 // The DOM half of Window-Web.cpp: one <canvas> per window id, its pointer,
-// wheel, key, focus and layout events forwarded to the eacp_web_window_*
-// exports, one more canvas over it per presenting view (WebViewSurface-Web.cpp),
+// wheel, key, focus, file drag and layout events forwarded to the
+// eacp_web_window_* exports, one more canvas over it per presenting view
+// (WebViewSurface-Web.cpp),
 // plus what Display, SystemAppearance and AnimationFrame ask of the page. Under
 // node there is no document: has_dom answers 0 and every query answers as an
 // empty page would. When the runtime exits every listener, observer and pending
@@ -8,19 +9,23 @@
 
 addToLibrary({
   $EacpWebWindow__deps: ['$addOnExit', '$callUserCallback', '$withStackSave',
-                         '$EacpWebClipboard',
+                         '$EacpWebClipboard', '$EacpWebFiles',
                          '$stringToUTF8OnStack', '$UTF8ToString',
                          'eacp_web_window_pointer', 'eacp_web_window_touch',
-                         'eacp_web_window_wheel',
+                         'eacp_web_window_wheel', 'eacp_web_window_file_drag',
+                         'eacp_web_window_file_drag_exit',
+                         'eacp_web_window_file_dropped', 'eacp_web_window_files_dropped',
                          'eacp_web_window_key', 'eacp_web_window_focus',
                          'eacp_web_window_resized', 'eacp_web_window_full_screen',
                          'eacp_web_window_scale_changed', 'eacp_web_frame'],
   $EacpWebWindow__postset: 'addOnExit(EacpWebWindow.releaseAll);',
   $EacpWebWindow: {
     // id -> {canvas, owned, wrapper, display, buttons, pointer, last, touches,
-    // views, nextView, paste, origin, follow, stretched, release: [() => void]},
+    // views, nextView, paste, drag, origin, follow, stretched,
+    // release: [() => void]},
     // paste being the Ctrl/Cmd+V keydown waiting for its paste event ({event,
-    // timer}), else null,
+    // timer}), else null, drag the folder a file drag over the canvas will be
+    // stored in, else null,
     // pointer being the pointerId holding the buttons, null while none is, last
     // what the seat's latest pointer event said: where, and which modifiers,
     // and touches the fingers down (pointerId -> their latest event). wrapper is
@@ -209,6 +214,47 @@ addToLibrary({
       EacpWebWindow.sendPaste(id, entry);
     },
 
+    carriesFiles(event) {
+      return [...(event.dataTransfer?.types || [])].includes('Files');
+    },
+
+    // A file drag over the canvas, asked of the view under it. While it hovers
+    // a browser names no file, only each item's MIME type, so the view judges
+    // stand-in names (Window-Web.cpp), and a refusal of one whose type said
+    // nothing is not trusted: the drop goes ahead and the real names decide.
+    // Refused, the drag shows the no-drop cursor and no drop comes.
+    fileDrag(id, entry, event) {
+      entry.drag ??= EacpWebFiles.freshFolder('eacp-file-drops');
+      const items = [...(event.dataTransfer.items || [])].filter(item => item.kind === 'file');
+      const extensions = items.map(item => EacpWebFiles.extensionFor(item.type));
+      if (!extensions.length) extensions.push('');
+      const [x, y] = EacpWebWindow.position(entry.canvas, event);
+      const answer = EacpWebWindow.call(() => withStackSave(() => _eacp_web_window_file_drag(
+          id, x, y, stringToUTF8OnStack(entry.drag), stringToUTF8OnStack(extensions.join('\n')))));
+      const guessed = extensions.some(extension => !extension);
+      return answer === 2 || (answer === 1 && guessed);
+    },
+
+    fileDragExit(id, entry) {
+      if (entry.drag === null) return;
+      entry.drag = null;
+      EacpWebWindow.call(() => _eacp_web_window_file_drag_exit(id));
+    },
+
+    // The files are read and stored before the view hears of the drop, so it
+    // comes a turn or more later, at the point it was dropped.
+    drop(id, entry, event) {
+      const folder = entry.drag ?? EacpWebFiles.freshFolder('eacp-file-drops');
+      entry.drag = null;
+      const files = [...(event.dataTransfer.files || [])];
+      const [x, y] = EacpWebWindow.position(entry.canvas, event);
+      EacpWebFiles.store(files, folder).then(paths => {
+        if (!EacpWebWindow.windows.has(id)) return;
+        EacpWebFiles.deliver(paths, path => _eacp_web_window_file_dropped(path),
+                             () => _eacp_web_window_files_dropped(id, x, y));
+      });
+    },
+
     listen(id, entry) {
       const canvas = entry.canvas;
       const on = (target, type, handler, options) => {
@@ -290,6 +336,24 @@ addToLibrary({
                            EacpWebWindow.TOUCH_CANCELLED);
       });
       on(canvas, 'contextmenu', event => event.preventDefault());
+
+      // A file drag's default is always prevented, so a file let go over the
+      // canvas never makes the browser open it in place of the app.
+      const onFileDrag = (type, handler) => on(canvas, type, event => {
+        if (EacpWebWindow.carriesFiles(event)) handler(event);
+      });
+      const fileDragOver = event => {
+        event.preventDefault();
+        const accepted = EacpWebWindow.fileDrag(id, entry, event);
+        event.dataTransfer.dropEffect = accepted ? 'copy' : 'none';
+      };
+      onFileDrag('dragenter', fileDragOver);
+      onFileDrag('dragover', fileDragOver);
+      onFileDrag('dragleave', () => EacpWebWindow.fileDragExit(id, entry));
+      onFileDrag('drop', event => {
+        event.preventDefault();
+        EacpWebWindow.drop(id, entry, event);
+      });
       on(canvas, 'wheel', event => {
         event.preventDefault();
         const [x, y] = EacpWebWindow.position(canvas, event);
@@ -485,7 +549,7 @@ addToLibrary({
 
     const entry = {canvas, owned, wrapper, display: canvas.style.display, buttons: 0,
                    pointer: null, last: null, touches: new Map(), views: new Map(),
-                   nextView: 0, paste: null,
+                   nextView: 0, paste: null, drag: null,
                    origin: null, follow: null, stretched: null, release: []};
     EacpWebWindow.windows.set(id, entry);
     EacpWebWindow.listen(id, entry);

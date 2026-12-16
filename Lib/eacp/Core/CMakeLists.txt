@@ -177,7 +177,7 @@ elseif (EMSCRIPTEN)
             App/App-Web.cpp
             App/Clipboard-Web.cpp
             App/CommandLine-Default.cpp
-            App/FilePickerAsync-Default.cpp
+            App/FilePicker-Web.cpp
             App/Haptics-Default.cpp
             App/LoginItem-Linux.cpp
             App/MediaPicker-Default.cpp
@@ -200,6 +200,7 @@ elseif (EMSCRIPTEN)
 
     foreach (eacp_core_web_library IN ITEMS
             "${CMAKE_CURRENT_SOURCE_DIR}/App/Clipboard-Web.js"
+            "${CMAKE_CURRENT_SOURCE_DIR}/App/FilePicker-Web.js"
             "${CMAKE_CURRENT_SOURCE_DIR}/App/ScreenAwake-Web.js")
         target_link_options(eacp-core INTERFACE
                 "SHELL:--js-library \"${eacp_core_web_library}\"")

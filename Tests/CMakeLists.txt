@@ -219,6 +219,9 @@ if (EMSCRIPTEN)
     # The app data directory, kept in IndexedDB across a reload of the page.
     eacp_web_add_example_tests(PersistentStorageHarness)
 
+    # Files dropped on a window's canvas and picked through <input type=file>.
+    eacp_web_add_example_tests(WebFilesHarness)
+
     # The thread modes from one eacp-core. A THREADS page is served
     # cross-origin isolated (Launch.mjs --isolated), for SharedArrayBuffer.
     eacp_web_add_example_tests(WebNoThreadsHarness)
