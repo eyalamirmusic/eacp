@@ -184,6 +184,24 @@ struct InputWindow
     std::optional<Window> window;
 };
 
+// A window that maps under the pointer a previous case left behind is entered
+// there first, so a case aiming at one spot waits for the move that lands on it
+// rather than for the first move of all.
+bool lastMoveIsAt(const RecordingView& view, Point position)
+{
+    return !view.moves.empty() && view.moves.back().pos == position;
+}
+
+std::string positionsOf(const Vector<MouseEvent>& moves)
+{
+    auto positions = std::string {};
+
+    for (const auto& move: moves)
+        positions += Strings::format(" ({}, {})", move.pos.x, move.pos.y);
+
+    return positions;
+}
+
 // Nothing else on this display may be over the window a case is aiming at, and
 // there are two ways to say so: with no window manager the stack is the
 // client's own to change, and with one the request that counts is
@@ -1110,17 +1128,19 @@ auto tPointerPositionsAreInPoints =
     // laid out in its points: half as many of them.
     input.moveTo(origin + Point {260.f, 180.f});
 
-    Threads::runEventLoopUntil([&] { return !host.content.moves.empty(); },
+    const auto inPoints = Point {130.f, 90.f};
+
+    Threads::runEventLoopUntil([&] { return lastMoveIsAt(host.content, inPoints); },
                                x11TestTimeout);
 
     if (!checkArrived(!host.content.moves.empty(),
                       "no mouseMoved reached the content view"))
         return;
 
-    const auto& moved = host.content.moves.back();
-
-    check(moved.pos.x == 130.f, "the pointer arrived in pixels rather than points");
-    check(moved.pos.y == 90.f);
+    check(lastMoveIsAt(host.content, inPoints),
+          Strings::format("the pointer never reached (130, 90) in points, where "
+                          "(260, 180) would be pixels; moves were at{}",
+                          positionsOf(host.content.moves)));
 };
 
 // Xvfb's RandR is as fixed as a screen gets: one output, one mode, and a
@@ -1294,29 +1314,20 @@ auto tPointerMotionReachesTheContentView =
 
     const auto origin = rootOriginOf(probe.connection, host.id());
 
-    input.moveTo(origin + Point {130.f, 90.f});
+    const auto target = Point {130.f, 90.f};
 
-    // The pointer a previous case left over this spot can enter the window
-    // before the move does, so wait for the move rather than the first event.
-    auto reachedTarget = [&]
-    {
-        if (host.content.moves.empty())
-            return false;
+    input.moveTo(origin + target);
 
-        const auto& moved = host.content.moves.back();
-        return moved.pos.x == 130.f && moved.pos.y == 90.f;
-    };
-
-    Threads::runEventLoopUntil(reachedTarget, x11TestTimeout);
+    Threads::runEventLoopUntil([&] { return lastMoveIsAt(host.content, target); },
+                               x11TestTimeout);
 
     if (!checkArrived(!host.content.moves.empty(),
                       "no mouseMoved reached the content view"))
         return;
 
-    const auto& moved = host.content.moves.back();
-
-    check(moved.pos.x == 130.f);
-    check(moved.pos.y == 90.f);
+    check(lastMoveIsAt(host.content, target),
+          Strings::format("the pointer never reached (130, 90); moves were at{}",
+                          positionsOf(host.content.moves)));
 };
 
 auto tAClickDeliversDownAndUp = test("X11/aClickDeliversMouseDownAndMouseUp") = []
