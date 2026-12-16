@@ -3,6 +3,7 @@
 #include "../Device/Device.h"
 
 #include <algorithm>
+#include <cstdint>
 
 // Entirely portable: N GPU::Buffers, a cursor, a growth rule and a fold. Both
 // backends get the same recycling out of one implementation, which is what
@@ -28,6 +29,18 @@ namespace
 // cost of a stream that is barely used, which is why it is not larger.
 constexpr std::int64_t minimumArenaBytes = 64 * 1024;
 
+// A ceiling on the doubling. A level load that redraws its loading screen
+// inside one frame streams hundreds of megabytes into that frame, and without
+// a ceiling the arena it grows to - kept by the fold for every frame after -
+// went past what WebGPU will allocate at all (2 GB, a buffer that comes back
+// invalid, so every draw streamed into it lost its geometry). Only the web
+// build has met it, so only the web build has it.
+#if defined(__EMSCRIPTEN__)
+constexpr std::int64_t maximumArenaBytes = 64 * 1024 * 1024;
+#else
+constexpr std::int64_t maximumArenaBytes = std::int64_t {1} << 62;
+#endif
+
 // The cursor only ever advances by whole alignment units, so every slice
 // starts where the next bind may begin.
 std::int64_t alignedUp(std::int64_t bytes)
@@ -44,10 +57,11 @@ std::int64_t grownCapacity(std::int64_t needed, std::int64_t current)
 {
     auto capacity = std::max(current, minimumArenaBytes);
 
-    while (capacity < needed)
+    while (capacity < needed && capacity < maximumArenaBytes)
         capacity *= 2;
 
-    return capacity;
+    // Past the ceiling a frame takes more arenas rather than a larger one.
+    return std::min(capacity, maximumArenaBytes);
 }
 } // namespace
 
@@ -121,9 +135,12 @@ Buffer& StreamingBuffers::arenaFor(Pool& pool, std::int64_t bytes)
 
     pool.used = 0;
 
+    // At least this write, which is the one write an arena past the ceiling
+    // is made for.
     return pool.arenas.createNew(Device::shared(),
                                  nullptr,
-                                 grownCapacity(pool.streamed + bytes, current * 2),
+                                 std::max(grownCapacity(pool.streamed + bytes, current * 2),
+                                          bytes),
                                  usage,
                                  BufferStorage::Streaming);
 }
@@ -157,6 +174,18 @@ BufferRange StreamingBuffers::write(const void* data, std::int64_t bytes)
     arena.updateUnordered(data, bytes, offset);
 
     const auto taken = alignedUp(bytes);
+
+#if defined(__EMSCRIPTEN__)
+    // The padding up to the next slice is this slice's to write, and writing
+    // it leaves no gap between one slice and the next: WebGPU's backend
+    // gathers a streaming buffer's writes and hands a gapless run to the
+    // queue as one writeBuffer, which makes a frame's arena one write.
+    if (taken > bytes)
+    {
+        static constexpr std::uint8_t zeros[alignment] = {};
+        arena.updateUnordered(zeros, taken - bytes, offset + bytes);
+    }
+#endif
 
     pool.used += taken;
     pool.streamed += taken;

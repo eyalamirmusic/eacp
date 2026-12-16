@@ -132,11 +132,14 @@ struct RenderPass::Native
         auto uniforms = context()->uploadUniforms(
             *encoder->recording, data, static_cast<std::size_t>(bytes));
 
+        // Every render layout declares the uniform block with a dynamic
+        // offset (WebGPUContext::makeBindingLayout): a new block in the same
+        // chunk is only a new offset for the next setBindGroup.
         if (uniforms.isValid())
-            bindings.bindBuffer(webgpuUniformBinding,
-                                uniforms.buffer,
-                                uniforms.offset,
-                                uniforms.size);
+            bindings.bindDynamicBuffer(webgpuUniformBinding,
+                                       uniforms.buffer,
+                                       uniforms.offset,
+                                       uniforms.size);
     }
 
     // The pipeline's variant whose layout declares unfilterable-float each
@@ -159,8 +162,38 @@ struct RenderPass::Native
 
         activeLayout = layout;
         group = nullptr;
-        encoder->pass.SetPipeline(native);
+        setNativePipeline(native);
         return true;
+    }
+
+    void setNativePipeline(const wgpu::RenderPipeline& native)
+    {
+        if (native.Get() == setPipelineHandle.Get())
+            return;
+
+        setPipelineHandle = native;
+        encoder->pass.SetPipeline(native);
+
+        // The group stays set across pipelines in WebGPU, but is set again
+        // after a change all the same rather than lean on layout equivalence.
+        setGroupHandle = nullptr;
+    }
+
+    // Sets the group with this draw's dynamic offset, unless that pair is
+    // what the pass already has.
+    void setGroup()
+    {
+        const auto hasOffset = activeLayout->dynamicBinding >= 0;
+        const auto offset =
+            hasOffset ? bindings.offsetOf(activeLayout->dynamicBinding) : 0u;
+
+        if (group.Get() == setGroupHandle.Get() && offset == setGroupOffset)
+            return;
+
+        encoder->pass.SetBindGroup(
+            0, group, hasOffset ? 1 : 0, hasOffset ? &offset : nullptr);
+        setGroupHandle = group;
+        setGroupOffset = offset;
     }
 
     // A strip pipeline's variant built for the index format this draw binds,
@@ -200,10 +233,10 @@ struct RenderPass::Native
 
             if (group == nullptr && activeLayout->group != nullptr)
                 return false;
-
-            if (group != nullptr)
-                encoder->pass.SetBindGroup(0, group, 0, nullptr);
         }
+
+        if (group != nullptr)
+            setGroup();
 
         return true;
     }
@@ -248,6 +281,13 @@ struct RenderPass::Native
     wgpu::IndexFormat activeStripIndexFormat = wgpu::IndexFormat::Undefined;
     WebGPUBindingTable bindings;
     wgpu::BindGroup group;
+
+    // What this pass's encoder was last given, so that setting the same again
+    // - a renderer that sets its pipeline and binds before every draw - is
+    // not another call into WebGPU.
+    wgpu::RenderPipeline setPipelineHandle;
+    wgpu::BindGroup setGroupHandle;
+    std::uint32_t setGroupOffset = 0;
 };
 
 RenderPass::RenderPass(void* encoder,
@@ -343,6 +383,7 @@ void RenderPass::setPipeline(const RenderPipeline& pipeline)
         return;
 
     auto* state = static_cast<WebGPURenderPipeline*>(pipeline.nativeState());
+    auto* previous = impl->pipeline;
     impl->pipeline = nullptr;
 
     if (state == nullptr || !state->valid)
@@ -354,10 +395,18 @@ void RenderPass::setPipeline(const RenderPipeline& pipeline)
         return;
 
     impl->pipeline = state;
+
+    // The pipeline the pass already has, in its plain variant: nothing to
+    // set, and the group made for it still holds.
+    if (state == previous && impl->activeLayout == &state->layout
+        && impl->activeStripIndexFormat == wgpu::IndexFormat::Undefined
+        && native.Get() == impl->setPipelineHandle.Get())
+        return;
+
     impl->activeLayout = &state->layout;
     impl->activeStripIndexFormat = wgpu::IndexFormat::Undefined;
     impl->group = nullptr;
-    impl->encoder->pass.SetPipeline(native);
+    impl->setNativePipeline(native);
 }
 
 void RenderPass::setStencilReference(unsigned int value)
