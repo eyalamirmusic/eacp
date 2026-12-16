@@ -397,7 +397,9 @@ other. `Tests/GPU/CullModeTests.cpp` is what fails if either drifts.
   (see "Samplers as bindings" below)
 - Stage built-ins: `fragmentCoordinate()`, `vertexId()`, `instanceId()`,
   `frontFacing()`, `sampleIndex()` and `sampleMask()`; the fragment outputs
-  `setFragmentDepth()` and `setSampleMask()` beside `setFragment()`; and in a
+  `setFragmentDepth()` and `setSampleMask()` beside `setFragment()`, and
+  `setFragment(target, value)` for each colour target of a multi-target pass
+  (see "Several targets at once"); and in a
   kernel `localIndex()`, `groupCount()`, `simdLaneIndex()` and
   `simdGroupSize()` (see "Stage built-ins" below)
 
@@ -869,8 +871,9 @@ the samples on its own side.
 ANDed with the coverage (`[[sample_mask]]`, `SV_Coverage`, `gl_SampleMask[0]`):
 a sample whose bit is clear keeps its colour and depth. Either one turns the
 fragment's return into a `FragmentOut` struct on Metal and HLSL - `color` at
-`[[color(0)]]` / `SV_Target` beside them - and is one more assignment beside
-`fragColor` on GLSL. Neither needs anything of the pipeline: a depth output
+`[[color(0)]]` / `SV_Target` beside them, and the other colour targets' outputs
+too when there are several - and is one more assignment beside `fragColor` on
+GLSL. Neither needs anything of the pipeline: a depth output
 means something only with a depth attachment (and costs the early depth test),
 a mask only on a multisampled target, and without either the value is
 ignored rather than refused.
@@ -2582,8 +2585,49 @@ per attachment, so one attachment can accumulate while the next replaces
 (independent blend; on Vulkan a device without `independentBlend` refuses a
 pipeline whose attachments differ). The fragment shader writes one output per
 attachment: `[[color(n)]]` members of a returned struct in MSL, `SV_Target<n>`
-in HLSL, `layout(location = n) out` in GLSL. The shader graph emits one output
-today, so a multi-target program is a hand-written `ShaderSource`.
+in HLSL, `layout(location = n) out` in GLSL, `@location(n)` in WGSL.
+
+The shader EDSL writes them with `setFragment(target, value)` (on a
+`ShaderBuilder`, `fragment(target, value)`); `setFragment(color)` is target 0,
+as it always was:
+
+```cpp
+struct GBuffer final : GPU::ShaderProgram
+{
+    Uniform<UInt> objectId;
+    EACP_SHADER(objectId)
+
+    GBuffer() { compile(); }
+
+    void define() override
+    {
+        auto position = vertexInput(&Vertex::position);
+        auto normal = varying(vertexInput(&Vertex::normal));
+
+        setPosition(float4(position, 1.f));
+        setFragment(float4(0.8f, 0.6f, 0.4f, 1.f));          // albedo, RGBA8Unorm
+        setFragment(1, float4(normalize(normal), 0.f));      // normal, RGBA16Float
+        setFragment(2, objectId);                            // id, R32Uint
+    }
+};
+
+auto descriptor = RenderPipelineDescriptor {.colorFormat = PixelFormat::RGBA8Unorm};
+descriptor.extraColorTargets.add({.format = PixelFormat::RGBA16Float});
+descriptor.extraColorTargets.add({.format = PixelFormat::R32Uint});
+gbuffer.prepare(descriptor);
+```
+
+A target is 0 to `maxColorAttachments - 1`, and its value one to four
+components of float, int or uint - a `Float` to `Float4` into a float or
+normalized attachment, a `UInt` or `Int` vector into an integer one of that
+signedness; a `Bool`, a `Half` or a matrix is refused at compile time. Each is
+declared in its own type, so the id above is a `uint` at `[[color(2)]]`, a
+`uint` at `SV_Target2`, a `layout(location = 2) out uint` and a `u32` at
+`@location(2)`. A target the fragment leaves unwritten keeps what the pass
+loaded or cleared, and an early `returnEarly()` writes every target as it
+stands there. A single `Float4` at target 0 is still returned bare; anything
+more makes the return a `FragmentOut` struct, the depth and the sample mask
+joining it when set.
 
 ### A level, a slice, or several layers at once
 

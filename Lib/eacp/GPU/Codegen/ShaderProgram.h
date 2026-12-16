@@ -488,6 +488,20 @@ protected:
     void setPosition(const Float4& clipPosition);
     void setFragment(const Float4& color);
 
+    // The value written to colour target `target` of a multi-target pass;
+    // setFragment(color) is setFragment(0, color). See ShaderBuilder::fragment.
+    template <FragmentOutputValue T>
+    void setFragment(int target, const T& value)
+    {
+        builder.fragment(target, value);
+    }
+
+    template <FragmentOutputValue T>
+    void setFragment(int target, const Var<T>& value)
+    {
+        builder.fragment(target, value);
+    }
+
     // The fragment's other two outputs, beside its colour: a depth replacing
     // the rasterized one, and a coverage mask over the samples it writes. See
     // ShaderBuilder::fragmentDepth and fragmentSampleMask.

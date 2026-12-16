@@ -721,6 +721,26 @@ struct FunctionDeclaration
     bool isComplete = false;
 };
 
+// What the fragment writes to one colour attachment of the pass: a float, a
+// signed or an unsigned integer scalar or vector, at the attachment's index.
+// An unwritten target has no node.
+struct FragmentOutput
+{
+    int node = -1;
+    ValueType type = ValueType::Float4;
+};
+
+// The types a fragment output may be: one to four components of f32, i32 or
+// u32, which every backend writes to an attachment of the matching kind.
+constexpr bool isFragmentOutputType(ValueType type)
+{
+    auto family = getValueFamily(type);
+    auto numeric = family == ValueFamily::Float || family == ValueFamily::Int
+                   || family == ValueFamily::UInt;
+
+    return numeric && !isMatrix(type);
+}
+
 // Backend-agnostic shader IR: an expression-node store plus the shader's I/O
 // (ordered vertex inputs, ordered varyings, the clip-space position expression
 // and the fragment-output expression). The same node list drives both the
@@ -1211,7 +1231,12 @@ public:
     int addSimdGroupIndex();
 
     constexpr void setPosition(int node) { positionNode = node; }
-    constexpr void setFragment(int node) { fragmentNode = node; }
+    void setFragment(int node) { setFragmentOutput(0, node, ValueType::Float4); }
+
+    // Colour attachment `target`'s output, 0 to maxColorAttachments - 1. Any
+    // output past the first, or a first that is not a Float4, turns the
+    // fragment's return into a struct on Metal, HLSL and WGSL.
+    void setFragmentOutput(int target, int node, ValueType type);
 
     // The two fragment outputs beside the colour: the depth written in place
     // of the rasterized one (a Float), and the coverage mask ANDed with the
@@ -1254,7 +1279,17 @@ public:
     TextureFormat textureFormat(int slot) const;
 
     constexpr int position() const { return positionNode; }
-    constexpr int fragment() const { return fragmentNode; }
+    int fragment() const { return fragmentOutput(0).node; }
+
+    // Target `target`'s output; an unwritten one has no node.
+    FragmentOutput fragmentOutput(int target) const;
+
+    // One past the highest target written: the outputs to look at.
+    int fragmentOutputCount() const { return fragmentOutputList.size(); }
+
+    // Whether any colour target is written.
+    bool writesFragmentOutput() const;
+
     constexpr int fragmentDepth() const { return fragmentDepthNode; }
     constexpr int sampleMask() const { return sampleMaskNode; }
     constexpr int discard() const { return discardNode; }
@@ -1552,7 +1587,7 @@ private:
     ThreadGroupShape groupShape;
     bool rankFixed = false;
     int positionNode = -1;
-    int fragmentNode = -1;
+    Vector<FragmentOutput> fragmentOutputList; // index = colour target
     int fragmentDepthNode = -1;
     int sampleMaskNode = -1;
     int discardNode = -1;

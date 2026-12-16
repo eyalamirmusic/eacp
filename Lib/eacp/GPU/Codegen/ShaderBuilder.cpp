@@ -101,7 +101,7 @@ void ShaderBuilder::position(const Float4& clipPosition)
 
 void ShaderBuilder::fragment(const Float4& color)
 {
-    graphData.setFragment(color.node);
+    fragment(0, color);
 }
 
 void ShaderBuilder::fragmentDepth(const Float& depth)

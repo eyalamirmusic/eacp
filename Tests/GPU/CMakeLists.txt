@@ -8,6 +8,7 @@ nano_add_executable(GPUCodegenTests
             ComputeKernelCodegenTests.cpp
             ControlFlowCodegenTests.cpp
             Float16CodegenTests.cpp
+            FragmentOutputCodegenTests.cpp
             FunctionCodegenTests.cpp
             FxcOptionTests.cpp
             GroupReductionCodegenTests.cpp

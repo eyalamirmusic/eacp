@@ -62,7 +62,8 @@ backend-specific in any header.
   error. The EDSL
   has the float, integer, unsigned and boolean families, matrices, swizzles,
   the intrinsics, branches and loops, arrays, 2D, cube and depth textures,
-  storage buffers in either stage, and instancing.
+  storage buffers in either stage, instancing, and a fragment writing several
+  render targets at once.
 - **Views and frames** — a GPU view owns a swapchain and hands over one frame
   per tick or on demand: continuous or one-shot, a frame-rate cap, MSAA,
   depth and stencil, transparency, frames in flight, a readable drawable. A

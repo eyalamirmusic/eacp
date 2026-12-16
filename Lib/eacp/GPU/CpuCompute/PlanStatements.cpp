@@ -51,7 +51,7 @@ bool PlanBuilder::checkGraph()
         return false;
     }
 
-    if (graph.position() >= 0 || graph.fragment() >= 0)
+    if (graph.position() >= 0 || graph.writesFragmentOutput())
     {
         fail("a render graph (position or fragment set) cannot run as a kernel");
         return false;
