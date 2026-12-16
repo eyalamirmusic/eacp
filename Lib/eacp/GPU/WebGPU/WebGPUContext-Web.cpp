@@ -76,7 +76,19 @@ namespace eacp::GPU
 {
 namespace
 {
-constexpr std::uint64_t uniformChunkBytes = 64 * 1024;
+constexpr std::uint64_t uniformChunkBytes = 256 * 1024;
+
+// Chunks kept for reuse beyond what one recording needs are let go; a frame
+// that needed more makes them again.
+constexpr std::size_t maxPooledUniformChunks = 32;
+
+// What a streaming buffer gathers before it is written without waiting for the
+// submit, so that a frame streaming a great deal - a level load redrawing its
+// loading screen inside one frame - holds a few megabytes and not all of it.
+constexpr std::size_t stagedFlushBytes = 4 * 1024 * 1024;
+
+// Bind groups kept at most before the cache starts over.
+constexpr std::size_t maxCachedBindGroups = 4096;
 constexpr std::uint64_t uniformBlockAlignment = 16;
 constexpr std::uint64_t emptyBufferBytes = 256;
 
@@ -605,14 +617,16 @@ Vector<WebGPUBinding> withUnfilterableTextures(Vector<WebGPUBinding> bindings,
     return bindings;
 }
 
+// Marks the table dirty only for a binding seen for the first time; the setters
+// below mark it for a change of what is bound, and binding the same resource
+// again leaves the group as it is.
 WebGPUBindingTable::Resource& WebGPUBindingTable::resourceAt(int binding)
 {
-    dirty = true;
-
     for (auto& resource: resources)
         if (resource.binding == binding)
             return resource;
 
+    dirty = true;
     auto& added = resources.create();
     added.binding = binding;
     return added;
@@ -634,9 +648,37 @@ void WebGPUBindingTable::bindBuffer(int binding,
                                     std::uint64_t size)
 {
     auto& resource = resourceAt(binding);
+
+    if (resource.buffer.Get() != buffer.Get() || resource.offset != offset
+        || resource.size != size)
+        dirty = true;
+
     resource.buffer = buffer;
     resource.offset = offset;
     resource.size = size;
+}
+
+void WebGPUBindingTable::bindDynamicBuffer(int binding,
+                                           const wgpu::Buffer& buffer,
+                                           std::uint64_t offset,
+                                           std::uint64_t size)
+{
+    auto& resource = resourceAt(binding);
+
+    if (resource.buffer.Get() != buffer.Get() || resource.size != size)
+        dirty = true;
+
+    resource.buffer = buffer;
+    resource.offset = offset;
+    resource.size = size;
+}
+
+std::uint32_t WebGPUBindingTable::offsetOf(int binding) const
+{
+    const auto* bound = findResource(binding);
+    return bound != nullptr && bound->buffer != nullptr
+               ? static_cast<std::uint32_t>(bound->offset)
+               : 0u;
 }
 
 void WebGPUBindingTable::bindView(int binding,
@@ -644,6 +686,10 @@ void WebGPUBindingTable::bindView(int binding,
                                   bool filterable)
 {
     auto& resource = resourceAt(binding);
+
+    if (resource.view.Get() != view.Get() || resource.filterable != filterable)
+        dirty = true;
+
     resource.view = view;
     resource.filterable = filterable;
 }
@@ -690,6 +736,10 @@ void WebGPUBindingTable::bindSampler(int binding,
                                      bool filtering)
 {
     auto& resource = resourceAt(binding);
+
+    if (resource.sampler.Get() != sampler.Get() || resource.filtering != filtering)
+        dirty = true;
+
     resource.sampler = sampler;
     resource.filtering = filtering;
 }
@@ -717,8 +767,10 @@ wgpu::BindGroup WebGPUBindingTable::makeGroup(WebGPUContext& context,
             case WebGPUBindingKind::StorageBuffer:
                 if (bound != nullptr && bound->buffer != nullptr)
                 {
+                    // A dynamic binding is bound at 0; the draw adds its offset.
                     entry.buffer = bound->buffer;
-                    entry.offset = bound->offset;
+                    entry.offset =
+                        binding.binding == layout.dynamicBinding ? 0 : bound->offset;
                     entry.size = bound->size;
                 }
                 else
@@ -753,7 +805,7 @@ wgpu::BindGroup WebGPUBindingTable::makeGroup(WebGPUContext& context,
     descriptor.layout = layout.group;
     descriptor.entryCount = entries.getSize();
     descriptor.entries = entries.data();
-    return context.getDevice().CreateBindGroup(&descriptor);
+    return context.bindGroupFor(descriptor);
 }
 
 std::string withStorageFormats(std::string source,
@@ -970,13 +1022,30 @@ void WebGPUContext::submit(WebGPURecording& recording)
     if (recording.encoder == nullptr)
         return;
 
+    // What the commands read goes to the queue ahead of them: the streaming
+    // buffers' gathered writes, and each uniform chunk's blocks in one write.
+    flushStagedWrites();
+
+    for (auto& chunk: recording.uniformChunks)
+        if (chunk->used > 0)
+            queue.WriteBuffer(
+                chunk->buffer, 0, chunk->bytes.data(), toHostSize(alignTo(chunk->used, 4)));
+
     auto commands = recording.encoder.Finish();
     queue.Submit(1, &commands);
 
     recording.encoder = nullptr;
-    recording.uniformChunk = nullptr;
-    recording.uniformOffset = 0;
-    recording.uniformCapacity = 0;
+
+    for (auto& chunk: recording.uniformChunks)
+    {
+        chunk->used = 0;
+
+        if (chunk->bytes.size() == uniformChunkBytes
+            && uniformPool.size() < maxPooledUniformChunks)
+            uniformPool.push_back(std::move(chunk));
+    }
+
+    recording.uniformChunks.clear();
 }
 
 WebGPUUniformSlice WebGPUContext::uploadUniforms(WebGPURecording& recording,
@@ -990,27 +1059,215 @@ WebGPUUniformSlice WebGPUContext::uploadUniforms(WebGPURecording& recording,
     const auto alignment =
         std::max<std::uint64_t>(limits.minUniformBufferOffsetAlignment, 16);
 
-    if (recording.uniformChunk == nullptr
-        || recording.uniformOffset + size > recording.uniformCapacity)
-    {
-        auto descriptor = wgpu::BufferDescriptor {};
-        descriptor.size = std::max(uniformChunkBytes, size);
-        descriptor.usage = wgpu::BufferUsage::Uniform | wgpu::BufferUsage::CopyDst;
+    auto* chunk = recording.uniformChunks.empty()
+                      ? nullptr
+                      : recording.uniformChunks.back().get();
+    auto offset = chunk != nullptr ? alignTo(chunk->used, alignment) : 0;
 
-        recording.uniformChunk = device.CreateBuffer(&descriptor);
-        recording.uniformOffset = 0;
-        recording.uniformCapacity = descriptor.size;
+    if (chunk == nullptr || offset + size > chunk->bytes.size())
+    {
+        if (size <= uniformChunkBytes && !uniformPool.empty())
+        {
+            recording.uniformChunks.push_back(std::move(uniformPool.back()));
+            uniformPool.pop_back();
+        }
+        else
+        {
+            auto made = std::make_unique<WebGPUUniformChunk>();
+            auto descriptor = wgpu::BufferDescriptor {};
+            descriptor.size = std::max(uniformChunkBytes, size);
+            descriptor.usage =
+                wgpu::BufferUsage::Uniform | wgpu::BufferUsage::CopyDst;
+
+            made->buffer = device.CreateBuffer(&descriptor);
+            made->bytes.resize(toHostSize(descriptor.size));
+            recording.uniformChunks.push_back(std::move(made));
+        }
+
+        chunk = recording.uniformChunks.back().get();
+        offset = 0;
     }
 
-    auto padded = Vector<std::uint8_t>(static_cast<int>(toHostSize(size)));
-    std::memcpy(padded.data(), data, bytes);
+    auto* destination = chunk->bytes.data() + toHostSize(offset);
+    std::memcpy(destination, data, bytes);
+    std::memset(destination + bytes, 0, toHostSize(size - bytes));
+    chunk->used = offset + size;
 
-    auto slice =
-        WebGPUUniformSlice {recording.uniformChunk, recording.uniformOffset, size};
-    queue.WriteBuffer(slice.buffer, slice.offset, padded.data(), padded.getSize());
+    return WebGPUUniformSlice {chunk->buffer, offset, size};
+}
 
-    recording.uniformOffset = alignTo(recording.uniformOffset + size, alignment);
-    return slice;
+wgpu::BindGroup WebGPUContext::bindGroupFor(const wgpu::BindGroupDescriptor& descriptor)
+{
+    auto hash = std::hash<const void*> {}(descriptor.layout.Get());
+    const auto mix = [&hash](std::uint64_t value)
+    { hash ^= std::hash<std::uint64_t> {}(value) + 0x9e3779b97f4a7c15ull + (hash << 6) + (hash >> 2); };
+
+    for (std::size_t i = 0; i < descriptor.entryCount; ++i)
+    {
+        const auto& entry = descriptor.entries[i];
+        mix(entry.binding);
+        mix(reinterpret_cast<std::uintptr_t>(entry.buffer.Get()));
+        mix(entry.offset);
+        mix(entry.size);
+        mix(reinterpret_cast<std::uintptr_t>(entry.textureView.Get()));
+        mix(reinterpret_cast<std::uintptr_t>(entry.sampler.Get()));
+    }
+
+    const auto matches = [&descriptor](const CachedBindGroup& cached)
+    {
+        if (cached.layout.Get() != descriptor.layout.Get()
+            || cached.entries.size() != descriptor.entryCount)
+            return false;
+
+        for (std::size_t i = 0; i < descriptor.entryCount; ++i)
+        {
+            const auto& a = cached.entries[i];
+            const auto& b = descriptor.entries[i];
+
+            if (a.binding != b.binding || a.buffer.Get() != b.buffer.Get()
+                || a.offset != b.offset || a.size != b.size
+                || a.textureView.Get() != b.textureView.Get()
+                || a.sampler.Get() != b.sampler.Get())
+                return false;
+        }
+
+        return true;
+    };
+
+    auto& bucket = bindGroups[hash];
+
+    for (const auto& cached: bucket)
+        if (matches(cached))
+            return cached.group;
+
+    auto group = device.CreateBindGroup(&descriptor);
+
+    if (group == nullptr)
+        return group;
+
+    // Cleared whole rather than aged: a frame's groups are made again in one
+    // go, and a bound limit is all that matters (a key keeps its resources).
+    if (cachedBindGroupCount >= maxCachedBindGroups)
+    {
+        bindGroups.clear();
+        cachedBindGroupCount = 0;
+    }
+
+    auto cached = CachedBindGroup {};
+    cached.layout = descriptor.layout;
+    cached.entries.assign(descriptor.entries,
+                          descriptor.entries + descriptor.entryCount);
+    cached.group = group;
+    bindGroups[hash].push_back(std::move(cached));
+    ++cachedBindGroupCount;
+
+    return group;
+}
+
+void WebGPUContext::stageWrite(WebGPUStagedBuffer& staged,
+                               const void* data,
+                               std::uint64_t bytes,
+                               std::uint64_t offset)
+{
+    if (staged.buffer == nullptr || data == nullptr || bytes == 0
+        || offset >= staged.size)
+        return;
+
+    const auto count = std::min<std::uint64_t>(bytes, staged.size - offset);
+    const auto at = staged.bytes.size();
+    const auto* source = static_cast<const std::uint8_t*>(data);
+    staged.bytes.insert(staged.bytes.end(), source, source + toHostSize(count));
+
+    if (!staged.runs.empty()
+        && staged.runs.back().offset + staged.runs.back().size == offset)
+        staged.runs.back().size += count;
+    else
+        staged.runs.push_back({offset, count, at});
+
+    if (!staged.queued)
+    {
+        staged.queued = true;
+        stagedBuffers.push_back(&staged);
+    }
+
+    // Written early rather than held: bytes a recorded draw reads are written
+    // once a frame, so landing ahead of the submit is all that matters.
+    if (staged.bytes.size() >= stagedFlushBytes)
+        flushStaged(staged);
+}
+
+// Each run's whole words go to writeBuffer; a word a run only partly covers -
+// at most one at each end, and none for a StreamingBuffers arena, whose
+// slices are padded to whole alignment units - is edited on the GPU, keeping
+// the bytes beside the run without knowing them.
+void WebGPUContext::flushStaged(WebGPUStagedBuffer& staged)
+{
+    if (!staged.queued)
+        return;
+
+    staged.queued = false;
+    stagedBuffers.erase(
+        std::remove(stagedBuffers.begin(), stagedBuffers.end(), &staged),
+        stagedBuffers.end());
+
+    const auto partOfWord = [this, &staged](std::uint64_t word,
+                                            std::uint64_t from,
+                                            std::uint64_t to,
+                                            const std::uint8_t* run,
+                                            std::uint64_t runStart)
+    {
+        auto mask = std::uint32_t {0};
+        auto bits = std::uint32_t {0};
+
+        for (auto at = from; at < to; ++at)
+        {
+            const auto shift = static_cast<std::uint32_t>((at - word) * 8);
+            mask |= 0xFFu << shift;
+            bits |= static_cast<std::uint32_t>(run[at - runStart]) << shift;
+        }
+
+        writeWordBytes(staged.buffer, word, mask, bits);
+    };
+
+    for (const auto& run: staged.runs)
+    {
+        const auto* bytes = staged.bytes.data() + run.at;
+        const auto start = run.offset;
+        const auto end = run.offset + run.size;
+        const auto firstWhole = alignTo(start, 4);
+        const auto lastWhole = end / 4 * 4;
+
+        if (firstWhole < lastWhole)
+            queue.WriteBuffer(staged.buffer,
+                              firstWhole,
+                              bytes + (firstWhole - start),
+                              toHostSize(lastWhole - firstWhole));
+
+        const auto headWord = start / 4 * 4;
+
+        if (headWord != start)
+            partOfWord(headWord, start, std::min(end, headWord + 4), bytes, start);
+
+        if (lastWhole != end && (lastWhole != headWord || headWord == start))
+            partOfWord(lastWhole, std::max(start, lastWhole), end, bytes, start);
+    }
+
+    staged.runs.clear();
+    staged.bytes.clear();
+
+    if (staged.bytes.capacity() > 2 * stagedFlushBytes)
+        staged.bytes.shrink_to_fit();
+}
+
+void WebGPUContext::flushStagedWrites()
+{
+    while (!stagedBuffers.empty())
+        flushStaged(*stagedBuffers.back());
+}
+
+void WebGPUContext::forgetStaged(WebGPUStagedBuffer& staged)
+{
+    flushStaged(staged);
 }
 
 wgpu::Sampler WebGPUContext::makeSampler(const SamplerDescriptor& descriptor)
@@ -1139,7 +1396,20 @@ WebGPUBindingLayout
     auto entries = Vector<wgpu::BindGroupLayoutEntry> {};
 
     for (const auto& binding: bindings)
-        entries.add(layoutEntryFor(binding, compute));
+    {
+        auto entry = layoutEntryFor(binding, compute);
+
+        // A render program's uniform block moves on every draw; with a dynamic
+        // offset the draw passes where, and the bind group can stay.
+        if (!compute && binding.kind == WebGPUBindingKind::UniformBuffer
+            && binding.binding == webgpuUniformBinding)
+        {
+            entry.buffer.hasDynamicOffset = true;
+            layout.dynamicBinding = binding.binding;
+        }
+
+        entries.add(entry);
+    }
 
     auto groupDescriptor = wgpu::BindGroupLayoutDescriptor {};
     groupDescriptor.entryCount = entries.getSize();

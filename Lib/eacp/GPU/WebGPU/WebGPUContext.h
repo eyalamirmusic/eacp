@@ -17,7 +17,9 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace eacp::GPU
 {
@@ -106,6 +108,13 @@ struct WebGPUBindingLayout
     wgpu::BindGroupLayout group;
     wgpu::PipelineLayout pipeline;
     Vector<WebGPUBinding> bindings;
+
+    // A render layout's uniform block binding, declared with a dynamic offset:
+    // its bind group binds the uniform chunk at 0, and each draw passes the
+    // offset of its own block to setBindGroup, so the group itself does not
+    // change from one draw to the next. -1 where there is none (and always in
+    // a compute layout).
+    int dynamicBinding = -1;
 };
 
 // What a pass bound that a compute kernel's WGSL could not know: the formats
@@ -193,15 +202,47 @@ struct WebGPUConstantEntries
     Vector<wgpu::ConstantEntry> entries;
 };
 
+// A uniform buffer and the bytes headed for it. A recording packs its uniform
+// blocks into the bytes and writes them with one queue.writeBuffer when it is
+// submitted, ahead of its commands; the chunk then goes back to the context's
+// pool for a later recording. Reusing it is safe because writeBuffer is ordered
+// on the queue: the next write lands after every command already submitted.
+struct WebGPUUniformChunk
+{
+    wgpu::Buffer buffer;
+    std::vector<std::uint8_t> bytes;
+    std::uint64_t used = 0;
+};
+
 // One command encoder: the recording a Frame or a CommandBuffer fills, and
-// the uniform blocks it wrote on the way, which live until it is submitted.
+// the uniform chunks it filled on the way, written when it is submitted.
 struct WebGPURecording
 {
     wgpu::CommandEncoder encoder;
-    wgpu::Buffer uniformChunk;
-    std::uint64_t uniformOffset = 0;
-    std::uint64_t uniformCapacity = 0;
+    std::vector<std::unique_ptr<WebGPUUniformChunk>> uniformChunks;
     bool passOpen = false;
+};
+
+// A BufferStorage::Streaming buffer's writes, gathered on the CPU and handed to
+// queue.writeBuffer before the next submit (WebGPUContext::flushStagedWrites)
+// rather than once per write. Writes that continue where the one before ended
+// join it in one run, and a run is one writeBuffer - which, for the arenas
+// StreamingBuffers fills front to back, is one per arena per frame. Only the
+// bytes written are kept, and only until they are flushed.
+struct WebGPUStagedBuffer
+{
+    struct Run
+    {
+        std::uint64_t offset = 0;
+        std::uint64_t size = 0;
+        std::size_t at = 0; // where in `bytes` the run starts
+    };
+
+    wgpu::Buffer buffer;
+    std::uint64_t size = 0;
+    std::vector<std::uint8_t> bytes;
+    std::vector<Run> runs;
+    bool queued = false;
 };
 
 struct WebGPUUniformSlice
@@ -292,11 +333,23 @@ public:
                     const wgpu::Buffer& buffer,
                     std::uint64_t offset,
                     std::uint64_t size);
+
+    // A binding a layout declares with a dynamic offset: a new offset alone
+    // leaves the group as it is (see offsetOf).
+    void bindDynamicBuffer(int binding,
+                           const wgpu::Buffer& buffer,
+                           std::uint64_t offset,
+                           std::uint64_t size);
     void
         bindView(int binding, const wgpu::TextureView& view, bool filterable = true);
     void bindSampler(int binding, const wgpu::Sampler& sampler, bool filtering);
 
+    // Whether the group has to be made again: something other than a dynamic
+    // offset changed since the last makeGroup.
     bool isDirty() const { return dirty; }
+
+    // The offset bound at a binding, which setBindGroup passes for a dynamic one.
+    std::uint32_t offsetOf(int binding) const;
 
     // The declared float texture bindings this table holds an unfilterable
     // texture at, which a pipeline variant has to declare unfilterable-float.
@@ -306,6 +359,8 @@ public:
     bool bindsWritable(const WebGPUBindingLayout& layout,
                        const wgpu::Buffer& buffer) const;
 
+    // The group for what is bound, from the context's cache when an identical
+    // one was made before. Clears the dirty flag.
     wgpu::BindGroup makeGroup(WebGPUContext& context,
                               const WebGPUBindingLayout& layout);
 
@@ -376,6 +431,28 @@ public:
                                       const void* data,
                                       std::size_t bytes);
 
+    // A bind group for this descriptor: the one made for an identical
+    // descriptor before (the same layout and the same resources, offsets and
+    // sizes), else a new one, kept for next time.
+    wgpu::BindGroup bindGroupFor(const wgpu::BindGroupDescriptor& descriptor);
+
+    // A streaming buffer's write, gathered in `staged` until the next flush,
+    // or flushed at once when what is gathered grows past a few megabytes.
+    void stageWrite(WebGPUStagedBuffer& staged,
+                    const void* data,
+                    std::uint64_t bytes,
+                    std::uint64_t offset);
+
+    // Hands one buffer's gathered writes to the queue now.
+    void flushStaged(WebGPUStagedBuffer& staged);
+
+    // Hands every buffer's gathered writes to the queue: before anything is
+    // submitted, so the commands read what was written for them.
+    void flushStagedWrites();
+
+    // A staged buffer going away: its writes are flushed first.
+    void forgetStaged(WebGPUStagedBuffer& staged);
+
     wgpu::Sampler getSampler(TextureSampling sampling);
     wgpu::Sampler makeSampler(const SamplerDescriptor& descriptor);
 
@@ -426,6 +503,26 @@ private:
     Vector<std::pair<std::string, wgpu::TextureView>> emptyViews;
     wgpu::Sampler emptyFiltering;
     wgpu::Sampler emptyComparison;
+
+    // Uniform chunks no recording holds, for the next one to fill.
+    std::vector<std::unique_ptr<WebGPUUniformChunk>> uniformPool;
+
+    // Streaming buffers with writes not yet handed to the queue.
+    std::vector<WebGPUStagedBuffer*> stagedBuffers;
+
+    // Bind groups made so far, by a hash of their descriptor. The entries are
+    // kept (and with them the resources they name, so a handle cannot be
+    // reused for another object while it is a key) until the cache is cleared
+    // for growing past its limit.
+    struct CachedBindGroup
+    {
+        wgpu::BindGroupLayout layout;
+        std::vector<wgpu::BindGroupEntry> entries;
+        wgpu::BindGroup group;
+    };
+
+    std::unordered_map<std::size_t, std::vector<CachedBindGroup>> bindGroups;
+    std::size_t cachedBindGroupCount = 0;
 };
 
 WebGPUContext& getWebGPUContext(const Device& device);

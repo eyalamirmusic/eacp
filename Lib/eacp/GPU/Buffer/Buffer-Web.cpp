@@ -6,6 +6,7 @@
 #include <eacp/Core/Utils/Logging.h>
 
 #include <cstring>
+#include <memory>
 
 namespace eacp::GPU
 {
@@ -21,9 +22,62 @@ constexpr auto webgpuBufferUsage =
 
 struct Buffer::Native
 {
-    Native(Device& device, const void* data, std::int64_t byteCount)
+    Native(Device& device,
+           const void* data,
+           std::int64_t byteCount,
+           BufferStorage storage = BufferStorage::Device)
         : context(getWebGPUContext(device))
         , owner(&device)
+    {
+        create(data, byteCount);
+
+        // A streaming buffer is rewritten piece by piece every frame; its
+        // pieces are gathered and written once, before the next submit.
+        if (storage == BufferStorage::Streaming && bufferData.buffer != nullptr)
+        {
+            staged = std::make_unique<WebGPUStagedBuffer>();
+            staged->buffer = bufferData.buffer;
+            staged->size = bufferData.size;
+        }
+    }
+
+    ~Native()
+    {
+        if (staged != nullptr)
+            context.forgetStaged(*staged);
+    }
+
+    // Hands this buffer's gathered writes to the queue, ahead of a write or a
+    // read that has to come after them.
+    void flushStaged() const
+    {
+        if (staged != nullptr)
+            context.flushStaged(*staged);
+    }
+
+    // An unordered write to a streaming buffer is gathered; any other goes to
+    // the queue now, after what was gathered, which it may overlap.
+    void writeUnordered(const void* data, std::int64_t byteCount, std::int64_t byteOffset)
+    {
+        if (staged == nullptr || data == nullptr || byteCount <= 0 || byteOffset < 0)
+        {
+            write(data, byteCount, byteOffset);
+            return;
+        }
+
+        context.stageWrite(*staged,
+                           data,
+                           static_cast<std::uint64_t>(byteCount),
+                           static_cast<std::uint64_t>(byteOffset));
+    }
+
+    void writeOrdered(const void* data, std::int64_t byteCount, std::int64_t byteOffset)
+    {
+        flushStaged();
+        write(data, byteCount, byteOffset);
+    }
+
+    void create(const void* data, std::int64_t byteCount)
     {
         bufferData.size = static_cast<std::uint64_t>(byteCount > 0 ? byteCount : 0);
 
@@ -122,6 +176,8 @@ struct Buffer::Native
             return false;
         }
 
+        flushStaged();
+
         const auto start = offset / 4 * 4;
         const auto length = alignTo(offset + count, 4) - start;
 
@@ -170,11 +226,17 @@ struct Buffer::Native
     // Released rather than destroyed with the Buffer: a recording not yet
     // submitted may still name it, and the page frees it once nothing does.
     mutable WebGPUBufferData bufferData;
+
+    // A streaming buffer's gathered writes; null for any other.
+    std::unique_ptr<WebGPUStagedBuffer> staged;
 };
 
-Buffer::Buffer(
-    Device& device, const void* data, std::int64_t bytes, BufferUsage, BufferStorage)
-    : impl(device, data, bytes)
+Buffer::Buffer(Device& device,
+               const void* data,
+               std::int64_t bytes,
+               BufferUsage,
+               BufferStorage storage)
+    : impl(device, data, bytes, storage)
 {
     if (isValid())
         device.noteBufferCreated();
@@ -236,9 +298,12 @@ void Buffer::update(const void* data,
     if (impl->owner != nullptr)
         impl->owner->assertOwningThread();
 
-    impl->write(data, byteCount, byteOffset);
+    impl->writeOrdered(data, byteCount, byteOffset);
 }
 
+// A streaming buffer's writes are gathered and reach the queue in one piece
+// before the next submit (WebGPUContext::flushStagedWrites): the commands
+// recorded meanwhile, which are what reads them, are not on the queue yet.
 void Buffer::updateUnordered(const void* data,
                              std::int64_t byteCount,
                              std::int64_t byteOffset)
@@ -246,7 +311,7 @@ void Buffer::updateUnordered(const void* data,
     if (impl->owner != nullptr)
         impl->owner->assertOwningThread();
 
-    impl->write(data, byteCount, byteOffset);
+    impl->writeUnordered(data, byteCount, byteOffset);
 }
 
 void* Buffer::nativeBuffer() const
