@@ -480,7 +480,32 @@ public:
     // barrier below a return some threads took is undefined on both backends,
     // so every thread runs the whole body and the kernel bounds its own
     // stores instead, typically with ifThen(id < gridCount(), ...).
-    void barrier();
+    //
+    // memory names what it orders beside gathering the group: the shared
+    // arrays by default, the storage buffers, or both - see BarrierMemory.
+    void barrier(BarrierMemory memory = BarrierMemory::Workgroup);
+
+    // The barrier ordering the storage buffers the dispatch bound, WGSL's
+    // storageBarrier(): what a thread of the group wrote to one before it is
+    // visible to the rest of the group after. It reaches no other group.
+    void storageBarrier();
+
+    // shared[index], read by every thread of the group alike: WGSL's
+    // workgroupUniformLoad, and a barrier, the read and a barrier elsewhere.
+    // It is a barrier, so the group rule holds, and the index has to be the
+    // same in every thread. What it hands back is uniform, which is what lets
+    // a WGSL kernel branch or loop on it around a barrier.
+    template <typename T>
+    T workgroupUniformLoad(const Shared<T>& shared, const UInt& index)
+    {
+        return loadUniformly<T>(shared.slot, index.node);
+    }
+
+    template <typename T>
+    T workgroupUniformLoad(const Shared<T>& shared, unsigned index)
+    {
+        return loadUniformly<T>(shared.slot, graphData.addUIntConstant(index));
+    }
 
     // The whole group's fold of what every thread contributed, handed back to
     // every thread. It barriers, so - like barrier() itself - every thread of
@@ -1539,6 +1564,13 @@ private:
     T simdFold(GroupReduction operation, const T& value)
     {
         return fold(operation, value, ReductionScope::Simd);
+    }
+
+    template <typename T>
+    T loadUniformly(int slot, int index)
+    {
+        auto variable = graphData.addWorkgroupUniformLoad(slot, index);
+        return indexValue<T>(graphData.addVarRead(variable));
     }
 
     ShaderGraph graphData;

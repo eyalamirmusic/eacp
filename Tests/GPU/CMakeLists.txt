@@ -4,6 +4,7 @@ nano_add_executable(GPUCodegenTests
         SOURCES
             AtomicCodegenTests.cpp
             AtomicOpsCodegenTests.cpp
+            BarrierCodegenTests.cpp
             CompilationInfoTests.cpp
             ComputeKernelCodegenTests.cpp
             ControlFlowCodegenTests.cpp

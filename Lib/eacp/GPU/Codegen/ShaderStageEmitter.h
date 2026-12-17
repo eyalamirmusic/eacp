@@ -131,6 +131,8 @@ private:
     std::string emitAtomic(const Statement& statement, StatementScope& scope);
     std::string emitSharedStore(const Statement& statement, StatementScope& scope);
     std::string emitBarrier(const Statement& statement, StatementScope& scope);
+    std::string emitWorkgroupUniformLoad(const Statement& statement,
+                                         StatementScope& scope);
     std::string emitGroupReduce(const Statement& statement, StatementScope& scope);
     std::string emitSimdMatrixFill(const Statement& statement,
                                    StatementScope& scope);

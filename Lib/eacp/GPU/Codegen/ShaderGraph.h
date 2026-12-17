@@ -365,6 +365,17 @@ enum class ReductionScope
     Simd
 };
 
+// Which memory a threadgroup barrier orders as well as gathering the group:
+// the group's shared arrays (WGSL's workgroupBarrier), the storage buffers
+// the dispatch bound (WGSL's storageBarrier), or both. Storage is ordered
+// within the group only - no barrier reaches another group's threads.
+enum class BarrierMemory
+{
+    Workgroup,
+    Storage,
+    WorkgroupAndStorage
+};
+
 // Which of the two address spaces a statement reaches: a threadgroup array the
 // group staged, or a storage buffer the dispatch bound. A SIMD-group matrix
 // fragment is loaded from and stored to either, and an atomic acts on either.
@@ -481,7 +492,8 @@ enum class StatementKind
     // vector and layer = the array layer (or -1).
     SharedStore, // shared[index] = value; slot = the threadgroup-array slot
     Barrier, // threadgroup barrier: every thread in the group arrives before
-    // any proceeds, and threadgroup memory written before it is visible after
+    // any proceeds, and the memory `barrier` names, written before it, is
+    // visible after
     GroupReduce, // vN = the fold of `value` over the whole threadgroup,
     // declaring vN. slot = the variable the result lands in, reduction = which
     // fold. A statement for the reason the atomic add is one and then some: it
@@ -555,6 +567,10 @@ struct Statement
     // what the patch's elements are in memory, and so what the fragment is
     int member = -1; // Assign to a struct variable, Store to a struct buffer:
     // the field written (ShaderGraph::structType), -1 for the whole value
+    BarrierMemory barrier = BarrierMemory::Workgroup; // Barrier: what it orders
+    bool uniformLoad = false; // Declare: value is a SharedRead every thread of
+    // the group reads alike, WGSL's workgroupUniformLoad - a barrier, the read
+    // and a barrier on the other backends
 };
 
 // What a block is the body of, for the statements only some may hold: a jump
@@ -1223,7 +1239,13 @@ public:
     int addSharedArray(ValueType elementType, int elements, bool atomic = false);
     int addSharedRead(int slot, int index);
     void addSharedStore(int slot, int index, int value);
-    void addBarrier();
+    void addBarrier(BarrierMemory memory = BarrierMemory::Workgroup);
+
+    // shared[index] read into a new variable whose slot it returns, between
+    // two barriers, so every thread of the group reads the same element and
+    // WGSL's uniformity analysis knows the result is uniform. The index has to
+    // be the same in every thread.
+    int addWorkgroupUniformLoad(int slot, int index);
 
     // A fold over the threadgroup or over one SIMD group of it. Returns the
     // *variable* slot every thread's result lands in, which addVarRead then

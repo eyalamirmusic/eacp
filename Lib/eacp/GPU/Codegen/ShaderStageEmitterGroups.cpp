@@ -228,19 +228,84 @@ std::string formatFoldedPair(GroupReduction operation,
     return Strings::format("{} + {}", left, right);
 }
 
-std::string formatBarrierStatement(Backend backend, const std::string& indent)
+namespace
 {
+bool ordersWorkgroup(BarrierMemory memory)
+{
+    return memory != BarrierMemory::Storage;
+}
+
+bool ordersStorage(BarrierMemory memory)
+{
+    return memory != BarrierMemory::Workgroup;
+}
+
+std::string_view getMetalBarrierFlags(BarrierMemory memory)
+{
+    switch (memory)
+    {
+        case BarrierMemory::Workgroup:
+            return "mem_flags::mem_threadgroup";
+        case BarrierMemory::Storage:
+            return "mem_flags::mem_device";
+        case BarrierMemory::WorkgroupAndStorage:
+            return "mem_flags::mem_device | mem_flags::mem_threadgroup";
+    }
+
+    return "mem_flags::mem_threadgroup";
+}
+
+std::string_view getHlslBarrier(BarrierMemory memory)
+{
+    switch (memory)
+    {
+        case BarrierMemory::Workgroup:
+            return "GroupMemoryBarrierWithGroupSync();\n";
+        case BarrierMemory::Storage:
+            return "DeviceMemoryBarrierWithGroupSync();\n";
+        case BarrierMemory::WorkgroupAndStorage:
+            return "AllMemoryBarrierWithGroupSync();\n";
+    }
+
+    return "GroupMemoryBarrierWithGroupSync();\n";
+}
+} // namespace
+
+// WGSL and GLSL name one barrier per address space; Metal and HLSL take the
+// spaces as one barrier's argument or name.
+std::string formatBarrierStatement(Backend backend,
+                                   const std::string& indent,
+                                   BarrierMemory memory)
+{
+    auto source = std::string {};
+
     if (backend == Backend::WebGPU)
-        return indent + "workgroupBarrier();\n";
+    {
+        if (ordersWorkgroup(memory))
+            source += indent + "workgroupBarrier();\n";
+
+        if (ordersStorage(memory))
+            source += indent + "storageBarrier();\n";
+
+        return source;
+    }
 
     if (backend == Backend::Vulkan)
-        return Strings::format(
-            "{}memoryBarrierShared();\n{}barrier();\n", indent, indent);
+    {
+        if (ordersWorkgroup(memory))
+            source += indent + "memoryBarrierShared();\n";
 
-    auto barrier = backend == Backend::Metal
-                       ? "threadgroup_barrier(mem_flags::mem_threadgroup);\n"
-                       : "GroupMemoryBarrierWithGroupSync();\n";
-    return indent + barrier;
+        if (ordersStorage(memory))
+            source += indent + "memoryBarrierBuffer();\n";
+
+        return source + indent + "barrier();\n";
+    }
+
+    if (backend == Backend::Metal)
+        return Strings::format(
+            "{}threadgroup_barrier({});\n", indent, getMetalBarrierFlags(memory));
+
+    return indent + std::string(getHlslBarrier(memory));
 }
 
 std::string getSimdMatrixName(int slot)

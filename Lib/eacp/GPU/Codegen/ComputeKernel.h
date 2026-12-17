@@ -142,7 +142,8 @@ protected:
     UInt simdLaneIndex();
     UInt simdGroupSize();
 
-    void barrier();
+    void barrier(BarrierMemory memory = BarrierMemory::Workgroup);
+    void storageBarrier();
 
     template <typename T>
     Shared<T> shared(int count)
@@ -171,6 +172,20 @@ protected:
         moduleArray(const T& first, const Rest&... rest)
     {
         return builder.moduleArray(first, rest...);
+    }
+
+    // shared[index] read by every thread of the group alike - a barrier, so
+    // every thread has to reach it. See ShaderBuilder::workgroupUniformLoad.
+    template <typename T>
+    T workgroupUniformLoad(const Shared<T>& array, const UInt& index)
+    {
+        return builder.workgroupUniformLoad(array, index);
+    }
+
+    template <typename T>
+    T workgroupUniformLoad(const Shared<T>& array, unsigned index)
+    {
+        return builder.workgroupUniformLoad(array, index);
     }
 
     // The fold of what every thread of the group contributed, returned to

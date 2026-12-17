@@ -115,12 +115,16 @@ bool dependsOnMutableState(ExprKind kind)
     }
 }
 
+// A workgroupUniformLoad is a Declare whose value reads a shared array, so it
+// counts as well: the function is a statement call, and on Metal it takes the
+// array it reads as a hidden threadgroup parameter.
 bool touchesSharedMemory(const Statement& statement)
 {
     return statement.kind == StatementKind::SharedStore
            || statement.kind == StatementKind::Barrier
            || (statement.kind == StatementKind::Atomic
-               && statement.memory == MemorySpace::Shared);
+               && statement.memory == MemorySpace::Shared)
+           || (statement.kind == StatementKind::Declare && statement.uniformLoad);
 }
 
 void addSlotInOrder(Vector<int>& slots, int slot)
@@ -1443,10 +1447,32 @@ void ShaderGraph::addSharedStore(int slot, int index, int value)
     addStatement(statement);
 }
 
-void ShaderGraph::addBarrier()
+void ShaderGraph::addBarrier(BarrierMemory memory)
 {
     barrierUsed = true;
-    addStatement(Statement {StatementKind::Barrier});
+
+    auto statement = Statement {StatementKind::Barrier};
+    statement.barrier = memory;
+    addStatement(statement);
+}
+
+int ShaderGraph::addWorkgroupUniformLoad(int slot, int index)
+{
+    assert(!sharedArrayList[slot].atomic
+           && "eacp: a uniform load reads a plain shared array, not an atomic one");
+
+    barrierUsed = true;
+
+    auto read = addSharedRead(slot, index);
+    auto variable = addVariableSlot(sharedArrayList[slot].elementType);
+
+    auto declaration = Statement {StatementKind::Declare};
+    declaration.slot = variable;
+    declaration.value = read;
+    declaration.uniformLoad = true;
+    addStatement(declaration);
+
+    return variable;
 }
 
 int ShaderGraph::addGroupReduction(GroupReduction operation,

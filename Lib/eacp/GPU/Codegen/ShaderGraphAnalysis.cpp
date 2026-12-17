@@ -246,7 +246,7 @@ void collectWrites(const ShaderGraph& graph,
 
 bool doesTouchSharedMemory(const ShaderGraph& graph, const Statement& statement)
 {
-    if (sharedMovingStatements.contains(statement.kind))
+    if (sharedMovingStatements.contains(statement.kind) || statement.uniformLoad)
         return true;
 
     if (doesStoreSimdMatrixTo(statement, SimdMatrixMemory::Shared)
@@ -270,6 +270,12 @@ void collectBufferWrites(const ShaderGraph& graph,
 {
     if (bufferSlotStoringStatements.contains(statement.kind))
         written[statement.slot] = 1;
+
+    // What the rest of the group stored is visible past a storage barrier, so a
+    // read taken before it no longer stands for the element after it.
+    if (statement.kind == StatementKind::Barrier
+        && statement.barrier != BarrierMemory::Workgroup)
+        written.assign(written.size(), char {1});
 
     if (doesWriteBufferSlotField(statement))
         written[statement.bufferSlot] = 1;

@@ -364,7 +364,8 @@ other. `Tests/GPU/CullModeTests.cpp` is what fails if either drifts.
   `atomicMin`, `atomicAnd`, `atomicOr`, `atomicXor`, `atomicExchange`,
   `atomicCompareExchangeWeak`, on an `AtomicBuffer`, an `IntAtomicBuffer` or a
   `sharedAtomic<T>(count)`), `shared<T>(count)`, `moduleVar` and
-  `moduleArray` (see "Functions"), `barrier`, `localId`, the
+  `moduleArray` (see "Functions"), `barrier`, `storageBarrier`,
+  `workgroupUniformLoad`, `localId`, the
   group-wide `groupSum` / `groupMax` / `groupMin` and their SIMD-group-scoped
   siblings `simdSum` / `simdMax` / `simdMin`, and the SIMD-group matrix —
   `simdGroupIndex`, `simdMatrix`, `multiplyAccumulate` and the `write` that
@@ -1252,8 +1253,8 @@ stage is handed - a built-in, a vertex input or varying, a thread index, a
 constant array - and no `var()` of the caller: those are arguments, as WGSL
 makes them (its built-ins are entry-point parameters too). It may store to
 buffers and textures, run buffer atomics and discard; in a kernel it may also
-store to shared arrays, run their atomics, `barrier()` and assign module
-variables. Group folds and SIMD-group matrices stay in `define()`.
+store to shared arrays, run their atomics, `barrier()`, `storageBarrier()` and
+`workgroupUniformLoad`, and assign module variables. Group folds and SIMD-group matrices stay in `define()`.
 `endFunction` asserts all of it. WGSL checks a function against the stage that
 calls it, and so does the emitter, through every function a stage reaches: the
 vertex stage calls none that stores, runs an atomic, discards, touches shared
@@ -3699,6 +3700,27 @@ the last group runs on indices past the data, and the kernel has to hold its own
 stores, typically with `ifThen(id < gridCount(), ...)`. Size the grid in
 multiples of `groupShape()` where the tail would otherwise compute nonsense, and
 guard the writes either way.
+
+`barrier()` orders the group's shared arrays. Two relatives follow the same
+every-thread-or-none rule:
+
+- **`storageBarrier()`** orders the storage buffers instead, so what one thread
+  of the group stored to an output is visible to the rest of the group after it
+  — `barrier(BarrierMemory::WorkgroupAndStorage)` orders both. It reaches the
+  group only: another group's stores are visible once the dispatch has ended,
+  as before.
+- **`workgroupUniformLoad(tile, index)`** reads one shared element that every
+  thread of the group gets alike. The index has to be the same in every thread.
+  What it returns is uniform, which is what lets a kernel loop or branch on it
+  around a barrier — a count the group staged, say. WGSL validates that and
+  accepts only this spelling.
+
+| | `barrier()` | `storageBarrier()` | `WorkgroupAndStorage` | `workgroupUniformLoad` |
+|---|---|---|---|---|
+| WGSL | `workgroupBarrier()` | `storageBarrier()` | both | `workgroupUniformLoad(&s[i])` |
+| MSL | `mem_threadgroup` | `mem_device` | both flags | barrier, read, barrier |
+| HLSL | `GroupMemoryBarrierWithGroupSync` | `DeviceMemoryBarrierWithGroupSync` | `AllMemoryBarrierWithGroupSync` | barrier, read, barrier |
+| GLSL | `memoryBarrierShared(); barrier()` | `memoryBarrierBuffer(); barrier()` | both fences, `barrier()` | barrier, read, barrier |
 
 The declaration is the one place the backends are not the same shape twice:
 MSL's `threadgroup` is a local of the kernel function, HLSL's `groupshared` and
