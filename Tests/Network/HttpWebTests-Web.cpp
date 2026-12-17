@@ -622,6 +622,108 @@ auto tBlockingFromABrowserCallback =
 
     check(Request {url("/get")}.perform().error.empty());
 };
+
+struct StreamedPieces
+{
+    bool hasHead = false;
+    bool hadHeadBeforeFirstPiece = false;
+    int headStatus = 0;
+    eacp::Vector<std::string> pieces;
+
+    std::string getBody() const
+    {
+        auto body = std::string();
+
+        for (const auto& piece: pieces)
+            body.append(piece);
+
+        return body;
+    }
+
+    eacp::HTTP::ResponseStreamCallbacks makeCallbacks()
+    {
+        auto callbacks = eacp::HTTP::ResponseStreamCallbacks();
+
+        callbacks.onHead = [this](const eacp::HTTP::ResponseHead& head)
+        {
+            headStatus = head.statusCode;
+            hasHead = true;
+        };
+
+        callbacks.onBodyPiece = [this](std::string_view piece)
+        {
+            if (pieces.empty())
+                hadHeadBeforeFirstPiece = hasHead;
+
+            pieces.add(std::string(piece));
+        };
+
+        return callbacks;
+    }
+};
+
+constexpr auto streamedChunkCount = 4;
+constexpr auto streamedChunkSize = 1000;
+constexpr auto streamedSizeLimit = 2500;
+
+auto tStreamPieces =
+    test("WebHttpStream/performStreamingHandsOverEachChunkAsItArrives") = []
+{
+    auto received = StreamedPieces();
+    auto callbacks = received.makeCallbacks();
+    auto response = eacp::HTTP::performStreaming(
+        Request {url("/drip?chunks=4&size=1000&ms=150")}, callbacks);
+
+    check(response.error.empty());
+    check(response.statusCode == 200);
+    check(response.content.empty());
+    check(received.headStatus == 200);
+    check(received.hadHeadBeforeFirstPiece);
+    check(received.pieces.size() >= 2);
+    check(received.getBody() == pattern(0, streamedChunkCount * streamedChunkSize));
+};
+
+auto tStreamAsync =
+    test("WebHttpStream/asyncStreamingDeliversHeadPiecesThenTheEnd") = []
+{
+    auto received = StreamedPieces();
+    auto callbacks = received.makeCallbacks();
+    auto finished = std::optional<Response> {};
+    auto hadEverythingBeforeTheEnd = false;
+
+    auto onFinished = [&](const Response& reply)
+    {
+        hadEverythingBeforeTheEnd =
+            received.getBody().size()
+            == (std::size_t) (streamedChunkCount * streamedChunkSize);
+        finished = reply;
+    };
+
+    eacp::HTTP::asyncStreamingRequest(
+        Request {url("/drip?chunks=4&size=1000&ms=100")}, callbacks, onFinished);
+
+    check(waitFor(finished));
+    check(finished->error.empty());
+    check(finished->statusCode == 200);
+    check(received.hadHeadBeforeFirstPiece);
+    check(hadEverythingBeforeTheEnd);
+    check(received.getBody() == pattern(0, streamedChunkCount * streamedChunkSize));
+};
+
+auto tStreamTooLarge =
+    test("WebHttpStream/aDeclaredBodyOverTheLimitFailsBeforeTheHead") = []
+{
+    auto request = Request {url("/bytes?size=10000")};
+    request.maxResponseSize = streamedSizeLimit;
+
+    auto received = StreamedPieces();
+    auto callbacks = received.makeCallbacks();
+    auto response = eacp::HTTP::performStreaming(request, callbacks);
+
+    check(response.error == eacp::HTTP::responseTooLargeError(streamedSizeLimit));
+    check(!received.hasHead);
+    check(received.pieces.empty());
+};
 } // namespace HttpWebTests
 
 EM_JS_DEPS(webTestsExitCallbacks, "$onExits");

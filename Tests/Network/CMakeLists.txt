@@ -19,6 +19,7 @@ if (EACP_HAS_SOCKETS)
             HttpResumeTests.cpp
             HttpRpcTests.cpp
             HttpServerTests.cpp
+            HttpStreamedResponseTests.cpp
             HttpStreamingBodyTests.cpp
             HttpTimeoutTests.cpp
             HttpUserAgentTests.cpp
@@ -29,11 +30,6 @@ if (EACP_HAS_SOCKETS)
             UdpSocketTests.cpp
             WebSocketServerTests.cpp
             WebSocketTests.cpp)
-endif ()
-
-# Only Apple's and Linux's clients hand a response body over as it arrives.
-if (EACP_HAS_SOCKETS AND (APPLE OR (UNIX AND NOT ANDROID)))
-    list(APPEND network_test_sources HttpStreamedResponseTests.cpp)
 endif ()
 
 if (EMSCRIPTEN)
