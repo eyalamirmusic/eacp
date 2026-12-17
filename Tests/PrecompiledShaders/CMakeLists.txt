@@ -1,3 +1,29 @@
+# A static library and the executable linking it, each with a set of its own,
+# as a library of shaders and the game using it are: both sets must load.
+if (TARGET eacp-gpu)
+    set(several_sets "${CMAKE_CURRENT_SOURCE_DIR}/SeveralSets")
+
+    add_library(precompiled-shaders-test-library STATIC
+            "${several_sets}/LibraryKernel.cpp")
+    target_link_libraries(precompiled-shaders-test-library PUBLIC eacp-gpu)
+    set_default_target_setting(precompiled-shaders-test-library)
+    eacp_enable_unity_build(precompiled-shaders-test-library)
+
+    eacp_add_precompiled_shaders(precompiled-shaders-test-library
+            SOURCES "${several_sets}/LibraryShaderSet.cpp")
+
+    # Only where the build precompiles at all; the call made the library's
+    # tool if so.
+    if (TARGET precompiled-shaders-test-library-shaders)
+        nano_add_executable(PrecompiledShaderSetsTests
+                SOURCES "${several_sets}/SeveralShaderSetsTests.cpp"
+                TARGETS precompiled-shaders-test-library)
+
+        eacp_add_precompiled_shaders(PrecompiledShaderSetsTests
+                SOURCES "${several_sets}/ExecutableShaderSet.cpp")
+    endif ()
+endif ()
+
 set(consumer_scope_tools "")
 
 foreach (tool CMAKE_MAKE_PROGRAM CMAKE_RC_COMPILER CMAKE_MT)
