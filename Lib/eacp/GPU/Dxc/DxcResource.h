@@ -34,4 +34,20 @@ std::function<FilePath()>
 // setOptions({.enabled = true, .locateLibrary = onlineResourceLocator(...)}).
 void enableFromOnlineResource(OnlineResource::Info info = releaseInfo(),
                               FilePath directory = defaultDirectory());
+
+// enableFromOnlineResource without the wait. With the release already on disk
+// it switches to it at once. Otherwise the options stay as they are, so
+// shaders go on compiling through FXC, while the release downloads; once it is
+// on disk the options switch to it. A failed or cancelled download switches to
+// a locator that throws why, so DXC reports failed and FXC stays in use.
+// Libraries built before the switch keep their FXC blobs; those built after it
+// compile through DXC. Both callbacks run on the main thread, and onDone once,
+// with load()'s Status. Off Windows nothing is fetched and that is
+// State::unsupported.
+void enableFromOnlineResourceAsync(
+    std::function<void(const OnlineResource::Progress&)> onProgress =
+        [](const OnlineResource::Progress&) {},
+    std::function<void(const Status&)> onDone = [](const Status&) {},
+    OnlineResource::Info info = releaseInfo(),
+    FilePath directory = defaultDirectory());
 } // namespace eacp::GPU::Dxc

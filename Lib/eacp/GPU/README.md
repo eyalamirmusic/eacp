@@ -2161,15 +2161,42 @@ Dxc::enableFromOnlineResource();
 `OnlineResource::fetch` pumps the event loop and is main-thread only, so the
 first compile has to happen on the main thread (or `Dxc::load()` be called
 there first); from another thread the locator throws, and the status says so.
-The first launch on a machine blocks until the download is done. Off Windows the
-locator answers nothing and the call compiles everywhere. `Apps/GPU/Teapot` opts
-in this way and logs which compiler built its shaders.
+With this call the first launch on a machine blocks its first compile until the
+download is done. Off Windows the locator answers nothing and the call compiles
+everywhere. `Apps/GPU/Teapot` opts in this way and logs which compiler built its
+shaders.
+
+An app that should not wait downloads in the background instead:
+
+```cpp
+Dxc::enableFromOnlineResourceAsync(
+    [](const OnlineResource::Progress& progress) { showProgress(progress); },
+    [](const Dxc::Status& status) { LOG("DXC: ", Dxc::stateName(status.state)); });
+```
+
+When the release is already on disk the options switch to it before the call
+returns, so every launch after the first compiles all its shaders through DXC.
+Otherwise the options are left as they were while `OnlineResource::fetchAsync`
+downloads it, and shaders compile through FXC; when it lands the options switch
+to its `bin/<architectureFolder()>`. Both callbacks run on the main thread, and
+the second exactly once, with what `Dxc::load()` reported after the switch. A
+failed or cancelled download switches to a locator that throws why, so the
+status is `failed` with that reason and FXC stays in use. Switching is
+`setOptions`: libraries and pipelines already built keep their FXC blobs and
+go on working, a compile in flight on another thread finishes with the compiler
+it started with, and the libraries built afterwards compile through DXC (the
+library cache keys on the compiler, so nothing FXC built is handed back). The
+switch replaces any options set while the download ran. Unlike the blocking
+call it downloads without first asking whether the device has Shader Model 6.0.
+Off Windows nothing is fetched and the status is `unsupported`.
 
 `Tests/GPU/DxcTests-Windows.cpp` covers the fallbacks with no network and no
-DLL, and — under `EACP_TEST_DXC=1`, which also makes a compiler that will not
+DLL, the background download against a loopback server (a failed one, and a
+release without the compiler, downloaded and then found on disk), and — under `EACP_TEST_DXC=1`, which also makes a compiler that will not
 load a failure rather than a skip — the real release compiling a kernel whose
-numbers are checked and a pipeline whose pixels are, a shader DXC rejects, and
-`Options::arguments` reaching the compile. `EACP_D3D12_DXC=1` makes
+numbers are checked and a pipeline whose pixels are, a shader DXC rejects,
+`Options::arguments` reaching the compile, and a kernel FXC built before the
+background switch still dispatching after it. `EACP_D3D12_DXC=1` makes
 `GPUTests`' `main` enable the release before any case runs, so the whole suite
 compiles through DXC, and fails the run if DXC is not loaded at the end; that is
 how the emitter is checked against DXC:
