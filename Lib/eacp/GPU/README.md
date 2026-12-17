@@ -733,6 +733,26 @@ and no clause falls through: each is printed braced and ended by `break;`.
 default an empty `default: { break; }`, because FXC compiles a switch whose
 one clause has one label and no default as if that clause always ran.
 
+When the clauses are only known at runtime - a kernel a host assembles from a
+list of operations - gather them in a `SwitchCases` (a `Vector` of clauses
+holding a `std::function<void()>`) and pass it in place of the clauses:
+
+```cpp
+auto cases = SwitchCases {};
+
+for (auto op = 0u; op < opCount; ++op)
+    cases.add(caseOf(op, [&, op] { value = apply(op, value.get()); }));
+
+cases.add(caseOf(Vector<std::int64_t> {7, 9}, shared));
+cases.add(defaultCase(identity));
+switchOn(opcode, cases);
+```
+
+`caseOf` and `defaultCase` make the same clauses as before, and one converts
+to a `SwitchCase` as it is added; `caseOf` also takes its labels as a
+`Vector<std::int64_t>`. The list is recorded in its order, exactly as the same
+clauses written out - the code is the same - and under the same rules.
+
 A `breakLoop` or `continueLoop` inside a clause leaves or continues the
 enclosing *loop*, as its name says. In WGSL `break` inside a switch ends the
 switch, and in C-family dialects so does `break` - while HLSL refuses

@@ -11,7 +11,9 @@
 #include "StorageTextures.h"
 #include "TextureFunctions.h"
 
+#include <concepts>
 #include <cstdint>
+#include <functional>
 #include <initializer_list>
 #include <type_traits>
 #include <utility>
@@ -104,9 +106,30 @@ GeneratedShader buildShader(const ShaderGraph& graph, ShaderBackend backend);
 template <typename Body>
 struct SwitchClause
 {
+    SwitchClause(CaseLabels labelsToUse, Body bodyToUse)
+        : labels(std::move(labelsToUse))
+        , body(std::move(bodyToUse))
+    {
+    }
+
+    // A clause of another body, so a caseOf of a lambda can join SwitchCases.
+    template <typename Other>
+        requires(!std::same_as<Other, Body>
+                 && std::constructible_from<Body, const Other&>)
+    SwitchClause(const SwitchClause<Other>& other)
+        : labels(other.labels)
+        , body(other.body)
+    {
+    }
+
     CaseLabels labels;
     Body body;
 };
+
+// A switch's clauses gathered at runtime, for a switch whose cases are only
+// known while the shader is being built.
+using SwitchCase = SwitchClause<std::function<void()>>;
+using SwitchCases = Vector<SwitchCase>;
 
 template <typename Body>
 SwitchClause<std::decay_t<Body>> caseOf(std::int64_t value, Body&& body)
@@ -119,6 +142,13 @@ SwitchClause<std::decay_t<Body>> caseOf(std::initializer_list<std::int64_t> valu
                                         Body&& body)
 {
     return {{Vector<std::int64_t>(values), false}, std::forward<Body>(body)};
+}
+
+template <typename Body>
+SwitchClause<std::decay_t<Body>> caseOf(const Vector<std::int64_t>& values,
+                                        Body&& body)
+{
+    return {{values, false}, std::forward<Body>(body)};
 }
 
 template <typename Body>
@@ -1337,16 +1367,36 @@ public:
     //              caseOf(0, [&] { colour = red; }),
     //              caseOf({1, 2}, [&] { colour = green; }),
     //              defaultCase([&] { colour = blue; }));
+    //
+    // The clauses may also come as a list built at runtime, recorded in its
+    // order exactly as the same clauses written out:
+    //
+    //     auto cases = SwitchCases {};
+    //     for (auto op = 0; op < opCount; ++op)
+    //         cases.add(caseOf(op, [&, op] { run(op); }));
+    //     switchOn(opcode, cases);
     template <typename... Bodies>
     void switchOn(const Int& selector, const SwitchClause<Bodies>&... clauses)
     {
-        recordSwitch(selector.node, clauses...);
+        recordSwitch(selector.node, [&] { (recordClause(clauses), ...); });
     }
 
     template <typename... Bodies>
     void switchOn(const UInt& selector, const SwitchClause<Bodies>&... clauses)
     {
-        recordSwitch(selector.node, clauses...);
+        recordSwitch(selector.node, [&] { (recordClause(clauses), ...); });
+    }
+
+    template <typename Body>
+    void switchOn(const Int& selector, const Vector<SwitchClause<Body>>& clauses)
+    {
+        recordSwitch(selector.node, [&] { recordClauses(clauses); });
+    }
+
+    template <typename Body>
+    void switchOn(const UInt& selector, const Vector<SwitchClause<Body>>& clauses)
+    {
+        recordSwitch(selector.node, [&] { recordClauses(clauses); });
     }
 
     // Leaves the function here. A kernel's invocation ends; a vertex or
@@ -1429,14 +1479,21 @@ public:
     constexpr const ShaderGraph& graph() const { return graphData; }
 
 private:
-    template <typename... Bodies>
-    void recordSwitch(int selector, const SwitchClause<Bodies>&... clauses)
+    template <typename RecordClauses>
+    void recordSwitch(int selector, const RecordClauses& recordClauses)
     {
         auto cases = graphData.pushBlock(BlockRole::Cases);
-        (recordClause(clauses), ...);
+        recordClauses();
         graphData.popBlock();
 
         graphData.addSwitch(selector, cases);
+    }
+
+    template <typename Body>
+    void recordClauses(const Vector<SwitchClause<Body>>& clauses)
+    {
+        for (const auto& clause: clauses)
+            recordClause(clause);
     }
 
     template <typename Body>

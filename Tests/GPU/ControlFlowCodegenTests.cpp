@@ -1,6 +1,7 @@
 #include "CodegenCommon.h"
 
 #include <climits>
+#include <cstdint>
 #include <initializer_list>
 #include <source_location>
 #include <string>
@@ -149,6 +150,93 @@ auto tSwitchLabels =
         check(!contains(*source, "case 0:"), *source);
     }
 
+    expectGlslCompiles(sources.glsl, true);
+};
+
+namespace
+{
+// The same two switches written out, or gathered in a loop the way a host
+// assembles a kernel from a list of operations it only learns at runtime.
+struct OpcodeKernel
+{
+    explicit OpcodeKernel(bool gathered)
+    {
+        auto output = builder.uintOutputBuffer();
+        auto id = builder.threadId();
+        auto value = builder.var(0u);
+        auto set = [&](unsigned result)
+        { return [&, result] { value = result + id; }; };
+
+        if (gathered)
+        {
+            const auto labels = Vector<Vector<std::int64_t>> {{0}, {1, 3}, {2}};
+            auto cases = SwitchCases {};
+            auto result = 10u;
+
+            for (const auto& values: labels)
+            {
+                cases.add(caseOf(values, set(result)));
+                result += 10u;
+            }
+
+            cases.add(defaultCase(set(40u)));
+            builder.switchOn(id % 5u, cases);
+
+            auto signedCases = SwitchCases {};
+
+            for (auto label = -2; label <= 2; ++label)
+                signedCases.add(caseOf(label, set(50u + (unsigned) (label + 2))));
+
+            builder.switchOn(toInt(id) - 2, signedCases);
+        }
+        else
+        {
+            builder.switchOn(id % 5u,
+                             caseOf(0, set(10u)),
+                             caseOf({1, 3}, set(20u)),
+                             caseOf(2, set(30u)),
+                             defaultCase(set(40u)));
+            builder.switchOn(toInt(id) - 2,
+                             caseOf(-2, set(50u)),
+                             caseOf(-1, set(51u)),
+                             caseOf(0, set(52u)),
+                             caseOf(1, set(53u)),
+                             caseOf(2, set(54u)));
+        }
+
+        builder.write(output, id, value.get());
+    }
+
+    ShaderBuilder builder;
+};
+} // namespace
+
+auto tGatheredSwitch =
+    test("ControlFlowCodegen/aSwitchGatheredAtRuntimePrintsAsWrittenOut") = []
+{
+    auto written = OpcodeKernel {false};
+    auto gathered = OpcodeKernel {true};
+    const auto& graph = gathered.builder.graph();
+    auto sources = Sources {graph};
+    auto wgsl = emitWgsl(graph);
+
+    check(sources.metal == emitMetal(written.builder.graph()), sources.metal);
+    check(sources.hlsl == emitHlsl(written.builder.graph()), sources.hlsl);
+    check(sources.glsl == emitGlsl(written.builder.graph()), sources.glsl);
+    check(wgsl == emitWgsl(written.builder.graph()), wgsl);
+
+    for (const auto* source: {&sources.metal, &sources.hlsl, &sources.glsl})
+    {
+        checkAll(*source,
+                 {"        case 1u:\n"
+                  "        case 3u:\n"
+                  "        {\n",
+                  "        default:\n",
+                  "        case -2:\n",
+                  "        case 2:\n"});
+    }
+
+    checkAll(wgsl, {"        case 1u, 3u:\n", "        case -2:\n"});
     expectGlslCompiles(sources.glsl, true);
 };
 
