@@ -68,21 +68,31 @@ private:
     bool isFinished = false;
 };
 
-// Sends a streamed reply as HTTP/1.1 chunked transfer encoding.
-struct ChunkedResponseWriter : ResponseBodyWriter
+// How a streamed reply's body reaches the client: in HTTP/1.1 chunks, as the
+// bytes up to the connection's close for an HTTP/1.0 client, or not at all
+// for a HEAD request or a status that has no body.
+enum class StreamedBodyFraming
 {
-    explicit ChunkedResponseWriter(const PeerStream& peerToUse);
+    Chunked,
+    UntilClose,
+    None
+};
+
+// Sends a streamed reply, framed as the request and its status allow.
+struct StreamedResponseWriter : ResponseBodyWriter
+{
+    StreamedResponseWriter(const PeerStream& peerToUse, const Request& requestHead);
 
     void begin(const ResponseHead& head) override;
     bool write(std::string_view piece) override;
 
     bool hasBegun() const;
 
-    // Sends the empty chunk that ends the body.
+    // Sends the empty chunk that ends a chunked body.
     void finish();
 
-    // Ends the body with a line no client can read as a chunk, so the client
-    // reports the body cut short.
+    // Ends a chunked body with a line no client can read as a chunk, so the
+    // client reports the body cut short.
     void abandon();
 
 private:
@@ -90,6 +100,9 @@ private:
 
     std::function<void(std::string_view)> send;
     std::function<void()> prepareToReply;
+    bool isHeadRequest = false;
+    bool isHttp10 = false;
+    StreamedBodyFraming framing = StreamedBodyFraming::Chunked;
     bool isBegun = false;
     bool hasClientGone = false;
 };
@@ -98,9 +111,8 @@ private:
 // Response is what is left to send, an Error the handler throws becoming its
 // response and anything else 500; nullopt when the handler's writer has
 // already sent the reply, or cut it short by throwing.
-std::optional<Response> serveStreamingRequest(const StreamingExchangeHandler& handler,
-                                              const Request& head,
-                                              PeerStream peer);
+std::optional<Response> serveStreamingRequest(
+    const StreamingExchangeHandler& handler, const Request& head, PeerStream peer);
 
 // Sends the status line and headers, then the body: content, or the file at
 // contentFilePath read in slices.

@@ -31,7 +31,9 @@ using StreamingRequestHandler =
     std::function<Response(const Request&, RequestBodyReader&)>;
 
 // The reply on a streamed-response route, which reaches the client as the
-// handler writes it, in chunks.
+// handler writes it: in chunks, or for an HTTP/1.0 client as bytes ended by
+// the connection's close. A HEAD request, or a 1xx, 204 or 304 status, gets
+// the headers alone, and every write is dropped.
 struct ResponseBodyWriter
 {
     virtual ~ResponseBodyWriter() = default;

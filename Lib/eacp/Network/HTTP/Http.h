@@ -189,6 +189,9 @@ struct Request
     std::string remoteAddr;
     int remotePort = -1;
 
+    // Server only: the version on the request line, "HTTP/1.1" say.
+    std::string httpVersion;
+
     DownloadProgress* progress = nullptr;
 
     // Downloads only: ranged chunks fetched side by side, one thread each,

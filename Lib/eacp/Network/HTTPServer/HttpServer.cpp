@@ -119,11 +119,10 @@ void Server::addStreamingRoute(const std::string& method,
                                StreamingRequestHandler handler)
 {
     auto readsThroughTheReader =
-        [handler = std::move(handler)](
-            const Request& head, RequestBodyReader& body, ResponseBodyWriter&)
+        [handler](const Request& head, RequestBodyReader& body, ResponseBodyWriter&)
     { return handler(head, body); };
 
-    streamingRoutes.add(method, path, std::move(readsThroughTheReader));
+    streamingRoutes.add(method, path, readsThroughTheReader);
 }
 
 void Server::addStreamingResponseRoute(const std::string& method,
@@ -132,9 +131,9 @@ void Server::addStreamingResponseRoute(const std::string& method,
 {
     constexpr auto statusOk = 200;
 
-    auto writesThroughTheWriter =
-        [handler = std::move(handler)](
-            const Request& head, RequestBodyReader& body, ResponseBodyWriter& reply)
+    auto writesThroughTheWriter = [handler](const Request& head,
+                                            RequestBodyReader& body,
+                                            ResponseBodyWriter& reply)
     {
         auto whole = head;
         whole.body = readWholeBody(body);
@@ -143,7 +142,7 @@ void Server::addStreamingResponseRoute(const std::string& method,
         return Response();
     };
 
-    streamingRoutes.add(method, path, std::move(writesThroughTheWriter));
+    streamingRoutes.add(method, path, writesThroughTheWriter);
 }
 
 void Server::get(const std::string& path, RequestHandler handler)
@@ -195,11 +194,10 @@ StreamingRouteFinder Server::buildStreamingRouteFinder() const
     { return routesCopy.find(req.type, req.pathWithoutQuery()); };
 }
 
-std::optional<Response> serveStreamingRequest(const StreamingExchangeHandler& handler,
-                                              const Request& head,
-                                              PeerStream peer)
+std::optional<Response> serveStreamingRequest(
+    const StreamingExchangeHandler& handler, const Request& head, PeerStream peer)
 {
-    auto reply = ChunkedResponseWriter(peer);
+    auto reply = StreamedResponseWriter(peer, head);
     auto errorResponse = Response();
 
     try

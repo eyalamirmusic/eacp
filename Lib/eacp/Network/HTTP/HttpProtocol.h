@@ -144,8 +144,12 @@ std::optional<Response> settleResumedDownload(const Request& req,
 
 std::string serializeResponse(const Response& response);
 
-// The status line and headers of a reply whose body follows in chunks.
-std::string serializeChunkedResponseHead(const ResponseHead& head);
+// The status line and headers of a reply whose body follows as it is
+// written: in chunks when isChunked, else up to the connection's close.
+std::string serializeStreamedResponseHead(const ResponseHead& head, bool isChunked);
+
+// 1xx, 204 and 304, whose replies end with their headers.
+bool statusHasNoBody(int statusCode);
 
 // Each backend's performStreaming, which performStreaming prepares the
 // request for and turns an exception from into the Response's error.

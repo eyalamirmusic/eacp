@@ -30,6 +30,18 @@ std::string_view trimSpaces(std::string_view text)
     return Strings::trimmedView(text, headerSpaces);
 }
 
+StreamedBodyFraming
+    streamedBodyFramingFor(bool isHeadRequest, bool isHttp10, int statusCode)
+{
+    if (isHeadRequest || statusHasNoBody(statusCode))
+        return StreamedBodyFraming::None;
+
+    if (isHttp10)
+        return StreamedBodyFraming::UntilClose;
+
+    return StreamedBodyFraming::Chunked;
+}
+
 bool isChunkedTransferEncoding(const Request& head)
 {
     auto encoding = Strings::toLower(head.getHeader("Transfer-Encoding"));
@@ -206,28 +218,40 @@ std::string StreamingBodyDecoder::readSomeOfChunkedBody(std::size_t maxBytes)
     return piece;
 }
 
-ChunkedResponseWriter::ChunkedResponseWriter(const PeerStream& peerToUse)
+StreamedResponseWriter::StreamedResponseWriter(const PeerStream& peerToUse,
+                                               const Request& requestHead)
     : send(peerToUse.send)
     , prepareToReply(peerToUse.prepareToReply)
+    , isHeadRequest(requestHead.type == "HEAD")
+    , isHttp10(requestHead.httpVersion == "HTTP/1.0")
 {
 }
 
-void ChunkedResponseWriter::begin(const ResponseHead& head)
+void StreamedResponseWriter::begin(const ResponseHead& head)
 {
     if (isBegun)
         return;
 
     isBegun = true;
+    framing = streamedBodyFramingFor(isHeadRequest, isHttp10, head.statusCode);
     prepareToReply();
-    sendUnlessGone(serializeChunkedResponseHead(head));
+
+    auto isChunked = framing == StreamedBodyFraming::Chunked;
+    sendUnlessGone(serializeStreamedResponseHead(head, isChunked));
 }
 
-bool ChunkedResponseWriter::write(std::string_view piece)
+bool StreamedResponseWriter::write(std::string_view piece)
 {
     begin(ResponseHead {.statusCode = statusOk, .headers = {}});
 
-    if (piece.empty())
+    if (piece.empty() || framing == StreamedBodyFraming::None)
         return !hasClientGone;
+
+    if (framing == StreamedBodyFraming::UntilClose)
+    {
+        sendUnlessGone(piece);
+        return !hasClientGone;
+    }
 
     auto chunk = Strings::format("{:x}", piece.size());
     chunk.append(chunkTerminator).append(piece).append(chunkTerminator);
@@ -235,23 +259,27 @@ bool ChunkedResponseWriter::write(std::string_view piece)
     return !hasClientGone;
 }
 
-bool ChunkedResponseWriter::hasBegun() const
+bool StreamedResponseWriter::hasBegun() const
 {
     return isBegun;
 }
 
-void ChunkedResponseWriter::finish()
+void StreamedResponseWriter::finish()
 {
-    sendUnlessGone(lastChunk);
+    if (framing == StreamedBodyFraming::Chunked)
+        sendUnlessGone(lastChunk);
 }
 
-// NSURLSession takes a plain close as a chunked body's end, and a reset can drop bytes sent.
-void ChunkedResponseWriter::abandon()
+// NSURLSession takes a plain close as a chunked body's end, and a reset can
+// drop bytes sent. A body sent up to the close has no way to say it was cut
+// short.
+void StreamedResponseWriter::abandon()
 {
-    sendUnlessGone(unreadableChunkSizeLine);
+    if (framing == StreamedBodyFraming::Chunked)
+        sendUnlessGone(unreadableChunkSizeLine);
 }
 
-void ChunkedResponseWriter::sendUnlessGone(std::string_view bytes)
+void StreamedResponseWriter::sendUnlessGone(std::string_view bytes)
 {
     if (hasClientGone)
         return;

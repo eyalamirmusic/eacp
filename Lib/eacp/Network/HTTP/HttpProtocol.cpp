@@ -103,6 +103,8 @@ bool parseRequestLine(std::string_view line, Request& request)
     request.type = std::string(line.substr(0, firstSpace));
     request.url =
         std::string(line.substr(firstSpace + 1, secondSpace - firstSpace - 1));
+    request.httpVersion =
+        std::string(Strings::trimmedView(line.substr(secondSpace + 1)));
     return true;
 }
 
@@ -498,7 +500,7 @@ std::string serializeResponse(const Response& response)
     return out.str();
 }
 
-std::string serializeChunkedResponseHead(const ResponseHead& head)
+std::string serializeStreamedResponseHead(const ResponseHead& head, bool isChunked)
 {
     auto out = std::stringstream();
 
@@ -508,8 +510,16 @@ std::string serializeChunkedResponseHead(const ResponseHead& head)
         if (!isMessageFramingHeader(name))
             out << name << ": " << value << "\r\n";
 
-    out << "Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+    if (isChunked)
+        out << "Transfer-Encoding: chunked\r\n";
+
+    out << "Connection: close\r\n\r\n";
     return out.str();
+}
+
+bool statusHasNoBody(int statusCode)
+{
+    return statusCode < 200 || statusCode == 204 || statusCode == 304;
 }
 
 Request& RequestParser::request()
