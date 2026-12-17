@@ -504,6 +504,24 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   block - closes the handle. Android checks the flag only per body chunk (for
   both), so a stall there lasts until the idle or whole-request timeout. The
   web checks it, and the time limits, from a 50 ms `Timer`
+- Streamed responses (`HTTP/HttpStream.h`): `performStreaming` hands the head
+  and then each body piece to `ResponseStreamCallbacks` as they arrive, and
+  `asyncStreamingRequest` does it on a worker with every callback posted to
+  the message thread. NSURLSession's data delegate, curl's header and write
+  callbacks, WinHTTP's read loop and the web's `fetch()` reader stream;
+  Android's `HttpURLConnection` falls back to the whole body as one piece
+  (`HttpStreamWhole.cpp`), which `streamsResponseBodies()` reports. A
+  declared `Content-Length` over `maxResponseSize` fails before `onHead`
+  everywhere. With no idle limit a stream waits through any silence: Apple
+  lifts NSURLSession's 60 s request timeout and WinHTTP its 30 s receive one.
+  The async worker holds at most 1 MiB posted but not yet delivered, waiting
+  (and checking for a cancel every 25 ms) while the message thread catches
+  up; a piece's bytes are released when its posted callback is run or
+  dropped. On the server, `addStreamingResponseRoute`'s writer
+  (`StreamedResponseWriter`, `HTTPServer/StreamingBody.cpp`) sends chunks to
+  an HTTP/1.1 client, a body ended by the close to an HTTP/1.0 one
+  (`Request::httpVersion`), and the headers alone for HEAD or a 1xx, 204 or
+  304 status
 - `Request::cachePolicy` (default `IgnoreLocalCache`; on Apple the request uses
   `NSURLRequestReloadIgnoringLocalCacheData`, and a request that would have
   used `sharedSession` uses one process-wide session of eacp's own with no

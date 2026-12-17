@@ -544,7 +544,11 @@ are checks every 50 ms for `DownloadProgress::cancel` and the three time
 limits. `asyncRequest` and `asyncDownload` (`HTTP/HttpAsync-Web.cpp`) start a
 transfer and return; there is no worker, only the registry that lets
 `cancelAllAsyncRequests` keep a reply from being delivered. These are the way
-in on the web.
+in on the web. A streamed transfer (`startWebStreamingRequest`, under
+`asyncStreamingRequest` and the blocking `performStreaming`) posts the head and
+each chunk the reader yields to the loop instead of keeping them, so they
+arrive in order before its end, never inside the JS that read them; the
+blocking form drops any still queued once its wait has ended.
 
 The blocking calls — `httpRequest`, `Request::perform`, `downloadTo`,
 `downloadFile` — wait for the same transfer in a nested pump, so they work in
