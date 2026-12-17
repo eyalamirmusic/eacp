@@ -53,12 +53,12 @@ struct Server::Impl
     std::optional<Request>
         readRequest(TCP::Connection& connection,
                     RequestParser& parser,
-                    std::optional<StreamingRequestHandler>& streamingHandler);
+                    std::optional<StreamingExchangeHandler>& streamingHandler);
     void dispatchRequest(TCP::Connection connection, Request request);
     void serveStreamingConnection(TCP::Connection& connection,
                                   const Request& head,
                                   std::string bytesAfterHeaders,
-                                  const StreamingRequestHandler& streamingHandler);
+                                  const StreamingExchangeHandler& streamingHandler);
 
     bool beginReading(TCP::Connection& connection);
     void endReading(TCP::Connection& connection);
@@ -243,7 +243,7 @@ void Server::Impl::handleConnection(TCP::Connection connection)
         return;
 
     auto parser = RequestParser();
-    auto streamingHandler = std::optional<StreamingRequestHandler>();
+    auto streamingHandler = std::optional<StreamingExchangeHandler>();
     auto request = readRequest(connection, parser, streamingHandler);
 
     if (request.has_value() && streamingHandler.has_value())
@@ -259,21 +259,27 @@ void Server::Impl::handleConnection(TCP::Connection connection)
         dispatchRequest(std::move(connection), std::move(*request));
 }
 
-// The connection stays listed for stop() while the handler reads the body,
-// and leaves the list only to send the reply, as a dispatched one does.
+// The connection stays listed for stop() while the handler reads the body or
+// writes a streamed reply, and leaves the list only to send a whole reply, as
+// a dispatched one does.
 void Server::Impl::serveStreamingConnection(
     TCP::Connection& connection,
     const Request& head,
     std::string bytesAfterHeaders,
-    const StreamingRequestHandler& streamingHandler)
+    const StreamingExchangeHandler& streamingHandler)
 {
     auto peer = PeerStream();
     peer.alreadyReceived = std::move(bytesAfterHeaders);
     peer.receiveMore = [this, &connection]
     { return receiveFromPeer(connection, streamingBodyReadChunk).value_or(""); };
     peer.send = [&connection](std::string_view bytes) { connection.send(bytes); };
+    peer.prepareToReply = [&connection]
+    {
+        connection.setIoTimeout({});
+        connection.sendSmallWritesWithoutDelay();
+    };
 
-    auto response = Response();
+    auto response = std::optional<Response>();
 
     try
     {
@@ -290,9 +296,10 @@ void Server::Impl::serveStreamingConnection(
 
     try
     {
-        sendResponse(response,
-                     [&connection](std::string_view bytes)
-                     { connection.send(bytes); });
+        if (response.has_value())
+            sendResponse(*response,
+                         [&connection](std::string_view bytes)
+                         { connection.send(bytes); });
     }
     catch (const TCP::Error&)
     {
@@ -330,7 +337,7 @@ std::optional<std::string> Server::Impl::receiveFromPeer(TCP::Connection& connec
 std::optional<Request> Server::Impl::readRequest(
     TCP::Connection& connection,
     RequestParser& parser,
-    std::optional<StreamingRequestHandler>& streamingHandler)
+    std::optional<StreamingExchangeHandler>& streamingHandler)
 {
     auto hasLookedForStreamingRoute = false;
 

@@ -81,6 +81,12 @@ void Connection::setIoTimeout(Time::MS timeout)
     detail::socketSetIoTimeout(impl->socket, timeout);
 }
 
+void Connection::sendSmallWritesWithoutDelay()
+{
+    if (isOpen())
+        detail::socketSendSmallWritesWithoutDelay(impl->socket);
+}
+
 void Connection::send(std::string_view bytes)
 {
     if (!isOpen())

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Http.h"
+#include "HttpStream.h"
 
 #include <optional>
 
@@ -143,6 +143,14 @@ std::optional<Response> settleResumedDownload(const Request& req,
                                               Response response);
 
 std::string serializeResponse(const Response& response);
+
+// The status line and headers of a reply whose body follows in chunks.
+std::string serializeChunkedResponseHead(const ResponseHead& head);
+
+// Each backend's performStreaming, which performStreaming prepares the
+// request for and turns an exception from into the Response's error.
+Response streamResponseFrom(const Request& req,
+                            const ResponseStreamCallbacks& callbacks);
 
 class RequestParser
 {

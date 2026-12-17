@@ -173,6 +173,13 @@ void socketSetIoTimeout(NativeSocket socket, Time::MS ioTimeout)
     armTimeouts((SOCKET) socket, ioTimeout);
 }
 
+void socketSendSmallWritesWithoutDelay(NativeSocket socket)
+{
+    auto enabled = BOOL {TRUE};
+    auto* option = reinterpret_cast<const char*>(&enabled);
+    ::setsockopt((SOCKET) socket, IPPROTO_TCP, TCP_NODELAY, option, sizeof(enabled));
+}
+
 int socketSend(NativeSocket socket, const char* data, int length)
 {
     auto sent = ::send((SOCKET) socket, data, length, 0);

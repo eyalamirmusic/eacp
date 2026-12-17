@@ -45,7 +45,7 @@ std::optional<Handler> RouteTable<Handler>::find(const std::string& method,
 }
 
 template struct RouteTable<RequestHandler>;
-template struct RouteTable<StreamingRequestHandler>;
+template struct RouteTable<StreamingExchangeHandler>;
 
 namespace
 {
@@ -68,6 +68,22 @@ Response handleRouteMatch(const RouteTable<RequestHandler>& routes,
     catch (const std::exception& e)
     {
         return makePlainTextResponse(500, e.what());
+    }
+}
+
+std::string readWholeBody(RequestBodyReader& body)
+{
+    constexpr auto bodyReadSize = std::size_t {64 * 1024};
+    auto whole = std::string();
+
+    while (true)
+    {
+        auto piece = body.readSome(bodyReadSize);
+
+        if (piece.empty())
+            return whole;
+
+        whole.append(piece);
     }
 }
 } // namespace
@@ -102,7 +118,32 @@ void Server::addStreamingRoute(const std::string& method,
                                const std::string& path,
                                StreamingRequestHandler handler)
 {
-    streamingRoutes.add(method, path, std::move(handler));
+    auto readsThroughTheReader =
+        [handler = std::move(handler)](
+            const Request& head, RequestBodyReader& body, ResponseBodyWriter&)
+    { return handler(head, body); };
+
+    streamingRoutes.add(method, path, std::move(readsThroughTheReader));
+}
+
+void Server::addStreamingResponseRoute(const std::string& method,
+                                       const std::string& path,
+                                       StreamingResponseHandler handler)
+{
+    constexpr auto statusOk = 200;
+
+    auto writesThroughTheWriter =
+        [handler = std::move(handler)](
+            const Request& head, RequestBodyReader& body, ResponseBodyWriter& reply)
+    {
+        auto whole = head;
+        whole.body = readWholeBody(body);
+        handler(whole, reply);
+        reply.begin(ResponseHead {.statusCode = statusOk});
+        return Response();
+    };
+
+    streamingRoutes.add(method, path, std::move(writesThroughTheWriter));
 }
 
 void Server::get(const std::string& path, RequestHandler handler)
@@ -133,7 +174,7 @@ bool Server::listen(int port)
 bool Server::listen(int port, RequestHandler handler)
 {
     auto findsNoStreamingRoute = [](const Request&)
-    { return std::optional<StreamingRequestHandler>(); };
+    { return std::optional<StreamingExchangeHandler>(); };
 
     return startListening(port, std::move(handler), findsNoStreamingRoute);
 }
@@ -154,23 +195,38 @@ StreamingRouteFinder Server::buildStreamingRouteFinder() const
     { return routesCopy.find(req.type, req.pathWithoutQuery()); };
 }
 
-Response serveStreamingRequest(const StreamingRequestHandler& handler,
-                               const Request& head,
-                               PeerStream peer)
+std::optional<Response> serveStreamingRequest(const StreamingExchangeHandler& handler,
+                                              const Request& head,
+                                              PeerStream peer)
 {
+    auto reply = ChunkedResponseWriter(peer);
+    auto errorResponse = Response();
+
     try
     {
         auto body = StreamingBodyDecoder(head, std::move(peer));
-        return handler(head, body);
+        auto response = handler(head, body, reply);
+
+        if (!reply.hasBegun())
+            return response;
+
+        reply.finish();
+        return std::nullopt;
     }
     catch (const Error& e)
     {
-        return e.response;
+        errorResponse = e.response;
     }
     catch (const std::exception& e)
     {
-        return makePlainTextResponse(500, e.what());
+        errorResponse = makePlainTextResponse(500, e.what());
     }
+
+    if (!reply.hasBegun())
+        return errorResponse;
+
+    reply.abandon();
+    return std::nullopt;
 }
 
 } // namespace eacp::HTTP

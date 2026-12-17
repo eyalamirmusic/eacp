@@ -28,6 +28,9 @@ void socketClose(NativeSocket socket) noexcept;
 // socket blocking forever.
 void socketSetIoTimeout(NativeSocket socket, Time::MS ioTimeout);
 
+// Sets TCP_NODELAY.
+void socketSendSmallWritesWithoutDelay(NativeSocket socket);
+
 // Writes once, returning the number of bytes accepted (always > 0). Throws
 // TCP::Error on timeout or failure.
 int socketSend(NativeSocket socket, const char* data, int length);

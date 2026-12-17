@@ -63,6 +63,31 @@ struct DataContext
     ObjC::Ptr<NSError> error;
 };
 
+struct StreamContext
+{
+    StreamContext(const Request& requestToUse,
+                  const ResponseStreamCallbacks& callbacksToUse,
+                  Threads::TaskSemaphore& semaphoreToUse)
+        : rules(requestToUse)
+        , request(requestToUse)
+        , callbacks(callbacksToUse)
+        , semaphore(semaphoreToUse)
+    {
+    }
+
+    bool isCancelled() const
+    {
+        return request.progress != nullptr && request.progress->cancel.load();
+    }
+
+    TransferRules rules;
+    const Request& request;
+    const ResponseStreamCallbacks& callbacks;
+    Threads::TaskSemaphore& semaphore;
+    ResponseHead head;
+    ObjC::Ptr<NSError> error;
+};
+
 namespace
 {
 template <typename Context>
@@ -380,6 +405,105 @@ Class getDataDelegateClass()
                             task:willPerformHTTPRedirection:newRequest
                                 :completionHandler:),
             delegateWillRedirect<DataContext>);
+
+        builder->registerClass();
+        return builder;
+    }();
+
+    return instance->get();
+}
+
+StreamContext* streamDelegateContext(id self)
+{
+    return delegateContext<StreamContext>(self);
+}
+
+void streamDelegateDidReceiveResponse(
+    id self,
+    SEL,
+    NSURLSession*,
+    NSURLSessionDataTask*,
+    NSURLResponse* response,
+    void (^completionHandler)(NSURLSessionResponseDisposition))
+{
+    auto* ctx = streamDelegateContext(self);
+    auto expected = response.expectedContentLength;
+
+    if (expected != NSURLResponseUnknownLength && ctx->rules.limit.exceeds(expected))
+    {
+        ctx->rules.tooLarge = true;
+        completionHandler(NSURLSessionResponseCancel);
+        return;
+    }
+
+    if ([response isKindOfClass:[NSHTTPURLResponse class]])
+    {
+        auto* httpResponse = (NSHTTPURLResponse*) response;
+        ctx->head.statusCode = (int) httpResponse.statusCode;
+        readResponseHeaders(httpResponse, ctx->head.headers);
+    }
+
+    if (!ctx->isCancelled())
+        ctx->callbacks.onHead(ctx->head);
+
+    completionHandler(NSURLSessionResponseAllow);
+}
+
+void streamDelegateDidReceiveData(
+    id self, SEL, NSURLSession*, NSURLSessionDataTask* task, NSData* data)
+{
+    auto* ctx = streamDelegateContext(self);
+
+    if (ctx->rules.tooLarge || ctx->isCancelled())
+        return;
+
+    if (!ctx->rules.limit.add((int64_t) data.length))
+    {
+        ctx->rules.tooLarge = true;
+        [task cancel];
+        return;
+    }
+
+    const auto& callbacks = ctx->callbacks;
+
+    [data enumerateByteRangesUsingBlock:^(
+              const void* bytes, NSRange range, BOOL*) {
+      callbacks.onBodyPiece(std::string_view((const char*) bytes, range.length));
+    }];
+}
+
+void streamDelegateDidComplete(
+    id self, SEL, NSURLSession*, NSURLSessionTask*, NSError* error)
+{
+    auto* ctx = streamDelegateContext(self);
+
+    if (error)
+        ctx->error.reset(error);
+
+    ctx->semaphore.signal();
+}
+
+Class getStreamDelegateClass()
+{
+    static auto instance = []
+    {
+        auto builder = new ObjC::RuntimeClass<NSObject>("EacpStreamDelegate");
+
+        builder->addIvar<void*>("ctx");
+        builder->addProtocol(@protocol(NSURLSessionDataDelegate));
+
+        builder->addMethod(
+            @selector(URLSession:dataTask:didReceiveResponse:completionHandler:),
+            streamDelegateDidReceiveResponse);
+        builder->addMethod(@selector(URLSession:dataTask:didReceiveData:),
+                           streamDelegateDidReceiveData);
+        builder->addMethod(@selector(URLSession:task:didCompleteWithError:),
+                           streamDelegateDidComplete);
+        builder->addMethod(
+            @selector(URLSession:
+                            task:willPerformHTTPRedirection:newRequest
+                                :completionHandler:),
+            delegateWillRedirect<StreamContext>);
 
         builder->registerClass();
         return builder;
@@ -762,6 +886,48 @@ Response httpRequest(const Request& req)
     }
 
     return res;
+}
+
+Response streamResponseInternal(const Request& req,
+                                const ResponseStreamCallbacks& callbacks)
+{
+    auto request = getRequest(req);
+    auto semaphore = Threads::TaskSemaphore();
+
+    auto ctx = StreamContext(req, callbacks, semaphore);
+
+    auto delegate = ObjC::Ptr<NSObject>([[getStreamDelegateClass() alloc] init]);
+    ObjC::getIvar<void*>(delegate.get(), "ctx") = &ctx;
+
+    auto session = ObjC::attachPtr([NSURLSession
+        sessionWithConfiguration:makeConfiguration(req)
+                        delegate:(id<NSURLSessionDelegate>) delegate.get()
+                   delegateQueue:nil]);
+
+    auto task = [session.get() dataTaskWithRequest:request];
+    auto connectDeadline = ConnectDeadline();
+    [task resume];
+    connectDeadline.arm(task, req.connectTimeout);
+
+    waitForTask(task, semaphore, req.progress);
+    [session.get() finishTasksAndInvalidate];
+
+    connectDeadline.throwIfFired(ctx.error.get());
+    throwIfRuleBroken(ctx.rules);
+
+    if (ctx.error)
+        throw std::runtime_error(Strings::toStdString(ctx.error.get()));
+
+    auto response = Response();
+    response.statusCode = ctx.head.statusCode;
+    response.headers = ctx.head.headers;
+    return response;
+}
+
+Response streamResponseFrom(const Request& req, const ResponseStreamCallbacks& callbacks)
+{
+    auto pool = ObjC::AutoReleasePool();
+    return streamResponseInternal(req, callbacks);
 }
 
 Response downloadFileInternal(const Request& req,

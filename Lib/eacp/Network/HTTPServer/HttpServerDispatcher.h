@@ -32,7 +32,12 @@ struct PeerStream
     // The next bytes from the client, empty once it has closed its side.
     std::function<std::string()> receiveMore;
 
+    // Throws once the client has gone.
     std::function<void(std::string_view)> send;
+
+    // Readies the connection for a reply that may block for as long as the
+    // client takes to drain it, sending each write without delay.
+    std::function<void()> prepareToReply = [] {};
 };
 
 // Decodes a Content-Length or chunked body as the handler asks for it, and
@@ -63,11 +68,39 @@ private:
     bool isFinished = false;
 };
 
-// Runs a streaming handler over a request whose headers have been read,
-// turning an Error it throws into its response and anything else into 500.
-Response serveStreamingRequest(const StreamingRequestHandler& handler,
-                               const Request& head,
-                               PeerStream peer);
+// Sends a streamed reply as HTTP/1.1 chunked transfer encoding.
+struct ChunkedResponseWriter : ResponseBodyWriter
+{
+    explicit ChunkedResponseWriter(const PeerStream& peerToUse);
+
+    void begin(const ResponseHead& head) override;
+    bool write(std::string_view piece) override;
+
+    bool hasBegun() const;
+
+    // Sends the empty chunk that ends the body.
+    void finish();
+
+    // Ends the body with a line no client can read as a chunk, so the client
+    // reports the body cut short.
+    void abandon();
+
+private:
+    void sendUnlessGone(std::string_view bytes);
+
+    std::function<void(std::string_view)> send;
+    std::function<void()> prepareToReply;
+    bool isBegun = false;
+    bool hasClientGone = false;
+};
+
+// Runs a streaming handler over a request whose headers have been read. The
+// Response is what is left to send, an Error the handler throws becoming its
+// response and anything else 500; nullopt when the handler's writer has
+// already sent the reply, or cut it short by throwing.
+std::optional<Response> serveStreamingRequest(const StreamingExchangeHandler& handler,
+                                              const Request& head,
+                                              PeerStream peer);
 
 // Sends the status line and headers, then the body: content, or the file at
 // contentFilePath read in slices.

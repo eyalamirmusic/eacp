@@ -1,4 +1,4 @@
-#include "HttpAsync.h"
+#include "HttpStream.h"
 
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/Mutex.h>
@@ -12,7 +12,9 @@ namespace eacp::HTTP
 
 namespace
 {
-using PerformFn = std::function<Response(const Request&)>;
+struct InFlight;
+using InFlightPtr = std::shared_ptr<InFlight>;
+using PerformFn = std::function<Response(const Request&, const InFlightPtr&)>;
 
 // One request in flight: the callback waiting on the message thread, the
 // progress block the worker writes into - the caller's when the request
@@ -32,8 +34,6 @@ struct InFlight
     Threads::Mutex workerMutex;
     Threads::Thread worker {{.name = "HTTP Async"}};
 };
-
-using InFlightPtr = std::shared_ptr<InFlight>;
 
 // Owns every request from the moment it starts until its callback has run,
 // so callers hold nothing, free nothing, and cannot outlive their own reply
@@ -84,11 +84,13 @@ AsyncRequests& getAsyncRequests()
     return Singleton::getImmortal<AsyncRequests>();
 }
 
-Response performCatching(const PerformFn& perform, const Request& req)
+Response performCatching(const PerformFn& perform,
+                         const Request& req,
+                         const InFlightPtr& entry)
 {
     try
     {
-        return perform(req);
+        return perform(req, entry);
     }
     catch (const std::exception& e)
     {
@@ -131,7 +133,7 @@ void start(const Request& req,
         auto prepared = req;
         prepared.progress = entry->progress;
 
-        auto response = performCatching(perform, prepared);
+        auto response = performCatching(perform, prepared, entry);
 
         // Queued whether or not a loop is running yet: both backends buffer
         // until one is, so a request that beats the caller back to the loop
@@ -149,15 +151,51 @@ void start(const Request& req,
 
 void asyncRequest(const Request& req, const ResponseCallback& callback)
 {
-    auto perform = [](const Request& prepared) { return prepared.perform(); };
+    auto perform = [](const Request& prepared, const InFlightPtr&)
+    { return prepared.perform(); };
+
     start(req, perform, callback);
+}
+
+void asyncStreamingRequest(const Request& req,
+                           const ResponseStreamCallbacks& callbacks,
+                           const ResponseCallback& onFinished)
+{
+    auto perform = [callbacks](const Request& prepared, const InFlightPtr& entry)
+    {
+        auto postUnlessCancelled = [entry](std::function<void()> deliver)
+        {
+            Threads::callAsync(
+                [entry, deliver = std::move(deliver)]
+                {
+                    if (!entry->cancelled.load())
+                        deliver();
+                });
+        };
+
+        auto onMessageThread = ResponseStreamCallbacks();
+
+        onMessageThread.onHead = [callbacks, postUnlessCancelled](const ResponseHead& head)
+        { postUnlessCancelled([callbacks, head] { callbacks.onHead(head); }); };
+
+        onMessageThread.onBodyPiece =
+            [callbacks, postUnlessCancelled](std::string_view piece)
+        {
+            postUnlessCancelled([callbacks, ownPiece = std::string(piece)]
+                                { callbacks.onBodyPiece(ownPiece); });
+        };
+
+        return performStreaming(prepared, onMessageThread);
+    };
+
+    start(req, perform, onFinished);
 }
 
 void asyncDownload(const DownloadRequest& req, const ResponseCallback& callback)
 {
     auto filePath = req.filePath;
 
-    auto perform = [filePath](const Request& prepared)
+    auto perform = [filePath](const Request& prepared, const InFlightPtr&)
     {
         if (filePath.empty())
         {

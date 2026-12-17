@@ -11,6 +11,7 @@
 #include <CoreFoundation/CoreFoundation.h>
 
 #include <fcntl.h>
+#include <netinet/tcp.h>
 
 #include <atomic>
 #include <set>
@@ -51,7 +52,7 @@ void ignoreSigPipe()
     (void) once;
 }
 
-void sendAll(int fd, std::string_view payload)
+bool sendAll(int fd, std::string_view payload)
 {
     auto total = (int) payload.size();
     auto sent = 0;
@@ -61,10 +62,24 @@ void sendAll(int fd, std::string_view payload)
         auto n = ::send(fd, payload.data() + sent, (std::size_t) (total - sent), 0);
 
         if (n <= 0)
-            break;
+            return false;
 
         sent += (int) n;
     }
+
+    return true;
+}
+
+void sendAllOrThrow(int fd, std::string_view payload)
+{
+    if (!sendAll(fd, payload))
+        throw std::runtime_error("The client has closed the connection");
+}
+
+void sendSmallWritesWithoutDelay(int fd)
+{
+    auto enabled = 1;
+    ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &enabled, sizeof(enabled));
 }
 
 void writeResponseToFd(int fd, const Response& res)
@@ -134,11 +149,11 @@ struct Server::Impl
     void startStreamingThread(int fd,
                               Request head,
                               std::string bytesAfterHeaders,
-                              StreamingRequestHandler streamingHandler);
+                              StreamingExchangeHandler streamingHandler);
     void serveStreamingFd(int fd,
                           const Request& head,
                           std::string bytesAfterHeaders,
-                          const StreamingRequestHandler& streamingHandler);
+                          const StreamingExchangeHandler& streamingHandler);
     void joinFinishedStreamingThreads();
     void stopStreaming();
 
@@ -429,7 +444,7 @@ bool Server::Impl::startStreamingIfRouted(Connection& conn, int fd)
 void Server::Impl::startStreamingThread(int fd,
                                         Request head,
                                         std::string bytesAfterHeaders,
-                                        StreamingRequestHandler streamingHandler)
+                                        StreamingExchangeHandler streamingHandler)
 {
     joinFinishedStreamingThreads();
     makeBlocking(fd);
@@ -457,15 +472,18 @@ void Server::Impl::startStreamingThread(int fd,
 void Server::Impl::serveStreamingFd(int fd,
                                     const Request& head,
                                     std::string bytesAfterHeaders,
-                                    const StreamingRequestHandler& streamingHandler)
+                                    const StreamingExchangeHandler& streamingHandler)
 {
     auto peer = PeerStream();
     peer.alreadyReceived = std::move(bytesAfterHeaders);
     peer.receiveMore = [fd] { return receiveFromFd(fd); };
-    peer.send = [fd](std::string_view bytes) { sendAll(fd, bytes); };
+    peer.send = [fd](std::string_view bytes) { sendAllOrThrow(fd, bytes); };
+    peer.prepareToReply = [fd] { sendSmallWritesWithoutDelay(fd); };
 
     auto response = serveStreamingRequest(streamingHandler, head, std::move(peer));
-    writeResponseToFd(fd, response);
+
+    if (response.has_value())
+        writeResponseToFd(fd, *response);
 
     auto lock = Threads::ScopedLock(streamingMutex);
     streamingFds.erase(fd);

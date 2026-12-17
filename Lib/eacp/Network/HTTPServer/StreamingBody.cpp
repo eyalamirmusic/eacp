@@ -3,6 +3,7 @@
 #include "../HTTP/HttpProtocol.h"
 
 #include <eacp/Core/Utils/File.h>
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Strings.h>
 
 namespace eacp::HTTP
@@ -14,9 +15,13 @@ namespace
 constexpr auto statusBadRequest = 400;
 constexpr auto longestChunkSizeLine = std::size_t {8 * 1024};
 constexpr auto chunkTerminator = std::string_view("\r\n");
-constexpr auto continueInterimResponse = std::string_view("HTTP/1.1 100 Continue\r\n\r\n");
+constexpr auto continueInterimResponse =
+    std::string_view("HTTP/1.1 100 Continue\r\n\r\n");
 constexpr auto responseFileSliceSize = std::size_t {64 * 1024};
 constexpr auto hexadecimalBase = 16;
+constexpr auto lastChunk = std::string_view("0\r\n\r\n");
+constexpr auto unreadableChunkSizeLine = std::string_view("unended\r\n");
+constexpr auto statusOk = 200;
 
 constexpr auto headerSpaces = std::string_view(" \t");
 
@@ -94,7 +99,8 @@ std::string StreamingBodyDecoder::readSome(std::size_t maxBytes)
         return readSomeOfChunkedBody(maxBytes);
 
     receiveAtLeast(1);
-    auto piece = takeBuffered(smallestOf(maxBytes, buffered.size(), remainingInPiece));
+    auto piece =
+        takeBuffered(smallestOf(maxBytes, buffered.size(), remainingInPiece));
     remainingInPiece -= (std::int64_t) piece.size();
     isFinished = remainingInPiece == 0;
     return piece;
@@ -184,7 +190,8 @@ std::string StreamingBodyDecoder::readSomeOfChunkedBody(std::size_t maxBytes)
         return {};
 
     receiveAtLeast(1);
-    auto piece = takeBuffered(smallestOf(maxBytes, buffered.size(), remainingInPiece));
+    auto piece =
+        takeBuffered(smallestOf(maxBytes, buffered.size(), remainingInPiece));
     remainingInPiece -= (std::int64_t) piece.size();
 
     if (remainingInPiece > 0)
@@ -197,6 +204,66 @@ std::string StreamingBodyDecoder::readSomeOfChunkedBody(std::size_t maxBytes)
 
     buffered.erase(0, chunkTerminator.size());
     return piece;
+}
+
+ChunkedResponseWriter::ChunkedResponseWriter(const PeerStream& peerToUse)
+    : send(peerToUse.send)
+    , prepareToReply(peerToUse.prepareToReply)
+{
+}
+
+void ChunkedResponseWriter::begin(const ResponseHead& head)
+{
+    if (isBegun)
+        return;
+
+    isBegun = true;
+    prepareToReply();
+    sendUnlessGone(serializeChunkedResponseHead(head));
+}
+
+bool ChunkedResponseWriter::write(std::string_view piece)
+{
+    begin(ResponseHead {.statusCode = statusOk});
+
+    if (piece.empty())
+        return !hasClientGone;
+
+    auto chunk = Strings::format("{:x}", piece.size());
+    chunk.append(chunkTerminator).append(piece).append(chunkTerminator);
+    sendUnlessGone(chunk);
+    return !hasClientGone;
+}
+
+bool ChunkedResponseWriter::hasBegun() const
+{
+    return isBegun;
+}
+
+void ChunkedResponseWriter::finish()
+{
+    sendUnlessGone(lastChunk);
+}
+
+// NSURLSession takes a plain close as a chunked body's end, and a reset can drop bytes sent.
+void ChunkedResponseWriter::abandon()
+{
+    sendUnlessGone(unreadableChunkSizeLine);
+}
+
+void ChunkedResponseWriter::sendUnlessGone(std::string_view bytes)
+{
+    if (hasClientGone)
+        return;
+
+    try
+    {
+        send(bytes);
+    }
+    catch (const std::exception&)
+    {
+        hasClientGone = true;
+    }
 }
 
 void sendResponse(const Response& response,

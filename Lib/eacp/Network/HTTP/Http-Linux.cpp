@@ -2,6 +2,7 @@
 #include "HttpProtocol.h"
 
 #include <eacp/Core/Utils/File.h>
+#include <eacp/Core/Utils/Strings.h>
 
 #include <curl/curl.h>
 
@@ -135,8 +136,8 @@ size_t readFromFile(char* buffer, size_t size, size_t nitems, void* userp)
 {
     auto* source = static_cast<BodyFromFile*>(userp);
     auto* bytes = reinterpret_cast<std::uint8_t*>(buffer);
-    auto readCount = source->file.read(source->offset,
-                                       Span<std::uint8_t>(bytes, (int) (size * nitems)));
+    auto readCount = source->file.read(
+        source->offset, Span<std::uint8_t>(bytes, (int) (size * nitems)));
 
     if (readCount < 0)
         return CURL_READFUNC_ABORT;
@@ -484,6 +485,146 @@ Response httpRequestInternal(const Request& req)
     return response;
 }
 
+bool isInterimStatus(int statusCode)
+{
+    constexpr auto firstFinalStatus = 200;
+    return statusCode < firstFinalStatus;
+}
+
+// curl hands over the header lines of every response it reads, the interim
+// ones and the redirects it follows included, so each status line starts the
+// head afresh and a head is passed on only once it belongs to the final one.
+struct BodyToCallbacks
+{
+    BodyToCallbacks(CURL* curlToRead,
+                    const Request& req,
+                    const ResponseStreamCallbacks& callbacksToUse)
+        : curl(curlToRead)
+        , callbacks(callbacksToUse)
+        , followsRedirects(req.followRedirects)
+    {
+        limit.maxBytes = req.maxResponseSize;
+    }
+
+    void addHeaderLine(std::string_view line)
+    {
+        if (line.starts_with("HTTP/"))
+        {
+            head.headers.clear();
+            return;
+        }
+
+        if (Strings::trimmedView(line).empty())
+        {
+            passOnHeadIfFinal();
+            return;
+        }
+
+        HTTP::addHeaderLine(line, head.headers);
+    }
+
+    void passOnHeadIfFinal()
+    {
+        auto status = responseCode(curl);
+
+        if (isInterimStatus(status))
+            return;
+
+        if (isRedirectStatus(status) && followsRedirects)
+            return;
+
+        passOnHead();
+    }
+
+    void passOnHead()
+    {
+        if (hasPassedOnHead)
+            return;
+
+        hasPassedOnHead = true;
+        head.statusCode = responseCode(curl);
+        callbacks.onHead(head);
+    }
+
+    bool passOnBodyPiece(std::string_view piece)
+    {
+        if (!limit.add((int64_t) piece.size()))
+        {
+            tooLarge = true;
+            return false;
+        }
+
+        passOnHead();
+        callbacks.onBodyPiece(piece);
+        return true;
+    }
+
+    CURL* curl;
+    const ResponseStreamCallbacks& callbacks;
+    ResponseHead head;
+    ResponseSizeLimit limit;
+    bool followsRedirects;
+    bool hasPassedOnHead = false;
+    bool tooLarge = false;
+};
+
+size_t streamHeaderLine(char* buffer, size_t size, size_t nitems, void* userp)
+{
+    auto total = size * nitems;
+    static_cast<BodyToCallbacks*>(userp)->addHeaderLine({buffer, total});
+    return total;
+}
+
+size_t streamBodyPiece(void* contents, size_t size, size_t nmemb, void* userp)
+{
+    auto total = size * nmemb;
+    auto piece = std::string_view(static_cast<char*>(contents), total);
+
+    if (!static_cast<BodyToCallbacks*>(userp)->passOnBodyPiece(piece))
+        return 0;
+
+    return total;
+}
+
+Response streamResponseInternal(const Request& req,
+                                const ResponseStreamCallbacks& callbacks)
+{
+    initCurlOnce();
+
+    auto curl = CurlEasy();
+    if (!curl.handle)
+        throw std::runtime_error("Failed to initialise curl");
+
+    auto headers = CurlSlist();
+    applyCommonOptions(curl.handle, req, headers);
+
+    auto bodyFromFile = std::optional<BodyFromFile>();
+
+    if (!req.bodyFilePath.empty())
+        streamBodyFromFile(curl.handle, bodyFromFile.emplace(req.bodyFilePath));
+
+    auto sink = BodyToCallbacks(curl.handle, req, callbacks);
+    curl_easy_setopt(curl.handle, CURLOPT_WRITEFUNCTION, streamBodyPiece);
+    curl_easy_setopt(curl.handle, CURLOPT_WRITEDATA, &sink);
+    curl_easy_setopt(curl.handle, CURLOPT_HEADERFUNCTION, streamHeaderLine);
+    curl_easy_setopt(curl.handle, CURLOPT_HEADERDATA, &sink);
+
+    auto watch = TransferWatch(req.progress, req.idleTimeout);
+    watch.reportNothing();
+    watchTransfer(curl.handle, watch);
+
+    auto rc = performWatchingForCancel(curl.handle, watch);
+    if (rc != CURLE_OK)
+        throwTransferError(rc, {sink.tooLarge, watch.wentIdle(), false}, req);
+
+    sink.passOnHead();
+
+    auto response = Response();
+    response.statusCode = sink.head.statusCode;
+    response.headers = sink.head.headers;
+    return response;
+}
+
 Response downloadFileInternal(const Request& req,
                               const std::string& filePath,
                               std::int64_t resumeFrom)
@@ -547,6 +688,12 @@ Response httpRequest(const Request& req)
         res.statusCode = 0;
     }
     return res;
+}
+
+Response streamResponseFrom(const Request& req,
+                            const ResponseStreamCallbacks& callbacks)
+{
+    return streamResponseInternal(req, callbacks);
 }
 
 Response downloadFileFrom(const Request& req,

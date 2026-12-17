@@ -4,6 +4,7 @@ add_library(eacp-network STATIC)
 target_sources(eacp-network PRIVATE
         HTTP/Http.cpp
         HTTP/HttpProtocol.cpp
+        HTTP/HttpStream.cpp
         OnlineResource/OnlineResource.cpp
         OnlineResource/OnlineResources.cpp
         WebSocket/Protocol.cpp
@@ -70,6 +71,7 @@ if (APPLE)
 elseif (WIN32)
     target_sources(eacp-network PRIVATE
             HTTP/Http-Windows.cpp
+            HTTP/HttpStreamWhole.cpp
             HTTPServer/HttpServer-Threaded.cpp
             Interfaces/NetworkInterfaces-Windows.cpp
             IPC/Channel-Windows.cpp
@@ -82,6 +84,7 @@ elseif (WIN32)
 elseif (ANDROID)
     target_sources(eacp-network PRIVATE
             HTTP/Http-Android.cpp
+            HTTP/HttpStreamWhole.cpp
             HTTPServer/HttpServer-Threaded.cpp
             Interfaces/NetworkInterfaces-Posix.cpp
             IPC/Channel-Linux.cpp
@@ -96,6 +99,7 @@ elseif (EMSCRIPTEN)
     # through a JS library every executable that links this one takes.
     target_sources(eacp-network PRIVATE
             HTTP/Http-Web.cpp
+            HTTP/HttpStreamWhole.cpp
             HTTP/HttpAsync-Web.cpp
             OnlineResource/OnlineResource-Web.cpp
             WebSocket/WebSocket-Web.cpp)
