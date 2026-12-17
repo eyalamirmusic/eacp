@@ -428,8 +428,10 @@ void streamDelegateDidReceiveResponse(
 {
     auto* ctx = streamDelegateContext(self);
     auto expected = response.expectedContentLength;
+    auto hasBody = ctx->request.type != "HEAD";
 
-    if (expected != NSURLResponseUnknownLength && ctx->rules.limit.exceeds(expected))
+    if (hasBody && expected != NSURLResponseUnknownLength
+        && ctx->rules.limit.exceeds(expected))
     {
         ctx->rules.tooLarge = true;
         completionHandler(NSURLSessionResponseCancel);
@@ -888,19 +890,37 @@ Response httpRequest(const Request& req)
     return res;
 }
 
+// NSURLSession's idle limit is 60 s unless one is set, where curl's is none: a
+// stream that is quiet for longer, an event stream between its events, would
+// otherwise end there and on no other platform.
+void waitThroughAnySilence(NSURLSessionConfiguration* config,
+                           NSMutableURLRequest* request,
+                           const Request& req)
+{
+    constexpr auto longestSilence = NSTimeInterval {365.0 * 24.0 * 60.0 * 60.0};
+
+    if (idleLimit(req).count > 0)
+        return;
+
+    config.timeoutIntervalForRequest = longestSilence;
+    request.timeoutInterval = longestSilence;
+}
+
 Response streamResponseInternal(const Request& req,
                                 const ResponseStreamCallbacks& callbacks)
 {
     auto request = getRequest(req);
-    auto semaphore = Threads::TaskSemaphore();
+    auto config = makeConfiguration(req);
+    waitThroughAnySilence(config, request, req);
 
+    auto semaphore = Threads::TaskSemaphore();
     auto ctx = StreamContext(req, callbacks, semaphore);
 
     auto delegate = ObjC::Ptr<NSObject>([[getStreamDelegateClass() alloc] init]);
     ObjC::getIvar<void*>(delegate.get(), "ctx") = &ctx;
 
     auto session = ObjC::attachPtr([NSURLSession
-        sessionWithConfiguration:makeConfiguration(req)
+        sessionWithConfiguration:config
                         delegate:(id<NSURLSessionDelegate>) delegate.get()
                    delegateQueue:nil]);
 
@@ -924,10 +944,16 @@ Response streamResponseInternal(const Request& req,
     return response;
 }
 
-Response streamResponseFrom(const Request& req, const ResponseStreamCallbacks& callbacks)
+Response streamResponseFrom(const Request& req,
+                            const ResponseStreamCallbacks& callbacks)
 {
     auto pool = ObjC::AutoReleasePool();
     return streamResponseInternal(req, callbacks);
+}
+
+bool streamsResponseBodies()
+{
+    return true;
 }
 
 Response downloadFileInternal(const Request& req,

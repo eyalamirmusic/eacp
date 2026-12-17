@@ -20,4 +20,9 @@ Response streamResponseFrom(const Request& req,
     return response;
 }
 
+bool streamsResponseBodies()
+{
+    return false;
+}
+
 } // namespace eacp::HTTP

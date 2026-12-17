@@ -71,7 +71,6 @@ if (APPLE)
 elseif (WIN32)
     target_sources(eacp-network PRIVATE
             HTTP/Http-Windows.cpp
-            HTTP/HttpStreamWhole.cpp
             HTTPServer/HttpServer-Threaded.cpp
             Interfaces/NetworkInterfaces-Windows.cpp
             IPC/Channel-Windows.cpp
@@ -99,7 +98,6 @@ elseif (EMSCRIPTEN)
     # through a JS library every executable that links this one takes.
     target_sources(eacp-network PRIVATE
             HTTP/Http-Web.cpp
-            HTTP/HttpStreamWhole.cpp
             HTTP/HttpAsync-Web.cpp
             OnlineResource/OnlineResource-Web.cpp
             WebSocket/WebSocket-Web.cpp)

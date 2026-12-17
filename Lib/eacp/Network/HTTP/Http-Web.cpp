@@ -42,13 +42,25 @@ constexpr auto webHttpCheckInterval = Time::MS {50};
 
 using WebHttpFile = CPtr<std::FILE, fclose>;
 
-// filePath empty keeps the body in memory.
+// A streamed transfer's callbacks, each call posted to the loop so it runs in
+// order with the transfer's end and never inside the JS that delivered the
+// chunk. A blocking stream closes it when its wait ends, however it ends.
+struct WebHttpStream
+{
+    ResponseStreamCallbacks callbacks;
+    bool isOpen = true;
+};
+
+using WebHttpStreamPtr = std::shared_ptr<WebHttpStream>;
+
+// filePath empty keeps the body in memory, unless a stream takes it.
 struct WebHttpTransfer
 {
     Request request;
     WebHttpDone done = [](const Response&) {};
     std::string filePath;
     std::int64_t resumeFrom = 0;
+    WebHttpStreamPtr stream;
 
     Response response;
     WebHttpFile file;
@@ -284,6 +296,35 @@ bool keepsTheFileAsItIs(const WebHttpTransfer& transfer)
                   == DownloadWrite::Keep;
 }
 
+void postWebHttpHead(const WebHttpTransfer& transfer)
+{
+    auto stream = transfer.stream;
+    auto head = ResponseHead {.statusCode = transfer.response.statusCode,
+                              .headers = transfer.response.headers};
+
+    auto deliverHead = [stream, head]
+    {
+        if (stream->isOpen)
+            stream->callbacks.onHead(head);
+    };
+
+    Threads::callAsync(deliverHead);
+}
+
+void postWebHttpPiece(const WebHttpTransfer& transfer, std::string_view chunk)
+{
+    auto stream = transfer.stream;
+    auto piece = std::string(chunk);
+
+    auto deliverPiece = [stream, piece]
+    {
+        if (stream->isOpen)
+            stream->callbacks.onBodyPiece(piece);
+    };
+
+    Threads::callAsync(deliverPiece);
+}
+
 std::string acceptWebHttpHead(WebHttpTransfer& transfer, const std::string& type)
 {
     if (auto refusal = webHttpRedirectRefusal(transfer, type); !refusal.empty())
@@ -297,6 +338,9 @@ std::string acceptWebHttpHead(WebHttpTransfer& transfer, const std::string& type
     if (transfer.limit.exceeds(webHttpBodyLength(transfer.response)))
         return responseTooLargeError(transfer.limit.maxBytes);
 
+    if (transfer.stream)
+        postWebHttpHead(transfer);
+
     if (transfer.filePath.empty())
         return {};
 
@@ -307,6 +351,12 @@ std::string acceptWebHttpChunk(WebHttpTransfer& transfer, std::string_view chunk
 {
     if (!transfer.limit.add((std::int64_t) chunk.size()))
         return responseTooLargeError(transfer.limit.maxBytes);
+
+    if (transfer.stream)
+    {
+        postWebHttpPiece(transfer, chunk);
+        return {};
+    }
 
     if (!transfer.file)
     {
@@ -329,7 +379,8 @@ std::string acceptWebHttpChunk(WebHttpTransfer& transfer, std::string_view chunk
 int startWebHttpTransfer(const Request& req,
                          const std::string& filePath,
                          std::int64_t resumeFrom,
-                         WebHttpDone done)
+                         WebHttpDone done,
+                         const WebHttpStreamPtr& stream = {})
 {
     auto& transfers = webHttpTransfers();
     auto id = transfers.nextId++;
@@ -339,6 +390,7 @@ int startWebHttpTransfer(const Request& req,
     transfer->done = std::move(done);
     transfer->filePath = filePath;
     transfer->resumeFrom = resumeFrom;
+    transfer->stream = stream;
 
     if (!transfers.checker)
         transfers.checker.emplace(checkWebHttpTransfers, webHttpCheckInterval);
@@ -397,6 +449,20 @@ Response waitForWebHttp(const std::function<int(WebHttpDone)>& start)
         Threads::runEventLoopFor(webHttpCheckInterval);
 
     return std::move(**result);
+}
+
+struct WebHttpStreamCloser
+{
+    ~WebHttpStreamCloser() { stream->isOpen = false; }
+
+    WebHttpStreamPtr stream;
+};
+
+WebHttpStreamPtr makeWebHttpStream(const ResponseStreamCallbacks& callbacks)
+{
+    auto stream = std::make_shared<WebHttpStream>();
+    stream->callbacks = callbacks;
+    return stream;
 }
 } // namespace
 } // namespace eacp::HTTP
@@ -469,6 +535,13 @@ void startWebRequest(const Request& req, WebHttpDone done)
     startWebHttpTransfer(req, {}, 0, std::move(done));
 }
 
+void startWebStreamingRequest(const Request& req,
+                              const ResponseStreamCallbacks& callbacks,
+                              const WebHttpDone& done)
+{
+    startWebHttpTransfer(req, {}, 0, done, makeWebHttpStream(callbacks));
+}
+
 void startWebDownload(const Request& req,
                       const std::string& filePath,
                       WebHttpDone done)
@@ -515,6 +588,22 @@ Response httpRequest(const Request& req)
     { return startWebHttpTransfer(req, {}, 0, done); };
 
     return waitForWebHttp(start);
+}
+
+Response streamResponseFrom(const Request& req,
+                            const ResponseStreamCallbacks& callbacks)
+{
+    auto closer = WebHttpStreamCloser {makeWebHttpStream(callbacks)};
+
+    auto start = [&req, &closer](const WebHttpDone& done)
+    { return startWebHttpTransfer(req, {}, 0, done, closer.stream); };
+
+    return waitForWebHttp(start);
+}
+
+bool streamsResponseBodies()
+{
+    return true;
 }
 
 Response downloadFileFrom(const Request& req,

@@ -494,6 +494,8 @@ bool isInterimStatus(int statusCode)
 // curl hands over the header lines of every response it reads, the interim
 // ones and the redirects it follows included, so each status line starts the
 // head afresh and a head is passed on only once it belongs to the final one.
+// A final head declaring a body over the limit ends the transfer before it is
+// passed on, as NSURLSession's and WinHTTP's do.
 struct BodyToCallbacks
 {
     BodyToCallbacks(CURL* curlToRead,
@@ -502,38 +504,53 @@ struct BodyToCallbacks
         : curl(curlToRead)
         , callbacks(callbacksToUse)
         , followsRedirects(req.followRedirects)
+        , isHeadRequest(req.type == "HEAD")
     {
         limit.maxBytes = req.maxResponseSize;
     }
 
-    void addHeaderLine(std::string_view line)
+    bool addHeaderLine(std::string_view line)
     {
         if (line.starts_with("HTTP/"))
         {
             head.headers.clear();
-            return;
+            return true;
         }
 
         if (Strings::trimmedView(line).empty())
-        {
-            passOnHeadIfFinal();
-            return;
-        }
+            return passOnHeadIfFinal();
 
         HTTP::addHeaderLine(line, head.headers);
+        return true;
     }
 
-    void passOnHeadIfFinal()
+    bool passOnHeadIfFinal()
     {
         auto status = responseCode(curl);
 
         if (isInterimStatus(status))
-            return;
+            return true;
 
         if (isRedirectStatus(status) && followsRedirects)
-            return;
+            return true;
+
+        if (declaresTooLargeABody())
+        {
+            tooLarge = true;
+            return false;
+        }
 
         passOnHead();
+        return true;
+    }
+
+    bool declaresTooLargeABody() const
+    {
+        if (isHeadRequest)
+            return false;
+
+        auto declared = findHeaderIgnoringCase(head.headers, "Content-Length");
+        return limit.exceeds(parseByteCount(declared).value_or(-1));
     }
 
     void passOnHead()
@@ -564,6 +581,7 @@ struct BodyToCallbacks
     ResponseHead head;
     ResponseSizeLimit limit;
     bool followsRedirects;
+    bool isHeadRequest;
     bool hasPassedOnHead = false;
     bool tooLarge = false;
 };
@@ -571,7 +589,10 @@ struct BodyToCallbacks
 size_t streamHeaderLine(char* buffer, size_t size, size_t nitems, void* userp)
 {
     auto total = size * nitems;
-    static_cast<BodyToCallbacks*>(userp)->addHeaderLine({buffer, total});
+
+    if (!static_cast<BodyToCallbacks*>(userp)->addHeaderLine({buffer, total}))
+        return 0;
+
     return total;
 }
 
@@ -694,6 +715,11 @@ Response streamResponseFrom(const Request& req,
                             const ResponseStreamCallbacks& callbacks)
 {
     return streamResponseInternal(req, callbacks);
+}
+
+bool streamsResponseBodies()
+{
+    return true;
 }
 
 Response downloadFileFrom(const Request& req,

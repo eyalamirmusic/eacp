@@ -152,21 +152,27 @@ constexpr auto defaultResolveTimeout = 0;
 constexpr auto defaultConnectTimeout = 60000;
 constexpr auto defaultSendTimeout = 30000;
 constexpr auto defaultReceiveTimeout = 30000;
+constexpr auto noReceiveTimeout = 0;
 
-// The receive timeout bounds each wait for data, which is the idle limit.
-void applyTimeouts(HINTERNET request, const Request& req)
+// The receive timeout bounds each wait for data, which is the idle limit. A
+// streamed response with none waits through any silence, as curl's does.
+void applyTimeouts(HINTERNET request, const Request& req, bool waitsThroughSilence)
 {
     auto connect = connectLimit(req);
     auto idle = idleLimit(req);
 
-    if (connect.count <= 0 && idle.count <= 0 && req.timeout.count <= 0)
+    if (connect.count <= 0 && idle.count <= 0 && req.timeout.count <= 0
+        && !waitsThroughSilence)
         return;
+
+    auto receiveFallback =
+        waitsThroughSilence ? noReceiveTimeout : defaultReceiveTimeout;
 
     WinHttpSetTimeouts(request,
                        clampedMilliseconds(connect, defaultResolveTimeout),
                        clampedMilliseconds(connect, defaultConnectTimeout),
                        clampedMilliseconds(req.timeout, defaultSendTimeout),
-                       clampedMilliseconds(idle, defaultReceiveTimeout));
+                       clampedMilliseconds(idle, receiveFallback));
 }
 
 // Those timeouts are recorded but never interrupt a call already in flight:
@@ -482,6 +488,7 @@ struct OpenedRequest
     std::atomic<int> redirectsFollowed {0};
     Handle connection;
     TimedRequestHandle request;
+    bool waitsThroughSilence = false;
 };
 
 // Under an idle limit a body larger than one slice goes out a slice at a time
@@ -593,7 +600,7 @@ void sendRequest(const Request& req, OpenedRequest& opened)
     if (!request)
         throwLastError("Opening the request");
 
-    applyTimeouts(request, req);
+    applyTimeouts(request, req, opened.waitsThroughSilence);
     opened.request.adopt(request, req.timeout, req.idleTimeout, req.progress);
 
     // Responses arrive decompressed, matching NSURLSession and the previous
@@ -745,11 +752,14 @@ void throwIfDeclaredTooLarge(HINTERNET request,
         throw std::runtime_error(responseTooLargeError(limit.maxBytes));
 }
 
-std::string readBodyToString(TimedRequestHandle& request,
-                             const RequestTimeout& timeout,
-                             ResponseSizeLimit& limit)
+// Hands each read to onPiece as it arrives: a stream's pieces, or the parts
+// of a body kept whole.
+void readBodyPieces(TimedRequestHandle& request,
+                    const RequestTimeout& timeout,
+                    ResponseSizeLimit& limit,
+                    const std::function<void(std::string_view)>& onPiece)
 {
-    auto body = std::string();
+    auto piece = std::string();
 
     while (true)
     {
@@ -763,26 +773,35 @@ std::string readBodyToString(TimedRequestHandle& request,
         }
 
         if (available == 0)
-            return body;
+            return;
 
         request.noteActivity();
         throwIfTooLarge(limit, available);
 
-        auto offset = body.size();
-        body.resize(offset + available);
+        piece.resize(available);
 
         auto read = DWORD {0};
-        if (!WinHttpReadData(request.get(), body.data() + offset, available, &read))
+        if (!WinHttpReadData(request.get(), piece.data(), available, &read))
         {
             request.throwIfCutShort();
             throwLastError("Reading the response");
         }
 
-        body.resize(offset + read);
-
         if (read == 0)
-            return body;
+            return;
+
+        onPiece(std::string_view(piece.data(), read));
     }
+}
+
+std::string readBodyToString(TimedRequestHandle& request,
+                             const RequestTimeout& timeout,
+                             ResponseSizeLimit& limit)
+{
+    auto body = std::string();
+    auto append = [&body](std::string_view piece) { body.append(piece); };
+    readBodyPieces(request, timeout, limit, append);
+    return body;
 }
 
 Windows::UniqueHandle openDestinationFile(const std::string& filePath,
@@ -887,6 +906,29 @@ Response httpRequestInternal(const Request& req)
     return response;
 }
 
+Response streamResponseInternal(const Request& req,
+                                const ResponseStreamCallbacks& callbacks)
+{
+    auto timeout = RequestTimeout(req);
+
+    auto opened = OpenedRequest {};
+    opened.waitsThroughSilence = true;
+    sendRequest(req, opened);
+
+    auto response = Response();
+    response.statusCode = queryStatusCode(opened.request.get());
+    copyResponseHeaders(opened.request.get(), response);
+
+    auto limit = ResponseSizeLimit {};
+    limit.maxBytes = req.maxResponseSize;
+    throwIfDeclaredTooLarge(opened.request.get(), req, limit);
+
+    callbacks.onHead(ResponseHead {.statusCode = response.statusCode,
+                                   .headers = response.headers});
+    readBodyPieces(opened.request, timeout, limit, callbacks.onBodyPiece);
+    return response;
+}
+
 Response downloadFileInternal(const Request& req,
                               const std::string& filePath,
                               std::int64_t resumeFrom)
@@ -938,6 +980,17 @@ Response httpRequest(const Request& req)
     }
 
     return res;
+}
+
+Response streamResponseFrom(const Request& req,
+                            const ResponseStreamCallbacks& callbacks)
+{
+    return streamResponseInternal(req, callbacks);
+}
+
+bool streamsResponseBodies()
+{
+    return true;
 }
 
 Response downloadFileFrom(const Request& req,

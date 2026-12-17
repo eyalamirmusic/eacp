@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Http.h"
+#include "HttpStream.h"
 
 #include <functional>
 
@@ -15,6 +15,12 @@ using WebHttpDone = std::function<void(Response)>;
 // memory, on a later turn of the main thread's loop. The request is sent as
 // given: Request::perform's multipart preparation is the caller's.
 void startWebRequest(const Request& req, WebHttpDone done);
+
+// The same, handing the head and each body chunk to callbacks on later turns
+// of the loop as they arrive, then done a response with no content.
+void startWebStreamingRequest(const Request& req,
+                              const ResponseStreamCallbacks& callbacks,
+                              const WebHttpDone& done);
 
 // The same, downloading to filePath with Request::resumeDownload honoured as
 // downloadFile does, and DownloadProgress::done set before done is called.
