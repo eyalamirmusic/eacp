@@ -224,7 +224,7 @@ void ChunkedResponseWriter::begin(const ResponseHead& head)
 
 bool ChunkedResponseWriter::write(std::string_view piece)
 {
-    begin(ResponseHead {.statusCode = statusOk});
+    begin(ResponseHead {.statusCode = statusOk, .headers = {}});
 
     if (piece.empty())
         return !hasClientGone;

@@ -131,8 +131,9 @@ void relayUpstream(const std::string& upstreamUrl,
 {
     auto relayHead = [&reply](const ResponseHead& head)
     {
-        auto relayed = ResponseHead {.statusCode = head.statusCode};
-        relayed.headers["Content-Type"] = getHeader(head, "Content-Type");
+        auto relayed = ResponseHead {
+            .statusCode = head.statusCode,
+            .headers = {{"Content-Type", getHeader(head, "Content-Type")}}};
         reply.begin(relayed);
     };
 

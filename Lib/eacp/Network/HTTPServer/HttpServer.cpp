@@ -139,7 +139,7 @@ void Server::addStreamingResponseRoute(const std::string& method,
         auto whole = head;
         whole.body = readWholeBody(body);
         handler(whole, reply);
-        reply.begin(ResponseHead {.statusCode = statusOk});
+        reply.begin(ResponseHead {.statusCode = statusOk, .headers = {}});
         return Response();
     };
 
