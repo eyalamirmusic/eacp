@@ -4,6 +4,7 @@ using namespace nano;
 using eacp::HTTP::asyncDownload;
 using eacp::HTTP::asyncRequest;
 using eacp::HTTP::cancelAllAsyncRequests;
+using eacp::HTTP::DownloadProgress;
 using eacp::HTTP::DownloadRequest;
 using eacp::HTTP::Request;
 using eacp::HTTP::Response;
@@ -215,6 +216,79 @@ auto tDownloadWritesTheFile = test("HttpAsync/downloadWritesTheFile") = []
     check(received.statusCode == 200);
     check(readFile(destination) == "payload-bytes");
 
+    server.stop();
+};
+
+auto tDownloadFillsTheCallersProgress =
+    test("HttpAsync/downloadFillsTheCallersProgress") = []
+{
+    auto server = Server();
+    auto body = std::string(64 * 1024, 'p');
+
+    auto handler = [&](const Request&) { return respondWith(body); };
+    check(server.listen(0, handler));
+
+    const auto temporary = eacp::TemporaryFile {"-async-download-progress"};
+    auto progress = DownloadProgress();
+    auto req = DownloadRequest(urlOf(server, "/file"), temporary.path().str());
+    req.progress = &progress;
+
+    auto received = Response();
+    auto calls = 0;
+
+    auto onResponse = [&](const Response& res)
+    {
+        received = res;
+        ++calls;
+    };
+
+    asyncDownload(req, onResponse);
+
+    auto arrived = [&] { return calls > 0; };
+    check(pumpUntil(arrived));
+
+    check(received.statusCode == 200);
+    check(progress.bytesReceived.load() == (std::int64_t) body.size());
+    check(progress.totalBytes.load() == (std::int64_t) body.size());
+    check(progress.done.load());
+
+    server.stop();
+};
+
+auto tDownloadHonoursTheCallersCancel =
+    test("HttpAsync/downloadHonoursTheCallersCancel") = []
+{
+    auto server = Server(threadPoolOptions());
+    auto stalled = Gate();
+
+    auto handler = [&](const Request&) { return stallThenRespond(stalled, "late"); };
+    check(server.listen(0, handler));
+
+    const auto temporary = eacp::TemporaryFile {"-async-download-cancel"};
+    auto progress = DownloadProgress();
+    auto req = DownloadRequest(urlOf(server, "/slow"), temporary.path().str());
+    req.progress = &progress;
+
+    auto received = Response();
+    auto calls = 0;
+
+    auto onResponse = [&](const Response& res)
+    {
+        received = res;
+        ++calls;
+    };
+
+    asyncDownload(req, onResponse);
+    progress.cancel.store(true);
+
+    auto arrived = [&] { return calls > 0; };
+    check(pumpUntil(arrived));
+    check(!received.error.empty());
+
+    // Should the cancel not have reached the transfer, keep its late reply
+    // from calling into this finished test.
+    cancelAllAsyncRequests();
+    stalled.open();
     server.stop();
 };
 
