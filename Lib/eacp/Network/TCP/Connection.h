@@ -77,6 +77,10 @@ public:
     // lets the reply block for as long as the peer takes to drain it.
     void setIoTimeout(Time::MS timeout);
 
+    // Turns off Nagle's algorithm, so a small write goes out at once rather
+    // than waiting for the peer to acknowledge the one before it.
+    void sendSmallWritesWithoutDelay();
+
     // Writes every byte, looping past partial writes. Throws on failure.
     void send(std::string_view bytes);
 

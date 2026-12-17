@@ -1,4 +1,3 @@
-#include "HttpAsync.h"
 #include "HttpProtocol.h"
 #include "HttpWeb.h"
 
@@ -69,6 +68,29 @@ void asyncRequest(const Request& req, const ResponseCallback& callback)
 {
     auto entry = addWebAsyncRequest(req, callback);
     startWebRequest(preparedWebAsync(req, *entry), deliverWebAsync(entry));
+}
+
+void asyncStreamingRequest(const Request& req,
+                           const ResponseStreamCallbacks& callbacks,
+                           const ResponseCallback& onFinished)
+{
+    auto entry = addWebAsyncRequest(req, onFinished);
+    auto unlessCancelled = ResponseStreamCallbacks();
+
+    unlessCancelled.onHead = [entry, callbacks](const ResponseHead& head)
+    {
+        if (!entry->cancelled)
+            callbacks.onHead(head);
+    };
+
+    unlessCancelled.onBodyPiece = [entry, callbacks](std::string_view piece)
+    {
+        if (!entry->cancelled)
+            callbacks.onBodyPiece(piece);
+    };
+
+    startWebStreamingRequest(
+        preparedWebAsync(req, *entry), unlessCancelled, deliverWebAsync(entry));
 }
 
 void asyncDownload(const DownloadRequest& req, const ResponseCallback& callback)

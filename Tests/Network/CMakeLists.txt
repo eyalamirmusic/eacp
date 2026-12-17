@@ -19,6 +19,7 @@ if (EACP_HAS_SOCKETS)
             HttpResumeTests.cpp
             HttpRpcTests.cpp
             HttpServerTests.cpp
+            HttpStreamedResponseTests.cpp
             HttpStreamingBodyTests.cpp
             HttpTimeoutTests.cpp
             HttpUserAgentTests.cpp

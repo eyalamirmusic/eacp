@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <fcntl.h>
 #include <netdb.h>
+#include <netinet/tcp.h>
 #include <sys/select.h>
 #include <sys/time.h>
 
@@ -167,6 +168,12 @@ void socketClose(NativeSocket socket) noexcept
 void socketSetIoTimeout(NativeSocket socket, Time::MS ioTimeout)
 {
     armTimeouts((int) socket, ioTimeout);
+}
+
+void socketSendSmallWritesWithoutDelay(NativeSocket socket)
+{
+    auto enabled = 1;
+    ::setsockopt((int) socket, IPPROTO_TCP, TCP_NODELAY, &enabled, sizeof(enabled));
 }
 
 int socketSend(NativeSocket socket, const char* data, int length)

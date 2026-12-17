@@ -65,10 +65,19 @@ bool responseHasContentLength(const Response& response)
     return false;
 }
 
-void writeStatusLine(std::stringstream& out, const Response& response)
+void writeStatusLine(std::stringstream& out, int statusCode)
 {
-    auto code = response.statusCode != 0 ? response.statusCode : 200;
+    auto code = statusCode != 0 ? statusCode : 200;
     out << "HTTP/1.1 " << code << " " << reasonPhraseForStatus(code) << "\r\n";
+}
+
+bool isMessageFramingHeader(const std::string& name)
+{
+    for (auto framing: {"Content-Length", "Transfer-Encoding", "Connection"})
+        if (Strings::equalsCaseInsensitive(name, framing))
+            return true;
+
+    return false;
 }
 
 void writeHeaders(std::stringstream& out, const Response& response)
@@ -94,6 +103,8 @@ bool parseRequestLine(std::string_view line, Request& request)
     request.type = std::string(line.substr(0, firstSpace));
     request.url =
         std::string(line.substr(firstSpace + 1, secondSpace - firstSpace - 1));
+    request.httpVersion =
+        std::string(Strings::trimmedView(line.substr(secondSpace + 1)));
     return true;
 }
 
@@ -482,11 +493,33 @@ std::string serializeResponse(const Response& response)
 {
     auto out = std::stringstream();
 
-    writeStatusLine(out, response);
+    writeStatusLine(out, response.statusCode);
     writeHeaders(out, response);
     out << response.content;
 
     return out.str();
+}
+
+std::string serializeStreamedResponseHead(const ResponseHead& head, bool isChunked)
+{
+    auto out = std::stringstream();
+
+    writeStatusLine(out, head.statusCode);
+
+    for (const auto& [name, value]: head.headers)
+        if (!isMessageFramingHeader(name))
+            out << name << ": " << value << "\r\n";
+
+    if (isChunked)
+        out << "Transfer-Encoding: chunked\r\n";
+
+    out << "Connection: close\r\n\r\n";
+    return out.str();
+}
+
+bool statusHasNoBody(int statusCode)
+{
+    return statusCode < 200 || statusCode == 204 || statusCode == 304;
 }
 
 Request& RequestParser::request()

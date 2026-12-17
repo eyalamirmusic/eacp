@@ -3,6 +3,7 @@
 #include <eacp/Core/Core.h>
 
 #include "HTTP/HttpAsync.h"
+#include "HTTP/HttpStream.h"
 #include "HTTP/HttpProtocol.h"
 #include "OnlineResource/OnlineResource.h"
 #include "OnlineResource/OnlineResources.h"

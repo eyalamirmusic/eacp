@@ -32,7 +32,12 @@ struct PeerStream
     // The next bytes from the client, empty once it has closed its side.
     std::function<std::string()> receiveMore;
 
+    // Throws once the client has gone.
     std::function<void(std::string_view)> send;
+
+    // Readies the connection for a reply that may block for as long as the
+    // client takes to drain it, sending each write without delay.
+    std::function<void()> prepareToReply = [] {};
 };
 
 // Decodes a Content-Length or chunked body as the handler asks for it, and
@@ -63,11 +68,51 @@ private:
     bool isFinished = false;
 };
 
-// Runs a streaming handler over a request whose headers have been read,
-// turning an Error it throws into its response and anything else into 500.
-Response serveStreamingRequest(const StreamingRequestHandler& handler,
-                               const Request& head,
-                               PeerStream peer);
+// How a streamed reply's body reaches the client: in HTTP/1.1 chunks, as the
+// bytes up to the connection's close for an HTTP/1.0 client, or not at all
+// for a HEAD request or a status that has no body.
+enum class StreamedBodyFraming
+{
+    Chunked,
+    UntilClose,
+    None
+};
+
+// Sends a streamed reply, framed as the request and its status allow.
+struct StreamedResponseWriter : ResponseBodyWriter
+{
+    StreamedResponseWriter(const PeerStream& peerToUse, const Request& requestHead);
+
+    void begin(const ResponseHead& head) override;
+    bool write(std::string_view piece) override;
+
+    bool hasBegun() const;
+
+    // Sends the empty chunk that ends a chunked body.
+    void finish();
+
+    // Ends a chunked body with a line no client can read as a chunk, so the
+    // client reports the body cut short.
+    void abandon();
+
+private:
+    void sendUnlessGone(std::string_view bytes);
+
+    std::function<void(std::string_view)> send;
+    std::function<void()> prepareToReply;
+    bool isHeadRequest = false;
+    bool isHttp10 = false;
+    StreamedBodyFraming framing = StreamedBodyFraming::Chunked;
+    bool isBegun = false;
+    bool hasClientGone = false;
+};
+
+// Runs a streaming handler over a request whose headers have been read. The
+// Response is what is left to send, an Error the handler throws becoming its
+// response and anything else 500; nullopt when the handler's writer has
+// already sent the reply, or cut it short by throwing.
+std::optional<Response> serveStreamingRequest(
+    const StreamingExchangeHandler& handler, const Request& head, PeerStream peer);
 
 // Sends the status line and headers, then the body: content, or the file at
 // contentFilePath read in slices.
