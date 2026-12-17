@@ -703,8 +703,10 @@ struct OverrideDeclaration
 // result. What the body does, the functions it calls counted in:
 // writesStorage for a buffer or texture store or an atomic, readsMutableStorage
 // for a read of a buffer or texture a kernel may write, discards for a
-// discard. isPure where it reads nothing that can change but its own
-// variables, which makes a call of it as pure as its arguments.
+// discard, usesSharedMemory for a read, a store or an atomic of a shared array
+// or a barrier, and moduleVariables for the module variables it reads or
+// assigns, in slot order. isPure where it reads nothing that can change but
+// its own variables, which makes a call of it as pure as its arguments.
 struct FunctionDeclaration
 {
     std::string name;
@@ -717,6 +719,8 @@ struct FunctionDeclaration
     bool writesStorage = false;
     bool readsMutableStorage = false;
     bool discards = false;
+    bool usesSharedMemory = false;
+    Vector<int> moduleVariables;
     bool isPure = false;
     bool isComplete = false;
 };
@@ -871,6 +875,19 @@ public:
     // The elements of variable `slot`: 0 for a plain variable.
     int variableArraySize(int slot) const;
 
+    // WGSL's var<private>: the variables, private arrays and struct variables
+    // created between beginModuleScope and endModuleScope have module scope.
+    // Each is declared where it is created, at the top of a kernel's body, and
+    // read and assigned there as any variable is - and by every function, which
+    // reaches it as it reaches a buffer: GLSL, HLSL and WGSL as a global of the
+    // kernel's, MSL as a reference the kernel passes on. The scope opens at the
+    // top of define(), outside every function, block and vertexStage, and
+    // only a kernel has one.
+    void beginModuleScope();
+    void endModuleScope();
+    bool isModuleVariable(int slot) const;
+    bool hasModuleVariables() const;
+
     // WGSL's structs (ShaderStruct.h). addStruct declares a struct type, its
     // nested structs already added, and fills its fields and components; a
     // second struct of a name already declared is that struct, and has to
@@ -982,9 +999,11 @@ public:
     // Return of `result` where the function has one - checks what it reaches
     // and puts back what was open. A body reads its parameters, its own
     // variables and what has module scope - literals, overrides, uniforms,
-    // buffers, textures and samplers - and nothing a stage is handed: no
-    // built-in, vertex input, varying, thread index, shared memory or constant
-    // array, which are passed to it as arguments instead. No function is
+    // buffers, textures, samplers, a kernel's shared arrays and module
+    // variables - and nothing a stage is handed: no built-in, vertex input,
+    // varying, thread index or constant array, which are passed to it as
+    // arguments instead. It writes its own variables and module variables, and
+    // may barrier; no group fold or SIMD-group matrix. No function is
     // declared inside another, and one calls only functions completed before
     // it, so none recurses. The name is an identifier no other function has.
     int beginFunction(const std::string& name,
@@ -995,8 +1014,9 @@ public:
     void endFunction(int result);
 
     // A call of `function`. Where the function may be read as a value - it
-    // returns one that is not a struct, and neither writes nor reads storage a
-    // kernel may write, nor discards - it is a FunctionCall node, evaluated
+    // returns one that is not a struct, neither writes nor reads storage a
+    // kernel may write, nor discards, and touches no shared memory or module
+    // variable - it is a FunctionCall node, evaluated
     // wherever it is read. Otherwise it is a Call statement in the block open,
     // its result landing in a variable it declares: node is a read of that
     // variable, a struct's being read a field at a time.
@@ -1574,6 +1594,8 @@ private:
     Vector<OverrideDeclaration> overrideList;
     Vector<FunctionDeclaration> functionList;
     Vector<int> variableFunctions; // parallel to variableTypes; -1 = a stage's
+    Vector<char> moduleVariableFlags; // parallel to variableTypes
+    bool recordingModuleScope = false;
     int recordingFunction = -1;
     Vector<int> blocksOpenOutsideFunction;
     bool vertexStageOutsideFunction = false;

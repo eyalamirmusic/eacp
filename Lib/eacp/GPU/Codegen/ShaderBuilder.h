@@ -80,6 +80,24 @@ struct OverrideDefault<Bool>
         return PipelineConstant::ofBool(0, value);
     }
 };
+
+// The variables made while one is alive have module scope
+// (ShaderGraph::beginModuleScope).
+struct ModuleScope
+{
+    explicit ModuleScope(ShaderGraph& graphToUse)
+        : graph(graphToUse)
+    {
+        graph.beginModuleScope();
+    }
+
+    ~ModuleScope() { graph.endModuleScope(); }
+
+    ModuleScope(const ModuleScope&) = delete;
+    ModuleScope& operator=(const ModuleScope&) = delete;
+
+    ShaderGraph& graph;
+};
 } // namespace detail
 
 // The handle types an override can be: the five scalars WGSL allows.
@@ -1249,6 +1267,37 @@ public:
         setNext(first);
         (setNext(rest), ...);
         return {graphData, slot};
+    }
+
+    // WGSL's var<private>: a kernel's variable, private array or struct
+    // variable that every function it calls reads and assigns, as its body
+    // does - the state a set of helpers shares without passing it along. Made
+    // and initialised as var() and privateArray() make theirs, at the top of
+    // define() outside every function, block and loop; a ShaderProgram has
+    // none. GLSL, HLSL and WGSL declare it as a global, MSL in the kernel's
+    // body, passing it to a function by reference. A function that touches
+    // one is called as a statement.
+    template <typename T>
+    auto moduleVar(const T& initialValue)
+    {
+        auto scope = detail::ModuleScope {graphData};
+        return var(initialValue);
+    }
+
+    template <typename T, int Size>
+    PrivateArray<T, Size> moduleArray()
+    {
+        auto scope = detail::ModuleScope {graphData};
+        return privateArray<T, Size>();
+    }
+
+    template <typename T, typename... Rest>
+        requires(ShaderHandleLike<T> || ShaderMatrixLike<T>)
+    PrivateArray<detail::StoredHandle<T>, 1 + (int) sizeof...(Rest)>
+        moduleArray(const T& first, const Rest&... rest)
+    {
+        auto scope = detail::ModuleScope {graphData};
+        return privateArray(first, rest...);
     }
 
     // The statements. Each body is a callable recording into a block of its

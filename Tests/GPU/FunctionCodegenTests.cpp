@@ -8,8 +8,9 @@
 // WGSL's user functions as the three dialects spell them: a function declared
 // once with ShaderBuilder::function is defined once per source, ahead of the
 // stage calling it and behind every function it calls, and called by name. MSL
-// passes it the uniforms, textures, samplers and buffers its body reaches; HLSL
-// and GLSL reach them as the globals they are. Calls of a function that may be
+// passes it the uniforms, textures, samplers, buffers, shared arrays and module
+// variables its body reaches; HLSL, GLSL and WGSL reach them as the globals
+// they are. Calls of a function that may be
 // read as a value are expressions, the rest statements. A source no stage of
 // which calls a function is the source it was. The GLSL is compiled wherever
 // eacp-spirv is built; the numbers are pinned by CpuComputeTests' Function/
@@ -595,6 +596,304 @@ struct TextureKernel
     ShaderBuilder builder;
 };
 
+// stage writes the group's tile, counts on a shared atomic, assigns a module
+// variable through bump, a module array and a module struct, and barriers.
+// scaled is read twice ahead of the call, so it is named, and once after it,
+// where the name no longer holds.
+struct SharedStateKernel
+{
+    SharedStateKernel()
+    {
+        auto before = builder.outputBuffer();
+        auto after = builder.outputBuffer();
+        auto id = builder.threadId();
+        auto lane = builder.localId();
+        auto tile = builder.shared<Float>(64);
+        auto hits = builder.sharedAtomic<UInt>(1);
+        auto steps = builder.moduleVar(0u);
+        auto history = builder.moduleArray<Float, 4>();
+        auto origin = builder.moduleVar(builder.structZero<Particle>());
+
+        auto bump = builder.function<UInt(UInt)>("bump",
+                                                 [&](UInt by)
+                                                 {
+                                                     steps += by;
+                                                     return steps.get();
+                                                 });
+
+        auto stage = builder.function<void(UInt, Float)>(
+            "stage",
+            [&](UInt at, Float x)
+            {
+                builder.write(tile, at, x);
+                builder.atomicAdd(hits, 0u, 1u);
+                history.set(bump(builder.unsignedInteger(1u)) % 4u, x);
+                origin.set(&Particle::mass, origin.get().mass + x);
+                builder.barrier();
+            });
+
+        auto scaled = steps.get() * 3u;
+        builder.write(before, id, toFloat(scaled + scaled));
+        stage(lane, toFloat(id));
+        builder.write(after,
+                      id,
+                      toFloat(scaled) + tile[63u - lane] + history[1]
+                          + origin.get().mass + toFloat(hits.load(0u)));
+    }
+
+    ShaderBuilder builder;
+};
+
+constexpr auto sharedStateMetal = std::string_view {R"golden(#include <metal_stdlib>
+using namespace metal;
+
+struct Particle
+{
+    packed_float3 position;
+    float mass;
+};
+
+Particle eacpMakeParticle(float3 m0, float m1)
+{
+    Particle value = {};
+    value.position = m0;
+    value.mass = m1;
+    return value;
+}
+
+struct Uniforms
+{
+    uint count;
+};
+
+uint fn_bump(uint v3, thread uint& v0)
+{
+    v0 = (v0 + v3);
+    return v0;
+}
+
+void fn_stage(uint v4, float v5, threadgroup float* s0, threadgroup atomic_uint* s1, thread uint& v0, thread float* v1, thread Particle& v2)
+{
+    s0[v4] = v5;
+    atomic_fetch_add_explicit(&s1[0u], 1u, memory_order_relaxed);
+    uint v7 = fn_bump(1u, v0);
+    v1[min((v7 % 4u), 3u)] = v5;
+    v2.mass = (v2.mass + v5);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+}
+
+kernel void computeMain(device float* buffer0 [[buffer(0)]],
+    device float* buffer1 [[buffer(1)]],
+    constant Uniforms& uniforms [[buffer(16)]],
+    uint gid [[thread_position_in_grid]],
+    uint lid [[thread_position_in_threadgroup]])
+{
+    threadgroup float s0[64];
+    threadgroup atomic_uint s1[1];
+    uint v0 = 0u;
+    float v1[4];
+    for (int fill1 = 0; fill1 < 4; ++fill1)
+        v1[fill1] = 0.0;
+    Particle v2 = eacpMakeParticle(float3(0.0, 0.0, 0.0), 0.0);
+    uint t0 = (v0 * 3u);
+    buffer0[gid] = float((t0 + t0));
+    fn_stage(lid, float(gid), s0, s1, v0, v1, v2);
+    uint t1 = (v0 * 3u);
+    buffer1[gid] = ((((float(t1) + s0[(63u - lid)]) + v1[1]) + v2.mass) + float(atomic_load_explicit(&s1[0u], memory_order_relaxed)));
+}
+)golden"};
+
+constexpr auto sharedStateHlsl = std::string_view {R"golden(struct Particle
+{
+    float3 position;
+    float mass;
+};
+
+Particle eacpMakeParticle(float3 m0, float m1)
+{
+    Particle value;
+    value.position = m0;
+    value.mass = m1;
+    return value;
+}
+
+struct Uniforms
+{
+    uint count;
+};
+
+cbuffer UniformsCB : register(b0)
+{
+    Uniforms uniforms;
+};
+
+RWStructuredBuffer<float> buffer0 : register(u0);
+RWStructuredBuffer<float> buffer1 : register(u1);
+
+groupshared float s0[64];
+groupshared uint s1[1];
+
+static uint v0;
+static float v1[4];
+static Particle v2;
+
+uint fn_bump(uint v3)
+{
+    v0 = (v0 + v3);
+    return v0;
+}
+
+void fn_stage(uint v4, float v5)
+{
+    s0[v4] = v5;
+    InterlockedAdd(s1[0u], 1u);
+    uint v7 = fn_bump(1u);
+    v1[min((v7 % 4u), 3u)] = v5;
+    v2.mass = (v2.mass + v5);
+    GroupMemoryBarrierWithGroupSync();
+}
+
+[numthreads(64, 1, 1)]
+void computeMain(uint3 threadId : SV_DispatchThreadID, uint3 localThread : SV_GroupThreadID)
+{
+    uint gid = threadId.x;
+    uint lid = localThread.x;
+    v0 = 0u;
+    for (int fill1 = 0; fill1 < 4; ++fill1)
+        v1[fill1] = 0.0;
+    v2 = eacpMakeParticle(float3(0.0, 0.0, 0.0), 0.0);
+    uint t0 = (v0 * 3u);
+    buffer0[gid] = float((t0 + t0));
+    fn_stage(lid, float(gid));
+    uint t1 = (v0 * 3u);
+    buffer1[gid] = ((((float(t1) + s0[(63u - lid)]) + v1[1]) + v2.mass) + float(s1[0u]));
+}
+)golden"};
+
+constexpr auto sharedStateGlsl = std::string_view {R"golden(#version 450
+
+struct Particle
+{
+    vec3 position;
+    float mass;
+};
+
+layout(std140, set = 0, binding = 16) uniform Uniforms
+{
+    uint count;
+} uniforms;
+
+layout(std430, set = 0, binding = 0) buffer Buffer0
+{
+    float buffer0[];
+};
+layout(std430, set = 0, binding = 1) buffer Buffer1
+{
+    float buffer1[];
+};
+
+shared float s0[64];
+shared uint s1[1];
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+uint v0;
+float v1[4];
+Particle v2;
+
+uint fn_bump(uint v3)
+{
+    v0 = (v0 + v3);
+    return v0;
+}
+
+void fn_stage(uint v4, float v5)
+{
+    s0[v4] = v5;
+    atomicAdd(s1[0u], 1u);
+    uint v7 = fn_bump(1u);
+    v1[min((v7 % 4u), 3u)] = v5;
+    v2.mass = (v2.mass + v5);
+    memoryBarrierShared();
+    barrier();
+}
+
+void main()
+{
+    uint gid = gl_GlobalInvocationID.x;
+    uint lid = gl_LocalInvocationID.x;
+    v0 = 0u;
+    for (int fill1 = 0; fill1 < 4; ++fill1)
+        v1[fill1] = 0.0;
+    v2 = Particle(vec3(0.0, 0.0, 0.0), 0.0);
+    uint t0 = (v0 * 3u);
+    buffer0[gid] = float((t0 + t0));
+    fn_stage(lid, float(gid));
+    uint t1 = (v0 * 3u);
+    buffer1[gid] = ((((float(t1) + s0[(63u - lid)]) + v1[1]) + v2.mass) + float(s1[0u]));
+}
+)golden"};
+
+constexpr auto sharedStateWgsl = std::string_view {R"golden(struct Particle
+{
+    position: vec3<f32>,
+    mass: f32,
+}
+
+struct Uniforms
+{
+    count: u32,
+}
+
+@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+
+@group(0) @binding(1) var<storage, read_write> buffer0: array<f32>;
+@group(0) @binding(2) var<storage, read_write> buffer1: array<f32>;
+
+var<workgroup> s0: array<f32, 64>;
+var<workgroup> s1: array<atomic<u32>, 1>;
+
+var<private> v0: u32;
+var<private> v1: array<f32, 4>;
+var<private> v2: Particle;
+
+fn fn_bump(v3: u32) -> u32
+{
+    v0 = (v0 + v3);
+    return v0;
+}
+
+fn fn_stage(v4: u32, v5: f32)
+{
+    s0[v4] = v5;
+    var v6: u32 = atomicAdd(&s1[0u], 1u);
+    var v7: u32 = fn_bump(1u);
+    v1[min((v7 % 4u), 3u)] = v5;
+    v2.mass = (v2.mass + v5);
+    workgroupBarrier();
+}
+
+@compute @workgroup_size(64, 1, 1)
+fn computeMain(@builtin(global_invocation_id) gidIn: vec3<u32>,
+    @builtin(local_invocation_id) lidIn: vec3<u32>,
+    @builtin(num_workgroups) gridGroups: vec3<u32>)
+{
+    let gid: u32 = gidIn.x + gidIn.y * (gridGroups.x * 64u);
+    let lid: u32 = lidIn.x;
+    v0 = 0u;
+    for (var fill1 = 0; fill1 < 4; fill1++)
+    {
+        v1[fill1] = 0.0;
+    }
+    v2 = Particle(vec3<f32>(0.0, 0.0, 0.0), 0.0);
+    let t0: u32 = (v0 * 3u);
+    buffer0[gid] = f32((t0 + t0));
+    fn_stage(lid, f32(gid));
+    let t1: u32 = (v0 * 3u);
+    buffer1[gid] = ((((f32(t1) + s0[(63u - lid)]) + v1[1]) + v2.mass) + f32(atomicLoad(&s1[0u])));
+}
+)golden"};
+
 // A fragment function that discards, called as a statement.
 struct DiscardShader
 {
@@ -872,6 +1171,30 @@ auto tVertex = test("FunctionCodegen/aStatementCallLandsInTheStageOpen") = []
         sources.metal);
     check(occurrences(sources.glsl, "Particle fn_lift(vec2 v0)") == 2, sources.glsl);
     expectGlslCompiles(sources.glsl);
+};
+
+auto tSharedState =
+    test("FunctionCodegen/aFunctionSharesGroupMemoryAndModuleVariables") = []
+{
+    auto kernel = SharedStateKernel {};
+    const auto& graph = kernel.builder.graph();
+    auto sources = Sources {graph};
+    auto wgsl = emitWgsl(graph);
+    const auto& bump = graph.function(0);
+    const auto& stage = graph.function(1);
+
+    check(graph.hasModuleVariables());
+    check(bump.moduleVariables.size() == 1 && !bump.usesSharedMemory);
+    check(stage.moduleVariables.size() == 3 && stage.usesSharedMemory);
+    check(!bump.isPure && !stage.isPure);
+    check(graph.isCalledAsStatement(0) && graph.isCalledAsStatement(1));
+
+    check(sources.metal == sharedStateMetal, sources.metal);
+    check(sources.hlsl == sharedStateHlsl, sources.hlsl);
+    check(sources.glsl == sharedStateGlsl, sources.glsl);
+    check(wgsl == sharedStateWgsl, wgsl);
+    expectGlslCompiles(sources.glsl, true);
+    expectPlans(CpuCompute::Executor {graph});
 };
 } // namespace
 } // namespace FunctionCodegenTests

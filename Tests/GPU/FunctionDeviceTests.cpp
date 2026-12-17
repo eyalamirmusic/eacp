@@ -13,7 +13,8 @@
 // a loop and a switch with lanes taking each, a function calling another,
 // calls in a loop's condition and in a continuing block's break-if, a void
 // function storing and running an atomic, a value function reading what the
-// kernel wrote, a struct and a matrix in and out, and f16 values. Two render
+// kernel wrote, a struct and a matrix in and out, f16 values, and functions
+// sharing a group's shared memory and the kernel's module variables. Two render
 // programs: one function called from both stages, a uniform read through a
 // nested call; and a struct-returning call made in vertexStage beside a
 // fragment function that discards.
@@ -261,6 +262,86 @@ struct StructKernel final : ComputeProgram
     EACP_SHADER(input, bodies, turns)
 };
 
+constexpr auto stateGroupWidth = ComputePass::threadGroupWidth;
+constexpr auto stateThreadCount = stateGroupWidth * 3;
+
+struct Tally
+{
+    Float sum;
+    UInt count;
+
+    EACP_SHADER_STRUCT(Tally, sum, count)
+};
+
+// stage publishes each thread's value to the group's tile, counts it on a
+// shared atomic and in module variables - one assigned through bump, a module
+// array and a module struct - and barriers; the kernel reads all of it after.
+// scaled is read twice ahead of the call and once after it, where it reads
+// what the call left in steps.
+struct SharedStateKernel final : ComputeProgram
+{
+    SharedStateKernel() { compile(); }
+
+    void define() override
+    {
+        auto id = threadId();
+        auto lane = localId();
+        auto tile = shared<Float>(stateGroupWidth);
+        auto hits = sharedAtomic<UInt>(1);
+        auto steps = moduleVar(0u);
+        auto history = moduleArray<Float, 4>();
+        auto tally = moduleVar(Tally {constant(0.f), unsignedInteger(0u)});
+
+        auto bump = function<UInt(UInt)>("bump",
+                                         [&](UInt by)
+                                         {
+                                             steps += by;
+                                             return steps.get();
+                                         });
+
+        auto stage = function<void(UInt, Float)>(
+            "stage",
+            [&](UInt at, Float x)
+            {
+                write(tile, at, x);
+                atomicAdd(hits, 0u, 1u);
+                history.set(bump(unsignedInteger(1u)) % 4u, x * 2.f);
+                tally.set(&Tally::sum, tally.get().sum + x);
+                tally.set(&Tally::count,
+                          tally.get().count + bump(unsignedInteger(2u)));
+                barrier();
+            });
+
+        auto clear = [&] { write(hits, 0u, 0u); };
+        ifThen(lane == 0u, clear);
+        barrier();
+
+        auto scaled = steps.get() * 3u + lane;
+        write(before, id, toFloat(scaled + scaled));
+        stage(lane, toFloat(id));
+
+        auto opposite = tile[(unsigned) (stateGroupWidth - 1) - lane];
+        auto state = tally.get();
+        write(after,
+              id,
+              toFloat(scaled) + opposite + history[1] + state.sum
+                  + toFloat(state.count) + toFloat(hits.load(0u)));
+    }
+
+    Uniform<OutputBuffer> before;
+    Uniform<OutputBuffer> after;
+    EACP_SHADER(before, after)
+};
+
+float expectedAfter(int id)
+{
+    auto lane = id % stateGroupWidth;
+    auto opposite = id - lane + stateGroupWidth - 1 - lane;
+    auto scaled = 3.f * 3.f + (float) lane;
+    return scaled + (float) opposite + 2.f * (float) id + (float) id + 3.f
+           + (float) stateGroupWidth;
+}
+
 struct HalfKernel final : ComputeProgram
 {
     HalfKernel() { compile(); }
@@ -448,6 +529,32 @@ auto tRecord = test("FunctionDevice/voidFunctionsStoreAndCount") = []
         .output(kernel.counter, 1)
         .agreeing()
         .run(threadCount, verify);
+};
+
+auto tSharedState =
+    test("FunctionDevice/functionsShareGroupMemoryAndModuleVariables") = []
+{
+    auto kernel = SharedStateKernel {};
+    auto verify = [&](const Readback& readback)
+    {
+        const auto& before = readback.floats(kernel.before);
+        const auto& after = readback.floats(kernel.after);
+        auto mismatches = 0;
+
+        for (auto id = 0; id < stateThreadCount; ++id)
+        {
+            mismatches += before[id] != 2.f * (float) (id % stateGroupWidth);
+            mismatches += after[id] != expectedAfter(id);
+        }
+
+        check(mismatches == 0, readback.name());
+    };
+
+    CrossCheck {kernel}
+        .output(kernel.before, stateThreadCount, floatSentinel)
+        .output(kernel.after, stateThreadCount, floatSentinel)
+        .agreeing()
+        .run(stateThreadCount, verify);
 };
 
 auto tStruct = test("FunctionDevice/structsAndMatricesPassByValue") = []

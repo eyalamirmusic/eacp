@@ -83,6 +83,17 @@ bool doesStoreSimdMatrixTo(const Statement& statement, SimdMatrixMemory memory)
            && statement.memory == memory;
 }
 
+// The function a Call statement makes, or none: the CPU executor's inlined
+// call holds the body in place of the function.
+const FunctionDeclaration* findCalledFunction(const ShaderGraph& graph,
+                                              const Statement& statement)
+{
+    if (statement.kind != StatementKind::Call || statement.value < 0)
+        return nullptr;
+
+    return &graph.function(graph.expr(statement.value).index);
+}
+
 bool isAtomicOn(const Statement& statement, MemorySpace memory)
 {
     return statement.kind == StatementKind::Atomic && statement.memory == memory;
@@ -222,6 +233,10 @@ void collectWrites(const ShaderGraph& graph,
     if (statement.kind == StatementKind::Call && statement.slot >= 0)
         written[statement.slot] = 1;
 
+    if (auto* called = findCalledFunction(graph, statement))
+        for (auto slot: called->moduleVariables)
+            written[slot] = 1;
+
     if (statement.exchanged >= 0)
         written[statement.exchanged] = 1;
 
@@ -237,6 +252,10 @@ bool doesTouchSharedMemory(const ShaderGraph& graph, const Statement& statement)
     if (doesStoreSimdMatrixTo(statement, SimdMatrixMemory::Shared)
         || isAtomicOn(statement, MemorySpace::Shared))
         return true;
+
+    if (auto* called = findCalledFunction(graph, statement))
+        if (called->usesSharedMemory)
+            return true;
 
     for (auto body: getNestedBodies(statement))
         if (blockTouchesShared(graph, body))

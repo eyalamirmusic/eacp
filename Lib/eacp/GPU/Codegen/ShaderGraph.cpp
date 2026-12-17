@@ -90,7 +90,6 @@ bool dependsOnMutableState(ExprKind kind)
         case ExprKind::LocalId:
         case ExprKind::GroupId:
         case ExprKind::GridExtent:
-        case ExprKind::SharedRead:
         case ExprKind::SimdGroupIndex:
         case ExprKind::BuiltIn:
         case ExprKind::ArrayRead:
@@ -100,23 +99,37 @@ bool dependsOnMutableState(ExprKind kind)
     }
 }
 
+// The group operations, whose scratch and lanes only the kernel's body has.
 [[maybe_unused]] bool isStageScopedStatement(const Statement& statement)
 {
     switch (statement.kind)
     {
-        case StatementKind::SharedStore:
-        case StatementKind::Barrier:
         case StatementKind::GroupReduce:
         case StatementKind::SimdMatrixFill:
         case StatementKind::SimdMatrixLoad:
         case StatementKind::SimdMatrixStore:
         case StatementKind::SimdMatrixMultiplyAdd:
             return true;
-        case StatementKind::Atomic:
-            return statement.memory == MemorySpace::Shared;
         default:
             return false;
     }
+}
+
+bool touchesSharedMemory(const Statement& statement)
+{
+    return statement.kind == StatementKind::SharedStore
+           || statement.kind == StatementKind::Barrier
+           || (statement.kind == StatementKind::Atomic
+               && statement.memory == MemorySpace::Shared);
+}
+
+void addSlotInOrder(Vector<int>& slots, int slot)
+{
+    if (slots.contains(slot))
+        return;
+
+    slots.add(slot);
+    std::sort(slots.begin(), slots.end());
 }
 
 bool isStorageWrite(StatementKind kind)
@@ -1824,7 +1837,34 @@ int ShaderGraph::addVariableSlot(ValueType type)
     variableSizes.add(0);
     variableStructs.add(-1);
     variableFunctions.add(recordingFunction);
+    moduleVariableFlags.add(recordingModuleScope ? char {1} : char {0});
     return variableTypes.size() - 1;
+}
+
+void ShaderGraph::beginModuleScope()
+{
+    assert(recordingFunction < 0 && !recordingVertexStage && openBlocks.size() == 1
+           && !recordingModuleScope
+           && "eacp: a module variable is declared at the top of define(), "
+              "outside every function, block and vertexStage.");
+
+    recordingModuleScope = true;
+}
+
+void ShaderGraph::endModuleScope()
+{
+    recordingModuleScope = false;
+}
+
+bool ShaderGraph::isModuleVariable(int slot) const
+{
+    return slot >= 0 && slot < moduleVariableFlags.size()
+           && moduleVariableFlags[slot] != 0;
+}
+
+bool ShaderGraph::hasModuleVariables() const
+{
+    return moduleVariableFlags.contains(char {1});
 }
 
 int ShaderGraph::variableArraySize(int slot) const
@@ -2624,11 +2664,17 @@ void ShaderGraph::checkFunctionBody(FunctionDeclaration& declaration, int id) co
         declaration.readsMutableStorage =
             declaration.readsMutableStorage || called.readsMutableStorage;
         declaration.discards = declaration.discards || called.discards;
+        declaration.usesSharedMemory =
+            declaration.usesSharedMemory || called.usesSharedMemory;
+
+        for (auto slot: called.moduleVariables)
+            addSlotInOrder(declaration.moduleVariables, slot);
     }
 
     declaration.isPure = declaration.isPure && !declaration.writesStorage
-                         && !declaration.readsMutableStorage
-                         && !declaration.discards;
+                         && !declaration.readsMutableStorage && !declaration.discards
+                         && !declaration.usesSharedMemory
+                         && declaration.moduleVariables.empty();
 }
 
 void ShaderGraph::checkFunctionBlock(FunctionDeclaration& declaration,
@@ -2641,15 +2687,18 @@ void ShaderGraph::checkFunctionBlock(FunctionDeclaration& declaration,
         const auto& statement = statementList[index];
 
         assert(!isStageScopedStatement(statement)
-               && "eacp: a function's body has no shared memory, barrier, "
-                  "group fold or SIMD-group matrix - a kernel's define() does.");
+               && "eacp: a function's body has no group fold or SIMD-group "
+                  "matrix - a kernel's define() does.");
+
+        auto assignsModuleVariable = statement.kind == StatementKind::Assign
+                                     && isModuleVariable(statement.slot);
 
         assert((!writesVariableSlot(statement.kind)
-                || variableFunctions[statement.slot] == id)
+                || variableFunctions[statement.slot] == id || assignsModuleVariable)
                && (statement.exchanged < 0
                    || variableFunctions[statement.exchanged] == id)
-               && "eacp: a function writes only its own variables - not the "
-                  "caller's, and not its parameters.");
+               && "eacp: a function writes only its own variables and module "
+                  "variables - not the caller's, and not its parameters.");
 
         assert((statement.kind != StatementKind::Assign
                 || !declaration.parameters.contains(statement.slot))
@@ -2660,6 +2709,11 @@ void ShaderGraph::checkFunctionBlock(FunctionDeclaration& declaration,
             declaration.writesStorage || isStorageWrite(statement.kind);
         declaration.discards =
             declaration.discards || statement.kind == StatementKind::Discard;
+        declaration.usesSharedMemory =
+            declaration.usesSharedMemory || touchesSharedMemory(statement);
+
+        if (assignsModuleVariable)
+            addSlotInOrder(declaration.moduleVariables, statement.slot);
 
         for (auto node: {statement.value,
                          statement.index,
@@ -2689,14 +2743,25 @@ void ShaderGraph::checkFunctionNode(FunctionDeclaration& declaration,
 
     assert(!isStageScoped(expr.kind)
            && "eacp: a function's body reads no built-in, vertex input, varying, "
-              "thread index, shared memory or constant array: pass the value "
-              "in as an argument.");
+              "thread index or constant array: pass the value in as an "
+              "argument.");
 
-    assert((expr.kind != ExprKind::VarRead || variableFunctions[expr.index] == id)
-           && "eacp: a function reads its parameters and its own variables, "
-              "not the caller's - pass the value in as an argument.");
+    auto readsModuleVariable =
+        expr.kind == ExprKind::VarRead && isModuleVariable(expr.index);
 
-    auto isOwnRead = expr.kind == ExprKind::VarRead;
+    assert((expr.kind != ExprKind::VarRead || variableFunctions[expr.index] == id
+            || readsModuleVariable)
+           && "eacp: a function reads its parameters, its own variables and "
+              "module variables, not the caller's - pass the value in as an "
+              "argument.");
+
+    if (readsModuleVariable)
+        addSlotInOrder(declaration.moduleVariables, expr.index);
+
+    declaration.usesSharedMemory =
+        declaration.usesSharedMemory || expr.kind == ExprKind::SharedRead;
+
+    auto isOwnRead = expr.kind == ExprKind::VarRead && !readsModuleVariable;
     auto isMutableRead = (expr.kind == ExprKind::BufferRead
                           || expr.kind == ExprKind::BufferVectorRead)
                          && !readsImmutableStorage(expr);
@@ -2753,6 +2818,12 @@ ShaderGraph::FunctionResult
            && "eacp: the vertex stage calls no function that writes storage, "
               "runs an atomic or discards.");
 
+    assert(
+        (!recordingVertexStage
+         || (!declaration.usesSharedMemory && declaration.moduleVariables.empty()))
+        && "eacp: a function touching shared memory or a module variable "
+           "is called in a kernel's body.");
+
     auto call = Expr {};
     call.kind = ExprKind::FunctionCall;
     call.type = declaration.returnType;
@@ -2789,7 +2860,8 @@ bool ShaderGraph::isCalledAsStatement(int id) const
 
     return !declaration.returnsValue || declaration.returnType == ValueType::Struct
            || declaration.writesStorage || declaration.readsMutableStorage
-           || declaration.discards;
+           || declaration.discards || declaration.usesSharedMemory
+           || !declaration.moduleVariables.empty();
 }
 
 const FunctionDeclaration& ShaderGraph::function(int id) const

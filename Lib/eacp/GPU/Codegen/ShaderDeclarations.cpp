@@ -708,6 +708,19 @@ std::string getMetalTextureParameterType(const ShaderGraph& graph, int slot)
                            getMetalAccessName(access));
 }
 
+std::string_view getSharedElementType(const SharedArray& shared, Backend backend)
+{
+    auto isSigned = shared.elementType == ValueType::Int;
+
+    if (shared.atomic && backend == Backend::Metal)
+        return isSigned ? "atomic_int" : "atomic_uint";
+
+    if (shared.atomic && backend == Backend::WebGPU)
+        return isSigned ? "atomic<i32>" : "atomic<u32>";
+
+    return getDialectTypeName(backend, shared.elementType);
+}
+
 std::string getHlslTextureDeclarationType(const ShaderGraph& graph, int slot)
 {
     const auto access = graph.textureAccess(slot);

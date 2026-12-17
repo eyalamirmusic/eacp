@@ -150,6 +150,29 @@ protected:
         return builder.shared<T>(count);
     }
 
+    // A variable, private array or struct variable every function the kernel
+    // calls reads and assigns: WGSL's var<private>. See
+    // ShaderBuilder::moduleVar.
+    template <typename T>
+    auto moduleVar(const T& initialValue)
+    {
+        return builder.moduleVar(initialValue);
+    }
+
+    template <typename T, int Size>
+    PrivateArray<T, Size> moduleArray()
+    {
+        return builder.moduleArray<T, Size>();
+    }
+
+    template <typename T, typename... Rest>
+        requires(ShaderHandleLike<T> || ShaderMatrixLike<T>)
+    PrivateArray<detail::StoredHandle<T>, 1 + (int) sizeof...(Rest)>
+        moduleArray(const T& first, const Rest&... rest)
+    {
+        return builder.moduleArray(first, rest...);
+    }
+
     // The fold of what every thread of the group contributed, returned to
     // every thread. It barriers, so - like barrier() - every thread of the
     // group has to reach it or none of them.

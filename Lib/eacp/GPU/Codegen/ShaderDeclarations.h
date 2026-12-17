@@ -32,6 +32,10 @@ std::string_view getMetalTextureType(TextureKind kind);
 std::string_view getHlslTextureType(TextureKind kind);
 // Any slot's declaration, sampled or storage (StorageTextures.h).
 std::string getMetalTextureParameterType(const ShaderGraph& graph, int slot);
+
+// A shared array's element: HLSL and GLSL act atomically on plain integers;
+// Metal and WGSL need their atomic types.
+std::string_view getSharedElementType(const SharedArray& shared, Backend backend);
 std::string getHlslTextureDeclarationType(const ShaderGraph& graph, int slot);
 char getHlslTextureRegisterSpace(const ShaderGraph& graph, int slot);
 std::string formatGlslTexture(const ShaderGraph& graph, int slot, int binding);
