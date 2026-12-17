@@ -1536,8 +1536,16 @@ It builds `MyApp-shaders`, a plain console executable of the generated main and
 `SOURCES` linking `eacp-shader-compiler`, `eacp-gpu` and `LINK`, excluded from
 `all` and built because a custom command depends on it. That command runs it
 into `<binary dir>/MyApp-PrecompiledShaders` with its manifest beside the
-blobs, and `res_embed_add(MyApp MANIFEST ... NAMESPACE EacpShaders CATEGORY
-EacpShaders)` embeds what the manifest lists. The tool's binary depends on the
+blobs, and `res_embed_add(MyApp MANIFEST ... NAMESPACE EacpShaders_MyApp
+CATEGORY EacpShaders)` embeds what the manifest lists. The namespace is the
+target's name made an identifier (`-` and the like become `_`), and the runtime
+reads the category, not the namespace: a static library calling
+`eacp_add_precompiled_shaders` on itself and the app linking it calling it
+again put two sets in one executable, and both load. Under one shared namespace
+they would define one getter and one set of data symbols twice, a duplicate
+symbol in a unity build and, without one, the app's set registered in place of
+the library's. Two targets whose names make the same identifier are refused at
+configure time. The tool's binary depends on the
 shader sources, so editing one rebuilds the tool, reruns it — compiling only
 the graphs whose text changed, and deleting the blobs of the text that is gone
 so the directory always mirrors the manifest — and re-embeds; a build with

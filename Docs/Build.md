@@ -253,7 +253,9 @@ change the version in its README.
   `EACP_SHADER_SET() { visit<MyShader>(); }`, and run at build time into
   `<app>-PrecompiledShaders/`, embedded under `EacpShaders` with a
   declaration naming each shader class; a successful run deletes the blobs
-  its manifest no longer lists. `Apps/GPU/RotatingTriangle`
+  its manifest no longer lists. Each call embeds into a namespace of its
+  target's own, so a static library and the app linking it can both call it
+  and both sets load. `Apps/GPU/RotatingTriangle`
   and `Apps/GPU/Compute` use it, through `eacp_add_demo`'s `SHADERS`, which
   precompiles them into the gallery's `Gallery-GPU` library as one set.
   `OFF` leaves those apps compiling at run time, as

@@ -261,10 +261,11 @@ endfunction()
 #
 # Builds <app>-shaders, a host executable of the sources and the generated
 # main, runs it into <binary dir>/<app>-PrecompiledShaders and embeds every blob
-# it lists under the EacpShaders category. Editing a shader TU rebuilds the
-# tool, which reruns it. EACP_PRECOMPILE_SHADER_BACKENDS overrides BACKENDS for
-# every call, and EACP_PRECOMPILE_DXIL adds dxil wherever dxbc is compiled.
-# Off with EACP_PRECOMPILE_SHADERS, when cross-compiling (iOS,
+# it lists under the EacpShaders category, in a namespace of <app>'s own, so a
+# static library and the app linking it can each call this. Editing a shader TU
+# rebuilds the tool, which reruns it. EACP_PRECOMPILE_SHADER_BACKENDS overrides
+# BACKENDS for every call, and EACP_PRECOMPILE_DXIL adds dxil wherever dxbc is
+# compiled. Off with EACP_PRECOMPILE_SHADERS, when cross-compiling (iOS,
 # Android), and when no requested backend can be compiled on this host: the app
 # then compiles its shaders at run time.
 function(eacp_add_precompiled_shaders app)
@@ -376,11 +377,28 @@ function(eacp_add_precompiled_shaders app)
             COMMENT "Compiling shaders for ${app} (${backend_names})"
             VERBATIM)
 
+    # Every set goes in the one category the runtime reads, each under a
+    # namespace of its own: a library's set and that of the app linking it are
+    # two registrations in one executable, where a shared namespace would be
+    # one getter and one set of data symbols defined twice.
+    string(MAKE_C_IDENTIFIER "EacpShaders_${app}" namespace)
+    get_property(namespace_owner GLOBAL PROPERTY
+            EACP_PRECOMPILED_SHADERS_NAMESPACE_${namespace})
+
+    if (namespace_owner AND NOT namespace_owner STREQUAL app)
+        message(FATAL_ERROR "eacp_add_precompiled_shaders(${app}): its "
+                "embedded namespace, ${namespace}, is already ${namespace_owner}'s; "
+                "rename one of the two targets")
+    endif ()
+
+    set_property(GLOBAL PROPERTY
+            EACP_PRECOMPILED_SHADERS_NAMESPACE_${namespace} ${app})
+
     # MANIFEST mode depends on the manifest itself and, through its depfile,
     # on every blob the manifest lists.
     res_embed_add(${app}
             MANIFEST "${manifest}"
             BASE_DIRECTORY "${output_dir}"
-            NAMESPACE EacpShaders
+            NAMESPACE ${namespace}
             CATEGORY EacpShaders)
 endfunction()
