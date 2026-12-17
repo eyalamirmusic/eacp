@@ -652,6 +652,15 @@ bool ShaderProgram::isPrecompiled() const
     return shaderLibrary != nullptr && shaderLibrary->isPrecompiled();
 }
 
+bool ShaderProgram::isPrecompiled(const OverrideValues& overrides) const
+{
+    if (shaderLibrary == nullptr)
+        return false;
+
+    const auto resolved = resolveOverrides(graph(), overrides);
+    return resolved.isValid() && shaderLibrary->isPrecompiled(resolved.specialized);
+}
+
 const Buffer& ShaderProgram::vertices() const
 {
     return *vertexBufferData;

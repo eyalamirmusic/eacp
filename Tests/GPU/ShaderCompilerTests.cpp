@@ -790,4 +790,193 @@ auto tCompilesDxilBesideDxbc =
     check(withoutDxil.removed.size() == 3);
     check(blobsEndingWith(withoutDxil.blobs, ".dxil").empty());
 };
+
+// Two overrides, so a set can give one, the other or both.
+struct GainKernel final : ComputeKernel
+{
+    GainKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        auto gain = overrideConstant<Float>("gain", 2.f);
+        auto flip = overrideConstant<Bool>("flip", false);
+        auto value = input[i] * gain;
+        write(output, i, select(flip, -value, value));
+    }
+
+    Uniform<InputBuffer> input;
+    Uniform<OutputBuffer> output;
+
+    EACP_SHADER(input, output)
+};
+
+OverrideValues halfGain()
+{
+    return OverrideValues {}.set("gain", 0.5f);
+}
+
+OverrideValues flippedTripleGain()
+{
+    return OverrideValues {}.set("flip", true).set("gain", 3.f);
+}
+
+// Not registered: the macro's set above is the binary's only one.
+struct VariantSet final : ShaderSetDefinition
+{
+    void define() const override
+    {
+        visit(recordTriangle().graph());
+        visitWithOverrides<GainKernel>({halfGain(), flippedTripleGain()});
+        visit<DoublingKernel>();
+    }
+};
+
+ShaderCompiler::ShaderSet setOf(const ShaderSetDefinition& set)
+{
+    return [&set](const ShaderVariantVisitor& visitor)
+    { set.runWithOverrides(visitor); };
+}
+
+std::string variantBlobName(const ShaderGraph& graph, const OverrideValues& values)
+{
+    const auto constants = resolveOverrides(graph, values).specialized;
+    return Precompiled::variantKeyFor(keyOf(graph, ShaderBackend::DirectX),
+                                      constants)
+           + ".cs.dxbc";
+}
+
+auto tRunsWithOverrides =
+    test("ShaderCompiler/runShowsEachShaderOnceAndRunWithOverridesEachSet") = []
+{
+    const auto set = VariantSet {};
+    auto plain = Vector<std::string> {};
+
+    set.run([&](const ShaderGraph& graph)
+            { plain.add(keyOf(graph, ShaderBackend::Vulkan)); });
+
+    auto shown = Vector<std::string> {};
+    auto valueCounts = Vector<int> {};
+
+    set.runWithOverrides(
+        [&](const ShaderGraph& graph, const OverrideValues& values)
+        {
+            shown.add(keyOf(graph, ShaderBackend::Vulkan));
+            valueCounts.add(values.entries().size());
+        });
+
+    const auto gain = keyOf(GainKernel {}.graph(), ShaderBackend::Vulkan);
+
+    check(plain.size() == 3);
+    check(plain[1] == gain);
+    check(shown.size() == 5);
+    check(shown[1] == gain && shown[2] == gain && shown[3] == gain);
+    check(valueCounts == Vector<int> {0, 0, 1, 2, 0});
+};
+
+auto tPrecompilesVariants =
+    test("ShaderCompiler/precompilesEachListedOverrideSetForD3D12Only") = []
+{
+    auto directory = TemporaryFile {};
+    auto options = optionsFor(directory);
+    auto gain = GainKernel {};
+    auto doubling = DoublingKernel {};
+    const auto set = VariantSet {};
+
+    auto report = ShaderCompiler::compile(options, {setOf(set)});
+    check(report.succeeded(), report.error);
+
+    auto expected = expectedBlobNames(options, {&gain.graph(), &doubling.graph()});
+
+    if (options.dxbc)
+    {
+        expected.add(variantBlobName(gain.graph(), halfGain()));
+        expected.add(variantBlobName(gain.graph(), flippedTripleGain()));
+    }
+
+    check(sameNames(report.blobs, expected));
+
+    if (!options.dxbc)
+        return;
+
+    const auto defaults =
+        options.outputDirectory
+        / (keyOf(gain.graph(), ShaderBackend::DirectX) + ".cs.dxbc");
+    const auto variant =
+        options.outputDirectory / variantBlobName(gain.graph(), halfGain());
+
+    check(containerFormatOf(variant) == Precompiled::D3D12Format::dxbc);
+    check(Files::readFile(variant) != Files::readFile(defaults));
+};
+
+auto tDefaultValuesAddNothing =
+    test("ShaderCompiler/overrideValuesAtTheirDefaultsAddNoBlob") = []
+{
+    auto directory = TemporaryFile {};
+    auto options = optionsFor(directory);
+
+    auto atDefaults = [](const ShaderVariantVisitor& visit)
+    {
+        auto kernel = GainKernel {};
+        visit(kernel.graph(), {});
+        visit(kernel.graph(), OverrideValues {}.set("gain", 2.f));
+    };
+
+    auto alone = [](const ShaderVariantVisitor& visit)
+    { visit(GainKernel {}.graph(), {}); };
+
+    auto given = ShaderCompiler::compile(options, {atDefaults});
+    auto left = ShaderCompiler::compile(options, {alone});
+
+    check(given.succeeded(), given.error);
+    check(left.succeeded(), left.error);
+    check(given.blobs == left.blobs);
+};
+
+auto tRefusedValuesFail =
+    test("ShaderCompiler/failsOnOverrideValuesTheShaderRefuses") = []
+{
+    auto directory = TemporaryFile {};
+    auto options = optionsFor(directory);
+
+    auto misspelt = [](const ShaderVariantVisitor& visit)
+    {
+        auto kernel = GainKernel {};
+        visit(kernel.graph(), {});
+        visit(kernel.graph(), OverrideValues {}.set("gian", 1.f));
+    };
+
+    auto report = ShaderCompiler::compile(options, {misspelt});
+
+    check(!report.succeeded());
+    check(contains(report.error, "overrides gian="), report.error);
+    check(contains(report.error, "refuses them"), report.error);
+    check(!Files::exists(options.manifest));
+};
+
+auto tVariantKeys = test("ShaderCompiler/namesAVariantByItsSourceKeyAndDefines") = []
+{
+    const auto key = keyOf(GainKernel {}.graph(), ShaderBackend::DirectX);
+
+    auto half = PipelineConstants {};
+    half.set(PipelineConstant::ofFloat(0, 0.5f));
+
+    auto both = PipelineConstants {};
+    both.set(PipelineConstant::ofBool(1, true));
+    both.set(PipelineConstant::ofFloat(0, 0.5f));
+
+    auto bothAgain = PipelineConstants {};
+    bothAgain.set(PipelineConstant::ofFloat(0, 0.5f));
+    bothAgain.set(PipelineConstant::ofBool(1, true));
+
+    check(Precompiled::variantKeyFor(key, {}) == key);
+    check(Precompiled::variantKeyFor(key, half) != key);
+    check(Precompiled::variantKeyFor(key, half).size() == 16);
+    check(Precompiled::variantKeyFor(key, half)
+          != Precompiled::variantKeyFor(key, both));
+    check(Precompiled::variantKeyFor(key, both)
+          == Precompiled::variantKeyFor(key, bothAgain));
+    check(Precompiled::variantKeyFor(key, half)
+          != Precompiled::variantKeyFor(ShaderCompiler::keyFor("other"), half));
+};
 } // namespace ShaderCompilerTests

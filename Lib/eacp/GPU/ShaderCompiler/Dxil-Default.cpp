@@ -27,7 +27,10 @@ std::string DxilCompiler::version() const
     return {};
 }
 
-Blob DxilCompiler::compile(const std::string&, const std::string&, ShaderStage) const
+Blob DxilCompiler::compile(const std::string&,
+                           const std::string&,
+                           ShaderStage,
+                           const Vector<ShaderDefine>&) const
 {
     return Blob {false, {}, error()};
 }

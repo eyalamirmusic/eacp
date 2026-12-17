@@ -140,6 +140,12 @@ public:
     // rather than compiling its source. False before prepare().
     bool isPrecompiled() const;
 
+    // The same for the kernel specialised with these values: isPrecompiled()
+    // on Metal and Vulkan, whose one blob takes any values; on D3D12 whether a
+    // shader set listed them (ShaderSetDefinition::visitWithOverrides). False
+    // for values the kernel refuses.
+    bool isPrecompiled(const OverrideValues& overrides) const;
+
     // Binds every assigned buffer and texture member to the pass at its
     // declared slot. ComputePass::dispatch(program, ...) calls this.
     void bindResources(ComputePass& pass);

@@ -162,4 +162,26 @@ void reportMissIfDeclared(const ShaderSource& source, std::string_view resourceN
                                " is precompiled: a stale build, or a variant no "
                                "shader set visits"));
 }
+
+void reportVariantMissIfDeclared(const ShaderSource& source,
+                                 std::string_view resourceName,
+                                 const PipelineConstants& constants)
+{
+    if (!isDeclared(source))
+        return;
+
+    auto defines = std::string {};
+
+    for (const auto& define: hlslDefinesFor(constants))
+        defines += Strings::concat(
+            defines.empty() ? "" : " ", define.name, "=", define.value);
+
+    reportMiss(resourceName,
+               Strings::concat("not embedded, though ",
+                               source.name,
+                               " is precompiled: no shader set lists its "
+                               "override values ",
+                               defines,
+                               " (visitWithOverrides)"));
+}
 } // namespace eacp::GPU::Precompiled

@@ -11,9 +11,10 @@
 #include <string>
 
 // The same FXC call ShaderLibrary-Windows.cpp makes at run time - no file
-// name, no defines, no include handler, the same Fxc::compileFlags - so the
-// bytecode is what the runtime would have compiled from the same text at the
-// same optimization level.
+// name, the same EACP_OVERRIDE_<id> defines for an override variant, no
+// include handler, the same Fxc::compileFlags - so the bytecode is what the
+// runtime would have compiled from the same text and values at the same
+// optimization level.
 
 namespace eacp::GPU::ShaderCompiler::Detail
 {
@@ -44,15 +45,23 @@ bool isDxbcAvailable()
 Blob compileDxbc(const std::string& source,
                  const std::string& entry,
                  const char* profile,
-                 Fxc::Optimization optimization)
+                 Fxc::Optimization optimization,
+                 const Vector<ShaderDefine>& defines)
 {
     Microsoft::WRL::ComPtr<ID3DBlob> code;
     Microsoft::WRL::ComPtr<ID3DBlob> errors;
 
+    auto macros = Vector<D3D_SHADER_MACRO> {};
+
+    for (const auto& define: defines)
+        macros.add({define.name.c_str(), define.value.c_str()});
+
+    macros.add({nullptr, nullptr});
+
     auto hr = D3DCompile(source.data(),
                          source.size(),
                          nullptr,
-                         nullptr,
+                         macros.data(),
                          nullptr,
                          entry.c_str(),
                          profile,

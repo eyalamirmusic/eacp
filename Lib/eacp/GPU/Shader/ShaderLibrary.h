@@ -53,6 +53,13 @@ public:
     // (PrecompiledShaders.h) rather than compiled from its source at runtime.
     bool isPrecompiled() const;
 
+    // The same for the variant `constants` builds. On D3D, where each set of
+    // constants is a binary of its own, whether a shader set listed this one
+    // (ShaderSetDefinition::visitWithOverrides) so it loaded rather than
+    // compiled, loading or compiling it now if no pipeline has asked for it
+    // yet; isPrecompiled() everywhere else, and for the empty set.
+    bool isPrecompiled(const PipelineConstants& constants) const;
+
     // Whether the source declares pipeline-overridable constants
     // (ShaderSource::withPipelineConstants), which a pipeline specialises.
     bool hasPipelineConstants() const;
@@ -63,10 +70,10 @@ public:
     // The handle a pipeline specialised with `constants` is built from. The
     // library itself on Metal and Vulkan, whose pipelines specialise one
     // compiled library. On D3D, where FXC has none, the variant of the source
-    // compiled with those constants' EACP_OVERRIDE_<id> macros, compiled on
-    // first use and kept for the library's life; the empty set is the library
-    // itself - the one a precompiled blob holds. Null when the variant does not
-    // compile.
+    // with those constants' EACP_OVERRIDE_<id> macros: loaded from its own
+    // blobs where a shader set listed the set, else compiled, on first use,
+    // and kept for the library's life; the empty set is the library itself.
+    // Null when the variant does not compile.
     void* nativeLibrary(const PipelineConstants& constants) const;
 
 private:

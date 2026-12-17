@@ -60,11 +60,12 @@ std::string DxilCompiler::version() const
 
 Blob DxilCompiler::compile(const std::string& source,
                            const std::string& entry,
-                           ShaderStage stage) const
+                           ShaderStage stage,
+                           const Vector<ShaderDefine>& defines) const
 {
     auto messages = CompilationInfo {};
     auto object = native->compiler.compile(
-        source, entry, dxcProfileFor(stage), stage, {}, messages);
+        source, entry, dxcProfileFor(stage), stage, defines, messages);
 
     auto blob = Blob {};
     blob.log = messages.describe();

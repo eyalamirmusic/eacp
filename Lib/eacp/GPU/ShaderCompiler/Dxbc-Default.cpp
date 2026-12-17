@@ -12,7 +12,8 @@ bool isDxbcAvailable()
 Blob compileDxbc(const std::string&,
                  const std::string&,
                  const char*,
-                 Fxc::Optimization)
+                 Fxc::Optimization,
+                 const Vector<ShaderDefine>&)
 {
     return Blob {false, {}, "DXBC can only be compiled on a Windows host"};
 }

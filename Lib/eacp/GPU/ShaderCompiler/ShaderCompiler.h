@@ -8,9 +8,11 @@
 #include <eacp/GPU/Shader/Fxc.h>
 #include <eacp/GPU/Shader/ShaderCompilation.h>
 
+#include <concepts>
 #include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 // The build-time half of ahead-of-time shader compilation. A shader host
 // executable, generated from CMake/ShaderHostMain.cpp.in, links an app's shader
@@ -28,15 +30,47 @@
 // that dialect:
 //   Metal   <key>.metallib, <key>.ios.metallib, <key>.iossim.metallib
 //   D3D12   <key>.vs.dxbc and <key>.ps.dxbc, or <key>.cs.dxbc, and the same
-//           with .dxil
+//           with .dxil; and for each set of override values a shader set
+//           lists, the same under Precompiled::variantKeyFor(<key>, set)
 //   Vulkan  <key>.<target>.vert.spv and .frag.spv, or .comp.spv, for each of
 //           vk11spv13, vk11spv14 and vk13spv16
 // and <keyFor(class name)>.shader for each named shader class with a blob.
 namespace eacp::GPU::ShaderCompiler
 {
-// One set of shaders: shows the visitor every graph in it. The overloads that
-// take none use every EACP_SHADER_SET() registered in the process.
-using ShaderSet = std::function<void(const ShaderGraphVisitor&)>;
+// One set of shaders: shows the visitor every graph in it, with each set of
+// override values it is drawn with (ShaderSetDefinition::runWithOverrides).
+// Built from either kind of function, so one that knows nothing of overrides
+// - void(const ShaderGraphVisitor&) - shows each graph at its defaults. The
+// overloads that take none use every EACP_SHADER_SET() registered in the
+// process.
+class ShaderSet
+{
+public:
+    using GraphSource = std::function<void(const ShaderGraphVisitor&)>;
+    using VariantSource = std::function<void(const ShaderVariantVisitor&)>;
+
+    template <typename Function>
+        requires std::invocable<const Function&, const ShaderVariantVisitor&>
+    ShaderSet(Function function)
+        : variants(std::move(function))
+    {
+    }
+
+    template <typename Function>
+        requires std::invocable<const Function&, const ShaderGraphVisitor&>
+                 && (!std::invocable<const Function&, const ShaderVariantVisitor&>)
+    ShaderSet(Function function)
+        : variants(withDefaultsOnly(std::move(function)))
+    {
+    }
+
+    void operator()(const ShaderVariantVisitor& visitor) const;
+
+private:
+    static VariantSource withDefaultsOnly(GraphSource graphs);
+
+    VariantSource variants;
+};
 
 // ShaderSets::registered(), each as a ShaderSet.
 Vector<ShaderSet> registeredSets();

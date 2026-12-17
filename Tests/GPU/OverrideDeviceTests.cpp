@@ -2,6 +2,7 @@
 #include "CpuCrossCheck.h"
 #include "PrecompiledTestBlobs.h"
 
+#include <eacp/Core/Platform/Platform.h>
 #include <eacp/GPU/Shader/PrecompiledShaders.h>
 
 #include <cstdint>
@@ -429,6 +430,46 @@ auto tPrecompiled = test("OverrideDevice/aPrecompiledKernelSpecialisesAtLoad") =
 
     check(kernel.specialize(OverrideValues {}.set("stride", 2u).set("bias", 9)));
     check(kernel.isPrecompiled());
+    check(GpuRun {kernel}.matches(Expected {2.f, 9, 2u, false}));
+};
+
+// D3D12 has no specialisation, so a build precompiles each set a shader set
+// lists as a binary of its own: the listed set loads it, a set left out
+// compiles from source, and both run the same. Elsewhere the one binary takes
+// every set.
+auto tPrecompiledVariant =
+    test("OverrideDevice/aListedSetLoadsItsOwnBinaryOnD3D12") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto kernel = OverrideKernel {};
+    auto resources = PrecompiledTestBlobs::compileAheadOfTime(kernel.source());
+
+    if (resources.empty())
+        return;
+
+    const auto listed = OverrideValues {}.set("stride", 6u).set("gain", -1.f);
+    const auto unlisted = OverrideValues {}.set("stride", 2u).set("bias", 9);
+    const auto constants = resolveOverrides(kernel.graph(), listed).specialized;
+    const auto variant =
+        PrecompiledTestBlobs::compileVariantAheadOfTime(kernel.source(), constants);
+    const auto binaryPerSet = Platform::isWindows();
+
+    check(variant.empty() != binaryPerSet);
+
+    for (const auto& resource: variant)
+        resources.add(resource);
+
+    const auto injected = InjectedShaders {resources};
+
+    kernel.prepare(listed);
+    check(kernel.isValid());
+    check(kernel.isPrecompiled(listed));
+    check(GpuRun {kernel}.matches(Expected {-1.f, -1, 6u, false}));
+
+    check(kernel.specialize(unlisted));
+    check(kernel.isPrecompiled(unlisted) != binaryPerSet);
     check(GpuRun {kernel}.matches(Expected {2.f, 9, 2u, false}));
 };
 } // namespace

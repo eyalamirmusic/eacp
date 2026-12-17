@@ -173,6 +173,11 @@ bool ShaderLibrary::isPrecompiled() const
     return false;
 }
 
+bool ShaderLibrary::isPrecompiled(const PipelineConstants&) const
+{
+    return false;
+}
+
 void* ShaderLibrary::nativeLibrary() const
 {
     return const_cast<WebGPUShaderProgram*>(&impl->program);

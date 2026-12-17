@@ -57,4 +57,11 @@ void reportMiss(std::string_view resourceName, std::string_view reason);
 // from source: logs once for a shader the build declared - its blob stale, or a
 // variant no set visited - and nothing for one it never declared.
 void reportMissIfDeclared(const ShaderSource& source, std::string_view resourceName);
+
+// The same for a D3D12 override variant (variantKeyFor) the library compiles
+// because no shader set listed its values, naming the EACP_OVERRIDE_<id>
+// defines, so the log says which set to add.
+void reportVariantMissIfDeclared(const ShaderSource& source,
+                                 std::string_view resourceName,
+                                 const PipelineConstants& constants);
 } // namespace eacp::GPU::Precompiled
