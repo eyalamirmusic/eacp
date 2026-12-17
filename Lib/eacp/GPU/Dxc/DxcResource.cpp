@@ -52,8 +52,8 @@ void enableFailedFetch(std::string reason)
 }
 
 // A copy already on disk is switched to at once, so a launch after the first
-// compiles every shader through DXC.
-void fetchReleaseAsync(
+// compiles every shader through DXC. Called on Windows only.
+[[maybe_unused]] void fetchReleaseAsync(
     std::function<void(const OnlineResource::Progress&)> onProgress,
     Callback finish,
     OnlineResource::Info info,
