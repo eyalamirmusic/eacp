@@ -1176,7 +1176,10 @@ struct WebView::Native
 
                     if (kind
                         == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED)
+                    {
                         webView->Reload();
+                        owner.onContentProcessTerminated();
+                    }
 
                     return S_OK;
                 })
