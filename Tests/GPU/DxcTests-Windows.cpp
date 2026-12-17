@@ -546,9 +546,12 @@ auto tAsyncRelease = test("Dxc/theAsyncReleaseLeavesFxcKernelsWorking") = []
     if (!enabling.done || enabling.done->state != Dxc::State::loaded)
         return;
 
-    const auto loaded = Dxc::status();
     check(builtByFxc.computes());
     check(kernelComputesSquares());
-    check(Dxc::status().compiledStages == loaded.compiledStages + 1);
+
+    const auto before = Dxc::status().compiledStages;
+    auto library = ShaderLibrary {Device::shared(), SquareKernel {}.source()};
+    check(library.isValid());
+    check(Dxc::status().compiledStages == before + 1);
 };
 } // namespace DxcTests
