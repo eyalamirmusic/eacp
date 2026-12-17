@@ -12,10 +12,13 @@ namespace eacp::HTTP
 {
 namespace
 {
+// The progress block is the caller's when the request carries one, else the
+// entry's own.
 struct WebAsyncRequest
 {
     ResponseCallback callback = [](const Response&) {};
-    DownloadProgress progress;
+    DownloadProgress ownProgress;
+    DownloadProgress* progress = &ownProgress;
     bool cancelled = false;
 };
 
@@ -27,10 +30,15 @@ Vector<WebAsyncRequestPtr>& webAsyncRequests()
     return requests;
 }
 
-WebAsyncRequestPtr addWebAsyncRequest(const ResponseCallback& callback)
+WebAsyncRequestPtr addWebAsyncRequest(const Request& req,
+                                      const ResponseCallback& callback)
 {
     auto entry = std::make_shared<WebAsyncRequest>();
     entry->callback = callback;
+
+    if (req.progress != nullptr)
+        entry->progress = req.progress;
+
     webAsyncRequests().add(entry);
     return entry;
 }
@@ -47,25 +55,25 @@ WebHttpDone deliverWebAsync(const WebAsyncRequestPtr& entry)
     };
 }
 
-// The entry's own progress block is how a cancel reaches the transfer.
+// The entry's progress block is how a cancel reaches the transfer.
 Request preparedWebAsync(const Request& req, WebAsyncRequest& entry)
 {
     auto prepared = req;
     buildMultipartBody(prepared);
-    prepared.progress = &entry.progress;
+    prepared.progress = entry.progress;
     return prepared;
 }
 } // namespace
 
 void asyncRequest(const Request& req, const ResponseCallback& callback)
 {
-    auto entry = addWebAsyncRequest(callback);
+    auto entry = addWebAsyncRequest(req, callback);
     startWebRequest(preparedWebAsync(req, *entry), deliverWebAsync(entry));
 }
 
 void asyncDownload(const DownloadRequest& req, const ResponseCallback& callback)
 {
-    auto entry = addWebAsyncRequest(callback);
+    auto entry = addWebAsyncRequest(req, callback);
     auto deliver = deliverWebAsync(entry);
 
     if (req.filePath.empty())
@@ -77,7 +85,7 @@ void asyncDownload(const DownloadRequest& req, const ResponseCallback& callback)
     }
 
     auto prepared = req;
-    prepared.progress = &entry->progress;
+    prepared.progress = entry->progress;
     startWebDownload(prepared, req.filePath, deliver);
 }
 
@@ -86,7 +94,7 @@ void cancelAllAsyncRequests()
     for (const auto& entry: webAsyncRequests())
     {
         entry->cancelled = true;
-        entry->progress.cancel.store(true);
+        entry->progress->cancel.store(true);
     }
 
     webAsyncRequests().clear();

@@ -411,6 +411,41 @@ auto tAsyncDownload = test("WebHttpDownload/asyncDownloadWritesTheFile") = []
     check(!noPath->error.empty());
 };
 
+auto tAsyncProgress = test("WebHttpDownload/asyncDownloadFillsTheCallersProgress") = []
+{
+    const auto temporary = eacp::TemporaryFile {"-web-async-progress.bin"};
+    auto progress = DownloadProgress {};
+    auto req = Request {url("/bytes?size=200000")};
+    req.progress = &progress;
+
+    auto response = asyncDownload(req, temporary.path().str());
+    check(response->statusCode == 200);
+    check(progress.totalBytes == 200000);
+    check(progress.bytesReceived == 200000);
+    check(progress.done);
+};
+
+auto tAsyncCancel = test("WebHttpDownload/asyncDownloadHonoursTheCallersCancel") = []
+{
+    const auto temporary = eacp::TemporaryFile {"-web-async-cancel.bin"};
+    auto download = eacp::HTTP::DownloadRequest {url("/stall?after=1000&ms=0"),
+                                                 temporary.path().str()};
+    auto progress = DownloadProgress {};
+    download.progress = &progress;
+
+    auto response = std::optional<Response> {};
+    eacp::HTTP::asyncDownload(download,
+                              [&](const Response& reply) { response = reply; });
+    eacp::Threads::callAfter(eacp::Time::MS {300}, [&] { progress.cancel = true; });
+
+    check(waitFor(response));
+    check(response && response->error == "Download cancelled");
+
+    // Should the cancel not have reached the transfer, end it here, before
+    // its reply could call into this finished test.
+    eacp::HTTP::cancelAllAsyncRequests();
+};
+
 auto tEncoded = test("WebHttpDownload/anEncodedBodyHasNoKnownTotal") = []
 {
     const auto temporary = eacp::TemporaryFile {"-web-download-gzip.txt"};

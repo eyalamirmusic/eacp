@@ -15,15 +15,17 @@ namespace
 using PerformFn = std::function<Response(const Request&)>;
 
 // One request in flight: the callback waiting on the message thread, the
-// progress block the worker writes into - which is how a cancel reaches a
-// transfer already under way - the flag that keeps the callback from running
-// once that cancel has happened, and the worker, joined when its reply is
-// delivered. A reply that never is - no loop ran again - leaves it detached.
+// progress block the worker writes into - the caller's when the request
+// carries one, else its own; either way how a cancel reaches a transfer
+// already under way - the flag that keeps the callback from running once that
+// cancel has happened, and the worker, joined when its reply is delivered. A
+// reply that never is - no loop ran again - leaves it detached.
 struct InFlight
 {
     ~InFlight() { worker.detach(); }
 
-    DownloadProgress progress;
+    DownloadProgress ownProgress;
+    DownloadProgress* progress = &ownProgress;
     ResponseCallback callback;
     std::atomic<bool> cancelled {false};
 
@@ -39,10 +41,13 @@ using InFlightPtr = std::shared_ptr<InFlight>;
 class AsyncRequests
 {
 public:
-    InFlightPtr add(const ResponseCallback& callback)
+    InFlightPtr add(const ResponseCallback& callback, DownloadProgress* progress)
     {
         auto entry = std::make_shared<InFlight>();
         entry->callback = callback;
+
+        if (progress != nullptr)
+            entry->progress = progress;
 
         auto lock = Threads::ScopedLock(mutex);
         running.add(entry);
@@ -63,7 +68,7 @@ public:
         for (const auto& entry: running)
         {
             entry->cancelled.store(true);
-            entry->progress.cancel.store(true);
+            entry->progress->cancel.store(true);
         }
 
         running.clear();
@@ -119,12 +124,12 @@ void start(const Request& req,
            const PerformFn& perform,
            const ResponseCallback& callback)
 {
-    auto entry = getAsyncRequests().add(callback);
+    auto entry = getAsyncRequests().add(callback, req.progress);
 
     auto work = [entry, req, perform]
     {
         auto prepared = req;
-        prepared.progress = &entry->progress;
+        prepared.progress = entry->progress;
 
         auto response = performCatching(perform, prepared);
 
