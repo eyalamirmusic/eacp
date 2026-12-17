@@ -34,6 +34,20 @@ std::string keyFor(const ShaderSource& source)
     return keyFor(std::string_view {source.source});
 }
 
+std::string variantKeyFor(std::string_view sourceKey,
+                          const PipelineConstants& constants)
+{
+    if (constants.isEmpty())
+        return std::string {sourceKey};
+
+    auto text = std::string {sourceKey};
+
+    for (const auto& define: hlslDefinesFor(constants))
+        text += Strings::concat("\n#define ", define.name, " ", define.value);
+
+    return keyFor(text);
+}
+
 std::string resourceName(std::string_view key, std::string_view suffix)
 {
     auto name = std::string(key);

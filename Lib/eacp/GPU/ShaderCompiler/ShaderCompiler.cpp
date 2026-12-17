@@ -7,6 +7,7 @@
 #include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/StdPath.h>
 #include <eacp/Core/Utils/Strings.h>
+#include <eacp/GPU/Codegen/OverrideValues.h>
 #include <eacp/GPU/Codegen/ShaderBuilder.h>
 #include <eacp/GPU/Codegen/ShaderSets.h>
 #include <eacp/GPU/Shader/CompilationInfo.h>
@@ -102,6 +103,21 @@ std::string describeShader(int set, int graph, const ShaderGraph& shader)
                            " (",
                            shader.isCompute() ? "compute kernel" : "render shader",
                            ")");
+}
+
+std::string describeOverrides(const OverrideValues& overrides)
+{
+    auto text = std::string {"overrides "};
+
+    for (const auto& entry: overrides.entries())
+    {
+        if (&entry != &overrides.entries().front())
+            text += ", ";
+
+        text += Strings::concat(entry.name, "=", hlslLiteralOf(entry.value));
+    }
+
+    return text;
 }
 
 FilePath absolutePathOf(const FilePath& path)
@@ -241,7 +257,13 @@ public:
         return true;
     }
 
-    void visit(int set, int graph, const ShaderGraph& shader)
+    // A shader at its defaults compiles for every backend. With other override
+    // values only D3D12 compiles again, since Metal and Vulkan specialise the
+    // one blob at load; the values are checked against the shader everywhere.
+    void visit(int set,
+               int graph,
+               const ShaderGraph& shader,
+               const OverrideValues& overrides)
     {
         if (failed())
             return;
@@ -252,13 +274,40 @@ public:
         if (currentShaderName.empty())
             currentShaderName = current;
 
+        if (overrides.entries().empty())
+        {
+            visitAtDefaults(shader);
+            return;
+        }
+
+        const auto resolved = resolveOverrides(shader, overrides);
+        current += Strings::concat(" with ", describeOverrides(overrides));
+
+        if (!resolved.isValid())
+        {
+            fail(Strings::concat(current, " refuses them: ", resolved.error));
+            return;
+        }
+
+        if (resolved.specialized.isEmpty())
+        {
+            visitAtDefaults(shader);
+            return;
+        }
+
+        if (options.dxbc || options.dxil)
+            compileD3D12(shader, resolved.specialized);
+    }
+
+    void visitAtDefaults(const ShaderGraph& shader)
+    {
         currentHasBlobs = false;
 
         if (options.metal)
             compileMetal(shader);
 
         if ((options.dxbc || options.dxil) && !failed())
-            compileD3D12(shader);
+            compileD3D12(shader, {});
 
         if (options.spirv && !failed())
             compileSpirv(shader);
@@ -411,14 +460,18 @@ private:
         }
     }
 
-    void compileD3D12(const ShaderGraph& shader)
+    // The empty set is the source as emitted; any other is the same source
+    // with that set's EACP_OVERRIDE_<id> defines, under its variant key.
+    void compileD3D12(const ShaderGraph& shader, const PipelineConstants& constants)
     {
         auto generated = buildShader(shader, ShaderBackend::DirectX).source;
 
         if (generated.source.empty())
             return;
 
-        auto key = Precompiled::keyFor(generated);
+        auto key =
+            Precompiled::variantKeyFor(Precompiled::keyFor(generated), constants);
+        auto defines = hlslDefinesFor(constants);
 
         auto stage = [&](ShaderStage shaderStage,
                          const std::string& entry,
@@ -436,7 +489,8 @@ private:
                         return Detail::compileDxbc(generated.source,
                                                    entry,
                                                    fxcProfile,
-                                                   options.fxcOptimization);
+                                                   options.fxcOptimization,
+                                                   defines);
                     });
 
             if (options.dxil)
@@ -447,7 +501,10 @@ private:
                     "DXIL",
                     dxcCompiler,
                     [&]
-                    { return dxil->compile(generated.source, entry, shaderStage); });
+                    {
+                        return dxil->compile(
+                            generated.source, entry, shaderStage, defines);
+                    });
         };
 
         if (generated.isCompute())
@@ -668,12 +725,27 @@ std::string keyFor(std::string_view source)
     return Precompiled::keyFor(source);
 }
 
+void ShaderSet::operator()(const ShaderVariantVisitor& visitor) const
+{
+    variants(visitor);
+}
+
+ShaderSet::VariantSource ShaderSet::withDefaultsOnly(GraphSource graphs)
+{
+    return [graphs = std::move(graphs)](const ShaderVariantVisitor& visitor)
+    {
+        graphs([&visitor](const ShaderGraph& graph)
+               { visitor(graph, OverrideValues {}); });
+    };
+}
+
 Vector<ShaderSet> registeredSets()
 {
     auto sets = Vector<ShaderSet> {};
 
     for (const auto* set: ShaderSets::registered())
-        sets.add([set](const ShaderGraphVisitor& visitor) { set->run(visitor); });
+        sets.add([set](const ShaderVariantVisitor& visitor)
+                 { set->runWithOverrides(visitor); });
 
     return sets;
 }
@@ -696,9 +768,15 @@ Report compile(const Options& options, const Vector<ShaderSet>& sets)
         {
             for (auto set = 0; set < sets.size(); ++set)
             {
-                auto graph = 0;
-                sets[set]([&](const ShaderGraph& shader)
-                          { session.visit(set, graph++, shader); });
+                auto graph = -1;
+                sets[set](
+                    [&](const ShaderGraph& shader, const OverrideValues& overrides)
+                    {
+                        if (overrides.entries().empty() || graph < 0)
+                            ++graph;
+
+                        session.visit(set, graph, shader, overrides);
+                    });
             }
         }
     }

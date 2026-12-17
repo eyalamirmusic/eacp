@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../Spirv/SpirvCompiler.h"
+#include "PipelineConstants.h"
 
 #include <string>
 #include <string_view>
@@ -35,6 +36,13 @@ inline constexpr std::string_view computeDxilSuffix = ".cs.dxil";
 // binary, and any change to the emitter changes every key it touches.
 std::string keyFor(std::string_view sourceText);
 std::string keyFor(const ShaderSource& source);
+
+// The key of the blobs D3D12 loads for one set of pipeline constants: the
+// source's key itself for the empty set, else the hash of that key and the
+// EACP_OVERRIDE_<id> defines (hlslDefinesFor) the set is compiled with. Metal
+// and Vulkan specialise one blob, so only D3D12 names variants.
+std::string variantKeyFor(std::string_view sourceKey,
+                          const PipelineConstants& constants);
 
 std::string resourceName(std::string_view key, std::string_view suffix);
 

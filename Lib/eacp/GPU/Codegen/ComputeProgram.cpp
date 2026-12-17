@@ -591,6 +591,15 @@ bool ComputeProgram::isPrecompiled() const
     return shaderLibrary != nullptr && shaderLibrary->isPrecompiled();
 }
 
+bool ComputeProgram::isPrecompiled(const OverrideValues& overrides) const
+{
+    if (shaderLibrary == nullptr)
+        return false;
+
+    const auto resolved = resolveOverrides(graph(), overrides);
+    return resolved.isValid() && shaderLibrary->isPrecompiled(resolved.specialized);
+}
+
 void ComputeProgram::bindResources(ComputePass& pass)
 {
     auto bindVisitor = ComputeBindVisitor {pass};

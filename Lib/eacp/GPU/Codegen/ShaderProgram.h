@@ -318,6 +318,12 @@ public:
     // rather than compiling its source. False before prepare().
     bool isPrecompiled() const;
 
+    // The same for the shader specialised with these values: isPrecompiled()
+    // on Metal and Vulkan, whose one blob takes any values; on D3D12 whether a
+    // shader set listed them (ShaderSetDefinition::visitWithOverrides). False
+    // for values the shader refuses.
+    bool isPrecompiled(const OverrideValues& overrides) const;
+
     const Buffer& vertices() const;
     constexpr int vertexCount() const { return vertexCountValue; }
 

@@ -320,6 +320,11 @@ bool ShaderLibrary::isPrecompiled() const
     return impl->precompiled;
 }
 
+bool ShaderLibrary::isPrecompiled(const PipelineConstants&) const
+{
+    return isPrecompiled();
+}
+
 void* ShaderLibrary::nativeLibrary() const
 {
     return const_cast<VulkanShaderProgram*>(&impl->program);

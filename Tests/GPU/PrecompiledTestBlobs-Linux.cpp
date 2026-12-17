@@ -67,4 +67,9 @@ Resources compileAheadOfTime(const ShaderSource& source)
 
     return resources;
 }
+
+Resources compileVariantAheadOfTime(const ShaderSource&, const PipelineConstants&)
+{
+    return {};
+}
 } // namespace eacp::GPU::PrecompiledTestBlobs

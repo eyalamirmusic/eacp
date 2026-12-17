@@ -1193,9 +1193,12 @@ every stage per distinct set the first time it is asked for, on the thread that
 builds the pipeline, and the bytecode of each variant held beside the library;
 nothing per draw or dispatch. A hidden constant buffer would have cost nothing
 to build, but a root-signature slot, a bind per draw and a value the compiler
-cannot fold. A precompiled DXBC covers the defaults only - the empty set -
-and every other set compiles at run time. None of the HLSL has been compiled
-yet.
+cannot fold. A precompiled DXBC or DXIL covers the defaults - the empty set -
+and each set a shader set lists with `visitWithOverrides` ("Compiling shaders
+at build time"), which the library loads instead of compiling; any other set
+compiles at run time. `isPrecompiled(values)` on a `ShaderProgram` or
+`ComputeProgram` (`ShaderLibrary::isPrecompiled(constants)` below them) says
+which happened for one set.
 
 **Not offered.** WGSL also lets an override size a workgroup or a private
 array. Both are C++ constants of the graph here - the `ThreadGroupShape` a
@@ -1487,6 +1490,7 @@ EACP_SHADER_SET()
     visit<RotatingShader>();
     visit<GainKernel, BlurKernel, SumKernel>();
     visit<SpriteShader>(TextureSampling::nearest); // a variant built with arguments
+    visitWithOverrides<LitShader>({OverrideValues {}.set("shadows", true)});
     UI::LayerRenderer::forEachShaderGraph(visitor()); // a module's own shaders
 }
 ```
@@ -1498,7 +1502,15 @@ instance of it registers itself with `ShaderSets::registerSet` before `main()`.
 says so when one cannot be, pointing at the next form), `visit<Shader>(args...)`
 builds one type in place from its constructor's arguments, so a set never
 names `graph()`, and for a module hook `visit(graph)` takes a `ShaderGraph` and
-`visitor()` is the `ShaderGraphVisitor` itself for a function that takes one. The registry lives in
+`visitor()` is the `ShaderGraphVisitor` itself for a function that takes one.
+`visitWithOverrides<Shader>(sets)` (or `visitWithOverrides(graph, sets)` for a
+shader built with arguments) visits a shader at its defaults and again with
+each `OverrideValues` in `sets`: the override sets the app draws it with
+("Overrides"). Metal and Vulkan ignore the sets, whose one blob specialises at
+load; D3D12, which has no specialisation, compiles one set of blobs per set of
+values. `run(ShaderGraphVisitor)` shows each shader once, as before, and
+`runWithOverrides(ShaderVariantVisitor)` each one with every set it was listed
+with, empty values first. The registry lives in
 `eacp-gpu-codegen`, so a shader TU compiled into the app by mistake still
 links. The build makes a host executable from `CMake/ShaderHostMain.cpp.in`,
 whose `main` is `ShaderCompiler::runMain(argc, argv)` over every registered set
@@ -1597,7 +1609,16 @@ be found:
 | Metal | `<key>.metallib` (macosx), `<key>.ios.metallib` (iphoneos), `<key>.iossim.metallib` (iphonesimulator): one library per shader, holding `vertexMain` and `fragmentMain`, or `computeMain` | `xcrun -sdk <sdk> metal -std=<std> -m<platform>-version-min=<os>`, fast math on as at run time |
 | D3D12 | `<key>.vs.dxbc` and `<key>.ps.dxbc`, or `<key>.cs.dxbc` | `D3DCompile` in process with the runtime's profiles (`vs_5_0`, `ps_5_0`, `cs_5_0`), `D3DCOMPILE_ENABLE_STRICTNESS` and the `--fxc-optimization` level's flag; Windows hosts only |
 | D3D12 | `<key>.vs.dxil` and `<key>.ps.dxil`, or `<key>.cs.dxil` | DXC in process, through the runtime DXC's own compile (`Shader/DxcLibrary-Windows.h`): `-E <entry> -T vs_6_0\|ps_6_0\|cs_6_0 -Ges` and `Dxc::Options`' default arguments (`-O1`), signed; Windows hosts only |
+| D3D12 | the same four names under `<variant key>` for each set `visitWithOverrides` lists | the same compiles with the set's `EACP_OVERRIDE_<id>` defines, as the runtime's variant compile passes them |
 | Vulkan | `<key>.<target>.vert.spv` and `.frag.spv`, or `.comp.spv`, for each of `vk11spv13`, `vk11spv14` and `vk13spv16` | `Spirv::compileGlsl` in process; wherever `eacp-spirv` is built |
+
+A variant key (`Precompiled::variantKeyFor`) is `keyFor` of the source's key
+followed by one `#define <name> <value>` line per define of the set
+(`hlslDefinesFor`), the defaults' sets being the source's key itself, so the
+runtime finds a variant from the key it already has and the constants the
+pipeline asks for. Values a shader refuses (`resolveOverrides`) fail the run,
+naming the shader and the values, on every platform; values that are all the
+defaults add nothing.
 
 A blob already in the output directory is current — its name is the hash of
 the source it came from — so it is never compiled again, and a second build
@@ -1747,9 +1768,16 @@ to the DXBC, and a precompiled kernel with DXC enabled never calls the locator.
 A shader with overrides ("Overrides") precompiles as any other: the metallib
 and the SPIR-V hold the unspecialised functions, and each pipeline specialises
 them at load - `OverrideDevice/aPrecompiledKernelSpecialisesAtLoad` loads one
-and runs it with two value sets. The DXBC and the DXIL
-are the source with its defaults, so on D3D12 only the default set is
-precompiled.
+and runs it with two value sets. The DXBC and the DXIL are the source with its
+defaults, plus one compile per set a shader set lists with
+`visitWithOverrides`. On the first pipeline asking for a set, the library looks
+its blobs up under the variant key, by the same format choice as above, and
+loads them with no compile (`isPrecompiled(constants)` true); a set no shader
+set lists compiles from source as before, and for a declared class logs once
+which `EACP_OVERRIDE_<id>` defines no set lists, which is the list to add to.
+`OverrideDevice/aListedSetLoadsItsOwnBinaryOnD3D12` checks both on the device
+in hand, and `ShaderCompiler/precompilesEachListedOverrideSetForD3D12Only` the
+names the build writes.
 
 ## Compiling shaders ahead of time on a worker
 

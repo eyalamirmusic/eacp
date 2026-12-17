@@ -168,6 +168,11 @@ bool ShaderLibrary::isPrecompiled() const
     return impl->precompiled;
 }
 
+bool ShaderLibrary::isPrecompiled(const PipelineConstants&) const
+{
+    return isPrecompiled();
+}
+
 void* ShaderLibrary::nativeLibrary() const
 {
     return (__bridge void*) impl->library.get();

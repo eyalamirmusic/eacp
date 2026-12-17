@@ -138,13 +138,15 @@ winrt::com_ptr<ID3DBlob> compileStage(const DxcCompiler& dxc,
     return compileWithFxc(source, entry, target, defines, messages);
 }
 
-// A library's source compiled once more for one set of pipeline constants,
-// and what compiling it said.
+// A library's source for one set of pipeline constants: loaded from the blobs
+// a shader set listed that set for, or compiled once more, and what compiling
+// it said.
 struct D3D12ProgramVariant
 {
     PipelineConstants constants;
     D3D12ShaderProgram program;
     CompilationInfo compilation;
+    bool precompiled = false;
 };
 
 winrt::com_ptr<ID3DBlob> copyToBlob(const ResEmbed::DataView& bytes)
@@ -331,7 +333,12 @@ struct ShaderLibrary::Native
         if (source.hasPipelineConstants)
             specializable = source;
 
-        if (loadPrecompiled(source))
+        sourceKey = Precompiled::keyFor(source);
+        shaderModel6 = Dxc::Detail::supportsShaderModel6(d3dDevice.get());
+        preferred = Precompiled::getPreferredFormat();
+        precompiled = loadPrecompiled(source, sourceKey, program, {});
+
+        if (precompiled)
             return;
 
         const auto dxc = Dxc::Detail::compilerFor(d3dDevice.get());
@@ -371,11 +378,12 @@ struct ShaderLibrary::Native
         return compiled;
     }
 
-    // FXC has no specialisation: each set of constants is the source compiled
-    // again with their macros defined, once, and kept with what compiling it
-    // said. The empty set is the library as compiled - or as precompiled, the
-    // only set a blob covers - and has no variant. The handler sees a variant
-    // once the lock is released; it never throws, since a variant is compiled
+    // FXC has no specialisation: each set of constants is the blobs a shader
+    // set listed it for (ShaderSetDefinition::visitWithOverrides), or else the
+    // source compiled again with their macros defined, once, and kept with
+    // what compiling it said. The empty set is the library as compiled or
+    // precompiled, and has no variant. The handler sees a compiled variant
+    // once the lock is released; it never throws, since a variant is made
     // from inside pipeline creation and compilationInfo().
     const D3D12ProgramVariant* variantFor(const PipelineConstants& constants) const
     {
@@ -389,8 +397,17 @@ struct ShaderLibrary::Native
                 return variant.get();
 
         auto& variant = variants.createNew();
-        const auto dxc = Dxc::Detail::compilerFor(d3dDevice.get());
         variant.constants = constants;
+        variant.precompiled =
+            loadPrecompiled(*specializable,
+                            Precompiled::variantKeyFor(sourceKey, constants),
+                            variant.program,
+                            constants);
+
+        if (variant.precompiled)
+            return &variant;
+
+        const auto dxc = Dxc::Detail::compilerFor(d3dDevice.get());
         variant.program = compileProgram(
             dxc, *specializable, hlslDefinesFor(constants), variant.compilation);
         const auto compiled = Detail::makeShaderCompilation(
@@ -409,16 +426,17 @@ struct ShaderLibrary::Native
         return &program;
     }
 
-    // Loads the precompiled format the device takes (Precompiled::chooseFormat)
-    // when every stage of it is embedded, trying the other when one will not
-    // load, and says whether one did; when not, the source is compiled instead.
-    // Asks the device, never DXC, so a library that loads a blob never makes
-    // the DXC locator run.
-    bool loadPrecompiled(const ShaderSource& source)
+    // Loads into `into` the blobs under `key` - the source's own, or one set
+    // of constants' variant key - in the format the device takes
+    // (Precompiled::chooseFormat) when every stage of it is embedded, trying
+    // the other when one will not load, and says whether one did; when not,
+    // the source is compiled instead. Asks the device, never DXC, so a library
+    // that loads a blob never makes the DXC locator run.
+    bool loadPrecompiled(const ShaderSource& source,
+                         const std::string& key,
+                         D3D12ShaderProgram& into,
+                         const PipelineConstants& constants) const
     {
-        const auto key = Precompiled::keyFor(source);
-        const auto shaderModel6 = Dxc::Detail::supportsShaderModel6(d3dDevice.get());
-        const auto preferred = Precompiled::getPreferredFormat();
         auto dxil = EmbeddedFormat {D3D12Format::dxil, key, source};
         auto dxbc = EmbeddedFormat {D3D12Format::dxbc, key, source};
 
@@ -445,8 +463,7 @@ struct ShaderLibrary::Native
             if (!rejection)
             {
                 reportLoadedFormat(*format, shaderModel6, preferred);
-                program = std::move(loaded);
-                precompiled = true;
+                into = std::move(loaded);
                 return true;
             }
 
@@ -459,8 +476,11 @@ struct ShaderLibrary::Native
 
         if (rejection)
             Precompiled::reportMiss(rejection->name, rejection->reason);
-        else
+        else if (constants.isEmpty())
             Precompiled::reportMissIfDeclared(source, dxbc.firstMissing());
+        else
+            Precompiled::reportVariantMissIfDeclared(
+                source, dxbc.firstMissing(), constants);
 
         return false;
     }
@@ -469,6 +489,9 @@ struct ShaderLibrary::Native
     D3D12ShaderProgram program;
     bool precompiled = false;
     std::string_view compiler;
+    std::string sourceKey;
+    bool shaderModel6 = false;
+    D3D12Format preferred = D3D12Format::dxil;
 
     std::optional<ShaderSource> specializable;
     mutable Threads::Mutex variantsLock;
@@ -513,6 +536,14 @@ bool ShaderLibrary::isValid() const
 bool ShaderLibrary::isPrecompiled() const
 {
     return impl->precompiled;
+}
+
+bool ShaderLibrary::isPrecompiled(const PipelineConstants& constants) const
+{
+    if (const auto* variant = impl->variantFor(constants))
+        return variant->precompiled;
+
+    return isPrecompiled();
 }
 
 void* ShaderLibrary::nativeLibrary() const

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Forward.h"
+#include "OverrideValues.h"
 
 #include <eacp/Core/Utils/Containers.h>
 
@@ -16,6 +17,7 @@
 //       visit<RotatingShader>();
 //       visit<GainKernel, BlurKernel, SumKernel>();
 //       visit<SpriteShader>(TextureSampling::nearest);
+//       visitWithOverrides<LitShader>({OverrideValues {}.set("shadows", true)});
 //       UI::LayerRenderer::forEachShaderGraph(visitor());
 //   }
 //
@@ -38,8 +40,13 @@ struct ShaderSetDefinition
 
     virtual void define() const = 0;
 
-    // Calls define() with every visit() it makes going to `visitor`.
+    // Calls define() with every visit() it makes going to `visitor`, each
+    // shader once, whatever override values it was visited with.
     void run(const ShaderGraphVisitor& visitor) const;
+
+    // The same, each shader with empty values (its defaults) and then once per
+    // set of values visitWithOverrides() listed for it.
+    void runWithOverrides(const ShaderVariantVisitor& visitor) const;
 
 protected:
     // Each shader built with no arguments.
@@ -67,12 +74,35 @@ protected:
     // For a module hook that hands over graphs rather than types.
     void visit(const ShaderGraph& graph) const;
 
+    // A shader built with no arguments, at its defaults and once more for each
+    // set of override values the app draws it with. Metal and Vulkan need no
+    // list, since one blob specialises at load to any values; D3D12 has no
+    // specialisation, so each set listed is a blob of its own, and a set left
+    // out compiles from source at run time.
+    template <HasShaderGraph Shader>
+    void visitWithOverrides(const Vector<OverrideValues>& overrideSets) const
+    {
+        static_assert(std::is_default_constructible_v<Shader>,
+                      "visitWithOverrides<Shader>() builds the shader with no "
+                      "arguments; build one that needs some and pass its "
+                      "graph(): visitWithOverrides(Shader(args...).graph(), "
+                      "sets).");
+
+        if constexpr (std::is_default_constructible_v<Shader>)
+            visitWithOverrides(static_cast<const ShaderGraph&>(Shader().graph()),
+                               overrideSets);
+    }
+
+    void visitWithOverrides(const ShaderGraph& graph,
+                            const Vector<OverrideValues>& overrideSets) const;
+
     // The visitor itself, for a module that hands over shaders it keeps
     // private: forEachShaderGraph(visitor()).
     const ShaderGraphVisitor& visitor() const;
 
 private:
     mutable const ShaderGraphVisitor* current = nullptr;
+    mutable const ShaderVariantVisitor* currentVariants = nullptr;
 };
 
 namespace ShaderSets

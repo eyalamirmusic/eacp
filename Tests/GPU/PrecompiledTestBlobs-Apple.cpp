@@ -67,4 +67,9 @@ Resources compileAheadOfTime(const ShaderSource& source)
 
     return {{resourceNamesFor(source)[0], bytesOf(library.data(), library.size())}};
 }
+
+Resources compileVariantAheadOfTime(const ShaderSource&, const PipelineConstants&)
+{
+    return {};
+}
 } // namespace eacp::GPU::PrecompiledTestBlobs

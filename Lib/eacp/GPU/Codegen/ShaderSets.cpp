@@ -7,12 +7,12 @@ namespace eacp::GPU
 namespace
 {
 // Puts the previous visitor back however define() leaves, a throw included.
+template <typename Visitor>
 struct ShaderSetVisitorScope
 {
-    ShaderSetVisitorScope(const ShaderGraphVisitor*& slotToUse,
-                          const ShaderGraphVisitor& visitor)
+    ShaderSetVisitorScope(const Visitor*& slotToUse, const Visitor* visitor)
         : slot(slotToUse)
-        , previous(std::exchange(slotToUse, &visitor))
+        , previous(std::exchange(slotToUse, visitor))
     {
     }
 
@@ -21,8 +21,8 @@ struct ShaderSetVisitorScope
     ShaderSetVisitorScope(const ShaderSetVisitorScope&) = delete;
     ShaderSetVisitorScope& operator=(const ShaderSetVisitorScope&) = delete;
 
-    const ShaderGraphVisitor*& slot;
-    const ShaderGraphVisitor* previous;
+    const Visitor*& slot;
+    const Visitor* previous;
 };
 
 const ShaderGraphVisitor& ignoringVisitor()
@@ -40,13 +40,40 @@ Vector<const ShaderSetDefinition*>& registeredSets()
 
 void ShaderSetDefinition::run(const ShaderGraphVisitor& visitorToUse) const
 {
-    auto scope = ShaderSetVisitorScope {current, visitorToUse};
+    auto graphs = ShaderSetVisitorScope<ShaderGraphVisitor> {current, &visitorToUse};
+    auto variants =
+        ShaderSetVisitorScope<ShaderVariantVisitor> {currentVariants, nullptr};
+    define();
+}
+
+void ShaderSetDefinition::runWithOverrides(
+    const ShaderVariantVisitor& visitorToUse) const
+{
+    const auto atDefaults =
+        ShaderGraphVisitor {[&visitorToUse](const ShaderGraph& graph)
+                            { visitorToUse(graph, OverrideValues {}); }};
+
+    auto graphs = ShaderSetVisitorScope<ShaderGraphVisitor> {current, &atDefaults};
+    auto variants =
+        ShaderSetVisitorScope<ShaderVariantVisitor> {currentVariants, &visitorToUse};
     define();
 }
 
 void ShaderSetDefinition::visit(const ShaderGraph& graph) const
 {
     visitor()(graph);
+}
+
+void ShaderSetDefinition::visitWithOverrides(
+    const ShaderGraph& graph, const Vector<OverrideValues>& overrideSets) const
+{
+    visit(graph);
+
+    if (currentVariants == nullptr)
+        return;
+
+    for (const auto& values: overrideSets)
+        (*currentVariants)(graph, values);
 }
 
 const ShaderGraphVisitor& ShaderSetDefinition::visitor() const

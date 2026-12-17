@@ -46,4 +46,11 @@ Vector<std::string> resourceNamesFor(const ShaderSource& source);
 // cannot compile it: macOS without the Metal Toolchain, which since Xcode 26 is
 // a separate download.
 Resources compileAheadOfTime(const ShaderSource& source);
+
+// What a build would embed for the source specialised with `constants` where a
+// backend compiles one binary per set: FXC's DXBC with the EACP_OVERRIDE_<id>
+// defines under Precompiled::variantKeyFor on Windows. Nothing elsewhere, where
+// compileAheadOfTime's one binary takes every set.
+Resources compileVariantAheadOfTime(const ShaderSource& source,
+                                    const PipelineConstants& constants);
 } // namespace eacp::GPU::PrecompiledTestBlobs

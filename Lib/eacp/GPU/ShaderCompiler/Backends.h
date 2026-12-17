@@ -3,6 +3,7 @@
 #include <eacp/Core/Utils/Containers.h>
 #include <eacp/Core/Utils/FilePath.h>
 #include <eacp/GPU/Shader/Fxc.h>
+#include <eacp/GPU/Shader/PipelineConstants.h>
 #include <eacp/GPU/Shader/ShaderSource.h>
 #include <eacp/GPU/Spirv/SpirvCompiler.h>
 
@@ -70,7 +71,8 @@ bool isDxbcAvailable();
 Blob compileDxbc(const std::string& source,
                  const std::string& entry,
                  const char* profile,
-                 Fxc::Optimization optimization);
+                 Fxc::Optimization optimization,
+                 const Vector<ShaderDefine>& defines = {});
 
 // DXC loaded from a directory, compiling one stage to signed DXIL with the
 // runtime DXC's profiles and flags (Shader/DxcLibrary-Windows.h). Never valid
@@ -90,7 +92,8 @@ public:
 
     Blob compile(const std::string& source,
                  const std::string& entry,
-                 ShaderStage stage) const;
+                 ShaderStage stage,
+                 const Vector<ShaderDefine>& defines = {}) const;
 
 private:
     struct Native;
