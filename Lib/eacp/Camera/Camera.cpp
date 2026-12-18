@@ -5,19 +5,11 @@
 
 #include <algorithm>
 
-// Portable Camera members. The platform backends (Camera-macOS.mm /
-// Camera-Windows.cpp / Camera-Android.cpp) own the capture session and frame
-// delivery; conversions that only touch the public frame fields live here so
-// they compile once for every platform.
-
 namespace eacp::Cameras
 {
 namespace
 {
-// BGRA (camera byte order) → RGBA (Graphics::Image byte order), into `out`'s
-// reused storage. The per-pixel swap + row-unpad runs in ESIMD (always
-// optimized); prepareForOverwrite recycles the buffer so a per-frame capture
-// loop neither reallocates nor zero-fills. `out` is left empty on a bad size.
+// `out` is left empty on a bad size.
 void bgraToImage(const std::uint8_t* data,
                  int width,
                  int height,
