@@ -17,9 +17,7 @@
 
 namespace eacp::ML
 {
-// A surface-backed array keeps no pointer: its base address is only valid
-// while the pixel buffer is locked, so every CPU access locks it for its own
-// duration. bytes is the plain array's memory, owned by the MLMultiArray.
+// bytes is null when surface is set; lock the surface for each CPU access.
 struct MultiArray::Native
 {
     Shape shape;
@@ -173,8 +171,7 @@ void convertNarrowing(const void* source,
     vImageConvert_PlanarFtoPlanar16F(&from, &to, kvImageNoFlags);
 }
 
-// Rows of columns elements from one layout and type to another. Strides are in
-// bytes; fp16 <-> fp32 goes through vImage, which honours both strides.
+// Strides in bytes.
 void multiArrayConvertRows(const void* source,
                            DType sourceType,
                            size_t sourceStride,

@@ -59,14 +59,23 @@ a default shape and a list of enumerated shapes, which is how a decoder step
 takes a growing context without a recompile. A `constant` is bytes of any
 type, `halfConstant` packs floats to fp16 (`MIL/Half.h` is the conversion),
 and `scalar` is one float. Constants that reach an output go into the weight
-blob rather than the program text.
+blob rather than the program text. Input and output names must be
+identifiers, since the runner addresses features by them; a constant's name
+is made one, every character outside `[A-Za-z0-9_]` becoming `_`. A `Shape`
+dimension is `Shape::unknown` where an input enumerates more than one size for
+it, and `reshape` infers its one `unknown` dimension.
 
 The ops are what a transformer needs: `linear` with or without a bias,
 `matmul` with either operand transposed, `transpose`, `reshape`, `softmax`,
 `sum`, `max` and `argmax` over an axis, `layerNorm` over a set of axes,
 `conv`, `gather`,
 `concat`, `slice` and `sliceLike`, `gelu`, `cast`, and
-`scaledDotProductAttention` either causal or with a run-time mask. The mask
+`scaledDotProductAttention` either causal or with a run-time mask. `argmax`
+is int32 and gives a tie to the lowest index. `sliceLike(x, reference)` cuts
+`x` from its start to `reference`'s extent on every axis, reading unknown
+extents at run time: a positional table cut to the rows an enumerated input
+has. Each fixed extent of `reference` must fit `x`, and an axis unknown in
+`x` must be unknown in `reference` too. The mask
 is a float tensor that is lowered to a bool one (`allowed > 0.5`), because
 Core ML's fp16 attention ignores a float mask past 32 positions. Anything
 elementwise that has no op of its own is `apply`: one, two or three operand
@@ -85,7 +94,17 @@ auto y = graph.apply(x, scale, body);
 `toText()` prints the MIL program for a diff against coremltools' output,
 `specification()` is the typed form the writers consume, and `build()` is a
 `Package` — the model bytes and the weight blob — which `Package::write`
-lays out as an `.mlpackage` directory on disk for anything else to open.
+lays out as an `.mlpackage` directory on disk for anything else to open:
+`Data/com.apple.CoreML/model.mlmodel`, `Data/com.apple.CoreML/weights/weight.bin`
+(absent when the program has no tensor constants) and a `Manifest.json` with
+fixed identifiers, so a package's bytes are a function of its graph.
+`Package::write` replaces whatever is at the path, and refuses an existing path
+that does not end in `.mlpackage`.
+
+`supportsSpecification(version)` takes
+`MIL::Specification::specificationVersion`: 6 needs macOS 12 / iOS 15, 7
+macOS 13 / iOS 16, 8 (the CoreML7 opset) macOS 14 / iOS 17, and 9 (CoreML8,
+which `scaledDotProductAttention` requires) macOS 15 / iOS 18.
 
 ## Running it
 
@@ -133,7 +152,11 @@ memory the caller keeps; an output left out is allocated and returned. A
 `MultiArray` is a handle: copying one shares its storage. An fp16 array is an
 IOSurface-backed pixel buffer, the one form the Neural Engine takes without
 converting, zeroed on creation and row-padded to the surface's alignment
-(`rowStride()`); fp32 and int32 arrays are plain memory. `toFloats` and
+(`rowStride()`), or plain memory when the OS cannot make a surface of that
+size (`isSurfaceBacked()` is false); fp32 and int32 arrays are plain memory.
+The last dimension is a row and every other dimension counts rows. fp16
+arrays need macOS 12 / iOS 16; `create` returns an invalid array without
+them. `toFloats` and
 `fromFloats` are the host copies, `copyTo`/`copyFrom` move a tensor to or from
 a `GPU::Buffer` packed or at an offset and row stride, converting fp16 to and
 from fp32 on the way, and `copyRows` writes one step's rows into a fixed cache
@@ -142,7 +165,11 @@ tensor — a key/value cache between decoder steps.
 `loadAsync` and `predictAsync` return a `Threads::Async`; jobs run in call
 order on the model's own serial queue and resolve on the main thread, so both
 are called from there. A `Prediction` carries the outputs plus
-`queueWaitSeconds` and `predictSeconds`, taken on the queue. The blocking
+`queueWaitSeconds` and `predictSeconds`, taken on the queue: the first from
+the `predictAsync()` call until the job has the model to itself, the second
+the Core ML prediction alone. A `ComputePlan` op is named by its first
+output, and its `cost` is Core ML's relative estimate, the ops of one plan
+summing to about 1. The blocking
 forms run on the caller's thread, pump no event loop, and one prediction runs
 at a time per model. Destroying the model abandons the Asyncs it handed out.
 
