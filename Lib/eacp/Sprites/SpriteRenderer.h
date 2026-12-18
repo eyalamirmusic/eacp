@@ -7,7 +7,6 @@
 
 namespace eacp::Sprites
 {
-// Module-scoped: in eacp they would collide with user types of the same name.
 using Graphics::Color;
 using Graphics::Point;
 using Graphics::Rect;
@@ -102,7 +101,6 @@ public:
                          const Color& tint = Color::white(),
                          GPU::TextureSampling sampling = {});
 
-    // A temporary would be gone before the queued quad is drawn.
     void drawTexture(const GPU::Texture&&,
                      const Rect&,
                      bool = false,

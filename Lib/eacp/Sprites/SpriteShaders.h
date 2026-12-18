@@ -16,7 +16,6 @@ struct SpriteShader final : GPU::ShaderProgram
     EACP_SHADER(screenSize, image)
 };
 
-// Not instanced, deliberately: a video frame is one quad per draw.
 struct Nv12Shader final : GPU::ShaderProgram
 {
     explicit Nv12Shader(GPU::TextureSampling sampling);

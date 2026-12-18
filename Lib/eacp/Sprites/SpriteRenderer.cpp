@@ -47,7 +47,6 @@ GPU::Texture makeWhiteTexture()
     return GPU::Device::shared().makeTexture(descriptor, whitePixel);
 }
 
-// The shader divides by this, and a view is zero-sized before its first layout.
 Point usableSize(Point size)
 {
     return {size.x > 0.0f ? size.x : 1.0f, size.y > 0.0f ? size.y : 1.0f};
@@ -86,7 +85,6 @@ Nv12Shader& SpriteRenderer::nv12ProgramFor(GPU::TextureSampling sampling)
 
 SpriteRenderer::~SpriteRenderer()
 {
-    // Destroying mid-pass is already a bug; still don't leave the pass dangling.
     detach();
 }
 
@@ -111,7 +109,6 @@ void SpriteRenderer::flushInto(GPU::RenderPass&)
 {
     flush();
 
-    // Not detach(): the pass is iterating its participant list right now.
     pass = nullptr;
 }
 
@@ -148,7 +145,6 @@ void SpriteRenderer::setLogicalSize(Point size)
     if (usable.x == logicalSize.x && usable.y == logicalSize.y)
         return;
 
-    // The queued quads were issued in the old space.
     flush();
     logicalSize = usable;
 }
@@ -295,7 +291,6 @@ void SpriteRenderer::drawNv12Quad(const GPU::Texture& luma,
                                   const Color& tint,
                                   GPU::TextureSampling sampling)
 {
-    // Queued quads must reach the pass first, or they would draw over the video.
     flush();
 
     if (pass == nullptr)
@@ -338,7 +333,6 @@ void SpriteRenderer::drawRect(const Rect& rect, const Color& color, float thickn
 {
     const auto t = thickness;
 
-    // Sides fit between top and bottom, so translucent corners don't double-blend.
     fillRect({rect.x, rect.y, rect.w, t}, color);
     fillRect({rect.x, rect.y + rect.h - t, rect.w, t}, color);
     fillRect({rect.x, rect.y + t, t, rect.h - 2.0f * t}, color);

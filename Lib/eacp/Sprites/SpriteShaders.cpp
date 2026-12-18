@@ -47,7 +47,6 @@ void Nv12Shader::define()
 
     auto uv = varying(corner);
 
-    // Keep in step with Video::toImage, so screen and Image output match.
     auto y = (sample(luma, uv).x() - yuvRange.x()) * yuvRange.y();
     auto cbcr = sample(chroma, uv);
     auto u = (cbcr.x() - yuvRange.z()) * yuvRange.w();
@@ -57,7 +56,6 @@ void Nv12Shader::define()
     auto green = y - yuvMatrix.y() * u - yuvMatrix.z() * v;
     auto blue = y + yuvMatrix.w() * u;
 
-    // Coding ranges overshoot 0-1, and an unclamped colour blends wrong.
     auto rgb = clamp(float3(red, green, blue), 0.0f, 1.0f);
 
     setFragment(float4(rgb.x(), rgb.y(), rgb.z(), 1.0f) * tint);
