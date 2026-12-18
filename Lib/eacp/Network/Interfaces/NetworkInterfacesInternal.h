@@ -4,9 +4,6 @@
 
 #include <array>
 
-// The platform half of NetworkInterfaces, beside list():
-// NetworkInterfaces-Posix.cpp (getifaddrs) and NetworkInterfaces-Windows.cpp
-// (GetAdaptersAddresses).
 namespace eacp::NetworkInterfaces::detail
 {
 
@@ -18,8 +15,7 @@ struct NumericAddress
     std::array<std::uint8_t, 16> bytes {};
 };
 
-// A numeric IPv4 or IPv6 address (an IPv6 one's %scope suffix ignored);
-// nullopt for anything else, a host name included.
+// Ignores an IPv6 %scope suffix; nullopt for a host name.
 std::optional<NumericAddress> parseNumeric(const std::string& text);
 
 } // namespace eacp::NetworkInterfaces::detail

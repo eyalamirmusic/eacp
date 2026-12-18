@@ -20,11 +20,8 @@ namespace eacp::UDP::detail
 {
 namespace
 {
-// Raised to at least this, so a burst of large datagrams waits to be read.
 constexpr auto minimumBufferSize = 256 * 1024;
 
-// Winsock must stay initialised for the whole life of any socket, so this is
-// a process-lifetime singleton, as in TCP's backend.
 void ensureWinsockInitialized()
 {
     static auto started = []
@@ -64,9 +61,6 @@ void enableOption(
         throwLastError(context);
 }
 
-// Unlike POSIX, Winsock fails the next recvfrom on an unconnected socket with
-// WSAECONNRESET when an earlier datagram drew a port-unreachable answer, which
-// would let any peer that went away end a server's receive loop.
 void ignorePortUnreachable(SOCKET socket)
 {
     auto report = BOOL {FALSE};
@@ -114,9 +108,6 @@ SocketAddress bindAddress(std::uint16_t port, const Options& options)
     return address;
 }
 
-// A port-unreachable answer to an earlier datagram, reported by whichever call
-// comes next. UDP promises no delivery, so it is news about the past, not
-// about this call: skip it.
 bool isStalePeerRefusal(int error)
 {
     return error == WSAECONNRESET || error == WSAECONNREFUSED;
@@ -190,8 +181,6 @@ NativeSocket
 
     try
     {
-        // As in TCP's listener: SO_REUSEADDR would let a second socket take
-        // a bound port here, and SO_EXCLUSIVEADDRUSE is what refuses it.
         enableOption(sock, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, 1, "exclusive bind");
 
         if (ipv6)
@@ -317,8 +306,6 @@ int socketReceive(NativeSocket socket,
     }
 }
 
-// Winsock has no MSG_DONTWAIT, and making the socket non-blocking would change
-// what a concurrent send does, so a zero-timeout select asks first.
 std::optional<ReceivedDatagram>
     socketTryReceive(NativeSocket socket, char* buffer, std::size_t length)
 {

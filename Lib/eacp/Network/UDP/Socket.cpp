@@ -6,13 +6,8 @@ namespace eacp::UDP
 {
 namespace
 {
-// Room for the largest datagram either family can carry, so a read never
-// truncates one.
 constexpr auto receiveBufferSize = 65536;
 
-// TCP's accept waker is exactly what a blocked receive needs too: a handle
-// select or poll can wait on beside the socket, which stays readable once
-// signalled so a wake that lands before the wait is not lost.
 TCP::detail::AcceptWaker createWaker()
 {
     try
@@ -26,8 +21,6 @@ TCP::detail::AcceptWaker createWaker()
 }
 } // namespace
 
-// The socket lives in Impl so its destructor is the single place it gets torn
-// down: ~Socket, move-assignment and close() all funnel here.
 struct Socket::Impl
 {
     ~Impl()

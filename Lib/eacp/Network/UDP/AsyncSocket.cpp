@@ -8,9 +8,6 @@
 namespace eacp::UDP
 {
 
-// Shared with every delivery queued onto the main thread: a delivery that
-// runs after the AsyncSocket died still finds the stop flag, and backs off,
-// instead of dangling.
 struct AsyncSocket::Impl
 {
     explicit Impl(Socket bound)

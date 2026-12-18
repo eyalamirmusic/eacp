@@ -8,7 +8,7 @@ RpcClient::RpcClient(std::string_view name, Time::MS timeout)
 {
     messenger.onConnected = [this]
     {
-        auto queued = std::move(outbox);
+        auto queued = std::move(outboxUntilConnected);
 
         for (auto& text: queued)
             messenger.send(text);
@@ -18,7 +18,7 @@ RpcClient::RpcClient(std::string_view name, Time::MS timeout)
 
     messenger.onDisconnected = [this]
     {
-        outbox.clear();
+        outboxUntilConnected.clear();
         rejectPending("the RPC channel disconnected");
         onDisconnected();
     };
@@ -43,7 +43,7 @@ AsyncValue RpcClient::call(const std::string& command,
     if (messenger.isConnected())
         messenger.send(text);
     else
-        outbox.add(std::move(text));
+        outboxUntilConnected.add(std::move(text));
 
     return promise.get();
 }

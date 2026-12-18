@@ -12,8 +12,6 @@ namespace eacp::NetworkInterfaces
 {
 namespace
 {
-// inet_pton and inet_ntop are Winsock calls, so Winsock is started once, as the
-// TCP and UDP backends do.
 void startWinsockForInterfaces()
 {
     static auto started = []
@@ -72,16 +70,15 @@ std::optional<InterfaceAddress> addressOf(const IP_ADAPTER_UNICAST_ADDRESS& unic
     return std::nullopt;
 }
 
-// GetAdaptersAddresses says how much room it needs, which can grow between
-// the asking and the second call, so it gets a few tries.
 Vector<std::uint64_t> adapterTable()
 {
     constexpr auto flags =
         GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    constexpr auto attemptsWhileTableGrows = 4;
     auto size = ULONG {16 * 1024};
     auto table = Vector<std::uint64_t> {};
 
-    for (auto attempt = 0; attempt < 4; ++attempt)
+    for (auto attempt = 0; attempt < attemptsWhileTableGrows; ++attempt)
     {
         table.resize((int) (size / sizeof(std::uint64_t) + 1));
         auto* adapters = (IP_ADAPTER_ADDRESSES*) table.data();

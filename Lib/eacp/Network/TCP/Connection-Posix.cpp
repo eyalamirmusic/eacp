@@ -42,8 +42,8 @@ bool waitWritable(int fd, Time::MS timeout)
     FD_SET(fd, &writable);
 
     auto tv = toTimeval(timeout);
-    auto* deadline = timeout.count > 0 ? &tv : nullptr; // null = block forever
-    return ::select(fd + 1, nullptr, &writable, nullptr, deadline) > 0;
+    auto* deadlineOrForever = timeout.count > 0 ? &tv : nullptr;
+    return ::select(fd + 1, nullptr, &writable, nullptr, deadlineOrForever) > 0;
 }
 
 int pendingSocketError(int fd)
@@ -57,9 +57,8 @@ int pendingSocketError(int fd)
 
 void armTimeouts(int fd, Time::MS ioTimeout)
 {
-    // A zero timeval is "block forever" to setsockopt, so clearing a timeout
-    // is the same call as setting one.
-    auto tv = toTimeval(ioTimeout.count > 0 ? ioTimeout : Time::MS {});
+    auto zeroBlocksForever = Time::MS {};
+    auto tv = toTimeval(ioTimeout.count > 0 ? ioTimeout : zeroBlocksForever);
     ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
@@ -69,8 +68,7 @@ void armTimeouts(int fd, Time::MS ioTimeout)
 #endif
 }
 
-// Connects a single resolved address. Returns a ready fd, or -1 with why
-// filled in so the caller can report the last failure across candidates.
+// -1 on failure, with why filled in.
 int tryConnect(const addrinfo& candidate,
                Time::MS connectTimeout,
                Time::MS ioTimeout,
@@ -284,9 +282,9 @@ NativeSocket socketAccept(NativeSocket listenSocket,
         FD_SET(wfd, &readable);
 
     auto tv = toTimeval(acceptTimeout);
-    auto* deadline = acceptTimeout.count > 0 ? &tv : nullptr; // null = forever
-    auto ready =
-        ::select(std::max(lfd, wfd) + 1, &readable, nullptr, nullptr, deadline);
+    auto* deadlineOrForever = acceptTimeout.count > 0 ? &tv : nullptr;
+    auto ready = ::select(
+        std::max(lfd, wfd) + 1, &readable, nullptr, nullptr, deadlineOrForever);
     if (ready == 0)
         throw TimeoutError("accept timed out");
     if (ready < 0)

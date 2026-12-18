@@ -8,21 +8,11 @@
 namespace eacp::IPC
 {
 
-// Typed RPC between this user's processes: a Miro::Bridge mounted on the
-// message channel. The server side turns each incoming envelope into a
-// bridge dispatch and answers by id; every bridge emit fans out to all
-// connected clients as an event. The wire shapes are the WebView bridge's
-// - {id, command, payload} up, {reply, result | error} back, {event,
-// payload} pushed - so one Bridge can serve a window and a sibling
-// process with the same handlers.
-//
-// Main-thread objects, like the Messenger they ride on.
+// Main thread only.
 class RpcServer
 {
 public:
-    // Claims name (the ChannelServer rules apply) and serves bridgeToUse's
-    // commands to every client that dials in. The bridge must outlive
-    // this server, the same contract every Miro transport has.
+    // bridgeToUse must outlive the server.
     RpcServer(std::string_view name, Miro::Bridge& bridgeToUse);
 
     RpcServer(const RpcServer&) = delete;
@@ -30,7 +20,6 @@ public:
     RpcServer(RpcServer&&) = delete;
     RpcServer& operator=(RpcServer&&) = delete;
 
-    // Where incoming command handlers run; see Rpc::CommandExecution.
     void setCommandExecution(Rpc::CommandExecution mode);
 
     [[nodiscard]] int connectedClients() const;
@@ -50,8 +39,6 @@ private:
     Listener emitListener;
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
 
-    // Last member on purpose: destroying the MessageServer first is what
-    // retires the sessions - and with them every handler capturing this.
     MessageServer server;
 };
 
