@@ -8,8 +8,6 @@
 
 namespace eacp::Share::Detail
 {
-// How long the sheet waits for somewhere to be presented from: a scene still
-// connecting at launch, a view controller mid-transition.
 constexpr auto presentRetries = 50;
 constexpr auto presentRetryDelay = Time::MS {100};
 
@@ -26,8 +24,6 @@ static CGRect toCGRect(const Graphics::Rect& rect)
     return CGRectMake(rect.x, rect.y, rect.w, rect.h);
 }
 
-// Only an iPad presents the sheet as a popover, and UIKit throws if a popover
-// has nothing to point at; on an iPhone there is no popover controller.
 static void anchorPopover(UIActivityViewController* sheet,
                           UIViewController* presenter,
                           const ShareOptions& options)

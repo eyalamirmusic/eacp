@@ -8,12 +8,9 @@
 
 namespace eacp::Share::Detail
 {
-// What both Apple share sheets take: a file URL per file, then the text as a
-// string and the URL as a URL. Autoreleased.
+// Autoreleased.
 NSArray* shareItemsFor(const ShareOptions& options);
 
-// A callback that only its first call reaches, for a platform that may report
-// an ending more than once (a sheet whose service then reports again).
 template <typename Result>
 std::function<void(Result)> firstCallOnly(std::function<void(Result)> callback)
 {

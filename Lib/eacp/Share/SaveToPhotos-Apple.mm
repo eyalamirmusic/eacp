@@ -5,11 +5,6 @@
 #include <eacp/Core/ObjC/Strings.h>
 #include <eacp/Core/Threads/EventLoop.h>
 
-// The Photos framework, the same on iOS and macOS: add-only access, asked for
-// on the first save, then a PHAssetCreationRequest with the file as its one
-// resource. Photos answers on a queue of its own; every answer is moved to the
-// main thread before the callback sees it.
-
 namespace eacp::Share::Detail
 {
 namespace

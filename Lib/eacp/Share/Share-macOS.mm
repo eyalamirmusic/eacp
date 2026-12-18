@@ -7,11 +7,6 @@
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Graphics/View/View.h>
 
-// NSSharingServicePicker, the menu of sharing services Finder's Share button
-// shows. One delegate object answers both for the picker (which service, or
-// none) and for the service picked (shared, or failed), so the session ends on
-// whichever speaks last.
-
 namespace eacp::Share::Detail
 {
 namespace
@@ -28,8 +23,6 @@ PickerSession*& sessionOf(id delegate)
     return (PickerSession*&) ObjC::getIvar<void*>(delegate, "session");
 }
 
-// The picker and the delegate are let go of on a later turn, not from inside
-// the callback they are still running.
 void finish(id delegate, ShareResult result)
 {
     auto* session = sessionOf(delegate);
@@ -173,10 +166,10 @@ void shareNative(const ShareOptions& options, ShareCallback onFinished)
         auto* picker = session->picker.get();
         picker.delegate = (id<NSSharingServicePickerDelegate>) session->delegate.get();
 
-        // Below the anchor: the views eacp makes are flipped.
+        auto edgeBelowAnchor = view.isFlipped ? NSRectEdgeMaxY : NSRectEdgeMinY;
         [picker showRelativeToRect:anchorRectFor(options, view)
                             ofView:view
-                     preferredEdge:view.isFlipped ? NSRectEdgeMaxY : NSRectEdgeMinY];
+                     preferredEdge:edgeBelowAnchor];
     }
 }
 } // namespace eacp::Share::Detail
