@@ -28,9 +28,14 @@ constexpr int maxFrameLayerSize = 8192;
 
 constexpr auto colorFormat = GPU::TextureFormat::BGRA8Unorm;
 
-int devicePixels(float points, float scale)
+int devicePixels(float points, float scale, float phase)
 {
-    return (int) std::ceil(points * scale - 0.001f);
+    return (int) std::ceil(phase + points * scale - 0.001f);
+}
+
+float fractionOf(float pixels)
+{
+    return pixels - std::floor(pixels);
 }
 } // namespace
 
@@ -231,10 +236,10 @@ Rect Layer::getContentUV() const
     return {0.f, 0.f, (float) contentWidth / width, (float) contentHeight / height};
 }
 
-bool Layer::ensureTexture(float scale)
+bool Layer::ensureTexture(float scale, Point phase)
 {
-    auto width = devicePixels(bounds.w, scale);
-    auto height = devicePixels(bounds.h, scale);
+    auto width = devicePixels(bounds.w, scale, phase.x);
+    auto height = devicePixels(bounds.h, scale, phase.y);
     auto largest = rendersFrame() ? maxFrameLayerSize : maxLayerSize;
 
     if (width <= 0 || height <= 0)
@@ -251,6 +256,7 @@ bool Layer::ensureTexture(float scale)
     contentWidth = width;
     contentHeight = height;
     renderedScale = scale;
+    renderedPhase = phase;
 
     // Remade rather than kept when it has the wrong attachments, which only a
     // layer turning into or out of an onRender one, or changing what that asks
@@ -333,9 +339,46 @@ const GPU::Texture& Layer::getTexture() const
     return *texture;
 }
 
-bool Layer::needsRendering(float scale) const
+bool Layer::needsRendering(float scale, Point phase) const
 {
-    return dirty || scale != renderedScale;
+    return dirty || scale != renderedScale || phase.x != renderedPhase.x
+           || phase.y != renderedPhase.y;
+}
+
+Point Layer::pixelPhaseOf(Point position, float scale)
+{
+    return {fractionOf(position.x * scale), fractionOf(position.y * scale)};
+}
+
+Rect Layer::placeOnPixels(const Rect& destination, float pixelScale) const
+{
+    if (renderedScale <= 0.f || pixelScale <= 0.f)
+        return destination;
+
+    auto width = (float) contentWidth / renderedScale;
+    auto height = (float) contentHeight / renderedScale;
+
+    // Filtered anyway, so there is no grid to snap to: the corner is exactly
+    // the phase the content was drawn at before the bounds' own.
+    if (isResampled())
+        return {destination.x - renderedPhase.x / renderedScale,
+                destination.y - renderedPhase.y / renderedScale,
+                width,
+                height};
+
+    // Rounded rather than floored: the corner is a phase short of the bounds'
+    // own, which is a whole pixel wherever the bounds are drawn where the walk
+    // found them, and the nearest one where something moved them since.
+    auto left = std::round(destination.x * pixelScale - renderedPhase.x);
+    auto top = std::round(destination.y * pixelScale - renderedPhase.y);
+
+    return {left / pixelScale, top / pixelScale, width, height};
+}
+
+bool Layer::isResampled() const
+{
+    return transform.a != 1.f || transform.b != 0.f || transform.c != 0.f
+           || transform.d != 1.f;
 }
 
 Rect Layer::getContentArea() const

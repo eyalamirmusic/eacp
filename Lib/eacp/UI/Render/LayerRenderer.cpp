@@ -33,10 +33,10 @@ struct LayerRenderer::Program final : GPU::ShaderProgram
 {
     Program()
     {
-        // Linear, unlike the coverage atlas beside it: a layer is drawn at the
-        // size it was rendered, but its bounds are points and its texels are
-        // device pixels, so the two grids need not line up to the texel the way
-        // a mask's do.
+        // Linear, unlike the coverage atlas beside it, for a layer that is
+        // turned or scaled. An untransformed one is placed texel to pixel on
+        // whole pixels -- see Layer::placeOnPixels -- so every fragment samples
+        // a texel's centre and the filter changes nothing.
         content.sampling = {GPU::TextureFilter::Linear,
                             GPU::TextureAddressMode::Clamp};
 
@@ -147,6 +147,11 @@ void LayerRenderer::setLogicalSize(Point size)
     logicalSize = {std::max(1.f, size.x), std::max(1.f, size.y)};
 }
 
+void LayerRenderer::setPixelScale(float scale)
+{
+    pixelScale = scale;
+}
+
 void LayerRenderer::draw(GPU::RenderPass& pass,
                          const Layer& layer,
                          const Rect& destination,
@@ -158,10 +163,10 @@ void LayerRenderer::draw(GPU::RenderPass& pass,
         return;
 
     auto uv = layer.getContentUV();
+    auto placed = layer.placeOnPixels(destination, pixelScale);
 
     program->screenSize = Array {logicalSize.x, logicalSize.y};
-    program->destination =
-        Array<float, 4> {destination.x, destination.y, destination.w, destination.h};
+    program->destination = Array<float, 4> {placed.x, placed.y, placed.w, placed.h};
     program->contentUV = Array<float, 4> {uv.x, uv.y, uv.w, uv.h};
     program->opacity = layer.getOpacity();
     program->opaque = layer.opaque ? 1.f : 0.f;
@@ -170,7 +175,16 @@ void LayerRenderer::draw(GPU::RenderPass& pass,
 
     program->matrix =
         Array<float, 4> {placement.a, placement.b, placement.c, placement.d};
-    program->offset = Array {placement.tx, placement.ty};
+
+    // The matrix is about the bounds' own corner, which is `inset` into the
+    // quad rather than at its corner -- so the quad is turned about that point:
+    // moved to it, turned, and moved back.
+    auto inset = Point {destination.x - placed.x, destination.y - placed.y};
+    auto turnedInset = placement.apply(inset);
+
+    program->offset =
+        Array {placement.tx + inset.x - (turnedInset.x - placement.tx),
+               placement.ty + inset.y - (turnedInset.y - placement.ty)};
 
     program->clip.set(clip, atlas.getOpaqueUV());
     program->content = layer.getTexture();

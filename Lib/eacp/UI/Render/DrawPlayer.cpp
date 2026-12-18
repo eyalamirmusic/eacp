@@ -55,6 +55,23 @@ GradientFill DrawPlayer::offsetBy(const GradientFill& gradient, Point origin)
     return result;
 }
 
+// A mask is coverage per device pixel, sampled texel for texel, so its quad has
+// to start on a whole pixel or each fragment reads whichever texel it happens to
+// be nearest -- edge rows doubled or dropped. Rasterized at the phase its owner
+// sits at, the quad already lands within a sixteenth of one; this lands it
+// exactly, and puts a mask drawn somewhere its owner does not sit -- under a
+// translation of the caller's own -- on the nearest one, as a glyph is.
+Rect DrawPlayer::onWholePixels(const Rect& rect) const
+{
+    if (backingScale <= 0.f)
+        return rect;
+
+    return {std::round(rect.x * backingScale) / backingScale,
+            std::round(rect.y * backingScale) / backingScale,
+            rect.w,
+            rect.h};
+}
+
 static Rect enclosing(const Rect& a, const Rect& b)
 {
     auto left = std::min(a.x, b.x);
@@ -226,6 +243,9 @@ void DrawPlayer::playShapes(const DrawList& list,
         }
 
         auto target = offsetBy(shape.rect, origin);
+
+        if (shape.kind == ShapeDraw::Kind::Mask)
+            target = onWholePixels(target);
 
         if (shape.kind == ShapeDraw::Kind::Shadow)
         {

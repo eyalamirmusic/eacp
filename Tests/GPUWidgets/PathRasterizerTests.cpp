@@ -230,7 +230,10 @@ struct Comparison
     long long unbinnedTests = 0;
 };
 
-Comparison compareAgainstReference(const Path& path, float scale, FillRule rule)
+Comparison compareAgainstReference(const Path& path,
+                                   float scale,
+                                   FillRule rule,
+                                   Point phase = {})
 {
     auto result = Comparison {};
 
@@ -238,6 +241,7 @@ Comparison compareAgainstReference(const Path& path, float scale, FillRule rule)
         return result;
 
     auto rasterizer = PathRasterizer {};
+    rasterizer.setPixelPhase(phase);
     auto coverage = rasterize(rasterizer, path, scale, rule);
 
     if (coverage.empty())
@@ -277,9 +281,12 @@ Comparison compareAgainstReference(const Path& path, float scale, FillRule rule)
     return result;
 }
 
-void expectMatchesReference(const Path& path, float scale, FillRule rule)
+void expectMatchesReference(const Path& path,
+                            float scale,
+                            FillRule rule,
+                            Point phase = {})
 {
-    auto result = compareAgainstReference(path, scale, rule);
+    auto result = compareAgainstReference(path, scale, rule, phase);
 
     if (!result.ran)
         return;
@@ -348,6 +355,94 @@ auto tKnobValues =
 // Bounding-box binning would file this segment under every tile of a square.
 auto tDiagonal = test("PathRasterizer/thinDiagonalMatchesUnbinned") = []
 { expectMatchesReference(thinDiagonal(240.f, 180.f), 1.f, FillRule::NonZero); };
+
+// A path drawn at a sub-pixel position on the screen is rasterized into the
+// screen's pixels rather than its own: the phase moves the grid, so the covered
+// bounds less the phase land on whole pixels, and still enclose the path.
+auto tPhaseMovesTheGrid = test("PathRasterizer/aPhaseLandsTheCoverageOnTheGrid") = []
+{
+    auto path = Path {};
+    path.addRect({10.3f, 4.7f, 20.f, 10.f});
+
+    for (auto scale: {1.f, 1.25f, 2.f})
+    {
+        for (auto phase: {Point {}, Point {0.4f, 0.75f}, Point {0.875f, 0.125f}})
+        {
+            auto rasterizer = PathRasterizer {};
+            rasterizer.setScale(scale);
+            rasterizer.setPixelPhase(phase);
+            rasterizer.setPath(path);
+
+            auto covered = rasterizer.getCoveredBounds();
+            auto left = covered.x * scale + phase.x;
+            auto top = covered.y * scale + phase.y;
+
+            check(std::abs(left - std::round(left)) < 1e-3f,
+                  Strings::format("left at {} for scale {}", left, scale));
+            check(std::abs(top - std::round(top)) < 1e-3f,
+                  Strings::format("top at {} for scale {}", top, scale));
+
+            check(covered.x <= 10.3f && covered.y <= 4.7f);
+            check(covered.x + covered.w >= 30.3f && covered.y + covered.h >= 14.7f);
+
+            check(std::abs(covered.w * scale - (float) rasterizer.getCoverageWidth())
+                  < 1e-3f);
+        }
+    }
+};
+
+// What the phase means: the coverage of a path rasterized a fraction of a pixel
+// along is the coverage of the same path moved that fraction, rasterized
+// without one -- texel for texel.
+auto tPhaseIsATranslation =
+    test("PathRasterizer/aPhaseRasterizesThePathMovedByIt") = []
+{
+    if (!GPU::Device::shared().isValid())
+        return;
+
+    for (auto scale: {1.25f, 2.f})
+    {
+        auto phase = Point {0.5f, 0.25f};
+
+        auto path = Path {};
+        path.addEllipse({3.3f, 2.1f, 21.f, 13.f});
+
+        auto moved = Path {};
+        moved.addEllipse(
+            {3.3f + phase.x / scale, 2.1f + phase.y / scale, 21.f, 13.f});
+
+        auto shifted = PathRasterizer {};
+        shifted.setPixelPhase(phase);
+        auto atPhase = rasterize(shifted, path, scale);
+
+        auto plain = PathRasterizer {};
+        auto atZero = rasterize(plain, moved, scale);
+
+        if (atPhase.empty() || atZero.empty())
+            continue;
+
+        check(shifted.getCoverageWidth() == plain.getCoverageWidth());
+        check(shifted.getCoverageHeight() == plain.getCoverageHeight());
+
+        auto worst = 0.f;
+
+        for (auto i = 0; i < std::min(atPhase.size(), atZero.size()); ++i)
+            worst = std::max(worst, std::abs(atPhase[i] - atZero[i]));
+
+        check(worst <= tolerance, Strings::format("worst texel off by {}", worst));
+    }
+};
+
+// And the binning is as right at a phase as without one.
+auto tPhaseMatchesUnbinned =
+    test("PathRasterizer/aPhasedEllipseMatchesUnbinned") = []
+{
+    auto path = Path {};
+    path.addEllipse({4.f, 4.f, 72.f, 72.f});
+
+    expectMatchesReference(path, 1.25f, FillRule::NonZero, {0.3f, 0.6f});
+    expectMatchesReference(path, 2.f, FillRule::NonZero, {0.875f, 0.5f});
+};
 
 // The point of the exercise: a path is priced by its outline, not by its area.
 // A circle's outline grows with its radius while its box grows with the square,

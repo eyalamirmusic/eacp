@@ -51,6 +51,11 @@ void PathRasterizer::setScale(float pixelsPerUnit)
     scale = pixelsPerUnit;
 }
 
+void PathRasterizer::setPixelPhase(Graphics::Point phaseToUse)
+{
+    phase = phaseToUse;
+}
+
 bool PathRasterizer::isEmpty() const
 {
     return segments.empty() || coverageWidth <= 0 || coverageHeight <= 0;
@@ -116,15 +121,22 @@ void PathRasterizer::setPath(const Path& path, FillRule rule)
     // A pixel of margin on every side: an edge landing exactly on the bounding
     // box still spills coverage into the pixel beyond it.
     auto bounds = path.getBounds();
-    auto left = std::floor(bounds.x * scale) - 1.f;
-    auto top = std::floor(bounds.y * scale) - 1.f;
-    auto right = std::ceil((bounds.x + bounds.w) * scale) + 1.f;
-    auto bottom = std::ceil((bounds.y + bounds.h) * scale) + 1.f;
+    auto left = std::floor(bounds.x * scale + phase.x) - 1.f;
+    auto top = std::floor(bounds.y * scale + phase.y) - 1.f;
+    auto right = std::ceil((bounds.x + bounds.w) * scale + phase.x) + 1.f;
+    auto bottom = std::ceil((bounds.y + bounds.h) * scale + phase.y) + 1.f;
 
     coverageWidth = (int) (right - left);
     coverageHeight = (int) (bottom - top);
-    covered = {
-        left / scale, top / scale, (right - left) / scale, (bottom - top) / scale};
+    covered = {(left - phase.x) / scale,
+               (top - phase.y) / scale,
+               (right - left) / scale,
+               (bottom - top) / scale};
+
+    // The pixel grid the coverage is in, shifted by the phase: what the points
+    // are measured from below, so a point lands where it would on the screen.
+    left -= phase.x;
+    top -= phase.y;
 
     tilesWide = (coverageWidth + tileSize - 1) / tileSize;
     tilesHigh = (coverageHeight + tileSize - 1) / tileSize;

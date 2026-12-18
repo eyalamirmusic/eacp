@@ -158,6 +158,15 @@ public:
     // nothing at all, and the shape is just as absent.
     bool wasDropped() const;
 
+    // Where a point in surface points falls within a device pixel, in eighths
+    // of a pixel: the phase a mask drawn there is rasterized at. Eighths so
+    // that shapes a hair apart still share a mask, at a cost of at most a
+    // sixteenth of a pixel in where the edge lands; a phase that rounds up to
+    // a whole pixel is the next pixel's zero.
+    static Point pixelPhaseOf(Point position, float scale);
+
+    static constexpr float phaseSteps = 8.f;
+
 private:
     friend class ComponentHost;
 
@@ -168,10 +177,21 @@ private:
     // Or none of that: a shape whose geometry somebody has already rasterized
     // takes their mask and dispatches nothing at all. See MaskCache for what
     // that costs the shape that published it.
+    //
+    // `phase` is where the owner's origin falls within a device pixel on the
+    // screen, quantized -- see pixelPhaseOf. The mask is rasterized on the
+    // screen's own pixel grid, so its quad lands on whole pixels and samples
+    // its texels one to one.
     void rasterize(CoverageAtlas& atlas,
                    MaskCache& cache,
                    float scale,
+                   Point phase,
                    GPUWidgets::CoverageBatch& batch);
+
+    // Whether this shape holds a mask rasterized at another phase than the
+    // one its owner now sits at, which a move by a fraction of a pixel brings
+    // about without anything about the shape changing.
+    bool isAtOtherPhase(Point wanted) const;
 
     // The mesh route, tried first when the backing asks for it. False when the
     // shape is small enough to be worth a mask, or when the geometry is
@@ -218,6 +238,10 @@ private:
     // that a change of geometry can take the offer back, the slot behind it
     // being one this shape is about to rasterize into again.
     std::uint64_t publishedKey = 0;
+    std::uint64_t publishedGeometry = 0;
+
+    // The pixel phase the mask this shape draws was rasterized at.
+    Point phase;
 
     // Whether this shape's geometry has ever changed under it. One that has is
     // one that will change again -- a knob being dragged, a meter -- and it

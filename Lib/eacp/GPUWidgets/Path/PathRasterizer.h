@@ -67,6 +67,15 @@ public:
     void setScale(float pixelsPerUnit);
     constexpr float getScale() const { return scale; }
 
+    // Where the path's origin falls within a device pixel, in pixels: the
+    // fraction a caller drawing it at a sub-pixel position on the screen is
+    // off the pixel grid. Added to every point after the scale, so the pixels
+    // the coverage is rasterized into are the screen's own and the covered
+    // bounds land on its grid once that position is added back. Zero by
+    // default; takes effect on the next setPath.
+    void setPixelPhase(Graphics::Point phaseToUse);
+    Graphics::Point getPixelPhase() const { return phase; }
+
     // Flattens the path into directed segments in coverage pixel space and
     // measures the room its rasterization will need. Every sub-path is closed,
     // since a fill always treats one as closed. Nothing on the GPU is touched
@@ -186,6 +195,7 @@ private:
 
     Graphics::Rect covered;
     float scale = 1.f;
+    Graphics::Point phase;
     int coverageWidth = 0;
     int coverageHeight = 0;
     int tilesWide = 0;

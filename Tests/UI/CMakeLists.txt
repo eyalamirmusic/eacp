@@ -20,6 +20,7 @@ nano_add_executable(UITests
             ListBoxTests.cpp
             MagnifyTests.cpp
             MaskCacheTests.cpp
+            MaskPlacementTests.cpp
             MenuBarComponentTests.cpp
             LayerTests.cpp
             ModuleShaderTests.cpp

@@ -879,4 +879,372 @@ auto tOwnPassFollowsAnEarlierLayer =
     check(host.getLastRenderedLayerCount() == 2, "both of them");
     check(scene.renders == 2);
 };
+
+namespace
+{
+// A checkerboard of single device pixels, red and blue, on the screen's own
+// pixel grid wherever the layer happens to sit. Drawn directly every pixel is
+// one colour or the other; a layer that resamples its texture on the way to
+// the screen -- stretched by its rounding, or placed between pixels -- bleeds
+// neighbours together into purple.
+struct Checkers final : Component
+{
+    Checkers()
+        : layer(*this)
+    {
+        layer.onPaint = [this](UI::Graphics& g) { paintCheckers(g); };
+    }
+
+    void paint(UI::Graphics& g) override
+    {
+        if (throughLayer)
+            g.drawLayer(layer);
+        else
+            paintCheckers(g);
+    }
+
+    // The pixels of the screen the layer's bounds cover entirely, as the
+    // component's parent sits at the screen's origin.
+    Rect coveredPixels() const
+    {
+        auto corner = getBounds();
+        auto area = layer.getBounds();
+
+        auto left = std::ceil((corner.x + area.x) * scale);
+        auto top = std::ceil((corner.y + area.y) * scale);
+        auto right = std::floor((corner.x + area.x + area.w) * scale);
+        auto bottom = std::floor((corner.y + area.y + area.h) * scale);
+
+        return {left, top, right - left, bottom - top};
+    }
+
+    void paintCheckers(UI::Graphics& g)
+    {
+        auto corner = getBounds();
+        auto pixels = coveredPixels();
+
+        for (auto y = (int) pixels.y; y < (int) pixels.bottom(); ++y)
+        {
+            for (auto x = (int) pixels.x; x < (int) pixels.right(); ++x)
+            {
+                g.setColour((x + y) % 2 == 0 ? red : blue);
+                g.fillRect({(float) x / scale - corner.x,
+                            (float) y / scale - corner.y,
+                            1.f / scale,
+                            1.f / scale});
+            }
+        }
+    }
+
+    Layer layer;
+    float scale = 1.f;
+    bool throughLayer = true;
+};
+
+struct CheckerRoot final : Component
+{
+    CheckerRoot() { addAndMakeVisible(checkers); }
+
+    void resized() override { checkers.setBounds(where); }
+
+    Rect where {5.45f, 3.15f, 100.f, 60.f};
+    Checkers checkers;
+};
+
+struct CheckerHost
+{
+    CheckerHost(float scale, bool throughLayer)
+    {
+        host.root.checkers.scale = scale;
+        host.root.checkers.throughLayer = throughLayer;
+        host.root.checkers.layer.setBounds({10.3f, 7.7f, 33.3f, 20.6f});
+
+        // Whole pixels at every scale tested, or the frame is stretched onto
+        // the image and nothing in it is crisp.
+        host.setBounds({0.f, 0.f, 80.f, 48.f});
+        host.resized();
+    }
+
+    eacp::Graphics::Image render()
+    {
+        return host.renderToImage(host.root.checkers.scale);
+    }
+
+    void moveTo(Point corner)
+    {
+        host.root.where.x = corner.x;
+        host.root.where.y = corner.y;
+        host.root.resized();
+    }
+
+    HostFor<CheckerRoot> host {HostOptions {.background = Color::transparent()}};
+};
+
+int impurePixels(const eacp::Graphics::Image& image, const Rect& pixels)
+{
+    auto impure = 0;
+
+    for (auto y = (int) pixels.y; y < (int) pixels.bottom(); ++y)
+    {
+        for (auto x = (int) pixels.x; x < (int) pixels.right(); ++x)
+        {
+            auto pixel = image.at(x, y);
+
+            if (!isOpaqueNear(pixel, red, 0.02f)
+                && !isOpaqueNear(pixel, blue, 0.02f))
+                ++impure;
+        }
+    }
+
+    return impure;
+}
+
+bool layerMatchesDirect(float scale, Point corner = {5.45f, 3.15f})
+{
+    auto layered = CheckerHost {scale, true};
+    auto direct = CheckerHost {scale, false};
+
+    layered.moveTo(corner);
+    direct.moveTo(corner);
+
+    auto throughLayer = layered.render();
+    auto drawnDirectly = direct.render();
+    auto pixels = layered.host.root.checkers.coveredPixels();
+
+    auto impure = impurePixels(throughLayer, pixels);
+    auto difference = largestDifference(throughLayer, drawnDirectly);
+
+    check(impurePixels(drawnDirectly, pixels) == 0, "the reference is crisp");
+    check(impure == 0,
+          Strings::format("{} pixels resampled at scale {}", impure, scale));
+    check(difference <= 4,
+          Strings::format(
+              "{} off what was drawn directly at scale {}", difference, scale));
+
+    return impure == 0 && difference <= 4;
+}
+} // namespace
+
+// Bounds a fraction of a pixel off the grid, in a component that is too, at
+// scales that put them there in both directions. Rounded out to whole pixels,
+// the texture used to be stretched over the bounds and filtered onto pixels it
+// straddled; it is now placed texel to pixel, with the content drawn into it
+// the fraction it is off, so it lands exactly where drawing it directly does.
+auto tFractionalLayerIsTexelToPixel =
+    test("Layer/aLayerOffThePixelGridCompositesTexelToPixel") = []
+{
+    if (!hasDevice())
+        return;
+
+    for (auto scale: {1.f, 1.25f, 1.5f, 2.f})
+        layerMatchesDirect(scale);
+};
+
+// A move of the owner by less than a pixel changes which fraction the content
+// has to be drawn at, so the layer is rendered again even though nothing in it
+// changed -- and lands as one rendered fresh at its new place.
+auto tSubPixelMoveRendersAgain =
+    test("Layer/aLayerMovedByAFractionOfAPixelIsRenderedAgain") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto fixture = CheckerHost {1.25f, true};
+
+    fixture.render();
+    fixture.render();
+
+    check(fixture.host.getLastRenderedLayerCount() == 0, "settled");
+
+    fixture.moveTo({5.75f, 3.5f});
+    auto moved = fixture.render();
+
+    check(fixture.host.getLastRenderedLayerCount() == 1);
+
+    auto fresh = CheckerHost {1.25f, false};
+    fresh.moveTo({5.75f, 3.5f});
+
+    check(largestDifference(moved, fresh.render()) <= 4);
+    check(impurePixels(moved, fixture.host.root.checkers.coveredPixels()) == 0);
+
+    // A whole pixel is not a change of fraction: the texture still holds.
+    fixture.moveTo({5.75f + 1.f / 1.25f, 3.5f});
+    fixture.render();
+
+    check(fixture.host.getLastRenderedLayerCount() == 0, "a whole pixel is free");
+
+    check(layerMatchesDirect(1.25f, {5.75f + 1.f / 1.25f, 3.5f}));
+};
+
+// The phase the content was drawn at is undone where the transform is applied,
+// so a turned layer still turns about its own corner off the grid. A quarter
+// turn of a square about its middle covers the square again -- and turned about
+// the texture's corner instead, it would be most of a pixel out along one axis
+// or the other, into the pixels just past its edges.
+auto tTurnedFractionalLayer =
+    test("Layer/aLayerOffTheGridTurnsAboutItsOwnCorner") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto square = Rect {50.3f, 50.6f, 60.f, 60.f};
+
+    for (auto angle: {3.14159265f / 2.f, -3.14159265f / 2.f})
+    {
+        auto quarter =
+            GPUWidgets::AffineTransform::rotationAbout(angle, {30.f, 30.f});
+        auto turned = renderSquare(square, quarter);
+
+        check(isRed(turned, 80, 80));
+        check(isRed(turned, 53, 108) && isRed(turned, 107, 53), "corners stay put");
+
+        check(isEmpty(turned, 49, 80) && isEmpty(turned, 80, 49),
+              "nothing before the square's left and top edges");
+        check(isEmpty(turned, 111, 80) && isEmpty(turned, 80, 111),
+              "or past its right and bottom ones");
+    }
+};
+
+// A scaled layer is filtered whatever phase it was drawn at, so it is drawn at
+// none -- its texture's corner on the bounds' own -- and composited exactly
+// there rather than snapped to a pixel. Scaled four times about that corner, a
+// square off the grid covers 50.4 to 110.4 across and 50.6 to 110.6 down;
+// snapped to the nearest pixel first, the corner would be 1.6 pixels out along
+// each axis, across a whole pixel on every side.
+auto tScaledLayerLandsExactly =
+    test("Layer/aScaledLayerOffTheGridLandsWhereItsBoundsSay") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto scaled = renderSquare({50.4f, 50.6f, 15.f, 15.f},
+                               GPUWidgets::AffineTransform::scaling(4.f, 4.f));
+
+    check(isEmpty(scaled, 49, 80) && isRed(scaled, 51, 80), "the left edge");
+    check(isRed(scaled, 108, 80) && isEmpty(scaled, 111, 80), "the right one");
+    check(isEmpty(scaled, 80, 49) && isRed(scaled, 80, 51), "the top edge");
+    check(isRed(scaled, 80, 108) && isEmpty(scaled, 80, 111), "the bottom one");
+};
+
+namespace
+{
+// A path drawn as a mask, in a subtree a layer captures and stretches -- what
+// a picture scaled to follow a resize does until it is built at its new size.
+struct MaskContent final : Component
+{
+    MaskContent()
+    {
+        auto path = GPUWidgets::Path {};
+        path.addRect({2.2f, 1.7f, 13.35f, 7.45f});
+
+        shape.setBacking(PathShape::Backing::Mask);
+        shape.setPath(path);
+    }
+
+    void paint(UI::Graphics& g) override
+    {
+        g.setColour(red);
+        g.fillPath(shape);
+    }
+
+    PathShape shape {*this};
+};
+
+struct Stretched final : Component
+{
+    Stretched()
+        : layer(*this)
+    {
+        addAndMakeVisible(content);
+        layer.setContent(&content);
+    }
+
+    void resized() override
+    {
+        content.setBounds({3.3f, 2.6f, 20.f, 12.f});
+        layer.setBounds({3.3f, 2.6f, 20.f, 12.f});
+    }
+
+    void paint(UI::Graphics& g) override { g.drawLayer(layer); }
+
+    MaskContent content;
+    Layer layer;
+};
+
+struct StretchedRoot final : Component
+{
+    StretchedRoot() { addAndMakeVisible(stretched); }
+
+    void resized() override { stretched.setBounds(where); }
+
+    Rect where {5.45f, 3.15f, 60.f, 40.f};
+    Stretched stretched;
+};
+
+struct StretchedHost
+{
+    explicit StretchedHost(const GPUWidgets::AffineTransform& transform)
+    {
+        host.root.stretched.layer.setTransform(transform);
+        host.setBounds({0.f, 0.f, 80.f, 48.f});
+        host.resized();
+    }
+
+    eacp::Graphics::Image render() { return host.renderToImage(1.25f); }
+
+    void moveTo(Point corner)
+    {
+        host.root.where.x = corner.x;
+        host.root.where.y = corner.y;
+        host.root.resized();
+    }
+
+    HostFor<StretchedRoot> host {HostOptions {.background = Color::transparent()}};
+};
+} // namespace
+
+// A move by a fraction of a pixel is a new phase only to a layer composited
+// texel to pixel. A scaled or turned one is filtered wherever it lands, so its
+// texture holds -- the masks of the content it captures included, which are
+// rasterized for where they land in the texture rather than on the screen --
+// and it lands as one rendered fresh at the new place does.
+auto tTransformedLayerKeepsItsTexture =
+    test("Layer/aTransformedLayerMovedByAFractionOfAPixelIsNotRenderedAgain") = []
+{
+    if (!hasDevice())
+        return;
+
+    using Transform = GPUWidgets::AffineTransform;
+
+    for (auto transform:
+         {Transform::scaling(1.5f, 1.5f), Transform::rotationAbout(0.3f, {10.f, 6.f})})
+    {
+        auto fixture = StretchedHost {transform};
+
+        fixture.render();
+        fixture.render();
+
+        check(fixture.host.getLastRenderedLayerCount() == 0, "settled");
+
+        fixture.moveTo({5.75f, 3.5f});
+        auto moved = fixture.render();
+
+        check(fixture.host.getLastRenderedLayerCount() == 0, "a fraction is free");
+
+        auto fresh = StretchedHost {transform};
+        fresh.moveTo({5.75f, 3.5f});
+
+        check(largestDifference(moved, fresh.render()) <= 4);
+    }
+
+    // Untransformed, the same move is a new phase and costs a pass.
+    auto fixture = StretchedHost {Transform {}};
+
+    fixture.render();
+    fixture.render();
+    fixture.moveTo({5.75f, 3.5f});
+    fixture.render();
+
+    check(fixture.host.getLastRenderedLayerCount() == 1, "untransformed it is not");
+};
 } // namespace LayerTests
