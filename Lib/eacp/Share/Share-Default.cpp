@@ -1,9 +1,5 @@
 #include "Share.h"
 
-// Where there is neither a share sheet nor a photo library eacp reaches:
-// Windows, Linux, Android and the web. Share.cpp answers `unsupported` before
-// either native call is reached; they answer the same if one ever is.
-
 namespace eacp::Share::Detail
 {
 bool platformCanShare()
