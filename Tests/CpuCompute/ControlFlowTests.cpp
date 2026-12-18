@@ -104,6 +104,36 @@ std::uint32_t expectedSignedSwitch(std::uint32_t id)
     return selector == 5 ? 5u : 0u;
 }
 
+// Clauses that each work out values of their own: the selector is read again
+// before every clause, so none of them may take its scratch.
+struct BusyClausesKernel final : ComputeKernel
+{
+    BusyClausesKernel() { compile(); }
+
+    void define() override
+    {
+        auto id = threadId();
+        auto value = var(0u);
+        auto cases = SwitchCases {};
+
+        for (auto op = 0u; op < 6u; ++op)
+            cases.add(caseOf(op, [&, op] { value = id * (op + 1u) + op; }));
+
+        cases.add(defaultCase([&] { value = 5u; }));
+        switchOn(id % 9u, cases);
+        write(output, id, value.get());
+    }
+
+    Uniform<UIntOutputBuffer> output;
+    EACP_SHADER(output)
+};
+
+std::uint32_t expectedBusyClauses(std::uint32_t id)
+{
+    auto op = id % 9u;
+    return op < 6u ? id * (op + 1u) + op : 5u;
+}
+
 // A return taken by every third lane before the second write, by the odd
 // lanes inside a loop, and by the lanes a switch's clause sends out.
 struct EarlyReturnKernel final : ComputeKernel
@@ -350,6 +380,29 @@ auto tSwitch = test("ControlFlow/eachLaneTakesItsOwnClauseOrTheDefault") = []
             mismatches += output[(int) id] != expectedSwitch(id);
             mismatches += signedOutput[(int) id] != expectedSignedSwitch(id);
         }
+
+        check(mismatches == 0);
+    }
+};
+
+auto tBusyClauses =
+    test("ControlFlow/clausesComputingValuesKeepTheSelectorForTheNext") = []
+{
+    for (const auto& options: batchings)
+    {
+        auto kernel = BusyClausesKernel {};
+        auto executor = Executor {kernel, options};
+        check(executor.isValid(), executor.reason());
+
+        auto output = makeUInts(threadCount, sentinel);
+        auto bindings = Bindings {};
+        bindings.set(kernel.output, output);
+        check(executor.dispatch(bindings, threadCount));
+
+        auto mismatches = 0;
+
+        for (auto id = 0u; id < (unsigned) threadCount; ++id)
+            mismatches += output[(int) id] != expectedBusyClauses(id);
 
         check(mismatches == 0);
     }

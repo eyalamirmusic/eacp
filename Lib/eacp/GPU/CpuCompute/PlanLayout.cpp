@@ -567,8 +567,15 @@ void PlanBuilder::noteStepLiveRanges(int stepId)
     const auto& step = plan.steps[stepId];
     noteScheduled(stepId, {step.scheduleBegin, step.scheduleEnd});
 
+    auto end = getCommitTime(step.scheduleEnd);
+
+    // A switch reads its selector again before each clause, after the clauses
+    // before it have run, so the selector lives until the last clause's end.
+    if (step.kind == StatementKind::Switch)
+        end = getCommitTime(plan.steps[subtreeLasts[stepId]].scheduleEnd);
+
     for (auto root: pending[stepId].roots)
-        notePooledUse(root, getCommitTime(step.scheduleEnd), stepId);
+        notePooledUse(root, end, stepId);
 }
 
 // Greedy interval colouring in definition order. A slot is freed only once a

@@ -146,6 +146,13 @@ protected:
         builder.switchOn(selector, clauses...);
     }
 
+    template <typename Selector, typename Body>
+    void switchOn(const Selector& selector,
+                  const Vector<SwitchClause<Body>>& clauses)
+    {
+        builder.switchOn(selector, clauses);
+    }
+
     template <typename Body>
     static SwitchClause<std::decay_t<Body>> caseOf(std::int64_t value, Body&& body)
     {
@@ -155,6 +162,13 @@ protected:
     template <typename Body>
     static SwitchClause<std::decay_t<Body>>
         caseOf(std::initializer_list<std::int64_t> values, Body&& body)
+    {
+        return GPU::caseOf(values, std::forward<Body>(body));
+    }
+
+    template <typename Body>
+    static SwitchClause<std::decay_t<Body>>
+        caseOf(const Vector<std::int64_t>& values, Body&& body)
     {
         return GPU::caseOf(values, std::forward<Body>(body));
     }

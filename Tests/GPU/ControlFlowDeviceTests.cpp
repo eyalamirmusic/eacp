@@ -113,6 +113,65 @@ std::uint32_t expectedSignedSwitch(std::uint32_t id)
     return selector == 5 ? 5u : 0u;
 }
 
+constexpr auto gatheredOpCount = 6u;
+
+// A switch gathered at runtime, the way a host assembles a kernel from a list of
+// operations: one clause per op, a shared clause, a default, and a signed
+// switch with no default.
+struct GatheredSwitchKernel final : ComputeProgram
+{
+    GatheredSwitchKernel() { compile(); }
+
+    void define() override
+    {
+        auto id = threadId();
+        auto value = var(0u);
+        auto cases = SwitchCases {};
+
+        for (auto op = 0u; op < gatheredOpCount; ++op)
+            cases.add(caseOf(op, [&, op] { value = id * (op + 1u) + op; }));
+
+        cases.add(caseOf(Vector<std::int64_t> {7, 9}, [&] { value = 777u; }));
+        cases.add(defaultCase([&] { value = 5u; }));
+        switchOn(id % 11u, cases);
+
+        auto signedValue = var(0);
+        auto signedCases = SwitchCases {};
+
+        for (auto label = -2; label <= 2; ++label)
+            signedCases.add(caseOf(label, [&, label] { signedValue = label * 10; }));
+
+        switchOn(toInt(id) - 150, signedCases);
+
+        write(output, id, value.get());
+        write(signedOutput, id, toUInt(signedValue.get()));
+    }
+
+    Uniform<UIntOutputBuffer> output;
+    Uniform<UIntOutputBuffer> signedOutput;
+    EACP_SHADER(output, signedOutput)
+};
+
+std::uint32_t expectedGatheredSwitch(std::uint32_t id)
+{
+    auto op = id % 11u;
+
+    if (op < gatheredOpCount)
+        return id * (op + 1u) + op;
+
+    return op == 7u || op == 9u ? 777u : 5u;
+}
+
+std::uint32_t expectedGatheredSignedSwitch(std::uint32_t id)
+{
+    auto selector = (int) id - 150;
+
+    if (selector < -2 || selector > 2)
+        return 0u;
+
+    return (std::uint32_t) (selector * 10);
+}
+
 struct EarlyReturnKernel final : ComputeProgram
 {
     EarlyReturnKernel() { compile(); }
@@ -689,6 +748,32 @@ auto tSwitch = test("ControlFlowDevice/eachLaneTakesItsOwnClause") = []
         {
             mismatches += output[(int) id] != expectedSwitch(id);
             mismatches += signedOutput[(int) id] != expectedSignedSwitch(id);
+        }
+
+        check(mismatches == 0, readback.name());
+    };
+
+    CrossCheck {kernel}
+        .output(kernel.output, threadCount, sentinel)
+        .output(kernel.signedOutput, threadCount, sentinel)
+        .agreeing()
+        .run(threadCount, verify);
+};
+
+auto tGatheredSwitch =
+    test("ControlFlowDevice/aSwitchGatheredAtRuntimeTakesEachLanesClause") = []
+{
+    auto kernel = GatheredSwitchKernel {};
+    auto verify = [&](const Readback& readback)
+    {
+        const auto& output = readback.uints(kernel.output);
+        const auto& signedOutput = readback.uints(kernel.signedOutput);
+        auto mismatches = 0;
+
+        for (auto id = 0u; id < (unsigned) threadCount; ++id)
+        {
+            mismatches += output[(int) id] != expectedGatheredSwitch(id);
+            mismatches += signedOutput[(int) id] != expectedGatheredSignedSwitch(id);
         }
 
         check(mismatches == 0, readback.name());
