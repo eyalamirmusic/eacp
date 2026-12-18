@@ -10,11 +10,6 @@
 
 namespace eacp::ExportList
 {
-// Names to values, by open addressing over plain arrays, with the names copied
-// into large blocks. A closure defines hundreds of thousands of symbols, most
-// of them repeats of a few tens of thousands of names; a node-based map, and a
-// string allocation per name, make a Debug build of the tool, which is what a
-// Debug build directory runs, several times slower than a Release one.
 template <typename Value>
 class NameIndex
 {
@@ -25,8 +20,7 @@ public:
         Value value;
     };
 
-    // The value stored for name, or a new one made from initial. added says
-    // which.
+    // added is true when the value was made from initial.
     Value& findOrAdd(std::string_view name, const Value& initial, bool& added)
     {
         if ((entries.size() + 1) * 2 > slots.size())

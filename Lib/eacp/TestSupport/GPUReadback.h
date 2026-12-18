@@ -12,9 +12,7 @@ namespace eacp::Testing
 {
 using FrameDraw = std::function<void(GPU::Frame&)>;
 
-// A view whose one frame, rendered off-screen, runs `draw`. Unless the frame
-// is bare, the drawable gets a black pass of its own after it, since a frame
-// with nothing to present has nothing for the snapshot to hand back.
+// Unless bare, a black pass follows `draw`.
 struct FrameRunner final : GPU::GPUView
 {
     explicit FrameRunner(int samples = 1, bool bare = false)
@@ -35,7 +33,7 @@ struct FrameRunner final : GPU::GPUView
     bool bare;
 };
 
-// One off-screen frame of a size-by-size view running `draw`, read back.
+// One off-screen frame of a size-by-size view.
 inline Graphics::Image
     runFrame(FrameDraw draw, float size = 4.f, int samples = 1, bool bare = false)
 {
@@ -45,16 +43,14 @@ inline Graphics::Image
     return view.renderToImage(1.f);
 }
 
-// A frame without the closing pass: `draw` fills the drawable itself, or
-// leaves it alone.
+// No black pass follows `draw`.
 inline Graphics::Image
     runBareFrame(FrameDraw draw, float size = 4.f, int samples = 1)
 {
     return runFrame(std::move(draw), size, samples, true);
 }
 
-// One image of an RGBA8 texture at `level`: `slice` is the array layer, the
-// cube face or, in a volume, the z.
+// RGBA8 only. slice is the array layer, the cube face or, in a volume, the z.
 inline Vector<std::uint32_t>
     readLevel(const GPU::Texture& texture, int level, int slice = 0)
 {
@@ -74,8 +70,7 @@ inline Vector<std::uint32_t>
     return values;
 }
 
-// Whether every texel of an RGBA8 or BGRA8 texture is `color`, all four
-// channels within one 8-bit step.
+// RGBA8 or BGRA8; every channel within one 8-bit step.
 inline bool textureHolds(const GPU::Texture& texture, const Graphics::Color& color)
 {
     if (!texture.isValid())
@@ -105,8 +100,7 @@ inline bool textureHolds(const GPU::Texture& texture, const Graphics::Color& col
     return true;
 }
 
-// One opaque RGBA8 texel of the colour given, so a draw sampling it is about
-// where the quad lands and never about how the texture is sampled.
+// 1x1, opaque, RGBA8.
 inline GPU::Texture solidTexture(std::uint8_t r, std::uint8_t g, std::uint8_t b)
 {
     const std::uint8_t pixel[] = {r, g, b, 255};

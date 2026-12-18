@@ -4,9 +4,6 @@
 
 #include <cstdint>
 
-// Typed host <-> storage-buffer copies and the one-shot GPU dispatch: what a
-// device case writes around its kernel, so the case reads as the kernel.
-
 namespace eacp::Testing
 {
 template <typename T>
@@ -15,7 +12,7 @@ GPU::Buffer storageBufferOf(const Vector<T>& values)
     return GPU::Device::shared().makeBuffer(values, GPU::BufferUsage::Storage);
 }
 
-// Room for count Ts, uninitialised: a kernel's output.
+// Uninitialised.
 template <typename T>
 GPU::Buffer outputBuffer(int count)
 {
@@ -31,8 +28,7 @@ Vector<T> readBack(const GPU::Buffer& buffer, int count)
     return values;
 }
 
-// One compute pass on a command buffer of its own, committed, so its writes
-// can be read back on return.
+// The kernel's writes can be read back on return.
 template <typename Program, typename... Extents>
 void dispatchAndWait(Program& kernel, Extents... extents)
 {

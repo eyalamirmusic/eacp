@@ -8,17 +8,13 @@
 #include <string>
 #include "NameIndex.h"
 
-// The symbols a hot-reload module may import from the app's executable: every
-// external symbol the app's own objects and its static closure define, less
-// what the module compiles a copy of itself. Lib/eacp/ExportList/README.md is
-// the account of what is listed and what is dropped.
+// What is listed and what is dropped: README.md beside this file.
 namespace eacp::ExportList
 {
 enum class Filter
 {
-    // The std rule plus COMDAT data: what a module can need from the exe.
     HotReload,
-    // Only the exclusions CMake's __create_def applies, for comparison.
+    // Only the exclusions CMake's __create_def applies.
     Unfiltered,
 };
 
@@ -32,23 +28,20 @@ enum class Verdict
     StandardLibrary,
 };
 
-// What every definition of one name, across all the inputs, said about it.
+// Merged over every definition of one name across all the inputs.
 struct SymbolFacts
 {
     SymbolKind kind = SymbolKind::Code;
     bool comdat = true;
 };
 
-// The names CMake's __create_def never exports: deleting destructors, names
-// with a dot, C++/CLI thunks and operator-only C names.
+// The names CMake's __create_def never exports.
 bool isExcludedName(std::string_view name);
 
-// Whether a decorated name is an entity of namespace std itself (its
-// outermost scope), as dbghelp's undecorator reads it. Not thread-safe.
+// Not thread-safe.
 bool isInStandardNamespace(std::string_view decoratedName);
 
-// The qualified name dbghelp reads from a decorated one, without its type, or
-// the name itself when it is not decorated. Not thread-safe.
+// Without the type; an undecorated name comes back as is. Not thread-safe.
 std::string undecorate(std::string_view decoratedName);
 
 Verdict
@@ -75,21 +68,20 @@ struct Statistics
     std::size_t exported = 0;
 };
 
-// Gathers the defined externals of objects and archives. Every input must be
-// for one machine.
+// Every input must be for one machine.
 class Collector
 {
 public:
-    // An object or an archive, told apart by its first bytes.
+    // An object or an archive.
     void addFile(const FilePath& path);
     void addBytes(Bytes bytes, const FilePath& displayPath);
 
     Machine machine() const { return inputMachine; }
 
-    // Sorted by name, so the same inputs always give the same list.
+    // Sorted by name.
     Vector<Export> exports(Filter filter, Statistics* statistics = nullptr) const;
 
-    // Every defined name once, in no particular order.
+    // Every defined name once, unordered.
     void forEachSymbol(
         const std::function<void(std::string_view, const SymbolFacts&)>& visit) const
     {
@@ -110,17 +102,12 @@ private:
     std::size_t definitionCount = 0;
 };
 
-// The module-definition file: NAME, so an import library made from it names
-// the image even under llvm-lib, which ignores /name:, and EXPORTS.
 std::string makeDefinitionFile(std::string_view imageName,
                                const Vector<Export>& exports);
 
-// Writes text to path unless the file already holds exactly that, so an
-// unchanged list leaves its timestamp, and everything linked from it, alone.
-// Answers whether it wrote.
+// Answers whether it wrote; an unchanged file keeps its timestamp.
 bool writeIfChanged(const FilePath& path, std::string_view text);
 
-// A PE image's export table holds at most 65,535 entries.
 constexpr auto maximumExports = std::size_t {65535};
 
 struct ExportLimits

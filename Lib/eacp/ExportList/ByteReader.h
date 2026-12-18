@@ -7,8 +7,7 @@
 
 namespace eacp::ExportList
 {
-// Little-endian reads that never pass the end of the bytes: a read that would
-// throws Error, naming the file the bytes came from.
+// Little-endian; a read past the end throws Error.
 class ByteReader
 {
 public:
@@ -36,7 +35,7 @@ public:
         return read<std::uint32_t>(offset);
     }
 
-    // Up to length bytes, stopping at the first NUL.
+    // Stops at the first NUL.
     std::string_view paddedString(std::uint64_t offset, std::uint64_t length) const
     {
         checkRange(offset, length);
@@ -45,7 +44,7 @@ public:
         return text.substr(0, text.find('\0'));
     }
 
-    // The NUL-terminated string at offset, or nullopt when no NUL ends it.
+    // nullopt when no NUL ends it.
     std::optional<std::string_view> cString(std::uint64_t offset) const
     {
         checkRange(offset, 0);

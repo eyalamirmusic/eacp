@@ -10,10 +10,6 @@
 #include <cstdlib>
 #include <utility>
 
-// Pixel checks for every suite that reads an image back. The predicates call a
-// channel on above one half and off below it, which a primary keeps through
-// filtering, blending and 8-bit rounding.
-
 namespace eacp::Testing
 {
 inline bool isRed(const eacp::Graphics::Color& c)
@@ -46,7 +42,7 @@ inline bool isClear(const eacp::Graphics::Color& c)
     return c.a < 0.1f;
 }
 
-// Red, green and blue each within `allowed` of `expected`; alpha is ignored.
+// Alpha is ignored.
 inline bool isNearColor(const eacp::Graphics::Color& actual,
                         const eacp::Graphics::Color& expected,
                         float allowed = 0.02f)
@@ -70,7 +66,7 @@ inline int byteDistance(float channel, int byte)
     return std::abs((int) eacp::Graphics::unitToByte(channel) - byte);
 }
 
-// Red, green and blue as bytes, each within `tolerance` steps of the one given.
+// tolerance is in 8-bit steps; alpha is ignored.
 inline bool isNearRgb8(
     const eacp::Graphics::Color& actual, int r, int g, int b, int tolerance)
 {
@@ -79,7 +75,7 @@ inline bool isNearRgb8(
            && byteDistance(actual.b, b) <= tolerance;
 }
 
-// Two packed RGBA8 texels whose four bytes are each within `tolerance` steps.
+// tolerance is in 8-bit steps, per channel.
 inline bool texelsNear(std::uint32_t a, std::uint32_t b, int tolerance = 2)
 {
     for (auto shift = 0; shift < 32; shift += 8)
@@ -107,8 +103,7 @@ int countPixels(const eacp::Graphics::Image& image, Predicate&& matches)
     return total;
 }
 
-// Takes an overloaded predicate's name, such as isGreen beside a platform
-// test's own isGreen for another pixel type.
+// Accepts the name of an overloaded predicate such as isGreen.
 inline int countPixels(const eacp::Graphics::Image& image,
                        bool (*matches)(const eacp::Graphics::Color&))
 {
@@ -116,8 +111,7 @@ inline int countPixels(const eacp::Graphics::Image& image,
                                                                std::move(matches));
 }
 
-// The largest difference between two images of one size over all four
-// channels, in 8-bit steps.
+// In 8-bit steps, over all four channels; the images must be one size.
 inline int largestDifference(const eacp::Graphics::Image& a,
                              const eacp::Graphics::Image& b)
 {
@@ -139,7 +133,7 @@ inline int largestDifference(const eacp::Graphics::Image& a,
     return largest;
 }
 
-// Two valid images of one size whose every pixel isNearColor the other's.
+// False for invalid images or a size mismatch.
 inline bool imagesNear(const eacp::Graphics::Image& a,
                        const eacp::Graphics::Image& b,
                        float allowed)

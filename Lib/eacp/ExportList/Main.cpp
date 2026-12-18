@@ -136,8 +136,6 @@ std::string_view kindName(SymbolKind kind)
     return "";
 }
 
-// One line a symbol, tab-separated: its verdict, kind, whether it is a COMDAT,
-// its decorated name and its undecorated one.
 void writeReport(const FilePath& path, const Collector& collector, Filter filter)
 {
     auto lines = Vector<std::string> {};
