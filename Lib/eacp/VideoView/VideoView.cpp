@@ -9,31 +9,29 @@ namespace eacp::Video
 {
 namespace
 {
-// A video frame is fitted to the view by an arbitrary factor, so it has to be
-// filtered smoothly; SpriteRenderer's default Nearest would alias it badly.
 constexpr auto frameSampling = GPU::TextureSampling {GPU::TextureFilter::Linear,
                                                      GPU::TextureAddressMode::Clamp};
+
+int wrapToFullTurn(int degrees)
+{
+    return ((degrees % 360) + 360) % 360;
+}
+
+void mirrorHorizontally(VideoView::Placement& placement)
+{
+    placement.origin = {placement.origin.x + placement.edgeX.x,
+                        placement.origin.y + placement.edgeX.y};
+    placement.edgeX = {-placement.edgeX.x, -placement.edgeX.y};
+}
 } // namespace
 
 VideoView::VideoView()
 {
-    // Decoded video is already smooth, and the image is a single quad, so MSAA
-    // buys nothing; keep it at one sample.
     setSampleCount(1);
 }
 
 VideoView::~VideoView()
 {
-    // Deliberately does not touch `stream`, and this is not an oversight: a
-    // subclass that holds its FrameStream as a member has already had that
-    // member destroyed by the time this base destructor runs, so the pointer is
-    // dangling here. Reaching through it to clear the callback aborts the
-    // process on a destroyed mutex.
-    //
-    // Clearing the token instead is enough. The stored callback only touches
-    // `alive` before hopping to the main thread, and the queued hop finds the
-    // token false and backs off; a stream outliving the view keeps a callback
-    // that does nothing until the next attach replaces it.
     *alive = false;
 }
 
@@ -44,8 +42,6 @@ void VideoView::attach(Player& playerToUse)
     player = &playerToUse;
     stream = &playerToUse.stream();
 
-    // The player advances every refresh anyway, so the arrival hook would only
-    // add redundant repaints.
     setContinuous(true);
     repaint();
 }
@@ -57,7 +53,7 @@ void VideoView::attach(FrameStream& streamToUse)
     stream = &streamToUse;
 
     setContinuous(false);
-    applyFrameReadyCallback();
+    repaintWhenFrameArrives();
     repaint();
 }
 
@@ -73,15 +69,11 @@ void VideoView::detach()
     repaint();
 }
 
-void VideoView::applyFrameReadyCallback()
+void VideoView::repaintWhenFrameArrives()
 {
     if (stream == nullptr)
         return;
 
-    // Caller-driven mode renders on demand, so without this a frame that lands
-    // after setTime() was already served — the common case right after a seek,
-    // where the decoder has to go and fetch it — would sit in the queue with
-    // nothing to trigger the redraw that shows it.
     stream->setFrameReadyCallback(
         [this, guard = alive]
         {
@@ -151,9 +143,7 @@ VideoView::Placement
 
     auto placement = Placement {};
 
-    // Where the texture's top-left corner goes, and where its +u (rightwards in
-    // the texture) and +v (downwards in the texture) axes point on screen.
-    switch (((rotationDegrees % 360) + 360) % 360)
+    switch (wrapToFullTurn(rotationDegrees))
     {
         case 90:
             placement = {{right, top}, {0.0f, area.h}, {-area.w, 0.0f}};
@@ -169,15 +159,8 @@ VideoView::Placement
             break;
     }
 
-    // Mirroring runs the u axis the other way, from the far corner. Applied
-    // after the rotation so it stays a horizontal flip of the *displayed*
-    // image, which is what a caller asking for a mirror means.
     if (mirrored)
-    {
-        placement.origin = {placement.origin.x + placement.edgeX.x,
-                            placement.origin.y + placement.edgeX.y};
-        placement.edgeX = {-placement.edgeX.x, -placement.edgeX.y};
-    }
+        mirrorHorizontally(placement);
 
     return placement;
 }
@@ -185,7 +168,7 @@ VideoView::Placement
 Rect VideoView::imageAreaFor(int textureWidth, int textureHeight) const
 {
     auto bounds = getLocalBounds();
-    auto shown = displaySize(textureWidth, textureHeight, rotation);
+    auto shown = displaySize(textureWidth, textureHeight, trackRotationDegrees);
 
     return Sprites::fitRect(bounds.w, bounds.h, (int) shown.x, (int) shown.y, fit);
 }
@@ -194,7 +177,7 @@ void VideoView::drawFrameTexture(const GPU::Texture& texture, Rect& imageArea)
 {
     imageArea = imageAreaFor(texture.width(), texture.height());
 
-    auto placement = computePlacement(imageArea, rotation, mirrored);
+    auto placement = computePlacement(imageArea, trackRotationDegrees, mirrored);
 
     renderer.drawTextureQuad(texture,
                              placement.origin,
@@ -211,17 +194,12 @@ bool VideoView::drawZeroCopy(const VideoFrame& frame, Rect& imageArea)
     if (buffer == nullptr)
         return false;
 
-    // The frame keeps the buffer alive for as long as this call runs, so unlike
-    // the camera path there is nothing to acquire and release around the wrap.
     auto texture = GPU::Device::shared().wrapPixelBuffer(buffer);
 
     if (!texture.isValid())
         return false;
 
     drawFrameTexture(texture, imageArea);
-
-    // The renderer queues the quad by reference, and the wrapped texture dies
-    // with this call.
     renderer.flush();
     return true;
 }
@@ -251,8 +229,6 @@ bool VideoView::drawUpload(const VideoFrame& frame, Rect& imageArea)
 
         if (isNv12)
         {
-            // Half resolution on both axes, two bytes a texel: one Cb/Cr pair
-            // per 2x2 block of luma.
             descriptor.width = frame.width() / 2;
             descriptor.height = frame.height() / 2;
             descriptor.format = GPU::TextureFormat::RG8Unorm;
@@ -271,8 +247,6 @@ bool VideoView::drawUpload(const VideoFrame& frame, Rect& imageArea)
         || (isNv12 && !(chromaTexture.has_value() && chromaTexture->isValid())))
         return false;
 
-    // Redrawing the same frame — a resize, an overlay change — should not pay
-    // for the upload again.
     if (uploadedPixels != pixels)
     {
         uploadTexture->update(pixels, frame.bytesPerRow());
@@ -290,7 +264,7 @@ bool VideoView::drawUpload(const VideoFrame& frame, Rect& imageArea)
     }
 
     imageArea = imageAreaFor(uploadTexture->width(), uploadTexture->height());
-    auto placement = computePlacement(imageArea, rotation, mirrored);
+    auto placement = computePlacement(imageArea, trackRotationDegrees, mirrored);
 
     auto yuv = frame.yuvTransform();
 
@@ -323,13 +297,8 @@ void VideoView::render(GPU::Frame& frame)
 
     if (stream != nullptr)
     {
-        // The track's display rotation. Read per frame rather than cached at
-        // attach time, because a stream can be reopened on a different file
-        // under a view that is already attached.
-        rotation = stream->info().rotationDegrees;
+        trackRotationDegrees = stream->info().rotationDegrees;
 
-        // Held for the whole pass: it owns the pixels the GPU is about to read,
-        // and the decode thread is free to keep filling the queue meanwhile.
         auto videoFrame =
             player != nullptr ? player->currentFrame() : stream->frameAt(playhead);
 
