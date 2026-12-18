@@ -181,8 +181,8 @@ Always use the most modern C++ and RAII practices.
 Use auto for variables whenever possible, but not for functions and member
 functions.
 
-Don't use comments unless absolutely needed. Use named functions to make code
-self documenting.
+Comments are the exception: name things instead. Read `Docs/Comments.md`
+before writing or editing comments.
 
 Enforced via `.clang-format`:
 - Allman brace style

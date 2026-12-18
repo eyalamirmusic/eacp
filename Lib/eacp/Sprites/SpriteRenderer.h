@@ -7,52 +7,33 @@
 
 namespace eacp::Sprites
 {
-// Every coordinate and colour in this module is one of these, so they are
-// hoisted here rather than qualified on each of a few hundred mentions. Scoped
-// to the module deliberately: pulling them into all of eacp would collide with
-// any user type of the same name reached through `using namespace eacp`.
 using Graphics::Color;
 using Graphics::Point;
 using Graphics::Rect;
 
-// A unit-quad corner (each component 0 or 1) the shader maps onto the
-// destination parallelogram. The only per-vertex data there is: everything that
-// differs between quads is per-instance, below.
 struct SpriteVertex
 {
     float corner[2];
 };
 
-// One quad. Everything that varies from quad to quad lives here so that a run
-// of them sharing a texture is a single instanced draw, rather than a draw, a
-// uniform upload and a texture bind apiece.
 struct SpriteInstance
 {
-    // The destination parallelogram in logical units: where the texture's
-    // top-left lands, and where its +u and +v axes go from there.
+    // Logical units.
     float origin[2];
     float edgeX[2];
     float edgeY[2];
 
-    // The sampled sub-rect, in normalised texture coordinates.
+    // Normalised texture coordinates.
     float uv0[2];
     float uv1[2];
 
     float tint[4];
 };
 
-// The shaders that draw them, in SpriteShaders.h.
 struct SpriteShader;
 struct Nv12Shader;
 
-// How to turn NV12 samples into RGB, supplied per draw because the matrix and
-// coding range belong to the video track rather than to the renderer. The Video
-// module derives one of these from a frame (see Video::YuvTransform, which this
-// mirrors field for field); Sprites only applies the numbers.
-//
-//     R = y + redV * v
-//     G = y - greenU * u - greenV * v
-//     B = y + blueU * u
+// Mirrors Video::YuvTransform field for field.
 struct YuvTransform
 {
     float lumaOffset = 0.0f;
@@ -66,49 +47,11 @@ struct YuvTransform
     float blueU = 0.0f;
 };
 
-// 2D sprite renderer: textured quads and untextured primitives (drawn with a
-// 1x1 white texture) share one always-blended pipeline per sampling
-// configuration. Drawing happens in a logical space the shader maps to clip
-// space. Every coordinate is a float, so callers keep full sub-pixel precision -
-// smooth motion, high-DPI, fractional zoom - and snap only where they choose to.
-//
-// Draws are batched. A quad is queued onto a run rather than drawn on the spot,
-// and the run becomes one instanced draw as soon as something makes the next
-// quad unable to join it: a different texture or sampling, a scissor change, a
-// video quad, or the end of the pass. Order is never rearranged, because with
-// blending on, order *is* the picture - a run is always a contiguous span of the
-// calls the caller made. A screen of text out of one font texture, or a floor
-// out of one tile, therefore costs a single draw.
-//
-// None of which the caller has to know: begin(pass) joins the pass as a
-// RenderPass::Participant, so whatever is still queued is drawn when the pass
-// ends. Batching is an implementation detail rather than a protocol.
-//
-//     sprites.begin(pass);
-//     sprites.fillRect(...);
-//     sprites.drawTexture(...);
-//     // pass ends; the queue goes with it
-//
-// A caller that changes pass state by hand - RenderPass::setScissorRect, a
-// pipeline of its own - does still have to say when, since quads queued before
-// the change would otherwise be drawn under it rather than under the state they
-// were issued in. That is what flush() is for, and why the scissor wrappers
-// below are worth preferring: they do it themselves.
-//
-// A queued quad refers to its texture without retaining it: keep the texture
-// until the pass ends, or flush() before it goes (a wrapped camera or video
-// frame, say). Temporaries are refused at compile time.
+// Queued quads do not retain their texture: keep it alive until the pass ends.
 class SpriteRenderer : public GPU::RenderPass::Participant
 {
 public:
-    // logicalSize is the logical space draws are expressed in; sampleCount must
-    // match the render pass's MSAA sample count. colorFormat must match the
-    // attachment the pass writes: the default suits a view's drawable, and a
-    // renderer drawing into a texture (Frame::beginPass(texture)) passes
-    // GPU::pixelFormatFor(that texture's format) instead.
-    //
-    // A view holds one by value and calls ensure() each frame, so the size and
-    // sample count it is built with only matter to a caller that never does.
+    // sampleCount and colorFormat must match the render pass's attachment.
     explicit SpriteRenderer(
         Point logicalSizeToUse = {1.0f, 1.0f},
         int sampleCountToUse = 1,
@@ -116,52 +59,26 @@ public:
 
     ~SpriteRenderer() override;
 
-    // Matches the renderer to the target it is about to draw into: sets the
-    // logical size, and when the sample count differs from the one the
-    // pipelines were compiled for, drops them to be rebuilt on next use. Cheap
-    // when nothing changed, so a view calls it at the top of every render():
-    //
-    //     sprites.ensure(frame.logicalSize(), sampleCount());
-    //     auto pass = frame.beginPass({background});
-    //     sprites.begin(pass);
+    // Call at the top of every render(), before begin().
     void ensure(Point logicalSizeToUse, int sampleCountToUse);
 
-    // Call once per frame with the pass, before any draw call. Joins the pass,
-    // which draws anything still queued when it ends.
+    // Call once per frame, before any draw call.
     void begin(GPU::RenderPass& passToUse);
 
-    // Draws whatever is still queued and leaves the pass early. Optional: the
-    // pass does this itself when it ends. Reach for it only to stop drawing
-    // through this renderer while the pass carries on - and note that beginning
-    // a new pass does not need it, since the old pass drained this renderer on
-    // its way out.
+    // Optional: the pass does this itself when it ends.
     void end();
 
-    // Draws whatever is queued without leaving the pass. What to call before
-    // changing pass state by hand, so the quads issued under the old state are
-    // not drawn under the new one.
+    // Call before changing pass state by hand.
     void flush();
 
-    // The logical space draws are expressed in. Cheap, because it is a uniform
-    // and not anything compiled: a view that resizes sets it again rather than
-    // rebuilding the renderer and recompiling its pipelines.
     void setLogicalSize(Point size);
     Point getLogicalSize() const;
 
-    // Draws the queued quads and then clips the pass, so that what was issued
-    // before the call escapes the clip. Same units as
-    // RenderPass::setScissorRect, which is render-target *pixels*: a caller
-    // working in logical points multiplies by GPUView::backingScale() first.
+    // Render-target pixels: scale logical points by GPUView::backingScale().
     void setScissorRect(const Rect& rectInPixels);
     void clearScissorRect();
 
-    // The whole texture stretched to dst, optionally mirrored. The default tint
-    // is opaque white, i.e. the texture's own colours.
-    //
-    // sampling defaults to Nearest, which is what pixel art and 1:1 blits want.
-    // Pass Linear for anything scaled by an arbitrary factor - a camera frame
-    // fitted to a view, a zoomed photo - or it aliases. Each configuration
-    // costs one extra compiled pipeline, built the first time it is asked for.
+    // Pass Linear sampling for arbitrary scaling, or it aliases.
     void drawTexture(const GPU::Texture& texture,
                      const Rect& dst,
                      bool flipX = false,
@@ -169,21 +86,14 @@ public:
                      const Color& tint = Color::white(),
                      GPU::TextureSampling sampling = {});
 
-    // The src sub-rect (in texels) of the texture stretched to dst.
+    // src is in texels.
     void drawTexture(const GPU::Texture& texture,
                      const Rect& src,
                      const Rect& dst,
                      const Color& tint = Color::white(),
                      GPU::TextureSampling sampling = {});
 
-    // The whole texture mapped onto an arbitrary parallelogram: `origin` is
-    // where the texture's top-left lands, and the two edge vectors are where
-    // its +u and +v axes go, in logical units.
-    //
-    // Every other draw here is a special case of this. It is public because
-    // orientation is not always expressible as a flip: a video track carrying a
-    // 90-degree display rotation needs the u axis to run down the screen, which
-    // no combination of flipX/flipY can produce.
+    // origin is where the texture's top-left lands; the edges are its +u and +v.
     void drawTextureQuad(const GPU::Texture& texture,
                          Point origin,
                          Point edgeX,
@@ -191,7 +101,6 @@ public:
                          const Color& tint = Color::white(),
                          GPU::TextureSampling sampling = {});
 
-    // A temporary would be gone before the queued quad is drawn.
     void drawTexture(const GPU::Texture&&,
                      const Rect&,
                      bool = false,
@@ -210,9 +119,6 @@ public:
                          const Color& = Color::white(),
                          GPU::TextureSampling = {}) = delete;
 
-    // As drawTextureQuad, but the image comes from a video frame's two NV12
-    // planes and is converted to RGB in the shader. `luma` is the full-size
-    // single-channel plane and `chroma` the half-size Cb/Cr one.
     void drawNv12Quad(const GPU::Texture& luma,
                       const GPU::Texture& chroma,
                       const YuvTransform& transform,
@@ -224,16 +130,12 @@ public:
 
     void fillRect(const Rect& rect, const Color& color);
 
-    // An outline drawn inside the rect's edges, `thickness` logical units wide.
+    // Drawn inside the rect's edges.
     void drawRect(const Rect& rect, const Color& color, float thickness = 1.0f);
 
-    // A straight line of the given thickness between two points, any orientation.
     void drawLine(Point a, Point b, const Color& color, float thickness = 1.0f);
 
 private:
-    // The core primitive: a textured parallelogram (origin + the two edge
-    // vectors) sampling the [uv0, uv1] sub-rect, multiplied by tint. Queues it
-    // onto the open run, flushing first when this quad cannot join that run.
     void addQuad(const GPU::Texture& texture,
                  Point origin,
                  Point edgeX,
@@ -245,11 +147,8 @@ private:
                  const Color& tint,
                  GPU::TextureSampling sampling);
 
-    // The pass is closing and this is the last chance to draw. Flushes without
-    // touching the pass's participant list, which it is in the middle of.
     void flushInto(GPU::RenderPass& endingPass) override;
 
-    // Leaves the pass, if still in one.
     void detach();
 
     SpriteShader& programFor(GPU::TextureSampling sampling);
@@ -259,14 +158,9 @@ private:
     int sampleCount = 1;
     GPU::PixelFormat colorFormat = GPU::PixelFormat::BGRA8Unorm;
 
-    // A program per sampling configuration, sprite and NV12, each built on
-    // first use - so an app that never draws video never compiles a YUV shader.
     struct Programs;
     Pimpl<Programs> programs;
 
-    // The open run: the quads queued so far, and what all of them share. The
-    // texture is referred to and not retained, so it has to outlive the flush
-    // (see the class comment).
     Vector<SpriteInstance> instances;
     const GPU::Texture* batchTexture = nullptr;
     GPU::TextureSampling batchSampling {};
