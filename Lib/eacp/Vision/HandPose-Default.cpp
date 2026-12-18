@@ -1,7 +1,5 @@
 #include "HandPoseNative.h"
 
-// Every platform without Vision: no backend, so every detection answers at
-// once with an empty, unsupported result.
 namespace eacp::Vision::Native
 {
 bool isAvailable()
