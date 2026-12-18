@@ -31,10 +31,18 @@ Buffer makeStorage(Device& device, std::int64_t bytes)
                    BufferUsage::Storage};
 }
 
-int sortedLength(int leafCount)
+constexpr int sortedLength(int leafCount)
 {
     return (int) std::bit_ceil((unsigned) std::max(leafCount, 1));
 }
+
+constexpr std::int64_t largestDispatchOver(int leafCount)
+{
+    return std::max<std::int64_t>(nodeCountFor(leafCount) + 1,
+                                  sortedLength(leafCount));
+}
+
+static_assert(largestDispatchOver(maxComputeLeaves) <= 65535 * 64);
 
 int triangleCountOf(const RayTracingTriangles& run)
 {
@@ -213,6 +221,20 @@ bool fitsComputeFallback(std::span<const RayTracingTriangles> runs)
     }
 
     return true;
+}
+
+bool fitsComputeFallback(int instanceCapacity)
+{
+    if (instanceCapacity <= ComputeTopLevel::maxInstances)
+        return true;
+
+    LOG("eacp: a top-level acceleration structure of the ray-query fallback "
+        "holds at most ",
+        ComputeTopLevel::maxInstances,
+        " instances, not ",
+        instanceCapacity,
+        "; this top-level acceleration structure is invalid");
+    return false;
 }
 
 ComputeBvhScratch::ComputeBvhScratch(Device& device, int leafCapacity)

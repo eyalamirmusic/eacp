@@ -88,7 +88,8 @@ ComputeTopLevel* TopLevelAccelerationStructure::computeFallback() const
 
 void TopLevelAccelerationStructure::adoptComputeFallback(Device& device)
 {
-    if (takesComputeFallback(device) && instanceCapacity > 0)
+    if (takesComputeFallback(device) && instanceCapacity > 0
+        && fitsComputeFallback(instanceCapacity))
         fallback = std::make_unique<ComputeTopLevel>(device, instanceCapacity);
 }
 

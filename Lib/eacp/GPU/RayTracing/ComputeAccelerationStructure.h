@@ -19,6 +19,12 @@
 // refit allocates nothing.
 namespace eacp::GPU
 {
+// The most leaves one level of the fallback holds: triangles in a bottom
+// level, instances in a top level. The kernels that build or refit a level
+// are dispatched over at most twice as many threads, in groups of 64, and
+// D3D12 and Vulkan take a 1D dispatch as one row of at most 65535 groups.
+inline constexpr int maxComputeLeaves = 65535 * 32;
+
 // A linear BVH's working buffers, for up to `leafCapacity` leaves.
 struct ComputeBvhScratch
 {
@@ -37,10 +43,7 @@ struct ComputeBvhScratch
 class ComputeBottomLevel
 {
 public:
-    // The most triangles one bottom level of the fallback holds: every kernel
-    // that builds it is dispatched over at most twice as many threads, inside
-    // every backend's 65535 groups of 64.
-    static constexpr int maxTriangles = 1 << 21;
+    static constexpr int maxTriangles = maxComputeLeaves;
 
     ComputeBottomLevel(Device& device, std::span<const RayTracingTriangles> runs);
 
@@ -66,6 +69,8 @@ private:
 class ComputeTopLevel
 {
 public:
+    static constexpr int maxInstances = maxComputeLeaves;
+
     ComputeTopLevel(Device& device, int capacity);
 
     bool isValid() const;
@@ -98,9 +103,11 @@ private:
 };
 
 // Whether a structure made on `device` takes the compute fallback, and the
-// reason a run of geometry cannot, logged, where it cannot.
+// reason a run of geometry or a top level's capacity cannot, logged, where it
+// cannot.
 bool takesComputeFallback(const Device& device);
 bool fitsComputeFallback(std::span<const RayTracingTriangles> runs);
+bool fitsComputeFallback(int instanceCapacity);
 
 // Whether a program prepared with (or without) the fallback traces this
 // structure: both made on the same path. Logs, once per program bind, where

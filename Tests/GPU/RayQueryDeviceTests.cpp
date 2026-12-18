@@ -3,6 +3,7 @@
 
 #include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Logging.h>
+#include <eacp/GPU/RayTracing/ComputeAccelerationStructure.h>
 #include <eacp/TestSupport/GPUBuffers.h>
 
 #include <cmath>
@@ -949,6 +950,39 @@ auto tEveryDevice = test("RayQueryDevice/everyDeviceTracesOnOnePathOrTheOther") 
     check(square.structure.isValid()
           && square.structure.computeFallback() != nullptr);
     check(scene.isValid() && scene.computeFallback() != nullptr);
+};
+
+// A level of the fallback past what its build kernels can dispatch, in one row
+// of 65535 groups on D3D12 and Vulkan, is refused before anything is made.
+auto tOverLimits =
+    test("RayQueryDevice/fallbackRefusesLevelsPastItsDispatchLimit") = []
+{
+    auto& device = Device::shared();
+
+    if (!device.isValid())
+        return;
+
+    auto path = ScopedRayQueryPath {true};
+
+    auto tooMany =
+        TopLevelAccelerationStructure {device, ComputeTopLevel::maxInstances + 1};
+    check(!tooMany.isValid() && tooMany.computeFallback() == nullptr);
+
+    const auto indexCount = (ComputeBottomLevel::maxTriangles + 1) * 3;
+    auto vertices = device.makeBuffer(squareVertices);
+    auto indices = Buffer {device,
+                           nullptr,
+                           (std::int64_t) indexCount * sizeof(std::uint16_t),
+                           BufferUsage::Storage};
+
+    auto run = squareRun(vertices, indices);
+    run.indexCount = indexCount;
+
+    auto tooLarge = BottomLevelAccelerationStructure {device, {run}};
+    check(!tooLarge.isValid() && tooLarge.computeFallback() == nullptr);
+
+    run.indexCount = ComputeBottomLevel::maxTriangles * 3;
+    check(fitsComputeFallback({&run, 1}));
 };
 
 } // namespace RayQueryDeviceTests

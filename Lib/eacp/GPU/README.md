@@ -4816,11 +4816,14 @@ else in the API changes: the same structures, the same builds and refits on a
   the `Uniform<AccelerationStructure>` slot binds the top level's buffer as a
   read-only storage buffer. A shader that traces needs no more bindings than
   its others, well within WebGPU's default limits.
-- **Limits.** A bottom level of the fallback holds at most 2^21 triangles
-  (`ComputeBottomLevel::maxTriangles`; split a larger mesh); its vertex offset
-  and stride must be multiples of four bytes and its index offset a multiple of
-  the index size. Those that do not fit make an invalid structure, with a log
-  line. Traversal is unmeasured at scale: the suite's 6,000 rays over 160
+- **Limits.** A bottom level of the fallback holds at most 65535 x 32
+  triangles (`ComputeBottomLevel::maxTriangles`; split a larger mesh) and a
+  top level at most as many instances (`ComputeTopLevel::maxInstances`): the
+  kernels that build a level dispatch up to two threads per leaf, in groups of
+  64, and D3D12 and Vulkan take a 1D dispatch as one row of at most 65535
+  groups. A bottom level's vertex offset and stride must be multiples of four
+  bytes and its index offset a multiple of the index size. Those that do not
+  fit make an invalid structure, with a log line. Traversal is unmeasured at scale: the suite's 6,000 rays over 160
   instances take under a millisecond either way on an M4 Max and an RTX 5070 Ti,
   too little to rank them; expect hardware to pull ahead on large scenes.
 - **Reads stay in bounds.** FXC flattens a branch and loads both of its sides,
