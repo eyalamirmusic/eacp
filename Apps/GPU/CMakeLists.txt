@@ -32,6 +32,15 @@ eacp_add_demo(Teapot
         ICON "${CMAKE_CURRENT_SOURCE_DIR}/Teapot/Icon.png"
         DESCRIPTION "The Utah teapot, tessellated from its Bezier patches and lit.")
 
+# Hardware ray queries: a shadow ray per pixel against acceleration structures
+# built from the meshes' own vertex buffers. Drawn unshadowed where
+# Device::supportsRayQueries() is false, the web included; --check compares a
+# traced frame against an untraced one.
+eacp_add_demo(RayTracedShadows
+        SOURCES RayTracedShadows/Main.cpp
+        LINKS eacp-gpu eacp-gpu-dxc
+        DESCRIPTION "Shadows traced per pixel by hardware ray queries, from a moving light.")
+
 # The demos that compute, print and exit (CONSOLE) block in their body through
 # the nested pump (NESTED_PUMP), which on the web needs JSPI.
 eacp_add_demo(Compute CONSOLE NESTED_PUMP

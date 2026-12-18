@@ -1479,7 +1479,11 @@ std::string getDialectHeader(const ShaderGraph& graph, Backend backend)
     switch (backend)
     {
         case Backend::Metal:
-            return "#include <metal_stdlib>\nusing namespace metal;\n\n";
+            return graph.usesRayQueries()
+                       ? "#include <metal_stdlib>\n#include <metal_raytracing>\n"
+                         "using namespace metal;\nusing namespace "
+                         "metal::raytracing;\n\n"
+                       : "#include <metal_stdlib>\nusing namespace metal;\n\n";
         case Backend::Vulkan:
             break;
         case Backend::DirectX:
@@ -1488,7 +1492,12 @@ std::string getDialectHeader(const ShaderGraph& graph, Backend backend)
             return getWgslHeader(graph);
     }
 
-    auto header = std::string {"#version 450\n"};
+    // GL_EXT_ray_query is a GLSL 460 extension.
+    auto header =
+        std::string {graph.usesRayQueries() ? "#version 460\n" : "#version 450\n"};
+
+    if (graph.usesRayQueries())
+        header += "#extension GL_EXT_ray_query : require\n";
 
     if (graph.usesHalf())
         header +=

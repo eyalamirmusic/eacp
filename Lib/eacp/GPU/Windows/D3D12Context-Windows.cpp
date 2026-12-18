@@ -1187,6 +1187,40 @@ ID3D12PipelineState* D3D12Shared::getMipShader(int kind)
     return state.get();
 }
 
+ID3D12PipelineState* D3D12Shared::getEmptyKernel()
+{
+    if (emptyKernel != nullptr || device == nullptr
+        || computeRootSignature == nullptr)
+        return emptyKernel.get();
+
+    constexpr auto source = "[numthreads(1, 1, 1)] void computeMain() {}";
+    auto code = winrt::com_ptr<ID3DBlob>();
+    auto errors = winrt::com_ptr<ID3DBlob>();
+
+    if (FAILED(D3DCompile(source,
+                          std::strlen(source),
+                          nullptr,
+                          nullptr,
+                          nullptr,
+                          "computeMain",
+                          "cs_5_0",
+                          D3DCOMPILE_ENABLE_STRICTNESS,
+                          0,
+                          code.put(),
+                          errors.put())))
+        return nullptr;
+
+    D3D12_COMPUTE_PIPELINE_STATE_DESC desc = {};
+    desc.pRootSignature = computeRootSignature.get();
+    desc.CS = {code->GetBufferPointer(), code->GetBufferSize()};
+
+    if (FAILED(device->CreateComputePipelineState(
+            &desc, __uuidof(ID3D12PipelineState), emptyKernel.put_void())))
+        LOG("D3D12Context: the empty kernel failed to build");
+
+    return emptyKernel.get();
+}
+
 winrt::com_ptr<ID3D12Device> D3D12Shared::deviceReference() const
 {
     auto lock = Threads::ScopedLock {referenceLock};
@@ -1215,6 +1249,8 @@ void D3D12Shared::recreateAfterDeviceLoss()
 
     for (auto& state: mipShaders)
         state = nullptr;
+
+    emptyKernel = nullptr;
 
     {
         auto lock = Threads::ScopedLock {referenceLock};

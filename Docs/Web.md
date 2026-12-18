@@ -1453,7 +1453,9 @@ yet been seen green on SwiftShader, so it stays out until it is.
 - **GPU gaps.** No occlusion queries, GPU timestamps, GPU mip generation,
   layered rendering, count-driven indirect draws, border-colour sampling,
   multisampled sampleable depth, storage binds off WebGPU's 256-byte offset
-  grid, or worker-thread `Device`s; every `Device` shares the page's one
+  grid, ray queries (`Device::supportsRayQueries()` is false and a program
+  that traces is refused at `prepare()`), or worker-thread `Device`s; every
+  `Device` shares the page's one
   device and queue. A canvas's `copyDrawable` works only with `setReadableDrawable`,
   and there is no `Buffer::readAsync` for an app without the nested pump.
 - **Roadmap.** In rough order: CSS cursors, downloads (the save chooser),

@@ -197,6 +197,11 @@ public:
                    bool comparison,
                    const Sampler& sampler) override;
 
+    void onAccelerationStructure(
+        const char*,
+        AccelerationStructure& handle,
+        const TopLevelAccelerationStructure* structure) override;
+
 private:
     ComputePass& pass;
 };
@@ -414,6 +419,15 @@ void ComputeBindVisitor::onSampler(const char* name,
         pass.setSampler(sampler, handle.slot);
 }
 
+void ComputeBindVisitor::onAccelerationStructure(
+    const char*,
+    AccelerationStructure& handle,
+    const TopLevelAccelerationStructure* structure)
+{
+    if (structure != nullptr)
+        pass.setAccelerationStructure(*structure, handle.slot);
+}
+
 bool fitsStorageTexture(const Device& device,
                         TextureAccess access,
                         TextureFormat format)
@@ -543,7 +557,21 @@ bool ComputeProgram::fitsDevice(Device& device) const
         return false;
     }
 
+    // And for a ray query on a device with no ray tracing: there is nothing
+    // the kernel could be compiled to, and on WebGPU no source at all.
+    if (!fitsRayQueries(device))
+    {
+        reportUnsupportedRayQueries();
+        return false;
+    }
+
     return true;
+}
+
+bool ComputeProgram::fitsRayQueries(const Device& device) const
+{
+    return !device.isValid() || !graph().usesRayQueries()
+           || device.supportsRayQueries();
 }
 
 bool ComputeProgram::fitsThreadgroupMemory(const Device& device) const
@@ -683,6 +711,17 @@ void ComputeProgram::reportUnsupportedShaderFloat16() const
         "HalfInputBuffer/HalfOutputBuffer) and Device::supportsShaderFloat16 "
         "answers no, so no pipeline was built for it. Ask that query first, "
         "and where it answers no build the Float kernel instead.");
+}
+
+void ComputeProgram::reportUnsupportedRayQueries() const
+{
+    LOG("eacp: ",
+        graph().shaderName().empty() ? std::string {"this kernel"}
+                                     : graph().shaderName(),
+        " traces rays with a ray query and Device::supportsRayQueries answers "
+        "no (WebGPU never has ray queries), so no pipeline was built for it. "
+        "Ask that query first, and where it answers no build a kernel that "
+        "does not trace.");
 }
 
 void ComputeProgram::reportThreadgroupMemoryOverBudget(const Device& device) const

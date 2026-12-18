@@ -77,6 +77,44 @@ struct PrecompiledSpirvStage
     VkShaderModule* module;
     int textureBindingBase;
 };
+
+bool tracesRays(const ShaderSource& source)
+{
+    return source.usesRayQueries || Spirv::declaresRayQueries(source.source);
+}
+
+// The device's target, or for a source that traces the lowest at or above
+// SPIR-V 1.4, which on a device with ray queries is the device's own.
+Spirv::Target spirvTargetFor(const ShaderSource& source)
+{
+    const auto target = getVulkanShared().getSpirvTarget();
+    return tracesRays(source) ? Spirv::targetForRayQueries(target) : target;
+}
+
+// The storage-buffer slots whose binding a module declares an acceleration
+// structure at: a kernel's slots sit at vulkanComputeBufferBinding, a render
+// stage's at vulkanBufferBinding.
+std::uint32_t accelerationStructureSlotsOf(const Vector<std::uint32_t>& words,
+                                           Spirv::Stage stage)
+{
+    const auto isCompute = stage == Spirv::Stage::Compute;
+    const auto slotCount = isCompute ? maxComputeBufferSlots : maxBufferSlots;
+    auto slots = std::uint32_t {0};
+
+    for (auto binding: spirvAccelerationStructureBindings(words))
+    {
+        for (auto slot = 0; slot < slotCount; ++slot)
+        {
+            const auto slotBinding = isCompute ? vulkanComputeBufferBinding(slot)
+                                               : vulkanBufferBinding(slot);
+
+            if (slotBinding == binding)
+                slots |= 1u << slot;
+        }
+    }
+
+    return slots;
+}
 } // namespace
 
 struct ShaderLibrary::Native
@@ -100,7 +138,18 @@ struct ShaderLibrary::Native
             return;
         }
 
+        // A module with a ray query is one this device cannot take at all.
+        if (tracesRays(source) && !getVulkanShared().supportsRayQueries())
+        {
+            messages.add(CompilationMessageType::Error,
+                         "the shader traces rays and " + device.name()
+                             + " has no ray queries "
+                               "(Device::supportsRayQueries() is false)");
+            return;
+        }
+
         context = &getVulkanContext(device);
+        target = spirvTargetFor(source);
 
         if (loadPrecompiled(source))
             return;
@@ -187,7 +236,6 @@ struct ShaderLibrary::Native
     bool loadPrecompiled(const ShaderSource& source)
     {
         const auto key = Precompiled::keyFor(source);
-        const auto target = getVulkanShared().getSpirvTarget();
         const auto stages = precompiledStages(source);
 
         auto modules = Vector<Vector<std::uint32_t>> {};
@@ -217,8 +265,10 @@ struct ShaderLibrary::Native
         {
             const auto& stage = stages[index];
 
-            if (installStage(
-                    modules[index], *stage.module, stage.textureBindingBase))
+            if (installStage(modules[index],
+                             stage.stage,
+                             *stage.module,
+                             stage.textureBindingBase))
                 continue;
 
             destroyUnusedModules();
@@ -239,8 +289,7 @@ struct ShaderLibrary::Native
                       int textureBindingBase,
                       CompilationInfo& messages)
     {
-        const auto result =
-            Spirv::compileGlsl(stage, source, getVulkanShared().getSpirvTarget());
+        const auto result = Spirv::compileGlsl(stage, source, target);
         compiler = glslangCompilerName;
 
         const auto shaderStage = shaderStageOf(stage);
@@ -256,13 +305,14 @@ struct ShaderLibrary::Native
             return;
         }
 
-        if (!installStage(result.words, module, textureBindingBase))
+        if (!installStage(result.words, stage, module, textureBindingBase))
             messages.add(CompilationMessageType::Error,
                          "vkCreateShaderModule refused the SPIR-V glslang compiled",
                          shaderStage);
     }
 
     bool installStage(const Vector<std::uint32_t>& words,
+                      Spirv::Stage stage,
                       VkShaderModule& module,
                       int textureBindingBase)
     {
@@ -274,11 +324,14 @@ struct ShaderLibrary::Native
         // The module rather than the graph: the layout has to describe the
         // SPIR-V the driver is given.
         program.textures.merge(spirvTextureBindings(words, textureBindingBase));
+        program.accelerationStructureSlots |=
+            accelerationStructureSlotsOf(words, stage);
         getVulkanShared().fillPlaceholders(program.textures);
         return true;
     }
 
     VulkanContext* context = nullptr;
+    Spirv::Target target = Spirv::Target::vulkan13Spirv16;
     VulkanShaderProgram program;
     bool precompiled = false;
     std::string_view compiler;

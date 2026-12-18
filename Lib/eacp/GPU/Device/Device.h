@@ -295,6 +295,17 @@ public:
     // invalid Device answers false.
     bool supportsOcclusionQueries() const;
 
+    // Whether acceleration structures can be built and a shader's inline ray
+    // query traces them (RayTracing/AccelerationStructure.h,
+    // Codegen/RayQuery.h), in a kernel and in a render stage alike. On Metal
+    // where the device supports ray tracing from compute and render; on D3D12
+    // at ray-tracing tier 1.1 and Shader Model 6.5 (a ray-query shader is
+    // compiled by DXC, Dxc.h); on Vulkan where the device has
+    // VK_KHR_acceleration_structure and VK_KHR_ray_query, which are then
+    // enabled. False on WebGPU, which has no ray tracing, and on an invalid
+    // Device.
+    bool supportsRayQueries() const;
+
     // Whether OcclusionMode::SampleCount is an exact count of the samples that
     // passed, rather than only zero or not zero. True on Metal and D3D12; on
     // Vulkan where the device has occlusionQueryPrecise, which is enabled

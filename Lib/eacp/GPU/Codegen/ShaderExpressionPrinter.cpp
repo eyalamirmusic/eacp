@@ -253,7 +253,7 @@ std::string ExprPrinter::printArguments(const Expr& expr, ValueType wide) const
 
 std::string ExprPrinter::print(int node) const
 {
-    static constexpr auto printers = Array<ExpressionPrintEntry, 31> {
+    static constexpr auto printers = Array<ExpressionPrintEntry, 33> {
         {ExprKind::Input, &ExprPrinter::printInput},
         {ExprKind::Varying, &ExprPrinter::printVarying},
         {ExprKind::Uniform, &ExprPrinter::printUniform},
@@ -285,6 +285,8 @@ std::string ExprPrinter::print(int node) const
         {ExprKind::MatrixColumn, &ExprPrinter::printMatrixColumn},
         {ExprKind::Override, &ExprPrinter::printOverride},
         {ExprKind::FunctionCall, &ExprPrinter::printFunctionCall},
+        {ExprKind::AccelerationStructure, &ExprPrinter::printAccelerationStructure},
+        {ExprKind::RayQueryField, &ExprPrinter::printRayQueryField},
     };
 
     const auto& expr = graph.expr(node);

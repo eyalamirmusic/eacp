@@ -21,7 +21,9 @@ std::string emitGlsl(const ShaderGraph& graph);
 
 // WGSL for WebGPU: one module holding both render entry points, or the kernel.
 // Every resource is in @group(0) at the bindings ShaderBindings.h names, one
-// declaration to a line, so a runtime can build its layout from the text.
+// declaration to a line, so a runtime can build its layout from the text. A
+// shader that traces rays (RayQuery.h) has no WGSL: what comes back is a
+// comment saying so.
 std::string emitWgsl(const ShaderGraph& graph);
 
 // Whether a stage's expressions read a uniform at all - the same answer the

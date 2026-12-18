@@ -210,6 +210,13 @@ public:
     // compute root signature, at texture slots 0 and 1; built on first use.
     ID3D12PipelineState* getMipShader(int kind);
 
+    // A one-thread kernel that does nothing, against the compute root
+    // signature: what an acceleration structure build is followed by, since
+    // NVIDIA's driver (RTX 5070 Ti, 2026) leaves a build recorded on a list
+    // unfinished for a draw that follows it - barriers notwithstanding - until
+    // a dispatch or the end of the list. See AccelerationStructure-Windows.cpp.
+    ID3D12PipelineState* getEmptyKernel();
+
     ID3D12RootSignature* getRenderRootSignature() const
     {
         return renderRootSignature.get();
@@ -266,6 +273,7 @@ private:
         drawSignatures;
     DepthResolveShader depthResolveShaders[2];
     winrt::com_ptr<ID3D12PipelineState> mipShaders[3];
+    winrt::com_ptr<ID3D12PipelineState> emptyKernel;
 
     std::uint64_t generation = 1;
     mutable Threads::Mutex referenceLock;

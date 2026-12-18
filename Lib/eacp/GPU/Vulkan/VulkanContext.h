@@ -313,6 +313,23 @@ public:
     // enabled wherever the device offers it.
     bool supportsSampleRateShading() const;
 
+    // Acceleration structures and inline ray queries: VK_KHR_acceleration_structure,
+    // VK_KHR_ray_query and VK_KHR_deferred_host_operations with the
+    // accelerationStructure, rayQuery and bufferDeviceAddress features, on a
+    // device that takes SPIR-V 1.4 - the core floor, or VK_KHR_spirv_1_4 below
+    // it, where buffer addresses are VK_KHR_buffer_device_address's and
+    // VK_EXT_descriptor_indexing comes too. Enabled wherever all of it is
+    // offered, and never a reason to refuse a device.
+    bool supportsRayQueries() const { return rayQueriesSupported; }
+
+    // What a build's scratch address is rounded to; zero without ray queries.
+    VkDeviceSize getScratchAlignment() const { return scratchAlignment; }
+
+    // What every buffer a build may read is created with on top of its own
+    // usage: a device address and acceleration-structure build input, where
+    // ray queries are on, and nothing otherwise.
+    VkBufferUsageFlags getBuildInputUsage() const;
+
     // Null before the device came up.
     VkSampler getSampler(const TextureSampling& sampling) const;
 
@@ -356,6 +373,8 @@ private:
     bool indirectCountSupported = false;
     bool layeredRenderingSupported = false;
     bool shaderFloat16Supported = false;
+    bool rayQueriesSupported = false;
+    VkDeviceSize scratchAlignment = 0;
 
     VkPipelineCache pipelineCache = VK_NULL_HANDLE;
 

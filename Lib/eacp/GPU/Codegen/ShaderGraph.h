@@ -93,10 +93,20 @@ enum class ExprKind
     // whose subscript is a row, subscripts its transpose.
     Override, // a pipeline-overridable constant, WGSL's override; index = its
     // id (ShaderGraph::overrideConstant). A scalar the pipeline supplies.
-    FunctionCall // a call of a function the shader declares (ShaderGraph::
+    FunctionCall, // a call of a function the shader declares (ShaderGraph::
     // beginFunction); index = the function, args = the arguments in order, a
     // struct one being its Construct. A value read where it is printed when the
     // function may be; otherwise the value of a Call statement, which names it.
+    AccelerationStructure, // the top-level acceleration structure bound at
+    // storage slot `index` (RayQuery.h). Not a value anything computes with:
+    // a RayQuery statement's operand alone, there so every walk that asks which
+    // storage slots a stage reaches finds it among the stage's nodes.
+    RayQueryField // one field of ray query `index`'s committed hit, or of the
+    // candidate its candidate loop is deciding: member = the RayQueryField,
+    // text = "committed" or "candidate". Impure like a VarRead - its value is
+    // the query's state where it is printed - and read only by the Declare
+    // that captures it right after the RayQuery statement, or at the top of
+    // the candidate body, so the rest of the graph sees an ordinary variable.
 };
 
 // The values a stage is handed rather than computes. The first six belong to a
@@ -522,11 +532,48 @@ enum class StatementKind
     // all of them can print, and it is the shape a caller wants anyway - the
     // old value is a slot reserved for this thread, which is what the whole
     // operation is usually for.
-    Call // vN = function(args...), declaring vN, or function(args...) alone:
+    Call, // vN = function(args...), declaring vN, or function(args...) alone:
     // value = the FunctionCall node, slot = the variable its result lands in,
     // -1 where it has none. In the graph withFunctionsInlined makes for the CPU
     // executor it is the call's body instead: body = the block, run as a
     // function's - a Return in it leaves that block alone - and value -1.
+    RayQuery, // an inline ray query traced to its end (RayQuery.h): slot = the
+    // query (ShaderGraph::rayQuery), stride = its AccelerationStructure node,
+    // value / index = the ray's origin and direction, indexY / layer = tMin and
+    // tMax, compare = the instance mask, body = the candidate block run for
+    // each non-opaque candidate triangle, -1 where the query has none. The
+    // query's object is declared here and its committed hit read afterwards
+    // through RayQueryField nodes.
+    RayQueryCommit // commits the candidate the candidate block is deciding:
+    // slot = the query. Only inside that query's candidate block.
+};
+
+// What one RayQueryField node reads. Hit is the committed hit's alone; a
+// candidate is a triangle by construction.
+enum class RayQueryField
+{
+    Hit,
+    Distance,
+    Barycentrics,
+    PrimitiveIndex,
+    GeometryIndex,
+    InstanceId,
+    FrontFace
+};
+
+ValueType rayQueryFieldType(RayQueryField field);
+
+// One inline ray query: the storage slot of the acceleration structure it
+// traces, the two options every backend spells as flags, and whether it has a
+// candidate loop - without one every triangle is forced opaque, with one the
+// geometry's own opacity decides which triangles reach it.
+struct RayQueryDeclaration
+{
+    int accelerationStructure = -1;
+    bool acceptFirstHit = false;
+    bool cullBackFaces = false;
+    bool hasCandidates = false;
+    int candidateBlock = -1;
 };
 
 // One statement. Which fields carry meaning depends on the kind above; the
@@ -557,7 +604,9 @@ struct Statement
     // follow this one
     GroupReduction reduction = GroupReduction::Sum; // GroupReduce: which fold
     ReductionScope scope = ReductionScope::Group; // GroupReduce: over how many
-    int stride = -1; // SimdMatrixLoad / SimdMatrixStore: the patch's row stride
+    int stride = -1; // SimdMatrixLoad / SimdMatrixStore: the patch's row stride;
+    // RayQuery: the AccelerationStructure node, its other operands spread over
+    // value, index, indexY, layer and compare (StatementKind::RayQuery)
     int left = -1; // SimdMatrixMultiplyAdd: the left operand's fragment
     int right = -1; // SimdMatrixMultiplyAdd: the right operand's fragment
     MemorySpace memory = MemorySpace::Shared; // which address space a
@@ -575,13 +624,17 @@ struct Statement
 
 // What a block is the body of, for the statements only some may hold: a jump
 // out of a loop needs a loop body, break-if a continuing block, and a switch's
-// clause list holds Case statements alone.
+// clause list holds Case statements alone. A ray query's candidate block is
+// the body of the traversal loop each dialect prints, so a break or continue
+// in it would leave that loop rather than the user's: it holds a commit, and
+// no jump.
 enum class BlockRole
 {
     Plain,
     LoopBody,
     Continuing,
-    Cases
+    Cases,
+    RayQueryCandidates
 };
 
 // A run of statements, held by index so a nested body is an int on the
@@ -1272,6 +1325,48 @@ public:
     void addSimdMatrixMultiplyAdd(int accumulator, int left, int right);
     int addSimdGroupIndex();
 
+    // Hardware ray queries (RayQuery.h). An acceleration structure takes a
+    // storage-buffer slot - the same counter, and the binding an input buffer
+    // at that slot would get - marked so each dialect declares the structure
+    // rather than a buffer; addAccelerationStructureNode is the operand a
+    // query traces it through.
+    //
+    // A query is recorded in three steps, because its candidate block reads
+    // the query before the statement exists: declareRayQuery names it, the
+    // candidate block (when it has one) is recorded between
+    // beginRayQueryCandidates and endRayQueryCandidates, reading the candidate
+    // through addRayQueryField and committing it with addRayQueryCommit, and
+    // addRayQuery records the statement. Its committed fields are read after
+    // that. Traced in a stage's body or a kernel's, never inside a function.
+    int addAccelerationStructure();
+    bool isAccelerationStructure(int slot) const;
+    int addAccelerationStructureNode(int slot);
+
+    int declareRayQuery(const RayQueryDeclaration& declaration);
+    int beginRayQueryCandidates(int query);
+    void endRayQueryCandidates();
+    int addRayQueryField(int query, RayQueryField field, bool candidate);
+    void addRayQueryCommit(int query);
+
+    struct RayOperands
+    {
+        int origin = -1;
+        int direction = -1;
+        int tMin = -1;
+        int tMax = -1;
+        int mask = -1;
+    };
+
+    void addRayQuery(int query, const RayOperands& ray);
+
+    const RayQueryDeclaration& rayQuery(int query) const;
+    int rayQueryCount() const;
+
+    // Whether the shader traces a ray or declares an acceleration structure:
+    // what sets ShaderSource::usesRayQueries, and what a device without ray
+    // queries, WebGPU and the CPU executor refuse.
+    bool usesRayQueries() const;
+
     constexpr void setPosition(int node) { positionNode = node; }
     void setFragment(int node) { setFragmentOutput(0, node, ValueType::Float4); }
 
@@ -1521,6 +1616,7 @@ private:
     int addVariableSlot(ValueType type);
     int clampedIndex(int index, int size);
     BlockRole innermostJumpTarget() const;
+    bool isBlockOpen(int block) const;
     bool isInsideContinuing() const;
     bool areValidLabels(int selector, int cases) const;
     int addTextureSlot(TextureSampling sampling,
@@ -1584,6 +1680,8 @@ private:
     Vector<std::string> textureNames;
     Vector<BufferAccess> storageSlots;
     Vector<ValueType> storageElements; // parallel to storageSlots
+    Vector<char> accelerationSlots; // parallel to storageSlots
+    Vector<RayQueryDeclaration> rayQueryList;
     Vector<Store> storeList;
     Vector<TextureStore> textureStoreList;
     Vector<TextureSampling> textureSamplings;

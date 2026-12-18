@@ -312,6 +312,12 @@ public:
     // fit, as it does an f16 one.
     bool fitsSampleRateShading(const Device& device) const;
 
+    // Whether the device traces this shader's rays, if it traces any
+    // (RayQuery.h): Device::supportsRayQueries answers, and on WebGPU it is
+    // always no. prepare() refuses one that does not fit, as it does an f16
+    // one, naming the shader in the log.
+    bool fitsRayQueries(const Device& device) const;
+
     const RenderPipeline& pipeline() const;
 
     // Whether prepare() loaded the shader from a blob compiled at build time

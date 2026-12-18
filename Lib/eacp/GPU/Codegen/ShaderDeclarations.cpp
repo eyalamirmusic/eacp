@@ -625,9 +625,14 @@ std::string formatGlslBufferBlock(BufferAccess access,
         access, getGlslBufferElement(access, elementType), slot, binding);
 }
 
+// An acceleration structure takes a buffer slot's binding with a type of its
+// own: the index, register or binding an input buffer at that slot would get.
 std::string
     getMetalSlotBufferType(const ShaderGraph& graph, BufferAccess access, int slot)
 {
+    if (graph.isAccelerationStructure(slot))
+        return "instance_acceleration_structure";
+
     if (graph.storageStructType(slot) >= 0)
         return getMetalStructBufferType(graph, access, slot);
 
@@ -637,6 +642,9 @@ std::string
 std::string
     getHlslSlotBufferType(const ShaderGraph& graph, BufferAccess access, int slot)
 {
+    if (graph.isAccelerationStructure(slot))
+        return "RaytracingAccelerationStructure";
+
     if (graph.storageStructType(slot) >= 0)
         return std::string(getHlslStructBufferType(access));
 
@@ -648,6 +656,13 @@ std::string formatGlslSlotBufferBlock(const ShaderGraph& graph,
                                       int slot,
                                       int binding)
 {
+    if (graph.isAccelerationStructure(slot))
+        return Strings::format(
+            "layout(set = 0, binding = {}) uniform accelerationStructureEXT "
+            "buffer{};\n",
+            binding,
+            slot);
+
     auto structId = graph.storageStructType(slot);
 
     if (structId >= 0)

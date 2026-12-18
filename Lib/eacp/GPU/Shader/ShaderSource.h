@@ -107,5 +107,11 @@ struct ShaderSource
     std::string computeEntry; // empty unless this is a compute source
     ThreadGroupShape threadGroup;
     bool hasPipelineConstants = false;
+
+    // The source traces rays with an inline ray query (Codegen/RayQuery.h):
+    // D3D12 compiles it with DXC at Shader Model 6.5 and never with FXC, and
+    // Vulkan compiles its GLSL to SPIR-V 1.4. The emitters set it; a
+    // hand-written source that declares a ray query sets it too.
+    bool usesRayQueries = false;
 };
 } // namespace eacp::GPU

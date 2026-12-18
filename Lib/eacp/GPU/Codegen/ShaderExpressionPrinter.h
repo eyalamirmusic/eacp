@@ -70,6 +70,8 @@ private:
     std::string printMatrixColumn(const Expr& expr) const;
     std::string printOverride(const Expr& expr) const;
     std::string printFunctionCall(const Expr& expr) const;
+    std::string printAccelerationStructure(const Expr& expr) const;
+    std::string printRayQueryField(const Expr& expr) const;
     std::string printSample(const Expr& expr) const;
     std::string printPlainSample(const Expr& expr,
                                  const std::string& name,

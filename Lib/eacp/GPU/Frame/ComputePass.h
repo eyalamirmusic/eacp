@@ -3,6 +3,7 @@
 #include "../Common.h"
 
 #include "../Buffer/Buffer.h"
+#include "../RayTracing/AccelerationStructure.h"
 #include "../Shader/ShaderSource.h"
 #include "../Texture/Texture.h"
 
@@ -91,6 +92,13 @@ public:
     // invalid range binds nothing either.
     void setInputBuffer(const BufferRange& range, int slot);
     void setOutputBuffer(const BufferRange& range, int slot);
+
+    // The scene a kernel's ray query traces, on the storage-buffer slot space:
+    // a Uniform<AccelerationStructure> takes the slot an input buffer would.
+    // Metal marks every bottom-level structure it references resident for the
+    // pass. An invalid or unbuilt structure binds nothing.
+    void setAccelerationStructure(const TopLevelAccelerationStructure& structure,
+                                  int slot);
 
     // The texture siblings, on a slot space of their own: a texture the kernel
     // samples or fetches, and one it writes. sampling is the configuration the

@@ -74,6 +74,7 @@ struct ComputePipeline::Native
             return;
 
         state.textures = program->textures;
+        state.accelerationStructureSlots = program->accelerationStructureSlots;
 
         if (!chooseLayouts())
             return;
@@ -107,7 +108,7 @@ struct ComputePipeline::Native
 
     bool chooseLayouts()
     {
-        if (!state.textures.any())
+        if (!state.textures.any() && state.accelerationStructureSlots == 0)
         {
             const auto& shared = getVulkanShared().getComputeLayouts();
 
@@ -119,8 +120,10 @@ struct ComputePipeline::Native
             return true;
         }
 
-        const auto layouts = makeComputeLayouts(
-            context->getDevice(), vulkanComputeBufferSlots(), state.textures);
+        const auto layouts = makeComputeLayouts(context->getDevice(),
+                                                vulkanComputeBufferSlots(),
+                                                state.textures,
+                                                state.accelerationStructureSlots);
 
         if (!layouts.isValid())
             return false;

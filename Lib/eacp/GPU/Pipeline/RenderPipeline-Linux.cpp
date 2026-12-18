@@ -520,11 +520,6 @@ struct RenderPipeline::Native
             return;
         }
 
-        const auto& layouts = getVulkanShared().getRenderLayouts();
-
-        if (!layouts.isValid())
-            return;
-
         auto* program =
             static_cast<VulkanShaderProgram*>(descriptor.library->nativeLibrary());
 
@@ -534,18 +529,60 @@ struct RenderPipeline::Native
             return;
 
         state.textures = program->textures;
+        state.accelerationStructureSlots = program->accelerationStructureSlots;
+
+        const auto layouts = chooseLayouts();
+
+        if (!layouts.isValid())
+            return;
+
         build(*program, layouts, descriptor);
+
+        if (state.pipeline == VK_NULL_HANDLE)
+            releaseLayouts();
     }
 
     // Deferred: a command buffer that bound this pipeline may still be in flight.
     ~Native()
     {
-        if (context == nullptr || state.pipeline == VK_NULL_HANDLE)
+        if (context == nullptr)
+            return;
+
+        if (state.pipeline != VK_NULL_HANDLE)
+            context->deferRelease(
+                [device = context->getDevice(), pipeline = state.pipeline]
+                { vkDestroyPipeline(device, pipeline, nullptr); });
+
+        releaseLayouts();
+    }
+
+    // The shared layout, or one of the pipeline's own where a stage declares
+    // an acceleration structure, whose slots take that descriptor type.
+    PipelineLayouts chooseLayouts()
+    {
+        if (state.accelerationStructureSlots == 0)
+            return getVulkanShared().getRenderLayouts();
+
+        ownedLayouts = makeRenderLayouts(context->getDevice(),
+                                         state.accelerationStructureSlots);
+
+        return ownedLayouts;
+    }
+
+    // Deferred: a recording still in flight may have bound this layout.
+    void releaseLayouts()
+    {
+        if (!ownedLayouts.isValid())
             return;
 
         context->deferRelease(
-            [device = context->getDevice(), pipeline = state.pipeline]
-            { vkDestroyPipeline(device, pipeline, nullptr); });
+            [device = context->getDevice(), layouts = ownedLayouts]
+            {
+                vkDestroyPipelineLayout(device, layouts.pipelineLayout, nullptr);
+                vkDestroyDescriptorSetLayout(device, layouts.setLayout, nullptr);
+            });
+
+        ownedLayouts = {};
     }
 
     void build(const VulkanShaderProgram& program,
@@ -691,6 +728,7 @@ struct RenderPipeline::Native
     }
 
     VulkanContext* context = nullptr;
+    PipelineLayouts ownedLayouts;
     PrimitiveTopology topology = PrimitiveTopology::Triangles;
     CullMode cullMode = CullMode::None;
     Winding frontFace = Winding::CounterClockwise;

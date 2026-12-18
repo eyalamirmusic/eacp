@@ -27,6 +27,36 @@ inline constexpr std::string_view vertexProfile = "vs_6_0";
 inline constexpr std::string_view pixelProfile = "ps_6_0";
 inline constexpr std::string_view computeProfile = "cs_6_0";
 
+// What a source that traces rays compiles at instead: inline RayQuery is
+// Shader Model 6.5, and FXC has no Shader Model 6 at all.
+inline constexpr std::string_view rayQueryVertexProfile = "vs_6_5";
+inline constexpr std::string_view rayQueryPixelProfile = "ps_6_5";
+inline constexpr std::string_view rayQueryComputeProfile = "cs_6_5";
+
+// Whether HLSL declares a ray query, for the paths that have the text and not
+// ShaderSource::usesRayQueries: the build's precompiler and a hand-written
+// source that left the flag unset.
+inline bool declaresRayQuery(std::string_view hlsl)
+{
+    return hlsl.find("RayQuery<") != std::string_view::npos;
+}
+
+// The profile `stage` compiles at, Shader Model 6.5 for a ray query.
+inline std::string_view profileFor(ShaderStage stage, bool rayQueries)
+{
+    switch (stage)
+    {
+        case ShaderStage::Vertex:
+            return rayQueries ? rayQueryVertexProfile : vertexProfile;
+        case ShaderStage::Fragment:
+            return rayQueries ? rayQueryPixelProfile : pixelProfile;
+        case ShaderStage::Compute:
+            break;
+    }
+
+    return rayQueries ? rayQueryComputeProfile : computeProfile;
+}
+
 class Compiler
 {
 public:

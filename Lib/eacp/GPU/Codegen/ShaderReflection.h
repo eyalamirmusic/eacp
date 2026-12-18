@@ -40,15 +40,21 @@ enum class BindingKind : std::uint8_t
     Texture,
     StorageTexture,
     Sampler,
-    ComparisonSampler
+    ComparisonSampler,
+
+    // A ray query's scene (RayQuery.h), at its storage-buffer slot: bound with
+    // setAccelerationStructure, at the native binding an input buffer there
+    // would take.
+    AccelerationStructure
 };
 
 std::string_view bindingKindName(BindingKind kind);
 
 struct ShaderBinding
 {
-    // Buffers bind at their buffer slot, textures and samplers at a slot of
-    // the texture counter they share, the uniform block at 0.
+    // Buffers and acceleration structures bind at their buffer slot, textures
+    // and samplers at a slot of the texture counter they share, the uniform
+    // block at 0.
     bool isTextureSlot() const;
 
     BindingKind kind = BindingKind::UniformBlock;
@@ -195,9 +201,11 @@ struct ShaderReflection
     int threadgroupMemoryBytes = 0;
 
     // What a device is asked before the shader is prepared on it:
-    // Device::supportsShaderFloat16 and Device::supportsSampleRateShading.
+    // Device::supportsShaderFloat16, Device::supportsSampleRateShading and
+    // Device::supportsRayQueries.
     bool usesHalf = false;
     bool usesSampleRateShading = false;
+    bool usesRayQueries = false;
 };
 
 ShaderReflection reflectShader(const ShaderGraph& graph);

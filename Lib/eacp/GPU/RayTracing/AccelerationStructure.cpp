@@ -1,0 +1,206 @@
+#include "AccelerationStructure.h"
+
+#include <eacp/Core/Utils/Logging.h>
+
+#include <algorithm>
+
+// The members every backend answers the same way, on top of the per-backend
+// constructors and native handles.
+
+namespace eacp::GPU
+{
+namespace
+{
+std::int64_t indexBytes(IndexFormat format)
+{
+    return format == IndexFormat::UInt16 ? 2 : 4;
+}
+
+bool fitsBuffers(const RayTracingTriangles& run)
+{
+    if (!run.vertices.isValid() || run.vertexCount < 3 || run.vertexStride < 12)
+        return false;
+
+    auto vertexBytes = (std::int64_t) (run.vertexCount - 1) * run.vertexStride + 12;
+
+    if (vertexBytes > run.vertices.bytes)
+        return false;
+
+    if (!run.indices.isValid())
+        return run.vertexCount % 3 == 0;
+
+    return run.indexCount >= 3 && run.indexCount % 3 == 0
+           && run.indexCount * indexBytes(run.indexFormat) <= run.indices.bytes;
+}
+
+bool sameGeometry(const TopLevelAccelerationStructure& structure,
+                  std::span<const AccelerationStructureInstance> instances)
+{
+    if ((int) instances.size() != structure.size())
+        return false;
+
+    auto referenced = structure.referencedStructures();
+
+    return std::ranges::all_of(instances,
+                               [&](const auto& instance)
+                               {
+                                   return std::ranges::find(referenced,
+                                                            instance.geometry)
+                                          != referenced.end();
+                               });
+}
+} // namespace
+
+bool isValidGeometry(std::span<const RayTracingTriangles> geometry)
+{
+    return !geometry.empty() && std::ranges::all_of(geometry, fitsBuffers);
+}
+
+std::span<const RayTracingTriangles>
+    BottomLevelAccelerationStructure::geometry() const
+{
+    return {runs.data(), (std::size_t) runs.size()};
+}
+
+bool BottomLevelAccelerationStructure::isBuilt() const
+{
+    return built;
+}
+
+AccelerationStructureUsage BottomLevelAccelerationStructure::usage() const
+{
+    return structureUsage;
+}
+
+void BottomLevelAccelerationStructure::markBuilt()
+{
+    built = true;
+}
+
+bool TopLevelAccelerationStructure::isBuilt() const
+{
+    return built;
+}
+
+AccelerationStructureUsage TopLevelAccelerationStructure::usage() const
+{
+    return structureUsage;
+}
+
+int TopLevelAccelerationStructure::capacity() const
+{
+    return isValid() ? instanceCapacity : 0;
+}
+
+int TopLevelAccelerationStructure::size() const
+{
+    return instanceCount;
+}
+
+std::span<const BottomLevelAccelerationStructure* const>
+    TopLevelAccelerationStructure::referencedStructures() const
+{
+    return {referenced.data(), (std::size_t) referenced.size()};
+}
+
+void TopLevelAccelerationStructure::noteBuild(
+    std::span<const AccelerationStructureInstance> instances, bool refit)
+{
+    instanceCount = (int) instances.size();
+    built = true;
+
+    if (refit)
+        return;
+
+    referenced.clear();
+
+    for (const auto& instance: instances)
+    {
+        if (std::ranges::find(referenced, instance.geometry) == referenced.end())
+            referenced.add(instance.geometry);
+    }
+}
+
+bool canBuild(const BottomLevelAccelerationStructure& structure)
+{
+    if (!structure.isValid())
+    {
+        LOG("eacp: build of an invalid bottom-level acceleration structure "
+            "ignored");
+        return false;
+    }
+
+    return true;
+}
+
+bool canRefit(const BottomLevelAccelerationStructure& structure)
+{
+    if (!canBuild(structure))
+        return false;
+
+    if (structure.usage() != AccelerationStructureUsage::Refittable
+        || !structure.isBuilt())
+    {
+        LOG("eacp: refit of a bottom-level acceleration structure that is not "
+            "Refittable or not yet built ignored; build it instead");
+        return false;
+    }
+
+    return true;
+}
+
+bool canBuild(const TopLevelAccelerationStructure& structure,
+              std::span<const AccelerationStructureInstance> instances)
+{
+    if (!structure.isValid())
+    {
+        LOG("eacp: build of an invalid top-level acceleration structure "
+            "ignored");
+        return false;
+    }
+
+    if ((int) instances.size() > structure.capacity())
+    {
+        LOG("eacp: ",
+            instances.size(),
+            " instances do not fit a top-level acceleration structure of ",
+            structure.capacity(),
+            "; build ignored");
+        return false;
+    }
+
+    auto unbuilt = [](const AccelerationStructureInstance& instance)
+    {
+        return instance.geometry == nullptr || !instance.geometry->isValid()
+               || !instance.geometry->isBuilt();
+    };
+
+    if (std::ranges::any_of(instances, unbuilt))
+    {
+        LOG("eacp: a top-level acceleration structure's instance names a "
+            "bottom-level structure that is missing, invalid or not built "
+            "yet; build ignored");
+        return false;
+    }
+
+    return true;
+}
+
+bool canRefit(const TopLevelAccelerationStructure& structure,
+              std::span<const AccelerationStructureInstance> instances)
+{
+    if (!canBuild(structure, instances))
+        return false;
+
+    if (structure.usage() != AccelerationStructureUsage::Refittable
+        || !structure.isBuilt() || !sameGeometry(structure, instances))
+    {
+        LOG("eacp: refit of a top-level acceleration structure that is not "
+            "Refittable, not built, or given other instances ignored; build "
+            "it instead");
+        return false;
+    }
+
+    return true;
+}
+} // namespace eacp::GPU

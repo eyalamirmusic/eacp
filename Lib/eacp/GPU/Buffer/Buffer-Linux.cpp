@@ -11,11 +11,15 @@ namespace eacp::GPU
 namespace
 {
 // Vulkan refuses a buffer bound any way it was not created for, and nothing
-// above this layer promises a Vertex buffer is never read by a kernel.
-constexpr VkBufferUsageFlags vulkanBufferUsage =
-    VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT
-    | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT
-    | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+// above this layer promises a Vertex buffer is never read by a kernel - or,
+// where ray queries are on, by an acceleration-structure build.
+VkBufferUsageFlags vulkanBufferUsage()
+{
+    return VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT
+           | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT
+           | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT
+           | getVulkanShared().getBuildInputUsage();
+}
 } // namespace
 
 struct Buffer::Native
@@ -65,7 +69,7 @@ struct Buffer::Native
         VkBufferCreateInfo info = {};
         info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
         info.size = bytes;
-        info.usage = vulkanBufferUsage;
+        info.usage = vulkanBufferUsage();
         info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
         // No host-access flag, which is what puts this in device memory.
@@ -87,7 +91,7 @@ struct Buffer::Native
         VkBufferCreateInfo info = {};
         info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
         info.size = bytes;
-        info.usage = vulkanBufferUsage;
+        info.usage = vulkanBufferUsage();
         info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
         VmaAllocationCreateInfo allocationInfo = {};

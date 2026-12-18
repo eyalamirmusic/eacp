@@ -47,8 +47,10 @@ bool dependsOnMutableState(ExprKind kind)
         case ExprKind::Fetch:
         case ExprKind::TextureFunction:
         case ExprKind::SharedRead:
+        case ExprKind::RayQueryField:
             return true;
 
+        case ExprKind::AccelerationStructure:
         case ExprKind::Input:
         case ExprKind::Varying:
         case ExprKind::Uniform:
@@ -93,17 +95,22 @@ bool dependsOnMutableState(ExprKind kind)
         case ExprKind::SimdGroupIndex:
         case ExprKind::BuiltIn:
         case ExprKind::ArrayRead:
+        case ExprKind::AccelerationStructure:
+        case ExprKind::RayQueryField:
             return true;
         default:
             return false;
     }
 }
 
-// The group operations, whose scratch and lanes only the kernel's body has.
+// The group operations, whose scratch and lanes only the kernel's body has,
+// and the ray queries, traced in a stage's body alone.
 [[maybe_unused]] bool isStageScopedStatement(const Statement& statement)
 {
     switch (statement.kind)
     {
+        case StatementKind::RayQuery:
+        case StatementKind::RayQueryCommit:
         case StatementKind::GroupReduce:
         case StatementKind::SimdMatrixFill:
         case StatementKind::SimdMatrixLoad:
@@ -200,7 +207,9 @@ ReadKey readKeyFor(const Expr& node)
     return {node.kind, node.type, node.index, node.args[0], node.member};
 }
 
-constexpr auto vertexStageStatements = Array<StatementKind, 11> {
+constexpr auto vertexStageStatements = Array<StatementKind, 13> {
+    StatementKind::RayQuery,
+    StatementKind::RayQueryCommit,
     StatementKind::Declare,
     StatementKind::Assign,
     StatementKind::If,
@@ -1666,7 +1675,157 @@ int ShaderGraph::addStorageBuffer(BufferAccess access, ValueType elementType)
     storageSlots.add(access);
     storageElements.add(elementType);
     storageStructs.add(-1);
+    accelerationSlots.add(char {0});
     return storageSlots.size() - 1;
+}
+
+ValueType rayQueryFieldType(RayQueryField field)
+{
+    switch (field)
+    {
+        case RayQueryField::Hit:
+        case RayQueryField::FrontFace:
+            return ValueType::Bool;
+        case RayQueryField::Distance:
+            return ValueType::Float;
+        case RayQueryField::Barycentrics:
+            return ValueType::Float2;
+        case RayQueryField::PrimitiveIndex:
+        case RayQueryField::GeometryIndex:
+        case RayQueryField::InstanceId:
+            break;
+    }
+
+    return ValueType::UInt;
+}
+
+int ShaderGraph::addAccelerationStructure()
+{
+    auto slot = addStorageBuffer(BufferAccess::Read, ValueType::UInt);
+    accelerationSlots[slot] = 1;
+    return slot;
+}
+
+bool ShaderGraph::isAccelerationStructure(int slot) const
+{
+    return slot >= 0 && slot < accelerationSlots.size()
+           && accelerationSlots[slot] != 0;
+}
+
+int ShaderGraph::addAccelerationStructureNode(int slot)
+{
+    assert(isAccelerationStructure(slot)
+           && "eacp: a ray query traces a Uniform<AccelerationStructure>");
+
+    auto node = Expr {};
+    node.kind = ExprKind::AccelerationStructure;
+    node.type = ValueType::UInt;
+    node.index = slot;
+    return add(std::move(node));
+}
+
+int ShaderGraph::declareRayQuery(const RayQueryDeclaration& declaration)
+{
+    assert(recordingFunction < 0
+           && "eacp: a ray query is traced in a stage's body or a kernel's, not "
+              "inside a ShaderFunction - trace it in the caller and pass the "
+              "hit's fields in.");
+    assert(isAccelerationStructure(declaration.accelerationStructure)
+           && "eacp: a ray query traces a Uniform<AccelerationStructure>");
+
+    rayQueryList.add(declaration);
+    return rayQueryList.size() - 1;
+}
+
+int ShaderGraph::beginRayQueryCandidates(int query)
+{
+    auto& declaration = rayQueryList[query];
+
+    assert(declaration.candidateBlock < 0
+           && "eacp: a ray query has one candidate block");
+
+    declaration.hasCandidates = true;
+    declaration.candidateBlock = pushBlock(BlockRole::RayQueryCandidates);
+    return declaration.candidateBlock;
+}
+
+void ShaderGraph::endRayQueryCandidates()
+{
+    assert(blocks[openBlocks.back()].role == BlockRole::RayQueryCandidates
+           && "eacp: endRayQueryCandidates closes the candidate block it began");
+
+    popBlock();
+}
+
+int ShaderGraph::addRayQueryField(int query, RayQueryField field, bool candidate)
+{
+    assert((!candidate || isBlockOpen(rayQueryList[query].candidateBlock))
+           && "eacp: a candidate is read inside its query's candidate block");
+    assert((!candidate || field != RayQueryField::Hit)
+           && "eacp: a candidate is a triangle; only the committed hit may be "
+              "none");
+
+    auto node = Expr {};
+    node.kind = ExprKind::RayQueryField;
+    node.type = rayQueryFieldType(field);
+    node.index = query;
+    node.member = static_cast<int>(field);
+    node.text = candidate ? "candidate" : "committed";
+    return add(std::move(node));
+}
+
+void ShaderGraph::addRayQueryCommit(int query)
+{
+    assert(isBlockOpen(rayQueryList[query].candidateBlock)
+           && "eacp: a candidate is committed inside its query's candidate "
+              "block");
+
+    auto statement = Statement {StatementKind::RayQueryCommit};
+    statement.slot = query;
+    addStatement(statement);
+}
+
+void ShaderGraph::addRayQuery(int query, const RayOperands& ray)
+{
+    [[maybe_unused]] auto isOfType = [this](int node, ValueType type)
+    { return node >= 0 && nodes[node].type == type; };
+
+    assert(isOfType(ray.origin, ValueType::Float3)
+           && isOfType(ray.direction, ValueType::Float3)
+           && isOfType(ray.tMin, ValueType::Float)
+           && isOfType(ray.tMax, ValueType::Float)
+           && isOfType(ray.mask, ValueType::UInt)
+           && "eacp: a ray is a Float3 origin and direction, Float tMin and "
+              "tMax, and a UInt instance mask");
+
+    const auto& declaration = rayQueryList[query];
+
+    auto statement = Statement {StatementKind::RayQuery};
+    statement.slot = query;
+    statement.stride =
+        addAccelerationStructureNode(declaration.accelerationStructure);
+    statement.value = ray.origin;
+    statement.index = ray.direction;
+    statement.indexY = ray.tMin;
+    statement.layer = ray.tMax;
+    statement.compare = ray.mask;
+    statement.body = declaration.candidateBlock;
+    addStatement(statement);
+}
+
+const RayQueryDeclaration& ShaderGraph::rayQuery(int query) const
+{
+    return rayQueryList[query];
+}
+
+int ShaderGraph::rayQueryCount() const
+{
+    return rayQueryList.size();
+}
+
+bool ShaderGraph::usesRayQueries() const
+{
+    return !rayQueryList.empty() || accelerationSlots.contains(char {1});
 }
 
 int ShaderGraph::addBufferRead(int slot, int index)
@@ -1785,8 +1944,9 @@ int ShaderGraph::addAtomicLoad(int bufferSlot, int index)
 int ShaderGraph::addStatement(Statement newStatement)
 {
     assert((!recordingVertexStage || isVertexStageStatement(newStatement.kind))
-           && "eacp: the vertex stage records var, assign and the control "
-              "statements only. Storage writes, atomics, barriers and group "
+           && "eacp: the vertex stage records var, assign, the control "
+              "statements and ray queries only. Storage writes, atomics, "
+              "barriers and group "
               "operations belong to a kernel, and discard to the fragment "
               "stage.");
 
@@ -1813,11 +1973,17 @@ BlockRole ShaderGraph::innermostJumpTarget() const
     {
         auto role = blocks[openBlocks[at]].role;
 
-        if (role == BlockRole::LoopBody || role == BlockRole::Continuing)
+        if (role == BlockRole::LoopBody || role == BlockRole::Continuing
+            || role == BlockRole::RayQueryCandidates)
             return role;
     }
 
     return BlockRole::Plain;
+}
+
+bool ShaderGraph::isBlockOpen(int block) const
+{
+    return openBlocks.contains(block);
 }
 
 bool ShaderGraph::isInsideContinuing() const
@@ -2122,6 +2288,9 @@ void ShaderGraph::addBreak()
     assert(innermostJumpTarget() != BlockRole::Continuing
            && "eacp: a continuing block leaves its loop through breakLoopIf "
               "alone, as WGSL's does.");
+    assert(innermostJumpTarget() != BlockRole::RayQueryCandidates
+           && "eacp: a ray query's candidate function decides one candidate "
+              "and returns whether to commit it; it cannot break a loop.");
 
     addStatement(Statement {StatementKind::Break});
 }
@@ -2130,6 +2299,9 @@ void ShaderGraph::addContinue()
 {
     assert(innermostJumpTarget() != BlockRole::Continuing
            && "eacp: continueLoop has no meaning inside a continuing block.");
+    assert(innermostJumpTarget() != BlockRole::RayQueryCandidates
+           && "eacp: a ray query's candidate function decides one candidate "
+              "and returns whether to commit it; it cannot continue a loop.");
 
     addStatement(Statement {StatementKind::Continue});
 }

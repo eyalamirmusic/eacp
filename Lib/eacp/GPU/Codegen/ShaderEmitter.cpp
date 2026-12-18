@@ -252,8 +252,9 @@ void collectBufferSlots(const ShaderGraph& graph,
 
     const auto& expr = graph.expr(node);
 
-    auto readsSlot =
-        expr.kind == ExprKind::BufferRead || expr.kind == ExprKind::BufferVectorRead;
+    auto readsSlot = expr.kind == ExprKind::BufferRead
+                     || expr.kind == ExprKind::BufferVectorRead
+                     || expr.kind == ExprKind::AccelerationStructure;
 
     if (readsSlot && expr.index < used.size())
         used[expr.index] = 1;
@@ -1248,8 +1249,27 @@ private:
     Vector<int> fragmentStatementRoots;
 };
 
+// WebGPU has no ray queries, and WGSL that left the trace out would run and
+// draw the wrong thing, so there is none: the source says why instead, and
+// ShaderProgram and ComputeProgram refuse the shader at prepare() with a log
+// line, Device::supportsRayQueries() being false there.
+std::string formatWgslRayQueryRefusal(const ShaderGraph& graph)
+{
+    auto name = graph.shaderName().empty() ? std::string {"this shader"}
+                                           : graph.shaderName();
+
+    return Strings::format(
+        "// eacp: {} traces rays with a ray query, and WebGPU has no ray "
+        "queries\n// (Device::supportsRayQueries() is false there), so it has "
+        "no WGSL.\n",
+        name);
+}
+
 std::string emit(const ShaderGraph& graph, Backend backend)
 {
+    if (backend == Backend::WebGPU && graph.usesRayQueries())
+        return formatWgslRayQueryRefusal(graph);
+
     if (graph.isCompute())
         return emitCompute(graph, backend);
 

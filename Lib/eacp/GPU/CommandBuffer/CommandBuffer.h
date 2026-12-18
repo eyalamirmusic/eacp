@@ -4,6 +4,7 @@
 
 #include "../Frame/ComputePass.h"
 #include "Copy.h"
+#include "../RayTracing/AccelerationStructure.h"
 #include "../Timing/FrameTimings.h"
 
 #include <eacp/Core/Threads/Async.h>
@@ -102,6 +103,15 @@ public:
     // any texture of more than one level in such a format is created with;
     // Vulkan a vkCmdBlitImage per level with a linear filter.
     void generateMipmaps(const Texture& texture);
+
+    // Acceleration-structure builds and refits, on the terms Frame::build
+    // states: no pass open, in order with the passes either side.
+    void build(BottomLevelAccelerationStructure& structure);
+    void refit(BottomLevelAccelerationStructure& structure);
+    void build(TopLevelAccelerationStructure& structure,
+               std::span<const AccelerationStructureInstance> instances);
+    void refit(TopLevelAccelerationStructure& structure,
+               std::span<const AccelerationStructureInstance> instances);
 
     // Submits the recorded work and waits for completion.
     void commit();

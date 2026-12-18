@@ -141,6 +141,21 @@ void ComputePass::setOutputBuffer(const BufferRange& range, int slot)
     commands.list->SetComputeRootUnorderedAccessView(computeUAVParam(slot), address);
 }
 
+// The slot's root SRV, as an input buffer there would take it: a root SRV
+// holding a structure's address is what a RaytracingAccelerationStructure at
+// t<slot> reads. The structure rests in RAYTRACING_ACCELERATION_STRUCTURE, so
+// there is no transition; the build's own UAV barrier ordered it.
+void ComputePass::setAccelerationStructure(
+    const TopLevelAccelerationStructure& structure, int slot)
+{
+    if (!impl->encoder || slot < 0 || slot >= maxBufferSlots || !structure.isValid()
+        || !structure.isBuilt())
+        return;
+
+    impl->encoder->commands->list->SetComputeRootShaderResourceView(
+        computeSRVParam(slot), structure.gpuAddress());
+}
+
 void ComputePass::setInputTexture(const Texture& texture, int slot, TextureSampling)
 {
     if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots)

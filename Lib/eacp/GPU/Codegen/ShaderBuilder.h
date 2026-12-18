@@ -3,6 +3,7 @@
 #include "../Shader/ShaderSource.h"
 #include "GeneratedShader.h"
 #include "OverrideValues.h"
+#include "RayQuery.h"
 #include "Samplers.h"
 #include "ShaderFunction.h"
 #include "ShaderGraph.h"
@@ -690,6 +691,9 @@ public:
     HalfInputBuffer halfInputBuffer();
 
     HalfOutputBuffer halfOutputBuffer();
+
+    // A ray query's scene (RayQuery.h), on the next storage-buffer slot.
+    AccelerationStructure accelerationStructure();
 
     // A buffer of a shader struct (ShaderStruct.h), WGSL's array<T>: the
     // read-only one readable from every stage, the read-write one a kernel's.

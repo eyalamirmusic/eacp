@@ -215,6 +215,12 @@ bool Device::supportsOcclusionSampleCounts() const
     return isValid() && getVulkanShared().supportsPreciseOcclusionQueries();
 }
 
+// VulkanShared::supportsRayQueries says what it takes.
+bool Device::supportsRayQueries() const
+{
+    return isValid() && getVulkanShared().supportsRayQueries();
+}
+
 int Device::maxTextureSlots() const
 {
     return isValid() ? vulkanTextureSlots() : 0;

@@ -6,6 +6,7 @@
 #include "../Pipeline/RenderPipeline.h"
 #include "../Texture/Sampler.h"
 #include "../Texture/Texture.h"
+#include "../Vulkan/VulkanAccelerationStructures.h"
 #include "../Vulkan/VulkanTypes.h"
 
 #include <algorithm>
@@ -77,13 +78,31 @@ struct RenderPass::Native
                 isBound ? &textures[slot] : &pipeline.textures.placeholderAt(slot);
         }
 
+        // A slot either stage declares an acceleration structure at takes the
+        // structure bound there, or the empty placeholder scene.
+        VkWriteDescriptorSetAccelerationStructureKHR structureInfos[maxBufferSlots] =
+            {};
+
         for (auto slot = 0; slot < maxBufferSlots; ++slot)
         {
-            const auto isBound = (boundBuffers & (1u << slot)) != 0;
+            const auto structureSlots = pipeline.accelerationStructureSlots;
+            const auto type = bufferSlotDescriptorType(structureSlots, slot);
 
             auto& write = writes[writeCount++];
-            write = makeDescriptorWrite(
-                set, vulkanBufferBinding(slot), VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+            write = makeDescriptorWrite(set, vulkanBufferBinding(slot), type);
+
+            if (isAccelerationStructureSlot(structureSlots, slot))
+            {
+                const auto isBound = (boundStructures & (1u << slot)) != 0;
+                pointAtAccelerationStructure(
+                    write,
+                    structureInfos[slot],
+                    isBound ? structures[slot]
+                            : placeholders.accelerationStructure());
+                continue;
+            }
+
+            const auto isBound = (boundBuffers & (1u << slot)) != 0;
             write.pBufferInfo = isBound ? &buffers[slot] : &placeholderBuffer;
         }
 
@@ -280,6 +299,27 @@ struct RenderPass::Native
         descriptorsDirty = true;
     }
 
+    // The build that made it put the barrier a ray query needs behind it, so
+    // the bind records nothing. Both stages share the slot, as a storage
+    // buffer's does.
+    void bindAccelerationStructure(const TopLevelAccelerationStructure& structure,
+                                   int slot)
+    {
+        if (encoder == nullptr || slot < 0 || slot >= maxBufferSlots
+            || !structure.isBuilt())
+            return;
+
+        const auto* data = static_cast<VulkanAccelerationStructureData*>(
+            structure.nativeStructure());
+
+        if (data == nullptr)
+            return;
+
+        structures[slot] = data->structure;
+        boundStructures |= 1u << slot;
+        descriptorsDirty = true;
+    }
+
     void uploadUniforms(const void* data, int bytes, int slot)
     {
         if (encoder == nullptr || bytes <= 0 || slot < 0 || slot >= maxUniformSlots)
@@ -298,6 +338,9 @@ struct RenderPass::Native
 
     VkDescriptorBufferInfo buffers[maxBufferSlots] = {};
     std::uint32_t boundBuffers = 0;
+
+    VkAccelerationStructureKHR structures[maxBufferSlots] = {};
+    std::uint32_t boundStructures = 0;
 
     VkDescriptorImageInfo textures[maxStageTextureSlots] = {};
     std::uint32_t boundTextures = 0;
@@ -567,6 +610,18 @@ void RenderPass::setFragmentStorageBuffer(const Buffer& buffer, int slot)
 void RenderPass::setFragmentStorageBuffer(const BufferRange& range, int slot)
 {
     impl->bindStorageBuffer(range, slot);
+}
+
+void RenderPass::setVertexAccelerationStructure(
+    const TopLevelAccelerationStructure& structure, int slot)
+{
+    impl->bindAccelerationStructure(structure, slot);
+}
+
+void RenderPass::setFragmentAccelerationStructure(
+    const TopLevelAccelerationStructure& structure, int slot)
+{
+    impl->bindAccelerationStructure(structure, slot);
 }
 
 void RenderPass::setVertexBytes(const void* data, int bytes, int slot)
@@ -843,15 +898,15 @@ void RenderPass::resolveOcclusionQueries()
     {
         const auto query = static_cast<std::uint32_t>(used.index);
 
-        vkCmdCopyQueryPoolResults(
-            buffer,
-            pool,
-            query,
-            1,
-            results,
-            static_cast<VkDeviceSize>(used.index) * sizeof(std::uint64_t),
-            sizeof(std::uint64_t),
-            VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+        vkCmdCopyQueryPoolResults(buffer,
+                                  pool,
+                                  query,
+                                  1,
+                                  results,
+                                  static_cast<VkDeviceSize>(used.index)
+                                      * sizeof(std::uint64_t),
+                                  sizeof(std::uint64_t),
+                                  VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
 
         vkCmdResetQueryPool(buffer, pool, query, 1);
     }

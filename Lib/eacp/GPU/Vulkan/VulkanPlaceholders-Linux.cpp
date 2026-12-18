@@ -533,6 +533,84 @@ void VulkanPlaceholders::destroy()
     images.clear();
     destroyBuffer(storage);
     destroyBuffer(uniform);
+    destroyVulkanAccelerationStructure(target.device, target.allocator, emptyScene);
+}
+
+// Built for real rather than left unbuilt: a descriptor has to name a
+// structure that was built. The instance buffer is never read, the count
+// being zero, but the build still names an address in one.
+bool VulkanPlaceholders::createAccelerationStructure(VkDeviceSize scratchAlignment)
+{
+    VkAccelerationStructureGeometryKHR geometry = {};
+    geometry.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
+    geometry.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
+    geometry.geometry.instances.sType =
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
+
+    VkAccelerationStructureBuildGeometryInfoKHR build = {};
+    build.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
+    build.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
+    build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+    build.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+    build.geometryCount = 1;
+    build.pGeometries = &geometry;
+
+    const auto noInstances = std::uint32_t {0};
+
+    VkAccelerationStructureBuildSizesInfoKHR sizes = {};
+    sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
+    vkGetAccelerationStructureBuildSizesKHR(
+        target.device,
+        VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
+        &build,
+        &noInstances,
+        &sizes);
+
+    emptyScene = makeVulkanAccelerationStructure(target.device,
+                                                 target.allocator,
+                                                 build.type,
+                                                 sizes,
+                                                 build.flags,
+                                                 scratchAlignment);
+
+    auto instances = makeVulkanAddressedBuffer(
+        target.device,
+        target.allocator,
+        sizeof(VkAccelerationStructureInstanceKHR),
+        VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR);
+
+    if (!emptyScene.isValid() || !instances.isValid())
+    {
+        destroyVulkanAddressedBuffer(target.allocator, instances);
+        destroyVulkanAccelerationStructure(
+            target.device, target.allocator, emptyScene);
+        return false;
+    }
+
+    geometry.geometry.instances.data.deviceAddress = instances.address;
+    build.dstAccelerationStructure = emptyScene.structure;
+    build.scratchData.deviceAddress = emptyScene.scratchAddress;
+
+    const auto range = VkAccelerationStructureBuildRangeInfoKHR {};
+    const auto* ranges = &range;
+
+    const auto built = submitAndWait(
+        [&](VkCommandBuffer commands)
+        {
+            vkCmdBuildAccelerationStructuresKHR(commands, 1, &build, &ranges);
+            barrierAfterAccelerationStructureBuild(commands);
+        });
+
+    destroyVulkanAddressedBuffer(target.allocator, instances);
+
+    // The scratch only served the one build.
+    destroyVulkanAddressedBuffer(target.allocator, emptyScene.scratch);
+
+    if (!built)
+        destroyVulkanAccelerationStructure(
+            target.device, target.allocator, emptyScene);
+
+    return built;
 }
 
 VkDescriptorBufferInfo VulkanPlaceholders::storageBuffer() const

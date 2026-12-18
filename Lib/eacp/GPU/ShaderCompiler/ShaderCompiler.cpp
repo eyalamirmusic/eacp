@@ -448,10 +448,12 @@ private:
 
         auto key = Precompiled::keyFor(text);
         auto bfloat = shader.usesPackedSimdMatrix(SimdMatrixElement::BFloat16);
+        auto rayQueries = text.find("metal_raytracing") != std::string::npos;
 
         for (const auto& plan: metalPlans)
         {
-            auto target = Detail::metalTargetFor(plan.sdk, plan.minimumOs, bfloat);
+            auto target =
+                Detail::metalTargetFor(plan.sdk, plan.minimumOs, bfloat, rayQueries);
 
             produce(Precompiled::resourceName(key, plan.sdk.suffix),
                     Strings::concat(target.sdk.name, " ", target.languageStandard),
@@ -473,11 +475,15 @@ private:
             Precompiled::variantKeyFor(Precompiled::keyFor(generated), constants);
         auto defines = hlslDefinesFor(constants);
 
+        // FXC has no ray queries: such a program is DXIL alone, at Shader
+        // Model 6.5 (Dxil-Windows.cpp).
+        const auto withDxbc = options.dxbc && !generated.usesRayQueries;
+
         auto stage = [&](ShaderStage shaderStage,
                          const std::string& entry,
                          const char* fxcProfile)
         {
-            if (options.dxbc)
+            if (withDxbc)
                 produce(
                     Precompiled::resourceName(
                         key,

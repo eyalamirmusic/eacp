@@ -118,6 +118,7 @@ GeneratedShader buildShader(const ShaderGraph& graph, ShaderBackend backend)
 {
     auto source = shaderSourceFor(graph, backend);
     source.name = graph.shaderName();
+    source.usesRayQueries = graph.usesRayQueries();
 
     if (!graph.overrides().empty())
         source.withPipelineConstants();
@@ -627,6 +628,11 @@ void ShaderBuilder::write(const Shared<Float>& tile,
                                  tile.slot,
                                  offset.node,
                                  rowStride.node);
+}
+
+AccelerationStructure ShaderBuilder::accelerationStructure()
+{
+    return {&graphData, graphData.addAccelerationStructure()};
 }
 
 InputBuffer ShaderBuilder::inputBuffer()

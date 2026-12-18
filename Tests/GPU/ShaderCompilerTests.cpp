@@ -661,6 +661,13 @@ auto tMetalFlagsFollowTheMinimumOs =
     check(bfloat.minimumOs == "14.0");
     check(metalTargetFor(mac, "15.0", true).minimumOs == "15.0");
 
+    auto rayQueries = metalTargetFor(mac, "11.0", false, true);
+    check(rayQueries.languageStandard == "macos-metal2.4");
+    check(rayQueries.minimumOs == "12.0");
+    check(metalTargetFor(phone, "15.0", false, true).minimumOs == "15.0");
+    check(metalTargetFor(mac, "11.0", true, true).languageStandard == "metal3.1");
+    check(metalTargetFor(mac, "11.0", true, true).minimumOs == "14.0");
+
     check(ShaderCompiler::Detail::isValidOsVersion("10.15"));
     check(!ShaderCompiler::Detail::isValidOsVersion("eleven"));
 };

@@ -128,6 +128,12 @@ public:
     // not fit, as it refuses a storage texture the device takes no store of.
     bool fitsShaderFloat16(const Device& device) const;
 
+    // Whether the device traces this kernel's rays, if it traces any
+    // (RayQuery.h): Device::supportsRayQueries answers, and on WebGPU it is
+    // always no. prepare() refuses one that does not fit, logging the kernel's
+    // name and the query.
+    bool fitsRayQueries(const Device& device) const;
+
     const ComputePipeline& pipeline() const;
 
     // Whether prepare() left something dispatchable. False before prepare(), of
@@ -179,6 +185,7 @@ private:
     void reportUnsupportedStorageTexture(const Device& device) const;
 
     void reportUnsupportedShaderFloat16() const;
+    void reportUnsupportedRayQueries() const;
 
     // Named here rather than left to the backend, which reports a threadgroup
     // allocation it cannot make as a pipeline that would not build - on Metal

@@ -2,6 +2,7 @@
 
 #include "Device.h"
 
+#include "../Shader/DxcCompiler-Windows.h"
 #include "../Windows/D3D12Context.h"
 #include "../Windows/D3D12Types.h"
 
@@ -437,6 +438,15 @@ int Device::maxThreadgroupMemory() const
 // two-floats-per-lane emulation on every Direct3D device. The packed loads work
 // there - each lane unpacks the pair it holds with the same helper a scalar
 // packed read uses - and are simply not faster than staging would be.
+// DXR tier 1.1 for inline RayQuery, and Shader Model 6.5 to compile it at,
+// which is DXC's alone: a program that traces still needs DXC enabled (see
+// "Ray queries" in the README). WARP reports what it reports.
+bool Device::supportsRayQueries() const
+{
+    return isValid()
+           && Dxc::Detail::supportsRayQueries(getD3D12Shared().getDevice());
+}
+
 bool Device::supportsHalfSimdMatrix() const
 {
     return false;

@@ -2,6 +2,7 @@
 
 #include "../CommandBuffer/CopyRecorder.h"
 #include "../Device/Device.h"
+#include "../RayTracing/AccelerationStructureRecorder.h"
 
 #include <eacp/Core/Utils/Logging.h>
 
@@ -374,5 +375,31 @@ void Frame::generateMipmaps(const Texture& texture)
 {
     if (planMipGeneration(texture))
         recordMipGeneration(nativeRecording(), texture);
+}
+
+void Frame::build(BottomLevelAccelerationStructure& structure)
+{
+    if (canBuild(structure))
+        recordBuild(nativeRecording(), structure, false);
+}
+
+void Frame::refit(BottomLevelAccelerationStructure& structure)
+{
+    if (canRefit(structure))
+        recordBuild(nativeRecording(), structure, true);
+}
+
+void Frame::build(TopLevelAccelerationStructure& structure,
+                  std::span<const AccelerationStructureInstance> instances)
+{
+    if (canBuild(structure, instances))
+        recordBuild(nativeRecording(), structure, instances, false);
+}
+
+void Frame::refit(TopLevelAccelerationStructure& structure,
+                  std::span<const AccelerationStructureInstance> instances)
+{
+    if (canRefit(structure, instances))
+        recordBuild(nativeRecording(), structure, instances, true);
 }
 } // namespace eacp::GPU

@@ -146,7 +146,8 @@ private:
 class ShaderBufferBindVisitor final : public ShaderVisitor
 {
 public:
-    explicit ShaderBufferBindVisitor(RenderPass& passToUse);
+    ShaderBufferBindVisitor(RenderPass& passToUse,
+                            const ShaderReflection& reflectionToUse);
 
     void onUniform(const char*,
                    ValueType,
@@ -199,8 +200,18 @@ public:
 
     void onWritableTexture(const char*, WritableTexture2D&, const Texture*) override;
 
+    // Bound to each stage whose code traces it, and to no other: Metal makes
+    // the structure and every bottom-level one it references resident for the
+    // stages it is bound to, which is work a stage that never traces does not
+    // need.
+    void onAccelerationStructure(
+        const char*,
+        AccelerationStructure& handle,
+        const TopLevelAccelerationStructure* structure) override;
+
 private:
     RenderPass& pass;
+    const ShaderReflection& reflection;
 };
 
 ShaderTextureBindVisitor::ShaderTextureBindVisitor(
@@ -330,8 +341,10 @@ void ShaderTextureBindVisitor::onSampler(const char* name,
         pass.setVertexSampler(sampler, handle.slot);
 }
 
-ShaderBufferBindVisitor::ShaderBufferBindVisitor(RenderPass& passToUse)
+ShaderBufferBindVisitor::ShaderBufferBindVisitor(
+    RenderPass& passToUse, const ShaderReflection& reflectionToUse)
     : pass(passToUse)
+    , reflection(reflectionToUse)
 {
 }
 
@@ -469,6 +482,24 @@ void ShaderBufferBindVisitor::onWritableTexture(const char*,
            && "eacp: a render program cannot write a texture - "
               "Uniform<WritableTexture2D> belongs to a ComputeProgram");
 }
+
+void ShaderBufferBindVisitor::onAccelerationStructure(
+    const char*,
+    AccelerationStructure& handle,
+    const TopLevelAccelerationStructure* structure)
+{
+    const auto* binding =
+        reflection.findBinding(BindingKind::AccelerationStructure, handle.slot);
+
+    if (structure == nullptr || binding == nullptr)
+        return;
+
+    if (binding->stages.vertex)
+        pass.setVertexAccelerationStructure(*structure, handle.slot);
+
+    if (binding->stages.fragment)
+        pass.setFragmentAccelerationStructure(*structure, handle.slot);
+}
 } // namespace
 
 ShaderProgram::ShaderProgram() = default;
@@ -494,6 +525,12 @@ bool ShaderProgram::fitsShaderFloat16(const Device& device) const
 {
     return !device.isValid() || !graph().usesHalf()
            || device.supportsShaderFloat16();
+}
+
+bool ShaderProgram::fitsRayQueries(const Device& device) const
+{
+    return !device.isValid() || !graph().usesRayQueries()
+           || device.supportsRayQueries();
 }
 
 bool ShaderProgram::fitsSampleRateShading(const Device& device) const
@@ -567,7 +604,18 @@ void ShaderProgram::prepare(RenderPipelineDescriptor descriptor,
             "Device::supportsSampleRateShading answers no, so no pipeline was "
             "built for it. Interpolate at the centre or the centroid instead.");
 
-    if (!fitsFloat16 || !fitsSampleRate)
+    const auto fitsRays = fitsRayQueries(Device::shared());
+
+    if (!fitsRays)
+        LOG("eacp: ",
+            graph().shaderName().empty() ? std::string {"this shader"}
+                                         : graph().shaderName(),
+            " traces rays with a ray query and Device::supportsRayQueries "
+            "answers no (WebGPU never has ray queries), so no pipeline was "
+            "built for it. Ask that query first, and where it answers no "
+            "build a shader that does not trace.");
+
+    if (!fitsFloat16 || !fitsSampleRate || !fitsRays)
     {
         shaderLibrary =
             std::make_shared<const ShaderLibrary>(Device::shared(), ShaderSource {});
@@ -720,7 +768,7 @@ void ShaderProgram::bindTextures(RenderPass& pass)
 
 void ShaderProgram::bindBuffers(RenderPass& pass)
 {
-    auto bindVisitor = ShaderBufferBindVisitor {pass};
+    auto bindVisitor = ShaderBufferBindVisitor {pass, generated.reflection};
     reflectMembers(bindVisitor);
 }
 

@@ -57,6 +57,15 @@ bool PlanBuilder::checkGraph()
         return false;
     }
 
+    if (graph.usesRayQueries())
+    {
+        fail("{} traces rays (traceRay, traceAnyHit or an AccelerationStructure "
+             "member): ray queries are not supported by the CPU executor",
+             graph.shaderName().empty() ? std::string {"the kernel"}
+                                        : graph.shaderName());
+        return false;
+    }
+
     if (!checkNoSamplers())
         return false;
 

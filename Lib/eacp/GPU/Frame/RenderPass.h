@@ -3,6 +3,7 @@
 #include "../Buffer/Buffer.h"
 #include "IndirectDraw.h"
 #include "OcclusionQueries.h"
+#include "../RayTracing/AccelerationStructure.h"
 #include "../Texture/Texture.h"
 
 #include <eacp/Core/Utils/Containers.h>
@@ -293,6 +294,14 @@ public:
     // invalid range binds nothing either.
     void setVertexStorageBuffer(const BufferRange& range, int slot = 0);
     void setFragmentStorageBuffer(const BufferRange& range, int slot = 0);
+
+    // The scene a stage's ray query traces, on the storage-buffer slot space
+    // of that stage, as ComputePass::setAccelerationStructure. Metal marks
+    // every bottom-level structure it references resident for the stage.
+    void setVertexAccelerationStructure(
+        const TopLevelAccelerationStructure& structure, int slot);
+    void setFragmentAccelerationStructure(
+        const TopLevelAccelerationStructure& structure, int slot);
 
     // Uploads small per-draw constant data to the vertex stage without a buffer
     // object (Metal setVertexBytes; a transient constant buffer on D3D12). slot

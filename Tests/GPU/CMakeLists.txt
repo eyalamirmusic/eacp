@@ -17,6 +17,7 @@ nano_add_executable(GPUCodegenTests
             InterpolationCodegenTests.cpp
             OverrideCodegenTests.cpp
             PrecompiledD3D12Tests.cpp
+            RayQueryCodegenTests.cpp
             ReflectionCodegenTests.cpp
             SamplerBindingCodegenTests.cpp
             ShaderCodegenTests.cpp
@@ -149,6 +150,7 @@ set(gpu_test_sources
         PipelineStateTests.cpp
         PrecompiledShaderTests.cpp
         ProgramGraphTests.cpp
+        RayQueryDeviceTests.cpp
         RecordedCountsTests.cpp
         RenderBufferRangeTests.cpp
         RenderTargetDepthTests.cpp
@@ -202,9 +204,14 @@ set(gpu_test_sources
         TestMain.cpp)
 
 # The zero-copy CVPixelBuffer wrap test and the Metal build-failure policy are
-# Metal-only Objective-C++.
+# Metal-only Objective-C++; the ray queries' MSL is compiled by Metal beside
+# them.
 if (APPLE)
-    list(APPEND gpu_test_sources TextureInteropTests.mm MetalErrorsTests.mm)
+    list(APPEND gpu_test_sources TextureInteropTests.mm MetalErrorsTests.mm
+                                 RayQueryLibraryTests-Apple.cpp)
+
+    # Hand-written MSL ray queries against the Metal acceleration structures.
+    list(APPEND gpu_test_sources RayQueryMetalTests-Apple.cpp)
 
     if (NOT IOS)
         list(APPEND gpu_test_sources HiddenWindowTests-macOS.mm)
@@ -236,6 +243,7 @@ if (LINUX)
             LegacySyncTests-Linux.cpp
             PlaceholderTests-Linux.cpp
             PresentTests-Linux.cpp
+            RayQueryVulkanTests-Linux.cpp
             TextureSettleTests-Linux.cpp
             WorkGroupLimitTests-Linux.cpp)
 endif ()
@@ -262,6 +270,11 @@ endif ()
 # whole suite under it.
 if (WIN32)
     list(APPEND gpu_test_sources DxcTests-Windows.cpp)
+endif ()
+
+# Hardware ray queries on D3D12, through hand-written HLSL compiled by DXC.
+if (WIN32)
+    list(APPEND gpu_test_sources RayQueryD3D12Tests-Windows.cpp)
 endif ()
 
 # Which of the build's DXBC and DXIL a device loads, built by the shader

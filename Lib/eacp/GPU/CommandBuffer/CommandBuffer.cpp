@@ -1,6 +1,7 @@
 #include "CommandBuffer.h"
 
 #include "CopyRecorder.h"
+#include "../RayTracing/AccelerationStructureRecorder.h"
 
 // Portable CommandBuffer members. The platform backends own recording,
 // submission and the fence; what builds on the public API alone lives here so
@@ -76,5 +77,31 @@ void CommandBuffer::generateMipmaps(const Texture& texture)
 {
     if (planMipGeneration(texture))
         recordMipGeneration(nativeRecording(), texture);
+}
+
+void CommandBuffer::build(BottomLevelAccelerationStructure& structure)
+{
+    if (canBuild(structure))
+        recordBuild(nativeRecording(), structure, false);
+}
+
+void CommandBuffer::refit(BottomLevelAccelerationStructure& structure)
+{
+    if (canRefit(structure))
+        recordBuild(nativeRecording(), structure, true);
+}
+
+void CommandBuffer::build(TopLevelAccelerationStructure& structure,
+                          std::span<const AccelerationStructureInstance> instances)
+{
+    if (canBuild(structure, instances))
+        recordBuild(nativeRecording(), structure, instances, false);
+}
+
+void CommandBuffer::refit(TopLevelAccelerationStructure& structure,
+                          std::span<const AccelerationStructureInstance> instances)
+{
+    if (canRefit(structure, instances))
+        recordBuild(nativeRecording(), structure, instances, true);
 }
 } // namespace eacp::GPU

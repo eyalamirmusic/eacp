@@ -481,4 +481,70 @@ VulkanTextureBindings spirvTextureBindings(const Vector<std::uint32_t>& words,
     declarations.readInstructions();
     return declarations.makeBindings();
 }
+
+// A variable whose pointer type points at OpTypeAccelerationStructureKHR, by
+// the binding its decoration gives it. Read in one pass as the texture
+// declarations are, the annotations coming ahead of the types.
+Vector<int> spirvAccelerationStructureBindings(const Vector<std::uint32_t>& words)
+{
+    constexpr auto opTypeAccelerationStructure = std::uint32_t {5341};
+
+    if (words.size() <= headerWords || static_cast<int>(words[3]) <= 0)
+        return {};
+
+    const auto bound = static_cast<int>(words[3]);
+    const auto inRange = [bound](std::uint32_t id)
+    { return id < static_cast<std::uint32_t>(bound); };
+
+    auto isStructure = Vector<std::uint8_t> {};
+    auto pointee = Vector<std::uint32_t> {};
+    auto variableType = Vector<std::uint32_t> {};
+    auto bindingOf = Vector<int> {};
+    isStructure.resize(bound, 0u);
+    pointee.resize(bound, 0u);
+    variableType.resize(bound, 0u);
+    bindingOf.resize(bound, -1);
+
+    auto index = headerWords;
+
+    while (index < words.size())
+    {
+        const auto wordCount = static_cast<int>(words[index] >> 16);
+        const auto opcode = words[index] & 0xffffu;
+
+        if (wordCount <= 0 || index + wordCount > words.size())
+            break;
+
+        const auto first = wordCount >= 2 ? words[index + 1] : 0u;
+
+        if (opcode == opTypeAccelerationStructure && inRange(first))
+            isStructure[static_cast<int>(first)] = 1u;
+        else if (opcode == opTypePointer && wordCount >= 4 && inRange(first))
+            pointee[static_cast<int>(first)] = words[index + 3];
+        else if (opcode == opVariable && wordCount >= 4 && inRange(words[index + 2]))
+            variableType[static_cast<int>(words[index + 2])] = first;
+        else if (opcode == opDecorate && wordCount >= 4
+                 && words[index + 2] == decorationBinding && inRange(first))
+            bindingOf[static_cast<int>(first)] = static_cast<int>(words[index + 3]);
+
+        index += wordCount;
+    }
+
+    auto bindings = Vector<int> {};
+
+    for (auto id = 0; id < bound; ++id)
+    {
+        const auto type = variableType[id];
+
+        if (bindingOf[id] < 0 || type == 0u || !inRange(type))
+            continue;
+
+        const auto pointed = pointee[static_cast<int>(type)];
+
+        if (inRange(pointed) && isStructure[static_cast<int>(pointed)] != 0u)
+            bindings.add(bindingOf[id]);
+    }
+
+    return bindings;
+}
 } // namespace eacp::GPU
