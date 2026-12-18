@@ -476,6 +476,30 @@ bool Device::supportsBFloat16SimdMatrix() const
     return false;
 }
 
+// A ray query in a fragment shader needs supportsRaytracingFromRender as well
+// as supportsRaytracing; both are Apple7 and later and AMD's Macs, and both,
+// like the user-id instance descriptors the top level is built with, need
+// macOS 12 or iOS 15.
+bool Device::supportsRayQueries() const
+{
+    if (!isValid())
+        return false;
+
+    if (@available(macOS 12.0, iOS 15.0, *))
+    {
+        auto metalDevice = (__bridge id<MTLDevice>) nativeDevice();
+        return metalDevice.supportsRaytracing == YES
+               && metalDevice.supportsRaytracingFromRender == YES;
+    }
+
+    return false;
+}
+
+bool Device::buildsHardwareRayQueries() const
+{
+    return true;
+}
+
 void* Device::nativeContext() const
 {
     // Nothing to hand out: the queue, the texture cache and the samplers are

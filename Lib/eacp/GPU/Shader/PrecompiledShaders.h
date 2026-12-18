@@ -40,6 +40,11 @@ bool isDeclared(const ShaderSource& source);
 // declarations are not counted.
 int embeddedCount();
 
+// Whether the app embeds any DXIL blob under resourceCategory: a build whose
+// shader sets compiled DXIL, which a ray-query program's hardware form needs
+// on D3D12 where DXC is not loaded. Injected ones are not counted.
+bool embedsDxil();
+
 // Whether every stage of `source` is embedded as DXBC or as DXIL: a D3D12
 // library that will load a blob rather than compile.
 bool hasD3D12Blobs(const ShaderSource& source);

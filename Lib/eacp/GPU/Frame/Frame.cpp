@@ -2,6 +2,8 @@
 
 #include "../CommandBuffer/CopyRecorder.h"
 #include "../Device/Device.h"
+#include "../RayTracing/AccelerationStructureRecorder.h"
+#include "../RayTracing/ComputeAccelerationStructure.h"
 
 #include <eacp/Core/Utils/Logging.h>
 
@@ -374,5 +376,49 @@ void Frame::generateMipmaps(const Texture& texture)
 {
     if (planMipGeneration(texture))
         recordMipGeneration(nativeRecording(), texture);
+}
+
+void Frame::build(BottomLevelAccelerationStructure& structure)
+{
+    if (canBuild(structure))
+        recordStructure(structure, false);
+}
+
+void Frame::refit(BottomLevelAccelerationStructure& structure)
+{
+    if (canRefit(structure))
+        recordStructure(structure, true);
+}
+
+void Frame::build(TopLevelAccelerationStructure& structure,
+                  std::span<const AccelerationStructureInstance> instances)
+{
+    if (canBuild(structure, instances))
+        recordStructure(structure, instances, false);
+}
+
+void Frame::refit(TopLevelAccelerationStructure& structure,
+                  std::span<const AccelerationStructureInstance> instances)
+{
+    if (canRefit(structure, instances))
+        recordStructure(structure, instances, true);
+}
+
+void Frame::recordStructure(BottomLevelAccelerationStructure& structure, bool refit)
+{
+    if (structure.computeFallback() != nullptr)
+        recordComputeBuild(*this, structure, refit);
+    else
+        recordBuild(nativeRecording(), structure, refit);
+}
+
+void Frame::recordStructure(TopLevelAccelerationStructure& structure,
+                            std::span<const AccelerationStructureInstance> instances,
+                            bool refit)
+{
+    if (structure.computeFallback() != nullptr)
+        recordComputeBuild(*this, structure, instances, refit);
+    else
+        recordBuild(nativeRecording(), structure, instances, refit);
 }
 } // namespace eacp::GPU

@@ -531,6 +531,86 @@ void RenderPass::setFragmentStorageBuffer(const BufferRange& range, int slot)
                                  atIndex:(NSUInteger) (bufferBase + slot)];
 }
 
+namespace
+{
+id<MTLAccelerationStructure>
+    metalStructureOf(const BottomLevelAccelerationStructure& structure)
+{
+    return (__bridge id<MTLAccelerationStructure>) structure.nativeStructure();
+}
+
+// The bottom-level structures a top level reaches through its instances,
+// which Metal cannot see the stage read: each marked resident for the stage.
+void useBottomLevels(NSObject<MTLRenderCommandEncoder>* encoder,
+                     const TopLevelAccelerationStructure& structure,
+                     ShaderStage stage)
+{
+    for (const auto* bottom: structure.referencedStructures())
+    {
+        auto metalBottom = metalStructureOf(*bottom);
+
+        if (metalBottom == nil)
+            continue;
+
+        if (@available(macOS 13.0, iOS 16.0, *))
+        {
+            auto stages = stage == ShaderStage::Vertex ? MTLRenderStageVertex
+                                                       : MTLRenderStageFragment;
+            [encoder useResource:metalBottom usage:MTLResourceUsageRead stages:stages];
+        }
+        else
+        {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+            [encoder useResource:metalBottom usage:MTLResourceUsageRead];
+#pragma clang diagnostic pop
+        }
+    }
+}
+
+// At the buffer index a storage buffer at slot takes in that stage, as
+// setVertexStorageBuffer and setFragmentStorageBuffer bind.
+void bindStageStructure(NSObject<MTLRenderCommandEncoder>* encoder,
+                        const TopLevelAccelerationStructure& structure,
+                        ShaderStage stage,
+                        int index)
+{
+    auto metalStructure =
+        (__bridge id<MTLAccelerationStructure>) structure.nativeStructure();
+
+    if (encoder == nil || metalStructure == nil || !structure.isBuilt())
+        return;
+
+    if (@available(macOS 12.0, iOS 15.0, *))
+    {
+        if (stage == ShaderStage::Vertex)
+            [encoder setVertexAccelerationStructure:metalStructure
+                                      atBufferIndex:(NSUInteger) index];
+        else
+            [encoder setFragmentAccelerationStructure:metalStructure
+                                        atBufferIndex:(NSUInteger) index];
+
+        useBottomLevels(encoder, structure, stage);
+    }
+}
+} // namespace
+
+void RenderPass::setNativeVertexAccelerationStructure(
+    const TopLevelAccelerationStructure& structure, int slot)
+{
+    if (slot >= 0)
+        bindStageStructure(
+            impl->encoder.get(), structure, ShaderStage::Vertex, bufferBase + slot);
+}
+
+void RenderPass::setNativeFragmentAccelerationStructure(
+    const TopLevelAccelerationStructure& structure, int slot)
+{
+    if (slot >= 0)
+        bindStageStructure(
+            impl->encoder.get(), structure, ShaderStage::Fragment, bufferBase + slot);
+}
+
 void RenderPass::setVertexBytes(const void* data, int bytes, int slot)
 {
     // Uniforms live at buffer(uniformBase + slot) so multi-slot vertex

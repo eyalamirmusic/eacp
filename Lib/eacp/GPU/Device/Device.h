@@ -295,6 +295,41 @@ public:
     // invalid Device answers false.
     bool supportsOcclusionQueries() const;
 
+    // Whether acceleration structures can be built and a shader's inline ray
+    // query traces them (RayTracing/AccelerationStructure.h,
+    // Codegen/RayQuery.h), in a kernel and in a render stage alike. On Metal
+    // where the device supports ray tracing from compute and render; on D3D12
+    // at ray-tracing tier 1.1 and Shader Model 6.5 (a ray-query shader is
+    // compiled by DXC, Dxc.h); on Vulkan where the device has
+    // VK_KHR_acceleration_structure and VK_KHR_ray_query, which are then
+    // enabled. False on WebGPU, which has no ray tracing, and on an invalid
+    // Device. Hardware ray queries only: where this is false a program that
+    // traces still runs, through the compute fallback below.
+    bool supportsRayQueries() const;
+
+    // Whether acceleration structures made on this device, and programs that
+    // trace prepared on it, use eacp's compute fallback rather than hardware
+    // ray queries: a BVH built by compute kernels into a storage buffer, and a
+    // shader whose traceRay walks it (see "Ray queries" in
+    // Lib/eacp/GPU/README.md). True wherever supportsRayQueries() is false -
+    // WebGPU and every device without ray-tracing hardware - wherever the
+    // fallback was forced, and on D3D12 wherever a hardware ray-query shader
+    // could not be built: DXC is not loaded (asking loads it when enabled) and
+    // the app embeds no precompiled DXIL. False on an invalid Device.
+    bool usesRayQueryFallback() const;
+
+    // Forces the compute fallback on a device with hardware ray queries, or
+    // gives it up again, for structures made and programs prepared from now on
+    // (each keeps the path it was made or prepared with). What a test running
+    // both paths on one device, or a comparison of the two, calls. Starts as
+    // the EACP_RAY_QUERY_FALLBACK environment variable says (1 forces it).
+    // A device without hardware ray queries uses the fallback either way.
+    void setRayQueryFallback(bool forced);
+
+    // What setRayQueryFallback (or EACP_RAY_QUERY_FALLBACK) last said, rather
+    // than whether the fallback is used.
+    bool isRayQueryFallbackForced() const;
+
     // Whether OcclusionMode::SampleCount is an exact count of the samples that
     // passed, rather than only zero or not zero. True on Metal and D3D12; on
     // Vulkan where the device has occlusionQueryPrecise, which is enabled
@@ -622,6 +657,13 @@ private:
 
     Frame* openFrame = nullptr;
     int openFrames = 0;
+
+    static bool rayQueryFallbackRequested();
+    bool rayQueryFallbackForced = rayQueryFallbackRequested();
+
+    // Whether a shader that traces in hardware can be built here: on D3D12, DXC
+    // loads or the app embeds precompiled DXIL; true on every other backend.
+    bool buildsHardwareRayQueries() const;
 
     struct PerDeviceObjects;
     static std::shared_ptr<PerDeviceObjects> makePerDeviceObjects();

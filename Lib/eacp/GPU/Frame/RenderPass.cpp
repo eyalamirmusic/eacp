@@ -1,5 +1,7 @@
 #include "RenderPass.h"
 
+#include "../RayTracing/ComputeAccelerationStructure.h"
+
 #include <eacp/Core/Utils/Logging.h>
 
 // The participant list, shared by both backends. Only the encoder itself is
@@ -10,6 +12,34 @@
 
 namespace eacp::GPU
 {
+void RenderPass::setVertexAccelerationStructure(
+    const TopLevelAccelerationStructure& structure, int slot)
+{
+    if (const auto* fallback = structure.computeFallback())
+    {
+        if (structure.isBuilt() && fallback->records() != nullptr)
+            setVertexStorageBuffer(*fallback->records(), slot);
+
+        return;
+    }
+
+    setNativeVertexAccelerationStructure(structure, slot);
+}
+
+void RenderPass::setFragmentAccelerationStructure(
+    const TopLevelAccelerationStructure& structure, int slot)
+{
+    if (const auto* fallback = structure.computeFallback())
+    {
+        if (structure.isBuilt() && fallback->records() != nullptr)
+            setFragmentStorageBuffer(*fallback->records(), slot);
+
+        return;
+    }
+
+    setNativeFragmentAccelerationStructure(structure, slot);
+}
+
 void RenderPass::addParticipant(Participant& participant)
 {
     // Joining twice would flush the same queue twice, and the second flush is a

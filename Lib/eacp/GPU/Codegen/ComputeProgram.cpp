@@ -1,6 +1,7 @@
 #include "ComputeProgram.h"
 #include "../Device/Device.h"
 #include "../Frame/ComputePass.h"
+#include "../RayTracing/ComputeAccelerationStructure.h"
 #include "../Shader/ShaderLibraryCache.h"
 
 #include <eacp/Core/Utils/Logging.h>
@@ -86,7 +87,9 @@ namespace
 class ComputeBindVisitor final : public ShaderVisitor
 {
 public:
-    explicit ComputeBindVisitor(ComputePass& passToUse);
+    ComputeBindVisitor(ComputePass& passToUse,
+                       bool rayQueryFallbackToUse,
+                       const TopLevelAccelerationStructure* emptySceneToUse);
 
     void onUniform(const char*,
                    ValueType,
@@ -197,15 +200,27 @@ public:
                    bool comparison,
                    const Sampler& sampler) override;
 
+    void onAccelerationStructure(
+        const char*,
+        AccelerationStructure& handle,
+        const TopLevelAccelerationStructure* structure) override;
+
 private:
     ComputePass& pass;
+    bool rayQueryFallback = false;
+    const TopLevelAccelerationStructure* emptyScene = nullptr;
 };
 
 constexpr auto texelSampling =
     TextureSampling {TextureFilter::Nearest, TextureAddressMode::Clamp};
 
-ComputeBindVisitor::ComputeBindVisitor(ComputePass& passToUse)
+ComputeBindVisitor::ComputeBindVisitor(
+    ComputePass& passToUse,
+    bool rayQueryFallbackToUse,
+    const TopLevelAccelerationStructure* emptySceneToUse)
     : pass(passToUse)
+    , rayQueryFallback(rayQueryFallbackToUse)
+    , emptyScene(emptySceneToUse)
 {
 }
 
@@ -414,6 +429,15 @@ void ComputeBindVisitor::onSampler(const char* name,
         pass.setSampler(sampler, handle.slot);
 }
 
+void ComputeBindVisitor::onAccelerationStructure(
+    const char*,
+    AccelerationStructure& handle,
+    const TopLevelAccelerationStructure* structure)
+{
+    if (const auto* bound = sceneToBind(structure, emptyScene, rayQueryFallback))
+        pass.setAccelerationStructure(*bound, handle.slot);
+}
+
 bool fitsStorageTexture(const Device& device,
                         TextureAccess access,
                         TextureFormat format)
@@ -470,6 +494,8 @@ void ComputeProgram::prepare(Device& device, const OverrideValues& overrides)
     currentPipeline = nullptr;
     preparedDevice = &device;
     refused = !fitsDevice(device);
+    rayQueryFallback = graph().usesRayQueries() && device.usesRayQueryFallback();
+    emptyScene = nullptr;
 
     if (refused)
     {
@@ -477,7 +503,11 @@ void ComputeProgram::prepare(Device& device, const OverrideValues& overrides)
         return;
     }
 
-    shaderLibrary = ShaderLibraryCache::of(device).acquire(device, source());
+    if (graph().usesRayQueries())
+        emptyScene = emptySceneFor(device);
+
+    const auto& chosen = rayQueryFallback ? rayQueryFallbackSource() : source();
+    shaderLibrary = ShaderLibraryCache::of(device).acquire(device, chosen);
     specialize(overrides);
 }
 
@@ -546,6 +576,16 @@ bool ComputeProgram::fitsDevice(Device& device) const
     return true;
 }
 
+bool ComputeProgram::fitsRayQueries(const Device&) const
+{
+    return true;
+}
+
+bool ComputeProgram::usesRayQueryFallback() const
+{
+    return rayQueryFallback;
+}
+
 bool ComputeProgram::fitsThreadgroupMemory(const Device& device) const
 {
     auto budget = device.maxThreadgroupMemory();
@@ -602,7 +642,7 @@ bool ComputeProgram::isPrecompiled(const OverrideValues& overrides) const
 
 void ComputeProgram::bindResources(ComputePass& pass)
 {
-    auto bindVisitor = ComputeBindVisitor {pass};
+    auto bindVisitor = ComputeBindVisitor {pass, rayQueryFallback, emptyScene};
     reflectMembers(bindVisitor);
 }
 

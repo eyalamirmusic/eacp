@@ -22,6 +22,24 @@ enum class Target
     vulkan13Spirv16
 };
 
+// A ray query (GL_EXT_ray_query, SPV_KHR_ray_query) needs SPIR-V 1.4, so a
+// source that traces is compiled for the lowest target at or above it. A
+// device with ray queries is on a 1.4 target already (VulkanShared), so this
+// changes only what the precompiler writes under vulkan11Spirv13's name, which
+// no device that traces ever reads.
+constexpr Target targetForRayQueries(Target target)
+{
+    return target == Target::vulkan11Spirv13 ? Target::vulkan11Spirv14 : target;
+}
+
+// Whether GLSL text declares a ray query: what a hand-written source that did
+// not set ShaderSource::usesRayQueries, and the precompiler, which sees only
+// text, go by.
+inline bool declaresRayQueries(std::string_view glsl)
+{
+    return glsl.find("GL_EXT_ray_query") != std::string_view::npos;
+}
+
 // The target as a precompiled shader's resource name spells it. Defined in
 // eacp-gpu-codegen (Shader/PrecompiledNames.cpp) rather than here, so a build
 // where eacp-spirv is not built can still name one.

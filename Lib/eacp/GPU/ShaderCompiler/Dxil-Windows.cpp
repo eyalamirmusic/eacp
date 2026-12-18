@@ -8,24 +8,6 @@
 
 namespace eacp::GPU::ShaderCompiler::Detail
 {
-namespace
-{
-std::string_view dxcProfileFor(ShaderStage stage)
-{
-    switch (stage)
-    {
-        case ShaderStage::Vertex:
-            return Dxc::Detail::vertexProfile;
-        case ShaderStage::Fragment:
-            return Dxc::Detail::pixelProfile;
-        case ShaderStage::Compute:
-            break;
-    }
-
-    return Dxc::Detail::computeProfile;
-}
-} // namespace
-
 struct DxilCompiler::Native
 {
     Native(const FilePath& directory, Vector<std::string> arguments)
@@ -64,8 +46,12 @@ Blob DxilCompiler::compile(const std::string& source,
                            const Vector<ShaderDefine>& defines) const
 {
     auto messages = CompilationInfo {};
-    auto object = native->compiler.compile(
-        source, entry, dxcProfileFor(stage), stage, defines, messages);
+    // A ray query's blob is Shader Model 6.5 DXIL, which the runtime loads only
+    // on a device with ray queries (ShaderLibrary-Windows.cpp).
+    const auto profile =
+        Dxc::Detail::profileFor(stage, Dxc::Detail::declaresRayQuery(source));
+    auto object =
+        native->compiler.compile(source, entry, profile, stage, defines, messages);
 
     auto blob = Blob {};
     blob.log = messages.describe();

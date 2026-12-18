@@ -46,7 +46,10 @@ bool isValidOsVersion(std::string_view version);
 // Metal language that OS has, raised to 3.1 (and the OS with it) for a source
 // that declares bfloat SIMD-group matrices, which nothing older compiles. A
 // device that old answers supportsBFloat16SimdMatrix false and never asks for
-// the library, which is one per shader so no other shader is affected.
+// the library, which is one per shader so no other shader is affected. A
+// source that traces rays (it includes metal_raytracing) is raised the same
+// way to 2.4, macOS 12 and iOS 15, where intersection_query arrived and below
+// which Device::supportsRayQueries is false.
 struct MetalTarget
 {
     MetalSdk sdk;
@@ -56,7 +59,8 @@ struct MetalTarget
 
 MetalTarget metalTargetFor(const MetalSdk& sdk,
                            std::string_view minimumOs,
-                           bool needsBFloat16);
+                           bool needsBFloat16,
+                           bool needsRayQueries = false);
 
 bool probeMetalToolchain(std::string_view sdk);
 

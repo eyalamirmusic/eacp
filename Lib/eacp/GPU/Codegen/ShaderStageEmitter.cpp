@@ -353,7 +353,7 @@ std::string StageEmitter::emitBlock(int block, std::string_view indentToUse)
 StageEmitter::StatementEmitFunction
     StageEmitter::findStatementEmitter(StatementKind kind)
 {
-    static constexpr auto emitters = Array<StatementEmitEntry, 21> {
+    static constexpr auto emitters = Array<StatementEmitEntry, 23> {
         {StatementKind::Declare, &StageEmitter::emitVariableWrite},
         {StatementKind::Assign, &StageEmitter::emitVariableWrite},
         {StatementKind::If, &StageEmitter::emitIf},
@@ -376,6 +376,8 @@ StageEmitter::StatementEmitFunction
          &StageEmitter::emitSimdMatrixMultiplyAdd},
         {StatementKind::TextureStore, &StageEmitter::emitTextureStore},
         {StatementKind::Call, &StageEmitter::emitCall},
+        {StatementKind::RayQuery, &StageEmitter::emitRayQuery},
+        {StatementKind::RayQueryCommit, &StageEmitter::emitRayQueryCommit},
     };
 
     for (const auto& entry: emitters)
@@ -990,7 +992,11 @@ std::string StageEmitter::emitAtomic(const Statement& statement,
 
     auto function = getAtomicFunction(statement.atomic, printer.backend);
 
-    if (!readVariables[statement.slot])
+    // HLSL's InterlockedExchange has no form without the old value.
+    auto hlslExchange = printer.backend == Backend::DirectX
+                        && statement.atomic == AtomicOperation::Exchange;
+
+    if (!readVariables[statement.slot] && !hlslExchange)
         return source + formatAtomicWithoutResult(function, call);
 
     return source + formatAtomicWithResult(function, call);

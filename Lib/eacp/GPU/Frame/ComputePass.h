@@ -3,6 +3,7 @@
 #include "../Common.h"
 
 #include "../Buffer/Buffer.h"
+#include "../RayTracing/AccelerationStructure.h"
 #include "../Shader/ShaderSource.h"
 #include "../Texture/Texture.h"
 
@@ -91,6 +92,15 @@ public:
     // invalid range binds nothing either.
     void setInputBuffer(const BufferRange& range, int slot);
     void setOutputBuffer(const BufferRange& range, int slot);
+
+    // The scene a kernel's ray query traces, on the storage-buffer slot space:
+    // a Uniform<AccelerationStructure> takes the slot an input buffer would.
+    // Metal marks every bottom-level structure it references resident for the
+    // pass. A compute-fallback structure binds its records as an input buffer
+    // there instead (ComputeAccelerationStructure.h). An invalid or unbuilt
+    // structure binds nothing.
+    void setAccelerationStructure(const TopLevelAccelerationStructure& structure,
+                                  int slot);
 
     // The texture siblings, on a slot space of their own: a texture the kernel
     // samples or fetches, and one it writes. sampling is the configuration the
@@ -351,6 +361,8 @@ private:
     void encodeDispatch(int width, int height, int depth);
     void encodeDispatchIndirect(const Buffer& arguments, std::int64_t offsetInBytes);
     void encodeBarrier();
+    void setNativeAccelerationStructure(
+        const TopLevelAccelerationStructure& structure, int slot);
 
     // The group each dispatch is encoded with: the bound pipeline's own, or the
     // stock shape for the dispatch's rank when it carried none.

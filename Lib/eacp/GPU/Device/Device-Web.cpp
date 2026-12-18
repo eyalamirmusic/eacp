@@ -132,6 +132,16 @@ bool Device::supportsOcclusionQueries() const
     return false;
 }
 
+bool Device::supportsRayQueries() const
+{
+    return false;
+}
+
+bool Device::buildsHardwareRayQueries() const
+{
+    return false;
+}
+
 bool Device::supportsOcclusionSampleCounts() const
 {
     return false;

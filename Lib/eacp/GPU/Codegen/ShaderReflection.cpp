@@ -50,6 +50,7 @@ struct StageReach
             case ExprKind::BufferRead:
             case ExprKind::BufferVectorRead:
             case ExprKind::AtomicLoad:
+            case ExprKind::AccelerationStructure:
                 buffers[expr.index] = 1;
                 break;
 
@@ -127,7 +128,9 @@ ShaderBinding reflectStorageBuffer(const ShaderGraph& graph,
                                    int slot)
 {
     auto binding = ShaderBinding {};
-    binding.kind = BindingKind::StorageBuffer;
+    binding.kind = graph.isAccelerationStructure(slot)
+                       ? BindingKind::AccelerationStructure
+                       : BindingKind::StorageBuffer;
     binding.slot = slot;
     binding.name = graph.storageBufferName(slot);
     binding.stages = reaches.buffer(graph, slot);
@@ -340,6 +343,8 @@ std::string_view bindingKindName(BindingKind kind)
             return "storage texture";
         case BindingKind::Sampler:
             return "sampler";
+        case BindingKind::AccelerationStructure:
+            return "acceleration structure";
         case BindingKind::ComparisonSampler:
             break;
     }
@@ -349,7 +354,8 @@ std::string_view bindingKindName(BindingKind kind)
 
 bool ShaderBinding::isTextureSlot() const
 {
-    return kind != BindingKind::UniformBlock && kind != BindingKind::StorageBuffer;
+    return kind != BindingKind::UniformBlock && kind != BindingKind::StorageBuffer
+           && kind != BindingKind::AccelerationStructure;
 }
 
 const ShaderBinding* ShaderReflection::findBinding(BindingKind kind, int slot) const
@@ -422,6 +428,7 @@ ShaderReflection reflectShader(const ShaderGraph& graph)
 
     reflection.usesHalf = graph.usesHalf();
     reflection.usesSampleRateShading = graph.usesSampleRateShading();
+    reflection.usesRayQueries = graph.usesRayQueries();
     return reflection;
 }
 } // namespace eacp::GPU

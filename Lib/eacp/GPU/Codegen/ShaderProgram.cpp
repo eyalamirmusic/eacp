@@ -1,6 +1,7 @@
 #include "ShaderProgram.h"
 #include "ShaderTypeName.h"
 
+#include "../RayTracing/ComputeAccelerationStructure.h"
 #include "../Shader/ShaderLibraryCache.h"
 
 #include <eacp/Core/Utils/Logging.h>
@@ -146,7 +147,10 @@ private:
 class ShaderBufferBindVisitor final : public ShaderVisitor
 {
 public:
-    explicit ShaderBufferBindVisitor(RenderPass& passToUse);
+    ShaderBufferBindVisitor(RenderPass& passToUse,
+                            const ShaderReflection& reflectionToUse,
+                            bool rayQueryFallbackToUse,
+                            const TopLevelAccelerationStructure* emptySceneToUse);
 
     void onUniform(const char*,
                    ValueType,
@@ -199,8 +203,20 @@ public:
 
     void onWritableTexture(const char*, WritableTexture2D&, const Texture*) override;
 
+    // Bound to each stage whose code traces it, and to no other: Metal makes
+    // the structure and every bottom-level one it references resident for the
+    // stages it is bound to, which is work a stage that never traces does not
+    // need.
+    void onAccelerationStructure(
+        const char*,
+        AccelerationStructure& handle,
+        const TopLevelAccelerationStructure* structure) override;
+
 private:
     RenderPass& pass;
+    const ShaderReflection& reflection;
+    bool rayQueryFallback = false;
+    const TopLevelAccelerationStructure* emptyScene = nullptr;
 };
 
 ShaderTextureBindVisitor::ShaderTextureBindVisitor(
@@ -330,8 +346,15 @@ void ShaderTextureBindVisitor::onSampler(const char* name,
         pass.setVertexSampler(sampler, handle.slot);
 }
 
-ShaderBufferBindVisitor::ShaderBufferBindVisitor(RenderPass& passToUse)
+ShaderBufferBindVisitor::ShaderBufferBindVisitor(
+    RenderPass& passToUse,
+    const ShaderReflection& reflectionToUse,
+    bool rayQueryFallbackToUse,
+    const TopLevelAccelerationStructure* emptySceneToUse)
     : pass(passToUse)
+    , reflection(reflectionToUse)
+    , rayQueryFallback(rayQueryFallbackToUse)
+    , emptyScene(emptySceneToUse)
 {
 }
 
@@ -469,6 +492,30 @@ void ShaderBufferBindVisitor::onWritableTexture(const char*,
            && "eacp: a render program cannot write a texture - "
               "Uniform<WritableTexture2D> belongs to a ComputeProgram");
 }
+
+void ShaderBufferBindVisitor::onAccelerationStructure(
+    const char*,
+    AccelerationStructure& handle,
+    const TopLevelAccelerationStructure* structure)
+{
+    const auto kind = rayQueryFallback ? BindingKind::StorageBuffer
+                                       : BindingKind::AccelerationStructure;
+    const auto* binding = reflection.findBinding(kind, handle.slot);
+
+    if (binding == nullptr)
+        return;
+
+    const auto* bound = sceneToBind(structure, emptyScene, rayQueryFallback);
+
+    if (bound == nullptr)
+        return;
+
+    if (binding->stages.vertex)
+        pass.setVertexAccelerationStructure(*bound, handle.slot);
+
+    if (binding->stages.fragment)
+        pass.setFragmentAccelerationStructure(*bound, handle.slot);
+}
 } // namespace
 
 ShaderProgram::ShaderProgram() = default;
@@ -494,6 +541,21 @@ bool ShaderProgram::fitsShaderFloat16(const Device& device) const
 {
     return !device.isValid() || !graph().usesHalf()
            || device.supportsShaderFloat16();
+}
+
+bool ShaderProgram::fitsRayQueries(const Device&) const
+{
+    return true;
+}
+
+bool ShaderProgram::usesRayQueryFallback() const
+{
+    return rayQueryFallback;
+}
+
+const GeneratedShader& ShaderProgram::activeShader() const
+{
+    return generated.forRayQueries(rayQueryFallback);
 }
 
 bool ShaderProgram::fitsSampleRateShading(const Device& device) const
@@ -576,7 +638,10 @@ void ShaderProgram::prepare(RenderPipelineDescriptor descriptor,
     }
 
     auto& device = Device::shared();
-    shaderLibrary = ShaderLibraryCache::of(device).acquire(device, generated.source);
+    rayQueryFallback = graph().usesRayQueries() && device.usesRayQueryFallback();
+    emptyScene = graph().usesRayQueries() ? emptySceneFor(device) : nullptr;
+    shaderLibrary =
+        ShaderLibraryCache::of(device).acquire(device, activeShader().source);
 
     descriptor.library = shaderLibrary.get();
     descriptor.vertexLayout = generated.vertexLayout;
@@ -699,12 +764,12 @@ bool ShaderProgram::hasUniforms() const
 
 bool ShaderProgram::vertexReadsUniforms() const
 {
-    return generated.vertexReadsUniforms();
+    return activeShader().vertexReadsUniforms();
 }
 
 bool ShaderProgram::fragmentReadsUniforms() const
 {
-    return generated.fragmentReadsUniforms();
+    return activeShader().fragmentReadsUniforms();
 }
 
 const ShaderReflection& ShaderProgram::reflection() const
@@ -714,13 +779,14 @@ const ShaderReflection& ShaderProgram::reflection() const
 
 void ShaderProgram::bindTextures(RenderPass& pass)
 {
-    auto bindVisitor = ShaderTextureBindVisitor {pass, generated};
+    auto bindVisitor = ShaderTextureBindVisitor {pass, activeShader()};
     reflectMembers(bindVisitor);
 }
 
 void ShaderProgram::bindBuffers(RenderPass& pass)
 {
-    auto bindVisitor = ShaderBufferBindVisitor {pass};
+    auto bindVisitor = ShaderBufferBindVisitor {
+        pass, activeShader().reflection, rayQueryFallback, emptyScene};
     reflectMembers(bindVisitor);
 }
 
@@ -756,6 +822,9 @@ void ShaderProgram::compile()
             vertexLayoutData.buffer(0, vertexLayoutData.stride, StepRate::PerVertex);
 
         generated.vertexLayout = vertexLayoutData;
+
+        if (generated.rayQueryFallback != nullptr)
+            generated.rayQueryFallback->vertexLayout = vertexLayoutData;
     }
 
     packUniforms();

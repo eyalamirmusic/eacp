@@ -3,6 +3,7 @@
 #include "../Buffer/Buffer.h"
 #include "IndirectDraw.h"
 #include "OcclusionQueries.h"
+#include "../RayTracing/AccelerationStructure.h"
 #include "../Texture/Texture.h"
 
 #include <eacp/Core/Utils/Containers.h>
@@ -293,6 +294,15 @@ public:
     // invalid range binds nothing either.
     void setVertexStorageBuffer(const BufferRange& range, int slot = 0);
     void setFragmentStorageBuffer(const BufferRange& range, int slot = 0);
+
+    // The scene a stage's ray query traces, on the storage-buffer slot space
+    // of that stage, as ComputePass::setAccelerationStructure. Metal marks
+    // every bottom-level structure it references resident for the stage; a
+    // compute-fallback structure binds as that stage's storage buffer.
+    void setVertexAccelerationStructure(
+        const TopLevelAccelerationStructure& structure, int slot);
+    void setFragmentAccelerationStructure(
+        const TopLevelAccelerationStructure& structure, int slot);
 
     // Uploads small per-draw constant data to the vertex stage without a buffer
     // object (Metal setVertexBytes; a transient constant buffer on D3D12). slot
@@ -632,6 +642,13 @@ private:
     // Flushes every participant, once. Called by end() on both backends before
     // the encoder closes, so a participant's draws still land on this pass.
     void drainParticipants();
+
+    // The backend half of the two acceleration-structure binds, for a
+    // structure that is not the compute fallback's.
+    void setNativeVertexAccelerationStructure(
+        const TopLevelAccelerationStructure& structure, int slot);
+    void setNativeFragmentAccelerationStructure(
+        const TopLevelAccelerationStructure& structure, int slot);
 
     // Held here rather than in Native so both backends inherit one
     // implementation of this, and neither can drift from the other on when a

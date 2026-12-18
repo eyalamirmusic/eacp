@@ -159,6 +159,16 @@ struct DriverQuirks
     // Found by adapter rather than by trial, unlike the two above; see
     // detectsSamplerTableBug.
     bool samplerTablesIgnoreOffset = false;
+
+    // An inline ray query now and then commits a triangle nearer than the
+    // ray's TMin, at that triangle's exact distance: WARP (x64 d3d10warp.dll
+    // 10.0.26100.10248), on two of the seven rays of
+    // RayQueryPath/bothPathsAgreeRayForRay that start that close to a
+    // triangle, 1% and 30% short of TMin. Device::supportsRayQueries is
+    // then false, so every structure and program takes the compute fallback.
+    // Found by adapter, the software one, like the sampler tables; see
+    // detectsRayQueryTMinBug.
+    bool rayQueriesIgnoreTMin = false;
 };
 
 // Intel's driver for these chips, Haswell's HD Graphics 4600 among them, creates
@@ -186,6 +196,11 @@ public:
     // the device was created. Shared for the same reason the name is.
     const DriverQuirks& getDriverQuirks() const { return quirks; }
 
+    // DXR tier 1.1 and Shader Model 6.5, on a driver whose ray queries are
+    // trusted (DriverQuirks::rayQueriesIgnoreTMin): what
+    // Device::supportsRayQueries answers.
+    bool supportsRayQueries() const;
+
     // The pipeline that stands in for a depth resolve where the driver has
     // none (DriverQuirks::noDepthResolve): a full-screen triangle whose pixel
     // shader reads the multisampled plane and writes the furthest sample to
@@ -209,6 +224,13 @@ public:
     // dispatch layer per slice), 2 a volume (RWTexture3D). Against the shared
     // compute root signature, at texture slots 0 and 1; built on first use.
     ID3D12PipelineState* getMipShader(int kind);
+
+    // A one-thread kernel that does nothing, against the compute root
+    // signature: what an acceleration structure build is followed by, since
+    // NVIDIA's driver (RTX 5070 Ti, 2026) leaves a build recorded on a list
+    // unfinished for a draw that follows it - barriers notwithstanding - until
+    // a dispatch or the end of the list. See AccelerationStructure-Windows.cpp.
+    ID3D12PipelineState* getEmptyKernel();
 
     ID3D12RootSignature* getRenderRootSignature() const
     {
@@ -266,6 +288,7 @@ private:
         drawSignatures;
     DepthResolveShader depthResolveShaders[2];
     winrt::com_ptr<ID3D12PipelineState> mipShaders[3];
+    winrt::com_ptr<ID3D12PipelineState> emptyKernel;
 
     std::uint64_t generation = 1;
     mutable Threads::Mutex referenceLock;

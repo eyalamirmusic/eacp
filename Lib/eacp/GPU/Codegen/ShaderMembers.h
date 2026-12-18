@@ -9,6 +9,7 @@
 #include "../Buffer/Buffer.h"
 #include "../Texture/Sampler.h"
 #include "MemberList.h"
+#include "RayQuery.h"
 #include "ShaderBuilder.h"
 #include "ShaderTypes.h"
 #include "ShaderValue.h"
@@ -717,6 +718,27 @@ struct Uniform<StorageTexture<Kind, Format, Access>>
     const Texture* value = nullptr;
 };
 
+// A ray query's scene (RayQuery.h), assigned the top-level structure to trace.
+// It takes a storage-buffer slot and binds through
+// ComputePass::setAccelerationStructure, or the render pass's vertex and
+// fragment siblings, at it. The member stores a pointer, so the structure must
+// outlive the dispatch or the draw; one left unassigned, invalid, not yet built
+// or made on the other ray-query path binds an empty scene in its place, which
+// every ray misses.
+template <>
+struct Uniform<AccelerationStructure> : AccelerationStructure
+{
+    constexpr Uniform& operator=(const TopLevelAccelerationStructure& structure)
+    {
+        value = &structure;
+        return *this;
+    }
+
+    Uniform& operator=(TopLevelAccelerationStructure&&) = delete;
+
+    const TopLevelAccelerationStructure* value = nullptr;
+};
+
 // A sampler member (Samplers.h), assigned the Device::makeSampler sampler to
 // bind. Unlike a texture it holds the handle itself, which costs nothing to
 // copy and lives as long as its Device, so a temporary is welcome here. One
@@ -804,6 +826,8 @@ public:
     void operator()(const char* name, Uniform<SamplerBinding>& member);
 
     void operator()(const char* name, Uniform<ComparisonSamplerBinding>& member);
+
+    void operator()(const char* name, Uniform<AccelerationStructure>& member);
 
     template <TextureKind Kind, TextureFormat Format, StorageAccess Access>
     void operator()(const char* name,
@@ -897,6 +921,11 @@ protected:
                            detail::SamplerHandle&,
                            bool comparison,
                            const Sampler&);
+
+    // A ray query's scene; null where none was assigned.
+    virtual void onAccelerationStructure(const char*,
+                                         AccelerationStructure&,
+                                         const TopLevelAccelerationStructure*);
 };
 
 // Build walk: each uniform member adopts a freshly added graph slot, so define()
@@ -1000,6 +1029,10 @@ public:
                    detail::SamplerHandle& handle,
                    bool comparison,
                    const Sampler&) override;
+
+    void onAccelerationStructure(const char*,
+                                 AccelerationStructure& handle,
+                                 const TopLevelAccelerationStructure*) override;
 
 private:
     ShaderBuilder& builder;

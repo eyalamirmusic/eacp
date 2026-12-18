@@ -3,6 +3,7 @@
 #include "../Buffer/Buffer.h"
 #include "../Pipeline/ComputePipeline.h"
 #include "../Texture/Sampler.h"
+#include "../Vulkan/VulkanAccelerationStructures.h"
 #include "../Vulkan/VulkanTypes.h"
 
 #include <memory>
@@ -148,14 +149,31 @@ struct ComputePass::Native
         const auto bufferSlots = vulkanComputeBufferSlots();
         auto writeCount = std::uint32_t {0};
 
+        // A slot the kernel declares an acceleration structure at takes the
+        // structure bound there, or the empty placeholder scene.
+        VkWriteDescriptorSetAccelerationStructureKHR
+            structureInfos[maxComputeBufferSlots] = {};
+
         for (auto slot = 0; slot < bufferSlots; ++slot)
         {
-            const auto isBound = (boundBuffers & (1u << slot)) != 0;
+            const auto structureSlots = pipeline->accelerationStructureSlots;
+            const auto type = bufferSlotDescriptorType(structureSlots, slot);
 
             auto& write = writes[writeCount++];
-            write = makeDescriptorWrite(set,
-                                        vulkanComputeBufferBinding(slot),
-                                        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+            write = makeDescriptorWrite(set, vulkanComputeBufferBinding(slot), type);
+
+            if (isAccelerationStructureSlot(structureSlots, slot))
+            {
+                const auto isBound = (boundStructures & (1u << slot)) != 0;
+                pointAtAccelerationStructure(
+                    write,
+                    structureInfos[slot],
+                    isBound ? structures[slot]
+                            : placeholders.accelerationStructure());
+                continue;
+            }
+
+            const auto isBound = (boundBuffers & (1u << slot)) != 0;
             write.pBufferInfo = isBound ? &buffers[slot] : &placeholderBuffer;
         }
 
@@ -216,6 +234,9 @@ struct ComputePass::Native
 
     VkDescriptorBufferInfo buffers[maxComputeBufferSlots] = {};
     std::uint32_t boundBuffers = 0;
+
+    VkAccelerationStructureKHR structures[maxComputeBufferSlots] = {};
+    std::uint32_t boundStructures = 0;
 
     VkDescriptorImageInfo textures[maxComputeTextureSlots] = {};
     std::uint32_t sampledTextures = 0;
@@ -298,6 +319,25 @@ void ComputePass::setOutputBuffer(const BufferRange& range, int slot)
 
     impl->buffers[slot] = info;
     impl->boundBuffers |= 1u << slot;
+}
+
+// The build that made it put the barrier a ray query needs behind it, so the
+// bind records nothing.
+void ComputePass::setNativeAccelerationStructure(
+    const TopLevelAccelerationStructure& structure, int slot)
+{
+    if (!impl->encoder || slot < 0 || slot >= vulkanComputeBufferSlots()
+        || !structure.isBuilt())
+        return;
+
+    const auto* data =
+        static_cast<VulkanAccelerationStructureData*>(structure.nativeStructure());
+
+    if (data == nullptr)
+        return;
+
+    impl->structures[slot] = data->structure;
+    impl->boundStructures |= 1u << slot;
 }
 
 void ComputePass::setInputTexture(const Texture& texture,

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../CommandBuffer/Copy.h"
+#include "../RayTracing/AccelerationStructure.h"
 #include "ComputePass.h"
 #include "RenderPass.h"
 
@@ -440,6 +441,21 @@ public:
     // Vulkan a vkCmdBlitImage per level with a linear filter.
     void generateMipmaps(const Texture& texture);
 
+    // Builds an acceleration structure on the GPU, in order with the passes:
+    // what an earlier pass wrote into its vertex, index or instance input is
+    // what is built, and a later pass traces the result. **No pass may be
+    // open**, as for copy. A refit keeps the triangles or instances and moves
+    // them, and needs a Refittable structure built once already; a refused
+    // build or refit is traced and records nothing. A top-level build needs
+    // every bottom-level structure it names built first, here or earlier. See
+    // RayTracing/AccelerationStructure.h.
+    void build(BottomLevelAccelerationStructure& structure);
+    void refit(BottomLevelAccelerationStructure& structure);
+    void build(TopLevelAccelerationStructure& structure,
+               std::span<const AccelerationStructureInstance> instances);
+    void refit(TopLevelAccelerationStructure& structure,
+               std::span<const AccelerationStructureInstance> instances);
+
     // The format of the target beginPass() renders into: the drawable's on
     // screen, the snapshot's texture off it. BGRA8Unorm wherever eacp makes
     // the target itself, which is every view; a Vulkan surface that offers
@@ -490,6 +506,13 @@ private:
     bool canCopyDrawableInto(const Texture& destination) const;
 
     void* nativeRecording() const;
+
+    // A build or refit canBuild or canRefit passed: the API's own, or the
+    // compute fallback's kernels (ComputeAccelerationStructure.h).
+    void recordStructure(BottomLevelAccelerationStructure& structure, bool refit);
+    void recordStructure(TopLevelAccelerationStructure& structure,
+                         std::span<const AccelerationStructureInstance> instances,
+                         bool refit);
 
     // Publishes this frame's recording again as the one CPU uploads go onto,
     // after a frame nested in it has ended and withdrawn its own (D3D12 and

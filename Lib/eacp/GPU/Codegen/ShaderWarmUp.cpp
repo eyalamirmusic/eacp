@@ -32,9 +32,14 @@ std::string
                            ")");
 }
 
+// The form a program would compile on the shared device: the ray-query
+// fallback's where that device takes it.
 ShaderSource nativeSourceOf(const ShaderGraph& graph)
 {
-    return buildShader(graph, detail::nativeShaderBackend()).source;
+    const auto fallback = Device::shared().usesRayQueryFallback();
+    return buildShader(graph, detail::nativeShaderBackend())
+        .forRayQueries(fallback)
+        .source;
 }
 
 ShaderWarmUp::Recipe graphRecipe(const std::string& name,

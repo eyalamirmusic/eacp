@@ -83,6 +83,33 @@ void ComputePass::setOutputBuffer(const BufferRange& range, int slot)
     setInputBuffer(range, slot);
 }
 
+// At the buffer index an input buffer at slot takes. The top level reaches its
+// bottom-level structures only through the instances, so Metal does not know
+// the kernel reads them: each is marked resident here, on every bind.
+void ComputePass::setNativeAccelerationStructure(
+    const TopLevelAccelerationStructure& structure, int slot)
+{
+    auto activeEncoder = impl->encoder.get();
+    auto metalStructure =
+        (__bridge id<MTLAccelerationStructure>) structure.nativeStructure();
+
+    if (activeEncoder == nil || metalStructure == nil || !structure.isBuilt()
+        || slot < 0 || slot >= maxBufferSlots)
+        return;
+
+    [activeEncoder setAccelerationStructure:metalStructure
+                              atBufferIndex:(NSUInteger) slot];
+
+    for (const auto* bottom: structure.referencedStructures())
+    {
+        auto metalBottom =
+            (__bridge id<MTLAccelerationStructure>) bottom->nativeStructure();
+
+        if (metalBottom != nil)
+            [activeEncoder useResource:metalBottom usage:MTLResourceUsageRead];
+    }
+}
+
 namespace
 {
 void bindInputTexture(NSObject<MTLComputeCommandEncoder>* encoder,

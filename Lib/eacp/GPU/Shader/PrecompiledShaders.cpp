@@ -99,6 +99,22 @@ int embeddedCount()
     return count;
 }
 
+bool embedsDxil()
+{
+    const auto isDxil = [](std::string_view name)
+    {
+        return name.ends_with(vertexDxilSuffix) || name.ends_with(pixelDxilSuffix)
+               || name.ends_with(computeDxilSuffix);
+    };
+
+    for (const auto& [name, view]:
+         ResEmbed::getCategory(std::string(resourceCategory)))
+        if (!view.empty() && isDxil(name))
+            return true;
+
+    return false;
+}
+
 bool hasD3D12Blobs(const ShaderSource& source)
 {
     const auto key = keyFor(source);

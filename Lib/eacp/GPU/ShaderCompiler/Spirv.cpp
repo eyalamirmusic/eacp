@@ -16,11 +16,16 @@ Vector<Spirv::Target> spirvTargets()
             Spirv::Target::vulkan13Spirv16};
 }
 
+// A source with a ray query is SPIR-V 1.4 at the least, under every target's
+// name (Spirv::targetForRayQueries).
 Blob compileSpirv(Spirv::Stage stage,
                   Spirv::Target target,
                   const std::string& source)
 {
-    auto result = Spirv::compileGlsl(stage, source, target);
+    const auto compiledTarget = Spirv::declaresRayQueries(source)
+                                    ? Spirv::targetForRayQueries(target)
+                                    : target;
+    auto result = Spirv::compileGlsl(stage, source, compiledTarget);
     auto blob = Blob {};
     blob.log = result.log;
 

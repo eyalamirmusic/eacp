@@ -82,6 +82,16 @@ backend-specific in any header.
   fp16, bf16, int8 and int4 weights read where they lie, textures a kernel
   writes, dispatches the GPU sizes, dispatches that overlap on an async queue,
   and a timer on every pass.
+- **Ray queries** — ray tracing from any shader: triangle meshes
+  built into acceleration structures straight from the vertex buffers they
+  are drawn from, placed in a scene and refitted as they move, then traced
+  from a kernel or a fragment with one call that answers the closest hit
+  (distance, barycentrics, which triangle and instance, which face) or only
+  whether anything is in the way, with instance masks and an alpha test for
+  see-through triangles. In hardware on Apple-silicon Macs and iOS, DirectX
+  Raytracing 1.1 devices and Vulkan devices with ray queries, and through a
+  compute fallback (a BVH built and walked in compute shaders) on every other
+  device, the web included.
 - **The same kernel on the CPU** — the graph a kernel records also runs with
   no device at all, on the calling thread, allocation-free and realtime-safe,
   so an audio callback or a driverless box runs the very kernel the GPU does.
@@ -241,7 +251,7 @@ does not survive a reload, a gamepad shows up once it has been pressed on the
 page, the clipboard is text only and reads what the page last saw copied or
 pasted, alerts are a modal dialog in the page, and there are no touch events
 yet, nor a few GPU features WebGPU lacks (occlusion queries,
-timestamps, GPU mipmap generation); [`Docs/Web.md`](Docs/Web.md) is the full
+timestamps, GPU mipmap generation, ray queries); [`Docs/Web.md`](Docs/Web.md) is the full
 account, with what is still to come.
 
 CI builds and tests macOS, Windows x64 and ARM64, Linux (including the

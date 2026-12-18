@@ -11,7 +11,8 @@ class Device;
 
 // The libraries programs compiled on one Device, shared by what decides the
 // compiled output: the backend, the source text, its entry points, its thread
-// group, whether it declares pipeline constants, the precompiled-shader
+// group, whether it declares pipeline constants or traces rays (which on D3D12
+// decides DXC at Shader Model 6.5 rather than FXC), the precompiled-shader
 // configuration and, on D3D12, the DXC one. ShaderProgram::prepare and
 // ComputeProgram::prepare take their library from here, so a second prepare, a
 // second instance or a second window compiles nothing, and a ShaderWarmUp can

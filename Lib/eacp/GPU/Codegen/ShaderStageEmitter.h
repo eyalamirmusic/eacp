@@ -142,6 +142,13 @@ private:
                                           StatementScope& scope);
     std::string emitTextureStore(const Statement& statement, StatementScope& scope);
     std::string emitStorageStore(const Statement& statement, StatementScope& scope);
+    std::string emitRayQuery(const Statement& statement, StatementScope& scope);
+    std::string emitRayQueryCommit(const Statement& statement,
+                                   StatementScope& scope);
+    std::string printRayQueryStart(const Statement& statement,
+                                   const std::string& indent) const;
+    std::string printRayQueryTraversal(const Statement& statement,
+                                       const std::string& indent);
     std::string emitNothing(const Statement& statement, StatementScope& scope);
 
     std::string defineLocalsInScope(const Vector<int>& roots, StatementScope& scope);

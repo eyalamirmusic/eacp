@@ -241,6 +241,27 @@ bool Detail::supportsShaderModel6(ID3D12Device* device)
     return model.HighestShaderModel >= D3D_SHADER_MODEL_6_0;
 }
 
+bool Detail::supportsRayQueries(ID3D12Device* device)
+{
+    if (device == nullptr)
+        return false;
+
+    auto options = D3D12_FEATURE_DATA_D3D12_OPTIONS5 {};
+
+    if (FAILED(device->CheckFeatureSupport(
+            D3D12_FEATURE_D3D12_OPTIONS5, &options, sizeof(options)))
+        || options.RaytracingTier < D3D12_RAYTRACING_TIER_1_1)
+        return false;
+
+    auto model = D3D12_FEATURE_DATA_SHADER_MODEL {D3D_SHADER_MODEL_6_5};
+
+    if (FAILED(device->CheckFeatureSupport(
+            D3D12_FEATURE_SHADER_MODEL, &model, sizeof(model))))
+        return false;
+
+    return model.HighestShaderModel >= D3D_SHADER_MODEL_6_5;
+}
+
 // The device is asked first, so a device without Shader Model 6.0 never makes
 // the locator run: on a machine that has never fetched the release, that would
 // be a download for nothing.

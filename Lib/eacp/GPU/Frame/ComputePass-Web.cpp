@@ -234,6 +234,11 @@ void ComputePass::setInputBuffer(const BufferRange& range, int slot)
     impl->bindBuffer(range, slot);
 }
 
+void ComputePass::setNativeAccelerationStructure(
+    const TopLevelAccelerationStructure&, int)
+{
+}
+
 void ComputePass::setOutputBuffer(const Buffer& buffer, int slot)
 {
     setOutputBuffer(BufferRange::of(buffer), slot);

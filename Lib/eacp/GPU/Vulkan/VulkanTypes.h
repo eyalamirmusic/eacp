@@ -430,10 +430,38 @@ VkDescriptorBufferInfo getUniformBufferInfo(const ConstantRange& uniforms,
 VulkanTextureBindings spirvTextureBindings(const Vector<std::uint32_t>& words,
                                            int firstBinding);
 
-// Built per pipeline; a kernel declaring no texture uses VulkanShared's.
+// The bindings a module declares an acceleration structure at
+// (OpTypeAccelerationStructureKHR), in no particular order.
+Vector<int> spirvAccelerationStructureBindings(const Vector<std::uint32_t>& words);
+
+// A storage-buffer slot holds an acceleration structure where its bit in
+// `accelerationStructureSlots` is set - the module declares one there - and a
+// storage buffer otherwise.
+inline bool isAccelerationStructureSlot(std::uint32_t accelerationStructureSlots,
+                                        int slot)
+{
+    return (accelerationStructureSlots & (1u << slot)) != 0;
+}
+
+inline VkDescriptorType
+    bufferSlotDescriptorType(std::uint32_t accelerationStructureSlots, int slot)
+{
+    return isAccelerationStructureSlot(accelerationStructureSlots, slot)
+               ? VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR
+               : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+}
+
+// Built per pipeline; a kernel declaring no texture and no acceleration
+// structure uses VulkanShared's.
 PipelineLayouts makeComputeLayouts(VkDevice device,
                                    int bufferSlots,
-                                   const VulkanTextureBindings& textures);
+                                   const VulkanTextureBindings& textures,
+                                   std::uint32_t accelerationStructureSlots);
+
+// Built per pipeline only for a program declaring an acceleration structure;
+// every other uses VulkanShared's.
+PipelineLayouts makeRenderLayouts(VkDevice device,
+                                  std::uint32_t accelerationStructureSlots);
 
 // Pointed to by ShaderLibrary::nativeLibrary().
 struct VulkanShaderProgram
@@ -443,12 +471,16 @@ struct VulkanShaderProgram
     VkShaderModule compute = VK_NULL_HANDLE;
 
     VulkanTextureBindings textures;
+
+    // The storage-buffer slots any stage declares an acceleration structure at.
+    std::uint32_t accelerationStructureSlots = 0;
 };
 
 // Pointed to by ComputePipeline::nativeState().
 struct VulkanComputePipeline
 {
     VulkanTextureBindings textures;
+    std::uint32_t accelerationStructureSlots = 0;
 
     VkPipeline pipeline = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
@@ -470,6 +502,10 @@ struct VulkanRenderPipeline
     // The texture slots the two stages declare, for the placeholders a draw
     // writes into the ones nothing was bound to.
     VulkanTextureBindings textures;
+
+    // The storage-buffer slots either stage declares an acceleration
+    // structure at; such a pipeline has a layout of its own.
+    std::uint32_t accelerationStructureSlots = 0;
 
     // Also inside the VkPipeline, and not dynamic state here.
     VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;

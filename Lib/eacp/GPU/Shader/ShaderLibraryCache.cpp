@@ -70,6 +70,7 @@ CacheKey cacheKeyFor(const ShaderSource& source)
     addKeyField(hash, source.computeEntry);
     addKeyField(hash, Strings::concat(group.x, ",", group.y, ",", group.z));
     addKeyField(hash, source.hasPipelineConstants ? "constants" : "none");
+    addKeyField(hash, source.usesRayQueries ? "rayQueries" : "none");
     addKeyField(hash, Strings::toString(Precompiled::configurationGeneration()));
     addKeyField(hash, dxcConfigurationOf(source));
     addKeyField(hash, source.source);

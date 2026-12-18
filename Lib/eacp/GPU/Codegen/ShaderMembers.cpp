@@ -153,6 +153,12 @@ void ShaderVisitor::operator()(const char* name,
     onSampler(name, member, true, member.value);
 }
 
+void ShaderVisitor::operator()(const char* name,
+                               Uniform<AccelerationStructure>& member)
+{
+    onAccelerationStructure(name, member, member.value);
+}
+
 void ShaderVisitor::onTexture(const char*,
                               Texture2D&,
                               const Texture*,
@@ -269,6 +275,12 @@ void ShaderVisitor::onSampler(const char*,
                               detail::SamplerHandle&,
                               bool,
                               const Sampler&)
+{
+}
+
+void ShaderVisitor::onAccelerationStructure(const char*,
+                                            AccelerationStructure&,
+                                            const TopLevelAccelerationStructure*)
 {
 }
 
@@ -457,6 +469,15 @@ void ShaderBuildVisitor::onSampler(const char* name,
 {
     handle = builder.samplerOf(comparison);
     nameBuiltTexture(name, handle);
+}
+
+void ShaderBuildVisitor::onAccelerationStructure(
+    const char* name,
+    AccelerationStructure& handle,
+    const TopLevelAccelerationStructure*)
+{
+    handle = builder.accelerationStructure();
+    nameBuiltBuffer(name, handle);
 }
 
 ShaderUploadVisitor::ShaderUploadVisitor(Vector<std::byte>& bytesToFill)

@@ -80,6 +80,7 @@ int iosMetalLanguage(MetalOsVersion os)
 }
 
 constexpr auto metalBFloat16Language = 31;
+constexpr auto metalRayQueryLanguage = 24;
 
 std::string metalLanguageStandard(bool isMac, int tenths)
 {
@@ -144,7 +145,8 @@ bool isValidOsVersion(std::string_view version)
 
 MetalTarget metalTargetFor(const MetalSdk& sdk,
                            std::string_view minimumOs,
-                           bool needsBFloat16)
+                           bool needsBFloat16,
+                           bool needsRayQueries)
 {
     auto target = MetalTarget {sdk, std::string {minimumOs}, {}};
 
@@ -155,6 +157,12 @@ MetalTarget metalTargetFor(const MetalSdk& sdk,
     {
         language = metalBFloat16Language;
         target.minimumOs = sdk.isMac() ? "14.0" : "17.0";
+    }
+
+    if (needsRayQueries && language < metalRayQueryLanguage)
+    {
+        language = metalRayQueryLanguage;
+        target.minimumOs = sdk.isMac() ? "12.0" : "15.0";
     }
 
     target.languageStandard = metalLanguageStandard(sdk.isMac(), language);

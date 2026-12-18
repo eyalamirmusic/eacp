@@ -17,6 +17,9 @@ target_sources(eacp-gpu-codegen PRIVATE
         Codegen/OverrideValues.cpp
         Codegen/PackedScalars.cpp
         Codegen/PackedVertex.cpp
+        Codegen/RayQuery.cpp
+        Codegen/RayQueryFallbackLayout.h
+        Codegen/RayQueryLowering.cpp
         Codegen/Samplers.cpp
         Codegen/ShaderAuthoring.cpp
         Codegen/ShaderBindings.cpp
@@ -32,6 +35,7 @@ target_sources(eacp-gpu-codegen PRIVATE
         Codegen/ShaderHelpers.cpp
         Codegen/ShaderStageEmitter.cpp
         Codegen/ShaderStageEmitterGroups.cpp
+        Codegen/ShaderStageEmitterRayQueries.cpp
         Codegen/ShaderGraph.cpp
         Codegen/ShaderMembers.cpp
         Codegen/ShaderOverrideEmission.cpp
@@ -119,6 +123,9 @@ target_sources(eacp-gpu PRIVATE
         Frame/OcclusionQueries.cpp
         Frame/RenderPass.cpp
         Pipeline/RenderPipeline.cpp
+        RayTracing/AccelerationStructure.cpp
+        RayTracing/ComputeAccelerationStructure.cpp
+        RayTracing/ComputeBvhKernels.cpp
         Shader/Dxc.cpp
         Shader/PrecompiledShaders.cpp
         Shader/ShaderLibrary.cpp
@@ -149,6 +156,7 @@ if (APPLE)
             Pipeline/MetalFunctions-Apple.mm
             Pipeline/RenderPipeline-Apple.mm
             Pipeline/RenderPipelineCache-Default.cpp
+            RayTracing/AccelerationStructure-Apple.mm
             Shader/Dxc-Default.cpp
             Shader/ShaderLibrary-Apple.mm
             Texture/Texture-Apple.mm
@@ -179,6 +187,7 @@ elseif (WIN32)
             Frame/RenderPass-Windows.cpp
             Pipeline/ComputePipeline-Windows.cpp
             Pipeline/RenderPipeline-Windows.cpp
+            RayTracing/AccelerationStructure-Windows.cpp
             Shader/Dxc-Windows.cpp
             Shader/ShaderLibrary-Windows.cpp
             Texture/Texture-Windows.cpp
@@ -209,6 +218,7 @@ elseif (EMSCRIPTEN)
             Pipeline/ComputePipeline-Web.cpp
             Pipeline/RenderPipeline-Web.cpp
             Pipeline/RenderPipelineCache-Default.cpp
+            RayTracing/AccelerationStructure-Web.cpp
             Shader/Dxc-Default.cpp
             Shader/ShaderLibrary-Web.cpp
             Texture/Texture-Web.cpp
@@ -250,11 +260,13 @@ else ()
             Pipeline/ComputePipeline-Linux.cpp
             Pipeline/RenderPipeline-Linux.cpp
             Pipeline/RenderPipelineCache-Default.cpp
+            RayTracing/AccelerationStructure-Linux.cpp
             Shader/Dxc-Default.cpp
             Shader/ShaderLibrary-Linux.cpp
             Texture/Texture-Linux.cpp
             Timing/GpuTimestamps-Linux.cpp
             View/GPUView-Linux.cpp
+            Vulkan/VulkanAccelerationStructures-Linux.cpp
             Vulkan/VulkanContext-Linux.cpp
             Vulkan/VulkanLegacySync-Linux.cpp
             Vulkan/VulkanPlaceholders-Linux.cpp

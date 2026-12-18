@@ -580,6 +580,16 @@ void RenderPass::setFragmentStorageBuffer(const BufferRange& range, int slot)
     impl->bindStorageBuffer(range, slot);
 }
 
+void RenderPass::setNativeVertexAccelerationStructure(
+    const TopLevelAccelerationStructure&, int)
+{
+}
+
+void RenderPass::setNativeFragmentAccelerationStructure(
+    const TopLevelAccelerationStructure&, int)
+{
+}
+
 void RenderPass::setVertexBytes(const void* data, int bytes, int slot)
 {
     impl->uploadUniforms(data, bytes, slot);

@@ -68,6 +68,20 @@ bool forcesLegacySync()
     return getEnvFlag("EACP_VK_LEGACY_SYNC");
 }
 
+// EACP_VK_QUIRKS=1 sets every DriverQuirks flag without asking, so the routes
+// around them run on any device.
+bool forcesDriverQuirks()
+{
+    return getEnvFlag("EACP_VK_QUIRKS");
+}
+
+// EACP_VK_LAVAPIPE_RAY_QUERIES=1 trusts lavapipe's ray queries on narrow
+// subgroups anyway, to see whether a newer Mesa still crashes building them.
+bool trustsLavapipeRayQueries()
+{
+    return getEnvFlag("EACP_VK_LAVAPIPE_RAY_QUERIES");
+}
+
 // EACP_VK_VALIDATION=1 turns on the validation layer and a logging messenger.
 bool wantsValidation()
 {
@@ -480,6 +494,143 @@ bool probeShaderFloat16(VkPhysicalDevice candidate, bool coreFloor)
            && storage16.storageBuffer16BitAccess == VK_TRUE;
 }
 
+constexpr const char* rayQueryExtensions[] = {
+    VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
+    VK_KHR_RAY_QUERY_EXTENSION_NAME,
+    VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME};
+
+// What VK_KHR_acceleration_structure needs below Vulkan 1.2, where neither is
+// core.
+constexpr const char* rayQueryExtensionsBelowFloor[] = {
+    VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME,
+    VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME};
+
+bool hasDeviceExtensions(VkPhysicalDevice candidate,
+                         std::span<const char* const> names)
+{
+    return std::ranges::all_of(names,
+                               [candidate](const char* name)
+                               { return hasDeviceExtension(candidate, name); });
+}
+
+// A ray query is SPIR-V 1.4 (SPV_KHR_ray_query), so below the core floor the
+// device has to have taken the 1.4 target. The buffer-address feature struct
+// is the core one, which is the extension's under another name.
+bool probeRayQueries(VkPhysicalDevice candidate,
+                     bool coreFloor,
+                     Spirv::Target target)
+{
+    if (!hasDeviceExtensions(candidate, rayQueryExtensions))
+        return false;
+
+    if (!coreFloor
+        && (target != Spirv::Target::vulkan11Spirv14
+            || !hasDeviceExtensions(candidate, rayQueryExtensionsBelowFloor)))
+        return false;
+
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration = {};
+    acceleration.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
+
+    VkPhysicalDeviceRayQueryFeaturesKHR rayQuery = {};
+    rayQuery.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
+    rayQuery.pNext = &acceleration;
+
+    VkPhysicalDeviceBufferDeviceAddressFeatures addresses = {};
+    addresses.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES;
+    addresses.pNext = &rayQuery;
+
+    VkPhysicalDeviceFeatures2 features = {};
+    features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+    features.pNext = &addresses;
+
+    vkGetPhysicalDeviceFeatures2(candidate, &features);
+
+    return acceleration.accelerationStructure == VK_TRUE
+           && rayQuery.rayQuery == VK_TRUE
+           && addresses.bufferDeviceAddress == VK_TRUE;
+}
+
+bool offersDriverProperties(VkPhysicalDevice candidate, std::uint32_t apiVersion)
+{
+    return apiVersion >= VK_API_VERSION_1_2
+           || hasDeviceExtension(candidate, VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME);
+}
+
+// The subgroup width lavapipe's acceleration-structure build assumes.
+constexpr std::uint32_t lavapipeBuildSubgroupSize = 8;
+
+// Mesa's lavapipe sorts a build's primitives with a radix sort configured for
+// 8-wide subgroups (lvp_radix_sort_config, subgroup_size_log2 = 3), while
+// llvmpipe's subgroup size is lp_native_vector_width / 32: 8 with AVX2, but 4
+// with aarch64's 128-bit NEON, where the sort's scatter crashes in
+// vkCmdBuildAccelerationStructuresKHR. Seen on Mesa 25.2.8, 26.2.6 and
+// 26.2.7, with no fixed release yet; once there is one, gate on the Mesa
+// version in driverInfo here. LP_NATIVE_VECTOR_WIDTH=256 widens the
+// subgroups, which this then lets through.
+bool detectsNarrowSubgroupBuildCrash(VkPhysicalDevice candidate,
+                                     std::uint32_t apiVersion)
+{
+    if (trustsLavapipeRayQueries() || !offersDriverProperties(candidate, apiVersion))
+        return false;
+
+    VkPhysicalDeviceDriverProperties driver = {};
+    driver.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
+
+    VkPhysicalDeviceSubgroupProperties subgroup = {};
+    subgroup.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES;
+    subgroup.pNext = &driver;
+
+    VkPhysicalDeviceProperties2 all = {};
+    all.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+    all.pNext = &subgroup;
+
+    vkGetPhysicalDeviceProperties2(candidate, &all);
+
+    return driver.driverID == VK_DRIVER_ID_MESA_LLVMPIPE
+           && subgroup.subgroupSize < lavapipeBuildSubgroupSize;
+}
+
+DriverQuirks probeDriverQuirks(VkPhysicalDevice candidate, std::uint32_t apiVersion)
+{
+    auto quirks = DriverQuirks {};
+    quirks.accelerationBuildsAssumeWideSubgroups =
+        forcesDriverQuirks()
+        || detectsNarrowSubgroupBuildCrash(candidate, apiVersion);
+    return quirks;
+}
+
+VkDeviceSize queryScratchAlignment(VkPhysicalDevice physical)
+{
+    VkPhysicalDeviceAccelerationStructurePropertiesKHR acceleration = {};
+    acceleration.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR;
+
+    VkPhysicalDeviceProperties2 all = {};
+    all.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+    all.pNext = &acceleration;
+
+    vkGetPhysicalDeviceProperties2(physical, &all);
+
+    return std::max<VkDeviceSize>(
+        acceleration.minAccelerationStructureScratchOffsetAlignment, 1);
+}
+
+// The buffer-address call is the extension's below the core floor.
+bool loadRayQueryEntryPoints(bool coreFloor)
+{
+    if (!coreFloor)
+        vkGetBufferDeviceAddress = vkGetBufferDeviceAddressKHR;
+
+    return vkGetBufferDeviceAddress != nullptr
+           && vkCreateAccelerationStructureKHR != nullptr
+           && vkDestroyAccelerationStructureKHR != nullptr
+           && vkGetAccelerationStructureBuildSizesKHR != nullptr
+           && vkGetAccelerationStructureDeviceAddressKHR != nullptr
+           && vkCmdBuildAccelerationStructuresKHR != nullptr;
+}
+
 bool aliasDrawIndirectCount()
 {
     vkCmdDrawIndirectCount = vkCmdDrawIndirectCountKHR;
@@ -691,6 +842,15 @@ bool VulkanShared::supportsSampleRateShading() const
     return features.sampleRateShading == VK_TRUE;
 }
 
+VkBufferUsageFlags VulkanShared::getBuildInputUsage() const
+{
+    if (!rayQueriesSupported)
+        return 0;
+
+    return VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT
+           | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
+}
+
 void VulkanShared::fillPlaceholders(VulkanTextureBindings& bindings)
 {
     if (!isValid())
@@ -783,6 +943,14 @@ void VulkanShared::createAll()
     {
         LOG("Vulkan: the placeholder descriptors could not be created");
         return;
+    }
+
+    if (rayQueriesSupported
+        && !placeholders.createAccelerationStructure(scratchAlignment))
+    {
+        LOG("Vulkan: the placeholder acceleration structure could not be built; "
+            "ray queries are off");
+        rayQueriesSupported = false;
     }
 
     createPipelineCache();
@@ -986,6 +1154,20 @@ bool VulkanShared::selectPhysicalDevice()
     else
         spirvTarget = Spirv::Target::vulkan11Spirv13;
 
+    rayQueriesSupported = probeRayQueries(physicalDevice, coreFloor, spirvTarget);
+    quirks = probeDriverQuirks(physicalDevice, properties.apiVersion);
+
+    if (rayQueriesSupported && quirks.accelerationBuildsAssumeWideSubgroups)
+    {
+        LOG("Vulkan: this driver's acceleration-structure builds are not "
+            "trusted (lavapipe's crash on subgroups narrower than 8); tracing "
+            "takes the compute fallback");
+        rayQueriesSupported = false;
+    }
+
+    if (rayQueriesSupported)
+        scratchAlignment = queryScratchAlignment(physicalDevice);
+
     LOG("Vulkan: ",
         adapterName,
         " (API ",
@@ -1032,6 +1214,25 @@ bool VulkanShared::createDevice()
     features12.drawIndirectCount = indirectCountSupported ? VK_TRUE : VK_FALSE;
     features12.shaderOutputLayer = layeredRenderingSupported ? VK_TRUE : VK_FALSE;
     features12.shaderFloat16 = shaderFloat16Supported ? VK_TRUE : VK_FALSE;
+    features12.bufferDeviceAddress = rayQueriesSupported ? VK_TRUE : VK_FALSE;
+
+    // Ray queries, chained on either path where probeRayQueries found them;
+    // the buffer addresses are Vulkan 1.2's feature on the core floor and the
+    // extension's structure below it.
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR accelerationFeatures = {};
+    accelerationFeatures.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
+    accelerationFeatures.accelerationStructure = VK_TRUE;
+
+    VkPhysicalDeviceRayQueryFeaturesKHR rayQueryFeatures = {};
+    rayQueryFeatures.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
+    rayQueryFeatures.rayQuery = VK_TRUE;
+
+    VkPhysicalDeviceBufferDeviceAddressFeatures addressFeatures = {};
+    addressFeatures.sType =
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES;
+    addressFeatures.bufferDeviceAddress = VK_TRUE;
 
     VkPhysicalDeviceFeatures2 enabled = {};
     enabled.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
@@ -1104,6 +1305,23 @@ bool VulkanShared::createDevice()
             extensions.add(VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME);
             chain(float16);
         }
+
+        if (rayQueriesSupported)
+        {
+            for (const auto* name: rayQueryExtensionsBelowFloor)
+                extensions.add(name);
+
+            chain(addressFeatures);
+        }
+    }
+
+    if (rayQueriesSupported)
+    {
+        for (const auto* name: rayQueryExtensions)
+            extensions.add(name);
+
+        chain(accelerationFeatures);
+        chain(rayQueryFeatures);
     }
 
     const auto swapchainOffered =
@@ -1143,6 +1361,16 @@ bool VulkanShared::createDevice()
     if (!coreFloor && indirectCountSupported)
         indirectCountSupported = aliasDrawIndirectCount();
 
+    if (rayQueriesSupported && !loadRayQueryEntryPoints(coreFloor))
+    {
+        LOG("Vulkan: ",
+            adapterName,
+            " did not load its ray-query entry points; ray queries are off");
+        rayQueriesSupported = false;
+    }
+
+    LOG("Vulkan: ray queries ", rayQueriesSupported ? "on" : "off");
+
     if (synchronization2Path)
         LOG("Vulkan: synchronization2 barriers");
     else
@@ -1170,15 +1398,20 @@ bool VulkanShared::createAllocator()
     info.device = device;
     info.pVulkanFunctions = &functions;
 
+    if (rayQueriesSupported)
+        info.flags |= VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
+
     return vmaCreateAllocator(&info, &allocator) == VK_SUCCESS;
 }
 
 PipelineLayouts makeComputeLayouts(VkDevice device,
                                    int bufferSlots,
-                                   const VulkanTextureBindings& textures)
+                                   const VulkanTextureBindings& textures,
+                                   std::uint32_t accelerationStructureSlots)
 {
     // Laid out exactly as Codegen/ShaderBindings.h prints it. Only the texture
-    // slots the module declares get a binding, at the type declared.
+    // slots the module declares get a binding, at the type declared, and a
+    // buffer slot it declares an acceleration structure at holds one.
     auto layouts = PipelineLayouts {};
 
     auto bindings = Vector<VkDescriptorSetLayoutBinding> {};
@@ -1188,7 +1421,7 @@ PipelineLayouts makeComputeLayouts(VkDevice device,
 
     for (auto slot = 0; slot < bufferSlots; ++slot)
         addBinding(vulkanComputeBufferBinding(slot),
-                   VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+                   bufferSlotDescriptorType(accelerationStructureSlots, slot));
 
     for (auto slot = 0; slot < maxComputeTextureSlots; ++slot)
         if (textures.has(slot))
@@ -1203,10 +1436,12 @@ PipelineLayouts makeComputeLayouts(VkDevice device,
     return layouts;
 }
 
-bool VulkanShared::createRenderLayouts()
+PipelineLayouts makeRenderLayouts(VkDevice device,
+                                  std::uint32_t accelerationStructureSlots)
 {
     // Laid out exactly as Codegen/ShaderBindings.h prints it for a render shader.
     // Not immutable samplers: the sampler travels in the descriptor write.
+    auto layouts = PipelineLayouts {};
     auto bindings = Vector<VkDescriptorSetLayoutBinding> {};
 
     const auto addBinding = [&](int binding, VkDescriptorType type)
@@ -1224,16 +1459,29 @@ bool VulkanShared::createRenderLayouts()
                    VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
 
     for (auto slot = 0; slot < maxBufferSlots; ++slot)
-        addBinding(vulkanBufferBinding(slot), VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+        addBinding(vulkanBufferBinding(slot),
+                   bufferSlotDescriptorType(accelerationStructureSlots, slot));
 
-    return makePipelineLayouts(device, bindings, renderLayouts);
+    if (!makePipelineLayouts(device, bindings, layouts))
+        return {};
+
+    return layouts;
+}
+
+bool VulkanShared::createRenderLayouts()
+{
+    // The layout every render pipeline that declares no acceleration
+    // structure binds through.
+    renderLayouts = makeRenderLayouts(device, 0);
+
+    return renderLayouts.isValid();
 }
 
 bool VulkanShared::createComputeLayouts()
 {
     // The layout every kernel that declares no texture binds through.
-    computeLayouts =
-        makeComputeLayouts(device, vulkanComputeBufferSlots(properties.limits), {});
+    computeLayouts = makeComputeLayouts(
+        device, vulkanComputeBufferSlots(properties.limits), {}, 0);
 
     return computeLayouts.isValid();
 }
@@ -1828,11 +2076,14 @@ CommandContext::UploadChunk* VulkanContext::uploadRoomFor(CommandContext& comman
                                 commands.uploadCursor,
                                 bytes,
                                 vulkanUploadChunkBytes,
+                                // A top-level build reads its instances from
+                                // here, by address.
                                 [this](CommandContext::UploadChunk& chunk)
                                 {
                                     return makeHostBuffer(
                                         chunk.capacity,
-                                        VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                                        VK_BUFFER_USAGE_TRANSFER_SRC_BIT
+                                            | getVulkanShared().getBuildInputUsage(),
                                         false,
                                         chunk.buffer,
                                         chunk.allocation,
@@ -2040,12 +2291,18 @@ VkDescriptorSet VulkanContext::allocateDescriptorSet(CommandContext& commands,
         {VK_DESCRIPTOR_TYPE_SAMPLER,
          vulkanSetsPerDescriptorPool
              * static_cast<std::uint32_t>(maxComputeTextureSlots)},
-        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, vulkanSetsPerDescriptorPool}};
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, vulkanSetsPerDescriptorPool},
+        {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,
+         vulkanSetsPerDescriptorPool * static_cast<std::uint32_t>(maxBufferSlots)}};
+
+    // The last, acceleration structures, only on a device that has them.
+    const auto sizeCount =
+        std::size(sizes) - (getVulkanShared().supportsRayQueries() ? 0 : 1);
 
     VkDescriptorPoolCreateInfo info = {};
     info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     info.maxSets = vulkanSetsPerDescriptorPool;
-    info.poolSizeCount = static_cast<std::uint32_t>(std::size(sizes));
+    info.poolSizeCount = static_cast<std::uint32_t>(sizeCount);
     info.pPoolSizes = sizes;
 
     auto fresh = VkDescriptorPool {VK_NULL_HANDLE};

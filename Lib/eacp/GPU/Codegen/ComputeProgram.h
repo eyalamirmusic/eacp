@@ -128,6 +128,17 @@ public:
     // not fit, as it refuses a storage texture the device takes no store of.
     bool fitsShaderFloat16(const Device& device) const;
 
+    // Whether the device traces this kernel's rays, if it traces any
+    // (RayQuery.h): every valid device does, with hardware ray queries or with
+    // the compute fallback (Device::usesRayQueryFallback), so this is true.
+    bool fitsRayQueries(const Device& device) const;
+
+    // Whether the last prepare() took the compute fallback of this kernel's
+    // ray queries: it traces rays, and its device uses the fallback. Such a
+    // kernel traces only structures made on the same path, and a dispatch
+    // binds nothing for one that was not (with a log line).
+    bool usesRayQueryFallback() const;
+
     const ComputePipeline& pipeline() const;
 
     // Whether prepare() left something dispatchable. False before prepare(), of
@@ -208,6 +219,11 @@ private:
 
     Device* preparedDevice = nullptr;
     bool refused = false;
+    bool rayQueryFallback = false;
+
+    // What a scene slot binds where its own structure cannot be bound; see
+    // emptySceneFor. Null for a kernel that traces no ray.
+    const TopLevelAccelerationStructure* emptyScene = nullptr;
     std::shared_ptr<const ShaderLibrary> shaderLibrary;
     OwnedVector<Specialization> specializations;
     std::optional<ShaderLibrary> refusedLibrary;

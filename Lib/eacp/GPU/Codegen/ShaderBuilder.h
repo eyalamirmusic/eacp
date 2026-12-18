@@ -3,6 +3,7 @@
 #include "../Shader/ShaderSource.h"
 #include "GeneratedShader.h"
 #include "OverrideValues.h"
+#include "RayQuery.h"
 #include "Samplers.h"
 #include "ShaderFunction.h"
 #include "ShaderGraph.h"
@@ -115,8 +116,13 @@ concept FragmentOutputValue =
 // What ShaderBuilder::build() returns for a graph, in the dialect `backend`
 // compiles rather than the platform's own: build() is this with
 // detail::nativeShaderBackend(), so an offline compiler that hashes this text
-// hashes exactly what the runtime will be handed.
+// hashes exactly what the runtime will be handed. A graph that traces rays is
+// its compute fallback alone on WebGPU and carries that fallback beside it
+// elsewhere (GeneratedShader::rayQueryFallback).
 GeneratedShader buildShader(const ShaderGraph& graph, ShaderBackend backend);
+
+// The same without the fallback: the graph emitted exactly as it stands.
+GeneratedShader buildShaderAsIs(const ShaderGraph& graph, ShaderBackend backend);
 
 // One clause of a switchOn: the integer literals it is taken for, or the
 // default, and the body it records. Made by caseOf and defaultCase, and
@@ -690,6 +696,9 @@ public:
     HalfInputBuffer halfInputBuffer();
 
     HalfOutputBuffer halfOutputBuffer();
+
+    // A ray query's scene (RayQuery.h), on the next storage-buffer slot.
+    AccelerationStructure accelerationStructure();
 
     // A buffer of a shader struct (ShaderStruct.h), WGSL's array<T>: the
     // read-only one readable from every stage, the read-write one a kernel's.

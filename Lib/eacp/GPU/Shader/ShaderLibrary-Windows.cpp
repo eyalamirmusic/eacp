@@ -35,7 +35,9 @@
 // and examples working unchanged. A precompiled library is FXC's DXBC or
 // DXC's DXIL, compiled by the same calls at build time and copied into a blob
 // here. With Dxc::Options::enabled the source goes to DXC instead, as SM 6.0
-// DXIL in the same blobs (Dxc.h).
+// DXIL in the same blobs (Dxc.h). A source that traces rays
+// (ShaderSource::usesRayQueries, or HLSL declaring a RayQuery) is the
+// exception: DXC at Shader Model 6.5 or nothing, and only precompiled DXIL.
 
 namespace eacp::GPU
 {
@@ -56,6 +58,54 @@ constexpr auto pixelTarget =
     StageTarget {"ps_5_0", Dxc::Detail::pixelProfile, ShaderStage::Fragment};
 constexpr auto computeTarget =
     StageTarget {"cs_5_0", Dxc::Detail::computeProfile, ShaderStage::Compute};
+
+// A source that traces rays compiles through DXC alone, at Shader Model 6.5.
+StageTarget targetFor(const StageTarget& target, bool rayQueries)
+{
+    if (!rayQueries)
+        return target;
+
+    return {target.fxc, Dxc::Detail::profileFor(target.stage, true), target.stage};
+}
+
+bool tracesRays(const ShaderSource& source)
+{
+    return source.usesRayQueries || Dxc::Detail::declaresRayQuery(source.source);
+}
+
+// Why a source that traces rays cannot be compiled here, or nothing when it
+// can: DXC in use, on a device with DXR 1.1 and Shader Model 6.5 whose ray
+// queries are trusted.
+std::optional<std::string> rayQueryRefusal(const ShaderSource& source,
+                                           const DxcCompiler& dxc)
+{
+    const auto name =
+        source.name.empty() ? std::string {"a hand-written shader"} : source.name;
+
+    if (!getD3D12Shared().supportsRayQueries())
+        return Strings::concat(name,
+                               " traces rays, and this D3D12 device has no ray "
+                               "queries (DXR tier 1.1 and Shader Model 6.5, on "
+                               "a driver other than WARP): "
+                               "Device::supportsRayQueries() is false");
+
+    if (dxc != nullptr)
+        return std::nullopt;
+
+    const auto status = Dxc::status();
+    auto why = std::string {Dxc::stateName(status.state)};
+
+    if (!status.error.empty())
+        why = Strings::concat(why, ": ", status.error);
+
+    return Strings::concat(name,
+                           " traces rays, which D3D12 compiles only through DXC "
+                           "at Shader Model 6.5, never FXC, and DXC is not in "
+                           "use (",
+                           why,
+                           "). Enable it first, with "
+                           "Dxc::enableFromOnlineResource()");
+}
 
 std::string_view getCompilerName(const DxcCompiler& dxc)
 {
@@ -334,7 +384,10 @@ struct ShaderLibrary::Native
             specializable = source;
 
         sourceKey = Precompiled::keyFor(source);
-        shaderModel6 = Dxc::Detail::supportsShaderModel6(d3dDevice.get());
+        rayQueries = tracesRays(source);
+        shaderModel6 = rayQueries
+                           ? Dxc::Detail::supportsRayQueries(d3dDevice.get())
+                           : Dxc::Detail::supportsShaderModel6(d3dDevice.get());
         preferred = Precompiled::getPreferredFormat();
         precompiled = loadPrecompiled(source, sourceKey, program, {});
 
@@ -353,25 +406,40 @@ struct ShaderLibrary::Native
     {
         auto compiled = D3D12ShaderProgram {};
 
+        if (rayQueries)
+        {
+            if (const auto refusal = rayQueryRefusal(source, dxc))
+            {
+                LOG("GPU: ", *refusal);
+                messages.add(CompilationMessageType::Error, *refusal);
+                return compiled;
+            }
+        }
+
         if (source.isCompute())
         {
-            compiled.computeBytecode = compileStage(dxc,
-                                                    source.source,
-                                                    source.computeEntry,
-                                                    computeTarget,
-                                                    defines,
-                                                    messages);
+            compiled.computeBytecode =
+                compileStage(dxc,
+                             source.source,
+                             source.computeEntry,
+                             targetFor(computeTarget, rayQueries),
+                             defines,
+                             messages);
             return compiled;
         }
 
-        compiled.vertexBytecode = compileStage(
-            dxc, source.source, source.vertexEntry, vertexTarget, defines, messages);
+        compiled.vertexBytecode = compileStage(dxc,
+                                               source.source,
+                                               source.vertexEntry,
+                                               targetFor(vertexTarget, rayQueries),
+                                               defines,
+                                               messages);
 
         if (source.hasFragment())
             compiled.pixelBytecode = compileStage(dxc,
                                                   source.source,
                                                   source.fragmentEntry,
-                                                  pixelTarget,
+                                                  targetFor(pixelTarget, rayQueries),
                                                   defines,
                                                   messages);
 
@@ -440,6 +508,11 @@ struct ShaderLibrary::Native
         auto dxil = EmbeddedFormat {D3D12Format::dxil, key, source};
         auto dxbc = EmbeddedFormat {D3D12Format::dxbc, key, source};
 
+        // FXC cannot have compiled a ray query, so a DXBC blob under its key is
+        // never taken; shaderModel6 is then whether the device has ray queries,
+        // which the Shader Model 6.5 DXIL needs.
+        dxbc.discarded = rayQueries;
+
         const auto choose = [&]
         {
             return Precompiled::chooseFormat(
@@ -448,8 +521,12 @@ struct ShaderLibrary::Native
 
         if (!shaderModel6 && dxil.isComplete() && !dxbc.isComplete())
             Precompiled::reportNotUsed(dxil.stages.front().name,
-                                       "DXIL needs Shader Model 6.0, which the "
-                                       "D3D12 device does not support",
+                                       rayQueries
+                                           ? "its ray queries need DXR tier 1.1 "
+                                             "and Shader Model 6.5, which the "
+                                             "D3D12 device does not support"
+                                           : "DXIL needs Shader Model 6.0, which "
+                                             "the D3D12 device does not support",
                                        "compiling from source");
 
         auto rejection = std::optional<Rejection> {};
@@ -474,13 +551,14 @@ struct ShaderLibrary::Native
                     rejection->name, rejection->reason, insteadOf(next));
         }
 
+        const auto& missing = rayQueries ? dxil.firstMissing() : dxbc.firstMissing();
+
         if (rejection)
             Precompiled::reportMiss(rejection->name, rejection->reason);
         else if (constants.isEmpty())
-            Precompiled::reportMissIfDeclared(source, dxbc.firstMissing());
+            Precompiled::reportMissIfDeclared(source, missing);
         else
-            Precompiled::reportVariantMissIfDeclared(
-                source, dxbc.firstMissing(), constants);
+            Precompiled::reportVariantMissIfDeclared(source, missing, constants);
 
         return false;
     }
@@ -490,6 +568,7 @@ struct ShaderLibrary::Native
     bool precompiled = false;
     std::string_view compiler;
     std::string sourceKey;
+    bool rayQueries = false;
     bool shaderModel6 = false;
     D3D12Format preferred = D3D12Format::dxil;
 

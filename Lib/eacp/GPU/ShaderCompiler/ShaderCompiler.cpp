@@ -296,21 +296,40 @@ public:
         }
 
         if (options.dxbc || options.dxil)
-            compileD3D12(shader, resolved.specialized);
+            forEachRayQueryPath(shader,
+                                [&](const ShaderGraph& form)
+                                { compileD3D12(form, resolved.specialized); });
+    }
+
+    // A shader that traces rays compiles twice: as written, for a device with
+    // ray queries, and with its queries lowered to the compute fallback's walk
+    // (ShaderGraph::withRayQueriesLowered), for one without or with the
+    // fallback forced. A program looks both up by their text.
+    template <typename Compile>
+    static void forEachRayQueryPath(const ShaderGraph& shader, Compile&& compile)
+    {
+        compile(shader);
+
+        if (shader.usesRayQueries())
+            compile(shader.withRayQueriesLowered());
     }
 
     void visitAtDefaults(const ShaderGraph& shader)
     {
         currentHasBlobs = false;
 
-        if (options.metal)
-            compileMetal(shader);
+        forEachRayQueryPath(shader,
+                            [&](const ShaderGraph& form)
+                            {
+                                if (options.metal && !failed())
+                                    compileMetal(form);
 
-        if ((options.dxbc || options.dxil) && !failed())
-            compileD3D12(shader, {});
+                                if ((options.dxbc || options.dxil) && !failed())
+                                    compileD3D12(form, {});
 
-        if (options.spirv && !failed())
-            compileSpirv(shader);
+                                if (options.spirv && !failed())
+                                    compileSpirv(form);
+                            });
 
         if (currentHasBlobs && !failed())
             declare(shader.shaderName());
@@ -448,10 +467,12 @@ private:
 
         auto key = Precompiled::keyFor(text);
         auto bfloat = shader.usesPackedSimdMatrix(SimdMatrixElement::BFloat16);
+        auto rayQueries = text.find("metal_raytracing") != std::string::npos;
 
         for (const auto& plan: metalPlans)
         {
-            auto target = Detail::metalTargetFor(plan.sdk, plan.minimumOs, bfloat);
+            auto target =
+                Detail::metalTargetFor(plan.sdk, plan.minimumOs, bfloat, rayQueries);
 
             produce(Precompiled::resourceName(key, plan.sdk.suffix),
                     Strings::concat(target.sdk.name, " ", target.languageStandard),
@@ -473,11 +494,15 @@ private:
             Precompiled::variantKeyFor(Precompiled::keyFor(generated), constants);
         auto defines = hlslDefinesFor(constants);
 
+        // FXC has no ray queries: such a program is DXIL alone, at Shader
+        // Model 6.5 (Dxil-Windows.cpp).
+        const auto withDxbc = options.dxbc && !generated.usesRayQueries;
+
         auto stage = [&](ShaderStage shaderStage,
                          const std::string& entry,
                          const char* fxcProfile)
         {
-            if (options.dxbc)
+            if (withDxbc)
                 produce(
                     Precompiled::resourceName(
                         key,

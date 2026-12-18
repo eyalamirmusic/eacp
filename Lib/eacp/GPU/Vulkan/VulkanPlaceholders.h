@@ -1,5 +1,7 @@
 #pragma once
 
+#include "VulkanAccelerationStructures.h"
+
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Containers.h>
 
@@ -80,6 +82,18 @@ public:
     // For a UNIFORM_BUFFER_DYNAMIC binding, at dynamic offset zero.
     VkDescriptorBufferInfo uniformBuffer() const;
 
+    // Builds, and waits for, a top-level acceleration structure of no
+    // instances: what an acceleration-structure slot nothing was bound to
+    // holds, every ray traced against it missing. Called after create() and
+    // only on a device with ray queries.
+    bool createAccelerationStructure(VkDeviceSize scratchAlignment);
+
+    // Null on a device without ray queries.
+    const VkAccelerationStructureKHR& accelerationStructure() const
+    {
+        return emptyScene.structure;
+    }
+
 private:
     struct Image
     {
@@ -124,5 +138,7 @@ private:
 
     Buffer storage;
     Buffer uniform;
+
+    VulkanAccelerationStructureData emptyScene;
 };
 } // namespace eacp::GPU

@@ -312,6 +312,15 @@ public:
     // fit, as it does an f16 one.
     bool fitsSampleRateShading(const Device& device) const;
 
+    // Whether the device traces this shader's rays, if it traces any
+    // (RayQuery.h): every valid device does, with hardware ray queries or with
+    // the compute fallback (Device::usesRayQueryFallback), so this is true.
+    bool fitsRayQueries(const Device& device) const;
+
+    // Whether the last prepare() took the compute fallback of this shader's
+    // ray queries, as ComputeProgram::usesRayQueryFallback.
+    bool usesRayQueryFallback() const;
+
     const RenderPipeline& pipeline() const;
 
     // Whether prepare() loaded the shader from a blob compiled at build time
@@ -556,7 +565,16 @@ private:
                        int count,
                        IndexFormat format);
 
+    // What prepare() compiled and what the binds follow: generated, or its
+    // ray-query fallback form where the device takes that.
+    const GeneratedShader& activeShader() const;
+
     GeneratedShader generated;
+    bool rayQueryFallback = false;
+
+    // What a scene slot binds where its own structure cannot be bound; see
+    // emptySceneFor. Null for a shader that traces no ray.
+    const TopLevelAccelerationStructure* emptyScene = nullptr;
     VertexLayout vertexLayoutData;
     Vector<std::byte> uniformBytes;
 

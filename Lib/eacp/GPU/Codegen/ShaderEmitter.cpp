@@ -252,8 +252,9 @@ void collectBufferSlots(const ShaderGraph& graph,
 
     const auto& expr = graph.expr(node);
 
-    auto readsSlot =
-        expr.kind == ExprKind::BufferRead || expr.kind == ExprKind::BufferVectorRead;
+    auto readsSlot = expr.kind == ExprKind::BufferRead
+                     || expr.kind == ExprKind::BufferVectorRead
+                     || expr.kind == ExprKind::AccelerationStructure;
 
     if (readsSlot && expr.index < used.size())
         used[expr.index] = 1;
@@ -1250,6 +1251,11 @@ private:
 
 std::string emit(const ShaderGraph& graph, Backend backend)
 {
+    // WebGPU has no hardware ray queries: a shader that traces is its compute
+    // fallback there (ShaderGraph::withRayQueriesLowered).
+    if (backend == Backend::WebGPU && graph.usesRayQueries())
+        return emit(graph.withRayQueriesLowered(), backend);
+
     if (graph.isCompute())
         return emitCompute(graph, backend);
 
