@@ -613,12 +613,12 @@ void recordBuild(void* recording,
     transitionInputs(*commands, structure.geometry());
 
     const auto descs = geometryDescsFor(structure.geometry());
-    recordStructureBuild(*commands,
-                         *list,
-                         result->GetGPUVirtualAddress(),
-                         bottomLevelInputs(descs, structure.usage(), refit),
-                         refit);
-    structure.markBuilt();
+    if (recordStructureBuild(*commands,
+                             *list,
+                             result->GetGPUVirtualAddress(),
+                             bottomLevelInputs(descs, structure.usage(), refit),
+                             refit))
+        structure.markBuilt();
 }
 
 void recordBuild(void* recording,
@@ -667,12 +667,12 @@ void recordBuild(void* recording,
         std::memcpy(descs.mapped, &desc, sizeof(desc));
     }
 
-    recordStructureBuild(
-        *commands,
-        *list,
-        result->GetGPUVirtualAddress(),
-        topLevelInputs(described, descs.address, structure.usage(), refit),
-        refit);
-    structure.noteBuild(instances, refit);
+    if (recordStructureBuild(
+            *commands,
+            *list,
+            result->GetGPUVirtualAddress(),
+            topLevelInputs(described, descs.address, structure.usage(), refit),
+            refit))
+        structure.noteBuild(instances, refit);
 }
 } // namespace eacp::GPU
