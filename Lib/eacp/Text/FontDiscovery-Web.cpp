@@ -8,7 +8,6 @@ namespace eacp::Text::LinuxText
 {
 namespace
 {
-// What CMake embedded under EACP_WEB_DEFAULT_FONTS (Lib/eacp/Text/CMakeLists.txt).
 constexpr auto webBundledFontCategory = "EacpTextFonts";
 
 constexpr auto webSansFamily = "DejaVu Sans";
@@ -63,9 +62,6 @@ FT_Face webCoverageOf(const LinuxMemoryFont& font)
     return font.coverage.get();
 }
 
-// Every family registered, bundled ones first, each as its face nearest the
-// variant asked for. Nothing like fontconfig's sort: a page's fonts are few
-// and named by the program, so their order is the one they were added in.
 class WebFallbackFonts final : public LinuxFallbackFonts
 {
 public:

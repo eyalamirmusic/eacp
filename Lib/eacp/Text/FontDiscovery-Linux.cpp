@@ -68,8 +68,9 @@ LinuxFamilyFace fontconfigFaceOfPattern(FcPattern* pattern)
 
     if (FcPatternGetInteger(pattern, FC_INDEX, 0, &index) == FcResultMatch)
     {
-        // The high half of a fontconfig index names a variable-font instance.
-        if ((index >> 16) != 0)
+        const auto namesVariableInstance = (index >> 16) != 0;
+
+        if (namesVariableInstance)
             return {};
 
         face.faceIndex = index & 0xFFFF;
@@ -87,7 +88,6 @@ LinuxFamilyFace fontconfigFaceOfPattern(FcPattern* pattern)
     }
     else
     {
-        // Not an integer means a range, which is what a variable font reports.
         face.weightVaries = true;
     }
 
@@ -235,7 +235,6 @@ LinuxResolvedFamily linuxResolveFamily(const std::string& wanted)
 
     result.faces = fontconfigFacesOfFamily(result.family);
 
-    // A family fontconfig only knows as a substitution lists no faces.
     if (result.faces.empty())
         if (auto face = fontconfigFaceOfPattern(matched.get()); !face.isEmpty())
             result.faces.add(std::move(face));

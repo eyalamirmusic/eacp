@@ -1,12 +1,3 @@
-# Glyph rasterization and atlas caching. The atlas, packer, upload path and the
-# UAX #9 bidi pass are portable C++ over eacp-gpu; only the rasterizer is
-# per-platform (CoreText on Apple, DirectWrite on Windows, android.graphics
-# over JNI on Android, FreeType + HarfBuzz on Linux and the web, finding faces
-# through fontconfig on the one and a bundled-font registry on the other),
-# which is what lets the rest be tested against a stub glyph source instead of
-# against installed fonts. Bidi.cpp builds everywhere and is called only by the
-# FreeType rasterizer: CoreText and DirectWrite reorder inside themselves, and
-# the Android one shapes a code point at a time.
 add_library(eacp-text STATIC
         Bidi.cpp
         Font.cpp
@@ -59,13 +50,9 @@ elseif (UNIX)
             GlyphRasterizer-Linux.cpp
             FontDiscovery-Linux.cpp)
 
-    # PRIVATE, so no FreeType, HarfBuzz or fontconfig header reaches a consumer.
     target_link_libraries(eacp-text PRIVATE eacp-linux-text)
 endif ()
 
-# eacp-gpuwidgets for the clip a glyph can be drawn under (ClipCoverage), which
-# the UI tier's own renderers share: below both, so this module needs nothing
-# of the UI one.
 target_link_libraries(eacp-text PUBLIC eacp-gpu eacp-gpuwidgets)
 
 set_default_target_setting(eacp-text)

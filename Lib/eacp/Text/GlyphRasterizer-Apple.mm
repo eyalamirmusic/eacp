@@ -13,21 +13,10 @@
 #include <map>
 #include <optional>
 
-// CoreText rasterizer and shaper, shared by macOS and iOS — CoreText and
-// CoreGraphics are present on both, so nothing here is macOS-specific.
-//
-// Shaping goes through CTLine, which kerns, ligates, places marks and falls
-// back to other faces for what the family lacks, and hands back runs of glyph
-// ids with positions. Each glyph is then drawn into a bitmap sized to its own
-// bounding box, with where that box sits relative to the pen and baseline,
-// rather than centred in a fixed cell.
-
 namespace eacp::Text
 {
 namespace
 {
-// A four-character variation axis tag, the number CoreText identifies an
-// axis by.
 constexpr long variationAxisTag(char a, char b, char c, char d)
 {
     return ((long) a << 24) | ((long) b << 16) | ((long) c << 8) | (long) d;
@@ -37,13 +26,8 @@ constexpr auto weightAxis = variationAxisTag('w', 'g', 'h', 't');
 constexpr auto italicAxis = variationAxisTag('i', 't', 'a', 'l');
 constexpr auto slantAxis = variationAxisTag('s', 'l', 'n', 't');
 
-// What CSS's oblique is on the slnt axis, which counts degrees anticlockwise
-// from upright and so runs negative for the way a Latin italic leans.
 constexpr float obliqueSlant = -14.f;
 
-// One axis of a variable face: the range a value asked for is clamped into,
-// since a face declaring `font-weight: 100 900` may cover less than a page
-// asks of it and CoreText's own clamping is not to be relied on.
 struct AxisRange
 {
     float minimum = 0.f;
@@ -55,11 +39,6 @@ struct AxisRange
     }
 };
 
-// The axes a face varies its weight and its slant on. A face cut at one
-// weight has none of them and is matched by choosing a sibling face; a
-// variable face is every weight in its range in one file, which is what a
-// page's `@font-face { font-weight: 100 900 }` brings and what a family the
-// platform files under one name therefore has no sibling for.
 struct VariationAxes
 {
     std::optional<AxisRange> weight;
@@ -115,11 +94,6 @@ VariationAxes variationAxesOf(CTFontRef font)
     return result;
 }
 
-// What a variant has to ask of a face's own axes, which is only ever what
-// matching a face could not supply: the weight when the family had no face at
-// it, and the slant when it had no italic one. A family cut into faces carries
-// no axes and a face matched exactly asks nothing of them, so a face that was
-// already the right one is left exactly as it was.
 struct AxisSettings
 {
     std::optional<float> weight;
@@ -163,21 +137,8 @@ void setAxis(CFMutableDictionaryRef variation, long tag, std::optional<float> va
     CFDictionarySetValue(variation, key.get(), number.get());
 }
 
-// The same font with its optical-size axis pinned to the size the caller asked
-// for and the axes a variant wanted set on it. Returns a +1 retained font;
-// callers adopt it into a CFRef.
-//
-// CoreText reads the optical-size axis off the font's own size, which here is
-// the size times the device scale -- so a face that varies by optical size (a
-// variable font's opsz axis; Inter's runs 14 to 32, and so does the system UI
-// face) would be shaped in its display design on a Retina panel and in its text
-// design off one, and the same string would measure two widths. The scale is
-// how finely a glyph is rasterized and nothing else: a caller asks for 16
-// points and gets the design a browser would set 16px in, on any display.
-//
-// The weight goes in the same descriptor rather than in a copy of its own,
-// since a copy made from a variation dictionary of one axis leaves the others
-// at their defaults and would undo the pin.
+// Optical size pinned to the point size, not the pixel size. Returns a +1
+// retained font; callers adopt it into a CFRef.
 CTFontRef withPinnedAxes(CTFontRef font, float pointSize, const AxisSettings& settings)
 {
     if (font == nullptr)
@@ -230,9 +191,6 @@ CFRef<CTFontRef> retained(CTFontRef font)
     return {(CTFontRef) CFRetain(font)};
 }
 
-// The font leaning syntheticItalicAngle to the right, as WebKit draws a
-// synthetic italic: a shear on the font's own matrix, so every glyph CoreText
-// draws or bounds leans.
 CFRef<CTFontRef> sheared(CTFontRef font)
 {
     constexpr auto degreesToRadians = 3.14159265358979323846 / 180.0;
@@ -246,7 +204,6 @@ CFRef<CTFontRef> sheared(CTFontRef font)
     return retained(font);
 }
 
-// The italic sibling CoreText finds for a face, else the face itself.
 CFRef<CTFontRef> italicSiblingOf(CTFontRef font)
 {
     auto derived = CFRef<CTFontRef> {CTFontCreateCopyWithSymbolicTraits(
@@ -258,11 +215,6 @@ CFRef<CTFontRef> italicSiblingOf(CTFontRef font)
     return retained(font);
 }
 
-// A variant's face, twice: the font it is shaped and measured in, and the one
-// its glyphs are drawn from. They differ only for a synthetic italic, drawn
-// sheared and shaped upright - CoreText shapes a sheared font a fraction of
-// a pixel a word narrower, which is enough to rewrap a paragraph, and the
-// lean is meant to move nothing but the ink.
 struct VariantFont
 {
     CFRef<CTFontRef> shaping;
@@ -296,8 +248,6 @@ VariantFont makeVariant(CTFontRef base, const FontVariant& variant)
         font.get(), variant.italic && !isItalicFont(font.get()), variant);
 }
 
-// CoreText's weight trait is a number from -1 to 1 on a scale of its own;
-// these are the values its named weights sit at, in CSS's order.
 struct WeightAnchor
 {
     float trait;
@@ -325,10 +275,7 @@ int cssWeightOf(float trait)
     return best.css;
 }
 
-// How far a face's weight is from the one wanted, by CSS Fonts' matching:
-// from 400 the search goes to 500 first, then downwards, then up; from 500
-// to 400 first, then down, then up; below 400 downwards then up; above 500
-// upwards then down. Smaller is nearer.
+// By CSS Fonts' matching; smaller is nearer.
 int weightDistance(int wanted, int have)
 {
     if (have == wanted)
@@ -370,8 +317,6 @@ struct GlyphRasterizer::Native
         collectFamilyFaces();
     }
 
-    // A request naming one face by its PostScript name, as an embedded font is
-    // asked for, means that face and not its family's nearest to the variant.
     bool namesAFace() const
     {
         CFRef<CFStringRef> postScriptName(CTFontCopyPostScriptName(base.get()));
@@ -387,9 +332,6 @@ struct GlyphRasterizer::Native
         return Strings::toStdString(name.get());
     }
 
-    // One face of the family: its descriptor and where it sits on the axes.
-    // The width is kept because a family's heaviest faces are often its
-    // condensed ones, and CSS matches by stretch before weight.
     struct FamilyFace
     {
         CFRef<CTFontDescriptorRef> descriptor;
@@ -398,9 +340,6 @@ struct GlyphRasterizer::Native
         bool italic = false;
     };
 
-    // Every face the family has, read once, so a variant is matched to a real
-    // face by CSS's rules rather than to whatever CoreText's trait matching
-    // considers close enough.
     void collectFamilyFaces()
     {
         const auto named = namesAFace();
@@ -462,9 +401,7 @@ struct GlyphRasterizer::Native
         }
     }
 
-    // The family's face nearest the variant, by CSS's matching: the normal
-    // width first, then the slant, then the weight. Null when the family
-    // reported no faces.
+    // Null when the family reported no faces.
     const FamilyFace* nearestFace(const FontVariant& variant) const
     {
         const FamilyFace* best = nullptr;
@@ -521,10 +458,6 @@ struct GlyphRasterizer::Native
         return font != nullptr && font->drawing.get() != font->shaping.get();
     }
 
-    // The family's nearest face, moved along its own axes to what the face
-    // itself was not, given the traits it still lacks synthetically where
-    // CoreText can, and the base face when the family could not be
-    // enumerated at all.
     VariantFont makeFont(const FontVariant& variant) const
     {
         const auto* face = nearestFace(variant);
@@ -568,8 +501,6 @@ struct GlyphRasterizer::Native
         result.descent = (float) CTFontGetDescent(font);
         result.leading = (float) CTFontGetLeading(font);
 
-        // 'M' is the conventional width probe; on a monospace face every glyph
-        // shares this advance, and on a proportional one it is only a hint.
         const UniChar reference = 'M';
         auto glyph = CGGlyph {};
 
@@ -580,8 +511,6 @@ struct GlyphRasterizer::Native
         return result;
     }
 
-    // The number a run's font shapes under: 0 for the face asked for, else
-    // the fallback's place in the table, added the first time it is met.
     int fontIndexOf(CTFontRef runFont, CTFontRef requested) const
     {
         if (runFont == nullptr || CFEqual(runFont, requested))
@@ -599,8 +528,6 @@ struct GlyphRasterizer::Native
         return fallbacks.size();
     }
 
-    // A fallback in a run drawn sheared leans with the face it stands in for,
-    // unless it is an italic of its own.
     CTFontRef drawingFontOf(GlyphKey key, const FontVariant& variant) const
     {
         if (key.font == 0)
@@ -740,13 +667,6 @@ struct GlyphRasterizer::Native
         if (CGRectIsNull(bounds) || CGRectIsEmpty(bounds))
             return result; // valid but nothing to draw — a space
 
-        // Snap the box outwards to whole pixels so antialiased edges are not
-        // clipped, then rasterize at exactly that size — the box of the glyph
-        // as it is drawn, shifted right by the subpixel offset, so a stem that
-        // crosses a pixel edge at this phase has its extra column. One more
-        // column each side for the font smoothing, which thickens a stem by
-        // about a third of a pixel beyond the outline's own bounds and
-        // nothing above or below it.
         const auto shift = (CGFloat) std::clamp(request.subpixelX, 0.f, 1.f);
         const auto left = (int) std::floor(bounds.origin.x + shift) - 1;
         const auto bottom = (int) std::floor(bounds.origin.y);
@@ -764,8 +684,6 @@ struct GlyphRasterizer::Native
 
         CFRef<CGColorSpaceRef> space(colored ? CGColorSpaceCreateDeviceRGB() : nullptr);
 
-        // A mask needs one byte per pixel and no colour space: alpha-only is
-        // exactly the coverage the atlas wants, with no channel to discard.
         CFRef<CGContextRef> context(CGBitmapContextCreate(
             result.pixels.data(),
             (std::size_t) result.width,
@@ -780,36 +698,20 @@ struct GlyphRasterizer::Native
 
         CGContextSetShouldAntialias(context, true);
 
-        // Grayscale, with the platform's font smoothing on. Since Mojave there
-        // is no LCD antialiasing left for smoothing to mean, so nothing is
-        // baked into the coverage that a tint at draw time could disagree
-        // with; what it means now is the slight thickening of every stem the
-        // system's own text is drawn with, and an alpha-only context applies
-        // it as an RGB one would.
         CGContextSetAllowsFontSmoothing(context, true);
         CGContextSetShouldSmoothFonts(context, true);
 
-        // The subpixel offset is meant exactly; left to itself CoreGraphics
-        // quantizes a fractional position to steps of its own choosing.
         CGContextSetAllowsFontSubpixelPositioning(context, true);
         CGContextSetShouldSubpixelPositionFonts(context, true);
         CGContextSetAllowsFontSubpixelQuantization(context, false);
         CGContextSetShouldSubpixelQuantizeFonts(context, false);
 
-        // The fill's lightness is what the smoothing reads to decide how much
-        // to thicken the stems, light text getting more; an alpha-only context
-        // keeps no colour, but the decision is made before that.
         const auto ink = (CGFloat) (request.lightText ? 1 : 0);
         CGContextSetRGBFillColor(context, ink, ink, ink, 1);
 
-        // Shift the glyph so its bounding box lands at the bitmap's origin,
-        // then right by the subpixel offset. CoreGraphics is y-up, so the
-        // vertical shift is measured from the bottom.
         auto position = CGPointMake((CGFloat) -left + shift, (CGFloat) -bottom);
         CTFontDrawGlyphs(font, &glyph, &position, 1, context);
 
-        // The atlas stores straight alpha so a colour glyph can be blended
-        // like any other; CoreGraphics hands back premultiplied.
         if (colored)
             Graphics::unpremultiplyRgba8(result.pixels.data(),
                                          (std::size_t) result.pixels.size() / 4);
@@ -887,8 +789,6 @@ const FontRequest& GlyphRasterizer::request() const
 
 namespace
 {
-// Whether a face by that PostScript name resolves to itself. CoreText draws
-// something for any name, so the name of what came back is the answer.
 bool faceResolves(const std::string& postScriptName)
 {
     auto name = Strings::toCFString(postScriptName);
@@ -934,16 +834,11 @@ std::optional<RegisteredFont> registerMemoryFont(const void* data, int size)
     if (names.family.empty() || names.postScriptName.empty())
         return std::nullopt;
 
-    // Deprecated, but the only API that registers an in-memory font for
-    // process-wide name lookup — the replacements want file URLs, and spilling
-    // an embedded font to disk to load it back defeats the point of embedding.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
     const auto registered = CTFontManagerRegisterGraphicsFont(font, nullptr);
 #pragma clang diagnostic pop
 
-    // A registration refused is usually this face registered earlier - a
-    // page reloaded - and the face is there whichever call put it there.
     if (!registered && !faceResolves(names.postScriptName))
         return std::nullopt;
 

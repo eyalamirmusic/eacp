@@ -35,8 +35,6 @@
 
 namespace eacp::Text
 {
-// Named rather than anonymous: Native holds these as members in a header, and
-// GCC reads an internal-linkage member as an ODR hazard (-Wsubobject-linkage).
 namespace LinuxText
 {
 #if EACP_HAS_HB_RASTER
@@ -87,8 +85,7 @@ const float linuxObliqueShear =
 // Fraction of the em; what HarfBuzz measures and FreeType draws share it.
 constexpr float linuxSyntheticBoldRatio = 0.02f;
 
-// CSS Fonts' weight matching, smaller being nearer. The same rule as
-// GlyphRasterizer-Apple.mm's weightDistance, and it has to stay the same rule.
+// By CSS Fonts' matching; smaller is nearer.
 int linuxWeightDistance(int wanted, int have)
 {
     if (have == wanted)
@@ -277,8 +274,6 @@ bool linuxHasWeightAxis(FT_Library library, FT_Face face)
     return found;
 }
 
-// hb-ft would read a bitmap strike's own size (109px for Noto Color Emoji) as
-// the em, so a non-scalable face gets HarfBuzz's OpenType metrics instead.
 LinuxShaperFont linuxMakeShaperFont(LinuxSizedFace& sized)
 {
     auto* face = sized.face.get();
@@ -327,10 +322,6 @@ void linuxAttachShaper(LinuxSizedFace& sized)
         hb_font_set_synthetic_slant(sized.font.get(), linuxObliqueShear);
 #endif
 
-    // A synthetic setter marks the font changed, and hb-ft then pushes the
-    // font's own variation coordinates onto the FT_Face - none, on HarfBuzz
-    // 15, so the instance linuxApplyAxes chose falls back to the default.
-    // Reading the face back now gives the font those coordinates to push.
     if (sized.syntheticBold || sized.syntheticOblique)
         hb_ft_font_changed(sized.font.get());
 }
@@ -381,10 +372,6 @@ struct LinuxTextPoint
     int font = 0;
 };
 
-// A variation selector or a combining mark belongs to the codepoint before
-// it: it is shaped in that codepoint's font or it is shaped in the wrong one,
-// and a U+FE0F that itemized on its own cost a fallback lookup for a glyph
-// nothing was ever going to draw.
 bool linuxIsVariationSelector(char32_t value)
 {
     return (value >= 0xFE00 && value <= 0xFE0F)
@@ -437,8 +424,6 @@ void linuxResolveScripts(Vector<LinuxTextPoint>& points)
     }
 }
 
-// The process locale, asked once: HarfBuzz caches nothing per buffer, and a
-// language tag changes which locale-sensitive features a shaper applies.
 hb_language_t linuxDefaultLanguage()
 {
     static const auto language = hb_language_get_default();
@@ -516,10 +501,7 @@ struct GlyphRasterizer::Native
         return true;
     }
 
-    static int variantKey(const FontVariant& variant)
-    {
-        return faceKeyOf(variant);
-    }
+    static int variantKey(const FontVariant& variant) { return faceKeyOf(variant); }
 
     const LinuxSizedFace* variantFace(const FontVariant& variant) const
     {
@@ -582,8 +564,6 @@ struct GlyphRasterizer::Native
 
         if (FT_IS_SCALABLE(face))
         {
-            // Design metrics, not the grid-fitted ones, so line height is
-            // stable across fractional sizes.
             const auto scaled = [&sizeMetrics](FT_Short units)
             { return FT_MulFix(units, sizeMetrics.y_scale) / 64.f; };
 
@@ -618,11 +598,6 @@ struct GlyphRasterizer::Native
                / 64.f;
     }
 
-    // The paragraph is reordered first, then each of its runs itemized: the
-    // portable UAX #9 pass stands in for what CTLine and IDWriteTextLayout do
-    // inside themselves, so shape() means the same thing on all three
-    // platforms. Within a right-to-left run the items themselves run
-    // right to left, which is why they are walked backwards.
     ShapedRun shape(std::string_view text, const FontVariant& variant) const
     {
         const auto lock = Threads::ScopedLock {fontSystem().mutex};
@@ -651,8 +626,6 @@ struct GlyphRasterizer::Native
         return result;
     }
 
-    // One bidi run into items: by script, then by the font that draws the
-    // codepoint, one HarfBuzz run per change of either.
     Vector<LinuxTextItem> itemize(std::string_view text,
                                   const BidiRun& run,
                                   const FontVariant& variant) const
@@ -675,8 +648,6 @@ struct GlyphRasterizer::Native
 
         linuxResolveScripts(points);
 
-        // The codepoint after the run decides emoji presentation for the last
-        // one in it, so a variation selector across a run boundary still counts.
         auto after = index;
         const auto following =
             after < (int) text.size() ? decodeUtf8(text, after) : char32_t {};
@@ -778,9 +749,6 @@ struct GlyphRasterizer::Native
                 font > 0)
                 return font;
 
-            // The trimmed sort drops a colour face whose codepoints a mono
-            // emoji face ranked above it covers. Found past it, a COLRv1 face
-            // would draw nothing unless HarfBuzz can paint it.
             if constexpr (linuxPaintsColorOutlines)
                 if (const auto font = firstFallbackIn(
                         sortedSetFor(variant, false), codepoint, true, variant);
@@ -880,8 +848,6 @@ struct GlyphRasterizer::Native
         if (!buffer)
             return;
 
-        // The whole string with the item as a range, so clusters are byte
-        // offsets into the caller's text and the shaper sees the context.
         hb_buffer_set_cluster_level(buffer.get(),
                                     HB_BUFFER_CLUSTER_LEVEL_MONOTONE_CHARACTERS);
         hb_buffer_add_utf8(buffer.get(),
@@ -892,10 +858,6 @@ struct GlyphRasterizer::Native
 
         hb_buffer_set_script(buffer.get(), item.script);
 
-        // The resolved embedding level, not the script: an Arabic digit run
-        // inside Arabic text is left-to-right, and Latin inside Hebrew is too.
-        // HarfBuzz mirrors a right-to-left buffer itself, which is why L4 is
-        // not applied to the codepoints handed to it here.
         hb_buffer_set_direction(
             buffer.get(), run.isRightToLeft() ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
         hb_buffer_set_language(buffer.get(), linuxDefaultLanguage());
@@ -948,8 +910,6 @@ struct GlyphRasterizer::Native
     {
         auto* face = sized.face.get();
 
-        // Vertical-only hinting, so a stem keeps its subpixel position. Never
-        // LCD: it would bake one text colour into the coverage cached here.
         auto flags = FT_Int32 {FT_LOAD_TARGET_LIGHT};
 
         flags |= sized.color ? FT_LOAD_COLOR : FT_LOAD_NO_BITMAP;
@@ -1024,7 +984,6 @@ struct GlyphRasterizer::Native
 
         takeEmptyBitmap(slot, bitmap);
 
-        // A glyph with nothing to draw is a space: valid, and it advances.
         if (source.width == 0 || source.rows == 0 || source.buffer == nullptr)
             return;
 
@@ -1044,8 +1003,6 @@ struct GlyphRasterizer::Native
     }
 
 #if EACP_HAS_HB_RASTER
-    // FreeType rasterizes no COLRv1 paint graph, so a glyph that has one came
-    // back as its monochrome outline; HarfBuzz paints it instead.
     static bool paintColorGlyph(const LinuxSizedFace& sized,
                                 std::uint32_t glyph,
                                 const RasterRequest& raster,
@@ -1095,8 +1052,6 @@ struct GlyphRasterizer::Native
         return true;
     }
 
-    // HarfBuzz's rows run upwards from the image's bottom edge, so the view
-    // starts at the last row with a negative pitch, as FreeType's would.
     static void takePaintedImage(const hb_raster_image_t& image, GlyphBitmap& bitmap)
     {
         auto extents = hb_raster_extents_t {};
@@ -1148,7 +1103,6 @@ struct GlyphRasterizer::Native
                 sampleColorPixel(source, bitmap, x, y);
     }
 
-    // Averaged premultiplied, where compositing is linear, then written out.
     static void
         sampleColorPixel(const FT_Bitmap& source, GlyphBitmap& bitmap, int x, int y)
     {
