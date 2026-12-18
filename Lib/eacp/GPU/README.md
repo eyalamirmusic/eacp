@@ -4758,7 +4758,14 @@ traces it.
   then enabled with buffer device addresses. The GLSL is compiled to SPIR-V
   1.4, so below Vulkan 1.2 the device also needs `VK_KHR_spirv_1_4`. An
   acceleration-structure slot a draw leaves unbound reads a placeholder
-  structure that every ray misses.
+  structure that every ray misses. Not on lavapipe with subgroups narrower
+  than 8, as on aarch64, whose acceleration-structure build crashes in its
+  radix sort (`DriverQuirks::accelerationBuildsAssumeWideSubgroups`): there
+  `supportsRayQueries()` is false and tracing takes the compute fallback.
+  Lavapipe on x86 with AVX2, or run with `LP_NATIVE_VECTOR_WIDTH=256`, has
+  8-wide subgroups and keeps its ray queries. `EACP_VK_LAVAPIPE_RAY_QUERIES=1`
+  trusts lavapipe's ray queries anyway, to see whether a newer Mesa still
+  crashes.
 - **WebGPU** has no ray tracing (`supportsRayQueries()` is false), and
   always takes the compute fallback: a program that traces is emitted as WGSL
   only in its lowered form.
@@ -5469,6 +5476,16 @@ Qualcomm adapters, and ray queries on WARP, which now and then commits a
 triangle nearer than the ray's `TMin` at that triangle's exact distance, so
 `Device::supportsRayQueries()` is false there and tracing takes the compute
 fallback ("Ray queries" above).
+
+Vulkan has a `DriverQuirks` of its own, set by driver when the device is
+picked. Its one flag is for lavapipe, Mesa's CPU driver, with subgroups
+narrower than 8 (llvmpipe's are 4 wide with aarch64's 128-bit NEON): its
+radix sort assumes 8-wide subgroups and crashes building any acceleration
+structure, so `Device::supportsRayQueries()` is false there and tracing takes
+the compute fallback. It is told by `VkPhysicalDeviceDriverProperties::driverID`
+(`VK_DRIVER_ID_MESA_LLVMPIPE`) and the subgroup size, not by Mesa version, as
+no release fixes it yet. `EACP_VK_LAVAPIPE_RAY_QUERIES=1` keeps lavapipe's ray
+queries, and `EACP_VK_QUIRKS=1` sets every flag without asking.
 
 ## Rendering fewer pixels than the view covers
 

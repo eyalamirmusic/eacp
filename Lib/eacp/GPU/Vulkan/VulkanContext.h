@@ -126,9 +126,17 @@ struct CommandContext
     Vector<VulkanTextureData*> settledImages;
 };
 
-// What the driver cannot be asked to do. Empty today.
+// What the driver cannot be asked to do, found by driver when the device is
+// picked. EACP_VK_QUIRKS=1 sets every flag without asking.
 struct DriverQuirks
 {
+    // Building any acceleration structure, even one triangle, crashes inside
+    // vkCmdBuildAccelerationStructuresKHR: lavapipe's radix sort assumes
+    // 8-wide subgroups, and llvmpipe's are 4 wide with 128-bit vectors
+    // (aarch64's NEON; Mesa 25.2.8 to 26.2.7). VulkanShared::supportsRayQueries
+    // is then false, so every structure and program takes the compute
+    // fallback. See detectsNarrowSubgroupBuildCrash.
+    bool accelerationBuildsAssumeWideSubgroups = false;
 };
 
 // The binary semaphores a swapchain frame's submission carries. Of a frame that
@@ -319,7 +327,9 @@ public:
     // device that takes SPIR-V 1.4 - the core floor, or VK_KHR_spirv_1_4 below
     // it, where buffer addresses are VK_KHR_buffer_device_address's and
     // VK_EXT_descriptor_indexing comes too. Enabled wherever all of it is
-    // offered, and never a reason to refuse a device.
+    // offered, on a driver whose builds are trusted
+    // (DriverQuirks::accelerationBuildsAssumeWideSubgroups), and never a reason
+    // to refuse a device.
     bool supportsRayQueries() const { return rayQueriesSupported; }
 
     // What a build's scratch address is rounded to; zero without ray queries.

@@ -68,6 +68,20 @@ bool forcesLegacySync()
     return getEnvFlag("EACP_VK_LEGACY_SYNC");
 }
 
+// EACP_VK_QUIRKS=1 sets every DriverQuirks flag without asking, so the routes
+// around them run on any device.
+bool forcesDriverQuirks()
+{
+    return getEnvFlag("EACP_VK_QUIRKS");
+}
+
+// EACP_VK_LAVAPIPE_RAY_QUERIES=1 trusts lavapipe's ray queries on narrow
+// subgroups anyway, to see whether a newer Mesa still crashes building them.
+bool trustsLavapipeRayQueries()
+{
+    return getEnvFlag("EACP_VK_LAVAPIPE_RAY_QUERIES");
+}
+
 // EACP_VK_VALIDATION=1 turns on the validation layer and a logging messenger.
 bool wantsValidation()
 {
@@ -536,6 +550,55 @@ bool probeRayQueries(VkPhysicalDevice candidate,
     return acceleration.accelerationStructure == VK_TRUE
            && rayQuery.rayQuery == VK_TRUE
            && addresses.bufferDeviceAddress == VK_TRUE;
+}
+
+bool offersDriverProperties(VkPhysicalDevice candidate, std::uint32_t apiVersion)
+{
+    return apiVersion >= VK_API_VERSION_1_2
+           || hasDeviceExtension(candidate, VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME);
+}
+
+// The subgroup width lavapipe's acceleration-structure build assumes.
+constexpr std::uint32_t lavapipeBuildSubgroupSize = 8;
+
+// Mesa's lavapipe sorts a build's primitives with a radix sort configured for
+// 8-wide subgroups (lvp_radix_sort_config, subgroup_size_log2 = 3), while
+// llvmpipe's subgroup size is lp_native_vector_width / 32: 8 with AVX2, but 4
+// with aarch64's 128-bit NEON, where the sort's scatter crashes in
+// vkCmdBuildAccelerationStructuresKHR. Seen on Mesa 25.2.8, 26.2.6 and
+// 26.2.7, with no fixed release yet; once there is one, gate on the Mesa
+// version in driverInfo here. LP_NATIVE_VECTOR_WIDTH=256 widens the
+// subgroups, which this then lets through.
+bool detectsNarrowSubgroupBuildCrash(VkPhysicalDevice candidate,
+                                     std::uint32_t apiVersion)
+{
+    if (trustsLavapipeRayQueries() || !offersDriverProperties(candidate, apiVersion))
+        return false;
+
+    VkPhysicalDeviceDriverProperties driver = {};
+    driver.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
+
+    VkPhysicalDeviceSubgroupProperties subgroup = {};
+    subgroup.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES;
+    subgroup.pNext = &driver;
+
+    VkPhysicalDeviceProperties2 all = {};
+    all.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+    all.pNext = &subgroup;
+
+    vkGetPhysicalDeviceProperties2(candidate, &all);
+
+    return driver.driverID == VK_DRIVER_ID_MESA_LLVMPIPE
+           && subgroup.subgroupSize < lavapipeBuildSubgroupSize;
+}
+
+DriverQuirks probeDriverQuirks(VkPhysicalDevice candidate, std::uint32_t apiVersion)
+{
+    auto quirks = DriverQuirks {};
+    quirks.accelerationBuildsAssumeWideSubgroups =
+        forcesDriverQuirks()
+        || detectsNarrowSubgroupBuildCrash(candidate, apiVersion);
+    return quirks;
 }
 
 VkDeviceSize queryScratchAlignment(VkPhysicalDevice physical)
@@ -1092,6 +1155,15 @@ bool VulkanShared::selectPhysicalDevice()
         spirvTarget = Spirv::Target::vulkan11Spirv13;
 
     rayQueriesSupported = probeRayQueries(physicalDevice, coreFloor, spirvTarget);
+    quirks = probeDriverQuirks(physicalDevice, properties.apiVersion);
+
+    if (rayQueriesSupported && quirks.accelerationBuildsAssumeWideSubgroups)
+    {
+        LOG("Vulkan: this driver's acceleration-structure builds are not "
+            "trusted (lavapipe's crash on subgroups narrower than 8); tracing "
+            "takes the compute fallback");
+        rayQueriesSupported = false;
+    }
 
     if (rayQueriesSupported)
         scratchAlignment = queryScratchAlignment(physicalDevice);

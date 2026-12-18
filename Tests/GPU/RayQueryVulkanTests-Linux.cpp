@@ -1,3 +1,5 @@
+#include <eacp/Core/Utils/Environment.h>
+#include <eacp/GPU/Vulkan/VulkanContext.h>
 #include <eacp/TestSupport/Pixels.h>
 #include "Buffers.h"
 #include "Common.h"
@@ -318,6 +320,52 @@ auto tDeviceAnswers = test("RayQueryVulkan/deviceAnswersAndStructuresFollow") = 
     check(scene.capacity() == 2);
     check((quad.structure.computeFallback() == nullptr) == native);
     check((quad.structure.gpuAddress() != 0) == native);
+};
+
+namespace
+{
+bool isLavapipeOnNarrowSubgroups()
+{
+    auto& shared = getVulkanShared();
+
+    if (shared.getProperties().apiVersion < VK_API_VERSION_1_2)
+        return false;
+
+    VkPhysicalDeviceDriverProperties driver = {};
+    driver.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
+
+    VkPhysicalDeviceSubgroupProperties subgroup = {};
+    subgroup.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES;
+    subgroup.pNext = &driver;
+
+    VkPhysicalDeviceProperties2 all = {};
+    all.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+    all.pNext = &subgroup;
+
+    vkGetPhysicalDeviceProperties2(shared.getPhysicalDevice(), &all);
+
+    return driver.driverID == VK_DRIVER_ID_MESA_LLVMPIPE
+           && subgroup.subgroupSize < 8;
+}
+} // namespace
+
+auto tLavapipeQuirk =
+    test("RayQueryVulkan/lavapipeOnNarrowSubgroupsTakesTheFallback") = []
+{
+    auto& device = Device::shared();
+
+    if (!device.isValid())
+        return;
+
+    const auto expected =
+        isLavapipeOnNarrowSubgroups() && !getEnvFlag("EACP_VK_LAVAPIPE_RAY_QUERIES");
+    const auto quirk =
+        getVulkanShared().getDriverQuirks().accelerationBuildsAssumeWideSubgroups;
+
+    check(quirk == (expected || getEnvFlag("EACP_VK_QUIRKS")));
+
+    if (quirk)
+        check(!device.supportsRayQueries());
 };
 
 auto tLibraryRefused =
