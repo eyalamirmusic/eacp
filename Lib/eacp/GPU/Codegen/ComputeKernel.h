@@ -142,12 +142,50 @@ protected:
     UInt simdLaneIndex();
     UInt simdGroupSize();
 
-    void barrier();
+    void barrier(BarrierMemory memory = BarrierMemory::Workgroup);
+    void storageBarrier();
 
     template <typename T>
     Shared<T> shared(int count)
     {
         return builder.shared<T>(count);
+    }
+
+    // A variable, private array or struct variable every function the kernel
+    // calls reads and assigns: WGSL's var<private>. See
+    // ShaderBuilder::moduleVar.
+    template <typename T>
+    auto moduleVar(const T& initialValue)
+    {
+        return builder.moduleVar(initialValue);
+    }
+
+    template <typename T, int Size>
+    PrivateArray<T, Size> moduleArray()
+    {
+        return builder.moduleArray<T, Size>();
+    }
+
+    template <typename T, typename... Rest>
+        requires(ShaderHandleLike<T> || ShaderMatrixLike<T>)
+    PrivateArray<detail::StoredHandle<T>, 1 + (int) sizeof...(Rest)>
+        moduleArray(const T& first, const Rest&... rest)
+    {
+        return builder.moduleArray(first, rest...);
+    }
+
+    // shared[index] read by every thread of the group alike - a barrier, so
+    // every thread has to reach it. See ShaderBuilder::workgroupUniformLoad.
+    template <typename T>
+    T workgroupUniformLoad(const Shared<T>& array, const UInt& index)
+    {
+        return builder.workgroupUniformLoad(array, index);
+    }
+
+    template <typename T>
+    T workgroupUniformLoad(const Shared<T>& array, unsigned index)
+    {
+        return builder.workgroupUniformLoad(array, index);
     }
 
     // The fold of what every thread of the group contributed, returned to

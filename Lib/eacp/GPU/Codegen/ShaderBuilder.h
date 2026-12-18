@@ -82,6 +82,24 @@ struct OverrideDefault<Bool>
         return PipelineConstant::ofBool(0, value);
     }
 };
+
+// The variables made while one is alive have module scope
+// (ShaderGraph::beginModuleScope).
+struct ModuleScope
+{
+    explicit ModuleScope(ShaderGraph& graphToUse)
+        : graph(graphToUse)
+    {
+        graph.beginModuleScope();
+    }
+
+    ~ModuleScope() { graph.endModuleScope(); }
+
+    ModuleScope(const ModuleScope&) = delete;
+    ModuleScope& operator=(const ModuleScope&) = delete;
+
+    ShaderGraph& graph;
+};
 } // namespace detail
 
 // The handle types an override can be: the five scalars WGSL allows.
@@ -492,7 +510,32 @@ public:
     // barrier below a return some threads took is undefined on both backends,
     // so every thread runs the whole body and the kernel bounds its own
     // stores instead, typically with ifThen(id < gridCount(), ...).
-    void barrier();
+    //
+    // memory names what it orders beside gathering the group: the shared
+    // arrays by default, the storage buffers, or both - see BarrierMemory.
+    void barrier(BarrierMemory memory = BarrierMemory::Workgroup);
+
+    // The barrier ordering the storage buffers the dispatch bound, WGSL's
+    // storageBarrier(): what a thread of the group wrote to one before it is
+    // visible to the rest of the group after. It reaches no other group.
+    void storageBarrier();
+
+    // shared[index], read by every thread of the group alike: WGSL's
+    // workgroupUniformLoad, and a barrier, the read and a barrier elsewhere.
+    // It is a barrier, so the group rule holds, and the index has to be the
+    // same in every thread. What it hands back is uniform, which is what lets
+    // a WGSL kernel branch or loop on it around a barrier.
+    template <typename T>
+    T workgroupUniformLoad(const Shared<T>& shared, const UInt& index)
+    {
+        return loadUniformly<T>(shared.slot, index.node);
+    }
+
+    template <typename T>
+    T workgroupUniformLoad(const Shared<T>& shared, unsigned index)
+    {
+        return loadUniformly<T>(shared.slot, graphData.addUIntConstant(index));
+    }
 
     // The whole group's fold of what every thread contributed, handed back to
     // every thread. It barriers, so - like barrier() itself - every thread of
@@ -1281,6 +1324,37 @@ public:
         return {graphData, slot};
     }
 
+    // WGSL's var<private>: a kernel's variable, private array or struct
+    // variable that every function it calls reads and assigns, as its body
+    // does - the state a set of helpers shares without passing it along. Made
+    // and initialised as var() and privateArray() make theirs, at the top of
+    // define() outside every function, block and loop; a ShaderProgram has
+    // none. GLSL, HLSL and WGSL declare it as a global, MSL in the kernel's
+    // body, passing it to a function by reference. A function that touches
+    // one is called as a statement.
+    template <typename T>
+    auto moduleVar(const T& initialValue)
+    {
+        auto scope = detail::ModuleScope {graphData};
+        return var(initialValue);
+    }
+
+    template <typename T, int Size>
+    PrivateArray<T, Size> moduleArray()
+    {
+        auto scope = detail::ModuleScope {graphData};
+        return privateArray<T, Size>();
+    }
+
+    template <typename T, typename... Rest>
+        requires(ShaderHandleLike<T> || ShaderMatrixLike<T>)
+    PrivateArray<detail::StoredHandle<T>, 1 + (int) sizeof...(Rest)>
+        moduleArray(const T& first, const Rest&... rest)
+    {
+        auto scope = detail::ModuleScope {graphData};
+        return privateArray(first, rest...);
+    }
+
     // The statements. Each body is a callable recording into a block of its
     // own, so what it declares is scoped to it in the emitted source exactly as
     // it is in the C++ lambda that wrote it.
@@ -1547,6 +1621,13 @@ private:
     T simdFold(GroupReduction operation, const T& value)
     {
         return fold(operation, value, ReductionScope::Simd);
+    }
+
+    template <typename T>
+    T loadUniformly(int slot, int index)
+    {
+        auto variable = graphData.addWorkgroupUniformLoad(slot, index);
+        return indexValue<T>(graphData.addVarRead(variable));
     }
 
     ShaderGraph graphData;

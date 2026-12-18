@@ -15,7 +15,9 @@ std::string formatFoldedPair(GroupReduction operation,
                              const std::string& left,
                              const std::string& right);
 
-std::string formatBarrierStatement(Backend backend, const std::string& indent);
+std::string formatBarrierStatement(Backend backend,
+                                   const std::string& indent,
+                                   BarrierMemory memory = BarrierMemory::Workgroup);
 
 // What every group memory declaration starts with in WGSL, which names the
 // type after the variable.

@@ -195,6 +195,41 @@ std::string StageEmitter::printDeclaration(std::string_view keyword,
     return Strings::format("{} {}", type, name);
 }
 
+bool StageEmitter::isDeclaredAtModuleScope(int slot) const
+{
+    return printer.backend != Backend::Metal && getGraph().isModuleVariable(slot);
+}
+
+// Declared bare: the kernel's body sets each where define() created it.
+std::string StageEmitter::declareModuleVariables() const
+{
+    auto source = std::string {};
+
+    for (auto slot = 0; slot < getGraph().variables().size(); ++slot)
+    {
+        if (!isDeclaredAtModuleScope(slot))
+            continue;
+
+        auto type = printer.printVariableTypeName(slot);
+        auto size = getGraph().variableArraySize(slot);
+
+        if (isWgsl())
+        {
+            if (size > 0)
+                type = Strings::format("array<{}, {}>", type, size);
+
+            source += Strings::format("var<private> v{}: {};\n", slot, type);
+            continue;
+        }
+
+        auto qualifier = printer.backend == Backend::DirectX ? "static " : "";
+        auto extent = size > 0 ? Strings::format("[{}]", size) : std::string {};
+        source += Strings::format("{}{} v{}{};\n", qualifier, type, slot, extent);
+    }
+
+    return source.empty() ? source : source + "\n";
+}
+
 StageEmitter::StageEmitter(const ShaderGraph& graphToUse,
                            Backend backend,
                            Vector<int> attributeVaryings)
@@ -467,7 +502,9 @@ std::string StageEmitter::emitArrayWrite(const Statement& statement,
     if (isWgsl())
         return source + printWgslArrayFill(slot, type, size, statement, scope);
 
-    source += Strings::format("{}{} v{}[{}];\n", scope.indent, type, slot, size);
+    if (!isDeclaredAtModuleScope(slot))
+        source += Strings::format("{}{} v{}[{}];\n", scope.indent, type, slot, size);
+
     source += Strings::format("{}for (int fill{} = 0; fill{} < {}; ++fill{})\n",
                               scope.indent,
                               slot,
@@ -491,8 +528,12 @@ std::string StageEmitter::printWgslArrayFill(int slot,
 {
     const auto& indent = scope.indent;
 
-    auto source =
-        Strings::format("{}var v{}: array<{}, {}>;\n", indent, slot, type, size);
+    auto source = std::string {};
+
+    if (!isDeclaredAtModuleScope(slot))
+        source =
+            Strings::format("{}var v{}: array<{}, {}>;\n", indent, slot, type, size);
+
     source +=
         Strings::format("{}for (var fill{} = 0; fill{} < {}; fill{}++)\n{}{{\n",
                         indent,
@@ -516,7 +557,11 @@ std::string StageEmitter::emitVariableWrite(const Statement& statement,
     if (getGraph().variableArraySize(statement.slot) > 0)
         return emitArrayWrite(statement, scope);
 
-    if (!readVariables[statement.slot])
+    if (statement.uniformLoad)
+        return emitWorkgroupUniformLoad(statement, scope);
+
+    if (!readVariables[statement.slot]
+        && !getGraph().isModuleVariable(statement.slot))
         return {};
 
     auto target = printFieldTarget(getGraph(),
@@ -527,8 +572,10 @@ std::string StageEmitter::emitVariableWrite(const Statement& statement,
     if (statement.kind == StatementKind::Declare)
     {
         variablesInScope[statement.slot] = 1;
-        target = printDeclaration(
-            "var", printer.printVariableTypeName(statement.slot), target);
+
+        if (!isDeclaredAtModuleScope(statement.slot))
+            target = printDeclaration(
+                "var", printer.printVariableTypeName(statement.slot), target);
     }
 
     auto source = defineLocalsInScope({statement.value}, scope);
@@ -1087,9 +1134,40 @@ std::string StageEmitter::emitSharedStore(const Statement& statement,
     return source + Strings::format("{}{} = {};\n", scope.indent, element, stored);
 }
 
-std::string StageEmitter::emitBarrier(const Statement&, StatementScope& scope)
+std::string StageEmitter::emitBarrier(const Statement& statement,
+                                      StatementScope& scope)
 {
-    return formatBarrierStatement(printer.backend, scope.indent);
+    return formatBarrierStatement(printer.backend, scope.indent, statement.barrier);
+}
+
+// Printed whether or not the variable is read: the barriers around it are what
+// the group has to reach. The element is spelled from the read's parts, so no
+// local named for the read itself stands in for it from before the barrier.
+std::string StageEmitter::emitWorkgroupUniformLoad(const Statement& statement,
+                                                   StatementScope& scope)
+{
+    const auto& read = getGraph().expr(statement.value);
+    auto source = defineLocalsInScope({read.args[0]}, scope);
+
+    variablesInScope[statement.slot] = 1;
+
+    auto target = printDeclaration("var",
+                                   printer.printVariableTypeName(statement.slot),
+                                   Strings::format("v{}", statement.slot));
+    auto element =
+        Strings::format("s{}[{}]", read.index, printer.printReference(read.args[0]));
+
+    if (isWgsl())
+        return source
+               + Strings::format("{}{} = workgroupUniformLoad(&{});\n",
+                                 scope.indent,
+                                 target,
+                                 element);
+
+    auto barrier = formatBarrierStatement(printer.backend, scope.indent);
+    source += barrier;
+    source += Strings::format("{}{} = {};\n", scope.indent, target, element);
+    return source + barrier;
 }
 
 std::string StageEmitter::emitGroupReduce(const Statement& statement,

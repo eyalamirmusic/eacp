@@ -365,6 +365,17 @@ enum class ReductionScope
     Simd
 };
 
+// Which memory a threadgroup barrier orders as well as gathering the group:
+// the group's shared arrays (WGSL's workgroupBarrier), the storage buffers
+// the dispatch bound (WGSL's storageBarrier), or both. Storage is ordered
+// within the group only - no barrier reaches another group's threads.
+enum class BarrierMemory
+{
+    Workgroup,
+    Storage,
+    WorkgroupAndStorage
+};
+
 // Which of the two address spaces a statement reaches: a threadgroup array the
 // group staged, or a storage buffer the dispatch bound. A SIMD-group matrix
 // fragment is loaded from and stored to either, and an atomic acts on either.
@@ -481,7 +492,8 @@ enum class StatementKind
     // vector and layer = the array layer (or -1).
     SharedStore, // shared[index] = value; slot = the threadgroup-array slot
     Barrier, // threadgroup barrier: every thread in the group arrives before
-    // any proceeds, and threadgroup memory written before it is visible after
+    // any proceeds, and the memory `barrier` names, written before it, is
+    // visible after
     GroupReduce, // vN = the fold of `value` over the whole threadgroup,
     // declaring vN. slot = the variable the result lands in, reduction = which
     // fold. A statement for the reason the atomic add is one and then some: it
@@ -555,6 +567,10 @@ struct Statement
     // what the patch's elements are in memory, and so what the fragment is
     int member = -1; // Assign to a struct variable, Store to a struct buffer:
     // the field written (ShaderGraph::structType), -1 for the whole value
+    BarrierMemory barrier = BarrierMemory::Workgroup; // Barrier: what it orders
+    bool uniformLoad = false; // Declare: value is a SharedRead every thread of
+    // the group reads alike, WGSL's workgroupUniformLoad - a barrier, the read
+    // and a barrier on the other backends
 };
 
 // What a block is the body of, for the statements only some may hold: a jump
@@ -703,8 +719,10 @@ struct OverrideDeclaration
 // result. What the body does, the functions it calls counted in:
 // writesStorage for a buffer or texture store or an atomic, readsMutableStorage
 // for a read of a buffer or texture a kernel may write, discards for a
-// discard. isPure where it reads nothing that can change but its own
-// variables, which makes a call of it as pure as its arguments.
+// discard, usesSharedMemory for a read, a store or an atomic of a shared array
+// or a barrier, and moduleVariables for the module variables it reads or
+// assigns, in slot order. isPure where it reads nothing that can change but
+// its own variables, which makes a call of it as pure as its arguments.
 struct FunctionDeclaration
 {
     std::string name;
@@ -717,6 +735,8 @@ struct FunctionDeclaration
     bool writesStorage = false;
     bool readsMutableStorage = false;
     bool discards = false;
+    bool usesSharedMemory = false;
+    Vector<int> moduleVariables;
     bool isPure = false;
     bool isComplete = false;
 };
@@ -871,6 +891,19 @@ public:
     // The elements of variable `slot`: 0 for a plain variable.
     int variableArraySize(int slot) const;
 
+    // WGSL's var<private>: the variables, private arrays and struct variables
+    // created between beginModuleScope and endModuleScope have module scope.
+    // Each is declared where it is created, at the top of a kernel's body, and
+    // read and assigned there as any variable is - and by every function, which
+    // reaches it as it reaches a buffer: GLSL, HLSL and WGSL as a global of the
+    // kernel's, MSL as a reference the kernel passes on. The scope opens at the
+    // top of define(), outside every function, block and vertexStage, and
+    // only a kernel has one.
+    void beginModuleScope();
+    void endModuleScope();
+    bool isModuleVariable(int slot) const;
+    bool hasModuleVariables() const;
+
     // WGSL's structs (ShaderStruct.h). addStruct declares a struct type, its
     // nested structs already added, and fills its fields and components; a
     // second struct of a name already declared is that struct, and has to
@@ -982,9 +1015,11 @@ public:
     // Return of `result` where the function has one - checks what it reaches
     // and puts back what was open. A body reads its parameters, its own
     // variables and what has module scope - literals, overrides, uniforms,
-    // buffers, textures and samplers - and nothing a stage is handed: no
-    // built-in, vertex input, varying, thread index, shared memory or constant
-    // array, which are passed to it as arguments instead. No function is
+    // buffers, textures, samplers, a kernel's shared arrays and module
+    // variables - and nothing a stage is handed: no built-in, vertex input,
+    // varying, thread index or constant array, which are passed to it as
+    // arguments instead. It writes its own variables and module variables, and
+    // may barrier; no group fold or SIMD-group matrix. No function is
     // declared inside another, and one calls only functions completed before
     // it, so none recurses. The name is an identifier no other function has.
     int beginFunction(const std::string& name,
@@ -995,8 +1030,9 @@ public:
     void endFunction(int result);
 
     // A call of `function`. Where the function may be read as a value - it
-    // returns one that is not a struct, and neither writes nor reads storage a
-    // kernel may write, nor discards - it is a FunctionCall node, evaluated
+    // returns one that is not a struct, neither writes nor reads storage a
+    // kernel may write, nor discards, and touches no shared memory or module
+    // variable - it is a FunctionCall node, evaluated
     // wherever it is read. Otherwise it is a Call statement in the block open,
     // its result landing in a variable it declares: node is a read of that
     // variable, a struct's being read a field at a time.
@@ -1203,7 +1239,13 @@ public:
     int addSharedArray(ValueType elementType, int elements, bool atomic = false);
     int addSharedRead(int slot, int index);
     void addSharedStore(int slot, int index, int value);
-    void addBarrier();
+    void addBarrier(BarrierMemory memory = BarrierMemory::Workgroup);
+
+    // shared[index] read into a new variable whose slot it returns, between
+    // two barriers, so every thread of the group reads the same element and
+    // WGSL's uniformity analysis knows the result is uniform. The index has to
+    // be the same in every thread.
+    int addWorkgroupUniformLoad(int slot, int index);
 
     // A fold over the threadgroup or over one SIMD group of it. Returns the
     // *variable* slot every thread's result lands in, which addVarRead then
@@ -1574,6 +1616,8 @@ private:
     Vector<OverrideDeclaration> overrideList;
     Vector<FunctionDeclaration> functionList;
     Vector<int> variableFunctions; // parallel to variableTypes; -1 = a stage's
+    Vector<char> moduleVariableFlags; // parallel to variableTypes
+    bool recordingModuleScope = false;
     int recordingFunction = -1;
     Vector<int> blocksOpenOutsideFunction;
     bool vertexStageOutsideFunction = false;

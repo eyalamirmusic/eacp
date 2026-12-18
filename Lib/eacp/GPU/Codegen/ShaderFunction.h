@@ -36,23 +36,45 @@
 //
 // A body reads its parameters, its own var()s and private arrays, and what has
 // module scope: literals, overrides, uniforms, buffers, textures and samplers,
+// and a kernel's shared arrays and module variables (moduleVar, moduleArray),
 // which MSL hands it as parameters of its own. It reads nothing a stage is
-// handed - a built-in, a vertex input or varying, a thread index, shared
-// memory, a constant array - nor a caller's variable: those are passed in as
-// arguments. It may write buffers and textures and run atomics (a kernel's),
-// and discard (a fragment's). WGSL checks a function against the stage calling
-// it, and so does this: the vertex stage calls none that writes, runs an
-// atomic, discards or takes derivatives, and a kernel none that discards or
-// takes derivatives. A function calls functions declared before it, so none
-// recurses, and none is declared inside another's body.
+// handed - a built-in, a vertex input or varying, a thread index, a constant
+// array - nor a caller's var(): those are passed in as arguments. It may write
+// buffers and textures and run atomics (a kernel's), store to shared arrays,
+// run their atomics, barrier and assign module variables (a kernel's), and
+// discard (a fragment's); a group fold and a SIMD-group matrix stay in the
+// kernel's body. WGSL checks a function against the stage calling it, and so
+// does this: the vertex stage calls none that writes, runs an atomic,
+// discards, takes derivatives or touches shared memory or a module variable,
+// and a kernel none that discards or takes derivatives. A function calls
+// functions declared before it, so none recurses, and none is declared inside
+// another's body.
 //
-// A call of a function that returns a scalar, vector or matrix and neither
-// touches writable storage nor discards is an expression, evaluated where it is
-// read, in either render stage without vertexStage(). Any other call - void,
-// returning a struct, writing or reading storage a kernel may write, or
-// discarding - is a statement made where it is written, its result landing in
-// a variable; in a render program it belongs to the stage open there, so a
-// vertex one is called inside vertexStage().
+// A kernel's helpers share state through module variables rather than
+// parameters, since a parameter is a copy:
+//
+//     auto total = moduleVar(0u);
+//     auto tile = shared<Float>(64);
+//     auto stage = function<void(UInt, Float)>(
+//         "stage",
+//         [&](UInt lane, Float x)
+//         {
+//             write(tile, lane, x);
+//             total += 1u;
+//             barrier();
+//         });
+//
+// Like barrier() itself, a function that barriers is called by every thread
+// of the group or by none.
+//
+// A call of a function that returns a scalar, vector or matrix, neither
+// touches writable storage nor discards, and touches no shared memory or
+// module variable is an expression, evaluated where it is read, in either
+// render stage without vertexStage(). Any other call - void, returning a
+// struct, writing or reading storage a kernel may write, touching shared
+// memory or a module variable, or discarding - is a statement made where it is
+// written, its result landing in a variable; in a render program it belongs to
+// the stage open there, so a vertex one is called inside vertexStage().
 
 namespace eacp::GPU
 {

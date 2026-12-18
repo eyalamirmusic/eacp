@@ -138,21 +138,6 @@ std::string printKernelUniformBlock(const ShaderGraph& graph, Backend backend)
         backend, uniformTypes, uniformNames, vulkanComputeUniformBinding);
 }
 
-// HLSL and GLSL act atomically on plain integers; Metal and WGSL need their
-// atomic types.
-std::string_view getSharedElementType(const SharedArray& shared, Backend backend)
-{
-    auto isSigned = shared.elementType == ValueType::Int;
-
-    if (shared.atomic && backend == Backend::Metal)
-        return isSigned ? "atomic_int" : "atomic_uint";
-
-    if (shared.atomic && backend == Backend::WebGPU)
-        return isSigned ? "atomic<i32>" : "atomic<u32>";
-
-    return getDialectTypeName(backend, shared.elementType);
-}
-
 // A group memory array: `threadgroup float s0[64];` in the C family,
 // `var<workgroup> s0: array<f32, 64>;` in WGSL.
 std::string printGroupArray(Backend backend,
@@ -218,6 +203,14 @@ std::string printGroupMemoryGlobals(const ShaderGraph& graph,
         source += "\n";
 
     return source;
+}
+
+std::string printModuleVariables(const ShaderGraph& graph, Backend backend)
+{
+    if (!graph.hasModuleVariables())
+        return {};
+
+    return StageEmitter {graph, backend}.declareModuleVariables();
 }
 
 struct KernelIndexSources
@@ -387,6 +380,7 @@ std::string printGlslKernelOpening(const ShaderGraph& graph,
         group.x,
         group.y,
         group.z);
+    source += printModuleVariables(graph, Backend::Vulkan);
     source += functions;
     source += "void main()\n{\n";
 
@@ -479,6 +473,7 @@ std::string printHlslKernelOpening(const ShaderGraph& graph,
     auto source = printHlslKernelBuffers(graph);
     source += printHlslKernelTextures(graph);
     source += printGroupMemoryGlobals(graph, Backend::DirectX, "groupshared");
+    source += printModuleVariables(graph, Backend::DirectX);
     source += functions;
     source += printHlslKernelSignature(graph);
 
@@ -590,6 +585,7 @@ std::string printWgslKernelOpening(const ShaderGraph& graph,
     auto source = printWgslKernelBindings(graph);
     source +=
         printGroupMemoryGlobals(graph, Backend::WebGPU, wgslWorkgroupQualifier);
+    source += printModuleVariables(graph, Backend::WebGPU);
     source += functions;
     source += printWgslKernelSignature(graph);
     return source + printWgslKernelIndices(graph);

@@ -76,11 +76,13 @@ struct FunctionResources
     {
         textures.resize(graph.textureCount(), 0);
         buffers.resize(graph.storageBuffers().size(), 0);
+        sharedArrays.resize(graph.sharedArrays().size(), 0);
     }
 
     bool uniforms = false;
     Vector<char> textures;
     Vector<char> buffers;
+    Vector<char> sharedArrays;
 };
 
 bool readsTexture(ExprKind kind)
@@ -144,6 +146,11 @@ private:
             case StatementKind::Atomic:
                 if (statement.memory == MemorySpace::Buffer)
                     resources.buffers[statement.bufferSlot] = 1;
+                else
+                    resources.sharedArrays[statement.bufferSlot] = 1;
+                break;
+            case StatementKind::SharedStore:
+                resources.sharedArrays[statement.slot] = 1;
                 break;
             case StatementKind::TextureStore:
                 resources.textures[statement.slot] = 1;
@@ -171,6 +178,9 @@ private:
 
         if (readsBufferElement(expr.kind))
             resources.buffers[expr.index] = 1;
+
+        if (expr.kind == ExprKind::SharedRead)
+            resources.sharedArrays[expr.index] = 1;
 
         if (expr.kind == ExprKind::FunctionCall)
             visitFunction(expr.index);
@@ -220,6 +230,21 @@ void addTextureParameters(const ShaderGraph& graph,
         parameters.add({"sampler " + sampler, sampler});
 }
 
+// A module variable is a local of the kernel's on Metal, which a function takes
+// by reference - a private array by its first element.
+MetalResourceParameter getMetalModuleVariableParameter(const ShaderGraph& graph,
+                                                       int slot)
+{
+    auto structId = graph.variableStructType(slot);
+    auto type = structId >= 0 ? getStructName(graph, structId)
+                              : std::string(getDialectTypeName(
+                                    Backend::Metal, graph.variables()[slot]));
+    auto name = Strings::format("v{}", slot);
+    auto pointer = graph.variableArraySize(slot) > 0 ? '*' : '&';
+
+    return {Strings::format("thread {}{} {}", type, pointer, name), name};
+}
+
 Vector<MetalResourceParameter> getMetalResourceParameters(const ShaderGraph& graph,
                                                           int function)
 {
@@ -247,6 +272,19 @@ Vector<MetalResourceParameter> getMetalResourceParameters(const ShaderGraph& gra
                                         name),
                         name});
     }
+
+    for (auto slot = 0; slot < resources.sharedArrays.size(); ++slot)
+    {
+        if (resources.sharedArrays[slot] == 0)
+            continue;
+
+        auto name = Strings::format("s{}", slot);
+        auto type = getSharedElementType(graph.sharedArrays()[slot], Backend::Metal);
+        parameters.add({Strings::format("threadgroup {}* {}", type, name), name});
+    }
+
+    for (auto slot: graph.function(function).moduleVariables)
+        parameters.add(getMetalModuleVariableParameter(graph, slot));
 
     return parameters;
 }
@@ -305,6 +343,9 @@ std::string
         parameters.add(Strings::format(
             "{} v{}", stage.printer.printVariableTypeName(slot), slot));
     }
+
+    for (auto slot: declaration.moduleVariables)
+        stage.markInScope(slot);
 
     if (backend == Backend::WebGPU)
         return printWgslFunctionDefinition(graph, function, stage);

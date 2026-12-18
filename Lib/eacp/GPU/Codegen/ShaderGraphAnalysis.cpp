@@ -83,6 +83,17 @@ bool doesStoreSimdMatrixTo(const Statement& statement, SimdMatrixMemory memory)
            && statement.memory == memory;
 }
 
+// The function a Call statement makes, or none: the CPU executor's inlined
+// call holds the body in place of the function.
+const FunctionDeclaration* findCalledFunction(const ShaderGraph& graph,
+                                              const Statement& statement)
+{
+    if (statement.kind != StatementKind::Call || statement.value < 0)
+        return nullptr;
+
+    return &graph.function(graph.expr(statement.value).index);
+}
+
 bool isAtomicOn(const Statement& statement, MemorySpace memory)
 {
     return statement.kind == StatementKind::Atomic && statement.memory == memory;
@@ -222,6 +233,10 @@ void collectWrites(const ShaderGraph& graph,
     if (statement.kind == StatementKind::Call && statement.slot >= 0)
         written[statement.slot] = 1;
 
+    if (auto* called = findCalledFunction(graph, statement))
+        for (auto slot: called->moduleVariables)
+            written[slot] = 1;
+
     if (statement.exchanged >= 0)
         written[statement.exchanged] = 1;
 
@@ -231,12 +246,16 @@ void collectWrites(const ShaderGraph& graph,
 
 bool doesTouchSharedMemory(const ShaderGraph& graph, const Statement& statement)
 {
-    if (sharedMovingStatements.contains(statement.kind))
+    if (sharedMovingStatements.contains(statement.kind) || statement.uniformLoad)
         return true;
 
     if (doesStoreSimdMatrixTo(statement, SimdMatrixMemory::Shared)
         || isAtomicOn(statement, MemorySpace::Shared))
         return true;
+
+    if (auto* called = findCalledFunction(graph, statement))
+        if (called->usesSharedMemory)
+            return true;
 
     for (auto body: getNestedBodies(statement))
         if (blockTouchesShared(graph, body))
@@ -251,6 +270,12 @@ void collectBufferWrites(const ShaderGraph& graph,
 {
     if (bufferSlotStoringStatements.contains(statement.kind))
         written[statement.slot] = 1;
+
+    // What the rest of the group stored is visible past a storage barrier, so a
+    // read taken before it no longer stands for the element after it.
+    if (statement.kind == StatementKind::Barrier
+        && statement.barrier != BarrierMemory::Workgroup)
+        written.assign(written.size(), char {1});
 
     if (doesWriteBufferSlotField(statement))
         written[statement.bufferSlot] = 1;

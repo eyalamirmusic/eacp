@@ -363,7 +363,9 @@ other. `Tests/GPU/CullModeTests.cpp` is what fails if either drifts.
 - Compute-only: the atomics (`atomicAdd`, `atomicSub`, `atomicMax`,
   `atomicMin`, `atomicAnd`, `atomicOr`, `atomicXor`, `atomicExchange`,
   `atomicCompareExchangeWeak`, on an `AtomicBuffer`, an `IntAtomicBuffer` or a
-  `sharedAtomic<T>(count)`), `shared<T>(count)`, `barrier`, `localId`, the
+  `sharedAtomic<T>(count)`), `shared<T>(count)`, `moduleVar` and
+  `moduleArray` (see "Functions"), `barrier`, `storageBarrier`,
+  `workgroupUniformLoad`, `localId`, the
   group-wide `groupSum` / `groupMax` / `groupMin` and their SIMD-group-scoped
   siblings `simdSum` / `simdMax` / `simdMin`, and the SIMD-group matrix —
   `simdGroupIndex`, `simdMatrix`, `multiplyAccumulate` and the `write` that
@@ -1265,32 +1267,71 @@ function. A function calls functions declared before it, so none recurses, and
 none is declared inside another's body.
 
 **What a body reaches.** Its parameters, its own `var()`s and private arrays,
-and what has module scope: literals, overrides, uniforms, buffers, textures and
-samplers. Nothing a stage is handed - a built-in, a vertex input or varying, a
-thread index, shared memory, a constant array - and no variable of the caller:
-those are arguments, as WGSL makes them (its built-ins are entry-point
-parameters too). It may store to buffers and textures, run buffer atomics and
-discard; barriers, group folds and SIMD-group matrices stay in `define()`.
+and what has module scope: literals, overrides, uniforms, buffers, textures,
+samplers, and a kernel's shared arrays and module variables (below). Nothing a
+stage is handed - a built-in, a vertex input or varying, a thread index, a
+constant array - and no `var()` of the caller: those are arguments, as WGSL
+makes them (its built-ins are entry-point parameters too). It may store to
+buffers and textures, run buffer atomics and discard; in a kernel it may also
+store to shared arrays, run their atomics, `barrier()`, `storageBarrier()` and
+`workgroupUniformLoad`, and assign module variables. Group folds and SIMD-group matrices stay in `define()`.
 `endFunction` asserts all of it. WGSL checks a function against the stage that
 calls it, and so does the emitter, through every function a stage reaches: the
-vertex stage calls none that stores, runs an atomic, discards
-(`addFunctionCall` asserts) or takes derivatives (`vertexUsesImplicitDerivatives`
-now looks inside them), and a kernel none that discards or takes derivatives.
+vertex stage calls none that stores, runs an atomic, discards, touches shared
+memory or a module variable (`addFunctionCall` asserts) or takes derivatives
+(`vertexUsesImplicitDerivatives` now looks inside them), and a kernel none that
+discards or takes derivatives. A function that barriers is under `barrier()`'s
+rule: every thread of the group calls it, or none does.
+
+**Module variables.** WGSL's `var<private>`: a kernel's state that every
+function it calls reads and assigns without passing it along, as an emulator's
+registers are to the helpers decoding each instruction. `moduleVar(init)` is a
+`var()`, `moduleArray<T, N>()` and `moduleArray(a, b, c)` are private arrays,
+and `moduleVar(structValue)` is a struct variable, each made at the top of
+`define()` - outside every function, block and loop - and initialised there for
+each invocation. A `ShaderProgram` has none.
+
+```cpp
+auto steps = moduleVar(0u);
+auto registers = moduleArray<UInt, 8>();
+auto tile = shared<Float>(64);
+
+auto step = function<void(UInt)>(
+    "step",
+    [&](UInt lane)
+    {
+        registers.set(lane % 8u, registers[lane % 8u] + 1u);
+        write(tile, lane, toFloat(steps.get()));
+        steps += 1u;
+    });
+
+step(localId());
+barrier();
+```
+
+| | MSL | HLSL | GLSL | WGSL |
+| --- | --- | --- | --- | --- |
+| module variable | `T vN = init;` in the kernel, passed as `thread T& vN` (`thread T* vN` for an array) | `static T vN;` global, set in the kernel | `T vN;` global, set in the kernel | `var<private> vN: T;`, set in the kernel |
+| shared array | passed as `threadgroup T* sN` | the `groupshared` global | the `shared` global | the `var<workgroup>` global |
 
 **Expression or statement.** A function returning a scalar, vector or matrix
-that neither touches storage a kernel may write nor discards is called as an
-expression - a `FunctionCall` node, printed where it is read, named as a local
-when read twice, and pure where the function and its arguments are, so it may
-be called in the position or a varying of the vertex stage without
-`vertexStage()`, and a loop condition calling it calls it every pass. Every
-other call - void, a struct result, a store, an atomic, a read of an output
-buffer, a discard - is a `Call` statement made where it is written, its result
-declared as a variable (`T vN = fn_name(...)`); in a render program it belongs
-to the stage open there, so a vertex one is made inside `vertexStage()`.
+that neither touches storage a kernel may write nor discards, and touches no
+shared memory or module variable, is called as an expression - a
+`FunctionCall` node, printed where it is read, named as a local when read
+twice, and pure where the function and its arguments are, so it may be called
+in the position or a varying of the vertex stage without `vertexStage()`, and
+a loop condition calling it calls it every pass. Every other call - void, a
+struct result, a store, an atomic, a read of an output buffer, a shared array
+or a module variable, a barrier, a discard - is a `Call` statement made where it
+is written, its result declared as a variable (`T vN = fn_name(...)`); in a
+render program it belongs to the stage open there, so a vertex one is made
+inside `vertexStage()`. A local the emitter named before such a call is given
+up after it when the call writes what the local read: the module variables it
+reaches, or any shared array when it touches shared memory.
 
 | | MSL | HLSL | GLSL |
 | --- | --- | --- | --- |
-| defined | `fn_<name>(T vN, ...)` before the entry points, then the uniforms, textures, samplers and buffers its body reaches, its callees' included, as parameters under the entry point's names | `fn_<name>(T vN, ...)` before the entry points; resources are globals | the same, inside each stage's `#ifdef` that calls it |
+| defined | `fn_<name>(T vN, ...)` before the entry points, then the uniforms, textures, samplers, buffers, shared arrays and module variables its body reaches, its callees' included, as parameters under the entry point's names | `fn_<name>(T vN, ...)` before the entry points; resources are globals | the same, inside each stage's `#ifdef` that calls it |
 | where | once per source, both render stages sharing one | once per source | once per stage source calling it |
 
 Callees are defined ahead of their callers, and a source no stage of which calls
@@ -3706,6 +3747,27 @@ the last group runs on indices past the data, and the kernel has to hold its own
 stores, typically with `ifThen(id < gridCount(), ...)`. Size the grid in
 multiples of `groupShape()` where the tail would otherwise compute nonsense, and
 guard the writes either way.
+
+`barrier()` orders the group's shared arrays. Two relatives follow the same
+every-thread-or-none rule:
+
+- **`storageBarrier()`** orders the storage buffers instead, so what one thread
+  of the group stored to an output is visible to the rest of the group after it
+  — `barrier(BarrierMemory::WorkgroupAndStorage)` orders both. It reaches the
+  group only: another group's stores are visible once the dispatch has ended,
+  as before.
+- **`workgroupUniformLoad(tile, index)`** reads one shared element that every
+  thread of the group gets alike. The index has to be the same in every thread.
+  What it returns is uniform, which is what lets a kernel loop or branch on it
+  around a barrier — a count the group staged, say. WGSL validates that and
+  accepts only this spelling.
+
+| | `barrier()` | `storageBarrier()` | `WorkgroupAndStorage` | `workgroupUniformLoad` |
+|---|---|---|---|---|
+| WGSL | `workgroupBarrier()` | `storageBarrier()` | both | `workgroupUniformLoad(&s[i])` |
+| MSL | `mem_threadgroup` | `mem_device` | both flags | barrier, read, barrier |
+| HLSL | `GroupMemoryBarrierWithGroupSync` | `DeviceMemoryBarrierWithGroupSync` | `AllMemoryBarrierWithGroupSync` | barrier, read, barrier |
+| GLSL | `memoryBarrierShared(); barrier()` | `memoryBarrierBuffer(); barrier()` | both fences, `barrier()` | barrier, read, barrier |
 
 The declaration is the one place the backends are not the same shape twice:
 MSL's `threadgroup` is a local of the kernel function, HLSL's `groupshared` and

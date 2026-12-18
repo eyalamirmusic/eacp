@@ -211,9 +211,14 @@ UInt ComputeKernel::simdGroupSize()
     return builder.simdGroupSize();
 }
 
-void ComputeKernel::barrier()
+void ComputeKernel::barrier(BarrierMemory memory)
 {
-    builder.barrier();
+    builder.barrier(memory);
+}
+
+void ComputeKernel::storageBarrier()
+{
+    builder.storageBarrier();
 }
 
 Float ComputeKernel::groupSum(const Float& value)

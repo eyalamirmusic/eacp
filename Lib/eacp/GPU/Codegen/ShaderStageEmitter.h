@@ -31,8 +31,14 @@ public:
     std::string emitBlock(int block, std::string_view indentToUse);
 
     // A variable declared outside every block this emits: a function's
-    // parameter, which its signature declares.
+    // parameter, which its signature declares, or a module variable.
     void markInScope(int slot) { variablesInScope[slot] = 1; }
+
+    // The module variables (ShaderGraph::beginModuleScope) as GLSL, HLSL and
+    // WGSL declare them, globals ahead of every function; none on Metal,
+    // whose kernel declares them in its body.
+    bool isDeclaredAtModuleScope(int slot) const;
+    std::string declareModuleVariables() const;
 
     bool isWgsl() const;
 
@@ -125,6 +131,8 @@ private:
     std::string emitAtomic(const Statement& statement, StatementScope& scope);
     std::string emitSharedStore(const Statement& statement, StatementScope& scope);
     std::string emitBarrier(const Statement& statement, StatementScope& scope);
+    std::string emitWorkgroupUniformLoad(const Statement& statement,
+                                         StatementScope& scope);
     std::string emitGroupReduce(const Statement& statement, StatementScope& scope);
     std::string emitSimdMatrixFill(const Statement& statement,
                                    StatementScope& scope);

@@ -8,7 +8,9 @@
 // declared from the arguments, a Return in it assigning the result first. The
 // functions' own variables are shared by every copy, which is safe because
 // none recurses and each copy declares them again; a call's result has a
-// variable of its own, so two calls in one expression keep two values.
+// variable of its own, so two calls in one expression keep two values. A
+// module variable is one the kernel's body declared, which every copy reads
+// and assigns as the body does.
 
 namespace eacp::GPU
 {
@@ -171,6 +173,7 @@ private:
         graph.variableSizes.add(0);
         graph.variableStructs.add(declaration.returnStruct);
         graph.variableFunctions.add(-1);
+        graph.moduleVariableFlags.add(char {0});
         return graph.variableTypes.size() - 1;
     }
 

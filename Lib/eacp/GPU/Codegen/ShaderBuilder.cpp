@@ -467,9 +467,14 @@ ThreadGroupShape ShaderBuilder::threadGroupShape() const
     return graphData.threadGroupShape();
 }
 
-void ShaderBuilder::barrier()
+void ShaderBuilder::barrier(BarrierMemory memory)
 {
-    graphData.addBarrier();
+    graphData.addBarrier(memory);
+}
+
+void ShaderBuilder::storageBarrier()
+{
+    graphData.addBarrier(BarrierMemory::Storage);
 }
 
 Float ShaderBuilder::groupSum(const Float& value)

@@ -1253,6 +1253,10 @@ std::string emit(const ShaderGraph& graph, Backend backend)
     if (graph.isCompute())
         return emitCompute(graph, backend);
 
+    assert(!graph.hasModuleVariables()
+           && "eacp: moduleVar and moduleArray belong to a kernel; a render "
+              "program's stages share no variable.");
+
     return RenderShaderEmitter {graph, backend}.emit();
 }
 } // namespace

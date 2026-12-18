@@ -903,7 +903,8 @@ struct OutputBuffer
     // Read-after-write *within one thread* is the whole of what this promises,
     // and it is what the emitter's statement order gives. Another thread's
     // store is visible only once the dispatch has ended, exactly as
-    // AtomicBuffer::load says of the count it hands back.
+    // AtomicBuffer::load says of the count it hands back - or, for a thread
+    // of the same group, past a storageBarrier().
     //
     // It is also how a kernel computes in place: write(output, i, f(output[i]))
     // over the buffer it was handed, one binding and no second allocation.
