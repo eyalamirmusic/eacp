@@ -9,8 +9,6 @@ namespace eacp::SVG
 {
 namespace
 {
-// An href chain may be a cycle, which a document should not write and nothing
-// stops it writing. Eight levels is past anything an honest file nests.
 constexpr int maxReferenceDepth = 8;
 
 const SVGElement* findById(const ElementsById& byId, const std::string& id)
@@ -23,13 +21,6 @@ const SVGElement* findById(const ElementsById& byId, const std::string& id)
     return found != byId.end() ? found->second : nullptr;
 }
 
-// An attribute, following href to whatever the gradient inherits it from.
-//
-// Documents from every drawing program do this: one gradient carries the stops
-// and a handful of others carry only a position and point at it. An attribute is
-// answered by the first element in the chain that has it, which is what the
-// specification says and the only reading under which those files come out
-// right.
 std::string inheritedAttribute(const SVGElement& gradient,
                                const ElementsById& byId,
                                const std::string& name)
@@ -99,8 +90,6 @@ Vector<UI::GradientStop> parseGradientStops(const SVGElement& gradient)
 
         auto stop = UI::GradientStop {};
 
-        // A percentage where a fraction is meant is common enough that it is not
-        // worth telling the two apart anywhere but here.
         auto offset = child.attr("offset", "0");
 
         stop.position = parseNumberOr(offset, 0.f);
@@ -110,8 +99,6 @@ Vector<UI::GradientStop> parseGradientStops(const SVGElement& gradient)
 
         auto colour = parseColor(read("stop-color"));
 
-        // A stop that says nothing is black, which is the format's answer and
-        // not what an empty parse gives.
         stop.color = colour.isNone ? Graphics::Color::black() : colour.color;
 
         auto opacity = read("stop-opacity");
@@ -155,10 +142,6 @@ UI::Gradient resolveGradient(const std::string& id,
     auto boundingBoxUnits =
         inheritedAttribute(*element, byId, "gradientUnits") != "userSpaceOnUse";
 
-    // What a percentage is a percentage *of*. In bounding-box units the
-    // coordinates are already fractions, so it is one; in user space it is the
-    // viewport's own extent, and for a radius the diagonal over root two, which
-    // is the length the specification names for a value with no axis of its own.
     auto acrossX = boundingBoxUnits ? 1.f : viewport.w;
     auto acrossY = boundingBoxUnits ? 1.f : viewport.h;
     auto diagonal =
@@ -166,10 +149,6 @@ UI::Gradient resolveGradient(const std::string& id,
             ? 1.f
             : std::sqrt((viewport.w * viewport.w + viewport.h * viewport.h) * 0.5f);
 
-    // Every one of these defaults is written as a percentage in the
-    // specification -- 0%, 100%, 50% -- which is why the fallback is a fraction
-    // of the same extent rather than a number: in user space an `x2` left out
-    // means the viewport's right edge, not one unit across.
     auto number = [&](const std::string& name, float defaultFraction, float across)
     {
         auto value = inheritedAttribute(*element, byId, name);
@@ -198,8 +177,6 @@ UI::Gradient resolveGradient(const std::string& id,
     if (!gradientTransform.empty())
         gradient.transform = parseTransformMatrix(gradientTransform);
 
-    // The bounding box goes on after gradientTransform, because with these units
-    // the box *is* the space that transform was written in.
     if (boundingBoxUnits)
         gradient.transform =
             gradient.transform.then(GPUWidgets::AffineTransform {objectBounds.w,

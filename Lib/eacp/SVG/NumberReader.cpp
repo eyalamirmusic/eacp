@@ -12,8 +12,7 @@ bool isNumberStart(char c)
     return Strings::isAsciiDigit(c) || c == '-' || c == '+' || c == '.';
 }
 
-// The number at pos, which moves past it; an 'e' with no digits after it is
-// consumed but left out of the returned text.
+// Advances pos past the number.
 std::string_view scanNumber(std::string_view src, int& pos)
 {
     auto atEnd = [&] { return pos >= (int) src.size(); };
@@ -100,9 +99,6 @@ bool NumberReader::readFlag()
     if (!atEnd() && (peek() == '0' || peek() == '1'))
         return src[(size_t) pos++] == '1';
 
-    // Not what the grammar allows, but a document that writes "0.0" where a flag
-    // belongs means false by it, and refusing to read the number would put every
-    // later coordinate of the command one place out.
     return readFloat() != 0.f;
 }
 

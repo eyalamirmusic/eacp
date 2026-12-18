@@ -18,12 +18,10 @@ struct SVGElement
     std::string textContent;
 };
 
-// Every element in a document that named itself, which is what a reference has
-// to be looked up in: a <use>, a gradient's href chain, a clip-path.
 using ElementsById = std::unordered_map<std::string, const SVGElement*>;
 
-// First wins where a document repeats an id, which is what a browser does with
-// the same mistake.
+// Pointers into `element`, which must outlive `byId`; the first of a repeated id
+// wins.
 void collectIds(const SVGElement& element, ElementsById& byId);
 
 } // namespace eacp::SVG
