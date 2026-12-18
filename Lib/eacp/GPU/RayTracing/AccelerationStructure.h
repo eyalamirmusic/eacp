@@ -43,8 +43,9 @@ class ComputeTopLevel;
 // vertex buffer whose position comes first is used as it is. Without indices
 // every three vertices are a triangle.
 //
-// The buffers are read when the structure is built or refitted, not kept, so
-// they may change or go away between builds.
+// The structure keeps these ranges and reads the buffers at every build and
+// refit, so the buffers must outlive the structure; their contents may change
+// between builds.
 struct RayTracingTriangles
 {
     BufferRange vertices;
