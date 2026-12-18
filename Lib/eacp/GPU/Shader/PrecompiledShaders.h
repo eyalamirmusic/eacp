@@ -2,6 +2,8 @@
 
 #include "PrecompiledNames.h"
 
+#include <eacp/Core/Utils/FilePath.h>
+
 #include <ResEmbed/ResEmbed.h>
 
 #include <cstdint>
@@ -15,10 +17,34 @@
 // the build never declared compiles from source, silently. A declared one that
 // misses, or a binary that will not load, falls back to the source compile
 // with a log line.
+//
+// The on-disk cache (setDiskCache) is the same lookup made at run time: what a
+// library compiled from source is written under the name it would have been
+// embedded under, and a later launch finds it there, so a kernel the app built
+// at run time - a JIT's - is not compiled again.
 namespace eacp::GPU::Precompiled
 {
-// Bytes injected with setForTesting win over embedded ones. Empty on a miss.
+// Bytes injected with setForTesting win over embedded ones, and embedded ones
+// over the disk cache's. Empty on a miss.
 ResEmbed::DataView find(std::string_view resourceName);
+
+// Turns on the on-disk cache of compiled shaders, in `directory`, which is
+// created when the first binary is stored; an empty path turns it off, and it
+// starts off. Vulkan stores each stage's SPIR-V and D3D12 each stage's DXBC
+// or DXIL; Metal stores nothing, since its driver keeps a cache of its own of
+// what it compiled from source. A binary is named by the hash of the source
+// text alone, as an embedded one is: pick a directory per app version, and a
+// new one when a compiler option such as FXC's optimization level changes.
+// Set it before the first library is built: a library already in the
+// device's ShaderLibraryCache is handed back as it is.
+void setDiskCache(const FilePath& directory);
+
+FilePath diskCache();
+
+// Writes a binary a library compiled under `resourceName` in the disk cache,
+// atomically; does nothing when the cache is off, and logs once and carries
+// on when the write fails.
+void storeCompiled(std::string_view resourceName, Span<const std::uint8_t> bytes);
 
 // Injected bytes stay alive until the process exits, cleared or not, so a
 // library built from them never outlives what it was built from.

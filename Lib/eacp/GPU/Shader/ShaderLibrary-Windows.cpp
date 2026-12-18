@@ -344,6 +344,39 @@ struct ShaderLibrary::Native
         const auto dxc = Dxc::Detail::compilerFor(d3dDevice.get());
         program = compileProgram(dxc, source, {}, messages);
         compiler = getCompilerName(dxc);
+        storeCompiled(source, sourceKey, program, messages);
+    }
+
+    // Every stage's blob under the name loadPrecompiled looks for, in the
+    // format the compiler made - DXBC from FXC, DXIL from DXC - so the next
+    // launch with a disk cache (Precompiled::setDiskCache) loads it.
+    static void storeCompiled(const ShaderSource& source,
+                              const std::string& key,
+                              D3D12ShaderProgram& compiled,
+                              const CompilationInfo& messages)
+    {
+        if (messages.hasErrors() || Precompiled::diskCache().empty())
+            return;
+
+        for (auto stage: stagesOf(source))
+        {
+            const auto& blob = bytecodeOf(compiled, stage);
+
+            if (blob == nullptr)
+                return;
+
+            const auto* data =
+                static_cast<const std::uint8_t*>(blob->GetBufferPointer());
+            const auto size = blob->GetBufferSize();
+            const auto format = Precompiled::containerFormat(data, size);
+
+            if (!format)
+                return;
+
+            Precompiled::storeCompiled(
+                Precompiled::resourceName(key, Precompiled::d3d12Suffix(*format, stage)),
+                Span<const std::uint8_t> {data, size});
+        }
     }
 
     D3D12ShaderProgram compileProgram(const DxcCompiler& dxc,
@@ -410,6 +443,10 @@ struct ShaderLibrary::Native
         const auto dxc = Dxc::Detail::compilerFor(d3dDevice.get());
         variant.program = compileProgram(
             dxc, *specializable, hlslDefinesFor(constants), variant.compilation);
+        storeCompiled(*specializable,
+                      Precompiled::variantKeyFor(sourceKey, constants),
+                      variant.program,
+                      variant.compilation);
         const auto compiled = Detail::makeShaderCompilation(
             *specializable, getCompilerName(dxc), variant.compilation);
         lock.unlock();

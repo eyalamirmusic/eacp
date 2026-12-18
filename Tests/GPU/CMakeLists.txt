@@ -162,6 +162,7 @@ set(gpu_test_sources
         SelectTests.cpp
         ShaderBlendTests.cpp
         ShaderCompileTests.cpp
+        ShaderDiskCacheTests.cpp
         ShaderWarmUpTests.cpp
         ShadowSamplingTests.cpp
         SharedMemoryTests.cpp

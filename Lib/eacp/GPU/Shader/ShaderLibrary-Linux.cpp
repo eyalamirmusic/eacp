@@ -257,9 +257,22 @@ struct ShaderLibrary::Native
         }
 
         if (!installStage(result.words, module, textureBindingBase))
+        {
             messages.add(CompilationMessageType::Error,
                          "vkCreateShaderModule refused the SPIR-V glslang compiled",
                          shaderStage);
+            return;
+        }
+
+        // Under the name loadPrecompiled looks for, so the next launch with
+        // a disk cache loads it rather than running glslang again.
+        Precompiled::storeCompiled(
+            Precompiled::spirvResourceName(Precompiled::keyFor(source),
+                                           getVulkanShared().getSpirvTarget(),
+                                           stage),
+            Span<const std::uint8_t> {
+                reinterpret_cast<const std::uint8_t*>(result.words.data()),
+                result.words.size() * sizeof(std::uint32_t)});
     }
 
     bool installStage(const Vector<std::uint32_t>& words,

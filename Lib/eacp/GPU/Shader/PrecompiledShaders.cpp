@@ -3,6 +3,7 @@
 #include "ShaderSource.h"
 
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/Utils/Strings.h>
 
@@ -10,6 +11,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <utility>
 #include <vector>
 
 namespace eacp::GPU::Precompiled
@@ -25,12 +27,59 @@ struct PrecompiledState
     std::vector<std::unique_ptr<PrecompiledBytes>> retired;
     std::set<std::string, std::less<>> reported;
     std::uint64_t generation = 0;
+
+    // The on-disk cache, and what was read from it: kept, as injected bytes
+    // are, for the life of the process, since a library may hold a view.
+    FilePath diskDirectory;
+    std::map<std::string, std::unique_ptr<PrecompiledBytes>, std::less<>> fromDisk;
+    bool reportedStoreFailure = false;
 };
 
 PrecompiledState& precompiledState()
 {
     static auto instance = PrecompiledState {};
     return instance;
+}
+
+// A binary the disk cache holds under resourceName, read once and kept.
+ResEmbed::DataView findOnDisk(std::string_view resourceName)
+{
+    auto& s = precompiledState();
+    auto lock = Threads::ScopedLock(s.mutex);
+
+    if (s.diskDirectory.empty())
+        return {};
+
+    if (auto found = s.fromDisk.find(resourceName); found != s.fromDisk.end())
+        return ResEmbed::View {found->second->data(), found->second->getSize()};
+
+    auto path = s.diskDirectory / resourceName;
+
+    if (!Files::isFile(path))
+        return {};
+
+    auto text = std::string {};
+
+    try
+    {
+        text = Files::readFile(path);
+    }
+    catch (const std::exception&)
+    {
+        return {};
+    }
+
+    if (text.empty())
+        return {};
+
+    auto bytes = std::make_unique<PrecompiledBytes>();
+
+    for (auto character: text)
+        bytes->add(static_cast<std::uint8_t>(character));
+
+    auto& slot = s.fromDisk[std::string(resourceName)];
+    slot = std::move(bytes);
+    return ResEmbed::View {slot->data(), slot->getSize()};
 }
 } // namespace
 
@@ -44,7 +93,60 @@ ResEmbed::DataView find(std::string_view resourceName)
             return ResEmbed::View {found->second->data(), found->second->getSize()};
     }
 
-    return ResEmbed::get(std::string(resourceName), std::string(resourceCategory));
+    auto embedded =
+        ResEmbed::get(std::string(resourceName), std::string(resourceCategory));
+
+    if (!embedded.empty())
+        return embedded;
+
+    return findOnDisk(resourceName);
+}
+
+void setDiskCache(const FilePath& directory)
+{
+    auto& s = precompiledState();
+    auto lock = Threads::ScopedLock(s.mutex);
+    s.diskDirectory = directory;
+
+    for (auto& [name, bytes]: s.fromDisk)
+        s.retired.push_back(std::move(bytes));
+
+    s.fromDisk.clear();
+    ++s.generation;
+}
+
+FilePath diskCache()
+{
+    auto& s = precompiledState();
+    auto lock = Threads::ScopedLock(s.mutex);
+    return s.diskDirectory;
+}
+
+void storeCompiled(std::string_view resourceName, Span<const std::uint8_t> bytes)
+{
+    auto directory = diskCache();
+
+    if (directory.empty() || bytes.empty())
+        return;
+
+    try
+    {
+        Files::createDirectories(directory);
+        Files::writeFileAtomically(directory / resourceName, bytes);
+    }
+    catch (const std::exception& error)
+    {
+        auto& s = precompiledState();
+        auto lock = Threads::ScopedLock(s.mutex);
+
+        if (std::exchange(s.reportedStoreFailure, true))
+            return;
+
+        LOG("GPU: could not store a compiled shader in the disk cache ",
+            directory.str(),
+            ": ",
+            error.what());
+    }
 }
 
 void setForTesting(std::string resourceName, Vector<std::uint8_t> bytes)
