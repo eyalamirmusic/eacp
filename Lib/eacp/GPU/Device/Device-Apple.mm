@@ -495,6 +495,11 @@ bool Device::supportsRayQueries() const
     return false;
 }
 
+bool Device::buildsHardwareRayQueries() const
+{
+    return true;
+}
+
 void* Device::nativeContext() const
 {
     // Nothing to hand out: the queue, the texture cache and the samplers are

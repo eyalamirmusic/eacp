@@ -6,6 +6,10 @@
 #include <eacp/GPU/RayTracing/ComputeAccelerationStructure.h>
 #include <eacp/TestSupport/GPUBuffers.h>
 
+#ifdef _WIN32
+#include <eacp/GPU/Shader/PrecompiledShaders.h>
+#endif
+
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -984,5 +988,51 @@ auto tOverLimits =
     run.indexCount = ComputeBottomLevel::maxTriangles * 3;
     check(fitsComputeFallback({&run, 1}));
 };
+
+#ifdef _WIN32
+// A D3D12 hardware ray-query shader is DXC's to compile or the build's to have
+// precompiled as DXIL: with neither, a device with ray queries takes the
+// compute fallback, structures and programs alike, and still traces. Once DXC
+// loads it takes the hardware path again.
+auto tWithoutDxc =
+    test("RayQueryDevice/withoutDxcADeviceWithRayQueriesTracesOnTheFallback") = []
+{
+    auto& device = Device::shared();
+
+    if (!device.isValid() || !device.supportsRayQueries()
+        || device.isRayQueryFallbackForced() || Precompiled::embedsDxil())
+        return;
+
+    {
+        auto restore = RestoreDxcOptions {};
+        Dxc::setOptions({});
+        check(device.usesRayQueryFallback());
+
+        auto placed = Placed {};
+        check(placed.scene.computeFallback() != nullptr);
+
+        auto kernel = TraceKernel {Trace::closest};
+        kernel.prepare();
+        check(kernel.isValid());
+        check(kernel.usesRayQueryFallback());
+
+        auto rays = Vector<RayRecord> {downward(-3.5f, -0.5f)};
+        auto hits =
+            traceAll(kernel,
+                     placed.scene,
+                     rays,
+                     0xffu,
+                     0u,
+                     [&](CommandBuffer& commands) { placed.build(commands); });
+
+        checkHit(hits[0], {5.f, leftId, 0, 0.25f, 0.25f});
+    }
+
+    auto compiler = RayQueryCompiler {};
+
+    if (compiler.isReady())
+        check(!device.usesRayQueryFallback());
+};
+#endif
 
 } // namespace RayQueryDeviceTests

@@ -4741,9 +4741,15 @@ traces it.
   Mac), macOS 12 and iOS 15 on. A pass that binds a top level marks every
   bottom level it references resident (`useResource`), on every bind.
 - **D3D12**: ray-tracing tier 1.1 and Shader Model 6.5. A shader that traces
-  compiles through DXC alone, at `cs_6_5` / `vs_6_5` / `ps_6_5`, so enable it
-  ("Compiling with DXC at run time" above, `Dxc::enableFromOnlineResource()`);
-  under FXC such a library is invalid, and its log says so. Each build is
+  in hardware compiles through DXC alone, at `cs_6_5` / `vs_6_5` / `ps_6_5`,
+  or loads the DXIL `eacp_add_precompiled_shaders` built for it. Where DXC is
+  not loaded and the app embeds no DXIL, the device takes the compute
+  fallback (`usesRayQueryFallback()` is true), whose shaders FXC compiles,
+  so it still traces; enable DXC ("Compiling with DXC at run time" above,
+  `Dxc::enableFromOnlineResource()`) for the hardware path, before making a
+  structure or preparing a program that traces. Asking `usesRayQueryFallback()`
+  loads DXC when it is enabled. A hand-written source that traces is invalid
+  under FXC, and its log says so. Each build is
   followed by a one-thread dispatch of an empty kernel: NVIDIA's driver
   otherwise let a draw later in the same command list trace a structure the
   UAV barrier had not finished. Not on WARP, which reports tier 1.1 but now
@@ -4779,11 +4785,14 @@ traces it.
 ### The compute fallback
 
 `Device::usesRayQueryFallback()` says which path a device takes: true where
-`supportsRayQueries()` is false, and where the fallback is forced -
-`Device::setRayQueryFallback(true)`, or the environment variable
-`EACP_RAY_QUERY_FALLBACK=1` read when the device is made. A structure picks its
-path when it is made and a program when it is prepared, so force the fallback
-before making either; a program and a structure made on different paths bind
+`supportsRayQueries()` is false, on D3D12 where neither DXC nor precompiled
+DXIL can give a hardware ray-query shader (above), and where the fallback is
+forced - `Device::setRayQueryFallback(true)`, or the environment variable
+`EACP_RAY_QUERY_FALLBACK=1` read when the device is made
+(`Device::isRayQueryFallbackForced()` says which was last asked for). A
+structure picks its path when it is made and a program when it is prepared,
+so force the fallback, or enable DXC, before making either; a program and a
+structure made on different paths bind
 nothing, with a log line. `ComputeProgram::usesRayQueryFallback()` and
 `ShaderProgram::usesRayQueryFallback()` say which one a prepared program took,
 and `BottomLevelAccelerationStructure::computeFallback()` /

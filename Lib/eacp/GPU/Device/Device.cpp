@@ -26,12 +26,19 @@ bool Device::rayQueryFallbackRequested()
 
 bool Device::usesRayQueryFallback() const
 {
-    return isValid() && (rayQueryFallbackForced || !supportsRayQueries());
+    return isValid()
+           && (rayQueryFallbackForced || !supportsRayQueries()
+               || !buildsHardwareRayQueries());
 }
 
 void Device::setRayQueryFallback(bool forced)
 {
     rayQueryFallbackForced = forced;
+}
+
+bool Device::isRayQueryFallbackForced() const
+{
+    return rayQueryFallbackForced;
 }
 
 // The thread rule the class comment states, checked in one place for all three

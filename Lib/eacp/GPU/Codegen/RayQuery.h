@@ -34,8 +34,9 @@
 // backend. A miss reads hit false, distance tMax and every other field zero.
 //
 // Every device traces. Where Device::usesRayQueryFallback() is true - no
-// hardware ray queries (WebGPU among them), or the fallback forced with
-// Device::setRayQueryFallback or EACP_RAY_QUERY_FALLBACK - prepare() compiles
+// hardware ray queries (WebGPU among them), on D3D12 no DXC loaded and no
+// precompiled DXIL, or the fallback forced with Device::setRayQueryFallback or
+// EACP_RAY_QUERY_FALLBACK - prepare() compiles
 // the program with its queries lowered to a walk of the compute fallback's
 // records (ShaderGraph::withRayQueriesLowered, RayQueryFallbackLayout.h), read
 // from a storage buffer at the scene's slot, and the structures are built by

@@ -234,11 +234,12 @@ ShaderSource pixelTraceSource()
 }
 
 // The hand-written shaders here trace the API's own structures, which a
-// device makes only where the compute fallback is not forced.
+// device makes only where the compute fallback is not forced, and only once
+// DXC is loaded (enableDxc).
 bool hasRayQueries()
 {
     return Device::shared().isValid() && Device::shared().supportsRayQueries()
-           && !Device::shared().usesRayQueryFallback();
+           && !Device::shared().isRayQueryFallbackForced();
 }
 
 // Leaves DXC as a suite run under EACP_D3D12_DXC=1 loaded it, or loads the

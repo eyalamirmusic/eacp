@@ -312,8 +312,10 @@ public:
     // ray queries: a BVH built by compute kernels into a storage buffer, and a
     // shader whose traceRay walks it (see "Ray queries" in
     // Lib/eacp/GPU/README.md). True wherever supportsRayQueries() is false -
-    // WebGPU and every device without ray-tracing hardware - and wherever the
-    // fallback was forced; false on an invalid Device.
+    // WebGPU and every device without ray-tracing hardware - wherever the
+    // fallback was forced, and on D3D12 wherever a hardware ray-query shader
+    // could not be built: DXC is not loaded (asking loads it when enabled) and
+    // the app embeds no precompiled DXIL. False on an invalid Device.
     bool usesRayQueryFallback() const;
 
     // Forces the compute fallback on a device with hardware ray queries, or
@@ -323,6 +325,10 @@ public:
     // the EACP_RAY_QUERY_FALLBACK environment variable says (1 forces it).
     // A device without hardware ray queries uses the fallback either way.
     void setRayQueryFallback(bool forced);
+
+    // What setRayQueryFallback (or EACP_RAY_QUERY_FALLBACK) last said, rather
+    // than whether the fallback is used.
+    bool isRayQueryFallbackForced() const;
 
     // Whether OcclusionMode::SampleCount is an exact count of the samples that
     // passed, rather than only zero or not zero. True on Metal and D3D12; on
@@ -654,6 +660,10 @@ private:
 
     static bool rayQueryFallbackRequested();
     bool rayQueryFallbackForced = rayQueryFallbackRequested();
+
+    // Whether a shader that traces in hardware can be built here: on D3D12, DXC
+    // loads or the app embeds precompiled DXIL; true on every other backend.
+    bool buildsHardwareRayQueries() const;
 
     struct PerDeviceObjects;
     static std::shared_ptr<PerDeviceObjects> makePerDeviceObjects();

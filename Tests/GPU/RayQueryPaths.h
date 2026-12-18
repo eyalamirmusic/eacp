@@ -63,8 +63,7 @@ struct RayQueryCompiler
 struct ScopedRayQueryPath
 {
     explicit ScopedRayQueryPath(bool fallback)
-        : wasForced(eacp::GPU::Device::shared().supportsRayQueries()
-                    && eacp::GPU::Device::shared().usesRayQueryFallback())
+        : wasForced(eacp::GPU::Device::shared().isRayQueryFallbackForced())
     {
         eacp::GPU::Device::shared().setRayQueryFallback(fallback);
     }
@@ -82,11 +81,12 @@ struct ScopedRayQueryPath
 
 // Whether the hardware path runs here: the device has ray queries, the
 // environment does not force the fallback (EACP_RAY_QUERY_FALLBACK), and on
-// D3D12 DXC loads.
+// D3D12 DXC loads, which the device asks before it takes the hardware path.
 inline bool hardwarePathRuns(RayQueryCompiler& compiler)
 {
-    return hasRayQueries() && !eacp::GPU::Device::shared().usesRayQueryFallback()
-           && compiler.isReady();
+    return hasRayQueries() && !eacp::GPU::Device::shared().isRayQueryFallbackForced()
+           && compiler.isReady()
+           && !eacp::GPU::Device::shared().usesRayQueryFallback();
 }
 
 // A case run on every path the device traces on: hardware ray queries where
