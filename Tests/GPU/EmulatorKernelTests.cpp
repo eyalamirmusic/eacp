@@ -389,6 +389,109 @@ Reference reference()
 
     return result;
 }
+// The scale of pc_cpu.wgsl's main switch: 256 opcodes, each a different mix
+// of bit operations and a select over the shared registers, in one function
+// called from a loop - the switch emitted once, not once per call.
+constexpr auto wideOps = 256u;
+constexpr auto wideSteps = 48u;
+constexpr auto wideRegisters = 8u;
+
+constexpr std::uint32_t wideConstant(unsigned op)
+{
+    return op * 0x9e3779b9u ^ 0x5bd1e995u;
+}
+
+constexpr std::uint32_t wideOpcode(std::uint32_t id, std::uint32_t step)
+{
+    return ((id * 31u + step * 17u) ^ (step >> 2u)) % wideOps;
+}
+
+struct WideSwitchKernel final : ComputeProgram
+{
+    WideSwitchKernel()
+        : ComputeProgram({groupWidth})
+    {
+        compile();
+    }
+
+    void define() override
+    {
+        auto id = threadId();
+        auto regs = shared<UInt>(groupWidth * (int) wideRegisters);
+        auto base = moduleVar(0u);
+
+        auto step = function<void(UInt)>(
+            "step",
+            [&](UInt op)
+            {
+                auto cases = SwitchCases {};
+
+                for (auto k = 0u; k < wideOps; ++k)
+                    cases.add(caseOf(
+                        k,
+                        [&, k]
+                        {
+                            auto target = base.get() + k % wideRegisters;
+                            auto other = regs[base.get() + (k + 1u) % wideRegisters];
+                            auto value = regs[target];
+                            auto picked = select((other & (1u << (k % 32u))) != 0u,
+                                                 value ^ wideConstant(k),
+                                                 (value << (k % 7u + 1u)) + wideConstant(k));
+                            write(regs, target, picked);
+                        }));
+
+                switchOn(op, cases);
+            });
+
+        base = localId() * wideRegisters;
+
+        for (auto r = 0u; r < wideRegisters; ++r)
+            write(regs, base.get() + r, id * (r + 3u));
+
+        auto counter = var(0u);
+        auto body = [&]
+        {
+            auto s = counter.get();
+            step(((id * 31u + s * 17u) ^ (s >> 2u)) % wideOps);
+        };
+
+        forLoop(counter.get() < wideSteps, [&] { counter += 1u; }, body);
+
+        for (auto r = 0u; r < wideRegisters; ++r)
+            write(output, id * wideRegisters + r, regs[base.get() + r]);
+    }
+
+    Uniform<UIntOutputBuffer> output;
+    EACP_SHADER(output)
+};
+
+Vector<std::uint32_t> wideReference()
+{
+    auto words = Vector<std::uint32_t> {};
+
+    for (auto id = 0u; id < (std::uint32_t) threadCount; ++id)
+    {
+        std::uint32_t r[wideRegisters] = {};
+
+        for (auto i = 0u; i < wideRegisters; ++i)
+            r[i] = id * (i + 3u);
+
+        for (auto s = 0u; s < wideSteps; ++s)
+        {
+            auto k = wideOpcode(id, s);
+            auto& value = r[k % wideRegisters];
+            auto other = r[(k + 1u) % wideRegisters];
+            value = (other & (1u << (k % 32u))) != 0u
+                        ? value ^ wideConstant(k)
+                        : (value << (k % 7u + 1u)) + wideConstant(k);
+        }
+
+        for (auto word: r)
+            words.add(word);
+    }
+
+    return words;
+}
 } // namespace
 
 auto tEmulator = test("EmulatorKernel/anInterpreterAgreesWithTheHostWordForWord") = []
@@ -445,5 +548,24 @@ auto tEmulatorSource = test("EmulatorKernel/emitsEachHelperOnceInEveryDialect") 
         check(definitions == 2, source);
         check(source.size() < 64 * 1024, std::to_string(source.size()));
     }
+};
+
+auto tWideSwitch = test("EmulatorKernel/aSwitchOf256OpcodesAgreesWithTheHost") = []
+{
+    auto kernel = WideSwitchKernel {};
+    auto expected = wideReference();
+
+    for (const auto& source: {emitMetal(kernel.graph()),
+                              emitHlsl(kernel.graph()),
+                              emitGlsl(kernel.graph()),
+                              emitWgsl(kernel.graph())})
+        check(source.size() < 256 * 1024, std::to_string(source.size()));
+
+    CrossCheck {kernel}
+        .output(kernel.output, threadCount * (int) wideRegisters, 0xdeadbeefu)
+        .agreeing()
+        .run(threadCount,
+             [&](const Readback& readback)
+             { check(readback.uints(kernel.output) == expected, readback.name()); });
 };
 } // namespace EmulatorKernelTests
