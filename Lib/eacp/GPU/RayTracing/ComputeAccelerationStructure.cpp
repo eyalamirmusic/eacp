@@ -314,6 +314,7 @@ void ComputeBottomLevel::record(Recorder& recorder,
 ComputeTopLevel::ComputeTopLevel(Device& deviceToUse, int capacity)
     : device(deviceToUse)
     , instanceCapacity(capacity)
+    , instanceInputs(makeStorage(device, (std::int64_t) sizeof(InstanceInput)))
 {
     scratch.emplace(device, capacity);
 }
@@ -404,12 +405,11 @@ void ComputeTopLevel::record(
         input.meta[3] = instance.mask & 0xffu;
     }
 
-    instanceInputs.reset();
-    instanceInputs.emplace(device,
-                           inputs.data(),
-                           (std::int64_t) inputs.size()
-                               * (std::int64_t) sizeof(InstanceInput),
-                           BufferUsage::Storage);
+    instanceInputs =
+        Buffer {device,
+                inputs.data(),
+                (std::int64_t) inputs.size() * (std::int64_t) sizeof(InstanceInput),
+                BufferUsage::Storage};
 
     for (const auto& placement: placements)
     {
@@ -424,7 +424,7 @@ void ComputeTopLevel::record(
     auto pass = recorder.beginCompute();
 
     auto& placeKernel = kernels->placeInstances;
-    placeKernel.inputs = *instanceInputs;
+    placeKernel.inputs = instanceInputs;
     placeKernel.scene = *data;
     placeKernel.boxes = scratch->boxes;
     placeKernel.count = (std::uint32_t) count;

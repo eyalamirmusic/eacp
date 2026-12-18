@@ -92,7 +92,7 @@ private:
     int instanceCapacity = 0;
     int usedRecords = 0;
     std::optional<Buffer> data;
-    std::optional<Buffer> instanceInputs;
+    Buffer instanceInputs;
     Vector<Placement> placements;
     std::optional<ComputeBvhScratch> scratch;
 };

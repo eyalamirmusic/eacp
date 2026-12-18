@@ -352,12 +352,77 @@ UINT adapterVendorId(ID3D12Device* device)
     return description ? description->VendorId : 0;
 }
 
+// The ids WARP reports as the Microsoft Basic Render Driver.
+constexpr UINT microsoftVendorId = 0x1414;
+constexpr UINT basicRenderDriverDeviceId = 0x8c;
+
+bool describesWarp(const DXGI_ADAPTER_DESC1& description)
+{
+    return (description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0
+           || (description.VendorId == microsoftVendorId
+               && description.DeviceId == basicRenderDriverDeviceId);
+}
+
+std::optional<LUID> warpAdapterLuid()
+{
+    auto factory = winrt::com_ptr<IDXGIFactory4>();
+    auto adapter = winrt::com_ptr<IDXGIAdapter>();
+    auto description = DXGI_ADAPTER_DESC {};
+
+    if (FAILED(CreateDXGIFactory2(0, __uuidof(IDXGIFactory4), factory.put_void()))
+        || FAILED(
+            factory->EnumWarpAdapter(__uuidof(IDXGIAdapter), adapter.put_void()))
+        || FAILED(adapter->GetDesc(&description)))
+        return std::nullopt;
+
+    return description.AdapterLuid;
+}
+
+bool isWarpAdapterLuid(LUID luid)
+{
+    const auto warp = warpAdapterLuid();
+    return warp && warp->LowPart == luid.LowPart && warp->HighPart == luid.HighPart;
+}
+
 // WARP, whether asked for (EACP_D3D12_WARP) or the adapter of a machine with
-// no GPU, the Basic Render Driver.
+// no GPU, the Basic Render Driver. Told by its flag, by its ids, or by being the
+// adapter EnumWarpAdapter names, so that an adapter whose description is
+// missing or lacks the flag is still recognised.
 bool isSoftwareAdapter(ID3D12Device* device)
 {
+    if (device == nullptr)
+        return false;
+
     const auto description = describeDeviceAdapter(device);
-    return description && (description->Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
+
+    return (description && describesWarp(*description))
+           || isWarpAdapterLuid(device->GetAdapterLuid());
+}
+
+void logDeviceAdapter(ID3D12Device* device)
+{
+    if (device == nullptr)
+        return;
+
+    const auto description = describeDeviceAdapter(device);
+    const auto isWarp = isSoftwareAdapter(device) ? "yes" : "no";
+
+    if (!description)
+    {
+        LOG("D3D12: device adapter not found by its LUID; WARP: ", isWarp);
+        return;
+    }
+
+    LOG("D3D12: device on ",
+        Strings::narrow(description->Description),
+        " (vendor 0x",
+        Strings::formatHex(static_cast<std::uint32_t>(description->VendorId)),
+        ", device 0x",
+        Strings::formatHex(static_cast<std::uint32_t>(description->DeviceId)),
+        ", flags 0x",
+        Strings::formatHex(static_cast<std::uint32_t>(description->Flags)),
+        "); WARP: ",
+        isWarp);
 }
 
 // Like the sampler-table bug, one a recording cannot reveal: the ray query
@@ -693,6 +758,7 @@ void D3D12Shared::createDevice()
     }
 
     adapterName = describeAdapter(device.get());
+    logDeviceAdapter(device.get());
 
     // After the device, not in the probe: a machine with no GPU makes a
     // hardware device on its software adapter, which is WARP too.
