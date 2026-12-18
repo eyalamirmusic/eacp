@@ -11,24 +11,13 @@
 #include <cstring>
 #include <string>
 
-// The Windows encoder: a Media Foundation IMFSinkWriter writing H.264 into an
-// .mp4, with an AAC stream beside it when the spec asks for audio. Each
-// snapshot frame is composited over black into a BGRA (RGB32) sample and
-// written with a real-time presentation timestamp; the SinkWriter's implicit
-// converter feeds the H.264 encoder, so playback runs at capture speed. The
-// Screen tier feeds the same input type through appendBGRA, straight from the
-// compositor. The GpuDirect tier is not wired here yet (no D3D->MF zero-copy),
-// so those hooks keep the base's "unsupported" default and callers fall back to
-// Snapshot.
-
 namespace eacp::Video
 {
 namespace
 {
 using Microsoft::WRL::ComPtr;
 
-// One 100-nanosecond-tick duration for a frame at `fps`, the unit MF timestamps
-// use.
+// In 100-nanosecond ticks.
 LONGLONG frameDuration(int fps)
 {
     return 10'000'000LL / (fps > 0 ? fps : 60);
@@ -39,9 +28,6 @@ LONGLONG toMediaTime(double seconds)
     return static_cast<LONGLONG>(std::llround(seconds * 1e7));
 }
 
-// The AAC encoder takes one of four byte rates and refuses everything else, so
-// a requested bitrate is snapped to the nearest it will accept rather than
-// failing the recording over it.
 UINT32 aacBytesPerSecond(int bitrate)
 {
     constexpr UINT32 supported[] = {12'000, 16'000, 20'000, 24'000};
@@ -57,8 +43,6 @@ UINT32 aacBytesPerSecond(int bitrate)
     return closest;
 }
 
-// The encoder's other hard limits. Coercing these would record something the
-// caller did not ask for, so they fail instead.
 bool isEncodableAudio(const AudioSpec& spec)
 {
     auto rateSupported = spec.sampleRate == 44'100 || spec.sampleRate == 48'000;
@@ -71,9 +55,6 @@ bool isEncodableAudio(const AudioSpec& spec)
     return rateSupported && channelsSupported;
 }
 
-// Media Foundation calls need COM up on the calling thread, and the recorder
-// drains audio on a thread this encoder never created -- as does the Screen
-// tier, whose frames arrive on a thread pool. Balanced at thread exit.
 struct ComOnThisThread
 {
     ComOnThisThread()
@@ -112,9 +93,6 @@ bool WindowsEncoder::begin(const FilePath& path, const EncoderSpec& spec)
     fps = spec.video.fps > 0 ? spec.video.fps : 60;
     audioSpec = spec.audio;
 
-    // MF needs COM up on this thread. The GUI thread is usually already
-    // apartment-initialized; a matching re-init returns S_FALSE (still ours
-    // to balance), only a conflicting mode fails -- then we do not un-init.
     auto comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     comInitialized = SUCCEEDED(comResult);
 
@@ -122,15 +100,12 @@ bool WindowsEncoder::begin(const FilePath& path, const EncoderSpec& spec)
         return false;
     mfStarted = true;
 
-    // FilePath carries UTF-8; Media Foundation wants a wide URL.
     auto url = path.wide();
     DeleteFileW(url.c_str());
 
     ComPtr<IMFAttributes> attributes;
     if (SUCCEEDED(MFCreateAttributes(&attributes, 2)))
     {
-        // We pace frames ourselves, so let the writer accept them as fast as
-        // they arrive, and allow a hardware encoder when one is present.
         attributes->SetUINT32(MF_SINK_WRITER_DISABLE_THROTTLING, TRUE);
         attributes->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
     }
@@ -170,9 +145,6 @@ bool WindowsEncoder::configureStreams(const EncoderSpec& spec)
     if (FAILED(writer->AddStream(outputType.Get(), &streamIndex)))
         return false;
 
-    // BGRA input, top-down (positive stride): the SinkWriter inserts the
-    // colour converter that feeds the H.264 encoder. Matches the straight
-    // premultiplied-over-black BGRA compositeOverBlackBGRA writes.
     ComPtr<IMFMediaType> inputType;
     if (FAILED(MFCreateMediaType(&inputType)))
         return false;
@@ -195,9 +167,6 @@ bool WindowsEncoder::configureStreams(const EncoderSpec& spec)
     return !spec.audio || configureAudioStream(*spec.audio);
 }
 
-// 16-bit PCM in, AAC out: the sink writer inserts the encoder between them.
-// Float would need a converter the AAC MFT does not accept in front of it,
-// so appendAudio does the one conversion by hand.
 bool WindowsEncoder::configureAudioStream(const AudioSpec& spec)
 {
     auto channels = static_cast<UINT32>(spec.numChannels);
@@ -280,8 +249,6 @@ void WindowsEncoder::appendBGRA(const std::uint8_t* rows,
                                 int stride,
                                 double ptsSeconds)
 {
-    // The Screen tier's frames arrive on a thread pool thread MF has never
-    // seen; the audio drain is the other one.
     thread_local auto com = ComOnThisThread {};
 
     if (!writer || rows == nullptr)
@@ -302,8 +269,6 @@ void WindowsEncoder::appendBGRA(const std::uint8_t* rows,
     auto copyWidth = std::min(width, sourceWidth);
     auto copyHeight = std::min(height, sourceHeight);
 
-    // A window that shrank mid-recording leaves the rest of the frame unwritten,
-    // and the memory buffer arrives holding whatever was in it.
     if (copyWidth < width || copyHeight < height)
         std::memset(data, 0, sizeInBytes);
 
@@ -387,7 +352,6 @@ Threads::Async<void> WindowsEncoder::finish()
         }
     }
 
-    // Finalize is synchronous, so the file is fully written by here.
     promise.resolve();
     return result;
 }

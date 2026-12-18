@@ -11,12 +11,6 @@
 #include <atomic>
 #include <chrono>
 
-// The portable half of the recorder: tier dispatch, the two DisplayLink-driven
-// off-screen tiers (Snapshot and GpuDirect) and the audio drain, all of which
-// are identical on every platform. Everything platform-specific sits behind the
-// Encoder interface (AVFoundation / Media Foundation) and the ScreenCapture
-// interface (ScreenCaptureKit / Windows.Graphics.Capture).
-
 namespace eacp::Video
 {
 namespace
@@ -32,15 +26,11 @@ double nowSeconds()
     return std::chrono::duration<double>(since).count();
 }
 
-// A second of backlog: the drain empties the ring every few milliseconds, so
-// this only has to survive a stalled encoder, not carry the recording.
 int ringCapacityFor(const AudioSpec& spec)
 {
     return spec.sampleRate;
 }
 
-// Long enough that the encoder is handed useful work per call, short enough
-// that the drain stays responsive to stop().
 int drainBlockFrames(const AudioSpec& spec)
 {
     return spec.sampleRate / 50;
@@ -49,14 +39,8 @@ int drainBlockFrames(const AudioSpec& spec)
 
 struct VideoRecorder::Native
 {
-    // Every tier timestamps against the moment start() got capture going, so
-    // the audio the app pushes and the frames the platform hands back share one
-    // origin.
     double elapsed() const { return nowSeconds() - startSeconds; }
 
-    // Holds the target frame rate against a faster display: returns true only
-    // when the next scheduled slot is due, advancing on an ideal grid so it does
-    // not drift. Resyncs if a slow frame put us behind.
     bool paceAllows(double time)
     {
         if (frameInterval <= 0.0)
@@ -72,9 +56,6 @@ struct VideoRecorder::Native
         return true;
     }
 
-    // GpuDirect: hand the encoder the view so it can render the GPU content
-    // straight into a shared GPU frame and append it -- the pixels never touch
-    // the CPU. A no-op on encoders without native support.
     void captureGpuDirectFrame(Threads::FrameTime frameTime)
     {
         if (!recording || !paceAllows(frameTime.time))
@@ -107,8 +88,6 @@ struct VideoRecorder::Native
         return spec;
     }
 
-    // The size every off-screen tier records at: renderToImage resolves the
-    // backing scale itself when options.scale is 0.
     bool probeSize(Graphics::View& viewToUse, const RecordingOptions& options)
     {
         view = &viewToUse;
@@ -154,9 +133,6 @@ struct VideoRecorder::Native
         if (!probeSize(viewToUse, options))
             return false;
 
-        // Confirm the view actually renders native GPU content this encoder can
-        // capture before committing; a plain 2D/WebView view has none, and no
-        // encoder supports it on some platforms, so GpuDirect does not apply.
         if (!encoder->canCaptureNativeContent(viewToUse, scale, width, height))
             return false;
 
@@ -217,10 +193,6 @@ struct VideoRecorder::Native
         audioSpec.reset();
     }
 
-    // Nothing is drained until the encoder has an audio track open: the screen
-    // tier opens the file asynchronously, and anything read out before then
-    // would go nowhere. It waits in the ring instead, keeping the position on
-    // the timeline it was pushed at.
     void appendReadyAudio()
     {
         auto anchor = audioAnchor.load(std::memory_order_acquire);
@@ -246,14 +218,9 @@ struct VideoRecorder::Native
     OwningPointer<ScreenCapture> screen;
     std::atomic<bool> recording {false};
 
-    // Between stop() and the file actually being closed. The screen tier
-    // finalizes asynchronously, so `recording` going false is NOT the encoder
-    // and the capture becoming reusable -- and starting over them replaces the
-    // capture object while its own stop callback still holds it.
     std::atomic<bool> finalizing {false};
     double startSeconds = 0.0;
 
-    // Off-screen tiers (Snapshot, GpuDirect) share this DisplayLink-driven state.
     Graphics::View* view = nullptr;
     float scale = 0.0f;
     int width = 0;
@@ -262,9 +229,7 @@ struct VideoRecorder::Native
     double nextCapture = 0.0;
     OwningPointer<Threads::DisplayLink> link;
 
-    // Written by the audio thread, read by the drain. The anchor is where the
-    // app's first block landed on the recording's timeline; everything after it
-    // follows by sample count.
+    // Written by the audio thread, read by the drain.
     std::optional<AudioSpec> audioSpec;
     AudioRing audioRing;
     std::atomic<double> audioAnchor {-1.0};
@@ -340,8 +305,7 @@ Threads::Async<void> VideoRecorder::stop()
     impl->recording = false;
     impl->finalizing = true;
 
-    // Before the encoder is finalized, and before the screen tier's own stop
-    // reaches for it: the drain is the one other thread still writing samples.
+    // Before encoder->finish() and screen->stop().
     impl->stopAudio();
 
     auto finished = [this]
@@ -349,7 +313,7 @@ Threads::Async<void> VideoRecorder::stop()
         if (impl->mode == CaptureMode::Screen)
             return impl->screen->stop();
 
-        impl->link = nullptr; // stop the off-screen display link
+        impl->link = nullptr;
         return impl->encoder->finish();
     }();
 

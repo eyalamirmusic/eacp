@@ -125,15 +125,11 @@ void FrameStream::decodeLoop()
                 seekMode = pendingSeekMode;
                 pendingSeek.reset();
 
-                // Everything queued is from before the jump.
                 queue.clear();
                 endOfStream = false;
             }
         }
 
-        // The decoder is only ever touched from this thread, so both calls run
-        // outside the lock: seeking and decoding hit the disk, and holding the
-        // lock across either would stall every frameAt() on the render thread.
         if (seekTo.has_value())
         {
             decoder->seek(*seekTo, seekMode);
@@ -146,8 +142,6 @@ void FrameStream::decodeLoop()
         {
             auto lock = Threads::ScopedLock {mutex};
 
-            // A seek arrived while this frame was decoding: it belongs to the
-            // old position, so drop it and let the loop top handle the seek.
             if (pendingSeek.has_value())
                 continue;
 
@@ -184,9 +178,6 @@ void FrameStream::advanceTo(double seconds)
 
     while (!queue.empty() && queue.front().seconds() <= seconds)
     {
-        // Every frame this loop passes over except the last is one that was
-        // decoded and then never shown. `dropped` being set means the frame
-        // about to be replaced was itself taken by this same call.
         if (dropped)
             ++framesSkipped;
 
@@ -195,10 +186,6 @@ void FrameStream::advanceTo(double seconds)
         dropped = true;
     }
 
-    // Waking the decode thread belongs here rather than at the call sites,
-    // because waitForFrameAt runs this from inside its condition predicate: a
-    // wait that needs more frames than the queue holds would otherwise drain
-    // the queue and then block against a producer still convinced it is full.
     if (dropped)
         spaceAvailable.notifyAll();
 }
@@ -208,9 +195,6 @@ VideoFrame FrameStream::frameAt(double seconds)
     auto lock = Threads::ScopedLock {mutex};
     advanceTo(seconds);
 
-    // Nothing covering this moment, and the file has not ended: the caller is
-    // about to redraw a frame it has already drawn because the decoder has not
-    // produced the next one yet.
     if (!atEnd() && !current.covers(seconds))
         ++framesStarved;
 
@@ -239,10 +223,6 @@ void FrameStream::seek(double seconds, SeekMode mode)
         pendingSeek = std::max(0.0, seconds);
         pendingSeekMode = mode;
 
-        // Clearing this here rather than leaving it to the decode thread
-        // matters: a caller that seeks and then immediately waits for a frame
-        // would otherwise see the end-of-stream left over from before the jump
-        // and give up at once, handing back the frame it was already showing.
         endOfStream = false;
     }
 
@@ -251,8 +231,6 @@ void FrameStream::seek(double seconds, SeekMode mode)
 
 bool FrameStream::atEnd() const
 {
-    // A pending seek has not been carried out yet, so whatever the decoder
-    // reported before it says nothing about where the stream is going.
     return endOfStream && !pendingSeek.has_value() && queue.empty();
 }
 

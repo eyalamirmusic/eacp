@@ -11,8 +11,6 @@ int framePixelBytes(FramePixelFormat format, int width, int height)
 
 YuvTransform yuvTransformFor(YuvMatrix matrix, bool fullRange)
 {
-    // The red and blue luma weights each matrix is defined by; everything else
-    // follows from them.
     auto kr = matrix == YuvMatrix::BT709 ? 0.2126f : 0.299f;
     auto kb = matrix == YuvMatrix::BT709 ? 0.0722f : 0.114f;
     auto kg = 1.0f - kr - kb;

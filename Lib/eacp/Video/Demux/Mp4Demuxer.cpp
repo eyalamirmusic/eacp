@@ -15,10 +15,8 @@ consteval std::uint32_t fourcc(const char (&tag)[5])
            | byte(tag[3]);
 }
 
-// Big-endian reader over a span with sticky failure: a read past the end
-// returns zero or an empty span and latches the failed state, so a parsing
-// pass can read a whole structure and check ok() once at the boundary. No
-// read ever touches memory outside the span, and nothing throws.
+// Big-endian. A read past the end returns zero or an empty span and latches
+// !ok().
 class BoxReader
 {
 public:
@@ -79,18 +77,13 @@ private:
     bool failed = false;
 };
 
-// One child box: its type and a span over its payload, header excluded.
 struct Box
 {
     std::uint32_t type = 0;
     Span<const std::uint8_t> payload;
 };
 
-// Reads the box starting at the reader's position. size == 0 extends to the
-// end of the span, size == 1 means a 64-bit largesize follows the type; a
-// size smaller than its own header or a payload running past the span is
-// malformed. False at the end of the span and on malformed input alike —
-// either way there is no box to look at.
+// False at the end of the span or on malformed input.
 bool nextBox(BoxReader& reader, Box& out)
 {
     if (reader.remaining() == 0)
@@ -123,8 +116,6 @@ bool nextBox(BoxReader& reader, Box& out)
     return reader.ok();
 }
 
-// The first direct child of `parent` with the given type; false when absent
-// or when the parent's box structure is malformed before it is reached.
 bool findChild(Span<const std::uint8_t> parent, std::uint32_t type, Box& out)
 {
     auto reader = BoxReader {parent};
@@ -167,12 +158,8 @@ constexpr auto boxCo64 = fourcc("co64");
 constexpr auto boxStsz = fourcc("stsz");
 constexpr auto boxStss = fourcc("stss");
 
-// A SampleEntry header plus the fixed VisualSampleEntry fields; the codec
-// configuration boxes start here.
 constexpr auto visualSampleEntrySize = 78;
 
-// Far beyond any real file, and keeps a hostile count from asking a table
-// for gigabytes before its bytes are ever read.
 constexpr auto maxTableEntries = std::uint64_t {1} << 30;
 
 struct Mp4SttsEntry
@@ -193,7 +180,6 @@ struct Mp4StscEntry
     std::uint32_t samplesPerChunk = 0;
 };
 
-// Everything read out of one trak's stbl before it is resolved into samples.
 struct Mp4TrackTables
 {
     Vector<Mp4SttsEntry> stts;
@@ -208,7 +194,6 @@ struct Mp4TrackTables
     bool hasStss = false;
 };
 
-// A declared entry count whose table cannot fit in the box is malformed.
 bool tableFits(const BoxReader& reader,
                std::uint64_t entryCount,
                std::uint64_t entrySize)
@@ -234,9 +219,6 @@ struct Mp4TrackParser
         return false;
     }
 
-    // Walks every trak rather than stopping at the video one: the audio
-    // summary is read on the way past, and the order of the two in the file is
-    // the muxer's business, not ours.
     bool parseMoov(Span<const std::uint8_t> payload)
     {
         auto reader = BoxReader {payload};
@@ -296,8 +278,6 @@ struct Mp4TrackParser
             parseAudioSampleEntry(stsd.payload);
     }
 
-    // The AudioSampleEntry fields shared by every version of the box: channel
-    // count, sample size, then the 16.16 sample rate.
     void parseAudioSampleEntry(Span<const std::uint8_t> stsd)
     {
         auto reader = BoxReader {stsd};
@@ -357,10 +337,9 @@ struct Mp4TrackParser
         if (!reader.ok() || timescaleOut == 0)
             return false;
 
-        // All-ones is the container's "unknown duration" sentinel.
-        auto unknown =
+        auto allOnesMeansUnknown =
             is64Bit ? ~std::uint64_t {0} : std::uint64_t {~std::uint32_t {0}};
-        durationOut = duration == unknown ? 0 : duration;
+        durationOut = duration == allOnesMeansUnknown ? 0 : duration;
         return true;
     }
 
@@ -601,8 +580,6 @@ bool stscEntriesAreOrdered(const Mp4TrackTables& tables)
     return true;
 }
 
-// stsc runs x chunk offsets x sample sizes -> one byte range per sample,
-// every range checked against the file before it is handed out.
 bool resolveSampleRanges(const Mp4TrackTables& tables,
                          std::uint64_t fileSize,
                          Vector<Mp4Sample>& out)
@@ -652,8 +629,6 @@ bool resolveSampleRanges(const Mp4TrackTables& tables,
     return static_cast<std::uint32_t>(out.size()) == tables.sampleCount;
 }
 
-// stts accumulation -> decode times; ctts offsets -> presentation times,
-// equal to the decode times when the box is absent.
 bool applyTimestamps(const Mp4TrackTables& tables, Vector<Mp4Sample>& out)
 {
     auto decodeTime = std::int64_t {0};

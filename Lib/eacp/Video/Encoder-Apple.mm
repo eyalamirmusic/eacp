@@ -28,8 +28,6 @@ NSString* fileTypeForPath(const FilePath& path)
     return AVFileTypeQuickTimeMovie;
 }
 
-// A standalone IOSurface-backed, Metal-compatible BGRA buffer (for the GpuDirect
-// support probe, before the encoder's pool exists).
 CFRef<CVPixelBufferRef> makeMetalPixelBuffer(int width, int height)
 {
     NSDictionary* attributes = @{
@@ -88,8 +86,6 @@ AVAssetWriterInput* makeAudioInput(const AudioSpec& spec)
     return in;
 }
 
-// What appendAudio hands the writer: interleaved 32-bit float, which the input
-// transcodes to AAC on its way into the file.
 CMFormatDescriptionRef makeAudioFormat(const AudioSpec& spec)
 {
     auto bytesPerFrame = (UInt32) (sizeof(float) * (std::size_t) spec.numChannels);
@@ -121,9 +117,6 @@ CMFormatDescriptionRef makeAudioFormat(const AudioSpec& spec)
 
 void waitForInput(AVAssetWriterInput* in, Time::MS timeout)
 {
-    // AVAssetWriterInput has no blocking form, so this polls. The wait is short
-    // in practice — the encoder drains in well under a millisecond — and the
-    // deadline keeps a stalled writer from hanging the caller outright.
     auto deadline = Time::Deadline {timeout};
 
     while (![in isReadyForMoreMediaData] && !deadline.expired())
@@ -153,8 +146,6 @@ bool AppleEncoder::begin(const FilePath& path, const EncoderSpec& spec)
 
     auto* in = makeVideoInput(spec.video);
 
-    // IOSurface + Metal compatibility so the GpuDirect tier can render straight
-    // into pool buffers; harmless for the CPU-filled snapshot tier.
     NSDictionary* pixelAttributes = @{
         (id) kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA),
         (id) kCVPixelBufferWidthKey : @(width),
@@ -176,8 +167,6 @@ bool AppleEncoder::begin(const FilePath& path, const EncoderSpec& spec)
     if (ok)
         [writerObject addInput:in];
 
-    // Every track has to be declared before the writer starts: an input added
-    // afterwards is refused.
     if (ok && audioIn != nil)
     {
         ok = format && [writerObject canAddInput:audioIn];
@@ -209,8 +198,6 @@ bool AppleEncoder::begin(const FilePath& path, const EncoderSpec& spec)
         audioSpec = spec.audio.value_or(AudioSpec {});
     }
 
-    // The encoder outlives one recording -- a second start() reuses it -- and
-    // the new writer has a session of its own to open.
     auto lock = Threads::ScopedLock {sessionMutex};
     sessionStarted = false;
     sessionEnd = kCMTimeInvalid;
@@ -352,8 +339,6 @@ void AppleEncoder::appendAudio(const AudioBuffer& buffer, double ptsSeconds)
 
     startSessionIfNeeded(pts);
 
-    // A dropped block is a hole in the sound rather than a missing frame, so
-    // this waits for the input instead of discarding it.
     waitForInput(audioInput.get(), Time::MS {200});
 
     if (![audioInput.get() isReadyForMoreMediaData])
@@ -408,12 +393,7 @@ Threads::Async<void> AppleEncoder::finish()
         if (audioInput)
             [audioInput.get() markAsFinished];
 
-        // Dropped here, as the Windows encoder resets its writer, and for the
-        // same reason: the encoder outlives the recording, so a track left
-        // advertised is one acceptsAudio() offers the NEXT recording's drain
-        // thread -- which then messages an input that begin() is about to
-        // release. The writer holds its own reference, so the finalize below
-        // still has the input it is writing.
+        // The writer keeps its own retain on the input until it finishes.
         audioInput.release();
         audioFormat.release();
     }

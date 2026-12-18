@@ -26,7 +26,6 @@ void compositeOverBlackBGRA(const Graphics::Image& image,
             auto b = s[x * 4 + 2];
             auto a = s[x * 4 + 3];
 
-            // Straight RGBA over black -> premultiplied, opaque BGRA.
             auto overBlack = [&](std::uint8_t c) -> std::uint8_t
             { return static_cast<std::uint8_t>((c * a + 127) / 255); };
 
