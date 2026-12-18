@@ -14,7 +14,7 @@ Graphics::Image renderToImage(const SVGElement& root, int width, int height)
     if (width <= 0 || height <= 0 || !GPU::Device::shared().isValid())
         return {};
 
-    // The host holds the root as a bare pointer, so the component outlives it.
+    // Declared first: the host holds it by bare pointer.
     auto document = SVGComponent {};
     auto host = UI::ComponentHost {};
 
@@ -22,8 +22,7 @@ Graphics::Image renderToImage(const SVGElement& root, int width, int height)
     host.setBounds(
         {0.f, 0.f, static_cast<float>(width), static_cast<float>(height)});
 
-    // The host builds its renderers in resized(), which a view outside a window
-    // is never laid out to receive.
+    // Builds the host's renderers; a view outside a window is never laid out.
     host.resized();
 
     host.setRootComponent(document);

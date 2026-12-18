@@ -102,7 +102,7 @@ ColorResult parseColor(const std::string& value)
 
 namespace
 {
-// -1 when there is none, so a failed search reads as an index rather than npos.
+// -1 when not found.
 int indexOfFrom(const std::string& value, char c, int pos)
 {
     auto found = value.find(c, (size_t) pos);
@@ -142,8 +142,6 @@ std::string_view readFunctionName(const std::string& value, int& pos)
     return std::string_view {value}.substr((size_t) start, (size_t) (pos - start));
 }
 
-// Hands each function of a transform list, in the order written, to `consume` as
-// its name and a reader positioned on its arguments.
 template <typename Consumer>
 void forEachTransformFunction(const std::string& value, Consumer&& consume)
 {
@@ -174,8 +172,6 @@ void forEachTransformFunction(const std::string& value, Consumer&& consume)
     }
 }
 
-// The second of a pair that may be written once for both, which is how scale and
-// translate are allowed to be spelled.
 float readOptionalFloat(NumberReader& reader, float fallback)
 {
     return reader.hasNumber() ? reader.readFloat() : fallback;
@@ -210,9 +206,6 @@ GPUWidgets::AffineTransform readTransformFunction(std::string_view name,
         if (!reader.hasNumber())
             return Affine::rotation(radians);
 
-        // The three-argument form rotates about a point rather than the origin,
-        // which is how a document spins a shape in place without first working
-        // out where the origin put it.
         auto centreX = reader.readFloat();
         auto centreY = readOptionalFloat(reader, 0.f);
 
@@ -249,14 +242,7 @@ GPUWidgets::AffineTransform parseTransformMatrix(const std::string& value)
     forEachTransformFunction(
         value,
         [&result](std::string_view name, NumberReader& reader)
-        {
-            // A list composes right to left: each function transforms the
-            // coordinate system the next one is written in, so
-            // translate(..) rotate(..) rotates first and then translates. Which
-            // makes a newly read function the one applied *before* everything
-            // read so far.
-            result = readTransformFunction(name, reader).then(result);
-        });
+        { result = readTransformFunction(name, reader).then(result); });
 
     return result;
 }
@@ -274,9 +260,6 @@ PreserveAspectRatio::Align alignFromKeyword(std::string_view keyword)
     return PreserveAspectRatio::Align::Mid;
 }
 
-// "xMidYMax" and its eight siblings, which are the only alignment words the
-// grammar has: an x keyword and a y keyword run together, eight characters,
-// always in that order.
 bool readAlignKeyword(const std::string& token, PreserveAspectRatio& result)
 {
     if (token.size() != 8 || token[0] != 'x' || token[4] != 'Y')
@@ -318,8 +301,6 @@ PreserveAspectRatio parsePreserveAspectRatio(const std::string& value)
     forEachToken(value,
                  [&result](const std::string& token)
                  {
-                     // "defer" is a legacy word that only ever meant anything on
-                     // an <image>, so it is read past rather than acted on.
                      if (token == "none")
                          result.uniform = false;
                      else if (token == "meet")
@@ -347,9 +328,6 @@ GPUWidgets::AffineTransform viewBoxTransform(const Graphics::Rect& viewBox,
 
     if (fit.uniform)
     {
-        // The smaller scale fits the box inside the viewport and the larger one
-        // covers it, which is the whole of the difference between meet and
-        // slice.
         auto both = fit.slice ? std::max(scaleX, scaleY) : std::min(scaleX, scaleY);
 
         scaleX = both;
@@ -364,7 +342,6 @@ GPUWidgets::AffineTransform viewBoxTransform(const Graphics::Rect& viewBox,
         return align == PreserveAspectRatio::Align::Mid ? spare * 0.5f : spare;
     };
 
-    // Negative under slice, which is what puts the overflow on both sides.
     auto x = viewport.x + offsetFor(fit.x, viewport.w - viewBox.w * scaleX);
     auto y = viewport.y + offsetFor(fit.y, viewport.h - viewBox.h * scaleY);
 
@@ -375,7 +352,6 @@ GPUWidgets::AffineTransform viewBoxTransform(const Graphics::Rect& viewBox,
 
 namespace
 {
-// Trimmed, so a length written `"100% "` is still the percentage it says it is.
 bool isPercentage(const std::string& value)
 {
     auto trimmed = Strings::trimmedView(value);
@@ -504,8 +480,6 @@ std::string parsePaintReference(const std::string& value)
 
     auto reference = Strings::trim(value.substr(open + 4, close - open - 4));
 
-    // Quoted is legal and common: url('#id') and url("#id") mean what url(#id)
-    // does.
     if (reference.size() >= 2
         && (reference.front() == '\'' || reference.front() == '"')
         && reference.back() == reference.front())

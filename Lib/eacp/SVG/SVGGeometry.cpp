@@ -28,14 +28,11 @@ void addRectGeometry(GPUWidgets::Path& path,
     auto rx = across("rx");
     auto ry = down("ry");
 
-    // Either radius alone stands for both, which is what the format says.
     if (rx <= 0.f)
         rx = ry;
     if (ry <= 0.f)
         ry = rx;
 
-    // Path rounds corners with one radius rather than two, so an elliptical
-    // corner becomes the circular one that fits inside it.
     if (rx > 0.f && ry > 0.f)
         path.addRoundedRect(rect, std::min(rx, ry));
     else
@@ -95,8 +92,6 @@ GPUWidgets::Path buildGeometry(const SVGElement& element,
         addRectGeometry(path, element, viewport);
     else if (tag == "circle")
     {
-        // A circle's one radius belongs to neither axis, so it is the diagonal
-        // over root two that a percentage of it is a percentage of.
         auto r = lengthAttr(element, "r", viewport, LengthAxis::Diagonal);
 
         addEllipseGeometry(path, across("cx"), down("cy"), r, r);
