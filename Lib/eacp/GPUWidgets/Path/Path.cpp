@@ -8,8 +8,6 @@ namespace eacp::GPUWidgets
 {
 namespace
 {
-// A ceiling on subdivision, so a degenerate control polygon or an absurd
-// flatness cannot turn one curve into an unbounded point list.
 constexpr int maxCurveSegments = 512;
 
 Graphics::Point lerp(const Graphics::Point& a, const Graphics::Point& b, float t)
@@ -22,8 +20,6 @@ float length(const Graphics::Point& point)
     return std::sqrt(point.x * point.x + point.y * point.y);
 }
 
-// The second difference of three control points: what bounds how far a Bezier
-// bows away from the chord across them.
 float secondDifference(const Graphics::Point& a,
                        const Graphics::Point& b,
                        const Graphics::Point& c)
@@ -37,10 +33,6 @@ void Path::setFlatness(float toleranceInPathUnits)
     flatness = std::max(toleranceInPathUnits, epsilon);
 }
 
-// A Bezier of degree k split into n uniform pieces strays from its polyline by
-// at most k (k - 1) d / (8 n^2), where d is the largest second difference of its
-// control points (Wang's bound). Turned around, that is the count which holds
-// the error to flatness.
 int Path::segmentsForCurve(float difference, int degree) const
 {
     auto spread = (float) (degree * (degree - 1)) * difference;
@@ -48,9 +40,6 @@ int Path::segmentsForCurve(float difference, int degree) const
     return std::clamp((int) needed, 1, maxCurveSegments);
 }
 
-// The same question for an arc, where the deviation is the sagitta of one
-// segment's chord: r (1 - cos(halfAngle)). Solving it for the angle gives the
-// widest segment allowed, and the sweep divided by that gives the count.
 int Path::segmentsForArc(float radius, float sweep) const
 {
     if (radius <= flatness)
@@ -73,8 +62,6 @@ bool Path::isEmpty() const
 
 Path::SubPath& Path::currentSubPath()
 {
-    // A line/curve before any moveTo seeds a sub-path at the current point so its
-    // first vertex is not lost.
     if (subPaths.empty())
     {
         auto seeded = SubPath {};
@@ -131,8 +118,6 @@ void Path::cubicTo(float control1X,
     auto p3 = Graphics::Point {endX, endY};
     auto& points = currentSubPath().points;
 
-    // A cubic bows about either of its two second differences, so the tighter
-    // of the two decides the count.
     auto steps = segmentsForCurve(
         std::max(secondDifference(p0, p1, p2), secondDifference(p1, p2, p3)), 3);
 
@@ -182,9 +167,6 @@ void Path::addRoundedRect(const Graphics::Rect& rect, float cornerRadius)
     auto sub = SubPath {};
     auto cornerSegments = segmentsForArc(radius, pi * 0.5f);
 
-    // Sweeps a quarter-circle of the given corner, appending its points. Angles
-    // run in a y-down screen space, so the four corners trace the outline in
-    // order with the straight edges formed implicitly between them.
     auto addArc = [&](float centerX, float centerY, float startAngle)
     {
         for (auto i = 0; i <= cornerSegments; ++i)
@@ -218,16 +200,8 @@ void Path::addEllipse(const Graphics::Rect& rect)
     auto radiusX = rect.w * 0.5f;
     auto radiusY = rect.h * 0.5f;
 
-    // The flatter axis bows least, so the longer one sets the count for the
-    // whole sweep - subdividing an ellipse per quadrant would put a seam where
-    // the counts changed.
     auto segments = segmentsForArc(std::max(radiusX, radiusY), 2.0f * pi);
 
-    // Vertices placed straight on the ellipse make a polygon wholly inside it,
-    // small by the full sagitta everywhere between them. Pushed out by half of
-    // it the polygon straddles the real curve instead: the same error, but
-    // signed both ways and averaging to nothing, which is what keeps a filled
-    // circle the size it was asked for rather than reliably a little under.
     auto sagitta = 1.0f - std::cos(pi / (float) segments);
     auto outsetX = radiusX * (1.0f + sagitta * 0.5f);
     auto outsetY = radiusY * (1.0f + sagitta * 0.5f);
@@ -264,13 +238,6 @@ void Path::addArc(const Graphics::Rect& ellipseBounds,
                   startAsNewSubPath);
 }
 
-// An arc of the unit circle in the clockwise-from-12 convention is
-// (sin a, -cos a), with tangent (cos a, sin a). A cubic whose handles run
-// along those tangents for 4/3 tan(sweep / 4) of the radius matches the arc at
-// both ends and its midpoint; a quarter turn or less keeps it within a few
-// parts in ten thousand of the radius, well inside any flatness worth asking
-// for. Mapping the control points through the ellipse's transform is exact,
-// since a Bezier is affine-invariant.
 void Path::addCentredArc(float centreX,
                          float centreY,
                          float radiusX,
