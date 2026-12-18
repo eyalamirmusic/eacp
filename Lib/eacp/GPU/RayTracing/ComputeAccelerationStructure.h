@@ -115,6 +115,23 @@ bool fitsComputeFallback(int instanceCapacity);
 bool tracesOnSamePath(const TopLevelAccelerationStructure& structure,
                       bool programUsesFallback);
 
+// A top level built over no instances, on the path `device` traces on now,
+// made and built once per Device and path; null where it could not be. A
+// ray-query program prepared on that path binds it at a scene slot its own
+// structure cannot take, so every ray misses there, rather than the backend
+// tracing whatever the slot held: on D3D12 a plain buffer, read as a
+// structure, and on Metal nothing at all.
+const TopLevelAccelerationStructure* emptySceneFor(Device& device);
+
+// What a program prepared with (or without) the fallback binds at a scene
+// slot: the structure assigned, where it is built on the program's path, and
+// the program's empty scene otherwise - unassigned, invalid, not yet built,
+// or made on the other path.
+const TopLevelAccelerationStructure*
+    sceneToBind(const TopLevelAccelerationStructure* assigned,
+                const TopLevelAccelerationStructure* emptyScene,
+                bool programUsesFallback);
+
 // A build or a refit of either level's fallback, recorded on a Frame or a
 // CommandBuffer with no pass open. canBuild or canRefit has already passed.
 template <typename Recorder>

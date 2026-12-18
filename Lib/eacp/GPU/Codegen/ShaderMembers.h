@@ -722,8 +722,9 @@ struct Uniform<StorageTexture<Kind, Format, Access>>
 // It takes a storage-buffer slot and binds through
 // ComputePass::setAccelerationStructure, or the render pass's vertex and
 // fragment siblings, at it. The member stores a pointer, so the structure must
-// outlive the dispatch or the draw; one left unassigned, invalid or not yet
-// built binds nothing.
+// outlive the dispatch or the draw; one left unassigned, invalid, not yet built
+// or made on the other ray-query path binds an empty scene in its place, which
+// every ray misses.
 template <>
 struct Uniform<AccelerationStructure> : AccelerationStructure
 {

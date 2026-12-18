@@ -181,9 +181,63 @@ bool tracesOnSamePath(const TopLevelAccelerationStructure& structure,
         " the ray-query compute fallback was handed an acceleration structure "
         "made ",
         programUsesFallback ? "without" : "with",
-        " it (Device::setRayQueryFallback changed between them); nothing was "
-        "bound");
+        " it (Device::setRayQueryFallback changed between them); an empty "
+        "scene was bound instead");
     return false;
+}
+
+namespace
+{
+// One per Device and path (Device::perDevice), the path being the type.
+template <bool onFallback>
+struct EmptyScene
+{
+    const TopLevelAccelerationStructure* get(Device& device)
+    {
+        if (!attempted)
+        {
+            attempted = true;
+            build(device);
+        }
+
+        return structure && structure->isBuilt() ? &*structure : nullptr;
+    }
+
+    void build(Device& device)
+    {
+        structure.emplace(device, 1);
+
+        if (!structure->isValid())
+            return;
+
+        auto commands = device.makeCommandBuffer();
+        commands.build(*structure, {});
+        commands.commit();
+    }
+
+    bool attempted = false;
+    std::optional<TopLevelAccelerationStructure> structure;
+};
+} // namespace
+
+const TopLevelAccelerationStructure* emptySceneFor(Device& device)
+{
+    if (device.usesRayQueryFallback())
+        return device.perDevice<EmptyScene<true>>().get(device);
+
+    return device.perDevice<EmptyScene<false>>().get(device);
+}
+
+const TopLevelAccelerationStructure*
+    sceneToBind(const TopLevelAccelerationStructure* assigned,
+                const TopLevelAccelerationStructure* emptyScene,
+                bool programUsesFallback)
+{
+    if (assigned != nullptr && tracesOnSamePath(*assigned, programUsesFallback)
+        && assigned->isBuilt())
+        return assigned;
+
+    return emptyScene;
 }
 
 bool fitsComputeFallback(std::span<const RayTracingTriangles> runs)

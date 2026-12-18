@@ -4679,7 +4679,11 @@ buffers take theirs from, and the program's bind walk binds it with
 `RenderPass::setVertexAccelerationStructure` /
 `setFragmentAccelerationStructure` at that slot; a hand-written shader calls
 those itself. `ShaderBuilder::accelerationStructure()` declares one in a graph
-built by hand. An invalid or unbuilt structure binds nothing.
+built by hand. An invalid or unbuilt structure handed to the pass binds
+nothing. A member left unassigned, or holding a structure that is invalid, not
+yet built or made on the other path (`Device::setRayQueryFallback` changed
+since the program was prepared), binds instead an empty scene that every ray
+misses, built once per device and path; a hand-written shader binds its own.
 
 `traceRay(scene, ray, mask, options)` answers a `RayQueryHit`: `hit`,
 `distance`, `barycentrics`, `primitiveIndex`, `geometryIndex`, `instanceId` and

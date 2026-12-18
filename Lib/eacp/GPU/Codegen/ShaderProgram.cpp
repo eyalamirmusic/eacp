@@ -149,7 +149,8 @@ class ShaderBufferBindVisitor final : public ShaderVisitor
 public:
     ShaderBufferBindVisitor(RenderPass& passToUse,
                             const ShaderReflection& reflectionToUse,
-                            bool rayQueryFallbackToUse);
+                            bool rayQueryFallbackToUse,
+                            const TopLevelAccelerationStructure* emptySceneToUse);
 
     void onUniform(const char*,
                    ValueType,
@@ -215,6 +216,7 @@ private:
     RenderPass& pass;
     const ShaderReflection& reflection;
     bool rayQueryFallback = false;
+    const TopLevelAccelerationStructure* emptyScene = nullptr;
 };
 
 ShaderTextureBindVisitor::ShaderTextureBindVisitor(
@@ -347,10 +349,12 @@ void ShaderTextureBindVisitor::onSampler(const char* name,
 ShaderBufferBindVisitor::ShaderBufferBindVisitor(
     RenderPass& passToUse,
     const ShaderReflection& reflectionToUse,
-    bool rayQueryFallbackToUse)
+    bool rayQueryFallbackToUse,
+    const TopLevelAccelerationStructure* emptySceneToUse)
     : pass(passToUse)
     , reflection(reflectionToUse)
     , rayQueryFallback(rayQueryFallbackToUse)
+    , emptyScene(emptySceneToUse)
 {
 }
 
@@ -498,15 +502,19 @@ void ShaderBufferBindVisitor::onAccelerationStructure(
                                        : BindingKind::AccelerationStructure;
     const auto* binding = reflection.findBinding(kind, handle.slot);
 
-    if (structure == nullptr || binding == nullptr
-        || !tracesOnSamePath(*structure, rayQueryFallback))
+    if (binding == nullptr)
+        return;
+
+    const auto* bound = sceneToBind(structure, emptyScene, rayQueryFallback);
+
+    if (bound == nullptr)
         return;
 
     if (binding->stages.vertex)
-        pass.setVertexAccelerationStructure(*structure, handle.slot);
+        pass.setVertexAccelerationStructure(*bound, handle.slot);
 
     if (binding->stages.fragment)
-        pass.setFragmentAccelerationStructure(*structure, handle.slot);
+        pass.setFragmentAccelerationStructure(*bound, handle.slot);
 }
 } // namespace
 
@@ -631,6 +639,7 @@ void ShaderProgram::prepare(RenderPipelineDescriptor descriptor,
 
     auto& device = Device::shared();
     rayQueryFallback = graph().usesRayQueries() && device.usesRayQueryFallback();
+    emptyScene = graph().usesRayQueries() ? emptySceneFor(device) : nullptr;
     shaderLibrary =
         ShaderLibraryCache::of(device).acquire(device, activeShader().source);
 
@@ -776,8 +785,8 @@ void ShaderProgram::bindTextures(RenderPass& pass)
 
 void ShaderProgram::bindBuffers(RenderPass& pass)
 {
-    auto bindVisitor =
-        ShaderBufferBindVisitor {pass, activeShader().reflection, rayQueryFallback};
+    auto bindVisitor = ShaderBufferBindVisitor {
+        pass, activeShader().reflection, rayQueryFallback, emptyScene};
     reflectMembers(bindVisitor);
 }
 

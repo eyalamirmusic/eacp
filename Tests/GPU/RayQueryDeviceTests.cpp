@@ -585,6 +585,106 @@ auto tRebuiltEmpty =
     }
 };
 
+// A ray down onto the left square, traced by `kernel` into `hits` as one
+// dispatch of an open pass.
+void traceLeftSquare(ComputePass& pass,
+                     TraceKernel& kernel,
+                     const Buffer& rays,
+                     const Buffer& hits)
+{
+    kernel.rays = rays;
+    kernel.output = hits;
+    kernel.mask = 0xffu;
+    kernel.accept = 0u;
+    pass.dispatch(kernel, 1);
+}
+
+// A scene member left unassigned, or holding a structure not yet built, binds
+// the empty scene rather than nothing: every ray misses, even right after a
+// dispatch in the same pass traced a built scene at that slot.
+auto tUnbound =
+    testOnEveryPath("RayQueryDevice/anUnassignedOrUnbuiltSceneMissesEveryRay") = []
+{
+    auto square = Square {};
+    auto built = TopLevelAccelerationStructure {Device::shared(), 1};
+    auto unbuilt = TopLevelAccelerationStructure {Device::shared(), 1};
+    AccelerationStructureInstance instances[] = {
+        {.transform = leftPlacement(), .geometry = &square.structure, .id = leftId},
+    };
+
+    auto assigned = TraceKernel {Trace::closest};
+    auto unassigned = TraceKernel {Trace::closest};
+    assigned.prepare();
+    unassigned.prepare();
+
+    auto rays = storageBufferOf(Vector<RayRecord> {downward(-3.5f, -0.5f)});
+    auto first = outputBuffer<HitRecord>(1);
+    auto second = outputBuffer<HitRecord>(1);
+    auto third = outputBuffer<HitRecord>(1);
+
+    auto commands = Device::shared().makeCommandBuffer();
+    commands.build(square.structure);
+    commands.build(built, instances);
+
+    {
+        auto pass = commands.beginCompute();
+        assigned.scene = built;
+        traceLeftSquare(pass, assigned, rays, first);
+        assigned.scene = unbuilt;
+        traceLeftSquare(pass, assigned, rays, second);
+        traceLeftSquare(pass, unassigned, rays, third);
+    }
+
+    commands.commit();
+
+    checkHit(readBack<HitRecord>(first, 1)[0], {5.f, leftId, 0, 0.25f, 0.25f});
+    checkMiss(readBack<HitRecord>(second, 1)[0]);
+    checkMiss(readBack<HitRecord>(third, 1)[0]);
+};
+
+// A kernel prepared on one path, handed a scene made on the other after
+// Device::setRayQueryFallback changed, traces the empty scene: every ray
+// misses, either way round.
+auto tOtherPath = test("RayQueryDevice/aSceneFromTheOtherPathMissesEveryRay") = []
+{
+    auto compiler = RayQueryCompiler {};
+
+    if (!Device::shared().isValid() || !hardwarePathRuns(compiler))
+        return;
+
+    for (const auto kernelOnFallback: {false, true})
+    {
+        auto kernel = TraceKernel {Trace::closest};
+
+        {
+            auto path = ScopedRayQueryPath {kernelOnFallback};
+            kernel.prepare();
+        }
+
+        auto path = ScopedRayQueryPath {!kernelOnFallback};
+        auto square = Square {};
+        auto scene = TopLevelAccelerationStructure {Device::shared(), 1};
+        AccelerationStructureInstance instances[] = {
+            {.transform = leftPlacement(),
+             .geometry = &square.structure,
+             .id = leftId},
+        };
+
+        auto hits = traceAll(kernel,
+                             scene,
+                             {downward(-3.5f, -0.5f)},
+                             0xffu,
+                             0u,
+                             [&](CommandBuffer& commands)
+                             {
+                                 commands.build(square.structure);
+                                 commands.build(scene, instances);
+                             });
+
+        checkMiss(hits[0]);
+    }
+};
+
 auto tMasks =
     testOnEveryPath("RayQueryDevice/aMaskSharingNoBitExcludesTheInstance") = []
 {

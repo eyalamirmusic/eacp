@@ -571,6 +571,10 @@ private:
 
     GeneratedShader generated;
     bool rayQueryFallback = false;
+
+    // What a scene slot binds where its own structure cannot be bound; see
+    // emptySceneFor. Null for a shader that traces no ray.
+    const TopLevelAccelerationStructure* emptyScene = nullptr;
     VertexLayout vertexLayoutData;
     Vector<std::byte> uniformBytes;
 

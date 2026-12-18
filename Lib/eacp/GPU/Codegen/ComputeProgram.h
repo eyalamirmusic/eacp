@@ -220,6 +220,10 @@ private:
     Device* preparedDevice = nullptr;
     bool refused = false;
     bool rayQueryFallback = false;
+
+    // What a scene slot binds where its own structure cannot be bound; see
+    // emptySceneFor. Null for a kernel that traces no ray.
+    const TopLevelAccelerationStructure* emptyScene = nullptr;
     std::shared_ptr<const ShaderLibrary> shaderLibrary;
     OwnedVector<Specialization> specializations;
     std::optional<ShaderLibrary> refusedLibrary;

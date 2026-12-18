@@ -87,7 +87,9 @@ namespace
 class ComputeBindVisitor final : public ShaderVisitor
 {
 public:
-    ComputeBindVisitor(ComputePass& passToUse, bool rayQueryFallbackToUse);
+    ComputeBindVisitor(ComputePass& passToUse,
+                       bool rayQueryFallbackToUse,
+                       const TopLevelAccelerationStructure* emptySceneToUse);
 
     void onUniform(const char*,
                    ValueType,
@@ -206,15 +208,19 @@ public:
 private:
     ComputePass& pass;
     bool rayQueryFallback = false;
+    const TopLevelAccelerationStructure* emptyScene = nullptr;
 };
 
 constexpr auto texelSampling =
     TextureSampling {TextureFilter::Nearest, TextureAddressMode::Clamp};
 
-ComputeBindVisitor::ComputeBindVisitor(ComputePass& passToUse,
-                                       bool rayQueryFallbackToUse)
+ComputeBindVisitor::ComputeBindVisitor(
+    ComputePass& passToUse,
+    bool rayQueryFallbackToUse,
+    const TopLevelAccelerationStructure* emptySceneToUse)
     : pass(passToUse)
     , rayQueryFallback(rayQueryFallbackToUse)
+    , emptyScene(emptySceneToUse)
 {
 }
 
@@ -428,8 +434,8 @@ void ComputeBindVisitor::onAccelerationStructure(
     AccelerationStructure& handle,
     const TopLevelAccelerationStructure* structure)
 {
-    if (structure != nullptr && tracesOnSamePath(*structure, rayQueryFallback))
-        pass.setAccelerationStructure(*structure, handle.slot);
+    if (const auto* bound = sceneToBind(structure, emptyScene, rayQueryFallback))
+        pass.setAccelerationStructure(*bound, handle.slot);
 }
 
 bool fitsStorageTexture(const Device& device,
@@ -489,12 +495,16 @@ void ComputeProgram::prepare(Device& device, const OverrideValues& overrides)
     preparedDevice = &device;
     refused = !fitsDevice(device);
     rayQueryFallback = graph().usesRayQueries() && device.usesRayQueryFallback();
+    emptyScene = nullptr;
 
     if (refused)
     {
         buildRefusedPipeline(device);
         return;
     }
+
+    if (graph().usesRayQueries())
+        emptyScene = emptySceneFor(device);
 
     const auto& chosen = rayQueryFallback ? rayQueryFallbackSource() : source();
     shaderLibrary = ShaderLibraryCache::of(device).acquire(device, chosen);
@@ -632,7 +642,7 @@ bool ComputeProgram::isPrecompiled(const OverrideValues& overrides) const
 
 void ComputeProgram::bindResources(ComputePass& pass)
 {
-    auto bindVisitor = ComputeBindVisitor {pass, rayQueryFallback};
+    auto bindVisitor = ComputeBindVisitor {pass, rayQueryFallback, emptyScene};
     reflectMembers(bindVisitor);
 }
 
