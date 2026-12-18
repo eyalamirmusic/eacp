@@ -10,11 +10,7 @@ namespace eacp::Text
 {
 namespace
 {
-// Padding between packed glyphs. One texel of transparent gutter is enough to
-// stop linear sampling pulling a neighbour's coverage into a glyph's edge.
 constexpr int glyphPadding = 1;
-
-// Shaped strings kept before the cache starts over.
 constexpr int maxShapedStrings = 16384;
 } // namespace
 
@@ -84,8 +80,6 @@ int GlyphAtlas::findOrAddFace(const std::string& family, float pointSize)
 
     auto source = makeSource(family, pointSize);
 
-    // A factory that produced nothing leaves the caller drawing in the default
-    // face, which is a wrong family rather than an empty string.
     if (source == nullptr)
         return 0;
 
@@ -118,8 +112,6 @@ void GlyphAtlas::setScale(float newScale)
 
     deviceScale = scale;
 
-    // Rebuilt in place, so every index a caller is holding still names the same
-    // family and size.
     for (auto& face: faces)
         face.source = makeSource(face.family, face.pointSize);
 
@@ -129,10 +121,6 @@ void GlyphAtlas::setScale(float newScale)
 std::uint64_t GlyphAtlas::keyFor(
     GlyphKey key, const FontVariant& variant, int face, int phase, bool lightText)
 {
-    // A glyph id is sixteen bits in every font format, which leaves the low
-    // word room for the font it is in, the weight class, the slant, the phase
-    // and the lightness; the face gets the high word but its top bit, which
-    // says an italic may not be synthesized.
     const auto weight =
         static_cast<std::uint64_t>(weightClass(variant.weight) / 100);
     const auto font = static_cast<std::uint64_t>(std::clamp(key.font, 0, 255));
@@ -171,7 +159,6 @@ FontMetrics GlyphAtlas::metrics(const FontVariant& variant, int face) const
     auto pixels = source->metrics(variant);
     const auto scale = source->scale() > 0.f ? source->scale() : 1.f;
 
-    // The rasterizer works in device pixels; callers lay out in points.
     return {pixels.ascent / scale,
             pixels.descent / scale,
             pixels.leading / scale,
@@ -242,8 +229,6 @@ ShapedText
                            {placed.x / scale, -placed.y / scale},
                            placed.cluster});
 
-    // A document's vocabulary is bounded; a cache that is not would hold every
-    // string ever measured, so it starts over rather than grow without end.
     if ((int) shaped.size() >= maxShapedStrings)
         shaped.clear();
 
@@ -263,9 +248,6 @@ GlyphSlot GlyphAtlas::insert(
     if (!bitmap.valid)
         return {};
 
-    // A colour glyph is placed on whole pixels and carries its own colours, so
-    // its phases and lightnesses share the one bitmap rather than costing the
-    // atlas eight copies of every emoji.
     if (bitmap.format == GlyphFormat::Color && (phase != 0 || lightText))
         return glyph(key, variant, face, 0, false);
 
@@ -277,8 +259,6 @@ GlyphSlot GlyphAtlas::insert(
     slot.advance = bitmap.advance / scale;
     slot.offset = {bitmap.bearingX / scale, -bitmap.bearingY / scale};
 
-    // A space rasterizes to nothing but still advances the pen, so it is cached
-    // as a valid slot with no source rect rather than re-rasterized every time.
     if (bitmap.isEmpty())
     {
         slot.empty = true;
@@ -292,8 +272,6 @@ GlyphSlot GlyphAtlas::insert(
 
     auto at = PackedRect {};
 
-    // place() grows or clears on the way through, so a second failure means the
-    // glyph is larger than a whole atlas — nothing can be done with that.
     if (!place(packer, bitmap, at))
         return {};
 
@@ -337,8 +315,6 @@ void GlyphAtlas::growOrReset()
         resizePage(maskPage, newSize, 1);
         resizePage(colorPage, newSize, 4);
 
-        // Placements survive a grow — shelves only extend right and down — so
-        // no glyph is re-rasterized and no slot handed out becomes stale.
         maskPacker.grow(newSize, newSize);
         colorPacker.grow(newSize, newSize);
 
@@ -346,7 +322,6 @@ void GlyphAtlas::growOrReset()
         return;
     }
 
-    // At the cap. Everything goes, and the generation tells callers so.
     dropEverything();
 }
 
@@ -373,8 +348,6 @@ void GlyphAtlas::resizePage(Page& page, int newSize, int stride)
     const auto oldSize = atlasSize;
     auto resized = Vector<std::uint8_t>(newSize * newSize * stride);
 
-    // Copy row by row: the old rows are shorter than the new ones, so the
-    // contents keep their coordinates and every placement stays correct.
     if (!page.pixels.empty() && oldSize > 0 && oldSize <= newSize)
     {
         const auto oldRow = oldSize * stride;
@@ -388,8 +361,6 @@ void GlyphAtlas::resizePage(Page& page, int newSize, int stride)
 
     page.pixels = std::move(resized);
 
-    // The texture object is the wrong size now; drop it so the next commit
-    // makes a new one.
     page.texture.reset();
     page.needsFullUpload = true;
     page.clearDirty();
@@ -442,9 +413,6 @@ void GlyphAtlas::uploadPage(Page& page, GPU::TextureFormat format, int stride)
     if (!page.dirty)
         return;
 
-    // Only the changed rows, and only the changed span of each — the whole
-    // reason Texture::update takes a region. A new glyph costs its own area
-    // rather than the entire atlas.
     const auto x = page.dirtyLeft;
     const auto y = page.dirtyTop;
     const auto width = page.dirtyRight - page.dirtyLeft;

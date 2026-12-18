@@ -6,8 +6,6 @@
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Graphics/Image/ImageOps.h>
 
-// d2d1.h first: DWRITE_COLOR_F is an alias for the D2D colour struct, and
-// dwrite_3.h only picks up the C++ spelling when D2D's headers came before it.
 #include <d2d1.h>
 #include <dwrite_3.h>
 #include <wrl/client.h>
@@ -17,43 +15,15 @@
 #include <map>
 #include <string>
 
-// DirectWrite rasterizer and shaper, the Windows counterpart to
-// GlyphRasterizer-Apple.mm.
-//
-// Shaping goes through IDWriteTextLayout with a renderer that collects the
-// glyph runs instead of drawing them: the layout kerns, ligates, places marks
-// and falls back to other faces for what the family lacks, and DrawGlyphRun
-// hands back each run's face, glyph ids, advances, offsets and cluster map.
-//
-// Rasterizing goes through IDWriteGlyphRunAnalysis rather than through Direct2D:
-// the analysis hands back a coverage texture straight out of DirectWrite, which
-// is exactly what the atlas stores, and it needs no device, no render target and
-// no window. That is what lets this run in a headless test as happily as in a
-// frame.
-//
-// The texture type names bytes per pixel, not whether antialiasing happened —
-// which reads exactly backwards. DWRITE_TEXTURE_ALIASED_1x1 is one byte per
-// pixel and is what grayscale antialiasing fills, at full coverage resolution;
-// DWRITE_TEXTURE_CLEARTYPE_3x1 is the three-byte subpixel layout and reports
-// *empty bounds* under grayscale. Aliasing is chosen by the rendering mode
-// (DWRITE_RENDERING_MODE_ALIASED), never by the texture type.
-
 namespace eacp::Text
 {
 namespace
 {
 using Microsoft::WRL::ComPtr;
 
-// Grayscale, never ClearType. The atlas stores coverage and the colour arrives
-// at draw time, so subpixel antialiasing would bake one particular text colour
-// into every cached glyph. The matching texture is the one-byte-per-pixel one,
-// which is already the mask layout the atlas wants.
 constexpr auto antialiasMode = DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE;
 constexpr auto textureType = DWRITE_TEXTURE_ALIASED_1x1;
 
-// Shared, so this is the same underlying factory the Graphics module creates —
-// eacp-text deliberately does not reach into eacp-graphics for it, and with
-// DWRITE_FACTORY_TYPE_SHARED it does not need to.
 IDWriteFactory2* dwriteFactory()
 {
     static auto instance = []
@@ -70,7 +40,6 @@ IDWriteFactory2* dwriteFactory()
     return instance.Get();
 }
 
-// DirectWrite's weights are CSS's numbers, so the class is the enum.
 DWRITE_FONT_WEIGHT weightFor(const FontVariant& variant)
 {
     return static_cast<DWRITE_FONT_WEIGHT>(weightClass(variant.weight));
@@ -81,20 +50,8 @@ DWRITE_FONT_STYLE slantFor(const FontVariant& variant)
     return variant.italic ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL;
 }
 
-// What CSS's oblique is on the slnt axis, which counts degrees anticlockwise
-// from upright and so runs negative for the way a Latin italic leans.
 constexpr float obliqueSlant = -14.f;
 
-// The axis values a variant asks of a face, and the simulations they make
-// unnecessary. Only ever what matching a face could not supply: the weight
-// when the family had no face at it, and the slant when it had no italic one,
-// so a family cut into faces and a face matched exactly ask nothing.
-//
-// A variable face is the one case matching cannot answer. The collection files
-// one file under one family, so GetFirstMatchingFont has no bolder sibling to
-// return and answers every weight with the same face; the weight has to be
-// asked of the axis instead. The CoreText side does the same — see
-// GlyphRasterizer-Apple.mm's axisSettingsFor.
 struct AxisRequest
 {
     Vector<DWRITE_FONT_AXIS_VALUE> values;
@@ -161,9 +118,6 @@ AxisRequest axisRequestFor(IDWriteFontResource* resource,
     return request;
 }
 
-// The axis values a face was built at. A layout names a family and a weight,
-// which finds a face and not a point on an axis, so a variable face has to be
-// shaped at the same values the glyphs are rasterized from.
 Vector<DWRITE_FONT_AXIS_VALUE> axisValuesOf(IDWriteFontFace* face)
 {
     auto values = Vector<DWRITE_FONT_AXIS_VALUE> {};
@@ -183,8 +137,6 @@ Vector<DWRITE_FONT_AXIS_VALUE> axisValuesOf(IDWriteFontFace* face)
     return values;
 }
 
-// One glyph run the layout would have drawn, kept instead: the face and
-// size it shaped in, and the glyphs with where they went.
 struct CollectedRun
 {
     ComPtr<IDWriteFontFace> face;
@@ -194,16 +146,11 @@ struct CollectedRun
     Vector<float> advances;
     Vector<DWRITE_GLYPH_OFFSET> offsets;
 
-    // The first text position (in UTF-16 units of the whole string) each
-    // glyph came from, inverted from the run's cluster map.
+    // In UTF-16 units of the whole string.
     Vector<UINT32> firstPosition;
 };
 
-// Whether two faces are the same font: the same files at the same index with
-// the same simulations. The layout hands out face objects of its own, so a
-// pointer comparison would number the requested face as a fallback. The
-// simulations `ignored` names are not compared: a layout asked for an italic
-// leans the face itself, which a face withholding that lean is still.
+// Same files, index and simulations, apart from those in `ignored`.
 bool sameFontFace(IDWriteFontFace* a,
                   IDWriteFontFace* b,
                   int ignored = DWRITE_FONT_SIMULATIONS_NONE)
@@ -251,9 +198,7 @@ bool sameFontFace(IDWriteFontFace* a,
     return filesOf(a) == filesOf(b);
 }
 
-// The renderer IDWriteTextLayout::Draw calls back into. It lives on the
-// stack for one Draw and never outlives it, so the reference counting is
-// deliberately inert.
+// Lives on the stack for one Draw; its reference counting is inert.
 class RunCollector final : public IDWriteTextRenderer
 {
 public:
@@ -276,8 +221,6 @@ public:
     ULONG STDMETHODCALLTYPE AddRef() noexcept override { return 1; }
     ULONG STDMETHODCALLTYPE Release() noexcept override { return 1; }
 
-    // Positions are wanted as the shaper placed them, unsnapped: the atlas lays
-    // text out in a continuous space, as CoreText does.
     HRESULT STDMETHODCALLTYPE
         IsPixelSnappingDisabled(void*, BOOL* isDisabled) noexcept override
     {
@@ -340,8 +283,6 @@ public:
                                  description->textPosition + position);
             }
 
-        // A glyph the cluster map never names - a mark folded into its base's
-        // cluster - takes the position of the glyph before it.
         auto last = description != nullptr ? description->textPosition : UINT32 {};
 
         for (auto& position: run.firstPosition)
@@ -384,8 +325,6 @@ public:
     }
 };
 
-// One layer of a colour glyph, already measured. COLR fonts describe an emoji
-// as a stack of monochrome glyphs each painted in its own palette colour.
 struct ColorLayer
 {
     ComPtr<IDWriteGlyphRunAnalysis> analysis;
@@ -404,9 +343,6 @@ struct GlyphRasterizer::Native
         if (factory == nullptr)
             return;
 
-        // The collection shared with eacp-graphics (FontRegistry-Windows.cpp):
-        // system fonts plus everything registerMemoryFont added, so the
-        // rasterizer and the Graphics text sites resolve the same faces.
         collection = Graphics::getFontCollection();
 
         if (!collection)
@@ -420,15 +356,8 @@ struct GlyphRasterizer::Native
         valid = faceFor({}) != nullptr;
     }
 
-    // Nothing on Windows is called Menlo or SF Mono. Rather than refuse to draw,
-    // substitute the way CoreText does for an unknown name — a face that exists
-    // beats no text at all, and callers wanting a specific one ask for a family
-    // the platform ships.
     std::wstring resolveFamily() const
     {
-        // The shared resolver accepts family, PostScript and full names — the
-        // CoreText matching rules, so the one name callers ship works on both
-        // platforms.
         if (auto resolved =
                 Graphics::resolveFontFamilyName(Strings::widen(request.family));
             !resolved.empty())
@@ -447,7 +376,8 @@ struct GlyphRasterizer::Native
         auto exists = BOOL {};
 
         return collection
-               && SUCCEEDED(collection->FindFamilyName(name.c_str(), &index, &exists))
+               && SUCCEEDED(
+                   collection->FindFamilyName(name.c_str(), &index, &exists))
                && exists;
     }
 
@@ -456,10 +386,6 @@ struct GlyphRasterizer::Native
         auto index = UINT32 {};
         auto exists = BOOL {};
 
-        // A rasterizer that resolved nothing (no collection, no family) still
-        // gets asked for faces: metrics, shape and rasterize all come through
-        // here whether or not isValid(). It answers no face, which they treat
-        // as nothing to measure or draw.
         if (!collection || family.empty())
             return {};
 
@@ -498,11 +424,6 @@ struct GlyphRasterizer::Native
         return simulated;
     }
 
-    // The face moved along its own variation axes to the weight and slant the
-    // family had no face for, with only the simulations the axes did not
-    // supply. Nothing when the face does not vary, when nothing has to be
-    // asked of it, or when the interfaces are not there — the caller then
-    // falls back on the simulations alone, which is what it did before.
     static ComPtr<IDWriteFontFace>
         alongItsOwnAxes(const ComPtr<IDWriteFontFace>& face,
                         IDWriteFont* matched,
@@ -536,10 +457,6 @@ struct GlyphRasterizer::Native
         return varied;
     }
 
-    // GetFirstMatchingFont returns the nearest face rather than failing, so a
-    // family shipping only Regular answers a bold request with Regular. Ask
-    // DirectWrite to synthesize whatever the family does not have, which is what
-    // CTFontCreateCopyWithSymbolicTraits does on the Apple side.
     static DWRITE_FONT_SIMULATIONS missingTraits(IDWriteFont* font,
                                                  const FontVariant& variant)
     {
@@ -556,9 +473,8 @@ struct GlyphRasterizer::Native
         return static_cast<DWRITE_FONT_SIMULATIONS>(simulations);
     }
 
-    // A face matching handed back already leaning, which is what an italic
-    // whose synthesis is withheld must not be.
-    static ComPtr<IDWriteFontFace> withoutOblique(const ComPtr<IDWriteFontFace>& face)
+    static ComPtr<IDWriteFontFace>
+        withoutOblique(const ComPtr<IDWriteFontFace>& face)
     {
         const auto simulations = face->GetSimulations();
 
@@ -579,10 +495,8 @@ struct GlyphRasterizer::Native
         return rebuiltWith(face, simulations);
     }
 
-    // The same face file and index built afresh with exactly these
-    // simulations, or the face as it was when it cannot be.
-    static ComPtr<IDWriteFontFace>
-        rebuiltWith(IDWriteFontFace* face, DWRITE_FONT_SIMULATIONS simulations)
+    static ComPtr<IDWriteFontFace> rebuiltWith(IDWriteFontFace* face,
+                                               DWRITE_FONT_SIMULATIONS simulations)
     {
         auto fileCount = UINT32 {};
 
@@ -594,8 +508,7 @@ struct GlyphRasterizer::Native
         if (FAILED(face->GetFiles(&fileCount, raw.data())))
             return face;
 
-        // GetFiles hands back references the caller owns; adopt them so they are
-        // released however this returns.
+        // GetFiles hands back references the caller owns.
         auto owned = Vector<ComPtr<IDWriteFontFile>>((int) fileCount);
 
         for (auto index = UINT32 {}; index < fileCount; ++index)
@@ -613,8 +526,6 @@ struct GlyphRasterizer::Native
         return derived ? derived : ComPtr<IDWriteFontFace>(face);
     }
 
-    // The face for a variant, built on first ask: the family's nearest by
-    // DirectWrite's matching, with what it lacks simulated.
     IDWriteFontFace* faceFor(const FontVariant& variant) const
     {
         const auto key = faceKeyOf(variant);
@@ -647,13 +558,8 @@ struct GlyphRasterizer::Native
         result.ascent = fontMetrics.ascent * perUnit;
         result.descent = fontMetrics.descent * perUnit;
 
-        // lineGap is signed in DirectWrite and a few faces report it negative.
-        // CoreText never returns negative leading and the atlas adds it straight
-        // into line height, so clamp rather than let lines overlap.
         result.leading = std::max(0.f, fontMetrics.lineGap * perUnit);
 
-        // 'M' is the conventional width probe; on a monospace face every glyph
-        // shares this advance, and on a proportional one it is only a hint.
         const auto reference = UINT32 {'M'};
         auto glyph = UINT16 {};
 
@@ -673,23 +579,16 @@ struct GlyphRasterizer::Native
         if (FAILED(face->GetDesignGlyphMetrics(&glyph, 1, &glyphMetrics, FALSE)))
             return 0.f;
 
-        // Design metrics, not the hinted ones the analysis would produce: the
-        // atlas lays text out in a continuous space, and CoreText reports
-        // unhinted advances too, so this keeps the two platforms in step.
         return glyphMetrics.advanceWidth * emSize
                / static_cast<float>(fontMetrics.designUnitsPerEm);
     }
 
-    // A face the layout reached for that is not the one asked for, at the
-    // size the layout drew it: the fallback's em can differ from the base's.
     struct FallbackFace
     {
         ComPtr<IDWriteFontFace> face;
         float emSize = 0.f;
     };
 
-    // The number a run's face shapes under: 0 for the face asked for, else
-    // the fallback's place in the table, added the first time it is met.
     int fontIndexOf(IDWriteFontFace* face,
                     float emSize,
                     IDWriteFontFace* requested,
@@ -835,9 +734,6 @@ struct GlyphRasterizer::Native
         run.glyphAdvances = &advance;
         run.glyphOffsets = &offset;
 
-        // DirectWrite's coverage does not follow the text's lightness the way
-        // CoreGraphics's does, so the request's lightText has nothing to say
-        // here.
         if (!drawColorGlyph(run, result))
             drawMask(run, result, requestToUse.subpixelX);
 
@@ -878,20 +774,14 @@ struct GlyphRasterizer::Native
                   GlyphBitmap& bitmap,
                   float subpixelX) const
     {
-        // The baseline origin carries the subpixel offset: the texture bounds
-        // come back relative to the whole pixel, which is the bearing the atlas
-        // wants, and DirectWrite draws the outline the fraction to the right.
         auto analysis = analyse(run, std::clamp(subpixelX, 0.f, 1.f), 0.f);
         auto bounds = RECT {};
 
-        // An empty box is a space: valid, advances the pen, draws nothing.
         if (!analysis || !measure(analysis.Get(), bounds))
             return;
 
         takeBounds(bounds, bitmap);
 
-        // One byte of coverage per pixel is already the mask format, so the
-        // texture is filled straight into the bitmap with nothing in between.
         bitmap.pixels.resize(bitmap.width * bitmap.height);
 
         if (FAILED(analysis->CreateAlphaTexture(
@@ -912,13 +802,10 @@ struct GlyphRasterizer::Native
         bitmap.height = bounds.bottom - bounds.top;
         bitmap.bearingX = static_cast<float>(bounds.left);
 
-        // DirectWrite measures the texture box downwards from the baseline;
-        // GlyphBitmap measures its top edge upwards from it.
         bitmap.bearingY = static_cast<float>(-bounds.top);
     }
 
-    // Returns false for the overwhelmingly common case of a glyph that is not
-    // from a COLR font, which then takes the mask path.
+    // False for a glyph not from a COLR font.
     bool drawColorGlyph(const DWRITE_GLYPH_RUN& run, GlyphBitmap& bitmap) const
     {
         auto* factory = dwriteFactory();
@@ -942,7 +829,6 @@ struct GlyphRasterizer::Native
 
         const auto collected = collectLayers(layers.Get());
 
-        // A colour font's blank glyph is still a colour glyph.
         if (!collected.empty())
             compositeLayers(collected, bitmap);
 
@@ -966,9 +852,7 @@ struct GlyphRasterizer::Native
             entry.analysis = analyse(
                 layer->glyphRun, layer->baselineOriginX, layer->baselineOriginY);
 
-            // A palette index of 0xffff means "paint this layer in the text
-            // colour". Colour glyphs are drawn untinted, so white is the only
-            // colour that leaves the result unchanged.
+            // Palette index 0xffff paints the layer in the text colour.
             entry.color = layer->paletteIndex == 0xffff
                               ? DWRITE_COLOR_F {1.f, 1.f, 1.f, 1.f}
                               : layer->runColor;
@@ -997,8 +881,6 @@ struct GlyphRasterizer::Native
 
         const auto pixelCount = bitmap.width * bitmap.height;
 
-        // Composited premultiplied, where 'over' is a plain lerp, then converted
-        // to the straight alpha the atlas stores. Layers arrive bottom first.
         auto accumulated = Vector<float>(pixelCount * 4);
 
         for (const auto& layer: layers)
@@ -1135,9 +1017,6 @@ std::optional<RegisteredFont> registerMemoryFont(const void* data, int size)
     if (data == nullptr || size <= 0)
         return std::nullopt;
 
-    // Registration lives in eacp-graphics so its text sites (Font,
-    // TextMetrics) see the face too — the same process-wide visibility
-    // CTFontManagerRegisterGraphicsFont gives the Apple side.
     const auto names = Graphics::registerMemoryFontData(data, size);
 
     if (!names)

@@ -16,11 +16,6 @@
 #include <string>
 #include <unordered_map>
 
-// Shaping is per code point, so there is no kerning, ligature or complex-script
-// shaping, and the bitmap is ALPHA_8, so colour glyphs come out as masks.
-// Android reports no names or axes for a memory font, so registerMemoryFont
-// reads them from the face's own name and fvar tables.
-
 namespace eacp::Text
 {
 namespace
@@ -164,8 +159,6 @@ struct AndroidGraphics
 constexpr jint paintAntiAliasFlag = 0x01;
 constexpr jint paintSubpixelTextFlag = 0x80;
 
-// Grayscale coverage at fractional positions and advances, which is what the
-// atlas's phases need.
 constexpr jint paintFlags = paintAntiAliasFlag | paintSubpixelTextFlag;
 
 // Families a caller asks for meaning "the fixed-pitch face": the other
@@ -221,11 +214,6 @@ struct VariantKeyHash
     }
 };
 
-// Android hints every advance to a whole pixel at the size it measures at, so a
-// line measured at the size being rasterized is a different width in points at
-// every scale, and text that fits at one wraps at another. Layout is measured
-// at this size instead and scaled to the one asked for, where a pixel of
-// rounding is a fraction of a percent of an em.
 constexpr auto layoutPixelSize = 1024.f;
 
 struct AndroidVariant
@@ -347,8 +335,6 @@ std::string
     return result;
 }
 
-// Windows Unicode US English first, which is what CoreText, DirectWrite and
-// FreeType report.
 int nameRecordRank(std::uint16_t platform,
                    std::uint16_t encoding,
                    std::uint16_t language)
@@ -689,8 +675,6 @@ struct GlyphRasterizer::Native
         if (Jni::failed(env) || typeface == nullptr)
             typeface = java->defaultTypeface;
 
-        // Typeface.create hands back the default face for a name it does not
-        // know, which is the substitute to report.
         auto isDefault = env->CallBooleanMethod(
             typeface, java->typefaceEquals, java->defaultTypeface);
         auto substituted =
@@ -920,8 +904,6 @@ struct GlyphRasterizer::Native
         if (boundsRight <= boundsLeft || boundsBottom <= boundsTop)
             return result;
 
-        // A pixel of room each way for the antialiased edge the integer bounds
-        // leave out, and one more on the right for the subpixel shift.
         const auto left = boundsLeft - 1;
         const auto top = boundsTop - 1;
         const auto width = boundsRight + 2 - left;

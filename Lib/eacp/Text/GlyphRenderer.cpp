@@ -5,17 +5,12 @@
 #include <eacp/GPUWidgets/View/ClipCoverage.h>
 #include <eacp/GPU/Pipeline/RenderPipeline.h>
 
-// No EACP_SHADER_VALUE declarations here: every field the shader reads is a
-// plain float[N], which the EDSL already maps to FloatN. The macro is only
-// needed for structs with named components (a Vec2 with .x and .y).
-
 namespace eacp::Text
 {
 using namespace eacp::GPU;
 
 namespace
 {
-// A unit-quad corner, each component 0 or 1, mapped onto each glyph's rect.
 struct GlyphQuadCorner
 {
     float corner[2];
@@ -31,27 +26,13 @@ constexpr GlyphQuadCorner unitQuad[] = {
 };
 } // namespace
 
-// One shader body for both atlases, with the coverage handling switched at
-// build time: a mask supplies alpha from its single channel, a colour glyph
-// carries its own RGBA.
-//
-// And with the clip switched the same way: a clipped program carries the clip's
-// uniforms and the coverage atlas besides, an unclipped one is the program this
-// renderer always had, so text that is never clipped pays nothing for it.
 struct GlyphRenderer::Program final : ShaderProgram
 {
     Program(bool coloredToUse, bool clippedToUse)
         : colored(coloredToUse)
         , clipped(clippedToUse)
     {
-        // Linear so a glyph drawn at a fractional position or a non-integer
-        // zoom resamples smoothly rather than shimmering. Declared here rather
-        // than on the atlas texture because the shader is what decides how it
-        // samples - see GPU::TextureSampling.
         atlas.sampling = {TextureFilter::Linear, TextureAddressMode::Clamp};
-
-        // Nearest, as every reader of a coverage atlas samples it: a mask is
-        // read at the size it was rasterized.
         clipAtlas.sampling = {TextureFilter::Nearest, TextureAddressMode::Clamp};
         compile();
     }
@@ -63,51 +44,31 @@ struct GlyphRenderer::Program final : ShaderProgram
         auto source = instanceInput(&GlyphInstance::source, 1);
         auto color = instanceInput(&GlyphInstance::color, 1);
 
-        // Unit corner -> destination rect, in logical points.
         auto position = float2(rect.x() + corner.x() * rect.z(),
                                rect.y() + corner.y() * rect.w());
 
-        // Points -> clip space. Y is flipped because the geometry is authored
-        // y-down, matching Graphics::Rect and every layout calculation above.
         auto clipX = position.x() / screenSize.x() * 2.0f - 1.0f;
         auto clipY = 1.0f - position.y() / screenSize.y() * 2.0f;
 
         setPosition(float4(clipX, clipY, 0.0f, 1.0f));
 
-        // Texel rect -> normalised UV.
         auto uv = float2((source.x() + corner.x() * source.z()) / atlasSize.x(),
                          (source.y() + corner.y() * source.w()) / atlasSize.y());
 
         auto sampled = sample(atlas, varying(uv));
         auto tint = varying(color);
 
-        // The colour glyph's alpha or the mask's coverage, before the clip. Only
-        // the chosen arm is built: this is C++ choosing which graph to make.
         auto alpha = colored ? sampled.w() * tint.w() : tint.w() * sampled.x();
 
         if (clipped)
             alpha = alpha * clip.coverage(varying(position), clipAtlas);
 
         if (colored)
-        {
-            // A colour glyph carries its own colour; the instance colour only
-            // supplies alpha, so a faded emoji is still possible.
             setFragment(float4(sampled.x(), sampled.y(), sampled.z(), alpha));
-        }
         else
-        {
-            // The whole reason this shader exists. An R8Unorm sample arrives as
-            // (coverage, 0, 0, 1): the coverage is in red and the alpha is a
-            // meaningless 1. Multiplying that by a tint — which is what a
-            // general sprite shader does — yields opaque red. Coverage has to
-            // become *alpha* instead, leaving the colour untouched.
             setFragment(float4(tint.x(), tint.y(), tint.z(), alpha));
-        }
     }
 
-    // By hand rather than EACP_SHADER, because what a program declares depends
-    // on whether it is clipped: an unclipped one binds exactly what it always
-    // did.
     void reflectMembers(ShaderVisitor& visitor) override
     {
         EACP_GPU_FIELDS(visitor, screenSize, atlasSize)
@@ -247,31 +208,16 @@ void GlyphRenderer::drawQueue(RenderPass& pass,
 
 void GlyphRenderer::prepare(Program& program)
 {
-    // Blending is required: glyph coverage is an alpha ramp, and without it the
-    // antialiased edges punch holes in whatever is behind them.
-    //
-    // The mode that accumulates the destination's alpha rather than weighting
-    // the source's by itself, which is what a target something will composite
-    // through needs -- a string drawn into a texture, and then that texture
-    // faded, otherwise loses the coverage of every edge it has. On a window's
-    // own drawable, where the destination is opaque already, the two are the
-    // same picture.
     program.prepare(sampleCount,
                     false,
                     PrimitiveTopology::Triangles,
                     BlendMode::AlphaBlendOntoTransparent);
 
-    // The quad every glyph is instanced over never changes, so it is uploaded
-    // once here rather than per draw. Per draw it was a buffer built and thrown
-    // away for six vertices that were already on the GPU - cheap on Metal, and
-    // two committed resources and a queue submission on D3D12.
     program.setVertices(unitQuad);
 }
 
 void GlyphRenderer::prepareClipped()
 {
-    // Built the first time a clip arrives rather than with the renderer, so an
-    // interface that never clips its text never compiles them.
     if (clippedMaskProgram == nullptr)
     {
         clippedMaskProgram = makeOwned<Program>(false, true);

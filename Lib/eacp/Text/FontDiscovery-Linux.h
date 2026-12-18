@@ -14,19 +14,13 @@
 #include <optional>
 #include <string>
 
-// The FreeType rasterizer in GlyphRasterizer-Linux.cpp is shared by desktop
-// Linux and the web, and is told where faces are by one of two discoveries:
-// fontconfig on Linux (FontDiscovery-Linux.cpp) and the bundled-font registry
-// on the web (FontDiscovery-Web.cpp). Everything here is that seam.
 namespace eacp::Text::LinuxText
 {
 using LinuxFace = CPtr<FT_FaceRec_, FT_Done_Face>;
 
 constexpr int linuxNormalWidth = 100;
 
-// A face registered from memory. `data` is what FreeType reads, lazily, for
-// the life of the process: `bytes` when registerMemoryFont copied it, or
-// static data embedded in the program, which needs no copy.
+// `data` must live as long as the process: `bytes`, or static data.
 struct LinuxMemoryFont
 {
     Vector<std::uint8_t> bytes;
@@ -42,8 +36,7 @@ struct LinuxMemoryFont
     mutable LinuxFace coverage;
 };
 
-// One FT_Library and one discovery for the process. Neither FreeType nor
-// HarfBuzz's ft funcs are thread safe, so every call into them takes the mutex.
+// Every call into FreeType or HarfBuzz's ft funcs takes the mutex.
 struct LinuxFontSystem
 {
     LinuxFontSystem();
@@ -56,16 +49,12 @@ struct LinuxFontSystem
 
 LinuxFontSystem& fontSystem();
 
-// Fills in the names and style of a face whose data and size are set, and
-// files it unless a face of that PostScript name is there already. Takes the
-// system rather than asking fontSystem(), so the discovery can register while
-// the system is still being built.
+// font's data and size are set. Not filed again when its PostScript name is.
 std::optional<RegisteredFont>
     linuxAddMemoryFont(LinuxFontSystem& system,
                        std::unique_ptr<LinuxMemoryFont> font);
 
-// One face of a family: a file and its index for fontconfig's, a memory font
-// for a registered one.
+// A file and face index, or a memory font.
 struct LinuxFamilyFace
 {
     std::string file;

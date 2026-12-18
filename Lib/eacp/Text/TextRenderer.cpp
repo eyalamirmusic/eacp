@@ -52,9 +52,6 @@ void TextRenderer::rebuildIfNeeded()
     }
     else
     {
-        // Only the scale rebuilds anything now. A changed size is a face the
-        // atlas did not have, which the next request adds beside the others
-        // rather than in place of them.
         atlas->setScale(deviceScale);
     }
 
@@ -105,9 +102,6 @@ FontMetrics TextRenderer::metrics()
 
 FontMetrics TextRenderer::metrics(const Font& font)
 {
-    // The face first, in its own statement: resolving it is what builds the
-    // atlas, so reading the pointer in the same expression would read it before
-    // there was one.
     const auto face = faceFor(font);
 
     return atlas->metrics(font.style, face);
@@ -141,10 +135,6 @@ float TextRenderer::layout(std::string_view text,
     if (!emit && spacing == 0.f)
         return shaped.advance;
 
-    // The letter spacing, added after shaping and only where one cluster ends
-    // and the next begins: a ligature, or a base and its marks, are one
-    // cluster and keep the shaper's positions inside it. Nothing follows the
-    // last cluster, so n clusters grow by n - 1 spacings.
     auto tracking = 0.f;
     auto previousCluster = -1;
 
@@ -169,10 +159,6 @@ float TextRenderer::layout(std::string_view text,
             continue;
         }
 
-        // Where the glyph lands give or take the snap, which is decided when
-        // it is drawn and the pen is final. The slot's src is in atlas texels
-        // but its offset and the pen are already in points, so only the size
-        // needs dividing by the scale.
         auto destination = Graphics::Rect {glyphPen.x + glyph.offset.x,
                                            glyphPen.y + glyph.offset.y,
                                            glyph.src.w / builtAtScale,
@@ -191,13 +177,11 @@ float TextRenderer::layout(std::string_view text,
 
 namespace
 {
-// Whether text in this colour is light on a dark ground, for the rasterizer
-// to thicken it the way the platform does. CoreGraphics steps up the
-// thickening from mid grey and again from three quarters; one threshold
-// between those two steps leaves either side within a few percent of it.
+constexpr float lightTextMinLuminance = 0.7f;
+
 bool isLightText(const Graphics::Color& colour)
 {
-    return colour.luminance() >= 0.7f;
+    return colour.luminance() >= lightTextMinLuminance;
 }
 } // namespace
 
@@ -229,9 +213,6 @@ void TextRenderer::queueGlyph(Graphics::Point pen,
     if (!slot.valid || slot.empty)
         return;
 
-    // The pixel the pen snapped to, back in points, plus the slot's offset,
-    // which is whole pixels over the same scale: every texel lands on a pixel
-    // of its own, and the linear sampler has nothing to blend.
     const auto destination =
         Graphics::Rect {(float) snapped.x / builtAtScale + slot.offset.x,
                         (float) snapped.y / builtAtScale + slot.offset.y,
@@ -268,9 +249,6 @@ float TextRenderer::layoutInto(Vector<PlacedGlyph>& into,
                                Graphics::Point baselineLeft,
                                const Font& font)
 {
-    // No begin() here, unlike draw(): nothing is being queued, so there is no
-    // queue to have started. A recorded layout is legal outside a frame
-    // entirely, which is what lets a component be painted with no pass open.
     return layout(text, baselineLeft, Graphics::Color::white(), font, true, &into);
 }
 
@@ -308,8 +286,6 @@ void TextRenderer::flush(GPU::RenderPass& pass)
     if (!glyphs.has_value() || atlas == nullptr)
         return;
 
-    // Everything the frame asked for has been rasterized by now; upload it
-    // before the pass samples the atlas.
     atlas->commit();
 
     if (clipAtlas != nullptr)

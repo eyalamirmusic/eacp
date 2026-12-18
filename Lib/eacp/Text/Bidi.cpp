@@ -55,17 +55,13 @@ struct DirectionalStatus
     bool isolate = false;
 };
 
-// One bracket pair BD16 found, by position within the isolating run sequence
-// rather than within the paragraph, so N0's scans are plain index walks.
+// Positions within the isolating run sequence.
 struct BracketRange
 {
     int opening = 0;
     int closing = 0;
 };
 
-// The paragraph as the algorithm works on it: the codepoints, the types they
-// started with, the types the rules keep rewriting, the levels, and BD9's
-// isolate matching.
 struct Paragraph
 {
     Vector<char32_t> text;
@@ -74,8 +70,7 @@ struct Paragraph
     Vector<int> levels;
     Vector<std::uint8_t> removed;
 
-    // For an isolate initiator, where its matching PDI is, or size() when it
-    // has none; for a PDI, which initiator matched it, or -1.
+    // size() for an unmatched initiator, -1 for an unmatched PDI.
     Vector<int> matchingPdi;
     Vector<int> matchingInitiator;
 
@@ -346,8 +341,6 @@ Vector<RunSequence> isolatingRunSequences(const Paragraph& paragraph)
 
     for (auto run = 0; run < runs.size(); ++run)
     {
-        // A run opening with a PDI that matched an initiator continues that
-        // initiator's sequence rather than starting one.
         const auto first = runs[run].front();
 
         if (paragraph.original[first] == PDI
@@ -391,8 +384,6 @@ Vector<RunSequence> isolatingRunSequences(const Paragraph& paragraph)
 
         auto after = paragraph.paragraphLevel;
 
-        // An isolate initiator with no matching PDI ends its sequence at the
-        // paragraph, whatever follows it in the text.
         const auto danglingIsolate =
             isIsolateInitiator(paragraph.original[last])
             && paragraph.matchingPdi[last] >= paragraph.size();
@@ -535,8 +526,6 @@ Vector<BracketRange> bracketPairsOf(const Paragraph& paragraph,
 
         if (bracket->type == BidiBracketType::Open)
         {
-            // A sequence with more than 63 open brackets stops being
-            // examined, rather than reporting the pairs it found so far.
             if (stack.size() == maxBracketPairs)
                 return {};
 
@@ -565,8 +554,7 @@ Vector<BracketRange> bracketPairsOf(const Paragraph& paragraph,
     return pairs;
 }
 
-// N0's second half: the marks that followed a bracket before W1 rewrote them
-// follow it again once the bracket has taken a direction.
+// N0, for the marks W1 rewrote after a bracket.
 void carryBracketTypeToMarks(Paragraph& paragraph,
                              const RunSequence& sequence,
                              int position,
@@ -612,8 +600,6 @@ void resolveBracketPairs(Paragraph& paragraph, const RunSequence& sequence)
 
         if (!foundEmbedding)
         {
-            // Only the opposite direction inside: the text before the pair
-            // decides whether that is what the brackets take.
             auto before = sequence.sos;
 
             for (auto position = pair.opening - 1; position >= 0; --position)
@@ -666,8 +652,6 @@ void resolveNeutralTypes(Paragraph& paragraph, const RunSequence& sequence)
         const auto after =
             end < count ? strongDirectionOf(types[at[end]]) : sequence.eos;
 
-        // N1 when the surroundings agree, N2 - the embedding direction -
-        // when they do not.
         const auto resolved = before == after ? before : embedding;
 
         for (auto index = position; index < end; ++index)
@@ -699,9 +683,7 @@ void resolveImplicitLevels(Paragraph& paragraph, const RunSequence& sequence)
     }
 }
 
-// L1, on the types the paragraph started with: separators and the run of
-// whitespace before them - or before the end of the line - go back to the
-// paragraph level, so a trailing space in Hebrew sits where the eye expects.
+// L1.
 void resetSeparatorLevels(Paragraph& paragraph)
 {
     auto runStart = 0;
@@ -776,8 +758,7 @@ Paragraph analyse(Span<const char32_t> text, BidiBaseDirection base)
     return paragraph;
 }
 
-// L2, over anything indexed by level: reverse every stretch at or above each
-// level from the highest down to the lowest odd one.
+// L2.
 template <typename LevelOf>
 void reverseByLevel(Vector<int>& order, LevelOf levelOf)
 {
@@ -903,8 +884,6 @@ Vector<BidiRun> bidiRuns(std::string_view text, BidiBaseDirection base)
     const auto paragraph = analyse(codepoints, base);
     auto levels = Vector<int>(paragraph.size());
 
-    // A codepoint X9 removed still occupies bytes the shaper must be handed,
-    // so it joins the run before it rather than becoming a run of its own.
     auto carried = paragraph.paragraphLevel;
 
     for (auto at = 0; at < paragraph.size(); ++at)
