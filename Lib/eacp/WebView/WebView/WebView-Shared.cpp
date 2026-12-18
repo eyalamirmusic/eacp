@@ -32,8 +32,6 @@ WebView::SnapshotCallback
         deliver(std::move(pngBytes), error);
     };
 
-    // The deadline rides the run loop rather than a thread of its own, and a
-    // platform answer that beat it simply makes this a no-op when it lands.
     Threads::callAfter(deadline, [once] { once({}, "snapshot timed out"); });
 
     return once;
@@ -66,12 +64,10 @@ void WebView::captureAsyncContent(float, std::function<void(Image)> done)
 
 std::string mimeForPath(std::string_view path)
 {
-    // Match on a lowercased copy so MyClip.WAV maps the same as .wav.
     auto lower = Strings::toLower(path);
 
     auto endsWith = [&](std::string_view ext) { return lower.ends_with(ext); };
 
-    // Text / web
     if (endsWith(".html"))
         return "text/html; charset=utf-8";
     if (endsWith(".js") || endsWith(".mjs") || endsWith(".cjs"))
@@ -83,7 +79,6 @@ std::string mimeForPath(std::string_view path)
     if (endsWith(".wasm"))
         return "application/wasm";
 
-    // Images
     if (endsWith(".svg"))
         return "image/svg+xml";
     if (endsWith(".png"))
@@ -95,11 +90,9 @@ std::string mimeForPath(std::string_view path)
     if (endsWith(".webp"))
         return "image/webp";
 
-    // Fonts
     if (endsWith(".woff2"))
         return "font/woff2";
 
-    // Audio
     if (endsWith(".mp3"))
         return "audio/mpeg";
     if (endsWith(".wav"))
@@ -132,10 +125,6 @@ std::string pathFromURL(std::string_view url, std::string_view indexFile)
 
     auto path = url.substr(afterHost + 1);
 
-    // WebKit hands custom-scheme handlers the full URL including any fragment
-    // (it only strips fragments for standard schemes like http). A hash-routed
-    // SPA loads e.g. app://local/index.html#/route — strip the fragment so the
-    // resource key stays "index.html". Strip the query string the same way.
     auto fragment = path.find('#');
 
     if (fragment != std::string_view::npos)
@@ -174,21 +163,21 @@ ResolvedRange resolveRangeHeader(std::string_view headerValue, RangeSize size)
 
     auto spec = headerValue.substr(prefix.size());
 
-    // We serve a single range only; a comma marks a multi-range request.
     auto dash = spec.find('-');
+    auto isMultiRange = spec.find(',') != std::string_view::npos;
 
-    if (spec.find(',') != std::string_view::npos || dash == std::string_view::npos)
+    if (isMultiRange || dash == std::string_view::npos)
         return full;
 
-    // Any byte range over an empty resource is unsatisfiable.
     if (size == 0)
         return unsatisfiable;
 
     auto firstText = spec.substr(0, dash);
     auto lastText = spec.substr(dash + 1);
 
-    // Suffix form `bytes=-N`: the last N bytes.
-    if (firstText.empty())
+    auto isSuffixRange = firstText.empty();
+
+    if (isSuffixRange)
     {
         auto suffix = parseRangeSize(lastText);
 
@@ -244,8 +233,6 @@ StreamingResponsePlan planStreamingResponse(std::string_view rangeHeader,
     plan.statusCode = resource.statusCode;
 
     plan.headers.add({"Content-Type", resource.mimeType});
-    // WebView2 enforces cross-origin rules on our own custom scheme, so fetch()
-    // needs an explicit allow-origin header; kept here so both backends agree.
     plan.headers.add({"Access-Control-Allow-Origin", "*"});
     plan.headers.add({"Accept-Ranges", "bytes"});
 
@@ -292,11 +279,11 @@ std::string fileURLToPath(std::string_view url)
 
     auto decoded = Strings::percentDecode(rest.substr(slash));
 
-    // A Windows drive path arrives as "/C:/dir/file"; drop the leading slash
-    // so it parses as the native "C:/dir/file". POSIX paths ("/var/...") have
-    // no drive letter and are left untouched.
-    if (decoded.size() >= 3 && decoded[0] == '/'
-        && Strings::isAsciiLetter(decoded[1]) && decoded[2] == ':')
+    auto isSlashedDrivePath = decoded.size() >= 3 && decoded[0] == '/'
+                              && Strings::isAsciiLetter(decoded[1])
+                              && decoded[2] == ':';
+
+    if (isSlashedDrivePath)
         decoded.erase(0, 1);
 
     return decoded;
@@ -336,9 +323,6 @@ StreamingProvider
         if (pathStr.empty())
             return std::nullopt;
 
-        // Kept open behind a shared_ptr so the reader can pull chunks across
-        // many scheme-task callbacks, then closes when the last reader drops.
-        // File::isUnder canonicalises, so a raw path is fine here.
         auto file = std::make_shared<eacp::File>(pathStr);
 
         auto allowed =
@@ -422,12 +406,6 @@ WebView::WebView(Options options)
                             : embedded.scheme + "://" + embedded.host + "/"
                                   + embedded.indexFile;
 
-    // Headless test harnesses install user scripts and navigation
-    // callbacks AFTER construction (TestApp wires the agent script
-    // and AppDriver hook once the WebView already exists). Loading
-    // inline would race those — the first navigation could fire
-    // before the agent is registered. Defer to the next runloop
-    // tick so the harness finishes wiring before the load starts.
     if (Apps::getAppEnvironment().headless)
     {
         auto weak = std::weak_ptr<Native> {impl};
@@ -551,11 +529,6 @@ Threads::Async<std::string> WebView::callJS(const std::string& script)
 
     if constexpr (Platform::isWindows())
     {
-        // WebView2's ExecuteScript reports JS exceptions as a "null" result
-        // with HRESULT S_OK — there's no native error path, unlike WKWebView's
-        // NSError-on-throw. Wrap the user script in a try/catch IIFE that
-        // prefixes its return value with "OK"/"ER" so we can route failures
-        // into promise.reject() the way macOS callers already expect.
         auto wrapped = std::string {"(function() { try { var __r = eval("}
                        + jsStringLiteral(script)
                        + "); return 'OK' + (typeof __r === 'string' ? __r :"
