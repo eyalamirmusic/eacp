@@ -2,7 +2,6 @@
 
 #include "Device.h"
 
-#include "../Shader/DxcCompiler-Windows.h"
 #include "../Windows/D3D12Context.h"
 #include "../Windows/D3D12Types.h"
 
@@ -440,11 +439,11 @@ int Device::maxThreadgroupMemory() const
 // packed read uses - and are simply not faster than staging would be.
 // DXR tier 1.1 for inline RayQuery, and Shader Model 6.5 to compile it at,
 // which is DXC's alone: a program that traces still needs DXC enabled (see
-// "Ray queries" in the README). WARP reports what it reports.
+// "Ray queries" in the README). Not on WARP, whose ray queries are not trusted
+// (DriverQuirks::rayQueriesIgnoreTMin).
 bool Device::supportsRayQueries() const
 {
-    return isValid()
-           && Dxc::Detail::supportsRayQueries(getD3D12Shared().getDevice());
+    return isValid() && getD3D12Shared().supportsRayQueries();
 }
 
 bool Device::supportsHalfSimdMatrix() const

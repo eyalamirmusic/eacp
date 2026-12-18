@@ -22,8 +22,9 @@ namespace eacp::GPU::Dxc::Detail
 // D3D12_FEATURE_SHADER_MODEL, asked of the device alone: never loads DXC.
 bool supportsShaderModel6(ID3D12Device* device);
 
-// DXR tier 1.1 and Shader Model 6.5, which an inline RayQuery needs: what
-// Device::supportsRayQueries answers, asked of the device alone.
+// DXR tier 1.1 and Shader Model 6.5, which an inline RayQuery needs, asked of
+// the device alone. Device::supportsRayQueries also asks that its driver's
+// ray queries be trusted (D3D12Shared::supportsRayQueries).
 bool supportsRayQueries(ID3D12Device* device);
 
 // Null means FXC: DXC is disabled, could not be loaded, or the device has no

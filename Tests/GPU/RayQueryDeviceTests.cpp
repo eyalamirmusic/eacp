@@ -524,6 +524,62 @@ auto tEmptyScene = testOnEveryPath("RayQueryDevice/anEmptySceneMissesEveryRay") 
     }
 };
 
+// A top level rebuilt with no instances forgets the ones it held, and one
+// built empty refits to empty again.
+auto tRebuiltEmpty =
+    testOnEveryPath("RayQueryDevice/aSceneRebuiltEmptyMissesEveryRay") = []
+{
+    auto square = Square {};
+    auto scene = TopLevelAccelerationStructure {
+        Device::shared(), 2, AccelerationStructureUsage::Refittable};
+    AccelerationStructureInstance instances[] = {
+        {.transform = leftPlacement(), .geometry = &square.structure, .id = leftId},
+    };
+
+    auto kernel = TraceKernel {Trace::closest};
+    kernel.prepare();
+
+    auto rays = Vector<RayRecord> {downward(-3.5f, -0.5f), upward(-3.5f, -0.5f)};
+    auto before = traceAll(kernel,
+                           scene,
+                           rays,
+                           0xffu,
+                           0u,
+                           [&](CommandBuffer& commands)
+                           {
+                               commands.build(square.structure);
+                               commands.build(scene, instances);
+                           });
+
+    checkHit(before[0], {5.f, leftId, 0, 0.25f, 0.25f});
+
+    auto emptied =
+        traceAll(kernel,
+                 scene,
+                 rays,
+                 0xffu,
+                 0u,
+                 [&](CommandBuffer& commands) { commands.build(scene, {}); });
+
+    check(scene.isBuilt() && scene.size() == 0);
+
+    auto refitted =
+        traceAll(kernel,
+                 scene,
+                 rays,
+                 0xffu,
+                 0u,
+                 [&](CommandBuffer& commands) { commands.refit(scene, {}); });
+
+    check(scene.isBuilt() && scene.size() == 0);
+
+    for (auto index = 0; index < 2; ++index)
+    {
+        checkMiss(emptied[index]);
+        checkMiss(refitted[index]);
+    }
+};
+
 auto tMasks =
     testOnEveryPath("RayQueryDevice/aMaskSharingNoBitExcludesTheInstance") = []
 {

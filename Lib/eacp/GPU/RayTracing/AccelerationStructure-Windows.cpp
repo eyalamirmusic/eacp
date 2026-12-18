@@ -298,17 +298,17 @@ D3D12_GPU_VIRTUAL_ADDRESS takeScratch(CommandContext& commands, UINT64 bytes)
     return address;
 }
 
-void recordStructureBuild(
+bool recordStructureBuild(
     CommandContext& commands,
     ID3D12GraphicsCommandList4& list,
-    ID3D12Resource& result,
+    D3D12_GPU_VIRTUAL_ADDRESS destination,
     const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS& inputs,
     bool refit)
 {
     const auto info = prebuildInfo(commands.context->getDevice(), inputs);
 
     if (!info)
-        return;
+        return false;
 
     const auto scratch = takeScratch(commands,
                                      refit ? info->UpdateScratchDataSizeInBytes
@@ -318,12 +318,12 @@ void recordStructureBuild(
     {
         LOG("D3D12: no scratch memory for an acceleration structure build; "
             "build ignored");
-        return;
+        return false;
     }
 
     auto build = D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC {};
     build.Inputs = inputs;
-    build.DestAccelerationStructureData = result.GetGPUVirtualAddress();
+    build.DestAccelerationStructureData = destination;
     build.ScratchAccelerationStructureData = scratch;
 
     if (refit)
@@ -333,6 +333,7 @@ void recordStructureBuild(
     list.BuildRaytracingAccelerationStructure(&build, 0, nullptr);
     uavBarrier(&list);
     dispatchEmptyKernel(list);
+    return true;
 }
 
 // Object to world, from eacp's column-major Mat4 into DXR's row-major 3x4.
@@ -355,6 +356,103 @@ void writeInstance(D3D12_RAYTRACING_INSTANCE_DESC& desc,
     desc.AccelerationStructure = instance.geometry->gpuAddress();
 }
 
+// A top level is never built over zero instances: the WARP of the x64
+// windows-2025 runners crashed on one with an integer divide fault
+// (RayQueryDevice/anEmptySceneMissesEveryRay), and an instance of a null
+// bottom level in its place made WARP read address zero. An empty top level
+// holds instead one instance of mask zero, which no ray's mask shares, of a
+// one-triangle bottom level kept in the same buffer, after the top level: a
+// scene of the shape every driver already traces. Every build, refits
+// included, describes the same count, as a refit needs.
+int describedInstanceCount(int instanceCount)
+{
+    return std::max(instanceCount, 1);
+}
+
+constexpr float standInTriangle[] = {0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f, 0.f};
+
+D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS
+standInInputs(Vector<D3D12_RAYTRACING_GEOMETRY_DESC>& descs,
+              D3D12_GPU_VIRTUAL_ADDRESS vertices)
+{
+    auto desc = D3D12_RAYTRACING_GEOMETRY_DESC {};
+    desc.Type = D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES;
+    desc.Flags = D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE;
+    desc.Triangles.VertexFormat = DXGI_FORMAT_R32G32B32_FLOAT;
+    desc.Triangles.VertexCount = 3;
+    desc.Triangles.VertexBuffer.StartAddress = vertices;
+    desc.Triangles.VertexBuffer.StrideInBytes = 3 * sizeof(float);
+
+    descs.clear();
+    descs.add(desc);
+    return bottomLevelInputs(descs, AccelerationStructureUsage::Static, false);
+}
+
+// Where the stand-in starts in a top level's buffer: past the top level at its
+// capacity, the size the buffer was made for.
+std::optional<UINT64> standInOffset(
+    ID3D12Device* device,
+    const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS& topLevel)
+{
+    if (const auto info = prebuildInfo(device, topLevel))
+        return alignedSize(info->ResultDataMaxSizeInBytes);
+
+    return std::nullopt;
+}
+
+UINT64 standInBytes(ID3D12Device* device)
+{
+    auto descs = Vector<D3D12_RAYTRACING_GEOMETRY_DESC> {};
+
+    if (const auto info = prebuildInfo(device, standInInputs(descs, 0)))
+        return alignedSize(info->ResultDataMaxSizeInBytes);
+
+    return 0;
+}
+
+D3D12_RAYTRACING_INSTANCE_DESC standInInstance(D3D12_GPU_VIRTUAL_ADDRESS geometry)
+{
+    auto desc = D3D12_RAYTRACING_INSTANCE_DESC {};
+
+    for (auto axis = 0; axis < 3; ++axis)
+        desc.Transform[axis][axis] = 1.f;
+
+    desc.InstanceMask = 0;
+    desc.AccelerationStructure = geometry;
+    return desc;
+}
+
+// Builds the stand-in an empty top level holds, from vertices in the
+// recording's upload arena, and gives its address.
+std::optional<D3D12_GPU_VIRTUAL_ADDRESS>
+    recordStandIn(CommandContext& commands,
+                  ID3D12GraphicsCommandList4& list,
+                  const TopLevelAccelerationStructure& structure,
+                  ID3D12Resource& result)
+{
+    auto* device = commands.context->getDevice();
+    const auto offset = standInOffset(
+        device,
+        topLevelInputs(
+            std::max(structure.capacity(), 1), 0, structure.usage(), false));
+    auto vertices =
+        commands.context->allocateUpload(commands, sizeof(standInTriangle));
+
+    if (!offset || !vertices.isValid())
+        return std::nullopt;
+
+    std::memcpy(vertices.mapped, standInTriangle, sizeof(standInTriangle));
+
+    const auto address = result.GetGPUVirtualAddress() + *offset;
+    auto descs = Vector<D3D12_RAYTRACING_GEOMETRY_DESC> {};
+
+    if (!recordStructureBuild(
+            commands, list, address, standInInputs(descs, vertices.address), false))
+        return std::nullopt;
+
+    return address;
+}
+
 // The result buffer both structures own, and its deferred release: a recording
 // still open, or still on the GPU, may build or trace it.
 struct StructureStorage
@@ -374,10 +472,14 @@ struct StructureStorage
         context = &getD3D12Context(device);
         auto* d3dDevice = context->getDevice();
 
+        const auto topLevel =
+            inputs.Type == D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
+
         if (const auto info = prebuildInfo(d3dDevice, inputs))
             result = makeUnorderedBuffer(
                 d3dDevice,
-                info->ResultDataMaxSizeInBytes,
+                alignedSize(info->ResultDataMaxSizeInBytes)
+                    + (topLevel ? standInBytes(d3dDevice) : 0),
                 D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE);
     }
 
@@ -513,7 +615,7 @@ void recordBuild(void* recording,
     const auto descs = geometryDescsFor(structure.geometry());
     recordStructureBuild(*commands,
                          *list,
-                         *result,
+                         result->GetGPUVirtualAddress(),
                          bottomLevelInputs(descs, structure.usage(), refit),
                          refit);
     structure.markBuilt();
@@ -536,33 +638,40 @@ void recordBuild(void* recording,
         return;
 
     const auto count = (int) instances.size();
-    auto descs = UploadRange {};
+    const auto described = describedInstanceCount(count);
+    auto descs = commands->context->allocateUpload(
+        *commands, (std::size_t) described * sizeof(D3D12_RAYTRACING_INSTANCE_DESC));
 
-    if (count > 0)
+    if (!descs.isValid())
     {
-        descs = commands->context->allocateUpload(
-            *commands, instances.size() * sizeof(D3D12_RAYTRACING_INSTANCE_DESC));
+        LOG("D3D12: no upload memory for a top-level acceleration "
+            "structure's instances; build ignored");
+        return;
+    }
 
-        if (!descs.isValid())
-        {
-            LOG("D3D12: no upload memory for a top-level acceleration "
-                "structure's instances; build ignored");
+    for (auto index = 0; index < count; ++index)
+    {
+        auto desc = D3D12_RAYTRACING_INSTANCE_DESC {};
+        writeInstance(desc, instances[(std::size_t) index]);
+        std::memcpy(descs.mapped + index * sizeof(desc), &desc, sizeof(desc));
+    }
+
+    if (count == 0)
+    {
+        const auto standIn = recordStandIn(*commands, *list, structure, *result);
+
+        if (!standIn)
             return;
-        }
 
-        for (auto index = 0; index < count; ++index)
-        {
-            auto desc = D3D12_RAYTRACING_INSTANCE_DESC {};
-            writeInstance(desc, instances[(std::size_t) index]);
-            std::memcpy(descs.mapped + index * sizeof(desc), &desc, sizeof(desc));
-        }
+        const auto desc = standInInstance(*standIn);
+        std::memcpy(descs.mapped, &desc, sizeof(desc));
     }
 
     recordStructureBuild(
         *commands,
         *list,
-        *result,
-        topLevelInputs(count, descs.address, structure.usage(), refit),
+        result->GetGPUVirtualAddress(),
+        topLevelInputs(described, descs.address, structure.usage(), refit),
         refit);
     structure.noteBuild(instances, refit);
 }

@@ -159,6 +159,16 @@ struct DriverQuirks
     // Found by adapter rather than by trial, unlike the two above; see
     // detectsSamplerTableBug.
     bool samplerTablesIgnoreOffset = false;
+
+    // An inline ray query now and then commits a triangle nearer than the
+    // ray's TMin, at that triangle's exact distance: WARP (x64 d3d10warp.dll
+    // 10.0.26100.10248), on two of the seven rays of
+    // RayQueryPath/bothPathsAgreeRayForRay that start that close to a
+    // triangle, 1% and 30% short of TMin. Device::supportsRayQueries is
+    // then false, so every structure and program takes the compute fallback.
+    // Found by adapter, the software one, like the sampler tables; see
+    // detectsRayQueryTMinBug.
+    bool rayQueriesIgnoreTMin = false;
 };
 
 // Intel's driver for these chips, Haswell's HD Graphics 4600 among them, creates
@@ -185,6 +195,11 @@ public:
     // What this adapter's driver was found unable to do, probed once before
     // the device was created. Shared for the same reason the name is.
     const DriverQuirks& getDriverQuirks() const { return quirks; }
+
+    // DXR tier 1.1 and Shader Model 6.5, on a driver whose ray queries are
+    // trusted (DriverQuirks::rayQueriesIgnoreTMin): what
+    // Device::supportsRayQueries answers.
+    bool supportsRayQueries() const;
 
     // The pipeline that stands in for a depth resolve where the driver has
     // none (DriverQuirks::noDepthResolve): a full-screen triangle whose pixel

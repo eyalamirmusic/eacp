@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <string>
 
 // The Metal acceleration structures under hand-written MSL ray queries: a
 // bottom level from an indexed vertex buffer placed twice by a top level, and
@@ -295,13 +296,27 @@ Maths::Mat4 rightPlacement()
 }
 } // namespace
 
+namespace
+{
+// A virtual machine's GPU (GitHub's macOS runners) has no ray tracing.
+bool isParavirtual(const Device& device)
+{
+    return device.name().find("Paravirtual") != std::string::npos;
+}
+} // namespace
+
 auto tSupported = test("RayQueryMetal/deviceAnswersSupport") = []
 {
-    if (!Device::shared().isValid())
+    auto& device = Device::shared();
+
+    if (!device.isValid())
         return;
 
-    // Every Apple-silicon Mac this suite runs on has ray tracing.
-    check(hasRayQueries());
+    check(device.supportsRayQueries() || device.usesRayQueryFallback());
+
+    // Every Apple-silicon GPU this suite runs on outside a VM has ray tracing.
+    if (!isParavirtual(device))
+        check(device.supportsRayQueries());
 };
 
 auto tInvalidGeometry = test("RayQueryMetal/invalidGeometryMakesNoStructure") = []

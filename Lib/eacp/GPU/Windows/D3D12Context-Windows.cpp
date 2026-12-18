@@ -5,6 +5,7 @@
 #include "D3D12Types.h"
 
 #include "../Device/Device.h"
+#include "../Shader/DxcCompiler-Windows.h"
 
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/ThreadUtils.h>
@@ -329,19 +330,44 @@ bool acceptsRecording(ID3D12Device* device, Record&& record)
 // The PCI id and the four-character code ("QCOM") Qualcomm adapters report.
 constexpr UINT qualcommVendorIds[] = {0x5143, 0x4D4F4351};
 
-UINT adapterVendorId(ID3D12Device* device)
+std::optional<DXGI_ADAPTER_DESC1> describeDeviceAdapter(ID3D12Device* device)
 {
     auto factory = winrt::com_ptr<IDXGIFactory4>();
     auto adapter = winrt::com_ptr<IDXGIAdapter1>();
     auto description = DXGI_ADAPTER_DESC1 {};
 
-    if (FAILED(CreateDXGIFactory2(0, __uuidof(IDXGIFactory4), factory.put_void()))
+    if (device == nullptr
+        || FAILED(CreateDXGIFactory2(0, __uuidof(IDXGIFactory4), factory.put_void()))
         || FAILED(factory->EnumAdapterByLuid(
             device->GetAdapterLuid(), __uuidof(IDXGIAdapter1), adapter.put_void()))
         || FAILED(adapter->GetDesc1(&description)))
-        return 0;
+        return std::nullopt;
 
-    return description.VendorId;
+    return description;
+}
+
+UINT adapterVendorId(ID3D12Device* device)
+{
+    const auto description = describeDeviceAdapter(device);
+    return description ? description->VendorId : 0;
+}
+
+// WARP, whether asked for (EACP_D3D12_WARP) or the adapter of a machine with
+// no GPU, the Basic Render Driver.
+bool isSoftwareAdapter(ID3D12Device* device)
+{
+    const auto description = describeDeviceAdapter(device);
+    return description && (description->Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
+}
+
+// Like the sampler-table bug, one a recording cannot reveal: the ray query
+// runs, and answers wrong for a few rays. So it is found by adapter instead,
+// the software one, where it was seen; EACP_D3D12_WARP_RAY_QUERIES=1 trusts
+// WARP's ray queries anyway, which is how to see whether a newer WARP still
+// gets them wrong.
+bool detectsRayQueryTMinBug(ID3D12Device* device)
+{
+    return !getEnvFlag("EACP_D3D12_WARP_RAY_QUERIES") && isSoftwareAdapter(device);
 }
 
 // Unset, the adapter decides; "1" forces per-bind sampler tables (to check
@@ -394,6 +420,7 @@ DriverQuirks probeDriverQuirks(bool onSoftwareRenderer)
         quirks.noDepthResolve = true;
         quirks.noBoxedTextureCopy = true;
         quirks.samplerTablesIgnoreOffset = !samplerTablesOverride().value_or(false);
+        quirks.rayQueriesIgnoreTMin = true;
         return quirks;
     }
 
@@ -666,6 +693,22 @@ void D3D12Shared::createDevice()
     }
 
     adapterName = describeAdapter(device.get());
+
+    // After the device, not in the probe: a machine with no GPU makes a
+    // hardware device on its software adapter, which is WARP too.
+    quirks.rayQueriesIgnoreTMin =
+        quirks.rayQueriesIgnoreTMin || detectsRayQueryTMinBug(device.get());
+
+    if (quirks.rayQueriesIgnoreTMin && Dxc::Detail::supportsRayQueries(device.get()))
+        LOG("D3D12: this driver's ray queries are not trusted (WARP's may "
+            "report a hit nearer than the ray's TMin); tracing takes the "
+            "compute fallback");
+}
+
+bool D3D12Shared::supportsRayQueries() const
+{
+    return !quirks.rayQueriesIgnoreTMin
+           && Dxc::Detail::supportsRayQueries(device.get());
 }
 
 void D3D12Shared::createRootSignatures()

@@ -74,18 +74,19 @@ bool tracesRays(const ShaderSource& source)
 }
 
 // Why a source that traces rays cannot be compiled here, or nothing when it
-// can: DXC in use, on a device with DXR 1.1 and Shader Model 6.5.
+// can: DXC in use, on a device with DXR 1.1 and Shader Model 6.5 whose ray
+// queries are trusted.
 std::optional<std::string> rayQueryRefusal(const ShaderSource& source,
-                                           const DxcCompiler& dxc,
-                                           ID3D12Device* device)
+                                           const DxcCompiler& dxc)
 {
     const auto name =
         source.name.empty() ? std::string {"a hand-written shader"} : source.name;
 
-    if (!Dxc::Detail::supportsRayQueries(device))
+    if (!getD3D12Shared().supportsRayQueries())
         return Strings::concat(name,
                                " traces rays, and this D3D12 device has no ray "
-                               "queries (DXR tier 1.1 and Shader Model 6.5): "
+                               "queries (DXR tier 1.1 and Shader Model 6.5, on "
+                               "a driver other than WARP): "
                                "Device::supportsRayQueries() is false");
 
     if (dxc != nullptr)
@@ -407,7 +408,7 @@ struct ShaderLibrary::Native
 
         if (rayQueries)
         {
-            if (const auto refusal = rayQueryRefusal(source, dxc, d3dDevice.get()))
+            if (const auto refusal = rayQueryRefusal(source, dxc))
             {
                 LOG("GPU: ", *refusal);
                 messages.add(CompilationMessageType::Error, *refusal);

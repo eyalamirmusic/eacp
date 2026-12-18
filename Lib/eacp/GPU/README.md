@@ -4746,7 +4746,12 @@ traces it.
   under FXC such a library is invalid, and its log says so. Each build is
   followed by a one-thread dispatch of an empty kernel: NVIDIA's driver
   otherwise let a draw later in the same command list trace a structure the
-  UAV barrier had not finished.
+  UAV barrier had not finished. Not on WARP, which reports tier 1.1 but now
+  and then commits a triangle nearer than the ray's `TMin`
+  (`DriverQuirks::rayQueriesIgnoreTMin`): there `supportsRayQueries()` is
+  false and tracing takes the compute fallback. `EACP_D3D12_WARP_RAY_QUERIES=1`
+  trusts WARP's ray queries anyway, to see whether a newer WARP still gets
+  them wrong.
 - **Vulkan**: devices with `VK_KHR_acceleration_structure`, `VK_KHR_ray_query`
   and `VK_KHR_deferred_host_operations` (and below Vulkan 1.2
   `VK_KHR_buffer_device_address` and `VK_EXT_descriptor_indexing`), which are
@@ -5457,6 +5462,13 @@ in `DriverQuirks`. Nothing is identified by name, so a fixed driver drops the
 workaround by itself and an unknown driver with the same gap picks it up.
 `EACP_D3D12_QUIRKS=1` sets every flag without asking, which is how the
 fallback paths are run against WARP.
+
+Two flags are set by adapter instead, for bugs a recording cannot reveal
+because the operation runs and answers wrong: per-bind sampler tables on
+Qualcomm adapters, and ray queries on WARP, which now and then commits a
+triangle nearer than the ray's `TMin` at that triangle's exact distance, so
+`Device::supportsRayQueries()` is false there and tracing takes the compute
+fallback ("Ray queries" above).
 
 ## Rendering fewer pixels than the view covers
 
