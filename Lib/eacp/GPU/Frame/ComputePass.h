@@ -96,7 +96,9 @@ public:
     // The scene a kernel's ray query traces, on the storage-buffer slot space:
     // a Uniform<AccelerationStructure> takes the slot an input buffer would.
     // Metal marks every bottom-level structure it references resident for the
-    // pass. An invalid or unbuilt structure binds nothing.
+    // pass. A compute-fallback structure binds its records as an input buffer
+    // there instead (ComputeAccelerationStructure.h). An invalid or unbuilt
+    // structure binds nothing.
     void setAccelerationStructure(const TopLevelAccelerationStructure& structure,
                                   int slot);
 
@@ -359,6 +361,8 @@ private:
     void encodeDispatch(int width, int height, int depth);
     void encodeDispatchIndirect(const Buffer& arguments, std::int64_t offsetInBytes);
     void encodeBarrier();
+    void setNativeAccelerationStructure(
+        const TopLevelAccelerationStructure& structure, int slot);
 
     // The group each dispatch is encoded with: the bound pipeline's own, or the
     // stock shape for the dispatch's rank when it carried none.

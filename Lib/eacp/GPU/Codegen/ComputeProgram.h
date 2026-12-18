@@ -129,10 +129,15 @@ public:
     bool fitsShaderFloat16(const Device& device) const;
 
     // Whether the device traces this kernel's rays, if it traces any
-    // (RayQuery.h): Device::supportsRayQueries answers, and on WebGPU it is
-    // always no. prepare() refuses one that does not fit, logging the kernel's
-    // name and the query.
+    // (RayQuery.h): every valid device does, with hardware ray queries or with
+    // the compute fallback (Device::usesRayQueryFallback), so this is true.
     bool fitsRayQueries(const Device& device) const;
+
+    // Whether the last prepare() took the compute fallback of this kernel's
+    // ray queries: it traces rays, and its device uses the fallback. Such a
+    // kernel traces only structures made on the same path, and a dispatch
+    // binds nothing for one that was not (with a log line).
+    bool usesRayQueryFallback() const;
 
     const ComputePipeline& pipeline() const;
 
@@ -185,7 +190,6 @@ private:
     void reportUnsupportedStorageTexture(const Device& device) const;
 
     void reportUnsupportedShaderFloat16() const;
-    void reportUnsupportedRayQueries() const;
 
     // Named here rather than left to the backend, which reports a threadgroup
     // allocation it cannot make as a pipeline that would not build - on Metal
@@ -215,6 +219,7 @@ private:
 
     Device* preparedDevice = nullptr;
     bool refused = false;
+    bool rayQueryFallback = false;
     std::shared_ptr<const ShaderLibrary> shaderLibrary;
     OwnedVector<Specialization> specializations;
     std::optional<ShaderLibrary> refusedLibrary;

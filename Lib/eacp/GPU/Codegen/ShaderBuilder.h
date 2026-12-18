@@ -116,8 +116,13 @@ concept FragmentOutputValue =
 // What ShaderBuilder::build() returns for a graph, in the dialect `backend`
 // compiles rather than the platform's own: build() is this with
 // detail::nativeShaderBackend(), so an offline compiler that hashes this text
-// hashes exactly what the runtime will be handed.
+// hashes exactly what the runtime will be handed. A graph that traces rays is
+// its compute fallback alone on WebGPU and carries that fallback beside it
+// elsewhere (GeneratedShader::rayQueryFallback).
 GeneratedShader buildShader(const ShaderGraph& graph, ShaderBackend backend);
+
+// The same without the fallback: the graph emitted exactly as it stands.
+GeneratedShader buildShaderAsIs(const ShaderGraph& graph, ShaderBackend backend);
 
 // One clause of a switchOn: the integer literals it is taken for, or the
 // default, and the body it records. Made by caseOf and defaultCase, and

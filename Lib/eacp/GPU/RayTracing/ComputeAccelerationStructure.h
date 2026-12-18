@@ -1,0 +1,123 @@
+#pragma once
+
+#include "AccelerationStructure.h"
+
+#include <optional>
+
+// The compute fallback of the two acceleration structures: what a
+// BottomLevelAccelerationStructure and a TopLevelAccelerationStructure hold
+// where Device::usesRayQueryFallback() is true, built by compute kernels
+// (ComputeBvhKernels.h) recorded on the same Frame or CommandBuffer a hardware
+// build would be, into the records Codegen/RayQueryFallbackLayout.h describes.
+//
+// A bottom level is one storage buffer: its nodes, then its triangles. A top
+// level is one storage buffer too, the one a pass binds at the scene's slot:
+// a header, its own nodes and instances, and a copy of every bottom level its
+// instances reference, made as it is built or refitted - which is why a top
+// level built over a refitted bottom level is rebuilt or refitted after it,
+// as with hardware. Each keeps the scratch a linear BVH build needs, so a
+// refit allocates nothing.
+namespace eacp::GPU
+{
+// A linear BVH's working buffers, for up to `leafCapacity` leaves.
+struct ComputeBvhScratch
+{
+    ComputeBvhScratch(Device& device, int leafCapacity);
+
+    bool isValid() const;
+
+    Buffer boxes;
+    Buffer keys;
+    Buffer leaves;
+    Buffer children;
+    Buffer parents;
+    Buffer bounds;
+};
+
+class ComputeBottomLevel
+{
+public:
+    // The most triangles one bottom level of the fallback holds: every kernel
+    // that builds it is dispatched over at most twice as many threads, inside
+    // every backend's 65535 groups of 64.
+    static constexpr int maxTriangles = 1 << 21;
+
+    ComputeBottomLevel(Device& device, std::span<const RayTracingTriangles> runs);
+
+    bool isValid() const;
+    int triangleCount() const;
+
+    // Records in the structure: its nodes, then its triangles.
+    int recordCount() const;
+    const Buffer& records() const;
+
+    template <typename Recorder>
+    void record(Recorder& recorder,
+                std::span<const RayTracingTriangles> runs,
+                bool refit);
+
+private:
+    Device& device;
+    int triangles = 0;
+    std::optional<Buffer> data;
+    std::optional<ComputeBvhScratch> scratch;
+};
+
+class ComputeTopLevel
+{
+public:
+    ComputeTopLevel(Device& device, int capacity);
+
+    bool isValid() const;
+
+    // What a pass binds at the scene's slot; null until the first build.
+    const Buffer* records() const;
+
+    template <typename Recorder>
+    void record(Recorder& recorder,
+                std::span<const AccelerationStructureInstance> instances,
+                bool refit);
+
+private:
+    struct Placement
+    {
+        const BottomLevelAccelerationStructure* structure = nullptr;
+        int firstRecord = 0;
+    };
+
+    int firstInstanceRecord() const;
+    void place(std::span<const AccelerationStructureInstance> instances);
+
+    Device& device;
+    int instanceCapacity = 0;
+    int usedRecords = 0;
+    std::optional<Buffer> data;
+    std::optional<Buffer> instanceInputs;
+    Vector<Placement> placements;
+    std::optional<ComputeBvhScratch> scratch;
+};
+
+// Whether a structure made on `device` takes the compute fallback, and the
+// reason a run of geometry cannot, logged, where it cannot.
+bool takesComputeFallback(const Device& device);
+bool fitsComputeFallback(std::span<const RayTracingTriangles> runs);
+
+// Whether a program prepared with (or without) the fallback traces this
+// structure: both made on the same path. Logs, once per program bind, where
+// not, as the backend would otherwise read one as the other.
+bool tracesOnSamePath(const TopLevelAccelerationStructure& structure,
+                      bool programUsesFallback);
+
+// A build or a refit of either level's fallback, recorded on a Frame or a
+// CommandBuffer with no pass open. canBuild or canRefit has already passed.
+template <typename Recorder>
+void recordComputeBuild(Recorder& recorder,
+                        BottomLevelAccelerationStructure& structure,
+                        bool refit);
+
+template <typename Recorder>
+void recordComputeBuild(Recorder& recorder,
+                        TopLevelAccelerationStructure& structure,
+                        std::span<const AccelerationStructureInstance> instances,
+                        bool refit);
+} // namespace eacp::GPU

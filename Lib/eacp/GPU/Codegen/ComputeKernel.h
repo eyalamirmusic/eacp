@@ -40,6 +40,13 @@ public:
 
     const ShaderSource& source() const;
 
+    // What a kernel that traces rays runs on a device that takes the compute
+    // fallback (Device::usesRayQueryFallback): the same kernel with its ray
+    // queries walking the fallback's records (ShaderGraph::
+    // withRayQueriesLowered). source() itself for a kernel that traces
+    // nothing, and on WebGPU, where source() already is that form.
+    const ShaderSource& rayQueryFallbackSource() const;
+
     // The graph the body was recorded into, so either backend's text can be
     // emitted from the kernel that ships rather than from a copy of its body.
     const ShaderGraph& graph() const;
@@ -589,6 +596,8 @@ protected:
 
     // Written by the user: the kernel body.
     virtual void define() = 0;
+
+    const GeneratedShader& generatedShader() const;
 
 private:
     const void* packWithExtents(const std::uint32_t* extents, int count);

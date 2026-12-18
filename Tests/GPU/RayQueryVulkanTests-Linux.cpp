@@ -159,9 +159,12 @@ struct Hit
 
 static_assert(sizeof(Ray) == 32 && sizeof(Hit) == 32);
 
+// The hand-written shaders here trace the API's own structures, which a
+// device makes only where the compute fallback is not forced.
 bool hasRayQueries()
 {
-    return Device::shared().supportsRayQueries();
+    return Device::shared().supportsRayQueries()
+           && !Device::shared().usesRayQueryFallback();
 }
 
 Ray downFrom(float x, float y, float z, float speed = 1.f)
@@ -307,10 +310,14 @@ auto tDeviceAnswers = test("RayQueryVulkan/deviceAnswersAndStructuresFollow") = 
 
     auto quad = Quad {};
     auto scene = TopLevelAccelerationStructure {device, 2};
+    const auto native = !device.usesRayQueryFallback();
 
-    check(quad.structure.isValid() == device.supportsRayQueries());
-    check(scene.isValid() == device.supportsRayQueries());
-    check(scene.capacity() == (device.supportsRayQueries() ? 2 : 0));
+    check(device.supportsRayQueries() || !native);
+    check(quad.structure.isValid());
+    check(scene.isValid());
+    check(scene.capacity() == 2);
+    check((quad.structure.computeFallback() == nullptr) == native);
+    check((quad.structure.gpuAddress() != 0) == native);
 };
 
 auto tLibraryRefused =

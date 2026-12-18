@@ -296,21 +296,40 @@ public:
         }
 
         if (options.dxbc || options.dxil)
-            compileD3D12(shader, resolved.specialized);
+            forEachRayQueryPath(shader,
+                                [&](const ShaderGraph& form)
+                                { compileD3D12(form, resolved.specialized); });
+    }
+
+    // A shader that traces rays compiles twice: as written, for a device with
+    // ray queries, and with its queries lowered to the compute fallback's walk
+    // (ShaderGraph::withRayQueriesLowered), for one without or with the
+    // fallback forced. A program looks both up by their text.
+    template <typename Compile>
+    static void forEachRayQueryPath(const ShaderGraph& shader, Compile&& compile)
+    {
+        compile(shader);
+
+        if (shader.usesRayQueries())
+            compile(shader.withRayQueriesLowered());
     }
 
     void visitAtDefaults(const ShaderGraph& shader)
     {
         currentHasBlobs = false;
 
-        if (options.metal)
-            compileMetal(shader);
+        forEachRayQueryPath(shader,
+                            [&](const ShaderGraph& form)
+                            {
+                                if (options.metal && !failed())
+                                    compileMetal(form);
 
-        if ((options.dxbc || options.dxil) && !failed())
-            compileD3D12(shader, {});
+                                if ((options.dxbc || options.dxil) && !failed())
+                                    compileD3D12(form, {});
 
-        if (options.spirv && !failed())
-            compileSpirv(shader);
+                                if (options.spirv && !failed())
+                                    compileSpirv(form);
+                            });
 
         if (currentHasBlobs && !failed())
             declare(shader.shaderName());

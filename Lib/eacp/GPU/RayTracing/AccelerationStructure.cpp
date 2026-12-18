@@ -1,4 +1,5 @@
 #include "AccelerationStructure.h"
+#include "ComputeAccelerationStructure.h"
 
 #include <eacp/Core/Utils/Logging.h>
 
@@ -54,6 +55,41 @@ bool sameGeometry(const TopLevelAccelerationStructure& structure,
 bool isValidGeometry(std::span<const RayTracingTriangles> geometry)
 {
     return !geometry.empty() && std::ranges::all_of(geometry, fitsBuffers);
+}
+
+bool BottomLevelAccelerationStructure::isValid() const
+{
+    return fallback != nullptr ? fallback->isValid() : isNativeValid();
+}
+
+ComputeBottomLevel* BottomLevelAccelerationStructure::computeFallback() const
+{
+    return fallback.get();
+}
+
+void BottomLevelAccelerationStructure::adoptComputeFallback(Device& device)
+{
+    if (!takesComputeFallback(device))
+        return;
+
+    if (isValidGeometry(geometry()) && fitsComputeFallback(geometry()))
+        fallback = std::make_unique<ComputeBottomLevel>(device, geometry());
+}
+
+bool TopLevelAccelerationStructure::isValid() const
+{
+    return fallback != nullptr ? fallback->isValid() : isNativeValid();
+}
+
+ComputeTopLevel* TopLevelAccelerationStructure::computeFallback() const
+{
+    return fallback.get();
+}
+
+void TopLevelAccelerationStructure::adoptComputeFallback(Device& device)
+{
+    if (takesComputeFallback(device) && instanceCapacity > 0)
+        fallback = std::make_unique<ComputeTopLevel>(device, instanceCapacity);
 }
 
 std::span<const RayTracingTriangles>
@@ -180,6 +216,19 @@ bool canBuild(const TopLevelAccelerationStructure& structure,
         LOG("eacp: a top-level acceleration structure's instance names a "
             "bottom-level structure that is missing, invalid or not built "
             "yet; build ignored");
+        return false;
+    }
+
+    const auto fallback = structure.computeFallback() != nullptr;
+    auto otherPath = [fallback](const AccelerationStructureInstance& instance)
+    { return (instance.geometry->computeFallback() != nullptr) != fallback; };
+
+    if (std::ranges::any_of(instances, otherPath))
+    {
+        LOG("eacp: a top-level acceleration structure and a bottom-level one "
+            "it names were made on different ray-query paths (one with the "
+            "compute fallback, one without: Device::setRayQueryFallback "
+            "changed between them); build ignored");
         return false;
     }
 

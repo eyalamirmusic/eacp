@@ -15,7 +15,7 @@
 #include <optional>
 #include <string>
 
-// Shadows by hardware ray queries: every pixel the rasterizer shades asks the
+// Shadows by ray queries: every pixel the rasterizer shades asks the
 // scene whether anything lies between it and the light, with one traceAnyHit
 // from its world position toward the light. No shadow map, no volumes, no
 // resolution to choose: the answer is exact per pixel.
@@ -28,8 +28,9 @@
 // scene, so the shadows sweep across the ground.
 //
 // Where Device::supportsRayQueries() is false - WebGPU, and every device
-// without ray-tracing hardware - the same scene is drawn lit but unshadowed,
-// by a shader that does not trace, and a log line says so.
+// without ray-tracing hardware - the same shader traces through eacp's compute
+// fallback, and so does every device with EACP_RAY_QUERY_FALLBACK=1 set. A
+// log line names the path.
 //
 // Run with --check to render one frame headlessly, with and without the
 // traced shadows, and print how much of the frame the shadows darkened.
@@ -281,7 +282,7 @@ struct RayTracedShadowsView final : GPUView
     {
     }
 
-    explicit RayTracedShadowsView(bool traceWhereSupported)
+    explicit RayTracedShadowsView(bool traceShadows)
         : ground(makeGround())
         , cube(makeCube())
         , sphere(makeSphere())
@@ -299,27 +300,37 @@ struct RayTracedShadowsView final : GPUView
 
         lit.prepare(descriptor);
 
-        if (traceWhereSupported && Device::shared().supportsRayQueries())
+        if (traceShadows)
         {
             traced.emplace();
             traced->prepare(descriptor);
 
             if (!traced->pipeline().isValid())
+            {
                 traced.reset();
+                LOG("RayTracedShadows: the shadow shader did not build on ",
+                    Device::shared().name(),
+                    "; the scene is drawn without shadows");
+            }
+            else
+            {
+                LOG("RayTracedShadows: ",
+                    Device::shared().name(),
+                    " traces with ",
+                    pathName());
+            }
         }
-
-        if (traceWhereSupported && !traced)
-            LOG("RayTracedShadows: ",
-                Device::shared().name(),
-                Device::shared().supportsRayQueries()
-                    ? " traces rays, but the shadow shader did not build"
-                    : " has no ray queries",
-                "; the scene is drawn without shadows");
 
         setContinuous(true);
     }
 
     bool tracesShadows() const { return traced.has_value(); }
+
+    static const char* pathName()
+    {
+        return Device::shared().usesRayQueryFallback() ? "the compute fallback"
+                                                       : "hardware ray queries";
+    }
 
     void update(Threads::FrameTime time) override
     {
@@ -453,8 +464,9 @@ struct RayTracedShadowsView final : GPUView
 namespace
 {
 // One frame with no window, rendered twice - traced and not - and compared: a
-// shadow is a pixel the traced frame drew darker. Without ray queries there
-// is nothing to compare, which is reported and is not a failure.
+// shadow is a pixel the traced frame drew darker. Every device traces, on
+// hardware ray queries or the compute fallback, so a frame with no shadows is
+// a failure.
 int checkShadows()
 {
     constexpr auto width = 160.f;
@@ -473,9 +485,9 @@ int checkShadows()
 
     if (!traced.tracesShadows())
     {
-        Console::print(Strings::format("{} has no ray queries: drawn unshadowed",
+        Console::print(Strings::format("{}: the shadow shader did not build",
                                        Device::shared().name()));
-        return 0;
+        return 1;
     }
 
     if (!image.isValid())
@@ -518,8 +530,9 @@ int checkShadows()
 
     auto fraction = (float) darkened / (width * height);
 
-    Console::print(Strings::format("{}: shadowed pixels {:.1f}% of the frame",
+    Console::print(Strings::format("{} ({}): shadowed pixels {:.1f}% of the frame",
                                    Device::shared().name(),
+                                   RayTracedShadowsView::pathName(),
                                    100.f * fraction));
 
     return fraction > 0.01f ? 0 : 1;
@@ -536,7 +549,7 @@ EACP_DEMO(RayTracedShadows)
         argc,
         argv,
         "RayTracedShadows",
-        "Shadows traced per pixel by hardware ray queries.",
+        "Shadows traced per pixel by ray queries.",
         checkShadows,
         []
         { return Graphics::runWindowedApp<RayTracedShadowsView>(windowOptions()); });

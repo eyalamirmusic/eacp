@@ -86,7 +86,7 @@ void ComputePass::setOutputBuffer(const BufferRange& range, int slot)
 // At the buffer index an input buffer at slot takes. The top level reaches its
 // bottom-level structures only through the instances, so Metal does not know
 // the kernel reads them: each is marked resident here, on every bind.
-void ComputePass::setAccelerationStructure(
+void ComputePass::setNativeAccelerationStructure(
     const TopLevelAccelerationStructure& structure, int slot)
 {
     auto activeEncoder = impl->encoder.get();

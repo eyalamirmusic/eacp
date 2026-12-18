@@ -33,10 +33,14 @@
 // in object space, are front-facing - eacp's and glTF's winding - on every
 // backend. A miss reads hit false, distance tMax and every other field zero.
 //
-// Where Device::supportsRayQueries() is false a program that traces is
-// refused at prepare() with a log line, and builds no pipeline. WebGPU has no
-// ray queries at all: its WGSL is a comment saying so, never a shader that
-// silently traces nothing. The CPU executor refuses such a kernel too.
+// Every device traces. Where Device::usesRayQueryFallback() is true - no
+// hardware ray queries (WebGPU among them), or the fallback forced with
+// Device::setRayQueryFallback or EACP_RAY_QUERY_FALLBACK - prepare() compiles
+// the program with its queries lowered to a walk of the compute fallback's
+// records (ShaderGraph::withRayQueriesLowered, RayQueryFallbackLayout.h), read
+// from a storage buffer at the scene's slot, and the structures are built by
+// compute kernels: the same hits, from the same shader. WebGPU's WGSL is only
+// ever that form, and the CPU executor runs it too.
 // Traced in a stage's body or a kernel's, never inside a ShaderFunction.
 namespace eacp::GPU
 {

@@ -32,6 +32,16 @@ bool Bindings::set(const UIntInputBuffer& member,
                 BufferAccess::Read);
 }
 
+bool Bindings::set(const AccelerationStructure& member,
+                   std::span<const std::uint32_t> records)
+{
+    return bind(member.slot,
+                records.data(),
+                records.size(),
+                ValueType::UInt,
+                BufferAccess::Read);
+}
+
 bool Bindings::set(const UIntOutputBuffer& member, std::span<std::uint32_t> elements)
 {
     return bind(member.slot,

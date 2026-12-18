@@ -4612,12 +4612,13 @@ consecutive words, so a buffer packed one word at a time reads back through
 
 ## Ray queries
 
-A shader can trace a ray against triangle geometry and read back what it hit:
-hardware ray tracing through inline ray queries (MSL's `intersection_query`,
-HLSL's `RayQuery`, GLSL's `rayQueryEXT`), in a kernel, a fragment stage, or a
-vertex stage. There are no ray-generation or hit shaders: the query is a
-statement like any other, and its result is a value. Ask
-`Device::supportsRayQueries()` first.
+A shader can trace a ray against triangle geometry and read back what it hit,
+in a kernel, a fragment stage, or a vertex stage, on every device: hardware
+ray tracing through inline ray queries (MSL's `intersection_query`, HLSL's
+`RayQuery`, GLSL's `rayQueryEXT`) where the device has it, and eacp's compute
+fallback everywhere else ("The compute fallback" below), WebGPU included.
+There are no ray-generation or hit shaders: the query is a statement like any
+other, and its result is a value.
 
 The geometry lives in two acceleration structures
 (`RayTracing/AccelerationStructure.h`). A
@@ -4687,7 +4688,9 @@ along the ray, which is all a shadow ray asks, and ends the search at the first
 hit. `RayQueryOptions` has `acceptFirstHit` (the same, keeping the hit's
 fields) and `cullBackFaces`. The mask is a `UInt` or a literal.
 
-What every backend agrees on, and `RayQueryDevice` in `GPUTests` checks:
+What every backend and both paths agree on, and `RayQueryDevice` in
+`GPUTests` checks on each path the device has (`RayQueryPath` compares them
+ray for ray, and both against a reference walked on the CPU):
 
 - **Winding.** A triangle whose vertices run counter-clockwise seen from the
   ray's origin, in object space, is front-facing: eacp's and glTF's
@@ -4751,21 +4754,80 @@ traces it.
   1.4, so below Vulkan 1.2 the device also needs `VK_KHR_spirv_1_4`. An
   acceleration-structure slot a draw leaves unbound reads a placeholder
   structure that every ray misses.
-- **WebGPU** has no ray tracing: `supportsRayQueries()` is false, and a
-  program that traces is never emitted as WGSL that silently traces nothing -
-  its WGSL is a comment saying WebGPU has no ray queries.
-- The CPU executor (`CpuCompute/`) refuses a kernel that traces, by name.
+- **WebGPU** has no ray tracing (`supportsRayQueries()` is false), and
+  always takes the compute fallback: a program that traces is emitted as WGSL
+  only in its lowered form.
+- **Everywhere else** without the hardware - a Mac or a GPU without ray
+  tracing, a D3D12 device below tier 1.1, a Vulkan driver without
+  `VK_KHR_ray_query` (Honeykrisp among them) - the compute fallback too.
+- The CPU executor (`CpuCompute/`) runs a kernel that traces as the fallback's
+  walk, over the fallback's records bound at the scene's slot
+  (`Bindings::set(scene, records)`).
 
-Where `supportsRayQueries()` is false, both structures are invalid and a pass
-ignores them, and `prepare()` refuses a program that traces with a log line
-naming it, building no pipeline (`fitsRayQueries(device)` asks ahead).
-`Apps/GPU/RayTracedShadows` draws its scene unshadowed there.
+### The compute fallback
+
+`Device::usesRayQueryFallback()` says which path a device takes: true where
+`supportsRayQueries()` is false, and where the fallback is forced -
+`Device::setRayQueryFallback(true)`, or the environment variable
+`EACP_RAY_QUERY_FALLBACK=1` read when the device is made. A structure picks its
+path when it is made and a program when it is prepared, so force the fallback
+before making either; a program and a structure made on different paths bind
+nothing, with a log line. `ComputeProgram::usesRayQueryFallback()` and
+`ShaderProgram::usesRayQueryFallback()` say which one a prepared program took,
+and `BottomLevelAccelerationStructure::computeFallback()` /
+`TopLevelAccelerationStructure::computeFallback()` are non-null on it. Nothing
+else in the API changes: the same structures, the same builds and refits on a
+`Frame` or a `CommandBuffer`, the same shader, the same hits.
+
+- **The shader.** `ShaderGraph::withRayQueriesLowered()` rewrites every query
+  into a stackless walk (two nested loops, no private arrays) of the records
+  `Codegen/RayQueryFallbackLayout.h` describes, read from a `UInt` storage
+  buffer at the scene's slot: the top level's tree to an instance whose mask
+  shares a bit with the ray's, the ray into its object space, its bottom
+  level's tree to the triangles, each tested watertight enough for shared
+  edges (Möller-Trumbore, edges inclusive, counter-clockwise from the origin
+  front-facing). A candidate test is spliced in where a non-opaque triangle is
+  met; `acceptFirstHit` and `cullBackFaces` are honoured as in hardware. A
+  program that traces carries both forms (`GeneratedShader::rayQueryFallback`)
+  and compiles the one its device takes.
+- **The structures.** A bottom level is one storage buffer: a linear BVH
+  over its triangles (Karras 2012: Morton codes over the triangles' centres, a
+  bitonic sort, the hierarchy from the sorted codes, boxes climbed up with
+  atomics) followed by the triangles, all built by compute kernels on the GPU
+  (`RayTracing/ComputeBvhKernels.h`), recorded where a hardware build would be.
+  A top level is one storage buffer too: a header, a linear BVH over the
+  instances' world boxes, built the same way, the instances (world-to-object
+  rows, computed on the CPU), and a copy of every bottom level it references.
+  A refit keeps the order and the hierarchy and climbs the boxes again, at
+  both levels; it allocates nothing.
+- **Binding cost.** The scene takes one storage-buffer slot on either path:
+  the `Uniform<AccelerationStructure>` slot binds the top level's buffer as a
+  read-only storage buffer. A shader that traces needs no more bindings than
+  its others, well within WebGPU's default limits.
+- **Limits.** A bottom level of the fallback holds at most 2^21 triangles
+  (`ComputeBottomLevel::maxTriangles`; split a larger mesh); its vertex offset
+  and stride must be multiples of four bytes and its index offset a multiple of
+  the index size. Those that do not fit make an invalid structure, with a log
+  line. Traversal is unmeasured at scale: the suite's 6,000 rays over 160
+  instances take under a millisecond either way on an M4 Max and an RTX 5070 Ti,
+  too little to rank them; expect hardware to pull ahead on large scenes.
+- **Reads stay in bounds.** FXC flattens a branch and loads both of its sides,
+  and D3D12 binds a storage buffer as a root descriptor, which checks no
+  bounds, so a load an untaken branch would make still has to land inside its
+  buffer. The build kernels clamp their indices, and the walk clamps every
+  record it reads to the last one, which the header carries.
+
+`Apps/GPU/RayTracedShadows` traces on every device, the web included, and
+logs which path it took.
 
 **Precompiled shaders.** `eacp_add_precompiled_shaders` handles a program that
 traces like any other, at the versions a ray query needs: MSL raised to 2.4
 (macOS 12, iOS 15), SPIR-V 1.4 under every target's name, and D3D12 as Shader
 Model 6.5 DXIL alone, with no DXBC beside it, which the runtime loads only on a
-device with ray queries.
+device with ray queries. It compiles the fallback's form too, for every
+backend (DXBC and DXIL on D3D12, under every override set a shader set lists),
+so a device without ray queries also loads its blob. WebGPU takes no
+precompiled shaders; its WGSL, the fallback's form, is compiled at run time.
 
 ## Running a kernel on the CPU
 

@@ -507,6 +507,13 @@ private:
 
     void* nativeRecording() const;
 
+    // A build or refit canBuild or canRefit passed: the API's own, or the
+    // compute fallback's kernels (ComputeAccelerationStructure.h).
+    void recordStructure(BottomLevelAccelerationStructure& structure, bool refit);
+    void recordStructure(TopLevelAccelerationStructure& structure,
+                         std::span<const AccelerationStructureInstance> instances,
+                         bool refit);
+
     // Publishes this frame's recording again as the one CPU uploads go onto,
     // after a frame nested in it has ended and withdrawn its own (D3D12 and
     // Vulkan; nothing on Metal). Device::leaveFrame calls it.

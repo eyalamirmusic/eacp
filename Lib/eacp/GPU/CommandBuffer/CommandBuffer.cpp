@@ -2,6 +2,7 @@
 
 #include "CopyRecorder.h"
 #include "../RayTracing/AccelerationStructureRecorder.h"
+#include "../RayTracing/ComputeAccelerationStructure.h"
 
 // Portable CommandBuffer members. The platform backends own recording,
 // submission and the fence; what builds on the public API alone lives here so
@@ -82,26 +83,46 @@ void CommandBuffer::generateMipmaps(const Texture& texture)
 void CommandBuffer::build(BottomLevelAccelerationStructure& structure)
 {
     if (canBuild(structure))
-        recordBuild(nativeRecording(), structure, false);
+        recordStructure(structure, false);
 }
 
 void CommandBuffer::refit(BottomLevelAccelerationStructure& structure)
 {
     if (canRefit(structure))
-        recordBuild(nativeRecording(), structure, true);
+        recordStructure(structure, true);
 }
 
 void CommandBuffer::build(TopLevelAccelerationStructure& structure,
                           std::span<const AccelerationStructureInstance> instances)
 {
     if (canBuild(structure, instances))
-        recordBuild(nativeRecording(), structure, instances, false);
+        recordStructure(structure, instances, false);
 }
 
 void CommandBuffer::refit(TopLevelAccelerationStructure& structure,
                           std::span<const AccelerationStructureInstance> instances)
 {
     if (canRefit(structure, instances))
-        recordBuild(nativeRecording(), structure, instances, true);
+        recordStructure(structure, instances, true);
+}
+
+void CommandBuffer::recordStructure(BottomLevelAccelerationStructure& structure,
+                                    bool refit)
+{
+    if (structure.computeFallback() != nullptr)
+        recordComputeBuild(*this, structure, refit);
+    else
+        recordBuild(nativeRecording(), structure, refit);
+}
+
+void CommandBuffer::recordStructure(
+    TopLevelAccelerationStructure& structure,
+    std::span<const AccelerationStructureInstance> instances,
+    bool refit)
+{
+    if (structure.computeFallback() != nullptr)
+        recordComputeBuild(*this, structure, instances, refit);
+    else
+        recordBuild(nativeRecording(), structure, instances, refit);
 }
 } // namespace eacp::GPU

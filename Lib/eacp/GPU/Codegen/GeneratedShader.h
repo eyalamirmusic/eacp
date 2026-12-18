@@ -5,6 +5,8 @@
 #include "ShaderGraph.h"
 #include "ShaderReflection.h"
 
+#include <memory>
+
 namespace eacp::GPU
 {
 // The output of the EDSL: the native source for the current backend (ready for
@@ -33,8 +35,19 @@ struct GeneratedShader
     // fragment one. False for a kernel.
     bool vertexReadsTexture(int slot) const;
 
+    // What a device runs: this shader, or its compute-fallback form where it
+    // has one and the device takes the fallback
+    // (Device::usesRayQueryFallback answers `fallback`).
+    const GeneratedShader& forRayQueries(bool fallback) const;
+
     ShaderSource source;
     VertexLayout vertexLayout;
     ShaderReflection reflection;
+
+    // The same shader with its ray queries traced by eacp's compute fallback
+    // (ShaderGraph::withRayQueriesLowered), for a device without hardware ray
+    // queries; null for a shader that traces nothing, and on WebGPU, whose
+    // shader above is already that form.
+    std::shared_ptr<GeneratedShader> rayQueryFallback;
 };
 } // namespace eacp::GPU

@@ -201,8 +201,8 @@ struct ShaderReflection
     int threadgroupMemoryBytes = 0;
 
     // What a device is asked before the shader is prepared on it:
-    // Device::supportsShaderFloat16, Device::supportsSampleRateShading and
-    // Device::supportsRayQueries.
+    // Device::supportsShaderFloat16 and Device::supportsSampleRateShading;
+    // usesRayQueries picks the form (Device::usesRayQueryFallback).
     bool usesHalf = false;
     bool usesSampleRateShading = false;
     bool usesRayQueries = false;

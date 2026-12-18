@@ -495,7 +495,7 @@ void RenderPass::setFragmentStorageBuffer(const BufferRange& range, int slot)
 
 // Each stage's root SRV for the slot, at t(bufferRegisterBase + slot) as a
 // storage buffer there would be; see ComputePass::setAccelerationStructure.
-void RenderPass::setVertexAccelerationStructure(
+void RenderPass::setNativeVertexAccelerationStructure(
     const TopLevelAccelerationStructure& structure, int slot)
 {
     if (!impl->encoder || slot < 0 || slot >= maxBufferSlots || !structure.isValid()
@@ -506,7 +506,7 @@ void RenderPass::setVertexAccelerationStructure(
         renderVertexSRVParam(slot), structure.gpuAddress());
 }
 
-void RenderPass::setFragmentAccelerationStructure(
+void RenderPass::setNativeFragmentAccelerationStructure(
     const TopLevelAccelerationStructure& structure, int slot)
 {
     if (!impl->encoder || slot < 0 || slot >= maxBufferSlots || !structure.isValid()

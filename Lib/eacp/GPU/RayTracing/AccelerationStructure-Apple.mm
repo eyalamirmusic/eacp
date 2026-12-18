@@ -1,6 +1,7 @@
 #import <Metal/Metal.h>
 
 #include "AccelerationStructureRecorder.h"
+#include "ComputeAccelerationStructure.h"
 
 #include "../Device/Device.h"
 
@@ -36,7 +37,7 @@ using MetalBuffer = ObjC::Ptr<NSObject<MTLBuffer>>;
 
 id<MTLDevice> metalDeviceOf(Device& device)
 {
-    if (!device.supportsRayQueries())
+    if (!device.supportsRayQueries() || device.usesRayQueryFallback())
         return nil;
 
     return (__bridge id<MTLDevice>) device.nativeDevice();
@@ -292,6 +293,7 @@ BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(
     for (const auto& run: geometry)
         runs.add(run);
 
+    adoptComputeFallback(device);
     auto metalDevice = metalDeviceOf(device);
 
     if (metalDevice == nil || !isValidGeometry(geometry))
@@ -306,7 +308,7 @@ BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(
         }
     }
 
-    if (isValid())
+    if (isNativeValid())
         bottomLevels().add(*this, impl->resources);
 }
 
@@ -324,7 +326,7 @@ BottomLevelAccelerationStructure::~BottomLevelAccelerationStructure()
     bottomLevels().remove(*this);
 }
 
-bool BottomLevelAccelerationStructure::isValid() const
+bool BottomLevelAccelerationStructure::isNativeValid() const
 {
     return nativeStructure() != nullptr;
 }
@@ -344,6 +346,7 @@ TopLevelAccelerationStructure::TopLevelAccelerationStructure(
     : instanceCapacity(capacity)
     , structureUsage(usage)
 {
+    adoptComputeFallback(device);
     auto metalDevice = metalDeviceOf(device);
 
     if (metalDevice == nil || capacity <= 0)
@@ -365,7 +368,7 @@ TopLevelAccelerationStructure::TopLevelAccelerationStructure(
         }
     }
 
-    if (isValid())
+    if (isNativeValid())
         topLevels().add(*this, impl->resources);
 }
 
@@ -374,7 +377,7 @@ TopLevelAccelerationStructure::~TopLevelAccelerationStructure()
     topLevels().remove(*this);
 }
 
-bool TopLevelAccelerationStructure::isValid() const
+bool TopLevelAccelerationStructure::isNativeValid() const
 {
     return nativeStructure() != nullptr;
 }

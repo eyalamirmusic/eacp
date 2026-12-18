@@ -1249,26 +1249,12 @@ private:
     Vector<int> fragmentStatementRoots;
 };
 
-// WebGPU has no ray queries, and WGSL that left the trace out would run and
-// draw the wrong thing, so there is none: the source says why instead, and
-// ShaderProgram and ComputeProgram refuse the shader at prepare() with a log
-// line, Device::supportsRayQueries() being false there.
-std::string formatWgslRayQueryRefusal(const ShaderGraph& graph)
-{
-    auto name = graph.shaderName().empty() ? std::string {"this shader"}
-                                           : graph.shaderName();
-
-    return Strings::format(
-        "// eacp: {} traces rays with a ray query, and WebGPU has no ray "
-        "queries\n// (Device::supportsRayQueries() is false there), so it has "
-        "no WGSL.\n",
-        name);
-}
-
 std::string emit(const ShaderGraph& graph, Backend backend)
 {
+    // WebGPU has no hardware ray queries: a shader that traces is its compute
+    // fallback there (ShaderGraph::withRayQueriesLowered).
     if (backend == Backend::WebGPU && graph.usesRayQueries())
-        return formatWgslRayQueryRefusal(graph);
+        return emit(graph.withRayQueriesLowered(), backend);
 
     if (graph.isCompute())
         return emitCompute(graph, backend);

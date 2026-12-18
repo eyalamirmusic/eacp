@@ -595,7 +595,7 @@ void bindStageStructure(NSObject<MTLRenderCommandEncoder>* encoder,
 }
 } // namespace
 
-void RenderPass::setVertexAccelerationStructure(
+void RenderPass::setNativeVertexAccelerationStructure(
     const TopLevelAccelerationStructure& structure, int slot)
 {
     if (slot >= 0)
@@ -603,7 +603,7 @@ void RenderPass::setVertexAccelerationStructure(
             impl->encoder.get(), structure, ShaderStage::Vertex, bufferBase + slot);
 }
 
-void RenderPass::setFragmentAccelerationStructure(
+void RenderPass::setNativeFragmentAccelerationStructure(
     const TopLevelAccelerationStructure& structure, int slot)
 {
     if (slot >= 0)

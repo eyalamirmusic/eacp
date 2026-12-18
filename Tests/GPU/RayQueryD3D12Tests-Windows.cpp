@@ -233,9 +233,12 @@ ShaderSource pixelTraceSource()
     return source;
 }
 
+// The hand-written shaders here trace the API's own structures, which a
+// device makes only where the compute fallback is not forced.
 bool hasRayQueries()
 {
-    return Device::shared().isValid() && Device::shared().supportsRayQueries();
+    return Device::shared().isValid() && Device::shared().supportsRayQueries()
+           && !Device::shared().usesRayQueryFallback();
 }
 
 // Leaves DXC as a suite run under EACP_D3D12_DXC=1 loaded it, or loads the
@@ -552,12 +555,14 @@ auto tStructuresAreInvalidWithoutSupport =
 
     auto quad = Quad {};
     auto scene = TopLevelAccelerationStructure {Device::shared(), 4};
-    const auto supported = Device::shared().supportsRayQueries();
+    const auto native = !Device::shared().usesRayQueryFallback();
 
-    check(quad.structure.isValid() == supported);
-    check(scene.isValid() == supported);
-    check(scene.capacity() == (supported ? 4 : 0));
-    check((quad.structure.gpuAddress() != 0) == supported);
+    check(Device::shared().supportsRayQueries() || !native);
+    check(quad.structure.isValid());
+    check(scene.isValid());
+    check(scene.capacity() == 4);
+    check((quad.structure.computeFallback() == nullptr) == native);
+    check((quad.structure.gpuAddress() != 0) == native);
 };
 
 auto tClosestHits = test("RayQueryD3D12/closestHitsReportWhatTheyHit") = []

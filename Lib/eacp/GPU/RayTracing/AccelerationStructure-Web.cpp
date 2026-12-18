@@ -1,6 +1,8 @@
 #include "AccelerationStructureRecorder.h"
+#include "ComputeAccelerationStructure.h"
 
-// WebGPU has no ray tracing: every structure is invalid and nothing records.
+// WebGPU has no ray tracing: every structure is the compute fallback's
+// (ComputeAccelerationStructure.h), and nothing native ever records.
 
 namespace eacp::GPU
 {
@@ -13,13 +15,15 @@ struct TopLevelAccelerationStructure::Native
 };
 
 BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(
-    Device&,
+    Device& device,
     std::span<const RayTracingTriangles> geometry,
     AccelerationStructureUsage usage)
     : structureUsage(usage)
 {
     for (const auto& run: geometry)
         runs.add(run);
+
+    adoptComputeFallback(device);
 }
 
 BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(
@@ -33,7 +37,7 @@ BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(
 
 BottomLevelAccelerationStructure::~BottomLevelAccelerationStructure() = default;
 
-bool BottomLevelAccelerationStructure::isValid() const
+bool BottomLevelAccelerationStructure::isNativeValid() const
 {
     return false;
 }
@@ -49,15 +53,16 @@ std::uint64_t BottomLevelAccelerationStructure::gpuAddress() const
 }
 
 TopLevelAccelerationStructure::TopLevelAccelerationStructure(
-    Device&, int capacity, AccelerationStructureUsage usage)
+    Device& device, int capacity, AccelerationStructureUsage usage)
     : instanceCapacity(capacity)
     , structureUsage(usage)
 {
+    adoptComputeFallback(device);
 }
 
 TopLevelAccelerationStructure::~TopLevelAccelerationStructure() = default;
 
-bool TopLevelAccelerationStructure::isValid() const
+bool TopLevelAccelerationStructure::isNativeValid() const
 {
     return false;
 }

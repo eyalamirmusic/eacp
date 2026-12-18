@@ -1363,9 +1363,19 @@ public:
     int rayQueryCount() const;
 
     // Whether the shader traces a ray or declares an acceleration structure:
-    // what sets ShaderSource::usesRayQueries, and what a device without ray
-    // queries, WebGPU and the CPU executor refuse.
+    // what sets ShaderSource::usesRayQueries, and what decides whether a
+    // shader has a compute-fallback form beside its hardware one.
     bool usesRayQueries() const;
+
+    // This graph with every ray query traced by eacp's compute fallback
+    // (RayQueryLowering.cpp): each RayQuery statement is a walk of the records
+    // RayQueryFallbackLayout.h describes, recorded as ordinary statements, and
+    // each acceleration-structure slot is the read-only UInt storage buffer
+    // holding them, at the same slot. Its fields read the walk's variables, and
+    // its candidate block runs inside the walk. What WebGPU, the CPU executor
+    // and a device without hardware ray queries run; a graph that traces
+    // nothing is returned as it is.
+    ShaderGraph withRayQueriesLowered() const;
 
     constexpr void setPosition(int node) { positionNode = node; }
     void setFragment(int node) { setFragmentOutput(0, node, ValueType::Float4); }
@@ -1595,6 +1605,7 @@ public:
 
 private:
     friend class FunctionInliner;
+    friend class RayQueryLowering;
 
     static constexpr std::uint32_t builtInBit(ShaderBuiltIn which)
     {

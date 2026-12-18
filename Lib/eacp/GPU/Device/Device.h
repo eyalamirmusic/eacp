@@ -303,8 +303,26 @@ public:
     // compiled by DXC, Dxc.h); on Vulkan where the device has
     // VK_KHR_acceleration_structure and VK_KHR_ray_query, which are then
     // enabled. False on WebGPU, which has no ray tracing, and on an invalid
-    // Device.
+    // Device. Hardware ray queries only: where this is false a program that
+    // traces still runs, through the compute fallback below.
     bool supportsRayQueries() const;
+
+    // Whether acceleration structures made on this device, and programs that
+    // trace prepared on it, use eacp's compute fallback rather than hardware
+    // ray queries: a BVH built by compute kernels into a storage buffer, and a
+    // shader whose traceRay walks it (see "Ray queries" in
+    // Lib/eacp/GPU/README.md). True wherever supportsRayQueries() is false -
+    // WebGPU and every device without ray-tracing hardware - and wherever the
+    // fallback was forced; false on an invalid Device.
+    bool usesRayQueryFallback() const;
+
+    // Forces the compute fallback on a device with hardware ray queries, or
+    // gives it up again, for structures made and programs prepared from now on
+    // (each keeps the path it was made or prepared with). What a test running
+    // both paths on one device, or a comparison of the two, calls. Starts as
+    // the EACP_RAY_QUERY_FALLBACK environment variable says (1 forces it).
+    // A device without hardware ray queries uses the fallback either way.
+    void setRayQueryFallback(bool forced);
 
     // Whether OcclusionMode::SampleCount is an exact count of the samples that
     // passed, rather than only zero or not zero. True on Metal and D3D12; on
@@ -633,6 +651,9 @@ private:
 
     Frame* openFrame = nullptr;
     int openFrames = 0;
+
+    static bool rayQueryFallbackRequested();
+    bool rayQueryFallbackForced = rayQueryFallbackRequested();
 
     struct PerDeviceObjects;
     static std::shared_ptr<PerDeviceObjects> makePerDeviceObjects();

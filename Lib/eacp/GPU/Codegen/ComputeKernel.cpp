@@ -21,6 +21,16 @@ const ShaderSource& ComputeKernel::source() const
     return generated.source;
 }
 
+const ShaderSource& ComputeKernel::rayQueryFallbackSource() const
+{
+    return generated.forRayQueries(true).source;
+}
+
+const GeneratedShader& ComputeKernel::generatedShader() const
+{
+    return generated;
+}
+
 const ShaderGraph& ComputeKernel::graph() const
 {
     return builder.graph();

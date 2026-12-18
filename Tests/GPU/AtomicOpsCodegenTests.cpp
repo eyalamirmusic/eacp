@@ -407,4 +407,21 @@ auto tIntMinLiteral = test("AtomicOpsCodegen/theSmallestIntLiteralCompiles") = [
 
     expectGlslCompiles(builder.graph());
 };
+
+// HLSL's InterlockedExchange has no two-argument form, so an exchange whose old
+// value nothing reads still names one; the other operations drop theirs.
+auto tUnreadExchange =
+    test("AtomicOpsCodegen/anUnreadExchangeStillTakesItsOldValueInHlsl") = []
+{
+    auto builder = ShaderBuilder {};
+    auto words = builder.atomicBuffer();
+    builder.threadId();
+    builder.atomicExchange(words, 0u, 5u);
+    builder.atomicAdd(words, 1u, 5u);
+
+    auto hlsl = emitHlsl(builder.graph());
+
+    check(has(hlsl, "InterlockedExchange(buffer0[0u], 5u, v"), hlsl);
+    check(has(hlsl, "InterlockedAdd(buffer0[1u], 5u);"), hlsl);
+};
 } // namespace AtomicOpsCodegenTests

@@ -151,6 +151,7 @@ set(gpu_test_sources
         PrecompiledShaderTests.cpp
         ProgramGraphTests.cpp
         RayQueryDeviceTests.cpp
+        RayQueryPathTests.cpp
         RecordedCountsTests.cpp
         RenderBufferRangeTests.cpp
         RenderTargetDepthTests.cpp

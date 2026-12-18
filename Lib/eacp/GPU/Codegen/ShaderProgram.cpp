@@ -1,6 +1,7 @@
 #include "ShaderProgram.h"
 #include "ShaderTypeName.h"
 
+#include "../RayTracing/ComputeAccelerationStructure.h"
 #include "../Shader/ShaderLibraryCache.h"
 
 #include <eacp/Core/Utils/Logging.h>
@@ -147,7 +148,8 @@ class ShaderBufferBindVisitor final : public ShaderVisitor
 {
 public:
     ShaderBufferBindVisitor(RenderPass& passToUse,
-                            const ShaderReflection& reflectionToUse);
+                            const ShaderReflection& reflectionToUse,
+                            bool rayQueryFallbackToUse);
 
     void onUniform(const char*,
                    ValueType,
@@ -212,6 +214,7 @@ public:
 private:
     RenderPass& pass;
     const ShaderReflection& reflection;
+    bool rayQueryFallback = false;
 };
 
 ShaderTextureBindVisitor::ShaderTextureBindVisitor(
@@ -342,9 +345,12 @@ void ShaderTextureBindVisitor::onSampler(const char* name,
 }
 
 ShaderBufferBindVisitor::ShaderBufferBindVisitor(
-    RenderPass& passToUse, const ShaderReflection& reflectionToUse)
+    RenderPass& passToUse,
+    const ShaderReflection& reflectionToUse,
+    bool rayQueryFallbackToUse)
     : pass(passToUse)
     , reflection(reflectionToUse)
+    , rayQueryFallback(rayQueryFallbackToUse)
 {
 }
 
@@ -488,10 +494,12 @@ void ShaderBufferBindVisitor::onAccelerationStructure(
     AccelerationStructure& handle,
     const TopLevelAccelerationStructure* structure)
 {
-    const auto* binding =
-        reflection.findBinding(BindingKind::AccelerationStructure, handle.slot);
+    const auto kind = rayQueryFallback ? BindingKind::StorageBuffer
+                                       : BindingKind::AccelerationStructure;
+    const auto* binding = reflection.findBinding(kind, handle.slot);
 
-    if (structure == nullptr || binding == nullptr)
+    if (structure == nullptr || binding == nullptr
+        || !tracesOnSamePath(*structure, rayQueryFallback))
         return;
 
     if (binding->stages.vertex)
@@ -527,10 +535,19 @@ bool ShaderProgram::fitsShaderFloat16(const Device& device) const
            || device.supportsShaderFloat16();
 }
 
-bool ShaderProgram::fitsRayQueries(const Device& device) const
+bool ShaderProgram::fitsRayQueries(const Device&) const
 {
-    return !device.isValid() || !graph().usesRayQueries()
-           || device.supportsRayQueries();
+    return true;
+}
+
+bool ShaderProgram::usesRayQueryFallback() const
+{
+    return rayQueryFallback;
+}
+
+const GeneratedShader& ShaderProgram::activeShader() const
+{
+    return generated.forRayQueries(rayQueryFallback);
 }
 
 bool ShaderProgram::fitsSampleRateShading(const Device& device) const
@@ -604,18 +621,7 @@ void ShaderProgram::prepare(RenderPipelineDescriptor descriptor,
             "Device::supportsSampleRateShading answers no, so no pipeline was "
             "built for it. Interpolate at the centre or the centroid instead.");
 
-    const auto fitsRays = fitsRayQueries(Device::shared());
-
-    if (!fitsRays)
-        LOG("eacp: ",
-            graph().shaderName().empty() ? std::string {"this shader"}
-                                         : graph().shaderName(),
-            " traces rays with a ray query and Device::supportsRayQueries "
-            "answers no (WebGPU never has ray queries), so no pipeline was "
-            "built for it. Ask that query first, and where it answers no "
-            "build a shader that does not trace.");
-
-    if (!fitsFloat16 || !fitsSampleRate || !fitsRays)
+    if (!fitsFloat16 || !fitsSampleRate)
     {
         shaderLibrary =
             std::make_shared<const ShaderLibrary>(Device::shared(), ShaderSource {});
@@ -624,7 +630,9 @@ void ShaderProgram::prepare(RenderPipelineDescriptor descriptor,
     }
 
     auto& device = Device::shared();
-    shaderLibrary = ShaderLibraryCache::of(device).acquire(device, generated.source);
+    rayQueryFallback = graph().usesRayQueries() && device.usesRayQueryFallback();
+    shaderLibrary =
+        ShaderLibraryCache::of(device).acquire(device, activeShader().source);
 
     descriptor.library = shaderLibrary.get();
     descriptor.vertexLayout = generated.vertexLayout;
@@ -747,12 +755,12 @@ bool ShaderProgram::hasUniforms() const
 
 bool ShaderProgram::vertexReadsUniforms() const
 {
-    return generated.vertexReadsUniforms();
+    return activeShader().vertexReadsUniforms();
 }
 
 bool ShaderProgram::fragmentReadsUniforms() const
 {
-    return generated.fragmentReadsUniforms();
+    return activeShader().fragmentReadsUniforms();
 }
 
 const ShaderReflection& ShaderProgram::reflection() const
@@ -762,13 +770,14 @@ const ShaderReflection& ShaderProgram::reflection() const
 
 void ShaderProgram::bindTextures(RenderPass& pass)
 {
-    auto bindVisitor = ShaderTextureBindVisitor {pass, generated};
+    auto bindVisitor = ShaderTextureBindVisitor {pass, activeShader()};
     reflectMembers(bindVisitor);
 }
 
 void ShaderProgram::bindBuffers(RenderPass& pass)
 {
-    auto bindVisitor = ShaderBufferBindVisitor {pass, generated.reflection};
+    auto bindVisitor =
+        ShaderBufferBindVisitor {pass, activeShader().reflection, rayQueryFallback};
     reflectMembers(bindVisitor);
 }
 
@@ -804,6 +813,9 @@ void ShaderProgram::compile()
             vertexLayoutData.buffer(0, vertexLayoutData.stride, StepRate::PerVertex);
 
         generated.vertexLayout = vertexLayoutData;
+
+        if (generated.rayQueryFallback != nullptr)
+            generated.rayQueryFallback->vertexLayout = vertexLayoutData;
     }
 
     packUniforms();

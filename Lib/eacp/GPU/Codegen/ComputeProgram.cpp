@@ -1,6 +1,7 @@
 #include "ComputeProgram.h"
 #include "../Device/Device.h"
 #include "../Frame/ComputePass.h"
+#include "../RayTracing/ComputeAccelerationStructure.h"
 #include "../Shader/ShaderLibraryCache.h"
 
 #include <eacp/Core/Utils/Logging.h>
@@ -86,7 +87,7 @@ namespace
 class ComputeBindVisitor final : public ShaderVisitor
 {
 public:
-    explicit ComputeBindVisitor(ComputePass& passToUse);
+    ComputeBindVisitor(ComputePass& passToUse, bool rayQueryFallbackToUse);
 
     void onUniform(const char*,
                    ValueType,
@@ -204,13 +205,16 @@ public:
 
 private:
     ComputePass& pass;
+    bool rayQueryFallback = false;
 };
 
 constexpr auto texelSampling =
     TextureSampling {TextureFilter::Nearest, TextureAddressMode::Clamp};
 
-ComputeBindVisitor::ComputeBindVisitor(ComputePass& passToUse)
+ComputeBindVisitor::ComputeBindVisitor(ComputePass& passToUse,
+                                       bool rayQueryFallbackToUse)
     : pass(passToUse)
+    , rayQueryFallback(rayQueryFallbackToUse)
 {
 }
 
@@ -424,7 +428,7 @@ void ComputeBindVisitor::onAccelerationStructure(
     AccelerationStructure& handle,
     const TopLevelAccelerationStructure* structure)
 {
-    if (structure != nullptr)
+    if (structure != nullptr && tracesOnSamePath(*structure, rayQueryFallback))
         pass.setAccelerationStructure(*structure, handle.slot);
 }
 
@@ -484,6 +488,7 @@ void ComputeProgram::prepare(Device& device, const OverrideValues& overrides)
     currentPipeline = nullptr;
     preparedDevice = &device;
     refused = !fitsDevice(device);
+    rayQueryFallback = graph().usesRayQueries() && device.usesRayQueryFallback();
 
     if (refused)
     {
@@ -491,7 +496,8 @@ void ComputeProgram::prepare(Device& device, const OverrideValues& overrides)
         return;
     }
 
-    shaderLibrary = ShaderLibraryCache::of(device).acquire(device, source());
+    const auto& chosen = rayQueryFallback ? rayQueryFallbackSource() : source();
+    shaderLibrary = ShaderLibraryCache::of(device).acquire(device, chosen);
     specialize(overrides);
 }
 
@@ -557,21 +563,17 @@ bool ComputeProgram::fitsDevice(Device& device) const
         return false;
     }
 
-    // And for a ray query on a device with no ray tracing: there is nothing
-    // the kernel could be compiled to, and on WebGPU no source at all.
-    if (!fitsRayQueries(device))
-    {
-        reportUnsupportedRayQueries();
-        return false;
-    }
-
     return true;
 }
 
-bool ComputeProgram::fitsRayQueries(const Device& device) const
+bool ComputeProgram::fitsRayQueries(const Device&) const
 {
-    return !device.isValid() || !graph().usesRayQueries()
-           || device.supportsRayQueries();
+    return true;
+}
+
+bool ComputeProgram::usesRayQueryFallback() const
+{
+    return rayQueryFallback;
 }
 
 bool ComputeProgram::fitsThreadgroupMemory(const Device& device) const
@@ -630,7 +632,7 @@ bool ComputeProgram::isPrecompiled(const OverrideValues& overrides) const
 
 void ComputeProgram::bindResources(ComputePass& pass)
 {
-    auto bindVisitor = ComputeBindVisitor {pass};
+    auto bindVisitor = ComputeBindVisitor {pass, rayQueryFallback};
     reflectMembers(bindVisitor);
 }
 
@@ -711,17 +713,6 @@ void ComputeProgram::reportUnsupportedShaderFloat16() const
         "HalfInputBuffer/HalfOutputBuffer) and Device::supportsShaderFloat16 "
         "answers no, so no pipeline was built for it. Ask that query first, "
         "and where it answers no build the Float kernel instead.");
-}
-
-void ComputeProgram::reportUnsupportedRayQueries() const
-{
-    LOG("eacp: ",
-        graph().shaderName().empty() ? std::string {"this kernel"}
-                                     : graph().shaderName(),
-        " traces rays with a ray query and Device::supportsRayQueries answers "
-        "no (WebGPU never has ray queries), so no pipeline was built for it. "
-        "Ask that query first, and where it answers no build a kernel that "
-        "does not trace.");
 }
 
 void ComputeProgram::reportThreadgroupMemoryOverBudget(const Device& device) const

@@ -992,7 +992,11 @@ std::string StageEmitter::emitAtomic(const Statement& statement,
 
     auto function = getAtomicFunction(statement.atomic, printer.backend);
 
-    if (!readVariables[statement.slot])
+    // HLSL's InterlockedExchange has no form without the old value.
+    auto hlslExchange = printer.backend == Backend::DirectX
+                        && statement.atomic == AtomicOperation::Exchange;
+
+    if (!readVariables[statement.slot] && !hlslExchange)
         return source + formatAtomicWithoutResult(function, call);
 
     return source + formatAtomicWithResult(function, call);

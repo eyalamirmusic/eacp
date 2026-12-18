@@ -114,7 +114,31 @@ void ShaderBuilder::fragmentSampleMask(const UInt& mask)
     graphData.setSampleMask(mask.node);
 }
 
+// WebGPU has no hardware ray queries, so a shader that traces is its compute
+// fallback there and nothing else; elsewhere the fallback rides beside it for
+// a device that takes it.
 GeneratedShader buildShader(const ShaderGraph& graph, ShaderBackend backend)
+{
+    if (!graph.usesRayQueries())
+        return buildShaderAsIs(graph, backend);
+
+    const auto lowered = graph.withRayQueriesLowered();
+
+    if (backend == ShaderBackend::WebGPU)
+        return buildShaderAsIs(lowered, backend);
+
+    auto result = buildShaderAsIs(graph, backend);
+    result.rayQueryFallback =
+        std::make_shared<GeneratedShader>(buildShaderAsIs(lowered, backend));
+    return result;
+}
+
+const GeneratedShader& GeneratedShader::forRayQueries(bool fallback) const
+{
+    return fallback && rayQueryFallback != nullptr ? *rayQueryFallback : *this;
+}
+
+GeneratedShader buildShaderAsIs(const ShaderGraph& graph, ShaderBackend backend)
 {
     auto source = shaderSourceFor(graph, backend);
     source.name = graph.shaderName();

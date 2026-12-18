@@ -5,6 +5,7 @@
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/ThreadUtils.h>
 #include <eacp/Core/Utils/Containers.h>
+#include <eacp/Core/Utils/Environment.h>
 #include <eacp/Graphics/Image/Image.h>
 
 #include <cassert>
@@ -18,6 +19,21 @@
 
 namespace eacp::GPU
 {
+bool Device::rayQueryFallbackRequested()
+{
+    return getEnvFlag("EACP_RAY_QUERY_FALLBACK");
+}
+
+bool Device::usesRayQueryFallback() const
+{
+    return isValid() && (rayQueryFallbackForced || !supportsRayQueries());
+}
+
+void Device::setRayQueryFallback(bool forced)
+{
+    rayQueryFallbackForced = forced;
+}
+
 // The thread rule the class comment states, checked in one place for all three
 // backends. Out of line rather than inline so that <cassert> and the
 // main-thread query stay out of a header most of the module includes.

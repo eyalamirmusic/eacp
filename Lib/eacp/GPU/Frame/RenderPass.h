@@ -297,7 +297,8 @@ public:
 
     // The scene a stage's ray query traces, on the storage-buffer slot space
     // of that stage, as ComputePass::setAccelerationStructure. Metal marks
-    // every bottom-level structure it references resident for the stage.
+    // every bottom-level structure it references resident for the stage; a
+    // compute-fallback structure binds as that stage's storage buffer.
     void setVertexAccelerationStructure(
         const TopLevelAccelerationStructure& structure, int slot);
     void setFragmentAccelerationStructure(
@@ -641,6 +642,13 @@ private:
     // Flushes every participant, once. Called by end() on both backends before
     // the encoder closes, so a participant's draws still land on this pass.
     void drainParticipants();
+
+    // The backend half of the two acceleration-structure binds, for a
+    // structure that is not the compute fallback's.
+    void setNativeVertexAccelerationStructure(
+        const TopLevelAccelerationStructure& structure, int slot);
+    void setNativeFragmentAccelerationStructure(
+        const TopLevelAccelerationStructure& structure, int slot);
 
     // Held here rather than in Native so both backends inherit one
     // implementation of this, and neither can drift from the other on when a

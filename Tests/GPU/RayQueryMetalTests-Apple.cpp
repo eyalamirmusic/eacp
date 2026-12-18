@@ -159,9 +159,12 @@ kernel void traceMain(device const TestRay* rays [[buffer(0)]],
 }
 )";
 
+// The hand-written shaders here trace the API's own structures, which a
+// device makes only where the compute fallback is not forced.
 bool hasRayQueries()
 {
-    return Device::shared().supportsRayQueries();
+    return Device::shared().supportsRayQueries()
+           && !Device::shared().usesRayQueryFallback();
 }
 
 ComputePipeline makeTracePipeline()

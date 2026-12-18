@@ -580,12 +580,12 @@ void RenderPass::setFragmentStorageBuffer(const BufferRange& range, int slot)
     impl->bindStorageBuffer(range, slot);
 }
 
-void RenderPass::setVertexAccelerationStructure(const TopLevelAccelerationStructure&,
-                                                int)
+void RenderPass::setNativeVertexAccelerationStructure(
+    const TopLevelAccelerationStructure&, int)
 {
 }
 
-void RenderPass::setFragmentAccelerationStructure(
+void RenderPass::setNativeFragmentAccelerationStructure(
     const TopLevelAccelerationStructure&, int)
 {
 }

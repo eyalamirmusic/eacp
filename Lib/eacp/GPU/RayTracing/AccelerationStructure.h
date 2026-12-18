@@ -6,12 +6,15 @@
 #include <eacp/Core/Utils/Pimpl.h>
 
 #include <cstdint>
+#include <memory>
 #include <span>
 
-// Hardware ray tracing's two acceleration structures, which a shader's inline
-// ray query (Codegen/RayQuery.h) traces against. Where
-// Device::supportsRayQueries() is false - WebGPU, and every device without
-// ray-tracing hardware - both are invalid and a pass ignores them.
+// Ray tracing's two acceleration structures, which a shader's inline ray
+// query (Codegen/RayQuery.h) traces against: the API's own where
+// Device::supportsRayQueries() is true, and eacp's compute fallback where
+// Device::usesRayQueryFallback() is - WebGPU, every device without
+// ray-tracing hardware, and a device the fallback was forced on
+// (ComputeAccelerationStructure.h). The two behave the same from here.
 //
 //     auto mesh = BottomLevelAccelerationStructure {
 //         device, {{.vertices = BufferRange::of(positions), .vertexCount = n,
@@ -32,6 +35,8 @@
 namespace eacp::GPU
 {
 class Device;
+class ComputeBottomLevel;
+class ComputeTopLevel;
 
 // One run of triangles in a bottom-level structure, read from buffers the app
 // already has: a position is three floats at the start of each vertex, so a
@@ -70,9 +75,12 @@ enum class AccelerationStructureUsage
 class BottomLevelAccelerationStructure
 {
 public:
-    // Invalid where the device does not support ray queries, where geometry
-    // is empty, or where a run's buffers are invalid or too short for its
-    // counts. Nothing is built until a Frame or CommandBuffer records it.
+    // Invalid where geometry is empty, or where a run's buffers are invalid or
+    // too short for its counts - and, for the compute fallback, where a run's
+    // vertex offset or stride is not a multiple of four bytes, its index
+    // offset not one of its index size, or it holds more than
+    // ComputeBottomLevel::maxTriangles. Nothing is built until a Frame or
+    // CommandBuffer records it.
     BottomLevelAccelerationStructure(
         Device& device,
         std::span<const RayTracingTriangles> geometry,
@@ -108,13 +116,22 @@ public:
     std::uint64_t gpuAddress() const;
     void markBuilt();
 
+    // Internal: the compute fallback's structure (ComputeAccelerationStructure.h)
+    // where it was made on a device that takes the fallback
+    // (Device::usesRayQueryFallback), null otherwise.
+    ComputeBottomLevel* computeFallback() const;
+
 private:
+    bool isNativeValid() const;
+    void adoptComputeFallback(Device& device);
+
     Vector<RayTracingTriangles> runs;
     AccelerationStructureUsage structureUsage;
     bool built = false;
 
     struct Native;
     Pimpl<Native> impl;
+    std::unique_ptr<ComputeBottomLevel> fallback;
 };
 
 // A placed bottom-level structure. transform is object to world (only its top
@@ -167,7 +184,14 @@ public:
     void noteBuild(std::span<const AccelerationStructureInstance> instances,
                    bool refit);
 
+    // Internal: as for the bottom level. A pass binds a fallback structure's
+    // records as a storage buffer at the scene's slot.
+    ComputeTopLevel* computeFallback() const;
+
 private:
+    bool isNativeValid() const;
+    void adoptComputeFallback(Device& device);
+
     int instanceCapacity = 0;
     AccelerationStructureUsage structureUsage;
     Vector<const BottomLevelAccelerationStructure*> referenced;
@@ -176,6 +200,7 @@ private:
 
     struct Native;
     Pimpl<Native> impl;
+    std::unique_ptr<ComputeTopLevel> fallback;
 };
 
 // Whether runs are something a bottom-level structure can be made of: at least

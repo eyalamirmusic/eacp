@@ -186,6 +186,12 @@ public:
 private:
     void* nativeRecording() const;
 
+    // A build or refit canBuild or canRefit passed, as Frame's.
+    void recordStructure(BottomLevelAccelerationStructure& structure, bool refit);
+    void recordStructure(TopLevelAccelerationStructure& structure,
+                         std::span<const AccelerationStructureInstance> instances,
+                         bool refit);
+
     struct Native;
     Pimpl<Native> impl;
 };

@@ -323,7 +323,7 @@ void ComputePass::setOutputBuffer(const BufferRange& range, int slot)
 
 // The build that made it put the barrier a ray query needs behind it, so the
 // bind records nothing.
-void ComputePass::setAccelerationStructure(
+void ComputePass::setNativeAccelerationStructure(
     const TopLevelAccelerationStructure& structure, int slot)
 {
     if (!impl->encoder || slot < 0 || slot >= vulkanComputeBufferSlots()

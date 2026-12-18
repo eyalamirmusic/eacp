@@ -1,4 +1,5 @@
 #include "AccelerationStructureRecorder.h"
+#include "ComputeAccelerationStructure.h"
 
 #include "../Device/Device.h"
 #include "../Vulkan/VulkanAccelerationStructures.h"
@@ -22,7 +23,8 @@ namespace
 {
 bool hasRayQueries(Device& device)
 {
-    return device.isValid() && getVulkanShared().supportsRayQueries();
+    return device.isValid() && getVulkanShared().supportsRayQueries()
+           && !device.usesRayQueryFallback();
 }
 
 VkBuildAccelerationStructureFlagsKHR buildFlagsFor(AccelerationStructureUsage usage)
@@ -259,6 +261,8 @@ BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(
     for (const auto& run: geometry)
         runs.add(run);
 
+    adoptComputeFallback(device);
+
     if (!hasRayQueries(device) || !isValidGeometry(geometry))
         return;
 
@@ -289,7 +293,7 @@ BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(
 
 BottomLevelAccelerationStructure::~BottomLevelAccelerationStructure() = default;
 
-bool BottomLevelAccelerationStructure::isValid() const
+bool BottomLevelAccelerationStructure::isNativeValid() const
 {
     return impl->data.isValid();
 }
@@ -298,7 +302,7 @@ bool BottomLevelAccelerationStructure::isValid() const
 // VulkanBufferData: the recorder needs the scratch beside the structure.
 void* BottomLevelAccelerationStructure::nativeStructure() const
 {
-    if (!isValid())
+    if (!isNativeValid())
         return nullptr;
 
     return const_cast<VulkanAccelerationStructureData*>(&impl->data);
@@ -306,7 +310,7 @@ void* BottomLevelAccelerationStructure::nativeStructure() const
 
 std::uint64_t BottomLevelAccelerationStructure::gpuAddress() const
 {
-    return isValid() ? impl->data.address : 0;
+    return isNativeValid() ? impl->data.address : 0;
 }
 
 TopLevelAccelerationStructure::TopLevelAccelerationStructure(
@@ -314,6 +318,8 @@ TopLevelAccelerationStructure::TopLevelAccelerationStructure(
     : instanceCapacity(capacity)
     , structureUsage(usage)
 {
+    adoptComputeFallback(device);
+
     if (!hasRayQueries(device) || capacity <= 0)
         return;
 
@@ -332,14 +338,14 @@ TopLevelAccelerationStructure::TopLevelAccelerationStructure(
 
 TopLevelAccelerationStructure::~TopLevelAccelerationStructure() = default;
 
-bool TopLevelAccelerationStructure::isValid() const
+bool TopLevelAccelerationStructure::isNativeValid() const
 {
     return impl->data.isValid();
 }
 
 void* TopLevelAccelerationStructure::nativeStructure() const
 {
-    if (!isValid())
+    if (!isNativeValid())
         return nullptr;
 
     return const_cast<VulkanAccelerationStructureData*>(&impl->data);
@@ -347,7 +353,7 @@ void* TopLevelAccelerationStructure::nativeStructure() const
 
 std::uint64_t TopLevelAccelerationStructure::gpuAddress() const
 {
-    return isValid() ? impl->data.address : 0;
+    return isNativeValid() ? impl->data.address : 0;
 }
 
 void recordBuild(void* recording,

@@ -145,7 +145,7 @@ void ComputePass::setOutputBuffer(const BufferRange& range, int slot)
 // holding a structure's address is what a RaytracingAccelerationStructure at
 // t<slot> reads. The structure rests in RAYTRACING_ACCELERATION_STRUCTURE, so
 // there is no transition; the build's own UAV barrier ordered it.
-void ComputePass::setAccelerationStructure(
+void ComputePass::setNativeAccelerationStructure(
     const TopLevelAccelerationStructure& structure, int slot)
 {
     if (!impl->encoder || slot < 0 || slot >= maxBufferSlots || !structure.isValid()

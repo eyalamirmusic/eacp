@@ -313,10 +313,13 @@ public:
     bool fitsSampleRateShading(const Device& device) const;
 
     // Whether the device traces this shader's rays, if it traces any
-    // (RayQuery.h): Device::supportsRayQueries answers, and on WebGPU it is
-    // always no. prepare() refuses one that does not fit, as it does an f16
-    // one, naming the shader in the log.
+    // (RayQuery.h): every valid device does, with hardware ray queries or with
+    // the compute fallback (Device::usesRayQueryFallback), so this is true.
     bool fitsRayQueries(const Device& device) const;
+
+    // Whether the last prepare() took the compute fallback of this shader's
+    // ray queries, as ComputeProgram::usesRayQueryFallback.
+    bool usesRayQueryFallback() const;
 
     const RenderPipeline& pipeline() const;
 
@@ -562,7 +565,12 @@ private:
                        int count,
                        IndexFormat format);
 
+    // What prepare() compiled and what the binds follow: generated, or its
+    // ray-query fallback form where the device takes that.
+    const GeneratedShader& activeShader() const;
+
     GeneratedShader generated;
+    bool rayQueryFallback = false;
     VertexLayout vertexLayoutData;
     Vector<std::byte> uniformBytes;
 

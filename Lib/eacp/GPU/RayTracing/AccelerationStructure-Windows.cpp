@@ -1,6 +1,7 @@
 #include <eacp/Core/Utils/WinInclude.h>
 
 #include "AccelerationStructureRecorder.h"
+#include "ComputeAccelerationStructure.h"
 
 #include "../Device/Device.h"
 #include "../Windows/D3D12Types.h"
@@ -366,7 +367,8 @@ struct StructureStorage
             inputs.Type == D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL
             && inputs.NumDescs == 0;
 
-        if (noGeometry || !device.supportsRayQueries())
+        if (noGeometry || !device.supportsRayQueries()
+            || device.usesRayQueryFallback())
             return;
 
         context = &getD3D12Context(device);
@@ -435,6 +437,8 @@ BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(
 {
     for (const auto& run: geometry)
         runs.add(run);
+
+    adoptComputeFallback(device);
 }
 
 BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(
@@ -448,7 +452,7 @@ BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(
 
 BottomLevelAccelerationStructure::~BottomLevelAccelerationStructure() = default;
 
-bool BottomLevelAccelerationStructure::isValid() const
+bool BottomLevelAccelerationStructure::isNativeValid() const
 {
     return impl->storage.result != nullptr;
 }
@@ -469,11 +473,12 @@ TopLevelAccelerationStructure::TopLevelAccelerationStructure(
     , structureUsage(usage)
     , impl(device, capacity, usage)
 {
+    adoptComputeFallback(device);
 }
 
 TopLevelAccelerationStructure::~TopLevelAccelerationStructure() = default;
 
-bool TopLevelAccelerationStructure::isValid() const
+bool TopLevelAccelerationStructure::isNativeValid() const
 {
     return instanceCapacity > 0 && impl->storage.result != nullptr;
 }

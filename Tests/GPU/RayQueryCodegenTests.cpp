@@ -2,14 +2,17 @@
 
 #include <eacp/GPU/Codegen/ComputeKernel.h>
 #include <eacp/GPU/Codegen/RayQuery.h>
+#include <eacp/GPU/Codegen/RayQueryFallbackLayout.h>
 
+#include <bit>
 #include <initializer_list>
 #include <string>
 
 // Inline ray queries (RayQuery.h) as text: the acceleration structure's
 // binding in each dialect, the query the closest-hit, the candidate-loop and
-// the shadow forms emit, their flags, a fragment stage tracing, WGSL's
-// refusal, ShaderSource::usesRayQueries and the CPU executor's refusal. The
+// the shadow forms emit, their flags, a fragment stage tracing, the compute
+// fallback's lowering (WGSL's only form), ShaderSource::usesRayQueries and the
+// CPU executor walking the fallback's records. The
 // GLSL is compiled to SPIR-V 1.4 and 1.6 wherever eacp-spirv is built; what
 // the queries hit is pinned on a device elsewhere.
 
@@ -171,6 +174,45 @@ struct FragmentTrace
 
     ShaderBuilder builder;
 };
+
+// The fallback's records (RayQueryFallbackLayout.h) of one triangle at z = 0,
+// (-1, -1), (1, -1), (0, 1), in one instance at the identity.
+Vector<std::uint32_t> oneTriangleScene(std::uint32_t id, std::uint32_t mask)
+{
+    using namespace RayQueryFallback;
+
+    auto bits = [](float value) { return std::bit_cast<std::uint32_t>(value); };
+    auto records = Vector<std::uint32_t> {};
+
+    auto add =
+        [&](std::uint32_t x, std::uint32_t y, std::uint32_t z, std::uint32_t w)
+    {
+        for (auto word: {x, y, z, w})
+            records.add(word);
+    };
+
+    auto addPoint = [&](float x, float y, float z, std::uint32_t w)
+    { add(bits(x), bits(y), bits(z), w); };
+
+    // Twelve records: the header, a node, an instance, a node, a triangle.
+    add(1u, 1u, 3u, 11u);
+
+    addPoint(-1.f, -1.f, 0.f, leafFlag);
+    addPoint(1.f, 1.f, 0.f, endLink);
+
+    addPoint(1.f, 0.f, 0.f, 0u);
+    addPoint(0.f, 1.f, 0.f, 0u);
+    addPoint(0.f, 0.f, 1.f, 0u);
+    add(7u, 9u, id, mask);
+
+    addPoint(-1.f, -1.f, 0.f, leafFlag);
+    addPoint(1.f, 1.f, 0.f, endLink);
+
+    addPoint(-1.f, -1.f, 0.f, 0u);
+    addPoint(1.f, -1.f, 0.f, 0u);
+    addPoint(0.f, 1.f, 0.f, opaqueFlag);
+    return records;
+}
 
 struct ShadowRayKernel final : ComputeKernel
 {
@@ -395,9 +437,13 @@ auto tFragment = test("RayQueryCodegen/fragmentStageTraces") = []
                                              vulkanBufferBinding(0));
     checkAll(sources.glsl, {glslBinding});
 
+    // The web builds the fallback's form alone, where the scene is a storage
+    // buffer.
     const auto generated = shader.builder.build();
-    const auto* binding =
-        generated.reflection.findBinding(BindingKind::AccelerationStructure, 0);
+    const auto kind = detail::nativeShaderBackend() == ShaderBackend::WebGPU
+                          ? BindingKind::StorageBuffer
+                          : BindingKind::AccelerationStructure;
+    const auto* binding = generated.reflection.findBinding(kind, 0);
     check(binding != nullptr);
 
     if (binding != nullptr)
@@ -410,7 +456,9 @@ auto tFragment = test("RayQueryCodegen/fragmentStageTraces") = []
     expectRayQueryGlslCompiles(graph);
 };
 
-auto tWgsl = test("RayQueryCodegen/webGpuHasNoRayQueries") = []
+// WebGPU has no ray queries: its WGSL is the compute fallback's walk, reading
+// the scene's records from a storage buffer at the scene's slot.
+auto tWgsl = test("RayQueryCodegen/webGpuWalksTheFallback") = []
 {
     auto kernel = ClosestHitKernel {};
     auto shader = FragmentTrace {};
@@ -418,8 +466,73 @@ auto tWgsl = test("RayQueryCodegen/webGpuHasNoRayQueries") = []
     for (const auto* graph: {&kernel.graph(), &shader.builder.graph()})
     {
         auto wgsl = emitWgsl(*graph);
-        checkAll(wgsl, {"WebGPU has no ray"});
-        checkNone(wgsl, {"fn ", "@group", "@compute", "@fragment"});
+        checkAll(wgsl, {"fn ", "array<u32>", "while ("});
+        checkNone(wgsl, {"WebGPU has no ray", "acceleration_structure", "rayQuery"});
+        check(wgsl == emitWgsl(graph->withRayQueriesLowered()));
+    }
+
+    checkAll(emitWgsl(kernel.graph()), {"@compute", "@binding(2)"});
+    checkAll(emitWgsl(shader.builder.graph()), {"@fragment"});
+
+    const auto generated = buildShader(kernel.graph(), ShaderBackend::WebGPU);
+    check(!generated.source.usesRayQueries);
+    check(generated.rayQueryFallback == nullptr);
+    check(generated.reflection.findBinding(BindingKind::StorageBuffer, 2)
+          != nullptr);
+};
+
+// Every query of every kind lowers to the walk, which no dialect needs ray
+// tracing for: the forms a program compiles where the device has no ray
+// queries or the fallback is forced. buildShader carries that form beside the
+// hardware one.
+auto tLowered = test("RayQueryCodegen/everyDialectLowersTheQueries") = []
+{
+    auto closest = ClosestHitKernel {};
+    auto candidates = CandidateKernel {};
+    auto culled = CandidateKernel {{.cullBackFaces = true}};
+    auto shadow = ShadowKernel {};
+    auto fragment = FragmentTrace {};
+
+    auto twice = TraceKernel {};
+    auto first = traceRay(twice.scene, twice.ray(), 0xffu);
+    auto second = traceAnyHit(twice.scene, twice.ray(), 2u);
+    twice.write(select(second, first.distance, 0.f));
+
+    for (const auto* graph: {&closest.graph(),
+                             &candidates.graph(),
+                             &culled.graph(),
+                             &shadow.graph(),
+                             &twice.graph(),
+                             &fragment.builder.graph()})
+    {
+        const auto lowered = graph->withRayQueriesLowered();
+        check(graph->usesRayQueries());
+        check(!lowered.usesRayQueries());
+
+        auto sources = RayQuerySources {lowered};
+        checkNone(sources.metal, {"metal_raytracing", "intersection_query"});
+        checkNone(sources.hlsl, {"RayQuery<", "RaytracingAccelerationStructure"});
+        checkNone(sources.glsl, {"GL_EXT_ray_query", "rayQueryEXT"});
+
+        for (auto backend:
+             {ShaderBackend::Metal, ShaderBackend::DirectX, ShaderBackend::Vulkan})
+        {
+            const auto generated = buildShader(*graph, backend);
+            check(generated.source.usesRayQueries);
+            check(generated.rayQueryFallback != nullptr);
+
+            if (generated.rayQueryFallback != nullptr)
+            {
+                const auto& fallback = generated.forRayQueries(true);
+                check(!fallback.source.usesRayQueries);
+                check(fallback.source.source
+                      == buildShader(lowered, backend).source.source);
+            }
+
+            check(&generated.forRayQueries(false) == &generated);
+        }
+
+        expectRayQueryGlslCompiles(lowered);
     }
 };
 
@@ -427,10 +540,8 @@ auto tUsesRayQueries = test("RayQueryCodegen/sourcesSayTheyTrace") = []
 {
     auto kernel = ClosestHitKernel {};
 
-    for (auto backend: {ShaderBackend::Metal,
-                        ShaderBackend::DirectX,
-                        ShaderBackend::Vulkan,
-                        ShaderBackend::WebGPU})
+    for (auto backend:
+         {ShaderBackend::Metal, ShaderBackend::DirectX, ShaderBackend::Vulkan})
     {
         auto generated = buildShader(kernel.graph(), backend);
         check(generated.source.usesRayQueries);
@@ -446,15 +557,45 @@ auto tUsesRayQueries = test("RayQueryCodegen/sourcesSayTheyTrace") = []
     check(!buildShader(plain.graph(), ShaderBackend::Metal).source.usesRayQueries);
 };
 
-auto tCpuRefuses = test("RayQueryCodegen/cpuExecutorRefusesRayQueries") = []
+// The CPU executor runs the fallback's walk over records bound at the scene's
+// slot: here one triangle, counter-clockwise seen from +z, in one instance
+// with id 5 and the given mask.
+auto tCpuRuns = test("RayQueryCodegen/cpuExecutorWalksTheFallback") = []
 {
-    auto kernel = ShadowKernel {};
-    auto executor = CpuCompute::Executor {kernel.graph()};
+    auto closest = ClosestHitKernel {};
+    auto shadow = ShadowKernel {};
 
-    check(!executor.isValid());
-    check(
-        has(executor.reason(), "ray queries are not supported by the CPU executor"),
-        executor.reason());
+    auto closestRun = CpuCompute::Executor {closest.graph()};
+    auto shadowRun = CpuCompute::Executor {shadow.graph()};
+    check(closestRun.isValid(), closestRun.reason());
+    check(shadowRun.isValid(), shadowRun.reason());
+
+    auto origins = Vector<float> {0.f, 0.f, 1.f, 5.f, 5.f, 1.f};
+    auto directions = Vector<float> {0.f, 0.f, -1.f, 0.f, 0.f, -1.f};
+
+    auto dispatch =
+        [&](CpuCompute::Executor& executor, TraceKernel& kernel, std::uint32_t mask)
+    {
+        auto records = oneTriangleScene(5u, mask);
+        auto output = Vector<float> {7.f, 7.f};
+        auto bindings = CpuCompute::Bindings {};
+        bindings.set(kernel.origins, origins);
+        bindings.set(kernel.directions, directions);
+        bindings.set(kernel.scene, records);
+        bindings.set(kernel.output, output);
+        check(executor.dispatch(bindings, 2));
+        return output;
+    };
+
+    auto hits = dispatch(closestRun, closest, 0xffu);
+    check(hits[0] == 1.f + 5.f, std::to_string(hits[0]));
+    check(hits[1] == -1.f, std::to_string(hits[1]));
+
+    auto blocked = dispatch(shadowRun, shadow, 1u);
+    check(blocked[0] == 0.f && blocked[1] == 1.f);
+
+    auto masked = dispatch(shadowRun, shadow, 2u);
+    check(masked[0] == 1.f && masked[1] == 1.f);
 };
 
 auto tMember = test("RayQueryCodegen/memberTakesTheNextBufferSlot") = []
@@ -465,17 +606,20 @@ auto tMember = test("RayQueryCodegen/memberTakesTheNextBufferSlot") = []
     check(kernel.output.slot == 3);
     check(kernel.scene.value == nullptr);
 
+    const auto onTheWeb = detail::nativeShaderBackend() == ShaderBackend::WebGPU;
     const auto* binding = kernel.reflection().findBinding("scene");
     check(binding != nullptr);
 
     if (binding != nullptr)
     {
-        check(binding->kind == BindingKind::AccelerationStructure);
+        check(binding->kind
+              == (onTheWeb ? BindingKind::StorageBuffer
+                           : BindingKind::AccelerationStructure));
         check(binding->slot == 2);
         check(binding->stages.compute);
     }
 
-    check(kernel.source().usesRayQueries);
+    check(kernel.source().usesRayQueries == !onTheWeb);
     checkAll(emitMetal(kernel.graph()),
              {"instance_acceleration_structure buffer2 [[buffer(2)]]",
               "accept_any_intersection(true)"});

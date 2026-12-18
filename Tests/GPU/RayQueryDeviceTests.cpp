@@ -1,13 +1,9 @@
 #include "Common.h"
+#include "RayQueryPaths.h"
 
 #include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/TestSupport/GPUBuffers.h>
-
-#ifdef _WIN32
-#include "DxcCommon.h"
-#include <eacp/GPU/Dxc/DxcResource.h>
-#endif
 
 #include <cmath>
 #include <cstdint>
@@ -16,22 +12,24 @@
 #include <string>
 #include <utility>
 
-// Hardware ray queries written in the shader EDSL (Codegen/RayQuery.h) and run
-// on whichever backend the build has: what a closest hit reports from either
+// Ray queries written in the shader EDSL (Codegen/RayQuery.h) and run on
+// whichever backend the build has: what a closest hit reports from either
 // side of a triangle (distance, barycentrics, primitive and geometry index,
 // instance id, facing), instance masks, back-face culling, the candidate loop
 // that only non-opaque runs reach, traceAnyHit, refits of both levels, a
-// fragment shader tracing through its member, and prepare() refusing a program
-// that traces where the device has no ray queries.
+// fragment shader tracing through its member, and every device tracing.
 //
-// The tracing cases self-skip where Device::supportsRayQueries() is false, and
-// on D3D12 where DXC, which every ray-query shader compiles through, does not
-// load. The per-backend suites (RayQueryMetal, RayQueryD3D12, RayQueryVulkan)
-// pin the same structures under hand-written shaders.
+// Each tracing case runs on every path the device has (onEveryPath): hardware
+// ray queries where Device::supportsRayQueries() is true (on D3D12 only where
+// DXC, which every hardware ray-query shader compiles through, loads), then
+// the compute fallback, forced, on every device. RayQueryPathTests compares
+// the two ray for ray. The per-backend suites (RayQueryMetal, RayQueryD3D12,
+// RayQueryVulkan) pin the hardware structures under hand-written shaders.
 
 using namespace nano;
 using namespace eacp;
 using namespace eacp::GPU;
+using namespace RayQueryPaths;
 
 namespace RayQueryDeviceTests
 {
@@ -178,53 +176,6 @@ struct PixelTracer final : ShaderProgram
     Uniform<Float3> down;
 
     EACP_SHADER(scene, down)
-};
-
-bool hasRayQueries()
-{
-    auto& device = Device::shared();
-    return device.isValid() && device.supportsRayQueries();
-}
-
-// On D3D12 a shader that traces compiles only through DXC: the build's
-// precompile DXC where there is one, the online release otherwise. The options
-// are put back when the case ends, so the rest of the suite keeps its
-// compiler.
-struct RayQueryCompiler
-{
-#ifdef _WIN32
-    bool isReady()
-    {
-        if (Dxc::status().state == Dxc::State::loaded)
-            return true;
-
-        if (const auto directory = testDxcDirectory())
-            Dxc::setOptions({.enabled = true,
-                             .locateLibrary = [directory] { return *directory; }});
-        else
-            Dxc::enableFromOnlineResource();
-
-        const auto status = Dxc::load();
-
-        if (status.state != Dxc::State::loaded)
-            LOG("RayQueryDevice: skipped, DXC did not load: ", status.error);
-
-        return status.state == Dxc::State::loaded;
-    }
-
-    RestoreDxcOptions restore;
-#else
-    bool isReady() { return true; }
-#endif
-};
-
-// What every tracing case starts from: a device with ray queries and a
-// compiler for them.
-struct Fixture
-{
-    bool isReady() { return hasRayQueries() && compiler.isReady(); }
-
-    RayQueryCompiler compiler;
 };
 
 // The square [-1, 1]^2 at z = 0 as two triangles, both counter-clockwise seen
@@ -512,13 +463,8 @@ struct StackScene
 };
 } // namespace
 
-auto tClosestHit = test("RayQueryDevice/closestHitReportsWhatItHit") = []
+auto tClosestHit = testOnEveryPath("RayQueryDevice/closestHitReportsWhatItHit") = []
 {
-    auto fixture = Fixture {};
-
-    if (!fixture.isReady())
-        return;
-
     auto placed = Placed {};
     auto kernel = TraceKernel {Trace::closest};
     kernel.prepare();
@@ -551,13 +497,8 @@ auto tClosestHit = test("RayQueryDevice/closestHitReportsWhatItHit") = []
 };
 
 // A top level of no instances still builds, and every query misses it.
-auto tEmptyScene = test("RayQueryDevice/anEmptySceneMissesEveryRay") = []
+auto tEmptyScene = testOnEveryPath("RayQueryDevice/anEmptySceneMissesEveryRay") = []
 {
-    auto fixture = Fixture {};
-
-    if (!fixture.isReady())
-        return;
-
     auto scene = TopLevelAccelerationStructure {Device::shared(), 1};
     auto closest = TraceKernel {Trace::closest};
     auto shadow = TraceKernel {Trace::anyHit};
@@ -583,13 +524,9 @@ auto tEmptyScene = test("RayQueryDevice/anEmptySceneMissesEveryRay") = []
     }
 };
 
-auto tMasks = test("RayQueryDevice/aMaskSharingNoBitExcludesTheInstance") = []
+auto tMasks =
+    testOnEveryPath("RayQueryDevice/aMaskSharingNoBitExcludesTheInstance") = []
 {
-    auto fixture = Fixture {};
-
-    if (!fixture.isReady())
-        return;
-
     auto placed = Placed {};
     auto kernel = TraceKernel {Trace::closest};
     kernel.prepare();
@@ -614,13 +551,9 @@ auto tMasks = test("RayQueryDevice/aMaskSharingNoBitExcludesTheInstance") = []
         checkMiss(hit);
 };
 
-auto tCullBack = test("RayQueryDevice/cullingBackFacesPassesThroughThem") = []
+auto tCullBack =
+    testOnEveryPath("RayQueryDevice/cullingBackFacesPassesThroughThem") = []
 {
-    auto fixture = Fixture {};
-
-    if (!fixture.isReady())
-        return;
-
     auto placed = Placed {};
     auto kernel = TraceKernel {Trace::closest, {.cullBackFaces = true}};
     kernel.prepare();
@@ -641,14 +574,9 @@ auto tCullBack = test("RayQueryDevice/cullingBackFacesPassesThroughThem") = []
     checkMiss(hits[2]);
 };
 
-auto tCandidates =
-    test("RayQueryDevice/theCandidateLoopDecidesNonOpaqueTrianglesOnly") = []
+auto tCandidates = testOnEveryPath(
+    "RayQueryDevice/theCandidateLoopDecidesNonOpaqueTrianglesOnly") = []
 {
-    auto fixture = Fixture {};
-
-    if (!fixture.isReady())
-        return;
-
     auto stacked = StackScene {};
     auto kernel = TraceKernel {Trace::candidates};
     kernel.prepare();
@@ -680,13 +608,8 @@ auto tCandidates =
 };
 
 auto tClosestHitIsOpaque =
-    test("RayQueryDevice/withoutACandidateTestEveryTriangleIsOpaque") = []
+    testOnEveryPath("RayQueryDevice/withoutACandidateTestEveryTriangleIsOpaque") = []
 {
-    auto fixture = Fixture {};
-
-    if (!fixture.isReady())
-        return;
-
     auto stacked = StackScene {};
     auto kernel = TraceKernel {Trace::closest};
     kernel.prepare();
@@ -701,13 +624,9 @@ auto tClosestHitIsOpaque =
     checkHit(hits[0], {5.f, stackId, 0, 0.125f, 0.125f});
 };
 
-auto tAnyHit = test("RayQueryDevice/traceAnyHitSaysWhetherAnythingIsInTheWay") = []
+auto tAnyHit =
+    testOnEveryPath("RayQueryDevice/traceAnyHitSaysWhetherAnythingIsInTheWay") = []
 {
-    auto fixture = Fixture {};
-
-    if (!fixture.isReady())
-        return;
-
     auto placed = Placed {};
     auto kernel = TraceKernel {Trace::anyHit};
     kernel.prepare();
@@ -736,13 +655,8 @@ auto tAnyHit = test("RayQueryDevice/traceAnyHitSaysWhetherAnythingIsInTheWay") =
 };
 
 auto tAnyHitCandidates =
-    test("RayQueryDevice/traceAnyHitAsksTheCandidateTestToo") = []
+    testOnEveryPath("RayQueryDevice/traceAnyHitAsksTheCandidateTestToo") = []
 {
-    auto fixture = Fixture {};
-
-    if (!fixture.isReady())
-        return;
-
     auto stacked = StackScene {};
     auto kernel = TraceKernel {Trace::anyHitCandidates};
     kernel.prepare();
@@ -762,13 +676,9 @@ auto tAnyHitCandidates =
     check(last[0].anyHit == 1.f, describe(last[0]));
 };
 
-auto tTopLevelRefit = test("RayQueryDevice/aTopLevelRefitMovesItsInstances") = []
+auto tTopLevelRefit =
+    testOnEveryPath("RayQueryDevice/aTopLevelRefitMovesItsInstances") = []
 {
-    auto fixture = Fixture {};
-
-    if (!fixture.isReady())
-        return;
-
     auto square = Square {};
     auto scene = TopLevelAccelerationStructure {
         Device::shared(), 2, AccelerationStructureUsage::Refittable};
@@ -817,13 +727,8 @@ auto tTopLevelRefit = test("RayQueryDevice/aTopLevelRefitMovesItsInstances") = [
 };
 
 auto tBottomLevelRefit =
-    test("RayQueryDevice/aBottomLevelRefitMovesItsVertices") = []
+    testOnEveryPath("RayQueryDevice/aBottomLevelRefitMovesItsVertices") = []
 {
-    auto fixture = Fixture {};
-
-    if (!fixture.isReady())
-        return;
-
     auto square = Square {AccelerationStructureUsage::Refittable};
     auto scene = TopLevelAccelerationStructure {Device::shared(), 1};
 
@@ -880,13 +785,9 @@ auto tBottomLevelRefit =
     checkHit(after[0], {7.f, leftId, 0, 0.5f, 0.25f});
 };
 
-auto tFragment = test("RayQueryDevice/aFragmentShaderTracesThroughItsMember") = []
+auto tFragment =
+    testOnEveryPath("RayQueryDevice/aFragmentShaderTracesThroughItsMember") = []
 {
-    auto fixture = Fixture {};
-
-    if (!fixture.isReady())
-        return;
-
     auto square = Square {};
     auto scene = TopLevelAccelerationStructure {Device::shared(), 1};
     AccelerationStructureInstance instances[] = {
@@ -952,7 +853,10 @@ auto tFragment = test("RayQueryDevice/aFragmentShaderTracesThroughItsMember") = 
     }
 };
 
-auto tRefused = test("RayQueryDevice/prepareRefusesWhereTheDeviceCannotTrace") = []
+// Every valid device traces: one without ray queries takes the compute
+// fallback, as does one with them where the fallback is forced, and the
+// programs and the structures say which path they are on.
+auto tEveryDevice = test("RayQueryDevice/everyDeviceTracesOnOnePathOrTheOther") = []
 {
     auto& device = Device::shared();
 
@@ -962,14 +866,18 @@ auto tRefused = test("RayQueryDevice/prepareRefusesWhereTheDeviceCannotTrace") =
     auto kernel = TraceKernel {Trace::closest};
     auto shader = PixelTracer {};
 
-    check(kernel.fitsRayQueries(device) == device.supportsRayQueries());
-    check(shader.fitsRayQueries(device) == device.supportsRayQueries());
+    check(kernel.fitsRayQueries(device));
+    check(shader.fitsRayQueries(device));
 
-    if (device.supportsRayQueries())
-        return;
+    if (!device.supportsRayQueries())
+        check(device.usesRayQueryFallback());
+
+    auto path = ScopedRayQueryPath {true};
+    check(device.usesRayQueryFallback());
 
     kernel.prepare();
-    check(!kernel.isValid());
+    check(kernel.isValid());
+    check(kernel.usesRayQueryFallback());
 
     shader.setVertices(fullQuad, 6);
     shader.prepare(1,
@@ -977,11 +885,14 @@ auto tRefused = test("RayQueryDevice/prepareRefusesWhereTheDeviceCannotTrace") =
                    PrimitiveTopology::Triangles,
                    BlendMode::None,
                    pixelFormatFor(TextureFormat::RGBA32Float));
-    check(!shader.pipeline().isValid());
+    check(shader.pipeline().isValid());
+    check(shader.usesRayQueryFallback());
 
     auto square = Square {};
     auto scene = TopLevelAccelerationStructure {device, 1};
-    check(!square.structure.isValid());
-    check(!scene.isValid());
+    check(square.structure.isValid()
+          && square.structure.computeFallback() != nullptr);
+    check(scene.isValid() && scene.computeFallback() != nullptr);
 };
+
 } // namespace RayQueryDeviceTests

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <eacp/GPU/Codegen/RayQuery.h>
 #include <eacp/GPU/Codegen/ShaderStruct.h>
 #include <eacp/GPU/Frame/ComputePass.h>
 
@@ -47,6 +48,12 @@ public:
     bool set(const HalfOutputBuffer& member, std::span<std::uint16_t> elements);
     bool set(const AtomicBuffer& member, std::span<std::uint32_t> elements);
     bool set(const IntAtomicBuffer& member, std::span<std::int32_t> elements);
+
+    // A ray query's scene, as the compute fallback's records
+    // (Codegen/RayQueryFallbackLayout.h): what a fallback top-level structure
+    // holds, read back, or records a caller laid out itself.
+    bool set(const AccelerationStructure& member,
+             std::span<const std::uint32_t> records);
 
     // A buffer of structs, from its bytes laid out as StructLayout<T> says
     // (StructBufferData's), or from host records whose size is the struct's

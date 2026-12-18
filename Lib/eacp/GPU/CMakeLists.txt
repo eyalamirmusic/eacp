@@ -18,6 +18,8 @@ target_sources(eacp-gpu-codegen PRIVATE
         Codegen/PackedScalars.cpp
         Codegen/PackedVertex.cpp
         Codegen/RayQuery.cpp
+        Codegen/RayQueryFallbackLayout.h
+        Codegen/RayQueryLowering.cpp
         Codegen/Samplers.cpp
         Codegen/ShaderAuthoring.cpp
         Codegen/ShaderBindings.cpp
@@ -122,6 +124,8 @@ target_sources(eacp-gpu PRIVATE
         Frame/RenderPass.cpp
         Pipeline/RenderPipeline.cpp
         RayTracing/AccelerationStructure.cpp
+        RayTracing/ComputeAccelerationStructure.cpp
+        RayTracing/ComputeBvhKernels.cpp
         Shader/Dxc.cpp
         Shader/PrecompiledShaders.cpp
         Shader/ShaderLibrary.cpp

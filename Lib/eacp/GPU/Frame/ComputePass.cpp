@@ -1,7 +1,23 @@
 #include "ComputePass.h"
 
+#include "../RayTracing/ComputeAccelerationStructure.h"
+
 namespace eacp::GPU
 {
+void ComputePass::setAccelerationStructure(
+    const TopLevelAccelerationStructure& structure, int slot)
+{
+    if (const auto* fallback = structure.computeFallback())
+    {
+        if (structure.isBuilt() && fallback->records() != nullptr)
+            setInputBuffer(*fallback->records(), slot);
+
+        return;
+    }
+
+    setNativeAccelerationStructure(structure, slot);
+}
+
 const ComputePass::Recorded& ComputePass::recorded() const
 {
     return counts;
