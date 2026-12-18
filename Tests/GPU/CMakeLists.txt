@@ -111,6 +111,7 @@ set(gpu_test_sources
         DepthTextureTests.cpp
         DevicePresenceTests.cpp
         Dispatch3DTests.cpp
+        EmulatorKernelTests.cpp
         ExternalGeometryTests.cpp
         Float16DeviceTests.cpp
         FormatTargetTests.cpp

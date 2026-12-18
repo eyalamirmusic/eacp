@@ -1,5 +1,7 @@
 #include "CpuCrossCheck.h"
 
+#include <bit>
+#include <cstdint>
 #include <string>
 
 // select() outside the float vocabulary: an index chosen by a comparison, and a
@@ -37,6 +39,74 @@ struct UIntSelectKernel final : ComputeProgram
 
     EACP_SHADER(left, right, output)
 };
+// Every family pc-shader's WGSL selects in, on the device: u32 with literal
+// and computed sides, i32, bool, u32 and i32 vectors, and a float, each picked
+// by a scalar condition that differs between neighbouring threads.
+struct EveryFamilySelectKernel final : ComputeProgram
+{
+    EveryFamilySelectKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        auto odd = (i & 1u) == 1u;
+        auto base = i * 8u;
+
+        auto u = select(odd, i * 3u, 0xfffffff0u);
+        auto s = select(i > 5u, toInt(i) - 20, 7);
+        auto b = select(odd, i > 10u, true);
+        auto u2 = select(odd, uint2(i, i + 1u), uint2(i << 4u, ~i));
+        auto i4 = select(i % 3u == 0u,
+                         int4(toInt(i), -1, -2, -3),
+                         int4(toInt(i) * -1, 4, 5, 6));
+        auto f = select(odd, toFloat(i) * 0.5f, -1.f);
+
+        write(output, base, u);
+        write(output, base + 1u, toUInt(s));
+        write(output, base + 2u, select(b, 1u, 0u));
+        write(output, base + 3u, u2.x() ^ u2.y());
+        write(output, base + 4u, toUInt(i4.x() + i4.y()));
+        write(output, base + 5u, toUInt(i4.z() * i4.w()));
+        write(output, base + 6u, asUInt(f));
+        write(output, base + 7u, select(u > 100u, u2.y(), 0u));
+    }
+
+    Uniform<UIntOutputBuffer> output;
+
+    EACP_SHADER(output)
+};
+
+Vector<std::uint32_t> everyFamilyExpected(int count)
+{
+    auto words = Vector<std::uint32_t> {};
+
+    for (auto id = 0u; id < (unsigned) count; ++id)
+    {
+        auto odd = (id & 1u) == 1u;
+        auto u = odd ? id * 3u : 0xfffffff0u;
+        auto s = id > 5u ? (std::int32_t) id - 20 : 7;
+        auto b = odd ? id > 10u : true;
+        auto u2x = odd ? id : id << 4u;
+        auto u2y = odd ? id + 1u : ~id;
+        auto third = id % 3u == 0u;
+        auto i4x = third ? (std::int32_t) id : -(std::int32_t) id;
+        auto i4y = third ? -1 : 4;
+        auto i4z = third ? -2 : 5;
+        auto i4w = third ? -3 : 6;
+        auto f = odd ? (float) id * 0.5f : -1.f;
+
+        words.add(u);
+        words.add((std::uint32_t) s);
+        words.add(b ? 1u : 0u);
+        words.add(u2x ^ u2y);
+        words.add((std::uint32_t) (i4x + i4y));
+        words.add((std::uint32_t) (i4z * i4w));
+        words.add(std::bit_cast<std::uint32_t>(f));
+        words.add(u > 100u ? u2y : 0u);
+    }
+
+    return words;
+}
 } // namespace
 
 auto tUIntSelectEmitsAUIntConditional = test("Select/aUIntSelectIsNamedAsAUInt") = []
@@ -146,4 +216,31 @@ auto tUIntSelectRunsExactly = test("Select/picksTheUnsignedValueAsked") = []
                            readback.name());
                  }
              });
+};
+
+auto tEveryFamilyRunsOnTheDevice = test("Select/everyFamilyPicksTheSameOnEveryBackend") = []
+{
+    constexpr auto count = 64;
+    auto kernel = EveryFamilySelectKernel {};
+    auto expected = everyFamilyExpected(count);
+
+    CrossCheck {kernel}
+        .output(kernel.output, count * 8, 0xdeadbeefu)
+        .agreeing()
+        .run(count,
+             [&](const Readback& readback)
+             { check(readback.uints(kernel.output) == expected, readback.name()); });
+};
+
+// WGSL's select takes the false value first and a scalar condition beside a
+// vector as it is; the u32 one keeps its literal typed.
+auto tWgslSelects = test("Select/wgslSpellsEveryFamilyFalseValueFirst") = []
+{
+    auto kernel = EveryFamilySelectKernel {};
+    auto wgsl = emitWgsl(kernel.graph());
+
+    check(contains(wgsl, "4294967280u"), wgsl);
+    check(contains(wgsl, "select(vec2<u32>("), wgsl);
+    check(contains(wgsl, "select(vec4<i32>("), wgsl);
+    check(!contains(wgsl, " ? "), wgsl);
 };
