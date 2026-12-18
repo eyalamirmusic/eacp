@@ -11,19 +11,13 @@
 
 #include <algorithm>
 
-// macOS and iOS: Vision's VNDetectHumanHandPoseRequest, run synchronously on
-// the calling thread (HandPose.cpp puts it on a pool thread). The image is
-// handed to Vision as it is stored (orientation up); Vision's bottom-left
-// origin is flipped to eacp's top-left here, and HandPose.cpp turns a rotated
-// camera frame upright. MRC throughout, like the rest of eacp's Objective-C.
-
 namespace eacp::Vision::Native
 {
 namespace
 {
 using PixelBuffer = CFRef<CVPixelBufferRef>;
 
-// Vision's names, in HandJoint (MediaPipe) order.
+// In HandJoint order.
 const Array<VNHumanHandPoseObservationJointName, handJointCount>& visionJointNames()
 {
     static const auto names = Array<VNHumanHandPoseObservationJointName,
@@ -150,8 +144,7 @@ HandPoseResult failedWith(const std::string& why)
     return result;
 }
 
-// A CGImage over the Image's own pixels, valid while the Image is. Alpha is
-// skipped: hands are found in the colour.
+// Borrows the Image's pixels: valid only while the Image is.
 CFRef<CGImageRef> wrapAsCGImage(const Graphics::Image& image)
 {
     const auto& pixels = image.pixels();
