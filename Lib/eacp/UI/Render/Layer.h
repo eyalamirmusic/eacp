@@ -72,6 +72,11 @@ public:
     // Where the content lives, in the owning component's points. The texture is
     // this rounded out to whole device pixels, so a layer costs its own area
     // and not the tree's -- keep it to what is actually drawn.
+    //
+    // Composited one texel to one device pixel, onto whole pixels, wherever on
+    // the screen the bounds fall: the content is drawn into the texture the
+    // fraction of a pixel the bounds are off the grid, so it lands where it
+    // would have without a layer and is never resampled unless transformed.
     void setBounds(const Rect& newBounds);
     Rect getBounds() const;
 
@@ -227,18 +232,37 @@ private:
 
     // Dirty, or last rendered at another scale -- the texture is in device
     // pixels, so content drawn for one display is the wrong resolution on the next.
-    bool needsRendering(float scale) const;
+    // Or at another phase: the content sits that far into the texture.
+    bool needsRendering(float scale, Point phase = {}) const;
+
+    // Where a point in surface points falls within a device pixel, in pixels:
+    // how far into the texture a layer whose corner is there draws its content,
+    // so that the texture composites onto whole pixels.
+    static Point pixelPhaseOf(Point position, float scale);
+
+    // Turned, scaled or skewed: composited through the filter whatever phase it
+    // was drawn at, so it is drawn at none, and a move by a fraction of a pixel
+    // costs it no pass. A pure translation is not -- moved by whole pixels it
+    // still lands texel to pixel.
+    bool isResampled() const;
 
     // The top-left run of the texture the content was rendered into, in texels:
     // what a pass filling the layer has to confine itself to, since the texture
     // may be larger than the content after a shrink.
     Rect getContentArea() const;
 
-    // Makes or grows the texture for the bounds at this scale. False when the
-    // bounds hold no pixels, or the device could not give a texture -- either
-    // way the layer draws as nothing. Kept between renders and only remade when
-    // it is too small, so a layer redrawn every frame allocates nothing.
-    bool ensureTexture(float scale);
+    // Makes or grows the texture for the bounds at this scale, drawn `phase`
+    // pixels in from its corner. False when the bounds hold no pixels, or the
+    // device could not give a texture -- either way the layer draws as nothing.
+    // Kept between renders and only remade when it is too small, so a layer
+    // redrawn every frame allocates nothing.
+    bool ensureTexture(float scale, Point phase = {});
+
+    // Where the texture's content area lands when the bounds are composited at
+    // `destination`, in a pass of `pixelScale` pixels per point: the content
+    // area at one texel to a pixel, its corner on a whole pixel a phase before
+    // the bounds' own. The rect the quad is drawn over.
+    Rect placeOnPixels(const Rect& destination, float pixelScale) const;
     void reportTooLarge(int width, int height);
 
     // The content has just been rendered into the texture, at the scale
@@ -261,6 +285,10 @@ private:
     int contentHeight = 0;
 
     float renderedScale = 0.f;
+
+    // How far into the texture, in texels, the content was drawn from its
+    // corner: the fraction of a pixel the bounds' corner was off the grid.
+    Point renderedPhase;
 
     bool depth = false;
     bool stencil = false;

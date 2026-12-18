@@ -1,5 +1,7 @@
 #include "MaskCache.h"
 
+#include "ContentHash.h"
+
 namespace eacp::UI
 {
 namespace
@@ -56,9 +58,24 @@ void MaskCache::clear()
     entries.clear();
 }
 
+std::uint64_t MaskCache::keyFor(std::uint64_t geometryHash, Point phase)
+{
+    if (phase.x == 0.f && phase.y == 0.f)
+        return geometryHash;
+
+    auto hash = ContentHash {};
+    hash.mix((std::uint32_t) geometryHash);
+    hash.mix((std::uint32_t) (geometryHash >> 32));
+    hash.mix(phase.x);
+    hash.mix(phase.y);
+
+    return hash.get();
+}
+
 const MaskCache::Entry* MaskCache::take(std::uint64_t key,
                                         const GPUWidgets::Path& path,
-                                        GPUWidgets::FillRule rule)
+                                        GPUWidgets::FillRule rule,
+                                        Point phase)
 {
     auto found = entries.find(key);
 
@@ -71,7 +88,8 @@ const MaskCache::Entry* MaskCache::take(std::uint64_t key,
     // not publish over the entry that is already there, so the two coexist with
     // one of them shareable -- which is the cheap half of being wrong about a
     // key, and the other half never happens.
-    if (!sameGeometry(record.path, record.rule, path, rule))
+    if (!sameGeometry(record.path, record.rule, path, rule)
+        || record.phase.x != phase.x || record.phase.y != phase.y)
         return nullptr;
 
     record.taken = true;
@@ -83,7 +101,8 @@ const MaskCache::Entry* MaskCache::take(std::uint64_t key,
 void MaskCache::publish(std::uint64_t key,
                         const GPUWidgets::Path& path,
                         GPUWidgets::FillRule rule,
-                        const Entry& entry)
+                        const Entry& entry,
+                        Point phase)
 {
     if (entries.find(key) != entries.end())
         return;
@@ -91,6 +110,7 @@ void MaskCache::publish(std::uint64_t key,
     auto record = Record {};
     record.path = path;
     record.rule = rule;
+    record.phase = phase;
     record.entry = entry;
 
     entries.emplace(key, std::move(record));

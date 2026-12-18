@@ -61,11 +61,18 @@ public:
 
     void clear();
 
+    // The key a mask of this geometry is filed under at this pixel phase --
+    // PathRasterizer::setPixelPhase. Coverage rasterized at one phase is the
+    // shape moved a fraction of a pixel from the coverage at another, so two
+    // phases are two masks. The geometry's own hash at a phase of zero.
+    static std::uint64_t keyFor(std::uint64_t geometryHash, Point phase);
+
     // The mask already rasterized for this geometry, or null. Taking one marks
     // it shared: its publisher may no longer rasterize over the slot.
     const Entry* take(std::uint64_t key,
                       const GPUWidgets::Path& path,
-                      GPUWidgets::FillRule rule);
+                      GPUWidgets::FillRule rule,
+                      Point phase = {});
 
     // Offers a freshly rasterized mask for others to share. Ignored when the
     // key is already spoken for, which is either the publisher offering the
@@ -74,7 +81,8 @@ public:
     void publish(std::uint64_t key,
                  const GPUWidgets::Path& path,
                  GPUWidgets::FillRule rule,
-                 const Entry& entry);
+                 const Entry& entry,
+                 Point phase = {});
 
     // Takes back an entry nobody else ever took, so its publisher may rasterize
     // over the slot again. False when somebody did take it, and then the slot
@@ -96,6 +104,7 @@ private:
         // is a summary; two paths that collide on one are still two shapes.
         GPUWidgets::Path path;
         GPUWidgets::FillRule rule = GPUWidgets::FillRule::NonZero;
+        Point phase;
 
         Entry entry;
 

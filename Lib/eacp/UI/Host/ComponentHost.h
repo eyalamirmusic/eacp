@@ -427,7 +427,12 @@ private:
                       Point origin,
                       const Rect& clip);
     void recordLayer(Layer& layer, DrawList& list);
-    void renderLayer(Layer& layer, GPU::Frame& frame);
+
+    // `phase` is where the layer's corner falls within a device pixel on the
+    // screen. The content is drawn that far into the texture, so the texture
+    // composites onto whole pixels one texel to one and the content still
+    // lands where it would have without a layer.
+    void renderLayer(Layer& layer, GPU::Frame& frame, Point phase);
     void renderOwnPass(Layer& layer, GPU::Frame& frame);
 
     // A GPUComponent's layer: kept at the component's bounds, culled when
@@ -437,7 +442,7 @@ private:
                           GPU::Frame& frame,
                           const Rect& visibleLocal,
                           bool earlierLayerRendered);
-    void playContent(Layer& layer, DrawPlayer& player);
+    void playContent(Layer& layer, DrawPlayer& player, Point shift);
 
     void markGPUComponentsHidden(Component& component);
     void dropLayerTextures(Component& component);
@@ -452,9 +457,14 @@ private:
     // Rasterizing every PathShape in the tree whose geometry changed, before
     // the render pass opens. See the definition for why it can only happen here.
     void rasterizePaths(GPU::Frame& frame);
+
+    // `origin` is where the component's parent sits on the surface, so each
+    // shape's mask is rasterized at the pixel phase it is drawn at -- in the
+    // texture, for a subtree a turned or scaled layer captures.
     void rasterizeDirtyPaths(Component& component,
                              GPUWidgets::CoverageBatch& batch,
-                             PathWalk& walk);
+                             PathWalk& walk,
+                             Point origin = {});
     void markAllPathsDirty(Component& component);
 
     // The paths a paint() set, rasterized after the recording walk and before

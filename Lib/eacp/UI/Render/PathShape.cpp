@@ -5,6 +5,8 @@
 #include "ContentHash.h"
 #include "MaskCache.h"
 
+#include <cmath>
+
 namespace eacp::UI
 {
 namespace
@@ -187,11 +189,31 @@ bool PathShape::buildMesh(float scale)
     return true;
 }
 
+Point PathShape::pixelPhaseOf(Point position, float scale)
+{
+    auto quantize = [](float coordinate)
+    {
+        auto fraction = coordinate - std::floor(coordinate);
+        auto stepped = std::round(fraction * phaseSteps) / phaseSteps;
+
+        return stepped >= 1.f ? 0.f : stepped;
+    };
+
+    return {quantize(position.x * scale), quantize(position.y * scale)};
+}
+
+bool PathShape::isAtOtherPhase(Point wanted) const
+{
+    return ready && mesh.empty() && (phase.x != wanted.x || phase.y != wanted.y);
+}
+
 void PathShape::rasterize(CoverageAtlas& atlas,
                           MaskCache& cache,
                           float scale,
+                          Point phaseToUse,
                           GPUWidgets::CoverageBatch& batch)
 {
+    phase = phaseToUse;
     dirty = false;
     ready = false;
     dropped = false;
@@ -210,16 +232,23 @@ void PathShape::rasterize(CoverageAtlas& atlas,
     // that offer is the one it is about to rasterize into. Taken back while
     // nobody else ever shared it; when somebody did, the slot is theirs for good
     // and this shape starts again somewhere else.
-    if (publishedKey != 0 && publishedKey != geometryHash)
+    //
+    // A move to another pixel phase is not churn: the geometry is as settled as
+    // it was, and the mask at the new phase is as shareable as the old one.
+    auto key = MaskCache::keyFor(geometryHash, phase);
+
+    if (publishedKey != 0 && publishedKey != key)
     {
         if (!cache.reclaim(publishedKey))
             placed = false;
 
+        if (publishedGeometry != geometryHash)
+            churning = true;
+
         publishedKey = 0;
-        churning = true;
     }
 
-    if (const auto* alreadyRasterized = cache.take(geometryHash, path, fillRule))
+    if (const auto* alreadyRasterized = cache.take(key, path, fillRule, phase))
     {
         // Exactly this shape, at exactly this scale, already in the atlas. No
         // room is asked for and no kernel is dispatched -- and the claim on the
@@ -236,6 +265,7 @@ void PathShape::rasterize(CoverageAtlas& atlas,
     }
 
     rasterizer.setScale(scale);
+    rasterizer.setPixelPhase(phase);
     rasterizer.setPath(path, fillRule);
 
     if (rasterizer.isEmpty())
@@ -288,8 +318,9 @@ void PathShape::rasterize(CoverageAtlas& atlas,
     // offer somebody has taken is one it cannot get back.
     if (!churning)
     {
-        cache.publish(geometryHash, path, fillRule, {slot, maskUV, bounds});
-        publishedKey = geometryHash;
+        cache.publish(key, path, fillRule, {slot, maskUV, bounds}, phase);
+        publishedKey = key;
+        publishedGeometry = geometryHash;
     }
 }
 

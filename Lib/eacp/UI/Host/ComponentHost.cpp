@@ -509,6 +509,7 @@ void ComponentHost::setSurfaceSize(Point size)
     images->setLogicalSize(size);
     images->setPixelScale(backingScale());
     layers->setLogicalSize(size);
+    layers->setPixelScale(backingScale());
 }
 
 void ComponentHost::markTreeDirty(Component& component)
@@ -724,7 +725,8 @@ void ComponentHost::markAllPathsDirty(Component& component)
 
 void ComponentHost::rasterizeDirtyPaths(Component& component,
                                         GPUWidgets::CoverageBatch& batch,
-                                        PathWalk& walk)
+                                        PathWalk& walk,
+                                        Point origin)
 {
     // A hidden subtree is not drawn, so it takes no room in the atlas either.
     // Its shapes keep their dirty flag rather than losing it -- this walk visits
@@ -733,11 +735,41 @@ void ComponentHost::rasterizeDirtyPaths(Component& component,
     if (!component.isVisible())
         return;
 
+    auto bounds = component.getBounds();
+    auto position = Point {origin.x + bounds.x, origin.y + bounds.y};
+
+    // Content captured by a turned or scaled layer is drawn into its texture
+    // with the layer's corner on a whole texel, wherever on the screen that
+    // falls -- so its masks are rasterized for where they land in the texture,
+    // and a move of the owner by a fraction of a pixel leaves them be.
+    if (auto* layer = component.capturingLayer;
+        layer != nullptr && layer->isResampled())
+    {
+        auto inLayer = Point {bounds.x - layer->getBounds().x,
+                              bounds.y - layer->getBounds().y};
+        auto* ancestor = component.getParentComponent();
+
+        for (; ancestor != nullptr && ancestor != &layer->owner;
+             ancestor = ancestor->getParentComponent())
+        {
+            inLayer.x += ancestor->getBounds().x;
+            inLayer.y += ancestor->getBounds().y;
+        }
+
+        if (ancestor != nullptr)
+            position = inLayer;
+    }
+
+    auto phase = PathShape::pixelPhaseOf(position, backingScale());
+
     for (auto* shape: component.getPathShapes())
     {
-        if (shape->isDirty())
+        // A component moved by a fraction of a pixel draws its masks on another
+        // part of the pixel grid, so they are rasterized again for it -- the
+        // slot kept, as for any change that still fits.
+        if (shape->isDirty() || shape->isAtOtherPhase(phase))
         {
-            shape->rasterize(*paths, masks, backingScale(), batch);
+            shape->rasterize(*paths, masks, backingScale(), phase, batch);
 
             // Growing or compacting the atlas relocates every slot already
             // handed out, so everything rasterized before this one now points
@@ -781,7 +813,7 @@ void ComponentHost::rasterizeDirtyPaths(Component& component,
     }
 
     for (auto* child: component.getChildren())
-        rasterizeDirtyPaths(*child, batch, walk);
+        rasterizeDirtyPaths(*child, batch, walk, position);
 }
 
 // Every layer whose content changed, each rendered into its own texture on this
@@ -871,9 +903,15 @@ void ComponentHost::renderLayers(Component& component,
         if (earlierLayerRendered && layer->rendersOwnPass())
             layer->contentChanged();
 
-        if (layer->needsRendering(backingScale()))
+        auto phase = layer->rendersOwnPass() || layer->isResampled()
+                         ? Point {}
+                         : Layer::pixelPhaseOf({position.x + layer->getBounds().x,
+                                                position.y + layer->getBounds().y},
+                                               backingScale());
+
+        if (layer->needsRendering(backingScale(), phase))
         {
-            renderLayer(*layer, frame);
+            renderLayer(*layer, frame, phase);
             earlierLayerRendered = true;
         }
     }
@@ -920,11 +958,11 @@ void ComponentHost::recordLayer(Layer& layer, DrawList& list)
     layer.onPaint(g);
 }
 
-void ComponentHost::renderLayer(Layer& layer, GPU::Frame& frame)
+void ComponentHost::renderLayer(Layer& layer, GPU::Frame& frame, Point phase)
 {
     auto bounds = layer.getBounds();
 
-    if (!layer.ensureTexture(backingScale()))
+    if (!layer.ensureTexture(backingScale(), phase))
         return;
 
     if (layer.rendersOwnPass())
@@ -971,15 +1009,25 @@ void ComponentHost::renderLayer(Layer& layer, GPU::Frame& frame)
     // The texture is kept across a shrink, so it may be larger than the content.
     // Mapped onto the whole of it, the bounds would be stretched across texels
     // the composite never samples.
-    pass.setViewport(layer.getContentArea());
+    auto area = layer.getContentArea();
+    pass.setViewport(area);
 
-    setSurfaceSize({bounds.w, bounds.h});
+    // The surface is the content area in points, rather than the bounds: the
+    // area is the bounds rounded out to whole pixels, and projecting the bounds
+    // onto it would draw the content a fraction larger than it is. One point
+    // is then exactly the scale in texels, and the content goes in a phase
+    // along, the corner it is composited from being a whole pixel.
+    auto surface = Point {area.w / backingScale(), area.h / backingScale()};
+    auto shift = Point {phase.x / backingScale(), phase.y / backingScale()};
+    auto contentBounds = Rect {shift.x, shift.y, bounds.w, bounds.h};
+
+    setSurfaceSize(surface);
 
     shapes->begin(pass);
     meshes->begin(pass);
     images->begin(pass);
 
-    text->setViewport({bounds.w, bounds.h}, backingScale());
+    text->setViewport(surface, backingScale());
     text->begin();
 
     {
@@ -989,13 +1037,13 @@ void ComponentHost::renderLayer(Layer& layer, GPU::Frame& frame)
                                   *layers,
                                   *text,
                                   pass,
-                                  {0.f, 0.f, bounds.w, bounds.h},
+                                  {0.f, 0.f, surface.x, surface.y},
                                   backingScale()};
 
         if (list)
-            player.play(*list, {}, {0.f, 0.f, bounds.w, bounds.h});
+            player.play(*list, shift, contentBounds);
         else
-            playContent(layer, player);
+            playContent(layer, player, shift);
 
         player.flush();
     }
@@ -1024,11 +1072,11 @@ void ComponentHost::renderLayer(Layer& layer, GPU::Frame& frame)
 // The captured subtree's own recordings, played as the frame would have played
 // them, from where the content sits in the owner less the layer's corner. A
 // content that is hidden, or no longer below the owner, draws nothing.
-void ComponentHost::playContent(Layer& layer, DrawPlayer& player)
+void ComponentHost::playContent(Layer& layer, DrawPlayer& player, Point shift)
 {
     auto& content = *layer.getContent();
     auto bounds = layer.getBounds();
-    auto origin = Point {-bounds.x, -bounds.y};
+    auto origin = Point {shift.x - bounds.x, shift.y - bounds.y};
 
     auto* ancestor = content.getParentComponent();
 
@@ -1045,7 +1093,7 @@ void ComponentHost::playContent(Layer& layer, DrawPlayer& player)
     if (ancestor == nullptr)
         return;
 
-    playSubtree(content, player, origin, {0.f, 0.f, bounds.w, bounds.h});
+    playSubtree(content, player, origin, {shift.x, shift.y, bounds.w, bounds.h});
 }
 
 // A pass of the caller's own, onto the layer's texture and nothing else. The

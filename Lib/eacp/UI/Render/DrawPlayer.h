@@ -116,6 +116,9 @@ private:
 
     static Rect offsetBy(const Rect& rect, Point origin);
 
+    // The rect moved to start on the nearest whole device pixel.
+    Rect onWholePixels(const Rect& rect) const;
+
     // The map into the gradient's own space, composed with where the list sits.
     // A recorded gradient maps a point of the *list's* space, so a fragment's
     // surface position has to have the origin taken off it before it is mapped

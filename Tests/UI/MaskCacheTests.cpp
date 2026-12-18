@@ -216,6 +216,39 @@ auto tClear = test("MaskCache/clearingDropsEveryEntry") = []
     check(cache.take(someKey, shape, GPUWidgets::FillRule::NonZero) == nullptr);
 };
 
+// Coverage rasterized at one pixel phase is the shape moved a fraction of a
+// pixel from the coverage at another, so the phase is part of the key -- and
+// none at all leaves the key the geometry's own, as it always was.
+auto tPhaseIsInTheKey = test("MaskCache/aPixelPhaseIsPartOfTheKey") = []
+{
+    check(MaskCache::keyFor(someKey, {}) == someKey);
+
+    auto half = MaskCache::keyFor(someKey, {0.5f, 0.f});
+    auto quarter = MaskCache::keyFor(someKey, {0.25f, 0.f});
+    auto down = MaskCache::keyFor(someKey, {0.f, 0.5f});
+
+    check(half != someKey && half != quarter && half != down);
+    check(half == MaskCache::keyFor(someKey, {0.5f, 0.f}), "and the same each time");
+    check(half != MaskCache::keyFor(otherKey, {0.5f, 0.f}));
+};
+
+// And compared on a hit, as the geometry is: a key that matched at the wrong
+// phase would draw the shape the difference out.
+auto tPhaseIsCompared = test("MaskCache/theSameShapeAtAnotherPhaseIsAMiss") = []
+{
+    auto cache = MaskCache {};
+    auto shape = rect({0.f, 0.f, 10.f, 10.f});
+
+    cache.publish(
+        someKey, shape, GPUWidgets::FillRule::NonZero, entryAt(4, 8), {0.5f, 0.25f});
+
+    check(cache.take(someKey, shape, GPUWidgets::FillRule::NonZero) == nullptr);
+    check(cache.take(someKey, shape, GPUWidgets::FillRule::NonZero, {0.5f, 0.f})
+          == nullptr);
+    check(cache.take(someKey, shape, GPUWidgets::FillRule::NonZero, {0.5f, 0.25f})
+          != nullptr);
+};
+
 auto tSharedCount = test("MaskCache/theSharedCountIsWhatWasNotRasterized") = []
 {
     auto cache = MaskCache {};

@@ -35,6 +35,10 @@ public:
 
     void setLogicalSize(Point size);
 
+    // Device pixels per point of the target, which is what a layer's texels are
+    // placed one to one against.
+    void setPixelScale(float scale);
+
     // `destination` is where the layer's own bounds land in the space this
     // draws in. A clip mask multiplies the whole layer, so a clipped group is
     // cut once rather than shape by shape.
@@ -56,6 +60,7 @@ private:
     struct Program;
 
     Point logicalSize;
+    float pixelScale = 1.f;
     int sampleCount = 1;
     GPU::PixelFormat colorFormat = GPU::PixelFormat::BGRA8Unorm;
 
