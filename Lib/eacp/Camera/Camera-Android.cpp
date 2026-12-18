@@ -442,8 +442,6 @@ bool packNv12(const AImage* image, int width, int height, Vector<std::uint8_t>& 
 }
 } // namespace
 
-// Published by swapping the freshly packed buffer in, so the bytes the frame
-// callback and the render thread read are never written while they do.
 struct LatestFrame
 {
     const std::uint8_t*
