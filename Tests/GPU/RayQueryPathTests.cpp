@@ -5,6 +5,7 @@
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/TestSupport/GPUBuffers.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -468,6 +469,71 @@ Traced trace(PathKernel& kernel, const Buffer& rays, Scene& scene)
             std::chrono::duration<double, std::milli>(elapsed).count()};
 }
 
+// How near a triangle's border barycentrics may come before a ray counts as
+// grazing it, where one path may report the triangle beside it, or nothing.
+constexpr auto edgeReach = 2.0e-3f;
+
+struct Crossing
+{
+    float u;
+    float v;
+    float t;
+    bool front;
+};
+
+// Where a ray meets a triangle's plane, in barycentrics whether inside the
+// triangle or not; nothing where the ray runs along the plane.
+std::optional<Crossing>
+    crossingOf(const Triangle& triangle, const Vec3& origin, const Vec3& direction)
+{
+    const auto& v0 = triangle.corners[0];
+    auto edge1 = triangle.corners[1] - v0;
+    auto edge2 = triangle.corners[2] - v0;
+    auto p = cross(direction, edge2);
+    auto determinant = dot(edge1, p);
+
+    if (determinant == 0.f)
+        return std::nullopt;
+
+    auto inverse = 1.f / determinant;
+    auto s = origin - v0;
+    auto q = cross(s, edge1);
+
+    return Crossing {dot(s, p) * inverse,
+                     dot(direction, q) * inverse,
+                     dot(edge2, q) * inverse,
+                     determinant > 0.f};
+}
+
+float nearestBorder(const Crossing& crossing)
+{
+    return std::min({crossing.u, crossing.v, 1.f - crossing.u - crossing.v});
+}
+
+// Whether a query takes a triangle the ray crosses: culling and the alpha
+// test as both paths run them.
+bool takes(const Triangle& triangle,
+           std::uint32_t instance,
+           const Crossing& crossing,
+           Query query)
+{
+    if (query == Query::culled && !crossing.front)
+        return false;
+
+    if (query != Query::closest && !triangle.opaque)
+        return acceptsCandidate(triangle.primitive, instance);
+
+    return true;
+}
+
+// What a ray crosses, within its range, of the triangles a query takes: one
+// well inside its border, or only ones it grazes.
+struct Crossings
+{
+    bool inside = false;
+    bool grazed = false;
+};
+
 // The reference: every triangle of every instance whose mask the ray's
 // shares, in object space, with the walk's own tests.
 struct Reference
@@ -495,6 +561,64 @@ struct Reference
     Hit trace(const Ray& ray, std::uint32_t mask, Query query) const
     {
         auto best = Hit {0.f, ray.tMax, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+
+        visitCrossings(
+            ray,
+            mask,
+            best.distance,
+            [&](const Triangle& triangle, std::uint32_t id, const Crossing& crossing)
+            {
+                if (nearestBorder(crossing) < 0.f || crossing.t > best.distance
+                    || !takes(triangle, id, crossing, query))
+                    return;
+
+                best = {1.f,
+                        crossing.t,
+                        crossing.u,
+                        crossing.v,
+                        (float) triangle.primitive,
+                        (float) triangle.geometry,
+                        (float) id,
+                        crossing.front ? 1.f : 0.f};
+            });
+
+        return best;
+    }
+
+    Crossings crossings(const Ray& ray, std::uint32_t mask, Query query) const
+    {
+        auto found = Crossings {};
+
+        visitCrossings(
+            ray,
+            mask,
+            ray.tMax,
+            [&](const Triangle& triangle, std::uint32_t id, const Crossing& crossing)
+            {
+                const auto border = nearestBorder(crossing);
+
+                if (border <= -edgeReach || crossing.t > ray.tMax
+                    || !takes(triangle, id, crossing, query))
+                    return;
+
+                if (border >= edgeReach)
+                    found.inside = true;
+                else
+                    found.grazed = true;
+            });
+
+        return found;
+    }
+
+    // Every triangle's crossing past tMin, of every instance the mask lets
+    // through whose bounds the ray reaches before the limit, which the visit
+    // may shorten.
+    template <typename Visit>
+    void visitCrossings(const Ray& ray,
+                        std::uint32_t mask,
+                        const float& limit,
+                        Visit&& visit) const
+    {
         auto origin = Vec3 {ray.origin[0], ray.origin[1], ray.origin[2]};
         auto direction = Vec3 {ray.direction[0], ray.direction[1], ray.direction[2]};
 
@@ -507,53 +631,17 @@ struct Reference
             auto localDirection =
                 transformDirection(instance.worldToObject, direction);
 
-            if (!meetsBounds(localOrigin, localDirection, ray.tMin, best.distance))
+            if (!meetsBounds(localOrigin, localDirection, ray.tMin, limit))
                 continue;
 
             for (const auto& triangle: *instance.triangles)
             {
-                const auto& v0 = triangle.corners[0];
-                auto edge1 = triangle.corners[1] - v0;
-                auto edge2 = triangle.corners[2] - v0;
-                auto p = cross(localDirection, edge2);
-                auto determinant = dot(edge1, p);
+                auto crossing = crossingOf(triangle, localOrigin, localDirection);
 
-                if (determinant == 0.f)
-                    continue;
-
-                auto inverse = 1.f / determinant;
-                auto s = localOrigin - v0;
-                auto q = cross(s, edge1);
-                auto u = dot(s, p) * inverse;
-                auto v = dot(localDirection, q) * inverse;
-                auto t = dot(edge2, q) * inverse;
-                auto front = determinant > 0.f;
-
-                if (u < 0.f || v < 0.f || u + v > 1.f || t < ray.tMin
-                    || t > best.distance)
-                    continue;
-
-                if (query == Query::culled && !front)
-                    continue;
-
-                const auto tests = query != Query::closest;
-
-                if (tests && !triangle.opaque
-                    && !acceptsCandidate(triangle.primitive, instance.id))
-                    continue;
-
-                best = {1.f,
-                        t,
-                        u,
-                        v,
-                        (float) triangle.primitive,
-                        (float) triangle.geometry,
-                        (float) instance.id,
-                        front ? 1.f : 0.f};
+                if (crossing && crossing->t >= ray.tMin)
+                    visit(triangle, instance.id, *crossing);
             }
         }
-
-        return best;
     }
 
     // Whether the ray can reach the box every bottom level here lies in, with
@@ -606,9 +694,14 @@ bool sameHit(const Hit& a, const Hit& b)
 // nothing.
 bool grazes(const Hit& hit)
 {
-    constexpr auto reach = 2.0e-3f;
     return hit.hit == 1.f
-           && (hit.u < reach || hit.v < reach || 1.f - hit.u - hit.v < reach);
+           && (hit.u < edgeReach || hit.v < edgeReach
+               || 1.f - hit.u - hit.v < edgeReach);
+}
+
+bool asksOnlyWhether(Query query)
+{
+    return query == Query::anyHit || query == Query::firstHit;
 }
 
 struct Tally
@@ -623,14 +716,17 @@ struct Tally
 // Two reports of the same rays: equal, or apart only where a ray grazes an
 // edge (the same distance on another triangle, or a hit one side calls a
 // miss at an edge). Where only whether something was hit is asked - an any
-// hit, or the first hit accepted - only that is compared.
+// hit, or the first hit accepted - only that is compared, and a difference
+// is allowed only where the reference finds the ray grazing a triangle the
+// query takes and inside none: an any hit reports no barycentrics to tell.
 Tally compare(const Vector<Hit>& got,
               const Vector<Hit>& expected,
               Query query,
-              const Vector<Ray>& rays)
+              const Vector<Ray>& rays,
+              const Vector<Crossings>& crossings)
 {
     auto tally = Tally {};
-    const auto onlyWhether = query == Query::anyHit || query == Query::firstHit;
+    const auto onlyWhether = asksOnlyWhether(query);
 
     for (auto index = 0; index < rayCount; ++index)
     {
@@ -655,7 +751,7 @@ Tally compare(const Vector<Hit>& got,
             continue;
         }
 
-        if (onlyWhether && (grazes(a) || grazes(b)))
+        if (onlyWhether && crossings[index].grazed && !crossings[index].inside)
         {
             ++tally.onAnEdge;
             continue;
@@ -735,6 +831,8 @@ struct PathResults
 {
     Vector<Vector<Hit>> built;
     Vector<Vector<Hit>> refitted;
+    Vector<Vector<Crossings>> builtCrossings;
+    Vector<Vector<Crossings>> refittedCrossings;
     int hitCount = 0;
 };
 
@@ -771,7 +869,9 @@ std::optional<PathResults> runPath(bool fallback, const Vector<Ray>& rays)
     const auto pairTriangles = Pair::triangles();
     const auto before = Reference {scene, gridBefore, pairTriangles};
 
-    auto traceEvery = [&](const Reference& reference, Vector<Vector<Hit>>& into)
+    auto traceEvery = [&](const Reference& reference,
+                          Vector<Vector<Hit>>& into,
+                          Vector<Vector<Crossings>>& crossingsInto)
     {
         for (auto index = 0; index < (int) kernels.size(); ++index)
         {
@@ -779,15 +879,22 @@ std::optional<PathResults> runPath(bool fallback, const Vector<Ray>& rays)
             auto traced = trace(kernel, rayBuffer, scene);
 
             auto expected = Vector<Hit> {};
+            auto crossings = Vector<Crossings> {};
 
             for (auto ray = 0; ray < rayCount; ++ray)
-                expected.add(reference.trace(
-                    rays[ray], maskOfRay((std::uint32_t) ray), kernel.query));
+            {
+                const auto mask = maskOfRay((std::uint32_t) ray);
+                expected.add(reference.trace(rays[ray], mask, kernel.query));
 
-            expectAgreement(compare(traced.hits, expected, kernel.query, rays),
-                            fallback ? "fallback vs reference"
-                                     : "hardware vs reference",
-                            kernel.query);
+                if (asksOnlyWhether(kernel.query))
+                    crossings.add(
+                        reference.crossings(rays[ray], mask, kernel.query));
+            }
+
+            expectAgreement(
+                compare(traced.hits, expected, kernel.query, rays, crossings),
+                fallback ? "fallback vs reference" : "hardware vs reference",
+                kernel.query);
 
             if (kernel.query == Query::closest)
             {
@@ -806,10 +913,11 @@ std::optional<PathResults> runPath(bool fallback, const Vector<Ray>& rays)
             }
 
             into.add(std::move(traced.hits));
+            crossingsInto.add(std::move(crossings));
         }
     };
 
-    traceEvery(before, results.built);
+    traceEvery(before, results.built, results.builtCrossings);
     LOG("RayQueryPath: ",
         results.hitCount,
         " of ",
@@ -824,7 +932,7 @@ std::optional<PathResults> runPath(bool fallback, const Vector<Ray>& rays)
 
     const auto gridAfter = scene.grid.triangles();
     const auto after = Reference {scene, gridAfter, pairTriangles};
-    traceEvery(after, results.refitted);
+    traceEvery(after, results.refitted, results.refittedCrossings);
 
     return results;
 }
@@ -864,15 +972,20 @@ auto tPaths = test("RayQueryPath/bothPathsAgreeRayForRay") = []
     for (auto index = 0; index < (int) std::size(everyQuery); ++index)
     {
         const auto query = everyQuery[index];
-        expectAgreement(
-            compare(fallback->built[index], hardware->built[index], query, rays),
-            "fallback vs hardware, built",
-            query);
-        expectAgreement(
-            compare(
-                fallback->refitted[index], hardware->refitted[index], query, rays),
-            "fallback vs hardware, refitted",
-            query);
+        expectAgreement(compare(fallback->built[index],
+                                hardware->built[index],
+                                query,
+                                rays,
+                                fallback->builtCrossings[index]),
+                        "fallback vs hardware, built",
+                        query);
+        expectAgreement(compare(fallback->refitted[index],
+                                hardware->refitted[index],
+                                query,
+                                rays,
+                                fallback->refittedCrossings[index]),
+                        "fallback vs hardware, refitted",
+                        query);
     }
 };
 } // namespace RayQueryPathTests
