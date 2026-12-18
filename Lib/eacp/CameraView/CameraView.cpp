@@ -8,8 +8,6 @@ namespace eacp::Cameras
 {
 namespace
 {
-// A camera frame is fitted to the view by an arbitrary factor, so it has to be
-// filtered smoothly; SpriteRenderer's default Nearest would alias it badly.
 constexpr auto frameSampling = GPU::TextureSampling {GPU::TextureFilter::Linear,
                                                      GPU::TextureAddressMode::Clamp};
 
@@ -31,8 +29,7 @@ struct Placement
     Graphics::Point edgeY;
 };
 
-// Where the texture's top-left corner lands and where its +u and +v axes run,
-// turned clockwise by rotationDegrees and then mirrored as displayed.
+// The texture's top-left corner and +u/+v axes, turned clockwise, then mirrored.
 Placement
     placementFor(const Graphics::Rect& area, int rotationDegrees, bool mirrored)
 {
@@ -96,8 +93,6 @@ Sprites::YuvTransform yuvTransformFor(YuvMatrix matrix, bool fullRange)
 
 CameraView::CameraView()
 {
-    // The camera feed is already smooth video, so MSAA buys nothing; keep it at
-    // one sample.
     setSampleCount(1);
 
     arrivalTick = Threads::DisplayLink::timedTick(
@@ -166,8 +161,6 @@ void CameraView::applyRenderMode()
         return;
     }
 
-    // Fires on the capture thread; the render is marshalled to the main
-    // thread, where the alive token fences it against a torn-down view.
     camera->setFrameArrivedCallback(
         [this, guard = alive]
         {
@@ -223,14 +216,11 @@ bool CameraView::renderZeroCopy(Graphics::Rect& imageArea)
                              Graphics::Color::white(),
                              frameSampling);
 
-        // The renderer queues the quad by reference, and the wrapped texture
-        // dies with this call.
         renderer.flush();
         drew = true;
     }
 
-    // The wrapped texture holds its own reference to the frame's surface, so the
-    // buffer can be released now.
+    // The wrapped texture keeps its own reference to the surface.
     Camera::releasePixelBuffer(buffer);
     return drew;
 }
