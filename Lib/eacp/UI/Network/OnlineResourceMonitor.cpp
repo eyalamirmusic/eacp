@@ -186,8 +186,6 @@ void OnlineResourceMonitor::removeSelected()
         OnlineResources::get().remove(entry->path);
 }
 
-// A transfer cannot be deleted from under itself, so the clear waits for
-// the cancels it sends to land and finishes from the change they report.
 void OnlineResourceMonitor::clearAll()
 {
     auto& registry = OnlineResources::get();

@@ -83,6 +83,47 @@ Everything before step 4 is passes and dispatches on one command buffer, ordered
 by the queue, so nothing needs a fence. A tree that changed nothing records
 nothing: a frame with no stale component and no stale layer is step 5 alone.
 
+## Painting
+
+`Graphics` (`Graphics/Graphics.h`) is the painter `Component::paint` gets. It
+records into the component's `DrawList` in logical points of the component's
+own space, touching no render pass, so a test can paint with no GPU and read
+the list back; a component that moves replays its list without painting
+again. State (colour, gradient, font, origin, clip) stacks through
+`saveState`/`restoreState` or `ScopedState`; the only transform is
+`translate`, the clip being a scissor rect.
+
+Costs:
+
+- Rects, rounded rects, borders, lines, shadows and paths are one
+  distance-field primitive, so a run of them is one instanced draw; rounding,
+  a shadow or a mask-backed `PathShape` costs what a square fill does. A large
+  path is meshed and joins the mesh batch instead.
+- `setGradient` resolves the gradient once, in the space in force at the call,
+  so twenty fills from it cost one lookup. A gradient the ramps had no room
+  for, or a degenerate one, falls back to the current colour.
+- Faces share one glyph atlas, so mixed fonts and sizes are one draw. Text is
+  queued apart from the fills and drawn after them: a caption over its own
+  background is free, while a fill, image, mesh or layer landing on text
+  queued before it costs a batch break. `paintOver` takes that break up front
+  for a component that is an opaque object over other content.
+- A run of `drawImage` from one image is one draw; a change of image costs a
+  clip change. The `RoundedRect` overload cuts in the image batch itself, so a
+  row of tiles under one box stays one draw.
+- `drawLayer` is one quad of a texture rendered before the pass; its opacity
+  is a uniform, so animating it re-renders nothing.
+
+Clips intersect with every clip in force and never widen. A rounded
+`reduceClipRegion` cuts by the distance field and costs a clip change; at most
+two rounded clips cut at once, a third narrowing to its rect only.
+`reduceClipToShape` multiplies everything after it, text included, by a
+mask-backed shape's coverage; two shaped clips can be in force, and a meshed
+shape or a third one narrows to its bounds only, so content never escapes an
+outer clip. A shape the atlas could not hold has no bounds and narrows
+nothing: reduce to the region's rectangle first. `isClipEmpty` answers for
+this painting's own clip; an ancestor's clip applies at replay, and a subtree
+scrolled out of view is not painted at all.
+
 ## Gestures
 
 `Gestures/Gesture.h` and `Gestures/Gestures.h`: `TapGesture` (with the tap
@@ -198,6 +239,35 @@ trackpad pinch, cancellation, components leaving mid-gesture, and the sharing
 rules above against real widgets. `Apps/UI/Gestures` (`Gallery --demo
 Gestures`) is a card on a board to pan, pinch, rotate, double-tap and
 long-press, beside a slider that keeps its own drags.
+
+## Drag and drop
+
+`DragAndDrop/DragAndDrop.h` moves items between components of one tree. A
+drag carries a `DragInfo`: a `type` both ends agree on and an `itemId` to look
+the item up by, never a pointer to it, since a drop routinely destroys the
+component the drag started from (`source` turns null when it goes). A
+`DragAndDropContainer`, held by the ancestor of every source and target, runs
+the drag: `startDragging` from a source's mouse handler, then `dragTo`, `drop`
+or `cancelDrag` with the pointer in root coordinates. The image that follows
+the pointer is the container's own front-most child and takes no input.
+
+A `DragAndDropTarget` is a member of the component that takes drops. The
+container finds one by walking from the front-most component under the pointer
+up the tree, skipping components with no target and targets whose
+`isInterestedIn` says no, so a column that refuses a file still lets the board
+behind it take one. Taking a drop is separate from taking clicks. Enter and
+exit are matched, and a drop exits its target before `itemDropped`, after the
+drag image is gone.
+
+`FileDropTarget` is a mixin for files dragged in from the OS. The host asks
+each component on the path a click would take (visible, `hitTest` holding the
+point, front-most sibling first, regardless of `setInterceptsMouseClicks`); the
+deepest one interested wins, so a slot inside a panel that also takes files
+gets the drop over the slot. A component that should let drops through
+overrides `hitTest`. A dropped drag is not exited first. On iOS and iPadOS the
+files arrive as data: while the drag hovers, the paths name where each item
+will be saved in the app's temporary directory, and they exist once
+`filesDropped` is called (`Graphics/View/FileDrop-iOS.h`).
 
 ## GPUComponent
 

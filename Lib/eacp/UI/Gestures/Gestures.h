@@ -6,31 +6,22 @@
 
 namespace eacp::UI
 {
-// The recognisers. Each is a member of the component it watches, constructed
-// with it, and reports through one callback taking an event of its own; every
-// position is in that component's coordinates.
-
 struct TapEvent
 {
     Point position;
 
-    // 1 for a single tap, 2 for the second of a double tap, and on: the
-    // platform's own count, so its double-click speed applies.
+    // The platform's click or tap count: 2 for the second tap of a double tap.
     int tapCount = 1;
 };
 
-// A press and release in about the same place, with one finger or the mouse.
-// Recognised on the release, after the pressed component has had its mouseUp,
-// so it takes nothing from a button it was pressed on. Fails if the pointer
-// strays past the touch slop, a second finger comes down, or something else
-// is recognised first -- a long press, say.
+// Recognised on the release, after the pressed component's mouseUp. Fails past
+// the touch slop, on a second finger, or when another gesture wins first.
 class TapGesture : public Gesture
 {
 public:
     using Gesture::Gesture;
 
-    // Only taps of this count are reported -- 2 for a double tap. 0, the
-    // default, reports every tap with its count.
+    // Only taps of this count are reported; 0, the default, reports every tap.
     void setTapsRequired(int count);
     int getTapsRequired() const;
 
@@ -52,17 +43,14 @@ struct LongPressEvent
     Point downPosition;
 };
 
-// One finger, or the mouse, held still for a while. Began when the time is up,
-// then Changed as the finger moves -- it may wander anywhere once recognised --
-// and Ended when it lifts. Recognising it takes the press from the component it
-// was made on, which is sent mouseCancel, so a button held down this way does
-// not click.
+// Began when the time is up, Changed as the finger then moves, Ended when it
+// lifts. Recognising it sends the pressed component mouseCancel.
 class LongPressGesture : public Gesture
 {
 public:
     using Gesture::Gesture;
 
-    // Seconds held before it is recognised. 0.5 by default, UIKit's figure.
+    // Seconds; 0.5 by default.
     void setMinimumDuration(double seconds);
     double getMinimumDuration() const;
 
@@ -93,33 +81,28 @@ struct PanEvent
     // The centre of the fingers, or the mouse.
     Point position;
 
-    // How far that centre has moved since the press, slop included, and since
-    // the last event.
+    // Since the press, slop included.
     Point translation;
     Point delta;
 
-    // Points per second over the last tenth of a second: what a fling carries
-    // on at. Zero on a release after the fingers had stopped, and on a
-    // platform whose events carry no time.
+    // Points per second over the last tenth of a second; zero when the fingers
+    // had stopped, or the platform's events carry no time.
     Point velocity;
 
     int pointerCount = 1;
 };
 
-// A drag. Began once the centre of the fingers has moved past the slop, then
-// Changed on every move and Ended when fewer fingers are down than it needs. A
-// finger added or lifted mid-pan moves the centre without moving the pan.
-// Runs alongside a pinch and a rotation on the same component.
+// Began once the centre of the fingers moves past the slop, Ended when fewer
+// fingers are down than it needs. Runs alongside a pinch and a rotation.
 class PanGesture : public Gesture
 {
 public:
     using Gesture::Gesture;
 
-    // How many fingers it takes: 1 to any by default. A two-finger pan leaves
-    // one-finger drags to the component.
+    // 1 to any by default.
     void setPointerRange(int minimum, int maximum);
 
-    // How far the centre moves before it is a pan; the touch slop by default.
+    // In points; the touch slop by default.
     void setMinimumDistance(float points);
 
     Point getTranslation() const;
@@ -159,8 +142,8 @@ struct PinchEvent
 {
     GesturePhase phase = GesturePhase::began;
 
-    // The distance between the fingers over what it was when the second one
-    // went down: 2 is twice as far apart. A trackpad pinch starts at 1.
+    // Finger distance over its value when the second went down; a trackpad
+    // pinch starts at 1.
     float scale = 1.f;
 
     // This event's factor alone, to multiply a running zoom by.
@@ -170,11 +153,8 @@ struct PinchEvent
     Point centre;
 };
 
-// Two fingers moving apart or together, Began once the distance between them
-// has changed by more than the slop, and Ended when either lifts. On a trackpad
-// (macOS, and Windows' precision touchpads) the system's own pinch arrives
-// here too, offered after any component's mouseMagnify has turned it down.
-// Runs alongside a pan and a rotation on the same component.
+// Also takes the trackpad pinch (macOS, Windows precision touchpads) that no
+// component's mouseMagnify took. Runs alongside a pan and a rotation.
 class PinchGesture : public Gesture
 {
 public:
@@ -184,9 +164,8 @@ public:
 
     std::function<void(const PinchEvent&)> onPinch = [](const PinchEvent&) {};
 
-    // A trackpad pinch step, in this component's coordinates: `phase` and
-    // `step` as Graphics::MouseEvent's scrollPhase and magnifyScale. The host
-    // calls it; answers whether it took the step.
+    // Called by the host, in this component's coordinates; returns whether it
+    // took the step.
     bool
         trackpadMagnify(eacp::Graphics::ScrollPhase phase, float step, Point centre);
 
@@ -213,26 +192,22 @@ struct RotationEvent
 {
     GesturePhase phase = GesturePhase::began;
 
-    // Radians the line between the fingers has turned since the second one
-    // went down, clockwise on screen positive. Keeps counting past a full turn.
+    // Radians since the second finger went down, clockwise positive; keeps
+    // counting past a full turn.
     float angle = 0.f;
 
-    // This event's turn alone.
     float angleStep = 0.f;
 
     Point centre;
 };
 
-// Two fingers turning around each other, Began once the line between them has
-// turned more than a few degrees, Ended when either lifts. Runs alongside a pan
-// and a pinch on the same component. Touch only: no platform's trackpad
-// rotation reaches eacp yet.
+// Touch only. Runs alongside a pan and a pinch.
 class RotationGesture : public Gesture
 {
 public:
     using Gesture::Gesture;
 
-    // Radians turned before it is recognised: 0.1 (about 6 degrees) by default.
+    // Radians; 0.1 by default.
     void setMinimumAngle(float radians);
 
     float getAngle() const;
