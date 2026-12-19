@@ -23,9 +23,6 @@ constexpr LayerVertex layerUnitQuad[] = {
     {{0.f, 1.f}},
 };
 
-// Below this a pixel of the layer held no coverage at all, so there is no colour
-// in it to divide back out and any answer is as good as any other. Above it the
-// division is exact.
 constexpr auto smallestCoverage = 1.f / 512.f;
 } // namespace
 
@@ -33,10 +30,6 @@ struct LayerRenderer::Program final : GPU::ShaderProgram
 {
     Program()
     {
-        // Linear, unlike the coverage atlas beside it, for a layer that is
-        // turned or scaled. An untransformed one is placed texel to pixel on
-        // whole pixels -- see Layer::placeOnPixels -- so every fragment samples
-        // a texel's centre and the filter changes nothing.
         content.sampling = {GPU::TextureFilter::Linear,
                             GPU::TextureAddressMode::Clamp};
 
@@ -49,10 +42,6 @@ struct LayerRenderer::Program final : GPU::ShaderProgram
     {
         auto corner = vertexInput(&LayerVertex::corner);
 
-        // The corner in the layer's own space, then through the matrix, then
-        // where the layer sits: which is what makes the transform local, so a
-        // layer turned about its middle stays turned about its middle wherever
-        // it is composited -- including into another layer's texture.
         auto local =
             float2(corner.x() * destination.z(), corner.y() * destination.w());
 
@@ -74,12 +63,6 @@ struct LayerRenderer::Program final : GPU::ShaderProgram
 
         auto sampled = sample(content, fragUV);
 
-        // The colour, weighted by the coverage the layer pass left in the alpha
-        // channel. Divided out here and multiplied back by the blend, which is
-        // exact wherever there is any coverage to divide by.
-        //
-        // An opaque layer is a solid rectangle whatever its alpha says, as a
-        // GPUView is: its colour is taken as it stands, at full coverage.
         auto coverage = max(sampled.w(), smallestCoverage);
         auto colour = mix(sampled.xyz() / coverage, sampled.xyz(), opaque);
 
@@ -107,11 +90,7 @@ struct LayerRenderer::Program final : GPU::ShaderProgram
     GPU::Uniform<GPU::Float4> destination;
     GPU::Uniform<GPU::Float4> contentUV;
     GPU::Uniform<GPU::Float> opacity;
-
-    // 1 for a layer whose alpha is ignored, 0 for one composited by it.
     GPU::Uniform<GPU::Float> opaque;
-
-    // The layer's transform, as SVG writes it: (a, b, c, d) and (tx, ty).
     GPU::Uniform<GPU::Float4> matrix;
     GPU::Uniform<GPU::Float2> offset;
 
@@ -129,10 +108,6 @@ LayerRenderer::LayerRenderer(Point logicalSizeToUse,
 {
     program.create();
     program->setVertices(layerUnitQuad);
-
-    // The same blend every renderer in this tier uses, so that a layer drawn
-    // into another layer accumulates coverage as correctly as one drawn onto the
-    // window.
     program->prepare(sampleCount,
                      false,
                      GPU::PrimitiveTopology::Triangles,
@@ -176,9 +151,6 @@ void LayerRenderer::draw(GPU::RenderPass& pass,
     program->matrix =
         Array<float, 4> {placement.a, placement.b, placement.c, placement.d};
 
-    // The matrix is about the bounds' own corner, which is `inset` into the
-    // quad rather than at its corner -- so the quad is turned about that point:
-    // moved to it, turned, and moved back.
     auto inset = Point {destination.x - placed.x, destination.y - placed.y};
     auto turnedInset = placement.apply(inset);
 

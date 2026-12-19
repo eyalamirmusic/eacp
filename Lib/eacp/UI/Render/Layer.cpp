@@ -12,18 +12,7 @@ namespace eacp::UI
 {
 namespace
 {
-// The largest layer worth making, per side, in device pixels. A layer is a
-// texture of its own rather than room in a shared atlas, so nothing here packs
-// or compacts and nothing gives space back but the destructor -- which makes an
-// absurd one a straightforward waste of memory rather than a ceiling anything
-// negotiates. Past this the layer draws as nothing, which is visible, rather
-// than as a hundred megabytes nobody asked for.
 constexpr int maxLayerSize = 4096;
-
-// A GPUComponent's texture is exactly its pixels, so the ceiling is a display
-// rather than a drawing: 8192 covers a full-screen component on a 5K panel. A
-// device that cannot make one that large is answered the same way, by drawing
-// nothing and saying so once.
 constexpr int maxFrameLayerSize = 8192;
 
 constexpr auto colorFormat = GPU::TextureFormat::BGRA8Unorm;
@@ -52,10 +41,6 @@ Layer::~Layer()
     if (content != nullptr)
         content->capturingLayer = nullptr;
 
-    // Whatever drew it is holding a pointer to it. The owner is the component
-    // that draws a layer -- that is the arrangement the class documents -- so
-    // dropping its recording here is what stops the next frame replaying a quad
-    // of a texture that has gone.
     owner.repaint();
 }
 
@@ -70,21 +55,12 @@ void Layer::setBounds(const Rect& newBounds)
 
 void Layer::setOpacity(float newOpacity)
 {
-    // Not dirty: what the layer holds is the content at full strength, and the
-    // opacity is applied where it is composited. Fading one is therefore a
-    // repaint and not a re-render, which is what makes a layer worth animating.
     opacity = std::clamp(newOpacity, 0.f, 1.f);
-
-    // And not a paint either: the opacity is read off the layer as it is drawn,
-    // so what the owner recorded still holds and only the frame has to happen.
     owner.invalidateHost();
 }
 
 void Layer::setTransform(const GPUWidgets::AffineTransform& newTransform)
 {
-    // As with the opacity, and for the same reason: the content is drawn once
-    // and placed by four corners at composite time, so turning it is a frame
-    // and not a pass.
     transform = newTransform;
     owner.invalidateHost();
 }
@@ -100,8 +76,6 @@ void Layer::setContent(Component* subtreeRoot)
     if (content != nullptr)
         content->capturingLayer = nullptr;
 
-    // One layer to a subtree: the frame steps over a captured one, so two
-    // claiming it would leave both drawing what only one can be told about.
     if (subtreeRoot != nullptr && subtreeRoot->capturingLayer != nullptr)
         subtreeRoot->capturingLayer->setContent(nullptr);
 
@@ -181,8 +155,6 @@ void Layer::syncFrameBounds(const Rect& newBounds)
     dirty = true;
     ready = false;
 
-    // The owner drew the layer as a quad of its old bounds. Recorded later in
-    // this same frame, so no frame has to be asked for.
     if (!owner.selfDirty)
     {
         owner.selfDirty = true;
@@ -219,9 +191,6 @@ void Layer::setDirty()
 {
     dirty = true;
     ready = false;
-
-    // The owner drew this layer as a quad of its bounds, so a change of what is
-    // in it -- or of where it is -- is a change to what the owner recorded.
     owner.repaint();
 }
 
@@ -258,10 +227,6 @@ bool Layer::ensureTexture(float scale, Point phase)
     renderedScale = scale;
     renderedPhase = phase;
 
-    // Remade rather than kept when it has the wrong attachments, which only a
-    // layer turning into or out of an onRender one, or changing what that asks
-    // for, brings about. A frame layer is remade on any change of size, shrink
-    // included: the code filling it sizes itself off the whole target.
     auto fits = rendersFrame() ? texture.has_value() && texture->width() == width
                                      && texture->height() == height
                                : texture.has_value() && texture->width() >= width
@@ -358,17 +323,12 @@ Rect Layer::placeOnPixels(const Rect& destination, float pixelScale) const
     auto width = (float) contentWidth / renderedScale;
     auto height = (float) contentHeight / renderedScale;
 
-    // Filtered anyway, so there is no grid to snap to: the corner is exactly
-    // the phase the content was drawn at before the bounds' own.
     if (isResampled())
         return {destination.x - renderedPhase.x / renderedScale,
                 destination.y - renderedPhase.y / renderedScale,
                 width,
                 height};
 
-    // Rounded rather than floored: the corner is a phase short of the bounds'
-    // own, which is a whole pixel wherever the bounds are drawn where the walk
-    // found them, and the nearest one where something moved them since.
     auto left = std::round(destination.x * pixelScale - renderedPhase.x);
     auto top = std::round(destination.y * pixelScale - renderedPhase.y);
 

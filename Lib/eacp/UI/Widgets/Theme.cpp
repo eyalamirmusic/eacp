@@ -19,8 +19,6 @@ const ThemeValue* Theme::findValue(std::string_view name, std::uint64_t id) cons
 
 namespace
 {
-// The colours, face and corners eacp has always drawn in, so an app that never
-// sets a theme looks as it did before there were themes.
 Theme makeDefaultTheme()
 {
     auto theme = Theme {};

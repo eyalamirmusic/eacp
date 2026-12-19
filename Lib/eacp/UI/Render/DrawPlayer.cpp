@@ -26,10 +26,6 @@ DrawPlayer::DrawPlayer(ShapeBatch& shapesToUse,
     , clip(surfaceToUse)
     , appliedClip(surfaceToUse)
 {
-    // The renderers outlive the frame, so one that ended inside a clip would
-    // hand the next one its mask. The pass is new every frame and takes its
-    // scissor with it; this does not, so it is put back by hand. Free when there
-    // was none, which is every frame of an interface that never clips.
     shapes.setClipMask({});
     meshes.setClipMask({});
     images.setClipMask({});
@@ -55,12 +51,6 @@ GradientFill DrawPlayer::offsetBy(const GradientFill& gradient, Point origin)
     return result;
 }
 
-// A mask is coverage per device pixel, sampled texel for texel, so its quad has
-// to start on a whole pixel or each fragment reads whichever texel it happens to
-// be nearest -- edge rows doubled or dropped. Rasterized at the phase its owner
-// sits at, the quad already lands within a sixteenth of one; this lands it
-// exactly, and puts a mask drawn somewhere its owner does not sit -- under a
-// translation of the caller's own -- on the nearest one, as a glyph is.
 Rect DrawPlayer::onWholePixels(const Rect& rect) const
 {
     if (backingScale <= 0.f)
@@ -115,10 +105,6 @@ bool DrawPlayer::overlapsPendingText(const Rect& surfaceBounds) const
 
 void DrawPlayer::applyClip(bool changeScissor, bool changeMask)
 {
-    // Every queue has to be drawn under the clip it was issued in, so the meshes
-    // and the glyphs go out alongside the quads. setScissorRect flushes the
-    // shape queue itself; the text renderer has to be told, and then restarted
-    // for the glyphs that follow.
     drainInOrder();
 
     if (changeScissor)
@@ -136,11 +122,6 @@ void DrawPlayer::applyClip(bool changeScissor, bool changeMask)
 
     if (changeMask)
     {
-        // Every renderer, and not only the one about to draw: a document's
-        // clipped run may hold shapes of either kind, pictures and captions
-        // beside them, and whichever is told last would otherwise draw the run
-        // before it under this clip. The glyphs read the masks out of the
-        // shapes' atlas, as every other renderer does.
         shapes.setClipMask(clipMask);
         meshes.setClipMask(clipMask);
         images.setClipMask(clipMask);
@@ -160,29 +141,12 @@ void DrawPlayer::applyClip(bool changeScissor, bool changeMask)
 
 void DrawPlayer::prepareToDraw(const Rect& surfaceBounds, Renderer renderer)
 {
-    // A primitive over glyphs queued before it: they would drain after it and
-    // land on top, so everything queued goes out now, in the order it composes.
-    // That order is right for all of it. The other queue holds what came before
-    // the text, or what came after but missed it, since anything that hit it
-    // would have drained it already. Text that merely sits beside the
-    // primitive breaks nothing.
     if (renderer != Renderer::Glyphs && overlapsPendingText(surfaceBounds))
     {
         drainInOrder();
         ++rendererSwitches;
     }
 
-    // Unconditionally, and before the clip is even looked at: what decides the
-    // order the renderers come out in is which of them flushed first, so every
-    // one not about to be used has to be emptied whether or not anything else
-    // about the state changed. Counted when one had anything in it, that being
-    // exactly the draw this alternation cost.
-    //
-    // The layer renderer queues nothing -- it draws where it is called, a layer
-    // being one quad of its own texture -- so it never appears here as something
-    // to drain, only as the thing the other two are drained for. Nor do glyphs
-    // drain anything: theirs is the queue that goes out last, so whatever the
-    // others hold is already ordered under them.
     auto holding = (renderer != Renderer::Quads && !shapes.isEmpty())
                    || (renderer != Renderer::Meshes && !meshes.isEmpty())
                    || (renderer != Renderer::Images && !images.isEmpty());
@@ -201,11 +165,6 @@ void DrawPlayer::prepareToDraw(const Rect& surfaceBounds, Renderer renderer)
         ++rendererSwitches;
     }
 
-    // A rect the primitive is wholly inside cuts nothing off it, so the change
-    // can wait for a primitive that the two rects actually disagree about --
-    // which is the elision that keeps a deep tree at a handful of draws. A mask
-    // gets no such reprieve: it is coverage rather than a bound, so a fragment
-    // anywhere in the primitive may be the one it cuts.
     auto changeScissor =
         !sameRect(appliedClip, clip)
         && !(contains(clip, surfaceBounds) && contains(appliedClip, surfaceBounds));
@@ -256,9 +215,6 @@ void DrawPlayer::playShapes(const DrawList& list,
                                        shape.spread,
                                        shape.inset};
 
-            // What the shadow actually covers, for the clip to be elided
-            // against: the box it falls from for an inset one, and that box
-            // moved, spread and blurred for an outer one.
             auto reach = shadow.inset ? 0.f : shadow.blurRadius + shadow.spread;
             auto offset = shadow.inset ? Point {} : shadow.offset;
 
@@ -290,11 +246,6 @@ void DrawPlayer::playGlyphs(const DrawList& list,
     const auto& run = list.getGlyphRuns()[command.first];
     const auto& glyphs = list.getGlyphs();
 
-    // The run's own reach, for the clip to be elided against. Taken from the
-    // glyphs rather than re-measured: they are the thing being drawn, and
-    // measuring the string again is the walk this whole arrangement exists to
-    // avoid. A glyph is snapped to a whole pixel on its way to the screen, so
-    // the reach is allowed a point either way.
     auto bounds = offsetBy(glyphs[run.first].destination, origin);
 
     for (auto i = run.first + 1; i < run.first + run.count; ++i)
@@ -305,7 +256,6 @@ void DrawPlayer::playGlyphs(const DrawList& list,
 
     prepareToDraw(reach, Renderer::Glyphs);
 
-    // After, since a clip change on the way in drains what was pending.
     addPendingText(reach);
 
     for (auto i = run.first; i < run.first + run.count; ++i)
@@ -361,19 +311,11 @@ void DrawPlayer::playLayer(const DrawList& list,
 
     auto target = offsetBy(recorded.bounds, origin);
 
-    // What the scissor has to be judged against is where the quad actually
-    // lands, which a transform may have moved anywhere -- so the bounds of the
-    // four corners it was turned into, and not the untransformed rect the
-    // renderer is handed to place the content in. The matrix is local to the
-    // layer, so it is applied to a rect at the origin and put back afterwards.
     auto turned =
         recorded.layer->getTransform().apply(Rect {0.f, 0.f, target.w, target.h});
 
     prepareToDraw(offsetBy(turned, {target.x, target.y}), Renderer::Layers);
 
-    // Straight to the pass rather than into a queue, and the clip goes with it
-    // rather than being state the renderer holds: one layer is one draw, so
-    // there is nothing to batch and nothing for a state change to break.
     layers.draw(pass, *recorded.layer, target, clipMask, shapes.getAtlas());
 }
 
@@ -382,10 +324,6 @@ void DrawPlayer::play(const DrawList& list, Point origin, const Rect& clipToUse)
     if (list.isEmpty())
         return;
 
-    // Where the walk got to, and no mask: a clip a component set for itself is
-    // part of its own list and does not reach the next one. Nothing is applied
-    // yet -- what is on the pass catches up at the first primitive that the two
-    // actually disagree about.
     clip = clipToUse;
     clipMask = {};
 
@@ -433,13 +371,6 @@ void DrawPlayer::play(const DrawList& list, Point origin, const Rect& clipToUse)
 
 void DrawPlayer::flush()
 {
-    // Shapes first, then glyphs. Nothing still queued was drawn over text
-    // queued before it -- that would have drained the glyphs already -- so
-    // glyphs last puts each one over whatever it was issued after.
-    //
-    // Only one of the three quad queues can hold anything by now -- drawing
-    // into any of them empties the others -- so the order among them is
-    // whatever order they were issued in, which is the one that matters.
     drainInOrder();
 }
 

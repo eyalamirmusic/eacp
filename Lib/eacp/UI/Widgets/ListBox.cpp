@@ -7,9 +7,6 @@ namespace eacp::UI
 {
 namespace
 {
-// What a header caption is indented by. A model is free to indent its cells
-// differently, but the stock header and a stock cell agreeing is what makes a
-// table look like columns rather than like two lists.
 constexpr auto headerInset = 6.f;
 
 constexpr auto indicatorWidth = 4.f;
@@ -59,9 +56,6 @@ void ListBox::updateContent()
 {
     numRows = model != nullptr ? model->getNumRows() : 0;
 
-    // Clamped rather than kept: both name rows, and the rows they named may
-    // have gone. min() with the last index is also what clears the selection
-    // when the list is now empty.
     selectedRow = std::min(selectedRow, numRows - 1);
     scrollOffset = std::clamp(scrollOffset, 0.f, maximumScroll());
 
@@ -104,9 +98,6 @@ void ListBox::scrollToRow(int row)
     auto top = (float) row * rowHeight;
     auto lowest = top + rowHeight - getRowArea().h;
 
-    // A row taller than the area showing it can only be aligned to its top,
-    // which is also what keeps the clamp below from being asked for a range
-    // that runs backwards.
     setScrollPosition(lowest > top ? top : std::clamp(scrollOffset, lowest, top));
 }
 
@@ -213,9 +204,6 @@ bool ListBox::mouseWheelMove(const MouseEvent& event)
     if (maximumScroll() <= 0.f)
         return false;
 
-    // Points from a trackpad, lines from a notched wheel -- the same conversion
-    // ScrollPanel makes, and only this component knows what a line is worth in
-    // it.
     auto step = event.preciseWheel ? event.wheelDelta.y : event.wheelDelta.y * 40.f;
 
     touchScroll.stop();
@@ -257,9 +245,6 @@ void ListBox::paintRows(Graphics& g)
     auto scope = Graphics::ScopedState {g};
     g.reduceClipRegion(rows);
 
-    // Only the rows in the window. What makes a list of ten thousand cost what
-    // a list of twenty costs, and the reason the count is read once rather than
-    // asked of the model per row.
     auto first = std::max(0, (int) std::floor(scrollOffset / rowHeight));
     auto last =
         std::min(numRows - 1, (int) std::floor((scrollOffset + rows.h) / rowHeight));

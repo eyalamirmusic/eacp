@@ -77,12 +77,8 @@ bool MenuBarComponent::openMenu(int index)
     if (next.isEmpty())
         return false;
 
-    // Before the menu is placed: a host growing its tree for it has to have
-    // grown by then.
     onOpenMenuChanged(index);
 
-    // Closes the menu that was open without a result, so moving between menus
-    // is not a close.
     popup = std::move(next);
 
     // The item's action runs first, and may have destroyed this bar.

@@ -8,31 +8,11 @@ namespace eacp::UI
 {
 namespace
 {
-// The opaque corner every unmasked shape samples. Four texels rather than one
-// so a filtered read - which this does not do today - could still not reach
-// past it into a neighbour's coverage.
 constexpr auto opaqueSize = 4;
 
-// Starts holding nothing but the opaque corner, and doubles from there, so an
-// interface with no vector shapes in it carries kilobytes rather than
-// megabytes. The ceiling is where a UI atlas stops being the right structure:
-// past it the answer is to stop rasterizing whole paths and start binning them.
 constexpr auto initialSize = 64;
 constexpr auto maximumSize = 4096;
 
-// How many walks without a grow a shrink waits for, by default
-// (CoverageAtlas::defaultQuietWalksToShrink). Counted in walks rather than
-// in time, because a walk is what a resize costs -- a whole tree rasterized
-// again -- and an interface that is not drawing is not paying for the room it
-// holds any more than it would pay to give it back. 120 is two seconds of a
-// 60 Hz animation: long enough that a slot churning under one (a path being
-// dragged, a menu rebuilt per open) has shown whether it needs the room, short
-// enough that an interface done with it gets it back while it is still drawing.
-//
-// Doubled each time a shrink is outgrown inside its window, up to the cap, and
-// not latched: an interface that keeps needing the room pays for one wasted
-// resize per doubling, and one that grew back by coincidence -- a page switch
-// on the frame after -- has only made the next shrink wait longer.
 constexpr auto quietWalksDoublingCap = 16;
 
 constexpr auto shelfRounding = 8;
@@ -48,15 +28,6 @@ bool shelfSuits(int shelfHeight, int height)
            && shelfHeight - height < std::max(shelfRounding, height / 4);
 }
 
-// Where a mask lands on an empty shelf: beside the opaque corner if the room
-// left in the first row is wide enough, and on the row below it otherwise. A
-// mask that fits neither does not fit an *empty* atlas of this size, which is
-// the one refusal no amount of moving things can answer.
-//
-// The second case is why a mask exactly as wide and as tall as the largest atlas
-// has to be refused rather than made room for: it needs the first row, and the
-// first row is four texels short of it for as long as the opaque corner is
-// there.
 bool fitsEmptyShelf(int width, int height, int size)
 {
     if (width <= size - opaqueSize && height <= size)
@@ -120,20 +91,15 @@ void CoverageAtlas::resizeTo(int size)
 
 void CoverageAtlas::seedOpaqueTexel()
 {
-    // Sized for the widest format the atlas can be, and uploaded at the one it
-    // is - R8 takes the first quarter of it.
-    std::uint8_t white[opaqueSize * opaqueSize * 4];
+    constexpr auto widestTexelBytes = 4;
+    std::uint8_t white[opaqueSize * opaqueSize * widestTexelBytes];
     std::fill(std::begin(white), std::end(white), (std::uint8_t) 255);
 
-    // A kernel-written texture still takes a CPU upload, which is the only way
-    // to put a constant in one without dispatching a kernel to write it.
     texture->update({0.f, 0.f, (float) opaqueSize, (float) opaqueSize}, white);
 }
 
 void CoverageAtlas::reset()
 {
-    // The opaque corner is part of the texture rather than an allocation, so the
-    // first shelf starts beside it and no slot can ever be handed it by mistake.
     shelves.clear();
     shelves.add({0, opaqueSize, opaqueSize, true});
     usedTexels = opaqueSize * opaqueSize;
@@ -151,9 +117,6 @@ float CoverageAtlas::getFillFraction() const
 
 Rect CoverageAtlas::getOpaqueUV() const
 {
-    // A zero-sized uv rect, so every fragment of an unmasked shape reads the
-    // same texel however large the shape is - the centre of the opaque corner,
-    // far enough from its edge that no rounding lands outside.
     auto centre = (float) (opaqueSize / 2) + 0.5f;
     auto size = (float) texture->width();
 
@@ -251,13 +214,9 @@ std::optional<CoverageAtlas::Slot> CoverageAtlas::placeOnShelf(int width, int he
 
 bool CoverageAtlas::makeRoomFor(int width, int height)
 {
-    // Every way of making room moves every slot already handed out, and on this
-    // pass the caller cannot answer that -- so there is no room to be had. The
-    // mask is refused, and the count is the only way anybody hears about it.
     if (!relocationAllowed)
         return false;
 
-    // Nothing to try: no atlas this implementation can build would hold it.
     if (!fitsEmptyShelf(width, height, maximumSize))
         return false;
 
@@ -282,8 +241,6 @@ bool CoverageAtlas::makeRoomFor(int width, int height)
     repackAt(grown);
     moved = true;
 
-    // A grow inside the window after a shrink is the shrink having been
-    // wrong, so the next one waits twice as long.
     if (walksSinceShrink < quietWalksNeeded)
         quietWalksNeeded = std::min(quietWalksNeeded * 2, maximumQuietWalks);
 
@@ -314,15 +271,6 @@ CoverageAtlas::Slot CoverageAtlas::allocate(int width, int height)
     if (width <= 0 || height <= 0)
         return empty;
 
-    // Twice at most, and that is the shape rather than an optimisation: place it
-    // on the shelf as it stands, and failing that make room once and place it on
-    // a shelf that is empty. There is no third thing to try, so a second failure
-    // is the ceiling -- which is what the count is for.
-    //
-    // Written as a recursion until it was asked for a mask as large as the atlas
-    // itself: room was made, the mask still did not fit the first row, and
-    // making room again is what the next call did. Not slow, not wrong, not
-    // silent -- it never returned.
     if (auto slot = placeOnShelf(width, height))
         return *slot;
 
@@ -359,7 +307,6 @@ bool CoverageAtlas::shrinkToFit()
 
     repackAt(target);
 
-    // A resize as much as a grow is, so the next one waits its own window.
     walksSinceGrow = 0;
     walksSinceShrink = 0;
     return true;

@@ -9,18 +9,15 @@ namespace eacp::UI
 {
 namespace
 {
-// Only the last tenth of a second of the drag decides the fling, so a finger
-// that stopped and then lifted flings nothing.
+// Seconds.
 constexpr auto flingSampleWindow = 0.1;
 
+// Points per second.
 constexpr auto minimumFlingVelocity = 50.f;
 constexpr auto maximumFlingVelocity = 8000.f;
-
-// Below this a fling is a crawl nobody can see, and it stops.
 constexpr auto stoppingVelocity = 10.f;
 
-// UIScrollView's normal deceleration, 0.998 of the speed kept per millisecond:
-// a fling travels about half a second's worth of its starting speed in all.
+// UIScrollView's normal deceleration: 0.998 of the speed kept per millisecond.
 constexpr auto flingDecayPerSecond = 2.002;
 
 Point scaled(Point point, float factor)
@@ -28,8 +25,6 @@ Point scaled(Point point, float factor)
     return {point.x * factor, point.y * factor};
 }
 
-// Exact for a point on one axis, where hypot answers that component's size and
-// not a rounding of it, so a vertical scroller measures what it always did.
 float magnitude(Point point)
 {
     return std::hypot(point.x, point.y);
@@ -137,8 +132,6 @@ Point TouchScroller::drag(Point position, double time)
         if (!isScrollMovement(movement, axes))
             return {};
 
-        // From the edge of the slop rather than from where the finger went
-        // down, so the content does not jump by the slop as the scroll starts.
         dragging = true;
         lastPosition = alongAxes(downPosition) + slopEdge(movement);
     }
@@ -184,8 +177,6 @@ Point TouchScroller::advance(double seconds)
     if (!isFlinging() || seconds <= 0.0)
         return {};
 
-    // Exactly, rather than a step at the start speed: the distance a frame
-    // covers comes out the same whatever the frame rate.
     auto kept = std::exp(-flingDecayPerSecond * seconds);
     auto distance = scaled(velocity, (float) ((1.0 - kept) / flingDecayPerSecond));
 

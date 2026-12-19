@@ -9,6 +9,13 @@ a `GPUView`'s `render(Frame&)` — inside that tree as an ordinary component.
 
 ## A host that owns its root
 
+`ComponentHost` is a `GPU::GPUView`, so a tree can fill a window, be one
+leaf of a native layout, or be embedded through `Graphics::EmbeddedView`. It
+sizes its root to fill the view, inside the safe area (status bar, cutout,
+gesture bar, on-screen keyboard) unless `setRespectsSafeArea(false)`; the
+background colour fills the whole view either way, and events reach
+components in their own coordinates.
+
 `ComponentHost::setRootComponent` takes a component it does not own, so a
 tree filling one view would otherwise need a struct of its own: a host subclass with
 the root as a member, set up in its constructor. `UI::HostFor<Root>`
@@ -29,6 +36,29 @@ times the frame — derives from `HostFor<Root>` and passes its options up.
 `focusRoot` is the tree's focus only: the native view still has to be the
 window's key view for a key to reach the tree, which is the window's to give
 it or the caller's, by `focus()` once the window exists.
+
+## Component
+
+A `Component` is not a native view: a whole tree lives in one
+`ComponentHost` and draws in one pass. Bounds are logical points relative to
+the parent, and `paint()` gets a `Graphics` translated to the component's
+origin and clipped to its bounds.
+
+**Repainting.** A component's drawing is recorded once and replayed every
+frame until `repaint()` marks it stale; nothing else makes `paint()` run.
+Moving a component replays what it has; `setBounds` repaints on a resize.
+`repaint()` called inside `paint()` marks the next frame but does not request
+it, so a component with no other reason to redraw posts the call with
+`Threads::callAsync`.
+
+**Touch interception.** A touch press on a child of something that scrolls may
+become a scroll. `interceptsTouch` is asked of each ancestor of the pressed
+component, nearest first, on the press and on every move until the gesture is
+settled; the first to answer true takes it, and the pressed component gets
+`mouseCancel`. A true answer at the press, such as from a list still coasting,
+makes the press one that stops it and moves no focus. `claimsTouchDrag` is
+asked of the pressed component first on every move, and true keeps the gesture
+where it is. A mouse press always stays with what it landed on.
 
 ## How a frame is built
 
@@ -82,6 +112,21 @@ begins and nothing can begin while a pass is open.
 Everything before step 4 is passes and dispatches on one command buffer, ordered
 by the queue, so nothing needs a fence. A tree that changed nothing records
 nothing: a frame with no stale component and no stale layer is step 5 alone.
+`paint()` runs only where `repaint()` was called, so an animation costs the
+paint of the one component that moves; `getLastPaintedComponentCount()` is
+that figure, zero for a settled tree. `paintDirtyComponents()` is step 3 on
+its own, to warm a tree up before it is shown.
+
+The coverage atlas grows to 4096 square and then compacts. A tree whose masks
+do not fit at once loses the ones that arrive last: they draw as nothing,
+`getLastDroppedPathCount()` counts them and `onPathsDropped` fires on the way
+up and on the way back down. A dropped shape returns the next time the atlas
+is rebuilt (a resize, a display change, or a later compaction). Shapes too
+large for a mask draw as triangles instead (`getLastMeshedPathCount()`).
+
+After a device loss the host makes its renderers, atlas, glyph and image
+textures and every layer's texture again, repaints the tree, and tells each
+`GPUComponent` through `onDeviceRestored`.
 
 ## Painting
 
@@ -123,6 +168,59 @@ outer clip. A shape the atlas could not hold has no bounds and narrows
 nothing: reduce to the region's rectangle first. `isClipEmpty` answers for
 this painting's own clip; an ancestor's clip applies at replay, and a subtree
 scrolled out of view is not painted at all.
+
+## Layer
+
+A `Layer` renders a run of drawing into a texture of its own and composites it
+as one quad. Fading a layer fades the group: overlaps inside it stay as solid
+as they were drawn. It is a member of the component that draws it:
+
+```cpp
+struct Group final : Component
+{
+    Group() : layer(*this)
+    {
+        layer.onPaint = [this](Graphics& g) { paintContent(g); };
+    }
+
+    void resized() override { layer.setBounds(getLocalBounds()); }
+    void paint(Graphics& g) override { g.drawLayer(layer); }
+
+    Layer layer;
+};
+```
+
+It costs a texture the size of its bounds in device pixels, a pass each time it
+is rendered again, and one draw where it is composited. Content that does not
+change is rendered once; `setDirty` asks for it again. Setting the bounds or the
+content marks it dirty; a change to what `onPaint` draws does not. Opacity and
+transform are applied where it is composited, so animating them costs a frame
+and no pass. Past 4096 device pixels a side (8192 for a `GPUComponent`) a layer
+draws nothing and logs once.
+
+Layers render in the order they registered, so a layer that draws or samples
+another must be constructed after it. A layer rendered again in a frame brings
+the later layers of the same component with it.
+
+What fills it is the first of these that is set:
+
+- `onRender`: a pass of the caller's own, cleared to transparent (depth too,
+  with `setDepth`), its viewport the content area. Pipelines drawn there match
+  the texture (`getColorFormat()`, `hasDepth()`, `getSampleCount()`) and blend
+  with `GPU::BlendMode::AlphaBlendOntoTransparent` when not opaque. A sample
+  count above 1 is resolved into the texture as the pass ends;
+  `GPU::Device::supportsSampleCount` says which counts work.
+- `setContent`: a subtree of the owner drawn into the layer instead of the
+  frame. It stays an ordinary part of the tree (laid out, hit-tested, its own
+  layers rendered first) and is rendered again whenever it changes what the
+  frame would have drawn. Its position in the owner, less the bounds' corner,
+  is its position in the texture; ancestors between owner and content do not
+  clip it.
+- `onPaint`: drawn with the origin at the layer's top-left.
+
+The texture lands one texel to one device pixel on whole pixels, wherever the
+bounds fall, unless the transform rotates, scales or skews it. It is kept
+across a shrink, so `getContentUV()` is the part the content occupies.
 
 ## Gestures
 
@@ -268,6 +366,44 @@ overrides `hitTest`. A dropped drag is not exited first. On iOS and iPadOS the
 files arrive as data: while the drag hovers, the paths name where each item
 will be saved in the app's temporary directory, and they exist once
 `filesDropped` is called (`Graphics/View/FileDrop-iOS.h`).
+
+## Widgets
+
+`Widgets/` holds the stock controls: `Label`, `Button`, `Checkbox`,
+`TextEditor`, `Slider`, `Knob`, `ScrollPanel`, `Viewport`, `ListBox`,
+`ComboBox`, `PopupMenu`, `TabBar`, `TabbedComponent` and `MenuBarComponent`.
+
+**Themes.** Every widget draws in its host's `Theme`
+(`ComponentHost::setTheme`, read through `Component::getHostTheme`) under the
+keys in `ThemeKeys.h`. A colour given to the widget itself (`setColour`,
+`setAccentColour`) wins over the theme's. A key is declared once, `constexpr`,
+beside the code that draws with it, so a misspelt name does not compile; names
+are dotted by owner (`"comboBox.highlight"`). Reading a key falls back from the
+theme to `defaultTheme()` and then to the value the caller passes, so a theme
+holds only what it changes.
+
+**Values.** `setValue`, `setChecked`, `setText`, `setSelectedIndex` and the
+other setters are silent unless passed `notify = true`, so a value pushed in
+from a model does not come back out as a change. `Slider` and `Knob` call
+`onDragEnd` once for every `onDragStart`; a double-click back to the default
+value is a pair of its own.
+
+**Popups.** An open `ComboBox` list or `PopupMenu` is a component over the
+whole root, not a native window, so it stays inside the tree's surface (a list
+near the bottom opens upward). A click outside it closes it and is consumed.
+
+**Touch.** `ScrollPanel`, `ListBox` and `Viewport` scroll by touch through
+`TouchScrolling`: a press that moves past `touchSlop` becomes a scroll and
+cancels the press on the content, a release while moving flings, and a press
+during a fling stops it without clicking. `Slider` and `Knob` claim a touch
+moving along their own axis.
+
+**Menu bar.** `MenuBarComponent` is what `setApplicationMenuBar` shows on
+Linux, and any tree can hold one. A click on a title opens its menu; while one
+is open, crossing another title or pressing Left or Right switches menus. Each
+item's `isEnabled` and `isChecked` are read as its menu opens. A menu opens
+over the whole tree, so a tree only as tall as the bar grows in
+`onOpenMenuChanged`, which is called before the menu is placed.
 
 ## GPUComponent
 
