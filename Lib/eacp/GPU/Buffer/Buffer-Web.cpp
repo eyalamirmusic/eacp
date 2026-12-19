@@ -12,9 +12,7 @@ namespace eacp::GPU
 {
 namespace
 {
-// WebGPU refuses a buffer bound any way it was not created for, and nothing
-// above this layer promises a Vertex buffer is never read by a kernel.
-constexpr auto webgpuBufferUsage =
+constexpr auto everyWebGPUBufferUsage =
     wgpu::BufferUsage::CopySrc | wgpu::BufferUsage::CopyDst
     | wgpu::BufferUsage::Vertex | wgpu::BufferUsage::Index
     | wgpu::BufferUsage::Storage | wgpu::BufferUsage::Indirect;
@@ -31,8 +29,6 @@ struct Buffer::Native
     {
         create(data, byteCount);
 
-        // A streaming buffer is rewritten piece by piece every frame; its
-        // pieces are gathered and written once, before the next submit.
         if (storage == BufferStorage::Streaming && bufferData.buffer != nullptr)
         {
             staged = std::make_unique<WebGPUStagedBuffer>();
@@ -47,17 +43,15 @@ struct Buffer::Native
             context.forgetStaged(*staged);
     }
 
-    // Hands this buffer's gathered writes to the queue, ahead of a write or a
-    // read that has to come after them.
     void flushStaged() const
     {
         if (staged != nullptr)
             context.flushStaged(*staged);
     }
 
-    // An unordered write to a streaming buffer is gathered; any other goes to
-    // the queue now, after what was gathered, which it may overlap.
-    void writeUnordered(const void* data, std::int64_t byteCount, std::int64_t byteOffset)
+    void writeUnordered(const void* data,
+                        std::int64_t byteCount,
+                        std::int64_t byteOffset)
     {
         if (staged == nullptr || data == nullptr || byteCount <= 0 || byteOffset < 0)
         {
@@ -71,7 +65,9 @@ struct Buffer::Native
                            static_cast<std::uint64_t>(byteOffset));
     }
 
-    void writeOrdered(const void* data, std::int64_t byteCount, std::int64_t byteOffset)
+    void writeOrdered(const void* data,
+                      std::int64_t byteCount,
+                      std::int64_t byteOffset)
     {
         flushStaged();
         write(data, byteCount, byteOffset);
@@ -86,7 +82,7 @@ struct Buffer::Native
 
         auto descriptor = wgpu::BufferDescriptor {};
         descriptor.size = alignTo(bufferData.size, 4);
-        descriptor.usage = webgpuBufferUsage;
+        descriptor.usage = everyWebGPUBufferUsage;
         descriptor.mappedAtCreation = true;
 
         bufferData.buffer = context.getDevice().CreateBuffer(&descriptor);
@@ -108,10 +104,6 @@ struct Buffer::Native
         bufferData.buffer.Unmap();
     }
 
-    // queue.writeBuffer takes whole words, so the whole words of the range go
-    // through it, and a word the range only partly covers - at most one at
-    // each end - is edited on the GPU, keeping the bytes beside the range
-    // without reading them back.
     void write(const void* data, std::int64_t byteCount, std::int64_t byteOffset)
     {
         if (bufferData.buffer == nullptr || data == nullptr || byteCount <= 0
@@ -145,8 +137,7 @@ struct Buffer::Native
                 lastWhole, std::max(offset, lastWhole), end, bytes, offset);
     }
 
-    // Bytes [from, to) of the word at `word`, taken from the caller's range,
-    // which starts at `rangeStart`.
+    // Bytes [from, to) of the word at `word`.
     void writePartOfWord(std::uint64_t word,
                          std::uint64_t from,
                          std::uint64_t to,
@@ -166,8 +157,6 @@ struct Buffer::Native
         context.writeWordBytes(bufferData.buffer, word, mask, bits);
     }
 
-    // A copy into a mappable staging buffer, submitted behind everything
-    // already on the queue, then mapped once the GPU is done with it.
     bool readInto(void* dst, std::uint64_t offset, std::uint64_t count) const
     {
         if (!webgpuCanWait())
@@ -222,12 +211,9 @@ struct Buffer::Native
 
     WebGPUContext& context;
     Device* owner = nullptr;
-
-    // Released rather than destroyed with the Buffer: a recording not yet
-    // submitted may still name it, and the page frees it once nothing does.
     mutable WebGPUBufferData bufferData;
 
-    // A streaming buffer's gathered writes; null for any other.
+    // Null unless BufferStorage::Streaming.
     std::unique_ptr<WebGPUStagedBuffer> staged;
 };
 
@@ -242,8 +228,6 @@ Buffer::Buffer(Device& device,
         device.noteBufferCreated();
 }
 
-// WebGPU cannot adopt memory the page owns, so the bytes are copied into a
-// buffer of its own and released at once - see ExternalMemory.
 Buffer::Buffer(Device& device, ExternalMemory memory, BufferUsage usage)
     : Buffer(device,
              isPageAligned(memory) ? memory.bytes : nullptr,
@@ -289,8 +273,6 @@ void Buffer::read(void* dst, std::int64_t byteCount, std::int64_t byteOffset) co
     impl->readInto(dst, offset, count);
 }
 
-// queue.writeBuffer lands ahead of every command buffer submitted after it, so
-// the queue is the ordering on both paths.
 void Buffer::update(const void* data,
                     std::int64_t byteCount,
                     std::int64_t byteOffset)
@@ -301,9 +283,6 @@ void Buffer::update(const void* data,
     impl->writeOrdered(data, byteCount, byteOffset);
 }
 
-// A streaming buffer's writes are gathered and reach the queue in one piece
-// before the next submit (WebGPUContext::flushStagedWrites): the commands
-// recorded meanwhile, which are what reads them, are not on the queue yet.
 void Buffer::updateUnordered(const void* data,
                              std::int64_t byteCount,
                              std::int64_t byteOffset)
