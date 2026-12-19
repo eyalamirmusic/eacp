@@ -1,6 +1,6 @@
 #import <UIKit/UIKit.h>
 
-#include "App.h"
+#include "FilePicker.h"
 #include "FilePicker-Apple.h"
 #include "Presenting-iOS.h"
 #include "../ObjC/Strings.h"
@@ -66,5 +66,15 @@ void chooseSaveFileAsync(const FileSaveOptions& options, FileChosenCallback onCh
 void chooseDirectoryAsync(const FilePickerOptions&, FileChosenCallback onChosen)
 {
     Detail::runChooserLater([] { return chooseDirectory(); }, std::move(onChosen));
+}
+
+std::optional<std::string> chooseSaveFile(const FileSaveOptions&)
+{
+    return std::nullopt;
+}
+
+std::optional<std::string> chooseDirectory()
+{
+    return std::nullopt;
 }
 } // namespace eacp::Apps

@@ -75,7 +75,7 @@ if (NOT EMSCRIPTEN)
             ReloadableTests.cpp)
 endif ()
 
-# The file/folder picker seam is Windows-only (App-Windows-FilePicker.h), and
+# The file/folder picker seam is Windows-only (FilePicker-Windows.h), and
 # so are the wide-path conversions FilePathTests-Windows.cpp covers, and the
 # open handles and read-only attribute FilesTests-Windows.cpp replaces through,
 # the drive letters, case and UNC shares FilesIsWithinTests-Windows.cpp

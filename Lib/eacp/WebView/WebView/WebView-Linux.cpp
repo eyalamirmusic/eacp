@@ -5,7 +5,7 @@
 #include "WebViewBackend-Linux.h"
 #include "WebViewDetail.h"
 
-#include <eacp/Core/App/App.h>
+#include <eacp/Core/App/AppShell.h>
 #include <eacp/Core/Threads/ThreadPool.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Graphics/Graphics/Keyboard-Linux.h>

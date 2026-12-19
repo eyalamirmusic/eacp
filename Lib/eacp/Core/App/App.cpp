@@ -1,5 +1,6 @@
 #include "App.h"
 #include "AppEnvironment.h"
+#include "AppShell.h"
 #include "CommandLine.h"
 #include "../Platform/Platform.h"
 #include "../Threads/CallAfter.h"
@@ -66,46 +67,7 @@ namespace
 {
 bool s_runningAsPlugin = false;
 std::atomic<int> s_returnValue {0};
-Callback s_reopenHandler = [] {};
-std::function<void(bool)> s_suspendHandler = [](bool) {};
-bool s_suspended = false;
-std::function<bool()> s_quitHandler = [] { return true; };
 } // namespace
-
-void setReopenHandler(const Callback& handler)
-{
-    s_reopenHandler = handler ? handler : Callback {[] {}};
-}
-
-const Callback& getReopenHandler()
-{
-    return s_reopenHandler;
-}
-
-void setSuspendHandler(std::function<void(bool suspended)> handler)
-{
-    s_suspendHandler = handler ? std::move(handler) : [](bool) {};
-}
-
-void Detail::setSuspended(bool suspended)
-{
-    if (suspended != s_suspended)
-        s_suspendHandler(s_suspended = suspended);
-}
-
-void setQuitHandler(std::function<bool()> handler)
-{
-    if (handler)
-        s_quitHandler = std::move(handler);
-    else
-        s_quitHandler = [] { return true; };
-}
-
-void requestQuit()
-{
-    if (isSystemPoweringOff() || s_quitHandler())
-        quit();
-}
 
 void setReturnValue(int returnValue)
 {
@@ -245,21 +207,5 @@ void restart()
     };
 
     Threads::callAsync(restartFunc);
-}
-
-void Detail::runChooserLater(std::function<std::optional<std::string>()> chooser,
-                             FileChosenCallback onChosen)
-{
-    Threads::callAsync(
-        [chooseFile = std::move(chooser), notifyChosen = std::move(onChosen)]
-        { notifyChosen(chooseFile()); });
-}
-
-void Detail::runFilesChooserLater(std::function<Vector<std::string>()> chooser,
-                                  FilesChosenCallback onChosen)
-{
-    Threads::callAsync(
-        [chooseFiles = std::move(chooser), notifyChosen = std::move(onChosen)]
-        { notifyChosen(chooseFiles()); });
 }
 } // namespace eacp::Apps

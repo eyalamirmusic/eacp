@@ -2,7 +2,10 @@
 
 #include "App/Alert.h"
 #include "App/App.h"
+#include "App/AppEvents.h"
+#include "App/AppShell.h"
 #include "App/Clipboard.h"
+#include "App/FilePicker.h"
 #include "App/Haptics.h"
 #include "App/LoginItem.h"
 #include "App/ScreenAwake.h"

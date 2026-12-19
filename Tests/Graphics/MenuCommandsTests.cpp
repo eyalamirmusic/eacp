@@ -9,7 +9,7 @@
 // tested from a Mac, but they are a thin shell around this: the ids, the
 // labels, the accelerator text and the id-to-action lookup are all plain data,
 // and they are where the mistakes that matter live. Same split as
-// App-Windows-FilePicker.h, and for the same reason.
+// FilePicker-Windows.h, and for the same reason.
 //
 // The load-bearing property is the one no single function owns: the builder in
 // Menu-Windows.cpp walks the tree assigning ids as it appends, and
