@@ -9,6 +9,13 @@ a `GPUView`'s `render(Frame&)` — inside that tree as an ordinary component.
 
 ## A host that owns its root
 
+`ComponentHost` is a `GPU::GPUView`, so a tree can fill a window, be one
+leaf of a native layout, or be embedded through `Graphics::EmbeddedView`. It
+sizes its root to fill the view, inside the safe area (status bar, cutout,
+gesture bar, on-screen keyboard) unless `setRespectsSafeArea(false)`; the
+background colour fills the whole view either way, and events reach
+components in their own coordinates.
+
 `ComponentHost::setRootComponent` takes a component it does not own, so a
 tree filling one view would otherwise need a struct of its own: a host subclass with
 the root as a member, set up in its constructor. `UI::HostFor<Root>`
@@ -82,6 +89,21 @@ begins and nothing can begin while a pass is open.
 Everything before step 4 is passes and dispatches on one command buffer, ordered
 by the queue, so nothing needs a fence. A tree that changed nothing records
 nothing: a frame with no stale component and no stale layer is step 5 alone.
+`paint()` runs only where `repaint()` was called, so an animation costs the
+paint of the one component that moves; `getLastPaintedComponentCount()` is
+that figure, zero for a settled tree. `paintDirtyComponents()` is step 3 on
+its own, to warm a tree up before it is shown.
+
+The coverage atlas grows to 4096 square and then compacts. A tree whose masks
+do not fit at once loses the ones that arrive last: they draw as nothing,
+`getLastDroppedPathCount()` counts them and `onPathsDropped` fires on the way
+up and on the way back down. A dropped shape returns the next time the atlas
+is rebuilt (a resize, a display change, or a later compaction). Shapes too
+large for a mask draw as triangles instead (`getLastMeshedPathCount()`).
+
+After a device loss the host makes its renderers, atlas, glyph and image
+textures and every layer's texture again, repaints the tree, and tells each
+`GPUComponent` through `onDeviceRestored`.
 
 ## Painting
 
