@@ -16,8 +16,7 @@
 
 #include <memory>
 
-// The process's one connection to the compositor. File-scope names carry a
-// wayland/Wayland prefix: this is one unity TU under EACP_CI_BUILD.
+// The process's one connection to the compositor.
 
 namespace eacp::Graphics
 {
@@ -25,7 +24,7 @@ class View;
 class WaylandClipboard;
 class WaylandInput;
 
-// Nothing here is trustworthy until `configured`.
+// Valid only once `configured`.
 struct WaylandOutputInfo
 {
     Point logicalSize() const;
@@ -46,8 +45,6 @@ struct WaylandOutputInfo
     bool configured = false;
 };
 
-// A Window on this connection: the neutral half plus the wl_surface every
-// piece of Wayland glue starts from.
 struct WaylandWindowSurface : LinuxWindowSurface
 {
     WaylandWindowSurface();
@@ -67,7 +64,7 @@ struct WaylandSurfaceTarget
     View* view = nullptr;
 };
 
-// A solid colour behind the toplevel: a surface with no buffer is never mapped.
+// A solid colour behind the toplevel.
 class WaylandShmBuffer
 {
 public:
@@ -136,8 +133,8 @@ public:
 
     WaylandInput* getInput() const;
 
-    // False once the compositor has gone: every global is dropped then, so
-    // windows made afterwards come up surfaceless, exactly as headless ones do.
+    // False once the compositor has gone; windows made after that are
+    // surfaceless.
     constexpr bool isConnected() const { return compositor != nullptr; }
 
     // Null when the compositor advertised no output.
@@ -179,7 +176,6 @@ private:
     wl_data_device_manager* dataDevices = nullptr;
     libdecor* decorations = nullptr;
 
-    // By pointer: each one is a live wl_output listener's payload.
     Vector<std::unique_ptr<WaylandOutputInfo>> outputs;
 
     Vector<WaylandSurfaceTarget> surfaces;
@@ -191,8 +187,7 @@ private:
     int decorationsLoopFd = -1;
 };
 
-// Whether the environment names a compositor to connect to. Asked before any
-// connection is opened, so it is the environment and nothing more.
+// Reads the environment only; opens no connection.
 bool waylandCompositorIsReachable();
 
 // Null when Wayland is not this copy's window system, or no compositor could

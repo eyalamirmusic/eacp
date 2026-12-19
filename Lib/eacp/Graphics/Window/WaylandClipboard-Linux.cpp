@@ -16,19 +16,13 @@ namespace eacp::Graphics
 {
 namespace
 {
-// The mime the whole desktop agrees on, then the two older spellings still
-// offered by GTK and Qt; the first match wins in both directions.
 const auto waylandTextMimes =
     Vector<std::string> {"text/plain;charset=utf-8", "text/plain", "UTF8_STRING"};
 
 const auto waylandUriListMimes = Vector<std::string> {"text/uri-list"};
 
-// A paste blocks the message thread, so it cannot block for long: a source
-// that never writes must not hang the application.
 constexpr auto waylandClipboardTimeout = Time::MS {2000};
 
-// A source that goes away mid-write closes the pipe, and the default SIGPIPE
-// would take the process with it. Process-Posix.cpp does the same.
 void waylandIgnoreBrokenPipes()
 {
     [[maybe_unused]] static const auto ignored = []
@@ -45,8 +39,6 @@ int waylandMillisecondsLeft(Time::Deadline deadline)
     return (int) std::clamp<int64_t>(left, 0, 1000);
 }
 
-// Non-blocking throughout: the receiver may read slowly, and a full pipe must
-// not stop the message thread this runs on.
 void waylandWriteAll(int fd, const std::string& data)
 {
     waylandIgnoreBrokenPipes();
@@ -85,7 +77,6 @@ void waylandWriteAll(int fd, const std::string& data)
         if (written < 0 && errno == EINTR)
             continue;
 
-        // EPIPE: the reader gave up, which is its right.
         return;
     }
 }
@@ -118,8 +109,6 @@ struct WaylandClipboardDispatch
         self(data).offerCreated(offer);
     }
 
-    // Drag and drop is not implemented: the offer is refused and dropped, so
-    // nothing here accumulates while the user drags across the window.
     static void dragEntered(void* data,
                             wl_data_device*,
                             uint32_t serial,
@@ -209,7 +198,6 @@ WaylandClipboard::WaylandClipboard(WaylandDisplay& displayToUse)
 
     linuxInstallClipboard(LinuxWindowSystem::Wayland, std::move(backend));
 
-    // Eagerly, before anything else on this connection asks for one.
     ensureDevice();
 }
 
@@ -282,9 +270,6 @@ void WaylandClipboard::offerRefused(wl_data_offer* offer)
     wl_data_offer_destroy(offer);
 }
 
-// The compositor sends this to whoever has keyboard focus every time the
-// selection changes - including when this process is the one that changed it,
-// which is what makes a self-paste work.
 void WaylandClipboard::selectionChanged(wl_data_offer* offer)
 {
     auto claimed = std::unique_ptr<WaylandDataOffer> {};
@@ -293,8 +278,6 @@ void WaylandClipboard::selectionChanged(wl_data_offer* offer)
         if (record != nullptr && record->offer == offer)
             claimed = std::move(record);
 
-    // Anything left was announced and never claimed: a drag, or an offer the
-    // compositor replaced before this one arrived.
     destroyOffers();
 
     selection = std::move(claimed);
@@ -325,9 +308,7 @@ void WaylandClipboard::destroySource()
     sourceData.reset();
 }
 
-// On a thread of its own, because the receiver may be this very process,
-// blocked inside getText on the message thread: a pipe whose two ends are the
-// same thread fills up and stops, and neither side ever moves again.
+// Writes on a thread of its own.
 void WaylandClipboard::sendSelection(int fd)
 {
     auto payload = sourceData;
@@ -343,7 +324,6 @@ void WaylandClipboard::sendSelection(int fd)
         {.name = "Clipboard Send", .joinAtShutdown = false});
 }
 
-// Something else took the selection; this source will never be asked again.
 void WaylandClipboard::sourceCancelled(wl_data_source* cancelled)
 {
     if (cancelled != source)
@@ -363,8 +343,6 @@ bool WaylandClipboard::offerSelection(std::string data,
 
     auto* input = display.getInput();
 
-    // set_selection needs the serial of an input event on a surface of ours,
-    // so a window with no keyboard focus cannot take the clipboard.
     const auto serial = input != nullptr ? input->getSelectionSerial() : 0;
 
     if (serial == 0)
@@ -427,7 +405,6 @@ bool WaylandClipboard::hasText()
     if (!ensureDevice())
         return false;
 
-    // The selection may have changed under us since the last dispatch.
     display.roundtrip();
 
     return pickMime(waylandTextMimes) != nullptr;
@@ -448,9 +425,7 @@ bool WaylandClipboard::hasFiles()
     return pickMime(waylandUriListMimes) != nullptr;
 }
 
-// Blocks the message thread while the connection is pumped by hand: the source
-// may be this very process, and its send event has to be dispatched from here
-// or the pipe would never be written and the read would time out.
+// Blocks the main thread while the connection is pumped.
 std::string WaylandClipboard::receiveSelection(const Vector<std::string>& mimes)
 {
     if (!ensureDevice())
@@ -473,8 +448,6 @@ std::string WaylandClipboard::receiveSelection(const Vector<std::string>& mimes)
 
     const auto readEnd = ends.readEnd.get();
 
-    // Only this end: the writer is another client, and a non-blocking fd is
-    // not what it expects.
     if (auto flags = ::fcntl(readEnd, F_GETFL, 0); flags >= 0)
         ::fcntl(readEnd, F_SETFL, flags | O_NONBLOCK);
 
@@ -540,8 +513,6 @@ std::string WaylandClipboard::receiveSelection(const Vector<std::string>& mimes)
                 continue;
             }
 
-            // Zero is the source closing its end, which is the whole payload;
-            // anything else is EAGAIN, so the rest comes on a later turn.
             finished = received == 0;
             draining = received < 0 && errno == EINTR;
         }
