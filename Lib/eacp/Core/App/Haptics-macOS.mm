@@ -19,8 +19,6 @@ static NSHapticFeedbackPattern nativePattern(Detail::MacPattern pattern)
     return NSHapticFeedbackPatternGeneric;
 }
 
-// AppKit offers no way to ask whether a Force Touch trackpad is attached; the
-// performer drops a tap nobody can feel.
 bool Detail::nativeIsAvailable()
 {
     return true;

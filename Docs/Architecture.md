@@ -60,7 +60,60 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   `Args::Parser` that binds options to the caller's variables (`App/Args.h`,
   `Tests/Core/ArgsTests.cpp`; `parse()` reads the stored command line, so a
   body needs no argc/argv), and `Console::print`/`printError`
-  (`Utils/Console.h`), plain stdout/stderr lines where `LOG` timestamps
+  (`Utils/Console.h`), plain stdout/stderr lines where `LOG` timestamps.
+  `runConsole` hides the macOS Dock icon as the body starts, and prints an
+  escaping `std::exception` as `<program>: <what()>` and exits 1. A parser
+  binds variables the caller already has; their values when `parse()` first
+  runs are the defaults the help shows:
+
+  ```cpp
+  auto cli = Args::Parser {"Scanner", "Describes every plugin."};
+  cli.option("--output", "-o", options.cachePath, "the database to write");
+  cli.option("--jobs", options.jobs, "parallel workers").atLeast(1);
+  cli.flag("--force", options.force, "rescan everything");
+  cli.positional(bundles, "bundle");
+
+  if (auto code = cli.exitCodeFor(cli.parse()))
+      return *code;
+  ```
+
+  It accepts `--name value`, `--name=value`, `-o value`, `-h`/`--help` and
+  `--` (everything after it positional). A value is the next argument unless
+  that is a declared option, so `--offset -5` works. A Vector option repeats,
+  the first occurrence replacing its default (`unique()` skips repeats); a
+  `std::optional` is set only when a value is given. Integer bounds
+  (`atLeast`/`atMost`) are checked at full width before narrowing, so a
+  `uint16_t` port with `atMost(1024)` reports `--port must be at most 1024,
+  not '70000'`. `fromEnv(name)` reads a variable the command line overrides;
+  `negated()` makes a flag store false; `choices()` match in any case; `fail()`
+  reports a post-parse problem as `exitCodeFor` does (exit code
+  `Args::badArguments`, 2). `parse(argc, argv)` reads through
+  `utf8Arguments`, which on Windows recovers characters the ANSI code page
+  lacks from the process's wide command line.
+- Quitting: `quit()` is unconditional. On macOS, Cmd+Q, the app menu's Quit,
+  Dock ▸ Quit and a quit Apple Event go to `requestQuit()`, which asks
+  `setQuitHandler`'s handler (return false to stay running, e.g. a tray app
+  hiding its window) unless `isSystemPoweringOff()` says a logout, restart or
+  shutdown has been announced. An app with its own `NSApplicationDelegate`
+  calls `requestQuit()` from `applicationShouldTerminate:` and replies
+  `NSTerminateCancel`. The app is destroyed by `run<T>()` once the loop has
+  unwound, never from inside a loop callback. In a dynamic library, `run<T>()`
+  schedules the app onto the host's loop and returns at once
+  (`isRunningAsPlugin()`); its `quit()` stops the process root loop when an
+  eacp host runs it, and does nothing under a foreign host.
+- Dock, badge and lifecycle hooks (`App/App.h`): `setDockIconVisible(false)`
+  makes a menu-bar/tray-only app on macOS (set `LSUIElement` in Info.plist for
+  a flicker-free launch). `setAppBadge(text)` draws on the macOS Dock tile, and
+  on Windows becomes a taskbar overlay icon at the small-icon size (two or
+  three characters fit) on the process's first visible top-level window.
+  `setReopenHandler` (macOS) runs when the Dock icon is clicked with no window
+  visible, e.g. to show a window hidden by `WindowOptions::hidesOnClose`.
+  `setSuspendHandler` (iOS and Android) is called with true when the app goes
+  to the background, and false when it returns. `isDistributionSigned()` is
+  true for a Developer ID or Apple-issued signature on macOS, an embedded
+  Authenticode signature on Windows, and no development provisioning profile
+  on iOS; expiry and revocation are not checked, so the answer is stable
+  offline.
 - Role: `Platform::isStandalone()`/`isDLL()`, decided from the loaded images
   by address, never from paths: a copy in the executable is the application, a
   copy in a library a guest unless the executable claims it with
@@ -137,6 +190,14 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   pick order once all are copied (`MediaPicker-iOS.mm`); everywhere else
   `chooseFilesAsync` filtered to `Detail::mediaFileOptions`' extensions
   (`MediaPicker-Default.cpp`). `Apps/UI/FilePickerDemo` is the hand check.
+  `title` and `initialDirectory` apply on macOS and Linux (home folder when
+  empty); Windows ignores them, and iOS uses only `initialDirectory`.
+- Clipboard (`App/Clipboard.h`): `getText`/`getFiles` read the system
+  clipboard on every call; `hasText`/`hasFiles` ask without fetching the
+  payload, e.g. to enable a Paste item. On Linux the windowing backend
+  installs the clipboard (`Clipboard-Linux.h`); with none, reads are empty.
+  The web reads a mirror of what the program copied and what the page saw
+  pasted or copied.
 - Keeping the screen awake: `KeepScreenAwake` (`App/ScreenAwake.h`), a
   movable RAII holder made and dropped from any thread. `ScreenAwake.cpp`
   counts the holders of this eacp copy under a mutex and, on the main thread

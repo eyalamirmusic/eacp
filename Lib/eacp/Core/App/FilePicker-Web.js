@@ -1,10 +1,3 @@
-// The page half of FilePicker-Web.cpp, and the store a window's file drop
-// (Window-Web.js) shares: a browser hands files over as File objects, data
-// with a name and no path, so each is read and written into the program's file
-// system, in a fresh folder per pick or drop under tempDirectory() (memory,
-// not IndexedDB), and the program is given those paths. Nothing is written
-// once the runtime has exited, and a chooser still open then is dropped.
-
 addToLibrary({
   $EacpWebFiles__deps: ['$FS', '$addOnExit', '$callUserCallback', '$withStackSave',
                         '$stringToUTF8OnStack', '$UTF8ToString',
@@ -13,13 +6,10 @@ addToLibrary({
   $EacpWebFiles: {
     live: true,
 
-    // Choosers open: input -> its listeners' undo.
     inputs: new Map(),
 
     nextFolder: 0,
 
-    // The extension a dragged item's MIME type stands for, which is all a
-    // browser says of a file while it is dragged; '' for one it does not.
     extensions: {
       'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif',
       'image/webp': 'webp', 'image/bmp': 'bmp', 'image/tiff': 'tiff',
@@ -43,7 +33,6 @@ addToLibrary({
       return typeof document !== 'undefined' && !!document.body;
     },
 
-    // A folder under tempDirectory()/<kind> that does not exist yet.
     freshFolder(kind) {
       const base = UTF8ToString(_eacp_web_temp_directory()) + '/' + kind;
       let path;
@@ -52,8 +41,6 @@ addToLibrary({
       return path;
     },
 
-    // `name`, or with " 2", " 3"... before its extension until it is none of
-    // `taken`, compared without case.
     uniqueName(name, taken) {
       const dot = name.lastIndexOf('.');
       const stem = dot > 0 ? name.slice(0, dot) : name;
@@ -65,9 +52,6 @@ addToLibrary({
       return candidate;
     },
 
-    // Reads every file and writes it into `folder` under its own name, made
-    // unique; resolves the paths of those that arrived, in order. One the
-    // browser cannot read (a folder dragged in) is left out.
     async store(files, folder) {
       const contents = await Promise.all(files.map(file =>
           file.arrayBuffer().then(buffer => new Uint8Array(buffer), () => null)));
@@ -90,7 +74,6 @@ addToLibrary({
       return paths;
     },
 
-    // Hands `paths` to the program, each through add(pointer), then done().
     deliver(paths, add, done) {
       if (!EacpWebFiles.live) return;
       callUserCallback(() => {
@@ -99,15 +82,12 @@ addToLibrary({
       });
     },
 
-    // Whether `file` ends in one of `extensions` (lower case, with the dot);
-    // every file does when there are none.
+    // `extensions` are lower case, with the dot.
     accepted(file, extensions) {
       const name = (file.name || '').toLowerCase();
       return !extensions.length || extensions.some(extension => name.endsWith(extension));
     },
 
-    // The chooser is the input's showPicker(), which throws without a user
-    // gesture; a browser without it gets click(), which then does nothing.
     open(input) {
       const activation = navigator.userActivation;
       try {
@@ -160,7 +140,6 @@ addToLibrary({
       return 0;
     },
 
-    // False when it was closed already.
     close(input) {
       const undo = EacpWebFiles.inputs.get(input);
       if (!undo) return false;

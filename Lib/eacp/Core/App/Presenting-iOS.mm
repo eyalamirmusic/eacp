@@ -40,7 +40,6 @@ static char pickerAnswerKey;
     picker.presentationController.delegate = self;
 }
 
-// A sheet swiped away, which a picker does not always report as a cancel.
 - (void)presentationControllerDidDismiss:(UIPresentationController*)controller
 {
     [self answer:eacp::Vector<std::string> {}];

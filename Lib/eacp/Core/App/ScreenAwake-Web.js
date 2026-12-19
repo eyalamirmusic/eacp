@@ -1,10 +1,3 @@
-// The page half of ScreenAwake-Web.cpp: a Screen Wake Lock held while the
-// program wants the screen awake. The browser releases the lock whenever the
-// page is hidden, so it is asked for again each time the page becomes visible,
-// for as long as it is still wanted. A request the browser refuses (no secure
-// context, a permissions policy, a hidden page) is dropped quietly. Under node,
-// and in a browser without navigator.wakeLock, nothing is held.
-
 addToLibrary({
   $EacpWebScreenAwake__deps: ['$addOnExit'],
   $EacpWebScreenAwake__postset: 'addOnExit(EacpWebScreenAwake.releaseAll);',

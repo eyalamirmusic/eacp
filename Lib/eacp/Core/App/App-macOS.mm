@@ -15,10 +15,6 @@
 
 namespace eacp::Apps
 {
-// "Apple-issued" (anchor apple: App Store + system binaries) or Developer ID
-// (the leaf marker OID Apple stamps into Developer ID Application certs).
-// Plain "anchor apple generic" would be too loose — Xcode development
-// certificates chain to it too, and those are dev builds.
 static const auto distributionRequirement =
     CFSTR("anchor apple or (anchor apple generic and "
           "certificate leaf[field.1.2.840.113635.100.6.1.13] exists)");
@@ -67,10 +63,6 @@ bool isDistributionSigned()
 
     auto requirement = CFRef(requirementRef);
 
-    // Validates the signature against the requirement without enforcing
-    // expiry or online revocation (see App.h). Resources are skipped too: the
-    // question is who signed this binary, not whether the bundle is intact —
-    // and hashing every bundle resource on each call would be slow.
     return SecStaticCodeCheckValidity(code.get(),
                                       kSecCSDoNotValidateResources,
                                       requirement.get())
@@ -98,11 +90,6 @@ bool isSystemPoweringOff()
     return s_systemIsPoweringOff;
 }
 
-// The notification is the only thing that separates a logout from the user
-// quitting this app on purpose: Dock ▸ Quit and a scripted `quit` arrive as
-// the very same kAEQuitApplication a logout sends, so reading the Apple Event
-// would silently exempt the Dock's menu item — one of the gestures a
-// tray-resident app most needs to answer for itself.
 void Detail::observeSystemPowerOff()
 {
     static auto observer = ObjC::Ptr<NSObject>(
@@ -155,8 +142,6 @@ static NSSavePanel* makeSavePanel(const FileSaveOptions& options)
 {
     auto* panel = [NSSavePanel savePanel];
     panel.canCreateDirectories = YES;
-    // The panel's own overwrite confirmation is the only one there is — the
-    // caller writes the returned path unconditionally.
     panel.extensionHidden = NO;
 
     if (! options.allowedExtensions.empty())
@@ -223,9 +208,7 @@ std::optional<std::string> chooseDirectory()
     return chosenPath(panel, [panel runModal]);
 }
 
-// beginWithCompletionHandler: rather than a sheet, since a plugin's view may
-// have no window of its own to hang one off. The block keeps the panel alive
-// until it answers, and AppKit calls it on the main thread.
+// The block retains the panel until AppKit calls it on the main thread.
 static void beginOpenPanel(NSOpenPanel* panel, FileChosenCallback onChosen)
 {
     [panel beginWithCompletionHandler:^(NSModalResponse response) {

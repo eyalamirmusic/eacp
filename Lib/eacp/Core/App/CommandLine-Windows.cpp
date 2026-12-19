@@ -25,9 +25,6 @@ Vector<std::wstring> processArguments()
     return arguments;
 }
 
-// What the C runtime made of an argument for main(): the text in the ANSI code
-// page, best fit, with '?' for what the code page cannot spell. This is the one
-// conversion that is not UTF-8, so it does not go through Strings::narrow.
 std::string inAnsiCodePage(std::wstring_view wide)
 {
     if (wide.empty())

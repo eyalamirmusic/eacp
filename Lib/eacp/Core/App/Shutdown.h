@@ -4,28 +4,21 @@
 
 namespace eacp::Apps
 {
-// `last` callbacks run once every `normal` one has, including those added while
-// the normal ones ran. eacp registers the shared ThreadPool's stop and the
-// join of launched threads as `last`, so a normal callback may still use both.
+// `last` callbacks run after every `normal` one, including normal ones added
+// meanwhile.
 enum class ShutdownOrder
 {
     normal,
     last
 };
 
-// Runs `callback` on the main thread when the app shuts down: once run<T>()
-// has destroyed the app (and each time restart() does), when run(func) or
-// runConsole has finished, and in detachCurrentThreadAsMain. Each order runs
-// last-registered first, like destructors, each callback exactly once, and the
-// list is then empty for the next app. One registered while they run runs in
-// the same pass, a normal one before any further last one. Callable from any
-// thread.
+// Any thread. Runs once on the main thread at shutdown or restart(),
+// last-registered first within each order.
 void addShutdownCallback(Callback callback,
                          ShutdownOrder order = ShutdownOrder::normal);
 
-// Constructs a T that lives until the app shuts down, destroyed on the main
-// thread by the normal callbacks above, in their order. The reference stays
-// valid until then: `auto& cache = Apps::createAppScoped<Cache>(path);`.
+// The reference stays valid until a normal shutdown callback destroys the
+// object on the main thread.
 template <typename T, typename... Args>
 T& createAppScoped(Args&&... args)
 {
@@ -37,7 +30,7 @@ T& createAppScoped(Args&&... args)
 
 namespace Detail
 {
-// Runs and removes every registered callback. Main thread only.
+// Main thread only.
 void runShutdownCallbacks();
 
 int shutdownCallbackCount(ShutdownOrder order);

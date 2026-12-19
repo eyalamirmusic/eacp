@@ -21,7 +21,6 @@ std::string withTrailingSlash(std::string directory)
     return directory;
 }
 
-// Where the dialog opens: the folder, plus the suggested name when saving.
 std::string startPath(const PickerRequest& request)
 {
     auto path = withTrailingSlash(request.initialDirectory);
@@ -32,7 +31,7 @@ std::string startPath(const PickerRequest& request)
     return path;
 }
 
-// "*.wav *.mp3", the one pattern list both tools take.
+// "*.wav *.mp3".
 std::string extensionPatterns(const Vector<std::string>& extensions)
 {
     auto patterns = Vector<std::string> {};
@@ -67,8 +66,6 @@ Vector<std::string> zenityArguments(const PickerRequest& request)
         arguments.add("--confirm-overwrite");
     }
 
-    // One path a line, as kdialog's --separate-output prints them, rather than
-    // zenity's default "|", which a file name may contain.
     if (picksSeveral(request))
     {
         arguments.add("--multiple");
@@ -103,8 +100,6 @@ std::string kdialogMode(PickerKind kind)
     return "--getexistingdirectory";
 }
 
-// kdialog's start folder is positional, and comes before the filter, so it is
-// always given: "." (the working directory) when there is none.
 Vector<std::string> kdialogArguments(const PickerRequest& request)
 {
     auto start = startPath(request);
@@ -129,8 +124,6 @@ Vector<std::string> kdialogArguments(const PickerRequest& request)
     return arguments;
 }
 
-// The home folder when the caller names none: a GUI app's working directory
-// is rarely somewhere the user wants to start.
 PickerRequest withStartingDirectory(PickerRequest request)
 {
     if (request.initialDirectory.empty())
@@ -145,7 +138,7 @@ struct DialogAnswer
     std::string output;
 };
 
-// std::nullopt when the tool is not on PATH, else what it answered.
+// std::nullopt when the tool is not on PATH.
 std::optional<DialogAnswer> tryDialog(LinuxDialogTool tool,
                                       const PickerRequest& request)
 {
@@ -155,7 +148,6 @@ std::optional<DialogAnswer> tryDialog(LinuxDialogTool tool,
 
     auto dialog = Processes::Process {std::move(options)};
 
-    // launched() also answers true when posix_spawn found nothing to run.
     if (dialog.id() <= 0)
         return std::nullopt;
 
@@ -165,8 +157,6 @@ std::optional<DialogAnswer> tryDialog(LinuxDialogTool tool,
     return DialogAnswer {exitCode, dialog.output()};
 }
 
-// What the first tool found on PATH answered, or std::nullopt when there is
-// neither.
 std::optional<DialogAnswer> runFirstDialog(const PickerRequest& request)
 {
     auto startingHere = withStartingDirectory(request);
@@ -286,9 +276,7 @@ Vector<std::string> runLinuxFilesDialog(const PickerRequest& request)
 
 namespace
 {
-// The dialog is a child process, so the UI thread needn't wait for it: a
-// thread of its own does, and hands the answer back through the event loop.
-// Not joined at shutdown, since the user may leave the dialog up for ever.
+// `onChosen` runs on the main thread.
 template <typename Dialog, typename OnChosen>
 void runInBackground(Dialog runDialog, OnChosen onChosen)
 {

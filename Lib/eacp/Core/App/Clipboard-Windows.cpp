@@ -30,9 +30,6 @@ bool openClipboardWithRetry(HWND owner)
 
 std::string getText()
 {
-    // IsClipboardFormatAvailable first: opening the clipboard takes a global
-    // lock that blocks every other application, so it is not worth taking when
-    // there is no text to read.
     if (!IsClipboardFormatAvailable(CF_UNICODETEXT))
         return {};
 
@@ -44,11 +41,9 @@ std::string getText()
 
     if (handle != nullptr)
     {
-        // The handle belongs to the clipboard, not to us: lock to read, unlock
-        // when done, and never free it.
+        // Owned by the clipboard: never freed.
         if (const auto* data = static_cast<const wchar_t*>(GlobalLock(handle)))
         {
-            // Bounded by wcslen, so an unterminated handle cannot run away.
             result = Strings::narrow({data, std::wcslen(data)});
             GlobalUnlock(handle);
         }
@@ -170,7 +165,7 @@ Vector<std::string> getFiles()
 
     auto paths = Vector<std::string> {};
 
-    // Owned by the clipboard like the text handle, so never DragFinish'd.
+    // Owned by the clipboard: never DragFinish'd.
     if (auto* drop = static_cast<HDROP>(GetClipboardData(CF_HDROP)))
     {
         const auto count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);

@@ -25,8 +25,6 @@ std::string getText()
 
 bool hasText()
 {
-    // UIPasteboard answers this without materialising the string, which on iOS
-    // also avoids the paste-notification banner a read would trigger.
     return [UIPasteboard generalPasteboard].hasStrings == YES;
 }
 
@@ -35,9 +33,6 @@ bool copyFiles(const Vector<std::string>&)
     return false;
 }
 
-// Another app's file URL names a path inside its own sandbox, which this one
-// cannot open, so only the URLs an app of ours or the Files app put there are
-// of any use; they are still returned as found and left to the caller to open.
 Vector<std::string> getFiles()
 {
     auto paths = Vector<std::string> {};
@@ -51,7 +46,6 @@ Vector<std::string> getFiles()
 
 bool hasFiles()
 {
-    // A type check, like hasStrings, so asking shows no paste banner.
     return [[UIPasteboard generalPasteboard]
         containsPasteboardTypes:@[@"public.file-url"]];
 }

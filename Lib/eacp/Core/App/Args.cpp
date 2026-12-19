@@ -62,8 +62,6 @@ struct SplitArgument
     std::optional<std::string_view> inlineValue;
 };
 
-// Only the long form takes "=": "-o=x" would be ambiguous with a value that
-// starts with '='.
 SplitArgument splitInlineValue(std::string_view arg)
 {
     if (arg.starts_with("--"))
@@ -111,13 +109,8 @@ void appendPart(std::string& text, std::string_view part)
 
 constexpr auto helpWidth = std::size_t {80};
 
-// Below this, a description column pushed far right by a long option name
-// wraps at this many characters instead, overrunning the width rather than
-// becoming one word per line.
 constexpr auto minimumWrapRoom = std::size_t {20};
 
-// A word and the run of spaces before it, kept so that text which fits keeps
-// its own spacing ("0  success" in an aligned table).
 struct Word
 {
     std::string_view gap;
@@ -143,8 +136,6 @@ Vector<Word> splitWords(std::string_view text)
     return words;
 }
 
-// Fills lines of at most `room` characters with the words of `line`, on
-// spaces only; a word longer than `room` gets a line of its own.
 Vector<std::string> wrapLine(std::string_view line, std::size_t room)
 {
     auto lines = Vector<std::string> {};
@@ -171,9 +162,6 @@ Vector<std::string> wrapLine(std::string_view line, std::size_t room)
     return lines;
 }
 
-// Wraps each line of `text` on its own, so explicit newlines and blank lines
-// stand. A line's leading spaces are kept and repeated on its continuations,
-// which keeps an indented table entry together.
 std::string wrapText(std::string_view text, std::size_t indent)
 {
     auto room = std::max(minimumWrapRoom, helpWidth - std::min(indent, helpWidth));
@@ -493,8 +481,6 @@ std::string Parser::defaultShownFor(const Detail::Option& option) const
     if (option.defaultOverride)
         return *option.defaultOverride;
 
-    // A flag's default is its absence, which says nothing worth printing, and a
-    // negated one's "true" would read as the flag being on.
     if (!option.takesValue)
         return {};
 

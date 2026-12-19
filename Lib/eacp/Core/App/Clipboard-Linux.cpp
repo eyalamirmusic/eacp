@@ -4,8 +4,7 @@ namespace eacp::Clipboard
 {
 namespace
 {
-// A plain static: every entry point here runs on the message thread, and so
-// does the backend's installation.
+// Message thread only.
 Backend& clipboardBackend()
 {
     static auto backend = Backend {};
@@ -28,9 +27,6 @@ bool copyText(std::string_view text)
     return clipboardBackend().copyText(text);
 }
 
-// Empty is the documented answer for a platform with no clipboard, which is
-// what a Linux build with no windowing backend is, so callers need no special
-// case.
 std::string getText()
 {
     return clipboardBackend().getText();

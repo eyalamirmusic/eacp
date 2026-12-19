@@ -7,11 +7,6 @@
 
 #include <memory>
 
-// The file pickers' tools (FilePicker-Linux.cpp): zenity, else kdialog, as a
-// child process waited for on a thread of its own, so the loop keeps running
-// while the dialog is up. A quit stops the child rather than leaving its
-// window behind.
-
 namespace eacp::Apps
 {
 namespace
@@ -27,7 +22,6 @@ DialogProcess launchDialog(const std::string& executable,
 
     auto dialog = std::make_shared<Processes::Process>(std::move(options));
 
-    // launched() also answers true when posix_spawn found nothing to run.
     if (dialog->id() <= 0)
         return nullptr;
 

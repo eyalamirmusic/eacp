@@ -10,15 +10,6 @@
 #include <memory>
 #include <thread>
 
-// An AlertDialog over the activity, built and shown on a thread of its own that
-// runs a Looper, since a NativeActivity has no Java code to run on the UI
-// thread and no way to implement a click listener. Each button is handed a
-// Message whose callback is a FutureTask, the dismissal another, so a second
-// thread can see which one ran: the button's message is handled before the
-// dismissal the click goes on to post. That thread then quits the Looper and
-// answers. It also dismisses the dialog at shutdown, and gives up on it,
-// unanswered, when the activity it was shown over goes.
-
 namespace eacp::Apps
 {
 namespace
@@ -194,8 +185,7 @@ struct AlertJava
     jint cancelText = 0;
 };
 
-// What the waiting thread needs of a dialog that is up. The futures run on the
-// Looper thread; isDone() may be asked from any.
+// The futures run on the Looper thread; isDone() may be asked from any.
 struct ShownDialog
 {
     AlertOptions options;
@@ -216,8 +206,6 @@ struct ShownDialog
 
 using SharedDialog = std::shared_ptr<ShownDialog>;
 
-// Used once, by one button or the dismissal: a FutureTask over a Thread that
-// is never started, whose run() does nothing.
 jobject newRunOnceTask(JNIEnv* env, const AlertJava& java)
 {
     auto* doNothing = env->NewObject(java.thread, java.newThread);
@@ -281,7 +269,6 @@ jobject newBuilder(JNIEnv* env,
     return Jni::failed(env) ? nullptr : builder;
 }
 
-// The buttons as a single-choice list, the default one checked.
 jobject newButtonList(JNIEnv* env,
                       const AlertJava& java,
                       jobject context,
@@ -411,8 +398,6 @@ bool watchDismissal(JNIEnv* env,
     return !Jni::failed(env);
 }
 
-// Return presses the focused button, so the default one is focused for a
-// hardware keyboard; in touch mode this does nothing.
 void focusDefaultButton(JNIEnv* env,
                         const AlertJava& java,
                         jobject dialog,
@@ -430,7 +415,7 @@ void focusDefaultButton(JNIEnv* env,
     Jni::failed(env);
 }
 
-// On the Looper thread: builds and shows the dialog, false on any failure.
+// Looper thread only.
 bool showDialog(JNIEnv* env,
                 const AlertJava& java,
                 jobject activity,
@@ -450,7 +435,6 @@ bool showDialog(JNIEnv* env,
 
     if (shown.plan.usesList)
     {
-        // The dialog's themed context, so the rows look like the dialog's own.
         auto* themed = env->CallObjectMethod(builder, java.builderContext);
         auto* list = !Jni::failed(env) && themed != nullptr
                          ? newButtonList(env, java, themed, shown.options)
@@ -520,7 +504,6 @@ int answerOf(JNIEnv* env, const AlertJava& java, const ShownDialog& shown)
     return Detail::unansweredButton(options);
 }
 
-// On a thread of its own: waits for the dismissal, then quits the Looper.
 void awaitAnswer(const SharedDialog& shown)
 {
     auto* env = Jni::currentEnv();
