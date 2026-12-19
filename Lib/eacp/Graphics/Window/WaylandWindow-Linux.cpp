@@ -95,9 +95,6 @@ struct WaylandWindowNative final
         if (decorations == nullptr)
             return;
 
-        // A new xdg_surface must be made on a surface with no buffer, and the
-        // surface is reused from the last time the window was shown, so
-        // anything that reached it since the unmap is taken off first.
         if (buffer.get() != nullptr)
         {
             wl_surface_attach(getSurface(), nullptr, 0, 0);
@@ -117,8 +114,6 @@ struct WaylandWindowNative final
             libdecor_frame_set_min_content_size(
                 frame, state.minimumSurfaceWidth(), state.minimumSurfaceHeight());
 
-        // Pinned as well as unset: a compositor may configure a size no client
-        // asked for.
         if (!state.resizable)
         {
             libdecor_frame_unset_capabilities(
@@ -139,8 +134,6 @@ struct WaylandWindowNative final
         if (!state.miniaturizable)
             libdecor_frame_unset_capabilities(frame, LIBDECOR_ACTION_MINIMIZE);
 
-        // Before the map, so the first configure is already the full screen
-        // one rather than a window that then grows.
         if (state.fullScreenRequested)
             libdecor_frame_set_fullscreen(frame, nullptr);
 
@@ -157,10 +150,6 @@ struct WaylandWindowNative final
         frame = nullptr;
     }
 
-    // A configure with no size leaves it to the client, and the size it means
-    // is the floating one: on the way out of a maximise or a full screen the
-    // content is still the size the compositor gave, not the one to go back
-    // to.
     void configure(libdecor_configuration* configuration)
     {
         auto width = std::max((int) std::lround(floatingSize.x), 1);
@@ -176,8 +165,6 @@ struct WaylandWindowNative final
             height = proposedHeight;
         }
 
-        // Read before the commit, not after: the constraint needs to know
-        // whether this configure is a ceiling or a drag.
         auto windowState = LIBDECOR_WINDOW_STATE_NONE;
         auto hasWindowState =
             libdecor_configuration_get_window_state(configuration, &windowState);
@@ -190,10 +177,6 @@ struct WaylandWindowNative final
         const auto proposed = std::pair {width, height};
         state.applyConstraints(width, height, bounded);
 
-        // A maximised window must take exactly the size it is given, which a
-        // constrained one cannot, and a configure cannot be refused: it is
-        // left unanswered and the window asks to be a window again, whose
-        // configure is the one it commits to.
         auto maximised = (windowState & LIBDECOR_WINDOW_STATE_MAXIMIZED) != 0;
 
         if (maximised && std::pair {width, height} != proposed)
@@ -217,9 +200,9 @@ struct WaylandWindowNative final
 
         state.resizeTo({(float) width, (float) height});
 
-        // The activation and resize handlers above are the app's, and one that
-        // hid the window has unmapped it: nothing may reach the surface now.
-        if (frame != configuring)
+        const auto appHandlerUnmappedWindow = frame != configuring;
+
+        if (appHandlerUnmappedWindow)
             return;
 
         if (libdecor_frame_is_floating(frame))
@@ -237,10 +220,6 @@ struct WaylandWindowNative final
             linuxWindowSurfaceStateChanged(*contentView);
     }
 
-    // libdecor asks for a commit whenever it redraws the decorations, and the
-    // cairo plugin does so as early as the title is set, before the first
-    // configure. A buffer attached then is a protocol error that costs the
-    // connection, so until the window is mapped the commit carries none.
     void decorationsChanged()
     {
         if (mapped)
@@ -266,8 +245,6 @@ struct WaylandWindowNative final
 
         if (viewport != nullptr)
         {
-            // One pixel, stretched: a resize costs a viewport request, not a
-            // new shm buffer per frame of the drag.
             if (buffer.get() == nullptr)
                 buffer.create(connection->getShm(), 1, 1, state.background);
 
@@ -324,10 +301,6 @@ struct WaylandWindowNative final
             unmap();
     }
 
-    // The frame is torn down and rebuilt on the way back: an xdg_surface's
-    // initial configure sequence happens only once. It comes back full screen
-    // if it went away full screen, whatever was asked for before that - the
-    // compositor may have taken it out on the user's say.
     void unmap()
     {
         auto wasMapped = mapped;
@@ -353,12 +326,6 @@ struct WaylandWindowNative final
             state.notifyHostVisibility(false);
     }
 
-    // A maximised or full screen window's size is the compositor's, so there
-    // is nothing to ask for. A frame is committed outside a configure when
-    // the window is mapped; before its first configure - a size set as the
-    // window is built, a menu bar installed - the size is simply taken, and
-    // the configure that maps it uses it. A buffer attached before that is a
-    // protocol error that costs the connection.
     void setSize(Point newSize) override
     {
         if (state.hasSystemManagedSize())
@@ -369,8 +336,6 @@ struct WaylandWindowNative final
 
         if (frame != nullptr)
         {
-            // The pin createFrame put on a non-resizable window names the old
-            // size, and would hold the new one back.
             if (!state.resizable)
             {
                 libdecor_frame_set_min_content_size(frame, width, height);
@@ -400,7 +365,7 @@ struct WaylandWindowNative final
             libdecor_frame_set_title(frame, state.title.c_str());
     }
 
-    // The wl_surface. Null wherever no compositor was reached.
+    // The wl_surface; null when no compositor was reached.
     void* getHandle() override { return getSurface(); }
 
     void minimize() override
@@ -409,9 +374,6 @@ struct WaylandWindowNative final
             libdecor_frame_set_minimized(frame);
     }
 
-    // A window with an aspect ratio, or one that does not resize, cannot take
-    // the size a maximise gives it, so it is not asked for. Any other rule is
-    // checked against the size itself when the configure comes.
     void toggleMaximize() override
     {
         if (frame == nullptr)
@@ -423,9 +385,6 @@ struct WaylandWindowNative final
             libdecor_frame_set_maximized(frame);
     }
 
-    // On whichever output the compositor picks. With no frame yet the
-    // request waits for createFrame; either way the configure that answers
-    // is what sets state.fullScreen.
     void setFullScreen(bool shouldBeFullScreen) override
     {
         state.fullScreenRequested = shouldBeFullScreen;
@@ -442,10 +401,6 @@ struct WaylandWindowNative final
             connection->flush();
     }
 
-    // The compositor went away. Everything made from the connection is
-    // dropped, including the view surfaces, whose onLost has to fire while
-    // their wl_surface is still a live object; what is left is the window a
-    // headless build has.
     void connectionLost()
     {
         auto wasMapped = mapped;
@@ -490,9 +445,6 @@ struct WaylandWindowNative final
         if (contentView == nullptr)
             return;
 
-        // The surfaces take the new scale first, so the notification after them
-        // reads it rather than the one it replaces. A scale change carries no
-        // size with it, so nothing else reports either.
         linuxWindowSurfaceStateChanged(*contentView);
         notifyBackingScaleChanged(*contentView);
 
@@ -545,8 +497,6 @@ struct WaylandWindowNative final
         return {};
     }
 
-    // The seat, and only while the keys it is reporting are going to this
-    // window.
     WaylandInput* focusedInput() const
     {
         auto* connection = waylandDisplay();
@@ -569,18 +519,12 @@ struct WaylandWindowNative final
         return *static_cast<WaylandWindowNative*>(data);
     }
 
-    // Non-const because libdecor_decorate keeps the pointer it is handed.
     static libdecor_frame_interface& frameListener()
     {
-        // Zero-initialised: the struct carries reserved slots libdecor never
-        // uses.
         static auto table = []
         {
             auto built = libdecor_frame_interface {};
 
-            // A frame let go of from inside one of its own callbacks - the ✕
-            // that hides a hidesOnClose window - lives on until that callback
-            // returns, and can still call these. It is not ours any more.
             built.configure = [](libdecor_frame* from,
                                  libdecor_configuration* configuration,
                                  void* data)
@@ -595,8 +539,6 @@ struct WaylandWindowNative final
                     self(data).state.closeRequested();
             };
 
-            // The decorations are on synchronous subsurfaces of ours, and
-            // reach the screen only when this surface commits.
             built.commit = [](libdecor_frame*, void* data)
             { self(data).decorationsChanged(); };
 
@@ -613,10 +555,7 @@ struct WaylandWindowNative final
         static const wp_fractional_scale_v1_listener table {
             .preferred_scale =
                 [](void* data, wp_fractional_scale_v1*, uint32_t scale120)
-            {
-                // The protocol's unit is 120ths, so 1.5x arrives as 180.
-                self(data).scaleChanged((float) scale120 / 120.f);
-            },
+            { self(data).scaleChanged((float) scale120 / 120.f); },
         };
 
         return table;
@@ -649,9 +588,7 @@ struct WaylandWindowNative final
 
     LinuxWindowState state;
 
-    // The content size of the window when the compositor is not choosing it
-    // (not maximised, full screen or tiled), which is the one a configure
-    // with no size goes back to.
+    // Not maximised, full screen or tiled.
     Point floatingSize = contentSize;
 
     libdecor_frame* frame = nullptr;
