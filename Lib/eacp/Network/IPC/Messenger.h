@@ -5,31 +5,16 @@
 namespace eacp::IPC
 {
 
-// One live conversation with another of this user's processes, ready for
-// app code: where a Channel is a byte stream and a manual reader thread,
-// a Messenger is whole messages and main-thread callbacks.
-//
-// It owns its reader thread, frames every message (length-prefixed, so
-// payloads may carry anything, newlines and NULs included) and delivers
-// each one on the main thread. send() is safe from any thread. The
-// destructor interrupts a blocked read and joins, so teardown needs no
-// protocol tricks - no heartbeats, no sentinel messages.
-//
-// A Messenger lives on the main thread: construct it there, assign the
-// callbacks right after construction (nothing is delivered before the
-// event loop gets to tick), and destroy it there. Once a callback has been
-// wired it may be reassigned freely; deliveries always read the current
-// value.
+// Main thread only, except send(). Callbacks run on the main thread; assign
+// them right after construction.
 class Messenger
 {
 public:
-    // Dials the server named name in the background, retrying until
-    // timeout elapses. onConnected fires when the peer answers;
-    // onDisconnected fires instead when nobody did.
+    // onConnected fires when the peer answers, onDisconnected if nobody
+    // answered before timeout.
     explicit Messenger(std::string_view name, Time::MS timeout = Time::MS {5000});
 
-    // Interrupts the reader, joins it and closes the channel. Pending
-    // deliveries that have not run yet are dropped, never fired late.
+    // Drops deliveries that have not run yet.
     ~Messenger();
 
     Messenger(const Messenger&) = delete;
@@ -39,24 +24,16 @@ public:
 
     [[nodiscard]] bool isConnected() const;
 
-    // Hands message to the peer, whole: it arrives as one onMessage there,
-    // however large. Callable from any thread. A message sent while not
-    // (or no longer) connected is quietly dropped - onDisconnected is the
-    // place to learn the conversation is over. Sending blocks only while
-    // the peer's buffers are full, so a peer that stops reading stalls
-    // its sender; a peer that dies unblocks it.
+    // Any thread. Dropped while not connected; blocks while the peer's buffers
+    // are full.
     void send(const std::string& message);
 
-    // The dial landed (dialing Messengers only: a server-side session
-    // arrives in onClient already connected, and this never fires there).
+    // Never fires on a session handed to MessageServer::onClient.
     Callback onConnected = [] {};
 
-    // A whole message from the peer, handed over by value: a receiver that
-    // wants to keep the bytes moves them out instead of copying.
     std::function<void(std::string)> onMessage = [](std::string) {};
 
-    // The conversation is over and cannot resume: the peer left, the
-    // stream broke, or the dial never landed. Fires at most once.
+    // Fires at most once.
     Callback onDisconnected = [] {};
 
 private:
@@ -76,19 +53,12 @@ private:
     std::shared_ptr<Impl> impl;
 };
 
-// The serving end: claims a name and turns every client that dials in into
-// a live Messenger session.
-//
-// The server owns its sessions. Each stays valid until its onDisconnected
-// has fired - finished sessions are swept when a later client arrives, and
-// whatever remains dies with the server. Like Messenger, this is a
-// main-thread object.
+// Main thread only. Owns its sessions: each stays valid until its
+// onDisconnected has fired, and none outlives the server.
 class MessageServer
 {
 public:
-    // Claims name and starts accepting, or throws IPC::Error - most
-    // notably when another live server already holds the name (the
-    // ChannelServer rules apply).
+    // Throws IPC::Error when another live server holds name.
     explicit MessageServer(std::string_view name);
 
     ~MessageServer();
@@ -98,9 +68,7 @@ public:
     MessageServer(MessageServer&&) = delete;
     MessageServer& operator=(MessageServer&&) = delete;
 
-    // A client dialed in. The session is already connected - wire its
-    // onMessage / onDisconnected here; nothing it received can be
-    // delivered before this handler returns.
+    // Wire the session's callbacks here; none fires before this returns.
     std::function<void(Messenger&)> onClient = [](Messenger&) {};
 
 private:
