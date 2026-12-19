@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <cstdio>
 #include <functional>
 #include <limits>
@@ -109,8 +108,6 @@ jint clampedMilliseconds(Time::MS timeout)
 
 class DisconnectAtDeadline
 {
-    using Clock = std::chrono::steady_clock;
-
 public:
     DisconnectAtDeadline(JNIEnv* envToUse, jmethodID disconnectToUse)
         : env(envToUse)
@@ -136,7 +133,7 @@ public:
 
         connection = env->NewGlobalRef(connectionToWatch);
 
-        auto due = Clock::now() + std::chrono::milliseconds(timeout.count);
+        auto due = Time::Instant::now() + timeout;
         auto watchUntilDue = [this, due] { watch(due); };
         watchdog.start(watchUntilDue);
     }
@@ -144,19 +141,12 @@ public:
     bool hasExpired() const { return expired.load(); }
 
 private:
-    static Threads::SteadyDeadline toSteadyDeadline(Clock::time_point due)
-    {
-        auto sinceEpoch = due.time_since_epoch();
-        return {std::chrono::duration_cast<std::chrono::nanoseconds>(sinceEpoch)
-                    .count()};
-    }
-
-    void watch(Clock::time_point due)
+    void watch(Time::Instant due)
     {
         auto lock = Threads::ScopedLock(mutex);
         auto isFinished = [this] { return finished; };
 
-        if (settled.waitUntil(lock, toSteadyDeadline(due), isFinished))
+        if (settled.waitUntil(lock, due, isFinished))
             return;
 
         expired.store(true);

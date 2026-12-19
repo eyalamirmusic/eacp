@@ -45,8 +45,8 @@ struct Timer::Native
         while (true)
         {
             auto lock = ScopedLock(mutex);
-            auto deadline = SteadyDeadline {SteadyDeadline::now().nanoseconds
-                                            + periodNanoseconds};
+            auto deadline =
+                Time::Instant {Time::Instant::now().nanoseconds + periodNanoseconds};
             cv.waitUntil(lock, deadline, [this] { return !running; });
             if (!running)
                 return;

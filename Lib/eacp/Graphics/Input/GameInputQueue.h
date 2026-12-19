@@ -256,7 +256,7 @@ public:
     // One consumer thread. The reference stays valid until the next call.
     const GameInputFrame& snapshot(double now);
 
-    // Seconds on std::chrono::steady_clock, the clock FrameTime uses.
+    // Seconds on Time::Instant's clock, the clock FrameTime uses.
     static double now();
 
 private:

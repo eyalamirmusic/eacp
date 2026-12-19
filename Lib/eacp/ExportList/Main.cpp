@@ -5,8 +5,8 @@
 #include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Strings.h>
+#include <eacp/Core/Utils/Time.h>
 
-#include <chrono>
 #include <algorithm>
 
 using namespace eacp;
@@ -165,7 +165,7 @@ void writeReport(const FilePath& path, const Collector& collector, Filter filter
 
 int run(const Settings& settings)
 {
-    auto started = std::chrono::steady_clock::now();
+    auto started = Time::Instant::now();
     auto collector = Collector {};
     auto inputs = allInputs(settings);
 
@@ -188,8 +188,7 @@ int run(const Settings& settings)
     if (!settings.report.str().empty())
         writeReport(settings.report, collector, filter);
 
-    auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - started);
+    auto elapsedMilliseconds = (Time::Instant::now() - started).count / 1'000'000;
 
     Console::print(Strings::format(
         "{}: {} exports {} symbols ({:.1f}% of {}) from {} objects in {} files, "
@@ -201,7 +200,7 @@ int run(const Settings& settings)
         settings.limit,
         statistics.objects,
         statistics.files,
-        elapsed.count(),
+        elapsedMilliseconds,
         statistics.standardLibrary,
         statistics.comdatData,
         written ? "written" : "unchanged"));

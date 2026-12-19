@@ -12,9 +12,9 @@
 #include <eacp/Core/Platform/Platform.h>
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Strings.h>
+#include <eacp/Core/Utils/Time.h>
 
 #include <atomic>
-#include <chrono>
 #include <exception>
 
 namespace eacp::GPU
@@ -97,11 +97,9 @@ void loadDxcBeforeTheWorker()
         Dxc::load();
 }
 
-Time::MS millisecondsSince(std::chrono::steady_clock::time_point started)
+Time::MS millisecondsSince(Time::Instant started)
 {
-    const auto elapsed = std::chrono::steady_clock::now() - started;
-    return Time::MS {
-        std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()};
+    return Time::MS {(Time::Instant::now() - started).count / 1'000'000};
 }
 } // namespace
 
@@ -201,7 +199,7 @@ struct ShaderWarmUp::Run
 {
     void operator()() const
     {
-        const auto started = std::chrono::steady_clock::now();
+        const auto started = Time::Instant::now();
         auto result = ShaderWarmUp::Result {};
         auto sources = record(result);
         result.recording = millisecondsSince(started);
@@ -267,7 +265,7 @@ struct ShaderWarmUp::Run
 
             job->setCurrent(shader.name);
 
-            const auto compileStarted = std::chrono::steady_clock::now();
+            const auto compileStarted = Time::Instant::now();
             warm(shader, cache, hold, result);
 
             result.timings.add(

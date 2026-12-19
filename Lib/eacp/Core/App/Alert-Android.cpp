@@ -4,11 +4,10 @@
 #include "../Android/Jni.h"
 #include "../Threads/Thread.h"
 #include "../Utils/Logging.h"
+#include "../Utils/Time.h"
 
 #include <atomic>
-#include <chrono>
 #include <memory>
-#include <thread>
 
 namespace eacp::Apps
 {
@@ -18,7 +17,7 @@ constexpr auto buttonPositive = jint {-1};
 constexpr auto buttonNegative = jint {-2};
 constexpr auto buttonNeutral = jint {-3};
 constexpr auto choiceModeSingle = jint {1};
-constexpr auto dismissalPollInterval = std::chrono::milliseconds {50};
+constexpr auto dismissalPollInterval = Time::MS {50};
 
 jint staticInt(Jni::Lookup& java, jclass owner, const char* name)
 {
@@ -531,7 +530,7 @@ void awaitAnswer(const SharedDialog& shown)
             Jni::failed(env);
         }
 
-        std::this_thread::sleep_for(dismissalPollInterval);
+        Time::sleep(dismissalPollInterval);
     }
 
     auto answer = answerOf(env, *java, *shown);

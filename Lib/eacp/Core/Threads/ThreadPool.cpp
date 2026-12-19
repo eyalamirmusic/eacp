@@ -6,6 +6,7 @@
 #include "../Platform/Platform.h"
 #include "../Platform/ScopedAutoReleasePool.h"
 #include "../Utils/Singleton.h"
+#include "../Utils/Time.h"
 
 #include <algorithm>
 #include <atomic>
@@ -22,7 +23,7 @@ struct TaskGroup::Tag
 
 namespace
 {
-using ThreadPoolDeadline = std::optional<SteadyDeadline>;
+using ThreadPoolDeadline = std::optional<Time::Instant>;
 using ThreadPoolLock = ScopedLock;
 using ThreadPoolGroup = std::shared_ptr<TaskGroup::Tag>;
 
@@ -385,8 +386,7 @@ struct ThreadPool::State : std::enable_shared_from_this<ThreadPool::State>
 
         while (outstandingFor(group) > 0)
         {
-            if (deadline
-                && SteadyDeadline::now().nanoseconds >= deadline->nanoseconds)
+            if (deadline && Time::Instant::now() >= *deadline)
                 return false;
 
             if (onMainThread && !completions.empty())
@@ -630,7 +630,7 @@ bool ThreadPool::waitUntilIdleFor(Time::MS timeout)
     if (isPoolThread())
         return false;
 
-    return state->wait(nullptr, SteadyDeadline::after(timeout));
+    return state->wait(nullptr, Time::Instant::now() + timeout);
 }
 
 bool ThreadPool::isIdle() const
@@ -712,7 +712,7 @@ void TaskGroup::wait()
 
 bool TaskGroup::waitFor(Time::MS timeout)
 {
-    return pool.state->wait(tag, SteadyDeadline::after(timeout));
+    return pool.state->wait(tag, Time::Instant::now() + timeout);
 }
 
 bool TaskGroup::isIdle() const
