@@ -124,6 +124,59 @@ nothing: reduce to the region's rectangle first. `isClipEmpty` answers for
 this painting's own clip; an ancestor's clip applies at replay, and a subtree
 scrolled out of view is not painted at all.
 
+## Layer
+
+A `Layer` renders a run of drawing into a texture of its own and composites it
+as one quad. Fading a layer fades the group: overlaps inside it stay as solid
+as they were drawn. It is a member of the component that draws it:
+
+```cpp
+struct Group final : Component
+{
+    Group() : layer(*this)
+    {
+        layer.onPaint = [this](Graphics& g) { paintContent(g); };
+    }
+
+    void resized() override { layer.setBounds(getLocalBounds()); }
+    void paint(Graphics& g) override { g.drawLayer(layer); }
+
+    Layer layer;
+};
+```
+
+It costs a texture the size of its bounds in device pixels, a pass each time it
+is rendered again, and one draw where it is composited. Content that does not
+change is rendered once; `setDirty` asks for it again. Setting the bounds or the
+content marks it dirty; a change to what `onPaint` draws does not. Opacity and
+transform are applied where it is composited, so animating them costs a frame
+and no pass. Past 4096 device pixels a side (8192 for a `GPUComponent`) a layer
+draws nothing and logs once.
+
+Layers render in the order they registered, so a layer that draws or samples
+another must be constructed after it. A layer rendered again in a frame brings
+the later layers of the same component with it.
+
+What fills it is the first of these that is set:
+
+- `onRender`: a pass of the caller's own, cleared to transparent (depth too,
+  with `setDepth`), its viewport the content area. Pipelines drawn there match
+  the texture (`getColorFormat()`, `hasDepth()`, `getSampleCount()`) and blend
+  with `GPU::BlendMode::AlphaBlendOntoTransparent` when not opaque. A sample
+  count above 1 is resolved into the texture as the pass ends;
+  `GPU::Device::supportsSampleCount` says which counts work.
+- `setContent`: a subtree of the owner drawn into the layer instead of the
+  frame. It stays an ordinary part of the tree (laid out, hit-tested, its own
+  layers rendered first) and is rendered again whenever it changes what the
+  frame would have drawn. Its position in the owner, less the bounds' corner,
+  is its position in the texture; ancestors between owner and content do not
+  clip it.
+- `onPaint`: drawn with the origin at the layer's top-left.
+
+The texture lands one texel to one device pixel on whole pixels, wherever the
+bounds fall, unless the transform rotates, scales or skews it. It is kept
+across a shrink, so `getContentUV()` is the part the content occupies.
+
 ## Gestures
 
 `Gestures/Gesture.h` and `Gestures/Gestures.h`: `TapGesture` (with the tap
