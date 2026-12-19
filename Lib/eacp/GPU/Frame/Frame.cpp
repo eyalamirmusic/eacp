@@ -28,9 +28,6 @@ bool sharesShapeWith(const ColorTarget& target, const ColorTarget& first)
            && target.layerCount == first.layerCount;
 }
 
-// The level, the slice and the run of layers from it, all inside the texture;
-// a volume's run starts at z 0, Metal having no way to begin a layered pass
-// part-way through one.
 bool namesImagesItHas(const ColorTarget& target)
 {
     const auto& texture = *target.texture;
@@ -39,16 +36,16 @@ bool namesImagesItHas(const ColorTarget& target)
         || target.layerCount < 1)
         return false;
 
-    if (texture.kind() == TextureType::ThreeD && target.layerCount > 1
-        && target.slice != 0)
+    const auto layeredVolumeStartsPastZ0 = texture.kind() == TextureType::ThreeD
+                                           && target.layerCount > 1
+                                           && target.slice != 0;
+
+    if (layeredVolumeStartsPastZ0)
         return false;
 
     return target.slice + target.layerCount <= levelSlices(texture, target.level);
 }
 
-// Two targets on one texture are two attachments when they name different
-// levels, or runs of slices that do not meet: two layers of an array, two faces
-// of a cube, two images of a volume. A multisampled texture has one image.
 bool overlaps(const ColorTarget& a, const ColorTarget& b)
 {
     if (a.texture != b.texture)
@@ -63,8 +60,6 @@ bool overlaps(const ColorTarget& a, const ColorTarget& b)
     return a.slice < b.slice + b.layerCount && b.slice < a.slice + a.layerCount;
 }
 
-// A single-sampled target with a depth plane, at an image it has, the size of
-// the first colour target's level; the run is the first target's.
 bool canTakeDepthFrom(const ColorTarget& depth, const ColorTarget& first)
 {
     const auto& texture = *depth.texture;
