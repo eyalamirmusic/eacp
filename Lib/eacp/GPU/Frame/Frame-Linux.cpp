@@ -25,9 +25,7 @@ VkAttachmentStoreOp vulkanDepthStoreOp(DepthAction action)
                                         : VK_ATTACHMENT_STORE_OP_STORE;
 }
 
-// What a pass does with one attachment and which of its images it draws
-// into: ColorTarget's level, slice and layerCount.
-struct VulkanClear
+struct VulkanColorTarget
 {
     Graphics::Color color = Graphics::Color::black();
     bool clear = true;
@@ -87,8 +85,7 @@ struct Frame::Native
         return commands != nullptr ? commands->buffer : VK_NULL_HANDLE;
     }
 
-    // Has to be the first thing on the command buffer for the total to mean the
-    // frame, and to run after Device::beginFrame() has given the timer its slot.
+    // Call after Device::beginFrame(), before anything else is recorded.
     void beginTiming()
     {
         if (commands != nullptr)
@@ -122,16 +119,14 @@ struct Frame::Native
                            const RenderPassDescriptor& descriptor)
     {
         VulkanTextureData* const targets[] = {&data};
-        const VulkanClear clears[] = {{descriptor.clearColor, descriptor.clear}};
+        const VulkanColorTarget clears[] = {
+            {descriptor.clearColor, descriptor.clear}};
 
         return beginPassOn(targets, clears, descriptor, data, 0, 0);
     }
 
-    // `depthData` is the target whose depth plane is attached, at `depthLevel`
-    // and from `depthSlice`: the first colour target's own unless the pass
-    // named a DepthTarget.
     RenderPass beginPassOn(std::span<VulkanTextureData* const> targets,
-                           std::span<const VulkanClear> clears,
+                           std::span<const VulkanColorTarget> clears,
                            const RenderPassDescriptor& descriptor,
                            VulkanTextureData& depthData,
                            int depthLevel,
@@ -179,7 +174,6 @@ struct Frame::Native
         const auto height =
             static_cast<std::uint32_t>(mipExtent(data.height, first.level));
 
-        // Barriers are illegal once vkCmdBeginRendering has run.
         barrierBeforeRendering(buffer);
 
         auto colorAttachments =
@@ -189,8 +183,6 @@ struct Frame::Native
         {
             auto& target = *targets[index];
 
-            // COLOR_ATTACHMENT either way: the texture is the resolve
-            // destination when the target is multisampled.
             transitionMultisampleForUse(buffer, target, imageColorAttachment);
             transitionTextureForUse(buffer, target, imageColorAttachment);
 
@@ -204,8 +196,6 @@ struct Frame::Native
                                          ? VK_ATTACHMENT_LOAD_OP_CLEAR
                                          : VK_ATTACHMENT_LOAD_OP_LOAD;
 
-            // Stored even when the samples are resolved away: a second pass into
-            // the target loads the multisample image, not the resolve.
             colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
             colorAttachment.clearValue.color = {
                 {color.r, color.g, color.b, color.a}};
@@ -231,10 +221,6 @@ struct Frame::Native
             descriptor.clearDepth,
             static_cast<std::uint32_t>(descriptor.clearStencil)};
 
-        // Where independentResolveNone is false both planes must resolve
-        // identically, so the stencil attachment shares this mode and view.
-        // Texture refuses such a target where the device cannot resolve it, so
-        // a resolve view here always has a mode to be resolved with.
         if (depthData.resolvedDepthAttachmentView != VK_NULL_HANDLE)
         {
             depthAttachment.resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
@@ -279,8 +265,6 @@ struct Frame::Native
 
         timePass(*encoder, descriptor.label);
 
-        // Before rendering begins, the set's first reset being illegal inside
-        // it.
         auto* queries = Frame::occlusionQueriesFor(descriptor);
 
         if (queries != nullptr)
@@ -291,8 +275,6 @@ struct Frame::Native
         else
             vkCmdBeginRendering(buffer, &rendering);
 
-        // A copy inside a render pass instance is illegal, so until
-        // RenderPass::end an upload takes a recording of its own.
         context().setRenderPassOpen(true);
 
         const VkViewport viewport {0.f,
@@ -307,18 +289,15 @@ struct Frame::Native
         vkCmdSetViewport(buffer, 0, 1, &viewport);
         vkCmdSetScissor(buffer, 0, 1, &scissor);
 
-        // Command-buffer state, so it would otherwise carry into the next pass.
         vkCmdSetStencilReference(buffer, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
 
         return RenderPass(
             encoder, static_cast<int>(width), static_cast<int>(height), queries);
     }
 
-    // A VkQueue is externally synchronized: presenting takes the submit mutex.
+    // Takes the queue's submit mutex.
     void present(std::uint64_t submittedValue)
     {
-        // A refused submission signals nothing, and presenting on a semaphore
-        // that never signals hangs the surface rather than dropping a frame.
         if (submittedValue == 0)
             return;
 
@@ -369,9 +348,6 @@ Frame::Frame(Device& device, const OffscreenTarget& target, float backingScaleTo
     impl->beginTiming();
 }
 
-// The swapchain image for a drawable frame and the app's texture off screen are
-// the same VulkanTextureData either way - the one beginPassOn takes its render
-// area and viewport from.
 Graphics::Point Frame::nativePixelSize() const
 {
     if (impl->target == nullptr)
@@ -390,8 +366,6 @@ Frame::~Frame()
 
     auto& context = impl->context();
 
-    // vkQueuePresentKHR requires PRESENT_SRC_KHR, and a frame that opened no
-    // pass never moved the image out of UNDEFINED.
     if (impl->drawable != nullptr && impl->target != nullptr)
         transitionTextureForUse(impl->commands->buffer, *impl->target, imagePresent);
 
@@ -409,7 +383,6 @@ Frame::~Frame()
     const auto submitted = context.submit(impl->commands, sync);
     impl->device->frameTimer().noteSubmitted(submitted);
 
-    // Texture::read is only valid once the render has finished.
     if (impl->drawable != nullptr)
         impl->present(submitted);
     else if (impl->offscreen)
@@ -423,11 +396,8 @@ void Frame::flush()
 
     auto& context = impl->context();
 
-    // Before the submit: an upload must never be handed a buffer about to end.
     impl->close();
 
-    // The acquire goes on this submission; the render-finished semaphore
-    // belongs to the frame's last one, which this is not.
     auto sync = SubmitSync {};
     sync.wait = impl->pendingWait;
     impl->pendingWait = VK_NULL_HANDLE;
@@ -452,7 +422,7 @@ RenderPass Frame::beginMultiTargetPass(std::span<const ColorTarget> targets,
         return RenderPass(nullptr);
 
     auto data = std::array<VulkanTextureData*, maxColorAttachments> {};
-    auto clears = std::array<VulkanClear, maxColorAttachments> {};
+    auto clears = std::array<VulkanColorTarget, maxColorAttachments> {};
 
     for (auto index = std::size_t {0}; index < targets.size(); ++index)
     {
@@ -515,10 +485,6 @@ TextureFormat Frame::nativeDrawableFormat() const
     }
 }
 
-// A vkCmdCopyImage on the frame's recording, outside any pass. A multisampled
-// view's pass resolves into the swapchain image as it ends, so the image holds
-// the picture either way. The image is left where the copy put it; the next
-// pass or the present moves it from there.
 bool Frame::copyNativeDrawable(const Texture& destination)
 {
     if (impl->commands == nullptr || impl->target == nullptr

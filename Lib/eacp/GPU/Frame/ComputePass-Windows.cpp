@@ -7,23 +7,10 @@
 #include "../Texture/Sampler.h"
 #include "../Windows/D3D12Types.h"
 
-// Windows/D3D12 backend. Records onto the command buffer's recording via the
-// D3D12ComputeEncoder. Buffers bind as root descriptors by GPU address (no
-// descriptor heap involved); textures cannot - a root descriptor is a buffer
-// view and nothing else - so those bind through single-descriptor tables, out
-// of the heaps beginCompute bound. Uniforms upload into a transient buffer
-// bound as a root CBV. A UAV barrier after every dispatch orders chained
-// kernels, and covers a texture written by one and read by the next exactly as
-// it covers a buffer. A concurrent pass drops that per-dispatch barrier -
-// dispatches on a list overlap unless something says otherwise - and records
-// one where barrier() asks and one more as the pass ends.
-
 namespace eacp::GPU
 {
 namespace
 {
-// Orders a dispatch's UAV writes against any later read or write of the same
-// resources in this recording (chained kernels, readback copies).
 void barrierAfterDispatch(ID3D12GraphicsCommandList* list)
 {
     D3D12_RESOURCE_BARRIER barrier = {};
@@ -141,10 +128,6 @@ void ComputePass::setOutputBuffer(const BufferRange& range, int slot)
     commands.list->SetComputeRootUnorderedAccessView(computeUAVParam(slot), address);
 }
 
-// The slot's root SRV, as an input buffer there would take it: a root SRV
-// holding a structure's address is what a RaytracingAccelerationStructure at
-// t<slot> reads. The structure rests in RAYTRACING_ACCELERATION_STRUCTURE, so
-// there is no transition; the build's own UAV barrier ordered it.
 void ComputePass::setNativeAccelerationStructure(
     const TopLevelAccelerationStructure& structure, int slot)
 {
@@ -168,10 +151,6 @@ void ComputePass::setInputTexture(const Texture& texture, int slot, TextureSampl
 
     auto* list = impl->encoder->commands->list.get();
 
-    // A texture an earlier kernel wrote is still in UNORDERED_ACCESS, and this
-    // is where it comes back from. Only the SRV is bound: the sampler is a
-    // static sampler in the compute root signature, picked by the register the
-    // shader's sampler was emitted at. See TextureSampling.
     transitionTextureForUse(
         list, *data, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     list->SetComputeRootDescriptorTable(computeTextureSRVParam(slot), data->srv.gpu);
@@ -227,8 +206,7 @@ void ComputePass::setOutputTexture(const Texture& texture, int slot)
 
 namespace
 {
-// The level's own view where the texture has several, the whole one where it
-// has only the one; empty for a level it lacks.
+// Empty for a level the texture lacks.
 D3D12_GPU_DESCRIPTOR_HANDLE levelView(const Vector<DescriptorSlot>& levels,
                                       const DescriptorSlot& whole,
                                       int level)
@@ -243,9 +221,6 @@ D3D12_GPU_DESCRIPTOR_HANDLE levelView(const Vector<DescriptorSlot>& levels,
 }
 } // namespace
 
-// Whole-resource state tracking, so a read of one level and a write of
-// another of the same texture in one pass leave it in whichever state the
-// later bind asked for: see ComputePass::setInputTextureLevel.
 void ComputePass::setInputTextureLevel(const Texture& texture,
                                        int slot,
                                        int level,
@@ -300,8 +275,6 @@ bool isCubeKind(TextureType kind)
 }
 } // namespace
 
-// A cube's resource is a 2D array already; only its read view is a cube, so
-// the array read is a view of its own and the array write is the level's UAV.
 void ComputePass::setInputTextureAsArray(const Texture& texture,
                                          int slot,
                                          int level,
@@ -339,9 +312,6 @@ void ComputePass::setOutputTextureAsArray(const Texture& texture,
         setOutputTextureLevel(texture, slot, level);
 }
 
-// The depth resource leaves DEPTH_WRITE for the read, as it does for a
-// fragment-stage bind, and Frame::beginPass brings it back for the next pass
-// that attaches it.
 void ComputePass::setInputDepthTexture(const Texture& renderTarget,
                                        int slot,
                                        TextureSampling)
@@ -427,8 +397,6 @@ void ComputePass::setInputDepthTextureSlice(const Texture& renderTarget,
 
 void ComputePass::setBytes(const void* data, std::int64_t bytes, int slot)
 {
-    // The `bytes <= 0` half is what keeps the cast below honest: a negative
-    // count would arrive at uploadConstants as an enormous std::size_t.
     if (!impl->encoder || bytes <= 0 || slot < 0 || slot >= maxUniformSlots)
         return;
 
@@ -488,17 +456,6 @@ void ComputePass::encodeDispatch(int width, int height, int depth)
     impl->orderAfterDispatch(list);
 }
 
-// The grid comes out of the buffer; the threadgroup size is baked into the
-// shader's [numthreads] and is not part of the arguments, which is why
-// D3D12_DISPATCH_ARGUMENTS holds only the three counts - the same three
-// DispatchArguments holds, at the same size and in the same order.
-//
-// The buffer needs a state of its own here. An earlier kernel wrote it as a
-// UAV, and a resource is only legal to read as indirect arguments from
-// INDIRECT_ARGUMENT - a transition Metal has no equivalent of and the reason
-// this is not simply the same three lines twice. That transition is only a
-// transition, so in a concurrent pass the writer's UAV work is ordered against
-// it by hand first.
 void ComputePass::encodeDispatchIndirect(const Buffer& arguments,
                                          std::int64_t offsetInBytes)
 {
@@ -540,9 +497,6 @@ void ComputePass::encodeBarrier()
         impl->recordBarrier();
 }
 
-// A concurrent pass owes the rest of the recording what the per-dispatch
-// barriers owed it in a serial one, so the last dispatches are ordered here
-// against whatever the next pass or a readback copy does.
 void ComputePass::end()
 {
     if (impl->encoder)
