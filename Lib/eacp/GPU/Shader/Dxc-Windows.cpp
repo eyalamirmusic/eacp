@@ -12,10 +12,6 @@
 #include <optional>
 #include <utility>
 
-// dxcompiler.dll is loaded by path (DxcLibrary-Windows.h) and reached only
-// through DxcCreateInstance, so nothing links dxcompiler.lib and a machine
-// without the compiler builds and runs the same binary.
-
 namespace eacp::GPU::Dxc
 {
 namespace
@@ -32,8 +28,6 @@ winrt::com_ptr<ID3DBlob> dxcCopyToBlob(IDxcBlob& object)
     return blob;
 }
 
-// The process-wide state. Immortal, so the compiler is never unloaded under a
-// static destructor that still compiles.
 struct DxcRegistry
 {
     Threads::Mutex mutex;
@@ -42,8 +36,6 @@ struct DxcRegistry
     Options options;
     State state = State::disabled;
 
-    // Bumped by every setOptions, so a load the options were replaced under
-    // keeps nothing it found.
     std::uint64_t generation = 0;
     std::optional<std::uint64_t> loadingThread;
 
@@ -122,9 +114,6 @@ DxcLocated dxcLocateAndLoad(const Options& options)
     return located;
 }
 
-// Waits out a load running on another thread. A load running on this one is
-// locateLibrary pumping the event loop into another compile, which can only
-// be answered from where things stand.
 bool dxcWaitForLoad(DxcRegistry& registry, Threads::ScopedLock& lock)
 {
     while (registry.state == State::loading)
@@ -156,8 +145,6 @@ void dxcKeepLoadLocked(DxcRegistry& registry, DxcLocated located)
     registry.changed.notifyAll();
 }
 
-// A load the options were replaced under is dropped, and the new options are
-// loaded or waited for in its place.
 void dxcLoadLocked(DxcRegistry& registry, Threads::ScopedLock& lock)
 {
     while (dxcWaitForLoad(registry, lock) && registry.state == State::notLoaded)
@@ -262,9 +249,6 @@ bool Detail::supportsRayQueries(ID3D12Device* device)
     return model.HighestShaderModel >= D3D_SHADER_MODEL_6_5;
 }
 
-// The device is asked first, so a device without Shader Model 6.0 never makes
-// the locator run: on a machine that has never fetched the release, that would
-// be a download for nothing.
 std::shared_ptr<const Detail::Compiler> Detail::compilerFor(ID3D12Device* device)
 {
     auto& registry = dxcRegistry();
