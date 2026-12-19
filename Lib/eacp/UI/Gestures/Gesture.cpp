@@ -305,10 +305,9 @@ void GestureArena::deliver(int pointerId, Deliver&& toEach)
     if (entry == nullptr)
         return;
 
-    // A copy, since a callback may destroy a gesture, which forgets it.
-    auto gestures = entry->gestures;
+    auto gesturesBeforeCallbacks = entry->gestures;
 
-    for (auto* gesture: gestures)
+    for (auto* gesture: gesturesBeforeCallbacks)
         if (takesPart(gesture))
             toEach(*gesture);
 }

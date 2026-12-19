@@ -6,35 +6,20 @@
 
 namespace eacp::UI
 {
-// What a drag carries.
-//
-// A name and an id rather than a pointer to the thing being dragged, because a
-// drop routinely outlives its source: moving a card between two columns means
-// destroying the card the drag started from and building another one somewhere
-// else, and a payload pointer would be dangling in the middle of the callback
-// that does it. The two ends agree on an identifier and look the item up.
 struct DragInfo
 {
-    // What kind of thing this is, in terms both ends agree on. A target that
-    // takes cards and not files tests this and says no.
     std::string type;
 
     int itemId = 0;
 
-    // Where the drag started. Null once that component has gone, which is the
-    // normal end of a drag that moves something.
+    // Null once that component has gone, the normal end of a drag that moves it.
     Component* source = nullptr;
 
-    // The pointer, in the coordinates of whatever is being told about it.
+    // In the coordinates of the component being told.
     Point position;
 };
 
-// Somewhere a drag can be dropped.
-//
-// Held by a component as a member, the way a PathShape is, rather than being an
-// interface the component inherits: registration is what makes a target
-// findable by walking up from whatever the pointer is over, and it is what lets
-// the whole feature stay out of Component apart from one pointer.
+// Held as a member of its component; see the README's "Drag and drop".
 class DragAndDropTarget
 {
 public:
@@ -44,15 +29,11 @@ public:
     DragAndDropTarget(const DragAndDropTarget&) = delete;
     DragAndDropTarget& operator=(const DragAndDropTarget&) = delete;
 
-    // Whether this target wants this drag at all. Said no, the search carries on
-    // up the tree -- so a column that refuses a file still lets the board behind
-    // it take one.
+    // Returning false passes the drag on to the next target up the tree.
     std::function<bool(const DragInfo&)> isInterestedIn = [](const DragInfo&)
     { return true; };
 
-    // Entered, moved within, left. Enter and exit are matched: a drag that ends
-    // over a target exits it before the drop, so a target highlighting itself
-    // has one place to turn it off.
+    // Enter and exit are matched: a drop over a target exits it first.
     std::function<void(const DragInfo&)> itemDragEnter = [](const DragInfo&) {};
     std::function<void(const DragInfo&)> itemDragMove = [](const DragInfo&) {};
     std::function<void(const DragInfo&)> itemDragExit = [](const DragInfo&) {};
@@ -65,13 +46,8 @@ private:
     Component& owner;
 };
 
-// The ancestor that runs a drag: it draws what follows the pointer and finds
-// what is under it.
-//
-// One per subtree that drags things about -- normally the component holding
-// every possible source and target. The image it draws is its own child and
-// brought to the front, which is what puts it above the columns rather than
-// clipped inside the one the drag started in.
+// One per subtree that drags things about, held by the ancestor of every source
+// and target.
 class DragAndDropContainer
 {
 public:
@@ -81,24 +57,17 @@ public:
     DragAndDropContainer(const DragAndDropContainer&) = delete;
     DragAndDropContainer& operator=(const DragAndDropContainer&) = delete;
 
-    // Begins a drag. `paintImage` draws whatever follows the pointer, into a
-    // component of `imageSize` centred on it -- a small version of the thing
-    // being dragged, which is cheaper and clearer than a snapshot of it.
-    //
-    // Starting one while another is running finishes the first without a drop,
-    // so a source that forgets to end its drag cannot leave an image behind.
+    // `paintImage` draws what follows the pointer, centred on it. Starting a
+    // drag while another runs ends the first without a drop.
     void startDragging(DragInfo info,
                        Component& source,
                        Point imageSize,
                        std::function<void(Graphics&, const Rect&)> paintImage);
 
-    // Both take the pointer in the *root's* coordinates, which is what
-    // Component::localPointToRoot gives a mouse handler.
+    // In root coordinates, as Component::localPointToRoot gives.
     void dragTo(Point positionInRoot);
     void drop(Point positionInRoot);
 
-    // Ends without dropping: what Escape means, and what happens when the thing
-    // being dragged goes away underneath it.
     void cancelDrag();
 
     bool isDragging() const;
@@ -107,8 +76,6 @@ public:
 private:
     friend class Component;
 
-    // The image that follows the pointer. Intercepts nothing, so the search for
-    // a target under the pointer never finds it.
     struct DragImage final : Component
     {
         DragImage();
@@ -119,8 +86,6 @@ private:
                                                                  const Rect&) {};
     };
 
-    // A component in this subtree is going away. Cancels a drag that started
-    // from it and forgets a target that was holding it.
     void componentDeleted(Component& component);
 
     DragAndDropTarget* findTargetAt(Point positionInRoot) const;

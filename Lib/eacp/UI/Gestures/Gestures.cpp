@@ -12,10 +12,6 @@ namespace eacp::UI
 namespace
 {
 constexpr auto everyPointer = std::numeric_limits<int>::min();
-
-// How far back a pan's velocity looks: long enough to smooth one jittery
-// event out, short enough that a finger which stopped before lifting flings
-// nothing.
 constexpr auto gestureVelocityWindow = 0.1;
 
 float wrappedAngle(float radians)
