@@ -4,11 +4,7 @@
 
 namespace eacp::GPU
 {
-// Visible: render. WindowNotVisible: the window was on screen and is now
-// minimised, ordered out, covered or on a sleeping display, so frames would only
-// wait on a compositor that is not taking them; the occlusion notification that
-// ends it restarts the link. ViewHidden: the view is hidden in its window, so a
-// tick skips the frame without stopping the link.
+// WindowNotVisible stops the display link; ViewHidden only skips its ticks.
 enum class ViewVisibility
 {
     Visible,
@@ -26,14 +22,11 @@ struct ViewVisibilityFacts
     bool windowHasBeenOnScreen = false;
 };
 
-// A window that has never been seen on screen - a headless one, one never
-// ordered in, one in a session with no window server - renders as if visible:
-// it is how frames are rendered and read back there, and it has no occlusion
-// change to come that would ever resume it. A view with no window renders too.
+// A window never yet on screen, or no window at all, counts as Visible.
 ViewVisibility decideViewVisibility(const ViewVisibilityFacts& facts);
 
-// Runs a view's display link only while continuous rendering is asked for and
-// the view's window can be seen (see decideViewVisibility).
+// Runs the display link while continuous rendering is requested and the window
+// is visible.
 class ContinuousRenderSwitch
 {
 public:

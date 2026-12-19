@@ -6,9 +6,6 @@
 
 #include <eacp/Core/App/AppEnvironment.h>
 
-// macOS-specific GPUView piece. The CAMetalLayer setup and rendering live in the
-// shared GPUView-Apple.mm; only the backing-scale lookup differs from iOS.
-
 namespace eacp::GPU
 {
 double platformBackingScale(GPUView& view)
@@ -21,8 +18,7 @@ double platformBackingScale(GPUView& view)
 
 namespace
 {
-// What Core Graphics reports for the screen's current mode, for systems older
-// than NSScreen.maximumFramesPerSecond. Zero for a panel that does not say.
+// Zero for a panel that does not say.
 double currentModeRefreshRate(NSScreen* screen)
 {
     auto* number = (NSNumber*) screen.deviceDescription[@"NSScreenNumber"];
