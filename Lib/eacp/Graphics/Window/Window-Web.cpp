@@ -22,14 +22,6 @@
 #include <ranges>
 #include <unordered_map>
 
-// A window is a <canvas>: the page's own (Module.canvas) for the first one, a
-// canvas of its own for every other, made, sized and shown by the window. The
-// DOM half is Window-Web.js, which forwards the canvas's pointer, wheel, key,
-// focus and file drag events to the eacp_web_window_* functions at the
-// bottom; what they mean is decided here, through the Linux-neutral state
-// machines. With no document - node - or a headless app environment, a
-// window is the Linux headless native: laid out, never shown.
-
 namespace eacp::Graphics
 {
 namespace
@@ -43,15 +35,12 @@ enum class WebPointerEvent
     Released
 };
 
-// What a deltaMode of 2 (a page per notch) counts as in lines.
 constexpr float webLinesPerPage = 10.f;
 
 class WebWindowNative;
 
 WebWindowNative* findWebWindow(int id);
 
-// One pointer and one keyboard per page, as a Linux seat has. The keyboard's
-// window is the focused canvas, the only one key events come from.
 struct WebSeat
 {
     WebWindowNative* pointerWindow = nullptr;
@@ -73,7 +62,6 @@ std::unordered_map<int, WebWindowNative*>& webWindows()
     return windows;
 }
 
-// Never destroyed, as the view registries in View-Linux.cpp are not.
 std::unordered_map<Window*, LinuxWindowNative*>& webWindowNatives()
 {
     return Singleton::getImmortal<std::unordered_map<Window*, LinuxWindowNative*>>();
@@ -130,7 +118,6 @@ MouseButton webButtonFromDom(int button)
     }
 }
 
-// What the canvas answers a file drag with, in Window-Web.js's order.
 enum class WebFileDragAnswer
 {
     NoTarget,
@@ -144,8 +131,6 @@ struct WebFileDropTarget
     Point position;
 };
 
-// The deepest visible view under `position` that takes file drops, front-most
-// sibling first, and the position in it.
 WebFileDropTarget webFileDropTarget(View& view, Point position)
 {
     if (!view.isVisible() || !view.getLocalBounds().contains(position))
@@ -180,10 +165,6 @@ bool webIsInViewTree(const View* root, const View* view)
                                { return webIsInViewTree(subview, view); });
 }
 
-// While a drag hovers, a browser names neither its files nor how many there
-// are beyond its items' MIME types, so each item stands in as "Dropped File"
-// with the extension its type has (none when the page does not know it), in
-// the folder the drop will be stored in. `extensions` is one per line.
 Vector<std::string> webFileDragPaths(const std::string& folder,
                                      const std::string& extensions)
 {
@@ -200,8 +181,6 @@ Vector<std::string> webFileDragPaths(const std::string& folder,
     return paths;
 }
 
-// The paths of the drop being delivered, which eacp_web_window_file_dropped
-// collects one at a time just before eacp_web_window_files_dropped.
 Vector<std::string>& webDroppedPaths()
 {
     static auto paths = Vector<std::string> {};
@@ -221,8 +200,6 @@ public:
         viewSurfaces = makeWebViewSurfaceBackend(*this);
         webWindows()[windowId] = this;
 
-        // A page canvas with a layout of its own reports its size from inside
-        // this call, which is why the window is registered first.
         canvasSelector = takeWebString(
             eacp_web_window_create(windowId, contentSize.x, contentSize.y));
 
@@ -246,10 +223,6 @@ public:
 
     LinuxWindowState& getState() override { return state; }
 
-    // Laid out again a turn later, once the app has built the tree under it,
-    // as AppKit lays a window out before its first display: a page canvas that
-    // already had its layout gave the window its size inside the constructor,
-    // so no resize would come to lay out children added after this.
     void setContentView(View* view) override
     {
         LinuxWindowNative::setContentView(view);
@@ -318,7 +291,6 @@ public:
 
     ModifierKeys getModifiers() override { return Keyboard::getModifiers(); }
 
-    // The canvas's layout changed under it: the page's CSS, or full screen.
     void layoutResized(Point newSize)
     {
         if (newSize.x <= 0.f || newSize.y <= 0.f)
@@ -338,8 +310,6 @@ public:
         if (contentView == nullptr)
             return;
 
-        // The surfaces take the new scale first, so the notification after
-        // them reads it rather than the one it replaces.
         linuxWindowSurfaceStateChanged(*contentView);
         notifyBackingScaleChanged(*contentView);
     }
@@ -424,7 +394,6 @@ public:
         fileDragView = nullptr;
     }
 
-    // A drop none of whose files could be stored is the drag leaving.
     void filesDropped(const Vector<std::string>& files, Point position)
     {
         auto target = fileDropTargetAt(position);
@@ -447,7 +416,6 @@ private:
                                       : WebFileDropTarget {};
     }
 
-    // Read again on every resize, which a turn of the device is.
     void refreshSafeArea() const
     {
         if (contentView == nullptr)
@@ -471,8 +439,6 @@ private:
             seat.keyboardWindow = nullptr;
     }
 
-    // Its canvas's listeners go with it, so no up or blur will come for a
-    // press or a key held over it.
     void releaseSeat()
     {
         auto& seat = webSeat();
@@ -497,7 +463,6 @@ private:
 
     void updateBackingSize() { updateBackingSize(contentSize); }
 
-    // The backing size first, so the surfaces the resize syncs read the new one.
     void applySize(Point newSize)
     {
         updateBackingSize(newSize);
@@ -636,8 +601,6 @@ void webPointerButton(WebWindowNative& window,
     window.dispatchMouse(event);
 }
 
-// A finger, never the seat's: each is a touch of its own, ids the DOM's
-// pointerId plus one so a finger is never 0, as on iOS and Android.
 void webTouch(WebWindowNative& window,
               TouchPhase phase,
               int pointerId,
@@ -683,8 +646,6 @@ void webPointerLeft(WebWindowNative& window, int modifierMask, double timeMs)
     seat.pointerWindow = nullptr;
 }
 
-// DOM's wheel deltas grow downwards; MouseEvent::delta's do not. A pixel delta
-// is a precise one already in points, lines and pages are notches.
 void webWheel(WebWindowNative& window,
               Point position,
               Point domDelta,
@@ -781,7 +742,6 @@ void Window::setTitle(const std::string& title)
     impl->native->setTitle(title);
 }
 
-// The canvas's CSS selector as a const char*, null with no canvas.
 void* Window::getHandle()
 {
     return impl->native->getHandle();
@@ -798,7 +758,6 @@ void Window::setContentView(View& view)
     impl->native->setContentView(&view);
 }
 
-// A canvas cannot raise itself above the page; it can only be shown.
 void Window::toFront()
 {
     impl->native->setVisible(true);
@@ -819,8 +778,6 @@ void Window::toggleMaximize()
     impl->native->toggleMaximize();
 }
 
-// Element.requestFullscreen, which a browser grants only from inside a user
-// gesture: isFullScreen follows what it granted.
 void Window::setFullScreen(bool shouldBeFullScreen)
 {
     impl->native->setFullScreen(shouldBeFullScreen);
@@ -846,7 +803,6 @@ void Window::setPosition(Point position)
     impl->native->setPosition(position);
 }
 
-// The content's size: a menu bar is not part of it.
 Point Window::getSize() const
 {
     return impl->native->getState().getContentSize();
@@ -868,7 +824,6 @@ bool Window::isMouseLocked() const
     return impl->native->isMouseLocked();
 }
 
-// The native unit here is the KeyCode itself.
 bool Window::isKeyPressed(uint16_t keyCode) const
 {
     return impl->native->isKeyPressed(keyCode);
@@ -930,7 +885,7 @@ extern "C"
         }
     }
 
-    // phase in TouchPhase's order.
+    // `phase` is a TouchPhase.
     EMSCRIPTEN_KEEPALIVE void eacp_web_window_touch(int id,
                                                     int phase,
                                                     int pointerId,
@@ -974,8 +929,7 @@ extern "C"
                      timeMs);
     }
 
-    // Whether a view kept the key, which is whether the page's default action
-    // for it is prevented.
+    // Returns 1 when a view kept the key and the page's default must be prevented.
     EMSCRIPTEN_KEEPALIVE int eacp_web_window_key(int id,
                                                  int down,
                                                  const char* code,
@@ -999,9 +953,7 @@ extern "C"
         return window->dispatchKey(event) ? 1 : 0;
     }
 
-    // A file drag entering or moving over the canvas, answered as a
-    // WebFileDragAnswer. `folder` is where the drop will be stored, and
-    // `extensions` one line per item.
+    // Returns a WebFileDragAnswer; `extensions` has one line per item.
     EMSCRIPTEN_KEEPALIVE int eacp_web_window_file_drag(
         int id, double x, double y, const char* folder, const char* extensions)
     {
@@ -1026,7 +978,7 @@ extern "C"
         eacp::Graphics::webDroppedPaths().add(path);
     }
 
-    // The drop's files are stored: the paths sent ahead of this, possibly none.
+    // Call after every path of the drop has gone to eacp_web_window_file_dropped.
     EMSCRIPTEN_KEEPALIVE void
         eacp_web_window_files_dropped(int id, double x, double y)
     {
@@ -1061,13 +1013,12 @@ extern "C"
     {
         using namespace eacp::Graphics;
 
-        // By id, since a backingScaleChanged may close another window.
-        auto ids = eacp::Vector<int> {};
+        auto windowIdsBeforeNotifying = eacp::Vector<int> {};
 
         for (auto& entry: webWindows())
-            ids.add(entry.first);
+            windowIdsBeforeNotifying.add(entry.first);
 
-        for (auto id: ids)
+        for (auto id: windowIdsBeforeNotifying)
             if (auto* window = findWebWindow(id))
                 window->scaleChanged((float) ratio);
     }

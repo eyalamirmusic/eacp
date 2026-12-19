@@ -8,7 +8,6 @@ namespace eacp::Graphics
 {
 namespace
 {
-// A plausible size rather than zeroes, as Display.h documents.
 Display webFallbackDisplay()
 {
     const auto frame = Rect {0.f, 0.f, 1280.f, 800.f};
@@ -17,8 +16,6 @@ Display webFallbackDisplay()
 }
 } // namespace
 
-// The screen is the frame; the viewport is what a canvas can cover, so it is
-// the work area. Both are read live, so a resized page reads its new size.
 Display primaryDisplay()
 {
     auto metrics = std::array<double, 4> {};
