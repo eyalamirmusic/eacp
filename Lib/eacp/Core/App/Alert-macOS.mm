@@ -22,7 +22,6 @@ static NSAlertStyle alertStyleFor(AlertIcon icon)
     return NSAlertStyleInformational;
 }
 
-// Never nil, which addButtonWithTitle: throws on: malformed UTF-8 is blank.
 static NSString* alertText(const std::string& text)
 {
     auto* string = Strings::toNSString(text);
@@ -34,10 +33,6 @@ static bool escapeNeedsMonitor(const AlertOptions& options)
     return options.cancelButton == options.defaultButton;
 }
 
-// NSAlert gives its first button Return and a button titled "Cancel" Escape;
-// the options say which ones instead. A button has one key equivalent, so a
-// cancel button that is also the default keeps Return, and Escape reaches it
-// through watchEscape.
 static void assignKeys(NSAlert* alert, const AlertOptions& options)
 {
     auto* buttons = alert.buttons;
@@ -71,13 +66,6 @@ static id watchEscape(NSAlert* alert, const AlertOptions& options)
                                      }];
 }
 
-// runModal, as JUCE's showMessageBoxAsync is, rather than a sheet: a plugin's
-// view may have no window of its own to hang one off. A quit that arrives while
-// it is up ends the modal session instead of the loop, so runModal answers
-// NSModalResponseStop: that is no button, so unanswered, and the quit is put to
-// the loop again. Alerts queued behind it come up while that quit is pending,
-// and are answered unanswered without a dialog, so none of them can hold the
-// quit up or use it up a second time.
 void Detail::showNativeAlert(const AlertOptions& options, AlertCallback onDismissed)
 {
     if (Threads::Detail::isRootQuitPending())

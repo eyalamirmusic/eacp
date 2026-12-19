@@ -26,16 +26,7 @@ using TaskDialogIndirectFunction = HRESULT(WINAPI*)(const TASKDIALOGCONFIG*,
                                                     int*,
                                                     BOOL*);
 
-// TaskDialogIndirect is comctl32 v6's alone, and an executable gets v5 unless
-// its manifest asks for v6. The manifest shell32 carries as resource 124 does,
-// so activating it around the dialog gives v6 whatever the app's says, without
-// changing the process default.
-//
-// The context stays active for the whole of the dialog's modal loop, so every
-// eacp callback, timer and window procedure that runs inside it runs with
-// shell32's manifest active too: a LoadLibrary, a common control's class or a
-// side-by-side COM activation there resolves against v6. Nested alerts
-// activate and deactivate in LIFO order, as the API requires.
+// Nest instances in LIFO order.
 struct CommonControlsV6Scope
 {
     CommonControlsV6Scope()
@@ -99,7 +90,7 @@ BOOL CALLBACK addEnabledVisibleWindow(HWND window, LPARAM windows)
     return TRUE;
 }
 
-// The calling thread's visible, enabled top-level windows, topmost first.
+// Topmost first.
 Vector<HWND> threadWindows()
 {
     auto windows = Vector<HWND> {};
@@ -109,8 +100,6 @@ Vector<HWND> threadWindows()
     return windows;
 }
 
-// The active window, else the thread's topmost one, so an alert raised while
-// the app is in the background still has a window to come up over.
 HWND alertOwner()
 {
     if (auto active = GetActiveWindow())
@@ -120,8 +109,6 @@ HWND alertOwner()
     return windows.empty() ? nullptr : windows[0];
 }
 
-// A dialog disables only its owner. The thread's other top-level windows are
-// disabled here for as long as it is up, so the whole app waits on it.
 struct OtherWindowsDisabled
 {
     explicit OtherWindowsDisabled(HWND owner)
@@ -198,9 +185,7 @@ UINT messageBoxButtonsFor(Detail::MessageBoxButtons buttons)
     return MB_OK;
 }
 
-// std::nullopt only when TaskDialogIndirect cannot be found. A dialog that ran
-// and failed is answered as unanswered rather than followed by a message box,
-// since the user may already have seen it.
+// std::nullopt only when TaskDialogIndirect cannot be found.
 std::optional<int> showTaskDialog(HWND owner, const AlertOptions& options)
 {
     auto scope = CommonControlsV6Scope {};
@@ -256,8 +241,6 @@ std::optional<int> showTaskDialog(HWND owner, const AlertOptions& options)
     return Detail::answerForTaskDialog(options, pressed);
 }
 
-// MessageBoxW has fixed buttons; Detail::planMessageBox maps the alert's onto
-// them, and the message names the real labels where they differ.
 int showMessageBox(HWND owner, const AlertOptions& options)
 {
     LOG("Alert: TaskDialogIndirect is unavailable, showing a message box");
@@ -290,10 +273,6 @@ int runAlertDialog(const AlertOptions& options)
 }
 } // namespace
 
-// Modal over the whole app from the event loop, as JUCE's showMessageBoxAsync
-// is: owned by the active window (or the thread's topmost one), with the
-// thread's other top-level windows disabled until it is answered, and enabled
-// again before the caller hears the answer.
 void Detail::showNativeAlert(const AlertOptions& options, AlertCallback onDismissed)
 {
     auto pressed = runAlertDialog(options);

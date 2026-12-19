@@ -1,8 +1,5 @@
 #include "ScreenAwake.h"
 
-// The page half is ScreenAwake-Web.js, both calls proxied to the browser's
-// main thread, where navigator.wakeLock lives.
-
 extern "C" int eacp_web_screen_awake_supported();
 extern "C" void eacp_web_screen_awake_set(int awake);
 

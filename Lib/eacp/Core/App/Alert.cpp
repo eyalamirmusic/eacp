@@ -53,12 +53,6 @@ void runOnMainThread(const Callback& func)
 
 void finishAlert(const AlertCallback& onDismissed, int button);
 
-// Behind every AlertCallback a dialog or a presenter is handed: the first
-// answer only, from any thread, reaching the caller on the main thread. When
-// the last copy of the answer goes without anyone having answered (a UIKit
-// alert dismissed by the app, a presenter that dropped it), it answers
-// unanswered, posted to the loop rather than run inside whatever destructor
-// let it go.
 struct AnswerState
 {
     AnswerState(AlertCallback onDismissedToUse, int unansweredToUse)
@@ -93,9 +87,7 @@ struct AnswerState
     std::atomic<bool> answered {false};
 };
 
-// Main thread only. `held` is the alert a presenter holds, weakly, so the
-// presenter's copies alone keep it alive; `heldBy` is the presenter generation
-// it was handed to.
+// Main thread only.
 struct AlertQueue
 {
     std::deque<WaitingAlert> waiting;
@@ -112,9 +104,6 @@ AlertQueue& alertQueue()
 
 void showNextAlert();
 
-// The next alert is let in before the caller hears the answer, so a callback
-// that throws, or pumps the loop waiting on an alert queued behind this one,
-// cannot hold the queue. It still comes up on a later turn.
 void finishAlert(const AlertCallback& onDismissed, int button)
 {
     auto& queue = alertQueue();
@@ -168,9 +157,6 @@ void showNextAlert()
         Detail::showNativeAlert(next.options, std::move(answer));
 }
 
-// A copy inside a plugin cannot see its host's loop, so it trusts the host to
-// run one. isEventLoopRunning() answers for the whole process, so a worker
-// sees the main thread's loop too.
 bool canDeferAlerts()
 {
     return Platform::isDLL() || Threads::isEventLoopRunning();
@@ -546,8 +532,6 @@ void showAlert(const AlertOptions& options, AlertCallback onDismissed)
         });
 }
 
-// The old presenter is destroyed after the lock is released, since what it
-// captures may call back in here from its destructor.
 void setAlertPresenter(AlertPresenter presenter)
 {
     auto replaced = 0;

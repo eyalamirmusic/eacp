@@ -12,14 +12,10 @@
 
 namespace eacp::Apps
 {
-// No Dock concept on Windows; an app with no Window already has no taskbar
-// button, so there is nothing to toggle.
 void setDockIconVisible(bool) {}
 
 namespace
 {
-// The overlay belongs to a window rather than to the process, so the badge
-// needs one: the first visible, unowned top-level window this process has.
 HWND findMainWindow()
 {
     struct Search
@@ -50,11 +46,6 @@ HWND findMainWindow()
     return search.found;
 }
 
-// The taskbar takes an icon, not a string, so the text is drawn into one at
-// the system's small-icon size. GDI's text output leaves the alpha channel
-// alone, which on a 32-bit DIB means "transparent" — so the disc is filled
-// into the pixels directly and every pixel inside it is forced opaque again
-// once DrawText has run, rather than trusting the alpha GDI left behind.
 HICON createBadgeIcon(const std::string& text)
 {
     const auto size = GetSystemMetrics(SM_CXSMICON);
@@ -136,10 +127,8 @@ HICON createBadgeIcon(const std::string& text)
     SelectObject(dc, previousBitmap);
     DeleteDC(dc);
 
-    // 1-bit scanlines are WORD aligned. The mask goes unused for a 32-bit
-    // icon whose alpha carries the shape, but CreateIconIndirect still wants
-    // one, and one full of whatever CreateBitmap left behind is not it.
-    auto maskBits = Vector<std::uint8_t>(((size + 15) / 16) * 2 * size);
+    const auto maskRowBytes = ((size + 15) / 16) * 2;
+    auto maskBits = Vector<std::uint8_t>(maskRowBytes * size);
     auto mask = CreateBitmap(size, size, 1, 1, maskBits.data());
 
     auto iconInfo = ICONINFO {};
@@ -167,8 +156,6 @@ void setAppBadge(const std::string& text)
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     const bool shouldUninitialize = SUCCEEDED(coInit);
 
-    // COM objects must release before CoUninitialize, so the taskbar list
-    // lives in this scope — the same shape the file pickers above use.
     {
         auto taskbar = winrt::com_ptr<ITaskbarList3> {};
 
@@ -189,7 +176,6 @@ void setAppBadge(const std::string& text)
 
                 taskbar->SetOverlayIcon(window, icon, description.c_str());
 
-                // The shell keeps its own copy, so this one goes straight back.
                 if (icon != nullptr)
                     DestroyIcon(icon);
             }
@@ -200,8 +186,6 @@ void setAppBadge(const std::string& text)
         CoUninitialize();
 }
 
-// No OS-level power-off announcement to watch for, so a quit request is
-// never the system's (see App.h).
 bool isSystemPoweringOff()
 {
     return false;
@@ -209,9 +193,6 @@ bool isSystemPoweringOff()
 
 void Detail::observeSystemPowerOff() {}
 
-// Presence-only check for an embedded Authenticode signature — deliberately
-// not WinVerifyTrust, whose full chain validation is sensitive to expiry,
-// revocation and network availability (see App.h).
 bool isDistributionSigned()
 {
     wchar_t path[MAX_PATH] = {};
@@ -304,7 +285,6 @@ std::optional<std::string> chooseSaveWithDialog(const FileSaveOptions& options,
 
 namespace
 {
-// The path of one picked item, or std::nullopt when it has none.
 std::optional<std::wstring> fileSystemPathOf(IShellItem* item)
 {
     PWSTR rawPath = nullptr;
@@ -317,8 +297,6 @@ std::optional<std::wstring> fileSystemPathOf(IShellItem* item)
     return path;
 }
 
-// The real IFileOpenDialog: every path picked, which is several only when
-// picking files with `options.allowMultiple` (FOS_ALLOWMULTISELECT).
 Vector<std::wstring> runShellOpenDialog(bool pickFolders,
                                         const FilePickerOptions& options)
 {
@@ -327,8 +305,6 @@ Vector<std::wstring> runShellOpenDialog(bool pickFolders,
     const bool shouldUninitialize = SUCCEEDED(coInit);
     const bool allowMultiple = !pickFolders && options.allowMultiple;
 
-    // COM objects must release before CoUninitialize, so the dialog lives in
-    // this lambda — its com_ptrs unwind before the uninit below.
     const auto result = [&]() -> Vector<std::wstring>
     {
         auto dialog = winrt::com_ptr<IFileOpenDialog> {};
@@ -392,7 +368,6 @@ Vector<std::wstring> runShellOpenDialog(bool pickFolders,
     return result;
 }
 
-// Real IFileOpenDialog behind the detail:: seams; tests substitute fakes.
 std::optional<std::wstring> showShellOpenDialog(bool pickFolders,
                                                 const FilePickerOptions& options)
 {
@@ -409,17 +384,12 @@ Vector<std::wstring> showShellOpenFilesDialog(const FilePickerOptions& options)
     return runShellOpenDialog(false, options);
 }
 
-// Real IFileSaveDialog behind the detail:: seam; tests substitute a fake.
-// FOS_OVERWRITEPROMPT is the dialog's own confirmation — the caller writes the
-// returned path unconditionally.
 std::optional<std::wstring> showShellSaveDialog(const FileSaveOptions& options)
 {
     const auto coInit =
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     const bool shouldUninitialize = SUCCEEDED(coInit);
 
-    // COM objects must release before CoUninitialize, so the dialog lives in
-    // this lambda — its com_ptrs unwind before the uninit below.
     const auto result = [&]() -> std::optional<std::wstring>
     {
         auto dialog = winrt::com_ptr<IFileSaveDialog> {};
@@ -449,7 +419,6 @@ std::optional<std::wstring> showShellSaveDialog(const FileSaveOptions& options)
             dialog->SetFileTypes(2, specs);
             dialog->SetFileTypeIndex(1);
 
-            // So a name typed without one still lands on the right extension.
             const auto defaultExtension =
                 Strings::widen(options.allowedExtensions[0]);
             dialog->SetDefaultExtension(defaultExtension.c_str());

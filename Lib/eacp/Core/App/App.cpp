@@ -103,9 +103,6 @@ void setQuitHandler(std::function<bool()> handler)
 
 void requestQuit()
 {
-    // The policy lives here, not in the app delegate that happens to have
-    // received the request: an app supplying its own delegate calls this and
-    // gets the logout exemption without having to know about it.
     if (isSystemPoweringOff() || s_quitHandler())
         quit();
 }
@@ -128,24 +125,12 @@ bool isRunningAsPlugin()
 void Detail::runAsPlugin(const AppFactory& createFunc)
 {
     s_runningAsPlugin = true;
-
-    // Nothing else in a dynamic library names the thread this copy's
-    // callbacks belong to, and the app is about to be scheduled onto it.
     Threads::attachCurrentThreadAsMain();
     Threads::scheduleStartup(createFunc);
 }
 
-// Quitting only stops the loop. The app is destroyed by run<T>() after the
-// loop has fully unwound, never from inside a runloop callback: a callback
-// can fire from a nested native pump (a window resize/drag tracking loop, a
-// modal), and destroying views while the platform is mid-event-delivery on
-// them is a use-after-free.
 static void quitSync()
 {
-    // A plugin-hosted app (run<T> in a DLL) has no loop of its own; its
-    // quit stops the process root loop — reachable only when an eacp copy
-    // runs it (the thin-host case). Under a foreign host (a DAW),
-    // stopProcessRootLoop is a no-op: quitting is the host's decision.
     if (isRunningAsPlugin())
         Threads::stopProcessRootLoop();
 
@@ -167,8 +152,6 @@ int Detail::finishRootLoop()
 {
     destroyApp();
     Detail::runShutdownCallbacks();
-    // A callAfter the app left would land in the next loop, after the app it
-    // may refer to is gone. After the pass, so no thread starts it again.
     Threads::stopCallAfterScheduler();
     return getReturnValue();
 }
@@ -178,12 +161,6 @@ namespace
 int runRootLoop(const Callback& onFirstTick)
 {
     setReturnValue(0);
-    // On the web, unless the executable links eacp-core-nested-pump,
-    // runEventLoop does not return: it unwinds this stack to the browser as an
-    // exception would, running the destructors of every caller's locals before
-    // the app is constructed, and quit() calls finishRootLoop itself
-    // (EventLoop-Web.cpp). So does a headless app's quit on iOS, where
-    // UIApplicationMain never returns (EventLoop-iOS.mm).
     Threads::runEventLoop(onFirstTick);
     return Detail::finishRootLoop();
 }
@@ -193,28 +170,17 @@ int Detail::runAppFactory(const AppFactory& createFunc)
 {
     getAppFactory() = createFunc;
 
-    // In a dynamic library the process executable owns the root loop —
-    // running one here would fight it (or, under a foreign host, steal its
-    // app delegate). Schedule the app onto the host's loop and return
-    // immediately; the app is destroyed when the library's image is torn
-    // down, after the host's loop has exited.
     if (Platform::isDLL())
     {
         runAsPlugin(createFunc);
         return 0;
     }
 
-    // The single teardown point: the app is constructed on the first loop
-    // tick and destroyed here on the main thread once the loop has fully
-    // exited, so no native event delivery or nested pump can still be
-    // referencing the views. Apps::quit() only stops the loop.
     return runRootLoop(createFunc);
 }
 
 int run(const Callback& func)
 {
-    // By value: on the web runEventLoop can unwind the caller's stack before
-    // this runs (runRootLoop).
     return runRootLoop(
         [func]
         {
@@ -258,8 +224,6 @@ int runConsole(int argc, char* argv[], const std::function<int()>& body)
 
 int runConsole(const std::function<int()>& body)
 {
-    // run(func) quits once the callback returns and hands back the return
-    // value, so setting it here is the quit(code) of an app-shaped program.
     return run(
         [body]
         {

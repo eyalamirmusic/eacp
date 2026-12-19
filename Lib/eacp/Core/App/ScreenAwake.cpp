@@ -12,7 +12,7 @@ struct Holders
     Threads::Mutex mutex;
     int count = 0;
 
-    // What the platform was last told; touched on the main thread only.
+    // Main thread only.
     bool applied = false;
 };
 

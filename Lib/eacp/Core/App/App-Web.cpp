@@ -4,7 +4,6 @@
 
 namespace
 {
-// A new tab in a page; node has nowhere to open one.
 // clang-format off
 EM_JS_DEPS(eacpWebApp, "$UTF8ToString");
 

@@ -4,12 +4,6 @@
 #include "App.h"
 #include "Presenting-iOS.h"
 
-// The photo library as a PHPickerViewController, which runs out of process and
-// hands over only what the user picked: no photo-library permission, no
-// Info.plist entry. Each item's file is the provider's to delete once its
-// completion handler returns, so it is copied out first, into a folder of its
-// own under the temporary folder (two picks may share a name).
-
 namespace eacp::Apps
 {
 static PHPickerFilter* filterFor(MediaKind kind)
@@ -36,16 +30,12 @@ static PHPickerConfiguration* configurationFor(const MediaPickerOptions& options
     configuration.selectionLimit = options.allowMultiple ? 0 : 1;
     configuration.selection = PHPickerConfigurationSelectionOrdered;
 
-    // The library's own file, HEIC or HEVC included, not one transcoded to a
-    // more compatible format first.
     configuration.preferredAssetRepresentationMode =
         PHPickerConfigurationAssetRepresentationModeCurrent;
 
     return configuration;
 }
 
-// The first type the item offers that is an image or a movie: the format it
-// is stored in, where the library has more than one.
 static NSString* mediaTypeOf(NSItemProvider* provider)
 {
     for (NSString* identifier in provider.registeredTypeIdentifiers)
@@ -59,8 +49,6 @@ static NSString* mediaTypeOf(NSItemProvider* provider)
     return nil;
 }
 
-// The item's own name where it has one, with the extension of the file the
-// provider wrote.
 static NSString* fileNameFor(NSItemProvider* provider, NSURL* loaded)
 {
     auto* suggested = provider.suggestedName;
@@ -98,9 +86,7 @@ static NSURL* copyToTemporaryFolder(NSURL* loaded, NSItemProvider* provider)
     return destination;
 }
 
-// Copies every picked item out of its provider, on whatever queues the
-// providers call back on, and answers on the main thread once all are done,
-// in the order picked; an item that could not be loaded is left out.
+// `onChosen` runs on the main thread once every item is copied.
 static void copyPickedItems(NSArray<PHPickerResult*>* results,
                             EACPPickerAnswer* answer)
 {

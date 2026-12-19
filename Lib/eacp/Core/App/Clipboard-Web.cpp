@@ -7,11 +7,6 @@
 
 #include <emscripten/emscripten.h>
 
-// A page reads the system clipboard only asynchronously, or inside the user's
-// own paste, so reads here answer from a mirror: what this program last
-// copied, or what Clipboard-Web.js last saw arrive on the page. Writes go to
-// both. Every DOM call is the browser main thread's.
-
 extern "C" void eacp_web_clipboard_write(const char* text, int length);
 
 namespace eacp::Clipboard

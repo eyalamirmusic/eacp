@@ -48,8 +48,7 @@ UINotificationFeedbackType nativeType(Notification type)
 constexpr auto impactStyles = std::array {
     Impact::light, Impact::medium, Impact::heavy, Impact::soft, Impact::rigid};
 
-// Set by the engine's handlers, which run on its own queue, when it has stopped
-// or the haptic server was reset: the next transient starts it again first.
+// Set from the engine's own queue.
 std::atomic<bool>& engineNeedsStart()
 {
     static auto needsStart = std::atomic<bool> {true};
@@ -74,8 +73,7 @@ CHHapticEngine* makeEngine()
     return engine;
 }
 
-// The generators and the engine, made on the main thread the first time a tap
-// is played and kept for the app's life, so each tap reuses a warmed one.
+// Main thread only.
 struct Generators
 {
     Generators()
@@ -176,9 +174,6 @@ void playTransient(const Feedback& feedback)
 }
 } // namespace
 
-// Core Haptics' own answer for the hardware: false on an iPad and in the
-// simulator, which have no Taptic Engine and where UIKit's generators are
-// silent too.
 bool Detail::nativeIsAvailable()
 {
     static const auto available =

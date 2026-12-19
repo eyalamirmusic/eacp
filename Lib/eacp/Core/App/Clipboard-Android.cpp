@@ -146,7 +146,6 @@ bool copyText(std::string_view text)
     return !Jni::failed(env);
 }
 
-// From API 29 a read returns nothing unless the app has input focus.
 std::string getText()
 {
     auto* env = Jni::currentEnv();

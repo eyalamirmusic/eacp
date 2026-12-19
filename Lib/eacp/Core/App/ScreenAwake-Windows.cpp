@@ -9,7 +9,7 @@ bool platformCanKeepScreenAwake()
     return true;
 }
 
-// The state belongs to the thread that set it, which is always the main one.
+// Main thread only: the state belongs to the thread that set it.
 void setPlatformScreenAwake(bool awake)
 {
     auto flags = awake ? ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED

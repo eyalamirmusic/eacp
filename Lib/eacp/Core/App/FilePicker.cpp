@@ -1,9 +1,5 @@
 #include "App.h"
 
-// What every platform shares: the single-file choosers over the multi-file ones
-// each platform implements, and the file chooser that stands in for a photo
-// library.
-
 namespace eacp::Apps
 {
 namespace Detail

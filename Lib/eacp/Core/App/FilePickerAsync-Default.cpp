@@ -1,9 +1,5 @@
 #include "App.h"
 
-// The async choosers where the platform has no modeless panel of its own: the
-// blocking chooser, run from the event loop. macOS has its own in App-macOS.mm,
-// and iOS in FilePicker-iOS.mm.
-
 namespace eacp::Apps
 {
 void chooseFilesAsync(const FilePickerOptions& options, FilesChosenCallback onChosen)

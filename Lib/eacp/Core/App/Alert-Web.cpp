@@ -6,14 +6,6 @@
 
 #include <map>
 
-// A modal <dialog> in the page rather than window.alert or window.confirm:
-// those block the browser's one main thread, which is the loop, and offer one
-// or two fixed buttons. showModal() makes the rest of the page inert and takes
-// the keys from the canvas; the default button has the focus, so Return
-// presses it, and Escape is the cancel button, or nothing without one. A
-// dialog closed some other way (a browser that will not let Escape be refused
-// twice) is unanswered. Under node there is no document: nothing is shown.
-
 extern "C"
 {
     EMSCRIPTEN_KEEPALIVE void eacpWebAlertAnswered(int id, int button);
@@ -167,7 +159,7 @@ struct WebAlert
     AlertCallback onDismissed;
 };
 
-// Main thread only, which is where the page calls back too.
+// Main thread only.
 struct WebAlerts
 {
     std::map<int, WebAlert> shown;
@@ -214,7 +206,6 @@ bool showInPage(int id, const AlertOptions& options)
 }
 } // namespace
 
-// A quit leaves the page up, so the dialogs go with the app that raised them.
 void Detail::showNativeAlert(const AlertOptions& options, AlertCallback onDismissed)
 {
     auto& alerts = webAlerts();

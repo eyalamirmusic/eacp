@@ -5,11 +5,6 @@
 #include "Presenting-iOS.h"
 #include "../ObjC/Strings.h"
 
-// The open chooser as a UIDocumentPickerViewController. asCopy hands back
-// copies the system has already made in the app's own temporary folder, so the
-// paths are readable as they are: there is no security-scoped resource to start
-// accessing, and nothing to stop accessing afterwards.
-
 @interface EACPDocumentPickerAnswer : EACPPickerAnswer <UIDocumentPickerDelegate>
 @end
 
@@ -48,7 +43,6 @@ static UIDocumentPickerViewController*
     return picker;
 }
 
-// No blocking chooser: UIDocumentPickerViewController only answers later.
 Vector<std::string> chooseFiles(const FilePickerOptions&)
 {
     return {};

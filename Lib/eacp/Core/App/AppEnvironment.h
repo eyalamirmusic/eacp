@@ -7,47 +7,28 @@
 namespace eacp::Apps
 {
 
-// Process-wide options. Set before any Window / WebView is constructed
-// (typically in main(), before Apps::run<T>()) so app code can read them
-// during construction.
+// Set before any Window or WebView is constructed.
 struct AppEnvironment
 {
-    // When true, windows are created and child views attach (so a WebView
-    // still loads its page and runs JS) but never become visible. Lets test
-    // binaries run on CI machines with no active windowing session.
-    // Defaults from EACP_HEADLESS so every eacp copy in the process — the
-    // host's and each dlopen'd plugin's — starts with the same answer; use
-    // setHeadless() to change it at runtime for this copy and all copies
-    // loaded afterwards.
+    // Windows are created but never shown. Change it with setHeadless().
     bool headless = getEnvFlag("EACP_HEADLESS");
 
-    // Snapshot of main()'s argc/argv as UTF-8, populated by
-    // setCommandLineArgs(). Index 0 is the executable path, per the argv
-    // convention.
+    // UTF-8, argv[0] first.
     Vector<std::string> commandLineArgs;
 };
 
 AppEnvironment& getAppEnvironment();
 
-// main()'s argc/argv as UTF-8, argv[0] first; a null entry is empty. On macOS,
-// Linux and Android that is a copy. On Windows, where main() gets its arguments
-// in the ANSI code page, a list as long as the process's command line has each
-// entry that is the ANSI form of the matching process argument replaced by that
-// argument's UTF-8, so characters the code page lacks survive. Any other entry,
-// and a list of another length, is copied as given, so an argv the caller
-// built or changed keeps its own text.
+// argv[0] first; a null entry is empty.
 Vector<std::string> utf8Arguments(int argc, const char* const* argv);
 
-// Stores utf8Arguments(argc, argv) in commandLineArgs. Call once at startup,
-// before app construction.
+// Call once at startup, before the app is constructed.
 void setCommandLineArgs(int argc, char* argv[]);
 
-// getAppEnvironment().commandLineArgs: argv[0] first, empty until
-// setCommandLineArgs() (or runConsole / run<T>(argc, argv)) has stored them.
+// Empty until setCommandLineArgs(), runConsole or run<T>(argc, argv).
 const Vector<std::string>& commandLineArgs();
 
-// Sets headless for this eacp copy and exports EACP_HEADLESS, so eacp
-// copies inside plugins loaded afterwards inherit it.
+// Also exports EACP_HEADLESS for eacp copies in plugins loaded afterwards.
 void setHeadless(bool headless);
 
 } // namespace eacp::Apps

@@ -7,8 +7,6 @@
 
 namespace eacp::Apps
 {
-// How long an alert waits for somewhere to be presented from: a scene still
-// connecting at launch, a view controller mid-transition.
 constexpr auto presentRetries = 50;
 constexpr auto presentRetryDelay = Time::MS {100};
 
@@ -50,9 +48,6 @@ static UIAlertController* makeAlert(const AlertOptions& options,
     return alert;
 }
 
-// Tries again on a later turn while nothing can present it, and answers it as
-// unanswered once the retries run out, so a refused presentation never leaves
-// the caller waiting.
 static void presentAlert(const AlertOptions& options,
                          const AlertCallback& onDismissed,
                          int retriesLeft)
@@ -85,7 +80,6 @@ static void presentAlert(const AlertOptions& options,
         retry();
 }
 
-// iOS alerts carry no icon; AlertOptions::icon has nothing to set here.
 void Detail::showNativeAlert(const AlertOptions& options, AlertCallback onDismissed)
 {
     presentAlert(options, onDismissed, presentRetries);

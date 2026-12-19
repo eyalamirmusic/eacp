@@ -5,9 +5,6 @@
 #include <android/native_activity.h>
 #include <android/window.h>
 
-// ANativeActivity_setWindowFlags hands the change to the activity's UI thread,
-// where Window.addFlags has to run, so it is safe from the app's own thread.
-
 namespace eacp::Apps
 {
 namespace
