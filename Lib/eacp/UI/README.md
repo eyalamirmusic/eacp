@@ -37,6 +37,29 @@ times the frame — derives from `HostFor<Root>` and passes its options up.
 window's key view for a key to reach the tree, which is the window's to give
 it or the caller's, by `focus()` once the window exists.
 
+## Component
+
+A `Component` is not a native view: a whole tree lives in one
+`ComponentHost` and draws in one pass. Bounds are logical points relative to
+the parent, and `paint()` gets a `Graphics` translated to the component's
+origin and clipped to its bounds.
+
+**Repainting.** A component's drawing is recorded once and replayed every
+frame until `repaint()` marks it stale; nothing else makes `paint()` run.
+Moving a component replays what it has; `setBounds` repaints on a resize.
+`repaint()` called inside `paint()` marks the next frame but does not request
+it, so a component with no other reason to redraw posts the call with
+`Threads::callAsync`.
+
+**Touch interception.** A touch press on a child of something that scrolls may
+become a scroll. `interceptsTouch` is asked of each ancestor of the pressed
+component, nearest first, on the press and on every move until the gesture is
+settled; the first to answer true takes it, and the pressed component gets
+`mouseCancel`. A true answer at the press, such as from a list still coasting,
+makes the press one that stops it and moves no focus. `claimsTouchDrag` is
+asked of the pressed component first on every move, and true keeps the gesture
+where it is. A mouse press always stays with what it landed on.
+
 ## How a frame is built
 
 `ComponentHost::render` is the whole of it, and the order of its steps is the
