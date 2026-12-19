@@ -29,7 +29,7 @@ std::string jsStringLiteral(std::string_view value)
 
 std::string stringifyAsValueObject(const std::string& expression)
 {
-    return "JSON.stringify({value:(" + expression + ")})";
+    return "window.__test.valueJson((" + expression + "))";
 }
 
 std::string resolveSnapshotDir(std::string fromOptions)

@@ -85,6 +85,9 @@
     count: function(sel) {
       return document.querySelectorAll(sel).length;
     },
+    valueJson: function(value) {
+      return JSON.stringify({value: value});
+    },
     evaluate: function(expr) {
       return Function('"use strict"; return (' + expr + ');')();
     },

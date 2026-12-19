@@ -1,6 +1,7 @@
 #include <eacp/WebView/WebView.h>
 
 #include <Gallery/Demo.h>
+#include <Gallery/WebPage.h>
 
 namespace UserAgentDemo
 {
@@ -39,31 +40,6 @@ constexpr auto presets = Array {
     Preset {"Chrome 124 (Windows)",
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, "
             "like Gecko) Chrome/124.0.0.0 Safari/537.36"}};
-
-std::string demoPage()
-{
-    return R"HTML(<!doctype html>
-<html><head><meta charset="utf-8"><style>
-  body { font: 15px/1.6 -apple-system, "Segoe UI", sans-serif; margin: 0;
-         padding: 30px; background: #14161a; color: #e6e8ec; }
-  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .1em;
-       color: #8b93a1; margin: 0 0 10px; }
-  pre { background: #1d2027; border: 1px solid #2b303a; border-radius: 8px;
-        padding: 14px; margin: 0 0 30px; white-space: pre-wrap;
-        word-break: break-all; }
-  a { color: #6ea8fe; }
-</style></head>
-<body>
-  <h2>navigator.userAgent</h2>
-  <pre id="ua"></pre>
-  <h2>new window request</h2>
-  <p><a href="https://example.com" target="_blank">
-     Open example.com in a new window</a></p>
-  <script>
-    document.getElementById("ua").textContent = navigator.userAgent;
-  </script>
-</body></html>)HTML";
-}
 } // namespace
 
 struct Button final : View
@@ -214,7 +190,7 @@ private:
             return false;
         };
 
-        webView->loadHTML(demoPage());
+        webView->loadHTML(Gallery::webPage("UserAgentPage"));
 
         resized();
         repaint();

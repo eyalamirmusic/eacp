@@ -53,6 +53,13 @@ eacp_add_demo(FancyWindow X11
         BUNDLE_ID "com.eacp.fancywindow"
         DESCRIPTION "A frameless window whose title bar and caption buttons are page CSS.")
 
+eacp_demo_target(fancy_window_target FancyWindow)
+res_embed_add(${fancy_window_target}
+        FILES     FancyWindow/Resources/page.html
+                  FancyWindow/Resources/page.js
+        NAMESPACE FancyWindowPageResources
+        CATEGORY  FancyWindowPage)
+
 # navigator.mediaDevices.getUserMedia from the WebView needs both grants.
 eacp_add_demo(WebViewCamera X11
         SOURCES WebViewCamera/Main.cpp
@@ -62,6 +69,13 @@ eacp_add_demo(WebViewCamera X11
         PLIST NSCameraUsageDescription "Demos use the camera to show live capture."
               NSMicrophoneUsageDescription "Demos record audio from the microphone."
         DESCRIPTION "getUserMedia in a WebView: the camera previewed, the microphone metered.")
+
+eacp_demo_target(webview_camera_target WebViewCamera)
+res_embed_add(${webview_camera_target}
+        FILES     WebViewCamera/Resources/page.html
+                  WebViewCamera/Resources/page.js
+        NAMESPACE WebViewCameraPageResources
+        CATEGORY  WebViewCameraPage)
 
 eacp_add_demo(EmbeddedPopups X11
         SOURCES EmbeddedPopups/Main.cpp
@@ -101,6 +115,13 @@ if (EACP_HAS_CONTEXT)
             DISPLAY_NAME "User Agent"
             BUNDLE_ID "com.eacp.useragent"
             DESCRIPTION "A custom user agent, and what a declined popup does to the page.")
+
+    eacp_demo_target(user_agent_target UserAgent)
+    res_embed_add(${user_agent_target}
+            FILES     UserAgent/Resources/page.html
+                      UserAgent/Resources/page.js
+            NAMESPACE UserAgentPageResources
+            CATEGORY  UserAgentPage)
 endif ()
 
 # The demos whose page is a Vite project build it with node at build time, and

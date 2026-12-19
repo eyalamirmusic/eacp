@@ -157,20 +157,26 @@ nano_add_executable(GraphicsTests
 # Tests/CMakeLists.txt under node, where it must come up headless, and in
 # headless Chrome, where it drives a real canvas with synthesised DOM events.
 if (EMSCRIPTEN)
-    add_executable(WebWindowHarness WebWindowHarness-Web.cpp)
-    target_link_libraries(WebWindowHarness PRIVATE eacp-graphics)
-    set_default_target_setting(WebWindowHarness)
-    eacp_web_executable(WebWindowHarness NO_GALLERY)
+    set(graphics_game_input_library
+            "${CMAKE_CURRENT_SOURCE_DIR}/GameInputTests-Web.js")
+    target_link_options(GraphicsTests PRIVATE
+            "SHELL:--js-library \"${graphics_game_input_library}\"")
+    set_property(TARGET GraphicsTests APPEND PROPERTY
+            LINK_DEPENDS "${graphics_game_input_library}")
 
-    add_executable(WebPageCanvasHarness WebPageCanvasHarness-Web.cpp)
-    target_link_libraries(WebPageCanvasHarness PRIVATE eacp-graphics)
-    set_default_target_setting(WebPageCanvasHarness)
-    eacp_web_executable(WebPageCanvasHarness NO_GALLERY)
-
-    add_executable(WebFilesHarness WebFilesHarness-Web.cpp)
-    target_link_libraries(WebFilesHarness PRIVATE eacp-graphics)
-    set_default_target_setting(WebFilesHarness)
-    eacp_web_executable(WebFilesHarness NO_GALLERY)
+    foreach (graphics_web_harness IN ITEMS
+            WebWindowHarness WebPageCanvasHarness WebFilesHarness)
+        set(graphics_web_harness_library
+                "${CMAKE_CURRENT_SOURCE_DIR}/${graphics_web_harness}-Web.js")
+        add_executable(${graphics_web_harness} ${graphics_web_harness}-Web.cpp)
+        target_link_libraries(${graphics_web_harness} PRIVATE eacp-graphics)
+        target_link_options(${graphics_web_harness} PRIVATE
+                "SHELL:--js-library \"${graphics_web_harness_library}\"")
+        set_property(TARGET ${graphics_web_harness} APPEND PROPERTY
+                LINK_DEPENDS "${graphics_web_harness_library}")
+        set_default_target_setting(${graphics_web_harness})
+        eacp_web_executable(${graphics_web_harness} NO_GALLERY)
+    endforeach ()
 endif ()
 
 if (APPLE AND NOT IOS)

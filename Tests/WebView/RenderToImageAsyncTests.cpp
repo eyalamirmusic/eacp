@@ -17,13 +17,13 @@ namespace
 // Solid red page. A short setTimeout defers the ready signal to let layout
 // settle -- requestAnimationFrame would not fire for an off-screen (headless)
 // web view, but timers do.
-const std::string snapshotPageHtml = R"HTML(<!doctype html><html><head><style>
+std::string snapshotPageHtml()
+{
+    return R"HTML(<!doctype html><html><head><style>
   html,body{margin:0;height:100%;background:#e01010}
-</style></head><body><script>
-  setTimeout(function () {
-    window.webkit.messageHandlers.ready.postMessage('ready');
-  }, 50);
-</script></body></html>)HTML";
+</style></head><body>)HTML"
+           + scriptTag("ready-after-timeout.js") + "</body></html>";
+}
 
 struct SnapshotFixture
 {
@@ -34,7 +34,7 @@ struct SnapshotFixture
     {
         window.setContentView(webView);
         webView.setBounds({0.f, 0.f, 120.f, 80.f});
-        loadUntilReady(webView, snapshotPageHtml);
+        loadUntilReady(webView, snapshotPageHtml());
     }
 };
 } // namespace

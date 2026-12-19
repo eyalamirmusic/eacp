@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include <Gallery/Demo.h>
+#include <Gallery/WebPage.h>
 
 namespace LayeredViewsDemo
 {
@@ -401,47 +402,11 @@ struct WebPanel final : Panel
     WebPanel()
         : Panel("WebView · WKWebView", {0.3f, 0.6f, 0.9f})
     {
-        surface.loadHTML(pageHtml());
+        surface.loadHTML(Gallery::webPage("LayeredViewsPage"));
         attachContent();
     }
 
     View& getContent() override { return surface; }
-
-    static std::string pageHtml()
-    {
-        return R"HTML(
-<!doctype html><html><head><meta charset="utf-8"><style>
-  :root { color-scheme: dark; }
-  html,body { margin:0; height:100%; font-family:-apple-system,system-ui,sans-serif; }
-  body { background:radial-gradient(120% 120% at 30% 20%,#16324f,#0a1622);
-         color:#eaf2ff; display:flex; flex-direction:column; gap:14px;
-         align-items:center; justify-content:center; user-select:none; }
-  h1 { margin:0; font-size:17px; font-weight:600; }
-  p  { margin:0; font-size:12px; color:#9fb6d6; }
-  button { border:1px solid #3a5f8a; background:#16365c; color:#eaf2ff;
-           padding:9px 16px; border-radius:9px; font-size:13px; cursor:pointer; }
-  button:hover { background:#1d4775; }
-  #swatch { width:120px; height:46px; border-radius:9px; cursor:pointer;
-            background:#4f8fd6; transition:background .15s; }
-  #count { font-variant-numeric:tabular-nums; color:#7fe7b0; }
-</style></head><body>
-  <h1>Live web content</h1>
-  <p>This panel's mouse events are handled by the web engine.</p>
-  <button id="ping">clicked <span id="count">0</span>&times;</button>
-  <div id="swatch" title="click to recolor"></div>
-  <script>
-    var n = 0;
-    var hue = 210;
-    document.getElementById('ping').addEventListener('click', function () {
-      document.getElementById('count').textContent = ++n;
-    });
-    document.getElementById('swatch').addEventListener('click', function () {
-      hue = (hue + 47) % 360;
-      this.style.background = 'hsl(' + hue + ' 60% 58%)';
-    });
-  </script>
-</body></html>)HTML";
-    }
 
     WebView surface;
 };

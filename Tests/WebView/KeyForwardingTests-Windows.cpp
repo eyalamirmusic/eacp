@@ -19,20 +19,12 @@ namespace
 // A text input to test implicit consumption, plus a handler that explicitly
 // consumes the 'x' key (and only that key) with preventDefault. `ready` gates
 // the tests until document-start injection has run.
-const std::string keyForwardingPageHtml = R"HTML(
-<!doctype html>
-<html>
-
-<body>
-  <input id="field" type="text" />
-  <script>
-    window.addEventListener('keydown', (e) => { if (e.key === 'x') e.preventDefault(); });
-    window.webkit.messageHandlers.ready.postMessage('ready');
-  </script>
-</body>
-
-</html>
-)HTML";
+std::string keyForwardingPageHtml()
+{
+    return R"HTML(<!doctype html><html><body><input id="field" type="text" />)HTML"
+           + scriptTag("key-forwarding.js") + scriptTag("ready.js")
+           + "</body></html>";
+}
 
 WebView::Options forwardingOptions()
 {
@@ -55,7 +47,8 @@ struct KeyForwardingFixture
             received.add(event);
             return true;
         };
-        loadUntilReady(webView, keyForwardingPageHtml);
+        loadUntilReady(webView, keyForwardingPageHtml());
+        evaluate(webView, "consumeKeyDown('x')");
     }
 
     // Dispatches a genuine DOM KeyboardEvent so the injected key-events.js runs
@@ -67,17 +60,16 @@ struct KeyForwardingFixture
                      const std::string& key,
                      int keyCode)
     {
-        // cancelable: true so the page's preventDefault() actually takes, the
-        // way a real key event (which is always cancelable) behaves.
-        auto script = Strings::concat(target,
-                                      ".dispatchEvent(new KeyboardEvent('",
-                                      type,
-                                      "', {key: '",
-                                      key,
-                                      "', keyCode: ",
-                                      keyCode,
-                                      ", bubbles: true, cancelable: true}))");
-        evaluate(webView, script + "; 'ok'");
+        evaluate(webView,
+                 Strings::concat("dispatchKey('",
+                                 target,
+                                 "', '",
+                                 type,
+                                 "', '",
+                                 key,
+                                 "', ",
+                                 keyCode,
+                                 ")"));
     }
 
     bool waitForReceivedCount(int count)
@@ -122,7 +114,7 @@ auto tKeyForwardEditable = test("KeyForwardingWin/typingInTextInputStaysInPage")
 
     // Dispatched at the input, so key-events.js sees a text-field target and
     // treats it as implicitly consumed -- it must not forward.
-    fix.dispatchKey("document.getElementById('field')", "keydown", "b", 'B');
+    fix.dispatchKey("field", "keydown", "b", 'B');
     fix.dispatchKey("window", "keydown", " ", 32); // sentinel, forwarded
 
     check(fix.waitForReceivedCount(1));

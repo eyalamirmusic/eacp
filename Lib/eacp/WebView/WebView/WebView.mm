@@ -1337,12 +1337,7 @@ void WebView::performWindowControl(const std::string& action)
 void WebView::installKeyEventSupport()
 {
 #if !TARGET_OS_IPHONE
-    auto shim = ResEmbed::get("key-events.js", "EacpWebView");
-    if (!shim)
-        throw std::runtime_error(
-            "eacp-webview: embedded key-events.js resource not found");
-
-    addUserScript(shim.toString(), true);
+    addUserScript(detail::embeddedScript("key-events.js"), true);
 
     // The page posts "<down|up>:<0|1>:...", 1 meaning it consumed the key.
     addScriptMessageHandler("__eacpKeyEvent",

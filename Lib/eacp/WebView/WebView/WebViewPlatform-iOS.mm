@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
 
+#include "JsStringLiteral.h"
 #include "WebViewPlatform-Apple.h"
 
 #include <eacp/Core/ObjC/Strings.h>
@@ -16,8 +17,8 @@ void attachWKWebViewToParent(WKWebView* webView, void* parentHandle)
 void applyNativeZoom(WKWebView* webView, double clamped, double& storedZoom)
 {
     storedZoom = clamped;
-    auto script = std::string("document.documentElement.style.zoom = '")
-        + std::to_string(clamped) + "';";
+    auto script = embeddedScript("set-zoom.js") + "("
+                  + jsStringLiteral(std::to_string(clamped)) + ");";
     [webView evaluateJavaScript:Strings::toNSString(script)
               completionHandler:nil];
 }

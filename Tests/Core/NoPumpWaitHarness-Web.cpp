@@ -143,27 +143,21 @@ void finish()
 
 extern "C"
 {
-    EMSCRIPTEN_KEEPALIVE void eacpNoPumpWaitFromBrowser()
+    void eacp_test_no_pump_wait_enter_from_browser();
+
+    EMSCRIPTEN_KEEPALIVE void eacp_test_no_pump_wait_from_browser()
     {
         runChecks("a browser callback");
         finish();
     }
 }
 
-// clang-format off
-EM_JS_DEPS(eacpNoPumpWaitFromBrowser, "$callUserCallback");
-
-EM_JS(void, eacpNoPumpWaitEnterFromBrowser, (), {
-    setTimeout(function() { callUserCallback(_eacpNoPumpWaitFromBrowser); }, 0);
-});
-// clang-format on
-
 struct NoPumpWaitHarness
 {
     NoPumpWaitHarness()
     {
         runChecks("a callAsync callback");
-        eacpNoPumpWaitEnterFromBrowser();
+        eacp_test_no_pump_wait_enter_from_browser();
     }
 };
 

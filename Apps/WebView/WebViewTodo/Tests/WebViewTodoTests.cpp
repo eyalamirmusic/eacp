@@ -1,6 +1,7 @@
 #include "WebViewTodo/App.h"
 
 #include <eacp/WebView/Test/TestApp.h>
+#include <ResEmbed/ResEmbed.h>
 
 using namespace eacp::WebView::Test;
 using namespace WebViewTodoDemo;
@@ -67,6 +68,12 @@ Graphics::WebView& webView()
 Async<std::string> callJS(const std::string& expression)
 {
     return webView().callJS(expression);
+}
+
+// A file from Tests/Scripts.
+std::string todoTestScript(const std::string& name)
+{
+    return ResEmbed::get(name, "WebViewTodoTests").toString();
 }
 
 } // namespace
@@ -213,7 +220,8 @@ auto tInputAttributesReadable =
 
 auto tCallJsResolvesWithResult = test("WebViewTodo/callJsResolvesWithResult") = []
 {
-    auto result = callJS("1 + 2").waitFor(eacp::Time::MS {2000});
+    auto result =
+        callJS(todoTestScript("one-plus-two.js")).waitFor(eacp::Time::MS {2000});
     check(result == "3");
 };
 
@@ -222,7 +230,7 @@ auto tCallJsRejectsOnError = test("WebViewTodo/callJsRejectsOnJsException") = []
     auto threw = false;
     try
     {
-        callJS("throw new Error('boom')").waitFor(eacp::Time::MS {2000});
+        callJS(todoTestScript("throw-error.js")).waitFor(eacp::Time::MS {2000});
     }
     catch (const AsyncError& e)
     {
@@ -239,8 +247,9 @@ auto tCallJsRejectsOnError = test("WebViewTodo/callJsRejectsOnJsException") = []
 auto tCallJsChainsViaCoroutine =
     test("WebViewTodo/callJsChainsViaCoroutine") = []() -> Async<>
 {
-    auto sum = co_await callJS("1 + 2");
-    auto wrapped = co_await callJS("'val:' + (" + sum + ")");
+    auto sum = co_await callJS(todoTestScript("one-plus-two.js"));
+    auto wrapped =
+        co_await callJS(todoTestScript("wrap-value.js") + "(" + sum + ")");
     check(wrapped == "val:3");
 };
 

@@ -1,8 +1,6 @@
 #include <eacp/Graphics/Graphics.h>
 #include <eacp/Graphics/View/View-Linux.h>
 
-#include <emscripten/emscripten.h>
-
 // A window on a page canvas that already has its layout when the window takes
 // it, as a page sizing its canvas with CSS has: the window takes the canvas's
 // size as it is built, so no resize follows. The presenting view is added to
@@ -14,31 +12,14 @@
 using namespace eacp;
 using namespace eacp::Graphics;
 
+extern "C"
+{
+    int eacp_test_page_canvas_make();
+    int eacp_test_page_canvas_css_size(const char* selector, int height);
+}
+
 namespace
 {
-// clang-format off
-EM_JS(int, pageCanvasMake, (), {
-    if (typeof document === 'undefined') return 0;
-    const holder = document.createElement('div');
-    holder.style.position = 'relative';
-    const canvas = document.createElement('canvas');
-    canvas.id = 'page-canvas';
-    canvas.style.display = 'block';
-    canvas.style.width = '480px';
-    canvas.style.height = '360px';
-    holder.appendChild(canvas);
-    document.body.appendChild(holder);
-    Module['canvas'] = canvas;
-    return 1;
-});
-
-EM_JS(int, pageCanvasCssSize, (const char* selector, int height), {
-    const canvas = document.querySelector(UTF8ToString(selector));
-    if (!(canvas instanceof HTMLCanvasElement)) return -1;
-    return parseInt(height ? canvas.style.height : canvas.style.width);
-});
-// clang-format on
-
 struct FillingView : View
 {
     void resized() override
@@ -94,8 +75,9 @@ struct WebPageCanvasHarness
               "the window keeps the canvas's layout size");
         check(presenter.getBounds().w == 480.f && presenter.getBounds().h == 360.f,
               "a view added after the window was built is laid out");
-        check(!canvas.empty() && pageCanvasCssSize(canvas.c_str(), 0) == 480
-                  && pageCanvasCssSize(canvas.c_str(), 1) == 360,
+        check(!canvas.empty()
+                  && eacp_test_page_canvas_css_size(canvas.c_str(), 0) == 480
+                  && eacp_test_page_canvas_css_size(canvas.c_str(), 1) == 360,
               "it gets a canvas of its own at its size");
 
         finish(nullptr);
@@ -115,7 +97,7 @@ struct WebPageCanvasHarness
         Apps::quit(failures == 0 ? 0 : 1);
     }
 
-    bool hasPage = pageCanvasMake() != 0;
+    bool hasPage = eacp_test_page_canvas_make() != 0;
     FillingView content;
     View presenter;
     Window window {content, pageCanvasOptions()};

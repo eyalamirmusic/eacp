@@ -21,6 +21,16 @@ using namespace nano;
 using namespace eacp;
 using namespace eacp::Graphics;
 
+namespace
+{
+void loadDispatchPage(WebView& webView)
+{
+    loadUntilReady(webView,
+                   "<!doctype html><html><body>" + scriptTag("command-dispatch.js")
+                       + scriptTag("ready.js") + "</body></html>");
+}
+} // namespace
+
 // The platform web view is one ScriptHost among others, and the bridge still
 // takes it by reference with nothing spelled out at the call site.
 static_assert(std::is_base_of_v<ScriptHost, WebView>);
@@ -62,14 +72,8 @@ auto tPerCommandWorkerThread =
     webView.addScriptMessageHandler("done",
                                     [&](const std::string&) { done = true; });
 
-    webView.loadHTML(R"HTML(<!doctype html><html><body><script>
-      Promise.all([
-        window.eacp.invoke('pingMain', { text: 'm' }),
-        window.eacp.invoke('pingWorker', { text: 'w' })
-      ]).then(function () {
-        window.webkit.messageHandlers.done.postMessage('done');
-      });
-    </script></body></html>)HTML");
+    loadDispatchPage(webView);
+    webView.evaluateJavaScript("pingMainAndWorker()");
 
     check(Threads::runEventLoopUntil([&] { return done; }, firstNavigationTimeout));
 
@@ -106,11 +110,8 @@ auto tAsyncCommandResolvesPageInvoke =
                                         done = true;
                                     });
 
-    webView.loadHTML(R"HTML(<!doctype html><html><body><script>
-      window.eacp.invoke('slow', { text: 'go' }).then(function (r) {
-        window.webkit.messageHandlers.result.postMessage(r.text);
-      });
-    </script></body></html>)HTML");
+    loadDispatchPage(webView);
+    webView.evaluateJavaScript("invokeSlow()");
 
     check(Threads::runEventLoopUntil([&] { return done; }, firstNavigationTimeout));
     check(result == "go-done");
@@ -139,12 +140,8 @@ auto tAsyncCommandRejectsPageInvoke =
                                         done = true;
                                     });
 
-    webView.loadHTML(R"HTML(<!doctype html><html><body><script>
-      window.eacp.invoke('fail', { text: 'x' }).then(
-        function () { window.webkit.messageHandlers.error.postMessage('resolved'); },
-        function (e) { window.webkit.messageHandlers.error.postMessage(String(e.message)); }
-      );
-    </script></body></html>)HTML");
+    loadDispatchPage(webView);
+    webView.evaluateJavaScript("invokeFailing()");
 
     check(Threads::runEventLoopUntil([&] { return done; }, firstNavigationTimeout));
     check(error == "nope");

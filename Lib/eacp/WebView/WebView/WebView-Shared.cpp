@@ -426,12 +426,7 @@ WebView::WebView(Options options)
 // backends, so it lives here once rather than in each initNative.
 void WebView::installWindowDragSupport()
 {
-    auto shim = ResEmbed::get("window-drag.js", "EacpWebView");
-    if (!shim)
-        throw std::runtime_error(
-            "eacp-webview: embedded window-drag.js resource not found");
-
-    addUserScript(shim.toString(), true);
+    addUserScript(detail::embeddedScript("window-drag.js"), true);
     addScriptMessageHandler("__eacpWindowDrag",
                             [this](const std::string&) { armWindowDrag(); });
 }
@@ -443,15 +438,11 @@ void WebView::installWindowDragSupport()
 // desktop backends, like installWindowDragSupport above.
 void WebView::installWindowControlSupport()
 {
-    auto shim = ResEmbed::get("window-controls.js", "EacpWebView");
-    if (!shim)
-        throw std::runtime_error(
-            "eacp-webview: embedded window-controls.js resource not found");
-
     auto platform = std::string {Platform::isWindows() ? "windows"
                                  : Platform::isLinux() ? "linux"
                                                        : "mac"};
-    addUserScript("window.__eacpPlatform = '" + platform + "';\n" + shim.toString(),
+    addUserScript(detail::embeddedScript("window-controls.js") + "("
+                      + jsStringLiteral(platform) + ");",
                   true);
     addScriptMessageHandler("__eacpWindowControl",
                             [this](const std::string& action)
@@ -461,19 +452,10 @@ void WebView::installWindowControlSupport()
 // Redirects requestAnimationFrame onto a ~60 Hz timer at document-start, so an
 // rAF loop keeps running while the view is off-screen (where the platform fires
 // no animation frames) and each snapshot reflects live content. Gated on
-// Options::driveOffscreenAnimation — see that flag. The script is tiny, so it is
-// inlined rather than carried as an embedded resource.
+// Options::driveOffscreenAnimation — see that flag.
 void WebView::installOffscreenAnimationSupport()
 {
-    addUserScript(
-        "(function () {\n"
-        "  var frameMs = 16;\n"
-        "  window.requestAnimationFrame = function (cb) {\n"
-        "    return setTimeout(function () { cb(performance.now()); }, frameMs);\n"
-        "  };\n"
-        "  window.cancelAnimationFrame = function (id) { clearTimeout(id); };\n"
-        "})();",
-        true);
+    addUserScript(detail::embeddedScript("offscreen-animation.js"), true);
 }
 
 namespace detail
@@ -508,6 +490,16 @@ double detail::clampZoom(double level)
     return std::clamp(level, minZoomLevel, maxZoomLevel);
 }
 
+std::string detail::embeddedScript(const std::string& fileName)
+{
+    auto script = ResEmbed::get(fileName, "EacpWebView");
+    if (!script)
+        throw std::runtime_error("eacp-webview: embedded " + fileName
+                                 + " resource not found");
+
+    return script.toString();
+}
+
 void WebView::zoomIn()
 {
     setZoom(getZoom() * zoomStep);
@@ -529,12 +521,8 @@ Threads::Async<std::string> WebView::callJS(const std::string& script)
 
     if constexpr (Platform::isWindows())
     {
-        auto wrapped = std::string {"(function() { try { var __r = eval("}
-                       + jsStringLiteral(script)
-                       + "); return 'OK' + (typeof __r === 'string' ? __r :"
-                         " __r === undefined ? '' : JSON.stringify(__r)); }"
-                         " catch (e) { return 'ER' + String("
-                         "e && e.message ? e.message : e); } })()";
+        auto wrapped = detail::embeddedScript("call-js.js") + "("
+                       + jsStringLiteral(script) + ")";
 
         evaluateJavaScript(
             wrapped,

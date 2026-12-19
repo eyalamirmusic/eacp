@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include <Gallery/Demo.h>
+#include <Gallery/WebPage.h>
 
 namespace MixedViewsDemo
 {
@@ -65,90 +66,6 @@ struct ControlledCameraView final : Cameras::CameraView
     double autoQuitSeconds = 0.0;
 };
 
-std::string controlPageHtml()
-{
-    return R"HTML(
-<!doctype html><html><head><meta charset="utf-8"><style>
-  :root { color-scheme: dark; }
-  html, body { margin:0; height:100%; background:transparent; overflow:hidden;
-               font-family:-apple-system, system-ui, sans-serif; }
-  .panel { position:fixed; left:24px; bottom:24px; width:300px;
-           padding:18px 20px 20px; border-radius:16px;
-           background:rgba(18,20,28,0.55);
-           backdrop-filter:blur(18px) saturate(140%);
-           -webkit-backdrop-filter:blur(18px) saturate(140%);
-           border:1px solid rgba(255,255,255,0.12);
-           box-shadow:0 10px 40px rgba(0,0,0,0.45);
-           color:#eaf2ff; user-select:none; }
-  .title { font-size:14px; font-weight:600; }
-  .subtitle { font-size:11px; color:#93a4c4; margin-bottom:14px; }
-  .row { margin:14px 0; }
-  .row label { display:flex; justify-content:space-between; font-size:12px;
-               color:#c7d3ea; margin-bottom:6px; }
-  .row .val { color:#7fe7b0; font-variant-numeric:tabular-nums; }
-  input[type=range] { -webkit-appearance:none; appearance:none; width:100%;
-                      height:4px; border-radius:4px;
-                      background:rgba(255,255,255,0.18); outline:none; }
-  input[type=range]::-webkit-slider-thumb { -webkit-appearance:none;
-                      appearance:none; width:16px; height:16px; border-radius:50%;
-                      background:#4f9fff; cursor:pointer; border:2px solid #0d1422;
-                      box-shadow:0 1px 4px rgba(0,0,0,0.5); }
-  .toggle { display:flex; align-items:center; justify-content:space-between;
-            font-size:12px; color:#c7d3ea; }
-  .toggle input { width:16px; height:16px; accent-color:#4f9fff; }
-</style></head><body>
-  <div class="panel">
-    <div class="title">Camera controls</div>
-    <div class="subtitle">HTML sliders driving the native GPU camera view</div>
-
-    <div class="row">
-      <label>Tint hue<span class="val" id="tintHue-val">200</span></label>
-      <input id="tintHue" type="range" min="0" max="360" value="200">
-    </div>
-    <div class="row">
-      <label>Tint strength<span class="val" id="tintStrength-val">0%</span></label>
-      <input id="tintStrength" type="range" min="0" max="80" value="0">
-    </div>
-    <div class="row">
-      <label>Reticle size<span class="val" id="reticleSize-val">28</span></label>
-      <input id="reticleSize" type="range" min="8" max="80" value="28">
-    </div>
-    <div class="row">
-      <label>Orbit speed<span class="val" id="orbitSpeed-val">1.20</span></label>
-      <input id="orbitSpeed" type="range" min="0" max="300" value="120">
-    </div>
-    <div class="row toggle">
-      <span>Mirror (flip horizontally)</span>
-      <input id="mirror" type="checkbox" checked>
-    </div>
-  </div>
-  <script>
-    function post(name, value) {
-      if (window.webkit && window.webkit.messageHandlers[name])
-        window.webkit.messageHandlers[name].postMessage(String(value));
-    }
-    function setVal(id, text) {
-      document.getElementById(id + '-val').textContent = text;
-    }
-    function bindSlider(id, format) {
-      const el = document.getElementById(id);
-      const handle = () => { setVal(id, format(el.value)); post(id, el.value); };
-      el.addEventListener('input', handle);
-      handle();
-    }
-    bindSlider('tintHue', v => v);
-    bindSlider('tintStrength', v => v + '%');
-    bindSlider('reticleSize', v => v);
-    bindSlider('orbitSpeed', v => (v / 100).toFixed(2));
-
-    const mirror = document.getElementById('mirror');
-    const sendMirror = () => post('mirror', mirror.checked ? 1 : 0);
-    mirror.addEventListener('change', sendMirror);
-    sendMirror();
-  </script>
-</body></html>)HTML";
-}
-
 Graphics::WebView::Options transparentOptions()
 {
     auto options = Graphics::WebView::Options {};
@@ -206,7 +123,7 @@ struct MixedRoot final : Graphics::View
                                          [this](const std::string& v)
                                          { cameraView.setMirrored(v == "1"); });
 
-        controls.loadHTML(controlPageHtml(), "https://localhost/");
+        controls.loadHTML(Gallery::webPage("MixedViewsPage"), "https://localhost/");
     }
 
     ControlledCameraView cameraView;

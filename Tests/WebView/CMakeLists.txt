@@ -58,10 +58,32 @@ if (TARGET eacp-webview-test-main)
                 KillContentProcess-Windows.cpp)
     endif ()
 
+    set(webview_test_scripts
+            Scripts/animated-background.js
+            Scripts/animation-page.js
+            Scripts/call-page.js
+            Scripts/command-dispatch.js
+            Scripts/frame-loaded.js
+            Scripts/key-forwarding.js
+            Scripts/number-probe.js
+            Scripts/origin-probe.js
+            Scripts/page-probes.js
+            Scripts/ready.js
+            Scripts/ready-after-timeout.js
+            Scripts/ready-after-two-frames.js
+            Scripts/streaming-page.js
+            Scripts/user-agent-page.js
+            Scripts/window-control-probe.js)
+
     add_executable(WebViewTests ${webview_test_sources})
     target_link_libraries(WebViewTests PRIVATE
             eacp-webview
             eacp-webview-test-main)
+
+    res_embed_add(WebViewTests
+            FILES     ${webview_test_scripts}
+            NAMESPACE WebViewTestScripts
+            CATEGORY  WebViewTests)
 
     if (LINUX AND EACP_LINUX_WEBVIEW STREQUAL "wpe")
         target_link_libraries(WebViewTests PRIVATE eacp-wpe)
@@ -92,6 +114,11 @@ if (TARGET eacp-webview-test-main)
                 SOURCES WebViewGtkTests-Linux.cpp
                 TARGETS eacp-webview eacp-x11)
 
+        res_embed_add(WebViewGtkTests
+                FILES     ${webview_test_scripts}
+                NAMESPACE WebViewTestScripts
+                CATEGORY  WebViewTests)
+
         include(FindPkgConfig)
         pkg_check_modules(EACP_WEBVIEW_XTEST IMPORTED_TARGET xcb-xtest)
 
@@ -117,6 +144,11 @@ if (TARGET eacp-webview-test-main)
                 NO_MAIN
                 SOURCES WebViewPresentTests-Linux.cpp
                 TARGETS eacp-webview eacp-gpu)
+
+        res_embed_add(WebViewPresentTests
+                FILES     ${webview_test_scripts}
+                NAMESPACE WebViewTestScripts
+                CATEGORY  WebViewTests)
 
         set(webview_present_lock_file
                 "${CMAKE_CURRENT_BINARY_DIR}/WebViewPresentSerialisation.cmake")

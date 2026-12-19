@@ -61,6 +61,14 @@ nano_add_executable(NetworkTests
         SOURCES ${network_test_sources}
         TARGETS ${network_test_targets})
 
+if (EMSCRIPTEN)
+    set(http_web_tests_library "${CMAKE_CURRENT_SOURCE_DIR}/HttpWebTests-Web.js")
+    target_link_options(NetworkTests PRIVATE
+            "SHELL:--js-library \"${http_web_tests_library}\"")
+    set_property(TARGET NetworkTests APPEND PROPERTY
+            LINK_DEPENDS "${http_web_tests_library}")
+endif ()
+
 if (EACP_HAS_SOCKETS AND NOT IOS)
     add_executable(IpcLockHarness IpcLockHarness.cpp)
     target_link_libraries(IpcLockHarness PRIVATE eacp-network)

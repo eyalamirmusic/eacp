@@ -3,6 +3,7 @@
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/WebView/WebView.h>
 #include <NanoTest/NanoTest.h>
+#include <ResEmbed/ResEmbed.h>
 
 #include <memory>
 #include <string>
@@ -51,4 +52,15 @@ inline std::string evaluate(eacp::Graphics::WebView& webView,
                             const std::string& script)
 {
     return webView.callJS(script).waitFor(webViewResultTimeout);
+}
+
+// A file from Tests/WebView/Scripts.
+inline std::string testScript(const std::string& name)
+{
+    return ResEmbed::get(name, "WebViewTests").toString();
+}
+
+inline std::string scriptTag(const std::string& name)
+{
+    return "<script>" + testScript(name) + "</script>";
 }

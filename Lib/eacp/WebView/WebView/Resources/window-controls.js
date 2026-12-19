@@ -1,14 +1,14 @@
 // A click on `--eacp-window-button: minimize | maximize | close` drives the
 // window. <html> gets data-eacp-platform="mac" | "windows" | "linux", and
-// data-eacp-maximized only when a marked button maximizes.
-(function () {
+// data-eacp-maximized only when a marked button maximizes. Called with the
+// platform name.
+(function (platform) {
   if (window.__eacpResolveWindowButton) return;
 
   function markPlatform() {
     var html = document.documentElement;
     if (!html) return false;
-    if (window.__eacpPlatform)
-      html.setAttribute('data-eacp-platform', window.__eacpPlatform);
+    if (platform) html.setAttribute('data-eacp-platform', platform);
     return true;
   }
 
@@ -51,4 +51,4 @@
     },
     true,
   );
-})();
+})
