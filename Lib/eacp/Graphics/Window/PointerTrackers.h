@@ -2,15 +2,8 @@
 
 #include "../View/View.h"
 
-// What a pointer's events mean when the system that carried them says only
-// where and which button: the click count and the slop it allows, the scroll a
-// frame adds up to and the cursor shape. Protocol-free, so the Linux seats and
-// the web's DOM events feed the same ones.
-
 namespace eacp::Graphics
 {
-// What no window system reports: the click count and the slop it allows, the
-// button held down and where it went down.
 class PointerTracker
 {
 public:
@@ -39,9 +32,8 @@ private:
     Point lastClickPosition;
 };
 
-// A tap's count, by the click count's rule, so a double tap counts as a double
-// click does: the first finger down earns one, carried through to its release
-// so the mouse events made from it report the same one. Later fingers count 1.
+// The first finger down gets a click count, kept until its release; later
+// fingers count 1.
 class TapCounter
 {
 public:
@@ -55,7 +47,7 @@ private:
     Point lastPosition;
 };
 
-// One frame's worth of scroll, however the server spelled it out.
+// One frame's scroll.
 class WheelTracker
 {
 public:
@@ -74,7 +66,7 @@ public:
     // Lines for a notched wheel, points for a trackpad.
     Point getDelta() const;
 
-    // Keeps the source, which is a property of the device and not of a frame.
+    // Keeps the source.
     void endFrame();
 
 private:
@@ -87,8 +79,7 @@ private:
     bool stopped = false;
 };
 
-// The shape under the pointer, and whether a mouse lock has hidden it. Both
-// setters are true when the backend must apply the cursor again.
+// Both setters return true when the cursor must be applied again.
 class CursorTracker
 {
 public:

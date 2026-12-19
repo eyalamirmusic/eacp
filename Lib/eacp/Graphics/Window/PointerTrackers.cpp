@@ -6,8 +6,6 @@ namespace eacp::Graphics
 {
 namespace
 {
-// No seat event carries a click count, so this is the framework's own figure:
-// 400ms is what X11, GTK and Qt all default to.
 constexpr uint32_t pointerDoubleClickIntervalMs = 400;
 constexpr float pointerDoubleClickSlopPoints = 5.f;
 } // namespace
