@@ -4,9 +4,6 @@
 #include "../Primitives/GraphicUtils.h"
 #import <UIKit/UIKit.h>
 
-// What UIKit asks the root view controller about the system chrome, answered
-// from the window's options; Window::Native::applySystemChrome keeps them in
-// step and tells UIKit to ask again.
 @interface WindowViewController : UIViewController
 {
 @public
@@ -78,8 +75,6 @@ namespace eacp::Graphics
 {
 namespace
 {
-// The part of the window under the keyboard's frame; the notification gives
-// that frame in screen coordinates.
 float heightCoveredByKeyboard(UIWindow* window, CGRect keyboardFrameOnScreen)
 {
     auto keyboardFrame = [window convertRect:keyboardFrameOnScreen
@@ -120,15 +115,11 @@ InterfaceOrientations orientationsTheAppDeclares()
     return orientationsDeclaredIn(infoPlist(), isPad());
 }
 
-// An iPad app that can share the screen is turned however the device is held,
-// whatever its view controller says.
 bool canLockOrientation()
 {
     return !isPad() || [infoPlist()[@"UIRequiresFullScreen"] boolValue];
 }
 
-// iOS 16 rotates to an allowed orientation when asked; iOS 15 can only be
-// asked to try the device's, which it does when that one is allowed.
 void requestOrientationUpdate(UIWindow* window,
                               WindowViewController* viewController,
                               UIInterfaceOrientationMask mask)
@@ -225,8 +216,6 @@ struct Window::Native
         return interfaceOrientationFrom(scene.interfaceOrientation);
     }
 
-    // UIKeyboardWillChangeFrame covers coming up, changing height and going
-    // down alike: a keyboard going down ends below the window.
     void observeSoftwareKeyboard(WindowEvents& events)
     {
         auto* uiWindow = window.get();
@@ -288,33 +277,21 @@ void Window::setContentView(View& view)
     impl->setContentView(view.getHandle());
 }
 
-void Window::toFront()
-{
-    // iOS apps are single-window; there's nothing to bring to the front.
-}
+void Window::toFront() {}
 
-void Window::setVisible(bool)
-{
-    // iOS apps are single-window; there's nothing to hide or show.
-}
+void Window::setVisible(bool) {}
 
 bool Window::isVisible()
 {
-    // iOS apps are single-window; the window is always on screen.
     return true;
 }
 
 Point Window::getPosition() const
 {
-    // iOS apps are single-window and fill the screen; there is no position to
-    // report.
     return {};
 }
 
-void Window::setPosition(Point)
-{
-    // iOS apps are single-window; there's nowhere to move to.
-}
+void Window::setPosition(Point) {}
 
 Point Window::getSize() const
 {
@@ -322,25 +299,13 @@ Point Window::getSize() const
     return {(float) bounds.width, (float) bounds.height};
 }
 
-void Window::setSize(Point)
-{
-    // iOS apps are single-window and fill the screen; the size is not ours.
-}
+void Window::setSize(Point) {}
 
-void Window::minimize()
-{
-    // iOS apps are single-window; there's nothing to minimize.
-}
+void Window::minimize() {}
 
-void Window::toggleMaximize()
-{
-    // iOS windows always fill the screen; there's nothing to toggle.
-}
+void Window::toggleMaximize() {}
 
-void Window::setFullScreen(bool)
-{
-    // iOS windows always fill the screen; there's nothing to switch.
-}
+void Window::setFullScreen(bool) {}
 
 bool Window::isFullScreen() const
 {
@@ -372,7 +337,6 @@ void* Window::getHandle()
 
 Window::~Window() = default;
 
-// No pointer on iOS; mouse lock is meaningless there.
 void Window::setMouseLocked(bool) {}
 
 bool Window::isMouseLocked() const

@@ -6,13 +6,6 @@ namespace eacp::Graphics
 {
 namespace
 {
-// AppKit screen coordinates put the origin at the *primary* screen's
-// bottom-left and grow upward; every eacp screen point is measured from the
-// primary screen's top-left and grows downward, which is what
-// WindowOptions::initialPosition already means. The flip is therefore about the
-// primary screen's own frame, not about the screen being converted - otherwise
-// a display sitting above or below the primary one would come back in the wrong
-// place, which is exactly the multi-monitor case this exists to serve.
 Rect toScreenPoints(NSRect rect)
 {
     const auto primaryTop = NSMaxY(NSScreen.screens.firstObject.frame);
@@ -26,9 +19,6 @@ Rect toScreenPoints(NSRect rect)
 
 Display primaryDisplay()
 {
-    // firstObject, not mainScreen: "main" is the screen holding the key window,
-    // which moves with the user, while the first is the one carrying the menu
-    // bar and the one every coordinate here is measured from.
     NSScreen* screen = NSScreen.screens.firstObject;
 
     if (screen == nil)
