@@ -7,12 +7,7 @@
 
 namespace eacp::GPU
 {
-// A pipeline's constants as Vulkan specialization info: a map entry per
-// constant at its constant_id, each value in a four-byte slot of its own - a
-// VkBool32 for a Bool, the binary16 in the slot's first two bytes for a Half.
-// The info points into this object, which is why it is neither copied nor
-// moved, and get() is null for an empty set, which leaves the module's
-// defaults as they are.
+// get() points into this object, and is null for no constants.
 class VulkanSpecialization
 {
 public:
