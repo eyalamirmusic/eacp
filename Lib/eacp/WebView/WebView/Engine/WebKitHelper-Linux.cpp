@@ -20,17 +20,6 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-// eacp-webkit-helper: the process a Linux WebView's WebKitGTK 4.1 runs in, so
-// GTK never enters the process that shows it. It is handed one end of a
-// socketpair (--fd N), reads Commands from it and writes Events back, in the
-// frames Protocol.h defines, and runs a WebKitEngine on GTK's main loop.
-//
-// The view starts in an off-screen window, which is all a WebView that is in
-// no X11 window (headless, Wayland, not yet shown) ever gets: the page runs,
-// scripts and snapshots work, and nothing is on screen. EmbedInto moves it
-// into a GtkPlug made inside the X11 window the eacp side names, its
-// NativeChildSurface's container, which embeds it over XEmbed. The helper ends
-// when the socket closes, and with its parent.
 namespace eacp::Graphics::WebEngine
 {
 namespace
@@ -39,10 +28,6 @@ constexpr auto defaultWidth = 800;
 constexpr auto defaultHeight = 600;
 constexpr auto readChunkSize = 64 * 1024;
 constexpr auto referenceDpi = 96.0;
-
-// An X server resets when its last client leaves (Xvfb or Xorg without
-// -noreset) and drops whoever connects meanwhile, which is what a helper that
-// is the only client meets right after the previous WebView's helper ended.
 constexpr auto displayOpenAttempts = 20;
 constexpr auto displayRetryMicroseconds = 100 * 1000;
 
@@ -203,11 +188,8 @@ private:
         gtk_widget_destroy(offscreen);
         offscreen = nullptr;
 
-        // A plug its embedder lets go of (the surface destroyed, the container
-        // reparenting it to the root on the way) asks to be deleted and is
-        // destroyed with the web view in it unless something says no. The
-        // view is the engine's until Shutdown, so the answer is no.
-        g_signal_connect(plug, "delete-event", G_CALLBACK(gtk_true), nullptr);
+        auto* const keepPlugAlive = G_CALLBACK(gtk_true);
+        g_signal_connect(plug, "delete-event", keepPlugAlive, nullptr);
         g_signal_connect(plug, "destroy", G_CALLBACK(gtk_widget_destroyed), &plug);
 
         g_signal_connect_after(plug, "key-press-event", G_CALLBACK(onKey), this);
@@ -256,9 +238,6 @@ private:
             requestFocus();
     }
 
-    // GtkPlug asks its embedder for the X focus (XEMBED_REQUEST_FOCUS) when a
-    // widget takes the focus while the plug has none, which is what clicking
-    // into the page does by itself.
     void requestFocus()
     {
         if (plug == nullptr || view == nullptr)
@@ -268,8 +247,6 @@ private:
         gtk_widget_grab_focus(view);
     }
 
-    // The scale WebKitGTK laid the page out at: GTK's own window scale times
-    // the display's font resolution over 96, which is how it reads Xft.dpi.
     double gtkScale() const
     {
         auto resolution = gdk_screen_get_resolution(gdk_screen_get_default());
@@ -279,9 +256,6 @@ private:
         return dpiScale * factor;
     }
 
-    // An embedded page is laid out in the window's points: a window whose scale
-    // moved away from the one WebKit started with makes up the difference in
-    // zoom. Off screen there is no window, and the page's zoom is all there is.
     void applyZoom()
     {
         if (engine == nullptr)
@@ -401,14 +375,12 @@ int main(int argc, char** argv)
 
     std::signal(SIGPIPE, SIG_IGN);
 
-    // A helper that outlived the app would hold a page nobody can see.
     auto parent = getppid();
     ::prctl(PR_SET_PDEATHSIG, SIGTERM);
 
     if (getppid() != parent)
         return 0;
 
-    // XEmbed is X11: the helper is an X client whatever the session is.
     gdk_set_allowed_backends("x11");
 
     if (!openDisplay(argc, argv))

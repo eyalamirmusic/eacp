@@ -25,10 +25,7 @@ struct EacpWpeViewState
     bool presenting = false;
 };
 
-// How long a presented view's buffer may wait for its present before it is
-// reported rendered anyway: a swapchain that never came up, or a surface the
-// compositor stopped answering, must not stall WebKit for good.
-constexpr auto presentFallback = gint64 {G_USEC_PER_SEC / 4};
+constexpr auto maxPresentWaitMicroseconds = gint64 {G_USEC_PER_SEC / 4};
 
 struct EacpWpeView
 {
@@ -69,9 +66,6 @@ void replaceBuffer(WPEBuffer*& slot, WPEBuffer* buffer)
     slot = buffer;
 }
 
-// The frame clock WPE's own headless view keeps: a buffer is reported
-// rendered at most once a 60th of a second after the last, which is what
-// paces WebKit's next frame.
 gboolean presentPendingBuffer(gpointer userData)
 {
     auto* view = WPE_VIEW(userData);
@@ -156,8 +150,6 @@ gboolean viewRenderBuffer(
     if (state == nullptr)
         return FALSE;
 
-    // Pending before the sink sees it, so a sink that presents at once can
-    // report it rendered from inside the call.
     replaceBuffer(state->pendingBuffer, buffer);
     deliverFrame(*state, buffer);
 
@@ -173,7 +165,7 @@ gboolean viewRenderBuffer(
         return TRUE;
 
     if (state->presenting)
-        next = now + presentFallback;
+        next = now + maxPresentWaitMicroseconds;
 
     g_source_set_ready_time(state->frameSource, next <= now ? 0 : next);
     return TRUE;

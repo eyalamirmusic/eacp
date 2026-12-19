@@ -9,11 +9,6 @@
 #include <string_view>
 #include <variant>
 
-// The WebKit engine layer's commands and events: what the engine-agnostic
-// WebView front (WebView-Linux.cpp) asks of a WebKit engine, and what the
-// engine reports back. Plain values, so the same structs are handed straight
-// through in process and serialised as frames across the pipe to a helper
-// process. Nothing here touches GLib, GTK or a display.
 namespace eacp::Graphics::WebEngine
 {
 using RequestId = std::int64_t;
@@ -27,10 +22,7 @@ struct HeaderField
     MIRO_REFLECT(name, value)
 };
 
-// Commands, front to engine.
-
-// Always the first command: makes the web view. Answered by ViewCreated or
-// ViewFailed.
+// Always the first command; answered by ViewCreated or ViewFailed.
 struct CreateView
 {
     Vector<std::string> schemes;
@@ -137,8 +129,8 @@ struct FocusContent
     MIRO_REFLECT(focused)
 };
 
-// The answer to a SchemeRequest: one head, then any number of data frames,
-// then an end, or a fail at any point. A contentLength of -1 is unknown.
+// Answers a SchemeRequest: a head, any number of data, then an end; a fail at
+// any point. A contentLength of -1 is unknown.
 struct SchemeResponseHead
 {
     RequestId id = 0;
@@ -178,11 +170,7 @@ struct Shutdown
     MIRO_REFLECT()
 };
 
-// Surface commands, which only a helper process's view acts on; an engine in
-// process ignores them.
-
-// Moves the view into the X11 window `window` (an XEmbed embedder) as a
-// GtkPlug made inside it. Until then the view lives in an off-screen window.
+// Helper only: moves the view into the XEmbed embedder `window` as a GtkPlug.
 struct EmbedInto
 {
     std::int64_t window = 0;
@@ -190,8 +178,7 @@ struct EmbedInto
     MIRO_REFLECT(window)
 };
 
-// The view's size in points, for the off-screen window. An embedded plug is
-// sized by its embedder instead.
+// Helper only: the off-screen window's size in points, ignored once embedded.
 struct SetViewSize
 {
     int width = 0;
@@ -200,9 +187,7 @@ struct SetViewSize
     MIRO_REFLECT(width, height)
 };
 
-// The pixels per point of the window the view is embedded in. WebKitGTK takes
-// its scale from the display once, at startup; the helper turns a different
-// scale into zoom on top of the page's own.
+// Helper only: the embedder window's pixels per point.
 struct SetScale
 {
     double scale = 1.0;
@@ -233,10 +218,7 @@ using Command = std::variant<CreateView,
                              SetViewSize,
                              SetScale>;
 
-// Events, engine to front.
-
-// The view exists. nativeWindow is the X11 window a helper process's view
-// lives in, for the front to embed, and 0 in process.
+// nativeWindow is the helper's X11 window to embed; 0 in process.
 struct ViewCreated
 {
     std::int64_t nativeWindow = 0;
@@ -273,8 +255,6 @@ struct NavigationFailed
     MIRO_REFLECT(url, error)
 };
 
-// Everything the front answers synchronously (getURL, canGoBack, ...),
-// sent whenever any of it changes.
 struct NavigationStateChanged
 {
     std::string url;
@@ -295,8 +275,6 @@ struct TitleChanged
     MIRO_REFLECT(title)
 };
 
-// senderURL is the document the message came from, for the front's
-// trustedOrigins check.
 struct ScriptMessage
 {
     std::string name;
@@ -335,8 +313,6 @@ struct SchemeRequest
     MIRO_REFLECT(id, url, method, headers)
 };
 
-// The engine has handed the page everything it was sent for this request
-// and wants the next data frame.
 struct SchemeDataWanted
 {
     RequestId id = 0;
@@ -344,7 +320,7 @@ struct SchemeDataWanted
     MIRO_REFLECT(id)
 };
 
-// The page stopped reading: send nothing more for this request.
+// Send nothing more for this request.
 struct SchemeRequestCancelled
 {
     RequestId id = 0;
@@ -352,8 +328,7 @@ struct SchemeRequestCancelled
     MIRO_REFLECT(id)
 };
 
-// A navigation to a scheme no web engine renders (mailto:, zoom:, ...),
-// which the engine refused; it belongs to the system.
+// A refused navigation to a scheme no web engine renders (mailto:, ...).
 struct ExternalURLRequested
 {
     std::string url;
@@ -361,8 +336,7 @@ struct ExternalURLRequested
     MIRO_REFLECT(url)
 };
 
-// window.open or target="_blank". The engine declined it; the front decides
-// what happens to the URL.
+// window.open or target="_blank", declined by the engine.
 struct PopupRequested
 {
     std::string url;
@@ -396,8 +370,6 @@ struct WebProcessTerminated
     MIRO_REFLECT(reason)
 };
 
-// The helper's view gained or lost the keyboard focus: the user clicked into
-// the page or away from it, which reaches the helper's X11 window and not ours.
 struct ContentFocusChanged
 {
     bool focused = false;
@@ -405,9 +377,8 @@ struct ContentFocusChanged
     MIRO_REFLECT(focused)
 };
 
-// A key the page left unhandled, as GDK reported it to the helper's plug:
-// the keysym, the X keycode (evdev + 8), the GdkModifierType state and the
-// text the key types, empty for one that types none.
+// keyval is the keysym, keycode the X keycode (evdev + 8), state the
+// GdkModifierType; text is empty for a key that types none.
 struct UnhandledKey
 {
     std::int64_t keyval = 0;
@@ -441,10 +412,7 @@ using Event = std::variant<ViewCreated,
                            ContentFocusChanged,
                            UnhandledKey>;
 
-// The wire form. A frame is the byte count of its JSON and of its body, each
-// 32-bit little endian, then the JSON (the message, tagged by its type's
-// name) and then the body, which is the raw bytes of a message's `body`
-// member and empty for every message without one.
+// A frame: the JSON and body sizes (32-bit little endian), the JSON, the body.
 constexpr auto frameHeaderSize = 8;
 constexpr auto maxFrameJsonSize = std::uint32_t {64} * 1024 * 1024;
 constexpr auto maxFrameBodySize = std::uint32_t {64} * 1024 * 1024;
@@ -462,9 +430,7 @@ std::string encodeFrame(const Event& event);
 std::optional<Command> decodeCommand(Frame frame);
 std::optional<Event> decodeEvent(Frame frame);
 
-// Cuts a byte stream back into frames. A header that claims more than the
-// limits above fails the reader for good: the stream is out of step and
-// nothing after it can be trusted.
+// A header over the size limits fails the reader for good.
 class FrameReader
 {
 public:

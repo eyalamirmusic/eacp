@@ -70,8 +70,6 @@ struct InProcessEngine::State : std::enable_shared_from_this<State>
         }
     }
 
-    // WebKit signals run inside GLib's dispatch, where app code that destroys
-    // the view would pull the WebKitWebView out from under its own signal.
     void deliverLater(Event event)
     {
         Threads::callAsync(

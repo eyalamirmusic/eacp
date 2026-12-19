@@ -15,11 +15,6 @@
 #include <unordered_map>
 #include <utility>
 
-// The engine-agnostic Linux WebView: Options, the trustedOrigins check, the
-// scheme providers (range reads included), popups and the bridge's message
-// routing, over a WebEngine::Engine of commands and events. Which engine and
-// which surface is the backend's business (WebViewBackend-Linux.h); nothing
-// here calls WebKit.
 namespace eacp::Graphics
 {
 namespace
@@ -88,17 +83,13 @@ WebEngine::CreateView createViewFrom(const WebView::Options& options)
     return settings;
 }
 
-// What a popup is made with: the opener's own options, whose schemes already
-// hold the embedded one, with nothing loaded on construction.
-WebView::Options keptOptions(WebView::Options options)
+WebView::Options withEmbeddedLoadOff(WebView::Options options)
 {
     options.embedded.enabled = false;
     options.embedded.autoLoad = false;
     return options;
 }
 
-// One streamed scheme response in flight: the resource, and where in its
-// served range the next read starts.
 struct SchemeStream
 {
     StreamingResource resource;
@@ -119,7 +110,7 @@ struct WebView::Native
     Native(WebView& ownerToUse, const Options& optionsToUse)
         : owner(ownerToUse)
         , originPolicy(optionsToUse)
-        , options(keptOptions(optionsToUse))
+        , options(withEmbeddedLoadOff(optionsToUse))
     {
         backend = detail::makeLinuxWebViewBackend(owner,
                                                   createViewFrom(options),
@@ -145,10 +136,7 @@ struct WebView::Native
         send(WebEngine::FocusContent {focused});
     }
 
-    // --- Events -------------------------------------------------------------
-    //
-    // Each handler ends on the app callback it makes, if any: the app may
-    // destroy this WebView from inside it.
+    // Each handler ends on its app callback, which may destroy this WebView.
 
     void handle(WebEngine::Event event)
     {
@@ -189,9 +177,6 @@ struct WebView::Native
         owner.onTitleChanged(changed.title);
     }
 
-    // WebKit hands the handler no frame, so the sender is the view's own
-    // document: its URI is the origin, and about:blank is what loadHTML
-    // without a base URL leaves there.
     void on(WebEngine::ScriptMessage& message)
     {
         auto& sender = message.senderURL;
@@ -289,8 +274,6 @@ struct WebView::Native
         owner.onNavigationFailed(terminated.reason);
     }
 
-    // A click into the helper's page focuses it without going through
-    // focusContent(), so the front learns of it here.
     void on(WebEngine::ContentFocusChanged& changed)
     {
         if (!changed.focused)
@@ -307,8 +290,6 @@ struct WebView::Native
         owner.focus();
     }
 
-    // What the page left unhandled goes to onUnhandledKeyEvent and, unless
-    // that keeps it, up the WebView's parents as any key would.
     void on(WebEngine::UnhandledKey& key)
     {
         if (!options.forwardUnhandledKeys)
@@ -334,8 +315,6 @@ struct WebView::Native
         return event;
     }
 
-    // GdkModifierType's bits; Super stands in for Command, as it does for
-    // eacp's own X11 and Wayland input.
     static ModifierKeys modifiersFrom(std::int64_t state)
     {
         constexpr auto shiftMask = std::int64_t {1} << 0;
@@ -349,8 +328,6 @@ struct WebView::Native
                 (state & altMask) != 0,
                 (state & (mod4Mask | superMask)) != 0};
     }
-
-    // --- Schemes ------------------------------------------------------------
 
     void serveWhole(const WebEngine::SchemeRequest& request,
                     const ResourceProvider& provider)
@@ -425,9 +402,6 @@ struct WebView::Native
         readChunk(request.id, stream);
     }
 
-    // The reader may be slow (a file, a decoder) and may run off the main
-    // thread, so it runs on the pool; the engine asks for each next chunk
-    // once it has handed the page the last one.
     void readChunk(WebEngine::RequestId id, std::shared_ptr<SchemeStream> stream)
     {
         if (stream->reading)
@@ -491,12 +465,6 @@ struct WebView::Native
             send(WebEngine::SchemeResponseEnd {id});
     }
 
-    // --- Popups -------------------------------------------------------------
-
-    // The engine declined the new window; an embedder that takes the popup
-    // gets a WebView of its own that loads the URL. It is not the opener's
-    // window.open() result: the engine cannot hold the page's call open while
-    // the front decides.
     void openPopup(const std::string& url)
     {
         auto popup = OwningPointer<WebView> {
