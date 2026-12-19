@@ -87,9 +87,6 @@ struct ComputePass::Native
         return wgpu::TextureFormat::Undefined;
     }
 
-    // The bound pipeline, or its variant for the storage formats bound where
-    // they differ from the ones its WGSL declares, and for the float textures
-    // bound that WebGPU will not filter.
     const WebGPUComputePipeline* pipelineForBoundFormats() const
     {
         auto key = WebGPUComputeVariantKey {};
@@ -125,14 +122,6 @@ struct ComputePass::Native
         return differs;
     }
 
-    // WebGPU puts a dispatch's indirect buffer in the dispatch's usage scope
-    // beside its bindings, and one buffer may not be both indirect and writable
-    // storage in a scope. Where the arguments live in a buffer the dispatch
-    // also binds read_write, the pass ends, the arguments are copied into the
-    // context's scratch buffer, and a new pass begins for the dispatch to read
-    // them from there; the copy lands after every dispatch recorded before it,
-    // so it reads what they wrote. The pipeline and bind group are set again
-    // by the next prepareDispatch.
     wgpu::Buffer splitAroundArgumentCopy(const wgpu::Buffer& arguments,
                                          std::uint64_t offset)
     {
@@ -346,7 +335,6 @@ void ComputePass::setInputTextureAsArray(const Texture& texture,
                       impl->context().isFilterable(data->format));
 }
 
-// A cube's storage view is a 2D array of its slices already.
 void ComputePass::setOutputTextureAsArray(const Texture& texture,
                                           int slot,
                                           int level)
@@ -426,9 +414,6 @@ void ComputePass::encodeDispatch(int count)
     const auto width = static_cast<std::uint32_t>(groupFor1D().x);
     const auto groups = (static_cast<std::uint32_t>(count) + width - 1) / width;
 
-    // WebGPU caps each grid dimension, so a long 1D dispatch folds into rows;
-    // the emitted kernel reads its index linearly across them, and its bounds
-    // guard drops the tail of the last row.
     const auto limit = std::max<std::uint32_t>(
         impl->context().getLimits().maxComputeWorkgroupsPerDimension, 1);
     const auto columns = std::min(groups, limit);
@@ -497,8 +482,6 @@ void ComputePass::encodeDispatchIndirect(const Buffer& arguments,
     impl->encoder->pass.DispatchWorkgroupsIndirect(source, offset);
 }
 
-// Each dispatch is its own usage scope, so WebGPU already orders a dispatch
-// after the writes of the one before it.
 void ComputePass::encodeBarrier() {}
 
 void ComputePass::end()

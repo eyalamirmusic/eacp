@@ -33,8 +33,6 @@ struct RenderPass::Native
                && encoder->pipeline->pipeline != VK_NULL_HANDLE;
     }
 
-    // Writes have to land before the set is bound, so binds are collected and
-    // written here, at the draw.
     bool bindDescriptors()
     {
         if (!descriptorsDirty)
@@ -49,10 +47,6 @@ struct RenderPass::Native
         if (set == VK_NULL_HANDLE)
             return false;
 
-        // Every slot the shader may use is written: the device may not leave
-        // one empty, so a texture slot the stages declare and nothing was bound
-        // to, every unbound buffer slot and a missing uniform block each take a
-        // placeholder.
         const auto& placeholders = getVulkanShared().getPlaceholders();
 
         VkWriteDescriptorSet writes[maxBufferSlots + maxStageTextureSlots + 1] = {};
@@ -64,9 +58,6 @@ struct RenderPass::Native
         {
             const auto isBound = (imageSlots & (1u << slot)) != 0;
 
-            // A slot whose shape the device could not make stays unwritten:
-            // reading it is undefined, as under partially bound descriptors,
-            // and the shape was logged when the shader was built.
             if (!isBound && !pipeline.textures.hasPlaceholder(slot))
                 continue;
 
@@ -78,8 +69,6 @@ struct RenderPass::Native
                 isBound ? &textures[slot] : &pipeline.textures.placeholderAt(slot);
         }
 
-        // A slot either stage declares an acceleration structure at takes the
-        // structure bound there, or the empty placeholder scene.
         VkWriteDescriptorSetAccelerationStructureKHR structureInfos[maxBufferSlots] =
             {};
 
@@ -116,7 +105,6 @@ struct RenderPass::Native
         vkUpdateDescriptorSets(
             commands.context->getDevice(), writeCount, writes, 0, nullptr);
 
-        // Zero for the placeholder, which is the invalid range's offset.
         const auto dynamicOffset = static_cast<std::uint32_t>(uniforms.offset);
 
         vkCmdBindDescriptorSets(commands.buffer,
@@ -132,8 +120,6 @@ struct RenderPass::Native
         return true;
     }
 
-    // A combined image sampler at the texture's binding: the sampler travels in
-    // the descriptor write, whichever overload picked it.
     void bindTexture(int slot,
                      VkSampler sampler,
                      VkImageView view,
@@ -145,10 +131,6 @@ struct RenderPass::Native
         descriptorsDirty = true;
     }
 
-    // The sampler half of the slot's combined image sampler. On a slot with
-    // no texture the image half is lent at the draw by a texture bound
-    // elsewhere: a combined descriptor needs a valid view, and a shader that
-    // declares a lone `sampler` at the binding never reads it.
     void bindSampler(int slot, VkSampler sampler)
     {
         if (!encoder || slot < 0 || slot >= maxStageTextureSlots
@@ -163,8 +145,7 @@ struct RenderPass::Native
         descriptorsDirty = true;
     }
 
-    // The sampler-only slots that got an image, as a mask; none without a
-    // texture bound anywhere in the pass, which leaves them unwritten.
+    // A mask of the sampler-only slots that got an image.
     std::uint32_t lendImagesToSamplers()
     {
         if (boundTextures == 0u || samplerOnlySlots == 0u)
@@ -254,9 +235,6 @@ struct RenderPass::Native
         return data;
     }
 
-    // One call for the whole run where the device has multiDrawIndirect, in
-    // runs no longer than its maxDrawIndirectCount; one call per record where it
-    // does not.
     template <typename Record>
     void recordIndirectRuns(const IndirectDrawPlan& plan, Record&& record)
     {
@@ -299,9 +277,6 @@ struct RenderPass::Native
         descriptorsDirty = true;
     }
 
-    // The build that made it put the barrier a ray query needs behind it, so
-    // the bind records nothing. Both stages share the slot, as a storage
-    // buffer's does.
     void bindAccelerationStructure(const TopLevelAccelerationStructure& structure,
                                    int slot)
     {
@@ -370,7 +345,6 @@ void RenderPass::setScissorRect(const Graphics::Rect& rect)
     if (!impl->encoder || impl->targetWidth <= 0 || impl->targetHeight <= 0)
         return;
 
-    // Outward: rounding an edge inward would shave a column of coverage off it.
     const auto left =
         std::clamp(static_cast<int>(std::floor(rect.x)), 0, impl->targetWidth);
     const auto top =
@@ -380,8 +354,6 @@ void RenderPass::setScissorRect(const Graphics::Rect& rect)
     const auto bottom = std::clamp(
         static_cast<int>(std::ceil(rect.y + rect.h)), top, impl->targetHeight);
 
-    // Framebuffer coordinates, y down: the negative viewport height flips clip
-    // space and nothing else.
     const VkRect2D scissor {{left, top},
                             {static_cast<std::uint32_t>(right - left),
                              static_cast<std::uint32_t>(bottom - top)}};
@@ -401,8 +373,6 @@ void RenderPass::clearScissorRect()
     vkCmdSetScissor(impl->commandBuffer(), 0, 1, &scissor);
 }
 
-// The negative height answers Vulkan's y-down NDC; winding and every shader in
-// the tree depend on it.
 void RenderPass::setViewport(const Graphics::Rect& rect,
                              float nearDepth,
                              float farDepth)
@@ -463,7 +433,6 @@ void RenderPass::setPipeline(const RenderPipeline& pipeline)
     vkCmdBindPipeline(
         impl->commandBuffer(), VK_PIPELINE_BIND_POINT_GRAPHICS, state->pipeline);
 
-    // The set that was bound belongs to the previous pipeline's layout.
     impl->descriptorsDirty = true;
 }
 
@@ -504,8 +473,6 @@ void RenderPass::setVertexBuffer(const BufferRange& range, int index)
                            &offset);
 }
 
-// No barrier: Vulkan forbids one inside a render pass instance, and the
-// resting-layout rule on VulkanTextureData leaves the image ready to sample.
 void RenderPass::setFragmentTexture(const Texture& texture,
                                     int slot,
                                     TextureSampling sampling)
@@ -552,8 +519,6 @@ void RenderPass::setFragmentDepthTextureSlice(const Texture& renderTarget,
     impl->bindDepthTexture(renderTarget, slot, toVkSampler(sampler), slice);
 }
 
-// The layout declares every combined image sampler for both stages, so the
-// vertex binds land on the same binding as the fragment ones.
 void RenderPass::setVertexTexture(const Texture& texture,
                                   int slot,
                                   TextureSampling sampling)
@@ -834,9 +799,6 @@ void RenderPass::drawIndexedIndirectCount(const BufferRange& indices,
                                   static_cast<std::uint32_t>(plan->stride));
 }
 
-// PRECISE for a count where the device has occlusionQueryPrecise, which was
-// enabled with it; without the bit a query promises only zero or not zero,
-// which is all AnySamples asks.
 void RenderPass::nativeBeginOcclusionQuery(int index, OcclusionMode mode)
 {
     auto pool = static_cast<VkQueryPool>(occlusionQueries->nativeQueries());
@@ -862,11 +824,7 @@ void RenderPass::nativeEndOcclusionQuery(int index, OcclusionMode)
             impl->commandBuffer(), pool, static_cast<std::uint32_t>(index));
 }
 
-// Once rendering has ended: each used query copied into its eight bytes of the
-// set's host buffer, waiting on its availability, and then reset so the next
-// pass or frame may begin it - query commands on one pool execute in order, so
-// the reset lands after the copy has read it. The barrier orders this pass's
-// copies after an earlier pass's into the same bytes.
+// Call after vkCmdEndRendering.
 void RenderPass::resolveOcclusionQueries()
 {
     if (occlusionQueries == nullptr || usedQueries.empty() || !impl->encoder)
@@ -914,14 +872,11 @@ void RenderPass::resolveOcclusionQueries()
 
 void RenderPass::end()
 {
-    // Before vkCmdEndRendering: a participant's queued draws are still draws.
     drainParticipants();
 
     if (!impl->encoder)
         return;
 
-    // After them, so a participant's draws inside an open query count; a query
-    // may not stay active past the end of rendering.
     endOcclusionQuery();
 
     auto buffer = impl->commandBuffer();
@@ -931,16 +886,12 @@ void RenderPass::end()
     else
         vkCmdEndRendering(buffer);
 
-    // Outside rendering: a tiler (Honeykrisp) never makes a timestamp written
-    // inside it available, and bottom-of-pipe still waits for every draw.
     endTimedPass(*impl->encoder);
 
     impl->encoder->commands->context->setRenderPassOpen(false);
 
-    // Outside rendering, where a copy and a reset are legal.
     resolveOcclusionQueries();
 
-    // Barriers are legal only now that vkCmdEndRendering has run.
     for (auto* target: impl->encoder->targets)
         transitionTextureForUse(buffer, *target, target->restingUse());
 

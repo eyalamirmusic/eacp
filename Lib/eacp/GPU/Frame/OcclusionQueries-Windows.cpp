@@ -9,26 +9,15 @@
 #include <cstring>
 #include <utility>
 
-// Windows/D3D12 backend. An OCCLUSION query heap of the set's size, which
-// carries both OCCLUSION and BINARY_OCCLUSION queries, and the readback buffer
-// each pass resolves the queries it used into - mapped for the set's life, as
-// the frame timer's are. Which submission last wrote it is the recording a
-// pass named it on, asked by id since a recording is recycled once its fence
-// passes.
-
 namespace eacp::GPU
 {
 struct OcclusionQueries::Native
 {
-    // Whether the recording that last named the set has finished: recycled
-    // under a new id (which only happens once its fence has passed, or once it
-    // was discarded and will never run), or submitted and past its fence.
-    // `pending` is a recording not yet submitted, which no wait would end.
     enum class Writer
     {
         Done,
         Running,
-        Pending
+        Unsubmitted
     };
 
     Writer writerState() const
@@ -37,7 +26,7 @@ struct OcclusionQueries::Native
             return Writer::Done;
 
         if (recording->fenceValue == 0)
-            return Writer::Pending;
+            return Writer::Unsubmitted;
 
         return getD3D12Context(*device).hasCompleted(recording->fenceValue)
                    ? Writer::Done
@@ -111,17 +100,13 @@ OcclusionQueries::OcclusionQueries(Device& device, int count)
         return;
     }
 
-    // Zero until a pass writes them, as on the other backends. Nothing on the
-    // GPU has touched the buffer yet, so the CPU write is safe.
     std::memset(mapped, 0, static_cast<std::size_t>(bytes));
 
     impl->results = static_cast<const std::uint64_t*>(mapped);
     impl->count = count;
 }
 
-// A pass that resolved into the buffer, or counted in the heap, may still be
-// in flight, so both go the way every buffer and pipeline does: held until
-// the GPU has finished what was submitted and no recording is open.
+// The heap and buffer outlive this until the GPU has finished with them.
 OcclusionQueries::~OcclusionQueries()
 {
     if (impl->results == nullptr)

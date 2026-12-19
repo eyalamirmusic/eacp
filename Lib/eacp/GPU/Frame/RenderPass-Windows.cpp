@@ -14,11 +14,6 @@
 #include <algorithm>
 #include <cmath>
 
-// Windows/D3D12 backend. Records draw commands onto the frame's recording via
-// the D3D12Encoder. The encoder is owned here so it is freed when the pass
-// goes out of scope; the CommandContext it points at stays owned by the Frame,
-// which submits and presents on destruction.
-
 namespace eacp::GPU
 {
 struct RenderPass::Native
@@ -32,13 +27,10 @@ struct RenderPass::Native
 
     std::unique_ptr<D3D12Encoder> encoder;
 
-    // Render target size in pixels, for clamping scissor rects.
+    // In pixels.
     int targetWidth = 0;
     int targetHeight = 0;
 
-    // Whether a valid pipeline state is currently bound. A pipeline whose
-    // compilation failed has a null state; drawing without one is flagged by the
-    // D3D12 debug layer, so draws are skipped when false.
     bool pipelineBound = false;
 };
 
@@ -61,8 +53,6 @@ void RenderPass::setScissorRect(const Graphics::Rect& rect)
     if (!impl->encoder || impl->targetWidth <= 0 || impl->targetHeight <= 0)
         return;
 
-    // Round outward before clamping: rounding a scrolled region's edge inward
-    // would shave a column of glyph coverage off the boundary.
     const auto left =
         std::clamp(static_cast<int>(std::floor(rect.x)), 0, impl->targetWidth);
     const auto top =
@@ -100,8 +90,6 @@ void RenderPass::setViewport(const Graphics::Rect& rect,
     if (!impl->encoder || impl->targetWidth <= 0 || impl->targetHeight <= 0)
         return;
 
-    // No rounding, unlike the scissor: a viewport is a float rectangle in both
-    // APIs, and rounding it would move the mapping rather than the clip.
     if (rect.w <= 0.f || rect.h <= 0.f || rect.x < 0.f || rect.y < 0.f
         || rect.x + rect.w > static_cast<float>(impl->targetWidth)
         || rect.y + rect.h > static_cast<float>(impl->targetHeight))
@@ -188,9 +176,6 @@ void RenderPass::setVertexBuffer(const BufferRange& range, int index)
     transitionForUse(
         commands, *data, D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
 
-    // A view starting part-way into the resource: the address moves up by the
-    // offset and the size comes down by it, so the view still ends where the
-    // buffer does and vertex zero is the byte at the offset.
     D3D12_VERTEX_BUFFER_VIEW view = {};
     view.BufferLocation =
         data->resource->GetGPUVirtualAddress() + (UINT64) range.offset;
@@ -205,9 +190,6 @@ namespace
 const auto anyShaderRead = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
                            | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 
-// A vertex read needs NON_PIXEL_SHADER_RESOURCE, and asks for both read states
-// so that a fragment bind of the same texture in the same draw finds its own
-// already there rather than barriering the vertex one away.
 bool hasReadState(D3D12_RESOURCE_STATES state, D3D12_RESOURCE_STATES wanted)
 {
     return (state & wanted) == wanted;
@@ -234,13 +216,8 @@ void bindStageTexture(D3D12Encoder* encoder,
 
     auto* list = encoder->commands->list.get();
 
-    // A render target an earlier pass on this frame drew into is still in
-    // RENDER_TARGET, and this is where it goes back. A plain texture is already
-    // in the state this asks for and the helper records nothing.
     transitionTextureForUse(list, *data, readStateFor(stage));
 
-    // Only the SRV: the sampler is a static sampler in the root signature, chosen
-    // by the register the shader's sampler was emitted at. See TextureSampling.
     list->SetGraphicsRootDescriptorTable(renderTextureParam(slot), data->srv.gpu);
 }
 
@@ -260,11 +237,6 @@ void bindStageDepthTexture(D3D12Encoder* encoder,
 
     auto* list = encoder->commands->list.get();
 
-    // The depth resource rests in DEPTH_WRITE, which is where the pass that drew
-    // it left it and where the next pass to attach it expects to find it - so
-    // this is the outward half of the pair, and Frame::beginPass records the
-    // return. The two states are two views of one resource, which is why they
-    // are one tracked value rather than a flag per view.
     if (!hasReadState(data->depthState, readStateFor(stage)))
         transitionDepthForUse(list, *data, readStateFor(stage));
 
@@ -272,7 +244,6 @@ void bindStageDepthTexture(D3D12Encoder* encoder,
                                          data->depthSrv.gpu);
 }
 
-// The same transition, through one slice's view rather than the whole plane's.
 void bindStageDepthSlice(D3D12Encoder* encoder,
                          ShaderStage stage,
                          const Texture& renderTarget,
@@ -385,8 +356,6 @@ void RenderPass::setVertexDepthTextureSlice(const Texture& renderTarget,
     bindPerBindSampler(impl->encoder.get(), slot, sampler);
 }
 
-// The tables are visible to every stage (see createRootSignatures), so these
-// bind the same root parameters the fragment calls do.
 void RenderPass::setVertexTexture(const Texture& texture, int slot, TextureSampling)
 {
     bindStageTexture(impl->encoder.get(), ShaderStage::Vertex, texture, slot);
@@ -417,7 +386,6 @@ void RenderPass::setVertexDepthTexture(const Texture& renderTarget,
     bindPerBindSampler(impl->encoder.get(), slot, sampler);
 }
 
-// The slot's sampler table alone, which both stages see.
 void RenderPass::setFragmentSampler(const Sampler& sampler, int slot)
 {
     bindPerBindSampler(impl->encoder.get(), slot, sampler);
@@ -430,11 +398,7 @@ void RenderPass::setVertexSampler(const Sampler& sampler, int slot)
 
 namespace
 {
-// The address a stage's root SRV binds to, with the buffer moved into the state
-// a shader read needs. A kernel that wrote this buffer left it in
-// UNORDERED_ACCESS; the barrier here is what orders the draw behind that write.
-// Zero when there is nothing to bind - no buffer, no resource, or an offset
-// outside it - and the shader's element zero is the element at the offset.
+// Zero when there is nothing to bind.
 D3D12_GPU_VIRTUAL_ADDRESS storageBufferAddress(CommandContext& commands,
                                                const BufferRange& range)
 {
@@ -447,9 +411,6 @@ D3D12_GPU_VIRTUAL_ADDRESS storageBufferAddress(CommandContext& commands,
         || (UINT64) range.offset >= data->size)
         return 0;
 
-    // The union of the two read states rather than one: the same buffer may be
-    // bound to both stages, and asking for each in turn would barrier it back
-    // and forth between two states that are both just "a shader is reading it".
     transitionForUse(commands,
                      *data,
                      D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
@@ -493,8 +454,6 @@ void RenderPass::setFragmentStorageBuffer(const BufferRange& range, int slot)
                                                          address);
 }
 
-// Each stage's root SRV for the slot, at t(bufferRegisterBase + slot) as a
-// storage buffer there would be; see ComputePass::setAccelerationStructure.
 void RenderPass::setNativeVertexAccelerationStructure(
     const TopLevelAccelerationStructure& structure, int slot)
 {
@@ -570,12 +529,7 @@ void RenderPass::drawInstanced(int vertexCount,
 
 namespace
 {
-// The index buffer view for a slice, bound, with the resource moved into the
-// state an index read needs. False when there is nothing to bind - no buffer,
-// no resource, or an offset past the end of it - so the draw that follows can
-// be skipped rather than issued over nothing. The view starts at the slice
-// and runs to the buffer's end, the same shape the vertex bind takes, so
-// firstIndex counts on from the slice's own index zero.
+// False when there is nothing to bind.
 bool bindIndexRange(CommandContext& commands,
                     const BufferRange& indices,
                     IndexFormat format)
@@ -617,8 +571,6 @@ D3D12BufferData* indirectArgumentsOf(CommandContext& commands, const Buffer& buf
     return data;
 }
 
-// One ExecuteIndirect for the whole run: the stride is the signature's, and
-// the count buffer, where there is one, caps the run at the GPU's own number.
 void executeIndirectDraws(CommandContext& commands,
                           bool indexed,
                           const IndirectDrawPlan& plan,
@@ -795,16 +747,7 @@ void RenderPass::drawIndexedInstanced(const BufferRange& indices,
                                         static_cast<UINT>(firstInstance));
 }
 
-// The depth resolve drawn rather than asked for: the multisampled plane goes
-// to PIXEL_SHADER_RESOURCE to be loaded from, the resolved buffer to
-// DEPTH_WRITE to be written through its own DSV, and one triangle carries every
-// pixel's furthest sample across. The pass that just ended has already bound
-// its own root state, targets and viewport, and the next one binds its own
-// again, so nothing set here has to be put back.
-//
-// The attachment returns to DEPTH_WRITE on the way out, as the API resolve
-// leaves it; the resolved buffer stays in DEPTH_WRITE with depthState saying
-// so, and whatever samples it next moves it from there.
+// Leaves both the attachment and the resolved buffer in DEPTH_WRITE.
 void resolveDepthWithShader(CommandContext& commands, D3D12TextureData& texture)
 {
     auto* list = commands.list.get();
@@ -857,8 +800,6 @@ void resolveDepthWithShader(CommandContext& commands, D3D12TextureData& texture)
     texture.msaaDepthState = D3D12_RESOURCE_STATE_DEPTH_WRITE;
 }
 
-// OCCLUSION counts samples and BINARY_OCCLUSION says whether any passed, both
-// out of the one OCCLUSION heap the set owns.
 static D3D12_QUERY_TYPE d3d12OcclusionType(OcclusionMode mode)
 {
     return mode == OcclusionMode::AnySamples ? D3D12_QUERY_TYPE_BINARY_OCCLUSION
@@ -883,10 +824,6 @@ void RenderPass::nativeEndOcclusionQuery(int index, OcclusionMode mode)
             heap, d3d12OcclusionType(mode), static_cast<UINT>(index));
 }
 
-// Each query the pass used, resolved into its eight bytes of the set's
-// readback buffer, which rests in COPY_DEST as a readback heap's resources
-// must. Only those: a query this pass did not begin keeps what an earlier
-// frame resolved for it.
 void RenderPass::resolveOcclusionQueries()
 {
     if (occlusionQueries == nullptr || !impl->encoder
@@ -911,30 +848,18 @@ void RenderPass::resolveOcclusionQueries()
 
 void RenderPass::end()
 {
-    // Before the encoder goes, so a batching renderer's queued draws still get
-    // recorded. See RenderPass::Participant.
     drainParticipants();
 
-    // After them, so a participant's draws inside an open query count, and the
-    // resolve after that, every query of the pass now closed.
     endOcclusionQuery();
     resolveOcclusionQueries();
 
-    // After them, so what a participant flushed is inside the pass being timed
-    // rather than after it.
     if (impl->encoder)
         endTimedPass(*impl->encoder);
 
-    // And after the timestamp, so the resolve is not counted as the pass's own
-    // work: it belongs to the target rather than to what was drawn. Metal spells
-    // this as a store action on the attachment and records nothing at all here -
-    // see resolveMultisampledTarget for why it happens per pass on both.
     if (impl->encoder && impl->encoder->commands != nullptr)
         for (auto* target: impl->encoder->resolveTargets)
             resolveMultisampledTarget(*impl->encoder->commands, *target);
 
-    // Commands are recorded onto the frame's list, which submits when the
-    // frame is destroyed; releasing the encoder marks the pass finished.
     impl->encoder.reset();
 }
 } // namespace eacp::GPU

@@ -24,8 +24,6 @@ namespace eacp::GPU
 {
 namespace
 {
-// Bounded so a compositor that stops handing images back cannot hang the main
-// thread inside the driver.
 constexpr auto acquireTimeoutNanoseconds = std::uint64_t {100000000};
 
 VkCompositeAlphaFlagBitsKHR
@@ -47,8 +45,6 @@ VkCompositeAlphaFlagBitsKHR
     return VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
 }
 
-// Identity wherever the surface allows it, so nothing above the swapchain has
-// to pre-rotate: on a rotated Android display the compositor turns the image.
 VkSurfaceTransformFlagBitsKHR
     chooseTransform(const VkSurfaceCapabilitiesKHR& capabilities)
 {
@@ -77,7 +73,6 @@ struct GPUView::Native
         : view(viewToUse)
         , record(Graphics::requestViewSurface(viewToUse))
     {
-        // Asking for the record is what marks this view as one that presents.
         record.onAvailable = [this] { surfaceAvailable(); };
         record.onLost = [this] { surfaceLost(); };
         record.onResized = [this] { surfaceResized(); };
@@ -87,8 +82,7 @@ struct GPUView::Native
 
     ~Native()
     {
-        // The record outlives this: onLost fires from ~View, after the Pimpl
-        // has gone, so the hooks must stop pointing here first.
+        // The record outlives this; onLost fires from ~View, after it is gone.
         record.onAvailable = [] {};
         record.onLost = [] {};
         record.onResized = [] {};
@@ -115,15 +109,13 @@ struct GPUView::Native
             return;
         }
 
-        // No frame callback arrives until something has been presented.
         if (continuous)
             continuousTick(true);
         else
             render();
     }
 
-    // Fires before the native surface is torn down: a swapchain that outlives
-    // it is a use-after-free inside the driver.
+    // Runs before the native surface is destroyed.
     void surfaceLost()
     {
         destroySwapchain();
@@ -134,7 +126,6 @@ struct GPUView::Native
     {
         swapchainStale = true;
 
-        // A compositor that resized a surface is not obliged to repaint it.
         view.repaint();
     }
 
@@ -147,12 +138,6 @@ struct GPUView::Native
             continuousTick(false);
     }
 
-    // A skipped tick's request rides on a commit with nothing new in it, and
-    // Weston 15 can let one arriving just after a repaint go unanswered, which
-    // would end a paced loop for good. Unanswered past the next due frame, the
-    // tick runs anyway, and its commit starts the compositor's repaints again.
-    // Once only until a callback comes: a hidden or occluded surface is not
-    // answered either, and must stay idle as it always has.
     void watchSkippedTick()
     {
         if (watchdogTickUnanswered)
@@ -188,9 +173,6 @@ struct GPUView::Native
 
     float effectiveScale() const { return surfaceScale() * appliedRenderScale; }
 
-    // A scale change tells itself apart from a resize by the surface's own
-    // scale. Nothing is recorded before a surface carries a real one, so the
-    // first that arrives is the initial scale rather than a change.
     void notifyScaleChange()
     {
         if (!record.handle.isValid())
@@ -224,8 +206,6 @@ struct GPUView::Native
         ++skippedTickGeneration;
     }
 
-    // The half-tick grace keeps 60 on a 120 Hz compositor from missing the
-    // interval by float dust and running at 40.
     bool tickIsDue()
     {
         using Clock = std::chrono::steady_clock;
@@ -250,7 +230,9 @@ struct GPUView::Native
         lastTick = now;
         accumulated += period;
 
-        if (accumulated + period * 0.5 < interval)
+        const auto halfTickGrace = period * 0.5;
+
+        if (accumulated + halfTickGrace < interval)
             return false;
 
         accumulated = std::min(accumulated - interval, interval * 0.5);
@@ -262,13 +244,9 @@ struct GPUView::Native
         if (!continuous)
             return;
 
-        // Dropped here, not at render(): a frame never drawn must not have
-        // advanced update().
         if (swapchain == VK_NULL_HANDLE)
             return;
 
-        // A tick that presents nothing earns no frame callback of its own, so
-        // the request is made here; requestFrameCallback commits for it.
         if (!force && !tickIsDue())
         {
             record.requestFrameCallback();
@@ -314,9 +292,6 @@ struct GPUView::Native
         return false;
     }
 
-    // Mesa's Wayland WSI calls every surface supported, and only says no
-    // here, with VK_ERROR_SURFACE_LOST_KHR, when a hardware driver finds no
-    // zwp_linux_dmabuf_v1 to hand its images to the compositor through.
     bool surfaceAnswers(VkPhysicalDevice physical) const
     {
         VkSurfaceCapabilitiesKHR capabilities = {};
@@ -366,8 +341,6 @@ struct GPUView::Native
         if (formats.empty())
             return {};
 
-        // What RenderPipelineDescriptor::colorFormat defaults to, and not an
-        // sRGB format: nothing in eacp expects the hardware to encode on write.
         for (const auto& format: formats)
             if (format.format == VK_FORMAT_B8G8R8A8_UNORM
                 && format.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
@@ -405,10 +378,6 @@ struct GPUView::Native
         return extent;
     }
 
-    // Wayland answers 0xFFFFFFFF, meaning "you decide": its surfaces have no
-    // server-side size, so the extent comes from the record. A surface that
-    // can rotate (Android) answers in whichever orientation it last presented
-    // in, which lags the window's resize, so the window's own size decides.
     VkExtent2D chooseExtent(const VkSurfaceCapabilitiesKHR& capabilities,
                             VkSurfaceTransformFlagBitsKHR transform) const
     {
@@ -446,8 +415,6 @@ struct GPUView::Native
         return static_cast<std::uint32_t>(std::max(scaled, 1L));
     }
 
-    // Whether there is a smaller extent to ask for: a scale below one, on a
-    // surface the window system stretches, of a drawable that has a size.
     bool canRenderBelowFullSize(VkExtent2D full) const
     {
         const auto isEmpty = full.width == 0 || full.height == 0;
@@ -455,8 +422,6 @@ struct GPUView::Native
         return !isEmpty && record.stretchesBuffer && requestedRenderScale < 1.f;
     }
 
-    // A surface that will not take the smaller extent (Android before 10 pins
-    // min and max to the window's size) keeps the full one.
     VkExtent2D applyRenderScale(VkExtent2D full,
                                 const VkSurfaceCapabilitiesKHR& capabilities)
     {
@@ -521,9 +486,6 @@ struct GPUView::Native
         info.imageExtent = extent;
         info.imageArrayLayers = 1;
 
-        // Every extra usage bit is one a compositor is allowed to refuse, so
-        // TRANSFER_SRC is asked for only by a readable view and only where
-        // the surface offers it.
         info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
 
         const auto canTransfer =
@@ -562,8 +524,6 @@ struct GPUView::Native
         return completeSwapchain(info, previousScale);
     }
 
-    // The swapchain's images and their companions, and the logs and the scale
-    // notification a new render scale brings.
     bool completeSwapchain(const VkSwapchainCreateInfoKHR& info, float previousScale)
     {
         logFirstSwapchain(info, appliedRenderScale);
@@ -578,8 +538,6 @@ struct GPUView::Native
         return isReady;
     }
 
-    // A rebuilt swapchain whose render scale moved, so a log says what the
-    // window system took.
     void logRenderScaleChange(const VkSwapchainCreateInfoKHR& info,
                               float previousScale) const
     {
@@ -596,8 +554,6 @@ struct GPUView::Native
             appliedRenderScale);
     }
 
-    // Once per process: the line that says presentation came up on a device,
-    // without one per resize.
     static void logFirstSwapchain(const VkSwapchainCreateInfoKHR& info, float scale)
     {
         static auto logged = false;
@@ -637,7 +593,6 @@ struct GPUView::Native
 
         for (auto handle: handles)
         {
-            // `presentable` makes restingUse() answer PRESENT_SRC_KHR.
             auto data = VulkanTextureData {};
             data.presentable = true;
             data.image = handle;
@@ -661,8 +616,6 @@ struct GPUView::Native
         return true;
     }
 
-    // Shared by every image; only the layouts are per image, which
-    // lendCompanions and reclaimCompanions carry.
     bool createCompanions()
     {
         auto& gpu = Device::shared();
@@ -687,16 +640,12 @@ struct GPUView::Native
         return true;
     }
 
-    // One acquire semaphore per frame in flight, one render-finished per image:
-    // a per-frame array of the second breaks when an image comes round twice.
     bool createSemaphores()
     {
         const auto vulkanDevice = getVulkanShared().getDevice();
 
-        // At most one fewer than there are images, or the acquire has nothing
-        // left to hand back.
-        const auto slots =
-            std::clamp(framesInFlight, 1, std::max(images.size() - 1, 1));
+        const auto maxSlots = std::max(images.size() - 1, 1);
+        const auto slots = std::clamp(framesInFlight, 1, maxSlots);
 
         VkSemaphoreCreateInfo info = {};
         info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
@@ -767,8 +716,6 @@ struct GPUView::Native
         swapchain = VK_NULL_HANDLE;
     }
 
-    // The timeline covers what this Device submitted; the device wait covers a
-    // present semaphore the engine has not picked up - the one about to go.
     void waitForOutstandingWork()
     {
         auto& shared = getVulkanShared();
@@ -816,8 +763,7 @@ struct GPUView::Native
         }
     }
 
-    // No allocations: `companions` owns those, and an image that carried one
-    // could be told to release it.
+    // `companions` keeps ownership of the lent allocations.
     void lendCompanions(VulkanTextureData& target)
     {
         target.sampleCount = companions.sampleCount;
@@ -856,8 +802,7 @@ struct GPUView::Native
         return swapchain != VK_NULL_HANDLE && !images.empty();
     }
 
-    // Not re-entrant: view.render() may call repaint(), and a second frame would
-    // acquire against a semaphore the first is still waiting on.
+    // Not re-entrant: a repaint() from inside view.render() is dropped.
     void render()
     {
         render([this](Frame& frame) { view.render(frame); });
@@ -881,8 +826,6 @@ struct GPUView::Native
         auto& context = getVulkanContext(gpu);
         const auto vulkanDevice = getVulkanShared().getDevice();
 
-        // The CPU throttle: this slot's acquire semaphore cannot be handed out
-        // again until the frame that waited on it has run.
         context.waitFor(slotValues[currentSlot]);
 
         auto imageIndex = std::uint32_t {0};
@@ -899,7 +842,6 @@ struct GPUView::Native
             return false;
         }
 
-        // Out of date signalled nothing, so there is nothing to undo.
         if (acquired == VK_ERROR_OUT_OF_DATE_KHR)
         {
             swapchainStale = true;
@@ -909,14 +851,11 @@ struct GPUView::Native
         if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR)
             return false;
 
-        // Suboptimal did hand over an image and did signal, so dropping the
-        // frame here would leave a signalled semaphore behind.
         if (acquired == VK_SUBOPTIMAL_KHR)
             noteSuboptimal();
 
         auto& target = images[static_cast<int>(imageIndex)];
 
-        // An acquired image's contents and layout are undefined.
         target.use = imageAcquired;
         lendCompanions(target);
 
@@ -928,7 +867,6 @@ struct GPUView::Native
         drawable.renderFinished = renderFinished[static_cast<int>(imageIndex)];
         drawable.readable = swapchainReadable;
 
-        // The first one rides on this present; after that it commits itself.
         record.requestFrameCallback();
 
         {
@@ -959,16 +897,10 @@ struct GPUView::Native
         if (result == VK_SUBOPTIMAL_KHR)
             noteSuboptimal();
 
-        // The frame never presented, so its acquire semaphore was signalled and
-        // never waited on; only the rebuild retires it.
         if (result == VK_NOT_READY)
             swapchainStale = true;
     }
 
-    // Android calls every frame suboptimal while the swapchain's transform is
-    // not the display's, which an identity one on a rotated display never is,
-    // and says nothing else with it: a size change is out of date instead,
-    // and the window's resize rebuilds for it.
     void noteSuboptimal()
     {
         if (!suboptimalIsExpected)
@@ -1005,8 +937,7 @@ struct GPUView::Native
     bool transparent = false;
     float requestedRenderScale = 1.f;
 
-    // What the swapchain was built at: the requested scale, or 1 where the
-    // surface could not take it.
+    // 1 where the surface could not take requestedRenderScale.
     float appliedRenderScale = 1.f;
 
     VkSurfaceKHR vkSurface = VK_NULL_HANDLE;
@@ -1030,8 +961,7 @@ struct GPUView::Native
     bool deviceLost = false;
     bool rendering = false;
 
-    // Zero until the surface reports one, which is how the initial scale is told
-    // apart from a change.
+    // Zero until the surface reports a scale.
     float backingScale = 0.f;
 
     Callback stampedTick = [] {};
@@ -1067,7 +997,6 @@ void GPUView::setDepth(bool enabled)
 {
     impl->depthEnabled = enabled;
 
-    // The stencil plane lives in the depth attachment, so it goes with it.
     if (!enabled)
         impl->stencilEnabled = false;
 
@@ -1112,7 +1041,6 @@ bool GPUView::isContinuous() const
     return impl->continuous;
 }
 
-// A swapchain's usage is fixed at creation, so a change rebuilds it.
 void GPUView::setReadableDrawable(bool readable)
 {
     if (impl->readableDrawable == readable)
@@ -1131,8 +1059,6 @@ void GPUView::setMaxFps(int fps)
 {
     impl->maxFps = fps;
 
-    // The pacing restarts at the new rate rather than carrying the old one's
-    // accumulated remainder into it.
     impl->pacingStarted = false;
 }
 
@@ -1167,16 +1093,11 @@ bool GPUView::isTransparent() const
     return impl->transparent;
 }
 
-// No drawable to resize here: the swapchain is rebuilt from the surface's own
-// configure, so all this owes either event is the scale notification.
 void GPUView::resizeStarted()
 {
     impl->notifyScaleChange();
 }
 
-// Nothing to order after the subclass: the swapchain is rebuilt from that
-// configure and the frame drawn from a frame callback, both after every
-// override has run.
 void GPUView::resizeFinished() {}
 
 float GPUView::backingScale() const
@@ -1207,10 +1128,7 @@ float GPUView::renderScale() const
     return impl->requestedRenderScale;
 }
 
-void GPUView::paint(Graphics::Context&)
-{
-    // Never called on Linux: there is no 2D Context.
-}
+void GPUView::paint(Graphics::Context&) {}
 
 void GPUView::renderNow()
 {
@@ -1222,7 +1140,7 @@ bool GPUView::renderFrame(const std::function<void(Frame&)>& draw)
     return impl->render(draw);
 }
 
-// Touches no swapchain, so this is also what runs headless.
+// Needs no swapchain, so it also works headless.
 Graphics::Image GPUView::renderNativeContent(float scale)
 {
     const auto bounds = getLocalBounds();
@@ -1265,7 +1183,6 @@ Graphics::Image GPUView::renderNativeContent(float scale)
         render(frame);
         snapshotScale = 0.f;
     }
-    // The Frame destructor submitted and waited, so the texture can be read.
 
     const auto pixelCount =
         static_cast<std::size_t>(pixelWidth) * static_cast<std::size_t>(pixelHeight);

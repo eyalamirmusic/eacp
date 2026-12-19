@@ -21,7 +21,7 @@
 #include <string>
 
 // VulkanShared is one per process, VulkanContext one per GPU::Device. Nothing
-// in a context is synchronized. Not part of GPU.h.
+// in a context is synchronized.
 
 namespace eacp::GPU
 {
@@ -126,16 +126,11 @@ struct CommandContext
     Vector<VulkanTextureData*> settledImages;
 };
 
-// What the driver cannot be asked to do, found by driver when the device is
-// picked. EACP_VK_QUIRKS=1 sets every flag without asking.
+// EACP_VK_QUIRKS=1 sets every flag.
 struct DriverQuirks
 {
-    // Building any acceleration structure, even one triangle, crashes inside
-    // vkCmdBuildAccelerationStructuresKHR: lavapipe's radix sort assumes
-    // 8-wide subgroups, and llvmpipe's are 4 wide with 128-bit vectors
-    // (aarch64's NEON; Mesa 25.2.8 to 26.2.7). VulkanShared::supportsRayQueries
-    // is then false, so every structure and program takes the compute
-    // fallback. See detectsNarrowSubgroupBuildCrash.
+    // Turns supportsRayQueries off, so every structure takes the compute
+    // fallback.
     bool accelerationBuildsAssumeWideSubgroups = false;
 };
 
@@ -248,12 +243,9 @@ public:
 
     bool usesRenderPasses() const { return renderPassPath; }
 
-    // False on a device without VK_KHR_synchronization2, or under
-    // EACP_VK_LEGACY_SYNC=1: the *2 entry points are then eacp's own, which
-    // record and submit through the Vulkan 1.0 calls.
+    // False without VK_KHR_synchronization2, or under EACP_VK_LEGACY_SYNC=1.
     bool usesSynchronization2() const { return synchronization2Path; }
 
-    // What a declared slot nothing was bound to is given.
     const VulkanPlaceholders& getPlaceholders() const { return placeholders; }
 
     // Gives the module's declared slots their placeholders, the plain sampler
@@ -271,16 +263,12 @@ public:
 
     Spirv::Target getSpirvTarget() const { return spirvTarget; }
 
-    // Whether a multisampled depth image can be resolved for sampling. The spec
-    // requires sample zero in both masks, so this only fails on a driver that
-    // does not offer the resolve at all.
     bool resolvesDepthBySampleZero() const { return depthResolvesBySampleZero; }
 
-    // Handed to every pipeline creation, and null when the driver refused one.
+    // Null when the driver refused one.
     VkPipelineCache getPipelineCache() const { return pipelineCache; }
 
-    // Whether the surface and swapchain extensions came up. Says nothing about a
-    // particular surface, which vkGetPhysicalDeviceSurfaceSupportKHR answers.
+    // Says nothing about a particular surface.
     bool supportsPresentation() const { return presentationSupported; }
 
     // Nanoseconds per timestamp tick.
@@ -293,58 +281,34 @@ public:
     // Serialises vkQueueSubmit; the queue is shared by every Device.
     Threads::Mutex& getQueueMutex() { return queueMutex; }
 
-    // Enabled at device creation wherever the device offers it.
     bool supportsSamplerAnisotropy() const;
-
-    // Several records per vkCmdDrawIndirect, and a non-zero firstInstance in a
-    // record; each enabled wherever the device offers it.
     bool supportsMultiDrawIndirect() const;
-
-    // vkCmdDrawIndirectCount: the Vulkan 1.2 feature on the core floor, the
-    // VK_KHR_draw_indirect_count extension below it.
     bool supportsIndirectCount() const;
-
-    // An occlusion query that counts samples exactly, VK_QUERY_CONTROL_PRECISE_BIT;
-    // enabled wherever the device offers it.
     bool supportsPreciseOcclusionQueries() const;
 
-    // gl_Layer from a vertex shader: shaderOutputLayer on the core floor,
-    // VK_EXT_shader_viewport_index_layer below it.
+    // gl_Layer from a vertex shader.
     bool supportsLayeredRendering() const;
 
-    // f16 arithmetic and f16 storage buffers: shaderFloat16 with
-    // storageBuffer16BitAccess, the Vulkan 1.2/1.1 features on the core floor
-    // and VK_KHR_shader_float16_int8 with VK_KHR_16bit_storage below it.
+    // f16 arithmetic and f16 storage buffers.
     bool supportsShaderFloat16() const;
 
-    // A fragment stage run per sample (SampleRateShading): sampleRateShading,
-    // enabled wherever the device offers it.
     bool supportsSampleRateShading() const;
 
-    // Acceleration structures and inline ray queries: VK_KHR_acceleration_structure,
-    // VK_KHR_ray_query and VK_KHR_deferred_host_operations with the
-    // accelerationStructure, rayQuery and bufferDeviceAddress features, on a
-    // device that takes SPIR-V 1.4 - the core floor, or VK_KHR_spirv_1_4 below
-    // it, where buffer addresses are VK_KHR_buffer_device_address's and
-    // VK_EXT_descriptor_indexing comes too. Enabled wherever all of it is
-    // offered, on a driver whose builds are trusted
-    // (DriverQuirks::accelerationBuildsAssumeWideSubgroups), and never a reason
-    // to refuse a device.
+    // Acceleration structures and inline ray queries; false under
+    // DriverQuirks::accelerationBuildsAssumeWideSubgroups.
     bool supportsRayQueries() const { return rayQueriesSupported; }
 
-    // What a build's scratch address is rounded to; zero without ray queries.
+    // Zero without ray queries.
     VkDeviceSize getScratchAlignment() const { return scratchAlignment; }
 
-    // What every buffer a build may read is created with on top of its own
-    // usage: a device address and acceleration-structure build input, where
-    // ray queries are on, and nothing otherwise.
+    // Added to the usage of every buffer a build may read; none without ray
+    // queries.
     VkBufferUsageFlags getBuildInputUsage() const;
 
     // Null before the device came up.
     VkSampler getSampler(const TextureSampling& sampling) const;
 
-    // Writes the pipeline cache to disk. getVulkanShared() never destroys its
-    // object, so it calls this from an exit handler instead.
+    // Called from an exit handler.
     void savePipelineCache() const;
 
 private:
@@ -357,8 +321,6 @@ private:
     bool createRenderLayouts();
     void createDebugMessenger();
 
-    // Silent, as savePipelineCache is: a cache that could not be read, written
-    // or created only costs the compile it would have saved.
     void createPipelineCache();
 
     VkInstance instance = VK_NULL_HANDLE;
@@ -429,8 +391,7 @@ public:
     void setOpenRecording(CommandContext* commands) { openRecording = commands; }
     CommandContext* getOpenRecording() const { return openRecording; }
 
-    // Null while a render pass instance is running, a copy inside
-    // vkCmdBeginRendering being illegal.
+    // Null while a render pass instance is running.
     CommandContext* getRecordingForCopy() const
     {
         return renderPassOpen ? nullptr : openRecording;
@@ -439,11 +400,8 @@ public:
     void setRenderPassOpen(bool open) { renderPassOpen = open; }
     bool isRenderPassOpen() const { return renderPassOpen; }
 
-    // An image no upload wrote is in UNDEFINED, which nothing may be bound at,
-    // so it needs one barrier into its resting layout. Recording it here rather
-    // than at creation costs a burst of such textures one submission instead of
-    // one each: acquire() drains the queue onto the front of the next recording,
-    // which is before anything that recording could bind or copy them.
+    // Moves an image no upload wrote into its resting layout at the front of
+    // the next acquire()'s recording.
     void deferImageSettle(VulkanTextureData& data);
     void cancelImageSettle(VulkanTextureData& data);
 
@@ -587,8 +545,6 @@ private:
     Vector<PendingCompletion> pendingCompletions;
     std::optional<Threads::Timer> completionPoll;
 
-    // The poll's thread would outlive the event loop in a context never
-    // destroyed, as the shared Device's is, so the shutdown pass stops it.
     std::shared_ptr<VulkanContext*> lifetime =
         std::make_shared<VulkanContext*>(this);
     bool completionPollStopRegistered = false;

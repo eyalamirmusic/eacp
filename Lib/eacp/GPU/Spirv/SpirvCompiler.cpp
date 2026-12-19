@@ -50,8 +50,6 @@ const char* stagePreamble(Stage stage)
     return "";
 }
 
-// The column beside the line in every diagnostic (`0:12:5:`), which is what
-// a ShaderLibrary's compilation info reads; it changes only the log's text.
 EShMessages spirvMessages()
 {
     return static_cast<EShMessages>(EShMsgSpvRules | EShMsgVulkanRules
@@ -69,8 +67,6 @@ void appendTo(std::string& log, const char* text)
         log += '\n';
 }
 
-// Never finalized: FinalizeProcess frees the symbol tables under any thread
-// still inside glslang.
 void initializeGlslang()
 {
     [[maybe_unused]] static const auto initialised = []

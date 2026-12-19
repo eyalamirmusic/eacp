@@ -24,7 +24,7 @@ struct ComputePass::Native
 
     VkCommandBuffer commandBuffer() const { return encoder->commands->buffer; }
 
-    // level < 0 is every level, the texture's own sampled view.
+    // level < 0 binds every level.
     void bindInputTexture(const Texture& texture,
                           int slot,
                           VkSampler sampler,
@@ -47,9 +47,6 @@ struct ComputePass::Native
         if (view == VK_NULL_HANDLE)
             return;
 
-        // A computeWrite texture rests in GENERAL, which a sampled read is legal
-        // in, so a kernel reading one level and writing another needs no second
-        // layout.
         const auto& target = data->restingUse();
         transitionTextureForUse(commandBuffer(), *data, target);
 
@@ -84,8 +81,6 @@ struct ComputePass::Native
         storageTextures &= ~(1u << slot);
     }
 
-    // A sampler descriptor at the slot's binding, for a kernel declaring a
-    // lone `sampler` there; the image the slot may also hold is untouched.
     void bindSampler(int slot, VkSampler sampler)
     {
         if (!encoder || slot < 0 || slot >= maxComputeTextureSlots
@@ -96,8 +91,6 @@ struct ComputePass::Native
         samplers |= 1u << slot;
     }
 
-    // Which binds a write of `type` may take. A separate image reads the
-    // sampled bind's view and ignores its sampler.
     std::uint32_t boundSlotsOf(VkDescriptorType type) const
     {
         switch (type)
@@ -126,8 +119,6 @@ struct ComputePass::Native
             barrierAfterDispatch(encoder->commands->buffer);
     }
 
-    // Writes have to land before the set is bound, so binds are collected and
-    // written here, at the dispatch, where the pipeline's layout is known.
     bool bindDescriptors()
     {
         auto& commands = *encoder->commands;
@@ -138,9 +129,6 @@ struct ComputePass::Native
         if (set == VK_NULL_HANDLE)
             return false;
 
-        // Every slot the layout has is written: the device may not leave a
-        // slot the kernel uses empty, so one nothing was bound to - or whose
-        // bind was refused - takes a placeholder.
         const auto& placeholders = getVulkanShared().getPlaceholders();
 
         VkWriteDescriptorSet
@@ -149,8 +137,6 @@ struct ComputePass::Native
         const auto bufferSlots = vulkanComputeBufferSlots();
         auto writeCount = std::uint32_t {0};
 
-        // A slot the kernel declares an acceleration structure at takes the
-        // structure bound there, or the empty placeholder scene.
         VkWriteDescriptorSetAccelerationStructureKHR
             structureInfos[maxComputeBufferSlots] = {};
 
@@ -177,8 +163,6 @@ struct ComputePass::Native
             write.pBufferInfo = isBound ? &buffers[slot] : &placeholderBuffer;
         }
 
-        // The type the kernel declared is the only type a write to that binding
-        // may name, so a bind made the other way is replaced.
         for (auto slot = 0; slot < maxComputeTextureSlots; ++slot)
         {
             if (!pipeline->textures.has(slot))
@@ -187,9 +171,6 @@ struct ComputePass::Native
             const auto type = pipeline->textures.typeAt(slot);
             const auto isBound = (boundSlotsOf(type) & (1u << slot)) != 0;
 
-            // A slot whose shape the device could not make stays unwritten:
-            // reading it is undefined, as under partially bound descriptors,
-            // and the shape was logged when the kernel was built.
             if (!isBound && !pipeline->textures.hasPlaceholder(slot))
                 continue;
 
@@ -212,7 +193,6 @@ struct ComputePass::Native
         vkUpdateDescriptorSets(
             commands.context->getDevice(), writeCount, writes, 0, nullptr);
 
-        // Zero for the placeholder, which is the invalid range's offset.
         const auto dynamicOffset = static_cast<std::uint32_t>(uniforms.offset);
 
         vkCmdBindDescriptorSets(commands.buffer,
@@ -321,8 +301,6 @@ void ComputePass::setOutputBuffer(const BufferRange& range, int slot)
     impl->boundBuffers |= 1u << slot;
 }
 
-// The build that made it put the barrier a ray query needs behind it, so the
-// bind records nothing.
 void ComputePass::setNativeAccelerationStructure(
     const TopLevelAccelerationStructure& structure, int slot)
 {
@@ -428,7 +406,6 @@ void ComputePass::setInputTextureAsArray(const Texture& texture,
         texture, slot, getVulkanShared().getSampler(sampling), level, true);
 }
 
-// A cube's storage view is a 2D array of its slices already.
 void ComputePass::setOutputTextureAsArray(const Texture& texture,
                                           int slot,
                                           int level)
@@ -440,8 +417,6 @@ void ComputePass::setOutputTextureAsArray(const Texture& texture,
         setOutputTextureLevel(texture, slot, level);
 }
 
-// The read view the render pass's depth binds use, level 0 of every layer as
-// the kind's view type, in the layout the pass that drew it left it in.
 void ComputePass::setInputDepthTexture(const Texture& renderTarget,
                                        int slot,
                                        TextureSampling sampling)
@@ -555,9 +530,6 @@ void ComputePass::encodeDispatchIndirect(const Buffer& arguments,
     if (data == nullptr || data->buffer == VK_NULL_HANDLE)
         return;
 
-    // The arguments come out of a kernel that may still be running, and the
-    // transition below says nothing about a buffer already in the state it
-    // wants.
     if (impl->isConcurrent())
         impl->recordBarrier();
 
@@ -578,9 +550,6 @@ void ComputePass::encodeBarrier()
         impl->recordBarrier();
 }
 
-// A concurrent pass owes the rest of the recording what the per-dispatch
-// barriers owed it in a serial one, so the last dispatches are ordered here
-// against whatever the next pass or a readback copy does.
 void ComputePass::end()
 {
     if (impl->encoder)

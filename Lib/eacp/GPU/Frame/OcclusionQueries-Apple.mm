@@ -9,19 +9,13 @@
 #include <algorithm>
 #include <cstring>
 
-// Metal counts into a visibility result buffer the pass descriptor names, eight
-// bytes a query. It is shared storage, so the results are a memcpy away once
-// the command buffer has completed, and the GPU writes only the offsets a pass
-// set a mode at - which is what lets one set be filled over several passes.
-
 namespace eacp::GPU
 {
 struct OcclusionQueries::Native
 {
     ObjC::Ptr<NSObject<MTLBuffer>> results;
 
-    // The last command buffer a pass naming the set was recorded on. Retained,
-    // being autoreleased, so its status can still be asked a frame later.
+    // Retained: the command buffer itself is autoreleased.
     ObjC::Ptr<NSObject<MTLCommandBuffer>> lastWriter;
 
     Device* device = nullptr;
@@ -69,9 +63,6 @@ bool OcclusionQueries::isComplete() const
 
     const auto status = buffer.status;
 
-    // Error counts as finished, as it does for the frame timer: nothing more
-    // will be written, and a set that never completes is worse than one that
-    // reads what it held.
     return status == MTLCommandBufferStatusCompleted
            || status == MTLCommandBufferStatusError;
 }
@@ -85,8 +76,6 @@ void OcclusionQueries::read(std::span<std::uint64_t> results, int first) const
 
     impl->device->assertOwningThread();
 
-    // Committed or scheduled: on its way, so worth the wait. Not yet enqueued
-    // is a frame still being recorded, and waiting on that would never return.
     if (auto writer = (id<MTLCommandBuffer>) impl->lastWriter.get())
         if (writer.status == MTLCommandBufferStatusCommitted
             || writer.status == MTLCommandBufferStatusScheduled)
@@ -106,7 +95,6 @@ void* OcclusionQueries::nativeResults() const
 
 void* OcclusionQueries::nativeQueries() const
 {
-    // Metal has no query object beside the buffer.
     return nullptr;
 }
 

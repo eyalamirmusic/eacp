@@ -24,9 +24,6 @@ bool namesTheSource(NSString* description)
     return mentions(description, @"program_source") || mentions(description, @"error:");
 }
 
-// Newer Metal retries a crashed compiler service itself and says so. What is
-// still failing after that is crashing it every time - a kernel past what the
-// compiler can take - and another round would only crash it again.
 bool metalAlreadyRetried(NSString* description)
 {
     return mentions(description, @"after multiple retries");
@@ -42,8 +39,7 @@ bool saysOnlyThatItFailed(NSString* description)
            || mentions(trimmed, @"MTLCompilerService");
 }
 
-// The userInfo less the description, which is logged on its own line already.
-std::string extraInfo(NSError* error)
+std::string userInfoWithoutDescription(NSError* error)
 {
     auto info = [NSMutableDictionary dictionaryWithDictionary:error.userInfo];
     [info removeObjectForKey:NSLocalizedDescriptionKey];
@@ -63,7 +59,7 @@ std::string describe(NSError* error)
                 + std::to_string((long) error.code) + ": "
                 + Strings::toStdString(error);
 
-    if (auto extra = extraInfo(error); !extra.empty())
+    if (auto extra = userInfoWithoutDescription(error); !extra.empty())
         text += "\n" + extra;
 
     return text;

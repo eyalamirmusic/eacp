@@ -93,18 +93,13 @@ struct RenderPass::Native
 
     ObjC::Ptr<NSObject<MTLRenderCommandEncoder>> encoder;
 
-    // Render target size in pixels, for clamping scissor rects.
+    // In pixels.
     int targetWidth = 0;
     int targetHeight = 0;
 
-    // Metal takes the primitive type per draw call, so the pass remembers the
-    // bound pipeline's topology.
     MTLPrimitiveType primitiveType = MTLPrimitiveTypeTriangle;
     bool ended = false;
 
-    // Whether a valid pipeline state is currently bound. A pipeline whose
-    // compilation failed has a nil state; drawing without one aborts under Metal
-    // API validation (the Xcode debug default), so draws are skipped when false.
     bool pipelineBound = false;
 };
 
@@ -129,8 +124,6 @@ void RenderPass::setScissorRect(const Graphics::Rect& rect)
     if (activeEncoder == nil || impl->targetWidth <= 0 || impl->targetHeight <= 0)
         return;
 
-    // Round outward before clamping: rounding a scrolled region's edge inward
-    // would shave a column of glyph coverage off the boundary.
     const auto left = std::clamp((int) std::floor(rect.x), 0, impl->targetWidth);
     const auto top = std::clamp((int) std::floor(rect.y), 0, impl->targetHeight);
     const auto right =
@@ -168,8 +161,6 @@ void RenderPass::setViewport(const Graphics::Rect& rect,
     if (activeEncoder == nil || impl->targetWidth <= 0 || impl->targetHeight <= 0)
         return;
 
-    // No rounding, unlike the scissor: a viewport is a float rectangle in both
-    // APIs, and rounding it would move the mapping rather than the clip.
     if (rect.w <= 0.f || rect.h <= 0.f || rect.x < 0.f || rect.y < 0.f
         || rect.x + rect.w > (float) impl->targetWidth
         || rect.y + rect.h > (float) impl->targetHeight)
@@ -217,26 +208,11 @@ void RenderPass::setPipeline(const RenderPipeline& pipeline)
             (__bridge id<MTLDepthStencilState>) pipeline.nativeDepthState())
         [activeEncoder setDepthStencilState:depthState];
 
-    // Face culling is encoder state on Metal and pipeline state on D3D12, so it
-    // travels on the pipeline and is applied here - which also means both of
-    // these have to be set on every setPipeline rather than only on the culling
-    // ones: encoder state persists, so a culled pipeline would otherwise leave
-    // its mode behind for whatever draws next.
-    //
-    // The default winding is CounterClockwise, which is not Metal's own and is
-    // not a preference either: it is what makes this backend mean by "front"
-    // what CullMode says eacp means - counter-clockwise in *clip* space. Metal
-    // decides facing there, before the viewport's y flip, which is measured
-    // rather than assumed (Tests/GPU/CullModeTests.cpp) and is the opposite end
-    // of that flip from D3D12's screen-space rule. Leaving both backends on
-    // their own defaults would have culled opposite faces from the same mesh.
     if (impl->pipelineBound)
     {
         [activeEncoder setFrontFacingWinding:toMetalWinding(pipeline.frontFace())];
         [activeEncoder setCullMode:toMetalCullMode(pipeline.cullMode())];
 
-        // Encoder state for the same reason, and set to zero by a pipeline
-        // without one so a biased shadow caster lends nothing to what follows.
         const auto bias = pipeline.depthBias();
         [activeEncoder setDepthBias:bias.constant
                          slopeScale:bias.slopeScale
@@ -262,8 +238,6 @@ void RenderPass::setVertexBuffer(const BufferRange& range, int index)
     auto activeEncoder = impl->encoder.get();
     auto metalBuffer = metalBufferOf(range);
 
-    // The offset is the range's whole contribution: Metal reads vertex zero
-    // at buffer + offset, which is exactly what a slice of an arena is.
     if (activeEncoder != nil && metalBuffer != nil)
         [activeEncoder setVertexBuffer:metalBuffer
                                 offset:(NSUInteger) range.offset
@@ -297,10 +271,6 @@ void bindStageTexture(NSObject<MTLRenderCommandEncoder>* encoder,
     [encoder setFragmentSamplerState:metalSampler atIndex:index];
 }
 
-// The resolve on a multisampled target and the attachment itself on a
-// single-sampled one. A depth2d_ms is not what the shader declared and Metal
-// will not bind one to a depth2d, which is why a multisampled target carries a
-// single-sampled twin at all - see TextureDescriptor::sampleCount.
 id<MTLTexture> sampleableDepthOf(const Texture& renderTarget)
 {
     auto resolved =
@@ -327,9 +297,6 @@ id<MTLTexture> depthSliceOf(const Texture& renderTarget, int slice)
 }
 } // namespace
 
-// The state for the sampling the shader declared, not one the texture carries -
-// that is what keeps this backend agreeing with D3D12, where the declaration is
-// the only thing that can pick a sampler for a codegen shader.
 void RenderPass::setFragmentTexture(const Texture& texture,
                                     int slot,
                                     TextureSampling sampling)
@@ -352,9 +319,6 @@ void RenderPass::setFragmentTexture(const Texture& texture,
                      sampler.nativeSampler());
 }
 
-// A depth texture goes on a texture index like any other; what makes it a
-// depth2d rather than a texture2d is the declaration the shader was compiled
-// with.
 void RenderPass::setFragmentDepthTexture(const Texture& renderTarget,
                                          int slot,
                                          TextureSampling sampling)
@@ -539,8 +503,6 @@ id<MTLAccelerationStructure>
     return (__bridge id<MTLAccelerationStructure>) structure.nativeStructure();
 }
 
-// The bottom-level structures a top level reaches through its instances,
-// which Metal cannot see the stage read: each marked resident for the stage.
 void useBottomLevels(NSObject<MTLRenderCommandEncoder>* encoder,
                      const TopLevelAccelerationStructure& structure,
                      ShaderStage stage)
@@ -568,8 +530,6 @@ void useBottomLevels(NSObject<MTLRenderCommandEncoder>* encoder,
     }
 }
 
-// At the buffer index a storage buffer at slot takes in that stage, as
-// setVertexStorageBuffer and setFragmentStorageBuffer bind.
 void bindStageStructure(NSObject<MTLRenderCommandEncoder>* encoder,
                         const TopLevelAccelerationStructure& structure,
                         ShaderStage stage,
@@ -613,9 +573,6 @@ void RenderPass::setNativeFragmentAccelerationStructure(
 
 void RenderPass::setVertexBytes(const void* data, int bytes, int slot)
 {
-    // Uniforms live at buffer(uniformBase + slot) so multi-slot vertex
-    // layouts (e.g. instancing with slots 0..N) never collide with the
-    // uniform bind. Matches ComputePass::uniformBase.
     if (auto activeEncoder = impl->encoder.get())
         [activeEncoder setVertexBytes:data
                                length:(NSUInteger) bytes
@@ -624,9 +581,6 @@ void RenderPass::setVertexBytes(const void* data, int bytes, int slot)
 
 void RenderPass::setFragmentBytes(const void* data, int bytes, int slot)
 {
-    // Same uniformBase mapping as the vertex stage, so one slot rule covers
-    // both; the generated fragment functions declare the block at
-    // buffer(uniformBase).
     if (auto activeEncoder = impl->encoder.get())
         [activeEncoder setFragmentBytes:data
                                  length:(NSUInteger) bytes
@@ -686,10 +640,6 @@ void RenderPass::drawIndexed(const BufferRange& indices,
     auto indexSize = format == IndexFormat::UInt16 ? (int) sizeof(std::uint16_t)
                                                    : (int) sizeof(std::uint32_t);
 
-    // The eight-argument selector rather than the five-argument one because
-    // only this form carries a base vertex; instanceCount:1 makes it the same
-    // draw the short form issues. The range's offset and firstIndex are the
-    // same thing to Metal - a byte offset into the buffer - so they add.
     [activeEncoder drawIndexedPrimitives:impl->primitiveType
                               indexCount:(NSUInteger) indexCount
                                indexType:indexType
@@ -821,10 +771,6 @@ void RenderPass::drawIndexedIndirectCount(const BufferRange&,
     traceIndirectCountUnsupported();
 }
 
-// A query is a mode set at an offset of the pass's visibility buffer: every
-// draw until the mode changes counts into those eight bytes. Disabled is set at
-// the same offset rather than at zero, since naming an offset is what makes
-// Metal write it - closing at zero would zero query 0 in every pass.
 void RenderPass::nativeBeginOcclusionQuery(int index, OcclusionMode mode)
 {
     if (auto activeEncoder = impl->encoder.get())
@@ -845,7 +791,6 @@ void RenderPass::nativeEndOcclusionQuery(int index, OcclusionMode)
 
 void RenderPass::resolveOcclusionQueries()
 {
-    // Nothing to record: the pass writes the buffer as it ends.
 }
 
 void RenderPass::end()
@@ -853,11 +798,8 @@ void RenderPass::end()
     if (impl->ended)
         return;
 
-    // Before endEncoding, so a batching renderer's queued draws still reach
-    // this encoder. See RenderPass::Participant.
     drainParticipants();
 
-    // After them, so a participant's draws inside an open query count.
     endOcclusionQuery();
 
     if (auto activeEncoder = impl->encoder.get())
