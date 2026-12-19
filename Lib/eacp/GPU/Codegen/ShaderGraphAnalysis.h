@@ -4,10 +4,6 @@
 
 namespace eacp::GPU::ShaderEmission
 {
-// Restarting is a counter increment: the staleness walk runs per statement,
-// and clearing a graph-sized buffer each time hangs large shaders. A node can
-// also be marked, which the staleness walk uses to remember a stale answer
-// until the next restart.
 struct VisitSet
 {
     explicit VisitSet(int nodeCount)
@@ -37,8 +33,6 @@ struct VisitSet
 
 bool isLocalWanted(ExprKind kind);
 
-// dfdx, dfdy and fwidth; and anything taking the fragment's derivatives,
-// those three and the samples whose level is derived from them.
 bool isDerivativeCall(const Expr& expr);
 bool takesDerivedLevel(const ShaderGraph& graph, const Expr& expr);
 
@@ -79,8 +73,7 @@ void collectCalledBufferWrites(const ShaderGraph& graph,
                                int function,
                                Vector<char>& written);
 
-// The answers are remembered in `seen` until it restarts, so several nodes can
-// be asked about under one restart for the cost of one walk of the graph.
+// Answers are remembered in `seen` until it restarts.
 struct StalenessQuery
 {
     bool doesReadStaleValue(int node);
@@ -97,9 +90,7 @@ struct StalenessQuery
     VisitSet& seen;
 };
 
-// One entry per variable slot: whether any expression, statement or stage
-// output reads it. A variable nothing reads is neither declared nor written,
-// an atomic's result included: Metal warns of an unused variable.
+// One entry per variable slot.
 Vector<char> collectReadVariables(const ShaderGraph& graph);
 
 enum class LoopConditions
