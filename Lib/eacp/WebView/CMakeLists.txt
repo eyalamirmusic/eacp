@@ -46,6 +46,11 @@ if (LINUX)
                 PUBLIC eacp-webkit-protocol
                 PRIVATE eacp-webkitgtk)
 
+        res_embed_add(eacp-webkit-engine-gtk
+                FILES     WebView/Resources/hide-frame-message-handlers.js
+                NAMESPACE EacpWebKitEngine
+                CATEGORY  EacpWebKitEngine)
+
         set_default_target_setting(eacp-webkit-engine-gtk)
         add_ide_sources(eacp-webkit-engine-gtk)
 
@@ -89,6 +94,8 @@ res_embed_add(eacp-webview
         FILES     WebView/Resources/window-drag.js
                   WebView/Resources/window-controls.js
                   WebView/Resources/key-events.js
+                  WebView/Resources/offscreen-animation.js
+                  WebView/Resources/call-js.js
         NAMESPACE EacpWebView
         CATEGORY  EacpWebView)
 
@@ -105,6 +112,10 @@ if (APPLE)
                 WebView/WebViewPlatform-iOS.mm)
         target_link_libraries(eacp-webview PRIVATE
                 "-framework UIKit")
+        res_embed_add(eacp-webview
+                FILES     WebView/Resources/set-zoom.js
+                NAMESPACE EacpWebViewIOS
+                CATEGORY  EacpWebView)
     else ()
         target_sources(eacp-webview PRIVATE
                 WebView/Snapshot-macOS.mm
@@ -122,6 +133,11 @@ elseif (WIN32)
     target_link_libraries(eacp-webview PRIVATE
             WebView2::WebView2
             shlwapi)
+
+    res_embed_add(eacp-webview
+            FILES     WebView/Resources/message-handler.js
+            NAMESPACE EacpWebViewWindows
+            CATEGORY  EacpWebView)
 elseif (LINUX AND EACP_LINUX_WEBVIEW STREQUAL "gtk")
     target_sources(eacp-webview PRIVATE
             WebView/GtkBackend-Linux.cpp
@@ -152,6 +168,11 @@ elseif (LINUX)
 
     target_compile_definitions(eacp-webview PRIVATE EACP_WEBKIT_WPE=1)
 
+    res_embed_add(eacp-webview
+            FILES     WebView/Resources/hide-frame-message-handlers.js
+            NAMESPACE EacpWebKitEngine
+            CATEGORY  EacpWebKitEngine)
+
     set_source_files_properties(${eacp_webview_gobject_sources}
             PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 endif ()
@@ -166,6 +187,15 @@ if (NOT CMAKE_CROSSCOMPILING)
             Codegen/Register.cpp)
     target_link_libraries(eacp-webview-codegen PUBLIC Miro)
     target_include_directories(eacp-webview-codegen PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../)
+    res_embed_add(eacp-webview-codegen
+            FILES     Codegen/Templates/hooks-header.ts
+                      Codegen/Templates/hooks-empty.ts
+                      Codegen/Templates/hooks-imports.ts
+                      Codegen/Templates/keyed-store.ts
+                      Codegen/Templates/bridge-store.ts
+                      Codegen/Templates/native-event.ts
+            NAMESPACE EacpWebViewCodegen
+            CATEGORY  EacpWebViewCodegen)
     set_default_target_setting(eacp-webview-codegen)
 endif ()
 

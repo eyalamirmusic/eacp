@@ -2,8 +2,6 @@
 
 #include <eacp/Graphics/Input/WebGamepad-Web.h>
 
-#include <emscripten/emscripten.h>
-
 #include <algorithm>
 #include <functional>
 #include <string_view>
@@ -16,44 +14,17 @@
 using namespace nano;
 using namespace eacp::Graphics;
 
-// clang-format off
-EM_JS_DEPS(gameInputWebTests, "$UTF8ToString");
-
-EM_JS(void, gameInputWebInstallFakePads, (), {
-    globalThis.eacpFakeGamepads = [];
-    if (typeof navigator === 'undefined')
-        globalThis.navigator = {};
-    navigator.getGamepads = () => globalThis.eacpFakeGamepads;
-});
-
-EM_JS(void, gameInputWebRemoveFakePads, (), {
-    delete navigator.getGamepads;
-    delete globalThis.eacpFakeGamepads;
-});
-
-EM_JS(void, gameInputWebPlugFakePad,
-      (int index, const char* name, const char* mapping), {
-    const buttons = [];
-    for (let i = 0; i < 17; ++i)
-        buttons.push({pressed: false, value: 0});
-    globalThis.eacpFakeGamepads[index] = {id: UTF8ToString(name),
-        mapping: UTF8ToString(mapping), index, connected: true, timestamp: 0,
-        axes: [0, 0, 0, 0], buttons};
-});
-
-EM_JS(void, gameInputWebUnplugFakePad, (int index), {
-    globalThis.eacpFakeGamepads[index] = null;
-});
-
-EM_JS(void, gameInputWebSetFakeButton, (int index, int button, bool pressed), {
-    globalThis.eacpFakeGamepads[index].buttons[button] =
-        {pressed: !!pressed, value: pressed ? 1 : 0};
-});
-
-EM_JS(void, gameInputWebSetFakeAxis, (int index, int axis, double value), {
-    globalThis.eacpFakeGamepads[index].axes[axis] = value;
-});
-// clang-format on
+extern "C"
+{
+    void eacp_test_game_input_install_fake_pads();
+    void eacp_test_game_input_remove_fake_pads();
+    void eacp_test_game_input_plug_fake_pad(int index,
+                                            const char* name,
+                                            const char* mapping);
+    void eacp_test_game_input_unplug_fake_pad(int index);
+    void eacp_test_game_input_set_fake_button(int index, int button, bool pressed);
+    void eacp_test_game_input_set_fake_axis(int index, int axis, double value);
+}
 
 namespace GameInputWebTests
 {
@@ -239,7 +210,7 @@ bool southPressedAgain(const GameInputFrame& frame)
 auto tFakePad =
     test("GameInputWeb/aPadTheBrowserListsComesAndGoesThroughTheSnapshot") = []
 {
-    gameInputWebInstallFakePads();
+    eacp_test_game_input_install_fake_pads();
 
     {
         auto window = Window {};
@@ -247,8 +218,8 @@ auto tFakePad =
         window.events.input.activationChanged(true);
         check(input.snapshot().gamepads().empty());
 
-        gameInputWebPlugFakePad(1, "79-11-USB Gamepad", "");
-        gameInputWebPlugFakePad(
+        eacp_test_game_input_plug_fake_pad(1, "79-11-USB Gamepad", "");
+        eacp_test_game_input_plug_fake_pad(
             0, "Wireless Controller (Vendor: 054c Product: 09cc)", "standard");
         check(
             padsReach(input, [](auto& frame) { return onlyPad(frame) != nullptr; }));
@@ -256,8 +227,8 @@ auto tFakePad =
         const auto firstId = onlyPad(input.snapshot())->id();
         check(onlyPad(input.snapshot())->family() == GamepadFamily::PlayStation);
 
-        gameInputWebSetFakeButton(0, 0, true);
-        gameInputWebSetFakeAxis(0, 1, -0.5);
+        eacp_test_game_input_set_fake_button(0, 0, true);
+        eacp_test_game_input_set_fake_axis(0, 1, -0.5);
         check(padsReach(input, southHeldAndLeftStickUp));
 
         window.events.input.activationChanged(false);
@@ -266,11 +237,12 @@ auto tFakePad =
         window.events.input.activationChanged(true);
         check(southPressedAgain(input.snapshot()));
 
-        gameInputWebUnplugFakePad(0);
+        eacp_test_game_input_unplug_fake_pad(0);
         check(
             padsReach(input, [](auto& frame) { return frame.gamepads().empty(); }));
 
-        gameInputWebPlugFakePad(0, "Xbox Wireless Controller", "standard");
+        eacp_test_game_input_plug_fake_pad(
+            0, "Xbox Wireless Controller", "standard");
         check(padsReach(input,
                         [&](auto& frame)
                         {
@@ -280,6 +252,6 @@ auto tFakePad =
                         }));
     }
 
-    gameInputWebRemoveFakePads();
+    eacp_test_game_input_remove_fake_pads();
 };
 } // namespace GameInputWebTests

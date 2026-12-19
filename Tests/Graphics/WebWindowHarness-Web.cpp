@@ -3,8 +3,6 @@
 #include <eacp/Graphics/Graphics.h>
 #include <eacp/Graphics/View/View-Linux.h>
 
-#include <emscripten/emscripten.h>
-
 #include <cmath>
 #include <optional>
 
@@ -27,133 +25,43 @@ extern "C" void eacp_web_view_canvas_place_above(int id,
                                                  const char* selector,
                                                  const char* sibling);
 
+extern "C"
+{
+    int eacp_test_window_has_dom();
+    double eacp_test_window_device_pixel_ratio();
+    int eacp_test_window_canvas_attribute(const char* selector, int which);
+    int eacp_test_window_canvas_cursor_is(const char* selector, const char* cursor);
+    int eacp_test_window_canvas_exists(const char* selector);
+    double eacp_test_window_offset_from(const char* selector,
+                                        const char* windowSelector,
+                                        int which);
+    int eacp_test_window_is_above(const char* upper, const char* lower);
+    int eacp_test_window_pointer_reaches_window(const char* windowSelector,
+                                                double x,
+                                                double y);
+    void eacp_test_window_pointer_from(const char* selector,
+                                       const char* type,
+                                       double x,
+                                       double y,
+                                       int button,
+                                       int buttons,
+                                       int pointerId,
+                                       int touch,
+                                       int primary);
+    void eacp_test_window_take_away_press(const char* selector, int which);
+    void eacp_test_window_wheel(
+        const char* selector, double x, double y, double deltaY, int deltaMode);
+    int eacp_test_window_key(const char* selector,
+                             const char* type,
+                             const char* code,
+                             const char* key,
+                             int shift);
+    int eacp_test_window_paste_key(const char* selector, const char* type);
+    int eacp_test_window_paste(const char* selector, const char* text);
+}
+
 namespace
 {
-// clang-format off
-EM_JS(int, harnessHasDom, (), {
-    return typeof document !== 'undefined' ? 1 : 0;
-});
-
-EM_JS(double, harnessDevicePixelRatio, (), {
-    return typeof devicePixelRatio === 'number' ? devicePixelRatio : 1;
-});
-
-EM_JS(int, harnessCanvasAttribute, (const char* selector, int which), {
-    const canvas = document.querySelector(UTF8ToString(selector));
-    if (!(canvas instanceof HTMLCanvasElement)) return -1;
-    switch (which) {
-        case 0: return canvas.width;
-        case 1: return canvas.height;
-        case 2: return parseInt(canvas.style.width);
-        case 3: return parseInt(canvas.style.height);
-        case 4: return canvas.style.display === 'none' ? 0 : 1;
-        default: return -1;
-    }
-});
-
-EM_JS(int, harnessCanvasCursorIs, (const char* selector, const char* cursor), {
-    const canvas = document.querySelector(UTF8ToString(selector));
-    return canvas && canvas.style.cursor === UTF8ToString(cursor) ? 1 : 0;
-});
-
-EM_JS(int, harnessCanvasExists, (const char* selector), {
-    return document.querySelector(UTF8ToString(selector)) ? 1 : 0;
-});
-
-// Where a view canvas sits on screen, from the window canvas's top-left, in CSS
-// pixels: which 0 is x, 1 is y. NaN when either is missing.
-EM_JS(double, harnessOffsetFrom, (const char* selector, const char* window,
-                                  int which), {
-    const view = document.querySelector(UTF8ToString(selector));
-    const canvas = document.querySelector(UTF8ToString(window));
-    if (!view || !canvas) return NaN;
-    const a = view.getBoundingClientRect();
-    const b = canvas.getBoundingClientRect();
-    return which === 0 ? a.left - b.left - canvas.clientLeft
-                       : a.top - b.top - canvas.clientTop;
-});
-
-// Whether `upper` paints over `lower`: both positioned alike, so later in the
-// document.
-EM_JS(int, harnessIsAbove, (const char* upper, const char* lower), {
-    const a = document.querySelector(UTF8ToString(upper));
-    const b = document.querySelector(UTF8ToString(lower));
-    return a && b && (b.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING)
-        ? 1 : 0;
-});
-
-// What the pointer would hit at a point on the window canvas: 1 when it is the
-// window canvas, whatever view canvas lies over it. The canvas comes after the
-// page's output, so it is scrolled into view first.
-EM_JS(int, harnessPointerReachesWindow, (const char* window, double x, double y), {
-    const canvas = document.querySelector(UTF8ToString(window));
-    canvas.scrollIntoView({block: 'start', inline: 'start'});
-    const rect = canvas.getBoundingClientRect();
-    return document.elementFromPoint(rect.left + x, rect.top + y) === canvas ? 1 : 0;
-});
-
-EM_JS(void, harnessPointerFrom, (const char* selector, const char* type,
-                                 double x, double y, int button, int buttons,
-                                 int pointerId, int touch, int primary), {
-    const canvas = document.querySelector(UTF8ToString(selector));
-    const rect = canvas.getBoundingClientRect();
-    canvas.dispatchEvent(new PointerEvent(UTF8ToString(type), {
-        bubbles: true, cancelable: true, pointerId,
-        pointerType: touch ? 'touch' : 'mouse', isPrimary: primary !== 0,
-        clientX: rect.left + x, clientY: rect.top + y, button, buttons}));
-});
-
-// which: 0 the canvas loses focus, 1 the page's window does, 2 the canvas
-// loses pointer 1's capture.
-EM_JS(void, harnessTakeAwayPress, (const char* selector, int which), {
-    const canvas = document.querySelector(UTF8ToString(selector));
-    if (which === 0)
-        canvas.dispatchEvent(new FocusEvent('blur'));
-    else if (which === 1)
-        window.dispatchEvent(new FocusEvent('blur'));
-    else
-        canvas.dispatchEvent(new PointerEvent('lostpointercapture', {
-            pointerId: 1, pointerType: 'mouse', isPrimary: true}));
-});
-
-EM_JS(void, harnessWheel, (const char* selector, double x, double y,
-                           double deltaY, int deltaMode), {
-    const canvas = document.querySelector(UTF8ToString(selector));
-    const rect = canvas.getBoundingClientRect();
-    canvas.dispatchEvent(new WheelEvent('wheel', {
-        bubbles: true, cancelable: true, clientX: rect.left + x,
-        clientY: rect.top + y, deltaY, deltaMode}));
-});
-
-EM_JS(int, harnessKey, (const char* selector, const char* type, const char* code,
-                        const char* key, int shift), {
-    const canvas = document.querySelector(UTF8ToString(selector));
-    const event = new KeyboardEvent(UTF8ToString(type), {
-        bubbles: true, cancelable: true, code: UTF8ToString(code),
-        key: UTF8ToString(key), shiftKey: shift !== 0});
-    canvas.dispatchEvent(event);
-    return event.defaultPrevented ? 1 : 0;
-});
-
-EM_JS(int, harnessPasteKey, (const char* selector, const char* type), {
-    const canvas = document.querySelector(UTF8ToString(selector));
-    const event = new KeyboardEvent(UTF8ToString(type), {
-        bubbles: true, cancelable: true, code: 'KeyV', key: 'v', ctrlKey: true});
-    canvas.dispatchEvent(event);
-    return event.defaultPrevented ? 1 : 0;
-});
-
-// The paste event a browser fires as Ctrl+V's default, carrying text.
-EM_JS(int, harnessPaste, (const char* selector, const char* text), {
-    const canvas = document.querySelector(UTF8ToString(selector));
-    const data = new DataTransfer();
-    data.setData('text/plain', UTF8ToString(text));
-    const event = new ClipboardEvent('paste', {
-        bubbles: true, cancelable: true, clipboardData: data});
-    canvas.dispatchEvent(event);
-    return event.defaultPrevented ? 1 : 0;
-});
-// clang-format on
 
 // The mouse: pointer 1, and primary, as a browser's mouse always is.
 void harnessPointer(const char* selector,
@@ -163,7 +71,7 @@ void harnessPointer(const char* selector,
                     int button,
                     int buttons)
 {
-    harnessPointerFrom(selector, type, x, y, button, buttons, 1, 0, 1);
+    eacp_test_window_pointer_from(selector, type, x, y, button, buttons, 1, 0, 1);
 }
 
 void harnessTouch(const char* selector,
@@ -174,7 +82,7 @@ void harnessTouch(const char* selector,
                   bool primary,
                   bool down)
 {
-    harnessPointerFrom(
+    eacp_test_window_pointer_from(
         selector, type, x, y, 0, down ? 1 : 0, pointerId, 1, primary ? 1 : 0);
 }
 
@@ -287,7 +195,7 @@ struct WebWindowHarness
 
         requestViewSurface(second).onAvailable = [this] { surfaceAvailable(); };
 
-        if (harnessHasDom() != 0)
+        if (eacp_test_window_has_dom() != 0)
             checkCanvas();
         else
             checkHeadless();
@@ -322,7 +230,7 @@ struct WebWindowHarness
     void checkCanvas()
     {
         selector = static_cast<const char*>(window.getHandle());
-        auto scale = harnessDevicePixelRatio();
+        auto scale = eacp_test_window_device_pixel_ratio();
 
         check(selector != nullptr, "the window has a canvas");
 
@@ -427,7 +335,7 @@ struct WebWindowHarness
         if (which == 3)
             harnessPointer(selector, "pointerenter", 60, 65, 0, 0);
         else
-            harnessTakeAwayPress(selector, which);
+            eacp_test_window_take_away_press(selector, which);
 
         auto up = view.last(MouseEventType::Up);
         auto expectedX = which == 3 ? 60.f : 30.f;
@@ -525,7 +433,7 @@ struct WebWindowHarness
     // told of the scale after it is gone.
     void checkScaleChangeClosingAWindow()
     {
-        auto scale = harnessDevicePixelRatio();
+        auto scale = eacp_test_window_device_pixel_ratio();
 
         auto firstView = ScaleView {};
         auto secondView = ScaleView {};
@@ -547,12 +455,12 @@ struct WebWindowHarness
 
     void checkWheel()
     {
-        harnessWheel(selector, 30, 30, 100, 0);
+        eacp_test_window_wheel(selector, 30, 30, 100, 0);
         auto wheel = view.last(MouseEventType::Wheel);
         check(wheel && wheel->preciseScrolling && wheel->delta.y == -100.f,
               "a pixel wheel is precise points, positive towards the start");
 
-        harnessWheel(selector, 30, 30, 3, 1);
+        eacp_test_window_wheel(selector, 30, 30, 3, 1);
         wheel = view.last(MouseEventType::Wheel);
         check(wheel && !wheel->preciseScrolling && wheel->delta.y == -3.f,
               "a line wheel is notches");
@@ -560,7 +468,7 @@ struct WebWindowHarness
 
     void checkKeys()
     {
-        auto kept = harnessKey(selector, "keydown", "KeyA", "A", 1);
+        auto kept = eacp_test_window_key(selector, "keydown", "KeyA", "A", 1);
         check(!view.keys.empty() && view.keys.back().keyCode == KeyCode::A,
               "a key reaches the view with its KeyCode");
         check(!view.keys.empty() && view.keys.back().characters == "A",
@@ -569,7 +477,7 @@ struct WebWindowHarness
         check(Keyboard::isKeyPressed(KeyCode::A) && Keyboard::isShiftPressed(),
               "the polled state holds the key while it is down");
 
-        kept = harnessKey(selector, "keyup", "KeyA", "A", 1);
+        kept = eacp_test_window_key(selector, "keyup", "KeyA", "A", 1);
         check(kept == 0, "a key the view passed on is left to the page");
         check(!Keyboard::isKeyPressed(KeyCode::A),
               "the polled state lets go on release");
@@ -584,22 +492,22 @@ struct WebWindowHarness
         check(Clipboard::getText() == "copied in the app" && Clipboard::hasText(),
               "a copy reads back at once");
 
-        auto kept = harnessPasteKey(selector, "keydown");
+        auto kept = eacp_test_window_paste_key(selector, "keydown");
         check(view.pasteKeys == 0 && kept == 0,
               "Ctrl+V waits for its paste event, its default left to the page");
 
-        auto taken = harnessPaste(selector, "pasted from the page");
+        auto taken = eacp_test_window_paste(selector, "pasted from the page");
         check(view.pasteKeys == 1, "the paste event lets the key in");
         check(view.clipboardAtPasteKey == "pasted from the page",
               "the key finds the pasted text on the clipboard");
         check(taken == 1, "the window takes the paste");
-        harnessPasteKey(selector, "keyup");
+        eacp_test_window_paste_key(selector, "keyup");
 
-        harnessPaste(selector, "pasted with no key");
+        eacp_test_window_paste(selector, "pasted with no key");
         check(Clipboard::getText() == "pasted with no key" && view.pasteKeys == 1,
               "a paste with no key waiting fills the clipboard alone");
 
-        harnessPasteKey(selector, "keydown");
+        eacp_test_window_paste_key(selector, "keydown");
         check(view.pasteKeys == 1, "a Ctrl+V with no paste event waits a turn");
     }
 
@@ -608,7 +516,7 @@ struct WebWindowHarness
         check(view.pasteKeys == 2
                   && view.clipboardAtPasteKey == "pasted with no key",
               "a Ctrl+V with no paste event arrives a turn later");
-        harnessPasteKey(selector, "keyup");
+        eacp_test_window_paste_key(selector, "keyup");
     }
 
     // A window closed with the mouse held over it: its canvas's listeners go
@@ -639,7 +547,7 @@ struct WebWindowHarness
     // never had the keyboard leaves what another holds alone.
     void checkClosingWindowReleasesKeys()
     {
-        harnessKey(selector, "keydown", "KeyA", "a", 0);
+        eacp_test_window_key(selector, "keydown", "KeyA", "a", 0);
 
         auto bystanderView = RecordingView {};
         auto bystander =
@@ -648,14 +556,15 @@ struct WebWindowHarness
 
         check(Keyboard::isKeyPressed(KeyCode::A),
               "closing a window without the keyboard leaves keys held");
-        harnessKey(selector, "keyup", "KeyA", "a", 0);
+        eacp_test_window_key(selector, "keyup", "KeyA", "a", 0);
 
         auto otherView = RecordingView {};
         auto other =
             std::optional<Window> {std::in_place, otherView, harnessOptions()};
         auto otherSelector = canvasOf(*other);
 
-        harnessKey(otherSelector.c_str(), "keydown", "Escape", "Escape", 1);
+        eacp_test_window_key(
+            otherSelector.c_str(), "keydown", "Escape", "Escape", 1);
         check(Keyboard::isKeyPressed(KeyCode::Escape) && Keyboard::isShiftPressed(),
               "a key held in a second window is down");
         other.reset();
@@ -669,7 +578,7 @@ struct WebWindowHarness
     {
         view.setMouseCursor(MouseCursor::PointingHand);
         harnessPointer(selector, "pointermove", 60, 60, 0, 0);
-        check(harnessCanvasCursorIs(selector, "pointer") == 1,
+        check(eacp_test_window_canvas_cursor_is(selector, "pointer") == 1,
               "the view's cursor is the canvas's CSS cursor");
     }
 
@@ -716,12 +625,16 @@ struct WebWindowHarness
 
         return !canvas.empty() && record.pixelWidth == pixelWidth
                && record.pixelHeight == pixelHeight
-               && harnessCanvasAttribute(canvas.c_str(), 0) == pixelWidth
-               && harnessCanvasAttribute(canvas.c_str(), 1) == pixelHeight
-               && harnessCanvasAttribute(canvas.c_str(), 2) == (int) bounds.w
-               && harnessCanvasAttribute(canvas.c_str(), 3) == (int) bounds.h
-               && near(harnessOffsetFrom(canvas.c_str(), selector, 0), origin.x)
-               && near(harnessOffsetFrom(canvas.c_str(), selector, 1), origin.y);
+               && eacp_test_window_canvas_attribute(canvas.c_str(), 0) == pixelWidth
+               && eacp_test_window_canvas_attribute(canvas.c_str(), 1) == pixelHeight
+               && eacp_test_window_canvas_attribute(canvas.c_str(), 2)
+                      == (int) bounds.w
+               && eacp_test_window_canvas_attribute(canvas.c_str(), 3)
+                      == (int) bounds.h
+               && near(eacp_test_window_offset_from(canvas.c_str(), selector, 0),
+                       origin.x)
+               && near(eacp_test_window_offset_from(canvas.c_str(), selector, 1),
+                       origin.y);
     }
 
     void checkSurfaces()
@@ -738,18 +651,19 @@ struct WebWindowHarness
               "its surface is a canvas of its own, not the window's");
         check(!other.empty() && other != first,
               "two presenting views get two canvases");
-        check(harnessCanvasExists(first.c_str()) == 1
-                  && harnessCanvasExists(other.c_str()) == 1,
+        check(eacp_test_window_canvas_exists(first.c_str()) == 1
+                  && eacp_test_window_canvas_exists(other.c_str()) == 1,
               "both canvases are in the page");
         check(record.handle.window != 0, "its window id is not zero");
-        check(Maths::nearlyEqual(
-                  (double) record.scale, harnessDevicePixelRatio(), 0.001),
+        check(Maths::nearlyEqual((double) record.scale,
+                                 eacp_test_window_device_pixel_ratio(),
+                                 0.001),
               "its scale is devicePixelRatio");
         check(surfaceMatches(presenter, {30.f, 20.f}),
               "the first canvas is at its view's bounds, at devicePixelRatio");
         check(surfaceMatches(second, {160.f, 30.f}),
               "the second canvas is at its view's bounds, at devicePixelRatio");
-        check(harnessPointerReachesWindow(selector, 50, 40) == 1,
+        check(eacp_test_window_pointer_reaches_window(selector, 50, 40) == 1,
               "the pointer passes through a view canvas to the window's");
     }
 
@@ -772,21 +686,21 @@ struct WebWindowHarness
         auto other = surfaceOf(second);
         auto windowId = (int) requestViewSurface(presenter).handle.window;
 
-        check(harnessIsAbove(other.c_str(), first.c_str()) == 1,
+        check(eacp_test_window_is_above(other.c_str(), first.c_str()) == 1,
               "a newer canvas starts above the older");
 
         eacp_web_view_canvas_place_above(windowId, first.c_str(), other.c_str());
-        check(harnessIsAbove(first.c_str(), other.c_str()) == 1,
+        check(eacp_test_window_is_above(first.c_str(), other.c_str()) == 1,
               "placeAbove restacks a canvas above its sibling");
 
         group.setBounds({10.f, 10.f, 300.f, 180.f});
-        check(harnessIsAbove(first.c_str(), other.c_str()) == 1,
+        check(eacp_test_window_is_above(first.c_str(), other.c_str()) == 1,
               "the order holds through a move");
     }
 
     void checkScaleResizesSurfaces()
     {
-        auto scale = harnessDevicePixelRatio();
+        auto scale = eacp_test_window_device_pixel_ratio();
         auto resized = 0;
         requestViewSurface(presenter).onResized = [&] { ++resized; };
 
@@ -805,7 +719,8 @@ struct WebWindowHarness
 
     static bool inPage(const std::string& canvas)
     {
-        return !canvas.empty() && harnessCanvasExists(canvas.c_str()) == 1;
+        return !canvas.empty()
+               && eacp_test_window_canvas_exists(canvas.c_str()) == 1;
     }
 
     void checkHidingRemovesSurfaces()
@@ -852,7 +767,7 @@ struct WebWindowHarness
 
             auto copy = std::string(selector);
             closeWindow();
-            check(harnessCanvasExists(copy.c_str()) == 0,
+            check(eacp_test_window_canvas_exists(copy.c_str()) == 0,
                   "a window's own canvas goes with it");
         }
 
@@ -882,7 +797,7 @@ struct WebWindowHarness
 
     int canvasAttribute(int which) const
     {
-        return harnessCanvasAttribute(selector, which);
+        return eacp_test_window_canvas_attribute(selector, which);
     }
 
     void finish(const char* reason)

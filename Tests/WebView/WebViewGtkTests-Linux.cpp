@@ -249,11 +249,14 @@ WindowOptions windowSized(int width, int height)
     return {.title = windowTitle, .width = width, .height = height};
 }
 
-const std::string readyPage = R"HTML(<!doctype html><html><head><style>
+std::string readyPage()
+{
+    return R"HTML(<!doctype html><html><head><style>
   html,body{margin:0;height:100%;background:#2060c0}
-</style></head><body><input id="field"><script>
-  window.webkit.messageHandlers.ready.postMessage('ready');
-</script></body></html>)HTML";
+</style></head><body><input id="field">)HTML"
+           + scriptTag("page-probes.js") + scriptTag("key-forwarding.js")
+           + scriptTag("ready.js") + "</body></html>";
+}
 
 struct ShownPage
 {
@@ -272,7 +275,7 @@ struct ShownPage
             "ready", [this](const std::string&) { ready = true; });
         webView->onNavigationFailed = [this](const std::string& error)
         { failures.push_back(error); };
-        webView->loadHTML(readyPage);
+        webView->loadHTML(readyPage());
 
         window.setContentView(content);
         window.setVisible(true);
@@ -309,7 +312,7 @@ struct ShownPage
             settleTimeout);
     }
 
-    std::string innerSize() { return evaluate("innerWidth + 'x' + innerHeight"); }
+    std::string innerSize() { return evaluate("viewportSize()"); }
 
     std::string expectedSize() const
     {
@@ -394,7 +397,7 @@ auto tHelperCrash = test("WebViewGtk/aCrashedHelperFailsTheNavigation") = []
     auto answered = false;
     auto error = std::string {};
 
-    page.webView->evaluateJavaScript("1 + 1",
+    page.webView->evaluateJavaScript("viewportSize()",
                                      [&](const std::string&, const std::string& e)
                                      {
                                          error = e;
@@ -445,9 +448,8 @@ auto tUnhandledKeys = test("WebViewGtk/keysThePageLeavesComeBack") = []
     auto page = ShownPage {options};
     check(page.embedded(probe));
 
-    page.evaluate("window.addEventListener('keydown', function (e) {"
-                  "  if (e.key === 'a') e.preventDefault(); });"
-                  "document.getElementById('field').blur(); true");
+    page.evaluate("consumeKeyDown('a')");
+    page.evaluate("blurField()");
 
     auto unhandled = std::vector<KeyEvent> {};
     page.webView->onUnhandledKeyEvent = [&](const KeyEvent& event)
@@ -463,7 +465,7 @@ auto tUnhandledKeys = test("WebViewGtk/keysThePageLeavesComeBack") = []
             [&] { return WebView::focused() == page.webView.get(); }, settleTimeout),
         "the page never took the focus");
     check(Threads::runEventLoopUntil(
-              [&] { return page.evaluate("document.hasFocus()") == "true"; },
+              [&] { return page.evaluate("documentHasFocus()") == "true"; },
               settleTimeout),
           "the page's document never had the focus");
 
@@ -501,7 +503,7 @@ auto tMissingHelper = test("WebViewGtk/aMissingHelperFailsTheView") = []
     auto error = std::string {};
 
     Threads::runEventLoopFor(Time::MS {100});
-    webView.evaluateJavaScript("1",
+    webView.evaluateJavaScript("viewportSize()",
                                [&](const std::string&, const std::string& e)
                                {
                                    error = e;
@@ -528,7 +530,7 @@ auto tZoom = test("WebViewGtk/zoomScalesTheEmbeddedPage") = []
     check(page.webView->getZoom() == 2.0);
 
     auto zoomed = Threads::runEventLoopUntil(
-        [&] { return page.evaluate("innerWidth") == "160"; }, settleTimeout);
+        [&] { return page.evaluate("viewportWidth()") == "160"; }, settleTimeout);
     check(zoomed, "at zoom 2 the page is " + page.innerSize());
 };
 

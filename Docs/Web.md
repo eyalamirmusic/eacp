@@ -120,7 +120,7 @@ other executable but a `THREADS` one, harnesses included, is linked `-sSINGLE_FI
 `EACP_WEB_SINGLE_FILE` is on (the default): the wasm is embedded in the `.js`
 as UTF-8 text (Emscripten's binary encoding: Teapot's debug `.js` is 13%
 larger than its `.js` and `.wasm` were, where base64 would add a third), so
-the page loads one script and fetches nothing, and runs from a `file://`
+the page loads only its own scripts and fetches nothing, and runs from a `file://`
 URL. The script must then be read as UTF-8:
 the pages say `<meta charset="utf-8">`, which a classic script inherits, and
 `Launch.mjs` serves `.js` with `charset=utf-8`. `OFF` keeps the `.wasm` beside
@@ -212,16 +212,19 @@ settings written in at the end of the app's directory, when its links are
 made and so its `webgpu` and `console` flags can be read off them: a deferred
 call fills the `@EACP_WEB_PAGE_NAME@`, `@EACP_WEB_PAGE_DESCRIPTION@` (both
 HTML-escaped) and `@EACP_WEB_PAGE_CONFIG@` placeholders with
-`string(CONFIGURE ... @ONLY)`, which leaves JS's `${...}` alone, and writes
-the result with `file(GENERATE)` to `$<TARGET_FILE_DIR>`, so a multi-config
-generator gets one per configuration. The config is the JSON object `{name,
-page, script, description, webgpu, jspi, console, threads, singleFile,
-companion, arguments, demos}` (`singleFile` false for a `threads` app),
-its strings escaping `<`, `>`, `&` and `$` as `\u` escapes so nothing filled
-in can close the `<script>` or read as a generator expression; `script` and
-`page` are generator expressions added after the escaping. The template is a
-`CMAKE_CONFIGURE_DEPENDS`, so editing it reconfigures. One self-contained file,
-CSS inline, no bundler and no package; light and dark follow
+`string(CONFIGURE ... @ONLY)` and writes the result with `file(GENERATE)` to
+`$<TARGET_FILE_DIR>`, so a multi-config generator gets one per configuration.
+The config is the JSON object `{name, page, script, description, webgpu,
+jspi, console, threads, singleFile, companion, arguments, demos}`
+(`singleFile` false for a `threads` app), written into the page as data, a
+`<script type="application/json" id="eacp-config">`; its strings escape `<`,
+`>`, `&` and `$` as `\u` escapes so nothing filled in can close that element
+or read as a generator expression; `script` and `page` are generator
+expressions added after the escaping. The page holds no code of its own: it
+loads `eacp-app.js`, `CMake/Web/Host/app.js` written beside it once per output
+directory, which parses the config and runs the app. The template and the
+script are `CMAKE_CONFIGURE_DEPENDS`, so editing either reconfigures. CSS
+inline, no bundler and no package; light and dark follow
 `prefers-color-scheme`.
 
 The page shows the app's name, description and badges (WebGPU, JSPI,
@@ -269,13 +272,15 @@ of the top-level configure (`cmake_language(DEFER)` in `Web.cmake`) writes
 the manifest and the list page and adds two targets, neither part of `all`:
 
 - `web-gallery` builds every listed app and lays out `<build>/web/` as a site
-  that opens from `file://` or any static server as it is: `index.html`,
-  `apps.json`, and `<app>/<app>.html` with its `.js` (and `.wasm`, when not
-  single-file) for each app. Each entry of `apps.json` is the page's config
+  that opens from `file://` or any static server as it is: `index.html` with
+  its `eacp-index.js` (`Host/index.js`), `apps.json`, and `<app>/<app>.html`
+  with its `.js`, `eacp-app.js` (and `.wasm`, when not single-file) for each
+  app. Each entry of `apps.json` is the page's config
   object, `page` and `script` relative to the gallery and `companion` the
   script's file name, empty for none. `index.html` is `Host/index.html` with
-  the same manifest written into its `@EACP_WEB_GALLERY_MANIFEST@` the way an
-  app page gets its config, so it fetches nothing; it lists the apps as cards
+  the same manifest written into its `@EACP_WEB_GALLERY_MANIFEST@` (a
+  `<script type="application/json" id="eacp-manifest">`) the way an app page
+  gets its config, so it fetches nothing; it lists the apps as cards
   linking to `<page>?gallery=1`, a gallery executable (`Gallery` and
   `ConsoleGallery`, [Build.md](Build.md), "Example gallery") as one card per
   demo linking to `<page>?arg=--demo&arg=<demo>&gallery=1`, whose page then

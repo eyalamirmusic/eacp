@@ -12,6 +12,13 @@ if (EACP_HAS_CONTEXT)
             SOURCES LayeredViews/Main.cpp
             LINKS eacp-gpu eacp-webview
             DESCRIPTION "Platform primitives, a GPU view and a WebView layered in one window.")
+
+    eacp_demo_target(layered_views_target LayeredViews)
+    res_embed_add(${layered_views_target}
+            FILES     LayeredViews/Resources/page.html
+                      LayeredViews/Resources/page.js
+            NAMESPACE LayeredViewsPageResources
+            CATEGORY  LayeredViewsPage)
 endif ()
 
 # The live camera under the web view, so only where Camera builds.
@@ -21,6 +28,13 @@ if (EACP_HAS_CAPTURE)
             LINKS eacp-camera-view eacp-webview
             PLIST NSCameraUsageDescription "Demos use the camera to show live capture."
             DESCRIPTION "The live camera under a transparent WebView whose sliders drive it.")
+
+    eacp_demo_target(mixed_views_target MixedViews)
+    res_embed_add(${mixed_views_target}
+            FILES     MixedViews/Resources/page.html
+                      MixedViews/Resources/page.js
+            NAMESPACE MixedViewsPageResources
+            CATEGORY  MixedViewsPage)
 endif ()
 
 # The same lines of text in the system web view and in the component tier's

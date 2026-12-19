@@ -7,7 +7,6 @@
 #include <eacp/Core/Threads/EventLoop-Web.h>
 #include <eacp/Core/Utils/Logging.h>
 
-#include <emscripten/em_js.h>
 #include <emscripten/emscripten.h>
 
 #include <algorithm>
@@ -17,45 +16,15 @@
 #include <cstring>
 #include <memory>
 
-// clang-format off
-EM_JS(int, eacpWebGPUHasDevice, (), {
-    return Module["preinitializedWebGPUDevice"] ? 1 : 0;
-});
-
-EM_JS_DEPS(eacpWebGPUAdapterNameDeps, "$stringToNewUTF8");
-
-EM_JS(char*, eacpWebGPUAdapterName, (), {
-    return stringToNewUTF8(Module["eacpWebGPUAdapterName"] || "WebGPU");
-});
-
-extern "C"
-{
-    EMSCRIPTEN_KEEPALIVE void eacpWebGPUScopeAnswered(void* state, const char* error);
-}
+extern "C" int eacp_webgpu_has_device();
+extern "C" char* eacp_webgpu_adapter_name();
 
 // Pops the device's innermost error scope and hands its answer to
-// eacpWebGPUScopeAnswered on a later turn - null for none.
-EM_JS_DEPS(eacpWebGPUScopes, "$callUserCallback,$stackSave,$stackRestore,$stringToUTF8OnStack");
+// eacp_webgpu_scope_answered on a later turn - null for none.
+extern "C" void eacp_webgpu_pop_scope_later(void* state);
 
-EM_JS(void, eacpWebGPUPopScopeLater, (void* state), {
-    var answer = function(message) {
-        callUserCallback(function() {
-            if (message === null) {
-                _eacpWebGPUScopeAnswered(state, 0);
-                return;
-            }
-            var sp = stackSave();
-            _eacpWebGPUScopeAnswered(state, stringToUTF8OnStack(message));
-            stackRestore(sp);
-        });
-    };
-    Module["preinitializedWebGPUDevice"]["popErrorScope"]().then(
-        function(error) { answer(error ? String(error["message"]) : null); },
-        function(failure) { answer(String(failure)); });
-});
-// clang-format on
-
-void eacpWebGPUScopeAnswered(void* state, const char* error)
+extern "C" EMSCRIPTEN_KEEPALIVE void eacp_webgpu_scope_answered(void* state,
+                                                                const char* error)
 {
     using eacp::GPU::WebGPURefusal;
 
@@ -940,7 +909,7 @@ const WebGPUBindingLayout&
 
 WebGPUContext::WebGPUContext()
 {
-    if (eacpWebGPUHasDevice() == 0)
+    if (eacp_webgpu_has_device() == 0)
         return;
 
     device = wgpu::Device::Acquire(emscripten_webgpu_get_device());
@@ -951,7 +920,7 @@ WebGPUContext::WebGPUContext()
     queue = device.GetQueue();
     device.GetLimits(&limits);
 
-    auto* name = eacpWebGPUAdapterName();
+    auto* name = eacp_webgpu_adapter_name();
     adapterName = name != nullptr ? name : "WebGPU";
     std::free(name);
 }
@@ -1443,7 +1412,7 @@ bool WebGPUContext::succeeds(const std::function<void()>& block,
 
     if (!webgpuCanWait())
     {
-        eacpWebGPUPopScopeLater(new std::shared_ptr<WebGPURefusal>(
+        eacp_webgpu_pop_scope_later(new std::shared_ptr<WebGPURefusal>(
             refusal != nullptr
                 ? refusal
                 : std::make_shared<WebGPURefusal>(WebGPURefusal {"an object"})));

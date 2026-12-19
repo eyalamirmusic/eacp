@@ -14,7 +14,9 @@ namespace
 // One button per role, a glyph child inside one of them (the custom property
 // inherits, so a click landing on the glyph still resolves), and an unmarked
 // sibling. `ready` gates queries until document-start injection has run.
-const std::string windowControlPageHtml = R"HTML(
+std::string windowControlPageHtml()
+{
+    return R"HTML(
 <!doctype html>
 <html>
 
@@ -31,11 +33,9 @@ const std::string windowControlPageHtml = R"HTML(
   <button id="max"><span id="glyph">x</span></button>
   <button id="close"></button>
   <div id="outside">body</div>
-  <script>window.webkit.messageHandlers.ready.postMessage('ready');</script>
-</body>
-
-</html>
-)HTML";
+)HTML" + scriptTag("page-probes.js")
+           + scriptTag("ready.js") + "</body></html>";
+}
 
 struct WindowControlFixture
 {
@@ -45,14 +45,12 @@ struct WindowControlFixture
     WindowControlFixture()
     {
         window.setContentView(webView);
-        loadUntilReady(webView, windowControlPageHtml);
+        loadUntilReady(webView, windowControlPageHtml());
     }
 
     std::string buttonOf(const std::string& selector)
     {
-        return evaluate(webView,
-                        "window.__eacpResolveWindowButton(document.querySelector('"
-                            + selector + "'))");
+        return evaluate(webView, "windowButtonOf('" + selector + "')");
     }
 };
 } // namespace
@@ -81,8 +79,7 @@ auto tUnmarkedIsEmpty = test("WindowControl/unmarkedElementIsEmpty") = []
 auto tPlatformAttribute = test("WindowControl/platformAttributeMirrorsNative") = []
 {
     auto fix = WindowControlFixture {};
-    auto attribute = evaluate(
-        fix.webView, "document.documentElement.getAttribute('data-eacp-platform')");
+    auto attribute = evaluate(fix.webView, "platformAttribute()");
     check(attribute
           == (Platform::isWindows() ? "windows"
               : Platform::isLinux() ? "linux"
@@ -95,13 +92,7 @@ auto tMaximizedAttribute = test("WindowControl/maximizedAttributeTracksNative") 
     // keys its restore glyph off the resulting <html> attribute.
     auto fix = WindowControlFixture {};
 
-    auto hasAttribute = [&fix]
-    {
-        return evaluate(
-            fix.webView,
-            "document.documentElement.hasAttribute('data-eacp-maximized')"
-            " ? 'yes' : 'no'");
-    };
+    auto hasAttribute = [&fix] { return evaluate(fix.webView, "maximizedMark()"); };
 
     check(hasAttribute() == "no");
 

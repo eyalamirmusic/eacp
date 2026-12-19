@@ -18,11 +18,11 @@ constexpr auto customUserAgent =
 // Reports its user agent, and keeps a marker that only survives while this
 // document does — which is how the popup tests tell a navigation from a
 // no-op.
-const std::string reportingPage = R"HTML(<!doctype html><html><body><script>
-  window.marker = 'alive';
-  window.openPopup = function () { window.open('about:blank', '_blank'); };
-  window.webkit.messageHandlers.ua.postMessage(navigator.userAgent);
-</script></body></html>)HTML";
+std::string reportingPage()
+{
+    return "<!doctype html><html><body>" + scriptTag("user-agent-page.js")
+           + "</body></html>";
+}
 
 struct UserAgentFixture
 {
@@ -56,7 +56,7 @@ struct UserAgentFixture
                 initialNavigationDone = true;
         };
 
-        webView.loadHTML(reportingPage);
+        webView.loadHTML(reportingPage());
         check(Threads::runEventLoopUntil([this]
                                          { return loaded && initialNavigationDone; },
                                          firstNavigationTimeout));
@@ -64,7 +64,18 @@ struct UserAgentFixture
         watching = true;
     }
 
-    std::string readMarker() { return evaluate(webView, "String(window.marker)"); }
+    // "undefined" once the document has been replaced, taking markerText with it.
+    std::string readMarker()
+    {
+        try
+        {
+            return evaluate(webView, "markerText()");
+        }
+        catch (const Threads::AsyncError&)
+        {
+            return "undefined";
+        }
+    }
 
     WebView webView;
     Window window {};

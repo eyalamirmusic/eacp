@@ -14,6 +14,7 @@ target_sources(eacp-gallery PRIVATE
         ParentConsole.h
         Recordings.cpp
         Recordings.h
+        WebPage.h
         WindowSystem.h)
 
 if (WIN32)

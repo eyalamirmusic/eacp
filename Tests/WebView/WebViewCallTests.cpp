@@ -16,20 +16,11 @@ namespace
 // only calls once window.eacp.expose has run. `echoAsync` returns a
 // Promise that settles on a later tick — the case that plain
 // evaluateJavaScript could never await.
-const std::string callPageHtml = R"HTML(<!doctype html><html><body><script>
-  window.eacp.expose('echo', function (p) {
-    return { text: p.text + '!' };
-  });
-  window.eacp.expose('echoAsync', function (p) {
-    return new Promise(function (resolve) {
-      setTimeout(function () { resolve({ text: p.text + '-async' }); }, 10);
-    });
-  });
-  window.eacp.expose('boom', function () {
-    throw new Error('kaboom');
-  });
-  window.webkit.messageHandlers.ready.postMessage('ready');
-</script></body></html>)HTML";
+std::string callPageHtml()
+{
+    return "<!doctype html><html><body>" + scriptTag("call-page.js")
+           + "</body></html>";
+}
 
 struct CallView
 {
@@ -48,7 +39,7 @@ struct CallView
     void loadCallPage()
     {
         auto expected = pagesReady + 1;
-        webView.loadHTML(callPageHtml);
+        webView.loadHTML(callPageHtml());
 
         check(Threads::runEventLoopUntil([&] { return pagesReady >= expected; },
                                          firstNavigationTimeout),

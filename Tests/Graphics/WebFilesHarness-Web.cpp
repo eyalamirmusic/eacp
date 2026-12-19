@@ -3,8 +3,6 @@
 #include <eacp/Core/Utils/Files.h>
 #include <eacp/Graphics/Graphics.h>
 
-#include <emscripten/emscripten.h>
-
 #include <algorithm>
 #include <memory>
 #include <optional>
@@ -21,90 +19,26 @@
 using namespace eacp;
 using namespace eacp::Graphics;
 
+extern "C"
+{
+    int eacp_test_files_has_dom();
+    void eacp_test_files_pin_canvas(const char* selector);
+    int eacp_test_files_drag(const char* selector,
+                             const char* type,
+                             double x,
+                             double y,
+                             const char* names,
+                             const char* types,
+                             const char* contents);
+    void eacp_test_files_stub_picker(int refuse);
+    int eacp_test_files_picker_is(const char* accept, int multiple);
+    void eacp_test_files_pick(const char* names, const char* contents);
+    void eacp_test_files_cancel_pick();
+    int eacp_test_files_file_inputs();
+}
+
 namespace
 {
-// clang-format off
-EM_JS(int, filesHarnessHasDom, (), {
-    return typeof document !== 'undefined' ? 1 : 0;
-});
-
-// A DataTransfer holding one File per line of `names` or of `types`, whichever
-// has more, each with the matching line of the other and of `contents`.
-EM_JS(void, filesHarnessInstallHelpers, (), {
-    globalThis.filesHarnessData = (names, types, contents) => {
-        const data = new DataTransfer();
-        const nameList = names.split('\n');
-        const typeList = types.split('\n');
-        const contentList = contents.split('\n');
-        const count = Math.max(nameList.length, typeList.length);
-        for (let index = 0; index < count; ++index)
-            data.items.add(new File([contentList[index] || ""], nameList[index] || "",
-                                    {type: typeList[index] || ""}));
-        return data;
-    };
-    globalThis.filesHarnessPickers = [];
-});
-
-// The canvas held at the viewport's top-left, so the page's output growing
-// above it cannot move it between an event's position and its handling.
-EM_JS(void, filesHarnessPinCanvas, (const char* selector), {
-    const holder = document.querySelector(UTF8ToString(selector)).parentElement;
-    holder.style.position = 'fixed';
-    holder.style.left = '0px';
-    holder.style.top = '0px';
-});
-
-// A drag event of `type` at (x, y) on the canvas: 0 when its default was left
-// alone, 1 when it was prevented with no drop allowed, 2 when it was prevented
-// and the drop is a copy. Chrome keeps no dropEffect on a DataTransfer outside
-// a real drag, so the event's carries an own property the handler sets.
-EM_JS(int, filesHarnessDrag, (const char* selector, const char* type, double x,
-                              double y, const char* names, const char* types,
-                              const char* contents), {
-    const canvas = document.querySelector(UTF8ToString(selector));
-    const rect = canvas.getBoundingClientRect();
-    const data = filesHarnessData(UTF8ToString(names), UTF8ToString(types),
-                                  UTF8ToString(contents));
-    Object.defineProperty(data, 'dropEffect', {value: 'none', writable: true});
-    const event = new DragEvent(UTF8ToString(type), {
-        bubbles: true, cancelable: true, dataTransfer: data,
-        clientX: rect.left + x, clientY: rect.top + y});
-    canvas.dispatchEvent(event);
-    if (!event.defaultPrevented) return 0;
-    return data.dropEffect === 'copy' ? 2 : 1;
-});
-
-// showPicker() records the input it was asked of, or throws as a browser does
-// outside a user gesture.
-EM_JS(void, filesHarnessStubPicker, (int refuse), {
-    HTMLInputElement.prototype.showPicker = function() {
-        if (refuse) throw new DOMException('no user gesture', 'NotAllowedError');
-        filesHarnessPickers.push(this);
-    };
-});
-
-EM_JS(int, filesHarnessPickerIs, (const char* accept, int multiple), {
-    const input = filesHarnessPickers[filesHarnessPickers.length - 1];
-    return input && input.type === 'file' && input.isConnected &&
-        input.accept === UTF8ToString(accept) && input.multiple === (multiple !== 0)
-        ? 1 : 0;
-});
-
-EM_JS(void, filesHarnessPick, (const char* names, const char* contents), {
-    const input = filesHarnessPickers.shift();
-    input.files = filesHarnessData(UTF8ToString(names), "", UTF8ToString(contents)).files;
-    input.dispatchEvent(new Event('change', {bubbles: true}));
-});
-
-EM_JS(void, filesHarnessCancelPick, (), {
-    filesHarnessPickers.shift().dispatchEvent(new Event('cancel'));
-});
-
-EM_JS(int, filesHarnessFileInputs, (), {
-    return document.querySelectorAll('input[type=file]').length;
-});
-// clang-format on
-
 struct DropEvent
 {
     std::string kind;
@@ -216,13 +150,12 @@ struct WebFilesHarness
 
         Threads::callAfter(Time::MS {10000}, [this] { finish("timed out"); });
 
-        if (filesHarnessHasDom() == 0)
+        if (eacp_test_files_has_dom() == 0)
         {
             checkNoPage();
             return;
         }
 
-        filesHarnessInstallHelpers();
         selector = static_cast<const char*>(window.getHandle());
         check(selector != nullptr, "the window has a canvas");
 
@@ -232,7 +165,7 @@ struct WebFilesHarness
             return;
         }
 
-        filesHarnessPinCanvas(selector);
+        eacp_test_files_pin_canvas(selector);
         checkDragging();
         checkDrop();
     }
@@ -262,7 +195,7 @@ struct WebFilesHarness
 
     int drag(const char* type, Point at, const char* types)
     {
-        return filesHarnessDrag(selector, type, at.x, at.y, "", types, "");
+        return eacp_test_files_drag(selector, type, at.x, at.y, "", types, "");
     }
 
     void checkDragging()
@@ -325,13 +258,13 @@ struct WebFilesHarness
         slot.onDropped = [this, hoverFolder, eventsBefore]
         { checkDropArrived(hoverFolder, eventsBefore); };
 
-        auto dropped = filesHarnessDrag(selector,
-                                        "drop",
-                                        250.f,
-                                        100.f,
-                                        "notes.txt\nnotes.txt",
-                                        "text/plain\ntext/plain",
-                                        "hello\nworld");
+        auto dropped = eacp_test_files_drag(selector,
+                                            "drop",
+                                            250.f,
+                                            100.f,
+                                            "notes.txt\nnotes.txt",
+                                            "text/plain\ntext/plain",
+                                            "hello\nworld");
 
         check(dropped != 0, "a file drop's default is prevented");
         check(slot.events.size() == eventsBefore,
@@ -371,13 +304,13 @@ struct WebFilesHarness
             checkPicking();
         };
 
-        filesHarnessDrag(
+        eacp_test_files_drag(
             selector, "drop", 50.f, 50.f, "sample.wav", "audio/wav", "RIFF");
     }
 
     void checkPicking()
     {
-        filesHarnessStubPicker(0);
+        eacp_test_files_stub_picker(0);
 
         auto options = Apps::FilePickerOptions {};
         options.allowedExtensions = {"txt", ".md"};
@@ -392,11 +325,11 @@ struct WebFilesHarness
                                });
 
         check(*answered == 0, "a chooser answers later, not at once");
-        check(filesHarnessPickerIs(".txt,.md", 1) == 1,
+        check(eacp_test_files_picker_is(".txt,.md", 1) == 1,
               "the chooser is an <input type=file> taking the extensions, "
               "multiple");
 
-        filesHarnessPick("a.txt\nb.png\nC.MD", "alpha\nbeta\ngamma");
+        eacp_test_files_pick("a.txt\nb.png\nC.MD", "alpha\nbeta\ngamma");
     }
 
     void checkPicked(const Vector<std::string>& paths)
@@ -414,7 +347,8 @@ struct WebFilesHarness
                   "holding what was picked");
         }
 
-        check(filesHarnessFileInputs() == 0, "the input is gone once it answered");
+        check(eacp_test_files_file_inputs() == 0,
+              "the input is gone once it answered");
 
         Apps::chooseFileAsync({},
                               [this](const std::optional<std::string>& path)
@@ -424,14 +358,14 @@ struct WebFilesHarness
                                   checkRefused();
                               });
 
-        check(filesHarnessPickerIs("", 0) == 1,
+        check(eacp_test_files_picker_is("", 0) == 1,
               "a one-file chooser takes any file, one");
-        filesHarnessCancelPick();
+        eacp_test_files_cancel_pick();
     }
 
     void checkRefused()
     {
-        filesHarnessStubPicker(1);
+        eacp_test_files_stub_picker(1);
 
         auto answered = std::make_shared<int>(0);
         Apps::chooseFilesAsync({},
@@ -444,7 +378,7 @@ struct WebFilesHarness
                                });
 
         check(*answered == 0, "and does so later, not at once");
-        check(filesHarnessFileInputs() == 0, "leaving no input behind");
+        check(eacp_test_files_file_inputs() == 0, "leaving no input behind");
 
         Threads::callAfter(Time::MS {100},
                            [this, answered]

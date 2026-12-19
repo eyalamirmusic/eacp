@@ -1,7 +1,6 @@
 #include "Timer.h"
 #include "EventLoop.h"
 
-#include <emscripten/em_js.h>
 #include <emscripten/emscripten.h>
 
 #include <memory>
@@ -9,27 +8,10 @@
 
 extern "C"
 {
-    EMSCRIPTEN_KEEPALIVE void eacpWebTimerTick(void* state);
+    int eacp_web_start_interval(void* state, double intervalMs);
+    void eacp_web_stop_interval(int id);
+    EMSCRIPTEN_KEEPALIVE void eacp_web_timer_tick(void* state);
 }
-
-// clang-format off
-EM_JS_DEPS(eacpWebTimer, "$callUserCallback");
-
-EM_JS(int, eacpWebStartInterval, (void* state, double intervalMs), {
-    var intervals = Module["eacpIntervals"] || (Module["eacpIntervals"] = new Map());
-    var id = Module["eacpNextIntervalId"] = (Module["eacpNextIntervalId"] || 0) + 1;
-    intervals.set(id, setInterval(function() {
-        callUserCallback(function() { _eacpWebTimerTick(state); });
-    }, intervalMs));
-    return id;
-});
-
-EM_JS(void, eacpWebStopInterval, (int id), {
-    var intervals = Module["eacpIntervals"];
-    clearInterval(intervals.get(id));
-    intervals.delete(id);
-});
-// clang-format on
 
 namespace eacp::Threads
 {
@@ -66,13 +48,13 @@ struct Timer::Native
         : state(std::make_shared<WebTimerState>(cbToUse))
     {
         assert(intervalSec > 0 && "Timer interval must be positive");
-        intervalId = eacpWebStartInterval(&state, intervalSec * 1000.0);
+        intervalId = eacp_web_start_interval(&state, intervalSec * 1000.0);
     }
 
     ~Native()
     {
         state->alive = false;
-        eacpWebStopInterval(intervalId);
+        eacp_web_stop_interval(intervalId);
     }
 
     Native(const Native&) = delete;
@@ -95,7 +77,7 @@ Timer::Timer(const Callback& cbToUse, int intervalHz)
 }
 } // namespace eacp::Threads
 
-void eacpWebTimerTick(void* state)
+void eacp_web_timer_tick(void* state)
 {
     eacp::Threads::queueTick(*static_cast<eacp::Threads::WebTimerHandle*>(state));
 }

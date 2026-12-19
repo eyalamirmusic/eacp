@@ -209,10 +209,13 @@ elseif (EMSCRIPTEN)
     get_filename_component(webgpu_pre_js
             "${CMAKE_CURRENT_LIST_DIR}/../../../CMake/Web/WebGPU.js" ABSOLUTE)
     target_compile_options(eacp-gpu PRIVATE --use-port=emdawnwebgpu)
+    set(eacp_gpu_web_library
+            "${CMAKE_CURRENT_SOURCE_DIR}/WebGPU/WebGPUContext-Web.js")
     target_link_options(eacp-gpu INTERFACE --use-port=emdawnwebgpu
-            "SHELL:--pre-js \"${webgpu_pre_js}\"")
+            "SHELL:--pre-js \"${webgpu_pre_js}\""
+            "SHELL:--js-library \"${eacp_gpu_web_library}\"")
     set_property(TARGET eacp-gpu APPEND PROPERTY INTERFACE_LINK_DEPENDS
-            "${webgpu_pre_js}")
+            "${webgpu_pre_js}" "${eacp_gpu_web_library}")
 else ()
     if (NOT TARGET eacp-spirv)
         message(FATAL_ERROR

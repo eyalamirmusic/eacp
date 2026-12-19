@@ -9,8 +9,8 @@
 // The page reports that it has posted through a JS global read back with
 // callJS, which needs no handler, so a page whose messages drop can still say
 // it ran. A page with a frame posts a sentinel from its own, trusted document
-// after the frame has loaded: the sentinel arriving alone proves the frame's
-// earlier message was dropped.
+// after the frame has loaded (frame-loaded.js): the sentinel arriving alone
+// proves the frame's earlier message was dropped.
 
 using namespace nano;
 using namespace eacp;
@@ -25,34 +25,39 @@ constexpr auto remoteBase = "https://example.com/";
 
 constexpr auto sentinel = "sentinel";
 
-const std::string mainFramePostingPage = R"HTML(<!doctype html>
-<html><body><script>
-  window.webkit.messageHandlers.probe.postMessage('main');
-  window.__posted = true;
-</script></body></html>)HTML";
+std::string pagePosting(const std::string& scriptName)
+{
+    return "<!doctype html><html><body>" + scriptTag("page-probes.js")
+           + scriptTag(scriptName) + "</body></html>";
+}
 
-const std::string windowControlPostingPage = R"HTML(<!doctype html>
-<html><body><script>
-  window.webkit.messageHandlers.__eacpWindowControl.postMessage('close');
-  window.__posted = true;
-</script></body></html>)HTML";
+std::string mainFramePostingPage()
+{
+    return pagePosting("origin-probe.js");
+}
+
+std::string windowControlPostingPage()
+{
+    return pagePosting("window-control-probe.js");
+}
 
 std::string pageWithFrame(const std::string& frameAttributes)
 {
-    return "<!doctype html><html><body><iframe " + frameAttributes
-           + " onload=\"window.webkit.messageHandlers.probe.postMessage('" + sentinel
-           + "'); window.__posted = true\"></iframe></body></html>";
+    return "<!doctype html><html><body><iframe " + frameAttributes + "></iframe>"
+           + scriptTag("page-probes.js") + scriptTag("frame-loaded.js")
+           + "</body></html>";
 }
 
-const auto sandboxedFrame =
-    std::string {"sandbox=\"allow-scripts\" srcdoc=\"<script>"
-                 "window.webkit.messageHandlers.probe.postMessage('sandboxed')"
-                 "</script>\""};
+std::string sandboxedFrame()
+{
+    return "sandbox=\"allow-scripts\" srcdoc=\"" + scriptTag("origin-probe.js")
+           + "\"";
+}
 
-const auto dataFrame =
-    std::string {"src=\"data:text/html,<script>"
-                 "window.webkit.messageHandlers.probe.postMessage('data')"
-                 "</script>\""};
+std::string dataFrame()
+{
+    return "src=\"data:text/html," + scriptTag("origin-probe.js") + "\"";
+}
 
 WebView::Options trusting(Vector<std::string> origins)
 {
@@ -130,9 +135,16 @@ struct OriginFixture
     {
         auto posted = [this]
         {
-            return webView.callJS("window.__posted === true ? 'yes' : 'no'")
-                       .waitFor(firstNavigationTimeout)
-                   == "yes";
+            try
+            {
+                return webView.callJS("postedState()")
+                           .waitFor(firstNavigationTimeout)
+                       == "yes";
+            }
+            catch (const Threads::AsyncError&)
+            {
+                return false;
+            }
         };
         check(Threads::runEventLoopUntil(posted, firstNavigationTimeout));
     }
@@ -177,14 +189,14 @@ OriginFixture& sharedOriginFixture()
 auto tInlineDocument = test("MessageOrigin/inlineDocumentReachesHandler") = []
 {
     auto& fix = sharedOriginFixture();
-    fix.loadHTML(mainFramePostingPage);
+    fix.loadHTML(mainFramePostingPage());
     check(fix.delivered());
     check(fix.firstReceived() == "main");
 };
 
 auto tOwnScheme = test("MessageOrigin/ownSchemeReachesHandler") = []
 {
-    auto fix = OriginFixture {servingScheme("eacporigin", mainFramePostingPage)};
+    auto fix = OriginFixture {servingScheme("eacporigin", mainFramePostingPage())};
     fix.loadURL("eacporigin://local/index.html");
     check(fix.delivered());
 };
@@ -192,35 +204,35 @@ auto tOwnScheme = test("MessageOrigin/ownSchemeReachesHandler") = []
 auto tRemoteOrigin = test("MessageOrigin/remoteOriginIsDropped") = []
 {
     auto& fix = sharedOriginFixture();
-    fix.loadHTML(mainFramePostingPage, remoteBase);
+    fix.loadHTML(mainFramePostingPage(), remoteBase);
     check(fix.droppedFromRemote());
 };
 
 auto tUnlistedOrigin = test("MessageOrigin/unlistedOriginIsDropped") = []
 {
     auto fix = OriginFixture {trusting({"https://example.org"})};
-    fix.loadHTML(mainFramePostingPage, remoteBase);
+    fix.loadHTML(mainFramePostingPage(), remoteBase);
     check(fix.droppedFromRemote());
 };
 
 auto tListedOrigin = test("MessageOrigin/listedOriginReachesHandler") = []
 {
     auto fix = OriginFixture {trusting({"https://example.com"})};
-    fix.loadHTML(mainFramePostingPage, remoteBase);
+    fix.loadHTML(mainFramePostingPage(), remoteBase);
     check(fix.delivered());
 };
 
 auto tSandboxedFrame = test("MessageOrigin/sandboxedFrameInOwnPageIsDropped") = []
 {
     auto& fix = sharedOriginFixture();
-    fix.loadHTML(pageWithFrame(sandboxedFrame));
+    fix.loadHTML(pageWithFrame(sandboxedFrame()));
     check(fix.frameDropped());
 };
 
 auto tDataFrame = test("MessageOrigin/dataFrameInOwnPageIsDropped") = []
 {
     auto& fix = sharedOriginFixture();
-    fix.loadHTML(pageWithFrame(dataFrame));
+    fix.loadHTML(pageWithFrame(dataFrame()));
     check(fix.frameDropped());
 };
 
@@ -235,7 +247,7 @@ struct WildcardFixture : OriginFixture
 auto tWildcardRemote = test("MessageOrigin/wildcardTrustsRemoteOrigin") = []
 {
     auto& fix = sharedFixture<WildcardFixture>();
-    fix.loadHTML(mainFramePostingPage, remoteBase);
+    fix.loadHTML(mainFramePostingPage(), remoteBase);
     check(fix.delivered());
 };
 
@@ -247,16 +259,16 @@ auto tWildcardFrame = test("MessageOrigin/wildcardTrustsForeignFrame") = []
         return;
 
     auto& fix = sharedFixture<WildcardFixture>();
-    fix.loadHTML(pageWithFrame(sandboxedFrame));
+    fix.loadHTML(pageWithFrame(sandboxedFrame()));
     check(fix.sentinelArrived());
-    check(fix.firstReceived() == "sandboxed");
+    check(fix.firstReceived() == "frame");
 };
 
 auto tRemoteWindowControl =
     test("MessageOrigin/windowControlFromRemoteOriginIsDropped") = []
 {
     auto& fix = sharedOriginFixture();
-    fix.loadHTML(windowControlPostingPage, remoteBase);
+    fix.loadHTML(windowControlPostingPage(), remoteBase);
     check(fix.droppedFromRemote());
 };
 
@@ -264,7 +276,7 @@ auto tOwnWindowControl =
     test("MessageOrigin/windowControlFromInlineDocumentArrives") = []
 {
     auto& fix = sharedOriginFixture();
-    fix.loadHTML(windowControlPostingPage);
+    fix.loadHTML(windowControlPostingPage());
     check(fix.delivered());
     check(fix.firstReceived() == "close");
 };

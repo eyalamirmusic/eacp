@@ -12,7 +12,9 @@ namespace
 {
 // Drag bar with an opt-out button and an unmarked label, plus an unmarked
 // sibling. `ready` gates queries until document-start injection has run.
-const std::string windowDragPageHtml = R"HTML(
+std::string windowDragPageHtml()
+{
+    return R"HTML(
 <!doctype html>
 <html>
 
@@ -29,11 +31,9 @@ const std::string windowDragPageHtml = R"HTML(
     <span id="label">title</span>
   </div>
   <div id="outside">body</div>
-  <script>window.webkit.messageHandlers.ready.postMessage('ready');</script>
-</body>
-
-</html>
-)HTML";
+)HTML" + scriptTag("page-probes.js")
+           + scriptTag("ready.js") + "</body></html>";
+}
 
 struct WindowDragFixture
 {
@@ -43,14 +43,12 @@ struct WindowDragFixture
     WindowDragFixture()
     {
         window.setContentView(webView);
-        loadUntilReady(webView, windowDragPageHtml);
+        loadUntilReady(webView, windowDragPageHtml());
     }
 
     std::string regionOf(const std::string& selector)
     {
-        return evaluate(webView,
-                        "window.__eacpResolveAppRegion(document.querySelector('"
-                            + selector + "'))");
+        return evaluate(webView, "appRegionOf('" + selector + "')");
     }
 };
 } // namespace
@@ -100,9 +98,8 @@ struct NumberMessageProbe
                                             called = true;
                                             body = received;
                                         });
-        webView.loadHTML("<!doctype html><html><body><script>"
-                         "window.webkit.messageHandlers.numberProbe.postMessage(1);"
-                         "</script></body></html>");
+        webView.loadHTML("<!doctype html><html><body>" + scriptTag("number-probe.js")
+                         + "</body></html>");
         check(Threads::runEventLoopUntil([this] { return called; },
                                          firstNavigationTimeout));
     }
@@ -130,21 +127,17 @@ struct MarkerProbe
     MarkerProbe()
     {
         window.setContentView(webView);
-        loadUntilReady(
-            webView,
-            "<!doctype html><html><head><style>"
-            "#m { -webkit-app-region: drag; --eacp-app-region: drag; }"
-            "</style></head><body><div id=\"m\">x</div>"
-            "<script>window.webkit.messageHandlers.ready.postMessage('r');</script>"
-            "</body></html>");
+        loadUntilReady(webView,
+                       "<!doctype html><html><head><style>"
+                       "#m { -webkit-app-region: drag; --eacp-app-region: drag; }"
+                       "</style></head><body><div id=\"m\">x</div>"
+                           + scriptTag("page-probes.js") + scriptTag("ready.js")
+                           + "</body></html>");
     }
 
     std::string computed(const std::string& prop)
     {
-        return evaluate(webView,
-                        "getComputedStyle(document.getElementById('m'))"
-                        ".getPropertyValue('"
-                            + prop + "').trim()");
+        return evaluate(webView, "computedPropertyOf('m', '" + prop + "')");
     }
 };
 

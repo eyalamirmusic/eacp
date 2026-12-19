@@ -28,25 +28,14 @@ namespace
 // The loop chains a fixed number of frames and then stops, signalling painted:
 // chaining is what proves rAF keeps firing off-screen rather than landing one
 // frame and stalling.
-const std::string animationPageHtml = R"HTML(<!doctype html><html><head><style>
+std::string animationPageHtml()
+{
+    return R"HTML(<!doctype html><html><head><style>
   html,body{margin:0;height:100%;background:#e01010}
   canvas{display:block;width:100%;height:100%}
-</style></head><body><canvas id="c"></canvas><script>
-  var c = document.getElementById('c');
-  c.width = 60; c.height = 40;
-  var ctx = c.getContext('2d');
-  window.__frames = 0;
-  function post(name){ window.webkit.messageHandlers[name].postMessage(name); }
-  function frame(){ ctx.fillStyle = '#10c020'; ctx.fillRect(0,0,60,40);
-                    if (++window.__frames < 3) requestAnimationFrame(frame);
-                    else post('painted'); }
-  window.__centre = function () {
-    var d = ctx.getImageData(30, 20, 1, 1).data;
-    return d[0] + ',' + d[1] + ',' + d[2] + ',' + d[3];
-  };
-  requestAnimationFrame(frame);
-  setTimeout(function () { post('ready'); }, 50);
-</script></body></html>)HTML";
+</style></head><body><canvas id="c"></canvas>)HTML"
+           + scriptTag("animation-page.js") + "</body></html>";
+}
 
 // The canvas centre once the loop has painted it (#10c020, opaque), and while
 // nothing has drawn into it at all. Exact rather than approximate: these come
@@ -78,7 +67,7 @@ struct AnimationFixture
         webView.setBounds({0.f, 0.f, 60.f, 40.f});
         webView.addScriptMessageHandler(
             "painted", [this](const std::string&) { painted = true; });
-        loadUntilReady(webView, animationPageHtml);
+        loadUntilReady(webView, animationPageHtml());
     }
 
     // Waits for the rAF loop to land all three frames. Only for the cases that
@@ -99,8 +88,8 @@ struct AnimationFixture
         return options;
     }
 
-    std::string centre() { return evaluate(webView, "window.__centre()"); }
-    std::string frameCount() { return evaluate(webView, "String(window.__frames)"); }
+    std::string centre() { return evaluate(webView, "centrePixel()"); }
+    std::string frameCount() { return evaluate(webView, "frameCount()"); }
 };
 } // namespace
 

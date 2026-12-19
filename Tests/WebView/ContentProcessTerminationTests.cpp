@@ -7,9 +7,10 @@ using namespace eacp;
 namespace
 {
 // Posts `ready` on every load, so the page coming back is a second message.
-const std::string contentProcessPageHtml = R"HTML(<!doctype html><html><body><script>
-  window.webkit.messageHandlers.ready.postMessage('ready');
-</script></body></html>)HTML";
+std::string contentProcessPageHtml()
+{
+    return "<!doctype html><html><body>" + scriptTag("ready.js") + "</body></html>";
+}
 
 Graphics::WebView::Options makeContentProcessOptions()
 {
@@ -19,8 +20,8 @@ Graphics::WebView::Options makeContentProcessOptions()
     {
         auto response = Graphics::ResourceResponse {};
         response.mimeType = "text/html; charset=utf-8";
-        response.data.assign(contentProcessPageHtml.begin(),
-                             contentProcessPageHtml.end());
+        auto html = contentProcessPageHtml();
+        response.data.assign(html.begin(), html.end());
         return response;
     };
     options.userDataFolderSuffix = "contentprocesstermination";
@@ -65,7 +66,7 @@ auto tHtmlPageComesBackAfterContentProcessDies =
     test("ContentProcessTermination/htmlPageComesBackAfterContentProcessDies") = []
 {
     auto fix = ContentProcessFixture {};
-    fix.webView.loadHTML(contentProcessPageHtml);
+    fix.webView.loadHTML(contentProcessPageHtml());
     fix.waitForLoads(1);
 
     killContentProcess(fix.webView);
