@@ -34,11 +34,7 @@ extern "C"
 }
 
 // Pops the device's innermost error scope and hands its answer to
-// eacpWebGPUScopeAnswered on a later turn - null for none. Not
-// wgpu::Device::PopErrorScope, which holds a runtime keepalive until the scope
-// answers: quit()'s emscripten_force_exit zeroes the count, so releasing it
-// after an app quit with a scope open asserts and aborts the exit. An answer
-// after the exit is dropped, as callUserCallback drops every callback then.
+// eacpWebGPUScopeAnswered on a later turn - null for none.
 EM_JS_DEPS(eacpWebGPUScopes, "$callUserCallback,$stackSave,$stackRestore,$stringToUTF8OnStack");
 
 EM_JS(void, eacpWebGPUPopScopeLater, (void* state), {
@@ -79,22 +75,13 @@ namespace
 {
 constexpr std::uint64_t uniformChunkBytes = 256 * 1024;
 
-// Chunks kept for reuse beyond what one recording needs are let go; a frame
-// that needed more makes them again.
 constexpr std::size_t maxPooledUniformChunks = 32;
-
-// What a streaming buffer gathers before it is written without waiting for the
-// submit, so that a frame streaming a great deal - a level load redrawing its
-// loading screen inside one frame - holds a few megabytes and not all of it.
 constexpr std::size_t stagedFlushBytes = 4 * 1024 * 1024;
-
-// Bind groups kept at most before the cache starts over.
 constexpr std::size_t maxCachedBindGroups = 4096;
 constexpr std::uint64_t uniformBlockAlignment = 16;
 constexpr std::uint64_t emptyBufferBytes = 256;
 
-// WebGPUContext::writeWordBytes: edit.x is the word, edit.y the bytes to set
-// and edit.z their values.
+// edit.x is the word, edit.y the byte mask and edit.z the new bytes.
 constexpr std::string_view wordBytesSource = R"(
 @group(0) @binding(0) var<storage, read_write> words: array<u32>;
 @group(0) @binding(1) var<uniform> edit: vec4<u32>;
@@ -374,8 +361,6 @@ const WebGPUBinding* findBinding(const Vector<WebGPUBinding>& bindings, int numb
     return nullptr;
 }
 
-// A filtering sampler beside a texture WebGPU will not filter fails the
-// pipeline, so the sampler of such a slot is declared non-filtering.
 bool isUnfilterable(const WebGPUBinding& binding)
 {
     return binding.kind == WebGPUBindingKind::Texture
@@ -387,8 +372,7 @@ bool isIdentifierCharacter(char c)
     return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
 }
 
-// Whether `text` occurs in the source not followed by more of an identifier,
-// so sampler1 does not match inside sampler12.
+// Whether `text` occurs not followed by more of an identifier.
 bool containsWhole(std::string_view source, std::string_view text)
 {
     for (auto at = source.find(text); at != std::string_view::npos;
@@ -403,8 +387,6 @@ bool containsWhole(std::string_view source, std::string_view text)
     return false;
 }
 
-// Whether the source samples `texture` through `sampler` anywhere: a texture
-// builtin takes the two as its first arguments, side by side.
 bool isSampledThrough(std::string_view source,
                       const WebGPUBinding& texture,
                       const WebGPUBinding& sampler)
@@ -412,8 +394,6 @@ bool isSampledThrough(std::string_view source,
     return containsWhole(source, texture.name + ", " + sampler.name);
 }
 
-// A sampler-only slot is declared as a plain sampler, but one a comparison
-// samples through has to be bound as a comparison sampler.
 bool isComparedThrough(std::string_view source,
                        const WebGPUBinding& texture,
                        const WebGPUBinding& sampler)
@@ -639,9 +619,7 @@ Vector<WebGPUBinding> withUnfilterableTextures(Vector<WebGPUBinding> bindings,
     return bindings;
 }
 
-// Marks the table dirty only for a binding seen for the first time; the setters
-// below mark it for a change of what is bound, and binding the same resource
-// again leaves the group as it is.
+// Marks the table dirty only for a binding seen for the first time.
 WebGPUBindingTable::Resource& WebGPUBindingTable::resourceAt(int binding)
 {
     for (auto& resource: resources)
@@ -789,7 +767,6 @@ wgpu::BindGroup WebGPUBindingTable::makeGroup(WebGPUContext& context,
             case WebGPUBindingKind::StorageBuffer:
                 if (bound != nullptr && bound->buffer != nullptr)
                 {
-                    // A dynamic binding is bound at 0; the draw adds its offset.
                     entry.buffer = bound->buffer;
                     entry.offset =
                         binding.binding == layout.dynamicBinding ? 0 : bound->offset;
@@ -1044,14 +1021,14 @@ void WebGPUContext::submit(WebGPURecording& recording)
     if (recording.encoder == nullptr)
         return;
 
-    // What the commands read goes to the queue ahead of them: the streaming
-    // buffers' gathered writes, and each uniform chunk's blocks in one write.
     flushStagedWrites();
 
     for (auto& chunk: recording.uniformChunks)
         if (chunk->used > 0)
-            queue.WriteBuffer(
-                chunk->buffer, 0, chunk->bytes.data(), toHostSize(alignTo(chunk->used, 4)));
+            queue.WriteBuffer(chunk->buffer,
+                              0,
+                              chunk->bytes.data(),
+                              toHostSize(alignTo(chunk->used, 4)));
 
     auto commands = recording.encoder.Finish();
     queue.Submit(1, &commands);
@@ -1118,11 +1095,15 @@ WebGPUUniformSlice WebGPUContext::uploadUniforms(WebGPURecording& recording,
     return WebGPUUniformSlice {chunk->buffer, offset, size};
 }
 
-wgpu::BindGroup WebGPUContext::bindGroupFor(const wgpu::BindGroupDescriptor& descriptor)
+wgpu::BindGroup
+    WebGPUContext::bindGroupFor(const wgpu::BindGroupDescriptor& descriptor)
 {
     auto hash = std::hash<const void*> {}(descriptor.layout.Get());
     const auto mix = [&hash](std::uint64_t value)
-    { hash ^= std::hash<std::uint64_t> {}(value) + 0x9e3779b97f4a7c15ull + (hash << 6) + (hash >> 2); };
+    {
+        hash ^= std::hash<std::uint64_t> {}(value) + 0x9e3779b97f4a7c15ull
+                + (hash << 6) + (hash >> 2);
+    };
 
     for (std::size_t i = 0; i < descriptor.entryCount; ++i)
     {
@@ -1167,8 +1148,6 @@ wgpu::BindGroup WebGPUContext::bindGroupFor(const wgpu::BindGroupDescriptor& des
     if (group == nullptr)
         return group;
 
-    // Cleared whole rather than aged: a frame's groups are made again in one
-    // go, and a bound limit is all that matters (a key keeps its resources).
     if (cachedBindGroupCount >= maxCachedBindGroups)
     {
         bindGroups.clear();
@@ -1212,16 +1191,10 @@ void WebGPUContext::stageWrite(WebGPUStagedBuffer& staged,
         stagedBuffers.push_back(&staged);
     }
 
-    // Written early rather than held: bytes a recorded draw reads are written
-    // once a frame, so landing ahead of the submit is all that matters.
     if (staged.bytes.size() >= stagedFlushBytes)
         flushStaged(staged);
 }
 
-// Each run's whole words go to writeBuffer; a word a run only partly covers -
-// at most one at each end, and none for a StreamingBuffers arena, whose
-// slices are padded to whole alignment units - is edited on the GPU, keeping
-// the bytes beside the run without knowing them.
 void WebGPUContext::flushStaged(WebGPUStagedBuffer& staged)
 {
     if (!staged.queued)
@@ -1421,8 +1394,6 @@ WebGPUBindingLayout
     {
         auto entry = layoutEntryFor(binding, compute);
 
-        // A render program's uniform block moves on every draw; with a dynamic
-        // offset the draw passes where, and the bind group can stay.
         if (!compute && binding.kind == WebGPUBindingKind::UniformBuffer
             && binding.binding == webgpuUniformBinding)
         {
@@ -1518,8 +1489,6 @@ void WebGPUContext::writeWordBytes(const wgpu::Buffer& buffer,
         wordBytesPipeline = device.CreateComputePipeline(&descriptor);
     }
 
-    // A storage bind starts on the device's offset grid, so the word is
-    // reached from the grid line at or below it.
     const auto grid =
         std::max<std::uint64_t>(limits.minStorageBufferOffsetAlignment, 4);
     const auto bindOffset = wordOffset / grid * grid;
