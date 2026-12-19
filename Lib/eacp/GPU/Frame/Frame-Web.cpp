@@ -27,8 +27,6 @@ bool hasStencilPlane(wgpu::TextureFormat format)
            || format == wgpu::TextureFormat::Depth32FloatStencil8;
 }
 
-// A slice of a volume is attached through a 3D view and the depth slice it
-// names; every other kind through a 2D or 2D-array view of its layers.
 wgpu::TextureView colorView(const WebGPUTextureData& target, const WebGPUClear& at)
 {
     if (target.kind != TextureType::ThreeD)
@@ -237,9 +235,6 @@ Graphics::Point Frame::nativePixelSize() const
             static_cast<float>(impl->target->height)};
 }
 
-// The queue is in order, so a readback after this frame sees what it drew
-// without waiting here; a drawable is presented by the page once the turn
-// that rendered it returns.
 Frame::~Frame()
 {
     if (impl->recording != nullptr)

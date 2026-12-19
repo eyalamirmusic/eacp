@@ -2,10 +2,6 @@
 
 #include "../Device/Device.h"
 
-// Device::supportsOcclusionQueries is false on the web for now: a set is never
-// valid, and a pass naming one counts nothing (WebGPU's occlusion query sets
-// are not wired up yet).
-
 namespace eacp::GPU
 {
 struct OcclusionQueries::Native

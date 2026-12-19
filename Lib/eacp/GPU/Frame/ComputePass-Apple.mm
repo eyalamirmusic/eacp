@@ -78,14 +78,9 @@ void ComputePass::setOutputBuffer(const Buffer& buffer, int slot)
 
 void ComputePass::setOutputBuffer(const BufferRange& range, int slot)
 {
-    // Metal binds a device buffer the same way whether the kernel reads or
-    // writes it; the read/write distinction only matters to D3D's view types.
     setInputBuffer(range, slot);
 }
 
-// At the buffer index an input buffer at slot takes. The top level reaches its
-// bottom-level structures only through the instances, so Metal does not know
-// the kernel reads them: each is marked resident here, on every bind.
 void ComputePass::setNativeAccelerationStructure(
     const TopLevelAccelerationStructure& structure, int slot)
 {
@@ -148,9 +143,7 @@ void bindOutputTexture(NSObject<MTLComputeCommandEncoder>* encoder,
     [encoder setTexture:metalTexture atIndex:(NSUInteger) slot];
 }
 
-// The resolve on a multisampled target and the attachment on a single-sampled
-// one, exactly as the render pass's depth binds pick it; nil without
-// sampleableDepth.
+// nil without sampleableDepth.
 id<MTLTexture> kernelDepthOf(const Texture& renderTarget)
 {
     if (!renderTarget.hasSampleableDepth())
@@ -165,8 +158,6 @@ id<MTLTexture> kernelDepthOf(const Texture& renderTarget)
 }
 } // namespace
 
-// The state for the sampling the shader declared, not one the texture carries -
-// the same rule the render pass follows.
 void ComputePass::setInputTexture(const Texture& texture,
                                   int slot,
                                   TextureSampling sampling)
@@ -195,9 +186,6 @@ void ComputePass::setSampler(const Sampler& sampler, int slot)
     [encoder setSamplerState:metalSampler atIndex:(NSUInteger) slot];
 }
 
-// Metal binds a texture the same way whether the kernel reads or writes it;
-// what separates the two is the usage it was created with and the access
-// qualifier the kernel declared. No sampler: a written texture has none.
 void ComputePass::setOutputTexture(const Texture& texture, int slot)
 {
     bindOutputTexture(impl->encoder.get(),
@@ -244,8 +232,6 @@ void ComputePass::setOutputTextureAsArray(const Texture& texture, int slot, int 
                       slot);
 }
 
-// A depth2d, depth2d_array or depthcube by the declaration the kernel was
-// compiled with, as in the render pass.
 void ComputePass::setInputDepthTexture(const Texture& renderTarget,
                                        int slot,
                                        TextureSampling sampling)
@@ -352,9 +338,6 @@ void ComputePass::encodeDispatch(int width, int height, int depth)
                   threadsPerThreadgroup:MTLSizeMake(sizeX, sizeY, sizeZ)];
 }
 
-// The threadgroup size still comes from here - only the *count* is in the
-// buffer. Metal reads three uint32s at the offset, which is what
-// DispatchArguments is, so no conversion happens on the way.
 void ComputePass::encodeDispatchIndirect(const Buffer& arguments,
                                    std::int64_t offsetInBytes)
 {
@@ -387,9 +370,6 @@ void ComputePass::encodeBarrier()
                                               | MTLBarrierScopeTextures];
 }
 
-// The encoder's own end orders everything it recorded against whatever the
-// command buffer does next, concurrent dispatch included, so there is no closing
-// barrier to record here.
 void ComputePass::end()
 {
     if (impl->ended)
