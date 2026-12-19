@@ -9,7 +9,6 @@ namespace eacp::UI
 {
 namespace
 {
-// A unit-quad corner, each component 0 or 1, mapped onto every image's box.
 struct ImageVertex
 {
     float corner[2];
@@ -24,19 +23,11 @@ constexpr ImageVertex imageUnitQuad[] = {
     {{0.f, 1.f}},
 };
 
-// How far past its own edges an uncut quad's square reaches: a device pixel,
-// and never less than a point. A fragment shades at its pixel's centre, which
-// under multisampling sits up to half a device pixel outside the quad, and the
-// edge ramp reaches half a device pixel further in -- so a square any closer
-// would take alpha off the edge pixels of a quad drawn below one-to-one.
 float uncutMargin(float pixelScale)
 {
     return 1.f / std::min(pixelScale, 1.f);
 }
 
-// What a quad is cut to: the rounded rect it was given, or -- given none -- a
-// square one far enough past its own edges that the field reads one everywhere
-// it draws, so an uncut quad needs no second pipeline.
 RoundedRect cutFor(const Rect& destination,
                    const RoundedRect& corners,
                    float pixelScale)
@@ -57,9 +48,6 @@ struct ImageBatch::Program final : GPU::ShaderProgram
 {
     Program()
     {
-        // Linear, and through the chain: an image is drawn at the size its
-        // layout gave it and not at its own, so the texel grid never lines up
-        // with the pixel grid the way a mask's does.
         image.sampling = {GPU::TextureFilter::Linear,
                           GPU::TextureAddressMode::Clamp};
 
@@ -96,16 +84,9 @@ struct ImageBatch::Program final : GPU::ShaderProgram
         auto fragCutHalfSize = varying(cutHalfSize);
         auto fragCutRadii = varying(cutRadii);
 
-        // Straight alpha in and out, so the colour can be pulled towards the
-        // mix without touching the alpha: a transparent texel stays
-        // transparent however strong the mix, which is the difference from
-        // drawing a translucent fill over the picture.
         auto tinted = sample(image, fragUV) * fragTint;
         auto colour = mix(tinted.xyz(), fragMix.xyz(), fragMix.w());
 
-        // The rounded box's field, as the shape batch reads it, with the radius
-        // of whichever quarter the fragment is in: right of centre takes a
-        // right-hand corner, below it a bottom one.
         auto local = fragPosition - fragCutCentre;
         auto right = step(0.f, local.x());
         auto below = step(0.f, local.y());
@@ -117,13 +98,8 @@ struct ImageBatch::Program final : GPU::ShaderProgram
         auto distance =
             length(max(0.f, q)) + min(0.f, max(q.x(), q.y())) - radius;
 
-        // Half a device pixel each side of the edge, as fillRoundedRect's.
         auto cut = clamp(0.5f - distance * pixelScale, 0.f, 1.f);
 
-        // The clip's coverage, out of the atlas the shapes read theirs from:
-        // an image under a shaped clip is cut by the shape, one fetch rather
-        // than a pass of its own. Unclipped, it reads the opaque texel and
-        // multiplies by one -- see GPUWidgets::ClipUniforms.
         auto coverage = clip.coverage(fragPosition, clipAtlas);
 
         setFragment(
@@ -156,10 +132,6 @@ ImageBatch::ImageBatch(const CoverageAtlas& atlasToUse,
     program.create();
     program->setVertices(imageUnitQuad);
 
-    // The blend every renderer in the tier uses, so an image drawn into a layer
-    // accumulates coverage as correctly as one drawn onto the window. An image
-    // holds straight alpha -- what Graphics::Image decodes to -- which is what
-    // this mode takes.
     program->prepare(sampleCount,
                      false,
                      GPU::PrimitiveTopology::Triangles,
@@ -193,9 +165,6 @@ void ImageBatch::end()
 void ImageBatch::flushInto(GPU::RenderPass&)
 {
     flush();
-
-    // Not detach(): the pass is walking its participant list right now and drops
-    // every one of them itself once the walk is over.
     pass = nullptr;
 }
 
@@ -239,10 +208,7 @@ void ImageBatch::setClipMask(const ClipMask& mask)
     if (sameClipMask(clip, mask))
         return;
 
-    // Before the state changes, so what was queued is drawn under the clip it
-    // was issued in.
     flush();
-
     clip = mask;
 }
 
@@ -284,9 +250,6 @@ void ImageBatch::draw(const GPU::Texture& texture,
         || !texture.isValid())
         return;
 
-    // A quad joins the open run when it samples the texture the run does;
-    // anything else is a draw of its own, and the run so far goes first so
-    // the two keep the order they were issued in.
     if (batchTexture != &texture)
         flush();
 
