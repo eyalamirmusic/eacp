@@ -12,9 +12,6 @@ namespace eacp::UI
 {
 namespace
 {
-// The gap between an editor's border and the first glyph. Also what the caret
-// has to stay clear of, which is why it is a constant rather than a literal in
-// the scrolling arithmetic.
 constexpr auto editorTextInset = 6.f;
 } // namespace
 
@@ -71,8 +68,6 @@ void Label::paint(Graphics& g)
     if (font.has_value())
         g.setFont(*font);
 
-    // After the whole face, so a label given both keeps the size it was told
-    // last -- and so setFontSize on its own means "the host's, bigger".
     if (pointSize.has_value())
         g.setFontSize(*pointSize);
 
@@ -141,8 +136,6 @@ void Button::paint(Graphics& g)
     g.setColour(theme.get(ThemeKeys::outline));
     g.drawRoundedRect(area, corner);
 
-    // A lit toggle carries accentText, dark by default, so it stays legible
-    // against the accent rather than sitting light-on-light.
     g.setColour(theme.get(toggledOn ? ThemeKeys::accentText : ThemeKeys::text));
     g.drawText(text, area, Justification::Centred);
 }
@@ -169,8 +162,6 @@ void Button::mouseUp(const MouseEvent& event)
     auto wasDown = down;
     down = false;
 
-    // Only a release still inside the button counts, so a press dragged away
-    // and let go is a cancel -- what every platform's buttons do.
     if (wasDown && hitTest(event.position))
     {
         if (toggleable)
@@ -190,9 +181,7 @@ void Button::mouseCancel(const MouseEvent&)
 
 namespace
 {
-// Whether this is the platform's "do the editing shortcut" modifier: Command on
-// Apple, Control everywhere else. Both are accepted rather than one chosen by
-// #if, so a Windows keyboard on a Mac and a Mac keyboard on Windows both work.
+// Command or Control, on every platform.
 bool isShortcutModifier(const ModifierKeys& modifiers)
 {
     return modifiers.command || modifiers.control;
@@ -243,8 +232,6 @@ void Checkbox::mouseExit(const MouseEvent&)
 
 void Checkbox::mouseUp(const MouseEvent& event)
 {
-    // Only a release inside counts, so a press dragged off the box is a change
-    // of mind rather than a toggle.
     if (getLocalBounds().contains(event.position))
         setChecked(!checked, true);
 }
@@ -282,9 +269,6 @@ void Checkbox::paint(Graphics& g)
     g.setColour(theme.get(isMouseOver() ? ThemeKeys::text : ThemeKeys::outline));
     g.drawRoundedRect(box, corner, hasKeyboardFocus() ? 2.f : 1.f);
 
-    // A tick out of two strokes rather than a path: two lines are two quads in
-    // the batch the rest of the tree is drawing in, where a path would be a
-    // mask in the atlas for every checkbox on screen.
     if (checked)
     {
         g.setColour(
@@ -439,8 +423,6 @@ void TextEditor::moveCaret(int position, bool extendSelection)
 {
     caret = std::clamp(position, 0, (int) text.size());
 
-    // Never left inside a UTF-8 sequence, so the caret is always a safe
-    // substring boundary for the measuring and the editing both.
     while (caret > 0 && caret < (int) text.size()
            && Strings::isUtf8Continuation(text[(std::size_t) caret]))
         --caret;
@@ -540,8 +522,6 @@ void TextEditor::scrollToCaret()
 
     auto caretX = measureText(displayedPrefix(caret), fontToDrawIn());
 
-    // Only ever as far as it has to be: the caret is pulled back into view from
-    // whichever edge it left, and a string that fits is never scrolled at all.
     scrollOffset = std::clamp(scrollOffset, caretX - visibleWidth, caretX);
     scrollOffset = std::max(0.f, scrollOffset);
 
@@ -568,9 +548,6 @@ int TextEditor::positionAt(float x) const
         auto before = measureText(displayedPrefix(position), face);
         auto after = measureText(displayedPrefix(next), face);
 
-        // Past the middle of a character means the one after it, which is what
-        // makes clicking the right-hand half of a letter put the caret behind
-        // it rather than in front.
         if (target < (before + after) * 0.5f)
             return position;
 
@@ -589,8 +566,6 @@ void TextEditor::mouseDown(const MouseEvent& event)
 
     auto position = positionAt(event.position.x);
 
-    // Shift-click extends rather than replaces, the way a second click with the
-    // modifier held means "to here" in every text field.
     moveCaret(position, event.modifiers.shift);
 }
 
@@ -666,9 +641,6 @@ bool TextEditor::keyDown(const KeyEvent& event)
     if (handleClipboardKey(event))
         return true;
 
-    // Anything else with the shortcut modifier held belongs to the window, not
-    // to this field: an editor that swallowed Cmd+S would be the reason a
-    // document could not be saved while a field had focus.
     if (isShortcutModifier(event.modifiers))
         return false;
 
@@ -715,9 +687,6 @@ bool TextEditor::keyDown(const KeyEvent& event)
             break;
     }
 
-    // Typing, which is anything that produced a printable character. Control
-    // characters are excluded rather than listed: Tab has to reach the traversal
-    // above this, and a key that produced nothing has nothing to insert.
     if (readOnly || event.characters.empty())
         return false;
 
@@ -750,9 +719,6 @@ void TextEditor::paint(Graphics& g)
     auto face = fontToDrawIn();
     g.setFont(face);
 
-    // Everything below is drawn against the text's own origin, which a long
-    // string has scrolled. Clipped to the inside of the border so a scrolled
-    // string is cut at the edge rather than running over it.
     auto scope = Graphics::ScopedState {g};
     g.reduceClipRegion(area.inset(editorTextInset * 0.5f, 1.f));
 
@@ -781,10 +747,6 @@ void TextEditor::paint(Graphics& g)
     if (!focused || readOnly)
         return;
 
-    // Always on rather than blinking. A blink is a timer per editor and a
-    // repaint of the tree twice a second for as long as a field has focus,
-    // which is a real cost in a tier whose whole claim is that it draws nothing
-    // while nothing changes.
     auto caretX = origin + g.measureText(displayedPrefix(caret));
 
     g.setColour(accentColour);
@@ -846,7 +808,6 @@ void Slider::paint(Graphics& g)
     }
     else
     {
-        // Bottom-to-top: a fader's zero is at the bottom whatever way y runs.
         auto filledHeight = area.h * value;
 
         g.setColour(accentColour);
@@ -877,13 +838,6 @@ void Slider::setValueFromPosition(Point position)
 
 namespace
 {
-// A double-click on a control that has a default is a whole gesture on its own:
-// bracketed like a drag, so a host recording automation writes one value and
-// closes the recording, and followed by no drag at all -- which is why the
-// caller stops here rather than carrying on into its press.
-//
-// Written once against both controls rather than twice: they differ in how a
-// drag reaches a value and in nothing about how a gesture is shaped.
 template <typename Control>
 bool resetToDefault(Control& control, const MouseEvent& event)
 {
@@ -926,9 +880,6 @@ void Slider::mouseDrag(const MouseEvent& event)
         setValueFromPosition(event.position);
 }
 
-// The release that ends the press this widget started, and only that one: the
-// host captures a press, so the mouseUp after a double-click reset arrives here
-// too and would otherwise close a gesture that was already closed.
 void Slider::mouseUp(const MouseEvent&)
 {
     if (!dragging)
@@ -967,23 +918,14 @@ void Slider::mouseCancel(const MouseEvent& event)
 
 namespace
 {
-// Where the arcs start and end: JUCE's stock rotary parameters, measured
-// clockwise from straight up in the y-down space paths are authored in. The gap
-// at the bottom is what keeps full and empty visibly different positions rather
-// than the same one.
+// Radians clockwise from straight up.
 constexpr auto knobStartAngle = 1.2f * GPUWidgets::pi;
 constexpr auto knobEndAngle = 2.8f * GPUWidgets::pi;
 
-// How far the ring sits inside the bounds, and the widest the ring gets. Both
-// JUCE's numbers, so a knob laid out at the sizes its demos use comes out the
-// same shape. The inset is what leaves the thumb room: it overhangs the ring by
-// half the ring's width on each side, and paint is clipped to the bounds.
 constexpr auto knobInset = 10.f;
 constexpr auto knobMaxLineWidth = 8.f;
 
-// Points per unit of drag. A full sweep in about two hundred pixels of travel,
-// which is fine enough to set a value and coarse enough to reach both ends.
-constexpr auto knobDragRange = 200.f;
+constexpr auto knobDragPointsPerSweep = 200.f;
 
 Point onCircle(Point centre, float radius, float angle)
 {
@@ -991,8 +933,6 @@ Point onCircle(Point centre, float radius, float angle)
             centre.y - std::cos(angle) * radius};
 }
 
-// The ring's centre line and how wide it is stroked, from the bounds. Empty
-// below the size at which there is anything to draw.
 struct KnobGeometry
 {
     Point centre;
@@ -1006,8 +946,6 @@ KnobGeometry knobGeometry(const Rect& bounds)
 {
     auto size = std::min(bounds.w, bounds.h);
 
-    // JUCE's flat inset until the knob is too small to afford it, and then a
-    // share of the size, which still leaves the thumb's overhang inside.
     auto inset = std::min(knobInset, size * 0.125f);
     auto radius = size * 0.5f - inset;
 
@@ -1021,11 +959,6 @@ KnobGeometry knobGeometry(const Rect& bounds)
             lineWidth};
 }
 
-// An arc of the ring's centre line, as an open sub-path for strokeToFill to
-// widen. Built out of lineTo, so the segment count is chosen here: fine enough
-// that the *outer* edge of the stroke - which is where offsetting has
-// magnified the flattening error the most - stays under the path's own
-// tolerance.
 GPUWidgets::Path
     arcPath(const KnobGeometry& geometry, float fromAngle, float toAngle)
 {
@@ -1096,11 +1029,6 @@ void Knob::resized()
     rebuildArc();
 }
 
-// Built here rather than in paint(), because rasterizing coverage is a compute
-// dispatch and a compute pass cannot be opened inside the render pass paint()
-// draws into. The track depends on the size alone, so it is rebuilt on a
-// resize and nowhere else -- and since every knob of one size builds the same
-// track, the mask cache hands all of them the first one's mask. See PathShape.
 void Knob::rebuildTrack()
 {
     auto geometry = knobGeometry(getLocalBounds());
@@ -1115,10 +1043,6 @@ void Knob::rebuildTrack()
                     knobStroke(geometry));
 }
 
-// The value arc, rebuilt whenever the value changes -- which is what changing
-// the value means for a rotary control -- so the mask the next frame samples is
-// always the current one. Nothing at all at zero: the stroke would be a dot
-// exactly where the thumb is, and the thumb is wider than it.
 void Knob::rebuildArc()
 {
     auto geometry = knobGeometry(getLocalBounds());
@@ -1149,12 +1073,6 @@ void Knob::paint(Graphics& g)
                     : accent.value_or(theme.get(ThemeKeys::accent)));
     g.fillPath(arc);
 
-    // The thumb: a disc twice the ring's width, centred on the ring where the
-    // value arc ends. Concentric with the arc's round cap, so the two read as
-    // one shape -- and drawn after it, so the cap's edge is under an opaque
-    // fill rather than beside one. A rounded rect from the distance field, not
-    // a path: nothing to rasterize, and no second contour to wind against the
-    // stroke's.
     auto angle = knobStartAngle + (knobEndAngle - knobStartAngle) * value;
     auto thumbCentre = onCircle(geometry.centre, geometry.arcRadius, angle);
     auto thumbRadius = geometry.lineWidth;
@@ -1188,15 +1106,13 @@ void Knob::mouseDown(const MouseEvent& event)
     repaint();
 }
 
-// Against where the drag started rather than against the last event, so the
-// value cannot drift from accumulated rounding over a long drag.
 void Knob::mouseDrag(const MouseEvent& event)
 {
     if (!dragging)
         return;
 
     auto travel = event.downPosition.y - event.position.y;
-    setValue(valueAtDragStart + travel / knobDragRange, true);
+    setValue(valueAtDragStart + travel / knobDragPointsPerSweep, true);
 }
 
 void Knob::mouseUp(const MouseEvent&)
@@ -1289,8 +1205,6 @@ void ScrollPanel::keepFocusedInView()
     auto top = focused->localPointToRoot({}).y - content->localPointToRoot({}).y;
     auto bottom = top + focused->getHeight();
 
-    // The bottom edge first and the top second, so a component taller than the
-    // panel shows its top rather than its bottom.
     auto wanted = std::max(scrollOffset, bottom - getHeight());
     wanted = std::min(wanted, top);
 
@@ -1330,8 +1244,6 @@ bool ScrollPanel::mouseWheelMove(const MouseEvent& event)
     if (maximumScroll() <= 0.f)
         return false;
 
-    // A trackpad reports points and is applied as it comes; a notched wheel
-    // reports lines, and only this component knows what a line is worth here.
     auto step = event.preciseWheel ? event.wheelDelta.y : event.wheelDelta.y * 40.f;
 
     touchScroll.stop();

@@ -344,6 +344,44 @@ files arrive as data: while the drag hovers, the paths name where each item
 will be saved in the app's temporary directory, and they exist once
 `filesDropped` is called (`Graphics/View/FileDrop-iOS.h`).
 
+## Widgets
+
+`Widgets/` holds the stock controls: `Label`, `Button`, `Checkbox`,
+`TextEditor`, `Slider`, `Knob`, `ScrollPanel`, `Viewport`, `ListBox`,
+`ComboBox`, `PopupMenu`, `TabBar`, `TabbedComponent` and `MenuBarComponent`.
+
+**Themes.** Every widget draws in its host's `Theme`
+(`ComponentHost::setTheme`, read through `Component::getHostTheme`) under the
+keys in `ThemeKeys.h`. A colour given to the widget itself (`setColour`,
+`setAccentColour`) wins over the theme's. A key is declared once, `constexpr`,
+beside the code that draws with it, so a misspelt name does not compile; names
+are dotted by owner (`"comboBox.highlight"`). Reading a key falls back from the
+theme to `defaultTheme()` and then to the value the caller passes, so a theme
+holds only what it changes.
+
+**Values.** `setValue`, `setChecked`, `setText`, `setSelectedIndex` and the
+other setters are silent unless passed `notify = true`, so a value pushed in
+from a model does not come back out as a change. `Slider` and `Knob` call
+`onDragEnd` once for every `onDragStart`; a double-click back to the default
+value is a pair of its own.
+
+**Popups.** An open `ComboBox` list or `PopupMenu` is a component over the
+whole root, not a native window, so it stays inside the tree's surface (a list
+near the bottom opens upward). A click outside it closes it and is consumed.
+
+**Touch.** `ScrollPanel`, `ListBox` and `Viewport` scroll by touch through
+`TouchScrolling`: a press that moves past `touchSlop` becomes a scroll and
+cancels the press on the content, a release while moving flings, and a press
+during a fling stops it without clicking. `Slider` and `Knob` claim a touch
+moving along their own axis.
+
+**Menu bar.** `MenuBarComponent` is what `setApplicationMenuBar` shows on
+Linux, and any tree can hold one. A click on a title opens its menu; while one
+is open, crossing another title or pressing Left or Right switches menus. Each
+item's `isEnabled` and `isChecked` are read as its menu opens. A menu opens
+over the whole tree, so a tree only as tall as the bar grows in
+`onOpenMenuChanged`, which is called before the menu is placed.
+
 ## GPUComponent
 
 `UI::GPUComponent` (`Component/GPUComponent.{h,cpp}`) is custom GPU rendering
