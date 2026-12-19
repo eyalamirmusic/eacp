@@ -1,18 +1,9 @@
 #include "App.h"
 
-#include <emscripten/em_js.h>
-
-namespace
+extern "C"
 {
-// clang-format off
-EM_JS_DEPS(eacpWebApp, "$UTF8ToString");
-
-EM_JS(void, eacpWebOpenUrl, (const char* url), {
-    if (typeof window !== 'undefined')
-        window.open(UTF8ToString(url), '_blank', 'noopener');
-});
-// clang-format on
-} // namespace
+    void eacp_web_open_url(const char* url);
+}
 
 namespace eacp::Apps
 {
@@ -34,7 +25,7 @@ bool isDistributionSigned()
 
 void openExternalURL(const std::string& url)
 {
-    eacpWebOpenUrl(url.c_str());
+    eacp_web_open_url(url.c_str());
 }
 
 Vector<std::string> chooseFiles(const FilePickerOptions&)

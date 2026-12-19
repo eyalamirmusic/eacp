@@ -1,49 +1,17 @@
 #include "EventLoop-Web.h"
 
-#include <emscripten/em_js.h>
-
-// clang-format off
-EM_JS(void, eacpWebWakeFromScript, (), {
-    var waiter = Module["eacpPumpWaiter"];
-    if (waiter) {
-        Module["eacpPumpWaiter"] = null;
-        waiter();
-    } else {
-        Module["eacpPumpWakePending"] = true;
-    }
-});
-
-EM_ASYNC_JS(void, eacpWebWaitInScript, (double timeoutMs), {
-    if (Module["eacpPumpWakePending"]) {
-        Module["eacpPumpWakePending"] = false;
-        return;
-    }
-    await new Promise(function(resolve) {
-        var timer = null;
-        var finish = function() {
-            Module["eacpPumpWaiter"] = null;
-            if (timer !== null)
-                clearTimeout(timer);
-            resolve();
-        };
-        if (timeoutMs >= 0)
-            timer = setTimeout(finish, timeoutMs);
-        Module["eacpPumpWaiter"] = finish;
-    });
-});
-
-EM_JS_DEPS(eacpWebMainStack, "$addOnPostRun");
-
-EM_JS(void, eacpWebWatchForMainReturning, (bool* running), {
-    addOnPostRun(function() { HEAP8[running] = 0; });
-});
-// clang-format on
+extern "C"
+{
+    void eacp_web_wake_from_script();
+    void eacp_web_wait_in_script(double timeoutMs);
+    void eacp_web_watch_for_main_returning(bool* running);
+}
 
 namespace
 {
 struct MainStack
 {
-    MainStack() { eacpWebWatchForMainReturning(&running); }
+    MainStack() { eacp_web_watch_for_main_returning(&running); }
 
     bool running = true;
 };
@@ -73,12 +41,12 @@ extern "C"
     {
         auto& stack = getMainStack();
         stack.running = false;
-        eacpWebWaitInScript(timeoutMs);
+        eacp_web_wait_in_script(timeoutMs);
         stack.running = true;
     }
 
     void eacpWebWakeSuspended()
     {
-        eacpWebWakeFromScript();
+        eacp_web_wake_from_script();
     }
 }

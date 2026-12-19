@@ -4,21 +4,12 @@
 #include <emscripten/proxying.h>
 #include <emscripten/threading.h>
 
-#include <emscripten/em_js.h>
-
 #include <memory>
 
-// clang-format off
-EM_JS_DEPS(eacpWebHoldNodeOpen, "$addOnExit");
-
-EM_JS(void, eacpWebHoldNodeOpen, (), {
-    if (typeof process !== "object" || Module["eacpHoldOpen"])
-        return;
-
-    Module["eacpHoldOpen"] = setInterval(function() {}, 1 << 30);
-    addOnExit(function() { clearInterval(Module["eacpHoldOpen"]); });
-});
-// clang-format on
+extern "C"
+{
+    void eacp_web_hold_node_open();
+}
 
 namespace eacp
 {
@@ -56,6 +47,6 @@ void Threads::WebThreadMode::runOnMainThread(Callback func)
 
 void Threads::WebThreadMode::holdRootLoopOpen()
 {
-    eacpWebHoldNodeOpen();
+    eacp_web_hold_node_open();
 }
 } // namespace eacp

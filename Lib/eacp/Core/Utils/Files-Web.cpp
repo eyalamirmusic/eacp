@@ -1,33 +1,22 @@
 #include "Files.h"
 #include "FilesPlatform.h"
 
-#include <emscripten/em_js.h>
-
 #include <filesystem>
+
+extern "C"
+{
+    int eacp_web_script_path(char* buffer, int capacity);
+}
 
 namespace eacp
 {
 namespace
 {
-// clang-format off
-EM_JS_DEPS(eacpWebFiles, "$stringToUTF8,$lengthBytesUTF8");
-
-EM_JS(int, eacpWebScriptPath, (char* buffer, int capacity), {
-    var name = typeof _scriptName === "string" ? _scriptName : "";
-    if (name && !ENVIRONMENT_IS_NODE) {
-        try { name = new URL(name).pathname; } catch (e) {}
-    }
-    if (capacity > 0)
-        stringToUTF8(name, buffer, capacity);
-    return lengthBytesUTF8(name);
-});
-// clang-format on
-
 std::string readScriptPath()
 {
-    auto path =
-        std::string(static_cast<std::size_t>(eacpWebScriptPath(nullptr, 0)), '\0');
-    eacpWebScriptPath(path.data(), static_cast<int>(path.size()) + 1);
+    auto path = std::string(
+        static_cast<std::size_t>(eacp_web_script_path(nullptr, 0)), '\0');
+    eacp_web_script_path(path.data(), static_cast<int>(path.size()) + 1);
     return path;
 }
 } // namespace

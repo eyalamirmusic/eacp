@@ -8,7 +8,6 @@
 #include "../Utils/Logging.h"
 #include "../Utils/Singleton.h"
 
-#include <emscripten/em_js.h>
 #include <emscripten/emscripten.h>
 #include <emscripten/eventloop.h>
 
@@ -34,25 +33,10 @@ extern "C"
 
     __attribute__((weak)) void eacpWebWakeSuspended() {}
 
-    EMSCRIPTEN_KEEPALIVE void eacpWebFireCallAfter();
+    void eacp_web_arm_call_after_timeout(double delayMs);
+    void eacp_web_disarm_call_after_timeout();
+    EMSCRIPTEN_KEEPALIVE void eacp_web_fire_call_after();
 }
-
-// clang-format off
-EM_JS_DEPS(eacpWebCallAfter, "$callUserCallback");
-
-EM_JS(void, eacpWebArmCallAfterTimeout, (double delayMs), {
-    clearTimeout(Module["eacpCallAfterTimeout"]);
-    Module["eacpCallAfterTimeout"] = setTimeout(function() {
-        Module["eacpCallAfterTimeout"] = undefined;
-        callUserCallback(_eacpWebFireCallAfter);
-    }, delayMs);
-});
-
-EM_JS(void, eacpWebDisarmCallAfterTimeout, (), {
-    clearTimeout(Module["eacpCallAfterTimeout"]);
-    Module["eacpCallAfterTimeout"] = undefined;
-});
-// clang-format on
 
 namespace eacp::Threads
 {
@@ -213,7 +197,7 @@ double millisecondsUntil(CallAfterClock::time_point due)
 struct CallAfterTimers
 {
     CallAfterTimers() = default;
-    ~CallAfterTimers() { eacpWebDisarmCallAfterTimeout(); }
+    ~CallAfterTimers() { eacp_web_disarm_call_after_timeout(); }
 
     CallAfterTimers(const CallAfterTimers&) = delete;
     CallAfterTimers& operator=(const CallAfterTimers&) = delete;
@@ -238,7 +222,7 @@ void armCallAfterTimeout(CallAfterTimers& timers)
         return;
 
     timers.armedFor = nearest;
-    eacpWebArmCallAfterTimeout(std::max(0.0, millisecondsUntil(nearest)));
+    eacp_web_arm_call_after_timeout(std::max(0.0, millisecondsUntil(nearest)));
 }
 
 void fireCallAfter()
@@ -386,7 +370,7 @@ void stopCallAfterScheduler()
     auto& timers = getCallAfterTimers();
     auto dropped = std::exchange(timers.pending, {});
 
-    eacpWebDisarmCallAfterTimeout();
+    eacp_web_disarm_call_after_timeout();
     timers.armedFor.reset();
 }
 
@@ -411,7 +395,7 @@ void detachCurrentThreadAsMain()
 void stopProcessRootLoop() {}
 } // namespace eacp::Threads
 
-void eacpWebFireCallAfter()
+void eacp_web_fire_call_after()
 {
     eacp::Threads::fireCallAfter();
 }

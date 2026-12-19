@@ -392,7 +392,8 @@ endfunction()
 # An executable that can run in a browser (no NODE_FILESYSTEM) is linked
 # -sSINGLE_FILE=1 under EACP_WEB_SINGLE_FILE, and gets a page of its own,
 # <target>.html beside its .js (Web/Host/app.html with its description,
-# flags, companion and ARGUMENTS written in), and <target>-run, which builds
+# flags, companion and ARGUMENTS written in, and its code, Web/Host/app.js,
+# beside it as eacp-app.js), and <target>-run, which builds
 # it and opens that page in the default browser and is not part of all, with
 # COMPANION and ARGUMENTS kept as its properties for that target and
 # eacp_web_add_app_tests. The page is opened from file:// when the wasm is in
@@ -520,12 +521,17 @@ set(EACP_WEB_HOST_DIR "${CMAKE_CURRENT_LIST_DIR}/Web/Host"
 
 set(EACP_WEB_PAGE_TEMPLATE "${EACP_WEB_HOST_DIR}/app.html"
         CACHE INTERNAL "eacp web app page template")
+set(EACP_WEB_PAGE_SCRIPT "${EACP_WEB_HOST_DIR}/app.js"
+        CACHE INTERNAL "eacp web app page script")
 set(EACP_WEB_INDEX_TEMPLATE "${EACP_WEB_HOST_DIR}/index.html"
         CACHE INTERNAL "eacp web gallery page template")
+set(EACP_WEB_INDEX_SCRIPT "${EACP_WEB_HOST_DIR}/index.js"
+        CACHE INTERNAL "eacp web gallery page script")
 set(EACP_WEB_PRUNE_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/Web/PruneGallery.cmake"
         CACHE INTERNAL "eacp web gallery pruning")
 set_property(DIRECTORY "${CMAKE_SOURCE_DIR}" APPEND PROPERTY
-        CMAKE_CONFIGURE_DEPENDS "${EACP_WEB_PAGE_TEMPLATE}" "${EACP_WEB_INDEX_TEMPLATE}")
+        CMAKE_CONFIGURE_DEPENDS "${EACP_WEB_PAGE_TEMPLATE}" "${EACP_WEB_PAGE_SCRIPT}"
+        "${EACP_WEB_INDEX_TEMPLATE}" "${EACP_WEB_INDEX_SCRIPT}")
 
 # A JSON string that is also safe inside a <script> and inside file(GENERATE):
 # < > & and $ are written as \u escapes, so no </script> and no $<...> can
@@ -663,10 +669,11 @@ function(eacp_web_app_json out_var app prefix)
 endfunction()
 
 # Writes $<TARGET_FILE_DIR>/<app>.html from Web/Host/app.html: @VAR@
-# placeholders (string(CONFIGURE ... @ONLY), which leaves JS's ${...} alone)
-# filled with the app's name and description, HTML-escaped, and its settings
-# as JSON, then file(GENERATE) for the directory and the script's name, which
-# are per configuration. The escaping keeps any $<...> out of what is filled.
+# placeholders (string(CONFIGURE ... @ONLY)) filled with the app's name and
+# description, HTML-escaped, and its settings as JSON, then file(GENERATE) for
+# the directory and the script's name, which are per configuration. The
+# escaping keeps any $<...> out of what is filled. Web/Host/app.js, the page's
+# code, goes beside it as eacp-app.js, once per output directory.
 function(eacp_web_write_page target)
     get_target_property(description ${target} EACP_APP_DESCRIPTION)
 
@@ -682,6 +689,21 @@ function(eacp_web_write_page target)
     file(GENERATE
             OUTPUT "$<TARGET_FILE_DIR:${target}>/$<TARGET_FILE_BASE_NAME:${target}>.html"
             CONTENT "${page}")
+
+    get_target_property(output_directory ${target} RUNTIME_OUTPUT_DIRECTORY)
+
+    if (NOT output_directory)
+        get_target_property(output_directory ${target} BINARY_DIR)
+    endif ()
+
+    get_property(script_directories GLOBAL PROPERTY EACP_WEB_PAGE_SCRIPT_DIRECTORIES)
+
+    if (NOT output_directory IN_LIST script_directories)
+        set_property(GLOBAL APPEND PROPERTY
+                EACP_WEB_PAGE_SCRIPT_DIRECTORIES "${output_directory}")
+        file(GENERATE OUTPUT "$<TARGET_FILE_DIR:${target}>/eacp-app.js"
+                INPUT "${EACP_WEB_PAGE_SCRIPT}")
+    endif ()
 endfunction()
 
 # Run once the top-level configure is done, so every app is registered and its
@@ -701,12 +723,14 @@ function(eacp_web_write_gallery)
     set(index "${CMAKE_BINARY_DIR}/CMakeFiles/eacp-web-index.html")
     set(file_list "${CMAKE_BINARY_DIR}/CMakeFiles/eacp-web-gallery-files.txt")
     set(entries "")
-    set(files "index.html\napps.json\n")
+    set(files "index.html\neacp-index.js\napps.json\n")
     set(commands COMMAND "${CMAKE_COMMAND}" -E make_directory "${gallery}"
             COMMAND "${CMAKE_COMMAND}" -DGALLERY=${gallery} -DFILES=${file_list}
             -P "${EACP_WEB_PRUNE_SCRIPT}"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different
             "${index}" "${gallery}/index.html"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${EACP_WEB_INDEX_SCRIPT}" "${gallery}/eacp-index.js"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different
             "${manifest}" "${gallery}/apps.json")
 
@@ -736,9 +760,10 @@ function(eacp_web_write_gallery)
         endforeach ()
 
         set(base "$<TARGET_FILE_DIR:${app}>/$<TARGET_FILE_BASE_NAME:${app}>")
-        set(app_files "${base}.html" "$<TARGET_FILE:${app}>")
+        set(app_files "${base}.html" "$<TARGET_FILE:${app}>"
+                "$<TARGET_FILE_DIR:${app}>/eacp-app.js")
         string(APPEND files "${app}/$<TARGET_FILE_BASE_NAME:${app}>.html\n"
-                "${app}/$<TARGET_FILE_NAME:${app}>\n")
+                "${app}/$<TARGET_FILE_NAME:${app}>\n" "${app}/eacp-app.js\n")
 
         if (NOT EACP_WEB_SINGLE_FILE)
             list(APPEND app_files "${base}.wasm")
