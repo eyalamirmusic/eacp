@@ -26,9 +26,6 @@ struct Font::Native
 
         auto wideName = Strings::widen(options.name);
 
-        // The shared collection carries fonts registered from memory, and the
-        // resolver accepts the PostScript/full names CoreText accepts — an
-        // unresolvable name keeps the caller's spelling and falls back below.
         auto collection = getFontCollection();
         auto family = resolveFontFamilyName(wideName);
 

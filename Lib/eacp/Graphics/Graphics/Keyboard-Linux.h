@@ -2,9 +2,7 @@
 
 #include "Keyboard.h"
 
-// Both directions of the Linux key table. An evdev keycode is what a Wayland
-// seat carries, what an X11 keycode is once 8 has been subtracted, and an xkb
-// keycode once 8 has been added.
+// An evdev keycode is a Wayland seat's keycode, or an X11 or xkb keycode minus 8.
 
 namespace eacp::Graphics
 {

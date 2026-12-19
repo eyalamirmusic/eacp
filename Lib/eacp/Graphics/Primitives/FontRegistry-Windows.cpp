@@ -7,13 +7,6 @@
 
 #include <string>
 
-// The shared font collection — the Windows stand-in for CoreText's process-wide
-// registry. CTFontManagerRegisterGraphicsFont makes an embedded font visible to
-// every CoreText call site at once; DirectWrite has no such registry, so the
-// one collection lives here and Font, TextMetrics and the eacp-text rasterizer
-// all resolve against it. Needs no device, render target or window, so it is
-// as happy in a headless test as in a frame.
-
 namespace eacp::Graphics
 {
 IDWriteFactory* getDWriteFactory();
@@ -22,8 +15,7 @@ namespace
 {
 using Microsoft::WRL::ComPtr;
 
-// Only memory-font registration needs this newer interface, so a machine too
-// old to offer it still resolves installed fonts.
+// Null on a system without IDWriteFactory5.
 IDWriteFactory5* memoryFontFactory()
 {
     static auto instance = []
@@ -77,9 +69,7 @@ bool hasFamily(const ComPtr<IDWriteFontCollection>& collection,
            && exists;
 }
 
-// Resolves a PostScript or full face name to its family name through the
-// collection's font set, empty when nothing matches (or the collection
-// predates IDWriteFontCollection1 — registered memory fonts never do).
+// From a PostScript or full face name. Empty when nothing matches.
 std::wstring familyOfNamedFace(const ComPtr<IDWriteFontCollection>& collection,
                                const std::wstring& name)
 {
@@ -120,7 +110,6 @@ std::wstring familyOfNamedFace(const ComPtr<IDWriteFontCollection>& collection,
     return {};
 }
 
-// The face in a font file, for its names.
 ComPtr<IDWriteFontFace3> faceOf(IDWriteFactory5* factory,
                                 const ComPtr<IDWriteFontFile>& file)
 {
@@ -199,8 +188,6 @@ public:
 
         auto file = ComPtr<IDWriteFontFile>();
 
-        // A null owner tells DirectWrite to copy the data, so the caller's
-        // buffer does not have to outlive the registration.
         if (FAILED(loader->CreateInMemoryFontFileReference(factory,
                                                            data,
                                                            static_cast<UINT32>(size),
@@ -220,9 +207,6 @@ public:
         if (!rebuild(factory))
             return std::nullopt;
 
-        // The family as the rebuilt collection files it, which is the name
-        // resolveFontFamilyName answers to; the face's own when the set does
-        // not find it by name.
         names.family = familyOfNamedFace(current, names.postScriptName);
 
         if (names.family.empty())
@@ -235,8 +219,7 @@ public:
     }
 
 private:
-    // Called with the lock held. A font set is immutable once built, so adding a
-    // face means building a fresh one over every file plus the system set.
+    // Called with the lock held.
     bool rebuild(IDWriteFactory5* factory)
     {
         auto builder = ComPtr<IDWriteFontSetBuilder1>();
@@ -298,9 +281,6 @@ std::wstring resolveFontFamilyName(const std::wstring& name)
     if (hasFamily(collection, name))
         return name;
 
-    // CTFontCreateWithName also matches PostScript and full names
-    // ("ABCDiatypeMono-Regular"), so a name that works on the Apple side must
-    // find the same face here rather than silently substituting.
     return familyOfNamedFace(collection, name);
 }
 

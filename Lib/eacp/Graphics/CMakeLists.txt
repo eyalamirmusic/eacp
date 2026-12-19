@@ -23,8 +23,6 @@ target_sources(eacp-graphics PRIVATE
         Window/SystemChrome.cpp
         Window/Window.cpp)
 
-# Portable C++ that nonetheless stands on the 2D drawing stack, which is the
-# tier EACP_HAS_CONTEXT names. Left out where there is none, not stubbed.
 if (EACP_HAS_CONTEXT)
     target_sources(eacp-graphics PRIVATE
             Layers/LayerViews.cpp
@@ -33,37 +31,22 @@ if (EACP_HAS_CONTEXT)
             Widgets/TextInput.cpp)
 endif ()
 
-# The image hot loops (resizeBilinear / warpAffineInverse / mirroredCrop) all
-# live in ESIMD, which is always built -O3 -- so ImageOps.cpp holds only thin
-# wrappers and needs no per-source optimization flag here. (The old per-config
-# per-source -O2 also broke the Xcode generator, which the iOS build uses.)
 target_link_libraries(eacp-graphics PUBLIC eacp-core ESIMD)
 
-# The stb PNG/JPEG codec, on every platform: the codec itself on desktop Linux
-# and the web, and everywhere the raw-data decode (ImageDecodeOptions::rawData).
-# stb's implementations are compiled in ImageStb.cpp alone, so it stays out of
-# the unity batches.
 include(FindStb)
 target_sources(eacp-graphics PRIVATE Image/ImageStb.cpp)
 target_link_libraries(eacp-graphics PRIVATE eacp-stb)
 set_source_files_properties(Image/ImageStb.cpp
         PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 
-# Only Windows has shared devices whose release at unload hangs the host.
 if (NOT WIN32)
     target_sources(eacp-graphics PRIVATE Graphics/SharedDevices-Default.cpp)
 endif ()
 
-# Only iOS has a status bar, home indicator and orientation lock to act on;
-# Window-iOS.mm has its half of the system chrome.
 if (NOT IOS)
     target_sources(eacp-graphics PRIVATE Window/SystemChrome-Default.cpp)
 endif ()
 
-# PUBLIC so the capability is a compile-time fact for every consumer, not just
-# a CMake variable: Graphics.h leaves the 2D-tier headers out where there is no
-# 2D tier, and a caller that reaches for one gets a compile error rather than a
-# link error.
 target_compile_definitions(eacp-graphics PUBLIC
         EACP_HAS_CONTEXT=$<BOOL:${EACP_HAS_CONTEXT}>)
 
@@ -176,11 +159,6 @@ elseif (WIN32)
             shell32
             windowscodecs)
 elseif (EMSCRIPTEN)
-    # Ahead of UNIX, which Emscripten also sets. A window is a <canvas> on the
-    # Linux-neutral seam Android reuses - the view records, the toplevel
-    # state, the headless native under node - with the DOM reached through a
-    # JS library every executable that links this one takes. The codec and
-    # Path are desktop Linux's, over stb and as recorded geometry.
     target_sources(eacp-graphics PRIVATE
             Graphics/Keyboard-Web.cpp
             Helpers/AnimationFrame-Web.cpp
@@ -231,7 +209,6 @@ elseif (ANDROID)
             Window/PointerTrackers.cpp
             Window/Window-Android.cpp)
 
-    # The glue is the NDK's own source, not clean under eacp's warning set.
     set(eacp_android_glue_dir
             "${ANDROID_NDK}/sources/android/native_app_glue")
     target_sources(eacp-graphics PRIVATE
@@ -241,14 +218,9 @@ elseif (ANDROID)
             PROPERTIES COMPILE_OPTIONS "-w")
     target_include_directories(eacp-graphics SYSTEM PUBLIC "${eacp_android_glue_dir}")
 
-    # The app is a shared library NativeActivity loads: its entry point must
-    # survive the link even though nothing in the library calls it.
     target_link_libraries(eacp-graphics PUBLIC android log PRIVATE jnigraphics)
     target_link_options(eacp-graphics INTERFACE "-u" "ANativeActivity_onCreate")
 elseif (UNIX)
-    # Wayland and X11 side by side, plus stubs for what needs a desktop
-    # environment. Path is the exception, recording geometry rather than
-    # pixels.
     target_sources(eacp-graphics PRIVATE
             Graphics/Keyboard-Linux.cpp
             Helpers/DisplayLink-Linux.cpp
@@ -285,9 +257,6 @@ elseif (UNIX)
             Window/X11Input-Linux.cpp
             Window/X11Window-Linux.cpp)
 
-    # PRIVATE: nothing above eacp-graphics ever sees a Wayland or an xcb
-    # header. The GPU module reaches the surface through the
-    # NativeSurfaceHandle in View/View-Linux.h.
     include(FindWayland)
     include(FindX11Backend)
     target_link_libraries(eacp-graphics PRIVATE eacp-wayland eacp-x11)
@@ -297,8 +266,6 @@ set_default_target_setting(eacp-graphics)
 eacp_enable_unity_build(eacp-graphics)
 add_ide_sources(eacp-graphics)
 
-# A build-time host tool that decodes a PNG/JPEG through Image, so it needs the
-# platform codecs EACP_HAS_CONTEXT names.
 if (EACP_HAS_CONTEXT)
     add_subdirectory(IconTool)
 endif ()

@@ -55,8 +55,6 @@ ModifierKeys Keyboard::getModifiers()
     return modifierKeysFromFlags(NSEvent.modifierFlags);
 }
 
-// KeyCodes are the Mac's own virtual key codes, all of which are below 0x80;
-// the ones above (Back, Unknown) name no Mac key.
 std::optional<uint16_t> Detail::windowKeyCodeFor(uint16_t keyCode)
 {
     if (keyCode >= 0x80)
