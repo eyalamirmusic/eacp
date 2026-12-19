@@ -7,23 +7,6 @@
 
 #include <cstring>
 
-// Windows/D3D12 backend. A BufferStorage::Device buffer is a default-heap
-// resource (a Storage buffer additionally allows unordered access); initial
-// data goes through a transient upload buffer submitted at construction, and
-// read() copies into a readback buffer and blocks on the fence, preserving the
-// contract that a read after commit() sees the kernel's output. State is
-// tracked per recording in D3D12BufferData; cross-submit ordering comes from
-// the single direct queue.
-//
-// A BufferStorage::Streaming buffer is the other shape entirely: one
-// UPLOAD-heap resource, mapped once and kept mapped, whose GPU address is bound
-// as vertex, index or constant data in place. Every write is a memcpy through
-// that mapping and puts nothing on a command list - no staging chunk, no
-// CopyBufferRegion, no barrier either side of it - which is what a renderer
-// streaming hundreds of ranges a frame is here for. Correctness comes from the
-// caller instead: see BufferStorage in Buffer.h, and StreamingBuffers, which is
-// the caller that has it.
-
 namespace eacp::GPU
 {
 namespace
@@ -85,21 +68,13 @@ struct Buffer::Native
         flags = toResourceFlags(usage);
         capacity = bytes;
 
-        // A Storage buffer is refused host storage rather than given it and
-        // left broken: an upload heap takes no ALLOW_UNORDERED_ACCESS, so a
-        // kernel could not write it and CreateCommittedResource would refuse
-        // the pair outright. Falling through to the device heap costs the copy
-        // a stream was trying to avoid and keeps the buffer a buffer.
         if (storage == BufferStorage::Streaming && usage != BufferUsage::Storage)
             if (mapStreamingStorage(data, bytes))
                 return;
 
-        // A spare of the right shape only when this buffer arrives with the data
-        // to fill it. Created empty, it has to be the zero-filled resource the
-        // runtime hands back rather than one still holding somebody else's
-        // numbers -- a compute output target read before it is written would
-        // otherwise see them.
-        if (data != nullptr)
+        const auto contentsWillBeOverwritten = data != nullptr;
+
+        if (contentsWillBeOverwritten)
             if (auto spare = context.takeDefaultBuffer(bytes, flags))
             {
                 bufferData.resource = std::move(spare);
@@ -110,29 +85,10 @@ struct Buffer::Native
             bufferData.resource =
                 makeDefaultBuffer(context.getDevice(), bytes, flags);
 
-        // A buffer whose initial data never reached it is not a buffer, and
-        // isValid() is how the caller finds out rather than drawing from
-        // whatever the heap happened to hold.
         if (bufferData.resource != nullptr && data != nullptr && !stage(data, bytes))
             bufferData.resource = nullptr;
     }
 
-    // Handed to the context rather than released here, the same way a Texture
-    // is. A buffer is routinely replaced mid-frame — every ShaderProgram
-    // setInstances/setVertices makes a new one — and the command list still
-    // recording holds references to the old resource. Releasing it now makes
-    // Close() fail with OBJECT_DELETED_WHILE_STILL_IN_USE, which invalidates
-    // the whole list: not just the draw that used the buffer, but every draw
-    // recorded after it silently disappears.
-    //
-    // Offered up for reuse rather than dropped, on the same terms: it is exactly
-    // the buffer the replacement is about to ask for.
-    //
-    // The streaming half goes to deferRelease rather than to the default-buffer
-    // free list, which is a pool of one heap type - and it is deferred for the
-    // reason everything here is: draws recorded out of this arena may still be
-    // on the queue. The mapping needs no Unmap; releasing the resource takes it
-    // with it, the way the context's own upload chunks live and die mapped.
     ~Native()
     {
         if (bufferData.uploadHeap)
@@ -145,9 +101,6 @@ struct Buffer::Native
             std::move(bufferData.resource), capacity, flags);
     }
 
-    // One upload-heap resource, mapped for good. False when either step fails,
-    // which leaves the caller to fall through to the default-heap path rather
-    // than hand back a buffer that never got storage.
     bool mapStreamingStorage(const void* data, std::size_t bytes)
     {
         auto resource = context.makeUploadBuffer(nullptr, bytes);
@@ -155,9 +108,6 @@ struct Buffer::Native
         if (resource == nullptr)
             return false;
 
-        // Mapped with an empty read range, which is both true and the cheap
-        // answer: the CPU writes this memory and only the GPU reads it, so the
-        // runtime is told there is nothing to make readable on the way in.
         void* address = nullptr;
         const D3D12_RANGE noRead = {0, 0};
 
@@ -176,21 +126,6 @@ struct Buffer::Native
         return true;
     }
 
-    // The copy that fills the buffer from CPU bytes, and the whole of what makes
-    // a buffer cheap enough to create per draw.
-    //
-    // Two things, of the same order of cost. The staging bytes are bump-allocated
-    // from the recording's upload arena instead of a committed resource made for
-    // this one copy, and the copy goes onto whatever recording is already open
-    // instead of one acquired and submitted for it alone. A batching renderer
-    // builds a buffer per batch flush, and paying a CreateCommittedResource and a
-    // queue submission for each is what made a frame of eacp-ui cost sixty
-    // milliseconds of driver time on Windows and nothing measurable on Metal.
-    //
-    // Recording onto the frame's list rather than ahead of it is also what keeps
-    // it correct: the copy lands in order, before the draw or dispatch that
-    // wanted the bytes, so two flushes of the same program in one frame each read
-    // what they were given.
     bool
         stage(const void* data, std::size_t bytes, std::size_t destinationOffset = 0)
     {
@@ -241,13 +176,8 @@ struct Buffer::Native
         return true;
     }
 
-    // The Device's context, held for the buffer's lifetime: read(), update()
-    // and the deferred release all belong to the queue this resource was made
-    // against, and a buffer never moves between Devices.
     D3D12Context& context;
 
-    // The copy both update paths end in, so that each of them asserts the
-    // owning thread once rather than once on the way through the other.
     void write(const void* data, std::int64_t byteCount, std::int64_t byteOffset)
     {
         if (bufferData.resource == nullptr || data == nullptr || byteCount <= 0
@@ -263,41 +193,23 @@ struct Buffer::Native
         const auto available = bufferData.size - offset;
         const auto count = bytes < available ? bytes : available;
 
-        // The whole of a streamed write. No recording is touched, so nothing
-        // orders it against the draws already on the list and nothing needs to:
-        // what makes it safe is that the caller does not write bytes an
-        // in-flight frame is still reading, which is the contract
-        // BufferStorage::Streaming states and StreamingBuffers keeps.
         if (mapped != nullptr)
         {
             std::memcpy(mapped + offset, data, count);
             return;
         }
 
-        // The same path the initial data takes, rather than a pooled staging
-        // resource of its own: an update that lands while a frame is recording
-        // goes onto that recording, in order ahead of the work that reads it,
-        // instead of acquiring and submitting a list per call.
         stage(data, count, offset);
     }
 
-    // The Device beside it, for the thread rule alone - see
-    // Device::assertOwningThread.
     Device* owner = nullptr;
-
-    // Mutable because the state tracking advances inside the const read():
-    // the copy to the readback buffer is a use like any other.
     mutable D3D12BufferData bufferData;
 
-    // What the resource actually is, as against what the caller asked for: a
-    // recycled one is at least the requested size and often larger, and it is
-    // the real size that decides who it can be handed to next.
+    // The resource's real size; a recycled one may exceed what was asked for.
     std::size_t capacity = 0;
     D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE;
 
-    // The persistent mapping of an upload-heap buffer, and the one test that
-    // tells the two shapes of this class apart: non-null means a write is a
-    // memcpy here and a read comes back out of the same bytes.
+    // Non-null for an upload-heap (Streaming) buffer.
     std::uint8_t* mapped = nullptr;
 };
 
@@ -308,20 +220,10 @@ Buffer::Buffer(Device& device,
                BufferStorage storage)
     : impl(device, data, bytes, usage, storage)
 {
-    // Only the ones that got storage, so the count means GPU allocations rather
-    // than calls - a zero-byte or device-less Buffer allocated nothing.
     if (isValid())
         device.noteBufferCreated();
 }
 
-// D3D12 has no buffer over host pages: a default-heap resource is device memory
-// and an upload-heap one is memory the runtime allocated, so the memory the
-// caller owns is copied into a buffer of our own. The copy is taken by the
-// constructor this delegates to, which is why the release runs the moment it
-// returns rather than when this Buffer dies - see ExternalMemory.
-//
-// A descriptor off the page grid is refused here as it is on Metal, so that a
-// call site written against this backend is one Metal will also take.
 Buffer::Buffer(Device& device, ExternalMemory memory, BufferUsage usage)
     : Buffer(device,
              isPageAligned(memory) ? memory.bytes : nullptr,
@@ -371,11 +273,6 @@ void Buffer::read(void* dst, std::int64_t byteCount, std::int64_t byteOffset) co
     auto available = (std::size_t) impl->bufferData.size - offset;
     auto count = bytes < available ? bytes : available;
 
-    // Host storage reads straight back out of the mapping, as Metal's shared
-    // buffers always have. Nothing on the GPU writes those bytes, so there is
-    // no work to wait for and no readback copy to make - only the reminder
-    // that upload-heap memory is write-combined, which makes this a test and
-    // debugging path rather than one for a frame loop.
     if (impl->mapped != nullptr)
     {
         std::memcpy(dst, impl->mapped + offset, count);
@@ -388,10 +285,6 @@ void Buffer::read(void* dst, std::int64_t byteCount, std::int64_t byteOffset) co
     if (commands == nullptr)
         return;
 
-    // Out of the pool, for the reason the upload side takes one: a read
-    // repeats every run at the same size, and creating a committed resource
-    // costs more than the copy. The pool owns it - it must not be parked in
-    // transients, and it stays valid until the fence this submission signals.
     auto* staging = context.acquireReadbackBuffer(*commands, count);
 
     if (staging == nullptr)
@@ -403,8 +296,6 @@ void Buffer::read(void* dst, std::int64_t byteCount, std::int64_t byteOffset) co
     transitionForUse(*commands, impl->bufferData, D3D12_RESOURCE_STATE_COPY_SOURCE);
     commands->list->CopyBufferRegion(staging, 0, source, offset, count);
 
-    // The copy was enqueued on the same queue as the writes, so waiting on
-    // this submission's fence also waits for them.
     context.waitFor(context.submit(commands));
 
     void* mapped = nullptr;
@@ -426,9 +317,6 @@ void Buffer::update(const void* data,
     if (impl->owner != nullptr)
         impl->owner->assertOwningThread();
 
-    // Only the host-mapped shape needs the wait. A device-storage write below
-    // is a CopyBufferRegion recorded into the command stream, and the stream is
-    // already the ordering - see the rule on Buffer::update.
     if (impl->mapped != nullptr && impl->context.isValid())
         impl->context.waitFor(impl->context.lastSubmitted());
 

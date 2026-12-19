@@ -13,9 +13,6 @@ namespace eacp::GPU
 {
 namespace
 {
-// Metal hands the deallocator whole pages, so the length the buffer is created
-// with is the caller's count rounded up to the page its last byte lies in -
-// which is mapped already. size() keeps reporting the count the caller gave.
 std::int64_t roundedUpToPage(std::int64_t bytes)
 {
     const auto page = Buffer::memoryPageSize();
@@ -39,14 +36,6 @@ struct Buffer::Native
         if (metalDevice == nil || bytes <= 0)
             return;
 
-        // Shared storage keeps the buffer CPU-visible, so read() is a memcpy and
-        // a compute output needs no staging copy. The usage flag is a Metal no-op:
-        // a plain MTLBuffer already serves as a vertex or a device storage buffer.
-        //
-        // So is BufferStorage: what it asks for on D3D12 - memory the CPU writes
-        // in place and the GPU reads with no copy in between - is what every
-        // buffer here already is, and update() below is already the memcpy it
-        // buys. Metal has nothing to opt into and no second path to keep right.
         if (data != nullptr)
             buffer = [metalDevice newBufferWithBytes:data
                                               length:(NSUInteger) bytes
@@ -56,15 +45,6 @@ struct Buffer::Native
                                               options:MTLResourceStorageModeShared];
     }
 
-    // The zero-copy path. Metal takes host pages as a buffer outright when the
-    // address is page-aligned, which is what makes a mapped weights file
-    // readable by a kernel without a second copy of it existing anywhere.
-    //
-    // The deallocator is the release rather than this struct's destructor,
-    // because it is Metal that knows when the memory is finished with: a
-    // command buffer still in flight holds a reference to the MTLBuffer long
-    // after the Buffer that made it has gone, and freeing the pages on the
-    // Buffer's own destruction would pull them out from under it.
     Native(Device& deviceToUse, ExternalMemory memory, BufferUsage)
         : device(&deviceToUse)
         , length(memory.byteCount)
@@ -86,8 +66,6 @@ struct Buffer::Native
                              options:MTLResourceStorageModeShared
                          deallocator:^(void*, NSUInteger) { onReleased(); }];
 
-        // Nothing adopted the memory, so nothing will ever call the block: the
-        // caller is told here instead, and once.
         if (buffer.get() == nil)
         {
             length = 0;
@@ -95,8 +73,6 @@ struct Buffer::Native
         }
     }
 
-    // The copy both update paths end in, so that each of them asserts the
-    // owning thread once rather than once on the way through the other.
     void write(const void* data, std::int64_t bytes, std::int64_t offset)
     {
         auto metalBuffer = buffer.get();
@@ -123,8 +99,6 @@ Buffer::Buffer(Device& device,
                BufferStorage storage)
     : impl(device, data, bytes, usage, storage)
 {
-    // Only the ones that got storage, so the count means GPU allocations rather
-    // than calls - a zero-byte or device-less Buffer allocated nothing.
     if (isValid())
         device.noteBufferCreated();
 }
@@ -136,13 +110,6 @@ Buffer::Buffer(Device& device, ExternalMemory memory, BufferUsage usage)
         device.noteBufferCreated();
 }
 
-// True of every Metal device there is, and false of a Device that never came up
-// - which makes no buffers at all, adopted or otherwise.
-//
-// There is deliberately no copying fallback behind it: memory Metal declines
-// leaves an invalid Buffer rather than a silent copy of a file the size of a
-// model, which is the one outcome a caller reaching for this would not want to
-// discover from a memory graph.
 bool Buffer::canAdoptMemory(const Device& device)
 {
     return device.isValid();
@@ -171,11 +138,6 @@ void Buffer::read(void* dst, std::int64_t bytes, std::int64_t offset) const
     if (bytes <= 0 || offset < 0 || offset >= impl->length)
         return;
 
-    // Shared storage makes the copy itself a memcpy, but the kernel that filled
-    // the buffer may still be running: commitAsync returns before the GPU has
-    // done anything at all. Waiting for the newest submission waits for every
-    // earlier one too, which is the same ordering the D3D12 read gets from the
-    // queue's fence — and costs nothing once the work has landed.
     if (impl->device != nullptr)
         impl->device->waitForSubmittedWork();
 
@@ -189,11 +151,6 @@ void Buffer::read(void* dst, std::int64_t bytes, std::int64_t offset) const
 
 void Buffer::update(const void* data, std::int64_t bytes, std::int64_t offset)
 {
-    // Every Metal buffer here is shared storage, so the write below is a memcpy
-    // into memory a kernel submitted earlier may still be writing. Waiting for
-    // the newest submission is what puts the host's bytes after it, and it is
-    // the same wait read() takes - see the rule on Buffer.h, and
-    // updateUnordered for the frame loop, which cannot afford it.
     if (impl->device != nullptr)
     {
         impl->device->assertOwningThread();

@@ -165,9 +165,6 @@ int RetainedBuffers::store(int offset,
     return changed;
 }
 
-// Half again what is needed, so a store growing a little each frame does not
-// reallocate on each of them. The old buffer is kept until this slot comes
-// round again: a draw earlier in this same frame may still read it.
 void RetainedBuffers::grow(Slot& slot, int count)
 {
     slot.capacity = std::max(count + count / 2, smallestCapacity);

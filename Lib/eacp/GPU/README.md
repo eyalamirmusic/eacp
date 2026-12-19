@@ -3388,6 +3388,44 @@ commands.update(state, patch.data(), bytes);   // waits for step k alone
 Where the writer is known, that is the better call than either of the two on
 `Buffer`.
 
+### Data rewritten every frame
+
+`StreamingBuffers` keeps one arena per frame that may be in flight
+(`framesInFlight`, three) and hands out slices of the current frame's arena:
+
+```cpp
+StreamingBuffers vertices {BufferUsage::Vertex};
+
+auto range = vertices.write(points.data(), bytes);   // valid for 3 frames
+pass.setVertexBuffer(range);
+```
+
+Several writes in one frame get several slices, each starting on a
+256-byte `alignment` boundary, so a batching renderer flushing many times a
+frame never writes over geometry an earlier draw has not consumed. An arena is
+reused only once the frame that filled it can no longer be on the GPU, which
+`Frame` decides through the device's frame counter: there is no `advance()` to
+call. Arenas grow on demand and never shrink; once every pool is warm,
+`bufferCount()` is `framesInFlight` and steady state allocates nothing (a
+change of load settles two periods later). Work submitted outside a `Frame` —
+a lone `CommandBuffer` — stays on one pool, so it wants a plain `Buffer`.
+
+The arenas are `BufferStorage::Streaming`: a write is a memcpy into memory the
+GPU reads in place, with nothing recorded. That storage is only safe for a
+writer that, like `StreamingBuffers`, never rewrites bytes a frame in flight
+still reads. A `Storage` buffer gets device storage whatever is asked.
+
+`RetainedBuffers` (typed: `RetainedInstances<T>`) is the other side: elements
+kept on the GPU across frames in runs that stay put. `write` marks dirty only
+the elements whose bytes changed and returns how many did; `sync()` brings this
+frame's buffer up to date by uploading only the runs written since it was last
+synced, a run bridging up to `bridgedGap` unchanged elements. There is one
+buffer per frame in flight, so one change costs an upload on each of the next
+`framesInFlight` frames and then nothing. A released run is reused by the next
+`add` of exactly its length; `setBlankOnRelease` overwrites released elements
+for an owner that draws the whole buffer. Releasing a run a frame in flight
+still draws from is the owner's to avoid.
+
 ### Buffers of integers
 
 `Uniform<UIntInputBuffer>` and `Uniform<UIntOutputBuffer>` are the pair above

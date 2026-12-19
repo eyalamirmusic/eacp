@@ -10,10 +10,7 @@ namespace eacp::GPU
 {
 namespace
 {
-// Vulkan refuses a buffer bound any way it was not created for, and nothing
-// above this layer promises a Vertex buffer is never read by a kernel - or,
-// where ray queries are on, by an acceleration-structure build.
-VkBufferUsageFlags vulkanBufferUsage()
+VkBufferUsageFlags everyVulkanBufferUsage()
 {
     return VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT
            | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT
@@ -39,7 +36,6 @@ struct Buffer::Native
         if (!context.isValid() || bytes == 0)
             return;
 
-        // A Storage buffer keeps device storage whatever was asked for.
         if (storage == BufferStorage::Streaming && usage != BufferUsage::Storage)
             if (mapStreamingStorage(data, bytes))
                 return;
@@ -47,12 +43,10 @@ struct Buffer::Native
         if (!makeDeviceBuffer(bytes))
             return;
 
-        // Initial data that never arrived leaves the buffer invalid.
         if (data != nullptr && !stage(data, bytes))
             release();
     }
 
-    // Deferred, a recording still naming the old handle.
     ~Native() { release(); }
 
     void release()
@@ -69,10 +63,9 @@ struct Buffer::Native
         VkBufferCreateInfo info = {};
         info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
         info.size = bytes;
-        info.usage = vulkanBufferUsage();
+        info.usage = everyVulkanBufferUsage();
         info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
-        // No host-access flag, which is what puts this in device memory.
         VmaAllocationCreateInfo allocationInfo = {};
         allocationInfo.usage = VMA_MEMORY_USAGE_AUTO;
 
@@ -85,13 +78,12 @@ struct Buffer::Native
                == VK_SUCCESS;
     }
 
-    // False leaves the caller to fall through to the device path.
     bool mapStreamingStorage(const void* data, std::size_t bytes)
     {
         VkBufferCreateInfo info = {};
         info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
         info.size = bytes;
-        info.usage = vulkanBufferUsage();
+        info.usage = everyVulkanBufferUsage();
         info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
         VmaAllocationCreateInfo allocationInfo = {};
@@ -127,8 +119,6 @@ struct Buffer::Native
         return true;
     }
 
-    // Recorded onto whatever recording is open, so the copy lands ahead of the
-    // dispatch that wanted the bytes. A render pass gets a recording of its own.
     bool stage(const void* data, std::size_t bytes, std::size_t destination = 0)
     {
         if (bufferData.buffer == VK_NULL_HANDLE)
@@ -181,8 +171,6 @@ struct Buffer::Native
         return true;
     }
 
-    // The copy both update paths end in, so that each of them asserts the
-    // owning thread once rather than once on the way through the other.
     void write(const void* data, std::int64_t byteCount, std::int64_t byteOffset)
     {
         if (bufferData.buffer == VK_NULL_HANDLE || data == nullptr || byteCount <= 0
@@ -198,8 +186,6 @@ struct Buffer::Native
         const auto available = bufferData.size - offset;
         const auto count = bytes < available ? bytes : available;
 
-        // Unordered against everything already recorded: not writing bytes an
-        // in-flight frame reads is the caller's contract under Streaming.
         if (bufferData.mapped != nullptr)
         {
             std::memcpy(bufferData.mapped + offset, data, count);
@@ -209,14 +195,8 @@ struct Buffer::Native
         stage(data, count, offset);
     }
 
-    // A buffer never moves between Devices.
     VulkanContext& context;
-
-    // The Device beside it, for the thread rule alone - see
-    // Device::assertOwningThread.
     Device* owner = nullptr;
-
-    // Mutable because the use tracking advances inside the const read().
     mutable VulkanBufferData bufferData;
 };
 
@@ -227,19 +207,10 @@ Buffer::Buffer(Device& device,
                BufferStorage storage)
     : impl(device, data, bytes, usage, storage)
 {
-    // Only the ones that got storage, so the count means allocations.
     if (isValid())
         device.noteBufferCreated();
 }
 
-// Vulkan can import host memory, but only where VK_EXT_external_memory_host is
-// present and only in whole allocations of the device's own granularity, which
-// is not something an API this shape can promise. So the memory is copied into
-// a buffer of our own, the copy is taken by the constructor this delegates to,
-// and the release runs the moment it returns - see ExternalMemory.
-//
-// A descriptor off the page grid is refused here as it is on Metal, so that a
-// call site written against this backend is one Metal will also take.
 Buffer::Buffer(Device& device, ExternalMemory memory, BufferUsage usage)
     : Buffer(device,
              isPageAligned(memory) ? memory.bytes : nullptr,
@@ -284,7 +255,6 @@ void Buffer::read(void* dst, std::int64_t byteCount, std::int64_t byteOffset) co
     const auto available = impl->bufferData.size - offset;
     const auto count = bytes < available ? bytes : available;
 
-    // Nothing on the GPU writes host storage, so there is nothing to wait for.
     if (impl->bufferData.mapped != nullptr)
     {
         std::memcpy(dst, impl->bufferData.mapped + offset, count);
@@ -306,8 +276,6 @@ void Buffer::read(void* dst, std::int64_t byteCount, std::int64_t byteOffset) co
         return;
     }
 
-    // Use tracking is per recording, and this one lives beside whatever is open:
-    // stamping it would cost that one a barrier it may still owe.
     const auto trackedRecording = impl->bufferData.recordingId;
     const auto trackedUse = impl->bufferData.use;
 
@@ -334,9 +302,6 @@ void Buffer::update(const void* data,
     if (impl->owner != nullptr)
         impl->owner->assertOwningThread();
 
-    // Only the host-mapped shape needs the wait. A device-storage write below
-    // is a vkCmdCopyBuffer recorded into the command stream, and the stream is
-    // already the ordering - see the rule on Buffer::update.
     if (impl->bufferData.mapped != nullptr && impl->context.isValid())
         impl->context.waitFor(impl->context.lastSubmitted());
 
@@ -358,7 +323,6 @@ void* Buffer::nativeBuffer() const
     return &impl->bufferData;
 }
 
-// One std430 block whichever way the kernel uses it.
 void* Buffer::nativeReadView() const
 {
     return &impl->bufferData;

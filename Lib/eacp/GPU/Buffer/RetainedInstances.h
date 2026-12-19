@@ -7,8 +7,6 @@
 
 namespace eacp::GPU
 {
-// RetainedBuffers holding elements of type T: what it keeps and uploads is the
-// bytes of each T, so T has to be one whose bytes are all of it.
 template <typename T>
 class RetainedInstances
 {
@@ -40,8 +38,6 @@ public:
     void release(const RetainedRun& run) { storage.release(run); }
     void clear() { storage.clear(); }
 
-    // See RetainedBuffers::setBlankOnRelease: `blank` is written over each
-    // released element, a value-initialised T unless given.
     void setBlankOnRelease(bool shouldBlank, const T& blank = T {})
     {
         storage.setBlankOnRelease(shouldBlank, &blank);
