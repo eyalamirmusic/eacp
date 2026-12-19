@@ -194,9 +194,6 @@ std::string_view GPUComponent::timingLabel() const
     return gpuLabel;
 }
 
-// The device keeps only the latest frame to come back, so this is read on every
-// walk as well as when asked: a frame that rendered the component sets the
-// figure, and one that did not leaves it.
 void GPUComponent::collectGpuTime() const
 {
     if (!gpuTiming)
@@ -274,8 +271,6 @@ bool GPUComponent::advanceAnimation(double seconds)
     update({clock, sinceLastUpdate});
     sinceLastUpdate = 0.0;
 
-    // Stale either way, so it renders the frame it comes back on screen; but
-    // a frame is only asked for when there is something of it to see.
     layer.contentChanged();
 
     if (isOnScreen())
@@ -309,8 +304,6 @@ void GPUComponent::renderFrame(GPU::Frame& frame, const GPU::Texture& target)
     render(frame);
 }
 
-// A continuous component that left the host's list - removed, reparented, or
-// made continuous before it had a host - joins it again.
 void GPUComponent::resumeIfContinuous()
 {
     if (!continuous || isAnimating() || findHost() == nullptr)

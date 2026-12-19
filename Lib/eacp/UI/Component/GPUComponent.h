@@ -13,30 +13,8 @@
 
 namespace eacp::UI
 {
-// Custom GPU rendering inside a component tree: a GPUView's render(Frame&),
-// drawn into a texture of the component's own and composited by the host in its
-// frame like any other drawing - clipped by its ancestors, under and over its
-// siblings, faded and transformed through its layer.
-//
-// The frame handed to render() is the host's own, redirected at the texture
-// (GPU::Frame::Redirect): beginPass() with no texture, pixelSize(),
-// logicalSize(), backingScale() and drawableFormat() all answer for the
-// component, while beginCompute, the texture passes, copies and flush() are the
-// host frame's, in order with the rest of it and ahead of the pass that
-// composites the result. So a GPUView subclass ports by changing its base.
-//
-// render() runs on the host's frame when the component was repainted, resized
-// or moved to another scale, or on every display refresh while continuous - and
-// only while some of it is on screen. A showing component scrolled out of its
-// parent, clipped away entirely or of zero size is culled: nothing renders, and
-// it renders again the frame it comes back. A hidden one - not showing - is
-// skipped the same way and keeps its texture.
-//
-// Continuous mode ticks off the host's one display link. update() keeps running
-// while the component is culled or hidden, as long as it is in a host, so its
-// state does not stall; such a tick asks nothing of the host, so an off-screen
-// component costs its update() and no frame. isOnScreen() is how an update()
-// with nothing to do off screen returns early.
+// A GPUView's render(Frame&) into a texture of its own, composited by the host.
+// render() runs only while some of it is on screen; see UI/README.md.
 class GPUComponent : public Component
 {
 public:
@@ -45,106 +23,77 @@ public:
 
     virtual void render(GPU::Frame&);
 
-    // Once a display refresh while continuous, paced by setMaxFps, before the
-    // render() it brings about. The delta spans any ticks the pacing skipped.
+    // Each paced tick while continuous, even off screen; before its render().
     virtual void update(Threads::FrameTime);
 
-    // Samples per pixel of the texture, which a pipeline drawing here has to
-    // set as its sampleCount. 1 by default, unlike a GPUView's 4: a texture per
-    // component adds up, and a grid of them multisampled with depth runs to
-    // gigabytes. Changing it remakes the texture.
+    // A pipeline drawing here must use this sampleCount. 1 by default.
     int sampleCount() const;
     void setSampleCount(int count);
 
-    // A depth buffer on the texture. Turning it off drops the stencil too.
+    // Turning depth off drops the stencil too.
     void setDepth(bool enabled);
     bool hasDepth() const;
 
-    // A stencil plane, which brings the depth buffer with it.
+    // Turning the stencil on brings depth with it.
     void setStencil(bool enabled);
     bool hasStencil() const;
 
-    // Whether the texture's alpha reaches what is beneath the component. Off by
-    // default, which is opaque, as a GPUView is: the alpha a pass leaves is
-    // ignored and the component is a solid rectangle. On, the colour is taken
-    // as premultiplied, so pipelines that are not opaque blend with
-    // GPU::BlendMode::AlphaBlendOntoTransparent. Not a re-render.
+    // Off by default (opaque). On, the colour is taken as premultiplied.
     void setTransparent(bool shouldBeTransparent);
     bool isTransparent() const;
 
     void setContinuous(bool shouldBeContinuous);
     bool isContinuous() const;
 
-    // Caps how often continuous mode updates and renders; zero (the default)
-    // follows the host's clock. See ComponentHost::setAnimationMaxFps for the
-    // cap on the clock itself.
+    // Zero (the default) follows the host's clock.
     void setMaxFps(int fps);
     int maxFps() const;
 
-    // Applied as the texture is composited, so neither is a re-render.
+    // Applied at composite time, so neither re-renders.
     void setOpacity(float newOpacity);
     float getOpacity() const;
     void setTransform(const GPUWidgets::AffineTransform& newTransform);
 
-    // The scale render() draws at: the host's display, or a snapshot's.
     float backingScale() const;
 
     GPU::PixelFormat colorFormat() const;
 
-    // Culled: showing - in a host, it and every ancestor visible - but with
-    // nothing of it inside its ancestors' clips, scrolled out, or of zero size.
-    // Hidden: not showing. The two never hold together, and are what the last
-    // frame found; a component in no host is hidden.
+    // As of the last frame. Culled: showing but clipped out or of zero size.
+    // Hidden: not showing.
     bool wasCulledLastFrame() const;
     bool wasHiddenLastFrame() const;
 
-    // Whether any of it was drawn in the last frame: showing, and not culled.
     bool isOnScreen() const;
 
-    // The part of the component's local bounds its ancestors left visible in
-    // the last frame. Empty when culled or not showing.
+    // In local coordinates, as of the last frame.
     Rect getVisibleBounds() const;
 
-    // How many times render() has been called.
     int getRenderCount() const;
 
-    // Times every pass render() begins, compute and texture passes included,
-    // under a label of the component's own in Device::lastFrameTimings() -
-    // "GPUComponent#n", or "GPUComponent#n/label" for a pass that has one. Off
-    // by default: a frame times at most GPU::GpuTimestamps::maxTimedPasses.
+    // Labels this component's passes in Device::lastFrameTimings(). Off by
+    // default.
     void setGpuTiming(bool shouldTime);
     bool isGpuTiming() const;
 
-    // What this component's passes cost the GPU in the latest timed frame that
-    // rendered it. Timings come back frames late, so an on-demand component's
-    // arrive once the host has drawn again. Zero while timing is off, before
-    // any arrive, or where the device cannot time passes.
+    // From the latest timed frame, which arrives frames late. Zero while
+    // timing is off or unsupported.
     double lastGpuMilliseconds() const;
 
     const Layer& getLayer() const;
 
-    // Fired before the first render() at a new backing scale - a move to
-    // another display, or a snapshot at another scale. Not for the first.
+    // Before the first render() at a new scale; not for the first scale.
     std::function<void(float)> onBackingScaleChanged = [](float) {};
 
-    // Fired after the GPU device was lost and replaced (Windows only), once the
-    // host has rebuilt its own resources: recreate buffers, textures and
-    // pipelines made on the old device here. A render follows.
+    // After the device was lost and replaced (Windows only): recreate
+    // resources made on the old device. A render follows.
     std::function<void()> onDeviceRestored = [] {};
 
 protected:
-    // Renders the host's frame right now rather than at the next display
-    // refresh, for a component driven by something else - a camera frame
-    // arriving. Where the host has nothing to present into, the render is left
-    // to the next frame instead. Nothing renders while the component is off
-    // screen.
+    // Renders the host's frame now, or at the next frame if it cannot present.
     void renderNow();
 
-    // Called under the redirect just before render() - on the first, and
-    // whenever the target's sample count, depth, stencil or colour format is
-    // not what the last render() drew into, and after a device restore. Not for
-    // a resize or a new scale. Where pipelines that have to match the target
-    // are made.
+    // Before render(), the first time and whenever the target's format,
+    // samples, depth or stencil change, and after a device restore.
     virtual void targetChanged(GPU::Frame& frame);
 
 private:
