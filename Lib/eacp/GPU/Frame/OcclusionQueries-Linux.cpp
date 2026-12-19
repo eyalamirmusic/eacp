@@ -6,24 +6,15 @@
 #include <algorithm>
 #include <cstring>
 
-// The Vulkan backend. An OCCLUSION query pool of the set's size and a host
-// buffer the results are copied into: each pass copies out the queries it
-// used once rendering has ended, and resets them there, which is the only
-// place a query may be reset and what lets the next pass or frame begin them
-// again. The pool's first reset, for queries never yet used, is recorded by
-// the first pass that names the set, before it begins rendering.
-
 namespace eacp::GPU
 {
 struct OcclusionQueries::Native
 {
-    // See the D3D12 backend: a recording recycled under a new id has finished
-    // or will never run; one with no completion value is still being recorded.
     enum class Writer
     {
         Done,
         Running,
-        Pending
+        Unsubmitted
     };
 
     Writer writerState() const
@@ -32,7 +23,7 @@ struct OcclusionQueries::Native
             return Writer::Done;
 
         if (recording->completionValue == 0)
-            return Writer::Pending;
+            return Writer::Unsubmitted;
 
         return getVulkanContext(*device).hasCompleted(recording->completionValue)
                    ? Writer::Done
@@ -44,7 +35,6 @@ struct OcclusionQueries::Native
     VmaAllocation allocation = nullptr;
     std::byte* mapped = nullptr;
 
-    // Whether the whole pool's first reset has been recorded.
     bool poolReset = false;
 
     CommandContext* recording = nullptr;
