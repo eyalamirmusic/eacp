@@ -1,12 +1,3 @@
-// The DOM half of Window-Web.cpp: one <canvas> per window id, its pointer,
-// wheel, key, focus, file drag and layout events forwarded to the
-// eacp_web_window_* exports, one more canvas over it per presenting view
-// (WebViewSurface-Web.cpp),
-// plus what Display, SystemAppearance and AnimationFrame ask of the page. Under
-// node there is no document: has_dom answers 0 and every query answers as an
-// empty page would. When the runtime exits every listener, observer and pending
-// frame is released, since the program they would call into is gone.
-
 addToLibrary({
   $EacpWebWindow__deps: ['$addOnExit', '$callUserCallback', '$withStackSave',
                          '$EacpWebClipboard', '$EacpWebFiles',
@@ -20,19 +11,7 @@ addToLibrary({
                          'eacp_web_window_scale_changed', 'eacp_web_frame'],
   $EacpWebWindow__postset: 'addOnExit(EacpWebWindow.releaseAll);',
   $EacpWebWindow: {
-    // id -> {canvas, owned, wrapper, display, buttons, pointer, last, touches,
-    // views, nextView, paste, drag, origin, follow, stretched,
-    // release: [() => void]},
-    // paste being the Ctrl/Cmd+V keydown waiting for its paste event ({event,
-    // timer}), else null, drag the folder a file drag over the canvas will be
-    // stored in, else null,
-    // pointer being the pointerId holding the buttons, null while none is, last
-    // what the seat's latest pointer event said: where, and which modifiers,
-    // and touches the fingers down (pointerId -> their latest event). wrapper is
-    // the positioned <div> an owned canvas sits in, views the presenting views'
-    // canvases (selector -> {canvas, x, y}, x and y in points from the window
-    // canvas's top-left), origin where that top-left was when they were last
-    // placed, and follow the frame that checks it has not moved since.
+    // id -> the entry eacp_web_window_create builds.
     windows: new Map(),
 
     // id -> {raf} or {timeout}
@@ -40,18 +19,13 @@ addToLibrary({
 
     scaleWatch: null,
 
-    // A fixed, invisible <div> padded by env(safe-area-inset-*), which is
-    // how a script reads those; made the first time they are asked for.
     safeAreaProbe: null,
 
-    // Pointer event kinds, in WebPointerEvent's order.
     ENTERED: 0, LEFT: 1, MOVED: 2, PRESSED: 3, RELEASED: 4,
 
-    // Touch phases, in TouchPhase's order.
     TOUCH_BEGAN: 0, TOUCH_MOVED: 1, TOUCH_ENDED: 2, TOUCH_CANCELLED: 3,
 
-    // DOM button index -> its bit in MouseEvent.buttons.
-    buttonBits: [1, 4, 2, 8, 16],
+    buttonBitsByDomButton: [1, 4, 2, 8, 16],
 
     hasDom() {
       return typeof document !== 'undefined' && typeof HTMLCanvasElement !== 'undefined';
@@ -63,7 +37,6 @@ addToLibrary({
       return false;
     },
 
-    // Runs an export as a callback from the browser, and hands its result back.
     call(body) {
       let result = 0;
       callUserCallback(() => { result = body(); });
@@ -92,8 +65,6 @@ addToLibrary({
           event.movementX || 0, event.movementY || 0, locked));
     },
 
-    // A finger's contact is an ellipse whose width and height the DOM gives
-    // as diameters; its radius is their mean halved.
     touch(id, entry, event, phase, firstFingerDown) {
       const [x, y] = EacpWebWindow.position(entry.canvas, event);
       const radius = ((event.width || 0) + (event.height || 0)) / 4;
@@ -102,8 +73,6 @@ addToLibrary({
           event.timeStamp, firstFingerDown ? 1 : 0));
     },
 
-    // Every finger still down is cancelled where it was last, as a release
-    // the canvas will never see is for the seat.
     cancelTouches(id, entry) {
       const now = typeof performance !== 'undefined' ? performance.now() : 0;
       for (const [pointerId, last] of [...entry.touches]) {
@@ -113,7 +82,7 @@ addToLibrary({
       }
     },
 
-    // The page's safe-area insets (top, left, bottom, right), in CSS pixels.
+    // Returns [top, left, bottom, right] in CSS pixels.
     viewportSafeArea() {
       let probe = EacpWebWindow.safeAreaProbe;
       if (!probe) {
@@ -131,11 +100,8 @@ addToLibrary({
               style.paddingRight].map(value => parseFloat(value) || 0);
     },
 
-    // A pointer event carries every button held; only the first press and
-    // the last release get pointerdown and pointerup, so each change of the
-    // set is a press or a release of its own.
     syncButtons(id, entry, event, held) {
-      EacpWebWindow.buttonBits.forEach((bit, button) => {
+      EacpWebWindow.buttonBitsByDomButton.forEach((bit, button) => {
         const now = (held & bit) !== 0;
         const before = (entry.buttons & bit) !== 0;
         if (now === before) return;
@@ -147,9 +113,6 @@ addToLibrary({
       });
     },
 
-    // A press whose release the canvas will never see - focus or the page
-    // gone, the capture taken away - is released here, where the pointer was
-    // last, as Windows does on WM_CAPTURECHANGED.
     releaseHeld(id, entry) {
       if (!entry.buttons) return;
       if (!entry.last) {
@@ -162,9 +125,6 @@ addToLibrary({
           {...entry.last, timeStamp: now, movementX: 0, movementY: 0}, 0);
     },
 
-    // One pointer is the seat's, as on every other platform: the primary mouse
-    // or pen, and while it holds a press, that pointer alone. Fingers are
-    // touches of their own, as on iOS and Android, never the seat's.
     drivesSeat(entry, event) {
       return event.pointerType !== 'touch' && event.isPrimary &&
              (entry.pointer === null || entry.pointer === event.pointerId);
@@ -183,11 +143,6 @@ addToLibrary({
              (event.ctrlKey || event.metaKey);
     },
 
-    // The clipboard reaches a page only in the paste event the browser fires
-    // as the default of Ctrl/Cmd+V, so that key waits for it, the page's
-    // default left alone: the paste fills the clipboard mirror, then the key
-    // goes in and finds it there. A browser that fires none gets the key a
-    // turn later, and the mirror as it was.
     keyDown(id, entry, event) {
       if (!EacpWebWindow.isPasteShortcut(event))
         return EacpWebWindow.key(id, event, 1);
@@ -218,11 +173,7 @@ addToLibrary({
       return [...(event.dataTransfer?.types || [])].includes('Files');
     },
 
-    // A file drag over the canvas, asked of the view under it. While it hovers
-    // a browser names no file, only each item's MIME type, so the view judges
-    // stand-in names (Window-Web.cpp), and a refusal of one whose type said
-    // nothing is not trusted: the drop goes ahead and the real names decide.
-    // Refused, the drag shows the no-drop cursor and no drop comes.
+    // Returns whether the drag may drop.
     fileDrag(id, entry, event) {
       entry.drag ??= EacpWebFiles.freshFolder('eacp-file-drops');
       const items = [...(event.dataTransfer.items || [])].filter(item => item.kind === 'file');
@@ -231,8 +182,9 @@ addToLibrary({
       const [x, y] = EacpWebWindow.position(entry.canvas, event);
       const answer = EacpWebWindow.call(() => withStackSave(() => _eacp_web_window_file_drag(
           id, x, y, stringToUTF8OnStack(entry.drag), stringToUTF8OnStack(extensions.join('\n')))));
-      const guessed = extensions.some(extension => !extension);
-      return answer === 2 || (answer === 1 && guessed);
+      const hasUntypedItem = extensions.some(extension => !extension);
+      const refused = answer === 1, accepted = answer === 2;
+      return accepted || (refused && hasUntypedItem);
     },
 
     fileDragExit(id, entry) {
@@ -241,8 +193,6 @@ addToLibrary({
       EacpWebWindow.call(() => _eacp_web_window_file_drag_exit(id));
     },
 
-    // The files are read and stored before the view hears of the drop, so it
-    // comes a turn or more later, at the point it was dropped.
     drop(id, entry, event) {
       const folder = entry.drag ?? EacpWebFiles.freshFolder('eacp-file-drops');
       entry.drag = null;
@@ -261,13 +211,11 @@ addToLibrary({
         target.addEventListener(type, handler, options);
         entry.release.push(() => target.removeEventListener(type, handler, options));
       };
-      const bit = event => EacpWebWindow.buttonBits[event.button] || 0;
+      const bit = event => EacpWebWindow.buttonBitsByDomButton[event.button] || 0;
       const onPointer = (type, handler) => on(canvas, type, event => {
         if (EacpWebWindow.drivesSeat(entry, event)) handler(event);
       });
 
-      // A pointer that comes back with nothing held while a press is still
-      // ours lost its release somewhere the canvas did not see.
       const releaseIfNoneHeld = event => {
         if (entry.buttons && event.buttons === 0)
           EacpWebWindow.syncButtons(id, entry, event, 0);
@@ -280,11 +228,9 @@ addToLibrary({
       });
       onPointer('pointerleave', event =>
           EacpWebWindow.pointer(id, entry, event, EacpWebWindow.LEFT, 0));
-      // A button held as the pointer moves is a press only once one of ours is
-      // held (a chord): a drag begun outside the canvas never pressed here.
-      // One of ours no longer held is released, as releaseIfNoneHeld would.
       onPointer('pointermove', event => {
-        EacpWebWindow.syncButtons(id, entry, event, entry.buttons ? event.buttons : 0);
+        const chordHeld = entry.buttons ? event.buttons : 0;
+        EacpWebWindow.syncButtons(id, entry, event, chordHeld);
         EacpWebWindow.pointer(id, entry, event, EacpWebWindow.MOVED, 0);
       });
       onPointer('pointerdown', event => {
@@ -297,8 +243,6 @@ addToLibrary({
       onPointer('pointercancel', event =>
           EacpWebWindow.syncButtons(id, entry, event, 0));
 
-      // Each finger down on the canvas is a touch until it lifts, captured
-      // (as a touch implicitly is) so it is followed off the canvas too.
       const onTouch = (type, handler) => on(canvas, type, event => {
         if (event.pointerType === 'touch') handler(event);
       });
@@ -327,8 +271,6 @@ addToLibrary({
       onTouch('pointerup', event => endTouch(event, EacpWebWindow.TOUCH_ENDED));
       onTouch('pointercancel', event =>
           endTouch(event, EacpWebWindow.TOUCH_CANCELLED));
-      // After a pointerup the buttons are already let go; before one, the
-      // capture was taken away and the up will land elsewhere.
       on(canvas, 'lostpointercapture', event => {
         if (event.pointerId === entry.pointer) releaseHeld();
         const last = entry.touches.get(event.pointerId);
@@ -337,8 +279,6 @@ addToLibrary({
       });
       on(canvas, 'contextmenu', event => event.preventDefault());
 
-      // A file drag's default is always prevented, so a file let go over the
-      // canvas never makes the browser open it in place of the app.
       const onFileDrag = (type, handler) => on(canvas, type, event => {
         if (EacpWebWindow.carriesFiles(event)) handler(event);
       });
@@ -401,10 +341,6 @@ addToLibrary({
       }
     },
 
-    // Full screen takes what holds the canvas, since a canvas alone would leave
-    // the view canvases beside it behind: an owned canvas's wrapper, a page
-    // canvas's parent. The canvas is stretched over it meanwhile, as it would
-    // be were it the element in full screen itself.
     fullScreenTarget(entry) {
       return entry.wrapper || entry.canvas.parentElement || entry.canvas;
     },
@@ -422,9 +358,6 @@ addToLibrary({
       }
     },
 
-    // A view canvas is a sibling of the window's, absolutely positioned, so
-    // both share a containing block, in whose coordinates the window canvas's
-    // content box starts here.
     canvasOrigin(entry) {
       const canvas = entry.canvas;
       return [canvas.offsetLeft + canvas.clientLeft, canvas.offsetTop + canvas.clientTop];
@@ -441,9 +374,6 @@ addToLibrary({
       for (const view of entry.views.values()) EacpWebWindow.placeView(view, entry.origin);
     },
 
-    // A canvas can move without resizing - the page's layout above it changing
-    // - which no observer reports, so while it has view canvases every frame
-    // checks where it is.
     follow(entry) {
       if (entry.follow !== null || typeof requestAnimationFrame !== 'function') return;
       const check = () => {
@@ -468,9 +398,6 @@ addToLibrary({
       return view ? [entry, view] : [null, null];
     },
 
-    // A zoom or a move to another display changes devicePixelRatio, which a
-    // media query on the current ratio reports once; it is then armed again
-    // for the new one.
     watchScale() {
       if (EacpWebWindow.scaleWatch || typeof matchMedia !== 'function') return;
       const query = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
@@ -513,10 +440,8 @@ addToLibrary({
   eacp_web_window_has_dom__deps: ['$EacpWebWindow'],
   eacp_web_window_has_dom: () => EacpWebWindow.hasDom() ? 1 : 0,
 
-  // The page's own canvas (Module.canvas) goes to the first window that asks;
-  // every other window makes one, hidden until shown and sized by the window,
-  // in a positioned <div> of its own that its view canvases are placed in.
-  // A page canvas with a layout keeps it, and reports it before this returns.
+  // A page canvas with a layout of its own reports its size through
+  // eacp_web_window_resized before this returns.
   eacp_web_window_create__deps: ['$EacpWebWindow', '$stringToNewUTF8'],
   eacp_web_window_create: (id, width, height) => {
     if (!EacpWebWindow.hasDom()) return 0;
@@ -542,7 +467,6 @@ addToLibrary({
     if (!canvas.id) canvas.id = 'eacp-canvas-' + id;
     if (!canvas.hasAttribute('tabindex')) canvas.tabIndex = 0;
     canvas.style.touchAction = 'none';
-    // A finger held still selects nothing and brings up no callout.
     canvas.style.userSelect = 'none';
     canvas.style.webkitUserSelect = 'none';
     canvas.style.webkitTouchCallout = 'none';
@@ -623,10 +547,6 @@ addToLibrary({
     else if (document.fullscreenElement === target) document.exitFullscreen().catch(() => {});
   },
 
-  // A presenting view's canvas: a sibling of the window's, over it and over
-  // every view canvas the window already has, letting the pointer through to
-  // the window's canvas, which keeps every event. Returns its CSS selector as
-  // a malloc'd string, null when the window has no canvas in a document.
   eacp_web_view_canvas_create__deps: ['$EacpWebWindow', '$stringToNewUTF8'],
   eacp_web_view_canvas_create: (id) => {
     const entry = EacpWebWindow.windows.get(id);
@@ -663,12 +583,8 @@ addToLibrary({
     if (!entry.views.size) EacpWebWindow.stopFollowing(entry);
   },
 
-  // x and y in points from the window canvas's top-left, the CSS size in
-  // points, and the backing size in pixels, which is written only when it
-  // changes, since writing it clears the canvas. The change is against the
-  // size last asked for here, not the canvas's own: a GPUView with a render
-  // scale below one configures its context, and so the canvas, smaller, and
-  // the browser stretches it over the CSS size; a move must not undo that.
+  // x, y, width and height in points from the window canvas's top-left; the
+  // pixel size in pixels.
   eacp_web_view_canvas_set_geometry__deps: ['$EacpWebWindow'],
   eacp_web_view_canvas_set_geometry: (id, selector, x, y, width, height,
                                       pixelWidth, pixelHeight) => {
@@ -690,8 +606,6 @@ addToLibrary({
       EacpWebWindow.placeView(view, entry.origin);
   },
 
-  // Directly above `sibling`, another of the window's view canvases: later in
-  // the document is higher, as all of them are positioned alike.
   eacp_web_view_canvas_place_above__deps: ['$EacpWebWindow'],
   eacp_web_view_canvas_place_above: (id, selector, sibling) => {
     const [, view] = EacpWebWindow.viewOf(id, selector);
@@ -728,8 +642,6 @@ addToLibrary({
       EacpWebWindow.hasDom() && typeof matchMedia === 'function' &&
       matchMedia('(pointer: coarse)').matches ? 1 : 0,
 
-  // Where the page's unsafe edges overlap the canvas: a canvas inset from the
-  // edge already clears some or all of them.
   eacp_web_window_safe_area__deps: ['$EacpWebWindow'],
   eacp_web_window_safe_area: (id, insets) => {
     const canvas = EacpWebWindow.windows.get(id)?.canvas;

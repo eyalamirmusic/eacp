@@ -25,8 +25,11 @@ from Java's `KeyEvent`, and the polled `Keyboard` state answered from the key
 events the window has seen. Focusing a view with `wantsTextInput` (a
 `ComponentHost` sets it from its focused component) shows the soft keyboard
 through `WindowInsetsController`, and focusing one without it hides it. A
-finger's `TouchEvent` carries its contact radius in points and a `tapCount`
-for quick taps in one spot; a mouse's motion with no button down is hover
+finger's `TouchEvent` carries its contact radius in points, a `tapCount`
+for quick taps in one spot and an id that is Android's pointer id plus one,
+never 0, as on iOS. A key no view takes goes back to the system, so an
+unhandled Back still leaves the app; volume, media and power keys never reach
+a view. A mouse's motion with no button down is hover
 (`mouseMoved`/`mouseExited`) and its wheel is `mouseWheel`.
 
 ## Network
