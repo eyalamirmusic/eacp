@@ -6,7 +6,6 @@
 #include <xcb/xinput.h>
 #include <xkbcommon/xkbcommon-x11.h>
 
-// xcb/xkb.h names a struct field `explicit`, which C++ will not take.
 #if defined(__clang__)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wkeyword-macro"
@@ -22,35 +21,20 @@
 #include <cmath>
 #include <linux/input-event-codes.h>
 
-// File-scope names carry an x11/X11 prefix: this is one unity TU under
-// EACP_CI_BUILD.
-
 namespace eacp::Graphics
 {
 namespace
 {
-// An X11 keycode is an evdev one with 8 added, on every server with an evdev
-// or libinput driver and on XWayland.
 constexpr uint32_t x11KeycodeOffset = 8;
 
-// The wheel is buttons on core X11; 4/5 are one notch up and down, 6/7 one
-// left and right. A device with a scroll valuator reports the same turn twice
-// - once as a valuator and once as one of these, flagged emulated - and the
-// flagged half is dropped; a device with no valuator, which is what a virtual
-// pointer under Xvfb or in a VM is, has only these.
 constexpr uint32_t x11WheelUp = 4;
 constexpr uint32_t x11WheelDown = 5;
 constexpr uint32_t x11WheelLeft = 6;
 constexpr uint32_t x11WheelRight = 7;
 
-// What the seat selects on the root, where no window would do: the two notices
-// that say the device table has changed. Both go under XIAllDevices, because a
-// hierarchy notice is about every device at once and the server refuses to
-// select one for anything narrower.
 constexpr uint32_t x11XinputDeviceTableMask =
     XCB_INPUT_XI_EVENT_MASK_DEVICE_CHANGED | XCB_INPUT_XI_EVENT_MASK_HIERARCHY;
 
-// A pointer's position on the wire is 16.16 fixed point, and a valuator 32.32.
 constexpr double x11Fp3232Scale = 4294967296.0;
 constexpr float x11Fp1616Scale = 65536.f;
 
@@ -64,14 +48,11 @@ double x11Fp3232(xcb_input_fp3232_t value)
     return (double) value.integral + (double) value.frac / x11Fp3232Scale;
 }
 
-// Everything a locked pointer's grab has to keep reporting.
 constexpr uint16_t x11PointerGrabMask =
     XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_BUTTON_RELEASE
     | XCB_EVENT_MASK_POINTER_MOTION | XCB_EVENT_MASK_ENTER_WINDOW
     | XCB_EVENT_MASK_LEAVE_WINDOW;
 
-// The header's own union is behind the `explicit` field, so the four bytes
-// every XKB event starts with are spelled out here instead.
 struct X11XkbAnyEvent
 {
     uint8_t responseType;
@@ -101,8 +82,6 @@ bool x11IsWheelButton(uint32_t button)
     return button >= x11WheelUp && button <= x11WheelRight;
 }
 
-// The valuators an event carries, in order, against the numbers they were set
-// under: a mask bit per valuator and one value for each bit that is set.
 template <typename Visit>
 void x11ForEachValuator(const uint32_t* mask, int words, Visit&& visit)
 {
@@ -118,10 +97,7 @@ void x11ForEachValuator(const uint32_t* mask, int words, Visit&& visit)
     }
 }
 
-// A window's own points, which an event is not: the server measures a pointer
-// in the pixels of the window it is over. The two are the same number on a
-// toplevel, whose scale is 1, and half of one inside an EmbeddedView a host
-// told to put two pixels in a point.
+// Server pixels to the window's points.
 Point x11PointIn(const X11WindowSurface& window, float x, float y)
 {
     const auto scale = window.scale > 0.f ? window.scale : 1.f;
@@ -135,8 +111,6 @@ Point x11EventPointIn(const X11WindowSurface& window, const Event& event)
     return x11PointIn(window, x11Fp1616(event.event_x), x11Fp1616(event.event_y));
 }
 
-// A crossing into or out of one of our own child windows is not the pointer
-// leaving, and a grab taking it away is not either.
 bool x11IsRealCrossing(uint8_t mode, uint8_t detail)
 {
     return mode != XCB_NOTIFY_MODE_GRAB && mode != XCB_NOTIFY_MODE_UNGRAB
@@ -178,8 +152,6 @@ X11Input::~X11Input()
             xcb_free_cursor(xcb(), cached.cursor);
 }
 
-// The quickstart selection: enough of the map for a keymap rebuild and enough
-// of the state for the modifiers and the layout group.
 void X11Input::selectXkbEvents()
 {
     constexpr uint16_t events = XCB_XKB_EVENT_TYPE_NEW_KEYBOARD_NOTIFY
@@ -215,13 +187,6 @@ void X11Input::selectXkbEvents()
                               &details);
 }
 
-// The server is what repeats a held key on X11, at the rate its own controls
-// name, and it goes on doing so whatever a client asks: KeyRepeat is Wayland's
-// answer to a compositor that repeats nothing, and running it here as well
-// would deliver every repeat twice. What detectable auto-repeat changes is the
-// shape of the stream - without it every repeat arrives as a release and a
-// press a client cannot tell from the user letting go and pressing again, and
-// with it as a bare press of a key that never came up.
 void X11Input::requestDetectableAutoRepeat()
 {
     constexpr uint32_t flag = XCB_XKB_PER_CLIENT_FLAG_DETECTABLE_AUTO_REPEAT;
@@ -254,8 +219,6 @@ void X11Input::loadKeymap()
     keyboardState.setKeymap(newKeymap);
 }
 
-// A fresh keymap brings a fresh state with it, so whatever is latched or
-// locked right now has to be asked for rather than waited for.
 void X11Input::readServerState()
 {
     auto reply = x11Reply(xcb_xkb_get_state_reply(
@@ -313,8 +276,6 @@ void X11Input::keyChanged(X11WindowSurface& window,
 
     keyTime = event.time;
 
-    // A press of a key that never came up is one of the server's repeats,
-    // which is the only form a repeat takes here.
     const auto isRepeat = pressed && keyboardState.isPressed(code);
 
     keyboardState.setPressed(code, pressed);
@@ -339,18 +300,6 @@ void X11Input::deliverKey(uint32_t code, bool down, bool isRepeat)
     keyboardWindow->dispatchKeyEvent(event);
 }
 
-// A grab is a menu or a drag taking the keyboard for a moment, and
-// NotifyPointer is the pointer crossing; neither is the window losing the
-// user's attention. Dropping NotifyPointer is what makes focus-on-click the
-// rule on a server with no window manager, where the root's focus is
-// PointerRoot and every crossing would otherwise hand a window the keyboard:
-// keys reach a window there only once something has clicked it.
-//
-// Focus on a window inside this one - a NativeChildSurface's client - is not
-// this window's keyboard, whichever way it got there: a FocusOut of detail
-// Inferior says so when it moves down from the window, and a FocusIn of detail
-// Virtual or NonlinearVirtual when it arrives there from elsewhere. Counting
-// the second as focus would leave a click in the window nothing to take back.
 void X11Input::focusChanged(X11WindowSurface& window,
                             const xcb_focus_in_event_t& event,
                             bool focused)
@@ -376,13 +325,9 @@ void X11Input::setKeyboardFocus(X11WindowSurface* window)
     auto* previous = keyboardWindow;
     keyboardWindow = window;
 
-    // The matching key-ups go to whoever took focus, so a state kept across
-    // the change would report keys stuck down forever.
     keyboardState.clearPressed();
 
-    // The lock goes before the callback rather than after it: letting go of
-    // one asks nothing of the window, and onKeyboardFocus reaches the app's
-    // onActivationChanged, which is allowed to destroy the Window it names.
+    // onKeyboardFocus may destroy the window.
     if (previous != nullptr)
     {
         if (lockedWindow == previous)
@@ -391,8 +336,6 @@ void X11Input::setKeyboardFocus(X11WindowSurface* window)
         previous->onKeyboardFocus(false);
     }
 
-    // Re-read after every callback for the same reason: a window destroyed
-    // from inside one takes itself out of here through windowDestroyed.
     if (auto* gained = keyboardWindow; gained != nullptr && gained == window)
     {
         gained->onKeyboardFocus(true);
@@ -477,8 +420,6 @@ void X11Input::pointerMoved(X11WindowSurface& window,
 
 void X11Input::pointerMovedTo(X11WindowSurface& window, Point moved, uint32_t time)
 {
-    // A grab keeps reporting motion after the enter that would have named the
-    // window; a pointer over one of our windows is in it whatever happened.
     if (pointerWindow != &window)
         setPointerWindow(&window);
 
@@ -490,16 +431,11 @@ void X11Input::pointerMovedTo(X11WindowSurface& window, Point moved, uint32_t ti
 
         delta = {moved.x - centre.x, moved.y - centre.y};
 
-        // The warp's own motion, which is not the hand's.
         if (delta.x == 0.f && delta.y == 0.f)
             return;
 
         warpToLockCentre();
 
-        // Where the device is reporting itself, this is the pointer being put
-        // back in the middle as often as it is the hand moving, and the two
-        // cannot be told apart from a position: the deltas are the raw
-        // events' alone, and counting these as well would double them.
         if (rawMotionActive)
             return;
     }
@@ -525,8 +461,6 @@ void X11Input::dispatchMotion(Point delta, Point unaccelerated, uint32_t time)
     dispatched.clickCount = pointerState.getClickCount();
     dispatched.timestamp = linuxTimestamp(time);
 
-    // Only Dragged and Up go to the view that captured the mouse down; a plain
-    // Moved is re-hit-tested, and would lose a grab in progress.
     dispatched.type = pointerState.isButtonHeld() ? MouseEventType::Dragged
                                                   : MouseEventType::Moved;
 
@@ -559,7 +493,6 @@ void X11Input::buttonAction(X11WindowSurface& window,
 
     if (x11IsWheelButton(button))
     {
-        // The release of a wheel button is the same notch reported twice.
         if (pressed)
         {
             wheelFromButton(button);
@@ -574,7 +507,6 @@ void X11Input::buttonAction(X11WindowSurface& window,
 
     const auto code = x11EvdevFromButton((uint8_t) button);
 
-    // Back and forward have no MouseButton to land on.
     if (code == 0)
         return;
 
@@ -600,8 +532,6 @@ void X11Input::buttonAction(X11WindowSurface& window,
     dispatchMouse(dispatched);
 }
 
-// MouseEvent::delta is positive upwards and leftwards, which is the opposite
-// of the direction each button names.
 void X11Input::wheelFromButton(uint32_t button)
 {
     switch (button)
@@ -623,7 +553,6 @@ void X11Input::wheelFromButton(uint32_t button)
     }
 }
 
-// No frames on X11: a notch is dispatched as it arrives.
 void X11Input::dispatchWheel(uint32_t time)
 {
     if (!wheel.isPending())
@@ -664,15 +593,12 @@ void X11Input::setPointerWindow(X11WindowSurface* window)
     if (pointerWindow == window)
         return;
 
-    // Whatever shape the old window was wearing is not this one's.
     if (cursor.setHidden(false))
         applyCursor();
 
     pointerWindow = window;
 }
 
-// A locked pointer has no shape: it is hidden until the lock lets go, and
-// asking the view under it would only put the arrow back.
 void X11Input::refreshCursor()
 {
     if (lockedWindow != nullptr || pointerWindow == nullptr
@@ -693,8 +619,6 @@ void X11Input::applyCursor()
 
     const auto window = pointerWindow->getWindow();
 
-    // Hide and show are reference counted per client, so a show with nothing
-    // hidden is an error rather than a no-op.
     if (cursor.isHidden() != cursorHidden)
     {
         cursorHidden = cursor.isHidden();
@@ -714,9 +638,6 @@ void X11Input::applyCursor()
     connection.flush();
 }
 
-// A cursor the server still has a window pointing at outlives the free, so the
-// pointer keeps the old shape until the new one is set rather than blinking
-// through the server's default on the way.
 void X11Input::cursorThemeChanged()
 {
     if (!connection.isConnected())
@@ -731,9 +652,6 @@ void X11Input::cursorThemeChanged()
     applyCursor();
 }
 
-// One cursor per shape for the life of the connection: loading one is a round
-// trip through the theme, and a pointer crossing a few views would repeat it
-// several times a second.
 xcb_cursor_t X11Input::cursorForShape(MouseCursor::Shape shape)
 {
     for (const auto& cached: cursorCache)
@@ -758,9 +676,6 @@ xcb_cursor_t X11Input::cursorForShape(MouseCursor::Shape shape)
     return loaded;
 }
 
-// Hosts keep focus on their own window and forward nothing, so a click inside
-// is the only thing that ever gives an embedded child the keyboard (plan.md
-// D6). Harmless on a toplevel a window manager is already focusing.
 void X11Input::takeFocusOnClick(X11WindowSurface& window, xcb_timestamp_t time)
 {
     if (keyboardWindow == &window || !window.mapped || window.getWindow() == XCB_NONE
@@ -782,17 +697,6 @@ void X11Input::updateMouseLock(X11WindowSurface& window)
         disengageMouseLock();
 }
 
-// The grab confines the pointer to the window and takes everything the pointer
-// does to that window alone, the warp pins it in the middle, and what the hand
-// moved is the raw events' to say where the server has them.
-//
-// owner_events is off, and that is not a detail: with it on, a pointer over a
-// window of ours is delivered to that window as if there were no grab, and the
-// server then hands the same raw event to the root's selection twice - once on
-// its way up from that window and once again in the delivery to every root
-// that a raw event always gets. Every delta would be counted twice. Off, a
-// locked pointer's events reach the locked window and nothing else, which is
-// what a lock means anyway.
 void X11Input::engageMouseLock(X11WindowSurface& window)
 {
     if (lockedWindow != nullptr || window.getWindow() == XCB_NONE
@@ -863,7 +767,6 @@ void X11Input::warpToLockCentre()
     if (lockedWindow == nullptr || !connection.isConnected())
         return;
 
-    // Back into the window's pixels, which is what the server warps in.
     const auto centre = lockCentre();
     const auto scale = lockedWindow->scale > 0.f ? lockedWindow->scale : 1.f;
 
@@ -887,9 +790,6 @@ float X11ScrollAxis::step(double value)
     last = value;
     hasLast = true;
 
-    // The number a valuator starts at is wherever the device happened to be,
-    // and the one after a device change is wherever the new device is: neither
-    // is a scroll, and reporting the difference would fling a view across.
     if (!seen || increment == 0.0)
         return 0.f;
 
@@ -902,9 +802,6 @@ bool x11IsEmulatedWheelButton(uint32_t flags, uint32_t button)
            && x11IsWheelButton(button);
 }
 
-// The device table is the root's business rather than any window's, and so is
-// raw motion. Selecting it costs nothing where no device has a scroll valuator
-// - there is simply no table to keep.
 void X11Input::setupXinput()
 {
     if (!connection.isXinputAvailable() || connection.getScreen() == nullptr)
@@ -919,9 +816,6 @@ void X11Input::setupXinput()
     readScrollDevices();
 }
 
-// Every device, master and slave alike: an event names the slave that made it
-// in sourceid, and the master it was routed through in deviceid, and either
-// may be what a scroll arrives under.
 void X11Input::readScrollDevices()
 {
     scrollDevices.clear();
@@ -971,10 +865,6 @@ X11ScrollDevice* X11Input::scrollDeviceFor(uint16_t sourceId)
     return nullptr;
 }
 
-// Raw motion is delivered whoever holds the pointer grabbed and wherever it
-// is, which is exactly what a locked pointer needs and exactly what nothing
-// else wants to be woken for: it is selected for the length of a lock and
-// dropped again with it.
 void X11Input::selectRawMotion(bool wanted)
 {
     if (!xinput || rawMotionActive == wanted || connection.getScreen() == nullptr)
@@ -982,8 +872,6 @@ void X11Input::selectRawMotion(bool wanted)
 
     rawMotionActive = wanted;
 
-    // Its own selection, under its own device spec: raw motion is the masters'
-    // to report, and the table's notices are every device's.
     connection.selectXinputEvents(connection.getScreen()->root,
                                   XCB_INPUT_DEVICE_ALL_MASTER,
                                   wanted ? XCB_INPUT_XI_EVENT_MASK_RAW_MOTION : 0);
@@ -1018,9 +906,6 @@ void X11Input::xinputEvent(const xcb_generic_event_t& event)
             rawMotion(event);
             break;
 
-        // A slave device took the master over, or one was plugged in: the
-        // valuator numbers and the increments are the new device's, and the
-        // value it starts counting from is its own.
         case XCB_INPUT_DEVICE_CHANGED:
         case XCB_INPUT_HIERARCHY:
             readScrollDevices();
@@ -1031,10 +916,6 @@ void X11Input::xinputEvent(const xcb_generic_event_t& event)
     }
 }
 
-// An XI2 event names a window exactly as a core one does, and the connection's
-// map is what turns it into a surface: the two window natives both hand a core
-// pointer event straight to the seat, so there is nothing for either to add to
-// one of these either.
 X11WindowSurface* X11Input::windowForXinputEvent(const xcb_generic_event_t& event)
 {
     const auto& device = x11EventAs<xcb_input_button_press_event_t>(event);
@@ -1051,8 +932,6 @@ void X11Input::xinputMotion(const xcb_generic_event_t& event)
 
     const auto& motion = x11EventAs<xcb_input_motion_event_t>(event);
 
-    // Before the scroll rather than after it: a wheel turned the moment the
-    // pointer arrived would otherwise be delivered to the window it left.
     if (pointerWindow != window)
         setPointerWindow(window);
 
@@ -1064,8 +943,6 @@ void X11Input::xinputMotion(const xcb_generic_event_t& event)
     const auto moved = x11EventPointIn(*window, motion);
     const auto here = pointerState.getPosition();
 
-    // A wheel is a motion event with a scroll valuator moved and nothing else:
-    // a zero move beside it would re-hit-test a pointer that never left.
     if (carriedScroll && moved.x == here.x && moved.y == here.y)
         return;
 
@@ -1091,8 +968,6 @@ void X11Input::xinputButton(const xcb_generic_event_t& event, bool pressed)
                  button.time);
 }
 
-// XI2 numbers its crossing modes and details as the core protocol does, so the
-// one rule about what a crossing means serves both.
 void X11Input::xinputCrossing(const xcb_generic_event_t& event, bool entering)
 {
     const auto& crossing = x11EventAs<xcb_input_enter_event_t>(event);
@@ -1112,10 +987,6 @@ void X11Input::xinputCrossing(const xcb_generic_event_t& event, bool entering)
             *window, crossing.mode, crossing.detail, position, crossing.time);
 }
 
-// Valuators 0 and 1 are the pointer's own x and y on every device that has
-// them. Both figures the event carries are read: the accelerated one is what
-// the pointer would have moved on screen, the unaccelerated one what the
-// device reported before any pointer curve was applied.
 void X11Input::rawMotion(const xcb_generic_event_t& event)
 {
     if (lockedWindow == nullptr)
@@ -1151,7 +1022,6 @@ void X11Input::rawMotion(const xcb_generic_event_t& event)
         && unaccelerated.y == 0.f)
         return;
 
-    // A device counts in pixels, and everything above the native in points.
     const auto scale = lockedWindow->scale > 0.f ? lockedWindow->scale : 1.f;
 
     dispatchMotion({delta.x / scale, delta.y / scale},
@@ -1159,10 +1029,6 @@ void X11Input::rawMotion(const xcb_generic_event_t& event)
                    raw.time);
 }
 
-// X11 measures a scroll in clicks of a wheel and never in pixels: a device
-// that scrolls smoothly says so by sending a fraction of one. So every frame
-// here is lines - fractional ones from a trackpad - and preciseScrolling stays
-// false, which is the truth rather than points nothing ever measured.
 bool X11Input::accumulateScroll(const xcb_generic_event_t& event)
 {
     const auto& motion = x11EventAs<xcb_input_motion_event_t>(event);
@@ -1185,8 +1051,6 @@ bool X11Input::accumulateScroll(const xcb_generic_event_t& event)
         {
             const auto value = x11Fp3232(values[index]);
 
-            // MouseEvent::delta is positive upwards and leftwards; a scroll
-            // valuator counts the other way on both axes.
             if (device->vertical.present && valuator == device->vertical.number)
             {
                 carried = true;

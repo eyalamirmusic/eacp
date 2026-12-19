@@ -24,10 +24,6 @@
 #include <string>
 #include <string_view>
 
-// Events are drained with xcb_poll_for_queued_event before every poll(2) as
-// well as after one: Mesa's Vulkan WSI is a second reader of this same
-// connection, and what it pulled off the socket is already in xcb's queue.
-
 namespace eacp::Graphics
 {
 namespace
@@ -35,16 +31,10 @@ namespace
 constexpr uint16_t x11RandrVersionMajor = 1;
 constexpr uint16_t x11RandrVersionMinor = 5;
 
-// 2.1 is where a scroll valuator replaces buttons 4-7; raw events are 2.0's,
-// and a server with one but not the other is old enough that keeping the two
-// halves apart would buy nothing.
 constexpr uint16_t x11XinputVersionMajor = 2;
 constexpr uint16_t x11XinputVersionMinor = 2;
 constexpr uint16_t x11XinputLeastMinor = 1;
 
-// The pointer events of a window of ours, which is every core pointer event
-// with a valuator on it. Keys and focus stay core: XI2 adds nothing to either,
-// and a server that suppressed the core ones would take the keymap with them.
 constexpr uint32_t x11XinputPointerMask =
     XCB_INPUT_XI_EVENT_MASK_BUTTON_PRESS | XCB_INPUT_XI_EVENT_MASK_BUTTON_RELEASE
     | XCB_INPUT_XI_EVENT_MASK_MOTION | XCB_INPUT_XI_EVENT_MASK_ENTER
@@ -67,8 +57,6 @@ xcb_window_t x11EventWindow(const xcb_generic_event_t& event)
         case XCB_UNMAP_NOTIFY:
             return x11EventAs<xcb_unmap_notify_event_t>(event).window;
 
-        // The window that moved and the window that died, not the one the
-        // event was selected on: both are ours in the only case we act on.
         case XCB_REPARENT_NOTIFY:
             return x11EventAs<xcb_reparent_notify_event_t>(event).window;
 
@@ -81,8 +69,6 @@ xcb_window_t x11EventWindow(const xcb_generic_event_t& event)
         case XCB_PROPERTY_NOTIFY:
             return x11EventAs<xcb_property_notify_event_t>(event).window;
 
-        // The `event` field, not `child`: the window the event was selected
-        // on is ours, the one under the pointer need not be.
         case XCB_BUTTON_PRESS:
         case XCB_BUTTON_RELEASE:
             return x11EventAs<xcb_button_press_event_t>(event).event;
@@ -175,7 +161,6 @@ int x11RefreshMilliHz(xcb_connection_t* connection,
         if (modes[i].id != mode)
             continue;
 
-        // The dot clock is in hertz and overflows 32 bits once multiplied.
         const auto ticks = (uint64_t) modes[i].htotal * (uint64_t) modes[i].vtotal;
 
         if (ticks != 0)
@@ -187,9 +172,6 @@ int x11RefreshMilliHz(xcb_connection_t* connection,
     return refresh;
 }
 
-// The root window as the server has it now, which is not what the setup said
-// once a RandR screen change has resized it: xcb reads the setup at connect
-// and never revises it.
 Rect x11RootFrame(xcb_connection_t* connection, const xcb_screen_t& screen)
 {
     auto frame = Rect {
@@ -204,10 +186,6 @@ Rect x11RootFrame(xcb_connection_t* connection, const xcb_screen_t& screen)
     return frame;
 }
 
-// The xrdb database, as xrdb itself and every toolkit read it: one STRING
-// property on the root, whose lines are `key:<whitespace>value`. Requested in
-// one go and again with whatever the first reply said was left, so a database
-// bigger than the guess is still read whole.
 std::string x11ResourceDatabase(xcb_connection_t* connection, xcb_window_t root)
 {
     constexpr uint32_t initialWords = 4096;
@@ -243,9 +221,7 @@ std::string x11ResourceDatabase(xcb_connection_t* connection, xcb_window_t root)
                         (size_t) xcb_get_property_value_length(reply.get())};
 }
 
-// The value of one key, and nothing where the database does not name it. Only
-// a whole line counts, so Xft.dpi is not found inside somebody else's
-// XTerm*Xft.dpi.
+// Matches whole lines only; empty when the key is absent.
 std::string x11ResourceValue(std::string_view database, std::string_view key)
 {
     for (auto rest = database; !rest.empty();)
@@ -262,10 +238,6 @@ std::string x11ResourceValue(std::string_view database, std::string_view key)
     return {};
 }
 
-// 96 dpi is one pixel per point by definition, so a desktop at 200% writes 192
-// and one at 150% writes 144. Anything outside what a panel could plausibly
-// be is a database somebody else's program wrote badly, and 1 is safer than
-// half a window.
 float x11ScaleFromResources(std::string_view database)
 {
     constexpr auto pointsPerInch = 96.f;
@@ -281,8 +253,6 @@ float x11ScaleFromResources(std::string_view database)
     return *value / pointsPerInch;
 }
 
-// Whether the environment names a display to connect to. Asked before any
-// connection is opened, so it is the environment and nothing more.
 bool x11ServerIsReachable()
 {
     return !getEnvValue("DISPLAY").empty() && !Apps::getAppEnvironment().headless;
@@ -367,8 +337,6 @@ X11Connection::X11Connection()
 
     screen = x11ScreenOf(opened, screenNumber);
 
-    // Every window starts from a screen's root, so a setup that names none is
-    // as good as no server at all.
     if (screen == nullptr)
     {
         xcb_disconnect(opened);
@@ -397,7 +365,6 @@ X11Connection::X11Connection()
 
 X11Connection::~X11Connection()
 {
-    // Before the disconnect: what they hold was made from this connection.
     clipboard.reset();
     input.reset();
 
@@ -466,8 +433,6 @@ void X11Connection::internAtoms()
     }
 }
 
-// The event base comes from the setup rather than from xcb_get_extension_data
-// because xcb/xkb.h names a struct field `explicit`, which C++ will not take.
 void X11Connection::setupXkb()
 {
     auto eventBase = uint8_t {0};
@@ -491,10 +456,6 @@ void X11Connection::setupXkb()
     keyboardDeviceId = xkb_x11_get_core_keyboard_device_id(connection);
 }
 
-// The version has to be negotiated before any other XI2 request, and what the
-// server answers is what it will speak from here: asking for 2.2 and being
-// told 2.0 is a server with no scroll valuators, which is the core pointer
-// path and nothing else.
 void X11Connection::setupXinput()
 {
     if (getEnvFlag("EACP_X11_NO_XI2"))
@@ -548,9 +509,6 @@ void X11Connection::selectPointerEvents(xcb_window_t window)
     selectXinputEvents(window, XCB_INPUT_DEVICE_ALL_MASTER, x11XinputPointerMask);
 }
 
-// One device spec and one mask word, which is all XI2's event numbers need:
-// the request is a header followed by the mask, so the two are laid out
-// together rather than sent as a pointer to each.
 void X11Connection::selectXinputEvents(xcb_window_t window,
                                        uint16_t device,
                                        uint32_t mask)
@@ -572,8 +530,6 @@ void X11Connection::selectXinputEvents(xcb_window_t window,
     xcb_input_xi_select_events(connection, window, 1, &selection.header);
 }
 
-// GetOutputPrimary is a 1.3 request: a server told nothing about the version
-// answers as 1.0 and rejects it.
 void X11Connection::setupRandr()
 {
     const auto* extension = xcb_get_extension_data(connection, &xcb_randr_id);
@@ -597,9 +553,6 @@ void X11Connection::setupRandr()
 
     randrEventBase = extension->first_event;
 
-    // A screen change is a resized root, a crtc change a mode or a position,
-    // an output change a monitor plugged in: the first two move the frame the
-    // pacer and Display report, and the third decides which output is primary.
     xcb_randr_select_input(connection,
                            screen->root,
                            XCB_RANDR_NOTIFY_MASK_SCREEN_CHANGE
@@ -607,8 +560,6 @@ void X11Connection::setupRandr()
                                | XCB_RANDR_NOTIFY_MASK_OUTPUT_CHANGE);
 }
 
-// Nothing here needs XFixes yet; hiding the cursor for a mouse lock does, and
-// the version has to be negotiated before any of its requests is sent.
 void X11Connection::setupXfixes()
 {
     const auto* extension = xcb_get_extension_data(connection, &xcb_xfixes_id);
@@ -623,10 +574,6 @@ void X11Connection::setupXfixes()
         nullptr));
 }
 
-// A PropertyNotify on the root is how a session says the resource database
-// changed, which is how it says the scale or the cursor theme did. The mask is
-// per client, so selecting it takes nothing away from the window manager or
-// from anybody else watching the same root.
 void X11Connection::setupRoot()
 {
     const uint32_t mask = XCB_EVENT_MASK_PROPERTY_CHANGE;
@@ -636,9 +583,6 @@ void X11Connection::setupRoot()
     scale = x11ScaleFromResources(x11ResourceDatabase(connection, screen->root));
 }
 
-// xcb-cursor reads the theme, its size and Xft.dpi out of the resource
-// database once, here, and never looks again - so a database that changes is a
-// context that has to be built anew.
 void X11Connection::openCursorContext()
 {
     if (xcb_cursor_context_new(connection, screen, &cursors) != 0)
@@ -664,8 +608,6 @@ void X11Connection::scaleChanged(float newScale)
 
     scale = newScale;
 
-    // Snapshotted and deduplicated: a window is in the map once per child
-    // window a presenting view gave it.
     auto surfaces = Vector<X11WindowSurface*> {};
 
     for (const auto& target: windows)
@@ -677,9 +619,6 @@ void X11Connection::scaleChanged(float newScale)
         surface->scaleChanged(scale);
 }
 
-// The cursors already loaded came out of the old context and out of whatever
-// the database said then, so they go with it; the seat reloads the shape the
-// pointer is wearing from the new one.
 void X11Connection::cursorThemeChanged()
 {
     if (cursors != nullptr)
@@ -697,8 +636,6 @@ void X11Connection::outputChanged()
 {
     primaryOutput.reset();
 
-    // Read back here rather than left to the next question: the pacer is the
-    // one thing that has to be told rather than asked.
     getPrimaryOutput();
 
     x11FramePacerRateChanged();
@@ -721,8 +658,7 @@ void X11Connection::closeLoopSource()
     }
 }
 
-// Only any use immediately before poll(): the drain takes what another reader
-// queued, the flush sends the requests still in xcb's buffer.
+// Call immediately before poll().
 void X11Connection::prepareForPoll()
 {
     if (!isConnected())
@@ -732,8 +668,6 @@ void X11Connection::prepareForPoll()
     flush();
 }
 
-// What another reader of this socket - Mesa's WSI - already took off it and
-// left in xcb's queue. Reads nothing itself.
 void X11Connection::drainQueuedEvents()
 {
     while (auto event = x11Reply(xcb_poll_for_queued_event(connection)))
@@ -751,9 +685,6 @@ void X11Connection::readAndDispatch()
     checkForConnectionLoss();
 }
 
-// An X11 error is asynchronous: it names the request that failed and nothing
-// else ever mentions it again, so a dropped one is a request that silently did
-// nothing. Logged rather than fatal, exactly as a window manager treats them.
 void X11Connection::reportError(const xcb_generic_error_t& error)
 {
     LOG("X11: protocol error ",
@@ -783,14 +714,9 @@ void X11Connection::dispatch(const xcb_generic_event_t& event)
     if (dispatchXinput(event))
         return;
 
-    // Before the window map, and taking nothing from it: what the clipboard
-    // answers to is its own never-mapped window, which is no toplevel of ours.
     if (clipboard != nullptr && clipboard->handleEvent(event))
         return;
 
-    // RandR names a screen rather than a window of ours, and both of its
-    // events - the screen's size and one output's mode or position - mean the
-    // same thing here: read the output again.
     if (randrEventBase != 0)
     {
         const auto randr = (event.response_type & ~0x80) - randrEventBase;
@@ -810,9 +736,6 @@ void X11Connection::dispatch(const xcb_generic_event_t& event)
     if (window == XCB_NONE)
         return;
 
-    // The root is nobody's window: the resource database that names the scale
-    // and the cursor theme is a property on it, and nothing else we hear about
-    // it is ours.
     if (screen != nullptr && window == screen->root
         && (event.response_type & ~0x80) == XCB_PROPERTY_NOTIFY)
     {
@@ -823,8 +746,6 @@ void X11Connection::dispatch(const xcb_generic_event_t& event)
         return;
     }
 
-    // Passed through as it came: a view's child window is the native's, and
-    // only the native knows what to make of an event on one.
     if (auto target = findWindow(window); target.windowSurface != nullptr)
         target.windowSurface->handleEvent(event);
 
@@ -832,11 +753,6 @@ void X11Connection::dispatch(const xcb_generic_event_t& event)
         dispatchToWatchers(event, window);
 }
 
-// XI2 speaks entirely in GenericEvents, and one of them names no window at all:
-// raw motion is selected on the root and delivered whatever has the pointer
-// grabbed. So the whole extension goes to the seat, which is the only thing
-// here that knows what a valuator means, and the window lookup a device event
-// needs happens there.
 bool X11Connection::dispatchXinput(const xcb_generic_event_t& event)
 {
     if (xinputOpcode == 0 || (event.response_type & ~0x80) != XCB_GE_GENERIC)
@@ -851,11 +767,6 @@ bool X11Connection::dispatchXinput(const xcb_generic_event_t& event)
     return true;
 }
 
-// After the window's own target, and as well as it: a window of this copy's
-// that an EmbeddedView was parented onto is both, and each has its own reason
-// to hear the event. Over a copy of the list, because a watcher is allowed to
-// take itself out from inside its own handler - and rechecked, because it may
-// have taken another one out with it.
 void X11Connection::dispatchToWatchers(const xcb_generic_event_t& event,
                                        xcb_window_t window)
 {
@@ -864,8 +775,6 @@ void X11Connection::dispatchToWatchers(const xcb_generic_event_t& event,
             watcher.windowSurface->handleEvent(event);
 }
 
-// By owner, looked up again before each call: an observer removed by an
-// earlier one in the same event is not called.
 void X11Connection::dispatchToObservers(const xcb_generic_event_t& event)
 {
     auto owners = Vector<const void*> {};
@@ -904,10 +813,6 @@ void X11Connection::checkForConnectionLoss()
         connectionLost();
 }
 
-// Every id the server owned is gone with it, and the process goes on with the
-// windows it has left surfaceless - the state a build with no display is in
-// from the start. The connection itself is not disconnected until the
-// destructor: things made from it are still being torn down.
 void X11Connection::connectionLost()
 {
     if (!connected)
@@ -923,7 +828,6 @@ void X11Connection::connectionLost()
     if (clipboard != nullptr)
         clipboard->connectionLost();
 
-    // Snapshotted: every one of these unregisters the windows it made.
     auto lost = Vector<X11WindowSurface*> {};
 
     for (const auto& target: windows)
@@ -946,9 +850,6 @@ void X11Connection::flush()
     checkForConnectionLoss();
 }
 
-// The loop source's two halves, run by hand: nothing is filtered out, so a
-// window whose ConfigureNotify lands beside the clipboard's SelectionNotify
-// hears about it here exactly as it would have a moment later.
 bool X11Connection::dispatchUntil(const std::function<bool()>& satisfied,
                                   Time::Deadline deadline)
 {
@@ -982,8 +883,6 @@ const std::optional<X11OutputInfo>& X11Connection::getPrimaryOutput() const
     if (primaryOutput || !isConnected() || screen == nullptr)
         return primaryOutput;
 
-    // No RandR, or a server with no primary output named (Xvfb has none): the
-    // root window is the one output there is.
     auto output = X11OutputInfo {x11RootFrame(connection, *screen), 0};
 
     if (auto crtc =
@@ -1043,8 +942,7 @@ X11WindowTarget X11Connection::findWindow(xcb_window_t window) const
     return {};
 }
 
-// Deliberately leaked, as waylandDisplay() is: the destructor would deregister
-// from an event loop that may already be gone at static teardown.
+// Never destroyed.
 X11Connection* x11Connection()
 {
     static auto* instance = []() -> X11Connection*

@@ -12,9 +12,6 @@
 #include <string>
 #include <unistd.h>
 
-// File-scope names carry an x11/X11 prefix: this is one unity TU under
-// EACP_CI_BUILD.
-
 namespace eacp::Graphics
 {
 namespace
@@ -23,16 +20,10 @@ constexpr uint32_t x11NetWmStateRemove = 0;
 constexpr uint32_t x11NetWmStateAdd = 1;
 constexpr uint32_t x11NetWmStateToggle = 2;
 
-// _NET_WM_STATE's source indication: 1 is an ordinary application, which is
-// what a window manager expects of a request it should honour.
 constexpr uint32_t x11ClientSourceApplication = 1;
 
-// An aspect ratio is a pair of integers to the server; three decimal places is
-// far past what any window shape is expressed in.
 constexpr float x11AspectPrecision = 1000.f;
 
-// The Motif hints are a de-facto standard with no header of their own: five
-// 32-bit words, of which only the first three are ever read.
 struct X11MotifHints
 {
     uint32_t flags = 0;
@@ -51,8 +42,6 @@ constexpr uint32_t x11MotifFuncMinimize = 1u << 3;
 constexpr uint32_t x11MotifFuncMaximize = 1u << 4;
 constexpr uint32_t x11MotifFuncClose = 1u << 5;
 
-// Not premultiplied and not transparency: this is the colour the server shows
-// where nothing of ours has painted yet.
 uint32_t x11BackgroundPixel(Color colour)
 {
     auto channel = [](float value)
@@ -61,10 +50,6 @@ uint32_t x11BackgroundPixel(Color colour)
     return (channel(colour.r) << 16) | (channel(colour.g) << 8) | channel(colour.b);
 }
 
-// The server measures a toplevel in pixels and the framework in points, so
-// every size and every position crossing that line is converted here and
-// rounded once, at the crossing. A window of at least one pixel, because the
-// protocol has no zero-sized one.
 int x11PixelSize(float points, float scale)
 {
     return std::max((int) std::lround(points * scale), 1);
@@ -85,8 +70,6 @@ int x11WholePoints(float points)
     return std::max((int) std::lround(points), 1);
 }
 
-// A size the server sent and the size asked for instead of it, so the same
-// disagreement is only ever argued once.
 struct X11SizeRequest
 {
     int fromWidth = 0;
@@ -185,8 +168,7 @@ struct X11WindowNative final
         connection->flush();
     }
 
-    // The connection, and only while this window is a live id on it: every
-    // request below would otherwise go to a window the server no longer has.
+    // Null once this window's id is dead.
     X11Connection* liveConnection() const
     {
         auto* connection = x11Connection();
@@ -227,8 +209,6 @@ struct X11WindowNative final
         const auto& atoms = connection->getAtoms();
         const auto length = (uint32_t) state.title.size();
 
-        // _NET_WM_NAME is what a modern window manager reads and WM_NAME what
-        // everything older falls back to, so both carry the title.
         xcb_change_property(xcb,
                             XCB_PROP_MODE_REPLACE,
                             getWindow(),
@@ -258,7 +238,6 @@ struct X11WindowNative final
         auto* xcb = connection->getConnection();
         const auto& atoms = connection->getAtoms();
 
-        // Instance and class, each NUL-terminated inside one property.
         auto wmClass = std::string {linuxDefaultAppId};
         wmClass.push_back('\0');
         wmClass += linuxDefaultAppId;
@@ -295,8 +274,6 @@ struct X11WindowNative final
         if (connection == nullptr)
             return;
 
-        // Every number in the hints is a pixel to a window manager, this
-        // window's own minimum included.
         auto width = pixelWidth();
         auto height = pixelHeight();
 
@@ -311,8 +288,6 @@ struct X11WindowNative final
         auto minWidth = x11PixelSize((float) state.minimumSurfaceWidth(), scale);
         auto minHeight = x11PixelSize((float) state.minimumSurfaceHeight(), scale);
 
-        // Pinned rather than merely unset, the way the Wayland frame is: min
-        // equal to max is the only way X11 says "this window does not resize".
         if (!state.resizable)
         {
             minWidth = width;
@@ -323,8 +298,6 @@ struct X11WindowNative final
 
         xcb_icccm_size_hints_set_min_size(&hints, minWidth, minHeight);
 
-        // The ratio is the content's, which a menu bar puts out of step with
-        // the window's; sizeConstraint holds it either way.
         if (state.aspectRatioHint && contentTop == 0.f)
         {
             const auto numerator =
@@ -430,10 +403,6 @@ struct X11WindowNative final
                 propertyNotify(x11EventAs<xcb_property_notify_event_t>(event));
                 break;
 
-            // Everything the seat says. The window has nothing to add: an
-            // event that reached the toplevel is already in its points,
-            // whether it was selected there or propagated up from a view's
-            // child window.
             case XCB_KEY_PRESS:
             case XCB_KEY_RELEASE:
                 if (auto* seatInput = getInput())
@@ -475,12 +444,6 @@ struct X11WindowNative final
         }
     }
 
-    // Xft.dpi changed under an open window. The content keeps the point size
-    // it was laid out at, exactly as a Wayland toplevel keeps its logical
-    // size, so what moves is the pixels: the window is asked for the size that
-    // many points now needs, and every view surface is rebuilt against the new
-    // scale. A window manager that refuses the resize answers with the size it
-    // is keeping, and the ConfigureNotify turns that back into points.
     void scaleChanged(float newScale) override
     {
         if (newScale <= 0.f || newScale == scale)
@@ -500,8 +463,6 @@ struct X11WindowNative final
         if (contentView == nullptr)
             return;
 
-        // The surfaces take the new scale first, so the notification after them
-        // reads it rather than the one it replaces.
         linuxWindowSurfaceStateChanged(*contentView);
         notifyBackingScaleChanged(*contentView);
 
@@ -522,9 +483,6 @@ struct X11WindowNative final
         if (contentView != nullptr)
             linuxWindowSurfaceStateChanged(*contentView);
 
-        // A window manager takes _NET_WM_STATE messages only for a window it
-        // manages, so a request made before the map is made again now. An add
-        // or a remove, never a toggle: asking twice is harmless.
         if (state.fullScreenRequested != state.fullScreen)
             requestFullScreen(state.fullScreenRequested);
     }
@@ -548,24 +506,14 @@ struct X11WindowNative final
         if (event.window != getWindow())
             return;
 
-        // The wire is pixels and everything below here is points, the
-        // constraint and the size request included.
         const auto givenWidth = x11PointSize((int) event.width, scale);
         const auto givenHeight = x11PointSize((int) event.height, scale);
 
         auto width = givenWidth;
         auto height = givenHeight;
 
-        // A maximised or full screen toplevel is being given a ceiling, not
-        // dragged.
         state.applyConstraints(width, height, state.hasSystemManagedSize());
 
-        // Nothing negotiates a size on X11: the server has resized already, so
-        // a constraint that disagrees is asked for back rather than agreed in
-        // advance. Once per size the server sent, though - a window manager
-        // that enforces a geometry of its own answers the request with the
-        // size it sent in the first place, and a request per answer would
-        // never end.
         if (width != givenWidth || height != givenHeight)
             askForSize({givenWidth, givenHeight, width, height});
         else
@@ -589,11 +537,6 @@ struct X11WindowNative final
         resizeWindowTo(request.width, request.height);
     }
 
-    // The event's x and y are the parent's coordinates, which are the root's
-    // until a reparenting window manager puts a frame around us; a window
-    // manager's own synthetic configure is root-relative by definition
-    // (ICCCM 4.2.3). Only the reparented real event is worth a round trip -
-    // one per frame of a drag otherwise.
     void updatePosition(const xcb_configure_notify_event_t& event, bool synthetic)
     {
         if (synthetic || parentIsRoot)
@@ -626,8 +569,6 @@ struct X11WindowNative final
         reportPosition(pointsFromPixels(reply->dst_x, reply->dst_y));
     }
 
-    // A screen position the server gave, in the points WindowOptions and
-    // Display are in.
     Point pointsFromPixels(int x, int y) const
     {
         const auto divisor = scale > 0.f ? scale : 1.f;
@@ -643,9 +584,6 @@ struct X11WindowNative final
         state.setPosition(position);
     }
 
-    // A reparenting window manager frames the toplevel on the way up, and from
-    // then on a real ConfigureNotify names the frame's coordinates rather than
-    // the root's. Rare enough to be worth the round trip once.
     void reparentNotify(const xcb_reparent_notify_event_t& event)
     {
         if (event.window != getWindow())
@@ -659,10 +597,6 @@ struct X11WindowNative final
         updatePositionFromServer();
     }
 
-    // Somebody else destroyed the toplevel - a KillClient on it, or a window
-    // manager taking a frame down with our window inside. The id is dead, so
-    // nothing more may be sent to it, and what is left is the window a
-    // headless build has.
     void destroyNotify(const xcb_destroy_notify_event_t& event)
     {
         if (event.window != getWindow())
@@ -671,8 +605,6 @@ struct X11WindowNative final
         if (auto* connection = x11Connection())
             connection->unregisterWindow(getWindow());
 
-        // Before the view surfaces are told: their own windows were inside
-        // this one and the server took them with it.
         inferiorsGone = true;
 
         markWindowGone();
@@ -680,8 +612,6 @@ struct X11WindowNative final
 
     void expose(const xcb_expose_event_t& event)
     {
-        // An exposed region arrives in pieces; only the last one is worth a
-        // repaint of the whole surface.
         if (event.count != 0)
             return;
 
@@ -690,16 +620,10 @@ struct X11WindowNative final
         if (connection == nullptr)
             return;
 
-        // A presenting view's own child window. The toplevel's background is
-        // the server's to paint from its back_pixel, so an Expose on it asks
-        // nothing of us.
         if (auto* view = connection->findWindow(event.window).view)
             view->repaint();
     }
 
-    // The seat decides what a focus event means, because the pressed keys and
-    // the mouse lock it holds move with it; with no seat there is still an
-    // active state to report.
     void focusChanged(const xcb_focus_in_event_t& event, bool focused)
     {
         if (event.event != getWindow())
@@ -740,11 +664,6 @@ struct X11WindowNative final
         readWmState();
     }
 
-    // Whatever the property could not answer leaves the state as it was: an
-    // absent or malformed _NET_WM_STATE says nothing about the window, and
-    // reading it as "not maximized" would be an unmaximize nobody asked for.
-    // A window manager deletes it when the window is withdrawn, which is
-    // where a full screen window put away stops being one.
     void readWmState()
     {
         auto* connection = liveConnection();
@@ -802,8 +721,6 @@ struct X11WindowNative final
             unmap();
     }
 
-    // mapped waits for the MapNotify: until the server says so there is
-    // nothing on screen for a view surface to sit on.
     void map()
     {
         auto* connection = x11Connection();
@@ -815,10 +732,6 @@ struct X11WindowNative final
         connection->flush();
     }
 
-    // Eagerly, unlike the map: the view surfaces have to go before the request
-    // reaches the server, and the UnmapNotify that follows finds it done. The
-    // window manager forgets the full screen of a withdrawn window, so the
-    // window remembers it, and asks again when it is mapped.
     void unmap()
     {
         auto wasMapped = mapped;
@@ -845,13 +758,6 @@ struct X11WindowNative final
             state.notifyHostVisibility(false);
     }
 
-    // A maximised or full screen toplevel holds the size the window manager
-    // gave it, so there is nothing to ask for. Otherwise the content size is
-    // taken first - the hints are derived from it, and a non-resizable
-    // window is pinned to the old size until they are rewritten - and the
-    // server is then asked to catch up. The ConfigureNotify that answers
-    // carries this same size, where resizeTo is silent, or the size a window
-    // manager insisted on instead, which is a real resize and reports itself.
     void setSize(Point newSize) override
     {
         if (state.hasSystemManagedSize())
@@ -862,8 +768,6 @@ struct X11WindowNative final
 
         state.resizeTo({(float) width, (float) height});
 
-        // This size is ours, not an answer to one the server sent, so it
-        // leaves no request for configureNotify to match against.
         lastSizeRequest.reset();
 
         applySizeHints();
@@ -880,9 +784,7 @@ struct X11WindowNative final
             connection->flush();
     }
 
-    // The xcb_window_t widened into a pointer: an X11 id is a number, and
-    // every API that hands one out passes it as a void*. Null before the
-    // window exists and after the connection has gone.
+    // The xcb_window_t as a pointer; null without a live window.
     void* getHandle() override
     {
         return reinterpret_cast<void*>((uintptr_t) getWindow());
@@ -916,9 +818,6 @@ struct X11WindowNative final
                                0});
     }
 
-    // Answered, where a window manager grants it, by a _NET_WM_STATE that
-    // names the full screen (propertyNotify) and the monitor's size
-    // (configureNotify). A window not yet managed is asked again at its map.
     void setFullScreen(bool shouldBeFullScreen) override
     {
         state.fullScreenRequested = shouldBeFullScreen;
@@ -941,9 +840,6 @@ struct X11WindowNative final
              0});
     }
 
-    // Everything a window manager acts on is a message to the root, where its
-    // SubstructureRedirect selection picks it up; with no window manager there
-    // is nobody listening and nothing happens.
     void sendRootClientMessage(xcb_atom_t type, const std::array<uint32_t, 5>& data)
     {
         auto* connection = x11Connection();
@@ -972,10 +868,6 @@ struct X11WindowNative final
         connection->flush();
     }
 
-    // Reported at once, the way every other backend reports it, so the value
-    // put in is the one that comes back out; a window manager that puts the
-    // window somewhere else says so in the ConfigureNotify that answers, and
-    // that correction is what is reported then.
     void setPosition(Point newPosition) override
     {
         LinuxWindowNative::setPosition(newPosition);
@@ -1047,8 +939,7 @@ struct X11WindowNative final
         return connection != nullptr ? connection->getInput() : nullptr;
     }
 
-    // The seat, and only while the keys it is reporting are going to this
-    // window.
+    // Null unless this window has keyboard focus.
     X11Input* focusedInput() const
     {
         auto* seatInput = getInput();
@@ -1059,15 +950,8 @@ struct X11WindowNative final
         return seatInput;
     }
 
-    // The server went away. Everything made from the connection goes with it,
-    // the view surfaces included; the connection clears its own map, so only
-    // this window's own record of itself is left to drop.
     void connectionLost() { markWindowGone(); }
 
-    // The window id is not ours any more, whichever way it went. The view
-    // surfaces' onLost has to fire while their window ids are still the ones
-    // the records hold, so the state change goes first; what is left is the
-    // window a headless build has.
     void markWindowGone()
     {
         auto wasMapped = mapped;
@@ -1078,8 +962,6 @@ struct X11WindowNative final
 
         state.setActive(false);
 
-        // The destructor's own call is behind a window id this is about to
-        // clear, so the seat is told here instead.
         if (auto* seatInput = getInput())
             seatInput->windowDestroyed(*this);
 
@@ -1098,9 +980,6 @@ struct X11WindowNative final
 
     LinuxWindowState state;
 
-    // False from the first ReparentNotify a window manager sends, after which
-    // a real ConfigureNotify carries the frame's coordinates and not the
-    // root's.
     bool parentIsRoot = true;
 
     std::optional<X11SizeRequest> lastSizeRequest;
