@@ -7,27 +7,6 @@
 #include <cmath>
 #include <cstdlib>
 
-// The container is an X11 window, because what a Linux plugin format hands an
-// editor to parent into is an X11 id (VST3's kPlatformTypeX11EmbedWindowID,
-// CLAP's "x11"), and nothing foreign can be parented into a Wayland surface. So
-// it exists only while the view is in an X11-backed window: a toplevel on the
-// X11 backend, or an EmbeddedView. In a Wayland window there is no handle.
-//
-// Unlike a presenting view's child window, the container is never destroyed on
-// the way: a client is parented into it, and destroying a window destroys its
-// children with it. Hidden is unmapped, and a view leaving its window parks the
-// container, unmapped, on the root until it is placed in a window again.
-//
-// The client is spoken to in XEmbed: the embedder sizes it, maps it as its
-// _XEMBED_INFO says, tells it it is embedded, gives it the focus it asks for
-// and tells it when the window it is in gains or loses the focus, and when it
-// loses its own. The container redirects its children's configure and map
-// requests, as GtkSocket does, so a client that sizes itself is answered with
-// the container's size rather than shown at its own first.
-//
-// File-scope names carry an x11Child prefix: this is one unity TU under
-// EACP_CI_BUILD.
-
 namespace eacp::Graphics
 {
 namespace
@@ -43,8 +22,6 @@ constexpr uint32_t x11ChildXembedFocusIn = 4;
 constexpr uint32_t x11ChildXembedFocusOut = 5;
 constexpr uint32_t x11ChildXembedFocusCurrent = 0;
 
-// A press, release or motion the client leaves unselected stops here rather
-// than reaching the eacp view under the surface, as a child HWND's does.
 constexpr uint32_t x11ChildNoPropagateMask =
     XCB_EVENT_MASK_BUTTON_PRESS | XCB_EVENT_MASK_BUTTON_RELEASE
     | XCB_EVENT_MASK_POINTER_MOTION | XCB_EVENT_MASK_BUTTON_MOTION;
@@ -59,9 +36,7 @@ struct X11ChildPixels
     bool operator==(const X11ChildPixels&) const = default;
 };
 
-// Rounded outwards, as an EmbeddedView is, so no seam of the window behind
-// shows along the right and bottom edges.
-X11ChildPixels x11ChildPixelsOf(Point origin, Rect size, float scale)
+X11ChildPixels x11ChildPixelsCovering(Point origin, Rect size, float scale)
 {
     const auto left = std::floor(origin.x * scale);
     const auto top = std::floor(origin.y * scale);
@@ -84,8 +59,6 @@ bool x11ChildIsShown(View& view)
     return bounds.w > 0.f && bounds.h > 0.f;
 }
 
-// A window the server already destroyed is told so before its id is cleared,
-// and is no place to make a container in.
 X11WindowSurface* x11ChildHostOf(View& view)
 {
     auto* window = dynamic_cast<X11WindowSurface*>(linuxWindowForView(view));
@@ -107,9 +80,6 @@ X11Connection* x11ChildLiveConnection()
     return connection;
 }
 
-// A client destroys its window on its own time, so it may be gone by the time
-// it is told something, and the BadWindow that earns is nobody's mistake: the
-// request is checked and its error discarded rather than logged.
 void x11ChildTellClient(xcb_connection_t* xcb,
                         xcb_window_t window,
                         uint32_t mask,
@@ -121,15 +91,12 @@ void x11ChildTellClient(xcb_connection_t* xcb,
     xcb_discard_reply(xcb, cookie.sequence);
 }
 
-// A grab is a menu or a drag holding the keyboard for a moment, and
-// NotifyPointer the pointer crossing: neither moves the focus anywhere.
 bool x11ChildIgnoresFocusEvent(const xcb_focus_in_event_t& event)
 {
     return event.mode == XCB_NOTIFY_MODE_GRAB || event.mode == XCB_NOTIFY_MODE_UNGRAB
            || event.detail == XCB_NOTIFY_DETAIL_POINTER;
 }
 
-// A FocusIn of these details means the focus is on a window below the one told.
 bool x11ChildFocusIsBelow(uint8_t detail)
 {
     return detail == XCB_NOTIFY_DETAIL_VIRTUAL
@@ -147,8 +114,6 @@ xcb_window_t x11ChildParentOf(xcb_connection_t* xcb, xcb_window_t window)
     return tree == nullptr ? XCB_NONE : tree->parent;
 }
 
-// Whether the X focus is on the window or anywhere inside it, for a container
-// arriving in a window that already has it and so will say nothing.
 bool x11ChildFocusIsWithin(X11Connection& connection, xcb_window_t window)
 {
     auto* xcb = connection.getConnection();
@@ -199,16 +164,12 @@ struct NativeChildSurface::Native final : LinuxNativeChild
         return reinterpret_cast<void*>((uintptr_t) container);
     }
 
-    // Every scale change reaches here: a toplevel's Xft.dpi, an EmbeddedView's
-    // setPixelsPerPoint and a move to another window all sync the view.
     void sync() override
     {
         syncContainer();
         owner.reportBackingScale();
     }
 
-    // Asks nothing of the X server until the view is in an X11 window, so a
-    // Wayland app holding one of these never opens a connection for it.
     void syncContainer()
     {
         auto* host = x11ChildHostOf(owner);
@@ -244,11 +205,6 @@ struct NativeChildSurface::Native final : LinuxNativeChild
         parent = hostToUse.getWindow();
         host = &hostToUse;
 
-        // No background, so what is behind shows until the client paints.
-        // SubstructureNotify is how a client arriving, leaving or dying is
-        // heard, StructureNotify how the container's own death is,
-        // SubstructureRedirect how its own configure and map requests come to
-        // us to answer, and FocusChange how the focus entering or leaving it is.
         const uint32_t values[] = {
             XCB_BACK_PIXMAP_NONE,
             XCB_EVENT_MASK_STRUCTURE_NOTIFY | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY
@@ -270,8 +226,6 @@ struct NativeChildSurface::Native final : LinuxNativeChild
                               | XCB_CW_DONT_PROPAGATE,
                           values);
 
-        // The XI2 half of the mask above: a device event goes to the nearest
-        // window that selects it, and the seat ignores a window in no map.
         connection.selectPointerEvents(container);
 
         connection.addEventObserver(
@@ -353,9 +307,6 @@ struct NativeChildSurface::Native final : LinuxNativeChild
             xcb_unmap_window(connection.getConnection(), container);
     }
 
-    // Out of every window and onto the root, unmapped first so it never shows
-    // there: the window it was in is going away, or the view left it, and the
-    // client inside must outlive both.
     void park()
     {
         if (container == XCB_NONE || host == nullptr)
@@ -376,14 +327,10 @@ struct NativeChildSurface::Native final : LinuxNativeChild
         xcb_reparent_window(xcb, container, connection->getScreen()->root, 0, 0);
         connection->flush();
 
-        // Parked: the next sync in a window reparents into it.
         parent = connection->getScreen()->root;
         host = nullptr;
     }
 
-    // A client still inside is let go of first, as XEmbed says an embedder
-    // ends: unmapped and handed to the root. A host that detached its plugin
-    // first (a VST3 removed()) has left nothing to let go of.
     void destroyContainer()
     {
         auto* connection = x11ChildLiveConnection();
@@ -419,8 +366,6 @@ struct NativeChildSurface::Native final : LinuxNativeChild
         forgetContainer();
     }
 
-    // The server destroyed the window the container was in, and the container
-    // and its client with it: there is nothing left to ask it to move.
     bool hostTookUsDown() const { return host != nullptr && host->inferiorsGone; }
 
     void forgetContainer()
@@ -441,7 +386,7 @@ struct NativeChildSurface::Native final : LinuxNativeChild
 
     X11ChildPixels pixelsIn(const X11WindowSurface& window) const
     {
-        return x11ChildPixelsOf(
+        return x11ChildPixelsCovering(
             linuxViewOriginInWindow(owner), owner.getLocalBounds(), window.scale);
     }
 
@@ -533,9 +478,6 @@ struct NativeChildSurface::Native final : LinuxNativeChild
         }
     }
 
-    // The embedder decides the client's size, so whatever it asked for, it is
-    // given the container's, and told so as ICCCM says a refused request is:
-    // with a synthetic ConfigureNotify in root coordinates.
     void answerConfigureRequest(xcb_window_t window)
     {
         auto* connection = x11ChildLiveConnection();
@@ -573,8 +515,6 @@ struct NativeChildSurface::Native final : LinuxNativeChild
         connection->flush();
     }
 
-    // An XEmbed client is mapped by its flag, whatever it asks; anything else
-    // is mapped when it asks to be.
     void answerMapRequest(xcb_window_t window)
     {
         auto* connection = x11ChildLiveConnection();
@@ -605,9 +545,6 @@ struct NativeChildSurface::Native final : LinuxNativeChild
         connection->flush();
     }
 
-    // The focus is in a client exactly while it is below the container: a
-    // FocusIn onto a window inside, or a FocusOut from the container down
-    // into one. Every other way of leaving takes it from the client.
     void containerFocusChanged(X11Connection& connection,
                                const xcb_focus_in_event_t& event,
                                bool focusIn)
@@ -618,9 +555,6 @@ struct NativeChildSurface::Native final : LinuxNativeChild
         setClientFocused(connection, inside);
     }
 
-    // The window the container is in is active while the focus is on it or
-    // anywhere inside it. Focus on that window itself is the host having taken
-    // the keyboard back, whatever the client was last told.
     void hostFocusChanged(X11Connection& connection,
                           const xcb_focus_in_event_t& event,
                           bool focusIn)
@@ -672,9 +606,6 @@ struct NativeChildSurface::Native final : LinuxNativeChild
                 sendXembed(connection, client.window, opcode, detail, 0, 0);
     }
 
-    // What a client is told once it is known to speak XEmbed, which may be
-    // long after it arrived: gtk_plug_new(id) sets _XEMBED_INFO only after the
-    // window it made inside is announced.
     void announceEmbedding(X11Connection& connection, xcb_window_t window)
     {
         sendXembed(connection,
@@ -721,8 +652,6 @@ struct NativeChildSurface::Native final : LinuxNativeChild
 
         clients.add({window, false});
 
-        // A window of this copy's already selects what it needs, and would
-        // lose it to this.
         if (connection->findWindow(window).windowSurface == nullptr)
         {
             const uint32_t mask = XCB_EVENT_MASK_PROPERTY_CHANGE;
@@ -732,7 +661,6 @@ struct NativeChildSurface::Native final : LinuxNativeChild
 
         fillContainer(*connection, window);
 
-        // After the selection, so a change made in between is not missed.
         applyXembedInfo(*connection, window);
 
         connection->flush();
@@ -758,7 +686,6 @@ struct NativeChildSurface::Native final : LinuxNativeChild
         connection->flush();
     }
 
-    // The embedder decides the client's size, which is the container's.
     void fillContainer(X11Connection& connection, xcb_window_t window)
     {
         const uint32_t values[] = {0,
@@ -774,8 +701,7 @@ struct NativeChildSurface::Native final : LinuxNativeChild
                              values);
     }
 
-    // True when the client speaks XEmbed. Its mapped flag is then the
-    // embedder's to act on; a client without one is mapped when it asks.
+    // True when the client speaks XEmbed.
     bool applyXembedInfo(X11Connection& connection, xcb_window_t window)
     {
         auto* client = findClient(window);
@@ -845,8 +771,6 @@ struct NativeChildSurface::Native final : LinuxNativeChild
         if (!granted)
             return;
 
-        // Told at once rather than when the focus arrives, and told again if
-        // it already had it: the FocusIn that follows then changes nothing.
         clientFocused = true;
         sendToXembedClients(
             *connection, x11ChildXembedFocusIn, x11ChildXembedFocusCurrent);
@@ -876,7 +800,6 @@ struct NativeChildSurface::Native final : LinuxNativeChild
             connection.getConnection(), window, XCB_EVENT_MASK_NO_EVENT, &message);
     }
 
-    // Once per surface, and only for the case a host can do something about.
     void warnAboutWayland()
     {
         auto* window = linuxWindowForView(owner);
@@ -896,8 +819,7 @@ struct NativeChildSurface::Native final : LinuxNativeChild
 
     xcb_window_t container = XCB_NONE;
 
-    // The window the container is in: the host's, the root while parked, and
-    // none while there is no container. The host is null while parked.
+    // The root while parked, when host is null.
     xcb_window_t parent = XCB_NONE;
     X11WindowSurface* host = nullptr;
 
@@ -905,8 +827,7 @@ struct NativeChildSurface::Native final : LinuxNativeChild
     bool mapped = false;
     bool warnedAboutWayland = false;
 
-    // What the XEmbed clients were last told: whether the window the container
-    // is in has the focus, and whether a client inside has it.
+    // What the XEmbed clients were last told.
     bool hostActive = false;
     bool clientFocused = false;
 
@@ -947,8 +868,6 @@ void NativeChildSurface::backingScaleChanged()
     reportBackingScale();
 }
 
-// The window's own scale, which is what the container is placed in, whatever
-// window system it is: a Wayland window has a scale and no handle.
 float NativeChildSurface::currentBackingScale() const
 {
     auto* window = linuxWindowForView(const_cast<NativeChildSurface&>(*this));
