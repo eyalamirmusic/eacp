@@ -243,12 +243,27 @@ void drawLayerInContext(id self, SEL, CALayer*, CGContextRef ctx)
     }
 }
 
+// AppKit counts a title bar drawn over a FullSizeContentView window's content
+// as the content view's safe area, as UIKit counts a status bar.
+void reportSafeArea(NSView* nativeView, View& view)
+{
+    if (view.getParent() != nullptr)
+        return;
+
+    auto insets = nativeView.safeAreaInsets;
+    view.setSafeAreaInsets({.top = (float) insets.top,
+                            .left = (float) insets.left,
+                            .bottom = (float) insets.bottom,
+                            .right = (float) insets.right});
+}
+
 void layout(id self, SEL)
 {
     ObjC::sendSuper<void>(self, [NSView class], @selector(layout));
 
     if (auto* view = getView(self))
     {
+        reportSafeArea((NSView*) self, *view);
         view->resizeStarted();
         view->resized();
         view->resizeFinished();
