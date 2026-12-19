@@ -15,16 +15,10 @@ const FrameTimings& FrameTimer::lastTimings() const
 
 void FrameTimer::beginFrame(std::uint64_t frameIndex, Device& device)
 {
-    // Before the new frame takes a slot, so that the one it is about to take is
-    // read first if the GPU has since finished with it.
     drainCompleted(device);
 
     const auto next = (int) (frameIndex % (std::uint64_t) GpuTimestamps::slotCount);
 
-    // A slot whose frame has not come back yet is still owed a read, and
-    // recording over it would lose that frame's numbers and read a mixture of
-    // two frames' timestamps for this one. Leaving the new frame untimed costs
-    // a gap in the graph, which is the version that is not wrong.
     if (slots[next].pending)
     {
         current = -1;
@@ -102,10 +96,6 @@ void FrameTimer::endFrame(void* nativeCommandBuffer)
     if (current < 0)
         return;
 
-    // Pending only if the backend will actually have an answer. A slot left
-    // waiting on one that never comes is never recycled, and four of those is
-    // the timer switched off for the rest of the process - which is exactly
-    // what a device with no counter support used to do.
     slots[current].passCount = passCount;
     slots[current].pending =
         timestamps.endSlot(current, passCount, nativeCommandBuffer);
@@ -132,10 +122,6 @@ void FrameTimer::drainCompleted(const Device& device)
 
         entry.pending = false;
 
-        // Two slots can complete in one drain - a frame that was never
-        // presented, a stall - and the newer of them is the answer. Without
-        // this the reported frame would go backwards, which reads as the
-        // profiler being wrong rather than the frames arriving together.
         if (entry.frameIndex < latest.frameIndex)
             continue;
 

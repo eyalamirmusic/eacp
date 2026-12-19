@@ -6,17 +6,6 @@
 #include "../Device/Device.h"
 #include "../Windows/D3D12Types.h"
 
-// Windows/D3D12 backend. Each slot owns a timestamp query heap and the readback
-// buffer the GPU resolves it into: a query heap cannot be read by the CPU, so
-// the command list itself has to copy it somewhere that can be, which is the
-// step Metal's counter sample buffer does not need.
-//
-// Query layout per slot: two per timed pass from index 0, then the frame's own
-// pair at the top. The frame pair is separate because D3D12 has no equivalent of
-// MTLCommandBuffer's GPUStartTime - the whole-frame number is two more
-// timestamps on the same list, taken before anything is recorded and after
-// everything is.
-
 namespace eacp::GPU
 {
 namespace
@@ -35,18 +24,12 @@ struct GpuTimestamps::Native
         winrt::com_ptr<ID3D12QueryHeap> heap;
         winrt::com_ptr<ID3D12Resource> readback;
 
-        // Mapped for the object's lifetime. A readback buffer is CPU-visible
-        // system memory and mapping it costs nothing to keep - the alternative
-        // is a Map/Unmap pair every frame for a 272-byte read.
-        const UINT64* results = nullptr;
+        const UINT64* mappedResults = nullptr;
 
         std::uint64_t fenceValue = 0;
         bool submitted = false;
     };
 
-    // Deferred for the same reason as the Metal backend's: this is built by
-    // Device, which is not yet itself when that runs — hence the Device
-    // arriving with the first slot rather than at construction.
     void ensureCreated(GPU::Device& owner)
     {
         if (tried)
@@ -98,21 +81,20 @@ struct GpuTimestamps::Native
             if (FAILED(slot.readback->Map(0, nullptr, &mapped)))
                 return;
 
-            slot.results = static_cast<const UINT64*>(mapped);
+            slot.mappedResults = static_cast<const UINT64*>(mapped);
         }
 
-        // Ticks per second on the queue the frames are submitted to. Constant
-        // for the queue's lifetime, so it is read once.
         if (auto* queue = context.getQueue())
-            if (FAILED(queue->GetTimestampFrequency(&frequency)) || frequency == 0)
+            if (FAILED(queue->GetTimestampFrequency(&ticksPerSecond))
+                || ticksPerSecond == 0)
                 return;
 
-        supported = frequency != 0;
+        supported = ticksPerSecond != 0;
     }
 
     Array<Slot, slotCount> slots;
 
-    UINT64 frequency = 0;
+    UINT64 ticksPerSecond = 0;
 
     bool supported = false;
     bool tried = false;
@@ -159,10 +141,6 @@ void* GpuTimestamps::nativeSamples(int slot) const
     return impl->slots[slot].heap.get();
 }
 
-// Unlike Metal, there is nothing to report without the queries: D3D12 measures
-// the frame with the same timestamps it measures a pass with, so a device that
-// cannot take them has no frame total either. Saying so is what keeps the
-// timer's slots from filling up with frames that can never be answered.
 bool GpuTimestamps::endSlot(int slot, int passCount, void* nativeCommandBuffer)
 {
     if (!impl->supported)
@@ -179,9 +157,6 @@ bool GpuTimestamps::endSlot(int slot, int passCount, void* nativeCommandBuffer)
                    D3D12_QUERY_TYPE_TIMESTAMP,
                    static_cast<UINT>(frameEndQuery));
 
-    // Resolved in exactly the two ranges that were written, rather than the
-    // whole heap: a query that was never ended resolves to undefined data, and
-    // the debug layer says so.
     if (passCount > 0)
         list->ResolveQueryData(entry.heap.get(),
                                D3D12_QUERY_TYPE_TIMESTAMP,
@@ -220,44 +195,33 @@ double GpuTimestamps::resolveSlot(int slot, int passCount, PassActivity* activit
 {
     const auto& entry = impl->slots[slot];
 
-    if (entry.results == nullptr || impl->frequency == 0)
+    if (entry.mappedResults == nullptr || impl->ticksPerSecond == 0)
         return 0.0;
 
     const auto toMilliseconds = [this](UINT64 start, UINT64 end)
     {
-        // A query the GPU never wrote reads as zero, and a disjoint one can
-        // read backwards. Both mean "no number" rather than a duration.
         if (end <= start)
             return 0.0;
 
-        return (double) (end - start) * 1000.0 / (double) impl->frequency;
+        return (double) (end - start) * 1000.0 / (double) impl->ticksPerSecond;
     };
 
-    const auto frameStart = entry.results[frameStartQuery];
-    const auto frameEnd = entry.results[frameEndQuery];
+    const auto frameStart = entry.mappedResults[frameStartQuery];
+    const auto frameEnd = entry.mappedResults[frameEndQuery];
 
     for (auto pass = 0; pass < passCount; ++pass)
     {
-        const auto start = entry.results[pass * 2];
-        const auto end = entry.results[pass * 2 + 1];
+        const auto start = entry.mappedResults[pass * 2];
+        const auto end = entry.mappedResults[pass * 2 + 1];
 
         if (start != 0 && end > start)
             activity[pass].add(toMilliseconds(frameStart, start),
                                toMilliseconds(frameStart, end));
     }
 
-    // Where an adapter that only claimed to support timestamps is found out.
-    // These two are absolute GPU tick counts, taken on the command list outside
-    // any pass, and the slot is only read once its fence has passed - so both
-    // reading zero cannot mean a quick frame, only that the writes never landed.
-    // The Parallels virtual GPU does exactly this: it answers
-    // GetTimestampFrequency, creates the query heap and resolves nothing.
-    //
-    // Retiring support here rather than reporting zeroes is what keeps the rest
-    // honest: endSlot then stops marking slots pending, so none are left waiting
-    // on an answer that will not come, and supportsPassTimings() tells a
-    // profiler the truth before it draws an empty graph.
-    if (frameStart == 0 && frameEnd == 0)
+    const auto adapterNeverWroteTimestamps = frameStart == 0 && frameEnd == 0;
+
+    if (adapterNeverWroteTimestamps)
         impl->supported = false;
 
     return toMilliseconds(frameStart, frameEnd);
