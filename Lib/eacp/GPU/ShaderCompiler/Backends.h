@@ -13,12 +13,9 @@
 #include <string>
 #include <string_view>
 
-// The offline compilers ShaderCompiler.cpp drives, each turning one dialect's
-// text into the bytes of one blob. Private to the target.
 namespace eacp::GPU::ShaderCompiler::Detail
 {
-// One compile: the bytes on success, and whatever the compiler printed either
-// way (warnings on success, the errors on failure).
+// `log` holds the warnings on success and the errors on failure.
 struct Blob
 {
     bool succeeded = false;
@@ -26,8 +23,6 @@ struct Blob
     std::string log;
 };
 
-// What one metallib is built for: the SDK xcrun selects, the blob's suffix,
-// and the floor every Metal flag derives from.
 struct MetalSdk
 {
     bool isMac() const;
@@ -42,14 +37,6 @@ std::optional<MetalSdk> findMetalSdk(std::string_view name);
 
 bool isValidOsVersion(std::string_view version);
 
-// The flags that follow from an SDK and the oldest OS it must load on: the
-// Metal language that OS has, raised to 3.1 (and the OS with it) for a source
-// that declares bfloat SIMD-group matrices, which nothing older compiles. A
-// device that old answers supportsBFloat16SimdMatrix false and never asks for
-// the library, which is one per shader so no other shader is affected. A
-// source that traces rays (it includes metal_raytracing) is raised the same
-// way to 2.4, macOS 12 and iOS 15, where intersection_query arrived and below
-// which Device::supportsRayQueries is false.
 struct MetalTarget
 {
     MetalSdk sdk;
@@ -64,13 +51,9 @@ MetalTarget metalTargetFor(const MetalSdk& sdk,
 
 bool probeMetalToolchain(std::string_view sdk);
 
-// `xcrun -sdk <sdk> metal -std=<std> -m<platform>-version-min=<os> in -o out`,
-// which compiles and links the one input into a metallib in a single step.
-// Fast math stays on, as it is for the runtime's newLibraryWithSource.
 Blob compileMetal(const MetalTarget& target, const std::string& source);
 
-// FXC, in process, with the runtime's flags (ShaderLibrary-Windows.cpp). False
-// and a failed Blob everywhere but Windows.
+// False, and a failed Blob, everywhere but Windows.
 bool isDxbcAvailable();
 Blob compileDxbc(const std::string& source,
                  const std::string& entry,
@@ -78,9 +61,7 @@ Blob compileDxbc(const std::string& source,
                  Fxc::Optimization optimization,
                  const Vector<ShaderDefine>& defines = {});
 
-// DXC loaded from a directory, compiling one stage to signed DXIL with the
-// runtime DXC's profiles and flags (Shader/DxcLibrary-Windows.h). Never valid
-// anywhere but Windows.
+// Never valid anywhere but Windows.
 class DxilCompiler
 {
 public:
@@ -104,8 +85,7 @@ private:
     std::unique_ptr<Native> native;
 };
 
-// Every target a Vulkan device may ask for where eacp-spirv is built, and none
-// where it is not.
+// Empty where eacp-spirv is not built.
 Vector<Spirv::Target> spirvTargets();
 Blob compileSpirv(Spirv::Stage stage,
                   Spirv::Target target,

@@ -10,18 +10,10 @@
 #include <cstring>
 #include <string>
 
-// The same FXC call ShaderLibrary-Windows.cpp makes at run time - no file
-// name, the same EACP_OVERRIDE_<id> defines for an override variant, no
-// include handler, the same Fxc::compileFlags - so the bytecode is what the
-// runtime would have compiled from the same text and values at the same
-// optimization level.
-
 namespace eacp::GPU::ShaderCompiler::Detail
 {
 namespace
 {
-// FXC's message blob is text with a terminating null inside its size; reading
-// by size rather than to the null never runs past a blob that lacks one.
 std::string dxbcTextOf(ID3DBlob* blob)
 {
     if (blob == nullptr)

@@ -41,8 +41,6 @@ std::optional<MetalOsVersion> parseMetalOsVersion(std::string_view text)
 }
 
 // The newest Metal language each OS release compiles, in tenths: 23 is 2.3.
-// MTLLanguageVersion's availability in the SDK's MTLLibrary.h is the source.
-// From 26 macOS and iOS share their numbers and their languages.
 int metalLanguageFrom26(MetalOsVersion os)
 {
     constexpr int fromOS26[] = {40, 41};
@@ -86,7 +84,6 @@ std::string metalLanguageStandard(bool isMac, int tenths)
 {
     auto version = Strings::concat(tenths / 10, ".", tenths % 10);
 
-    // Metal 3.0 unified the language names; before it each platform had its own.
     if (tenths >= 30)
         return "metal" + version;
 

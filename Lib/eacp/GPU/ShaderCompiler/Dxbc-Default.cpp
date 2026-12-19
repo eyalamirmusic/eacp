@@ -1,7 +1,5 @@
 #include "Backends.h"
 
-// FXC exists only on Windows.
-
 namespace eacp::GPU::ShaderCompiler::Detail
 {
 bool isDxbcAvailable()
