@@ -27,8 +27,6 @@ std::string dxcText(IDxcBlobUtf8* blob)
     return {blob->GetStringPointer(), blob->GetStringLength()};
 }
 
-// D3D12 refuses DXIL a validator has not signed, and an unsigned container's
-// digest - the 16 bytes after "DXBC" - is all zeros.
 bool dxcIsSigned(const void* bytes, std::size_t size)
 {
     constexpr auto digestBegin = std::size_t {4};

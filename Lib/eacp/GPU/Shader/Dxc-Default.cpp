@@ -3,9 +3,6 @@
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Singleton.h>
 
-// Every backend but D3D12 compiles its own dialect, so the options are kept for
-// an app that sets them on every platform and change nothing.
-
 namespace eacp::GPU::Dxc
 {
 namespace

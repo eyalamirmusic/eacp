@@ -85,8 +85,6 @@ bool isDeclared(const ShaderSource& source)
     return !source.name.empty() && !find(declarationName(source.name)).empty();
 }
 
-// ResEmbed::get leaves an empty entry behind for every name it missed, so the
-// category is non-empty after a single lookup; only a real resource counts.
 int embeddedCount()
 {
     auto count = 0;
