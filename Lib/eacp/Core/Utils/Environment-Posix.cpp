@@ -5,17 +5,12 @@
 
 #include <cstdlib>
 
-// A C variable, so declared with C linkage: <unistd.h> declares it that way on
-// Android and glibc, and a C++-linkage declaration ahead of it (two files sharing
-// a unity batch) is an error. Apple's unistd.h does not declare it at all.
 extern "C" char** environ;
 
 namespace eacp
 {
 namespace
 {
-// setenv and unsetenv may reallocate environ, so a thread walking it while
-// another writes reads freed memory. Every access eacp makes goes through this.
 Threads::Mutex& getEnvironmentMutex()
 {
     static auto mutex = Threads::Mutex {};

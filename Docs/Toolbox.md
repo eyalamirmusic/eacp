@@ -70,9 +70,13 @@ become U+FFFD, one per maximal subpart) and none failing:
 
 ## Formatting — `Core/Utils/Format.h` (`eacp::Strings`)
 
-- `format(pattern, args...)` — fmt-style `{}` formatting, no fmt header needed
+- `format(pattern, args...)` — fmt-style `{}` formatting, no fmt header needed;
+  the pattern is checked at run time, and a malformed one, or a spec that does
+  not fit its argument, comes back as an error string, never a throw
 - `vformat(pattern, args)` — the type-erased form under `format`
-- `shortestRoundTrip(float)` — the shortest text that parses back exactly
+- `shortestRoundTrip(float)` — the shortest `%g`-style text (`{:.Ng}`, N from 6
+  to 9) that parses back exactly; unlike `{}` it keeps the digits from 1e7 up
+  (`16777215`, not `1.6777215e+07`)
 
 ## Logging and console — `Core/Utils/Logging.h`, `Core/Utils/Console.h`
 
@@ -83,8 +87,11 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `Logging::OnceFlag` — the atomic flag under `LOG_ONCE`, for a site that does
   work before its one line
 - `Logging::OnceSet` — `claim(key)` true once per distinct key, thread-safe
-- `logMessage(text)` — log one already-built line
-- `setLogFile(path)` — also write the log to a file
+- `logMessage(text)` — log one already-built line, from any thread; on Windows
+  also to `OutputDebugString`
+- `setLogFile(path)` — also append the log to a file, its directory created on
+  demand and every line flushed; an empty path stops it. For runs whose stdout
+  is out of reach (CI, GUI-only sessions)
 - `getLogFile()` — the path `setLogFile` stored, empty when none
 - `Console::print(line)` / `Console::printError(line)` — plain stdout/stderr line
 
@@ -193,7 +200,13 @@ become U+FFFD, one per maximal subpart) and none failing:
 
 ## Small utilities — `Core/Utils/`
 
-- `Singleton::get<T>()` / `getImmortal<T>()` — function-static instance
+- `Singleton::get<T>()` / `getImmortal<T>()` — function-static instance;
+  `getImmortal` is never destroyed, for a registry whose entries deregister
+  from destructors that may run after it would have been
+- `ReleasableShared<T>` (`ReleasableShared.h`) — a process-wide object built on
+  first use from any thread; only `release()` destroys it and the next use
+  builds it again. For what a plug-in module holds on the shared drawing
+  devices, given back by `Graphics::releaseSharedDevices` from the module exit
 - `Pimpl<T>` — owning pointer-to-implementation
 - `CPtr<T, Free>` (`CDeleter.h`) — a `unique_ptr` freeing a C object with a C
   function (`CPtr<FcPattern, FcPatternDestroy>`), never a deleter struct by

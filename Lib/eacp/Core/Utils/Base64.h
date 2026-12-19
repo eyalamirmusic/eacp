@@ -6,8 +6,7 @@
 
 namespace eacp::Base64
 {
-// RFC 4648 §4, padded. Bytes in, ASCII out - what a data URI, an HTTP Basic
-// header or the WebSocket handshake's accept key all want.
+// RFC 4648 §4, padded.
 std::string encode(std::string_view bytes);
 
 // The reverse. Nullopt on input that is not valid base64: a character outside

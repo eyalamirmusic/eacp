@@ -8,9 +8,6 @@
 
 namespace eacp::Time
 {
-// A duration in milliseconds. The framework's time currency: public APIs take
-// this instead of std::chrono types so headers stay free of <chrono> (the
-// same boundary FilePath draws around <filesystem>).
 struct MS
 {
     std::int64_t count = 0;
@@ -28,20 +25,16 @@ constexpr MS operator*(MS duration, std::int64_t factor)
     return MS {duration.count * factor};
 }
 
-// Blocks the calling thread, keeping <thread> and <chrono> out of callers
-// that just need to sleep.
 void sleep(MS duration);
 
 void sleepMS(int ms);
 
-// Wall-clock time since the Unix epoch, for timestamps that leave the process.
+// Wall-clock time since the Unix epoch.
 MS sinceEpoch();
 
 // UTC as ISO 8601 with milliseconds, "2026-10-27T18:48:02.569Z".
 std::string formatIso8601(MS sinceUnixEpoch);
 
-// A point in the future, for pump-until loops. Wraps the steady clock behind
-// out-of-line methods so headers using it stay free of <chrono>.
 class Deadline
 {
 public:
@@ -56,10 +49,8 @@ private:
     std::int64_t endNanoseconds = 0;
 };
 
-// Checks `condition` every `poll` until it holds or `timeout` passes, and
-// returns whether it held. Sleeps the calling thread between checks and never
-// pumps the event loop: for worker threads, child processes and waits on
-// another process; Threads::runEventLoopUntil is the on-loop form.
+// Sleeps the calling thread between checks and never pumps the event loop;
+// Threads::runEventLoopUntil is the on-loop form.
 template <typename Condition>
 bool waitUntil(Condition&& condition, MS timeout, MS poll = MS {10})
 {
@@ -76,8 +67,7 @@ bool waitUntil(Condition&& condition, MS timeout, MS poll = MS {10})
     return true;
 }
 
-// Steady-clock time since construction or the last restart(), in fractional
-// milliseconds, for benchmarks and profiling logs.
+// Steady-clock milliseconds since construction or the last restart().
 class Stopwatch
 {
 public:
@@ -91,8 +81,7 @@ private:
     std::int64_t startNanoseconds = 0;
 };
 
-// Repeated timings of one operation in milliseconds, for benchmarks that
-// report a median or percentiles rather than a mean. An empty set reports 0.
+// Timings in milliseconds; an empty set reports 0.
 class Samples
 {
 public:
@@ -119,8 +108,7 @@ private:
     Vector<double> values;
 };
 
-// Runs `run` `warmups` times untimed, then `runs` times timed, and returns the
-// mean milliseconds per timed run.
+// Mean milliseconds per timed run, after warmups untimed runs.
 template <typename Callable>
 double millisecondsPerRun(int warmups, int runs, Callable&& run)
 {

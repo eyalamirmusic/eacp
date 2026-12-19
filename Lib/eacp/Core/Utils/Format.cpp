@@ -1,7 +1,6 @@
 #include "Format.h"
 #include "Strings.h"
 
-// The one place in eacp that includes fmt; see Format.h.
 #include <fmt/args.h>
 #include <fmt/format.h>
 

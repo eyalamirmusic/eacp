@@ -4,14 +4,6 @@
 
 #include <cstdlib>
 
-// Windows keeps two environments: the process's block, which
-// GetEnvironmentVariableW reads and every child inherits, and the C runtime's
-// copy, which getenv reads and which is narrow, in the ANSI code page. getEnv
-// reads the block, as UTF-8. setEnv and unsetEnv go through _wputenv_s alone:
-// the UCRT updates its wide and narrow tables and the block together, under its
-// own environment lock, so two threads setting one variable cannot leave the
-// block and the copy disagreeing, which a second SetEnvironmentVariableW call
-// outside that lock could.
 namespace eacp
 {
 
@@ -44,9 +36,7 @@ std::optional<std::string> getEnv(std::string_view name)
     }
 }
 
-// An empty value is how the CRT spells a removal: _wputenv_s deletes the
-// variable rather than storing an empty one, from the block too, so getEnv
-// answers nullopt after this exactly as it did before.
+// An empty value removes the variable.
 void setEnv(std::string_view name, std::string_view value)
 {
     _wputenv_s(Strings::widen(name).c_str(), Strings::widen(value).c_str());

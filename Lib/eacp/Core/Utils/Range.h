@@ -2,9 +2,7 @@
 
 namespace eacp
 {
-// A half-open interval [start, start + length). Stored as start + length (no
-// `end` member), so a default-constructed or zero-length Range is empty
-// regardless of start.
+// [start, start + length): empty when length is zero, whatever start is.
 template <typename T>
 struct Range
 {

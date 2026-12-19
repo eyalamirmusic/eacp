@@ -53,8 +53,7 @@ struct Utf8Lead
     char32_t bits = 0;
 };
 
-// Table 3-7 of the Unicode standard: the second byte's range is what rules out
-// overlongs, surrogates and values past U+10FFFF.
+// Table 3-7 of the Unicode standard.
 Utf8Lead utf8Lead(unsigned char lead)
 {
     if (lead < 0x80)
@@ -702,9 +701,6 @@ bool startsWithHexPrefix(std::string_view s)
     return s.size() >= 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X');
 }
 
-// strtod reads a superset of what from_chars does: leading whitespace, a '+',
-// hex floats. Anything outside from_chars' grammar is turned away up front so
-// both halves of tryParse accept the same kind of text.
 bool looksLikeAFromCharsNumber(std::string_view s)
 {
     auto body = !s.empty() && s.front() == '-' ? s.substr(1) : s;
@@ -735,8 +731,6 @@ double readFloating(const char* text, char** end, double*)
     return _strtod_l(text, end, cLocale());
 }
 #elif defined(__ANDROID__)
-// Bionic's strtod ignores LC_NUMERIC, so the plain functions are already the
-// C locale's.
 float readFloating(const char* text, char** end, float*)
 {
     return std::strtof(text, end);
@@ -770,8 +764,6 @@ bool parseFloatingAs(std::string_view s, T& out)
     if (!looksLikeAFromCharsNumber(s))
         return false;
 
-    // strtod needs a terminator, and a NUL inside the view stops it early, so
-    // the end check below rejects one.
     auto text = std::string {s};
     auto* end = static_cast<char*>(nullptr);
 

@@ -907,7 +907,12 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   the WebSocket handshake's accept key goes through it too
 - `Zip::Reader`/`Zip::Writer` (`Utils/Zip.h`): zip archives over the vendored
   miniz, read from a file (memory-mapped) or from bytes, written to either.
-  `extractAll` refuses entries that would land outside the target directory.
+  `extractAll` reads names as UTF-8 with `\` taken as `/`, skips an entry that
+  would land outside the target directory (an absolute path, or one climbing
+  through `..`), carries on past a failed or skipped entry and returns false
+  if there was one. `ExtractProgress` counts every entry, directories and
+  skipped ones included, in the uncompressed sizes the archive declares, so
+  both counters reach their totals.
   `extract` (one entry to a file) and `extractAll` stream through
   `mz_zip_reader_extract_iter_*` into a `FileWriter`, one
   `Zip::extractChunkSize` (1 MiB) buffer per call, never the whole entry, and

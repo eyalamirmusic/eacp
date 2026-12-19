@@ -4,9 +4,7 @@
 
 namespace eacp::Windows
 {
-// Owns one kernel HANDLE and closes it with CloseHandle. Win32 reports a
-// missing handle as null from most calls and as INVALID_HANDLE_VALUE from
-// CreateFileW, CreateToolhelp32Snapshot and a few others, so both are empty.
+// Owns one kernel HANDLE; null and INVALID_HANDLE_VALUE are both empty.
 class UniqueHandle
 {
 public:
@@ -59,8 +57,7 @@ public:
             CloseHandle(old);
     }
 
-    // For an out-parameter (CreatePipe, DuplicateHandle): closes what is held
-    // and hands the call the empty slot to fill.
+    // Closes what is held and returns the empty slot, for an out-parameter.
     HANDLE* put()
     {
         reset();
