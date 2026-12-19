@@ -1,6 +1,5 @@
 add_library(eacp-network STATIC)
 
-# The client half builds everywhere: HTTP, WebSocket and OnlineResource.
 target_sources(eacp-network PRIVATE
         HTTP/Http.cpp
         HTTP/HttpProtocol.cpp
@@ -10,9 +9,6 @@ target_sources(eacp-network PRIVATE
         WebSocket/Protocol.cpp
         WebSocket/WebSocket.cpp)
 
-# The blocking backend seam runs on a worker thread for the async calls and
-# OnlineResource; without threads (the web) they sit on the platform's own
-# asynchronous client instead.
 if (EACP_HAS_THREADS)
     target_sources(eacp-network PRIVATE
             HTTP/HttpAsync.cpp
@@ -20,8 +16,6 @@ if (EACP_HAS_THREADS)
             OnlineResource/OnlineResource-Threaded.cpp)
 endif ()
 
-# Everything that opens a socket of its own: the servers, TCP, UDP and IPC,
-# and the interface list a socket picks its local address from.
 if (EACP_HAS_SOCKETS)
     target_sources(eacp-network PRIVATE
             HTTPServer/HttpServer.cpp
@@ -45,8 +39,6 @@ target_link_libraries(eacp-network PUBLIC eacp-core)
 target_compile_definitions(eacp-network PRIVATE
         EACP_VERSION_STRING="${eacp_VERSION}")
 
-# Read by the Network.h umbrella alone, which leaves the socket headers out
-# where they are not built.
 if (EACP_HAS_SOCKETS)
     target_compile_definitions(eacp-network PUBLIC EACP_HAS_SOCKETS=1)
 else ()
@@ -93,9 +85,6 @@ elseif (ANDROID)
             UDP/Socket-Posix.cpp
             WebSocket/WebSocket-Android.cpp)
 elseif (EMSCRIPTEN)
-    # Ahead of UNIX, which Emscripten also sets. The HTTP client is the
-    # runtime's fetch() and the WebSocket client its WebSocket, each reached
-    # through a JS library every executable that links this one takes.
     target_sources(eacp-network PRIVATE
             HTTP/Http-Web.cpp
             HTTP/HttpAsync-Web.cpp
@@ -128,7 +117,6 @@ set_default_target_setting(eacp-network)
 eacp_enable_unity_build(eacp-network)
 add_ide_sources(eacp-network)
 
-# The server's JSON handlers, so a server of our own is needed.
 if (EACP_HAS_SOCKETS)
     add_library(eacp-network-json STATIC)
 
@@ -142,8 +130,6 @@ if (EACP_HAS_SOCKETS)
     add_ide_sources(eacp-network-json)
 endif ()
 
-# The execution glue every Miro transport shares builds everywhere, since the
-# WebView page bridge sits on it; the HTTP and IPC transports need sockets.
 add_library(eacp-network-rpc STATIC)
 
 target_sources(eacp-network-rpc PRIVATE

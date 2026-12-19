@@ -270,9 +270,6 @@ void StreamedResponseWriter::finish()
         sendUnlessGone(lastChunk);
 }
 
-// NSURLSession takes a plain close as a chunked body's end, and a reset can
-// drop bytes sent. A body sent up to the close has no way to say it was cut
-// short.
 void StreamedResponseWriter::abandon()
 {
     if (framing == StreamedBodyFraming::Chunked)

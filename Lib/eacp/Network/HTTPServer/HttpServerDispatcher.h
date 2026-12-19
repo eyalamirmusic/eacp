@@ -23,26 +23,20 @@ struct Dispatcher
 
 OwningPointer<Dispatcher> makeDispatcher(const ServerOptions& options);
 
-// How a streaming body reaches the decoder: the bytes the header read already
-// pulled past the blank line, then more from the socket on demand.
 struct PeerStream
 {
     std::string alreadyReceived;
 
-    // The next bytes from the client, empty once it has closed its side.
+    // Empty once the client has closed its side.
     std::function<std::string()> receiveMore;
 
     // Throws once the client has gone.
     std::function<void(std::string_view)> send;
 
-    // Readies the connection for a reply that may block for as long as the
-    // client takes to drain it, sending each write without delay.
     std::function<void()> prepareToReply = [] {};
 };
 
-// Decodes a Content-Length or chunked body as the handler asks for it, and
-// answers "Expect: 100-continue" on the first read, so a client that waits
-// for it sends nothing until the handler has accepted the request.
+// Answers "Expect: 100-continue" on the first read.
 struct StreamingBodyDecoder : RequestBodyReader
 {
     // Throws Error with 400 for a Content-Length that is not a number.
@@ -68,9 +62,6 @@ private:
     bool isFinished = false;
 };
 
-// How a streamed reply's body reaches the client: in HTTP/1.1 chunks, as the
-// bytes up to the connection's close for an HTTP/1.0 client, or not at all
-// for a HEAD request or a status that has no body.
 enum class StreamedBodyFraming
 {
     Chunked,
@@ -78,7 +69,6 @@ enum class StreamedBodyFraming
     None
 };
 
-// Sends a streamed reply, framed as the request and its status allow.
 struct StreamedResponseWriter : ResponseBodyWriter
 {
     StreamedResponseWriter(const PeerStream& peerToUse, const Request& requestHead);
@@ -88,11 +78,9 @@ struct StreamedResponseWriter : ResponseBodyWriter
 
     bool hasBegun() const;
 
-    // Sends the empty chunk that ends a chunked body.
     void finish();
 
-    // Ends a chunked body with a line no client can read as a chunk, so the
-    // client reports the body cut short.
+    // The client reports the body cut short.
     void abandon();
 
 private:
@@ -107,15 +95,11 @@ private:
     bool hasClientGone = false;
 };
 
-// Runs a streaming handler over a request whose headers have been read. The
-// Response is what is left to send, an Error the handler throws becoming its
-// response and anything else 500; nullopt when the handler's writer has
-// already sent the reply, or cut it short by throwing.
+// Nullopt when the handler's writer has already sent the reply or cut it
+// short.
 std::optional<Response> serveStreamingRequest(
     const StreamingExchangeHandler& handler, const Request& head, PeerStream peer);
 
-// Sends the status line and headers, then the body: content, or the file at
-// contentFilePath read in slices.
 void sendResponse(const Response& response,
                   const std::function<void(std::string_view)>& send);
 
