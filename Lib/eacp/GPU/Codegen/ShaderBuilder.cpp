@@ -12,11 +12,6 @@ VertexLayout buildVertexLayout(const ShaderGraph& graph)
 {
     auto layout = VertexLayout {};
 
-    // Group inputs by slot: each slot's attributes accumulate their offsets in
-    // declaration order, and the slot's stride is the sum of its byte sizes.
-    // Step rate is inherited from the first attribute assigned to a slot -
-    // callers who pass explicit bufferIndex are responsible for keeping all
-    // attributes in a given slot at the same rate.
     auto perSlotOffsets = Vector<int> {};
     auto perSlotRates = Vector<StepRate> {};
     auto sawInstance = false;
@@ -33,12 +28,6 @@ VertexLayout buildVertexLayout(const ShaderGraph& graph)
             perSlotRates.add(StepRate::PerVertex);
         }
 
-        // First attribute in a slot establishes its step rate; every later
-        // attribute must match. Mixing PerVertex + PerInstance in a single
-        // slot would produce a subtly wrong pipeline that each backend
-        // resolves differently - a silent cross-platform footgun. Loud in
-        // Debug matches the assert-on-unhandled-mode convention added in
-        // the BlendModes PR.
         auto firstInSlot = perSlotOffsets[slot] == 0;
         if (firstInSlot)
         {
@@ -60,16 +49,11 @@ VertexLayout buildVertexLayout(const ShaderGraph& graph)
 
     if (sawInstance)
     {
-        // Multi-slot layout: publish stride + rate for every slot the graph
-        // populated. Empty leading slots (rare) get PerVertex + stride 0 by
-        // default, which is a safe no-op for backends.
         for (auto slot = 0; slot < perSlotOffsets.size(); ++slot)
             layout.buffer(slot, perSlotOffsets[slot], perSlotRates[slot]);
     }
     else
     {
-        // Single-buffer shortcut: keep the pre-instancing shape (buffers empty,
-        // stride populated) so existing single-buffer consumers see no change.
         layout.stride = perSlotOffsets.empty() ? 0 : perSlotOffsets[0];
     }
 
@@ -114,9 +98,6 @@ void ShaderBuilder::fragmentSampleMask(const UInt& mask)
     graphData.setSampleMask(mask.node);
 }
 
-// WebGPU has no hardware ray queries, so a shader that traces is its compute
-// fallback there and nothing else; elsewhere the fallback rides beside it for
-// a device that takes it.
 GeneratedShader buildShader(const ShaderGraph& graph, ShaderBackend backend)
 {
     if (!graph.usesRayQueries())
