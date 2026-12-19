@@ -6,9 +6,6 @@
 
 #include <linux/input-event-codes.h>
 
-// A Linux seat tells a client about the keyboard only while it has focus, so
-// the global queries read as nothing pressed while unfocused or with no seat.
-
 namespace eacp::Graphics
 {
 namespace
@@ -62,7 +59,6 @@ constexpr LinuxKeyMapping linuxKeyMappings[] = {
     {KeyCode::Return, KEY_ENTER},
     {KeyCode::Tab, KEY_TAB},
 
-    // KeyCode::Delete is backspace; evdev's names go the other way.
     {KeyCode::Delete, KEY_BACKSPACE},
     {KeyCode::ForwardDelete, KEY_DELETE},
 
@@ -87,7 +83,6 @@ constexpr LinuxKeyMapping linuxKeyMappings[] = {
     {KeyCode::F11, KEY_F11},
     {KeyCode::F12, KEY_F12},
 
-    // Punctuation, named for the unshifted key on a US layout.
     {KeyCode::Minus, KEY_MINUS},
     {KeyCode::Equals, KEY_EQUAL},
     {KeyCode::LeftBracket, KEY_LEFTBRACE},
@@ -133,7 +128,6 @@ constexpr LinuxKeyMapping linuxKeyMappings[] = {
     {KeyCode::KeypadDivide, KEY_KPSLASH},
     {KeyCode::KeypadEquals, KEY_KPEQUAL},
 
-    // Clear is the Apple keypad's top-left key; Num Lock is in that place.
     {KeyCode::KeypadClear, KEY_NUMLOCK},
 };
 
@@ -163,7 +157,6 @@ uint32_t linuxEvdevFromKeyCode(uint16_t keyCode)
     return 0;
 }
 
-// The native unit of Window::isKeyPressed here is the evdev keycode.
 std::optional<uint16_t> Detail::windowKeyCodeFor(uint16_t keyCode)
 {
     auto evdev = linuxEvdevFromKeyCode(keyCode);
@@ -224,7 +217,6 @@ std::string Keyboard::keyCodeToCharacter(uint16_t keyCode)
     if (seat == nullptr || evdev == 0)
         return "";
 
-    // Not gated on focus: the keymap outlives the focus that delivered it.
     return seat->characterForCode(evdev);
 }
 

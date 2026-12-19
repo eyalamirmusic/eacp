@@ -2,9 +2,6 @@
 
 #include "Keyboard.h"
 
-// Both directions of the Android key table, the text a key types, and the
-// keyboard state the window's key events leave behind for the polled queries.
-
 namespace eacp::Graphics
 {
 // KeyCode::Unknown for a key outside the table.

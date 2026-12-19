@@ -7,9 +7,6 @@
 #include <android/input.h>
 #include <android/keycodes.h>
 
-// Android has no call that polls the keyboard, so the global queries answer
-// from the key events the window has seen while it had focus.
-
 namespace eacp::Graphics
 {
 namespace
@@ -64,7 +61,6 @@ constexpr AndroidKeyMapping androidKeyMappings[] = {
     {KeyCode::Return, AKEYCODE_DPAD_CENTER},
     {KeyCode::Tab, AKEYCODE_TAB},
 
-    // KeyCode::Delete is backspace, which Android calls DEL.
     {KeyCode::Delete, AKEYCODE_DEL},
     {KeyCode::ForwardDelete, AKEYCODE_FORWARD_DEL},
 
@@ -209,7 +205,6 @@ ModifierKeys androidModifiersFromMeta(int32_t metaState)
     return modifiers;
 }
 
-// The NDK has no call for it, so it is a KeyEvent made in Java for the key.
 std::string androidKeyText(int32_t androidCode, int32_t metaState)
 {
     auto* env = Jni::currentEnv();
@@ -254,7 +249,6 @@ void androidKeyboardReset()
     androidKeyboardState() = {};
 }
 
-// The window answers from the same KeyCode-keyed state the global queries read.
 std::optional<uint16_t> Detail::windowKeyCodeFor(uint16_t keyCode)
 {
     return keyCode;

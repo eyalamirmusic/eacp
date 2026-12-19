@@ -17,11 +17,6 @@
 namespace eacp::Graphics
 {
 
-// Defined in CompositionHostWindow-Windows.cpp. DirectComposition binds its
-// rendering device at creation and cannot swap it, so a lost device invalidates
-// every target, visual and surface — the hosts rebuild theirs, then redraw.
-// (Windows.UI.Composition could hot-swap the device via SetRenderingDevice and
-// only had to repaint; DComp has no equivalent.)
 void rebuildAllCompositionHosts();
 
 namespace
@@ -38,10 +33,6 @@ Vector<std::function<void()>>& sharedDevicesReleaseListeners()
     return listeners;
 }
 
-// Everything that has to happen once a replacement rendering device is live:
-// rebuild and re-render the 2D composition content, then let other modules (the
-// GPU device and its swapchains) re-acquire. Listeners must tolerate being
-// called with an unchanged device.
 void handleRenderingDeviceReplaced()
 {
     rebuildAllCompositionHosts();
@@ -50,12 +41,6 @@ void handleRenderingDeviceReplaced()
         listener();
 }
 
-// EACP_DCOMP_UNAVAILABLE=1 makes composition-device
-// creation fail with E_ACCESSDENIED, which is what DCompositionCreateDevice2
-// answers in a session with no desktop compositor: a service, a CI runner, a
-// job started over ssh into session 0. It lets that state be tested, and
-// reproduced, on a desktop that has a compositor. Read when the device is
-// built, so it has to be set before the first graphics call.
 bool compositionForcedUnavailable()
 {
     return getEnvFlag("EACP_DCOMP_UNAVAILABLE");
@@ -96,17 +81,11 @@ HRESULT takeInjectedDeviceFault(DeviceFault point)
 }
 } // namespace Detail
 
-// Registers a callback for after the shared D3D/D2D device was replaced
-// following device loss. Used by eacp-gpu to re-acquire the device and rebuild
-// swapchains. Listeners are never unregistered, so only register from
-// process-lifetime objects. Main-thread only.
 void addRenderingDeviceReplacedListener(std::function<void()> listener)
 {
     renderingDeviceReplacedListeners().add(std::move(listener));
 }
 
-// Declared in SharedDevices.h, which says what registers here and in which
-// order the listeners run.
 void addSharedDevicesReleaseListener(std::function<void()> listener)
 {
     sharedDevicesReleaseListeners().add(std::move(listener));
@@ -125,8 +104,6 @@ public:
         return *compositor;
     }
 
-    // Built again on the next use. A retry still scheduled finds its token
-    // superseded and does nothing.
     static void release()
     {
         ++retryToken;
@@ -139,9 +116,6 @@ public:
             retryRecovery();
     }
 
-    // The fresh token is hygiene, not what keeps it to one chain: whichever of
-    // the two callbacks fires first either fails, superseding the other, or
-    // succeeds, leaving the other nothing to do.
     void resumeRecovery()
     {
         if (!retryDue)
@@ -174,9 +148,6 @@ public:
     uint64_t getGeneration() const { return generation; }
     bool isInitialized() const { return initialized; }
 
-    // A failed Commit is itself a device-loss signal, so route it through
-    // recovery rather than dropping it: otherwise the tree silently stops
-    // updating until something else happens to fail.
     void commit()
     {
         if (!device)
@@ -186,24 +157,6 @@ public:
             recoverFromDeviceLoss(hr);
     }
 
-    // Three tiers, each needing the one before it and each more likely to be
-    // missing than the last:
-    //
-    //   * the DirectWrite and Direct2D factories, which need no device and are
-    //     all text measuring, shaping and path geometry use;
-    //   * the D3D11 + D2D device pair, which off-screen drawing (renderToImage)
-    //     uses;
-    //   * the DirectComposition device, which is the only way anything reaches
-    //     the screen.
-    //
-    // A session with no accessible desktop compositor — a service, a CI runner,
-    // a job started over ssh into session 0, some plugin hosts — fails the last
-    // one, typically with E_ACCESSDENIED, while the first two come up fine. So
-    // only the composition device is dropped then: text and snapshots keep
-    // working, and on-screen views draw nothing. Every consumer of the
-    // composition device guards it being null. No failure may escape into a
-    // host (a DAW, a validator) that installed no handler, so each is logged
-    // and leaves its tier, and the ones above it, empty.
     DCompCompositor()
     {
         if (auto hr = createFactories(); FAILED(hr))
@@ -239,11 +192,6 @@ public:
     ~DCompCompositor() { releaseAll(); }
 
 private:
-    // Never destroyed. eacp links statically into plug-in modules, whose static
-    // destructors run on the host's FreeLibrary, under the loader lock, and
-    // releasing a device there makes the driver wait for its worker threads to
-    // exit, which they need that lock to do: the host hangs. A module unloaded
-    // without releaseSharedDevices leaks the devices instead.
     static std::optional<DCompCompositor>& holder()
     {
         return Singleton::getImmortal<std::optional<DCompCompositor>>();
@@ -281,16 +229,12 @@ private:
                                  d2dFactory.GetAddressOf());
     }
 
-    // Creates (or re-creates, after device loss) the D3D + D2D device pair the
-    // factories stay independent of.
     HRESULT createRenderingDevice()
     {
         d2dDevice.Reset();
         dxgiDevice.Reset();
         d3dDevice.Reset();
 
-        // A recovery can be asked for (by a GPU device loss, say) in a process
-        // whose factories never came up.
         if (!d2dFactory)
             return E_POINTER;
 
@@ -299,15 +243,12 @@ private:
             FAILED(hr))
             return hr;
 
-        // BGRA support is required for D2D interop.
         Array featureLevels = {D3D_FEATURE_LEVEL_11_1,
                                D3D_FEATURE_LEVEL_11_0,
                                D3D_FEATURE_LEVEL_10_1,
                                D3D_FEATURE_LEVEL_10_0};
         D3D_FEATURE_LEVEL featureLevel;
 
-        // No SINGLETHREADED: the device is shared with the composition engine,
-        // which may touch it off-thread.
         auto hr = D3D11CreateDevice(nullptr,
                                     D3D_DRIVER_TYPE_HARDWARE,
                                     nullptr,
@@ -321,7 +262,6 @@ private:
 
         if (FAILED(hr))
         {
-            // Fallback to WARP software renderer
             hr = D3D11CreateDevice(nullptr,
                                    D3D_DRIVER_TYPE_WARP,
                                    nullptr,
@@ -344,8 +284,6 @@ private:
         return d2dFactory->CreateDevice(dxgiDevice.Get(), d2dDevice.GetAddressOf());
     }
 
-    // The DComp device takes the D2D device straight in — no separate
-    // CompositionGraphicsDevice, and no ICompositorInterop dance to build one.
     HRESULT createCompositionDevice()
     {
         device.Reset();
@@ -362,8 +300,6 @@ private:
                                          IID_PPV_ARGS(device.GetAddressOf()));
     }
 
-    // Never touches the factories: they are device-independent, and the text
-    // laid out against them stays good across a device loss.
     bool recreateRenderingDevice()
     {
         compositionWanted = compositionWanted || initialized;
@@ -376,7 +312,6 @@ private:
             return false;
         }
 
-        // Optional here as at startup, unless it was up before the loss.
         auto compositionResult = createCompositionDevice();
         initialized = SUCCEEDED(compositionResult);
 
@@ -394,15 +329,12 @@ private:
             recoveryFailed("DirectComposition device", compositionResult);
         }
 
-        // Everything built against the old device — targets, visuals, surfaces —
-        // is dead. Moving the generation is what tells every holder to rebuild.
         ++generation;
         handleRenderingDeviceReplaced();
 
         return true;
     }
 
-    // On the live rendering device, which is kept.
     void recreateCompositionDevice()
     {
         if (auto hr = createCompositionDevice(); FAILED(hr))
@@ -427,8 +359,6 @@ private:
         handleRenderingDeviceReplaced();
     }
 
-    // With no device nothing draws, so nothing would fail into another
-    // recovery: the next attempt is scheduled, backing off between attempts.
     void recoveryFailed(std::string_view what, HRESULT hr)
     {
         if (!recoveryFailing)
@@ -450,8 +380,6 @@ private:
         scheduleRetry(retryDelay);
     }
 
-    // Each schedule supersedes any callback still pending, late or dropped (a
-    // hosted copy detaching stops the scheduler): only the latest one acts.
     void scheduleRetry(std::chrono::milliseconds delay)
     {
         const auto token = ++retryToken;
@@ -504,13 +432,10 @@ private:
     bool initialized = false;
     uint64_t generation = 1;
 
-    // Composition was up before a recovery that has not brought it back.
     bool compositionWanted = false;
     bool recoveryFailing = false;
     std::chrono::milliseconds retryDelay = firstRetryDelay;
     std::optional<Clock::time_point> retryDue;
-    // Shared by every instance, so a release cannot hand a later instance a
-    // token an earlier one's pending retry still holds.
     static inline uint64_t retryToken = 0;
 
     ComPtr<ID3D11Device> d3dDevice;

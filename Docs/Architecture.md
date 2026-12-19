@@ -1065,6 +1065,51 @@ platform code is reached.
 async contract on every lane; `Apps/Video/ShareDemo` is the hand check of the
 sheet, the popover anchor and the photo library.
 
+## Windows devices (`Lib/eacp/Graphics/DComp-Windows.h`)
+
+Drawing on Windows stands on three process-wide tiers, built on first use,
+each needing the one before it:
+
+- the DirectWrite and Direct2D factories, which need no device: text
+  measuring, shaping and path geometry;
+- the D3D11 and Direct2D device pair: off-screen drawing (`renderToImage`);
+- the DirectComposition device: everything that reaches the screen.
+
+A session with no desktop compositor (a service, a CI runner, a job started
+over ssh into session 0, some plugin hosts) fails the last tier, typically
+with `E_ACCESSDENIED`. Then `getCompositionDevice()` is null and
+`isCompositorInitialized()` false: views draw nothing, while text and
+`renderToImage` still work. `EACP_DCOMP_UNAVAILABLE=1`, set before the first
+graphics call, forces that state on a desktop that has a compositor. A tier
+that fails is logged and left empty, along with the ones above it; nothing
+throws into the host.
+
+Everything here is main-thread only. Nothing reaches the screen until
+`commitComposition()`, so a render pass commits once at the end.
+
+DirectComposition binds its rendering device at creation, so a lost device
+invalidates every target, visual and surface. `handleDeviceLossIfNeeded(hr)`
+replaces the devices and moves `getCompositionGeneration()`; holders compare
+it with their own stamp and rebuild. Listeners added through
+`addRenderingDeviceReplacedListener` (eacp-gpu's device and swapchains) run
+after the composition hosts rebuild. A failed replacement leaves the devices
+null and retries from the event loop, backing off from 0.5 s to 30 s;
+`retryDeviceRecoveryIfDue()` runs a due attempt for a process that never pumps
+the loop, and `resumeDeviceRecovery()` restarts one a detached hosted copy
+dropped. The factories survive a device loss, and text laid out against them
+stays valid.
+
+The devices are never destroyed by static destructors: in a plug-in those run
+under the loader lock, where releasing a device hangs the host. A plug-in
+calls `releaseSharedDevices()` (`Graphics/SharedDevices.h`) at module exit,
+after every window, view and GPU resource built on the devices is gone;
+without it the devices leak. Before releasing the compositor it runs the
+`addSharedDevicesReleaseListener` callbacks in registration order: eacp-gpu's
+D3D12 device first, then each process-wide holder of objects built on it
+(`ReleasableShared`), which registers once its object first exists. Calling it
+again, or with nothing built, does nothing; on other platforms both calls do
+nothing.
+
 ## Key Design Patterns
 
 - **Pimpl**: Platform-specific implementations hidden behind abstract interfaces

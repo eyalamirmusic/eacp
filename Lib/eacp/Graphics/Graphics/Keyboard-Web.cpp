@@ -13,8 +13,6 @@ struct WebKeyMapping
     std::string_view code;
 };
 
-// KeyboardEvent.code names the key's position on a US layout, whatever the
-// layout types, which is what KeyCode names too.
 constexpr WebKeyMapping webKeyMappings[] = {
     {KeyCode::A, "KeyA"},
     {KeyCode::S, "KeyS"},
@@ -58,7 +56,6 @@ constexpr WebKeyMapping webKeyMappings[] = {
     {KeyCode::Return, "Enter"},
     {KeyCode::Tab, "Tab"},
 
-    // KeyCode::Delete is backspace; the DOM's names go the other way.
     {KeyCode::Delete, "Backspace"},
     {KeyCode::ForwardDelete, "Delete"},
 
@@ -128,7 +125,6 @@ constexpr WebKeyMapping webKeyMappings[] = {
     {KeyCode::KeypadDivide, "NumpadDivide"},
     {KeyCode::KeypadEquals, "NumpadEqual"},
 
-    // Clear is the Apple keypad's top-left key; Num Lock is in that place.
     {KeyCode::KeypadClear, "NumLock"},
 };
 
@@ -137,8 +133,6 @@ struct WebKeyboardState
     Vector<Key> pressed;
     ModifierKeys modifiers;
 
-    // What each key typed when last pressed with nothing held, which is the
-    // only way a page learns its layout.
     std::unordered_map<uint16_t, std::string> plainText;
 };
 
@@ -185,8 +179,6 @@ bool isOneCharacter(std::string_view text)
     return starts == 1;
 }
 
-// The control characters the other platforms type for these, so a view
-// checking characters rather than keyCode sees the same on every one.
 std::string webNamedKeyText(std::string_view key)
 {
     if (key == "Enter")
@@ -220,8 +212,6 @@ std::string lowercaseAscii(std::string text)
     return text;
 }
 
-// The letter or digit a US layout puts on the key, for a key never pressed
-// plain yet.
 std::string webDefaultText(uint16_t keyCode)
 {
     auto code = webCodeFromKeyCode(keyCode);
@@ -333,7 +323,6 @@ void webKeyboardReset()
     state.modifiers = {};
 }
 
-// The window answers from the same KeyCode-keyed state the global queries read.
 std::optional<uint16_t> Detail::windowKeyCodeFor(uint16_t keyCode)
 {
     return keyCode;

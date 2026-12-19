@@ -15,9 +15,6 @@
 namespace eacp::Graphics
 {
 
-// Draws a top-left-origin straight-alpha Image into the y-down context, filling
-// dest (in points). The bitmap context is flipped, so flip back locally -- as
-// drawText does -- otherwise the image lands upside down.
 void drawImageInContext(CGContextRef ctx, const Image& image, const Rect& dest)
 {
     if (!image.isValid())
@@ -53,17 +50,8 @@ void drawImageInContext(CGContextRef ctx, const Image& image, const Rect& dest)
     CGContextRestoreGState(ctx);
 }
 
-// Composites a view and its descendants into ctx the way the screen stacks
-// them: the view's paint() backdrop first (a view-backed layer's delegate
-// drawing is not reachable via renderInContext:, so we invoke it directly),
-// then its attached shape/text layers, then its own native content (a GPUView's
-// Metal image), then child views -- each translated and clipped to its frame.
-// Web content is drawn later, asynchronously, by the caller.
 static void compositeView(CGContextRef ctx, View& view, float scale)
 {
-    // Group opacity flattens the whole subtree first, then fades it as one, so
-    // overlapping children don't show through each other. A transparency layer
-    // captures the current alpha and applies it on end; skip it at full opacity.
     auto grouped = view.getOpacity() < 1.0f;
     if (grouped)
     {
@@ -112,9 +100,6 @@ static void compositeView(CGContextRef ctx, View& view, float scale)
         CGContextEndTransparencyLayer(ctx);
 }
 
-// Builds the off-screen bitmap and composites the view's synchronous content
-// (paint, layers, GPU, child views) into it, leaving the flipped/scaled context
-// open so the caller can overlay async web content before finalizing.
 static CFRef<CGContextRef>
     makeCompositeContext(View& view, const Rect& bounds, float scale)
 {
@@ -139,9 +124,6 @@ static CFRef<CGContextRef>
     if (!context)
         return nullptr;
 
-    // paint() and the shape/text layers draw top-left origin to match the
-    // flipped on-screen view; a bitmap context is bottom-left, so flip it, then
-    // scale points to pixels for the backing scale.
     CGContextTranslateCTM(context, 0, pixelHeight);
     CGContextScaleCTM(context, 1.0, -1.0);
     CGContextScaleCTM(context, scale, scale);
@@ -178,11 +160,6 @@ struct AsyncTarget
     float opacity;
 };
 
-// Collects descendant views with async (web) content, tagged with their origin
-// in the root's coordinate space and the product of group opacities down to
-// them, so each snapshot lands where -- and as faded as -- it sits on screen.
-// (The synchronous composite applies group opacity via transparency layers; the
-// async web overlay is drawn afterwards, so it must carry the opacity itself.)
 void collectAsyncContent(View& view,
                          Point offset,
                          float opacity,
@@ -203,9 +180,6 @@ void collectAsyncContent(View& view,
     }
 }
 
-// Shared across the pending web snapshots: owns the open composite context and
-// counts completions, resolving the promise once the last snapshot lands. The
-// context outlives this call (it is drawn into from async callbacks).
 struct AsyncComposite
 {
     CFRef<CGContextRef> context;
