@@ -29,8 +29,6 @@ PipelineConstantType reflectedConstantType(ValueType type)
     }
 }
 
-// Which slots one render stage reads: buffers by buffer slot, textures and
-// samplers by texture slot, and which functions it calls.
 struct StageReach
 {
     StageReach(const ShaderGraph& graph, const Vector<int>& nodes)

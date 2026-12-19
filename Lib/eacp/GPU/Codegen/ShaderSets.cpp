@@ -6,7 +6,6 @@ namespace eacp::GPU
 {
 namespace
 {
-// Puts the previous visitor back however define() leaves, a throw included.
 template <typename Visitor>
 struct ShaderSetVisitorScope
 {

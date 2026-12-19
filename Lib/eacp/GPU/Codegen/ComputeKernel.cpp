@@ -687,8 +687,7 @@ const void* ComputeKernel::packWithExtents(const std::uint32_t* extents, int cou
         std::memcpy(uniformBytes.data() + offset, &extents[i], sizeof(extents[i]));
     }
 
-    // After the extents, so the pad lands at the struct's end where MSL
-    // puts it, not between the last member and them.
+    // Last: MSL puts the pad at the struct's end.
     uploadVisitor.finish();
     return uniformBytes.data();
 }

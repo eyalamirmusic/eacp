@@ -80,10 +80,6 @@ ComputeProgram::~ComputeProgram() = default;
 
 namespace
 {
-// Resource bind walk: hand each assigned buffer and texture member to the
-// compute pass at the slot its handle was declared with. One walk rather than
-// one per resource kind - the members are visited in declaration order either
-// way, and the slots are already carried by the handles.
 class ComputeBindVisitor final : public ShaderVisitor
 {
 public:
@@ -104,9 +100,6 @@ public:
                         OutputBuffer& handle,
                         const BufferRange& range) override;
 
-    // The integer buffers bind through the same two calls the float ones do:
-    // what the elements are is settled by the kernel's declaration, not by how
-    // the pass hands the buffer over.
     void onUIntInputBuffer(const char*,
                            UIntInputBuffer& handle,
                            const BufferRange& range) override;
@@ -131,9 +124,6 @@ public:
                             HalfOutputBuffer& handle,
                             const BufferRange& range) override;
 
-    // An atomic buffer binds exactly as an output does - a Metal device buffer,
-    // a D3D UAV - since what makes it atomic is the type the kernel declares it
-    // through and not how the pass hands it over.
     void onAtomicBuffer(const char*,
                         AtomicBuffer& handle,
                         const BufferRange& range) override;
@@ -153,10 +143,6 @@ public:
                    const Texture* texture,
                    TextureSampling sampling) override;
 
-    // The same call the 2D one takes, for the reason the render bind visitor
-    // gives: a cube is one texture on one slot of one index space on both
-    // backends, and its dimensionality was settled when it was created and when
-    // the kernel was compiled.
     void onCubeTexture(const char*,
                        TextureCube& handle,
                        const Texture* texture,
@@ -187,9 +173,6 @@ public:
                            WritableTexture2D& handle,
                            const Texture* texture) override;
 
-    // Read through the read binding with no filtering, Write and ReadWrite
-    // through the write one; a cube or a cube array as the 2D array of its
-    // faces, at level 0.
     void onStorageTexture(const char*,
                           const StorageTextureLayout& layout,
                           detail::TextureHandle& handle,
@@ -546,27 +529,18 @@ bool ComputeProgram::specialize(const OverrideValues& overrides)
 
 bool ComputeProgram::fitsDevice(Device& device) const
 {
-    // Refused here rather than handed to the backend. A packed fragment
-    // this device has no instruction for is a kernel built against the
-    // wrong answer to a question it was supposed to ask first, and what
-    // the shader compiler would say about it names a type, not the query.
     if (!fitsPackedSimdMatrix(device))
     {
         reportUnsupportedPackedSimdMatrix(device);
         return false;
     }
 
-    // Refused for the same reason: a store or a read-modify-write in a format
-    // the device has no typed access for is a kernel whose writes would vanish
-    // or whose loads would read garbage, not one that fails to compile.
     if (!fitsStorageTextures(device))
     {
         reportUnsupportedStorageTexture(device);
         return false;
     }
 
-    // And for an f16 value on a device whose shaders have none: GLSL's
-    // float16_t is a type the driver either enabled or did not.
     if (!fitsShaderFloat16(device))
     {
         reportUnsupportedShaderFloat16();
