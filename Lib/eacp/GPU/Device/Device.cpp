@@ -36,6 +36,26 @@ bool Device::isRayQueryFallbackForced() const
     return rayQueryFallbackForced;
 }
 
+bool Device::upscalerFallbackRequested()
+{
+    return getEnvFlag("EACP_UPSCALER_FALLBACK");
+}
+
+bool Device::usesUpscalerFallback() const
+{
+    return isValid() && (upscalerFallbackForced || !supportsNativeUpscaling());
+}
+
+void Device::setUpscalerFallback(bool forced)
+{
+    upscalerFallbackForced = forced;
+}
+
+bool Device::isUpscalerFallbackForced() const
+{
+    return upscalerFallbackForced;
+}
+
 void Device::assertOwningThread() const
 {
 #ifndef NDEBUG

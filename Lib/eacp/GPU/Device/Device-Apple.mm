@@ -1,5 +1,6 @@
 #import <CoreVideo/CoreVideo.h>
 #import <Metal/Metal.h>
+#import <MetalFX/MetalFX.h>
 
 #include "Device.h"
 
@@ -422,6 +423,20 @@ bool Device::supportsRayQueries() const
         auto metalDevice = (__bridge id<MTLDevice>) nativeDevice();
         return metalDevice.supportsRaytracing == YES
                && metalDevice.supportsRaytracingFromRender == YES;
+    }
+
+    return false;
+}
+
+bool Device::supportsNativeUpscaling() const
+{
+    if (!isValid())
+        return false;
+
+    if (@available(macOS 13.0, iOS 16.0, *))
+    {
+        auto metalDevice = (__bridge id<MTLDevice>) nativeDevice();
+        return [MTLFXTemporalScalerDescriptor supportsDevice:metalDevice] == YES;
     }
 
     return false;

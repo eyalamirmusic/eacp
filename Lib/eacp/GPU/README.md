@@ -5611,6 +5611,97 @@ full one. Measured on a Galaxy A40 (Mali-G71, Android 11): HelloGPU's swapchain
 is 1080x2254 at 1, 810x1691 at 0.75 and 540x1127 at 0.5, and SurfaceFlinger
 reports that crop stretched to the full 1080x2254 frame.
 
+## Temporal upscaling
+
+A render scale stretches fewer pixels; a `TemporalUpscaler`
+(`Upscaling/TemporalUpscaler.h`) rebuilds the missing ones. The scene is drawn
+small with a projection jittered by a sub-pixel amount that changes every
+frame, and the upscaler gathers those samples over time, reprojected along
+motion vectors, into an output-sized image: antialiasing and upscaling in one
+step, as TAAU, FSR 2 and DLSS do. It runs MetalFX's temporal scaler where the
+device has one, and eacp's compute kernels everywhere else, the web included.
+
+A `TemporalUpscalerDescriptor` fixes the sizes and formats for the upscaler's
+lifetime (`colour` `RGBA16Float`, `motion` `RG16Float` and `output`
+`RGBA16Float` by default, and `reversedDepth` where near depth is 1). Each
+frame hands `encode` a `TemporalUpscaleInputs`, recorded on the `Frame` with
+no pass open, as a copy is:
+
+```cpp
+auto upscaler = TemporalUpscaler {
+    device, {.inputWidth = 960, .inputHeight = 540,
+             .outputWidth = 1920, .outputHeight = 1080}};
+auto phases = temporalJitterPhaseCount(960, 1920);
+
+// each frame:
+auto jitter = temporalJitter(frameIndex++, phases);
+auto offset = temporalJitterInClipSpace(jitter, 960, 540);
+// add offset to the projection's x and y translation, draw colour, depth and
+// motion at 960x540, close the passes, then:
+upscaler.encode(frame, {.colour = colour, .depth = scene, .motion = motion,
+                        .output = upscaled, .jitter = jitter});
+
+// motion drawn as now minus last frame instead:
+upscaler.encode(frame, {.colour = colour, .depth = scene, .motion = motion,
+                        .output = upscaled, .jitter = jitter,
+                        .motionScale = {-1.f, -1.f}});
+```
+
+The conventions:
+
+- **Jitter** is in input pixels, x right and y down, each in (-0.5, 0.5).
+  `temporalJitter(frameIndex, phaseCount)` walks Halton (2, 3) and repeats
+  every `temporalJitterPhaseCount(inputWidth, outputWidth)` frames: 8 times the
+  square of the upscale ratio, at least 8. `temporalJitterInClipSpace` turns it
+  into the clip-space offset (y up) for an input-sized target. Pass the same
+  jitter to `encode` that moved the projection.
+- **Motion** is in input UV units, from where a pixel's surface is now to
+  where it was last frame, y down, with the jitter left out, once multiplied
+  by `motionScale` (default `{1, 1}`). A renderer whose motion points the
+  other way, from last frame to now, passes `.motionScale = {-1.f, -1.f}`
+  rather than drawing a negated copy.
+- **Colour** is linear, HDR allowed, and already multiplied by `preExposure`;
+  the history is kept divided by it, so a change of exposure does not ghost.
+- **History.** `resetHistory()`, or `resetHistory = true` in the inputs,
+  starts the next frame from itself alone: on a camera cut, or a resize, which
+  needs a new upscaler anyway.
+
+The textures:
+
+| Input | Size | Made with |
+| --- | --- | --- |
+| `colour` | input | sampled; any float-sampled format |
+| `depth` | input | a render target with `sampleableDepth`, its pass ending in `DepthAction::Keep`; the upscaler reads its depth buffer |
+| `motion` | input | sampled; a two-channel float, `RG16Float` (see "Texture formats") |
+| `output` | output | `computeWrite`; `RGBA16Float` on the fallback |
+
+Textures of the wrong size, or an output that is not `computeWrite`, are
+logged and the frame is skipped. MetalFX writes only a private render-target
+texture, so on Apple the upscaler writes one of its own and blits it into
+`output`, unless `output` is already a private texture MetalFX can write.
+
+**Native or fallback.** `Device::supportsNativeUpscaling()` is true where
+MetalFX's temporal scaler supports the device (macOS 13, iOS 16), false
+elsewhere for now. `Device::usesUpscalerFallback()` says which path upscalers
+made from now on take: the fallback where there is no native one, or where it
+is forced, by `Device::setUpscalerFallback(true)` or `EACP_UPSCALER_FALLBACK=1`
+read when the device is made (`isUpscalerFallbackForced()` says which was last
+asked for). `TemporalUpscaler::isNative()` says which one an upscaler took; one
+MetalFX refuses (a format it does not take) falls back, with a log line, and
+`isValid()` is false only where neither could be made. `eacp-gpu` weak-links
+MetalFX, so an app still launches on an older system and takes the fallback.
+
+The fallback is one compute dispatch per output pixel: it rebuilds the pixel
+from the jittered input samples around it, weighted by how near each landed,
+reprojects the history along the nearest surface's motion, clips it to the
+samples' colour range and blends the two. It is a plain TAAU, not a match for
+MetalFX's quality, and keeps two output-sized `RGBA16Float` histories.
+
+**Limits.** The fallback writes `RGBA16Float` only. Neither path sharpens,
+takes a reactive or transparency mask, or runs auto-exposure (MetalFX's is
+off). `TemporalUpscalerTests` in `GPUTests` checks both paths where the device
+has both.
+
 ## Reading pixels back
 
 `View::renderToImage` renders off-screen and hands back a `Graphics::Image`. It

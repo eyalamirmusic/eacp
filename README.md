@@ -92,6 +92,10 @@ backend-specific in any header.
   Raytracing 1.1 devices and Vulkan devices with ray queries, and through a
   compute fallback (a BVH built and walked in compute shaders) on every other
   device, the web included.
+- **Temporal upscaling** — a scene drawn small with a jittered projection,
+  rebuilt at full size from its frames, motion vectors and depth: MetalFX's
+  temporal scaler on Macs and iOS devices that have it, and a compute
+  fallback everywhere else.
 - **The same kernel on the CPU** — the graph a kernel records also runs with
   no device at all, on the calling thread, allocation-free and realtime-safe,
   so an audio callback or a driverless box runs the very kernel the GPU does.

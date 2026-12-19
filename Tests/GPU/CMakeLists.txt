@@ -186,6 +186,7 @@ set(gpu_test_sources
         TextureRegionTests.cpp
         TextureArrayTests.cpp
         TextureSamplingTests.cpp
+        TemporalUpscalerTests.cpp
         TextureSlotTests.cpp
         TextureUpdateTests.cpp
         ThreadGroupSizeTests.cpp

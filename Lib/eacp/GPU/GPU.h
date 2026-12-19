@@ -10,5 +10,6 @@
 #include "Shader/Fxc.h"
 #include "Shader/ShaderLibraryCache.h"
 #include "Texture/MipChain.h"
+#include "Upscaling/TemporalUpscaler.h"
 #include "View/GPUView.h"
 #include <eacp/Graphics/Graphics.h>

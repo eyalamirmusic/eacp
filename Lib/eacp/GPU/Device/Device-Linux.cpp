@@ -208,6 +208,11 @@ bool Device::supportsRayQueries() const
     return isValid() && getVulkanShared().supportsRayQueries();
 }
 
+bool Device::supportsNativeUpscaling() const
+{
+    return false;
+}
+
 bool Device::buildsHardwareRayQueries() const
 {
     return true;
