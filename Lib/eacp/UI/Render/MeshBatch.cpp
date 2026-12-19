@@ -12,8 +12,6 @@ namespace eacp::UI
 {
 namespace
 {
-// Which corner of its triangle a vertex is: 0, 1 or 2. The whole per-vertex
-// stream, because the geometry itself is per-instance -- see MeshTriangle.
 struct MeshCorner
 {
     float index;
@@ -26,9 +24,6 @@ struct MeshBatch::Program final : GPU::ShaderProgram
 {
     Program()
     {
-        // Nearest for the clip and linear for the ramp, each for the reason
-        // ShapeBatch gives: a mask is read at the size it was rasterized, a ramp
-        // is 256 texels stretched over a shape.
         maskAtlas.sampling = {GPU::TextureFilter::Nearest,
                               GPU::TextureAddressMode::Clamp};
 
@@ -49,10 +44,6 @@ struct MeshBatch::Program final : GPU::ShaderProgram
         auto gradient = instanceInput(&MeshTriangle::gradient, 1);
         auto gradientRamp = instanceInput(&MeshTriangle::gradientRamp, 1);
 
-        // Which of the three this vertex is, selected rather than indexed: the
-        // vertex stream is three constants and everything that varies is
-        // per-instance, which is what lets a document's whole geometry go out as
-        // one draw.
         auto secondOrLater = step(0.5f, corner);
         auto third = step(1.5f, corner);
 
@@ -71,9 +62,6 @@ struct MeshBatch::Program final : GPU::ShaderProgram
         auto fragPosition = varying(position);
         auto fragGradient = varying(gradient);
         auto fragGradientRamp = varying(gradientRamp);
-
-        // The gradient's kind rides in the coverage's fourth slot, which the
-        // three corners left spare.
         auto fragKind = varying(coverage.w());
 
         auto fill = gradientFill(fragColor,
@@ -83,9 +71,6 @@ struct MeshBatch::Program final : GPU::ShaderProgram
                                  fragKind,
                                  gradientRamps);
 
-        // The vertex coverage is the shape's own edge; the clip is a mask over
-        // it, sampled exactly as the quad renderer samples it -- which is what
-        // makes one clip cut a document drawn out of both.
         auto clipped = fragCoverage * clip.coverage(fragPosition, maskAtlas);
 
         setFragment(float4(fill.x(), fill.y(), fill.z(), fill.w() * clipped));
@@ -118,10 +103,6 @@ MeshBatch::MeshBatch(const CoverageAtlas& atlasToUse,
     program.create();
     program->setVertices(triangleCorners);
 
-    // Always blended, for the same reason ShapeBatch is: the feather ring is a
-    // coverage ramp, and without blending the antialiasing would punch holes in
-    // whatever is behind it. And the same mode, so that a shape drawn into a
-    // layer leaves the coverage it drew rather than the square of it.
     program->prepare(sampleCount,
                      false,
                      GPU::PrimitiveTopology::Triangles,
@@ -153,9 +134,6 @@ void MeshBatch::end()
 void MeshBatch::flushInto(GPU::RenderPass&)
 {
     flush();
-
-    // Not detach(): the pass is walking its participant list right now and drops
-    // every one of them itself once the walk is over.
     pass = nullptr;
 }
 
@@ -210,18 +188,14 @@ void MeshBatch::addMesh(const Vector<GPUWidgets::MeshVertex>& mesh,
     if (color.a <= 0.f)
         return;
 
-    // Resolved once for the whole shape and copied into every triangle of it,
-    // which is what the fields cost here.
     auto packedGradient = MeshTriangle {};
     auto kind =
         packGradient(gradient, packedGradient.gradient, packedGradient.gradientRamp);
 
-    // A flat triangle list, so three vertices are one triangle and a remainder
-    // is geometry nobody built.
-    auto count = mesh.size() / 3;
-    triangles.reserve(triangles.size() + count);
+    auto triangleCount = mesh.size() / 3;
+    triangles.reserve(triangles.size() + triangleCount);
 
-    for (auto index = 0; index < count; ++index)
+    for (auto index = 0; index < triangleCount; ++index)
     {
         const auto& a = mesh[index * 3];
         const auto& b = mesh[index * 3 + 1];
