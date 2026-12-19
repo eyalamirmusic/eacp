@@ -5,10 +5,7 @@
 
 #include <string>
 
-// What the seat can be asked with no window in hand: the polled keyboard
-// state Keyboard's window-less queries read, and the pointer's window,
-// position and cursor a View asks about. Wayland's wl_seat and X11's core
-// devices both answer it, so nothing above this has to know which is under it.
+// Seat queries that need no window, answered by Wayland and X11 alike.
 
 namespace eacp::Graphics
 {
@@ -24,9 +21,8 @@ public:
     virtual Vector<uint32_t> getPressedCodes() const = 0;
     virtual ModifierKeys getModifiers() const = 0;
 
-    // What the key would type on the current layout with no modifiers
-    // applied. Not gated on focus: the keymap outlives the focus that
-    // delivered it.
+    // What the key types on the current layout with no modifiers, with or
+    // without focus.
     virtual std::string characterForCode(uint32_t evdevCode) const = 0;
 
     // Null while the keys are going somewhere that is not ours.
@@ -38,7 +34,6 @@ public:
     virtual LinuxWindowSurface* getPointerWindow() const = 0;
     virtual Point getPointerPosition() const = 0;
 
-    // Re-reads the shape under the pointer and applies it.
     virtual void refreshCursor() = 0;
 };
 } // namespace eacp::Graphics

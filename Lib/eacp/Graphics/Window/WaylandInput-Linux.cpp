@@ -13,14 +13,10 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-// wl_seat, turned into MouseEvents and KeyEvents. A headless Weston advertises
-// no seat, so none of this runs under the compositor tests.
-
 namespace eacp::Graphics
 {
 namespace
 {
-// No protocol event carries a cursor size; XCURSOR_SIZE is the convention.
 constexpr int waylandDefaultCursorSize = 24;
 
 float waylandFixedToFloat(wl_fixed_t value)
@@ -295,7 +291,6 @@ void WaylandInput::bindPointer()
                                  display.getShm());
     }
 
-    // Kept while the pointer exists, not only while locked: rawDelta needs it.
     if (auto* manager = display.getRelativePointers())
     {
         relativePointer =
@@ -367,15 +362,12 @@ void WaylandInput::pointerEntered(uint32_t serial,
     pointerSurface = surface;
     pointerWindow = target.window;
 
-    // An event on a view's subsurface is in that subsurface's own space, so
-    // the view's origin is added back on to reach window content points.
     auto local = Point {waylandFixedToFloat(x), waylandFixedToFloat(y)};
     auto origin =
         target.view != nullptr ? linuxViewOriginInWindow(*target.view) : Point {};
 
     pointerState.setPosition({local.x + origin.x, local.y + origin.y});
 
-    // Crossing from the toplevel onto one of its subsurfaces is not an exit.
     if (leavingWindow == pointerWindow)
         leavingWindow = nullptr;
 
@@ -394,8 +386,6 @@ void WaylandInput::pointerLeft(wl_surface* surface)
     if (surface != nullptr && surface != pointerSurface)
         return;
 
-    // Held rather than dispatched: the next event may be an enter on another
-    // surface of the same window. Resolved at the frame.
     leavingWindow = pointerWindow;
     pointerSurface = nullptr;
     pointerWindow = nullptr;
@@ -425,7 +415,6 @@ void WaylandInput::pointerMoved(uint32_t time, wl_fixed_t x, wl_fixed_t y)
         endPointerFrame();
 }
 
-// A locked pointer sends no motion events; relative motion is all there is.
 void WaylandInput::pointerMovedRelative(Point delta, Point unaccelerated)
 {
     rawDelta = unaccelerated;
@@ -476,7 +465,6 @@ void WaylandInput::pointerButtonChanged(uint32_t serial,
 
 void WaylandInput::pointerAxis(uint32_t time, uint32_t axis, float value)
 {
-    // Wayland's axis is positive downwards; MouseEvent::delta is not.
     if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL)
         wheel.addDelta({0.f, -value});
     else
@@ -485,7 +473,6 @@ void WaylandInput::pointerAxis(uint32_t time, uint32_t axis, float value)
     wheelTime = time;
 }
 
-// The notch figure wins for a wheel: MouseEvent promises lines there.
 void WaylandInput::pointerAxisNotches(uint32_t axis, float notches)
 {
     if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL)
@@ -506,7 +493,6 @@ void WaylandInput::pointerAxisStopped()
     wheel.setStopped();
 }
 
-// In the order a view expects: the exit, then the move, then the wheel.
 void WaylandInput::endPointerFrame()
 {
     if (leavingWindow != nullptr)
@@ -535,8 +521,6 @@ void WaylandInput::endPointerFrame()
         event.clickCount = pointerState.getClickCount();
         event.timestamp = linuxTimestamp(pointerTime);
 
-        // Only Dragged and Up go to the view that captured the mouse down; a
-        // plain Moved is re-hit-tested, and would lose a grab in progress.
         event.type = pointerState.isButtonHeld() ? MouseEventType::Dragged
                                                  : MouseEventType::Moved;
 
@@ -659,7 +643,6 @@ void WaylandInput::updateMouseLock(WaylandWindowSurface& window)
         disengageMouseLock();
 }
 
-// A compositor without pointer-constraints is not an error.
 void WaylandInput::engageMouseLock(WaylandWindowSurface& window)
 {
     if (lockedPointer != nullptr || pointer == nullptr
@@ -740,15 +723,11 @@ void WaylandInput::keyboardLeft()
 {
     repeat.stop();
 
-    // The matching key-ups go to whoever took focus, so a state kept across
-    // the change would report keys stuck down forever.
     keyboardState.clearPressed();
 
     setKeyboardFocus(nullptr);
 }
 
-// The compositor rejects a selection taken with no focus, so the answer with
-// none is zero rather than a serial that has gone stale.
 uint32_t WaylandInput::getSelectionSerial() const
 {
     return keyboardWindow != nullptr ? keyboardSerial : 0;
@@ -762,9 +741,7 @@ void WaylandInput::setKeyboardFocus(WaylandWindowSurface* window)
     auto* previous = keyboardWindow;
     keyboardWindow = window;
 
-    // The lock goes before the callback rather than after it: letting go of
-    // one asks nothing of the window, and onKeyboardFocus reaches the app's
-    // onActivationChanged, which is allowed to destroy the Window it names.
+    // onKeyboardFocus may destroy the Window it names.
     if (previous != nullptr)
     {
         if (lockedWindow == previous)
@@ -773,8 +750,6 @@ void WaylandInput::setKeyboardFocus(WaylandWindowSurface* window)
         previous->onKeyboardFocus(false);
     }
 
-    // Re-read after every callback for the same reason: a window destroyed
-    // from inside one takes itself out of here through windowDestroyed.
     if (auto* gained = keyboardWindow; gained != nullptr && gained == window)
     {
         gained->onKeyboardFocus(true);

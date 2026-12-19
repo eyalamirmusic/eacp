@@ -6,14 +6,10 @@
 
 #include <linux/input-event-codes.h>
 
-// File-scope names carry a linux prefix: this is one unity TU under
-// EACP_CI_BUILD.
-
 namespace eacp::Graphics
 {
 namespace
 {
-// An evdev keycode is an xkb one once 8 has been added to it.
 constexpr uint32_t linuxXkbKeycodeOffset = 8;
 
 std::string linuxUtf8ForKey(xkb_state* state, uint32_t xkbCode)
@@ -257,7 +253,6 @@ void KeyRepeat::start(uint32_t evdevCode)
 
 void KeyRepeat::stop()
 {
-    // Bumped, so a stale callAfter finds a generation it does not recognise.
     ++generation;
     pending.reset();
 }

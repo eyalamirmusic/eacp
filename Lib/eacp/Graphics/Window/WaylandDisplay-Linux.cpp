@@ -18,14 +18,10 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-// Reads through prepare_read / read_events, not wl_display_dispatch: Mesa's
-// Vulkan WSI is a second reader of this same wl_display.
-
 namespace eacp::Graphics
 {
 namespace
 {
-// Bound at min(this, what the compositor offered).
 constexpr uint32_t waylandCompositorVersion = 6;
 constexpr uint32_t waylandSeatVersion = 8;
 constexpr uint32_t waylandOutputVersion = 4;
@@ -33,7 +29,6 @@ constexpr uint32_t waylandXdgShellVersion = 5;
 constexpr uint32_t waylandXdgOutputVersion = 3;
 constexpr uint32_t waylandDataDeviceVersion = 3;
 
-// wl_output.mode reports millihertz, and zero for an unknown rate.
 constexpr int waylandDefaultRefreshMilliHz = 60'000;
 
 template <typename T>
@@ -219,7 +214,6 @@ struct WaylandRegistryDispatch
         }
     }
 
-    // wl_output.release exists only from version 3.
     static void releaseOutput(WaylandOutputInfo& info)
     {
         if (info.xdgOutput != nullptr)
@@ -348,7 +342,6 @@ const xdg_wm_base_listener WaylandRegistryDispatch::shellListener {
     .ping = WaylandRegistryDispatch::ping,
 };
 
-// A plugin failure leaves libdecor's fallback: the window goes up undecorated.
 struct WaylandDecorationDispatch
 {
     static void error(libdecor*, enum libdecor_error, const char* message)
@@ -359,7 +352,6 @@ struct WaylandDecorationDispatch
     static libdecor_interface interface;
 };
 
-// Zero-initialised: the struct carries reserved slots libdecor never uses.
 libdecor_interface WaylandDecorationDispatch::interface = []
 {
     auto table = libdecor_interface {};
@@ -478,7 +470,6 @@ void WaylandDisplay::bindGlobals()
     wl_registry_add_listener(
         registry, &WaylandRegistryDispatch::registryListener, this);
 
-    // The second delivers what the objects bound during the first have sent.
     wl_display_roundtrip(display);
     wl_display_roundtrip(display);
 
@@ -496,12 +487,8 @@ void WaylandDisplay::bindGlobals()
         wl_display_roundtrip(display);
     }
 
-    // Before libdecor, whose GTK plugin makes a wl_data_device of its own on
-    // this connection: a compositor answers one per client, and the one it
-    // picks is not ours if GTK got there first.
     clipboard = std::make_unique<WaylandClipboard>(*this);
 
-    // Last: libdecor wants a connection whose first round trips are done.
     decorations = libdecor_new(display, &WaylandDecorationDispatch::interface);
 
     if (decorations == nullptr)
@@ -516,8 +503,6 @@ void WaylandDisplay::openLoopSource()
     Threads::addLoopSource(
         loopFd, POLLIN, [this] { readAndDispatch(); }, [this] { prepareForPoll(); });
 
-    // A libdecor plugin may hold a connection of its own; the built-in
-    // fallback shares ours, and re-registering that fd replaces the source.
     auto decorationsFd = decorations != nullptr ? libdecor_get_fd(decorations) : -1;
 
     if (decorationsFd >= 0 && decorationsFd != loopFd)
@@ -545,8 +530,7 @@ void WaylandDisplay::closeLoopSource()
     }
 }
 
-// Only any use immediately before poll(): the dispatch drains what another
-// reader queued, the flush sends requests still in libwayland's buffer.
+// Call immediately before poll().
 void WaylandDisplay::prepareForPoll()
 {
     if (!isConnected())
@@ -561,7 +545,6 @@ void WaylandDisplay::prepareForPoll()
     flush();
 }
 
-// prepare_read fails while the default queue has events: drain and retry.
 void WaylandDisplay::readAndDispatch()
 {
     if (!isConnected())
@@ -576,7 +559,6 @@ void WaylandDisplay::readAndDispatch()
         }
     }
 
-    // A compositor that went away reads as end of file here.
     if (wl_display_read_events(display) < 0
         || wl_display_dispatch_pending(display) < 0)
     {
@@ -584,17 +566,12 @@ void WaylandDisplay::readAndDispatch()
         return;
     }
 
-    // Redundant while libdecor's plugin shares this connection.
     if (decorations != nullptr)
         libdecor_dispatch(decorations, 0);
 
     flush();
 }
 
-// Everything the compositor owned is dropped, and the process goes on with the
-// windows it has left surfaceless - the state a build with no compositor is in
-// from the start. There is no reconnect: object ids and buffers died with the
-// connection, so the only honest answer is the headless one.
 void WaylandDisplay::connectionLost()
 {
     if (!isConnected())
@@ -603,7 +580,6 @@ void WaylandDisplay::connectionLost()
     LOG("Wayland: the connection to the compositor was lost. Windows are now "
         "surfaceless, as they are under EACP_HEADLESS.");
 
-    // First, so nothing below builds a surface on a dead connection.
     compositor = nullptr;
     subcompositor = nullptr;
     shm = nullptr;
@@ -621,7 +597,6 @@ void WaylandDisplay::connectionLost()
     clipboard.reset();
     input.reset();
 
-    // Snapshotted: every one of these drops the surfaces it registered.
     auto windows = Vector<WaylandWindowSurface*> {};
 
     for (const auto& target: surfaces)
@@ -640,8 +615,6 @@ void WaylandDisplay::connectionLost()
     }
 }
 
-// EAGAIN is a full buffer, not a dead connection: the loop's next poll sends
-// the rest.
 void WaylandDisplay::flush()
 {
     if (!isConnected())
@@ -662,7 +635,6 @@ void WaylandDisplay::roundtrip()
 
 const WaylandOutputInfo* WaylandDisplay::getPrimaryOutput() const
 {
-    // The first the compositor announced: Wayland names no primary output.
     for (const auto& info: outputs)
         if (info->configured)
             return info.get();
@@ -695,7 +667,6 @@ void WaylandDisplay::registerSurface(const WaylandSurfaceTarget& target)
 
 void WaylandDisplay::unregisterSurface(wl_surface* surface)
 {
-    // Focus must be dropped before the entry that would route to a dead view.
     if (input != nullptr)
         input->surfaceDestroyed(surface);
 
@@ -712,8 +683,6 @@ WaylandSurfaceTarget WaylandDisplay::findSurface(wl_surface* surface) const
     return {};
 }
 
-// Deliberately leaked, as Singleton::getImmortal is: the destructor would
-// deregister from an event loop that may already be gone at static teardown.
 WaylandDisplay* waylandDisplay()
 {
     static auto* instance = []() -> WaylandDisplay*
