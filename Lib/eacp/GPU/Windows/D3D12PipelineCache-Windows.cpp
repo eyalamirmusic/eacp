@@ -38,8 +38,6 @@ void addBytes(Sha256& hash, const void* bytes, std::size_t size)
         Span<const std::uint8_t>(static_cast<const std::uint8_t*>(bytes), size));
 }
 
-// One scalar at a time, never a struct whole, so no padding byte reaches the
-// key.
 template <typename T>
 void addValue(Sha256& hash, T value)
 {
@@ -131,9 +129,7 @@ void addInputLayout(Sha256& hash, const D3D12_INPUT_LAYOUT_DESC& layout)
     }
 }
 
-// Everything in the description but the root signature, which is the one the
-// generation followed: a rebuilt device brings a new one, and a new generation
-// with it.
+// Leaves out the root signature.
 CacheKey cacheKeyFor(const D3D12_GRAPHICS_PIPELINE_STATE_DESC& desc)
 {
     auto hash = Sha256 {};
@@ -194,8 +190,7 @@ struct D3D12PipelineCache::Impl
                && entry.generation == current.generation;
     }
 
-    // The state leaves the entry under the lock and is released by the
-    // caller once it is unlocked, on the owning thread.
+    // Under the lock; the caller releases `evicted` once unlocked.
     static void evict(CacheEntry& entry, Vector<State>& evicted)
     {
         auto taken = State {};
@@ -237,8 +232,6 @@ struct D3D12PipelineCache::Impl
         finished.wait(lock, isReady);
     }
 
-    // A state that did not build leaves no entry behind, so the next request
-    // builds it again.
     void publish(const CacheKey& key, const EntryPointer& entry, State& built)
     {
         std::swap(entry->state, built);

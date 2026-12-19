@@ -109,9 +109,6 @@ void transitionForUse(CommandContext& commands,
                       D3D12BufferData& buffer,
                       D3D12_RESOURCE_STATES target)
 {
-    // An upload-heap buffer is already in the one state it may ever be in, and
-    // GENERIC_READ covers every way a draw reads one - vertices, indices,
-    // constants, a shader resource. Nothing to record, which is the point.
     if (buffer.uploadHeap)
         return;
 
@@ -152,13 +149,6 @@ bool includesState(D3D12_RESOURCE_STATES state, D3D12_RESOURCE_STATES wanted)
     return (state & wanted) == wanted;
 }
 
-// Reads are combined, never swapped: a texture copied from and then sampled is in
-// COPY_SOURCE | PIXEL_SHADER_RESOURCE until it is next written. The swap
-// (COPY_SOURCE -> PIXEL_SHADER_RESOURCE -> RENDER_TARGET) is valid D3D12 and WARP
-// orders it, but an NVIDIA driver (RTX 5070 Ti, 32.0.16.1088) let the later
-// pass's clear reach the copy. The combined state avoids that and is the
-// recommended form anyway. Copy/copiesBetweenPassesAreInOrderAtEverySize is the
-// test.
 D3D12_RESOURCE_STATES stateAfter(D3D12_RESOURCE_STATES current,
                                  D3D12_RESOURCE_STATES target)
 {
@@ -217,12 +207,6 @@ void bindComputeRootState(D3D12Context& context, ID3D12GraphicsCommandList* list
         }
     }
 
-    // Resource Binding Tier 1 hardware requires every descriptor table the root
-    // signature declares to be populated before a dispatch, even the ones the
-    // kernel never touches - an unset table drops the dispatch rather than
-    // failing loudly. The signature is shared and declares maxComputeTextureSlots
-    // of each; setInputTexture / setOutputTexture overwrite the slots that carry
-    // a real texture. Same rule, and the same fix, as the render path's.
     const auto nullSrv = context.getNullTextureDescriptor();
     const auto nullUav = context.getNullTextureUAVDescriptor();
 
