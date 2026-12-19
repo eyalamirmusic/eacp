@@ -572,7 +572,10 @@ a view's child window, to the view beside it, and the loop source whose
 `prepare` drains `xcb_poll_for_queued_event` — the events Mesa's WSI pulled off
 the socket it shares with us — before flushing. `xcb_connection_has_error`
 after either step is connection loss, and fires `onConnectionLost` on every
-window once. `Window/X11Window-Linux.cpp` is the toplevel:
+window once. `SIGPIPE` is ignored while it still has its default disposition,
+so a request flushed after the server closed the socket cannot kill the
+process; a host's own handler or mask is left alone.
+`Window/X11Window-Linux.cpp` is the toplevel:
 `WM_PROTOCOLS`/`WM_DELETE_WINDOW`, `_NET_WM_NAME` with `WM_NAME` under it, a
 `WM_CLASS` of `eacp`, `_NET_WM_PID`, `WM_NORMAL_HINTS` (minimum size, a fixed
 size when not resizable, aspect), `_MOTIF_WM_HINTS` for borderless, a
