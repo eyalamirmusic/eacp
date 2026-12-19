@@ -30,7 +30,6 @@ bool loadSegmentContains(const dl_phdr_info& image,
            && address - start < header.p_memsz;
 }
 
-// glibc, musl and bionic all report the main program first.
 int probeMainProgram(dl_phdr_info* image, std::size_t, void* data)
 {
     auto& probe = *(MainProgramProbe*) data;
@@ -61,8 +60,6 @@ void* Detail::findClaimFunction()
     return dlsym(RTLD_DEFAULT, "eacpClaimedCopy");
 }
 
-// glibc's dladdr names the main program by argv[0], so the kernel answers
-// there. Android's main program is app_process, never an eacp copy.
 FilePath getCurrentModulePath()
 {
     if constexpr (!Platform::isAndroid())

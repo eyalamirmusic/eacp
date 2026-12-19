@@ -7,32 +7,7 @@
 
 namespace eacp::Plugins
 {
-// The one object a plugin module hosts for its lifetime — the plugin-side
-// mirror of Apps::run<T>. The host calls the module's exported "start" and the
-// module builds its T; the host calls "stop" and the module destroys it:
-//
-//     EACP_PLUGIN_EXPORT int myPluginStart(const char* config)
-//     {
-//         return Plugins::start<Shell>(Options {config});
-//     }
-//
-//     EACP_PLUGIN_EXPORT void myPluginStop()
-//     {
-//         Plugins::stop<Shell>();
-//     }
-//
-// Both are noexcept, because both sit on an extern "C" boundary an exception
-// must never cross, and because the host typically calls stop from its own
-// teardown — often a destructor, where a throw would take the process down.
-// So the two failure modes are reported the only ways they can be: a
-// constructor that throws becomes a non-zero return, and a destructor that
-// throws is logged and swallowed, there being nothing left to tell.
-//
-// Stop before the host unmaps the image (see Plugins::unload): the T owns the
-// module's windows and threads, and they run the module's code. Storage is a
-// function-local static, so a module that is unmapped without a stop still
-// destroys its T during image teardown — a worse place to do it, but not a
-// leak.
+// The one T a plugin module hosts; stop() it before the image is unmapped.
 namespace Detail
 {
 template <typename T>
@@ -43,9 +18,7 @@ OwningPointer<T>& pluginObject()
 }
 } // namespace Detail
 
-// Constructs the module's T from `args`, replacing one already there. Returns
-// 0 when it was constructed, non-zero when its constructor threw — the C
-// convention the entry point returns to the host.
+// Replaces a running T. Non-zero when the constructor threw.
 template <typename T, typename... Args>
 int start(Args&&... args) noexcept
 {
@@ -66,16 +39,10 @@ int start(Args&&... args) noexcept
     return 1;
 }
 
-// Destroys the module's T. Safe to call when it was never started, and safe to
-// call twice.
+// Safe when never started, and twice; a throwing destructor is logged.
 template <typename T>
 void stop() noexcept
 {
-    // Detached before it is destroyed, so a destructor that throws cannot
-    // leave the module holding a pointer to a half-destroyed object — which
-    // the next stop() would then delete a second time. The object is leaked
-    // in that case: it failed to say what state it is in, so unwinding it
-    // further is not something we can do safely.
     auto* object = Detail::pluginObject<T>().release();
 
     try
@@ -92,8 +59,7 @@ void stop() noexcept
     }
 }
 
-// The module's T, or nullptr when it is not running — for the entry points
-// that have to reach it (a callback the host fires between start and stop).
+// Null when not running.
 template <typename T>
 T* get() noexcept
 {

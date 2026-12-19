@@ -62,9 +62,6 @@ static void swapMat4Rows(Mat4& matrix, int a, int b)
         std::swap(matrix.at(column, a), matrix.at(column, b));
 }
 
-// Gauss-Jordan with partial pivoting: `working` is driven to the identity and
-// the same operations, applied to a matrix that starts as the identity, leave
-// the inverse behind.
 Mat4 Mat4::inverted() const
 {
     auto working = *this;
@@ -258,7 +255,6 @@ Mat4 Mat4::perspectiveReversedZ(float aspect, float fovY, float nearZ, float far
 {
     auto result = perspective(aspect, fovY, nearZ, farZ);
 
-    // The finite form's limit as farZ grows, since inf / inf would be a NaN.
     const auto infinite = std::isinf(farZ);
     const auto zScale = infinite ? 0.f : nearZ / (farZ - nearZ);
     const auto zOffset = infinite ? nearZ : (farZ * nearZ) / (farZ - nearZ);
@@ -271,8 +267,6 @@ Mat4 Mat4::perspectiveReversedZ(float aspect, float fovY, float nearZ, float far
 
 Mat4 Mat4::lookAt(const Vec3& eye, const Vec3& target, const Vec3& up)
 {
-    // Backward rather than forward: the camera looks down -z, so the third
-    // basis vector of a right-handed frame points behind it.
     auto back = normalize(eye - target);
     auto right = normalize(cross(up, back));
     auto trueUp = cross(back, right);

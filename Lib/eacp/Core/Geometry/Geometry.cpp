@@ -166,8 +166,6 @@ Rectangle<T> Rectangle<T>::intersection(const Rectangle& other) const
     const auto newRight = std::min(right(), other.right());
     const auto newBottom = std::min(bottom(), other.bottom());
 
-    // Disjoint rects give a negative extent here. Collapsed to zero so the
-    // result is an ordinary empty rect rather than one that draws inside out.
     return {newX,
             newY,
             std::max(newRight - newX, T {}),

@@ -35,8 +35,6 @@ Quat Quat::fromEuler(const Vec3& radians)
            * fromAxisAngle({1.f, 0.f, 0.f}, radians.x);
 }
 
-// Shepperd's method: the square root is taken of whichever of w, x, y or z is
-// largest, so the division that recovers the other three never nears zero.
 static Quat quatFromRotationColumns(const Vec3& c0, const Vec3& c1, const Vec3& c2)
 {
     auto trace = c0.x + c1.y + c2.z;

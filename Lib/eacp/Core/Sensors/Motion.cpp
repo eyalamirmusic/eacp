@@ -12,8 +12,7 @@ namespace
 {
 constexpr auto pi = std::numbers::pi;
 
-// Row-major, the device-to-reference rotation the quaternion stands for: the
-// matrix DeviceOrientationEvent's angles compose as Rz(alpha) Rx(beta) Ry(gamma).
+// Row-major, Rz(alpha) Rx(beta) Ry(gamma).
 struct RotationMatrix
 {
     double m[3][3] {};
@@ -52,8 +51,6 @@ double safeAsin(double value)
     return std::asin(std::clamp(value, -1.0, 1.0));
 }
 
-// Upside down (the screen facing the floor) beta leaves [-90, 90] and gamma
-// stays inside it: beta is mirrored through 180 degrees.
 double flippedBeta(double sinBeta)
 {
     auto beta = -safeAsin(sinBeta);
@@ -72,8 +69,6 @@ double wrapped(double angle, double low, double high)
 }
 } // namespace
 
-// The W3C Device Orientation spec's own conversion from a rotation matrix to
-// its Z-X'-Y'' angles, choosing gamma in [-90, 90) and beta in [-180, 180).
 DeviceOrientation toDeviceOrientation(const Quaternion& quaternion)
 {
     auto matrix = toMatrix(quaternion);

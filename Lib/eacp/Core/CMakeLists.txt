@@ -5,15 +5,9 @@ target_link_libraries(eacp-core PUBLIC ea_data_structures)
 
 target_link_libraries(eacp-core PUBLIC ResEmbed Miro)
 
-# PRIVATE: Zip.cpp is the only thing that includes miniz.h.
 target_link_libraries(eacp-core PRIVATE miniz)
-
-# PRIVATE: no public eacp header may include fmt; Utils/Format.cpp is the only
-# thing that includes it.
 target_link_libraries(eacp-core PRIVATE fmt)
 
-# fmt's base.h static_asserts that cl compiles string literals as UTF-8. The
-# shared PCH image is not built under /utf-8, so this one file goes without it.
 if (MSVC)
     set_source_files_properties(Utils/Format.cpp PROPERTIES
             COMPILE_OPTIONS /utf-8
@@ -69,8 +63,6 @@ target_sources(eacp-core PRIVATE
         Utils/Time.cpp
         Utils/Zip.cpp)
 
-# One scheduler thread for every delay. The web has its main thread's own
-# timers instead (EventLoop-Web.cpp).
 if (NOT EMSCRIPTEN)
     target_sources(eacp-core PRIVATE Threads/CallAfter.cpp)
 endif ()
@@ -98,7 +90,6 @@ if (APPLE)
             Utils/MemoryMappedFile-Posix.cpp)
     target_link_libraries(eacp-core PRIVATE
             "-framework Foundation")
-    # PUBLIC: Apple/CFRef.h and Apple/CFStrings.h hand out CoreFoundation types.
     target_link_libraries(eacp-core PUBLIC
             "-framework CoreFoundation")
     if (IOS)
@@ -171,7 +162,6 @@ elseif (WIN32)
     target_link_libraries(eacp-core PRIVATE
             windowsapp crypt32 user32 advapi32 shell32 ole32 uuid)
 elseif (EMSCRIPTEN)
-    # Ahead of UNIX, which Emscripten also sets.
     target_sources(eacp-core PRIVATE
             App/Alert-Web.cpp
             App/App-Web.cpp
@@ -208,32 +198,20 @@ elseif (EMSCRIPTEN)
                 INTERFACE_LINK_DEPENDS "${eacp_core_web_library}")
     endforeach ()
 
-    # Nested pumps (runEventLoopFor and what waits on it) for the executables
-    # that need them, the test suites: linking this links them with JSPI and
-    # replaces eacp-core's weak "cannot suspend" (EventLoop-Web.h). An app
-    # never needs one, and links without JSPI.
     add_library(eacp-core-nested-pump OBJECT Threads/NestedPump-Web.cpp)
     target_link_libraries(eacp-core-nested-pump PUBLIC eacp-core)
     target_link_options(eacp-core-nested-pump INTERFACE -sJSPI)
     set_default_target_setting(eacp-core-nested-pump)
 
-    # The thread mode, picked the same way: eacp-core's weak one-thread
-    # answers (WebThreadMode-Web.h) unless the executable links this, which
-    # replaces them and links it with -pthread. eacp-core, compiled with
-    # atomics (EACP_WEB_ATOMICS), is the same library in both.
     add_library(eacp-web-threads OBJECT Threads/WebThreadMode-Threads-Web.cpp)
     target_link_libraries(eacp-web-threads PUBLIC eacp-core)
     target_link_options(eacp-web-threads INTERFACE -pthread
             -sPTHREAD_POOL_SIZE=${EACP_WEB_PTHREAD_POOL_SIZE})
 
-    # The workers started with the page, for an app sizing a pool to what can
-    # start without the main thread yielding to the browser first.
     target_compile_definitions(eacp-web-threads INTERFACE
             EACP_WEB_PTHREAD_POOL_SIZE=${EACP_WEB_PTHREAD_POOL_SIZE})
     set_default_target_setting(eacp-web-threads)
 
-    # What a consumer's own objects need to link with these: wasm's exceptions
-    # in every object, and atomics for a -pthread link.
     target_compile_options(eacp-core INTERFACE -fwasm-exceptions)
     target_link_options(eacp-core INTERFACE -fwasm-exceptions)
 
@@ -260,7 +238,6 @@ elseif (UNIX AND NOT APPLE)
             Utils/Environment-Posix.cpp
             Utils/MemoryMappedFile-Posix.cpp)
     find_package(Threads ${EACP_FIND_QUIET} REQUIRED)
-    # dlsym and dladdr live in libdl before glibc 2.34.
     target_link_libraries(eacp-core PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 
     if (ANDROID)

@@ -1,8 +1,5 @@
 #include "Process.h"
 
-// For the platforms that start no child processes: iOS denies posix_spawn,
-// fork and exec to third-party apps at run time, and the web has no processes.
-// Every launch reports that it did not happen, as a failed spawn does elsewhere.
 namespace eacp::Processes
 {
 struct Process::Native

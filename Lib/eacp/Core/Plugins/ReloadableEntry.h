@@ -29,8 +29,6 @@ constexpr bool allDistinct()
 }
 } // namespace Detail
 
-// One reloadable function: type-erased, with its signature as this compiler
-// spells it, which is how the app finds it and checks a rebuilt module.
 struct ReloadableEntry
 {
     using Erased = void (*)();
@@ -46,7 +44,6 @@ struct ReloadableEntry
     const char* signature = "";
 };
 
-// What a hot-reload module's one entry point returns: every function it lists.
 struct ReloadableTable
 {
     const ReloadableEntry* entries = nullptr;
@@ -69,8 +66,6 @@ std::array<ReloadableEntry, sizeof...(Functions)>
 } // namespace Detail
 } // namespace eacp::Plugins
 
-// The entry returns a pointer to the table, a C++ type that module and app
-// share since both are one eacp built by one compiler.
 EACP_HOT_RELOAD_EXPORT const eacp::Plugins::ReloadableTable* eacpReloadableTable();
 
 #define EACP_RELOADABLE_STRINGIZE(name) #name
@@ -81,10 +76,7 @@ inline constexpr auto reloadableTableSymbol =
     EACP_RELOADABLE_STRINGIZE(eacpReloadableTable);
 } // namespace eacp::Plugins
 
-// Lists the functions a Plugins::Reloadable reloads, each of a distinct type.
-// Used once per app, at global scope, after the functions (kept in an
-// anonymous namespace). The table is a local static of this non-inline
-// function, so the app's copy and the module's never merge.
+// Once per app, at global scope, after the functions; each of a distinct type.
 #define EACP_RELOADABLE(...)                                                        \
     EACP_HOT_RELOAD_EXPORT const eacp::Plugins::ReloadableTable*                    \
         eacpReloadableTable()                                                       \

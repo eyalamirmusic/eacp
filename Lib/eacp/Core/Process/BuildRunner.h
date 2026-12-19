@@ -9,11 +9,7 @@
 
 namespace eacp::Processes
 {
-// Runs one command again on demand, on a background thread. The command runs
-// with its stderr merged into its stdout; onOutput and onFinished are called
-// on the main thread, every chunk of a run before its onFinished. A run()
-// while a run is in flight asks for exactly one more run once it finishes.
-// Main thread only.
+// Main thread only; onOutput and onFinished are called on the main thread.
 class BuildRunner
 {
 public:
@@ -25,12 +21,10 @@ public:
     BuildRunner(BuildRunner&&) = delete;
     BuildRunner& operator=(BuildRunner&&) = delete;
 
+    // While a run is in flight, queues exactly one more.
     void run();
 
-    // A cancelled run still finishes, with ProcessResult::exited false.
-    // Cancelling, and destroying the runner, end the command with the
-    // processes it started (ProcessOptions::killDescendants), so neither waits
-    // for a build tool under the command to finish.
+    // The cancelled run still calls onFinished, with exited false.
     void cancel();
 
     [[nodiscard]] bool isRunning() const;

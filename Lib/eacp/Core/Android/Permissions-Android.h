@@ -2,15 +2,13 @@
 
 #include <functional>
 
-// Runtime permissions, named in full, such as "android.permission.CAMERA". The
-// permission must also be in the manifest (eacp_add_app's PERMISSIONS), or the
-// system denies it without asking.
+// Names in full ("android.permission.CAMERA"); each must also be in the
+// manifest (eacp_add_app's PERMISSIONS).
 namespace eacp::Android
 {
 bool hasPermission(const char* permission);
 
-// Answers on the main thread, once. A NativeActivity is never told the dialog's
-// result, so the answer is read back when the activity resumes after it.
+// Answers once, on the main thread, after the activity resumes.
 void requestPermission(const char* permission,
                        const std::function<void(bool)>& onResult);
 

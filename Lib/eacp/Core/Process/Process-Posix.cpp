@@ -28,9 +28,6 @@ void ignoreSigPipeOnce()
     }();
 }
 
-// Copies the parent environment and applies overrides (replaced by name, else
-// appended). Built in the parent: posix_spawn execs without running arbitrary
-// code in the child, so there is no fork/setenv-in-child deadlock hazard.
 Vector<std::string> buildEnvironment(const Vector<EnvironmentVariable>& overrides)
 {
     auto entries = copyEnvironmentEntries();
@@ -60,8 +57,7 @@ bool startsInGroupOfItsOwn(const ProcessOptions& options)
     return (options.newProcessGroup || options.killDescendants) && !options.detached;
 }
 
-// Null-terminated char* view over `strings` for the argv/envp the spawn syscall
-// requires. The backing strings must outlive the returned pointers.
+// The pointers borrow from `strings`, which must outlive them.
 Vector<char*> toCArray(Vector<std::string>& strings)
 {
     auto pointers = Vector<char*> {};
@@ -92,8 +88,6 @@ struct Process::Native
 
     ~Native()
     {
-        // A detached child is deliberately left running and unreaped — it
-        // outlives this object (and typically this process).
         if (detached)
             return;
 
@@ -105,9 +99,6 @@ struct Process::Native
         reap(true);
     }
 
-    // A child waited for is done with. One that was not is ended, and with
-    // killsDescendants so is what it started, even if the child itself has
-    // exited: they may still hold the captured output open.
     bool isStillOwedAnEnd() const
     {
         return killsDescendants ? !waitedFor : isRunning();
@@ -136,8 +127,6 @@ struct Process::Native
 
     void kill() { end(SIGKILL); }
 
-    // Sent under the lock reaping takes, so the child cannot be reaped, and its
-    // pid reused, between the check and the signal.
     bool requestStop()
     {
         auto lock = Threads::ScopedLock {reapMutex};
@@ -148,10 +137,6 @@ struct Process::Native
         return ::kill(leadsItsOwnGroup ? -pid : pid, SIGTERM) == 0;
     }
 
-    // The group is signalled under the lock reaping takes, so its leader cannot
-    // be reaped, and the group id reused, in between. A leader that has exited
-    // but is not yet reaped still holds the id, so whatever it left running in
-    // the group is reached.
     void end(int signal)
     {
         if (!killsDescendants)
@@ -210,10 +195,6 @@ struct Process::Native
     }
 
 private:
-    // Spawns the child with posix_spawn: the env/argv are built in the parent
-    // and stdio is wired through file actions, so no arbitrary code (and no
-    // allocation) runs in the child — avoiding the fork-in-a-threaded-process
-    // deadlock. posix_spawnp keeps PATH lookup for bare executables.
     static Vector<std::string> argumentsFor(const ProcessOptions& options)
     {
         if (!options.commandLine.empty())
@@ -292,9 +273,6 @@ private:
 
         if (result != 0)
         {
-            // posix_spawn reports a missing/non-executable file as a launch error
-            // (no child), where fork+execvp produced a child that exited 127.
-            // Preserve that 127 "command not found" contract for callers.
             pid = -1;
             execFailed = true;
             return;
@@ -311,8 +289,6 @@ private:
         auto spawnFlags = short {0};
 
 #if defined(__APPLE__)
-        // pipe() and fcntl() are two calls, so a sibling spawned between them
-        // inherits the pipe; this flag closes everything not dup2'd onto 0/1/2.
         spawnFlags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
 
         if (!options.captureOutput)
@@ -323,15 +299,10 @@ private:
 #endif
 
 #if defined(POSIX_SPAWN_SETSID)
-        // A detached child becomes its own session leader so it survives the
-        // launcher's terminal/session, not just the launcher process.
         if (options.detached)
             spawnFlags |= POSIX_SPAWN_SETSID;
 #endif
 
-        // newProcessGroup and killDescendants are ignored for a detached
-        // child: where setsid is available it already leads a group, and a
-        // session leader cannot change its group.
         if (startsInGroupOfItsOwn(options))
         {
             spawnFlags |= POSIX_SPAWN_SETPGROUP;
@@ -341,7 +312,6 @@ private:
         posix_spawnattr_setflags(&attr, spawnFlags);
     }
 
-    // Without a separate error pipe (merged stderr) err is left empty.
     static bool createPipes(Posix::FdPipe& in,
                             Posix::FdPipe& out,
                             Posix::FdPipe& err,
@@ -363,8 +333,6 @@ private:
         return !separateErr || err.isValid();
     }
 
-    // Keep the parent ends and stream the child's output; the child's ends were
-    // dup'd onto its stdio by the file actions.
     void adoptPipes(Posix::FdPipe& in, Posix::FdPipe& out, Posix::FdPipe& err)
     {
         in.readEnd.reset();
@@ -410,13 +378,6 @@ private:
         errReader.join();
     }
 
-    // The blocking wait leaves the child unreaped (WNOWAIT) and holds no lock,
-    // so isRunning(), requestStop() and kill() on other threads still answer
-    // while one thread waits; the status is then collected once, under the
-    // lock, without blocking. A child already reaped is never waited on: its
-    // pid may now be another child's. waitid's outcome is only a hint: should
-    // it fail, the status is polled instead, still never blocking under the
-    // lock.
     bool reap(bool blocking) const
     {
         if (pid <= 0)
@@ -451,9 +412,7 @@ private:
         return Posix::retryOnEintr(waitForExit) == 0;
     }
 
-    // Needs reapMutex held. A child whose descendants are to be ended is not
-    // reaped here, only observed: until wait() or the destructor has done with
-    // its group, the unreaped leader keeps the group's id from being reused.
+    // Needs reapMutex held.
     bool hasExited() const
     {
         if (!killsDescendants || reaped)
@@ -513,7 +472,7 @@ private:
     }
 
     pid_t pid = -1;
-    bool execFailed = false; // posix_spawn couldn't exec → report 127
+    bool execFailed = false;
     const bool detached;
     const bool leadsItsOwnGroup;
     const bool killsDescendants;

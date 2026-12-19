@@ -19,11 +19,6 @@ enum class OS
     Web
 };
 
-// The operating system this binary was built for. The single compile-time
-// platform check in the library — the one place that branches on platform
-// macros. Everything else queries it instead, so shared code can pick
-// behaviour without preprocessor switches. constexpr, so those queries fold
-// away and `if constexpr` works on them.
 constexpr OS current()
 {
 #if defined(_WIN32)
@@ -43,7 +38,7 @@ constexpr OS current()
 #endif
 }
 
-constexpr bool isMac() // macOS desktop only
+constexpr bool isMac()
 {
     return current() == OS::MacOS;
 }
@@ -53,7 +48,7 @@ constexpr bool isIOS()
     return current() == OS::iOS;
 }
 
-constexpr bool isApple() // macOS || iOS
+constexpr bool isApple()
 {
     return isMac() || isIOS();
 }
@@ -68,32 +63,26 @@ constexpr bool isAndroid()
     return current() == OS::Android;
 }
 
-// Desktop Linux only. Android shares its kernel, its Vulkan backend and its
-// GLSL, and nothing else — not its fonts, its files or its process model — so
-// code that means the backend asks isLinuxFamily().
+// Desktop Linux only; code meaning the Vulkan backend asks isLinuxFamily().
 constexpr bool isLinux()
 {
     return current() == OS::Linux;
 }
 
-constexpr bool isLinuxFamily() // Linux || Android
+constexpr bool isLinuxFamily()
 {
     return isLinux() || isAndroid();
 }
 
-// WebAssembly through Emscripten, in a browser or under node.
 constexpr bool isWeb()
 {
     return current() == OS::Web;
 }
 
-// The web's answer, which the executable picks at link time: eacp-core's weak
-// one-thread default, or eacp-web-threads (WebThreadMode-*-Web.cpp).
+// Decided at link time: true only when the executable links eacp-web-threads.
 bool webHasThreads();
 
-// Whether a Thread can run a body. A one-thread web executable is a guest on
-// the browser's one loop, so Thread::start refuses and a ThreadPool runs its
-// work on the main thread. Not constexpr: on the web the link decides.
+// False in a one-thread web executable, where Thread::start refuses.
 inline bool hasThreads()
 {
     if constexpr (isWeb())
@@ -102,9 +91,7 @@ inline bool hasThreads()
         return true;
 }
 
-// Apple || Linux family || Web. The web counts because Emscripten's musl is the
-// POSIX API its -Posix sources compile against; it has no processes, signals
-// or dynamic libraries behind that API.
+// True on the web too, which has no processes, signals or dynamic libraries.
 constexpr bool isPosix()
 {
     return isApple() || isLinuxFamily() || isWeb();
@@ -130,7 +117,6 @@ constexpr std::string_view name()
     return "Unknown";
 }
 
-// The CPU architecture this binary was built for: "arm64", "x64" or "wasm32".
 constexpr std::string_view architectureName()
 {
 #if defined(__aarch64__) || defined(_M_ARM64)
@@ -142,31 +128,19 @@ constexpr std::string_view architectureName()
 #endif
 }
 
-// Role of this eacp copy: isStandalone when it is the application (compiled
-// into the process executable, or into a library the executable claims with
-// Plugins/ClaimCopy.h), isDLL when it is a guest in someone else's process (a
-// plugin). Resolved at runtime from the loaded images
-// (Plugins::isDynamicLibrary), so every statically linked eacp copy in a
-// process answers for itself, and so these cannot be constexpr. Apps::run<T>
-// uses it to decide loop ownership: a DLL app is scheduled onto the host's
-// loop instead of running its own.
+// Per eacp copy: isDLL when this copy is a plugin in another process, unless
+// the executable claims it with Plugins/ClaimCopy.h.
 bool isStandalone();
 bool isDLL();
 
-// The running app's name, company and version, read from the AppInfo.json
-// that eacp_set_gui_subsystem embeds via ResEmbed. Empty when this binary has
-// no embedded AppInfo (e.g. a console app that never called the CMake helper);
-// the company is also empty when the target set none.
+// From the AppInfo.json eacp_set_gui_subsystem embeds; empty without one.
 std::string_view getAppName();
 std::string_view getCompanyName();
 std::string_view getAppVersion();
 
-// Renames the running app for the rest of the process, for an executable that
-// runs one of several (the example gallery's demos): getAppName(), the folders
-// named after the app and WebView2's data folder follow it. Empty undoes it.
+// getAppName() and the app's data folders follow it; empty undoes it.
 void overrideAppName(std::string_view name);
 
-// The name overrideAppName gave, empty when there is none.
 std::string_view getAppNameOverride();
 
 } // namespace eacp::Platform
