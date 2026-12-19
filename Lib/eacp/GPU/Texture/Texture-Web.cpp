@@ -28,8 +28,6 @@ bool isDepthWithStencil(wgpu::TextureFormat format)
            || format == wgpu::TextureFormat::Depth32FloatStencil8;
 }
 
-// A storage binding takes no cube view, so a cube is written as the 2D array
-// of its faces, as it is on the other backends.
 wgpu::TextureViewDimension storageDimension(TextureType kind)
 {
     switch (kind)
@@ -359,8 +357,6 @@ struct Texture::Native
         layout.rowsPerImage =
             static_cast<std::uint32_t>(upload.bytesPerImage / upload.bytesPerRow);
 
-        // A block-compressed copy covers whole blocks, so a level smaller than
-        // one is written as the block its texels sit in.
         const auto block = isCompressedFormat(format) ? 4 : 1;
         const auto size = wgpu::Extent3D {
             static_cast<std::uint32_t>(alignTo(upload.width, block)),
@@ -438,8 +434,6 @@ struct Texture::Native
         read(levelZeroRegion(x, y, regionWidth, regionHeight, bytesPerRow), dst);
     }
 
-    // A copy into a staging buffer whose rows sit on the 256-byte grid WebGPU
-    // asks of them, waited for and unpacked into the caller's rows.
     void read(const TextureRegion& region, void* dst) const
     {
         if (!data.isValid())

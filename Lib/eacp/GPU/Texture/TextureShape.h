@@ -10,10 +10,8 @@
 
 namespace eacp::GPU
 {
-// What a TextureDescriptor resolves to once its kind, sizes and levels have
-// been checked against each other: the part of a texture's validity every
-// backend shares. A backend adds only what its device decides (sample counts,
-// block compression, typed stores, cube arrays).
+// A TextureDescriptor whose kind, sizes and levels have been checked against
+// each other; device-specific limits are the backend's.
 struct TextureShape
 {
     TextureType kind = TextureType::TwoD;

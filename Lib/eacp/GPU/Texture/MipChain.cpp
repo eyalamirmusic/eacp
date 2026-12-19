@@ -10,17 +10,7 @@ namespace eacp::GPU
 {
 namespace
 {
-// The four source texels that average into one destination texel. At an odd
-// extent the chain has already halved down past the last pair, so the second
-// row or column clamps back onto the first and the block is a 2x1, 1x2 or 1x1 -
-// which is the same rule both APIs' own generators use.
-//
-// Named for what it holds rather than just `Block`, and that is not a style
-// preference: eacp builds as a unity build by default, so every .cpp in a
-// target is concatenated into one translation unit and an anonymous namespace
-// does not separate this file from ShaderGraph.cpp, which has a `Block` of its
-// own. The collision is invisible in the non-unity build CLAUDE.md tells you to
-// configure locally, and is a compile error in CI.
+// At an odd extent the second row or column clamps back onto the first.
 struct TexelBlock
 {
     int x0, x1, y0, y1;
@@ -74,10 +64,7 @@ void halveShorts(const std::uint8_t* source,
         }
 }
 
-// Byte channels - R8, RG8, RGBA8 and BGRA8 alike. The channel order does not
-// matter to an average, which is why one function covers both RGBA and BGRA:
-// averaging four texels channel by channel gives the same answer whichever
-// order those channels are stored in.
+// R8, RG8, RGBA8 and BGRA8 alike.
 void halveBytes(const std::uint8_t* source,
                 int sourcePitch,
                 int sourceWidth,
@@ -101,9 +88,6 @@ void halveBytes(const std::uint8_t* source,
                 const auto sum = at(block.x0, block.y0) + at(block.x1, block.y0)
                                  + at(block.x0, block.y1) + at(block.x1, block.y1);
 
-                // +2 before the shift rounds to nearest rather than always
-                // down, which over a ten-level chain is the difference between
-                // a mip that holds its brightness and one that drifts dark.
                 destination[y * destinationWidth * channels + x * channels
                             + channel] = (std::uint8_t) ((sum + 2) / 4);
             }
@@ -145,9 +129,6 @@ void halveFloats(const std::uint8_t* source,
         }
 }
 
-// Halves through float and stores back as bits. Averaging the raw 16-bit
-// patterns would be meaningless - they are a sign, an exponent and a mantissa,
-// not a number - which is the trap this exists to avoid.
 void halveHalves(const std::uint8_t* source,
                  int sourcePitch,
                  int sourceWidth,
@@ -186,10 +167,7 @@ void halveHalves(const std::uint8_t* source,
         }
 }
 
-// sRGB bytes, averaged in light rather than in code values: decoded through
-// the sRGB curve, averaged, encoded back and rounded. Alpha is linear in both
-// formats and averages as halveBytes does. The colour channels are the first
-// three of four in either RGBA or BGRA order.
+// Colour channels averaged in linear light; alpha as halveBytes does.
 float decodeSrgbChannel(std::uint8_t value)
 {
     const auto c = (float) value / 255.f;
@@ -298,11 +276,8 @@ void halvePackedUnorm(const std::uint8_t* source,
         }
 }
 
-// RG11B10Float's unsigned floats share a half's five-bit exponent and its bias,
-// so each is a half with the sign dropped and the mantissa cut to six or five
-// bits: decoded by shifting into a half, encoded by rounding a half's mantissa
-// down to the width, saturating at the largest finite value rather than
-// carrying into infinity.
+// Each RG11B10Float channel is a half without its sign, the mantissa cut to six
+// or five bits; encoding saturates at the largest finite value.
 float smallFloatToFloat(std::uint32_t bits, int mantissaBits)
 {
     return halfToFloat((std::uint16_t) (bits << (10 - mantissaBits)));
@@ -371,13 +346,8 @@ void halvePackedFloats(const std::uint8_t* source,
         }
 }
 
-// RGB9E5Float: nine bits of mantissa per channel, red lowest, and one five-bit
-// exponent (bias 15) at the top that all three are scaled by, with no implied
-// leading one - so a value is mantissa * 2^(exponent - 24). Encoded the way
-// the D3D and GL specifications write it: the exponent is the brightest
-// channel's, each channel rounded to the nearest mantissa at that scale, the
-// exponent raised once if the brightest rounded up past nine bits, negatives
-// and NaN stored as 0 and everything clamped to the largest finite value.
+// RGB9E5Float: a value is mantissa * 2^(exponent - 24), encoded as the D3D and
+// GL specifications write it.
 float sharedExponentChannel(std::uint32_t word, int channel)
 {
     const auto mantissa = (word >> (9 * channel)) & 0x1ffu;
@@ -525,9 +495,6 @@ MipChain buildMipChain(
     if (pixels == nullptr || width <= 0 || height <= 0)
         return chain;
 
-    // Nothing below here can average a 4x4 block, so a compressed format leaves
-    // with an empty chain rather than with levels sized and never written. See
-    // canBuildMipChain.
     if (!canBuildMipChain(format))
         return chain;
 
@@ -537,8 +504,6 @@ MipChain buildMipChain(
     const auto levels = mipLevelCount(width, height);
     chain.levels.resize(levels);
 
-    // Level 0, repacked to a tight stride so every level below it reads the
-    // same way and the backends upload them all through one loop.
     auto& base = chain.levels[0];
     base.resize(width * height * texelBytes);
 
@@ -656,10 +621,6 @@ MipChain buildMipChain(
                             texelBytes / (int) sizeof(float));
                 break;
 
-            // Turned away above, before a single level was sized. Named here
-            // rather than left to a default so that a format added without a
-            // filter is a -Wswitch warning, which is what caught R32Float
-            // reaching this switch with no branch to land on.
             case TextureFormat::BC1RGBA:
             case TextureFormat::BC2RGBA:
             case TextureFormat::BC3RGBA:
