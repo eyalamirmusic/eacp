@@ -246,10 +246,7 @@ std::int32_t remainderSigned(std::int32_t a, std::int32_t b)
     return a == INT_MIN && b == -1 ? 0 : a % b;
 }
 
-// a / d through d's reciprocal in double: for any 32-bit a the product is within
-// a / d * 2^-52 of the quotient, less than the 1 / d that separates it from the
-// next integer, so truncating it is the quotient or, at an exact multiple, one
-// below - which the remainder shows and one step corrects.
+// a / d through d's reciprocal in double, exact for every 32-bit a.
 struct InvariantDivisor
 {
     explicit InvariantDivisor(Word divisorToUse)
@@ -316,8 +313,7 @@ OperandLanes operandLanes(const Context& context,
     return lanes;
 }
 
-// Element (column, row) of a matrix with `rows` rows is component
-// column * rows + row: its columns one after another.
+// Element (column, row) is component column * rows + row.
 void evaluateMatrixVector(const Context& context, const Plan::Node& node)
 {
     auto columns = static_cast<int>(node.columns);
@@ -374,8 +370,7 @@ void evaluateVectorMatrix(const Context& context, const Plan::Node& node)
     }
 }
 
-// (order x rows) * (columns x order): result element (column, row) sums
-// left (k, row) * right (column, k) over k.
+// (order x rows) * (columns x order).
 void evaluateMatrixMatrix(const Context& context, const Plan::Node& node)
 {
     auto inner = static_cast<int>(node.order);
@@ -408,8 +403,6 @@ void evaluateMatrixMatrix(const Context& context, const Plan::Node& node)
     }
 }
 
-// The index is clamped again here, so a graph built without the EDSL's clamp
-// still reads inside the matrix or the array.
 int clampedLaneIndex(Word index, bool isSigned, int count)
 {
     if (isSigned)
@@ -556,8 +549,7 @@ void evaluateBufferRead(const Context& context, const Plan::Node& node)
     }
 }
 
-// A field of each lane's element, a component at a time; an element past the
-// binding reads zero, as a buffer's does.
+// An element past the binding reads zero.
 void evaluateStructRead(const Context& context, const Plan::Node& node)
 {
     const auto& view = context.slots[static_cast<std::size_t>(node.immediate)];

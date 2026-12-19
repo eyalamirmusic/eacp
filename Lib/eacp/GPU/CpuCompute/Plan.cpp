@@ -67,9 +67,6 @@ std::uint64_t nextPlanSerial()
 }
 } // namespace
 
-// A kernel that traces rays runs the compute fallback's walk, reading the
-// records (RayQueryFallbackLayout.h) bound at its scene's slot as a UInt
-// storage buffer.
 Plan::Plan(const ShaderGraph& graph, Options options)
 {
     if (graph.functionCount() > 0)

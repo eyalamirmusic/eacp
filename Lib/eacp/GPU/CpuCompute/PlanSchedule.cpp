@@ -40,7 +40,6 @@ PlanLevel getSiteLevel(int site)
     return site == PlanBuilder::groupSite ? PlanLevel::Group : PlanLevel::Lane;
 }
 
-// A read whose value can change between lanes or statements whatever its index.
 bool readsChangingMemory(const Plan& plan, const Plan::Node& node)
 {
     switch (node.op)
@@ -133,8 +132,7 @@ void PlanBuilder::describeArrays()
     }
 }
 
-// Returns the last step of the block's subtree, or -1 when it has none. Step
-// ids run in program order, a compound step's before its bodies'.
+// The last step of the block's subtree, or -1 when it has none.
 int PlanBuilder::mapBlock(int block, int depth)
 {
     blockDepths[block] = depth;
@@ -202,7 +200,7 @@ PlanLevel PlanBuilder::calculateNodeLevel(int id) const
     return joinArgumentLevels(id, node);
 }
 
-// The widest level among the arguments, or Lane when one is not yet levelled.
+// Lane when an argument is not yet levelled.
 PlanLevel PlanBuilder::joinArgumentLevels(int id, const Plan::Node& node) const
 {
     auto level = PlanLevel::Dispatch;
@@ -246,8 +244,6 @@ void PlanBuilder::countUse(int id, int site)
     useBlocks[id] = findCommonBlock(useBlocks[id], block);
 }
 
-// The sites each pure node would be evaluated at were every site to evaluate
-// its own tree; sites are counted in program order, arrays first.
 void PlanBuilder::collectUses()
 {
     useCounts.resize(graph.nodeCount(), 0);
@@ -271,7 +267,6 @@ void PlanBuilder::collectUses()
     }
 }
 
-// The step of the block that holds the site, or the site itself.
 int PlanBuilder::findSiteWithin(int site, int block) const
 {
     if (site < 0)
@@ -283,10 +278,6 @@ int PlanBuilder::findSiteWithin(int site, int block) const
     return site;
 }
 
-// A pure node two sites evaluate is evaluated once, at the first step of the
-// innermost block holding every use that holds one: that step runs before
-// every use, and a body that may run zero times holds none of them unless it
-// holds all of them.
 void PlanBuilder::chooseHoistSites()
 {
     hoistedAt.resize(plan.steps.size());

@@ -78,9 +78,7 @@ void fillWorkspaceSimdGroupIndices(const Plan& plan, Workspace& workspace)
     }
 }
 
-// The flat local index, its lane in a SIMD group, and the SIMD group's width -
-// SIMD groups being simdGroupWidth consecutive flat indices, as the emulating
-// backends form them.
+// A SIMD group is simdGroupWidth consecutive flat indices.
 Word workspaceBuiltInLane(ShaderBuiltIn which, Word local)
 {
     switch (which)

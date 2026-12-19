@@ -12,8 +12,6 @@
 #include <span>
 #include <string>
 
-// A compute graph decoded once; immutable, and holds no pointer to the graph.
-
 namespace eacp::GPU::CpuCompute
 {
 enum class Op : std::uint8_t
@@ -94,7 +92,6 @@ enum class Op : std::uint8_t
     Helper
 };
 
-// The eacp* shader helpers, run through Helpers.h.
 enum class HelperFunction : std::uint8_t
 {
     Erf,
@@ -175,17 +172,8 @@ enum class MathFunction : std::uint8_t
     Abs
 };
 
-// A kernel with no group-scope feature runs several consecutive x groups as
-// one batch of about targetBatchLanes lanes; 1 keeps a group per batch. A
-// batch whose workspace would pass maxBatchBytes is halved until it fits or
-// is one group, since every per-lane row - array constants included - grows
-// with it.
-//
-// overrides are the values of the kernel's pipeline-overridable constants, as
-// a GPU pipeline takes them (OverrideValues.h): resolved once, here, into
-// constants of the plan, so a dispatch reads them as it reads a literal. A set
-// the kernel refuses - an unknown name, a value of the wrong type, an override
-// with no default and no value - leaves the plan invalid, naming the override.
+// targetBatchLanes 1 (PlanOptions {1}) keeps one group per batch, the smallest
+// workspace. Overrides the kernel refuses leave the plan invalid.
 struct PlanOptions
 {
     static constexpr int defaultBatchLanes = 1024;
@@ -201,12 +189,9 @@ class Plan
 public:
     static constexpr int maxSlots = ComputePass::portableBufferSlots;
 
-    // Metal's setBytes limit: the uniforms tightly packed, a word per scalar.
+    // The uniforms tightly packed, a word per scalar.
     static constexpr int maxUniformWords = 1024;
 
-    // A matrix op's shape: MatVec and VecMat a columns x rows matrix,
-    // MatMat a (order x rows) times a (columns x order), Transpose and Column
-    // the operand's columns x rows, Determinant an order x order.
     struct Node
     {
         Op op = Op::Leaf;
@@ -222,20 +207,14 @@ public:
         std::uint32_t scratch = 0;
         bool used = false;
 
-        // A buffer read whose index is lane 0's plus lane * rampScale on every
-        // real lane, wrapping, with the batch spanning less than 2^32 elements.
+        // A buffer read whose index is lane 0's plus lane * rampScale.
         bool ramp = false;
         Word rampScale = 0;
 
-        // An unsigned / or % whose scalar divisor is the same on every lane.
         bool invariantDivisor = false;
-
-        // An f16 result: computed in float, then rounded to the nearest half.
         bool roundsToHalf = false;
 
-        // A field of a struct - a StructRead of a buffer's element, or a read
-        // of a struct variable or of an element of a private array of them:
-        // the first of the struct's flat components it reads.
+        // The first flat struct component a field read reads.
         int component = 0;
     };
 
@@ -253,8 +232,7 @@ public:
         int scheduleEnd = 0;
         bool bodiesJumpOut = false;
 
-        // A Case: its labels, caseLabelCount words from caseLabels(), and
-        // whether it is the default clause; a Switch: whether one is.
+        // isDefault: a Case that is the default clause, a Switch that has one.
         int caseLabelBegin = 0;
         int caseLabelCount = 0;
         bool isDefault = false;
@@ -267,21 +245,15 @@ public:
         SimdMatrixMemory memory = SimdMatrixMemory::Shared;
         SimdMatrixElement element = SimdMatrixElement::Float;
 
-        // An Atomic: the operation, its comparand and the Bool variable a
-        // CompareExchange declares; buffer and memory say where, type is the
-        // element's.
         AtomicOperation atomic = AtomicOperation::Add;
         int compare = -1;
         int exchanged = -1;
 
-        // A store whose index is a ramp (as Node::ramp) that never gives two
-        // (lane, component) pairs the same element.
+        // A ramp store (as Node::ramp) that never writes one element twice.
         bool ramp = false;
         Word rampScale = 0;
 
-        // An Assign to a struct variable's field, a Store to a struct
-        // buffer's: the first flat component written; the value's components
-        // follow it.
+        // The first flat struct component a field write writes.
         int component = 0;
     };
 
@@ -307,8 +279,7 @@ public:
         bool used = false;
     };
 
-    // Element e, component c of a private array is the row storage +
-    // (e * components + c) * stride; a plain variable is element 0 of one.
+    // Element e, component c is the row storage + (e * components + c) * stride.
     struct Variable
     {
         int components = 1;
@@ -317,8 +288,7 @@ public:
         std::uint32_t storage = 0;
     };
 
-    // Element e, component c of a shared array is the word at
-    // storage + e * components + c: one copy per group, not per lane.
+    // Element e, component c is the word storage + e * components + c, per group.
     struct SharedLayout
     {
         int elements = 0;
@@ -345,14 +315,12 @@ public:
     constexpr bool isValid() const { return failure.empty(); }
     constexpr const std::string& reason() const { return failure; }
 
-    // Unique to each plan built, and shared by its copies, which have its
-    // layout: what a Workspace or a PreparedDispatch is checked against.
+    // Unique to each plan built and shared by its copies.
     constexpr std::uint64_t serial() const { return planSerial; }
 
     constexpr DispatchRank rank() const { return dispatchRank; }
     constexpr ThreadGroupShape groupShape() const { return shape; }
 
-    // One group's lanes, and a batch's: groupsPerBatch() groups back to back.
     constexpr int lanes() const { return laneCount; }
     constexpr int groupsPerBatch() const { return groupsInBatch; }
     constexpr int batchLanes() const { return laneCount * groupsInBatch; }
@@ -364,17 +332,15 @@ public:
     ValueType element(int slot) const;
     bool referencesSlot(int slot) const;
 
-    // A struct slot's element stride in bytes, 0 for any other slot, and the
-    // struct's flat components: component c of element e is at byte e *
-    // stride + structComponents(slot)[c].offset.
+    // Bytes, 0 for a slot that is not a struct; component c of element e is at
+    // byte e * stride + structComponents(slot)[c].offset.
     int structStride(int slot) const;
     std::span<const StructComponent> structComponents(int slot) const;
 
     int uniformCount() const;
     ValueType uniformType(int slot) const;
 
-    // Uniform slot s is the byteSize words at uniformOffset(s) of a block of
-    // uniformBlockWords(), packed in slot order.
+    // In words, into a block of uniformBlockWords() packed in slot order.
     int uniformOffset(int slot) const;
     constexpr int uniformBlockWords() const { return uniformWordCount; }
 
@@ -389,8 +355,7 @@ public:
 
     constexpr const Vector<int>& schedule() const { return scheduleList; }
 
-    // The nodes every lane of a dispatch, or of a group, computes alike: run
-    // once after the uniforms are read, and once per group after its ids.
+    // Nodes every lane computes alike: once per dispatch, and once per group.
     constexpr const Range& dispatchSchedule() const { return dispatchRange; }
     constexpr const Range& groupSchedule() const { return groupRange; }
 
@@ -418,8 +383,7 @@ public:
         return simdGroupLeaves;
     }
 
-    // The kernel built-ins read, index = the ShaderBuiltIn: the per-lane ones
-    // are filled once with the workspace, GroupCount per dispatch.
+    // Indexed by ShaderBuiltIn.
     constexpr const Vector<LeafNode>& builtInNodes() const { return builtInLeaves; }
 
     constexpr const Vector<SharedLayout>& sharedArrays() const
@@ -431,8 +395,7 @@ public:
 
     constexpr std::uint32_t reductionScratch() const { return reductionOffset; }
 
-    // Fragment f of SIMD group g is a dense row-major 8x8 at
-    // fragment(f, g): held whole per SIMD group, not spread over its lanes.
+    // A fragment is a dense row-major 8x8 per SIMD group, at fragment(f, g).
     static constexpr int fragmentElements = simdMatrixSize * simdMatrixSize;
 
     constexpr int simdGroupCount() const
@@ -463,8 +426,7 @@ public:
 
     constexpr std::uint32_t realLanes() const { return realLaneOffset; }
 
-    // Per lane of a batch: which of its groups the lane is in, and its x
-    // offset from the batch's first thread (groupInBatch * shape.x + local x).
+    // Per lane: its group within the batch, and groupInBatch * shape.x + local x.
     constexpr std::uint32_t groupInBatch() const { return groupInBatchOffset; }
     constexpr std::uint32_t batchX() const { return batchXOffset; }
 

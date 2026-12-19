@@ -12,28 +12,13 @@
 #include <span>
 #include <string>
 
-// Runs a compute kernel on the calling thread: one plan, one workspace, and
-// the dispatch forms ComputePass has, indirect included. Everything is allocated by the
-// constructor; a dispatch takes no lock, makes no system call and allocates
-// nothing, so it can run on an audio thread.
-//
-// A dispatch can also be split over the caller's own threads: prepareDispatch
-// takes the bindings and copies the uniforms once, and dispatchGroups then runs
-// any range of its thread groups, each thread with a Workspace of its own made
-// from plan(). Disjoint ranges of a race-free kernel give exactly what one
-// dispatch gives, whichever thread runs which.
-
 namespace eacp::GPU::CpuCompute
 {
-// A dispatch with its bindings resolved, its grid sized and a copy of the
-// kernel's uniforms: a self-contained value, copied to each thread that runs
-// part of it, which nothing done to the executor afterwards changes. Its
-// thread groups are numbered x fastest, x + groupsX * (y + groupsY * z).
+// A self-contained copy of a dispatch, uniforms included; groups are numbered
+// x fastest, x + groupsX * (y + groupsY * z).
 class PreparedDispatch
 {
 public:
-    // False when the plan is invalid, the kernel was written for another rank,
-    // or a slot it reads or writes is unbound or bound as the wrong kind.
     constexpr bool isValid() const { return valid; }
 
     // Zero for an extent of zero, which is valid and runs nothing.
@@ -61,16 +46,16 @@ private:
     bool valid = false;
 };
 
+// Runs a compute kernel on the calling thread. The constructor allocates; a
+// dispatch allocates, locks and logs nothing, so it can run on an audio thread.
 class Executor
 {
 public:
-    // A kernel's own members: its uniforms are read back through the member
-    // walk on every dispatch, so `kernel.gain = ...` a moment before is what
-    // the dispatch sees. The kernel must outlive the executor.
+    // Reads the kernel's uniforms at every dispatch; the kernel must outlive
+    // the executor.
     explicit Executor(ComputeKernel& kernel, Plan::Options options = {});
 
-    // A bare graph, recorded on a ShaderBuilder: the uniforms are set by slot
-    // with setUniform. The graph is decoded here and not referenced again.
+    // Uniforms are set by slot with setUniform; the graph is not kept.
     explicit Executor(const ShaderGraph& graph, Plan::Options options = {});
 
     Executor(const Executor&) = delete;
@@ -80,37 +65,25 @@ public:
     constexpr const std::string& reason() const { return executionPlan.reason(); }
     constexpr const Plan& plan() const { return executionPlan; }
 
-    // The value of uniform `slot`, tightly packed as Uniform<T>::value is;
-    // bytes must be byteSize of the slot's type. For an executor built over a
-    // kernel, the member walk overwrites it at the next dispatch.
+    // Packed as Uniform<T>::value is; bytes must be the slot type's byteSize.
+    // Over a kernel, the member walk overwrites it at the next dispatch.
     bool setUniform(int slot, const void* data, int bytes);
 
-    // Runs the kernel over count threads (1D), a width x height grid (2D) or a
-    // width x height x depth volume (3D), rounded up to whole thread groups
-    // with the bounds guard masking the rest. False, and nothing run, when the
-    // plan is invalid, the kernel was written for another rank, or a slot the
-    // kernel reads or writes is unbound or bound as the wrong kind. An extent
-    // of zero or less runs nothing and is not an error.
+    // Extents in threads. False, and nothing run, only for an invalid plan, a
+    // kernel of another rank or a bad slot; an extent of zero runs nothing.
     bool dispatch(const Bindings& bindings, int count);
     bool dispatch(const Bindings& bindings, int width, int height);
     bool dispatch(const Bindings& bindings, int width, int height, int depth);
 
-    // ComputePass::dispatchIndirect for a 1D kernel: the thread group counts
-    // are the DispatchArguments at arguments[offsetInElements] - groups, not
-    // threads - and guardCount is the extent the bounds guard and gridCount()
-    // read. Groups in y and z repeat the x range, as on the GPU. Arguments
-    // that do not hold a whole DispatchArguments at the offset, or a count of
-    // zero on any axis, run nothing; like the direct forms, false means only
-    // an invalid plan, a kernel of another rank or a slot left unbound.
+    // Group counts, not threads, from the DispatchArguments at
+    // arguments[offsetInElements]; guardCount is the bounds guard's extent.
     bool dispatchIndirect(const Bindings& bindings,
                           std::span<const std::uint32_t> arguments,
                           int guardCount,
                           int offsetInElements = 0);
 
-    // The first half of each dispatch form above, on the calling thread: the
-    // bindings resolved and the kernel's uniforms read and copied into the
-    // result, once. A later setUniform, member change, prepare or dispatch on
-    // this executor leaves it as it was; nothing runs until dispatchGroups.
+    // Copies the bindings and uniforms; later changes to the executor leave
+    // the result as it was.
     PreparedDispatch prepareDispatch(const Bindings& bindings, int count);
     PreparedDispatch
         prepareDispatch(const Bindings& bindings, int width, int height);
@@ -122,14 +95,8 @@ public:
                                 int guardCount,
                                 int offsetInElements = 0);
 
-    // Runs thread groups [first, first + count) of a prepared dispatch in
-    // workspace, which must have been made from plan(). Only the part of the
-    // range inside [0, groupCount()) runs, so a caller can split groupCount()
-    // into equal shares and let the last run short. Any number of threads may
-    // call this at once on one PreparedDispatch, each with its own workspace;
-    // it is const, and allocates, locks and logs nothing. False, and nothing
-    // run, for a prepared dispatch that is not valid, or one prepared by
-    // another executor, or a workspace made from another plan.
+    // Runs groups [first, first + count), clamped to [0, groupCount()). Safe
+    // from many threads at once, each with its own workspace made from plan().
     bool dispatchGroups(const PreparedDispatch& prepared,
                         std::int64_t first,
                         std::int64_t count,

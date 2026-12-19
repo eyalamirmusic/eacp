@@ -72,8 +72,7 @@ void executorSplatGroupCounts(const Plan& plan, Workspace& workspace, Extents gr
     }
 }
 
-// A run of consecutive x groups in one (y, z) row: the first group's id and
-// thread origin, and how many of the plan's groups per batch are real.
+// Consecutive x groups in one (y, z) row.
 struct Batch
 {
     Extents group {};
@@ -81,7 +80,6 @@ struct Batch
     Word groups = 1;
 };
 
-// A lane's offset from the batch's origin along an axis.
 std::uint32_t executorBatchCoordinates(const Plan& plan, int axis)
 {
     return axis == 0 ? plan.batchX() : plan.localCoordinates(axis);
@@ -124,7 +122,6 @@ int executorAxes(DispatchRank rank)
     return 1;
 }
 
-// The lanes of the groups past a short last batch are real lanes of no group.
 void executorMaskMissingGroups(const Context& context, Word* mask, Word groups)
 {
     const auto& plan = context.plan;
@@ -270,9 +267,7 @@ void executorRunBatch(const Context& context, const Batch& batch, Extents extent
     runBlock(context, context.plan.rootBlock(), root, 0, nullptr);
 }
 
-// Groups [first, end) in order, x fastest, a batch of consecutive x groups at a
-// time; a batch never crosses into the next (y, z) row, and one cut short by
-// the row or the range masks off the groups it does not have.
+// Groups [first, end), x fastest; a batch never crosses a (y, z) row.
 void executorRunGroups(const Context& context,
                        Extents groups,
                        Extents extents,

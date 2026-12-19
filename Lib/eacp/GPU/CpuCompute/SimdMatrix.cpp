@@ -5,13 +5,6 @@
 #include <array>
 #include <cstdint>
 
-// SIMD-group fragments, held whole: one dense row-major 8x8 per SIMD group
-// rather than spread over its lanes as the D3D12/Vulkan fallback spreads it.
-// A fill takes only a value and a fragment leaves only through a store, so the
-// spreading is unobservable; the product is an 8x8 one per SIMD group, summed
-// in the fallback's order: the accumulator first, then k = 0 to 7. A packed
-// half or bf16 fragment is widened as it loads, so every fragment holds floats.
-
 namespace eacp::GPU::CpuCompute
 {
 namespace
@@ -57,11 +50,8 @@ SimdMatrixPatch
             context.lanes(context.plan.node(step.stride))[lane]};
 }
 
-// The one place a fragment's element is read out of memory, a word at a time
-// through readWord, which reads 0 past the end. A packed half or bf16 patch
-// counts in sixteen-bit elements, as the fallback's eacpReadHalf and
-// eacpReadBFloat16 walk do: the element is the word at element / 2, the half
-// its parity picks, widened through the same helper.
+// A packed half or bf16 element is the half of word element / 2 its parity
+// picks.
 template <typename ReadWord>
 Word simdMatrixLoadedElement(SimdMatrixElement kind, Word element, ReadWord readWord)
 {

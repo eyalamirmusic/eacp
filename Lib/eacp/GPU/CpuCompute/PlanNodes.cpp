@@ -9,8 +9,6 @@ namespace eacp::GPU::CpuCompute
 {
 namespace
 {
-// The CPU forms of the builtins (Codegen/BuiltinCalls.h), keyed by its enum;
-// names, argument counts and what kind of function each is come from there.
 struct MathMapping
 {
     Builtin builtin;
@@ -38,7 +36,6 @@ struct OpMapping
     Op op;
 };
 
-// The broadcast and the geometric builtins.
 constexpr auto builtinOps =
     Array<OpMapping, 15> {{Builtin::Pow, Op::Pow},
                           {Builtin::Atan2, Op::Atan2},
@@ -62,15 +59,12 @@ struct HelperMapping
     HelperFunction function;
 };
 
-// The helpers applied per component, at any float width.
 constexpr auto componentHelpers = Array<HelperMapping, 4> {
     {Builtin::Erf, HelperFunction::Erf},
     {Builtin::Erfc, HelperFunction::Erfc},
     {Builtin::SaturatingTanh, HelperFunction::SaturatingTanh},
     {Builtin::QuantizeToF16, HelperFunction::QuantizeToF16}};
 
-// The bit helpers, at any integer width: the value arguments are the result's
-// type, the rest (offset, count) a scalar UInt.
 struct BitHelperMapping
 {
     Builtin builtin;
@@ -113,7 +107,6 @@ constexpr auto bitHelpers =
                                  HelperFunction::InsertBits,
                                  2}};
 
-// The second argument type is read only when the helper takes two.
 struct HelperSignature
 {
     ValueType result;
@@ -143,7 +136,6 @@ struct PackedHelperMapping
     HelperSignature signature;
 };
 
-// The packed-data helpers, each with the one signature the shader defines.
 constexpr auto packedHelpers = Array<PackedHelperMapping, 22> {
     {Builtin::UnpackHalf2, HelperFunction::UnpackHalf2, unpackPairSignature},
     {Builtin::PackHalf2, HelperFunction::PackHalf2, packPairSignature},
@@ -182,7 +174,6 @@ constexpr const auto* findMapping(const Table& table, Builtin builtin)
     return static_cast<decltype(&table[0])>(nullptr);
 }
 
-// Every builtin of a form has its CPU form in the table that decodes it.
 template <typename Table>
 constexpr bool mapsEveryBuiltinOf(const Table& table, BuiltinForm form)
 {
@@ -200,7 +191,6 @@ static_assert(mapsEveryBuiltinOf(componentHelpers, BuiltinForm::ComponentHelper)
 static_assert(mapsEveryBuiltinOf(bitHelpers, BuiltinForm::BitHelper));
 static_assert(mapsEveryBuiltinOf(packedHelpers, BuiltinForm::PackedHelper));
 
-// Op::Leaf marks an operator the type family does not have.
 constexpr auto noBinaryOp = Op::Leaf;
 
 struct BinaryOperator
@@ -424,8 +414,6 @@ int getArgumentComponents(const ShaderGraph& graph, const Expr& expr, int which)
     return getFlatComponents(graph, argument.type, argument.structType);
 }
 
-// Refract's third argument is its scalar eta; every other argument is a float
-// vector of the first's width.
 bool hasGeometricWidths(const ShaderGraph& graph, const Expr& expr, Op op, int width)
 {
     for (auto which = 1; which < expr.args.size(); ++which)
@@ -478,7 +466,6 @@ bool isIndexType(ValueType type)
     return type == ValueType::Int || type == ValueType::UInt;
 }
 
-// Node::sub on an indexed read: 1 where the index is an Int.
 std::uint8_t signedIndexFlag(ValueType index)
 {
     return index == ValueType::Int ? 1 : 0;
@@ -518,11 +505,6 @@ bool PlanBuilder::resolveOverrideWords()
     return true;
 }
 
-// An f16 node is computed in float and rounded to the nearest half where
-// it lands, which for + - * / and sqrt is the correctly rounded half (a
-// float holds every such result of two halves to more than twice a half's
-// precision) and for the rest is HLSL's own rounding. A leaf - a literal,
-// a read of storage or of a variable - already holds a half.
 void PlanBuilder::markHalfRounding(int id)
 {
     auto& node = plan.nodes[id];
@@ -787,8 +769,6 @@ void PlanBuilder::decodeUniform(int id, Plan::Node&, const Expr& expr)
     plan.uniformLeaves.add({id, expr.index});
 }
 
-// A plain variable's read is its storage; a private array's element is
-// gathered by the lane's index.
 void PlanBuilder::decodeVarRead(int id, Plan::Node& node, const Expr& expr)
 {
     if (expr.index < 0 || expr.index >= graph.variables().size())
@@ -826,7 +806,6 @@ void PlanBuilder::decodeVarRead(int id, Plan::Node& node, const Expr& expr)
     node.sub = signedIndexFlag(getArgumentType(graph, expr, 0));
 }
 
-// A read of one named field of the struct, of that field's type.
 bool PlanBuilder::isFieldRead(int structId, const Expr& expr) const
 {
     if (structId < 0 || expr.member < 0 || !isField(structId, expr.member))
