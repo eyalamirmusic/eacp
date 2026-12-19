@@ -189,24 +189,39 @@ elseif (EMSCRIPTEN)
             Utils/MemoryMappedFile-Posix.cpp)
 
     foreach (eacp_core_web_library IN ITEMS
+            "${CMAKE_CURRENT_SOURCE_DIR}/App/Alert-Web.js"
+            "${CMAKE_CURRENT_SOURCE_DIR}/App/App-Web.js"
             "${CMAKE_CURRENT_SOURCE_DIR}/App/Clipboard-Web.js"
             "${CMAKE_CURRENT_SOURCE_DIR}/App/FilePicker-Web.js"
-            "${CMAKE_CURRENT_SOURCE_DIR}/App/ScreenAwake-Web.js")
+            "${CMAKE_CURRENT_SOURCE_DIR}/App/ScreenAwake-Web.js"
+            "${CMAKE_CURRENT_SOURCE_DIR}/Threads/EventLoop-Web.js"
+            "${CMAKE_CURRENT_SOURCE_DIR}/Threads/Timer-Web.js"
+            "${CMAKE_CURRENT_SOURCE_DIR}/Utils/Files-Web.js")
         target_link_options(eacp-core INTERFACE
                 "SHELL:--js-library \"${eacp_core_web_library}\"")
         set_property(TARGET eacp-core APPEND PROPERTY
                 INTERFACE_LINK_DEPENDS "${eacp_core_web_library}")
     endforeach ()
 
+    set(eacp_nested_pump_library
+            "${CMAKE_CURRENT_SOURCE_DIR}/Threads/NestedPump-Web.js")
     add_library(eacp-core-nested-pump OBJECT Threads/NestedPump-Web.cpp)
     target_link_libraries(eacp-core-nested-pump PUBLIC eacp-core)
-    target_link_options(eacp-core-nested-pump INTERFACE -sJSPI)
+    target_link_options(eacp-core-nested-pump INTERFACE -sJSPI
+            "SHELL:--js-library \"${eacp_nested_pump_library}\"")
+    set_property(TARGET eacp-core-nested-pump APPEND PROPERTY
+            INTERFACE_LINK_DEPENDS "${eacp_nested_pump_library}")
     set_default_target_setting(eacp-core-nested-pump)
 
+    set(eacp_web_threads_library
+            "${CMAKE_CURRENT_SOURCE_DIR}/Threads/WebThreadMode-Threads-Web.js")
     add_library(eacp-web-threads OBJECT Threads/WebThreadMode-Threads-Web.cpp)
     target_link_libraries(eacp-web-threads PUBLIC eacp-core)
     target_link_options(eacp-web-threads INTERFACE -pthread
-            -sPTHREAD_POOL_SIZE=${EACP_WEB_PTHREAD_POOL_SIZE})
+            -sPTHREAD_POOL_SIZE=${EACP_WEB_PTHREAD_POOL_SIZE}
+            "SHELL:--js-library \"${eacp_web_threads_library}\"")
+    set_property(TARGET eacp-web-threads APPEND PROPERTY
+            INTERFACE_LINK_DEPENDS "${eacp_web_threads_library}")
 
     target_compile_definitions(eacp-web-threads INTERFACE
             EACP_WEB_PTHREAD_POOL_SIZE=${EACP_WEB_PTHREAD_POOL_SIZE})
