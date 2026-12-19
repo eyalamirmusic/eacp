@@ -2348,6 +2348,18 @@ skybox.prepare({.sampleCount = 1, .cullMode = CullMode::Back,
                 .frontFace = Winding::Clockwise});
 ```
 
+**Stencil is `stencil` plus a face each way.** `stencil` says the attachment
+carries a stencil plane (`setStencil(true)` on the view, or
+`TextureDescriptor::stencil`), and like `depth` it must match the pass: every
+pipeline drawing into a stencilled attachment sets it, even one that only tests
+depth. It does not turn the depth test on. `stencilFront` and `stencilBack` are
+separate so a two-sided depth-fail shadow volume increments on one and
+decrements on the other in a single pass; `IncrementWrap`/`DecrementWrap` keep
+that count modular past 255. A face left at its defaults always passes and
+writes nothing, which is what the shading pass after the volumes wants. The
+comparison is against `RenderPass::setStencilReference`, and
+`stencilReadMask`/`stencilWriteMask` are one pair for both faces.
+
 Culling is pipeline state on D3D12 and encoder state on Metal. eacp hides that:
 `RenderPass::setPipeline` applies both the mode and the winding on every bind, so
 a pass that draws a culled mesh and then a full-screen quad gets the same picture
