@@ -11,22 +11,12 @@ namespace eacp::IPC
 {
 namespace
 {
-// A dial retries this often while nobody serves the name; the wait between
-// attempts ends the moment the Messenger is destroyed.
 constexpr auto dialRetry = Time::MS {25};
-
-// The destructor interrupts the acceptor, so this only bounds a wake-up a
-// platform loses.
 constexpr auto acceptSlice = Time::MS {200};
 constexpr auto interruptRetry = Time::MS {5};
 
-// A frame is a 32-bit little-endian byte count, then that many bytes. The
-// prefix is what frees payloads to carry anything - newlines, NULs, whole
-// files.
+// Little-endian 32-bit payload length.
 constexpr auto headerSize = 4;
-
-// Refuses lengths no honest peer would send, so a framing bug surfaces as
-// an error instead of a gigabyte allocation.
 constexpr auto maxMessageSize = 1 << 30;
 
 Array<char, headerSize> encodeHeader(int size)
@@ -50,8 +40,7 @@ std::uint32_t decodeLength(const std::string& header)
     return size;
 }
 
-// Fills result with exactly count bytes, sized once and written in place;
-// false means the stream ended first, leaving what did arrive in result.
+// False when the stream ended first; result keeps what arrived.
 bool receiveExactly(Channel& channel, int count, std::string& result)
 {
     result.resize((std::size_t) count);
@@ -73,8 +62,7 @@ bool receiveExactly(Channel& channel, int count, std::string& result)
     return true;
 }
 
-// One whole message, or nullopt when the stream ended cleanly between
-// frames. A stream that ends mid-frame throws, like any other broken read.
+// nullopt when the stream ended between frames; throws when it ended inside one.
 std::optional<std::string> receiveFrame(Channel& channel)
 {
     auto header = std::string {};
@@ -101,11 +89,6 @@ std::optional<std::string> receiveFrame(Channel& channel)
 }
 } // namespace
 
-// Shared with every delivery queued onto the main thread: a delivery that
-// fires after the Messenger died still finds the stop flag (and backs off)
-// instead of dangling. The mutex guards the channel's existence for
-// senders; the reader uses it without locking, which the Channel's
-// one-sender-one-receiver contract allows.
 struct Messenger::Impl
 {
     std::string name;
@@ -157,9 +140,6 @@ Messenger::~Messenger()
 {
     impl->requestStop();
 
-    // Interrupt until the reader acknowledges: on POSIX the first pass
-    // wakes it for good; on Windows a cancel only reaches a read already
-    // in flight, so keep knocking (see Channel::interrupt).
     while (impl->worker.isJoinable() && !impl->workerDone)
     {
         {
@@ -203,15 +183,12 @@ void Messenger::send(const std::string& message)
 
     try
     {
-        // Header and payload go out as two writes so framing never copies
-        // the payload - the mutex keeps them adjacent on the stream.
         auto header = encodeHeader((int) message.size());
         impl->channel->send({header.data(), (std::size_t) headerSize});
         impl->channel->send(message);
     }
     catch (const Error&)
     {
-        // The reader is about to hear the same news and report it.
     }
 }
 
@@ -270,8 +247,6 @@ void Messenger::readUntilGone()
         {
             auto message = receiveFrame(*impl->channel);
 
-            // An interrupted read surfaces as end of stream; the flag is
-            // what tells a teardown apart from the peer leaving.
             if (impl->stop)
                 return;
 
@@ -284,8 +259,6 @@ void Messenger::readUntilGone()
     }
     catch (const Error&)
     {
-        // A broken stream ends the conversation the same way a clean
-        // close does.
     }
 
     if (impl->stop)
@@ -309,8 +282,6 @@ void Messenger::notifyMain(Callback callback)
         });
 }
 
-// sessions is touched only on the main thread - the adoption closures run
-// there, and so does the destructor - so it needs no lock.
 struct MessageServer::Impl
 {
     std::optional<ChannelServer> server;
@@ -320,8 +291,6 @@ struct MessageServer::Impl
     std::atomic<bool> stop = false;
     Threads::Thread acceptor {{.name = "IPC Acceptor"}};
 
-    // A session queues its onDisconnected before it reports finished, and
-    // ~Messenger drops an undelivered one - so the reap waits behind it.
     void reapFinishedSessionsLater(const std::shared_ptr<Impl>& self)
     {
         sessions.eraseIf(
@@ -353,9 +322,6 @@ MessageServer::~MessageServer()
 
     impl->acceptor.join();
 
-    // The sessions die here, on the main thread, not whenever the last
-    // queued delivery lets go of impl: each Messenger destructor is what
-    // guarantees its callbacks never fire again.
     impl->sessions.clear();
     impl->ending.clear();
 }
@@ -378,12 +344,6 @@ void MessageServer::acceptLoop()
         if (!accepted)
             continue;
 
-        // The session reads from birth, on this thread's say-so: adoption
-        // must not wait for a main-thread tick, because the main thread
-        // may itself be blocked in a send() this reader has to drain (a
-        // same-process peer greeting us with more than a socket buffer).
-        // The wiring closure is queued BEFORE reading begins, so anything
-        // the session hears lands behind it - onClient always runs first.
         auto* session = new Messenger(std::move(*accepted));
 
         Threads::callAsync(
@@ -392,7 +352,7 @@ void MessageServer::acceptLoop()
                 auto owned = OwningPointer<Messenger> {session};
 
                 if (impl->stop)
-                    return; // owned reaps the never-delivered session
+                    return;
 
                 impl->reapFinishedSessionsLater(impl);
 

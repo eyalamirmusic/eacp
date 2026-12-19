@@ -19,17 +19,12 @@ std::string foldedNonEmpty(std::string_view name)
 }
 } // namespace
 
-// The endpoint lives in Impl so its destructor is the single place a stream
-// gets torn down: ~Channel, move-assignment and close() all funnel here.
 struct Channel::Impl
 {
     ~Impl() { detail::channelClose(channel); }
 
     detail::NativeChannel channel = detail::invalidChannel;
-
-    // Bytes already pulled off the stream but not yet handed back - the
-    // overshoot from a receiveUntil() read. Drained before touching the wire.
-    std::string buffered;
+    std::string bufferedPastDelimiter;
 };
 
 Channel::Channel() = default;
@@ -103,10 +98,11 @@ std::string Channel::receiveUntil(char delimiter)
 
     while (true)
     {
-        if (auto at = impl->buffered.find(delimiter); at != std::string::npos)
+        if (auto at = impl->bufferedPastDelimiter.find(delimiter);
+            at != std::string::npos)
         {
-            auto line = impl->buffered.substr(0, at);
-            impl->buffered.erase(0, at + 1);
+            auto line = impl->bufferedPastDelimiter.substr(0, at);
+            impl->bufferedPastDelimiter.erase(0, at + 1);
             return line;
         }
 
@@ -117,7 +113,7 @@ std::string Channel::receiveUntil(char delimiter)
         if (received == 0)
             throw Error("peer closed the channel before the delimiter arrived");
 
-        impl->buffered.append(chunk, (std::size_t) received);
+        impl->bufferedPastDelimiter.append(chunk, (std::size_t) received);
     }
 }
 
@@ -143,22 +139,17 @@ int Channel::receive(char* buffer, int maxBytes)
     if (!isOpen())
         throw Error("receive() on a closed channel");
 
-    if (!impl->buffered.empty())
+    if (!impl->bufferedPastDelimiter.empty())
     {
-        auto take = std::min(maxBytes, (int) impl->buffered.size());
-        std::memcpy(buffer, impl->buffered.data(), (std::size_t) take);
-        impl->buffered.erase(0, (std::size_t) take);
+        auto take = std::min(maxBytes, (int) impl->bufferedPastDelimiter.size());
+        std::memcpy(buffer, impl->bufferedPastDelimiter.data(), (std::size_t) take);
+        impl->bufferedPastDelimiter.erase(0, (std::size_t) take);
         return take;
     }
 
     return detail::channelReceive(impl->channel, buffer, maxBytes);
 }
 
-// The guard is what makes "one server per name" true: it is taken before
-// binding and held until the endpoint is retired, so at any moment at most
-// one process may be sweeping and planting the endpoint. A crashed server's
-// lock died with it, which is exactly what lets a successor reclaim the
-// name without asking anyone.
 struct ChannelServer::Impl
 {
     ~Impl()

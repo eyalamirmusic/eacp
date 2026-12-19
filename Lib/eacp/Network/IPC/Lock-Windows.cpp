@@ -14,11 +14,6 @@ namespace
 
 NativeFile lockFileOpen(const FilePath& path)
 {
-    // Sharing both ways is what lets a second holder open the file at all:
-    // contention has to surface from LockFileEx, not as a sharing violation
-    // here, or losing the race would throw instead of returning false. The
-    // null security attributes leave the handle uninheritable, matching what
-    // O_CLOEXEC buys on POSIX.
     auto handle = ::CreateFileW(path.wide().c_str(),
                                 GENERIC_READ | GENERIC_WRITE,
                                 FILE_SHARE_READ | FILE_SHARE_WRITE,

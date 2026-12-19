@@ -24,11 +24,6 @@ namespace
     throw Error(context + ": " + std::strerror(errno));
 }
 
-// FD_CLOEXEC is load-bearing, as it is for the lock: a child inheriting the
-// descriptor would keep the stream (or the listening endpoint) alive after
-// its parent died, and eacp spawns children. SO_NOSIGPIPE turns a macOS
-// send-to-dead-peer into an error return instead of a process-killing
-// signal; Linux spells the same thing MSG_NOSIGNAL on each send.
 void configureDescriptor(int fd)
 {
     ::fcntl(fd, F_SETFD, FD_CLOEXEC);
@@ -38,10 +33,6 @@ void configureDescriptor(int fd)
     ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
 #endif
 
-    // The default AF_UNIX buffers (8KB on macOS) chop a multi-megabyte
-    // message into hundreds of send/recv round trips, a context switch
-    // each; a wider window moves it in a handful. Best effort - the
-    // kernel clamps what it won't grant.
     auto bufferSize = 1 << 20;
     ::setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &bufferSize, sizeof(bufferSize));
     ::setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &bufferSize, sizeof(bufferSize));
@@ -56,9 +47,6 @@ int sendFlags()
 #endif
 }
 
-// Resolves (and when asked, creates) the directory the endpoints live in,
-// refusing one this user does not own: a socket in a directory someone else
-// controls is a connection someone else can intercept.
 FilePath channelDirectory(bool create)
 {
     auto root = channelRoot();
@@ -79,7 +67,6 @@ FilePath channelDirectory(bool create)
 
     if (::lstat(root.c_str(), &info) != 0)
     {
-        // Nothing there yet reads as "no server" on the connect side.
         if (errno == ENOENT && !create)
             return root;
 
@@ -130,8 +117,6 @@ NativeChannel channelTryConnect(const std::string& safeName)
     if (::connect(fd.get(), (sockaddr*) &address, sizeof(address)) == 0)
         return fd.release();
 
-    // Nobody serving yet: no endpoint, or a bound-but-dead one. The portable
-    // retry loop owns what happens next.
     if (errno == ENOENT || errno == ECONNREFUSED)
         return invalidChannel;
 
@@ -147,9 +132,6 @@ NativeChannel channelBind(const std::string& safeName)
         fail("cannot create a socket");
 
     configureDescriptor(fd.get());
-
-    // A leftover endpoint here is always a corpse: the caller holds the
-    // server lock, so no live server owns this name.
     ::unlink(path.c_str());
 
     auto address = toAddress(path);
@@ -216,10 +198,11 @@ NativeChannel channelAccept(NativeChannel& listener,
         auto tv = timeval {};
         tv.tv_sec = (time_t) (timeout.count / 1000);
         tv.tv_usec = (suseconds_t) ((timeout.count % 1000) * 1000);
-        auto* deadline = timeout.count > 0 ? &tv : nullptr; // null = forever
+        auto* deadlineOrForever = timeout.count > 0 ? &tv : nullptr;
 
         auto highest = wakeFd > fd ? wakeFd : fd;
-        auto ready = ::select(highest + 1, &readable, nullptr, nullptr, deadline);
+        auto ready =
+            ::select(highest + 1, &readable, nullptr, nullptr, deadlineOrForever);
 
         if (ready == 0)
             return invalidChannel;
@@ -227,7 +210,7 @@ NativeChannel channelAccept(NativeChannel& listener,
         if (ready < 0)
         {
             if (errno == EINTR)
-                continue; // restarts the full wait; signals here are rare
+                continue;
 
             fail("cannot wait for a channel client");
         }
@@ -272,8 +255,6 @@ int channelReceive(NativeChannel channel, char* buffer, int length)
 
 void channelCancel(NativeChannel channel) noexcept
 {
-    // Permanent by design: every blocked and future recv on this socket
-    // returns 0, so a teardown can never lose the race with its reader.
     if (channel != invalidChannel)
         ::shutdown((int) channel, SHUT_RDWR);
 }
@@ -291,10 +272,6 @@ void channelServerClose(NativeChannel listener, const std::string& safeName) noe
 
     ::close((int) listener);
 
-    // Retiring the file makes the next connect() fail fast with "nobody
-    // here" instead of a dangling refusal. Still under the server lock, so
-    // no successor can be mid-bind. Swallows everything: destructors land
-    // here.
     try
     {
         ::unlink(endpointPath(safeName, false).c_str());
