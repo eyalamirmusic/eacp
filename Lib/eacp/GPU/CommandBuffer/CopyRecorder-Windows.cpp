@@ -83,17 +83,11 @@ bool isWholeLevel(const Texture& texture, int level, int x, int y, int w, int h)
            && h == levelHeight(texture, level);
 }
 
-// A plain texture rests in PIXEL_SHADER_RESOURCE and every later use moves it
-// from wherever the tracking says, so a copy hands it back there. A source keeps
-// COPY_SOURCE beside it until it is next written (see transitionTextureForUse).
 void restAfterCopy(ID3D12GraphicsCommandList* list, D3D12TextureData& data)
 {
     transitionTextureForUse(list, data, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 }
 
-// CopyTextureRegion wants a footprint's rows on the 256-byte grid and its
-// offset on the 512-byte one; eacp asks only for the texel grid. Where the two
-// disagree the rows go through a scratch buffer laid out the way D3D12 wants.
 bool isFootprintAligned(const BufferTextureCopyPlan& plan)
 {
     return plan.bytesPerRow % D3D12_TEXTURE_DATA_PITCH_ALIGNMENT == 0
@@ -194,7 +188,6 @@ void recordCopy(void* recording, const TextureCopyPlan& plan)
                            plan.sourceZ,
                            plan.depth);
 
-    // One subresource per slice; a volume's images are the box's depth.
     for (auto slice = 0; slice < plan.sliceCount; ++slice)
     {
         const auto from =
@@ -396,10 +389,6 @@ int mipKernelKind(const Texture& texture)
 }
 } // namespace
 
-// A dispatch per level, reading the level above through its UAV and writing
-// this one through its own, with a UAV barrier between levels so each reads
-// what the last wrote. The whole resource is in UNORDERED_ACCESS for it and
-// goes back to PIXEL_SHADER_RESOURCE after, as a copy leaves it.
 void recordMipGeneration(void* recording, const Texture& texture)
 {
     auto* commands = static_cast<CommandContext*>(recording);

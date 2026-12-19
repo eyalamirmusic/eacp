@@ -8,18 +8,10 @@
 
 #include <cstring>
 
-// Windows/D3D12 backend. Owns one CommandContext recording for its lifetime:
-// passes record onto its list, commit() executes it on the direct queue, and
-// an uncommitted recording is discarded on destruction. The fence wait inside
-// Buffer::read serialises behind the committed work, so a read after commit
-// sees the kernel's output.
-
 namespace eacp::GPU
 {
 namespace
 {
-// The pattern a fill copies from, repeated until the range is covered - so a
-// large fill borrows this much of the recording's upload arena and no more.
 constexpr std::size_t fillPatternBytes = 64 * 1024;
 } // namespace
 
@@ -41,12 +33,6 @@ struct CommandBuffer::Native
             context.discard(commands);
     }
 
-    // Publishes the recording as the one a CPU upload may record onto, for as
-    // long as this command buffer is the thing recording - the same courtesy
-    // Frame extends, and for the same reason. A buffer filled between here and
-    // commit() puts its copy on this list instead of acquiring and submitting
-    // one of its own, so a batch that uploads seven buffers before dispatching
-    // them is one submission rather than eight.
     void open(CommandContext* commandsToUse)
     {
         commands = commandsToUse;
@@ -55,8 +41,6 @@ struct CommandBuffer::Native
             context.setOpenRecording(commands);
     }
 
-    // Withdrawn before anything is submitted, so an upload can never be handed
-    // a list that has already been closed.
     void close()
     {
         if (commands != nullptr && context.getOpenRecording() == commands)
@@ -65,9 +49,6 @@ struct CommandBuffer::Native
 
     bool canSubmit() const { return commands != nullptr && !committed; }
 
-    // Everything a submission needs recorded on it, in the order it needs it.
-    // The fence value is kept, which is what scopes wait() and isComplete() to
-    // this submission rather than to the newest one on the queue.
     void endAndSubmit()
     {
         committed = true;
@@ -101,9 +82,6 @@ ComputePass CommandBuffer::beginCompute(std::string_view label, DispatchOrder or
 
     auto* list = impl->commands->list.get();
 
-    // The root signature and heaps are fixed for every compute pipeline, so
-    // binding them here frees the pass from caring about setPipeline/set*
-    // ordering.
     bindComputeRootState(impl->context, list);
 
     auto* encoder = new D3D12ComputeEncoder {impl->commands};
@@ -134,8 +112,6 @@ void CommandBuffer::fill(const BufferRange& range, std::uint8_t value)
 
     auto* data = static_cast<D3D12BufferData*>(range.buffer->nativeBuffer());
 
-    // An upload-heap buffer holds bytes only the CPU ever writes, and may not
-    // leave GENERIC_READ to be copied into.
     if (data == nullptr || data->resource == nullptr || data->uploadHeap)
         return;
 
@@ -179,21 +155,12 @@ void CommandBuffer::submit()
 
 void CommandBuffer::commit()
 {
-    // Waits, because Metal's commit does ([buffer waitUntilCompleted]) and one
-    // contract has to hold on both backends. Without it they disagree on what a
-    // returned commit() means: code that commits and then reads its results
-    // through anything but Buffer::read - which waits on its own fence - would
-    // race here and not there, and a benchmark timing commit() would measure
-    // the CPU-side record on this backend and the finished work on that one.
-    // submit() and commitAsync() are how a caller opts out of the wait.
     submit();
     wait();
 }
 
 Threads::Async<void> CommandBuffer::commitAsync()
 {
-    // The submission is the part that belongs to this thread; the completion
-    // handler below hops to the message thread on its own and asserts nothing.
     impl->device->assertOwningThread();
 
     auto promise = Threads::AsyncPromise<void> {};
@@ -204,10 +171,6 @@ Threads::Async<void> CommandBuffer::commitAsync()
         return promise.get();
     }
 
-    // The context's submit already returns without waiting here - what the
-    // fence adds is the moment to say so. The callback holds the promise's own
-    // shared state and nothing of this object, so a CommandBuffer destroyed
-    // while the poll is outstanding leaves nothing dangling.
     impl->endAndSubmit();
 
     impl->context.notifyWhenCompleted(impl->completionValue,
@@ -229,11 +192,6 @@ bool CommandBuffer::isComplete() const
     return impl->committed && impl->context.hasCompleted(impl->completionValue);
 }
 
-// The wait is scoped to this submission; the copy after it is not, the queue
-// being in order, so a readback recorded now still runs behind whatever was
-// submitted in between. That costs a pipelined loop here what it saves on
-// Metal, and is the price of a default-heap buffer having no CPU mapping to
-// memcpy out of.
 void CommandBuffer::read(const Buffer& buffer,
                          void* dst,
                          std::int64_t bytes,

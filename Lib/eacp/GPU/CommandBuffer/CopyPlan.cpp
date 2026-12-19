@@ -16,7 +16,6 @@ bool hasLevelAndSlice(const Texture& texture, int level, int slice)
            && slice < textureSlices(texture);
 }
 
-// A depth of 0 runs to the edge, which is 1 on anything flat.
 bool isFlat(const TextureOrigin& origin, const TextureExtent& size)
 {
     return origin.z == 0 && (size.depth == 1 || size.depth == 0);

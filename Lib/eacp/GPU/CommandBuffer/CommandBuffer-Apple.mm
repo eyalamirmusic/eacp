@@ -26,9 +26,6 @@ struct CommandBuffer::Native
         }
     }
 
-    // The buffer to submit, or nil once something already submitted it. Both
-    // commit paths go through here, so the second call on one buffer is the
-    // no-op the header promises rather than a Metal assertion.
     id<MTLCommandBuffer> takeForCommit()
     {
         auto buffer = (id<MTLCommandBuffer>) commandBuffer.get();
@@ -41,8 +38,6 @@ struct CommandBuffer::Native
         return buffer;
     }
 
-    // The buffer whose completion wait() and isComplete() ask about, the Ptr
-    // above outliving the commit that handed it to the queue.
     id<MTLCommandBuffer> submitted() const
     {
         return committed ? (id<MTLCommandBuffer>) commandBuffer.get() : nil;
@@ -119,7 +114,6 @@ void CommandBuffer::submit()
 
     if (auto buffer = impl->takeForCommit())
     {
-        // Before the commit: a committed buffer may finish at any moment.
         impl->timer.endRecording((__bridge void*) buffer);
 
         [buffer commit];
@@ -136,8 +130,6 @@ void CommandBuffer::wait()
 {
     impl->device->assertOwningThread();
 
-    // waitUntilCompleted on a buffer that already finished returns at once, so
-    // a wait after the work has landed costs nothing.
     if (auto buffer = impl->submitted())
         [buffer waitUntilCompleted];
 }
@@ -178,8 +170,6 @@ void CommandBuffer::read(const Buffer& buffer,
 
 Threads::Async<void> CommandBuffer::commitAsync()
 {
-    // The submission is the part that belongs to this thread; the completion
-    // handler below hops to the message thread on its own and asserts nothing.
     impl->device->assertOwningThread();
 
     auto promise = Threads::AsyncPromise<void> {};
@@ -193,8 +183,6 @@ Threads::Async<void> CommandBuffer::commitAsync()
 
     impl->timer.endRecording((__bridge void*) buffer);
 
-    // The completion handler runs on a Metal-owned thread, and an Async settles
-    // on the main thread only — callAsync is the hop between the two.
     [buffer addCompletedHandler:^(id<MTLCommandBuffer>) {
         Threads::callAsync([promise] { promise.resolve(); });
     }];
