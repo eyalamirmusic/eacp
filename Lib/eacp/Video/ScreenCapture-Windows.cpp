@@ -22,13 +22,6 @@
 #include <chrono>
 #include <cstdint>
 
-// The Screen tier on Windows: Windows.Graphics.Capture taps the compositor's
-// live composite of the view's host window (2D, GPU and WebView together) and
-// hands it over as D3D11 textures, which are read back through a staging
-// surface and fed to the shared Media Foundation encoder. Real-time, and --
-// unlike ScreenCaptureKit -- with no permission gate: CreateForWindow captures
-// the app's own window without the system picker.
-
 namespace eacp::Video
 {
 namespace
@@ -39,8 +32,6 @@ namespace direct3d = winrt::Windows::Graphics::DirectX::Direct3D11;
 
 using Microsoft::WRL::ComPtr;
 
-// Deep enough to absorb a slow encoder without the compositor dropping the
-// window's frames, shallow enough that a stale one is never far behind.
 constexpr auto framePoolBuffers = 2;
 
 constexpr auto capturePixelFormat =
@@ -51,8 +42,7 @@ int roundDownToEvenPixels(std::int32_t value)
     return static_cast<int>(value) & ~1;
 }
 
-// Direct3D11CaptureFrame::SystemRelativeTime is QPC time in 100ns ticks, so
-// the recorder's origin is read off the same clock.
+// QPC time in 100-nanosecond ticks.
 double qpcSeconds()
 {
     auto frequency = LARGE_INTEGER {};
@@ -69,10 +59,6 @@ double frameSeconds(const capture::Direct3D11CaptureFrame& frame)
     return std::chrono::duration<double>(frame.SystemRelativeTime()).count();
 }
 
-// WGC is a WinRT API, and the thread it is started from has to be in an
-// apartment. The GUI thread usually already is -- a matching re-init is a
-// no-op, and a conflicting one (MTA) throws and is equally fine to capture
-// from, so both outcomes carry on.
 void ensureWinRtApartment()
 {
     try
@@ -139,9 +125,6 @@ struct WindowsScreenCapture final : ScreenCapture
             return false;
         }
 
-        // The compositor hands back physical pixels, so the window's own size is
-        // the recording size -- RecordingOptions::scale has nothing to resample
-        // here and is ignored, unlike the off-screen tiers that render at it.
         poolSize = item.Size();
         width = roundDownToEvenPixels(poolSize.Width);
         height = roundDownToEvenPixels(poolSize.Height);
@@ -166,9 +149,6 @@ struct WindowsScreenCapture final : ScreenCapture
             return false;
         }
 
-        // The recorder's timeline starts here, so the QPC stamps the compositor
-        // hands back are rebased onto it -- which is what puts them on the same
-        // zero as the audio the app pushes.
         timelineStart = qpcSeconds();
         frameInterval = options.fps > 0 ? 1.0 / options.fps : 0.0;
         nextCapture = 0.0;
@@ -195,9 +175,8 @@ struct WindowsScreenCapture final : ScreenCapture
             active = false;
         }
 
-        // Revoking waits for a handler that is already running, so the flag has
-        // to be clear before this -- and the mutex released, or the handler
-        // waiting on it and the revoke waiting on the handler would deadlock.
+        // Clear the flag and release the mutex first: revoking waits for a
+        // running handler.
         closeCapture();
 
         if (encoder == nullptr)
@@ -224,9 +203,6 @@ struct WindowsScreenCapture final : ScreenCapture
 
     bool createCaptureDevice()
     {
-        // The capture runs on its own device rather than the compositor's: that
-        // one is rebuilt from under its holders on device loss (see
-        // DComp-Windows.h), which would take the frame pool with it.
         auto create = [this](D3D_DRIVER_TYPE driver)
         {
             return D3D11CreateDevice(nullptr,
@@ -245,8 +221,7 @@ struct WindowsScreenCapture final : ScreenCapture
             && FAILED(create(D3D_DRIVER_TYPE_WARP)))
             return false;
 
-        // Frames arrive on a thread pool while start() and stop() run on the
-        // main thread, so the immediate context has to serialise itself.
+        // Frames arrive on a thread pool, start() and stop() on the main thread.
         ComPtr<ID3D11Multithread> multithread;
         if (SUCCEEDED(context.As(&multithread)))
             multithread->SetMultithreadProtected(TRUE);
@@ -264,10 +239,6 @@ struct WindowsScreenCapture final : ScreenCapture
         return device != nullptr;
     }
 
-    // Both are newer than the API itself and throw where the OS does not have
-    // them: the cursor stays out of the file from Windows 10 2004, and the
-    // yellow capture border goes away on Windows 11 -- older builds record with
-    // it, which is cosmetic and not worth failing the recording over.
     void applySessionOptions()
     {
         try
@@ -303,9 +274,6 @@ struct WindowsScreenCapture final : ScreenCapture
         }
     }
 
-    // Holds the target frame rate against a compositor presenting faster:
-    // returns true only when the next scheduled slot is due, advancing on an
-    // ideal grid so it does not drift.
     bool paceAllows(double time)
     {
         if (frameInterval <= 0.0)
@@ -336,8 +304,6 @@ struct WindowsScreenCapture final : ScreenCapture
 
         auto contentSize = frame.ContentSize();
 
-        // A frame stamped fractionally before the timeline opened belongs at
-        // its start, not at a negative time the writer would refuse.
         auto pts = std::max(0.0, frameSeconds(frame) - timelineStart);
 
         if (paceAllows(pts))
@@ -345,8 +311,6 @@ struct WindowsScreenCapture final : ScreenCapture
 
         frame.Close();
 
-        // The window was resized: the pool follows it, while the file keeps the
-        // size it was opened with and the encoder crops or pads into it.
         if (contentSize.Width != poolSize.Width
             || contentSize.Height != poolSize.Height)
         {
@@ -381,8 +345,6 @@ struct WindowsScreenCapture final : ScreenCapture
         if (FAILED(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped)))
             return;
 
-        // The pool's texture can be larger than the window currently draws to,
-        // so the content size is what carries real pixels.
         encoder->appendBGRA(static_cast<const std::uint8_t*>(mapped.pData),
                             std::min(contentSize.Width,
                                      static_cast<std::int32_t>(description.Width)),
@@ -394,9 +356,6 @@ struct WindowsScreenCapture final : ScreenCapture
         context->Unmap(staging.Get(), 0);
     }
 
-    // The CPU-readable twin of the pool's texture. Rebuilt whenever the window
-    // resizes; the zero-copy path (a DXGI-backed MF sample) would drop it, but
-    // that needs the sink writer bound to this device and an NV12 input type.
     bool ensureStaging(const D3D11_TEXTURE2D_DESC& source)
     {
         if (staging != nullptr && stagingWidth == source.Width
@@ -437,8 +396,7 @@ struct WindowsScreenCapture final : ScreenCapture
 
     WindowsEncoder* encoder = nullptr;
 
-    // Held for the whole of a frame's handling, so stop() knows no frame is in
-    // flight once it has the lock.
+    // Held while a frame is handled.
     Threads::Mutex frameMutex;
     bool active = false;
 
@@ -450,9 +408,6 @@ struct WindowsScreenCapture final : ScreenCapture
 };
 } // namespace
 
-// Windows.Graphics.Capture needs no user consent to capture the app's own
-// window -- the picker exists for capturing somebody else's -- so there is
-// nothing to ask for and nothing that can refuse.
 bool hasScreenCapturePermission()
 {
     return true;

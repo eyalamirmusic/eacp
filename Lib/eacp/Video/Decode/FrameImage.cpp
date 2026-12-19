@@ -8,8 +8,6 @@ using Graphics::Color;
 
 namespace
 {
-// The same arithmetic the NV12 shader runs, from the same constants, so a frame
-// looks identical whether it went to the screen or through toImage.
 Color yuvToColor(const YuvTransform& transform,
                  std::uint8_t luma,
                  std::uint8_t cb,
@@ -42,8 +40,6 @@ Graphics::Image nv12ToImage(const VideoFrame& frame)
     for (auto y = 0; y < frame.height(); ++y)
     {
         const auto* lumaRow = luma + y * stride;
-
-        // One chroma row and one chroma pair per two pixels each way.
         const auto* chromaRow = chroma + (y / 2) * stride;
 
         for (auto x = 0; x < frame.width(); ++x)

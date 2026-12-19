@@ -16,9 +16,6 @@ namespace eacp::Video
 {
 namespace
 {
-// Saturated primaries and secondaries, plus black and white. Eight colours far
-// enough apart in RGB that H.264's chroma subsampling and quantisation cannot
-// turn one into another.
 constexpr Graphics::Color clipPalette[] = {{1.0f, 0.0f, 0.0f},
                                            {0.0f, 1.0f, 0.0f},
                                            {0.0f, 0.0f, 1.0f},
@@ -30,17 +27,11 @@ constexpr Graphics::Color clipPalette[] = {{1.0f, 0.0f, 0.0f},
 
 constexpr auto paletteSize = (int) (sizeof(clipPalette) / sizeof(clipPalette[0]));
 
-// H.264 wants even dimensions; an odd one either fails to encode or is silently
-// rounded, and a silently rounded size would then disagree with the decoded
-// frames a test compares against.
 int toEven(int value)
 {
     return std::max(2, value - (value % 2));
 }
 
-// The pale bar sweeping across the middle third, which gives the clip motion to
-// decode. Confined to the middle band vertically so the corners stay flat
-// palette colour for a test to sample.
 void drawSweep(Graphics::Image& image, int index, int frameCount)
 {
     auto width = image.width();
@@ -56,14 +47,10 @@ void drawSweep(Graphics::Image& image, int index, int frameCount)
         for (auto x = barX; x < barX + barWidth; ++x)
             image.set(x, y, Graphics::Color::gray(0.85f));
 }
-// A steady tone rather than anything clever: the picture already identifies
-// itself frame by frame, so all the audio has to prove is that it is there,
-// the right length, and lined up with the video it was written beside.
 constexpr auto toneFrequency = 440.0;
 constexpr auto toneAmplitude = 0.25f;
 constexpr auto twoPi = 6.283185307179586;
 
-// The tone one video frame at a time, planar, continuing from `startFrame`.
 class ToneBlock
 {
 public:
@@ -102,8 +89,6 @@ private:
     int capacity = 0;
 };
 
-// A suffix no concurrent writer will pick, so two processes building the same
-// cached clip never share a temporary.
 std::string uniqueSuffix()
 {
     auto device = std::random_device {};
@@ -129,9 +114,9 @@ bool writeSyntheticClip(const FilePath& path, const SyntheticClipOptions& option
     auto fps = std::max(1, options.fps);
     auto frameCount = syntheticFrameCount(options);
 
-    // Roughly 0.1 bits per pixel per second, which is generous for flat colour
-    // and keeps the encoder from inventing its own answer.
-    auto bitrate = options.bitrate > 0 ? options.bitrate : width * height * fps / 10;
+    constexpr auto pixelsPerBit = 10;
+    auto defaultBitrate = width * height * fps / pixelsPerBit;
+    auto bitrate = options.bitrate > 0 ? options.bitrate : defaultBitrate;
 
     auto spec = EncoderSpec {};
     spec.video.width = width;
@@ -147,9 +132,6 @@ bool writeSyntheticClip(const FilePath& path, const SyntheticClipOptions& option
 
     auto image = Graphics::Image {width, height};
 
-    // Frame boundaries are resolved against the whole recording rather than a
-    // fixed block size, so a rate the frame rate does not divide evenly still
-    // produces exactly as much audio as picture.
     auto audioFrameAt = [&](int frameIndex) -> std::int64_t
     {
         if (!options.audio)
@@ -173,8 +155,6 @@ bool writeSyntheticClip(const FilePath& path, const SyntheticClipOptions& option
 
         drawSweep(image, index, frameCount);
 
-        // Offline: every frame has to land in the file, so wait rather than let
-        // the encoder drop the ones it is too busy for.
         encoder->waitUntilReady(Time::MS {5000});
         encoder->appendImage(image, (double) index / fps);
 
@@ -188,8 +168,6 @@ bool writeSyntheticClip(const FilePath& path, const SyntheticClipOptions& option
         }
     }
 
-    // finish() finalises the file asynchronously and resolves on the main
-    // thread, so this pumps the loop until the file is fully written.
     try
     {
         encoder->finish().waitFor(Time::MS {60'000});
@@ -215,16 +193,6 @@ FilePath cachedSyntheticClip(const SyntheticClipOptions& options)
     if (File {path}.exists())
         return path;
 
-    // Encode to a private sibling and publish it with a rename, which the
-    // filesystem does atomically. The cache directory is shared and every test
-    // case runs in its own process, so encoding straight to `path` would let a
-    // concurrent reader open a half-written file: exists() goes true the moment
-    // the encoder creates it, long before finish() finalises the sample tables.
-    // Same reasoning as Files::writeFileAtomically, which cannot be reused here
-    // because the encoder writes the file itself rather than handing over bytes.
-    //
-    // The temporary keeps the .mp4 extension: the sink writer picks its
-    // container from it, and refuses to open a path ending in anything else.
     auto temp =
         FilePath::cacheDirectory() / (stem + "." + uniqueSuffix() + ".partial.mp4");
     auto ec = std::error_code {};
@@ -239,9 +207,6 @@ FilePath cachedSyntheticClip(const SyntheticClipOptions& options)
 
     if (ec)
     {
-        // Another process published first — its file is complete, so keep that
-        // one and drop ours. On Windows the rename also fails while a reader
-        // holds the destination open, which means the same thing.
         std::filesystem::remove(toStdPath(temp), ec);
     }
 

@@ -9,13 +9,6 @@
 #include <cmath>
 #include <functional>
 
-// The Screen tier on macOS: ScreenCaptureKit taps the WindowServer's live
-// composite of the view's host window (2D + GPU + WebView) and delivers
-// IOSurface-backed CVPixelBuffers straight to the shared AppleEncoder. Real-time,
-// GPU-side; needs the window on-screen and Screen Recording permission.
-
-// ScreenCaptureKit sample sink. Forwards each complete frame's CVPixelBuffer +
-// PTS to a C++ callback (set right after construction).
 API_AVAILABLE(macos(12.3))
 @interface EacpScreenSink : NSObject <SCStreamOutput, SCStreamDelegate>
 @end
@@ -33,7 +26,6 @@ API_AVAILABLE(macos(12.3))
     if (type != SCStreamOutputTypeScreen || !CMSampleBufferIsValid(sampleBuffer))
         return;
 
-    // Only "complete" frames carry a fresh surface; skip idle/blank deliveries.
     auto* attachments =
         (NSArray*) CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, NO);
     if (NSDictionary* info = attachments.firstObject)
@@ -71,9 +63,6 @@ struct AppleScreenCapture final : ScreenCapture
     {
         if (@available(macOS 12.3, *))
         {
-            // Asked before anything is set up, because everything past this
-            // point reports failure asynchronously or not at all: without the
-            // grant, SCShareableContent simply hands back nothing.
             if (!hasScreenCapturePermission())
             {
                 LOG("VideoRecorder: no Screen Recording permission");
@@ -85,7 +74,7 @@ struct AppleScreenCapture final : ScreenCapture
             auto* nsView = (NSView*) view.getHandle();
             auto* nsWindow = nsView.window;
             if (nsWindow == nil)
-                return false; // not hosted in a window; nothing to screen-capture
+                return false;
 
             auto windowID = (CGWindowID) nsWindow.windowNumber;
             auto backingScale =
@@ -96,9 +85,6 @@ struct AppleScreenCapture final : ScreenCapture
             auto audioSpec = options.audio;
             auto outputPath = path;
 
-            // The recorder's timeline starts here, so the host-clock stamps
-            // ScreenCaptureKit hands back are rebased onto it -- which is what
-            // puts them on the same zero as the audio the app pushes.
             timelineStart = CMClockGetTime(CMClockGetHostTimeClock());
 
             auto* sinkObject = [[EacpScreenSink alloc] init];
@@ -115,8 +101,6 @@ struct AppleScreenCapture final : ScreenCapture
                 dispatch_queue_create("eacp.video.screen", DISPATCH_QUEUE_SERIAL);
             active = true;
 
-            // Enumerating shareable content is async and also drives the Screen
-            // Recording permission check.
             [SCShareableContent
                 getShareableContentWithCompletionHandler:^(SCShareableContent* content,
                                                            NSError* error) {
@@ -127,7 +111,7 @@ struct AppleScreenCapture final : ScreenCapture
                     }
 
                     if (!self->active)
-                        return; // stopped before setup finished
+                        return;
 
                     SCWindow* target = nil;
                     for (SCWindow* candidate in content.windows)
@@ -228,7 +212,6 @@ struct AppleScreenCapture final : ScreenCapture
             if (stream)
             {
                 [(SCStream*) stream.get() stopCaptureWithCompletionHandler:^(NSError*) {
-                    // No more samples arrive after this; finalize on the main thread.
                     Threads::callAsync([self, promise] {
                         self->encoder->finish().then([promise] { promise.resolve(); });
                     });
@@ -238,16 +221,9 @@ struct AppleScreenCapture final : ScreenCapture
             }
         }
 
-        // Stream never started (permission/off-screen): finalize whatever exists.
         return encoder->finish();
     }
 
-    // An availability attribute on a member does not satisfy clang — it wants
-    // the whole enclosing struct annotated, which this one cannot be: it is
-    // constructed on every macOS version and answers false from start() on the
-    // ones without ScreenCaptureKit. Storing the two 12.3-only objects as their
-    // common base keeps the declarations version-free, and every use of them
-    // already sits inside an @available guard that can cast back.
     ObjC::Ptr<NSObject> stream;
     ObjC::Ptr<NSObject> sink;
     dispatch_queue_t sampleQueue = nullptr;
@@ -266,8 +242,6 @@ bool hasScreenCapturePermission()
 
 void requestScreenCapturePermission(std::function<void(bool)> onResult)
 {
-    // The request goes through the TCC daemon, so it is kept off the main
-    // thread and the answer marshalled back the way the camera's is.
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0),
                    ^{
                        auto granted = CGRequestScreenCaptureAccess() == TRUE;
