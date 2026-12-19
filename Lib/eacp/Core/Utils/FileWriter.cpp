@@ -3,11 +3,6 @@
 
 #include <fstream>
 
-// std::fstream rather than a FILE* or a native handle: it takes a
-// std::filesystem::path, which is wide on Windows, so UTF-8 names open on every
-// platform from this one file, as they do for File's ifstream. Opened in+out
-// (never ios::app, which would pin every write to the end) so seek() can
-// patch bytes that were written earlier.
 namespace eacp
 {
 namespace
@@ -46,8 +41,6 @@ struct FileWriter::Impl
     }
 
     std::filesystem::path fsPath;
-
-    // tellp() is non-const, and position() is a query.
     mutable std::fstream stream;
 };
 

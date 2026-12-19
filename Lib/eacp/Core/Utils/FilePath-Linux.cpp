@@ -15,8 +15,6 @@ namespace eacp
 {
 namespace
 {
-// The home folder the password database records for this user, for a process
-// started without $HOME (a service, or a sanitised environment).
 std::string passwordDatabaseHome()
 {
     auto bufferSize = ::sysconf(_SC_GETPW_R_SIZE_MAX);
@@ -80,8 +78,6 @@ std::string replaceAll(std::string text, std::string_view from, std::string_view
     return text;
 }
 
-// The value of a `KEY=value` line of user-dirs.dirs, or nullopt when the line
-// assigns something else.
 std::optional<std::string> userDirsValue(std::string_view line, std::string_view key)
 {
     auto text = Strings::trim(line);
@@ -97,9 +93,7 @@ std::optional<std::string> userDirsValue(std::string_view line, std::string_view
     return withoutQuotes(Strings::trim(std::string_view {rest}.substr(1)));
 }
 
-// Resolves one entry of user-dirs.dirs (the XDG user-dirs mechanism), e.g.
-// XDG_MUSIC_DIR="$HOME/Music", the way JUCE does: an entry counts only when
-// the folder it names exists, and $HOME/<fallback> is the answer otherwise.
+// $HOME/<fallback> unless user-dirs.dirs names a folder that exists.
 FilePath xdgUserDirectory(std::string_view key, std::string_view fallback)
 {
     auto home = FilePath::homeDirectory();
@@ -129,8 +123,6 @@ FilePath FilePath::homeDirectory()
     if (path.empty())
         path = passwordDatabaseHome();
 
-    // JUCE's File drops the trailing separator, and paths built on this one
-    // have to match it.
     if (path.size() > 1 && path.ends_with('/'))
         path.pop_back();
 
@@ -174,8 +166,6 @@ FilePath FilePath::tempDirectory()
     if (path.empty())
         return FilePath {"/tmp"};
 
-    // A TMPDIR may end in a separator - macOS's always does, and a web build
-    // under node inherits it - and the answer never does.
     if (path.size() > 1 && path.ends_with('/'))
         path.pop_back();
 

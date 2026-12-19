@@ -992,7 +992,14 @@ sensor.start({.updateInterval = 1.0 / 60.0});
   target and renames again only for the errors that mean something is in the
   way; copies and removes only on `cross_device_link`; any other error
   touches nothing); `removeFile` (never a directory); `appendFile` and
-  `writeFileAt` (positional, never truncates). Naming mirrors JUCE so ported
+  `writeFileAt` (positional, never truncates). `writeFileAtomically` writes a
+  temporary sibling and renames it over the target, so a power loss or a full
+  disk leaves the original. On Windows the rename is POSIX-style: a reader
+  that opened the file with `FILE_SHARE_DELETE` keeps reading the old one
+  (one that did not, as `fopen` and `std::fstream` do not, makes the save
+  throw until it closes the file), and a read-only file is replaced and stays
+  read-only; FAT, exFAT, many network shares and Windows 10 before 1709 still
+  replace a read-only file, but not an open one. Naming mirrors JUCE so ported
   code lands on the same names: `legalFileName` is `createLegalFileName`
   (the same stripped characters, 128 characters counted as code points, an
   extension of up to 11 kept), `nonexistentSibling`/`nonexistentChild` are
@@ -1030,7 +1037,8 @@ sensor.start({.updateInterval = 1.0 / 60.0});
   `openURL:options:completionHandler:`, which `openExternalURL` now goes
   through there too; Android and the web (`FilesOpen-Default.cpp`) answer
   `false`. `true` means launched, which on Linux is only that `xdg-open`
-  started and on iOS that the preview or menu came up. Tests cover the refusals and the
+  started and on iOS that the preview or menu came up; an iOS call off the
+  main thread is handed to it and answers `true`. Tests cover the refusals and the
   computed targets only; nothing in CI opens a file manager
 - `TemporaryFile` (`Utils/TemporaryFile.h`): reserves
   `eacp-temp-<64-bit hex><suffix>` in the temp directory (or a given one),

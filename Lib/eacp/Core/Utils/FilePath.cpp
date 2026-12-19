@@ -13,9 +13,6 @@ namespace eacp
 {
 std::filesystem::path toStdPath(const FilePath& path)
 {
-    // Wide on Windows via wide(), which never throws — the u8string route
-    // throws on text that is not valid UTF-8. Elsewhere the native encoding
-    // is the text as-is.
     if constexpr (sizeof(std::filesystem::path::value_type) == sizeof(wchar_t))
         return std::filesystem::path {path.wide()};
     else
@@ -123,13 +120,8 @@ std::string FilePath::stem() const
 
 namespace
 {
-// One alternative of hasExtension, matched against the file name the way
-// JUCE's hasFileExtension does: "wav" must follow a dot, ".wav" carries its
-// own, so "tar.gz" matches "a.tar.gz" too.
 bool nameHasExtension(std::string_view name, std::string_view ext)
 {
-    // No extension, in extension()'s sense: a dotfile's leading dot is part
-    // of its name.
     if (ext.empty())
     {
         const auto dot = name.find_last_of('.');
@@ -307,8 +299,6 @@ std::string FilePath::read() const
 
 void FilePath::assignFromWide(std::wstring_view wide)
 {
-    // '\' is ASCII and no UTF-8 continuation byte can be 0x5C, so swapping the
-    // byte hits exactly the separators and nothing inside a multi-byte sequence.
     text = Detail::replaceSeparators(Strings::narrow(wide), '\\', '/');
 }
 

@@ -8,10 +8,6 @@ namespace eacp::Detail
 {
 namespace
 {
-// Launch Services opens a directory in Finder, a file (or an .app bundle)
-// with its default application and a web URL in the default browser;
-// openURL: answers once the request is handed off, without waiting for the
-// application it starts.
 bool openWithWorkspace(NSURL* url)
 {
     if (url == nil)
@@ -50,8 +46,6 @@ bool openUrlWithSystem(const std::string& url)
     }
 }
 
-// An empty root path asks Finder for a new window on the item's own folder,
-// with the item selected.
 bool revealInFileManager(const FilePath& target)
 {
     @autoreleasepool

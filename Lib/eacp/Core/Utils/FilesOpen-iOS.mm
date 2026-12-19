@@ -5,13 +5,6 @@
 #include "../App/Presenting-iOS.h"
 #include "../ObjC/Strings.h"
 
-// iOS and iPadOS: a URL goes to its handler through UIApplication, as on macOS
-// it goes through NSWorkspace; a file is shown in a UIDocumentInteractionController,
-// as a Quick Look preview where the system can draw one and else as the "Open
-// in..." menu of the apps that take its type. There is no file manager to show
-// a folder in or select an item from, so a directory and revealInFileManager
-// answer false.
-
 @interface EacpOpenWithSystemDelegate : NSObject <UIDocumentInteractionControllerDelegate>
 @property(nonatomic, assign) UIViewController* presenter;
 @end
@@ -20,8 +13,6 @@ namespace eacp::Detail
 {
 namespace
 {
-// The one open in progress: UIKit keeps neither the controller nor its
-// delegate alive while it is on screen.
 struct OpenWithSystemSession
 {
     void end()
@@ -33,8 +24,6 @@ struct OpenWithSystemSession
         delegate = nil;
     }
 
-    // From the controller's own delegate callback, so later rather than while
-    // it is still on the stack, and only if no newer open has replaced it.
     void endLater(UIDocumentInteractionController* ended)
     {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -80,7 +69,6 @@ bool presentDocument(NSURL* url)
     if ([session.controller presentPreviewAnimated:YES])
         return true;
 
-    // On an iPad the menu is a popover, which needs somewhere to point.
     auto* view = presenter.view;
     auto bounds = view.bounds;
     auto anchor = CGRectMake(bounds.origin.x + bounds.size.width / 2,
@@ -123,8 +111,6 @@ bool presentDocument(NSURL* url)
 
 namespace eacp::Detail
 {
-// UIKit is the main thread's, so a call from any other is handed there and
-// answers true once it is: the presentation itself is UIKit's to refuse.
 bool openWithSystem(const FilePath& target)
 {
     auto* path = Strings::toNSString(target.str());
@@ -149,9 +135,6 @@ bool revealInFileManager(const FilePath& /*target*/)
     return false;
 }
 
-// openURL:options:completionHandler: is asynchronous and may be called from
-// any thread; true is the hand-off, not the handler's answer, as on macOS.
-// A URL with no scheme names no handler and is refused here.
 bool openUrlWithSystem(const std::string& url)
 {
     if (url.empty())

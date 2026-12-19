@@ -11,55 +11,35 @@
 namespace eacp::Detail
 {
 
-// text with every 'from' replaced by 'to': the separator swap behind
-// FilePath::nativeString() and fromNative(), with the platform's choice left
-// to the caller so every platform's tests can exercise the Windows form. Safe
-// on UTF-8 for ASCII separators: no byte of a multi-byte sequence is below
-// 0x80. Implemented in FilePath.cpp.
+// ASCII from and to only.
 std::string replaceSeparators(std::string_view text, char from, char to);
 
-// The bundle's own resource lookup, implemented in Files.mm and empty on
-// platforms with no bundle, so Files.cpp carries no platform switches.
+// Empty on platforms with no bundle.
 std::string bundleResourcePath(const std::string& filename);
 
-// The platform's own notion of hidden beyond a leading '.': the hidden
-// attribute on Windows, Finder's UF_HIDDEN flag on Apple platforms, nothing on
-// Linux, whose filesystems carry no such flag.
+// Beyond a leading '.': the Windows hidden attribute, Finder's UF_HIDDEN flag.
 bool hasHiddenAttribute(const std::filesystem::path& path);
 
-// What Files::openWithSystem and revealInFileManager hand the system: path
-// made absolute and lexically normal, so the handler sees the same item
-// whatever its own working directory is. Empty when path is empty or nothing
-// is there. Implemented in Files.cpp.
+// Absolute and lexically normal. Empty when path is empty or nothing is there.
 FilePath systemTarget(const FilePath& path);
 
-// The platform halves of Files::openWithSystem and revealInFileManager, in
-// FilesOpen-<platform>. Only ever called with a non-empty systemTarget.
+// Called only with a non-empty systemTarget.
 bool openWithSystem(const FilePath& target);
 bool revealInFileManager(const FilePath& target);
 
-// The platform half of Apps::openExternalURL on the desktop and iOS, beside
-// the file opener it shares its launch with: false for an empty URL, one the
-// system cannot parse, or a launch that did not start. Android and the web
-// open URLs through their own App files, and answer false here.
+// False for an empty or unparsable URL, a failed launch, and on Android and
+// the web.
 bool openUrlWithSystem(const std::string& url);
 
-// writeFileAtomically's last step: the file at from takes the place of the one
-// at to in a single rename, so to is always either the old file or the new
-// one. std::filesystem::rename everywhere but Windows, whose half is in
-// Files-Windows.cpp. Empty on success.
+// One rename: `to` is always either the old file or the new one. Empty on
+// success.
 std::error_code replaceFile(const std::filesystem::path& from,
                             const std::filesystem::path& to);
 
 #if defined(_WIN32)
-// The full path of a loaded module (an HMODULE; null is the executable),
-// however long. Implemented in Files-Windows.cpp.
+// A null module is the executable.
 FilePath modulePath(void* module);
 
-// Windows' replaceFile is a sequence of steps, each tried only when the one
-// before failed in a way nextReplaceStep (pure, so the tests cover every
-// answer) says the next can get past. The steps and the driver are exposed so
-// the tests reach what only older systems, FAT, exFAT and network shares take.
 enum class ReplaceStep
 {
     renameIgnoringReadOnly,
@@ -81,13 +61,11 @@ std::error_code replaceFileByMoving(const std::filesystem::path& from,
                                     const std::filesystem::path& to);
 #endif
 
-// The path Files::isWithin compares: absolute, symlinks followed as far as
-// they exist, lexically normal and with no trailing separator. Empty when path
-// is empty or cannot be resolved. Implemented in Files.cpp.
+// Absolute, symlinks followed as far as they exist, lexically normal, no
+// trailing separator. Empty when path is empty or cannot be resolved.
 std::filesystem::path resolvedPath(const FilePath& path);
 
-// Whether two elements of a resolved path name the same entry: ordinal and
-// ignoring case on Windows, whose filesystems fold case, exact elsewhere.
+// Case-insensitive on Windows.
 #if defined(_WIN32)
 bool isSamePathElement(const std::filesystem::path& a,
                        const std::filesystem::path& b);

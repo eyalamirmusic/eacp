@@ -160,8 +160,6 @@ struct FileWatcher::Impl
             fire();
     }
 
-    // Read before a scan, so a slow scan cannot count as quiet time it never
-    // observed.
     double quietTime() const
     {
         return sinceLastChange ? sinceLastChange->elapsedMilliseconds() : 0.0;

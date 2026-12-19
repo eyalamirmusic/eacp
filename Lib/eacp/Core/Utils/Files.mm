@@ -50,9 +50,6 @@ std::string bundleResourcePath(const std::string& filename)
         .str();
 }
 
-// Finder's hidden flag, set with `chflags hidden`, which hides a file whose
-// name carries no dot. lstat rather than stat: the flag belongs to the entry
-// itself, as the dot does.
 bool hasHiddenAttribute(const std::filesystem::path& path)
 {
     struct stat info {};

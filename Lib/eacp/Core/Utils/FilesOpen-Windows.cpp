@@ -13,11 +13,6 @@ namespace eacp::Detail
 {
 namespace
 {
-// The shell wants COM on the calling thread: SHOpenFolderAndSelectItems
-// requires it, and ShellExecuteW asks for it because the handler it runs may
-// use it. An app thread usually has it already, as an STA (RPC_E_CHANGED_MODE
-// when it is an MTA, which still works); either way this one is undone only
-// if it was the call that set it up.
 struct ScopedCom
 {
     ScopedCom()
@@ -38,13 +33,13 @@ struct ScopedCom
     HRESULT result;
 };
 
-// ShellExecuteW answers an HINSTANCE that is really an error code, success
-// being anything above 32.
 bool shellExecute(const wchar_t* file, const wchar_t* parameters)
 {
+    constexpr auto highestShellExecuteError = INT_PTR {32};
+
     auto result =
         ShellExecuteW(nullptr, nullptr, file, parameters, nullptr, SW_SHOWNORMAL);
-    return reinterpret_cast<INT_PTR>(result) > 32;
+    return reinterpret_cast<INT_PTR>(result) > highestShellExecuteError;
 }
 
 bool selectInExplorer(const std::wstring& path)
@@ -61,9 +56,6 @@ bool selectInExplorer(const std::wstring& path)
 }
 } // namespace
 
-// The default verb rather than "open": it is what a double-click runs, and
-// for a type whose default is something else "open" may not be registered at
-// all. A directory's default verb opens it in Explorer.
 bool openWithSystem(const FilePath& target)
 {
     auto com = ScopedCom {};

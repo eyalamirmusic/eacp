@@ -18,9 +18,6 @@ namespace eacp::Files
 {
 namespace
 {
-// The path a save should actually land on: canonical() resolves the whole
-// chain, so a symlink is written through rather than replaced. It needs the
-// file to exist, so a brand-new file just uses the path as given.
 std::filesystem::path resolveForWriting(const std::filesystem::path& path)
 {
     auto ec = std::error_code {};
@@ -29,9 +26,6 @@ std::filesystem::path resolveForWriting(const std::filesystem::path& path)
     return ec ? path : resolved;
 }
 
-// A free name beside the target. It has to be a sibling rather than something
-// under temp_directory_path(): rename is only atomic within one filesystem,
-// and /tmp is routinely a different one.
 std::filesystem::path temporaryBeside(const std::filesystem::path& target)
 {
     static auto counter = std::atomic<unsigned> {0};
@@ -52,11 +46,6 @@ std::filesystem::path temporaryBeside(const std::filesystem::path& target)
 }
 } // namespace
 
-// Streaming into an ostringstream and returning its str() is the obvious
-// version, and costs four times the file: a doubling buffer plus a copy out.
-//
-// The size is only a hint: a FIFO or a device has none to give, and on macOS
-// file_size throws rather than answering zero, hence the error_code overload.
 std::string readFile(const FilePath& path)
 {
     const auto stdPath = toStdPath(path);
@@ -138,8 +127,6 @@ void writeFileAtomically(const FilePath& path, Span<const std::uint8_t> bytes)
         stream.write(reinterpret_cast<const char*>(bytes.data()),
                      static_cast<std::streamsize>(bytes.size()));
 
-        // Closed explicitly: the destructor flushes too, but swallows the
-        // failure, and a full disk shows up here or nowhere.
         stream.close();
 
         if (!stream)
@@ -195,8 +182,6 @@ bool isDirectory(const FilePath& path)
 
 namespace
 {
-// Anything at all at path, a dangling symlink included: what a copy or a move
-// would have to replace, and what a fresh name must not collide with.
 bool somethingAt(const std::filesystem::path& path)
 {
     auto ec = std::error_code {};
@@ -242,9 +227,6 @@ bool copyEntry(const std::filesystem::path& from, const std::filesystem::path& t
     return !ec;
 }
 
-// The rename errors that mean "something is already at the target", as
-// opposed to a missing permission or a full disk. Windows reports a
-// directory in the way as access denied.
 bool isTargetInTheWay(const std::error_code& ec)
 {
     if (ec == std::errc::file_exists || ec == std::errc::directory_not_empty
@@ -290,8 +272,9 @@ bool copyDirectory(const FilePath& from, const FilePath& to)
     const auto source = toStdPath(from);
     const auto target = toStdPath(to);
 
-    // Either way round the replace below would delete the source.
-    if (!isDirectory(from) || isWithin(to, from) || isWithin(from, to))
+    const auto overlaps = isWithin(to, from) || isWithin(from, to);
+
+    if (!isDirectory(from) || overlaps)
         return false;
 
     if (!removeAll(to) || !createParentOf(target))
@@ -318,16 +301,11 @@ bool moveFile(const FilePath& from, const FilePath& to)
     if (from == to)
         return true;
 
-    // A case-only rename on a case-insensitive volume is the same entry, and
-    // neither inside nor above itself.
     const auto sameEntry = isSameEntry(source, target);
 
-    // Onto one of its own ancestors: replacing the target would delete the
-    // source with it.
     if (!sameEntry && isWithin(from, to))
         return false;
 
-    // Into its own subtree. symlink_status: a link is moved, not followed.
     auto statusError = std::error_code {};
     const auto sourceIsDirectory = std::filesystem::is_directory(
         std::filesystem::symlink_status(source, statusError));
@@ -344,9 +322,6 @@ bool moveFile(const FilePath& from, const FilePath& to)
     if (!ec)
         return true;
 
-    // A rename does not replace a non-empty directory (nor, on Windows, a
-    // directory at all), so clear the way and try once more - but only when
-    // the target is what stopped it.
     if (isTargetInTheWay(ec) && somethingAt(target) && !sameEntry)
     {
         if (!removeAll(to))
@@ -359,8 +334,6 @@ bool moveFile(const FilePath& from, const FilePath& to)
             return true;
     }
 
-    // Different filesystems: no rename can do it, so copy and remove. Any
-    // other failure leaves both sides as they are.
     if (ec != std::errc::cross_device_link)
         return false;
 
@@ -530,14 +503,10 @@ bool writeFileAt(const FilePath& path,
 
 namespace
 {
-// Byte offsets where each UTF-8 code point of text begins, so lengths and cuts
-// count characters rather than bytes, as JUCE's String does.
 std::vector<std::size_t> codePointStarts(std::string_view text)
 {
     auto starts = std::vector<std::size_t> {};
 
-    // The first byte always starts a character, even a stray continuation
-    // byte, so no byte is ever skipped over.
     for (auto index = std::size_t {0}; index < text.size(); ++index)
         if (index == 0 || !Strings::isUtf8Continuation(text[index]))
             starts.push_back(index);
@@ -555,6 +524,7 @@ bool isIllegalInFileName(char character)
 std::string legalFileName(std::string_view name)
 {
     constexpr auto maxLength = std::size_t {128};
+    constexpr auto maxKeptExtensionLength = std::size_t {11};
 
     auto legal = std::string {};
 
@@ -573,15 +543,15 @@ std::string legalFileName(std::string_view name)
 
     const auto dotByte = legal.find_last_of('.');
 
-    // A dot within the last 11 characters is an extension worth keeping.
     if (dotByte != std::string::npos)
     {
         const auto dot = static_cast<std::size_t>(
             std::lower_bound(starts.begin(), starts.end(), dotByte)
             - starts.begin());
+        const auto extensionLength = length - dot;
 
-        if (dot > 0 && dot + 12 > length)
-            return legal.substr(0, byteOf(maxLength - (length - dot)))
+        if (dot > 0 && extensionLength <= maxKeptExtensionLength)
+            return legal.substr(0, byteOf(maxLength - extensionLength))
                    + legal.substr(dotByte);
     }
 
@@ -608,8 +578,6 @@ FilePath nonexistentChild(const FilePath& directory,
     auto base = std::string {prefix};
     auto number = 1;
 
-    // A name that already ends in "(n)" counts on from n instead of growing
-    // a second pair of brackets.
     if (Strings::trim(base).ends_with(')'))
     {
         const auto open = base.find_last_of('(');
@@ -666,8 +634,6 @@ std::vector<std::string> splitWildcards(std::string_view pattern)
     return wildcards;
 }
 
-// One UTF-8 character per element, lowercased when it is ASCII, so '?' takes
-// a whole character and case is ignored.
 std::vector<std::string_view> wildcardCharacters(std::string_view text)
 {
     auto characters = std::vector<std::string_view> {};
@@ -682,8 +648,6 @@ std::vector<std::string_view> wildcardCharacters(std::string_view text)
     return characters;
 }
 
-// The classic greedy match with one backtrack point: on a mismatch, the last
-// '*' takes one more character and the rest is tried again.
 bool matchesOneWildcard(std::string_view lowerName, std::string_view wildcard)
 {
     const auto name = wildcardCharacters(lowerName);
@@ -778,8 +742,6 @@ FilePath enclosingBundle(const FilePath& binary)
 
 namespace
 {
-// "dir/sub/" names "dir/sub", whose filename the trailing separator hides
-// from parent_path(). A root ("/", "C:/") has no relative part and stays.
 std::filesystem::path withoutTrailingSeparator(std::filesystem::path path)
 {
     path = path.lexically_normal();
@@ -791,8 +753,6 @@ std::filesystem::path withoutTrailingSeparator(std::filesystem::path path)
 }
 } // namespace
 
-// The platform halves can throw only what allocation and std::thread do, but
-// a button handler on the message thread should never have to catch either.
 bool openWithSystem(const FilePath& path)
 {
     try
@@ -849,8 +809,6 @@ bool isHiddenName(const std::filesystem::path& path)
     return !name.empty() && name.front() == u8'.';
 }
 
-// One traversal: the options and the visitor for its whole length, and under
-// Symlinks::follow the directories already entered.
 class DirectoryWalker
 {
 public:
@@ -915,8 +873,6 @@ private:
         Visit listing = Visit::next;
     };
 
-    // The whole directory before any visitor call, so the order is by name and
-    // a visitor that deletes what it is shown cannot upset the iterator.
     Children collectChildren(std::filesystem::directory_iterator iterator,
                              const std::filesystem::path& directory,
                              int depth)
@@ -1002,8 +958,6 @@ private:
         return std::filesystem::is_directory(path, ec);
     }
 
-    // The pattern filters files only: a directory is always visited, so the
-    // walk can still reach the matching files below it.
     bool passesPattern(const DirectoryEntry& entry) const
     {
         if (wildcards.empty() || leadsToDirectory(entry, toStdPath(entry.path)))
@@ -1140,8 +1094,6 @@ FilePath systemTarget(const FilePath& path)
     return FilePath {Files::withoutTrailingSeparator(absolute)};
 }
 
-// weakly_canonical alone leaves a relative path relative when no prefix of it
-// exists, so it is made absolute first.
 std::filesystem::path resolvedPath(const FilePath& path)
 {
     if (path.empty())
