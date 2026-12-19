@@ -7,10 +7,7 @@
 
 namespace eacp::Graphics::detail
 {
-// The last frame a web view rendered, kept in the form it arrived in so a
-// frame nobody snapshots costs one copy and no conversion. WPE's shared-memory
-// frames are ARGB8888 in memory order: B, G, R, A per pixel, premultiplied;
-// toImage makes the straight R, G, B, A an Image holds.
+// Holds premultiplied BGRA; toImage converts to straight RGBA.
 class WpeFrame
 {
 public:

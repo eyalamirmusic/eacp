@@ -39,11 +39,8 @@ inline std::string takeString(char* text)
 
 namespace
 {
-// G_DEFINE_TYPE's fixed names would collide when two copies of eacp share a
-// process (a host and a plugin, two plugins): the second registration fails
-// and its type is 0. Each copy names its types after an address of its own.
-// Internal linkage on purpose, so no dynamic linker can merge two copies'
-// anchors into one.
+// Use in place of G_DEFINE_TYPE: the name is unique to this copy of eacp, so
+// a host and a plugin can both register it.
 [[maybe_unused]] GType registerType(GType parent,
                                     const char* baseName,
                                     guint classSize,

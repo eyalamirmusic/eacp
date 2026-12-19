@@ -134,9 +134,6 @@ private:
                 epoll_ctl(epollFd, EPOLL_CTL_DEL, fd, nullptr);
         }
 
-        // Every wanted fd is modified, not only the changed ones: a descriptor
-        // GLib closed and reopened under the same number has silently left the
-        // epoll set, and only a MOD failing with ENOENT says so.
         for (auto& [fd, events]: wanted)
         {
             auto event = epoll_event {};

@@ -31,13 +31,9 @@ constexpr WebViewSurfaceVertex webViewSurfaceQuad[] = {
     {{0.0f, 1.0f}},
 };
 
-// The frame matches the drawable's pixels except between a resize and
-// WebKit's answer to it, when it is stretched; smoothly, rather than aliased.
 constexpr auto webViewSurfaceSampling = GPU::TextureSampling {
     GPU::TextureFilter::Linear, GPU::TextureAddressMode::Clamp};
 
-// The frame is premultiplied, as the swapchain's composite alpha expects, and
-// replaces what the cleared drawable holds rather than blending over it.
 struct WebViewSurfaceShader final : GPU::ShaderProgram
 {
     WebViewSurfaceShader()
@@ -61,9 +57,6 @@ struct WebViewSurfaceShader final : GPU::ShaderProgram
     EACP_SHADER(image)
 };
 
-// Ticks with nothing new before a static page's loop stops: one to be sure
-// the frame that ended the animation was drawn, one more for a frame WebKit
-// was about to hand over.
 constexpr auto idleTicksBeforeStopping = 2;
 } // namespace
 
@@ -182,8 +175,6 @@ struct WebViewSurface::Native
         readBackTexture.reset();
     }
 
-    // The frame's present is queued once render() has returned and the Frame
-    // has ended, so what it owes is said on the next turn.
     void reportAfterPresent(bool presentedNewFrame)
     {
         Threads::callAsync(
@@ -199,8 +190,6 @@ struct WebViewSurface::Native
             });
     }
 
-    // Not from inside the tick: the continuous loop's callback is what is
-    // running, and stopping the loop replaces it.
     void stopWhenStillIdle()
     {
         Threads::callAsync(
@@ -229,7 +218,6 @@ struct WebViewSurface::Native
     std::optional<GPU::Texture> readBackTexture;
     std::optional<PresentedPixels> readBack;
 
-    // A weak copy fences the callbacks queued for a later turn.
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
 };
 

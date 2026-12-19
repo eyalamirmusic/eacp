@@ -21,8 +21,6 @@ namespace
 {
 constexpr auto freshFrameWait = Time::MS {100};
 
-// WPE's surface: WebKit renders in process into frames this receives, and a
-// child GPUView (WebViewSurface) puts the last one on screen.
 class WpeSurface final : public LinuxWebSurface
 {
 public:
@@ -60,9 +58,6 @@ public:
 
     bool takesSnapshots() const override { return true; }
 
-    // A snapshot waits briefly for a frame rendered after it was asked for,
-    // so a page that has just changed is caught after the change; a page
-    // that is not repainting answers with the frame it last rendered.
     void takeSnapshot(WebView::SnapshotCallback callback) override
     {
         waitingSnapshots.push_back(std::move(callback));
@@ -76,8 +71,6 @@ public:
     }
 
 private:
-    // On screen, WebKit's next frame waits for this one's present; anywhere
-    // else (headless, hidden, not yet mapped) the frame clock paces it.
     void frameRendered(const WpeFrameBytes& frame)
     {
         lastFrame.store(frame.bgra, frame.width, frame.height, frame.stride);
