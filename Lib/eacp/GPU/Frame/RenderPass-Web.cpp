@@ -132,9 +132,6 @@ struct RenderPass::Native
         auto uniforms = context()->uploadUniforms(
             *encoder->recording, data, static_cast<std::size_t>(bytes));
 
-        // Every render layout declares the uniform block with a dynamic
-        // offset (WebGPUContext::makeBindingLayout): a new block in the same
-        // chunk is only a new offset for the next setBindGroup.
         if (uniforms.isValid())
             bindings.bindDynamicBuffer(webgpuUniformBinding,
                                        uniforms.buffer,
@@ -142,9 +139,6 @@ struct RenderPass::Native
                                        uniforms.size);
     }
 
-    // The pipeline's variant whose layout declares unfilterable-float each
-    // float texture binding that holds a texture WebGPU will not filter, set
-    // on the pass when it differs from the one set.
     bool selectVariantForBoundTextures()
     {
         const auto unfilterable =
@@ -174,13 +168,9 @@ struct RenderPass::Native
         setPipelineHandle = native;
         encoder->pass.SetPipeline(native);
 
-        // The group stays set across pipelines in WebGPU, but is set again
-        // after a change all the same rather than lean on layout equivalence.
         setGroupHandle = nullptr;
     }
 
-    // Sets the group with this draw's dynamic offset, unless that pair is
-    // what the pass already has.
     void setGroup()
     {
         const auto hasOffset = activeLayout->dynamicBinding >= 0;
@@ -196,8 +186,6 @@ struct RenderPass::Native
         setGroupOffset = offset;
     }
 
-    // A strip pipeline's variant built for the index format this draw binds,
-    // picked by the next selectVariantForBoundTextures when it differs.
     void requireStripIndexFormat(IndexFormat format)
     {
         const auto wanted = pipeline->stripIndexFormatFor(toWGPUIndexFormat(format));
@@ -264,8 +252,6 @@ struct RenderPass::Native
         return true;
     }
 
-    // WebGPU has no indirect draw that takes a count, so a run of records is
-    // one call per record.
     template <typename Record>
     void recordIndirectRuns(const IndirectDrawPlan& plan, Record&& record)
     {
@@ -282,9 +268,6 @@ struct RenderPass::Native
     WebGPUBindingTable bindings;
     wgpu::BindGroup group;
 
-    // What this pass's encoder was last given, so that setting the same again
-    // - a renderer that sets its pipeline and binds before every draw - is
-    // not another call into WebGPU.
     wgpu::RenderPipeline setPipelineHandle;
     wgpu::BindGroup setGroupHandle;
     std::uint32_t setGroupOffset = 0;
@@ -336,8 +319,6 @@ void RenderPass::clearScissorRect()
         static_cast<std::uint32_t>(impl->targetHeight));
 }
 
-// Framebuffer coordinates are y down in WebGPU as in Metal, so the viewport is
-// the rect as given.
 void RenderPass::setViewport(const Graphics::Rect& rect,
                              float nearDepth,
                              float farDepth)
@@ -396,8 +377,6 @@ void RenderPass::setPipeline(const RenderPipeline& pipeline)
 
     impl->pipeline = state;
 
-    // The pipeline the pass already has, in its plain variant: nothing to
-    // set, and the group made for it still holds.
     if (state == previous && impl->activeLayout == &state->layout
         && impl->activeStripIndexFormat == wgpu::IndexFormat::Undefined
         && native.Get() == impl->setPipelineHandle.Get())
@@ -504,8 +483,6 @@ void RenderPass::setFragmentDepthTextureSlice(const Texture& renderTarget,
                                slice);
 }
 
-// One bind group serves both stages, so a vertex bind lands on the binding a
-// fragment one would.
 void RenderPass::setVertexTexture(const Texture& texture,
                                   int slot,
                                   TextureSampling sampling)
@@ -733,7 +710,6 @@ void RenderPass::drawIndexedIndirectCount(const BufferRange&,
     traceIndirectCountUnsupported();
 }
 
-// Device::supportsOcclusionQueries is false here, so no set reaches a pass.
 void RenderPass::nativeBeginOcclusionQuery(int, OcclusionMode) {}
 
 void RenderPass::nativeEndOcclusionQuery(int, OcclusionMode) {}
