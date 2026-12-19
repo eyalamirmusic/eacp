@@ -5,10 +5,8 @@
 namespace eacp::Graphics
 {
 
-// Sees every key and mouse event the platform hands a window, before its views
-// do, and every change of the window's key focus. For input layers that sit
-// beside the view tree rather than in it (GameInput), so they need no view's
-// cooperation. Everything arrives on the main thread.
+// Every key and mouse event a window gets, before its views, and every key
+// focus change. Main thread.
 struct WindowInputListener
 {
     virtual ~WindowInputListener() = default;
@@ -18,8 +16,7 @@ struct WindowInputListener
     virtual void windowActivationChanged(bool);
 };
 
-// The platform layer reports into this; listeners subscribe to it. A listener
-// must remove itself before it is destroyed, and the window must outlive it.
+// A listener removes itself before it is destroyed; the window outlives it.
 class WindowInputTap
 {
 public:
@@ -30,7 +27,6 @@ public:
     void mouseEvent(const MouseEvent& event) const;
     void activationChanged(bool isKey);
 
-    // Whether the window last reported having key focus.
     constexpr bool isActive() const { return active; }
 
 private:

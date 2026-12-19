@@ -193,7 +193,42 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   Windows, Linux, Android and the web one record on the root view that the window's
   `dispatchKeyEvent` reads, dropped when the focused view leaves the tree
 - `Window`: the platform window (Cocoa, Win32, UIKit, Wayland or X11, Android's
-  `ANativeWindow`, or a `<canvas>` on the web) with configurable flags
+  `ANativeWindow`, or a `<canvas>` on the web) with configurable flags.
+  `WindowOptions` is an aggregate built with designated initializers
+  (`{.title = "Demo", .width = 720, .height = 520}`).
+  - Size: every size the window takes (the first one, a drag, maximise, zoom,
+    full screen, a display too small for it, `setSize`) goes through
+    `onWillResize`, then `sizeConstraint`, then `aspectRatio`, so the window
+    never holds a shape the rule forbids. `AspectRatioLock {{16, 9},
+    {.top = 56}}` locks the content below a 56-point header to 16:9, and
+    the same lock's `lockedArea(bounds)` is where the view lays that content
+    out.
+    Full screen and maximise give a constrained window the largest size the
+    rule allows, centred: macOS and the Wayland compositor letterbox the rest
+    in black, Windows leaves the desktop. Wayland cannot letterbox a maximise,
+    so there `toggleMaximize` does nothing for a window with `aspectRatio` set
+    or that does not resize, and a compositor-started maximise is refused when
+    the rule would change its size.
+  - Full screen: `allowsFullScreen` (macOS) covers the green button, the
+    Window menu and ctrl-cmd-F; with `aspectRatio` set it defaults to off and
+    the green button zooms. `setFullScreen` uses macOS's own Space, the
+    Wayland compositor's or the X11 window manager's full screen, and on
+    Windows lays a frameless window over the whole monitor. Where nothing
+    grants it (no X11 window manager, `allowsFullScreen` off) the window stays
+    a window; iOS and Android always fill the screen.
+  - Position: `getPosition`, `setPosition`, `initialPosition` and
+    `events.onMoved` share one space, screen points from the primary
+    display's top-left growing right and down, so a position saved on quit can
+    be handed to `initialPosition` on the next launch, which keeps it on the
+    display.
+  - `hidesOnClose`: closing hides the window and fires `events.onHidden`
+    instead of `onQuit`, the place for a tray-resident app to drop its Dock
+    icon; bring it back with `setVisible(true)` from a tray icon, a Dock
+    reopen (`Apps::setReopenHandler`) or a notification.
+  - Icons: `applicationIcon` changes the running app's icon (Windows: title
+    bar, taskbar, Alt-Tab; macOS: the Dock tile). Finder, Explorer and a Dock
+    tile of an app not yet running show the static icon from
+    `eacp_set_app_icon`.
 - System chrome (`Window/SystemChrome.h`): `Window::setStatusBar`,
   `setHomeIndicatorAutoHidden`, `setSystemGestureDeferredEdges`,
   `setSupportedOrientations` and `lockOrientationToCurrent`, each starting from
@@ -300,7 +335,15 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   every button and axis named as the pad's `GamepadFamily` prints them
 - `Window/EmbeddedView`: a surface of ours inside a native view a host owns:
   an `NSView*` on macOS, a `UIView*` on iOS, an `HWND` on Windows, an X11
-  window id on Linux. `EmbeddedView-iOS.mm` is the macOS one in UIKit (a
+  window id on Linux. A host that hands over its whole window says nothing
+  more: the surface fills it and follows its size (`setSize` resizes it by
+  hand). A host with a layout of its own calls `setBounds` (points, y-down
+  from the host's top-left, converted and rounded outwards to pixels), and
+  from then on places the surface itself whenever its layout moves.
+  `setVisible` hides the surface itself; `View::setVisible` on the content
+  only hides what it draws, and on Windows leaves a child window taking the
+  mouse. `setPixelsPerPoint` is for a host that scales its own window, whose
+  scale the display does not report. `EmbeddedView-iOS.mm` is the macOS one in UIKit (a
   container `UIView` added to the host's, filling and following it until
   `setBounds`, y-down with nothing to convert, `setPixelsPerPoint` ignored) for
   an AUv3's `AUViewController`, so it reaches nothing outside the view it was
@@ -320,7 +363,18 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   `EACP_HAS_CONTEXT` there, which Linux lacks); include it directly.
   `backingScale()`/`onBackingScaleChanged` (the GPUView pair's shape) are the
   container's pixels per point, which a plugin format measuring editors in
-  pixels needs. The Linux one is described in `Docs/Linux.md`, "Source map"
+  pixels needs. The handle is what VST3's `IPlugView::attached()` takes for
+  `kPlatformTypeNSView`, `kPlatformTypeHWND` or
+  `kPlatformTypeX11EmbedWindowID`; it is not `View::getHandle()`, which on
+  Windows is a composition visual nothing can be parented into. On Windows
+  and Linux it exists once the view is in a `Window` or `EmbeddedView`, so
+  ask from an editor's `onAttached()`. The Windows `HWND` is remade under the
+  current window after the one holding it is destroyed; the Linux id lasts
+  the surface's life. A Windows child is placed in its top-level window's
+  coordinates, so a container that moves children without resizing them
+  calls `refreshPlacement()`. Destroying the surface destroys only the
+  container: detach the foreign content first (VST3's `removed()`). The
+  Linux one is described in `Docs/Linux.md`, "Source map"
 - `Window/KeyForwarding`, `KeyGrab`: `EmbedderKeyForwarder` sends the keys a
   hosted editor leaves unhandled back to the host's main window; on macOS it
   briefly makes that window key and dispatches through `NSApp` so a DAW's
