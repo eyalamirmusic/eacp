@@ -7,11 +7,11 @@ namespace eacp::GPU
 {
 namespace
 {
-// The float bit patterns the half exponent range lands on.
 constexpr auto smallestNormalAsFloat = std::uint32_t {0x38800000}; // 2^-14
 constexpr auto tooLargeForHalfAsFloat = std::uint32_t {0x47800000}; // 65536
 constexpr auto roundsToZeroAsFloat = std::uint32_t {0x33000000}; // 2^-25
 constexpr auto infinityAsFloat = std::uint32_t {0x7F800000};
+constexpr auto halfSubnormalStepsPerUnit = 16777216.0f; // 2^24
 } // namespace
 
 std::uint16_t halfFromFloat(float value)
@@ -20,8 +20,6 @@ std::uint16_t halfFromFloat(float value)
     const auto sign = (std::uint16_t) ((bits >> 16) & 0x8000u);
     const auto magnitude = bits & 0x7FFFFFFFu;
 
-    // A NaN has to stay a NaN: rounding one down would land it on infinity,
-    // which is a different answer rather than a less precise one.
     if (magnitude >= infinityAsFloat)
         return (std::uint16_t) (sign | 0x7C00u
                                 | (magnitude > infinityAsFloat ? 0x200u : 0u));
@@ -31,8 +29,6 @@ std::uint16_t halfFromFloat(float value)
 
     if (magnitude >= smallestNormalAsFloat)
     {
-        // Rebias the exponent and round the mantissa to nearest even, which the
-        // +1 on an odd surviving bit is doing.
         const auto rounded = magnitude + 0x0FFFu + ((magnitude >> 13) & 1u);
         return (std::uint16_t) (sign | ((rounded - 0x38000000u) >> 13));
     }
@@ -40,11 +36,7 @@ std::uint16_t halfFromFloat(float value)
     if (magnitude <= roundsToZeroAsFloat)
         return sign;
 
-    // Subnormal: too small for any half exponent, so it is stored as a plain
-    // multiple of 2^-24 with no exponent of its own. Scaling by 2^24 and
-    // rounding lands on that multiple directly, and rolls over into the
-    // smallest normal on its own when the value is just under 2^-14.
-    const auto scaled = std::bit_cast<float>(magnitude) * 16777216.0f;
+    const auto scaled = std::bit_cast<float>(magnitude) * halfSubnormalStepsPerUnit;
 
     return (std::uint16_t) (sign | (std::uint16_t) std::lround(scaled));
 }
@@ -65,8 +57,6 @@ float halfToFloat(std::uint16_t bits)
     if (mantissa == 0)
         return std::bit_cast<float>(sign);
 
-    // Subnormal in half, ordinary in float: shift the leading one up into the
-    // implicit position and drop the exponent to match how far it moved.
     auto shift = 0u;
     auto significand = mantissa;
 
@@ -84,15 +74,9 @@ std::uint16_t bfloat16FromFloat(float value)
 {
     const auto bits = std::bit_cast<std::uint32_t>(value);
 
-    // A NaN is quieted rather than rounded: adding to a mantissa of all ones
-    // carries into the exponent and lands on an infinity, which is a different
-    // answer rather than a coarser one. Above the infinity pattern is exactly
-    // the NaNs.
     if ((bits & 0x7FFFFFFFu) > infinityAsFloat)
         return (std::uint16_t) ((bits | 0x00400000u) >> 16);
 
-    // Round to nearest even: half an ulp, plus one where the surviving low bit
-    // is odd, which is what breaks a tie towards the even neighbour.
     return (std::uint16_t) ((bits + 0x7FFFu + ((bits >> 16) & 1u)) >> 16);
 }
 
@@ -125,9 +109,6 @@ std::int8_t int8x4ToByte(std::uint32_t word, int index)
 {
     const auto byte = (word >> (index * 8)) & 0xFFu;
 
-    // The shader's sign extension, not a cast: a byte read as unsigned stands
-    // for (b ^ 0x80) - 128, and writing it the same way on both sides is what
-    // makes a disagreement a real fault rather than two spellings drifting.
     return (std::int8_t) ((int) (byte ^ 0x80u) - 128);
 }
 

@@ -66,8 +66,6 @@ bool textureCompares(const Handle& texture)
            != TextureCompare::None;
 }
 
-// GLSL spells a comparing depth texture as a shadow sampler, which has no
-// plain read, and a plain one as a sampler with no comparison.
 template <typename Handle>
 void assertTextureCompares(const Handle& texture, bool compares)
 {

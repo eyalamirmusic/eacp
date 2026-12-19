@@ -3,23 +3,14 @@
 #include <algorithm>
 #include <cmath>
 
-// Portable: the packing is bit arithmetic on the CPU, identical on both
-// backends by construction. What each format means once it reaches the GPU is
-// the two mapping tables in RenderPipeline-Apple/-Windows, and that the two
-// agree is what VertexFormatTests checks.
-
 namespace eacp::GPU
 {
 namespace
 {
 std::int16_t toSignedNormalized(float value)
 {
-    // Clamped rather than wrapped: a direction that drifts a hair outside the
-    // unit range through arithmetic should saturate, not flip sign.
     const auto clamped = std::clamp(value, -1.0f, 1.0f);
 
-    // 32767 rather than 32768, so +1 and -1 are both exactly representable -
-    // the convention D3D12's SNORM and Metal's Short*Normalized both read back.
     return (std::int16_t) std::lround(clamped * 32767.0f);
 }
 

@@ -4856,7 +4856,7 @@ else in the API changes: the same structures, the same builds and refits on a
 
 - **The shader.** `ShaderGraph::withRayQueriesLowered()` rewrites every query
   into a stackless walk (two nested loops, no private arrays) of the records
-  `Codegen/RayQueryFallbackLayout.h` describes, read from a `UInt` storage
+  below, read from a `UInt` storage
   buffer at the scene's slot: the top level's tree to an instance whose mask
   shares a bit with the ray's, the ray into its object space, its bottom
   level's tree to the triangles, each tested watertight enough for shared
@@ -4875,6 +4875,24 @@ else in the API changes: the same structures, the same builds and refits on a
   rows, computed on the CPU), and a copy of every bottom level it references.
   A refit keeps the order and the hierarchy and climbs the boxes again, at
   both levels; it allocates nothing.
+- **The records** (`Codegen/RayQueryFallbackLayout.h`). Every record is four
+  32-bit words, read as a `UInt4`; a float is stored as its bits. A top
+  level's buffer holds, in order:
+  - the header, one record: (instance count, first top-level node record,
+    first instance record, last record).
+  - nodes, two records each: (minimum, link) then (maximum, escape). A link
+    with `leafFlag` set is a leaf, holding the triangle or instance below it;
+    any other link is the node's first child, taken when the ray meets the
+    box. `escape` is the next node to visit when the ray misses the box or the
+    node is done: its next sibling, or an ancestor's, `endLink` past the last.
+    A tree's root is its node 0, and a tree over n leaves has `2n - 1` nodes
+    (`nodeCountFor`), inner nodes first.
+  - instances, four records each: the three rows of the world-to-object
+    matrix, then (first node record of its bottom level, first triangle record
+    of it, id, mask).
+  - each referenced bottom level, copied whole: its nodes, then its triangles,
+    three records each: (v0, primitive index), (v1, geometry index),
+    (v2, flags), with `opaqueFlag` set in flags for an opaque run.
 - **Binding cost.** The scene takes one storage-buffer slot on either path:
   the `Uniform<AccelerationStructure>` slot binds the top level's buffer as a
   read-only storage buffer. A shader that traces needs no more bindings than
