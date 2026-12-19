@@ -14,8 +14,9 @@
 // (which computes each f16 operation in float and rounds it to the nearest
 // half, as HLSL does). Correctly rounded arithmetic - a sum, a difference, a
 // product, a conversion, a literal - agrees bit for bit, and so does every
-// matrix shape over quarters, which no rounding touches; the built-ins agree
-// to sixteen f16 ulps of their result or of a quarter, whichever is larger -
+// matrix shape over quarters, which no rounding touches (on every push, one
+// shape of each column count and of each row count); the built-ins, checked
+// nightly, agree to sixteen f16 ulps of their result or of a quarter, whichever is larger -
 // Metal's half library is its own, and reflect, refract and dot cancel in
 // half where the CPU cancels in float before it rounds. The f16 buffers'
 // elements, records and read-backs agree exactly, adjacent threads writing the
@@ -525,7 +526,7 @@ auto tArithmetic = test("Float16Device/correctlyRoundedOperationsAgreeExactly") 
         .run(threadCount, verify);
 };
 
-auto tBuiltins = test("Float16Device/everyBuiltinAgreesToAFewUlps") = []
+auto tBuiltins = test("Float16DeviceFull/everyBuiltinAgreesToAFewUlps") = []
 {
     auto kernel = BuiltinKernel {};
     auto count = threadCount * 3;
@@ -721,24 +722,20 @@ void checkShape(
         .run(threadCount, verify, location);
 }
 
-auto tShapes2 = test("Float16Device/halfMatricesWithTwoColumnsAgreeExactly") = []
+auto tShapes = test("Float16Device/halfMatricesOfEveryWidthAgreeExactly") = []
 {
     checkShape<2, 2>();
-    checkShape<2, 3>();
     checkShape<2, 4>();
+    checkShape<3, 2>();
+    checkShape<4, 3>();
 };
 
-auto tShapes3 = test("Float16Device/halfMatricesWithThreeColumnsAgreeExactly") = []
+auto tOtherShapes = test("Float16DeviceFull/everyOtherHalfMatrixAgreesExactly") = []
 {
-    checkShape<3, 2>();
+    checkShape<2, 3>();
     checkShape<3, 3>();
     checkShape<3, 4>();
-};
-
-auto tShapes4 = test("Float16Device/halfMatricesWithFourColumnsAgreeExactly") = []
-{
     checkShape<4, 2>();
-    checkShape<4, 3>();
     checkShape<4, 4>(isWarpOnArm64());
 };
 

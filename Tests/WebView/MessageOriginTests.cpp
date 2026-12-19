@@ -1,4 +1,6 @@
 #include "Common.h"
+
+#include <algorithm>
 // Page -> native messages are checked against their sender before any handler
 // runs (WebView::Options::trustedOrigins). The view's own content keeps its
 // handlers; a page from any other origin, or a foreign frame inside the view's
@@ -6,7 +8,9 @@
 //
 // The page reports that it has posted through a JS global read back with
 // callJS, which needs no handler, so a page whose messages drop can still say
-// it ran.
+// it ran. A page with a frame posts a sentinel from its own, trusted document
+// after the frame has loaded: the sentinel arriving alone proves the frame's
+// earlier message was dropped.
 
 using namespace nano;
 using namespace eacp;
@@ -14,11 +18,12 @@ using namespace eacp::Graphics;
 
 namespace MessageOriginTests
 {
-// Long enough for a message that was going to arrive to have arrived: the
-// round trip the page's own flag took is already behind us when this starts.
-constexpr auto deliveryGrace = Time::MS {500};
+// Starts after the round trip that read the page's own flag back.
+constexpr auto remoteDeliveryGrace = Time::MS {100};
 
 constexpr auto remoteBase = "https://example.com/";
+
+constexpr auto sentinel = "sentinel";
 
 const std::string mainFramePostingPage = R"HTML(<!doctype html>
 <html><body><script>
@@ -35,7 +40,8 @@ const std::string windowControlPostingPage = R"HTML(<!doctype html>
 std::string pageWithFrame(const std::string& frameAttributes)
 {
     return "<!doctype html><html><body><iframe " + frameAttributes
-           + " onload=\"window.__posted = true\"></iframe></body></html>";
+           + " onload=\"window.webkit.messageHandlers.probe.postMessage('" + sentinel
+           + "'); window.__posted = true\"></iframe></body></html>";
 }
 
 const auto sandboxedFrame =
@@ -79,6 +85,7 @@ struct OriginFixture
     WebView webView;
     Window window {};
     Vector<std::string> received;
+    bool hasPage = false;
 
     explicit OriginFixture(WebView::Options options = {})
         : webView(std::move(options))
@@ -95,14 +102,25 @@ struct OriginFixture
 
     void loadHTML(const std::string& html, const std::string& baseURL = {})
     {
+        forgetPreviousPage();
         webView.loadHTML(html, baseURL);
         waitUntilPosted();
     }
 
     void loadURL(const std::string& url)
     {
+        forgetPreviousPage();
         webView.loadURL(url);
         waitUntilPosted();
+    }
+
+    void forgetPreviousPage()
+    {
+        if (hasPage)
+            evaluate(webView, "window.__posted = false; 'forgotten'");
+
+        received.clear();
+        hasPage = true;
     }
 
     // The first callJS queues behind the engine's creation and the first
@@ -126,7 +144,17 @@ struct OriginFixture
     }
 
     bool delivered() { return deliveredWithin(webViewResultTimeout); }
-    bool dropped() { return !deliveredWithin(deliveryGrace); }
+    bool droppedFromRemote() { return !deliveredWithin(remoteDeliveryGrace); }
+
+    bool sentinelArrived()
+    {
+        auto hasSentinel = [this]
+        { return std::ranges::find(received, sentinel) != received.end(); };
+
+        return Threads::runEventLoopUntil(hasSentinel, webViewResultTimeout);
+    }
+
+    bool frameDropped() { return sentinelArrived() && received.size() == 1; }
 
     std::string firstReceived() const
     {
@@ -134,9 +162,21 @@ struct OriginFixture
     }
 };
 
+// The probe replaces the framework's window-control handler for the whole
+// group, so what is observed is exactly whether that bridge would have run.
+struct SharedOriginFixture : OriginFixture
+{
+    SharedOriginFixture() { listenOn("__eacpWindowControl"); }
+};
+
+OriginFixture& sharedOriginFixture()
+{
+    return sharedFixture<SharedOriginFixture>();
+}
+
 auto tInlineDocument = test("MessageOrigin/inlineDocumentReachesHandler") = []
 {
-    auto fix = OriginFixture {};
+    auto& fix = sharedOriginFixture();
     fix.loadHTML(mainFramePostingPage);
     check(fix.delivered());
     check(fix.firstReceived() == "main");
@@ -151,16 +191,16 @@ auto tOwnScheme = test("MessageOrigin/ownSchemeReachesHandler") = []
 
 auto tRemoteOrigin = test("MessageOrigin/remoteOriginIsDropped") = []
 {
-    auto fix = OriginFixture {};
+    auto& fix = sharedOriginFixture();
     fix.loadHTML(mainFramePostingPage, remoteBase);
-    check(fix.dropped());
+    check(fix.droppedFromRemote());
 };
 
 auto tUnlistedOrigin = test("MessageOrigin/unlistedOriginIsDropped") = []
 {
     auto fix = OriginFixture {trusting({"https://example.org"})};
     fix.loadHTML(mainFramePostingPage, remoteBase);
-    check(fix.dropped());
+    check(fix.droppedFromRemote());
 };
 
 auto tListedOrigin = test("MessageOrigin/listedOriginReachesHandler") = []
@@ -172,21 +212,29 @@ auto tListedOrigin = test("MessageOrigin/listedOriginReachesHandler") = []
 
 auto tSandboxedFrame = test("MessageOrigin/sandboxedFrameInOwnPageIsDropped") = []
 {
-    auto fix = OriginFixture {};
+    auto& fix = sharedOriginFixture();
     fix.loadHTML(pageWithFrame(sandboxedFrame));
-    check(fix.dropped());
+    check(fix.frameDropped());
 };
 
 auto tDataFrame = test("MessageOrigin/dataFrameInOwnPageIsDropped") = []
 {
-    auto fix = OriginFixture {};
+    auto& fix = sharedOriginFixture();
     fix.loadHTML(pageWithFrame(dataFrame));
-    check(fix.dropped());
+    check(fix.frameDropped());
+};
+
+struct WildcardFixture : OriginFixture
+{
+    WildcardFixture()
+        : OriginFixture(trusting({"*"}))
+    {
+    }
 };
 
 auto tWildcardRemote = test("MessageOrigin/wildcardTrustsRemoteOrigin") = []
 {
-    auto fix = OriginFixture {trusting({"*"})};
+    auto& fix = sharedFixture<WildcardFixture>();
     fix.loadHTML(mainFramePostingPage, remoteBase);
     check(fix.delivered());
 };
@@ -198,27 +246,24 @@ auto tWildcardFrame = test("MessageOrigin/wildcardTrustsForeignFrame") = []
     if (!Platform::isApple())
         return;
 
-    auto fix = OriginFixture {trusting({"*"})};
+    auto& fix = sharedFixture<WildcardFixture>();
     fix.loadHTML(pageWithFrame(sandboxedFrame));
-    check(fix.delivered());
+    check(fix.sentinelArrived());
+    check(fix.firstReceived() == "sandboxed");
 };
 
-// The probe replaces the framework's own handler under the same name, so what
-// is observed is exactly whether the window-control bridge would have run.
 auto tRemoteWindowControl =
     test("MessageOrigin/windowControlFromRemoteOriginIsDropped") = []
 {
-    auto fix = OriginFixture {};
-    fix.listenOn("__eacpWindowControl");
+    auto& fix = sharedOriginFixture();
     fix.loadHTML(windowControlPostingPage, remoteBase);
-    check(fix.dropped());
+    check(fix.droppedFromRemote());
 };
 
 auto tOwnWindowControl =
     test("MessageOrigin/windowControlFromInlineDocumentArrives") = []
 {
-    auto fix = OriginFixture {};
-    fix.listenOn("__eacpWindowControl");
+    auto& fix = sharedOriginFixture();
     fix.loadHTML(windowControlPostingPage);
     check(fix.delivered());
     check(fix.firstReceived() == "close");

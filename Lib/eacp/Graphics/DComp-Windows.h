@@ -5,6 +5,8 @@
 
 #include "D2D-Windows.h"
 
+#include <eacp/Core/Utils/Time.h>
+
 #include <dcomp.h>
 
 #include <cstdint>
@@ -63,6 +65,10 @@ enum class DeviceFault
 void injectDeviceFault(DeviceFault point, HRESULT hr, int count = 1);
 
 HRESULT takeInjectedDeviceFault(DeviceFault point);
+
+// Test seam: a failed recovery is retried after `first`, the delay doubling up
+// to `longest`. Takes effect from the next failure; 500 ms and 30 s by default.
+void setDeviceRecoveryRetryDelays(Time::MS first, Time::MS longest);
 } // namespace Detail
 
 } // namespace eacp::Graphics

@@ -170,18 +170,23 @@ public:
     // Takes ownership of the handle; call before the first blocking call.
     void adopt(HINTERNET requestToOwn,
                Time::MS timeout,
+               Time::MS connectTimeout,
                Time::MS idleTimeout,
                const DownloadProgress* progressToWatch)
     {
         handle = requestToOwn;
         progress = progressToWatch;
 
-        if (timeout.count <= 0 && idleTimeout.count <= 0 && progress == nullptr)
+        if (timeout.count <= 0 && connectTimeout.count <= 0 && idleTimeout.count <= 0
+            && progress == nullptr)
             return;
 
         auto now = Clock::now();
         auto due = timeout.count > 0 ? now + std::chrono::milliseconds(timeout.count)
                                      : Clock::time_point::max();
+
+        if (connectTimeout.count > 0)
+            connectDue = now + std::chrono::milliseconds(connectTimeout.count);
 
         idleLimit = std::chrono::milliseconds(idleTimeout.count);
         lastActivity = now;
@@ -192,6 +197,12 @@ public:
     {
         auto lock = Threads::ScopedLock(mutex);
         lastActivity = Clock::now();
+    }
+
+    void noteConnected()
+    {
+        auto lock = Threads::ScopedLock(mutex);
+        connectDue = Clock::time_point::max();
     }
 
     HINTERNET get() const { return handle; }
@@ -253,7 +264,7 @@ private:
 
         while (true)
         {
-            auto next = std::min({due, idleDue(), nextCancelCheck()});
+            auto next = std::min({due, connectDue, idleDue(), nextCancelCheck()});
 
             if (waitUntilFinished(lock, next))
                 return;
@@ -266,7 +277,7 @@ private:
 
             auto now = Clock::now();
 
-            if (now >= due || now >= idleDue())
+            if (now >= due || now >= connectDue || now >= idleDue())
             {
                 expired.store(true);
                 break;
@@ -299,6 +310,7 @@ private:
     const DownloadProgress* progress = nullptr;
     std::chrono::milliseconds idleLimit {0};
     Clock::time_point lastActivity;
+    Clock::time_point connectDue = Clock::time_point::max();
     Threads::Thread watchdog {{.name = "HTTP Watchdog"}};
     Threads::Mutex mutex;
     Threads::ConditionVariable settled;
@@ -372,22 +384,6 @@ void applyRedirectPolicy(HINTERNET request, const Request& req)
         request, WINHTTP_OPTION_MAX_HTTP_AUTOMATIC_REDIRECTS, &limit, sizeof(limit));
 }
 
-void CALLBACK
-    countRedirect(HINTERNET, DWORD_PTR context, DWORD status, LPVOID, DWORD)
-{
-    if (status == WINHTTP_CALLBACK_STATUS_REDIRECT && context != 0)
-        ++*reinterpret_cast<std::atomic<int>*>(context);
-}
-
-void countRedirects(HINTERNET request, std::atomic<int>& followed)
-{
-    auto context = reinterpret_cast<DWORD_PTR>(&followed);
-    WinHttpSetOption(
-        request, WINHTTP_OPTION_CONTEXT_VALUE, &context, sizeof(context));
-    WinHttpSetStatusCallback(
-        request, countRedirect, WINHTTP_CALLBACK_FLAG_REDIRECT, 0);
-}
-
 bool reachedRedirectLimit(const Request& req, const std::atomic<int>& followed)
 {
     return limitsRedirects(req) && followed.load() >= req.maxRedirects;
@@ -438,6 +434,34 @@ struct OpenedRequest
     TimedRequestHandle request;
     bool waitsThroughSilence = false;
 };
+
+void CALLBACK
+    onRequestStatus(HINTERNET, DWORD_PTR context, DWORD status, LPVOID, DWORD)
+{
+    if (context == 0)
+        return;
+
+    auto& opened = *reinterpret_cast<OpenedRequest*>(context);
+
+    if (status == WINHTTP_CALLBACK_STATUS_REDIRECT)
+        ++opened.redirectsFollowed;
+    else if (status == WINHTTP_CALLBACK_STATUS_SENDING_REQUEST)
+        opened.request.noteConnected();
+}
+
+void watchRequestStatus(OpenedRequest& opened)
+{
+    auto context = reinterpret_cast<DWORD_PTR>(&opened);
+    WinHttpSetOption(opened.request.get(),
+                     WINHTTP_OPTION_CONTEXT_VALUE,
+                     &context,
+                     sizeof(context));
+    WinHttpSetStatusCallback(opened.request.get(),
+                             onRequestStatus,
+                             WINHTTP_CALLBACK_FLAG_REDIRECT
+                                 | WINHTTP_CALLBACK_FLAG_SEND_REQUEST,
+                             0);
+}
 
 constexpr auto uploadSliceSize = std::size_t {64 * 1024};
 
@@ -544,7 +568,8 @@ void sendRequest(const Request& req, OpenedRequest& opened)
         throwLastError("Opening the request");
 
     applyTimeouts(request, req, opened.waitsThroughSilence);
-    opened.request.adopt(request, req.timeout, req.idleTimeout, req.progress);
+    opened.request.adopt(
+        request, req.timeout, connectLimit(req), req.idleTimeout, req.progress);
 
     if (!req.hasHeader("Accept-Encoding"))
     {
@@ -556,7 +581,7 @@ void sendRequest(const Request& req, OpenedRequest& opened)
     }
 
     applyRedirectPolicy(opened.request.get(), req);
-    countRedirects(opened.request.get(), opened.redirectsFollowed);
+    watchRequestStatus(opened);
 
     auto headerLines = std::string();
 

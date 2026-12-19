@@ -34,11 +34,18 @@ Response stallThenRespond(Gate& gate)
     return okResponse();
 }
 
-// curl notices an idle transfer from its progress callback, which it calls
-// about once a second while nothing moves, so an idle limit can fire up to a
-// second late there. The bound these tests hold an idle failure to leaves
-// room for that on top of a loaded runner's stalls.
-constexpr auto withinTheIdleLimit = MS {5000};
+// The bound an idle failure is held to, with room for a loaded runner's
+// stalls - and far short of the second a once-a-second idle check would take.
+constexpr auto promptlyPastTheIdleLimit = MS {500};
+constexpr auto withinALoadedRunnersStalls = MS {5000};
+
+// Every stall a limit has to catch is held open until the client gives up, so
+// that limit can be short. A limit a steady transfer has to survive is ten
+// gaps long, and the transfer outlasts it.
+constexpr auto aLimitThatFires = MS {20};
+constexpr auto steadyGap = MS {20};
+constexpr auto tenSteadyGaps = MS {200};
+constexpr auto piecesOutlastingTenGaps = 12;
 
 // A client that never connects - a test that failed before its request -
 // makes accept() give up and the server thread end, rather than hang.
@@ -87,12 +94,15 @@ struct TricklingServer
             {
                 if (stalls && i == 1)
                 {
+                    reachedTheStall.open();
                     stalled.wait();
                     return;
                 }
 
+                if (i > 0)
+                    eacp::Time::sleep(gap);
+
                 peer.send(piece());
-                eacp::Time::sleep(gap);
             }
         }
         catch (const eacp::TCP::Error&)
@@ -110,6 +120,7 @@ struct TricklingServer
     int pieces;
     MS gap;
     bool stalls;
+    Gate reachedTheStall;
     Gate stalled;
     eacp::Threads::Thread worker;
 };
@@ -134,7 +145,8 @@ TimedOutcome performAgainstStall(TricklingServer& server,
 
     auto timed = [&]
     {
-        auto beforeTheServerReplies = eacp::Time::Deadline {withinTheIdleLimit};
+        auto beforeTheServerReplies =
+            eacp::Time::Deadline {promptlyPastTheIdleLimit};
         auto res = perform();
         outcome.gaveUpEarly = !beforeTheServerReplies.expired();
         server.stalled.open();
@@ -169,7 +181,7 @@ auto tSlowResponseTimesOut = test("HttpTimeout/slowResponseFailsBeforeTheReply")
     check(server.listen(0, handler));
 
     auto req = Request(urlOf(server, "/slow"));
-    req.timeout = MS {50};
+    req.timeout = aLimitThatFires;
 
     auto gaveUpEarly = false;
 
@@ -196,7 +208,7 @@ auto tGenerousTimeoutCompletes =
 {
     auto server = Server(threadPoolOptions());
 
-    auto handler = [](const Request&) { return sleepThenRespond(MS {50}); };
+    auto handler = [](const Request&) { return sleepThenRespond(MS {10}); };
     check(server.listen(0, handler));
 
     auto req = Request(urlOf(server, "/fast"));
@@ -221,7 +233,7 @@ auto tDownloadTimesOut = test("HttpTimeout/downloadFailsWhenTheServerStalls") = 
     auto progress = DownloadProgress();
 
     auto req = Request(urlOf(server, "/slow"));
-    req.timeout = MS {50};
+    req.timeout = aLimitThatFires;
     req.progress = &progress;
 
     const auto temporary = eacp::TemporaryFile {"-timeout-stalled"};
@@ -257,7 +269,7 @@ auto tIdleFiresOnStall = test("HttpTimeout/idleTimeoutFiresWhenTheBodyStalls") =
     auto server = TricklingServer(4, MS {0}, true);
 
     auto req = Request(server.url());
-    req.idleTimeout = MS {300};
+    req.idleTimeout = aLimitThatFires;
 
     auto outcome = performAgainstStall(server, [&] { return req.perform(); });
 
@@ -276,13 +288,14 @@ auto tIdleFiresBeforeHeaders =
     check(server.listen(0, handler));
 
     auto req = Request(urlOf(server, "/silent"));
-    req.idleTimeout = MS {300};
+    req.idleTimeout = aLimitThatFires;
 
     auto gaveUpEarly = false;
 
     auto perform = [&]
     {
-        auto beforeTheServerReplies = eacp::Time::Deadline {withinTheIdleLimit};
+        auto beforeTheServerReplies =
+            eacp::Time::Deadline {promptlyPastTheIdleLimit};
         auto res = req.perform();
         gaveUpEarly = !beforeTheServerReplies.expired();
         stalled.open();
@@ -298,12 +311,12 @@ auto tIdleFiresBeforeHeaders =
 auto tIdleSparesSteadyResponse =
     test("HttpTimeout/idleTimeoutSparesASlowButSteadyResponse") = []
 {
-    auto server = TricklingServer(12, MS {100}, false);
+    auto server = TricklingServer(piecesOutlastingTenGaps, steadyGap, false);
 
     auto req = Request(server.url());
-    req.idleTimeout = MS {1000};
+    req.idleTimeout = tenSteadyGaps;
 
-    auto started = eacp::Time::Deadline {MS {1000}};
+    auto started = eacp::Time::Deadline {tenSteadyGaps};
     auto res = responseOffTheLoop([&] { return req.perform(); });
 
     check(res.error.empty());
@@ -319,7 +332,7 @@ auto tIdleFiresOnStalledDownload =
 
     auto progress = DownloadProgress();
     auto req = Request(server.url());
-    req.idleTimeout = MS {300};
+    req.idleTimeout = aLimitThatFires;
     req.progress = &progress;
 
     const auto temporary = eacp::TemporaryFile {"-timeout-idle-stalled"};
@@ -335,11 +348,11 @@ auto tIdleFiresOnStalledDownload =
 auto tIdleSparesSteadyDownload =
     test("HttpTimeout/idleTimeoutSparesASlowButSteadyDownload") = []
 {
-    auto server = TricklingServer(12, MS {100}, false);
+    auto server = TricklingServer(piecesOutlastingTenGaps, steadyGap, false);
 
     auto progress = DownloadProgress();
     auto req = Request(server.url());
-    req.idleTimeout = MS {1000};
+    req.idleTimeout = tenSteadyGaps;
     req.progress = &progress;
 
     const auto temporary = eacp::TemporaryFile {"-timeout-idle-steady"};
@@ -360,10 +373,10 @@ auto tIdleSparesSteadyDownload =
 auto tConnectSparesLongTransfer =
     test("HttpTimeout/connectTimeoutDoesNotLimitTheTransfer") = []
 {
-    auto server = TricklingServer(8, MS {100}, false);
+    auto server = TricklingServer(piecesOutlastingTenGaps, steadyGap, false);
 
     auto req = Request(server.url());
-    req.connectTimeout = MS {300};
+    req.connectTimeout = tenSteadyGaps;
 
     auto res = responseOffTheLoop([&] { return req.perform(); });
 
@@ -385,6 +398,8 @@ auto tConnectFailsFast = test("HttpTimeout/connectTimeoutStillReportsRefusal") =
 
 // WinHTTP sends the body a slice at a time under an idle limit, so this is a
 // large upload going through that path and arriving whole.
+constexpr auto anUploadOfSeveralSlices = std::size_t {256 * 1024};
+
 auto tIdleUploadArrivesWhole =
     test("HttpTimeout/uploadUnderAnIdleLimitArrivesWhole") = []
 {
@@ -398,15 +413,43 @@ auto tIdleUploadArrivesWhole =
     };
     check(server.listen(0, handler));
 
-    auto req =
-        Request::post(urlOf(server, "/upload"), std::string(3 * 1024 * 1024, 'u'));
+    auto req = Request::post(urlOf(server, "/upload"),
+                             std::string(anUploadOfSeveralSlices, 'u'));
     req.idleTimeout = MS {2000};
 
     auto res = runOnWorkerThread(server, [&] { return req.perform(); });
 
     check(res.error.empty());
     check(res.statusCode == 200);
-    check(received == 3 * 1024 * 1024);
+    check(received == anUploadOfSeveralSlices);
+};
+
+constexpr auto anUploadPastCurlsExpectThreshold = std::size_t {2 * 1024 * 1024};
+
+auto tLargeUploadSkipsContinue =
+    test("HttpTimeout/largeUploadDoesNotWaitForAContinue") = []
+{
+    auto server = Server(threadPoolOptions());
+    auto received = std::atomic<std::size_t> {0};
+    auto askedForAContinue = std::atomic<bool> {false};
+
+    auto handler = [&](const Request& req)
+    {
+        received = req.body.size();
+        askedForAContinue = req.hasHeader("Expect");
+        return okResponse();
+    };
+    check(server.listen(0, handler));
+
+    auto req = Request::post(urlOf(server, "/upload"),
+                             std::string(anUploadPastCurlsExpectThreshold, 'u'));
+
+    auto res = runOnWorkerThread(server, [&] { return req.perform(); });
+
+    check(res.error.empty());
+    check(res.statusCode == 200);
+    check(received == anUploadPastCurlsExpectThreshold);
+    check(!askedForAContinue.load());
 };
 
 namespace
@@ -436,7 +479,8 @@ CancelledOutcome cancelDuringStall(TricklingServer& server,
 
     auto cancelLater = [&]
     {
-        eacp::Time::sleep(MS {200});
+        server.reachedTheStall.wait();
+        eacp::Time::sleep(steadyGap);
         cancelledAtMs = sinceStart.elapsedMilliseconds();
         progress.cancel.store(true);
     };
@@ -525,7 +569,7 @@ public:
         for (auto i = 0; i < 8; ++i)
             fillers.push_back(connectWithoutWaiting());
 
-        eacp::Time::sleep(MS {200});
+        eacp::Time::sleep(MS {100});
     }
 
     ~FullBacklogListener()
@@ -570,10 +614,10 @@ auto tConnectTimeoutFires =
     auto listener = FullBacklogListener();
 
     auto req = Request(listener.url());
-    req.connectTimeout = MS {500};
+    req.connectTimeout = tenSteadyGaps;
 
-    auto atLeastTheLimit = eacp::Time::Deadline {MS {400}};
-    auto withinTheBound = eacp::Time::Deadline {withinTheIdleLimit};
+    auto atLeastTheLimit = eacp::Time::Deadline {MS {150}};
+    auto withinTheBound = eacp::Time::Deadline {withinALoadedRunnersStalls};
     auto res = responseOffTheLoop([&] { return req.perform(); });
 
     check(!res.error.empty());

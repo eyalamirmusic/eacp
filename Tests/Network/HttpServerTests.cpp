@@ -561,21 +561,28 @@ auto tStopKeepsQueuedRequestFromHandler =
 
     auto client = connectRaw(server.boundPort());
     client.send("GET /late HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
-    eacp::Time::sleepMS(200);
+    eacp::Time::sleepMS(100);
     server.stop();
-    eacp::Threads::runEventLoopFor(eacp::Time::MS {200}, [] {});
+    eacp::Threads::runEventLoopFor(eacp::Time::MS {50}, [] {});
 
+    client.setIoTimeout(eacp::Time::MS {2000});
     auto reply = std::string();
+    auto connectionLeftOpen = false;
 
     try
     {
         for (auto chunk = client.receive(); !chunk.empty(); chunk = client.receive())
             reply += chunk;
     }
+    catch (const eacp::TCP::TimeoutError&)
+    {
+        connectionLeftOpen = true;
+    }
     catch (const eacp::TCP::Error&)
     {
     }
 
+    check(!connectionLeftOpen);
     check(*handlerCalls == 0);
     check(reply.empty() || reply.starts_with("HTTP/1.1 503"));
 };

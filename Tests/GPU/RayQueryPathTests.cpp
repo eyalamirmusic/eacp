@@ -13,10 +13,10 @@
 
 // The two paths a ray query runs on, ray for ray: a scene of many instances
 // of two bottom levels (a bumpy grid with an opaque and a non-opaque run, and
-// an indexed square beside an unindexed triangle), traced by thousands of
-// rays every way a query can be asked (closest hit, the candidate loop,
-// acceptFirstHit, back-face culling, traceAnyHit, masks varying by ray), then
-// refitted at both levels and traced again.
+// an indexed square beside an unindexed triangle), traced by hundreds of rays
+// (thousands nightly) every way a query can be asked (closest hit, the
+// candidate loop, acceptFirstHit, back-face culling, traceAnyHit, masks
+// varying by ray), then refitted at both levels and traced again.
 //
 // Every path the device has is checked against a reference walked on the CPU
 // over every triangle, so the fallback is checked on every device; where the
@@ -36,10 +36,19 @@ namespace
 using Maths::Mat4;
 using Maths::Vec3;
 
-constexpr auto gridSize = 12;
-constexpr auto instanceCount = 160;
-constexpr auto rayCount = 6000;
-constexpr auto sceneRadius = 30.f;
+// How big a scene is traced: the grid's quads on a side, the instances, the
+// rays and how far the instances spread. The small scene still puts both
+// bottom levels, every mask bit and both opaque runs in the rays' way.
+struct SceneSize
+{
+    int gridSize;
+    int instanceCount;
+    int rayCount;
+    float sceneRadius;
+};
+
+constexpr auto smallScene = SceneSize {2, 12, 256, 7.f};
+constexpr auto fullScene = SceneSize {12, 160, 6000, 30.f};
 
 enum class Query
 {
@@ -194,7 +203,7 @@ struct Triangle
 // not; both are indexed, 32-bit, from one vertex buffer.
 struct Grid
 {
-    static Vector<float> verticesAt(float phase)
+    Vector<float> verticesAt(float phase) const
     {
         auto vertices = Vector<float> {};
 
@@ -212,10 +221,10 @@ struct Grid
         return vertices;
     }
 
-    static Vector<std::uint32_t> indices()
+    Vector<std::uint32_t> indices() const
     {
         auto result = Vector<std::uint32_t> {};
-        auto at = [](int x, int y)
+        auto at = [this](int x, int y)
         { return (std::uint32_t) (y * (gridSize + 1) + x); };
 
         for (auto y = 0; y < gridSize; ++y)
@@ -231,11 +240,11 @@ struct Grid
         return result;
     }
 
-    static constexpr int triangleCount = gridSize * gridSize * 2;
-    static constexpr int runTriangles = triangleCount / 2;
-
-    explicit Grid(float phase)
-        : vertexData(verticesAt(phase))
+    Grid(int quadsOnASide, float phase)
+        : gridSize(quadsOnASide)
+        , triangleCount(gridSize * gridSize * 2)
+        , runTriangles(triangleCount / 2)
+        , vertexData(verticesAt(phase))
         , indexData(indices())
         , vertices(Device::shared().makeBuffer(vertexData, BufferUsage::Vertex))
         , indexBuffer(Device::shared().makeBuffer(indexData, BufferUsage::Index))
@@ -291,6 +300,9 @@ struct Grid
         return result;
     }
 
+    int gridSize;
+    int triangleCount;
+    int runTriangles;
     Vector<float> vertexData;
     Vector<std::uint32_t> indexData;
     Buffer vertices;
@@ -353,7 +365,7 @@ struct Pair
     BottomLevelAccelerationStructure structure;
 };
 
-Mat4 placementOf(Numbers& numbers)
+Mat4 placementOf(Numbers& numbers, float sceneRadius)
 {
     auto offset = Vec3 {numbers.between(-sceneRadius, sceneRadius),
                         numbers.between(-sceneRadius, sceneRadius),
@@ -366,18 +378,19 @@ Mat4 placementOf(Numbers& numbers)
 
 struct Scene
 {
-    Scene()
-        : grid(0.f)
+    explicit Scene(const SceneSize& sizeToTrace)
+        : size(sizeToTrace)
+        , grid(size.gridSize, 0.f)
         , structure(Device::shared(),
-                    instanceCount,
+                    size.instanceCount,
                     AccelerationStructureUsage::Refittable)
     {
         auto numbers = Numbers {};
 
-        for (auto index = 0; index < instanceCount; ++index)
+        for (auto index = 0; index < size.instanceCount; ++index)
         {
             const auto onGrid = index % 3 != 0;
-            instances.add({.transform = placementOf(numbers),
+            instances.add({.transform = placementOf(numbers, size.sceneRadius),
                            .geometry = onGrid ? &grid.structure : &pair.structure,
                            .id = (std::uint32_t) (index * 37 + 1) & 0xffffffu,
                            .mask = 1u << (index % 4)});
@@ -399,24 +412,26 @@ struct Scene
         auto numbers = Numbers {.state = 777u};
 
         for (auto& instance: instances)
-            instance.transform = placementOf(numbers);
+            instance.transform = placementOf(numbers, size.sceneRadius);
 
         commands.refit(grid.structure);
         commands.refit(structure, instances);
     }
 
+    SceneSize size;
     Grid grid;
     Pair pair;
     TopLevelAccelerationStructure structure;
     Vector<AccelerationStructureInstance> instances;
 };
 
-Vector<Ray> raysThrough(std::uint32_t seed)
+Vector<Ray> raysThrough(const SceneSize& size, std::uint32_t seed)
 {
     auto numbers = Numbers {.state = seed};
     auto rays = Vector<Ray> {};
+    const auto sceneRadius = size.sceneRadius;
 
-    for (auto index = 0; index < rayCount; ++index)
+    for (auto index = 0; index < size.rayCount; ++index)
     {
         auto origin = Vec3 {numbers.between(-1.f, 1.f),
                             numbers.between(-1.f, 1.f),
@@ -449,6 +464,7 @@ struct Traced
 
 Traced trace(PathKernel& kernel, const Buffer& rays, Scene& scene)
 {
+    const auto rayCount = scene.size.rayCount;
     auto output = outputBuffer<Hit>(rayCount);
     kernel.rays = rays;
     kernel.scene = scene.structure;
@@ -728,7 +744,7 @@ Tally compare(const Vector<Hit>& got,
     auto tally = Tally {};
     const auto onlyWhether = asksOnlyWhether(query);
 
-    for (auto index = 0; index < rayCount; ++index)
+    for (auto index = 0; index < (int) rays.size(); ++index)
     {
         const auto& a = got[index];
         const auto& b = expected[index];
@@ -836,10 +852,12 @@ struct PathResults
     int hitCount = 0;
 };
 
-std::optional<PathResults> runPath(bool fallback, const Vector<Ray>& rays)
+std::optional<PathResults>
+    runPath(bool fallback, const SceneSize& size, const Vector<Ray>& rays)
 {
     auto path = ScopedRayQueryPath {fallback};
-    auto scene = Scene {};
+    auto scene = Scene {size};
+    const auto rayCount = size.rayCount;
     auto rayBuffer = storageBufferOf(rays);
 
     if (fallback)
@@ -906,7 +924,7 @@ std::optional<PathResults> runPath(bool fallback, const Vector<Ray>& rays)
                     " traced ",
                     rayCount,
                     " closest-hit rays over ",
-                    instanceCount,
+                    size.instanceCount,
                     " instances in ",
                     traced.milliseconds,
                     " ms (dispatch and wait)");
@@ -940,12 +958,12 @@ std::optional<PathResults> runPath(bool fallback, const Vector<Ray>& rays)
 
 // The fallback against the reference on every device, and the hardware too
 // where there is one; then the two paths against each other.
-auto tPaths = test("RayQueryPath/bothPathsAgreeRayForRay") = []
+void expectBothPathsAgree(const SceneSize& size)
 {
     if (!Device::shared().isValid())
         return;
 
-    const auto rays = raysThrough(99u);
+    const auto rays = raysThrough(size, 99u);
 
     auto hardware = std::optional<PathResults> {};
 
@@ -953,17 +971,17 @@ auto tPaths = test("RayQueryPath/bothPathsAgreeRayForRay") = []
         auto compiler = RayQueryCompiler {};
 
         if (hardwarePathRuns(compiler))
-            hardware = runPath(false, rays);
+            hardware = runPath(false, size, rays);
         else
             LOG("RayQueryPath: no hardware ray queries here (or the fallback is "
                 "forced); the fallback is checked against the reference alone");
     }
 
-    const auto fallback = runPath(true, rays);
+    const auto fallback = runPath(true, size, rays);
     check(fallback.has_value());
 
     if (fallback)
-        check(fallback->hitCount > rayCount / 20,
+        check(fallback->hitCount > size.rayCount / 20,
               Strings::format("only {} rays hit", fallback->hitCount));
 
     if (!hardware || !fallback)
@@ -987,5 +1005,13 @@ auto tPaths = test("RayQueryPath/bothPathsAgreeRayForRay") = []
                         "fallback vs hardware, refitted",
                         query);
     }
-};
+}
+
+auto tPaths = test("RayQueryPath/bothPathsAgreeRayForRay") = []
+{ expectBothPathsAgree(smallScene); };
+
+// Nightly: thousands of rays through a crowded scene of a finely divided
+// grid, where edges shared by triangles are grazed far more often.
+auto tFullPaths = test("RayQueryPathFull/bothPathsAgreeRayForRay") = []
+{ expectBothPathsAgree(fullScene); };
 } // namespace RayQueryPathTests

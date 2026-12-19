@@ -5,8 +5,14 @@
 # case instead, `<group>/<case>` running `--test <group>/<case>`, so a CI lane
 # can leave out one case rather than the group. Included by the script
 # eacp_web_discover_tests generates, which sets target, node, executable,
-# fixture, fixture_groups, case_groups, run_prefix, cmake_command and
+# listing, fixture, fixture_groups, browser_fixture (the shared Chrome's, which
+# a page entry requires), case_groups, run_prefix, cmake_command and
 # discover_script.
+#
+# The cases are read from the listing file, which the build writes once the
+# suite is linked by running that script with -P and EACP_WEB_WRITE_TEST_LIST
+# (a failed listing writes none), so a ctest run starts no node for them; a
+# listing older than the suite, or none, has them listed here as before.
 #
 # A suite whose cases cannot be listed - not built, a crash, nothing listed -
 # is one failing entry, <target>.discovery, rather than a quiet zero: that
@@ -17,10 +23,28 @@ if (DEFINED EACP_WEB_DISCOVERY_FAILURE)
     message(FATAL_ERROR "${EACP_WEB_DISCOVERY_FAILURE}")
 endif ()
 
+if (EACP_WEB_WRITE_TEST_LIST)
+    file(REMOVE "${listing}")
+    execute_process(
+            COMMAND ${node} "${executable}" --list-tests
+            OUTPUT_VARIABLE listed
+            RESULT_VARIABLE result
+            ERROR_QUIET
+            OUTPUT_STRIP_TRAILING_WHITESPACE)
+
+    if (result EQUAL 0 AND NOT listed STREQUAL "")
+        file(WRITE "${listing}" "${listed}")
+    endif ()
+
+    return()
+endif ()
+
 unset(failure)
 
 if (NOT EXISTS "${executable}")
     set(failure "${target} is not built: ${executable}")
+elseif (EXISTS "${listing}" AND "${listing}" IS_NEWER_THAN "${executable}")
+    file(READ "${listing}" listed)
 else ()
     execute_process(
             COMMAND ${node} "${executable}" --list-tests
@@ -73,7 +97,13 @@ foreach (entry IN LISTS entries)
         add_test("${entry}" ${run_prefix} ${filter})
     endif ()
 
+    set(required "${browser_fixture}")
+
     if (NOT fixture STREQUAL "" AND group MATCHES "${fixture_groups}")
-        set_tests_properties("${entry}" PROPERTIES FIXTURES_REQUIRED "${fixture}")
+        list(APPEND required "${fixture}")
+    endif ()
+
+    if (required)
+        set_tests_properties("${entry}" PROPERTIES FIXTURES_REQUIRED "${required}")
     endif ()
 endforeach ()

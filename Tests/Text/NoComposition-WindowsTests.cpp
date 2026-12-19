@@ -1,4 +1,5 @@
 #include "Common.h"
+#include <eacp/TestSupport/LogCapture.h>
 #include <eacp/TestSupport/Pixels.h>
 
 #include <eacp/Core/Threads/CallAfter.h>
@@ -104,6 +105,28 @@ bool waitFor(Predicate ready)
     return Threads::runEventLoopUntil(ready, Time::MS {10000});
 }
 
+// The production backoff (0.5 s, doubling up to 30 s) scaled down, so retries
+// are waited out in milliseconds: attempts at 0, 1, 3, 7, 15... first delays.
+constexpr auto firstRetry = Time::MS {20};
+
+void useRetryDelays(Time::MS first)
+{
+    Graphics::Detail::setDeviceRecoveryRetryDelays(first, first * 60);
+}
+
+// For a case whose bounds need more room than `firstRetry` gives on a loaded
+// machine.
+struct SlowerRetries
+{
+    explicit SlowerRetries(Time::MS first) { useRetryDelays(first); }
+    ~SlowerRetries() { useRetryDelays(firstRetry); }
+};
+
+Time::MS retrySteps(double count, Time::MS first = firstRetry)
+{
+    return Time::MS {static_cast<std::int64_t>(count * first.count)};
+}
+
 void clearFault(DeviceFault point)
 {
     Graphics::Detail::injectDeviceFault(point, S_OK, 0);
@@ -118,6 +141,16 @@ int takeRemainingFaults(DeviceFault point)
         ++remaining;
 
     return remaining;
+}
+
+// Of `injected` faults, how many attempts took one so far; leaves the rest.
+int renderingAttemptsSoFar(int injected)
+{
+    const auto remaining = takeRemainingFaults(DeviceFault::CreateRenderingDevice);
+    Graphics::Detail::injectDeviceFault(
+        DeviceFault::CreateRenderingDevice, E_FAIL, remaining);
+
+    return injected - remaining;
 }
 
 void restoreRenderingDevice()
@@ -345,7 +378,7 @@ auto tCompositionRetryKeepsTheDevice =
 
     check(Graphics::getD3DDevice() == device.Get());
     check(Graphics::getCompositionGeneration() == generation + 1);
-    check(elapsed >= 3000);
+    check(elapsed >= static_cast<double>(retrySteps(6).count));
 };
 
 // A process that never pumps the event loop still gets its device back: a
@@ -361,11 +394,11 @@ auto tSnapshotRetriesWithoutTheLoop =
     check(!Graphics::handleDeviceLossIfNeeded(DXGI_ERROR_DEVICE_REMOVED));
     check(!view.renderToImage(1.f).isValid());
 
-    Time::sleepMS(700);
+    Time::sleep(retrySteps(1.4));
     check(!view.renderToImage(1.f).isValid());
     check(!view.renderToImage(1.f).isValid());
 
-    Time::sleepMS(1200);
+    Time::sleep(retrySteps(2.4));
     check(inkPixels(view.renderToImage(1.f)) > 0);
 
     restoreRenderingDevice();
@@ -385,7 +418,7 @@ auto tDroppedRetryIsRescheduled =
     check(!Graphics::handleDeviceLossIfNeeded(DXGI_ERROR_DEVICE_REMOVED));
     Threads::stopCallAfterScheduler();
 
-    Time::sleepMS(700);
+    Time::sleep(retrySteps(1.4));
     check(!view.renderToImage(1.f).isValid());
 
     check(waitFor([] { return Graphics::getD2DDevice() != nullptr; }));
@@ -426,7 +459,7 @@ auto tRetryDroppedOnceDueResumedByAHost =
     Graphics::Detail::injectDeviceFault(
         DeviceFault::CreateRenderingDevice, E_FAIL, 2);
     check(!Graphics::handleDeviceLossIfNeeded(DXGI_ERROR_DEVICE_REMOVED));
-    Time::sleepMS(700);
+    Time::sleep(retrySteps(1.4));
 
     Threads::detachCurrentThreadAsMain();
     Threads::attachCurrentThreadAsMain();
@@ -458,11 +491,14 @@ auto tRetryOutlivesAClosedHost =
 
 // A host opened while the scheduled retry is still live takes its place
 // rather than running a second chain of attempts beside it. Counted before the
-// second retry: an extra attempt at 0.5 s doubles the backoff again, and by
-// the third the attempt it pushed out would hide it.
+// second retry: an extra attempt at the first delay doubles the backoff again,
+// and by the third the attempt it pushed out would hide it.
 auto tHostOpenedMidRetryStartsNoSecondChain =
     test("NoComposition/aHostOpenedDuringARetryStartsNoSecondChain") = []
 {
+    constexpr auto first = Time::MS {50};
+    auto slower = SlowerRetries {first};
+
     check(Graphics::getDWriteFactory() != nullptr);
     Threads::runEventLoopFor(Time::MS {50});
 
@@ -473,13 +509,15 @@ auto tHostOpenedMidRetryStartsNoSecondChain =
 
     auto bare = BareHost {};
 
-    // The loss, then the attempt at 0.5 s; the next is at 1.5 s. A second chain
-    // makes one more at 0.5 s.
-    Threads::runEventLoopFor(Time::MS {1100});
+    // The loss, then the attempt one delay on; the next is two delays after
+    // that. A second chain makes one more beside the first retry.
+    check(Threads::runEventLoopUntil([&]
+                                     { return renderingAttemptsSoFar(faults) >= 2; },
+                                     Time::MS {10000},
+                                     Time::MS {5}));
+    Threads::runEventLoopFor(retrySteps(0.5, first));
 
-    const auto attempts =
-        faults - takeRemainingFaults(DeviceFault::CreateRenderingDevice);
-    check(attempts == 2);
+    check(renderingAttemptsSoFar(faults) == 2);
 
     restoreRenderingDevice();
 };
@@ -510,7 +548,7 @@ auto tDueCompositorRetryRunByANewHost =
 
     Threads::detachCurrentThreadAsMain();
     Threads::attachCurrentThreadAsMain();
-    Time::sleepMS(700);
+    Time::sleep(retrySteps(1.4));
 
     auto opened = BareHost {};
     check(Graphics::isCompositorInitialized());
@@ -527,6 +565,9 @@ auto tDueCompositorRetryRunByANewHost =
 auto tLateRetryStartsNoSecondChain =
     test("NoComposition/aLateRetryBesideASnapshotRetryStartsNoSecondChain") = []
 {
+    constexpr auto first = Time::MS {50};
+    auto slower = SlowerRetries {first};
+
     check(Graphics::getDWriteFactory() != nullptr);
     Threads::runEventLoopFor(Time::MS {50});
 
@@ -536,17 +577,16 @@ auto tLateRetryStartsNoSecondChain =
         DeviceFault::CreateRenderingDevice, E_FAIL, faults);
 
     check(!Graphics::handleDeviceLossIfNeeded(DXGI_ERROR_DEVICE_REMOVED));
-    Time::sleepMS(700);
+    Time::sleep(retrySteps(1.4, first));
     check(!view.renderToImage(1.f).isValid());
 
-    // One chain: the loss, the snapshot's attempt, one a second later, and the
-    // next two seconds after that, outside the wait. Two chains make a fourth
-    // at once.
-    Threads::runEventLoopFor(Time::MS {2000});
+    // One chain: the loss, the snapshot's attempt, one two delays later, and
+    // the next four delays after that, outside the wait. Two chains make a
+    // fourth at once.
+    check(waitFor([&] { return renderingAttemptsSoFar(faults) >= 3; }));
+    Threads::runEventLoopFor(retrySteps(2, first));
 
-    const auto attempts =
-        faults - takeRemainingFaults(DeviceFault::CreateRenderingDevice);
-    check(attempts == 3);
+    check(renderingAttemptsSoFar(faults) == 3);
 
     restoreRenderingDevice();
 };
@@ -560,13 +600,14 @@ auto tNewLossRetriedFromTheFirstDelay =
     check(Graphics::getDWriteFactory() != nullptr);
     Threads::runEventLoopFor(Time::MS {50});
 
-    // Attempts at 0, 0.5, 1.5, 3.5 and 7.5 s leave the next one pending at
-    // 15.5 s, far enough out that a loaded machine's delays stay inside the
-    // bound and a retry that waited for it stays outside.
+    // Attempts at 0, 1, 3, 7 and 15 delays leave the next one pending 16 delays
+    // on, far enough out that a loaded machine's delays stay inside the bound
+    // and a retry that waited for it stays outside.
+    constexpr auto faults = 100;
     Graphics::Detail::injectDeviceFault(
-        DeviceFault::CreateRenderingDevice, E_FAIL, 100);
+        DeviceFault::CreateRenderingDevice, E_FAIL, faults);
     check(!Graphics::handleDeviceLossIfNeeded(DXGI_ERROR_DEVICE_REMOVED));
-    Threads::runEventLoopFor(Time::MS {8000});
+    check(waitFor([&] { return renderingAttemptsSoFar(faults) >= 5; }));
     check(Graphics::getD2DDevice() == nullptr);
 
     clearFault(DeviceFault::CreateRenderingDevice);
@@ -577,7 +618,8 @@ auto tNewLossRetriedFromTheFirstDelay =
 
     check(!Graphics::handleDeviceLossIfNeeded(DXGI_ERROR_DEVICE_REMOVED));
     check(waitFor([] { return Graphics::getD2DDevice() != nullptr; }));
-    check(stopwatch.elapsedMilliseconds() < 3000);
+    check(stopwatch.elapsedMilliseconds()
+          < static_cast<double>(retrySteps(10).count));
 
     restoreRenderingDevice();
 };
@@ -600,14 +642,15 @@ auto tCompositionRetryHonoursTheSeam =
     check(Graphics::handleDeviceLossIfNeeded(DXGI_ERROR_DEVICE_REMOVED));
     check(!Graphics::isCompositorInitialized());
 
-    // The retry at 0.5 s finds the seam.
+    // The first retry finds the seam.
+    auto log = LogCapture {};
     setEnv("EACP_DCOMP_UNAVAILABLE", "1");
-    Threads::runEventLoopFor(Time::MS {1300});
+    check(waitFor([&] { return log.saw("turned off by EACP_DCOMP_UNAVAILABLE"); }));
 
-    // A retry still scheduled (1.5 or 3.5 s) would bring the compositor back.
+    // A retry still scheduled, two delays on, would bring the compositor back.
     unsetEnv("EACP_DCOMP_UNAVAILABLE");
     clearFault(DeviceFault::CreateCompositionDevice);
-    Threads::runEventLoopFor(Time::MS {4000});
+    Threads::runEventLoopFor(retrySteps(4));
 
     check(!Graphics::isCompositorInitialized());
 };
@@ -693,6 +736,7 @@ int main(int argc, char* argv[])
     Files::removeFile(logPath());
     setLogFile(logPath().str());
     setEnv("EACP_DCOMP_UNAVAILABLE", "1");
+    useRetryDelays(firstRetry);
 
     Apps::getAppEnvironment().headless = true;
     Apps::run(runTests);

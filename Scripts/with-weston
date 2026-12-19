@@ -2,10 +2,18 @@
 # Runs a command inside a headless Weston session, so a test that needs a
 # compositor - a Window with a real surface, a GPUView presenting through a
 # swapchain - runs on a machine with no display at all. Weston's headless
-# backend repaints at 60 Hz and sends frame callbacks like a real one; it has
-# no seat, so nothing under it can receive input.
+# backend repaints at 60 Hz and sends frame callbacks like a real one.
 #
 #   Scripts/with-weston ctest --test-dir build --output-on-failure
+#
+# The session has a seat with a keyboard, so a mapped toplevel takes keyboard
+# focus and the clipboard can be set: Weston 15 and later give the headless
+# backend one (--fake-seat); an older Weston with no render node to keep runs
+# its X11 backend inside a private Xvfb instead, whose seat it forwards. An
+# older one with a render node keeps the seatless headless backend, since its
+# X11 backend offers no dmabuf for a hardware device to present through.
+# EACP_WESTON_SEAT=fake|x11|none forces one; a seat that will not come up
+# falls back to none. No seat ever receives input.
 #
 # EACP_HEADLESS is deliberately not set here: a test binary that wants to open
 # windows runs with it unset (or 0), and EACP_REQUIRE_DISPLAY=1 makes such a
@@ -29,17 +37,97 @@ export EACP_WESTON_OUTPUT="${output_width}x${output_height}"
 
 socket="$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
 pid=
-trap '[ -n "$pid" ] && kill $pid 2>/dev/null || true' EXIT
+xvfb_pid=
+xvfb_display=
+
+# Weston goes first, so an X11 backend is not left writing to a dead server.
+stop_session() {
+    if [ -n "$pid" ]; then
+        kill "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+    fi
+
+    stop_xvfb
+}
+
+trap stop_session EXIT
+
+has_render_node() {
+    compgen -G "/dev/dri/renderD*" >/dev/null
+}
+
+weston_has_fake_seat() {
+    weston --help 2>&1 | grep -q -- '--fake-seat'
+}
+
+choose_seat() {
+    case "${EACP_WESTON_SEAT:-auto}" in
+        fake | x11 | none) echo "$EACP_WESTON_SEAT" ;;
+        *)
+            if weston_has_fake_seat; then
+                echo fake
+            elif ! has_render_node && command -v Xvfb >/dev/null; then
+                echo x11
+            else
+                echo none
+            fi
+            ;;
+    esac
+}
+
+start_xvfb() {
+    local display_file="$XDG_RUNTIME_DIR/eacp-weston-xvfb"
+    rm -f "$display_file"
+
+    Xvfb -displayfd 3 -nolisten tcp \
+        -screen 0 "${output_width}x${output_height}x24" \
+        3>"$display_file" >/dev/null 2>&1 &
+    xvfb_pid=$!
+
+    for _ in $(seq 1 100); do
+        kill -0 "$xvfb_pid" 2>/dev/null || break
+        xvfb_display=$(cat "$display_file" 2>/dev/null || true)
+        [ -n "$xvfb_display" ] && return 0
+        sleep 0.05
+    done
+
+    echo "with-weston: Xvfb did not come up" >&2
+    stop_xvfb
+    return 1
+}
+
+stop_xvfb() {
+    if [ -n "$xvfb_pid" ]; then
+        kill "$xvfb_pid" 2>/dev/null || true
+        wait "$xvfb_pid" 2>/dev/null || true
+    fi
+
+    xvfb_pid=
+    xvfb_display=
+    return 0
+}
 
 start_weston() {
     local renderer_args=()
     [ -n "$1" ] && renderer_args=(--renderer="$1")
 
+    local backend_args=(--backend=headless)
+    local weston_env=()
+
+    case "$seat" in
+        fake) backend_args+=(--fake-seat) ;;
+        x11)
+            backend_args=(--backend=x11)
+            weston_env=(DISPLAY=":$xvfb_display")
+            [ -z "$1" ] && renderer_args=(--renderer=pixman)
+            ;;
+    esac
+
     rm -f "$socket" "$socket.lock"
 
-    weston --backend=headless "${renderer_args[@]}" --socket="$WAYLAND_DISPLAY" \
-        --idle-time=0 --width="$output_width" --height="$output_height" \
-        --log="$log" &
+    env "${weston_env[@]}" weston "${backend_args[@]}" "${renderer_args[@]}" \
+        --socket="$WAYLAND_DISPLAY" --idle-time=0 \
+        --width="$output_width" --height="$output_height" --log="$log" &
     pid=$!
 
     for _ in $(seq 1 100); do
@@ -62,17 +150,35 @@ case "${EACP_WESTON_RENDERER:-auto}" in
     gl) renderers=(gl) ;;
     noop) renderers=("") ;;
     *)
-        compgen -G "/dev/dri/renderD*" >/dev/null && renderers=(gl)
+        has_render_node && renderers=(gl)
         renderers+=("")
         ;;
 esac
 
-for renderer in "${renderers[@]}"; do
-    start_weston "$renderer" && break
+start_session() {
+    if [ "$seat" = x11 ]; then
+        start_xvfb || return 1
+    fi
 
-    echo "with-weston: weston did not come up with the" \
-        "${renderer:-default} renderer" >&2
-done
+    for renderer in "${renderers[@]}"; do
+        start_weston "$renderer" && return 0
+
+        echo "with-weston: weston did not come up with the" \
+            "${renderer:-default} renderer and the $seat seat" >&2
+    done
+
+    stop_xvfb
+    return 1
+}
+
+# A seat that will not come up - an x11 backend missing from the package, an
+# Xvfb that fails - falls back to the seatless headless backend.
+seat=$(choose_seat)
+
+if ! start_session && [ "$seat" != none ]; then
+    seat=none
+    start_session || true
+fi
 
 if [ -z "$pid" ]; then
     cat "$log" >&2

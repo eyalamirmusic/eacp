@@ -25,7 +25,7 @@ using namespace eacp::Graphics;
 
 namespace
 {
-constexpr auto waylandTestTimeout = Time::MS {5000};
+constexpr auto waylandTestTimeout = Time::MS {2000};
 
 // Decided by trying: the backend degrades to headless silently.
 bool waylandCompositorReachable()
@@ -45,6 +45,61 @@ bool waylandCompositorReachable()
     }();
 
     return reachable;
+}
+
+const wl_seat_listener waylandTestSeatListener {
+    .capabilities =
+        [](void* data, wl_seat*, uint32_t capabilities)
+    {
+        if ((capabilities & WL_SEAT_CAPABILITY_KEYBOARD) != 0)
+            *static_cast<bool*>(data) = true;
+    },
+    .name = [](void*, wl_seat*, const char*) {},
+};
+
+const wl_registry_listener waylandTestSeatRegistryListener {
+    .global =
+        [](void* data,
+           wl_registry* registry,
+           uint32_t name,
+           const char* interface,
+           uint32_t)
+    {
+        if (std::strcmp(interface, wl_seat_interface.name) != 0)
+            return;
+
+        auto* seat = static_cast<wl_seat*>(
+            wl_registry_bind(registry, name, &wl_seat_interface, 1));
+
+        wl_seat_add_listener(seat, &waylandTestSeatListener, data);
+    },
+    .global_remove = [](void*, wl_registry*, uint32_t) {},
+};
+
+// Asked over a connection of this test's own. A compositor with no keyboard -
+// a headless Weston older than 15 that Scripts/with-weston could not give one -
+// never focuses a window, so waiting for a focus there only waits out the
+// timeout.
+bool waylandCompositorHasKeyboard()
+{
+    static const auto hasKeyboard = []
+    {
+        auto* display = wl_display_connect(nullptr);
+
+        if (display == nullptr)
+            return false;
+
+        auto found = false;
+        auto* registry = wl_display_get_registry(display);
+        wl_registry_add_listener(registry, &waylandTestSeatRegistryListener, &found);
+        wl_display_roundtrip(display);
+        wl_display_roundtrip(display);
+        wl_display_disconnect(display);
+
+        return found;
+    }();
+
+    return hasKeyboard;
 }
 
 // The view is declared first so it outlives the window.
@@ -71,12 +126,14 @@ struct CompositorWindow
 
 // wl_data_device.set_selection needs the serial of a keyboard event on one of
 // our own surfaces, so a clipboard case needs a focused window. A compositor
-// with no seat - a headless Weston is one - never gives it, and those cases
-// skip rather than fail.
+// with no keyboard never gives it, and those cases skip rather than fail.
 struct FocusedWindow
 {
     FocusedWindow()
     {
+        if (!waylandCompositorHasKeyboard())
+            return;
+
         window.emplace(WindowOptions {.title = "eacp clipboard tests",
                                       .width = 400,
                                       .height = 200,
@@ -740,6 +797,23 @@ auto tClipboardTextRoundTrips =
     // A paste of our own selection: the send event that fills the pipe is
     // dispatched from inside the read, or this would time out empty.
     check(Clipboard::getText() == "eacp wayland clipboard");
+};
+
+// Its own window: a set_selection needs a newer serial than the selection it
+// replaces, and Weston's clipboard manager, which takes over every selection a
+// client sets, holds the serial the previous case's copy used.
+auto tClipboardUnicodeRoundTrips =
+    test("Wayland/clipboardUnicodeRoundTripsThroughTheCompositor") = []
+{
+    if (!waylandCompositorReachable())
+        return;
+
+    auto host = FocusedWindow {};
+
+    if (!host.hasFocus())
+        return;
+
+    const auto guard = ClipboardGuard {};
 
     const auto unicode = std::string {"héllo → 世界"};
 

@@ -540,13 +540,13 @@ auto tTiledProductOnRaggedShape = test("SimdMatrix/blockedProductHoldsTheEdges")
 // The depth a Whisper encoder's feed-forward runs at, which is what the
 // primitive was added for: 384 inner terms, twelve slabs accumulated into each
 // fragment. The rows and columns are cut down from its 1500 by 1536 - the CPU
-// half interprets the whole product - to six column tiles and a ragged fourth
-// row tile, and the scalar reference checks a strip of the rows.
-auto tTiledProductAtEncoderShape =
-    test("SimdMatrix/blockedProductAtAnEncoderShape") = []
+// half interprets the whole product - and the scalar reference checks a strip
+// of the rows: every push runs one ragged row tile by one column tile, the
+// nightly run six column tiles and a ragged fourth row tile.
+namespace
 {
-    constexpr auto rows = 200;
-    constexpr auto columns = 384;
+void checkTiledProductAtEncoderDepth(int rows, int columns)
+{
     constexpr auto inner = 384;
     constexpr auto checkedRows = 8;
 
@@ -557,7 +557,16 @@ auto tTiledProductAtEncoderShape =
     auto expected = referenceProduct(strip, b, checkedRows, columns, inner, 0.f);
 
     checkTiledProduct(a, b, rows, columns, inner, checkedRows, expected);
-};
+}
+} // namespace
+
+auto tTiledProductAtEncoderDepth =
+    test("SimdMatrix/blockedProductAtAnEncoderDepth") = []
+{ checkTiledProductAtEncoderDepth(8, TiledProduct::tileColumns); };
+
+auto tTiledProductAtEncoderShape =
+    test("SimdMatrixFull/blockedProductAtAnEncoderShape") = []
+{ checkTiledProductAtEncoderDepth(200, 384); };
 
 namespace
 {

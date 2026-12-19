@@ -1,8 +1,14 @@
 #include "Common.h"
 
 #include <eacp/Core/Utils/Environment.h>
+#include <eacp/TestSupport/Stress.h>
+
+#if !defined(_WIN32)
+#include <eacp/Core/Utils/Environment-Posix.h>
+#endif
 
 #include <atomic>
+#include <set>
 
 using namespace nano;
 using namespace eacp;
@@ -10,7 +16,8 @@ using namespace eacp;
 namespace
 {
 constexpr auto variablesWrittenPerRound = 64;
-constexpr auto writeRounds = 5000;
+constexpr auto maximumWriteRounds = 5000;
+constexpr auto writeTimeBudget = Time::MS {200};
 constexpr auto variableNamePrefix = "EACP_ENVIRONMENT_RACE_";
 constexpr auto unsetVariableName = "EACP_ENVIRONMENT_RACE_NEVER_SET";
 constexpr auto flagVariableName = "EACP_ENVIRONMENT_FLAG_UNDER_TEST";
@@ -18,6 +25,29 @@ constexpr auto flagVariableName = "EACP_ENVIRONMENT_FLAG_UNDER_TEST";
 std::string getRaceVariableName(int index)
 {
     return Strings::concat(variableNamePrefix, index);
+}
+
+// Each race variable once, and at most the one being rotated missing.
+bool isConsistentEnvironmentSnapshot()
+{
+#if defined(_WIN32)
+    return true;
+#else
+    auto raceEntries = std::set<std::string> {};
+    auto raceEntryCount = 0;
+
+    for (auto& entry: copyEnvironmentEntries())
+    {
+        if (entry.starts_with(variableNamePrefix))
+        {
+            raceEntries.insert(entry);
+            ++raceEntryCount;
+        }
+    }
+
+    return std::ssize(raceEntries) == raceEntryCount
+           && raceEntryCount >= variablesWrittenPerRound - 1;
+#endif
 }
 
 constexpr auto scopedVariableName = "EACP_ENVIRONMENT_SCOPED_UNDER_TEST";
@@ -103,18 +133,23 @@ auto tEnvironmentFlagRejectsGarbage =
         check(readFlagAs(value) == std::nullopt);
 };
 
-// Adding variables grows environ, which setenv may reallocate. Looking up a
-// name that is never set walks the whole array, so a reader on another thread
-// would touch the freed one if access were not serialised.
+// Unsetting a variable moves the environ entries after it, and setting one may
+// reallocate the array, so an unserialised walk on another thread skips or
+// repeats entries, or reads a freed array.
 auto tEnvironmentReadsWhileAnotherThreadWrites =
     test("Environment/readsWhileAnotherThreadWrites") = []
 {
     if (!Platform::hasThreads())
         return;
 
+    for (auto index = 0; index < variablesWrittenPerRound; ++index)
+        setEnv(getRaceVariableName(index), "1");
+
+    auto readerStarted = std::atomic {false};
     auto writerFinished = std::atomic {false};
     auto reads = 0;
     auto missingReads = 0;
+    auto inconsistentSnapshots = 0;
 
     auto reader =
         Threads::Thread {[&]
@@ -125,22 +160,39 @@ auto tEnvironmentReadsWhileAnotherThreadWrites =
 
                                  if (!getEnv(unsetVariableName).has_value())
                                      ++missingReads;
+
+                                 if (!isConsistentEnvironmentSnapshot())
+                                     ++inconsistentSnapshots;
+
+                                 readerStarted = true;
                              }
                          }};
 
-    for (auto round = 0; round < writeRounds; ++round)
+    while (!readerStarted.load())
+        Threads::yieldCurrentThread();
+
+    const auto deadline = Time::Deadline {writeTimeBudget};
+    const auto fullStress = Testing::isFullStress();
+
+    for (auto round = 0;
+         round < maximumWriteRounds && (fullStress || !deadline.expired());
+         ++round)
     {
         for (auto index = 0; index < variablesWrittenPerRound; ++index)
-            setEnv(getRaceVariableName(index), "1");
-
-        for (auto index = 0; index < variablesWrittenPerRound; ++index)
+        {
             unsetEnv(getRaceVariableName(index));
+            setEnv(getRaceVariableName(index), "1");
+        }
     }
 
     writerFinished = true;
     reader.join();
 
+    for (auto index = 0; index < variablesWrittenPerRound; ++index)
+        unsetEnv(getRaceVariableName(index));
+
     check(missingReads == reads);
+    check(inconsistentSnapshots == 0);
 };
 
 // The parent hands the child a non-ASCII value through the process environment;

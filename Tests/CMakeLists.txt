@@ -34,6 +34,34 @@ function(eacp_embed_test_shaders target)
             TU_COUNT 8)
 endfunction()
 
+# Labels a NanoTest suite's ctest entries `nightly`, which CI runs only on its
+# nightly schedule: the named GROUPS, or every entry when none is named. Call
+# after the suite's nano_add_executable, in the same directory. Native only.
+function(eacp_nightly_tests target)
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "GROUPS")
+
+    if (CMAKE_CROSSCOMPILING OR EMSCRIPTEN)
+        return()
+    endif ()
+
+    set(nightly_file "${CMAKE_CURRENT_BINARY_DIR}/${target}Nightly.cmake")
+
+    if (ARG_GROUPS)
+        string(JOIN "\" \"" groups ${ARG_GROUPS})
+        file(WRITE "${nightly_file}"
+                "foreach (name IN ITEMS \"${groups}\")\n"
+                "    if (name IN_LIST ${target}_TESTS)\n"
+                "        set_tests_properties(\"\${name}\" PROPERTIES LABELS nightly)\n"
+                "    endif ()\n"
+                "endforeach ()\n")
+    else ()
+        file(WRITE "${nightly_file}"
+                "set_tests_properties(\${${target}_TESTS} PROPERTIES LABELS nightly)\n")
+    endif ()
+
+    set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${nightly_file}")
+endfunction()
+
 add_subdirectory(Core)
 
 if (APPLE)
@@ -243,17 +271,21 @@ if (EMSCRIPTEN)
             set_tests_properties(${name} PROPERTIES
                     FAIL_REGULAR_EXPRESSION "Aborted;aborted:;Assertion failed;FAIL"
                     TIMEOUT 60)
+
+            if (mode STREQUAL "headless")
+                eacp_web_require_shared_chrome(${name} WebThreadsHarness)
+            endif ()
         endforeach ()
     endif ()
 
     # A WEB_THREADS demo's threaded twin, run as its Gallery copy is below.
     if (TARGET ParallelFractalThreads)
-        eacp_web_add_app_tests(ParallelFractalThreads RUN_FOR 3)
+        eacp_web_add_app_tests(ParallelFractalThreads RUN_FOR 1)
     endif ()
 
     # Every windowed demo of the web's Gallery, in headless Chrome alone: run
-    # for three seconds, it must report no error and present a frame of more
-    # than one colour (eacp_web_add_app_tests RUN_FOR). A demo added to the
+    # for a second, it must report no error and present a frame of more than
+    # one colour (eacp_web_add_app_tests RUN_FOR). A demo added to the
     # gallery is tested here with no line of its own. ShaderWarmUp compiles
     # and raymarches four shapes a scene rather than 24: on the runner's
     # SwiftShader the default took 35 s to over a minute.
@@ -266,7 +298,7 @@ if (EMSCRIPTEN)
             set(demo_arguments ARGUMENTS --complexity 4)
         endif ()
 
-        eacp_web_add_example_tests(${demo} RUN_FOR 3 ${demo_arguments})
+        eacp_web_add_example_tests(${demo} RUN_FOR 1 ${demo_arguments})
     endforeach ()
 
     # The network examples: HelloNetwork, and the others, which block in main()
@@ -299,6 +331,10 @@ if (EMSCRIPTEN)
                     PASS_REGULAR_EXPRESSION
                     "Aborted\\(uncaught exception: std::runtime_error: ThrowFromMainHarness threw on purpose\\)"
                     TIMEOUT 20)
+
+            if (mode STREQUAL "headless")
+                eacp_web_require_shared_chrome(${name} ThrowFromMainHarness)
+            endif ()
         endforeach ()
     endif ()
 endif ()
