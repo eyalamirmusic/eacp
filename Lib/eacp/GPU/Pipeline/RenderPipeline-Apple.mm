@@ -24,11 +24,6 @@ static MTLVertexFormat toMetalVertexFormat(VertexFormat format)
         case VertexFormat::Float4:
             return MTLVertexFormatFloat4;
 
-        // The Normalized variants, not the plain integer ones: an attribute
-        // declared UByte4Norm reads as 0..1 in the shader, where plain
-        // MTLVertexFormatUChar4 would hand it 0..255. The same choice on D3D12
-        // is UNORM against UINT, and the two backends have to agree on it or a
-        // colour comes out 255 times too bright on one of them.
         case VertexFormat::UByte4Norm:
             return MTLVertexFormatUChar4Normalized;
         case VertexFormat::Half2:
@@ -40,9 +35,6 @@ static MTLVertexFormat toMetalVertexFormat(VertexFormat format)
         case VertexFormat::Short4Norm:
             return MTLVertexFormatShort4Normalized;
 
-        // The integer formats are the plain ones and the Norm ones the
-        // Normalized ones, as above; D3D12's UINT/SINT against UNORM/SNORM and
-        // Vulkan's the same. See VertexLayout.h for which a shader reads how.
         case VertexFormat::UByte:
             return MTLVertexFormatUChar;
         case VertexFormat::UByte2:
@@ -110,8 +102,6 @@ static MTLVertexFormat toMetalVertexFormat(VertexFormat format)
     return MTLVertexFormatFloat3;
 }
 
-// Defined in Texture-Apple.mm: one table of Metal formats, which every
-// attachment format reaches through the texture format it is the attachment of.
 MTLPixelFormat metalTextureFormat(TextureFormat format);
 
 static MTLPixelFormat toMetalPixelFormat(PixelFormat format)
@@ -171,9 +161,6 @@ static MTLBlendOperation toMetalBlendOperation(BlendOperation operation)
 
 static MTLColorWriteMask toMetalWriteMask(const ColorWriteMask& mask)
 {
-    // Accumulated as the underlying integer rather than as the enum, which
-    // MTLColorWriteMask is a typedef *of* rather than a bitmask type: |= on the
-    // enum itself does not compile.
     NSUInteger value = MTLColorWriteMaskNone;
 
     if (mask.red)
@@ -213,9 +200,6 @@ static MTLStencilOperation toMetalStencilOperation(StencilOp op)
     return MTLStencilOperationKeep;
 }
 
-// The masks come from the descriptor rather than the face, which is where
-// D3D12 keeps them - see RenderPipelineDescriptor::stencilReadMask for why the
-// narrower API is the one both backends are held to.
 static MTLStencilDescriptor* makeStencilDescriptor(
     const StencilFace& face, unsigned char readMask, unsigned char writeMask)
 {
@@ -232,9 +216,6 @@ static MTLStencilDescriptor* makeStencilDescriptor(
     return descriptor;
 }
 
-// Named on every pipeline because a vertex shader writing
-// [[render_target_array_index]] needs it on macOS, and naming the class the
-// draws already use costs nothing anywhere else.
 static MTLPrimitiveTopologyClass toMetalTopologyClass(PrimitiveTopology topology)
 {
     switch (topology)
@@ -279,9 +260,6 @@ static MTLVertexDescriptor* makeVertexDescriptor(const VertexLayout& layout)
         descriptor.attributes[i].bufferIndex = (NSUInteger) attribute.bufferIndex;
     }
 
-    // Multi-slot when `buffers` is populated; single-slot fallback otherwise
-    // (pre-instancing shape). Metal needs stride and step function per bound
-    // slot; a slot without an entry defaults to PerVertex with stride 0.
     if (! layout.buffers.empty())
     {
         for (auto slot = 0; slot < layout.buffers.size(); ++slot)
@@ -300,9 +278,6 @@ static MTLVertexDescriptor* makeVertexDescriptor(const VertexLayout& layout)
     return descriptor;
 }
 
-// One path for the named modes and for a written-out equation, because
-// resolvedBlend turns the first into the second. A preset's meaning is
-// therefore stated once, in the header, rather than once per backend.
 static void describeColorTarget(MTLRenderPipelineColorAttachmentDescriptor* attachment,
                                 const ColorTargetState& target)
 {
@@ -374,10 +349,6 @@ struct RenderPipeline::Native
         pipelineDescriptor.inputPrimitiveTopology =
             toMetalTopologyClass(descriptor.topology);
 
-        // One attachment carries both planes, so its format is decided by
-        // whether either test is on and the stencilled one is a superset. The
-        // stencil attachment names the same texture again, which is how Metal
-        // spells a combined format.
         if (descriptor.depth || descriptor.stencil)
         {
             const auto attachmentFormat = descriptor.stencil
@@ -391,9 +362,6 @@ struct RenderPipeline::Native
 
             auto depthDescriptor = [[MTLDepthStencilDescriptor alloc] init];
 
-            // A pipeline that only masks the stencil still has the depth plane
-            // under it, and must not disturb it: Always with no write is the
-            // depth test not happening, which is what `depth` off means.
             depthDescriptor.depthCompareFunction =
                 descriptor.depth
                     ? Detail::toMetalCompareFunction(descriptor.depthCompare)

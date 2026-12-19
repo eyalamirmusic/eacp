@@ -30,7 +30,6 @@ VkPrimitiveTopology toVkTopology(PrimitiveTopology topology)
     return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
 }
 
-// UNORM/SNORM, not UINT/SINT: the shader reads these as 0..1 and -1..1.
 VkFormat toVkVertexFormat(VertexFormat format)
 {
     switch (format)
@@ -54,9 +53,6 @@ VkFormat toVkVertexFormat(VertexFormat format)
         case VertexFormat::Short4Norm:
             return VK_FORMAT_R16G16B16A16_SNORM;
 
-        // Every format here is one the spec makes mandatory for
-        // VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT. A2B10G10R10 names its channels
-        // from the top bit down, so R is in the low ten bits as on the others.
         case VertexFormat::UByte:
             return VK_FORMAT_R8_UINT;
         case VertexFormat::UByte2:
@@ -132,7 +128,7 @@ StepRate stepRateForSlot(const VertexLayout& layout, int slot)
     return StepRate::PerVertex;
 }
 
-// Attribute i takes location i, which is what the GLSL emitter prints.
+// Attribute i binds to GLSL input location i.
 Vector<VkVertexInputAttributeDescription> makeAttributes(const VertexLayout& layout)
 {
     auto attributes = Vector<VkVertexInputAttributeDescription> {};
@@ -170,8 +166,6 @@ Vector<std::uint32_t> makeStrideTable(const VertexLayout& layout)
     return strides;
 }
 
-// Only the slots an attribute names: every attribute must describe a listed
-// binding, and every listed binding must have a buffer bound at the draw.
 Vector<VkVertexInputBindingDescription>
     makeBindings(const VertexLayout& layout, const VulkanRenderPipeline& state)
 {
@@ -221,8 +215,6 @@ VkCullModeFlags toVkCullMode(CullMode mode)
     return VK_CULL_MODE_NONE;
 }
 
-// No inversion: the negative viewport height RenderPass::setViewport sets has
-// already flipped the winding.
 VkFrontFace toVkFrontFace(Winding winding)
 {
     return winding == Winding::CounterClockwise ? VK_FRONT_FACE_COUNTER_CLOCKWISE
@@ -335,7 +327,6 @@ VkColorComponentFlags toVkWriteMask(const ColorWriteMask& mask)
     return value;
 }
 
-// Not every format blends: 32-bit float targets need not, and on Mali do not.
 bool isBlendable(VkFormat format)
 {
     VkFormatProperties properties = {};
@@ -392,9 +383,7 @@ bool blendsAlike(const std::array<VkPipelineColorBlendAttachmentState,
     return true;
 }
 
-// Logs and answers false where this device cannot blend the targets as asked:
-// targets blending differently without independentBlend, or a blending target
-// whose format the device cannot blend.
+// Logs the reason when false.
 bool canBlendTargets(const std::array<VkPipelineColorBlendAttachmentState,
                                       maxColorAttachments>& attachments,
                      const std::array<VkFormat, maxColorAttachments>& formats,
@@ -444,8 +433,6 @@ VkPipelineRasterizationStateCreateInfo
         state.depthBiasConstantFactor = bias.constant;
         state.depthBiasSlopeFactor = bias.slopeScale;
 
-        // A clamp is a device feature here and nowhere else; without it the
-        // bias is applied unclamped rather than the pipeline refused.
         if (getVulkanShared().getFeatures().depthBiasClamp == VK_TRUE)
             state.depthBiasClamp = bias.clamp;
     }
@@ -556,8 +543,6 @@ struct RenderPipeline::Native
         releaseLayouts();
     }
 
-    // The shared layout, or one of the pipeline's own where a stage declares
-    // an acceleration structure, whose slots take that descriptor type.
     PipelineLayouts chooseLayouts()
     {
         if (state.accelerationStructureSlots == 0)
@@ -665,8 +650,6 @@ struct RenderPipeline::Native
             sizeof(dynamicStates) / sizeof(dynamicStates[0]));
         dynamic.pDynamicStates = dynamicStates;
 
-        // The two planes are one attachment, so the depth format is declared
-        // whenever either is asked for; it has to match what the pass binds.
         const auto hasDepthAttachment = descriptor.depth || descriptor.stencil;
 
         VkPipelineRenderingCreateInfo rendering = {};

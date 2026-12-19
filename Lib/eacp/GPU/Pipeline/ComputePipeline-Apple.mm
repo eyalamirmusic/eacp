@@ -41,8 +41,6 @@ struct ComputePipeline::Native
         checkGroupFits(library.threadGroupShape());
     }
 
-    // A group larger than the pipeline allows dispatches nothing at all, so it
-    // is reported here rather than left as an empty output.
     void checkGroupFits(ThreadGroupShape shape)
     {
         if (state.get() == nil || !shape.isSet())
