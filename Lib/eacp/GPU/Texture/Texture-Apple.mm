@@ -18,19 +18,9 @@ namespace eacp::GPU
 {
 namespace
 {
-// **The guard is for iOS, and is inert on macOS as eacp configures it.** The
-// four constants and Device::supportsBlockCompression carry the same
-// availability the query does - macOS 11 and iOS 16.4 - and the macOS
-// deployment target is already 11.0, while the iOS one is 15.0. So on macOS
-// this compiles to the branch being taken, and on iOS it is what keeps the
-// constants from warning against a target that predates them.
-//
-// The fallback below is unreachable rather than a default answer: the only
-// caller is toMetalFormat, which only reaches here for a block format, and the
-// constructor refuses one before that unless Device::supportsBlockCompression
-// said yes - which needs the same version this branch does. If it ever were
-// reached, MTLPixelFormatInvalid makes newTextureWithDescriptor: raise rather
-// than hand back a texture in some other format.
+constexpr int levelViewSliceCount = -1;
+constexpr int arrayViewSliceCount = -2;
+
 MTLPixelFormat toMetalBlockFormat(TextureFormat format)
 {
     if (@available(macOS 11.0, iOS 16.4, *))
@@ -107,9 +97,6 @@ MTLPixelFormat toMetalBlockFormat(TextureFormat format)
     return MTLPixelFormatInvalid;
 }
 
-// Exhaustive, so a format added without a Metal counterpart is a -Wswitch
-// warning rather than a texture quietly created as RGBA8 - which is what the
-// default this replaced would have made of every one of the block formats.
 MTLPixelFormat toMetalFormat(TextureFormat format)
 {
     switch (format)
@@ -206,8 +193,6 @@ MTLPixelFormat toMetalFormat(TextureFormat format)
     return MTLPixelFormatInvalid;
 }
 
-// Camera/video pixel buffers reach us as 32-bit BGRA (what the capture path
-// requests); planar formats such as NV12 are a later addition.
 bool toMetalFormat(CVPixelBufferRef pixelBuffer, MTLPixelFormat& out)
 {
     switch (CVPixelBufferGetPixelFormatType(pixelBuffer))
@@ -283,8 +268,6 @@ bool canGenerateMipsOnDevice(TextureFormat format)
 }
 } // namespace
 
-// What RenderPipeline-Apple.mm maps a PixelFormat through, by way of
-// textureFormatFor: one table of Metal formats rather than two.
 MTLPixelFormat metalTextureFormat(TextureFormat format)
 {
     return toMetalFormat(format);
@@ -316,8 +299,6 @@ struct Texture::Native
         shape = *resolved;
         levels = shape.levels;
 
-        // Refused rather than clamped: see TextureDescriptor::sampleCount. A
-        // count on a texture nothing renders into is ignored, as depth is.
         if (renderTarget && descriptor.sampleCount > 1)
         {
             if (!deviceToUse.supportsSampleCount(descriptor.sampleCount))
@@ -326,11 +307,9 @@ struct Texture::Native
             samples = descriptor.sampleCount;
         }
 
-        // Refused rather than created unwritable. See Device::supportsComputeWrite.
         if (computeWrite && !deviceToUse.supportsComputeWrite(descriptor.format))
             return;
 
-        // See the block formats and RGB9E5Float in Texture.h: sampled only.
         if (!isRenderableFormat(format) && (renderTarget || computeWrite))
             return;
 
@@ -340,9 +319,6 @@ struct Texture::Native
         if (shape.kind == TextureType::CubeArray && !deviceToUse.supportsCubeArrays())
             return;
 
-        // A chain built from the pixels can come from Metal's blit encoder
-        // instead of the CPU, for the formats it filters. See
-        // TextureDescriptor::mipmapsOnDevice.
         deviceChain = shape.buildsChain() && descriptor.mipmapsOnDevice
                       && canGenerateMipsOnDevice(format);
 
@@ -350,17 +326,12 @@ struct Texture::Native
         auto* textureDescriptor = ownedDescriptor.get();
         textureDescriptor.usage = MTLTextureUsageShaderRead;
 
-        // A render target is written by the GPU and read by it, so it goes in
-        // private storage and keeps the default (managed/shared) mode otherwise
-        // - which is what makes replaceRegion valid on every Mac generation.
         if (renderTarget)
         {
             textureDescriptor.usage |= MTLTextureUsageRenderTarget;
             textureDescriptor.storageMode = MTLStorageModePrivate;
         }
 
-        // The storage mode is left alone, so a texture a kernel accumulates into
-        // can still be seeded from the CPU with update().
         if (computeWrite)
             textureDescriptor.usage |= MTLTextureUsageShaderWrite;
 
@@ -389,10 +360,6 @@ struct Texture::Native
             update(pixels, 0);
     }
 
-    // The multisampled colour attachment that stands in front of the target when
-    // it multisamples. Render-target usage only and private storage: nothing
-    // samples it, reads it back or uploads to it - the resolve into the target
-    // is the only way anything sees what it holds.
     void makeMultisampleTexture(id<MTLDevice> metalDevice, MTLPixelFormat format)
     {
         auto descriptor =
@@ -409,24 +376,6 @@ struct Texture::Native
         multisampleTexture = [metalDevice newTextureWithDescriptor:descriptor];
     }
 
-    // The depth buffer a pass into this texture attaches, at the target's own
-    // sample count - both APIs require every attachment of a pass to agree on
-    // one - and private, the pass clearing it and storing nothing, so it is
-    // never read outside the GPU.
-    //
-    // Unless it is asked to be. MTLTextureUsageShaderRead is the whole of what
-    // sampleableDepth costs on a single-sampled target - the storage mode is
-    // already Private and has to stay so, a depth format having no CPU layout to
-    // share - and without it Metal refuses the sample whatever texture the
-    // encoder is handed. It is still a flag rather than the default because the
-    // same request costs D3D12 a typeless resource, a descriptor and a barrier
-    // per pass.
-    //
-    // A *multisampled* target pays one texture more for it, because the read
-    // usage is not the problem there: a shader eacp generated declares a depth2d
-    // and Metal will not bind a depth2d_ms to one. So the buffer is resolved into
-    // a single-sampled twin at the end of every pass and that is what the bind
-    // hands over. See TextureDescriptor::sampleCount.
     void makeDepthTexture(id<MTLDevice> metalDevice,
                           bool withStencil,
                           bool sampleable)
@@ -434,8 +383,6 @@ struct Texture::Native
         const auto format = withStencil ? MTLPixelFormatDepth32Float_Stencil8
                                         : MTLPixelFormatDepth32Float;
 
-        // The colour target's own shape, levels and slices, so a pass into any
-        // level or layer of it finds a depth plane of the same size there.
         auto ownedDescriptor = describeShape(shape, format);
         auto* depthDescriptor = ownedDescriptor.get();
 
@@ -475,9 +422,7 @@ struct Texture::Native
         sampleableDepth = sampleable;
     }
 
-    // Zero-copy wrap of a CVPixelBuffer: the texture cache maps the buffer's
-    // IOSurface straight into an MTLTexture. cvTexture owns that mapping and
-    // keeps it alive for the texture's lifetime.
+    // cvTexture owns the IOSurface mapping for the texture's lifetime.
     Native(Device& deviceToUse, void* pixelBufferHandle)
         : device(&deviceToUse)
     {
@@ -514,8 +459,7 @@ struct Texture::Native
 
         cvTexture.reset(mapped);
 
-        // The MTLTexture is owned by the CVMetalTexture mapping; retain it so
-        // the Ptr's release on destruction stays balanced.
+        // Retained: the CVMetalTexture owns it and the Ptr releases it.
         texture.reset(CVMetalTextureGetTexture(mapped));
     }
 
@@ -561,8 +505,6 @@ struct Texture::Native
             replaceRegion(each);
     }
 
-    // bytesPerImage is read only where one call covers several images, which
-    // is a volume; every other kind takes 0.
     void replaceRegion(const SubresourceUpload& upload)
     {
         const auto bytesPerImage = shape.isVolume() ? upload.bytesPerImage : 0;
@@ -580,9 +522,6 @@ struct Texture::Native
                        bytesPerImage:(NSUInteger) bytesPerImage];
     }
 
-    // A render target is in private storage, where replaceRegion raises, so
-    // its pixels go through a shared buffer and a blit on the queue: ordered
-    // after everything committed before it, and before every frame after.
     void uploadThroughBlit(const Vector<SubresourceUpload>& uploads)
     {
         auto metalDevice = (__bridge id<MTLDevice>) device->nativeDevice();
@@ -668,10 +607,6 @@ struct Texture::Native
                                               (NSUInteger) upload.z)];
     }
 
-    // The two old region forms: level 0 of a 2D texture, uncompressed. On any
-    // other kind there is more than one rectangle they could mean, and a
-    // compressed one would have to land on the block grid; both are dropped
-    // rather than guessed at - TextureRegion is how to name either.
     bool takesLevelZeroRegions() const
     {
         return shape.kind == TextureType::TwoD && !isCompressedFormat(format);
@@ -726,9 +661,6 @@ struct Texture::Native
         read(levelZeroRegion(x, y, regionWidth, regionHeight, bytesPerRow), dst);
     }
 
-    // Through a shared buffer rather than getBytes, because a render target is
-    // in private storage and getBytes on one raises: the blit is the only way
-    // off the device that works for every texture this class creates.
     void read(const TextureRegion& region, void* dst) const
     {
         auto source = (id<MTLTexture>) texture.get();
@@ -780,9 +712,6 @@ struct Texture::Native
                 destinationBytesPerImage:imageBytes];
             [blit endEncoding];
 
-            // The queue is FIFO, so waiting for this copy waits for everything
-            // committed before it - which is what makes the rule in the header
-            // "committed" rather than "finished".
             [commandBuffer commit];
             [commandBuffer waitUntilCompleted];
 
@@ -862,8 +791,7 @@ struct Texture::Native
         if (shape.levels == 1)
             return whole;
 
-        // Keyed apart from subresourceView's ranges by a negative slice count.
-        const auto key = SubresourceViewKey {level, 1, 0, -1};
+        const auto key = SubresourceViewKey {level, 1, 0, levelViewSliceCount};
 
         for (const auto& [cached, view]: views)
             if (cached == key)
@@ -886,9 +814,6 @@ struct Texture::Native
         return view;
     }
 
-    // The sampleable plane - the resolve on a multisampled target - as a 2D
-    // texture of one slice, so a shader declaring depth2d reads a layer or a
-    // face of an array or a cube target's depth.
     id<MTLTexture> depthSliceView(int slice) const
     {
         auto plane = resolvedDepthTexture.get() != nil
@@ -928,8 +853,6 @@ struct Texture::Native
                    : 1;
     }
 
-    // A cube or a cube array retyped as the 2D array of slices it is stored as;
-    // an array is that already, and its level view is the answer.
     id<MTLTexture> arrayView(int level) const
     {
         if (shape.kind == TextureType::TwoDArray)
@@ -942,8 +865,7 @@ struct Texture::Native
                 && shape.kind != TextureType::CubeArray))
             return nil;
 
-        // Keyed apart from the level views by a slice count of -2.
-        const auto key = SubresourceViewKey {level, 1, 0, -2};
+        const auto key = SubresourceViewKey {level, 1, 0, arrayViewSliceCount};
 
         for (const auto& [cached, view]: views)
             if (cached == key)
@@ -964,37 +886,17 @@ struct Texture::Native
         return view;
     }
 
-    // The Device these belong to, for the queue a read-back's blit is committed
-    // on. Held rather than passed in because a Texture is read through its own
-    // handle, with no Device in sight.
     Device* device = nullptr;
 
     int width = 0;
     int height = 0;
-
-    // Every size in this file comes out of the format through levelBytesPerRow
-    // and levelBytes rather than out of a stored stride, because a compressed
-    // format has no per-texel size to store. The CV-wrapped path leaves this at
-    // RGBA8Unorm, which is the four bytes those buffers always carry.
     TextureFormat format = TextureFormat::RGBA8Unorm;
-
     TextureShape shape;
     int levels = 1;
-
-    // Level 0 is uploaded and the blit encoder builds the rest. See
-    // TextureDescriptor::mipmapsOnDevice.
     bool deviceChain = false;
-
     bool renderTarget = false;
     bool computeWrite = false;
-
-    // How many samples a pass into this target takes. 1 on everything that is
-    // not a multisampled render target, and the count the multisample colour
-    // texture and the depth buffer were both created at otherwise.
     int samples = 1;
-
-    // Whether that depth buffer was created able to be sampled as well as
-    // attached, which is the one thing a bind through it can check.
     bool sampleableDepth = false;
 
     ObjC::Ptr<NSObject<MTLTexture>> texture;
@@ -1006,7 +908,6 @@ struct Texture::Native
     mutable Vector<std::pair<SubresourceViewKey, ObjC::Ptr<NSObject<MTLTexture>>>>
         views;
 
-    // Level 0 of each depth slice as a 2D texture, by slice, made on first use.
     mutable Vector<std::pair<int, ObjC::Ptr<NSObject<MTLTexture>>>> depthSliceViews;
 };
 
@@ -1059,8 +960,6 @@ void Texture::update(const Graphics::Rect& region,
     if (bytesPerRow < 0)
         return;
 
-    // Texels are whole; round rather than truncate so a rect built from
-    // accumulated float arithmetic lands on the texel it is nearest to.
     impl->updateRegion((int) std::lround(region.x),
                        (int) std::lround(region.y),
                        (int) std::lround(region.w),

@@ -10,20 +10,10 @@
 #include <cmath>
 #include <cstring>
 
-// Windows/D3D12 backend. A texture is a default-heap resource plus an SRV
-// descriptor living in the context's shader-visible heap for the texture's
-// whole lifetime, so binding is a single root-table update. Pixels
-// upload through a transient row-pitch-aligned staging buffer; the resource
-// then stays in PIXEL_SHADER_RESOURCE state forever (it is only ever sampled).
-
 namespace eacp::GPU
 {
 namespace
 {
-// Exhaustive, in the same words the Metal backend uses: a format added without
-// a DXGI counterpart is a -Wswitch warning rather than a resource quietly
-// created as RGBA8, which is what the default this replaced would have made of
-// every one of the block formats.
 DXGI_FORMAT toDXGIFormat(TextureFormat format)
 {
     switch (format)
@@ -140,18 +130,11 @@ DXGI_FORMAT d3d12TextureFormat(TextureFormat format)
 
 namespace
 {
-// The filter/address translations that used to live here are gone with the
-// sampler descriptors they filled in; the equivalent mapping is now in
-// D3D12Context::createRootSignatures, which builds the static samplers.
-
 bool isLevelZeroOfSliceZero(int level, int slice, int count)
 {
     return level == 0 && slice == 0 && count == 1;
 }
 
-// TextureDescriptor::clearColor, clearDepth and clearStencil as the optimised
-// clear value a render target's resources are created with. Without one every
-// ClearRenderTargetView is reported as a mismatch by the debug layer.
 D3D12_CLEAR_VALUE colorClearValue(DXGI_FORMAT format, const Graphics::Color& color)
 {
     D3D12_CLEAR_VALUE value = {};
@@ -288,8 +271,6 @@ struct Texture::Native
         shape = *resolved;
         levels = shape.levels;
 
-        // Refused before anything is created, in the same words the Metal
-        // backend uses. See TextureDescriptor::sampleCount.
         if (descriptor.renderTarget && descriptor.sampleCount > 1)
         {
             if (!device.supportsSampleCount(descriptor.sampleCount))
@@ -298,7 +279,6 @@ struct Texture::Native
             data.sampleCount = descriptor.sampleCount;
         }
 
-        // See the block formats and RGB9E5Float in Texture.h: sampled only.
         if (!isRenderableFormat(format)
             && (descriptor.renderTarget || descriptor.computeWrite))
             return;
@@ -315,12 +295,6 @@ struct Texture::Native
         desc.Width = static_cast<UINT64>(width);
         desc.Height = static_cast<UINT>(height);
 
-        // A cube is a six-element 2D array here, and it is the *view* that makes
-        // it a cube - D3D12 has no cube resource dimension, only
-        // D3D12_SRV_DIMENSION_TEXTURECUBE over six array slices, which
-        // createDescriptors builds below. The slice order is the array order,
-        // which is the same +X, -X, +Y, -Y, +Z, -Z the Metal backend uploads in;
-        // a cube array is layers of six.
         desc.DepthOrArraySize =
             static_cast<UINT16>(shape.isVolume() ? shape.depth : shape.slices());
         desc.MipLevels = static_cast<UINT16>(levels);
@@ -330,9 +304,6 @@ struct Texture::Native
         if (descriptor.renderTarget)
             desc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
 
-        // Refused before the resource exists, so a kernel output the device
-        // cannot actually store to is an invalid texture rather than a dispatch
-        // that writes nothing.
         if (descriptor.computeWrite)
         {
             if (!device.supportsComputeWrite(descriptor.format))
@@ -342,10 +313,6 @@ struct Texture::Native
             computeWrite = true;
         }
 
-        // Frame::generateMipmaps reads and writes the levels through UAVs, so
-        // a texture whose chain the GPU may fill is created able to have them;
-        // a texture of one level, or in a format the kernel cannot load and
-        // store, is not.
         if (levels > 1 && data.sampleCount <= 1
             && device.supportsMipGeneration(descriptor.format))
         {
@@ -359,7 +326,6 @@ struct Texture::Native
 
         data.state = initialState;
 
-        // Only a resource that can be an attachment may have one.
         const auto clearValue = colorClearValue(desc.Format, descriptor.clearColor);
 
         if (FAILED(context.getDevice()->CreateCommittedResource(
@@ -379,17 +345,11 @@ struct Texture::Native
             createDescriptors(descriptor);
     }
 
-    // D3D12CalcSubresource, spelled out: the levels of one array slice are
-    // consecutive, and the slices follow one another. A volume has one slice.
     UINT subresourceIndex(int level, int slice) const
     {
         return static_cast<UINT>(level + slice * levels);
     }
 
-    // Zero-copy wrapping of a shared D3D11/DXGI surface into the D3D12 backend
-    // is a planned optimisation; until then the camera/video path uploads via
-    // update(). A null resource yields an invalid texture, which the higher
-    // layer detects and falls back from.
     Native(Device& device, void*)
         : context(getD3D12Context(device))
     {
@@ -426,14 +386,8 @@ struct Texture::Native
         context.deferRelease(std::move(data.resource));
     }
 
-    // Maps a staging buffer, copies the source's rows (and a volume's images)
-    // into the 256-byte-aligned rows GetCopyableFootprints reports, and records
-    // the copy. The resource must already be in COPY_DEST. Returns false on a
-    // staging failure, having recorded nothing.
-    //
-    // **Rows here are whatever GetCopyableFootprints says a row is**, which for
-    // a block-compressed format is a row of 4x4 blocks, so the source pitch is
-    // measured the same way: levelBytesPerRow, which is what the plan carries.
+    // The resource must already be in COPY_DEST. Returns false on a staging
+    // failure, having recorded nothing.
     bool copyPixels(CommandContext* commands, const SubresourceUpload& upload)
     {
         auto regionDesc = data.resource->GetDesc();
@@ -499,13 +453,10 @@ struct Texture::Native
                                           &sourceLocation,
                                           nullptr);
 
-        // Not parked in transients: the staging pool owns the buffer and takes
-        // it back once this recording's fence passes.
+        // The staging pool owns the buffer until this recording's fence passes.
         return true;
     }
 
-    // At creation: the resource was created in COPY_DEST, so the copies record
-    // with no leading barrier.
     void upload(const void* pixels)
     {
         const auto plan = planWholeUpload(shape, format, pixels, 0);
@@ -546,13 +497,6 @@ struct Texture::Native
         return true;
     }
 
-    // Every later upload: the resource moves to COPY_DEST from wherever it is
-    // resting, every subresource is copied, and it moves back once.
-    //
-    // **The tracked state goes back where it was if nothing is submitted.**
-    // transitionTextureForUse records a barrier *and* advances data.state, but a
-    // discarded list never executes, so the next transition would otherwise
-    // name a StateBefore the resource is not in.
     void submitUploads(const Vector<SubresourceUpload>& uploads)
     {
         if (data.resource == nullptr || uploads.empty() || !context.isValid())
@@ -588,8 +532,6 @@ struct Texture::Native
             submitUploads(plan.uploads);
     }
 
-    // The two old region forms reach level 0 of an uncompressed 2D texture
-    // alone, in the same words the Metal backend uses - see the header.
     bool takesLevelZeroRegions() const
     {
         return shape.kind == TextureType::TwoD && !isCompressedFormat(format);
@@ -638,14 +580,6 @@ struct Texture::Native
         read(levelZeroRegion(x, y, regionWidth, regionHeight, bytesPerRow), dst);
     }
 
-    // Every read lands here. The download side of copyPixels, and the same
-    // three pieces: the footprint of the *region*, a pooled staging resource in
-    // the read-back heap, and the row pitch it reports, which is 256-byte
-    // aligned and almost never the row the caller wants.
-    //
-    // The submission is waited on rather than left running - the pixels are
-    // wanted now, which is what a read-back is - and the resource is put back
-    // where the rest of this file expects to find it.
     void read(const TextureRegion& region, void* dst) const
     {
         if (data.resource == nullptr || !context.isValid())
@@ -656,9 +590,6 @@ struct Texture::Native
         if (!plan)
             return;
 
-        // A driver that will not copy a box out of a texture
-        // (DriverQuirks::noBoxedTextureCopy) is asked for the whole subresource
-        // and the region is cut out of it below.
         const auto wholeCopy = getD3D12Shared().getDriverQuirks().noBoxedTextureCopy;
         const auto copyWidth =
             wholeCopy ? shape.levelWidth(plan->level) : plan->width;
@@ -721,8 +652,6 @@ struct Texture::Native
         transitionTextureForUse(
             commands->list.get(), data, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
-        // The copy went onto the same queue as the writes, so waiting for this
-        // submission's fence also waits for them.
         context.waitFor(context.submit(commands));
 
         void* mapped = nullptr;
@@ -763,10 +692,6 @@ struct Texture::Native
         staging->Unmap(0, &noWrite);
     }
 
-    // A render target's own one-descriptor RTV heap. RTV descriptors are not
-    // shader-visible, so there is no shared heap to take one from the way the
-    // SRV does - and a heap per target is what keeps a texture's descriptor
-    // alive for exactly as long as the texture is.
     void createRenderTargetView(const TextureDescriptor& descriptor)
     {
         D3D12_DESCRIPTOR_HEAP_DESC heapDesc = {};
@@ -781,8 +706,6 @@ struct Texture::Native
         viewDesc.Format = toDXGIFormat(descriptor.format);
         viewDesc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
 
-        // Level 0 of slice 0, which is what a pass without a level or slice
-        // renders into; an array resource needs an array view to name it.
         if (shape.isVolume())
         {
             viewDesc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE3D;
@@ -802,15 +725,8 @@ struct Texture::Native
         data.colorFormat = viewDesc.Format;
     }
 
-    // The multisample resource a pass into this target actually renders into,
-    // and its own one-descriptor RTV heap - the same shape the single-sampled
-    // RTV above has, and for the same reason.
-    //
-    // It rests in RENDER_TARGET, as the drawable's MSAA target does, and the
-    // resolve at the end of each pass steps it out to RESOLVE_SOURCE and back.
-    // The optimised clear value has to be there, and is the descriptor's
-    // clearColor like the single-sampled resource's: a pass clearing to another
-    // colour still clears to it, at the cost of a debug-layer warning.
+    // Rests in RENDER_TARGET; each pass's resolve steps it to RESOLVE_SOURCE and
+    // back.
     void createMultisampleTarget(const TextureDescriptor& descriptor)
     {
         D3D12_HEAP_PROPERTIES heap = {};
@@ -863,19 +779,7 @@ struct Texture::Native
         data.msaaState = D3D12_RESOURCE_STATE_RENDER_TARGET;
     }
 
-    // The depth buffer a pass into this target attaches, and its DSV. Created
-    // in DEPTH_WRITE and left there: nothing else ever uses the resource, so it
-    // needs no barrier and no state tracking - unless `sampleable` says a shader
-    // is going to read it too, which is what createDepthShaderResourceView adds
-    // and the one case where the state moves.
-    //
-    // The optimised clear value is not optional. D3D12 wants a resource that
-    // will be cleared to say so at creation, and TextureDescriptor::clearDepth
-    // and clearStencil say what to - by default 1.0 and 0, the defaults of
-    // RenderPassDescriptor; a pass clearing to another is still correct, off
-    // the fast clear and warned about by the debug layer. It names the
-    // *attachment* format even where the resource is typeless, which is the
-    // format the clear is actually performed in.
+    // Rests in DEPTH_WRITE; only a sampleable buffer's state moves.
     void createDepthBuffer(bool withStencil, bool sampleable)
     {
         const auto attachmentFormat = depthAttachmentFormat(withStencil);
@@ -883,24 +787,12 @@ struct Texture::Native
         D3D12_HEAP_PROPERTIES heap = {};
         heap.Type = D3D12_HEAP_TYPE_DEFAULT;
 
-        // The colour target's levels and slices, so a pass into any level or
-        // layer of it finds a depth plane of the same size there.
         D3D12_RESOURCE_DESC desc = {};
         desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
         desc.Width = static_cast<UINT64>(width);
         desc.Height = static_cast<UINT>(height);
         desc.DepthOrArraySize = static_cast<UINT16>(shape.slices());
         desc.MipLevels = static_cast<UINT16>(levels);
-        // At the colour attachment's count, because both APIs require every
-        // attachment of one pass to agree - a multisampled target with a
-        // single-sampled depth buffer is not a pass either of them will run.
-        //
-        // The *resource* is only created typeless where the buffer itself is
-        // going to be read; on a multisampled target the thing a shader reads is
-        // the resolve below, and this one keeps the fully typed attachment
-        // format it would have had without sampleableDepth at all - unless the
-        // resolve is going to be drawn, in which case the shader drawing it
-        // reads this one too. See resolveDepthWithShader.
         const auto multisampled = data.sampleCount > 1;
         const auto readByShader =
             !multisampled || getD3D12Shared().getDriverQuirks().noDepthResolve;
@@ -909,9 +801,6 @@ struct Texture::Native
         desc.SampleDesc.Count = static_cast<UINT>(data.sampleCount);
         desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
 
-        // DENY_SHADER_RESOURCE is not set either way, so this flag says nothing
-        // by its absence; what makes the buffer readable is the typeless format
-        // above and the SRV below.
         const auto clearValue =
             depthClearValue(attachmentFormat, clearDepth, clearStencil);
 
@@ -959,11 +848,6 @@ struct Texture::Native
         if (!sampleable)
             return;
 
-        // On a multisampled target the buffer a shader reads is not the
-        // attachment: a Texture2DMS is not what ShaderBuilder::depthTexture
-        // declares. So the plane is resolved into a single-sampled twin at the
-        // end of every pass and the SRV views that instead. See
-        // TextureDescriptor::sampleCount.
         if (multisampled && !createResolvedDepthBuffer(withStencil))
             return;
 
@@ -974,11 +858,6 @@ struct Texture::Native
         createDepthShaderResourceView(withStencil);
     }
 
-    // What resolveDepthWithShader draws with, where the driver leaves it to:
-    // the multisampled attachment as a Texture2DMS for the pixel shader to
-    // load, and the resolved buffer as the depth attachment it writes. A
-    // failure leaves the target without a sampleable depth, exactly as a
-    // failed resolve buffer does.
     bool createShaderResolveViews(bool withStencil)
     {
         D3D12_DESCRIPTOR_HEAP_DESC heapDesc = {};
@@ -1015,14 +894,6 @@ struct Texture::Native
         return true;
     }
 
-    // The single-sampled destination of that resolve, created typeless so the
-    // SRV can name one float channel out of it, and resting in DEPTH_WRITE for
-    // the same reason the attachment does - it is what transitionDepthForUse
-    // moves, and starting both in one state keeps the tracking honest.
-    //
-    // ALLOW_DEPTH_STENCIL rather than nothing: a resolve destination for a
-    // depth format has to be a depth resource, ResolveSubresourceRegion refusing
-    // one that is not.
     bool createResolvedDepthBuffer(bool withStencil)
     {
         D3D12_HEAP_PROPERTIES heap = {};
@@ -1051,14 +922,6 @@ struct Texture::Native
             data.resolvedDepthResource.put_void()));
     }
 
-    // The read view: one float channel, out of the same shader-visible heap the
-    // colour SRV comes from. A failure here leaves the target with a depth
-    // buffer it can still attach and not sample, which is what
-    // hasSampleableDepth answers and what a bind through it checks.
-    //
-    // The resource it views is the attachment on a single-sampled target and the
-    // resolve on a multisampled one, which is the whole of what sampledDepth-
-    // Resource is for.
     void createDepthShaderResourceView(bool withStencil)
     {
         data.depthSrv = context.allocateTextureDescriptor();
@@ -1072,9 +935,6 @@ struct Texture::Native
         viewDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         viewDesc.Texture2D.MipLevels = 1;
 
-        // An array target's depth reads as the array it is, and a cube or a
-        // cube array target's as a cube or a cube array, level 0 of every
-        // slice - the kind Metal's depth texture and Vulkan's view have.
         if (shape.kind == TextureType::Cube)
         {
             viewDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
@@ -1125,9 +985,6 @@ struct Texture::Native
         }
     }
 
-    // The view a kernel writes through. It comes out of the same shader-visible
-    // heap as the SRV - the allocator is CBV_SRV_UAV - so a writable texture
-    // costs one more descriptor and no new heap.
     void createUnorderedAccessView(const TextureDescriptor& descriptor)
     {
         data.uav = context.allocateTextureDescriptor();
@@ -1145,8 +1002,6 @@ struct Texture::Native
             data.resource.get(), nullptr, &viewDesc, data.uav.cpu);
     }
 
-    // One level, every slice: a cube or an array as a RWTexture2DArray, a
-    // volume as a RWTexture3D of all its images.
     D3D12_UNORDERED_ACCESS_VIEW_DESC describeUnorderedAccess(DXGI_FORMAT viewFormat,
                                                              int level) const
     {
@@ -1174,8 +1029,6 @@ struct Texture::Native
         return viewDesc;
     }
 
-    // Every level from `level` down, every slice, with the dimension the
-    // shader declares for the kind.
     D3D12_SHADER_RESOURCE_VIEW_DESC describeShaderResource(DXGI_FORMAT viewFormat,
                                                            int level,
                                                            int levelCount) const
@@ -1225,10 +1078,6 @@ struct Texture::Native
         return viewDesc;
     }
 
-    // A read view and, on a computeWrite texture, a write view of each level
-    // alone, for ComputePass's level binds. A slot that fails to allocate
-    // leaves that level unbindable rather than the texture invalid. A texture
-    // without them binds level 0 only, through its whole views.
     void createLevelViews(DXGI_FORMAT viewFormat)
     {
         for (auto level = 0; level < levels; ++level)
@@ -1260,8 +1109,6 @@ struct Texture::Native
         }
     }
 
-    // A cube or a cube array read as the 2D array of slices it is stored as,
-    // one view per level, for ComputePass::setInputTextureAsArray.
     void createArrayViews(DXGI_FORMAT viewFormat)
     {
         for (auto level = 0; level < levels; ++level)
@@ -1293,9 +1140,6 @@ struct Texture::Native
         if (descriptor.renderTarget)
             createRenderTargetView(descriptor);
 
-        // Created after the RTV and refused with it: a multisampled target is
-        // either both resources or nothing, since a pass rendering into the
-        // single-sampled one would silently be a different pass.
         if (data.sampleCount > 1 && data.rtv.ptr != 0)
         {
             createMultisampleTarget(descriptor);
@@ -1320,66 +1164,31 @@ struct Texture::Native
         if (data.srv.cpu.ptr == 0)
             return;
 
-        // **The view is what makes a cube, an array or a volume what it is on
-        // this backend.** A cube's resource is a six-slice 2D array and nothing
-        // about it says otherwise, so a TextureCube declaration needs the
-        // TEXTURECUBE view; an array declared Texture2DArray needs the array
-        // view even with one layer. Every level, as the null description gave.
         const auto viewDesc =
             describeShaderResource(toDXGIFormat(descriptor.format), 0, levels);
 
         context.getDevice()->CreateShaderResourceView(
             data.resource.get(), &viewDesc, data.srv.cpu);
 
-        // Only where the GPU fills the levels, so a mipmapped texture that is
-        // only ever sampled does not spend a descriptor per level.
         if (levels > 1 && (computeWrite || descriptor.renderTarget || generatesMips))
             createLevelViews(toDXGIFormat(descriptor.format));
 
         if (shape.kind == TextureType::Cube || shape.kind == TextureType::CubeArray)
             createArrayViews(toDXGIFormat(descriptor.format));
-
-        // No sampler descriptor is created, and TextureDescriptor::filter and
-        // ::addressMode are unused on this backend: the sampler comes from the
-        // root signature's static samplers, picked by the shader's declared
-        // TextureSampling. A sampler descriptor table cannot be relied on here -
-        // see D3D12Context::createRootSignatures. Allocating one anyway would
-        // also let the 256-entry sampler heap fail texture creation for nothing.
     }
 
-    // The Device's context, held for the texture's lifetime: the descriptor
-    // slots came out of its heaps and go back to them, and every upload runs
-    // on its queue. A texture never moves between Devices.
+    // Outlives the texture: its descriptor slots go back to the context's heaps.
     D3D12Context& context;
 
     int width = 0;
     int height = 0;
-
-    // Every size in this file comes out of the format through levelBytesPerRow
-    // and levelBytes rather than out of a stored stride, because a compressed
-    // format has no per-texel size to store. The (stubbed) zero-copy wrap path
-    // leaves this at RGBA8Unorm, which is the four bytes those buffers always
-    // carry.
     TextureFormat format = TextureFormat::RGBA8Unorm;
-
-    // The depth buffer's optimised clear value; see createDepthBuffer.
     float clearDepth = 1.f;
     unsigned char clearStencil = 0;
-
     TextureShape shape;
-
-    // The resource's MipLevels, and the stride between one slice's
-    // subresources and the next.
     int levels = 1;
-
     bool computeWrite = false;
-
-    // Created with per-level UAVs for Frame::generateMipmaps' kernel.
     bool generatesMips = false;
-
-    // Mutable because the state tracking advances inside the const read(): the
-    // copy to the read-back buffer is a use like any other, and Buffer's
-    // Native carries the same note for the same reason.
     mutable D3D12TextureData data;
 };
 
@@ -1433,8 +1242,6 @@ void Texture::update(const Graphics::Rect& region,
     if (bytesPerRow < 0)
         return;
 
-    // Texels are whole; round rather than truncate so a rect built from
-    // accumulated float arithmetic lands on the texel it is nearest to.
     impl->updateRegion(static_cast<int>(std::lround(region.x)),
                        static_cast<int>(std::lround(region.y)),
                        static_cast<int>(std::lround(region.w)),
@@ -1461,7 +1268,6 @@ void Texture::read(const Graphics::Rect& region, void* dst, int bytesPerRow) con
     if (bytesPerRow < 0)
         return;
 
-    // Rounded rather than truncated, as update()'s region is.
     impl->readRegion(static_cast<int>(std::lround(region.x)),
                      static_cast<int>(std::lround(region.y)),
                      static_cast<int>(std::lround(region.w)),
@@ -1585,18 +1391,11 @@ void* Texture::nativeReadView() const
     return const_cast<D3D12TextureData*>(&impl->data);
 }
 
-// The depth resource and its descriptor live inside the same D3D12TextureData
-// nativeTexture hands back, which is what Frame reaches them through - so this
-// backend has no separate handle to give.
 void* Texture::nativeDepthTexture() const
 {
     return nullptr;
 }
 
-// Both of these are Metal's, for the same reason the depth handle above is
-// null here: the multisample colour resource and the resolved depth buffer live
-// inside the D3D12TextureData nativeTexture hands back, and every Windows
-// translation unit that wants one reaches it through that.
 void* Texture::nativeMultisampleTexture() const
 {
     return nullptr;

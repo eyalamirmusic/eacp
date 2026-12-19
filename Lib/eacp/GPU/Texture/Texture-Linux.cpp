@@ -49,9 +49,6 @@ bool makeDepthImage(VulkanContext& context,
                    static_cast<std::uint32_t>(data.height),
                    1};
 
-    // The colour image's levels and slices, so a pass into any level or layer
-    // of it finds a depth plane of the same size there. A multisampled target
-    // and a resolve have one of each.
     const auto single = samples > 1 || data.sampleCount > 1;
     info.mipLevels = single ? 1u : static_cast<std::uint32_t>(data.mipLevels);
     info.arrayLayers = single ? 1u : static_cast<std::uint32_t>(data.slices);
@@ -59,7 +56,6 @@ bool makeDepthImage(VulkanContext& context,
     info.tiling = VK_IMAGE_TILING_OPTIMAL;
     info.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
 
-    // So the read view can be the cube the colour image is.
     if (!single
         && (data.kind == TextureType::Cube || data.kind == TextureType::CubeArray))
         info.flags |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
@@ -124,8 +120,6 @@ VkImageView makeVulkanImageView(VkDevice device,
     return view;
 }
 
-// No TRANSIENT_ATTACHMENT: a second pass into the same target has to find the
-// samples the first one wrote, and a transient attachment may discard them.
 bool createVulkanMultisampleCompanion(VulkanContext& context,
                                       VulkanTextureData& data)
 {
@@ -230,10 +224,6 @@ void createVulkanDepthCompanion(VulkanContext& context,
             return;
     }
 
-    // Depth alone: Vulkan refuses a sampled view over two aspects. Level 0 of
-    // every layer, as the kind's own view type - a 2D array, a cube, a cube
-    // array - so the plane reads as Metal's and D3D12's do; a multisampled
-    // target's resolve has the one layer.
     const auto whole = !multisampled && data.kind != TextureType::TwoD;
 
     data.depthReadView = makeVulkanImageView(context.getDevice(),
@@ -301,8 +291,6 @@ VkImageViewType sampledViewType(TextureType kind)
     return VK_IMAGE_VIEW_TYPE_2D;
 }
 
-// What a kernel writes: a 2D image, a cube or an array as a 2D array of its
-// slices, a volume as itself.
 VkImageViewType storageViewType(TextureType kind)
 {
     if (kind == TextureType::TwoD)
@@ -592,7 +580,6 @@ struct Texture::Native
             data.sampleCount = descriptor.sampleCount;
         }
 
-        // See the block formats and RGB9E5Float in Texture.h: sampled only.
         if (!isRenderableFormat(format)
             && (descriptor.renderTarget || descriptor.computeWrite))
             return false;
@@ -609,8 +596,6 @@ struct Texture::Native
 
         if (descriptor.computeWrite)
         {
-            // Asked rather than assumed: dropped stores are far harder to
-            // find than a texture that refused to be created.
             if (!device.supportsComputeWrite(descriptor.format))
             {
                 if (supportsComputeWrite(descriptor.format))
@@ -638,8 +623,6 @@ struct Texture::Native
                        static_cast<std::uint32_t>(shape.depth)};
         info.mipLevels = static_cast<std::uint32_t>(data.mipLevels);
 
-        // Vulkan has no cube image type, only a cube view: six layers in the
-        // order +X, -X, +Y, -Y, +Z, -Z, a cube array layers of six.
         info.arrayLayers = static_cast<std::uint32_t>(data.slices);
         info.samples = VK_SAMPLE_COUNT_1_BIT;
         info.tiling = VK_IMAGE_TILING_OPTIMAL;
@@ -658,8 +641,6 @@ struct Texture::Native
         if (shape.isCubeKind())
             info.flags |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
 
-        // A pass renders into one image of a volume, or a run of them, through
-        // a 2D or 2D array view of its z range.
         if (shape.isVolume() && descriptor.renderTarget)
             info.flags |= VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT;
 
@@ -760,8 +741,6 @@ struct Texture::Native
         data = {};
     }
 
-    // A discarded recording never runs, so the layout tracking it advanced has
-    // to go back or the next barrier names a layout the image was never in.
     template <typename Record>
     bool onARecording(Record&& record)
     {
@@ -791,8 +770,6 @@ struct Texture::Native
         return false;
     }
 
-    // Repacked tight: the caller's stride is in bytes where a bufferRowLength
-    // is in texels. A row is a row of blocks on a compressed format.
     bool copyPixels(CommandContext& commands, const SubresourceUpload& upload)
     {
         const auto rowBytes =
@@ -861,11 +838,6 @@ struct Texture::Native
         return plan.valid && submitUploads(plan.uploads);
     }
 
-    // UNDEFINED is not a layout anything may be bound at, and an image no
-    // upload wrote is still in it, so it has to be moved to its resting layout.
-    // With no recording open the context queues the barrier instead, and a
-    // burst of pixel-less textures then costs one submission rather than one
-    // each; with one open it joins that recording as an upload would.
     bool settleAtRestingLayout()
     {
         if (context.getOpenRecording() == nullptr)
@@ -888,8 +860,6 @@ struct Texture::Native
             upload(pixels, bytesPerRow);
     }
 
-    // The two old region forms reach level 0 of an uncompressed 2D texture
-    // alone, in the same words the Metal backend uses - see the header.
     bool takesLevelZeroRegions() const
     {
         return shape.kind == TextureType::TwoD && !isCompressedFormat(format);
