@@ -1,6 +1,7 @@
 #include "EventLoop.h"
 #include "../App/App.h"
 #include "../App/AppEnvironment.h"
+#include "../App/AppEvents.h"
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 

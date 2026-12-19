@@ -3,7 +3,7 @@
 #include "MenuCommands.h"
 #include "../Window/LinuxWindowNative-Linux.h"
 
-#include <eacp/Core/App/App.h>
+#include <eacp/Core/App/AppEvents.h>
 
 namespace eacp::Graphics
 {

@@ -1,5 +1,5 @@
 #include "Common.h"
-#include <eacp/Core/App/App-Windows-FilePicker.h>
+#include <eacp/Core/App/FilePicker-Windows.h>
 
 using namespace nano;
 using eacp::Apps::FilePickerOptions;

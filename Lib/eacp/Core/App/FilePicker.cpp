@@ -1,9 +1,26 @@
-#include "App.h"
+#include "FilePicker.h"
+#include "../Threads/EventLoop.h"
 
 namespace eacp::Apps
 {
 namespace Detail
 {
+void runChooserLater(std::function<std::optional<std::string>()> chooser,
+                     FileChosenCallback onChosen)
+{
+    Threads::callAsync(
+        [chooseFile = std::move(chooser), notifyChosen = std::move(onChosen)]
+        { notifyChosen(chooseFile()); });
+}
+
+void runFilesChooserLater(std::function<Vector<std::string>()> chooser,
+                          FilesChosenCallback onChosen)
+{
+    Threads::callAsync(
+        [chooseFiles = std::move(chooser), notifyChosen = std::move(onChosen)]
+        { notifyChosen(chooseFiles()); });
+}
+
 Vector<std::string> imageFileExtensions()
 {
     return {

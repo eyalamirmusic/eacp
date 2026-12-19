@@ -89,9 +89,10 @@ variables from the launch intent's string extras and from
 
 `Core` has Android files of its own where desktop Linux's would be wrong:
 `Clipboard-Android.cpp` is `ClipboardManager` (text only, no backend hook),
-`App-Android.cpp` opens a URL with an `ACTION_VIEW` intent and has no file
-pickers, and `Files-Android.cpp` takes the program from the app's own `.so`
-rather than `/proc/self/exe` (`app_process64`), with no resources directory
+`AppShell-Android.cpp` opens a URL with an `ACTION_VIEW` intent, the blocking file
+pickers in `FilePicker-Android.cpp` log and answer nothing, and
+`Files-Android.cpp` takes the program from the app's own `.so` rather than
+`/proc/self/exe` (`app_process64`), with no resources directory
 since assets live in the APK; `FilePath`'s data and cache roots are
 `getFilesDir()` and `getCacheDir()`. `ScreenAwake-Android.cpp` keeps the
 screen on with `ANativeActivity_setWindowFlags(FLAG_KEEP_SCREEN_ON)`, which
