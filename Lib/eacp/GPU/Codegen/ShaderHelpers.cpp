@@ -10,8 +10,6 @@ namespace eacp::GPU::ShaderEmission
 namespace
 {
 
-// A builtin the dialects cannot spell as one renamed call. Each definition
-// stands alone: which ones are emitted is decided per helper.
 struct ShaderHelper
 {
     Builtin builtin;
@@ -22,8 +20,7 @@ struct ShaderHelper
     std::string_view glsl;
 };
 
-// Abramowitz & Stegun 7.1.26; neither MSL nor HLSL has erf. Worst absolute
-// error under 6e-7, pinned by Tests/GPU/IntrinsicTests.
+// Abramowitz & Stegun 7.1.26: absolute error under 6e-7.
 constexpr auto erfHelper = std::string_view {
     "float eacpErf(float x)\n"
     "{\n"
@@ -46,8 +43,6 @@ constexpr auto erfHelper = std::string_view {
     "    return float4(eacpErf(x.x), eacpErf(x.y), eacpErf(x.z), eacpErf(x.w));\n"
     "}\n\n"};
 
-// Computed directly rather than as 1 - erf(x), which is zero for the whole
-// tail in float32.
 constexpr auto erfcHelper = std::string_view {
     "float eacpErfc(float x)\n"
     "{\n"
@@ -116,8 +111,6 @@ constexpr auto erfcHelperGlsl = std::string_view {
     "eacpErfc(x.w));\n"
     "}\n\n"};
 
-// Under fast math the native tanh overflows through exp past 44 and returns
-// NaN. Past ten float32 tanh is exactly one, so the branch changes no value.
 constexpr auto saturatingTanhHelper = std::string_view {
     "float eacpSaturatingTanh(float x)\n"
     "{\n"
@@ -158,7 +151,6 @@ constexpr auto saturatingTanhHelperGlsl = std::string_view {
     "                eacpSaturatingTanh(x.z), eacpSaturatingTanh(x.w));\n"
     "}\n\n"};
 
-// log2 scaled by log10(2), which is what a driver's own log10 lowers to.
 constexpr auto log10HelperGlsl =
     std::string_view {"float eacpLog10(float x)\n"
                       "{\n"
@@ -177,8 +169,7 @@ constexpr auto log10HelperGlsl =
                       "    return log2(x) * 0.30102999566;\n"
                       "}\n\n"};
 
-// Round-to-nearest-even in integer arithmetic so every backend agrees to the
-// bit. A NaN is quieted first: rounding one can carry into an infinity.
+// Round-to-nearest-even, bit-identical on every backend.
 constexpr auto packBFloat16HelperMetal = std::string_view {
     "inline uint eacpPackBFloat16x2(float2 values)\n"
     "{\n"
@@ -221,8 +212,6 @@ constexpr auto packBFloat16HelperGlsl = std::string_view {
     "    return (low >> 16u) | (high & 0xffff0000u);\n"
     "}\n\n"};
 
-// (b ^ 0x80) - 128 sign-extends identically in every dialect, unlike a shift
-// through the sign bit.
 constexpr auto unpackInt8x4Helper = std::string_view {
     "float4 eacpUnpackInt8x4(uint bits)\n"
     "{\n"
@@ -259,7 +248,6 @@ constexpr auto unpackUInt8x4HelperGlsl =
                       "                float((bits >> 24u) & 0xffu));\n"
                       "}\n\n"};
 
-// The high four nibbles are this applied to the word shifted down sixteen.
 constexpr auto unpackInt4x4Helper = std::string_view {
     "float4 eacpUnpackInt4x4(uint bits)\n"
     "{\n"
@@ -296,8 +284,6 @@ constexpr auto unpackUInt4x4HelperGlsl =
                       "                float((bits >> 12u) & 0xfu));\n"
                       "}\n\n"};
 
-// Masked in the signed domain first, so the uint conversion never sees a
-// negative value, which the dialects convert differently.
 constexpr auto packInt8x4Helper = std::string_view {
     "uint eacpPackInt8x4(int4 values)\n"
     "{\n"
@@ -330,8 +316,6 @@ constexpr auto packUInt8x4HelperGlsl =
                       "           | ((values.w & 0xffu) << 24u);\n"
                       "}\n\n"};
 
-// WGSL defines these three's accuracy by the logarithm forms; HLSL has none of
-// them. asinh takes x's sign after the fact, so the sum never cancels.
 constexpr auto asinhHelperHlsl = std::string_view {
     "float eacpAsinh(float x)\n"
     "{\n"
@@ -481,8 +465,7 @@ constexpr auto quantizeToF16HelperGlsl = std::string_view {
     "    return vec4(eacpQuantizeToF16(x.xy), eacpQuantizeToF16(x.zw));\n"
     "}\n\n"};
 
-// WGSL's floor(0.5 + scaled), which rounds a tie up where the dialects' own
-// packs round it to even or leave it to the driver.
+// WGSL's floor(0.5 + scaled): a tie rounds up.
 constexpr auto packUnorm8x4HelperMetal = std::string_view {
     "uint eacpPackUnorm8x4(float4 values)\n"
     "{\n"
@@ -696,7 +679,6 @@ const auto shaderHelpers = Array<ShaderHelper, 30> {
                   "    return unpackHalf2x16(bits >> (16u * parity)).x;\n"
                   "}\n\n"},
 
-    // f32tof16 zeroes the upper sixteen bits, so the low half needs no mask.
     ShaderHelper {Builtin::PackHalf2,
                   "inline uint eacpPackHalf2(float2 values)\n"
                   "{\n"
@@ -711,7 +693,6 @@ const auto shaderHelpers = Array<ShaderHelper, 30> {
                   "    return packHalf2x16(values);\n"
                   "}\n\n"},
 
-    // Not through fp16: its five exponent bits would flush small weights.
     ShaderHelper {Builtin::UnpackBFloat16x2,
                   "inline float2 eacpUnpackBFloat16x2(uint bits)\n"
                   "{\n"
@@ -853,10 +834,6 @@ const auto shaderHelpers = Array<ShaderHelper, 30> {
                   unpackSnorm16x2HelperHlsl,
                   unpackSnorm16x2HelperGlsl}};
 
-// The bit functions: a uint and an int overload per dialect, always both, the
-// uint one first. Vector overloads are generated per width used, one call per
-// component, since a scalar body is the one shape every corner case is written
-// for once.
 enum class BitHelperShape
 {
     Unary,
@@ -873,8 +850,6 @@ struct BitHelper
     std::string_view glsl;
 };
 
-// With the count clamped to what is above the offset, no shift below reaches 32,
-// which GLSL leaves undefined and HLSL masks.
 constexpr auto extractBitsHelperMetal = std::string_view {
     "uint eacpExtractBits(uint x, uint offset, uint count)\n"
     "{\n"
@@ -975,8 +950,6 @@ constexpr auto insertBitsHelperGlsl = std::string_view {
     "    return int(eacpInsertBits(uint(x), uint(y), offset, count));\n"
     "}\n\n"};
 
-// A zero is answered before the dialect's own first-bit search, so nothing
-// depends on what that returns for one.
 const auto bitHelpers = Array<BitHelper, 8> {
     BitHelper {Builtin::CountOneBits,
                BitHelperShape::Unary,
@@ -1086,8 +1059,7 @@ const auto bitHelpers = Array<BitHelper, 8> {
                "    return int(eacpCountTrailingZeros(uint(x)));\n"
                "}\n\n"},
 
-    // An Int's search is over its magnitude bits: ~x of a negative one, so 0
-    // and -1 both have none.
+    // 0 and -1 both have no magnitude bit.
     BitHelper {
         Builtin::FirstLeadingBit,
         BitHelperShape::Unary,
@@ -1156,7 +1128,6 @@ const auto bitHelpers = Array<BitHelper, 8> {
                insertBitsHelperHlsl,
                insertBitsHelperGlsl}};
 
-// WGSL's are its own table (ShaderWgslHelpers.cpp).
 std::string_view getHelperDefinition(const ShaderHelper& helper, Backend backend)
 {
     switch (backend)
@@ -1174,8 +1145,6 @@ std::string_view getHelperDefinition(const ShaderHelper& helper, Backend backend
     return helper.metal;
 }
 
-// The fallback's packed fragment load widens through these helpers without
-// a call node naming them.
 bool doesHelperWidenPackedSimdMatrix(const ShaderGraph& graph,
                                      Builtin builtin,
                                      Backend backend)
@@ -1325,8 +1294,6 @@ std::string getBitHelperDefinitions(const ShaderGraph& graph, Backend backend)
     return definitions;
 }
 
-// Metal's asinh helper over half, for an f16 argument: Metal converts no
-// vector implicitly, so the float overloads above do not take one.
 std::string getMetalHalfAsinhDefinitions(const ShaderGraph& graph, Backend backend)
 {
     if (backend != Backend::Metal)
@@ -1361,12 +1328,7 @@ bool doesGraphRoundToHalfAt(const ShaderGraph& graph, ValueType type)
     return false;
 }
 
-// D3D's f32tof16 rounds toward zero and clamps a finite overflow to 65504
-// (D3D11.3 functional spec 3.2.2), so the bits are made here instead: nearest
-// even, an overflow an infinity, as WGSL, MSL's half and the CPU round. The
-// three choices are masks rather than ?: because DXC's HLSL 2021 refuses a
-// ternary on a vector condition and FXC has no select() to write instead; a
-// bool cast to uint is 0 or 1 in both.
+// Nearest even, a finite overflow an infinity, as WGSL, MSL and the CPU round.
 std::string getHalfBitsOverload(ValueType type)
 {
     auto width = componentCount(type);
@@ -1400,7 +1362,6 @@ std::string getRoundHalfVectorOverload(ValueType type)
                              hlslTypeName(type));
 }
 
-// HLSL holds a CxR matrix as R rows of C, each a vector f32tof16 takes.
 std::string getRoundHalfMatrixOverload(ValueType type)
 {
     auto rows = std::string {};
@@ -1414,8 +1375,6 @@ std::string getRoundHalfMatrixOverload(ValueType type)
                            rows);
 }
 
-// The rounding HLSL wraps every f16 result in (isRoundedToHalf), one overload
-// per type that is rounded somewhere; a matrix's leans on its rows'.
 std::string getRoundHalfDefinitions(const ShaderGraph& graph, Backend backend)
 {
     if (backend != Backend::DirectX)
@@ -1472,8 +1431,6 @@ std::string getHelperDefinitions(const ShaderGraph& graph, Backend backend)
            + getBitHelperDefinitions(graph, backend);
 }
 
-// GLSL's f16 is an extension, and its 16-bit buffers another; both are named
-// only where the shader uses them, so every other source is unchanged.
 std::string getDialectHeader(const ShaderGraph& graph, Backend backend)
 {
     switch (backend)
@@ -1492,7 +1449,6 @@ std::string getDialectHeader(const ShaderGraph& graph, Backend backend)
             return getWgslHeader(graph);
     }
 
-    // GL_EXT_ray_query is a GLSL 460 extension.
     auto header =
         std::string {graph.usesRayQueries() ? "#version 460\n" : "#version 450\n"};
 

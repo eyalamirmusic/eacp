@@ -39,7 +39,6 @@ bool isUnsignedConstant(const Expr& expr)
     return expr.type == ValueType::UInt;
 }
 
-// A char unless it did not fit in one: only the two shifts.
 std::string getBinaryOperator(const Expr& expr)
 {
     return expr.text.empty() ? std::string(1, expr.op) : expr.text;
@@ -102,8 +101,6 @@ std::string ExprPrinter::printCondition(int node) const
     return condition.substr(1, condition.size() - 2);
 }
 
-// WGSL takes no scalar beside a vector anywhere a built-in's arguments share a
-// type, which is every gen-type call either of the other two widens.
 ValueType ExprPrinter::getBroadcastType(const Expr& call) const
 {
     using namespace BuiltinTraits;
@@ -131,8 +128,6 @@ ValueType ExprPrinter::getBroadcastType(const Expr& call) const
     return widest;
 }
 
-// Metal rounds nothing, so a Float layer is rounded to nearest even first, as
-// Vulkan and D3D do.
 std::string ExprPrinter::printMetalLayer(int node) const
 {
     if (graph.expr(node).type == ValueType::Int)
@@ -181,7 +176,6 @@ std::string ExprPrinter::printLayerSample(const Expr& expr,
     return isDepth(graph.textureKind(expr.index)) ? call + ".r" : call;
 }
 
-// HLSL's level-zero form: SampleCmp needs derivatives a PCF loop lacks.
 std::string ExprPrinter::printCompareSample(const Expr& expr,
                                             const std::string& name,
                                             const std::string& sampler) const
@@ -355,7 +349,6 @@ std::string ExprPrinter::printConstant(const Expr& expr) const
         return Strings::format("{}u", bits);
     }
 
-    // -2147483648 is the negation of a literal no int holds, which GLSL refuses.
     if (expr.type == ValueType::Int && expr.index == INT_MIN)
         return "(-2147483647 - 1)";
 
@@ -372,9 +365,6 @@ std::string ExprPrinter::printConstant(const Expr& expr) const
     return formatShaderFloatLiteral(expr.value);
 }
 
-// HLSL fills a matrix from rows, so the columns are taken as the rows of the
-// transposed shape - MSL's spelling, rows first in HLSL - and transpose()
-// restores the column-major value.
 std::string ExprPrinter::printConstruct(const Expr& expr) const
 {
     if (expr.type == ValueType::Struct)
@@ -397,7 +387,6 @@ std::string ExprPrinter::printOverride(const Expr& expr) const
     return getOverrideName(graph, expr.index);
 }
 
-// MSL passes on the module-scope resources the function reaches.
 std::string ExprPrinter::printFunctionCall(const Expr& expr) const
 {
     auto arguments = Vector<std::string> {};
@@ -417,8 +406,6 @@ std::string ExprPrinter::printFunctionCall(const Expr& expr) const
     return Strings::format("{}({})", getFunctionName(graph, expr.index), text);
 }
 
-// HLSL holds the matrix itself, whose subscript is a row; a column of it is a
-// row of its transpose.
 std::string ExprPrinter::printMatrixColumn(const Expr& expr) const
 {
     auto matrix = printReference(expr.args[0]);
@@ -447,7 +434,6 @@ std::string ExprPrinter::printCall(const Expr& expr) const
         "{}({})", name, printArguments(expr, getBroadcastType(expr)));
 }
 
-// The operand gets its own parentheses so -(-1.0) never prints as --1.0.
 std::string ExprPrinter::printUnary(const Expr& expr) const
 {
     auto isGlslMaskNegation = backend == Backend::Vulkan && expr.op == '!'
@@ -469,8 +455,6 @@ bool ExprPrinter::isGlslSignedRemainder(const std::string& op, ValueType type) c
     return backend == Backend::Vulkan && op == "%" && isSignedInteger(type);
 }
 
-// GLSL refuses a scalar on the left of a vector shift, and leaves % undefined
-// on a negative operand.
 std::string ExprPrinter::printBinary(const Expr& expr) const
 {
     auto op = getBinaryOperator(expr);
@@ -488,9 +472,6 @@ std::string ExprPrinter::printBinary(const Expr& expr) const
     return Strings::format("({} {} {})", left, op, right);
 }
 
-// WGSL pairs a scalar with a vector only in arithmetic: a bitwise operand is
-// widened to the vector, and a shift's count is unsigned at the shifted
-// value's width.
 std::string ExprPrinter::printWgslBinary(const Expr& expr,
                                          const std::string& op) const
 {
@@ -558,7 +539,6 @@ std::string ExprPrinter::printSelect(const Expr& expr) const
                            printReference(expr.args[2]));
 }
 
-// An element of a private array carries its (already clamped) index.
 std::string ExprPrinter::printVarRead(const Expr& expr) const
 {
     auto variable =
@@ -603,7 +583,6 @@ std::string ExprPrinter::printSample(const Expr& expr) const
     return printPlainSample(expr, name, sampler);
 }
 
-// GLSL's sampler2D over a depth image returns four channels.
 std::string ExprPrinter::printPlainSample(const Expr& expr,
                                           const std::string& name,
                                           const std::string& sampler) const
@@ -640,8 +619,7 @@ std::string ExprPrinter::printPlainSample(const Expr& expr,
     return Strings::format("{}.SampleLevel({}, {}, {})", name, sampler, uv, level);
 }
 
-// Metal takes unsigned coordinates, so they go through int2 first: a negative
-// one then reads as zero, as HLSL's Load does.
+// A negative coordinate reads as zero on every backend.
 std::string ExprPrinter::printFetch(const Expr& expr) const
 {
     auto name = printNumberedName("texture", expr.index);
@@ -664,8 +642,6 @@ std::string ExprPrinter::printFetch(const Expr& expr) const
     return Strings::format("{}.Load(int3({}, 0))", name, coordinates);
 }
 
-// A plain sample, the old surface's: WGSL has no implicit level in a kernel,
-// where Metal's sample reads level 0, and its depth levels are integers.
 std::string ExprPrinter::printWgslSample(const Expr& expr) const
 {
     auto name = printNumberedName("texture", expr.index);
@@ -717,7 +693,6 @@ std::string ExprPrinter::printWgslSample(const Expr& expr) const
         "textureSampleLevel({}, {}, {}, {})", name, sampler, uv, level);
 }
 
-// A Float layer goes to the nearest one, ties to even, as Vulkan and D3D round.
 std::string ExprPrinter::printWgslArrayIndex(int layer) const
 {
     const auto type = graph.expr(layer).type;
@@ -921,7 +896,7 @@ std::string ExprPrinter::printFragmentCoordinate() const
     return "input.position";
 }
 
-// Metal declares it with gid's width, every kernel input having to agree.
+// Metal requires every kernel input at gid's width.
 std::string ExprPrinter::printMetalGroupCount() const
 {
     const auto rank = graph.dispatchRank();
@@ -932,8 +907,6 @@ std::string ExprPrinter::printMetalGroupCount() const
     return rank == DispatchRank::TwoD ? "uint3(groupCount, 1u)" : "groupCount";
 }
 
-// D3D has no SV_ for it below SM 6, so there it is the extent the dispatch
-// supplied over the group, rounded up: what every direct dispatch encodes.
 std::string ExprPrinter::printGroupCount() const
 {
     if (backend == Backend::Metal)
@@ -942,8 +915,6 @@ std::string ExprPrinter::printGroupCount() const
     if (backend == Backend::Vulkan)
         return "gl_NumWorkGroups";
 
-    // A 1D WGSL dispatch arrives as rows of groups (ShaderComputeEmitter.cpp),
-    // so its count is taken from the extent as HLSL's is.
     if (backend == Backend::WebGPU && graph.dispatchRank() != DispatchRank::OneD)
         return "groupCount";
 
@@ -970,9 +941,6 @@ std::string ExprPrinter::printGroupCount() const
     if (backend != Backend::WebGPU)
         return fromExtent;
 
-    // A 1D WGSL dispatch arrives in one row unless it was folded into several
-    // (ShaderComputeEmitter.cpp): one row - an indirect dispatch among them -
-    // is its own count, and only a folded one is taken from the extent.
     return Strings::format(
         "select({}, vec3<u32>(gridGroups.x, 1u, 1u), gridGroups.y == 1u)",
         fromExtent);

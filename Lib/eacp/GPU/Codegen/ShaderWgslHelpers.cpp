@@ -15,8 +15,6 @@ struct WgslHelper
     std::string_view definition;
 };
 
-// The EDSL's other helpers are WGSL's own built-ins (the renames in
-// ShaderDialect.cpp); these are the ones it has no single call for.
 constexpr auto wgslHelpers = Array<WgslHelper, 20> {{
     {"eacpReadHalf",
      "fn eacpReadHalf(bits: u32, parity: u32) -> f32\n"
@@ -162,11 +160,7 @@ constexpr auto wgslHelpers = Array<WgslHelper, 20> {{
      "}\n\n"},
 }};
 
-// One body per helper WGSL cannot overload, written once over the argument's
-// whole type {0}, so a vector runs it componentwise without a loop. The
-// helpers' own reasons are the C-family ones' (ShaderHelpers.cpp), but for
-// extractBits, defined only over the signed integers: Chrome on Metal gives -1
-// for a count of zero there, where WGSL's clamped count of zero gives 0.
+// Each body is written over the argument's whole type {0}.
 constexpr auto wgslTypedHelperBodies = Array<WgslHelper, 6> {{
     {"asinh",
      "fn {1}(x: {0}) -> {0}\n"
@@ -235,8 +229,6 @@ bool doesGraphCallWgslHelper(const ShaderGraph& graph, std::string_view name)
     return false;
 }
 
-// The packed fragment fallback widens through these without a call naming
-// them.
 bool isWgslHelperUsed(const ShaderGraph& graph, std::string_view name)
 {
     if (name == "eacpReadHalf"
@@ -345,8 +337,6 @@ bool doesHoldHalf(const ShaderGraph& graph)
     return false;
 }
 
-// WGSL's keywords and the words it reserves, none of which an identifier may
-// be.
 constexpr std::string_view wgslReservedWords[] = {"alias",
                                                   "break",
                                                   "case",

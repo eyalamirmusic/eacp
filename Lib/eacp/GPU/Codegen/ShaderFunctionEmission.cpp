@@ -68,8 +68,6 @@ private:
     Vector<char> functionsSeen;
 };
 
-// What a function's body reaches that MSL holds as an entry point's
-// parameter, its callees' included.
 struct FunctionResources
 {
     explicit FunctionResources(const ShaderGraph& graph)
@@ -203,7 +201,6 @@ FunctionResources findFunctionResources(const ShaderGraph& graph, int function)
     return resources;
 }
 
-// One entry per MSL parameter: its declaration and the name a call passes.
 struct MetalResourceParameter
 {
     std::string declaration;
@@ -230,8 +227,6 @@ void addTextureParameters(const ShaderGraph& graph,
         parameters.add({"sampler " + sampler, sampler});
 }
 
-// A module variable is a local of the kernel's on Metal, which a function takes
-// by reference - a private array by its first element.
 MetalResourceParameter getMetalModuleVariableParameter(const ShaderGraph& graph,
                                                        int slot)
 {
@@ -302,9 +297,6 @@ std::string printReturnTypeName(const ShaderGraph& graph,
     return std::string(getDialectTypeName(backend, declaration.returnType));
 }
 
-// WGSL reaches every module-scope resource directly, as GLSL does, and names
-// a parameter's type after it; a parameter is never assigned, which WGSL
-// would refuse.
 std::string printWgslFunctionDefinition(const ShaderGraph& graph,
                                         int function,
                                         StageEmitter& stage)
