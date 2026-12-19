@@ -17,19 +17,17 @@ namespace eacp::WebView::Test
 
 struct CallOptions
 {
-    // Per-call timeout override. Empty -> driver default; if that's
-    // also empty, defaultTimeoutMs constant below.
+    // Empty uses the driver's default.
     std::optional<int> timeoutMs;
 };
 
 struct AppDriverOptions
 {
-    // Default per-command timeout for this driver. Empty -> the
-    // built-in 5s applies.
+    // Empty means 5 s.
     std::optional<int> defaultTimeoutMs;
 
-    // Directory snapshot() writes <name>.html + <name>.png into.
-    // Empty -> "<cwd>/test-results/snapshots". Created lazily.
+    // Receives <name>.html and <name>.png; empty means
+    // "<cwd>/test-results/snapshots".
     std::string snapshotDir;
 };
 
@@ -37,16 +35,13 @@ struct ScreenshotOptions
 {
     std::optional<int> timeoutMs;
 
-    // Write the screenshot to this path; the image format is inferred
-    // from the extension (.png / .jpg / .jpeg). Empty -> do not write.
+    // .png, .jpg or .jpeg, by extension; empty writes nothing.
     std::string path;
 };
 
 struct ScreenshotResult
 {
-    // Decoded snapshot pixels. Re-encode via image.toPng()/toJpeg().
     Graphics::Image image;
-    // Set only when ScreenshotOptions::path was non-empty.
     std::string path;
 };
 
@@ -54,10 +49,10 @@ struct SnapshotOptions
 {
     std::optional<int> timeoutMs;
 
-    // Override the driver's configured snapshot directory.
+    // Empty uses AppDriverOptions::snapshotDir.
     std::string dir;
 
-    // DOM selector to scope the HTML snapshot to. Empty -> whole doc.
+    // Empty captures the whole document.
     std::string selector;
 };
 
@@ -70,15 +65,8 @@ struct SnapshotResult
     std::string screenshotPath;
 };
 
-// In-process driver for a WebView app. Lives on the main thread
-// (same thread the WebView and its bridge run on). Each operation
-// schedules work on the WebView, then pumps the event loop via
-// runEventLoopFor() until the callback completes. No threading,
-// no HTTP — everything is direct calls.
-//
-// Methods throw std::runtime_error on JS exceptions, timeouts, or
-// missing selectors. Use exists()/waitFor() to gate optional
-// behaviour instead of catching.
+// Main thread only; the sync methods pump the event loop until done and throw
+// std::runtime_error on a JS exception, a timeout or a missing selector.
 class AppDriver
 {
 public:
@@ -92,7 +80,6 @@ public:
     AppDriver(AppDriver&&) = delete;
     AppDriver& operator=(AppDriver&&) = delete;
 
-    // Application bridge commands — direct dispatch, no JS hop.
     Miro::JSON invoke(const std::string& command, const Miro::JSON& payload = {});
 
     template <typename Resp, typename Req>
@@ -129,14 +116,9 @@ public:
     int count(const std::string& selector, CallOptions opts = {});
     bool waitFor(const std::string& selector, CallOptions opts = {});
 
-    // Polls until exactly `count` elements match the selector (or the
-    // timeout elapses). A readiness gate for lists that stream their
-    // items in over several renders: waitFor(selector) returns on the
-    // first match, which can race a count() of the still-growing list.
+    // Waits until exactly `count` elements match.
     bool waitForCount(const std::string& selector, int count, CallOptions opts = {});
 
-    // Evaluates an arbitrary JS expression. Wrapped so the result is
-    // round-trip JSON-shaped; the unwrapped value is returned.
     Miro::JSON evaluate(const std::string& expression, CallOptions opts = {});
 
     template <typename T>
@@ -150,21 +132,13 @@ public:
 
     std::string dom(std::string_view selector = {}, CallOptions opts = {});
 
-    // Structured DOM capture. query()/queryAll() serialise the matched
-    // element(s) and their element subtree into DomNode values that can
-    // be inspected in C++ without further round-trips — tag(), attr(),
-    // hasClass(), children, find()/findAll(), etc. query() throws when
-    // nothing matches; tryQuery() returns nullopt; queryAll() returns
-    // every match (empty when there are none).
+    // Throws when nothing matches.
     DomNode query(const std::string& selector, CallOptions opts = {});
     std::optional<DomNode> tryQuery(const std::string& selector,
                                     CallOptions opts = {});
     Vector<DomNode> queryAll(const std::string& selector, CallOptions opts = {});
 
-    // Async siblings of the above. Each returns an Async that resolves
-    // on the main thread; use with co_await inside a coroutine test
-    // body. Rejection surfaces as an AsyncError (same message the
-    // sync variant would throw as std::runtime_error).
+    // Resolve on the main thread; failures reject with an AsyncError.
     Threads::Async<bool> clickAsync(const std::string& selector,
                                     CallOptions opts = {});
     Threads::Async<bool> fillAsync(const std::string& selector,
@@ -219,7 +193,6 @@ public:
                 }
                 catch (...)
                 {
-                    // Don't mask the original failure.
                 }
             }
 

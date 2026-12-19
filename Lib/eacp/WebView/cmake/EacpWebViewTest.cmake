@@ -1,21 +1,5 @@
-# eacp_add_webview_test — define a NanoTest binary that drives a
-# WebView app in-process. The test exe statically links the app
-# (the ${APP}_app library produced by eacp_add_webview_app's library
-# mode), pre-initializes NSApplication, and runs each test directly
-# on the main thread.
-#
-# Usage:
-#   eacp_add_webview_test(<TARGET>
-#       APP     <app-target>          # the eacp_add_webview_app target
-#                                     # (must have been built with
-#                                     # APP_HEADER for library mode)
-#       SOURCES <files>               # NanoTest source files
-#   )
-#
-# The APP target must expose a STATIC `${APP}_app` companion (this
-# is what library-mode eacp_add_webview_app produces). On
-# unsupported platforms (iOS / Linux) eacp-webview-test is not
-# built and this function is a no-op.
+# APP is an eacp_add_webview_app target given APP_HEADER. A no-op where
+# eacp-webview-test is not built.
 function(eacp_add_webview_test TARGET)
     set(oneValueArgs APP)
     set(multiValueArgs SOURCES)
@@ -42,15 +26,10 @@ function(eacp_add_webview_test TARGET)
 
     add_executable(${TARGET} ${ARG_SOURCES})
 
-    # Link the app's static lib (gets MyApp's header + all the
-    # plumbing — schema, web resources, eacp-webview, etc.) plus the
-    # test driver and prebuilt main.
     target_link_libraries(${TARGET} PRIVATE
             ${ARG_APP}_app
             eacp-webview-test
             eacp-webview-test-main)
 
-    # CTest discovery uses NanoTest's --list-tests; reuses the
-    # discover step shipped with NanoTest.
     nano_discover_tests(${TARGET})
 endfunction()

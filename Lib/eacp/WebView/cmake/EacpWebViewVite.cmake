@@ -26,10 +26,6 @@ function(eacp_webview_add_vite TARGET)
         set(ARG_DIST_DIR "${ARG_SOURCE_DIR}/dist")
     endif ()
 
-    # Dev mode: no production bundle, no embed. Schema codegen still runs
-    # (the app target depends on it directly), so the dev server picks up
-    # fresh generated TS. Without a running dev server the app has no UI
-    # to load — that's the expected trade-off of this mode.
     if (EACP_WEBVIEW_DEV)
         message(STATUS
                 "eacp_webview_add_vite(${TARGET}): EACP_WEBVIEW_DEV is ON — "
@@ -48,10 +44,6 @@ function(eacp_webview_add_vite TARGET)
         find_program(EACP_VITE_NODE node REQUIRED)
         get_filename_component(NODE_DIR "${EACP_VITE_NODE}" DIRECTORY)
         unset(EACP_VITE_NODE CACHE)
-        # Keyed on TARGET + NAMESPACE (the same pair res_embed_add keys its
-        # generated dir on), so one target can embed several vite apps — e.g. an
-        # app shell plus a plugin's editor page — without the dist dirs or
-        # stamps colliding.
         set(BUILD_DIST_DIR
                 "${CMAKE_CURRENT_BINARY_DIR}/${TARGET}-${ARG_NAMESPACE}-vite-dist")
 
@@ -74,13 +66,6 @@ function(eacp_webview_add_vite TARGET)
 
         file(MAKE_DIRECTORY "${BUILD_DIST_DIR}")
 
-        # Glob over user-editable web sources so vite re-runs when one
-        # changes. Generated TS files (codegen output under src/generated)
-        # are also picked up here — they exist on disk after the first
-        # build, and CONFIGURE_DEPENDS reglobs on subsequent invocations.
-        # The actual ordering edge to the codegen target is provided via
-        # ARG_DEPENDS below, so vite is correctly sequenced even on the
-        # very first build when the generated files don't yet exist.
         file(GLOB_RECURSE VITE_SOURCES CONFIGURE_DEPENDS
                 "${ARG_SOURCE_DIR}/src/*"
                 "${ARG_SOURCE_DIR}/public/*"
@@ -89,10 +74,6 @@ function(eacp_webview_add_vite TARGET)
                 "${ARG_SOURCE_DIR}/vite.config.*"
                 "${ARG_SOURCE_DIR}/tsconfig*.json")
 
-        # npm requires `--` to forward args past its own CLI parser to the
-        # underlying script. pnpm passes `--` through literally, which breaks
-        # downstream tools (vite stops parsing at `--`). yarn / bun forward
-        # args directly without a separator. Emit `--` only for npm.
         set(BUILD_CMD ${PM_EXECUTABLE} run build)
         if (ARG_PACKAGE_MANAGER STREQUAL "npm")
             list(APPEND BUILD_CMD "--")
@@ -112,16 +93,6 @@ function(eacp_webview_add_vite TARGET)
                 COMMENT "Building Vite project for ${TARGET} (${ARG_PACKAGE_MANAGER})"
                 VERBATIM)
 
-        # BASE_DIRECTORY preserves the relative path of each file under the
-        # vite dist (e.g. "assets/foo.js" rather than just "foo.js"), so the
-        # WebView scheme handler can resolve URLs like `app://local/assets/foo.js`.
-        # Without this, ResEmbed flattens to basenames and nested assets 404.
-        #
-        # SCAN_DIR + DEPENDS=VITE_STAMP is the build-time-only chain: when
-        # vite re-runs it touches the stamp, which triggers
-        # ResourceGenerator to re-scan BUILD_DIST_DIR. Combined with the
-        # depfile ResourceGenerator writes, content changes to any single
-        # asset also re-embed without a CMake reconfigure.
         res_embed_add(${TARGET}
                 SCAN_DIR       "${BUILD_DIST_DIR}"
                 BASE_DIRECTORY "${BUILD_DIST_DIR}"

@@ -1,9 +1,4 @@
-// Injected once at document-start by the embedded test server.
-// Provides synchronous DOM helpers only — all "async-feeling"
-// operations (waitFor) are driven from C++ by repeatedly evaluating
-// __test.exists, so the agent itself never returns a Promise. WebKit's
-// evaluateJavaScript callback hands back the *synchronous* result of
-// the script's last expression, so async helpers wouldn't round-trip.
+// Every helper is synchronous: AppDriver reads the script's last expression.
 (function() {
   if (window.__test) return;
 
@@ -23,9 +18,6 @@
   }
 
   function serializeEl(el) {
-    // Element subtree -> the JSON shape AppDriver deserialises into a
-    // DomNode (see DomNode.h). Only element children are walked; text
-    // nodes are folded into textContent so the tree stays element-only.
     var attrs = {};
     for (var i = 0; i < el.attributes.length; i++) {
       attrs[el.attributes[i].name] = el.attributes[i].value;
@@ -45,10 +37,6 @@
   }
 
   function setNativeValue(el, value) {
-    // React tracks input values via an internal cached getter/setter;
-    // assigning .value directly bypasses React's onChange. The trick
-    // is to call the prototype setter, then dispatch the native input
-    // event — that's what React's synthetic event system listens for.
     var proto = Object.getPrototypeOf(el);
     var desc = Object.getOwnPropertyDescriptor(proto, 'value');
     if (desc && desc.set) desc.set.call(el, value);
@@ -101,15 +89,10 @@
       return Function('"use strict"; return (' + expr + ');')();
     },
     dom: function(sel) {
-      // No selector → whole document. Avoids forcing tests to know
-      // about <html> vs document.body; outerHTML on documentElement
-      // serialises the full tree including the root tag.
       if (sel == null || sel === '') return document.documentElement.outerHTML;
       return $(sel).outerHTML;
     },
     queryNode: function(sel) {
-      // null (not a throw) when nothing matches — AppDriver maps that to
-      // an empty std::optional<DomNode> so callers can gate on it.
       var el = document.querySelector(sel);
       return el ? serializeEl(el) : null;
     },

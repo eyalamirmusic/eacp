@@ -40,10 +40,7 @@
                     current.filter(function(h) { return h !== handler; }));
             };
         },
-        // Registers a function the native side can call via
-        // WebViewBridge::call(name, ...). The function may be sync or
-        // async (return a value or a Promise); either way its resolved
-        // result is sent back to C++.
+        // For WebViewBridge::call(name, ...); fn may return a Promise.
         expose: function(name, fn) { exposed.set(name, fn); return fn; }
     };
 
@@ -62,10 +59,6 @@
                 catch (e) { console.error('eacp event handler error', e); }
             }
         },
-        // Native -> page call. Looks up an exposed function, awaits its
-        // result (Promise or plain value), and posts a reply envelope
-        // keyed by `id` back to C++ — mirroring how invoke() replies are
-        // delivered the other way.
         callFunction: function(id, name, payload) {
             Promise.resolve().then(function() {
                 var fn = exposed.get(name);
