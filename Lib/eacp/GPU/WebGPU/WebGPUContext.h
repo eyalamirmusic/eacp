@@ -27,19 +27,6 @@ class Buffer;
 class Device;
 class WebGPUContext;
 
-// The web backend: WebGPU through Emscripten's emdawnwebgpu port. The adapter
-// and the device are asynchronous in a browser, so they are requested before
-// main() by Web/WebGPU.js (a --pre-js every web executable that links eacp-gpu
-// carries) and handed in as Module.preinitializedWebGPUDevice; a page or a
-// node with no WebGPU leaves it unset, and every Device is then invalid.
-//
-// Waiting - a readback, a shader's compilation messages, a pipeline's
-// validation - suspends the main thread through JSPI where the executable links
-// eacp-core-nested-pump, and is skipped where it does not, in a handler the
-// browser calls directly and inside a canvas frame (webgpuCanWait).
-
-// What a pipeline binds, read off its WGSL: every `@group(0) @binding(n)`
-// declaration, one bind group layout entry each.
 enum class WebGPUBindingKind
 {
     UniformBuffer,
@@ -65,17 +52,12 @@ struct WebGPUBinding
 
 Vector<WebGPUBinding> scanWgslBindings(std::string_view source);
 
-// The bindings with each listed texture binding declared unfilterable-float,
-// and every sampler that samples one of them made non-filtering. A WGSL
-// texture_2d<f32> says nothing of filtering, but a bind group's layout must, and
-// some float formats only bind as unfilterable (the 16-bit unorm formats
-// always, the 32-bit floats without float32-filterable).
+// Declares each listed texture binding unfilterable-float, and each sampler
+// that samples one of them non-filtering.
 Vector<WebGPUBinding> withUnfilterableTextures(Vector<WebGPUBinding> bindings,
                                                const Vector<int>& unfilterable,
                                                std::string_view source);
 
-// A compiled module and what it declares, which is what every pipeline built
-// from the library reads.
 struct WebGPUShaderProgram
 {
     wgpu::ShaderModule module;
@@ -83,7 +65,6 @@ struct WebGPUShaderProgram
     std::string source;
 };
 
-// A storage texture's format as a pass bound it, by binding number.
 struct WebGPUStorageFormat
 {
     int binding = 0;
@@ -92,34 +73,24 @@ struct WebGPUStorageFormat
     bool operator==(const WebGPUStorageFormat&) const = default;
 };
 
-// The program's WGSL with each named storage texture declared in the format
-// given for its binding: WGSL fixes the format in the declaration, where MSL,
-// HLSL and GLSL's unformatted writes take it from the texture bound.
+// Declares each storage texture in `source` in the format given for its binding.
 std::string withStorageFormats(std::string source,
                                const Vector<WebGPUStorageFormat>& formats);
 
 wgpu::ShaderModule makeWgslModule(const wgpu::Device& device,
                                   std::string_view source);
 
-// The bind group layout and pipeline layout one program's bindings make, with
-// the visibility of the stages that may see them.
 struct WebGPUBindingLayout
 {
     wgpu::BindGroupLayout group;
     wgpu::PipelineLayout pipeline;
     Vector<WebGPUBinding> bindings;
 
-    // A render layout's uniform block binding, declared with a dynamic offset:
-    // its bind group binds the uniform chunk at 0, and each draw passes the
-    // offset of its own block to setBindGroup, so the group itself does not
-    // change from one draw to the next. -1 where there is none (and always in
-    // a compute layout).
+    // The render uniform block, bound at 0 with each draw's offset passed to
+    // setBindGroup; -1 for none, always in a compute layout.
     int dynamicBinding = -1;
 };
 
-// What a pass bound that a compute kernel's WGSL could not know: the formats
-// of its storage textures, and which float texture bindings hold a texture
-// that may not be filtered.
 struct WebGPUComputeVariantKey
 {
     Vector<WebGPUStorageFormat> storageFormats;
@@ -128,8 +99,6 @@ struct WebGPUComputeVariantKey
     bool operator==(const WebGPUComputeVariantKey&) const = default;
 };
 
-// A compute pipeline, and the same kernel rebuilt for what a pass bound where
-// that differs from what its WGSL declares.
 struct WebGPUComputePipeline
 {
     wgpu::ComputePipeline pipeline;
@@ -140,12 +109,6 @@ struct WebGPUComputePipeline
     { return static_cast<const WebGPUComputePipeline*>(nullptr); };
 };
 
-// A render pipeline is built once per depth format a pass attaches, which
-// WebGPU fixes in the pipeline where Metal and Vulkan take it from the pass,
-// and once per set of texture bindings a draw binds an unfilterable float
-// texture to, each of those with its own layout. A strip topology is also
-// built once per index format an indexed draw binds, which WebGPU fixes in
-// the pipeline where Metal and Vulkan take it from the draw.
 struct WebGPURenderPipeline
 {
     struct Variant
@@ -167,12 +130,10 @@ struct WebGPURenderPipeline
         const Vector<int>& unfilterable = {},
         wgpu::IndexFormat stripIndexFormat = wgpu::IndexFormat::Undefined);
 
-    // The layout of the declared bindings with those listed unfilterable:
-    // `layout` itself for none, made once per set otherwise.
+    // `layout` itself when `unfilterable` is empty.
     const WebGPUBindingLayout& layoutFor(const Vector<int>& unfilterable);
 
-    // The index format an indexed draw needs this pipeline built for:
-    // `format` for a strip topology, Undefined (as WebGPU requires) otherwise.
+    // `format` for a strip topology, Undefined otherwise.
     wgpu::IndexFormat stripIndexFormatFor(wgpu::IndexFormat format) const;
 
     WebGPUBindingLayout layout;
@@ -189,8 +150,7 @@ struct WebGPURenderPipeline
     bool valid = false;
 };
 
-// A pipeline's override values, keyed by each override's numeric @id, which
-// is the PipelineConstant's id. Holds the key strings the entries point into.
+// Keyed by each override's numeric @id; owns the strings the entries point into.
 struct WebGPUConstantEntries
 {
     explicit WebGPUConstantEntries(const PipelineConstants& constants);
@@ -202,11 +162,8 @@ struct WebGPUConstantEntries
     Vector<wgpu::ConstantEntry> entries;
 };
 
-// A uniform buffer and the bytes headed for it. A recording packs its uniform
-// blocks into the bytes and writes them with one queue.writeBuffer when it is
-// submitted, ahead of its commands; the chunk then goes back to the context's
-// pool for a later recording. Reusing it is safe because writeBuffer is ordered
-// on the queue: the next write lands after every command already submitted.
+// `bytes` is written to `buffer` in one writeBuffer when the recording is
+// submitted; the chunk then returns to the context's pool.
 struct WebGPUUniformChunk
 {
     wgpu::Buffer buffer;
@@ -214,8 +171,6 @@ struct WebGPUUniformChunk
     std::uint64_t used = 0;
 };
 
-// One command encoder: the recording a Frame or a CommandBuffer fills, and
-// the uniform chunks it filled on the way, written when it is submitted.
 struct WebGPURecording
 {
     wgpu::CommandEncoder encoder;
@@ -223,12 +178,8 @@ struct WebGPURecording
     bool passOpen = false;
 };
 
-// A BufferStorage::Streaming buffer's writes, gathered on the CPU and handed to
-// queue.writeBuffer before the next submit (WebGPUContext::flushStagedWrites)
-// rather than once per write. Writes that continue where the one before ended
-// join it in one run, and a run is one writeBuffer - which, for the arenas
-// StreamingBuffers fills front to back, is one per arena per frame. Only the
-// bytes written are kept, and only until they are flushed.
+// A Streaming buffer's writes, held until WebGPUContext::flushStagedWrites.
+// A write that continues the one before joins its run.
 struct WebGPUStagedBuffer
 {
     struct Run
@@ -260,8 +211,6 @@ struct WebGPUBufferData
     std::uint64_t size = 0;
 };
 
-// A texture and the companions a render target draws with: the multisample
-// image it resolves from and the depth plane beside it.
 struct WebGPUTextureData
 {
     wgpu::Texture texture;
@@ -284,8 +233,7 @@ struct WebGPUTextureData
     bool isValid() const { return texture != nullptr; }
 };
 
-// The views a bind or an attachment takes, made as they are asked for. A level
-// of -1 is every level; a slice of -1 every layer.
+// A level of -1 is every level; a slice of -1 every layer.
 wgpu::TextureView webgpuSampledView(const WebGPUTextureData& data,
                                     int level = -1,
                                     bool asArray = false);
@@ -296,14 +244,11 @@ wgpu::TextureView webgpuAttachmentView(const wgpu::Texture& texture,
                                        int slice,
                                        int layers = 1);
 
-// What a drawable Frame renders into: the canvas's current texture.
 struct WebGPUDrawable
 {
     WebGPUTextureData* target = nullptr;
 };
 
-// The open pass a ComputePass or RenderPass records into, and the recording
-// it belongs to.
 struct WebGPUComputeEncoder
 {
     WebGPUContext* context = nullptr;
@@ -323,9 +268,7 @@ struct WebGPURenderEncoder
 
 class WebGPUContext;
 
-// What a pass has bound, by binding number, made into a bind group for the
-// pipeline's layout at the draw or dispatch: a declared binding nothing was
-// bound to takes an empty resource of its kind.
+// A declared binding nothing was bound to takes an empty resource of its kind.
 class WebGPUBindingTable
 {
 public:
@@ -334,8 +277,7 @@ public:
                     std::uint64_t offset,
                     std::uint64_t size);
 
-    // A binding a layout declares with a dynamic offset: a new offset alone
-    // leaves the group as it is (see offsetOf).
+    // A new offset alone leaves the group clean.
     void bindDynamicBuffer(int binding,
                            const wgpu::Buffer& buffer,
                            std::uint64_t offset,
@@ -344,23 +286,16 @@ public:
         bindView(int binding, const wgpu::TextureView& view, bool filterable = true);
     void bindSampler(int binding, const wgpu::Sampler& sampler, bool filtering);
 
-    // Whether the group has to be made again: something other than a dynamic
-    // offset changed since the last makeGroup.
     bool isDirty() const { return dirty; }
 
-    // The offset bound at a binding, which setBindGroup passes for a dynamic one.
     std::uint32_t offsetOf(int binding) const;
 
-    // The declared float texture bindings this table holds an unfilterable
-    // texture at, which a pipeline variant has to declare unfilterable-float.
     Vector<int> unfilterableBindings(const Vector<WebGPUBinding>& declared) const;
 
-    // Whether the layout binds `buffer` writable (read_write storage) anywhere.
     bool bindsWritable(const WebGPUBindingLayout& layout,
                        const wgpu::Buffer& buffer) const;
 
-    // The group for what is bound, from the context's cache when an identical
-    // one was made before. Clears the dirty flag.
+    // Reuses the context's cached group when one is identical. Clears isDirty.
     wgpu::BindGroup makeGroup(WebGPUContext& context,
                               const WebGPUBindingLayout& layout);
 
@@ -384,10 +319,8 @@ private:
     bool dirty = true;
 };
 
-// Whether the device refused an object it was asked to create. Where the
-// executable cannot wait, its error scope answers on a later turn, so an object
-// counts as valid until then and turns invalid if the answer is an error. Shared
-// with the scope's callback, which may outlive the object.
+// Set when an error scope answers late with an error. Shared with the scope's
+// callback, which may outlive the object.
 struct WebGPURefusal
 {
     std::string what;
@@ -408,20 +341,13 @@ public:
 
     bool hasFeature(wgpu::FeatureName feature) const;
 
-    // Whether a texture of this format may be sampled through a filtering
-    // sampler: not a 16-bit unorm one, which WebGPU (texture-formats-tier1)
-    // only binds as unfilterable-float, nor a 32-bit float one without
-    // float32-filterable.
     bool isFilterable(wgpu::TextureFormat format) const;
 
-    // A small buffer an indirect dispatch reads its arguments from when the
-    // buffer they live in is also bound writable to the same dispatch, which
-    // WebGPU's usage-scope rule forbids. The queue runs in order, so one is
-    // enough: each copy lands after the dispatch that read the one before.
+    // Holds an indirect dispatch's arguments when their buffer is also bound
+    // writable to the dispatch.
     const wgpu::Buffer& getIndirectScratch();
 
-    // Whether a storage bind may start here: on the device's offset grid,
-    // Device::storageBufferOffsetAlignment. A bind off it binds nothing.
+    // On Device::storageBufferOffsetAlignment; a bind off it binds nothing.
     bool isStorageOffset(std::uint64_t offset) const;
 
     OwningPointer<WebGPURecording> beginRecording();
@@ -431,35 +357,27 @@ public:
                                       const void* data,
                                       std::size_t bytes);
 
-    // A bind group for this descriptor: the one made for an identical
-    // descriptor before (the same layout and the same resources, offsets and
-    // sizes), else a new one, kept for next time.
+    // Reuses the group made for an identical descriptor.
     wgpu::BindGroup bindGroupFor(const wgpu::BindGroupDescriptor& descriptor);
 
-    // A streaming buffer's write, gathered in `staged` until the next flush,
-    // or flushed at once when what is gathered grows past a few megabytes.
+    // Held until the next flush, or flushed at once past a few megabytes.
     void stageWrite(WebGPUStagedBuffer& staged,
                     const void* data,
                     std::uint64_t bytes,
                     std::uint64_t offset);
 
-    // Hands one buffer's gathered writes to the queue now.
     void flushStaged(WebGPUStagedBuffer& staged);
 
-    // Hands every buffer's gathered writes to the queue: before anything is
-    // submitted, so the commands read what was written for them.
+    // Call before submitting.
     void flushStagedWrites();
 
-    // A staged buffer going away: its writes are flushed first.
+    // Flushes `staged` before letting it go.
     void forgetStaged(WebGPUStagedBuffer& staged);
 
     wgpu::Sampler getSampler(TextureSampling sampling);
     wgpu::Sampler makeSampler(const SamplerDescriptor& descriptor);
 
-    // Resources a bind group falls back on for a binding nothing was bound to,
-    // so a slot left empty reads zeroes as it does elsewhere. A writable
-    // storage binding gets a buffer of its own, since one dispatch may not use
-    // a buffer both read-only and writable.
+    // Bound where nothing was; reads zeroes.
     const wgpu::Buffer& getEmptyBuffer(bool writable);
     wgpu::TextureView getEmptyTextureView(const WebGPUBinding& binding);
     wgpu::Sampler getEmptySampler(wgpu::SamplerBindingType type);
@@ -467,22 +385,17 @@ public:
     WebGPUBindingLayout makeBindingLayout(const Vector<WebGPUBinding>& bindings,
                                           bool compute);
 
-    // Blocks until everything submitted has finished, where waiting is possible.
+    // Returns at once where it cannot wait.
     void waitIdle();
 
-    // Runs a block in an error scope and, where it can wait, says whether the
-    // device reported a validation error from it. Where it cannot, the answer
-    // is true and the scope's own comes later: an error then marks `refusal`
-    // refused and is logged as a "WebGPU: " line.
+    // Whether `block` raised no validation error. Where it cannot wait: true,
+    // and a later error marks `refusal` refused and is logged.
     bool succeeds(const std::function<void()>& block,
                   std::string* message = nullptr,
                   const std::shared_ptr<WebGPURefusal>& refusal = {});
 
     // Sets the bytes `mask` selects in the word at `wordOffset` to those of
-    // `bits`, leaving the others as they are, with a one-invocation kernel:
-    // queue.writeBuffer takes only whole words, and the bytes beside a write
-    // off that grid could otherwise only be kept by reading them back first.
-    // Ordered on the queue like writeBuffer.
+    // `bits`. Ordered on the queue like writeBuffer.
     void writeWordBytes(const wgpu::Buffer& buffer,
                         std::uint64_t wordOffset,
                         std::uint32_t mask,
@@ -504,16 +417,11 @@ private:
     wgpu::Sampler emptyFiltering;
     wgpu::Sampler emptyComparison;
 
-    // Uniform chunks no recording holds, for the next one to fill.
     std::vector<std::unique_ptr<WebGPUUniformChunk>> uniformPool;
 
-    // Streaming buffers with writes not yet handed to the queue.
     std::vector<WebGPUStagedBuffer*> stagedBuffers;
 
-    // Bind groups made so far, by a hash of their descriptor. The entries are
-    // kept (and with them the resources they name, so a handle cannot be
-    // reused for another object while it is a key) until the cache is cleared
-    // for growing past its limit.
+    // Entries keep their resources alive until the cache is cleared.
     struct CachedBindGroup
     {
         wgpu::BindGroupLayout layout;
@@ -527,14 +435,11 @@ private:
 
 WebGPUContext& getWebGPUContext(const Device& device);
 
-// Whether the code running can suspend for a callback: the executable links
-// eacp-core-nested-pump, this is main()'s stack, and no canvas frame is open.
+// True when the executable links eacp-core-nested-pump, this is main()'s stack,
+// and no canvas frame is open.
 bool webgpuCanWait();
 
-// A frame rendering into the page's canvas, from its texture to its submit
-// (GPUView-Web.cpp). Nothing waits meanwhile: a suspension would end the turn,
-// and the page would present and expire the texture before the frame is done
-// with it, losing the frame and letting the next animation frame in.
+// Open from a canvas frame's texture to its submit; nothing waits meanwhile.
 struct WebGPUCanvasFrameScope
 {
     WebGPUCanvasFrameScope();
@@ -549,11 +454,10 @@ bool webgpuCanvasFrameIsOpen();
 // Suspends until `done` is set. Returns at once, false, where it cannot wait.
 bool webgpuWaitUntil(const bool& done);
 
-// What a callback runs to end a webgpuWaitUntil.
+// Called from the callback that ends a webgpuWaitUntil.
 void webgpuWake(bool& done);
 
-// Said once per executable when a read or a snapshot is skipped because it
-// cannot wait (Device::supportsReadback).
+// Logs once per executable.
 void webgpuLogReadbackRefused();
 
 wgpu::TextureFormat toWGPUFormat(TextureFormat format);
@@ -564,13 +468,11 @@ wgpu::TextureViewDimension sampledDimension(TextureType kind);
 bool isFiltering(const SamplerDescriptor& descriptor);
 bool isFiltering(TextureSampling sampling);
 
-// A buffer's or texture's WebGPU data, or null where it holds none.
+// Null where it holds none.
 WebGPUBufferData* bufferDataOf(const Buffer& buffer);
 WebGPUTextureData* textureDataOf(const Texture& texture);
 
 std::uint64_t alignTo(std::uint64_t value, std::uint64_t alignment);
 
-// A buffer's byte count as the host's size_t, which is 32 bits on wasm32:
-// anything mapped or copied into memory already fits in the address space.
 std::size_t toHostSize(std::uint64_t bytes);
 } // namespace eacp::GPU
