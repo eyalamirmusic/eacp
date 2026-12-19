@@ -53,10 +53,10 @@ bool shapeIsPossible(const TextureDescriptor& descriptor, TextureType kind)
     if (kind == TextureType::ThreeD && isCompressedFormat(descriptor.format))
         return false;
 
-    // A volume is rendered into one z at a time and has no depth plane to go
-    // with it: no API makes a 3D depth texture.
-    if (kind == TextureType::ThreeD && descriptor.renderTarget
-        && (descriptor.depth || descriptor.stencil || descriptor.sampleableDepth))
+    auto wantsDepthPlane =
+        descriptor.depth || descriptor.stencil || descriptor.sampleableDepth;
+
+    if (kind == TextureType::ThreeD && descriptor.renderTarget && wantsDepthPlane)
         return false;
 
     return true;
