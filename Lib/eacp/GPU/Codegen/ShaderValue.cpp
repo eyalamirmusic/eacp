@@ -273,9 +273,6 @@ int recordBase(ShaderGraph* graph, const UInt& index, int count)
         ValueType::UInt, '*', index.node, graph->addUIntConstant((unsigned) count));
 }
 
-// One element of a storage buffer, whichever way the kernel declared it. Both
-// backends subscript the binding they were given, so a read is the same node
-// and the same emitted text for an input and for an output.
 template <typename T>
 T readBufferElement(ShaderGraph* graph, int slot, const UInt& index)
 {
@@ -285,26 +282,6 @@ T readBufferElement(ShaderGraph* graph, int slot, const UInt& index)
     return result;
 }
 
-// count consecutive elements starting at index * count, assembled into a
-// vector, as count separate subscripts. A buffer stays a run of floats on every
-// backend - this is arithmetic over the binding that already works, not a
-// retyped one - so what it costs is count scalar loads. See
-// ShaderBuilder::write for the store that lays the same layout down.
-//
-// What a *read-only* buffer takes instead is readBufferVectorLoad below. This
-// is what an output takes, and the difference is not a missing optimisation:
-// an output may hold what this very thread stored into it a statement ago, and
-// the subscript through the pointer that was written is what orders the two.
-// A load through a second pointer of another type has nothing saying it may not
-// be hoisted above the store.
-//
-// Which is also why one GPU::Buffer must not be bound to an input slot and an
-// output slot of the same kernel, as InputBuffer's own comment says: the
-// emitter orders a read against the stores to *its slot*, not against the
-// stores to whatever resource the slot was bound, so an input's packed load is
-// unordered against a write through the output slot that happens to name the
-// same buffer. A kernel computing in place declares one OutputBuffer and reads
-// that.
 template <typename T>
 T readBufferVector(
     ShaderGraph* graph, int slot, const UInt& index, ValueType type, int count)
@@ -331,8 +308,6 @@ T readBufferVector(
     return result;
 }
 
-// The same run of elements as one node, which Metal makes one load of and the
-// other two print as exactly the construct above. Read-only buffers only.
 template <typename T>
 T readBufferVectorLoad(
     ShaderGraph* graph, int slot, const UInt& index, ValueType type, int count)
@@ -1014,23 +989,12 @@ UInt packHalf2(const Float2& values)
     return detail::call<UInt>(values, ValueType::UInt, "eacpPackHalf2");
 }
 
-// One fp16 element of a buffer whose elements are halves rather than floats,
-// widened to a Float. The index counts halves, so a buffer of N weights is
-// walked 0..N-1 exactly as a float one is and nothing at the call site spells
-// the packing: the word is index / 2 and which half of it is index % 2.
-//
-// The choice between the two halves is made inside a helper taking the word
-// and that parity, rather than by unpacking both and selecting. Both are
-// correct; the helper is one call node instead of six, and it is the shape the
-// languages already have - MSL and HLSL each reach the wanted half with a
-// single shift, where a select computes both and throws one away.
 Float InputBuffer::readHalf(const UInt& index) const
 {
     return detail::call2<Float>(
         asUInt((*this)[index / 2u]), index % 2u, ValueType::Float, "eacpReadHalf");
 }
 
-// The literal form, folded here rather than emitted as `6u / 2u`.
 Float InputBuffer::readHalf(unsigned index) const
 {
     return detail::call2<Float>(asUInt((*this)[index / 2u]),
@@ -1039,9 +1003,6 @@ Float InputBuffer::readHalf(unsigned index) const
                                 "eacpReadHalf");
 }
 
-// Both halves of one word, which is what a kernel walking a weight matrix two
-// at a time wants. The index counts words here rather than halves - it is the
-// same index the matching writeHalf2 stores at.
 Float2 InputBuffer::readHalf2(const UInt& index) const
 {
     return unpackHalf2(asUInt((*this)[index]));
@@ -1070,14 +1031,6 @@ UInt packBFloat16x2(const Float2& values)
     return detail::call<UInt>(values, ValueType::UInt, "eacpPackBFloat16x2");
 }
 
-// One bf16 element of a buffer whose elements are bfloat16s rather than floats,
-// widened to a Float. The index counts bfloat16s, so a buffer of N weights is
-// walked 0..N-1 and the call site never spells the packing: the word is
-// index / 2 and which half of it is index % 2.
-//
-// The parity goes into the helper rather than selecting between both halves,
-// for the reason readHalf gives: shifting the wanted half up is one instruction
-// in every language.
 Float InputBuffer::readBFloat16(const UInt& index) const
 {
     return detail::call2<Float>(asUInt((*this)[index / 2u]),
@@ -1086,7 +1039,6 @@ Float InputBuffer::readBFloat16(const UInt& index) const
                                 "eacpReadBFloat16");
 }
 
-// The literal form, folded here rather than emitted as `6u / 2u`.
 Float InputBuffer::readBFloat16(unsigned index) const
 {
     return detail::call2<Float>(asUInt((*this)[index / 2u]),
@@ -1095,9 +1047,6 @@ Float InputBuffer::readBFloat16(unsigned index) const
                                 "eacpReadBFloat16");
 }
 
-// Both bfloat16s of one word, which is what a kernel walking a weight matrix
-// two at a time wants. The index counts words here rather than elements - it is
-// the same index the matching writeBFloat16x2 stores at.
 Float2 InputBuffer::readBFloat16x2(const UInt& index) const
 {
     return unpackBFloat16x2(asUInt((*this)[index]));
@@ -1182,21 +1131,12 @@ Float4Pair unpackUInt4x8(const UInt& bits)
         detail::call<Float4>(bits >> 16u, ValueType::Float4, "eacpUnpackUInt4x4")};
 }
 
-// One byte of a buffer whose elements are int8 rather than float, widened. The
-// index counts bytes, so the call site never spells the packing: the word is
-// index / 4 and which byte of it is index % 4.
-//
-// The byte position goes into the helper rather than selecting between four
-// unpacked values, for the reason readHalf gives - shifting the wanted byte
-// down is one instruction in every language, where a select computes four and
-// throws three away.
 Float InputBuffer::readInt8(const UInt& index) const
 {
     return detail::call2<Float>(
         asUInt((*this)[index / 4u]), index % 4u, ValueType::Float, "eacpReadInt8");
 }
 
-// The literal form, folded here rather than emitted as `6u / 4u`.
 Float InputBuffer::readInt8(unsigned index) const
 {
     return detail::call2<Float>(asUInt((*this)[index / 4u]),
@@ -1219,9 +1159,6 @@ Float InputBuffer::readUInt8(unsigned index) const
                                 "eacpReadUInt8");
 }
 
-// All four bytes of one word, which is what a kernel walking a quantized row
-// wants. The index counts words here rather than bytes - it is the same index
-// the matching writeInt8x4 stores at.
 Float4 InputBuffer::readInt8x4(const UInt& index) const
 {
     return unpackInt8x4(asUInt((*this)[index]));
@@ -1242,8 +1179,6 @@ Float4 InputBuffer::readUInt8x4(unsigned index) const
     return readUInt8x4(detail::bufferIndex(graph, index));
 }
 
-// Eight nibbles out of one word, on the terms readInt8x4 sets: the index counts
-// words, and the whole word is fetched once.
 Float4Pair InputBuffer::readInt4x8(const UInt& index) const
 {
     return unpackInt4x8(asUInt((*this)[index]));
@@ -1264,17 +1199,6 @@ Float4Pair InputBuffer::readUInt4x8(unsigned index) const
     return readUInt4x8(detail::bufferIndex(graph, index));
 }
 
-// The wide byte reads. Each takes its words through one record read - read2 for
-// eight bytes, read4 for sixteen - rather than through that many subscripts, so
-// the whole record is one vector load wherever the backend has one and the four
-// unpackings are register arithmetic over the value it brought back. It is the
-// same shape readBFloat16x4 has, and deliberately: half the bytes for the same
-// number of loads is the point of storing weights as bytes at all.
-//
-// The load is emitted once because the record read is one node with four uses,
-// and the emitter names any node it evaluates more than once. Nothing here
-// depends on a compiler noticing two subscripts are the same address, which the
-// graph does not look for.
 Float4Pair InputBuffer::readInt8x8(const UInt& index) const
 {
     auto words = read2(index);
@@ -1329,10 +1253,6 @@ Float4Quad InputBuffer::readUInt8x16(unsigned index) const
     return readUInt8x16(detail::bufferIndex(graph, index));
 }
 
-// Sixteen nibbles are the eight bytes readInt8x8 already fetches in one load,
-// unpacked four ways instead of two - so the wide nibble read is the wide byte
-// read's machinery with unpackInt4x8 in place of unpackInt8x4, and costs a
-// helper of its own nothing.
 Float4Quad InputBuffer::readInt4x16(const UInt& index) const
 {
     auto words = read2(index);
@@ -1545,11 +1465,6 @@ Float determinant(const Float4x4& matrix)
     return detail::call<Float>(matrix, ValueType::Float, "determinant");
 }
 
-// Four halves, which is two words - and read as one record of two floats rather
-// than as two subscripts, so the eight bytes are a single load wherever the
-// backend has one. The index counts records of four halves, so element k of the
-// buffer is readHalf(k) and readHalf4(k / 4) component k % 4, on the layout
-// readHalf2 already fixes: the low half of a word comes first.
 Float4 InputBuffer::readHalf4(const UInt& index) const
 {
     auto words = read2(index);
@@ -1562,9 +1477,6 @@ Float4 InputBuffer::readHalf4(unsigned index) const
     return readHalf4(detail::bufferIndex(graph, index));
 }
 
-// Four bfloat16s in two words, on exactly the terms readHalf4 sets: one record
-// read of two floats, so one load, and the widening is four shifts over what it
-// brought back.
 Float4 InputBuffer::readBFloat16x4(const UInt& index) const
 {
     auto words = read2(index);
