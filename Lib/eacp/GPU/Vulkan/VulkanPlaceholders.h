@@ -16,14 +16,13 @@ namespace eacp::GPU
 {
 struct VulkanTextureBindings;
 
-// The image a texture slot's SPIR-V declares: what a view bound there has to
-// be for the shader to read it, as the module's OpTypeImage says.
+// The image a texture slot's SPIR-V declares (OpTypeImage).
 struct VulkanImageShape
 {
     VkImageViewType viewType = VK_IMAGE_VIEW_TYPE_2D;
 
-    // The declared storage format where the shader names one, a depth format
-    // for a shadow sampler, and otherwise one of the declared component type.
+    // The declared storage format, a depth format for a shadow sampler, else
+    // one of the declared component type.
     VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
 
     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
@@ -31,19 +30,8 @@ struct VulkanImageShape
     bool operator==(const VulkanImageShape&) const = default;
 };
 
-// What a descriptor slot holds when the shader declares it and nothing was
-// bound there: every slot a pipeline statically uses has to hold a valid
-// descriptor, and a slot left unwritten is undefined behaviour. Zeros, made
-// once per device and never written by anything eacp records; a shader that
-// writes an unbound output writes here.
-//
-// The buffers are made with the device. An image is made the first time a
-// module declares its shape - its view type, format and sample count - so
-// a usampler2DArray slot gets a 2D-array R8G8B8A8_UINT image and a
-// sampler2DShadow slot a D16 one. A shape the device cannot make (a
-// samplerCubeArray without imageCubeArray, a multisampled storage image
-// without shaderStorageImageMultisample) is logged and its slot left without
-// a placeholder.
+// Zeroed descriptors for declared slots nothing was bound to, one set per
+// device. A shape the device cannot make is logged and its slot left empty.
 class VulkanPlaceholders
 {
 public:
@@ -53,7 +41,6 @@ public:
     {
     }
 
-    // Where the placeholders are made and how they are cleared.
     struct Target
     {
         VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
@@ -70,9 +57,7 @@ public:
 
     void destroy();
 
-    // Gives every slot `bindings` declares the descriptor a write names when
-    // nothing was bound there. A shape seen for the first time costs one
-    // submission, waited on.
+    // A shape seen for the first time costs one submission, waited on.
     void fill(VulkanTextureBindings& bindings,
               VkSampler sampler,
               VkSampler compareSampler);
@@ -82,9 +67,7 @@ public:
     // For a UNIFORM_BUFFER_DYNAMIC binding, at dynamic offset zero.
     VkDescriptorBufferInfo uniformBuffer() const;
 
-    // Builds, and waits for, a top-level acceleration structure of no
-    // instances: what an acceleration-structure slot nothing was bound to
-    // holds, every ray traced against it missing. Called after create() and
+    // An empty top-level structure, built and waited for. Call after create(),
     // only on a device with ray queries.
     bool createAccelerationStructure(VkDeviceSize scratchAlignment);
 

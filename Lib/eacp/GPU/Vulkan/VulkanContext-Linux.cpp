@@ -39,8 +39,6 @@ constexpr std::size_t vulkanUploadChunkBytes = 1024 * 1024;
 // A dispatch takes one set: dispatches per recording before a second pool.
 constexpr std::uint32_t vulkanSetsPerDescriptorPool = 64;
 
-// A descriptor range shorter than the block the shader declares is a validation
-// error, and the CPU packs the block to its widest member instead.
 constexpr auto vulkanUniformBlockRounding =
     static_cast<std::size_t>(std140BlockAlignment);
 
@@ -61,22 +59,20 @@ bool forcesRenderPasses()
     return getEnvFlag("EACP_VK_RENDER_PASSES");
 }
 
-// EACP_VK_LEGACY_SYNC=1 runs a synchronization2 device on the vkCmdPipelineBarrier
-// path a device without the extension takes.
+// EACP_VK_LEGACY_SYNC=1 takes the Vulkan 1.0 barrier path on any device.
 bool forcesLegacySync()
 {
     return getEnvFlag("EACP_VK_LEGACY_SYNC");
 }
 
-// EACP_VK_QUIRKS=1 sets every DriverQuirks flag without asking, so the routes
-// around them run on any device.
+// EACP_VK_QUIRKS=1 sets every DriverQuirks flag.
 bool forcesDriverQuirks()
 {
     return getEnvFlag("EACP_VK_QUIRKS");
 }
 
 // EACP_VK_LAVAPIPE_RAY_QUERIES=1 trusts lavapipe's ray queries on narrow
-// subgroups anyway, to see whether a newer Mesa still crashes building them.
+// subgroups.
 bool trustsLavapipeRayQueries()
 {
     return getEnvFlag("EACP_VK_LAVAPIPE_RAY_QUERIES");
@@ -88,8 +84,7 @@ bool wantsValidation()
     return getEnvFlag("EACP_VK_VALIDATION");
 }
 
-// $XDG_CACHE_HOME/eacp, and $HOME/.cache/eacp where the first is unset. Empty
-// when neither is, which turns the pipeline cache off rather than guessing.
+// $XDG_CACHE_HOME/eacp, else $HOME/.cache/eacp; empty when neither is set.
 std::string vulkanCacheDirectory()
 {
     if constexpr (Platform::isAndroid())
@@ -111,8 +106,6 @@ std::string vulkanCacheDirectory()
     return home + "/.cache/eacp";
 }
 
-// Keyed by the driver's own cache UUID, so a driver update writes a new file
-// rather than fighting over one.
 std::string vulkanPipelineCachePath(const VkPhysicalDeviceProperties& forProperties)
 {
     const auto directory = vulkanCacheDirectory();
@@ -152,8 +145,6 @@ Vector<std::byte> readFileBytes(const std::string& path)
     return blob;
 }
 
-// Written beside the target and renamed onto it, so a reader never sees half a
-// cache - and named for this process, so two of them do not share the temporary.
 void writeFileAtomically(const std::string& path, const Vector<std::byte>& blob)
 {
     if (path.empty() || blob.empty())
@@ -188,8 +179,6 @@ void writeFileAtomically(const std::string& path, const Vector<std::byte>& blob)
         std::filesystem::remove(temporary, error);
 }
 
-// A cache written by another device, or by a driver that has since been
-// updated, is data this one cannot read: the header carries what it was for.
 bool pipelineCacheHeaderMatches(const Vector<std::byte>& blob,
                                 const VkPhysicalDeviceProperties& forProperties)
 {
@@ -210,8 +199,6 @@ bool pipelineCacheHeaderMatches(const Vector<std::byte>& blob,
                   == 0;
 }
 
-// The spec requires sample zero in both masks; this only catches a driver that
-// offers no depth resolve at all.
 bool queryDepthResolvesBySampleZero(VkPhysicalDevice physical)
 {
     VkPhysicalDeviceDepthStencilResolveProperties resolve = {};
@@ -372,8 +359,6 @@ DeviceCapabilities probeCoreCapabilities(VkPhysicalDevice candidate)
     return capabilities;
 }
 
-// A feature struct is only filled in for an extension the device offers, so
-// each is chained only behind its extension.
 DeviceCapabilities probeExtensionCapabilities(VkPhysicalDevice candidate)
 {
     const auto hasTimeline =
@@ -446,9 +431,6 @@ bool probeDrawIndirectCount(VkPhysicalDevice candidate, bool coreFloor)
     return features12.drawIndirectCount == VK_TRUE;
 }
 
-// glslang writes gl_Layer from a vertex shader as the ShaderLayer capability
-// at SPIR-V 1.5 and up, which is the core floor's shaderOutputLayer, and as
-// SPV_EXT_shader_viewport_index_layer below it, which is the extension.
 bool probeLayeredRendering(VkPhysicalDevice candidate, bool coreFloor)
 {
     if (!coreFloor)
@@ -467,10 +449,6 @@ bool probeLayeredRendering(VkPhysicalDevice candidate, bool coreFloor)
     return features12.shaderOutputLayer == VK_TRUE;
 }
 
-// f16 arithmetic and f16 storage buffers, which the EDSL's Half needs together:
-// a HalfInputBuffer is a float16_t array under GL_EXT_shader_16bit_storage.
-// Below 1.2 the arithmetic is VK_KHR_shader_float16_int8's; the 16-bit storage
-// feature is core from 1.1 on.
 bool probeShaderFloat16(VkPhysicalDevice candidate, bool coreFloor)
 {
     if (!coreFloor
@@ -513,9 +491,6 @@ bool hasDeviceExtensions(VkPhysicalDevice candidate,
                                { return hasDeviceExtension(candidate, name); });
 }
 
-// A ray query is SPIR-V 1.4 (SPV_KHR_ray_query), so below the core floor the
-// device has to have taken the 1.4 target. The buffer-address feature struct
-// is the core one, which is the extension's under another name.
 bool probeRayQueries(VkPhysicalDevice candidate,
                      bool coreFloor,
                      Spirv::Target target)
@@ -561,14 +536,6 @@ bool offersDriverProperties(VkPhysicalDevice candidate, std::uint32_t apiVersion
 // The subgroup width lavapipe's acceleration-structure build assumes.
 constexpr std::uint32_t lavapipeBuildSubgroupSize = 8;
 
-// Mesa's lavapipe sorts a build's primitives with a radix sort configured for
-// 8-wide subgroups (lvp_radix_sort_config, subgroup_size_log2 = 3), while
-// llvmpipe's subgroup size is lp_native_vector_width / 32: 8 with AVX2, but 4
-// with aarch64's 128-bit NEON, where the sort's scatter crashes in
-// vkCmdBuildAccelerationStructuresKHR. Seen on Mesa 25.2.8, 26.2.6 and
-// 26.2.7, with no fixed release yet; once there is one, gate on the Mesa
-// version in driverInfo here. LP_NATIVE_VECTOR_WIDTH=256 widens the
-// subgroups, which this then lets through.
 bool detectsNarrowSubgroupBuildCrash(VkPhysicalDevice candidate,
                                      std::uint32_t apiVersion)
 {
@@ -969,8 +936,6 @@ void VulkanShared::createAll()
 
 bool VulkanShared::createInstance()
 {
-    // The loader's version caps what apiVersion may ask for. A 1.0 loader has no
-    // vkEnumerateInstanceVersion at all, which under volk is a null pointer.
     auto loaderVersion = std::uint32_t {0};
 
     if (vkEnumerateInstanceVersion == nullptr
@@ -985,8 +950,6 @@ bool VulkanShared::createInstance()
     application.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
     application.pApplicationName = "eacp";
     application.pEngineName = "eacp";
-    // A device below this still works under it; the device's own version is
-    // what bounds what may be called on it.
     application.apiVersion = std::min(loaderVersion, VK_API_VERSION_1_3);
 
     auto layers = Vector<const char*> {};
@@ -1004,8 +967,6 @@ bool VulkanShared::createInstance()
             extensions.add(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
     }
 
-    // Asked for rather than required: a headless ICD offers none of them. The
-    // window systems are independent - a driver may carry any of them.
     auto windowSystemsOffered = Vector<const char*> {};
 
     for (const auto* name: windowSystemSurfaceExtensions())
@@ -1188,9 +1149,6 @@ bool VulkanShared::createDevice()
     queueInfo.queueCount = 1;
     queueInfo.pQueuePriorities = &priority;
 
-    // f16 storage, chained on either path where probeShaderFloat16 found it;
-    // the arithmetic is Vulkan 1.2's shaderFloat16 on the core floor and the
-    // extension's structure below it, which may not sit beside the 1.2 one.
     VkPhysicalDevice16BitStorageFeatures storage16 = {};
     storage16.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES;
     storage16.storageBuffer16BitAccess = VK_TRUE;
@@ -1199,9 +1157,6 @@ bool VulkanShared::createDevice()
     float16.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES;
     float16.shaderFloat16 = VK_TRUE;
 
-    // Exactly what selectPhysicalDevice found and chose to use, plus demotion:
-    // every 1.3 device has it, and glslang lowers GLSL's discard to it when
-    // targeting SPIR-V 1.6.
     VkPhysicalDeviceVulkan13Features features13 = {};
     features13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
     features13.synchronization2 = synchronization2Path ? VK_TRUE : VK_FALSE;
@@ -1216,9 +1171,6 @@ bool VulkanShared::createDevice()
     features12.shaderFloat16 = shaderFloat16Supported ? VK_TRUE : VK_FALSE;
     features12.bufferDeviceAddress = rayQueriesSupported ? VK_TRUE : VK_FALSE;
 
-    // Ray queries, chained on either path where probeRayQueries found them;
-    // the buffer addresses are Vulkan 1.2's feature on the core floor and the
-    // extension's structure below it.
     VkPhysicalDeviceAccelerationStructureFeaturesKHR accelerationFeatures = {};
     accelerationFeatures.sType =
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
@@ -1532,12 +1484,7 @@ void savePipelineCacheAtExit()
 }
 } // namespace
 
-// Never destroyed: a GPU view closed after main returns - from an exit handler,
-// or by a static built before it - still reaches the device after every
-// function-local static made since is gone. The pipeline cache its destructor
-// would have saved is saved by an exit handler registered as it is built, so
-// it runs exactly where that destructor did; a pipeline built after it, from an
-// exit handler registered earlier, is used but not kept.
+// Never destroyed; an exit handler saves the pipeline cache.
 VulkanShared& getVulkanShared()
 {
     static auto& shared = []() -> VulkanShared&
@@ -1754,8 +1701,6 @@ void VulkanContext::recordDeferredSettles(CommandContext& commands)
     pendingSettles.clear();
 }
 
-// A recording that never runs leaves its images in UNDEFINED, so the tracking
-// the barrier advanced goes back and the transition is owed again.
 void VulkanContext::requeueDeferredSettles(CommandContext& commands)
 {
     for (auto* data: commands.settledImages)
@@ -1774,8 +1719,6 @@ std::uint64_t VulkanContext::submit(CommandContext* commands, const SubmitSync& 
     if (commands == nullptr || !isValid())
         return 0;
 
-    // One global barrier ends every recording, which is what makes the
-    // per-recording tracking in transitionForUse correct.
     VkMemoryBarrier2 barrier = {};
     barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
     barrier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
@@ -1824,8 +1767,6 @@ std::uint64_t VulkanContext::submit(CommandContext* commands, const SubmitSync& 
         ++signalCount;
     }
 
-    // Waited on at COLOR_ATTACHMENT_OUTPUT, which imageAcquired also names as its
-    // source stage, so the first transition cannot overtake the acquire.
     VkSemaphoreSubmitInfo wait = {};
     wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
     wait.semaphore = sync.wait;
@@ -1894,8 +1835,6 @@ bool VulkanContext::hasCompleted(std::uint64_t value) const
 
     auto current = std::uint64_t {0};
 
-    // A counter that cannot be read is a lost device. Answering "complete" is
-    // deliberate: nothing queued will finish, and every waitFor would spin.
     if (vkGetSemaphoreCounterValue(getVulkanShared().getDevice(), timeline, &current)
         != VK_SUCCESS)
         return true;
@@ -1965,8 +1904,6 @@ void VulkanContext::stopCompletionPoll()
 
 void VulkanContext::pollCompletions()
 {
-    // The callbacks fire after the list is rebuilt: one may commit more work,
-    // appending to it.
     auto ready = Vector<Callback> {};
     auto stillPending = Vector<PendingCompletion> {};
 
@@ -1992,8 +1929,6 @@ void VulkanContext::deferRelease(Callback destroy)
     if (destroy == nullptr)
         return;
 
-    // Unstamped: a recording naming the object may still be open. Stamping with
-    // the next submit's value is wrong - an upload's own recording signals first.
     retired.add({std::move(destroy), 0, false});
 }
 
@@ -2008,13 +1943,9 @@ void VulkanContext::deferReleaseBuffer(VkBuffer buffer, VmaAllocation allocation
 
 void VulkanContext::purgeRetired()
 {
-    // Nothing is recording, so everything retired has been submitted and
-    // lastSubmittedValue is at or past all of it - the first sound moment.
     if (available.size() == pool.size())
         FencedPools::stampUnstamped(retired, lastSubmittedValue);
 
-    // Each goes as its own value passes; waiting for the timeline to pass
-    // everything frees nothing under continuous rendering.
     FencedPools::releaseCompleted(
         retired, *this, [](Retired& entry) { entry.destroy(); });
 }
@@ -2035,8 +1966,6 @@ bool VulkanContext::makeHostBuffer(std::size_t bytes,
     info.usage = usage;
     info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
-    // Coherent, so no call site flushes. Cached on the readback side,
-    // write-combined memory being far slower to read.
     VmaAllocationCreateInfo allocationInfo = {};
     allocationInfo.usage = VMA_MEMORY_USAGE_AUTO;
     allocationInfo.flags =
@@ -2273,8 +2202,6 @@ VkDescriptorSet VulkanContext::allocateDescriptorSet(CommandContext& commands,
         ++commands.descriptorCursor;
     }
 
-    // Every image type at full width, which one a slot takes being per shader.
-    // The overcount is headroom, not memory.
     const VkDescriptorPoolSize sizes[] = {
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
          vulkanSetsPerDescriptorPool

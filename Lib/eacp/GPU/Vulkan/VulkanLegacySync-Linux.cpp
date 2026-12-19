@@ -16,9 +16,7 @@ struct LegacyFlagMapping
 };
 
 // Every synchronization2 bit at or above bit 32 a graphics and compute device
-// can be handed. Pre-rasterization is the vertex stage alone: eacp's pipelines
-// have no tessellation or geometry stage, and the legacy bits for them need
-// features eacp does not enable.
+// can be handed.
 constexpr LegacyFlagMapping legacyStageMappings[] = {
     {VK_PIPELINE_STAGE_2_COPY_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT},
     {VK_PIPELINE_STAGE_2_RESOLVE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT},
@@ -117,8 +115,6 @@ VKAPI_ATTR void VKAPI_CALL legacyCmdPipelineBarrier2(VkCommandBuffer commandBuff
         images.add(barrier);
     }
 
-    // One command: its two scopes are the unions of every barrier's, which
-    // orders at least what the separate synchronization2 scopes did.
     vkCmdPipelineBarrier(commandBuffer,
                          convertToLegacySourceStages(sourceStages),
                          convertToLegacyDestinationStages(destinationStages),
@@ -154,9 +150,6 @@ struct LegacySubmission
     VkTimelineSemaphoreSubmitInfo timeline = {};
 };
 
-// A binary semaphore's value is ignored; synchronization2 callers leave it at
-// zero, which is what the timeline struct is then handed. A signal's stage is
-// dropped: a legacy signal always waits for the whole batch.
 VKAPI_ATTR VkResult VKAPI_CALL legacyQueueSubmit2(VkQueue queue,
                                                   std::uint32_t submitCount,
                                                   const VkSubmitInfo2* submits,

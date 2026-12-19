@@ -42,9 +42,6 @@ VkAttachmentReference2 makeReference(std::uint32_t index,
     return reference;
 }
 
-// Every layout is the one the dynamic path renders in, before and after: the
-// barriers around the pass move the images, so the render pass moves nothing and
-// its implicit external dependencies order nothing the barriers do not.
 VkRenderPass makeRenderPass(VkDevice device, const VulkanRenderPassKey& key)
 {
     const auto colorLayout = imageColorAttachment.layout;
@@ -245,8 +242,6 @@ void VulkanRenderPassCache::destroyAll(VkDevice device)
     renderPasses.clear();
 }
 
-// Load and store ops and resolves do not decide compatibility for a render pass
-// of one subpass, so one pass per set of formats serves every pipeline.
 VkRenderPass
     VulkanShared::compatibleRenderPass(std::span<const VkFormat> colorFormats,
                                        int samples,
