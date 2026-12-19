@@ -27,8 +27,6 @@ NSData* encodePng(const Graphics::Image& image)
     }
 }
 
-// The bytes as another app left them, so a PNG's alpha survives; failing
-// that, UIPasteboard's own UIImage, which it can make from any image type.
 NSData* readImageData(UIPasteboard* pasteboard)
 {
     for (NSString* type in encodedImageTypes())
@@ -71,7 +69,6 @@ Graphics::Image getImage()
 
 bool hasImage()
 {
-    // Like hasStrings, answered without reading the item, so no paste banner.
     return [UIPasteboard generalPasteboard].hasImages == YES;
 }
 } // namespace eacp::Clipboard

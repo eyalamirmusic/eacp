@@ -11,7 +11,6 @@ namespace
 constexpr auto exifOrientationTag = 0x0112;
 constexpr auto tiffShortType = 3;
 
-// A bounds-checked view over a TIFF block, in its declared byte order.
 struct TiffReader
 {
     const std::uint8_t* data = nullptr;
@@ -38,7 +37,6 @@ struct TiffReader
     }
 };
 
-// The Orientation entry of IFD0 in a TIFF block ("II*\0" or "MM\0*").
 ImageOrientation orientationFromTiff(const std::uint8_t* data, int size)
 {
     if (size < 8)
@@ -74,7 +72,6 @@ ImageOrientation orientationFromTiff(const std::uint8_t* data, int size)
         if (tiff.u16(entry + 2) != tiffShortType || tiff.u32(entry + 4) != 1)
             return ImageOrientation::normal;
 
-        // A single SHORT sits in the first two bytes of the value field.
         return imageOrientationFromExif(tiff.u16(entry + 8));
     }
 
@@ -86,10 +83,23 @@ bool isExifHeader(const std::uint8_t* data, int size)
     return size >= 6 && std::memcmp(data, "Exif\0\0", 6) == 0;
 }
 
-// Copies one RGBA pixel, as four bytes.
 void copyPixel(const std::uint8_t* from, std::uint8_t* to)
 {
     std::memcpy(to, from, 4);
+}
+
+constexpr std::uint8_t jpegFillByte = 0xFF;
+
+bool isJpegMarkerWithoutLength(std::uint8_t marker)
+{
+    auto isTem = marker == 0x01;
+    auto isRestart = marker >= 0xD0 && marker <= 0xD7;
+    return isTem || isRestart;
+}
+
+bool isJpegScanOrEnd(std::uint8_t marker)
+{
+    return marker == 0xDA || marker == 0xD9;
 }
 } // namespace
 
@@ -119,22 +129,19 @@ ImageOrientation readJpegOrientation(const std::uint8_t* data, int size)
 
         auto marker = data[pos + 1];
 
-        // Fill bytes before a marker.
-        if (marker == 0xFF)
+        if (marker == jpegFillByte)
         {
             ++pos;
             continue;
         }
 
-        // Markers without a length: TEM and RST0-7.
-        if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7))
+        if (isJpegMarkerWithoutLength(marker))
         {
             pos += 2;
             continue;
         }
 
-        // Start of scan or end of image: the metadata is behind us.
-        if (marker == 0xDA || marker == 0xD9)
+        if (isJpegScanOrEnd(marker))
             return ImageOrientation::normal;
 
         auto length = data[pos + 2] << 8 | data[pos + 3];
@@ -168,8 +175,6 @@ Image applyOrientation(const Image& image, ImageOrientation orientation)
     auto out = ImageData(outWidth * outHeight * 4);
     auto* dst = out.data();
 
-    // Each destination pixel (x, y) reads the source pixel the orientation
-    // puts there.
     auto sourceOf = [&](int x, int y) -> int
     {
         switch (orientation)
