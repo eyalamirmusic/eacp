@@ -253,9 +253,6 @@ void OnlineResources::removeListener(ListenerId id)
     listeners.eraseIf([id](const Listener& listener) { return listener.id == id; });
 }
 
-// One wake-up per event-loop turn however many changes preceded it, and
-// never from inside the call that changed something, so a listener is free
-// to ask the registry anything.
 void OnlineResources::notify()
 {
     {

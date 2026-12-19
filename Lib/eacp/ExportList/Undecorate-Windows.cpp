@@ -16,17 +16,12 @@ constexpr auto bufferSize = std::size_t {4096};
 
 using NameBuffer = std::array<char, bufferSize>;
 
-// A name whose outermost scope is std spells it out, followed by the "@@" that
-// ends the scope list: a back-reference could only repeat a scope already
-// spelled at that level, and template arguments keep a table of their own. So
-// a name without "std@@" never needs the (slow) undecorator.
 bool mayBeInStandardNamespace(std::string_view decoratedName)
 {
     return decoratedName.starts_with('?')
            && decoratedName.find(standardScopeTerminator) != std::string_view::npos;
 }
 
-// dbghelp wants a NUL-terminated name; the names are views into larger blocks.
 std::string_view undecoratedQualifiedName(std::string_view decoratedName,
                                           NameBuffer& input,
                                           NameBuffer& output)

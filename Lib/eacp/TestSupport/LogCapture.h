@@ -10,8 +10,7 @@
 
 namespace eacp::Testing
 {
-// Every line logged while it lives also lands in a file of its own, read back
-// through read(), saw() and count(); the log file in force before is put back.
+// Captures the log while it lives, then restores the previous log file.
 class LogCapture
 {
 public:

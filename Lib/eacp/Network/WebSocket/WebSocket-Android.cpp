@@ -14,9 +14,6 @@
 #include <stdexcept>
 #include <utility>
 
-// java.net.Socket through JNI, with Protocol.h doing all of the WebSocket: the
-// NDK has no client, and the platform's sockets carry its TLS, certificate
-// store and network security config.
 namespace eacp::WebSocket
 {
 
@@ -127,13 +124,8 @@ Protocol::Frame webSocketCloseFrame(int code, const std::string& reason)
     return {Protocol::Opcode::close, true, Protocol::encodeClose(code, fitting)};
 }
 
-// One connection's state, shared by its two threads and the Backend that
-// fronts it, so whichever of them goes last frees it. The reader connects,
-// shakes hands, then decodes frames until the conversation ends; the writer
-// drains a queue of frames already encoded and masked, so nothing on the
-// message thread waits on the network. A local reference is good only on the
-// thread that made it, so what more than one thread touches - the sockets, to
-// close them, and the stream the writer writes - is held as a global one.
+// Shared by the reader thread, the writer thread and the Backend; the last of
+// them to go frees it.
 class WebSocketAndroidTransport
 {
 public:
@@ -213,8 +205,6 @@ public:
         wake.notifyAll();
     }
 
-    // The Backend has gone: nothing more is reported, and closing the plain
-    // socket throws out of whatever call either thread is blocked in.
     void abandon()
     {
         {
@@ -312,9 +302,6 @@ private:
                                      + address.host);
     }
 
-    // §4.1 asks the client to check the server's certificate against the host
-    // it meant, which an SSLSocket made by hand leaves off; the host given to
-    // createSocket is also what the platform puts in SNI.
     jobject secureLayer(JNIEnv* env, jobject plain, jstring host)
     {
         auto* factory = env->CallStaticObjectMethod(java.sslSocketFactory,
@@ -341,8 +328,6 @@ private:
         return secure;
     }
 
-    // Published under the lock that close() and abandon() take, so either
-    // they see the socket and close it, or this sees them and gives up.
     void adopt(JNIEnv* env, Jni::GlobalRef& slot, jobject socket)
     {
         auto lock = Threads::ScopedLock(mutex);
@@ -364,7 +349,6 @@ private:
         isOpen = true;
     }
 
-    // Whatever arrives after the blank line is already the frame stream.
     std::string readHandshake(JNIEnv* env, jobject input, jbyteArray buffer)
     {
         auto received = std::string();
@@ -399,7 +383,7 @@ private:
         return received.substr(headEnd);
     }
 
-    // Appends what one read brought; false at the end of the stream.
+    // False at the end of the stream.
     bool readChunk(JNIEnv* env, jobject input, jbyteArray buffer, std::string& into)
     {
         auto count = env->CallIntMethod(input, java.read, buffer);
@@ -462,8 +446,7 @@ private:
         }
     }
 
-    // Hands the reader what arrived and acts on everything it settles; false
-    // once the conversation is over.
+    // False once the conversation is over.
     bool drainFrames(std::string_view arrived)
     {
         reader.append(arrived);
@@ -553,8 +536,8 @@ private:
         jobject output = nullptr;
     };
 
-    // Waits for the next frame; nullopt once the writer has nothing left to
-    // do - the Backend gone, or the reader done and the queue drained.
+    // nullopt once the Backend has gone, or the reader is done and the queue
+    // drained.
     std::optional<Outgoing> takeNextFrame()
     {
         auto lock = Threads::ScopedLock(mutex);
@@ -598,8 +581,6 @@ private:
         }
     }
 
-    // The reader is blocked in a read that would never learn of it, so the
-    // socket goes, and the reader reports this error rather than its own.
     void noteWriteFailure(const std::string& error)
     {
         {
@@ -626,8 +607,6 @@ private:
         env->ExceptionClear();
     }
 
-    // The last thread out closes the TLS layer first, so a peer still
-    // listening gets its close_notify, then the socket under it.
     void finishThread(JNIEnv* env, bool isReader)
     {
         auto isLast = false;
@@ -728,9 +707,6 @@ private:
     bool stopping = false;
 };
 
-// The threads hold the transport as well, and are let go rather than joined:
-// a host name still resolving inside the InetSocketAddress constructor answers
-// no close, and the destructor waits on no network.
 class WebSocketAndroidBackend final : public Backend
 {
 public:

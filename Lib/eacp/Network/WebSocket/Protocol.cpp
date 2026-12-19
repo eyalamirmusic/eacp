@@ -67,8 +67,6 @@ WebSocketSha1Round
     return {b ^ c ^ d, 0xCA62C1D6};
 }
 
-// FIPS 180-4's SHA-1, written here because the accept key is the one digest
-// eacp needs and a crypto dependency would cost more than sixty lines.
 std::string webSocketSha1(std::string_view input)
 {
     auto hash = Array<std::uint32_t, 5> {
@@ -442,8 +440,6 @@ std::optional<Decoded> decode(std::string_view buffer)
 
 std::string encodeClose(int code, std::string_view reason)
 {
-    // 1005 is what an empty payload reads back as, so it goes out as the empty
-    // payload it came from rather than as a code no peer may put on the wire.
     if (code == 1005)
         return {};
 
@@ -513,11 +509,9 @@ std::optional<Inbound> FrameReader::next()
         return fail(1002, e.what());
     }
 
-    // What is left is one partial frame, which may not outgrow the limit
-    // either: a declared length past it is refused before its bytes arrive.
-    auto partial = (std::int64_t) (assembled.size() + buffer.size());
+    auto partialFrameSize = (std::int64_t) (assembled.size() + buffer.size());
 
-    if (partial > maxMessageSize + maxFrameHeader)
+    if (partialFrameSize > maxMessageSize + maxFrameHeader)
         return fail(1009, "message too big");
 
     return std::nullopt;
