@@ -36,8 +36,7 @@ Sample toSample(CMDeviceMotion* motion)
     return sample;
 }
 
-// Apple asks for one CMMotionManager per app: more than one slows what each
-// receives. Every Sensor shares this one, on the main thread only.
+// Main thread only.
 class SharedMotionManager
 {
 public:
@@ -96,8 +95,7 @@ private:
                                             }];
     }
 
-    // A callback may stop or destroy any sensor, itself included, so each is
-    // looked up again before it is handed the sample.
+    // Reentrant: a callback may stop or destroy any sensor, itself included.
     void deliverToAll(const Sample& sample)
     {
         auto receivers = sensors;
@@ -111,8 +109,7 @@ private:
     Vector<Sensor*> sensors;
 };
 
-// Never destroyed: a Sensor that is itself a static may stop after this would
-// have been torn down at exit.
+// Never destroyed, so a static Sensor can still stop at exit.
 SharedMotionManager& sharedManager()
 {
     static auto* shared = new SharedMotionManager;

@@ -2,9 +2,6 @@
 
 #include "HotReloadTarget.h"
 
-// Each app's eacp_add_hot_reload sets these on the app alone; the header is
-// evaluated in the including translation unit, so eacp-core never sees them.
-
 #ifndef EACP_HOT_RELOAD
 #define EACP_HOT_RELOAD 0
 #endif

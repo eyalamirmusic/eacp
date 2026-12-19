@@ -13,8 +13,7 @@ bool isSameImage(const void* first, const void* second);
 void* findClaimFunction();
 
 #ifndef _WIN32
-// The path dladdr reports for this copy's image, which for glibc's main
-// program is argv[0].
+// argv[0] for glibc's main program.
 FilePath loadedImagePath();
 #endif
 } // namespace eacp::Plugins::Detail

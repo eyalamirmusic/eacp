@@ -165,9 +165,7 @@ bool succeeded(const Processes::ProcessResult& result)
     return result.exited && result.exitCode == 0;
 }
 
-// path, which is within directory, spelled as directory followed by the names
-// below it: how the watcher's walk of directory spells it, which is what its
-// excluded directories are compared against.
+// `path` as the watcher's walk of `directory` spells it.
 FilePath spelledBelow(const FilePath& path, const FilePath& directory)
 {
     const auto resolved = eacp::Detail::resolvedPath(path);

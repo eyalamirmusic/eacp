@@ -3,8 +3,6 @@
 
 #include "../Utils/Files.h"
 
-// A web program is one wasm module with no dynamic linking, so this copy is
-// always the application and always the one image there is.
 namespace eacp::Plugins
 {
 namespace

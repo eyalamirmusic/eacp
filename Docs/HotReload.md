@@ -699,3 +699,58 @@ headers) unless its `Options` name another pattern. The rest of
 and excluded directories. A directory that does not exist yet is watched until
 it appears. `Options::files`, when not empty, watches exactly those files
 instead of the directory.
+
+## Plugins: `DynamicLibrary`, `unload` and `PluginObject`
+
+A plugin is a dynamic library that statically links its own eacp copy.
+
+- **`Plugins::DynamicLibrary`** (`Plugins/DynamicLibrary.h`) opens a library
+  with local, eager binding, so several modules each carrying their own eacp
+  copy coexist in one process. Instances on the same path share one image; it
+  stays mapped while any of them lives, and the last `close()` (or
+  destruction) unmaps it. Whoever closes the last one mid-process must first
+  make the module quiescent: no windows, timers or callbacks still queued into
+  its code. A host that keeps a module resident for the whole process keeps an
+  instance alive. `lastError()` is the loader's message (`dlerror()`, or
+  `GetLastError()` as text). `getFunctionNames()` lists the exports ready for
+  `findFunction` (dyld's symbol table on macOS, the PE export directory on
+  Windows; empty on Linux).
+- **`Plugins::unload(library, quiesce)`** tears a module down in order:
+  `quiesce` destroys what the module owns (usually a call to its exported
+  shutdown function), inside an autorelease pool on Apple so what it
+  autoreleases is released then; the image is unmapped on a later loop turn,
+  after anything the OS queued during the teardown has run, or at once when no
+  loop is running. Call it on the main thread, handing the library over with
+  `std::move`. A module someone else still holds open stays mapped.
+
+  ```cpp
+  Plugins::unload(std::move(library), [shutdown] { shutdown(); });
+  ```
+- **`EACP_PLUGIN_EXPORT`** (`Plugins/PluginExport.h`) marks an exported C
+  function. The exported set, and its versioning, is the app's own contract;
+  since host and plugin link separate eacp copies, only C primitives, C
+  structs and function pointers cross it. A hot-reload module is the
+  exception: it binds to the eacp the app exports, so its
+  `EACP_HOT_RELOAD_EXPORT` entry returns a C++ type. On Windows that entry is
+  exported only from a target defining `EACP_HOT_RELOAD_MODULE`.
+- **`Plugins::start<T>(args...)` / `stop<T>()` / `get<T>()`**
+  (`Plugins/PluginObject.h`) hold the one object a module hosts, the
+  plugin-side mirror of `Apps::run<T>`:
+
+  ```cpp
+  EACP_PLUGIN_EXPORT int myPluginStart(const char* config)
+  {
+      return Plugins::start<Shell>(Options {config});
+  }
+
+  EACP_PLUGIN_EXPORT void myPluginStop()
+  {
+      Plugins::stop<Shell>();
+  }
+  ```
+
+  Both are `noexcept`: a constructor that throws makes `start` return
+  non-zero, a destructor that throws is logged and the object leaked. `stop`
+  is safe before `start` and twice. Stop before the image is unmapped, since
+  `T` owns the module's windows and threads; a module unmapped without a stop
+  destroys its `T` during image teardown.

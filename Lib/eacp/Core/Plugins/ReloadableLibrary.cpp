@@ -22,16 +22,11 @@ int nextStagingSerial()
     return ++serial;
 }
 
-// Each generation is staged in a directory of its own, under the built file's
-// own name, so whatever sits beside the image (a debugger's symbol file, say)
-// can be staged beside it under its own name too.
 FilePath stagingFolderOf(const FilePath& staged)
 {
     return staged.parentDirectory();
 }
 
-// The image first: Windows refuses to delete one that is still mapped, and
-// then its folder stays too, for a later attempt.
 bool removeStaged(const FilePath& staged)
 {
     Files::removeFile(staged);
@@ -43,8 +38,7 @@ bool removeStaged(const FilePath& staged)
     return true;
 }
 
-// The process id in <stem>-<generation>-<pid>-<serial>, the folder
-// nextStagedPath names, or nothing for any other name.
+// The pid in a <stem>-<generation>-<pid>-<serial> folder name.
 std::optional<long long> stagingFolderProcess(std::string_view folder,
                                               const std::string& stem)
 {
@@ -79,11 +73,6 @@ bool belongsToAnotherRunningCopy(long long processId)
            && Detail::isProcessRunning(processId);
 }
 
-// Windows cannot delete a loaded image, so whatever a run still had loaded when
-// it ended stays behind. A folder named for another running process is left
-// alone: that copy may have staged it and not loaded it yet. Elsewhere a loaded
-// file can be deleted, and every copy is removed on the turn its image is
-// unloaded.
 void removeCopiesLeftByEarlierRuns(const FilePath& builtPath,
                                    const FilePath& stagingDirectory)
 {
@@ -104,10 +93,6 @@ void removeCopiesLeftByEarlierRuns(const FilePath& builtPath,
     }
 }
 
-// A debugger reads the symbols beside the image it loaded: a module linked with
-// /PDBALTPATH:%_PDB% names only its PDB's file, so the staged copy, under that
-// file name, is what it opens, and the linker stays free to rewrite the built
-// one (LNK1201).
 void stageSymbolsBeside(const FilePath& symbols, const FilePath& staged)
 {
     if (Files::isFile(symbols))
@@ -123,8 +108,6 @@ bool isMissingSymbolError(const std::string& error)
     return error.starts_with("error 127:");
 }
 
-// Queued behind unload's own close, so the folder goes as soon as the image is
-// unmapped, which on Windows is the first moment it can.
 void unloadAndRemove(DynamicLibrary image, const FilePath& staged)
 {
     unload(std::move(image));

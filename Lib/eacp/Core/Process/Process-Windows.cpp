@@ -13,8 +13,6 @@ namespace eacp::Processes
 {
 namespace
 {
-// Quotes a single argument following the CommandLineToArgvW rules so that
-// callers pass plain argument strings rather than a pre-escaped line.
 std::wstring quoteArgument(const std::wstring& arg)
 {
     if (!arg.empty() && arg.find_first_of(L" \t\n\v\"") == std::wstring::npos)
@@ -67,10 +65,6 @@ std::wstring buildCommandLine(const std::string& executable,
     return line;
 }
 
-// A caller's own command line goes to CreateProcessW exactly as written, the
-// way JUCE's ChildProcess::start(String) passes it, so cmd sees its own syntax
-// (`a.bat && b.exe "x y"`) rather than CommandLineToArgvW escaping. The result
-// is null-terminated and writable, as CreateProcessW requires.
 std::wstring commandLineFor(const ProcessOptions& options)
 {
     auto line = options.commandLine.empty()
@@ -94,8 +88,7 @@ std::wstring upper(std::wstring text)
     return text;
 }
 
-// Windows needs the full environment block, so merge any overrides on top of
-// the current process environment. Returns empty to mean "inherit unchanged".
+// Empty means the child inherits this process's environment unchanged.
 std::wstring buildEnvironmentBlock(const Vector<EnvironmentVariable>& overrides)
 {
     if (overrides.empty())
@@ -160,26 +153,18 @@ DWORD creationFlags(const ProcessOptions& options, const std::wstring& environme
     if (options.newProcessGroup)
         flags |= CREATE_NEW_PROCESS_GROUP;
 
-    // Held until the job is assigned, so nothing it starts escapes the job.
     if (options.killDescendants)
         flags |= CREATE_SUSPENDED;
 
     return flags;
 }
 
-// GenerateConsoleCtrlEvent reaches the processes of one group attached to the
-// caller's console, so the child must lead a group of its own and share that
-// console: a noWindow child gets a console of its own, a detached one none. An
-// id that leads no group can reach every process on the console, this one
-// included, which is why a child without its own group is refused.
 bool canReceiveConsoleBreak(const ProcessOptions& options)
 {
     return options.newProcessGroup && !options.noWindow && !options.detached;
 }
 
-// The job is the child's and its descendants' alone: ending it ends them all.
-// Without one (a job this process is in may refuse to nest one) the child runs
-// on its own, and terminating it reaches it alone.
+// Null when this process's own job refuses to nest one.
 Windows::UniqueHandle startInJobOfItsOwn(const PROCESS_INFORMATION& info)
 {
     auto job = Windows::UniqueHandle {CreateJobObjectW(nullptr, nullptr)};
@@ -210,8 +195,6 @@ std::vector<HANDLE> getDistinctHandles(const ChildStdHandles& handles)
     return distinct;
 }
 
-// Passes exactly the child's std handles through PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-// so a Process started concurrently on another thread never inherits them.
 bool createProcessWithStdHandles(const ProcessOptions& options,
                                  const ChildStdHandles& handles,
                                  PROCESS_INFORMATION& info)
@@ -283,7 +266,6 @@ struct Process::Native
 
     ~Native()
     {
-        // A detached child is deliberately left running; just drop our handles.
         if (!detached && isStillOwedAnEnd())
             terminate();
 
@@ -291,9 +273,6 @@ struct Process::Native
         joinReaders();
     }
 
-    // A child waited for is done with. One that was not is ended, and with
-    // killsDescendants so is what it started, even if the child itself has
-    // exited: they may still hold the captured output open.
     bool isStillOwedAnEnd() const
     {
         return killsDescendants ? !waitedFor : isRunning();
@@ -328,7 +307,6 @@ struct Process::Native
 
     void kill() { terminate(); }
 
-    // Fails by itself when this process has no console to send it through.
     bool requestStop()
     {
         if (!receivesConsoleBreak || !isRunning())
@@ -377,8 +355,6 @@ struct Process::Native
 private:
     void launch(ProcessOptions options)
     {
-        // Detached children get no pipes: nobody would drain them, and a
-        // full pipe would eventually block the child.
         if (detached)
         {
             launchDetached(options);
@@ -401,7 +377,6 @@ private:
         if (!CreatePipe(outRead.put(), outWrite.put(), nullptr, 0))
             return;
 
-        // Merged stderr shares the stdout pipe, so there is no error pipe.
         const auto merge = options.mergeErrorOutput;
 
         if (!merge && !CreatePipe(errRead.put(), errWrite.put(), nullptr, 0))
@@ -431,10 +406,6 @@ private:
                             { drain(pipe, errBuffer, nullptr); });
     }
 
-    // No pipes: the child writes straight to the launcher's stdio, so a
-    // long-running child's output streams instead of buffering unbounded.
-    // The launcher's std handles are duplicated first, so the inherit flag is
-    // set on our copies, not on the handles a harness handed us.
     void launchInheritingStdio(const ProcessOptions& options)
     {
         Windows::UniqueHandle handles[3];
@@ -488,9 +459,6 @@ private:
         auto workingDir = Strings::widen(options.workingDirectory);
         auto environment = buildEnvironmentBlock(options.environment);
 
-        // DETACHED_PROCESS: no inherited console, so the child survives the
-        // launcher's console/job the way a setsid'd POSIX child survives its
-        // session.
         PROCESS_INFORMATION info {};
         auto created = CreateProcessW(
             nullptr,
@@ -538,10 +506,6 @@ private:
         errReader.join();
     }
 
-    // The blocking wait holds no lock, so isRunning() and requestStop() on
-    // other threads still answer while one thread waits; the status is then
-    // collected under the lock. The handle stays open until the destructor, so
-    // the wait stays valid while the other threads use it.
     bool reap(bool blocking) const
     {
         if (blocking && processHandle)

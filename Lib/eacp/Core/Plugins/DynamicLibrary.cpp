@@ -13,9 +13,6 @@ namespace eacp::Plugins
 {
 namespace
 {
-// One process-wide entry per opened path: every DynamicLibrary on that path
-// shares one OS handle, and the count tracks how many are alive. The last
-// close() unloads the image and drops the entry.
 struct LoadedImage
 {
     void* handle = nullptr;
@@ -28,9 +25,7 @@ struct ImageRegistry
     std::map<std::string, LoadedImage> images;
 };
 
-// Immortal because ~DynamicLibrary closes into this, and keeping an instance
-// alive for the whole process is the documented way to pin a module resident —
-// one opened after first use constructed the registry is destroyed after it.
+// Never destroyed: a DynamicLibrary kept for the whole process closes into it.
 ImageRegistry& registry()
 {
     return Singleton::getImmortal<ImageRegistry>();
@@ -134,21 +129,13 @@ const std::string& DynamicLibrary::lastError() const
 void unload(DynamicLibrary library, const Callback& quiesce)
 {
     {
-        // The pool is the drain: whatever the teardown autoreleases is
-        // released when this scope ends, not at the end of the loop turn —
-        // which may be after the image is gone.
         auto pool = ScopedAutoReleasePool {};
         quiesce();
     }
 
-    // No loop left to defer to (this is app teardown): the drain above is all
-    // we get, and the unmap happens here as `library` goes out of scope.
     if (!Threads::isEventLoopRunning())
         return;
 
-    // A loop is running, so give it a turn before unmapping: work the OS
-    // queued during the teardown runs first, and the turn's own pool drains,
-    // by which point nothing points into the image.
     auto shared = std::make_shared<DynamicLibrary>(std::move(library));
     Threads::callAsync([shared] { shared->close(); });
 }

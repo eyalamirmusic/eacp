@@ -779,6 +779,23 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   only the first token unquoted) and that token is spawned through `PATH`; a
   blank line does not launch. Shell syntax (`&&`, pipes) therefore only works on
   Windows, through an explicit `cmd /c`
+- `captureOutput = false` lets the child write straight to the launcher's
+  stdio, for long-running children whose output would otherwise pile up.
+  `detached` launches a child that outlives both the `Process` and the
+  launcher (an updater starting its replacement), with no capture; on POSIX it
+  is not reaped until the launcher exits. `noWindow` (Windows only) keeps a
+  console-subsystem child started from a GUI app from opening a console
+- `newProcessGroup` starts the child in a group of its own, which
+  `requestStop()` signals as a whole. On Windows the child then starts with
+  Ctrl+C disabled (`SetConsoleCtrlHandler(nullptr, FALSE)` turns it back on);
+  on POSIX the group is a background group of the terminal, so a child reading
+  the terminal it inherited is stopped by `SIGTTIN`
+- `killDescendants` makes `terminate()`, `kill()` and destroying the
+  `Process` before `wait()` end everything the child started, even after the
+  child itself exited: a job object on Windows, the child's process group on
+  POSIX (a process that moved to another group, as ninja's jobs do, is not
+  reached). The child leaves the terminal's foreground group, and if the
+  launcher dies without destroying the `Process` its descendants run on
 - `mergeErrorOutput` points the child's stderr at the stdout pipe (POSIX
   `adddup2` onto `STDERR_FILENO`, Windows `hStdError = hStdOutput`): `output()`
   is both streams interleaved, `errorOutput()` stays empty. `onOutput` sees each
@@ -848,8 +865,24 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   out of it), whatever the interface orientation.
   `Sample::deviceOrientation()`/`toDeviceOrientation(Quaternion)` give the web
   `DeviceOrientationEvent`'s alpha, beta and gamma in degrees, by the W3C
-  spec's own conversion (`Tests/Core/MotionTests.cpp`).
+  spec's own conversion (`Tests/Core/MotionTests.cpp`): alpha about z in
+  [0, 360), beta about x in [-180, 180) (positive tilting the top up), gamma
+  about y in [-90, 90) (positive tilting the right edge down), all zero lying
+  flat face up at the reference heading. At the poles (beta at exactly ±90)
+  alpha takes the whole rotation about the vertical and gamma is 0. The
+  attitude's pitch is in [-π/2, π/2], roll and yaw in [-π, π]; gravity is a
+  unit vector (z is -1 lying flat face up).
   `Apps/UI/MotionDemo` is the hand check on a device.
+
+```cpp
+auto sensor = Motion::Sensor {};
+sensor.onSample = [](const Motion::Sample& sample)
+{
+    auto tilt = sample.deviceOrientation();
+    ...
+};
+sensor.start({.updateInterval = 1.0 / 60.0});
+```
 
 ### ObjC/ - Memory management bridge
 

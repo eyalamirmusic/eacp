@@ -14,18 +14,14 @@ struct BuildFailure
     bool exited = false;
     int exitCode = -1;
 
-    // The line most likely to name the cause: a located compiler error, then
-    // any error that is not the driver's, a CMake error, ninja's FAILED: line,
-    // and the last line of output as the fallback.
+    // The output line most likely to name the cause.
     std::string summary;
 };
 
 BuildFailure buildFailureFrom(const Processes::ProcessResult& result);
 
-// Watches a source tree and, on each settled burst of changes, runs the build
-// command and reloads the module it produces. A failed build or load keeps the
-// current generation. Nothing builds until the first change. Main thread only;
-// every callback runs on the main thread and must not destroy the loop.
+// Main thread only; every callback runs on the main thread and must not destroy
+// the loop.
 class HotReloadLoop
 {
 public:
@@ -44,8 +40,7 @@ public:
         Processes::ProcessOptions buildCommand;
         FilePath modulePath;
 
-        // The module's symbol file, when it is not the module's path with
-        // .pdb (ReloadableLibrary::symbolsPath).
+        // Empty means the module's path with .pdb.
         FilePath symbolsPath;
         FilePath stagingDirectory = FilePath::appCacheDirectory() / "HotReload";
         std::string requiredSymbol;
@@ -95,7 +90,5 @@ private:
     Files::SourceWatcher watcher;
 };
 
-// The options a target's compile definitions describe: its source directory
-// watched, its build command, its module, and no required symbol.
 HotReloadLoop::Options hotReloadOptions(const HotReloadTarget& target);
 } // namespace eacp::Plugins

@@ -4,9 +4,6 @@
 
 namespace eacp::Processes
 {
-// glibc has the call from 2.29 only, Bionic from API 34 only (and hides its
-// declaration below the API level a build targets), so it is looked up at run
-// time: where it is missing, a spawn with a working directory fails.
 bool addSpawnWorkingDirectory(posix_spawn_file_actions_t& actions,
                               const std::string& directory)
 {

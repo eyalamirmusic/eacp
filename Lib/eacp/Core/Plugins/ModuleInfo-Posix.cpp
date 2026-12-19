@@ -8,7 +8,6 @@ namespace eacp::Plugins
 {
 namespace
 {
-// Internal linkage, so no other image can interpose it.
 const char moduleAnchor = 0;
 
 const void* imageBaseOf(const void* address)
