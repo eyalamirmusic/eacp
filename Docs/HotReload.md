@@ -575,7 +575,8 @@ Hot reload runs on macOS, Linux and Windows. Everywhere else it is static:
   fixtures), and plain `extern "C"` everywhere else, so a static-mode
   executable exports nothing. `Tests/HotReload` builds a small dev-mode app
   through `eacp_add_hot_reload` and reloads it, as the `HotReloadEndToEnd`
-  test.
+  test: one reload on a push, and under `EACP_TEST_FULL_STRESS=1` (nightly)
+  also a failed build, a refused signature and a second reload.
 - **iOS and Android.** The app runs on a device or simulator with no CMake to
   run and no source tree to watch.
 

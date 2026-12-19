@@ -40,7 +40,7 @@ Result runOnCpu(Model& model,
 }
 } // namespace
 
-auto tCoreMLApply = test("MLGraph/CoreML/applyComputesTheLoweredExpression") = []
+auto tCoreMLApply = test("MLGraphCoreML/applyComputesTheLoweredExpression") = []
 {
     if (!isSupported())
         return;
@@ -79,7 +79,7 @@ auto tCoreMLApply = test("MLGraph/CoreML/applyComputesTheLoweredExpression") = [
 // once the sequence is 32 or longer - the output is the unmasked one, on every
 // compute unit - and honours a bool mask at every length. With q and k zero
 // every score ties, so row i is the mean of the values of rows 0..i.
-auto tCoreMLCausal = test("MLGraph/CoreML/causalAttentionMasksInHalfPrecision") = []
+auto tCoreMLCausal = test("MLGraphCoreML/causalAttentionMasksInHalfPrecision") = []
 {
     if (!isSupported())
         return;

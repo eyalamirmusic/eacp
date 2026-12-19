@@ -9,7 +9,7 @@ using namespace eacp;
 using namespace eacp::ML;
 using namespace MLGraphTesting;
 
-auto tTextLinear = test("MLGraph/Text/linear") = []
+auto tTextLinear = test("MLGraphText/linear") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {2, 4}, DType::float16);
@@ -27,7 +27,7 @@ auto tTextLinear = test("MLGraph/Text/linear") = []
               "} -> (y);\n");
 };
 
-auto tTextMatmul = test("MLGraph/Text/matmul") = []
+auto tTextMatmul = test("MLGraphText/matmul") = []
 {
     auto graph = Graph {};
     auto a = graph.input("a", {2, 3}, DType::float16);
@@ -46,7 +46,7 @@ auto tTextMatmul = test("MLGraph/Text/matmul") = []
         "} -> (y);\n");
 };
 
-auto tTextTranspose = test("MLGraph/Text/transposeAndReshape") = []
+auto tTextTranspose = test("MLGraphText/transposeAndReshape") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {2, 3, 4}, DType::float16);
@@ -66,7 +66,7 @@ auto tTextTranspose = test("MLGraph/Text/transposeAndReshape") = []
         "} -> (y);\n");
 };
 
-auto tTextSoftmax = test("MLGraph/Text/softmax") = []
+auto tTextSoftmax = test("MLGraphText/softmax") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {2, 3}, DType::float16);
@@ -81,7 +81,7 @@ auto tTextSoftmax = test("MLGraph/Text/softmax") = []
               "} -> (y);\n");
 };
 
-auto tTextReductions = test("MLGraph/Text/sumAndMax") = []
+auto tTextReductions = test("MLGraphText/sumAndMax") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {3, 4}, DType::float32);
@@ -103,7 +103,7 @@ auto tTextReductions = test("MLGraph/Text/sumAndMax") = []
               "} -> (total, largest);\n");
 };
 
-auto tTextArgmax = test("MLGraph/Text/argmax") = []
+auto tTextArgmax = test("MLGraphText/argmax") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {3, 4}, DType::float32);
@@ -125,7 +125,7 @@ auto tTextArgmax = test("MLGraph/Text/argmax") = []
               "} -> (index, column);\n");
 };
 
-auto tTextLayerNorm = test("MLGraph/Text/layerNorm") = []
+auto tTextLayerNorm = test("MLGraphText/layerNorm") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {5, 8}, DType::float32);
@@ -151,7 +151,7 @@ auto tTextLayerNorm = test("MLGraph/Text/layerNorm") = []
         "} -> (y);\n");
 };
 
-auto tTextConv = test("MLGraph/Text/conv") = []
+auto tTextConv = test("MLGraphText/conv") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {1, 4, 10}, DType::float16);
@@ -176,7 +176,7 @@ auto tTextConv = test("MLGraph/Text/conv") = []
               "} -> (y);\n");
 };
 
-auto tTextGather = test("MLGraph/Text/gather") = []
+auto tTextGather = test("MLGraphText/gather") = []
 {
     auto graph = Graph {};
     auto table = zeroConstant(graph, "table", {10, 4});
@@ -198,7 +198,7 @@ auto tTextGather = test("MLGraph/Text/gather") = []
         "} -> (y);\n");
 };
 
-auto tTextConcat = test("MLGraph/Text/concat") = []
+auto tTextConcat = test("MLGraphText/concat") = []
 {
     auto graph = Graph {};
     auto a = graph.input("a", {2, 3}, DType::float16);
@@ -217,7 +217,7 @@ auto tTextConcat = test("MLGraph/Text/concat") = []
         "} -> (y);\n");
 };
 
-auto tTextSlice = test("MLGraph/Text/slice") = []
+auto tTextSlice = test("MLGraphText/slice") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {8, 4}, {{6, 4}}, DType::float16);
@@ -236,7 +236,7 @@ auto tTextSlice = test("MLGraph/Text/slice") = []
         "} -> (y);\n");
 };
 
-auto tTextSliceLike = test("MLGraph/Text/sliceLikeReadsTheReferencesShape") = []
+auto tTextSliceLike = test("MLGraphText/sliceLikeReadsTheReferencesShape") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {6, 4}, {{2, 4}, {4, 4}}, DType::float16);
@@ -258,7 +258,7 @@ auto tTextSliceLike = test("MLGraph/Text/sliceLikeReadsTheReferencesShape") = []
               "} -> (y);\n");
 };
 
-auto tTextSliceLikeFixed = test("MLGraph/Text/sliceLikeAFixedReferenceIsASlice") = []
+auto tTextSliceLikeFixed = test("MLGraphText/sliceLikeAFixedReferenceIsASlice") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {2, 4}, DType::float16);
@@ -279,7 +279,7 @@ auto tTextSliceLikeFixed = test("MLGraph/Text/sliceLikeAFixedReferenceIsASlice")
         "} -> (y);\n");
 };
 
-auto tTextLinearWithoutBias = test("MLGraph/Text/linearWithoutABias") = []
+auto tTextLinearWithoutBias = test("MLGraphText/linearWithoutABias") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {2, 4}, DType::float16);
@@ -297,7 +297,7 @@ auto tTextLinearWithoutBias = test("MLGraph/Text/linearWithoutABias") = []
               "} -> (y);\n");
 };
 
-auto tTextAttention = test("MLGraph/Text/scaledDotProductAttention") = []
+auto tTextAttention = test("MLGraphText/scaledDotProductAttention") = []
 {
     auto graph = Graph {};
     auto q = graph.input("q", {1, 4, 8}, DType::float16);
@@ -344,7 +344,7 @@ auto tTextAttention = test("MLGraph/Text/scaledDotProductAttention") = []
 // The run-time mask reaches the op as the causal one does, a bool from a
 // greater than 0.5, but of the input rather than of a constant in the blob.
 auto tTextMaskedAttention =
-    test("MLGraph/Text/scaledDotProductAttentionUnderARunTimeMask") = []
+    test("MLGraphText/scaledDotProductAttentionUnderARunTimeMask") = []
 {
     auto graph = Graph {};
     auto q = graph.input("q", {1, 4, 8}, DType::float16);
@@ -370,7 +370,7 @@ auto tTextMaskedAttention =
     check(graph.build().weights.size() <= 64);
 };
 
-auto tTextGeluCast = test("MLGraph/Text/geluAndCast") = []
+auto tTextGeluCast = test("MLGraphText/geluAndCast") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {3, 4}, DType::float16);
@@ -387,7 +387,7 @@ auto tTextGeluCast = test("MLGraph/Text/geluAndCast") = []
               "} -> (y);\n");
 };
 
-auto tTextOutputs = test("MLGraph/Text/outputsNameTheirOpOrAnIdentity") = []
+auto tTextOutputs = test("MLGraphText/outputsNameTheirOpOrAnIdentity") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {3}, DType::float16);
@@ -412,7 +412,7 @@ auto tTextOutputs = test("MLGraph/Text/outputsNameTheirOpOrAnIdentity") = []
               "} -> (a, b, c, d);\n");
 };
 
-auto tTextIdentifiers = test("MLGraph/Text/namesAreMILIdentifiers") = []
+auto tTextIdentifiers = test("MLGraphText/namesAreMILIdentifiers") = []
 {
     // Core ML's MIL parser takes identifiers only, and crashes rather than
     // failing on a '.', so feature names are refused and constant names -
@@ -440,7 +440,7 @@ auto tTextIdentifiers = test("MLGraph/Text/namesAreMILIdentifiers") = []
     check(failedWith(renamed, "output: name 'y.out' is not an identifier"));
 };
 
-auto tTextNames = test("MLGraph/Text/generatedNamesAvoidTheCallersNames") = []
+auto tTextNames = test("MLGraphText/generatedNamesAvoidTheCallersNames") = []
 {
     auto graph = Graph {};
     auto x = graph.input("softmax_1", {3}, DType::float16);

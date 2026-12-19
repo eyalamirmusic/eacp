@@ -5,6 +5,7 @@
 #include <eacp/Core/Plugins/Reloadable.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/TemporaryFile.h>
+#include <eacp/TestSupport/Stress.h>
 
 #include <optional>
 #include <string>
@@ -77,19 +78,21 @@ struct EndToEnd
     {
         // The module's builds keep the test's edits (RestoreModuleSource.cmake).
         setEnv("EACP_HOT_RELOAD_END_TO_END", "1");
-        writeSource(withStep(1));
+
+        // Left untouched when it already matches, so the build is up to date.
+        if (Files::readFile(moduleSource) != withStep(1))
+            writeSource(withStep(1));
+
         buildNow();
         leaveACopyFromAnEarlierRun();
     }
 
+    // The next build of the module, the test's or any other, rebuilds it.
     ~EndToEnd()
     {
         reloadable.reset();
         Threads::runEventLoopFor(Time::MS {100});
         writeSource(Files::readFile(moduleTemplate));
-
-        if (!Processes::run(buildCommand()).exited)
-            Console::printError("HotReloadEndToEnd: could not rebuild the template");
     }
 
     FilePath leftover() const
@@ -109,8 +112,8 @@ struct EndToEnd
     {
         auto loop = Plugins::hotReloadOptions(Plugins::hotReloadTarget());
         loop.stagingDirectory = staging.path();
-        loop.sources.watcher.pollInterval = Time::MS {50};
-        loop.sources.watcher.settle = Time::MS {200};
+        loop.sources.watcher.pollInterval = Time::MS {20};
+        loop.sources.watcher.settle = Time::MS {50};
 
         auto result = Plugins::ReloadableOptions {};
         result.loop = loop;
@@ -143,6 +146,12 @@ struct EndToEnd
         waitFor("generation 1");
         require(answer() == 42, Strings::concat("generation 1 answered ", answer()));
 
+        if (Testing::isFullStress())
+            runFailuresAndAnotherReload();
+    }
+
+    void runFailuresAndAnotherReload()
+    {
         writeSource(withStep(3) + "\nthis is not C++;\n");
         waitFor("build failed");
         require(answer() == 42, "a failed build changed the answer");

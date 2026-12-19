@@ -1272,8 +1272,8 @@ under `MIL/` (`MILWriter`, a hand-rolled `Protobuf::Writer`, `Blob::Writer`,
 `Half.h`) that `build()` turns into a `Package`, which `Package::write` lays
 out as an `.mlpackage`. Errors are recorded, not thrown: a failing op returns
 an invalid `Tensor`, `isValid()`/`errors()` report it, and `build()` is then
-empty. `MLGraphTests` (88 `MLGraph/` cases) builds everywhere but iOS, the web
-(under node) included.
+empty. `MLGraphTests` (88 cases in nine `MLGraph…/` groups, so ctest runs
+them in parallel) builds everywhere but iOS, the web (under node) included.
 `eacp-ml` (`EACP_HAS_COREML`: `EACP_HAS_GPU` and Apple, a PUBLIC define) is
 `ML::Model` under `Model/`: `load` from a `Package`, an `.mlpackage` or an
 `.mlmodelc`, `ComputeUnits` selection, `predict` blocking or `predictAsync`

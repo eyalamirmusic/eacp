@@ -39,7 +39,7 @@ bool allZero(const Bytes& bytes, int first, int last)
 }
 } // namespace
 
-auto tBlobHeader = test("MLGraph/Blob/headerIsSixtyFourBytes") = []
+auto tBlobHeader = test("MLGraphBlob/headerIsSixtyFourBytes") = []
 {
     auto writer = Blob::Writer {};
     auto& bytes = writer.bytes();
@@ -51,7 +51,7 @@ auto tBlobHeader = test("MLGraph/Blob/headerIsSixtyFourBytes") = []
 };
 
 auto tBlobTwoEntries =
-    test("MLGraph/Blob/entriesAreAlignedRecordsBeforeTheirData") = []
+    test("MLGraphBlob/entriesAreAlignedRecordsBeforeTheirData") = []
 {
     auto writer = Blob::Writer {};
     auto first = Bytes {1, 2, 3, 4};
@@ -94,7 +94,7 @@ auto tBlobTwoEntries =
     check(bytes[256] == 5 && bytes[263] == 12);
 };
 
-auto tBlobConstantOffsets = test("MLGraph/Blob/programPointsAtTheRecord") = []
+auto tBlobConstantOffsets = test("MLGraphBlob/programPointsAtTheRecord") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {1, 2}, DType::float16);
@@ -117,7 +117,7 @@ auto tBlobConstantOffsets = test("MLGraph/Blob/programPointsAtTheRecord") = []
     check(package.weights[256] == halves({0.5f})[0]);
 };
 
-auto tBlobHalfConstant = test("MLGraph/Blob/halfConstantStoresHalves") = []
+auto tBlobHalfConstant = test("MLGraphBlob/halfConstantStoresHalves") = []
 {
     auto values = Vector<float> {1, -2, 0.5f, 65504};
     auto halvesBytes = halves({1, -2, 0.5f, 65504});
@@ -139,7 +139,7 @@ auto tBlobHalfConstant = test("MLGraph/Blob/halfConstantStoresHalves") = []
 };
 
 auto tBlobLinearWithoutBias =
-    test("MLGraph/Blob/aLinearWithoutABiasStoresZerosOnlyWhenUsed") = []
+    test("MLGraphBlob/aLinearWithoutABiasStoresZerosOnlyWhenUsed") = []
 {
     auto weights = halves({1, 2, 3, 4});
 

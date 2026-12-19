@@ -8,7 +8,7 @@ using namespace eacp;
 using namespace eacp::ML;
 using namespace MLGraphTesting;
 
-auto tShapeInputs = test("MLGraph/Shape/inputsAndEnumeratedShapes") = []
+auto tShapeInputs = test("MLGraphShape/inputsAndEnumeratedShapes") = []
 {
     auto graph = Graph {};
     auto x =
@@ -36,7 +36,7 @@ auto tShapeInputs = test("MLGraph/Shape/inputsAndEnumeratedShapes") = []
     check(specification.description.outputs[1].shape == Vector<std::int64_t> {2, 3});
 };
 
-auto tShapeInputRefusals = test("MLGraph/Shape/inputRefusals") = []
+auto tShapeInputRefusals = test("MLGraphShape/inputRefusals") = []
 {
     auto duplicate = Graph {};
     duplicate.input("x", {2}, DType::float16);
@@ -51,7 +51,7 @@ auto tShapeInputRefusals = test("MLGraph/Shape/inputRefusals") = []
     check(failedWith(ranks, "enumerated"));
 };
 
-auto tShapeConstant = test("MLGraph/Shape/constantByteCountIsChecked") = []
+auto tShapeConstant = test("MLGraphShape/constantByteCountIsChecked") = []
 {
     auto graph = Graph {};
     auto bytes = zeroHalves(5);
@@ -59,7 +59,7 @@ auto tShapeConstant = test("MLGraph/Shape/constantByteCountIsChecked") = []
     check(failedWith(graph, "needs 12"));
 };
 
-auto tShapeHalfConstant = test("MLGraph/Shape/halfConstantValueCountIsChecked") = []
+auto tShapeHalfConstant = test("MLGraphShape/halfConstantValueCountIsChecked") = []
 {
     auto graph = Graph {};
     auto values = Vector<float> {1, 2, 3, 4, 5};
@@ -74,7 +74,7 @@ auto tShapeHalfConstant = test("MLGraph/Shape/halfConstantValueCountIsChecked") 
     check(fitting.type(weight) == DType::float16);
 };
 
-auto tShapeLinear = test("MLGraph/Shape/linear") = []
+auto tShapeLinear = test("MLGraphShape/linear") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {7, 4}, DType::float16);
@@ -94,7 +94,7 @@ auto tShapeLinear = test("MLGraph/Shape/linear") = []
     check(failedWith(wrong, "linear: x [7, 5] does not fit"));
 };
 
-auto tShapeMatmul = test("MLGraph/Shape/matmulWithTransposesAndBatches") = []
+auto tShapeMatmul = test("MLGraphShape/matmulWithTransposesAndBatches") = []
 {
     auto graph = Graph {};
     auto a = graph.input("a", {2, 5, 4}, DType::float16);
@@ -118,7 +118,7 @@ auto tShapeMatmul = test("MLGraph/Shape/matmulWithTransposesAndBatches") = []
     check(failedWith(graph, "inner dimensions differ"));
 };
 
-auto tShapeTranspose = test("MLGraph/Shape/transpose") = []
+auto tShapeTranspose = test("MLGraphShape/transpose") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {2, 3, 4}, DType::float16);
@@ -132,7 +132,7 @@ auto tShapeTranspose = test("MLGraph/Shape/transpose") = []
     check(!graph.transpose(x, {1, 0}).isValid());
 };
 
-auto tShapeReshape = test("MLGraph/Shape/reshapeInfersOneDimension") = []
+auto tShapeReshape = test("MLGraphShape/reshapeInfersOneDimension") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {6, 8}, DType::float16);
@@ -156,7 +156,7 @@ auto tShapeReshape = test("MLGraph/Shape/reshapeInfersOneDimension") = []
     check(failedWith(flexible, "needs a -1"));
 };
 
-auto tShapeSoftmax = test("MLGraph/Shape/softmaxAxis") = []
+auto tShapeSoftmax = test("MLGraphShape/softmaxAxis") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {3, 4}, DType::float16);
@@ -166,7 +166,7 @@ auto tShapeSoftmax = test("MLGraph/Shape/softmaxAxis") = []
     check(failedWith(graph, "softmax: axis 2 is outside [3, 4]"));
 };
 
-auto tShapeReductions = test("MLGraph/Shape/sumAndMax") = []
+auto tShapeReductions = test("MLGraphShape/sumAndMax") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {3, 4, 5}, DType::float16);
@@ -183,7 +183,7 @@ auto tShapeReductions = test("MLGraph/Shape/sumAndMax") = []
     check(!graph.sum(x, 3).isValid());
 };
 
-auto tShapeArgmax = test("MLGraph/Shape/argmaxIsInt32AndDropsItsAxis") = []
+auto tShapeArgmax = test("MLGraphShape/argmaxIsInt32AndDropsItsAxis") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {3, 4, 5}, DType::float16);
@@ -210,7 +210,7 @@ auto tShapeArgmax = test("MLGraph/Shape/argmaxIsInt32AndDropsItsAxis") = []
     buildChecked(flexible);
 };
 
-auto tShapeArgmaxRefusals = test("MLGraph/Shape/argmaxRefusals") = []
+auto tShapeArgmaxRefusals = test("MLGraphShape/argmaxRefusals") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {3, 4}, DType::float32);
@@ -229,7 +229,7 @@ auto tShapeArgmaxRefusals = test("MLGraph/Shape/argmaxRefusals") = []
     check(failedWith(integers, "reduce_argmax: needs a floating-point tensor"));
 };
 
-auto tShapeLayerNorm = test("MLGraph/Shape/layerNorm") = []
+auto tShapeLayerNorm = test("MLGraphShape/layerNorm") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {5, 8}, DType::float16);
@@ -246,7 +246,7 @@ auto tShapeLayerNorm = test("MLGraph/Shape/layerNorm") = []
     check(failedWith(graph, "normalized shape [8]"));
 };
 
-auto tShapeConv = test("MLGraph/Shape/conv1d") = []
+auto tShapeConv = test("MLGraphShape/conv1d") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {1, 4, 10}, DType::float16);
@@ -268,7 +268,7 @@ auto tShapeConv = test("MLGraph/Shape/conv1d") = []
     check(!graph.conv(x, weight, bias, 0, 1).isValid());
 };
 
-auto tShapeGather = test("MLGraph/Shape/gather") = []
+auto tShapeGather = test("MLGraphShape/gather") = []
 {
     auto graph = Graph {};
     auto table = zeroConstant(graph, "table", {10, 4});
@@ -284,7 +284,7 @@ auto tShapeGather = test("MLGraph/Shape/gather") = []
     check(failedWith(graph, "int32"));
 };
 
-auto tShapeConcat = test("MLGraph/Shape/concat") = []
+auto tShapeConcat = test("MLGraphShape/concat") = []
 {
     auto graph = Graph {};
     auto a = graph.input("a", {2, 3}, DType::float16);
@@ -299,7 +299,7 @@ auto tShapeConcat = test("MLGraph/Shape/concat") = []
     check(!graph.concat({}, 0).isValid());
 };
 
-auto tShapeSlice = test("MLGraph/Shape/slice") = []
+auto tShapeSlice = test("MLGraphShape/slice") = []
 {
     auto graph = Graph {};
     auto table = zeroConstant(graph, "table", {10, 4});
@@ -319,7 +319,7 @@ auto tShapeSlice = test("MLGraph/Shape/slice") = []
     check(!graph.slice(x, {1, 0}, {Shape::unknown, 4}).isValid());
 };
 
-auto tShapeSliceLike = test("MLGraph/Shape/sliceLike") = []
+auto tShapeSliceLike = test("MLGraphShape/sliceLike") = []
 {
     auto graph = Graph {};
     auto table = zeroConstant(graph, "table", {10, 4});
@@ -356,7 +356,7 @@ auto tShapeSliceLike = test("MLGraph/Shape/sliceLike") = []
 // axis survives conv, transpose, reshape with a -1, linear, layer norm, attention
 // at rank 3 and 4, and an apply of two tensors that share it.
 auto tShapeUnknownPropagates =
-    test("MLGraph/Shape/anEnumeratedLengthFlowsThroughTheEncoderOps") = []
+    test("MLGraphShape/anEnumeratedLengthFlowsThroughTheEncoderOps") = []
 {
     auto graph = Graph {};
     auto add = [](const GPU::Float& a, const GPU::Float& b) { return a + b; };
@@ -409,7 +409,7 @@ auto tShapeUnknownPropagates =
     buildChecked(graph);
 };
 
-auto tShapeAttention = test("MLGraph/Shape/scaledDotProductAttention") = []
+auto tShapeAttention = test("MLGraphShape/scaledDotProductAttention") = []
 {
     auto graph = Graph {};
     auto q = graph.input("q", {2, 5, 8}, DType::float16);
@@ -436,7 +436,7 @@ auto tShapeAttention = test("MLGraph/Shape/scaledDotProductAttention") = []
 };
 
 auto tShapeMaskedAttention =
-    test("MLGraph/Shape/scaledDotProductAttentionUnderARunTimeMask") = []
+    test("MLGraphShape/scaledDotProductAttentionUnderARunTimeMask") = []
 {
     auto graph = Graph {};
     auto q = graph.input("q", {2, 5, 8}, DType::float16);
@@ -459,7 +459,7 @@ auto tShapeMaskedAttention =
 };
 
 auto tShapeMaskedAttentionRefusals =
-    test("MLGraph/Shape/scaledDotProductAttentionMaskRefusals") = []
+    test("MLGraphShape/scaledDotProductAttentionMaskRefusals") = []
 {
     auto graph = Graph {};
     auto q = graph.input("q", {2, 5, 8}, DType::float16);
@@ -501,7 +501,7 @@ auto tShapeMaskedAttentionRefusals =
     check(failedWith(mismatched, "do not fit"));
 };
 
-auto tShapeGeluCast = test("MLGraph/Shape/geluAndCast") = []
+auto tShapeGeluCast = test("MLGraphShape/geluAndCast") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {3, 4}, DType::float16);
@@ -521,7 +521,7 @@ auto tShapeGeluCast = test("MLGraph/Shape/geluAndCast") = []
 };
 
 auto tShapeErrorsPropagate =
-    test("MLGraph/Shape/invalidTensorsPropagateOneError") = []
+    test("MLGraphShape/invalidTensorsPropagateOneError") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {3, 4}, DType::float16);
@@ -535,7 +535,7 @@ auto tShapeErrorsPropagate =
     check(graph.toText() == "invalid graph: softmax: axis 5 is outside [3, 4]\n");
 };
 
-auto tShapeOutputs = test("MLGraph/Shape/outputRefusals") = []
+auto tShapeOutputs = test("MLGraphShape/outputRefusals") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {3}, DType::float16);

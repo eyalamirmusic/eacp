@@ -346,6 +346,14 @@ jobs:
       - name: Build
         run: cmake --build build
 
+      # A fresh runner's first WebView2 start takes about 8 s; one cheap group
+      # pays it here so it stays out of the timed ctest entries. The ARM64
+      # lanes build no WebView.
+      - name: Warm up WebView2
+        if: matrix.os == 'windows-latest'
+        continue-on-error: true
+        run: build/Tests/WebView/WebViewTests.exe --test-group WebViewCall
+
       # The webview-x11 groups are the GTK WebView's, whose helper needs an X
       # server; they run in the Vulkan lane's Xvfb step. No other platform
       # has the label, so the filter leaves their suites whole. Every ctest

@@ -365,8 +365,11 @@ prediction once `EventLoop::runFor` on macOS stopped waking a frame late
 
 ## Tests and examples
 
-`MLGraphTests` (88 `MLGraph/` cases: shapes, text, protobuf, blob, package,
-`apply`, and the encoder graph at Whisper's real sizes) runs on every lane but
+`MLGraphTests` (88 cases in nine groups, `MLGraphShape/`, `MLGraphText/`,
+`MLGraphProtobuf/`, `MLGraphBlob/`, `MLGraphPackage/`, `MLGraphApply/`,
+`MLGraphCoreML/`, `MLGraphEncoder/` and `MLGraphWhisper/`, the encoder graph at
+Whisper's real sizes; one ctest entry each, so the Core ML compiles run in
+parallel) runs on every lane but
 iOS, and where `eacp-ml` exists every package it builds is also compiled and
 loaded by Core ML on the CPU and GPU. `MLTests` (53 cases over `MLMultiArray`,
 `MLAsync`, `MLCache`, `MLPlacement` and `MLPrograms`) needs Core ML;

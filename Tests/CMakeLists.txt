@@ -196,13 +196,21 @@ if (EMSCRIPTEN)
         target_link_options(CpuComputeBench PRIVATE ${node_link_options})
     endif ()
 
+    # The demos whose headless entry runs on every push, one a feature: 2D
+    # drawing, text, images, a WebGPU render, GPU compute, widgets and input,
+    # a console demo and an animation. Every other demo's headless entry,
+    # including one added later, is labelled `nightly`.
+    set(EACP_WEB_SMOKE_DEMOS RetainedShapes KeyInspector Images Teapot Compute
+            WidgetGallery Console RotatingTriangle)
+
     # One example's entries, named after it: the gallery that runs it with it
     # picked when it is a demo (eacp_demo_launch, Apps/Gallery/Gallery.cmake),
     # else its own executable, or nothing when neither was built. Apps is
     # configured before Tests, so every demo is known here. ARGUMENTS follow
     # the ones that pick the demo. NAME replaces the example's own as the
     # entries' name, for a second run of it with other ARGUMENTS; NIGHTLY
-    # labels them `nightly`.
+    # labels them `nightly`, as it does a demo's headless entry when the demo
+    # is not in EACP_WEB_SMOKE_DEMOS.
     function(eacp_web_add_example_tests example)
         cmake_parse_arguments(PARSE_ARGV 1 EXAMPLE "NIGHTLY"
                 "NAME;COMPANION;RUN_FOR" "ARGUMENTS")
@@ -216,6 +224,14 @@ if (EMSCRIPTEN)
 
         if (COMMAND eacp_demo_launch)
             eacp_demo_launch(target arguments ${example})
+        endif ()
+
+        set(nightly_names "")
+
+        if (EXAMPLE_NIGHTLY)
+            set(nightly_names ${EXAMPLE_NAME} ${EXAMPLE_NAME}Headless)
+        elseif (target AND NOT example IN_LIST EACP_WEB_SMOKE_DEMOS)
+            set(nightly_names ${EXAMPLE_NAME}Headless)
         endif ()
 
         if (NOT target AND TARGET ${example})
@@ -243,13 +259,11 @@ if (EMSCRIPTEN)
 
         eacp_web_add_app_tests(${target} ${options})
 
-        if (EXAMPLE_NIGHTLY)
-            foreach (name ${EXAMPLE_NAME} ${EXAMPLE_NAME}Headless)
-                if (TEST ${name})
-                    set_tests_properties(${name} PROPERTIES LABELS nightly)
-                endif ()
-            endforeach ()
-        endif ()
+        foreach (name IN LISTS nightly_names)
+            if (TEST ${name})
+                set_tests_properties(${name} PROPERTIES LABELS nightly)
+            endif ()
+        endforeach ()
     endfunction()
 
     # The example apps and the quit harnesses, built without JSPI as an app
@@ -316,13 +330,18 @@ if (EMSCRIPTEN)
     # A WEB_THREADS demo's threaded twin, run as its Gallery copy is below.
     if (TARGET ParallelFractalThreads)
         eacp_web_add_app_tests(ParallelFractalThreads RUN_FOR 1)
+
+        if (NOT ParallelFractalThreads IN_LIST EACP_WEB_SMOKE_DEMOS)
+            set_tests_properties(ParallelFractalThreadsHeadless
+                    PROPERTIES LABELS nightly)
+        endif ()
     endif ()
 
     # Every windowed demo of the web's Gallery, in headless Chrome alone: run
     # for a second, it must report no error and present a frame of more than
     # one colour (eacp_web_add_app_tests RUN_FOR). A demo added to the
-    # gallery is tested here with no line of its own. ShaderWarmUp compiles
-    # and raymarches one shape a scene rather than 24: on the runner's
+    # gallery is tested here, nightly, with no line of its own. ShaderWarmUp
+    # compiles and raymarches one shape a scene rather than 24: on the runner's
     # SwiftShader the default took 35 s to over a minute, and four took 3-8 s;
     # the nightly run has four as ShaderWarmUpFullHeadless.
     get_property(windowed_demos GLOBAL PROPERTY EACP_GALLERY_Gallery_DEMOS)

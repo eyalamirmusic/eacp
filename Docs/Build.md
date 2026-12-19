@@ -927,7 +927,9 @@ name. It is the one lane built `Debug`: the app entries fail on what
 Emscripten's `ASSERTIONS` print, which an optimised web build leaves out. The
 two Windows ARM64 lanes pass `-DEACP_BUILD_WEBVIEW=OFF`: the WebView example apps
 run their npm installs inside configure, several times slower on the ARM
-runners, and the x64 lanes cover the WebView2 backend. The clang-cl lanes
+runners, and the x64 lanes cover the WebView2 backend; those run the
+`WebViewCall` group once before ctest, so WebView2's first start on a fresh
+runner (about 8 s) lands outside the timed entries. The clang-cl lanes
 compile with the clang-cl inside Visual Studio (`VC\Tools\Llvm`, handed to
 CMake as `CC` and `CXX`), not the image's standalone LLVM on `PATH`: an MSVC
 STL newer than that LLVM refuses to compile (STL1000), and Visual Studio's own
@@ -1045,7 +1047,9 @@ A test too slow for every push carries the ctest label `nightly`:
 `eacp_nightly_tests(GPUTests GROUPS Mipmap Formats)` after the suite's
 `nano_add_executable` labels those groups, and `eacp_nightly_tests(GPUTests)`
 every group of the suite; on the web the same call labels the per-group (or
-per-case) entries `eacp_web_discover_tests` registers. Pushes and pull
+per-case) entries `eacp_web_discover_tests` registers, and every web demo's
+`<demo>Headless` entry is `nightly` unless the demo is in
+`EACP_WEB_SMOKE_DEMOS` (`Tests/CMakeLists.txt`; `Docs/Web.md`). Pushes and pull
 requests run every ctest step with
 `-LE nightly`; the nightly schedule (03:00 UTC) and a manual run of the Build
 workflow run everything, the iOS simulator's Video suite among it. `ctest -LE

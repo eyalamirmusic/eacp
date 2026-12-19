@@ -1425,6 +1425,13 @@ each demo starts, raises nothing and draws, not that it draws the right thing
 or that its input works. A `WEB_THREADS` demo's `THREADS` twin is run the
 same way, served `--isolated`: `ParallelFractalThreadsHeadless`, beside the
 Gallery's one-thread `ParallelFractalHeadless`.
+
+Pushes and pull requests run the headless entries of only the demos named in
+`EACP_WEB_SMOKE_DEMOS` (`Tests/CMakeLists.txt`), one a feature: 2D drawing,
+text, images, a WebGPU render, GPU compute, widgets, a console demo and an
+animation. Every other demo's `<demo>Headless`, a demo added later among them,
+is labelled `nightly`; its node entry, where it has one, and the harnesses'
+entries run on every push.
 (the nested pump, no node file system) and registered by
 `eacp_web_discover_tests(GPUTests HEADLESS)`: its cases are listed through
 node as every suite's are, and each group is an entry running

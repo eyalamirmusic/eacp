@@ -33,13 +33,14 @@ WebView::Options forwardingOptions()
     return options;
 }
 
-struct KeyForwardingFixture
+struct KeyForwardingView
 {
     WebView webView {forwardingOptions()};
     Window window {};
     Vector<KeyEvent> received;
+    int pagesReady = 0;
 
-    KeyForwardingFixture()
+    KeyForwardingView()
     {
         window.setContentView(webView);
         webView.onUnhandledKeyEvent = [this](const KeyEvent& event)
@@ -47,8 +48,35 @@ struct KeyForwardingFixture
             received.add(event);
             return true;
         };
-        loadUntilReady(webView, keyForwardingPageHtml());
+        webView.addScriptMessageHandler(
+            "ready", [this](const std::string&) { ++pagesReady; });
+    }
+
+    void loadFreshPage()
+    {
+        auto expected = pagesReady + 1;
+        webView.loadHTML(keyForwardingPageHtml());
+
+        check(Threads::runEventLoopUntil([&] { return pagesReady >= expected; },
+                                         firstNavigationTimeout),
+              "the key forwarding page never posted ready");
+        received.clear();
         evaluate(webView, "consumeKeyDown('x')");
+    }
+};
+
+// The group's one WebView, on a freshly loaded page.
+struct KeyForwardingFixture
+{
+    KeyForwardingView& view = loadFreshView();
+    WebView& webView = view.webView;
+    Vector<KeyEvent>& received = view.received;
+
+    static KeyForwardingView& loadFreshView()
+    {
+        auto& view = sharedFixture<KeyForwardingView>();
+        view.loadFreshPage();
+        return view;
     }
 
     // Dispatches a genuine DOM KeyboardEvent so the injected key-events.js runs

@@ -19,6 +19,9 @@ const auto fixtureA = FilePath {EACP_RELOAD_FIXTURE_A};
 const auto fixtureB = FilePath {EACP_RELOAD_FIXTURE_B};
 const auto fixtureC = FilePath {EACP_RELOAD_FIXTURE_C};
 
+// Twice the sandbox watcher's poll plus settle.
+const auto pastASettledBurst = MS {150};
+
 struct Sandbox : HotReloadSandbox
 {
     HotReloadLoop::Options options(const HarnessScript& buildScript) const
@@ -141,7 +144,7 @@ auto tNextGeneration = test("HotReloadLoop/aRebuildLoadsTheNextGeneration") = []
 auto tCoalescedRerun = test("HotReloadLoop/aChangeMidBuildRebuildsAsBuilding") = []
 {
     auto sandbox = Sandbox {};
-    auto script = HarnessScript {}.sleep(300).then(
+    auto script = HarnessScript {}.sleep(100).then(
         sandbox.copyInTurnScript(fixtureA, fixtureB));
 
     auto loop = HotReloadLoop {sandbox.options(script)};
@@ -236,7 +239,7 @@ auto tDestroyedMidBuild = test("HotReloadLoop/destroyingMidBuildCallsNothing") =
     check(events.builds == 1);
 
     loop.reset();
-    pumpFor(MS {300});
+    pumpFor(MS {100});
 
     check(events.finished() == 0);
     check(events.states.size() == 1);
@@ -253,7 +256,7 @@ auto tExcludesOutputs =
     auto events = Events {loop};
 
     eacp::Files::writeFile(options.stagingDirectory / "Copy.cpp", "x");
-    pumpFor(MS {300});
+    pumpFor(pastASettledBurst);
 
     check(events.builds == 0);
 };
@@ -274,7 +277,7 @@ void checkStagingIsNotWatched(const Sandbox& sandbox,
     auto events = Events {loop};
 
     eacp::Files::writeFile(stagingSpelling / "Copy.cpp", "x");
-    pumpFor(MS {300});
+    pumpFor(pastASettledBurst);
     check(events.builds == 0, "a write to the staging folder started a build");
 
     sandbox.touchSource("int x;");

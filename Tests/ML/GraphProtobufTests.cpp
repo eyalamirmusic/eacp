@@ -19,7 +19,7 @@ std::string varintHex(std::uint64_t value)
 } // namespace
 
 auto tProtobufVarint =
-    test("MLGraph/Protobuf/varintsAreLittleEndianSevenBitGroups") = []
+    test("MLGraphProtobuf/varintsAreLittleEndianSevenBitGroups") = []
 {
     check(varintHex(0) == "00");
     check(varintHex(1) == "01");
@@ -29,7 +29,7 @@ auto tProtobufVarint =
     check(varintHex(std::uint64_t {1} << 32) == "80 80 80 80 10");
 };
 
-auto tProtobufNegative = test("MLGraph/Protobuf/negativeIntsTakeTenBytes") = []
+auto tProtobufNegative = test("MLGraphProtobuf/negativeIntsTakeTenBytes") = []
 {
     auto writer = Protobuf::Writer {};
     writer.int64Field(1, -1);
@@ -41,7 +41,7 @@ auto tProtobufNegative = test("MLGraph/Protobuf/negativeIntsTakeTenBytes") = []
     check(hex(packed.bytes()) == "0A 0A FF FF FF FF FF FF FF FF FF 01");
 };
 
-auto tProtobufDefaults = test("MLGraph/Protobuf/defaultScalarsAreOmitted") = []
+auto tProtobufDefaults = test("MLGraphProtobuf/defaultScalarsAreOmitted") = []
 {
     auto writer = Protobuf::Writer {};
     writer.uint64Field(1, 0);
@@ -53,7 +53,7 @@ auto tProtobufDefaults = test("MLGraph/Protobuf/defaultScalarsAreOmitted") = []
     check(hex(writer.bytes()) == "10 01");
 };
 
-auto tProtobufLength = test("MLGraph/Protobuf/lengthDelimitedFields") = []
+auto tProtobufLength = test("MLGraphProtobuf/lengthDelimitedFields") = []
 {
     auto writer = Protobuf::Writer {};
     writer.stringField(2, "hi");
@@ -64,7 +64,7 @@ auto tProtobufLength = test("MLGraph/Protobuf/lengthDelimitedFields") = []
     check(hex(empty.bytes()) == "12 00");
 };
 
-auto tProtobufNested = test("MLGraph/Protobuf/nestedMessagesAndMaps") = []
+auto tProtobufNested = test("MLGraphProtobuf/nestedMessagesAndMaps") = []
 {
     auto inner = Protobuf::Writer {};
     inner.uint64Field(1, 150);
@@ -81,7 +81,7 @@ auto tProtobufNested = test("MLGraph/Protobuf/nestedMessagesAndMaps") = []
     check(hex(map.bytes()) == "12 07 0A 01 6B 12 02 08 01");
 };
 
-auto tProtobufPacked = test("MLGraph/Protobuf/packedFloatsAndBools") = []
+auto tProtobufPacked = test("MLGraphProtobuf/packedFloatsAndBools") = []
 {
     auto floats = Protobuf::Writer {};
     auto values = Vector<float> {1.f};
@@ -94,7 +94,7 @@ auto tProtobufPacked = test("MLGraph/Protobuf/packedFloatsAndBools") = []
     check(hex(bools.bytes()) == "0A 02 01 00");
 };
 
-auto tMILTensorType = test("MLGraph/Protobuf/tensorTypeWithAnUnknownDimension") = []
+auto tMILTensorType = test("MLGraphProtobuf/tensorTypeWithAnUnknownDimension") = []
 {
     // dataType = 1, rank = 2, dimensions = 3: a ConstantDimension (1) of size
     // 2 and an UnknownDimension (2).
@@ -103,7 +103,7 @@ auto tMILTensorType = test("MLGraph/Protobuf/tensorTypeWithAnUnknownDimension") 
           == "08 0A 10 02 1A 04 0A 02 08 02 1A 02 12 00");
 };
 
-auto tMILScalarValue = test("MLGraph/Protobuf/immediateInt32Value") = []
+auto tMILScalarValue = test("MLGraphProtobuf/immediateInt32Value") = []
 {
     // Value.type (2) -> ValueType.tensorType (1); Value.immediateValue (3) ->
     // ImmediateValue.tensor (1) -> TensorValue.ints (2) -> values (1).
@@ -119,7 +119,7 @@ auto tMILScalarValue = test("MLGraph/Protobuf/immediateInt32Value") = []
           == "12 04 0A 02 08 02 1A 0B 0A 09 22 07 0A 05 45 58 41 43 54");
 };
 
-auto tMILBlobValue = test("MLGraph/Protobuf/blobFileValue") = []
+auto tMILBlobValue = test("MLGraphProtobuf/blobFileValue") = []
 {
     // Value.blobFileValue (5): fileName (1), offset (2).
     auto type = MIL::TensorType {MIL::DataType::float16, {2}};
@@ -137,7 +137,7 @@ auto tMILBlobValue = test("MLGraph/Protobuf/blobFileValue") = []
                  + hex(nameBytes) + " 10 40");
 };
 
-auto tMILOperation = test("MLGraph/Protobuf/operationFields") = []
+auto tMILOperation = test("MLGraphProtobuf/operationFields") = []
 {
     // type (1), inputs map (2) of Argument -> Binding.name, outputs (3).
     auto operation = MIL::Operation {};
@@ -150,8 +150,7 @@ auto tMILOperation = test("MLGraph/Protobuf/operationFields") = []
              "12 04 0A 02 08 0B");
 };
 
-auto tMILFeature =
-    test("MLGraph/Protobuf/multiArrayFeatureWithEnumeratedShapes") = []
+auto tMILFeature = test("MLGraphProtobuf/multiArrayFeatureWithEnumeratedShapes") = []
 {
     // FeatureDescription: name (1), type (3) -> multiArrayType (5): shape (1),
     // dataType (2, FLOAT16 = 65552), enumeratedShapes (21) -> shapes (1).
@@ -166,7 +165,7 @@ auto tMILFeature =
              "03 0A 04 0A 02 04 03");
 };
 
-auto tMILSpecification = test("MLGraph/Protobuf/modelFieldNumbers") = []
+auto tMILSpecification = test("MLGraphProtobuf/modelFieldNumbers") = []
 {
     // Model: specificationVersion (1), description (2), mlProgram (502).
     // Program: version (1), functions (2, "main"); Function: opset (2),
@@ -179,7 +178,7 @@ auto tMILSpecification = test("MLGraph/Protobuf/modelFieldNumbers") = []
              "72 65 4D 4C 37 1A 0B 0A 07 43 6F 72 65 4D 4C 37 12 00");
 };
 
-auto tMILSliceLike = test("MLGraph/Protobuf/sliceLikeBindsAShapeOpAsItsEnd") = []
+auto tMILSliceLike = test("MLGraphProtobuf/sliceLikeBindsAShapeOpAsItsEnd") = []
 {
     auto graph = Graph {};
     auto rows = graph.input("rows", {6, 4}, {{2, 4}}, DType::float16);
