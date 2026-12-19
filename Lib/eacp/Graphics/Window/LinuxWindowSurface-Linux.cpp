@@ -50,9 +50,6 @@ void LinuxWindowSurface::dispatchMouseEvent(const MouseEvent& event)
 {
     if (event.type == MouseEventType::Dragged || event.type == MouseEventType::Up)
     {
-        // A press that began outside the window still releases in the content,
-        // as it did before there was anything else to route to; one that
-        // closed a menu releases nowhere.
         auto* target = pressRoot;
 
         if (target == nullptr && !pressSwallowed)
@@ -72,7 +69,6 @@ void LinuxWindowSurface::dispatchMouseEvent(const MouseEvent& event)
 
     if (event.type == MouseEventType::Exited)
     {
-        // With no menu bar, the content hears every exit, as it always did.
         auto* left = hoverRoot;
 
         if (left == nullptr && menuBarView == nullptr)
@@ -104,7 +100,6 @@ void LinuxWindowSurface::dispatchMouseEvent(const MouseEvent& event)
 
     if (target == nullptr)
     {
-        // Last: closing the menu changes what this window routes to.
         if (event.type == MouseEventType::Down && menuBarModal)
         {
             pressRoot = nullptr;
@@ -130,8 +125,7 @@ void LinuxWindowSurface::dispatchKeyEvent(const KeyEvent& event)
 {
     if (keyFilter)
     {
-        // Returns at once when the key was kept: what it ran may have
-        // destroyed this window.
+        // The filter may destroy this window.
         auto filter = keyFilter;
 
         if (filter(event))

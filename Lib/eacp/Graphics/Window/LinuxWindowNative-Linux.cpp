@@ -183,13 +183,9 @@ void LinuxWindowNative::setContentTop(float top)
 
     sizeHintsChanged();
 
-    // Laid out first, so a window whose size is the system's still moves its
-    // content down.
     windowSurface.layoutViews();
     setSize(state.surfaceSizeFor(content));
 
-    // A surface that kept its size took the bar out of the content, which
-    // the content's owner hears about as a resize.
     auto kept = windowSurface.contentSize.x == surfaceBefore.x
                 && windowSurface.contentSize.y == surfaceBefore.y;
 

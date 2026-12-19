@@ -16,7 +16,7 @@ namespace eacp::Graphics
 {
 namespace
 {
-// Never destroyed, as the view registries in View-Linux.cpp are not.
+// Never destroyed.
 std::unordered_map<Window*, LinuxWindowNative*>& linuxWindowNatives()
 {
     return Singleton::getImmortal<std::unordered_map<Window*, LinuxWindowNative*>>();
@@ -25,9 +25,6 @@ std::unordered_map<Window*, LinuxWindowNative*>& linuxWindowNatives()
 std::unique_ptr<LinuxWindowNative> makeWindowNative(const WindowOptions& options,
                                                     WindowEvents& events)
 {
-    // As on Windows: in a copy living in a dynamic library the host owns the
-    // loop, and a window is the first thing here that will defer work onto
-    // the thread it was built on.
     if (Platform::isDLL())
         Threads::attachCurrentThreadAsMain();
 
@@ -36,8 +33,6 @@ std::unique_ptr<LinuxWindowNative> makeWindowNative(const WindowOptions& options
         case LinuxWindowSystem::Wayland:
             return makeWaylandWindowNative(options, events);
 
-        // A server that could not be reached leaves the same surfaceless
-        // window an unreachable compositor does.
         case LinuxWindowSystem::X11:
             if (x11Connection() != nullptr)
                 return makeX11WindowNative(options, events);
@@ -84,8 +79,7 @@ void Window::setTitle(const std::string& title)
     impl->native->setTitle(title);
 }
 
-// The wl_surface on Wayland; on X11 the xcb_window_t widened into a pointer,
-// which is the form every plugin API hands an X11 id out in.
+// The wl_surface on Wayland; the xcb_window_t as a pointer on X11.
 void* Window::getHandle()
 {
     return impl->native->getHandle();
@@ -102,8 +96,7 @@ void Window::setContentView(View& view)
     impl->native->setContentView(&view);
 }
 
-// Only shows the window: a Wayland client cannot raise itself at all, and
-// raising an X11 one is the window manager's to grant, not ours to take.
+// Shows the window; raising it is the window system's call.
 void Window::toFront()
 {
     impl->native->setVisible(true);
@@ -149,9 +142,7 @@ void Window::setPosition(Point position)
     impl->native->setPosition(position);
 }
 
-// The content size the window is holding, which under headless is simply the
-// one it was given: the state is real there, only never shown. A menu bar is
-// not part of it.
+// Excludes the menu bar.
 Point Window::getSize() const
 {
     return impl->native->getState().getContentSize();
@@ -173,7 +164,7 @@ bool Window::isMouseLocked() const
     return impl->native->isMouseLocked();
 }
 
-// The native unit here is the evdev keycode.
+// `nativeKeyCode` is an evdev keycode.
 bool Window::isKeyPressed(uint16_t nativeKeyCode) const
 {
     return impl->native->isKeyPressed(nativeKeyCode);
