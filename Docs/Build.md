@@ -1044,7 +1044,9 @@ the `TEST_INCLUDE_FILES` of their test directories.
 A test too slow for every push carries the ctest label `nightly`:
 `eacp_nightly_tests(GPUTests GROUPS Mipmap Formats)` after the suite's
 `nano_add_executable` labels those groups, and `eacp_nightly_tests(GPUTests)`
-every group of the suite. Pushes and pull requests run every ctest step with
+every group of the suite; on the web the same call labels the per-group (or
+per-case) entries `eacp_web_discover_tests` registers. Pushes and pull
+requests run every ctest step with
 `-LE nightly`; the nightly schedule (03:00 UTC) and a manual run of the Build
 workflow run everything, the iOS simulator's Video suite among it. `ctest -LE
 nightly` runs what CI runs on a push, `ctest -L nightly` the rest. A stress

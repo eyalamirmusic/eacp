@@ -3,11 +3,12 @@
 # <group>` where the suite runs in a page (run_prefix is then its headless
 # launch command). A group named in case_groups is registered one entry per
 # case instead, `<group>/<case>` running `--test <group>/<case>`, so a CI lane
-# can leave out one case rather than the group. Included by the script
-# eacp_web_discover_tests generates, which sets target, node, executable,
-# listing, fixture, fixture_groups, browser_fixture (the shared Chrome's, which
-# a page entry requires), case_groups, run_prefix, cmake_command and
-# discover_script.
+# can leave out one case rather than the group. An entry of a group in
+# nightly_groups (eacp_nightly_tests; `*` for every group) is labelled
+# `nightly`. Included by the script eacp_web_discover_tests generates, which
+# sets target, node, executable, listing, fixture, fixture_groups,
+# browser_fixture (the shared Chrome's, which a page entry requires),
+# case_groups, nightly_groups, run_prefix, cmake_command and discover_script.
 #
 # The cases are read from the listing file, which the build writes once the
 # suite is linked by running that script with -P and EACP_WEB_WRITE_TEST_LIST
@@ -105,5 +106,9 @@ foreach (entry IN LISTS entries)
 
     if (required)
         set_tests_properties("${entry}" PROPERTIES FIXTURES_REQUIRED "${required}")
+    endif ()
+
+    if (nightly_groups STREQUAL "*" OR group IN_LIST nightly_groups)
+        set_tests_properties("${entry}" PROPERTIES LABELS nightly)
     endif ()
 endforeach ()
