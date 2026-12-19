@@ -183,10 +183,6 @@ void releaseVulkanAccelerationStructure(VulkanContext& context,
     data = {};
 }
 
-// Every stage and every write as the first scope: what feeds a build may come
-// from a copy, a kernel, a draw or another build, and an earlier pass's ray
-// queries read the structure this build overwrites, which only needs the
-// execution dependency.
 void barrierBeforeAccelerationStructureBuild(VkCommandBuffer commandBuffer)
 {
     recordMemoryBarrier(commandBuffer,
@@ -198,9 +194,6 @@ void barrierBeforeAccelerationStructureBuild(VkCommandBuffer commandBuffer)
                             | VK_ACCESS_2_SHADER_READ_BIT);
 }
 
-// Every stage as the second scope: a later write to a vertex, index or
-// instance buffer the build read needs only the execution dependency, and
-// every shader stage and the next build read the structure.
 void barrierAfterAccelerationStructureBuild(VkCommandBuffer commandBuffer)
 {
     recordMemoryBarrier(commandBuffer,

@@ -33,9 +33,7 @@ constexpr SpirvViewType spirvViewTypes[] = {
     {SpirvDim::cube, true, VK_IMAGE_VIEW_TYPE_CUBE_ARRAY},
 };
 
-// The view an OpTypeImage's Dim and Arrayed operands read through. Rect,
-// Buffer and SubpassData have none here: eacp's emitters never declare them,
-// and a slot declaring one keeps the 2D placeholder.
+// The view an OpTypeImage's Dim and Arrayed operands read through.
 VkImageViewType getViewTypeForSpirvImage(std::uint32_t dim, bool arrayed)
 {
     for (const auto& entry: spirvViewTypes)
@@ -148,10 +146,6 @@ VkFormat getPlaceholderFormat(std::uint32_t imageFormat,
     return getFormatForSpirvComponents(components);
 }
 
-// A multisampled image's placeholder has more than one sample, which is all a
-// sampler2DMS asks of it. Four is guaranteed for float colour formats only; on
-// a device without it for an integer format the placeholder is not made, is
-// logged, and the slot is left unwritten.
 constexpr auto placeholderSampleCount = VK_SAMPLE_COUNT_4_BIT;
 
 // An OpTypeInt at `index`: its Signedness operand follows the width.
@@ -232,9 +226,6 @@ constexpr DescriptorOfKind descriptorsOfKinds[] = {
     {IdKind::sampler, VK_DESCRIPTOR_TYPE_SAMPLER},
 };
 
-// What one module's instructions say about its texture bindings, collected
-// per id rather than resolved inline: a module puts its annotations ahead of
-// its types.
 class SpirvTextureDeclarations
 {
 public:
@@ -263,8 +254,6 @@ public:
             const auto wordCount = static_cast<int>(instruction >> 16);
             const auto opcode = instruction & 0xffffu;
 
-            // A zero-length instruction cannot be stepped over, and one past the
-            // end means the module is not what it says it is.
             if (wordCount <= 0 || index + wordCount > words.size())
                 break;
 
@@ -483,8 +472,7 @@ VulkanTextureBindings spirvTextureBindings(const Vector<std::uint32_t>& words,
 }
 
 // A variable whose pointer type points at OpTypeAccelerationStructureKHR, by
-// the binding its decoration gives it. Read in one pass as the texture
-// declarations are, the annotations coming ahead of the types.
+// the binding its decoration gives it.
 Vector<int> spirvAccelerationStructureBindings(const Vector<std::uint32_t>& words)
 {
     constexpr auto opTypeAccelerationStructure = std::uint32_t {5341};

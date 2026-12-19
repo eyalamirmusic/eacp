@@ -16,22 +16,18 @@ namespace eacp::GPU
 {
 class Sampler;
 
-// One: the GLSL emitter writes exactly one uniform block.
 constexpr int maxUniformSlots = 1;
 
-// A render stage's storage buffers, which every backend binds the same eight of.
+// A render stage's storage buffers.
 constexpr int maxBufferSlots = ComputePass::portableBufferSlots;
 
 constexpr int maxComputeBufferSlots = ComputePass::maxBufferSlots;
 
-// The compute layout declares every slot, so a device whose per-stage
-// storage-buffer limit is below maxComputeBufferSlots gets that many and no more.
+// At most the device's per-stage storage-buffer limit.
 int vulkanComputeBufferSlots(const VkPhysicalDeviceLimits& limits);
 
 int vulkanComputeBufferSlots();
 
-// The render layout declares all sixteen; the spec's floor for both limits is
-// sixteen, so the clamp is for a device reporting less than it should.
 int vulkanTextureSlots(const VkPhysicalDeviceLimits& limits);
 
 int vulkanTextureSlots();
@@ -53,20 +49,10 @@ struct VulkanBufferData
     std::byte* mapped = nullptr;
 };
 
-// Exhaustive rather than defaulted: a new format is then a -Wswitch warning.
 VkFormat toVkFormat(TextureFormat format);
-
-// Through the texture format the attachment is the attachment of, so the two
-// cannot disagree.
 VkFormat toVkFormat(PixelFormat format);
-
-// D32 rather than D24_UNORM_S8_UINT: precision does not change with stencil.
 VkFormat depthAttachmentFormat(bool withStencil);
-
-// A depth image with a stencil plane is transitioned on both aspects at once.
 VkImageAspectFlags depthAspectMask(bool withStencil);
-
-// The flag bit for a sample count is the count itself: 1, 2, 4, 8 in order.
 VkSampleCountFlagBits toVkSampleCount(int samples);
 
 VkCompareOp toVkCompareOp(CompareFunction compare);
@@ -122,8 +108,7 @@ inline constexpr auto imagePresent =
               VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
               VK_ACCESS_2_NONE};
 
-// Stamped onto a freshly acquired swapchain image. The stage must not be NONE:
-// the first pass's barrier names it, ordering it behind the acquire semaphore.
+// Stamped onto a freshly acquired swapchain image.
 inline constexpr auto imageAcquired =
     ImageUse {VK_IMAGE_LAYOUT_UNDEFINED,
               VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -151,10 +136,7 @@ void recordImageBarrier(VkCommandBuffer commandBuffer,
                         ImageUse& use,
                         const ImageUse& target);
 
-// A view of one level and a run of layers of a texture or its depth
-// companion, made the first time a pass or a kernel names it: a colour or
-// depth attachment of `count` layers from `slice`, or (`perLevel`) a sampled or
-// storage view of one level and every slice.
+// Made the first time a pass or a kernel names it.
 struct VulkanSubresourceView
 {
     enum class Use
@@ -336,10 +318,7 @@ VkImageView makeVulkanImageView(VkDevice device,
                                 int baseLayer,
                                 int layers);
 
-// Where a pass into `count` layers from `slice` of `level` draws and tests:
-// the views made with the target for level 0 of slice 0, and a view made on
-// first use otherwise, kept in subresourceViews. A volume's layers are its
-// images at that level. Null when the view cannot be made.
+// Made on first use and kept in subresourceViews; null when it cannot be made.
 VkImageView
     vulkanColorTargetView(VulkanTextureData& data, int level, int slice, int count);
 VkImageView
@@ -348,13 +327,11 @@ VkImageView
 // One level and every slice, as the kind's sampled or storage view type.
 VkImageView vulkanLevelView(VulkanTextureData& data, bool storage, int level);
 
-// One level of a cube or a cube array, every slice, sampled as a 2D array.
-// Null on any other kind; a storage view of a cube is a 2D array already.
+// A cube or cube array level sampled as a 2D array; null on any other kind.
 VkImageView vulkanSampledArrayView(VulkanTextureData& data, int level);
 
-// Level 0 of one slice of the sampleable depth plane as a 2D view, for the
-// ...DepthTextureSlice binds; depthReadView for slice 0 of a 2D target. Null
-// without sampleableDepth or for a slice the plane lacks.
+// Level 0 of one depth slice as a 2D view. Null without sampleableDepth or for
+// a slice the plane lacks.
 VkImageView vulkanDepthSliceView(VulkanTextureData& data, int slice);
 
 // Hands every view in subresourceViews to `context`'s deferred release.
@@ -404,14 +381,11 @@ struct VulkanTextureBindings
 
     std::uint32_t declared = 0;
     VkDescriptorType types[maxTextureSlots] = {};
-    // std::array rather than a C array: GCC 13.3 will not copy-list-assign a
-    // class holding a C array of a type with member initializers.
     std::array<VulkanImageShape, maxTextureSlots> shapes {};
     std::array<VkDescriptorImageInfo, maxTextureSlots> placeholders {};
 };
 
-// VK_FORMAT_B8G8R8A8_UNORM rather than 44, for log lines; the number where
-// the format is past the core range the name table covers.
+// The number past the core formats.
 std::string getVulkanFormatName(VkFormat format);
 std::string getVulkanViewTypeName(VkImageViewType viewType);
 std::string getVulkanSampleCountName(VkSampleCountFlagBits samples);
@@ -420,8 +394,7 @@ std::string getVulkanSampleCountName(VkSampleCountFlagBits samples);
 VkWriteDescriptorSet
     makeDescriptorWrite(VkDescriptorSet set, int binding, VkDescriptorType type);
 
-// The uniform block's buffer at offset zero - the dynamic offset carries its
-// place - or the placeholder block when nothing was set.
+// At offset zero, or the placeholder block when nothing was set.
 VkDescriptorBufferInfo getUniformBufferInfo(const ConstantRange& uniforms,
                                             const VulkanPlaceholders& placeholders);
 
@@ -430,13 +403,9 @@ VkDescriptorBufferInfo getUniformBufferInfo(const ConstantRange& uniforms,
 VulkanTextureBindings spirvTextureBindings(const Vector<std::uint32_t>& words,
                                            int firstBinding);
 
-// The bindings a module declares an acceleration structure at
-// (OpTypeAccelerationStructureKHR), in no particular order.
+// In no particular order.
 Vector<int> spirvAccelerationStructureBindings(const Vector<std::uint32_t>& words);
 
-// A storage-buffer slot holds an acceleration structure where its bit in
-// `accelerationStructureSlots` is set - the module declares one there - and a
-// storage buffer otherwise.
 inline bool isAccelerationStructureSlot(std::uint32_t accelerationStructureSlots,
                                         int slot)
 {
@@ -488,7 +457,7 @@ struct VulkanComputePipeline
 };
 
 // Pointed to by RenderPipeline::nativeState(). Both stages share one uniform
-// block at binding 0; binding different bytes per stage needs a second number.
+// block at binding 0.
 struct VulkanRenderPipeline
 {
     std::uint32_t strideForSlot(int slot) const;
@@ -555,11 +524,8 @@ void recordPassEndTimestamp(CommandContext* commands,
                             VkQueryPool queryPool,
                             int endQuery);
 
-// A storage-buffer bind, whole or ranged: the shader's element zero is the
-// element at the offset. The alignment the descriptor demands is a device limit
-// (16 on lavapipe) rather than the four bytes Metal and D3D12 take, which is
-// what Device::storageBufferOffsetAlignment reports; an offset off that grid
-// binds nothing, as one at or past the end does.
+// An offset off Device::storageBufferOffsetAlignment, or at or past the end,
+// binds nothing.
 VkDescriptorBufferInfo vulkanStorageBufferInfo(const VulkanBufferData* data,
                                                const BufferRange& range);
 
@@ -567,22 +533,18 @@ void endTimedPass(const VulkanComputeEncoder& encoder);
 
 void endTimedPass(const VulkanRenderEncoder& encoder);
 
-// First use in a recording is free: every recording ends with a global barrier.
 void transitionForUse(CommandContext& commands,
                       VulkanBufferData& data,
                       const BufferUse& target);
 
-// Tracking without recording: a buffer barrier inside a render pass is illegal,
-// and barrierBeforeRendering has already ordered everything the pass can bind.
+// Records no barrier; for use inside a render pass.
 void noteBufferUse(CommandContext& commands,
                    VulkanBufferData& data,
                    const BufferUse& target);
 
-// Barriers being illegal inside a render pass, this covers everything one may
-// bind - attachment stages included, two passes into one target ordering nothing.
+// Orders everything a render pass may bind; call before the pass begins.
 void barrierBeforeRendering(VkCommandBuffer commandBuffer);
 
-// Global rather than per resource: the pass does not know what the kernel wrote.
 void barrierAfterDispatch(VkCommandBuffer commandBuffer);
 
 } // namespace eacp::GPU

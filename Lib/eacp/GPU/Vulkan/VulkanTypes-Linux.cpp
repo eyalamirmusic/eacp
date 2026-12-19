@@ -7,8 +7,6 @@
 #include <algorithm>
 #include <string>
 
-// Vulkan's enums have no fixed underlying type and no negative enumerators, so
-// the probed range starts at zero.
 namespace
 {
 // Covers the formats eacp makes, every view type and every sample count.
@@ -376,9 +374,6 @@ void VulkanTextureBindings::add(int slot,
     if (slot < 0 || slot >= maxTextureSlots)
         return;
 
-    // A separate image declared over a combined image sampler's binding - a
-    // texture sampled through a sampler binding as well - reads that
-    // descriptor's image half, so the combined type stands.
     if (has(slot) && types[slot] == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
         && type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE)
         return;

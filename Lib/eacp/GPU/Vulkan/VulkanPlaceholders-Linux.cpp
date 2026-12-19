@@ -392,8 +392,6 @@ bool VulkanPlaceholders::createImageAndView(Image& made)
     return true;
 }
 
-// The Vulkan 1.0 barrier and submit: every device has them, with or without
-// synchronization2.
 bool VulkanPlaceholders::clearImage(const Image& made)
 {
     const auto range = getWholeRange(made.shape);
@@ -536,9 +534,6 @@ void VulkanPlaceholders::destroy()
     destroyVulkanAccelerationStructure(target.device, target.allocator, emptyScene);
 }
 
-// Built for real rather than left unbuilt: a descriptor has to name a
-// structure that was built. The instance buffer is never read, the count
-// being zero, but the build still names an address in one.
 bool VulkanPlaceholders::createAccelerationStructure(VkDeviceSize scratchAlignment)
 {
     VkAccelerationStructureGeometryKHR geometry = {};

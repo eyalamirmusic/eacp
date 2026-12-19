@@ -4,8 +4,6 @@ namespace eacp::GPU
 {
 namespace
 {
-// The instance enables a platform extension only where the driver offered
-// it, so volk leaves the entry point of the other one null.
 bool createWaylandSurface(VkInstance instance,
                           const Graphics::NativeSurfaceHandle& handle,
                           VkSurfaceKHR& surface)
