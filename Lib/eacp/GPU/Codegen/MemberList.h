@@ -1,10 +1,5 @@
 #pragma once
 
-// Member-list reflection in the Miro idiom: list the declared members once and
-// a body is generated that hands each to a visitor by name. Mirrors Miro's
-// MIRO_FOR_EACH macro engine, kept GPU-local so the module needs no
-// serialization dependency. EACP_SHADER hands a kernel's members to its
-// visitor, EACP_SHADER_STRUCT a shader struct's member pointers to its own.
 #define EACP_GPU_PARENS ()
 
 #define EACP_GPU_EXPAND(...)                                                        \

@@ -14,17 +14,8 @@
 #include "ShaderTypes.h"
 #include "ShaderValue.h"
 
-// The member half of a struct-authored shader or kernel, which needs no device:
-// the typed Uniform<T> members, the visitor their EACP_SHADER list is walked
-// with, and the build and upload walks every program runs. ShaderProgram and
-// ComputeKernel are both written on top of it.
-
 namespace eacp::GPU
 {
-// The CPU-side storage type mirroring each shader value type. A scalar is a
-// float; a vector is a packed Array, so a uniform reads like the data it is.
-// Array wraps std::array with no added state, so the packed layout the upload
-// walk memcpys is the same either way.
 template <typename T>
 struct CpuValueOf;
 
@@ -52,8 +43,7 @@ struct CpuValueOf<Float4>
     using type = Array<float, 4>;
 };
 
-// A matrix is its columns one after another, as tightly as their floats go;
-// the upload walk spreads them to the block's column stride.
+// A matrix is its columns one after another, tightly packed.
 template <>
 struct CpuValueOf<Float4x4>
 {
@@ -120,9 +110,6 @@ struct CpuValueOf<Int>
     using type = std::int32_t;
 };
 
-// The integer vectors cross from the CPU exactly as the float ones do, and read
-// as the packed data they are. There is deliberately no CpuValueOf for a Bool
-// or a boolean vector: ShaderBuilder refuses those as uniforms.
 template <>
 struct CpuValueOf<UInt2>
 {
@@ -159,14 +146,8 @@ struct CpuValueOf<Int4>
     using type = Array<std::int32_t, 4>;
 };
 
-// The shader value a CPU type maps to. Built in for float / float[N] / array; a
-// user type opts in either intrusively (a `using ShaderValue = Float3;` member,
-// like MIRO_REFLECT) or non-intrusively via EACP_SHADER_VALUE (like
-// MIRO_REFLECT_EXTERNAL). This is what lets a `Color` struct stand in for a
-// float3 vertex field or uniform. The unmapped primary stays empty so the
-// sub-type assignment constraint below fails softly for plain types (e.g. an
-// int assigned to a Uniform<UInt> picks the CPU-value overload) instead of
-// erroring inside `typename T::ShaderValue`.
+// A type opts in with a `using ShaderValue = Float3;` member or with
+// EACP_SHADER_VALUE.
 template <typename T>
 struct ShaderValueOf
 {
@@ -203,9 +184,6 @@ struct ShaderValueOf<float[4]>
     using type = Float4;
 };
 
-// The shader EDSL reads a caller's own vertex-struct members and uniform
-// assignments, so it keeps recognising std::array alongside EA::Array -- the
-// container migration moved eacp's interfaces, not what a consumer may hand in.
 template <>
 struct ShaderValueOf<std::array<float, 2>>
 {
@@ -254,13 +232,10 @@ struct ShaderValueOf<Array<float, 16>>
     using type = Float4x4;
 };
 
-// True when V is a CPU type registered as the shader value type T.
 template <typename V, typename T>
 concept ShaderValueIs = requires { typename ShaderValueOf<V>::type; }
                         && std::same_as<typename ShaderValueOf<V>::type, T>;
 
-// Byte offset of a data member within its struct, computed from a real object so
-// it stays within defined behaviour (unlike the classic null-pointer offsetof).
 template <typename C, typename M>
 int memberOffset(M C::* member)
 {
@@ -269,10 +244,7 @@ int memberOffset(M C::* member)
                   - reinterpret_cast<const std::byte*>(&object));
 }
 
-// A per-frame constant, declared as a member. It is both the graph value used in
-// define() and a typed CPU slot: `shader.angle = 0.5f` writes the value the upload
-// walk packs into the uniform block. It also accepts any registered sub-type of
-// the matching shape, e.g. `shader.tint = Color {1, 0, 0}` for a Uniform<Float3>.
+// Also assignable from any type whose ShaderValueOf is T.
 template <typename T>
 struct Uniform : T
 {
@@ -300,18 +272,7 @@ struct Uniform : T
     Cpu value {};
 };
 
-// A texture member: the Texture2D handle used by define()'s sample() calls and
-// the slot the bound GPU::Texture is set on. Assign the texture to draw with
-// (`shader.image = checkerboard`); the program binds it (with its baked
-// sampler) when drawn. The program stores a pointer, so the texture must
-// outlive the draw.
-//
-// Which is why a temporary is refused outright, here and on every resource
-// member below. `shader.image = device.makeTexture(...)` would store a pointer
-// into a texture destroyed at the semicolon, and there is nothing later that
-// could report it: the draw reads freed memory or a live resource that happens
-// to have taken the same address. Deleting the rvalue overload moves that from
-// a wrong picture to a compile error, and the fix is to name the resource.
+// Stores a pointer: the texture must outlive the draw.
 template <>
 struct Uniform<Texture2D> : Texture2D
 {
@@ -325,22 +286,11 @@ struct Uniform<Texture2D> : Texture2D
 
     const Texture* value = nullptr;
 
-    // How this texture is sampled. Set it before compile() runs - the build walk
-    // reads it to place the sampler - so a shader assigns it in its constructor
-    // ahead of the compile() call. See TextureSampling for why the shader owns
-    // this rather than the Texture.
+    // Set before compile().
     TextureSampling sampling {};
 };
 
-// The cube form of the same member, and deliberately the same shape: the handle
-// define()'s sample() calls read, the GPU::Texture bound on its slot, and the
-// sampling baked into the shader. What differs is one line of the build walk -
-// the handle comes from cubeTexture() rather than texture() - and what sample()
-// will take, which is a Float3 direction.
-//
-// The GPU::Texture assigned here has to have been created with
-// TextureDescriptor::cube. Nothing in the type system says so, and neither
-// backend reports the mismatch: Texture::isCube is what a caller checks with.
+// The texture must be made with TextureDescriptor::cube (Texture::isCube).
 template <>
 struct Uniform<TextureCube> : TextureCube
 {
@@ -357,16 +307,8 @@ struct Uniform<TextureCube> : TextureCube
     TextureSampling sampling {};
 };
 
-// The depth form, and the one place the pattern bends: what is assigned here is
-// the *render target whose depth buffer this samples*, not a texture of its own.
-// A depth attachment is created with its colour texture and lives exactly as
-// long, so there is nothing else to name it by - and the bind is
-// RenderPass::setFragmentDepthTexture, which takes the target for the same
-// reason.
-//
-// It has to have been created with TextureDescriptor::sampleableDepth;
-// Texture::hasSampleableDepth is what says whether it was, and a bind through
-// one that was not draws nothing rather than reading something undefined.
+// Assigned the render target whose depth it samples, made with
+// TextureDescriptor::sampleableDepth; any other binds nothing.
 template <>
 struct Uniform<TextureDepth2D> : TextureDepth2D
 {
@@ -383,9 +325,7 @@ struct Uniform<TextureDepth2D> : TextureDepth2D
     TextureSampling sampling {};
 };
 
-// The array forms. A colour array is assigned a TwoDArray texture; a depth
-// array is assigned the TwoDArray render target whose whole depth plane it
-// samples, as Uniform<TextureDepth2D> is assigned a target.
+// A depth array is assigned the TwoDArray render target whose depth it samples.
 template <>
 struct Uniform<Texture2DArray> : Texture2DArray
 {
@@ -418,9 +358,7 @@ struct Uniform<TextureDepth2DArray> : TextureDepth2DArray
     TextureSampling sampling {};
 };
 
-// The kinds TextureFunctions.h adds, in the same shape: a ThreeD or CubeArray
-// texture assigned to the colour ones, the Cube or CubeArray render target to
-// the depth ones.
+// A depth kind is assigned the Cube or CubeArray render target it samples.
 template <typename Handle>
 struct TextureMember : Handle
 {
@@ -461,11 +399,8 @@ struct Uniform<TextureDepthCubeArray> : TextureMember<TextureDepthCubeArray>
     using TextureMember::operator=;
 };
 
-// Storage-buffer members of a compute program, following the texture pattern:
-// the slot-indexed handle define() reads or writes, and the slot the assigned
-// GPU::Buffer is bound at when dispatched. A Buffer binds whole, a BufferRange
-// from its offset (see ComputePass::setInputBuffer). The member holds a
-// BufferRange, so the buffer must outlive the dispatch.
+// A Buffer binds whole, a BufferRange from its offset; the buffer must outlive
+// the dispatch.
 template <>
 struct Uniform<InputBuffer> : InputBuffer
 {
@@ -498,9 +433,7 @@ struct Uniform<OutputBuffer> : OutputBuffer
     BufferRange value {};
 };
 
-// The integer siblings, bound through the same two calls. What the buffer
-// holds is uint32s rather than floats, so that is what the bytes given to it
-// want to be.
+// The buffer holds uint32s.
 template <>
 struct Uniform<UIntInputBuffer> : UIntInputBuffer
 {
@@ -533,7 +466,7 @@ struct Uniform<UIntOutputBuffer> : UIntOutputBuffer
     BufferRange value {};
 };
 
-// The signed pair, bound the same way; their bytes are int32s.
+// The buffer holds int32s.
 template <>
 struct Uniform<IntInputBuffer> : IntInputBuffer
 {
@@ -566,8 +499,8 @@ struct Uniform<IntOutputBuffer> : IntOutputBuffer
     BufferRange value {};
 };
 
-// The f16 pair, bound the same way; their bytes are IEEE binary16s. On D3D the
-// range's offset and size are whole 4-byte words.
+// The buffer holds IEEE binary16s; on D3D a range's offset and size are whole
+// 4-byte words.
 template <>
 struct Uniform<HalfInputBuffer> : HalfInputBuffer
 {
@@ -600,8 +533,7 @@ struct Uniform<HalfOutputBuffer> : HalfOutputBuffer
     BufferRange value {};
 };
 
-// A buffer of a shader struct (ShaderStruct.h), bound the same way; its bytes
-// are laid out as StructLayout<T> says, which StructBufferData fills.
+// The buffer is laid out as StructLayout<T> (StructBufferData fills it).
 template <ShaderStructLike T>
 struct Uniform<StructInputBuffer<T>> : StructInputBuffer<T>
 {
@@ -642,10 +574,7 @@ struct Uniform<StructOutputBuffer<T>> : StructOutputBuffer<T>
     BufferRange value {};
 };
 
-// The atomic sibling, bound the same way an output is. The buffer's contents
-// are unsigned integers rather than floats, so the bytes handed to it want to
-// start as such - a buffer of zeroed uint32s, not of zeroed floats, though the
-// two happen to agree on zero.
+// The buffer holds uint32s.
 template <>
 struct Uniform<AtomicBuffer> : AtomicBuffer
 {
@@ -662,7 +591,7 @@ struct Uniform<AtomicBuffer> : AtomicBuffer
     BufferRange value {};
 };
 
-// The signed atomic sibling, bound the same way; its bytes are int32s.
+// The buffer holds int32s.
 template <>
 struct Uniform<IntAtomicBuffer> : IntAtomicBuffer
 {
@@ -679,11 +608,7 @@ struct Uniform<IntAtomicBuffer> : IntAtomicBuffer
     BufferRange value {};
 };
 
-// A kernel's output image, following the Uniform<Texture2D> pattern: the
-// slot-indexed handle define() writes through, and the slot the assigned
-// GPU::Texture is bound at when dispatched. It carries no sampling - nothing
-// samples a written texture - and the texture must have been created with
-// TextureDescriptor::computeWrite.
+// The texture must be made with TextureDescriptor::computeWrite.
 template <>
 struct Uniform<WritableTexture2D> : WritableTexture2D
 {
@@ -698,11 +623,8 @@ struct Uniform<WritableTexture2D> : WritableTexture2D
     const Texture* value = nullptr;
 };
 
-// A storage texture member (StorageTextures.h), assigned the texture to bind.
-// Its format has to be the one the member names and its kind the member's
-// shape - a TwoD texture, a TwoDArray (or a Cube or CubeArray, as the 2D array
-// of its faces) or a ThreeD - or the bind binds nothing. Write and ReadWrite
-// want a texture created with TextureDescriptor::computeWrite.
+// A texture of another format or shape binds nothing; Write and ReadWrite need
+// TextureDescriptor::computeWrite.
 template <TextureKind Kind, TextureFormat Format, StorageAccess Access>
 struct Uniform<StorageTexture<Kind, Format, Access>>
     : StorageTexture<Kind, Format, Access>
@@ -718,13 +640,8 @@ struct Uniform<StorageTexture<Kind, Format, Access>>
     const Texture* value = nullptr;
 };
 
-// A ray query's scene (RayQuery.h), assigned the top-level structure to trace.
-// It takes a storage-buffer slot and binds through
-// ComputePass::setAccelerationStructure, or the render pass's vertex and
-// fragment siblings, at it. The member stores a pointer, so the structure must
-// outlive the dispatch or the draw; one left unassigned, invalid, not yet built
-// or made on the other ray-query path binds an empty scene in its place, which
-// every ray misses.
+// Stores a pointer: the structure must outlive the dispatch or draw. One
+// unassigned or not yet built binds an empty scene, which every ray misses.
 template <>
 struct Uniform<AccelerationStructure> : AccelerationStructure
 {
@@ -739,12 +656,8 @@ struct Uniform<AccelerationStructure> : AccelerationStructure
     const TopLevelAccelerationStructure* value = nullptr;
 };
 
-// A sampler member (Samplers.h), assigned the Device::makeSampler sampler to
-// bind. Unlike a texture it holds the handle itself, which costs nothing to
-// copy and lives as long as its Device, so a temporary is welcome here. One
-// left unassigned binds nothing, as an unassigned texture does; a comparison
-// member binds only a sampler with a CompareFunction and a plain member only
-// one without.
+// Holds the handle, so a temporary is fine. A comparison member binds only a
+// sampler with a CompareFunction, a plain member only one without.
 template <>
 struct Uniform<SamplerBinding> : SamplerBinding
 {
@@ -769,9 +682,6 @@ struct Uniform<ComparisonSamplerBinding> : ComparisonSamplerBinding
     Sampler value;
 };
 
-// The non-templated surface the uniform member walk bottoms out in. The templated
-// operator() adapts any Uniform<T> onto it, the same way Miro's Property adapts
-// arbitrary fields onto its Reflector - but shaped for the GPU job.
 class ShaderVisitor
 {
 public:
@@ -862,8 +772,6 @@ protected:
                            detail::ValueHandle& handle,
                            const void* data) = 0;
 
-    // Texture and storage-buffer members are not packed into the uniform block,
-    // so only the walks that care (build, resource bind) override these.
     virtual void onTexture(const char*, Texture2D&, const Texture*, TextureSampling);
     virtual void
         onCubeTexture(const char*, TextureCube&, const Texture*, TextureSampling);
@@ -880,8 +788,7 @@ protected:
                                      const Texture*,
                                      TextureSampling);
 
-    // Every kind TextureFunctions.h adds, told apart by `kind`; a depth kind's
-    // texture is the render target whose plane it reads.
+    // A depth kind's texture is the render target whose plane it reads.
     virtual void onTextureOfKind(const char*,
                                  TextureKind kind,
                                  detail::TextureHandle&,
@@ -904,7 +811,7 @@ protected:
     virtual void
         onIntAtomicBuffer(const char*, IntAtomicBuffer&, const BufferRange&);
 
-    // A struct buffer of either access; `declare` adds its struct to a graph.
+    // `declare` adds the struct to a graph.
     virtual void onStructBuffer(const char*,
                                 BufferAccess access,
                                 detail::StructBufferHandle&,
@@ -916,20 +823,17 @@ protected:
                                   detail::TextureHandle&,
                                   const Texture*);
 
-    // Both sampler members, told apart by `comparison`.
     virtual void onSampler(const char*,
                            detail::SamplerHandle&,
                            bool comparison,
                            const Sampler&);
 
-    // A ray query's scene; null where none was assigned.
+    // Null where none was assigned.
     virtual void onAccelerationStructure(const char*,
                                          AccelerationStructure&,
                                          const TopLevelAccelerationStructure*);
 };
 
-// Build walk: each uniform member adopts a freshly added graph slot, so define()
-// can use it as a live value.
 class ShaderBuildVisitor final : public ShaderVisitor
 {
 public:
@@ -1038,12 +942,7 @@ private:
     ShaderBuilder& builder;
 };
 
-// Upload walk: copy each uniform's current value into the block at its aligned
-// offset. The caller runs finish() once the walk (and any appended tail, like
-// the compute count) is done: MSL pads sizeof(Uniforms) up to the widest
-// member's alignment, and Metal's validation layer checks the bound length
-// against that padded size - a block that stops at the last member's end binds
-// short and aborts the first draw whenever the members end off that boundary.
+// Call finish() after the walk and any appended tail.
 class ShaderUploadVisitor final : public ShaderVisitor
 {
 public:
@@ -1063,17 +962,14 @@ private:
 };
 } // namespace eacp::GPU
 
-// Member-list reflection (MemberList.h): list the declared uniform members once
-// and a reflect body is generated that hands each to the visitor by name.
+// Lists the program's members; place inside the class after them.
 #define EACP_SHADER(...)                                                            \
     void reflectMembers(eacp::GPU::ShaderVisitor& visitor) override                 \
     {                                                                               \
         EACP_GPU_FIELDS(visitor, __VA_ARGS__)                                       \
     }
 
-// Teach the shader layer that a CPU type maps to a shader value (e.g. a 3-float
-// Color is a Float3). Non-intrusive sibling of a `using ShaderValue = ...` member;
-// place at namespace scope after the type is defined.
+// Place at namespace scope after Type is defined.
 #define EACP_SHADER_VALUE(Type, Handle)                                             \
     template <>                                                                     \
     struct eacp::GPU::ShaderValueOf<Type>                                           \
@@ -1081,7 +977,4 @@ private:
         using type = eacp::GPU::Handle;                                             \
     };
 
-// Last, because it needs the macro above: whatever can name ShaderValueOf also
-// sees the Core maths registrations, so no translation unit can pick an overload
-// without them.
 #include "MathValues.h"

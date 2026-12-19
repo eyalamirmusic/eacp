@@ -1,8 +1,3 @@
-// The cross product of the component set with itself, once per swizzle width.
-// The action macro passed in is what makes one accessor out of a set of
-// components: ShaderValue.h declares them inside Swizzles and ShaderValue.cpp
-// defines them. Each includer undefines these again afterwards, which is why
-// the file has no include guard.
 #define EACP_SWIZZLE_PAIR_ROW(PAIR, a) PAIR(a, x) PAIR(a, y) PAIR(a, z) PAIR(a, w)
 
 #define EACP_SWIZZLE_TRIPLE_COLUMN(TRIPLE, a, b)                                    \

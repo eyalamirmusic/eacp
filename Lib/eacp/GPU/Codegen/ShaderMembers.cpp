@@ -7,10 +7,11 @@ namespace eacp::GPU
 {
 namespace
 {
-// Tightly packed columns on the CPU, one per uniformColumnStride in the block.
-void copyMatrixColumns(ValueType type, const void* data, std::byte* block)
+void copyMatrixColumns(ValueType type,
+                       const void* tightlyPackedColumns,
+                       std::byte* block)
 {
-    const auto* columns = static_cast<const std::byte*>(data);
+    const auto* columns = static_cast<const std::byte*>(tightlyPackedColumns);
     auto columnBytes = (std::size_t) matrixRows(type) * sizeof(float);
 
     for (auto column = 0; column < matrixColumns(type); ++column)

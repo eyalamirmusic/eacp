@@ -5,11 +5,6 @@
 #include <cstdint>
 #include <string_view>
 
-// The built-in calls a graph records by name (an ExprKind::Call's text), and
-// what the emitters and the CPU executor need to know of each. A conversion
-// (a call under a type's name) and a bitcast (as_type<...>) are not here: they
-// are recognised by their shape.
-
 namespace eacp::GPU
 {
 enum class Builtin : std::uint8_t
@@ -100,10 +95,9 @@ enum class Builtin : std::uint8_t
     UnpackSnorm16x2
 };
 
-// What kind of function a builtin is, which is how the CPU executor decodes it.
 enum class BuiltinForm : std::uint8_t
 {
-    // A function of one float vector, componentwise.
+    // Componentwise over one float vector.
     Math,
     Absolute,
     MinMax,
@@ -116,11 +110,9 @@ enum class BuiltinForm : std::uint8_t
     MatrixFunction,
     BoolReduction,
 
-    // Only a fragment shader has these.
+    // Fragment shaders only.
     Derivative,
 
-    // eacp's own helpers: per component at any float width, over the
-    // integers at any width, or of the one signature the shader defines.
     ComponentHelper,
     BitHelper,
     PackedHelper
@@ -132,22 +124,16 @@ enum : std::uint8_t
 {
     none = 0,
 
-    // An f16 result already a half of the arguments, which HLSL leaves
-    // unrounded (isRoundedToHalf).
+    // An f16 result exactly a half of the arguments, unrounded on HLSL.
     halfExact = 1 << 0,
 
-    // GLSL takes a scalar beside a vector only in a few trailing positions, so
-    // the scalar arguments of these are widened; MSL's fma takes one type
-    // throughout. HLSL promotes a scalar itself.
     glslWidensScalars = 1 << 1,
     metalWidensScalars = 1 << 2,
 
-    // WGSL has no overloading, so these are helpers defined once per argument
-    // type and named after it (getWgslTypedHelperName).
+    // One WGSL helper per argument type (getWgslTypedHelperName).
     wgslTypedHelper = 1 << 3,
 
-    // WGSL's own function on an unsigned argument, but a typed helper as
-    // above on a signed one.
+    // WGSL's own function on an unsigned argument, a typed helper on a signed.
     wgslSignedTypedHelper = 1 << 4
 };
 } // namespace BuiltinTraits
@@ -174,17 +160,6 @@ struct BuiltinInfo
 inline constexpr auto builtinCount =
     static_cast<std::size_t>(Builtin::UnpackSnorm16x2) + 1;
 
-// HLSL's fma is double-only; mad is its float multiply-add. The inverse
-// hyperbolics are helpers there (ShaderHelpers.cpp); Metal's own asinh, under
-// the fast math its library compiles with, cancels for a negative argument, so
-// it is a helper there too. GLSL has no log10.
-//
-// Most of eacp's bit and packing helpers are WGSL's own functions under their
-// own names. Chrome on Metal lowers WGSL's asinh to Metal's, so it is a helper
-// on WGSL too; the normalized packs stay helpers there, as Chrome on Metal
-// rounds them differently from WGSL's formula (ShaderWgslHelpers.cpp), and so
-// is a signed extractBits, whose count of zero gives -1 for a negative value
-// there rather than 0.
 inline constexpr auto builtinTable = []
 {
     using namespace BuiltinTraits;
@@ -363,8 +338,7 @@ constexpr std::string_view getBuiltinName(Builtin id)
     return getBuiltinInfo(id).name;
 }
 
-// Null for a name that is no builtin's: a conversion, a bitcast, or a call
-// the table does not know.
+// Null for a conversion, a bitcast or any name not in the table.
 constexpr const BuiltinInfo* findBuiltin(std::string_view name)
 {
     for (const auto& info: builtinTable)
