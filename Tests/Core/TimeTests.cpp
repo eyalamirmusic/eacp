@@ -2,9 +2,15 @@
 
 #include <eacp/Core/Utils/Time.h>
 
+#include <chrono>
+#include <cstdint>
+#include <limits>
+
 using namespace nano;
 using eacp::Time::formatIso8601;
+using eacp::Time::Instant;
 using eacp::Time::MS;
+using eacp::Time::Nanoseconds;
 
 namespace
 {
@@ -20,8 +26,70 @@ auto tFormatsIso8601 = test("Time/formatIso8601") = []
     check(formatIso8601(leapDayPlusOneMillisecond) == "2000-02-29T00:00:00.001Z");
 };
 
+auto tFormatsLocalTimeOfDay = test("Time/formatLocalTimeOfDay") = []
+{
+    const auto text = eacp::Time::formatLocalTimeOfDay(selfDestructCrash);
+
+    check(text.size() == 12);
+    check(text[2] == ':' && text[5] == ':' && text[8] == '.');
+    check(text.ends_with(":02.569"));
+
+    for (auto index: {0, 1, 3, 4, 6, 7, 9, 10, 11})
+        check(text[(size_t) index] >= '0' && text[(size_t) index] <= '9');
+
+    check(eacp::Time::formatLocalTimeOfDay(MS {1793126882005}).ends_with(".005"));
+};
+
 auto tSinceEpochIsWallClock = test("Time/sinceEpochIsWallClock") = []
 { check(eacp::Time::sinceEpoch() > selfDestructCrash); };
+
+auto tInstantMatchesSteadyClock = test("Time/instantMatchesSteadyClock") = []
+{
+    using namespace std::chrono;
+    const auto before = Instant::now();
+    const auto chronoNow =
+        duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
+    const auto after = Instant::now();
+
+    check(before.nanoseconds <= chronoNow);
+    check(chronoNow <= after.nanoseconds);
+};
+
+auto tInstantAdvances = test("Time/instantAdvancesAcrossASleep") = []
+{
+    const auto start = Instant::now();
+    eacp::Time::sleep(MS {20});
+    const auto elapsed = Instant::now() - start;
+
+    check(elapsed.milliseconds() >= 20.0);
+    check(elapsed.seconds() >= 0.02);
+    check(Instant::now() > start);
+};
+
+auto tInstantArithmetic = test("Time/instantArithmetic") = []
+{
+    const auto origin = Instant {5'000'000'000};
+
+    check(origin + MS {3} == Instant {5'003'000'000});
+    check(origin - MS {3} == Instant {4'997'000'000});
+    check((origin + MS {1500}) - origin == Nanoseconds {1'500'000'000});
+    check((origin - (origin + MS {2})).count == -2'000'000);
+    check(origin - MS {-3} == origin + MS {3});
+    check(Instant {} < origin);
+    check(Instant {} == Instant {});
+    check(origin.secondsSinceClockEpoch() == 5.0);
+};
+
+auto tInstantSaturates = test("Time/instantSaturates") = []
+{
+    const auto latest = std::numeric_limits<std::int64_t>::max();
+    const auto earliest = std::numeric_limits<std::int64_t>::min();
+
+    check(Instant::now() + MS {latest} == Instant {latest});
+    check(Instant {latest - 1} + MS {1} == Instant {latest});
+    check(Instant::now() - MS {latest} == Instant {earliest});
+    check(Instant {} - MS {earliest} == Instant {latest});
+};
 
 auto tStopwatchMeasuresASleep = test("Time/stopwatchMeasuresASleep") = []
 {

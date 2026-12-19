@@ -7,12 +7,12 @@
 #include "../Utils/Console.h"
 #include "../Utils/Logging.h"
 #include "../Utils/Singleton.h"
+#include "../Utils/Time.h"
 
 #include <emscripten/emscripten.h>
 #include <emscripten/eventloop.h>
 
 #include <algorithm>
-#include <chrono>
 #include <map>
 #include <optional>
 #include <stdexcept>
@@ -186,12 +186,9 @@ void refuseWait()
     refuseWaitOutsideMainStack();
 }
 
-using CallAfterClock = std::chrono::steady_clock;
-
-double millisecondsUntil(CallAfterClock::time_point due)
+double millisecondsUntil(Time::Instant due)
 {
-    auto left = due - CallAfterClock::now();
-    return std::chrono::duration<double, std::milli>(left).count();
+    return (due - Time::Instant::now()).milliseconds();
 }
 
 struct CallAfterTimers
@@ -202,8 +199,8 @@ struct CallAfterTimers
     CallAfterTimers(const CallAfterTimers&) = delete;
     CallAfterTimers& operator=(const CallAfterTimers&) = delete;
 
-    std::multimap<CallAfterClock::time_point, Callback> pending;
-    std::optional<CallAfterClock::time_point> armedFor;
+    std::multimap<Time::Instant, Callback> pending;
+    std::optional<Time::Instant> armedFor;
 };
 
 CallAfterTimers& getCallAfterTimers()
@@ -231,7 +228,7 @@ void fireCallAfter()
     timers.armedFor.reset();
 
     while (!timers.pending.empty()
-           && timers.pending.begin()->first <= CallAfterClock::now())
+           && timers.pending.begin()->first <= Time::Instant::now())
     {
         callAsync(timers.pending.begin()->second);
         timers.pending.erase(timers.pending.begin());
@@ -360,7 +357,7 @@ void callAfter(Time::MS delay, Callback func)
     }
 
     auto& timers = getCallAfterTimers();
-    auto due = CallAfterClock::now() + std::chrono::milliseconds {delay.count};
+    auto due = Time::Instant::now() + delay;
     timers.pending.emplace(due, std::move(func));
     armCallAfterTimeout(timers);
 }

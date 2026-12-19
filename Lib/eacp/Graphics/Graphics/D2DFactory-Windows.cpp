@@ -6,12 +6,13 @@
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Singleton.h>
+#include <eacp/Core/Utils/Time.h>
 
 #include <d3d11.h>
 #include <dxgi1_2.h>
 
 #include <algorithm>
-#include <chrono>
+#include <cstdint>
 #include <optional>
 
 namespace eacp::Graphics
@@ -59,6 +60,17 @@ InjectedFaults& injectedFaults()
 {
     static auto faults = InjectedFaults {};
     return faults;
+}
+
+Time::MS roundUpToMS(Time::Nanoseconds duration)
+{
+    constexpr auto nanosecondsPerMS = std::int64_t {1'000'000};
+    auto wholeMS = duration.count / nanosecondsPerMS;
+
+    if (wholeMS * nanosecondsPerMS < duration.count)
+        ++wholeMS;
+
+    return Time::MS {wholeMS};
 }
 } // namespace
 
@@ -112,7 +124,7 @@ public:
 
     void retryRecoveryIfDue()
     {
-        if (retryDue && Clock::now() >= *retryDue)
+        if (retryDue && Time::Instant::now() >= *retryDue)
             retryRecovery();
     }
 
@@ -121,12 +133,12 @@ public:
         if (!retryDue)
             return;
 
-        const auto untilDue = *retryDue - Clock::now();
+        const auto untilDue = *retryDue - Time::Instant::now();
 
-        if (untilDue <= Clock::duration::zero())
+        if (untilDue.count <= 0)
             retryRecovery();
         else
-            scheduleRetry(std::chrono::ceil<std::chrono::milliseconds>(untilDue));
+            scheduleRetry(roundUpToMS(untilDue));
     }
 
     bool recoverFromDeviceLoss(HRESULT hr)
@@ -366,8 +378,8 @@ private:
                  "retrying, from every {} ms up to every {} s.",
                  what,
                  static_cast<unsigned long>(hr),
-                 firstRetryDelay.count(),
-                 maxRetryDelay.count() / 1000);
+                 firstRetryDelay.count,
+                 maxRetryDelay.count / 1000);
 
         retryDelay = recoveryFailing ? std::min(retryDelay * 2, maxRetryDelay)
                                      : firstRetryDelay;
@@ -376,14 +388,14 @@ private:
         if (!d2dFactory)
             return;
 
-        retryDue = Clock::now() + retryDelay;
+        retryDue = Time::Instant::now() + retryDelay;
         scheduleRetry(retryDelay);
     }
 
-    void scheduleRetry(std::chrono::milliseconds delay)
+    void scheduleRetry(Time::MS delay)
     {
         const auto token = ++retryToken;
-        Threads::callAfter(Time::MS {delay.count()},
+        Threads::callAfter(delay,
                            [this, token]
                            {
                                if (token == retryToken)
@@ -424,18 +436,16 @@ private:
         dwriteFactory.Reset();
     }
 
-    using Clock = std::chrono::steady_clock;
-
-    static constexpr auto firstRetryDelay = std::chrono::milliseconds {500};
-    static constexpr auto maxRetryDelay = std::chrono::milliseconds {30000};
+    static constexpr auto firstRetryDelay = Time::MS {500};
+    static constexpr auto maxRetryDelay = Time::MS {30000};
 
     bool initialized = false;
     uint64_t generation = 1;
 
     bool compositionWanted = false;
     bool recoveryFailing = false;
-    std::chrono::milliseconds retryDelay = firstRetryDelay;
-    std::optional<Clock::time_point> retryDue;
+    Time::MS retryDelay = firstRetryDelay;
+    std::optional<Time::Instant> retryDue;
     static inline uint64_t retryToken = 0;
 
     ComPtr<ID3D11Device> d3dDevice;

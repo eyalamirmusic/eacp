@@ -170,6 +170,11 @@ become U+FFFD, one per maximal subpart) and none failing:
 
 - `MS` — a millisecond count, the unit every eacp API takes; `MS + MS`, `MS * int64`
 - `sleep(MS)` / `sleepMS(int)` — block the calling thread
+- `Instant` (`Utils/Instant.h`, included by `Time.h`) — a steady-clock point
+  in int64 `nanoseconds`, the same clock as `std::chrono::steady_clock`:
+  `Instant::now()`, `Instant ± MS` (saturating), `Instant - Instant` →
+  `Nanoseconds` (`count`, `milliseconds()`, `seconds()` as double),
+  `secondsSinceClockEpoch()`, ordered; `Instant {}` is the clock's epoch
 - `Deadline(timeout)` — `expired()`, `remaining()`
 - `waitUntil(condition, timeout, poll = 10 ms)` — sleep-poll `condition` off
   the event loop until it holds or `timeout` passes; true if it held. For
@@ -188,6 +193,8 @@ become U+FFFD, one per maximal subpart) and none failing:
   leave the process
 - `formatIso8601(MS)` — UTC as ISO 8601 with milliseconds,
   `2026-10-27T18:48:02.569Z`
+- `formatLocalTimeOfDay(MS)` — local time of day with milliseconds,
+  `18:48:02.569`, as log lines are stamped
 
 ## Encoding and archives — `Core/Utils/Base64.h`, `Core/Utils/Hash.h`, `Core/Utils/Zip.h`
 
@@ -345,8 +352,7 @@ become U+FFFD, one per maximal subpart) and none failing:
   constant-initialized, so not for a namespace-scope global; use a
   function-local static
 - `ConditionVariable` (`Mutex.h`) — `notifyOne`/`notifyAll`, `wait`,
-  `waitFor(lock, MS[, pred])`, `waitUntil(lock, SteadyDeadline[, pred])`;
-  `SteadyDeadline::now()`/`after(MS)`/`from(steady_clock::time_point)`
+  `waitFor(lock, MS[, pred])`, `waitUntil(lock, Time::Instant[, pred])`
 - `keepWindowsErrorReportingOn()` (`ThreadUtils-Windows.h`) — stop eacp hiding crashes from Windows Error Reporting
 
 ## Plugins — `Core/Plugins/`

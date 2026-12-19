@@ -11,7 +11,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <limits>
 #include <stdexcept>
 
@@ -156,9 +155,9 @@ void applyTimeouts(HINTERNET request, const Request& req, bool waitsThroughSilen
 
 class TimedRequestHandle
 {
-    using Clock = std::chrono::steady_clock;
-
-    static constexpr auto cancelPollInterval = std::chrono::milliseconds(25);
+    static constexpr auto cancelPollInterval = Time::MS {25};
+    static constexpr auto never =
+        Time::Instant {std::numeric_limits<std::int64_t>::max()};
 
 public:
     ~TimedRequestHandle()
@@ -179,11 +178,10 @@ public:
         if (timeout.count <= 0 && idleTimeout.count <= 0 && progress == nullptr)
             return;
 
-        auto now = Clock::now();
-        auto due = timeout.count > 0 ? now + std::chrono::milliseconds(timeout.count)
-                                     : Clock::time_point::max();
+        auto now = Time::Instant::now();
+        auto due = timeout.count > 0 ? now + timeout : never;
 
-        idleLimit = std::chrono::milliseconds(idleTimeout.count);
+        idleLimit = idleTimeout;
         lastActivity = now;
         watchdog.start([this, due] { watch(due); });
     }
@@ -191,7 +189,7 @@ public:
     void noteActivity()
     {
         auto lock = Threads::ScopedLock(mutex);
-        lastActivity = Clock::now();
+        lastActivity = Time::Instant::now();
     }
 
     HINTERNET get() const { return handle; }
@@ -206,20 +204,20 @@ public:
     }
 
 private:
-    Clock::time_point idleDue() const
+    Time::Instant idleDue() const
     {
-        if (idleLimit.count() <= 0)
-            return Clock::time_point::max();
+        if (idleLimit.count <= 0)
+            return never;
 
         return lastActivity + idleLimit;
     }
 
-    Clock::time_point nextCancelCheck() const
+    Time::Instant nextCancelCheck() const
     {
         if (progress == nullptr)
-            return Clock::time_point::max();
+            return never;
 
-        return Clock::now() + cancelPollInterval;
+        return Time::Instant::now() + cancelPollInterval;
     }
 
     bool isCancelled() const
@@ -227,27 +225,20 @@ private:
         return progress != nullptr && progress->cancel.load();
     }
 
-    static Threads::SteadyDeadline toSteadyDeadline(Clock::time_point due)
-    {
-        auto sinceEpoch = due.time_since_epoch();
-        return {std::chrono::duration_cast<std::chrono::nanoseconds>(sinceEpoch)
-                    .count()};
-    }
-
-    bool waitUntilFinished(Threads::ScopedLock& lock, Clock::time_point next)
+    bool waitUntilFinished(Threads::ScopedLock& lock, Time::Instant next)
     {
         auto isFinished = [this] { return finished; };
 
-        if (next == Clock::time_point::max())
+        if (next == never)
         {
             settled.wait(lock, isFinished);
             return true;
         }
 
-        return settled.waitUntil(lock, toSteadyDeadline(next), isFinished);
+        return settled.waitUntil(lock, next, isFinished);
     }
 
-    void watch(Clock::time_point due)
+    void watch(Time::Instant due)
     {
         auto lock = Threads::ScopedLock(mutex);
 
@@ -264,7 +255,7 @@ private:
                 break;
             }
 
-            auto now = Clock::now();
+            auto now = Time::Instant::now();
 
             if (now >= due || now >= idleDue())
             {
@@ -297,8 +288,8 @@ private:
 
     HINTERNET handle = nullptr;
     const DownloadProgress* progress = nullptr;
-    std::chrono::milliseconds idleLimit {0};
-    Clock::time_point lastActivity;
+    Time::MS idleLimit;
+    Time::Instant lastActivity;
     Threads::Thread watchdog {{.name = "HTTP Watchdog"}};
     Threads::Mutex mutex;
     Threads::ConditionVariable settled;

@@ -1,17 +1,13 @@
 #include "Logging.h"
 #include "Common.h"
-#include <chrono>
 
 #include "LoggingPlatform.h"
 #include "../Threads/Mutex.h"
 
-#include <ctime>
 #include <filesystem>
 #include <fstream>
-#include <iomanip>
 #include <iostream>
 #include <set>
-#include <sstream>
 #include <system_error>
 
 namespace eacp
@@ -32,28 +28,12 @@ LogState& state()
     return instance;
 }
 
-std::string timestamp()
-{
-    auto now = std::chrono::system_clock::now();
-    auto time = std::chrono::system_clock::to_time_t(now);
-    auto millis =
-        std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch())
-            .count()
-        % 1000;
-
-    auto tm = Detail::localTime(time);
-
-    auto stream = std::ostringstream {};
-    stream << std::put_time(&tm, "%H:%M:%S") << '.' << std::setfill('0')
-           << std::setw(3) << millis;
-    return stream.str();
-}
-
 } // namespace
 
 void logMessage(std::string_view text)
 {
-    auto line = timestamp() + " | " + std::string {text};
+    auto line =
+        Time::formatLocalTimeOfDay(Time::sinceEpoch()) + " | " + std::string {text};
 
     {
         auto guard = Threads::ScopedLock {state().mutex};

@@ -6,7 +6,6 @@
 
 #include <curl/curl.h>
 
-#include <chrono>
 #include <cstdio>
 #include <stdexcept>
 
@@ -28,8 +27,6 @@ void initCurlOnce()
 
 class TransferWatch
 {
-    using Clock = std::chrono::steady_clock;
-
 public:
     TransferWatch(DownloadProgress* progressToReport, Time::MS idleLimitToUse)
         : progress(progressToReport)
@@ -79,7 +76,7 @@ private:
         if (idleLimit.count <= 0)
             return false;
 
-        auto now = Clock::now();
+        auto now = Time::Instant::now();
 
         if (moved != lastMoved)
         {
@@ -88,9 +85,7 @@ private:
             return false;
         }
 
-        auto quiet = std::chrono::duration_cast<std::chrono::milliseconds>(
-            now - lastActivity);
-        idleExpired = quiet.count() >= idleLimit.count;
+        idleExpired = now >= lastActivity + idleLimit;
         return idleExpired;
     }
 
@@ -99,7 +94,7 @@ private:
     std::int64_t offset = 0;
     bool reporting = true;
     curl_off_t lastMoved = 0;
-    Clock::time_point lastActivity = Clock::now();
+    Time::Instant lastActivity = Time::Instant::now();
     bool idleExpired = false;
 };
 

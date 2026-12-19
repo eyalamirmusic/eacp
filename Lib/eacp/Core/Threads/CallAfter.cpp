@@ -3,6 +3,7 @@
 #include "Mutex.h"
 #include "Thread.h"
 #include "../Utils/Singleton.h"
+#include "../Utils/Time.h"
 
 #include <map>
 
@@ -24,8 +25,7 @@ public:
     {
         {
             auto lock = ScopedLock(mutex);
-            pending.emplace(SteadyDeadline::after(delay).nanoseconds,
-                            std::move(func));
+            pending.emplace(Time::Instant::now() + delay, std::move(func));
 
             if (!worker.isJoinable())
             {
@@ -60,7 +60,7 @@ private:
             if (pending.empty())
                 wake.wait(lock);
             else
-                wake.waitUntil(lock, SteadyDeadline {pending.begin()->first});
+                wake.waitUntil(lock, pending.begin()->first);
 
             dispatchDue(lock);
         }
@@ -68,7 +68,7 @@ private:
 
     void dispatchDue(ScopedLock& lock)
     {
-        auto now = SteadyDeadline::now().nanoseconds;
+        auto now = Time::Instant::now();
 
         while (running && !pending.empty() && pending.begin()->first <= now)
         {
@@ -81,8 +81,7 @@ private:
         }
     }
 
-    // Keyed by SteadyDeadline nanoseconds.
-    std::multimap<long long, Callback> pending;
+    std::multimap<Time::Instant, Callback> pending;
     bool running = false;
     Mutex mutex;
     ConditionVariable wake;

@@ -3,7 +3,6 @@
 #include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Core/Utils/WinInclude.h>
-#include <chrono>
 
 #include "Camera.h"
 
@@ -37,6 +36,13 @@ namespace mediaprops = winrt::Windows::Media::MediaProperties;
 
 namespace
 {
+constexpr auto timeSpanTicksPerSecond = 1e7;
+
+double secondsOf(winrt::Windows::Foundation::TimeSpan span)
+{
+    return (double) span.count() / timeSpanTicksPerSecond;
+}
+
 void ensureApartment()
 {
     try
@@ -296,10 +302,7 @@ struct Camera::Native
         auto relative = frame.SystemRelativeTime();
 
         if (relative)
-            timestampSeconds =
-                std::chrono::duration_cast<std::chrono::duration<double>>(
-                    relative.Value())
-                    .count();
+            timestampSeconds = secondsOf(relative.Value());
 
         context.latest.set(base, width, height, stride);
         context.notifyFrameArrived();

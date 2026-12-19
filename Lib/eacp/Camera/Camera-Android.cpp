@@ -5,6 +5,7 @@
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Logging.h>
+#include <eacp/Core/Utils/Time.h>
 
 #include <camera/NdkCameraCaptureSession.h>
 #include <camera/NdkCameraDevice.h>
@@ -16,7 +17,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -32,7 +32,7 @@ namespace
 {
 constexpr auto cameraPermission = "android.permission.CAMERA";
 constexpr auto maxReaderImages = 4;
-constexpr auto displayRotationRefresh = std::chrono::seconds {1};
+constexpr auto displayRotationRefresh = Time::MS {1000};
 
 bool succeeded(camera_status_t status, const char* what)
 {
@@ -764,10 +764,10 @@ struct Camera::Native
 
     int displayRotationDegrees()
     {
-        auto now = std::chrono::steady_clock::now();
+        auto now = Time::Instant::now();
 
-        if (displayReadAt == std::chrono::steady_clock::time_point {}
-            || now - displayReadAt >= displayRotationRefresh)
+        if (displayReadAt == Time::Instant {}
+            || now >= displayReadAt + displayRotationRefresh)
         {
             if (auto degrees = readDisplayRotationDegrees())
                 displayDegrees = *degrees;
@@ -859,7 +859,7 @@ struct Camera::Native
 
     Vector<std::uint8_t> packed;
     int displayDegrees = 0;
-    std::chrono::steady_clock::time_point displayReadAt {};
+    Time::Instant displayReadAt {};
 };
 
 Camera::Camera()

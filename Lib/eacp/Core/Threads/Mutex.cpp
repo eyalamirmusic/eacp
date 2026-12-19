@@ -25,9 +25,7 @@ static_assert(
 static_assert(
     fitsMutexStorage<std::condition_variable, Detail::conditionStorageSize>());
 
-// Nanoseconds, about 31 years.
-constexpr auto longestMutexTimeout = std::int64_t {1'000'000'000'000};
-constexpr auto longestMutexWait = 1'000'000'000'000'000'000LL;
+constexpr auto longestMutexWait = std::int64_t {1'000'000'000'000'000'000};
 
 class AdoptedMutexLock
 {
@@ -154,20 +152,6 @@ RecursiveMutex& ScopedRecursiveLock::mutex() const
     return target;
 }
 
-SteadyDeadline SteadyDeadline::now()
-{
-    auto sinceEpoch = std::chrono::steady_clock::now().time_since_epoch();
-    return {
-        std::chrono::duration_cast<std::chrono::nanoseconds>(sinceEpoch).count()};
-}
-
-SteadyDeadline SteadyDeadline::after(const Time::MS& timeout)
-{
-    auto milliseconds =
-        std::clamp(timeout.count, std::int64_t {0}, longestMutexTimeout);
-    return {now().nanoseconds + milliseconds * 1'000'000};
-}
-
 ConditionVariable::ConditionVariable()
 {
     storage.emplace<std::condition_variable>();
@@ -191,26 +175,30 @@ void ConditionVariable::wait(ScopedLock& lock)
     storage.get<std::condition_variable>().wait(adopted.lock);
 }
 
-bool ConditionVariable::waitUntil(ScopedLock& lock, SteadyDeadline deadline)
+bool ConditionVariable::waitUntil(ScopedLock& lock, Time::Instant deadline)
 {
     assert(lock.ownsLock());
 
-    auto now = SteadyDeadline::now().nanoseconds;
+    auto now = Time::Instant::now();
 
-    if (deadline.nanoseconds <= now)
+    if (deadline <= now)
         return false;
 
-    auto remaining = std::min(deadline.nanoseconds - now, longestMutexWait);
+    auto remaining = std::min((deadline - now).count, longestMutexWait);
     auto adopted = AdoptedMutexLock(lock.mutex().storage.get<std::mutex>());
     auto status = storage.get<std::condition_variable>().wait_for(
         adopted.lock, std::chrono::nanoseconds {remaining});
 
-    return status == std::cv_status::no_timeout
-           || SteadyDeadline::now().nanoseconds < deadline.nanoseconds;
+    return status == std::cv_status::no_timeout || Time::Instant::now() < deadline;
 }
 
 bool ConditionVariable::waitFor(ScopedLock& lock, Time::MS timeout)
 {
-    return waitUntil(lock, SteadyDeadline::after(timeout));
+    return waitUntil(lock, deadlineAfter(timeout));
+}
+
+Time::Instant ConditionVariable::deadlineAfter(const Time::MS& timeout)
+{
+    return Time::Instant::now() + timeout;
 }
 } // namespace eacp::Threads

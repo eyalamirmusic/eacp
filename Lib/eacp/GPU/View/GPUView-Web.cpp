@@ -7,13 +7,13 @@
 
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/Logging.h>
+#include <eacp/Core/Utils/Time.h>
 #include <eacp/Graphics/Helpers/DisplayLink.h>
 #include <eacp/Graphics/Image/Image.h>
 #include <eacp/Graphics/Image/ImageOps.h>
 #include <eacp/Graphics/View/View-Linux.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <string_view>
@@ -168,8 +168,6 @@ struct GPUView::Native
 
     bool tickIsDue()
     {
-        using Clock = std::chrono::steady_clock;
-
         if (maxFps <= 0)
         {
             pacingStarted = false;
@@ -177,7 +175,7 @@ struct GPUView::Native
         }
 
         const auto interval = 1.0 / static_cast<double>(maxFps);
-        const auto now = Clock::now();
+        const auto now = Time::Instant::now();
 
         if (!pacingStarted)
         {
@@ -186,7 +184,7 @@ struct GPUView::Native
             accumulated = interval;
         }
 
-        const auto period = std::chrono::duration<double>(now - lastTick).count();
+        const auto period = (now - lastTick).seconds();
         lastTick = now;
         accumulated += period;
 
@@ -402,7 +400,7 @@ struct GPUView::Native
 
     Callback stampedTick = [] {};
 
-    std::chrono::steady_clock::time_point lastTick;
+    Time::Instant lastTick;
     double accumulated = 0.0;
     bool pacingStarted = false;
 };

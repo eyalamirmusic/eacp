@@ -1,10 +1,12 @@
 #include "Time.h"
 
 #include "Format.h"
+#include "LoggingPlatform.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <thread>
 
 namespace eacp::Time
@@ -12,14 +14,44 @@ namespace eacp::Time
 namespace
 {
 constexpr std::int64_t nanosecondsPerMs = 1'000'000;
-
-std::int64_t nowNanoseconds()
-{
-    using namespace std::chrono;
-    return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch())
-        .count();
-}
+constexpr auto latestNanoseconds = std::numeric_limits<std::int64_t>::max();
+constexpr auto earliestNanoseconds = std::numeric_limits<std::int64_t>::min();
+constexpr auto longestOffsetMs = latestNanoseconds / nanosecondsPerMs;
 } // namespace
+
+Instant Instant::now()
+{
+    const auto sinceEpoch = std::chrono::steady_clock::now().time_since_epoch();
+    return Instant {
+        std::chrono::duration_cast<std::chrono::nanoseconds>(sinceEpoch).count()};
+}
+
+Instant operator+(Instant instant, MS duration)
+{
+    if (duration.count > longestOffsetMs)
+        return Instant {latestNanoseconds};
+
+    if (duration.count < -longestOffsetMs)
+        return Instant {earliestNanoseconds};
+
+    const auto offset = duration.count * nanosecondsPerMs;
+
+    if (offset > 0 && instant.nanoseconds > latestNanoseconds - offset)
+        return Instant {latestNanoseconds};
+
+    if (offset < 0 && instant.nanoseconds < earliestNanoseconds - offset)
+        return Instant {earliestNanoseconds};
+
+    return Instant {instant.nanoseconds + offset};
+}
+
+Instant operator-(Instant instant, MS duration)
+{
+    if (duration.count < -longestOffsetMs)
+        return Instant {latestNanoseconds};
+
+    return instant + MS {-duration.count};
+}
 
 void sleep(MS duration)
 {
@@ -58,39 +90,54 @@ std::string formatIso8601(MS sinceUnixEpoch)
                            clock.subseconds().count());
 }
 
+std::string formatLocalTimeOfDay(MS sinceUnixEpoch)
+{
+    using namespace std::chrono;
+    const auto time = sys_time<milliseconds> {milliseconds {sinceUnixEpoch.count}};
+    const auto wholeSeconds = floor<seconds>(time);
+    const auto millis = (time - wholeSeconds).count();
+    const auto local = Detail::localTime(system_clock::to_time_t(wholeSeconds));
+    return Strings::format("{:02}:{:02}:{:02}.{:03}",
+                           local.tm_hour,
+                           local.tm_min,
+                           local.tm_sec,
+                           millis);
+}
+
 Deadline::Deadline(MS timeout)
-    : endNanoseconds(nowNanoseconds() + timeout.count * nanosecondsPerMs)
+    : end(Instant::now() + timeout)
 {
 }
 
 bool Deadline::expired() const
 {
-    return nowNanoseconds() >= endNanoseconds;
+    return Instant::now() >= end;
 }
 
 MS Deadline::remaining() const
 {
-    const auto left = endNanoseconds - nowNanoseconds();
+    const auto now = Instant::now();
 
-    if (left <= 0)
+    if (now >= end)
         return MS {0};
 
+    const auto left = (end - now).count;
     return MS {(left + nanosecondsPerMs - 1) / nanosecondsPerMs};
 }
 
 Stopwatch::Stopwatch()
-    : startNanoseconds(nowNanoseconds())
+    : start(Instant::now())
 {
 }
 
 double Stopwatch::elapsedMilliseconds() const
 {
-    return (double) (nowNanoseconds() - startNanoseconds) / 1e6;
+    return (Instant::now() - start).milliseconds();
 }
 
 void Stopwatch::restart()
 {
-    startNanoseconds = nowNanoseconds();
+    start = Instant::now();
 }
 
 void Samples::add(double milliseconds)

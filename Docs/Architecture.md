@@ -568,9 +568,9 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   (`EventLoop-Web.cpp`)
 - `Timer`: periodic callbacks, taking either `Time::MS` or an integer Hz
 - `Mutex`, `RecursiveMutex`, `ScopedLock`, `ScopedRecursiveLock`,
-  `ConditionVariable` and `SteadyDeadline` (`Threads/Mutex.h`, which includes
-  no standard or platform header): public headers use these, never `<mutex>`
-  or `<condition_variable>`, which cost tens of milliseconds per translation
+  `ConditionVariable` (`Threads/Mutex.h`, whose deadlines are `Time::Instant`
+  and which includes only small standard headers and no platform header):
+  public headers use these, never `<mutex>` or `<condition_variable>`, which cost tens of milliseconds per translation
   unit on MSVC and libstdc++. Each holds the standard type
   (`std::mutex`, `std::recursive_mutex`, `std::condition_variable`) inline in a
   `FixedSizeAny` (`Utils/FixedSizeAny.h`, no heap) sized for the largest

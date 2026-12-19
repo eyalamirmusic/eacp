@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Containers.h"
+#include "Instant.h"
 
 #include <compare>
 #include <cstdint>
@@ -25,6 +26,25 @@ constexpr MS operator*(MS duration, std::int64_t factor)
     return MS {duration.count * factor};
 }
 
+struct Nanoseconds
+{
+    std::int64_t count = 0;
+
+    constexpr double milliseconds() const { return (double) count / 1e6; }
+    constexpr double seconds() const { return (double) count / 1e9; }
+
+    friend constexpr auto operator<=>(Nanoseconds, Nanoseconds) = default;
+};
+
+// Saturates at the int64 range instead of overflowing.
+Instant operator+(Instant instant, MS duration);
+Instant operator-(Instant instant, MS duration);
+
+constexpr Nanoseconds operator-(Instant later, Instant earlier)
+{
+    return Nanoseconds {later.nanoseconds - earlier.nanoseconds};
+}
+
 void sleep(MS duration);
 
 void sleepMS(int ms);
@@ -34,6 +54,9 @@ MS sinceEpoch();
 
 // UTC as ISO 8601 with milliseconds, "2026-10-27T18:48:02.569Z".
 std::string formatIso8601(MS sinceUnixEpoch);
+
+// Local time of day with milliseconds, "18:48:02.569".
+std::string formatLocalTimeOfDay(MS sinceUnixEpoch);
 
 class Deadline
 {
@@ -46,7 +69,7 @@ public:
     MS remaining() const;
 
 private:
-    std::int64_t endNanoseconds = 0;
+    Instant end;
 };
 
 // Sleeps the calling thread between checks and never pumps the event loop;
@@ -78,7 +101,7 @@ public:
     void restart();
 
 private:
-    std::int64_t startNanoseconds = 0;
+    Instant start;
 };
 
 // Timings in milliseconds; an empty set reports 0.
