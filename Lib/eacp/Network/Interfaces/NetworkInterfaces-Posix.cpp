@@ -30,9 +30,6 @@ int countOneBits(const std::uint8_t* mask, int size)
     return ones;
 }
 
-// macOS and iOS hand a link-local IPv6 address back with its interface index
-// written into the second 16-bit group (fe80:4::1); the address itself has
-// zeros there.
 void clearEmbeddedScope(in6_addr& address)
 {
     if (address.s6_addr[0] == 0xfe && (address.s6_addr[1] & 0xc0) == 0x80)

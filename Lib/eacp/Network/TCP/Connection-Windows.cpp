@@ -9,8 +9,6 @@ namespace eacp::TCP::detail
 {
 namespace
 {
-// Winsock must stay initialised for the whole life of any socket, so unlike
-// the per-call guards elsewhere this is a process-lifetime singleton.
 void ensureWinsockInitialized()
 {
     static auto started = []
@@ -38,12 +36,6 @@ bool waitWritable(SOCKET socket, Time::MS timeout)
     FD_ZERO(&writable);
     FD_SET(socket, &writable);
 
-    // Winsock signals a FAILED non-blocking connect (e.g. connection refused by a
-    // closed port) ONLY in the exception set — never as writable, unlike POSIX.
-    // Without watching it, select() ignores the refusal and blocks for the entire
-    // connectTimeout (15 s for the Ableton probe), stalling whatever thread the
-    // connect runs on. The caller distinguishes success from failure right after
-    // via pendingSocketError(), so reporting "ready" on either event is correct.
     auto failed = fd_set {};
     FD_ZERO(&failed);
     FD_SET(socket, &failed);
@@ -52,8 +44,8 @@ bool waitWritable(SOCKET socket, Time::MS timeout)
     tv.tv_sec = (long) (timeout.count / 1000);
     tv.tv_usec = (long) ((timeout.count % 1000) * 1000);
 
-    auto* deadline = timeout.count > 0 ? &tv : nullptr; // null = block forever
-    return ::select(0, nullptr, &writable, &failed, deadline) > 0;
+    auto* deadlineOrForever = timeout.count > 0 ? &tv : nullptr;
+    return ::select(0, nullptr, &writable, &failed, deadlineOrForever) > 0;
 }
 
 int pendingSocketError(SOCKET socket)
@@ -67,18 +59,15 @@ int pendingSocketError(SOCKET socket)
 
 void armTimeouts(SOCKET socket, Time::MS ioTimeout)
 {
-    // Zero milliseconds is "block forever" to setsockopt, so clearing a
-    // timeout is the same call as setting one.
-    auto millis = (DWORD) (ioTimeout.count > 0 ? ioTimeout.count : 0);
+    auto zeroBlocksForever = DWORD {0};
+    auto millis = ioTimeout.count > 0 ? (DWORD) ioTimeout.count : zeroBlocksForever;
     ::setsockopt(
         socket, SOL_SOCKET, SO_RCVTIMEO, (const char*) &millis, sizeof(millis));
     ::setsockopt(
         socket, SOL_SOCKET, SO_SNDTIMEO, (const char*) &millis, sizeof(millis));
 }
 
-// Connects a single resolved address. Returns a ready socket, or
-// INVALID_SOCKET with why filled in so the caller can report the last
-// failure across candidates.
+// INVALID_SOCKET on failure, with why filled in.
 SOCKET tryConnect(const addrinfo& candidate,
                   Time::MS connectTimeout,
                   Time::MS ioTimeout,
@@ -213,11 +202,6 @@ NativeSocket
     if (sock == INVALID_SOCKET)
         throwLastError("socket");
 
-    // Winsock's SO_REUSEADDR lets a second socket bind a port another is
-    // listening on, so a busy port would not refuse us the way it does on
-    // POSIX. SO_EXCLUSIVEADDRUSE is the Windows spelling of that: exclusive
-    // while bound, and a port whose old connections are in TIME_WAIT stays
-    // bindable without either option here.
     auto yes = 1;
     ::setsockopt(
         sock, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char*) &yes, sizeof(yes));
@@ -248,8 +232,6 @@ NativeSocket
     return (NativeSocket) sock;
 }
 
-// The shutdown makes every later call fail at once; the cancel ends one that
-// is already blocked, which a shutdown alone is not guaranteed to do here.
 void socketShutdown(NativeSocket socket) noexcept
 {
     if (socket == invalidSocket)
@@ -259,8 +241,6 @@ void socketShutdown(NativeSocket socket) noexcept
     ::CancelIoEx((HANDLE) socket, nullptr);
 }
 
-// select() takes nothing but sockets here, so the waker is one: a UDP socket
-// bound to loopback and connected to itself, readable once it has sent.
 AcceptWaker acceptWakerCreate()
 {
     ensureWinsockInitialized();
@@ -326,8 +306,8 @@ NativeSocket socketAccept(NativeSocket listenSocket,
     tv.tv_sec = (long) (acceptTimeout.count / 1000);
     tv.tv_usec = (long) ((acceptTimeout.count % 1000) * 1000);
 
-    auto* deadline = acceptTimeout.count > 0 ? &tv : nullptr; // null = forever
-    auto ready = ::select(0, &readable, nullptr, nullptr, deadline);
+    auto* deadlineOrForever = acceptTimeout.count > 0 ? &tv : nullptr;
+    auto ready = ::select(0, &readable, nullptr, nullptr, deadlineOrForever);
     if (ready == 0)
         throw TimeoutError("accept timed out");
     if (ready == SOCKET_ERROR)

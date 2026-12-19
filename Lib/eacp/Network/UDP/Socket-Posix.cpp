@@ -57,8 +57,6 @@ namespace eacp::UDP::detail
 {
 namespace
 {
-// Raised to at least this, so a datagram of maxDatagramSize can be sent (macOS
-// starts the send buffer at 9 KiB) and a burst of them waits to be read.
 constexpr auto minimumBufferSize = 256 * 1024;
 
 [[noreturn]] void throwErrno(const std::string& context)
@@ -116,9 +114,6 @@ SocketAddress bindAddress(std::uint16_t port, const Options& options)
     return address;
 }
 
-// A port-unreachable answer to an earlier datagram is queued on the socket and
-// fails whichever call comes next. UDP promises no delivery, so it is news
-// about the past, not about this call: skip it.
 bool isStalePeerRefusal()
 {
     return errno == ECONNREFUSED;

@@ -4,9 +4,7 @@
 
 #include <cstring>
 
-// The sockaddr conversions both backends share. Included by Socket-Posix.cpp
-// and Socket-Windows.cpp after their platform's socket headers, which declare
-// the same sockaddr types and byte-order calls.
+// Include after the platform's socket headers.
 namespace eacp::UDP::detail
 {
 
@@ -16,8 +14,7 @@ struct SocketAddress
     int length = 0;
 };
 
-// An IPv4 destination for an IPv6 socket, as the ::ffff:a.b.c.d address the
-// socket's dual stack carries it under.
+// ::ffff:a.b.c.d
 inline SocketAddress mappedToIpv6(const sockaddr_in& v4)
 {
     auto address = SocketAddress {};
@@ -31,8 +28,7 @@ inline SocketAddress mappedToIpv6(const sockaddr_in& v4)
     return address;
 }
 
-// An IPv4 sender heard on a dual-stack socket reads as its plain IPv4 address,
-// which sendTo maps back.
+// Unmaps an IPv4-mapped IPv6 sender.
 inline ResolvedAddress toResolved(const sockaddr* from)
 {
     auto resolved = ResolvedAddress {};
@@ -97,8 +93,7 @@ inline SocketAddress toSocketAddress(const ResolvedAddress& resolved,
     return address;
 }
 
-// What an ipv6 socket sends to: the first IPv6 address, or else the first
-// IPv4 one, mapped.
+// The first IPv6 address, else the first IPv4 one.
 inline const ResolvedAddress& preferredFor(const Vector<ResolvedAddress>& found,
                                            Family family)
 {
