@@ -7,16 +7,11 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { isBackendAvailable } from './backend';
 import type { TransportOn } from './@BASENAME@.bridge';
 
-// `on` must reference the SAME TransportOn symbol the bridge module exports —
-// a structurally identical local alias carries its own E and inference falls
-// back to `object`, leaving K as `never` at the call site.
 export interface EventCapableBackend<E extends object = object>
 {
     on?: TransportOn<E>;
 }
 
-// Polls, because the host can't push a "ready" signal to code that loaded
-// before the bridge was installed.
 export function useBackendAvailable(): boolean
 {
     const [available, setAvailable] = useState<boolean>(isBackendAvailable);
@@ -143,9 +138,7 @@ export interface BridgeStoreConfig<
     fetch: () => Promise<E[K]>;
     initial: E[K];
 
-    // Skips the initial fetch when it returns false. The hooks codegen wires
-    // this to isBackendAvailable so `npm run dev` in a browser falls back to
-    // `initial` instead of logging a rejection per hook.
+    // Skips the initial fetch when it returns false.
     shouldFetch?: () => boolean;
 }
 
@@ -159,11 +152,7 @@ export interface BridgeStoreConfig<
 //       initial: { level: 0.5, autoCycle: false, counter: 0 },
 //   });
 //
-// The fetch and the subscription start on first mount, NOT in this factory
-// body — the body runs at module scope, before the importing page can call
-// configureBridge, and a subscription made then binds to the unprefixed name
-// for good. See WebViewSubApiReact's tests. Once started they stay for the
-// life of the page, so a remount reads a current value.
+// Fetches and subscribes on first mount, then stays for the life of the page.
 export function makeBridgeStore<
     E extends object,
     K extends Extract<keyof E, string>,
@@ -256,7 +245,7 @@ function shallowEqual<T extends object>(a: T, b: T): boolean
 
 // makeBridgeStore for a collection: item identity survives snapshots, so
 // useItem(id) re-renders only when that id changes and useIds() only on
-// add/remove/reorder. Starts lazily for the same reason as makeBridgeStore.
+// add/remove/reorder. Starts on first mount, like makeBridgeStore.
 //
 //   const todos = makeKeyedStore({
 //       backend,

@@ -13,19 +13,8 @@ namespace eacp::WebView::Test
 using Threads::Async;
 using Threads::AsyncError;
 
-// Singleton-managed test fixture for a user app type T. Holds a
-// live T plus the AppDriver wired to its WebView + bridge, and
-// rebuilds both whenever restart() is called.
-//
-// Build one via createTestApp<T>(...) — that returns the process
-// singleton and (optionally) installs a readiness check that runs
-// after each rebuild. createTestApp also registers TestApp<T>'s
-// restart() as a type-erased callback so the test() wrapper below
-// can rebuild fixtures between tests without knowing about T.
-//
-// T must expose:
-//   * `Graphics::WebView webView`            — the view tests drive
-//   * `Graphics::WebViewBridge transport`    — to reach Miro::Bridge
+// T has members `Graphics::WebView webView` and
+// `Graphics::WebViewBridge transport`. Get one through createTestApp<T>().
 template <typename T>
 struct TestApp
 {
@@ -48,9 +37,7 @@ struct TestApp
         instance.reset();
     }
 
-    // Installs a check to run after each construction (initial and
-    // subsequent restarts). Applied immediately to the current
-    // fixture. Returns *this for chaining inside createTestApp.
+    // Runs now and after every restart().
     TestApp& onReady(ReadyCheck check)
     {
         readyCheck = std::move(check);
@@ -81,28 +68,16 @@ private:
 
 namespace Detail
 {
-// Type-erased restart callbacks. createTestApp<T>() pushes one
-// std::function<void()> per fixture type; the test() wrapper fires
-// all of them before each body. Lives as a process singleton so the
-// list survives static-init ordering quirks.
 Vector<std::function<void()>>& restartRegistry();
 void runAllRestarts();
 Vector<std::function<void()>>& shutdownRegistry();
 } // namespace Detail
 
-// Destroys every fixture createTestApp<T>() made. The test main calls it once
-// the tests have run, while the event loop and every static the app's teardown
-// reaches are still alive: left to the fixture singletons, the apps would be
-// destroyed during exit(), after statics constructed later than them (the
-// callAfter scheduler, a backend's own registries) were already gone.
+// Destroys every fixture; call after the tests run, before main() returns.
 void shutdownTestApps();
 
-// Returns the process-singleton TestApp<T>. On first call, registers
-// a type-erased restart hook so the test() wrapper rebuilds the
-// fixture between tests, and (if a readySelector is given) installs
-// a driver.waitFor(selector) check that runs after each construction.
-// Subsequent calls return the same singleton — additional arguments
-// are ignored.
+// The process's TestApp<T>, rebuilt before each test(). The first call's
+// readySelector is awaited after each rebuild; later arguments are ignored.
 template <typename T>
 TestApp<T>& createTestApp(std::string_view readySelector = {})
 {
@@ -128,15 +103,8 @@ TestApp<T>& createTestApp(std::string_view readySelector = {})
 
 inline constexpr auto defaultTestTimeout = Time::MS {10000};
 
-// Drop-in nano::test replacement that fires all registered fixture
-// restarts before the body runs, and transparently handles both
-// sync bodies and Async<>-returning coroutine bodies — the latter
-// are waited on internally so the test author writes them as a
-// single-scope coroutine.
-//
-// Use via `using namespace eacp::WebView::Test;` in test files —
-// that brings test() into scope alongside TestApp / AppDriver /
-// createTestApp.
+// nano::test that restarts every fixture first; the body may return an Async,
+// which is waited for.
 struct TestProxy
 {
     template <typename Fn>

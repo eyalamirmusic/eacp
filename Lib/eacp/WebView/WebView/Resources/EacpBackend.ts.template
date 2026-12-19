@@ -41,15 +41,8 @@ export function expose<Req = unknown, Res = unknown>(
     window.eacp!.expose(name, fn);
 }
 
-// Command / event namespace prefix. Empty by default; non-empty when this
-// client is mounted as a SUB-API, where the host receives its commands as
-// '<member>.group.getParams' and publishes events as '<member>.group.values'.
 let namespacePrefix = '';
 
-// Live subscriptions, tracked so configureBridge can re-point them. Unlike
-// invoke, which resolves the prefix per call, window.eacp.on commits to one
-// name at subscribe time — so anything that subscribed first would otherwise
-// stay bound to the unprefixed name, silently receiving nothing.
 interface Subscription
 {
     event: string;
@@ -65,9 +58,8 @@ function bind(subscription: Subscription): void
         namespacePrefix + subscription.event, subscription.handler);
 }
 
-// Safe to call at any point in startup. Commands issued beforehand still
-// resolve against the old prefix — they are one-shot calls with no later
-// correction — so a page that invokes at module scope should configure first.
+// For a client mounted as a sub-API. Re-points existing subscriptions, but
+// commands already issued keep the old prefix, so call it before invoking.
 export function configureBridge(options: { prefix?: string }): void
 {
     const next = options.prefix ?? '';

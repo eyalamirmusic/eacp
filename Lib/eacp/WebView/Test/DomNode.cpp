@@ -14,12 +14,11 @@ struct AttrCondition
     std::optional<std::string> value;
 };
 
-// One compound selector — e.g. "li.todo-item[data-testid='x']". A full
-// selector is a sequence of these separated by the descendant combinator.
+// "li.todo-item[data-testid='x']"
 struct Compound
 {
     std::string tag; // empty or "*" -> any tag
-    std::string id; // empty -> no id constraint
+    std::string id;
     Vector<std::string> classes;
     Vector<AttrCondition> attrs;
 };
