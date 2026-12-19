@@ -5,7 +5,6 @@
 namespace eacp::Graphics
 {
 
-// One step of the transcript a Linux Path keeps; arcs are recorded as cubics.
 struct PathCommand
 {
     enum class Verb
@@ -17,10 +16,11 @@ struct PathCommand
         close
     };
 
-    // Control points come first and the on-curve endpoint last.
     int pointCount() const;
 
     Verb verb = Verb::move;
+
+    // Control points first, the on-curve endpoint last.
     Point points[3] {};
 };
 

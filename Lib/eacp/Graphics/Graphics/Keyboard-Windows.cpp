@@ -14,9 +14,6 @@ struct KeyMapping
     int vk;
 };
 
-// The single source of truth between framework KeyCodes (macOS virtual key
-// values, see Keyboard.h) and Windows virtual keys; both lookup directions
-// derive from it.
 constexpr KeyMapping keyMappings[] = {
     {KeyCode::A, 'A'},
     {KeyCode::S, 'S'},
@@ -81,9 +78,6 @@ constexpr KeyMapping keyMappings[] = {
     {KeyCode::F11, VK_F11},
     {KeyCode::F12, VK_F12},
 
-    // Punctuation. The OEM_* codes are positional on a US layout, which is the
-    // same convention the macOS virtual key codes follow, so a shortcut bound
-    // to a physical key means the same thing on both platforms.
     {KeyCode::Minus, VK_OEM_MINUS},
     {KeyCode::Equals, VK_OEM_PLUS},
     {KeyCode::LeftBracket, VK_OEM_4},
@@ -103,8 +97,6 @@ constexpr KeyMapping keyMappings[] = {
     {KeyCode::ForwardDelete, VK_DELETE},
     {KeyCode::CapsLock, VK_CAPITAL},
 
-    // Sided only: a key message carries the generic VK_SHIFT / VK_CONTROL /
-    // VK_MENU, which keyCodeFromKeyMessage resolves to a side first.
     {KeyCode::Shift, VK_LSHIFT},
     {KeyCode::RightShift, VK_RSHIFT},
     {KeyCode::Control, VK_LCONTROL},
@@ -114,10 +106,6 @@ constexpr KeyMapping keyMappings[] = {
     {KeyCode::Command, VK_LWIN},
     {KeyCode::RightCommand, VK_RWIN},
 
-    // Windows has no separate keypad Enter virtual key -- both Return keys
-    // report VK_RETURN and are told apart only by the extended-key flag in the
-    // message's lParam, which is not available here. Mapping it to VK_RETURN
-    // keeps isKeyPressed(KeypadEnter) meaningful rather than always false.
     {KeyCode::KeypadEnter, VK_RETURN},
     {KeyCode::Keypad0, VK_NUMPAD0},
     {KeyCode::Keypad1, VK_NUMPAD1},
@@ -161,8 +149,6 @@ std::string characterForVirtualKey(int vk)
 }
 } // namespace
 
-// Used by CompositionHostWindow to dispatch KeyEvents in framework KeyCode
-// units, so cross-platform comparisons against KeyCode:: constants hold.
 uint16_t keyCodeFromVirtualKey(int vk)
 {
     for (auto& mapping: keyMappings)
@@ -172,8 +158,7 @@ uint16_t keyCodeFromVirtualKey(int vk)
     return KeyCode::Unknown;
 }
 
-// A WM_(SYS)KEYDOWN/UP's key: the generic modifier codes resolved to the side
-// the message's scan code and extended-key flag name.
+// Resolves the generic modifier codes to a side.
 uint16_t keyCodeFromKeyMessage(int vk, LPARAM lParam)
 {
     const auto extended = (lParam & 0x01000000) != 0;
@@ -195,14 +180,7 @@ uint16_t keyCodeFromKeyMessage(int vk, LPARAM lParam)
     }
 }
 
-// What the key types with Control and Alt let go: KeyEvent's
-// charactersIgnoringModifiers, which is what a Ctrl+letter or leader shortcut
-// matches on. The WM_CHAR text cannot answer it, since Ctrl+A arrives there as
-// "\x01". Shift stays, as it does in NSEvent's charactersIgnoringModifiers,
-// and AltGr goes with the other two because Windows reports it as Ctrl+Alt.
-//
-// Flag 0x4 keeps ToUnicodeEx from touching the kernel's keyboard state, so a
-// dead key pending for the WM_CHAR that follows is still pending afterwards.
+// What the key types with Control, Alt and AltGr released and Shift kept.
 std::string charactersIgnoringModifiersForVirtualKey(int vk)
 {
     BYTE keyState[256] = {};
@@ -264,7 +242,7 @@ bool Keyboard::isKeyPressed(uint16_t keyCode)
     return vk && isVirtualKeyDown(*vk);
 }
 
-// Windows has no Command key, so command is the Windows key.
+// `command` is the Windows key.
 ModifierKeys Keyboard::getModifiers()
 {
     return {.shift = isVirtualKeyDown(VK_SHIFT),

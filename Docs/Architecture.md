@@ -252,7 +252,19 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   that last called `focus()` (the content view when none has) and up its
   parents while each passes them on: AppKit's first responder on Apple, and on
   Windows, Linux, Android and the web one record on the root view that the window's
-  `dispatchKeyEvent` reads, dropped when the focused view leaves the tree
+  `dispatchKeyEvent` reads, dropped when the focused view leaves the tree.
+  Files dragged in from the OS reach a view that called `setAcceptsFileDrops()`
+  through `fileDragEnter`/`fileDragMove` (whose answer picks the copy or the
+  refusal cursor), then `filesDropped` or `fileDragExit`, on macOS, Windows, iOS
+  and the web (not Linux). On iOS (`View/FileDrop-iOS.h`) a drag carries data,
+  not paths, so enter and move get the paths the items will be saved under, in
+  a fresh directory under the app's temporary directory per drag, named from
+  each item's suggested name and type; on the drop each item is copied there and
+  `filesDropped` runs on the main thread once all have arrived, with those that
+  did (a drop where all failed is a `fileDragExit`). The files are the app's to
+  move or delete. A link or text selection with no suggested name is not
+  offered. The web works the same way with stand-in names (`Docs/Web.md`,
+  "Files")
 - `Window`: the platform window (Cocoa, Win32, UIKit, Wayland or X11, Android's
   `ANativeWindow`, or a `<canvas>` on the web) with configurable flags.
   `WindowOptions` is an aggregate built with designated initializers
@@ -290,6 +302,31 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
     bar, taskbar, Alt-Tab; macOS: the Dock tile). Finder, Explorer and a Dock
     tile of an app not yet running show the static icon from
     `eacp_set_app_icon`.
+- Menus (`Menu/Menu.h`): `setApplicationMenuBar(bar, window)`. A macOS menu
+  bar belongs to the application, so the window is ignored there; on Windows
+  and Linux the bar belongs to the window, and an app with several calls it
+  per window. On Windows and Linux the bar adds to the window: the content
+  keeps its size, laid out below the bar, and `Window::getSize`, `onResize`
+  and the size constraint leave the bar out. Linux draws the bar itself and
+  needs `eacp-ui` linked (without it the shortcuts still work and no bar
+  shows; `Docs/Linux.md`, "Menu bar"); iOS and Android ignore it. `isEnabled`
+  and `isChecked` are asked each time a menu is about to show, so items follow
+  live state; a null `isChecked` means the item is not checkable at all, not
+  unchecked. A responder-selector item (`withResponderSelector`, "copy:")
+  sends its selector to the focused view on macOS, which enables it, and is
+  left out elsewhere. `standardApplicationMenu` is the macOS application menu
+  (About, Hide, Quit), on Linux "File" holding Quit (Ctrl+Q), to which an app
+  adds its own File items, and on Windows an empty menu the bar leaves out.
+  `standardEditMenu` is required for a WebView on macOS to get Cmd+X/C/V/A,
+  which macOS delivers only by matching the menu bar. Off Apple the shortcuts
+  print and match `command` as Ctrl, with the Windows/Super key up; a
+  Win32 accelerator label is only drawn, the key itself is matched by
+  `findShortcutItem` (`Menu/MenuCommands.h`).
+- Tray icons (`Tray/TrayIcon.h`): a status item in the macOS menu bar or the
+  Windows notification area, removed when the `TrayIcon` is destroyed; a no-op
+  on iOS, Linux and in headless mode. It needs no `Window`: with
+  `Apps::setDockIconVisible(false)` it makes a tray-only app with no Dock icon
+  or taskbar button (`TrayApp` example).
 - System chrome (`Window/SystemChrome.h`): `Window::setStatusBar`,
   `setHomeIndicatorAutoHidden`, `setSystemGestureDeferredEdges`,
   `setSupportedOrientations` and `lockOrientationToCurrent`, each starting from
@@ -427,7 +464,25 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   `navigator.getGamepads()` through the whole web backend under node.
   `Apps/UI/GamepadDemo` is the controller tester: a disc the sticks move and aim, each of the fifteen buttons doing a
   visible thing and announcing its press and release in a log, and a panel of
-  every button and axis named as the pad's `GamepadFamily` prints them
+  every button and axis named as the pad's `GamepadFamily` prints them.
+  Usage, once per frame in `update()`:
+
+  ```cpp
+  auto& frame = input.snapshot();
+  if (frame.isDown(KeyCode::W)) ...
+  if (frame.wasPressed(KeyCode::Space)) ...
+  yaw -= frame.mouseDelta().x * sensitivity;
+  for (auto& pad: frame.gamepads()) walk(pad.leftStick());
+  ```
+
+  Losing key focus releases every key and button. `GameInputQueue` producers
+  ignore a press of a held key and a release of an unheld one; connecting a
+  gamepad already connected updates its family and player index, and
+  disconnecting releases its buttons and zeroes its axes first. Gamepad axes
+  are state, not events: a frame gets the latest value of each. Keys or
+  buttons left in the wrong state by racing producers are corrected with a
+  synthesized event stamped at the snapshot, an edge like any other; movement
+  that did not fit the ring still reaches `mouseDelta()`.
 - `Window/EmbeddedView`: a surface of ours inside a native view a host owns:
   an `NSView*` on macOS, a `UIView*` on iOS, an `HWND` on Windows, an X11
   window id on Linux. A host that hands over its whole window says nothing
@@ -1298,6 +1353,51 @@ platform code is reached.
 `Tests/Share` (headless) covers the argument checks, the photo kinds and the
 async contract on every lane; `Apps/Video/ShareDemo` is the hand check of the
 sheet, the popover anchor and the photo library.
+
+## Windows devices (`Lib/eacp/Graphics/DComp-Windows.h`)
+
+Drawing on Windows stands on three process-wide tiers, built on first use,
+each needing the one before it:
+
+- the DirectWrite and Direct2D factories, which need no device: text
+  measuring, shaping and path geometry;
+- the D3D11 and Direct2D device pair: off-screen drawing (`renderToImage`);
+- the DirectComposition device: everything that reaches the screen.
+
+A session with no desktop compositor (a service, a CI runner, a job started
+over ssh into session 0, some plugin hosts) fails the last tier, typically
+with `E_ACCESSDENIED`. Then `getCompositionDevice()` is null and
+`isCompositorInitialized()` false: views draw nothing, while text and
+`renderToImage` still work. `EACP_DCOMP_UNAVAILABLE=1`, set before the first
+graphics call, forces that state on a desktop that has a compositor. A tier
+that fails is logged and left empty, along with the ones above it; nothing
+throws into the host.
+
+Everything here is main-thread only. Nothing reaches the screen until
+`commitComposition()`, so a render pass commits once at the end.
+
+DirectComposition binds its rendering device at creation, so a lost device
+invalidates every target, visual and surface. `handleDeviceLossIfNeeded(hr)`
+replaces the devices and moves `getCompositionGeneration()`; holders compare
+it with their own stamp and rebuild. Listeners added through
+`addRenderingDeviceReplacedListener` (eacp-gpu's device and swapchains) run
+after the composition hosts rebuild. A failed replacement leaves the devices
+null and retries from the event loop, backing off from 0.5 s to 30 s;
+`retryDeviceRecoveryIfDue()` runs a due attempt for a process that never pumps
+the loop, and `resumeDeviceRecovery()` restarts one a detached hosted copy
+dropped. The factories survive a device loss, and text laid out against them
+stays valid.
+
+The devices are never destroyed by static destructors: in a plug-in those run
+under the loader lock, where releasing a device hangs the host. A plug-in
+calls `releaseSharedDevices()` (`Graphics/SharedDevices.h`) at module exit,
+after every window, view and GPU resource built on the devices is gone;
+without it the devices leak. Before releasing the compositor it runs the
+`addSharedDevicesReleaseListener` callbacks in registration order: eacp-gpu's
+D3D12 device first, then each process-wide holder of objects built on it
+(`ReleasableShared`), which registers once its object first exists. Calling it
+again, or with nothing built, does nothing; on other platforms both calls do
+nothing.
 
 ## Key Design Patterns
 

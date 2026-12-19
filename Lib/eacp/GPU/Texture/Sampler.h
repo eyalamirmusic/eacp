@@ -8,7 +8,6 @@
 
 namespace eacp::GPU
 {
-// Defined in RenderPipeline.h; a descriptor only stores one.
 enum class CompareFunction;
 
 enum class SamplerAddressMode
@@ -33,7 +32,6 @@ enum class SamplerMipFilter
     Linear
 };
 
-// The three every backend can express without an extension.
 enum class SamplerBorderColor
 {
     TransparentBlack,
@@ -41,16 +39,6 @@ enum class SamplerBorderColor
     OpaqueWhite
 };
 
-// How a sampler reads a texture, described per bind rather than declared by the
-// shader. A plain value: equal descriptors are the same sampler, which is what
-// lets Device::makeSampler hand back one native object for each.
-//
-// compare makes it a comparison sampler, for a depth texture sampled through
-// sample_compare / SampleCmp / sampler2DShadow: the result is 1 where
-// `reference compare texel` holds and 0 where it does not.
-//
-// maxAnisotropy above 1 takes effect where min, mag and mip filters are all
-// Linear, and is clamped to what the device allows.
 struct SamplerDescriptor
 {
     SamplerAddressMode addressU = SamplerAddressMode::ClampToEdge;
@@ -61,8 +49,10 @@ struct SamplerDescriptor
     SamplerFilter magFilter = SamplerFilter::Nearest;
     SamplerMipFilter mipFilter = SamplerMipFilter::None;
 
+    // Applies only when isFullyLinear(); clamped to the device's limit.
     int maxAnisotropy = 1;
 
+    // Depth comparison: samples 1 where `reference compare texel` holds, else 0.
     std::optional<CompareFunction> compare;
 
     SamplerBorderColor borderColor = SamplerBorderColor::TransparentBlack;
@@ -72,11 +62,10 @@ struct SamplerDescriptor
 
     bool operator==(const SamplerDescriptor&) const = default;
 
-    // The descriptor a TextureSampling stands for: one filter for min, mag and
-    // mip, one address mode on every axis, and LessEqual where it compares.
+    // One filter for min, mag and mip, one address mode on every axis, and
+    // LessEqual where it compares.
     static SamplerDescriptor from(const TextureSampling& sampling);
 
-    // Whether all three filters are Linear, which is what anisotropy needs.
     bool isFullyLinear() const;
 };
 
@@ -87,13 +76,7 @@ struct SamplerDescriptorHash
     std::size_t operator()(const SamplerDescriptor& descriptor) const;
 };
 
-// A handle to a sampler the Device made and keeps: copying one is free, and it
-// stays valid for as long as that Device lives. Made by Device::makeSampler and
-// bound through RenderPass::setFragmentTexture or ComputePass::setInputTexture
-// on a pass of the same Device.
-//
-// nativeSampler() is an id<MTLSamplerState> on Metal and a VkSampler on Vulkan;
-// on D3D12 it points at the backend's record of a sampler-heap descriptor.
+// Valid while the Device that made it lives; bind it only on that Device's passes.
 class Sampler
 {
 public:
@@ -103,6 +86,7 @@ public:
 
     const SamplerDescriptor& descriptor() const;
 
+    // id<MTLSamplerState> on Metal, VkSampler on Vulkan, a backend record on D3D12.
     void* nativeSampler() const;
 
     bool operator==(const Sampler& other) const;

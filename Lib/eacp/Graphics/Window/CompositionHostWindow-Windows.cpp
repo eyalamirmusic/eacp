@@ -20,43 +20,31 @@
 namespace eacp::Graphics
 {
 
-// paintDirtyViewsForHost() is defined in View-Windows.cpp; the composition
-// device accessors come from DComp-Windows.h. Both are linked earlier in the
-// unity build.
 void paintDirtyViewsForHost(HWND host);
 void redrawAllCompositionHosts();
 
-// Defined in Keyboard-Windows.cpp: Windows virtual key -> framework KeyCode
-// (KeyCode::Unknown when unmapped), so KeyEvent::keyCode means the same thing
-// on every platform.
 uint16_t keyCodeFromVirtualKey(int vk);
 uint16_t keyCodeFromKeyMessage(int vk, LPARAM lParam);
 
-// Also Keyboard-Windows.cpp: KeyEvent::charactersIgnoringModifiers for a key.
 std::string charactersIgnoringModifiersForVirtualKey(int vk);
 
 namespace
 {
-// Immortal because ~CompositionHostWindow unregisters here, and a Window at
-// namespace scope outlives a registry that first use constructed after it.
 std::unordered_map<View*, HWND>& contentViewToHwnd()
 {
     return Singleton::getImmortal<std::unordered_map<View*, HWND>>();
 }
 
-// Every live host, so a device loss can rebuild each one's target and root.
-// Main-thread only and immortal, like the view/HWND registry above.
 Vector<CompositionHostWindow*>& compositionHosts()
 {
     return Singleton::getImmortal<Vector<CompositionHostWindow*>>();
 }
 
-// Virtual key codes - defined manually to reduce Windows.h dependency.
 namespace VK
 {
 constexpr uint16_t Shift = 0x10;
 constexpr uint16_t Control = 0x11;
-constexpr uint16_t Menu = 0x12; // Alt key
+constexpr uint16_t Alt = 0x12;
 constexpr uint16_t LWin = 0x5B;
 constexpr uint16_t RWin = 0x5C;
 } // namespace VK
@@ -326,7 +314,6 @@ private:
     std::atomic<ULONG> refCount {1};
 };
 
-// Holds a host's routed OLE drag for the length of one routed call.
 class RoutedOleFileDrag
 {
 public:
@@ -440,9 +427,6 @@ void repaintViewTree(View* view)
 
 namespace
 {
-// A native surface a view owns outside the composition tree (a WebView's
-// browser window) does not follow the host window on its own, so the whole
-// tree is told when it moves or its visibility changes.
 void notifyViewTreeOfHostMove(View* view)
 {
     if (!view)
@@ -504,12 +488,6 @@ OleFileDrag currentOleFileDrag(HWND hwnd)
     return {};
 }
 
-// Called by the rendering-device recovery in D2DFactory-Windows.cpp. Unlike
-// Windows.UI.Composition — which could hot-swap the rendering device and keep
-// its surfaces (they merely lost their pixels) — DirectComposition binds the
-// device at creation, so the target, the root visual and every layer/view visual
-// below them are dead objects. Rebuild the hosts' targets first, then let the
-// generation stamp on each view/layer pull the rest through on the redraw.
 void rebuildAllCompositionHosts()
 {
     for (auto* host: compositionHosts())
@@ -523,8 +501,6 @@ void rebuildAllCompositionHosts()
     redrawAllCompositionHosts();
 }
 
-// Re-renders every layer and repaints every painting view of all
-// composition-hosted windows.
 void redrawAllCompositionHosts()
 {
     for (auto& [root, hostHwnd]: contentViewToHwnd())
@@ -540,23 +516,17 @@ void CompositionHostWindow::initializeComposition(bool topMost)
     if (!hwnd)
         return;
 
-    // A new host can be the first use of the devices since a detach dropped
-    // the retry scheduled for them. A registered host is being rebuilt by a
-    // recovery that has already rescheduled or finished: nothing to resume.
-    if (!compositionHosts().contains(this))
+    const auto isFirstInitialization = !compositionHosts().contains(this);
+
+    if (isFirstInitialization)
         resumeDeviceRecovery();
 
     topMostTarget = topMost;
 
-    // Drop anything built against a previous device before rebuilding, and
-    // before finding there is nothing to rebuild with: a device-loss recovery
-    // can bring the rendering device back without a composition device, and
-    // the old target and root are dead either way.
     rootVisual.Reset();
     target.Reset();
     generation = getCompositionGeneration();
 
-    // With or without a device: a recovery that brings one back rebuilds it.
     EA::Vectors::addIfNotThere(compositionHosts(), this);
 
     auto* device = getCompositionDevice();
@@ -600,16 +570,10 @@ void CompositionHostWindow::setDpiScaleOverride(float scale)
     if (!hwnd)
         return;
 
-    // Everything already laid out was measured against the old answer: the root
-    // transform maps points to pixels with it, and the content view's size in
-    // points came from dividing the client area by it.
     rescaleRootVisualToDpi();
     resizeContentViewToClient();
 }
 
-// The root maps logical points to physical pixels for the whole tree. Content
-// visuals below it counter-scale by 1/dpiScale so their physical-pixel surfaces
-// land 1:1 — see the note in NativeLayer-Windows.h.
 void CompositionHostWindow::rescaleRootVisualToDpi()
 {
     if (!rootVisual)
@@ -658,10 +622,6 @@ void CompositionHostWindow::attachContentView(View* view)
 void CompositionHostWindow::ensureAllLayersRendered(const View* view) const
 {
     ensureAllLayersRendered(view, getDpiScale());
-
-    // DComp batches every visual and surface change made above; nothing reaches
-    // the screen until the device is flushed. WinRT committed implicitly, so
-    // this is the one call the old backend never needed.
     commitComposition();
 }
 
@@ -702,7 +662,7 @@ bool CompositionHostWindow::isControlPressed() const
 
 bool CompositionHostWindow::isAltPressed() const
 {
-    return isKeyPressed(VK::Menu);
+    return isKeyPressed(VK::Alt);
 }
 
 bool CompositionHostWindow::isCommandPressed() const
@@ -811,8 +771,9 @@ void CompositionHostWindow::handleLockedMouseMove(LPARAM lParam)
     auto x = getXFromLParam(lParam);
     auto y = getYFromLParam(lParam);
 
-    // The echo of our own recentering SetCursorPos carries no motion.
-    if (x == center.x && y == center.y)
+    const auto isRecenteringEcho = x == center.x && y == center.y;
+
+    if (isRecenteringEcho)
         return;
 
     auto screenCenter = center;
@@ -943,15 +904,6 @@ void CompositionHostWindow::teardown()
         DestroyWindow(hwnd);
 }
 
-// The DComp visual tree composites above the window's GDI redirection bitmap,
-// so wherever the app's content is transparent the bitmap shows through. Fill
-// it with the theme's window background — the counterpart of NSWindow's
-// windowBackgroundColor on macOS. Left unpainted it appears as a white
-// rectangle frozen at the window's creation size (resizes reallocate the
-// bitmap but nothing ever painted it).
-//
-// A transparent window has no redirection bitmap at all, and painting one is
-// exactly the opaque background it was created to avoid.
 void CompositionHostWindow::fillWindowBackground(HDC dc) const
 {
     if (!dc || transparentBackground)
@@ -985,12 +937,6 @@ void CompositionHostWindow::resizeContentViewToClient()
                          static_cast<int>(heightInPoints));
 }
 
-// Attaching sizes the content view at once, usually inside the constructor of
-// the app that owns the window, before it has added the subviews its resized()
-// places. The window is shown and painted there too, so a paint is too early;
-// this pass is deferred a turn, as AppKit lays a window out before first
-// display. Without it those subviews keep zero bounds until a WM_SIZE, which a
-// window shown at its created size never gets.
 void CompositionHostWindow::layOutContentView()
 {
     if (contentView != nullptr)
@@ -1015,12 +961,12 @@ void CompositionHostWindow::ensureRawMouseRegistered()
     if (rawMouseRegistered || hwnd == nullptr)
         return;
 
-    RAWINPUTDEVICE mouse = {};
-    mouse.usUsagePage = 0x01; // generic desktop
-    mouse.usUsage = 0x02; // mouse
+    constexpr USHORT genericDesktopUsagePage = 0x01;
+    constexpr USHORT mouseUsage = 0x02;
 
-    // No RIDEV_NOLEGACY: the ordinary pointer messages must keep coming, since
-    // a MouseEvent reports the pointer's movement as well as the device's.
+    RAWINPUTDEVICE mouse = {};
+    mouse.usUsagePage = genericDesktopUsagePage;
+    mouse.usUsage = mouseUsage;
     mouse.hwndTarget = hwnd;
 
     rawMouseRegistered = RegisterRawInputDevices(&mouse, 1, sizeof(mouse)) != FALSE;
@@ -1042,9 +988,10 @@ void CompositionHostWindow::accumulateRawMouseMovement(LPARAM lParam)
     if (input.header.dwType != RIM_TYPEMOUSE)
         return;
 
-    // A tablet or a remote desktop reports where its pointer *is*, not how far
-    // the hand moved it; there is no device movement in that to report.
-    if ((input.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) != 0)
+    const auto reportsAbsolutePosition =
+        (input.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) != 0;
+
+    if (reportsAbsolutePosition)
         return;
 
     rawMouseMovement.x += static_cast<float>(input.data.mouse.lLastX);
@@ -1075,11 +1022,6 @@ Point CompositionHostWindow::fromScreenPixels(POINT screenPixels) const
 
 void CompositionHostWindow::dispatchMouseToContentView(MouseEvent event)
 {
-    // Where the drag began, kept in SCREEN pixels and converted back on every
-    // event — the client area can move under a stationary pointer (the window
-    // dragged, an embedded editor a plugin host is resizing), and a start point
-    // kept in client space would report that movement as pointer travel. A
-    // wheel event has no drag behind it, so it reports itself.
     if (event.type == MouseEventType::Wheel || event.type == MouseEventType::Magnify)
     {
         event.downPos = event.pos;
@@ -1094,20 +1036,16 @@ void CompositionHostWindow::dispatchMouseToContentView(MouseEvent event)
 
     if (event.type == MouseEventType::Moved || event.type == MouseEventType::Dragged)
     {
-        // A locked move already carries its delta: the pointer is put back in
-        // the middle after every report, so its position says nothing.
         if (!mouseLockEngaged)
             event.delta =
                 lastPointerPosition ? event.pos - *lastPointerPosition : Point {};
 
         lastPointerPosition = event.pos;
 
-        // Whatever Raw Input has gathered since the last movement was reported.
-        // A device that cannot report its own movement (a tablet, a remote
-        // desktop) leaves this empty, and the pointer's movement stands in.
-        auto moved = rawMouseMovement.x != 0.0f || rawMouseMovement.y != 0.0f;
+        auto rawInputMoved =
+            rawMouseMovement.x != 0.0f || rawMouseMovement.y != 0.0f;
 
-        event.rawDelta = moved ? rawMouseMovement : event.delta;
+        event.rawDelta = rawInputMoved ? rawMouseMovement : event.delta;
         rawMouseMovement = {};
     }
     else if (event.type == MouseEventType::Down || event.type == MouseEventType::Up)
@@ -1168,15 +1106,10 @@ std::optional<LRESULT> CompositionHostWindow::handleCommonMessage(UINT msg,
 
     switch (msg)
     {
-        // Raw Input must reach DefWindowProc to be cleaned up, so this reports
-        // the movement and then stands aside.
         case WM_INPUT:
             accumulateRawMouseMovement(lParam);
             return std::nullopt;
 
-        // A minimized window reports a 0x0 client area, which would collapse
-        // the view tree — and any native surface sized from it — only to
-        // restore it a moment later. Treat it as a visibility change instead.
         case WM_SIZE:
             if (wParam == SIZE_MINIMIZED)
             {
@@ -1199,8 +1132,6 @@ std::optional<LRESULT> CompositionHostWindow::handleCommonMessage(UINT msg,
                 clipCursorToClient();
             return 0;
 
-        // Both things that track the window in screen coordinates: a view's
-        // native surface, and the clip rectangle confining a pinned cursor.
         case WM_MOVE:
             notifyViewTreeOfHostMove(contentView);
 
@@ -1219,8 +1150,6 @@ std::optional<LRESULT> CompositionHostWindow::handleCommonMessage(UINT msg,
 
         case WM_KILLFOCUS:
             disengageMouseLock();
-            // The matching key-ups go to whoever took focus (e.g. Alt+Tab), so
-            // tracked state would otherwise report keys stuck down forever.
             keyState.reset();
             return std::nullopt;
 
@@ -1246,8 +1175,6 @@ std::optional<LRESULT> CompositionHostWindow::handleCommonMessage(UINT msg,
         case WM_MBUTTONDOWN:
             if (contentView)
             {
-                // Capture the mouse so a drag keeps delivering moves even when
-                // the cursor leaves the client area (matching NSView tracking).
                 SetCapture(hwnd);
 
                 auto event = makeMouseEvent(
@@ -1262,8 +1189,7 @@ std::optional<LRESULT> CompositionHostWindow::handleCommonMessage(UINT msg,
         case WM_LBUTTONUP:
         case WM_RBUTTONUP:
         case WM_MBUTTONUP:
-            // Clear before ReleaseCapture: it sends WM_CAPTURECHANGED, which
-            // must not synthesize a second Up for this gesture.
+            // Before ReleaseCapture, whose WM_CAPTURECHANGED would send a second Up.
             mouseButtonHeld = false;
 
             if (contentView)
@@ -1274,15 +1200,11 @@ std::optional<LRESULT> CompositionHostWindow::handleCommonMessage(UINT msg,
                 dispatchMouseToContentView(event);
             }
 
-            // Release the capture once no buttons remain held.
             if ((wParam & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON)) == 0)
                 ReleaseCapture();
             return 0;
 
         case WM_CAPTURECHANGED:
-            // Capture stolen mid-drag (OS move loop, drag-drop, a popup): the
-            // matching WM_*BUTTONUP will never arrive here, so synthesize the
-            // Up to unwind the captured view's drag state.
             synthesizeMouseUpOnCaptureLoss();
             return 0;
 
@@ -1294,18 +1216,12 @@ std::optional<LRESULT> CompositionHostWindow::handleCommonMessage(UINT msg,
                 return 0;
             }
 
-            // Arm a WM_MOUSELEAVE so a cursor leaving the surface produces an
-            // Exited event, clearing any hover (e.g. a WebView's :hover state).
             ensureMouseLeaveTracking();
 
             if (contentView)
             {
                 auto buttons = wParam & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON);
 
-                // A move with a button held is a drag. dispatchMouseEvent only
-                // forwards Dragged/Up to the captured mouseDownTarget; a plain
-                // Moved is re-hit-tested, so without this the title-bar grab is
-                // lost the instant the cursor moves and panels never drag.
                 auto event = makeMouseEvent(lParam,
                                             getDpiScale(),
                                             buttons != 0 ? MouseEventType::Dragged
@@ -1335,9 +1251,6 @@ std::optional<LRESULT> CompositionHostWindow::handleCommonMessage(UINT msg,
         case WM_MOUSEHWHEEL:
             if (contentView)
             {
-                // Wheel messages carry screen coordinates (unlike the button and
-                // move messages), so map them into the client area before
-                // hit-testing the view under the cursor.
                 POINT pt = {getXFromLParam(lParam), getYFromLParam(lParam)};
                 ScreenToClient(hwnd, &pt);
 
@@ -1348,9 +1261,6 @@ std::optional<LRESULT> CompositionHostWindow::handleCommonMessage(UINT msg,
                 event.type = MouseEventType::Wheel;
                 event.modifiers = getModifiers();
 
-                // In lines, as the other platforms report a notched wheel: a
-                // detent is WHEEL_DELTA, and a precision touchpad sends
-                // fractions of one.
                 auto lines = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam))
                              / static_cast<float>(WHEEL_DELTA);
                 event.delta =
@@ -1369,9 +1279,6 @@ std::optional<LRESULT> CompositionHostWindow::handleCommonMessage(UINT msg,
             dispatchKeyEvent(msg, wParam, lParam);
             return 0;
 
-        // Alt and Alt+key arrive as sys-key messages. Track and dispatch them
-        // like plain keys, but fall through to DefWindowProc so the system
-        // chords (Alt+F4, Alt+Space, ...) keep working.
         case WM_SYSKEYDOWN:
         case WM_SYSKEYUP:
             dispatchKeyEvent(msg, wParam, lParam);
@@ -1402,20 +1309,15 @@ void CompositionHostWindow::dispatchKeyEvent(UINT msg, WPARAM wParam, LPARAM lPa
         event.characters = takePendingCharacters();
         event.charactersIgnoringModifiers =
             charactersIgnoringModifiersForVirtualKey(vk);
-        event.isRepeat = (lParam & 0x40000000) != 0;
+        constexpr LPARAM previousKeyStateDownBit = 0x40000000;
+        event.isRepeat = (lParam & previousKeyStateDownBit) != 0;
     }
 
-    // To the view holding key focus, and up through its parents while each
-    // passes the key on: what the responder chain does for a macOS window.
     contentView->dispatchKeyEvent(event);
 
     ensureAllLayersRendered(contentView);
 }
 
-// The pump's TranslateMessage has already posted any WM_CHAR / WM_SYSCHAR for
-// the key being dispatched; pull them off the queue so the KeyEvent carries the
-// layout-aware text — the equivalent of NSEvent.characters on macOS, and what
-// makes text entry work on non-US layouts (including dead keys).
 std::string CompositionHostWindow::takePendingCharacters() const
 {
     auto wide = std::wstring {};

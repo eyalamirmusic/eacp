@@ -532,7 +532,10 @@ no size goes back to the last floating size, which is what un-maximising and
 leaving full screen restore; a maximised configure the size constraint would
 change is left unanswered and undone with `unset_maximized`, since xdg-shell
 holds a maximised window to its size exactly, and `toggleMaximize` asks for
-nothing on a window with an aspect ratio or a fixed size), a `wl_subsurface`
+nothing on a window with an aspect ratio or a fixed size; `setSize` is ignored
+while maximised or full screen, `setFullScreen` takes whichever output the
+compositor picks, and a fractional-scale change re-sizes the view surfaces
+before `onBackingScaleChanged` fires), a `wl_subsurface`
 per presenting
 view (`View/WaylandViewSurface-Linux.cpp`, the Wayland `ViewSurfaceBackend`),
 seat protocol glue feeding the shared state machines with pointer-constraints
@@ -708,7 +711,8 @@ window of this copy's, whose own mask that would replace — and the id is kept 
 a second list on the connection (`watchForeignWindow`, dispatched after the
 window's own target) rather than in the id map, which would take that window's
 routing away from it. The parent's `ConfigureNotify` sizes the surface until
-`setBounds` is first called and never after, a `ReparentNotify` moves the watch,
+`setBounds` is first called and never after, a geometry the host gives the child
+itself is adopted either way, a `ReparentNotify` moves the watch,
 and only the child's own `DestroyNotify` is acted on, since the server hands a
 departed client's ids straight back out; a notice the server sent rather than
 one we asked for sets `X11WindowSurface::inferiorsGone`, so the view children

@@ -1,8 +1,5 @@
 #include "Layer.h"
 
-// No Layer subclass is built on Linux, so these exist only so View::addLayer
-// links; none of them is reachable.
-
 namespace eacp::Graphics
 {
 void Layer::attachTo(void*) {}

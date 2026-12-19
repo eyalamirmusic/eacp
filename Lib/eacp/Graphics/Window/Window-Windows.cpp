@@ -12,14 +12,11 @@
 #include "../Helpers/SystemAppearance.h"
 #include "../Menu/Win32Menu.h"
 
-// DwmSetWindowAttribute, used for Win11 rounded corners.
 #include <dwmapi.h>
 #pragma comment(lib, "Dwmapi.lib")
 
-// std::lround, for snapping a dragged size to a locked aspect ratio.
 #include <cmath>
 
-// std::min, for capping a window's minimum size at its display's work area.
 #include <algorithm>
 
 namespace eacp::Graphics
@@ -38,14 +35,7 @@ struct NonClientInsets
     int height;
 };
 
-// The border + title-bar thickness in physical pixels for this window's style,
-// used to convert between window-frame and content sizes for the resize and
-// minimum-size parity handlers.
-//
-// frameEaten is the frameless case: the style still carries WS_THICKFRAME (see
-// createWindow) but WM_NCCALCSIZE hands the whole window rect to the client, so
-// the thickness the style implies is not one the window actually has. Measuring
-// it from the style anyway would put every content size out by the frame.
+// In physical pixels; zero when WM_NCCALCSIZE gives the frame to the client.
 NonClientInsets nonClientInsets(HWND hwnd, bool frameEaten = false)
 {
     if (frameEaten)
@@ -60,11 +50,7 @@ NonClientInsets nonClientInsets(HWND hwnd, bool frameEaten = false)
     return {rect.right - rect.left, rect.bottom - rect.top};
 }
 
-// Puts a frame's client size through the window's constraint: the largest
-// allowed size no bigger than what the frame holds, anchored at its top-left.
-// What every path that sizes a window without dragging it - creation,
-// containment, a DPI change - runs after trimming the frame to a display, so
-// the trim cannot hand a constrained window a shape it refuses.
+// Keeps the frame's top-left.
 void fitFrameSizeToConstraint(RECT& frame,
                               NonClientInsets insets,
                               float scale,
@@ -79,17 +65,11 @@ void fitFrameSizeToConstraint(RECT& frame,
     frame.bottom = frame.top + std::lround(allowed.y * scale) + insets.height;
 }
 
-// WM_NCHITTEST's screen coordinates. The halves are signed: a window on a
-// monitor left of or above the primary one is hit-tested at negative
-// coordinates, which an unsigned LOWORD reads as somewhere near 65535.
 POINT screenPointFromLParam(LPARAM lParam)
 {
     return {static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
 }
 
-// The display a window rect mostly sits on, in physical pixels: its whole
-// rect (rcMonitor) and its work area (rcWork), the monitor minus the taskbar
-// and any registered appbars.
 MONITORINFO monitorForRect(const RECT& rect)
 {
     auto monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST);
@@ -118,8 +98,7 @@ RECT workAreaForWindow(HWND hwnd)
     return workAreaForRect(frame);
 }
 
-// The thickness of the band a window's sizing frame reserves for resize
-// hit-testing, in physical pixels at this window's DPI.
+// In physical pixels.
 LONG resizeBandThickness(HWND hwnd)
 {
     auto dpi = GetDpiForWindow(hwnd);
@@ -127,12 +106,14 @@ LONG resizeBandThickness(HWND hwnd)
            + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
 }
 
-// Whether a window is in a state whose size is the system's to choose, so
-// containment has neither anything to fix nor any business overruling it.
 bool hasSystemManagedSize(HWND hwnd)
 {
     return IsZoomed(hwnd) || IsIconic(hwnd);
 }
+
+constexpr DWORD dwmWindowCornerPreferenceAttribute = 33;
+constexpr DWORD dwmCornerDoNotRound = 1;
+constexpr DWORD dwmCornerRound = 2;
 
 } // namespace
 
@@ -147,10 +128,6 @@ struct Window::Native
         , minHeight(options.minHeight)
         , hidesOnClose(options.hidesOnClose)
     {
-        // Process-wide DPI awareness (per-monitor v2) is established by
-        // initLoopThread() before any app code runs. In a hosted plugin no
-        // loop bootstrap ever ran, so adopt the (host UI) thread creating
-        // the first window as this copy's main thread.
         Threads::attachCurrentThreadAsMain();
         registerWindowClass();
         createWindow(options);
@@ -160,9 +137,6 @@ struct Window::Native
 
     ~Native()
     {
-        // Before teardown, while the handle is still valid — and it must happen
-        // at all, or a later window landing on the same HWND address would
-        // inherit this one's menu commands.
         detail::removeWin32MenuBar(host.hwnd);
 
         host.teardown();
@@ -187,12 +161,6 @@ struct Window::Native
         wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
         wc.hbrBackground = nullptr;
         wc.lpszClassName = WINDOW_CLASS_NAME;
-
-        // The class icon is what every window falls back to when no runtime
-        // WindowOptions::applicationIcon is stamped via WM_SETICON. It is
-        // the executable's embedded icon (see embeddedApplicationIcon), so
-        // the running window matches the at-rest Explorer icon by default;
-        // null (no resource) keeps the system default.
         wc.hIcon = embeddedApplicationIcon();
 
         windowClassRegistered = RegisterClassExW(&wc) != 0;
@@ -224,12 +192,6 @@ struct Window::Native
         {
             style = WS_POPUP;
 
-            // A transparent window is shaped by its content, so it takes no
-            // frame at all: the frame DWM rounds is also the frame it drops a
-            // rectangular shadow around, and that shadow would trace the
-            // see-through surplus the window exists to hide. It is likewise
-            // the frame a resize drag grabs, so a transparent window is not
-            // resizable from its edges either.
             framelessRounded =
                 options.cornerRadius.has_value() && !options.transparentBackground;
             framelessResizable = options.flags.contains(WindowFlags::Resizable)
@@ -248,13 +210,6 @@ struct Window::Native
         RECT rect = {0, 0, physicalWidth, physicalHeight};
         AdjustWindowRectExForDpi(&rect, style, FALSE, 0, dpi);
 
-        // DWM only rounds windows that carry a frame style — a bare
-        // WS_POPUP is silently left square even with DWMWCP_ROUND — and a
-        // window with no frame has no sizing border to drag. Keep
-        // WS_THICKFRAME so rounding, the system shadow and resizing all
-        // apply; the visible frame is removed again in WM_NCCALCSIZE, after
-        // the rect above was computed without it so the client size stays
-        // exact.
         if (framelessRounded || framelessResizable)
             style |= WS_THICKFRAME;
 
@@ -262,10 +217,6 @@ struct Window::Native
         if (options.ignoresMouseEvents)
             exStyle |= WS_EX_TRANSPARENT | WS_EX_NOACTIVATE;
 
-        // Without a redirection surface the composition tree is all there is:
-        // DWM has no opaque GDI bitmap of the client area to composite the
-        // visuals over, so the content's own alpha reaches the screen. It
-        // cannot be turned on after creation.
         if (options.transparentBackground)
             exStyle |= WS_EX_NOREDIRECTIONBITMAP;
 
@@ -275,8 +226,6 @@ struct Window::Native
         auto windowWidth = rect.right - rect.left;
         auto windowHeight = rect.bottom - rect.top;
 
-        // The display the window is about to open on: the one the requested
-        // position lands on, or the one the user is working on.
         auto x = 0L;
         auto y = 0L;
         auto area = RECT {};
@@ -295,20 +244,13 @@ struct Window::Native
         auto frame = RECT {x, y, x + windowWidth, y + windowHeight};
         detail::containWithinWorkArea(frame, area);
 
-        // The frame around the client area is whatever AdjustWindowRectExForDpi
-        // added; there is no HWND yet to ask.
-        fitFrameSizeToConstraint(
-            frame,
-            {windowWidth - physicalWidth, windowHeight - physicalHeight},
-            dpiScale,
-            sizeConstraint);
+        const auto adjustedInsets = NonClientInsets {windowWidth - physicalWidth,
+                                                     windowHeight - physicalHeight};
+        fitFrameSizeToConstraint(frame, adjustedInsets, dpiScale, sizeConstraint);
 
         windowWidth = frame.right - frame.left;
         windowHeight = frame.bottom - frame.top;
 
-        // Centred on what containment left, not on what was asked for: a
-        // window trimmed to the work area would otherwise sit off to one side
-        // by half of what came off it.
         if (!options.initialPosition)
         {
             frame.left = area.left + ((area.right - area.left) - windowWidth) / 2;
@@ -335,8 +277,6 @@ struct Window::Native
         if (host.hwnd && roundedCorners)
             applyRoundedCorners();
 
-        // Match the title bar to the system theme and opt the process into
-        // dark menus so any popup the app shows follows suit.
         if (host.hwnd)
         {
             ensureDarkModeAppInitialised();
@@ -347,24 +287,15 @@ struct Window::Native
             applyApplicationIcons(options);
     }
 
-    // The ICON resource eacp_set_app_icon compiles into the executable
-    // under id 1 — the icon Explorer shows at rest. Icons loaded from a
-    // module's resources with LoadIconW are shared and must NOT be passed
-    // to DestroyIcon, unlike the CreateIconIndirect-built ones the
-    // destructor releases.
+    // Shared: never pass to DestroyIcon.
     static HICON embeddedApplicationIcon()
     {
+        constexpr auto appIconResourceId = 1;
+
         return LoadIconW((HINSTANCE) eacp::Plugins::getProductModuleHandle(),
-                         MAKEINTRESOURCEW(1));
+                         MAKEINTRESOURCEW(appIconResourceId));
     }
 
-    // ICON_SMALL drives the title bar and taskbar, ICON_BIG the Alt-Tab
-    // switcher; the system scales as needed. The Alt-Tab override wins the
-    // big slot when present, otherwise applicationIcon serves both. Both
-    // are runtime overrides for dynamic icons (badges, theme changes);
-    // when unset, the class icon — the executable's embedded icon — serves
-    // every slot. When neither exists, say so once: a silently generic taskbar
-    // icon otherwise looks like a rendering bug.
     void applyApplicationIcons(const WindowOptions& options)
     {
         applicationIcon = toHIcon(options.applicationIcon());
@@ -389,21 +320,15 @@ struct Window::Native
                  "dynamic one. The taskbar and Explorer show the generic icon.");
     }
 
-    // Windows 11+: ask DWM to round the window at the system radius (the
-    // requested radius value isn't configurable). Constants declared
-    // locally so older SDKs still compile; pre-Win11 DWM ignores the
-    // attribute and the window stays square.
-    void applyRoundedCorners() const
-    {
-        applyCornerPreference(2); // DWMWCP_ROUND
-    }
+    // At the system radius, on Windows 11 and later only.
+    void applyRoundedCorners() const { applyCornerPreference(dwmCornerRound); }
 
     void applyCornerPreference(DWORD preference) const
     {
-        const DWORD attrWindowCornerPreference =
-            33; // DWMWA_WINDOW_CORNER_PREFERENCE
-        DwmSetWindowAttribute(
-            host.hwnd, attrWindowCornerPreference, &preference, sizeof(preference));
+        DwmSetWindowAttribute(host.hwnd,
+                              dwmWindowCornerPreferenceAttribute,
+                              &preference,
+                              sizeof(preference));
     }
 
     void setVisible(bool visible)
@@ -436,10 +361,6 @@ struct Window::Native
         ShowWindow(host.hwnd, IsZoomed(host.hwnd) ? SW_RESTORE : SW_MAXIMIZE);
     }
 
-    // Windows has no full screen mode for a window, so it is built: the frame
-    // taken off and the window laid over the whole of the monitor it is
-    // mostly on, taskbar included. Leaving puts the style and the placement -
-    // maximised or not, and where - back as they were.
     void setFullScreen(bool shouldBeFullScreen)
     {
         if (!host.hwnd || eacp::Apps::getAppEnvironment().headless
@@ -459,15 +380,10 @@ struct Window::Native
         if (!GetWindowPlacement(host.hwnd, &windowedPlacement))
             return;
 
-        // Without WS_MAXIMIZE either way: a window still zoomed underneath
-        // its full screen would take the placement's maximise on the way back
-        // as one it already has, and keep the monitor's rect with the frame
-        // put back around it.
         windowedStyle = GetWindowLongPtrW(host.hwnd, GWL_STYLE)
                         & ~static_cast<LONG_PTR>(WS_MAXIMIZE);
 
-        // Set before the style changes: the frame change it causes asks
-        // WM_NCCALCSIZE and the hit test, which both look at it.
+        // Before the style change, whose WM_NCCALCSIZE and hit test read it.
         fullScreen = true;
 
         SetWindowLongPtrW(host.hwnd,
@@ -476,7 +392,7 @@ struct Window::Native
                               & ~static_cast<LONG_PTR>(WS_OVERLAPPEDWINDOW));
 
         if (roundedCorners)
-            applyCornerPreference(1); // DWMWCP_DONOTROUND
+            applyCornerPreference(dwmCornerDoNotRound);
 
         layOverMonitor(HWND_TOP, SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
     }
@@ -501,9 +417,6 @@ struct Window::Native
                          | SWP_FRAMECHANGED);
     }
 
-    // The monitor, or for a constrained window the largest size its rule
-    // allows centred on it - what macOS letterboxes in black and Windows
-    // leaves to the desktop. With the frame off, the window is all content.
     RECT fullScreenFrame(const RECT& monitor, float scale) const
     {
         auto frame = monitor;
@@ -520,9 +433,6 @@ struct Window::Native
         return frame;
     }
 
-    // Over the monitor the window is mostly on. Also how a full screen window
-    // follows its monitor through a resolution change, rather than being
-    // contained in its work area as a window is.
     void layOverMonitor(HWND insertAfter, UINT flags) const
     {
         auto window = RECT {};
@@ -544,9 +454,6 @@ struct Window::Native
     {
         if (host.hwnd)
         {
-            // showInactive: reveal without stealing focus (counterpart of
-            // macOS orderFront). visibleOnAllWorkspaces has no Windows
-            // analogue. The window still activates normally when clicked.
             ShowWindow(host.hwnd,
                        showWithoutActivating ? SW_SHOWNOACTIVATE : SW_SHOW);
             UpdateWindow(host.hwnd);
@@ -584,8 +491,6 @@ struct Window::Native
             raiseAboveOtherWindows(hwnd);
     }
 
-    // Windows refused the foreground, so the window is at least put on top
-    // and its taskbar button flashed.
     static void raiseAboveOtherWindows(HWND hwnd)
     {
         constexpr auto keepPlacement = SWP_NOMOVE | SWP_NOSIZE;
@@ -604,16 +509,10 @@ struct Window::Native
     {
         host.attachContentView(view);
 
-        // Skip ShowWindow under headless mode (CI without an active session).
-        // The HWND + child visual tree are still set up, so WebView2 can
-        // initialize and load its page; only the visible surface is suppressed.
         if (host.hwnd && view && !eacp::Apps::getAppEnvironment().headless)
             showWindow();
     }
 
-    // The edge under the cursor, as the axis the constraint may not move: a
-    // vertical edge sets the width and the height follows, a horizontal edge
-    // the reverse, and a corner is driven by its width.
     static ResizeAxis resizeAxisForEdge(WPARAM edge)
     {
         if (edge == WMSZ_TOP || edge == WMSZ_BOTTOM)
@@ -625,11 +524,6 @@ struct Window::Native
         return ResizeAxis::Both;
     }
 
-    // Honour WindowOptions::sizeConstraint on the dragged window rect. Win32
-    // has no attribute for a shape rule: WM_SIZING is the only place a drag
-    // can be constrained, so the frame rect is converted to content points,
-    // constrained, converted back, and re-anchored on the edge the user is
-    // not dragging.
     void dispatchWillResize(RECT* windowRect, WPARAM edge) const
     {
         auto insets = nonClientInsets(host.hwnd, eatsFrame());
@@ -658,14 +552,6 @@ struct Window::Native
             windowRect->bottom = windowRect->top + newWindowHeight;
     }
 
-    // Honour WindowOptions::minWidth/minHeight (content points) by setting the
-    // window's minimum track size in physical pixels for WM_GETMINMAXINFO.
-    //
-    // Capped at the work area, because a minimum larger than the screen is a
-    // minimum the user cannot escape: the window opens with its bottom right
-    // — the resize corner — off the display, and the floor that put it there
-    // is also what refuses every attempt to drag it back. A window can always
-    // be made to fit the display it is on.
     void applyMinTrackSize(MINMAXINFO* info) const
     {
         if (minWidth <= 0 && minHeight <= 0)
@@ -685,13 +571,8 @@ struct Window::Native
                          work.bottom - work.top);
     }
 
-    // Where a point lands on this window's own resize band (see
-    // detail::resizeBandHitTest), as an HT* code.
     LRESULT hitTestResizeBand(POINT screenPoint) const
     {
-        // A maximized or full screen window has no edges to drag, and a band
-        // left live along the screen edge would let a stray drag pull it out
-        // of shape.
         if (fullScreen || hasSystemManagedSize(host.hwnd))
             return HTCLIENT;
 
@@ -702,10 +583,6 @@ struct Window::Native
             frame, screenPoint, resizeBandThickness(host.hwnd));
     }
 
-    // Brings a window that ended up larger than its display, or hanging off
-    // the side of it, back within reach — the repair for the states creation
-    // cannot pre-empt: a monitor unplugged, a resolution dropped, a window
-    // dragged to a smaller screen and rescaled to it.
     void containWithinDisplay() const
     {
         if (!host.hwnd || hasSystemManagedSize(host.hwnd))
@@ -736,20 +613,8 @@ struct Window::Native
                      SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
-    // Whether WM_NCCALCSIZE hands this window's whole rect to its client area,
-    // leaving the WS_THICKFRAME the style carries with nothing to draw or
-    // reserve. See createWindow.
     bool eatsFrame() const { return framelessRounded || framelessResizable; }
 
-    // Maximise a frameless window onto the work area rather than over the
-    // whole monitor.
-    //
-    // Win32 maximises a window to the monitor and lets the frame overhang it,
-    // trusting the frame to be trimmed back to the work area - which works
-    // because a normal window's frame is where the overhang goes. A frameless
-    // window ate its frame (WM_NCCALCSIZE), so the overhang lands on content
-    // instead and the bottom of the window goes behind the taskbar, taking the
-    // maximise button and everything beside it with it.
     void applyMaximizedWorkArea(MINMAXINFO* info) const
     {
         if (!eatsFrame())
@@ -763,8 +628,6 @@ struct Window::Native
         if (monitor == nullptr || !GetMonitorInfoW(monitor, &display))
             return;
 
-        // A maximised window's position is measured from its monitor's
-        // top-left, not from the desktop's.
         info->ptMaxPosition = {display.rcWork.left - display.rcMonitor.left,
                                display.rcWork.top - display.rcMonitor.top};
         info->ptMaxSize = {display.rcWork.right - display.rcWork.left,
@@ -777,14 +640,7 @@ struct Window::Native
             frame, nonClientInsets(host.hwnd, eatsFrame()), scale, sizeConstraint);
     }
 
-    // A maximise never passes through WM_SIZING, so it is the one shape the
-    // constraint would otherwise miss - a click on the maximise button giving
-    // the user what no amount of dragging can. This is what the green
-    // button's zoom is on macOS: the largest allowed size that fits the work
-    // area, re-centred in what is left.
-    //
-    // Runs on the maximised size settled above. ptMaxTrackSize is
-    // deliberately untouched: it bounds dragging, not this.
+    // Call after applyMaximizedWorkArea.
     void applyMaximizedConstraint(MINMAXINFO* info) const
     {
         auto frame = RECT {0, 0, info->ptMaxSize.x, info->ptMaxSize.y};
@@ -810,9 +666,8 @@ struct Window::Native
     HICON applicationIcon = nullptr;
     HICON altTabIcon = nullptr;
     Callback quitCallback = [] {};
-    // Pixels off the HWND, points out: the whole public surface is in points
-    // (see Display), and initialPosition is multiplied by the same scale on
-    // the way in.
+
+    // In points.
     Point getPosition() const
     {
         if (host.hwnd == nullptr)
@@ -855,10 +710,7 @@ struct Window::Native
                 static_cast<float>(client.bottom - client.top) / scale};
     }
 
-    // `size` is content points already through the constraint (see
-    // Window::setSize); here it only becomes a frame in pixels. A full screen
-    // window's size is its monitor's, as on the platforms where the system
-    // owns it.
+    // Content points, already constrained; ignored while full screen.
     void setSize(Point size)
     {
         if (host.hwnd == nullptr || fullScreen)
@@ -888,8 +740,6 @@ struct Window::Native
     bool framelessResizable = false;
     bool roundedCorners = false;
 
-    // What the window was before it went full screen, so leaving puts it
-    // back just so.
     bool fullScreen = false;
     LONG_PTR windowedStyle = 0;
     WINDOWPLACEMENT windowedPlacement {};
@@ -919,20 +769,11 @@ LRESULT CALLBACK Window::Native::windowProc(HWND hwnd,
 
     switch (msg)
     {
-        // The WS_THICKFRAME a frameless window keeps for DWM rounding and
-        // resizing must not produce a visible frame: claim the whole window
-        // rect as client area. Maximised included — applyMaximizedWorkArea
-        // hands such a window a rect with no overhang to trim.
         case WM_NCCALCSIZE:
             if (wParam && self->eatsFrame())
                 return 0;
             break;
 
-        // ...which leaves the edges to be hit-tested by hand, since a client
-        // area covering the window is a window DefWindowProc calls HTCLIENT
-        // all over. With WindowFlags::Resizable the band comes back as a
-        // resize grip (Electron-style); without it the edges stay ordinary
-        // content.
         case WM_NCHITTEST:
             if (self->ignoresMouseEvents)
                 return HTTRANSPARENT;
@@ -953,24 +794,16 @@ LRESULT CALLBACK Window::Native::windowProc(HWND hwnd,
             break;
 
         case WM_MOVE:
-            // Not lParam, which carries the client area's origin: the frame's
-            // is what WindowOptions::initialPosition places and what
-            // getPosition answers, and on a titled window the two differ by
-            // the whole title bar.
             if (self->events != nullptr)
                 self->events->onMoved(self->getPosition());
             break;
 
         case WM_CLOSE:
-            // See WindowOptions::hidesOnClose: hide instead of destroy, the
-            // app keeps running and setVisible(true) brings it back.
             if (self->hidesOnClose)
             {
                 ShowWindow(hwnd, SW_HIDE);
 
-                // After the hide, so a handler asking isVisible() is told
-                // the truth. The app's only sign this happened — the close
-                // is what hidesOnClose keeps from reaching quitCallback.
+                // After the hide, so isVisible() is false inside onHidden.
                 if (self->events != nullptr)
                     self->events->onHidden();
 
@@ -981,18 +814,10 @@ LRESULT CALLBACK Window::Native::windowProc(HWND hwnd,
             return 0;
 
         case WM_DESTROY:
-            // Intentionally no PostQuitMessage here. The application's shutdown
-            // is driven by Apps::quit() (which is what quitCallback() triggers
-            // on the user-initiated WM_CLOSE). Destroying a Window
-            // programmatically — e.g. during test teardown — must NOT terminate
-            // the event loop, because its pending quit callback would never get
-            // a chance to run.
             return 0;
 
         case WM_GETMINMAXINFO:
         {
-            // The system arrives with defaults already filled in, so what none
-            // of these three overrides still holds.
             auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
             self->applyMinTrackSize(info);
             self->applyMaximizedWorkArea(info);
@@ -1000,8 +825,6 @@ LRESULT CALLBACK Window::Native::windowProc(HWND hwnd,
             return 0;
         }
 
-        // A display went away, changed resolution, or gave up room to a
-        // taskbar: whatever that leaves hanging off the screen comes back.
         case WM_DISPLAYCHANGE:
             self->containWithinDisplay();
             break;
@@ -1010,8 +833,6 @@ LRESULT CALLBACK Window::Native::windowProc(HWND hwnd,
             self->dispatchWillResize(reinterpret_cast<RECT*>(lParam), wParam);
             return TRUE;
 
-        // The user toggled the OS light/dark setting while we are running;
-        // recolour the caption and re-erase the window background to match.
         case WM_SETTINGCHANGE:
             if (isThemeChangeMessage(lParam))
             {
@@ -1022,12 +843,6 @@ LRESULT CALLBACK Window::Native::windowProc(HWND hwnd,
 
         case WM_DPICHANGED:
         {
-            // The suggested rect scales the window by the DPI ratio, so a
-            // window that fitted a 100% display can be handed a size half
-            // again too big for the 150% one it just moved to.
-            // The window already reports the new DPI (so nonClientInsets is
-            // right), but the host's scale is only updated below.
-            // A full screen window covers the monitor it moved to instead.
             auto frame = *reinterpret_cast<RECT*>(lParam);
             auto newScale = static_cast<float>(HIWORD(wParam)) / 96.f;
 
@@ -1050,9 +865,6 @@ LRESULT CALLBACK Window::Native::windowProc(HWND hwnd,
                          frame.bottom - frame.top,
                          SWP_NOZORDER | SWP_NOACTIVATE);
 
-            // The new scale recreates every layer surface (setDpiScale marks
-            // them dirty); painting views re-render from the repaint pass,
-            // which recreates their surfaces at the new pixel size.
             self->host.rescaleRootVisualToDpi();
             self->host.ensureAllLayersRendered(self->host.contentView);
             repaintViewTree(self->host.contentView);
@@ -1060,23 +872,15 @@ LRESULT CALLBACK Window::Native::windowProc(HWND hwnd,
         }
     }
 
-    // The menu bar reports through the owning window's message loop, so its two
-    // messages are routed here rather than in handleCommonMessage — an embedded
-    // view shares that handler and never carries a menu.
-    // lParam == 0 is the documented test for "this came from a menu". HIWORD
-    // alone is not: for a control notification it is the notification code, and
-    // BN_CLICKED is also 0 — with lParam carrying the control's HWND. eacp does
-    // host child windows (EmbeddedView, WebView2), so an id collision is a live
-    // hazard rather than a theoretical one. HIWORD == 1 is an accelerator
-    // table, which eacp has none of.
-    if (msg == WM_COMMAND && HIWORD(wParam) == 0 && lParam == 0)
-        if (detail::handleWin32MenuCommand(hwnd, LOWORD(wParam)))
-            return 0;
+    const auto isMenuCommand =
+        msg == WM_COMMAND && HIWORD(wParam) == 0 && lParam == 0;
 
-    // Asked just before a popup is drawn. This is where Win32 puts the question
-    // NSMenuValidation answers with validateMenuItem:, and doing it here is what
-    // lets an app install its bar once and still grey items from live state.
-    if (msg == WM_INITMENUPOPUP && HIWORD(lParam) == FALSE)
+    if (isMenuCommand && detail::handleWin32MenuCommand(hwnd, LOWORD(wParam)))
+        return 0;
+
+    const auto isMenuBarPopup = msg == WM_INITMENUPOPUP && HIWORD(lParam) == FALSE;
+
+    if (isMenuBarPopup)
         detail::updateWin32MenuEnabledState(hwnd);
 
     if (auto result = self->host.handleCommonMessage(msg, wParam, lParam))

@@ -31,21 +31,15 @@ namespace
 constexpr auto nanosecondsPerSecond = 1e9;
 constexpr auto insetsRefreshHz = 4;
 
-// Before the native window arrives.
 const auto androidInitialContentSize = Point {640.f, 400.f};
 
-// The activity as the glue reports it, outliving any one Window: the native
-// window can arrive before the app has built one.
 struct AndroidWindow;
 
 struct AndroidActivity
 {
     android_app* app = nullptr;
     AndroidWindow* window = nullptr;
-
-    // Set by APP_CMD_DESTROY: the system took the activity down, which is not
-    // the app quitting. It may be about to create another one in this process.
-    bool destroyed = false;
+    bool destroyedBySystem = false;
 };
 
 AndroidActivity& androidActivity()
@@ -109,9 +103,8 @@ struct AndroidInsetsJava
     jfieldID bottom = nullptr;
 };
 
-// The system bars', the cutout's and the keyboard's insets in pixels, read over JNI: the glue's
-// content rect covers the whole window once an app is edge to edge, which
-// every app targeting API 35 is. Empty before the decor view is attached.
+// System bars, cutout and keyboard, in pixels; empty before the decor view is
+// attached.
 std::optional<ARect> androidSystemInsets(ANativeActivity* activity)
 {
     auto* env = Jni::currentEnv();
@@ -255,7 +248,6 @@ struct AndroidWindow : AndroidWindowSurface
         linuxWindowSurfaceStateChanged(*contentView);
     }
 
-    // The glue still holds the window here; the views must let go of it.
     void nativeWindowLost()
     {
         nativeWindow = nullptr;
@@ -300,8 +292,7 @@ struct AndroidWindow : AndroidWindowSurface
     bool focused = false;
     TapCounter taps;
 
-    // No command comes when the on-screen keyboard shows or hides.
-    Threads::Timer insetsTimer {[this] { refreshInsets(); }, insetsRefreshHz};
+    Threads::Timer insetsPollTimer {[this] { refreshInsets(); }, insetsRefreshHz};
 };
 
 Point androidPointerPosition(const AndroidWindow& window,
@@ -317,7 +308,6 @@ double androidMotionTime(const AInputEvent* event)
     return (double) AMotionEvent_getEventTime(event) / nanosecondsPerSecond;
 }
 
-// The contact is an ellipse whose axes Android gives as diameters in pixels.
 float androidTouchRadius(const AndroidWindow& window,
                          const AInputEvent* event,
                          size_t index)
@@ -329,7 +319,6 @@ float androidTouchRadius(const AndroidWindow& window,
     return std::max(diameter, 0.f) * 0.5f / window.scale;
 }
 
-// Pointer ids are Android's plus one, so a finger is never 0, as on iOS.
 void androidDispatchPointer(AndroidWindow* window,
                             TouchPhase phase,
                             const AInputEvent* event,
@@ -356,8 +345,6 @@ void androidDispatchPointer(AndroidWindow* window,
     window->contentView->dispatchTouchEvent(touch);
 }
 
-// A mouse, a stylus or the emulator's pointer: hovering and the wheel come as
-// motion of their own, never as a touch.
 bool androidDispatchMouse(AndroidWindow* window,
                           MouseEventType type,
                           const AInputEvent* event)
@@ -449,8 +436,10 @@ std::optional<KeyEvent> androidKeyEvent(const AInputEvent* event)
     key.characters = androidKeyText(code, metaState);
     key.charactersIgnoringModifiers = androidKeyText(code, 0);
 
-    // Volume, media, power and the like: the system's, and never the app's.
-    if (key.keyCode == KeyCode::Unknown && key.characters.empty())
+    const auto isSystemKey =
+        key.keyCode == KeyCode::Unknown && key.characters.empty();
+
+    if (isSystemKey)
         return std::nullopt;
 
     key.type =
@@ -463,8 +452,7 @@ std::optional<KeyEvent> androidKeyEvent(const AInputEvent* event)
     return key;
 }
 
-// Zero hands the key back to the system, which is how a Back the app leaves
-// alone still leaves the app.
+// Returns 0 to hand the key back to the system.
 int32_t androidHandleKey(AInputEvent* event)
 {
     auto key = androidKeyEvent(event);
@@ -497,8 +485,6 @@ int32_t androidHandleInput(android_app*, AInputEvent* event)
     }
 }
 
-// Runs between the glue's pre- and post-command steps, so a TERM_WINDOW has
-// dropped the swapchain before the glue lets the surface go.
 void androidHandleCommand(android_app* app, int32_t command)
 {
     auto& activity = androidActivity();
@@ -544,7 +530,7 @@ void androidHandleCommand(android_app* app, int32_t command)
             break;
 
         case APP_CMD_DESTROY:
-            activity.destroyed = true;
+            activity.destroyedBySystem = true;
             Apps::quit();
             break;
 
@@ -585,8 +571,6 @@ Point linuxPointerPosition()
 
 void linuxRefreshCursor() {}
 
-// ANativeActivity_showSoftInput is ignored since Android 12: NativeActivity's
-// view is not one the input method serves.
 void linuxViewFocused(bool wantsTextInput)
 {
     auto* app = androidActivity().app;
@@ -674,7 +658,6 @@ void Window::minimize() {}
 
 void Window::toggleMaximize() {}
 
-// The activity's window is the screen; there's nothing to switch.
 void Window::setFullScreen(bool) {}
 
 bool Window::isFullScreen() const
@@ -701,9 +684,7 @@ ModifierKeys Window::getModifiers() const
 
 } // namespace eacp::Graphics
 
-// Called by android_main (AndroidMain-Android.c) around the app's main(), once
-// per activity: a recreated activity runs both again on a new thread in the
-// same process, so the state they set is set afresh each time.
+// Called by android_main before main(), once per activity.
 extern "C" void eacpAndroidStart(android_app* app)
 {
     using namespace eacp::Graphics;
@@ -726,13 +707,12 @@ extern "C" void eacpAndroidStart(android_app* app)
     eacp::Threads::setLooperEventHandler(androidHandleLooperEvent);
 }
 
-// Nonzero when the system destroyed the activity: the process stays, since
-// Android may be recreating it. Zero when main() returned on its own, which
-// finishes the activity the app left behind.
+// Returns nonzero when the system destroyed the activity and the process must
+// stay up.
 extern "C" int eacpAndroidFinish(android_app* app)
 {
     auto& activity = eacp::Graphics::androidActivity();
-    const auto destroyed = activity.destroyed;
+    const auto destroyed = activity.destroyedBySystem;
 
     eacp::Apps::setScreenAwakeActivity(nullptr);
 

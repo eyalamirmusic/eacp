@@ -1,8 +1,5 @@
 #include "TrayIcon.h"
 
-// A status icon needs StatusNotifierItem over D-Bus, which is not built here,
-// so every operation is a no-op as it is on iOS.
-
 namespace eacp::Graphics
 {
 struct TrayIcon::Native

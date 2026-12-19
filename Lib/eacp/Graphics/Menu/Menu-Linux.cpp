@@ -120,8 +120,6 @@ void setApplicationMenuBar(const MenuBar& bar, Window& window)
     auto& native = linuxWindowNative(window);
     auto& installed = native.getState().menuBar;
 
-    // The new one is built before the old goes, and attached after, so the
-    // window changes size once, by the difference in height.
     auto next = std::make_unique<LinuxWindowMenuBar>(native, bar);
 
     installed.reset();
@@ -129,9 +127,6 @@ void setApplicationMenuBar(const MenuBar& bar, Window& window)
     installed->attach();
 }
 
-// No Linux desktop has an application menu. Quit goes under File, where KDE
-// and GNOME applications keep it; an app with a File menu of its own adds its
-// items to this one rather than adding a second.
 Menu standardApplicationMenu(std::string)
 {
     auto menu = Menu {"File"};
@@ -142,9 +137,6 @@ Menu standardApplicationMenu(std::string)
     return menu;
 }
 
-// Nothing to route the standard commands to: with no responder chain, an Edit
-// menu is the app's to build from its own commands. Empty, so the bar leaves
-// it out.
 Menu standardEditMenu()
 {
     return Menu {"Edit"};

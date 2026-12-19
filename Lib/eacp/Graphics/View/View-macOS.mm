@@ -64,11 +64,6 @@ MouseButton mouseButtonFromEvent(NSEvent* event)
     }
 }
 
-// The screen is the one frame of reference a drag can be measured against. A
-// view's own space is not: it can move under a stationary pointer — a scrolled
-// container, or an editor a plugin host is resizing around the very drag that
-// asked for it — and a start point captured in that space and then reused would
-// report the view's movement as pointer travel that never happened.
 NSPoint toScreen(NSView* view, NSPoint windowPoint)
 {
     NSWindow* window = view.window;
@@ -98,10 +93,6 @@ void dispatchMouseEvent(id self, NSEvent* event, MouseEventType type)
 
     e.timestamp = event.timestamp;
 
-    // Both figures, always: `delta` is the pointer's movement, shaped by the
-    // system's acceleration curve, and `rawDelta` is the device's own. A widget
-    // dragged by the pointer wants the first; a camera wants the second. See
-    // MouseEvent.
     e.delta = {(float) event.deltaX, (float) event.deltaY};
     e.rawDelta = e.delta;
 
@@ -111,7 +102,6 @@ void dispatchMouseEvent(id self, NSEvent* event, MouseEventType type)
                       (float) CGEventGetIntegerValueField(
                           cgEvent, kCGEventUnacceleratedPointerMovementY)};
 
-    // A warp is not motion, however the system reports it.
     if (detail::cursorWasWarped)
     {
         e.delta = {};
@@ -164,8 +154,6 @@ ScrollPhase gesturePhaseFromEvent(NSEvent* event)
 
 ScrollPhase scrollPhaseFromEvent(NSEvent* event)
 {
-    // Momentum is reported on its own phase mask; it is checked first because an
-    // event coasting after lift-off carries momentumPhase set and phase empty.
     switch (event.momentumPhase)
     {
         case NSEventPhaseBegan:
@@ -178,7 +166,6 @@ ScrollPhase scrollPhaseFromEvent(NSEvent* event)
             break;
     }
 
-    // A notched wheel reports no phase at all.
     return gesturePhaseFromEvent(event);
 }
 
@@ -198,9 +185,6 @@ void scrollWheel(id self, SEL, NSEvent* event)
     e.preciseScrolling = event.hasPreciseScrollingDeltas == YES;
     e.scrollPhase = scrollPhaseFromEvent(event);
 
-    // scrollingDelta*, not delta*: the scrolling pair carries the precise
-    // per-point figure on a trackpad, where deltaY has already been quantised
-    // back into whole lines and the smoothness is gone.
     e.delta = {(float) event.scrollingDeltaX, (float) event.scrollingDeltaY};
     e.rawDelta = e.delta;
 
@@ -255,9 +239,6 @@ void layout(id self, SEL)
     }
 }
 
-// A view ignoring the pointer answers no hit test, so AppKit carries on to the
-// view beneath: that one takes the click, becomes first responder and sets the
-// cursor, exactly as if this one were not there.
 NSView* hitTest(id self, SEL, NSPoint point)
 {
     if (ignoresMouseEvents(self))
@@ -281,10 +262,6 @@ BOOL acceptsFirstResponder(id, SEL)
     return YES;
 }
 
-// A click into a window whose app is not active is spent on the activation
-// itself unless the view claims it, and the window that most needs the click is
-// the one that has just come up behind somebody else's. Claiming it puts the
-// first press on the control the user aimed at.
 BOOL acceptsFirstMouse(id, SEL, NSEvent*)
 {
     return YES;
@@ -298,9 +275,6 @@ void viewDidChangeBackingProperties(id self, SEL)
     auto* view = (NSView*) self;
     view.layer.contentsScale = view.window.backingScaleFactor;
 
-    // The base layer follows the new scale by itself, but anything the C++ side
-    // sized in device pixels (a CAMetalLayer's drawableSize, a glyph atlas) does
-    // not, so tell the view.
     if (auto* eacpView = getView(self))
     {
         eacpView->resizeStarted();
@@ -449,11 +423,6 @@ NSCursor* toNSCursor(const MouseCursor& cursor)
     return [NSCursor arrowCursor];
 }
 
-// AppKit asks this whenever the pointer enters the tracking area, and after
-// anything else has had a go at setting the cursor. Without it, a shape set
-// from a mouseMoved handler survives only until the pointer crosses a boundary
-// and AppKit resets it — which reads as the cursor flickering back at random
-// rather than as a missing method.
 void cursorUpdate(id self, SEL, id)
 {
     if (ignoresMouseEvents(self))
@@ -744,10 +713,6 @@ struct View::Native
 {
     Native(View& view) { nativeView = createNativeView(&view); }
 
-    // AppKit and CoreAnimation can outlive our ObjC::Ptr reference — a pending
-    // CA transaction still draws the backing layer after the C++ View died
-    // (e.g. a window torn down right after a repaint). Break both back-links so
-    // a surviving NativeView is inert instead of dereferencing a freed View.
     ~Native()
     {
         auto* view = nativeView.get();
@@ -760,9 +725,6 @@ struct View::Native
 
     void setOpacity(float opacity) { nativeView.get().alphaValue = opacity; }
 
-    // AppKit propagates this to the whole subtree on its own, and that includes
-    // any nested platform surface: a WKWebView under a hidden ancestor is sent
-    // viewDidHide, which is what drops its page out of the visible state.
     void setVisible(bool visible) { nativeView.get().hidden = !visible; }
 
     Rect getBounds() const { return toRect([nativeView.get() frame]); }
@@ -778,8 +740,6 @@ struct View::Native
         auto scale = view.window != nil ? view.window.backingScaleFactor
                                         : [NSScreen mainScreen].backingScaleFactor;
 
-        // No window and no screen (headless) reports 0; fall back to 1:1 so the
-        // default-scale snapshot still produces pixels.
         return scale > 0.0 ? (float) scale : 1.0f;
     }
 
@@ -945,11 +905,6 @@ void View::setMouseCursor(const MouseCursor& cursor)
 
     currentCursor = cursor;
 
-    // Applied here as well as from cursorUpdate:, because the call that changes
-    // it almost always comes *from* a mouseMoved handler — the pointer is
-    // already inside, and inside is the only time the shape is visible. Waiting
-    // for the next cursorUpdate: would leave the old shape under a pointer that
-    // has already crossed onto the splitter.
     auto* native = (NSView*) impl->nativeView.get();
 
     if (native != nil && native.window != nil)

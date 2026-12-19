@@ -11,8 +11,6 @@ namespace eacp::Threads
 {
 namespace
 {
-// Shared with a queued tick, so one outliving the link touches no dead
-// callback.
 struct WebDisplayLinkTick
 {
     explicit WebDisplayLinkTick(const Callback& cbToUse)
@@ -26,10 +24,6 @@ struct WebDisplayLinkTick
 };
 } // namespace
 
-// The browser's own vsync, requestAnimationFrame, which stops while the page
-// is hidden; under node a 60 Hz timeout. Each frame queues one tick, as the
-// Linux pacing thread does, so the callback runs from the loop's queue and a
-// slow one coalesces frames rather than stacking them.
 struct DisplayLink::Native
 {
     explicit Native(const Callback& cb)

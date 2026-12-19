@@ -14,20 +14,9 @@
 namespace eacp::Threads
 {
 
-// Posts each vsync to the main thread. Ticks coalesce: while one is still
-// queued behind a busy main thread, further vsyncs are skipped rather than
-// piling up. Without that, a callback that takes longer than a refresh leaves a
-// tick behind every time it runs, and since the link keeps firing on its own
-// thread regardless, the queue grows without bound — the main thread ends up
-// working through an ever longer run of stale ticks, never idle long enough to
-// catch back up. Dropping instead lets a handler that cannot keep up simply run
-// at a lower rate.
 struct DisplayLink::Native
 {
-    // Ticks dispatched to the main queue can still be pending when the link is
-    // destroyed; they share ownership of this state and check `alive` (touched
-    // on the main thread only) before invoking, instead of pointing back into
-    // the destroyed Native.
+    // `alive` is touched on the main thread only.
     struct State
     {
         explicit State(const Callback& cb)
@@ -38,8 +27,6 @@ struct DisplayLink::Native
         Callback callback;
         bool alive = true;
 
-        // Set on the link's thread as a tick is handed over, cleared on the
-        // main thread as that tick starts running.
         std::atomic<bool> pending {false};
     };
 
@@ -56,8 +43,6 @@ struct DisplayLink::Native
 
         CVDisplayLinkCreateWithActiveCGDisplays(&displayLink);
 
-        // Captured by value, so the handler shares ownership of the state rather
-        // than reaching back through a `this` that may already be gone.
         auto pending = state;
 
         CVDisplayLinkSetOutputHandler(
@@ -74,9 +59,6 @@ struct DisplayLink::Native
         CVDisplayLinkStart(displayLink);
     }
 
-    // A CVDisplayLink over no active display never fires: under EACP_HEADLESS,
-    // with every display asleep, or in a session with no window server. Frames
-    // still have to be driven there, so a timer at a nominal refresh stands in.
     static bool hasNoDisplayToFollow()
     {
         if (Apps::getAppEnvironment().headless)

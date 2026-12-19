@@ -439,9 +439,6 @@ void GameInputQueue::reconcile(double now)
     reconcileGamepads(now);
 }
 
-// Pads the producers no longer have are disconnected, pads they have and the
-// frame lacks are connected, then each one's buttons end as held and its axes
-// take their latest values.
 void GameInputQueue::reconcileGamepads(double now)
 {
     auto isConnected = [this](int id)

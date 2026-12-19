@@ -1,14 +1,10 @@
 #include "Path-Linux.h"
 
-// A faithful transcript: a lineTo with no moveTo before it is stored as
-// written, the shipping backends disagreeing about the implied start point.
-
 namespace eacp::Graphics
 {
 namespace
 {
-// How far along the tangent a quarter circle's cubic control points sit, as a
-// fraction of the radius: 4/3 * (sqrt(2) - 1).
+// 4/3 * (sqrt(2) - 1), as a fraction of the radius.
 constexpr auto pathQuarterArcControl = 0.5522847498307933f;
 } // namespace
 

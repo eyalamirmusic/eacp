@@ -101,8 +101,6 @@ public:
                                          static_cast<const char*>(sibling.surface));
     }
 
-    // Answered from inside the browser's frame callback, which is where a
-    // canvas is best drawn.
     void requestFrame() override
     {
         record.frameCallbackPending = true;
@@ -120,8 +118,7 @@ private:
     WebWindowSurface& window;
     ViewSurface& record;
 
-    // "#eacp-canvas-1-view-2". Never reassigned once set, since the record's
-    // handle points into it until its onLost.
+    // The record's handle points into it until onLost.
     std::string selector;
 
     AnimationFrame frame;

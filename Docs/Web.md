@@ -790,7 +790,10 @@ stays, drawn by nothing, under them. The record's `NativeSurfaceHandle` is:
 the view's bounds times `devicePixelRatio`, rounded, at least 1 (written only
 when they change, since writing them clears the canvas), so a presenter
 configures its context at that size and reads `onResized` for a change (a
-resize of the view, a scale change); it never sets the canvas's size itself. A
+resize of the view, a scale change); it never sets the canvas's size itself.
+A `GPUView` with a render scale below one configures its context, and so the
+canvas, smaller; the browser stretches it over the CSS size, and a move
+leaves that size alone. A
 move of the view or any of its parents moves the canvas without an
 `onResized`. `scale` is `devicePixelRatio`. `requestFrameCallback` is one
 `requestAnimationFrame`, and `onFrameDone` runs inside it rather than on a

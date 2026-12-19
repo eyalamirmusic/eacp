@@ -5,8 +5,6 @@
 
 #include <eacp/Core/ObjC/Strings.h>
 
-// UIKit has no call that polls the keyboard, so the global queries answer from
-// the hardware key presses the views have seen.
 
 namespace eacp::Graphics
 {
@@ -205,14 +203,12 @@ ModifierKeys Keyboard::getModifiers()
     return iosKeyboardState().modifiers;
 }
 
-// The window answers from the same KeyCode-keyed state the global queries read.
 std::optional<uint16_t> Detail::windowKeyCodeFor(uint16_t keyCode)
 {
     return keyCode;
 }
 
-// UIKit maps a key to text only for a press in flight; there is no lookup by
-// key alone.
+// Always empty: UIKit maps a key to text only during a press.
 std::string Keyboard::keyCodeToCharacter(uint16_t)
 {
     return "";

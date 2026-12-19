@@ -19,7 +19,6 @@
 namespace eacp::Graphics
 {
 
-// Defined in Window-Windows.cpp: the HWND hosting `view`'s root.
 HWND findHostHwndForView(View* view);
 void refreshHostCursor(HWND hwnd);
 
@@ -29,15 +28,6 @@ using Microsoft::WRL::ComPtr;
 
 View* fileDragSource = nullptr;
 
-// Immediate-mode 2D drawing for View::paint(Context&) on Windows. macOS backs
-// paint() with a CGContext; here each painting View owns a Direct2D drawing
-// surface composited behind its children, and this context issues D2D calls
-// into it. It mirrors the retained Layer path (ShapeLayer/TextLayer) but driven
-// imperatively from the cross-platform paint() callback.
-
-// Lets the context drive a view's backing surface without naming the private
-// View::Native type. The view creates/sizes its surface lazily on the first
-// draw, so container views that paint nothing allocate nothing.
 struct BackingSurface
 {
     virtual ~BackingSurface() = default;
@@ -56,11 +46,7 @@ public:
     {
     }
 
-    // Off-screen snapshot mode: draw straight into a device context the caller
-    // already opened (BeginDraw) and will close, under `baseToUse` (points ->
-    // device pixels). Unlike the surface path this neither clears (that would
-    // wipe already-composited content) nor calls EndDraw (the caller owns the
-    // target), so paint() from many views can share one context.
+    // Draws into a context the caller has opened and will close.
     D2DContext(ID2D1DeviceContext* dcToUse, const D2D1::Matrix3x2F& baseToUse)
         : dc(dcToUse)
         , baseTransform(baseToUse)
@@ -74,9 +60,6 @@ public:
 
     ~D2DContext() override { finish(); }
 
-    // Opens the underlying surface for drawing if it has not been already.
-    // Returns false when the view has nothing to draw into (zero size or no
-    // compositor), in which case every draw call becomes a no-op.
     bool ensureDrawing()
     {
         if (drawing)
@@ -95,9 +78,6 @@ public:
         dc->Clear(D2D1::ColorF(0, 0, 0, 0));
         dc->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), brush.GetAddressOf());
 
-        // setColor() is usually called before the first draw op, while the brush
-        // does not yet exist; adopt that colour now so the first fill is not
-        // stuck on the default white.
         applyColor();
 
         drawing = true;
@@ -236,10 +216,8 @@ public:
         auto wide = Strings::widen(text);
         auto fontSize = format->GetFontSize();
 
-        // CoreGraphics positions text on the baseline; DWrite lays it out from
-        // the top of the layout box. Lift the box by roughly the ascent so both
-        // backends place a line of text at the same spot.
-        auto top = position.y - fontSize * 0.8f;
+        auto approximateAscent = fontSize * 0.8f;
+        auto top = position.y - approximateAscent;
         auto layout = D2D1::RectF(
             position.x, top, position.x + 100000.0f, top + fontSize * 4.0f);
 
@@ -288,8 +266,6 @@ private:
     bool adopted = false;
 };
 
-// Bridges the TU-local dirty set to a view's painter without naming the private
-// View::Native type. Each View::Native implements this.
 struct PaintTarget
 {
     virtual ~PaintTarget() = default;
@@ -297,22 +273,13 @@ struct PaintTarget
     virtual HWND paintHost() const = 0;
 };
 
-// Views that called repaint() since their last paint. Windows merges the
-// per-view InvalidateRect calls into a single WM_PAINT for the host window;
-// the handler then paints exactly the views that asked. Main-thread only,
-// so no locking is needed.
-// Immortal because ~Native erases itself here, and a View at namespace scope
-// outlives a registry that first use constructed after it.
+// Main thread only.
 std::unordered_set<PaintTarget*>& dirtyViews()
 {
     return Singleton::getImmortal<std::unordered_set<PaintTarget*>>();
 }
 } // namespace
 
-// Paints every dirty view hosted by `host`, then clears them. Driven from
-// that window's WM_PAINT, mirroring how macOS setNeedsDisplay drives
-// drawRect:. A plain View paints into its Direct2D backing surface; GPUView
-// renders its swapchain.
 void paintDirtyViewsForHost(HWND host)
 {
     auto toPaint = Vector<PaintTarget*> {};
@@ -347,10 +314,6 @@ struct View::Native
         visual.Reset();
     }
 
-    // Creates the container visual, and rebuilds it after a device loss moved the
-    // composition generation (DComp visuals do not survive their device — see
-    // DComp-Windows.h). The paint visual and surface are rebuilt lazily by
-    // ensurePaintSurface once the generation matches again.
     bool ensureVisual()
     {
         auto current = getCompositionGeneration();
@@ -383,11 +346,6 @@ struct View::Native
         return true;
     }
 
-    // Mirrors macOS setNeedsDisplay: mark the view dirty and let Windows
-    // coalesce a single WM_PAINT for the host window. The paint itself runs
-    // from that WM_PAINT (paintDirtyViewsForHost) — unlike a queued
-    // callAsync it rides the OS dirty-region machinery, which is delivered
-    // even inside the modal resize/move loop, so animation never wedges.
     void repaint()
     {
         dirtyViews().insert(this);
@@ -406,15 +364,9 @@ struct View::Native
         ownerView->resized();
         ownerView->resizeFinished();
 
-        // Repaint at the new size, so a view that draws shows up on its initial
-        // layout and on resize without waiting for an external repaint(). Views
-        // that paint nothing allocate no surface, so this stays cheap.
         repaint();
     }
 
-    // A view hidden by its own flag joins its new parent the way a hidden view
-    // stays in one: out of the visual tree, remembering where setVisible(true)
-    // puts it back.
     void addSubview(View& view)
     {
         if (visual && view.impl->visual)
@@ -428,9 +380,6 @@ struct View::Native
         }
     }
 
-    // A hidden view forgets the parent it would have gone back to, which may
-    // be about to be destroyed: setVisible(true) after a re-add shows it in its
-    // new parent, never in the old one's visual.
     void removeSubview(View& view)
     {
         view.impl->detachFromParent();
@@ -446,14 +395,6 @@ struct View::Native
         }
     }
 
-    // DirectComposition has no per-visual hidden flag, so hiding takes the
-    // visual out of the tree. An opacity-0 visual would still be composited
-    // every frame, which is the cost this exists to avoid.
-    //
-    // Re-showing re-inserts at the top, so z-order among siblings is not
-    // preserved — the same gap addSubview/removeSubview already have, and the
-    // reason the parent is remembered here rather than read back from the
-    // detached visual.
     void setVisible(bool shouldBeVisible)
     {
         if (shouldBeVisible)
@@ -508,12 +449,6 @@ struct View::Native
         POINT pt;
         GetCursorPos(&pt);
 
-        // View-local logical coordinates, matching the macOS implementation
-        // (convertPoint:fromView:nil) — isHovering() compares this against
-        // getLocalBounds(). GetCursorPos is in physical screen pixels, so map
-        // to the client area, back out the DPI factor (otherwise callers move
-        // at DPI-times speed on high-DPI displays), then subtract the view's
-        // accumulated origin within the window.
         auto host = findHostHwndForView(ownerView);
         if (!host)
             return Point(static_cast<float>(pt.x), static_cast<float>(pt.y));
@@ -533,9 +468,6 @@ struct View::Native
         return local;
     }
 
-    // The DPI scale of the window hosting this view, so paint surfaces stay
-    // crisp on a monitor whose scaling differs from the system DPI. Falls back
-    // to the system DPI while the view is not yet parented into a window.
     float hostDpiScale() const
     {
         if (auto host = findHostHwndForView(ownerView))
@@ -544,14 +476,10 @@ struct View::Native
         return NativeLayerBase::systemDpiScale();
     }
 
-    // --- PaintTarget: invoked from the host window's WM_PAINT ----------------
     void renderBackingStore() override
     {
         D2DContext context(*this);
 
-        // A surface that already exists must be cleared even on a frame that
-        // draws nothing, so stale pixels do not linger. The first-ever paint is
-        // opened lazily by the context's first draw call instead.
         if (hasSurface())
             context.ensureDrawing();
 
@@ -561,7 +489,6 @@ struct View::Native
 
     HWND paintHost() const override { return findHostHwndForView(ownerView); }
 
-    // --- BackingSurface: the Direct2D drawing surface paint() renders into ---
     bool hasSurface() const override { return paintSurface != nullptr; }
 
     ID2D1DeviceContext* beginDraw(D2D1::Matrix3x2F& baseTransform) override
@@ -601,9 +528,6 @@ struct View::Native
         paintDc.Reset();
     }
 
-    // Lazily creates the backing SpriteVisual (behind every child view and
-    // layer) and a drawing surface sized to the view's bounds. Recreated when
-    // the bounds change, mirroring NativeLayerBase::createSurface for layers.
     bool ensurePaintSurface()
     {
         if (!ensureVisual())
@@ -623,7 +547,6 @@ struct View::Native
         if (!device)
             return false;
 
-        // Sits behind every child view and layer.
         if (!paintVisual)
         {
             if (FAILED(device->CreateVisual(paintVisual.GetAddressOf())))
@@ -648,7 +571,6 @@ struct View::Native
 
             if (FAILED(hr))
             {
-                // The post-recovery redraw re-enters here with a live device.
                 handleDeviceLossIfNeeded(hr);
                 paintSurface.Reset();
                 return false;
@@ -659,10 +581,6 @@ struct View::Native
             surfacePixelHeight = pixelHeight;
         }
 
-        // DComp draws the surface's physical pixels 1:1 in the visual's local
-        // space, and the root already scales the tree by the DPI factor, so undo
-        // it here. This is what WinRT's SpriteVisual.Size() + stretching brush
-        // did implicitly.
         if (dpiScale > 0.f)
             paintVisual->SetTransform(
                 D2D1::Matrix3x2F::Scale(1.f / dpiScale, 1.f / dpiScale));
@@ -677,8 +595,6 @@ struct View::Native
     ComPtr<IDCompositionVisual3> visual3;
     ComPtr<IDCompositionVisual2> parent;
 
-    // Where the visual goes back when setVisible(true) undoes a hide. Null
-    // whenever this view is not hidden by its own flag.
     ComPtr<IDCompositionVisual2> parentWhileHidden;
 
     ComPtr<IDCompositionVisual2> paintVisual;
@@ -748,8 +664,6 @@ Point View::getMousePosition() const
     return impl->getMousePosition();
 }
 
-// Windows asks again on every WM_SETCURSOR, which the host answers from the
-// view under the pointer; this applies a change made between two of them.
 void View::setMouseCursor(const MouseCursor& cursor)
 {
     if (currentCursor == cursor)
@@ -809,9 +723,6 @@ bool View::startFileDrag(const Vector<std::string>& paths,
     return true;
 }
 
-// A composition view is a visual, not a window, so there is no HWND for Win32
-// focus to land on. The host window has it, and CompositionHostWindow hands
-// every key to the content view, whose dispatchKeyEvent sends it here.
 void View::focus()
 {
     takeKeyFocus();
@@ -829,17 +740,6 @@ void* View::getNativeLayer()
 
 namespace
 {
-// ---- Off-screen View->Image snapshot (Direct2D) -------------------------
-//
-// The Windows counterpart of the CoreGraphics compositor (GraphicsContextImpl.mm):
-// draw a view's paint() chrome, its shape/text layers, its native GPU content and
-// its child views into an app-owned Direct2D bitmap, then read it back as a
-// straight-alpha RGBA Image. Web content is folded in asynchronously by the
-// caller. Direct2D bitmaps share the on-screen surfaces' top-left origin, so --
-// unlike the flipped CGBitmapContext -- no vertical flip is needed. All
-// compositing runs premultiplied; the read-back un-premultiplies to match the
-// straight-alpha Image contract.
-
 struct OffscreenComposite
 {
     ComPtr<ID2D1DeviceContext> dc;
@@ -850,10 +750,6 @@ struct OffscreenComposite
     bool valid() const { return dc && target; }
 };
 
-// Builds the off-screen device context + render-target bitmap and opens it for
-// drawing (BeginDraw + transparent clear). The caller composites into dc, then
-// hands the whole thing to readbackComposite. Returns an invalid composite for a
-// non-positive size or when the shared D2D device is unavailable.
 OffscreenComposite makeOffscreenComposite(const Rect& bounds, float scale)
 {
     auto composite = OffscreenComposite {};
@@ -901,9 +797,6 @@ OffscreenComposite makeOffscreenComposite(const Rect& bounds, float scale)
     return composite;
 }
 
-// Draws a straight-alpha Image into dc at dest (points), under `transform` and
-// faded by `opacity`. Used for a view's GPU content and for the async web
-// overlay, mirroring drawImageInContext on macOS.
 void drawImageIntoContext(ID2D1DeviceContext* dc,
                           const Image& image,
                           const Rect& dest,
@@ -917,8 +810,6 @@ void drawImageIntoContext(ID2D1DeviceContext* dc,
     auto height = image.height();
     const auto& pixels = image.pixels();
 
-    // Straight RGBA -> premultiplied BGRA, the byte order a B8G8R8A8 D2D bitmap
-    // composites with.
     auto bgra = Vector<std::uint32_t>(width * height);
 
     for (auto i = 0; i < bgra.size(); ++i)
@@ -952,9 +843,7 @@ void drawImageIntoContext(ID2D1DeviceContext* dc,
     dc->DrawBitmap(bitmap.Get(), d, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
 }
 
-// Pushes a device-managed opacity layer, so a subtree (or a single faded layer)
-// flattens and fades as one -- the Direct2D equivalent of the transparency layer
-// macOS uses for group opacity. Balanced by a PopLayer.
+// Balanced by a PopLayer.
 void pushOpacityLayer(ID2D1DeviceContext* dc,
                       const D2D1::Matrix3x2F& transform,
                       float opacity)
@@ -965,11 +854,6 @@ void pushOpacityLayer(ID2D1DeviceContext* dc,
     dc->PushLayer(params, nullptr);
 }
 
-// Composites view and its descendants into dc under `transform` (points ->
-// device pixels), stacked front-to-back the way the compositor draws them on
-// screen: paint() backdrop, attached shape/text layers, native GPU content, then
-// child views (each translated and clipped to its frame). Web content is drawn
-// later, asynchronously, by the caller.
 void compositeView(ID2D1DeviceContext* dc,
                    View& view,
                    const D2D1::Matrix3x2F& transform,
@@ -1028,8 +912,6 @@ void compositeView(ID2D1DeviceContext* dc,
         dc->PopLayer();
 }
 
-// Closes the context and copies the render target into a CPU-readable bitmap,
-// un-premultiplying BGRA back to the straight-alpha RGBA an Image holds.
 Image readbackComposite(OffscreenComposite& composite)
 {
     if (!composite.valid())
@@ -1082,9 +964,6 @@ Image readbackComposite(OffscreenComposite& composite)
     return image;
 }
 
-// A descendant view with async (web) content, tagged with its origin in the
-// root's coordinate space and the product of group opacities down to it -- so
-// each snapshot lands where, and as faded as, it sits on screen.
 struct AsyncTarget
 {
     View* view = nullptr;
@@ -1112,8 +991,6 @@ void collectAsyncContent(View& view,
     }
 }
 
-// Shared across the pending web snapshots: owns the open composite and counts
-// completions, resolving the promise once the last snapshot lands.
 struct AsyncComposite
 {
     OffscreenComposite composite;

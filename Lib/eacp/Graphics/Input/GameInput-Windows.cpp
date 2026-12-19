@@ -17,18 +17,14 @@ namespace eacp::Graphics
 {
 namespace
 {
-// A connected slot is read every tick; an empty one only every second, since
-// XInputGetState takes milliseconds to answer that nothing is there.
 constexpr auto xinputPollPeriodMs = 4L;
 constexpr auto xinputProbeIntervalSeconds = 1.0;
 
-// The Guide button, which the public header leaves out of wButtons.
 constexpr auto xinputGuideButton = WORD {0x0400};
 
 using XInputGetStateFunction = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
 
-// One GameInput's end of the process-wide feed. `wasAccepting` is the poll
-// thread's alone.
+// `wasAccepting` is the poll thread's alone.
 struct XInputSink
 {
     GameInputQueue* queue = nullptr;
@@ -40,7 +36,6 @@ struct XInputSink
 
 using Sink = std::shared_ptr<XInputSink>;
 
-// One of XInput's four user slots, as the poll thread last saw it.
 struct XInputSlot
 {
     bool connected = false;
@@ -65,8 +60,6 @@ struct XInputLibrary
     bool isLoaded() const { return getState != nullptr; }
 };
 
-// Ordinal 100 is XInputGetState with the Guide button reported, which the
-// named export masks off.
 XInputLibrary loadXInputLibrary()
 {
     auto library = XInputLibrary {LoadLibraryW(L"xinput1_4.dll")};
@@ -104,8 +97,6 @@ void pushButtonState(GameInputQueue& queue,
     queue.gamepadButtonChanged(id, button, (buttons & mask) != 0, timestampSeconds);
 }
 
-// Every button and axis of the pad as XInput last reported it, stamped with
-// when that report was read. The queue drops the buttons that did not change.
 void pushWholeGamepadState(GameInputQueue& queue,
                            int id,
                            const XINPUT_GAMEPAD& pad,
@@ -159,13 +150,7 @@ Windows::UniqueHandle makePollTimer()
     return timer;
 }
 
-// XInput is process-wide and poll-only, so the first GameInput starts the one
-// poll thread and every GameInput's sink is fed from it; the last one to leave
-// stops it. Main thread only, but for `tick`.
-//
-// Connections and disconnections reach every sink; buttons and axes only the
-// accepting ones, and a sink that starts accepting again is handed the whole
-// state of every pad, since GameInput released everything while it was not.
+// Main thread only, but for `tick`.
 class XInputHub
 {
 public:
@@ -226,8 +211,8 @@ private:
         ++joined;
     }
 
-    // Once this returns nothing pushes into the sink's queue. True when it
-    // was the last.
+    // Nothing pushes into the sink's queue after this returns. True when it
+    // was the last sink.
     bool remove(const Sink& sink)
     {
         auto lock = Threads::ScopedLock {mutex};
@@ -254,9 +239,6 @@ private:
                == WAIT_OBJECT_0 + 1;
     }
 
-    // The states are read before the lock is taken: an empty slot can take
-    // milliseconds to answer, and the main thread joining or leaving should
-    // not wait on it.
     void tick()
     {
         const auto timestampSeconds = GameInputQueue::now();
@@ -367,7 +349,6 @@ private:
         slot.gamepad = {};
     }
 
-    // The user index is the light the controller shows, so it is the player.
     void connect(XInputSink& sink, DWORD user, double timestampSeconds)
     {
         sink.queue->gamepadConnected(
@@ -387,7 +368,6 @@ private:
     Threads::Thread poller {{.name = "eacp-gamepads"}};
 };
 
-// Keys and mouse stay the window's: XInput has neither.
 struct XInputBackend final : GameInputBackend
 {
     explicit XInputBackend(Sink sinkToUse)

@@ -5,8 +5,7 @@
 
 struct ANativeWindow;
 
-// The Android half of a presenting view. An activity has one surface, so the
-// window's whole ANativeWindow goes to one presenting view at a time.
+// The whole ANativeWindow goes to one presenting view at a time.
 
 namespace eacp::Graphics
 {

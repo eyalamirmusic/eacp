@@ -31,20 +31,12 @@ namespace
 constexpr auto evdevDirectory = "/dev/input";
 constexpr auto evdevSysfsDirectory = "/sys/class/input";
 
-// udev creates a node owned by root:input and grants the seat's user access a
-// moment later, so a pad that is refused on arrival is tried again on that
-// attribute change, and reported as unreadable only if this passes first.
 constexpr auto evdevPermissionGraceSeconds = 2.0;
-
-// An event stamped further from now() than this is on some other clock.
 constexpr auto evdevClockToleranceSeconds = 1.0;
+constexpr auto evdevNoPlayerIndex = -1;
 
 constexpr auto longBits = sizeof(unsigned long) * 8;
 
-// One GameInput's end of the process-wide feed. `wasAccepting` is the reader
-// thread's alone. `resumed` is set on the main thread when the GameInput took
-// focus back, since the reader may never have seen it lose focus: nothing
-// wakes it for that.
 struct EvdevSink
 {
     GameInputQueue* queue = nullptr;
@@ -57,7 +49,6 @@ struct EvdevSink
 
 using Sink = std::shared_ptr<EvdevSink>;
 
-// The kernel's bitmask of `Bits` codes as EVIOCGBIT and EVIOCGKEY fill it.
 template <std::size_t Bits>
 struct EvdevBits
 {
@@ -107,8 +98,6 @@ std::string firstLineOf(const std::filesystem::path& path)
     return line;
 }
 
-// The driver bound to the device the input node hangs off: the HID or USB
-// interface above it. A uinput device has none.
 std::string driverOf(const std::string& node)
 {
     auto error = std::error_code {};
@@ -118,9 +107,6 @@ std::string driverOf(const std::string& node)
     return error ? std::string {} : target.filename().string();
 }
 
-// sysfs answers what a node can report without opening it, which is how a pad
-// the user may not read is told apart from the keyboards they may not read
-// either. The key bitmap is printed as hex longs, most significant first.
 bool sysfsSaysGamepad(const std::string& node)
 {
     auto words = std::vector<unsigned long> {};
@@ -199,8 +185,6 @@ const char* familyName(GamepadFamily family)
     }
 }
 
-// One open gamepad node, the reader thread's own but for what `add` reads
-// under the hub's lock.
 struct EvdevDevice
 {
     Posix::UniqueFd fd;
@@ -217,20 +201,11 @@ struct PendingNode
     double retrySeconds = 0.0;
 };
 
-// evdev nodes are process-wide and every GameInput wants the same pads, so the
-// first GameInput opens them and starts the one reader thread, and every
-// GameInput's sink is fed from it; the last one to leave stops it. Main thread
-// only, but for the reader.
-//
-// The reader polls the pads, an inotify watch on /dev/input for hotplug, and
-// an eventfd that stops it or tells it a sink started accepting again.
-// Connections and disconnections reach every sink; buttons and axes only the
-// accepting ones, and a sink that starts accepting again is handed the whole
-// state of every pad, since GameInput released everything while it was not.
+// Main thread only, but for the reader thread.
 class EvdevHub
 {
 public:
-    // Null when the hub could not make the descriptor it is stopped with.
+    // Null when the hub cannot start.
     static EvdevHub* join(const Sink& sink)
     {
         if (instance == nullptr)
@@ -256,7 +231,7 @@ public:
         instance = nullptr;
     }
 
-    // Main thread: a sink may have started accepting.
+    // Main thread.
     void wake() const
     {
         const auto one = uint64_t {1};
@@ -277,8 +252,6 @@ private:
                 notifyFd.reset();
         }
 
-        // Before the reader starts, so the pads already plugged in reach the
-        // first sink as it joins.
         scan(false);
         reader.start([this] { run(); });
     }
@@ -309,8 +282,8 @@ private:
         ++joined;
     }
 
-    // Once this returns nothing pushes into the sink's queue. True when it
-    // was the last.
+    // Nothing pushes into the sink's queue after this returns. True when it
+    // was the last sink.
     bool remove(const Sink& sink)
     {
         auto lock = Threads::ScopedLock {mutex};
@@ -351,8 +324,6 @@ private:
             resumeSinks(GameInputQueue::now());
         }
 
-        // Devices before hotplug, so a node that was unplugged and reused is
-        // closed before its new device is looked at.
         auto gone = std::vector<std::string> {};
 
         for (auto index = std::size_t {2}; index < fds.size(); ++index)
@@ -386,7 +357,6 @@ private:
         return wait <= 0.0 ? 0 : (int) (wait * 1000.0) + 1;
     }
 
-    // Every node in /dev/input, as at start or after inotify lost track.
     void scan(bool hotplugged)
     {
         auto error = std::error_code {};
@@ -500,9 +470,6 @@ private:
         attach(std::move(fd), node, info);
     }
 
-    // A refusal is worth a line only for a pad, and only once: the reader
-    // keeps no device it cannot open, so the game would otherwise just never
-    // see the controller.
     void refused(const std::string& node, int error, bool hotplugged)
     {
         if ((error != EACCES && error != EPERM) || !sysfsSaysGamepad(node))
@@ -592,8 +559,6 @@ private:
         devices.erase(found);
     }
 
-    // The device's held keys and axis positions as it reports them now: on
-    // opening it, and after a SYN_DROPPED lost some of the events between.
     static void readCurrentState(EvdevDevice& device)
     {
         auto keys = EvdevBits<KEY_CNT> {};
@@ -643,9 +608,7 @@ private:
         }
     }
 
-    // Under the lock. A SYN_DROPPED means the kernel's buffer overflowed: what
-    // follows up to the next SYN_REPORT is a partial packet, so it is skipped
-    // and the state read whole from the device instead.
+    // Under the lock.
     void handle(EvdevDevice& device, const input_event& event)
     {
         if (event.type != EV_SYN)
@@ -679,9 +642,6 @@ private:
                 device.pad.pushTo(*sink->queue, device.id, timestampSeconds);
     }
 
-    // The kernel's own stamp of the packet when it is on steady_clock's
-    // CLOCK_MONOTONIC, so input is timed by when it happened rather than when
-    // the reader woke.
     static double timestampOf(const EvdevDevice& device, const input_event& event)
     {
         const auto now = GameInputQueue::now();
@@ -714,10 +674,10 @@ private:
         }
     }
 
-    // Linux shows no player number on a pad, so there is none to report.
     static void connect(EvdevSink& sink, const EvdevDevice& device, double timestamp)
     {
-        sink.queue->gamepadConnected(device.id, device.pad.family(), -1, timestamp);
+        sink.queue->gamepadConnected(
+            device.id, device.pad.family(), evdevNoPlayerIndex, timestamp);
     }
 
     static inline EvdevHub* instance = nullptr;
@@ -736,8 +696,6 @@ private:
     Threads::Thread reader {{.name = "eacp-gamepads"}};
 };
 
-// Keys and mouse stay the window's: evdev keyboards and mice belong to the
-// compositor or the X server, and are rarely readable by the user anyway.
 struct EvdevBackend final : GameInputBackend
 {
     EvdevBackend(EvdevHub& hubToUse, Sink sinkToUse)

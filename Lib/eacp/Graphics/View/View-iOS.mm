@@ -43,7 +43,6 @@ constexpr auto deleteCharacter = "\x7f";
         self.multipleTouchEnabled = YES;
         self.userInteractionEnabled = YES;
 
-        // Transparent, as on macOS, so a view over a GPUView doesn't paint black.
         self.opaque = NO;
         self.backgroundColor = UIColor.clearColor;
         self.layer.opaque = NO;
@@ -76,13 +75,6 @@ constexpr auto deleteCharacter = "\x7f";
     cppView->resizeFinished();
 }
 
-// The iOS side of AppKit's viewDidChangeBackingProperties. createNativeView
-// seeds the scale from the main screen, which is the right guess for a view
-// going into a window of ours and only a guess for one going into somebody
-// else's (an EmbeddedView's host) or onto another display, so the screen the
-// view has actually landed on gets the last word. It is read off the trait
-// collection rather than through UIApplication or a scene, which an app
-// extension cannot reach.
 - (void)didMoveToWindow
 {
     [super didMoveToWindow];
@@ -99,8 +91,6 @@ constexpr auto deleteCharacter = "\x7f";
     self.layer.contentsScale = scale;
     [self.layer setNeedsDisplay];
 
-    // Anything the C++ side sized in device pixels (a CAMetalLayer's
-    // drawableSize, a glyph atlas) does not follow by itself.
     cppView->resizeStarted();
     cppView->backingScaleChanged();
     cppView->resizeFinished();
@@ -198,9 +188,6 @@ constexpr auto deleteCharacter = "\x7f";
     return YES;
 }
 
-// The software keyboard comes up only for a view that wants text input. Any
-// other focused view gets an empty input view in its place, which keeps the
-// keyboard down while a hardware keyboard still reaches the view.
 - (UIView*)inputView
 {
     static UIView* noSoftwareKeyboard = [[UIView alloc] initWithFrame:CGRectZero];
@@ -211,9 +198,6 @@ constexpr auto deleteCharacter = "\x7f";
     return noSoftwareKeyboard;
 }
 
-// The view takes keys, not edits a document UIKit can see, so the keyboard's
-// own rewriting has nothing to work on and only gets in the way: autocorrect,
-// capitals, smart quotes and dashes are off.
 - (UITextAutocorrectionType)autocorrectionType
 {
     return UITextAutocorrectionTypeNo;
@@ -244,8 +228,6 @@ constexpr auto deleteCharacter = "\x7f";
     return UITextSmartInsertDeleteTypeNo;
 }
 
-// Always, so the keyboard's delete key stays live with nothing typed yet: what
-// it deletes is the app's business.
 - (BOOL)hasText
 {
     return YES;
@@ -265,8 +247,6 @@ constexpr auto deleteCharacter = "\x7f";
     cppView->dispatchKeyEvent(event);
 }
 
-// The keyboard's return key types a newline; it arrives as the Return key,
-// with the carriage return a hardware Return types.
 - (void)insertText:(NSString*)text
 {
     using namespace eacp::Graphics;
@@ -280,14 +260,12 @@ constexpr auto deleteCharacter = "\x7f";
     [self typeKey:KeyCode::Unknown characters:eacp::Strings::toStdString(text)];
 }
 
-// With the character a hardware backspace types (DEL), as on macOS.
 - (void)deleteBackward
 {
     [self typeKey:eacp::Graphics::KeyCode::Delete characters:deleteCharacter];
 }
 
-// Hands each hardware key to the view and returns the presses no view kept,
-// which go on to UIKit: a key passed on still types through insertText.
+// Returns the presses no view kept, for UIKit.
 - (NSSet<UIPress*>*)dispatchPresses:(NSSet<UIPress*>*)presses
                                type:(eacp::Graphics::KeyEventType)type
 {
@@ -378,8 +356,6 @@ struct View::Native
 
     void setOpacity(float opacity) { nativeView.get().alpha = opacity; }
 
-    // UIKit propagates this to the subtree, nested WKWebView included, the same
-    // way AppKit does on macOS.
     void setVisible(bool visible) { nativeView.get().hidden = !visible; }
 
     Rect getBounds() const { return toRect([nativeView.get() frame]); }
@@ -410,13 +386,9 @@ struct View::Native
 
     Point getMousePosition() const
     {
-        // On iOS, we don't have a persistent mouse position
-        // Return the last known touch position or center of view
         return {0.f, 0.f};
     }
 
-    // Reloads the input views first, so a focused view that changed
-    // wantsTextInput raises or puts away the software keyboard.
     void focus()
     {
         [nativeView.get() reloadInputViews];
@@ -499,9 +471,7 @@ Point View::getMousePosition() const
     return impl->getMousePosition();
 }
 
-// Stored and never shown: iOS draws no pointer for a touch. Kept rather than
-// ignored so portable code can set a shape unconditionally, and so an iPad with
-// a trackpad has one obvious place to grow a real implementation.
+// Stored and never shown.
 void View::setMouseCursor(const MouseCursor& cursor)
 {
     currentCursor = cursor;

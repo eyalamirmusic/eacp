@@ -16,13 +16,9 @@ namespace eacp::Threads
 {
 namespace
 {
-// A clock, not a window-system signal: what the compositor or the server says
-// about a frame is per-surface and this is process-wide. GPU views are paced
-// by ViewSurface::onFrameDone instead.
 constexpr long linuxNanosecondsPerSecond = 1'000'000'000;
 constexpr long linuxDisplayLinkFallbackPeriodNs = 16'666'667;
 
-// Outside this, the reported mode is not worth pacing a timer against.
 constexpr int linuxDisplayLinkMinHz = 24;
 constexpr int linuxDisplayLinkMaxHz = 480;
 
@@ -42,7 +38,6 @@ long linuxDisplayLinkPeriodNs()
                    / output->refreshMilliHz);
 }
 
-// Shared with queued ticks, so one outliving the link touches no dead callback.
 struct LinuxDisplayLinkTick
 {
     explicit LinuxDisplayLinkTick(const Callback& cbToUse)
@@ -75,8 +70,6 @@ struct DisplayLink::Native
     {
         assertMainThread();
 
-        // periodNs is read on the main thread before the pacing thread starts:
-        // the window system's connection is not thread-safe to interrogate.
         thread.start([this] { tickLoop(); });
     }
 
