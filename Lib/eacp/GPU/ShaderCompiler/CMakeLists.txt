@@ -1,7 +1,3 @@
-# The build-time shader compiler: the library a generated shader host executable
-# (CMake/ShaderHostMain.cpp.in) links to turn an app's shader graphs into
-# precompiled blobs. Device-free like the codegen it links, so it builds wherever
-# that does, a CI lane with no GPU included.
 add_library(eacp-shader-compiler STATIC)
 
 target_sources(eacp-shader-compiler PRIVATE

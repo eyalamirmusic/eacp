@@ -1,7 +1,5 @@
 #include "Backends.h"
 
-// A build without eacp-spirv (EACP_BUILD_SPIRV off) has no SPIR-V compiler.
-
 namespace eacp::GPU::ShaderCompiler::Detail
 {
 Vector<Spirv::Target> spirvTargets()

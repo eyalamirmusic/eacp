@@ -33,8 +33,6 @@ constexpr auto noShaderSetsError =
     "(eacp/GPU/Codegen/ShaderSets.h) in a translation unit listed in "
     "eacp_add_precompiled_shaders' SOURCES";
 
-// The compiler each blob format goes through, the settings key that format is
-// recorded under, and the parser for what the compiler prints.
 struct OfflineCompiler
 {
     std::string_view format;
@@ -54,7 +52,6 @@ struct MetalPlan
     std::string minimumOs;
 };
 
-// "<sdk>=<version>" names one SDK; a bare version names every one.
 std::optional<std::string> minimumOsFor(const Options& options, const MetalSdk& sdk)
 {
     auto chosen = std::optional<std::string> {};
@@ -137,8 +134,6 @@ bool isBlobKey(std::string_view text)
     return value && Strings::formatHex(*value) == text;
 }
 
-// <key>.<anything>.metallib, .dxbc, .dxil or .spv, or <key>.shader: a name
-// this compiler writes.
 bool isBlobName(std::string_view name)
 {
     constexpr auto keyLength = std::size_t {16};
@@ -257,9 +252,6 @@ public:
         return true;
     }
 
-    // A shader at its defaults compiles for every backend. With other override
-    // values only D3D12 compiles again, since Metal and Vulkan specialise the
-    // one blob at load; the values are checked against the shader everywhere.
     void visit(int set,
                int graph,
                const ShaderGraph& shader,
@@ -301,10 +293,6 @@ public:
                                 { compileD3D12(form, resolved.specialized); });
     }
 
-    // A shader that traces rays compiles twice: as written, for a device with
-    // ray queries, and with its queries lowered to the compute fallback's walk
-    // (ShaderGraph::withRayQueriesLowered), for one without or with the
-    // fallback forced. A program looks both up by their text.
     template <typename Compile>
     static void forEachRayQueryPath(const ShaderGraph& shader, Compile&& compile)
     {
@@ -335,9 +323,7 @@ public:
             declare(shader.shaderName());
     }
 
-    // Deletes every blob in the output directory this run did not list, so the
-    // directory holds exactly what the manifest names. Only after a run that
-    // succeeded: a failed one has no list to mirror.
+    // Call only after a run that succeeded.
     void removeSupersededBlobs()
     {
         auto listed = Vector<std::string> {};
@@ -388,7 +374,6 @@ private:
         return outputDirectory / std::string {settingsFileName};
     }
 
-    // A format with no settings is current by its name alone.
     bool isCurrent(std::string_view format) const
     {
         auto now = settings.find(format);
@@ -481,8 +466,6 @@ private:
         }
     }
 
-    // The empty set is the source as emitted; any other is the same source
-    // with that set's EACP_OVERRIDE_<id> defines, under its variant key.
     void compileD3D12(const ShaderGraph& shader, const PipelineConstants& constants)
     {
         auto generated = buildShader(shader, ShaderBackend::DirectX).source;
@@ -494,8 +477,6 @@ private:
             Precompiled::variantKeyFor(Precompiled::keyFor(generated), constants);
         auto defines = hlslDefinesFor(constants);
 
-        // FXC has no ray queries: such a program is DXIL alone, at Shader
-        // Model 6.5 (Dxil-Windows.cpp).
         const auto withDxbc = options.dxbc && !generated.usesRayQueries;
 
         auto stage = [&](ShaderStage shaderStage,
@@ -650,8 +631,6 @@ private:
         report.declarations.add(path);
     }
 
-    // Hands the compile to the shader compilation handler, and fails the run on
-    // an error, or on a warning under Options::warningsAsErrors.
     bool isCleanCompile(const Blob& blob,
                         const OfflineCompiler& compiler,
                         const std::string& what)
@@ -721,8 +700,6 @@ void writeManifest(const Options& options, Report& report)
     }
 }
 
-// A failed run leaves no manifest, so nothing downstream mistakes the last
-// good one for this run's.
 void removeManifest(const Options& options)
 {
     if (!options.manifest.empty())

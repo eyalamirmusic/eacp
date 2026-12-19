@@ -1,7 +1,5 @@
 #include "Backends.h"
 
-// DXC is loaded only on Windows.
-
 namespace eacp::GPU::ShaderCompiler::Detail
 {
 struct DxilCompiler::Native

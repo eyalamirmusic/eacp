@@ -46,8 +46,6 @@ Blob DxilCompiler::compile(const std::string& source,
                            const Vector<ShaderDefine>& defines) const
 {
     auto messages = CompilationInfo {};
-    // A ray query's blob is Shader Model 6.5 DXIL, which the runtime loads only
-    // on a device with ray queries (ShaderLibrary-Windows.cpp).
     const auto profile =
         Dxc::Detail::profileFor(stage, Dxc::Detail::declaresRayQuery(source));
     auto object =
