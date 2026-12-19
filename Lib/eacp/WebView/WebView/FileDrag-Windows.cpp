@@ -65,11 +65,12 @@ ULONG STDMETHODCALLTYPE FileDragSource::Release()
 HRESULT STDMETHODCALLTYPE FileDragSource::QueryContinueDrag(BOOL escapePressed,
                                                             DWORD keyState)
 {
-    // Escape or the right button aborts; the left button coming up is the
-    // drop. Everything else is the drag in flight — report where it is.
-    if (escapePressed || (keyState & MK_RBUTTON) != 0)
+    auto cancelled = escapePressed || (keyState & MK_RBUTTON) != 0;
+    auto released = (keyState & MK_LBUTTON) == 0;
+
+    if (cancelled)
         return DRAGDROP_S_CANCEL;
-    if ((keyState & MK_LBUTTON) == 0)
+    if (released)
         return DRAGDROP_S_DROP;
 
     onMoved(readPoint());
@@ -78,10 +79,6 @@ HRESULT STDMETHODCALLTYPE FileDragSource::QueryContinueDrag(BOOL escapePressed,
 
 HRESULT STDMETHODCALLTYPE FileDragSource::GiveFeedback(DWORD)
 {
-    // The drop target reports the effect, so the shell picks the right cursor
-    // from it. Over our own window that is the host window's target, which
-    // asks the WebView (see webViewTakesFileDrag); over Explorer / another
-    // app, whatever they return.
     return DRAGDROP_S_USEDEFAULTCURSORS;
 }
 

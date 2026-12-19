@@ -38,12 +38,7 @@ namespace eacp::Graphics
 
 using Microsoft::WRL::ComPtr;
 
-// Defined in Graphics/Keyboard-Windows.cpp: Windows virtual key -> framework
-// KeyCode (KeyCode::Unknown when unmapped). Lets forwarded keys carry the same
-// keyCode the host window's own WM_KEYDOWN path would produce.
 uint16_t keyCodeFromVirtualKey(int vk);
-
-// Defined in Graphics/D2DFactory-Windows.cpp (linked via eacp-graphics).
 
 using MessageHandlerMap =
     std::unordered_map<std::string, std::function<void(const std::string&)>>;
@@ -72,14 +67,6 @@ struct CoTaskMemString
 
 namespace
 {
-// WebView2's default user data folder sits next to the executable, which is
-// read-only for installed apps (e.g. Program Files) and makes environment
-// creation fail outright. Use %LOCALAPPDATA%\<exe name>\WebView2 instead, or
-// the name Platform::overrideAppName gave in place of the exe's, so each
-// gallery demo has its own; WebView2 creates the directories on demand. A
-// non-empty `suffix` (Options::userDataFolderSuffix) isolates a WebView into
-// its own folder (WebView2-<suffix>) so views with different custom-scheme
-// registrations in the same executable don't collide on a shared folder.
 std::wstring defaultUserDataFolder(const std::string& suffix)
 {
     PWSTR localAppData = nullptr;
@@ -110,11 +97,7 @@ std::wstring defaultUserDataFolder(const std::string& suffix)
     return folder + L"\\" + moduleName + L"\\" + leaf;
 }
 
-// A read-only IStream over a bounded byte range of a StreamingResource.
-// WebView2 pulls the response body from this stream, so bytes are fetched
-// lazily through ResourceReader::read instead of buffering the whole resource
-// up front. The stream owns the resource, so its reader (e.g. an open file)
-// stays alive exactly as long as WebView2 keeps reading.
+// Owns the resource, so its reader lives as long as WebView2 reads the stream.
 class ReaderStream
     : public Microsoft::WRL::RuntimeClass<
           Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,
@@ -233,10 +216,6 @@ private:
 };
 } // namespace
 
-// Carries what a window.open popup needs to splice into WebView2's
-// NewWindowRequested flow: the opener's environment (the adopted CoreWebView2
-// must share it), the opener's options (so the popup serves the same schemes),
-// and the callback that hands our CoreWebView2 back once it is live.
 struct WebView::PopupInit
 {
     ComPtr<ICoreWebView2Environment> environment;
@@ -254,13 +233,8 @@ struct WebView::Native
 
     ~Native()
     {
-        // Fences the queued create retry (see retryWebView2Create) against a
-        // Native that went away before the event loop got to it.
         *alive = false;
 
-        // Unhook our event handlers before tearing the controller down
-        // so any late callback from the browser process can't fire
-        // back into a half-destroyed Native.
         if (webView)
         {
             if (navigationStartingToken.value)
@@ -286,9 +260,6 @@ struct WebView::Native
         if (controller)
             controller->Close();
 
-        // Drop our COM references so the WebView2 browser-process IPC threads
-        // release their connection while the heap is still valid. The shared
-        // environment (popup mode) is owned by the opener; just drop our ref.
         webView.Reset();
         dragController.Reset();
         compositionController.Reset();
@@ -296,7 +267,6 @@ struct WebView::Native
         environment.Reset();
         sharedEnvironment.Reset();
 
-        // Remove the render visual from the View's composition tree.
         if (webViewVisual)
         {
             if (auto* container =
@@ -317,9 +287,6 @@ struct WebView::Native
         if (!hostHwnd)
             return;
 
-        // In visual hosting mode WebView2 is not an HWND, so it receives no
-        // native input. Route the framework's mouse events and the host
-        // window's file drags to it instead.
         owner.setHandlesMouseEvents(true);
         owner.setAcceptsFileDrops(true);
 
@@ -356,9 +323,6 @@ struct WebView::Native
         if (!hostHwnd || !webViewVisual)
             return;
 
-        // Popup mode reuses the opener's environment (put_NewWindow requires the
-        // adopted CoreWebView2 to share the opener's environment), so skip
-        // environment creation and go straight to the controller.
         if (sharedEnvironment)
         {
             environment = sharedEnvironment;
@@ -402,13 +366,6 @@ struct WebView::Native
         }
     }
 
-    // Headless CI machines intermittently lose the first WebView2 launch: the
-    // browser process dies mid-creation (E_ABORT), which takes the environment
-    // down with it. Asking that environment again is what the old retry did,
-    // and it always failed instantly — the process backing it is gone. So a
-    // retry has to launch a fresh environment instead. Popups have to keep the
-    // opener's environment (put_NewWindow requires it), and real sessions fail
-    // for real reasons (e.g. a missing runtime), so both surface the error.
     bool shouldRetryWebView2Create() const
     {
         return Apps::getAppEnvironment().headless && !sharedEnvironment
@@ -426,10 +383,6 @@ struct WebView::Native
 
         environment.Reset();
 
-        // Start the next attempt from the event loop rather than from inside
-        // the failed handler, so WebView2 finishes unwinding this one first.
-        // initInProgress stays set, which keeps ensureInitialized out until
-        // the retry settles.
         Threads::callAsync(
             [this, guard = alive]
             {
@@ -440,13 +393,8 @@ struct WebView::Native
         return S_OK;
     }
 
-    // Creates the visual-hosting composition controller from `environment` (set
-    // by either the normal env-creation path or popup mode) and wires the
-    // CoreWebView2 up. Shared by both so popups don't duplicate the setup.
     HRESULT createCompositionController()
     {
-        // Visual hosting needs the composition-controller factory on
-        // ICoreWebView2Environment3.
         ComPtr<ICoreWebView2Environment3> env3;
         if (FAILED(environment->QueryInterface(IID_PPV_ARGS(&env3))) || !env3)
         {
@@ -477,9 +425,6 @@ struct WebView::Native
 
                     compositionController = ctrl;
 
-                    // The composition controller also implements the base
-                    // controller interface (bounds, settings, visibility, the
-                    // CoreWebView2 itself).
                     if (FAILED(ctrl->QueryInterface(IID_PPV_ARGS(&controller)))
                         || !controller)
                     {
@@ -488,25 +433,17 @@ struct WebView::Native
                         return E_NOINTERFACE;
                     }
 
-                    // Drag and drop arrives through the host window's drop
-                    // target, which this hands on (see handleFileDragEnter).
                     ctrl->QueryInterface(IID_PPV_ARGS(&dragController));
 
                     controller->get_CoreWebView2(&webView);
                     applyBackground();
 
-                    // Render into our composition visual.
                     compositionController->put_RootVisualTarget(webViewVisual.Get());
 
                     applySettings();
                     setupEventHandlers();
                     registerSchemeHandlers();
                     updateBounds();
-
-                    // A window hidden while the controller was still
-                    // initializing (a tray app's panel, hidden right after it
-                    // is constructed) must not have the browser's window come
-                    // up on screen now.
                     applyControllerVisibility();
 
                     initialized = true;
@@ -514,10 +451,6 @@ struct WebView::Native
 
                     processPendingOperations();
 
-                    // Popup mode: hand our freshly-created (un-navigated)
-                    // CoreWebView2 back to the opener so it can adopt it via
-                    // put_NewWindow before WebView2 navigates window.open's
-                    // target into it.
                     if (onCoreWebViewReady)
                     {
                         auto ready = std::move(onCoreWebViewReady);
@@ -537,13 +470,6 @@ struct WebView::Native
 
     Microsoft::WRL::ComPtr<ICoreWebView2EnvironmentOptions> buildEnvironmentOptions()
     {
-        // Custom URL schemes (anything other than http/https/file) won't
-        // navigate at all unless registered here. macOS handles this via
-        // WKWebView's setURLSchemeHandler; WebView2 requires both an env-
-        // level registration (so the scheme is "real") AND a per-CoreWebView2
-        // WebResourceRequested filter (where we actually serve the bytes).
-        // Treat the scheme as secure + with an authority component so URLs
-        // like app://local/index.html parse the way React / fetch expect.
         auto envOptions = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
 
         auto registrations =
@@ -600,10 +526,6 @@ struct WebView::Native
             || (options.schemes.empty() && options.streamingSchemes.empty()))
             return;
 
-        // Stable owners for the per-scheme provider tables. The
-        // WebResourceRequested callback captures `this`, looks the request
-        // URL's scheme up here, and dispatches to the matching provider --
-        // a one-shot ResourceProvider or a chunked StreamingProvider.
         for (auto& [scheme, provider]: options.schemes)
             schemeProviders.emplace(scheme, provider);
         for (auto& [scheme, provider]: options.streamingSchemes)
@@ -611,9 +533,6 @@ struct WebView::Native
 
         ensureWebResourceHandler();
 
-        // AddWebResourceRequestedFilter only intercepts URLs that match
-        // the filter pattern. Use "scheme://*" so every path under the
-        // scheme reaches our handler.
         auto addFilter = [&](const std::string& scheme)
         {
             auto pattern = Strings::widen(scheme + "://*");
@@ -631,9 +550,6 @@ struct WebView::Native
             addFilter(scheme);
     }
 
-    // Attach the WebResourceRequested handler once. Both custom-scheme serving
-    // and loadHTML's base-URL interception route through it, so it must exist
-    // even when no custom schemes were registered.
     void ensureWebResourceHandler()
     {
         if (webResourceToken.value || !webView)
@@ -648,17 +564,12 @@ struct WebView::Native
             &webResourceToken);
     }
 
-    // Serves an in-memory HTML document for a real (http/https) base URL so the
-    // page gets that URL's origin -- and, for https, a secure context. macOS's
-    // loadHTMLString:baseURL: gives the document a trustworthy origin directly;
-    // WebView2's NavigateToString can't, leaving the page at about:blank where
-    // secure-context-only APIs (e.g. navigator.mediaDevices) are unavailable.
     void serveInlineHtml(const std::string& baseURL, std::string html)
     {
         if (!webView)
             return;
 
-        inlineDocuments[baseURL] = std::move(html);
+        inlineDocumentsByBaseURL[baseURL] = std::move(html);
 
         ensureWebResourceHandler();
 
@@ -688,8 +599,8 @@ struct WebView::Native
 
         auto url = uriRaw.toString();
 
-        if (auto inlineIt = inlineDocuments.find(url);
-            inlineIt != inlineDocuments.end())
+        if (auto inlineIt = inlineDocumentsByBaseURL.find(url);
+            inlineIt != inlineDocumentsByBaseURL.end())
             return serveInlineDocument(args, inlineIt->second);
 
         auto schemeEnd = url.find("://");
@@ -737,9 +648,6 @@ struct WebView::Native
             return S_OK;
         }
 
-        // CORS bypass: WebView2 enforces cross-origin restrictions even
-        // for our own scheme handler, so React's fetch() to a sibling
-        // URL fails without an explicit allow-origin header.
         auto headers = std::wstring {L"Content-Type: "}
                        + Strings::widen(response->mimeType)
                        + L"\r\nAccess-Control-Allow-Origin: *";
@@ -782,11 +690,6 @@ struct WebView::Native
         return S_OK;
     }
 
-    // Serves a custom-scheme request from a StreamingProvider: resolves the
-    // request's Range header against the resource size and answers 200 / 206 /
-    // 416 with the matching Accept-Ranges / Content-Range / Content-Length
-    // headers, streaming the body lazily through a ReaderStream. Mirrors the
-    // macOS WKURLSchemeTask streaming path.
     HRESULT handleStreamingRequest(ICoreWebView2WebResourceRequestedEventArgs* args,
                                    ICoreWebView2WebResourceRequest* request,
                                    const std::string& url,
@@ -887,8 +790,6 @@ struct WebView::Native
         }
     }
 
-    // ICoreWebView2Settings2 is where the UA lives; an older runtime simply
-    // does not have it, and the view keeps the platform's own string.
     void applyUserAgent(const ComPtr<ICoreWebView2Settings>& settings)
     {
         if (options.userAgent.empty())
@@ -941,12 +842,6 @@ struct WebView::Native
                         }
                         else if (resultJson)
                         {
-                            // WebView2 always returns JSON-encoded values, so a
-                            // JS string like "abc" arrives as "\"abc\"". macOS
-                            // hands back the raw string. Decode one JSON layer
-                            // when the value is a string so both backends look
-                            // the same to callers; numbers / bools / objects
-                            // pass through.
                             auto rawJson = Strings::narrow(resultJson);
                             try
                             {
@@ -967,9 +862,6 @@ struct WebView::Native
                 .Get());
     }
 
-    // WebMessageReceived fires for the top-level document only, and Source is
-    // that document's URI. NavigateToString (loadHTML without a base URL) puts
-    // the page at about:blank.
     bool isFromTrustedSender(ICoreWebView2WebMessageReceivedEventArgs* args)
     {
         CoTaskMemString sourceRaw;
@@ -1061,13 +953,6 @@ struct WebView::Native
                     if (!messageRaw)
                         return S_OK;
 
-                    // The envelope is {"name": "...", "body": ...}. `body` is
-                    // usually a JSON-encoded string, handed to the handler
-                    // unchanged. A page may also post an object/array
-                    // (e.g. postMessage({type:'ready'})); mirror the macOS
-                    // handler and serialise those back to JSON so they arrive
-                    // intact. A bare scalar (number/bool/null) drops to an
-                    // empty body, matching macOS's isValidJSONObject guard.
                     auto name = std::string {};
                     auto body = std::string {};
                     try
@@ -1097,24 +982,12 @@ struct WebView::Native
                     if (it == messageHandlers.end())
                         return S_OK;
 
-                    // Invoke directly on the UI thread (where this
-                    // callback already runs). Going through callAsync
-                    // would post onto the dispatcher queue, which on
-                    // Windows doesn't get drained while a nested
-                    // runEventLoopFor is pumping — so bridge messages
-                    // would never reach the handler and tests that
-                    // depend on bridge round-trips would silently see
-                    // no data.
                     it->second(body);
                     return S_OK;
                 })
                 .Get(),
             &webMessageToken);
 
-        // Auto-grant camera / microphone the way the macOS backend does via its
-        // requestMediaCapturePermissionForOrigin UIDelegate. Other permission
-        // kinds fall through to WebView2's default (prompt) behaviour, and so
-        // do camera / microphone with Options::promptForMediaCapture.
         if (!options.promptForMediaCapture)
         {
             webView->add_PermissionRequested(
@@ -1136,8 +1009,6 @@ struct WebView::Native
                 &permissionRequestedToken);
         }
 
-        // window.open / target="_blank" -> hand the embedder a new app-owned
-        // WebView, mirroring the macOS createWebViewWithConfiguration delegate.
         webView->add_NewWindowRequested(
             Microsoft::WRL::Callback<ICoreWebView2NewWindowRequestedEventHandler>(
                 [this](ICoreWebView2*,
@@ -1146,8 +1017,6 @@ struct WebView::Native
                 .Get(),
             &newWindowRequestedToken);
 
-        // JS window.close() -> notify the embedder (e.g. so it tears the popup
-        // window down). Matches the macOS webViewDidClose delegate.
         webView->add_WindowCloseRequested(
             Microsoft::WRL::Callback<ICoreWebView2WindowCloseRequestedEventHandler>(
                 [this](ICoreWebView2*, IUnknown*) -> HRESULT
@@ -1161,8 +1030,6 @@ struct WebView::Native
         reloadWhenRendererExits();
     }
 
-    // WebView2 replaces a page whose renderer died with its error page and
-    // leaves recovery to the app; reloading starts a new renderer.
     void reloadWhenRendererExits()
     {
         webView->add_ProcessFailed(
@@ -1184,12 +1051,6 @@ struct WebView::Native
             &processFailedToken);
     }
 
-    // Adopts WebView2's window.open into an app-owned WebView so window.opener /
-    // postMessage between the two keep working. WebView2's contract: hand it an
-    // un-navigated CoreWebView2 created from this same environment via
-    // put_NewWindow, completing the event's deferral once that popup exists.
-    // Our WebView builds its CoreWebView2 lazily (once the embedder parents it
-    // into a window), so we defer and complete from the popup's ready callback.
     HRESULT
     handleNewWindowRequested(ICoreWebView2NewWindowRequestedEventArgs* args)
     {
@@ -1206,8 +1067,6 @@ struct WebView::Native
         auto init = WebView::PopupInit {};
         init.environment = environment;
         init.options = options;
-        // WebView2 navigates the popup to the requested URL itself, so the popup
-        // must not auto-load its embedded index over it.
         init.options.embedded.autoLoad = false;
         init.onReady = [argsHold, deferral](ICoreWebView2* popupWebView)
         {
@@ -1241,17 +1100,6 @@ struct WebView::Native
         auto widthPx = bounds.w * dpiScale;
         auto heightPx = bounds.h * dpiScale;
 
-        // The render visual lives inside the WebView's own View container, which
-        // the View tree already positions and (via the Panel) applies opacity
-        // to. So it only needs to sit at the container origin.
-        //
-        // WebView2 treats the RootVisualTarget's coordinate space as physical
-        // pixels, but our composition root is already DPI-scaled. Counter-scale
-        // the visual by 1/dpi so the browser's pixel-space content maps back to
-        // the correct logical size on screen (without this it renders dpi-times
-        // too large on high-DPI displays). DComp visuals carry no size — the
-        // extent comes from the content WebView2 renders, and from the bounds
-        // handed to put_Bounds below.
         webViewVisual->SetOffsetX(0.0f);
         webViewVisual->SetOffsetY(0.0f);
 
@@ -1264,10 +1112,6 @@ struct WebView::Native
         if (!controller)
             return;
 
-        // Bounds are in raw pixels (the default bounds mode); RasterizationScale
-        // tells WebView2 the DPI so the page lays out at the right CSS size and
-        // renders crisply. Needs ICoreWebView2Controller3; without it the
-        // WebView still works (just softer).
         ComPtr<ICoreWebView2Controller3> controller3;
         if (SUCCEEDED(controller->QueryInterface(IID_PPV_ARGS(&controller3)))
             && controller3)
@@ -1287,34 +1131,18 @@ struct WebView::Native
         return 1.f;
     }
 
-    // Visual hosting still leaves WebView2 a top-level window of its own for
-    // input, IME and accessibility, which it places in screen coordinates
-    // derived from the parent HWND. It re-derives that placement only when
-    // told: without this the window keeps the position the host had when the
-    // controller was created, so it is left behind wherever the window opened.
     void notifyParentWindowMoved()
     {
         if (controller)
             controller->NotifyParentWindowPositionChanged();
     }
 
-    // That same window is shown and hidden independently of the host, so a
-    // hidden window (a tray app's panel, a minimized window) otherwise leaves
-    // it behind on screen — still hit-testable, and still compositing a page
-    // nobody can see. The host's visibility is remembered rather than read
-    // back, because it can change while the controller is still initializing —
-    // and because a window that has never been shown is not thereby hidden:
-    // an offscreen snapshot of one still needs the page rendering.
     void setControllerVisible(bool visibleToUse)
     {
         hostVisible = visibleToUse;
         applyControllerVisibility();
     }
 
-    // The other half of the same question: View::setVisible on this view or an
-    // ancestor. Tracked apart from the host window's state because either one
-    // alone is enough to hide the page, and neither may undo the other — a
-    // parked service view must stay hidden when its window is shown again.
     void setViewVisible(bool visibleToUse)
     {
         viewVisible = visibleToUse;
@@ -1327,9 +1155,6 @@ struct WebView::Native
             controller->put_IsVisible(hostVisible && viewVisible ? TRUE : FALSE);
     }
 
-    // --- Input forwarding ---------------------------------------------------
-    // A visual-hosted WebView2 has no input HWND, so the framework forwards the
-    // mouse events it routed to this View (see the WebView::mouse* overrides).
     void sendMouse(COREWEBVIEW2_MOUSE_EVENT_KIND kind,
                    const Point& localPos,
                    uint32_t mouseData = 0,
@@ -1343,9 +1168,6 @@ struct WebView::Native
             kind, virtualKeys, mouseData, toWebViewPixels(localPos, getDpiScale()));
     }
 
-    // The button held during a drag. WebView2 treats a MOVE whose virtualKeys
-    // report no button as a plain hover, so without this a scrollbar-thumb (or
-    // any in-page) drag is dropped the moment the pointer moves.
     static COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS
         heldButtonFor(const MouseEvent& event)
     {
@@ -1408,8 +1230,6 @@ struct WebView::Native
 
     void handleMouseWheel(const MouseEvent& event)
     {
-        // event.delta is in lines; WebView2 expects WHEEL_DELTA units packed
-        // into mouseData. y drives the vertical wheel, x the horizontal.
         auto toWheelDelta = [](float lines)
         {
             return static_cast<uint32_t>(
@@ -1427,12 +1247,6 @@ struct WebView::Native
                       toWheelDelta(event.delta.x));
     }
 
-    // --- Native file drops ---------------------------------------------------
-    // Visual hosting leaves WebView2 no drop target of its own: the host
-    // window's is registered on the HWND and routes file drags to the view
-    // under the pointer. This view hands each one on to the browser with the
-    // drag's own data object, key state and effects, so the page gets its
-    // HTML5 drag events as a WKWebView's does natively.
     bool handleFileDragEnter(const Point& localPos)
     {
         auto drag = currentOleFileDrag(hostHwnd);
@@ -1470,10 +1284,6 @@ struct WebView::Native
             dragController->DragLeave();
     }
 
-    // The page's own dragover verdict decides what the drop does: where it
-    // refused the files Chromium ends the drag with a dragleave, so a drop the
-    // copy cursor was only forced for (see webViewTakesFileDrag) never reaches
-    // a drop handler or navigates the page.
     void handleFilesDropped(const Point& localPos)
     {
         if (!pageFileDragEntered)
@@ -1497,11 +1307,6 @@ struct WebView::Native
                              &effect);
     }
 
-    // --- Native file drag-out -----------------------------------------------
-    // The page arms a drag on mousedown (via the armFileDrag bridge command);
-    // by the time the pointer starts dragging the armed paths have arrived over
-    // the message channel, so the first mouseDragged after arming kicks off the
-    // OS drag. Mirrors the macOS EacpDragWebView gesture.
     bool startArmedFileDragIfNeeded()
     {
         if (!dragArmed)
@@ -1537,20 +1342,12 @@ struct WebView::Native
 
             if (IsWindow(hostWindow))
             {
-                // Attach (not construct-from-raw) so the source keeps the
-                // single ref it is born with; the ComPtr releases it — and
-                // deletes the object — when the drag returns.
                 ComPtr<IDropSource> dropSource;
                 dropSource.Attach(new FileDragSource(
                     [hostWindow, dpiScale]
                     { return fileDragPointFromCursor(hostWindow, dpiScale); },
                     onDragMoved));
 
-                // Over our own window the drop target is the host window's,
-                // which routes the drag back to this view; while this flag
-                // is up the view takes it anywhere, so the shell shows a copy
-                // cursor rather than ⊘ (see webViewTakesFileDrag). The loop
-                // can outlive this Native, so it is lowered only if not.
                 auto stillAlive = alive;
                 ownFileDragOutInProgress = true;
 
@@ -1564,8 +1361,6 @@ struct WebView::Native
                 if (*stillAlive)
                     ownFileDragOutInProgress = false;
 
-                // The modal loop is over: report the release point so the
-                // app can file the drop (or stand its filing UI down).
                 onDragEnded(fileDragPointFromCursor(hostWindow, dpiScale));
             }
         }
@@ -1576,10 +1371,6 @@ struct WebView::Native
             OleUninitialize();
     }
 
-    // --- Native window drag -------------------------------------------------
-    // window-drag.js posts __eacpWindowDrag on a drag-region mousedown, which
-    // arms this; the next mouseDragged hands the gesture to the OS. Mirrors the
-    // macOS performWindowDragWithEvent: path.
     bool startArmedWindowDragIfNeeded()
     {
         if (!windowDragArmed)
@@ -1595,17 +1386,11 @@ struct WebView::Native
         if (!hostHwnd)
             return;
 
-        // The canonical borderless-window drag: drop the capture the host has
-        // from the button press, then tell the window the user grabbed its
-        // caption. DefWindowProc then runs a modal move loop that follows the
-        // still-down mouse until release.
         ReleaseCapture();
         SendMessageW(hostHwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
     }
 
-    // Clear any arming left from a previous gesture, before the page sees this
-    // mousedown and (asynchronously) re-arms for the new one. Without this a
-    // click that armed but never dragged would leak its arm into a later drag.
+    // Before the page sees the mousedown.
     void resetDragArming()
     {
         dragArmed = false;
@@ -1630,12 +1415,7 @@ struct WebView::Native
         }
     }
 
-    // Document-start scripts have to be registered with WebView2 *before*
-    // Navigate(), otherwise they won't fire for the first document load.
-    // Keep them in their own bucket so processPendingOperations() can
-    // drain them ahead of the queued Navigate() — fixes the case where
-    // the WebView constructor's auto-load enqueues a Navigate before
-    // anyone has a chance to attach a user script.
+    // Drained ahead of queued navigations.
     void queueDocStartScript(std::wstring script)
     {
         if (initialized && webView)
@@ -1676,59 +1456,36 @@ struct WebView::Native
     ComPtr<ICoreWebView2CompositionController3> dragController;
     ComPtr<ICoreWebView2> webView;
 
-    // The composition visual the browser renders into. It is a child of the
-    // WebView's own View ContainerVisual, so it inherits the View tree's
-    // position, opacity and z-order — letting the WebView layer, blend and
-    // overlap with GPU and primitive content (impossible with a child HWND).
     Microsoft::WRL::ComPtr<IDCompositionVisual2> webViewVisual;
     MessageHandlerMap messageHandlers;
     std::unordered_map<std::string, ResourceProvider> schemeProviders;
     std::unordered_map<std::string, StreamingProvider> streamingProviders;
 
-    // base URL -> HTML body, for loadHTML() calls that carry a base URL (see
-    // serveInlineHtml). Keyed by the exact URL the navigation requests.
-    std::unordered_map<std::string, std::string> inlineDocuments;
+    std::unordered_map<std::string, std::string> inlineDocumentsByBaseURL;
 
     bool initialized = false;
     bool initInProgress = false;
 
-    // Whether the host window is showing. See setControllerVisible.
     bool hostVisible = true;
-
-    // Whether this view is shown in its own right. See setViewVisible.
     bool viewVisible = true;
 
     static constexpr int maxWebView2CreateRetries = 3;
     int webView2CreateRetries = 0;
 
-    // Cleared by the destructor, so a queued create retry can tell whether the
-    // Native that scheduled it is still there.
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
 
-    // Tracks navigation in flight (NavigationStarting -> Completed), so
-    // isLoading() can answer like the macOS backend's webView.isLoading.
     bool loading = false;
 
-    // Popup mode (set via PopupInit when adopting a window.open): reuse the
-    // opener's environment and, once our CoreWebView2 is live, hand it back to
-    // the opener through onCoreWebViewReady so it can call put_NewWindow.
     ComPtr<ICoreWebView2Environment> sharedEnvironment;
     std::function<void(ICoreWebView2*)> onCoreWebViewReady;
 
-    // Set by armFileDrag (the bridge command); consumed by the next
-    // mouseDragged, which starts the OS drag for these paths.
     bool dragArmed = false;
     Vector<std::string> armedDragPaths;
 
-    // Set by armWindowDrag (the __eacpWindowDrag bridge command); consumed by
-    // the next mouseDragged, which hands the gesture to the OS move loop.
     bool windowDragArmed = false;
 
-    // Whether the routed file drag over this view has been entered into the
-    // page, so the browser is owed a DragOver, DragLeave or Drop.
     bool pageFileDragEntered = false;
 
-    // Up while performFileDrag's SHDoDragDrop runs. See webViewTakesFileDrag.
     bool ownFileDragOutInProgress = false;
 
     std::queue<std::function<void()>> pendingOperations;
@@ -1775,11 +1532,6 @@ void WebView::initNative(Options options)
         installOffscreenAnimationSupport();
 }
 
-// Popup constructor (window.open). Builds the Native in popup mode: it adopts
-// the opener's environment and fires init.onReady once its CoreWebView2 is live,
-// so the opener can hand it to WebView2 via put_NewWindow. Created by the
-// opener's NewWindowRequested handler; the embedder receives it through
-// onNewWindowRequested and parents it into a window, which drives the lazy init.
 WebView::WebView(PopupInit init)
 {
     impl = std::make_shared<Native>(*this, std::move(init.options));
@@ -1792,10 +1544,6 @@ WebView::WebView(PopupInit init)
 
 WebView::~WebView()
 {
-    // Controller Close + visual teardown happens in ~Native (driven by impl
-    // going out of scope). Calling controller->Close() here too would
-    // double-close, which the WebView2 docs say is a no-op but in
-    // practice has been observed to trip late callbacks on Native.
     detail::unregisterWebView(this);
 }
 
@@ -1825,12 +1573,6 @@ void WebView::loadHTML(const std::string& html, const std::string& baseURL)
             if (!impl->webView)
                 return;
 
-            // A base URL gives the document a real origin (and, for https, a
-            // secure context). NavigateToString can't carry one -- it lands the
-            // page at about:blank -- so serve the HTML for the base URL through
-            // an intercepted navigation instead. This matches macOS's
-            // loadHTMLString:baseURL: and is what lets secure-context APIs such
-            // as navigator.mediaDevices.getUserMedia work.
             if (!baseURL.empty())
             {
                 impl->serveInlineHtml(baseURL, html);
@@ -1842,9 +1584,6 @@ void WebView::loadHTML(const std::string& html, const std::string& baseURL)
         });
 }
 
-// Like loadURL/loadHTML, the navigation commands queue until the lazily
-// created CoreWebView2 exists, so e.g. loadURL() + reload() issued back to
-// back both take effect instead of the latter being dropped.
 void WebView::goBack()
 {
     impl->ensureInitialized();
@@ -1934,9 +1673,6 @@ std::string WebView::getTitle() const
     return title.toString();
 }
 
-// Queues like loadURL/loadHTML, so a script evaluated right after loadURL() on
-// a not-yet-initialized WebView runs once the CoreWebView2 exists instead of
-// being silently dropped.
 void WebView::evaluateJavaScript(const std::string& script,
                                  const JSCallback& callback)
 {
@@ -1959,8 +1695,7 @@ void WebView::takeSnapshot(SnapshotCallback callback)
     if (!callback)
         return;
 
-    // Before ensureInitialized, so the deadline also covers an initialization
-    // that never finishes and leaves the queued operation unrun.
+    // Before ensureInitialized, so the deadline also covers initialization.
     callback = detail::withSnapshotDeadline(std::move(callback));
 
     impl->ensureInitialized();
@@ -1999,8 +1734,6 @@ void WebView::takeSnapshot(SnapshotCallback callback)
                         }
                         else
                         {
-                            // Stream is at end-of-write — rewind and
-                            // read the full buffer back into bytes.
                             LARGE_INTEGER zero = {};
                             stream->Seek(zero, STREAM_SEEK_SET, nullptr);
 
@@ -2034,10 +1767,6 @@ void WebView::addScriptMessageHandler(const std::string& name,
 {
     impl->messageHandlers[name] = handler;
 
-    // Expose the handler under both the plain `window.<name>` form and the
-    // WebKit `window.webkit.messageHandlers.<name>` form. macOS only offers the
-    // latter, so mirroring it here lets the same page code post messages on
-    // both platforms without branching.
     auto script = Strings::widen(
         "(function(){var send=function(msg){window.chrome.webview.postMessage("
         "{name:'"
@@ -2053,11 +1782,6 @@ void WebView::addScriptMessageHandler(const std::string& name,
 
     impl->ensureInitialized();
 
-    // A document-start script only reaches documents created after it, but
-    // WKWebView exposes a handler to the page already loaded too. Mirror that:
-    // a handler added after the first navigation (e.g. a channel attached on
-    // demand) must work without a reload. The script is idempotent, so
-    // running it on the live page as well as on later loads is harmless.
     if (impl->initialized && impl->webView)
         impl->webView->ExecuteScript(script.c_str(), nullptr);
 
@@ -2104,17 +1828,11 @@ void WebView::visibilityChanged(bool visibleToUse)
     impl->setViewVisible(visibleToUse);
 }
 
-// Visual hosting gives the WebView no input HWND of its own, and the key-focus
-// routing that needs this is macOS-only, so the host view is the right target.
 void* WebView::nativeFocusTarget()
 {
     return View::nativeFocusTarget();
 }
 
-// In visual hosting mode the WebView is a composition visual with no input
-// HWND, so the framework's routed mouse events are forwarded to the WebView2
-// composition controller. (On macOS the native WKWebView receives input
-// directly, so the equivalents there are no-ops.)
 void WebView::mouseDown(const MouseEvent& event)
 {
     impl->handleMouseDown(event);
@@ -2127,9 +1845,6 @@ void WebView::mouseUp(const MouseEvent& event)
 
 void WebView::mouseDragged(const MouseEvent& event)
 {
-    // A drag armed by the page takes over the gesture: starting it here, from
-    // the genuine drag, is what lets a file drag escape to Explorer / a window
-    // drag enter the OS move loop.
     if (impl->startArmedFileDragIfNeeded())
         return;
 
@@ -2176,18 +1891,12 @@ void WebView::filesDropped(const Vector<std::string>&, Point position)
 
 void WebView::armFileDrag(const Vector<std::string>& paths)
 {
-    // Defer the actual OS drag to the next mouseDragged (see
-    // startArmedFileDragIfNeeded): a drag started straight from this async
-    // bridge callback wouldn't be tied to the live mouse gesture.
     impl->armedDragPaths = paths;
     impl->dragArmed = true;
 }
 
 void WebView::armWindowDrag()
 {
-    // Defer to the next mouseDragged (see startArmedWindowDragIfNeeded): a move
-    // loop started straight from this async bridge callback wouldn't be tied to
-    // the live mouse gesture, and a mere click would start dragging the window.
     impl->windowDragArmed = true;
 }
 
@@ -2207,8 +1916,6 @@ void WebView::performWindowControl(const std::string& action)
     {
         ShowWindow(root, IsZoomed(root) ? SW_RESTORE : SW_MAXIMIZE);
 
-        // Report the resulting state back so the page's data-eacp-maximized
-        // attribute tracks reality instead of guessing.
         evaluateJavaScript(IsZoomed(root) ? "window.__eacpSetMaximized(true)"
                                           : "window.__eacpSetMaximized(false)");
         return;
@@ -2230,9 +1937,7 @@ struct KeyVerdict
     std::string characters;
 };
 
-// Parses key-events.js's "<down|up>:<0|1>:<keyCode>:<mods>:<repeat>:<key>".
-// event.key sits last so a literal ':' key can't split the message. Returns
-// false only when the kind/verdict prefix is missing or malformed.
+// key-events.js's "<down|up>:<0|1>:<keyCode>:<mods>:<repeat>:<key>".
 bool parseKeyVerdict(const std::string& message, KeyVerdict& out)
 {
     auto pos = std::size_t {0};
@@ -2263,43 +1968,29 @@ bool parseKeyVerdict(const std::string& message, KeyVerdict& out)
 
     out.isRepeat = next() == "1";
 
-    // The remainder is event.key. Treat it as typed text only when it is a
-    // single code point; named keys ("Enter", "ArrowUp") are multi-char ASCII
-    // and carry no characters, matching the host window's WM_CHAR-derived text.
     auto key = pos == std::string::npos ? std::string {} : message.substr(pos);
-    if (!key.empty()
-        && (key.size() == 1 || static_cast<unsigned char>(key[0]) >= 0x80))
+    auto isNamedKey = key.size() > 1 && static_cast<unsigned char>(key[0]) < 0x80;
+
+    if (!key.empty() && !isNamedKey)
         out.characters = key;
 
     return true;
 }
 
-// Re-injects an unconsumed key into the host window's normal keyboard path
-// (CompositionHostWindow turns it back into a framework KeyEvent). Always a
-// plain key message -- never WM_SYSKEYDOWN, whose DefWindowProc would poke the
-// window menu. Bit 30 of lParam marks an auto-repeat keydown, the one field the
-// host actually reads back.
 void forwardKeyToHost(HWND host, const KeyVerdict& verdict)
 {
     if (!host || verdict.virtualKey == 0)
         return;
 
+    constexpr auto keyRepeatFlag = LPARAM {0x40000000};
+
     auto message = verdict.isDown ? UINT {WM_KEYDOWN} : UINT {WM_KEYUP};
-    auto lParam = LPARAM {verdict.isDown && verdict.isRepeat ? 0x40000000 : 0};
+    auto lParam = verdict.isDown && verdict.isRepeat ? keyRepeatFlag : LPARAM {0};
 
     PostMessageW(host, message, static_cast<WPARAM>(verdict.virtualKey), lParam);
 }
 } // namespace
 
-// Windows counterpart to the macOS installKeyEventSupport (see WebView.mm).
-// WebView2 exposes no native hook for plain character keys -- its
-// AcceleratorKeyPressed event only fires for Ctrl/Alt combos and non-character
-// keys, never a bare Space -- so we make the injected key-events.js the single
-// source of truth: it reports every key the page saw, whether the page consumed
-// it, and the key's identity. Unconsumed keys go to onUnhandledKeyEvent and,
-// unless it claims them, are re-injected into the host window's WM_KEYDOWN path
-// -- the Windows analog of macOS's walk up the responder chain past the
-// framework container.
 void WebView::installKeyEventSupport()
 {
     auto shim = ResEmbed::get("key-events.js", "EacpWebView");
@@ -2365,8 +2056,6 @@ WebView* WebView::focused()
         if (!view->impl || !view->impl->hostHwnd)
             continue;
 
-        // The host HWND is the top-level window the visual-hosted WebView lives
-        // in; the focused WebView is the one whose window is in the foreground.
         if (view->impl->hostHwnd == foreground)
             return view;
     }

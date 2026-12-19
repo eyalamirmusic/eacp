@@ -9,7 +9,6 @@
 
 namespace eacp::Graphics::detail
 {
-// The view's CoreWebView2, the Windows twin of wkWebViewOf. Empty until the
-// view is in a window and WebView2 has finished creating it.
+// Empty until the view is in a window and WebView2 has finished creating it.
 Microsoft::WRL::ComPtr<ICoreWebView2> coreWebView2Of(WebView& view);
 } // namespace eacp::Graphics::detail
