@@ -11,20 +11,12 @@
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/EventLoop-macOS.h>
 #import <Cocoa/Cocoa.h>
-
-// std::min, for holding a window inside its screen's visible frame.
 #include <algorithm>
-
-// std::weak_ptr, for a full screen request that outlives its window.
 #include <memory>
 
 namespace
 {
-// Reposition the standard window controls to sit `inset` points from the
-// window's top-left, preserving the system spacing between them. Mirrors how
-// Electron implements trafficLightPosition — there is no NSWindow API for it,
-// so we move the buttons directly. Skipped in fullscreen, where macOS owns
-// their placement.
+// `inset` in points from the window's top-left; does nothing in full screen.
 void repositionTrafficLights(NSWindow* window, NSPoint inset)
 {
     if (window.styleMask & NSWindowStyleMaskFullScreen)
@@ -52,17 +44,6 @@ void repositionTrafficLights(NSWindow* window, NSPoint inset)
     }
 }
 
-// Ask the system to bring this app to the foreground.
-//
-// Activation is COOPERATIVE since macOS 14: activateIgnoringOtherApps: is
-// documented as deprecated and demoted to a plain -activate, which the system
-// declines while the user is working in another app — exactly the
-// launched-from-a-terminal / IDE case. Measured on macOS 26, the demotion is
-// not what happens: -activate never lands for a terminal-launched app, still
-// inactive twelve seconds later, while activateIgnoringOtherApps: lands in
-// about 20 ms every time. So the deprecated call is the request, and
-// reopenSelfViaLaunchServices below is the escalation for the day the
-// documented behaviour becomes the real one.
 void requestActivation()
 {
 #pragma clang diagnostic push
@@ -77,10 +58,7 @@ bool workspaceReportsThisAppFrontmost()
            == NSProcessInfo.processInfo.processIdentifier;
 }
 
-// Ask LaunchServices to "open" this app. An open of an already-running app is
-// a user-level activation the system honours even while another app is
-// receiving input — unlike the cooperative request above. Bundled apps only:
-// "opening" a bare dev executable would misfire.
+// Bundled apps only.
 void reopenSelfViaLaunchServices()
 {
     auto* bundle = [NSBundle mainBundle];
@@ -100,19 +78,6 @@ void reopenSelfViaLaunchServices()
 constexpr auto activationPollSeconds = 0.25;
 constexpr auto activationAttempts = 8;
 
-// Bring the app to the foreground.
-//
-// The request above is what normally lands, so the poller is for the case
-// where it is refused, and the LaunchServices re-open goes first among the
-// retries because it is the one that has never been refused — a quarter second
-// rather than the second and a quarter it used to take to reach it.
-//
-// Stops the moment the app is active. Staying on to watch for a grant being
-// taken back would mean taking the screen off a user who deliberately switched
-// away just after launch, which is worse than the launch that failed to come
-// forward; measured, the request above is not revoked, and only the refused
-// cooperative one ever was. One shared poller — toFront() is called once per
-// window at startup, and overlapping retry chains would just spam the request.
 void ensureAppBecomesActive()
 {
     static auto polling = false;
@@ -192,9 +157,6 @@ bool detail::cursorWasWarped = false;
 
 namespace
 {
-// Borderless NSWindows refuse key status by default, which would make a
-// frameless overlay's text inputs untypeable. Same override Electron ships
-// for frame:false windows.
 BOOL canBecomeKeyWindow(id, SEL)
 {
     return YES;
@@ -214,10 +176,6 @@ Class getKeyableBorderlessWindowClass()
     return instance->get();
 }
 
-// AppKit measures screen points from the bottom-left of the primary screen
-// with y growing up; eacp measures them from its top-left with y growing down
-// (see Display, and WindowOptions::initialPosition). Both directions of the
-// conversion are the same flip about the primary screen's top edge.
 double primaryScreenTop()
 {
     NSScreen* primary = NSScreen.screens.firstObject;
@@ -229,22 +187,15 @@ Point toScreenPoint(NSRect frame)
     return {(float) frame.origin.x, (float) (primaryScreenTop() - NSMaxY(frame))};
 }
 
-// Runtime classes get no automatic C++ ivar construction, so the delegate's
-// C++ state lives behind one raw pointer, created with the delegate and
-// deleted in its dealloc.
+// Created with the delegate, deleted in its dealloc.
 struct WindowDelegateState
 {
     Callback cb = [] {};
     ResizeCallback onResize;
     SizeConstraint sizeConstraint;
-
-    // The content size when the current live resize began; see
-    // windowWillResize.
     std::optional<Point> liveResizeStart;
     bool hidesOnClose = false;
     WindowEvents* events = nullptr;
-    // Internal key-focus listener (mouse lock suspend/resume), invoked
-    // alongside the user-facing events->onActivationChanged.
     std::function<void(bool)> onKeyStateChanged;
     bool keepTrafficLightsPositioned = false;
     NSPoint trafficLightInset {};
@@ -260,9 +211,6 @@ void windowWillClose(id self, SEL, NSNotification*)
     getDelegateState(self)->cb();
 }
 
-// hidesOnClose intercepts the close before it happens: the window orders
-// out (state intact, willClose never fires) and the app keeps running.
-// events->onHidden is the app's only sign that any of it happened.
 BOOL windowShouldClose(id self, SEL, NSWindow* sender)
 {
     auto* state = getDelegateState(self);
@@ -272,7 +220,6 @@ BOOL windowShouldClose(id self, SEL, NSWindow* sender)
 
     [sender orderOut:nil];
 
-    // After the orderOut, so a handler asking isVisible() is told the truth.
     if (state->events != nullptr)
         state->events->onHidden();
 
@@ -298,14 +245,6 @@ NSSize frameSizeForContentSize(NSWindow* window, Point content)
     return [window frameRectForContentRect:contentRect].size;
 }
 
-// A user drag. AppKit says what size, not which edge, so the edge is read off
-// which dimension moved - measured from where the drag STARTED, not from the
-// size the window holds now. AppKit proposes each size from the start frame
-// plus the cursor's travel, so against the start an edge drag moves one
-// dimension for the whole drag. Against the current size it does not: the
-// constraint moves the other dimension, the next proposal then differs in
-// both, the axis flips, the constraint moves it back, and the window
-// flickers between the two shapes on every mouse move.
 NSSize windowWillResize(id self, SEL, NSWindow* sender, NSSize frameSize)
 {
     auto* state = getDelegateState(self);
@@ -330,9 +269,6 @@ void windowDidEndLiveResize(id self, SEL, NSNotification*)
     getDelegateState(self)->liveResizeStart.reset();
 }
 
-// The green button's zoom. Never passes through windowWillResize, so it is
-// the one drag-free shape the constraint would otherwise miss: the largest
-// allowed size that fits the screen's default frame, kept to its top-left.
 NSRect windowWillUseStandardFrame(id self, SEL, NSWindow* sender, NSRect defaultFrame)
 {
     auto* state = getDelegateState(self);
@@ -346,8 +282,6 @@ NSRect windowWillUseStandardFrame(id self, SEL, NSWindow* sender, NSRect default
                       size.height);
 }
 
-// Fullscreen hands the window the display; a content size smaller than that
-// is centred on black, which is the letterbox a constrained window wants.
 NSSize windowWillUseFullScreenContentSize(id self,
                                           SEL,
                                           NSWindow*,
@@ -522,11 +456,9 @@ struct Window::Native
         auto initialSize = options.effectiveInitialSize();
         auto contentRect = NSMakeRect(0, 0, initialSize.x, initialSize.y);
 
-        // NSWindowStyleMaskBorderless is 0 — "borderless" is the absence of
-        // the Titled bit, so that's what selects the keyable subclass.
-        auto windowClass = (style & NSWindowStyleMaskTitled) != 0
-                               ? [NSWindow class]
-                               : getKeyableBorderlessWindowClass();
+        auto isBorderless = (style & NSWindowStyleMaskTitled) == 0;
+        auto windowClass =
+            isBorderless ? getKeyableBorderlessWindowClass() : [NSWindow class];
 
         handle = [[windowClass alloc] initWithContentRect:contentRect
                                                 styleMask:style
@@ -539,11 +471,6 @@ struct Window::Native
         {
             keyStateChanged(isKey);
 
-            // Becoming key is the moment to hand keyboard focus to the content.
-            // AppKit would otherwise park first responder on the content view
-            // itself; for a WebView that is the empty container, leaving the
-            // page unfocused until clicked. Re-run on every activation so focus
-            // is restored after a sibling window (settings / keyboard) took it.
             if (isKey)
                 focusContentView();
         };
@@ -574,12 +501,6 @@ struct Window::Native
                                                                 alpha:c.a]];
         }
 
-        // An opaque window paints its background square into the corners, and
-        // over everything a see-through content view was meant to reveal. Make
-        // the window itself clear and let the content — clipped to the radius
-        // in setContentView — define the visible shape; the shadow follows it
-        // automatically. This wins over backgroundColor by design; see
-        // WindowOptions.
         if (options.cornerRadius || options.transparentBackground)
         {
             [getWindow() setOpaque:NO];
@@ -597,8 +518,6 @@ struct Window::Native
 
         if (options.initialPosition)
         {
-            // initialPosition is top-left from the primary display's
-            // top-left; see primaryScreenTop for the flip.
             [getWindow()
                 setFrameTopLeftPoint:NSMakePoint(options.initialPosition->x,
                                                  primaryScreenTop()
@@ -633,18 +552,6 @@ struct Window::Native
         applyApplicationIcon(options.applicationIcon());
     }
 
-    // Whatever size was asked for, the window that opens is one the user can
-    // reach all of.
-    //
-    // A window is sized for the display it was designed on, and 1360x860 is
-    // wider than a 13" laptop's whole screen — so it opens with its bottom
-    // right past the edge, and what is out there is the resize corner: the way
-    // out of the shape is the part that went missing with it. AppKit's own
-    // constraint keeps the title bar reachable and the height within the
-    // screen; the width it leaves alone.
-    //
-    // Only windows that do not already fit are touched, so the placement
-    // AppKit chose for every window that does is left exactly as it was.
     void containWithinVisibleFrame(const WindowOptions& options)
     {
         NSWindow* window = getWindow();
@@ -660,9 +567,6 @@ struct Window::Native
         if (NSContainsRect(visible, frame))
             return;
 
-        // Trimming the sides independently would hand a constrained window a
-        // shape it exists to refuse, so the trimmed size goes back through
-        // the constraint.
         auto available = contentSizeForFrameSize(
             window,
             NSMakeSize(std::min(frame.size.width, visible.size.width),
@@ -677,10 +581,6 @@ struct Window::Native
                            width,
                            height);
 
-        // Before the frame, or AppKit clamps the window straight back up to a
-        // minimum that is itself bigger than the screen — a floor the user
-        // cannot escape, since every drag back into shape is refused by the
-        // same constraint that put the window off the edge.
         auto minSize = window.contentMinSize;
         auto content = [window contentRectForFrameRect:frame].size;
         [window setContentMinSize:NSMakeSize(std::min(minSize.width,
@@ -691,11 +591,6 @@ struct Window::Native
         [window setFrame:frame display:NO];
     }
 
-    // macOS has no per-window icons; the icon is the app's Dock tile,
-    // shared by every window. An invalid image leaves the bundle's .icns
-    // showing — the same icon Finder uses at rest — so this only fires for
-    // dynamic runtime icons. When neither exists, say so once: a silently
-    // generic Dock tile otherwise looks like a rendering bug.
     static void applyApplicationIcon(const Image& image)
     {
         if (auto* icon = toNSImage(image))
@@ -729,10 +624,6 @@ struct Window::Native
             return;
         }
 
-        // While activation is pending (see ensureAppBecomesActive), still
-        // show the window above other apps' windows — visible immediately,
-        // and a click into it completes the activation. Raised once, not on
-        // the retries: re-raising would fight the user's window arrangement.
         if (! NSApp.active)
             [getWindow() orderFrontRegardless];
 
@@ -752,33 +643,21 @@ struct Window::Native
         [getWindow() setContentView:v];
         [v setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
 
-        // Content set after the window is already key (e.g. shown, then
-        // populated) misses windowDidBecomeKey, so focus the target now.
         if ([getWindow() isKeyWindow])
             focusContentView();
 
         if (opts.cornerRadius)
         {
-            // Pairs with the clear window background set in the ctor: the
-            // rounded, clipped content view is what defines the window's
-            // visible shape.
             v.wantsLayer = YES;
             v.layer.cornerRadius = *opts.cornerRadius;
             v.layer.masksToBounds = YES;
         }
     }
 
-    // The Spaces and fullscreen behaviours share one mask, so they are set
-    // together, on top of whatever the window class already carries.
     void applyCollectionBehavior()
     {
         auto behavior = [getWindow() collectionBehavior];
 
-        // FullScreenAuxiliary is already a denial: it is the behaviour of a
-        // palette riding along with someone else's fullscreen, which is not a
-        // window that takes the screen itself. So it doubles as the opt-out,
-        // and dropping it for FullScreenNone would cost the Spaces behaviour
-        // to buy something it already has.
         if (opts.visibleOnAllWorkspaces)
         {
             behavior |= NSWindowCollectionBehaviorCanJoinAllSpaces
@@ -786,8 +665,6 @@ struct Window::Native
         }
         else if (!opts.effectiveAllowsFullScreen())
         {
-            // The three fullscreen behaviours are one either/or slot, so the
-            // opt-out replaces whatever is sitting in it.
             behavior &= ~(NSWindowCollectionBehaviorFullScreenPrimary
                           | NSWindowCollectionBehaviorFullScreenAuxiliary);
             behavior |= NSWindowCollectionBehaviorFullScreenNone;
@@ -801,12 +678,6 @@ struct Window::Native
         if (eacp::Apps::getAppEnvironment().headless)
             return;
 
-        // The contentView.hidden toggle is for WKWebView's benefit: WebKit
-        // gates a page's timers, rAF and painting on view visibility, and
-        // for ordered-out windows it relies on occlusion notifications that
-        // don't always re-fire on a plain orderFront of a non-key window.
-        // Explicitly hiding/unhiding the content view makes the transition
-        // unambiguous, so a re-shown page reliably wakes back up.
         if (!visible)
         {
             [getWindow() orderOut:nil];
@@ -816,9 +687,6 @@ struct Window::Native
 
         getWindow().contentView.hidden = NO;
 
-        // Re-assert the float level + Spaces behaviour on every show —
-        // cheap, and guards against anything having knocked them off while
-        // the window was ordered out.
         if (opts.alwaysOnTop)
             [getWindow() setLevel:NSFloatingWindowLevel];
 
@@ -843,14 +711,9 @@ struct Window::Native
         if (eacp::Apps::getAppEnvironment().headless)
             return;
 
-        // zoom: is itself a toggle — it restores the saved frame when the
-        // window is already zoomed, matching the Windows caption button.
         [getWindow() zoom:nil];
     }
 
-    // AppKit's own full screen, next time round the loop: a window still
-    // being shown ignores the toggle. The state is read again then, so a
-    // request that crossed a transition does not undo it.
     void setFullScreen(bool shouldBeFullScreen)
     {
         if (eacp::Apps::getAppEnvironment().headless || !takesFullScreen())
@@ -875,8 +738,6 @@ struct Window::Native
         return ([getWindow() styleMask] & NSWindowStyleMaskFullScreen) != 0;
     }
 
-    // The opt-outs applyCollectionBehavior sets: allowsFullScreen off, and
-    // the auxiliary behaviour visibleOnAllWorkspaces brings with it.
     bool takesFullScreen() const
     {
         auto denials = NSWindowCollectionBehaviorFullScreenNone
@@ -886,10 +747,6 @@ struct Window::Native
     }
 
     NSWindow* getWindow() { return handle.get(); }
-
-    // Objective-C has no const-qualified message send, so a const method
-    // reading geometry off the window has to drop the qualifier the C++ side
-    // put on the pointer. -frame mutates nothing.
     NSWindow* getWindow() const { return const_cast<NSWindow*>(handle.get()); }
 
     void setMouseLocked(bool locked)
@@ -914,8 +771,6 @@ struct Window::Native
         if (target == nil)
             return;
 
-        // Leave focus alone when it already lives inside the target (e.g. a
-        // text field the user is editing), so re-activating doesn't blur it.
         id current = [getWindow() firstResponder];
         if ([current isKindOfClass:[NSView class]]
             && [(NSView*) current isDescendantOf:target])
@@ -963,26 +818,15 @@ struct Window::Native
             [getWindow() contentRectForFrameRect:[getWindow() frame]];
         auto center = NSMakePoint(NSMidX(content), NSMidY(content));
 
-        // AppKit screen coordinates have their origin at the primary
-        // screen's bottom-left; the CG warp wants top-left.
         auto primaryHeight = NSMaxY([[NSScreen screens] firstObject].frame);
         CGWarpMouseCursorPosition(
             CGPointMake(center.x, primaryHeight - center.y));
-
-        // The warp is not motion, but the next mouse event reports it as
-        // though it were: it carries the whole jump as its delta. Left alone
-        // that arrives as one huge movement and spins a locked camera round.
         detail::cursorWasWarped = true;
     }
 
     ~Native()
     {
         disengageMouseLock();
-
-        // Mirror Window-Windows.cpp's WM_DESTROY: programmatic destruction
-        // must not fire the quit callback — only a user-initiated close may.
-        // The delegate's windowWillClose: would invoke it during [close], so
-        // detach the delegate first.
         [handle.get() setDelegate:nil];
         [handle.get() close];
     }
@@ -993,8 +837,6 @@ struct Window::Native
     View* contentView = nullptr;
     bool mouseLockIntent = false;
     bool mouseLockEngaged = false;
-
-    // What a deferred full screen request checks the window is still here by.
     std::shared_ptr<Native*> lifetime = std::make_shared<Native*>(this);
 };
 
@@ -1084,12 +926,8 @@ Point Window::getSize() const
     return currentContentSize(impl->getWindow());
 }
 
-// setContentSize keeps the bottom-left, which on a screen with y growing up
-// is the corner the user does not think of as anchored; the frame is
-// recomputed by hand so the top-left holds instead.
 void Window::setSize(Point size)
 {
-    // A full screen window's size is the display's.
     if (impl->isFullScreen())
         return;
 

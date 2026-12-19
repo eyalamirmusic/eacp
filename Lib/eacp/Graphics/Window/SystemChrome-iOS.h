@@ -6,8 +6,6 @@
 
 #include <optional>
 
-// The system-chrome values as UIKit has them, for Window-iOS.mm and its tests.
-
 namespace eacp::Graphics
 {
 inline UIInterfaceOrientationMask
@@ -68,9 +66,7 @@ inline std::optional<InterfaceOrientation>
     return {};
 }
 
-// The orientations an Info.plist declares: the iPad's own list on an iPad
-// where it has one, else UISupportedInterfaceOrientations. A plist that
-// declares none allows them all, as UIKit takes it.
+// All orientations when the plist declares none.
 inline InterfaceOrientations orientationsDeclaredIn(NSDictionary* infoPlist,
                                                     bool isPad)
 {
