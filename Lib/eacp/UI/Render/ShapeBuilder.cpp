@@ -59,9 +59,6 @@ void ShapeBuilder::addShape(Point origin,
     if (halfSize.x <= 0.f || halfSize.y <= 0.f || color.a <= 0.f)
         return;
 
-    // Radii past what a side can hold are not rounder corners, they are a
-    // different shape -- and the field would fold through itself drawing it.
-    // One radius for all four comes out clamped to half the shorter side.
     auto fitted =
         fittedRadii({{0.f, 0.f, halfSize.x * 2.f, halfSize.y * 2.f}, radii});
 
@@ -70,13 +67,10 @@ void ShapeBuilder::addShape(Point origin,
                                 std::max(0.f, borders.right),
                                 std::max(0.f, borders.bottom)};
 
-    // Widths that meet across the box leave no inside to cut out, so what is
-    // left is the box itself -- drawn as the fill it is, rather than as a ring
-    // around an inside of no size whose edge the ramp would still find.
-    auto swallowed = widths.left + widths.right >= halfSize.x * 2.f
-                     || widths.top + widths.bottom >= halfSize.y * 2.f;
+    auto bordersFillBox = widths.left + widths.right >= halfSize.x * 2.f
+                          || widths.top + widths.bottom >= halfSize.y * 2.f;
 
-    auto isBorder = !widths.isEmpty() && !swallowed;
+    auto isBorder = !widths.isEmpty() && !bordersFillBox;
 
     auto instance = ShapeInstance {};
 
@@ -104,8 +98,6 @@ void ShapeBuilder::addShape(Point origin,
         instance.flags[2] = 1.f;
     }
 
-    // Nothing masks a distance-field shape, so it reads the atlas's opaque
-    // texel and its own coverage survives untouched.
     setMask(instance, unmaskedUV());
     setGradient(instance, gradient);
 
@@ -152,8 +144,6 @@ void ShapeBuilder::fillMask(const Rect& rect,
 
     auto instance = ShapeInstance {};
 
-    // The quad is the mask's own footprint exactly - no margin, since the soft
-    // edge is already in the coverage rather than something the field adds.
     instance.origin[0] = rect.x;
     instance.origin[1] = rect.y;
     instance.edgeX[0] = rect.w;
@@ -164,10 +154,6 @@ void ShapeBuilder::fillMask(const Rect& rect,
     instance.halfExtent[0] = rect.w * 0.5f;
     instance.halfExtent[1] = rect.h * 0.5f;
 
-    // A field box larger than the quad by the ramp's own width, so every
-    // fragment lands well inside it and the distance term multiplies by one.
-    // The mask is then the only thing deciding coverage, which is what a path
-    // rasterized to the exact fraction of each pixel it covers needs.
     instance.halfSize[0] = instance.halfExtent[0] + antialiasMargin;
     instance.halfSize[1] = instance.halfExtent[1] + antialiasMargin;
 
@@ -223,10 +209,6 @@ void ShapeBuilder::fillShadow(const ShadowShape& shadow,
     if (box.w <= 0.f || box.h <= 0.f || color.a <= 0.f)
         return;
 
-    // Where the shadow itself falls: the box moved by the offset, and let out
-    // past it by the spread -- or, inset, held in from it by the spread. A
-    // spread that swallows the box leaves a sliver rather than nothing, which
-    // is what an inset shadow deep enough to fill its box asks for.
     auto grow = shadow.inset ? -shadow.spread : shadow.spread;
     auto blur = std::max(0.f, shadow.blurRadius);
 
@@ -236,9 +218,6 @@ void ShapeBuilder::fillShadow(const ShadowShape& shadow,
     if (!shadow.inset && (box.w * 0.5f + grow <= 0.f || box.h * 0.5f + grow <= 0.f))
         return;
 
-    // Let out with the box, so a spread rounds nothing that was square and a
-    // rounded box keeps the shape of its corners however far its shadow
-    // reaches. The shader reads the caster's radii back out of these.
     auto grown = [grow](float radius)
     { return radius > 0.f ? std::max(0.f, radius + grow) : 0.f; };
 
@@ -253,9 +232,6 @@ void ShapeBuilder::fillShadow(const ShadowShape& shadow,
     auto centre = Point {box.x + box.w * 0.5f + shadow.offset.x,
                          box.y + box.h * 0.5f + shadow.offset.y};
 
-    // The quad, centred on the shadow as every shape's quad is centred on its
-    // own field: as far as the blur reaches past an outer shadow, and as far
-    // as the box it is held inside for an inset one.
     auto reach = shadow.inset ? Point {box.w * 0.5f + std::abs(shadow.offset.x),
                                        box.h * 0.5f + std::abs(shadow.offset.y)}
                               : Point {half.x + blur, half.y + blur};
@@ -275,15 +251,10 @@ void ShapeBuilder::fillShadow(const ShadowShape& shadow,
     setColor(instance, color);
     setRadii(instance, fitted);
 
-    // One over twice the blur, so the ramp runs from opaque a blur inside the
-    // shadow's edge to nothing a blur outside it; and the flag that chooses
-    // it, which the CPU knows and the fragment stage would otherwise compare
-    // for.
-    instance.flags[0] = blur > 0.f ? 0.5f / blur : 0.f;
+    auto rampScale = blur > 0.f ? 0.5f / blur : 0.f;
+    instance.flags[0] = rampScale;
     instance.flags[1] = 1.f;
 
-    // The box that cast it, against the shadow's own centre: where the shadow
-    // is not drawn.
     instance.caster[0] = -shadow.offset.x;
     instance.caster[1] = -shadow.offset.y;
     instance.caster[2] = -grow;
@@ -317,8 +288,6 @@ void ShapeBuilder::drawRect(const Rect& rect,
     if (widths.isEmpty())
         return;
 
-    // Drawn inside the edges, so the outline of a rect never grows it. The field
-    // is measured from the rect's own boundary, so the ring lands within it.
     addAxisAlignedShape(rect, color, radii, widths, gradient);
 }
 
@@ -346,8 +315,6 @@ void ShapeBuilder::drawLine(Point a,
     auto grownLength = length + antialiasMargin * 2.f;
     auto grownThickness = thickness + antialiasMargin * 2.f;
 
-    // The grown quad's first corner: back off from the line's midpoint by half
-    // the grown span along each of its own axes.
     auto midpoint = Point {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f};
 
     auto origin = Point {midpoint.x - along.x * grownLength * 0.5f
@@ -355,8 +322,6 @@ void ShapeBuilder::drawLine(Point a,
                          midpoint.y - along.y * grownLength * 0.5f
                              - across.y * grownThickness * 0.5f};
 
-    // A radius of half the thickness rounds the ends into caps, which is what a
-    // line drawn by hand has and what a square-ended one visibly lacks.
     addShape(origin,
              {along.x * grownLength, along.y * grownLength},
              {across.x * grownThickness, across.y * grownThickness},
