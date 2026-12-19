@@ -8,11 +8,6 @@
 
 #include <memory>
 
-// The threaded answers, linked only into executables built with -pthread
-// (eacp-web-threads), where they replace eacp-core's weak one-thread ones.
-
-// A page stays open by itself; node exits once its main thread has nothing
-// pending, so a referenced interval holds it until the runtime exits.
 // clang-format off
 EM_JS_DEPS(eacpWebHoldNodeOpen, "$addOnExit");
 

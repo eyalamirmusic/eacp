@@ -10,13 +10,6 @@ namespace eacp::Threads
 {
 namespace
 {
-// One thread waits on the nearest deadline for every pending callback, so the
-// cost of scheduling is a map entry rather than a sleeping thread. Firing is
-// still a callAsync, which is what puts the callback on the message thread.
-//
-// The thread starts with the first callback and stop() joins it again, so a
-// hosted copy can be left with no thread of its own before its image unloads;
-// the next schedule starts another.
 class CallAfterScheduler
 {
 public:
@@ -82,16 +75,13 @@ private:
             auto func = std::move(pending.begin()->second);
             pending.erase(pending.begin());
 
-            // Unlocked across the hand-off so a callback that schedules
-            // another one does not deadlock on the way in.
             lock.unlock();
             callAsync(func);
             lock.lock();
         }
     }
 
-    // SteadyDeadline nanoseconds; multi, because two callbacks can share a
-    // deadline to the nanosecond.
+    // Keyed by SteadyDeadline nanoseconds.
     std::multimap<long long, Callback> pending;
     bool running = false;
     Mutex mutex;

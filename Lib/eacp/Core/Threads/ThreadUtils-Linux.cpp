@@ -13,10 +13,6 @@
 
 namespace eacp::Threads
 {
-// Captured at static-init time, which runs on the main thread before
-// main(). Used as a fallback for isMainThread() so code that asserts
-// on the main thread (e.g. AsyncPromise) works in tests that never
-// pump the event loop and therefore never call initMainThread().
 static const pthread_t initialMainThreadId = pthread_self();
 
 static std::atomic<pthread_t> mainThreadId {};
@@ -74,8 +70,6 @@ bool threadPolicyIsRealtime(int policy)
     return policy == SCHED_RR || policy == SCHED_FIFO;
 }
 
-// glibc keeps the creator's policy in a new thread's descriptor, so the cached
-// answer and the kernel's can disagree; either one being realtime counts.
 bool threadRunsRealtime()
 {
     auto cachedPolicy = 0;
@@ -89,8 +83,6 @@ bool threadRunsRealtime()
 }
 } // namespace
 
-// Levels have no effect here, but an inherited realtime policy is dropped back
-// to SCHED_OTHER, which needs no privilege.
 void setCurrentThreadPriority(ThreadPriority)
 {
     if (!threadRunsRealtime())
@@ -100,7 +92,6 @@ void setCurrentThreadPriority(ThreadPriority)
     pthread_setschedparam(pthread_self(), SCHED_OTHER, &param);
 }
 
-// SCHED_RESET_ON_FORK, so no thread this one starts is born realtime.
 bool setCurrentThreadRealtime(const RealtimeOptions&)
 {
     auto param = sched_param {};

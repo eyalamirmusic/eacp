@@ -22,9 +22,8 @@ struct PoolTask
     Callback onCancelled = [] {};
 };
 
-// Threads start lazily, one per submit that finds none idle, up to threadCount.
-// A task is outstanding until its work returned and its main-thread callback
-// ran or was dropped; a wait on the main thread delivers those callbacks itself.
+// A task is outstanding until its main-thread callback ran or was dropped; a
+// wait on the main thread delivers those callbacks itself.
 class ThreadPool
 {
 public:
@@ -35,8 +34,7 @@ public:
     ThreadPool(const ThreadPool&) = delete;
     ThreadPool& operator=(const ThreadPool&) = delete;
 
-    // Stopped after the app's normal shutdown callbacks, restart() included:
-    // queued work is dropped, running work finishes, and it is usable again.
+    // Stopped at each shutdown pass, restart() included, and usable again after.
     static ThreadPool& shared();
     static int defaultThreadCount();
 
@@ -70,9 +68,8 @@ private:
     std::shared_ptr<State> state;
 };
 
-// A wait on a thread of the pool runs the group's queued tasks meanwhile.
-// Destruction cancels what has not started, waits for what is running and
-// drops the group's undelivered main-thread callbacks.
+// A wait on a pool thread runs the group's queued tasks. Destruction cancels
+// unstarted tasks, waits for running ones and drops their callbacks.
 class TaskGroup
 {
 public:
@@ -98,8 +95,6 @@ private:
     std::shared_ptr<Tag> tag;
 };
 
-// Stops ThreadPool::shared() if anything ever created it. The first thread the
-// shared pool starts after each shutdown pass adds this as a
-// ShutdownOrder::last callback (Apps/Shutdown.h). Internal to eacp.
+// Internal to eacp: stops ThreadPool::shared() if anything created it.
 void stopSharedThreadPool();
 } // namespace eacp::Threads

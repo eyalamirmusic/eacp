@@ -12,9 +12,6 @@ extern "C"
     EMSCRIPTEN_KEEPALIVE void eacpWebTimerTick(void* state);
 }
 
-// Not emscripten_set_interval, which holds a runtime keepalive: quit()'s
-// emscripten_force_exit zeroes the count, so clearing one for a timer
-// destroyed with the statics asserts and aborts the exit.
 // clang-format off
 EM_JS_DEPS(eacpWebTimer, "$callUserCallback");
 
@@ -47,7 +44,6 @@ struct WebTimerState
 
 using WebTimerHandle = std::shared_ptr<WebTimerState>;
 
-// One tick queued at a time, and a queued tick can outlive its timer.
 void queueTick(const WebTimerHandle& state)
 {
     if (std::exchange(state->tickQueued, true))
