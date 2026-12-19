@@ -1,14 +1,9 @@
 add_subdirectory(Spirv)
 
-# The shader codegen layer is pure portable C++ (string generation only), so it
-# is its own target and builds on every platform. eacp-gpu links it publicly.
 add_library(eacp-gpu-codegen STATIC)
 
 target_link_libraries(eacp-gpu-codegen PUBLIC eacp-core)
 
-# The EACP_SHADER reflection macro engine uses __VA_OPT__, which MSVC only
-# supports under its conforming preprocessor. The macro lives in a public header,
-# so the flag is PUBLIC to reach consumers. Mirrors Miro's MIRO_REFLECT setup.
 target_compile_options(eacp-gpu-codegen PUBLIC
         $<$<CXX_COMPILER_ID:MSVC>:/Zc:preprocessor>)
 
@@ -59,17 +54,12 @@ target_sources(eacp-gpu-codegen PRIVATE
         Shader/ShaderSource.cpp
         Texture/Texture.cpp)
 
-# How a shader class's C++ name is read back: MSVC's type_info names it plainly,
-# everyone else's is mangled.
 if (WIN32)
     target_sources(eacp-gpu-codegen PRIVATE Codegen/ShaderTypeName-Windows.cpp)
 else ()
     target_sources(eacp-gpu-codegen PRIVATE Codegen/ShaderTypeName-Default.cpp)
 endif ()
 
-# Which dialect build() calls the native one: selection only, no backend. On
-# Windows also the DXC loader, which the build tool's DXIL shares with the
-# runtime and which reaches dxcompiler.dll only at run time.
 if (APPLE)
     target_sources(eacp-gpu-codegen PRIVATE Codegen/ShaderBuilder-Apple.cpp)
 elseif (WIN32)
@@ -86,15 +76,10 @@ set_default_target_setting(eacp-gpu-codegen)
 eacp_enable_unity_build(eacp-gpu-codegen)
 add_ide_sources(eacp-gpu-codegen)
 
-# The CPU executor, device-free like the codegen it links, so it builds wherever
-# that does.
 add_subdirectory(CpuCompute)
 
-# The ahead-of-time shader compiler, device-free for the same reason.
 add_subdirectory(ShaderCompiler)
 
-# What eacp's own tests link to treat shader warnings as errors
-# (eacp_shader_warnings_as_errors).
 add_subdirectory(Test)
 
 if (NOT EACP_HAS_GPU)
@@ -140,8 +125,6 @@ target_sources(eacp-gpu PRIVATE
         View/GPUView.cpp)
 
 if (APPLE)
-    # The Metal backend is shared across macOS and iOS (the -Apple files); only
-    # GPUView's backing-scale lookup is platform-specific.
     target_sources(eacp-gpu PRIVATE
             Buffer/Buffer-Apple.mm
             CommandBuffer/CommandBuffer-Apple.mm
@@ -203,9 +186,6 @@ elseif (WIN32)
             windowsapp
             runtimeobject)
 elseif (EMSCRIPTEN)
-    # The WebGPU backend, over Emscripten's emdawnwebgpu port: webgpu.h and the
-    # JS library behind it come with --use-port, and Web/WebGPU.js acquires
-    # the device before main(). Shaders are WGSL, emitted by eacp-gpu-codegen.
     target_sources(eacp-gpu PRIVATE
             Buffer/Buffer-Web.cpp
             CommandBuffer/CommandBuffer-Web.cpp
@@ -234,10 +214,6 @@ elseif (EMSCRIPTEN)
     set_property(TARGET eacp-gpu APPEND PROPERTY INTERFACE_LINK_DEPENDS
             "${webgpu_pre_js}")
 else ()
-    # The Vulkan backend. Nothing here links a window system: the connection,
-    # surface and window it presents to arrive as a NativeSurfaceHandle, and
-    # the only headers that come in are the ones vulkan_wayland.h and
-    # vulkan_xcb.h declare their create-info structs from.
     if (NOT TARGET eacp-spirv)
         message(FATAL_ERROR
                 "A Linux build needs the SPIR-V compiler: the Vulkan "
@@ -280,7 +256,6 @@ else ()
         target_sources(eacp-gpu PRIVATE Vulkan/VulkanSurface-Linux.cpp)
     endif ()
 
-    # Both PRIVATE: neither Vulkan nor glslang reaches past this library.
     target_link_libraries(eacp-gpu PRIVATE eacp-vulkan eacp-spirv)
 endif ()
 
@@ -288,7 +263,4 @@ set_default_target_setting(eacp-gpu)
 eacp_enable_unity_build(eacp-gpu)
 add_ide_sources(eacp-gpu)
 
-# Dxc::Options::locateLibrary's default answer, fetching the official DXC
-# release through OnlineResource. Its own target so eacp-gpu stays free of
-# eacp-network, and an app that never opts in links nothing for it.
 add_subdirectory(Dxc)

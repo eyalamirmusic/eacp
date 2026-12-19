@@ -1,8 +1,5 @@
 #include "OcclusionQueries.h"
 
-// The members every backend answers the same way, on top of the per-backend
-// read().
-
 namespace eacp::GPU
 {
 std::uint64_t OcclusionQueries::result(int index) const

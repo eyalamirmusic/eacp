@@ -11,8 +11,6 @@ namespace eacp::GPU
 {
 namespace
 {
-// A copy inside a render pass instance is illegal, and a pass that is still
-// open when one arrives has broken the one-encoder rule.
 CommandContext* recordingOutsidePasses(void* recording)
 {
     auto* commands = static_cast<CommandContext*>(recording);
@@ -86,8 +84,6 @@ void recordCopy(void* recording, const TextureCopyPlan& plan)
     transitionTextureForUse(buffer, *source, imageTransferSrc);
     transitionTextureForUse(buffer, *destination, imageTransferDst);
 
-    // A run of layers is one region of that many; a volume's images are the
-    // extent's depth.
     VkImageCopy region = {};
     region.srcSubresource =
         colorLayer(plan.sourceLevel, plan.sourceSlice, plan.sliceCount);
@@ -182,14 +178,10 @@ void recordCopyToBuffer(void* recording, const BufferTextureCopyPlan& plan)
 
 namespace
 {
-// TRANSFER_DST at every transfer stage, the blit's among them: imageTransferDst
-// names the copy stage alone, which does not order a blit.
 constexpr auto blitDestination = ImageUse {VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                            VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
                                            VK_ACCESS_2_TRANSFER_WRITE_BIT};
 
-// One level of every layer from TRANSFER_DST to TRANSFER_SRC, once the blit
-// into it has landed, so the next blit reads it.
 void makeLevelReadable(VkCommandBuffer buffer, VkImage image, int level, int layers)
 {
     VkImageMemoryBarrier2 barrier = {};
@@ -216,8 +208,6 @@ void makeLevelReadable(VkCommandBuffer buffer, VkImage image, int level, int lay
     vkCmdPipelineBarrier2(buffer, &dependency);
 }
 
-// Every level but the last back from TRANSFER_SRC, so the whole image is in
-// the one layout the tracker records.
 void makeChainWritable(VkCommandBuffer buffer, VkImage image, int levels, int layers)
 {
     VkImageMemoryBarrier2 barrier = {};
@@ -244,10 +234,6 @@ void makeChainWritable(VkCommandBuffer buffer, VkImage image, int levels, int la
 }
 } // namespace
 
-// A vkCmdBlitImage per level with a linear filter, every layer at once and a
-// volume's images as the blit's depth. The tracker holds one layout for the
-// whole image, so the chain is walked with barriers of its own between
-// levels and handed back in TRANSFER_DST before resting.
 void recordMipGeneration(void* recording, const Texture& texture)
 {
     auto* commands = recordingOutsidePasses(recording);

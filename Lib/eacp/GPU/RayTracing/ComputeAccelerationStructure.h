@@ -4,25 +4,10 @@
 
 #include <optional>
 
-// The compute fallback of the two acceleration structures: what a
-// BottomLevelAccelerationStructure and a TopLevelAccelerationStructure hold
-// where Device::usesRayQueryFallback() is true, built by compute kernels
-// (ComputeBvhKernels.h) recorded on the same Frame or CommandBuffer a hardware
-// build would be, into the records Codegen/RayQueryFallbackLayout.h describes.
-//
-// A bottom level is one storage buffer: its nodes, then its triangles. A top
-// level is one storage buffer too, the one a pass binds at the scene's slot:
-// a header, its own nodes and instances, and a copy of every bottom level its
-// instances reference, made as it is built or refitted - which is why a top
-// level built over a refitted bottom level is rebuilt or refitted after it,
-// as with hardware. Each keeps the scratch a linear BVH build needs, so a
-// refit allocates nothing.
+// Layout: "The compute fallback" in Lib/eacp/GPU/README.md.
 namespace eacp::GPU
 {
-// The most leaves one level of the fallback holds: triangles in a bottom
-// level, instances in a top level. The kernels that build or refit a level
-// are dispatched over at most twice as many threads, in groups of 64, and
-// D3D12 and Vulkan take a 1D dispatch as one row of at most 65535 groups.
+// Triangles in a bottom level, instances in a top level.
 inline constexpr int maxComputeLeaves = 65535 * 32;
 
 // A linear BVH's working buffers, for up to `leafCapacity` leaves.
@@ -102,31 +87,20 @@ private:
     std::optional<ComputeBvhScratch> scratch;
 };
 
-// Whether a structure made on `device` takes the compute fallback, and the
-// reason a run of geometry or a top level's capacity cannot, logged, where it
-// cannot.
+// fitsComputeFallback logs the reason where it returns false.
 bool takesComputeFallback(const Device& device);
 bool fitsComputeFallback(std::span<const RayTracingTriangles> runs);
 bool fitsComputeFallback(int instanceCapacity);
 
-// Whether a program prepared with (or without) the fallback traces this
-// structure: both made on the same path. Logs, once per program bind, where
-// not, as the backend would otherwise read one as the other.
+// Logs where it returns false.
 bool tracesOnSamePath(const TopLevelAccelerationStructure& structure,
                       bool programUsesFallback);
 
-// A top level built over no instances, on the path `device` traces on now,
-// made and built once per Device and path; null where it could not be. A
-// ray-query program prepared on that path binds it at a scene slot its own
-// structure cannot take, so every ray misses there, rather than the backend
-// tracing whatever the slot held: on D3D12 a plain buffer, read as a
-// structure, and on Metal nothing at all.
+// A built top level with no instances, once per Device and path; null where it
+// could not be made.
 const TopLevelAccelerationStructure* emptySceneFor(Device& device);
 
-// What a program prepared with (or without) the fallback binds at a scene
-// slot: the structure assigned, where it is built on the program's path, and
-// the program's empty scene otherwise - unassigned, invalid, not yet built,
-// or made on the other path.
+// `assigned` where it is built on the program's path, else `emptyScene`.
 const TopLevelAccelerationStructure*
     sceneToBind(const TopLevelAccelerationStructure* assigned,
                 const TopLevelAccelerationStructure* emptyScene,

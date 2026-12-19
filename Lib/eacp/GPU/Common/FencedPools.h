@@ -8,17 +8,6 @@
 #include <cstdint>
 #include <utility>
 
-// The CPU-visible memory the D3D12 and Vulkan contexts lend to recordings, and
-// the lists of objects they keep until the GPU is done with them. Both measure
-// "done" on one counter the queue advances - a fence on D3D12, a timeline
-// semaphore on Vulkan - so everything here is the bookkeeping around a value of
-// that counter. The backend's context is the Timeline, answering whether a
-// value has passed, and supplies the rest as callables: how a buffer is made,
-// how a replaced one is let go.
-//
-// Header-only and templated on those callables because it runs per draw. Not
-// part of GPU.h.
-
 namespace eacp::GPU::FencedPools
 {
 template <typename T>
@@ -26,9 +15,7 @@ concept Timeline = requires(const T& timeline, std::uint64_t value) {
     { timeline.hasCompleted(value) } -> std::convertible_to<bool>;
 };
 
-// A whole buffer lent to one recording at a time: the staging and readback
-// pools. `freeAt` is the value that must pass before it can be lent again;
-// `lent` covers the window before submit stamps that value.
+// Lendable again once the timeline passes `freeAt`.
 template <typename Buffer>
 struct Slot
 {
@@ -58,10 +45,8 @@ bool isFree(const Lendable& item, const Timeline auto& timeline)
     return !item.lent && timeline.hasCompleted(item.freeAt);
 }
 
-// A slot of at least `bytes` for the recording whose list is `taken`: a free
-// one that already fits, else a free one regrown to fit (its old buffer handed
-// to `retire`, since a recording may still read it), else a new one. `make`
-// is `bool(Buffer&, std::size_t)`. Null when a buffer cannot be made.
+// `make` is `bool(Buffer&, std::size_t)`; a regrown slot's old buffer goes to
+// `retire`. Null when a buffer cannot be made.
 template <typename Buffer, typename MakeBuffer, typename RetireBuffer>
 Slot<Buffer>* acquireSlot(Vector<Slot<Buffer>>& slots,
                           Vector<int>& taken,
@@ -115,10 +100,7 @@ Slot<Buffer>* acquireSlot(Vector<Slot<Buffer>>& slots,
     return &added;
 }
 
-// The page the recording whose list is `taken` can fit `bytes` into: the one it
-// is filling while it has room, else a free one big enough, else a new one of
-// `pageBytes` or `bytes`, whichever is larger. `make` is
-// `bool(Buffer&, std::size_t)`. Null when a buffer cannot be made.
+// `make` is `bool(Buffer&, std::size_t)`. Null when a buffer cannot be made.
 template <typename Buffer, typename MakeBuffer>
 Page<Buffer>* takePage(Vector<Page<Buffer>>& pages,
                        Vector<int>& taken,
@@ -162,8 +144,7 @@ Page<Buffer>* takePage(Vector<Page<Buffer>>& pages,
     return take(pages.size() - 1);
 }
 
-// Returns a recording's slots or pages, to be lent again once `freeAt` has
-// passed: 0 for a recording that never reached the GPU.
+// `freeAt` is 0 for a recording that never reached the GPU.
 template <typename Lendable>
 void giveBack(Vector<Lendable>& items, Vector<int>& taken, std::uint64_t freeAt)
 {
@@ -179,10 +160,7 @@ void giveBack(Vector<Lendable>& items, Vector<int>& taken, std::uint64_t freeAt)
     taken.clear();
 }
 
-// A chunk of a recording's upload arena with room for `bytes`, searching
-// forward from `cursor` only (a chunk it passed was too full for an earlier
-// request), else a new one of `chunkBytes` or `bytes`, whichever is larger.
-// `make` is `bool(Chunk&)` with the capacity already set. Null on failure.
+// `make` is `bool(Chunk&)`, capacity already set. Null on failure.
 template <typename Chunk, typename MakeChunk>
 Chunk* roomFor(Vector<Chunk>& chunks,
                int& cursor,
@@ -209,8 +187,7 @@ Chunk* roomFor(Vector<Chunk>& chunks,
     return &chunks.add(std::move(chunk));
 }
 
-// Ready to be filled from the start again: only once the recording's value has
-// passed.
+// Only once the recording's value has passed.
 template <typename Chunk>
 void rewind(Vector<Chunk>& chunks, int& cursor)
 {
@@ -220,11 +197,7 @@ void rewind(Vector<Chunk>& chunks, int& cursor)
     cursor = 0;
 }
 
-// Retire lists hold entries with `fenceValue` and `stamped`. An entry is
-// retired unstamped, because a recording that names it may still be open and
-// an open recording has no value yet; the owner stamps them all with the last
-// submitted value once nothing is recording, the first moment that value is
-// sound.
+// Call once nothing is recording, with the last submitted value.
 template <typename Entry>
 void stampUnstamped(Vector<Entry>& entries, std::uint64_t value)
 {
@@ -238,8 +211,6 @@ void stampUnstamped(Vector<Entry>& entries, std::uint64_t value)
     }
 }
 
-// Removes each stamped entry whose own value has passed, handing it to
-// `release` first.
 template <typename Entry, typename Release>
 void releaseCompleted(Vector<Entry>& entries,
                       const Timeline auto& timeline,

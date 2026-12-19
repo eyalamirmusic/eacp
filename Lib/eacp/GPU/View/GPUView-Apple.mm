@@ -24,9 +24,6 @@ namespace eacp::GPU
 {
 namespace
 {
-// Suppresses implicit Core Animation actions so the layer tracks the view's
-// size instantly during live resize instead of animating to it (matches the
-// Immediate* layer convention in eacp::Graphics).
 Class getImmediateMetalLayerClass()
 {
     static auto cls = Graphics::makeImmediateLayerClass<CAMetalLayer>(
@@ -34,9 +31,6 @@ Class getImmediateMetalLayerClass()
     return cls;
 }
 
-// Holds a view's rendering latch for one frame and lets it go however the frame
-// ends, so a draw that throws (the Frame still commits and presents as it
-// unwinds) leaves the view able to render the next one.
 struct RenderingLatch
 {
     explicit RenderingLatch(bool& latchToUse)
@@ -55,8 +49,7 @@ struct RenderingLatch
 
 using OwnedTexture = ObjC::Ptr<NSObject<MTLTexture>>;
 
-// A private render target for an off-screen frame, owned by the caller: a
-// new... texture comes back at +1, which the Ptr adopts.
+// The texture comes back at +1, adopted by the Ptr.
 OwnedTexture makeRenderTarget(id<MTLDevice> device,
                               MTLPixelFormat format,
                               NSUInteger width,
@@ -95,8 +88,6 @@ struct GPUView::Native
         metalLayer.get().framebufferOnly = YES;
         metalLayer.get().maximumDrawableCount = framesInFlight;
 
-        // Bounds the wait for a free drawable to one second, so a layer the
-        // compositor stopped taking frames from cannot hold the main thread.
         metalLayer.get().allowsNextDrawableTimeout = YES;
 
         auto base = (__bridge CALayer*) view.getNativeLayer();
@@ -118,7 +109,6 @@ struct GPUView::Native
         auto pixelWidth = (NSUInteger) (bounds.size.width * scale);
         auto pixelHeight = (NSUInteger) (bounds.size.height * scale);
 
-        // The layer stretches a drawable smaller than its bounds over them.
         metalLayer.get().frame = bounds;
         metalLayer.get().contentsScale = displayScale;
         metalLayer.get().drawableSize = CGSizeMake(pixelWidth, pixelHeight);
@@ -126,10 +116,6 @@ struct GPUView::Native
         updateMultisampleTexture(pixelWidth, pixelHeight);
         updateDepthTexture(pixelWidth, pixelHeight);
 
-        // Notify after the layer is consistent at the new scale, so a handler
-        // rebuilding pixel-sized resources sees the size it will draw into.
-        // Skipped on the first pass: there is no previous scale to differ from,
-        // and backingScale() already reports the initial value.
         const auto newScale = (float) scale;
 
         if (backingScale > 0.f && newScale != backingScale)
@@ -166,9 +152,6 @@ struct GPUView::Native
         msaaTexture = [metalDevice newTextureWithDescriptor:textureDescriptor];
     }
 
-    // One texture for both planes, in the combined format when the stencil one
-    // is wanted - which is how both APIs spell a depth-stencil attachment, and
-    // why setStencil implies depth.
     MTLPixelFormat depthAttachmentFormat() const
     {
         return stencilEnabled ? MTLPixelFormatDepth32Float_Stencil8
@@ -191,7 +174,6 @@ struct GPUView::Native
                                         height:height
                                      mipmapped:NO];
 
-        // The depth attachment must match the colour attachment's sample count.
         if (sampleCount > 1)
         {
             textureDescriptor.textureType = MTLTextureType2DMultisample;
@@ -251,7 +233,7 @@ struct GPUView::Native
             return;
         }
 
-        lastDrawableWait = 0.0;
+        lastDrawableWaitSeconds = 0.0;
         renderingFromDisplayLink = true;
         view.renderNow();
         renderingFromDisplayLink = false;
@@ -259,15 +241,9 @@ struct GPUView::Native
         skipsNextLinkFrame = drawableQueueNeedsToDrain(time);
     }
 
-    // A tick that had to wait for a drawable found every one of them held:
-    // shown, or queued for a refresh to come. Rendering once per refresh never
-    // empties that queue again, so every later tick would wait as long on the
-    // main thread too, and input with it: about a whole refresh on iOS, and up
-    // to two thirds of one on a 120 Hz Mac. Skipping one frame lets the queue
-    // drain, which takes one or two skips after the link starts and none after.
     bool drawableQueueNeedsToDrain(Threads::FrameTime time)
     {
-        return lastDrawableWait > refreshInterval(time) * 0.5;
+        return lastDrawableWaitSeconds > refreshInterval(time) * 0.5;
     }
 
     double refreshInterval(Threads::FrameTime time)
@@ -306,10 +282,6 @@ struct GPUView::Native
         visibilityObserver = nullptr;
     }
 
-    // A display-link frame presents asynchronously, so a window the compositor
-    // is not scheduling cannot block the main thread on it. Every other frame,
-    // and every frame of a live resize, presents inside the CATransaction so
-    // new content lands with the layer's new size.
     bool shouldPresentWithTransaction()
     {
         return !renderingFromDisplayLink || platformIsInLiveResize(view);
@@ -318,28 +290,18 @@ struct GPUView::Native
     GPUView& view;
     int sampleCount = 4;
     int maxFps = 0;
-
-    // The layer's pool of drawables, not a queue of finished frames: three keeps
-    // a free buffer ready so nextDrawable never blocks. Lowering it costs
-    // latency rather than saving it. See GPUView::setFramesInFlight.
     int framesInFlight = 3;
     bool continuous = false;
     bool transparent = false;
     bool renderingFromDisplayLink = false;
     bool skipsNextLinkFrame = false;
-
-    // How long the last frame waited in nextDrawable, in seconds.
-    double lastDrawableWait = 0.0;
-
-    // Set while a frame of this view is open, so one nested in it on the same
-    // view is refused rather than taking a second drawable of the layer.
+    double lastDrawableWaitSeconds = 0.0;
     bool rendering = false;
     bool depthEnabled = false;
     bool stencilEnabled = false;
     float renderScale = 1.f;
 
-    // Device pixels per logical point, refreshed by updateSize(). Zero until the
-    // first update, which is how the initial scale is told apart from a change.
+    // Zero until the first updateSize().
     float backingScale = 0.f;
 
     ObjC::Ptr<CAMetalLayer> metalLayer;
@@ -371,9 +333,6 @@ void GPUView::setDepth(bool enabled)
 {
     impl->depthEnabled = enabled;
 
-    // The stencil plane lives in the depth attachment, so turning the
-    // attachment off takes the plane with it rather than leaving hasStencil()
-    // claiming a buffer that is gone.
     if (! enabled)
         impl->stencilEnabled = false;
 
@@ -436,8 +395,6 @@ int GPUView::maxFps() const
 
 void GPUView::setFramesInFlight(int count)
 {
-    // Metal accepts two or three; one would leave the GPU idle waiting on the
-    // display.
     impl->framesInFlight = count < 2 ? 2 : (count > 3 ? 3 : count);
     impl->metalLayer.get().maximumDrawableCount = impl->framesInFlight;
 }
@@ -475,9 +432,6 @@ float GPUView::renderScale() const
     return impl->renderScale;
 }
 
-// Serves both events: the drawable follows the new bounds or the new scale, and
-// updateSize() fires onBackingScaleChanged for itself when the scale is what
-// moved.
 void GPUView::resizeStarted()
 {
     impl->updateSize();
@@ -486,9 +440,6 @@ void GPUView::resizeStarted()
 
 void GPUView::resizeFinished()
 {
-    // Synchronously inside the layout pass, and after the subclass has answered
-    // the new size: presentsWithTransaction makes this the frame the compositor
-    // shows, so it has to be drawn with the new projection.
     renderNow();
 }
 
@@ -497,8 +448,6 @@ float GPUView::backingScale() const
     if (snapshotScale > 0.f)
         return snapshotScale;
 
-    // updateSize() has not run before the view is first laid out, so fall back to
-    // asking the platform rather than reporting a nonsense zero.
     if (impl->backingScale > 0.f)
         return impl->backingScale;
 
@@ -508,18 +457,11 @@ float GPUView::backingScale() const
 
 void GPUView::paint(Graphics::Context& context)
 {
-    // A snapshot captures GPU content via renderNativeContent (off-screen); the
-    // live renderNow() here would present an on-screen frame as a side effect.
     if (context.isSnapshot())
         return;
 
     impl->refreshWindowVisibility();
 
-    // While the display link drives the view, its next tick draws whatever
-    // this repaint asked for. Drawing here as well would be a second frame per
-    // refresh, presented in a transaction the main thread waits on, and would
-    // fill the drawable queue the link's own frames then wait on. A live
-    // resize still draws here, so new content lands with the new size.
     if (impl->displayLink != nullptr && !platformIsInLiveResize(*this))
         return;
 
@@ -544,7 +486,7 @@ bool GPUView::renderFrame(const std::function<void(Frame&)>& draw)
     {
         const auto waitStart = CACurrentMediaTime();
         id<CAMetalDrawable> drawable = [layer nextDrawable];
-        impl->lastDrawableWait = CACurrentMediaTime() - waitStart;
+        impl->lastDrawableWaitSeconds = CACurrentMediaTime() - waitStart;
 
         if (drawable == nil)
             return false;
@@ -585,8 +527,6 @@ Graphics::Image GPUView::renderNativeContent(float scale)
                                     multisample ? samples : 1);
         };
 
-        // The resolve/store target is single-sampled; content renders into the
-        // MSAA texture and resolves into it, mirroring the on-screen path.
         auto ownedColor = makeTarget(MTLPixelFormatBGRA8Unorm, false);
         auto ownedMultisample = samples > 1
                                     ? makeTarget(MTLPixelFormatBGRA8Unorm, true)
@@ -603,17 +543,11 @@ Graphics::Image GPUView::renderNativeContent(float scale)
                                            (__bridge void*) ownedDepth.get()};
             auto frame = Frame(Device::shared(), target, scale);
 
-            // Rendered as a view of this scale: a snapshot at 1x on a 2x
-            // display would otherwise rasterize its masks and glyphs, and
-            // place its scissor rects, for pixels twice the size of the ones
-            // it is drawn into.
             snapshotScale = scale;
             render(frame);
             snapshotScale = 0.f;
         }
 
-        // Copy the private colour texture into a shared buffer so the CPU can
-        // read it (robust across unified and discrete GPUs).
         auto rowBytes = (NSUInteger) pixelWidth * 4;
         auto ownedReadback = ObjC::Ptr<NSObject<MTLBuffer>> {
             [device newBufferWithLength:rowBytes * pixelHeight
@@ -637,8 +571,7 @@ Graphics::Image GPUView::renderNativeContent(float scale)
         [commandBuffer commit];
         [commandBuffer waitUntilCompleted];
 
-        // BGRA8 premultiplied (how Core Animation composites the Metal layer) ->
-        // straight-alpha RGBA (what Image holds).
+        // BGRA8 premultiplied to straight-alpha RGBA.
         return Graphics::imageFromPremultipliedBgra(
             (const std::uint8_t*) readback.contents,
             (int) pixelWidth,
@@ -671,8 +604,6 @@ bool GPUView::renderNativeContentToTarget(void* nativeTarget, float)
 
     @autoreleasepool
     {
-        // The colour target aliases the CVPixelBuffer's IOSurface, so render()
-        // writes straight into the buffer the encoder will read -- no read-back.
         auto colorDescriptor = [MTLTextureDescriptor
             texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
                                          width:pixelWidth
@@ -707,10 +638,6 @@ bool GPUView::renderNativeContentToTarget(void* nativeTarget, float)
                                        (__bridge void*) msaaTexture.get(),
                                        (__bridge void*) depthTexture.get()};
 
-        // Measured against the view rather than taken from the caller: the
-        // recorder sizes its buffers from a probe and rounds them to even, so
-        // the encoder's `scale` is not the one this buffer actually came out at,
-        // and it is this one that makes frame.logicalSize() the view's bounds.
         auto frame = Frame(Device::shared(), target, targetScale);
         render(frame);
     }

@@ -10,8 +10,6 @@ namespace
 {
 constexpr std::uint32_t copyRowAlignment = 256;
 
-// The recording a copy may go on: none while a pass is open, since WebGPU
-// records copies only between passes.
 WebGPURecording* recordingOutsidePasses(void* recording)
 {
     auto* commands = static_cast<WebGPURecording*>(recording);
@@ -40,8 +38,6 @@ wgpu::TexelCopyTextureInfo
     return info;
 }
 
-// One copy where the rows sit on WebGPU's 256-byte grid, one per row where
-// they do not: a single-row copy takes any row length.
 template <typename Copy>
 void copyRows(const BufferTextureCopyPlan& plan, Copy&& copy)
 {
@@ -194,6 +190,5 @@ void recordCopyToBuffer(void* recording, const BufferTextureCopyPlan& plan)
              });
 }
 
-// Device::supportsMipGeneration is false here, so nothing plans one.
 void recordMipGeneration(void*, const Texture&) {}
 } // namespace eacp::GPU

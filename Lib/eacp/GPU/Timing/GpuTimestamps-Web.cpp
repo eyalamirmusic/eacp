@@ -1,8 +1,5 @@
 #include "GpuTimestamps.h"
 
-// No per-pass GPU timing on the web yet: WebGPU's timestamp queries are not
-// wired up, so isSupported is false and the per-pass breakdown stays empty.
-
 namespace eacp::GPU
 {
 struct GpuTimestamps::Native

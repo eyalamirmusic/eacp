@@ -66,15 +66,14 @@ void sharePassTimes(const PassActivity* activity,
               [](const PassShareEdge& a, const PassShareEdge& b)
               { return a.time < b.time || (a.time == b.time && a.step > b.step); });
 
-    // Counted per pass rather than per interval, so a pass whose two stages
-    // overlap is still one pass sharing the piece and not two.
-    auto running = 0;
+    auto runningPasses = 0;
 
     for (auto index = 0; index < edgeCount; ++index)
     {
-        if (index > 0 && running > 0)
+        if (index > 0 && runningPasses > 0)
         {
-            const auto piece = (edges[index].time - edges[index - 1].time) / running;
+            const auto piece =
+                (edges[index].time - edges[index - 1].time) / runningPasses;
 
             for (auto pass = 0; pass < passCount; ++pass)
                 if (inFlight[pass] > 0)
@@ -87,9 +86,9 @@ void sharePassTimes(const PassActivity* activity,
         inFlight[edge.pass] += edge.step;
 
         if (before == 0 && inFlight[edge.pass] > 0)
-            ++running;
+            ++runningPasses;
         else if (before > 0 && inFlight[edge.pass] == 0)
-            --running;
+            --runningPasses;
     }
 }
 } // namespace eacp::GPU

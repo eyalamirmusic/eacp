@@ -9,8 +9,6 @@ namespace eacp::GPU
 {
 namespace
 {
-// A group past the device's limits is a pipeline the driver may refuse or
-// build wrong, so it is refused here with the numbers that decided it.
 bool fitsWorkGroupLimits(const ThreadGroupShape& shape)
 {
     if (!shape.isSet())
@@ -193,8 +191,6 @@ bool ComputePipeline::isValid() const
     return impl->state.pipeline != VK_NULL_HANDLE;
 }
 
-// Nothing to report: this backend emulates a SIMD group at the EDSL's own width
-// rather than lowering to a hardware one, so there is no second number here.
 int ComputePipeline::threadExecutionWidth() const
 {
     return 0;

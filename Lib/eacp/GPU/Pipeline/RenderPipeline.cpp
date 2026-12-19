@@ -254,10 +254,6 @@ ColorTargetState writtenColorTarget(const RenderPipelineDescriptor& descriptor,
 
 BlendState resolvedBlend(const ColorTargetState& target)
 {
-    // An integer attachment has no blend stage on any API - an id or a count
-    // is not a colour to weigh against another - and Metal's validation
-    // refuses a pipeline that asks for one, so a preset left on is dropped
-    // here rather than failing the pipeline.
     if (isIntegerFormat(target.format))
         return blendStateFor(BlendMode::None);
 

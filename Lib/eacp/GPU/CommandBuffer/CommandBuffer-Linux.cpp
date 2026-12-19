@@ -24,7 +24,6 @@ struct CommandBuffer::Native
             context.discard(commands);
     }
 
-    // Publishes the recording as the one a CPU upload may record onto.
     void open(CommandContext* commandsToUse)
     {
         commands = commandsToUse;
@@ -33,14 +32,12 @@ struct CommandBuffer::Native
             context.setOpenRecording(commands);
     }
 
-    // Withdrawn before the submit, so an upload never gets an ended buffer.
     void close()
     {
         if (commands != nullptr && context.getOpenRecording() == commands)
             context.setOpenRecording(nullptr);
     }
 
-    // The pass's own pair of timestamps, as Frame::timePass writes them.
     void timePass(VulkanComputeEncoder& encoder, std::string_view label)
     {
         const auto pass = timer.beginPass(label, *device, commands->buffer);
@@ -64,9 +61,6 @@ struct CommandBuffer::Native
 
     bool canSubmit() const { return commands != nullptr && !committed; }
 
-    // Everything a submission needs recorded on it, in the order it needs it.
-    // The timeline value is kept, which is what scopes wait() and isComplete()
-    // to this submission rather than to the newest one on the queue.
     void endAndSubmit()
     {
         committed = true;
@@ -118,8 +112,6 @@ void CommandBuffer::fill(const BufferRange& range, std::uint8_t value)
 
     const auto offset = static_cast<VkDeviceSize>(range.offset);
 
-    // vkCmdFillBuffer takes a word, so both ends are on the four-byte grid the
-    // range's own contract already asks for.
     if (offset % 4 != 0)
         return;
 
@@ -151,16 +143,12 @@ void CommandBuffer::submit()
 
 void CommandBuffer::commit()
 {
-    // Waits, as Metal's commit does; submit() and commitAsync() are how a
-    // caller opts out.
     submit();
     wait();
 }
 
 Threads::Async<void> CommandBuffer::commitAsync()
 {
-    // The submission is the part that belongs to this thread; the completion
-    // handler below hops to the message thread on its own and asserts nothing.
     impl->device->assertOwningThread();
 
     auto promise = Threads::AsyncPromise<void> {};
@@ -171,9 +159,6 @@ Threads::Async<void> CommandBuffer::commitAsync()
         return promise.get();
     }
 
-    // The callback holds the promise's own shared state and nothing of this
-    // object, so a CommandBuffer destroyed while the poll is outstanding
-    // leaves nothing dangling.
     impl->endAndSubmit();
 
     impl->context.notifyWhenCompleted(impl->completionValue,
@@ -195,10 +180,6 @@ bool CommandBuffer::isComplete() const
     return impl->committed && impl->context.hasCompleted(impl->completionValue);
 }
 
-// The wait is scoped to this submission; the copy after it is not, the queue
-// being in order, so a readback recorded now still runs behind whatever was
-// submitted in between - the same deal the D3D12 backend gets, and for the
-// same reason.
 void CommandBuffer::read(const Buffer& buffer,
                          void* dst,
                          std::int64_t bytes,
