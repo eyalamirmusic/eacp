@@ -12,7 +12,7 @@
 
 namespace eacp::Strings
 {
-// Strips leading and trailing ASCII whitespace, as isAsciiSpace defines it.
+// Strips leading and trailing isAsciiSpace characters.
 std::string trim(std::string_view s);
 std::string_view trimmedView(std::string_view s);
 std::string_view trimmedView(std::string_view s, std::string_view characters);
@@ -51,15 +51,14 @@ bool equalsCaseInsensitive(std::string_view a, std::string_view b);
 bool startsWithCaseInsensitive(std::string_view text, std::string_view prefix);
 bool endsWithCaseInsensitive(std::string_view text, std::string_view suffix);
 
-// string_view::contains is C++23; an empty part is found in any text.
+// An empty part is found in any text.
 bool contains(std::string_view text, std::string_view part);
 
 // How many times part occurs in text, matches taken left to right without
 // overlapping, so "aaaa" holds "aa" twice. Zero for an empty part.
 int countOccurrences(std::string_view text, std::string_view part);
 
-// The bytes of text, as the Span binary APIs take: a view of text's storage,
-// so text must outlive it.
+// A view of text's storage: text must outlive it.
 Span<const std::uint8_t> asBytes(std::string_view text);
 
 // The pieces between each delimiter, empty ones included. With maximumParts
@@ -116,7 +115,7 @@ std::string percentDecode(std::string_view encoded);
 
 // Every UTF conversion below is strict and never fails: an overlong form, a
 // surrogate, a value past U+10FFFF or a truncated sequence becomes U+FFFD, one
-// per maximal subpart (Unicode's "best practice"), and the scan resumes after it.
+// per maximal subpart, and the scan resumes after it.
 constexpr auto replacementCharacter = char32_t {0xFFFD};
 
 bool isUtf8Continuation(char c);
@@ -144,13 +143,11 @@ char32_t decodeUtf16(std::u16string_view text, std::size_t& index);
 std::string toUtf8(std::u16string_view utf16);
 
 // UTF-8 to and from the platform's wide encoding: UTF-16 where wchar_t is 16
-// bits (Windows), UTF-32 where it is 32. Every Win32 -W call goes through these.
+// bits (Windows), UTF-32 where it is 32.
 std::wstring widen(std::string_view utf8);
 std::string narrow(std::wstring_view wide);
 
-// Number/bool → string. String-like and char inputs pass through unchanged so
-// callers can concatenate heterogeneous values without minding their types.
-// This is the single place the framework turns a value into text (see LOG).
+// Strings and chars pass through unchanged.
 std::string toString(const std::string& s);
 std::string toString(std::string_view s);
 std::string toString(const char* s);
@@ -180,16 +177,9 @@ std::string concat(const Args&... args)
 
 namespace Detail
 {
-// The floating half of tryParse, out of line because floating from_chars is
-// not available on every target eacp supports (Apple's libc++ has it only from
-// macOS 26). It reads through strtod/strtof under the C locale and holds them
-// to from_chars' grammar: an optional '-', no '+', no leading whitespace, no
-// hex, and the whole input consumed. A value too large for the type fails;
-// one too small rounds towards zero.
 bool parseFloating(std::string_view s, float& out);
 bool parseFloating(std::string_view s, double& out);
 
-// The integer half: std::from_chars, base 10, the whole input consumed.
 bool parseInteger(std::string_view s, char& out);
 bool parseInteger(std::string_view s, signed char& out);
 bool parseInteger(std::string_view s, unsigned char& out);
@@ -203,10 +193,8 @@ bool parseInteger(std::string_view s, long long& out);
 bool parseInteger(std::string_view s, unsigned long long& out);
 } // namespace Detail
 
-// string → number, the counterpart to toString. Integers go through from_chars
-// (Detail::parseInteger) and float/double through Detail::parseFloating, so
-// neither throws nor depends on the locale, and both reject trailing junk.
-// Returns nullopt unless the whole string is a valid T.
+// nullopt unless the whole string is a valid base-10 T: an optional '-', no
+// '+', whitespace or hex. Locale-independent; a float too small rounds to zero.
 template <typename T>
 std::optional<T> tryParse(std::string_view s)
 {

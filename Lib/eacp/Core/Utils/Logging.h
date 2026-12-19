@@ -11,34 +11,25 @@
 namespace eacp
 {
 
-// Writes a timestamped line to stdout (and, on Windows, to OutputDebugString
-// so it shows up in the debugger when stdout isn't captured). If setLogFile()
-// is active, the line is also appended there, flushed per write. Safe to call
-// from any thread. This is the sink; prefer LOG() below, which stringifies its
-// arguments first.
+// A timestamped line to stdout, the debugger on Windows and any setLogFile.
+// Any thread.
 void logMessage(std::string_view text);
 
-// Logs any mix of strings, numbers and bools — e.g. LOG("status ", code, "/",
-// total) — converting each argument via Strings::toString. Callers no longer
-// need std::to_string (or manual concatenation) at the call site.
+// LOG("status ", code, "/", total): each argument through Strings::toString.
 template <typename... Args>
 void LOG(const Args&... args)
 {
     logMessage(Strings::concat(args...));
 }
 
-// Logs a brace pattern - e.g. LOGF("hr = 0x{:08X}", code) - through
-// Strings::format, for the lines LOG's plain concatenation cannot spell:
-// widths, precision, hex.
+// LOGF("hr = 0x{:08X}", code): a pattern through Strings::format.
 template <typename... Args>
 void LOGF(std::string_view pattern, const Args&... args)
 {
     logMessage(Strings::format(pattern, args...));
 }
 
-// Routes future LOG() calls to also append to `path` (directory created on
-// demand). Pass an empty string to stop file logging. Useful when stdout
-// isn't reachable (CI, GUI-only sessions).
+// Also appends every later line to path, flushed per write; empty stops it.
 void setLogFile(std::string_view path);
 
 // The path setLogFile stored; empty when none.
@@ -46,9 +37,7 @@ std::string getLogFile();
 
 namespace Logging
 {
-// A flag one caller claims: claim() is true exactly once over the flag's life,
-// whichever threads race for it. Constant-initialised, so a function-local
-// `static constinit OnceFlag` costs no guard. LOG_ONCE is the usual way in.
+// claim() is true exactly once over the flag's life, from any thread.
 class OnceFlag
 {
 public:
@@ -66,8 +55,7 @@ private:
     std::atomic<bool> claimed {false};
 };
 
-// The same per key: claim(key) is true the first time that key is claimed,
-// from any thread, and false after. For a line logged once per distinct value.
+// claim(key) is true the first time that key is claimed, from any thread.
 class OnceSet
 {
 public:
@@ -86,9 +74,8 @@ private:
 
 } // namespace eacp
 
-// LOG(...) the first time this call site is reached, from any thread, and
-// never again in the process. The arguments are evaluated only then. Each
-// expansion is its own site, so a template has one per specialisation.
+// LOG(...) once per call site per process; the arguments are evaluated only
+// then. A template has one site per specialisation.
 #define LOG_ONCE(...)                                                               \
     do                                                                              \
     {                                                                               \

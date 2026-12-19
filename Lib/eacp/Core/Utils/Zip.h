@@ -3,10 +3,6 @@
 #include "Common.h"
 #include "FilePath.h"
 
-// Zip archives and raw deflate, over a vendored miniz (ThirdParty/miniz) that
-// nothing outside Zip.cpp sees. Archives are read from a file or from bytes
-// already in memory and written to either, and single blobs can be deflated
-// on their own for a cache entry or a wire format that carries no archive.
 namespace eacp::Zip
 {
 // An archive or an entry can outgrow an int, so count one with getSize().
@@ -32,10 +28,8 @@ struct Entry
     bool isDirectory = false;
 };
 
-// How far an extraction has got. Every entry counts, directories and skipped
-// ones included, and bytes are uncompressed sizes as the archive declares
-// them, so a run that keeps going past a bad entry still ends with both
-// counters at their totals.
+// Every entry counts, directories and skipped ones included; bytes are the
+// uncompressed sizes the archive declares.
 struct ExtractProgress
 {
     int entriesDone = 0;
@@ -47,16 +41,12 @@ struct ExtractProgress
 // Called as an extraction moves; return false to cancel it.
 using ExtractProgressFunc = std::function<bool(const ExtractProgress&)>;
 
-// Extraction inflates an entry this many bytes at a time and writes each
-// piece straight to disk, so memory stays bounded whatever the entry's size.
-// Progress is reported at most this many bytes apart.
+// The bytes inflated per write while extracting, and the most between two
+// progress calls.
 inline constexpr std::size_t extractChunkSize = std::size_t {1} << 20;
 
-// Reads an existing archive. Never throws: ask isValid(). A file is mapped
-// rather than copied, so the same hazard MemoryMappedFile documents applies -
-// read what something else may truncate through the Bytes constructor.
-//
-// Non-copyable (it owns the mapping or the bytes); move it.
+// Never throws: ask isValid(). A file is memory-mapped, so read one something
+// else may truncate through the Bytes constructor. Move-only.
 class Reader
 {
 public:
@@ -80,35 +70,17 @@ public:
     std::optional<Bytes> read(std::string_view name) const;
     std::optional<std::string> readText(std::string_view name) const;
 
-    // The entry `name` written to the file `target`, streamed in
-    // extractChunkSize pieces rather than inflated in memory, creating
-    // target's parent directories and replacing whatever file is there.
-    // False when there is no such entry, it is a directory, its data is
-    // corrupt, the file could not be written or onProgress cancelled; the
-    // incomplete file is then removed. onProgress, when given, is called
-    // once before the first byte, after every chunk and once at the end,
-    // with an entriesTotal of 1.
+    // Replaces target and creates its parents; on failure or a cancel the
+    // incomplete file is removed.
     bool extract(std::string_view name,
                  const FilePath& target,
                  const ExtractProgressFunc& onProgress = {}) const;
 
-    // Every entry under `directory`, creating it and any intermediate
-    // directories, each file streamed to disk as extract() does, so memory
-    // stays bounded however large the archive or its entries are. Names are
-    // read as UTF-8 with '\' taken as '/'. An entry whose name would land
-    // outside `directory` - an absolute path, or one climbing through ".." -
-    // is skipped rather than written, so an archive from an untrusted source
-    // cannot reach past it. A failed or skipped entry does not stop the rest.
-    // False when any entry could not be written or was skipped.
-    //
-    // onProgress, when given, is called once before the first entry, after
-    // every chunk written and after every entry, with counters that never
-    // go down; returning false stops at once and returns false. The entries
-    // already finished stay on disk; the one being written is removed.
+    // Skips, and returns false for, entries that would land outside directory;
+    // a cancel keeps finished entries and removes the one being written.
     bool extractAll(const FilePath& directory,
                     const ExtractProgressFunc& onProgress) const;
 
-    // extractAll() with no progress reporting.
     bool extractAll(const FilePath& directory) const;
 
 private:
@@ -116,10 +88,7 @@ private:
     Pimpl<Impl> impl;
 };
 
-// Builds an archive in memory. Add entries, then take the bytes with finish()
-// or put them on disk with writeTo(); either ends the writer.
-//
-// Non-copyable; move it.
+// Builds in memory; finish() or writeTo() ends the writer. Move-only.
 class Writer
 {
 public:
@@ -147,13 +116,9 @@ public:
                       std::string_view prefix = {},
                       Level level = Level::normal);
 
-    // The finished archive. Empty when nothing was added or the central
-    // directory could not be written; check errorMessage() to tell the two
-    // apart.
+    // Empty when nothing was added or writing failed: see errorMessage().
     Bytes finish();
 
-    // finish(), written with Files::writeFile. False when the archive could
-    // not be finalized or the file could not be written.
     bool writeTo(const FilePath& path);
 
 private:
@@ -161,13 +126,11 @@ private:
     Pimpl<Impl> impl;
 };
 
-// A single blob as a zlib stream (RFC 1950): what a cache entry or a custom
-// wire format wants when there is no archive to speak of.
+// A zlib stream (RFC 1950).
 Bytes compress(Span<const std::uint8_t> bytes, Level level = Level::normal);
 Bytes compress(std::string_view text, Level level = Level::normal);
 
-// A single blob as a gzip member (RFC 1952), what an HTTP upload or a .gz file
-// carries.
+// A gzip member (RFC 1952).
 Bytes gzip(Span<const std::uint8_t> bytes, Level level = Level::normal);
 Bytes gzip(std::string_view text, Level level = Level::normal);
 

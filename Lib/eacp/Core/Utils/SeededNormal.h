@@ -7,9 +7,7 @@
 
 namespace eacp
 {
-// Standard normal values from splitmix64 through Box-Muller: the same sequence
-// for a seed on every platform, where std::normal_distribution's output
-// differs between standard libraries, and fast enough for millions of values.
+// Standard normal values: the same sequence for a seed on every platform.
 class SeededNormal
 {
 public:

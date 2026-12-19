@@ -61,10 +61,7 @@ struct FdPipe
     UniqueFd writeEnd;
 };
 
-// Close-on-exec, so a child spawned meanwhile by another thread never inherits
-// either end; dup2 onto a child's stdio clears the flag on the copy. Both ends
-// are empty, with errno set, when the pipe could not be made. Apple has no
-// pipe2, so there the flag is set in a second call.
+// Both ends close-on-exec; both empty, with errno set, on failure.
 inline FdPipe openCloseOnExecPipe()
 {
     int ends[2] = {-1, -1};

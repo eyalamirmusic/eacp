@@ -18,8 +18,7 @@ constexpr auto sha256WordCount = 8;
 
 using Sha256Digest = std::array<std::uint8_t, sha256DigestSize>;
 
-// SHA-256 (FIPS 180-4) over bytes fed in any number of pieces. finish() pads
-// and returns the digest; the object is spent after it.
+// The object is spent after finish().
 class Sha256
 {
 public:

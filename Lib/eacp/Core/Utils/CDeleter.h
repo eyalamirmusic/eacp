@@ -4,8 +4,7 @@
 
 namespace eacp
 {
-// A stateless unique_ptr deleter over a C library's free function, so an owner
-// of a C object is one alias rather than a deleter struct of its own.
+// A stateless unique_ptr deleter calling a C library's free function.
 template <auto Free>
 struct CDeleter
 {

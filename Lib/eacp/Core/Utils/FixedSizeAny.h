@@ -14,9 +14,8 @@ struct InPlaceType
 template <typename T>
 inline constexpr auto inPlaceType = InPlaceType<T> {};
 
-// One value of any type that fits in Size bytes at Alignment, stored inline:
-// std::any without the heap, so a header can hold a member whose type it never
-// names. Neither copyable nor movable, since what it holds may be neither.
+// Any type that fits in Size bytes at Alignment, stored inline. Neither
+// copyable nor movable.
 template <std::size_t Size, std::size_t Alignment = alignof(std::max_align_t)>
 class FixedSizeAny
 {
@@ -86,8 +85,6 @@ private:
         void (*destroy)(void*) noexcept;
     };
 
-    // Writable, so no linker folds two types' entries into one address: the
-    // address is the type's identity, with no RTTI.
     template <typename T>
     struct Kind
     {

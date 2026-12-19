@@ -58,8 +58,6 @@ std::string formatIso8601(MS sinceUnixEpoch)
                            clock.subseconds().count());
 }
 
-// Kept in nanoseconds: a whole-millisecond start would let the deadline pass up
-// to a millisecond before the full timeout has.
 Deadline::Deadline(MS timeout)
     : endNanoseconds(nowNanoseconds() + timeout.count * nanosecondsPerMs)
 {

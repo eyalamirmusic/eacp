@@ -65,13 +65,6 @@ std::string asText(const Bytes& bytes)
     return {reinterpret_cast<const char*>(bytes.data()), bytes.getSize()};
 }
 
-// Every buffer here grows by appending a range of non-const std::uint8_t
-// pointers, and never by resize() or by inserting anything else: libc++'s
-// memcpy specialisation for the insert matches only when the source element
-// type is exactly the destination's, const included, and every other route
-// is a byte-at-a-time loop in a Debug build - seconds per GiB. So each
-// producer fills a Scratch and appends from it, and one that is handed a
-// const pointer copies through the Scratch first.
 using Scratch = std::vector<std::uint8_t>;
 
 void appendFrom(Bytes& bytes, Scratch& scratch, std::size_t count)
@@ -92,24 +85,17 @@ void appendVia(Bytes& bytes, Scratch& scratch, const void* data, std::size_t cou
 constexpr auto chunkLimit = std::size_t {1} << 30;
 constexpr auto scratchSize = std::size_t {1} << 20;
 
-// mz_stream counts in unsigned int, and the stream-shaped miniz calls refuse
-// anything past 4 GiB outright, so the deflate and inflate loops below feed
-// chunks that fit and collect their output through a scratch buffer.
 unsigned int chunkOf(std::size_t remaining)
 {
     return static_cast<unsigned int>(std::min(remaining, chunkLimit));
 }
 
-// Where an entry may land under an extraction root: a relative path that,
-// once normalized, never climbs above its start. Nullopt for anything else,
-// and for a name that normalizes to nothing.
+// Nullopt for a name that is absolute, climbs through "..", or is empty.
 std::optional<std::filesystem::path> relativeEntryPath(std::string_view name)
 {
     auto text = std::string {name};
     std::replace(text.begin(), text.end(), '\\', '/');
 
-    // Through FilePath, so the name is taken as UTF-8 on Windows too, where a
-    // std::filesystem::path built from a std::string reads the ANSI code page.
     const auto path = toStdPath(FilePath {text}).lexically_normal();
 
     if (path.empty() || path.has_root_name() || path.has_root_directory())
@@ -122,7 +108,6 @@ std::optional<std::filesystem::path> relativeEntryPath(std::string_view name)
     return path;
 }
 
-// How streaming one entry to disk ended.
 enum class Streamed
 {
     done,
@@ -130,9 +115,6 @@ enum class Streamed
     cancelled
 };
 
-// One extraction's running counters, the caller's callback and the single
-// chunk buffer every entry is inflated through. With no callback every report
-// goes on.
 struct Extraction
 {
     explicit Extraction(const ExtractProgressFunc& onProgressToUse)
@@ -233,11 +215,7 @@ struct Reader::Impl
         return out;
     }
 
-    // Inflates entry `index` into the file at `target` through the
-    // extraction's one chunk buffer, advancing bytesDone by each chunk and
-    // reporting it; a false report cancels. The entry's declared size is
-    // added to bytesDone however it ends, so the counters still reach their
-    // totals. A file left incomplete is removed.
+    // Adds the entry's declared size to bytesDone however it ends.
     Streamed streamTo(int index,
                       const Entry& entry,
                       const std::filesystem::path& target,
