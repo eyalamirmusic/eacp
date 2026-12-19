@@ -22,7 +22,6 @@ struct GpuTimestamps::Native
         bool submitted = false;
     };
 
-    // Deferred: this is built by Device, which is not yet itself when that runs.
     void ensureCreated(GPU::Device& owner)
     {
         if (tried)
@@ -36,7 +35,7 @@ struct GpuTimestamps::Native
             return;
 
         device = context.getDevice();
-        period = getVulkanShared().getTimestampPeriod();
+        nanosecondsPerTick = getVulkanShared().getTimestampPeriod();
 
         VkQueryPoolCreateInfo info = {};
         info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
@@ -47,7 +46,7 @@ struct GpuTimestamps::Native
             if (vkCreateQueryPool(device, &info, nullptr, &slot.pool) != VK_SUCCESS)
                 return;
 
-        supported = period > 0.f;
+        supported = nanosecondsPerTick > 0.f;
     }
 
     ~Native()
@@ -64,8 +63,7 @@ struct GpuTimestamps::Native
 
     VkDevice device = VK_NULL_HANDLE;
 
-    // Nanoseconds per tick.
-    float period = 0.f;
+    float nanosecondsPerTick = 0.f;
 
     bool supported = false;
     bool tried = false;
@@ -101,8 +99,6 @@ void GpuTimestamps::beginRecording(int slot, void* nativeCommandBuffer)
 
     auto& entry = impl->slots[slot];
 
-    // Recorded rather than host-side, vkResetQueryPool being outside the floor.
-    // The whole pool, because resolveSlot reads it all.
     vkCmdResetQueryPool(commandBuffer,
                         entry.pool,
                         0,
@@ -164,8 +160,6 @@ double GpuTimestamps::resolveSlot(int slot, int passCount, PassActivity* activit
     if (!impl->supported || entry.pool == VK_NULL_HANDLE)
         return 0.0;
 
-    // Without the availability bit, one query the frame never wrote fails the
-    // whole call. No WAIT bit: the submission is known to have completed.
     struct QueryResult
     {
         std::uint64_t value = 0;
@@ -195,12 +189,11 @@ double GpuTimestamps::resolveSlot(int slot, int passCount, PassActivity* activit
 
     const auto toMilliseconds = [this](std::uint64_t start, std::uint64_t end)
     {
-        // An unwritten query reads as zero, a disjoint one backwards.
         if (end <= start)
             return 0.0;
 
-        return static_cast<double>(end - start) * static_cast<double>(impl->period)
-               / 1'000'000.0;
+        return static_cast<double>(end - start)
+               * static_cast<double>(impl->nanosecondsPerTick) / 1'000'000.0;
     };
 
     const auto frameStart = tick(vulkanFrameStartQuery);
@@ -216,9 +209,9 @@ double GpuTimestamps::resolveSlot(int slot, int passCount, PassActivity* activit
                                toMilliseconds(frameStart, end));
     }
 
-    // Absolute ticks, read once the submission completed, so both being zero
-    // cannot mean a quick frame - only that the device never wrote them.
-    if (frameStart == 0 && frameEnd == 0)
+    const auto deviceNeverWroteTimestamps = frameStart == 0 && frameEnd == 0;
+
+    if (deviceNeverWroteTimestamps)
         impl->supported = false;
 
     return toMilliseconds(frameStart, frameEnd);

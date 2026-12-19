@@ -10,8 +10,6 @@ int CommandTimer::beginPass(std::string_view label,
     if (label.empty() || passCount >= GpuTimestamps::maxTimedPasses)
         return -1;
 
-    // The first labelled pass builds the resources, so a command buffer nobody
-    // asked to time creates none.
     if (!timestamps.has_value())
     {
         timestamps.emplace();

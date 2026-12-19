@@ -2,12 +2,8 @@
 
 #import <Metal/Metal.h>
 
-// Where a timed pass's samples sit in a Metal counter sample buffer: four to a
-// pass, one per stage boundary of a render pass. A compute encoder has only its
-// own start and end, so it takes the first and last of its four and leaves the
-// two between unwritten - which the resolve tells apart by their being outside
-// the pass's own start and end.
-
+// Four samples a pass in a Metal counter sample buffer; a compute pass writes
+// only the first and last.
 namespace eacp::GPU::PassSamples
 {
 constexpr int perPass = 4;
