@@ -5,8 +5,7 @@
 namespace eacp::Graphics
 {
 
-// A process-owned global/system hotkey. Construct one and keep it alive for as
-// long as the key should be registered. Callbacks fire on the main thread.
+// Registered for as long as it lives. Callbacks fire on the main thread.
 class GlobalHotKey
 {
 public:

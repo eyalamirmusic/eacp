@@ -12,8 +12,7 @@ bool isXboxDriver(const std::string& driver)
     return driver == "xpad" || driver == "xpadneo";
 }
 
-// Where the value sits against the middle of the range: -1 left or up, 1 right
-// or down, as gamepad.rst has it for ABS_HAT0X/Y.
+// -1 left or up, 1 right or down.
 int hatDirection(int value, EvdevAxisRange range)
 {
     const auto twiceFromCentre =
@@ -25,8 +24,7 @@ int hatDirection(int value, EvdevAxisRange range)
     return twiceFromCentre > 0 ? 1 : 0;
 }
 
-// Where the value sits along the range, 0 at the minimum and 1 at the maximum,
-// or nothing when the range has no width.
+// False when the range has no width.
 bool unitValue(int value, EvdevAxisRange range, double& unit)
 {
     const auto width = (double) range.maximum - (double) range.minimum;
@@ -107,8 +105,8 @@ EvdevGamepad::EvdevGamepad(const EvdevDeviceInfo& info)
             axisRoles[code] = role;
     };
 
-    // The first of the candidates the device has.
-    const auto pick = [&](std::initializer_list<int> candidates, AxisRole role)
+    const auto pickFirstPresent =
+        [&](std::initializer_list<int> candidates, AxisRole role)
     {
         for (auto code: candidates)
         {
@@ -144,11 +142,13 @@ EvdevGamepad::EvdevGamepad(const EvdevDeviceInfo& info)
     const auto leftZ = zIsRightStick ? -1 : ABS_Z;
     const auto rightZ = zIsRightStick ? -1 : ABS_RZ;
 
-    digitalLeftTrigger = !pick({leftZ, ABS_BRAKE, ABS_HAT2Y}, AxisRole::LeftTrigger)
-                         && info.keys.test(BTN_TL2);
+    digitalLeftTrigger =
+        !pickFirstPresent({leftZ, ABS_BRAKE, ABS_HAT2Y}, AxisRole::LeftTrigger)
+        && info.keys.test(BTN_TL2);
 
-    digitalRightTrigger = !pick({rightZ, ABS_GAS, ABS_HAT2X}, AxisRole::RightTrigger)
-                          && info.keys.test(BTN_TR2);
+    digitalRightTrigger =
+        !pickFirstPresent({rightZ, ABS_GAS, ABS_HAT2X}, AxisRole::RightTrigger)
+        && info.keys.test(BTN_TR2);
 }
 
 GamepadButton EvdevGamepad::buttonFor(uint16_t code) const

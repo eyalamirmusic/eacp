@@ -5,20 +5,13 @@
 
 #include <memory>
 
-// The menu bar of a Linux window. No window system there has a menu protocol,
-// so the bar is drawn in the window, over its top, with the content laid out
-// below it. eacp-graphics has no text on Linux, so it lays the bar out, routes
-// input to it and binds its shortcuts, and eacp-ui draws it: it registers a
-// presenter factory here (UI/Widgets/MenuBarPresenter-Linux.cpp). An app that
-// links no eacp-ui gets the shortcuts and no bar.
+// See Docs/Linux.md, "Menu bar".
 
 namespace eacp::Graphics
 {
 class LinuxWindowNative;
 struct LinuxWindowSurface;
 
-// What draws one window's bar. Its view is a root of its own, bound to the
-// window beside the content view.
 class LinuxMenuBarPresenter
 {
 public:
@@ -26,31 +19,26 @@ public:
 
     virtual View& getView() = 0;
 
-    // Points the bar takes off the top of the window.
+    // In points.
     virtual float getHeight() const = 0;
 
-    // Places the view in a window this big: the bar along the top, or while
-    // a menu is open as much of the window as the menu draws in.
     virtual void layout(Rect windowBounds) = 0;
 
     virtual bool isMenuOpen() const = 0;
     virtual void dismissMenu() = 0;
 
-    // A key the window got. While a menu is open the menu takes every key
-    // and this is true; otherwise false, and the key goes on.
+    // True while a menu is open, which takes every key.
     virtual bool keyPressed(const KeyEvent& event) = 0;
 };
 
-// `layoutChanged` is the presenter's to call when a menu opens or closes, so
-// the window lays the view out again and routes the pointer to match.
+// The presenter calls `layoutChanged` when a menu opens or closes.
 using LinuxMenuBarPresenterFactory =
     std::function<std::unique_ptr<LinuxMenuBarPresenter>(const MenuBar& bar,
                                                          Callback layoutChanged)>;
 
 void setLinuxMenuBarPresenterFactory(LinuxMenuBarPresenterFactory factory);
 
-// One window's installed bar: the shortcuts, and the presenter where there is
-// one. Owned by the window's LinuxWindowState.
+// Owned by the window's LinuxWindowState.
 class LinuxWindowMenuBar final : WindowInputListener
 {
 public:
@@ -62,8 +50,7 @@ public:
 
     float getHeight() const;
 
-    // Takes the window's routing over: the bar's view, its layout and the key
-    // filter. Done once the bar it replaces is gone.
+    // After the bar it replaces is gone.
     void attach();
 
 private:

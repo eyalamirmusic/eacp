@@ -21,7 +21,6 @@ static const wchar_t* TRAY_WINDOW_CLASS_NAME =
     TRAY_WINDOW_CLASS_NAME_STORAGE.c_str();
 static bool trayWindowClassRegistered = false;
 
-// The notification-area callback message and the icon's per-window id.
 constexpr UINT WM_EACP_TRAY = WM_APP + 0x10;
 constexpr UINT TRAY_ICON_ID = 1;
 
@@ -32,11 +31,9 @@ struct TrayIcon::Native
         if (eacp::Apps::getAppEnvironment().headless)
             return;
 
-        // So the popup menu drawn by TrackPopupMenu follows the system theme.
         ensureDarkModeAppInitialised();
 
-        // Set before the window exists: a WM_NCCREATE-time TaskbarCreated check
-        // would otherwise read a zero id.
+        // Before the window exists.
         taskbarCreatedMessage = RegisterWindowMessageW(L"TaskbarCreated");
         registerWindowClass();
         createMessageWindow();
@@ -72,9 +69,6 @@ struct TrayIcon::Native
         trayWindowClassRegistered = RegisterClassExW(&wc) != 0;
     }
 
-    // A normal (but never shown) window. Unlike a message-only window it can be
-    // made foreground, which TrackPopupMenu needs so the menu dismisses
-    // correctly.
     void createMessageWindow()
     {
         messageWindow =
@@ -199,7 +193,6 @@ struct TrayIcon::Native
                                   messageWindow,
                                   nullptr);
 
-        // Documented workaround so the menu dismisses on the next click.
         PostMessageW(messageWindow, WM_NULL, 0, 0);
 
         if (cmd != 0)
@@ -245,7 +238,6 @@ struct TrayIcon::Native
 
         if (msg == self->taskbarCreatedMessage)
         {
-            // Explorer restarted and dropped every tray icon; re-add ours.
             Shell_NotifyIconW(NIM_ADD, &self->nid);
             return 0;
         }
@@ -275,8 +267,6 @@ struct TrayIcon::Native
             return 0;
         }
 
-        // Refresh the cached menu theme so an open-after-switch picks up a
-        // live light/dark change.
         if (msg == WM_SETTINGCHANGE && isThemeChangeMessage(lParam))
             refreshMenuTheme();
 
@@ -316,7 +306,6 @@ void TrayIcon::setOnClick(Callback callback)
     impl->setOnClick(std::move(callback));
 }
 
-// Template rendering is a macOS menu-bar concept; nothing to do here.
 void TrayIcon::setTemplateRendering(bool) {}
 
 } // namespace eacp::Graphics

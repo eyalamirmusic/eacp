@@ -15,7 +15,6 @@ bool webHasGamepadApi()
     return emscripten_sample_gamepad_data() == EMSCRIPTEN_RESULT_SUCCESS;
 }
 
-// One index of navigator.getGamepads(), as the last poll saw it.
 struct WebGamepadSlot
 {
     int id = -1;
@@ -24,10 +23,6 @@ struct WebGamepadSlot
     bool isConnected() const { return id >= 0; }
 };
 
-// The Gamepad API is poll-only and the page has one thread, so each frame
-// reads every pad and pushes its whole state, while the window is key; the
-// queue keeps only the changes. A pad shows up once it has been touched since
-// the page loaded, which is when the browser first lists it.
 struct WebGameInputBackend final : GameInputBackend
 {
     WebGameInputBackend(GameInputQueue& queueToUse,
