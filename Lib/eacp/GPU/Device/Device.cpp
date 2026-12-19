@@ -12,11 +12,6 @@
 #include <typeindex>
 #include <unordered_map>
 
-// Portable Device members. The platform backends (Device-macOS.mm /
-// Device-Windows.cpp) own construction and the native handles; anything that
-// only builds on the public API lives here so it compiles once for every
-// platform.
-
 namespace eacp::GPU
 {
 bool Device::rayQueryFallbackRequested()
@@ -41,15 +36,6 @@ bool Device::isRayQueryFallbackForced() const
     return rayQueryFallbackForced;
 }
 
-// The thread rule the class comment states, checked in one place for all three
-// backends. Out of line rather than inline so that <cassert> and the
-// main-thread query stay out of a header most of the module includes.
-//
-// The whole body is behind NDEBUG rather than only the assert, because the
-// question itself is not free: for Device::shared() it is Threads::isMainThread,
-// which is an out-of-line [NSThread isMainThread] on Apple, and this sits on
-// every buffer creation, read, update and submission. A release build is left
-// with an empty function.
 void Device::assertOwningThread() const
 {
 #ifndef NDEBUG
@@ -143,9 +129,6 @@ Sampler Device::makeSampler(const SamplerDescriptor& descriptor)
     return sampler;
 }
 
-// Recursive because a perDevice object's constructor may ask for another, and
-// a Vector rather than a map so they go newest first, as statics do: one made
-// inside another's constructor is still there for its destructor.
 struct Device::PerDeviceObjects
 {
     struct Entry
@@ -267,19 +250,15 @@ Texture Device::makeTexture(const Graphics::Image& image)
 
 void Device::beginFrame()
 {
-    // Every Frame on every backend starts here, which makes this the one place
-    // that covers the render and compute passes a Frame goes on to open.
     assertOwningThread();
 
-    // A nested frame's passes belong to the frame it is nested in.
-    if (openFrames > 1)
+    const auto isNestedFrame = openFrames > 1;
+
+    if (isNestedFrame)
         return;
 
     ++frameCount;
 
-    // The timer takes its slot from the counter, the same way StreamingBuffers
-    // takes its pool from it - one advance, driven by whoever built the Frame,
-    // and nothing for either of them to be told separately.
     timer.beginFrame(frameCount, *this);
 }
 
