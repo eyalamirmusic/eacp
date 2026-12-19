@@ -1,31 +1,12 @@
 #include "RayQueryFallbackLayout.h"
 #include "ShaderValue.h"
 
-// The compute fallback of an inline ray query (RayQuery.h): every RayQuery
-// statement becomes a walk, recorded in the graph's own statements, of the
-// records RayQueryFallbackLayout.h describes, read from the storage buffer the
-// acceleration structure's slot becomes. The walk is two nested loops over one
-// node index each - the top level, then the bottom level of an instance whose
-// mask the ray shares - following each node's first child when the ray meets
-// its box and its escape link otherwise, so it needs no stack and no private
-// array, and fits WebGPU's limits as any kernel does.
-//
-// What the query's committed and candidate fields read become variables the
-// walk assigns, so every node that read them reads those instead; the
-// candidate block is spliced into the walk where a non-opaque triangle is met,
-// and its commit sets a flag the walk acts on. Triangles are tested in their
-// instance's object space with Moller-Trumbore, a positive determinant being a
-// triangle counter-clockwise from the ray's origin, eacp's front face.
-
 namespace eacp::GPU
 {
 namespace
 {
 constexpr auto smallestComponent = 1.0e-20f;
 
-// How far a box's far slab is pushed out, relative to its distance, so
-// rounding in the slab test never rejects a box the ray touches at its edge:
-// 2 * gamma(3) in Ize's robust traversal, rounded up.
 constexpr auto farSlabSlack = 4.0e-7f;
 
 template <typename Handle>
@@ -126,7 +107,6 @@ private:
         return statements;
     }
 
-    // Control flow on the graph directly, as ShaderBuilder records it.
     template <typename Body>
     void ifThen(const Bool& condition, Body&& body)
     {
@@ -509,7 +489,6 @@ private:
         loop(searching(node), step);
     }
 
-    // The fields a query's nodes read, made reads of the walk's variables.
     void readFieldsFrom(int query,
                         const Committed& committed,
                         const Committed& candidate)
@@ -578,7 +557,6 @@ private:
         }
     }
 
-    // The candidate block's statements, run where the walk stands.
     void spliceBlock(int block)
     {
         auto statements = graph.blocks[block].statements;

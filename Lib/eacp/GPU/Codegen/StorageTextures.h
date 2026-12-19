@@ -4,23 +4,6 @@
 
 #include <type_traits>
 
-// WGSL's storage textures: texture_storage_2d, texture_storage_2d_array and
-// texture_storage_3d in a format and an access mode, read with textureLoad and
-// written with textureStore. The format is part of the type, as in WGSL: it
-// decides what a load gives and a store takes - a Float4, a UInt4 or an Int4,
-// four components whatever the format holds - and what each dialect declares.
-//
-//     Uniform<StorageTexture2D<TextureFormat::R32Float, StorageAccess::ReadWrite>>
-//         heights;
-//
-//     auto p = int2(toInt(threadPosition().x), toInt(threadPosition().y));
-//     write(heights, p, load(heights, p) * 0.5f);
-//
-// Write and ReadWrite bind through ComputePass::setOutputTexture (a texture
-// created with computeWrite); Read through setInputTexture, in a kernel or a
-// fragment shader. See "Storage textures" in Lib/eacp/GPU/README.md for the
-// capability each access needs.
-
 namespace eacp::GPU
 {
 enum class StorageAccess
@@ -55,7 +38,6 @@ constexpr bool canStore(StorageAccess access)
     return access != StorageAccess::Read;
 }
 
-// What a storage slot is, as the member walk hands it over.
 struct StorageTextureLayout
 {
     TextureKind kind = TextureKind::Texture2D;
@@ -116,9 +98,7 @@ inline void storeStorageTexel(const TextureHandle& texture,
 }
 } // namespace detail
 
-// textureLoad on a Read or ReadWrite storage texture. A one-, two- or
-// three-channel format fills the rest as (0, 0, 1). An address outside the
-// texture is the caller's bug, as for load() on a sampled kind.
+// Missing channels read as (0, 0, 1); coordinates must be in bounds.
 template <TextureFormat Format, StorageAccess Access>
     requires(canLoad(Access))
 StorageTexelOf<Format> load(const StorageTexture2D<Format, Access>& texture,
