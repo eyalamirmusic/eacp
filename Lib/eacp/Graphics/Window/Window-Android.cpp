@@ -10,6 +10,7 @@
 #include <eacp/Core/Android/Jni.h>
 #include <eacp/Core/Android/Permissions-Android.h>
 #include <eacp/Core/App/App.h>
+#include <eacp/Core/App/AppEvents.h>
 #include <eacp/Core/App/ScreenAwake-Android.h>
 #include <eacp/Core/Threads/EventLoop-Android.h>
 #include <eacp/Core/Threads/Timer.h>

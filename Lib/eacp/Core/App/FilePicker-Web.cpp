@@ -1,4 +1,4 @@
-#include "App.h"
+#include "FilePicker.h"
 
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/FilePath.h>
@@ -80,6 +80,21 @@ void chooseSaveFileAsync(const FileSaveOptions& options, FileChosenCallback onCh
 void chooseDirectoryAsync(const FilePickerOptions&, FileChosenCallback onChosen)
 {
     Detail::runChooserLater([] { return chooseDirectory(); }, std::move(onChosen));
+}
+
+Vector<std::string> chooseFiles(const FilePickerOptions&)
+{
+    return {};
+}
+
+std::optional<std::string> chooseSaveFile(const FileSaveOptions&)
+{
+    return std::nullopt;
+}
+
+std::optional<std::string> chooseDirectory()
+{
+    return std::nullopt;
 }
 } // namespace eacp::Apps
 

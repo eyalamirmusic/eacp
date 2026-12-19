@@ -1,6 +1,7 @@
 #include "EventLoop.h"
 #include "EventLoop-macOS.h"
 #include "../App/App.h"
+#include "../App/AppEvents.h"
 #include "../ObjC/ObjC.h"
 #include "../ObjC/RuntimeClass.h"
 #include "../Utils/Environment.h"

@@ -1,4 +1,5 @@
 #include <eacp/Core/App/App.h>
+#include <eacp/Core/App/FilePicker.h>
 #include <eacp/Core/Utils/FilePath.h>
 #include <eacp/Core/Utils/Files.h>
 #include <eacp/Graphics/Graphics.h>

@@ -4,7 +4,7 @@
 
 #include "Common.h"
 
-#include <eacp/Core/App/App.h>
+#include <eacp/Core/App/AppShell.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/FilesPlatform.h>
 
