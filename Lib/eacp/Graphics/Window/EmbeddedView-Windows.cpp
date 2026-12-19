@@ -46,10 +46,9 @@ struct EmbeddedView::Native
 
     void createChildWindow(HWND parent, const Rect& initialBounds)
     {
-        // The parent's DPI, not our own: there is no window of ours to ask yet.
-        auto dpi = parent ? GetDpiForWindow(parent) : GetDpiForSystem();
-        auto pixels =
-            detail::toPhysicalPixels(initialBounds, static_cast<float>(dpi) / 96.f);
+        auto parentDpi = parent ? GetDpiForWindow(parent) : GetDpiForSystem();
+        auto pixels = detail::toPhysicalPixels(initialBounds,
+                                               static_cast<float>(parentDpi) / 96.f);
 
         DWORD style = WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN;
 
@@ -84,20 +83,13 @@ struct EmbeddedView::Native
                      SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER);
     }
 
-    void stopFollowingHost()
-    {
-        // Nothing to undo. A child window is moved and sized by whoever calls
-        // SetWindowPos on it and by nobody else, so unlike AppKit's
-        // autoresizing there is no second party here to switch off.
-    }
+    void stopFollowingHost() {}
 
     void setVisible(bool shouldBeVisible)
     {
         if (!host.hwnd)
             return;
 
-        // SW_SHOWNA, not SW_SHOW: bringing the surface back must not take the
-        // focus off whatever in the host's window had it.
         ShowWindow(host.hwnd, shouldBeVisible ? SW_SHOWNA : SW_HIDE);
     }
 
@@ -174,8 +166,6 @@ void EmbeddedView::setVisible(bool shouldBeVisible)
 void EmbeddedView::setPixelsPerPoint(float pixelsPerPoint)
 {
     impl->host.setDpiScaleOverride(pixelsPerPoint);
-
-    // The frame was measured against the answer that has just changed.
     impl->setBounds(bounds);
 }
 
