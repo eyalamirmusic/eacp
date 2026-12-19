@@ -109,9 +109,6 @@ bool isLogicalOp(std::string_view op)
 }
 } // namespace
 
-// One apply's walk of the shader expression its body recorded, from the value
-// it returned down to its operands. A node lowers to a tensor of the graph, or
-// to a scalar still waiting for the dtype of whatever op consumes it.
 class Graph::ElementwiseLowering
 {
 public:
@@ -277,8 +274,6 @@ private:
         return refuse("Call '" + expr.text + "' has no MIL lowering");
     }
 
-    // Core ML's parser requires the epsilon coremltools documents as optional;
-    // these are coremltools' defaults.
     static std::optional<float> requiredEpsilon(std::string_view call)
     {
         if (call == "log")

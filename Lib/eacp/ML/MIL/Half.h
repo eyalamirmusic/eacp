@@ -6,8 +6,7 @@
 
 namespace eacp::ML
 {
-// IEEE binary16 bits, rounded to nearest even: the form every fp16 tensor
-// takes in the weight blob and every fp16 scalar takes inline.
+// Rounds to nearest even.
 std::uint16_t floatToHalf(float value);
 float halfToFloat(std::uint16_t bits);
 

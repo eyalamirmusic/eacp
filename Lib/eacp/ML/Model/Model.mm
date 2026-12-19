@@ -399,10 +399,6 @@ void touchStamp(const FilePath& stamp)
     close(descriptor);
 }
 
-// The compiled models a live Model of this process holds, counted, so a
-// compile never evicts one. Eviction checks it and renames under the lock a
-// load pins under, so a load either pins first or finds the entry gone and
-// compiles it again.
 class PinnedModels
 {
 public:
@@ -439,9 +435,6 @@ private:
     EA::MapVector<std::string, int> counts;
 };
 
-// One load's hold on its cache entry: pinned for as long as the model lives,
-// its stamp touched on the load and again every few minutes of predictions,
-// so another process's compile sees it in use.
 class CacheUse
 {
 public:
@@ -513,8 +506,7 @@ std::uint64_t bytesUnder(const FilePath& directory)
     return total;
 }
 
-// The stamp's time when there is one, else the directory's, which is when it
-// was compiled. Unreadable counts as now, so it is never evicted.
+// Now when neither is readable.
 FileClock::time_point lastUseOf(const FilePath& compiled, const FilePath& stamp)
 {
     for (const auto& path: {stamp, compiled})
@@ -549,8 +541,6 @@ Vector<CachedModel> cachedModelsIn(const FilePath& directory)
     return models;
 }
 
-// Renamed aside before it is removed, so two processes evicting at once
-// cannot both delete it and a crash leaves only a .trash the sweep takes.
 bool evict(const FilePath& directory, const CachedModel& model)
 {
     auto stamp = stampPathFor(directory, model.key);
@@ -635,10 +625,6 @@ NSURL* compileModel(const FilePath& package, std::string& error)
 }
 #pragma clang diagnostic pop
 
-// Core ML compiles into a temporary directory of its own, possibly on another
-// volume, so the result is moved beside the target first and only then
-// renamed onto it, the one step that must be atomic. RENAME_EXCL makes a
-// second installer fail rather than replace the winner's copy.
 Compiled install(NSURL* compiled, const FilePath& target)
 {
     auto staged = FilePath {target.str() + "." + uniqueSuffix() + ".tmp"};
@@ -884,9 +870,6 @@ LoadOutcome loadCompiled(const FilePath& compiled, bool cacheHit, ComputeUnits u
     return {Result::success(), loaded};
 }
 
-// Core ML reports a damaged compiled model with the same generic error as any
-// other load failure, so a hit is only taken for damaged, unpublished and
-// recompiled once a second load of it has failed as well.
 LoadOutcome loadHit(const Source& source,
                     const CacheEntry& entry,
                     ComputeUnits units)
@@ -986,8 +969,6 @@ ComputePlan::Device toDevice(id<MLComputeDeviceProtocol> device)
     return ComputePlan::Device::unknown;
 }
 
-// The plan names an op by the opset that introduced its current form,
-// "ios17.linear"; the graph named it "linear".
 std::string withoutOpsetPrefix(const std::string& name)
 {
     auto dot = name.rfind('.');
