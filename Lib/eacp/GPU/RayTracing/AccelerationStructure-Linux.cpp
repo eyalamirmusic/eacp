@@ -10,13 +10,6 @@
 #include <algorithm>
 #include <cstring>
 
-// VK_KHR_acceleration_structure, built on the device (never on the host). Each
-// structure owns its scratch, sized for the larger of a build and a refit.
-// A top-level build reads its instances from the recording's upload arena, by
-// address: the bytes are written as the build is recorded and live until that
-// recording completes, so a frame still in flight never sees them change and no
-// ring of instance buffers is needed.
-
 namespace eacp::GPU
 {
 namespace
@@ -161,10 +154,6 @@ VkAccelerationStructureGeometryKHR describeInstances(VkDeviceAddress instances)
     return geometry;
 }
 
-// No facing flag: Vulkan makes front a triangle that is clockwise seen from
-// the ray's origin in a left-handed space ("Ray Face Culling"), which is
-// counter-clockwise in eacp's right-handed object space - eacp's convention.
-// VK_GEOMETRY_INSTANCE_TRIANGLE_FLIP_FACING_BIT_KHR would invert it.
 VkAccelerationStructureInstanceKHR
     toVulkanInstance(const AccelerationStructureInstance& instance)
 {

@@ -12,31 +12,6 @@
 #include <cstring>
 #include <optional>
 
-// Windows/D3D12 backend: DXR 1.1 acceleration structures, traced by inline
-// RayQuery objects (Shader Model 6.5) rather than a ray-tracing pipeline.
-//
-// A structure owns only its result buffer, a default-heap resource created in
-// RAYTRACING_ACCELERATION_STRUCTURE (a state it never leaves), sized at
-// construction from the prebuild info - for a top level, at its capacity, so
-// every later build of fewer instances fits. Scratch memory is not owned: each
-// build takes a default buffer of the size its prebuild info asks from the
-// context's pool and hands it back at once, which keeps it until the
-// recording's fence passes. Two builds in one recording therefore never share
-// scratch, and a structure costs no memory between builds.
-//
-// A top level's instance descriptors are written into the recording's upload
-// arena and built from in place: a copy per recording, released with it, so a
-// build never overwrites the bytes a frame still in flight reads.
-//
-// A build is bracketed by two UAV barriers. The one before orders it after
-// whatever earlier work in the recording wrote, or traced, what it reads and
-// writes; the one after makes the result visible to the next build (a bottom
-// level before the top level that places it) and to every later pass's ray
-// query - and then by a dispatch of an empty kernel, which NVIDIA's driver needs
-// before a draw sees the build (see dispatchEmptyKernel). Vertex and index
-// buffers move to NON_PIXEL_SHADER_RESOURCE, the state a build reads its
-// inputs in.
-
 namespace eacp::GPU
 {
 namespace
@@ -221,15 +196,6 @@ void uavBarrier(ID3D12GraphicsCommandList* list)
     list->ResourceBarrier(1, &barrier);
 }
 
-// What makes a build finish before a draw on NVIDIA's driver. A pixel shader
-// tracing a structure built earlier on the same list, after the UAV barrier
-// (legacy or enhanced, global or on the structure), found it empty on an RTX
-// 5070 Ti - while a dispatch in between, of any kernel, or the list ending
-// there, made it whole, and WARP traced it either way. So every build is
-// followed by a one-thread dispatch of a kernel that does nothing. No pass is
-// open, and every pass binds its own root signature and pipeline, so the
-// state it leaves is overwritten before anything reads it.
-// RayQueryD3D12/aPixelShaderTracesTheFrameBuiltScene pins it.
 void dispatchEmptyKernel(ID3D12GraphicsCommandList& list)
 {
     auto& shared = getD3D12Shared();
@@ -336,12 +302,6 @@ bool recordStructureBuild(
     return true;
 }
 
-// Object to world, from eacp's column-major Mat4 into DXR's row-major 3x4.
-// DXR's default winding is the one that makes eacp's convention hold - a
-// triangle counter-clockwise in right-handed object space, seen from the ray
-// origin, is front - so no TRIANGLE_FRONT_COUNTERCLOCKWISE flag: DXR counts
-// clockwise in its left-handed view, and that flag reverses the answer
-// (RayQueryD3D12/closestHitsReportWhatTheyHit checks both sides).
 void writeInstance(D3D12_RAYTRACING_INSTANCE_DESC& desc,
                    const AccelerationStructureInstance& instance)
 {
@@ -356,14 +316,7 @@ void writeInstance(D3D12_RAYTRACING_INSTANCE_DESC& desc,
     desc.AccelerationStructure = instance.geometry->gpuAddress();
 }
 
-// A top level is never built over zero instances: the WARP of the x64
-// windows-2025 runners crashed on one with an integer divide fault
-// (RayQueryDevice/anEmptySceneMissesEveryRay), and an instance of a null
-// bottom level in its place made WARP read address zero. An empty top level
-// holds instead one instance of mask zero, which no ray's mask shares, of a
-// one-triangle bottom level kept in the same buffer, after the top level: a
-// scene of the shape every driver already traces. Every build, refits
-// included, describes the same count, as a refit needs.
+// An empty top level holds one masked-out instance of a one-triangle stand-in.
 int describedInstanceCount(int instanceCount)
 {
     return std::max(instanceCount, 1);

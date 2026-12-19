@@ -5,9 +5,6 @@
 
 #include <algorithm>
 
-// The members every backend answers the same way, on top of the per-backend
-// constructors and native handles.
-
 namespace eacp::GPU
 {
 namespace

@@ -2,22 +2,8 @@
 
 #include "../Codegen/ComputeProgram.h"
 
-// The kernels that build the compute fallback's acceleration structures on the
-// GPU (ComputeAccelerationStructure.h): a linear BVH after Karras, "Maximizing
-// Parallelism in the Construction of BVHs, Octrees, and k-d Trees" (2012). The
-// leaves' boxes are written first - a bottom level's from its triangles, a
-// top level's from its instances - then their centres' Morton codes are
-// sorted (a bitonic sort, keys and leaf indices together, so equal keys order
-// by leaf), each inner node finds its children from the sorted keys alone,
-// and the boxes climb from the leaves with atomic min and max on
-// order-preserving integer encodings of the floats: a thread stops climbing
-// at the first node its box changes nothing in, since whoever made that node
-// cover it climbs on. Last, every node is written as the two records
-// RayQueryFallbackLayout.h describes, its escape link found by walking up.
-//
-// A refit keeps the sort and the hierarchy and redoes only the boxes. Every
-// kernel fits WebGPU's defaults: five storage buffers at most, the stock
-// 64-thread group, no workgroup memory.
+// A linear BVH after Karras 2012; see "The compute fallback" in
+// Lib/eacp/GPU/README.md.
 namespace eacp::GPU::ComputeBvh
 {
 // One run's triangles into a bottom level's records: thread k reads triangle

@@ -13,21 +13,6 @@
 #include <memory>
 #include <unordered_map>
 
-// Metal's acceleration structures. Each structure owns its scratch buffer,
-// sized at creation for the larger of a build and a refit, so recording one is
-// an acceleration-structure encoder and nothing else. Every resource here is
-// tracked, which is what orders a build after the copies that wrote its
-// inputs, a top-level build after the bottom-level ones it references in the
-// same command buffer, and a pass that traces after both.
-//
-// A top-level structure's instance descriptors are written by the CPU when the
-// build is recorded, into a buffer of its own that the GPU reads when the
-// build runs. Those buffers are a small pool: one is taken for each build or
-// refit and handed back by the command buffer's completion handler, so bytes
-// a frame still in flight reads are never overwritten. Steady state is one
-// buffer per frame in flight. A recording that is never committed keeps its
-// buffer, which costs one more allocation and nothing else.
-
 namespace eacp::GPU
 {
 namespace
@@ -159,7 +144,6 @@ MTLPackedFloat4x3 packedTransformOf(const Maths::Mat4& transform)
     return packed;
 }
 
-// The pool of instance-descriptor buffers described at the top of the file.
 class InstanceBuffers
 {
 public:
@@ -170,8 +154,7 @@ public:
         if (slot == nullptr)
             return nil;
 
-        // The block holds the buffer as well as the flag, so a structure
-        // destroyed while its build is queued leaves the GPU a live buffer.
+        // The block retains the buffer until the command buffer completes.
         slot->inFlight->store(true);
         auto inFlight = slot->inFlight;
         id<MTLBuffer> buffer = slot->buffer.get();
@@ -224,11 +207,6 @@ struct TopLevelResources
     InstanceBuffers instanceBuffers;
 };
 
-// recordBuild is a free function and the structures' Native is private, so
-// each valid structure registers its resources here while it lives: what the
-// recorder needs beyond nativeStructure() - the scratch and the instance
-// buffers - is found by the structure's address, which is stable because
-// neither class can be copied or moved.
 template <typename Structure, typename Resources>
 class ResourceRegistry
 {
@@ -257,8 +235,6 @@ private:
     std::unordered_map<const Structure*, Resources*> entries;
 };
 
-// Never destroyed, so a structure that outlives static destruction still finds
-// its registry.
 auto& bottomLevels()
 {
     static auto* registry =
