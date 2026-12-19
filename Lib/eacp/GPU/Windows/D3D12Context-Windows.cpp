@@ -27,8 +27,6 @@ namespace eacp::GPU
 constexpr UINT intelVendorId = 0x8086;
 constexpr UINT intelDeviceFamilyMask = 0xFF00;
 
-// Dawn's "Gen 7" Intel device families (src/dawn/gpu_info.json), which it
-// refuses Direct3D 12 on for the same driver fault.
 constexpr UINT intelGen7DeviceFamilies[] = {
     0x0100, 0x0400, 0x0A00, 0x0C00, 0x0D00, 0x0F00};
 
@@ -47,46 +45,20 @@ bool isIntelAdapterWhoseDirect3D12LosesItsDevice(UINT vendorId, UINT deviceId)
 
 namespace
 {
-// How many textures can exist at once. It is a descriptor each, held for the
-// texture's lifetime, and the heap is shader-visible so it cannot be grown
-// without invalidating every GPU handle already handed out - which is why the
-// number is generous rather than tuned. 64K descriptors is 2 MB of heap on
-// every device eacp runs on, and the count it replaces was 1024: a game level
-// is a couple of thousand textures (Doom 3's first map is about 2,100), so the
-// old ceiling was one an app could reach by loading its content.
-//
-// Reaching it is not graceful even now - allocateFrom below returns an invalid
-// slot, which it logs - so the number matters.
 constexpr UINT textureHeapCapacity = 65536;
 constexpr UINT samplerHeapCapacity = 256;
 
-// Root CBVs read in 256-byte units, so transient constant uploads round up.
 constexpr std::size_t constantAlignment = 256;
 
-// One page of the constant ring, sized so a recording of a few hundred
-// dispatches or draws fits in a single page and never allocates mid-frame.
 constexpr std::size_t constantPageBytes = 64 * 1024;
 
-// How much upload space a recording is given at a time. A frame of a component
-// interface uses well under a megabyte between its uniforms and its instance
-// data, so the common case is one chunk created once and refilled for the rest
-// of the run; the frame that builds a path-heavy interface's masks takes a
-// handful more and then stops.
 constexpr std::size_t uploadChunkBytes = 1024 * 1024;
 
-// EACP_D3D12_WARP=1 skips the hardware adapter and takes the software one. It
-// is a debugging affordance and worth the four lines: WARP is the reference
-// implementation, so an app that misbehaves on a GPU and behaves on WARP has
-// found a driver bug rather than its own, and that is otherwise an expensive
-// thing to establish. Slow enough that it is only ever a question being
-// answered, never a way to run.
 bool forcesWarp()
 {
     return getEnvFlag("EACP_D3D12_WARP");
 }
 
-// The adapter D3D12CreateDevice(nullptr, ...) picks is the first one DXGI
-// enumerates, so it can be identified without creating a device on it.
 std::optional<DXGI_ADAPTER_DESC1> describeDefaultAdapter()
 {
     auto factory = winrt::com_ptr<IDXGIFactory4>();
@@ -168,16 +140,11 @@ D3D12_RESOURCE_DESC probeTexture(UINT size,
     return desc;
 }
 
-// The resources a probe records against, held until the list has been closed:
-// what it records is never executed, but the driver validates against them at
-// Close(), which is the answer being asked for.
 struct ProbeResources
 {
     Vector<winrt::com_ptr<ID3D12Resource>> resources;
 };
 
-// The depth resolve exactly as resolveMultisampledTarget records it: a
-// four-sample D32 plane into a single-sampled typeless twin, in RESOLVE_MODE_MAX.
 bool recordDepthResolve(ID3D12Device* device,
                         ID3D12GraphicsCommandList* list,
                         ProbeResources& probe)
@@ -189,8 +156,6 @@ bool recordDepthResolve(ID3D12Device* device,
     levels.Format = DXGI_FORMAT_D32_FLOAT;
     levels.SampleCount = samples;
 
-    // A device without four-sample depth will never be asked to resolve one,
-    // so there is nothing to find out.
     if (FAILED(device->CheckFeatureSupport(
             D3D12_FEATURE_MULTISAMPLE_QUALITY_LEVELS, &levels, sizeof(levels)))
         || levels.NumQualityLevels == 0)
@@ -242,8 +207,6 @@ bool recordDepthResolve(ID3D12Device* device,
     return true;
 }
 
-// The region read-back exactly as Texture::read records it: a texture-to-buffer
-// copy whose source box is a part of the texture rather than all of it.
 bool recordBoxedTextureCopy(ID3D12Device* device,
                             ID3D12GraphicsCommandList* list,
                             ProbeResources& probe)
@@ -297,11 +260,6 @@ bool recordBoxedTextureCopy(ID3D12Device* device,
     return true;
 }
 
-// Whether the driver accepts a recording of `record`. Nothing is executed:
-// both operations probed are refused at Close(), which is what makes this
-// cheap enough to run at every device creation. A recording that could not be
-// made - a resource the device would not create - is taken as accepted, there
-// being nothing to refuse.
 template <typename Record>
 bool acceptsRecording(ID3D12Device* device, Record&& record)
 {
@@ -327,7 +285,6 @@ bool acceptsRecording(ID3D12Device* device, Record&& record)
     return SUCCEEDED(list->Close());
 }
 
-// The PCI id and the four-character code ("QCOM") Qualcomm adapters report.
 constexpr UINT qualcommVendorIds[] = {0x5143, 0x4D4F4351};
 
 std::optional<DXGI_ADAPTER_DESC1> describeDeviceAdapter(ID3D12Device* device)
@@ -352,7 +309,6 @@ UINT adapterVendorId(ID3D12Device* device)
     return description ? description->VendorId : 0;
 }
 
-// The ids WARP reports as the Microsoft Basic Render Driver.
 constexpr UINT microsoftVendorId = 0x1414;
 constexpr UINT basicRenderDriverDeviceId = 0x8c;
 
@@ -384,10 +340,6 @@ bool isWarpAdapterLuid(LUID luid)
     return warp && warp->LowPart == luid.LowPart && warp->HighPart == luid.HighPart;
 }
 
-// WARP, whether asked for (EACP_D3D12_WARP) or the adapter of a machine with
-// no GPU, the Basic Render Driver. Told by its flag, by its ids, or by being the
-// adapter EnumWarpAdapter names, so that an adapter whose description is
-// missing or lacks the flag is still recognised.
 bool isSoftwareAdapter(ID3D12Device* device)
 {
     if (device == nullptr)
@@ -425,29 +377,16 @@ void logDeviceAdapter(ID3D12Device* device)
         isWarp);
 }
 
-// Like the sampler-table bug, one a recording cannot reveal: the ray query
-// runs, and answers wrong for a few rays. So it is found by adapter instead,
-// the software one, where it was seen; EACP_D3D12_WARP_RAY_QUERIES=1 trusts
-// WARP's ray queries anyway, which is how to see whether a newer WARP still
-// gets them wrong.
 bool detectsRayQueryTMinBug(ID3D12Device* device)
 {
     return !getEnvFlag("EACP_D3D12_WARP_RAY_QUERIES") && isSoftwareAdapter(device);
 }
 
-// Unset, the adapter decides; "1" forces per-bind sampler tables (to check
-// whether an affected driver has been fixed) and "0" forces the static
-// fallback anywhere.
 std::optional<bool> samplerTablesOverride()
 {
     return getEnvBool("EACP_D3D12_SAMPLER_TABLES");
 }
 
-// The sampler-table bug is not one a recording can reveal: the table binds and
-// draws, through the wrong sampler. Finding it by trial would mean rendering and
-// reading back on a throwaway device at every start, so it is found by adapter
-// instead - every Qualcomm adapter, which is where it was seen (Adreno, Windows
-// 11 26200) - with EACP_D3D12_SAMPLER_TABLES to overrule the guess either way.
 bool detectsSamplerTableBug(ID3D12Device* device)
 {
     if (auto forced = samplerTablesOverride())
@@ -460,22 +399,7 @@ bool detectsSamplerTableBug(ID3D12Device* device)
            != std::end(qualcommVendorIds);
 }
 
-// Asks the hardware driver, on a device made for the purpose, whether it will
-// take the two recordings the flags in DriverQuirks describe.
-//
-// By trial rather than by adapter name because a name is a guess about a
-// driver and this is the driver's own answer: a fixed driver passes and loses
-// the workaround by itself, and a different driver with the same gap is caught
-// without anyone having heard of it. On a device made for the purpose because
-// the trial is not survivable - the boxed copy removes the device it is
-// recorded on, and the resolve leaves its command list unusable - so nothing
-// the app will use may exist yet. Every object here is released before
-// createHardwareOrWarpDevice runs, which is what lets a fresh device come up
-// on the same adapter afterwards.
-//
-// EACP_D3D12_QUIRKS=1 sets every flag without asking, so the routes around
-// them can be exercised on a driver that does not need them - WARP in CI,
-// for one.
+// Before any device the app will use exists: the probe can remove its device.
 DriverQuirks probeDriverQuirks(bool onSoftwareRenderer)
 {
     auto quirks = DriverQuirks {};
@@ -528,8 +452,6 @@ winrt::com_ptr<ID3D12Device> createHardwareOrWarpDevice(bool onSoftwareRenderer)
     auto device = winrt::com_ptr<ID3D12Device>();
 
 #ifndef NDEBUG
-    // Best effort: the SDK layers are only present with Graphics Tools
-    // installed, so a failure here just means no validation.
     auto debug = winrt::com_ptr<ID3D12Debug>();
     if (SUCCEEDED(D3D12GetDebugInterface(__uuidof(ID3D12Debug), debug.put_void())))
         debug->EnableDebugLayer();
@@ -542,7 +464,6 @@ winrt::com_ptr<ID3D12Device> createHardwareOrWarpDevice(bool onSoftwareRenderer)
                                        device.put_void())))
         return device;
 
-    // Fallback to WARP software renderer (also the headless CI path).
     auto factory = winrt::com_ptr<IDXGIFactory4>();
     if (FAILED(CreateDXGIFactory2(0, __uuidof(IDXGIFactory4), factory.put_void())))
         return nullptr;
@@ -568,9 +489,6 @@ D3D12_ROOT_PARAMETER rootCBV(UINT shaderRegister, D3D12_SHADER_VISIBILITY visibi
     return parameter;
 }
 
-// The visibility defaults to ALL for the compute signature, which accepts
-// nothing else; the render signature names a stage, the way its CBVs do, so one
-// register can carry a separate binding per stage.
 D3D12_ROOT_PARAMETER
 rootBufferView(D3D12_ROOT_PARAMETER_TYPE type,
                UINT shaderRegister,
@@ -583,9 +501,7 @@ rootBufferView(D3D12_ROOT_PARAMETER_TYPE type,
     return parameter;
 }
 
-// The visibility is a parameter rather than baked in because a compute root
-// signature takes only ALL: naming a stage in one is not a narrowing, it is a
-// serialisation failure, and the whole signature is refused.
+// A compute root signature takes only ALL.
 D3D12_ROOT_PARAMETER
 rootTable(const D3D12_DESCRIPTOR_RANGE* range,
           D3D12_SHADER_VISIBILITY visibility = D3D12_SHADER_VISIBILITY_PIXEL)
@@ -598,11 +514,6 @@ rootTable(const D3D12_DESCRIPTOR_RANGE* range,
     return parameter;
 }
 
-// What the adapter this device came up on calls itself, for a log line or a
-// benchmark header that has to say which GPU produced a number. Found by LUID
-// rather than by re-running adapter selection, so it names the adapter
-// D3D12CreateDevice actually picked - including WARP, which is worth seeing
-// spelled out when a machine has silently fallen back to it.
 std::string describeAdapter(ID3D12Device* device)
 {
     if (device == nullptr)
@@ -627,9 +538,6 @@ std::string describeAdapter(ID3D12Device* device)
     return Strings::narrow(description.Description);
 }
 
-// What a per-bind sampler register holds when the driver cannot be given a
-// sampler table: linear filtering with repeat on every axis, which is bgfx's
-// default sampler state and so what most draws through such a register ask for.
 D3D12_STATIC_SAMPLER_DESC fallbackPerBindSampler(int slot,
                                                  D3D12_SHADER_VISIBILITY visibility)
 {
@@ -666,8 +574,7 @@ winrt::com_ptr<ID3D12RootSignature>
 }
 } // namespace
 
-// Defined in View/GPUView-Windows.cpp: rebuilds every live GPUView's swapchain
-// against the recreated device.
+// Defined in View/GPUView-Windows.cpp.
 void refreshAllGPUViewsForNewDevice();
 } // namespace eacp::GPU
 
@@ -692,16 +599,6 @@ D3D12Shared::D3D12Shared(std::uint64_t firstGeneration)
 
 namespace
 {
-// A GPU reset kills the 2D layer's D3D11 device and this D3D12 device
-// together. The graphics layer's recovery fires this listener after it
-// re-established its own device; if ours died too (or never existed), rebuild
-// it and every GPUView swapchain. The 2D layer also replaces its device
-// voluntarily, so a healthy D3D12 device is left alone.
-//
-// Registered once per image rather than by Device, because there is one
-// D3D12Shared and there may be any number of Devices — a listener each would
-// rebuild the swapchains once per Device — and rather than by D3D12Shared,
-// which a release builds again.
 void rebuildIfRenderingDeviceReplacedOursToo()
 {
     auto& shared = getD3D12Shared();
@@ -711,9 +608,6 @@ void rebuildIfRenderingDeviceReplacedOursToo()
 
     shared.recreateAfterDeviceLoss();
 
-    // The shared Device's context is what the swapchains below are rebuilt
-    // against, so it is renewed here and now. Every other Device renews on its
-    // own thread, at its next acquire().
     getD3D12Context(Device::shared()).renewForNewDevice();
     refreshAllGPUViewsForNewDevice();
 }
@@ -730,7 +624,6 @@ ReleasableShared<D3D12Shared>& d3d12SharedHolder()
     return Singleton::getImmortal<ReleasableShared<D3D12Shared>>();
 }
 
-// Carried across a release; see the D3D12Shared constructor.
 std::uint64_t nextD3D12SharedGeneration = 1;
 } // namespace
 
@@ -746,8 +639,6 @@ void D3D12Shared::createAll()
 
 void D3D12Shared::createDevice()
 {
-    // Before the device, and not merely first: the probe's own device has to
-    // be gone before this one is made. See probeDriverQuirks.
     const auto onSoftwareRenderer = usesSoftwareRenderer();
     quirks = probeDriverQuirks(onSoftwareRenderer);
     auto created = createHardwareOrWarpDevice(onSoftwareRenderer);
@@ -760,8 +651,6 @@ void D3D12Shared::createDevice()
     adapterName = describeAdapter(device.get());
     logDeviceAdapter(device.get());
 
-    // After the device, not in the probe: a machine with no GPU makes a
-    // hardware device on its software adapter, which is WARP too.
     quirks.rayQueriesIgnoreTMin =
         quirks.rayQueriesIgnoreTMin || detectsRayQueryTMinBug(device.get());
 
@@ -793,10 +682,6 @@ void D3D12Shared::createRootSignatures()
             rootCBV(static_cast<UINT>(slot), D3D12_SHADER_VISIBILITY_PIXEL);
     }
 
-    // Visible to every stage, so a vertex shader samples through the same tables
-    // and a slot is one binding the two stages share. The signature spends all
-    // 64 of its DWORDs - four root CBVs, sixteen root SRVs, sixteen SRV tables
-    // and eight sampler tables - so a table per stage does not fit.
     for (auto slot = 0; slot < maxTextureSlots; ++slot)
     {
         srvRanges[slot].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
@@ -807,10 +692,6 @@ void D3D12Shared::createRootSignatures()
             rootTable(&srvRanges[slot], D3D12_SHADER_VISIBILITY_ALL);
     }
 
-    // The storage buffers a vertex or fragment stage subscripts. Root
-    // descriptors rather than tables, at registers above every texture slot,
-    // and declared per stage at the same register - one HLSL global is visible
-    // to both functions, so each stage binds its own.
     for (auto slot = 0; slot < maxBufferSlots; ++slot)
     {
         renderParams[renderVertexSRVParam(slot)] =
@@ -823,16 +704,6 @@ void D3D12Shared::createRootSignatures()
                            D3D12_SHADER_VISIBILITY_PIXEL);
     }
 
-    // One static sampler per sampling configuration, at register
-    // s<configuration> - the register ShaderEmitter points every texture with
-    // that sampling at, whatever slot it is in.
-    //
-    // Samplers are declared here rather than bound per draw from a descriptor
-    // heap because a sampler descriptor table cannot be relied on: a
-    // Windows-on-Arm driver ignores the table's offset and resolves every sampler
-    // to descriptor 0 of the bound heap, so all textures in the process sample
-    // through whichever sampler happens to be first. Static samplers never reach
-    // a heap and are unaffected. See TextureSampling.
     D3D12_STATIC_SAMPLER_DESC
     staticSamplers[samplingConfigurations + samplerTableSlots] = {};
 
@@ -859,9 +730,6 @@ void D3D12Shared::createRootSignatures()
         sampler.AddressW = address;
         sampler.MaxLOD = D3D12_FLOAT32_MAX;
 
-        // Not left at 0: zero is not a legal D3D12_COMPARISON_FUNC (they run
-        // 1..8), and a static sampler is validated when the root signature is
-        // serialised rather than quietly ignored.
         sampler.ComparisonFunc = compare ? D3D12_COMPARISON_FUNC_LESS_EQUAL
                                          : D3D12_COMPARISON_FUNC_ALWAYS;
         sampler.BorderColor = D3D12_STATIC_BORDER_COLOR_TRANSPARENT_BLACK;
@@ -869,12 +737,6 @@ void D3D12Shared::createRootSignatures()
         sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
     }
 
-    // The per-bind samplers, at s<samplerRegisterBase + slot>: a one-descriptor
-    // sampler table per slot below samplerTableSlots that
-    // RenderPass::setFragmentTexture points at a Sampler's descriptor - or,
-    // where the driver mishandles sampler tables, a fixed static sampler at the
-    // same register, so a shader declaring one still compiles against this
-    // signature and samples something sane.
     for (auto slot = 0; slot < samplerTableSlots; ++slot)
     {
         if (samplerTables)
@@ -928,10 +790,6 @@ void D3D12Shared::createRootSignatures()
             rootBufferView(D3D12_ROOT_PARAMETER_TYPE_UAV, static_cast<UINT>(slot));
     }
 
-    // A texture is not a root descriptor on either side of the read/write
-    // split: root descriptors are buffer views, so both go through
-    // single-descriptor tables. Their registers start above the buffers' â€” the
-    // two slot spaces share t and u. See computeTextureRegister.
     for (auto slot = 0; slot < maxComputeTextureSlots; ++slot)
     {
         computeSrvRanges[slot].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
@@ -948,11 +806,6 @@ void D3D12Shared::createRootSignatures()
             rootTable(&computeUavRanges[slot], D3D12_SHADER_VISIBILITY_ALL);
     }
 
-    // The same static samplers the render signature declares, at the same
-    // registers, so a kernel sampling a texture and a fragment shader sampling
-    // one read the identical emitted source. Only the visibility differs, for
-    // the reason rootTable takes one: a compute root signature accepts nothing
-    // but ALL.
     D3D12_STATIC_SAMPLER_DESC
     computeSamplers[samplingConfigurations + samplerTableSlots] = {};
 
@@ -979,14 +832,6 @@ void D3D12Shared::createRootSignatures()
     computeRootSignature = makeRootSignature(device.get(), computeDesc);
 }
 
-// Built on first use rather than beside the root signatures: a process that
-// never dispatches indirectly never makes one, and it depends on nothing that
-// could have changed since the device was created.
-//
-// pRootSignature stays null, which D3D12 allows exactly when every argument is
-// a Draw or a Dispatch - nothing about the bindings varies per command here,
-// only the grid, so there is no root-argument layout for the signature to
-// describe.
 ID3D12CommandSignature* D3D12Shared::getDispatchSignature()
 {
     if (dispatchSignature != nullptr || device == nullptr)
@@ -1035,10 +880,6 @@ ID3D12CommandSignature* D3D12Shared::getDrawSignature(bool indexed, UINT stride)
 
 namespace
 {
-// The stand-in for a depth resolve, in HLSL: a triangle that covers the target
-// from three vertex ids and no vertex buffer, and a pixel shader that reads
-// every sample at its pixel and writes the furthest one to SV_Depth - the value
-// RESOLVE_MODE_MAX defines, so a target reads the same on both routes.
 constexpr auto depthResolveSource = R"(
 Texture2DMS<float> source : register(t0);
 
@@ -1098,8 +939,6 @@ const D3D12Shared::DepthResolveShader&
     if (shader.isValid() || device == nullptr)
         return shader;
 
-    // One table of one SRV at t0, pixel-visible, and nothing else: the pass
-    // binds the multisampled plane and draws.
     D3D12_DESCRIPTOR_RANGE range = {};
     range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     range.NumDescriptors = 1;
@@ -1118,8 +957,6 @@ const D3D12Shared::DepthResolveShader&
     if (shader.rootSignature == nullptr || vertex == nullptr || pixel == nullptr)
         return shader;
 
-    // Depth only: no colour target, the test always passing and the write
-    // always on, so every pixel of the triangle lands its sample.
     D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = {};
     desc.pRootSignature = shader.rootSignature.get();
     desc.VS = {vertex->GetBufferPointer(), vertex->GetBufferSize()};
@@ -1147,10 +984,6 @@ const D3D12Shared::DepthResolveShader&
 
 namespace
 {
-// Level n from level n - 1, each output texel the mean of the two, four or
-// eight under it, an odd edge clamped onto its last texel. Read and written
-// through UAVs because D3D12 tracks the resource's state whole: one level
-// cannot be a shader resource while the next is unordered access.
 constexpr auto mipSource = R"(
 #if MIP_KIND == 2
 RWTexture3D<float4> source : register(MIP_SOURCE);
@@ -1440,17 +1273,6 @@ void D3D12Context::createAll()
     createNullDescriptors();
 }
 
-// Tier 1 hardware requires every descriptor table the root signature declares
-// to be populated, so the slots a shader does not use still need something
-// bound. It has to be something permanently valid: the obvious candidate â€” the
-// heap's first descriptor â€” belongs to whichever texture allocated it, and
-// descriptor slots are recycled through a free list, so that descriptor can
-// come to describe a destroyed resource. Binding it then points the GPU at
-// freed memory, which hangs the device rather than failing cleanly.
-//
-// A null SRV is the case D3D12 provides for exactly this: reads return zero
-// and nothing is dereferenced. These two slots are allocated once and never
-// freed.
 void D3D12Context::createNullDescriptors()
 {
     auto* device = getDevice();
@@ -1473,9 +1295,6 @@ void D3D12Context::createNullDescriptors()
         device->CreateShaderResourceView(nullptr, &srv, nullTexture.cpu);
     }
 
-    // The compute signature's UAV tables need their own: a range declared UAV
-    // will not take the SRV descriptor above, so the two are separate slots
-    // even though both describe nothing.
     if (nullTextureUAV.cpu.ptr != 0)
     {
         D3D12_UNORDERED_ACCESS_VIEW_DESC uav = {};
@@ -1568,8 +1387,6 @@ void D3D12Context::releaseAll()
     reusable.clear();
     reusableBytes = 0;
 
-    // Before the pool it points into goes: a recording open across a device
-    // rebuild is one whose list belonged to the dead device either way.
     openRecording = nullptr;
     pool.clear();
     available.clear();
@@ -1602,13 +1419,10 @@ void D3D12Context::assertOwningThread() const
                                     ? Threads::isMainThread()
                                     : GetCurrentThreadId() == owningThreadId;
 
-    // Plain ASCII: this string is printed by the CRT to a console that will
-    // not be in a codepage that can spell anything else.
     assert(onOwningThread
            && "eacp: a GPU::Device belongs to the thread that made it - give "
               "each thread its own");
 
-    // The assertion is the whole check; a release build pays nothing for it.
     (void) onOwningThread;
 }
 
@@ -1640,8 +1454,6 @@ DescriptorSlot D3D12Context::allocateFrom(DescriptorAllocator& allocator)
     if (allocator.heap == nullptr)
         return {};
 
-    // Slots come back only as their fences pass, so a full heap may be holding
-    // some that already have.
     if (allocator.freeList.empty() && allocator.next >= allocator.capacity)
         purgeRetired();
 
@@ -1658,11 +1470,6 @@ DescriptorSlot D3D12Context::allocateFrom(DescriptorAllocator& allocator)
     }
     else
     {
-        // The heap is shader-visible and cannot be grown in place, so there is
-        // nothing to do but say so. Silence here is expensive: the caller gets
-        // a slot whose handles are null, writes a view to a null CPU handle and
-        // binds a null GPU handle, and what comes back is the device removed
-        // with DXGI_ERROR_DRIVER_INTERNAL_ERROR several frames later.
         LOG_ONCE("D3D12Context: out of descriptors - the heap holds ",
                  allocator.capacity,
                  " and every live texture needs one. Textures created from here "
@@ -1684,7 +1491,6 @@ DescriptorSlot D3D12Context::allocateFrom(DescriptorAllocator& allocator)
 void D3D12Context::freeFrom(DescriptorAllocator& allocator,
                             const DescriptorSlot& slot)
 {
-    // A slot from before device loss indexes heaps that no longer exist.
     if (slot.generation != generation || allocator.heap == nullptr)
         return;
 
@@ -1725,38 +1531,11 @@ void D3D12Context::deferReleaseUnknown(winrt::com_ptr<IUnknown> object)
     if (object == nullptr)
         return;
 
-    // Unstamped, because the value that frees it is not knowable yet. Every list
-    // that can reference the object from here on is one that already exists: no
-    // new command can name it, its owner is gone. But one of those lists may
-    // still be open, and an open list's fence value is not assigned until it
-    // submits â€” so there is nothing sound to stamp it with until nothing is
-    // recording. purgeRetired does that.
-    //
-    // Stamping it here with the value the *next* signal will carry is what this
-    // used to do, and it assumed the open recording submits next. A frame issues
-    // uploads of its own, and each used to acquire a second list that signalled
-    // *ahead* of the frame's; the frame's list then submitted with a higher value
-    // than the stamp, so the stamp completed while the list still referencing the
-    // object was open or executing. Releasing there is a use-after-free the debug
-    // layer raises on, and it crashed the editor a few keystrokes in.
     retired.add({std::move(object), 0, false});
 }
 
 void D3D12Context::purgeRetired()
 {
-    // Nothing is recording, so every list that could name anything retired so
-    // far has been submitted, and lastSubmittedValue is at or past all of their
-    // fences. That is the first moment an entry can be given a value that is
-    // sound, and it is the whole reason the stamping is here rather than at the
-    // point of retirement.
-    //
-    // Called from the top of acquire(), before the caller's context is taken out
-    // of the pool, so the first acquire of a frame sees the previous frame closed
-    // and stamps everything it retired.
-    //
-    // Per context, and only sound because it is: no other context's command list
-    // can reference a resource this one retired, since resources do not cross
-    // Devices. See getD3D12Context.
     if (available.size() == pool.size())
     {
         FencedPools::stampUnstamped(retired, lastSubmittedValue);
@@ -1765,20 +1544,11 @@ void D3D12Context::purgeRetired()
 
     returnRetiredDescriptors();
 
-    // Each goes as its own value passes. Waiting instead for the fence to be
-    // past *everything* ever submitted is what this used to do, and under
-    // continuous rendering the fence is always a frame or two behind, so it
-    // freed nothing at all: a scrolling interface held on to every buffer it had
-    // replaced -- thousands of them -- and grew its working set by megabytes a
-    // second until it happened to fall idle.
     FencedPools::releaseCompleted(retired, *this, [](const Retired&) {});
 
     releaseRecycledBuffers();
 }
 
-// The same two steps as purgeRetired, for buffers that are to be handed out
-// again rather than dropped: stamp them once nothing is recording, and move them
-// to the free list once their value passes.
 void D3D12Context::releaseRecycledBuffers()
 {
     if (available.size() == pool.size())
@@ -1800,8 +1570,6 @@ void D3D12Context::releaseRecycledBuffers()
 winrt::com_ptr<ID3D12Resource>
     D3D12Context::takeDefaultBuffer(std::size_t bytes, D3D12_RESOURCE_FLAGS flags)
 {
-    // Best fit rather than first, so a request for a few hundred bytes does not
-    // take the megabyte-sized spare and leave the next large one to allocate.
     auto best = reusable.end();
 
     for (auto it = reusable.begin(); it != reusable.end(); ++it)
@@ -1862,8 +1630,6 @@ CommandContext* D3D12Context::acquire()
     }
     else
     {
-        // The allocator and the list are created for the queue type they will
-        // execute on: a compute-queue context records COMPUTE lists throughout.
         auto fresh = makeOwned<CommandContext>();
         auto listType = queueType;
         auto* device = getDevice();
@@ -1900,14 +1666,6 @@ std::uint64_t D3D12Context::submit(CommandContext* commands)
 
     if (FAILED(commands->list->Close()))
     {
-        // An invalid recording (or removed device) must not execute. Nothing
-        // reached the GPU, so its staging slots are free at once rather than
-        // behind a fence.
-        //
-        // The context is dropped rather than recycled: a list whose Close()
-        // failed cannot be Reset() again on every driver, and one that cannot
-        // be is a pooled context every later recording on it silently loses.
-        // The next acquire() makes a fresh one.
         reportFailedClose();
         returnStaging(*commands, 0);
         returnConstantPages(*commands, 0);
@@ -1926,10 +1684,6 @@ std::uint64_t D3D12Context::submit(CommandContext* commands)
     return commands->fenceValue;
 }
 
-// Once per process, so a recording the driver refuses is a line in the log
-// rather than a frame that quietly went missing. The removal reason is the
-// part worth having: a refused recording and a removed device look the same
-// from Close(), and only the device says which it was.
 void D3D12Context::reportFailedClose() const
 {
     static constinit auto reported = Logging::OnceFlag {};
@@ -1971,8 +1725,6 @@ bool D3D12Context::hasCompleted(std::uint64_t value) const
     if (fence == nullptr)
         return true;
 
-    // On device removal the completed value jumps to UINT64_MAX, so every
-    // wait unblocks and recovery can proceed.
     return fence->GetCompletedValue() >= value;
 }
 
@@ -2009,9 +1761,6 @@ void D3D12Context::notifyWhenCompleted(std::uint64_t value, Callback done)
 
 void D3D12Context::pollCompletions()
 {
-    // The callbacks fire after the pending list has been rebuilt rather than
-    // during the walk: one of them is free to commit more work, which appends
-    // to the very vector being walked.
     auto ready = Vector<Callback> {};
     auto stillPending = Vector<PendingCompletion> {};
 
@@ -2035,9 +1784,6 @@ void D3D12Context::pollCompletions()
 CommandContext::UploadChunk* D3D12Context::uploadRoomFor(CommandContext& commands,
                                                          std::size_t bytes)
 {
-    // Forward only. A chunk the cursor has passed was too full for an earlier
-    // request, and going back to check it again on every upload would make this
-    // linear in the uploads a frame has already made.
     return FencedPools::roomFor(
         commands.uploads,
         commands.uploadCursor,
@@ -2050,9 +1796,6 @@ CommandContext::UploadChunk* D3D12Context::uploadRoomFor(CommandContext& command
             if (chunk.resource == nullptr)
                 return false;
 
-            // Left mapped for the resource's whole life. An upload heap is
-            // CPU-visible memory, and mapping it per write would be a page-table
-            // round trip per draw for a pointer that never changes.
             void* mapped = nullptr;
             const D3D12_RANGE noRead = {0, 0};
 
@@ -2066,9 +1809,6 @@ CommandContext::UploadChunk* D3D12Context::uploadRoomFor(CommandContext& command
 
 UploadRange D3D12Context::allocateUpload(CommandContext& commands, std::size_t bytes)
 {
-    // Aligned to the constant requirement whatever the caller wants it for, so
-    // that a copy source and a root CBV can share one arena without a copy's
-    // odd length pushing the next constant off its 256-byte boundary.
     auto aligned = (bytes + constantAlignment - 1) & ~(constantAlignment - 1);
     auto* chunk = uploadRoomFor(commands, aligned);
 
@@ -2109,11 +1849,6 @@ D3D12_GPU_VIRTUAL_ADDRESS D3D12Context::uploadConstants(CommandContext& commands
 D3D12Context::ConstantPage* D3D12Context::pageFor(CommandContext& commands,
                                                   std::size_t bytes)
 {
-    // The page this recording is already filling, while it still has room.
-    // Constant blocks are 256 bytes and a recording's dispatches run into the
-    // hundreds at most, so this is the answer nearly every time. A block larger
-    // than the page size gets a page of its own rather than failing - uniform
-    // blocks are capped well below it, but nothing here depends on that.
     return FencedPools::takePage(constantPages,
                                  commands.constantsTaken,
                                  bytes,
@@ -2148,11 +1883,6 @@ ID3D12Resource* D3D12Context::acquirePooled(Vector<StagingBuffer>& poolToUse,
     if (!isValid() || bytes == 0)
         return nullptr;
 
-    // A free slot already big enough is the common case once the traffic
-    // settles: every frame of a given clip, and every run of a given model,
-    // moves exactly the same number of bytes. Otherwise a free slot is grown
-    // rather than one added, so a stream that switches to a larger frame size
-    // does not strand the old buffers.
     auto* slot = FencedPools::acquireSlot(
         poolToUse,
         taken,
@@ -2215,9 +1945,6 @@ winrt::com_ptr<ID3D12Resource> D3D12Context::makeHeapBuffer(D3D12_HEAP_TYPE type
     desc.SampleDesc.Count = 1;
     desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 
-    // The one state each heap type is created in and stays in: an upload
-    // buffer is only ever read by the GPU, a readback buffer only ever written
-    // by a copy.
     auto state = type == D3D12_HEAP_TYPE_READBACK
                      ? D3D12_RESOURCE_STATE_COPY_DEST
                      : D3D12_RESOURCE_STATE_GENERIC_READ;
