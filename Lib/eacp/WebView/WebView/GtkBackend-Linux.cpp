@@ -28,12 +28,6 @@
 
 extern char** environ;
 
-// The WebKitGTK backend: WebKitGTK 4.1 runs in eacp-webkit-helper, a process
-// of its own, so no GTK enters this one. The engine is a RemoteEngine over a
-// socketpair to it, and the surface a NativeChildSurface whose X11 container
-// the helper makes its GtkPlug inside (XEmbed). A WebView in no X11 window -
-// headless, Wayland, or not yet in a window - keeps its page in the helper's
-// off-screen window: everything but the pixels on screen still works.
 namespace eacp::Graphics::detail
 {
 namespace
@@ -52,9 +46,6 @@ bool isExecutableFile(const std::string& path)
     return !path.empty() && ::access(path.c_str(), X_OK) == 0;
 }
 
-// EACP_WEBKIT_HELPER names it outright (tests, development); otherwise it
-// sits beside the module this copy of eacp is in, so an app and a plugin
-// bundle each carry their own, and a build tree falls back on where it built.
 std::string findHelper()
 {
     if (auto named = getEnvValue(helperOverrideVariable); !named.empty())
@@ -83,12 +74,6 @@ bool hasX11Display()
     return !getEnvValue("DISPLAY").empty();
 }
 
-// Helpers that were asked to end and have not been reaped yet. Each is polled
-// with WNOHANG from the loop, so nothing ever waits on one: a helper that
-// lingers is sent SIGTERM, then SIGKILL. Immortal, and idle with no loop to
-// poll from, because a WebView may be destroyed during exit(), after this and
-// the callAfter scheduler would otherwise be gone; such a helper still ends on
-// the closed socket.
 class HelperReaper
 {
 public:
@@ -172,9 +157,6 @@ std::vector<char*> pointersTo(std::vector<std::string>& strings)
     return pointers;
 }
 
-// The helper's end of the socketpair becomes its descriptor 3, the one thing
-// it inherits beside stdio: the pair is close-on-exec, and dup2 clears that
-// on the copy.
 LaunchedHelper launchHelper(const std::string& path)
 {
     if (path.empty())
@@ -230,9 +212,8 @@ LaunchedHelper launchHelper(const std::string& path)
     return launched;
 }
 
-// The engine in eacp-webkit-helper. Requests that expect an answer and are
-// still open when the helper goes are answered with an error, so a crash
-// never leaves a callback waiting; so is every one made after it.
+// Requests open when the helper goes, or made after, are answered with an
+// error.
 class HelperEngine final : public WebEngine::Engine
 {
 public:
@@ -303,8 +284,8 @@ private:
         onEvent(std::move(event));
     }
 
-    // Runs on a loop turn of its own (RemoteEngine defers it), so every
-    // callback below may destroy the WebView: each is the last thing done.
+    // Each callback below may destroy the WebView, so each is the last thing
+    // done.
     void helperGone()
     {
         HelperReaper::get().reap(std::exchange(pid, -1));
@@ -373,10 +354,6 @@ void warnAboutWaylandOnce()
              "with a WebView runs on the X11 backend: EACP_WINDOW_SYSTEM=x11.");
 }
 
-// The page on screen: the helper's GtkPlug inside this NativeChildSurface's
-// container, once the WebView is in an X11 window. Until then the surface
-// looks for one whenever the WebView is resized or shown, and every quarter
-// second while it is in no window at all.
 class GtkSurface final : public LinuxWebSurface
 {
 public:
@@ -421,9 +398,6 @@ public:
         tryEmbed();
     }
 
-    // The page's last frame would otherwise stay on screen in the container
-    // after the process drawing it is gone; hidden, the window under it
-    // shows instead.
     void helperGone()
     {
         gone = true;
@@ -514,8 +488,6 @@ bool isLinuxWebViewRuntimeAvailable()
 }
 } // namespace eacp::Graphics::detail
 
-// A copy that links eacp-webview prefers X11 for its windows, since a page can
-// only be embedded in an X11 one. Nothing calls into this; the link keeps it
-// (--undefined=eacpWebViewLinuxPrefersX11 in eacp-webview's CMakeLists.txt).
+// Kept by --undefined=eacpWebViewLinuxPrefersX11 in eacp-webview's link.
 extern "C" const bool eacpWebViewLinuxPrefersX11 =
     (eacp::Graphics::linuxPreferX11(), true);

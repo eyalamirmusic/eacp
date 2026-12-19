@@ -24,9 +24,6 @@ using detail::GObjectPtr;
 using detail::safeString;
 using detail::takeString;
 
-// What the Apple backend makes of a script's result: a string as itself, a
-// number as its decimal form, nothing for undefined and null, and anything
-// else as JSON.
 std::string scriptResultString(JSCValue* value)
 {
     if (value == nullptr || jsc_value_is_undefined(value)
@@ -40,8 +37,7 @@ std::string scriptResultString(JSCValue* value)
     return takeString(jsc_value_to_json(value, 0));
 }
 
-// A posted string arrives as itself and an object or array as JSON; a bare
-// scalar arrives empty, as on the other backends.
+// Empty for a bare scalar; an object or array as JSON.
 std::string messageBody(JSCValue* value)
 {
     if (value == nullptr)
@@ -66,8 +62,6 @@ std::string schemeOf(std::string_view url)
     return Strings::toLower(url.substr(0, colon));
 }
 
-// Schemes WebKit loads itself, which no view registers and no navigation to
-// hands to the system.
 bool isWebScheme(std::string_view scheme)
 {
     static const auto webSchemes = std::set<std::string, std::less<>> {
@@ -103,13 +97,6 @@ void failRequest(WebKitURISchemeRequest* request, const std::string& message)
     webkit_uri_scheme_request_finish_error(request, error);
     g_error_free(error);
 }
-
-// --- The body stream a scheme response reads from -----------------------------
-//
-// A GInputStream the front fills frame by frame: WebKit's reads take what is
-// buffered, wait (asynchronously) when nothing is, and ask for the next frame
-// each time they drain the buffer, so a large streamed resource never sits in
-// memory whole and never blocks the main context.
 
 struct ChunkStreamState
 {
@@ -224,8 +211,6 @@ void completePendingRead(ChunkStreamState& state)
     askForMore(state);
 }
 
-// The cancellable's handler may not disconnect itself, so the cancelled read
-// is answered from an idle instead.
 gboolean answerCancelledRead(gpointer stream)
 {
     auto& state = chunkStateOf(stream);
@@ -280,8 +265,7 @@ void chunkStreamReadAsync(GInputStream* stream,
     state.pendingBuffer = buffer;
     state.pendingCount = count;
 
-    // The task holds the cancellable for as long as it is pending, which is
-    // as long as this borrowed pointer is kept.
+    // Borrowed: the pending task holds the cancellable.
     if (cancellable != nullptr)
     {
         state.pendingCancellable = cancellable;
@@ -337,8 +321,6 @@ gboolean chunkStreamClose(GInputStream* stream, GCancellable*, GError**)
     return TRUE;
 }
 
-// GInputStream's own close_async runs close_fn on a worker thread; this
-// stream's state belongs to the main context, so it closes in place.
 void chunkStreamCloseAsync(GInputStream* stream,
                            int,
                            GCancellable* cancellable,
@@ -393,12 +375,6 @@ GType chunkStreamType()
                                                   chunkStreamInit);
     return type;
 }
-
-// --- Custom schemes ---------------------------------------------------------
-//
-// A scheme is registered once per process on the default web context, which
-// every view shares; each request is routed to the engine of the view that
-// made it.
 
 using SchemeRoute = std::function<void(WebKitURISchemeRequest*)>;
 
@@ -502,9 +478,7 @@ struct WebKitEngine::Impl : std::enable_shared_from_this<Impl>
     {
         GObjectPtr<WebKitURISchemeRequest> request;
 
-        // Not a reference: the response owns the stream, and the stream's
-        // close (always reached, from its dispose at the latest) erases this
-        // entry, so the pointer is valid for as long as the entry exists.
+        // Owned by the response; valid while this entry exists.
         GInputStream* stream = nullptr;
         bool responded = false;
     };
@@ -572,13 +546,6 @@ struct WebKitEngine::Impl : std::enable_shared_from_this<Impl>
         }
     }
 
-    // WebKit's GLib API names no frame for a script message, so the front
-    // takes every message for the top document's. Frames get no handlers at
-    // all instead, before any of their own script runs: what WebView2 does,
-    // and what keeps a foreign frame from posting as the page. window.webkit
-    // itself cannot be replaced, but messageHandlers is a getter on its
-    // prototype, which is the frame's own: deleted there, a frame has no way
-    // back to it short of a parent of the same origin's realm.
     void hideMessageHandlersFromFrames()
     {
         constexpr auto source =
@@ -658,12 +625,8 @@ struct WebKitEngine::Impl : std::enable_shared_from_this<Impl>
         return safeString(webkit_web_view_get_uri(webView.get()));
     }
 
-    // --- Commands -------------------------------------------------------------
-
     void handle(const CreateView&) {}
     void handle(const Shutdown&) {}
-
-    // The surface's, which the helper acts on before the engine sees them.
     void handle(const EmbedInto&) {}
     void handle(const SetViewSize&) {}
     void handle(const SetScale&) {}
@@ -819,9 +782,7 @@ struct WebKitEngine::Impl : std::enable_shared_from_this<Impl>
         pending->stream = stream;
         pending->responded = true;
 
-        // The request may be gone already, in which case the stream is
-        // dropped and closed inside this call and the entry erased with it:
-        // nothing touches `pending` after it.
+        // May erase `pending` inside this call: nothing touches it after.
         auto request = GObjectPtr<WebKitURISchemeRequest> {
             WEBKIT_URI_SCHEME_REQUEST(g_object_ref(pending->request.get()))};
         webkit_uri_scheme_request_finish_with_response(request.get(), response);
@@ -879,8 +840,6 @@ struct WebKitEngine::Impl : std::enable_shared_from_this<Impl>
         completePendingRead(state);
     }
 
-    // --- Schemes --------------------------------------------------------------
-
     void schemeRequested(WebKitURISchemeRequest* request)
     {
         auto scheme = Strings::toLower(
@@ -937,8 +896,7 @@ struct WebKitEngine::Impl : std::enable_shared_from_this<Impl>
             emit(SchemeRequestCancelled {id});
     }
 
-    // The engine is going: whatever WebKit still reads from fails, and nothing
-    // calls back into this object.
+    // Fails WebKit's outstanding reads; nothing calls back into this object.
     static void abandon(PendingScheme& pending)
     {
         if (!pending.responded)
@@ -959,8 +917,6 @@ struct WebKitEngine::Impl : std::enable_shared_from_this<Impl>
 
         completePendingRead(state);
     }
-
-    // --- Signals --------------------------------------------------------------
 
     void emitState()
     {
@@ -1074,9 +1030,6 @@ struct WebKitEngine::Impl : std::enable_shared_from_this<Impl>
         return TRUE;
     }
 
-    // Declined here and answered by the front, which may load the URL in a
-    // WebView of its own: the engine cannot wait for the front's verdict
-    // across a pipe, and WebKit wants the new view back synchronously.
     static Compat::CreatedWebView
         onCreate(WebKitWebView*, WebKitNavigationAction* action, gpointer data)
     {

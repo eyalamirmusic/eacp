@@ -9,9 +9,8 @@ typedef struct _WPEView WPEView;
 
 namespace eacp::Graphics::detail
 {
-// One rendered frame as WPE handed it over, valid only for the length of the
-// call it arrives in: B, G, R, A per pixel, premultiplied, `stride` bytes a
-// row, in device pixels.
+// Valid only during the call it arrives in. Premultiplied BGRA in device
+// pixels, `stride` bytes a row.
 struct WpeFrameBytes
 {
     const std::uint8_t* bgra = nullptr;
@@ -22,15 +21,11 @@ struct WpeFrameBytes
 
 using WpeFrameSink = std::function<void(const WpeFrameBytes&)>;
 
-// The process's WPE display: an in-process WPEDisplay subclass whose views
-// hand every frame to a sink instead of to a window system. Connected on
-// first use and kept for the life of the process; null if it would not
-// connect.
+// Connected on first use and kept for the life of the process; null if it
+// would not connect.
 WPEDisplay* wpeDisplay();
 
-// The eacp side of the WPEView WebKit made for one web view on wpeDisplay():
-// where its frames go, its size and scale, and whether it is shown and
-// focused. The view stays WebKit's; the toplevel it sits in is this object's.
+// The WPEView stays WebKit's; the toplevel it sits in is this object's.
 class WpeViewHost
 {
 public:
@@ -42,15 +37,12 @@ public:
 
     void setFrameSink(WpeFrameSink sink);
 
-    // While presenting, a frame is reported rendered by bufferPresented()
-    // rather than by the headless frame clock, which then only stands in for
-    // a present that does not come. The sink may change this for the frame
-    // it is being handed.
+    // While presenting, call bufferPresented() for each frame shown. The sink
+    // may change this for the frame it is being handed.
     void setPresenting(bool presenting);
     void bufferPresented();
 
-    // In points, with the device pixels per point. A zero size is ignored:
-    // WebKit renders nothing into it.
+    // In points, `scale` in pixels per point. A zero size is ignored.
     void resize(float widthPoints, float heightPoints, float scale);
 
     void setVisible(bool visible);

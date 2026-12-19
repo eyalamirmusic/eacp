@@ -12,8 +12,7 @@
 
 namespace eacp::Graphics::detail
 {
-// What a presented frame left in the swapchain image, read back on request:
-// the drawable's size and its centre pixel as B, G, R, A.
+// The drawable's size and its centre pixel as B, G, R, A.
 struct PresentedPixels
 {
     int width = 0;
@@ -21,35 +20,25 @@ struct PresentedPixels
     std::array<std::uint8_t, 4> centre {};
 };
 
-// The child that puts a WPE web view's frames on screen: a GPUView filling its
-// WebView that uploads the last frame into a texture and draws it across the
-// drawable, presenting through the GPU module's swapchain on the view's
-// Wayland subsurface or X11 child window. It ignores the pointer, so every
-// mouse event lands on the WebView behind it, and never takes key focus.
-//
-// It animates only while new frames keep arriving: each one starts the
-// continuous loop, and a tick with nothing new stops it again.
+// Ignores the pointer and never takes key focus.
 class WebViewSurface final : public GPU::GPUView
 {
 public:
     explicit WebViewSurface(const WpeFrame& frameToShow);
     ~WebViewSurface() override;
 
-    // Whether the view has a native surface to present to now.
     bool canPresent() const;
 
-    // A new frame is in the WpeFrame this was made with.
+    // Call after storing a new frame in the WpeFrame this was made with.
     void frameArrived();
 
-    // A new frame reached the swapchain. Called on the loop turn after its
-    // present, never from inside a render.
+    // Runs on the loop turn after the present, never from inside a render.
     std::function<void()> onPresented = [] {};
 
-    // Frames with new content presented so far.
+    // Counts only frames with new content.
     int presentedFrames() const;
 
-    // For the tests: the next frame presented is read back into
-    // lastPresentedPixels(), which is empty until then.
+    // For tests; lastPresentedPixels() is empty until a read back completes.
     void readBackNextFrame();
     bool isReadBackPending() const;
     std::optional<PresentedPixels> lastPresentedPixels() const;

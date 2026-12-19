@@ -1,11 +1,5 @@
 #pragma once
 
-// The differences between the two WebKit APIs WebKitEngine-Linux.cpp is built
-// against: WPE WebKit 2.0, which shares the 2022 API with WebKitGTK 6.0, and
-// WebKitGTK 4.1 (GTK 3, libsoup 3). Everything else in the engine is the same
-// call on both. The build defines exactly one of EACP_WEBKIT_WPE and
-// EACP_WEBKIT_GTK on that one source.
-
 #if defined(EACP_WEBKIT_WPE) == defined(EACP_WEBKIT_GTK)
 #error "Define exactly one of EACP_WEBKIT_WPE and EACP_WEBKIT_GTK"
 #endif
@@ -64,10 +58,6 @@ inline void unregisterMessageHandler(WebKitUserContentManager* manager,
 #endif
 }
 
-// Where a view's network state lives: its own WebKitNetworkSession in the
-// 2022 API (the default one, or an ephemeral one), and in 4.1 nothing of the
-// view's own, the web context carrying it and is-ephemeral asking for an
-// in-memory data manager.
 struct Session
 {
 #if defined(EACP_WEBKIT_WPE)
@@ -75,9 +65,7 @@ struct Session
 #endif
 };
 
-// The new view, holding a full reference. A GTK widget is created floating
-// and sunk here, so the engine owns it the same way on both; the helper adds
-// another reference when it puts the view in its plug.
+// The caller owns a full reference, on GTK too (the floating one is sunk).
 inline WebKitWebView* createWebView(WebKitUserContentManager* contentManager,
                                     bool ephemeral,
                                     void* wpeDisplay,
@@ -116,9 +104,7 @@ inline WebKitWebView* createWebView(WebKitUserContentManager* contentManager,
 #endif
 }
 
-// What emits download-started for this view's downloads: its network session
-// in the 2022 API, the default web context in 4.1. Both are shared between
-// views, so the handler checks the download's view.
+// Emits download-started for every view sharing it; check the download's view.
 inline GObject* downloadSource(Session& session)
 {
 #if defined(EACP_WEBKIT_WPE)
@@ -129,9 +115,6 @@ inline GObject* downloadSource(Session& session)
 #endif
 }
 
-// webkit_download_set_destination takes a path in the 2022 API and a file://
-// URI in 4.1 (whose 2.54 also takes an absolute path), and
-// webkit_download_get_destination answers in whichever form was set.
 inline void setDownloadDestination(WebKitDownload* download, const std::string& path)
 {
 #if defined(EACP_WEBKIT_WPE)
@@ -164,8 +147,6 @@ inline void setClearBackground(WebKitWebView* view)
 #endif
 }
 
-// Keyboard focus is the surface's business under WPE (WpeViewHost) and the
-// widget's under GTK.
 inline void focusView(WebKitWebView* view)
 {
 #if defined(EACP_WEBKIT_WPE)
@@ -175,9 +156,6 @@ inline void focusView(WebKitWebView* view)
 #endif
 }
 
-// context-menu lost its GdkEvent argument in the 2022 API. The handler only
-// needs the menu. GTK pops up whatever menu a handler returning FALSE leaves,
-// even an empty one, so there the handler also claims the event.
 #if defined(EACP_WEBKIT_WPE)
 inline gboolean emptyContextMenu(WebKitWebView*,
                                  WebKitContextMenu* menu,
