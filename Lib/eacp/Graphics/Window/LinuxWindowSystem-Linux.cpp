@@ -17,8 +17,6 @@ namespace eacp::Graphics
 {
 namespace
 {
-// Constant-initialised, so a static initialiser in another translation unit
-// can set it whatever order the two run in.
 bool linuxX11Preferred = false;
 
 LinuxWindowSystem linuxWindowSystemNamed(std::string_view name)
@@ -64,7 +62,6 @@ std::optional<LinuxOutput> waylandPrimaryOutput()
 
     auto size = output->logicalSize();
 
-    // Announced, but not yet its mode.
     if (size.x <= 0.f || size.y <= 0.f)
         return {};
 
@@ -73,9 +70,6 @@ std::optional<LinuxOutput> waylandPrimaryOutput()
                         output->refreshMilliHz};
 }
 
-// One scale, because X11 has one: Xft.dpi is a property of the display and
-// not of an output. The frame RandR reports is pixels, and everything above
-// here is points.
 std::optional<LinuxOutput> x11PrimaryOutput()
 {
     auto* connection = x11Connection();
@@ -97,7 +91,6 @@ std::optional<LinuxOutput> x11PrimaryOutput()
     return LinuxOutput {frame, scale, output->refreshMilliHz};
 }
 
-// RFC 8089 with RFC 3986 escaping: a path with a space in it is not a URI.
 std::string linuxFileUri(const std::string& path)
 {
     auto uri = std::string {"file://"};
