@@ -14,8 +14,6 @@ namespace eacp::GPU
 {
 namespace
 {
-// A pipeline with no fragment stage still has to name the pass's colour
-// formats, which only a fragment stage can carry: this one writes nothing.
 constexpr auto emptyFragmentSource = std::string_view {"@fragment fn main() {}\n"};
 
 wgpu::PrimitiveTopology toWGPUTopology(PrimitiveTopology topology)
@@ -224,7 +222,6 @@ wgpu::BlendOperation toWGPUBlendOperation(BlendOperation operation)
     }
 }
 
-// WebGPU takes One/One for both factors of a min or max, which ignores them.
 wgpu::BlendComponent toWGPUBlendComponent(BlendFactor source,
                                           BlendFactor destination,
                                           BlendOperation operation)
@@ -317,8 +314,6 @@ void describeVertexBuffers(const VertexLayout& layout, PipelineParts& parts)
         parts.buffers.clear();
 }
 
-// A colour format the device has no feature for is a TypeError WebGPU throws
-// in the page, not a pipeline it refuses, so it is refused here first.
 bool deviceRendersEveryTarget(const Device& device,
                               const RenderPipelineDescriptor& descriptor)
 {
@@ -451,8 +446,6 @@ struct RenderPipeline::Native
             : descriptor.depth ? wgpu::TextureFormat::Depth32Float
                                : wgpu::TextureFormat::Undefined;
 
-        // Only the declared variant answers for isValid(); one built later for
-        // another depth format is only logged if the device refuses it.
         refusalToMark = refusal;
         state.valid = state.pipelineFor(declaredDepth) != nullptr;
         refusalToMark = nullptr;

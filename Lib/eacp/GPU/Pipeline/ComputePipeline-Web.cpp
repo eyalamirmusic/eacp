@@ -12,8 +12,6 @@ namespace eacp::GPU
 {
 struct ComputePipeline::Native
 {
-    // The kernel rebuilt for one set of bound storage formats and unfilterable
-    // textures.
     struct Variant
     {
         WebGPUComputeVariantKey key;
@@ -40,8 +38,6 @@ struct ComputePipeline::Native
         { return variantFor(key); };
     }
 
-    // The pipeline itself answers to `refusalToMark` where the device can only
-    // say later that it refused it; a variant is only logged.
     bool build(WebGPUComputePipeline& target,
                const wgpu::ShaderModule& module,
                const Vector<WebGPUBinding>& bindings,
@@ -78,8 +74,6 @@ struct ComputePipeline::Native
         return true;
     }
 
-    // The kernel recompiled with the storage formats bound, and laid out with
-    // the unfilterable textures bound, once per set.
     const WebGPUComputePipeline* variantFor(const WebGPUComputeVariantKey& key)
     {
         for (const auto& variant: variants)
@@ -130,8 +124,6 @@ bool ComputePipeline::isValid() const
     return impl->state.pipeline != nullptr && !impl->refusal->refused;
 }
 
-// The EDSL emulates a SIMD group at its own width here, as on Vulkan, so
-// there is no hardware number to report.
 int ComputePipeline::threadExecutionWidth() const
 {
     return 0;

@@ -10,10 +10,6 @@
 
 #include <winrt/base.h>
 
-// Windows/D3D12 backend. Bakes the library's compute bytecode and the shared
-// compute root signature into a pipeline-state object; nativeState() hands it
-// to the pass, which binds it with SetPipelineState.
-
 namespace eacp::GPU
 {
 struct ComputePipeline::Native
@@ -69,8 +65,6 @@ bool ComputePipeline::isValid() const
     return impl->state != nullptr;
 }
 
-// Nothing to report: this backend emulates a SIMD group at the EDSL's own width
-// rather than lowering to a hardware one, so there is no second number here.
 int ComputePipeline::threadExecutionWidth() const
 {
     return 0;

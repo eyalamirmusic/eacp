@@ -11,11 +11,6 @@
 
 #include <cmath>
 
-// Windows/D3D12 backend. Everything the D3D11 backend kept as five separate
-// state objects bakes into a single pipeline-state object against the shared
-// render root signature; only the topology and vertex stride stay outside the
-// PSO, read by the render pass at draw time.
-
 namespace eacp::GPU
 {
 namespace
@@ -69,11 +64,6 @@ DXGI_FORMAT toDXGIFormat(VertexFormat format)
         case VertexFormat::Float4:
             return DXGI_FORMAT_R32G32B32A32_FLOAT;
 
-        // UNORM and SNORM rather than UINT and SINT: the shader reads these as
-        // 0..1 and -1..1, which is what the Normalized Metal formats give. The
-        // integer variants would deliver raw 0..255 and disagree with the other
-        // backend rather than fail, which is why VertexFormatTests compares a
-        // packed render against an unpacked one instead of trusting either.
         case VertexFormat::UByte4Norm:
             return DXGI_FORMAT_R8G8B8A8_UNORM;
         case VertexFormat::Half2:
@@ -85,10 +75,6 @@ DXGI_FORMAT toDXGIFormat(VertexFormat format)
         case VertexFormat::Short4Norm:
             return DXGI_FORMAT_R16G16B16A16_SNORM;
 
-        // The integer formats are UINT and SINT, which an HLSL uint or int
-        // input reads unconverted; Metal's plain MTLVertexFormatUChar4 and
-        // friends are the same thing. R10G10B10A2_UNORM has x in the low bits,
-        // as Metal's UInt1010102Normalized does.
         case VertexFormat::UByte:
             return DXGI_FORMAT_R8_UINT;
         case VertexFormat::UByte2:
@@ -156,19 +142,11 @@ DXGI_FORMAT toDXGIFormat(VertexFormat format)
     return DXGI_FORMAT_R32G32B32_FLOAT;
 }
 
-// The attachment the pipeline writes. It has to match whatever the pass binds
-// as its render target - the swapchain back buffer, or a texture created with
-// TextureDescriptor::renderTarget.
 DXGI_FORMAT toDXGIFormat(PixelFormat format)
 {
     return d3d12TextureFormat(textureFormatFor(format));
 }
 
-// Vertex attributes are matched to the HLSL input by a TEXCOORD semantic
-// indexed by attribute position, mirroring Metal's [[attribute(n)]] binding.
-// Reads the step rate for a given slot from the layout. Multi-buffer layouts
-// carry per-slot metadata; legacy single-buffer layouts (buffers empty) are
-// always PerVertex at slot 0.
 StepRate stepRateForSlot(const VertexLayout& layout, int slot)
 {
     if (slot >= 0 && slot < (int) layout.buffers.size())
@@ -176,6 +154,7 @@ StepRate stepRateForSlot(const VertexLayout& layout, int slot)
     return StepRate::PerVertex;
 }
 
+// Attribute i binds to the HLSL input with semantic TEXCOORDi.
 Vector<D3D12_INPUT_ELEMENT_DESC> makeInputLayout(const VertexLayout& layout)
 {
     auto elements = Vector<D3D12_INPUT_ELEMENT_DESC>();
@@ -203,9 +182,6 @@ Vector<D3D12_INPUT_ELEMENT_DESC> makeInputLayout(const VertexLayout& layout)
     return elements;
 }
 
-// Builds the per-slot stride table the RenderPass reads at setVertexBuffer
-// time. Populated from layout.buffers when present; falls back to a single
-// slot with layout.stride so single-buffer callers see no behavioural change.
 Vector<UINT> makeStrideTable(const VertexLayout& layout)
 {
     if (!layout.buffers.empty())
@@ -260,22 +236,6 @@ D3D12_COMPARISON_FUNC toD3DComparison(CompareFunction compare)
     return D3D12_COMPARISON_FUNC_LESS_EQUAL;
 }
 
-// Culling here is pipeline state, where Metal makes it encoder state - the one
-// place in this file where the two APIs disagree about *when* a setting is
-// fixed rather than about what it is called. eacp resolves that the way it
-// already resolves topology: the descriptor owns it, and the Metal backend
-// applies it when the pipeline is bound.
-//
-// FrontCounterClockwise is TRUE for Winding::CounterClockwise, which is not the
-// D3D12 default and is what delivers the convention CullMode promises.
-//
-// The tempting reading is that D3D12 needs the opposite of Metal because it
-// decides facing in screen space, after a y flip Metal does not have. It has no
-// such extra flip: both APIs put clip-space y up and the framebuffer origin at
-// the top left, so the NDC-to-screen mapping reverses winding by exactly the
-// same amount on each, and one convention is spelled the same way on both.
-// Measured, not reasoned - it was FALSE on that reasoning and
-// Tests/GPU/CullModeTests.cpp culled the opposite face.
 D3D12_RASTERIZER_DESC makeRasterizerDesc(const RenderPipelineDescriptor& from)
 {
     D3D12_RASTERIZER_DESC desc = {};
@@ -285,8 +245,6 @@ D3D12_RASTERIZER_DESC makeRasterizerDesc(const RenderPipelineDescriptor& from)
     desc.DepthClipEnable = TRUE;
     desc.MultisampleEnable = from.sampleCount > 1 ? TRUE : FALSE;
 
-    // An integer here and a float on Metal and Vulkan, in the same unit on all
-    // three for a float depth plane, so rounding is the whole conversion.
     const auto bias = appliedDepthBias(from);
     desc.DepthBias = static_cast<INT>(std::lround(bias.constant));
     desc.SlopeScaledDepthBias = bias.slopeScale;
@@ -325,20 +283,6 @@ D3D12_BLEND toD3DBlendFactor(BlendFactor factor)
     return D3D12_BLEND_ONE;
 }
 
-// The alpha slots, where D3D12 is narrower than Metal and the difference is a
-// spelling rather than a capability.
-//
-// SrcBlendAlpha and DestBlendAlpha reject the four *_COLOR factors outright:
-// a pipeline naming D3D12_BLEND_SRC_COLOR there fails to create, with the
-// debug layer saying so. Metal accepts the same request and computes what the
-// name means - and in the alpha channel, the alpha component of SourceColor
-// *is* SourceAlpha, so what it computes is the alpha-named factor's value.
-//
-// Substituting is therefore exact rather than approximate, and it is what
-// makes one BlendState mean one thing on both backends. Doom-3-era material
-// systems are the reason it comes up at all: OpenGL's glBlendFunc sets one
-// factor pair for colour and alpha together, so a material asking for
-// (DST_COLOR, ZERO) is asking for that pair in the alpha channel too.
 D3D12_BLEND toD3DAlphaBlendFactor(BlendFactor factor)
 {
     switch (factor)
@@ -391,9 +335,6 @@ UINT8 toD3DWriteMask(const ColorWriteMask& mask)
     return value;
 }
 
-// One path for the named modes and for a written-out equation, because
-// resolvedBlend turns the first into the second. A preset's meaning is stated
-// once, in the header, rather than once per backend.
 D3D12_RENDER_TARGET_BLEND_DESC makeTargetBlendDesc(const ColorTargetState& from)
 {
     D3D12_RENDER_TARGET_BLEND_DESC target = {};
@@ -415,9 +356,6 @@ D3D12_RENDER_TARGET_BLEND_DESC makeTargetBlendDesc(const ColorTargetState& from)
     return target;
 }
 
-// Independent whenever there is more than one target: D3D12 otherwise applies
-// RenderTarget[0] to every attachment, and eacp's attachments each blend as
-// their own ColorTargetState says.
 D3D12_BLEND_DESC makeBlendDesc(const RenderPipelineDescriptor& from,
                                bool hasFragment)
 {
@@ -456,11 +394,6 @@ D3D12_STENCIL_OP toD3DStencilOp(StencilOp op)
     return D3D12_STENCIL_OP_KEEP;
 }
 
-// D3D12's INCR/DECR are the wrapping pair and INCR_SAT/DECR_SAT the clamping
-// one, which is the opposite way round from how the names read - GL and Metal
-// both spell the wrapping pair with the longer name. Worth stating because
-// getting it backwards produces a shadow that is right until a pixel is inside
-// 255 volumes, which no test would ever reach.
 D3D12_DEPTH_STENCILOP_DESC toD3DStencilFace(const StencilFace& face)
 {
     D3D12_DEPTH_STENCILOP_DESC desc = {};
@@ -473,10 +406,6 @@ D3D12_DEPTH_STENCILOP_DESC toD3DStencilFace(const StencilFace& face)
     return desc;
 }
 
-// The [0,1] depth range is shared by both APIs, so no convention flip is needed
-// and the comparison means the same thing on each. The same holds for the
-// stencil: an 8-bit unsigned plane, one reference value, one read mask and one
-// write mask on both.
 D3D12_DEPTH_STENCIL_DESC makeDepthStencilDesc(const RenderPipelineDescriptor& from)
 {
     D3D12_DEPTH_STENCIL_DESC desc = {};
@@ -501,8 +430,7 @@ D3D12_DEPTH_STENCIL_DESC makeDepthStencilDesc(const RenderPipelineDescriptor& fr
     return desc;
 }
 
-// A pipeline-state description and the input layout it points into, kept
-// together so the pointer cannot outlive what it points at.
+// `desc` points into `inputLayout`.
 struct PipelineStateDescription
 {
     PipelineStateDescription() = default;
@@ -513,11 +441,7 @@ struct PipelineStateDescription
     D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = {};
 };
 
-// Fills `into` with the state `descriptor` asks for against `rootSignature`.
-// False when there is nothing to build: no root signature, no library, a stage
-// that did not compile, or too many colour targets. Reads the library's
-// variant for the descriptor's constants, compiling it first if this is the
-// first ask; safe on a ShaderWarmUp's worker, the variants being locked.
+// False when there is nothing to build. Safe on a ShaderWarmUp's worker.
 bool describePipelineState(const RenderPipelineDescriptor& descriptor,
                            ID3D12RootSignature* rootSignature,
                            PipelineStateDescription& into)
@@ -606,9 +530,6 @@ RenderPipelineCache::Stats RenderPipelineCache::stats(Device& device)
 
 struct RenderPipeline::Native
 {
-    // The state comes from the device's D3D12PipelineCache, so an identical
-    // description - built by a ShaderWarmUp's worker, or by an earlier
-    // pipeline - is not built twice.
     Native(Device& device, const RenderPipelineDescriptor& descriptor)
         : context(getD3D12Context(device))
         , topology(descriptor.topology)
@@ -633,10 +554,7 @@ struct RenderPipeline::Native
         pipeline.state = cache.acquire(description.desc);
     }
 
-    // A command list holds a reference to every pipeline state it binds, so a
-    // PSO built and dropped inside one frame — which is what constructing a
-    // SpriteRenderer in render() does — has to outlive the recording rather
-    // than release here. See D3D12Context::deferRelease.
+    // Released once the recordings that bound it have finished.
     ~Native() { context.deferRelease(std::move(pipeline.state)); }
 
     D3D12Context& context;
@@ -663,8 +581,6 @@ PrimitiveTopology RenderPipeline::topology() const
     return impl->topology;
 }
 
-// Both are already inside the PSO here. Reported anyway so the class reads the
-// same on either backend, and so a caller can ask a pipeline what it does.
 CullMode RenderPipeline::cullMode() const
 {
     return impl->cullMode;
@@ -687,8 +603,6 @@ void* RenderPipeline::nativeState() const
 
 void* RenderPipeline::nativeDepthState() const
 {
-    // Depth state is baked into the PSO on D3D12; the handle exists for the
-    // Metal backend, which binds it separately.
     return impl->pipeline.depth ? const_cast<D3D12Pipeline*>(&impl->pipeline)
                                 : nullptr;
 }
