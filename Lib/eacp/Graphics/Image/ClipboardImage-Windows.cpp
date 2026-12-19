@@ -4,11 +4,6 @@
 
 #include <cstring>
 
-// Two formats out, so that both kinds of reader get the alpha: "PNG", which
-// browsers and Office read first, and CF_DIBV5, which everything else does and
-// from which Windows synthesises CF_DIB and CF_BITMAP. In, the same two and any
-// CF_DIB, each decoded by WIC: a DIB is a BMP file with no file header.
-
 namespace eacp::Clipboard
 {
 namespace
@@ -64,7 +59,7 @@ Graphics::ImageData encodePng(const Graphics::Image& image)
     }
 }
 
-// Bottom-up BGRA with straight alpha, the masks naming where each channel is.
+// Bottom-up BGRA, straight alpha.
 Graphics::ImageData encodeDibV5(const Graphics::Image& image)
 {
     const auto width = image.width();
@@ -109,7 +104,6 @@ Graphics::ImageData encodeDibV5(const Graphics::Image& image)
     return dib;
 }
 
-// The bytes of a clipboard handle, copied out while the clipboard is open.
 Graphics::ImageData readFormat(UINT format)
 {
     auto bytes = Graphics::ImageData {};
@@ -129,8 +123,6 @@ Graphics::ImageData readFormat(UINT format)
     return bytes;
 }
 
-// Where the pixels start after the header: the three masks a BI_BITFIELDS
-// BITMAPINFOHEADER is followed by, then the colour table.
 std::size_t dibPixelOffset(const BITMAPINFOHEADER& header)
 {
     auto offset = (std::size_t) header.biSize;
@@ -217,7 +209,7 @@ bool copyImage(const Graphics::Image& image)
         return false;
     }
 
-    // A handle the clipboard took is the clipboard's, and freed by it.
+    // The clipboard owns and frees a handle it took.
     if (SetClipboardData(CF_DIBV5, dibHandle) != nullptr)
         dibHandle = nullptr;
 
@@ -236,8 +228,6 @@ Graphics::Image getImage()
     if (!hasImage() || !openClipboardWithRetry())
         return {};
 
-    // Both copied out before decoding either, so the clipboard, which every
-    // other application is locked out of while it is open, closes at once.
     const auto png = IsClipboardFormatAvailable(pngFormat())
                          ? readFormat(pngFormat())
                          : Graphics::ImageData {};

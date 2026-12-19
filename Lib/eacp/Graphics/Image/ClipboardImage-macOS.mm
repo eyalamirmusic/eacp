@@ -6,8 +6,6 @@ namespace eacp::Clipboard
 {
 namespace
 {
-// PNG first: lossless and with alpha, where TIFF is what NSImage writes and
-// JPEG what a browser's "Copy Image" sometimes leaves.
 NSArray<NSPasteboardType>* readableImageTypes()
 {
     return @[NSPasteboardTypePNG, NSPasteboardTypeTIFF, @"public.jpeg"];

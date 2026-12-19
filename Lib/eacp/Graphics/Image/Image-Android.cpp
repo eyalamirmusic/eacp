@@ -11,8 +11,6 @@
 #include <limits>
 #include <string_view>
 
-// An unpremultiplied ARGB_8888 bitmap is R,G,B,A in memory, the Image's layout.
-
 namespace eacp::Graphics::detail
 {
 namespace
@@ -324,7 +322,6 @@ Image decodeImageBytes(const std::uint8_t* data, int size, std::string& error)
     return image;
 }
 
-// BitmapFactory decodes the pixels as stored and ignores EXIF.
 ImageOrientation encodedImageOrientation(const std::uint8_t* data, int size)
 {
     return readJpegOrientation(data, size);

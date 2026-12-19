@@ -12,9 +12,6 @@ namespace
 {
 using Microsoft::WRL::ComPtr;
 
-// WIC needs an initialized COM apartment. Tolerate a thread that was
-// already initialized with a different concurrency model, and only
-// balance the call that actually initialized.
 class ComScope
 {
 public:
@@ -54,7 +51,6 @@ GUID containerFormat(ImageFormat format)
                                       : GUID_ContainerFormatJpeg;
 }
 
-// JPEG has no alpha channel; let the encoder negotiate down to BGR.
 WICPixelFormatGUID framePixelFormat(ImageFormat format)
 {
     return format == ImageFormat::png ? GUID_WICPixelFormat32bppRGBA
@@ -152,8 +148,6 @@ Image decodeImageBytes(const std::uint8_t* data, int size, std::string& error)
     return Image(w, h, std::move(rgba));
 }
 
-// WIC decodes the frame as stored; its metadata reader would find the same
-// tag the portable reader does.
 ImageOrientation encodedImageOrientation(const std::uint8_t* data, int size)
 {
     return readJpegOrientation(data, size);
@@ -245,8 +239,6 @@ ImageData encodeImageBytes(const std::uint8_t* rgba,
         return {};
     }
 
-    // The HGLOBAL behind the stream is rounded up past the bytes actually
-    // written, so read the stream's logical length rather than GlobalSize.
     auto info = STATSTG {};
     if (FAILED(stream->Stat(&info, STATFLAG_NONAME)))
     {

@@ -323,6 +323,40 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
 - `Path`: Vector path drawing (rect, ellipse, curves)
 - `Font`: CoreText / DirectWrite typography, `EACP_HAS_CONTEXT` only
 - `Primitives.h`: Basic types (`Point`, `Rect`, `Color`)
+- `Image/Image`: a decoded raster, `width * height * 4` bytes of 8-bit RGBA,
+  no row padding, top-left origin, straight alpha. Copies share one
+  ref-counted buffer, so an `Image` passes like a handle; `set()` and
+  `prepareForOverwrite()` on a shared one detach it first, and reads never do.
+  `decode()`/`load()` read PNG or JPEG through the platform codec (ImageIO on
+  Apple, WIC on Windows, `BitmapFactory` on Android, stb on Linux and the web)
+  and fail by returning an invalid image; the constructors throw
+  `std::invalid_argument` on a bad size and `encode()`/`save()` throw
+  `std::runtime_error`. Decoding turns a photo upright by its EXIF Orientation
+  (an iPhone portrait photo is stored sideways, tagged `rotate90`);
+  `ImageDecodeOptions::applyOrientation = false` keeps the stored pixels, and
+  `ImageOrientation.h` has the pieces for doing it by hand.
+  `ImageDecodeOptions::rawData` decodes through stb on every platform with no
+  colour management (embedded profiles, gAMA, cHRM and sRGB are ignored) and
+  no premultiplied round trip, so normal or metallic-roughness maps keep the
+  colour under alpha 0; 16-bit PNG channels keep their high byte.
+  `prepareForOverwrite()` hands a per-frame writer (a SIMD kernel, a camera
+  colour convert) the buffer without zero-filling it, reallocating only on a
+  size change or when shared; `ImageOps`' `Image&` overloads and
+  `CameraFrame::toImage(Image&)` use it. `pixelBuffer()` (weak, so it neither
+  keeps pixels alive nor forces a detach) and `pixelGeneration()` together
+  name the exact pixels for a cache without reading them
+- `Image/ImageOps`: `resizeBilinear` and `warpAffineInverse` reproduce OpenCV's
+  `cv::resize` `INTER_LINEAR` (half-pixel centres) and `cv::warpAffine`
+  `INTER_LINEAR | WARP_INVERSE_MAP` with `BORDER_REPLICATE`, so ML
+  preprocessing validated against OpenCV can drop it. `mirroredCrop` is a
+  selfie-view crop in one pass. Texel packing (`packRgba8`, red in the low
+  byte) and premultiplied BGRA readback (`imageFromPremultipliedBgra`, what
+  D3D, Metal, Vulkan and WPE read back) live here too
+- `Image/ClipboardImage`: the image half of `Clipboard`, uncached like the
+  text. macOS and iOS write PNG and read whatever ImageIO decodes; Windows
+  writes PNG and `CF_DIBV5` and reads either or any `CF_DIB`. Linux, Android
+  and the web have none (`hasImage` false, `getImage` empty). `hasImage` never
+  shows iOS's paste banner; `getImage` does
 - `Input/GameInput`: keyboard, mouse and gamepad state for a game loop, polled
   once a frame with `snapshot()` beside the `View` callbacks. `GameInputQueue` is a
   bounded lock-free MPSC ring (no allocation after construction) that any

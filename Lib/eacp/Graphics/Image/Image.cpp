@@ -13,8 +13,7 @@ namespace eacp::Graphics
 
 namespace
 {
-// Byte count for the given dimensions, 0 for an empty image, or -1 when they
-// are negative or the result would overflow an int (ImageData is int-sized).
+// -1 when negative or when the count overflows an int.
 int byteCountFor(int width, int height)
 {
     if (width < 0 || height < 0)
@@ -242,7 +241,7 @@ void Image::set(int x, int y, const Color& color)
 std::uint8_t* Image::prepareForOverwrite(int width, int height)
 {
     auto bytes = byteCountFor(width, height);
-    if (bytes <= 0) // non-positive dimension or would overflow int
+    if (bytes <= 0)
     {
         w = 0;
         h = 0;
@@ -252,14 +251,7 @@ std::uint8_t* Image::prepareForOverwrite(int width, int height)
 
     w = width;
     h = height;
-    // A shared buffer belongs to the other copies too, so take a fresh one
-    // rather than copying pixels the writer is about to overwrite. Otherwise
-    // resize only on a size change: a same-size call is a no-op, so a recycled
-    // image skips both the reallocation and std::vector's zero-fill of the new
-    // bytes -- which the writer would immediately overwrite anyway.
-    //
-    // Either way the bytes are about to change under whoever reads this buffer,
-    // so the generation moves even when the buffer itself does not.
+
     if (rgba == nullptr || rgba.use_count() > 1)
         rgba = std::make_shared<Buffer>(Buffer {ImageData(bytes)});
     else if (rgba->pixels.size() != bytes)
