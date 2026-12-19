@@ -57,12 +57,15 @@ std::string_view refusedMachineName(std::uint16_t machine)
     }
 }
 
-// A compiled resource file starts with an empty resource entry: sizes 0 and
-// 0x20, then 0xFFFF type and name markers.
 bool isCompiledResource(const ByteReader& reader)
 {
-    return reader.size() >= 32 && reader.u32(0) == 0 && reader.u32(4) == 0x20
-           && reader.u16(8) == 0xFFFF && reader.u16(12) == 0xFFFF;
+    constexpr auto emptyEntryHeaderSize = std::uint32_t {0x20};
+    constexpr auto resourceIdMarker = std::uint16_t {0xFFFF};
+
+    return reader.size() >= 32 && reader.u32(0) == 0
+           && reader.u32(4) == emptyEntryHeaderSize
+           && reader.u16(8) == resourceIdMarker
+           && reader.u16(12) == resourceIdMarker;
 }
 
 struct Layout
@@ -215,8 +218,6 @@ public:
     }
 
 private:
-    // A COMDAT section's selection sits in the auxiliary record of the static
-    // symbol that defines the section.
     void readComdatSelections()
     {
         selections.resize(static_cast<int>(layout.sectionCount), std::uint8_t {0});
@@ -250,9 +251,6 @@ private:
             selection = reader.u8(offset + layout.symbolSize + selectionOffsetInAux);
     }
 
-    // A COMDAT the linker picks one copy of, from however many objects define
-    // it. /Gy's no-duplicates COMDATs are ordinary definitions in a section of
-    // their own.
     bool isDuplicableComdat(std::int64_t number) const
     {
         auto selection = selections[static_cast<int>(number - 1)];
@@ -291,8 +289,6 @@ private:
         return classicSectionNumber(reader.u16(offset + 12));
     }
 
-    // 1 to 0xFEFF are sections, 0x8000 and up included; only the values above
-    // are special (0xFFFF absolute, 0xFFFE debug), and read as negative.
     static std::int64_t classicSectionNumber(std::uint16_t raw)
     {
         if (raw > lastClassicSection)
