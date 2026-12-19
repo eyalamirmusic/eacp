@@ -14,10 +14,6 @@
 #include <memory>
 #include <optional>
 
-// Http-Web.js runs each fetch()'s reader loop and pushes its head, body chunks
-// and end into the eacp_web_http_* functions below, keyed by transfer id. A
-// Timer, alive only while transfers are, checks cancel and the time limits.
-
 extern "C"
 {
     void eacp_web_http_start(int id,
@@ -42,9 +38,6 @@ constexpr auto webHttpCheckInterval = Time::MS {50};
 
 using WebHttpFile = CPtr<std::FILE, fclose>;
 
-// A streamed transfer's callbacks, each call posted to the loop so it runs in
-// order with the transfer's end and never inside the JS that delivered the
-// chunk. A blocking stream closes it when its wait ends, however it ends.
 struct WebHttpStream
 {
     ResponseStreamCallbacks callbacks;
@@ -53,7 +46,6 @@ struct WebHttpStream
 
 using WebHttpStreamPtr = std::shared_ptr<WebHttpStream>;
 
-// filePath empty keeps the body in memory, unless a stream takes it.
 struct WebHttpTransfer
 {
     Request request;
@@ -116,7 +108,6 @@ void finishWebHttp(int id, Response response)
                        { done(response); });
 }
 
-// Ends a transfer the JS side may still be running.
 void failWebHttp(int id, const std::string& error)
 {
     eacp_web_http_abort(id);
@@ -204,8 +195,6 @@ std::map<std::string, std::string> parseWebHttpHeaderBlock(const std::string& bl
     return headers;
 }
 
-// Under a Content-Encoding the declared length is the encoded one, and the
-// body arrives decoded, so it says nothing about the bytes to come.
 std::int64_t webHttpBodyLength(const Response& response)
 {
     auto length = findHeaderIgnoringCase(response.headers, "Content-Length");
@@ -217,8 +206,6 @@ std::int64_t webHttpBodyLength(const Response& response)
     return Strings::parseOr<std::int64_t>(Strings::trim(length), -1);
 }
 
-// A limit of zero redirects is checked here on the redirect itself, so a
-// request that follows none is "manual" as well as one that will not follow.
 bool refusesEveryWebHttpRedirect(const Request& req)
 {
     return req.followRedirects && req.maxRedirects == 0;
@@ -239,9 +226,6 @@ std::string webHttpCacheMode(const Request& req)
     return req.cachePolicy == CachePolicy::UseLocalCache ? "default" : "no-store";
 }
 
-// What a redirect fetch was told not to follow means: a browser answers with
-// an opaque redirect, which carries no status and no headers; node answers
-// with the 3xx itself.
 std::string webHttpRedirectRefusal(const WebHttpTransfer& transfer,
                                    const std::string& type)
 {
@@ -407,9 +391,6 @@ int startWebHttpTransfer(const Request& req,
     return id;
 }
 
-// A blocking wait the pump throws out of leaves its transfer running, still
-// holding the caller's DownloadProgress and destination file: it is ended
-// here, so nothing touches either once the wait has gone.
 struct WebHttpWaitGuard
 {
     explicit WebHttpWaitGuard(int idToUse)
@@ -429,7 +410,7 @@ struct WebHttpWaitGuard
     int id = 0;
 };
 
-// start begins exactly one transfer and returns its id.
+// start begins one transfer and returns its id.
 Response waitForWebHttp(const std::function<int(WebHttpDone)>& start)
 {
     if (!webHttpCanBlock())
@@ -439,8 +420,6 @@ Response waitForWebHttp(const std::function<int(WebHttpDone)>& start)
             "directly (an input event, an animation frame): use asyncRequest or "
             "asyncDownload");
 
-    // Shared with the completion, which is still queued when the pump throws
-    // after the transfer has finished.
     auto result = std::make_shared<std::optional<Response>>();
     auto keepResult = [result](Response response) { *result = std::move(response); };
     auto guard = WebHttpWaitGuard {start(keepResult)};
@@ -616,7 +595,6 @@ Response downloadFileFrom(const Request& req,
     return waitForWebHttp(start);
 }
 
-// One stream: chunk threads are what the split is for.
 Response downloadFileParallel(const Request& req, const std::string& filePath)
 {
     return downloadFile(req, filePath);

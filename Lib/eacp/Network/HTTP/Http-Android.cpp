@@ -15,9 +15,6 @@
 #include <memory>
 #include <stdexcept>
 
-// java.net.HttpURLConnection through JNI: the NDK has no HTTP client, and this
-// one carries the platform's TLS, certificate store, proxy settings and
-// network security config.
 namespace eacp::HTTP
 {
 
@@ -110,10 +107,6 @@ jint clampedMilliseconds(Time::MS timeout)
     return (jint) std::min(timeout.count, maxMilliseconds);
 }
 
-// The connection's own timeouts bound each connect and each read separately,
-// so a slow drip of small reads can outlive them. At the deadline this
-// disconnects from a thread of its own, which closes the socket under whatever
-// call the request thread is blocked in, and the request reports a timeout.
 class DisconnectAtDeadline
 {
     using Clock = std::chrono::steady_clock;
@@ -218,8 +211,6 @@ struct DisconnectOnExit
 
 using ChunkSink = std::function<void(std::string_view)>;
 
-// HttpURLConnection follows up to its own fixed limit and has no setting for
-// it, so a request that names a limit has its redirects followed here.
 bool followsRedirectsItself(const Request& req)
 {
     return req.followRedirects && req.maxRedirects < 0;
@@ -230,9 +221,6 @@ bool followsRedirectsByHand(const Request& req)
     return req.followRedirects && req.maxRedirects >= 0;
 }
 
-// One request's connection. The members go in reverse: the watchdog is joined,
-// then the connection disconnected, then the frame popped - which happens even
-// when the constructor throws.
 class Exchange
 {
 public:
@@ -365,8 +353,6 @@ private:
         isHead = req.type == "HEAD";
     }
 
-    // The connection's read timeout bounds each wait for data, which is the
-    // idle limit; the watchdog keeps the whole-request one.
     void applyTimeouts(const Request& req)
     {
         auto connect = connectLimit(req);
@@ -502,8 +488,6 @@ private:
         }
     }
 
-    // Index 0 is the status line, with no key; the X-Android-* fields are ones
-    // the platform's client adds for itself, which no other backend reports.
     void addHeader(const std::string& key, const std::string& value)
     {
         if (key.empty() || key.starts_with("X-Android-"))
@@ -610,8 +594,6 @@ void countChunk(ResponseSizeLimit& limit, std::string_view chunk)
         throw std::runtime_error(responseTooLargeError(limit.maxBytes));
 }
 
-// A downgrade from https to http is not followed - HttpURLConnection does not
-// follow one either - so the redirect itself is the response.
 bool isRedirectTo(const Request& hop,
                   const Response& response,
                   const std::string& location)
@@ -641,10 +623,6 @@ Request nextHop(const Request& hop,
     return next;
 }
 
-// Each hop is its own exchange, and the last one is handed back. A hop's
-// exchange is gone before the next one opens, since each holds a JNI local
-// frame and those have to be popped in the order they were pushed. The
-// whole-request timeout spans every hop.
 std::unique_ptr<Exchange>
     openFollowingRedirects(JNIEnv* env, const JavaNet& net, const Request& req)
 {

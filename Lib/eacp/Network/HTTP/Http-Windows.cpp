@@ -15,10 +15,6 @@
 #include <limits>
 #include <stdexcept>
 
-// WinHTTP (classic Win32) rather than Windows.Web.Http (WinRT): no apartment
-// requirement, no cppwinrt include cost, and bodies travel as raw bytes both
-// ways — the WinRT backend routed them through UTF-8 *string* content, which
-// corrupted binary payloads (e.g. multipart file uploads).
 namespace eacp::HTTP
 {
 
@@ -29,8 +25,6 @@ namespace
 {
     auto code = GetLastError();
 
-    // WinHTTP error strings live in winhttp.dll's message table, not the
-    // system's, so search both.
     wchar_t text[512] {};
     FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_FROM_HMODULE
                        | FORMAT_MESSAGE_IGNORE_INSERTS,
@@ -82,12 +76,6 @@ struct Handle
     HINTERNET handle = nullptr;
 };
 
-// One process-wide session, never closed: WinHTTP session handles are
-// thread-safe and cheap to share. AUTOMATIC_PROXY honours the system proxy
-// configuration (as Windows.Web.Http did); the fallback covers systems
-// predating it (Win8.0). The session outlives any setDefaultUserAgent call,
-// so each request adds its User-Agent as a header, which overrides the agent
-// named here.
 HINTERNET session()
 {
     static auto handle = []
@@ -111,11 +99,6 @@ HINTERNET session()
     return handle;
 }
 
-// WinHTTP bounds each phase of a request separately - resolving,
-// connecting, sending, receiving - so four full-length phases, or a slow
-// drip of small reads, can outlive all of them. The read loops check this
-// too, which makes the limit cover the whole request the way the curl and
-// NSURLSession backends do.
 class RequestTimeout
 {
 public:
@@ -146,16 +129,12 @@ int clampedMilliseconds(Time::MS limit, int fallback)
                                          : static_cast<int>(limit.count);
 }
 
-// WinHTTP's own defaults, used for whichever phase the request leaves unset:
-// no resolve limit, 60s to connect, 30s to send and 30s for each receive.
-constexpr auto defaultResolveTimeout = 0;
-constexpr auto defaultConnectTimeout = 60000;
-constexpr auto defaultSendTimeout = 30000;
-constexpr auto defaultReceiveTimeout = 30000;
+constexpr auto winHttpDefaultResolveTimeoutMs = 0;
+constexpr auto winHttpDefaultConnectTimeoutMs = 60000;
+constexpr auto winHttpDefaultSendTimeoutMs = 30000;
+constexpr auto winHttpDefaultReceiveTimeoutMs = 30000;
 constexpr auto noReceiveTimeout = 0;
 
-// The receive timeout bounds each wait for data, which is the idle limit. A
-// streamed response with none waits through any silence, as curl's does.
 void applyTimeouts(HINTERNET request, const Request& req, bool waitsThroughSilence)
 {
     auto connect = connectLimit(req);
@@ -166,26 +145,15 @@ void applyTimeouts(HINTERNET request, const Request& req, bool waitsThroughSilen
         return;
 
     auto receiveFallback =
-        waitsThroughSilence ? noReceiveTimeout : defaultReceiveTimeout;
+        waitsThroughSilence ? noReceiveTimeout : winHttpDefaultReceiveTimeoutMs;
 
     WinHttpSetTimeouts(request,
-                       clampedMilliseconds(connect, defaultResolveTimeout),
-                       clampedMilliseconds(connect, defaultConnectTimeout),
-                       clampedMilliseconds(req.timeout, defaultSendTimeout),
+                       clampedMilliseconds(connect, winHttpDefaultResolveTimeoutMs),
+                       clampedMilliseconds(connect, winHttpDefaultConnectTimeoutMs),
+                       clampedMilliseconds(req.timeout, winHttpDefaultSendTimeoutMs),
                        clampedMilliseconds(idle, receiveFallback));
 }
 
-// Those timeouts are recorded but never interrupt a call already in flight:
-// against a server that accepts the connection and then goes quiet,
-// WinHttpSendRequest stays blocked until the reply finally arrives, and the
-// limit is only reported afterwards - far too late to be the wall-clock bound
-// the curl and NSURLSession backends give. Closing the request handle is the
-// one thing that does cut a blocked call short, so the handle lives here with
-// a thread that closes it at the deadline - the whole request's, or the end
-// of a silence longer than the idle limit, whichever comes first; the call
-// then fails with ERROR_WINHTTP_OPERATION_CANCELLED and unwinds as a timeout.
-// A request with a progress block has its cancel flag checked every few
-// milliseconds the same way, so a cancel cuts a stalled call short too.
 class TimedRequestHandle
 {
     using Clock = std::chrono::steady_clock;
@@ -199,8 +167,7 @@ public:
         closeOnce();
     }
 
-    // Takes ownership of the handle and starts the clocks. Called before the
-    // first blocking call, so the whole exchange sits inside the window.
+    // Takes ownership of the handle; call before the first blocking call.
     void adopt(HINTERNET requestToOwn,
                Time::MS timeout,
                Time::MS idleTimeout,
@@ -212,9 +179,6 @@ public:
         if (timeout.count <= 0 && idleTimeout.count <= 0 && progress == nullptr)
             return;
 
-        // The deadline is pinned here rather than inside the watchdog: a
-        // contended machine can take a while to schedule the thread, and that
-        // delay would otherwise be added to the limit the caller asked for.
         auto now = Clock::now();
         auto due = timeout.count > 0 ? now + std::chrono::milliseconds(timeout.count)
                                      : Clock::time_point::max();
@@ -224,7 +188,6 @@ public:
         watchdog.start([this, due] { watch(due); });
     }
 
-    // Data arrived: the silence the idle limit measures starts again.
     void noteActivity()
     {
         auto lock = Threads::ScopedLock(mutex);
@@ -326,8 +289,6 @@ private:
         watchdog.join();
     }
 
-    // Whichever of the watchdog and the destructor gets here first does the
-    // close, so a cancelled handle is never closed twice.
     void closeOnce()
     {
         if (handle && !closed.exchange(true))
@@ -395,8 +356,6 @@ void setRedirectPolicy(HINTERNET request, DWORD policy)
         request, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
 }
 
-// A limit of zero follows nothing, so the first redirect comes back as the
-// response and throwIfRedirectLimitHit turns it into the error.
 void applyRedirectPolicy(HINTERNET request, const Request& req)
 {
     if (!req.followRedirects || req.maxRedirects == 0)
@@ -413,11 +372,6 @@ void applyRedirectPolicy(HINTERNET request, const Request& req)
         request, WINHTTP_OPTION_MAX_HTTP_AUTOMATIC_REDIRECTS, &limit, sizeof(limit));
 }
 
-// WinHTTP reports every redirect it follows through the status callback, which
-// runs on the calling thread for a synchronous handle. The count tells a
-// redirect left unfollowed because the limit was reached from one the
-// redirect policy refused - an https to http downgrade, say - which comes
-// back as the response, as on the other backends.
 void CALLBACK
     countRedirect(HINTERNET, DWORD_PTR context, DWORD status, LPVOID, DWORD)
 {
@@ -466,9 +420,6 @@ bool hasLocationHeader(HINTERNET request)
 
 int queryStatusCode(HINTERNET request);
 
-// WinHTTP stops following once the limit is reached and hands back the
-// redirect it did not follow, so a final answer that is still a redirect,
-// after as many redirects as the limit allows, is the limit being hit.
 void throwIfRedirectLimitHit(HINTERNET request,
                              const Request& req,
                              const std::atomic<int>& followed)
@@ -480,9 +431,6 @@ void throwIfRedirectLimitHit(HINTERNET request,
         throw std::runtime_error(tooManyRedirectsError(req.maxRedirects));
 }
 
-// The request is declared last so it is destroyed first: the watchdog gets
-// joined and the request closed before the connection it hangs off, and
-// before the count its status callback writes to.
 struct OpenedRequest
 {
     std::atomic<int> redirectsFollowed {0};
@@ -491,10 +439,6 @@ struct OpenedRequest
     bool waitsThroughSilence = false;
 };
 
-// Under an idle limit a body larger than one slice goes out a slice at a time
-// rather than inside WinHttpSendRequest, so each slice counts as activity and
-// an upload that takes longer than the idle limit, while still moving, is not
-// cut short. Anything else is sent in the one call, as before.
 constexpr auto uploadSliceSize = std::size_t {64 * 1024};
 
 bool sendsBodyInSlices(const Request& req)
@@ -505,7 +449,6 @@ bool sendsBodyInSlices(const Request& req)
     return req.idleTimeout.count > 0 && req.body.size() > uploadSliceSize;
 }
 
-// WinHttpSendRequest takes the total length as a DWORD.
 DWORD getBodyFileSize(const Request& req)
 {
     auto file = File(FilePath(req.bodyFilePath));
@@ -603,11 +546,6 @@ void sendRequest(const Request& req, OpenedRequest& opened)
     applyTimeouts(request, req, opened.waitsThroughSilence);
     opened.request.adopt(request, req.timeout, req.idleTimeout, req.progress);
 
-    // Responses arrive decompressed, matching NSURLSession and the previous
-    // backend. Best-effort: unsupported systems just skip Accept-Encoding.
-    // Not for a request that names its own Accept-Encoding - a ranged one asks
-    // for the identity encoding, its byte offsets being the representation's
-    // own - since WinHTTP would replace the caller's header with its own.
     if (!req.hasHeader("Accept-Encoding"))
     {
         auto decompression = DWORD {WINHTTP_DECOMPRESSION_FLAG_ALL};
@@ -689,9 +627,6 @@ int queryStatusCode(HINTERNET request)
     return static_cast<int>(status);
 }
 
-// Same line handling as the curl backend: one entry per "Key: Value" line,
-// keys kept verbatim, values trimmed. The status line has no colon and skips
-// itself.
 void copyResponseHeaders(HINTERNET request, Response& response)
 {
     auto size = DWORD {0};
@@ -752,8 +687,6 @@ void throwIfDeclaredTooLarge(HINTERNET request,
         throw std::runtime_error(responseTooLargeError(limit.maxBytes));
 }
 
-// Hands each read to onPiece as it arrives: a stream's pieces, or the parts
-// of a body kept whole.
 void readBodyPieces(TimedRequestHandle& request,
                     const RequestTimeout& timeout,
                     ResponseSizeLimit& limit,
