@@ -5761,6 +5761,24 @@ be scheduled, and `nextDrawable` gives up after one second. The
 `HiddenWindow/` cases in `GPUTests` cover both sides, and the never-shown ones
 run headless.
 
+## Frames in flight
+
+`GPUView::setFramesInFlight` means different things per backend. On DXGI it is
+the depth of the present queue, and each queued frame is a frame of latency;
+the default is two. On Metal it is the layer's `maximumDrawableCount`, the pool
+of buffers to draw into, clamped to two or three; the default is three. A
+smaller pool makes `nextDrawable` wait for the display to hand a buffer back,
+which raises latency rather than lowering it.
+
+## Transparent views
+
+`GPUView::setTransparent(true)` lets a pass cleared to alpha 0 show what is
+behind the view; the colour a pass leaves is premultiplied. Opaque, the
+default, ignores the clear colour's alpha. A view in a
+`WindowOptions::transparentBackground` window is transparent either way. On
+Windows a transparent view is also how a view drawn over a `NativeChildSurface`
+in a top-level window still shows it.
+
 ## Windows
 
 The D3D12 backend is less exercised than the Metal one. Notes worth having:

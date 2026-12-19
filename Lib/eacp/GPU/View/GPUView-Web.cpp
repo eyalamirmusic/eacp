@@ -18,15 +18,6 @@
 #include <cstdint>
 #include <string_view>
 
-// A presenting view on the web is a <canvas> of its own, over the window's at
-// the view's bounds, under a WebGPU canvas context: the window backend hands
-// its CSS selector over in the view's
-// NativeSurfaceHandle (Kind::Web), the context is configured at the canvas's
-// pixel size, and each frame renders into the texture the context hands out
-// for that turn, which the page shows once the turn returns - there is no
-// present call. Frames are paced by the window's requestFrameCallback, which
-// the web backend answers on requestAnimationFrame.
-
 namespace eacp::GPU
 {
 namespace
@@ -260,9 +251,6 @@ struct GPUView::Native
 
         auto& context = getWebGPUContext(Device::shared());
 
-        // Every canvas takes bgra8unorm, and it is the drawable format a
-        // pipeline descriptor defaults to on every backend, so it is used
-        // whatever the page would prefer.
         format = wgpu::TextureFormat::BGRA8Unorm;
 
         auto configuration = wgpu::SurfaceConfiguration {};
@@ -273,9 +261,6 @@ struct GPUView::Native
         if (readableDrawable)
             configuration.usage |= wgpu::TextureUsage::CopySrc;
 
-        // Configuring sizes the canvas's backing store, and the browser
-        // stretches that over the canvas's CSS size, so a render scale below
-        // one is a smaller configuration and nothing else.
         width = scaledSide(record.pixelWidth);
         height = scaledSide(record.pixelHeight);
 
@@ -292,8 +277,6 @@ struct GPUView::Native
         return true;
     }
 
-    // The multisample image and the depth plane the canvas's texture draws
-    // with, made at the canvas's size and kept across frames.
     void rebuildCompanions()
     {
         companionsStale = false;
@@ -490,7 +473,6 @@ bool GPUView::isContinuous() const
     return impl->continuous;
 }
 
-// The canvas context's usage is fixed when it is configured.
 void GPUView::setReadableDrawable(bool readable)
 {
     if (impl->readableDrawable == readable)
@@ -516,7 +498,6 @@ int GPUView::maxFps() const
     return impl->maxFps;
 }
 
-// The page decides how many frames it queues; kept for the API's sake.
 void GPUView::setFramesInFlight(int count)
 {
     impl->framesInFlight = count < 1 ? 1 : count;
@@ -553,7 +534,6 @@ float GPUView::backingScale() const
     return impl->effectiveScale();
 }
 
-// The canvas is reconfigured at its new size before the next frame.
 void GPUView::setRenderScale(float scale)
 {
     const auto clamped = clampRenderScale(scale);
@@ -597,8 +577,6 @@ Graphics::Image GPUView::renderNativeContent(float scale)
     if (!device.isValid())
         return {};
 
-    // The pixels could not be read back, so an image of them would be blank
-    // rather than a picture of the view.
     if (!device.supportsReadback())
     {
         webgpuLogReadbackRefused();
