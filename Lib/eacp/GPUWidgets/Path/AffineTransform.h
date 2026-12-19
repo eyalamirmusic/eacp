@@ -4,18 +4,7 @@
 
 namespace eacp::GPUWidgets
 {
-// A 2D affine transform, applied to a point as
-//
-//     x' = a x + c y + tx
-//     y' = b x + d y + ty
-//
-// which is the naming and the order SVG's matrix(a b c d e f) uses, and
-// CGAffineTransform and D2D1::Matrix3x2F with it - so a document's six numbers
-// land in the six fields without anyone having to work out a convention.
-//
-// Composition reads in application order: a.then(b) is a followed by b. That is
-// the order a tree is walked in, parent before child, and the order a transform
-// list is written in, so nothing has to be reversed at the call site.
+// x' = a x + c y + tx, y' = b x + d y + ty: SVG's matrix(a b c d e f) order.
 struct AffineTransform
 {
     static AffineTransform translation(float x, float y);
@@ -29,40 +18,28 @@ struct AffineTransform
     static AffineTransform rotationAbout(float radians,
                                          const Graphics::Point& centre);
 
-    // This transform first, then `next`.
+    // This transform first, then next.
     AffineTransform then(const AffineTransform& next) const;
 
-    // This transform with `centre` as its fixed point instead of the origin.
+    // The same transform with centre as its fixed point.
     AffineTransform about(const Graphics::Point& centre) const;
 
     Graphics::Point apply(const Graphics::Point& point) const;
 
-    // The upright rectangle round the four corners of `rect` once they have
-    // been through this. Not the transform of a rectangle -- a turned one is
-    // not a rectangle -- but what a caller placing a scissor, sizing a texture
-    // or asking what was touched actually needs.
+    // The axis-aligned bounds of the transformed corners.
     Graphics::Rect apply(const Graphics::Rect& rect) const;
 
-    // How much this magnifies a length, as one number: the square root of the
-    // area scale. Exact for a rotation or a uniform scale, and the usual
-    // compromise for anything else - a stroke width has to become a single
-    // number whatever the matrix did to the two axes, and this is the number SVG
-    // itself picks for that.
+    // The square root of the area scale.
     float getScaleFactor() const;
 
     float getDeterminant() const;
 
-    // The transform that undoes this one, or the identity when there is none --
-    // which is a matrix that collapsed the plane onto a line or a point, and has
-    // no inverse to give. A caller that needs to know asks getDeterminant.
+    // The identity when the transform is singular.
     AffineTransform inverted() const;
 
     bool isIdentity() const;
 
-    // Exactly, since what asks is a cache deciding whether two things were
-    // placed by the same matrix -- and two matrices composed the same way out of
-    // the same numbers are bit-identical, while two that merely look alike are a
-    // different placement and deserve their own entry.
+    // Exact, bitwise comparison.
     bool operator==(const AffineTransform& other) const = default;
 
     float a = 1.f;

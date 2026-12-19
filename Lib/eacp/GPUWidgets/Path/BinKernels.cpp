@@ -19,11 +19,6 @@ void BinKernel::define()
     auto tilesHigh = var(tilesWideOf(height.get()));
     auto tileBase = var(toUInt(shape.w()));
 
-    // Pinned to a local, not left as an expression: the emitter re-emits a
-    // value in every block that mentions it, and this one is mentioned in the
-    // innermost loop of all - so unpinned it is four loads per entry written
-    // rather than four per segment. See CoverageKernel::coverageAt, which holds
-    // its tile offsets the same way and for the same reason.
     auto segment = var(segments.read4(item));
 
     auto topY = var(min(segment.get().y(), segment.get().w()));
@@ -31,9 +26,6 @@ void BinKernel::define()
     auto slope = var((segment.get().z() - segment.get().x())
                      / (segment.get().w() - segment.get().y()));
 
-    // The direction and the fixed-point scale are one number: the sign of the
-    // winding a crossing carries is the sign of its own segment, and the
-    // covered height is all that is left to multiply by.
     auto winding = var(select(segment.get().w() > segment.get().y(),
                               backdropFixedScale,
                               -backdropFixedScale));
@@ -56,9 +48,6 @@ void BinKernel::define()
                         auto leaves =
                             xAt(segment.get(), bandBottom.get(), slope.get());
 
-                        // The first column entirely to the right of the segment
-                        // within this band. Everything from there on is backdrop,
-                        // and everything before it is a list.
                         auto beyond = var(max(tileAfter(max(enters, leaves)), 0));
 
                         ifThen(mode == countMode,

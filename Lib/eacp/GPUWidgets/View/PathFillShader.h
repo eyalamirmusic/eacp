@@ -6,11 +6,7 @@
 
 namespace eacp::GPUWidgets
 {
-// The EDSL-authored shader for solid fills and strokes. It maps a path-space
-// position into clip space using the viewport size (top-left origin, y down, like
-// the View coordinate system) and paints every pixel the solid fill colour, read
-// straight from the uniform block in the fragment stage. Reusable on its own for
-// drawing any 2D triangle mesh in a flat colour.
+// Fills a FillVertex mesh in a flat colour; positions are top-left origin, y down.
 struct PathFillShader final : GPU::ShaderProgram
 {
     PathFillShader();
@@ -18,7 +14,7 @@ struct PathFillShader final : GPU::ShaderProgram
     void define() override;
 
     GPU::Uniform<GPU::Float2> viewport; // logical width/height paths map into
-    GPU::Uniform<GPU::Float4> color; // solid RGBA fill
+    GPU::Uniform<GPU::Float4> color;
 
     EACP_SHADER(viewport, color)
 };

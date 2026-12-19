@@ -4,9 +4,6 @@ namespace eacp::GPUWidgets
 {
 GPU::TextureFormat coverageFormat()
 {
-    // Asked once: the answer is the shared device's and does not change, and
-    // on Vulkan and D3D12 asking is a driver call, which every atlas resize and
-    // every path rasterized on its own would otherwise make again.
     static const auto format = []
     {
         auto mask = GPU::TextureFormat::R8Unorm;
@@ -37,9 +34,6 @@ GPU::UInt PathIndexedKernel::pathAt(const GPU::UInt& item)
                  [&] { hi = mid; });
          });
 
-    // lo is the first run starting past this item, so the one before it owns
-    // it. Stepped back with a clamp rather than a subtraction, the first entry
-    // being zero and therefore never past anything.
     return toUInt(max(lo.get(), 1) - 1);
 }
 
@@ -70,16 +64,6 @@ CoverageKernel::CoverageKernel()
 
 void CoverageKernel::define()
 {
-    // A block *is* a threadgroup, so which block this thread is in comes from
-    // the group's own index rather than from dividing the thread's.
-    //
-    // That is not a tidiness: everything between here and the loop -- the
-    // search, the twelve floats of the record, the two divisions by the path's
-    // block width -- has one answer per group. Asked through the thread id it
-    // is a dozen memory loads per thread that a compiler cannot prove uniform;
-    // asked through the group id it is provably uniform and the hardware
-    // answers it once for the whole group. On a path with half a segment test
-    // per pixel that difference was the rasterization several times over.
     auto group = groupPosition();
     auto lane = localPosition();
 
@@ -100,9 +84,6 @@ void CoverageKernel::define()
 
     auto blocksWide = (width + (unsigned) (blockSize - 1)) / (unsigned) blockSize;
 
-    // Where in its own path this thread's pixel is. A block past the end of the
-    // batch belongs to the last path and lands well below it, which is what the
-    // guard below retires - so the search never needs its own.
     auto local = block - toUInt(pathStarts[path]);
     auto pixelX = (local % blocksWide) * (unsigned) blockSize + lane.x;
     auto pixelY = (local / blocksWide) * (unsigned) blockSize + lane.y;
@@ -118,15 +99,6 @@ void CoverageKernel::define()
                                        tilesWideOf(width),
                                        place.x());
 
-               // The same coverage in all four channels. A one-channel mask is
-               // what this is, and where the device can store to R8Unorm the
-               // texture is one (see coverageFormat) and keeps only the first;
-               // elsewhere it is RGBA8, and whoever samples it reads the first
-               // channel either way.
-               //
-               // The origin is what lets several paths share one texture: the
-               // segments arrive in each path's own space, so only the write
-               // moves.
                write(coverage,
                      pixelX + originX,
                      pixelY + originY,
@@ -148,20 +120,8 @@ GPU::Float CoverageKernel::coverageAt(const GPU::UInt& pixelX,
     auto column = pixelX / (unsigned) tileSize;
     auto tile = tileBase + (pixelY / (unsigned) tileSize) * tilesWide + column;
 
-    // Everything left of this tile covers the pixel's whole row-slice, so its
-    // contribution depends on the row and not on the column - which is what
-    // lets it arrive as a number the thread starts from instead of a list it
-    // walks. One load, the stages ahead of this one having already summed it
-    // along the row.
     auto winding = var(cellAt(cellBase + column * height + pixelY));
 
-    // Held in locals rather than re-read: the loop condition is re-tested in
-    // the generated while header, and these do not change under it.
-    //
-    // The offsets are the batch's own, not the path's: the prefix sum that
-    // produced them ran over every tile of every path at once, so a tile's run
-    // is already where it is in the one segment array and nothing has a base
-    // to add.
     auto index = var(tileOffsets.load(tile));
     auto last = var(tileOffsets.load(tile + 1u));
 
@@ -175,10 +135,6 @@ GPU::Float CoverageKernel::coverageAt(const GPU::UInt& pixelX,
              auto bx = segment.z() - x;
              auto by = segment.w() - y;
 
-             // The part of the segment's vertical span that falls inside this
-             // pixel. Zero for a segment above it, below it, or horizontal -
-             // which is the one guard the body needs, since a horizontal
-             // segment is also the only one whose slope divides by zero below.
              auto low = clamp(min(ay, by), 0.f, 1.f);
              auto high = clamp(max(ay, by), 0.f, 1.f);
              auto spanHeight = high - low;
@@ -186,7 +142,6 @@ GPU::Float CoverageKernel::coverageAt(const GPU::UInt& pixelX,
              ifThen(spanHeight > 0.f,
                     [&]
                     {
-                        // Where the segment enters and leaves that span.
                         auto slope = 1.f / (by - ay);
                         auto xLow = ax + (low - ay) * slope * (bx - ax);
                         auto xHigh = ax + (high - ay) * slope * (bx - ax);
@@ -200,11 +155,6 @@ GPU::Float CoverageKernel::coverageAt(const GPU::UInt& pixelX,
 
     auto total = abs(winding.get());
 
-    // Even-odd folds the winding into a triangle wave - 0, 1, 0, 1 as it rises
-    // - so a doubly-wound region reads as a hole; non-zero simply saturates.
-    // Both are computed and one is chosen, rather than branched on: the choice
-    // is uniform across a whole path, so a branch here would buy nothing and
-    // cost the divergence check.
     auto folded = fract(total * 0.5f) * 2.f;
     auto evenOddCoverage = min(folded, 2.f - folded);
     auto nonZeroCoverage = min(total, 1.f);
