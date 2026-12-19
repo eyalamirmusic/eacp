@@ -28,17 +28,6 @@
 #include <optional>
 #include <utility>
 
-// Windows/D3D12 backend. Compiles the HLSL source with FXC into vertex/pixel
-// (or compute) bytecode; D3D12 consumes the blobs directly at pipeline
-// creation, so no shader objects exist at this level. SM 5.0 DXBC remains
-// valid input for D3D12 pipelines, which keeps the hand-written HLSL in tests
-// and examples working unchanged. A precompiled library is FXC's DXBC or
-// DXC's DXIL, compiled by the same calls at build time and copied into a blob
-// here. With Dxc::Options::enabled the source goes to DXC instead, as SM 6.0
-// DXIL in the same blobs (Dxc.h). A source that traces rays
-// (ShaderSource::usesRayQueries, or HLSL declaring a RayQuery) is the
-// exception: DXC at Shader Model 6.5 or nothing, and only precompiled DXIL.
-
 namespace eacp::GPU
 {
 namespace
@@ -59,7 +48,6 @@ constexpr auto pixelTarget =
 constexpr auto computeTarget =
     StageTarget {"cs_5_0", Dxc::Detail::computeProfile, ShaderStage::Compute};
 
-// A source that traces rays compiles through DXC alone, at Shader Model 6.5.
 StageTarget targetFor(const StageTarget& target, bool rayQueries)
 {
     if (!rayQueries)
@@ -73,9 +61,6 @@ bool tracesRays(const ShaderSource& source)
     return source.usesRayQueries || Dxc::Detail::declaresRayQuery(source.source);
 }
 
-// Why a source that traces rays cannot be compiled here, or nothing when it
-// can: DXC in use, on a device with DXR 1.1 and Shader Model 6.5 whose ray
-// queries are trusted.
 std::optional<std::string> rayQueryRefusal(const ShaderSource& source,
                                            const DxcCompiler& dxc)
 {
@@ -188,9 +173,6 @@ winrt::com_ptr<ID3DBlob> compileStage(const DxcCompiler& dxc,
     return compileWithFxc(source, entry, target, defines, messages);
 }
 
-// A library's source for one set of pipeline constants: loaded from the blobs
-// a shader set listed that set for, or compiled once more, and what compiling
-// it said.
 struct D3D12ProgramVariant
 {
     PipelineConstants constants;
@@ -251,8 +233,6 @@ struct Rejection
     std::string reason;
 };
 
-// One format's blobs for every stage the source has, as far as they are
-// embedded.
 struct EmbeddedFormat
 {
     EmbeddedFormat(D3D12Format formatToUse,
@@ -286,9 +266,6 @@ struct EmbeddedFormat
         return stages.front().name;
     }
 
-    // D3D12 only looks at the bytes when a pipeline is created, so the
-    // container is read here, which is what catches a damaged blob, or one of
-    // the other format, in time to try the next.
     std::optional<Rejection> loadInto(D3D12ShaderProgram& program) const
     {
         for (const auto& embedded: stages)
@@ -356,10 +333,6 @@ std::string_view insteadOf(std::optional<D3D12Format> next)
 
 struct ShaderLibrary::Native
 {
-    // The device is taken through its locked reference rather than from
-    // `device`, whose queue and device pointer the main thread replaces
-    // unlocked when it recovers from device loss: a ShaderWarmUp builds
-    // libraries on its worker.
     Native(Device&, const ShaderSource& source, CompilationInfo& messages)
         : d3dDevice(getD3D12Shared().deviceReference())
     {
@@ -370,9 +343,6 @@ struct ShaderLibrary::Native
             return;
         }
 
-        // An empty source is a build something declined to make, and whatever
-        // declined it has already said why - see ComputeProgram::prepare. There
-        // is nothing here to compile and nothing for FXC to log.
         if (source.source.empty())
         {
             messages.add(CompilationMessageType::Error,
@@ -446,13 +416,7 @@ struct ShaderLibrary::Native
         return compiled;
     }
 
-    // FXC has no specialisation: each set of constants is the blobs a shader
-    // set listed it for (ShaderSetDefinition::visitWithOverrides), or else the
-    // source compiled again with their macros defined, once, and kept with
-    // what compiling it said. The empty set is the library as compiled or
-    // precompiled, and has no variant. The handler sees a compiled variant
-    // once the lock is released; it never throws, since a variant is made
-    // from inside pipeline creation and compilationInfo().
+    // Null for the empty set. Reports a compiled variant without throwing.
     const D3D12ProgramVariant* variantFor(const PipelineConstants& constants) const
     {
         if (constants.isEmpty() || !specializable.has_value())
@@ -494,12 +458,6 @@ struct ShaderLibrary::Native
         return &program;
     }
 
-    // Loads into `into` the blobs under `key` - the source's own, or one set
-    // of constants' variant key - in the format the device takes
-    // (Precompiled::chooseFormat) when every stage of it is embedded, trying
-    // the other when one will not load, and says whether one did; when not,
-    // the source is compiled instead. Asks the device, never DXC, so a library
-    // that loads a blob never makes the DXC locator run.
     bool loadPrecompiled(const ShaderSource& source,
                          const std::string& key,
                          D3D12ShaderProgram& into,
@@ -508,9 +466,6 @@ struct ShaderLibrary::Native
         auto dxil = EmbeddedFormat {D3D12Format::dxil, key, source};
         auto dxbc = EmbeddedFormat {D3D12Format::dxbc, key, source};
 
-        // FXC cannot have compiled a ray query, so a DXBC blob under its key is
-        // never taken; shaderModel6 is then whether the device has ray queries,
-        // which the Shader Model 6.5 DXIL needs.
         dxbc.discarded = rayQueries;
 
         const auto choose = [&]

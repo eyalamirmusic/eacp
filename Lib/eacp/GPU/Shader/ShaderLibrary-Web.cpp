@@ -12,7 +12,6 @@ namespace eacp::GPU
 {
 namespace
 {
-// The browser's WGSL compiler: Tint in Chrome's Dawn.
 constexpr auto tintCompilerName = std::string_view {"Tint"};
 
 CompilationMessageType messageTypeOf(wgpu::CompilationMessageType type)
@@ -28,8 +27,7 @@ CompilationMessageType messageTypeOf(wgpu::CompilationMessageType type)
     }
 }
 
-// The messages Chrome's WGSL compiler gave, where this executable can wait for
-// them; nothing where it cannot, and the pipeline is then the only check.
+// Empty where this executable cannot wait.
 CompilationInfo collectMessages(const wgpu::ShaderModule& module)
 {
     auto info = CompilationInfo {};
@@ -67,8 +65,6 @@ CompilationInfo collectMessages(const wgpu::ShaderModule& module)
     return info;
 }
 
-// The entry points a pipeline will ask the module for. An empty module is
-// valid WGSL, so a library is only whole once the source declares them.
 Vector<std::string> entriesOf(const ShaderSource& source)
 {
     if (source.isCompute())
