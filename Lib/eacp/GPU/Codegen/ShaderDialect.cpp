@@ -14,7 +14,6 @@
 
 namespace eacp::GPU::ShaderEmission
 {
-// The n is for nan and inf.
 constexpr auto floatLiteralMarkers = std::string_view {".en"};
 
 std::string formatShaderFloatLiteral(float value)
@@ -32,8 +31,6 @@ std::string formatWgslFloatLiteral(float value, bool half)
     if (std::isfinite(value))
         return formatShaderFloatLiteral(value) + (half ? "h" : "");
 
-    // Through a function, so the value is not a constant expression, which WGSL
-    // refuses to evaluate to one that is not finite.
     auto bits = Strings::format("bitcast<f32>({}({}u))",
                                 wgslRuntimeBitsHelper,
                                 std::bit_cast<std::uint32_t>(value));
@@ -107,8 +104,6 @@ std::string_view findRename(Backend backend,
     return findPrefixRename(prefixed, name);
 }
 
-// A constructor-style cast is recorded as a call under the target's canonical
-// type name, so float2(v) leaves as vec2(v).
 std::string_view findDialectRename(Backend backend, const std::string& name)
 {
     if (backend == Backend::DirectX)
@@ -157,7 +152,6 @@ std::string getRoundHalfFunction(ValueType type)
         "eacpRoundHalf{}x{}", matrixRows(type), matrixColumns(type));
 }
 
-// as_type<uint2>(x) is bitcast<vec2<u32>>(x).
 std::string getWgslBitcastName(const std::string& name)
 {
     auto target = name.substr(bitcastPrefix.size());
@@ -212,14 +206,12 @@ constexpr auto glslComparisonFunctions =
                              {"==", "equal"},
                              {"!=", "notEqual"}};
 
-// GLSL reserves the comparison operators for scalars. Empty for an operator
-// with no componentwise function.
+// Empty for an operator with no componentwise function.
 std::string_view getGlslComparisonFunction(const std::string& op)
 {
     return findExactRename(glslComparisonFunctions, op);
 }
 
-// One static sampler per sampling configuration, shared by every texture.
 std::string getHlslSamplerName(const TextureSampling& sampling)
 {
     return Strings::format("samplerConfig{}", samplingIndex(sampling));
@@ -234,8 +226,7 @@ std::string_view getVectorComponentSuffix(int component)
     return lanes[component];
 }
 
-// packed_float4 rather than float4: a BufferRange may start at any four-byte
-// offset, and float4 needs sixteen-byte alignment.
+// A BufferRange may start at any four-byte offset.
 std::string_view getMetalPackedVectorType(ValueType type)
 {
     constexpr auto floats = Array<std::string_view, 3> {

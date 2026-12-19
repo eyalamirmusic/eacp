@@ -9,7 +9,7 @@ namespace
 {
 constexpr auto simdMatrixScratchName = std::string_view {"sgmScratch"};
 
-// The largest power of two below the count, so a ragged tail folds in first.
+// The largest power of two below the count.
 int getReductionStride(int threads)
 {
     auto stride = 1;
@@ -20,7 +20,6 @@ int getReductionStride(int threads)
     return stride;
 }
 
-// A group smaller than a SIMD group is its own SIMD group.
 int getReductionWidth(const ShaderGraph& graph, ReductionScope scope)
 {
     auto threads = getThreadsPerGroup(graph);
@@ -36,8 +35,6 @@ bool doesFoldSpanWholeGroup(const ShaderGraph& graph, ReductionScope scope)
     return getReductionWidth(graph, scope) == getThreadsPerGroup(graph);
 }
 
-// Only the narrow scope: the hardware SIMD width is a pipeline property, and
-// an Intel Mac runs eight or sixteen lanes, so a small group may be several.
 bool doesMetalFoldInOneInstruction(ReductionScope scope)
 {
     return scope == ReductionScope::Simd;
@@ -50,7 +47,6 @@ std::string getSimdMatrixMemoryName(const Statement& statement)
 }
 
 // Each lane holds elements 2 * lane and 2 * lane + 1 of the row-major patch.
-// Not the whole 8x8: FXC caps a kernel's per-thread arrays at 4096 registers.
 constexpr int simdMatrixLaneElements =
     simdMatrixSize * simdMatrixSize / simdGroupWidth;
 constexpr int simdMatrixLanesPerRow = simdMatrixSize / simdMatrixLaneElements;
@@ -71,7 +67,6 @@ int getSimdMatrixScratchElementCount(const ShaderGraph& graph)
            * simdMatrixScratchPerGroup;
 }
 
-// simdgroup_multiply_accumulate takes packed operands directly, so nothing widens.
 constexpr std::string_view getMetalSimdMatrixType(SimdMatrixElement element)
 {
     switch (element)
@@ -105,8 +100,6 @@ constexpr std::string_view getBitsOfFloatFunction(Backend backend)
     return backend == Backend::Vulkan ? "floatBitsToUint" : "asuint";
 }
 
-// A counted loop over a uint, which WGSL declares as a var and steps without
-// the C family's prefix increment.
 std::string printCountedLoopHeader(Backend backend,
                                    const std::string& name,
                                    const std::string& first,
@@ -271,8 +264,6 @@ std::string_view getHlslBarrier(BarrierMemory memory)
 }
 } // namespace
 
-// WGSL and GLSL name one barrier per address space; Metal and HLSL take the
-// spaces as one barrier's argument or name.
 std::string formatBarrierStatement(Backend backend,
                                    const std::string& indent,
                                    BarrierMemory memory)
@@ -332,8 +323,6 @@ std::string printSimdMatrixLaneColumn(int which)
 
     return Strings::format("sgmColumn + {}u", which);
 }
-// FXC has no wave intrinsics and GLSL subgroups have no fixed width, so both
-// fold through a scratch tree.
 std::string StageEmitter::formatGroupReduction(const Statement& statement,
                                                const StatementScope& scope)
 {
@@ -383,8 +372,6 @@ std::string StageEmitter::formatMetalGroupReduction(const Statement& statement,
     return source + barrier;
 }
 
-// The partner bound is the scratch's own: a group that is not a whole number
-// of SIMD groups, refused only by an assert, would otherwise read past it.
 std::string StageEmitter::formatTreeGroupReduction(const Statement& statement,
                                                    const StatementScope& scope)
 {
@@ -465,8 +452,6 @@ bool StageEmitter::isMetal() const
     return printer.backend == Backend::Metal;
 }
 
-// Without wave matrix operations a fragment is spread over the lanes, and the
-// product exchanges through threadgroup scratch between two barriers.
 std::string StageEmitter::formatSimdMatrixDeclaration(int slot) const
 {
     if (isMetal())
@@ -505,8 +490,6 @@ std::string StageEmitter::formatSimdMatrixFill(const Statement& statement,
                            value);
 }
 
-// Each element is fetched alone: the caller's offset and stride need not be
-// even, so a lane's pair may straddle two words.
 std::string StageEmitter::formatSimdMatrixLaneElement(const Statement& statement,
                                                       const SimdMatrixPatch& patch,
                                                       int which) const
@@ -589,7 +572,6 @@ std::string StageEmitter::formatMetalSimdMatrixTransfer(const Statement& stateme
         "{}simdgroup_store({}, {}, {});\n", indent, name, pointer, patch.stride);
 }
 
-// Staging both operands first is what lets the accumulator be an operand.
 std::string StageEmitter::formatSimdMatrixMultiplyAdd(const Statement& statement,
                                                       const StatementScope& scope)
 {
@@ -648,9 +630,6 @@ std::string StageEmitter::formatSimdMatrixMultiplyAdd(const Statement& statement
     return source + barrier;
 }
 
-// HLSL's for scopes its counter to the enclosing block, and FXC warns of a
-// second loop over the same accumulator reusing it, so each later product gets
-// a numbered counter of its own.
 std::string StageEmitter::nameSimdMatrixProductStep(int accumulatorSlot)
 {
     if (simdMatrixProductCounts.size() <= accumulatorSlot)

@@ -10,13 +10,9 @@ namespace eacp::GPU::ShaderEmission
 {
 class StageEmitter;
 
-// What a Return statement prints at `indent`, after the locals its roots share
-// are named: a kernel's bare return, or a render function's outputs.
 using ReturnPrinter =
     std::function<std::string(const StageEmitter&, const std::string& indent)>;
 
-// Any operation evaluated more than once becomes a tN local. A name is given
-// up once a statement writes something it read, and a loop condition takes none.
 class StageEmitter
 {
 public:
@@ -30,20 +26,16 @@ public:
     std::string declareArrays(const Vector<int>& roots, std::string_view indent);
     std::string emitBlock(int block, std::string_view indentToUse);
 
-    // A variable declared outside every block this emits: a function's
-    // parameter, which its signature declares, or a module variable.
+    // For a variable declared outside every block this emits.
     void markInScope(int slot) { variablesInScope[slot] = 1; }
 
-    // The module variables (ShaderGraph::beginModuleScope) as GLSL, HLSL and
-    // WGSL declare them, globals ahead of every function; none on Metal,
-    // whose kernel declares them in its body.
     bool isDeclaredAtModuleScope(int slot) const;
+    // Empty on Metal.
     std::string declareModuleVariables() const;
 
     bool isWgsl() const;
 
-    // `T name` in the C family, `let name: T` or `var name: T` in WGSL, which
-    // takes the keyword: let for a value never assigned again, var otherwise.
+    // `keyword` is WGSL's let or var; the C family ignores it.
     std::string printDeclaration(std::string_view keyword,
                                  const std::string& type,
                                  const std::string& name) const;
@@ -52,7 +44,6 @@ public:
     ExprPrinter printer;
     int localCount = 0;
 
-    // The outputs a Return evaluates where it stands, and how it prints them.
     Vector<int> returnRoots;
     ReturnPrinter printReturn = [](const StageEmitter&, const std::string& indent)
     { return indent + "return;\n"; };
@@ -221,21 +212,14 @@ private:
     Vector<char> written;
     Vector<char> buffersWritten;
 
-    // The constructs a break or continue would land in, innermost last: a loop
-    // (jumpsToLoop), or a switch, by the flag that carries a loop jump out of
-    // it - or noJumpFlag where none of its clauses jumps.
+    // Innermost last: jumpsToLoop, or a switch's jump flag, or noJumpFlag.
     static constexpr int jumpsToLoop = -1;
     static constexpr int noJumpFlag = -2;
     Vector<int> jumpTargets;
     int controlCount = 0;
 
-    // Per variable: whether its declaration was printed in a block still open.
     Vector<char> variablesInScope;
-
-    // Per variable: whether anything reads it (collectReadVariables).
     Vector<char> readVariables;
-
-    // Per SIMD-group matrix accumulator: the multiply-adds emitted into it.
     Vector<int> simdMatrixProductCounts;
 };
 } // namespace eacp::GPU::ShaderEmission

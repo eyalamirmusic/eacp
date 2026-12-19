@@ -69,8 +69,7 @@ std::string formatHlslOverride(const ShaderGraph& graph, int id)
         macro);
 }
 
-// The id is the pipeline constant's, which a WebGPU pipeline is handed as the
-// key "<id>". Like GLSL's, an override without a default holds zero.
+// A WebGPU pipeline sets it under the key "<id>".
 std::string formatWgslOverride(const ShaderGraph& graph, int id)
 {
     const auto& declaration = graph.overrides()[id];

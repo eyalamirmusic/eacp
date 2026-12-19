@@ -4,16 +4,6 @@
 
 #include <cassert>
 
-// The inline ray query (RayQuery.h) in the three dialects that have one. A
-// query is an object declared where its statement stands, started with the
-// ray, and stepped until the traversal ends; the candidate block runs inside
-// that loop for every non-opaque triangle, and the committed hit is read from
-// the object afterwards. Every backend sees triangles counter-clockwise from
-// the ray's origin as front-facing: D3D12 and Vulkan through the instance
-// flags their builds write, Metal through the winding set here. Metal names
-// the winding as seen down the ray, the other way round, so measured on
-// hardware, winding::clockwise is the one that gives that convention.
-
 namespace eacp::GPU::ShaderEmission
 {
 namespace
@@ -33,7 +23,6 @@ struct RayQueryFieldSpelling
     std::string_view glsl;
 };
 
-// GLSL's index queries answer an int; the graph reads a UInt.
 constexpr auto rayQueryFieldSpellings = Array<RayQueryFieldSpelling, 6> {{
     {RayQueryField::Distance,
      "get_committed_distance",
@@ -143,9 +132,6 @@ std::string joinRayFlags(const Vector<std::string_view>& flags,
     return joined.empty() ? std::string(none) : joined;
 }
 
-// A query with no candidate block forces every triangle opaque; one with a
-// block leaves each run's own opacity in place, so only the non-opaque ones
-// reach it. Metal's force_opacity says the same below.
 std::string printHlslRayFlags(const RayQueryDeclaration& declaration)
 {
     auto flags = Vector<std::string_view> {};
@@ -289,8 +275,6 @@ std::string StageEmitter::emitRayQuery(const Statement& statement,
                                       scope);
     source += printRayQueryStart(statement, scope.indent);
 
-    // Whatever the candidate block assigns, a name bound before it for
-    // something reading that is no longer the value inside it.
     dropStaleLocals(statement, scope.open);
 
     return source + printRayQueryTraversal(statement, scope.indent);
@@ -318,8 +302,6 @@ std::string StageEmitter::printRayQueryStart(const Statement& statement,
     return printGlslRayQueryStart(declaration, query, ray, indent);
 }
 
-// Stepped to its end whether or not it has a candidate block: a traversal
-// with only opaque triangles ends on its first step.
 std::string StageEmitter::printRayQueryTraversal(const Statement& statement,
                                                  const std::string& indent)
 {
@@ -358,7 +340,6 @@ std::string StageEmitter::emitRayQueryCommit(const Statement& statement,
         "{}rayQueryConfirmIntersectionEXT({});\n", scope.indent, query);
 }
 
-// Under the name every storage slot is declared with, its type the structure's.
 std::string ExprPrinter::printAccelerationStructure(const Expr& expr) const
 {
     return Strings::format("buffer{}", expr.index);

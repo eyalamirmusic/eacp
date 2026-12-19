@@ -41,8 +41,6 @@ bool isNarrowerThanOneSimdGroup(const ShaderGraph& graph)
     return !graph.usesSimdGroups() || isWholeNumberOfSimdGroups(graph);
 }
 
-// A group narrower than one SIMD group is its own SIMD group; only a partial
-// trailing one makes a fold undefined.
 [[maybe_unused]] bool hasValidSimdReductionShape(const ShaderGraph& graph)
 {
     return !graph.usesSimdReduction() || isNarrowerThanOneSimdGroup(graph)
@@ -138,8 +136,6 @@ std::string printKernelUniformBlock(const ShaderGraph& graph, Backend backend)
         backend, uniformTypes, uniformNames, vulkanComputeUniformBinding);
 }
 
-// A group memory array: `threadgroup float s0[64];` in the C family,
-// `var<workgroup> s0: array<f32, 64>;` in WGSL.
 std::string printGroupArray(Backend backend,
                             std::string_view qualifier,
                             std::string_view type,
@@ -415,7 +411,6 @@ std::string printHlslKernelBuffers(const ShaderGraph& graph)
     return source;
 }
 
-// Texture registers start above every buffer slot: both share t and u here.
 std::string printHlslKernelTextures(const ShaderGraph& graph)
 {
     auto source = std::string {};
@@ -506,8 +501,6 @@ std::string printWgslKernelBindings(const ShaderGraph& graph)
     return source;
 }
 
-// The builtins arrive as uint vectors of three, taken to the dispatch's rank
-// under the names the other dialects give them.
 std::string printWgslKernelSignature(const ShaderGraph& graph)
 {
     const auto group = graph.threadGroupShape();
@@ -536,9 +529,6 @@ std::string printWgslKernelSignature(const ShaderGraph& graph)
     return source + ")\n{\n";
 }
 
-// WebGPU dispatches at most 65535 groups along an axis, so a 1D dispatch past
-// that arrives as rows of groups, and its thread and group indices are taken
-// linear over them; the bounds guard drops the threads past the count.
 std::string printWgslLinearIndices(const ShaderGraph& graph)
 {
     auto source = Strings::format(
@@ -591,8 +581,6 @@ std::string printWgslKernelOpening(const ShaderGraph& graph,
     return source + printWgslKernelIndices(graph);
 }
 
-// The functions the kernel calls are defined after every global they may name
-// and ahead of the entry point.
 std::string printKernelOpening(const ShaderGraph& graph,
                                Backend backend,
                                const std::string& functions)
@@ -617,8 +605,6 @@ Vector<int> getKernelRoots(const ShaderGraph& graph)
     return roots;
 }
 
-// WGSL checks a function against the stage calling it: a kernel's take no
-// derivative.
 [[maybe_unused]] bool calledFunctionsTakeNoDerivedLevel(const ShaderGraph& graph,
                                                         const Vector<int>& functions)
 {
@@ -651,8 +637,6 @@ Vector<int> getKernelRoots(const ShaderGraph& graph)
     return true;
 }
 
-// No early return in a kernel that barriers: threads returning ahead of a
-// barrier the rest wait at is undefined, so such a kernel bounds its own stores.
 std::string printKernelPrologue(const ShaderGraph& graph, Backend backend)
 {
     auto source = std::string {};

@@ -37,8 +37,7 @@ std::string hlslSamplerOf(const ShaderGraph& graph, const Expr& expr)
     return getHlslSamplerName(graph.textureSampling(expr.index));
 }
 
-// The combined sampler a GLSL call reads: the slot's own, or one built from
-// its image and a sampler binding.
+// The slot's own, or one built from its image and a sampler binding.
 std::string glslSampledOf(const ShaderGraph& graph, const Expr& expr)
 {
     if (expr.sampler < 0)
@@ -80,8 +79,6 @@ int glslComponentOf(char component)
     return (int) std::string_view {"xyzw"}.find(component);
 }
 
-// A plain read of a depth kind is a vec4 off GLSL's non-shadow sampler; the
-// other two dialects hand back the one channel.
 bool readsOneDepthChannel(TextureKind kind, TextureFunction function)
 {
     return isDepth(kind)
@@ -130,9 +127,6 @@ std::string_view getHlslThirdDimension(TextureKind kind)
     return isLayered(kind) ? "layers" : "1";
 }
 
-// GetDimensions answers through out-parameters, so a size or a count read as
-// an expression goes through one helper per kind: width, height, the depth or
-// the layers, and the levels, at one level.
 std::string getHlslTextureInfoHelper(TextureKind kind)
 {
     const auto third = getHlslThirdDimension(kind);
@@ -185,8 +179,6 @@ std::string getHlslStorageSizeName(int slot)
     return Strings::format("eacpStorageSize{}", slot);
 }
 
-// A storage slot's helper takes its own declared type, so it is one per slot;
-// a typed UAV's GetDimensions has no level, an SRV's leads with one.
 std::string getHlslStorageSizeHelper(const ShaderGraph& graph, int slot)
 {
     const auto flat = graph.textureKind(slot) == TextureKind::Texture2D;
@@ -208,8 +200,6 @@ std::string getHlslStorageSizeHelper(const ShaderGraph& graph, int slot)
                            flat ? "1u" : "depth");
 }
 
-// What HLSL's typed UAV hands back is as wide as the format; WGSL's load is
-// four wide, the rest (0, 0, 1).
 std::string widenToFour(const std::string& value,
                         int channels,
                         ValueType type,
@@ -279,7 +269,6 @@ std::string getTextureQueryHelpers(const ShaderGraph& graph, Backend backend)
     return definitions;
 }
 
-// WGSL takes the layer beside the coordinates, as Metal does.
 std::string
     ExprPrinter::printStorageAddress(int slot, int coordinates, int layer) const
 {
@@ -380,9 +369,6 @@ std::string ExprPrinter::printTextureFunction(const Expr& expr) const
     return printGlslTextureFunction(expr);
 }
 
-// The EDSL's texture functions are WGSL's own, so each is the call it names:
-// the layer beside the coordinate, a depth kind's level an integer, a colour
-// gather's component its first argument.
 std::string ExprPrinter::printWgslTextureFunction(const Expr& expr) const
 {
     const auto kind = graph.textureKind(expr.index);
@@ -449,7 +435,7 @@ std::string ExprPrinter::printWgslTextureFunction(const Expr& expr) const
     }
 }
 
-// The coordinate HLSL and GLSL take: an array's layer rides in it as a float.
+// An array's layer rides in the coordinate as a float.
 std::string ExprPrinter::printTextureLocation(const Expr& expr) const
 {
     const auto kind = graph.textureKind(expr.index);
@@ -548,8 +534,6 @@ std::string ExprPrinter::printMetalTextureFunction(const Expr& expr) const
     }
 }
 
-// HLSL's comparisons are level-zero ones whichever WGSL function asked, the
-// derived level of a one-level depth view being 0 anyway.
 std::string ExprPrinter::printHlslTextureFunction(const Expr& expr) const
 {
     const auto kind = graph.textureKind(expr.index);
@@ -612,8 +596,6 @@ std::string ExprPrinter::printHlslTextureFunction(const Expr& expr) const
     }
 }
 
-// The shadow samplers take the reference inside the coordinate, except a cube
-// array's, whose coordinate is already four wide.
 std::string ExprPrinter::printGlslTextureCompare(const Expr& expr) const
 {
     const auto kind = graph.textureKind(expr.index);
@@ -699,8 +681,6 @@ std::string ExprPrinter::printGlslTextureFunction(const Expr& expr) const
     return readsOneDepthChannel(kind, function) ? call + ".r" : call;
 }
 
-// Metal reads at unsigned coordinates, the other two at signed ones with the
-// level (and the layer) packed beside them.
 std::string ExprPrinter::printTexelLoad(const Expr& expr) const
 {
     if (graph.textureAccess(expr.index) == TextureAccess::ReadWrite)

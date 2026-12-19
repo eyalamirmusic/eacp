@@ -8,8 +8,6 @@ namespace
 {
 constexpr auto structComponentNames = std::string_view {"xyzw"};
 
-// GLSL and WGSL construct a struct from its members in order by its own name;
-// MSL and HLSL go through a helper.
 bool hasStructConstructorHelper(Backend backend)
 {
     return backend == Backend::Metal || backend == Backend::DirectX;
@@ -44,8 +42,6 @@ std::string formatStructPadding(int bytes, int& padCount)
     return Strings::format("    uchar eacpPad{}[{}];\n", padCount++, bytes);
 }
 
-// WGSL's own layout is the one the offsets were taken in, so its members
-// need nothing beside them.
 std::string formatWgslStructBody(const ShaderGraph& graph, int structId)
 {
     const auto& type = graph.structType(structId);
@@ -60,8 +56,6 @@ std::string formatWgslStructBody(const ShaderGraph& graph, int structId)
     return source + "}\n\n";
 }
 
-// MSL pads a shareable struct out to WGSL's offsets; every other declaration
-// is the members as they are.
 std::string formatStructBody(const ShaderGraph& graph, Backend backend, int structId)
 {
     if (backend == Backend::WebGPU)
@@ -121,8 +115,6 @@ std::string
                            backend == Backend::Metal ? " = {}" : "");
 }
 
-// Where one element of an HLSL struct buffer starts: the index times the
-// stride. An offset into it is a constant from StructLayout.
 struct HlslStructElement
 {
     std::string buffer;
@@ -139,9 +131,6 @@ std::string printHlslStructAddress(const HlslStructElement& element, int offset)
         "({}) * {}u + {}u", element.index, element.stride, offset);
 }
 
-// A half's word and the shift to its bits within it: fixed where every
-// element starts on a word, computed where an element of halves alone starts
-// on half of one.
 struct HlslHalfPlace
 {
     std::string word;
@@ -205,8 +194,6 @@ std::string
     return Strings::format("float{}({})", width, components);
 }
 
-// A matrix is built from its columns as the transpose of the rows-first
-// shape, as every HLSL matrix value here is.
 std::string
     printHlslValueLoad(const HlslStructElement& element, int offset, ValueType type)
 {
@@ -277,8 +264,6 @@ std::string printHlslWordStore(const HlslStructElement& element,
                            value);
 }
 
-// A word at a time: FXC drops some of the words a Store2 or Store3 wrote when a
-// later store in the thread lands on one of them.
 std::string printHlslValueStore(const HlslStructElement& element,
                                 int offset,
                                 ValueType type,
@@ -399,8 +384,6 @@ std::string printHlslStructLoad(const ShaderGraph& graph,
         getHlslStructElement(graph, slot, index), target.offset, target.type);
 }
 
-// A nested struct or the whole element is stored a leaf at a time, each from
-// its own path under the value.
 std::string printHlslStructStore(const ShaderGraph& graph,
                                  int slot,
                                  const std::string& index,

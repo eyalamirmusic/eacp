@@ -22,7 +22,6 @@ using namespace ShaderEmission;
 
 constexpr auto stageIndent = std::string_view {"    "};
 
-// Attributes the fragment stage reads, carried as varyings after the declared ones.
 struct PromotedAttributes
 {
     Vector<int> varyingOf; // attribute slot -> varying index, -1 = not read
@@ -48,8 +47,6 @@ Vector<int> getVertexStageRoots(const ShaderGraph& graph)
     return roots;
 }
 
-// The vertex outputs and every expression the vertex stage's statements read,
-// the functions it calls included.
 Vector<int> getVertexStatementRoots(const ShaderGraph& graph)
 {
     auto roots = getVertexStageRoots(graph);
@@ -62,8 +59,7 @@ Vector<int> getVertexStatementRoots(const ShaderGraph& graph)
     return roots;
 }
 
-// The colour targets the fragment writes, in target order; the first alone
-// when it writes none, so a graph with no colour emits as it always has.
+// In target order; the first alone when the fragment writes none.
 Vector<int> getWrittenTargets(const ShaderGraph& graph)
 {
     auto targets = Vector<int> {};
@@ -78,8 +74,6 @@ Vector<int> getWrittenTargets(const ShaderGraph& graph)
     return targets;
 }
 
-// One Float4 to the first target is returned bare; anything else, or a depth
-// or a mask beside it, goes out through a struct.
 bool writesOnlyOneColour(const ShaderGraph& graph)
 {
     auto targets = getWrittenTargets(graph);
@@ -99,8 +93,6 @@ std::string getGlslFragmentOutputName(int target)
                        : Strings::format("fragColor{}", target);
 }
 
-// The colours, the alpha test and the two optional outputs: what the fragment
-// body plans its locals for after the statements have run.
 Vector<int> getFragmentOutputRoots(const ShaderGraph& graph)
 {
     auto roots = Vector<int> {};
@@ -125,8 +117,6 @@ Vector<int> getFragmentStageRoots(const ShaderGraph& graph)
     return roots;
 }
 
-// A Varying read is the stage boundary. The visited set keeps the walk linear:
-// shared subtrees would otherwise make it exponential.
 bool doesReferenceUniform(const ShaderGraph& graph, int node, VisitSet& seen)
 {
     if (node < 0 || !seen.visit(node))
@@ -205,8 +195,6 @@ bool doesReachForeignBuiltIn(const ShaderGraph& graph,
     return false;
 }
 
-// Whether every built-in the stage's roots reach is one that stage is handed.
-// A Varying read is the boundary: what feeds it is the vertex stage's.
 [[maybe_unused]] bool readsOnlyItsOwnBuiltIns(const ShaderGraph& graph,
                                               const Vector<int>& roots,
                                               ShaderStage stage)
@@ -277,9 +265,6 @@ bool doesAnyReferenceUniform(const ShaderGraph& graph, const Vector<int>& roots)
     return false;
 }
 
-// Every node one stage evaluates from its roots: arguments and the elements of
-// the constant arrays it subscripts, stopping at a Varying, past which the
-// value is the vertex stage's.
 Vector<int> collectReachedNodes(const ShaderGraph& graph, const Vector<int>& roots)
 {
     auto seen = VisitSet {graph.nodeCount()};
@@ -340,7 +325,6 @@ PromotedAttributes findPromotedAttributes(const ShaderGraph& graph)
 
     auto reached = collectFragmentAttributeReads(graph);
 
-    // Ascending node order, so the implicit varyings follow declaration order.
     for (auto node = 0; node < graph.nodeCount(); ++node)
     {
         if (reached[node] == 0)
@@ -492,9 +476,6 @@ private:
 
     bool isWgsl() const { return backend == Backend::WebGPU; }
 
-    // WGSL's stage structs: the attributes and the varyings at their locations,
-    // the position and the fragment's extra outputs as builtins. A struct with
-    // no member is refused, so a vertex stage reading no attribute has none.
     std::string printWgslStageStructs() const
     {
         auto source = std::string {};
@@ -546,8 +527,6 @@ private:
         return source + "}\n\n";
     }
 
-    // Flat takes the first vertex's value whether First or Either was asked,
-    // as on the other backends; an integer varying is never anything else.
     static std::string getWgslInterpolation(ValueType type,
                                             Interpolation interpolation)
     {
@@ -653,7 +632,6 @@ private:
         return roots;
     }
 
-    // The functions the roots call, defined ahead of the stage that calls them.
     std::string printFunctions(const Vector<int>& roots) const
     {
         return printFunctionDefinitions(
@@ -739,8 +717,6 @@ private:
         return source + "};\n\n";
     }
 
-    // The fragment inputs past the stage_in struct, each a parameter of its
-    // own on Metal and HLSL. GLSL reads its gl_ variables instead.
     std::string printFragmentBuiltInParameters(std::string_view separator) const
     {
         struct Parameter
@@ -812,7 +788,6 @@ private:
         return source;
     }
 
-    // Storage buffers sit at registers above every texture slot.
     std::string printHlslBindings() const
     {
         auto source = std::string {};
@@ -959,8 +934,6 @@ private:
     }
 
     // Clip y is left as computed: Vulkan's flip is a negative viewport height.
-    // The statements run first, as the fragment's do, so the position and the
-    // varyings read the variables they leave behind.
     std::string printVertexBody() const
     {
         auto stage = StageEmitter {graph, backend};
@@ -985,8 +958,6 @@ private:
                + "    return output;\n}\n\n";
     }
 
-    // The position and the varyings, and on Metal and HLSL the struct holding
-    // them; the function's last lines, and an early return's.
     std::string printVertexOutputs(const StageEmitter& stage,
                                    std::string_view indent) const
     {
@@ -1004,7 +975,6 @@ private:
                + printVaryingAssignments(stage, "output.v", indent);
     }
 
-    // Braced on Metal and HLSL, so the struct it declares is its own.
     std::string printVertexReturn(const StageEmitter& stage,
                                   const std::string& indent) const
     {
@@ -1106,8 +1076,6 @@ private:
         return printHlslFragmentOpening();
     }
 
-    // The alpha test and the optional outputs are planned with the colour, so
-    // a value more than one of them reads is shared.
     std::string printFragmentBody() const
     {
         auto stage = StageEmitter {graph, backend, promoted.varyingOf};
@@ -1136,8 +1104,6 @@ private:
                + "    return output;\n}\n";
     }
 
-    // The alpha test and the outputs where an early return stands; braced
-    // where it declares the FragmentOut struct, so the struct is its own.
     std::string printFragmentReturn(const StageEmitter& stage,
                                     const std::string& indent) const
     {
@@ -1251,8 +1217,6 @@ private:
 
 std::string emit(const ShaderGraph& graph, Backend backend)
 {
-    // WebGPU has no hardware ray queries: a shader that traces is its compute
-    // fallback there (ShaderGraph::withRayQueriesLowered).
     if (backend == Backend::WebGPU && graph.usesRayQueries())
         return emit(graph.withRayQueriesLowered(), backend);
 

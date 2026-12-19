@@ -8,21 +8,15 @@ struct ExprPrinter
 {
     std::string printReference(int node) const;
 
-    // printReference without the parentheses that enclose the whole text, for
-    // a statement that supplies its own: DXC and Metal warn on if ((a == b)).
+    // printReference without enclosing parentheses, for if (...) and the like.
     std::string printCondition(int node) const;
     std::string print(int node) const;
     std::string printConverted(int node, ValueType type) const;
 
-    // A storage texture's texel address in the dialect's own integer vector,
-    // the layer beside it (Metal) or inside it (HLSL, GLSL).
     std::string printStorageAddress(int slot, int coordinates, int layer) const;
 
-    // One element of storage slot `slot` at an already printed index.
     std::string printBufferElementRead(int slot, const std::string& index) const;
 
-    // What a local naming node `node`, and variable `slot`, is declared as: a
-    // struct's name where it holds one.
     std::string printTypeName(int node) const;
     std::string printVariableTypeName(int slot) const;
 

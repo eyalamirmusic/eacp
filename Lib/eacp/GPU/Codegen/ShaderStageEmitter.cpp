@@ -22,8 +22,6 @@ std::string printBufferElement(int slot, const std::string& index)
     return Strings::format("buffer{}[{}]", slot, index);
 }
 
-// Whether HLSL stores a struct field of this type with one Store, printing the
-// value once: a scalar. Everything else is stored a component at a time.
 bool isStoredInOneWrite(ValueType type)
 {
     return type != ValueType::Struct && !isMatrix(type) && componentCount(type) == 1;
@@ -73,8 +71,6 @@ constexpr auto atomicSpellings = Array<AtomicSpelling, 9> {
      "atomicCompSwap"},
 };
 
-// WGSL's are GLSL's names, with a subtraction of its own and a weak
-// compare-exchange, as Metal's is.
 std::string_view getAtomicFunction(AtomicOperation operation, Backend backend)
 {
     if (backend == Backend::WebGPU && operation == AtomicOperation::Sub)
@@ -98,13 +94,10 @@ std::string_view getAtomicFunction(AtomicOperation operation, Backend backend)
     return {};
 }
 
-// The values a switch's jump flag takes: the loop jump a clause asked for.
 constexpr auto breakCode = 1;
 constexpr auto continueCode = 2;
 
-// Which loop jumps reach out of a switch's clauses, as breakCode and
-// continueCode bits: through ifs and nested switches, never past a loop of
-// their own.
+// breakCode and continueCode bits.
 int findLoopJumps(const ShaderGraph& graph, int block)
 {
     auto jumps = 0;
@@ -142,8 +135,6 @@ bool endsInJump(const ShaderGraph& graph, int block)
            || last == StatementKind::Continue;
 }
 
-// FXC compiles a switch whose one clause has one label and no default as if
-// that clause always ran, so every HLSL switch is given a default.
 bool hasDefaultClause(const ShaderGraph& graph, int block)
 {
     for (auto index: graph.block(block).statements)
@@ -153,7 +144,6 @@ bool hasDefaultClause(const ShaderGraph& graph, int block)
     return false;
 }
 
-// -2147483648 is the negation of a literal no int holds, which GLSL refuses.
 std::string printCaseLabel(ValueType selector, std::int64_t value)
 {
     if (selector == ValueType::UInt)
@@ -165,7 +155,6 @@ std::string printCaseLabel(ValueType selector, std::int64_t value)
     return Strings::format("{}", value);
 }
 
-// WGSL names a clause's labels in one list, default among them where it is.
 std::string printWgslClauseLabels(const CaseLabels& labels, ValueType selector)
 {
     auto list = std::string {};
@@ -200,7 +189,6 @@ bool StageEmitter::isDeclaredAtModuleScope(int slot) const
     return printer.backend != Backend::Metal && getGraph().isModuleVariable(slot);
 }
 
-// Declared bare: the kernel's body sets each where define() created it.
 std::string StageEmitter::declareModuleVariables() const
 {
     auto source = std::string {};
@@ -248,8 +236,6 @@ std::string StageEmitter::defineLocalsFor(const Vector<int>& roots,
     return defineLocals(roots, std::string(indent), countUsesOver(roots), open);
 }
 
-// Declared before any name exists, in slot order. GLSL drops the const: an
-// element read from a uniform is not a constant expression there.
 std::string StageEmitter::declareArrays(const Vector<int>& roots,
                                         std::string_view indent)
 {
@@ -307,7 +293,6 @@ std::string StageEmitter::printArrayDeclaration(int slot,
     return source + "};\n";
 }
 
-// A var, so a subscript computed at run time may index it.
 std::string StageEmitter::printWgslArrayDeclaration(int slot,
                                                     std::string_view indent) const
 {
@@ -424,9 +409,6 @@ std::string StageEmitter::printLoopBlock(int block, const std::string& indent)
     return source;
 }
 
-// The continuing block runs at the top of every pass but the first, so a
-// continue - which jumps to the top - runs it as well, which a block printed
-// after the body would not.
 std::string StageEmitter::emitLoopWithContinuing(const Statement& statement,
                                                  const std::string& indent)
 {
@@ -472,8 +454,6 @@ std::string StageEmitter::defineLocalsInScope(const Vector<int>& roots,
     return defineLocals(roots, scope.indent, scope.uses, scope.open);
 }
 
-// A private array is declared bare and each element set to the fill in a loop,
-// which every dialect spells alike; an element write names the element.
 std::string StageEmitter::emitArrayWrite(const Statement& statement,
                                          StatementScope& scope)
 {
@@ -617,9 +597,6 @@ std::string StageEmitter::emitContinue(const Statement&, StatementScope& scope)
     return printLoopJump(continueCode, scope.indent);
 }
 
-// Inside a switch, a C-family break ends the clause and HLSL refuses a
-// continue outright, so the jump is left in the switch's flag and taken once
-// the switch is behind it.
 std::string StageEmitter::printLoopJump(int code, const std::string& indent) const
 {
     auto target = jumpTargets.empty() ? jumpsToLoop : jumpTargets.back();
@@ -692,8 +669,6 @@ std::string StageEmitter::emitSwitch(const Statement& statement,
     return source;
 }
 
-// Braced, so a clause's declarations are its own; ended with a break, so none
-// falls into the next.
 std::string StageEmitter::printClause(const Statement& clause,
                                       ValueType selector,
                                       const std::string& indent)
@@ -736,8 +711,6 @@ std::string StageEmitter::printJumpsOutOfSwitch(int flag,
     return source;
 }
 
-// The outputs are evaluated where the return stands, their shared values named
-// in the block the return is in.
 std::string StageEmitter::emitReturn(const Statement& statement,
                                      StatementScope& scope)
 {
@@ -753,7 +726,6 @@ std::string StageEmitter::emitReturn(const Statement& statement,
     return source + printReturn(*this, scope.indent);
 }
 
-// A function's return of its result.
 std::string StageEmitter::emitValueReturn(const Statement& statement,
                                           StatementScope& scope)
 {
@@ -764,7 +736,6 @@ std::string StageEmitter::emitValueReturn(const Statement& statement,
                              printer.printReference(statement.value));
 }
 
-// A call made where it is written: its result declared, or the call alone.
 std::string StageEmitter::emitCall(const Statement& statement, StatementScope& scope)
 {
     auto source = defineLocalsInScope({statement.value}, scope);
@@ -818,9 +789,6 @@ std::string StageEmitter::emitDiscard(const Statement&, StatementScope& scope)
     return scope.indent + (isMetal() ? "discard_fragment();\n" : "discard;\n");
 }
 
-// MSL and GLSL assign a field, or the element whole, in one statement. HLSL
-// stores a value word by word, so a value or an index it prints more than
-// once is named first, and every store reads what the element held before.
 std::string StageEmitter::emitStructStore(const Statement& statement,
                                           StatementScope& scope)
 {
@@ -892,9 +860,7 @@ std::string StageEmitter::emitStore(const Statement& statement,
     return source;
 }
 
-// One half of an HLSL f16 buffer's word: clear this element's sixteen bits,
-// then set them, each an atomic operation on the word, so a thread writing the
-// word's other half at the same time loses nothing.
+// Atomic on the shared word, so a concurrent write to its other half survives.
 std::string StageEmitter::printHlslHalfStore(int slot,
                                              const std::string& index,
                                              const std::string& value,
@@ -911,8 +877,6 @@ std::string StageEmitter::printHlslHalfStore(int slot,
                            value);
 }
 
-// Both operands are named first, so write4(out, i, f(out.read4(i))) reads
-// before any component lands.
 std::string StageEmitter::emitVectorStore(const Statement& statement,
                                           StatementScope& scope)
 {
@@ -948,8 +912,6 @@ std::string StageEmitter::emitVectorStore(const Statement& statement,
     return source;
 }
 
-// HLSL's Interlocked* return the old value through an out parameter, and
-// neither HLSL nor GLSL has a subtraction: Sub adds the negated operand.
 std::string StageEmitter::emitAtomic(const Statement& statement,
                                      StatementScope& scope)
 {
@@ -992,7 +954,6 @@ std::string StageEmitter::emitAtomic(const Statement& statement,
 
     auto function = getAtomicFunction(statement.atomic, printer.backend);
 
-    // HLSL's InterlockedExchange has no form without the old value.
     auto hlslExchange = printer.backend == Backend::DirectX
                         && statement.atomic == AtomicOperation::Exchange;
 
@@ -1046,10 +1007,6 @@ std::string StageEmitter::formatAtomicWithoutResult(std::string_view function,
         "{}{}({}, {});\n", call.indent, function, call.element, call.operand);
 }
 
-// Metal's compare-exchange is weak and writes the element's value into the
-// comparand's place when it fails, so the old value starts as the comparand and
-// the call says whether it stored. HLSL and GLSL are strong and say nothing, so
-// the comparand is named first and compared with what came back.
 std::string StageEmitter::formatCompareExchange(const Statement& statement,
                                                 const AtomicCall& call)
 {
@@ -1146,9 +1103,6 @@ std::string StageEmitter::emitBarrier(const Statement& statement,
     return formatBarrierStatement(printer.backend, scope.indent, statement.barrier);
 }
 
-// Printed whether or not the variable is read: the barriers around it are what
-// the group has to reach. The element is spelled from the read's parts, so no
-// local named for the read itself stands in for it from before the barrier.
 std::string StageEmitter::emitWorkgroupUniformLoad(const Statement& statement,
                                                    StatementScope& scope)
 {
@@ -1203,7 +1157,6 @@ std::string StageEmitter::emitSimdMatrixMultiplyAdd(const Statement& statement,
     return formatSimdMatrixMultiplyAdd(statement, scope);
 }
 
-// GLSL's imageStore takes a signed coordinate.
 std::string StageEmitter::emitTextureStore(const Statement& statement,
                                            StatementScope& scope)
 {
@@ -1255,9 +1208,6 @@ std::string StageEmitter::emitTextureStore(const Statement& statement,
                              color);
 }
 
-// A typed UAV takes as many components as its format has. A Metal read_write
-// texture orders a later read of what this thread wrote only past a fence;
-// HLSL and GLSL keep one invocation's image accesses in program order.
 std::string StageEmitter::emitStorageStore(const Statement& statement,
                                            StatementScope& scope)
 {
@@ -1393,8 +1343,6 @@ std::string StageEmitter::holdTheRecord(const Statement& statement,
     return bindLocal(statement.record, indent, open);
 }
 
-// HLSL and GLSL print the index into every subscript, so an index that reads
-// the buffer being written would see this store's own earlier components.
 std::string StageEmitter::holdTheVector(const Statement& statement,
                                         const std::string& indent,
                                         Vector<int>& open)
@@ -1407,7 +1355,6 @@ std::string StageEmitter::holdTheVector(const Statement& statement,
     return source + holdOperand(statement.value, statement.slot, indent, open);
 }
 
-// A leaf is repeated freely unless it reads the buffer being written.
 std::string StageEmitter::holdOperand(int node,
                                       int slot,
                                       const std::string& indent,
