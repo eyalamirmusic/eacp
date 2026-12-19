@@ -46,8 +46,6 @@ void NativeLayerBase::attachTo(IDCompositionVisual2* parent)
 
     parentVisual = parent;
 
-    // ensureVisual() parents the visual itself when parentVisual is already
-    // set, so do not AddVisual again here — DComp reparents on a second add.
     if (!ensureVisual())
         return;
 
@@ -111,7 +109,6 @@ void NativeLayerBase::createSurface()
 
     if (FAILED(hr))
     {
-        // Keep surfaceDirty set: the post-recovery redraw retries.
         handleDeviceLossIfNeeded(hr);
         surface.Reset();
         return;
@@ -198,7 +195,6 @@ bool NativeLayerBase::ensureVisual()
         return false;
     }
 
-    // Opacity lives on IDCompositionVisual3; the QI is done once and cached.
     visual.As(&visual3);
 
     if (parentVisual)

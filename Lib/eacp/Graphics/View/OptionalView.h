@@ -4,9 +4,7 @@
 
 namespace eacp::Graphics
 {
-// A view holding at most one child, which always fills it. set() destroys the
-// previous child, which leaves this view as it goes: View::~View removes a view
-// from its parent.
+// At most one child, which fills it; set() destroys the previous one.
 template <typename T = View>
 class OptionalView : public View
 {

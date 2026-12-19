@@ -10,7 +10,6 @@ namespace eacp::Graphics
 {
 namespace
 {
-// Weak, so a frame arriving after its surface has gone finds nothing.
 struct AndroidFrameRequest
 {
     std::weak_ptr<ViewSurface*> record;
@@ -49,7 +48,6 @@ public:
             holder = nullptr;
     }
 
-    // The surface is the whole window's, whatever the view's bounds.
     bool applyGeometry() override
     {
         auto changed = window.pixelWidth != record.pixelWidth

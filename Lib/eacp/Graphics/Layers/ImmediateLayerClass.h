@@ -5,11 +5,9 @@
 
 namespace eacp::Graphics
 {
-// Suppresses implicit animations so property changes apply immediately.
 id<CAAction> immediateActionForKey(id, SEL, NSString*);
 
-// Runtime-registered CALayer subclass (process-unique name, see
-// RuntimeClass) whose only override is the immediate actionForKey:.
+// A CALayer subclass with implicit animations off.
 template <typename LayerType>
 Class makeImmediateLayerClass(const char* nameRoot)
 {

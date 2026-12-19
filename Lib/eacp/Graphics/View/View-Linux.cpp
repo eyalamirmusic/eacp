@@ -25,19 +25,13 @@ struct LinuxViewRecord
 
     View* view = nullptr;
 
-    // The window system's child surface; null while the view has none.
     std::unique_ptr<ViewSurfaceNative> native;
 
     bool repaintPending = false;
 };
 
-// Shared so a deferred repaint can hold a weak reference to it.
 using LinuxViewRecordPtr = std::shared_ptr<LinuxViewRecord>;
 
-// These registries are never destroyed, for the reason Singleton::getImmortal
-// gives: a view or window closed after main returns - from an exit handler, or
-// by a static built before them - deregisters from them after every
-// function-local static made since has been destroyed.
 std::unordered_map<View*, LinuxViewRecordPtr>& linuxViewRecords()
 {
     return Singleton::getImmortal<std::unordered_map<View*, LinuxViewRecordPtr>>();
@@ -96,8 +90,6 @@ bool linuxEffectivelyVisible(View& view)
     return true;
 }
 
-// A new child starts on top of its siblings, so one made for the content after
-// the menu bar's would cover an open menu: the bar's go back above it.
 void linuxKeepMenuBarOnTop(View& view,
                            LinuxWindowSurface& window,
                            const NativeSurfaceHandle& created)
@@ -132,8 +124,6 @@ void linuxDestroyViewSurface(LinuxViewRecord& state)
     if (state.native == nullptr)
         return;
 
-    // First, while everything is still alive: a swapchain outliving the
-    // surface it was made from is a use-after-free inside the driver.
     state.record.onLost();
 
     state.native.reset();
@@ -142,7 +132,6 @@ void linuxDestroyViewSurface(LinuxViewRecord& state)
     state.record.pixelWidth = 0;
     state.record.pixelHeight = 0;
 
-    // A callback that will never arrive must not hold the presenter forever.
     state.record.frameCallbackPending = false;
 }
 
@@ -234,7 +223,6 @@ View::~View()
     linuxViewRecords().erase(this);
     linuxNativeChildren().erase(this);
 
-    // A root dying first would leave the window holding a pointer.
     auto& windows = linuxContentViewWindows();
     auto owner = windows.find(this);
 
@@ -319,8 +307,6 @@ void View::setBounds(const Rect& bounds)
 {
     impl->setBounds(bounds);
 
-    // Every descendant: a child surface's position is the sum of its parent
-    // chain.
     linuxSyncViewSurfaces(*this);
 }
 
@@ -344,7 +330,6 @@ Point View::getMousePosition() const
     return {position.x - origin.x, position.y - origin.y};
 }
 
-// Applied at once, so a shape set from a mouseMoved handler takes effect now.
 void View::setMouseCursor(const MouseCursor& cursor)
 {
     currentCursor = cursor;
@@ -394,8 +379,6 @@ ViewSurface& requestViewSurface(View& view)
         auto state = std::make_shared<LinuxViewRecord>();
         state->view = &view;
 
-        // Weak, so a hook outliving the view finds nothing, not a dangling
-        // record.
         auto weak = std::weak_ptr<LinuxViewRecord>(state);
 
         state->record.requestFrameCallback = [weak]
@@ -411,8 +394,6 @@ ViewSurface& requestViewSurface(View& view)
 
         found = records.emplace(&view, std::move(state)).first;
 
-        // Deferred a turn: the caller is still inside this call and has not set
-        // its hooks yet, so onAvailable would otherwise fire before it exists.
         Threads::callAsync(
             [weak = std::weak_ptr<LinuxViewRecord>(found->second)]
             {
@@ -501,8 +482,6 @@ Point linuxViewOriginInWindow(const View& view)
 {
     auto origin = Point {};
 
-    // The root included: its bounds are where it sits in the window, which
-    // for a content view under a menu bar is not the top.
     for (const auto* node = &view; node != nullptr; node = node->getParent())
     {
         auto bounds = node->getBounds();
@@ -545,8 +524,7 @@ void collectLinuxAsyncContent(View& view,
     }
 }
 
-// Source-over, `source` stretched across `dest` (in the target's pixels) by
-// nearest sampling.
+// `dest` is in the target's pixels.
 void blendLinuxImage(ImageData& target,
                      int targetWidth,
                      int targetHeight,
@@ -617,8 +595,6 @@ Image View::renderToImage(float scale)
     return renderNativeContent(resolvedScale);
 }
 
-// The synchronous image, with every embedded web view's snapshot laid over it
-// at its place in the subtree.
 Threads::Async<Image> View::renderToImageAsync(float scale)
 {
     auto resolvedScale = scale > 0.0f ? scale : linuxDefaultBackingScale;

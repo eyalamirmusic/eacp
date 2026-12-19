@@ -191,7 +191,19 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   that last called `focus()` (the content view when none has) and up its
   parents while each passes them on: AppKit's first responder on Apple, and on
   Windows, Linux, Android and the web one record on the root view that the window's
-  `dispatchKeyEvent` reads, dropped when the focused view leaves the tree
+  `dispatchKeyEvent` reads, dropped when the focused view leaves the tree.
+  Files dragged in from the OS reach a view that called `setAcceptsFileDrops()`
+  through `fileDragEnter`/`fileDragMove` (whose answer picks the copy or the
+  refusal cursor), then `filesDropped` or `fileDragExit`, on macOS, Windows, iOS
+  and the web (not Linux). On iOS (`View/FileDrop-iOS.h`) a drag carries data,
+  not paths, so enter and move get the paths the items will be saved under, in
+  a fresh directory under the app's temporary directory per drag, named from
+  each item's suggested name and type; on the drop each item is copied there and
+  `filesDropped` runs on the main thread once all have arrived, with those that
+  did (a drop where all failed is a `fileDragExit`). The files are the app's to
+  move or delete. A link or text selection with no suggested name is not
+  offered. The web works the same way with stand-in names (`Docs/Web.md`,
+  "Files")
 - `Window`: the platform window (Cocoa, Win32, UIKit, Wayland or X11, Android's
   `ANativeWindow`, or a `<canvas>` on the web) with configurable flags
 - System chrome (`Window/SystemChrome.h`): `Window::setStatusBar`,

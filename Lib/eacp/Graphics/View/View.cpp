@@ -10,7 +10,6 @@ namespace eacp::Graphics
 {
 namespace
 {
-// Whether `view` is `ancestor` or sits somewhere below it. Null is in nothing.
 bool isWithin(const View* view, const View& ancestor)
 {
     for (; view != nullptr; view = view->getParent())
@@ -94,18 +93,7 @@ void View::removeFromParent()
     parent = nullptr;
 }
 
-// Nothing owns a view's subviews, so a parent can die first: that is just the
-// order its owner's members are destroyed in. The subviews must not keep
-// pointing at it, or the next thing they do through their parent, their own
-// destruction included, reads freed memory.
-//
-// Called after removeFromParent(), never before. The ancestors clear what they
-// hold inside the removed subtree - hover, press, key focus, touches - by
-// walking up from those views through their parents, so the subtree has to be
-// intact while that happens.
-//
-// Walks a list moved out first: a platform callback during the native detach
-// (AppKit's, inside removeFromSuperview) could add or remove subviews.
+// Called after removeFromParent(), never before.
 void View::detachSubviews()
 {
     auto orphans = std::exchange(subviews, {});
@@ -119,10 +107,6 @@ void View::detachSubviews()
 
 Window* View::getWindow() const
 {
-    // Only the view a window adopted carries the pointer, so a subview walks up
-    // to find it. Reading it off the root rather than caching it per view is
-    // what makes a subtree moved from one window to another need no bookkeeping:
-    // the answer follows the parent chain it already moved along.
     const View* root = this;
 
     while (root->parent != nullptr)
@@ -207,11 +191,6 @@ void View::addSubview(View& view)
     view.parent = this;
     subviews.add(&view);
 
-    // Key focus is the window's, and a subtree joining another tree is no
-    // longer the root of anything: whatever it had focused is dropped rather
-    // than carried up, as AppKit ignores makeFirstResponder for a view that is
-    // in no window. Left in place it would also misroute dispatchKeyEvent
-    // called on the subtree's former root.
     view.keyFocus = nullptr;
 
     viewAdded(view);
@@ -226,18 +205,11 @@ void View::removeSubview(View& view)
         forgetKeyFocusIn(view);
         viewRemoved(view);
 
-        // Last, since the clearing above walks up through the removed views.
-        // Left set, the parent pointer outlives the removal and dangles once
-        // this view is destroyed.
         if (view.parent == this)
             view.parent = nullptr;
     }
 }
 
-// hoveredView/mouseDownTarget are recorded on whichever view the platform
-// event arrived at -- usually the window root -- and can point anywhere below
-// it. Clearing them on the whole ancestor chain keeps them from dangling when
-// the removed subtree is destroyed.
 void View::clearMouseTargetsIn(View& view)
 {
     for (auto* ancestor = this; ancestor != nullptr; ancestor = ancestor->parent)
@@ -391,9 +363,6 @@ bool View::dispatchKeyEvent(const KeyEvent& event)
     if (auto* window = getWindow())
         window->events.input.keyEvent(event);
 
-    // The parent is read before the view is asked, because a handler may well
-    // tear its own view down (a popup dismissed by the key that closes it), and
-    // a view gone that way has kept the key or has nowhere left to pass it.
     auto* view = keyFocus != nullptr ? keyFocus : this;
 
     while (view != nullptr)
@@ -436,9 +405,6 @@ const View* View::getRoot() const
     return const_cast<View*>(this)->getRoot();
 }
 
-// One record per tree rather than a flag per view, so that focusing one view is
-// by construction unfocusing the last, as making a view first responder resigns
-// the one before it.
 void View::takeKeyFocus()
 {
     getRoot()->keyFocus = this;
