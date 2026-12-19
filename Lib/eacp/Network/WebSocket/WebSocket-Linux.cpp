@@ -31,9 +31,6 @@ namespace eacp::WebSocket
 
 namespace
 {
-// What makeBackend hands back where libcurl cannot speak the protocol: the
-// Sink marshals the failure, so reporting it from here is a report on the
-// caller's thread, which the contract allows.
 class WebSocketMissingBackend final : public Backend
 {
 public:
@@ -99,8 +96,6 @@ struct WebSocketCurlHeaders
     curl_slist* list = nullptr;
 };
 
-// The one fd the message thread can touch: writing a byte drops the worker
-// out of poll so a send or a close does not wait out the poll timeout.
 class WebSocketWakePipe
 {
 public:
@@ -158,9 +153,7 @@ struct WebSocketOutbound
     int offset = 0;
 };
 
-// One worker thread owns the easy handle for the connection's whole life: a
-// curl easy handle is not thread safe, so send and close only queue and wake,
-// and every curl call happens on the worker.
+// Every curl call is on the worker thread; send and close only queue and wake.
 class WebSocketCurlBackend final : public Backend
 {
 public:
@@ -264,11 +257,6 @@ private:
             curl_easy_setopt(handle, CURLOPT_HTTPHEADER, requestHeaders.list);
     }
 
-    // libcurl answers a ping itself and hides the frame from the caller, but
-    // it only queues that pong: nothing writes it to the socket until the
-    // application's next curl_ws_send, so an otherwise idle connection never
-    // answers at all. Taking the reply back means the ping reaches handlePing,
-    // which sends the pong when it arrives.
     void disableCurlAutoPong()
     {
 #ifdef CURLWS_NOAUTOPONG
@@ -307,10 +295,6 @@ private:
         return false;
     }
 
-    // The upgrade goes through the multi interface for one reason: the poll
-    // slice is ours and the wake pipe sits in it, so a close or a destructor
-    // arriving mid-handshake is heard at once rather than after
-    // curl_easy_perform's own second.
     Handshake runHandshake()
     {
         auto running = 1;
@@ -565,8 +549,6 @@ private:
         return false;
     }
 
-    // A pong or a close reply is worth waiting a moment for, but never worth
-    // splicing into a frame the queue has already started sending.
     void sendControlFrame(const std::string& payload, unsigned int flags)
     {
         if (pending.has_value() && pending->offset > 0)

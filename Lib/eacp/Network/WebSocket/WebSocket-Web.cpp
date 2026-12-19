@@ -6,11 +6,6 @@
 #include <map>
 #include <stdexcept>
 
-// The browser's own WebSocket, keyed by an id shared with WebSocket-Web.js,
-// does the handshake, framing, pings and closing handshake. What it cannot do -
-// caller headers, close codes outside 1000 and 3000-4999, a message size
-// bound - is decided here.
-
 extern "C"
 {
     void eacp_web_socket_open(int id,
@@ -46,7 +41,6 @@ WebSocketWebState* webSocketWebFindState(int id)
     return found == states.end() ? nullptr : &found->second;
 }
 
-// The terminal report: once, and the browser's socket is let go with it.
 void webSocketWebFail(int id, WebSocketWebState& state, const std::string& error)
 {
     if (std::exchange(state.ended, true))
@@ -66,9 +60,7 @@ std::string webSocketWebProtocolList(const Vector<std::string>& protocols)
     return list;
 }
 
-// A browser refuses any other code from a script; 1000 is the one that means
-// what every code a caller sends means: this side is done.
-int webSocketWebCloseCode(int code)
+int webSocketWebScriptSendableCloseCode(int code)
 {
     return code == 1000 || (code >= 3000 && code <= 4999) ? code : 1000;
 }
@@ -109,7 +101,8 @@ public:
     void close(int code, const std::string& reason) override
     {
         auto fitted = std::string {Protocol::fittingCloseReason(reason)};
-        eacp_web_socket_close(id, webSocketWebCloseCode(code), fitted.c_str());
+        eacp_web_socket_close(
+            id, webSocketWebScriptSendableCloseCode(code), fitted.c_str());
     }
 
 private:

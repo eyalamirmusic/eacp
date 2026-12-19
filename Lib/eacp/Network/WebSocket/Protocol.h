@@ -5,7 +5,6 @@
 #include <optional>
 #include <stdexcept>
 
-// RFC 6455's framing and handshake arithmetic - what a server speaks
 namespace eacp::WebSocket::Protocol
 {
 
@@ -33,10 +32,7 @@ struct Decoded
     bool masked = false;
 };
 
-// §5.5: a control frame's 125 bytes less the two of the close code
 constexpr auto maxCloseReason = 123;
-
-// A frame header at its longest: two bytes, eight of length, four of mask
 constexpr auto maxFrameHeader = 14;
 
 struct Error : std::runtime_error
@@ -44,38 +40,30 @@ struct Error : std::runtime_error
     using std::runtime_error::runtime_error;
 };
 
-// §4.2.2: base64(SHA-1(key + GUID))
 std::string acceptKeyFor(std::string_view clientKey);
 
-// §5.2. A masked frame is what a client sends; the mask is random.
 std::string encode(const Frame& frame, bool masked = false);
 
-// One frame off the front of buffer, nullopt while bytes are still missing;
-// throws Error on a header no peer may send.
+// nullopt while bytes are still missing; throws Error on an invalid header.
 std::optional<Decoded> decode(std::string_view buffer);
 
-// §5.5.1's close payload, both ways; an empty payload reads as 1005
+// An empty payload decodes as 1005.
 std::string encodeClose(int code, std::string_view reason);
 CloseStatus decodeClose(std::string_view payload);
 
-// The longest prefix of reason that fits a close frame and splits no UTF-8
-// sequence
+// Splits no UTF-8 sequence.
 std::string_view fittingCloseReason(std::string_view reason);
 
-// 1005 and 1006 are never put on the wire, so an echo of either is a 1000
+// 1005 and 1006 become 1000.
 int echoableCloseCode(int code);
 
-// Which end of the connection is reading: §5.1 has a client mask every frame
-// and a server mask none, and each fails the connection over the other.
 enum class Role
 {
     client,
     server,
 };
 
-// One thing a FrameReader settled. A message is whole; ping, pong and close
-// carry the frame's payload; a close carries the peer's status as well. A
-// failure is the code to close with (1002 or 1009) and why.
+// A failure's status is the code to close with (1002 or 1009) and why.
 struct Inbound
 {
     enum class Kind
@@ -93,9 +81,7 @@ struct Inbound
     CloseStatus status;
 };
 
-// The inbound half of §5: bytes in, messages and control frames out, with
-// fragments reassembled and every rule a peer can break checked. After a close
-// or a failure it settles nothing more.
+// Settles nothing more after a close or a failure.
 class FrameReader
 {
 public:
@@ -103,7 +89,7 @@ public:
 
     void append(std::string_view bytes);
 
-    // The next thing settled from what has arrived, nullopt until more does
+    // nullopt until more bytes arrive.
     std::optional<Inbound> next();
 
 private:
@@ -121,33 +107,32 @@ private:
     bool finished = false;
 };
 
-// Options::headers less those the handshake writes itself and any whose name
-// or value would break the header block
+// Drops the headers the handshake writes and any that would break it.
 std::map<std::string, std::string>
     sendableHeaders(const std::map<std::string, std::string>& headers);
 
-// Sec-WebSocket-Protocol's value for the offers, empty for none
 std::string protocolHeaderValue(const Vector<std::string>& protocols);
 
-// Whether a comma-separated header value holds token, whole and ignoring case
+// Whole tokens of a comma-separated value, ignoring case.
 bool listHasToken(std::string_view list, std::string_view token);
 
-// A ws:// or wss:// URL taken apart. The host is bare, an IPv6 literal without
-// its brackets; target is the path and query, "/" when the URL has neither.
 struct Address
 {
     bool secure = false;
+
+    // An IPv6 literal comes without its brackets.
     std::string host;
     int port = 0;
+
+    // Path and query.
     std::string target = "/";
 };
 
 std::optional<Address> parseUrl(std::string_view url);
 
-// §4.1: sixteen random bytes, base64
 std::string randomClientKey();
 
-// The client's upgrade request, header block and blank line included
+// Ends with the blank line.
 std::string clientHandshakeRequest(const Address& address,
                                    std::string_view key,
                                    const Options& options);
@@ -159,8 +144,7 @@ struct HandshakeResult
     std::string protocol;
 };
 
-// §4.1's checks on the server's answer, given its header block - the status
-// line through the blank line, or without it.
+// head runs from the status line, with or without the blank line.
 HandshakeResult validateHandshakeResponse(std::string_view head,
                                           std::string_view key,
                                           const Vector<std::string>& offered);

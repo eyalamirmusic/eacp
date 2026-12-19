@@ -5,12 +5,6 @@
 
 namespace eacp::WebSocket
 {
-// The Sink every backend reports into, and the only place the connection's
-// state moves. A report may arrive on any thread and at any time - a backend
-// racing the destructor included - so each one is handed to the message
-// thread holding a reference to this object, and dropped on arrival once the
-// Connection that owns it has gone. Everything below the marshalling is
-// therefore message-thread-only.
 class WebSocketEndpoint
     : public Sink
     , public std::enable_shared_from_this<WebSocketEndpoint>
@@ -44,9 +38,6 @@ public:
         deliver([error](WebSocketEndpoint& self) { self.deliverFailed(error); });
     }
 
-    // The closing handshake ran out of time. Called on the message thread by
-    // the callAfter that bounds it, so it needs no marshalling, only the same
-    // silence once the Connection has gone.
     void closeTimedOut()
     {
         if (alive)
@@ -131,9 +122,6 @@ private:
         callbacks.onClose({1006, {}});
     }
 
-    // A peer that answers close() with neither a close frame nor an end of
-    // stream: the transport goes without another word from it, and the
-    // connection reads as the abnormal closure it is.
     void deliverCloseTimedOut()
     {
         if (state != State::closing)
@@ -212,9 +200,6 @@ struct Connection::Impl
         startCloseTimeout();
     }
 
-    // The bound on the closing handshake holds the endpoint weakly, so a
-    // Connection destroyed first leaves it nothing to keep alive, and a close
-    // that settled first makes it a no-op.
     void startCloseTimeout()
     {
         if (closeTimeout.count <= 0)

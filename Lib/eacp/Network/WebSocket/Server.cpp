@@ -14,12 +14,7 @@ namespace eacp::WebSocket
 {
 namespace
 {
-// stop() interrupts the listener and every client's socket, so no thread waits
-// this out to leave; it is a backstop that bounds a wake-up a platform loses.
 constexpr auto webSocketServerSlice = Time::MS {200};
-
-// How long a peer that has connected and then not finished its upgrade
-// request may hold a thread of its own.
 constexpr auto webSocketServerHandshakeTimeout = Time::MS {10000};
 
 constexpr auto webSocketServerReadChunk = 65536;
@@ -30,8 +25,6 @@ TCP::Timeouts webSocketServerTimeouts()
     return {webSocketServerSlice, webSocketServerSlice};
 }
 
-// A read waiting on the peer's answer to a close wakes at the close deadline,
-// not at the end of a slice past it.
 Time::MS webSocketServerReadSlice(const Time::Deadline& answering)
 {
     auto remaining = answering.remaining();
@@ -69,8 +62,6 @@ Vector<std::string> webSocketServerCommaList(std::string_view text)
     return items;
 }
 
-// What the server agrees to: the first protocol the client offered that the
-// options name, and none at all where the options name none.
 std::string webSocketServerChosenProtocol(const Vector<std::string>& supported,
                                           std::string_view offered)
 {
@@ -103,8 +94,7 @@ Protocol::Frame webSocketServerCloseFrame(int code, std::string_view reason)
             Protocol::encodeClose(code, Protocol::fittingCloseReason(reason))};
 }
 
-// The upgrade request as the server reads it, header names lowercased the way
-// HTTP matches them, so a lookup never turns on how the peer spelled one.
+// Header names lowercased.
 struct WebSocketServerRequest
 {
     std::string header(const std::string& name) const
@@ -148,12 +138,6 @@ void webSocketServerReadHeaderLine(std::string_view line,
         request.headers[Strings::toLower(header->name)] = std::move(header->value);
 }
 
-// Where every report a client thread makes crosses to the message thread, and
-// the only place the callbacks are ever called from. A report is queued
-// holding a reference to this object and the generation it was made in; a
-// stop() or a destructor moves the generation on, so whatever is still in the
-// queue is dropped on arrival rather than reaching a Server that has finished
-// with it.
 class WebSocketServerEndpoint
     : public std::enable_shared_from_this<WebSocketServerEndpoint>
 {
@@ -175,8 +159,6 @@ public:
                 { self.callbacks.onMessage(id, incoming); });
     }
 
-    // The slot is let go before the callback, so a clientCount() asked for
-    // inside one already counts the client that is leaving as gone.
     void disconnected(ClientId id, CloseStatus status)
     {
         deliver(
@@ -187,16 +169,11 @@ public:
             });
     }
 
-    // A peer whose upgrade never succeeded owes no onDisconnect, its onConnect
-    // having never been reported, but its thread still has to be joined.
     void abandoned(ClientId id)
     {
         deliver([id](auto& self) { self.reapClient(id); });
     }
 
-    // The listener is done for. Its thread has already left the accept loop,
-    // so the message thread is where it is joined and the socket let go -
-    // whatever clients are on carry on untouched.
     void listenerFailed(std::string error)
     {
         deliver(
@@ -247,10 +224,7 @@ private:
     std::atomic<std::uint64_t> generation {0};
 };
 
-// One peer, its thread, and everything the two sides of it share. The thread
-// owns the reading; the message thread writes under sendMutex, which is all a
-// TCP::Connection needs to serve both at once - its send path touches neither
-// the bytes the receive path buffers nor anything else the reader writes.
+// Its own thread reads; the message thread writes under sendMutex.
 class WebSocketServerClient
 {
 public:
@@ -294,8 +268,6 @@ public:
         writeFrame({opcode, true, message.data});
     }
 
-    // The server's half of the closing handshake: the frame goes now and the
-    // thread waits out closeTimeout for the peer's answer.
     void beginClose(int code, std::string_view reason)
     {
         if (!connected.load() || closeSent.exchange(true))
@@ -309,9 +281,6 @@ public:
         writeFrame(webSocketServerCloseFrame(code, reason));
     }
 
-    // §7.4.1's 1001, and then no waiting at all: stop() owes its caller a
-    // prompt return, not a closing handshake, so the thread's read is woken
-    // rather than left to time out.
     void requestStop()
     {
         if (connected.load() && !closeSent.exchange(true))
@@ -486,8 +455,6 @@ private:
         return std::nullopt;
     }
 
-    // §5.5.1: the peer's own code and reason go back to it unchanged, unless
-    // this side had already said its piece.
     CloseStatus peerClosed(const Protocol::Inbound& inbound)
     {
         if (!closeSent.exchange(true))
@@ -528,8 +495,6 @@ private:
         }
     }
 
-    // closeTimeout runs from the moment the close went out, not from whenever
-    // this thread's read next woke to notice it.
     Time::Deadline answerDeadline()
     {
         auto lock = Threads::ScopedLock(sendMutex);
@@ -544,8 +509,6 @@ private:
             connection.interrupt();
     }
 
-    // The socket goes under the same lock every write takes, so nothing on the
-    // message thread is ever sending into a stream the thread has let go.
     void finish()
     {
         auto lock = Threads::ScopedLock(sendMutex);
@@ -612,8 +575,6 @@ struct Server::Impl
         return true;
     }
 
-    // Nothing is reported from inside here: the generation moves on last, so
-    // every report the teardown itself provoked is dropped on arrival.
     void stop()
     {
         stopping.store(true);
@@ -679,8 +640,6 @@ private:
     using ClientPointer = std::shared_ptr<WebSocketServerClient>;
     using ClientMap = std::map<ClientId, ClientPointer>;
 
-    // A listener that fails is not something to loop over: the thread leaves,
-    // isListening() answers false from here, and the report carries why.
     void acceptLoop()
     {
         while (!stopping.load())
@@ -705,7 +664,7 @@ private:
         }
     }
 
-    // Runs on the message thread, the accept thread having already left.
+    // Message thread, after the accept thread has left.
     void dropListener()
     {
         accepting.join();
@@ -713,8 +672,6 @@ private:
         listener.reset();
     }
 
-    // The lock spans the client's thread starting, so a report racing back
-    // from it cannot reach a map entry whose thread is not there to join yet.
     void adopt(TCP::Connection peer)
     {
         auto lock = Threads::ScopedLock(clientsMutex);
