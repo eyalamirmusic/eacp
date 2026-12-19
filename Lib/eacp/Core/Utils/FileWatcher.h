@@ -9,26 +9,20 @@ struct FileWatcherOptions
 {
     Time::MS pollInterval {250};
 
-    // How long a poll must find nothing new before the accumulated changes
-    // are reported, so a burst of saves or a write-then-rename is one call.
+    // How long polls must find nothing new before a burst is reported.
     Time::MS settle {150};
 
     bool recursive = true;
 
-    // A matchesWildcard pattern that files in a watched directory must match.
-    // Empty watches every file.
+    // A matchesWildcard pattern. Empty watches every file.
     std::string pattern;
     bool includeHidden = false;
 
-    // Directories under a watched one that are neither listed nor descended.
     Vector<FilePath> excludedDirectories;
 };
 
-// Polls files and directories on the main thread and reports what was
-// modified, added or removed since the last report, once a burst of changes
-// has settled. A path that does not exist yet is watched for appearing.
-//
-// The callback runs on the main thread and must not destroy the watcher.
+// A path that does not exist yet is watched for appearing. The callback runs
+// on the main thread once a burst has settled, and must not destroy the watcher.
 class FileWatcher
 {
 public:

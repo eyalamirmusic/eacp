@@ -126,7 +126,9 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `hasExtension(ext)` / `withExtension(ext)` / `sibling(name)` — derived paths
 - `withSuffix(suffix)` — `a/b.tar` to `a/b.tar.lock`
 - `lexicallyNormal()` / `relativeTo(base)` — path algebra on the text
-- `isAbsolute`, `str`, `c_str`, `nativeString`, `wide`, `fromWide`, `fromNative`
+- `isAbsolute`, `str`, `c_str`, `nativeString`, `wide`, `fromWide`, `fromNative`;
+  on Windows `nativeString` gives `\` separators (`\\server\share`, a `\\?\`
+  long-path prefix intact) and `fromNative` parses that form back
 - `read()` — the file's contents
 - `homeDirectory`, `documentsDirectory`, `downloadsDirectory`, `desktopDirectory`,
   `musicDirectory`, `moviesDirectory`, `picturesDirectory`, `tempDirectory`, `currentDirectory`
@@ -138,11 +140,14 @@ become U+FFFD, one per maximal subpart) and none failing:
 ## File objects — `Core/Utils/`
 
 - `File` (`File.h`) — `exists`, `isRegularFile`, `isUnder(root)` (that is
-  `Files::isWithin`), `size`, `modificationTime`, positional `read(offset, out)`
+  `Files::isWithin`), `size`, `modificationTime`, positional `read(offset, out)`;
+  check `size` with `modificationTime`, whose stamp can be a whole second coarse
 - `FileWriter` (`FileWriter.h`) — open truncate/append, `write`, `seek`,
   `position`, `flush`, `truncate`
 - `TemporaryFile` (`TemporaryFile.h`) — reserved temp path removed on destruction
-- `MemoryMappedFile` (`MemoryMappedFile.h`) — read-only map, `bytes()`, `text()`
+- `MemoryMappedFile` (`MemoryMappedFile.h`) — read-only map, `bytes()`, `text()`,
+  no copy of the file; map only files nothing else may shorten (on POSIX a
+  truncation under the map raises SIGBUS; Windows refuses the truncation)
 - `Files::FileWatcher` (`FileWatcher.h`) — poll paths, report changed files
 - `Files::SourceWatcher` (`SourceWatcher.h`) — `FileWatcher` over a source tree
 - `Windows::UniqueHandle` (`UniqueHandle-Windows.h`, Windows sources only) —

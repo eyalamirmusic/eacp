@@ -59,7 +59,6 @@ FilePath FilePath::desktopDirectory()
     return androidUnderHome("Desktop");
 }
 
-// There is no /tmp on Android.
 FilePath FilePath::tempDirectory()
 {
     auto path = getEnvValue("TMPDIR");
@@ -71,15 +70,12 @@ FilePath FilePath::appDataDirectory()
     return homeDirectory();
 }
 
-// Context.getCacheDir(), which the system clears under storage pressure.
 FilePath FilePath::cacheDirectory()
 {
     auto files = homeDirectory();
     return files.empty() ? files : files.parentDirectory() / "cache";
 }
 
-// An app sees only its own sandbox, so there is no machine-wide data or
-// application folder to point at.
 FilePath FilePath::commonAppDataDirectory()
 {
     return {};

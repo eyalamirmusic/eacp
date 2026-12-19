@@ -17,9 +17,6 @@ std::error_code lastWindowsError()
     return {static_cast<int>(GetLastError()), std::system_category()};
 }
 
-// What MoveFileExW can get past: a system or filesystem without the POSIX
-// rename (the first three) or one that ignores the read-only flag (access
-// denied). Never a sharing violation, a holder without FILE_SHARE_DELETE.
 bool movingCanGetPast(unsigned long error)
 {
     return error == ERROR_INVALID_PARAMETER || error == ERROR_INVALID_FUNCTION
@@ -32,8 +29,6 @@ bool isReadOnly(DWORD attributes)
            && (attributes & FILE_ATTRIBUTE_READONLY) != 0;
 }
 
-// FILE_RENAME_IGNORE_READONLY_ATTRIBUTE (Windows 10 1809): only the driver
-// kit's ntifs.h defines it.
 constexpr auto renameIgnoringReadOnly = DWORD {0x00000040};
 } // namespace
 
@@ -54,9 +49,9 @@ namespace Detail
 {
 FilePath modulePath(void* module)
 {
-    // GetModuleFileNameW truncates instead of failing, so a full buffer means
-    // try again — up to the longest path Windows accepts.
-    for (auto size = std::size_t {MAX_PATH}; size <= 32768; size *= 2)
+    constexpr auto longestWindowsPath = std::size_t {32768};
+
+    for (auto size = std::size_t {MAX_PATH}; size <= longestWindowsPath; size *= 2)
     {
         auto buffer = std::wstring(size, L'\0');
         auto length =
@@ -88,8 +83,6 @@ bool hasHiddenAttribute(const std::filesystem::path& path)
            && (attributes & FILE_ATTRIBUTE_HIDDEN) != 0;
 }
 
-// A handle open on the old file keeps reading it, as a descriptor does across
-// rename(2), provided it was opened with FILE_SHARE_DELETE.
 std::error_code replaceFileWithPosixSemantics(const std::filesystem::path& from,
                                               const std::filesystem::path& to,
                                               bool ignoringReadOnly)
@@ -112,9 +105,6 @@ std::error_code replaceFileWithPosixSemantics(const std::filesystem::path& from,
     if (absoluteError)
         return absoluteError;
 
-    // SetFileInformationByHandle reads FileName as a NUL-terminated path,
-    // whatever FileNameLength and the buffer size say, so the terminator is
-    // copied with the name and the buffer has room for it.
     const auto& name = target.native();
     const auto nameBytes = name.size() * sizeof(wchar_t);
     const auto bufferBytes =
@@ -137,10 +127,6 @@ std::error_code replaceFileWithPosixSemantics(const std::filesystem::path& from,
     return lastWindowsError();
 }
 
-// Not ReplaceFileW, which can fail with the destination renamed aside and the
-// replacement not in its place, and not MOVEFILE_COPY_ALLOWED: a copy is not
-// atomic. The read-only attribute is lifted for the move and put back if it
-// fails; a successful move brings the replacement's own attributes.
 std::error_code replaceFileByMoving(const std::filesystem::path& from,
                                     const std::filesystem::path& to)
 {
@@ -172,7 +158,6 @@ ReplaceStep nextReplaceStep(ReplaceStep tried, unsigned long error)
         || tried == ReplaceStep::stop)
         return ReplaceStep::stop;
 
-    // Windows 10 1709 to 1803: the POSIX rename, but not the read-only flag.
     if (tried == ReplaceStep::renameIgnoringReadOnly
         && error == ERROR_INVALID_PARAMETER)
         return ReplaceStep::renameHonouringReadOnly;

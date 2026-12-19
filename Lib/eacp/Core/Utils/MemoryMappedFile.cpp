@@ -7,10 +7,6 @@ namespace eacp
 {
 namespace
 {
-// What the platform mapped, and the window inside it the caller asked for.
-// The two differ whenever the offset is not a multiple of the granularity:
-// the mapping has to begin at the aligned offset below it, so the requested
-// bytes start part-way into the region.
 struct Mapping
 {
     Detail::MappedRegion region;
@@ -26,8 +22,6 @@ Mapping mapOpenFile(const Detail::MappingFile& file,
     if (offset > file.size)
         return {};
 
-    // toEndOfFile is the largest std::uint64_t, so asking for everything and
-    // asking for more than there is are the same clamp.
     auto wanted = std::min(length, file.size - offset);
 
     auto mapping = Mapping {};
@@ -61,9 +55,6 @@ Mapping mapWindow(const FilePath& path, std::uint64_t offset, std::uint64_t leng
 
     auto mapping = mapOpenFile(file, offset, length);
 
-    // Closed as soon as the mapping exists: mmap and MapViewOfFile each keep
-    // their own reference to the file, so holding the descriptor for the life
-    // of the map would pin it for nothing.
     Detail::closeMappingFile(file);
 
     return mapping;

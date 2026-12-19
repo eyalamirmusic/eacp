@@ -35,7 +35,6 @@ FilePath executablePath()
     return FilePath {executable};
 }
 
-// An app's resources are APK assets, which have no path: AAssetManager reads them.
 FilePath resourcesDirectory()
 {
     auto executable = processExecutable();

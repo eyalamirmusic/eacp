@@ -85,7 +85,6 @@ int File::read(std::uint64_t offset, Span<std::uint8_t> out)
 
     if (offset != impl->position)
     {
-        // Clear any EOF/fail bit left by a previous read before seeking.
         stream.clear();
         stream.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
         impl->position = offset;

@@ -9,9 +9,6 @@ namespace eacp
 {
 namespace
 {
-// The .js beside the .wasm, as Emscripten's own _scriptName has it: node's
-// absolute path for it (a real one, under NODERAWFS), or in a page the path of
-// its URL, which is the closest a page comes to an executable's path.
 // clang-format off
 EM_JS_DEPS(eacpWebFiles, "$stringToUTF8,$lengthBytesUTF8");
 
