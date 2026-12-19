@@ -17,8 +17,6 @@ std::string fileDropString(NSString* string)
     return string != nil ? Strings::toStdString(string) : std::string {};
 }
 
-// A link or a text selection is data too, but not a file: without a name of
-// its own only a picture or a recording is taken as one.
 bool looksLikeAFile(NSItemProvider* provider, UTType* type)
 {
     if (provider.suggestedName.length > 0)
@@ -28,8 +26,6 @@ bool looksLikeAFile(NSItemProvider* provider, UTType* type)
            || [type conformsToType:UTTypeAudiovisualContent];
 }
 
-// The first type the item can be loaded as a file in, as registered: the
-// richest representation comes first.
 NSString* fileTypeOf(NSItemProvider* provider)
 {
     for (NSString* identifier in provider.registeredTypeIdentifiers)
@@ -49,7 +45,6 @@ NSString* fileTypeOf(NSItemProvider* provider)
     return nil;
 }
 
-// Which of the session's items are files, and the path each will have.
 struct FileDropPlan
 {
     Vector<int> items;
@@ -94,7 +89,7 @@ std::string newDropDirectory()
         [base stringByAppendingPathComponent:[NSUUID UUID].UUIDString]);
 }
 
-// The files of one drop, filled in on the main thread as each copy finishes.
+// Main thread only.
 struct FileDropLoad
 {
     Vector<std::string> paths;
@@ -105,7 +100,6 @@ struct FileDropLoad
 } // namespace
 } // namespace eacp::Graphics
 
-// Point alone is MacTypes' as well, so eacp's is named in full.
 using eacp::Graphics::FileDropLoad;
 using eacp::Graphics::View;
 using DropPoint = eacp::Graphics::Point;
@@ -113,11 +107,8 @@ using DropPoint = eacp::Graphics::Point;
 @interface EacpFileDropDelegate : NSObject <UIDropInteractionDelegate>
 {
 @public
-    // Cleared when the View goes, so a drop still loading lands nowhere.
+    // Cleared when the View goes.
     View* view;
-
-    // Per drag, so the paths a target sees while it hovers are the paths the
-    // drop delivers.
     std::string directory;
 
     bool inside;
@@ -158,8 +149,6 @@ using DropPoint = eacp::Graphics::Point;
                                    [self positionOf:session in:interaction]);
 }
 
-// UIKit sends an update straight after the enter, at the same place, which
-// would read as a move that never happened.
 - (UIDropProposal*)dropInteraction:(UIDropInteraction*)interaction
                   sessionDidUpdate:(id<UIDropSession>)session
 {
@@ -237,8 +226,7 @@ using DropPoint = eacp::Graphics::Point;
         auto* destination =
             [NSURL fileURLWithPath:eacp::Strings::toNSString(plan.paths[file])];
 
-        // The URL is the provider's and goes away when this handler returns,
-        // so the copy happens here, off the main thread.
+        // Off the main thread; the URL is gone once this handler returns.
         [provider loadFileRepresentationForTypeIdentifier:type
                                         completionHandler:^(NSURL* url, NSError*) {
                                           const auto copied =

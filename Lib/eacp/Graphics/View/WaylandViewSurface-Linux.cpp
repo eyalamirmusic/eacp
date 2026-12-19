@@ -6,9 +6,6 @@
 #include <algorithm>
 #include <cmath>
 
-// File-scope names carry a wayland/Wayland prefix: this is one unity TU under
-// EACP_CI_BUILD.
-
 namespace eacp::Graphics
 {
 namespace
@@ -66,7 +63,6 @@ public:
         subsurface = wl_subcompositor_get_subsurface(
             connection->getSubcompositor(), surface, window.getSurface());
 
-        // Desync, so the presenter's commits do not wait for the window's.
         wl_subsurface_set_desync(subsurface);
 
         if (auto* viewporter = connection->getViewporter())
@@ -84,8 +80,6 @@ public:
         return true;
     }
 
-    // wp_viewporter is the only way to express a fractional scale; without it
-    // the buffer scale is a whole number.
     bool applyGeometry() override
     {
         auto bounds = view.getBounds();
@@ -128,14 +122,11 @@ public:
         record.scale = scale;
         record.stretchesBuffer = viewport != nullptr;
 
-        // A subsurface's position is applied by its parent's commit, not its
-        // own.
         wl_surface_commit(window.getSurface());
 
         return changed;
     }
 
-    // Applied, like the position, by the parent's commit.
     void placeAbove(const NativeSurfaceHandle& sibling) override
     {
         if (subsurface == nullptr || sibling.surface == nullptr)
@@ -151,8 +142,6 @@ public:
 
     void requestFrame() override
     {
-        // One request outstanding: an earlier one still unanswered would
-        // otherwise tick the view a second time when it is.
         if (frameCallback != nullptr)
             wl_callback_destroy(frameCallback);
 
@@ -161,11 +150,6 @@ public:
 
         record.frameCallbackPending = true;
 
-        // The request rides on a commit, and the caller may have nothing to
-        // present: an empty commit re-sends the buffer that is already there,
-        // which is what keeps a paced loop ticking. Before the first buffer
-        // there is nothing to re-send and no compositor would answer, so that
-        // one waits for the commit that maps the surface.
         if (!presented)
             return;
 
@@ -209,8 +193,6 @@ private:
     wp_viewport* viewport = nullptr;
     wl_callback* frameCallback = nullptr;
 
-    // A frame callback only ever arrives after a commit that carried a buffer,
-    // so this is how the surface says it has content to re-commit.
     bool presented = false;
 };
 

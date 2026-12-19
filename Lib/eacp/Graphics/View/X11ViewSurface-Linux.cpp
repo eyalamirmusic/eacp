@@ -11,16 +11,12 @@
 #include <memory>
 #include <vector>
 
-// File-scope names carry an x11/X11 prefix: this is one unity TU under
-// EACP_CI_BUILD.
-
 namespace eacp::Graphics
 {
 namespace
 {
 constexpr int x11FallbackRefreshHz = 60;
 
-// Outside this, the mode the server reports is not worth pacing against.
 constexpr int x11MinRefreshHz = 24;
 constexpr int x11MaxRefreshHz = 480;
 
@@ -36,7 +32,6 @@ int x11PacerHz()
     if (!output)
         return x11FallbackRefreshHz;
 
-    // Zero wherever there is no RandR mode to read, as on Xvfb.
     auto hz = output->refreshMilliHz / 1000;
 
     if (hz < x11MinRefreshHz || hz > x11MaxRefreshHz)
@@ -45,9 +40,6 @@ int x11PacerHz()
     return hz;
 }
 
-// X11 has no per-surface frame signal, so one timer at the output's rate
-// answers every armed record. It exists only while something is armed:
-// nothing presenting on this connection means no thread ticking.
 class X11FramePacer
 {
 public:
@@ -62,9 +54,6 @@ public:
             startTimer();
     }
 
-    // A Threads::Timer's interval is fixed at construction, so a new rate is a
-    // new timer; the records it is pacing are untouched. Nothing to do while
-    // none is armed - the next arm builds one at whatever the rate is then.
     void rateChanged()
     {
         if (timer == nullptr || x11PacerHz() == hz)
@@ -77,10 +66,6 @@ public:
     {
         std::erase(armed, &record);
 
-        // Mid-tick, with this record still waiting its turn: a native
-        // destroyed by another record's onFrameDone takes its own entry out of
-        // the batch rather than leaving a dangling one behind, and the tick
-        // itself decides afterwards whether anything is left to pace.
         if (firing != nullptr)
         {
             std::replace(firing->begin(),
@@ -90,10 +75,6 @@ public:
             return;
         }
 
-        // Otherwise the thread goes here and now, not through a callAsync: a
-        // plugin destroys its UI and is dlclosed with no pump of its loop in
-        // between, and a pacing thread that outlives the last presenting view
-        // is a timer ticking into unmapped code (DynamicLibrary.h).
         if (armed.empty())
             timer.reset();
     }
@@ -103,9 +84,6 @@ private:
     {
         hz = x11PacerHz();
 
-        // Assigned rather than reset first: the old timer is destroyed by the
-        // assignment, after the new one is already ticking, and a pacer is
-        // never without one while something is armed.
         timer = std::make_unique<Threads::Timer>([this] { tick(); }, hz);
     }
 
@@ -127,8 +105,6 @@ private:
 
         firing = nullptr;
 
-        // Deferred, because the timer being dropped is the one whose callback
-        // this is; a record re-armed from onFrameDone above keeps it alive.
         if (armed.empty())
             Threads::callAsync([this] { stopIfIdle(); });
     }
@@ -145,8 +121,6 @@ private:
     int hz = x11FallbackRefreshHz;
 };
 
-// Leaked for the reason the connection is: a Timer's destructor asserts the
-// main thread, and static teardown is not on it.
 X11FramePacer& x11FramePacer()
 {
     static auto* pacer = new X11FramePacer();
@@ -213,11 +187,6 @@ public:
 
         child = xcb_generate_id(xcb);
 
-        // No background pixmap, so a resize shows the pixels that are already
-        // there rather than a flash of the server's fill, and north-west
-        // gravity keeps them anchored until the presenter catches up. Exposure
-        // and nothing else: a pointer or key mask here would swallow the event
-        // the toplevel wants, in this child's coordinates.
         const uint32_t values[] = {
             XCB_BACK_PIXMAP_NONE, XCB_GRAVITY_NORTH_WEST, XCB_EVENT_MASK_EXPOSURE};
 
@@ -236,8 +205,6 @@ public:
                               | XCB_CW_EVENT_MASK,
                           values);
 
-        // With the view in the record, an Expose on this child reaches the
-        // presenter through the toplevel's handleEvent.
         connection->registerWindow({child, &window, &view});
 
         xcb_map_window(xcb, child);
@@ -252,9 +219,6 @@ public:
         return true;
     }
 
-    // The record is what the view is drawn against, so it is brought up to
-    // date whether or not there is a server left to tell; only the request is
-    // skipped.
     bool applyGeometry() override
     {
         auto geometry = pixelGeometry();

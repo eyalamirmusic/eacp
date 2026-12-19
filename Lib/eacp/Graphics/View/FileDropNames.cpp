@@ -12,7 +12,6 @@ std::string singleComponent(std::string_view suggestedName)
         if (character == '/' || character == ':' || character == '\0')
             character = '-';
 
-    // "." and ".." name directories, and a leading dot would hide the file.
     while (!name.empty() && name.front() == '.')
         name.erase(0, 1);
 
