@@ -9,13 +9,8 @@ namespace eacp::UI
 {
 namespace
 {
-// The border the list draws around its rows, and the gap it leaves between
-// itself and the box it belongs to.
 constexpr auto listPadding = 4.f;
 constexpr auto listGap = 2.f;
-
-// What a row of text is indented by, on both the box and the list, so the
-// selected item does not appear to move when the list opens over it.
 constexpr auto textInset = 8.f;
 
 const std::string& emptyText()
@@ -119,17 +114,11 @@ void ComboBox::showPopup()
 
     popup.emplace(*this);
 
-    // Last among the root's children, so the frame paints it after everything
-    // else and a click is resolved against it first -- the two orders being the
-    // same walk, which is what keeps a menu from drawing over what it does not
-    // also intercept.
     root->addAndMakeVisible(*popup);
 
     popup->layout();
     popup->setHighlightedRow(selectedIndex >= 0 ? selectedIndex : 0);
 
-    // So Up, Down, Return and Escape reach the box rather than whatever held
-    // the keyboard when the list was opened with the pointer.
     grabKeyboardFocus();
 
     repaint();
@@ -140,11 +129,6 @@ void ComboBox::hidePopup()
     if (!popup.has_value())
         return;
 
-    // Destroyed while it is still a child of the root, and that order is the
-    // whole reason this is not two lines: a component tells the host it is going
-    // away by walking up to it, so one taken off the root first would never
-    // reach it -- leaving the host holding a dead pointer as its hover or its
-    // press capture. Component's own destructor does the removing.
     popup.reset();
 
     repaint();
@@ -189,9 +173,6 @@ void ComboBox::mouseDown(const MouseEvent&)
 
 void ComboBox::focusLost()
 {
-    // A list left open behind a field that has taken the keyboard is a menu
-    // nothing can dismiss, the keys that would have closed it now going
-    // somewhere else.
     hidePopup();
     repaint();
 }
@@ -277,9 +258,6 @@ void ComboBox::paint(Graphics& g)
                     : theme.get(ThemeKeys::outline));
     g.drawRoundedRect(area, corner, focused || popup.has_value() ? 2.f : 1.f);
 
-    // Two strokes rather than a path, for what a checkbox's tick is drawn this
-    // way for: an arrow this small is two quads in the batch the tree is
-    // already drawing in, where a path would be a mask in the atlas per box.
     auto arrow = area.fromRight(18.f);
     auto centre = arrow.center();
     auto reach = 4.f;
@@ -313,8 +291,6 @@ void ComboBox::Popup::layout()
     if (container == nullptr)
         return;
 
-    // The whole root, so that a click anywhere outside the list is still a
-    // click on this component and can put it away.
     setBounds(container->getLocalBounds());
 
     setScrollPosition(scrollOffset);
@@ -343,9 +319,6 @@ Rect ComboBox::Popup::getListBounds() const
     auto below = area.bottom() - box.bottom() - listGap;
     auto above = box.y - listGap;
 
-    // Downward unless it does not fit and there is more room the other way,
-    // which is the whole of "opens upward near the bottom": the tree's surface
-    // is all the room there is, a plugin editor having no screen to spill onto.
     auto opensDown = wanted <= below || below >= above;
     auto room = std::max(0.f, opensDown ? below : above);
     auto height = std::min(wanted, room);
@@ -399,15 +372,10 @@ void ComboBox::Popup::setHighlightedRow(int row)
     if (row < 0)
         return;
 
-    // Only as far as it has to be, from whichever edge the row left: a list
-    // whose rows all fit never scrolls at all.
     auto rowHeight = getRowHeight();
     auto top = (float) row * rowHeight;
     auto lowest = top + rowHeight - (getListBounds().h - listPadding * 2.f);
 
-    // A list squeezed to less than one row can only be aligned to the row's
-    // top, which is also what keeps the clamp from being asked for a range that
-    // runs backwards.
     setScrollPosition(lowest > top ? top : std::clamp(scrollOffset, lowest, top));
 }
 
@@ -418,8 +386,6 @@ void ComboBox::Popup::moveHighlight(int delta)
     if (count == 0)
         return;
 
-    // From the selection when nothing is highlighted yet, so the first arrow
-    // moves off what the box is showing rather than off the top of the list.
     auto from = highlighted >= 0 ? highlighted : owner.getSelectedIndex();
 
     setHighlightedRow(std::clamp(from + delta, 0, count - 1));
@@ -429,9 +395,7 @@ void ComboBox::Popup::mouseDown(const MouseEvent& event)
 {
     auto row = rowAt(event.position);
 
-    // Both paths destroy this popup, which is this object: nothing after them
-    // may touch a member of it, so the owner is taken out first and each is the
-    // last thing its branch does.
+    // Both paths destroy this object; each is the last thing its branch does.
     auto& box = owner;
 
     if (row < 0)
@@ -458,8 +422,6 @@ bool ComboBox::Popup::mouseWheelMove(const MouseEvent& event)
     if (maximumScroll() <= 0.f)
         return false;
 
-    // Points from a trackpad, lines from a notched wheel -- the same conversion
-    // ScrollPanel makes, and for the same reason it has to be made here.
     auto step = event.preciseWheel ? event.wheelDelta.y : event.wheelDelta.y * 40.f;
 
     setScrollPosition(scrollOffset - step);
@@ -469,10 +431,6 @@ bool ComboBox::Popup::mouseWheelMove(const MouseEvent& event)
 
 void ComboBox::Popup::paint(Graphics& g)
 {
-    // Everything below lands over the tree the list was dropped on, its glyphs
-    // included: within one clip region text composites above the fills whatever
-    // order the two were issued in, so a caption behind the list would
-    // otherwise show through it.
     g.paintOver();
 
     const auto& theme = owner.getHostTheme();
@@ -499,17 +457,11 @@ void ComboBox::Popup::paint(Graphics& g)
                          rows.w,
                          rowHeight};
 
-        // Only what is actually in the list's window. A choice parameter with a
-        // few hundred values is one component either way, and this is what
-        // keeps it one component's worth of drawing too.
         if (row.bottom() < rows.y || row.y > rows.bottom())
             continue;
 
         if (index == highlighted)
         {
-            // The box's own accent dimmed, as accentDim is accent dimmed, when
-            // it was given one; else the theme's highlight, accentDim unless
-            // the theme names one for combo boxes.
             g.setColour(owner.accent ? owner.accent->withAlpha(0.35f)
                                      : theme.get(ThemeKeys::comboBoxHighlight,
                                                  theme.get(ThemeKeys::accentDim)));

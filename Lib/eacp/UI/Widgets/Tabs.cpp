@@ -7,8 +7,6 @@ namespace eacp::UI
 {
 namespace
 {
-// What separates one tab from the next. Taken out of each tab rather than added
-// between them, so the tabs still divide the bar exactly.
 constexpr auto tabGap = 1.f;
 
 const std::string& emptyName()
@@ -141,9 +139,6 @@ void TabBar::paint(Graphics& g)
         g.setColour(theme.get(ThemeKeys::outline));
         g.drawRoundedRect(tabBounds, tabCorner);
 
-        // A lit tab carries accentText, so it stays legible against the accent
-        // rather than sitting light-on-light -- the same bargain a latching
-        // Button makes.
         g.setColour(theme.get(current ? ThemeKeys::accentText : ThemeKeys::dimText));
         g.drawText(names[index], tabBounds, Justification::Centred);
     }
@@ -165,9 +160,6 @@ void TabbedComponent::addTab(std::string name, Component& page)
     tabs.addTab(std::move(name));
     pages.add(&page);
 
-    // Added without being shown, because a component is visible by default and
-    // every page but the current one has to be hidden -- which showPage settles
-    // for the whole set rather than this one guessing.
     addChildComponent(page);
 
     showPage(tabs.getCurrentTabIndex());
@@ -178,9 +170,6 @@ void TabbedComponent::setCurrentTabIndex(int index, bool notify)
     if (index < 0 || index >= tabs.getNumTabs() || index == getCurrentTabIndex())
         return;
 
-    // Through the bar rather than beside it, so there is one answer to which
-    // tab is current -- and silently, the swap and the report below being this
-    // component's own.
     tabs.setCurrentTabIndex(index);
     showPage(index);
 

@@ -6,21 +6,17 @@
 
 #include <algorithm>
 
-// What draws setApplicationMenuBar's bar on Linux, registered with
-// eacp-graphics when the program starts. CMake keeps this file in every link
-// of eacp-ui (--undefined=eacpUILinuxMenuBar), since nothing calls into it.
+// setApplicationMenuBar's bar on Linux. Nothing calls into this file; CMake
+// links it with --undefined=eacpUILinuxMenuBar.
 
 namespace eacp::UI
 {
 namespace
 {
-// The gap PopupMenu leaves under a title, and room under the deepest panel so
-// its outline is not cut.
 constexpr auto menuBarAnchorGap = 2.f;
 constexpr auto menuBarExtentMargin = 8.f;
 
-// How far below its own top a menu reaches, its submenus included, laid out as
-// PopupMenu lays panels out: a submenu's first row level with its opener.
+// Submenus included.
 float menuExtent(const PopupMenu& menu, const PopupMenuStyle& style)
 {
     auto rowTop = style.padding;
@@ -40,8 +36,6 @@ float menuExtent(const PopupMenu& menu, const PopupMenuStyle& style)
     return std::max(extent, rowTop + style.padding);
 }
 
-// The root of the bar's tree: the bar along its top, and while a menu is open
-// the clear space the menu is drawn over.
 class MenuBarRoot final : public Component
 {
 public:
@@ -89,8 +83,6 @@ public:
 
     float getHeight() const override { return bar.style.height; }
 
-    // Open, the tree reaches as far down as the open menu needs, which is
-    // all the window shows of the tree: no more of the content is covered.
     void layout(Rect windowBounds) override
     {
         auto height = bar.style.height;

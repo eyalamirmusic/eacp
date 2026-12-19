@@ -151,8 +151,6 @@ Viewport::BarsShown Viewport::barsShown() const
     auto size = contentSize();
     auto thickness = style.thickness;
 
-    // A bar shown on one axis takes room from the other, which can make that
-    // one overflow too; the second pass settles it, the answer only growing.
     auto vertical = showVerticalBar && size.y > getHeight();
     auto horizontal =
         showHorizontalBar && size.x > getWidth() - (vertical ? thickness : 0.f);
@@ -382,15 +380,11 @@ bool Viewport::mouseWheelMove(const MouseEvent& event)
     auto maximum = getMaximumViewPosition();
     auto delta = event.wheelDelta;
 
-    // A wheel that only turns one way scrolls across when shift is held, or
-    // when across is the only way there is to go.
     auto onlyAcross = maximum.y <= 0.f && maximum.x > 0.f;
 
     if (delta.x == 0.f && (event.modifiers.shift || onlyAcross))
         delta = {delta.y, 0.f};
 
-    // A trackpad reports points and is applied as it comes; a notched wheel
-    // reports lines, and only this component knows what a line is worth here.
     if (!event.preciseWheel)
         delta = {delta.x * wheelLineSize, delta.y * wheelLineSize};
 

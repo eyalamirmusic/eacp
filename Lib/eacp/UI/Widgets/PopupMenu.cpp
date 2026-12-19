@@ -9,20 +9,10 @@ namespace eacp::UI
 {
 namespace
 {
-// The gap a panel leaves between itself and an anchor with an area. One opened
-// at a point has none, its corner being the point.
 constexpr auto anchorGap = 2.f;
-
-// How far a press has to move before it is a drag scrolling the panel rather
-// than a click on the row it started on.
 constexpr auto dragSlop = 4.f;
-
-// Points a second, while the pointer rests on a scroll arrow.
-constexpr auto arrowScrollSpeed = 300.f;
-
-// Lines from a notched wheel, points from a trackpad -- the conversion
-// ComboBox and ScrollPanel make.
-constexpr auto wheelLine = 40.f;
+constexpr auto arrowScrollPointsPerSecond = 300.f;
+constexpr auto pointsPerWheelLine = 40.f;
 
 bool isWithinTree(const Component& tree, const Component* wanted)
 {
@@ -36,8 +26,6 @@ bool isWithinTree(const Component& tree, const Component* wanted)
     return false;
 }
 
-// Two strokes, as Checkbox draws its tick and for its reason: two quads in the
-// batch the tree is already drawing, where a path would be a mask per menu.
 void drawTick(Graphics& g, const Rect& column, float size)
 {
     auto box = Rect {column.center().x - size * 0.5f,
@@ -53,8 +41,6 @@ void drawTick(Graphics& g, const Rect& column, float size)
     g.drawLine(middle, right, 1.75f);
 }
 
-// A chevron pointing right, up or down, by the sign of `direction` along the
-// axis it is given.
 void drawChevron(Graphics& g, Point centre, float reach, Point direction)
 {
     auto tip = Point {centre.x + direction.x * reach * 0.5f,
@@ -88,12 +74,6 @@ PopupMenuStyle PopupMenuStyle::fromTheme(const Theme& theme)
     return style;
 }
 
-// The open menu: one component over the whole root, drawing every open panel.
-//
-// One component rather than one per panel, so a submenu has nothing of its own
-// to keep in step with the menu it came from -- no order among siblings, no
-// second capture, no focus to hand between them. The cost is that the panels
-// overlap within one component's drawing, which paintOver answers per panel.
 class PopupMenu::Overlay final : public Component
 {
 public:
@@ -112,8 +92,6 @@ public:
         if (container == nullptr)
             return;
 
-        // The whole root, so a click anywhere outside the panels is still a click
-        // on this component.
         setBounds(container->getLocalBounds());
 
         auto panel = Panel {};
@@ -169,8 +147,6 @@ public:
             paintPanel(g, depth);
     }
 
-    // Every point in the tree, as ComboBox's list answers: a click outside the
-    // panels has to close them wherever the root has since grown to.
     bool hitTest(Point) const override { return true; }
 
     void mouseMove(const MouseEvent& event) override { hover(event.position); }
@@ -192,7 +168,7 @@ public:
 
         if (depth < 0)
         {
-            // The last thing this branch does: closing destroys this object.
+            // Last: closing destroys this object.
             owner.close(0, {}, true);
             return;
         }
@@ -250,19 +226,14 @@ public:
         if (depth >= 0)
         {
             auto step = event.preciseWheel ? event.wheelDelta.y
-                                           : event.wheelDelta.y * wheelLine;
+                                           : event.wheelDelta.y * pointsPerWheelLine;
 
             setScroll(depth, panels[depth].scroll - step);
         }
 
-        // Taken either way: what is under an open menu does not scroll.
         return true;
     }
 
-    // Up and Down move through the deepest panel, past what cannot be chosen;
-    // Home and End go to either end of it. Right and Return open a submenu,
-    // Left and Escape close one, and Escape or Back on the menu itself closes
-    // it. Return takes the highlighted item.
     bool keyDown(const KeyEvent& event) override
     {
         if (panels.empty())
@@ -333,8 +304,6 @@ public:
         }
     }
 
-    // Focus taken by something else leaves a menu its keys no longer reach, so
-    // it closes, and leaves the focus where it went.
     void focusLost() override { owner.close(0, {}, false); }
 
     bool advanceAnimation(double seconds) override
@@ -346,7 +315,7 @@ public:
             auto before = panels[arrowScroll.depth].scroll;
 
             scrollBy(arrowScroll.depth,
-                     (float) arrowScroll.direction * arrowScrollSpeed
+                     (float) arrowScroll.direction * arrowScrollPointsPerSecond
                          * (float) seconds);
 
             keepGoing = seconds == 0.0 || panels[arrowScroll.depth].scroll != before;
@@ -383,12 +352,9 @@ private:
         float scroll = 0.f;
         int highlighted = -1;
 
-        // The row of the panel before this one that opened it.
         int openerRow = -1;
     };
 
-    // A submenu waiting on the pointer to rest: once the delay is up the
-    // panels after `depth` close, and the item at `row` opens its own.
     struct Pending
     {
         int depth = -1;
@@ -500,9 +466,6 @@ private:
         return std::ceil(width);
     }
 
-    // Where a panel for `menu` goes against `anchor`, in the root's space, kept
-    // inside the root: the tree's surface is all the room there is, a plugin
-    // editor having no screen to spill onto.
     Rect place(const PopupMenu& menu,
                const Rect& anchor,
                Placement placement,
@@ -524,7 +487,6 @@ private:
             auto x = width <= rightRoom || rightRoom >= leftRoom ? anchor.right()
                                                                  : anchor.x - width;
 
-            // Its first row level with the row that opened it.
             auto y = anchor.y - style().padding;
 
             return {std::clamp(x, area.x, area.right() - width),
@@ -536,8 +498,6 @@ private:
         auto below = area.bottom() - anchor.bottom() - gap;
         auto above = anchor.y - gap - area.y;
 
-        // The preferred side unless it does not fit and the other has more
-        // room, which is the whole of "opens upward near the bottom".
         auto opensDown = placement == Placement::Below
                              ? wanted <= below || below >= above
                              : !(wanted <= above || above >= below);
@@ -567,8 +527,6 @@ private:
         return panels[depth].bounds.inset(sidePadding(), style().padding);
     }
 
-    // The rows' window: inside the padding, and between the scroll arrows when
-    // the panel has them.
     Rect rowArea(int depth) const
     {
         auto rows = inner(depth);
@@ -593,8 +551,6 @@ private:
 
         panels[depth].scroll = clamped;
 
-        // A submenu belongs beside the row that opened it, and that row has
-        // just moved.
         closeFrom(depth + 1);
         repaint();
     }
@@ -604,8 +560,6 @@ private:
         setScroll(depth, panels[depth].scroll + amount);
     }
 
-    // The deepest panel under the point, since a later panel is drawn over an
-    // earlier one it overlaps.
     int panelAt(Point position) const
     {
         for (auto depth = panels.size() - 1; depth >= 0; --depth)
@@ -654,8 +608,6 @@ private:
         return -1;
     }
 
-    // Scrolls the row into view when asked, which is what makes the keyboard
-    // usable in a panel taller than the tree. Only as far as it has to.
     void setHighlighted(int depth, int row, bool scrollToIt)
     {
         auto& panel = panels[depth];
@@ -678,8 +630,7 @@ private:
         setScroll(depth, lowest > top ? top : std::clamp(panel.scroll, lowest, top));
     }
 
-    // The first row from `from` (exclusive) in `direction` the keyboard can land
-    // on, or -1.
+    // -1 when there is none after `from`.
     int nextHighlightable(int depth, int from, int direction) const
     {
         const auto& panelItems = itemsOf(depth);
@@ -694,8 +645,6 @@ private:
         return -1;
     }
 
-    // Never off either end, as ComboBox's list does not: a step past the last
-    // item stays on it.
     void stepHighlight(int depth, int delta)
     {
         auto from = panels[depth].highlighted;
@@ -709,7 +658,6 @@ private:
             setHighlighted(depth, next, true);
     }
 
-    // Closes the panel at `depth` and every one after it.
     void closeFrom(int depth)
     {
         if (depth < 1 || depth >= panels.size())
@@ -733,8 +681,6 @@ private:
         if (!isOpenable(item))
             return;
 
-        // Against the whole width of the panel, so the submenu sits beside it
-        // rather than over its padding, and level with the row.
         auto opener = getItemBounds(depth, row);
         auto beside = panels[depth].bounds;
 
@@ -755,8 +701,7 @@ private:
         repaint();
     }
 
-    // What a click or Return does to a row: opens its submenu, or chooses it.
-    // Choosing destroys this object, so it is the last thing done.
+    // Choosing destroys this object.
     void activate(int depth, int row, bool fromKeyboard)
     {
         const auto& item = itemsOf(depth)[row];
@@ -833,8 +778,6 @@ private:
             return;
         }
 
-        // Back inside a submenu: the rows that lead to it light up again, and a
-        // close the pointer set off on its way here is called off.
         for (auto ancestor = 0; ancestor < depth; ++ancestor)
             setHighlighted(ancestor, panels[ancestor + 1].openerRow, false);
 
@@ -866,10 +809,6 @@ private:
 
     void paintPanel(Graphics& g, int depth)
     {
-        // Each panel over what is under it, the tree and the panels before it
-        // included: within one clip region text composites above the fills
-        // whatever order they were issued in, so a caption behind a panel would
-        // otherwise show through it.
         g.paintOver();
 
         const auto& panel = panels[depth];
@@ -901,8 +840,6 @@ private:
 
                 top += row.h;
 
-                // Only what is in the panel's window, so a menu of a few
-                // hundred presets costs what its visible rows do.
                 if (row.bottom() < rows.y || row.y > rows.bottom())
                     continue;
 
@@ -1214,14 +1151,10 @@ bool PopupMenu::showAt(Component& parentForTree,
     overlay = std::make_unique<Overlay>(*this, options);
     overlay->previousFocus = focused;
 
-    // Last among the root's children, so the frame paints it after everything
-    // else and a click is resolved against it first.
     root->addAndMakeVisible(*overlay);
 
     overlay->open(anchor);
 
-    // So the arrows, Return and Escape reach the menu rather than whatever had
-    // the keyboard when it was opened.
     overlay->grabKeyboardFocus();
 
     return true;
@@ -1252,14 +1185,8 @@ void PopupMenu::close(int result, std::function<void()> action, bool restoreFocu
     auto* host = overlay->getHost();
     auto* previous = overlay->previousFocus;
 
-    // Destroyed while it is still a child of the root, as ComboBox's list is:
-    // a component tells the host it is going away by walking up to it, and one
-    // taken off the root first would leave the host holding a dead pointer as
-    // its hover or its press capture.
     overlay.reset();
 
-    // Only to a component still in the tree, which is found by looking rather
-    // than by asking it: one destroyed while the menu was open cannot be asked.
     if (restoreFocus && host != nullptr && previous != nullptr)
     {
         auto* root = host->getRootComponent();
