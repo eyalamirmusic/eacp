@@ -20,33 +20,39 @@ constexpr auto deliveryGrace = Time::MS {500};
 
 constexpr auto remoteBase = "https://example.com/";
 
-const std::string mainFramePostingPage = R"HTML(<!doctype html>
-<html><body><script>
-  window.webkit.messageHandlers.probe.postMessage('main');
-  window.__posted = true;
-</script></body></html>)HTML";
+std::string pagePosting(const std::string& scriptName)
+{
+    return "<!doctype html><html><body>" + scriptTag("page-probes.js")
+           + scriptTag(scriptName) + "</body></html>";
+}
 
-const std::string windowControlPostingPage = R"HTML(<!doctype html>
-<html><body><script>
-  window.webkit.messageHandlers.__eacpWindowControl.postMessage('close');
-  window.__posted = true;
-</script></body></html>)HTML";
+std::string mainFramePostingPage()
+{
+    return pagePosting("origin-probe.js");
+}
+
+std::string windowControlPostingPage()
+{
+    return pagePosting("window-control-probe.js");
+}
 
 std::string pageWithFrame(const std::string& frameAttributes)
 {
-    return "<!doctype html><html><body><iframe " + frameAttributes
-           + " onload=\"window.__posted = true\"></iframe></body></html>";
+    return "<!doctype html><html><body><iframe " + frameAttributes + "></iframe>"
+           + scriptTag("page-probes.js") + scriptTag("frame-loaded.js")
+           + "</body></html>";
 }
 
-const auto sandboxedFrame =
-    std::string {"sandbox=\"allow-scripts\" srcdoc=\"<script>"
-                 "window.webkit.messageHandlers.probe.postMessage('sandboxed')"
-                 "</script>\""};
+std::string sandboxedFrame()
+{
+    return "sandbox=\"allow-scripts\" srcdoc=\"" + scriptTag("origin-probe.js")
+           + "\"";
+}
 
-const auto dataFrame =
-    std::string {"src=\"data:text/html,<script>"
-                 "window.webkit.messageHandlers.probe.postMessage('data')"
-                 "</script>\""};
+std::string dataFrame()
+{
+    return "src=\"data:text/html," + scriptTag("origin-probe.js") + "\"";
+}
 
 WebView::Options trusting(Vector<std::string> origins)
 {
@@ -112,9 +118,16 @@ struct OriginFixture
     {
         auto posted = [this]
         {
-            return webView.callJS("window.__posted === true ? 'yes' : 'no'")
-                       .waitFor(firstNavigationTimeout)
-                   == "yes";
+            try
+            {
+                return webView.callJS("postedState()")
+                           .waitFor(firstNavigationTimeout)
+                       == "yes";
+            }
+            catch (const Threads::AsyncError&)
+            {
+                return false;
+            }
         };
         check(Threads::runEventLoopUntil(posted, firstNavigationTimeout));
     }
@@ -137,14 +150,14 @@ struct OriginFixture
 auto tInlineDocument = test("MessageOrigin/inlineDocumentReachesHandler") = []
 {
     auto fix = OriginFixture {};
-    fix.loadHTML(mainFramePostingPage);
+    fix.loadHTML(mainFramePostingPage());
     check(fix.delivered());
     check(fix.firstReceived() == "main");
 };
 
 auto tOwnScheme = test("MessageOrigin/ownSchemeReachesHandler") = []
 {
-    auto fix = OriginFixture {servingScheme("eacporigin", mainFramePostingPage)};
+    auto fix = OriginFixture {servingScheme("eacporigin", mainFramePostingPage())};
     fix.loadURL("eacporigin://local/index.html");
     check(fix.delivered());
 };
@@ -152,42 +165,42 @@ auto tOwnScheme = test("MessageOrigin/ownSchemeReachesHandler") = []
 auto tRemoteOrigin = test("MessageOrigin/remoteOriginIsDropped") = []
 {
     auto fix = OriginFixture {};
-    fix.loadHTML(mainFramePostingPage, remoteBase);
+    fix.loadHTML(mainFramePostingPage(), remoteBase);
     check(fix.dropped());
 };
 
 auto tUnlistedOrigin = test("MessageOrigin/unlistedOriginIsDropped") = []
 {
     auto fix = OriginFixture {trusting({"https://example.org"})};
-    fix.loadHTML(mainFramePostingPage, remoteBase);
+    fix.loadHTML(mainFramePostingPage(), remoteBase);
     check(fix.dropped());
 };
 
 auto tListedOrigin = test("MessageOrigin/listedOriginReachesHandler") = []
 {
     auto fix = OriginFixture {trusting({"https://example.com"})};
-    fix.loadHTML(mainFramePostingPage, remoteBase);
+    fix.loadHTML(mainFramePostingPage(), remoteBase);
     check(fix.delivered());
 };
 
 auto tSandboxedFrame = test("MessageOrigin/sandboxedFrameInOwnPageIsDropped") = []
 {
     auto fix = OriginFixture {};
-    fix.loadHTML(pageWithFrame(sandboxedFrame));
+    fix.loadHTML(pageWithFrame(sandboxedFrame()));
     check(fix.dropped());
 };
 
 auto tDataFrame = test("MessageOrigin/dataFrameInOwnPageIsDropped") = []
 {
     auto fix = OriginFixture {};
-    fix.loadHTML(pageWithFrame(dataFrame));
+    fix.loadHTML(pageWithFrame(dataFrame()));
     check(fix.dropped());
 };
 
 auto tWildcardRemote = test("MessageOrigin/wildcardTrustsRemoteOrigin") = []
 {
     auto fix = OriginFixture {trusting({"*"})};
-    fix.loadHTML(mainFramePostingPage, remoteBase);
+    fix.loadHTML(mainFramePostingPage(), remoteBase);
     check(fix.delivered());
 };
 
@@ -199,7 +212,7 @@ auto tWildcardFrame = test("MessageOrigin/wildcardTrustsForeignFrame") = []
         return;
 
     auto fix = OriginFixture {trusting({"*"})};
-    fix.loadHTML(pageWithFrame(sandboxedFrame));
+    fix.loadHTML(pageWithFrame(sandboxedFrame()));
     check(fix.delivered());
 };
 
@@ -210,7 +223,7 @@ auto tRemoteWindowControl =
 {
     auto fix = OriginFixture {};
     fix.listenOn("__eacpWindowControl");
-    fix.loadHTML(windowControlPostingPage, remoteBase);
+    fix.loadHTML(windowControlPostingPage(), remoteBase);
     check(fix.dropped());
 };
 
@@ -219,7 +232,7 @@ auto tOwnWindowControl =
 {
     auto fix = OriginFixture {};
     fix.listenOn("__eacpWindowControl");
-    fix.loadHTML(windowControlPostingPage);
+    fix.loadHTML(windowControlPostingPage());
     check(fix.delivered());
     check(fix.firstReceived() == "close");
 };

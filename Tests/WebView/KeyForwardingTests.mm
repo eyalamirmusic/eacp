@@ -16,21 +16,12 @@ namespace
 // A text input to test implicit consumption, plus a page handler that
 // explicitly consumes the 'a' key (and only that key) with preventDefault.
 // `ready` gates the tests until document-start injection has run.
-const std::string pageHtml = R"HTML(
-<!doctype html>
-<html>
-
-<body>
-  <input id="field" type="text" />
-  <script>
-    window.addEventListener('keydown', (e) => { if (e.key === 'a') e.preventDefault(); });
-    window.addEventListener('keyup', (e) => { if (e.key === 'a') e.preventDefault(); });
-    window.webkit.messageHandlers.ready.postMessage('ready');
-  </script>
-</body>
-
-</html>
-)HTML";
+std::string pageHtml()
+{
+    return R"HTML(<!doctype html><html><body><input id="field" type="text" />)HTML"
+           + scriptTag("key-forwarding.js") + scriptTag("ready.js")
+           + "</body></html>";
+}
 
 WebView::Options forwardingOptions()
 {
@@ -53,7 +44,9 @@ struct Fixture
             received.add(event);
             return true;
         };
-        loadUntilReady(webView, pageHtml);
+        loadUntilReady(webView, pageHtml());
+        runJS("consumeKeyDown('a')");
+        runJS("consumeKeyUp('a')");
         webView.focusContent();
     }
 
@@ -141,7 +134,7 @@ struct Fixture
 
     void runJS(const std::string& script)
     {
-        evaluate(webView, script + "; 'ok'");
+        evaluate(webView, script);
     }
 };
 } // namespace
@@ -215,10 +208,10 @@ auto tKeyForwardEditable = test("KeyForwarding/typingInTextInputStaysInPage") = 
     if (!fix.makeWindowKey())
         return; // no window focus to be had here; nothing to assert
 
-    fix.runJS("document.getElementById('field').focus()");
+    fix.runJS("focusField()");
     fix.sendKey(KeyCode::B, @"b"); // lands on the input: implicitly consumed
 
-    fix.runJS("document.getElementById('field').blur()");
+    fix.runJS("blurField()");
     fix.sendKey(KeyCode::Space, @" "); // sentinel, and forwarded
 
     check(fix.waitForReceivedCount(2));

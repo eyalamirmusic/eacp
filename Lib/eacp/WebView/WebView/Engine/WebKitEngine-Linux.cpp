@@ -7,7 +7,10 @@
 #include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/Strings.h>
 
+#include <ResEmbed/ResEmbed.h>
+
 #include <algorithm>
+#include <stdexcept>
 #include <cstring>
 #include <functional>
 #include <set>
@@ -548,17 +551,14 @@ struct WebKitEngine::Impl : std::enable_shared_from_this<Impl>
 
     void hideMessageHandlersFromFrames()
     {
-        constexpr auto source =
-            "if (window !== window.top && window.webkit) {"
-            "  try {"
-            "    delete Object.getPrototypeOf(window.webkit).messageHandlers;"
-            "    Object.defineProperty(window.webkit, 'messageHandlers',"
-            "                          {value: undefined, configurable: false});"
-            "  } catch (e) {}"
-            "}";
+        auto source =
+            ResEmbed::get("hide-frame-message-handlers.js", "EacpWebKitEngine");
+        if (!source)
+            throw std::runtime_error("eacp-webview: embedded "
+                                     "hide-frame-message-handlers.js not found");
 
         auto* script =
-            webkit_user_script_new(source,
+            webkit_user_script_new(source.toString().c_str(),
                                    WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES,
                                    WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START,
                                    nullptr,

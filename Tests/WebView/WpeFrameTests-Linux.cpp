@@ -19,13 +19,13 @@ using namespace eacp::Graphics;
 
 namespace WpeFrameTests
 {
-const std::string redPageHtml = R"HTML(<!doctype html><html><head><style>
+std::string redPageHtml()
+{
+    return R"HTML(<!doctype html><html><head><style>
   html,body{margin:0;height:100%;background:rgb(255,0,0)}
-</style></head><body><script>
-  setTimeout(function () {
-    window.webkit.messageHandlers.ready.postMessage('ready');
-  }, 50);
-</script></body></html>)HTML";
+</style></head><body>)HTML"
+           + scriptTag("ready-after-timeout.js") + "</body></html>";
+}
 
 struct RedPage
 {
@@ -36,7 +36,7 @@ struct RedPage
     {
         window.setContentView(webView);
         webView.setBounds({0.f, 0.f, 64.f, 48.f});
-        loadUntilReady(webView, redPageHtml);
+        loadUntilReady(webView, redPageHtml());
     }
 
     Image snapshot()

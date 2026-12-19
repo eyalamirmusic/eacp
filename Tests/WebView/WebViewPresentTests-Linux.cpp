@@ -75,27 +75,17 @@ std::string solidPage(const std::string& background)
   html,body{margin:0;height:100%}
   html{background:)HTML"
            + background + R"HTML(}
-</style></head><body><script>
-  requestAnimationFrame(function () {
-    requestAnimationFrame(function () {
-      window.webkit.messageHandlers.ready.postMessage('ready');
-    });
-  });
-</script></body></html>)HTML";
+</style></head><body>)HTML"
+           + scriptTag("ready-after-two-frames.js") + "</body></html>";
 }
 
-const std::string animatedPage = R"HTML(<!doctype html><html><head><style>
+std::string animatedPage()
+{
+    return R"HTML(<!doctype html><html><head><style>
   html,body{margin:0;height:100%}
-</style></head><body><script>
-  var hue = 0;
-  function tick() {
-    hue = (hue + 7) % 360;
-    document.body.style.background = 'hsl(' + hue + ',80%,50%)';
-    requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
-  window.webkit.messageHandlers.ready.postMessage('ready');
-</script></body></html>)HTML";
+</style></head><body>)HTML"
+           + scriptTag("animated-background.js") + "</body></html>";
+}
 
 WindowOptions windowSized(int width, int height)
 {
@@ -371,7 +361,7 @@ auto tAnimatedPageKeepsPresenting =
     if (cannotPresent())
         return;
 
-    auto page = ShownPage {animatedPage};
+    auto page = ShownPage {animatedPage()};
 
     check(page.waitForPresents(1), "no frame of the page was presented");
 

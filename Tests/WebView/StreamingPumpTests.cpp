@@ -31,24 +31,11 @@ const std::string streamData = "abcdefghijklmnopqrstuvwxyz";
 
 // The page only announces itself on load; the fetch waits for the test to
 // ask, so booting the engine and the round trip each get a budget of their own.
-const std::string streamingPageHtml = R"HTML(<!doctype html><html><body><script>
-window.runFetch = async function () {
-  try {
-    const r = await fetch('teststream://host/data', { headers: { Range: 'bytes=2-5' } });
-    const body = await r.text();
-    window.webkit.messageHandlers.result.postMessage(JSON.stringify({
-      status: r.status,
-      contentRange: r.headers.get('Content-Range'),
-      acceptRanges: r.headers.get('Accept-Ranges'),
-      body: body,
-    }));
-  } catch (e) {
-    window.webkit.messageHandlers.result.postMessage(
-        JSON.stringify({ error: String(e) }));
-  }
-};
-window.webkit.messageHandlers.ready.postMessage('ready');
-</script></body></html>)HTML";
+std::string streamingPageHtml()
+{
+    return "<!doctype html><html><body>" + scriptTag("streaming-page.js")
+           + "</body></html>";
+}
 
 // What the provider saw of the ranged fetch, so a round trip that times out
 // says whether the request ever reached it and how much of the body was read.
@@ -69,7 +56,8 @@ StreamingProvider testProvider(const std::shared_ptr<StreamingFetchProbe>& probe
     return [probe](std::string_view url) -> std::optional<StreamingResource>
     {
         auto isData = Strings::contains(url, "/data");
-        const auto* payload = isData ? &streamData : &streamingPageHtml;
+        auto payload = std::make_shared<const std::string>(
+            isData ? streamData : streamingPageHtml());
 
         if (isData)
             ++probe->dataRequests;

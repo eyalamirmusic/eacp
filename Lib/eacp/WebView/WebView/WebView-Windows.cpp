@@ -2,6 +2,7 @@
 #include <algorithm>
 
 #include "WebView.h"
+#include "JsStringLiteral.h"
 #include "MessageOrigin.h"
 #include "StreamingRange.h"
 #include "WebViewDetail.h"
@@ -1767,18 +1768,8 @@ void WebView::addScriptMessageHandler(const std::string& name,
 {
     impl->messageHandlers[name] = handler;
 
-    auto script = Strings::widen(
-        "(function(){var send=function(msg){window.chrome.webview.postMessage("
-        "{name:'"
-        + name
-        + "',body:msg});};"
-          "window."
-        + name
-        + "={postMessage:send};"
-          "window.webkit=window.webkit||{};"
-          "window.webkit.messageHandlers=window.webkit.messageHandlers||{};"
-          "window.webkit.messageHandlers."
-        + name + "={postMessage:send};})();");
+    auto script = Strings::widen(detail::embeddedScript("message-handler.js") + "("
+                                 + jsStringLiteral(name) + ");");
 
     impl->ensureInitialized();
 
@@ -1993,12 +1984,7 @@ void forwardKeyToHost(HWND host, const KeyVerdict& verdict)
 
 void WebView::installKeyEventSupport()
 {
-    auto shim = ResEmbed::get("key-events.js", "EacpWebView");
-    if (!shim)
-        throw std::runtime_error(
-            "eacp-webview: embedded key-events.js resource not found");
-
-    addUserScript(shim.toString(), true);
+    addUserScript(detail::embeddedScript("key-events.js"), true);
 
     addScriptMessageHandler(
         "__eacpKeyEvent",

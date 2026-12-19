@@ -29,26 +29,20 @@ std::function<void()>& browserCallbackBody()
 
 extern "C"
 {
-    EMSCRIPTEN_KEEPALIVE void eacpTestBrowserCallback()
+    void eacp_test_enter_from_browser();
+
+    EMSCRIPTEN_KEEPALIVE void eacp_test_browser_callback()
     {
         BrowserCallbackTests::browserCallbackBody()();
     }
 }
-
-// clang-format off
-EM_JS_DEPS(eacpTestBrowserCallback, "$callUserCallback");
-
-EM_JS(void, eacpTestEnterFromBrowser, (), {
-    setTimeout(function() { callUserCallback(_eacpTestBrowserCallback); }, 0);
-});
-// clang-format on
 
 namespace BrowserCallbackTests
 {
 void runFromBrowser(std::function<void()> body)
 {
     browserCallbackBody() = std::move(body);
-    eacpTestEnterFromBrowser();
+    eacp_test_enter_from_browser();
 }
 
 auto tRunForIsRefused = test("BrowserCallback/runForReturnsAtOnce") = []

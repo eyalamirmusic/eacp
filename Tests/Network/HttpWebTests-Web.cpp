@@ -411,7 +411,8 @@ auto tAsyncDownload = test("WebHttpDownload/asyncDownloadWritesTheFile") = []
     check(!noPath->error.empty());
 };
 
-auto tAsyncProgress = test("WebHttpDownload/asyncDownloadFillsTheCallersProgress") = []
+auto tAsyncProgress =
+    test("WebHttpDownload/asyncDownloadFillsTheCallersProgress") = []
 {
     const auto temporary = eacp::TemporaryFile {"-web-async-progress.bin"};
     auto progress = DownloadProgress {};
@@ -590,19 +591,14 @@ std::function<void()>& browserCallbackBody()
 
 extern "C"
 {
-    EMSCRIPTEN_KEEPALIVE void eacpHttpTestBrowserCallback()
+    void eacp_test_http_enter_from_browser();
+    void eacp_test_run_exit_callbacks();
+
+    EMSCRIPTEN_KEEPALIVE void eacp_test_http_browser_callback()
     {
         HttpWebTests::browserCallbackBody()();
     }
 }
-
-// clang-format off
-EM_JS_DEPS(eacpHttpTestBrowserCallback, "$callUserCallback");
-
-EM_JS(void, eacpHttpTestEnterFromBrowser, (), {
-    setTimeout(function() { callUserCallback(_eacpHttpTestBrowserCallback); }, 0);
-});
-// clang-format on
 
 namespace HttpWebTests
 {
@@ -614,7 +610,7 @@ auto tBlockingFromABrowserCallback =
     auto response = std::optional<Response> {};
 
     browserCallbackBody() = [&] { response = Request {url("/get")}.perform(); };
-    eacpHttpTestEnterFromBrowser();
+    eacp_test_http_enter_from_browser();
 
     check(waitFor(response));
     check(!response->error.empty());
@@ -726,14 +722,7 @@ auto tStreamTooLarge =
 };
 } // namespace HttpWebTests
 
-EM_JS_DEPS(webTestsExitCallbacks, "$onExits");
-
-EM_JS(void, runWebTestsExitCallbacks, (), {
-    for (const callback of onExits)
-        callback();
-});
-
 void WebTests::runTheRuntimeExitCallbacks()
 {
-    runWebTestsExitCallbacks();
+    eacp_test_run_exit_callbacks();
 }

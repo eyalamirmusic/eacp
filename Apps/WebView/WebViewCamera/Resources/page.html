@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>WebView Camera</title>
+<style>
+    body {
+        font-family: -apple-system, sans-serif;
+        margin: 0;
+        padding: 1.5rem;
+        background: #1e1e28;
+        color: #e6e6f0;
+    }
+    h1 { margin: 0 0 0.75rem; font-size: 1.25rem; }
+    p  { color: #b0b0c0; margin: 0 0 1rem; }
+    button {
+        background: #4c6ef5;
+        color: white;
+        border: 0;
+        padding: 0.6rem 1.1rem;
+        border-radius: 6px;
+        font-size: 1rem;
+        cursor: pointer;
+    }
+    button:disabled { background: #555; cursor: default; }
+    button + button { margin-left: 0.5rem; }
+    video {
+        display: block;
+        margin-top: 1rem;
+        width: 100%;
+        max-width: 640px;
+        background: black;
+        border-radius: 8px;
+    }
+    #status { margin-top: 0.75rem; font-family: monospace; color: #cfd0e2; }
+    #level {
+        margin-top: 0.5rem;
+        height: 12px;
+        background: #2a2a35;
+        border-radius: 6px;
+        overflow: hidden;
+        max-width: 640px;
+    }
+    #level > div {
+        height: 100%;
+        width: 0%;
+        background: linear-gradient(90deg, #4c6ef5, #f59f00, #fa5252);
+        transition: width 60ms linear;
+    }
+</style>
+</head>
+<body>
+    <h1>getUserMedia from a WebView</h1>
+    <p>The camera and microphone are opened from JavaScript via
+       <code>navigator.mediaDevices.getUserMedia</code>. macOS will prompt for
+       permission the first time.</p>
+
+    <button id="start">Start camera + mic</button>
+    <button id="stop" disabled>Stop</button>
+
+    <video id="preview" autoplay playsinline muted></video>
+    <div id="level"><div></div></div>
+    <div id="status">Idle.</div>

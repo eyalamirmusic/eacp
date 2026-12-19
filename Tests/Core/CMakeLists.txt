@@ -189,6 +189,15 @@ nano_add_executable(CoreTests
         SOURCES ${core_test_sources}
         TARGETS eacp-core)
 
+if (EMSCRIPTEN)
+    set(browser_callback_library
+            "${CMAKE_CURRENT_SOURCE_DIR}/BrowserCallbackTests-Web.js")
+    target_link_options(CoreTests PRIVATE
+            "SHELL:--js-library \"${browser_callback_library}\"")
+    set_property(TARGET CoreTests APPEND PROPERTY
+            LINK_DEPENDS "${browser_callback_library}")
+endif ()
+
 if (APPLE AND NOT IOS)
     target_link_libraries(CoreTests PRIVATE "-framework IOKit")
 
@@ -401,6 +410,15 @@ if (EMSCRIPTEN)
     add_executable(PersistentStorageHarness PersistentStorageHarness-Web.cpp)
     target_link_libraries(PersistentStorageHarness PRIVATE eacp-core)
     eacp_web_executable(PersistentStorageHarness NO_GALLERY)
+
+    foreach (web_harness IN ITEMS NoPumpWaitHarness PersistentStorageHarness)
+        set(web_harness_library
+                "${CMAKE_CURRENT_SOURCE_DIR}/${web_harness}-Web.js")
+        target_link_options(${web_harness} PRIVATE
+                "SHELL:--js-library \"${web_harness_library}\"")
+        set_property(TARGET ${web_harness} APPEND PROPERTY
+                LINK_DEPENDS "${web_harness_library}")
+    endforeach ()
 
     # Throws out of a main() suspended in a nested pump, which must end the run
     # at once with the message and a non-zero code (Tests/CMakeLists.txt).

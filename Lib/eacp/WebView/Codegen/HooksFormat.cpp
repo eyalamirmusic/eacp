@@ -4,7 +4,11 @@
 
 #include <eacp/Core/Utils/Strings.h>
 
+#include <ResEmbed/ResEmbed.h>
+
+#include <initializer_list>
 #include <sstream>
+#include <stdexcept>
 
 namespace eacp::Graphics::Codegen
 {
@@ -172,6 +176,61 @@ std::string initialJsonFor(const EventEntry& event)
     return Miro::Json::print(event.defaultPayloadJson());
 }
 
+struct TemplateField
+{
+    std::string_view name;
+    std::string_view value;
+};
+
+std::string loadTemplate(const std::string& fileName)
+{
+    auto view = ResEmbed::get(fileName, "EacpWebViewCodegen");
+    if (!view)
+        throw std::runtime_error("eacp-webview-codegen: embedded template "
+                                 + fileName + " not found");
+    return view.toString();
+}
+
+std::string_view valueFor(const std::string& fileName,
+                          std::initializer_list<TemplateField> fields,
+                          std::string_view name)
+{
+    for (auto& field: fields)
+        if (field.name == name)
+            return field.value;
+
+    throw std::runtime_error("eacp-webview-codegen: " + fileName
+                             + " has no value for {{" + std::string {name} + "}}");
+}
+
+std::string fillTemplate(const std::string& fileName,
+                         std::initializer_list<TemplateField> fields)
+{
+    auto text = loadTemplate(fileName);
+    auto out = std::string {};
+    auto pos = std::string::size_type {0};
+
+    while (true)
+    {
+        auto open = text.find("{{", pos);
+        if (open == std::string::npos)
+            break;
+
+        auto close = text.find("}}", open + 2);
+        if (close == std::string::npos)
+            break;
+
+        auto name = std::string_view {text}.substr(open + 2, close - open - 2);
+
+        out.append(text, pos, open - pos);
+        out += valueFor(fileName, fields, name);
+        pos = close + 2;
+    }
+
+    out.append(text, pos);
+    return out;
+}
+
 } // namespace
 
 std::string formatHooksModule(Span<TypeNode> typeRoots,
@@ -210,22 +269,17 @@ std::string formatHooksModule(Span<TypeNode> typeRoots,
             auto idsBase = stripTrailing(itemTypeName, "Item");
             auto storeVar = toCamelConcat(event.name) + "Store";
 
-            body << "\n"
-                 << "const " << storeVar << " = makeKeyedStore({\n"
-                 << "    backend,\n"
-                 << "    event: '" << event.name << "',\n"
-                 << "    fetch: " << fetchAccess << ",\n"
-                 << "    shouldFetch: isBackendAvailable,\n"
-                 << "    initial: " << initialJson << ",\n"
-                 << "    getItems: (s) => s." << event.collectionField << ",\n"
-                 << "    getKey:   (i) => i." << event.keyField << ",\n"
-                 << "});\n"
-                 << "export const " << stateHookName << " = " << storeVar
-                 << ".useAll;\n"
-                 << "export const use" << idsBase << "Ids = " << storeVar
-                 << ".useIds;\n"
-                 << "export const use" << itemTypeName << " = " << storeVar
-                 << ".useItem;\n";
+            body << '\n'
+                 << fillTemplate("keyed-store.ts",
+                                 {{"storeVar", storeVar},
+                                  {"event", event.name},
+                                  {"fetch", fetchAccess},
+                                  {"initial", initialJson},
+                                  {"collectionField", event.collectionField},
+                                  {"keyField", event.keyField},
+                                  {"stateHook", stateHookName},
+                                  {"idsBase", idsBase},
+                                  {"itemType", itemTypeName}});
 
             usedKeyed = true;
             continue;
@@ -233,58 +287,51 @@ std::string formatHooksModule(Span<TypeNode> typeRoots,
 
         if (hasGetCmd)
         {
-            body << "\n"
-                 << "export const " << stateHookName << " = makeBridgeStore({\n"
-                 << "    backend,\n"
-                 << "    event: '" << event.name << "',\n"
-                 << "    fetch: " << fetchAccess << ",\n"
-                 << "    shouldFetch: isBackendAvailable,\n"
-                 << "    initial: " << initialJson << ",\n"
-                 << "});\n";
+            body << '\n'
+                 << fillTemplate("bridge-store.ts",
+                                 {{"stateHook", stateHookName},
+                                  {"event", event.name},
+                                  {"fetch", fetchAccess},
+                                  {"initial", initialJson}});
 
             usedBridge = true;
             continue;
         }
 
-        body << "\n"
-             << "export const " << stateHookName << " = makeNativeEvent({\n"
-             << "    backend,\n"
-             << "    event: '" << event.name << "',\n"
-             << "    initial: " << initialJson << ",\n"
-             << "});\n";
+        body << '\n'
+             << fillTemplate("native-event.ts",
+                             {{"stateHook", stateHookName},
+                              {"event", event.name},
+                              {"initial", initialJson}});
 
         usedNative = true;
     }
 
     auto out = std::ostringstream {};
-    out << "// Generated. Do not edit by hand.\n"
-        << "//\n"
-        << "// Pre-wired React hooks for every registered bridge event.\n"
-        << "// Initial values come from toJSON(T{}).\n";
+    out << loadTemplate("hooks-header.ts");
 
     if (!usedKeyed && !usedBridge && !usedNative)
     {
-        out << "\n// (No state-backed events registered.)\n";
+        out << '\n' << loadTemplate("hooks-empty.ts");
         return out.str();
     }
 
-    out << "\nimport { backend";
+    auto backendImports = Vector<std::string> {"backend"};
     if (usedBridge || usedKeyed)
-        out << ", isBackendAvailable";
-    out << " } from './backend';\n";
+        backendImports.add("isBackendAvailable");
 
-    auto helpers = Vector<std::string> {};
+    auto reactImports = Vector<std::string> {};
     if (usedBridge)
-        helpers.add("makeBridgeStore");
+        reactImports.add("makeBridgeStore");
     if (usedKeyed)
-        helpers.add("makeKeyedStore");
+        reactImports.add("makeKeyedStore");
     if (usedNative)
-        helpers.add("makeNativeEvent");
+        reactImports.add("makeNativeEvent");
 
-    out << "import { ";
-    for (auto i = 0; i < helpers.size(); ++i)
-        out << (i == 0 ? "" : ", ") << helpers[i];
-    out << " } from './react';\n";
+    out << '\n'
+        << fillTemplate("hooks-imports.ts",
+                        {{"backendImports", Strings::join(backendImports, ", ")},
+                         {"reactImports", Strings::join(reactImports, ", ")}});
 
     out << body.str();
 
