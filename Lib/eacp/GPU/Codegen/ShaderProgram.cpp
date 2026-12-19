@@ -61,8 +61,6 @@ bool fitsSamplerMember(const char* name, const Sampler& sampler, bool comparison
 
 namespace
 {
-// Texture bind walk: hand each assigned texture member to the render pass at
-// the slot its handle was declared with.
 class ShaderTextureBindVisitor final : public ShaderVisitor
 {
 public:
@@ -79,17 +77,11 @@ public:
                    const Texture* texture,
                    TextureSampling sampling) override;
 
-    // The same call, and that is the point rather than an economy: a cube is one
-    // texture on one slot of one index space on both backends, so nothing about
-    // binding it differs from binding a 2D image. The dimensionality was settled
-    // when the texture was created and when the shader was compiled.
     void onCubeTexture(const char*,
                        TextureCube& handle,
                        const Texture* texture,
                        TextureSampling sampling) override;
 
-    // The one member whose bind is a different call, because what was assigned
-    // is a render target and what is wanted is the depth buffer inside it.
     void onDepthTexture(const char*,
                         TextureDepth2D& handle,
                         const Texture* renderTarget,
@@ -100,7 +92,6 @@ public:
                         const Texture* texture,
                         TextureSampling sampling) override;
 
-    // The whole plane: the slice binds stay for a TextureDepth2D over one layer.
     void onDepthArrayTexture(const char*,
                              TextureDepth2DArray& handle,
                              const Texture* renderTarget,
@@ -112,9 +103,6 @@ public:
                          const Texture* texture,
                          TextureSampling sampling) override;
 
-    // A Read storage texture is a sampled one with no filtering, and a cube
-    // has no array view on the fragment stage. A render program writing one
-    // is not something the render passes bind.
     void onStorageTexture(const char*,
                           const StorageTextureLayout& layout,
                           detail::TextureHandle& handle,
@@ -126,9 +114,6 @@ public:
                    const Sampler& sampler) override;
 
 private:
-    // Every slot to the fragment stage, as always, and to the vertex stage too
-    // where the vertex function reads it. On D3D12 and Vulkan the two are one
-    // binding, so the second bind restates the first.
     void bindTexture(const Texture& texture, int slot, TextureSampling sampling);
     void bindDepthTexture(const Texture& renderTarget,
                           int slot,
@@ -138,12 +123,6 @@ private:
     const GeneratedShader& shader;
 };
 
-// Storage-buffer bind walk: hand each assigned input-buffer member to the
-// render pass at the slot its handle was declared with.
-//
-// Bound to both stages, for the reason the uniform block is: which stage reads
-// the buffer is a property of define(), not of the member, and a stage whose
-// generated function never declares it ignores the bind.
 class ShaderBufferBindVisitor final : public ShaderVisitor
 {
 public:
@@ -161,8 +140,6 @@ public:
                        InputBuffer& handle,
                        const BufferRange& range) override;
 
-    // The integer input reads exactly as the float one does: one storage
-    // binding, and only the element type the generated stage declares differs.
     void onUIntInputBuffer(const char*,
                            UIntInputBuffer& handle,
                            const BufferRange& range) override;
@@ -203,10 +180,6 @@ public:
 
     void onWritableTexture(const char*, WritableTexture2D&, const Texture*) override;
 
-    // Bound to each stage whose code traces it, and to no other: Metal makes
-    // the structure and every bottom-level one it references resident for the
-    // stages it is bound to, which is work a stage that never traces does not
-    // need.
     void onAccelerationStructure(
         const char*,
         AccelerationStructure& handle,
@@ -792,9 +765,6 @@ void ShaderProgram::bindBuffers(RenderPass& pass)
 
 void ShaderProgram::bindInstances(RenderPass& pass)
 {
-    // Over both lists: a program fed only by kernels has no owned uploads at
-    // all, so bounding this by instanceBuffers alone would bind nothing and
-    // leave the draw missing its per-instance stream.
     auto slots = std::max(instanceBuffers.size(), externalInstanceBuffers.size());
 
     for (auto slot = 0; slot < slots; ++slot)
@@ -810,14 +780,8 @@ void ShaderProgram::compile()
     builder.setShaderName(getShaderTypeName(typeid(*this)));
     generated = builder.build();
 
-    // define() assembled the vertex layout from the pulled fields' real
-    // offsets; use it when any input was pulled.
     if (vertexLayoutData.attributes.size() > 0)
     {
-        // instanceInput populated the per-instance slots; publish the
-        // per-vertex slot 0 too so every bound buffer carries a stride and step
-        // rate. Single-buffer programs keep the pre-instancing shape (empty
-        // buffers + stride) untouched.
         if (usesInstancing)
             vertexLayoutData.buffer(0, vertexLayoutData.stride, StepRate::PerVertex);
 

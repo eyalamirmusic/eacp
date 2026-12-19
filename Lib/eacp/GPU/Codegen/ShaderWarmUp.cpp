@@ -32,8 +32,6 @@ std::string
                            ")");
 }
 
-// The form a program would compile on the shared device: the ray-query
-// fallback's where that device takes it.
 ShaderSource nativeSourceOf(const ShaderGraph& graph)
 {
     const auto fallback = Device::shared().usesRayQueryFallback();
@@ -280,8 +278,6 @@ struct ShaderWarmUp::Run
         }
     }
 
-    // A shader whose warnings are errors (setShaderWarningsAsErrors) throws
-    // out of the cache; on the worker it is a failure like any other.
     void warm(Recorded& shader,
               ShaderLibraryCache& cache,
               const std::function<void()>& hold,
@@ -317,9 +313,6 @@ struct ShaderWarmUp::Run
         { return std::optional<RenderPipelineDescriptor> {}; };
     }
 
-    // Metal prepares the whole program and finds the pipeline in its own
-    // cache afterwards; D3D12 builds the state into the RenderPipelineCache
-    // from the library the warm-up just cached.
     bool pipelineBuilds(const Recorded& shader,
                         const ShaderLibraryCache& cache) const
     {
