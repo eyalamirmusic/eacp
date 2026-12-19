@@ -11,10 +11,6 @@ namespace eacp::Graphics::detail
 {
 namespace
 {
-// NSDraggingSource for native file drag-out. We drag real on-disk files as
-// public.file-url pasteboard items (NSURL is an NSPasteboardWriting), which is
-// the representation Finder, DAWs, and virtually every drop target understand
-// -- unlike a file promise, which apps that read only file-urls silently drop.
 NSDragOperation dragSourceOperationMask(id, SEL, NSDraggingSession*, NSDraggingContext)
 {
     return NSDragOperationCopy;
@@ -38,8 +34,6 @@ Class getDragSourceClass()
     return instance->get();
 }
 
-// One shared drag source for the whole app -- it is stateless apart from the
-// work queue, so a singleton is safe and outlives every drag session.
 id<NSDraggingSource> sharedDragSource()
 {
     static id<NSDraggingSource> source =
@@ -69,9 +63,6 @@ bool beginFileDrag(WKWebView* webView,
 
 namespace
 {
-// Stashed key events older than this have lost their page verdict (a
-// navigation raced the report, or WebKit never dispatched a DOM event for
-// them) and are dropped rather than mispaired with a later verdict.
 constexpr NSTimeInterval keyEventExpirySeconds = 2.0;
 constexpr int maxPendingKeyEvents = 64;
 
@@ -82,17 +73,7 @@ void dropExpiredKeyEvents(Vector<ObjC::Ptr<NSEvent>>& queue)
                   { return now - event.get().timestamp > keyEventExpirySeconds; });
 }
 
-// WKWebView subclass that owns native file drag-out. The page arms a drag on
-// mousedown (via window.eacp.armFileDrag); by the time the pointer crosses the
-// drag threshold the armed paths have arrived over the message channel, so we
-// start the session from the genuine NSEventTypeLeftMouseDragged event. That
-// real, OS-delivered event is what lets the drag escape the app -- a session
-// started from the async script-message callback is confined to the app
-// (NSDraggingContextWithinApplication) and never reaches Finder.
-//
-// Runtime classes get no automatic C++ ivar construction, so the view's C++
-// state lives behind one raw "state" pointer, created with the view and
-// deleted in its dealloc.
+// Created with the view and deleted in its dealloc.
 struct DragWebViewState
 {
     Vector<std::string> armedPaths;
@@ -113,9 +94,6 @@ DragWebViewState* getDragWebViewState(id self)
     return (DragWebViewState*) ObjC::getIvar<void*>(self, "state");
 }
 
-// With acceptFirstMouse set, the click that activates an unfocused
-// window also reaches the page — so a drag region starts moving the window
-// on the FIRST click-drag instead of needing one click to focus first.
 BOOL dragWebViewAcceptsFirstMouse(id self, SEL, NSEvent* event)
 {
     if (getDragWebViewState(self)->acceptFirstMouse)
@@ -125,10 +103,6 @@ BOOL dragWebViewAcceptsFirstMouse(id self, SEL, NSEvent* event)
         self, [WKWebView class], @selector(acceptsFirstMouse:), event);
 }
 
-// WKWebView has no equivalent of WebView2's AreDefaultContextMenusEnabled, and
-// WebKit builds the menu itself after an async hit test, so menuForEvent: never
-// sees it. Emptying the menu in the hook WebKit calls just before showing it is
-// the public way to suppress it — AppKit displays nothing for an empty menu.
 void dragWebViewWillOpenMenu(id self, SEL, NSMenu* menu, NSEvent* event)
 {
     ObjC::sendSuper<void>(self,
@@ -146,11 +120,6 @@ void dragWebViewMouseDown(id self, SEL, NSEvent* event)
     auto* view = (WKWebView*) self;
     auto* state = getDragWebViewState(self);
 
-    // WKWebView takes part in AppKit's delayed-window-ordering protocol (for
-    // dragging content out of background windows), which suppresses the
-    // click-to-focus a plain NSView gets for free — without this, a click on
-    // an unfocused window only landed focus after a drag or a second click.
-    // Claim key status explicitly before the page sees the click.
     if (view.window != nil && !view.window.keyWindow
         && view.window.canBecomeKeyWindow)
         [view.window makeKeyWindow];
@@ -213,12 +182,6 @@ void dragWebViewMouseUp(id self, SEL, NSEvent* event)
     ObjC::sendSuper<void>(self, [WKWebView class], @selector(mouseUp:), event);
 }
 
-// The same NSEvent can hit the keyDown: override twice: when the page leaves
-// a key unhandled, WebKit re-sends the original event through the responder
-// chain (_resendKeyDownEvent), and the re-send lands back on this view first.
-// The page shim only reports ONE verdict per event, so stashing the re-send
-// would leave a stale entry that desyncs every later verdict — key-downs then
-// pop the wrong stashed event, while key-ups (never re-sent) stay aligned.
 bool isAlreadyStashed(NSEvent* event, const Vector<ObjC::Ptr<NSEvent>>& queue)
 {
     for (auto& stashed: queue)
@@ -247,8 +210,6 @@ void stashKeyEvent(NSEvent* event, Vector<ObjC::Ptr<NSEvent>>& queue)
     queue.add(retained);
 }
 
-// Cmd combos travel the key-equivalent path, not keyDown:, and the page shim
-// skips them symmetrically — stashing one here would desync the verdict queue.
 bool shouldStashKeyEvent(id self, NSEvent* event)
 {
     return getDragWebViewState(self)->unhandledKeyCallback != nullptr
@@ -322,9 +283,6 @@ void armFileDrag(WKWebView* webView, const Vector<std::string>& paths)
     if (![webView isKindOfClass:getDragWebViewClass()])
         return;
 
-    // Always lands after this gesture's mouseDown: (the page's JS mousedown is
-    // dispatched only once our mouseDown: forwards to super), so there is
-    // nothing stale to guard against here.
     auto* state = getDragWebViewState(webView);
     state->armedPaths = paths;
     state->dragArmed = ! paths.empty();
@@ -364,7 +322,7 @@ void reportKeyVerdict(WKWebView* webView, bool isDown, bool consumed)
     dropExpiredKeyEvents(queue);
 
     if (queue.empty())
-        return; // verdict from a page state we no longer track (navigation)
+        return;
 
     auto event = queue[0];
     queue.removeAt(0);
@@ -387,9 +345,6 @@ void performWindowControl(WKWebView* webView, const std::string& action)
 
     if (action == "maximize")
     {
-        // zoom: is itself a toggle — it restores the saved frame when the
-        // window is already zoomed. Report the resulting state back so the
-        // page's data-eacp-maximized attribute tracks reality.
         [window zoom:nil];
         auto* script = window.zoomed ? @"window.__eacpSetMaximized(true)"
                                      : @"window.__eacpSetMaximized(false)";
@@ -399,11 +354,6 @@ void performWindowControl(WKWebView* webView, const std::string& action)
 
     if (action == "close")
     {
-        // performClose: respects windowShouldClose:, but beeps and refuses
-        // on windows without a close button — exactly the frameless windows
-        // that need web-rendered controls — so those close directly.
-        // windowWillClose still fires either way, so the window's quit
-        // policy runs.
         if ((window.styleMask & NSWindowStyleMaskClosable) != 0)
             [window performClose:nil];
         else
