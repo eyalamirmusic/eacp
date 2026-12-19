@@ -26,8 +26,6 @@ constexpr auto sidecarSuffix = ".resource.json";
 constexpr auto partialSuffix = ".part";
 constexpr auto extractingSuffix = ".extracting";
 
-// What a finished download leaves beside itself: enough to tell a later
-// fetch whether the copy is the one asked for, and what to ask the server.
 struct Sidecar
 {
     std::string url;
@@ -112,9 +110,6 @@ bool renameOver(const FilePath& from, const FilePath& to)
 }
 } // namespace
 
-// Everything the worker touches, shared with it so the OnlineResource can go
-// away mid-transfer. Progress is read by the UI from any thread; the promise
-// is settled on the main thread only, and only if nobody abandoned it.
 struct OnlineResource::Job
 {
     using Stage = Progress::Stage;
@@ -142,8 +137,6 @@ struct OnlineResource::Job
 
 namespace
 {
-// The worker's view of one fetch, captured by value so it reads nothing
-// from the OnlineResource after start.
 struct FetchPlan
 {
     OnlineResource::Info info;
@@ -196,10 +189,6 @@ HTTP::Request conditionalRequest(const FetchPlan& plan,
     return request;
 }
 
-// From the finished .part to a resource in place: unpacked into a sibling
-// folder first for a zip, so the rename is the only moment the old copy is
-// gone, then the sidecar last, so a copy with no sidecar is one a crash cut
-// short and the next fetch replaces it.
 bool install(const FetchPlan& plan, const HTTP::Response& response)
 {
     auto partial = partialPath(plan);
@@ -248,7 +237,6 @@ OnlineResource::Result resultFor(const FetchPlan& plan)
     return result;
 }
 
-// Everything before the request goes out: a result when the fetch ends here.
 std::optional<OnlineResource::Result> prepareFetch(const FetchPlan& plan,
                                                    HTTP::DownloadProgress& transfer,
                                                    FetchStage& stage)
@@ -431,8 +419,6 @@ Threads::Async<OnlineResource::Result> OnlineResource::start()
         return refused.get();
     }
 
-    // A fresh job per fetch: a UI may still be reading the previous one's
-    // progress, and the previous promise may still be settling.
     job = std::make_shared<Job>();
     auto current = job;
 
@@ -497,8 +483,6 @@ Threads::Async<OnlineResource::Result> OnlineResource::start()
         return result;
     };
 
-    // The registry hears the outcome even when the object is gone: the
-    // file landed, or did not, whoever was waiting for it.
     auto deliver = [current, target](Result output)
     {
         current->running = false;
@@ -519,9 +503,6 @@ Threads::Async<OnlineResource::Result> OnlineResource::start()
 
 namespace
 {
-// Keeps the object and its progress timer alive from fetchAsync until the
-// result has been delivered; the completion drops the timer, which breaks
-// the cycle between this and the timer's own callback.
 struct OwnedFetch
 {
     std::unique_ptr<OnlineResource> resource;

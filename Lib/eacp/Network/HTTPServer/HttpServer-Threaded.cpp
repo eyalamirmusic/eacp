@@ -9,27 +9,20 @@
 
 #include <atomic>
 
-// The HTTP server on every platform but Apple: an accept thread over a
-// TCP::Listener and one thread per connection until its request is read, the
-// response then going out through the dispatcher. Apple's HttpServer.mm is the
-// same server driven by CFSocket sources on the main run loop instead.
 namespace eacp::HTTP
 {
 
 namespace
 {
 
-// stop() interrupts the listener and every connection still being read - a
-// browser's idle speculative one among them, held open for as long as it
-// likes - so this is only a backstop for a wake-up a platform loses.
-constexpr auto httpServerSlice = Time::MS {100};
+constexpr auto httpServerLostWakeupBackstop = Time::MS {100};
 
 constexpr auto httpServerReadChunk = 4096;
 constexpr auto streamingBodyReadChunk = 64 * 1024;
 
 TCP::Timeouts httpServerTimeouts()
 {
-    return {httpServerSlice, httpServerSlice};
+    return {httpServerLostWakeupBackstop, httpServerLostWakeupBackstop};
 }
 
 } // namespace
@@ -179,9 +172,6 @@ void Server::Impl::acceptLoop()
     }
 }
 
-// The reply is sent from whichever thread the dispatcher runs the handler on,
-// and takes as long as the peer takes to drain it: the slice that let stop()
-// interrupt an idle read is not a bound a response should carry.
 void Server::Impl::dispatchRequest(TCP::Connection connection, Request request)
 {
     connection.setIoTimeout({});
@@ -205,9 +195,6 @@ void Server::Impl::dispatchRequest(TCP::Connection connection, Request request)
         DispatchTask {std::move(request), handler, std::move(sendReplyAndClose)});
 }
 
-// A connection is listed only while its request is read, under the lock
-// stop() interrupts the list under, so stop() never reaches a stream that has
-// moved on to its reply or one whose thread has finished with it.
 bool Server::Impl::beginReading(TCP::Connection& connection)
 {
     auto lock = Threads::ScopedLock(clientMutex);
@@ -259,9 +246,6 @@ void Server::Impl::handleConnection(TCP::Connection connection)
         dispatchRequest(std::move(connection), std::move(*request));
 }
 
-// The connection stays listed for stop() while the handler reads the body or
-// writes a streamed reply, and leaves the list only to send a whole reply, as
-// a dispatched one does.
 void Server::Impl::serveStreamingConnection(
     TCP::Connection& connection,
     const Request& head,

@@ -741,18 +741,43 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   is locale-independent and writes a space as `%20`, so the result is valid
   in a path segment as well as a query value; decoding reads both `%20` and
   `+`
+- `HTTP::Server` (`Network/HTTPServer/`, where sockets exist): routes by
+  method and path, a path ending in `/*` matching everything under it (an
+  exact path wins, then the longest wildcard); `listen(port, handler)` skips
+  the routes. Handlers run on the event loop or a thread pool
+  (`ServerOptions::threading`); it binds loopback unless
+  `bindTo = BindInterface::any`, which can make a host firewall prompt the
+  user. `addStreamingRoute` hands the handler a `RequestBodyReader` with only
+  the headers read, so it can answer 413 or 400 before the body arrives
+  ("Expect: 100-continue" is answered on the first read);
+  `addStreamingResponseRoute` reads the body whole and sends what the handler
+  writes as it writes it. Both run on the connection's own thread. A request
+  still queued on the event loop at `stop()` is answered 503. Apple drives
+  the sockets from CFSocket sources on the main run loop and gives each
+  streaming request a thread; elsewhere (`HttpServer-Threaded.cpp`) an accept
+  thread over `TCP::Listener` reads each request on a thread of its own.
+  `eacp-network-json` (`Json.h`) makes typed Miro handlers; an empty body is
+  an empty request, malformed JSON a 400.
 - `OnlineResource` (`Network/OnlineResource/`): a file an app needs from the
   network, kept under `FilePath::appSupportDirectory() / "Resources"` and
   fetched at most once. A sidecar (`<path>.resource.json`) records the URL,
   the app-declared version and the server's ETag / Last-Modified; a later
   fetch re-downloads on a URL or version change, revalidates with one
   conditional GET when the server gave validators, and otherwise trusts the
-  copy. A `.zip` is unpacked and `path()` is the folder. Three tiers: the
+  copy; a server that sent no validators is not asked again
+  (`Freshness::trust` never asks once a copy is present). The download goes
+  to `<path>.part`, a zip is unpacked beside the target, and each is renamed
+  into place only once whole, with the sidecar written last, so an
+  interrupted fetch never passes for a complete copy and the next one
+  replaces it. A `.zip` is unpacked and `path()` is the folder. Three tiers: the
   stateful object (`start()` returning `Threads::Async<Result>`, `cancel()`,
   `progress()` readable from any thread), `fetchAsync(Options)` with the
   callbacks in `Options`, and the blocking `fetch(Options)` for a console app
-  that needs the file before its loop runs. Destroying the object abandons
-  its Async, so a dead view is never called back. The fetch is split around
+  that needs the file before its loop runs; `fetch` returns only once the
+  transfer has wound down, so exiting straight after is safe. Destroying the
+  object cancels its transfer and abandons its Async, so a dead view is never
+  called back; `cancel()` lands with the next byte or `Info::timeout`. The
+  fetch is split around
   its download behind one seam (`OnlineResourceInternal.h`,
   `runOnlineResourceFetch`): `OnlineResource-Threaded.cpp` runs it on a worker
   thread, `OnlineResource-Web.cpp` on the browser's asynchronous fetch with

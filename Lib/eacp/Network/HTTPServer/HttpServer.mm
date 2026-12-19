@@ -34,8 +34,6 @@ struct Connection
     bool hasLookedForStreamingRoute = false;
 };
 
-// A streaming request's thread, kept until it has finished so stop() can wait
-// for it and the next streaming request can join it.
 struct StreamingThread
 {
     Threads::Thread thread;
@@ -415,9 +413,6 @@ void Server::Impl::closeConnection(CFSocketRef cf)
     connections.erase(it);
 }
 
-// A streaming route blocks on its socket while the body arrives, which the
-// main run loop these sockets live on cannot do, so the request moves to a
-// thread of its own as soon as its headers are in.
 bool Server::Impl::startStreamingIfRouted(Connection& conn, int fd)
 {
     if (!conn.parser.hasHeaders() || conn.hasLookedForStreamingRoute)
@@ -509,8 +504,6 @@ void Server::Impl::joinFinishedStreamingThreads()
         t.thread.join();
 }
 
-// Shutting a socket down wakes the recv its thread is blocked in, which then
-// reads the body as ended early and replies to nobody.
 void Server::Impl::stopStreaming()
 {
     auto threadsToJoin = Vector<StreamingThread>();

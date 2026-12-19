@@ -9,8 +9,6 @@
 #include "OnlineResource/OnlineResources.h"
 #include "WebSocket/WebSocket.h"
 
-// The servers, TCP, UDP and IPC open sockets of their own, which the web
-// cannot.
 #if EACP_HAS_SOCKETS
 #include "HTTPServer/HttpServerDispatcher.h"
 #include "HTTPServer/ResponseBuilders.h"

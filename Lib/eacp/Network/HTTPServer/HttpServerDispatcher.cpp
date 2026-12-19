@@ -20,9 +20,7 @@ void runTask(DispatchTask& task)
     task.sendResponse(response);
 }
 
-// A request waits in the event loop's queue, possibly past the server's stop
-// and the end of whatever the handler captured, so one that comes up after
-// shutdown() is answered 503 without the handler.
+// A request still queued at shutdown() is answered 503 without the handler.
 struct EventLoopDispatcher : Dispatcher
 {
     struct State
