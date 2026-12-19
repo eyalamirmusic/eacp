@@ -48,11 +48,10 @@ VkFilter toVkFilter(SamplerFilter filter)
     return filter == SamplerFilter::Linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
 }
 
-// Vulkan has no "not mipmapped" mode; the spec's own recipe is a nearest mip
-// mode with maxLod 0.25, which keeps level 0 while still telling minification
-// from magnification.
 VkSamplerCreateInfo toVkSamplerInfo(const SamplerDescriptor& descriptor)
 {
+    constexpr auto levelZeroOnlyMaxLod = 0.25f;
+
     const auto& shared = getVulkanShared();
     const auto mipmapped = descriptor.mipFilter != SamplerMipFilter::None;
     const auto anisotropic = descriptor.maxAnisotropy > 1
@@ -78,15 +77,12 @@ VkSamplerCreateInfo toVkSamplerInfo(const SamplerDescriptor& descriptor)
     info.compareOp = descriptor.compare ? toVkCompareOp(*descriptor.compare)
                                         : VK_COMPARE_OP_NEVER;
     info.minLod = mipmapped ? descriptor.lodMinClamp : 0.f;
-    info.maxLod =
-        mipmapped ? std::min(descriptor.lodMaxClamp, VK_LOD_CLAMP_NONE) : 0.25f;
+    info.maxLod = mipmapped ? std::min(descriptor.lodMaxClamp, VK_LOD_CLAMP_NONE)
+                            : levelZeroOnlyMaxLod;
     info.borderColor = toVkBorderColor(descriptor.borderColor);
     return info;
 }
 
-// The samplers makeSampler created beyond the four VulkanShared owns. Declared
-// before the context in Native so they are destroyed after it has waited for
-// the GPU to go idle.
 struct OwnedSamplers
 {
     ~OwnedSamplers()
@@ -106,10 +102,9 @@ struct OwnedSamplers
 
 struct Device::Native
 {
+    // Destroyed after the context, which waits for the GPU to go idle.
     OwnedSamplers samplers;
 
-    // Mutable because the accessors that reach it are const, and a const Device
-    // still submits.
     mutable VulkanContext context;
 };
 
@@ -120,9 +115,7 @@ Device::Device()
 
 Device& Device::shared()
 {
-    // Never destroyed: a GPU view closed after main returns - from an exit
-    // handler, or by a static built before it - still releases its resources
-    // on this device, after every function-local static made since is gone.
+    // Never destroyed: GPU views may release resources on it after main returns.
     static auto& instance = Singleton::getImmortal<Device>();
 
     // Belongs to the main thread whichever thread asked for it first.
@@ -162,7 +155,6 @@ std::string Device::name() const
     return getVulkanShared().getAdapterName();
 }
 
-// The intersection of the three masks a pass touches.
 bool Device::supportsSampleCount(int count) const
 {
     if (count <= 1)
@@ -179,15 +171,12 @@ bool Device::supportsSampleCount(int count) const
            && (limits.sampledImageColorSampleCounts & bit) != 0;
 }
 
-// BC support is optional in Vulkan.
 bool Device::supportsBlockCompression() const
 {
     return isValid()
            && getVulkanShared().getFeatures().textureCompressionBC == VK_TRUE;
 }
 
-// The one range rule that is a device property rather than a constant: a
-// descriptor may name no offset off minStorageBufferOffsetAlignment.
 int Device::storageBufferOffsetAlignment() const
 {
     if (!isValid())
@@ -204,7 +193,6 @@ bool Device::supportsIndirectCount() const
     return isValid() && getVulkanShared().supportsIndirectCount();
 }
 
-// Occlusion query pools are core; an exact count needs occlusionQueryPrecise.
 bool Device::supportsOcclusionQueries() const
 {
     return isValid();
@@ -215,7 +203,6 @@ bool Device::supportsOcclusionSampleCounts() const
     return isValid() && getVulkanShared().supportsPreciseOcclusionQueries();
 }
 
-// VulkanShared::supportsRayQueries says what it takes.
 bool Device::supportsRayQueries() const
 {
     return isValid() && getVulkanShared().supportsRayQueries();
@@ -277,10 +264,6 @@ bool Device::supportsLayeredRendering() const
     return isValid() && getVulkanShared().supportsLayeredRendering();
 }
 
-// The storage-image bit answers both: an image declared with the format's
-// qualifier loads wherever it stores, given the qualifier is one the device
-// declares (supportsComputeReadWrite). A shader that declares none - the
-// emitter's writeonly images - leans on shaderStorageImageWriteWithoutFormat.
 bool Device::supportsComputeWrite(TextureFormat format) const
 {
     if (!isValid() || !isRenderableFormat(format) || isSrgbFormat(format)
@@ -322,9 +305,6 @@ bool Device::supportsRenderTarget(TextureFormat format) const
 
 namespace
 {
-// The formats SPIR-V's Shader capability declares an image in; every other
-// qualifier needs StorageImageExtendedFormats. A write-only image is declared
-// with no qualifier at all, so only a read-write one asks.
 bool isBaseStorageImageFormat(TextureFormat format)
 {
     switch (format)
@@ -368,11 +348,8 @@ bool Device::supportsComputeReadWrite(TextureFormat format) const
                   == VK_TRUE;
 }
 
-// A chain of vkCmdBlitImage with a linear filter, level to level.
 bool Device::supportsMipGeneration(TextureFormat format) const
 {
-    // A blit into E5B9G9R9 is not something Vulkan promises (BLIT_DST rides
-    // on the colour-attachment feature), so it is refused without asking.
     if (!isValid() || !isRenderableFormat(format) || isIntegerFormat(format))
         return false;
 
@@ -395,11 +372,6 @@ int Device::maxThreadgroupMemory() const
     return (int) getVulkanShared().getProperties().limits.maxComputeSharedMemorySize;
 }
 
-// No, and not because of the hardware: eacp emits GLSL 450 with no
-// cooperative-matrix extension, so a fragment here is the two-floats-per-lane
-// emulation whatever the driver could have done. The packed loads work on it -
-// each lane unpacks the pair it holds - and are simply not faster, so there is
-// nothing for a kernel to restructure itself around.
 bool Device::supportsHalfSimdMatrix() const
 {
     return false;
@@ -427,12 +399,9 @@ void* Device::nativeQueue() const
 
 void* Device::nativeTextureCache() const
 {
-    // No zero-copy pixel-buffer path on Linux.
     return nullptr;
 }
 
-// For callers outside the backend: the bind sites take the sampler straight off
-// VulkanShared.
 void* Device::nativeSampler(TextureSampling sampling) const
 {
     if (!isValid())
@@ -469,10 +438,7 @@ bool Device::supportsMultisampledSampleableDepth() const
     return isValid();
 }
 
-void Device::trackSubmittedWork(void*)
-{
-    // Nothing to record: every submit already signals this Device's timeline.
-}
+void Device::trackSubmittedWork(void*) {}
 
 void Device::waitForSubmittedWork()
 {

@@ -13,8 +13,6 @@ struct Device::Native
 {
     Vector<wgpu::Sampler> samplers;
 
-    // Mutable because the accessors that reach it are const, and a const Device
-    // still submits.
     mutable WebGPUContext context;
 };
 
@@ -69,10 +67,6 @@ bool Device::supportsBlockCompression() const
 
 namespace
 {
-// The formats WebGPU creates only with a feature enabled, which it refuses
-// with a thrown TypeError or a validation error rather than an object eacp
-// could see is invalid: the 16-bit unorm ones need texture-formats-tier1, and
-// RG11B10 drawn into needs rg11b10ufloat-renderable.
 std::optional<wgpu::FeatureName> featureNeededFor(TextureFormat format,
                                                   bool renderTarget)
 {
@@ -211,8 +205,6 @@ bool Device::supportsLayeredRendering() const
     return false;
 }
 
-// The formats WebGPU's core storage textures take, and the ones the Tier 1
-// formats feature adds where the device has it.
 bool Device::supportsComputeWrite(TextureFormat format) const
 {
     if (!isValid())
@@ -369,14 +361,11 @@ bool Device::supportsPerBindSamplers() const
     return isValid();
 }
 
-// WebGPU's address modes are clamp-to-edge, repeat and mirror-repeat.
 bool Device::supportsClampToBorder() const
 {
     return false;
 }
 
-// WebGPU resolves colour only, so a multisampled depth plane has no
-// single-sampled twin to read.
 bool Device::supportsMultisampledSampleableDepth() const
 {
     return false;
