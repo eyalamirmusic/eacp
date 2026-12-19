@@ -495,7 +495,12 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   is `timeoutIntervalForRequest`; connect has no event, so a task with no
   response and no body byte sent by then is cancelled, and reported as a
   timeout only if it then ended cancelled. Android:
-  `setConnectTimeout`/`setReadTimeout`
+  `setConnectTimeout`/`setReadTimeout`. `timeout` is wall-clock for the whole
+  request (each chunk on its own in a parallel download); `idleTimeout` is the
+  longest silence and does not cap the total, so a slow but steady download
+  survives it. On Apple and the web, which have no connect event,
+  `connectTimeout` bounds the time until the response headers arrive or the
+  first body byte is sent
 - `DownloadProgress::cancel` ends `httpRequest` as well as a download, and a
   stalled one within about 25 ms: NSURLSession's waiting thread waits in
   slices and cancels the task (a task that completed first keeps its result),
@@ -510,9 +515,12 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   the message thread. NSURLSession's data delegate, curl's header and write
   callbacks, WinHTTP's read loop and the web's `fetch()` reader stream;
   Android's `HttpURLConnection` falls back to the whole body as one piece
-  (`HttpStreamWhole.cpp`), which `streamsResponseBodies()` reports. A
-  declared `Content-Length` over `maxResponseSize` fails before `onHead`
-  everywhere. With no idle limit a stream waits through any silence: Apple
+  (`HttpStreamWhole.cpp`), which `streamsResponseBodies()` reports, and calls
+  `onHead` only for a transfer that succeeded. How the body splits into
+  pieces is the network's: a piece may hold several server writes or part of
+  one. A declared `Content-Length` over `maxResponseSize` fails before
+  `onHead` everywhere; a body with no length fails once it grows past it,
+  after the pieces before. With no idle limit a stream waits through any silence: Apple
   lifts NSURLSession's 60 s request timeout and WinHTTP its 30 s receive one.
   The async worker holds at most 1 MiB posted but not yet delivered, waiting
   (and checking for a cancel every 25 ms) while the message thread catches
@@ -527,7 +535,9 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   used `sharedSession` uses one process-wide session of eacp's own with no
   `URLCache` instead, so nothing is stored either; Android
   `setUseCaches(false)`; the web `cache: "no-store"`; WinHTTP and curl never
-  cache)
+  cache). `UseLocalCache` reaches a cache only where the platform keeps one:
+  `NSURLCache` on Apple, an `HttpResponseCache` the app installed on Android,
+  the browser's HTTP cache on the web
 - User-Agent: each backend adds `userAgentToAdd(req)` (`HttpProtocol`), which
   is empty when the request has a User-Agent header and otherwise
   `defaultUserAgent()`: the mutex-guarded value from `setDefaultUserAgent`
@@ -536,23 +546,35 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   (`eacp/<project version>`, from `EACP_VERSION_STRING`) on Windows and
   Linux. WinHTTP's process-wide session is opened with `eacpUserAgent()`, but
   the agent is also added per request as a header, so a later
-  `setDefaultUserAgent` still applies
+  `setDefaultUserAgent` still applies; a request already sent keeps the agent
+  it went out with
 - `Request::resumeDownload`: `downloadFile` in `Http.cpp` measures the file,
   adds `Range: bytes=N-`, and calls the backend's `downloadFileFrom(req, path,
   N)`, which picks `DownloadWrite::Replace`/`Append`/`Keep` from the final
   status through `downloadWriteFor`; an appended file that is whole reports
   200 and one a short 206 left incomplete is an error, a 416 for a whole file
   reports 200, any other 416 or a 206 elsewhere starts over without the Range.
-  Ranged requests (resume, parallel chunks and their HEAD probe) send
+  Progress counts the bytes already there; any other answer (a 404, say) is
+  returned with the partial file untouched. An `If-Range` header has a changed
+  resource sent whole, and a resuming download is never split into parallel
+  chunks (`parallelChunks`, one thread each where the server allows ranges;
+  one stream on the web). Ranged requests (resume, parallel chunks and their HEAD probe) send
   `Accept-Encoding: identity` unless the caller set one
   (`preferIdentityEncoding`), and WinHTTP skips its decompression for any
   request that names an Accept-Encoding, which it would otherwise replace
 - `HTTP::URL` (base, ordered `QueryParameter`s, fragment; `parse`,
   `addParameter`, `toString`) and `parseQueryParameters`, which keeps order
-  and repeats
+  and repeats. Parameters are added unencoded and encoded once, in order, by
+  `toString`; the base is taken verbatim, and one that still carries a `?`
+  has the parameters joined on with `&`. `parse` starts the fragment at the
+  first `#` and the query at the first `?` before it; a name with no `=`
+  reads back with an empty value and is written as `name=`
 - Multipart parts come from a path (`addFileField`) or from bytes already in
   memory (`addFileBytes`/`FileField::fromBytes`, no temporary file needed)
-- `urlEncode`/`urlDecode` and `parseQueryString` (`HTTP/Http.h`)
+- `urlEncode`/`urlDecode` and `parseQueryString` (`HTTP/Http.h`): encoding
+  is locale-independent and writes a space as `%20`, so the result is valid
+  in a path segment as well as a query value; decoding reads both `%20` and
+  `+`
 - `OnlineResource` (`Network/OnlineResource/`): a file an app needs from the
   network, kept under `FilePath::appSupportDirectory() / "Resources"` and
   fetched at most once. A sidecar (`<path>.resource.json`) records the URL,

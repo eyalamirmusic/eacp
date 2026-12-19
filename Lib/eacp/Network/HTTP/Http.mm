@@ -244,8 +244,6 @@ std::string appendFile(NSURL* source, const std::string& filePath)
     if (!in || !out)
         return "Failed to open destination file";
 
-    // Inserting an empty stream buffer sets failbit, so an empty body is
-    // checked for rather than appended.
     if (in.peek() != std::ifstream::traits_type::eof())
         out << in.rdbuf();
 
@@ -527,9 +525,6 @@ NSURLRequestCachePolicy nativeCachePolicy(const Request& req)
     return NSURLRequestReloadIgnoringLocalCacheData;
 }
 
-// The whole-request limit is the configuration's resource timeout; the idle
-// one is its request timeout, which NSURLSession resets whenever data
-// arrives.
 void applyTimeouts(NSURLSessionConfiguration* config, const Request& req)
 {
     auto idle = idleLimit(req);
@@ -557,9 +552,6 @@ NSURLSessionConfiguration* makeConfiguration(const Request& req)
     return config;
 }
 
-// NSURLSession reports no connect event, so the nearest thing to one stands
-// in for it: a task that has neither received a response nor sent a byte of
-// its body by the deadline is cancelled.
 class ConnectDeadline
 {
 public:
@@ -582,8 +574,6 @@ public:
         });
     }
 
-    // The task can finish between the deadline's check and its cancel, so it
-    // only counts as a timeout when the task did end cancelled.
     void throwIfFired(NSError* error) const
     {
         if (fired->load() && wasCancelled(error))
@@ -609,10 +599,6 @@ private:
 
 constexpr auto cancelPollInterval = Time::MS {25};
 
-// The delegate only sees the cancel flag as data arrives, so a stalled
-// transfer would run on until a timeout. The waiting thread checks it between
-// short waits instead and cancels the task itself. A task that completed
-// first ignores the cancel and keeps the result it ended with.
 void waitForTask(NSURLSessionTask* task,
                  Threads::TaskSemaphore& semaphore,
                  const DownloadProgress* progress)
@@ -635,8 +621,6 @@ void waitForTask(NSURLSessionTask* task,
 }
 } // namespace
 
-// An explicit Content-Length keeps NSURLSession from sending the stream
-// chunked, which a server that needs the size up front would refuse.
 void streamBodyFromFile(NSMutableURLRequest* request, const std::string& filePath)
 {
     auto file = File(FilePath(filePath));
@@ -697,10 +681,6 @@ struct SafeResult
     ObjC::Ptr<NSError> error;
 };
 
-// sharedSession writes what it fetches into the shared NSURLCache whatever a
-// request's policy, so a request that ignores the cache shares a session of
-// eacp's own that has none instead - still one session for the process, so
-// its connections are reused as before.
 NSURLSession* getUncachedSession()
 {
     static auto session = []
@@ -722,10 +702,6 @@ NSURLSession* getSharedSession(const Request& req)
     return getUncachedSession();
 }
 
-// A timed request needs its own session: timeoutIntervalForResource - the
-// only setting that bounds the whole transfer rather than the gaps between
-// packets - lives on the configuration, and the shared session's is
-// process-wide. Invalidated once the task has finished, so it is not leaked.
 class SessionForRequest
 {
 public:
@@ -890,9 +866,6 @@ Response httpRequest(const Request& req)
     return res;
 }
 
-// NSURLSession's idle limit is 60 s unless one is set, where curl's is none: a
-// stream that is quiet for longer, an event stream between its events, would
-// otherwise end there and on no other platform.
 void waitThroughAnySilence(NSURLSessionConfiguration* config,
                            NSMutableURLRequest* request,
                            const Request& req)

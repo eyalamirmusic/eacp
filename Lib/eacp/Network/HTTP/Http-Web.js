@@ -1,11 +1,5 @@
-// The JS half of Http-Web.cpp: one fetch() per transfer, keyed by the id the
-// C++ side chose. Each transfer reports, in order and never inside the call
-// that started it, _eacp_web_http_head(id, status, headers, type), then
-// _eacp_web_http_chunk(id, ptr, length) per piece of the body, then
-// _eacp_web_http_done(id, error) - error null for a body read to its end.
-// The C++ side ends a transfer early through eacp_web_http_abort, so after
-// every call into it the transfer is looked up again. When the runtime exits
-// every transfer is aborted, since the program it would report into is gone.
+// Each transfer calls _eacp_web_http_head, then _eacp_web_http_chunk per piece,
+// then _eacp_web_http_done, never inside the call that started it.
 
 addToLibrary({
   $EacpWebHttp__deps: ['$withStackSave', '$stringToUTF8OnStack', '$FS', '$addOnExit',
@@ -39,8 +33,6 @@ addToLibrary({
       return headers;
     },
 
-    // Never a view of the heap: fetch refuses one in browsers, and node
-    // sends its String() instead of its bytes.
     bodyFrom(bodyPtr, bodyLength, filePath) {
       if (filePath) {
         try {
@@ -103,7 +95,6 @@ addToLibrary({
     const controller = new AbortController();
     EacpWebHttp.controllers.set(id, controller);
 
-    // Everything the heap holds is read now: the pointers are the caller's.
     let prepared;
     try {
       const init = {

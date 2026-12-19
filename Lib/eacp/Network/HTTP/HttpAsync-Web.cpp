@@ -5,14 +5,10 @@
 
 #include <memory>
 
-// fetch() is asynchronous already, so there is no worker: only the registry
-// cancelAllAsyncRequests needs.
 namespace eacp::HTTP
 {
 namespace
 {
-// The progress block is the caller's when the request carries one, else the
-// entry's own.
 struct WebAsyncRequest
 {
     ResponseCallback callback = [](const Response&) {};
@@ -54,7 +50,6 @@ WebHttpDone deliverWebAsync(const WebAsyncRequestPtr& entry)
     };
 }
 
-// The entry's progress block is how a cancel reaches the transfer.
 Request preparedWebAsync(const Request& req, WebAsyncRequest& entry)
 {
     auto prepared = req;

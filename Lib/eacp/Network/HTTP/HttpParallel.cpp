@@ -10,8 +10,6 @@
 #include <fstream>
 #include <system_error>
 
-// A download split into ranged chunks, one thread each. Built where there are
-// threads; elsewhere downloadFileParallel is the backend's single stream.
 namespace eacp::HTTP
 {
 namespace

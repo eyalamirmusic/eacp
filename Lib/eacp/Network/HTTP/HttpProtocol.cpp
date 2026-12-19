@@ -11,9 +11,7 @@ namespace eacp::HTTP
 namespace
 {
 
-// A body past this cannot be indexed with int offsets, so a Content-Length
-// beyond it is clamped rather than believed.
-constexpr auto largestBody = std::int64_t {0x7FFFFFFF};
+constexpr auto largestIntIndexableBody = std::int64_t {0x7FFFFFFF};
 
 const char* reasonPhraseForStatus(int code)
 {
@@ -300,8 +298,6 @@ std::int64_t byteCountOrUnknown(std::string_view text)
 
 namespace
 {
-// RFC 3986 section 5.2.4: "." segments go, ".." takes the one before it with
-// it, and a path that ended on either still ends in a slash.
 std::string removeDotSegments(const std::string& path)
 {
     auto segments = std::vector<std::string>();
@@ -582,7 +578,7 @@ void RequestParser::readContentLengthFromHeaders()
         parseByteCount(findHeaderIgnoringCase(parsed.headers, "Content-Length"));
 
     if (declared)
-        bodyExpected = (int) std::min(*declared, largestBody);
+        bodyExpected = (int) std::min(*declared, largestIntIndexableBody);
 }
 
 bool RequestParser::isBodyComplete() const

@@ -26,10 +26,6 @@ void initCurlOnce()
     (void) once;
 }
 
-// Runs from curl's progress callback, which curl calls often while bytes move
-// and about once a second while they do not: reports download progress,
-// passes a cancel on, and ends a transfer that has gone quiet for longer than
-// the idle limit.
 class TransferWatch
 {
     using Clock = std::chrono::steady_clock;
@@ -58,13 +54,8 @@ public:
 
     bool wentIdle() const { return idleExpired; }
 
-    // A resumed download reports nothing until the response says whether its
-    // body extends the file, replaces it or - an error page - is not the
-    // file at all; from then on the bytes already on disk are counted in.
     void waitForTheResponse() { reporting = false; }
 
-    // A plain request takes the cancel from its progress block but reports
-    // nothing into it, as on the other backends.
     void reportNothing() { reporting = false; }
 
     void startReporting(std::int64_t bytesAlreadyOnDisk)
@@ -165,9 +156,6 @@ struct BodyToString
     bool tooLarge = false;
 };
 
-// The destination is opened on the first byte of the final response, once
-// its status says whether the body replaces the file, extends it, or is not
-// wanted at all.
 struct BodyToFile
 {
     ~BodyToFile() { close(); }
@@ -410,11 +398,6 @@ CURLcode finishedTransferResult(CURLM* multi)
     return CURLE_OK;
 }
 
-// curl only offers the cancel flag to the progress callback, which it calls
-// about once a second while nothing moves. A transfer that can be cancelled
-// is driven through a multi handle instead, which wakes every few
-// milliseconds to look. A transfer that has finished keeps its own result,
-// whatever the flag says by then.
 CURLcode performWatchingForCancel(CURL* easy, const TransferWatch& watch)
 {
     if (!watch.canBeCancelled())
@@ -491,11 +474,6 @@ bool isInterimStatus(int statusCode)
     return statusCode < firstFinalStatus;
 }
 
-// curl hands over the header lines of every response it reads, the interim
-// ones and the redirects it follows included, so each status line starts the
-// head afresh and a head is passed on only once it belongs to the final one.
-// A final head declaring a body over the limit ends the transfer before it is
-// passed on, as NSURLSession's and WinHTTP's do.
 struct BodyToCallbacks
 {
     BodyToCallbacks(CURL* curlToRead,

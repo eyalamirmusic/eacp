@@ -222,9 +222,6 @@ std::int64_t existingFileSize(const std::string& filePath)
     return ec ? 0 : (std::int64_t) size;
 }
 
-// A 206 that stops short of the end - a server that caps how much one range
-// returns - leaves a file that is a correct but incomplete prefix, kept so a
-// later resume can carry on from it.
 std::string incompleteRemainderError(const Response& response,
                                      const std::string& filePath)
 {
@@ -466,10 +463,6 @@ UserAgentOverride& userAgentOverride()
     return instance;
 }
 
-// NSURLSession, HttpURLConnection and fetch() name the app and system
-// themselves when a request adds no User-Agent (a browser may drop one it is
-// given); WinHTTP needs an agent to open a session, and curl sends none at
-// all.
 std::string platformFallbackUserAgent()
 {
 #if defined(__APPLE__) || defined(__ANDROID__) || defined(__EMSCRIPTEN__)

@@ -18,12 +18,6 @@ struct InFlight;
 using InFlightPtr = std::shared_ptr<InFlight>;
 using PerformFn = std::function<Response(const Request&, const InFlightPtr&)>;
 
-// One request in flight: the callback waiting on the message thread, the
-// progress block the worker writes into - the caller's when the request
-// carries one, else its own; either way how a cancel reaches a transfer
-// already under way - the flag that keeps the callback from running once that
-// cancel has happened, and the worker, joined when its reply is delivered. A
-// reply that never is - no loop ran again - leaves it detached.
 struct InFlight
 {
     ~InFlight() { worker.detach(); }
@@ -37,9 +31,6 @@ struct InFlight
     Threads::Thread worker {{.name = "HTTP Async"}};
 };
 
-// Owns every request from the moment it starts until its callback has run,
-// so callers hold nothing, free nothing, and cannot outlive their own reply
-// without saying so.
 class AsyncRequests
 {
 public:
@@ -102,10 +93,6 @@ Response performCatching(const PerformFn& perform,
     }
 }
 
-// The worker posted the reply as its last act, so this waits only for it to
-// exit - but that exit runs thread-local destructors, OpenSSL's among them,
-// and a callback that lets the program end would otherwise race them against
-// the exit handlers that free what they touch.
 void joinWorker(InFlight& entry)
 {
     auto lock = Threads::ScopedLock(entry.workerMutex);
@@ -137,15 +124,10 @@ void start(const Request& req,
 
         auto response = performCatching(perform, prepared, entry);
 
-        // Queued whether or not a loop is running yet: both backends buffer
-        // until one is, so a request that beats the caller back to the loop
-        // is delivered rather than dropped.
         auto onMessageThread = [entry, response] { deliver(entry, response); };
         Threads::callAsync(onMessageThread);
     };
 
-    // Under the lock deliver() takes, so the reply cannot be handled before
-    // the thread it has to join has been stored.
     auto lock = Threads::ScopedLock(entry->workerMutex);
     entry->worker.start(work);
 }
@@ -153,10 +135,6 @@ void start(const Request& req,
 constexpr auto mostUndeliveredStreamBytes = std::size_t {1024 * 1024};
 constexpr auto streamCancelCheckInterval = Time::MS {25};
 
-// A streamed request's callbacks, shared by everything it posts to the
-// message thread, and the bytes posted there but not yet delivered, which
-// the worker keeps under a bound by waiting for the message thread to take
-// them. A cancel ends the wait, which looks for one every few milliseconds.
 class StreamDelivery
 {
 public:
@@ -167,7 +145,6 @@ public:
     {
     }
 
-    // False once the request has been cancelled.
     bool waitForRoom()
     {
         auto lock = Threads::ScopedLock(mutex);
@@ -218,8 +195,6 @@ private:
 
 using StreamDeliveryPtr = std::shared_ptr<StreamDelivery>;
 
-// A piece on its way to the message thread, counted against the bound until
-// it has been delivered or dropped with the queue that held it.
 class QueuedStreamPiece
 {
 public:
