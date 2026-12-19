@@ -13,24 +13,11 @@
 #include <stdexcept>
 #include <string_view>
 
-// Network.framework's WebSocket, which frames, masks and answers pings
-// itself, rather than NSURLSessionWebSocketTask: that one's
-// cancelWithCloseCode: tears the transport down before its close frame is on
-// the wire - a few percent of the time on a desktop, every time on GitHub's
-// macOS runners. Here the close frame is a send like any other, and the
-// connection is not cancelled until the peer has answered it or the stream
-// has ended. Every file-scope name is prefixed, the library being one
-// translation unit under a unity build.
 namespace eacp::WebSocket
 {
 namespace
 {
 
-// A close frame Network.framework has no receive pending for is not held
-// back: it ends the connection as ENOTCONN instead, and its code and reason
-// are gone. So one receive covers the frame being delivered and the other
-// whatever the peer put behind it in the same read - a last message and a
-// goodbye being the pair that arrives that way.
 constexpr auto webSocketReceivesInFlight = 2;
 constexpr auto webSocketEmptyClose = 1005;
 constexpr auto webSocketAbnormalClose = 1006;
@@ -65,8 +52,7 @@ std::string webSocketBytesOf(dispatch_data_t content)
     return bytes;
 }
 
-// Retained, or null for nothing at all. dispatch_data_create copies the
-// bytes, so the string need not outlive the send.
+// Retained, or null when empty.
 dispatch_data_t webSocketDataOf(const std::string& bytes)
 {
     if (bytes.empty())
@@ -94,9 +80,6 @@ uint32_t webSocketWholeSeconds(Time::MS timeout)
     return (uint32_t) ((timeout.count + 999) / 1000);
 }
 
-// TLS for wss and none for ws. The connect timeout bounds the TCP handshake
-// here; the WebSocket one it bounds from a timer, Network.framework having
-// no bound of its own on the upgrade.
 nw_parameters_t webSocketParametersFor(const std::string& url,
                                        const Options& options)
 {
@@ -131,16 +114,7 @@ nw_parameters_t webSocketParametersFor(const std::string& url,
     return parameters;
 }
 
-// What the connection's handlers and the backend share. The handlers outlive
-// the backend - a cancelled connection reports on its queue after the
-// Connection has gone - so everything they touch lives here behind a lock,
-// held by shared_ptr from every block. It is also the gate that keeps the
-// Sink's contract: one terminal report and nothing after it, however many
-// ways the connection has of ending.
-//
-// Every Network.framework call made under the lock is asynchronous, its
-// handlers always dispatched to the queue rather than run inline, which is
-// what makes holding the lock across them safe.
+// Held by shared_ptr from every handler block, so it outlives the backend.
 class WebSocketContext : public std::enable_shared_from_this<WebSocketContext>
 {
 public:
@@ -208,8 +182,6 @@ public:
         if (finished || closeSent)
             return;
 
-        // Before open there is no handshake to close: the attempt is
-        // abandoned, and reads as the abnormal closure it is.
         if (!opened)
         {
             reportClosed(webSocketAbnormalClose, {});
@@ -220,9 +192,6 @@ public:
         sendClose(code, std::string(Protocol::fittingCloseReason(reason)));
     }
 
-    // The backend is going away: nothing the connection says from here on is
-    // the Sink's business, and the transport goes without waiting on the
-    // network.
     void detach()
     {
         auto lock = Threads::ScopedLock(mutex);
@@ -252,15 +221,11 @@ private:
                 becomeReady();
                 return;
 
-            // A refusal arrives as waiting, the connection meaning to try
-            // again once a path appears; nobody here is owed that wait.
             case nw_connection_state_waiting:
                 if (error != nullptr)
                     streamEnded(webSocketErrorText(error));
                 return;
 
-            // Once open, the receive loop ends the stream: the framework can
-            // report failure before it hands over frames it has already read.
             case nw_connection_state_failed:
             case nw_connection_state_cancelled:
                 if (!opened)
@@ -288,8 +253,9 @@ private:
                                 context, webSocketDefinition)
                             : nullptr;
 
-        // No frame in it: the stream has ended.
-        if (metadata == nullptr)
+        auto streamHasEnded = metadata == nullptr;
+
+        if (streamHasEnded)
         {
             streamEnded(webSocketErrorText(error));
             return;
@@ -299,9 +265,6 @@ private:
         auto closeCode = (int) nw_ws_metadata_get_close_code(metadata);
         nw_release(metadata);
 
-        // Every path that is not the end of the connection arms the next
-        // receive before it hands this frame on, so the framework never holds
-        // one with nobody to give it to.
         switch (opcode)
         {
             case nw_ws_opcode_close:
@@ -315,7 +278,6 @@ private:
                 collect(opcode, webSocketBytesOf(content), isComplete);
                 return;
 
-            // Pings are answered by the framework, pongs are nobody's business
             case nw_ws_opcode_ping:
             case nw_ws_opcode_pong:
                 armReceive();
@@ -394,10 +356,6 @@ private:
         return response;
     }
 
-    // Armed from the start rather than from the handshake, and replaced the
-    // moment one is spent, so a delivery is always waiting: a peer that
-    // closes as soon as it has answered the upgrade used to find nothing
-    // there. An error ends the loop and the connection with it.
     void armReceive()
     {
         auto self = shared_from_this();
@@ -412,8 +370,6 @@ private:
             });
     }
 
-    // Whole messages as a rule, but a framework that hands a message over in
-    // pieces is joined back together here rather than trusted not to.
     void collect(nw_ws_opcode_t opcode, std::string bytes, bool isComplete)
     {
         if (!assembling)
@@ -434,9 +390,6 @@ private:
         assembly.clear();
     }
 
-    // §5.5.1: a close we did not ask for is answered with its own code, and
-    // the connection let go once the answer is out; one we did ask for is the
-    // peer's reply to a frame already sent.
     void peerClosed(int code, const std::string& reason)
     {
         auto status = code > 0 ? code : webSocketEmptyClose;
@@ -457,9 +410,6 @@ private:
         reportClosed(status, reason);
     }
 
-    // The transport is over, with or without a word from the peer: after a
-    // close of ours that is the abnormal closure §7.1.5 describes, before
-    // one it is a failure.
     void streamEnded(const std::string& error)
     {
         if (closeSent)

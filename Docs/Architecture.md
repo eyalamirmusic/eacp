@@ -593,9 +593,8 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   `Apps/UI/ResourceMonitor` does exactly that over DownloadAndPlay's own
   folder.
 - `WebSocket::Connection` (`Network/WebSocket/`): a client over the same
-  platform stacks - Network.framework's `nw_ws` (`WebSocket.mm`;
-  NSURLSessionWebSocketTask's cancelWithCloseCode: drops its close frame on
-  GitHub's macOS runners), WinHTTP's WebSocket API,
+  platform stacks - Network.framework's `nw_ws` (`WebSocket.mm`), WinHTTP's
+  WebSocket API,
   libcurl's `curl_ws_*` (`isSupported()` is false where libcurl lacks it, as on
   Ubuntu 24.04's 8.5.0), and on Android `java.net.Socket` through JNI with
   `Protocol.h` framing it, a reader and a writer thread per connection, the

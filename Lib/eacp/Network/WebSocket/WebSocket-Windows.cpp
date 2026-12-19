@@ -18,10 +18,6 @@
 #include <string_view>
 #include <utility>
 
-// WinHTTP's WebSocket API (Windows 8 and later) does the framing, the masking
-// and the pong answers itself, so this backend is a handshake, a receive loop
-// on a thread of its own, and the closing exchange. Every file-scope name here
-// is prefixed, the library being one translation unit under a unity build.
 namespace eacp::WebSocket
 {
 
@@ -34,13 +30,10 @@ constexpr auto webSocketErrorTextLength = 512;
 constexpr auto webSocketDefaultTimeoutMilliseconds = std::int64_t {30000};
 constexpr auto webSocketKeepAliveMilliseconds = DWORD {30000};
 
-// RFC 6455's close codes
 constexpr USHORT webSocketEmptyClose = 1005;
 constexpr USHORT webSocketAbnormalClose = 1006;
 constexpr USHORT webSocketMessageTooBigClose = 1009;
 
-// WinHTTP's own error strings live in winhttp.dll's message table rather than
-// the system's, so search both - the same lookup the HTTP backend does.
 std::string webSocketErrorMessage(DWORD code, const std::string& what)
 {
     wchar_t text[webSocketErrorTextLength] {};
@@ -66,9 +59,6 @@ std::string webSocketErrorMessage(DWORD code, const std::string& what)
     throw std::runtime_error(webSocketErrorMessage(GetLastError(), what));
 }
 
-// One process-wide session, never closed: WinHTTP session handles are
-// thread-safe and cheap to share. The fallback covers systems predating
-// automatic proxy discovery.
 HINTERNET webSocketSession()
 {
     static auto handle = []
@@ -105,8 +95,6 @@ bool webSocketHasScheme(const std::string& url, std::string_view scheme)
     return Strings::startsWithCaseInsensitive(url, scheme);
 }
 
-// WinHttpCrackUrl knows nothing of ws:// and wss://, so the scheme becomes the
-// one it upgrades from; whether the transport is secure travels separately.
 std::string webSocketAsHttpUrl(const std::string& url)
 {
     if (webSocketHasScheme(url, "wss://"))
@@ -226,12 +214,8 @@ bool webSocketBufferCompletesMessage(WINHTTP_WEB_SOCKET_BUFFER_TYPE type)
            || type == WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE;
 }
 
-// The transport for one connection. The worker thread owns the handshake and
-// the receive loop; send, close and the destructor arrive on the message
-// thread, so the only concurrency is that thread against the worker: handles
-// are swapped under handleMutex, the two calls that put bytes on the wire are
-// serialised by sendMutex, and closing a handle is what cuts short whatever
-// call the worker is sitting in.
+// The worker thread handshakes and receives; send, close and the destructor
+// come on the message thread.
 class WebSocketTransport final : public Backend
 {
 public:
@@ -271,17 +255,16 @@ public:
                         ? WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE
                         : WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE;
 
-        // WinHTTP answers ERROR_INVALID_PARAMETER to a zero-length send
-        // through a non-null pointer; an empty frame must pass null.
         auto length = static_cast<DWORD>(message.data.size());
-        auto* payload =
+        auto* payloadOrNullWhenEmpty =
             length > 0 ? const_cast<char*>(message.data.data()) : nullptr;
 
         auto result = DWORD {ERROR_SUCCESS};
 
         {
             auto lock = Threads::ScopedLock(sendMutex);
-            result = WinHttpWebSocketSend(socket, type, payload, length);
+            result =
+                WinHttpWebSocketSend(socket, type, payloadOrNullWhenEmpty, length);
         }
 
         if (result != ERROR_SUCCESS)
@@ -294,8 +277,6 @@ public:
 
         auto* socket = handleOf(webSocketHandle);
 
-        // Still handshaking: closing the request handle cuts the blocking
-        // call short, and the worker reports the abandoned attempt.
         if (!socket)
         {
             closeHandle(requestHandle);
@@ -353,11 +334,12 @@ private:
 
         adoptHandle(requestHandle, request);
 
-        // Every phase of the handshake is bounded by the connect timeout;
-        // once the upgrade is through, a receive waits as long as the peer
-        // stays quiet, which for a WebSocket is not an error.
-        auto bounded = webSocketBoundedTimeout(options.connectTimeout);
-        WinHttpSetTimeouts(request, bounded, bounded, bounded, bounded);
+        auto handshakeTimeout = webSocketBoundedTimeout(options.connectTimeout);
+        WinHttpSetTimeouts(request,
+                           handshakeTimeout,
+                           handshakeTimeout,
+                           handshakeTimeout,
+                           handshakeTimeout);
 
         if (!WinHttpSetOption(
                 request, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0))
@@ -395,11 +377,9 @@ private:
 
         auto protocol = webSocketQueryHeader(request, L"Sec-WebSocket-Protocol");
 
-        // The socket handle takes the request's options as it is made, so the
-        // infinite receive timeout has to be in place before the upgrade
-        // completes; setting it again afterwards costs nothing and covers a
-        // WinHTTP that does not pass it on.
-        WinHttpSetTimeouts(request, 0, 0, bounded, 0);
+        constexpr auto noTimeout = 0;
+        WinHttpSetTimeouts(
+            request, noTimeout, noTimeout, handshakeTimeout, noTimeout);
 
         auto* socket = WinHttpWebSocketCompleteUpgrade(request, 0);
 
@@ -409,7 +389,8 @@ private:
         adoptHandle(webSocketHandle, socket);
         closeHandle(requestHandle);
 
-        WinHttpSetTimeouts(socket, 0, 0, bounded, 0);
+        WinHttpSetTimeouts(
+            socket, noTimeout, noTimeout, handshakeTimeout, noTimeout);
 
         auto keepAlive = webSocketKeepAliveMilliseconds;
         WinHttpSetOption(socket,
@@ -442,8 +423,6 @@ private:
                                                   &read,
                                                   &type);
 
-            // Only reachable where the handle refused an infinite receive
-            // timeout: nothing arrived, which is not a failure.
             if (result == ERROR_WINHTTP_TIMEOUT)
                 continue;
 
@@ -496,8 +475,6 @@ private:
         else
             status = webSocketEmptyClose;
 
-        // A close we did not ask for is answered here; one we did is the
-        // peer's reply to a frame already sent.
         if (!closeRequested.load() && !tearingDown.load())
             shutdown(socket,
                      static_cast<USHORT>(Protocol::echoableCloseCode(status)),
@@ -523,8 +500,6 @@ private:
             return;
         }
 
-        // What our own teardown leaves behind, arriving before the flag was
-        // there to be read: nothing the page hears.
         if (result == ERROR_WINHTTP_OPERATION_CANCELLED
             || result == ERROR_INVALID_HANDLE)
             return;

@@ -1,9 +1,5 @@
-// The JS half of WebSocket-Web.cpp: one browser WebSocket per id. Each socket
-// reports, never inside the call that opened it, _eacp_web_socket_opened(id,
-// protocol), _eacp_web_socket_message(id, ptr, length, binary) per message,
-// and then exactly one of _eacp_web_socket_closed(id, code, reason) or
-// _eacp_web_socket_failed(id, error). Released, a socket reports nothing more,
-// and every socket is released when the runtime exits.
+// One browser WebSocket per id. Each reports exactly one of closed or failed,
+// never inside the call that opened it, and nothing once released.
 
 addToLibrary({
   $EacpWebSocket__deps: ['$withStackSave', '$stringToUTF8OnStack', '$addOnExit',
@@ -12,16 +8,13 @@ addToLibrary({
                          'eacp_web_socket_closed', 'eacp_web_socket_failed'],
   $EacpWebSocket__postset: 'addOnExit(EacpWebSocket.releaseAll);',
   $EacpWebSocket: {
-    // id -> {socket, timer}: the socket is null when it could not be made,
-    // the timer the connect timeout, cleared once the socket settles.
     entries: new Map(),
 
     stopTimer(entry) {
-      if (entry.timer !== null) clearTimeout(entry.timer);
-      entry.timer = null;
+      if (entry.connectTimer !== null) clearTimeout(entry.connectTimer);
+      entry.connectTimer = null;
     },
 
-    // The one terminal report, after which the id is gone.
     end(id, report) {
       const entry = EacpWebSocket.entries.get(id);
       if (!entry) return;
@@ -60,8 +53,6 @@ addToLibrary({
           EacpWebSocket.deliver(id, new Uint8Array(event.data), 1);
       };
 
-      // A browser says nothing about why: an error is followed by a close
-      // with 1006, and the error is the report.
       socket.onerror = () => EacpWebSocket.failed(id, 'The WebSocket connection failed');
 
       socket.onclose = event => EacpWebSocket.end(id, () => withStackSave(
@@ -90,7 +81,7 @@ addToLibrary({
   eacp_web_socket_open: (id, urlPtr, protocolsPtr, connectTimeoutMs) => {
     const url = UTF8ToString(urlPtr);
     const protocols = UTF8ToString(protocolsPtr).split('\n').filter(Boolean);
-    const entry = {socket: null, timer: null};
+    const entry = {socket: null, connectTimer: null};
     EacpWebSocket.entries.set(id, entry);
 
     try {
@@ -104,8 +95,8 @@ addToLibrary({
     EacpWebSocket.attach(id, entry);
 
     if (connectTimeoutMs > 0)
-      entry.timer = setTimeout(() => {
-        entry.timer = null;
+      entry.connectTimer = setTimeout(() => {
+        entry.connectTimer = null;
         EacpWebSocket.detach(entry.socket);
         EacpWebSocket.failed(id, 'connection timed out');
       }, connectTimeoutMs);
