@@ -8,14 +8,9 @@
 #include <cstdint>
 #include <limits>
 
-// Builds a Plan from a graph: statements and blocks (PlanStatements.cpp), node
-// decoding (PlanNodes.cpp), schedules (PlanSchedule.cpp) and scratch layout
-// (PlanLayout.cpp).
-
 namespace eacp::GPU::CpuCompute
 {
-// How far a node's value is shared: by every lane of the dispatch, by every
-// lane of a group, or by none. Ordered, so the join of two is the larger.
+// How widely a node's value is shared; the join of two levels is the larger.
 enum class PlanLevel : std::uint8_t
 {
     Dispatch,
@@ -28,7 +23,6 @@ inline bool isIntegerFamily(ValueType type)
     return isUnsignedInteger(type) || isSignedInteger(type);
 }
 
-// Both float families: an f16 lane is held as the float it rounds to.
 inline bool isFloatFamily(ValueType type)
 {
     auto family = getValueFamily(type);
@@ -40,8 +34,7 @@ inline bool isScalarInteger(ValueType type)
     return componentCount(type) == 1 && isIntegerFamily(type);
 }
 
-// How many words a value takes in a lane: its components, a struct's
-// every field's laid end to end.
+// Words per lane; a struct's fields laid end to end.
 inline int getFlatComponents(const ShaderGraph& graph, ValueType type, int structId)
 {
     if (type == ValueType::Struct)
@@ -50,7 +43,6 @@ inline int getFlatComponents(const ShaderGraph& graph, ValueType type, int struc
     return componentCount(type);
 }
 
-// Fixed text is taken as it is; only a pattern given values is formatted.
 template <typename... Args>
 std::string formatReason(std::string_view pattern, const Args&... args)
 {
@@ -90,8 +82,7 @@ private:
         int pinned = -1;
     };
 
-    // jumpsOut: something in the block may leave the frame it runs in empty -
-    // a jump, or a return; returns: a return, which no loop stops.
+    // jumpsOut: a jump or return may empty the frame; returns: a return.
     struct BlockResult
     {
         int id = -1;
@@ -151,7 +142,6 @@ private:
         rejectNodeWith(id, formatReason(pattern, args...));
     }
 
-    // PlanStatements.cpp
     bool checkGraph();
     bool checkNoSamplers();
     void recordStructSlot(int slot);
@@ -218,7 +208,6 @@ private:
     bool hasAtomicOperandTypes(const Statement&, ValueType element);
     bool checkAtomic(const Statement&);
 
-    // PlanNodes.cpp
     static Word overrideWord(const PipelineConstant& value);
     bool resolveOverrideWords();
     void markHalfRounding(int id);
@@ -274,7 +263,6 @@ private:
     void decodeGeometric(int id, Plan::Node&, const Expr&, Op);
     void decodeConversion(int id, Plan::Node&, const Expr&);
 
-    // PlanLayout.cpp
     bool usesAtomics() const;
     bool needsGroupPerBatch() const;
     void chooseBatchWidth();
@@ -300,7 +288,6 @@ private:
     void colourPooledNodes();
     void colourDefinedNodes(Vector<int> byDefinition);
 
-    // PlanSchedule.cpp
     bool isScheduleLeaf(int id, int site, int pinned) const;
     template <typename Emit>
     void visit(int root, int site, int pinned, Emit emit);
@@ -346,11 +333,10 @@ private:
     Vector<int> lastUses;
     Vector<int> lastDefinitions;
 
-    // Each override's value, by id, as the word a constant of its type holds.
+    // Indexed by override id.
     Vector<Word> overrideWords;
 
-    // The loop depth of the continuing block being built, or -1 outside one,
-    // and the clause list of the switch being built, or -1.
+    // -1 outside a continuing block or a switch.
     int continuingLoopDepth = -1;
     int casesBlock = -1;
     int stamp = 0;

@@ -120,8 +120,7 @@ std::uint16_t narrowToHalf(float value)
         return static_cast<std::uint16_t>(sign | 0x7e00u
                                           | ((magnitude >> 13u) & 0x3ffu));
 
-    // 65520 is the midpoint between 65504 and the next step up; the tie goes
-    // to the even side, which is the infinity.
+    // 65520.0f, the tie between 65504 and infinity, rounds to infinity.
     if (magnitude >= 0x477ff000u)
         return static_cast<std::uint16_t>(sign | 0x7c00u);
 

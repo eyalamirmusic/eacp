@@ -11,15 +11,10 @@
 #include <span>
 #include <type_traits>
 
-// What a CPU dispatch reads and writes: one span per storage slot, set through
-// the kernel's own buffer member so the slot comes from its handle. A
-// Uniform<InputBuffer> is an InputBuffer, and so is what
-// ShaderBuilder::inputBuffer() hands back, so the same overloads serve a
-// kernel's members and a bare graph's handles. The spans are the caller's
-// memory and must outlive the dispatch.
-
 namespace eacp::GPU::CpuCompute
 {
+// One span per storage slot, set through the kernel's buffer member. The spans
+// are the caller's memory and must outlive the dispatch.
 class Bindings
 {
 public:
@@ -42,23 +37,18 @@ public:
     bool set(const IntInputBuffer& member, std::span<const std::int32_t> elements);
     bool set(const IntOutputBuffer& member, std::span<std::int32_t> elements);
 
-    // The f16 buffers, from their IEEE binary16 bits: each element is two
-    // bytes, widened where it is read and narrowed where it is written.
+    // Elements are IEEE binary16 bits.
     bool set(const HalfInputBuffer& member, std::span<const std::uint16_t> elements);
     bool set(const HalfOutputBuffer& member, std::span<std::uint16_t> elements);
     bool set(const AtomicBuffer& member, std::span<std::uint32_t> elements);
     bool set(const IntAtomicBuffer& member, std::span<std::int32_t> elements);
 
-    // A ray query's scene, as the compute fallback's records
-    // (Codegen/RayQueryFallbackLayout.h): what a fallback top-level structure
-    // holds, read back, or records a caller laid out itself.
+    // Records laid out as Codegen/RayQueryFallbackLayout.h says.
     bool set(const AccelerationStructure& member,
              std::span<const std::uint32_t> records);
 
-    // A buffer of structs, from its bytes laid out as StructLayout<T> says
-    // (StructBufferData's), or from host records whose size is the struct's
-    // stride - a C++ mirror of it. The elements are the whole strides the
-    // bytes hold.
+    // Bytes laid out as StructLayout<T> says, or host records whose size is
+    // the struct's stride.
     template <ShaderStructLike T>
     bool set(const StructInputBuffer<T>& member, std::span<const std::byte> bytes)
     {

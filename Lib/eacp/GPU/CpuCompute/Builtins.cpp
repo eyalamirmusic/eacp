@@ -4,8 +4,6 @@
 #include <climits>
 #include <cmath>
 
-// Cases the GPU leaves undefined are defined here as plan.md D7 spells them.
-
 namespace eacp::GPU::CpuCompute
 {
 namespace
@@ -442,8 +440,6 @@ void builtinGeometric(const Context& context, const Plan::Node& node)
     }
 }
 
-// The operand is columns x rows; the result rows x columns, its element
-// (column c, row r) the operand's (column r, row c).
 void builtinTranspose(const Context& context, const Plan::Node& node)
 {
     auto columns = static_cast<int>(node.columns);
@@ -616,7 +612,6 @@ std::uint32_t builtinExtractBitsUnsigned(Word value, Word offset, Word count)
     return extractBits(value, offset, count);
 }
 
-// The value's component beside the scalar offset and count.
 template <typename Function>
 void builtinExtractField(const Context& context,
                          const Plan::Node& node,

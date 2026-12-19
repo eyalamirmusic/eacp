@@ -6,8 +6,6 @@
 #include <cstdint>
 #include <cstring>
 
-// One word per lane per component; loops are branch-free so they vectorise (D5).
-
 namespace eacp::GPU::CpuCompute
 {
 namespace Lanes

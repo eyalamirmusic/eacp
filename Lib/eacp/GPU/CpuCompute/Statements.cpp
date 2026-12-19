@@ -5,10 +5,6 @@
 #include <cstdint>
 #include <limits>
 
-// Each statement evaluates all lanes, then commits only under the frame's mask.
-// The batch runs in lockstep, so statement order already is a barrier; a batch
-// holds more than one group only when the kernel has nothing group-scoped.
-
 namespace eacp::GPU::CpuCompute
 {
 namespace
@@ -31,8 +27,6 @@ void blendRow(const Context& context,
     Lanes::blend(context.lanes(row), value, mask, context.stride);
 }
 
-// Each active lane writes the element its own index names, clamped as the
-// read is.
 void assignElement(const Context& context,
                    const Plan::Step& step,
                    const Plan::Variable& variable,
@@ -90,8 +84,7 @@ void assignVariable(const Context& context,
                      frame.mask);
 }
 
-// The active lanes gathered first without a branch, then visited in ascending
-// order, so a divergent mask costs no mispredicted branch per lane.
+// Visits the active lanes in ascending order.
 template <typename Visit>
 void forEachActiveLane(const Word* mask, int lanes, Visit visit)
 {
@@ -179,9 +172,7 @@ void storeRun(const SlotView& view,
     }
 }
 
-// Every (lane, component) of a ramp store has its own element, so the order the
-// lanes commit in cannot show. A masked-out lane's element is never touched:
-// another thread may be writing it.
+// Never touches a masked-out lane's element: another thread may be writing it.
 void storeRamp(const Context& context,
                const Plan::Step& step,
                const MaskFrame& frame,
@@ -207,8 +198,6 @@ void storeRamp(const Context& context,
     }
 }
 
-// Another group's thread may be adding to the same word, so the store is an
-// atomic one too.
 void storeAtomically(const Context& context,
                      const Plan::Step& step,
                      const MaskFrame& frame,
@@ -226,8 +215,6 @@ void storeAtomically(const Context& context,
     forEachActiveLane(frame.mask, context.plan.batchLanes(), store);
 }
 
-// A struct field, or the element whole, a component at a time from the flat
-// value every lane evaluated before any of them stores.
 void storeStructFields(const Context& context,
                        const Plan::Step& step,
                        const MaskFrame& frame,
@@ -335,9 +322,6 @@ void storeShared(const Context& context,
         });
 }
 
-// A group's threadgroup memory is its own workspace's, which no other thread
-// reaches, so a shared atomic is the plain read-modify-write the lanes take
-// in turn.
 AtomicOutcome applySharedAtomic(Word* element,
                                 const Plan::Step& step,
                                 Word value,
@@ -356,8 +340,7 @@ AtomicOutcome applySharedAtomic(Word* element,
     return {old};
 }
 
-// Lanes in ascending order. An element out of range is left alone and the
-// lane is handed 0, and a compare-exchange on one says it did not store.
+// Lanes in ascending order; an element out of range is left alone and yields 0.
 void runAtomic(const Context& context,
                const Plan::Step& step,
                const MaskFrame& frame)
@@ -596,9 +579,6 @@ void runBranch(const Context& context,
         runBlock(context, step.elseBody, elseFrame, depth + 1, loop);
 }
 
-// The lanes that break-if's condition holds for leave the loop, as a break
-// taken by those lanes alone; frame (depth, 0) is free to hold them, the
-// statement being a continuing block's last.
 void breakLoopIf(const Context& context,
                  const Plan::Step& step,
                  MaskFrame& frame,
@@ -613,8 +593,7 @@ void breakLoopIf(const Context& context,
     leaveLoop(leaving, loop, true, context.stride);
 }
 
-// A return ends the lanes for good: they leave every frame up to the root and
-// every loop around them, so no later pass or statement takes them back.
+// The lanes leave every frame up to the root and every loop around them.
 void returnLanes(MaskFrame& frame, const LoopFrame* loop, int stride)
 {
     for (auto* outer = frame.parent; outer != nullptr; outer = outer->parent)
@@ -635,7 +614,6 @@ bool isLabelled(const Context& context, const Plan::Step& clause, Word selector)
     return false;
 }
 
-// The lanes whose selector no label names, which the default clause takes.
 void findUnlabelled(const Context& context,
                     const Plan::Step& step,
                     const Word* selector,
@@ -659,8 +637,6 @@ void findUnlabelled(const Context& context,
     }
 }
 
-// Every clause in order, its labels matched lane by lane; the clauses are
-// disjoint, so the order they run in is the order they were written in.
 void runSwitch(const Context& context,
                const Plan::Step& step,
                MaskFrame& frame,
@@ -696,11 +672,7 @@ void runSwitch(const Context& context,
     }
 }
 
-// An inlined function's body, under the caller's lanes. Its frame has no
-// parent and no loop around it, so a return in the body ends those lanes for
-// the body alone and the caller carries on with every lane it had. The step
-// evaluates nothing of its own, but values its body shares with later steps
-// are hoisted to it.
+// A return in the body ends its lanes for the body alone.
 void runCall(const Context& context,
              const Plan::Step& step,
              const MaskFrame& frame,

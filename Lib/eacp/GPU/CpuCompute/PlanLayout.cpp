@@ -15,8 +15,6 @@ std::uint32_t roundUp(int value, int multiple)
     return static_cast<std::uint32_t>((value + multiple - 1) / multiple * multiple);
 }
 
-// A plain variable's read is its storage and a local id the lane's own
-// coordinates; a private array's element is gathered into scratch.
 bool ownsScratch(const Expr& expr)
 {
     if (expr.kind == ExprKind::VarRead)
@@ -25,16 +23,13 @@ bool ownsScratch(const Expr& expr)
     return expr.kind != ExprKind::LocalId;
 }
 
-// Times: schedule position p is 2p, and a step's commit, which reads its roots
-// after its schedule and before any body, is the odd time after its last
-// position.
+// Schedule position p is time 2p; a step's commit is the odd time after it.
 int getCommitTime(int scheduleEnd)
 {
     return 2 * scheduleEnd - 1;
 }
 
-// A scalar integer node whose value on real lane l is its value on lane 0 plus
-// l * scale, mod 2^32; constant also knows lane 0's value.
+// Lane l's value is lane 0's plus l * scale, mod 2^32.
 struct LaneForm
 {
     bool linear = false;
@@ -92,8 +87,6 @@ LaneForm calculateShiftForm(const LaneForm& a, const LaneForm& amount)
     return {true, a.constant, a.scale << shift, a.value << shift};
 }
 
-// The lane form of every node, in id order, and the ramps and invariant
-// divisors it proves.
 class LaneFormAnalysis
 {
 public:
@@ -150,22 +143,17 @@ public:
     }
 
 private:
-    // Lane l writes elements l * scale onwards, so a scale of at least the width
-    // keeps lanes apart, and the batch must not wrap into its own first element.
     bool isRampStoreIndex(const LaneForm& index, Word width) const
     {
         return index.linear && index.scale >= width
                && calculateRampSpan(index.scale) + width <= wordRange;
     }
 
-    // The last real lane's element less lane 0's, before any wrap.
     std::uint64_t calculateRampSpan(Word scale) const
     {
         return static_cast<std::uint64_t>(plan.batchLanes() - 1) * scale;
     }
 
-    // A batch is a run of x groups within one (y, z) row, so the thread id's x
-    // stays lane-linear across it while the local and group ids' x do not.
     LaneForm calculateIdForm(ExprKind kind, int index) const
     {
         auto shape = plan.groupShape();
@@ -283,8 +271,6 @@ bool PlanBuilder::usesAtomics() const
            || std::ranges::any_of(plan.nodes, isAtomicLoad);
 }
 
-// Atomics included: each statement finishing across the batch before the next
-// is observable through them, and a batch of one group keeps it so.
 bool PlanBuilder::needsGroupPerBatch() const
 {
     return graph.usesBarrier() || graph.sharedArrays().size() > 0
@@ -461,16 +447,13 @@ bool PlanBuilder::hasOwnScratch(int id) const
     return plan.nodes[id].used && ownsScratch(graph.expr(id));
 }
 
-// A node evaluated in a statement's schedule, whose scratch is free again once
-// its last use has read it.
 bool PlanBuilder::isPooled(int id) const
 {
     return hasOwnScratch(id) && plan.nodes[id].op != Op::Leaf
            && levels[id] == PlanLevel::Lane;
 }
 
-// The commit time of the last step a loop's body holds, or -1 for a step that
-// is not a loop.
+// -1 for a step that is not a loop.
 int PlanBuilder::getLoopEnd(int step) const
 {
     if (plan.steps[step].kind != StatementKind::Loop)
@@ -479,8 +462,6 @@ int PlanBuilder::getLoopEnd(int step) const
     return getCommitTime(plan.steps[subtreeLasts[step]].scheduleEnd);
 }
 
-// A value defined outside a loop and read inside it is read again on the next
-// iteration, so it lives to the end of every loop between the two.
 int PlanBuilder::calculateLoopExtent(int site, int definedAt) const
 {
     if (site < 0 || definedAt == unhoisted)
@@ -569,8 +550,6 @@ void PlanBuilder::noteStepLiveRanges(int stepId)
 
     auto end = getCommitTime(step.scheduleEnd);
 
-    // A switch reads its selector again before each clause, after the clauses
-    // before it have run, so the selector lives until the last clause's end.
     if (step.kind == StatementKind::Switch)
         end = getCommitTime(plan.steps[subtreeLasts[stepId]].scheduleEnd);
 
@@ -578,9 +557,6 @@ void PlanBuilder::noteStepLiveRanges(int stepId)
         notePooledUse(root, end, stepId);
 }
 
-// Greedy interval colouring in definition order. A slot is freed only once a
-// later definition begins, so no node ever writes over an operand it is still
-// reading, even one whose last use it is.
 void PlanBuilder::colourPooledNodes()
 {
     noteLiveRanges();

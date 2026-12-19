@@ -9,16 +9,12 @@
 #include <cstddef>
 #include <cstring>
 
-// Internal: the per-dispatch context shared by the executor's translation units.
-
 namespace eacp::GPU::CpuCompute
 {
 static_assert(std::atomic_ref<Word>::is_always_lock_free);
 static_assert(std::atomic_ref<Word>::required_alignment == alignof(Word));
 
-// What an atomic operation leaves in the element, given what it held: Max and
-// Min compare as signed on an Int element, and the rest are the same bits
-// whichever the element is.
+// The element's new value; Max and Min compare as signed when isSigned.
 constexpr Word
     atomicCombine(AtomicOperation operation, bool isSigned, Word old, Word value)
 {
@@ -61,9 +57,6 @@ struct AtomicOutcome
     bool exchanged = false;
 };
 
-// A bound storage slot. An f16 one holds two-byte elements, loaded widened to
-// the float lane they are computed in and stored narrowed back - exactly, the
-// lane having been rounded to a half where it was computed.
 struct SlotView
 {
     Word load(Word element) const
@@ -95,10 +88,7 @@ struct SlotView
         return bits;
     }
 
-    // Only an Atomic slot takes these, and it is bound from a span of uint32_t
-    // or int32_t, so the words are real, aligned 32-bit integers - which may
-    // alias as one another. Groups on other threads reach the same words, so
-    // every access, the store included, is an atomic one.
+    // Atomic slots only; safe against groups running on other threads.
     Word atomicLoad(Word element) const
     {
         return std::atomic_ref<Word>(atomicWord(element))
@@ -161,8 +151,6 @@ struct SlotView
         return reinterpret_cast<Word*>(data)[element];
     }
 
-    // A struct slot's flat component `which` of `element`, at the byte its
-    // layout gives it: an f16 widened and narrowed as a half slot's is.
     Word loadStruct(Word element, int which) const
     {
         const auto& component = components[which];
@@ -232,8 +220,7 @@ struct Context
     }
 };
 
-// The lanes of a ramp whose element is in range, with the element of the first
-// one; within a run the element grows by the ramp's scale and never wraps.
+// Lanes of a ramp whose element is in range; within a run it never wraps.
 struct LaneRun
 {
     int begin = 0;
@@ -247,8 +234,7 @@ struct LaneRuns
     int count = 0;
 };
 
-// Element start + lane * scale, taken wide so the one wrap a ramp spanning less
-// than 2^32 can make is a second run rather than a jump inside one.
+// Element start + lane * scale; a wrap starts a second run.
 class RampBounds
 {
 public:
@@ -301,8 +287,6 @@ private:
     int lanes = 0;
 };
 
-// Whether an index row the plan could not prove a ramp is one anyway, as
-// (i + 1) % length is on every group but the one that wraps.
 constexpr bool isContiguousRow(const Word* indices, int lanes)
 {
     auto first = indices[0];
@@ -335,8 +319,8 @@ struct LoopFrame
 void evaluateRange(const Context& context, int begin, int end);
 void evaluateCall(const Context& context, const Plan::Node& node);
 
-// A SIMD group acts whole, taking its first active lane's operands, when any
-// of its lanes is active under the mask, and not at all when none is.
+// A SIMD group with any active lane acts whole, on its first active lane's
+// operands.
 void fillSimdMatrix(const Context& context,
                     const Plan::Step& step,
                     const MaskFrame& frame);

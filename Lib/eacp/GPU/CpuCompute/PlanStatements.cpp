@@ -722,7 +722,6 @@ bool PlanBuilder::checkVariable(int slot)
     return false;
 }
 
-// A struct field's first flat component; the whole struct's, 0.
 int PlanBuilder::fieldComponent(int structId, int field) const
 {
     if (structId < 0 || field < 0)
@@ -771,8 +770,6 @@ bool PlanBuilder::checkVariableValue(const Statement& statement)
     return false;
 }
 
-// An Assign to a private array names its element with an Int or a UInt;
-// nothing else is indexed.
 bool PlanBuilder::checkElementIndex(const Statement& statement)
 {
     auto isArray = graph.variableArraySize(statement.slot) > 0;
@@ -840,7 +837,6 @@ bool PlanBuilder::hasDefaultClause(int cases) const
     return false;
 }
 
-// Labels that fit the selector, none twice, at most one default.
 bool PlanBuilder::checkSwitchLabels(const Statement& statement, ValueType selector)
 {
     auto seen = Vector<std::int64_t> {};
@@ -1046,9 +1042,6 @@ bool PlanBuilder::checkFloatFragment(const Statement& statement, int fragment)
     return false;
 }
 
-// A fragment belongs to a whole SIMD group: Metal requires full ones, and the
-// fallback's scratch holds threads / 32 SIMD groups' worth, so a partial one
-// indexes past it. The emitter only asserts this.
 bool PlanBuilder::checkWholeSimdGroups(const Statement& statement)
 {
     auto threads = graph.threadGroupShape().threadCount();
@@ -1078,8 +1071,7 @@ bool PlanBuilder::checkScalarInteger(const Statement& statement,
     return false;
 }
 
-// A load takes any fragment - a Half or BFloat16 one is widened as it is read,
-// in SimdMatrix.cpp (Step::element says which) - and a store only a float one.
+// A load takes any fragment, a store only a float one.
 bool PlanBuilder::checkSimdMatrixElement(const Statement& statement)
 {
     if (statement.kind == StatementKind::SimdMatrixStore)
@@ -1133,8 +1125,7 @@ bool PlanBuilder::checkSimdMatrixStorage(const Statement& statement)
     return true;
 }
 
-// The element type of the atomic storage an Atomic names, or Float where
-// it names none.
+// Float where the Atomic names no atomic storage.
 ValueType PlanBuilder::atomicElement(const Statement& statement)
 {
     if (statement.memory == MemorySpace::Shared)
