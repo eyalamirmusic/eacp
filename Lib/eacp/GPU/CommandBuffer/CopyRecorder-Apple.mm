@@ -48,8 +48,6 @@ void recordCopy(void* recording, const TextureCopyPlan& plan)
     if (source == nil || destination == nil)
         return;
 
-    // One blit per slice: the box form takes one slice, and a volume's
-    // images are the box's depth.
     withBlitEncoder(
         recording,
         [&](id<MTLBlitCommandEncoder> blit)
@@ -142,8 +140,6 @@ void recordCopyToBuffer(void* recording, const BufferTextureCopyPlan& plan)
         });
 }
 
-// Every slice, cube face and volume image at once; Metal filters each level
-// from the one above it.
 void recordMipGeneration(void* recording, const Texture& texture)
 {
     auto metalTexture = metalTextureOf(texture);

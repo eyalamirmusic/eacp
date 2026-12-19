@@ -7,10 +7,8 @@
 
 namespace eacp::GPU::TestSupport
 {
-// For a case that compiles a broken or warned shader on purpose: while one is
-// alive, warnings are not errors and every compilation is recorded here
-// instead of reaching the default handler. The outermost one puts back the
-// default handler and the policy it found.
+// While alive, warnings are not errors and compilations are recorded here
+// instead of reaching the default handler. Nests.
 class ExpectedShaderDiagnostics
 {
 public:
@@ -22,8 +20,7 @@ public:
 
     Vector<ShaderCompilation> getCompilations() const;
 
-    // The thread the handler was called on for each compilation, in order, as
-    // Threads::currentThreadId() names it.
+    // Threads::currentThreadId() of each handler call, in order.
     Vector<std::uint64_t> getHandlerThreads() const;
 };
 } // namespace eacp::GPU::TestSupport
