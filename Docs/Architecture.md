@@ -337,6 +337,23 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
 - `flushMessageThread(Time::MS timeout = 10 s)`: on the main thread, runs every
   `callAsync` posted before the call, in order (a marker callback and
   `runEventLoopUntil` in 1 ms slices); returns false if the limit ran out
+- `isEventLoopRunning()`: whether work handed to `callAsync` will run — true
+  under any eacp copy's root loop or a nested pump, from any thread; false
+  during app teardown. Ask it before deferring anything that must run
+- `canWaitForEventLoop()`: false on the web inside a handler the browser calls
+  directly, or in an executable without `eacp-core-nested-pump`; there
+  `runEventLoopUntil` and `flushMessageThread` make one pass over the queue
+  instead of waiting
+- `attachCurrentThreadAsMain()` / `detachCurrentThreadAsMain()`: for eacp
+  linked into a plugin whose host owns the loop. Attach once on the host's UI
+  thread (creating a `Window` or `EmbeddedView` does it) and the host's pump
+  drives this copy's callbacks and timers; a no-op on macOS. Detach on the same
+  thread before the image unloads: queued callbacks are dropped, the
+  `callAfter` thread stops and, on Windows, the message window and live timers
+  go. Both are idempotent
+- `stopProcessRootLoop()`: stops the process's root loop when an eacp copy
+  runs it, so an app living in a DLL under a thin host executable can quit; a
+  no-op under a foreign host such as a DAW
 - `callAfter(Time::MS, Callback)`: the same, delayed. One shared scheduler
   thread serves every pending callback, so N deadlines cost one thread, not N;
   `Threads::delay` is built on it (`Threads/CallAfter.cpp`). It is stopped —

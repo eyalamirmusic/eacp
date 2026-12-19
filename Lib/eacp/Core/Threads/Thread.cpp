@@ -179,8 +179,6 @@ struct LaunchedThread
 
 using LaunchedThreads = std::vector<std::unique_ptr<LaunchedThread>>;
 
-// Immortal: a static destructor would have to join, which can hang on a body
-// that never returns, or deadlock under the loader lock when a DLL unloads.
 struct LaunchRegistry
 {
     Mutex mutex;
@@ -236,9 +234,6 @@ bool launchIsReapable(const LaunchedThread& entry)
     return entry.finished && launchIsJoinableFromHere(entry);
 }
 
-// A finished thread is taken whatever its option, so a pass that takes nothing
-// leaves only the caller and threads still running that ask not to be waited
-// for, and the loop in joinLaunchedThreads() ends.
 bool launchIsJoinedAtShutdown(const LaunchedThread& entry)
 {
     auto waitsForIt = entry.thread.options().joinAtShutdown || entry.finished;
@@ -252,8 +247,6 @@ void joinLaunchedThreadsAtShutdown()
     joinLaunchedThreads();
 }
 
-// Each pass of the shutdown callbacks clears the list, so the join is added
-// again by the first launch after it.
 void registerLaunchJoin()
 {
     if (!launchJoinRegistered.exchange(true))
@@ -264,8 +257,6 @@ void registerLaunchJoin()
 
 void launch(const Callback& body, const ThreadOptions& options)
 {
-    // With no threads the body runs on the main loop instead, as every
-    // fire-and-forget job did before launch() existed (Platform::hasThreads).
     if (!Platform::hasThreads())
     {
         callAsync([body] { launchRunBody(body); });
@@ -284,7 +275,6 @@ void launch(const Callback& body, const ThreadOptions& options)
             finished->store(true);
         });
 
-    // Joined as it goes out of scope, after the lock is released.
     auto reaped = LaunchedThreads {};
 
     {

@@ -18,14 +18,6 @@
 #include <optional>
 #include <stdexcept>
 
-// The loop is the main thread's, and the browser's (or node's): callAsync queues the
-// work and schedules one drain on a later turn of that loop. run() does not
-// return: it unwinds the caller's stack back to the browser, as an exception
-// would, with the runtime kept alive; quit() then does the teardown run<T>()
-// does after its loop elsewhere, and exits the runtime.
-//
-// In an executable that can suspend (EventLoop-Web.h) run() and runFor() are
-// real loops instead, which wait for a wake and return as they do elsewhere.
 extern "C"
 {
     __attribute__((weak)) bool eacpWebHasNestedPump()
@@ -45,10 +37,6 @@ extern "C"
     EMSCRIPTEN_KEEPALIVE void eacpWebFireCallAfter();
 }
 
-// A plain timeout, not emscripten_set_timeout, which holds a runtime keepalive:
-// every loop that outlives main() keeps the runtime alive itself, and quit()'s
-// emscripten_force_exit zeroes the count, so clearing one during static
-// destruction asserts and aborts the exit.
 // clang-format off
 EM_JS_DEPS(eacpWebCallAfter, "$callUserCallback");
 
@@ -78,8 +66,6 @@ struct WebLoop
     bool quitRequested = false;
     bool stopRequested = false;
 
-    // The pumps on the main thread's stack, each suspended whenever anything
-    // else runs.
     int pumpDepth = 0;
 };
 
@@ -103,8 +89,6 @@ void drainPending(WebLoop& loop)
 
 void runScheduledDrain(void*);
 
-// A pump on the stack drains for itself once woken; a callback from the
-// browser cannot nest a pump of its own, so it never drains under one.
 void scheduleDrain(WebLoop& loop)
 {
     if (loop.pumpDepth > 0)
@@ -126,8 +110,6 @@ void scheduleDrainIfPending(WebLoop& loop)
         scheduleDrain(loop);
 }
 
-// With no loop - main() returned without one, or after quit() - work stays
-// queued, as in a queue nothing pumps, until a loop starts.
 void runScheduledDrain(void*)
 {
     auto& loop = getLoop();
@@ -183,7 +165,6 @@ bool pumpUntilStoppedOrDue(WebLoop& loop, Time::MS timeout)
     }
 }
 
-// run<T>()'s teardown after its loop, which run() never returned to.
 void finishRootLoop(void*)
 {
     emscripten_force_exit(Apps::Detail::finishRootLoop());
@@ -199,8 +180,6 @@ void finishRootLoop(void*)
     throw std::logic_error {message};
 }
 
-// A handler the browser called directly cannot suspend, and throwing out of
-// one would abort the program, so its wait is refused and it carries on.
 void refuseWaitOutsideMainStack()
 {
     static constinit auto said = Logging::OnceFlag {};
@@ -231,8 +210,6 @@ double millisecondsUntil(CallAfterClock::time_point due)
     return std::chrono::duration<double, std::milli>(left).count();
 }
 
-// One JS timeout, armed for the nearest deadline: a timeout per callback
-// would let node fire two close deadlines out of order.
 struct CallAfterTimers
 {
     CallAfterTimers() = default;
@@ -321,8 +298,6 @@ bool EventLoop::runFor(Time::MS timeout)
         return false;
     }
 
-    // A quit made before this pump started is for the pumps beneath it, as on
-    // Linux: this one still waits, and they still end once it returns.
     auto quitForPumpsBeneath = loop.pumpDepth > 0 && loop.quitRequested;
     loop.quitRequested = false;
     loop.stopRequested = false;
@@ -353,8 +328,6 @@ void EventLoop::quit()
         emscripten_set_immediate(finishRootLoop, nullptr);
 }
 
-// Ends the innermost runFor and never the root loop, as on Windows: only
-// quit() does that.
 void stopEventLoop()
 {
     if (!WebThreadMode::isMainThread())
@@ -368,8 +341,6 @@ void stopEventLoop()
     scheduleDrain(loop);
 }
 
-// The loop's state is the main thread's alone: a worker's call reaches it
-// through the main thread's own queue (WebThreadMode-Web.h).
 void EventLoop::call(Callback func)
 {
     if (!WebThreadMode::isMainThread())
@@ -429,7 +400,6 @@ bool canWaitForEventLoop()
     return eacpWebCanSuspend();
 }
 
-// A page has no host loop to attach to.
 void attachCurrentThreadAsMain() {}
 
 void detachCurrentThreadAsMain()
@@ -438,7 +408,6 @@ void detachCurrentThreadAsMain()
     stopCallAfterScheduler();
 }
 
-// One eacp copy per page: there is no other loop to stop.
 void stopProcessRootLoop() {}
 } // namespace eacp::Threads
 

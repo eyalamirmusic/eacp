@@ -1,10 +1,5 @@
 #pragma once
 
-// Includes neither <mutex> nor <condition_variable>, which cost tens of
-// milliseconds per translation unit on some standard libraries, and this header
-// is included by public ones. The standard types live in Mutex.cpp, held here
-// in storage sized for the largest standard library (MSVC's).
-
 #include "../Utils/FixedSizeAny.h"
 
 namespace eacp::Time
@@ -22,7 +17,6 @@ inline constexpr auto conditionStorageSize = std::size_t {72};
 inline constexpr auto mutexStorageAlignment = std::size_t {8};
 } // namespace Detail
 
-// A plain, non-recursive lock.
 class Mutex
 {
 public:
@@ -38,8 +32,6 @@ private:
     FixedSizeAny<Detail::mutexStorageSize, Detail::mutexStorageAlignment> storage;
 };
 
-// The same lock, which the thread holding it may take again; each lock() needs
-// its unlock().
 class RecursiveMutex
 {
 public:
@@ -95,9 +87,7 @@ private:
     bool owns = false;
 };
 
-// A point on std::chrono::steady_clock, as nanoseconds since its epoch, so a
-// caller holding a precise deadline can wait for it without this header
-// including <chrono>.
+// Nanoseconds since std::chrono::steady_clock's epoch.
 struct SteadyDeadline
 {
     long long nanoseconds = 0;
@@ -105,8 +95,7 @@ struct SteadyDeadline
     static SteadyDeadline now();
     static SteadyDeadline after(const Time::MS& timeout);
 
-    // From a std::chrono::steady_clock::time_point, whose duration is
-    // nanoseconds on every standard library eacp builds with.
+    // From a std::chrono::steady_clock::time_point.
     template <typename TimePoint>
     static SteadyDeadline from(const TimePoint& point)
     {
@@ -117,8 +106,7 @@ struct SteadyDeadline
     }
 };
 
-// Waits with a ScopedLock that holds its mutex. Wakeups may be spurious, so
-// the predicate forms are the ones to use.
+// Waits with a ScopedLock that holds its mutex. Wakeups may be spurious.
 class ConditionVariable
 {
 public:
@@ -136,9 +124,8 @@ public:
             wait(lock);
     }
 
-    // False when the deadline passed. Any deadline is safe, LLONG_MAX included:
-    // a wait too long for the platform is cut short and reported as a spurious
-    // wakeup, so the predicate forms simply wait again.
+    // False when the deadline passed. Any deadline, LLONG_MAX included, is
+    // safe; one too far for the platform returns early as a spurious wakeup.
     bool waitUntil(ScopedLock& lock, SteadyDeadline deadline);
 
     template <typename Predicate>

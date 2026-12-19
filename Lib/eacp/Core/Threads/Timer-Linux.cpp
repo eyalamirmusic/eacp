@@ -11,10 +11,6 @@ namespace eacp::Threads
 
 struct Timer::Native
 {
-    // Ticks are posted from the worker to the loop, so one can already be
-    // queued when the timer dies. The main thread clears `alive` in the
-    // destructor and the queued tick, which runs on the main thread after it,
-    // finds it cleared.
     struct State
     {
         Callback cb;

@@ -34,8 +34,6 @@ EM_ASYNC_JS(void, eacpWebWaitInScript, (double timeoutMs), {
 
 EM_JS_DEPS(eacpWebMainStack, "$addOnPostRun");
 
-// Written straight to memory: the runtime may have exited with main(), and
-// then no export can be called.
 EM_JS(void, eacpWebWatchForMainReturning, (bool* running), {
     addOnPostRun(function() { HEAP8[running] = 0; });
 });
@@ -43,12 +41,6 @@ EM_JS(void, eacpWebWatchForMainReturning, (bool* running), {
 
 namespace
 {
-// Only main() is a JSPI promising export. Every other way into the program -
-// a DOM event, an animation frame, a timeout, a promise's callback - runs on
-// a stack of its own, and suspending there throws a SuspendError that aborts
-// the program. One thread runs at a time, so the code running is main()'s
-// exactly while main() is neither suspended nor returned: from the start,
-// and again each time one of its suspensions resumes.
 struct MainStack
 {
     MainStack() { eacpWebWatchForMainReturning(&running); }

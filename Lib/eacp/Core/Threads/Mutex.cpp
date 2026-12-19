@@ -25,13 +25,10 @@ static_assert(
 static_assert(
     fitsMutexStorage<std::condition_variable, Detail::conditionStorageSize>());
 
-// About 31 years: far enough to mean "forever" without overflowing the
-// nanosecond count.
+// Nanoseconds, about 31 years.
 constexpr auto longestMutexTimeout = std::int64_t {1'000'000'000'000};
 constexpr auto longestMutexWait = 1'000'000'000'000'000'000LL;
 
-// Hands a ScopedLock's held mutex to the standard wait and takes it back, so
-// the ScopedLock still owns it afterwards.
 class AdoptedMutexLock
 {
 public:

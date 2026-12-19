@@ -62,17 +62,10 @@ struct LoopSource
     Callback callback;
     Callback prepare;
 
-    // Zero for addLoopSource's one entry per descriptor, an FdWatcher's own
-    // otherwise.
+    // Zero for addLoopSource's entry, an FdWatcher's own otherwise.
     uint64_t watchId = 0;
 };
 
-// What the copy running the process's root loop offers every other copy in
-// the process: add a hosted copy's loop descriptor as a source of the root's,
-// remove it again, and stop the root loop. Function pointers and a void* —
-// nothing with C++ layout crosses an image boundary. The address of one of
-// these rides the environment (EACP_ROOT_LOOP_BRIDGE), which is the same
-// cross-copy channel EACP_ROOT_LOOP_THREAD is on Windows.
 using RootLoopPump = void (*)(void*);
 
 struct RootLoopBridge
@@ -84,9 +77,6 @@ struct RootLoopBridge
     void (*stop)() = nullptr;
 };
 
-// A hosted copy's loop as the root copy holds it. Detach clears `pump`, so a
-// callback already copied out of the source list for this round does nothing
-// instead of jumping into an image that has since been unmapped.
 struct RootLoopGuest
 {
     int fd = -1;
@@ -135,8 +125,6 @@ void rootLoopAttach(int fd, RootLoopPump pump, void* context);
 void rootLoopDetach(int fd);
 void rootLoopStop();
 
-// Constant-initialised and trivially destructible, so it is readable for as
-// long as this image is mapped and registers nothing for atexit.
 RootLoopBridge rootLoopBridge {rootLoopMagic,
                                (unsigned) sizeof(RootLoopBridge),
                                rootLoopAttach,
@@ -149,10 +137,7 @@ std::string rootLoopBridgeAdvertisement()
            + std::to_string(reinterpret_cast<uintptr_t>(&rootLoopBridge));
 }
 
-// The bridge another copy advertised, or null when no eacp copy runs the
-// process's root loop. The pid is part of the advertisement because a child
-// process inherits the environment without the address space that gave it
-// meaning.
+// Null when no eacp copy runs the process's root loop.
 RootLoopBridge* findRootLoopBridge()
 {
     if (!getEnvFlag(rootLoopMarkerName))
@@ -185,8 +170,6 @@ RootLoopBridge* findRootLoopBridge()
 }
 } // namespace
 
-// One epoll instance holds the waker and every source, so a host watches a
-// single descriptor for this copy while sources come and go behind it.
 struct LoopState
 {
     LoopState()
@@ -195,8 +178,6 @@ struct LoopState
         watchLoopFd(epollFd.get(), waker.readFd(), POLLIN);
     }
 
-    // Before the descriptor closes, and before the image this copy lives in
-    // can be unmapped: the root copy holds a function pointer into it.
     ~LoopState()
     {
         detachFromRootLoop();
@@ -271,8 +252,6 @@ void drainPending(LoopState& loop)
         cb();
 }
 
-// Callbacks are copied out from under the lock throughout: one is allowed to
-// add or remove sources, including its own entry.
 void runSourcePrepares(LoopState& loop)
 {
     auto prepares = Vector<Callback> {};
@@ -289,8 +268,7 @@ void runSourcePrepares(LoopState& loop)
         prepare();
 }
 
-// Under sourceMutex. A descriptor is polled for everything its entries want,
-// and leaves the epoll set with its last entry.
+// Call under sourceMutex.
 void rewatchLoopFd(LoopState& loop, int fd)
 {
     auto events = short {};
@@ -323,8 +301,6 @@ struct DueSource
     uint64_t watchId = 0;
 };
 
-// Looked up again just before each call, so a source removed earlier in the
-// round is not found.
 void dispatchReadySources(LoopState& loop)
 {
     auto ready = Array<epoll_event, maxReadySourcesPerPump> {};
@@ -365,9 +341,6 @@ void dispatchReadySources(LoopState& loop)
     }
 }
 
-// The prepares end the round rather than start it, so they are equally the
-// prepares of the wait a standalone loop is about to enter and the flush a
-// hosted copy needs before returning to a host that will not wait for us.
 void pumpLoopOnce(LoopState& loop)
 {
     loop.waker.drain();
@@ -390,18 +363,11 @@ void pumpLoopState(LoopState& loop)
     pumpLoopOnce(loop);
 }
 
-// What the root copy calls through the bridge. The context is this copy's
-// LoopState, so the round runs against this copy's own depth counter.
 void pumpFromRootLoop(void* context)
 {
     pumpLoopState(*static_cast<LoopState*>(context));
 }
 
-// Hosted side. The first thing that defers work in a copy living in a
-// dynamic library hands the copy's one descriptor to whichever copy is
-// running the process's root loop. Idempotent, and a no-op under a foreign
-// host (a DAW), where nothing advertises a bridge and the plugin registers
-// its own descriptor with the host instead.
 void attachToRootLoop(LoopState& loop)
 {
     if (loop.rootBridge.load() != nullptr || !Platform::isDLL() || !isMainThread())
@@ -417,8 +383,6 @@ void attachToRootLoop(LoopState& loop)
     bridge->attach(loop.epollFd.get(), pumpFromRootLoop, &loop);
 }
 
-// Root side. Another copy already running the root loop keeps it: a nested
-// pump inside a hosted copy must never take the advertisement over.
 void publishRootLoop(LoopState& loop)
 {
     if (auto* other = findRootLoopBridge();
@@ -440,8 +404,6 @@ void withdrawRootLoop(LoopState& loop)
     unsetEnv(rootLoopBridgeName);
 }
 
-// Held for the whole of run()/runFor, so a nested pump neither re-advertises
-// nor withdraws the outermost loop's advertisement.
 struct RootLoopScope
 {
     explicit RootLoopScope(LoopState& loopToUse)
@@ -489,9 +451,6 @@ void rootLoopAttach(int fd, RootLoopPump pump, void* context)
         loop.guests.add(guest);
     }
 
-    // Readiness dispatches the guest's round; the prepare runs it again
-    // before the root waits, which is the guest's chance to flush a display
-    // connection it opened from a call the host made into it directly.
     auto pumpGuest = [guest]
     {
         if (auto run = guest->pump.load())
@@ -675,8 +634,6 @@ FdWatcher::FdWatcher(int fdToWatch, Callback onReadable)
     loop.waker.wake();
 }
 
-// The callback is destroyed outside the lock: whatever it captured may remove
-// a source of its own on the way out.
 FdWatcher::~FdWatcher()
 {
     auto& loop = getLoop();
@@ -721,10 +678,6 @@ void attachCurrentThreadAsMain()
     loop.waker.wake();
 }
 
-// The root copy's pointer into this one goes now rather than with the LoopState
-// destructor, which runs only once the image's statics do. The descriptor stays
-// open: a foreign host may still hold it until it removes its handler, and it
-// reads nothing more from it.
 void detachCurrentThreadAsMain()
 {
     Apps::Detail::runShutdownCallbacks();

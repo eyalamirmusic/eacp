@@ -2,10 +2,6 @@
 
 namespace eacp::Threads
 {
-// Joins callAfter's scheduler thread and drops every callback it still held;
-// the next callAfter starts a new one. Called by Apps::run after its shutdown
-// pass, and by detachCurrentThreadAsMain on every platform: a hosted copy
-// about to be unloaded cannot leave a thread running whose code lives in the
-// image. Internal to eacp.
+// Internal to eacp: joins callAfter's thread and drops its pending callbacks.
 void stopCallAfterScheduler();
 } // namespace eacp::Threads

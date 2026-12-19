@@ -111,9 +111,8 @@ public:
         state->settle();
     }
 
-    // Leaves the Async pending forever and drops every continuation queued
-    // on it, so nothing runs and nothing it captured is kept alive. For an
-    // owner going away whose callers must not hear from it again.
+    // Leaves the Async pending forever and drops its continuations and what
+    // they captured.
     void abandon() const
     {
         assertMainThread();
@@ -266,9 +265,6 @@ private:
         if (state->status != detail::AsyncState<T>::Status::Pending)
             return;
 
-        // On the web, a handler the browser calls directly, or an executable
-        // without eacp-core-nested-pump: a positive timeout would be refused
-        // (by a throw, without the pump), so this runs only what is queued.
         if (!canWaitForEventLoop())
         {
             runEventLoopFor(Time::MS {0});
@@ -284,12 +280,6 @@ private:
 
         state->continuations.push_back([] { stopEventLoop(); });
 
-        // Other code (e.g. a Window's onQuit-via-callAsync) may call
-        // stopEventLoop from a queued callback that has nothing to do
-        // with this Async. If that happens, runEventLoopFor returns
-        // before our state has settled — re-enter and keep pumping
-        // until either the state actually settles or the deadline
-        // expires.
         auto deadline = Time::Deadline {timeout};
         while (state->status == detail::AsyncState<T>::Status::Pending
                && !deadline.expired())

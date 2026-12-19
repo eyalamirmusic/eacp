@@ -15,8 +15,10 @@ struct RealtimeConstraint
     double constraintMs = 0.0;
 };
 
-// JUCE's derivation: computation from the processing time, else the maximum,
-// else the period, else 10 ms; the constraint from the maximum, else computation.
+inline constexpr double fallbackComputationMs = 10.0;
+inline constexpr int defaultRealtimeLevel = 5;
+inline constexpr int realtimeLevelCount = 10;
+
 inline RealtimeConstraint realtimeConstraintFor(const RealtimeOptions& options)
 {
     auto firstSet = [](std::initializer_list<double> values, double fallback)
@@ -30,7 +32,7 @@ inline RealtimeConstraint realtimeConstraintFor(const RealtimeOptions& options)
 
     auto computation = firstSet(
         {options.processingTimeMs, options.maxProcessingTimeMs, options.periodMs},
-        10.0);
+        fallbackComputationMs);
 
     return {options.periodMs > 0.0 ? options.periodMs : 0.0,
             computation,
@@ -45,11 +47,10 @@ inline std::uint32_t machTicksFromMilliseconds(double milliseconds,
     return static_cast<std::uint32_t>(nanoseconds * denom / numer);
 }
 
-// JUCE's default realtime level, 5 on its 0..10 scale, mapped onto the range.
 inline int realtimeSchedulerPriority(int minimum, int maximum)
 {
     auto low = std::max(0, minimum);
     auto high = std::max(1, maximum);
-    return low + 5 * (high - low) / 10;
+    return low + defaultRealtimeLevel * (high - low) / realtimeLevelCount;
 }
 } // namespace eacp::Threads::Detail

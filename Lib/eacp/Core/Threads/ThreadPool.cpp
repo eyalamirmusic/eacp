@@ -100,8 +100,6 @@ struct ThreadPool::State : std::enable_shared_from_this<ThreadPool::State>
         ThreadPoolGroup group;
     };
 
-    // Not a thread_local: dyld never unloads an image holding one, and every
-    // module linking eacp-core would then stay mapped after its last close.
     bool isCurrentThreadOurs() const
     {
         auto onMainThread = isMainThread();
@@ -139,8 +137,6 @@ struct ThreadPool::State : std::enable_shared_from_this<ThreadPool::State>
             scheduleMainThreadRun(lock);
             lock.unlock();
             progress.notifyAll();
-            // The main thread stands in for the pool's threads, so the
-            // shutdown pass that stops them still drops this queue.
             onThreadStarted();
             return true;
         }
@@ -172,8 +168,6 @@ struct ThreadPool::State : std::enable_shared_from_this<ThreadPool::State>
         return true;
     }
 
-    // A pool with no threads runs its queue on the main thread instead, one
-    // task per loop turn so the loop keeps turning between them.
     bool runsOnMainThread() const { return threadCount == 0; }
 
     void scheduleMainThreadRun(ThreadPoolLock& lock)
@@ -199,8 +193,7 @@ struct ThreadPool::State : std::enable_shared_from_this<ThreadPool::State>
             scheduleMainThreadRun(lock);
     }
 
-    // Unlocked: a realtime Thread's constructor waits for the new thread to
-    // settle, and nothing else should wait behind that.
+    // Call unlocked.
     void startThread(int index)
     {
         auto threadOptions = options.thread;
@@ -244,8 +237,6 @@ struct ThreadPool::State : std::enable_shared_from_this<ThreadPool::State>
         workerIds.removeAllMatches(currentThreadId());
     }
 
-    // Nothing a task captured is destroyed with the lock held: its destructor
-    // may call back into the pool.
     void runEntry(ThreadPoolLock& lock, ThreadPoolEntry entry)
     {
         auto countedOnMainThread = runsOnMainThread() ? 1 : 0;
@@ -576,8 +567,6 @@ void stopSharedThreadPoolAtShutdown()
     stopSharedThreadPool();
 }
 
-// Each pass of the shutdown callbacks clears the list, so the stop is added
-// again by the first thread the pool starts after it.
 void registerSharedThreadPoolStop()
 {
     if (!sharedThreadPoolStopRegistered.exchange(true))
