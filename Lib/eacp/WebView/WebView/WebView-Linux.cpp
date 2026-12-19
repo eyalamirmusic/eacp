@@ -287,6 +287,7 @@ struct WebView::Native
     void on(WebEngine::WebProcessTerminated& terminated)
     {
         owner.onNavigationFailed(terminated.reason);
+        owner.onContentProcessTerminated();
     }
 
     // A click into the helper's page focuses it without going through

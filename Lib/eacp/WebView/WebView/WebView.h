@@ -342,6 +342,11 @@ public:
     std::function<void(const std::string& error)> onNavigationFailed = [](auto&&) {};
     std::function<void(const std::string& title)> onTitleChanged = [](auto&&) {};
 
+    // The process rendering the page died: WebKit's content process on Apple
+    // platforms, WebView2's renderer on Windows, the WebKitGTK web process on
+    // Linux. The view reloads the page itself; this only reports it.
+    std::function<void()> onContentProcessTerminated = [] {};
+
     std::function<bool(OwningPointer<WebView> popup, const std::string& url)>
         onNewWindowRequested = [](auto&&, auto&&) { return false; };
 

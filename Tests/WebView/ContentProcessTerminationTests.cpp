@@ -32,10 +32,12 @@ struct ContentProcessFixture
     Graphics::WebView webView {makeContentProcessOptions()};
     Graphics::Window window {};
     int loads = 0;
+    int terminations = 0;
 
     ContentProcessFixture()
     {
         window.setContentView(webView);
+        webView.onContentProcessTerminated = [this] { ++terminations; };
         webView.addScriptMessageHandler("ready",
                                         [this](const std::string&) { ++loads; });
     }
@@ -71,4 +73,19 @@ auto tHtmlPageComesBackAfterContentProcessDies =
     killContentProcess(fix.webView);
 
     fix.waitForLoads(2);
+};
+
+auto tContentProcessDeathIsReported =
+    test("ContentProcessTermination/contentProcessDeathIsReported") = []
+{
+    auto fix = ContentProcessFixture {};
+    fix.webView.loadURL("testterm://host/index.html");
+    fix.waitForLoads(1);
+    check(fix.terminations == 0);
+
+    killContentProcess(fix.webView);
+
+    fix.waitForLoads(2);
+    check(Threads::runEventLoopUntil([&fix] { return fix.terminations == 1; },
+                                     firstNavigationTimeout));
 };
