@@ -22,10 +22,6 @@ InstalledMenuBar& installedBar()
 }
 } // namespace
 
-// The window is ignored here, and that is the whole difference between the two
-// platforms: a macOS menu bar belongs to the application and is shown for
-// whichever window is active, so there is nothing per-window to attach it to.
-// Windows owns its menus per HWND and has to be told which one.
 void setApplicationMenuBar(const MenuBar& bar, Window&)
 {
     auto& store = installedBar();
@@ -71,10 +67,6 @@ Menu standardApplicationMenu(std::string applicationName)
 
     menu.addSeparator();
 
-    // requestQuit, not quit: this item and the Cmd+Q that AppKit would route
-    // to terminate: are the same user gesture, so they must reach the same
-    // answer — a tray-resident app refusing both (Apps::setQuitHandler)
-    // rather than only the one that happened to go through the delegate.
     menu.add(MenuItem::withAction("Quit " + applicationName,
                                   [] { Apps::requestQuit(); },
                                   commandKey("q")));

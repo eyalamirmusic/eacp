@@ -6,24 +6,14 @@
 
 namespace eacp::Graphics
 {
-// An NSMenuItem's target is held weakly (assign), so the forwarding targets
-// must outlive the menu. Build a menu into one of these and keep it alive for
-// as long as the menu is in use. Each target is a runtime-built object (see
-// AppKitMenu.mm) whose trigger: action forwards to a C++ MenuAction.
+// Menu items hold their targets weakly: keep these alive as long as the menu.
 using MenuTargets = Vector<ObjC::Ptr<NSObject>>;
 
-// Builds an NSMenu mirroring `menu`, appending every action-forwarding target
-// it creates to `targets`.
+// Appends every target it creates to `targets`.
 NSMenu* buildAppKitMenu(const Menu& menu, MenuTargets& targets);
 
-// Wraps a single MenuAction in a target so a plain NSButton (e.g. a status
-// item's button) can forward its click to C++ via @selector(trigger:). The
-// returned target must be kept alive for as long as the button references it.
-//
-// The target also answers validateMenuItem:, so a menu item built on one greys
-// itself out from `isEnabled` and refreshes its checkmark from `isChecked`. A
-// null enabled predicate means always enabled and a null checked predicate
-// means no checkmark management — which is what a plain button wants.
+// For an NSButton's @selector(trigger:); keep the target alive as long as the
+// button. Null predicates mean always enabled and no checkmark.
 ObjC::Ptr<NSObject> makeActionTarget(const MenuAction& action,
                                      const MenuEnabled& isEnabled = {},
                                      const MenuChecked& isChecked = {});

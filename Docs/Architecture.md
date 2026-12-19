@@ -229,6 +229,31 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
     bar, taskbar, Alt-Tab; macOS: the Dock tile). Finder, Explorer and a Dock
     tile of an app not yet running show the static icon from
     `eacp_set_app_icon`.
+- Menus (`Menu/Menu.h`): `setApplicationMenuBar(bar, window)`. A macOS menu
+  bar belongs to the application, so the window is ignored there; on Windows
+  and Linux the bar belongs to the window, and an app with several calls it
+  per window. On Windows and Linux the bar adds to the window: the content
+  keeps its size, laid out below the bar, and `Window::getSize`, `onResize`
+  and the size constraint leave the bar out. Linux draws the bar itself and
+  needs `eacp-ui` linked (without it the shortcuts still work and no bar
+  shows; `Docs/Linux.md`, "Menu bar"); iOS and Android ignore it. `isEnabled`
+  and `isChecked` are asked each time a menu is about to show, so items follow
+  live state; a null `isChecked` means the item is not checkable at all, not
+  unchecked. A responder-selector item (`withResponderSelector`, "copy:")
+  sends its selector to the focused view on macOS, which enables it, and is
+  left out elsewhere. `standardApplicationMenu` is the macOS application menu
+  (About, Hide, Quit), on Linux "File" holding Quit (Ctrl+Q), to which an app
+  adds its own File items, and on Windows an empty menu the bar leaves out.
+  `standardEditMenu` is required for a WebView on macOS to get Cmd+X/C/V/A,
+  which macOS delivers only by matching the menu bar. Off Apple the shortcuts
+  print and match `command` as Ctrl, with the Windows/Super key up; a
+  Win32 accelerator label is only drawn, the key itself is matched by
+  `findShortcutItem` (`Menu/MenuCommands.h`).
+- Tray icons (`Tray/TrayIcon.h`): a status item in the macOS menu bar or the
+  Windows notification area, removed when the `TrayIcon` is destroyed; a no-op
+  on iOS, Linux and in headless mode. It needs no `Window`: with
+  `Apps::setDockIconVisible(false)` it makes a tray-only app with no Dock icon
+  or taskbar button (`TrayApp` example).
 - System chrome (`Window/SystemChrome.h`): `Window::setStatusBar`,
   `setHomeIndicatorAutoHidden`, `setSystemGestureDeferredEdges`,
   `setSupportedOrientations` and `lockOrientationToCurrent`, each starting from
@@ -332,7 +357,25 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   `navigator.getGamepads()` through the whole web backend under node.
   `Apps/UI/GamepadDemo` is the controller tester: a disc the sticks move and aim, each of the fifteen buttons doing a
   visible thing and announcing its press and release in a log, and a panel of
-  every button and axis named as the pad's `GamepadFamily` prints them
+  every button and axis named as the pad's `GamepadFamily` prints them.
+  Usage, once per frame in `update()`:
+
+  ```cpp
+  auto& frame = input.snapshot();
+  if (frame.isDown(KeyCode::W)) ...
+  if (frame.wasPressed(KeyCode::Space)) ...
+  yaw -= frame.mouseDelta().x * sensitivity;
+  for (auto& pad: frame.gamepads()) walk(pad.leftStick());
+  ```
+
+  Losing key focus releases every key and button. `GameInputQueue` producers
+  ignore a press of a held key and a release of an unheld one; connecting a
+  gamepad already connected updates its family and player index, and
+  disconnecting releases its buttons and zeroes its axes first. Gamepad axes
+  are state, not events: a frame gets the latest value of each. Keys or
+  buttons left in the wrong state by racing producers are corrected with a
+  synthesized event stamped at the snapshot, an edge like any other; movement
+  that did not fit the ring still reaches `mouseDelta()`.
 - `Window/EmbeddedView`: a surface of ours inside a native view a host owns:
   an `NSView*` on macOS, a `UIView*` on iOS, an `HWND` on Windows, an X11
   window id on Linux. A host that hands over its whole window says nothing

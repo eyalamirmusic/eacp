@@ -50,9 +50,6 @@ Bytes pngFrame(const Image& src, int size)
     return downscaleTo(src, size).toPng();
 }
 
-// A standard size belongs in the container when the source is at least that
-// big, so we never upscale — except the smallest size, always kept so even a
-// tiny source yields a usable icon.
 bool keepSize(int size, int limit, int smallest)
 {
     return size <= limit || size == smallest;
@@ -139,9 +136,9 @@ void writeIco(const Image& src, const FilePath& out)
         const auto size = frameSizes[i];
         const auto bytesInRes = static_cast<std::uint32_t>(frames[i].size());
 
-        // A 256px side is stored as 0 in the single width/height byte.
-        dir.push_back(static_cast<std::uint8_t>(size >= 256 ? 0 : size));
-        dir.push_back(static_cast<std::uint8_t>(size >= 256 ? 0 : size));
+        const auto sideByte = static_cast<std::uint8_t>(size >= 256 ? 0 : size);
+        dir.push_back(sideByte);
+        dir.push_back(sideByte);
         dir.push_back(0); // color count (0 for true colour)
         dir.push_back(0); // reserved
         appendLE16(dir, 1); // colour planes

@@ -62,8 +62,6 @@ const MenuItem* findShortcutIn(const Menu& menu, const KeyEvent& event)
     return nullptr;
 }
 
-// False when nothing in it can be chosen: empty, or only separators and
-// submenus that are themselves empty.
 bool keepChoosableItems(Menu& menu)
 {
     auto kept = Vector<MenuItem> {};
@@ -105,18 +103,12 @@ bool keepChoosableItems(Menu& menu)
 
 std::string keyText(const std::string& key)
 {
-    // A single character is a letter or punctuation and reads capitalised —
-    // "Ctrl+S", not "Ctrl+s". Anything longer already names itself ("Escape",
-    // "F5") and keeps the rest of its casing, because uppercasing the whole
-    // thing would give "ESCAPE".
     return Strings::capitalize(key);
 }
 } // namespace
 
 MenuEntryKind classifyMenuEntry(const MenuItem& item)
 {
-    // Separator first, because an item carrying both flags has to resolve one
-    // way and only one — which walk asked first is exactly what used to differ.
     if (item.isSeparator)
         return MenuEntryKind::Separator;
 
@@ -156,13 +148,8 @@ std::string acceleratorText(const KeyEquivalent& shortcut)
     if (key.empty())
         return {};
 
-    // Ctrl, Alt, Shift — the order Windows itself prints, so the column reads
-    // the same as every other application's.
     auto text = std::string {};
 
-    // Both spellings collapse to one "Ctrl+". A chord that set control *and*
-    // command would otherwise print "Ctrl+Ctrl+S", and the two mean the same
-    // thing here — the primary accelerator modifier.
     if (shortcut.modifiers.control || shortcut.modifiers.command)
         text += "Ctrl+";
 

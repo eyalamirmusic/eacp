@@ -15,9 +15,8 @@ namespace eacp::Graphics
 {
 namespace
 {
-// One GameInput's end of the process-wide feed. `keysDelivering` and
-// `mouseDelivering` are set on the handler queue when GameController first
-// hands this GameInput an event, and read on the main thread.
+// `keysDelivering` and `mouseDelivering` are set on the handler queue and read
+// on the main thread.
 struct GameInputSink
 {
     GameInputQueue* queue = nullptr;
@@ -31,7 +30,6 @@ struct GameInputSink
 
 using Sink = std::shared_ptr<GameInputSink>;
 
-// A controller as the hub hands it to every sink.
 struct ConnectedPad
 {
     int id = 0;
@@ -45,11 +43,8 @@ void pushWholeGamepadState(GameInputQueue& queue,
                            GCExtendedGamepad* pad,
                            double timestampSeconds);
 
-// What the handler blocks capture, by shared_ptr, so it outlives every block
-// GameController still holds. `sinks` and `pads` are touched only on the
-// handler queue, so a handler running after the last sink left sees none and
-// pushes nothing; `ownerAlive` is the main thread's, for the connection
-// notifications.
+// `sinks` and `pads` are touched only on the handler queue; `ownerAlive` only
+// on the main thread.
 struct HubShared
 {
     std::vector<Sink> sinks;
@@ -64,10 +59,6 @@ struct HubShared
                 function(*sink);
     }
 
-    // GameController reports a change only, and the sink's queue released
-    // everything while it was not accepting, so on accepting again every pad's
-    // whole state is pushed: a stick or button held across the gap counts
-    // without waiting for it to move.
     bool resumeIfAccepting(GameInputSink& sink, double timestampSeconds)
     {
         const auto accepting = sink.accepting();
@@ -113,11 +104,7 @@ dispatch_queue_t makeHandlerQueue()
     return dispatch_queue_create("com.eacp.gameinput", attributes);
 }
 
-// Run on the first key GameController hands a sink: keys the window fed in
-// before it took over are set to what GameController says is held, so none is
-// left down without a release to come, or pressed a second time. The key
-// whose event triggered this is skipped: that event is pushed next and is
-// authoritative, where its button may not reflect it yet.
+// On the first key GameController hands a sink, before that key's event.
 void reconcileHeldKeys(GameInputQueue& queue,
                        GCKeyboardInput* input,
                        uint16_t triggeringKey,
@@ -264,8 +251,6 @@ void pushButtonState(GameInputQueue& queue,
         id, button, input != nil && input.isPressed, timestampSeconds);
 }
 
-// The whole of a gamepad on every change: the queue drops what did not
-// change, and one handler for the profile cannot miss an element.
 void pushWholeGamepadState(GameInputQueue& queue,
                            int id,
                            GCExtendedGamepad* pad,
@@ -322,10 +307,7 @@ GCExtendedGamepadValueChangedHandler makeGamepadHandler(const SharedState& state
     return [[handler copy] autorelease];
 }
 
-// GCKeyboard.coalescedKeyboard and every GCMouse are process-wide, each with
-// one set of handlers and one handler queue, so the handlers are installed
-// once, by the first GameInput, and fan out to every GameInput's sink. The
-// last one to leave takes them down. Main thread only, but for `shared`.
+// Main thread only, but for `shared`.
 class GameControllerHub
 {
 public:
@@ -349,8 +331,6 @@ public:
 
     bool hasMice() const { return mice.count > 0; }
 
-    // The full state of every pad is pushed to the sink once the handler
-    // queue gets to it, if it is still accepting then.
     void resumed(const Sink& sink)
     {
         auto state = shared;
@@ -440,8 +420,8 @@ private:
         ++users;
     }
 
-    // Once this returns no handler is pushing into the sink's queue. True when
-    // it was the last.
+    // No handler pushes into the sink's queue after this returns. True when it
+    // was the last sink.
     bool remove(const Sink& sink)
     {
         auto state = shared;
@@ -568,8 +548,6 @@ private:
                         { sink.mouseDelivering.store(false); });
     }
 
-    // Extended gamepads only: a micro gamepad (the Siri Remote) has too few
-    // controls to stand in for one.
     void attachController(GCController* controller)
     {
         if (controller == nil || controller.extendedGamepad == nil
@@ -645,7 +623,6 @@ private:
         dispatch_async(handlerQueue, disconnection);
     }
 
-    // The lowest of the four lights no attached controller shows, else -1.
     int freePlayerIndex() const
     {
         constexpr auto lights = 4;
