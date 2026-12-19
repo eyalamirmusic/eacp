@@ -6,6 +6,8 @@
 #include <coroutine>
 #include <exception>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <type_traits>
 
 namespace eacp::Threads
@@ -18,6 +20,22 @@ struct AsyncError : std::runtime_error
 
 namespace detail
 {
+inline std::string describeCaughtException(std::string_view whenNotStandard)
+{
+    try
+    {
+        throw;
+    }
+    catch (const std::exception& e)
+    {
+        return e.what();
+    }
+    catch (...)
+    {
+        return std::string {whenNotStandard};
+    }
+}
+
 template <typename T>
 struct AsyncValue
 {
@@ -225,18 +243,8 @@ public:
 
         void unhandled_exception()
         {
-            try
-            {
-                std::rethrow_exception(std::current_exception());
-            }
-            catch (const std::exception& e)
-            {
-                this->promise.reject(e.what());
-            }
-            catch (...)
-            {
-                this->promise.reject("Unknown exception in Async coroutine");
-            }
+            this->promise.reject(detail::describeCaughtException(
+                "Unknown exception in Async coroutine"));
         }
     };
 

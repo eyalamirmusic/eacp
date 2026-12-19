@@ -441,6 +441,22 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   (the web) every pool has zero threads: its queue runs on the main thread one
   task per loop turn, the first submit after a pass adding the same stop, and
   the waits run it inline (`Tests/Core/ThreadlessTests-Web.cpp`)
+- `launchAsync(work, where)` (`Threads/LaunchAsync.h`): `std::async` with an
+  `Async` in place of the `std::future`. The result type is deduced from the
+  callable, which is moved into a shared job so move-only work fits the
+  copyable `Callback` that `launch` and `PoolTask` take, and is called once as
+  an rvalue and destroyed on the thread that ran it. `where` is a
+  `ThreadOptions` (a new `launch` thread, settled through `callAsync`), a
+  `ThreadPool&` or a `TaskGroup&` (a `PoolTask` whose `onMainThread` settles
+  it and whose `onCancelled` rejects it). A throw is caught on the worker and
+  becomes the rejection's message, so the pool never sees it. Whatever drops
+  the pool's main-thread callback (a destroyed `TaskGroup`, `stop()`) leaves
+  the `Async` pending, which is how an owner keeps continuations that capture
+  it from running after it is gone. A pool or group that refuses the submit
+  (stopping, or being destroyed) rejects it instead, at once on the main
+  thread and through `callAsync` from any other. On the web the work runs on
+  the main loop, as `launch` and a zero-thread pool do. `Processes::runAsync`
+  is built on it. `Tests/Core/LaunchAsyncTests.cpp` (10 `LaunchAsync/` cases)
 - `DisplayLink`: CADisplayLink-backed V-sync synchronized callbacks
 - `FramePacer` (`Graphics/Helpers/FramePacer.h`): the frame-rate divider
   behind `DisplayLink::setMaxFps`, `ComponentHost::setAnimationMaxFps` and

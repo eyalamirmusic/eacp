@@ -44,6 +44,7 @@ target_sources(eacp-core PRIVATE
         Sensors/Motion.cpp
         Threads/Async.cpp
         Threads/EventLoop.cpp
+        Threads/LaunchAsync.cpp
         Threads/Mutex.cpp
         Threads/TaskSemaphore.cpp
         Threads/Thread.cpp
