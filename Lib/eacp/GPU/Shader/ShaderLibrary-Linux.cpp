@@ -9,8 +9,6 @@
 
 #include <cstring>
 
-// The entry names ShaderSource carries are ignored: the entry point is main.
-
 namespace eacp::GPU
 {
 namespace
@@ -32,7 +30,6 @@ VkShaderModule makeShaderModule(VkDevice device, const Vector<std::uint32_t>& wo
     return module;
 }
 
-// Copied rather than pointed at: an embedded array has no 4-byte alignment.
 Vector<std::uint32_t> spirvWordsFrom(const ResEmbed::DataView& bytes)
 {
     auto words = Vector<std::uint32_t>((int) (bytes.size() / sizeof(std::uint32_t)));
@@ -40,8 +37,6 @@ Vector<std::uint32_t> spirvWordsFrom(const ResEmbed::DataView& bytes)
     return words;
 }
 
-// The five-word header with SPIR-V's magic number first, in a whole number of
-// words. vkCreateShaderModule is allowed to take anything else on trust.
 bool isSpirvModule(const ResEmbed::DataView& bytes)
 {
     constexpr auto magic = std::uint32_t {0x07230203};
@@ -83,17 +78,12 @@ bool tracesRays(const ShaderSource& source)
     return source.usesRayQueries || Spirv::declaresRayQueries(source.source);
 }
 
-// The device's target, or for a source that traces the lowest at or above
-// SPIR-V 1.4, which on a device with ray queries is the device's own.
 Spirv::Target spirvTargetFor(const ShaderSource& source)
 {
     const auto target = getVulkanShared().getSpirvTarget();
     return tracesRays(source) ? Spirv::targetForRayQueries(target) : target;
 }
 
-// The storage-buffer slots whose binding a module declares an acceleration
-// structure at: a kernel's slots sit at vulkanComputeBufferBinding, a render
-// stage's at vulkanBufferBinding.
 std::uint32_t accelerationStructureSlotsOf(const Vector<std::uint32_t>& words,
                                            Spirv::Stage stage)
 {
@@ -128,9 +118,6 @@ struct ShaderLibrary::Native
             return;
         }
 
-        // An empty source is a build something declined to make, and whatever
-        // declined it has already said why - see ComputeProgram::prepare. There
-        // is nothing here to compile and nothing for glslang to log.
         if (source.source.empty())
         {
             messages.add(CompilationMessageType::Error,
@@ -138,7 +125,6 @@ struct ShaderLibrary::Native
             return;
         }
 
-        // A module with a ray query is one this device cannot take at all.
         if (tracesRays(source) && !getVulkanShared().supportsRayQueries())
         {
             messages.add(CompilationMessageType::Error,
@@ -164,7 +150,6 @@ struct ShaderLibrary::Native
             return;
         }
 
-        // Two compiles of one source, guarded by EACP_VERTEX and EACP_FRAGMENT.
         compileStage(Spirv::Stage::Vertex,
                      source.source,
                      program.vertex,
@@ -179,7 +164,6 @@ struct ShaderLibrary::Native
                          messages);
     }
 
-    // Deferred, a pipeline holding no reference to the module it was built from.
     ~Native() { releaseModules(); }
 
     void releaseModules()
@@ -200,9 +184,6 @@ struct ShaderLibrary::Native
         program = {};
     }
 
-    // At once rather than deferred: no pipeline has seen these yet, and the
-    // retired list is the owning thread's, while a library may be built on a
-    // worker (ShaderWarmUp).
     void destroyUnusedModules()
     {
         for (auto module: {program.vertex, program.fragment, program.compute})
@@ -230,9 +211,6 @@ struct ShaderLibrary::Native
         return stages;
     }
 
-    // Loads every stage's precompiled SPIR-V, for the target this device was
-    // given, when all of them are there, and says whether they loaded; when
-    // not, the source is compiled instead.
     bool loadPrecompiled(const ShaderSource& source)
     {
         const auto key = Precompiled::keyFor(source);
@@ -321,8 +299,6 @@ struct ShaderLibrary::Native
         if (module == VK_NULL_HANDLE)
             return false;
 
-        // The module rather than the graph: the layout has to describe the
-        // SPIR-V the driver is given.
         program.textures.merge(spirvTextureBindings(words, textureBindingBase));
         program.accelerationStructureSlots |=
             accelerationStructureSlotsOf(words, stage);

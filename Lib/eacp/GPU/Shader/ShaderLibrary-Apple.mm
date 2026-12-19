@@ -58,9 +58,6 @@ struct ShaderLibrary::Native
             return;
         }
 
-        // An empty source is a build something declined to make, and whatever
-        // declined it has already said why - see ComputeProgram::prepare. There
-        // is nothing here to compile and nothing to log.
         if (source.source.empty())
         {
             messages.add(CompilationMessageType::Error,
@@ -97,8 +94,6 @@ struct ShaderLibrary::Native
                          "the Metal compiler built no library and said nothing");
     }
 
-    // Loads the precompiled library when there is one, and says whether it
-    // did; when not, the source is compiled instead.
     bool loadPrecompiled(id<MTLDevice> metalDevice,
                          const ShaderSource& source,
                          const std::string& name)

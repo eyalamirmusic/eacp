@@ -78,10 +78,6 @@ CacheKey cacheKeyFor(const ShaderSource& source)
     return hash.finish();
 }
 
-// A library that will load its blob compiles nothing, so it must not make the
-// locator run, which on a machine that has never fetched the release is a
-// download. One with pipeline constants still compiles each set but the
-// default from source.
 void loadDxcOnTheOwningThread(const ShaderSource& source)
 {
     if (source.backend != ShaderBackend::DirectX || !Dxc::isEnabled())
@@ -107,8 +103,6 @@ struct ShaderLibraryCache::State
                && entry.backendGeneration == backendGeneration;
     }
 
-    // The library leaves the entry here, under the lock, so a worker still
-    // holding the entry can never be the one that releases it.
     static void evict(CacheEntry& entry, Vector<LibraryPointer>& evicted)
     {
         auto taken = LibraryPointer {};

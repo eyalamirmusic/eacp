@@ -61,8 +61,7 @@ CompilationMessage compileLogMessageOf(const CompileLog& log,
     return message;
 }
 
-// "file:12:5" or "file:12", read from the right so a Windows drive letter's
-// colon is part of the file.
+// "file:12:5" or "file:12".
 void readClangLocation(std::string_view location, CompilationMessage& message)
 {
     auto last = location.rfind(':');
@@ -91,8 +90,6 @@ void readClangLocation(std::string_view location, CompilationMessage& message)
     message.line = *lastNumber;
 }
 
-// The severity marker nearest the start, so a message quoting another
-// severity's word is not cut at it.
 std::optional<CompilationMessage> parseClangLine(const CompileLog& log,
                                                  std::string_view line)
 {
@@ -129,8 +126,7 @@ std::optional<CompilationMessage> parseClangLine(const CompileLog& log,
     return message;
 }
 
-// glslang's "0:12: " or "0:12:5: " after the prefix: a string number, then
-// the line and, when asked for, the column.
+// "0:12: " or "0:12:5: " after the prefix.
 std::string_view readGlslangLocation(std::string_view text,
                                      CompilationMessage& message)
 {
