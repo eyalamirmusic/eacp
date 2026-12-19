@@ -1,13 +1,15 @@
-# Configures Fixture/ for iOS with the Xcode generator once per scenario and
-# checks the DEVELOPMENT_TEAM every build configuration in the generated
-# project carries. eacp's own team is only a default: whatever the project
-# names - on the command line, as a normal variable or a cache entry, before
-# or after eacp's setup runs, empty included - is what Xcode signs with.
+# Configures Fixture/ for iOS with the Xcode generator for the scenario
+# SCENARIO names (one of the check() calls below, each a ctest entry of its
+# own) and checks the DEVELOPMENT_TEAM every build configuration in the
+# generated project carries. eacp's own team is only a default: whatever the
+# project names - on the command line, as a normal variable or a cache entry,
+# before or after eacp's setup runs, empty included - is what Xcode signs with.
 #
 #   cmake -DEACP_CMAKE_DIR=<eacp>/CMake -DFIXTURE_DIR=<this dir>/Fixture
-#         -DWORK_DIR=<scratch dir> -P CheckDevelopmentTeam.cmake
+#         -DWORK_DIR=<scratch dir> -DSCENARIO=<name>
+#         -P CheckDevelopmentTeam.cmake
 
-foreach (var EACP_CMAKE_DIR FIXTURE_DIR WORK_DIR)
+foreach (var EACP_CMAKE_DIR FIXTURE_DIR WORK_DIR SCENARIO)
     if (NOT ${var})
         message(FATAL_ERROR "${var} is required")
     endif ()
@@ -15,9 +17,17 @@ endforeach ()
 
 set(eacp_team "LK9GL8NWU4")
 set(failures 0)
+set(checked FALSE)
 
-# check(<name> <expected team, or EMPTY> [configure args...])
+# check(<name> <expected team, or EMPTY> [configure args...]), run only when
+# <name> is the SCENARIO.
 function(check name expected)
+    if (NOT name STREQUAL SCENARIO)
+        return()
+    endif ()
+
+    set(checked TRUE PARENT_SCOPE)
+
     if (expected STREQUAL "EMPTY")
         set(expected "\"\"")
     endif ()
@@ -80,6 +90,10 @@ check(NormalAfter DDDDDDDDDD -DFIXTURE_NORMAL_AFTER=DDDDDDDDDD)
 check(CacheAfter EEEEEEEEEE -DFIXTURE_CACHE_AFTER=EEEEEEEEEE)
 check(CacheAfterSetupInSubdir FFFFFFFFFF
         -DFIXTURE_SETUP_IN_SUBDIR=ON -DFIXTURE_CACHE_AFTER=FFFFFFFFFF)
+
+if (NOT checked)
+    message(FATAL_ERROR "No development team scenario named '${SCENARIO}'")
+endif ()
 
 if (failures GREATER 0)
     message(FATAL_ERROR "${failures} development team scenario(s) failed")

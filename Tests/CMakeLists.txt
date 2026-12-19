@@ -34,6 +34,46 @@ function(eacp_embed_test_shaders target)
             TU_COUNT 8)
 endfunction()
 
+# Labels a NanoTest suite's ctest entries `nightly`, which CI runs only on its
+# nightly schedule: the named GROUPS, or every entry when none is named. Call
+# after the suite's nano_add_executable, in the same directory. On the web the
+# entries eacp_web_discover_tests registers per group or case are labelled
+# instead (Web/DiscoverTests.cmake); other cross builds register none.
+function(eacp_nightly_tests target)
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "GROUPS")
+
+    if (EMSCRIPTEN)
+        if (NOT ARG_GROUPS)
+            set(ARG_GROUPS "*")
+        endif ()
+
+        set_target_properties(${target} PROPERTIES
+                EACP_WEB_NIGHTLY_GROUPS "${ARG_GROUPS}")
+        return()
+    endif ()
+
+    if (CMAKE_CROSSCOMPILING)
+        return()
+    endif ()
+
+    set(nightly_file "${CMAKE_CURRENT_BINARY_DIR}/${target}Nightly.cmake")
+
+    if (ARG_GROUPS)
+        string(JOIN "\" \"" groups ${ARG_GROUPS})
+        file(WRITE "${nightly_file}"
+                "foreach (name IN ITEMS \"${groups}\")\n"
+                "    if (name IN_LIST ${target}_TESTS)\n"
+                "        set_tests_properties(\"\${name}\" PROPERTIES LABELS nightly)\n"
+                "    endif ()\n"
+                "endforeach ()\n")
+    else ()
+        file(WRITE "${nightly_file}"
+                "set_tests_properties(\${${target}_TESTS} PROPERTIES LABELS nightly)\n")
+    endif ()
+
+    set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${nightly_file}")
+endfunction()
+
 add_subdirectory(Core)
 
 if (APPLE)
@@ -160,10 +200,17 @@ if (EMSCRIPTEN)
     # picked when it is a demo (eacp_demo_launch, Apps/Gallery/Gallery.cmake),
     # else its own executable, or nothing when neither was built. Apps is
     # configured before Tests, so every demo is known here. ARGUMENTS follow
-    # the ones that pick the demo.
+    # the ones that pick the demo. NAME replaces the example's own as the
+    # entries' name, for a second run of it with other ARGUMENTS; NIGHTLY
+    # labels them `nightly`.
     function(eacp_web_add_example_tests example)
-        cmake_parse_arguments(PARSE_ARGV 1 EXAMPLE "" "COMPANION;RUN_FOR"
-                "ARGUMENTS")
+        cmake_parse_arguments(PARSE_ARGV 1 EXAMPLE "NIGHTLY"
+                "NAME;COMPANION;RUN_FOR" "ARGUMENTS")
+
+        if (NOT EXAMPLE_NAME)
+            set(EXAMPLE_NAME ${example})
+        endif ()
+
         set(target "")
         set(arguments "")
 
@@ -179,7 +226,7 @@ if (EMSCRIPTEN)
             return()
         endif ()
 
-        set(options NAME ${example})
+        set(options NAME ${EXAMPLE_NAME})
         list(APPEND arguments ${EXAMPLE_ARGUMENTS})
 
         if (arguments)
@@ -195,6 +242,14 @@ if (EMSCRIPTEN)
         endif ()
 
         eacp_web_add_app_tests(${target} ${options})
+
+        if (EXAMPLE_NIGHTLY)
+            foreach (name ${EXAMPLE_NAME} ${EXAMPLE_NAME}Headless)
+                if (TEST ${name})
+                    set_tests_properties(${name} PROPERTIES LABELS nightly)
+                endif ()
+            endforeach ()
+        endif ()
     endfunction()
 
     # The example apps and the quit harnesses, built without JSPI as an app
@@ -210,11 +265,19 @@ if (EMSCRIPTEN)
     # CpuCompute's threaded row stands down without threads. PathBench, a
     # benchmark taking half a minute on an M4 Max, is left out.
     foreach (example HelloLoop QuitWithTimerHarness QuitWithFetchHarness
-            NoPumpWaitHarness Console ZipDemo WebWindowHarness WebPageCanvasHarness
-            Compute
-            AsyncCompute CpuCompute)
+            NoPumpWaitHarness ZipDemo WebWindowHarness WebPageCanvasHarness
+            Compute CpuCompute)
         eacp_web_add_example_tests(${example})
     endforeach ()
+
+    # Console's four ticks a second apart, twenty a second here. AsyncCompute
+    # at its own size - eight million elements, forty million iterations of
+    # CPU work beside each dispatch - takes up to 9 s on SwiftShader, so each
+    # push runs it small and the nightly run at that size as AsyncComputeFull.
+    eacp_web_add_example_tests(Console ARGUMENTS --ticks-per-second 20)
+    eacp_web_add_example_tests(AsyncCompute
+            ARGUMENTS --elements 65536 --cpu-iterations 1000000)
+    eacp_web_add_example_tests(AsyncCompute NAME AsyncComputeFull NIGHTLY)
 
     # The app data directory, kept in IndexedDB across a reload of the page.
     eacp_web_add_example_tests(PersistentStorageHarness)
@@ -243,30 +306,37 @@ if (EMSCRIPTEN)
             set_tests_properties(${name} PROPERTIES
                     FAIL_REGULAR_EXPRESSION "Aborted;aborted:;Assertion failed;FAIL"
                     TIMEOUT 60)
+
+            if (mode STREQUAL "headless")
+                eacp_web_require_shared_chrome(${name} WebThreadsHarness)
+            endif ()
         endforeach ()
     endif ()
 
     # A WEB_THREADS demo's threaded twin, run as its Gallery copy is below.
     if (TARGET ParallelFractalThreads)
-        eacp_web_add_app_tests(ParallelFractalThreads RUN_FOR 3)
+        eacp_web_add_app_tests(ParallelFractalThreads RUN_FOR 1)
     endif ()
 
     # Every windowed demo of the web's Gallery, in headless Chrome alone: run
-    # for three seconds, it must report no error and present a frame of more
-    # than one colour (eacp_web_add_app_tests RUN_FOR). A demo added to the
+    # for a second, it must report no error and present a frame of more than
+    # one colour (eacp_web_add_app_tests RUN_FOR). A demo added to the
     # gallery is tested here with no line of its own. ShaderWarmUp compiles
-    # and raymarches four shapes a scene rather than 24: on the runner's
-    # SwiftShader the default took 35 s to over a minute.
+    # and raymarches one shape a scene rather than 24: on the runner's
+    # SwiftShader the default took 35 s to over a minute, and four took 3-8 s;
+    # the nightly run has four as ShaderWarmUpFullHeadless.
     get_property(windowed_demos GLOBAL PROPERTY EACP_GALLERY_Gallery_DEMOS)
 
     foreach (demo IN LISTS windowed_demos)
         set(demo_arguments "")
 
         if (demo STREQUAL "ShaderWarmUp")
-            set(demo_arguments ARGUMENTS --complexity 4)
+            set(demo_arguments ARGUMENTS --complexity 1)
+            eacp_web_add_example_tests(${demo} NAME ShaderWarmUpFull NIGHTLY
+                    RUN_FOR 1 ARGUMENTS --complexity 4)
         endif ()
 
-        eacp_web_add_example_tests(${demo} RUN_FOR 3 ${demo_arguments})
+        eacp_web_add_example_tests(${demo} RUN_FOR 1 ${demo_arguments})
     endforeach ()
 
     # The network examples: HelloNetwork, and the others, which block in main()
@@ -299,6 +369,10 @@ if (EMSCRIPTEN)
                     PASS_REGULAR_EXPRESSION
                     "Aborted\\(uncaught exception: std::runtime_error: ThrowFromMainHarness threw on purpose\\)"
                     TIMEOUT 20)
+
+            if (mode STREQUAL "headless")
+                eacp_web_require_shared_chrome(${name} ThrowFromMainHarness)
+            endif ()
         endforeach ()
     endif ()
 endif ()

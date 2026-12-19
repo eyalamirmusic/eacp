@@ -60,6 +60,18 @@ InjectedFaults& injectedFaults()
     static auto faults = InjectedFaults {};
     return faults;
 }
+
+struct RetryDelays
+{
+    std::chrono::milliseconds first {500};
+    std::chrono::milliseconds longest {30000};
+};
+
+RetryDelays& retryDelays()
+{
+    static auto delays = RetryDelays {};
+    return delays;
+}
 } // namespace
 
 namespace Detail
@@ -78,6 +90,12 @@ HRESULT takeInjectedDeviceFault(DeviceFault point)
 
     --fault.remaining;
     return fault.hr;
+}
+
+void setDeviceRecoveryRetryDelays(Time::MS first, Time::MS longest)
+{
+    retryDelays() = {std::chrono::milliseconds {first.count},
+                     std::chrono::milliseconds {longest.count}};
 }
 } // namespace Detail
 
@@ -366,11 +384,12 @@ private:
                  "retrying, from every {} ms up to every {} s.",
                  what,
                  static_cast<unsigned long>(hr),
-                 firstRetryDelay.count(),
-                 maxRetryDelay.count() / 1000);
+                 retryDelays().first.count(),
+                 retryDelays().longest.count() / 1000);
 
-        retryDelay = recoveryFailing ? std::min(retryDelay * 2, maxRetryDelay)
-                                     : firstRetryDelay;
+        retryDelay = recoveryFailing
+                         ? std::min(retryDelay * 2, retryDelays().longest)
+                         : retryDelays().first;
         recoveryFailing = true;
 
         if (!d2dFactory)
@@ -426,15 +445,12 @@ private:
 
     using Clock = std::chrono::steady_clock;
 
-    static constexpr auto firstRetryDelay = std::chrono::milliseconds {500};
-    static constexpr auto maxRetryDelay = std::chrono::milliseconds {30000};
-
     bool initialized = false;
     uint64_t generation = 1;
 
     bool compositionWanted = false;
     bool recoveryFailing = false;
-    std::chrono::milliseconds retryDelay = firstRetryDelay;
+    std::chrono::milliseconds retryDelay = retryDelays().first;
     std::optional<Clock::time_point> retryDue;
     static inline uint64_t retryToken = 0;
 

@@ -313,6 +313,14 @@ eacp_enable_glsl_compile_checks(GPUTests)
 # through Common.h's shaderTwins.
 eacp_embed_test_shaders(GPUTests)
 
+# The full-size twins of groups every push runs small: thousands of rays
+# through a crowded scene, the retries that tell a device which never
+# overlaps two submissions from an update that waits for both, the f16
+# built-ins and matrix shapes past one of each width, and the blocked product
+# at a Whisper encoder's width.
+eacp_nightly_tests(GPUTests GROUPS RayQueryPathFull CommandBufferWaitOverlap
+        Float16DeviceFull SimdMatrixFull)
+
 if (WIN32)
     target_link_libraries(GPUTests PRIVATE eacp-gpu-dxc eacp-shader-compiler)
     eacp_enable_test_dxil(GPUTests)

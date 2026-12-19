@@ -1,6 +1,9 @@
 #include "Buffers.h"
 #include "CommandBufferCommon.h"
 
+#include <eacp/Core/Utils/Time.h>
+
+#include <algorithm>
 #include <optional>
 #include <string>
 
@@ -31,9 +34,12 @@ constexpr auto elementCount = 1 << 12;
 constexpr auto stepCount = 8;
 
 // Slow enough to still be running while another command buffer is waited on,
-// and no larger than it has to be for that.
-constexpr auto slowElements = 1 << 20;
+// and no larger than it has to be for that: sized from how long a small
+// dispatch takes, so a software device runs a sliver of a GPU's share.
 constexpr auto slowIterations = 512;
+constexpr auto calibrationElements = 1 << 14;
+constexpr auto mostSlowElements = 1 << 20;
+constexpr auto slowDispatchMilliseconds = 50.0;
 
 // Step k adds one to what step k-1 left, so the chain is a dependency across
 // command buffers and a slot read from the wrong submission is off by a whole
@@ -79,12 +85,51 @@ struct SlowKernel final : ComputeProgram
     EACP_SHADER(output)
 };
 
+void dispatchSlowKernel(CommandBuffer& commands, SlowKernel& kernel, int elements)
+{
+    auto pass = commands.beginCompute();
+    pass.dispatch(kernel, elements);
+}
+
+int measureSlowElements()
+{
+    auto& device = Device::shared();
+    auto output = outputBuffer<float>(calibrationElements);
+
+    auto kernel = SlowKernel {};
+    kernel.output = output;
+    kernel.prepare();
+
+    const auto milliseconds = Time::millisecondsPerRun(
+        1,
+        2,
+        [&]
+        {
+            auto commands = device.makeCommandBuffer();
+            dispatchSlowKernel(commands, kernel, calibrationElements);
+            commands.submit();
+            commands.wait();
+        });
+
+    const auto scaled = calibrationElements * slowDispatchMilliseconds
+                        / std::max(milliseconds, 0.001);
+    const auto clamped =
+        std::clamp(scaled, (double) calibrationElements, (double) mostSlowElements);
+
+    return (int) clamped & ~63;
+}
+
+int slowElements()
+{
+    static const auto elements = measureSlowElements();
+    return elements;
+}
+
 // The other half of every case here: work handed to the same queue and left
 // running, so a wait that is not scoped to one command buffer waits for this.
 void dispatchSlowWork(CommandBuffer& commands, SlowKernel& kernel)
 {
-    auto pass = commands.beginCompute();
-    pass.dispatch(kernel, slowElements);
+    dispatchSlowKernel(commands, kernel, slowElements());
 }
 } // namespace
 
@@ -137,7 +182,7 @@ auto tScopedReadSeesTheKernelsWrite =
         return;
 
     auto output = outputBuffer<float>(elementCount);
-    auto slowOutput = outputBuffer<float>(slowElements);
+    auto slowOutput = outputBuffer<float>(slowElements());
 
     auto kernel = HalfRampKernel {};
     kernel.output = output;
@@ -281,7 +326,7 @@ auto tFirstIsReadableWhileSecondRuns =
         return;
 
     auto output = outputBuffer<float>(elementCount);
-    auto slowOutput = outputBuffer<float>(slowElements);
+    auto slowOutput = outputBuffer<float>(slowElements());
 
     auto kernel = HalfRampKernel {};
     kernel.output = output;
@@ -377,7 +422,7 @@ auto tHostUpdateWinsOverAnInFlightKernel =
     constexpr auto markerCount = 1 << 10;
     constexpr auto marker = 4242.0f;
 
-    auto output = outputBuffer<float>(slowElements);
+    auto output = outputBuffer<float>(slowElements());
 
     auto slow = SlowKernel {};
     slow.output = output;
@@ -415,35 +460,26 @@ auto tHostUpdateWinsOverAnInFlightKernel =
 // from reporting the first completion late - for as long as the trailing work
 // takes. So an attempt that finds it finished proves nothing either way and is
 // run again; an update that waited for the queue finds it finished every time.
-auto tScopedUpdateWaitsForOneBufferOnly =
-    test("CommandBufferWait/aScopedUpdateWaitsForOneBufferOnly") = []
+//
+// Every push makes one cheap attempt, which checks the markers and the scope
+// when it sees the overlap; the attempts that make a missing overlap a
+// failure run nightly, as CommandBufferWaitOverlap.
+namespace
 {
-    auto& device = Device::shared();
+struct ScopedUpdateProbes
+{
+    static constexpr auto markerCount = 1 << 10;
+    static constexpr auto marker = 777.0f;
 
-    if (!device.isValid())
-        return;
+    ScopedUpdateProbes()
+    {
+        slow.output = output;
+        slow.prepare();
+        trailingSlow.output = trailingOutput;
+        trailingSlow.prepare();
+    }
 
-    constexpr auto markerCount = 1 << 10;
-    constexpr auto marker = 777.0f;
-    constexpr auto trailingPasses = 4;
-    constexpr auto maxAttempts = 16;
-    constexpr auto routineOverlaps = 6;
-    constexpr auto attemptsToSeeAnyOverlap = 4;
-
-    auto output = outputBuffer<float>(slowElements);
-    auto trailingOutput = outputBuffer<float>(slowElements);
-
-    auto slow = SlowKernel {};
-    slow.output = output;
-    slow.prepare();
-
-    auto trailingSlow = SlowKernel {};
-    trailingSlow.output = trailingOutput;
-    trailingSlow.prepare();
-
-    auto markers = filled(markerCount, marker);
-
-    const auto updateFoundTrailingStillRunning = [&]
+    bool updateFoundTrailingStillRunning(int trailingPasses)
     {
         auto commands = device.makeCommandBuffer();
         dispatchSlowWork(commands, slow);
@@ -473,12 +509,12 @@ auto tScopedUpdateWaitsForOneBufferOnly =
         trailing.wait();
 
         return trailingWasRunning;
-    };
+    }
 
     // The same pair with a plain wait(), which needs nothing of update(): a
     // device that never reports the first done while the second still runs
     // (Honeykrisp signals them together) leaves nothing here to tell apart.
-    const auto waitFoundTrailingStillRunning = [&]
+    bool waitFoundTrailingStillRunning(int trailingPasses)
     {
         auto commands = device.makeCommandBuffer();
         dispatchSlowWork(commands, slow);
@@ -496,7 +532,46 @@ auto tScopedUpdateWaitsForOneBufferOnly =
         trailing.wait();
 
         return trailingWasRunning;
-    };
+    }
+
+    Device& device = Device::shared();
+    Buffer output = outputBuffer<float>(slowElements());
+    Buffer trailingOutput = outputBuffer<float>(slowElements());
+    SlowKernel slow;
+    SlowKernel trailingSlow;
+    Vector<float> markers = filled(markerCount, marker);
+};
+} // namespace
+
+// One trailing pass rather than four: on a software device every pass is a
+// sizeable share of a second, and one still outlasts an update scoped right.
+auto tScopedUpdateWaitsForOneBufferOnly =
+    test("CommandBufferWait/aScopedUpdateWaitsForOneBufferOnly") = []
+{
+    if (!Device::shared().isValid())
+        return;
+
+    auto probes = ScopedUpdateProbes {};
+
+    if (!probes.updateFoundTrailingStillRunning(1))
+        LOG("CommandBufferWait/aScopedUpdateWaitsForOneBufferOnly: ",
+            probes.device.name(),
+            " finished the trailing buffer before the update returned; "
+            "CommandBufferWaitOverlap tells whether that is a failure");
+};
+
+auto tScopedUpdateOverlaps =
+    test("CommandBufferWaitOverlap/aScopedUpdateWaitsForOneBufferOnly") = []
+{
+    if (!Device::shared().isValid())
+        return;
+
+    constexpr auto trailingPasses = 4;
+    constexpr auto maxAttempts = 16;
+    constexpr auto routineOverlaps = 6;
+    constexpr auto attemptsToSeeAnyOverlap = 4;
+
+    auto probes = ScopedUpdateProbes {};
 
     // Interleaved, so both probes sample the same moments. A device that
     // signals them together only now and then (Honeykrisp with other processes
@@ -521,16 +596,16 @@ auto tScopedUpdateWaitsForOneBufferOnly =
 
     for (; worthAnotherAttempt(); ++attempt)
     {
-        overlapped = updateFoundTrailingStillRunning();
+        overlapped = probes.updateFoundTrailingStillRunning(trailingPasses);
 
-        if (!overlapped && waitFoundTrailingStillRunning())
+        if (!overlapped && probes.waitFoundTrailingStillRunning(trailingPasses))
             ++waitOverlaps;
     }
 
     if (!overlapped && waitOverlaps < routineOverlaps)
     {
-        LOG("CommandBufferWait/aScopedUpdateWaitsForOneBufferOnly: ",
-            device.name(),
+        LOG("CommandBufferWaitOverlap/aScopedUpdateWaitsForOneBufferOnly: ",
+            probes.device.name(),
             " reported a submission done while a later one ran ",
             waitOverlaps,
             " times in ",

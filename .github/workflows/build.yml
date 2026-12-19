@@ -5,21 +5,92 @@ on:
     branches: [main, develop]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * *'
 
 # A shader compiler's warning fails the lane: in the build-time shader tool and
 # as a ShaderCompilationError at run time (Lib/eacp/GPU/README.md).
+# Every ctest step leaves out the labels in NIGHTLY_SKIPPED_LABELS: the tests
+# labelled nightly (eacp_nightly_tests, Docs/Build.md) on pushes and pull
+# requests, nothing ('^$' matches no label) on the schedule and a manual run.
+# EACP_TEST_FULL_STRESS gives the repeated race tests their full size on the
+# schedule and a manual run (eacp::Testing::isFullStress, Docs/Build.md).
+# Every ctest step's report lists the entries over 2 s and 5 s in the job
+# summary; FAIL_SLOW_TESTS 'ON' fails the job on an entry over 5 s.
 env:
   EACP_SHADER_WARNINGS_AS_ERRORS: '1'
+  NIGHTLY_SKIPPED_LABELS: >-
+    ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    && '^$' || 'nightly' }}
+  EACP_TEST_FULL_STRESS: >-
+    ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    && '1' || '0' }}
+  FAIL_SLOW_TESTS: 'OFF'
 
-# A new push to a pull request cancels the run it supersedes. A push to develop
-# or main gets a group of its own, so none of those is ever cancelled or left
-# pending behind another.
+# A new push to a pull request, develop or main cancels the run it supersedes.
+# The nightly run has a group of its own, so it and a push to develop never
+# cancel each other.
 concurrency:
-  group: build-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: >-
+    build-${{ github.workflow }}-${{ github.event_name == 'schedule'
+    && 'nightly' || github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  # A change touching only documentation (any *.md, Docs/, LICENSE-type files)
+  # skips every build lane. Pull requests into main and pushes to main always
+  # build: main's ruleset requires the lanes' checks, and a skipped matrix job
+  # reports under its unexpanded name, which would leave them pending. The
+  # nightly schedule and a manual run always build too.
+  changes:
+    name: Detect code changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE_REF: ${{ github.base_ref }}
+          PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          list_files() {
+            case "$EVENT" in
+              pull_request)
+                [ "$BASE_REF" = main ] && return 1
+                gh api --paginate "repos/$REPO/pulls/$PR/files" \
+                  --jq '.[].filename' ;;
+              push)
+                [ "$REF" = refs/heads/main ] && return 1
+                [ -z "${BEFORE//0/}" ] && return 1
+                gh api "repos/$REPO/compare/$BEFORE...$AFTER" \
+                  --jq 'if (.files | length) >= 300 then error("truncated")
+                        else .files[].filename end' ;;
+              *) return 1 ;;
+            esac
+          }
+          code=true
+          if files=$(list_files) && [ -n "$files" ]; then
+            echo "$files"
+            if ! grep -qvE \
+              '(\.md$|^Docs/|(^|/)(LICENSE|COPYING|NOTICE)[^/]*$)' \
+              <<< "$files"; then
+              code=false
+            fi
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   build:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -282,7 +353,9 @@ jobs:
       # fails the lane in minutes rather than holding it for the job's limit.
       - name: Test
         if: ${{ !matrix.vulkan }}
-        run: ctest --test-dir build --output-on-failure -j 4 --timeout 300 -LE webview-x11
+        run: >
+          ctest --test-dir build --output-on-failure -j 4 --timeout 300
+          -LE 'webview-x11|${{ env.NIGHTLY_SKIPPED_LABELS }}' --output-junit ctest-test.xml
 
       # A test binary that crashes on macOS logs only its signal; the stack is
       # in the report ReportCrash writes, so a failed lane keeps those.
@@ -311,7 +384,8 @@ jobs:
           EACP_REQUIRE_DISPLAY: '1'
         run: >
           Scripts/with-weston ctest --test-dir build --output-on-failure -j 4 --timeout 300
-          -E '^(X11|EmbeddedView|NativeChildSurface)(/|$)' -LE webview-x11
+          -E '^(X11|EmbeddedView|NativeChildSurface)(/|$)'
+          -LE 'webview-x11|${{ env.NIGHTLY_SKIPPED_LABELS }}' --output-junit ctest-weston.xml
 
       # The same windows on the other window system: an Xvfb with no window
       # manager, which is the harshest X11 target there is, and the swapchain
@@ -325,6 +399,7 @@ jobs:
         run: >
           Scripts/with-xvfb ctest --test-dir build --output-on-failure -j 4 --timeout 300
           -R '^(X11|EmbeddedView|NativeChildSurface|Present)(/|$)'
+          -LE '${{ env.NIGHTLY_SKIPPED_LABELS }}' --output-junit ctest-xvfb.xml
 
       # The WebView on WebKitGTK: every WebViewTests group and the helper's own
       # WebViewGtk cases (the page embedded over XEmbed, its keys, its crash),
@@ -340,7 +415,8 @@ jobs:
           WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: '1'
         run: >
           Scripts/with-xvfb ctest --test-dir build --output-on-failure -j 4 --timeout 300
-          -L webview-x11 --no-tests=error
+          -L webview-x11 -LE '${{ env.NIGHTLY_SKIPPED_LABELS }}' --no-tests=error
+          --output-junit ctest-webview-xvfb.xml
 
       # The Vulkan 1.0 barrier, timestamp and submit calls a device without
       # VK_KHR_synchronization2 takes, on render passes: the combination a
@@ -364,6 +440,12 @@ jobs:
           EACP_VK_RENDER_PASSES: '1'
         run: Scripts/with-weston build/Tests/GPU/GPUTests
 
+      - name: Report slow tests
+        if: success() || failure()
+        run: >
+          cmake -DDIR=build -DFAIL_OVER_LIMIT=${{ env.FAIL_SLOW_TESTS }}
+          -P Scripts/SlowTests.cmake
+
   # The WebView module's other Linux backend, WPE WebKit 2.0 in process, kept
   # building beside the WebKitGTK one the matrix lanes run (the configure names
   # it with -DEACP_LINUX_WEBVIEW_BACKEND=wpe). Ubuntu packages no
@@ -379,6 +461,8 @@ jobs:
   # letting the module quietly drop out. WebKit's bubblewrap sandbox cannot
   # start in an unprivileged container, so it is turned off.
   build-linux-webview:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Linux WebView
     runs-on: ubuntu-latest
     container: debian:sid
@@ -474,7 +558,9 @@ jobs:
         run: cmake --build build
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure -j 4 --timeout 300
+        run: >
+          ctest --test-dir build --output-on-failure -j 4 --timeout 300
+          -LE '${{ env.NIGHTLY_SKIPPED_LABELS }}' --output-junit ctest-test.xml
 
       # The Linux Clang Vulkan lane's two display steps, with the same
       # filters: everything but the X11 suites under Weston, then the suites
@@ -486,6 +572,7 @@ jobs:
         run: >
           Scripts/with-weston ctest --test-dir build --output-on-failure -j 4 --timeout 300
           -E '^(X11|EmbeddedView|NativeChildSurface)(/|$)'
+          -LE '${{ env.NIGHTLY_SKIPPED_LABELS }}' --output-junit ctest-weston.xml
 
       - name: Test under Xvfb
         env:
@@ -494,8 +581,17 @@ jobs:
         run: >
           Scripts/with-xvfb ctest --test-dir build --output-on-failure -j 4 --timeout 300
           -R '^(X11|EmbeddedView|NativeChildSurface|Present|WebViewPresent)(/|$)'
+          -LE '${{ env.NIGHTLY_SKIPPED_LABELS }}' --output-junit ctest-xvfb.xml
+
+      - name: Report slow tests
+        if: success() || failure()
+        run: >
+          cmake -DDIR=build -DFAIL_OVER_LIMIT=${{ env.FAIL_SLOW_TESTS }}
+          -P Scripts/SlowTests.cmake
 
   build-ios:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: iOS Simulator
     runs-on: macos-latest
 
@@ -520,7 +616,9 @@ jobs:
       # CoreSimulator, and Configure went from under 2 minutes to 7-9.
       # simctl launch does not relay the app's exit code, so the step reads
       # NanoTest's summary line; a run that never exits hits the timeout.
+      # It runs on the nightly schedule and a manual run only.
       - name: Test Video in the simulator
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         timeout-minutes: 20
         run: |
           SIMULATOR_UDID=$(xcrun simctl list devices available --json | jq -r \
@@ -541,6 +639,8 @@ jobs:
   # are exercised; nothing runs it. RelWithDebInfo, like every lane;
   # Studio's Run builds its own Debug.
   build-android:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Android arm64-v8a
     runs-on: ubuntu-latest
     env:
@@ -581,6 +681,8 @@ jobs:
   # it. The runner has no GPU, so the headless Chrome entries run WebGPU on
   # Chrome's own SwiftShader adapter, which Launch.mjs turns on for Linux.
   build-web:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Web Emscripten
     runs-on: ubuntu-latest
     permissions:
@@ -658,9 +760,14 @@ jobs:
             ~/emsdk/upstream/emscripten/cache/ports
             ~/emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/libemdawnwebgpu-*
 
+      # Debug with its assertions, linked without DWARF (EACP_WEB_DWARF off):
+      # a Debug Gallery.js with it is 108 MB, which each of the 68 headless
+      # entries spent over a second loading; without it, 29 MB, function
+      # names kept for stack traces. A separate .wasm measured no faster.
       - name: Configure
         run: >
           cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Debug -DEACP_CI_BUILD=ON
+          -DEACP_WEB_DWARF=OFF
           -DCMAKE_TOOLCHAIN_FILE="$EMSDK/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake"
           -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
           -DCMAKE_CXX_SCAN_FOR_MODULES=OFF
@@ -704,3 +811,10 @@ jobs:
         run: >
           ctest --test-dir build --output-on-failure -j 4 --timeout 300
           -E '^(Formats|PackedHalf/(packHalf2RoundTripsEveryPattern|writeHalf2IsThePackedStore|writeHalf4IsTheWidePackedStore|packHalf2NarrowsAsItsBackendRounds)|Intrinsics/errorFunctionIsOddAboutZero)$'
+          -LE '${{ env.NIGHTLY_SKIPPED_LABELS }}' --output-junit ctest-test.xml
+
+      - name: Report slow tests
+        if: success() || failure()
+        run: >
+          cmake -DDIR=build -DFAIL_OVER_LIMIT=${{ env.FAIL_SLOW_TESTS }}
+          -P Scripts/SlowTests.cmake

@@ -711,7 +711,9 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   (`connectLimit`/`idleLimit`). curl: `CURLOPT_CONNECTTIMEOUT_MS`, idle checked
   in its progress callback (about once a second while nothing moves).
   WinHTTP: `WinHttpSetTimeouts` plus the watchdog, which also closes the handle
-  at the end of an idle gap; under an idle limit a large body is written in
+  at the end of an idle gap, and at the connect limit if the first connection
+  has not reached sending the request (WinHTTP's own connect timeout does not
+  end Windows' 2 s of retrying a refused connect); under an idle limit a large body is written in
   64 KiB slices with `WinHttpWriteData`, each one activity. NSURLSession: idle
   is `timeoutIntervalForRequest`; connect has no event, so a task with no
   response and no body byte sent by then is cancelled, and reported as a

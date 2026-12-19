@@ -1233,7 +1233,48 @@ is aborted or something calls into it after it exited (`Aborted`, `aborted:`,
 from Emscripten's `ASSERTIONS`, which a Debug build has; a Release web build
 prints none of them, so there the entries check little beyond the exit code
 and the timeout. The node entries are the point: the path real apps take
-is tested on a machine without Chrome. `Tests/CMakeLists.txt` registers these first:
+is tested on a machine without Chrome.
+
+The headless entries share one Chrome per ctest run rather than each start
+its own, which cost over a second an entry. `eacp_web_shared_chrome` adds a
+ctest fixture of two entries, `EacpWebChromeStart` and `EacpWebChromeStop`
+(`EacpWebChromeWebGPU…` for the entries that run with `--webgpu`), which
+every headless entry requires, so `ctest -R <name>Headless` brings it along.
+`Launch.mjs start-chrome` leaves a headless Chrome listening on a DevTools
+port and writes where to `EacpWebChrome[WebGPU]-<ctest pid>.json` in the
+build directory, its log beside it; an entry's `--shared-chrome <state.json>`
+then opens its page in the Chrome of the `ctest` that runs it (its parent process: two `ctest` runs in one build
+directory never share, or stop, each other's), in a browser context of its
+own (`Target.createBrowserContext`, its own storage and cache, gone when the
+entry ends or is killed), on its own server's port, in a window of its own
+that is never throttled for being in the background. With no state file,
+or no Chrome answering at it (`ctest` run from a subdirectory without the
+fixture, or the command run by hand), the entry starts a Chrome of its own as
+before, saying so when a state file named a Chrome it could not reach. Should
+the shared Chrome go away while an entry's app runs, the entry says so,
+prints the shared log, and runs the app again, once, in a Chrome of its own.
+`EacpWebChromeStop` leaves the run's log as `EacpWebChrome[WebGPU].log`, and
+`EacpWebChromeStart` stops the Chromes of runs killed before their stop
+entry. The shared Chrome runs without the GPU watchdog and without a limit
+on GPU process restarts: on a loaded machine the watchdog kills a GPU process
+that is only slow, and past the limit Chrome exits, either losing every
+page at once. A failed entry prints only the part of the shared log written
+while it ran, which at `-j` holds the other pages' lines too. Chrome's verbose GPU, Dawn
+and WebGPU logging is off unless `EACP_WEB_CHROME_VERBOSE=1` is set in the
+environment. An entry ends 100 ms after the app exits, so whatever calls
+into the exited runtime soon after is still caught.
+
+Most of what is left of an entry's time, past its `--run-for`, is loading
+the Gallery, and in a Debug build most of the Gallery is DWARF: 108 MB of
+`Gallery.js` against 29 MB linked with function names alone. The web CI
+lane configures `-DEACP_WEB_DWARF=OFF` for that (`Docs/Build.md`, "Web"),
+which keeps `ASSERTIONS` and the named stack traces; on the `linux` box a
+plain entry went from about 3 s to about 1.5 s run alone. A separate
+`.wasm` (`EACP_WEB_SINGLE_FILE` off) measured no faster: each entry's
+browser context has a cache of its own, so Chrome's wasm code cache is
+never reused across entries.
+
+`Tests/CMakeLists.txt` registers these first:
 
 - `HelloLoop` runs `callAsync`, `callAfter` and a `Timer` on the page's loop
   in order and quits.
@@ -1362,21 +1403,24 @@ SwiftShader.
 Every windowed demo of the web's `Gallery` (all of them but `HotReloadGPU`'s
 and the `Apps/Web` apps, which are not demos) gets one entry,
 `<demo>Headless`, from `eacp_web_add_app_tests(Gallery NAME <demo>
-ARGUMENTS --demo <demo> RUN_FOR 3)`, which `Tests/CMakeLists.txt` makes for
+ARGUMENTS --demo <demo> RUN_FOR 1)`, which `Tests/CMakeLists.txt` makes for
 each demo in the gallery's list, so a demo added to it is run with no test of
 its own. `RUN_FOR` is for an app that never exits: there is no node entry,
-and the headless one is `Launch.mjs headless ... --run-for 3`, whose page
+and the headless one is `Launch.mjs headless ... --run-for 1`, whose page
 wraps `GPUCanvasContext.getCurrentTexture` to count the frames each WebGPU
 canvas presents and `GPUQueue.submit` to read each canvas back (drawn onto a
 32 by 32 2D canvas in the task that drew it, the only time its texture can be
-read) until one shows more than one colour. Three seconds after the wasm is
-compiled (`Module.onRuntimeInitialized`, not page load: the Gallery's 80 MB
-`.js` takes seconds to compile on a CI runner before `main` runs) the page
-reports both, and the run passes if the app has presented a frame and one
-was more than a clear colour (with `--webgpu`; without, it passes on running
-that long). It still fails on an exit with a non-zero code and on the usual
-patterns, and on `page error: ` and `unhandled rejection: ` too. A run takes
-about 3.5 s; the 37 run in about 40 s at `-j 4` on an M4 Max. They prove that
+read) until one shows more than one colour. A second after the wasm is
+compiled (`Module.onRuntimeInitialized`, not page load: the Gallery's 100 MB
+Debug `.js` takes seconds to compile on a CI runner before `main` runs) the
+page reports both, and again every 250 ms after, and the run passes on the
+first report in which the app has presented a frame and one was more than a
+clear colour (with `--webgpu`; without, it passes on running that long). A
+demo whose first frame is slow (`ShaderWarmUp` on SwiftShader) gets 20 s
+more before that fails it. It still fails on an exit with a non-zero code and
+on the usual patterns, and on `page error: ` and `unhandled rejection: `
+too. Most of a run is loading and compiling the Gallery; the demo itself
+runs for about a second. They prove that
 each demo starts, raises nothing and draws, not that it draws the right thing
 or that its input works. A `WEB_THREADS` demo's `THREADS` twin is run the
 same way, served `--isolated`: `ParallelFractalThreadsHeadless`, beside the
