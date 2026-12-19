@@ -13,7 +13,6 @@ namespace eacp::GPU::ShaderEmission
 {
 namespace
 {
-// HLSL holds an f16 buffer as its words, two halves to each.
 struct BufferTypeSpelling
 {
     BufferAccess access;
@@ -67,7 +66,6 @@ const BufferTypeSpelling& findBufferTypeSpelling(BufferAccess access)
     return bufferTypeSpellings[0];
 }
 
-// HLSL's depth forms are typed so Sample returns one float, as MSL's depth2d.
 struct TextureTypeSpelling
 {
     TextureKind kind;
@@ -113,8 +111,6 @@ const TextureTypeSpelling& findTextureTypeSpelling(TextureKind kind)
     return textureTypeSpellings[0];
 }
 
-// A storage format's GLSL layout qualifier, its WGSL texel format and how many
-// channels it holds, which is the width HLSL declares a typed UAV at.
 struct StorageFormatSpelling
 {
     TextureFormat format;
@@ -286,8 +282,6 @@ std::string_view getGlslBufferElement(BufferAccess access, ValueType elementType
     return "float";
 }
 
-// The sampler travels in the descriptor write; only a comparison is spelled in
-// the type, and the bound VkSampler must then enable it.
 std::string_view getGlslTextureType(TextureKind kind,
                                     const TextureSampling& sampling)
 {
@@ -414,8 +408,6 @@ std::string_view getHlslBufferType(BufferAccess access, ValueType elementType)
 
 namespace
 {
-// What WGSL's uniform rules give a member without a @size: a vec3 its twelve
-// bytes, a matrix of three or four rows its columns at sixteen.
 int getWgslUniformSize(ValueType type)
 {
     if (isMetalWidenedUniform(type) || isMatrix(type))
@@ -432,9 +424,6 @@ std::string getWgslUniformMemberType(ValueType type)
     return wgslTypeName(type);
 }
 
-// Every member sits where the MSL rules put it, which is always on a WGSL
-// alignment of its type; a @size reaches the next one where WGSL's own size
-// falls short, and the last one reaches the block's end.
 std::string formatWgslUniformBlock(const Vector<ValueType>& types,
                                    const Vector<std::string>& names)
 {
@@ -481,9 +470,6 @@ std::string_view getWgslStorageKindName(TextureKind kind)
     return kind == TextureKind::Texture3D ? "3d" : "2d";
 }
 
-// The read binding is a sampled texture loaded by textureLoad, as GLSL's is a
-// sampler and HLSL's an SRV: WGSL's read-only storage access is a language
-// feature, and a storage binding of most formats a device feature.
 std::string getWgslTextureType(const ShaderGraph& graph, int slot)
 {
     const auto access = graph.textureAccess(slot);
@@ -561,8 +547,6 @@ std::string formatWgslTexture(const ShaderGraph& graph, int slot)
                              compares ? "sampler_comparison" : "sampler");
 }
 
-// The CPU block uses MSL alignment (UniformLayout.h). HLSL cbuffer and std140
-// packing disagree with it in places, so pad scalars are emitted there.
 std::string formatUniformBlock(Backend backend,
                                const Vector<ValueType>& types,
                                const Vector<std::string>& names,
@@ -599,7 +583,6 @@ std::string formatUniformBlock(Backend backend,
 
 namespace
 {
-// No instance name, so the elements print as buffer<slot> as in the others.
 std::string formatGlslBufferBlockOf(BufferAccess access,
                                     std::string_view element,
                                     int slot,
@@ -625,8 +608,6 @@ std::string formatGlslBufferBlock(BufferAccess access,
         access, getGlslBufferElement(access, elementType), slot, binding);
 }
 
-// An acceleration structure takes a buffer slot's binding with a type of its
-// own: the index, register or binding an input buffer at that slot would get.
 std::string
     getMetalSlotBufferType(const ShaderGraph& graph, BufferAccess access, int slot)
 {
@@ -835,8 +816,6 @@ std::string_view getGlslSampledType(TextureKind kind, bool comparison)
     return getGlslTextureType(kind, sampling);
 }
 
-// One sampler per sampling configuration rather than per texture: HLSL has
-// only sixteen sampler registers.
 std::string formatHlslSamplerDeclarations(const ShaderGraph& graph)
 {
     auto used = findSampledConfigurations(graph);

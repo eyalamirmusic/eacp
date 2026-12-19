@@ -8,7 +8,6 @@ namespace eacp::GPU::ShaderEmission
 {
 namespace
 {
-// Leaf reads and swizzles stay inline: naming them saves nothing.
 constexpr auto kindsWorthALocal = Array<ExprKind, 18> {ExprKind::FunctionCall,
                                                        ExprKind::Construct,
                                                        ExprKind::Call,
@@ -83,8 +82,6 @@ bool doesStoreSimdMatrixTo(const Statement& statement, SimdMatrixMemory memory)
            && statement.memory == memory;
 }
 
-// The function a Call statement makes, or none: the CPU executor's inlined
-// call holds the body in place of the function.
 const FunctionDeclaration* findCalledFunction(const ShaderGraph& graph,
                                               const Statement& statement)
 {
@@ -99,8 +96,6 @@ bool isAtomicOn(const Statement& statement, MemorySpace memory)
     return statement.kind == StatementKind::Atomic && statement.memory == memory;
 }
 
-// An atomic's `slot` names the variable that receives the old value, and a
-// fragment store's names the fragment.
 bool doesWriteBufferSlotField(const Statement& statement)
 {
     return isAtomicOn(statement, MemorySpace::Buffer)
@@ -136,8 +131,6 @@ bool isDerivativeCall(const Expr& expr)
     return isBuiltinOfForm(expr.text, BuiltinForm::Derivative);
 }
 
-// A plain sample's level is derived unless it was given one; a layered or a
-// comparison one has no level form at all.
 bool takesDerivedLevel(const ShaderGraph& graph, const Expr& expr)
 {
     switch (expr.kind)
@@ -171,7 +164,6 @@ void countUses(const ShaderGraph& graph,
 
     const auto& expr = graph.expr(node);
 
-    // A vector load's index prints once per component in some dialects.
     auto perArgument =
         expr.kind == ExprKind::BufferVectorRead ? componentCount(expr.type) : 1;
 
@@ -271,8 +263,6 @@ void collectBufferWrites(const ShaderGraph& graph,
     if (bufferSlotStoringStatements.contains(statement.kind))
         written[statement.slot] = 1;
 
-    // What the rest of the group stored is visible past a storage barrier, so a
-    // read taken before it no longer stands for the element after it.
     if (statement.kind == StatementKind::Barrier
         && statement.barrier != BarrierMemory::Workgroup)
         written.assign(written.size(), char {1});
@@ -287,9 +277,6 @@ void collectBufferWrites(const ShaderGraph& graph,
         collectBlockBufferWrites(graph, body, written);
 }
 
-// What a function writes is what a call of it writes, its callees' included -
-// which its own statements reach, since a function writing storage is called
-// as a statement.
 void collectCalledBufferWrites(const ShaderGraph& graph,
                                int function,
                                Vector<char>& written)

@@ -17,8 +17,6 @@ namespace eacp::GPU
 {
 namespace
 {
-// What a thread index node holds: one lane of the position, or the whole of it
-// in the width its rank dispatches over.
 ValueType indexNodeType(DispatchRank forRank, int component)
 {
     if (component != allComponents)
@@ -27,14 +25,6 @@ ValueType indexNodeType(DispatchRank forRank, int component)
     return forRank == DispatchRank::TwoD ? ValueType::UInt2 : ValueType::UInt3;
 }
 
-// Whether a node evaluates to something other than a function of its arguments:
-// a mutable local, or a resource the kernel may have written since. Two such
-// nodes spelled identically are not the same value, so neither they nor
-// anything built over them may be shared.
-//
-// A storage-buffer read is listed here and taken back out again by
-// readsImmutableStorage below, since which of the two it is depends on the slot
-// and not on the kind.
 bool dependsOnMutableState(ExprKind kind)
 {
     switch (kind)
@@ -80,8 +70,6 @@ bool dependsOnMutableState(ExprKind kind)
     return false;
 }
 
-// What a function's body may not reach: everything a stage is handed, and the
-// constant arrays an entry point declares in its own body.
 [[maybe_unused]] bool isStageScoped(ExprKind kind)
 {
     switch (kind)
@@ -103,8 +91,6 @@ bool dependsOnMutableState(ExprKind kind)
     }
 }
 
-// The group operations, whose scratch and lanes only the kernel's body has,
-// and the ray queries, traced in a stage's body alone.
 [[maybe_unused]] bool isStageScopedStatement(const Statement& statement)
 {
     switch (statement.kind)
@@ -122,9 +108,6 @@ bool dependsOnMutableState(ExprKind kind)
     }
 }
 
-// A workgroupUniformLoad is a Declare whose value reads a shared array, so it
-// counts as well: the function is a statement call, and on Metal it takes the
-// array it reads as a hidden threadgroup parameter.
 bool touchesSharedMemory(const Statement& statement)
 {
     return statement.kind == StatementKind::SharedStore
@@ -149,7 +132,6 @@ bool isStorageWrite(StatementKind kind)
            || kind == StatementKind::TextureStore || kind == StatementKind::Atomic;
 }
 
-// The statements that name, in `slot`, a variable they write.
 [[maybe_unused]] bool writesVariableSlot(StatementKind kind)
 {
     return kind == StatementKind::Declare || kind == StatementKind::Assign
@@ -176,14 +158,6 @@ bool isStorageWrite(StatementKind kind)
     return std::all_of(name.begin(), name.end(), isLetterOrDigit);
 }
 
-// Structural sharing for the three kinds that can take it. A key holds
-// everything add() would have to compare to call two nodes the same value; a
-// binary's operands and a read's index are node ids, which is enough because
-// the nodes they name were themselves shared on the way in.
-//
-// A read's key is its kind and width beside its slot and its index, so a read2
-// and a read4 starting at the same element stay two nodes - and only a read of
-// a read-only slot is ever pure enough to reach the cache at all.
 using ConstantKey = std::tuple<ValueType, int, std::uint32_t>;
 using BinaryKey = std::tuple<ValueType, char, std::string, int, int>;
 using ReadKey = std::tuple<ExprKind, ValueType, int, int, int>;
@@ -198,10 +172,6 @@ BinaryKey binaryKeyFor(const Expr& node)
     return {node.type, node.op, node.text, node.args[0], node.args[1]};
 }
 
-// The kind tells a scalar read from a record one and the type tells a record's
-// width, so a read2 and a read4 at the same first element stay two nodes: they
-// are different values, however much of the same memory they cover. Two
-// fields of one struct element are two values for the same reason.
 ReadKey readKeyFor(const Expr& node)
 {
     return {node.kind, node.type, node.index, node.args[0], node.member};
@@ -617,18 +587,6 @@ bool ShaderGraph::isPure(int node) const
     return node >= 0 && node < pureFlags.size() && pureFlags[node] != 0;
 }
 
-// The reads the rule above is too coarse for. Nothing can store to a read-only
-// slot - ShaderBuilder::write takes an output - so what an element of one holds
-// is fixed for the whole kernel, and two reads of it at the same index are the
-// same value however far apart they were written. An output's read is not:
-// it may hold what this very thread stored a statement ago, which is the whole
-// point of OutputBuffer::operator[], so the access the slot was declared with
-// is what decides.
-//
-// The index still has to be pure for the read to be, which purityOf checks for
-// every node alike. That is what keeps a read subscripted by a loop counter out
-// of this: the counter is a VarRead, so the read over it is impure and neither
-// shared nor carried across the assignment that advances it.
 bool ShaderGraph::readsImmutableStorage(const Expr& node) const
 {
     if (node.kind != ExprKind::BufferRead && node.kind != ExprKind::BufferVectorRead)
@@ -653,15 +611,6 @@ bool ShaderGraph::purityOf(const Expr& node) const
     return true;
 }
 
-// Constants, pure binaries and reads of read-only buffers are shared by
-// structure rather than by the call that built them, so a base index two
-// separate calls arrive at - the write's `gid * 4u` and the read's - is one node
-// and prints under one name, and two readHalf(scale, i) calls at one index are
-// one load rather than two.
-//
-// Only these three kinds: every other add() registers a slot in a parallel
-// vector before it gets here, and returning an existing node would leave that
-// registration stranded.
 int ShaderGraph::findShared(const Expr& node) const
 {
     auto* caches = sharing.find();
@@ -1008,9 +957,6 @@ int ShaderGraph::addDepthTexture(TextureSampling sampling)
     return addTextureSlot(sampling, TextureAccess::Sample, TextureKind::Depth2D);
 }
 
-// Everything addSample records, with the type it gives the node changed - which
-// is what makes the emitter print `float d = ...` where a colour sample prints
-// `float4 c = ...`, and is the only place the two differ.
 int ShaderGraph::addDepthSample(int textureSlot, int uv)
 {
     auto node = Expr {};
@@ -1083,11 +1029,6 @@ int ShaderGraph::addBuiltIn(ShaderBuiltIn which)
 
 int ShaderGraph::addWritableTexture()
 {
-    // The sampling is recorded to keep the lists parallel and is never read: a
-    // written texture has no sampler on either backend. Spelled out rather than
-    // braced - `add({})` is Vector's initializer-list overload with an empty
-    // list, which adds nothing at all. The kind is 2D for the same reason: a
-    // kernel writes an image, and there is no cube form of that to record.
     return addTextureSlot(
         TextureSampling {}, TextureAccess::Write, TextureKind::Texture2D);
 }
@@ -1115,8 +1056,6 @@ int ShaderGraph::addStorageTexture(TextureKind kind,
     return addTextureSlot(TextureSampling {}, access, kind, format);
 }
 
-// The level rides along as a constant 0 so the read binding's load prints as
-// a load of a sampled texture's level 0 does; the read-write one ignores it.
 int ShaderGraph::addStorageLoad(int slot, int coordinates, int layer)
 {
     assert(textureAccess(slot) == TextureAccess::Read
@@ -1188,8 +1127,6 @@ int ShaderGraph::addTextureOfKind(TextureKind kind, TextureSampling sampling)
     return addTextureSlot(sampling, TextureAccess::Sample, kind);
 }
 
-// The comparison rides in the slot's sampling, which no sampler slot reads
-// otherwise.
 int ShaderGraph::addSampler(bool comparison)
 {
     auto sampling = TextureSampling {};
@@ -1418,8 +1355,6 @@ int ShaderGraph::addGroupId3()
 
 int ShaderGraph::addGridExtent(DispatchRank forRank, int component)
 {
-    // The width and the height are the same two uniforms whether the kernel is
-    // 2D or 3D, so asking for one leaves a rank already fixed at ThreeD alone.
     auto wanted = forRank == DispatchRank::TwoD && rank == DispatchRank::ThreeD
                       ? rank
                       : forRank;
@@ -1511,12 +1446,6 @@ int ShaderGraph::addGroupReduction(GroupReduction operation,
     return slot;
 }
 
-// The four matrix statements, and after them the index that places a SIMD
-// group's tile. Each of the four marks the kernel as barriering, for the reason
-// a reduction does: an intrinsic collective over a SIMD group is undefined
-// where some of its lanes returned early, so a kernel holding one gets no
-// bounds guard and bounds its own stores. The index marks nothing, being a read
-// of a builtin rather than anything collective.
 int ShaderGraph::addSimdMatrixFill(int value)
 {
     barrierUsed = true;
@@ -1631,11 +1560,6 @@ ThreadGroupShape ShaderGraph::threadGroupShape() const
             ComputePass::threadGroupSize3D};
 }
 
-// What one element of a threadgroup array really costs, which is not always
-// what the value occupies: an std430 block and a DXBC groupshared array both
-// round a vector's stride up to sixteen bytes, so an array of three-vectors is
-// a quarter larger than its components add up to. MSL packs them to twelve, so
-// this is the worst of the three - which is what a budget is asked for.
 int threadgroupElementBytes(ValueType type)
 {
     auto bytes = byteSize(type);
@@ -1643,15 +1567,6 @@ int threadgroupElementBytes(ValueType type)
     return componentCount(type) > 1 && bytes < 16 ? 16 : bytes;
 }
 
-// The kernel's declarations plus the emitter's own: one scratch array per
-// element type any reduction folds, sized to the group, and one slice of a
-// SIMD-group matrix scratch per SIMD group of it - two whole fragments each,
-// which is what the product stages between its barriers.
-//
-// What it does not count is the padding *between* arrays. A backend may align
-// one array's base against the next, so a kernel sitting within a few bytes of
-// the budget may still be refused; the number is a bound on the declarations
-// and not a byte-exact prediction of the allocation.
 int ShaderGraph::threadgroupMemoryBytes() const
 {
     auto threads = threadGroupShape().threadCount();
@@ -2064,8 +1979,6 @@ int ShaderGraph::variableArraySize(int slot) const
     return slot >= 0 && slot < variableSizes.size() ? variableSizes[slot] : 0;
 }
 
-// min(i, size - 1) on a UInt, min(max(i, 0), size - 1) on an Int; a literal is
-// clamped here and stays a literal.
 int ShaderGraph::clampedIndex(int index, int size)
 {
     auto type = nodes[index].type;
@@ -2403,8 +2316,6 @@ bool ShaderGraph::matchesDeclaredStruct(const StructType& declared,
     return true;
 }
 
-// A nested struct's fields are copied in behind its own, their paths and
-// offsets taken from where it sits; a value's components are its own.
 void ShaderGraph::addStructFields(StructType& target,
                                   const StructType& source,
                                   int sourceId,
@@ -2771,8 +2682,6 @@ void ShaderGraph::addMemberStore(int slot, int index, int field, int value)
     addStatement(statement);
 }
 
-// What reading a field yields: a field holding a nested struct is read
-// through its own fields.
 ValueType ShaderGraph::memberLeafType(int structId, int field) const
 {
     assert(structId >= 0 && field >= 0 && field < structTypes[structId].fields.size()
