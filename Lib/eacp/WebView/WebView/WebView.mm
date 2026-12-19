@@ -34,14 +34,6 @@ std::string errorDescription(NSError* error)
     return text.empty() ? "Unknown error" : text;
 }
 
-// Clang folds away an @available whose floor the build's deployment target
-// already clears, leaving the guarded call to run unconditionally. A consuming
-// app that never sets CMAKE_OSX_DEPLOYMENT_TARGET inherits the build SDK's
-// version and so loses these guards entirely — on macOS 11 the calls below then
-// reach a WKWebView that never had them. Asking the object what it implements
-// is the one question no deployment target can constant-fold, so both guards
-// stand: @available keeps the SDK-versioned property access legal to compile,
-// respondsToSelector: decides whether it actually happens.
 void setWebViewInspectable(WKWebView* webView, bool inspectable)
 {
     if (@available(macOS 13.3, iOS 16.4, *))
@@ -75,11 +67,7 @@ void setWebViewUnderPageBackground(WKWebView* webView, NSColor* color)
 } // namespace
 
 #if EACP_WEBVIEW_PRIVATE_MEDIA_CAPTURE_SPI
-// Private WebKit SPI forward declaration. WKUIDelegate didn't expose a public
-// camera/microphone permission selector until macOS 12 — on macOS 11 WebKit
-// only calls this underscored variant. Mirrors the enum WebKit ships in its
-// _WKWebsiteDataStore / WKUIDelegatePrivate headers; bit values are part of
-// the ABI and must not change.
+// Mirrors WebKit's private enum; the bit values are ABI.
 typedef NS_OPTIONS(NSUInteger, _WKCaptureDevices) {
     _WKCaptureDeviceMicrophone = 1 << 0,
     _WKCaptureDeviceCamera = 1 << 1,
@@ -95,17 +83,11 @@ class WebView;
 using MessageHandlerMap =
     std::unordered_map<std::string, std::function<void(const std::string&)>>;
 
-// Where loadHTMLString:baseURL: puts a page given no base URL.
 NSString* const inlineDocumentURL = @"about:blank";
 
 namespace
 {
-// Runtime classes (see RuntimeClass.h) get no automatic C++ ivar
-// construction, so each instance's C++ members live behind one raw "state"
-// pointer, created next to the instance and deleted in its dealloc.
-//
-// State of the runtime-built delegate class implementing
-// WKNavigationDelegate, WKScriptMessageHandler and WKUIDelegate.
+// Created with the delegate instance and deleted in its dealloc.
 struct WebViewDelegateState
 {
     std::weak_ptr<eacp::Graphics::WebView::Native> nativeWeak;
@@ -115,9 +97,7 @@ struct WebViewDelegateState
     eacp::Graphics::detail::MessageOriginPolicy* originPolicy = nullptr;
     WKWebView* ownWebView = nil;
 
-    // Where each in-flight WKDownload was told to write, keyed by the
-    // download object. Recorded when the destination is chosen, erased when
-    // the download finishes or fails. Main thread only.
+    // Main thread only.
     std::unordered_map<const void*, std::string> downloadDestinations;
 };
 
@@ -126,32 +106,26 @@ WebViewDelegateState* getWebViewDelegateState(id self)
     return (WebViewDelegateState*) eacp::ObjC::getIvar<void*>(self, "state");
 }
 
-// Defined below WebView::Native — the delegate's methods need its complete
-// type. Returns a +1 (alloc'd) instance with a fresh state.
+// Returns a +1 (alloc'd) instance.
 NSObject* createWebViewDelegate();
 
-// Per-request streaming state: the resource being pulled, how far we've read,
-// how much is left to deliver, and a reusable chunk buffer. The buffer is
-// filled on a background queue and consumed on the main thread, but never
-// concurrently -- the two hand off across a single chunk.
+// buffer is filled on a background queue and read on the main thread, one
+// chunk at a time, never concurrently.
 struct StreamContext
 {
     eacp::Graphics::StreamingResource resource;
-    eacp::Graphics::RangeSize offset = 0;    // next byte to read
-    eacp::Graphics::RangeSize remaining = 0; // bytes still to deliver
+    eacp::Graphics::RangeSize nextReadOffset = 0;
+    eacp::Graphics::RangeSize bytesLeftToDeliver = 0;
     eacp::Graphics::Bytes buffer;
 };
 
 constexpr int streamChunkSize = 256 * 1024;
 
-// State of the runtime-built WKURLSchemeHandler class.
 struct ResourceSchemeHandlerState
 {
     eacp::Graphics::ResourceProvider provider;
     eacp::Graphics::StreamingProvider streamingProvider;
-    // Live flags for in-flight streaming tasks, keyed by the task pointer.
-    // Touched only on the main thread (start / stop / chunk delivery), so it
-    // needs no locking; flipping a flag to false stops further delivery.
+    // Main thread only; a flag set to false stops further delivery.
     std::unordered_map<const void*, std::shared_ptr<std::atomic<bool>>>
         streamingTasks;
 };
@@ -307,11 +281,6 @@ struct WebView::Native
             [controller removeScriptMessageHandlerForName:Strings::toNSString(name)];
         }
 
-        // The map lives in this object, and the delegate can outlive it — a
-        // script message already delivered has a hop sitting on the loop
-        // holding the delegate alive (see didReceiveScriptMessage). Cut the
-        // pointer so that hop finds nothing to call rather than reading a map
-        // that is about to be freed.
         getWebViewDelegateState(delegate.get())->messageHandlers = nullptr;
         getWebViewDelegateState(delegate.get())->originPolicy = nullptr;
         getWebViewDelegateState(delegate.get())->ownWebView = nil;
@@ -336,7 +305,6 @@ struct WebView::Native
         webView.get().frame = toCGRect(bounds);
     }
 
-    // A reload of a page loadHTML loaded with no base URL brings back nothing.
     void reloadAfterContentProcessExit()
     {
         auto* url = webView.get().URL.absoluteString;
@@ -441,7 +409,6 @@ void webViewDelegateDidFailNavigation(
         });
 }
 
-// Reload here, not later: a deferred reload is lost in WebKit's post-crash reset.
 void webViewDelegateWebContentProcessDidTerminate(id self, SEL, WKWebView*)
 {
     if (auto native = getWebViewDelegateState(self)->nativeWeak.lock())
@@ -493,11 +460,6 @@ WKWebView* webViewDelegateCreateWebView(id self,
     if (native->owner.onNewWindowRequested(std::move(popup), url))
         return popupWKWebView;
 
-    // Embedder declined. Load the URL inline so target="_blank"-style
-    // navigations still reach the user — unless the view asked for the
-    // request to be dropped instead (Options::loadDeclinedPopupsInline),
-    // because the embedder routed the URL somewhere else and this page must
-    // stay where it is.
     if (native->loadDeclinedPopupsInline && navigationAction.targetFrame == nil)
         [webView loadRequest:navigationAction.request];
 
@@ -513,8 +475,6 @@ void webViewDelegateDidClose(id self, SEL, WKWebView*)
                 native->owner.onClose();
         });
 }
-
-// --- Navigation policy: downloads + external schemes -------------------------
 
 void openURLExternally(NSURL* url)
 {
@@ -543,14 +503,13 @@ void webViewDelegateDecidePolicyForNavigationAction(
         }
     }
 
-    // Schemes WebKit renders itself (http, https, file, about, blob, data…)
-    // and schemes this view serves through a registered handler stay
-    // in-page; anything else (mailto:, zoom:, spotify:…) belongs to the OS.
     auto* scheme = action.request.URL.scheme;
     auto webKitHandles = scheme == nil || [WKWebView handlesURLScheme:scheme];
+    auto belongsToOS =
+        ! webKitHandles
+        && [webView.configuration urlSchemeHandlerForURLScheme:scheme] == nil;
 
-    if (!webKitHandles
-        && [webView.configuration urlSchemeHandlerForURLScheme:scheme] == nil)
+    if (belongsToOS)
     {
         openURLExternally(action.request.URL);
         handler(WKNavigationActionPolicyCancel);
@@ -581,8 +540,6 @@ void webViewDelegateDecidePolicyForNavigationResponse(
 
     handler(WKNavigationResponsePolicyAllow);
 }
-
-// --- Downloads (WKDownloadDelegate) -------------------------------------------
 
 NSURL* uniqueDownloadDestination(NSString* suggestedFilename)
 {
@@ -646,7 +603,6 @@ void webViewDelegateDecideDownloadDestination(id self,
 {
     auto* destination = uniqueDownloadDestination(suggestedFilename);
 
-    // nil cancels the download; report here since it was never tracked.
     if (destination == nil)
     {
         reportDownloadFailure(self, "No downloads directory available");
@@ -704,8 +660,6 @@ void webViewDelegateRequestMediaCapture(
     WKMediaCaptureType,
     void (^handler)(WKPermissionDecision decision))
 {
-    // Options::promptForMediaCapture: hand the decision to WebKit's own
-    // per-origin prompt instead of granting every page.
     auto native = getWebViewDelegateState(self)->nativeWeak.lock();
 
     if (native && native->promptForMediaCapture)
@@ -718,14 +672,6 @@ void webViewDelegateRequestMediaCapture(
 }
 
 #if EACP_WEBVIEW_PRIVATE_MEDIA_CAPTURE_SPI
-// macOS 11 fallback. WebKit on macOS 12+ prefers the public selector above;
-// macOS 11 has no public selector and calls this one instead. It grants
-// unconditionally rather than deferring to the public path on 12+, because the
-// @available that used to express that preference folds to a constant under a
-// deployment target of 12 or newer — which would have turned the deferral into
-// a blanket denial on exactly the macOS 11 systems this exists to serve. Both
-// paths now answer the same way, so whichever WebKit dispatches, the decision
-// matches and the request never hangs.
 void webViewDelegateRequestUserMediaSPI(id self,
                                         SEL,
                                         WKWebView*,
@@ -734,8 +680,6 @@ void webViewDelegateRequestUserMediaSPI(id self,
                                         NSURL*,
                                         void (^handler)(BOOL authorized))
 {
-    // This SPI has no "ask the user" answer, so a view that wants a prompt
-    // is denied rather than silently granted (Options::promptForMediaCapture).
     auto native = getWebViewDelegateState(self)->nativeWeak.lock();
     handler(native && native->promptForMediaCapture ? NO : YES);
 }
@@ -748,10 +692,6 @@ std::string senderOriginOf(WKFrameInfo* frame)
         toStdString(origin.protocol), toStdString(origin.host), (int) origin.port);
 }
 
-// loadHTMLString with no base URL: WebKit reports this view's own main frame at
-// about:blank with an opaque origin (empty protocol and host). A frame inside
-// it (srcdoc, data:) is not the main frame, and a page that navigated itself
-// to about:blank keeps the origin it came from.
 bool isInlineDocument(WKScriptMessage* message, WKWebView* ownWebView)
 {
     auto* frame = message.frameInfo;
@@ -789,8 +729,6 @@ void webViewDelegateDidReceiveScriptMessage(id self,
             {
                 body = toStdString((NSString*) message.body);
             }
-            // Guard: dataWithJSONObject: throws (uncaught -> app crash) on a
-            // non-array/dict top level, e.g. a bare number posted from JS.
             else if ([NSJSONSerialization isValidJSONObject:message.body])
             {
                 NSError* error = nil;
@@ -803,19 +741,7 @@ void webViewDelegateDidReceiveScriptMessage(id self,
                 }
             }
 
-            // Deferred, because a handler that calls back into WebKit would
-            // otherwise re-enter it in the middle of delivering this message.
-            //
-            // Looked up AGAIN when the hop runs rather than copied now: the
-            // handler is a std::function owning a pointer into whatever
-            // registered it, and an app that UNMAKES a window — rather than
-            // hiding it — can free that between the message arriving and the
-            // hop running. A copy taken here would then call into the wreckage.
-            // The delegate is held for the length of the hop instead — a
-            // retaining Ptr, since a C++ lambda capturing a bare id retains
-            // nothing here — and ~Native clears its map pointer before letting
-            // go, so a message addressed to a window that has since gone finds
-            // a live delegate with nothing to call and is simply dropped.
+            // A retaining Ptr: a C++ lambda capturing a bare id retains nothing.
             eacp::Threads::callAsync(
                 [delegate = eacp::ObjC::attachPtr<NSObject>((NSObject*) self),
                  name,
@@ -901,10 +827,6 @@ Class getWebViewDelegateClass()
                                webViewDelegateDownloadDidFail);
         }
 
-        // The public media-capture selector (and the WKMediaCaptureType /
-        // WKPermissionDecision types in its signature) only exists on
-        // macOS 12 / iOS 15+, so registration is gated the same way. Older
-        // systems never dispatch it; they use the SPI fallback below.
         if (@available(macOS 12.0, iOS 15.0, *))
             builder->addMethod(
                 @selector(webView:
@@ -942,10 +864,8 @@ NSObject* createWebViewDelegate()
 
 namespace
 {
-// Reads one chunk off a background queue, then hops to the main thread to feed
-// it to the task and schedule the next chunk. WKURLSchemeTask methods must run
-// on the thread that started the task and must not run after it's stopped, so
-// every task call sits behind the main thread plus the `live` guard.
+// Reads on a background queue; calls the task only on the main thread, while
+// `live` holds.
 void schemeHandlerPumpTask(id self,
                            id<WKURLSchemeTask> task,
                            std::shared_ptr<StreamContext> context,
@@ -956,10 +876,10 @@ void schemeHandlerPumpTask(id self,
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
       auto want = std::min<eacp::Graphics::RangeSize>(
           static_cast<eacp::Graphics::RangeSize>(context->buffer.size()),
-          context->remaining);
+          context->bytesLeftToDeliver);
 
       auto got = context->resource.read(
-          context->offset,
+          context->nextReadOffset,
           eacp::Graphics::ByteSpan {context->buffer.data(), (int) want});
 
       dispatch_async(dispatch_get_main_queue(), ^{
@@ -977,10 +897,10 @@ void schemeHandlerPumpTask(id self,
                                     length:static_cast<NSUInteger>(got)];
         [task didReceiveData:data];
 
-        context->offset += got;
-        context->remaining -= got;
+        context->nextReadOffset += got;
+        context->bytesLeftToDeliver -= got;
 
-        if (context->remaining == 0)
+        if (context->bytesLeftToDeliver == 0)
         {
             [task didFinish];
             getSchemeHandlerState(self)->streamingTasks.erase(key);
@@ -992,8 +912,6 @@ void schemeHandlerPumpTask(id self,
     });
 }
 
-// Resolves the request's Range header against the resource size, sends the
-// matching 200 / 206 / 416 headers, then kicks off the chunked body pump.
 void schemeHandlerBeginStreamingTask(id self,
                                      id<WKURLSchemeTask> task,
                                      const std::string& url)
@@ -1035,8 +953,8 @@ void schemeHandlerBeginStreamingTask(id self,
 
     auto context = std::make_shared<StreamContext>();
     context->resource = std::move(*resource);
-    context->offset = served.start;
-    context->remaining = served.length;
+    context->nextReadOffset = served.start;
+    context->bytesLeftToDeliver = served.length;
     context->buffer.resize(streamChunkSize);
 
     auto live = std::make_shared<std::atomic<bool>>(true);
@@ -1161,7 +1079,7 @@ void WebView::initNative(Options options)
     impl->attachToParentView();
     detail::registerWebView(this);
 
-    if constexpr (Platform::isMac()) // desktop-only; iOS windows have no chrome to drive
+    if constexpr (Platform::isMac())
     {
         installWindowDragSupport();
         installWindowControlSupport();
@@ -1170,7 +1088,6 @@ void WebView::initNative(Options options)
             installKeyEventSupport();
     }
 
-    // Not chrome — applies on every platform, including iOS.
     if (driveOffscreen)
         installOffscreenAnimationSupport();
 }
@@ -1311,10 +1228,8 @@ void WebView::evaluateJavaScript(const std::string& script, const JSCallback& ca
         return;
     }
 
-    // The block must capture its own copy of the callback: a block captures
-    // a C++ reference AS a reference, and `callback` may bind to a caller
-    // temporary (callJS passes one) that is gone by the time the async
-    // completion handler fires.
+    // A block captures a C++ reference as a reference; `callback` may be a
+    // caller's temporary.
     auto ownedCallback = callback;
 
     [impl->webView.get()
@@ -1368,12 +1283,6 @@ void WebView::takeSnapshot(SnapshotCallback callback)
 void WebView::addScriptMessageHandler(
     const std::string& name, const MessageFunc& handler)
 {
-    // -[WKUserContentController addScriptMessageHandler:name:] RAISES on a name
-    // it already holds, and the controller outlives every page this WebView
-    // loads — so a caller attaching a channel per page (or per editor-open) hits
-    // it on the second attach. The map mirrors the controller's registrations
-    // exactly (see ~Native), and one delegate serves every name, so a name we
-    // already know is already routed: only the handler needs replacing.
     const auto alreadyRouted = impl->messageHandlers.contains(name);
 
     impl->messageHandlers[name] = handler;
@@ -1425,12 +1334,6 @@ void WebView::performWindowControl(const std::string& action)
     detail::performWindowControl(impl->webView.get(), action);
 }
 
-// Injects key-events.js + its verdict handler, and points the platform view's
-// unhandled-key callback at us: keys the page leaves unconsumed go first to
-// onUnhandledKeyEvent, then — unless that claims them — up the responder chain
-// PAST the framework container view, so they reach whatever hosts the web view
-// (a DAW's plugin window, our own NSWindow, …). macOS-only: the Windows
-// backend doesn't implement forwarding yet, and iOS has no key chain to feed.
 void WebView::installKeyEventSupport()
 {
 #if !TARGET_OS_IPHONE
@@ -1441,10 +1344,7 @@ void WebView::installKeyEventSupport()
 
     addUserScript(shim.toString(), true);
 
-    // The page posts "<down|up>:<0|1>:..." once each key event's dispatch has
-    // finished; 1 means the page consumed it. Trailing fields carry the key's
-    // identity for the Windows backend (which has no native stash); here we only
-    // need the verdict, since we re-dispatch the NSEvent we stashed ourselves.
+    // The page posts "<down|up>:<0|1>:...", 1 meaning it consumed the key.
     addScriptMessageHandler("__eacpKeyEvent",
                             [this](const std::string& message)
                             {
@@ -1496,9 +1396,6 @@ void* WebView::nativeFocusTarget()
     return View::nativeFocusTarget();
 }
 
-// The native WKWebView is a real subview that receives input directly, so the
-// framework never routes these to us; they exist only to satisfy the shared
-// declaration the Windows composition-hosted backend needs.
 void WebView::mouseDown(const MouseEvent&) {}
 void WebView::mouseUp(const MouseEvent&) {}
 void WebView::mouseDragged(const MouseEvent&) {}
@@ -1506,8 +1403,6 @@ void WebView::mouseMoved(const MouseEvent&) {}
 void WebView::mouseExited(const MouseEvent&) {}
 void WebView::mouseWheel(const MouseEvent&) {}
 
-// The same holds for file drags: the WKWebView is their destination, and this
-// view never asks for them (setAcceptsFileDrops).
 bool WebView::fileDragEnter(const Vector<std::string>&, Point)
 {
     return false;
@@ -1521,14 +1416,8 @@ bool WebView::fileDragMove(const Vector<std::string>&, Point)
 void WebView::fileDragExit() {}
 void WebView::filesDropped(const Vector<std::string>&, Point) {}
 
-// The WKWebView is an ordinary subview, so it follows the window's placement
-// and visibility on its own.
 void WebView::hostWindowMoved() {}
 void WebView::hostWindowVisibilityChanged(bool) {}
 
-// Nothing to forward: the WKWebView is a subview of the view being hidden, so
-// AppKit/UIKit has already sent it viewDidHide and WebKit has already taken the
-// page out of the visible state. The Windows backend, whose WebView2 is
-// composition-hosted rather than a child view, has to say so explicitly.
 void WebView::visibilityChanged(bool) {}
 } // namespace eacp::Graphics
