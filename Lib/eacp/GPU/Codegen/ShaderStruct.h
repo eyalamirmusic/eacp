@@ -12,33 +12,6 @@
 #include <string_view>
 #include <type_traits>
 
-// WGSL's structs. A C++ struct whose members are value handles - scalars,
-// vectors and matrices of every family, and other such structs - becomes a
-// struct type of the shader by listing its members once:
-//
-//     struct Particle
-//     {
-//         Float3 position;
-//         Float mass;
-//         Half2 uv;
-//         UInt flags;
-//
-//         EACP_SHADER_STRUCT(Particle, position, mass, uv, flags)
-//     };
-//
-// The struct is still the authoring-time value it always was - an aggregate of
-// handles, built with Particle {p, m, uv, f} - and is emitted as a named type
-// in each dialect the first time a shader needs one: a variable, a private
-// array, or a buffer of them. Its members are read as fields and written as
-// fields, and a whole value is built from its members where it is stored.
-//
-// A struct in a buffer has WGSL's storage layout, which StructLayout spells
-// out at compile time: each member at the next offset its alignment allows, a
-// three-vector aligned to sixteen bytes (eight for f16) with a size of twelve
-// (six), a matrix as its columns at that alignment, a struct aligned to its
-// widest member and sized to a multiple of that. A Bool has no layout, so a
-// struct holding one is a value only and never a buffer's element.
-
 namespace eacp::GPU
 {
 // A struct with EACP_SHADER_STRUCT's member list.
@@ -47,11 +20,9 @@ concept ShaderStructLike = requires {
     { T::shaderStructName } -> std::convertible_to<std::string_view>;
 };
 
-// A member that is a value handle rather than a struct.
 template <typename T>
 concept ShaderValueMember = requires { ValueTypeOf<T>::value; };
 
-// One member as WGSL lays it out in storage.
 struct StructMemberLayout
 {
     std::string_view name;
@@ -216,11 +187,7 @@ constexpr void StructFieldCounter<T>::operator()(const char*, M T::*)
 }
 } // namespace detail
 
-// WGSL's storage layout of a shader struct, at compile time: each member's
-// offset, size and alignment, the struct's alignment and size, and the stride
-// of an array of it - which is its size, already a multiple of its alignment.
-// What host code fills a buffer of them by (StructBufferData does), and what
-// every dialect's declaration is made to agree with.
+// WGSL's storage layout of T, which every backend's buffers follow.
 template <ShaderStructLike T>
 struct StructLayout
 {
@@ -281,8 +248,6 @@ struct StructDeclarer
     int index = 0;
 };
 
-// Declares T in the graph, its nested structs first, and returns its id; a
-// second declaration is the first.
 template <ShaderStructLike T>
 int declareStruct(ShaderGraph& graph)
 {
@@ -297,9 +262,6 @@ int declareStruct(ShaderGraph& graph)
     return graph.addStruct(type);
 }
 
-// Gives every value handle in `value` the node makeLeaf makes for its field,
-// fields numbered as ShaderGraph numbers them: in member order, a nested
-// struct's own fields right behind it.
 template <ShaderStructLike T, typename MakeLeaf>
 void bindStructLeaves(T& value, ShaderGraph& graph, int& field, MakeLeaf& makeLeaf)
 {
@@ -332,8 +294,6 @@ T makeStructValue(ShaderGraph& graph, MakeLeaf& makeLeaf)
     return value;
 }
 
-// The Construct node of a struct value, built from its members' nodes - a
-// nested struct's its own Construct. Every member is a value of this graph.
 template <ShaderStructLike T>
 int structValueNode(ShaderGraph& graph, int structId, const T& value)
 {
@@ -365,7 +325,6 @@ int structValueNode(ShaderGraph& graph, int structId, const T& value)
     return graph.addStructConstruct(structId, members);
 }
 
-// The field a top-level member pointer names.
 template <ShaderStructLike T, typename M>
 int structFieldOf(M T::* target)
 {
@@ -392,8 +351,6 @@ int structFieldOf(M T::* target)
     return found;
 }
 
-// What a member's field takes: the handle's node, or a nested struct's
-// Construct.
 template <ShaderStructLike T, typename M>
 int structMemberNode(ShaderGraph& graph, int structId, int field, const M& value)
 {
@@ -421,20 +378,8 @@ struct StructBufferHandle
 };
 } // namespace detail
 
-// A runtime-sized storage buffer of structs, WGSL's array<T> of a struct T:
-// element i is read whole - each field a read of its own, so a kernel that
-// touches one field loads that field alone - and is readable from every stage,
-// as InputBuffer is. Bound like any buffer, from bytes laid out as
-// StructLayout<T> says (StructBufferData fills them); the CPU executor's
-// Bindings::set takes them as bytes or as a span of host records of the
-// stride's size.
-//
-// Each dialect holds it its own way, all at StructLayout's offsets: MSL a
-// `device const T*` over a struct with packed three-vectors and padding
-// members, GLSL an std430 block of T, whose rules are WGSL's, and HLSL a
-// ByteAddressBuffer loaded at the computed offsets - D3D's StructuredBuffer
-// packs a three-vector tightly and has no 16-bit member below SM 6.2, so the
-// struct there is a value type and the buffer its bytes.
+// Readable from every stage; bound from bytes laid out as StructLayout<T>
+// (StructBufferData fills them).
 template <ShaderStructLike T>
 struct StructInputBuffer : detail::StructBufferHandle
 {
@@ -456,9 +401,7 @@ private:
     }
 };
 
-// Its read-write sibling, compute-only: read as the input is - what this
-// thread stored there earlier, or what the buffer was bound holding - and
-// written whole or a field at a time with ShaderBuilder::write.
+// Compute-only; written whole or a field at a time with ShaderBuilder::write.
 template <ShaderStructLike T>
 struct StructOutputBuffer : detail::StructBufferHandle
 {
@@ -489,10 +432,7 @@ private:
     }
 };
 
-// A struct variable, WGSL's var s: T. get() reads every field as the
-// statements before it left them; assigning a value writes the whole struct,
-// and set() one member - a nested struct member whole. Non-copyable, as a Var
-// of a value is.
+// Assigning writes the whole struct, set() one member.
 template <ShaderStructLike T>
 struct Var<T>
 {
@@ -539,10 +479,7 @@ struct Var<T>
     int slot = -1;
 };
 
-// A private array of structs, WGSL's var a: array<T, N>: an element is read
-// whole, written whole with set(i, value) or a member at a time with set(i,
-// &T::member, value). The index is clamped once per access, as a private
-// array's always is.
+// The index is clamped on every access.
 template <ShaderStructLike T, int Size>
 struct PrivateArray<T, Size>
 {
@@ -616,10 +553,6 @@ private:
 
 namespace detail
 {
-// What a member is on the host: a float per component of the two float
-// families - an f16 widened, and narrowed again where it is written - and an
-// int32 or uint32 per component of the integer ones, a matrix its columns one
-// after another.
 template <typename M>
 struct StructHostValue
 {
@@ -633,24 +566,16 @@ struct StructHostValue
                                      Array<Scalar, componentCount(type)>>;
 };
 
-// The components of a value of `type`, 32 bits each on the host, written to
-// and read from its storage at `at`.
 void writeStorageValue(std::byte* at, ValueType type, const void* components);
 void readStorageValue(const std::byte* at, ValueType type, void* components);
 } // namespace detail
 
+// 32 bits per component on the host; an f16 member is widened to float.
 template <typename M>
 using StructHostValue = typename detail::StructHostValue<M>::Value;
 
-// The host's side of a buffer of structs: elements * StructLayout<T>::stride
-// zeroed bytes, each member set and read at the offset StructLayout gives it.
-//
-//     auto particles = StructBufferData<Particle> {64};
-//     particles.set<&Particle::mass>(3, 2.f);
-//     particles.set<&Particle::position>(3, {1.f, 2.f, 3.f});
-//
-// A member of a nested struct takes both pointers: set<&Outer::inner,
-// &Inner::x>(i, value).
+// Zeroed on construction. A nested member takes both pointers:
+// set<&Outer::inner, &Inner::x>(i, value).
 template <ShaderStructLike T>
 class StructBufferData
 {
@@ -743,8 +668,7 @@ private:
 };
 } // namespace eacp::GPU
 
-// Lists a shader struct's members, in the order they are laid out, after the
-// struct's own name. Place it inside the struct, after the members.
+// Place inside the struct after its members, listing them in layout order.
 #define EACP_SHADER_STRUCT(Type, ...)                                               \
     using ShaderStructSelf = Type;                                                  \
     static constexpr std::string_view shaderStructName = #Type;                     \

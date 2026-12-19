@@ -10,8 +10,7 @@
 
 namespace eacp::GPU
 {
-// The authoring vocabulary ComputeKernel and ShaderProgram share, forwarded to
-// the builder both record into.
+// The authoring calls ComputeKernel and ShaderProgram share.
 class ShaderAuthoring
 {
 public:
@@ -26,9 +25,7 @@ protected:
     Half halfConstant(float value);
     UInt unsignedInteger(unsigned value);
 
-    // WGSL's override, its value given at prepare() (OverrideValues.h) and, in
-    // a ShaderProgram, readable in both stages. See
-    // ShaderBuilder::overrideConstant.
+    // Its value is given at prepare() (OverrideValues.h).
     template <OverridableHandle T>
     T overrideConstant(const std::string& name)
     {
@@ -42,15 +39,6 @@ protected:
         return builder.overrideConstant<T>(name, defaultValue);
     }
 
-    // Control flow, forwarded from the builder: a mutable local, the two
-    // branching statements, the loop and its two jumps. See ShaderBuilder for
-    // what each records and why a loop condition is re-tested rather than
-    // hoisted.
-    // Constrained on the handle rather than on the float vocabulary, the way
-    // the builder's own is: the cell a shader walks a grid with is a variable
-    // on the same terms a colour is, and so is the orientation it builds up
-    // over several steps - which is the matrix overload beside it, outside all
-    // three families for the reason a matrix is outside them everywhere here.
     template <ShaderHandleLike T>
     Var<ShaderHandle<T>> var(const T& initialValue)
     {
@@ -74,20 +62,15 @@ protected:
     Var<Bool> var(bool initialValue);
     Var<Int> var(int initialValue);
 
-    // The counter a reduction kernel walks a buffer with - it lives beside the
-    // UInt indices threadId() hands out, and the uint comparisons are what
-    // bound it.
     Var<UInt> var(unsigned initialValue);
 
-    // A shader struct's zero value.
     template <ShaderStructLike T>
     T structZero()
     {
         return builder.structZero<T>();
     }
 
-    // A private array per invocation, in the stage open when it is created
-    // (see PrivateArray and ShaderBuilder::privateArray).
+    // Per invocation, in the stage open when it is created.
     template <typename T, int Size>
     PrivateArray<T, Size> privateArray()
     {
@@ -179,12 +162,8 @@ protected:
         return GPU::defaultCase(std::forward<Body>(body));
     }
 
-    // Ends this invocation: a fragment or vertex function returns here with its
-    // outputs as they evaluate now. In a kernel, every thread of a group that
-    // barriers or folds afterwards must still reach that barrier or fold - a
-    // return some take and others do not, ahead of one, is undefined on the
-    // GPU. Inside a function's body it leaves the function, and
-    // returnEarly(value) returns its result.
+    // Ends the invocation, or the enclosing function. In a kernel, every thread
+    // must still reach any later barrier or group fold.
     void returnEarly();
 
     template <ShaderFunctionValue T>
@@ -193,9 +172,7 @@ protected:
         builder.returnEarly(value);
     }
 
-    // WGSL's fn: a function emitted once and called through the handle
-    // returned, from either stage of a ShaderProgram. See
-    // ShaderBuilder::function and ShaderFunction.h.
+    // Emitted once; the handle is callable from either stage of a ShaderProgram.
     template <typename Signature, typename Body>
     ShaderFunction<Signature> function(const std::string& name, Body&& body)
     {

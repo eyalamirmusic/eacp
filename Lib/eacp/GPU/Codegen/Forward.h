@@ -2,9 +2,6 @@
 
 #include <functional>
 
-// Names from the shader codegen layer, for headers that mention them without
-// needing the EDSL itself.
-
 namespace eacp::GPU
 {
 class ShaderGraph;
@@ -59,11 +56,9 @@ struct ShaderFunction;
 
 class OverrideValues;
 
-// How a module hands over a shader whose program type is nested in a .cpp.
 using ShaderGraphVisitor = std::function<void(const ShaderGraph&)>;
 
-// A shader with one set of its override values, empty for the defaults: what a
-// shader set shows the build, which precompiles D3D12 once per set.
+// OverrideValues is empty for the shader's defaults.
 using ShaderVariantVisitor =
     std::function<void(const ShaderGraph&, const OverrideValues&)>;
 } // namespace eacp::GPU

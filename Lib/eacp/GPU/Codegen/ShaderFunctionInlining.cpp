@@ -3,15 +3,6 @@
 #include <initializer_list>
 #include <map>
 
-// The CPU executor runs no call: every function's body is copied to where it
-// is called. A copy is a Call statement holding the body, its parameters
-// declared from the arguments, a Return in it assigning the result first. The
-// functions' own variables are shared by every copy, which is safe because
-// none recurses and each copy declares them again; a call's result has a
-// variable of its own, so two calls in one expression keep two values. A
-// module variable is one the kernel's body declared, which every copy reads
-// and assigns as the body does.
-
 namespace eacp::GPU
 {
 class FunctionInliner
@@ -94,8 +85,6 @@ private:
         out.add(index);
     }
 
-    // The calls a loop's condition reads run every pass, so they and the test
-    // move to the top of the body and the loop itself tests true.
     void testConditionInBody(Statement& loop, const Vector<int>& calls)
     {
         auto exit = addBlock(BlockRole::Plain);

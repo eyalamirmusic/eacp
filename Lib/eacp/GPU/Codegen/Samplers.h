@@ -5,30 +5,6 @@
 #include <concepts>
 #include <type_traits>
 
-// WGSL's sampler and sampler_comparison: a sampler the shader declares as a
-// binding of its own and hands to a sampling function, in place of the
-// TextureSampling baked into the texture member. What the sampler does is
-// whatever Device::makeSampler made the one bound at its slot - filter, mip
-// filter, address mode per axis, border colour, anisotropy, LOD clamp and,
-// for a comparison sampler, the CompareFunction.
-//
-//     Uniform<Texture2D> image;
-//     Uniform<SamplerBinding> smooth;
-//
-//     setFragment(sample(image, smooth, uv));
-//     ...
-//     shader.smooth = device.makeSampler(linearRepeat);
-//
-// A sampler takes its slot from the texture counter: MSL sampler(slot), HLSL
-// register(s<RenderPass::samplerRegisterBase + slot>), and on Vulkan the
-// sampler at binding 8 + slot (the compute range for a kernel). Shader model
-// 5.0 ends at s15, so on D3D12 a sampler slot must be below 8
-// (Device::maxSamplerSlots()): declare samplers before textures past the
-// eighth. It is bound
-// with RenderPass::setFragmentSampler or ComputePass::setSampler, which a
-// Uniform member's bind does. See "Samplers as bindings" in
-// Lib/eacp/GPU/README.md.
-
 namespace eacp::GPU
 {
 namespace detail
@@ -59,13 +35,13 @@ int addSampledFunction(ShaderGraph* graph,
                        int component);
 } // namespace detail
 
-// A plain sampler: every sampling function but the comparisons.
+// Slots share the texture counter; on D3D12 they must stay below
+// Device::maxSamplerSlots(), so declare samplers before the ninth texture.
 struct SamplerBinding : detail::SamplerHandle
 {
 };
 
-// A comparison sampler, for the comparison functions alone; the Sampler bound
-// at its slot has a SamplerDescriptor::compare.
+// Bind a Sampler made with a SamplerDescriptor::compare.
 struct ComparisonSamplerBinding : detail::SamplerHandle
 {
 };
@@ -81,8 +57,6 @@ concept DepthTextureHandle =
 template <typename T>
 concept FlatTextureHandle = SampledTextureHandle<T> && !LayeredTextureHandle<T>;
 
-// What a sample of T is addressed with, what it gives, and what names its
-// level - an integer on a depth kind, as WGSL has it.
 template <typename T>
 using SamplingCoordinatesOf =
     std::conditional_t<detail::isPlanarTextureHandle<T>, Float2, Float3>;
@@ -304,8 +278,7 @@ Float sampleCompareLevel(const T& texture,
                                              {reference.nodeOn(*texture.graph)});
 }
 
-// textureGather: one component (0 to 3) of a colour kind's four texels, a
-// depth kind's one channel. No volume, as in WGSL.
+// component is 0 to 3.
 template <ColourTextureHandle T>
     requires FlatTextureHandle<T> && (!std::derived_from<T, Texture3D>)
 Float4 gather(const T& texture,

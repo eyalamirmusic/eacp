@@ -15,8 +15,6 @@ Handle rayQueryHandleOf(ShaderGraph& graph, int node)
     return handle;
 }
 
-// Read once, where it stands, into a variable: what the rest of the graph
-// reads is that variable, so nothing moves a query's read away from it.
 template <typename Handle>
 Handle captureRayQueryValue(ShaderGraph& graph, int value)
 {
@@ -31,8 +29,6 @@ Handle captureCandidateField(ShaderGraph& graph, int query, RayQueryField field)
                                         graph.addRayQueryField(query, field, true));
 }
 
-// A committed field is undefined on a miss on every backend, so the miss's
-// own value is selected in its place.
 template <typename Handle>
 Handle captureCommittedField(
     ShaderGraph& graph, int query, RayQueryField field, int hit, int missValue)
@@ -79,9 +75,6 @@ void recordCandidateLoop(ShaderGraph& graph,
     graph.endRayQueryCandidates();
 }
 
-// The miss's distance reads tMax after the query, and a candidate test may
-// have assigned what tMax was computed from, so one that is not pure is
-// captured before the query starts.
 int captureBeforeQuery(ShaderGraph& graph, int node)
 {
     if (graph.isPure(node))
