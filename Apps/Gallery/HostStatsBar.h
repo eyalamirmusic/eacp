@@ -1,5 +1,6 @@
 #pragma once
 
+#include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/UI/UI.h>
 
 #include <functional>
@@ -33,5 +34,6 @@ struct HostStatsBar final : UI::Component
 
 private:
     std::string lastPainted;
+    Threads::AsyncScope scope;
 };
 } // namespace eacp::Gallery

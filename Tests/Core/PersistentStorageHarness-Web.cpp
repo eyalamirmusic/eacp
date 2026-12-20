@@ -54,7 +54,7 @@ struct PersistentStorageHarness
         {
             Console::print("no IndexedDB: the directory is the in-memory one");
             check(!persistent, "nothing is mounted on it");
-            Threads::callAsync([this] { finish(nullptr); });
+            scope.call([this] { finish(nullptr); });
             return;
         }
 
@@ -62,11 +62,11 @@ struct PersistentStorageHarness
 
         if (!persistent)
         {
-            Threads::callAsync([this] { finish(nullptr); });
+            scope.call([this] { finish(nullptr); });
             return;
         }
 
-        Threads::callAfter(Time::MS {10000}, [this] { finish("timed out"); });
+        scope.callAfter(Time::MS {10000}, [this] { finish("timed out"); });
 
         if (eacp_test_storage_reloaded() != 0)
         {
@@ -87,23 +87,22 @@ struct PersistentStorageHarness
         eacp_test_storage_check_stored(
             dataRoot.str().c_str(), plain.str().c_str(), atomic.str().c_str());
 
-        Threads::callAfter(
-            Time::MS {50},
-            [this, attempts]
-            {
-                auto stored = eacp_test_storage_stored();
+        scope.callAfter(Time::MS {50},
+                        [this, attempts]
+                        {
+                            auto stored = eacp_test_storage_stored();
 
-                if (stored == 1)
-                {
-                    Console::print("ok   both files reached IndexedDB");
-                    return eacp_test_storage_reload();
-                }
+                            if (stored == 1)
+                            {
+                                Console::print("ok   both files reached IndexedDB");
+                                return eacp_test_storage_reload();
+                            }
 
-                if (attempts > 100)
-                    return finish("the files never reached IndexedDB");
+                            if (attempts > 100)
+                                return finish("the files never reached IndexedDB");
 
-                waitUntilStored(attempts + 1);
-            });
+                            waitUntilStored(attempts + 1);
+                        });
     }
 
     void checkAfterReload()
@@ -125,8 +124,8 @@ struct PersistentStorageHarness
     {
         if (eacp_test_storage_holding() == 0 && attempts < 200)
         {
-            Threads::callAfter(Time::MS {1},
-                               [this, attempts] { writeWhileHeld(attempts + 1); });
+            scope.callAfter(Time::MS {1},
+                            [this, attempts] { writeWhileHeld(attempts + 1); });
             return;
         }
 
@@ -140,9 +139,9 @@ struct PersistentStorageHarness
     {
         if (eacp_test_storage_writing_back() == 0 && attempts < 200)
         {
-            Threads::callAfter(Time::MS {1},
-                               [this, attempts]
-                               { quitWhileWritingBack(attempts + 1); });
+            scope.callAfter(Time::MS {1},
+                            [this, attempts]
+                            { quitWhileWritingBack(attempts + 1); });
             return;
         }
 
@@ -181,6 +180,7 @@ struct PersistentStorageHarness
 
     int failures = 0;
     bool finished = false;
+    Threads::AsyncScope scope;
 };
 
 int main()

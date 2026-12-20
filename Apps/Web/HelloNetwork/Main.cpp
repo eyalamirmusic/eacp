@@ -92,11 +92,7 @@ struct HelloNetwork
         runNext();
     }
 
-    ~HelloNetwork()
-    {
-        *alive = false;
-        HTTP::cancelAllAsyncRequests();
-    }
+    ~HelloNetwork() { HTTP::cancelAllAsyncRequests(); }
 
     std::string url(const std::string& path) const { return server + path; }
 
@@ -112,24 +108,18 @@ struct HelloNetwork
 
         auto index = next++;
         auto reported = std::make_shared<bool>(false);
-        auto report = [this, alive = alive, index, reported](
-                          bool passed, const std::string& detail)
+        auto report = [this, index, reported](bool passed, const std::string& detail)
         {
-            if (!*alive || std::exchange(*reported, true))
+            if (std::exchange(*reported, true))
                 return;
 
             record(index, passed, detail);
-            Threads::callAsync(
-                [this, alive]
-                {
-                    if (*alive)
-                        runNext();
-                });
+            scope.call([this] { runNext(); });
         };
 
-        Threads::callAfter(answerLimit,
-                           [report] { report(false, "no answer in time"); });
-        checks[index].run(report);
+        scope.callAfter(answerLimit,
+                        [report] { report(false, "no answer in time"); });
+        checks[index].run(scope.wrap(report));
     }
 
     void record(int index, bool passed, const std::string& detail)
@@ -345,7 +335,6 @@ struct HelloNetwork
     }
 
     std::string server = serverFromArguments();
-    std::shared_ptr<bool> alive = std::make_shared<bool>(true);
     OwningPointer<WebSocket::Connection> webSocket;
     std::string echoed;
     int next = 0;
@@ -365,6 +354,8 @@ struct HelloNetwork
         {"fetchAsync twice", [this](const Done& d) { checkOnlineResource(d); }},
         {"WebSocket echo and close", [this](const Done& d) { checkWebSocket(d); }},
     };
+
+    Threads::AsyncScope scope;
 };
 
 int main(int argc, char* argv[])

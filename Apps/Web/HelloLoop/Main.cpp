@@ -11,9 +11,9 @@ struct HelloLoop
         Console::print(Strings::concat(
             "HelloLoop on ", Platform::name(), ", ", Files::executablePath().str()));
 
-        Threads::callAfter(Time::MS {50}, [this] { step("callAfter", 1); });
-        Threads::callAsync([this] { step("callAsync", 0); });
-        Threads::callAfter(Time::MS {5000}, [this] { finish(false); });
+        scope.callAfter(Time::MS {50}, [this] { step("callAfter", 1); });
+        scope.call([this] { step("callAsync", 0); });
+        scope.callAfter(Time::MS {5000}, [this] { finish(false); });
     }
 
     void step(const std::string& name, int expected)
@@ -45,6 +45,7 @@ struct HelloLoop
     int steps = 0;
     int ticks = 0;
     std::optional<Threads::Timer> timer;
+    Threads::AsyncScope scope;
 };
 
 int main()

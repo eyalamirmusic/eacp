@@ -1,4 +1,5 @@
 #include <eacp/Core/Maths/Maths.h>
+#include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/UI/UI.h>
 
 #include <Gallery/Demo.h>
@@ -235,11 +236,12 @@ struct DemoHost final : UI::HostFor<DemoRoot>
         if (list.getScrollPosition() == before && !stopping)
         {
             stopping = true;
-            Threads::callAsync([this] { setContinuous(false); });
+            scope.call([this] { setContinuous(false); });
         }
     }
 
     bool stopping = false;
+    Threads::AsyncScope scope;
 };
 
 Graphics::WindowOptions makeOptions()

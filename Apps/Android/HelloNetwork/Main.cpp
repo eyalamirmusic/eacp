@@ -1,3 +1,4 @@
+#include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Files.h>
 #include <eacp/Core/Utils/Format.h>
@@ -263,18 +264,6 @@ private:
         { done(skip("no check")); };
     };
 
-    template <typename Function>
-    auto whileAlive(const Function& function) const
-    {
-        auto token = std::weak_ptr<bool> {alive};
-
-        return [token, function](const auto&... args)
-        {
-            if (token.lock())
-                function(args...);
-        };
-    }
-
     void runNext()
     {
         if (current == (int) steps.size())
@@ -289,9 +278,9 @@ private:
         auto expire = [this, index]
         { finishStep(index, fail("no answer within 60 s")); };
 
-        Threads::callAfter(stepTimeout, whileAlive(expire));
+        scope.callAfter(stepTimeout, expire);
         report("RUN " + steps[index].name);
-        steps[index].run(whileAlive(finish));
+        steps[index].run(scope.wrap(finish));
     }
 
     void finishStep(int index, const Result& result)
@@ -346,7 +335,7 @@ private:
             done(pass(describe(response) + ", Content-Type " + type));
         };
 
-        HTTP::asyncRequest(request, whileAlive(onResponse));
+        HTTP::asyncRequest(request, scope.wrap(onResponse));
     }
 
     std::string loopbackUrl(const std::string& path) const
@@ -388,7 +377,7 @@ private:
             loopbackPost(done);
         };
 
-        HTTP::asyncRequest(request, whileAlive(onResponse));
+        HTTP::asyncRequest(request, scope.wrap(onResponse));
     }
 
     void loopbackPost(const Done& done)
@@ -407,7 +396,7 @@ private:
             loopbackMissing(done);
         };
 
-        HTTP::asyncRequest(request, whileAlive(onResponse));
+        HTTP::asyncRequest(request, scope.wrap(onResponse));
     }
 
     void loopbackMissing(const Done& done)
@@ -425,7 +414,7 @@ private:
             done(pass("GET 200, POST echoed, 404 on port " + port));
         };
 
-        HTTP::asyncRequest(request, whileAlive(onResponse));
+        HTTP::asyncRequest(request, scope.wrap(onResponse));
     }
 
     void download(const Done& done)
@@ -467,7 +456,7 @@ private:
             cancelledDownload(done);
         };
 
-        performOnWorker(work, whileAlive(onResponse));
+        performOnWorker(work, scope.wrap(onResponse));
     }
 
     void cancelOnceUnderWay(const std::shared_ptr<HTTP::DownloadProgress>& progress)
@@ -482,7 +471,7 @@ private:
         }
 
         auto again = [this, progress] { cancelOnceUnderWay(progress); };
-        Threads::callAfter(Time::MS {10}, whileAlive(again));
+        scope.callAfter(Time::MS {10}, again);
     }
 
     void cancelledDownload(const Done& done)
@@ -516,7 +505,7 @@ private:
             done(pass("complete download and a " + detail));
         };
 
-        performOnWorker(work, whileAlive(onResponse));
+        performOnWorker(work, scope.wrap(onResponse));
         cancelOnceUnderWay(progress);
     }
 
@@ -538,7 +527,7 @@ private:
             done(pass(detail));
         };
 
-        HTTP::asyncRequest(request, whileAlive(onResponse));
+        HTTP::asyncRequest(request, scope.wrap(onResponse));
     }
 
     OnlineResource::Options resourceOptions() const
@@ -570,7 +559,7 @@ private:
         { done(fail("first fetch rejected: " + message)); };
 
         OnlineResource::fetchAsync(resourceOptions())
-            .then(whileAlive(onFirst), whileAlive(onError));
+            .then(scope.wrap(onFirst), scope.wrap(onError));
     }
 
     void onlineResourceAgain(const Done& done, const std::string& path)
@@ -593,7 +582,7 @@ private:
         { done(fail("second fetch rejected: " + message)); };
 
         OnlineResource::fetchAsync(resourceOptions())
-            .then(whileAlive(onSecond), whileAlive(onError));
+            .then(scope.wrap(onSecond), scope.wrap(onError));
     }
 
     void webSocketEcho(const Done& done)
@@ -753,7 +742,6 @@ private:
         tlsClient.create(tlsEchoUrl, callbacks);
     }
 
-    std::shared_ptr<bool> alive = std::make_shared<bool>(true);
     OutcomeCallback onOutcome = [](Outcome) {};
     Vector<Step> steps;
     Vector<std::string> failures;
@@ -764,6 +752,7 @@ private:
     OwningPointer<WebSocket::Connection> webSocketClient;
     OwningPointer<WebSocket::Connection> refusedClient;
     OwningPointer<WebSocket::Connection> tlsClient;
+    Threads::AsyncScope scope;
 };
 
 struct HelloNetwork
