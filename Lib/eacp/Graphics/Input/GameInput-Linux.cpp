@@ -595,7 +595,7 @@ private:
                 continue;
 
             if (length < 0)
-                return errno == EAGAIN || errno == EWOULDBLOCK;
+                return Posix::wouldBlock(errno);
 
             if (length == 0)
                 return false;

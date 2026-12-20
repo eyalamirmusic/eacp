@@ -1,6 +1,7 @@
 #include "ChannelInternal.h"
 
-#include <cstdlib>
+#include <eacp/Core/Utils/Environment.h>
+
 #include <string>
 #include <unistd.h>
 
@@ -9,8 +10,7 @@ namespace eacp::IPC::detail
 
 FilePath channelRoot()
 {
-    if (auto* runtime = std::getenv("XDG_RUNTIME_DIR");
-        runtime != nullptr && runtime[0] != '\0')
+    if (auto runtime = getEnvValue("XDG_RUNTIME_DIR"); !runtime.empty())
         return FilePath {runtime} / "eacp.channels";
 
     return FilePath::tempDirectory()

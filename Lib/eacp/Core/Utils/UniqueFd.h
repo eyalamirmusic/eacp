@@ -80,6 +80,68 @@ inline FdPipe openCloseOnExecPipe()
     return {UniqueFd {ends[0]}, UniqueFd {ends[1]}};
 }
 
+// Sets or clears O_NONBLOCK, keeping the other status flags; false on failure.
+inline bool setNonBlocking(int fd, bool enabled = true)
+{
+    auto flags = ::fcntl(fd, F_GETFL, 0);
+
+    if (flags < 0)
+        return false;
+
+    auto wanted = enabled ? (flags | O_NONBLOCK) : (flags & ~O_NONBLOCK);
+    return ::fcntl(fd, F_SETFL, wanted) == 0;
+}
+
+inline bool wouldBlock(int error)
+{
+    return error == EAGAIN || error == EWOULDBLOCK;
+}
+
+// A self-pipe, both ends non-blocking and close-on-exec: signal() leaves
+// readFd() readable until drain(). Any thread may signal.
+class WakePipe
+{
+public:
+    WakePipe()
+        : ends(openCloseOnExecPipe())
+    {
+        if (!ends.isValid())
+            return;
+
+        setNonBlocking(ends.readEnd.get());
+        setNonBlocking(ends.writeEnd.get());
+    }
+
+    bool isValid() const { return ends.isValid(); }
+
+    int readFd() const { return ends.readEnd.get(); }
+
+    void signal() const
+    {
+        if (!ends.writeEnd)
+            return;
+
+        auto byte = char {1};
+        auto written = ::write(ends.writeEnd.get(), &byte, 1);
+        (void) written;
+    }
+
+    void drain() const
+    {
+        if (!ends.readEnd)
+            return;
+
+        char scratch[64];
+
+        while (::read(ends.readEnd.get(), scratch, sizeof(scratch)) > 0)
+        {
+        }
+    }
+
+private:
+    FdPipe ends;
+};
+
 // Calls `call` again for as long as it fails with EINTR, and returns its first
 // other result.
 template <typename Fn>

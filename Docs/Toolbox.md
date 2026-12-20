@@ -164,7 +164,11 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `Posix::UniqueFd` (`UniqueFd.h`, POSIX sources only) — move-only owner of a
   file descriptor closed with `close`; any negative value is empty; `get`,
   `release`, `reset`. Beside it `openCloseOnExecPipe()` (an `FdPipe` of two
-  close-on-exec ends, both empty on failure) and `retryOnEintr(fn)`
+  close-on-exec ends, both empty on failure), `retryOnEintr(fn)`,
+  `setNonBlocking(fd, enabled = true)` (toggles only `O_NONBLOCK`; false on
+  failure), `wouldBlock(errno)` (`EAGAIN` or `EWOULDBLOCK`) and `WakePipe`, a
+  self-pipe to poll on: `signal()` from any thread leaves `readFd()` readable
+  until `drain()`
 
 ## Time — `Core/Utils/Time.h` (`eacp::Time`)
 

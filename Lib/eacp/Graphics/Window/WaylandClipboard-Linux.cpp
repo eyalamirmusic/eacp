@@ -43,10 +43,7 @@ void waylandWriteAll(int fd, const std::string& data)
 {
     waylandIgnoreBrokenPipes();
 
-    auto flags = ::fcntl(fd, F_GETFL, 0);
-
-    if (flags >= 0)
-        ::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    Posix::setNonBlocking(fd);
 
     auto deadline = Time::Deadline {waylandClipboardTimeout};
     auto sent = size_t {0};
@@ -61,7 +58,7 @@ void waylandWriteAll(int fd, const std::string& data)
             continue;
         }
 
-        if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+        if (written < 0 && Posix::wouldBlock(errno))
         {
             auto waiting = pollfd {fd, POLLOUT, 0};
 
@@ -448,8 +445,7 @@ std::string WaylandClipboard::receiveSelection(const Vector<std::string>& mimes)
 
     const auto readEnd = ends.readEnd.get();
 
-    if (auto flags = ::fcntl(readEnd, F_GETFL, 0); flags >= 0)
-        ::fcntl(readEnd, F_SETFL, flags | O_NONBLOCK);
+    Posix::setNonBlocking(readEnd);
 
     wl_data_offer_receive(selection->offer, wanted->c_str(), ends.writeEnd.get());
     ends.writeEnd.reset();
