@@ -8,6 +8,7 @@ set(core_test_sources
         AppTests.cpp
         ArgsTests.cpp
         AsyncCoroutineTests.cpp
+        AsyncScopeTests.cpp
         AsyncTests.cpp
         Base64Tests.cpp
         # Touches the real system clipboard, and restores whatever was there.

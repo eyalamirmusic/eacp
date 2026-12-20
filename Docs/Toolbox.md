@@ -321,6 +321,10 @@ become U+FFFD, one per maximal subpart) and none failing:
 
 - `callAsync(func)` — run on the main thread
 - `callAfter(MS, func)` — run on the main thread later
+- `AsyncScope` (`AsyncScope.h`) — a member that posts work for its owner:
+  `call(func)`, `callAfter(MS, func)`, and `wrap(func)` for a sink on another
+  thread; what is still queued when the owner is destroyed is skipped. Use it
+  instead of a `weak_ptr` or `shared_ptr<bool>` alive flag in the lambda
 - `Timer(cb, MS | Hz)` — periodic callback
 - `Thread` — joining thread, `start`, `join`; `ThreadOptions` name
   ("EACP Thread"), priority (`Normal`) and `realtime` (`RealtimeOptions`,

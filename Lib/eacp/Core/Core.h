@@ -20,6 +20,7 @@
 #include "Process/Process.h"
 #include "Sensors/Motion.h"
 #include "Threads/Async.h"
+#include "Threads/AsyncScope.h"
 #include "Threads/EventLoop.h"
 #include "Threads/Thread.h"
 #include "Threads/ThreadPool.h"

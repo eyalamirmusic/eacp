@@ -536,6 +536,16 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
 
 - `EventLoop`: CFRunLoop wrapper with `run()`, `quit()`, `call(Callback)`
 - `callAsync(Callback)`: Schedule function on main thread, in posting order
+- `AsyncScope` (`AsyncScope.h`): the way an object posts work for itself. Own
+  one as a member, post with `async.call([this] { ... })` or
+  `async.callAfter(delay, ...)`, and whatever is still queued when the owner is
+  destroyed is skipped, with no alive flag or `weak_ptr` in the lambda. The
+  owner is destroyed on the main thread, where the posted work also runs, so
+  the check cannot race. `call` and `callAfter` may be used from any thread
+  while the owner lives; a sink on a thread that can outlive it (a camera or
+  decoder callback) takes `async.wrap(func)`, a callable that holds only the
+  scope's token and posts `func` with copies of its arguments. On the
+  one-thread web build the same calls post to the browser loop
 - `runFor` (behind `runEventLoopFor`/`runEventLoopUntil`) makes one
   non-blocking pass over what is already queued before it looks at its
   deadline, so a 0 ms pump still runs earlier `callAsync` work; on Windows the

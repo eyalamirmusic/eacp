@@ -16,6 +16,7 @@
 #include <eacp/Core/ObjC/RuntimeClass.h>
 #include <eacp/Core/ObjC/Strings.h>
 #include <eacp/Core/Platform/Platform.h>
+#include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/ThreadUtils.h>
 #include <eacp/Graphics/Primitives/GraphicUtils.h>
@@ -330,6 +331,8 @@ struct WebView::Native
     bool observingTitle = false;
     bool loadDeclinedPopupsInline = true;
     bool promptForMediaCapture = false;
+
+    Threads::AsyncScope async;
 };
 
 struct WebViewNativeAccess
@@ -357,18 +360,22 @@ struct WebViewNativeAccess
 
 namespace
 {
+template <typename Notify>
+void notifyOwnerAsync(id self, Notify notify)
+{
+    if (auto native = getWebViewDelegateState(self)->nativeWeak.lock())
+        native->async.call([&owner = native->owner, notify] { notify(owner); });
+}
+
 void webViewDelegateDidStartNavigation(id self,
                                        SEL,
                                        WKWebView* webView,
                                        WKNavigation*)
 {
     auto url = toStdString(webView.URL.absoluteString);
-    eacp::Threads::callAsync(
-        [weak = getWebViewDelegateState(self)->nativeWeak, url]()
-        {
-            if (auto native = weak.lock())
-                native->owner.onNavigationStarted(url);
-        });
+    notifyOwnerAsync(self,
+                     [url](eacp::Graphics::WebView& owner)
+                     { owner.onNavigationStarted(url); });
 }
 
 void webViewDelegateDidFinishNavigation(id self,
@@ -377,36 +384,27 @@ void webViewDelegateDidFinishNavigation(id self,
                                         WKNavigation*)
 {
     auto url = toStdString(webView.URL.absoluteString);
-    eacp::Threads::callAsync(
-        [weak = getWebViewDelegateState(self)->nativeWeak, url]()
-        {
-            if (auto native = weak.lock())
-                native->owner.onNavigationFinished(url);
-        });
+    notifyOwnerAsync(self,
+                     [url](eacp::Graphics::WebView& owner)
+                     { owner.onNavigationFinished(url); });
 }
 
 void webViewDelegateDidFailProvisionalNavigation(
     id self, SEL, WKWebView*, WKNavigation*, NSError* error)
 {
     auto errorStr = errorDescription(error);
-    eacp::Threads::callAsync(
-        [weak = getWebViewDelegateState(self)->nativeWeak, errorStr]()
-        {
-            if (auto native = weak.lock())
-                native->owner.onNavigationFailed(errorStr);
-        });
+    notifyOwnerAsync(self,
+                     [errorStr](eacp::Graphics::WebView& owner)
+                     { owner.onNavigationFailed(errorStr); });
 }
 
 void webViewDelegateDidFailNavigation(
     id self, SEL, WKWebView*, WKNavigation*, NSError* error)
 {
     auto errorStr = errorDescription(error);
-    eacp::Threads::callAsync(
-        [weak = getWebViewDelegateState(self)->nativeWeak, errorStr]()
-        {
-            if (auto native = weak.lock())
-                native->owner.onNavigationFailed(errorStr);
-        });
+    notifyOwnerAsync(self,
+                     [errorStr](eacp::Graphics::WebView& owner)
+                     { owner.onNavigationFailed(errorStr); });
 }
 
 void webViewDelegateWebContentProcessDidTerminate(id self, SEL, WKWebView*)
@@ -427,12 +425,9 @@ void webViewDelegateObserveValue(id self,
 
     auto* webView = (WKWebView*) object;
     auto title = toStdString(webView.title);
-    eacp::Threads::callAsync(
-        [weak = getWebViewDelegateState(self)->nativeWeak, title]()
-        {
-            if (auto native = weak.lock())
-                native->owner.onTitleChanged(title);
-        });
+    notifyOwnerAsync(self,
+                     [title](eacp::Graphics::WebView& owner)
+                     { owner.onTitleChanged(title); });
 }
 
 WKWebView* webViewDelegateCreateWebView(id self,
@@ -468,12 +463,8 @@ WKWebView* webViewDelegateCreateWebView(id self,
 
 void webViewDelegateDidClose(id self, SEL, WKWebView*)
 {
-    eacp::Threads::callAsync(
-        [weak = getWebViewDelegateState(self)->nativeWeak]()
-        {
-            if (auto native = weak.lock())
-                native->owner.onClose();
-        });
+    notifyOwnerAsync(self,
+                     [](eacp::Graphics::WebView& owner) { owner.onClose(); });
 }
 
 void openURLExternally(NSURL* url)
@@ -571,12 +562,9 @@ NSURL* uniqueDownloadDestination(NSString* suggestedFilename)
 
 void reportDownloadFailure(id self, const std::string& error)
 {
-    eacp::Threads::callAsync(
-        [weak = getWebViewDelegateState(self)->nativeWeak, error]()
-        {
-            if (auto native = weak.lock())
-                native->owner.onDownloadFailed(error);
-        });
+    notifyOwnerAsync(self,
+                     [error](eacp::Graphics::WebView& owner)
+                     { owner.onDownloadFailed(error); });
 }
 
 API_AVAILABLE(macos(11.3), ios(14.5))
@@ -628,12 +616,9 @@ void webViewDelegateDownloadDidFinish(id self, SEL, WKDownload* download)
     auto path = it->second;
     state->downloadDestinations.erase(it);
 
-    eacp::Threads::callAsync(
-        [weak = state->nativeWeak, path]()
-        {
-            if (auto native = weak.lock())
-                native->owner.onDownloadFinished(path);
-        });
+    notifyOwnerAsync(self,
+                     [path](eacp::Graphics::WebView& owner)
+                     { owner.onDownloadFinished(path); });
 }
 
 API_AVAILABLE(macos(11.3), ios(14.5))

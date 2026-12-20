@@ -320,19 +320,14 @@ void ComponentHost::retireAnimationClockWhenIdle()
 
     animationClockRetiring = true;
 
-    auto token = std::weak_ptr<bool> {alive};
-    auto retire = [this, token]
-    {
-        if (token.expired())
-            return;
+    async.call(
+        [this]
+        {
+            animationClockRetiring = false;
 
-        animationClockRetiring = false;
-
-        if (!needsAnimationClock())
-            animationClock.reset();
-    };
-
-    Threads::callAsync(retire);
+            if (!needsAnimationClock())
+                animationClock.reset();
+        });
 }
 
 float ComponentHost::getAtlasFillFraction() const

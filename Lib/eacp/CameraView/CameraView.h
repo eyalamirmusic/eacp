@@ -1,6 +1,7 @@
 #pragma once
 
 #include <eacp/Camera/Camera.h>
+#include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/GPU/Texture/Texture.h>
 #include <eacp/GPU/View/GPUView.h>
 #include <eacp/Sprites/Sprites.h>
@@ -76,7 +77,7 @@ private:
     RenderMode renderMode = RenderMode::OnFrameArrival;
 
     Callback arrivalTick = [] {};
-    std::shared_ptr<bool> alive = std::make_shared<bool>(true);
+    Threads::AsyncScope async;
 
     Sprites::SpriteRenderer renderer;
 

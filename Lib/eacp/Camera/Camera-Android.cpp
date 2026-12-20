@@ -2,6 +2,7 @@
 
 #include <eacp/Core/Android/Jni.h>
 #include <eacp/Core/Android/Permissions-Android.h>
+#include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Logging.h>
@@ -557,11 +558,7 @@ struct Camera::Native
         { static_cast<Native*>(self)->onImage(source); };
     }
 
-    ~Native()
-    {
-        *alive = false;
-        stop();
-    }
+    ~Native() { stop(); }
 
     bool start(const CameraConfig& config)
     {
@@ -751,15 +748,13 @@ struct Camera::Native
         LOG("Camera: device ", reason, "; stopping");
         running.store(false);
 
-        auto guard = alive;
         auto lostGeneration = generation.load();
-        auto stopOnMain = [this, guard, lostGeneration]
-        {
-            if (*guard && generation.load() == lostGeneration)
-                stop();
-        };
-
-        Threads::callAsync(stopOnMain);
+        async.call(
+            [this, lostGeneration]
+            {
+                if (generation.load() == lostGeneration)
+                    stop();
+            });
     }
 
     int displayRotationDegrees()
@@ -848,7 +843,7 @@ struct Camera::Native
 
     std::atomic<bool> running {false};
     std::atomic<std::uint64_t> generation {0};
-    std::shared_ptr<bool> alive = std::make_shared<bool>(true);
+    Threads::AsyncScope async;
 
     Threads::Mutex deliveryMutex;
     bool delivering = false;
