@@ -2,6 +2,7 @@
 
 #include <eacp/Core/App/Clipboard.h>
 #include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Utils/UniqueFd.h>
 #include <eacp/Graphics/Window/NativeChildSurface.h>
 
 #include <wayland-client.h>
@@ -353,31 +354,25 @@ struct TestShmBuffer
         const auto stride = width * 4;
         byteSize = (size_t) stride * (size_t) height;
 
-        auto fd = ::memfd_create("eacp-wayland-test", MFD_CLOEXEC);
+        auto fd =
+            eacp::Posix::UniqueFd {::memfd_create("eacp-wayland-test", MFD_CLOEXEC)};
 
-        if (fd < 0 || ::ftruncate(fd, (off_t) byteSize) != 0)
-        {
-            if (fd >= 0)
-                ::close(fd);
-
+        if (!fd || ::ftruncate(fd.get(), (off_t) byteSize) != 0)
             return false;
-        }
 
-        pixels =
-            ::mmap(nullptr, byteSize, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        pixels = ::mmap(
+            nullptr, byteSize, PROT_READ | PROT_WRITE, MAP_SHARED, fd.get(), 0);
 
         if (pixels == MAP_FAILED)
         {
             pixels = nullptr;
-            ::close(fd);
             return false;
         }
 
-        auto* pool = wl_shm_create_pool(shm, fd, (int32_t) byteSize);
+        auto* pool = wl_shm_create_pool(shm, fd.get(), (int32_t) byteSize);
         buffer = wl_shm_pool_create_buffer(
             pool, 0, width, height, stride, WL_SHM_FORMAT_ARGB8888);
         wl_shm_pool_destroy(pool);
-        ::close(fd);
 
         return buffer != nullptr;
     }
