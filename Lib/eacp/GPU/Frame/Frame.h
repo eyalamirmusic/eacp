@@ -217,6 +217,7 @@ private:
 
     void resumeRecording();
     friend class Device;
+    friend class TemporalUpscalerBackend;
 
     struct Nesting
     {

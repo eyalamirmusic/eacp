@@ -131,6 +131,11 @@ bool Device::supportsRayQueries() const
     return false;
 }
 
+bool Device::supportsNativeUpscaling() const
+{
+    return false;
+}
+
 bool Device::buildsHardwareRayQueries() const
 {
     return false;

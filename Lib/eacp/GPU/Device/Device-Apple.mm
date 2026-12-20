@@ -6,6 +6,7 @@
 #include "../Frame/ComputePass.h"
 #include "../Frame/RenderPass.h"
 #include "../Pipeline/MetalFunctions-Apple.h"
+#include "../Upscaling/MetalFX-Apple.h"
 
 #include <eacp/Core/ObjC/CFRef.h>
 #include <eacp/Core/ObjC/ObjC.h>
@@ -423,6 +424,24 @@ bool Device::supportsRayQueries() const
         return metalDevice.supportsRaytracing == YES
                && metalDevice.supportsRaytracingFromRender == YES;
     }
+
+    return false;
+}
+
+bool Device::supportsNativeUpscaling() const
+{
+    if (!isValid())
+        return false;
+
+#if EACP_HAS_METALFX
+    if (@available(macOS 13.0, iOS 16.0, *))
+    {
+        auto descriptorClass = metalFXTemporalScalerDescriptorClass();
+        auto metalDevice = (__bridge id<MTLDevice>) nativeDevice();
+        return descriptorClass != nil
+               && [descriptorClass supportsDevice:metalDevice] == YES;
+    }
+#endif
 
     return false;
 }
