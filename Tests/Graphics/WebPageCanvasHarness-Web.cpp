@@ -1,3 +1,4 @@
+#include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/Graphics/Graphics.h>
 #include <eacp/Graphics/View/View-Linux.h>
 
@@ -42,15 +43,15 @@ struct WebPageCanvasHarness
         if (!hasPage)
         {
             Console::print("no document: the window is headless");
-            Threads::callAsync([this] { finish(nullptr); });
+            scope.call([this] { finish(nullptr); });
             return;
         }
 
         content.addSubview(presenter);
         requestViewSurface(presenter).onAvailable = [this] { surfaceAvailable(); };
 
-        Threads::callAfter(Time::MS {5000},
-                           [this] { finish("the presenting view got no canvas"); });
+        scope.callAfter(Time::MS {5000},
+                        [this] { finish("the presenting view got no canvas"); });
     }
 
     void check(bool condition, const char* what)
@@ -104,6 +105,7 @@ struct WebPageCanvasHarness
 
     int failures = 0;
     bool finished = false;
+    Threads::AsyncScope scope;
 };
 
 int main()

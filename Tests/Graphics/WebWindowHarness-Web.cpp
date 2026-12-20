@@ -1,5 +1,6 @@
 #include <eacp/Core/App/Clipboard.h>
 #include <eacp/Core/Maths/Maths.h>
+#include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/Graphics/Graphics.h>
 #include <eacp/Graphics/View/View-Linux.h>
 
@@ -200,7 +201,7 @@ struct WebWindowHarness
         else
             checkHeadless();
 
-        Threads::callAfter(Time::MS {10000}, [this] { finish("timed out"); });
+        scope.callAfter(Time::MS {10000}, [this] { finish("timed out"); });
     }
 
     void check(bool condition, const char* what)
@@ -588,7 +589,7 @@ struct WebWindowHarness
     void surfaceAvailable()
     {
         if (++available == 2)
-            Threads::callAsync([this] { checkSurfacesThenTick(); });
+            scope.call([this] { checkSurfacesThenTick(); });
     }
 
     void checkSurfacesThenTick()
@@ -829,6 +830,7 @@ struct WebWindowHarness
     int available = 0;
     int failures = 0;
     bool finished = false;
+    Threads::AsyncScope scope;
 };
 
 int main()

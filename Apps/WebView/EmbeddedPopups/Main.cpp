@@ -1,3 +1,4 @@
+#include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/WebView/WebView.h>
 #include <EmbeddedPopupsResources.h>
 
@@ -63,13 +64,14 @@ struct ParentView final : View
     {
         popups.createNew(std::move(popupWebView),
                          [this](PopupWindow* p)
-                         { Threads::callAsync([this, p]() { closePopup(p); }); });
+                         { scope.call([this, p] { closePopup(p); }); });
     }
 
     void closePopup(PopupWindow* popup) { popups.removeItem(*popup); }
 
     WebView webView {embeddedOptions("EmbeddedPopupsApp")};
     EA::OwnedVector<PopupWindow> popups;
+    Threads::AsyncScope scope;
 };
 } // namespace EmbeddedPopupsDemo
 

@@ -16,6 +16,7 @@
 #include <eacp/Core/Platform/Platform.h>
 #include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Strings.h>
+#include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/Core/Threads/ThreadUtils.h>
 
 #include <atomic>
@@ -384,12 +385,7 @@ struct WebView::Native
 
         environment.Reset();
 
-        Threads::callAsync(
-            [this, guard = alive]
-            {
-                if (*guard)
-                    createWebView2();
-            });
+        async.call([this] { createWebView2(); });
 
         return S_OK;
     }
@@ -1474,6 +1470,7 @@ struct WebView::Native
     int webView2CreateRetries = 0;
 
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
+    Threads::AsyncScope async;
 
     bool loading = false;
 

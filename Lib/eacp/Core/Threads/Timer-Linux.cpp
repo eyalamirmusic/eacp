@@ -1,4 +1,5 @@
 #include "Timer.h"
+#include "AsyncScope.h"
 #include "EventLoop.h"
 #include "Mutex.h"
 #include "Thread.h"
@@ -11,14 +12,8 @@ namespace eacp::Threads
 
 struct Timer::Native
 {
-    struct State
-    {
-        Callback cb;
-        bool alive = true;
-    };
-
     Native(const Callback& cbToUse, double intervalSec)
-        : state(std::make_shared<State>(cbToUse, true))
+        : callback(std::make_shared<Callback>(cbToUse))
         , periodNanoseconds(static_cast<long long>(intervalSec * 1e9))
     {
         assertMainThread();
@@ -31,7 +26,6 @@ struct Timer::Native
     ~Native()
     {
         assertMainThread();
-        state->alive = false;
         {
             auto lock = ScopedLock(mutex);
             running = false;
@@ -51,16 +45,12 @@ struct Timer::Native
             if (!running)
                 return;
             lock.unlock();
-            callAsync(
-                [held = state]
-                {
-                    if (held->alive)
-                        held->cb();
-                });
+            async.call([held = callback] { (*held)(); });
         }
     }
 
-    std::shared_ptr<State> state;
+    std::shared_ptr<Callback> callback;
+    AsyncScope async;
     long long periodNanoseconds;
     bool running = false;
     Mutex mutex;

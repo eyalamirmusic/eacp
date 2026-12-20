@@ -8,6 +8,7 @@
 #include "../Render/MaskCache.h"
 #include "../Widgets/ThemeKeys.h"
 
+#include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/GPU/View/GPUView.h>
 #include <eacp/GPUWidgets/Path/CoverageBatch.h>
 #include <eacp/Graphics/Helpers/DisplayLink.h>
@@ -378,7 +379,7 @@ private:
     bool animationClockEnabled = true;
     bool animationClockRetiring = false;
 
-    std::shared_ptr<bool> alive = std::make_shared<bool>(true);
+    Threads::AsyncScope async;
 
     int lastClipChanges = 0;
     int lastRendererSwitches = 0;

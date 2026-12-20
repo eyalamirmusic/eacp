@@ -30,10 +30,7 @@ VideoView::VideoView()
     setSampleCount(1);
 }
 
-VideoView::~VideoView()
-{
-    *alive = false;
-}
+VideoView::~VideoView() = default;
 
 void VideoView::attach(Player& playerToUse)
 {
@@ -74,16 +71,7 @@ void VideoView::repaintWhenFrameArrives()
     if (stream == nullptr)
         return;
 
-    stream->setFrameReadyCallback(
-        [this, guard = alive]
-        {
-            Threads::callAsync(
-                [this, guard]
-                {
-                    if (*guard)
-                        repaint();
-                });
-        });
+    stream->setFrameReadyCallback(async.wrap([this] { repaint(); }));
 }
 
 void VideoView::setTime(double seconds)

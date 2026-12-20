@@ -23,13 +23,6 @@ void HostStatsBar::paint(UI::Graphics& g)
     if (logChanges)
         LOG(text);
 
-    auto self = UI::SafePointer<HostStatsBar> {this};
-
-    Threads::callAsync(
-        [self]
-        {
-            if (self != nullptr)
-                self->repaint();
-        });
+    scope.call([this] { repaint(); });
 }
 } // namespace eacp::Gallery

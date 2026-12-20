@@ -6,6 +6,7 @@
 #include "../Vulkan/VulkanSurface.h"
 #include "../Vulkan/VulkanTypes.h"
 
+#include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Time.h>
@@ -144,23 +145,21 @@ struct GPUView::Native
             return;
 
         const auto generation = ++skippedTickGeneration;
-        const auto alive = std::weak_ptr<int> {lifetime};
         const auto margin = Time::MS {50};
         const auto interval = Time::MS {1000 / std::max(maxFps, 1)};
 
-        Threads::callAfter(interval + margin,
-                           [this, alive, generation]
-                           {
-                               if (alive.expired()
-                                   || generation != skippedTickGeneration)
-                                   return;
+        async.callAfter(interval + margin,
+                        [this, generation]
+                        {
+                            if (generation != skippedTickGeneration)
+                                return;
 
-                               if (!continuous || !record.frameCallbackPending)
-                                   return;
+                            if (!continuous || !record.frameCallbackPending)
+                                return;
 
-                               watchdogTickUnanswered = true;
-                               continuousTick(false);
-                           });
+                            watchdogTickUnanswered = true;
+                            continuousTick(false);
+                        });
     }
 
     float surfaceScale() const
@@ -966,7 +965,7 @@ struct GPUView::Native
 
     int skippedTickGeneration = 0;
     bool watchdogTickUnanswered = false;
-    std::shared_ptr<int> lifetime = std::make_shared<int>(0);
+    Threads::AsyncScope async;
 
     Time::Instant lastTick;
     double accumulated = 0.0;

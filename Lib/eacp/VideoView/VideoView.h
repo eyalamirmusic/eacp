@@ -1,5 +1,6 @@
 #pragma once
 
+#include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/GPU/Texture/Texture.h>
 #include <eacp/GPU/View/GPUView.h>
 #include <eacp/Sprites/Sprites.h>
@@ -104,6 +105,6 @@ private:
     FramePixelFormat uploadedFormat = FramePixelFormat::BGRA8;
     const void* uploadedPixels = nullptr;
 
-    std::shared_ptr<bool> alive = std::make_shared<bool>(true);
+    Threads::AsyncScope async;
 };
 } // namespace eacp::Video
