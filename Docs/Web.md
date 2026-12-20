@@ -246,8 +246,9 @@ page's CSS sizes the canvas with `!important`, so the page, not
 title is the page's `document.title`, which the runtime sets. Query
 parameters: `arg`, one argument each, replaces the default arguments when any
 is given; `gallery=1` shows "← Examples", a link to `../index.html`, which
-the gallery's list adds (a parameter rather than a probe for the list, so a
-page opened alone, from `file://` included, makes no request to find out);
+sends the browser on to the launcher, and which the launcher adds (a
+parameter rather than a probe for the list, so a page opened alone, from
+`file://` included, makes no request to find out);
 `force=1` runs an app with a companion server (`HelloNetwork`), which a
 static host cannot have, and which the page otherwise refuses with a "Run
 anyway" button; and `relay=1`, which `Launch.mjs` adds, posts every line and
@@ -269,25 +270,29 @@ that runtime for good. A page is a fresh global and a restart is a reload.
 `EACP_WEB_GALLERY_APPS` (unless `NO_GALLERY`, or `THREADS`, since the folder
 is for any static host and those send no isolation headers), and a call deferred to the end
 of the top-level configure (`cmake_language(DEFER)` in `Web.cmake`) writes
-the manifest and the list page and adds two targets, neither part of `all`:
+the manifest and the index page and adds two targets, neither part of `all`:
 
 - `web-gallery` builds every listed app and lays out `<build>/web/` as a site
-  that opens from `file://` or any static server as it is: `index.html` with
-  its `eacp-index.js` (`Host/index.js`), `apps.json`, and `<app>/<app>.html`
-  with its `.js`, `eacp-app.js` (and `.wasm`, when not single-file) for each
-  app. Each entry of `apps.json` is the page's config
-  object, `page` and `script` relative to the gallery and `companion` the
-  script's file name, empty for none. `index.html` is `Host/index.html` with
-  the same manifest written into its `@EACP_WEB_GALLERY_MANIFEST@` (a
-  `<script type="application/json" id="eacp-manifest">`) the way an app page
-  gets its config, so it fetches nothing; it lists the apps as cards
-  linking to `<page>?gallery=1`, a gallery executable (`Gallery` and
-  `ConsoleGallery`, [Build.md](Build.md), "Example gallery") as one card per
-  demo linking to `<page>?arg=--demo&arg=<demo>&gallery=1`, whose page then
-  shows the demo's name and description from its config's `demos` (one with
-  no demos is not listed), and under `file://` with any app not
-  single-file it says to serve the folder instead. `apps.json` is kept for
-  tooling. The target first removes whatever in the folder it no longer
+  that opens from `file://` or any static server as it is: `index.html`,
+  `apps.json`, and `<app>/<app>.html` with its `.js`, `eacp-app.js` (and
+  `.wasm`, when not single-file) for each app. Each entry of `apps.json` is
+  the page's config object, `page` and `script` relative to the gallery,
+  `module` the demo's module (empty for an app of its own) and `companion` the
+  script's file name, empty for none; a gallery executable (`Gallery` and
+  `ConsoleGallery`, [Build.md](Build.md), "Example gallery") is one entry per
+  demo with `page` `<page>?arg=--demo&arg=<demo>`, whose page then shows the
+  demo's name and description from its config's `demos` (one with no demos is
+  not listed). `index.html` (`Host/index.html`) only sends the browser on to
+  `Gallery/Gallery.html`, whose page with no `--demo` is the launcher, the
+  same component-tier window as on the desktop (`Apps/Gallery/Launcher`,
+  `Launcher-Web.cpp`), with the page's header and status line hidden. It
+  lists the demos built into it at once, then fetches `../apps.json` and
+  lists every entry instead, by module, an app of its own under "Apps", with
+  what it needs (WebGPU, JSPI, a companion) after its description; Launch
+  goes to the entry's page with `gallery=1` in the same tab. From `file://`
+  the fetch fails and it keeps its own demos. With no launcher built,
+  `index.html` sends the browser to the first app's page. The target first
+  removes whatever in the folder it no longer
   writes — an app no longer listed, the `.wasm`s after `EACP_WEB_SINGLE_FILE`
   is turned on (`CMake/Web/PruneGallery.cmake`, against a file list written at
   configure) — so the folder is always the current layout.

@@ -1,23 +1,14 @@
 #include "LauncherModel.h"
 
-#include <algorithm>
+#include <eacp/Core/Utils/Strings.h>
 
 namespace eacp::Gallery
 {
 namespace
 {
-bool isDemoRow(const Vector<LauncherRow>& rows, int row)
+bool containsIgnoringCase(std::string_view text, std::string_view lowerPart)
 {
-    return row >= 0 && row < rows.size() && !rows[row].isHeading();
-}
-
-int firstDemoRowFrom(const Vector<LauncherRow>& rows, int row, int step)
-{
-    for (; row >= 0 && row < rows.size(); row += step)
-        if (isDemoRow(rows, row))
-            return row;
-
-    return -1;
+    return Strings::contains(Strings::toLower(text), lowerPart);
 }
 } // namespace
 
@@ -42,17 +33,125 @@ Vector<LauncherRow> groupByModule(Span<const Demo> demos)
     return rows;
 }
 
-int nearestDemoRow(const Vector<LauncherRow>& rows, int row, int step)
+bool demoMatches(const Demo& demo, std::string_view query)
 {
-    if (rows.empty())
-        return -1;
+    auto lowerQuery = Strings::toLower(Strings::trimmedView(query));
 
-    row = std::clamp(row, 0, rows.size() - 1);
+    return containsIgnoringCase(demo.name, lowerQuery)
+           || containsIgnoringCase(demo.module, lowerQuery)
+           || containsIgnoringCase(demo.description, lowerQuery);
+}
 
-    if (auto found = firstDemoRowFrom(rows, row, step); found >= 0)
-        return found;
+LauncherList::LauncherList(Span<const Demo> demosToShow)
+    : allRows(groupByModule(demosToShow))
+{
+    rebuild();
+}
 
-    return firstDemoRowFrom(rows, row, -step);
+const Vector<LauncherRow>& LauncherList::getRows() const
+{
+    return rows;
+}
+
+void LauncherList::setQuery(std::string_view newQuery)
+{
+    query = std::string {newQuery};
+    rebuild();
+}
+
+const std::string& LauncherList::getQuery() const
+{
+    return query;
+}
+
+bool LauncherList::isSearching() const
+{
+    return !Strings::trimmedView(query).empty();
+}
+
+bool LauncherList::isExpanded(std::string_view module) const
+{
+    return isSearching() || expanded.contains(module);
+}
+
+void LauncherList::setExpanded(std::string_view module, bool shouldBeExpanded)
+{
+    if (isSearching())
+        return;
+
+    if (shouldBeExpanded)
+        expanded.addIfNotThere(module);
+    else
+        expanded.removeAllMatches(module);
+
+    rebuild();
+}
+
+void LauncherList::toggle(std::string_view module)
+{
+    setExpanded(module, !isExpanded(module));
+}
+
+int LauncherList::getNumDemos() const
+{
+    return allRows.countIf([](const LauncherRow& row) { return !row.isHeading(); });
+}
+
+int LauncherList::getNumModules() const
+{
+    return allRows.size() - getNumDemos();
+}
+
+int LauncherList::getNumMatches() const
+{
+    return numMatches;
+}
+
+int LauncherList::findHeading(std::string_view module) const
+{
+    auto isModuleHeading = [module](const LauncherRow& row)
+    { return row.isHeading() && row.module == module; };
+
+    return rows.getIndexIf(isModuleHeading);
+}
+
+int LauncherList::findDemo(const Demo& demo) const
+{
+    auto isDemo = [&demo](const LauncherRow& row) { return row.demo == &demo; };
+    return rows.getIndexIf(isDemo);
+}
+
+void LauncherList::rebuild()
+{
+    rows.clear();
+    numMatches = 0;
+
+    auto searching = isSearching();
+    auto heading = LauncherRow {};
+
+    for (auto& row: allRows)
+    {
+        if (row.isHeading())
+        {
+            heading = row;
+
+            if (!searching)
+                rows.add(row);
+
+            continue;
+        }
+
+        if (!demoMatches(*row.demo, query))
+            continue;
+
+        ++numMatches;
+
+        if (searching && findHeading(row.module) < 0)
+            rows.add(heading);
+
+        if (isExpanded(row.module))
+            rows.add(row);
+    }
 }
 
 std::string_view kindText(DemoKind kind)

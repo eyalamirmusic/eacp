@@ -689,9 +689,12 @@ done. `--demo <name> [args...]` runs one with the arguments after its name and
 `--list` prints the names and descriptions.
 
 With no argument the desktop gallery opens its launcher (`Apps/Gallery/Launcher`,
-drawn by the component tier): the demos under a heading per module, the
-selected one's name, kind and description, and Launch, which a double-click
-does too. Each launch is a child process of the gallery's own executable
+drawn by the component tier): a search field over the demos under a heading
+per module, each module collapsed until its heading is clicked, the selected
+one's name, kind and description, and Launch, which a double-click or Return
+in the search field does too. A search matches a demo's name, module or
+description, case aside, and shows only the matching demos, their modules
+expanded; clearing it brings back what was expanded before. Each launch is a child process of the gallery's own executable
 (`Files::executablePath()`) with `--demo <name>`, so a demo has its own event
 loop and windows, and one that quits or crashes takes nothing else down. A
 windowed demo opens its window and prints wherever the gallery does; a
@@ -712,9 +715,10 @@ through the same capture, and `--snapshot <dir>` PNGs of the launcher and a
 console window.
 
 On the web there are no child processes: the page takes the same arguments,
-`Gallery.html?arg=--demo&arg=<name>`, and with none prints the list and runs
-the first demo; the `web-gallery` list is the launcher there, showing each
-demo as an entry of its own linking to its page. The demos are split in two
+`Gallery.html?arg=--demo&arg=<name>`, and with none opens the same launcher,
+which `web-gallery`'s `index.html` leads to: it lists every demo of the site,
+`ConsoleGallery`'s too, from its `apps.json`, and Launch opens the demo's
+page in the same tab. The demos are split in two
 executables on the web by what the page needs: `Gallery` the windowed ones,
 and `ConsoleGallery` every `CONSOLE` one, `NESTED_PUMP` or not, linked with
 the nested pump and so needing JSPI, so that no windowed demo asks the

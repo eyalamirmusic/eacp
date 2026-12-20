@@ -54,18 +54,30 @@ if (EACP_HAS_TEXT)
     target_link_libraries(eacp-gallery PUBLIC eacp-ui)
 endif ()
 
-eacp_add_gallery_executables(
-        Launcher/ConsoleView.cpp
-        Launcher/ConsoleView.h
-        Launcher/DemoProcess.cpp
-        Launcher/DemoProcess.h
-        Launcher/Launcher.cpp
+set(launcher_sources
         Launcher/Launcher.h
+        Launcher/LauncherHost.cpp
+        Launcher/LauncherHost.h
         Launcher/LauncherModel.cpp
         Launcher/LauncherModel.h
         Launcher/LauncherView.cpp
         Launcher/LauncherView.h
-        Launcher/LauncherWindows.cpp
-        Launcher/LauncherWindows.h
-        Launcher/SelfTest.cpp
-        Launcher/SelfTest.h)
+        Launcher/SiteApps.cpp
+        Launcher/SiteApps.h)
+
+if (EMSCRIPTEN)
+    list(APPEND launcher_sources Launcher/Launcher-Web.cpp)
+else ()
+    list(APPEND launcher_sources
+            Launcher/ConsoleView.cpp
+            Launcher/ConsoleView.h
+            Launcher/DemoProcess.cpp
+            Launcher/DemoProcess.h
+            Launcher/Launcher-Default.cpp
+            Launcher/LauncherWindows.cpp
+            Launcher/LauncherWindows.h
+            Launcher/SelfTest.cpp
+            Launcher/SelfTest.h)
+endif ()
+
+eacp_add_gallery_executables(${launcher_sources})

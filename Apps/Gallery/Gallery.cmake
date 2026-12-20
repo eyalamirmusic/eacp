@@ -14,9 +14,11 @@
 # of the launcher's (Apps/Gallery/Launcher). `Gallery --demo <demo> [args...]`
 # runs one directly and `Gallery --list` prints them.
 #
-# On the web there are no child processes and the web gallery's index is the
-# launcher, listing each demo as an entry of its own, which opens the page with
-# ?arg=--demo&arg=<demo>. The demos go in two executables there, by what the
+# On the web there are no child processes: Gallery's page with no argument is
+# the launcher, and the web gallery's index.html leads to it. It lists every
+# demo and app of the site, read from its apps.json, and Launch opens the
+# demo's page, ?arg=--demo&arg=<demo>, in the same tab. The demos go in two
+# executables there, by what the
 # page needs: `Gallery` the windowed ones, and `ConsoleGallery` the CONSOLE
 # ones, which links the nested pump and so needs JSPI, so that a windowed demo
 # does not ask the browser for it. A windowed NESTED_PUMP demo has no gallery
@@ -31,10 +33,11 @@ else ()
     set(EACP_GALLERY_STANDALONE OFF)
 endif ()
 
-# The launcher window is drawn by the component tier and starts each demo as a
-# child process, so it is the desktop's: elsewhere the gallery with no
-# argument prints the list and runs the first demo.
-if (EACP_HAS_TEXT AND NOT EMSCRIPTEN AND NOT EACP_GALLERY_STANDALONE)
+# The launcher window is drawn by the component tier. On the desktop it starts
+# each demo as a child process, and on the web it opens the demo's page in the
+# same tab. Elsewhere the gallery with no argument prints the list and runs the
+# first demo.
+if (EACP_HAS_TEXT AND NOT EACP_GALLERY_STANDALONE)
     set(EACP_GALLERY_LAUNCHER ON)
 else ()
     set(EACP_GALLERY_LAUNCHER OFF)
@@ -97,6 +100,11 @@ function(eacp_add_gallery_executables)
     if (EACP_GALLERY_LAUNCHER)
         target_sources(Gallery PRIVATE ${ARGN})
         target_link_libraries(Gallery PRIVATE eacp-ui)
+        set_target_properties(Gallery PROPERTIES EACP_GALLERY_LAUNCHER TRUE)
+
+        if (EMSCRIPTEN)
+            target_link_libraries(Gallery PRIVATE eacp-network)
+        endif ()
     endif ()
 
     set_property(GLOBAL PROPERTY EACP_GALLERIES "${galleries}")

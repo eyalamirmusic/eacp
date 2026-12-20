@@ -6,15 +6,6 @@ namespace eacp::Gallery
 {
 namespace
 {
-Graphics::WindowOptions launcherWindowOptions()
-{
-    return {.title = "eacp Gallery",
-            .width = 860,
-            .height = 540,
-            .minWidth = 640,
-            .minHeight = 400};
-}
-
 Graphics::WindowOptions consoleWindowOptions(const Demo& demo, bool& closed)
 {
     return {.title = Strings::concat(demo.name, " - console"),
@@ -47,13 +38,6 @@ DemoLaunch consoleLaunch(ConsoleView& view, Vector<std::string> arguments)
     launch.onOutput = [&view](std::string_view chunk) { view.append(chunk); };
     launch.onExit = [&view](int exitCode) { view.showExit(exitCode); };
     return launch;
-}
-
-LauncherHost::LauncherHost(Span<const Demo> demos)
-    : view(demos)
-{
-    setFontPointSize(13.f);
-    setRootComponent(view);
 }
 
 ConsoleHost::ConsoleHost(std::string demoName)

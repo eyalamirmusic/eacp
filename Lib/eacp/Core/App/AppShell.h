@@ -7,6 +7,10 @@ namespace eacp::Apps
 // For a local file or folder use Files::openWithSystem.
 void openExternalURL(const std::string& url);
 
+// On the web the page itself goes to `url`, which may be relative to it, ending
+// the app; elsewhere the same as openExternalURL.
+void openURLInPlace(const std::string& url);
+
 // Call early, e.g. from the app struct's constructor. No-op off macOS.
 void setDockIconVisible(bool visible);
 

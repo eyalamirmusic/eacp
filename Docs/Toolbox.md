@@ -265,8 +265,9 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `Apps::commandLineArgs()` / `setCommandLineArgs` (`AppEnvironment.h`)
 - `Apps::getAppEnvironment()` — headless flag and arguments
 - `runConsole(argc, argv, body)` (`App.h`) — command-line tool entry point
-- `Apps::quit`, `restart` (`App.h`); `openExternalURL`, `setAppBadge`
-  (`AppShell.h`); `setQuitHandler` (`AppEvents.h`)
+- `Apps::quit`, `restart` (`App.h`); `openExternalURL`, `openURLInPlace` (the
+  web page itself navigates), `setAppBadge` (`AppShell.h`); `setQuitHandler`
+  (`AppEvents.h`)
 - `Apps::addShutdownCallback(cb, ShutdownOrder)` / `createAppScoped<T>(args...)`
   (`Shutdown.h`) — run or destroy at app shutdown (and `restart()`),
   last-registered first; `ShutdownOrder::last` runs after every normal one,

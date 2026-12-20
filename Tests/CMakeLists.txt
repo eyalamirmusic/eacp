@@ -269,6 +269,15 @@ if (EMSCRIPTEN)
         eacp_web_add_example_tests(${demo} RUN_FOR 3 ${demo_arguments})
     endforeach ()
 
+    # The web Gallery's page with no argument, its launcher, held to the same.
+    if (TARGET Gallery)
+        get_target_property(has_launcher Gallery EACP_GALLERY_LAUNCHER)
+
+        if (has_launcher)
+            eacp_web_add_app_tests(Gallery NAME GalleryLauncher RUN_FOR 3)
+        endif ()
+    endif ()
+
     # The network examples: HelloNetwork, and the others, which block in main()
     # through the nested pump. Their <app>-run talks to the public hosts they
     # default to; their ctest entries get the test server as a companion, whose

@@ -25,7 +25,12 @@
     // A gallery executable's page names the demo its arguments pick.
     const demo = args[args.indexOf('--demo') + 1];
 
-    if (args.includes('--demo') && config.demos && demo in config.demos)
+    if (config.launcher && !args.includes('--demo'))
+    {
+        document.title = 'eacp examples';
+        document.body.classList.add('launcher');
+    }
+    else if (args.includes('--demo') && config.demos && demo in config.demos)
     {
         document.title = `${demo} (${name})`;
         document.querySelector('header h1').textContent = demo;

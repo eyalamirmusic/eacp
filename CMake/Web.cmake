@@ -525,13 +525,11 @@ set(EACP_WEB_PAGE_SCRIPT "${EACP_WEB_HOST_DIR}/app.js"
         CACHE INTERNAL "eacp web app page script")
 set(EACP_WEB_INDEX_TEMPLATE "${EACP_WEB_HOST_DIR}/index.html"
         CACHE INTERNAL "eacp web gallery page template")
-set(EACP_WEB_INDEX_SCRIPT "${EACP_WEB_HOST_DIR}/index.js"
-        CACHE INTERNAL "eacp web gallery page script")
 set(EACP_WEB_PRUNE_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/Web/PruneGallery.cmake"
         CACHE INTERNAL "eacp web gallery pruning")
 set_property(DIRECTORY "${CMAKE_SOURCE_DIR}" APPEND PROPERTY
         CMAKE_CONFIGURE_DEPENDS "${EACP_WEB_PAGE_TEMPLATE}" "${EACP_WEB_PAGE_SCRIPT}"
-        "${EACP_WEB_INDEX_TEMPLATE}" "${EACP_WEB_INDEX_SCRIPT}")
+        "${EACP_WEB_INDEX_TEMPLATE}")
 
 # A JSON string that is also safe inside a <script> and inside file(GENERATE):
 # < > & and $ are written as \u escapes, so no </script> and no $<...> can
@@ -569,13 +567,14 @@ function(eacp_web_json_bool out_var value)
 endfunction()
 
 # The app's settings as one JSON object, {name, page, script, description,
-# webgpu, jspi, console, threads, singleFile, companion, arguments, demos}, with
-# page and script after <prefix>: what its page is written with and what
-# apps.json and the gallery's index.html list. demos maps each demo of a gallery
-# executable (Apps/Gallery/Gallery.cmake) to its description, which the page
-# shows when its arguments pick one. With DEMO <name> the object is that demo's entry in
-# the list instead: its name and description, and the gallery's page with
-# ?arg=--demo&arg=<name>.
+# module, launcher, webgpu, jspi, console, threads, singleFile, companion,
+# arguments, demos}, with page and script after <prefix>: what its page is
+# written with and what apps.json and the gallery's launcher list. demos maps
+# each demo of a gallery executable (Apps/Gallery/Gallery.cmake) to its
+# description, which the page shows when its arguments pick one, and launcher
+# says the page with no --demo is the gallery's launcher. With DEMO <name> the
+# object is that demo's entry in the list instead: its name, module and
+# description, and the gallery's page with ?arg=--demo&arg=<name>.
 function(eacp_web_app_json out_var app prefix)
     cmake_parse_arguments(PARSE_ARGV 3 JSON "" "DEMO" "")
     get_target_property(description ${app} EACP_APP_DESCRIPTION)
@@ -630,11 +629,15 @@ function(eacp_web_app_json out_var app prefix)
     list(JOIN json_demos ", " json_demos)
     set(name_text "${app}")
     set(query "")
+    set(module "")
+    get_target_property(launcher ${app} EACP_GALLERY_LAUNCHER)
 
     if (JSON_DEMO)
         set(name_text "${JSON_DEMO}")
         get_property(description GLOBAL PROPERTY EACP_DEMO_${JSON_DEMO}_DESCRIPTION)
+        get_property(module GLOBAL PROPERTY EACP_DEMO_${JSON_DEMO}_MODULE)
         set(query "?arg=--demo&arg=${JSON_DEMO}")
+        set(launcher OFF)
     endif ()
 
     # The file names are generator expressions, which the escaping would
@@ -646,6 +649,8 @@ function(eacp_web_app_json out_var app prefix)
             "${page}")
     string(REGEX REPLACE "\"$" "$<TARGET_FILE_NAME:${app}>\"" script "${script}")
     eacp_web_json_string(description "${description}")
+    eacp_web_json_string(module "${module}")
+    eacp_web_json_bool(launcher "${launcher}")
     eacp_web_json_string(companion "${companion}")
     eacp_web_json_bool(webgpu "${webgpu}")
     eacp_web_json_bool(jspi "${nested_pump}")
@@ -660,8 +665,8 @@ function(eacp_web_app_json out_var app prefix)
     eacp_web_json_bool(single_file "${single_file}")
 
     set(${out_var} "{\"name\": ${name}, \"page\": ${page}, \"script\": ${script},
-     \"description\": ${description},
-     \"webgpu\": ${webgpu}, \"jspi\": ${jspi}, \"console\": ${console},
+     \"description\": ${description}, \"module\": ${module},
+     \"launcher\": ${launcher}, \"webgpu\": ${webgpu}, \"jspi\": ${jspi}, \"console\": ${console},
      \"threads\": ${threads}, \"singleFile\": ${single_file},
      \"companion\": ${companion}, \"arguments\": [${json_arguments}],
      \"demos\": {${json_demos}}}"
@@ -707,15 +712,16 @@ function(eacp_web_write_page target)
 endfunction()
 
 # Run once the top-level configure is done, so every app is registered and its
-# links, which decide its flags, are all made: writes the manifest and the
-# gallery's index.html (Web/Host/index.html with the manifest written into its
-# @EACP_WEB_GALLERY_MANIFEST@, so the list needs no fetch and opens from
-# file://), and adds web-gallery, which lays out ${CMAKE_BINARY_DIR}/web as a
-# static site - index.html, apps.json, and <app>/<app>.{html,js} for each app,
-# with its .wasm when EACP_WEB_SINGLE_FILE is off - and first removes whatever
-# else is there (Web/PruneGallery.cmake); and web-gallery-run, which opens that
-# index.html in the default browser. The list links to each app's own page,
-# since the runtime keeps its state on a global Module and exits for good.
+# links, which decide its flags, are all made: writes the manifest, apps.json,
+# which the Gallery's launcher fetches to list every demo and app of the site,
+# and the gallery's index.html (Web/Host/index.html), which sends the browser
+# on to the launcher's page, or with no launcher to the first app's. Adds
+# web-gallery, which lays out ${CMAKE_BINARY_DIR}/web as a static site -
+# index.html, apps.json, and <app>/<app>.{html,js} for each app, with its .wasm
+# when EACP_WEB_SINGLE_FILE is off - and first removes whatever else is there
+# (Web/PruneGallery.cmake); and web-gallery-run, which opens that index.html in
+# the default browser. Each entry opens the app's own page, since the runtime
+# keeps its state on a global Module and exits for good.
 function(eacp_web_write_gallery)
     get_property(apps GLOBAL PROPERTY EACP_WEB_GALLERY_APPS)
     set(gallery "${CMAKE_BINARY_DIR}/web")
@@ -723,27 +729,31 @@ function(eacp_web_write_gallery)
     set(index "${CMAKE_BINARY_DIR}/CMakeFiles/eacp-web-index.html")
     set(file_list "${CMAKE_BINARY_DIR}/CMakeFiles/eacp-web-gallery-files.txt")
     set(entries "")
-    set(files "index.html\neacp-index.js\napps.json\n")
+    set(files "index.html\napps.json\n")
     set(commands COMMAND "${CMAKE_COMMAND}" -E make_directory "${gallery}"
             COMMAND "${CMAKE_COMMAND}" -DGALLERY=${gallery} -DFILES=${file_list}
             -P "${EACP_WEB_PRUNE_SCRIPT}"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different
             "${index}" "${gallery}/index.html"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "${EACP_WEB_INDEX_SCRIPT}" "${gallery}/eacp-index.js"
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
             "${manifest}" "${gallery}/apps.json")
 
     set(separator "")
+    set(EACP_WEB_GALLERY_START "")
 
     foreach (app IN LISTS apps)
         # A gallery executable is listed as its demos, each a link to its page
         # with that demo picked.
         get_target_property(demos ${app} EACP_GALLERY_DEMOS)
         get_target_property(is_gallery ${app} EACP_IS_GALLERY)
+        get_target_property(launcher ${app} EACP_GALLERY_LAUNCHER)
 
         if (NOT demos AND is_gallery)
             continue()
+        endif ()
+
+        if (launcher OR NOT EACP_WEB_GALLERY_START)
+            set(EACP_WEB_GALLERY_START "${app}/$<TARGET_FILE_BASE_NAME:${app}>.html")
         endif ()
 
         if (NOT demos)

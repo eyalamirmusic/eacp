@@ -1,6 +1,7 @@
 #include "SelfTest.h"
 #include "../ParentConsole.h"
 #include "LauncherWindows.h"
+#include "SiteApps.h"
 
 #include <eacp/Core/App/AppEnvironment.h>
 #include <eacp/Core/App/Args.h>
@@ -120,6 +121,17 @@ bool noEmptyOrRepeatedHeading(const Vector<LauncherRow>& rows)
     return true;
 }
 
+Vector<std::string_view> headingsOf(const Vector<LauncherRow>& rows)
+{
+    auto headings = Vector<std::string_view> {};
+
+    for (auto& row: rows)
+        if (row.isHeading())
+            headings.add(row.module);
+
+    return headings;
+}
+
 bool modulesInTableOrder(const Vector<LauncherRow>& rows, Span<const Demo> demos)
 {
     auto expected = Vector<std::string_view> {};
@@ -127,13 +139,7 @@ bool modulesInTableOrder(const Vector<LauncherRow>& rows, Span<const Demo> demos
     for (auto& demo: demos)
         expected.addIfNotThere(demo.module);
 
-    auto headings = Vector<std::string_view> {};
-
-    for (auto& row: rows)
-        if (row.isHeading())
-            headings.add(row.module);
-
-    return headings == expected;
+    return headingsOf(rows) == expected;
 }
 
 void checkGrouping(Span<const Demo> demos, Checks& checks)
@@ -154,25 +160,232 @@ void checkGrouping(Span<const Demo> demos, Checks& checks)
                   "modules come in the order the table declares them");
 }
 
+constexpr auto sampleSiteJson = std::string_view {R"({"apps": [
+  {"name": "GUI", "page": "Gallery/Gallery.html?arg=--demo&arg=GUI",
+   "script": "Gallery.js", "description": "Widgets.", "module": "UI"},
+  {"name": "HelloNetwork", "page": "HelloNetwork/HelloNetwork.html",
+   "script": "HelloNetwork.js", "description": "", "module": "",
+   "companion": "TestServer.mjs"},
+  {"name": "Console", "page": "ConsoleGallery/ConsoleGallery.html?arg=--demo&arg=Console",
+   "script": "ConsoleGallery.js", "description": "Prints.", "module": "Core",
+   "console": true},
+  {"name": "Canvas", "page": "Gallery/Gallery.html?arg=--demo&arg=Canvas",
+   "script": "Gallery.js", "description": "Draws.", "module": "UI",
+   "webgpu": true}
+]})"};
+
+void checkSiteApps(Checks& checks)
+{
+    auto site = readSiteApps(sampleSiteJson);
+    checks.expect(site.size() == 4, "a site's apps.json lists each of its apps");
+
+    if (site.size() != 4)
+        return;
+
+    auto demos = Vector<Demo> {};
+
+    for (auto& app: site)
+        demos.add(demoFor(app));
+
+    auto rows = groupByModule(demos);
+    auto expectedHeadings = Vector<std::string_view> {"UI", "Apps", "Core"};
+
+    checks.expect(demos[1].module == standaloneModule,
+                  "a site app of no module is listed under Apps");
+    checks.expect(headingsOf(rows) == expectedHeadings && rows.size() == 7,
+                  "site apps are grouped by module, in the order of apps.json");
+    checks.expect(demos[2].kind == DemoKind::Console
+                      && demos[0].kind == DemoKind::Window,
+                  "a site app's kind follows its console flag");
+    checks.expect(demos[1].description == "Needs TestServer.mjs."
+                      && demos[3].description == "Draws. Needs WebGPU.",
+                  "a site app's description says what it needs");
+    checks.expect(pageFor(demos[0], site)
+                      == "../Gallery/Gallery.html?arg=--demo&arg=GUI&gallery=1",
+                  "a site demo opens its page with gallery=1 added");
+    checks.expect(pageFor(demos[1], site)
+                      == "../HelloNetwork/HelloNetwork.html?gallery=1",
+                  "a site app opens its page with ?gallery=1");
+
+    auto unlisted = Demo {.name = "Unlisted", .module = "UI"};
+    checks.expect(pageFor(unlisted, site) == "?arg=--demo&arg=Unlisted&gallery=1",
+                  "a demo the site does not list opens in this page");
+}
+
+bool onlyHeadings(const Vector<LauncherRow>& rows)
+{
+    return rows.countIf([](const LauncherRow& row) { return !row.isHeading(); })
+           == 0;
+}
+
+int countHeadings(const Vector<LauncherRow>& rows)
+{
+    return rows.countIf([](const LauncherRow& row) { return row.isHeading(); });
+}
+
+bool listsExactly(const Vector<LauncherRow>& rows,
+                  Span<const Demo> demos,
+                  const std::function<bool(const Demo&)>& shouldShow)
+{
+    for (auto& demo: demos)
+        if (countRowsOf(rows, demo) != (shouldShow(demo) ? 1 : 0))
+            return false;
+
+    return true;
+}
+
+bool sameRows(const Vector<LauncherRow>& a, const Vector<LauncherRow>& b)
+{
+    if (a.size() != b.size())
+        return false;
+
+    for (auto index = 0; index < a.size(); ++index)
+        if (a[index].module != b[index].module || a[index].demo != b[index].demo)
+            return false;
+
+    return true;
+}
+
+void checkCollapsing(Span<const Demo> demos, Checks& checks)
+{
+    if (demos.empty())
+        return;
+
+    auto entries = LauncherList {demos};
+    auto grouped = groupByModule(demos);
+    auto module = demos[0].module;
+    auto isInModule = [module](const Demo& demo) { return demo.module == module; };
+
+    checks.expect(onlyHeadings(entries.getRows())
+                      && entries.getRows().size() == countHeadings(grouped)
+                      && !entries.isExpanded(module),
+                  "every module starts collapsed, its heading alone shown");
+
+    entries.toggle(module);
+    auto heading = entries.findHeading(module);
+    auto firstDemo = entries.findDemo(demos[0]);
+
+    checks.expect(entries.isExpanded(module)
+                      && listsExactly(entries.getRows(), demos, isInModule)
+                      && heading >= 0 && firstDemo == heading + 1
+                      && everyDemoUnderItsHeading(entries.getRows()),
+                  "toggling a heading shows that module's demos under it alone");
+
+    entries.toggle(module);
+
+    checks.expect(onlyHeadings(entries.getRows()) && !entries.isExpanded(module),
+                  "toggling it again collapses it");
+}
+
+void checkSearch(Span<const Demo> demos, Checks& checks)
+{
+    if (demos.empty())
+        return;
+
+    auto entries = LauncherList {demos};
+    auto& last = demos[demos.size() - 1];
+    entries.toggle(last.module);
+    auto beforeSearch = entries.getRows();
+
+    auto byName = Strings::toUpper(last.name);
+    auto matchesName = [&byName](const Demo& demo)
+    { return demoMatches(demo, byName); };
+    entries.setQuery(byName);
+
+    auto everyShownModuleExpanded = true;
+
+    for (auto& row: entries.getRows())
+        everyShownModuleExpanded =
+            everyShownModuleExpanded && entries.isExpanded(row.module);
+
+    checks.expect(entries.isSearching() && entries.findDemo(last) >= 0
+                      && listsExactly(entries.getRows(), demos, matchesName)
+                      && noEmptyOrRepeatedHeading(entries.getRows())
+                      && everyDemoUnderItsHeading(entries.getRows())
+                      && everyShownModuleExpanded,
+                  "a search by name in another case shows the matches, expanded "
+                  "under their modules, and hides modules without one");
+    checks.expect(entries.getNumMatches() == demos.countIf(matchesName),
+                  "the search counts its matches");
+
+    auto module = demos[0].module;
+    entries.setQuery(Strings::toLower(module));
+    auto everyDemoOfModuleShown = true;
+
+    for (auto& demo: demos)
+        if (demo.module == module)
+            everyDemoOfModuleShown =
+                everyDemoOfModuleShown && entries.findDemo(demo) >= 0;
+
+    checks.expect(everyDemoOfModuleShown && entries.findHeading(module) >= 0,
+                  "a search by module name shows every demo of the module");
+
+    auto* described =
+        demos.findIf([](const Demo& demo) { return demo.description.size() > 4; });
+
+    if (described != nullptr)
+    {
+        auto middle = described->description.size() / 2;
+        auto part = Strings::toUpper(described->description.substr(middle - 2, 4));
+        entries.setQuery(part);
+
+        checks.expect(entries.findDemo(*described) >= 0,
+                      "a search finds a demo by its description");
+    }
+
+    entries.setQuery("no demo is called this");
+
+    checks.expect(entries.getRows().empty() && entries.getNumMatches() == 0,
+                  "a search matching nothing shows no rows");
+
+    entries.toggle(demos[0].module);
+    entries.setQuery("");
+
+    checks.expect(!entries.isSearching()
+                      && sameRows(entries.getRows(), beforeSearch),
+                  "clearing the search restores what was expanded before it");
+}
+
 void checkLauncherView(Span<const Demo> demos, Checks& checks)
 {
     if (demos.empty())
         return;
 
     auto view = LauncherView {demos};
-    auto rows = groupByModule(demos);
-    auto* first = rows[nearestDemoRow(rows, 0, 1)].demo;
+    auto* selected = view.getSelectedRow();
 
-    checks.expect(view.getSelectedDemo() == first,
-                  "the launcher opens with the first demo selected");
+    checks.expect(onlyHeadings(view.getRows()) && selected != nullptr
+                      && selected->isHeading()
+                      && selected->module == demos[0].module,
+                  "the launcher opens collapsed, its first module selected");
+
+    view.toggleModule(demos[0].module);
+
+    checks.expect(view.getList().findDemo(demos[0]) >= 0
+                      && view.getSelectedRow() != nullptr
+                      && view.getSelectedRow()->isHeading(),
+                  "clicking a heading expands it and keeps it selected");
+
+    auto& last = demos[demos.size() - 1];
+    view.setQuery(last.name);
+
+    checks.expect(view.getSelectedDemo() != nullptr
+                      && view.getSummary().find(" of ") != std::string::npos,
+                  Strings::concat("searching selects a match and says how many "
+                                  "demos match: ",
+                                  view.getSummary()));
+
+    view.setQuery("");
+    view.toggleModule(demos[0].module);
 
     auto* launched = static_cast<const Demo*>(nullptr);
     view.onLaunch = [&launched](const Demo& demo) { launched = &demo; };
 
-    auto& last = demos[demos.size() - 1];
     view.selectDemo(last.name);
     view.launchSelected();
 
+    checks.expect(view.getList().isExpanded(last.module),
+                  "selecting a demo expands its module");
     checks.expect(launched == &last, "Launch starts the selected demo");
 }
 
@@ -387,6 +600,9 @@ int runSelfTest(Span<const Demo> demos)
     auto checks = Checks {};
 
     checkGrouping(demos, checks);
+    checkCollapsing(demos, checks);
+    checkSearch(demos, checks);
+    checkSiteApps(checks);
     checkLauncherView(demos, checks);
     checkEcho(checks);
     checkList(demos, checks);

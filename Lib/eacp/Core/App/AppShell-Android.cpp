@@ -99,4 +99,9 @@ void openExternalURL(const std::string& url)
     auto frame = Jni::LocalFrame {env};
     viewURL(env, url);
 }
+
+void openURLInPlace(const std::string& url)
+{
+    openExternalURL(url);
+}
 } // namespace eacp::Apps

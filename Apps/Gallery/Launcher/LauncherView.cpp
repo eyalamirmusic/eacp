@@ -1,5 +1,6 @@
 #include "LauncherView.h"
 
+#include <eacp/Core/Platform/Platform.h>
 #include <eacp/Core/Utils/Strings.h>
 
 namespace eacp::Gallery
@@ -18,21 +19,54 @@ std::string plural(int count, std::string_view noun)
     return Strings::concat(count, " ", noun, count == 1 ? "" : "s");
 }
 
-std::string summaryText(const Vector<LauncherRow>& rows)
+constexpr auto searchHeight = 28.f;
+constexpr auto searchGap = 8.f;
+constexpr auto disclosureSize = 4.f;
+constexpr auto disclosureThickness = 1.5f;
+
+std::string summaryText(const LauncherList& entries)
 {
-    auto modules = 0;
-    auto demos = 0;
+    if (entries.isSearching())
+        return Strings::concat(
+            entries.getNumMatches(), " of ", plural(entries.getNumDemos(), "demo"));
 
-    for (auto& row: rows)
-        ++(row.isHeading() ? modules : demos);
+    return Strings::concat(plural(entries.getNumDemos(), "demo"),
+                           " in ",
+                           plural(entries.getNumModules(), "module"));
+}
 
-    return Strings::concat(plural(demos, "demo"), " in ", plural(modules, "module"));
+int countDemosIn(Span<const Demo> demos, std::string_view module)
+{
+    auto isInModule = [module](const Demo& demo) { return demo.module == module; };
+    return demos.countIf(isInModule);
+}
+
+void drawDisclosure(UI::Graphics& g, UI::Point centre, bool expanded)
+{
+    auto full = disclosureSize;
+    auto half = disclosureSize * 0.5f;
+    auto x = centre.x;
+    auto y = centre.y;
+
+    if (expanded)
+    {
+        g.drawLine({x - full, y - half}, {x, y + half}, disclosureThickness);
+        g.drawLine({x, y + half}, {x + full, y - half}, disclosureThickness);
+        return;
+    }
+
+    g.drawLine({x - half, y - full}, {x + half, y}, disclosureThickness);
+    g.drawLine({x + half, y}, {x - half, y + full}, disclosureThickness);
 }
 
 std::string kindDescription(const Demo& demo)
 {
     auto opens = demo.kind == DemoKind::Console ? "prints to a console window"
                                                 : "opens a window of its own";
+
+    if constexpr (Platform::isWeb())
+        opens = "opens in this page";
+
     return Strings::concat(demo.module, "  ·  ", opens);
 }
 
@@ -84,13 +118,18 @@ void WrappedText::paint(UI::Graphics& g)
 }
 
 LauncherView::LauncherView(Span<const Demo> demosToShow)
-    : rows(groupByModule(demosToShow))
+    : demos(demosToShow)
+    , entries(demosToShow)
 {
     title.setFontStyle(UI::FontStyle::Bold);
     title.setFontSize(18.f);
     summary.setThemeColour(UI::ThemeKeys::dimText);
     summary.setJustification(UI::Justification::Right);
-    summary.setText(summaryText(rows));
+
+    search.setPlaceholder("Search demos");
+    search.onTextChange = [this](const std::string& text) { setQuery(text); };
+    search.onReturnKey = [this](const std::string&) { launchSelected(); };
+    search.onEscapeKey = [this] { search.setText({}, true); };
 
     list.setModel(this);
     list.setRowHeight(launcherRowHeight);
@@ -104,6 +143,7 @@ LauncherView::LauncherView(Span<const Demo> demosToShow)
 
     addChildren({title,
                  summary,
+                 search,
                  list,
                  demoName,
                  demoKind,
@@ -111,41 +151,105 @@ LauncherView::LauncherView(Span<const Demo> demosToShow)
                  status,
                  launchButton});
 
-    list.setSelectedRow(nearestDemoRow(rows, 0, 1));
-    lastSelectedRow = list.getSelectedRow();
-    showDetails();
+    showRows({});
+}
+
+void LauncherView::setDemos(Span<const Demo> demosToShow)
+{
+    demos = demosToShow;
+    entries = LauncherList(demosToShow);
+    entries.setQuery(search.getText());
+    showRows({});
 }
 
 const Vector<LauncherRow>& LauncherView::getRows() const
 {
-    return rows;
+    return entries.getRows();
 }
 
-const Demo* LauncherView::getSelectedDemo() const
+const LauncherList& LauncherView::getList() const
+{
+    return entries;
+}
+
+const LauncherRow* LauncherView::getSelectedRow() const
 {
     auto row = list.getSelectedRow();
+    const auto& rows = getRows();
 
     if (row < 0 || row >= rows.size())
         return nullptr;
 
-    return rows[row].demo;
+    return &rows[row];
+}
+
+const Demo* LauncherView::getSelectedDemo() const
+{
+    auto* row = getSelectedRow();
+    return row != nullptr ? row->demo : nullptr;
+}
+
+const std::string& LauncherView::getSummary() const
+{
+    return summary.getText();
 }
 
 bool LauncherView::selectDemo(std::string_view name)
 {
-    for (auto row = 0; row < rows.size(); ++row)
+    auto isNamed = [name](const Demo& demo) { return demo.name == name; };
+    auto* demo = demos.findIf(isNamed);
+
+    if (demo == nullptr)
+        return false;
+
+    if (entries.findDemo(*demo) < 0 && entries.isSearching())
     {
-        if (!rows[row].isHeading() && rows[row].demo->name == name)
-        {
-            list.setSelectedRow(row);
-            list.scrollToRow(row);
-            lastSelectedRow = row;
-            showDetails();
-            return true;
-        }
+        search.setText({});
+        entries.setQuery({});
     }
 
-    return false;
+    entries.setExpanded(demo->module, true);
+
+    auto row = LauncherRow {demo->module, demo};
+    showRows(row);
+    list.scrollToRow(entries.findDemo(*demo));
+    return true;
+}
+
+void LauncherView::setQuery(std::string_view query)
+{
+    auto* demo = getSelectedDemo();
+    auto kept = demo != nullptr ? LauncherRow {demo->module, demo} : LauncherRow {};
+    entries.setQuery(query);
+    showRows(kept);
+}
+
+void LauncherView::toggleModule(std::string_view module)
+{
+    entries.toggle(module);
+    showRows(LauncherRow {module});
+}
+
+void LauncherView::showRows(const LauncherRow& rowToKeep)
+{
+    const auto& rows = getRows();
+    auto isKept = [&rowToKeep](const LauncherRow& row)
+    { return row.module == rowToKeep.module && row.demo == rowToKeep.demo; };
+    auto isDemo = [](const LauncherRow& row) { return !row.isHeading(); };
+
+    auto row = rows.getIndexIf(isKept);
+
+    if (row < 0 && entries.isSearching())
+        row = rows.getIndexIf(isDemo);
+
+    if (row < 0 && !rows.empty())
+        row = 0;
+
+    list.updateContent();
+    list.setSelectedRow(row);
+    summary.setText(summaryText(entries));
+    showDetails();
+    list.repaint();
 }
 
 void LauncherView::launchSelected()
@@ -166,12 +270,20 @@ const std::string& LauncherView::getStatus() const
 
 void LauncherView::showDetails()
 {
+    auto* row = getSelectedRow();
     auto* demo = getSelectedDemo();
     launchButton.setVisible(demo != nullptr);
 
+    if (row != nullptr && row->isHeading())
+    {
+        showModuleDetails(row->module);
+        return;
+    }
+
     if (demo == nullptr)
     {
-        demoName.setText("No demos built");
+        demoName.setText(entries.isSearching() ? "No demos match"
+                                               : "No demos built");
         demoKind.setText({});
         description.setText({});
         return;
@@ -180,6 +292,19 @@ void LauncherView::showDetails()
     demoName.setText(std::string {demo->name});
     demoKind.setText(kindDescription(*demo));
     description.setText(std::string {demo->description});
+}
+
+void LauncherView::showModuleDetails(std::string_view module)
+{
+    demoName.setText(std::string {module});
+    demoKind.setText(plural(countDemosIn(demos, module), "demo"));
+
+    if (entries.isSearching())
+        description.setText("Showing the demos that match the search.");
+    else if (entries.isExpanded(module))
+        description.setText("Click the heading to hide its demos.");
+    else
+        description.setText("Click the heading to show its demos.");
 }
 
 void LauncherView::resized()
@@ -191,7 +316,10 @@ void LauncherView::resized()
     title.setBounds(header);
 
     area.removeFromTop(10.f);
-    list.setBounds(area.removeFromLeft(launcherListWidth));
+    auto listArea = area.removeFromLeft(launcherListWidth);
+    search.setBounds(listArea.removeFromTop(searchHeight));
+    listArea.removeFromTop(searchGap);
+    list.setBounds(listArea);
 
     auto details = area.inset(launcherPadding + 4.f, 0.f);
     auto footer = details.removeFromBottom(launchButtonHeight);
@@ -207,7 +335,7 @@ void LauncherView::resized()
 
 int LauncherView::getNumRows()
 {
-    return rows.size();
+    return getRows().size();
 }
 
 void LauncherView::paintRow(UI::Graphics& g,
@@ -215,28 +343,42 @@ void LauncherView::paintRow(UI::Graphics& g,
                             const UI::Rect& rowBounds,
                             bool selected)
 {
+    const auto& rows = getRows();
+
     if (row < 0 || row >= rows.size())
         return;
 
     if (rows[row].isHeading())
-        paintHeading(g, rows[row], rowBounds);
+        paintHeading(g, rows[row], rowBounds, selected);
     else
         paintDemo(g, rows[row], rowBounds, selected);
 }
 
 void LauncherView::paintHeading(UI::Graphics& g,
                                 const LauncherRow& row,
-                                const UI::Rect& rowBounds)
+                                const UI::Rect& rowBounds,
+                                bool selected)
 {
     const auto& theme = getHostTheme();
 
-    g.setColour(theme.get(UI::ThemeKeys::panel));
+    g.setColour(
+        theme.get(selected ? UI::ThemeKeys::accentDim : UI::ThemeKeys::panel));
     g.fillRect(rowBounds);
 
-    g.setFontStyle(UI::FontStyle::Bold);
     g.setColour(theme.get(UI::ThemeKeys::dimText));
-    g.drawText(Strings::toUpper(std::string {row.module}),
-               rowBounds.inset(10.f, 0.f));
+
+    auto disclosureCentre =
+        UI::Point {rowBounds.x + 14.f, rowBounds.y + rowBounds.h * 0.5f};
+    drawDisclosure(g, disclosureCentre, entries.isExpanded(row.module));
+
+    auto text = rowBounds.inset(26.f, 0.f);
+    auto count = Strings::toString(countDemosIn(demos, row.module));
+
+    g.setFontStyle(UI::FontStyle::Bold);
+    g.drawText(Strings::toUpper(std::string {row.module}), text);
+
+    g.setFontStyle(UI::FontStyle::Regular);
+    g.drawText(count, rowBounds.inset(10.f, 0.f), UI::Justification::Right);
 }
 
 void LauncherView::paintDemo(UI::Graphics& g,
@@ -265,21 +407,23 @@ void LauncherView::paintDemo(UI::Graphics& g,
     g.drawText(kindText(row.demo->kind), text, UI::Justification::Right);
 }
 
-void LauncherView::selectedRowChanged(int row)
+void LauncherView::selectedRowChanged(int)
 {
-    if (row >= 0 && row < rows.size() && rows[row].isHeading())
-    {
-        auto step = row >= lastSelectedRow ? 1 : -1;
-        row = nearestDemoRow(rows, row, step);
-        list.setSelectedRow(row);
-    }
-
-    lastSelectedRow = row;
     showDetails();
+}
+
+void LauncherView::rowClicked(int row, const UI::MouseEvent&)
+{
+    const auto& rows = getRows();
+
+    if (row >= 0 && row < rows.size() && rows[row].isHeading())
+        toggleModule(rows[row].module);
 }
 
 void LauncherView::rowDoubleClicked(int row)
 {
+    const auto& rows = getRows();
+
     if (row >= 0 && row < rows.size() && !rows[row].isHeading())
         launchSelected();
 }

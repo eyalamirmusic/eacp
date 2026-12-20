@@ -4,8 +4,9 @@
 
 namespace eacp::Gallery
 {
-// The desktop gallery's LauncherMain. With no argument it opens the launcher
-// window. `--self-test [--live] [--snapshot <dir>] [--run <demo> [args...]]`
+// The gallery's LauncherMain. With no argument it opens the launcher window; on
+// the web that takes the canvas, and launching a demo opens its page in the
+// same tab. On the desktop, `--self-test [--live] [--snapshot <dir>] [--run <demo> [args...]]`
 // checks the launcher headlessly: the list grouped by module, and a child's
 // output and exit code captured into a console view, through the gallery's own
 // executable (`--self-test-child`, a mode of its own for that). `--live` also

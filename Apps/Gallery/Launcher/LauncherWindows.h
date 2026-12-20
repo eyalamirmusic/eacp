@@ -2,11 +2,9 @@
 
 #include "ConsoleView.h"
 #include "DemoProcess.h"
-#include "LauncherView.h"
+#include "LauncherHost.h"
 
 #include <eacp/Core/Threads/Timer.h>
-#include <eacp/Graphics/Window/Window.h>
-#include <eacp/UI/Host/ComponentHost.h>
 
 namespace eacp::Gallery
 {
@@ -15,13 +13,6 @@ Vector<std::string> demoArguments(const Demo& demo);
 
 // A launch whose output and exit `view` shows.
 DemoLaunch consoleLaunch(ConsoleView& view, Vector<std::string> arguments);
-
-struct LauncherHost final : UI::ComponentHost
-{
-    explicit LauncherHost(Span<const Demo> demos);
-
-    LauncherView view;
-};
 
 struct ConsoleHost final : UI::ComponentHost
 {

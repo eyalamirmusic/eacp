@@ -115,6 +115,9 @@
     flex: 0 0 min(25%, 180px);
     border-top: 1px solid var(--line);
   }
+  body.launcher header,
+  body.launcher #status:not(.failed):not(.blocked) { display: none; }
+  body.launcher.claimed #output:empty { display: none; }
 </style>
 </head>
 <body>

@@ -81,4 +81,9 @@ void openExternalURL(const std::string& url)
 {
     eacp::Detail::openUrlWithSystem(url);
 }
+
+void openURLInPlace(const std::string& url)
+{
+    openExternalURL(url);
+}
 } // namespace eacp::Apps
