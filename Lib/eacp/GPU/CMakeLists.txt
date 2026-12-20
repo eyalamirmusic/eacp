@@ -154,8 +154,7 @@ if (APPLE)
             "-framework CoreVideo"
             "-framework Foundation"
             "-framework Metal"
-            "-framework QuartzCore"
-            "$<LINK_LIBRARY:WEAK_FRAMEWORK,MetalFX>")
+            "-framework QuartzCore")
 
     if (IOS)
         target_sources(eacp-gpu PRIVATE View/GPUView-iOS.mm)

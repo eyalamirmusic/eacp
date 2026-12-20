@@ -1,6 +1,6 @@
 #import <Metal/Metal.h>
-#import <MetalFX/MetalFX.h>
 
+#include "MetalFX-Apple.h"
 #include "TemporalUpscalerBackend.h"
 
 #include "../Device/Device.h"
@@ -9,8 +9,26 @@
 #include <eacp/Core/ObjC/ObjC.h>
 #include <eacp/Core/Utils/Logging.h>
 
+#include <dlfcn.h>
+
 namespace eacp::GPU
 {
+Class metalFXTemporalScalerDescriptorClass()
+{
+    static auto* descriptorClass = []() -> Class
+    {
+        if (dlopen("/System/Library/Frameworks/MetalFX.framework/MetalFX",
+                   RTLD_LAZY | RTLD_LOCAL)
+            == nullptr)
+            return nil;
+
+        return NSClassFromString(@"MTLFXTemporalScalerDescriptor");
+    }();
+
+    return descriptorClass;
+}
+
+#if EACP_HAS_METALFX
 MTLPixelFormat metalTextureFormat(TextureFormat format);
 
 namespace
@@ -100,7 +118,8 @@ private:
         scaler.release();
         stagedOutput.release();
 
-        auto* scalerDescriptor = [[MTLFXTemporalScalerDescriptor alloc] init];
+        auto* scalerDescriptor = (MTLFXTemporalScalerDescriptor*) [
+            [metalFXTemporalScalerDescriptorClass() alloc] init];
         scalerDescriptor.colorTextureFormat = metalTextureFormat(descriptor.colour);
         scalerDescriptor.depthTextureFormat = depthFormat;
         scalerDescriptor.motionTextureFormat = metalTextureFormat(descriptor.motion);
@@ -186,4 +205,11 @@ OwningPointer<TemporalUpscalerBackend>
 
     return {};
 }
+#else
+OwningPointer<TemporalUpscalerBackend>
+    makeNativeTemporalUpscaler(Device&, const TemporalUpscalerDescriptor&)
+{
+    return {};
+}
+#endif
 } // namespace eacp::GPU

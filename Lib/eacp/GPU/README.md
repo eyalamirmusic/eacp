@@ -5682,14 +5682,15 @@ texture, so on Apple the upscaler writes one of its own and blits it into
 
 **Native or fallback.** `Device::supportsNativeUpscaling()` is true where
 MetalFX's temporal scaler supports the device (macOS 13, iOS 16), false
-elsewhere for now. `Device::usesUpscalerFallback()` says which path upscalers
+elsewhere for now, the iOS simulator included, whose SDK has no MetalFX. `Device::usesUpscalerFallback()` says which path upscalers
 made from now on take: the fallback where there is no native one, or where it
 is forced, by `Device::setUpscalerFallback(true)` or `EACP_UPSCALER_FALLBACK=1`
 read when the device is made (`isUpscalerFallbackForced()` says which was last
 asked for). `TemporalUpscaler::isNative()` says which one an upscaler took; one
 MetalFX refuses (a format it does not take) falls back, with a log line, and
-`isValid()` is false only where neither could be made. `eacp-gpu` weak-links
-MetalFX, so an app still launches on an older system and takes the fallback.
+`isValid()` is false only where neither could be made. `eacp-gpu` does not
+link MetalFX: it loads it at run time, so an app still launches on an older
+system and takes the fallback.
 
 The fallback is one compute dispatch per output pixel: it rebuilds the pixel
 from the jittered input samples around it, weighted by how near each landed,

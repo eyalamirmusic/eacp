@@ -1,12 +1,12 @@
 #import <CoreVideo/CoreVideo.h>
 #import <Metal/Metal.h>
-#import <MetalFX/MetalFX.h>
 
 #include "Device.h"
 
 #include "../Frame/ComputePass.h"
 #include "../Frame/RenderPass.h"
 #include "../Pipeline/MetalFunctions-Apple.h"
+#include "../Upscaling/MetalFX-Apple.h"
 
 #include <eacp/Core/ObjC/CFRef.h>
 #include <eacp/Core/ObjC/ObjC.h>
@@ -433,11 +433,15 @@ bool Device::supportsNativeUpscaling() const
     if (!isValid())
         return false;
 
+#if EACP_HAS_METALFX
     if (@available(macOS 13.0, iOS 16.0, *))
     {
+        auto descriptorClass = metalFXTemporalScalerDescriptorClass();
         auto metalDevice = (__bridge id<MTLDevice>) nativeDevice();
-        return [MTLFXTemporalScalerDescriptor supportsDevice:metalDevice] == YES;
+        return descriptorClass != nil
+               && [descriptorClass supportsDevice:metalDevice] == YES;
     }
+#endif
 
     return false;
 }
