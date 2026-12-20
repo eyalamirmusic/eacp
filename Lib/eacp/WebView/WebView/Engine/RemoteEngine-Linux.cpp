@@ -1,33 +1,19 @@
 #include "RemoteEngine-Linux.h"
 
 #include <eacp/Core/Threads/EventLoop-Linux.h>
+#include <eacp/Core/Utils/UniqueFd.h>
 
 #include <cerrno>
-#include <fcntl.h>
 #include <optional>
 #include <poll.h>
 #include <string>
 #include <sys/socket.h>
-#include <unistd.h>
 
 namespace eacp::Graphics::WebEngine
 {
 namespace
 {
 constexpr auto readChunkSize = 64 * 1024;
-
-void makeNonBlocking(int fd)
-{
-    auto flags = ::fcntl(fd, F_GETFL, 0);
-
-    if (flags >= 0)
-        ::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-}
-
-bool wouldBlock(int error)
-{
-    return error == EAGAIN || error == EWOULDBLOCK;
-}
 } // namespace
 
 struct RemoteEngine::Impl
@@ -38,23 +24,20 @@ struct RemoteEngine::Impl
     {
         readBuffer.resize(readChunkSize);
 
-        if (socket < 0)
+        if (!socket)
         {
             connected = false;
             return;
         }
 
-        makeNonBlocking(socket);
-        watcher.emplace(socket, [this] { readAvailable(); });
+        Posix::setNonBlocking(socket.get());
+        watcher.emplace(socket.get(), [this] { readAvailable(); });
     }
 
     ~Impl()
     {
         stopWatchingWritable();
         watcher.reset();
-
-        if (socket >= 0)
-            ::close(socket);
     }
 
     void send(const Command& command)
@@ -70,7 +53,7 @@ struct RemoteEngine::Impl
     {
         while (connected && writeOffset < outgoing.size())
         {
-            auto written = ::send(socket,
+            auto written = ::send(socket.get(),
                                   outgoing.data() + writeOffset,
                                   outgoing.size() - writeOffset,
                                   MSG_NOSIGNAL);
@@ -84,7 +67,7 @@ struct RemoteEngine::Impl
             if (written < 0 && errno == EINTR)
                 continue;
 
-            if (written < 0 && wouldBlock(errno))
+            if (written < 0 && Posix::wouldBlock(errno))
             {
                 watchWritable();
                 return;
@@ -105,7 +88,7 @@ struct RemoteEngine::Impl
 
         while (connected)
         {
-            auto got = ::recv(socket, readBuffer.data(), readBuffer.size(), 0);
+            auto got = ::recv(socket.get(), readBuffer.data(), readBuffer.size(), 0);
 
             if (got > 0)
             {
@@ -116,7 +99,7 @@ struct RemoteEngine::Impl
             if (got < 0 && errno == EINTR)
                 continue;
 
-            if (got < 0 && wouldBlock(errno))
+            if (got < 0 && Posix::wouldBlock(errno))
                 break;
 
             peerGone = true;
@@ -174,7 +157,7 @@ struct RemoteEngine::Impl
             return;
 
         watchingWritable = true;
-        Threads::addLoopSource(socket, POLLOUT, [this] { flush(); });
+        Threads::addLoopSource(socket.get(), POLLOUT, [this] { flush(); });
     }
 
     void stopWatchingWritable()
@@ -183,11 +166,11 @@ struct RemoteEngine::Impl
             return;
 
         watchingWritable = false;
-        Threads::removeLoopSource(socket);
+        Threads::removeLoopSource(socket.get());
     }
 
     RemoteEngine& owner;
-    int socket = -1;
+    Posix::UniqueFd socket;
     bool connected = true;
     bool watchingWritable = false;
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);

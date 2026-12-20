@@ -14,7 +14,6 @@
 #include <atomic>
 #include <cerrno>
 #include <cstdlib>
-#include <fcntl.h>
 #include <memory>
 #include <poll.h>
 #include <sys/epoll.h>
@@ -22,38 +21,6 @@
 
 namespace eacp::Threads
 {
-
-struct PipeWaker
-{
-    PipeWaker()
-        : ends(Posix::openCloseOnExecPipe())
-    {
-        if (!ends.isValid())
-            return;
-
-        ::fcntl(ends.readEnd.get(), F_SETFL, O_NONBLOCK);
-        ::fcntl(ends.writeEnd.get(), F_SETFL, O_NONBLOCK);
-    }
-
-    int readFd() const { return ends.readEnd.get(); }
-
-    void wake()
-    {
-        char b = 1;
-        auto r = ::write(ends.writeEnd.get(), &b, 1);
-        (void) r;
-    }
-
-    void drain()
-    {
-        char buf[64];
-        while (::read(readFd(), buf, sizeof(buf)) > 0)
-        {
-        }
-    }
-
-    Posix::FdPipe ends;
-};
 
 struct LoopSource
 {
@@ -193,7 +160,7 @@ struct LoopState
     LoopState(const LoopState&) = delete;
     LoopState& operator=(const LoopState&) = delete;
 
-    PipeWaker waker;
+    Posix::WakePipe waker;
     Posix::UniqueFd epollFd;
 
     Mutex mutex;
@@ -553,7 +520,7 @@ void EventLoop::quit()
 {
     auto& loop = getLoop();
     loop.running = false;
-    loop.waker.wake();
+    loop.waker.signal();
 }
 
 void stopEventLoop()
@@ -570,7 +537,7 @@ void EventLoop::call(Callback func)
     }
 
     attachToRootLoop(loop);
-    loop.waker.wake();
+    loop.waker.signal();
 }
 
 void addLoopSource(int fd, short events, Callback callback, Callback prepare)
@@ -591,7 +558,7 @@ void addLoopSource(int fd, short events, Callback callback, Callback prepare)
     }
 
     attachToRootLoop(loop);
-    loop.waker.wake();
+    loop.waker.signal();
 }
 
 void addLoopSource(int fd, short events, Callback callback)
@@ -613,7 +580,7 @@ void removeLoopSource(int fd)
         rewatchLoopFd(loop, fd);
     }
 
-    loop.waker.wake();
+    loop.waker.signal();
 }
 
 FdWatcher::FdWatcher(int fdToWatch, Callback onReadable)
@@ -631,7 +598,7 @@ FdWatcher::FdWatcher(int fdToWatch, Callback onReadable)
     }
 
     attachToRootLoop(loop);
-    loop.waker.wake();
+    loop.waker.signal();
 }
 
 FdWatcher::~FdWatcher()
@@ -675,7 +642,7 @@ void attachCurrentThreadAsMain()
     auto& loop = getLoop();
     loop.hosted = true;
     attachToRootLoop(loop);
-    loop.waker.wake();
+    loop.waker.signal();
 }
 
 void detachCurrentThreadAsMain()

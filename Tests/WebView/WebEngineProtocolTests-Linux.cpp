@@ -1,15 +1,14 @@
 #include <NanoTest/NanoTest.h>
 
 #include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Utils/UniqueFd.h>
 #include <eacp/WebView/WebView/Engine/Protocol.h>
 #include <eacp/WebView/WebView/Engine/RemoteEngine-Linux.h>
 
 #include <cerrno>
-#include <fcntl.h>
 #include <optional>
 #include <string>
 #include <sys/socket.h>
-#include <unistd.h>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -257,27 +256,21 @@ struct SocketPair
 {
     SocketPair()
     {
+        int fds[2] {-1, -1};
         auto made = ::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fds);
         check(made == 0);
 
-        auto flags = ::fcntl(fds[1], F_GETFL, 0);
-        ::fcntl(fds[1], F_SETFL, flags | O_NONBLOCK);
+        engineEnd.reset(fds[0]);
+        helper.reset(fds[1]);
+        eacp::Posix::setNonBlocking(helper.get());
     }
-
-    ~SocketPair() { closeHelperEnd(); }
 
     // RemoteEngine owns this end from here on.
-    int takeEngineEnd() { return std::exchange(fds[0], -1); }
+    int takeEngineEnd() { return engineEnd.release(); }
 
-    int helperEnd() const { return fds[1]; }
+    int helperEnd() const { return helper.get(); }
 
-    void closeHelperEnd()
-    {
-        if (fds[1] >= 0)
-            ::close(fds[1]);
-
-        fds[1] = -1;
-    }
+    void closeHelperEnd() { helper.reset(); }
 
     void write(const std::string& bytes) const
     {
@@ -285,12 +278,15 @@ struct SocketPair
 
         while (offset < bytes.size())
         {
-            auto written = ::send(
-                fds[1], bytes.data() + offset, bytes.size() - offset, MSG_NOSIGNAL);
+            auto written = ::send(helper.get(),
+                                  bytes.data() + offset,
+                                  bytes.size() - offset,
+                                  MSG_NOSIGNAL);
 
             if (written > 0)
                 offset += (std::size_t) written;
-            else if (written < 0 && errno != EAGAIN && errno != EINTR)
+            else if (written < 0 && !eacp::Posix::wouldBlock(errno)
+                     && errno != EINTR)
                 return;
         }
     }
@@ -302,7 +298,7 @@ struct SocketPair
 
         for (;;)
         {
-            auto got = ::recv(fds[1], buffer, sizeof(buffer), 0);
+            auto got = ::recv(helper.get(), buffer, sizeof(buffer), 0);
 
             if (got <= 0)
                 return;
@@ -311,7 +307,8 @@ struct SocketPair
         }
     }
 
-    int fds[2] {-1, -1};
+    eacp::Posix::UniqueFd engineEnd;
+    eacp::Posix::UniqueFd helper;
 };
 
 std::optional<Engine::Command> nextCommand(SocketPair& sockets,

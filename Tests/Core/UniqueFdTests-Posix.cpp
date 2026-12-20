@@ -4,6 +4,7 @@
 #include "Common.h"
 #include <eacp/Core/Utils/UniqueFd.h>
 
+#include <poll.h>
 #include <utility>
 
 using namespace nano;
@@ -17,8 +18,19 @@ namespace
 FdPipe openPipe()
 {
     auto pipe = eacp::Posix::openCloseOnExecPipe();
-    ::fcntl(pipe.readEnd.get(), F_SETFL, O_NONBLOCK);
+    eacp::Posix::setNonBlocking(pipe.readEnd.get());
     return pipe;
+}
+
+bool isNonBlocking(int fd)
+{
+    return (::fcntl(fd, F_GETFL, 0) & O_NONBLOCK) != 0;
+}
+
+bool isReadable(int fd)
+{
+    auto waiting = pollfd {fd, POLLIN, 0};
+    return ::poll(&waiting, 1, 0) == 1 && (waiting.revents & POLLIN) != 0;
 }
 
 bool writeEndClosed(const FdPipe& pipe)
@@ -151,5 +163,60 @@ auto tRetryOnEintrRetriesOnlyEintr =
         });
 
     check(failed == -1 && calls == 1);
+};
+
+auto tSetNonBlockingTogglesOnlyItsFlag =
+    test("UniqueFd/setNonBlockingTogglesOnlyItsFlag") = []
+{
+    auto pipe = eacp::Posix::openCloseOnExecPipe();
+    const auto fd = pipe.writeEnd.get();
+    const auto blockingFlags = ::fcntl(fd, F_GETFL, 0);
+
+    check(!isNonBlocking(fd));
+
+    check(eacp::Posix::setNonBlocking(fd));
+    check(isNonBlocking(fd));
+    check(eacp::Posix::setNonBlocking(fd));
+    check(isNonBlocking(fd));
+
+    check(eacp::Posix::setNonBlocking(fd, false));
+    check(!isNonBlocking(fd));
+    check(::fcntl(fd, F_GETFL, 0) == blockingFlags);
+    check((::fcntl(fd, F_GETFD) & FD_CLOEXEC) != 0);
+
+    check(!eacp::Posix::setNonBlocking(-1));
+};
+
+auto tWouldBlockMatchesEmptyRead = test("UniqueFd/wouldBlockMatchesEmptyRead") = []
+{
+    auto pipe = openPipe();
+    auto byte = char {};
+
+    check(::read(pipe.readEnd.get(), &byte, 1) == -1);
+    check(eacp::Posix::wouldBlock(errno));
+
+    check(eacp::Posix::wouldBlock(EAGAIN) && eacp::Posix::wouldBlock(EWOULDBLOCK));
+    check(!eacp::Posix::wouldBlock(EINTR) && !eacp::Posix::wouldBlock(0));
+};
+
+auto tWakePipeReadableUntilDrained =
+    test("UniqueFd/wakePipeReadableUntilDrained") = []
+{
+    auto wake = eacp::Posix::WakePipe {};
+
+    check(wake.isValid());
+    check(isNonBlocking(wake.readFd()));
+    check((::fcntl(wake.readFd(), F_GETFD) & FD_CLOEXEC) != 0);
+    check(!isReadable(wake.readFd()));
+
+    wake.signal();
+    wake.signal();
+    check(isReadable(wake.readFd()));
+
+    wake.drain();
+    check(!isReadable(wake.readFd()));
+
+    wake.drain();
+    check(!isReadable(wake.readFd()));
 };
 } // namespace UniqueFdTests

@@ -1,11 +1,11 @@
 #include "Common.h"
 
 #if !defined(_WIN32)
+#include <eacp/Core/Utils/UniqueFd.h>
+
 #include <arpa/inet.h>
-#include <fcntl.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
-#include <unistd.h>
 #endif
 
 using namespace nano;
@@ -512,28 +512,20 @@ class FullBacklogListener
 public:
     FullBacklogListener()
     {
-        listening = ::socket(AF_INET, SOCK_STREAM, 0);
+        listening.reset(::socket(AF_INET, SOCK_STREAM, 0));
 
         auto address = loopback(0);
-        ::bind(listening, (sockaddr*) &address, sizeof(address));
-        ::listen(listening, 0);
+        ::bind(listening.get(), (sockaddr*) &address, sizeof(address));
+        ::listen(listening.get(), 0);
 
         auto length = (socklen_t) sizeof(address);
-        ::getsockname(listening, (sockaddr*) &address, &length);
+        ::getsockname(listening.get(), (sockaddr*) &address, &length);
         port = ntohs(address.sin_port);
 
         for (auto i = 0; i < 8; ++i)
-            fillers.push_back(connectWithoutWaiting());
+            fillers.add(connectWithoutWaiting());
 
         eacp::Time::sleep(MS {200});
-    }
-
-    ~FullBacklogListener()
-    {
-        for (auto fd: fillers)
-            ::close(fd);
-
-        ::close(listening);
     }
 
     std::string url() const { return baseUrl(port) + "/never"; }
@@ -548,19 +540,19 @@ private:
         return address;
     }
 
-    int connectWithoutWaiting() const
+    eacp::Posix::UniqueFd connectWithoutWaiting() const
     {
-        auto fd = ::socket(AF_INET, SOCK_STREAM, 0);
-        ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
+        auto fd = eacp::Posix::UniqueFd {::socket(AF_INET, SOCK_STREAM, 0)};
+        eacp::Posix::setNonBlocking(fd.get());
 
         auto address = loopback(port);
-        ::connect(fd, (sockaddr*) &address, sizeof(address));
+        ::connect(fd.get(), (sockaddr*) &address, sizeof(address));
         return fd;
     }
 
-    int listening = -1;
+    eacp::Posix::UniqueFd listening;
     int port = 0;
-    eacp::Vector<int> fillers;
+    eacp::Vector<eacp::Posix::UniqueFd> fillers;
 };
 } // namespace
 

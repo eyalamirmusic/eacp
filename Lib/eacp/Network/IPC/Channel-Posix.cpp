@@ -154,8 +154,7 @@ ChannelWaker channelWakerCreate()
     if (!ends.isValid())
         fail("cannot create a channel waker");
 
-    const auto writeEnd = ends.writeEnd.get();
-    ::fcntl(writeEnd, F_SETFL, ::fcntl(writeEnd, F_GETFL, 0) | O_NONBLOCK);
+    Posix::setNonBlocking(ends.writeEnd.get());
     return {ends.readEnd.release(), ends.writeEnd.release()};
 }
 

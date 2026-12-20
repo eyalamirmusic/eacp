@@ -14,6 +14,7 @@
 #include <eacp/Core/Utils/StdPath.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Core/Utils/Time.h>
+#include <eacp/Core/Utils/UniqueFd.h>
 
 #include <CommonCrypto/CommonDigest.h>
 #include <TargetConditionals.h>
@@ -398,13 +399,11 @@ void discardDamaged(const FilePath& target)
 
 void touchStamp(const FilePath& stamp)
 {
-    auto descriptor = open(stamp.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+    auto descriptor =
+        Posix::UniqueFd {open(stamp.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0644)};
 
-    if (descriptor < 0)
-        return;
-
-    futimens(descriptor, nullptr);
-    close(descriptor);
+    if (descriptor)
+        futimens(descriptor.get(), nullptr);
 }
 
 class PinnedModels
