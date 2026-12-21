@@ -49,28 +49,24 @@ struct Buffer::Native
             context.flushStaged(*staged);
     }
 
-    void writeUnordered(const void* data,
-                        std::int64_t byteCount,
-                        std::int64_t byteOffset)
+    void writeUnordered(const void* data, Range<std::int64_t> range)
     {
-        if (staged == nullptr || data == nullptr || byteCount <= 0 || byteOffset < 0)
+        if (staged == nullptr)
         {
-            write(data, byteCount, byteOffset);
+            write(data, range);
             return;
         }
 
         context.stageWrite(*staged,
                            data,
-                           static_cast<std::uint64_t>(byteCount),
-                           static_cast<std::uint64_t>(byteOffset));
+                           static_cast<std::uint64_t>(range.length),
+                           static_cast<std::uint64_t>(range.start));
     }
 
-    void writeOrdered(const void* data,
-                      std::int64_t byteCount,
-                      std::int64_t byteOffset)
+    void writeOrdered(const void* data, Range<std::int64_t> range)
     {
         flushStaged();
-        write(data, byteCount, byteOffset);
+        write(data, range);
     }
 
     void create(const void* data, std::int64_t byteCount)
@@ -104,16 +100,10 @@ struct Buffer::Native
         bufferData.buffer.Unmap();
     }
 
-    void write(const void* data, std::int64_t byteCount, std::int64_t byteOffset)
+    void write(const void* data, Range<std::int64_t> range)
     {
-        if (bufferData.buffer == nullptr || data == nullptr || byteCount <= 0
-            || byteOffset < 0 || (std::uint64_t) byteOffset >= bufferData.size)
-            return;
-
-        const auto offset = static_cast<std::uint64_t>(byteOffset);
-        const auto available = bufferData.size - offset;
-        const auto count =
-            std::min(static_cast<std::uint64_t>(byteCount), available);
+        const auto offset = static_cast<std::uint64_t>(range.start);
+        const auto count = static_cast<std::uint64_t>(range.length);
         const auto end = offset + count;
         const auto* bytes = static_cast<const std::uint8_t*>(data);
 
@@ -217,24 +207,19 @@ struct Buffer::Native
     std::unique_ptr<WebGPUStagedBuffer> staged;
 };
 
-Buffer::Buffer(Device& device,
-               const void* data,
-               std::int64_t bytes,
-               BufferUsage,
-               BufferStorage storage)
-    : impl(device, data, bytes, storage)
+Pimpl<Buffer::Native> Buffer::makeNative(Device& device,
+                                         const void* data,
+                                         std::int64_t bytes,
+                                         BufferUsage,
+                                         BufferStorage storage)
 {
-    if (isValid())
-        device.noteBufferCreated();
+    return {device, data, bytes, storage};
 }
 
-Buffer::Buffer(Device& device, ExternalMemory memory, BufferUsage usage)
-    : Buffer(device,
-             isPageAligned(memory) ? memory.bytes : nullptr,
-             isPageAligned(memory) ? memory.byteCount : 0,
-             usage)
+Pimpl<Buffer::Native>
+    Buffer::adoptNative(Device& device, ExternalMemory memory, BufferUsage usage)
 {
-    memory.onReleased();
+    return copyNative(device, std::move(memory), usage);
 }
 
 bool Buffer::canAdoptMemory(const Device&)
@@ -257,40 +242,26 @@ bool Buffer::isValid() const
     return impl->bufferData.buffer != nullptr;
 }
 
-void Buffer::read(void* dst, std::int64_t byteCount, std::int64_t byteOffset) const
+Device* Buffer::owningDevice() const
 {
-    if (impl->owner != nullptr)
-        impl->owner->assertOwningThread();
-
-    if (impl->bufferData.buffer == nullptr || dst == nullptr || byteCount <= 0
-        || byteOffset < 0 || (std::uint64_t) byteOffset >= impl->bufferData.size)
-        return;
-
-    const auto offset = static_cast<std::uint64_t>(byteOffset);
-    const auto available = impl->bufferData.size - offset;
-    const auto count = std::min(static_cast<std::uint64_t>(byteCount), available);
-
-    impl->readInto(dst, offset, count);
+    return impl->owner;
 }
 
-void Buffer::update(const void* data,
-                    std::int64_t byteCount,
-                    std::int64_t byteOffset)
+void Buffer::readNative(void* dst, Range<std::int64_t> range) const
 {
-    if (impl->owner != nullptr)
-        impl->owner->assertOwningThread();
-
-    impl->writeOrdered(data, byteCount, byteOffset);
+    impl->readInto(dst,
+                   static_cast<std::uint64_t>(range.start),
+                   static_cast<std::uint64_t>(range.length));
 }
 
-void Buffer::updateUnordered(const void* data,
-                             std::int64_t byteCount,
-                             std::int64_t byteOffset)
+void Buffer::writeOrdered(const void* data, Range<std::int64_t> range)
 {
-    if (impl->owner != nullptr)
-        impl->owner->assertOwningThread();
+    impl->writeOrdered(data, range);
+}
 
-    impl->writeUnordered(data, byteCount, byteOffset);
+void Buffer::writeUnordered(const void* data, Range<std::int64_t> range)
+{
+    impl->writeUnordered(data, range);
 }
 
 void* Buffer::nativeBuffer() const

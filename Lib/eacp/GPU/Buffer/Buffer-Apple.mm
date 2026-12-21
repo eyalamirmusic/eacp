@@ -73,18 +73,11 @@ struct Buffer::Native
         }
     }
 
-    void write(const void* data, std::int64_t bytes, std::int64_t offset)
+    char* contents() const { return (char*) [buffer.get() contents]; }
+
+    void write(const void* data, Range<std::int64_t> range)
     {
-        auto metalBuffer = buffer.get();
-
-        if (metalBuffer == nil || data == nullptr || bytes <= 0 || offset < 0
-            || offset >= length)
-            return;
-
-        const auto available = length - offset;
-        const auto count = bytes < available ? bytes : available;
-
-        std::memcpy((char*) [metalBuffer contents] + offset, data, (std::size_t) count);
+        std::memcpy(contents() + range.start, data, (std::size_t) range.length);
     }
 
     ObjC::Ptr<NSObject<MTLBuffer>> buffer;
@@ -92,22 +85,19 @@ struct Buffer::Native
     std::int64_t length = 0;
 };
 
-Buffer::Buffer(Device& device,
-               const void* data,
-               std::int64_t bytes,
-               BufferUsage usage,
-               BufferStorage storage)
-    : impl(device, data, bytes, usage, storage)
+Pimpl<Buffer::Native> Buffer::makeNative(Device& device,
+                                         const void* data,
+                                         std::int64_t bytes,
+                                         BufferUsage usage,
+                                         BufferStorage storage)
 {
-    if (isValid())
-        device.noteBufferCreated();
+    return {device, data, bytes, usage, storage};
 }
 
-Buffer::Buffer(Device& device, ExternalMemory memory, BufferUsage usage)
-    : impl(device, std::move(memory), usage)
+Pimpl<Buffer::Native>
+    Buffer::adoptNative(Device& device, ExternalMemory memory, BufferUsage usage)
 {
-    if (isValid())
-        device.noteBufferCreated();
+    return {device, std::move(memory), usage};
 }
 
 bool Buffer::canAdoptMemory(const Device& device)
@@ -130,42 +120,30 @@ bool Buffer::isValid() const
     return impl->buffer.get() != nil;
 }
 
-void Buffer::read(void* dst, std::int64_t bytes, std::int64_t offset) const
+Device* Buffer::owningDevice() const
 {
-    if (impl->device != nullptr)
-        impl->device->assertOwningThread();
+    return impl->device;
+}
 
-    if (bytes <= 0 || offset < 0 || offset >= impl->length)
-        return;
-
+void Buffer::readNative(void* dst, Range<std::int64_t> range) const
+{
     if (impl->device != nullptr)
         impl->device->waitForSubmittedWork();
 
-    auto available = impl->length - offset;
-    auto count = bytes < available ? bytes : available;
-
-    if (auto metalBuffer = impl->buffer.get())
-        std::memcpy(
-            dst, (const char*) [metalBuffer contents] + offset, (std::size_t) count);
+    std::memcpy(dst, impl->contents() + range.start, (std::size_t) range.length);
 }
 
-void Buffer::update(const void* data, std::int64_t bytes, std::int64_t offset)
+void Buffer::writeOrdered(const void* data, Range<std::int64_t> range)
 {
     if (impl->device != nullptr)
-    {
-        impl->device->assertOwningThread();
         impl->device->waitForSubmittedWork();
-    }
 
-    impl->write(data, bytes, offset);
+    impl->write(data, range);
 }
 
-void Buffer::updateUnordered(const void* data, std::int64_t bytes, std::int64_t offset)
+void Buffer::writeUnordered(const void* data, Range<std::int64_t> range)
 {
-    if (impl->device != nullptr)
-        impl->device->assertOwningThread();
-
-    impl->write(data, bytes, offset);
+    impl->write(data, range);
 }
 
 void* Buffer::nativeBuffer() const

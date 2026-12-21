@@ -171,20 +171,13 @@ struct Buffer::Native
         return true;
     }
 
-    void write(const void* data, std::int64_t byteCount, std::int64_t byteOffset)
+    void write(const void* data, Range<std::int64_t> range)
     {
-        if (bufferData.buffer == VK_NULL_HANDLE || data == nullptr || byteCount <= 0
-            || byteOffset < 0 || (std::size_t) byteOffset >= bufferData.size)
-            return;
-
         if (!context.isValid())
             return;
 
-        const auto offset = (std::size_t) byteOffset;
-        const auto bytes = (std::size_t) byteCount;
-
-        const auto available = bufferData.size - offset;
-        const auto count = bytes < available ? bytes : available;
+        const auto offset = (std::size_t) range.start;
+        const auto count = (std::size_t) range.length;
 
         if (bufferData.mapped != nullptr)
         {
@@ -200,24 +193,19 @@ struct Buffer::Native
     mutable VulkanBufferData bufferData;
 };
 
-Buffer::Buffer(Device& device,
-               const void* data,
-               std::int64_t bytes,
-               BufferUsage usage,
-               BufferStorage storage)
-    : impl(device, data, bytes, usage, storage)
+Pimpl<Buffer::Native> Buffer::makeNative(Device& device,
+                                         const void* data,
+                                         std::int64_t bytes,
+                                         BufferUsage usage,
+                                         BufferStorage storage)
 {
-    if (isValid())
-        device.noteBufferCreated();
+    return {device, data, bytes, usage, storage};
 }
 
-Buffer::Buffer(Device& device, ExternalMemory memory, BufferUsage usage)
-    : Buffer(device,
-             isPageAligned(memory) ? memory.bytes : nullptr,
-             isPageAligned(memory) ? memory.byteCount : 0,
-             usage)
+Pimpl<Buffer::Native>
+    Buffer::adoptNative(Device& device, ExternalMemory memory, BufferUsage usage)
 {
-    memory.onReleased();
+    return copyNative(device, std::move(memory), usage);
 }
 
 bool Buffer::canAdoptMemory(const Device&)
@@ -240,20 +228,15 @@ bool Buffer::isValid() const
     return impl->bufferData.buffer != VK_NULL_HANDLE;
 }
 
-void Buffer::read(void* dst, std::int64_t byteCount, std::int64_t byteOffset) const
+Device* Buffer::owningDevice() const
 {
-    if (impl->owner != nullptr)
-        impl->owner->assertOwningThread();
+    return impl->owner;
+}
 
-    if (impl->bufferData.buffer == VK_NULL_HANDLE || byteCount <= 0 || byteOffset < 0
-        || (std::size_t) byteOffset >= impl->bufferData.size)
-        return;
-
-    const auto offset = (std::size_t) byteOffset;
-    const auto bytes = (std::size_t) byteCount;
-
-    const auto available = impl->bufferData.size - offset;
-    const auto count = bytes < available ? bytes : available;
+void Buffer::readNative(void* dst, Range<std::int64_t> range) const
+{
+    const auto offset = (std::size_t) range.start;
+    const auto count = (std::size_t) range.length;
 
     if (impl->bufferData.mapped != nullptr)
     {
@@ -295,27 +278,17 @@ void Buffer::read(void* dst, std::int64_t byteCount, std::int64_t byteOffset) co
     std::memcpy(dst, mapped, count);
 }
 
-void Buffer::update(const void* data,
-                    std::int64_t byteCount,
-                    std::int64_t byteOffset)
+void Buffer::writeOrdered(const void* data, Range<std::int64_t> range)
 {
-    if (impl->owner != nullptr)
-        impl->owner->assertOwningThread();
-
     if (impl->bufferData.mapped != nullptr && impl->context.isValid())
         impl->context.waitFor(impl->context.lastSubmitted());
 
-    impl->write(data, byteCount, byteOffset);
+    impl->write(data, range);
 }
 
-void Buffer::updateUnordered(const void* data,
-                             std::int64_t byteCount,
-                             std::int64_t byteOffset)
+void Buffer::writeUnordered(const void* data, Range<std::int64_t> range)
 {
-    if (impl->owner != nullptr)
-        impl->owner->assertOwningThread();
-
-    impl->write(data, byteCount, byteOffset);
+    impl->write(data, range);
 }
 
 void* Buffer::nativeBuffer() const

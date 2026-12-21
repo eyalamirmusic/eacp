@@ -2,6 +2,8 @@
 
 #include "../Common.h"
 
+#include <eacp/Core/Utils/Range.h>
+
 #include <cstdint>
 
 namespace eacp::GPU
@@ -89,6 +91,23 @@ public:
 private:
     struct Native;
     Pimpl<Native> impl;
+
+    // Each backend defines these; Buffer.cpp checks the thread and clamps the
+    // range, which is non-empty and inside the buffer by the time they run.
+    static Pimpl<Native> makeNative(Device& device,
+                                    const void* data,
+                                    std::int64_t bytes,
+                                    BufferUsage usage,
+                                    BufferStorage storage);
+    static Pimpl<Native>
+        adoptNative(Device& device, ExternalMemory memory, BufferUsage usage);
+    static Pimpl<Native>
+        copyNative(Device& device, ExternalMemory memory, BufferUsage usage);
+
+    Device* owningDevice() const;
+    void readNative(void* dst, Range<std::int64_t> bytes) const;
+    void writeOrdered(const void* data, Range<std::int64_t> bytes);
+    void writeUnordered(const void* data, Range<std::int64_t> bytes);
 };
 
 // Does not own the buffer. A storage-buffer bind needs offset to be a multiple
