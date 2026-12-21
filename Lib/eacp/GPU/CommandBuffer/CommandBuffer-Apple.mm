@@ -1,10 +1,10 @@
 #import <Metal/Metal.h>
 
 #include "CommandBuffer.h"
+#include "CommandBufferState.h"
 
 #include "../Device/Device.h"
 #include "../Device/MetalErrors-Apple.h"
-#include "../Timing/CommandTimer.h"
 #include "../Timing/PassSamples-Apple.h"
 
 #include <eacp/Core/ObjC/ObjC.h>
@@ -14,10 +14,10 @@
 
 namespace eacp::GPU
 {
-struct CommandBuffer::Native
+struct CommandBuffer::Native : State
 {
     explicit Native(Device& deviceToUse)
-        : device(&deviceToUse)
+        : State(deviceToUse)
     {
         if (auto queue = (__bridge id<MTLCommandQueue>) device->nativeQueue())
         {
@@ -26,27 +26,14 @@ struct CommandBuffer::Native
         }
     }
 
-    id<MTLCommandBuffer> takeForCommit()
+    id<MTLCommandBuffer> buffer() const
     {
-        auto buffer = (id<MTLCommandBuffer>) commandBuffer.get();
-
-        if (buffer == nil || committed)
-            return nil;
-
-        committed = true;
-        device->trackSubmittedWork((__bridge void*) buffer);
-        return buffer;
+        return (id<MTLCommandBuffer>) commandBuffer.get();
     }
 
-    id<MTLCommandBuffer> submitted() const
-    {
-        return committed ? (id<MTLCommandBuffer>) commandBuffer.get() : nil;
-    }
+    id<MTLCommandBuffer> submitted() const { return committed ? buffer() : nil; }
 
     ObjC::Ptr<NSObject<MTLCommandBuffer>> commandBuffer;
-    Device* device = nullptr;
-    CommandTimer timer;
-    bool committed = false;
 };
 
 CommandBuffer::CommandBuffer(Device& device)
@@ -108,30 +95,31 @@ void CommandBuffer::fill(const BufferRange& range, std::uint8_t value)
     [blit endEncoding];
 }
 
-void CommandBuffer::submit()
+CommandBuffer::State& CommandBuffer::state()
 {
-    impl->device->assertOwningThread();
+    return *impl.get();
+}
 
-    if (auto buffer = impl->takeForCommit())
+void CommandBuffer::endAndSubmit(Callback onCompleted)
+{
+    auto buffer = impl->buffer();
+
+    impl->device->trackSubmittedWork((__bridge void*) buffer);
+    impl->timer.endRecording((__bridge void*) buffer);
+
+    if (onCompleted)
     {
-        impl->timer.endRecording((__bridge void*) buffer);
-
-        [buffer commit];
+        [buffer addCompletedHandler:^(id<MTLCommandBuffer>) {
+            Threads::callAsync(onCompleted);
+        }];
     }
+
+    [buffer commit];
 }
 
-void CommandBuffer::commit()
+void CommandBuffer::waitUntilCompleted()
 {
-    submit();
-    wait();
-}
-
-void CommandBuffer::wait()
-{
-    impl->device->assertOwningThread();
-
-    if (auto buffer = impl->submitted())
-        [buffer waitUntilCompleted];
+    [impl->buffer() waitUntilCompleted];
 }
 
 bool CommandBuffer::isComplete() const
@@ -166,35 +154,6 @@ void CommandBuffer::read(const Buffer& buffer,
     const auto count = bytes < available ? bytes : available;
 
     std::memcpy(dst, (const char*) [target contents] + offset, (std::size_t) count);
-}
-
-Threads::Async<void> CommandBuffer::commitAsync()
-{
-    impl->device->assertOwningThread();
-
-    auto promise = Threads::AsyncPromise<void> {};
-    auto buffer = impl->takeForCommit();
-
-    if (buffer == nil)
-    {
-        promise.resolve();
-        return promise.get();
-    }
-
-    impl->timer.endRecording((__bridge void*) buffer);
-
-    [buffer addCompletedHandler:^(id<MTLCommandBuffer>) {
-        Threads::callAsync([promise] { promise.resolve(); });
-    }];
-
-    [buffer commit];
-
-    return promise.get();
-}
-
-const FrameTimings& CommandBuffer::timings()
-{
-    return impl->timer.timings(*impl->device);
 }
 
 bool CommandBuffer::supportsPassTimings() const

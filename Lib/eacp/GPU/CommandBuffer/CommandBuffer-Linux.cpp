@@ -1,15 +1,15 @@
 #include "CommandBuffer.h"
+#include "CommandBufferState.h"
 
 #include "../Device/Device.h"
-#include "../Timing/CommandTimer.h"
 #include "../Vulkan/VulkanTypes.h"
 
 namespace eacp::GPU
 {
-struct CommandBuffer::Native
+struct CommandBuffer::Native : State
 {
     explicit Native(Device& deviceToUse)
-        : device(&deviceToUse)
+        : State(deviceToUse)
         , context(getVulkanContext(deviceToUse))
     {
         if (context.isValid())
@@ -59,25 +59,9 @@ struct CommandBuffer::Native
         encoder.endQuery = pass * 2 + 1;
     }
 
-    bool canSubmit() const { return commands != nullptr && !committed; }
-
-    void endAndSubmit()
-    {
-        committed = true;
-        close();
-
-        timer.endRecording(commands->buffer);
-
-        completionValue = context.submit(commands);
-        timer.noteSubmitted(completionValue);
-    }
-
-    Device* device = nullptr;
     VulkanContext& context;
     CommandContext* commands = nullptr;
-    CommandTimer timer;
     std::uint64_t completionValue = 0;
-    bool committed = false;
 };
 
 CommandBuffer::CommandBuffer(Device& device)
@@ -133,46 +117,27 @@ void CommandBuffer::fill(const BufferRange& range, std::uint8_t value)
                     word | (word << 8) | (word << 16) | (word << 24));
 }
 
-void CommandBuffer::submit()
+CommandBuffer::State& CommandBuffer::state()
 {
-    impl->device->assertOwningThread();
-
-    if (impl->canSubmit())
-        impl->endAndSubmit();
+    return *impl.get();
 }
 
-void CommandBuffer::commit()
+void CommandBuffer::endAndSubmit(Callback onCompleted)
 {
-    submit();
-    wait();
+    impl->close();
+    impl->timer.endRecording(impl->commands->buffer);
+
+    impl->completionValue = impl->context.submit(impl->commands);
+    impl->timer.noteSubmitted(impl->completionValue);
+
+    if (onCompleted)
+        impl->context.notifyWhenCompleted(impl->completionValue,
+                                          std::move(onCompleted));
 }
 
-Threads::Async<void> CommandBuffer::commitAsync()
+void CommandBuffer::waitUntilCompleted()
 {
-    impl->device->assertOwningThread();
-
-    auto promise = Threads::AsyncPromise<void> {};
-
-    if (!impl->canSubmit())
-    {
-        promise.resolve();
-        return promise.get();
-    }
-
-    impl->endAndSubmit();
-
-    impl->context.notifyWhenCompleted(impl->completionValue,
-                                      [promise] { promise.resolve(); });
-
-    return promise.get();
-}
-
-void CommandBuffer::wait()
-{
-    impl->device->assertOwningThread();
-
-    if (impl->committed)
-        impl->context.waitFor(impl->completionValue);
+    impl->context.waitFor(impl->completionValue);
 }
 
 bool CommandBuffer::isComplete() const
@@ -187,11 +152,6 @@ void CommandBuffer::read(const Buffer& buffer,
 {
     wait();
     buffer.read(dst, bytes, offset);
-}
-
-const FrameTimings& CommandBuffer::timings()
-{
-    return impl->timer.timings(*impl->device);
 }
 
 bool CommandBuffer::supportsPassTimings() const

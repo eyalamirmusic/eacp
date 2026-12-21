@@ -114,6 +114,13 @@ public:
     bool isValid() const;
 
 private:
+    struct State;
+    State& state();
+
+    bool submitOnce(Callback onCompleted);
+    void endAndSubmit(Callback onCompleted);
+    void waitUntilCompleted();
+
     void* nativeRecording() const;
 
     void recordStructure(BottomLevelAccelerationStructure& structure, bool refit);

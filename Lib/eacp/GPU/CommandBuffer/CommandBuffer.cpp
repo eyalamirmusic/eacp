@@ -1,11 +1,60 @@
 #include "CommandBuffer.h"
+#include "CommandBufferState.h"
 
 #include "CopyRecorder.h"
+#include "../Device/Device.h"
 #include "../RayTracing/AccelerationStructureRecorder.h"
 #include "../RayTracing/ComputeAccelerationStructure.h"
 
 namespace eacp::GPU
 {
+void CommandBuffer::submit()
+{
+    submitOnce({});
+}
+
+void CommandBuffer::commit()
+{
+    submit();
+    wait();
+}
+
+Threads::Async<void> CommandBuffer::commitAsync()
+{
+    auto promise = Threads::AsyncPromise<void> {};
+
+    if (!submitOnce([promise] { promise.resolve(); }))
+        promise.resolve();
+
+    return promise.get();
+}
+
+void CommandBuffer::wait()
+{
+    state().device->assertOwningThread();
+
+    if (state().committed)
+        waitUntilCompleted();
+}
+
+const FrameTimings& CommandBuffer::timings()
+{
+    return state().timer.timings(*state().device);
+}
+
+bool CommandBuffer::submitOnce(Callback onCompleted)
+{
+    auto& shared = state();
+    shared.device->assertOwningThread();
+
+    if (!isValid() || shared.committed)
+        return false;
+
+    shared.committed = true;
+    endAndSubmit(std::move(onCompleted));
+    return true;
+}
+
 void CommandBuffer::fill(const Buffer& buffer, std::uint8_t value)
 {
     fill(BufferRange::of(buffer), value);

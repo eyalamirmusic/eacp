@@ -1,7 +1,7 @@
 #include "CommandBuffer.h"
+#include "CommandBufferState.h"
 
 #include "../Device/Device.h"
-#include "../Timing/CommandTimer.h"
 #include "../WebGPU/WebGPUContext.h"
 
 #include <algorithm>
@@ -9,10 +9,10 @@
 
 namespace eacp::GPU
 {
-struct CommandBuffer::Native
+struct CommandBuffer::Native : State
 {
     explicit Native(Device& deviceToUse)
-        : device(&deviceToUse)
+        : State(deviceToUse)
         , context(getWebGPUContext(deviceToUse))
         , recording(context.beginRecording())
     {
@@ -23,25 +23,9 @@ struct CommandBuffer::Native
         return recording != nullptr && !committed && !recording->passOpen;
     }
 
-    bool canSubmit() const { return recording != nullptr && !committed; }
-
-    void endAndSubmit()
-    {
-        committed = true;
-        context.submit(*recording);
-
-        auto done = completed;
-        context.getQueue().OnSubmittedWorkDone(
-            wgpu::CallbackMode::AllowSpontaneous,
-            [done](wgpu::QueueWorkDoneStatus, wgpu::StringView) { *done = true; });
-    }
-
-    Device* device = nullptr;
     WebGPUContext& context;
     OwningPointer<WebGPURecording> recording;
     std::shared_ptr<bool> completed = std::make_shared<bool>(false);
-    CommandTimer timer;
-    bool committed = false;
 };
 
 CommandBuffer::CommandBuffer(Device& device)
@@ -111,52 +95,31 @@ void CommandBuffer::fill(const BufferRange& range, std::uint8_t value)
         pattern, 0, data->buffer, offset, length);
 }
 
-void CommandBuffer::submit()
+CommandBuffer::State& CommandBuffer::state()
 {
-    impl->device->assertOwningThread();
-
-    if (impl->canSubmit())
-        impl->endAndSubmit();
+    return *impl.get();
 }
 
-void CommandBuffer::commit()
+void CommandBuffer::endAndSubmit(Callback onCompleted)
 {
-    submit();
-    wait();
-}
-
-Threads::Async<void> CommandBuffer::commitAsync()
-{
-    impl->device->assertOwningThread();
-
-    auto promise = Threads::AsyncPromise<void> {};
-
-    if (!impl->canSubmit())
-    {
-        promise.resolve();
-        return promise.get();
-    }
-
-    impl->committed = true;
     impl->context.submit(*impl->recording);
 
     auto done = impl->completed;
     impl->context.getQueue().OnSubmittedWorkDone(
         wgpu::CallbackMode::AllowSpontaneous,
-        [done, promise](wgpu::QueueWorkDoneStatus, wgpu::StringView)
+        [done, onCompleted = std::move(onCompleted)](wgpu::QueueWorkDoneStatus,
+                                                     wgpu::StringView)
         {
             *done = true;
-            promise.resolve();
-        });
 
-    return promise.get();
+            if (onCompleted)
+                onCompleted();
+        });
 }
 
-void CommandBuffer::wait()
+void CommandBuffer::waitUntilCompleted()
 {
-    impl->device->assertOwningThread();
-
-    if (impl->committed && !*impl->completed)
+    if (!*impl->completed)
         impl->context.waitIdle();
 }
 
@@ -172,11 +135,6 @@ void CommandBuffer::read(const Buffer& buffer,
 {
     wait();
     buffer.read(dst, bytes, offset);
-}
-
-const FrameTimings& CommandBuffer::timings()
-{
-    return impl->timer.timings(*impl->device);
 }
 
 bool CommandBuffer::supportsPassTimings() const
