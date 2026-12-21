@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../Common.h"
+#include "GPUViewSettings.h"
 
 #include <eacp/Core/Utils/Pimpl.h>
 #include <eacp/Graphics/Helpers/DisplayLink.h>
@@ -28,7 +29,7 @@ public:
     void resizeStarted() override;
     void resizeFinished() override;
 
-    // Defaults to 4; match RenderPipelineDescriptor::sampleCount to it.
+    // Defaults to 4 (1 on Linux and the web); match RenderPipelineDescriptor::sampleCount to it.
     int sampleCount() const;
     void setSampleCount(int count);
 
@@ -91,9 +92,17 @@ private:
 
     bool renderNativeContentToTarget(void* nativeTarget, float scale) final;
 
-    float snapshotScale = 0.f;
-
+    static GPUViewSettings defaultSettings();
+    static int clampFramesInFlight(int count);
     static float clampRenderScale(float scale);
+
+    void setDepthStencil(bool depth, bool stencil);
+
+    // Runs after the setting is stored, only when its value changed.
+    void settingChanged(GPUViewSettings::Field);
+
+    float snapshotScale = 0.f;
+    GPUViewSettings settings = defaultSettings();
 
     struct Native;
     Pimpl<Native> impl;
