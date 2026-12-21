@@ -1,7 +1,7 @@
 #include <eacp/Core/Utils/WinInclude.h>
 
 #include "GpuTimestamps.h"
-#include "PassShares.h"
+#include "TimestampQueries.h"
 
 #include "../Device/Device.h"
 #include "../Windows/D3D12Types.h"
@@ -10,10 +10,6 @@ namespace eacp::GPU
 {
 namespace
 {
-constexpr int frameStartQuery = GpuTimestamps::maxTimedPasses * 2;
-constexpr int frameEndQuery = frameStartQuery + 1;
-constexpr int queriesPerSlot = frameEndQuery + 1;
-
 constexpr UINT64 queryBytes = sizeof(UINT64);
 } // namespace
 
@@ -46,14 +42,15 @@ struct GpuTimestamps::Native
 
         D3D12_QUERY_HEAP_DESC heapDescriptor = {};
         heapDescriptor.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
-        heapDescriptor.Count = static_cast<UINT>(queriesPerSlot);
+        heapDescriptor.Count = static_cast<UINT>(TimestampQueries::perSlot);
 
         D3D12_HEAP_PROPERTIES heapProperties = {};
         heapProperties.Type = D3D12_HEAP_TYPE_READBACK;
 
         D3D12_RESOURCE_DESC bufferDescriptor = {};
         bufferDescriptor.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-        bufferDescriptor.Width = queryBytes * static_cast<UINT64>(queriesPerSlot);
+        bufferDescriptor.Width =
+            queryBytes * static_cast<UINT64>(TimestampQueries::perSlot);
         bufferDescriptor.Height = 1;
         bufferDescriptor.DepthOrArraySize = 1;
         bufferDescriptor.MipLevels = 1;
@@ -130,7 +127,7 @@ void GpuTimestamps::beginRecording(int slot, void* nativeCommandBuffer)
 
     list->EndQuery(impl->slots[slot].heap.get(),
                    D3D12_QUERY_TYPE_TIMESTAMP,
-                   static_cast<UINT>(frameStartQuery));
+                   static_cast<UINT>(TimestampQueries::frameStart));
 }
 
 void* GpuTimestamps::nativeSamples(int slot) const
@@ -155,7 +152,7 @@ bool GpuTimestamps::endSlot(int slot, int passCount, void* nativeCommandBuffer)
 
     list->EndQuery(entry.heap.get(),
                    D3D12_QUERY_TYPE_TIMESTAMP,
-                   static_cast<UINT>(frameEndQuery));
+                   static_cast<UINT>(TimestampQueries::frameEnd));
 
     if (passCount > 0)
         list->ResolveQueryData(entry.heap.get(),
@@ -167,10 +164,11 @@ bool GpuTimestamps::endSlot(int slot, int passCount, void* nativeCommandBuffer)
 
     list->ResolveQueryData(entry.heap.get(),
                            D3D12_QUERY_TYPE_TIMESTAMP,
-                           static_cast<UINT>(frameStartQuery),
+                           static_cast<UINT>(TimestampQueries::frameStart),
                            2,
                            entry.readback.get(),
-                           queryBytes * static_cast<UINT64>(frameStartQuery));
+                           queryBytes
+                               * static_cast<UINT64>(TimestampQueries::frameStart));
 
     return true;
 }
@@ -198,32 +196,15 @@ double GpuTimestamps::resolveSlot(int slot, int passCount, PassActivity* activit
     if (entry.mappedResults == nullptr || impl->ticksPerSecond == 0)
         return 0.0;
 
-    const auto toMilliseconds = [this](UINT64 start, UINT64 end)
-    {
-        if (end <= start)
-            return 0.0;
+    const auto* ticks = entry.mappedResults;
 
-        return (double) (end - start) * 1000.0 / (double) impl->ticksPerSecond;
-    };
-
-    const auto frameStart = entry.mappedResults[frameStartQuery];
-    const auto frameEnd = entry.mappedResults[frameEndQuery];
-
-    for (auto pass = 0; pass < passCount; ++pass)
-    {
-        const auto start = entry.mappedResults[pass * 2];
-        const auto end = entry.mappedResults[pass * 2 + 1];
-
-        if (start != 0 && end > start)
-            activity[pass].add(toMilliseconds(frameStart, start),
-                               toMilliseconds(frameStart, end));
-    }
-
-    const auto adapterNeverWroteTimestamps = frameStart == 0 && frameEnd == 0;
-
-    if (adapterNeverWroteTimestamps)
+    if (TimestampQueries::wroteNone(ticks))
         impl->supported = false;
 
-    return toMilliseconds(frameStart, frameEnd);
+    const auto millisecondsPerTick =
+        1000.0 / static_cast<double>(impl->ticksPerSecond);
+
+    return TimestampQueries::resolve(
+        ticks, passCount, millisecondsPerTick, activity);
 }
 } // namespace eacp::GPU

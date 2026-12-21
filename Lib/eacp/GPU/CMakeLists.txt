@@ -120,6 +120,7 @@ target_sources(eacp-gpu PRIVATE
         Timing/CommandTimer.cpp
         Timing/FrameTimer.cpp
         Timing/PassShares.cpp
+        Timing/TimestampQueries.cpp
         Texture/MipChain.cpp
         Texture/Sampler.cpp
         Texture/TextureCommon.cpp
