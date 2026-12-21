@@ -293,7 +293,7 @@ void Server::Impl::acceptPending()
     for (auto clientFd = ::accept(listenFd, nullptr, nullptr); clientFd >= 0;
          clientFd = ::accept(listenFd, nullptr, nullptr))
     {
-        makeBlocking(clientFd);
+        Posix::setNonBlocking(clientFd, false);
         onAccept(clientFd);
     }
 }
