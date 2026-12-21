@@ -19,7 +19,7 @@ using namespace nano;
 using namespace eacp;
 using namespace eacp::GPU;
 
-namespace
+namespace PlaceholderTests
 {
 constexpr auto viewSize = 4;
 constexpr auto viewSizeInPoints = static_cast<float>(viewSize);
@@ -235,7 +235,6 @@ void checkOnlyTheConstantGreenShows(GPUView& view)
     check(isNear(pixel.g, constantGreen));
     check(isNear(pixel.b, 0.f));
 }
-} // namespace
 
 auto tAnUnboundComputeInputReadsZero =
     test("Placeholder/anUnboundComputeInputReadsZero") = []
@@ -370,3 +369,4 @@ auto tASlotNeverFilledHasNoPlaceholder =
     getVulkanShared().fillPlaceholders(bindings);
     check(bindings.hasPlaceholder(0));
 };
+} // namespace PlaceholderTests
