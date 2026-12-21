@@ -2,6 +2,8 @@
 
 #include "GpuTimestamps.h"
 
+#include <eacp/Core/Utils/Containers.h>
+
 #include <cstdint>
 
 namespace eacp::GPU
@@ -28,11 +30,11 @@ constexpr int frameEnd = frameStart + 1;
 constexpr int perSlot = frameEnd + 1;
 
 // ticks holds perSlot values, zero where the GPU wrote none.
-bool wroteNone(const std::uint64_t* ticks);
+bool wroteNone(Span<const std::uint64_t> ticks);
 
 // Fills activity[0..passCount) relative to the frame start and returns the
 // frame's GPU time in milliseconds.
-double resolve(const std::uint64_t* ticks,
+double resolve(Span<const std::uint64_t> ticks,
                int passCount,
                double millisecondsPerTick,
                PassActivity* activity);

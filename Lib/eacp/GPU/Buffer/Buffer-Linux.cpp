@@ -1,4 +1,5 @@
 #include "Buffer.h"
+#include "BufferBytes.h"
 
 #include "../Device/Device.h"
 #include "../Vulkan/VulkanTypes.h"
@@ -171,21 +172,23 @@ struct Buffer::Native
         return true;
     }
 
-    void write(const void* data, Range<std::int64_t> range)
+    Span<std::uint8_t> mappedBytes() const
+    {
+        return {reinterpret_cast<std::uint8_t*>(bufferData.mapped), bufferData.size};
+    }
+
+    void write(Span<const std::uint8_t> data, std::int64_t offset)
     {
         if (!context.isValid())
             return;
 
-        const auto offset = (std::size_t) range.start;
-        const auto count = (std::size_t) range.length;
-
         if (bufferData.mapped != nullptr)
         {
-            std::memcpy(bufferData.mapped + offset, data, count);
+            copyBytes(mappedBytes().subspan(offset), data);
             return;
         }
 
-        stage(data, count, offset);
+        stage(data.data(), data.getSize(), static_cast<std::size_t>(offset));
     }
 
     VulkanContext& context;
@@ -233,14 +236,13 @@ Device* Buffer::owningDevice() const
     return impl->owner;
 }
 
-void Buffer::readNative(void* dst, Range<std::int64_t> range) const
+void Buffer::readNative(Span<std::uint8_t> dst, std::int64_t offset) const
 {
-    const auto offset = (std::size_t) range.start;
-    const auto count = (std::size_t) range.length;
+    const auto count = dst.getSize();
 
     if (impl->bufferData.mapped != nullptr)
     {
-        std::memcpy(dst, impl->bufferData.mapped + offset, count);
+        copyBytes(dst, impl->mappedBytes().subspan(offset, count));
         return;
     }
 
@@ -275,20 +277,20 @@ void Buffer::readNative(void* dst, Range<std::int64_t> range) const
     impl->bufferData.recordingId = trackedRecording;
     impl->bufferData.use = trackedUse;
 
-    std::memcpy(dst, mapped, count);
+    copyBytes(dst, {reinterpret_cast<const std::uint8_t*>(mapped), count});
 }
 
-void Buffer::writeOrdered(const void* data, Range<std::int64_t> range)
+void Buffer::writeOrdered(Span<const std::uint8_t> data, std::int64_t offset)
 {
     if (impl->bufferData.mapped != nullptr && impl->context.isValid())
         impl->context.waitFor(impl->context.lastSubmitted());
 
-    impl->write(data, range);
+    impl->write(data, offset);
 }
 
-void Buffer::writeUnordered(const void* data, Range<std::int64_t> range)
+void Buffer::writeUnordered(Span<const std::uint8_t> data, std::int64_t offset)
 {
-    impl->write(data, range);
+    impl->write(data, offset);
 }
 
 void* Buffer::nativeBuffer() const

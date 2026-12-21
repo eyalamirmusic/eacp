@@ -197,7 +197,8 @@ double GpuTimestamps::resolveSlot(int slot, int passCount, PassActivity* activit
     if (entry.mappedResults == nullptr || impl->ticksPerSecond == 0)
         return 0.0;
 
-    const auto* ticks = entry.mappedResults;
+    const auto ticks =
+        Span<const std::uint64_t> {entry.mappedResults, TimestampQueries::perSlot};
 
     if (TimestampQueries::wroteNone(ticks))
         impl->supported = false;

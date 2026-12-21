@@ -1,18 +1,40 @@
 #include "TimestampQueries.h"
 #include "PassShares.h"
 
+#include <algorithm>
+#include <cassert>
+
 namespace eacp::GPU::TimestampQueries
 {
-bool wroteNone(const std::uint64_t* ticks)
+namespace
 {
+bool holdsSlot(Span<const std::uint64_t> ticks)
+{
+    assert(ticks.size() >= perSlot);
+    return ticks.size() >= perSlot;
+}
+} // namespace
+
+bool wroteNone(Span<const std::uint64_t> ticks)
+{
+    if (!holdsSlot(ticks))
+        return true;
+
     return ticks[frameStart] == 0 && ticks[frameEnd] == 0;
 }
 
-double resolve(const std::uint64_t* ticks,
+double resolve(Span<const std::uint64_t> ticks,
                int passCount,
                double millisecondsPerTick,
                PassActivity* activity)
 {
+    assert(passCount <= GpuTimestamps::maxTimedPasses);
+
+    if (!holdsSlot(ticks))
+        return 0.0;
+
+    passCount = std::min(passCount, GpuTimestamps::maxTimedPasses);
+
     const auto toMilliseconds =
         [millisecondsPerTick](std::uint64_t start, std::uint64_t end)
     {

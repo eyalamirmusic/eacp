@@ -29,6 +29,11 @@ std::optional<Range<std::int64_t>> transferRange(const Buffer& buffer,
     return clampedRange(buffer.size(), offset, count);
 }
 
+Span<const std::uint8_t> bytesOf(const void* data, Range<std::int64_t> range)
+{
+    return {static_cast<const std::uint8_t*>(data), range.length};
+}
+
 void assertOnOwningThread(const Device* device)
 {
     if (device != nullptr)
@@ -83,7 +88,7 @@ void Buffer::read(void* dst, std::int64_t bytes, std::int64_t offset) const
     assertOnOwningThread(owningDevice());
 
     if (auto range = transferRange(*this, dst, bytes, offset))
-        readNative(dst, *range);
+        readNative({static_cast<std::uint8_t*>(dst), range->length}, range->start);
 }
 
 void Buffer::update(const void* data, std::int64_t bytes, std::int64_t offset)
@@ -91,7 +96,7 @@ void Buffer::update(const void* data, std::int64_t bytes, std::int64_t offset)
     assertOnOwningThread(owningDevice());
 
     if (auto range = transferRange(*this, data, bytes, offset))
-        writeOrdered(data, *range);
+        writeOrdered(bytesOf(data, *range), range->start);
 }
 
 void Buffer::updateUnordered(const void* data,
@@ -101,7 +106,7 @@ void Buffer::updateUnordered(const void* data,
     assertOnOwningThread(owningDevice());
 
     if (auto range = transferRange(*this, data, bytes, offset))
-        writeUnordered(data, *range);
+        writeUnordered(bytesOf(data, *range), range->start);
 }
 
 BufferRange BufferRange::of(const Buffer& whole)

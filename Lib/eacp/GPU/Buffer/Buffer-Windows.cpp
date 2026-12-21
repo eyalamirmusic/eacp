@@ -1,6 +1,7 @@
 #include <eacp/Core/Utils/WinInclude.h>
 
 #include "Buffer.h"
+#include "BufferBytes.h"
 
 #include "../Device/Device.h"
 #include "../Windows/D3D12Types.h"
@@ -178,21 +179,20 @@ struct Buffer::Native
 
     D3D12Context& context;
 
-    void write(const void* data, Range<std::int64_t> range)
+    Span<std::uint8_t> mappedBytes() const { return {mapped, capacity}; }
+
+    void write(Span<const std::uint8_t> data, std::int64_t offset)
     {
         if (!context.isValid())
             return;
 
-        const auto offset = (std::size_t) range.start;
-        const auto count = (std::size_t) range.length;
-
         if (mapped != nullptr)
         {
-            std::memcpy(mapped + offset, data, count);
+            copyBytes(mappedBytes().subspan(offset), data);
             return;
         }
 
-        stage(data, count, offset);
+        stage(data.data(), data.getSize(), static_cast<std::size_t>(offset));
     }
 
     Device* owner = nullptr;
@@ -249,15 +249,14 @@ Device* Buffer::owningDevice() const
     return impl->owner;
 }
 
-void Buffer::readNative(void* dst, Range<std::int64_t> range) const
+void Buffer::readNative(Span<std::uint8_t> dst, std::int64_t offset) const
 {
     auto* source = impl->bufferData.resource.get();
-    const auto offset = (std::size_t) range.start;
-    const auto count = (std::size_t) range.length;
+    const auto count = dst.getSize();
 
     if (impl->mapped != nullptr)
     {
-        std::memcpy(dst, impl->mapped + offset, count);
+        copyBytes(dst, impl->mappedBytes().subspan(offset, count));
         return;
     }
 
@@ -276,7 +275,8 @@ void Buffer::readNative(void* dst, Range<std::int64_t> range) const
     }
 
     transitionForUse(*commands, impl->bufferData, D3D12_RESOURCE_STATE_COPY_SOURCE);
-    commands->list->CopyBufferRegion(staging, 0, source, offset, count);
+    commands->list->CopyBufferRegion(
+        staging, 0, source, static_cast<UINT64>(offset), count);
 
     context.waitFor(context.submit(commands));
 
@@ -285,24 +285,24 @@ void Buffer::readNative(void* dst, Range<std::int64_t> range) const
 
     if (SUCCEEDED(staging->Map(0, &readRange, &mapped)))
     {
-        std::memcpy(dst, mapped, count);
+        copyBytes(dst, {static_cast<const std::uint8_t*>(mapped), count});
 
         const D3D12_RANGE noWrite = {0, 0};
         staging->Unmap(0, &noWrite);
     }
 }
 
-void Buffer::writeOrdered(const void* data, Range<std::int64_t> range)
+void Buffer::writeOrdered(Span<const std::uint8_t> data, std::int64_t offset)
 {
     if (impl->mapped != nullptr && impl->context.isValid())
         impl->context.waitFor(impl->context.lastSubmitted());
 
-    impl->write(data, range);
+    impl->write(data, offset);
 }
 
-void Buffer::writeUnordered(const void* data, Range<std::int64_t> range)
+void Buffer::writeUnordered(Span<const std::uint8_t> data, std::int64_t offset)
 {
-    impl->write(data, range);
+    impl->write(data, offset);
 }
 
 void* Buffer::nativeBuffer() const

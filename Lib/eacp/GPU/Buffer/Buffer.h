@@ -2,6 +2,7 @@
 
 #include "../Common.h"
 
+#include <eacp/Core/Utils/Containers.h>
 #include <eacp/Core/Utils/Range.h>
 
 #include <cstdint>
@@ -93,7 +94,8 @@ private:
     Pimpl<Native> impl;
 
     // Each backend defines these; Buffer.cpp checks the thread and clamps the
-    // range, which is non-empty and inside the buffer by the time they run.
+    // range, so the caller's bytes are non-empty and, placed at offset, inside
+    // the buffer by the time they run.
     static Pimpl<Native> makeNative(Device& device,
                                     const void* data,
                                     std::int64_t bytes,
@@ -105,9 +107,9 @@ private:
         copyNative(Device& device, ExternalMemory memory, BufferUsage usage);
 
     Device* owningDevice() const;
-    void readNative(void* dst, Range<std::int64_t> bytes) const;
-    void writeOrdered(const void* data, Range<std::int64_t> bytes);
-    void writeUnordered(const void* data, Range<std::int64_t> bytes);
+    void readNative(Span<std::uint8_t> dst, std::int64_t offset) const;
+    void writeOrdered(Span<const std::uint8_t> data, std::int64_t offset);
+    void writeUnordered(Span<const std::uint8_t> data, std::int64_t offset);
 };
 
 // Does not own the buffer. A storage-buffer bind needs offset to be a multiple

@@ -1,12 +1,12 @@
 #import <Metal/Metal.h>
 
 #include "Buffer.h"
+#include "BufferBytes.h"
 
 #include "../Device/Device.h"
 
 #include <eacp/Core/ObjC/ObjC.h>
 
-#include <cstring>
 #include <unistd.h>
 
 namespace eacp::GPU
@@ -73,11 +73,15 @@ struct Buffer::Native
         }
     }
 
-    char* contents() const { return (char*) [buffer.get() contents]; }
-
-    void write(const void* data, Range<std::int64_t> range)
+    Span<std::uint8_t> contents() const
     {
-        std::memcpy(contents() + range.start, data, (std::size_t) range.length);
+        return {static_cast<std::uint8_t*>([buffer.get() contents]),
+                [buffer.get() length]};
+    }
+
+    void write(Span<const std::uint8_t> data, std::int64_t offset)
+    {
+        copyBytes(contents().subspan(offset), data);
     }
 
     ObjC::Ptr<NSObject<MTLBuffer>> buffer;
@@ -125,25 +129,25 @@ Device* Buffer::owningDevice() const
     return impl->device;
 }
 
-void Buffer::readNative(void* dst, Range<std::int64_t> range) const
+void Buffer::readNative(Span<std::uint8_t> dst, std::int64_t offset) const
 {
     if (impl->device != nullptr)
         impl->device->waitForSubmittedWork();
 
-    std::memcpy(dst, impl->contents() + range.start, (std::size_t) range.length);
+    copyBytes(dst, impl->contents().subspan(offset, dst.getSize()));
 }
 
-void Buffer::writeOrdered(const void* data, Range<std::int64_t> range)
+void Buffer::writeOrdered(Span<const std::uint8_t> data, std::int64_t offset)
 {
     if (impl->device != nullptr)
         impl->device->waitForSubmittedWork();
 
-    impl->write(data, range);
+    impl->write(data, offset);
 }
 
-void Buffer::writeUnordered(const void* data, Range<std::int64_t> range)
+void Buffer::writeUnordered(Span<const std::uint8_t> data, std::int64_t offset)
 {
-    impl->write(data, range);
+    impl->write(data, offset);
 }
 
 void* Buffer::nativeBuffer() const

@@ -1,4 +1,5 @@
 #include "Buffer.h"
+#include "BufferBytes.h"
 
 #include "../Device/Device.h"
 #include "../WebGPU/WebGPUContext.h"
@@ -49,24 +50,24 @@ struct Buffer::Native
             context.flushStaged(*staged);
     }
 
-    void writeUnordered(const void* data, Range<std::int64_t> range)
+    void writeUnordered(Span<const std::uint8_t> data, std::int64_t offset)
     {
         if (staged == nullptr)
         {
-            write(data, range);
+            write(data, offset);
             return;
         }
 
         context.stageWrite(*staged,
-                           data,
-                           static_cast<std::uint64_t>(range.length),
-                           static_cast<std::uint64_t>(range.start));
+                           data.data(),
+                           data.getSize(),
+                           static_cast<std::uint64_t>(offset));
     }
 
-    void writeOrdered(const void* data, Range<std::int64_t> range)
+    void writeOrdered(Span<const std::uint8_t> data, std::int64_t offset)
     {
         flushStaged();
-        write(data, range);
+        write(data, offset);
     }
 
     void create(const void* data, std::int64_t byteCount)
@@ -100,38 +101,38 @@ struct Buffer::Native
         bufferData.buffer.Unmap();
     }
 
-    void write(const void* data, Range<std::int64_t> range)
+    void write(Span<const std::uint8_t> data, std::int64_t start)
     {
-        const auto offset = static_cast<std::uint64_t>(range.start);
-        const auto count = static_cast<std::uint64_t>(range.length);
-        const auto end = offset + count;
-        const auto* bytes = static_cast<const std::uint8_t*>(data);
+        const auto offset = static_cast<std::uint64_t>(start);
+        const auto end = offset + data.getSize();
 
         const auto firstWhole = alignTo(offset, 4);
         const auto lastWhole = end / 4 * 4;
 
         if (firstWhole < lastWhole)
-            context.getQueue().WriteBuffer(bufferData.buffer,
-                                           firstWhole,
-                                           bytes + (firstWhole - offset),
-                                           toHostSize(lastWhole - firstWhole));
+        {
+            const auto whole =
+                data.subspan(firstWhole - offset, lastWhole - firstWhole);
+            context.getQueue().WriteBuffer(
+                bufferData.buffer, firstWhole, whole.data(), whole.getSize());
+        }
 
         const auto headWord = offset / 4 * 4;
 
         if (headWord != offset)
             writePartOfWord(
-                headWord, offset, std::min(end, headWord + 4), bytes, offset);
+                headWord, offset, std::min(end, headWord + 4), data, offset);
 
         if (lastWhole != end && (lastWhole != headWord || headWord == offset))
             writePartOfWord(
-                lastWhole, std::max(offset, lastWhole), end, bytes, offset);
+                lastWhole, std::max(offset, lastWhole), end, data, offset);
     }
 
     // Bytes [from, to) of the word at `word`.
     void writePartOfWord(std::uint64_t word,
                          std::uint64_t from,
                          std::uint64_t to,
-                         const std::uint8_t* range,
+                         Span<const std::uint8_t> range,
                          std::uint64_t rangeStart)
     {
         auto mask = std::uint32_t {0};
@@ -147,8 +148,10 @@ struct Buffer::Native
         context.writeWordBytes(bufferData.buffer, word, mask, bits);
     }
 
-    bool readInto(void* dst, std::uint64_t offset, std::uint64_t count) const
+    bool readInto(Span<std::uint8_t> dst, std::uint64_t offset) const
     {
+        const auto count = static_cast<std::uint64_t>(dst.getSize());
+
         if (!webgpuCanWait())
         {
             webgpuLogReadbackRefused();
@@ -192,7 +195,10 @@ struct Buffer::Native
             staging.GetConstMappedRange(0, toHostSize(length)));
 
         if (bytes != nullptr)
-            std::memcpy(dst, bytes + (offset - start), toHostSize(count));
+        {
+            const auto mappedRange = Span {bytes, toHostSize(length)};
+            copyBytes(dst, mappedRange.subspan(offset - start, dst.getSize()));
+        }
 
         staging.Unmap();
         staging.Destroy();
@@ -247,21 +253,19 @@ Device* Buffer::owningDevice() const
     return impl->owner;
 }
 
-void Buffer::readNative(void* dst, Range<std::int64_t> range) const
+void Buffer::readNative(Span<std::uint8_t> dst, std::int64_t offset) const
 {
-    impl->readInto(dst,
-                   static_cast<std::uint64_t>(range.start),
-                   static_cast<std::uint64_t>(range.length));
+    impl->readInto(dst, static_cast<std::uint64_t>(offset));
 }
 
-void Buffer::writeOrdered(const void* data, Range<std::int64_t> range)
+void Buffer::writeOrdered(Span<const std::uint8_t> data, std::int64_t offset)
 {
-    impl->writeOrdered(data, range);
+    impl->writeOrdered(data, offset);
 }
 
-void Buffer::writeUnordered(const void* data, Range<std::int64_t> range)
+void Buffer::writeUnordered(Span<const std::uint8_t> data, std::int64_t offset)
 {
-    impl->writeUnordered(data, range);
+    impl->writeUnordered(data, offset);
 }
 
 void* Buffer::nativeBuffer() const
