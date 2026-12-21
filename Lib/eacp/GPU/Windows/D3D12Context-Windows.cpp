@@ -1494,13 +1494,12 @@ void D3D12Context::freeFrom(DescriptorAllocator& allocator,
     if (slot.generation != generation || allocator.heap == nullptr)
         return;
 
-    retiredDescriptors.add({&allocator, slot.index, 0, false});
+    retiredDescriptors.retire({&allocator, slot.index});
 }
 
 void D3D12Context::returnRetiredDescriptors()
 {
-    FencedPools::releaseCompleted(
-        retiredDescriptors,
+    retiredDescriptors.releaseCompleted(
         *this,
         [](const RetiredDescriptor& entry)
         { entry.allocator->freeList.push_back(entry.index); });
@@ -1531,20 +1530,20 @@ void D3D12Context::deferReleaseUnknown(winrt::com_ptr<IUnknown> object)
     if (object == nullptr)
         return;
 
-    retired.add({std::move(object), 0, false});
+    retired.retire(std::move(object));
 }
 
 void D3D12Context::purgeRetired()
 {
     if (available.size() == pool.size())
     {
-        FencedPools::stampUnstamped(retired, lastSubmittedValue);
-        FencedPools::stampUnstamped(retiredDescriptors, lastSubmittedValue);
+        retired.stamp(lastSubmittedValue);
+        retiredDescriptors.stamp(lastSubmittedValue);
     }
 
     returnRetiredDescriptors();
 
-    FencedPools::releaseCompleted(retired, *this, [](const Retired&) {});
+    retired.releaseCompleted(*this, [](const winrt::com_ptr<IUnknown>&) {});
 
     releaseRecycledBuffers();
 }
@@ -1552,19 +1551,18 @@ void D3D12Context::purgeRetired()
 void D3D12Context::releaseRecycledBuffers()
 {
     if (available.size() == pool.size())
-        FencedPools::stampUnstamped(recycling, lastSubmittedValue);
+        recycling.stamp(lastSubmittedValue);
 
-    FencedPools::releaseCompleted(recycling,
-                                  *this,
-                                  [this](PooledBuffer& entry)
-                                  {
-                                      if (reusableBytes + entry.capacity
-                                          <= reusableBudget)
-                                      {
-                                          reusableBytes += entry.capacity;
-                                          reusable.add(std::move(entry));
-                                      }
-                                  });
+    recycling.releaseCompleted(*this,
+                               [this](PooledBuffer& entry)
+                               {
+                                   if (reusableBytes + entry.capacity
+                                       <= reusableBudget)
+                                   {
+                                       reusableBytes += entry.capacity;
+                                       reusable.add(std::move(entry));
+                                   }
+                               });
 }
 
 winrt::com_ptr<ID3D12Resource>
@@ -1599,7 +1597,7 @@ void D3D12Context::recycleDefaultBuffer(winrt::com_ptr<ID3D12Resource> resource,
     entry.capacity = capacity;
     entry.flags = flags;
 
-    recycling.add(std::move(entry));
+    recycling.retire(std::move(entry));
 }
 
 CommandContext* D3D12Context::acquire()

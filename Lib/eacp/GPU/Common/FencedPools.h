@@ -197,33 +197,62 @@ void rewind(Vector<Chunk>& chunks, int& cursor)
     cursor = 0;
 }
 
-// Call once nothing is recording, with the last submitted value.
-template <typename Entry>
-void stampUnstamped(Vector<Entry>& entries, std::uint64_t value)
+// Items the GPU may still read, held until the submission they were retired
+// during has completed. Owner thread only.
+template <typename T>
+class DeferredRelease
 {
-    for (auto& entry: entries)
+public:
+    void retire(T item) { entries.add({std::move(item)}); }
+
+    // Call once nothing is recording, with the last submitted value.
+    void stamp(std::uint64_t lastSubmittedValue)
     {
-        if (!entry.stamped)
+        for (auto& entry: entries)
         {
-            entry.fenceValue = value;
-            entry.stamped = true;
+            if (!entry.stamped)
+            {
+                entry.fenceValue = lastSubmittedValue;
+                entry.stamped = true;
+            }
         }
     }
-}
 
-template <typename Entry, typename Release>
-void releaseCompleted(Vector<Entry>& entries,
-                      const Timeline auto& timeline,
-                      Release&& release)
-{
-    entries.eraseIf(
-        [&](Entry& entry)
-        {
-            if (!entry.stamped || !timeline.hasCompleted(entry.fenceValue))
-                return false;
+    // `release` is `void(T&)`, called in retire order.
+    template <typename Release>
+    void releaseCompleted(const Timeline auto& timeline, Release&& release)
+    {
+        entries.eraseIf(
+            [&](Entry& entry)
+            {
+                if (!entry.stamped || !timeline.hasCompleted(entry.fenceValue))
+                    return false;
 
-            release(entry);
-            return true;
-        });
-}
+                release(entry.item);
+                return true;
+            });
+    }
+
+    // Only once the GPU is idle.
+    template <typename Release>
+    void releaseAll(Release&& release)
+    {
+        for (auto& entry: entries)
+            release(entry.item);
+
+        entries.clear();
+    }
+
+    void clear() { entries.clear(); }
+
+private:
+    struct Entry
+    {
+        T item;
+        std::uint64_t fenceValue = 0;
+        bool stamped = false;
+    };
+
+    Vector<Entry> entries;
+};
 } // namespace eacp::GPU::FencedPools

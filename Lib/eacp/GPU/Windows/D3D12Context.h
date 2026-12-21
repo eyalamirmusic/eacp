@@ -411,37 +411,26 @@ private:
     Vector<CommandContext*> available;
     CommandContext* openRecording = nullptr;
 
-    struct Retired
-    {
-        winrt::com_ptr<IUnknown> object;
-        std::uint64_t fenceValue = 0;
-        bool stamped = false;
-    };
-
-    Vector<Retired> retired;
+    FencedPools::DeferredRelease<winrt::com_ptr<IUnknown>> retired;
 
     struct RetiredDescriptor
     {
         DescriptorAllocator* allocator = nullptr;
         UINT index = 0;
-        std::uint64_t fenceValue = 0;
-        bool stamped = false;
     };
 
-    Vector<RetiredDescriptor> retiredDescriptors;
+    FencedPools::DeferredRelease<RetiredDescriptor> retiredDescriptors;
 
     struct PooledBuffer
     {
         winrt::com_ptr<ID3D12Resource> resource;
         std::size_t capacity = 0;
         D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE;
-        std::uint64_t fenceValue = 0;
-        bool stamped = false;
     };
 
     static constexpr std::size_t reusableBudget = 32 * 1024 * 1024;
 
-    Vector<PooledBuffer> recycling;
+    FencedPools::DeferredRelease<PooledBuffer> recycling;
     Vector<PooledBuffer> reusable;
     std::size_t reusableBytes = 0;
 
