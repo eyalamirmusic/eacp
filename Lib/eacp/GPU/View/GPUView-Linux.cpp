@@ -26,6 +26,8 @@ namespace eacp::GPU
 namespace
 {
 constexpr auto acquireTimeoutNanoseconds = std::uint64_t {100000000};
+constexpr auto firstRepaintRetryDelay = Time::MS {16};
+constexpr auto longestRepaintRetryDelay = Time::MS {1000};
 
 VkCompositeAlphaFlagBitsKHR
     chooseCompositeAlpha(const VkSurfaceCapabilitiesKHR& capabilities,
@@ -77,7 +79,7 @@ struct GPUView::Native
         record.onAvailable = [this] { surfaceAvailable(); };
         record.onLost = [this] { surfaceLost(); };
         record.onResized = [this] { surfaceResized(); };
-        record.onRepaint = [this] { render(); };
+        record.onRepaint = [this] { repaintOnDemand(); };
         record.onFrameDone = [this] { frameCallbackArrived(); };
     }
 
@@ -800,9 +802,9 @@ struct GPUView::Native
     }
 
     // Not re-entrant: a repaint() from inside view.render() is dropped.
-    void render()
+    bool render()
     {
-        render([this](Frame& frame) { view.render(frame); });
+        return render([this](Frame& frame) { view.render(frame); });
     }
 
     bool render(const std::function<void(Frame&)>& draw)
@@ -814,7 +816,36 @@ struct GPUView::Native
         const auto rendered = renderOneFrame(draw);
         rendering = false;
 
+        if (rendered)
+            repaintRetryDelay = firstRepaintRetryDelay;
+
         return rendered;
+    }
+
+    void repaintOnDemand()
+    {
+        if (render() || continuous || rendering || !readyToRender())
+            return;
+
+        retryRepaint();
+    }
+
+    void retryRepaint()
+    {
+        if (repaintRetryScheduled)
+            return;
+
+        repaintRetryScheduled = true;
+
+        async.callAfter(repaintRetryDelay,
+                        [this]
+                        {
+                            repaintRetryScheduled = false;
+                            view.repaint();
+                        });
+
+        repaintRetryDelay =
+            std::min(repaintRetryDelay * 2, longestRepaintRetryDelay);
     }
 
     bool renderOneFrame(const std::function<void(Frame&)>& draw)
@@ -965,6 +996,8 @@ struct GPUView::Native
 
     int skippedTickGeneration = 0;
     bool watchdogTickUnanswered = false;
+    Time::MS repaintRetryDelay = firstRepaintRetryDelay;
+    bool repaintRetryScheduled = false;
     Threads::AsyncScope async;
 
     Time::Instant lastTick;
