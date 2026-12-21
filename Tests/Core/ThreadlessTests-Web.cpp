@@ -1,6 +1,9 @@
 #include "Common.h"
 
+#include <eacp/Core/Threads/LaunchAsync.h>
 #include <eacp/Core/Threads/ThreadPool.h>
+
+#include <optional>
 
 using namespace nano;
 
@@ -209,5 +212,23 @@ auto tRunAsyncResolves = test("Threadless/runAsyncResolvesWithoutAThread") = []
 
     check(runEventLoopUntil([&] { return result.has_value(); }, bound));
     check(!result->launched);
+};
+
+auto tLaunchAsyncResolves = test("Threadless/launchAsyncResolvesOnTheMainLoop") = []
+{
+    constexpr auto launchedValue = 7;
+    constexpr auto pooledValue = 11;
+    auto pool = ThreadPool {};
+    auto launched = std::optional<int> {};
+    auto pooled = std::optional<int> {};
+
+    launchAsync([] { return launchedValue; })
+        .then([&launched](int value) { launched = value; });
+    launchAsync([] { return pooledValue; }, pool)
+        .then([&pooled](int value) { pooled = value; });
+
+    check(runEventLoopUntil([&] { return launched && pooled; }, bound));
+    check(*launched == launchedValue);
+    check(*pooled == pooledValue);
 };
 } // namespace ThreadlessTests
