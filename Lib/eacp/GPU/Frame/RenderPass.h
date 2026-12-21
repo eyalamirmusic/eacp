@@ -3,7 +3,9 @@
 #include "../Buffer/Buffer.h"
 #include "IndirectDraw.h"
 #include "OcclusionQueries.h"
+#include "PassBinding.h"
 #include "../RayTracing/AccelerationStructure.h"
+#include "../Shader/ShaderSource.h"
 #include "../Texture/Texture.h"
 
 #include <eacp/Core/Utils/Containers.h>
@@ -343,6 +345,16 @@ public:
 
 private:
     void drainParticipants();
+
+    // `slice` is read only for TexturePlane::DepthSlice.
+    void bindNativeTexture(ShaderStage stage,
+                           TexturePlane plane,
+                           const Texture& texture,
+                           int slice,
+                           int slot,
+                           const PassSampler& sampler);
+
+    void bindNativeSampler(ShaderStage stage, const Sampler& sampler, int slot);
 
     void setNativeVertexAccelerationStructure(
         const TopLevelAccelerationStructure& structure, int slot);

@@ -1,4 +1,5 @@
 #include "ComputePass.h"
+#include "WebGPUPassSampler.h"
 
 #include "../Buffer/Buffer.h"
 #include "../Codegen/ShaderBindings.h"
@@ -238,37 +239,38 @@ void ComputePass::setOutputBuffer(const BufferRange& range, int slot)
     impl->bindBuffer(range, slot);
 }
 
-void ComputePass::setInputTexture(const Texture& texture,
-                                  int slot,
-                                  TextureSampling sampling)
+void ComputePass::bindNativeInputTexture(TexturePlane plane,
+                                         const Texture& texture,
+                                         int slice,
+                                         int slot,
+                                         const PassSampler& sampler)
 {
     auto* data = textureDataOf(texture);
 
     if (data == nullptr || impl->contextPointer == nullptr)
         return;
 
-    impl->bindSampled(webgpuSampledView(*data),
-                      slot,
-                      impl->context().getSampler(sampling),
-                      isFiltering(sampling),
-                      impl->context().isFilterable(data->format));
-}
+    const auto resolved = webgpuSamplerOf(impl->context(), sampler);
 
-void ComputePass::setInputTexture(const Texture& texture,
-                                  int slot,
-                                  const Sampler& sampler)
-{
-    auto* data = textureDataOf(texture);
-
-    if (data == nullptr || !sampler.isValid() || impl->contextPointer == nullptr)
+    if (!resolved)
         return;
 
-    auto native = wgpu::Sampler {static_cast<WGPUSampler>(sampler.nativeSampler())};
-    impl->bindSampled(webgpuSampledView(*data),
-                      slot,
-                      native,
-                      isFiltering(sampler.descriptor()),
-                      impl->context().isFilterable(data->format));
+    if (plane == TexturePlane::Color)
+    {
+        impl->bindSampled(webgpuSampledView(*data),
+                          slot,
+                          resolved->sampler,
+                          resolved->filtering,
+                          impl->context().isFilterable(data->format));
+        return;
+    }
+
+    if (data->depth != nullptr)
+        impl->bindSampled(
+            webgpuDepthView(*data, plane == TexturePlane::DepthSlice ? slice : -1),
+            slot,
+            resolved->sampler,
+            resolved->filtering);
 }
 
 void ComputePass::setSampler(const Sampler& sampler, int slot)
@@ -344,53 +346,6 @@ void ComputePass::setOutputTextureAsArray(const Texture& texture,
     if (kind == TextureType::TwoDArray || kind == TextureType::Cube
         || kind == TextureType::CubeArray)
         setOutputTextureLevel(texture, slot, level);
-}
-
-void ComputePass::setInputDepthTexture(const Texture& renderTarget,
-                                       int slot,
-                                       TextureSampling sampling)
-{
-    setInputDepthTextureSlice(renderTarget, -1, slot, sampling);
-}
-
-void ComputePass::setInputDepthTexture(const Texture& renderTarget,
-                                       int slot,
-                                       const Sampler& sampler)
-{
-    setInputDepthTextureSlice(renderTarget, -1, slot, sampler);
-}
-
-void ComputePass::setInputDepthTextureSlice(const Texture& renderTarget,
-                                            int slice,
-                                            int slot,
-                                            TextureSampling sampling)
-{
-    auto* data = textureDataOf(renderTarget);
-
-    if (data == nullptr || data->depth == nullptr || impl->contextPointer == nullptr)
-        return;
-
-    impl->bindSampled(webgpuDepthView(*data, slice),
-                      slot,
-                      impl->context().getSampler(sampling),
-                      isFiltering(sampling));
-}
-
-void ComputePass::setInputDepthTextureSlice(const Texture& renderTarget,
-                                            int slice,
-                                            int slot,
-                                            const Sampler& sampler)
-{
-    auto* data = textureDataOf(renderTarget);
-
-    if (data == nullptr || data->depth == nullptr || !sampler.isValid())
-        return;
-
-    auto native = wgpu::Sampler {static_cast<WGPUSampler>(sampler.nativeSampler())};
-    impl->bindSampled(webgpuDepthView(*data, slice),
-                      slot,
-                      native,
-                      isFiltering(sampler.descriptor()));
 }
 
 void ComputePass::setBytes(const void* data, std::int64_t bytes, int slot)

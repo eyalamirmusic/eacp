@@ -295,151 +295,42 @@ id<MTLTexture> depthSliceOf(const Texture& renderTarget, int slice)
 {
     return (__bridge id<MTLTexture>) renderTarget.nativeDepthSliceView(slice);
 }
+
+id<MTLTexture> planeTextureOf(TexturePlane plane, const Texture& texture, int slice)
+{
+    switch (plane)
+    {
+        case TexturePlane::Color:
+            return colorTextureOf(texture);
+        case TexturePlane::Depth:
+            return depthTextureOf(texture);
+        case TexturePlane::DepthSlice:
+            return depthSliceOf(texture, slice);
+    }
+
+    return nil;
+}
 } // namespace
 
-void RenderPass::setFragmentTexture(const Texture& texture,
-                                    int slot,
-                                    TextureSampling sampling)
+void RenderPass::bindNativeTexture(ShaderStage stage,
+                                   TexturePlane plane,
+                                   const Texture& texture,
+                                   int slice,
+                                   int slot,
+                                   const PassSampler& sampler)
 {
     bindStageTexture(impl->encoder.get(),
-                     ShaderStage::Fragment,
-                     colorTextureOf(texture),
+                     stage,
+                     planeTextureOf(plane, texture, slice),
                      slot,
-                     Device::shared().nativeSampler(sampling));
+                     sampler.native());
 }
 
-void RenderPass::setFragmentTexture(const Texture& texture,
-                                    int slot,
-                                    const Sampler& sampler)
+void RenderPass::bindNativeSampler(ShaderStage stage,
+                                   const Sampler& sampler,
+                                   int slot)
 {
-    bindStageTexture(impl->encoder.get(),
-                     ShaderStage::Fragment,
-                     colorTextureOf(texture),
-                     slot,
-                     sampler.nativeSampler());
-}
-
-void RenderPass::setFragmentDepthTexture(const Texture& renderTarget,
-                                         int slot,
-                                         TextureSampling sampling)
-{
-    bindStageTexture(impl->encoder.get(),
-                     ShaderStage::Fragment,
-                     depthTextureOf(renderTarget),
-                     slot,
-                     Device::shared().nativeSampler(sampling));
-}
-
-void RenderPass::setFragmentDepthTexture(const Texture& renderTarget,
-                                         int slot,
-                                         const Sampler& sampler)
-{
-    bindStageTexture(impl->encoder.get(),
-                     ShaderStage::Fragment,
-                     depthTextureOf(renderTarget),
-                     slot,
-                     sampler.nativeSampler());
-}
-
-void RenderPass::setVertexTexture(const Texture& texture,
-                                  int slot,
-                                  TextureSampling sampling)
-{
-    bindStageTexture(impl->encoder.get(),
-                     ShaderStage::Vertex,
-                     colorTextureOf(texture),
-                     slot,
-                     Device::shared().nativeSampler(sampling));
-}
-
-void RenderPass::setVertexTexture(const Texture& texture,
-                                  int slot,
-                                  const Sampler& sampler)
-{
-    bindStageTexture(impl->encoder.get(),
-                     ShaderStage::Vertex,
-                     colorTextureOf(texture),
-                     slot,
-                     sampler.nativeSampler());
-}
-
-void RenderPass::setVertexDepthTexture(const Texture& renderTarget,
-                                       int slot,
-                                       TextureSampling sampling)
-{
-    bindStageTexture(impl->encoder.get(),
-                     ShaderStage::Vertex,
-                     depthTextureOf(renderTarget),
-                     slot,
-                     Device::shared().nativeSampler(sampling));
-}
-
-void RenderPass::setVertexDepthTexture(const Texture& renderTarget,
-                                       int slot,
-                                       const Sampler& sampler)
-{
-    bindStageTexture(impl->encoder.get(),
-                     ShaderStage::Vertex,
-                     depthTextureOf(renderTarget),
-                     slot,
-                     sampler.nativeSampler());
-}
-
-void RenderPass::setFragmentDepthTextureSlice(const Texture& renderTarget,
-                                              int slice,
-                                              int slot,
-                                              TextureSampling sampling)
-{
-    bindStageTexture(impl->encoder.get(),
-                     ShaderStage::Fragment,
-                     depthSliceOf(renderTarget, slice),
-                     slot,
-                     Device::shared().nativeSampler(sampling));
-}
-
-void RenderPass::setFragmentDepthTextureSlice(const Texture& renderTarget,
-                                              int slice,
-                                              int slot,
-                                              const Sampler& sampler)
-{
-    bindStageTexture(impl->encoder.get(),
-                     ShaderStage::Fragment,
-                     depthSliceOf(renderTarget, slice),
-                     slot,
-                     sampler.nativeSampler());
-}
-
-void RenderPass::setVertexDepthTextureSlice(const Texture& renderTarget,
-                                              int slice,
-                                              int slot,
-                                              TextureSampling sampling)
-{
-    bindStageTexture(impl->encoder.get(),
-                     ShaderStage::Vertex,
-                     depthSliceOf(renderTarget, slice),
-                     slot,
-                     Device::shared().nativeSampler(sampling));
-}
-
-void RenderPass::setVertexDepthTextureSlice(const Texture& renderTarget,
-                                              int slice,
-                                              int slot,
-                                              const Sampler& sampler)
-{
-    bindStageTexture(impl->encoder.get(),
-                     ShaderStage::Vertex,
-                     depthSliceOf(renderTarget, slice),
-                     slot,
-                     sampler.nativeSampler());
-}
-
-namespace
-{
-void bindStageSampler(NSObject<MTLRenderCommandEncoder>* encoder,
-                      ShaderStage stage,
-                      const Sampler& sampler,
-                      int slot)
-{
+    auto encoder = impl->encoder.get();
     auto metalSampler = (__bridge id<MTLSamplerState>) sampler.nativeSampler();
 
     if (encoder == nil || metalSampler == nil || slot < 0
@@ -450,17 +341,6 @@ void bindStageSampler(NSObject<MTLRenderCommandEncoder>* encoder,
         [encoder setVertexSamplerState:metalSampler atIndex:(NSUInteger) slot];
     else
         [encoder setFragmentSamplerState:metalSampler atIndex:(NSUInteger) slot];
-}
-} // namespace
-
-void RenderPass::setFragmentSampler(const Sampler& sampler, int slot)
-{
-    bindStageSampler(impl->encoder.get(), ShaderStage::Fragment, sampler, slot);
-}
-
-void RenderPass::setVertexSampler(const Sampler& sampler, int slot)
-{
-    bindStageSampler(impl->encoder.get(), ShaderStage::Vertex, sampler, slot);
 }
 
 void RenderPass::setVertexStorageBuffer(const Buffer& buffer, int slot)

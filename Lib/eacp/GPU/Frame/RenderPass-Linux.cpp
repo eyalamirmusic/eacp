@@ -473,88 +473,27 @@ void RenderPass::setVertexBuffer(const BufferRange& range, int index)
                            &offset);
 }
 
-void RenderPass::setFragmentTexture(const Texture& texture,
-                                    int slot,
-                                    TextureSampling sampling)
+void RenderPass::bindNativeTexture(ShaderStage,
+                                   TexturePlane plane,
+                                   const Texture& texture,
+                                   int slice,
+                                   int slot,
+                                   const PassSampler& sampler)
 {
-    impl->bindColorTexture(texture, slot, getVulkanShared().getSampler(sampling));
+    const auto vkSampler = reinterpret_cast<VkSampler>(sampler.native());
+
+    if (plane == TexturePlane::Color)
+        impl->bindColorTexture(texture, slot, vkSampler);
+    else
+        impl->bindDepthTexture(texture,
+                               slot,
+                               vkSampler,
+                               plane == TexturePlane::DepthSlice ? slice : -1);
 }
 
-void RenderPass::setFragmentTexture(const Texture& texture,
-                                    int slot,
-                                    const Sampler& sampler)
-{
-    impl->bindColorTexture(texture, slot, toVkSampler(sampler));
-}
-
-void RenderPass::setFragmentDepthTexture(const Texture& renderTarget,
-                                         int slot,
-                                         TextureSampling sampling)
-{
-    impl->bindDepthTexture(
-        renderTarget, slot, getVulkanShared().getSampler(sampling));
-}
-
-void RenderPass::setFragmentDepthTexture(const Texture& renderTarget,
-                                         int slot,
-                                         const Sampler& sampler)
-{
-    impl->bindDepthTexture(renderTarget, slot, toVkSampler(sampler));
-}
-
-void RenderPass::setFragmentDepthTextureSlice(const Texture& renderTarget,
-                                              int slice,
-                                              int slot,
-                                              TextureSampling sampling)
-{
-    impl->bindDepthTexture(
-        renderTarget, slot, getVulkanShared().getSampler(sampling), slice);
-}
-
-void RenderPass::setFragmentDepthTextureSlice(const Texture& renderTarget,
-                                              int slice,
-                                              int slot,
-                                              const Sampler& sampler)
-{
-    impl->bindDepthTexture(renderTarget, slot, toVkSampler(sampler), slice);
-}
-
-void RenderPass::setVertexTexture(const Texture& texture,
-                                  int slot,
-                                  TextureSampling sampling)
-{
-    setFragmentTexture(texture, slot, sampling);
-}
-
-void RenderPass::setVertexTexture(const Texture& texture,
-                                  int slot,
-                                  const Sampler& sampler)
-{
-    setFragmentTexture(texture, slot, sampler);
-}
-
-void RenderPass::setVertexDepthTexture(const Texture& renderTarget,
-                                       int slot,
-                                       TextureSampling sampling)
-{
-    setFragmentDepthTexture(renderTarget, slot, sampling);
-}
-
-void RenderPass::setVertexDepthTexture(const Texture& renderTarget,
-                                       int slot,
-                                       const Sampler& sampler)
-{
-    setFragmentDepthTexture(renderTarget, slot, sampler);
-}
-
-void RenderPass::setFragmentSampler(const Sampler& sampler, int slot)
+void RenderPass::bindNativeSampler(ShaderStage, const Sampler& sampler, int slot)
 {
     impl->bindSampler(slot, toVkSampler(sampler));
-}
-
-void RenderPass::setVertexSampler(const Sampler& sampler, int slot)
-{
-    setFragmentSampler(sampler, slot);
 }
 
 void RenderPass::setVertexStorageBuffer(const Buffer& buffer, int slot)
@@ -902,21 +841,5 @@ void RenderPass::end()
     }
 
     impl->encoder.reset();
-}
-
-void RenderPass::setVertexDepthTextureSlice(const Texture& renderTarget,
-                                            int slice,
-                                            int slot,
-                                            TextureSampling sampling)
-{
-    setFragmentDepthTextureSlice(renderTarget, slice, slot, sampling);
-}
-
-void RenderPass::setVertexDepthTextureSlice(const Texture& renderTarget,
-                                            int slice,
-                                            int slot,
-                                            const Sampler& sampler)
-{
-    setFragmentDepthTextureSlice(renderTarget, slice, slot, sampler);
 }
 } // namespace eacp::GPU

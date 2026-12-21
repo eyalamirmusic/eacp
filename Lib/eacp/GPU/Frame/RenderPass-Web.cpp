@@ -1,6 +1,7 @@
 #include "RenderPass.h"
 
 #include "IndirectDrawPlan.h"
+#include "WebGPUPassSampler.h"
 
 #include "../Buffer/Buffer.h"
 #include "../Codegen/ShaderBindings.h"
@@ -417,122 +418,35 @@ void RenderPass::setVertexBuffer(const BufferRange& range, int index)
                                         data->size - offset);
 }
 
-void RenderPass::setFragmentTexture(const Texture& texture,
-                                    int slot,
-                                    TextureSampling sampling)
+void RenderPass::bindNativeTexture(ShaderStage,
+                                   TexturePlane plane,
+                                   const Texture& texture,
+                                   int slice,
+                                   int slot,
+                                   const PassSampler& sampler)
 {
-    if (auto* context = impl->context())
+    auto* context = impl->context();
+
+    if (context == nullptr)
+        return;
+
+    const auto resolved = webgpuSamplerOf(*context, sampler);
+
+    if (!resolved)
+        return;
+
+    if (plane == TexturePlane::Color)
         impl->bindColorTexture(
-            texture, slot, context->getSampler(sampling), isFiltering(sampling));
-}
-
-void RenderPass::setFragmentTexture(const Texture& texture,
-                                    int slot,
-                                    const Sampler& sampler)
-{
-    if (sampler.isValid())
-        impl->bindColorTexture(
-            texture, slot, nativeOf(sampler), isFiltering(sampler.descriptor()));
-}
-
-void RenderPass::setFragmentDepthTexture(const Texture& renderTarget,
-                                         int slot,
-                                         TextureSampling sampling)
-{
-    if (auto* context = impl->context())
-        impl->bindDepthTexture(renderTarget,
+            texture, slot, resolved->sampler, resolved->filtering);
+    else
+        impl->bindDepthTexture(texture,
                                slot,
-                               context->getSampler(sampling),
-                               isFiltering(sampling));
+                               resolved->sampler,
+                               resolved->filtering,
+                               plane == TexturePlane::DepthSlice ? slice : -1);
 }
 
-void RenderPass::setFragmentDepthTexture(const Texture& renderTarget,
-                                         int slot,
-                                         const Sampler& sampler)
-{
-    if (sampler.isValid())
-        impl->bindDepthTexture(renderTarget,
-                               slot,
-                               nativeOf(sampler),
-                               isFiltering(sampler.descriptor()));
-}
-
-void RenderPass::setFragmentDepthTextureSlice(const Texture& renderTarget,
-                                              int slice,
-                                              int slot,
-                                              TextureSampling sampling)
-{
-    if (auto* context = impl->context())
-        impl->bindDepthTexture(renderTarget,
-                               slot,
-                               context->getSampler(sampling),
-                               isFiltering(sampling),
-                               slice);
-}
-
-void RenderPass::setFragmentDepthTextureSlice(const Texture& renderTarget,
-                                              int slice,
-                                              int slot,
-                                              const Sampler& sampler)
-{
-    if (sampler.isValid())
-        impl->bindDepthTexture(renderTarget,
-                               slot,
-                               nativeOf(sampler),
-                               isFiltering(sampler.descriptor()),
-                               slice);
-}
-
-void RenderPass::setVertexTexture(const Texture& texture,
-                                  int slot,
-                                  TextureSampling sampling)
-{
-    setFragmentTexture(texture, slot, sampling);
-}
-
-void RenderPass::setVertexTexture(const Texture& texture,
-                                  int slot,
-                                  const Sampler& sampler)
-{
-    setFragmentTexture(texture, slot, sampler);
-}
-
-void RenderPass::setVertexDepthTexture(const Texture& renderTarget,
-                                       int slot,
-                                       TextureSampling sampling)
-{
-    setFragmentDepthTexture(renderTarget, slot, sampling);
-}
-
-void RenderPass::setVertexDepthTexture(const Texture& renderTarget,
-                                       int slot,
-                                       const Sampler& sampler)
-{
-    setFragmentDepthTexture(renderTarget, slot, sampler);
-}
-
-void RenderPass::setVertexDepthTextureSlice(const Texture& renderTarget,
-                                            int slice,
-                                            int slot,
-                                            TextureSampling sampling)
-{
-    setFragmentDepthTextureSlice(renderTarget, slice, slot, sampling);
-}
-
-void RenderPass::setVertexDepthTextureSlice(const Texture& renderTarget,
-                                            int slice,
-                                            int slot,
-                                            const Sampler& sampler)
-{
-    setFragmentDepthTextureSlice(renderTarget, slice, slot, sampler);
-}
-
-void RenderPass::setFragmentSampler(const Sampler& sampler, int slot)
-{
-    impl->bindSampler(slot, sampler);
-}
-
-void RenderPass::setVertexSampler(const Sampler& sampler, int slot)
+void RenderPass::bindNativeSampler(ShaderStage, const Sampler& sampler, int slot)
 {
     impl->bindSampler(slot, sampler);
 }

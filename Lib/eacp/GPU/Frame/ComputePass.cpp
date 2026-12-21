@@ -4,6 +4,54 @@
 
 namespace eacp::GPU
 {
+void ComputePass::setInputTexture(const Texture& texture,
+                                  int slot,
+                                  TextureSampling sampling)
+{
+    bindNativeInputTexture(TexturePlane::Color, texture, 0, slot, {sampling});
+}
+
+void ComputePass::setInputTexture(const Texture& texture,
+                                  int slot,
+                                  const Sampler& sampler)
+{
+    bindNativeInputTexture(
+        TexturePlane::Color, texture, 0, slot, {.sampler = &sampler});
+}
+
+void ComputePass::setInputDepthTexture(const Texture& renderTarget,
+                                       int slot,
+                                       TextureSampling sampling)
+{
+    bindNativeInputTexture(TexturePlane::Depth, renderTarget, 0, slot, {sampling});
+}
+
+void ComputePass::setInputDepthTexture(const Texture& renderTarget,
+                                       int slot,
+                                       const Sampler& sampler)
+{
+    bindNativeInputTexture(
+        TexturePlane::Depth, renderTarget, 0, slot, {.sampler = &sampler});
+}
+
+void ComputePass::setInputDepthTextureSlice(const Texture& renderTarget,
+                                            int slice,
+                                            int slot,
+                                            TextureSampling sampling)
+{
+    bindNativeInputTexture(
+        TexturePlane::DepthSlice, renderTarget, slice, slot, {sampling});
+}
+
+void ComputePass::setInputDepthTextureSlice(const Texture& renderTarget,
+                                            int slice,
+                                            int slot,
+                                            const Sampler& sampler)
+{
+    bindNativeInputTexture(
+        TexturePlane::DepthSlice, renderTarget, slice, slot, {.sampler = &sampler});
+}
+
 void ComputePass::setAccelerationStructure(
     const TopLevelAccelerationStructure& structure, int slot)
 {

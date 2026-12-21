@@ -286,112 +286,33 @@ void bindPerBindSampler(D3D12Encoder* encoder, int slot, const Sampler& sampler)
 }
 } // namespace
 
-void RenderPass::setFragmentTexture(const Texture& texture,
-                                    int slot,
-                                    TextureSampling)
+void RenderPass::bindNativeTexture(ShaderStage stage,
+                                   TexturePlane plane,
+                                   const Texture& texture,
+                                   int slice,
+                                   int slot,
+                                   const PassSampler& sampler)
 {
-    bindStageTexture(impl->encoder.get(), ShaderStage::Fragment, texture, slot);
+    auto* encoder = impl->encoder.get();
+
+    switch (plane)
+    {
+        case TexturePlane::Color:
+            bindStageTexture(encoder, stage, texture, slot);
+            break;
+        case TexturePlane::Depth:
+            bindStageDepthTexture(encoder, stage, texture, slot);
+            break;
+        case TexturePlane::DepthSlice:
+            bindStageDepthSlice(encoder, stage, texture, slice, slot);
+            break;
+    }
+
+    if (sampler.sampler != nullptr)
+        bindPerBindSampler(encoder, slot, *sampler.sampler);
 }
 
-void RenderPass::setFragmentTexture(const Texture& texture,
-                                    int slot,
-                                    const Sampler& sampler)
-{
-    bindStageTexture(impl->encoder.get(), ShaderStage::Fragment, texture, slot);
-    bindPerBindSampler(impl->encoder.get(), slot, sampler);
-}
-
-void RenderPass::setFragmentDepthTexture(const Texture& renderTarget,
-                                         int slot,
-                                         TextureSampling)
-{
-    bindStageDepthTexture(
-        impl->encoder.get(), ShaderStage::Fragment, renderTarget, slot);
-}
-
-void RenderPass::setFragmentDepthTexture(const Texture& renderTarget,
-                                         int slot,
-                                         const Sampler& sampler)
-{
-    bindStageDepthTexture(
-        impl->encoder.get(), ShaderStage::Fragment, renderTarget, slot);
-    bindPerBindSampler(impl->encoder.get(), slot, sampler);
-}
-
-void RenderPass::setFragmentDepthTextureSlice(const Texture& renderTarget,
-                                              int slice,
-                                              int slot,
-                                              TextureSampling)
-{
-    bindStageDepthSlice(
-        impl->encoder.get(), ShaderStage::Fragment, renderTarget, slice, slot);
-}
-
-void RenderPass::setFragmentDepthTextureSlice(const Texture& renderTarget,
-                                              int slice,
-                                              int slot,
-                                              const Sampler& sampler)
-{
-    bindStageDepthSlice(
-        impl->encoder.get(), ShaderStage::Fragment, renderTarget, slice, slot);
-    bindPerBindSampler(impl->encoder.get(), slot, sampler);
-}
-
-void RenderPass::setVertexDepthTextureSlice(const Texture& renderTarget,
-                                            int slice,
-                                            int slot,
-                                            TextureSampling)
-{
-    bindStageDepthSlice(
-        impl->encoder.get(), ShaderStage::Vertex, renderTarget, slice, slot);
-}
-
-void RenderPass::setVertexDepthTextureSlice(const Texture& renderTarget,
-                                            int slice,
-                                            int slot,
-                                            const Sampler& sampler)
-{
-    bindStageDepthSlice(
-        impl->encoder.get(), ShaderStage::Vertex, renderTarget, slice, slot);
-    bindPerBindSampler(impl->encoder.get(), slot, sampler);
-}
-
-void RenderPass::setVertexTexture(const Texture& texture, int slot, TextureSampling)
-{
-    bindStageTexture(impl->encoder.get(), ShaderStage::Vertex, texture, slot);
-}
-
-void RenderPass::setVertexTexture(const Texture& texture,
-                                  int slot,
-                                  const Sampler& sampler)
-{
-    bindStageTexture(impl->encoder.get(), ShaderStage::Vertex, texture, slot);
-    bindPerBindSampler(impl->encoder.get(), slot, sampler);
-}
-
-void RenderPass::setVertexDepthTexture(const Texture& renderTarget,
-                                       int slot,
-                                       TextureSampling)
-{
-    bindStageDepthTexture(
-        impl->encoder.get(), ShaderStage::Vertex, renderTarget, slot);
-}
-
-void RenderPass::setVertexDepthTexture(const Texture& renderTarget,
-                                       int slot,
-                                       const Sampler& sampler)
-{
-    bindStageDepthTexture(
-        impl->encoder.get(), ShaderStage::Vertex, renderTarget, slot);
-    bindPerBindSampler(impl->encoder.get(), slot, sampler);
-}
-
-void RenderPass::setFragmentSampler(const Sampler& sampler, int slot)
-{
-    bindPerBindSampler(impl->encoder.get(), slot, sampler);
-}
-
-void RenderPass::setVertexSampler(const Sampler& sampler, int slot)
+void RenderPass::bindNativeSampler(ShaderStage, const Sampler& sampler, int slot)
 {
     bindPerBindSampler(impl->encoder.get(), slot, sampler);
 }

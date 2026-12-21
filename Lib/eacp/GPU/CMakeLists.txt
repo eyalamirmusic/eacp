@@ -107,6 +107,7 @@ target_sources(eacp-gpu PRIVATE
         Frame/Frame.cpp
         Frame/IndirectDrawPlan.cpp
         Frame/OcclusionQueries.cpp
+        Frame/PassBinding.cpp
         Frame/RenderPass.cpp
         Pipeline/RenderPipeline.cpp
         RayTracing/AccelerationStructure.cpp
