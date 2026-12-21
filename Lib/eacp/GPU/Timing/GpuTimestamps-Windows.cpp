@@ -155,12 +155,13 @@ bool GpuTimestamps::endSlot(int slot, int passCount, void* nativeCommandBuffer)
                    static_cast<UINT>(TimestampQueries::frameEnd));
 
     if (passCount > 0)
-        list->ResolveQueryData(entry.heap.get(),
-                               D3D12_QUERY_TYPE_TIMESTAMP,
-                               0,
-                               static_cast<UINT>(passCount * 2),
-                               entry.readback.get(),
-                               0);
+        list->ResolveQueryData(
+            entry.heap.get(),
+            D3D12_QUERY_TYPE_TIMESTAMP,
+            0,
+            static_cast<UINT>(TimestampQueries::passStart(passCount)),
+            entry.readback.get(),
+            0);
 
     list->ResolveQueryData(entry.heap.get(),
                            D3D12_QUERY_TYPE_TIMESTAMP,

@@ -2,6 +2,7 @@
 
 #include "../Device/Device.h"
 #include "../Texture/MipChain.h"
+#include "../Timing/TimestampQueries.h"
 #include "../Vulkan/VulkanTypes.h"
 
 #include <eacp/Core/Threads/Mutex.h>
@@ -106,13 +107,14 @@ struct Frame::Native
         if (queryPool == VK_NULL_HANDLE)
             return;
 
-        vkCmdWriteTimestamp2(commands->buffer,
-                             VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
-                             queryPool,
-                             static_cast<std::uint32_t>(pass * 2));
+        vkCmdWriteTimestamp2(
+            commands->buffer,
+            VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+            queryPool,
+            static_cast<std::uint32_t>(TimestampQueries::passStart(pass)));
 
         encoder.queryPool = queryPool;
-        encoder.endQuery = pass * 2 + 1;
+        encoder.endQuery = TimestampQueries::passEnd(pass);
     }
 
     RenderPass beginPassOn(VulkanTextureData& data,

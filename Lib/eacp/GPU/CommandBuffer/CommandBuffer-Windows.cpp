@@ -4,6 +4,7 @@
 #include "CommandBufferState.h"
 
 #include "../Device/Device.h"
+#include "../Timing/TimestampQueries.h"
 #include "../Windows/D3D12Types.h"
 
 #include <cstring>
@@ -76,11 +77,12 @@ ComputePass CommandBuffer::beginCompute(std::string_view label, DispatchOrder or
     {
         if (auto* heap = static_cast<ID3D12QueryHeap*>(impl->timer.nativeSamples()))
         {
-            list->EndQuery(
-                heap, D3D12_QUERY_TYPE_TIMESTAMP, static_cast<UINT>(pass * 2));
+            list->EndQuery(heap,
+                           D3D12_QUERY_TYPE_TIMESTAMP,
+                           static_cast<UINT>(TimestampQueries::passStart(pass)));
 
             encoder->queryHeap = heap;
-            encoder->endQuery = pass * 2 + 1;
+            encoder->endQuery = TimestampQueries::passEnd(pass);
         }
     }
 

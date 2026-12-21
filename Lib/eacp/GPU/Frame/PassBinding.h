@@ -19,7 +19,7 @@ struct PassSampler
     // The Sampler's handle, else the shared Device's for `sampling`.
     void* native() const;
 
-    TextureSampling sampling;
+    TextureSampling sampling {};
     const Sampler* sampler = nullptr;
 };
 } // namespace eacp::GPU
